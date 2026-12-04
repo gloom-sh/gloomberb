@@ -18,11 +18,8 @@ const percent = (value: unknown) => debtPercent(typeof value === "number" ? valu
 const ONE_FILING_KEYS = new Set(["currency", "asOf", "filed"]);
 
 /**
- * A schedule in its filing's own bands, as the pane shows it: each band as
- * reported with its share of their total, then the filing (standard, what the
- * amounts are, how the report states them, the report's link). Exports name
- * the basis on every row, so the amount column reads the same for every
- * company; the text report heads it with the basis.
+ * A schedule in its filing's own bands, as the pane shows it: each band as reported with its share of
+ * their total, then the filing (standard, what the amounts are, how the report states them, the report's link).
  */
 function bandSections(data: DebtMaturitiesPayload, latest: DebtLatest): HeadlessBundleSection[] {
   const basis = debtBasis(latest);

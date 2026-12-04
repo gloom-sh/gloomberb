@@ -14,9 +14,8 @@ import {
 } from "./freshness";
 
 /**
- * Where a venue's trading day stands: in its regular session, paused for
- * lunch, in a US listing's pre-market or after-hours, closed for the night
- * or a weekend, or closed on a weekday for a published holiday.
+ * Where a venue's trading day stands: in its regular session, paused for lunch, in a US listing's
+ * pre-market or after-hours, closed for the night or a weekend, or closed on a weekday for a published holiday.
  */
 export type VenueSessionPhase = "open" | "lunch" | "pre-market" | "after-hours" | "closed" | "holiday";
 
@@ -34,14 +33,8 @@ export interface VenueSessionNow {
 const US_PRE_MARKET_MS = 5.5 * 60 * 60_000;
 
 /**
- * A venue's session at `now`, from its own hours and published calendar
- * (`freshness`): its regular open and close, its midday break and half
- * days, its weekend and holidays, and for a US listing the pre-market and
- * after-hours around the regular session. Null for a venue whose hours the
- * app does not know, for one that trades around the clock, and on a day of a
- * year whose closures the venue has not published: a holiday there would
- * read as a session (LSE and XETRA publish none here). When the next open
- * falls in such a year, it is left out.
+ * A venue's session at `now`, from its own hours and published calendar (`freshness`): its regular
+ * open and close, its midday break and half days, its weekend and holidays, and for a US listing the pre-market and after-hours around the regular session.
  */
 export function venueSessionNow(exchange: string | undefined, now: number): VenueSessionNow | null {
   const venue = canonicalExchange(exchange);

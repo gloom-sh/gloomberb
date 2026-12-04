@@ -1,16 +1,6 @@
 /**
- * The help card behind `HELP <fn>` and F1: what a function answers, how to
- * call it, the keys that matter in its pane, how fresh its data is on each
- * plan, the Bloomberg function it stands in for, and its docs entry.
- *
- * One entry per mnemonic the app's own plugins and commands register, keyed
- * by the primary mnemonic (aliases resolve to it). `function-help.test.ts`
- * fails when a function ships without an entry, or an entry outlives its
- * function. Summaries follow the docs catalog (gloom.sh/docs/functions); keys
- * are the pane's own footer hints, written the way the footer prints them.
- *
- * Freshness says what the data is and how fresh, never who sells it: no data
- * provider is named here, as in panes.
+ * The help card behind `HELP <fn>` and F1: what a function answers, how to call it, the keys that
+ * matter in its pane, how fresh its data is on each plan, the Bloomberg function it stands in for, and its docs entry.
  */
 
 const FUNCTION_DOCS_URL = "https://gloom.sh/docs/functions";

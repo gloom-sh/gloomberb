@@ -4,30 +4,13 @@ import { withFocusedPane } from "./layout";
 import type { AppAction, AppState } from "./types";
 
 /**
- * A pane at work (`AppState.busyPaneIds`: an Ask Gloom answer still coming
- * in) is not left behind when another layout takes the screen. Left behind,
- * it would unmount, and its session (`usePaneSession`) would be released with
- * the work in it: the answer stopped, its pending tool calls with it. So it
- * goes along, the way a window follows the person holding it: from the layout
- * it was in to the one on screen now, keeping its conversation, draft and
- * selection, and stays there once the work is done. It moves rather than
- * being copied, so an idle window never piles up in every layout it passed.
- *
- * Only a change that puts another layout on screen takes it along (a switch,
- * a new, deleted, copied or pulled layout, undo and redo, a whole config
- * replaced, another of a desktop window's tabs shown from another window). An
- * edit of the layout on screen (`UPDATE_LAYOUT`) does not: that is how a pane
- * is closed, and closing it still ends its work. A pane popped out into a
- * desktop window of its own goes along popped out in that window's copy, and
- * the desktop app keeps the window (`keepBusyPopOuts` in
- * `renderers/desktop/window-layouts.ts`).
+ * A pane at work (`AppState.busyPaneIds`: an Ask Gloom answer still coming in) is not left behind when
+ * another layout takes the screen.
  */
 
 /**
- * Where `action` leaves the layout that was on screen when it puts another
- * one there: its index in the new `layouts`, or null when it is gone or is
- * still the one on screen with other content (undo, redo, a pulled revision).
- * Undefined for an action that never puts another layout on screen.
+ * Where `action` leaves the layout that was on screen when it puts another one there: its index in the
+ * new `layouts`, or null when it is gone or is still the one on screen with other content (undo, redo, a pulled revision).
  */
 function outgoingLayoutIndex(before: AppState, action: AppAction, after: AppState): number | null | undefined {
   const active = before.config.activeLayoutIndex;
@@ -52,9 +35,7 @@ function outgoingLayoutIndex(before: AppState, action: AppAction, after: AppStat
       return index >= 0 ? index : null;
     }
     case "HYDRATE_DESKTOP_SNAPSHOT": {
-      // The desktop app showed another of this window's tabs: a pane on it was
-      // focused from another window. A tab no longer among this window's went
-      // to another window with its panes, and a pane is never in two windows.
+      // The desktop app showed another of this window's tabs: a pane on it was focused from another window.
       const id = before.config.layouts[active]?.id;
       if (!id || after.config.layouts[after.config.activeLayoutIndex]?.id === id) return undefined;
       const index = after.config.layouts.findIndex((entry) => entry.id === id);
@@ -66,10 +47,8 @@ function outgoingLayoutIndex(before: AppState, action: AppAction, after: AppStat
 }
 
 /**
- * `into` with the pane of `from` added in front: a floating window at the
- * rect it has, a docked pane where it last floated, or along the right edge
- * if it never floated. A pane popped out into a desktop window of its own
- * stays popped out: only that window runs it, and this is its copy.
+ * `into` with the pane of `from` added in front: a floating window at the rect it has, a docked pane
+ * where it last floated, or along the right edge if it never floated.
  */
 function carryPane(from: LayoutConfig, into: LayoutConfig, paneId: string): LayoutConfig | null {
   const instance = findPaneInstance(from, paneId);
@@ -104,10 +83,8 @@ function withoutPanes(saved: SavedLayout, paneIds: readonly string[]): SavedLayo
 }
 
 /**
- * `after`, the state `action` made from `before`, with every pane at work
- * that was on screen before and is not now taken along to the layout on
- * screen. Its pane state goes with it, and the keyboard stays on it if it had
- * it.
+ * `after`, the state `action` made from `before`, with every pane at work that was on screen before
+ * and is not now taken along to the layout on screen.
  */
 export function keepBusyPanes(before: AppState, after: AppState, action: AppAction): AppState {
   const busy = before.busyPaneIds;

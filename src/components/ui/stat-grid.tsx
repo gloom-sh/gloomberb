@@ -32,12 +32,7 @@ export interface StatItem {
   label: string;
   value: string;
   detail?: string;
-  /**
-   * Shorter forms of `detail`, longest first (an empty one shows none). The
-   * grid sizes its columns by the shortest, so a detail that grows with the
-   * data (a stamp outside regular hours) never takes a column from the band,
-   * and shows the longest form that fits the cell.
-   */
+  /** Shorter forms of `detail`, longest first (an empty one shows none). */
   detailVariants?: readonly string[];
   tone?: StatTone;
   /** A domain colour (a price change, a series). Wins over `tone`. */
@@ -53,12 +48,7 @@ export interface StatGridProps {
   width: number;
   /** Fixed column count; by default as many as the widest item allows, up to 4, balanced over the rows. */
   columns?: number;
-  /**
-   * The most lines the grid takes. A whole-row cell too narrow for its value
-   * and detail wraps onto a second line, the detail under the value; with
-   * `maxLines` only the leading such cells the lines leave room for do, and
-   * the rest keep one line, cut (`statGridRows` counts the same).
-   */
+  /** The most lines the grid takes. */
   maxLines?: number;
 }
 
@@ -123,9 +113,8 @@ function gridGeometry(items: StatItem[], width: number, columns: number, nativeP
 }
 
 /**
- * The label's column in a cell `width` wide: it grows into what the grid's
- * widest value leaves, and never gets less than half the cell, so one long
- * value cannot cut every label in a grid with a fixed column count.
+ * The label's column in a cell `width` wide: it grows into what the grid's widest value leaves, and
+ * never gets less than half the cell, so one long value cannot cut every label in a grid with a fixed column count.
  */
 function cellLabelWidth(width: number, labels: number, widestValue: number): number {
   return Math.min(labels + 1, Math.max(4, Math.floor(width * 0.5), width - widestValue - 1));
@@ -137,11 +126,8 @@ function splitBarCells(room: number): number {
 }
 
 /**
- * Whether the shortest form of `item`'s detail fits beside its value in one
- * cell of a grid of `items` with `columns` columns, measured in terminal cells
- * as a one-line cell draws it (the desktop's cell is never narrower). A figure
- * that cannot be read without its detail (a sign convention, the tenor a
- * slope runs to) takes a whole row where it does not, rather than lose it.
+ * Whether the shortest form of `item`'s detail fits beside its value in one cell of a grid of `items`
+ * with `columns` columns, measured in terminal cells as a one-line cell draws it (the desktop's cell is never narrower).
  */
 export function statDetailFits(items: StatItem[], width: number, columns: number, item: StatItem): boolean {
   const shortest = sizingDetail(item);

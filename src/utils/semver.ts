@@ -1,9 +1,6 @@
 import { VERSION } from "../version";
 
-/**
- * Just enough semver for plugin versions: `1.2.3`, `v1.2.3`, and a
- * prerelease suffix. Anything else is not a version and compares as unknown.
- */
+/** Just enough semver for plugin versions: `1.2.3`, `v1.2.3`, and a prerelease suffix. */
 
 const SEMVER_PATTERN = /^v?(\d+)\.(\d+)(?:\.(\d+))?(?:-([0-9A-Za-z.-]+))?$/;
 
@@ -37,10 +34,8 @@ function compareDigits(a: string, b: string): number {
 }
 
 /**
- * Semver precedence for two prerelease tags: dot-separated identifiers left to
- * right, digits by value, digits below words, words in ASCII order, and a tag
- * that runs out first is older. `nightly.20261015.9` is older than
- * `nightly.20261015.10`, which a plain string comparison gets backwards.
+ * Semver precedence for two prerelease tags: dot-separated identifiers left to right, digits by value,
+ * digits below words, words in ASCII order, and a tag that runs out first is older.
  */
 function comparePrerelease(a: string, b: string): number {
   const left = a.split(".");

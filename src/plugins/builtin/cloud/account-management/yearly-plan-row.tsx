@@ -14,10 +14,8 @@ import { Box, Text, TextAttributes, useRendererHost, type BoxRenderable } from "
 import { formatDetailDate, formatShortDate } from "../../../../utils/datetime-format";
 
 /**
- * The Pro tab's offer to move a monthly Pro subscription to yearly billing:
- * the offer, the exact review of the charge, and the outcome, all inline.
- * The server decides who may switch and what it costs; the row never says a
- * switch is done before the server reports it paid.
+ * The Pro tab's offer to move a monthly Pro subscription to yearly billing: the offer, the exact
+ * review of the charge, and the outcome, all inline.
  */
 
 /** Exact cents, as on an invoice: $567.29, $630.00. */

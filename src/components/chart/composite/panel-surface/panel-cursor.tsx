@@ -142,10 +142,7 @@ export function PanelValueAxis({
     () => resolveSeriesAxisTags(panel, scene, formatAxisValue).filter((tag) => tag.side === side),
     [formatAxisValue, panel, scene, side],
   );
-  // The pointer's value on the axes follows the level line it belongs to. A
-  // keyboard or shared cursor draws no level line, so it has no level to
-  // read: each series' tag gives its value, and one series' height read on
-  // the other axis of a two-axis chart is a figure nothing reported.
+  // The pointer's value on the axes follows the level line it belongs to.
   const cursorLabel = cursorAxisLabel(panel, side, pointerCursorYRatio, formatAxisValue);
   return (
     <PriceAxisLabels

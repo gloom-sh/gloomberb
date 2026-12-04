@@ -2,18 +2,7 @@ import type { CompanyProfile, FinancialStatement } from "../types/financials";
 import { formatNumber } from "./format";
 import { latestFinancialPeriod } from "./latest-financial-period";
 
-/**
- * Months of cash: cash and short-term investments at the latest balance sheet
- * over the cash the operations used per month. One computation behind
- * `ticker`, the Overview and FA's Liquidity tab.
- *
- * The burn is operating cash flow, the line a 10-Q reports for the quarter:
- * a quarter's over 3 months, the trailing year's over 12. Both are given
- * because a quarter swings for a company paid in lumps (a collaboration's
- * upfront payment one quarter, none the next), and the year smooths that.
- * Positive operating cash flow is no burn. Capital expenditure and financing
- * are left out: a raise is cash in, not less burn.
- */
+/** Months of cash: cash and short-term investments at the latest balance sheet over the cash the operations used per month. */
 
 export const QUARTER_MONTHS = 3;
 export const YEAR_MONTHS = 12;

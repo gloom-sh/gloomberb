@@ -12,18 +12,7 @@ import { canonicalExchange, canonicalTickerKey } from "../../utils/exchanges";
 import { instrumentIdentityKey } from "../../utils/instrument-identity";
 import { isRecord } from "../../utils/guards";
 
-/**
- * What happened in the user's own tickers since their last visit. A visit
- * keeps the last price it had of each listing in the user's portfolios and
- * watchlists; the next visit compares the price it has now with that one.
- * A move is only ever the difference between two prices of the same listing,
- * in the same currency and on the same basis, the newer printed after the
- * older; a listing with no such pair has no move, never a zero. Beside the
- * moves, the alerts this device fired while the user was away
- * (`alertsFiredSince`) and the reports their companies put out
- * (`reportsSince`), each only where its time is known to fall after the
- * last visit.
- */
+/** What happened in the user's own tickers since their last visit. */
 
 /** Listings a visit keeps, portfolios first: one batch of quotes, and a small row in the state store. */
 const MAX_TRACKED_LISTINGS = 50;
@@ -37,9 +26,8 @@ const MAX_STRIP_ALERTS = 3;
 const MAX_STRIP_REPORTS = 3;
 const DAY_MS = 24 * 60 * 60_000;
 /**
- * Reads of a listing's reports dated at most this many days apart are reads
- * of one report: a company's reports are months apart, and one report's day
- * can differ by one between sources (New York's day, the listing's own).
+ * Reads of a listing's reports dated at most this many days apart are reads of one report: a company's
+ * reports are months apart, and one report's day can differ by one between sources (New York's day, the listing's own).
  */
 const SAME_REPORT_DAYS = 1;
 

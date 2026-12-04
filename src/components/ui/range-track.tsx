@@ -7,25 +7,19 @@ export interface RangeTrackProps {
   /** Cells the track spans. */
   width: number;
   /**
-   * The desktop and the web: the track takes the room its box gives it, so it
-   * follows the box's edges between two layouts, not `width` cells. The
-   * terminal always draws `width`.
+   * The desktop and the web: the track takes the room its box gives it, so it follows the box's edges
+   * between two layouts, not `width` cells.
    */
   fill?: boolean;
   markerColor: string;
   /**
-   * Mark a value past either end with an arrow at that end (a square on the
-   * desktop) instead of pinning the dot there, so it does not read as the low
-   * or the high itself.
+   * Mark a value past either end with an arrow at that end (a square on the desktop) instead of pinning
+   * the dot there, so it does not read as the low or the high itself.
    */
   outside?: boolean;
 }
 
-/**
- * Where a value sits between a low and a high (a day range, a 52-week range):
- * a rule with a dot on it. The caller draws the endpoints. The terminal draws
- * a box-drawing rule; the desktop draws a real line and dot, never glyphs.
- */
+/** Where a value sits between a low and a high (a day range, a 52-week range): a rule with a dot on it. */
 export function RangeTrack({ position, width, markerColor, outside = false, fill = false }: RangeTrackProps) {
   const colors = useThemeColors();
   const isDesktopWeb = useUiCapabilities().nativePaneChrome === true;

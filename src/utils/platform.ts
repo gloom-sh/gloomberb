@@ -26,11 +26,7 @@ function navigatorPlatform(
   ].filter(Boolean).join(" ");
 }
 
-/**
- * The OS the UI runs on. A `hint` that names an OS, such as the desktop host's
- * `process.platform`, wins. Anything else, including the web build's
- * `"browser"` sentinel, falls back to sniffing the navigator.
- */
+/** The OS the UI runs on. */
 export function detectPlatform(hint?: string): DesktopPlatform {
   return classifyPlatform(hint?.trim()) ?? classifyPlatform(navigatorPlatform()) ?? "unknown";
 }
@@ -38,14 +34,7 @@ export function detectPlatform(hint?: string): DesktopPlatform {
 /** A phone or a tablet, as its browser names itself. */
 const HANDHELD = /android|iphone|ipad|ipod|mobile|tablet|silk|kindle|windows phone/i;
 
-/**
- * Whether the browser runs on a computer whose desktop app opens a
- * `gloomberb://` link, as the browser says: a Mac. The Windows app registers
- * no handler for the scheme, so a link there reaches no app; there is no app
- * for Linux or ChromeOS; and a phone or a tablet has none. An iPad asks for
- * desktop sites as a Mac, and an iPhone can; its touch screen tells it from
- * one, since no Mac has any.
- */
+/** Whether the browser runs on a computer whose desktop app opens a `gloomberb://` link, as the browser says: a Mac. */
 export function desktopAppOpensLinks(
   navigatorLike: NavigatorLike | undefined = (globalThis as { navigator?: NavigatorLike }).navigator,
 ): boolean {

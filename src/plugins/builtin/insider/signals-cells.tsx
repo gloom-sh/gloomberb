@@ -8,12 +8,8 @@ import { missingCell } from "../shared/research-cells";
 import { INSIDER_BOTH_WAYS_MARK, type InsiderSignalFact } from "./signals-model";
 
 /**
- * A fact's colour, the roles the why chips had: the side's tone for a fact
- * the ranking counts, a holding's change in its sign's tone, NEW and EXITED
- * too; plain text for a figure it does not count; the research panes' muted
- * placeholder for the dash. `oneSide` is a table whose every row is on
- * `side` (the ranking): the side's tone would tint every figure alike, so a
- * fact keeps a tone only where its sign goes against the side.
+ * A fact's colour, the roles the why chips had: the side's tone for a fact the ranking counts, a
+ * holding's change in its sign's tone, NEW and EXITED too; plain text for a figure it does not count; the research panes' muted placeholder for the dash.
  */
 function factColor(fact: InsiderSignalFact, side: InsiderSignalSide, colors: ThemeColors, oneSide: boolean): string {
   if (fact.weight === "none") return colors.textMuted;
@@ -25,10 +21,8 @@ function factColor(fact: InsiderSignalFact, side: InsiderSignalSide, colors: The
 }
 
 /**
- * A fact as figures right-aligned in their cell: NEW and EXITED bold, a stake
- * counted on the net with the both-ways mark after it, muted. `width` sets it
- * in that many cells (the terminal's table); without it the content grows to
- * its track.
+ * A fact as figures right-aligned in their cell: NEW and EXITED bold, a stake counted on the net with
+ * the both-ways mark after it, muted.
  */
 function FactFigures({ fact, side, oneSide, selected, width }: { fact: InsiderSignalFact; side: InsiderSignalSide; oneSide: boolean; selected: boolean; width?: number }) {
   const colors = useThemeColors();

@@ -13,29 +13,9 @@ import {
 } from "./plugin-process";
 import { buildLazyChunks, lazyChunkPlugin } from "../renderers/dom/build-assets";
 
-/**
- * Compiles an external plugin for a renderer that cannot read the filesystem.
- *
- * The terminal renderer runs in Bun and can `import()` a plugin directly from
- * the plugins folder. The desktop view and the hosted browser app cannot:
- * they are browser contexts running a sealed bundle, so plugin source has to be
- * compiled to an ES module they can fetch.
- *
- * The hard part is not compiling, it is *sharing*. A plugin bundle that carries
- * its own React would give the process a second React instance and throw on the
- * first hook, and it has no way to reach the host's `gloomberb/*` modules at
- * all. So those specifiers are not bundled — they are rewritten to read from a
- * registry the host publishes on `globalThis` before it loads any plugin. One
- * instance of every shared module, exactly as on the terminal side where the
- * host is symlinked in.
- */
+/** Compiles an external plugin for a renderer that cannot read the filesystem. */
 
-/**
- * Source for a module that re-exports one shared specifier from the host
- * registry. Named exports have to be listed statically — `export *` cannot
- * forward from a runtime object — so the caller passes the names it found by
- * importing the real module.
- */
+/** Source for a module that re-exports one shared specifier from the host registry. */
 export function buildSharedModuleSource(specifier: string, exportNames: readonly string[]): string {
   const lines = [
     `const mod = globalThis[${JSON.stringify(PLUGIN_HOST_GLOBAL)}]?.[${JSON.stringify(specifier)}];`,
@@ -44,9 +24,7 @@ export function buildSharedModuleSource(specifier: string, exportNames: readonly
   ];
   for (const name of exportNames) {
     if (name === "default") continue;
-    // Copied once, when the plugin loads. Shared modules keep anything that
-    // changes (the theme behind `colors`, the locale) behind a stable object or
-    // function, so the copy stays current.
+    // Copied once, when the plugin loads.
     lines.push(`export const ${name} = mod[${JSON.stringify(name)}];`);
   }
   return lines.join("\n");
@@ -67,11 +45,7 @@ function hostModulePath(specifier: string): string | null {
   return hostPublicModules().get(specifier) ?? null;
 }
 
-/**
- * A plugin that did not compile. The message says which host export is
- * missing when that is the reason; `causes` keeps Bun's own messages for a
- * caller that classifies them, such as the registry check.
- */
+/** A plugin that did not compile. */
 export class PluginBundleError extends Error {
   constructor(readonly causes: readonly string[]) {
     super(causes.map((cause) => explainPluginLoadError(cause)).join("\n"));
@@ -87,13 +61,7 @@ export interface BundlePluginResult {
   warnings: string[];
 }
 
-/**
- * Bun plugin that redirects the shared specifiers to generated modules.
- *
- * `exportNamesFor` is injected so this stays testable and so the caller decides
- * how names are discovered — the bundler runs in Bun and can simply import the
- * real module, but a test should not have to.
- */
+/** Bun plugin that redirects the shared specifiers to generated modules. */
 function createSharedModuleResolver(
   exportNamesFor: (specifier: string) => Promise<readonly string[]>,
   onShared?: (specifier: string) => void,
@@ -102,10 +70,7 @@ function createSharedModuleResolver(
   const namespace = "gloom-host";
   const shared = new Set<string>(SHARED_SPECIFIERS);
 
-  // Only the specifiers this plugin handles. A catch-all filter hands every
-  // import in the plugin's dependencies through the hook, and Bun then drops
-  // namespace imports it should have kept (zod's `util` inside the MCP SDK
-  // evaluated as `util3 is not defined`).
+  // Only the specifiers this plugin handles.
   const escape = (value: string) => value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
   const filter = new RegExp(`^(?:${[...shared].map(escape).join("|")}|gloomberb(?:/.*)?)$`);
 

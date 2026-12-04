@@ -46,11 +46,8 @@ export interface PortfolioSummaryTotals {
   dailyPnl: number;
   dailyPnlPct: number;
   /**
-   * What Day (or a watchlist's Avg Day) is measured from, as each holding's
-   * change line says it: "vs Fri 16 Oct close" when they agree, "vs mixed
-   * closes" when they do not (an HKEX listing beside a US one), after the
-   * session of the extended-hours prints it is valued at, as the rows mark
-   * them ("AH vs Tue 10 Nov close"). Absent without a move.
+   * What Day (or a watchlist's Avg Day) is measured from, as each holding's change line says it: "vs Fri
+   * 16 Oct close" when they agree, "vs mixed closes" when they do not (an HKEX listing beside a US one), after the session of the extended-hours prints it is valued at, as the rows mark them ("AH vs Tue 10 Nov close").
    */
   dayChangeBasis?: string;
   /** Some holding's day is valued at an extended-hours print, which dayChangeBasis names. */
@@ -80,10 +77,8 @@ const WHOLE_AMOUNT_FROM = 1_000;
 const COMPACT_AMOUNT_FROM = 1_000_000_000;
 
 /**
- * An amount with thousands separators: to the currency's minor unit below a
- * thousand (101.10, ¥950), in whole units from there (1,588, -40,000) and
- * compact from a billion (1.23B). A signed amount carries + or -, except one
- * that rounds to zero.
+ * An amount with thousands separators: to the currency's minor unit below a thousand (101.10, ¥950),
+ * in whole units from there (1,588, -40,000) and compact from a billion (1.23B).
  */
 function bookAmountText(value: number | undefined, currency: string, signed: boolean): string {
   if (value == null || !Number.isFinite(value)) return formatCompactAmount(value);

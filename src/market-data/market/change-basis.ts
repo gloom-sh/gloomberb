@@ -23,10 +23,8 @@ const DAY_MS = 86_400_000;
 const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
 
 /**
- * What a quote's day change is measured from, so every change line can say
- * it: the close of a dated session (a future's settlement or last trade), a
- * previous close the venue's calendar cannot date, a coin's previous UTC
- * day (its price at 00:00 UTC) or the last 24 hours.
+ * What a quote's day change is measured from, so every change line can say it: the close of a dated
+ * session (a future's settlement or last trade), a previous close the venue's calendar cannot date, a coin's previous UTC day (its price at 00:00 UTC) or the last 24 hours.
  */
 export type QuoteChangeBasis =
   | DatedChangeBasis
@@ -43,18 +41,14 @@ interface DatedChangeBasis {
   venue?: string;
   /** Days of the venue's trading week it was closed between that session and the move's (holidays). */
   closed?: readonly string[];
-  /**
-   * A split took effect in the move's session (Quote.sessionSplit): the close
-   * it is measured from is on the new share basis.
-   */
+  /** A split took effect in the move's session (Quote.sessionSplit): the close it is measured from is on the new share basis. */
   split?: { exDate: string; priceFactor: number };
 }
 
 export interface QuoteChangeBasisOptions {
   /**
-   * Which move: the regular session a headline shows (getRegularSessionDisplay,
-   * the default), or the latest print a position's day is valued at
-   * (getActiveQuoteDisplay), extended hours included.
+   * Which move: the regular session a headline shows (getRegularSessionDisplay, the default), or the
+   * latest print a position's day is valued at (getActiveQuoteDisplay), extended hours included.
    */
   session?: "regular" | "active";
   /** A future's contract terms, whose settlement names what its move is from. */

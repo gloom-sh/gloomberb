@@ -7,11 +7,7 @@ import { chokepointSeriesFor, chokepointSeriesIds, chokepointShortName, KEY_CHOK
 
 const CHOKE_SERIES_LIMIT = 6;
 
-/**
- * CHOKE's chart: the key straits' daily transits together, or the one the
- * argument names. Text that names no strait (a ticker) is told which do, as
- * COT and PSD tell an unknown market or crop, rather than charting nothing.
- */
+/** CHOKE's chart: the key straits' daily transits together, or the one the argument names. */
 export async function createChokepointInstance(request: GeoRequest, arg?: string): Promise<PaneTemplateInstanceConfig> {
   const typed = arg?.trim();
   const named = typed ? await chokepointSeriesFor(request, typed) : null;

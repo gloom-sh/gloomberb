@@ -25,18 +25,14 @@ export interface ScenarioLeg {
   /** "mid" when the IV was solved from the quote midpoint rather than taken from the provider. */
   volatilitySource?: "mid";
   /**
-   * "mid" when a strategy seed entered the leg at the midpoint of the chain
-   * contract its id names; a hedge budget then buys it at the ask. Saving the
-   * leg from the editor drops it: the price is then as typed.
+   * "mid" when a strategy seed entered the leg at the midpoint of the chain contract its id names; a
+   * hedge budget then buys it at the ask.
    */
   priceSource?: "mid";
   multiplier: number;
 }
 
-/**
- * Shares of the underlying held with the option legs: a collar's or a protective
- * put's stock. Valued at spot, with no dividends, financing or fees.
- */
+/** Shares of the underlying held with the option legs: a collar's or a protective put's stock. */
 interface ScenarioUnderlying {
   /** Signed shares: positive holds, negative is short. */
   quantity: number;
@@ -393,9 +389,8 @@ export function scenarioDayText(label: string, form: DayCellForm = "full"): stri
 }
 
 /**
- * Each grid date as its column heads it: the UTC day, with the time where
- * another column is on the same day (a position valued on its expiry day:
- * `2026-11-20 14:30` and `2026-11-20 21:00`), so no two columns read alike.
+ * Each grid date as its column heads it: the UTC day, with the time where another column is on the
+ * same day (a position valued on its expiry day: `2026-11-20 14:30` and `2026-11-20 21:00`), so no two columns read alike.
  */
 export function scenarioDateLabels(dates: readonly number[]): string[] {
   const days = dates.map(utcDay);

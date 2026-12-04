@@ -2,15 +2,7 @@ import type { PaneTemplateDef } from "../../../types/plugin";
 import { logFailure } from "../../../utils/log-failure";
 import { getPaneShortcutArgKind } from "../routes/root/shortcuts";
 
-/**
- * What a pane function takes after its code when somebody else wrote the
- * command: a code in a chat message, or a link. Only an argument that names
- * something to look at. Free text is what some functions act on as they open
- * (ASKG asks it, THESIS starts one), which a click on somebody else's words
- * must never do, so a function that takes free text counts as taking none,
- * unless its template says the text only picks what the pane shows
- * (`argOnlySelects`).
- */
+/** What a pane function takes after its code when somebody else wrote the command: a code in a chat message, or a link. */
 export type FunctionArgKind =
   /** Nothing: the code alone. */
   | "none"
@@ -45,9 +37,8 @@ const MAX_TICKERS = 12;
 const TICKER_RE = /^\^?[A-Z0-9][A-Z0-9.:=/!-]{0,23}$/;
 
 /**
- * One word, as a link carries it: capitals, digits and the marks symbols and
- * codes use (`BTC`, `US10Y`, `US,JP`, `0001067983`), so a sentence after a
- * code (`G is great`) stays text.
+ * One word, as a link carries it: capitals, digits and the marks symbols and codes use (`BTC`,
+ * `US10Y`, `US,JP`, `0001067983`), so a sentence after a code (`G is great`) stays text.
  */
 const SELECTION_RE = /^[A-Z0-9^$][A-Z0-9.:=/!^$,_-]{0,63}$/;
 
@@ -64,9 +55,8 @@ function namesChoice(fn: { choices?: () => readonly string[] }, arg: string): bo
 }
 
 /**
- * Whether `arg` is what the function takes from somebody else: a ticker in
- * capitals, a list of them, one of the values it names, or for a function
- * whose text only picks what it shows, one word. Other free text never is.
+ * Whether `arg` is what the function takes from somebody else: a ticker in capitals, a list of them,
+ * one of the values it names, or for a function whose text only picks what it shows, one word.
  */
 export function acceptsFunctionArg(fn: { arg: string; choices?: () => readonly string[] }, arg: string): boolean {
   switch (fn.arg) {

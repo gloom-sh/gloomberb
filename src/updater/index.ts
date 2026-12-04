@@ -17,11 +17,7 @@ import {
   type GitHubReleaseAsset,
 } from "./github-releases";
 
-/**
- * How many of the newest releases the nightly channel looks through. Nightly
- * builds are only published for a new main, so any stable release outside this
- * window is older than the nightly builds inside it.
- */
+/** How many of the newest releases the nightly channel looks through. */
 const NIGHTLY_RELEASE_WINDOW = 30;
 
 function getRuntimeProcess(): Pick<NodeJS.Process, "platform" | "arch" | "argv" | "execPath" | "getBuiltinModule"> | null {
@@ -37,22 +33,12 @@ export interface ReleaseInfo {
   compressed?: boolean;
   /** SHA-256 of the downloaded GitHub release asset. */
   checksum?: string;
-  /**
-   * The channel the release was found on, so a desktop download fetches from
-   * the same release the check picked. Absent means stable.
-   */
+  /** The channel the release was found on, so a desktop download fetches from the same release the check picked. */
   channel?: UpdateChannel;
 }
 
 export interface UpdateProgress {
-  /**
-   * `ready`: the new version is downloaded and waiting. The terminal binary is
-   * already swapped and runs on the next launch; the desktop app applies it
-   * when `canRestart` is set and the user asks. Nothing restarts by itself.
-   * `done` is for a finished action that has nothing left to wait for: an
-   * install relaunching the app, or a download that found nothing to take,
-   * which the app shows as a passing notice.
-   */
+  /** `ready`: the new version is downloaded and waiting. */
   phase: "downloading" | "ready" | "replacing" | "done" | "error";
   percent?: number;
   error?: string;
@@ -68,10 +54,8 @@ export type UpdateAction =
   | { kind: "desktop" }
   | { kind: "manual"; command: string }
   /**
-   * A standalone binary this process cannot overwrite: a Nix store path, a
-   * distro package under /usr/bin, anything installed by root. Whatever put it
-   * there updates it; trying ourselves ended in "EROFS: read-only file system"
-   * in the header (#684).
+   * A standalone binary this process cannot overwrite: a Nix store path, a distro package under
+   * /usr/bin, anything installed by root.
    */
   | { kind: "managed"; reason: string };
 

@@ -6,14 +6,7 @@ function postWindowMove(id: "startWindowMove" | "stopWindowMove"): void {
 
 let endWindowMove: (() => void) | null = null;
 
-/**
- * Moves the window with the pointer until the button comes up. Electrobun
- * stops the move when its native monitor sees the release, but only if the
- * start reached it first: the start goes through the Bun process, and a quick
- * click releases before it lands, leaving the window following the bare
- * pointer until the next click. The release is sent from here too, as
- * Electrobun's own drag regions do; it always arrives after the start.
- */
+/** Moves the window with the pointer until the button comes up. */
 export function startElectrobunWindowDrag(): void {
   // A press whose release never reached the page (it ended outside the window) is over.
   endWindowMove?.();

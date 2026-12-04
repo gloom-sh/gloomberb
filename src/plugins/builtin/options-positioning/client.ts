@@ -110,9 +110,8 @@ export interface GammaPayload {
   /** When the quotes behind the volatilities were taken: the expiry's own, or the newest priced one's for all. */
   quotesAsOf: string | null;
   /**
-   * The instant gamma is evaluated at, which time to expiry runs from: now
-   * while the quotes are current, the spot's time with a closed session's
-   * quotes (before the open). Absent from older servers.
+   * The instant gamma is evaluated at, which time to expiry runs from: now while the quotes are current,
+   * the spot's time with a closed session's quotes (before the open).
    */
   gammaAsOf?: string | null;
   warnings: string[];
@@ -122,20 +121,15 @@ export interface GammaPayload {
 
 export type OptionsPositioningApi = Pick<typeof apiClient, "optionsPositioning">;
 
-/**
- * A US listing key ("SPY:ARCX") keeps only its symbol; an index keeps its
- * caret (^SPX). A listing abroad is refused: its bare symbol's chain is
- * another company's (SAN:EPA's would be Banco Santander's).
- */
+/** A US listing key ("SPY:ARCX") keeps only its symbol; an index keeps its caret (^SPX). */
 export const positioningSymbol = (symbol: string) => usListingSymbol(symbol, "Options data");
 
 const query = (symbol: string, expiry: string | null) =>
   new URLSearchParams({ symbol: positioningSymbol(symbol), ...(expiry ? { expiry } : {}) }).toString();
 
 /**
- * The last answer for each symbol and expiry, kept so OPX still shows it,
- * saying when it was saved, when the service cannot be reached. Every load
- * asks the service first: open interest and gamma move through the session.
+ * The last answer for each symbol and expiry, kept so OPX still shows it, saying when it was saved,
+ * when the service cannot be reached.
  */
 const cacheOptions = { source: "gloom-cloud", schemaVersion: 1, policy: { staleMs: 0, expireMs: 2 * 86_400_000 } };
 const cacheKey = (scope: string, symbol: string, request: string) => JSON.stringify([scope, symbol, request]);

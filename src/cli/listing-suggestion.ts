@@ -54,13 +54,7 @@ function nearness(typed: string, candidate: TickerSearchCandidate): number | nul
   return wanted.length >= MIN_TYPO_LENGTH && symbol.length >= MIN_TYPO_LENGTH && typoDistance(wanted, symbol) === 1 ? 1 : null;
 }
 
-/**
- * The search hit a symbol that was not found most likely meant, or null.
- * Only a real near match counts: the same letters and digits with other
- * punctuation, or one slip in a symbol of four characters or more. The first
- * result is never taken for being first, and a tie between different symbols
- * is no suggestion at all.
- */
+/** The search hit a symbol that was not found most likely meant, or null. */
 function nearestListing(typed: string, candidates: readonly TickerSearchCandidate[]): ListingSuggestion | null {
   const typedKey = typed.trim().replace(/^\$/, "").toUpperCase();
   const near = candidates

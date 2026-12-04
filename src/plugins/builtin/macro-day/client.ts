@@ -18,10 +18,7 @@ export const macroReleaseCache = createPluginCache<CloudMacroReleaseDaysPayload>
   policy: { staleMs: 30 * 60_000, expireMs: 90 * 86_400_000 },
 });
 
-/**
- * The bundled list, extended by the server's when it reaches further. A
- * failed read keeps the last list read; with none, the bundled list alone.
- */
+/** The bundled list, extended by the server's when it reaches further. */
 export async function loadMacroReleases(options: { force?: boolean } = {},
   read: () => Promise<CloudMacroReleaseDaysPayload> = () => apiClient.getCloudMacroReleaseDays()): Promise<MacroReleaseList> {
   const floor = bundledMacroReleases();
@@ -43,11 +40,7 @@ export interface MacroDayHistory {
 const CANCELLED = "Macro-day history load was cancelled";
 const US_LISTINGS_ONLY = "Macro-day moves are for US listings.";
 
-/**
- * A listing whose venue sits outside New York trades US releases on a different clock.
- * A bare symbol such as 7203.T carries no exchange, so its venue suffix names it,
- * and a listing key such as SAP:XETR names it before the ticker record has loaded.
- */
+/** A listing whose venue sits outside New York trades US releases on a different clock. */
 function isNonUsVenue(instrument: InstrumentRef): boolean {
   if (tickerHasListingSuffix(instrument.symbol)) return true;
   const zone = resolveExchangeTimeZone(instrument.exchange || parsePublicTickerKey(instrument.symbol).exchange);
@@ -88,10 +81,8 @@ export interface MacroDaySeriesHistory extends MacroDayHistory {
 const SERIES_LOOKBACK_DAYS = 5 * 366;
 
 /**
- * A FRED series (`FRED:T10Y2Y`) as the study's closes: each dated value, with
- * blank days (holidays FRED lists as no value) left out. A rate or spread in
- * percent moves by its level, read in basis points; any other series by its
- * return. Never rejects but on cancel.
+ * A FRED series (`FRED:T10Y2Y`) as the study's closes: each dated value, with blank days (holidays
+ * FRED lists as no value) left out.
  */
 export async function loadMacroDaySeriesHistory(
   request: { seriesId: string; signal?: AbortSignal },

@@ -8,10 +8,8 @@ import {
 } from "react";
 
 /**
- * The dialog hosts wrap the app, so every dialog renders outside it and cannot
- * reach the app's store, remote registry or keybindings. The app registers a
- * bridge that puts those providers back, and each host wraps every layer's
- * content with it. Private to the hosts, like dialog-stack.
+ * The dialog hosts wrap the app, so every dialog renders outside it and cannot reach the app's store,
+ * remote registry or keybindings.
  */
 export type DialogContentBridge = (content: ReactNode) => ReactNode;
 

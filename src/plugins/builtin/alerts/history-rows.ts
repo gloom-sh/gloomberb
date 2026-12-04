@@ -29,10 +29,7 @@ export interface AlertHistoryRow {
   delivered?: AlertHistoryItem;
 }
 
-/**
- * How far apart the app and Gloom Cloud send the same alert: a price alert is
- * checked minutes apart by each; an earnings alert goes off once on its day.
- */
+/** How far apart the app and Gloom Cloud send the same alert: a price alert is checked minutes apart by each. */
 const PRICE_MATCH_MS = 60 * 60_000;
 const EVENT_MATCH_MS = 24 * 3_600_000;
 
@@ -42,29 +39,19 @@ const upper = (value: unknown) => (typeof value === "string" && value ? value.to
 const METRIC_KINDS = ["pe", "ps", "rsi", "ma_cross", "close_ma", "rs_ratio", "rrg"];
 
 /**
- * The kinds this app fires only on a figure it has just read, so their log
- * entry always states one: the price or the move of the quote that set it
- * off, a valuation or technical reading, an implied volatility level.
+ * The kinds this app fires only on a figure it has just read, so their log entry always states one:
+ * the price or the move of the quote that set it off, a valuation or technical reading, an implied volatility level.
  */
 const FIGURE_KINDS = new Set(["price", "move", "iv_level", ...METRIC_KINDS]);
 
-/**
- * Whether a line owes History the figure that set it off: an alert this app
- * fired on one. With no figure its Value is a gap, never a blank that fits.
- *
- * Nothing else owes one. A rule change and a dated event have no figure; a
- * live scan logs its first condition's reading, which a match can come
- * without; and a delivery carries a figure only from a server that sends one,
- * which the line cannot tell from one that lost it.
- */
+/** Whether a line owes History the figure that set it off: an alert this app fired on one. */
 export function owesAlertFigure(row: Pick<AlertHistoryRow, "fired">): boolean {
   return !!row.fired && !row.fired.action && FIGURE_KINDS.has(row.fired.kind);
 }
 
 /**
- * Whether a Cloud delivery is the same alert the app fired: the same price
- * alert (Gloom Cloud names its id), or the same kind of alert on the same
- * symbol, within the time the two take to send it.
+ * Whether a Cloud delivery is the same alert the app fired: the same price alert (Gloom Cloud names
+ * its id), or the same kind of alert on the same symbol, within the time the two take to send it.
  */
 function sameAlert(entry: FiredAlert, item: AlertHistoryItem): boolean {
   // A rule created, re-armed or deleted here is no delivery.

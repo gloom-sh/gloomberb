@@ -8,13 +8,7 @@ import { hasStatementFinancials } from "./financials/model";
 import { isPharmaSignalsListing, PHARMA_SIGNALS_TAB_ID } from "./pharma-signals/eligibility";
 import { PharmaSignalsResearchTab } from "./pharma-signals/tab";
 
-/**
- * Tabs this module owns. They are registered through `setup()` like any other
- * contribution, and the pane also falls back to them in a host that has no
- * plugin registry bound, where an unresolved registry would otherwise leave the
- * body completely empty. Every shipping host binds one, so the fallback is a
- * backstop rather than a code path anything relies on.
- */
+/** Tabs this module owns. */
 export const TICKER_RESEARCH_BUILTIN_TABS: TickerResearchTabDef[] = [
   {
     id: "overview",

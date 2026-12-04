@@ -87,10 +87,8 @@ function FormError({ text, width, indent = LABEL_WIDTH + 1 }: { text: string | n
 /** A column's text on the desktop and the web, cut in CSS where its width ends. */
 const CELL_CLIP_STYLE = NATIVE_CLIP_STYLE;
 /**
- * A row's one text of no fixed width on the desktop and the web: it gives way,
- * cut in CSS, to the columns and buttons beside it. The desktop never shrinks
- * a line of text by itself, so without this a long one pushes the row's
- * buttons out of the pane.
+ * A row's one text of no fixed width on the desktop and the web: it gives way, cut in CSS, to the
+ * columns and buttons beside it.
  */
 const SHRINK_CLIP_STYLE = { ...NATIVE_CLIP_STYLE, flex: "0 1 auto" } as const;
 

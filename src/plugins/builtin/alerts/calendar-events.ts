@@ -40,9 +40,8 @@ const MACRO_RELEASE_NAMES: Record<MacroAlertEvent, readonly string[]> = {
 };
 
 /**
- * A calendar name's words as they are matched: lower case, `y/y` as `yoy`
- * (the feeds write it both ways), S&P as `sp`, anything else not a letter or
- * a digit a space.
+ * A calendar name's words as they are matched: lower case, `y/y` as `yoy` (the feeds write it both
+ * ways), S&P as `sp`, anything else not a letter or a digit a space.
  */
 export function calendarNameWords(name: string): string[] {
   return name.toLowerCase()
@@ -64,9 +63,8 @@ export interface ReleaseRename {
 }
 
 /**
- * A name's words with a renamed series' former name put as its current one
- * (`caixin pmi` as `ratingdog pmi`), and the rename; null for a name that
- * carries none.
+ * A name's words with a renamed series' former name put as its current one (`caixin pmi` as `ratingdog
+ * pmi`), and the rename.
  */
 function withCurrentName(words: readonly string[]): { words: string[]; rename: ReleaseRename } | null {
   for (const { former, current, since } of RENAMED_RELEASES) {

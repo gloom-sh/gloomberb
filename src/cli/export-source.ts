@@ -1,11 +1,6 @@
 /**
- * Where exported data comes from, said the same way by every command that
- * writes CSV or JSON, so an export can go in an audit file as it is: CSV ends
- * with `#` lines and JSON carries a `source` object with the same fields.
- * CSV and NDJSON rows also end with five columns naming what each row is
- * (`EXPORT_IDENTITY_COLUMNS`), less any the table already has by name, then
- * `retrieved_at`; a dated export adds `period`, `released` and `retrieved`
- * after the five instead. Columns a report adds later follow them all.
+ * Where exported data comes from, said the same way by every command that writes CSV or JSON, so an
+ * export can go in an audit file as it is: CSV ends with `#` lines and JSON carries a `source` object with the same fields.
  */
 import { formatFreshnessLine, type ReportFreshness } from "./pane-functions/freshness";
 import { parseReportTime } from "../utils/utc-time";
@@ -50,27 +45,20 @@ export function exportSource(freshness: ReportFreshness): ExportSource {
 }
 
 /**
- * The columns every row of an export that ends with these lines carries,
- * last and in this order, so a row says what it is after `head`, a filter or
- * concatenating files: what was asked for, the unit of its values, the bar
- * interval or observation frequency served, and the source and as-of date the
- * closing lines give.
+ * The columns every row of an export that ends with these lines carries, last and in this order, so a
+ * row says what it is after `head`, a filter or concatenating files: what was asked for, the unit of its values, the bar interval or observation frequency served, and the source and as-of date the closing lines give.
  */
 export const EXPORT_IDENTITY_COLUMNS = ["symbol_or_series", "currency_or_unit", "interval", "source", "as_of"] as const;
 
 /**
- * The columns a dated export (`econ`, `fred`, `fn ECST`) ends with after the
- * five: the period a figure covers, when it was released, and when this export
- * retrieved it. `as_of` is then the release, and these three say the rest, so a
- * row never has to be read against the closing lines to be dated.
+ * The columns a dated export (`econ`, `fred`, `fn ECST`) ends with after the five: the period a figure
+ * covers, when it was released, and when this export retrieved it.
  */
 export const EXPORT_DATING_COLUMNS = ["period", "released", "retrieved"] as const;
 
 /**
- * The column an undated export ends with after the five: when this export
- * retrieved the data, an ISO instant in UTC, so a row copied away from the
- * closing lines still says when it was fetched. A dated export says it in
- * `retrieved`.
+ * The column an undated export ends with after the five: when this export retrieved the data, an ISO
+ * instant in UTC, so a row copied away from the closing lines still says when it was fetched.
  */
 export const EXPORT_RETRIEVAL_COLUMN = "retrieved_at";
 
@@ -87,17 +75,11 @@ export interface ExportIdentity {
   currencyOrUnit?: string | null;
   /** The bar interval or observation frequency actually returned: `1d`, `1mo`, `daily`, `monthly`. */
   interval?: string | null;
-  /**
-   * Who this row is cited to, where a table's rows come from different
-   * publishers (each venue's own contract). Blank says its source has no name
-   * to give and stays blank; null or absent leaves the closing lines' source,
-   * which names them all.
-   */
+  /** Who this row is cited to, where a table's rows come from different publishers (each venue's own contract). */
   source?: string | null;
   /**
-   * When this row was observed, where a table's rows are dated apart (each
-   * ticker's price in a ranking): an ISO date or instant. Null leaves `as_of`
-   * blank; absent, it is the closing lines' observation date.
+   * When this row was observed, where a table's rows are dated apart (each ticker's price in a ranking):
+   * an ISO date or instant.
    */
   asOf?: string | null;
   /** In a dated export: the period the figure covers, as its publisher names it (`Sep 2026`, `2026-09-01`). */
@@ -114,10 +96,8 @@ function rowAsOf(value: string | null): string {
 }
 
 /**
- * The five cells of `EXPORT_IDENTITY_COLUMNS` for a row: blank where the
- * command cannot say, and `as_of` the row's own observation time when it has
- * one, else the observation date of the closing lines, blank when they read
- * `not published`.
+ * The five cells of `EXPORT_IDENTITY_COLUMNS` for a row: blank where the command cannot say, and
+ * `as_of` the row's own observation time when it has one, else the observation date of the closing lines, blank when they read `not published`.
  */
 export function exportIdentityCells(freshness: ReportFreshness, identity: ExportIdentity = {}): string[] {
   const source = exportSource(freshness);
@@ -131,9 +111,8 @@ export function exportIdentityCells(freshness: ReportFreshness, identity: Export
 }
 
 /**
- * The cells of `EXPORT_DATING_COLUMNS` for a row: its period and release as
- * the data states them, blank when it does not, and the time this export
- * retrieved the data.
+ * The cells of `EXPORT_DATING_COLUMNS` for a row: its period and release as the data states them,
+ * blank when it does not, and the time this export retrieved the data.
  */
 export function exportDatingCells(freshness: ReportFreshness, identity: ExportIdentity = {}): string[] {
   return [identity.period?.trim() ?? "", rowAsOf(identity.released ?? null), exportSource(freshness).retrievalTime];

@@ -4,17 +4,7 @@ import { readAsOne, rowReadAt } from "../../../market-data/perpetual-open-intere
 import { perpFreshness } from "./freshness";
 import { venueName } from "./model";
 
-/**
- * An asset's perpetual markets as DES lists them: one row per venue.
- *
- * A venue often lists one asset several times: Bybit's BTC settles in USDT,
- * in USDC and inversely in BTC, and on Hyperliquid each builder dex (xyz, flx,
- * km...) deploys its own NVDA. Listed contract by contract they read as the
- * same line over and over, so each venue's contracts are one market here: the
- * deepest contract gives the row its mark, funding and premium, and the open
- * interest and volume are the venue's whole. A row reached twice (the same
- * market id in two cases, or answered by two reads) is one contract.
- */
+/** An asset's perpetual markets as DES lists them: one row per venue. */
 export interface PerpVenueMarket {
   /** `hyperliquid:BTC`: the venue and the asset, whatever the contract. */
   key: string;

@@ -15,25 +15,22 @@ const QR_FG = "#000000";
 const QR_BG = "#ffffff";
 
 /**
- * Desktop QR modules are whole pixels, about a quarter of a text row (4 px at
- * the default size), so the code scans from a phone held at reading distance
- * without filling the dialog. Fewer than 3 px and a camera struggles.
+ * Desktop QR modules are whole pixels, about a quarter of a text row (4 px at the default size), so
+ * the code scans from a phone held at reading distance without filling the dialog.
  */
 const QR_MODULE_ROWS = 1 / 4.5;
 const MIN_QR_MODULE_PX = 3;
 
 /**
- * Desktop rows around the QR code: the browser button with the row under it,
- * the row between the code and what follows, the link, and the status with
- * the row above it. The code (a figure, about a row and a half) adds two.
+ * Desktop rows around the QR code: the browser button with the row under it, the row between the code
+ * and what follows, the link, and the status with the row above it.
  */
 const DESKTOP_ROWS_BESIDE_QR = 6;
 const DESKTOP_CODE_ROWS = 2;
 
 /**
- * The pixel size of each QR module on the desktop: whole pixels, as large as
- * the default size allows within `availablePx`, or null when even the
- * smallest a camera reads does not fit.
+ * The pixel size of each QR module on the desktop: whole pixels, as large as the default size allows
+ * within `availablePx`, or null when even the smallest a camera reads does not fit.
  */
 function desktopQrModulePx(modules: number, availablePx: number, cellHeightPx: number): number | null {
   const target = Math.max(MIN_QR_MODULE_PX, Math.round(cellHeightPx * QR_MODULE_ROWS));
@@ -45,37 +42,20 @@ function desktopQrModulePx(modules: number, availablePx: number, cellHeightPx: n
 interface SignInCodePanelProps {
   /** The page the browser button opens. */
   url: string | null;
-  /**
-   * The link shown and drawn as the QR code, when it differs from `url`: a
-   * short link that leads to the same page. Null shows neither, for a page
-   * whose own address is too long to read or scan. Defaults to `url`.
-   */
+  /** The link shown and drawn as the QR code, when it differs from `url`: a short link that leads to the same page. */
   link?: string | null;
-  /**
-   * A code to show under the QR code: Gloom's own sign-in compares it with
-   * the page it opens. A broker connect shows none.
-   */
+  /** A code to show under the QR code: Gloom's own sign-in compares it with the page it opens. */
   code: string | null;
   status: { text: string; color: string };
   /** Rows available to this panel; drives the degradation tiers. */
   height: number;
-  /**
-   * Scope for the browser key. A host that holds every key it does not use
-   * (the sign-in gate) passes its own, so the key runs ahead of the hold.
-   */
+  /** Scope for the browser key. */
   shortcutScope: string;
   /** Whether `b` opens the link: a pane's panel takes it only while the pane has the keyboard. */
   browserKey?: boolean;
 }
 
-/**
- * A browser hand-off: button, QR code, an optional short code, the URL, and a
- * live status. Used to sign in to Gloom, to connect a broker and to finish a
- * Pro checkout. Degrades by height: the QR needs its full module grid in the
- * terminal, so short terminals drop decoration first and finally fall back to
- * the URL (and code), which works over SSH too. The desktop draws the QR as an image in whole
- * pixel modules, smaller when the rows run out.
- */
+/** A browser hand-off: button, QR code, an optional short code, the URL, and a live status. */
 export function SignInCodePanel(props: SignInCodePanelProps) {
   useAppLanguage();
   const renderer = useRendererHost();

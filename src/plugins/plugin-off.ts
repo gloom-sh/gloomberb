@@ -1,10 +1,7 @@
 import type { AppNotificationRequest } from "../types/plugin";
 import type { DisabledPluginOwner } from "./registry";
 
-/**
- * Opening something whose plugin is switched off. A pane added for it would
- * stay hidden, so the open is refused and the user is offered the switch.
- */
+/** Opening something whose plugin is switched off. */
 export class PluginOffError extends Error {
   constructor(readonly plugin: DisabledPluginOwner, what: string) {
     super(`Turn on ${plugin.name} to open ${what}.`);

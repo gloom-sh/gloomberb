@@ -12,10 +12,7 @@ import type { PaneTemplateDef } from "./plugin-pane-templates";
 import type { PaneDef } from "./plugin-panes";
 import type { TickerRecord } from "./ticker";
 
-/**
- * Named render slots. The host renders only `status:widget`; the other names
- * are never drawn and are kept so existing plugins still type-check.
- */
+/** Named render slots. */
 export interface GloomSlots {
   /** @deprecated Never rendered. Use `ctx.registerTickerResearchTab`. */
   "ticker-research:tab": { ticker: TickerRecord; financials: TickerFinancials | null };
@@ -77,11 +74,7 @@ interface CliLaunchEnvironment {
   terminalHeight: number;
 }
 
-/**
- * The resume state the app writes at exit and reads at startup. A plugin whose
- * CLI command launches the UI seeds it so the pane opens on what was asked for
- * rather than on what the last session left behind.
- */
+/** The resume state the app writes at exit and reads at startup. */
 export type { AppSessionSnapshot } from "../core/state/session-persistence";
 
 export interface CliLaunchConfigResult<TLaunchState = unknown> {
@@ -138,25 +131,12 @@ export interface CliCommandDef {
   execute(args: string[], ctx: CliCommandContext): void | CliDispatchResult | Promise<void | CliDispatchResult>;
 }
 
-/**
- * Where a plugin can actually run.
- *
- * `cli` and `tui` run in Bun and may use Node APIs. `desktop` runs in the
- * Electrobun view. `web` runs in the browser at term.gloom.sh, which rules out
- * Node builtins entirely — a plugin opening a TCP socket (IBKR Gateway) can
- * never be web-capable, no matter what it declares.
- *
- * Plugins may declare this, but the registry derives it from a static import
- * scan and overwrites the declaration. Treat an author-supplied value as a hint.
- */
+/** Where a plugin can actually run. */
 export type PluginTarget = "cli" | "tui" | "desktop" | "web";
 
 export const ALL_PLUGIN_TARGETS: readonly PluginTarget[] = ["cli", "tui", "desktop", "web"];
 
-/**
- * One setting a plugin needs from the user before it is useful, such as an API
- * key. Values are stored in the plugin's `configState` under `key`.
- */
+/** One setting a plugin needs from the user before it is useful, such as an API key. */
 export interface PluginConfigField {
   key: string;
   label: string;
@@ -173,12 +153,8 @@ export interface PluginConfigField {
 export interface GloomPlugin {
   id: string;
   /**
-   * Where this plugin's saved state lives: its `pluginConfig` entry, its resume
-   * state, and the per-pane state its panes write. Defaults to `id`.
-   *
-   * Set it when a plugin is renamed, or moves out of this repository under a
-   * new id, so the threads, tabs, and defaults a user already has stay theirs.
-   * Everything else (the toggle, the marketplace, seeding) keys off `id`.
+   * Where this plugin's saved state lives: its `pluginConfig` entry, its resume state, and the per-pane
+   * state its panes write.
    */
   stateId?: string;
   name: string;
@@ -190,33 +166,17 @@ export interface GloomPlugin {
   /** Defaults to every target when omitted. */
   targets?: readonly PluginTarget[];
   /**
-   * Third-party hosts the plugin fetches from, as bare domains
-   * (`"api.example.com"`; a parent domain also covers its subdomains).
-   *
-   * Terminal and desktop reach anything, so this is informational there and
-   * is what the plugin directory shows under "Network access". On the web the
-   * browser cannot call a host that sends no CORS headers, so the hosted app
-   * proxies exactly the hosts the bundled plugins declare here and refuses
-   * the rest. A plugin that leaves a host out works on the desktop and fails
-   * on the web.
-   *
-   * Hosts reached by a plugin's dependencies count too: declare every host
-   * contacted on the plugin's behalf, including authentication endpoints.
+   * Third-party hosts the plugin fetches from, as bare domains (`"api.example.com"`; a parent domain
+   * also covers its subdomains).
    */
   hosts?: readonly string[];
   /** Shown in the marketplace pane and on the website. */
   homepage?: string;
-  /**
-   * Settings the plugin cannot work without. Declaring them gives the plugin a
-   * "Set up <name>" command, a form the marketplace opens from its `s` key, and
-   * a `needs setup` status until every required field has a value. Read the
-   * values back with `ctx.configState.get(key)`.
-   */
+  /** Settings the plugin cannot work without. */
   configSchema?: PluginConfigField[];
   /**
-   * Overrides the default readiness rule (every required `configSchema` field
-   * has a value) for plugins whose setup is not a plain form, such as a broker
-   * login or a file that must exist.
+   * Overrides the default readiness rule (every required `configSchema` field has a value) for plugins
+   * whose setup is not a plain form, such as a broker login or a file that must exist.
    */
   isConfigured?(values: Record<string, unknown>): boolean;
 
@@ -227,11 +187,7 @@ export interface GloomPlugin {
   paneTemplates?: PaneTemplateDef[];
   broker?: BrokerAdapter;
   capabilities?: PluginCapability[];
-  /**
-   * Series the plugin adds to the data catalog, chartable against any other
-   * catalog entry. A definition that fails validation is skipped and logged;
-   * `ctx.registerSeries` adds series later and throws instead.
-   */
+  /** Series the plugin adds to the data catalog, chartable against any other catalog entry. */
   series?: readonly SeriesDefinition[];
   slots?: Partial<{
     [K in keyof GloomSlots]: (props: GloomSlots[K]) => ReactNode;

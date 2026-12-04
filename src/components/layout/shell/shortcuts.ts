@@ -60,12 +60,7 @@ export type PaneManagementAccelerators = Record<
   string | undefined
 >;
 
-/**
- * Menu accelerators for the pane actions, read from the same table the keys
- * are. A native menu only takes chords on the platform modifier; the terminal
- * menu shows Ask Gloom on the chord a terminal delivers (Alt+A), not on
- * Ctrl+Shift+A, which many terminals keep for themselves.
- */
+/** Menu accelerators for the pane actions, read from the same table the keys are. */
 export function paneManagementAccelerators(
   keybindings: ResolvedKeybindings,
   mode: ShortcutDisplayMode = "platform",
@@ -115,9 +110,8 @@ export function resolvePaneManagementShortcut(
 }
 
 /**
- * Whether a modal surface (the pane menu, window mode) keeps a key from the
- * app behind it: every unmodified key, and a modified chord only when it is one
- * of the app's own bindings, so platform chords (Cmd+Q, copy) still work.
+ * Whether a modal surface (the pane menu, window mode) keeps a key from the app behind it: every
+ * unmodified key, and a modified chord only when it is one of the app's own bindings, so platform chords (Cmd+Q, copy) still work.
  */
 export function modalSurfaceOwnsKey(
   event: Pick<KeyEventLike, "name" | "key" | "ctrl" | "meta" | "super" | "shift" | "alt">,

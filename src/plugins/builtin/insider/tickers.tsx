@@ -96,10 +96,8 @@ interface TickersViewProps {
 }
 
 /**
- * INS on several tickers (`INS MO,PM,LMT`, or a watchlist's name), as `fn INS
- * MO,PM,LMT` reads them: their Form 4 lines in one table with the Ticker
- * column first, or their insiders, a choice in the query bar as for one
- * ticker.
+ * INS on several tickers (`INS MO,PM,LMT`, or a watchlist's name), as `fn INS MO,PM,LMT` reads them:
+ * their Form 4 lines in one table with the Ticker column first, or their insiders, a choice in the query bar as for one ticker.
  */
 export function InsiderTickersView(props: TickersViewProps) {
   const [storedView, setView] = usePluginPaneState<InsiderViewMode>("insider:view", "trades");
@@ -126,10 +124,8 @@ interface TradesAnswer {
 const TYPE_FILTER_LABELS: Record<InsiderTypeFilter, string> = { all: "All", trades: "Buys and sells", other: "Other" };
 
 /**
- * The several tickers' trades: each company's last Form 4 filings, as many as
- * `fn INS` reads (20), its lines together and newest first in the order the
- * tickers were given, the Ticker column first. The Type filter is the one INS
- * on a ticker has, opening on buys and sells; Enter opens a line's filing.
+ * The several tickers' trades: each company's last Form 4 filings, as many as `fn INS` reads (20), its
+ * lines together and newest first in the order the tickers were given, the Ticker column first.
  */
 function TickersTradesView({ symbols, width, height, focused, viewBar }: TickersViewProps & { viewBar: QueryBarView<InsiderViewMode> }) {
   const colors = useThemeColors();

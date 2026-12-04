@@ -1,11 +1,6 @@
 import { canonicalExchange, isKnownExchangeCode, isPredictionMarketExchange, parsePublicTickerKey } from "../utils/exchanges";
 
-/**
- * A prediction market as a listing: its market id on its venue's code
- * (`KXGREENLAND-29` on `KALSHI`). Saved tickers carry it as `KALSHI:KXGREENLAND-29`,
- * as the bare id with the venue in the exchange, or, from before the venue was
- * read first, as the venue `KALSHI` with the market id in the exchange.
- */
+/** A prediction market as a listing: its market id on its venue's code (`KXGREENLAND-29` on `KALSHI`). */
 export interface PredictionMarketListing {
   /** The market id: `KXGREENLAND-29`. */
   symbol: string;

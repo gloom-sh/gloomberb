@@ -47,9 +47,8 @@ import {
 } from "./versions";
 
 /**
- * The releases read: one page of GitHub's list holds them beside the nightly
- * builds, so a load is one request unless nightlies crowd the page. The
- * oldest version, maybe cut short, is left out.
+ * The releases read: one page of GitHub's list holds them beside the nightly builds, so a load is one
+ * request unless nightlies crowd the page.
  */
 const CHANGELOG_LIMIT = 80;
 /** GitHub can hang or be blocked outright; the pane must still reach a verdict. */
@@ -67,11 +66,7 @@ interface ChangelogData {
 const changelogCache = createTtlCache<ChangelogData>({ ttlMs: CHANGELOG_CACHE_TTL_MS });
 const CHANGELOG = "changelog";
 
-/**
- * CHANGELOG.md from Gloom Cloud, which reads GitHub with its own credentials,
- * else from GitHub itself; null when neither has it, and then each version
- * takes its first update's title.
- */
+/** CHANGELOG.md from Gloom Cloud, which reads GitHub with its own credentials, else from GitHub itself. */
 async function readSummaries(signal: AbortSignal): Promise<string | null> {
   try {
     return await getReleaseSummaries(signal);

@@ -155,10 +155,7 @@ const PLAN_COMPARISON_ROWS = [
 type PlanColumn = DataTableColumn & { id: "capability" | "free" | "plus" | "pro" };
 type PlanRow = typeof PLAN_COMPARISON_ROWS[number];
 
-/**
- * Free, Plus and Pro, one row per capability. The Pro column is tinted, and
- * so is the column of the plan the account is on.
- */
+/** Free, Plus and Pro, one row per capability. */
 function PlanComparison({
   width,
   activePlan,
@@ -307,9 +304,7 @@ export function AccountManagementPane({ focused, width, height }: PaneProps) {
     refreshAfterYearlySwitch,
     focusYearlyDismiss,
   );
-  // The account's own paid plan, renewing: gloom.sh's cancel window shows then
-  // too. A trial has Cancel Trial, Pro through a team is the team's to cancel,
-  // and a failed payment shows Pay Invoice in this place.
+  // The account's own paid plan, renewing: gloom.sh's cancel window shows then too.
   const ownSubscription = paymentRecovery.plan?.subscription;
   const canCancelPro = (planAccess.isPayingPro || planAccess.isPayingPlus)
     && ownSubscription?.active === true

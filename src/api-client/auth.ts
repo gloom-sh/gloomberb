@@ -121,11 +121,7 @@ export class CloudAuthApi {
     });
   }
 
-  /**
-   * Polls a pending device sign-in. Unlike the email flow, approval hands back
-   * a raw session token in the body instead of a Set-Cookie header; the caller
-   * installs it through the same path boot restoration uses.
-   */
+  /** Polls a pending device sign-in. */
   async pollDeviceSignIn(deviceCode: string): Promise<DeviceAuthTokenResponse> {
     return this.options.request<DeviceAuthTokenResponse>("/auth/device/token", {
       method: "POST",
@@ -142,12 +138,7 @@ export class CloudAuthApi {
   }
 
   async getSession(isCurrent: () => boolean): Promise<{ user: AuthUser | null; validated: boolean }> {
-    // The answer describes whichever credential was on the wire when the
-    // request left. On boot a check can go out before the persisted token is
-    // installed; by the time "no session" comes back, the token and the cached
-    // user are in place, and applying that answer wiped them. Re-check with the
-    // credential that exists now instead of trusting an answer about one that
-    // no longer does.
+    // The answer describes whichever credential was on the wire when the request left.
     const credential = this.options.getSessionToken();
     const previousUser = this.options.getCurrentUser();
     const retainedSession = () => ({ user: this.options.getCurrentUser(), validated: false });
@@ -182,11 +173,7 @@ export class CloudAuthApi {
     }
   }
 
-  /**
-   * Emails a password reset link. The reset itself completes on the gloom.sh
-   * site, so the app only ever sends the email. The server answers the same
-   * way whether or not the address exists.
-   */
+  /** Emails a password reset link. */
   async requestPasswordReset(email: string): Promise<void> {
     await this.options.request("/auth/request-password-reset", {
       method: "POST",
@@ -207,10 +194,7 @@ export class CloudAuthApi {
     );
   }
 
-  /**
-   * Creates a short-lived browser handoff for the captured native session.
-   * The server deliberately returns an opaque one-time URL, never the session cookie.
-   */
+  /** Creates a short-lived browser handoff for the captured native session. */
   async createBrowserHandoff(): Promise<CloudBrowserHandoffResponse> {
     return this.options.request<CloudBrowserHandoffResponse>(
       "/cloud/auth/browser-handoff",
@@ -340,11 +324,7 @@ export class CloudAuthApi {
     });
   }
 
-  /**
-   * A session signed in more than a day ago sends the account's password;
-   * without it the server refuses with 403 and says in `confirm` whether to
-   * ask for the password or to log in again (see deleteAccountRefusal).
-   */
+  /** A session signed in more than a day ago sends the account's password. */
   async deleteAccount(password?: string): Promise<void> {
     await this.options.request("/account", {
       method: "DELETE",

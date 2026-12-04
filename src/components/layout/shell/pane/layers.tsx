@@ -30,10 +30,8 @@ import { useAppSelector } from "../../../../state/app/context";
 import { keepsPaneLayer } from "../fullscreen";
 
 /**
- * The terminal's route to ticker search for a single-ticker pane, which the desktop takes from
- * the ticker in its title: the search's key ends the pane's footer, the first hint to go under
- * More when the footer is narrow. The key is the app's and bound already, so the hint only says
- * it (the pane menu has it as Change Ticker...); a click on it searches.
+ * The terminal's route to ticker search for a single-ticker pane, which the desktop takes from the
+ * ticker in its title: the search's key ends the pane's footer, the first hint to go under More when the footer is narrow.
  */
 function withChangeTickerHint(footer: CombinedPaneFooter, ticker: string | null, key: string, onPress: () => void): CombinedPaneFooter {
   if (!ticker || !key) return footer;
@@ -94,11 +92,7 @@ interface ShellPaneLayersProps {
   windowModePaneId: string | null;
 }
 
-/**
- * What a pane's chrome calls back into the shell. One stable object that
- * always reaches the shell's current handlers, so a pane layer re-renders only
- * when something it draws changed, not whenever the shell does.
- */
+/** What a pane's chrome calls back into the shell. */
 interface PaneLayerActions {
   paneMouseDown: (paneId: string, event: any) => void;
   hover: (paneId: string) => void;
@@ -187,9 +181,8 @@ function usePaneQuickSettings(getPaneQuickSettings: PaneLayerProps["getPaneQuick
 }
 
 /**
- * Desktop: what a pane's content reads to follow a resize between catch-ups
- * (`useLiveStretch`): the frame's size as the content rendered, and where the
- * drag has it on each move. `sizeOf` must be stable while its inputs are.
+ * Desktop: what a pane's content reads to follow a resize between catch-ups (`useLiveStretch`): the
+ * frame's size as the content rendered, and where the drag has it on each move.
  */
 function useLivePaneFrame(
   live: LiveDragStore,
@@ -204,14 +197,7 @@ function useLivePaneFrame(
   } : null), [height, live, sizeOf, width]);
 }
 
-/**
- * A docked pane at its layout rect. On the desktop a divider drag moves and
- * sizes it by restyling its box on every move (`useLiveBoxFrame`), so its
- * header, body and footer stretch with the split and nothing renders; its
- * content renders at the new size a few times a second (`useLiveCatchUp`),
- * charts and heat maps follow the frame in between (`useLiveStretch`), and
- * the release lays the split out once.
- */
+/** A docked pane at its layout rect. */
 function PaneLayerBody({
   pane,
   rect,
@@ -426,9 +412,8 @@ const FloatingPaneFrame = memo(function FloatingPaneFrame(props: PaneLayerProps 
 });
 
 /**
- * Px a desktop resize edge reaches out past a floating pane's border, and in
- * over it: a few px either way, so it takes neither a press meant for what
- * sits next to the pane nor much of the pane's own scrollbar.
+ * Px a desktop resize edge reaches out past a floating pane's border, and in over it: a few px either
+ * way, so it takes neither a press meant for what sits next to the pane nor much of the pane's own scrollbar.
  */
 const RESIZE_EDGE_OUTSIDE_PX = 3;
 const RESIZE_EDGE_INSIDE_PX = 3;
@@ -467,11 +452,7 @@ function resizeEdgeStyle(rect: FloatingRect, edges: ResizeEdges) {
   return { left: x, top: y, width: w, height: h };
 }
 
-/**
- * Desktop: the invisible strips along a floating pane's edges and corners
- * that resize it, as a window's do. They straddle the border, short of the
- * header's buttons.
- */
+/** Desktop: the invisible strips along a floating pane's edges and corners that resize it, as a window's do. */
 const FloatingResizeEdges = memo(function FloatingResizeEdges({
   paneId,
   rect,
@@ -611,9 +592,8 @@ const FloatingPaneLayer = memo(function FloatingPaneLayer({
 });
 
 /**
- * A tiled split's divider, which follows the pointer while it is dragged: on
- * the desktop by restyling itself each move, with the dividers inside the
- * split it resizes, in the terminal by redrawing.
+ * A tiled split's divider, which follows the pointer while it is dragged: on the desktop by restyling
+ * itself each move, with the dividers inside the split it resizes, in the terminal by redrawing.
  */
 const DockDividerLayer = memo(function DockDividerLayer({
   divider,

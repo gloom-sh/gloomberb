@@ -7,9 +7,8 @@ import { carryPerShareEstimate } from "./estimated-per-share";
 export const FINANCIAL_VINTAGE_NOTICE = "Latest available statements may include restatements. Historical as-of values are not reconstructed.";
 
 /**
- * The key of a statement or ratio table's first row in the pane, the day each
- * period ends: part of the heading, not a line of figures, so a capture's
- * checks on a table's values leave it out.
+ * The key of a statement or ratio table's first row in the pane, the day each period ends: part of the
+ * heading, not a line of figures, so a capture's checks on a table's values leave it out.
  */
 export const PERIOD_END_ROW_ID = "period-end";
 
@@ -368,9 +367,8 @@ const WITHHELD_LINES: Record<string, string> = {
 };
 
 /**
- * "SG&A blank for 2026-06-30, 2025-12-31, 2025-06-30: source value below zero.": lines Gloom Cloud left blank
- * rather than serve an impossible figure (CATL's SG&A, read by the source as a difference of years to date it
- * counts otherwise). `shown` keeps the lines the table has a row for. Null when none is.
+ * "SG&A blank for 2026-06-30, 2025-12-31, 2025-06-30: source value below zero.": lines Gloom Cloud
+ * left blank rather than serve an impossible figure (CATL's SG&A, read by the source as a difference of years to date it counts otherwise).
  */
 function withheldLinesNote(statements: readonly Pick<FinancialStatement, "date">[], shown?: ReadonlySet<string>): string | null {
   const ends = new Map<string, string[]>();
@@ -405,10 +403,7 @@ function omittedLinesNote(statements: readonly FilledRow[], shown?: ReadonlySet<
   return `${lines} left blank: the company's results announcements count ${ends.size > 1 ? "them" : "it"} otherwise than the statements source.`;
 }
 
-/**
- * A merged row's fill, for the filled lines it still holds as the filled row
- * gave them; a line another source's row supplied is that source's.
- */
+/** A merged row's fill, for the filled lines it still holds as the filled row gave them. */
 function retainedFill(merged: FinancialStatement, rows: Array<FinancialStatement | undefined>): StatementFill | undefined {
   for (const row of rows) {
     const fill = row?.filledFrom;
@@ -422,9 +417,8 @@ function retainedFill(merged: FinancialStatement, rows: Array<FinancialStatement
 }
 
 /**
- * The months a row's flows cover where its list's usual is another: 6 for a
- * half Gloom Cloud filled into the quarterly list from a results announcement.
- * Undefined for a row of its list's usual length.
+ * The months a row's flows cover where its list's usual is another: 6 for a half Gloom Cloud filled
+ * into the quarterly list from a results announcement.
  */
 export function statementPeriodMonths(row: Pick<FinancialStatement, "filledFrom">): number | undefined {
   return row.filledFrom?.source === "results" ? row.filledFrom.periodMonths : undefined;

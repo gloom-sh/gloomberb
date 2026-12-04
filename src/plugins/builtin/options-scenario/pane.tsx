@@ -112,9 +112,7 @@ export function OptionsScenarioPane({ width, height, focused }: PaneProps) {
   }, [settings, underlying, exchange, market]);
   const [stored, setPosition] = usePluginPaneState<ScenarioPosition | null>("position", seeded.value);
   const storedPosition = stored?.symbol === underlying && (!exchange || stored.exchange === exchange) ? stored : seeded.value;
-  // Following the market marks the position to the live spot and each leg's
-  // live midpoint on every applied quote batch. A spot typed on the command
-  // line is a what-if and stays; a frozen or screenshot scenario never moves.
+  // Following the market marks the position to the live spot and each leg's live midpoint on every applied quote batch.
   const liveStreaming = useLiveStreamingSetting();
   const [followState, setFollow] = usePluginPaneState<boolean | null>("followMarket", null);
   const follow = !frozen && !frozenMarket && (followState ?? !(settings.spot != null && settings.spot !== "" && typeof settings.seedLeg !== "string"));

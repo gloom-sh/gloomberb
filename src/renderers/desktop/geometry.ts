@@ -1,7 +1,6 @@
 /**
- * Screens and window frames for the desktop app, in the coordinates the
- * shell reports them in: one virtual desktop where every display has its
- * place. Nothing here talks to a shell; the window host does (window-host.ts).
+ * Screens and window frames for the desktop app, in the coordinates the shell reports them in: one
+ * virtual desktop where every display has its place.
  */
 
 export interface Rect {
@@ -57,11 +56,7 @@ export function usableDisplays(displays: readonly DesktopDisplay[]): DesktopDisp
     ));
 }
 
-/**
- * One display, as placements remember it: where it sits, its size and its
- * scale. A display unplugged and plugged back in the same place gets the
- * same key, whatever id the shell gives it.
- */
+/** One display, as placements remember it: where it sits, its size and its scale. */
 export function displayKey(display: DesktopDisplay): string {
   const { x, y, width, height } = display.bounds;
   const scale = Math.round((display.scaleFactor || 1) * 100) / 100;

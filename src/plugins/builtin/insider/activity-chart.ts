@@ -29,11 +29,8 @@ function weekStart(date: Date): string {
 }
 
 /**
- * The filings' open-market buys and sales (codes P and S) of shares, not
- * derivatives, by the week they traded, oldest first. A trade on a form with
- * the Rule 10b5-1 box checked counts as a plan trade. Lines are taken as the
- * 90-day totals above the chart take them, so the bars add up to them; with
- * `since`, only trades from then on.
+ * The filings' open-market buys and sales (codes P and S) of shares, not derivatives, by the week they
+ * traded, oldest first.
  */
 export function insiderWeeklyActivity(parsed: readonly ParsedInsiderFiling[], since = Number.NEGATIVE_INFINITY): InsiderWeek[] {
   const weeks = new Map<string, InsiderWeek>();
@@ -80,10 +77,8 @@ export interface InsiderChartPalette {
 }
 
 /**
- * The chart over INS's trades: each week's shares bought above zero and sold
- * below it, plan trades in their own muted bars, against the daily close on
- * an axis of its own from the first week shown. Empty when there is no
- * open-market trade, or only one week of them and no price to set it against.
+ * The chart over INS's trades: each week's shares bought above zero and sold below it, plan trades in
+ * their own muted bars, against the daily close on an axis of its own from the first week shown.
  */
 export function insiderActivitySeries(weeks: readonly InsiderWeek[], prices: readonly PricePoint[] | null, palette: InsiderChartPalette): ResolvedSeries[] {
   if (weeks.length === 0) return [];

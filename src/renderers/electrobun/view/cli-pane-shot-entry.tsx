@@ -95,17 +95,9 @@ declare global {
   }
 }
 
-// Loading is detected from an explicit marker rendered by Spinner and
-// PaneStatusBody. Matching on body text instead made any pane whose real
-// content contains the word "loading" (a changelog release note, a news
-// headline) wait forever and time out.
+// Loading is detected from an explicit marker rendered by Spinner and PaneStatusBody.
 const SHOT_LOADING_SELECTOR = "[data-gloom-status=\"loading\"]";
-/**
- * How long a capture waits for the one read that stands in for a pane's
- * quote stream. Past it the pane is drawn from what it loaded itself (an
- * option chain's own quotes): a quote service slow to answer the visible
- * contracts held `fn OMON` for close to a minute.
- */
+/** How long a capture waits for the one read that stands in for a pane's quote stream. */
 const STREAMED_QUOTES_WAIT_MS = 4_000;
 const TRACKED_RESPONSE_METHODS = new Set<PropertyKey>([
   "arrayBuffer",

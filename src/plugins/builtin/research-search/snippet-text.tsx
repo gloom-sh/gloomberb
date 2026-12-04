@@ -7,13 +7,7 @@ import { truncateSegments, type SnippetSegment } from "./snippet";
 const LINE_STYLE = { ...NATIVE_CLIP_STYLE, flex: "0 1 auto" } as const;
 const INLINE_STYLE = { display: "inline" } as const;
 
-/**
- * Renders one line of text where matched terms are styled instead of shown as
- * literal `<mark>` tags. Marked runs are foreground-only so a selected table row
- * keeps its own background. With a `width`, a line too long for it ends in an
- * ellipsis: in the terminal at that many cells, on the desktop and the web by
- * CSS where its box ends.
- */
+/** Renders one line of text where matched terms are styled instead of shown as literal `<mark>` tags. */
 export function SnippetText({
   segments,
   width,

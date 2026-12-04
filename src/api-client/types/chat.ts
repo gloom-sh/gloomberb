@@ -1,11 +1,7 @@
 import type { ChatPaneLink } from "../chat-pane-link";
 import type { PublicPortfolioAnalytics } from "./account";
 
-/**
- * What stands behind a chat account. `discord` is a person on the Gloom
- * Discord who has not linked a Gloom account: a ghost with no profile, no DMs.
- * A server that predates the field leaves it out, which reads as a human.
- */
+/** What stands behind a chat account. */
 export type ChatAccountType = "human" | "managed_llm" | "discord";
 
 /** Where a message was written. A message without one came from the app. */
@@ -38,10 +34,8 @@ export interface ChatUserSummary {
 }
 
 /**
- * An image in a chat message, as the server stored it: `width`, `height`,
- * `size` and `mime` describe the stored copy, not the upload. `url` opens in an
- * <img> without headers; signed links last one to two hours, and a fresh copy
- * of the message carries a fresh one.
+ * An image in a chat message, as the server stored it: `width`, `height`, `size` and `mime` describe
+ * the stored copy, not the upload.
  */
 export interface ChatAttachment {
   id: string;
@@ -60,11 +54,7 @@ export interface ChatReactionUser {
   accountType?: ChatAccountType | null;
 }
 
-/**
- * One emoji on a message: how many reacted, whether you did, and the first
- * few who did, oldest first. `emoji` is the character, or `:name:` for a
- * custom Discord server emoji.
- */
+/** One emoji on a message: how many reacted, whether you did, and the first few who did, oldest first. */
 export interface ChatReaction {
   emoji: string;
   count: number;
@@ -96,25 +86,16 @@ export interface ChatMessage {
   } | null;
   /** Images in display order. A server that predates them leaves this out. */
   attachments?: ChatAttachment[];
-  /**
-   * Emoji reactions in the order they first appeared. Message lists from a
-   * server that knows reactions always carry it; a live copy of a message
-   * (an edit) leaves it out, and the reactions held stay.
-   */
+  /** Emoji reactions in the order they first appeared. */
   reactions?: ChatReaction[];
   /**
-   * Only on the author's copy of a public message whose images are still being
-   * checked ("pending") or could not be checked ("failed"). Nobody else has the
-   * message yet.
+   * Only on the author's copy of a public message whose images are still being checked ("pending") or
+   * could not be checked ("failed").
    */
   attachmentReview?: "pending" | "failed";
   /** What the message opens in the terminal (a Gloom Wire story or calendar). Only the server sets it. */
   paneLink?: ChatPaneLink;
-  /**
-   * An announcement Gloom posted, drawn as one. Only the server sets it, and
-   * only on one that still stands: a retracted announcement is the removal
-   * placeholder without it.
-   */
+  /** An announcement Gloom posted, drawn as one. */
   announcement?: true;
   clientStatus?: "sending" | "failed";
   clientError?: string | null;
@@ -139,11 +120,7 @@ export interface ChatChannel {
   teamId?: string;
   dmUser?: ChatUserSummary | null;
   members?: ChatUserSummary[];
-  /**
-   * When the newest message you can see in a direct or group conversation was
-   * sent; null when it has none. Absent from channels of other kinds and from
-   * servers that do not report it.
-   */
+  /** When the newest message you can see in a direct or group conversation was sent; null when it has none. */
   lastMessageAt?: string | null;
 }
 

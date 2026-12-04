@@ -62,12 +62,7 @@ function nodeFigure(node: PositionedNode, focusId: string | undefined, cells: nu
 }
 
 const GROUP_SEPARATOR = "  ·  ";
-/**
- * The cohort groups and their shares on one line of `cells`. A group shows
- * whole or is left to the table behind "+N more", so no share stands cut off
- * from what it is a share of: the first is always shown, cut to the line if it
- * must be, the others keep a whole form of their basis.
- */
+/** The cohort groups and their shares on one line of `cells`. */
 function groupsText(groups: readonly SupplyRow[], focusId: string | undefined, cells: number): string {
   const entries: string[] = [];
   for (const [index, row] of groups.entries()) {
@@ -83,14 +78,7 @@ function groupsText(groups: readonly SupplyRow[], focusId: string | undefined, c
   return `${entries.join(GROUP_SEPARATOR)}${more > 0 ? `${GROUP_SEPARATOR}+${more} more` : ""}`;
 }
 
-/**
- * Suppliers flow in from the left and customers out to the right of the
- * focus company. Ribbon width follows a disclosed share or dollar figure on
- * one comparable scale per column; a relationship without one is a hairline.
- * Hover or select a ribbon or card to bring it forward; click to open the
- * counterparty. The desktop draws SVG ribbons and real cards; the terminal
- * draws the same geometry in braille with aligned text.
- */
+/** Suppliers flow in from the left and customers out to the right of the focus company. */
 export function SupplyFlow({ rows, symbol, focusName, focusId, width, height, focused, selectedId, onSelect, onOpen, onVisible }: {
   rows: SupplyRow[]; symbol: string; focusName?: string | null; focusId?: string; width: number; height: number; focused: boolean;
   selectedId: string | null; onSelect: (id: string) => void; onOpen: (row: SupplyRow) => void; onVisible: (ids: string[]) => void;

@@ -40,12 +40,7 @@ export interface BookExposure {
   scopes: BookScope[];
 }
 
-/**
- * Market value of every symbol in scope, in the base currency, the same way
- * the portfolio pane totals them. Theses match positions by symbol, so this
- * is the only portfolio data they need. A watchlist scope has no values,
- * only membership.
- */
+/** Market value of every symbol in scope, in the base currency, the same way the portfolio pane totals them. */
 export function useBookExposure(collectionId: string | null): BookExposure {
   const tickersBySymbol = useAppSelector((state) => state.tickers);
   const cachedFinancials = useAppSelector((state) => state.financials);

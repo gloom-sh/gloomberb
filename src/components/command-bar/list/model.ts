@@ -26,10 +26,7 @@ export interface ResultItem {
   lines?: CommandBarResultLine[];
   /** Short tag drawn left of the label: a shortcut, an asset class, a document type. */
   badge?: string;
-  /**
-   * An instrument's name, drawn muted after the symbol. Listings that share a
-   * symbol (SAP on NYSE and XETRA, Saputo as SAP on TSX) differ only here.
-   */
+  /** An instrument's name, drawn muted after the symbol. */
   name?: string;
   right?: string;
   /** Provider type retained for symbol/alias identity checks. */
@@ -44,26 +41,19 @@ export interface ResultItem {
   /** Materialize this exact listing when another command consumes the row. */
   resolveTicker?: () => Promise<TickerRecord>;
   /**
-   * A ticker row's three choices: `des` opens it as DES does (the row's `action`), `new` in a
-   * new research pane (its `secondaryAction`), and `pane` changes the focused pane's ticker, as
-   * ticker search's Enter does.
+   * A ticker row's three choices: `des` opens it as DES does (the row's `action`), `new` in a new
+   * research pane (its `secondaryAction`), and `pane` changes the focused pane's ticker, as ticker search's Enter does.
    */
   pickTicker?: (how: TickerPick) => void;
-  /**
-   * What the pane this row opens will load, so the bar can warm it while the
-   * row is the pick. Unset when only opening can tell (a broker contract, a
-   * saved ticker with several).
-   */
+  /** What the pane this row opens will load, so the bar can warm it while the row is the pick. */
   prefetchInstrument?: InstrumentRef;
   shortcutQuery?: string;
   searchText?: string;
   /** The query names this pane's view exactly, rather than matching its search text. */
   exactViewMatch?: boolean;
   /**
-   * The words that name one of the bar's own actions outright, as other apps
-   * call it (Fullscreen Pane: maximize, zoom, full screen). A word typed in
-   * small letters that begins one leads with the action, ahead of a listing
-   * the same letters spell. Unlike `searchText`, never its label or description.
+   * The words that name one of the bar's own actions outright, as other apps call it (Fullscreen Pane:
+   * maximize, zoom, full screen).
    */
   commandWords?: readonly string[];
   /** Tints the trailing marker and the section heading with the AI accent. */
@@ -73,11 +63,7 @@ export interface ResultItem {
    * does not describe: an AI candidate with the text it runs, or Ask Gloom.
    */
   searchChoice?: { kind: "assist"; input: string } | { kind: "ask-gloom" };
-  /**
-   * Set false for rows that answer nothing on their own — a placeholder, or an
-   * offer the user never asked for. The list skips them when it picks the
-   * selection for an untouched query, so plain Enter always runs a real match.
-   */
+  /** Set false for rows that answer nothing on their own — a placeholder, or an offer the user never asked for. */
   defaultSelectable?: boolean;
   secondaryAction?: () => void | Promise<void>;
   checked?: boolean;

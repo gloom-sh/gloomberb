@@ -65,10 +65,8 @@ function secTextColumns(rows: readonly HeadlessPaneRow[]): HeadlessPaneColumn[] 
 const INSIDER_FORM = /^4(?:\/A)?$/i;
 
 /**
- * The Form 4 rows with the stories that report them: `stories` on the row, and
- * a note under it that names each (`fn story <id>` opens one). The other rows,
- * and a Form 4 Gloom Cloud could not be asked about, stay as they were, and
- * the report says nothing of it: the stories are a lead, not its data.
+ * The Form 4 rows with the stories that report them: `stories` on the row, and a note under it that
+ * names each (`fn story <id>` opens one).
  */
 async function withFilingStories(
   rows: HeadlessPaneRow[],
@@ -89,13 +87,7 @@ async function withFilingStories(
   });
 }
 
-/**
- * A fund's filings as the text report prints them. Filed, Form and what the
- * filing is stay in a narrow table: below 100 columns the acceptance time is
- * left out. Every row is the fund's registrant's (its trust), so no Issuer
- * column repeats it, as the pane's list names a filer only when there are
- * several; exports keep it.
- */
+/** A fund's filings as the text report prints them. */
 function fundFilingTextColumns(rows: readonly HeadlessPaneRow[]): HeadlessPaneColumn[] {
   const issuers = new Set(rows.map((row) => row.cik));
   return secTextColumns(rows)
@@ -122,9 +114,8 @@ const defaultDependencies: SecHeadlessDependencies = {
 };
 
 /**
- * The fund filings list's empty text: a fund that files none of the fund
- * forms, such as a grantor trust (IBIT, GLD) filing 10-Ks and 10-Qs, says so
- * and where its filings are.
+ * The fund filings list's empty text: a fund that files none of the fund forms, such as a grantor
+ * trust (IBIT, GLD) filing 10-Ks and 10-Qs, says so and where its filings are.
  */
 function fundFilingsEmpty(symbol: string, searched: { count: number; complete: boolean }): string {
   if (searched.count === 0) return `No SEC filings found for ${symbol}.`;

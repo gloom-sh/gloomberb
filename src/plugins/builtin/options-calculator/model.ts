@@ -6,10 +6,8 @@ export const OPTIONS_CALCULATOR_PANE_ID = "options-calculator";
 export const OPTIONS_CALCULATOR_TEMPLATE_ID = "options-calculator-pane";
 
 /**
- * How a chain came by the IV it seeded, when solving the contract's own
- * midpoint from spot does not give it back: solved against the expiry's
- * put-call parity forward, solved from the other side's midpoint (the
- * out-of-the-money one), or read off the neighbouring strikes.
+ * How a chain came by the IV it seeded, when solving the contract's own midpoint from spot does not
+ * give it back: solved against the expiry's put-call parity forward, solved from the other side's midpoint (the out-of-the-money one), or read off the neighbouring strikes.
  */
 export type ChainIvBasis =
   | { volatility: number; kind: "forward"; forward: number }
@@ -17,9 +15,8 @@ export type ChainIvBasis =
   | { volatility: number; kind: "filled" };
 
 /**
- * The instant a seeded calculator counts days from (a chain's quote time, a
- * surface's), and the spot it was valued at with how the chain stamps it
- * (`close Mon 23 Nov`; null for the regular session's latest price).
+ * The instant a seeded calculator counts days from (a chain's quote time, a surface's), and the spot
+ * it was valued at with how the chain stamps it (`close Mon 23 Nov`; null for the regular session's latest price).
  */
 export interface OptionCalcValuation {
   at: number;
@@ -44,9 +41,8 @@ export interface OptionCalcDraft extends OptionPricingInput {
 }
 
 /**
- * Edited contracts retain numeric what-if inputs, but lose the old contract's
- * market attribution: its quote, the chain's IV basis and, once the days or
- * the contract change, the instant the days ran from.
+ * Edited contracts retain numeric what-if inputs, but lose the old contract's market attribution: its
+ * quote, the chain's IV basis and, once the days or the contract change, the instant the days ran from.
  */
 export function updateOptionCalcDraft(current: OptionCalcDraft, patch: Partial<OptionCalcDraft>): OptionCalcDraft {
   const changedContract = (["symbol", "side", "strike", "daysToExpiry"] as const)

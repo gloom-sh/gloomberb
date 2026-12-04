@@ -1,9 +1,6 @@
 /**
- * What one cell of a pasted list or a typed argument is before anything is
- * looked up: a symbol, a figure (a price, a weight, a share count) or junk
- * a sheet leaves where a value is missing (`N/A`, `--`, `$$$`). Every list
- * reader and every lookup of a list's symbols decide it here, so a price
- * from a European sheet (`2.582,52`) is never searched for as a ticker.
+ * What one cell of a pasted list or a typed argument is before anything is looked up: a symbol, a
+ * figure (a price, a weight, a share count) or junk a sheet leaves where a value is missing (`N/A`, `--`, `$$$`).
  */
 
 /** A sign before a figure: plus, hyphen-minus or the minus sign. */
@@ -46,9 +43,8 @@ export function isFigure(cell: string): boolean {
 }
 
 /**
- * A figure that is never a symbol: one with a decimal or thousands mark, a
- * sign, a percent or a currency mark (`1.899`, `2,5`, `+4`, `12%`, `$12`). A
- * bare whole number is not one, as `7203` and `0700` are tickers on their own.
+ * A figure that is never a symbol: one with a decimal or thousands mark, a sign, a percent or a
+ * currency mark (`1.899`, `2,5`, `+4`, `12%`, `$12`).
  */
 export function isNumberCell(cell: string): boolean {
   const text = cell.trim();

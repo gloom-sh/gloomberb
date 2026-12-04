@@ -6,10 +6,8 @@ import { displayWidth, MISSING_VALUE } from "../../../utils/format";
 import { catalystAgency, catalystCell, catalystDate, catalystDateBasis, catalystDateWithheld, catalystListedSpan, fitCatalystColumns, shortPartyName, type CatalystDateRead, type FitColumn } from "./model";
 
 /**
- * The calendar's kinds of event, each a view with its own columns: what a
- * date means, and what a status says, differ between a trial's completion, a
- * drug's decision day ahead, a decision made, a company's results and a
- * rule's comment deadline.
+ * The calendar's kinds of event, each a view with its own columns: what a date means, and what a
+ * status says, differ between a trial's completion, a drug's decision day ahead, a decision made, a company's results and a rule's comment deadline.
  */
 export type CatalystKind = "company" | "drugs" | "approvals" | "trials" | "regulation" | "legal";
 

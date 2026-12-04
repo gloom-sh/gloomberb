@@ -2,9 +2,8 @@ import { MIN_FLOAT_HEIGHT, MIN_FLOAT_WIDTH, type FloatingRect } from "../../../.
 import type { ResizeEdges } from "./index";
 
 /**
- * Floating windows snapped edge to edge resize together: dragging the edge
- * one shares with its neighbours moves that line for all of them, so the
- * middle of two windows side by side resizes both, as a dock divider does.
+ * Floating windows snapped edge to edge resize together: dragging the edge one shares with its
+ * neighbours moves that line for all of them, so the middle of two windows side by side resizes both, as a dock divider does.
  */
 
 /** How close two edges are to count as one line, and how far two spans overlap to count as neighbours, in cells. */
@@ -84,9 +83,8 @@ function groupOnAxis(windows: readonly Member[], dragged: Member, axis: "x" | "y
 }
 
 /**
- * The windows a resize of `dragged` by `edges` moves with it: on each axis
- * it resizes, those whose edge lies on the line of the dragged edge and that
- * sit beside a window on the other side of it. None, when it is alone there.
+ * The windows a resize of `dragged` by `edges` moves with it: on each axis it resizes, those whose
+ * edge lies on the line of the dragged edge and that sit beside a window on the other side of it.
  */
 export function resolveSharedEdges(windows: readonly Member[], dragged: Member, edges: ResizeEdges): SharedEdgeGroups {
   const others = windows.filter((window) => window.id !== dragged.id);
@@ -111,11 +109,8 @@ function moveEdge(rect: FloatingRect, axis: "x" | "y", side: -1 | 1, delta: numb
 }
 
 /**
- * Where every window of the groups goes when the dragged one is resized to
- * `resized`: the shared line follows the dragged edge, held where any window
- * on it would go under its minimum size or past the area. `rects` has every
- * window that moves, the dragged one too (its rect on that axis set by the
- * line).
+ * Where every window of the groups goes when the dragged one is resized to `resized`: the shared line
+ * follows the dragged edge, held where any window on it would go under its minimum size or past the area.
  */
 export function applySharedEdges(
   groups: SharedEdgeGroups,

@@ -14,24 +14,15 @@ export interface AlertRule {
   regularHoursOnly?: true;
   metric?: import("./metric-model").AlertMetric;
   /**
-   * A move from the previous close rather than a price level: `targetPrice` is
-   * the move in percent, `above` a rise, `below` a fall and `crosses` either.
-   * Kept in its own synced list (`MOVE_ALERTS_KEY`).
+   * A move from the previous close rather than a price level: `targetPrice` is the move in percent,
+   * `above` a rise, `below` a fall and `crosses` either.
    */
   move?: boolean;
   /** The session a move rule last went off in (the close it was measured from); it arms again in the next one. */
   moveSession?: string;
-  /**
-   * The latest session a move rule went off in on a device, as its quote dates
-   * the move (changeSessionDate). Kept in the synced rule, so Gloom Cloud never
-   * pushes or emails a session the app already alerted on.
-   */
+  /** The latest session a move rule went off in on a device, as its quote dates the move (changeSessionDate). */
   moveDay?: string;
-  /**
-   * Written on every synced move rule by an app that syncs `moveDay`. Gloom
-   * Cloud judges only rules that carry it: an older app alerts on its own and
-   * syncs nothing of it, and drops the field when it rewrites the list.
-   */
+  /** Written on every synced move rule by an app that syncs `moveDay`. */
   syncsMoveDay?: true;
   /** What the last move read was measured from, as its quote's change line names it. */
   lastMoveBasis?: QuoteChangeBasis;
@@ -55,11 +46,7 @@ export interface AlertRule {
   lastQuoteExchange?: string;
   /** That quote was of a London line in pence (117.35p), whose levels are written in pence. */
   lastQuotePence?: boolean;
-  /**
-   * The pre-market, after-hours or overnight session the last reading's price
-   * is a print of, which lists say beside it; absent for the regular session's
-   * price or close.
-   */
+  /** The pre-market, after-hours or overnight session the last reading's price is a print of, which lists say beside it. */
   lastQuoteSession?: ExtendedSession;
   message?: string;
 }

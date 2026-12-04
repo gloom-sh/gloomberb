@@ -25,12 +25,7 @@ const cloudSocket: TerminalRelaySocket = {
   serverOffers: (feature) => apiClient.socketServerOffers(feature),
 };
 
-/**
- * Lets a remote assistant connected to the Gloom Cloud MCP drive this
- * terminal. Mounted once per app window that owns the layout; renders
- * nothing itself (the prompts open as dialogs, the chip is a status widget).
- * Off while the Gloom Cloud plugin is off.
- */
+/** Lets a remote assistant connected to the Gloom Cloud MCP drive this terminal. */
 export function TerminalRelayHost({ device }: { device: TerminalRelayDevice | undefined }) {
   const handle = useRemoteControlHandler();
   const dialog = useOptionalDialog();

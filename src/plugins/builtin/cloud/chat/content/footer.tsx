@@ -14,13 +14,7 @@ import { useChatFunctions } from "../pane-links/commands";
 import { openChatImageViewer, ScopedChatPreview, type ChatPreviewScope } from "../attachments/desktop";
 import { canReactToMessage } from "../reactions";
 
-/**
- * The chat pane's keys, shown in its footer and listed in its pane menu. The
- * hints are the bindings for everything but Enter and `i`, which the chat's
- * own handler owns because they depend on the composer and the selection.
- * With no message selected both open the composer, as a click on it does, so
- * the footer leaves that out and only the pane menu lists Compose.
- */
+/** The chat pane's keys, shown in its footer and listed in its pane menu. */
 export function useChatFooter({
   composing,
   canSend,
@@ -56,11 +50,7 @@ export function useChatFooter({
   reactionsEnabled = false,
   openReactionPicker,
 }: {
-  /**
-   * The composer or the New DM overlay owns the keyboard. Hints about the
-   * selected message drop out; the rest stay, so the footer does not come and
-   * go (and move the transcript) each time the composer takes focus.
-   */
+  /** The composer or the New DM overlay owns the keyboard. */
   composing: boolean;
   canSend: boolean;
   selectedIdx: number;

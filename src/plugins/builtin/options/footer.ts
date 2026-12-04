@@ -12,11 +12,7 @@ import type { OptionQuoteCoverage, OptionQuoteCoverageStatus } from "./live-quot
 import { formatOptionPrice, optionSpread, type OptionMarketReference } from "./market-reference";
 import type { optionSnapshotFreshness } from "../shared/volatility/option-snapshot";
 
-/**
- * Stream coverage the pane reports once the account is entitled to real-time
- * options. Real-time quotes need no word; delayed quotes, all or some, are the
- * footer's clock, its detail on hover.
- */
+/** Stream coverage the pane reports once the account is entitled to real-time options. */
 function optionsCoverageSegment(status: OptionQuoteCoverageStatus, delayLabel?: string): PaneFooterSegment | null {
   const id = "options-access";
   if (status === "live") return null;
@@ -27,11 +23,8 @@ function optionsCoverageSegment(status: OptionQuoteCoverageStatus, delayLabel?: 
 }
 
 /**
- * The selected contract belongs in the status bar rather than above the chain:
- * it changes on every cursor move, and the chain already carries the contract's
- * bid, ask and last as columns, its expiry as the tab strip above them. What is
- * left is the identity, how stale the two clocks are, and whatever the chain's
- * own columns cannot say about the quote.
+ * The selected contract belongs in the status bar rather than above the chain: it changes on every
+ * cursor move, and the chain already carries the contract's bid, ask and last as columns, its expiry as the tab strip above them.
  */
 function optionContractFooterSegments(
   reference: OptionMarketReference | undefined,
@@ -44,9 +37,7 @@ function optionContractFooterSegments(
     ? formatRelativeTime(milliseconds, now) : null;
   const quoteAge = age(reference.lastUpdated);
   const tradeAge = age(reference.lastTradeDate * 1000);
-  // A visible SPRD column already prints the percentage on every row, so the
-  // status bar only adds the absolute width it leaves out. It always names the
-  // reason a quote has no midpoint, which the column can only render as a dash.
+  // A visible SPRD column already prints the percentage on every row, so the status bar only adds the absolute width it leaves out.
   const spreadSegment: PaneFooterSegment | null = spread.kind !== "two-sided"
     ? {
       id: "options-spread",
@@ -152,10 +143,7 @@ export function useOptionsAccessFooter({
     return segment ? [segment] : [];
   }, [coverageDelay, proCoverage, quoteCoverage.status, segment, snapshot, unserved]);
 
-  // Rebuilt every render so the quote and trade ages keep counting with the
-  // stream; the registration compares by value, so only a changed label
-  // reaches the footer. Access leads: for a free account it is the pressable
-  // upgrade segment, and the info row truncates from the right.
+  // Rebuilt every render so the quote and trade ages keep counting with the stream.
   const info = [
     ...(savedAt != null ? [savedCopyFooterSegment("options-saved-copy", savedAt)] : []),
     ...accessInfo, ...optionContractFooterSegments(reference, spreadColumnVisible),

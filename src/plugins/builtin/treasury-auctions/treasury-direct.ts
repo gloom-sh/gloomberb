@@ -7,18 +7,14 @@ import { inClearingOrder } from "./client";
 import type { TreasuryAuction } from "./types";
 
 /**
- * TreasuryDirect's securities search lists every security announced or
- * auctioned, results included, as soon as Treasury posts them. Fiscal Data's
- * auction dataset is the fuller record but updates in batches and has stopped
- * updating for weeks at a time, so the board reads this beside it for the
- * auctions of the last weeks and the ones announced.
+ * TreasuryDirect's securities search lists every security announced or auctioned, results included, as
+ * soon as Treasury posts them.
  */
 const SEARCH_URL = "https://www.treasurydirect.gov/TA_WS/securities/search";
 
 /**
- * How far back the search is read: wider than the longest stretch Fiscal Data
- * has been seen to lag, small enough to stay one request of about 90 KB
- * compressed (the search sends every field of a security; a year is ten times that).
+ * How far back the search is read: wider than the longest stretch Fiscal Data has been seen to lag,
+ * small enough to stay one request of about 90 KB compressed (the search sends every field of a security; a year is ten times that).
  */
 export const DIRECT_LOOKBACK_DAYS = 60;
 /** Announced auctions are listed days to two weeks ahead; a month leaves none out. */
@@ -37,9 +33,8 @@ const DIRECT_FETCH = createThrottledFetch({
 const isoDate = (time: number): string => new Date(time).toISOString().slice(0, 10);
 
 /**
- * The days a board for `days` days of history reads from TreasuryDirect:
- * that many days back, no further than `DIRECT_LOOKBACK_DAYS`, up to a month
- * ahead. Both ends are inclusive.
+ * The days a board for `days` days of history reads from TreasuryDirect: that many days back, no
+ * further than `DIRECT_LOOKBACK_DAYS`, up to a month ahead.
  */
 function directSearchRange(days: number, now = Date.now()): { startDate: string; endDate: string } {
   return {

@@ -44,9 +44,8 @@ type PlotDrag =
   | ChartToolDrag;
 
 /**
- * A press on the plot and what it drags: a pan (which coasts on the desktop
- * when let go while moving), a tool in hand, a drawing or a level; with
- * nothing to drag, a pick, or a double press that maximizes the panel.
+ * A press on the plot and what it drags: a pan (which coasts on the desktop when let go while moving),
+ * a tool in hand, a drawing or a level; with nothing to drag, a pick, or a double press that maximizes the panel.
  */
 export function usePlotGestures({
   panel,
@@ -120,9 +119,7 @@ export function usePlotGestures({
   const startDrag = useCallback((event: ChartMouseEvent) => {
     onActivate?.();
     onPointerPress();
-    // The plot consumes the press, so the browser never moves focus off a text
-    // field for us. Hand it back, but only for a press that truly landed here:
-    // a dialog over the plot must keep the focus it just took.
+    // The plot consumes the press, so the browser never moves focus off a text field for us.
     if (isDesktopWeb) releaseEditableFocus(event);
     consumeChartMouseEvent(event);
     if (onPickTime) {
@@ -212,10 +209,7 @@ export function usePlotGestures({
         return;
       }
     }
-    // A double click on bare plot gives the panel the whole chart, or the
-    // others back (the terminal counts two presses on one spot). Its first
-    // press must have landed here too: a double click on a button that goes
-    // away under it (All panels) ends on this plot, and is not one of its.
+    // A double click on bare plot gives the panel the whole chart, or the others back (the terminal counts two presses on one spot).
     if (!bare) lastPlotPressRef.current = null;
     if (onToggleMaximized && bare) {
       const now = Date.now();

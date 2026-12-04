@@ -38,19 +38,13 @@ export interface TickerResearchTabDef {
    */
   instruments?: readonly TickerInstrumentKind[];
   /**
-   * The tab's name for a kind of instrument it reads differently, `name` for
-   * every other: a fund's Earnings view lists its distributions and splits,
-   * so it is named Corporate Actions there. Any of the names opens the tab.
+   * The tab's name for a kind of instrument it reads differently, `name` for every other: a fund's
+   * Earnings view lists its distributions and splits, so it is named Corporate Actions there.
    */
   instrumentNames?: Partial<Record<TickerInstrumentKind, string>>;
   /** Narrower checks than `instruments`: a US listing, an options chain, a connected broker. */
   isVisible?: (context: TickerResearchTabVisibilityContext) => boolean;
-  /**
-   * Opens only with Gloom Cloud Pro: an account without it sees the tab's
-   * wall. A ticker pane restored on this tab for such an account opens on
-   * Overview, and the wall shows once someone picks the tab; the tab stays
-   * saved for when the plan has Pro.
-   */
+  /** Opens only with Gloom Cloud Pro: an account without it sees the tab's wall. */
   proOnly?: boolean;
 }
 

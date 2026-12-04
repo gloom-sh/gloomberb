@@ -14,11 +14,8 @@ export function regularSessionMarketCapitalization(financials: Pick<TickerFinanc
 }
 
 /**
- * The price a quote's valuation figures are read at: the regular session's,
- * as the headline reads it (getRegularSessionDisplay). While the session
- * trades it is the live price; after the close it is the close, so a
- * pre-market or after-hours print never moves a P/E, a market cap or a
- * yield. Null for a price quoted as a percent of par, which values no equity.
+ * The price a quote's valuation figures are read at: the regular session's, as the headline reads it
+ * (getRegularSessionDisplay).
  */
 export function regularSessionValuationPrice(quote: Quote | null | undefined): number | null {
   if (!quote || quote.priceBasis === "percent-of-par") return null;
@@ -27,9 +24,8 @@ export function regularSessionValuationPrice(quote: Quote | null | undefined): n
 }
 
 /**
- * When the completed regular session the quote reports closed: the venue's
- * close on that day from its calendar, or the day alone when the calendar does
- * not give the hour.
+ * When the completed regular session the quote reports closed: the venue's close on that day from its
+ * calendar, or the day alone when the calendar does not give the hour.
  */
 function regularCloseTime(quote: Quote): ReportTime | null {
   const date = quote.regularCloseSessionDate ?? quoteTradingDay(quote);

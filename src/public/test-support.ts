@@ -1,14 +1,4 @@
-/**
- * Test helpers for external plugin repositories (`gloomberb/test-support`).
- *
- * Plugins live in their own repos and run their own `bun test`, so the fakes and
- * render harness they need have to ship with the host rather than being copied
- * per plugin and drifting.
- *
- * The harness is OpenTUI-backed. That is the host's business, not the plugin's:
- * a plugin importing a renderer package directly stops working on the other
- * renderers, which is exactly what going through this module avoids.
- */
+/** Test helpers for external plugin repositories (`gloomberb/test-support`). */
 
 export { MemoryPluginPersistence } from "../test-support/plugin-persistence";
 
@@ -70,9 +60,7 @@ export type { PluginRegistry } from "../plugins/registry";
 // real save path rather than a double of it.
 export { JsonTickerRepository } from "../data/json-ticker-repository";
 
-// The pane chrome the app draws around a plugin pane. A test that asserts on
-// footer status has to render it the same way, or it is asserting on a footer
-// the user never sees.
+// The pane chrome the app draws around a plugin pane.
 export { PaneFooterBar, PaneFooterProvider } from "../components/layout/pane/footer";
 
 // Broker plugins test against the real account cache and persistence rather

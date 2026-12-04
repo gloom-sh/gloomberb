@@ -60,11 +60,7 @@ const TRADE_WIDTH = { min: 14, max: 40 };
 const tradeWidth = (rows: readonly { trade: string | null }[]) =>
   Math.min(TRADE_WIDTH.max, Math.max(TRADE_WIDTH.min, ...rows.map((row) => row.trade?.length ?? 0)));
 
-/**
- * A family's columns. DTE dates the trade (a calendar's bought expiry is in
- * its words). Money is per contract, said once in the bar. An income trade
- * reads its annualised return, a debit trade its reward to risk.
- */
+/** A family's columns. */
 const tradeColumns = (strategy: ScreenFamily, tradeColumnWidth: number): DataTableColumn[] => {
   const credit = strategyFamilyDef(strategy).net === "credit";
   return [
@@ -85,10 +81,8 @@ const tradeColumns = (strategy: ScreenFamily, tradeColumnWidth: number): DataTab
   ];
 };
 /**
- * What a narrow pane gives up first: the max gain or loss that repeats the
- * credit or debit, then the break-evens, the rank, the other max, the
- * earnings flag and the spread. Symbol, DTE, trade, credit or debit, PoP,
- * the return and IV rank stay at every width.
+ * What a narrow pane gives up first: the max gain or loss that repeats the credit or debit, then the
+ * break-evens, the rank, the other max, the earnings flag and the spread.
  */
 const tradeDropOrder = (strategy: ScreenFamily) => strategyFamilyDef(strategy).net === "credit"
   ? ["maxGain", "breakEven", "rank", "maxLoss", "earnings", "spread"]

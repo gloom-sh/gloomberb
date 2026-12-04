@@ -8,15 +8,8 @@ const MEMOS_KEY = "contributor-memos";
 const ACCOUNT_KEY = "account";
 
 /**
- * Persists what this device last pushed so the next pull can tell "the cloud is
- * newer" from "local changed while the app was closed". Without it every launch
- * treats local state as pristine and the cloud overwrites CLI/offline edits.
- *
- * A read or write the storage refuses, and a stored row it cannot read
- * (damaged, or written under another schema version), throw
- * `SyncHistoryUnavailableError` (without the storage's own error), so they are
- * never mistaken for a device that has not synced yet; the controller pauses
- * sync until storage works. Only a row that is not there reads as null.
+ * Persists what this device last pushed so the next pull can tell "the cloud is newer" from "local
+ * changed while the app was closed".
  */
 export function createSyncBaselineStore(pluginState: Pick<AppPluginStateStorePort, "get" | "set" | "getStrict">): SyncBaselineStore {
   const load = (key: string) => {

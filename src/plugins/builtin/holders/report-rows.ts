@@ -28,13 +28,7 @@ import { buildRows, DEFAULT_SORT, sortRows } from "./table-model";
 import type { HolderColumnId, SortPreference } from "./types";
 import { companyDataNotes } from "../../../types/company-from";
 
-/**
- * A holder as `holders` and `fn HDS` report it; the keys are the JSON
- * contract. `value` is in `currency`, the values' own currency; the percents
- * are in percent (0.59 is 0.59% of the shares outstanding, 13.15 a 13.15%
- * change on the quarter, 108.6 a position that more than doubled), from the
- * record's fractions. A figure the source did not give is null.
- */
+/** A holder as `holders` and `fn HDS` report it; the keys are the JSON contract. */
 export interface HolderReportRow {
   name: string;
   ownerType: string;
@@ -56,12 +50,7 @@ const CHANGE_COLUMN_KEYS = new Set(["changeShares", "changePercent"]);
 const BASIS_COLUMN_KEY = "shareBasis";
 const num = (value: unknown) => (typeof value === "number" && Number.isFinite(value) ? value : null);
 
-/**
- * The HDS report's columns, which `holders --csv` and `--json` share. CSV
- * reads `format`, so a value drawn as a plain figure exports its full number
- * under a header naming the unit (`Mkt value (USD)`, `Held (%)`); the text
- * report draws `textFormat`, with the currency sign and `<0.01%`.
- */
+/** The HDS report's columns, which `holders --csv` and `--json` share. */
 export const HOLDER_REPORT_COLUMNS: HeadlessPaneColumn[] = [
   { key: "name", header: "Holder" },
   { key: "ownerType", header: "Type" },
@@ -190,9 +179,8 @@ function holderChangeReported(rows: readonly HolderReportRow[]): boolean {
 }
 
 /**
- * The report's columns for these rows: the change columns only when a row
- * has a change, Held only when a row has a stake, the basis column only when
- * a row is held as receipts, and the value column named with its currency.
+ * The report's columns for these rows: the change columns only when a row has a change, Held only when
+ * a row has a stake, the basis column only when a row is held as receipts, and the value column named with its currency.
  */
 export function holderReportColumns(rows: readonly HolderReportRow[], valueCurrency: string | null | undefined): HeadlessPaneColumn[] {
   const changeReported = holderChangeReported(rows);
@@ -206,9 +194,8 @@ export function holderReportColumns(rows: readonly HolderReportRow[], valueCurre
 }
 
 /**
- * The lines above the HDS table, which `holders --csv` also closes with: the
- * listing, unit and count, how a value was reached (and where the change is
- * when the source gives none), and what the positions and shares are.
+ * The lines above the HDS table, which `holders --csv` also closes with: the listing, unit and count,
+ * how a value was reached (and where the change is when the source gives none), and what the positions and shares are.
  */
 export function holderReportNotices({
   data,

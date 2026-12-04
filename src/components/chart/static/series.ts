@@ -2,13 +2,7 @@ import type { ResolvedSeries, TimeSeriesPoint } from "../../../time-series/types
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
-/**
- * Static charts default to reading left to right by observation. Callers with
- * unequal numeric or calendar gaps opt into calendarSpaced to preserve them.
- * Declaring a one-day market cadence gives every
- * observation one slot on the composite time scale, matching the legacy
- * index-spaced renderer, while real dates still label the axis.
- */
+/** Static charts default to reading left to right by observation. */
 const INDEX_SPACED_TIME_BASIS: NonNullable<ResolvedSeries["timeBasis"]> = {
   kind: "market",
   timeZone: "UTC",
@@ -63,11 +57,8 @@ export interface StackedLayer {
 }
 
 /**
- * Layers drawn as a stacked area, the first at the bottom: each is a band from
- * the layers under it to its own top, with its edge drawn along the top. A
- * point's `value` is that top, where the axis reads it; `rawValue` is the
- * layer's own amount, which the legend shows. A layer with no value on a date
- * adds nothing to the stack there; a date no layer has is left out.
+ * Layers drawn as a stacked area, the first at the bottom: each is a band from the layers under it to
+ * its own top, with its edge drawn along the top.
  */
 export function stackedSeries(
   dates: readonly Date[],

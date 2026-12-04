@@ -27,10 +27,8 @@ const PERCENT = "percent";
 type ReportColumn = { key: string; header: string };
 
 /**
- * What each venue's chart plots, by its table column: the outstanding short
- * position where the venue reports one, both of Taiwan's balances, and the
- * day's shares sold short on SGX, which reports sales and no balance. JPX
- * lists sellers, not a balance, so its chart adds them up (`jpxDisclosedTotals`).
+ * What each venue's chart plots, by its table column: the outstanding short position where the venue
+ * reports one, both of Taiwan's balances, and the day's shares sold short on SGX, which reports sales and no balance.
  */
 function venueMeasures(venue: Exclude<ExchangeReportVenue, "JPX">): { columns: readonly ReportColumn[]; keys: readonly string[]; style?: ResolvedSeries["style"] } {
   if (venue === "HKEX") return { columns: sfcColumns, keys: ["shares"] };

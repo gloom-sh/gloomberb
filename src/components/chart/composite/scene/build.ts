@@ -33,10 +33,7 @@ import { explicitViewport, mergeSortedTimestamps, scopeSeriesToViewport, timesta
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
-/**
- * The zone intraday market bars read in: the venue's own clock, as the tape
- * does. Daily and longer bars carry dates, which stay in UTC.
- */
+/** The zone intraday market bars read in: the venue's own clock, as the tape does. */
 function sceneTimeZone(anchor: ResolvedSeries | undefined, series: readonly ResolvedSeries[]): string | undefined {
   const market = anchor ?? series.find((entry) => entry.observationKind === "market");
   if (!market || !isIntradaySeries(market)) return undefined;
@@ -73,13 +70,9 @@ export function buildCompositeChartScene(
     endTime,
     options.rightOffsetRatio ?? COMPOSITE_RIGHT_OFFSET_RATIO,
   );
-  // The plot reaches past the viewport by the reserved right offset. Panned
-  // back into history that space holds real observations, so navigation and
-  // the cursor follow the drawn edge rather than the viewport end.
+  // The plot reaches past the viewport by the reserved right offset.
   const plotEndTime = options.clipToViewport ? endTime : Math.max(endTime, unprojectCompositeTimestamp(timeScale, 1));
-  // A step holds its level to the newest observation and no further: the space
-  // reserved after it stays empty. With data still ahead of the window, the
-  // level runs to the drawn edge instead.
+  // A step holds its level to the newest observation and no further: the space reserved after it stays empty.
   const stepTrailingTime = Math.min(plotEndTime, Math.max(lastTime, endTime));
   const scopedSeries = viewport
     ? dataSeries.flatMap((entry) => scopeSeriesToViewport(entry, startTime, endTime, timeScale, options.clipToViewport === true) ?? [])
@@ -93,12 +86,7 @@ export function buildCompositeChartScene(
   const visibleTimes = uniqueTimes.filter((time) => time >= startTime && time <= plotEndTime);
   const lastAnchorTime = timeScale.kind === "market" ? timeScale.anchors.at(-1)?.timestamp ?? Number.POSITIVE_INFINITY : 0;
   const marketTimes = timeScale.kind === "market"
-    // The first market controls session spacing, but every plotted market
-    // observation must remain inspectable. Other exchanges can trade before
-    // or after its anchors. Nonmarket source dates stay excluded: filings
-    // retain their availability-based placement on eligible market slots.
-    // Past the last bar there is no slot, so an observation newer than it is
-    // read at its own time.
+    // The first market controls session spacing, but every plotted market observation must remain inspectable.
     ? mergeSortedTimestamps([
       timeScale.anchors.map(({ timestamp }) => timestamp),
       ...scopedSeries.filter(isMarketObservationSeries)
@@ -123,9 +111,7 @@ export function buildCompositeChartScene(
   const cursorXRatio = cursorDate
     ? projectCompositeTimestamp(timeScale, cursorDate.getTime())?.ratio ?? null
     : null;
-  // Panels belong to the authored series, not to whichever of them happen to
-  // hold observations right now. A panel that disappears while its data loads
-  // reflows every other panel, and the chart jumps again when it comes back.
+  // Panels belong to the authored series, not to whichever of them happen to hold observations right now.
   const anchor = timeScale.kind === "market"
     ? timelineSeries.find((entry) => entry.id === timeScale.anchorSeriesId)
     : timelineSeries.find((entry) => entry.timeBasis?.kind === "market");

@@ -5,14 +5,7 @@ import { openPluginCommandForm, pluginCommandAvailable } from "../../../ui/conte
 import { getSharedRegistry } from "../../registry/shared";
 import { ALERT_STARTER_COMMANDS, alertStarters, type AlertStarterKind } from "./starters";
 
-/**
- * Beside an empty list's Add button, a few of the user's own names, each
- * opening its form filled in with that listing; nothing is added until the
- * form is sent. Once setup is done only (setup has its own ways in), and only
- * while the form's command is there and its plugin on. With no followed name
- * the list stays as it was. Each is in the pane menu, as every empty-state
- * button is; the Add button before them keeps Enter.
- */
+/** Beside an empty list's Add button, a few of the user's own names, each opening its form filled in with that listing. */
 export function AlertStarterButtons({ kind }: { kind: AlertStarterKind }) {
   const tickers = useAppSelector((state) => state.tickers);
   const portfolios = useAppSelector((state) => state.config.portfolios);

@@ -1,10 +1,6 @@
 import type { TelemetryConfig } from "../types/config";
 
-/**
- * The telemetry switches as the running app has them. A renderer reads its
- * config once at launch; the app reports every change here, so a switch
- * turned off in the command bar takes effect at once, not at the next launch.
- */
+/** The telemetry switches as the running app has them. */
 let reported: { telemetry?: TelemetryConfig } | null = null;
 
 export function reportTelemetryConfig(telemetry: TelemetryConfig | undefined): void {

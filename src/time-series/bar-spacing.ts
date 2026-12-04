@@ -1,10 +1,8 @@
 const DAY_MS = 24 * 60 * 60 * 1000;
 
 /**
- * The typical spacing of a series of bar times: the median gap between
- * consecutive distinct times, so the long gap a holiday leaves (Golden Week
- * closes Shanghai from 30 Sep to 8 Oct) does not read as the bar size. Null
- * with fewer than two distinct times.
+ * The typical spacing of a series of bar times: the median gap between consecutive distinct times, so
+ * the long gap a holiday leaves (Golden Week closes Shanghai from 30 Sep to 8 Oct) does not read as the bar size.
  */
 export function medianBarGap(times: readonly number[]): number | null {
   const finite = times.filter(Number.isFinite).sort((left, right) => left - right);
@@ -32,13 +30,8 @@ const MIN_COARSER_BARS = 4;
 type DailyOrLonger = "1d" | "1wk" | "1mo";
 
 /**
- * The size of bars asked for as `requested`: the request, not the spacing,
- * unless the source stated the size it served (`stated`). A thinly traded
- * listing's daily bars sit a week or two apart (B95 on SGX traded on 13 Oct,
- * 22 Oct and 6 Nov), which the spacing reads as weekly. Bars the source
- * served finer than asked show it in their spacing; coarser ones only when
- * there are at least four and each starts its period, as weekly and monthly
- * bars do.
+ * The size of bars asked for as `requested`: the request, not the spacing, unless the source stated
+ * the size it served (`stated`).
  */
 export function requestedBarSize(times: readonly number[], requested: DailyOrLonger, stated?: string | null): DailyOrLonger {
   if (stated === "1d" || stated === "1wk" || stated === "1mo") return stated;

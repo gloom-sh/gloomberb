@@ -13,21 +13,13 @@ export type ActionRowProps = Pick<ButtonProps, "label" | "children" | "onPress" 
   /** Text color when the row is neither disabled nor active; team headers use their accent. */
   fg?: string;
   /**
-   * The end of the label the desktop and the web keep whole while CSS cuts
-   * what comes before it, such as a count: "Your layo… (12)". The terminal
-   * draws the label as its caller cut it.
+   * The end of the label the desktop and the web keep whole while CSS cuts what comes before it, such as
+   * a count: "Your layo… (12)".
    */
   keepEnd?: string;
 };
 
-/**
- * A summary row with one action. Put independent actions beside it, not inside it.
- *
- * The row is the full width of the list it sits in, so it uses `plain`: a box
- * around it would read as a control nested inside the surface rather than as
- * the surface's own header. `active` says unread/changed, which the accent and
- * weight carry instead of a fill.
- */
+/** A summary row with one action. */
 export function ActionRow({ label, children, expanded, active, disabled, fg, keepEnd, ...props }: ActionRowProps) {
   const colors = useThemeColors();
   const foreground = disabled ? colors.textMuted : fg ?? (active ? colors.textBright : colors.text);

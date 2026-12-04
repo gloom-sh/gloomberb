@@ -52,11 +52,7 @@ export function describeBrowserOs(): string {
   }
 }
 
-/**
- * Reports what escapes React: errors thrown outside a render, and promise
- * rejections nobody handled. A page going away flushes what is queued; the
- * request uses `keepalive`, so the browser finishes it after unload.
- */
+/** Reports what escapes React: errors thrown outside a render, and promise rejections nobody handled. */
 export function installWindowCrashListeners(target: Window = window): () => void {
   const onError = (event: ErrorEvent) => {
     if (isBenignWindowError(event.error) || isBenignWindowError(event.message)) return;

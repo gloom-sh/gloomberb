@@ -22,11 +22,7 @@ export interface PaneShareHost extends Pick<PluginRegistry, "notify" | "promptDi
   copyText(text: string): Promise<void>;
 }
 
-/**
- * Asked before a pane that shows the person's own data gets a public link.
- * Enter cancels: only `y` or a press on Copy link makes the link, so the
- * Enter that chose Share in a menu, held or pressed again, cannot.
- */
+/** Asked before a pane that shows the person's own data gets a public link. */
 async function confirmPersonalLink(host: PaneShareHost, kind: PanePersonalData): Promise<boolean> {
   const answer = await host.promptDialog<boolean>({
     closeOnClickOutside: true,
@@ -44,10 +40,8 @@ async function confirmPersonalLink(host: PaneShareHost, kind: PanePersonalData):
 }
 
 /**
- * A browser can refuse to copy once the press that asked for it is past: Safari
- * after the wait for the link, any browser when Share carries on by itself
- * after a sign-in. The link stays on a toast until it is copied or dismissed,
- * and its Copy link is a fresh press, which the browser lets copy.
+ * A browser can refuse to copy once the press that asked for it is past: Safari after the wait for the
+ * link, any browser when Share carries on by itself after a sign-in.
  */
 function offerLinkCopy(host: PaneShareHost, url: string, refused = false): void {
   host.notify({
@@ -66,12 +60,7 @@ function offerLinkCopy(host: PaneShareHost, url: string, refused = false): void 
   });
 }
 
-/**
- * Share: copies the pane's public link and says so in a toast, with no dialog
- * in between. A pane that shows the person's own data asks once first. No
- * link is made when the pane has no public view, the account cannot share
- * yet, or the question is declined; each says why in a toast.
- */
+/** Share: copies the pane's public link and says so in a toast, with no dialog in between. */
 export async function sharePaneLink(host: PaneShareHost, paneId: string): Promise<void> {
   // One at a time, Report a Bug's included.
   const release = claimCaptureFlow();

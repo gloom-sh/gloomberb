@@ -14,17 +14,7 @@ import { InstrumentCoverageGate } from "./instrument-coverage-gate";
 
 const NO_PANES: ReadonlyMap<string, PaneDef> = new Map();
 
-/**
- * A pane that shows one ticker (`PaneDef.tickerFollower`, Ticker Research)
- * shows only its symbol's own data. A symbol whose company moved, with
- * nothing new listed under it (HFC became DINO), has none: whatever comes
- * back under it is another security's, so as soon as that is known the pane
- * gives way to where the company went, with the app's open-ticker action.
- * The pane opens and switches symbols as it always has, at once and without
- * being mounted again; it waits only while what is known says nothing trades
- * under the symbol (`useListingFateGate`). Every other pane renders as it
- * always has.
- */
+/** A pane that shows one ticker (`PaneDef.tickerFollower`, Ticker Research) shows only its symbol's own data. */
 export function PaneTickerFateGate({ paneId, children }: { paneId: string; children: ReactNode }) {
   const instance = usePaneInstance();
   const panes = getSharedRegistry()?.panes ?? NO_PANES;

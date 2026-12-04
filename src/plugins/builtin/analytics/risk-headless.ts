@@ -51,12 +51,7 @@ function reportPortfolioName(metadata: Record<string, unknown> | undefined): str
   return typeof name === "string" ? name : undefined;
 }
 
-/**
- * What a portfolio with nothing to estimate says, as one line: the commands
- * that fill it. Risk is read from lots, so a symbol listed without shares
- * (`portfolio add`) is no holding yet; `portfolio position set` gives it
- * shares, and adds the symbol too when it is not listed.
- */
+/** What a portfolio with nothing to estimate says, as one line: the commands that fill it. */
 function emptyPortfolioHint(name: string, listed: readonly string[]): string {
   const portfolio = shellWord(name);
   if (listed.length > 0) {

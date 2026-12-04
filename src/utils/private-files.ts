@@ -2,12 +2,8 @@ import { chmodSync, closeSync, constants, fchmodSync, fstatSync, ftruncateSync, 
 import { chmod, lstat, mkdir, open } from "fs/promises";
 
 /**
- * The profile keeps broker credentials (config.json), the Cloud session (the
- * database), a remote-control token and logs of what the user looked at. On
- * POSIX its folders are opened only by the user and its files read only by
- * them, whatever the umask. Windows keeps the profile under the user's own
- * folder, whose access list already does this, and has no such modes: there
- * every call here only creates and writes.
+ * The profile keeps broker credentials (config.json), the Cloud session (the database), a
+ * remote-control token and logs of what the user looked at.
  */
 const PRIVATE_DIR_MODE = 0o700;
 const PRIVATE_FILE_MODE = 0o600;

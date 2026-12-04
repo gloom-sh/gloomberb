@@ -4,14 +4,7 @@ import { blendHex } from "../../../theme/colors";
 import { useThemeColors } from "../../../theme/theme-context";
 import { BAR_CELLS_PER_QUARTER, MIX_BAR_MAX_WIDTH } from "./model";
 
-/**
- * One bar per quarter, oldest first. Taller bars are brighter, so the peak
- * reads before the scale does. A quarter the company did not report draws a
- * faint baseline, so a gap reads as missing rather than as a broken chart.
- * The terminal draws eighth-block glyphs; the desktop draws real elements so
- * heights are exact. Each quarter is a full-height slot, so a short bar is as
- * easy to point at as a tall one.
- */
+/** One bar per quarter, oldest first. */
 
 const RAMP = "▁▂▃▄▅▆▇█";
 const TERMINAL_GAP = "·";

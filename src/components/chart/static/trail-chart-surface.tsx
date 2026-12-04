@@ -53,11 +53,8 @@ interface HeadLabel {
 const isBlank = (char: string | undefined) => char === undefined || char === " " || char === "·";
 
 /**
- * Where the overlay draws, given the plot as the text renderer draws it: each
- * trail head's symbol beside it (never over another label or head, over as
- * few trail marks as it can), the momentum axis's name at the top of its line
- * and the quadrant names in the corners where the trails leave room, then the
- * 100/100 crosshair and the cursor as box lines in the cells nothing else uses.
+ * Where the overlay draws, given the plot as the text renderer draws it: each trail head's symbol
+ * beside it (never over another label or head, over as few trail marks as it can), the momentum axis's name at the top of its line and the quadrant names in the corners where the trails leave room, then the 100/100 crosshair and the cursor as box lines in the cells nothing else uses.
  */
 function layoutTrailOverlay({ marks, heads, centerX, centerY, cursorX = null, anchors = [], yName, quadrants }: {
   /** The plot's rows as the trails draw them, one char per cell. */

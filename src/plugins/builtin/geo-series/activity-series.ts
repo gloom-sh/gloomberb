@@ -1,10 +1,6 @@
 /**
- * US activity in the catalog, beside the chokepoint transits: travellers
- * through TSA's airport checkpoints and electricity demand from EIA-930, each
- * a day at a time with its 7-day average and its change on the same weekday a
- * year earlier. Gloom Cloud reads both from their publishers and serves them
- * through the map's series index (`GEO:TSA`, `GEO:US48.LOAD`), each with who
- * published it and when.
+ * US activity in the catalog, beside the chokepoint transits: travellers through TSA's airport
+ * checkpoints and electricity demand from EIA-930, each a day at a time with its 7-day average and its change on the same weekday a year earlier.
  */
 import type { ExpressionSeriesDefinition, SeriesDefinition } from "../../../series/types";
 import { formatGeoSeriesExpression } from "../chart-composer/series-expression";

@@ -21,11 +21,8 @@ const PRO_FILTERS = ["basis", "from", "to", "asOf"] as const;
 const ROW_KEYS: Record<string, string> = { scope: "dimensions", issued: "issuedDate" };
 
 /**
- * The pane's table columns, printed as the pane prints them: fiscal labels
- * (FY2024), compact values with their unit (12.48B USD), the scope in words,
- * and Basis and Scope only when a row is not the reported, consolidated
- * figure. Each row's disclosure date follows. The rows keep every field the
- * server sent for exports.
+ * The pane's table columns, printed as the pane prints them: fiscal labels (FY2024), compact values
+ * with their unit (12.48B USD), the scope in words, and Basis and Scope only when a row is not the reported, consolidated figure.
  */
 function reportColumns(mode: CompanyMode, history: boolean, revisions: boolean, rows: CompanyRow[], observations: KpiObservation[], period: KpiPeriod["kind"] | null = null, evidence = false): HeadlessPaneColumn[] {
   const columns: DataTableColumn[] = [...companyColumns(mode === "guidance", evidence, history, false, false, period),

@@ -1,13 +1,6 @@
 /**
- * Whether Windows lets this process follow a junction a standard user made,
- * which is what every link to a sibling plugin is (host-link.ts).
- *
- * Windows 11's RedirectionGuard stops a process that runs with it from
- * following such a junction at all: the junction is there, points where it
- * should, and every read through it fails. That is how the gateway's link
- * looked on the first launch after an update. Some Windows services run with
- * it; whether that launch did is not known, so the report of a link that does
- * not resolve carries the answer.
+ * Whether Windows lets this process follow a junction a standard user made, which is what every link
+ * to a sibling plugin is (host-link.ts).
  */
 
 /** `ProcessRedirectionTrustPolicy` in Windows' PROCESS_MITIGATION_POLICY. */

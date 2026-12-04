@@ -12,10 +12,8 @@ import type { ShortInterestRecord } from "./types";
 /** Short interest is published per settlement for each US listing, so a list fetches one symbol at a time. */
 export const SHORT_WATCH_LIMIT = 60;
 /**
- * A short is crowded at a tenth of the float, or at five days of volume to
- * cover once at least a twentieth of the float is short: days to cover alone
- * flags thinly traded large caps whose shorts are a sliver of the float. With
- * the float unknown, days to cover decides alone.
+ * A short is crowded at a tenth of the float, or at five days of volume to cover once at least a
+ * twentieth of the float is short: days to cover alone flags thinly traded large caps whose shorts are a sliver of the float.
  */
 const CROWDED_FLOAT_PERCENT = 10;
 const CROWDED_DAYS_TO_COVER = 5;
@@ -67,10 +65,8 @@ const finite = (value: number | null | undefined): value is number => typeof val
 const RETURN_BASE_TOLERANCE_DAYS = 4;
 
 /**
- * The latest close against the close one calendar month earlier: the last
- * close on or before that day (periodReturn), within four days of it, from
- * daily bars only, so a gap in the history leaves the return unknown rather
- * than measuring a longer window.
+ * The latest close against the close one calendar month earlier: the last close on or before that day
+ * (periodReturn), within four days of it, from daily bars only, so a gap in the history leaves the return unknown rather than measuring a longer window.
  */
 function oneMonthReturn(history: readonly PricePoint[]): { percent: number; date: string } | null {
   // Weekly or intraday bars would measure from the wrong close.
@@ -94,11 +90,8 @@ function shortWatchSetup(row: Pick<ShortWatchRow, "percentFloat" | "daysToCover"
 }
 
 /**
- * One name's latest settlement, its change from the settlement before, its
- * shares short over the float, and its month's price move. The percent of
- * float is the statistics' own when they are of the same settlement, so it
- * reads as the overview and `fundamentals` do; otherwise the settlement's
- * shares short over the snapshot's float.
+ * One name's latest settlement, its change from the settlement before, its shares short over the
+ * float, and its month's price move.
  */
 export function buildShortWatchRow(inputs: ShortWatchInputs): ShortWatchRow {
   const records = [...(inputs.records ?? [])].sort((left, right) => left.settlementDate.getTime() - right.settlementDate.getTime());
@@ -122,10 +115,7 @@ export function buildShortWatchRow(inputs: ShortWatchInputs): ShortWatchRow {
 
 const SETUP_RANK: Record<ShortWatchSetup, number> = { "crowded-rising": 2, crowded: 1 };
 
-/**
- * Crowded names that are rising first, then crowded names, then the rest; each
- * group from the most crowded down, and names without a settlement last.
- */
+/** Crowded names that are rising first, then crowded names, then the rest. */
 function compareShortWatchRank(left: ShortWatchRow, right: ShortWatchRow): number {
   return (right.settlementDate ? 1 : 0) - (left.settlementDate ? 1 : 0)
     || (right.setup ? SETUP_RANK[right.setup] : 0) - (left.setup ? SETUP_RANK[left.setup] : 0)

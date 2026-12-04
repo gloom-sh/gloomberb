@@ -166,11 +166,7 @@ const AUTO_COLOR = "auto";
 const AUTO_VIEWPORT_DEBOUNCE_MS = 350;
 /** A load for a moving view that has not answered in this long no longer holds the next one back. */
 const LOAD_AHEAD_TIMEOUT_MS = 4_000;
-/**
- * Drawings persist into pane settings on a short debounce after the pointer
- * settles. A share reads those settings, so it waits at least that long for a
- * stroke finished a moment before the key press.
- */
+/** Drawings persist into pane settings on a short debounce after the pointer settles. */
 const SHARE_SETTLE_DELAY_MS = 450;
 /** Bar pitch AUTO aims for; the coarser neighbour wins ties so bars stay readable. */
 const AUTO_RESOLUTION_BAR_PIXELS = 7;
@@ -241,9 +237,8 @@ interface ChartComposerSurfaceProps {
 const BAR_NAMES: Record<string, string> = { "1d": "daily", "1wk": "weekly", "1mo": "monthly" };
 
 /**
- * What a rendered chart report says of its bars, so a figure in its legend reads for the period it covers: `5Y of
- * weekly bars; the newest is the week of Mon 30 Nov 2026, to date, its volume that week's so far.` Null without
- * loaded market bars.
+ * What a rendered chart report says of its bars, so a figure in its legend reads for the period it
+ * covers: `5Y of weekly bars; the newest is the week of Mon 30 Nov 2026, to date, its volume that week's so far.` Null without loaded market bars.
  */
 function chartBarsNotice(
   spec: Pick<ChartSpec, "viewport">,

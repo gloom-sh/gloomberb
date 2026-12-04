@@ -18,10 +18,8 @@ const RESOURCE_CACHE_MAINTENANCE_TIME_INTERVAL_MS = 5 * 60_000;
 const RESOURCE_CACHE_PRUNE_BATCH_SIZE = 512;
 const PRO_BACKFILL_BATCH_SIZE = 256;
 /**
- * A read moves its row up the eviction order in memory, and the rows read
- * since are written in one transaction this often, before an eviction and
- * at close: a read writes nothing. A crash loses at most this much of the
- * order, which only decides what is evicted first.
+ * A read moves its row up the eviction order in memory, and the rows read since are written in one
+ * transaction this often, before an eviction and at close: a read writes nothing.
  */
 const RESOURCE_CACHE_TOUCH_FLUSH_MS = 30_000;
 const DEFAULT_RESOURCE_SCHEMA_VERSION = 1;
@@ -74,12 +72,7 @@ export interface GetResourceOptions {
   schemaVersion?: number;
   allowExpired?: boolean;
   touch?: boolean;
-  /**
-   * A read refreshes a row's place in the eviction order, one write per row. A
-   * row read many times a second (a quote, a price history) asks for it at most
-   * once per this many ms, so it stays recent without a write on every read.
-   * `touch: false` never refreshes it, and a row read that way looks old.
-   */
+  /** A read refreshes a row's place in the eviction order, one write per row. */
   touchIntervalMs?: number;
 }
 
@@ -205,11 +198,7 @@ export class ResourceStore {
     (this.touchTimer as { unref?: () => void }).unref?.();
   }
 
-  /**
-   * Writes the reads since the last flush into the eviction order, in one
-   * transaction. False when another program had the cache locked; they are
-   * kept for the next one.
-   */
+  /** Writes the reads since the last flush into the eviction order, in one transaction. */
   flushTouches(): boolean {
     if (this.touchTimer) {
       clearTimeout(this.touchTimer);
@@ -240,11 +229,7 @@ export class ResourceStore {
     return written;
   }
 
-  /**
-   * Writes the reads still held in memory; the connection closes after. A
-   * failure loses only that order: the queued user writes and the
-   * connection still have to close.
-   */
+  /** Writes the reads still held in memory; the connection closes after. */
   close(): void {
     this.closed = true;
     if (this.proBackfillTimer) clearTimeout(this.proBackfillTimer);
@@ -291,9 +276,7 @@ export class ResourceStore {
     // Eviction goes by the order on disk, which has to hold the latest reads.
     if (!this.flushTouches()) return false;
 
-    // Only the row ids, which the recency index holds: a row's size sits
-    // after its payload, and reading it walks the whole payload from disk.
-    // Asking it of the oldest 512 rows read 10 MB to pick what to evict.
+    // Only the row ids, which the recency index holds: a row's size sits after its payload, and reading it walks the whole payload from disk.
     const candidates = this.db.query<{ rowid: number }, [number]>(
       `SELECT rowid
        FROM resource_cache

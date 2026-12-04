@@ -1,7 +1,6 @@
 /**
- * `gloom fn CHOKE`: the chart's report, each strait's latest day beside its
- * 7- and 28-day averages and the change against the same 28 days a year
- * before, which the chart's year of points does not reach.
+ * `gloom fn CHOKE`: the chart's report, each strait's latest day beside its 7- and 28-day averages and
+ * the change against the same 28 days a year before, which the chart's year of points does not reach.
  */
 import type { GeoRequest } from "../../../api-client/geo";
 import type { HeadlessPaneContext, HeadlessSeries, HeadlessSeriesResult, HeadlessSeriesTrailing } from "../../../types/headless";
@@ -33,11 +32,7 @@ function yearBefore(time: number): number {
   return date.getTime();
 }
 
-/**
- * The days a window needs values on for its mean to stand for it: 6 of 7, 24
- * of 28. A chart read over a week (`--range 1w`) printed a "28-day" average
- * of 7 days, and a series that starts mid-window one of its few last days.
- */
+/** The days a window needs values on for its mean to stand for it: 6 of 7, 24 of 28. */
 const COVERED_DAYS: Readonly<Record<number, number>> = { 7: 6, 28: 24 };
 
 /**
@@ -56,12 +51,7 @@ function reaches(values: readonly DatedValue[], end: number, days: number): bool
   return values.some((entry) => entry.time <= end - (days - 1) * DAY_MS);
 }
 
-/**
- * A daily series' averages to its latest day. The year-ago window is read
- * from `yearAgo` when given (points the chart's range does not reach), else
- * from the series' own points. A window short of its days (`COVERED_DAYS`),
- * now or a year before, is null, and so is the change it would give.
- */
+/** A daily series' averages to its latest day. */
 function trailingAverages(
   points: readonly { date: string | number | Date; value?: number | null }[],
   yearAgo?: readonly { date: string | number | Date; value?: number | null }[],

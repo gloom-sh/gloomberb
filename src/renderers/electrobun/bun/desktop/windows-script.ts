@@ -6,16 +6,10 @@ import { logFailure } from "../../../../utils/log-failure";
  * it runs: its own files are locked until it quits.
  */
 
-/**
- * How long a script has, by default, to answer before the app stops waiting
- * and keeps running. The app may still be opening: no window shows until then.
- */
+/** How long a script has, by default, to answer before the app stops waiting and keeps running. */
 const SCRIPT_START_TIMEOUT_MS = 20_000;
 
-/**
- * `value` as a single-quoted PowerShell string. PowerShell also takes the
- * curly single quotes U+2018 to U+201B for quotes; doubling escapes each.
- */
+/** `value` as a single-quoted PowerShell string. */
 export function psString(value: string): string {
   return `'${value.replace(/['\u2018-\u201B]/g, "$&$&")}'`;
 }

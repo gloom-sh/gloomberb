@@ -29,10 +29,7 @@ export interface HiloBarRow {
   lowRatio: number;
 }
 
-/**
- * One scale across all six counts, so the 5 min row visibly dominates instead of
- * every row saturating its own half.
- */
+/** One scale across all six counts, so the 5 min row visibly dominates instead of every row saturating its own half. */
 export function buildHiloBarRows(windows: ScannerHiloPayload["windows"] | null | undefined): HiloBarRow[] {
   const rows = HILO_WINDOW_ROWS.map(({ key, label }) => ({
     key,
@@ -70,10 +67,7 @@ export interface HiloBarLayout {
   sideNameWidth: number;
 }
 
-/**
- * Splits a bars row of `width` cells (one cell of padding each side) around the
- * window label. `countWidth` is the widest count plus its gap to the bar.
- */
+/** Splits a bars row of `width` cells (one cell of padding each side) around the window label. */
 export function hiloBarLayout(width: number, countWidth: number): HiloBarLayout {
   const available = Math.max(MIN_HALF_WIDTH, Math.floor((width - 2 - HILO_LABEL_WIDTH) / 2));
   const sideNameWidth = available - HILO_SIDE_NAME_WIDTH - countWidth >= MIN_NAMED_BAR_WIDTH ? HILO_SIDE_NAME_WIDTH : 0;
@@ -97,12 +91,7 @@ export function filterHiloRows(
     : [...filtered].sort((left, right) => right.at - left.at);
 }
 
-/**
- * What an empty table says. The price filter when rows came in and it hid them all, or when the market is open and
- * nothing has printed a new extreme yet. A closed market says so and when it reopens, on the status line's clocks
- * (`Markets closed until Mon 13:30 UTC, 09:30 ET.`), as SCAN says its own close: its session has no new highs or lows
- * to count.
- */
+/** What an empty table says. */
 export function hiloEmptyState(
   { filtered, status, now }: { filtered: boolean; status: ScannerStatus | undefined; now: number },
 ): { title: string; hint?: string } {

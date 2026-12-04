@@ -113,11 +113,7 @@ const COLUMNS_BY_STATUS: Record<ColumnSet, ColumnId[]> = {
   all: ["date", "target", "acquirer", "terms", "value", "spread", "basis", "stage"],
 };
 
-/**
- * What goes first when the pane is too narrow for every column. The spread
- * never shows without what it is as of: AS OF goes only with it. The
- * announcement date goes before the expected close, which an arb reads.
- */
+/** What goes first when the pane is too narrow for every column. */
 const DROP_ORDER: ColumnId[] = ["price", "date", "close", "value", "annualized", "terms", "stage", "acquirer", "spread"];
 
 /** Columns that fit `width`; `targetWidth` widens the target column, e.g. for the unlock prompt. */
@@ -138,28 +134,7 @@ function mnaColumns(status: ColumnSet, width: number, targetWidth = COLUMNS.targ
   }));
 }
 
-/**
- * One cell of a deal, at the spread its quotes give (null with no quote, or
- * for a deal that has none to read).
- *
- * A dash is marked as one that may be blank only where the deal itself says
- * nothing is owed:
- * - TERMS, VALUE and CLOSE of a deal in talks: nothing is agreed, so there are
- *   no terms, no announced value and no close to expect.
- * - PRICE, SPREAD and AS OF of a deal with no spread to read: it is not
- *   pending, its target is not listed, or it states no per-share terms.
- * - ANN. of such a deal, and of one with no annual figure to state at `now`:
- *   a partial offer or a close less than a day off, with a quote or without,
- *   and a quoted spread that is not positive (annualizedMayBeBlank). A full
- *   offer further from its close owes it, so a missing quote is still named.
- *
- * An agreed deal owes the rest, and the list cannot tell these apart from a
- * figure it lost: terms the parties did not disclose (`consideration:
- * "undisclosed"`, which is also what a deal reads as before its terms are
- * read), a value nobody announced (a null `value`), and a close the deal gives
- * no date for (a null `expectedClose` or `closed`). A capture whose every
- * agreed deal has none fails on that column.
- */
+/** One cell of a deal, at the spread its quotes give (null with no quote, or for a deal that has none to read). */
 function mnaDealCell(
   deal: MnaDeal,
   column: Pick<DataTableColumn, "id">,

@@ -152,9 +152,7 @@ export async function startOpenTuiApp({ externalPlugins, cliLaunchRequest }: Sta
     }));
     host = await measurePerfAsync("startup.opentui.create-host", () => createOpenTuiHost());
     const renderer = host.renderer;
-    // The renderer already listens for uncaught errors and keeps the process
-    // running; these listeners live exactly as long as it does, so nothing
-    // changes about when the process exits.
+    // The renderer already listens for uncaught errors and keeps the process running.
     renderer.once("destroy", installProcessCrashListeners());
     renderer.once("destroy", finishProcessExit);
 

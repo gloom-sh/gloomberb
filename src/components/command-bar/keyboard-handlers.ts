@@ -44,10 +44,7 @@ export function isWorkflowSubmitShortcut(event: KeyEventLike): boolean {
   return (event.ctrl || event.meta) && !event.alt && !event.shift && event.name === "s";
 }
 
-/**
- * Page keys page through a list. Home and End belong to the caret in the query
- * input, so the first and last rows take Ctrl (or Cmd) with them.
- */
+/** Page keys page through a list. */
 export function resolveListJump(event: KeyEventLike): ListJump | null {
   if (event.alt || event.shift) return null;
   const modified = event.ctrl || event.meta;
@@ -59,12 +56,8 @@ export function resolveListJump(event: KeyEventLike): ListJump | null {
 }
 
 /**
- * The query after a shell line key cuts it at the caret: the whole line before
- * the caret (Ctrl+U, Cmd+Backspace), the word before it with the spaces after
- * that word (Ctrl+W), or the rest of the line after it (Cmd+Delete). The text
- * on the other side of the caret stays. A word cut at the end of the query
- * takes the spaces before the word too, so `DES AAPL` leaves `DES`, the
- * command, not `DES ` and its argument list.
+ * The query after a shell line key cuts it at the caret: the whole line before the caret (Ctrl+U,
+ * Cmd+Backspace), the word before it with the spaces after that word (Ctrl+W), or the rest of the line after it (Cmd+Delete).
  */
 export function cutAtCaret(
   query: string,

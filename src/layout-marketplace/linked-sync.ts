@@ -7,12 +7,7 @@ import { useAppDispatch, useAppSelector } from "../state/app/context";
 import { decideLinkedAction, linkedLayoutStatus, linkedLayoutUpdates, originFromEntry, rehashedOrigin } from "./linked";
 import { materializeMarketplaceLayout } from "../shares/portable-layout";
 
-/**
- * Keeps linked tabs current, following the plan's rule: a clean tab with a
- * newer team revision pulls silently; a dirty one gets a card and waits for
- * the person to decide in the gallery. Runs on start, whenever sign-in or the
- * tab list changes, and when a layout-updated card arrives.
- */
+/** Keeps linked tabs current, following the plan's rule: a clean tab with a newer team revision pulls silently. */
 export function useLinkedLayoutSync(pluginRegistry: PluginRegistry): void {
   const dispatch = useAppDispatch();
   const layouts = useAppSelector((state) => state.config.layouts);

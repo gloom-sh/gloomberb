@@ -41,11 +41,7 @@ const RATING_COLUMNS: HeadlessPaneColumn[] = [
 
 type RatingRow = AnalystResearchData["ratings"][number];
 
-/**
- * The reason coverage gave, on its own line under the action with its
- * article; exports keep the line and the article's address as columns. Only
- * a history with a reason somewhere has them.
- */
+/** The reason coverage gave, on its own line under the action with its article. */
 const REASON_COLUMNS: HeadlessPaneColumn[] = [
   {
     key: "reason",

@@ -13,10 +13,7 @@ import { teamStore } from "../../../../team/store";
 
 const NEW_TEAM_ID = "__new__";
 
-/**
- * The Teams tab of the account pane: one list of teams and pending
- * invitations. Enter opens the team pane, where everything happens.
- */
+/** The Teams tab of the account pane: one list of teams and pending invitations. */
 export function TeamsAccountTab({ focused, width }: { focused: boolean; width: number }) {
   const { createPaneFromTemplate } = usePluginAppActions();
   const snapshot = useSyncExternalStore(

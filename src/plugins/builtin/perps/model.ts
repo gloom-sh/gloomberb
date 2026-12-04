@@ -116,9 +116,8 @@ export function aprFootnote(rows: readonly Pick<PerpBoardRow, "fundingIntervalHo
     : `APR annualises each market's current rate at its own interval (${hours.map(aprFormula).join(", ")}), not funding actually paid.`;
 }
 /**
- * What Gloom Pro adds to a market's history for a free account: `Binance BTC history and every market on 4 venues`,
- * the venues counted from what Gloom Cloud reports collecting and left out when it reports none. How far the history
- * reaches back differs by market and venue, and the server does not say it to a free account, so no span is given.
+ * What Gloom Pro adds to a market's history for a free account: `Binance BTC history and every market
+ * on 4 venues`, the venues counted from what Gloom Cloud reports collecting and left out when it reports none.
  */
 export function perpHistoryProText(row: Pick<PerpBoardRow, "venue" | "baseAsset" | "dex">, venues: number | null): string {
   return `${venueName(row.venue)} ${marketLabel(row)} history`
@@ -220,9 +219,8 @@ function openInterestUsdBasis(row: PerpOpenInterest & Pick<PerpBoardRow, "venue"
   return made ? `${made}${source.usdParity ? `, ${source.usdParity} valued at 1 USD` : ""}` : null;
 }
 /**
- * The open interest as Evidence lists it, shared by the pane and the text report: the figure with how its USD was
- * made, then its own read, the venue's time for it and the endpoint, never the market's. A server that does not say
- * where it read the open interest leaves its time "Not stated".
+ * The open interest as Evidence lists it, shared by the pane and the text report: the figure with how
+ * its USD was made, then its own read, the venue's time for it and the endpoint, never the market's.
  */
 export function openInterestFields(row: Pick<PerpBoardRow, "venue" | "baseAsset" | "openInterestBase" | "openInterestUsd" | "openInterestSource">): PositioningField[] {
   const basis = openInterestUsdBasis(row);

@@ -13,20 +13,13 @@ export interface ProductWaitlist {
   loading: boolean;
   /** Why the read failed; null otherwise. */
   error: string | null;
-  /**
-   * The service refused the account because its address is not verified: its
-   * place cannot be read or changed until it is. Not an error to retry.
-   */
+  /** The service refused the account because its address is not verified: its place cannot be read or changed until it is. */
   unverified: boolean;
   /** A join or a leave on its way. */
   pending: "join" | "leave" | null;
   /** Reads the account's place again. */
   retry(): void;
-  /**
-   * Joins or leaves for `account`, the one the person decided as. Nothing is
-   * sent when another account holds the session by now, and an answer that
-   * lands after the account changed is not shown: null in both cases.
-   */
+  /** Joins or leaves for `account`, the one the person decided as. */
   change(joined: boolean, account: string): Promise<WaitlistState | null>;
 }
 
@@ -42,14 +35,7 @@ function fresh(account: string | null): Snapshot {
   return { account, joined: undefined, error: null, unverified: false, pending: null };
 }
 
-/**
- * The signed-in account's place on a product's waitlist. Everything is the
- * account's: a sign-in, a sign-out or another account starts from nothing at
- * once, and no answer for the account that left is shown for the next one.
- * A read that was already out when a join or a leave began is dropped, so it
- * cannot put back the state from before the change. `account` is null for an
- * account the app already knows is unverified: nothing is sent for it.
- */
+/** The signed-in account's place on a product's waitlist. */
 export function useProductWaitlist(client: WaitlistClient, product: WaitlistProduct, account: string | null): ProductWaitlist {
   const [stored, setStored] = useState<Snapshot>(() => fresh(account));
   const [reads, setReads] = useState(0);

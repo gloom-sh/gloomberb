@@ -16,11 +16,7 @@ import { withDeadline } from "../utils/async-deadline";
 
 const log = debugLog.createLogger("plugin-seed");
 
-/**
- * How long the restore waits for the plugin registry before it gives up on
- * the plugins left to install. A connection that hangs there would hang the
- * clones the same way; they are retried at the next launch.
- */
+/** How long the restore waits for the plugin registry before it gives up on the plugins left to install. */
 const REGISTRY_WAIT_MS = 8_000;
 /**
  * How long one git command, and one dependency install, of the restore may
@@ -50,16 +46,13 @@ const installerDeps = async (): Promise<PluginSeedDeps> => {
 
 export interface PluginSeedLaunch {
   /**
-   * The config's record as of the plan, already saved: plugins found settled
-   * (installed by hand, switched off before the move), and git missing. A
-   * caller that read its config earlier merges it in.
+   * The config's record as of the plan, already saved: plugins found settled (installed by hand,
+   * switched off before the move), and git missing.
    */
   record: PluginSeedRecord;
   /**
-   * Installs what is left, one plugin at a time, publishing each change
-   * (seed-progress.ts), and resolves with the record to keep once all have
-   * settled. The app records it; nothing here saves it. Null when nothing is
-   * left to install.
+   * Installs what is left, one plugin at a time, publishing each change (seed-progress.ts), and resolves
+   * with the record to keep once all have settled.
    */
   start: (() => Promise<PluginSeedRecord>) | null;
 }
@@ -71,16 +64,7 @@ function sortedIds(ids: readonly string[]): string[] {
   return [...new Set(ids)].sort();
 }
 
-/**
- * Plans the restore of plugins that moved out of this repository into their
- * own, before the app starts. Reads the config and the plugins folder only,
- * so it takes milliseconds and works offline: the installs themselves run
- * once the app is drawn (`start`), and the app brings each plugin in as it
- * lands, its saved panes appearing where they were.
- *
- * Never throws and never prints: the terminal app is about to own the screen.
- * Null on a first run, which has nothing to restore.
- */
+/** Plans the restore of plugins that moved out of this repository into their own, before the app starts. */
 export async function prepareExtractedPluginSeed(deps?: PluginSeedDeps): Promise<PluginSeedLaunch | null> {
   try {
     const config = await loadCliConfigIfAvailable();

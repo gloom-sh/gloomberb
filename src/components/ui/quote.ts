@@ -4,10 +4,7 @@ import { CARD_ACCENT_RULE } from "./card";
 /** How far a quote's band leans toward the colour it belongs to, in percent. */
 const ACCENT_TINT_PERCENT = 7;
 
-/**
- * Desktop and web: the faint tint of the colour a quote or a band belongs to,
- * laid over whatever surface is under it.
- */
+/** Desktop and web: the faint tint of the colour a quote or a band belongs to, laid over whatever surface is under it. */
 export function accentTint(accent = "var(--gloom-accent)") {
   return `color-mix(in srgb, ${accent} ${ACCENT_TINT_PERCENT}%, transparent)`;
 }

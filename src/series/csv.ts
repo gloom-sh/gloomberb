@@ -91,12 +91,8 @@ function parseNumber(value: string, delimiter: string): number | null {
 }
 
 /**
- * Reads a series file: optional `# name: …`, `# unit: …`, `# frequency: …`,
- * `# group: …` and `# description: …` lines, an optional header row, then one
- * row per date with the date first and one or more value columns. Commas,
- * semicolons and tabs all work as separators, and numbers may use thousands
- * separators or, outside a comma-separated file, a decimal comma. Rows whose
- * date does not parse are skipped; an empty or `.` cell is a missing value.
+ * Reads a series file: optional `# name: …`, `# unit: …`, `# frequency: …`, `# group: …` and `#
+ * description: …` lines, an optional header row, then one row per date with the date first and one or more value columns.
  */
 export function parseSeriesCsv(text: string): ParsedSeriesCsv {
   const metadata: SeriesCsvMetadata = {};

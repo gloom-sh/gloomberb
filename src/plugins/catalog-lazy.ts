@@ -1,10 +1,6 @@
 import type { GloomPlugin } from "../types/plugin";
 
-/**
- * The built-in plugins of the catalog, each loaded when first asked for. A command line that needs one function,
- * or only the plugin that serves market data, takes that plugin's code and not the other thirty's.
- * `catalog-lazy.test.ts` keeps this list the same as `uiBuiltinPlugins`, which the apps load whole.
- */
+/** The built-in plugins of the catalog, each loaded when first asked for. */
 export interface LazyBuiltinPlugin {
   id: string;
   load(): GloomPlugin;

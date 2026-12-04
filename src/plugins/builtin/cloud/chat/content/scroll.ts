@@ -101,9 +101,7 @@ export function useChatScrollRuntime({
 }: ChatScrollRuntimeArgs) {
   const pendingJumpMessageIdRef = useRef<string | null>(null);
   const latestMessageId = latestMessage?.id ?? null;
-  // Whether the reader is at the bottom of the list, which is where new messages
-  // show up. The desktop list reports it as it follows the bottom or is left;
-  // the terminal's list follows while `stickyTranscript` holds.
+  // Whether the reader is at the bottom of the list, which is where new messages show up.
   const [pinnedToBottom, setPinnedToBottom] = useState(true);
   const atBottom = nativePaneChrome ? pinnedToBottom : stickyTranscript;
 
@@ -124,9 +122,7 @@ export function useChatScrollRuntime({
       oldestMessageId: messages[0]?.id ?? null,
       scrollHeight: getScrollHeight(scrollBox, exactPixels),
       scrollTop: getScrollTop(scrollBox, exactPixels),
-      // Only a selection there is follows the rows down. Nothing selected stays so: the
-      // oldest message used to be selected here, and kept the selected band and its Reply
-      // button until the reader pressed Esc, which a mouse reader never does.
+      // Only a selection there is follows the rows down.
       selectedMessageId: selectedIdx >= 0
         ? messages[selectedIdx]?.id ?? null
         : options?.firstIsSelected ? messages[0]?.id ?? null : null,
@@ -180,10 +176,7 @@ export function useChatScrollRuntime({
 
   const handleTranscriptScrollActivity = useCallback((event?: { scroll?: { direction?: "up" | "down" | "left" | "right" } }) => {
     const direction = event?.scroll?.direction;
-    // Rows moved under a pointer that did not: whatever it was over is no longer
-    // under it. A wheel or touch move is the reader's own, so a message they
-    // were sent to has done its job; the scroll events a list raises when it
-    // repositions itself carry no direction.
+    // Rows moved under a pointer that did not: whatever it was over is no longer under it.
     clearHover();
     if (event?.scroll) clearHighlight();
     runAfterLayout(() => {

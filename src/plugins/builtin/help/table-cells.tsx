@@ -1,11 +1,4 @@
-/**
- * Key and prefix cells for the Help tables.
- *
- * The badge is what these lists have always used for a key or a typed prefix,
- * so it stays in the cell: `DataTableCell.content` takes a node, the same way
- * ticker chips ride in a table cell elsewhere. `text` is kept in step for CSV
- * export, which only sees the text.
- */
+/** Key and prefix cells for the Help tables. */
 import type { DataTableCell } from "../../../components";
 import { Badge } from "../../../components";
 import { t } from "../../../i18n";
@@ -32,11 +25,7 @@ export function badgeColumnWidth(
   return Math.max(min, Math.min(max, widest));
 }
 
-/**
- * The chips of a group that fit a column whole, in order. A chip that would be
- * cut ("Ctrl+Hor") is left out instead, so what shows is always a real key; the
- * first chip stays whatever the width.
- */
+/** The chips of a group that fit a column whole, in order. */
 function wholeBadges(labels: readonly string[], width: number): readonly string[] {
   let count = Math.min(1, labels.length);
   while (count < labels.length && badgeGroupWidth(labels.slice(0, count + 1)) <= width) count += 1;

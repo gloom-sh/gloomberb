@@ -16,24 +16,14 @@ export interface NoteFileEntry {
   updatedAt: number;
 }
 
-/**
- * Where `NotesFiles` keeps its files, by name inside its data directory. Bun
- * reads the disk, a browser keeps them in localStorage, and the desktop view
- * asks its Bun process, which serves the disk one.
- */
+/** Where `NotesFiles` keeps its files, by name inside its data directory. */
 export interface NotesFilesIO {
   /** The file's text, or null when it was never written. Any other failure rejects. */
   read(file: string): Promise<string | null>;
   write(file: string, text: string): Promise<void>;
   /** A file that is already gone is not an error. */
   delete(file: string): Promise<void>;
-  /**
-   * Every note's key (its `.md` file name without the extension) and when it
-   * was last written. A folder that does not exist yet, or a note gone before
-   * it was looked at, lists nothing. Any other failure is logged and that part
-   * left out, or, with `strict`, rejects. A `skipped` callback receives an
-   * unreadable note instead of rejecting the whole listing.
-   */
+  /** Every note's key (its `.md` file name without the extension) and when it was last written. */
   listKeys(options?: NotesListOptions): Promise<Array<[string, number]>>;
 }
 

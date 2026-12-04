@@ -3,12 +3,7 @@ import { createThrottledFetch } from "../../utils/throttled-fetch";
 import { isOfficialPluginRepo } from "../auto-update";
 import type { RegistryFeed, RegistryPlugin } from "./model";
 
-/**
- * Exported so the hosted build's CSP can be checked against it. The browser
- * renderer can only reach origins listed in `connect-src`, and a blocked fetch
- * shows up as an empty catalog rather than an error, so the two are pinned
- * together by a test.
- */
+/** Exported so the hosted build's CSP can be checked against it. */
 export const REGISTRY_ORIGIN = "https://plugins.gloom.sh";
 const REGISTRY_URL = `${REGISTRY_ORIGIN}/registry.json`;
 const FRESH_MS = 15 * 60_000;

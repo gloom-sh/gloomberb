@@ -20,45 +20,28 @@ import { DESKS, type DeskKey } from "../../layout/desks";
 import type { OnboardingTickersState } from "./wizard-tickers";
 import type { TickerPick } from "./tickers-step-model";
 
-/**
- * Card keys, shown on the buttons they press. Letters only act while no field
- * is being typed in (Esc leaves the field first, save where it is the key
- * Skip shows: `positionsEscape`), and Tab from a field reaches
- * the buttons too. F10, the old skip key, leaves setup wherever it can be left
- * (a run from Settings, the later steps). On the first run's portfolio step,
- * holding nothing, and on its Desks step it presses Skip instead. The key
- * Skip shows on both is Esc (review, 12 Nov 2026: F10 on one step and s on
- * the next; 1 Dec 2026: F10 is a media key on a laptop without Fn).
- */
+/** Card keys, shown on the buttons they press. */
 export const SKIP_SETUP_KEY = "s";
 export const KEEP_FREE_KEY = "f";
 export const CONNECT_BROKER_KEY = "b";
 export const BROWSER_SIGN_IN_KEY = "b";
 export const SKIP_DESKS_KEY = "s";
 /**
- * "Which tickers do you follow?" opens in its search field, where a letter is
- * typed: Esc skips it once the search is empty (the first Esc clears a typed
- * search, as in the app's other search fields), and F10 skips it at once.
+ * "Which tickers do you follow?" opens in its search field, where a letter is typed: Esc skips it once
+ * the search is empty (the first Esc clears a typed search, as in the app's other search fields), and F10 skips it at once.
  */
 export const SKIP_TICKERS_KEY = "Esc";
 const SKIP_PORTFOLIO_KEY = "s";
 /**
- * What presses the first run's Skip on its portfolio and Desks steps, in the
- * Ticker field or not, whatever is typed there (`positionsEscape`). F10 still
- * does too.
+ * What presses the first run's Skip on its portfolio and Desks steps, in the Ticker field or not,
+ * whatever is typed there (`positionsEscape`).
  */
 export const SKIP_KEY = "Esc";
 
 /** What Esc does on the portfolio step's positions: leave the Ticker field, press Skip, or leave setup. */
 type PositionsEscape = "leave-field" | "skip" | "leave-setup";
 
-/**
- * Esc on the portfolio step's positions. On the first run, holding nothing, it
- * presses Skip, the key Skip shows there (`positionsSkipKey`), from the Ticker
- * field too and with a ticker typed in it; only while a typed ticker is being
- * looked up, when Skip is disabled, does it leave the field. From Settings, or
- * holding a position, it leaves the field first, then setup.
- */
+/** Esc on the portfolio step's positions. */
 export function positionsEscape(state: { editingField: boolean; positionCount: number; rerun: boolean; submitting: boolean }): PositionsEscape {
   const firstRunEmpty = state.positionCount === 0 && !state.rerun;
   if (state.editingField && (!firstRunEmpty || state.submitting)) return "leave-field";
@@ -66,11 +49,8 @@ export function positionsEscape(state: { editingField: boolean; positionCount: n
 }
 
 /**
- * The key the portfolio step's Skip shows (it shows only while nothing is
- * held): on the first run Esc, in the Ticker field or not (`positionsEscape`),
- * and outside the field on the desktop its letter, which reads easier there.
- * From Settings Esc only leaves the field, so Skip shows its letter outside
- * the field and no key in it (Tab reaches it).
+ * The key the portfolio step's Skip shows (it shows only while nothing is held): on the first run Esc,
+ * in the Ticker field or not (`positionsEscape`), and outside the field on the desktop its letter, which reads easier there.
  */
 export function positionsSkipKey(state: { editingField: boolean; rerun: boolean; desktop: boolean }): string | undefined {
   if (state.rerun) return state.editingField ? undefined : SKIP_PORTFOLIO_KEY;
@@ -85,14 +65,7 @@ export const BACK_KEY = "Esc";
 /** Digits jump straight to a section the header would let you click. */
 const SECTION_DIGITS: Record<string, OnboardingSectionId> = { "1": "portfolio", "2": "cloud", "3": "pro" };
 
-/**
- * Whether a key the onboarding card did not use may still reach the app
- * behind it. Toasts float above the card, and copy and paste work anywhere.
- * Help for the pane behind setup must not open from the card. A field
- * keeps its typing and editing keys; of the chords that reach app shortcuts
- * while typing, only the ones the app binds are held back. Everything else
- * would act on a pane hidden behind the scrim.
- */
+/** Whether a key the onboarding card did not use may still reach the app behind it. */
 export function keyReachesPastOnboardingModal(event: KeyEventLike, keybindings: ResolvedKeybindings): boolean {
   if (isCopyShortcut(event) || isPasteShortcut(event)) return true;
   const match = matchKeybinding(keybindings, event);
@@ -190,12 +163,7 @@ export function useOnboardingKeyboard({
   const accountForm = account.accountSub === "signup" || account.accountSub === "login";
   const modalShown = !helpFocused && stage !== "research";
 
-  /**
-   * The card's keys. The card is modal: whatever it does not use stops here,
-   * so nothing reaches the workspace behind the scrim. The scope carries the
-   * stage so each step registers afresh and runs ahead of any pane that
-   * mounted since (the first-run workspace mounts after the wizard).
-   */
+  /** The card's keys. */
   useShortcut((event) => {
     const name = event.name ?? event.key ?? "";
     const chord = event.ctrl || event.meta || event.super === true || event.alt;

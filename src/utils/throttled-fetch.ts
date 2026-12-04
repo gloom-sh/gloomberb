@@ -31,13 +31,7 @@ export interface ThrottledFetchOptions {
    * rate-limited feed cannot hold its callers for that long. Default: 10000
    */
   maxRetryWaitMs?: number;
-  /**
-   * Whether an attempt that ran out its `timeoutMs` is tried again (default
-   * true). Off for a host that stalls rather than blips: one that has not
-   * answered in the timeout does not on the retry either, and the caller's
-   * fallback (another source, a saved copy) should not wait out every attempt.
-   * Network errors, 429s and 5xx answers are retried either way.
-   */
+  /** Whether an attempt that ran out its `timeoutMs` is tried again (default true). */
   retryTimeouts?: boolean;
   /** Default headers applied to every request */
   defaultHeaders?: Record<string, string>;

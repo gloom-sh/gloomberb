@@ -5,9 +5,7 @@ import type { Portfolio, TickerPosition, TickerRecord } from "../types/ticker";
 
 /**
  * Broker connections the user keeps on this device (`BrokerInstanceConfig.localOnly`), and the
- * portfolios of their accounts. Cloud sync leaves the connections, those portfolios with their
- * account values, and the positions held in them out of every push, and keeps them through every
- * pull, so nothing of them reaches Gloom Cloud and a pull never removes them here.
+ * portfolios of their accounts.
  */
 export interface LocalOnlyScope {
   instanceIds: ReadonlySet<string>;

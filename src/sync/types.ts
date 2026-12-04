@@ -21,9 +21,8 @@ export interface SyncSnapshot {
 }
 
 /**
- * What this device remembers about its own copy of one contributor's data
- * between syncs, kept across launches: when it last edited it, or which cloud
- * copy it took. Never sent anywhere.
+ * What this device remembers about its own copy of one contributor's data between syncs, kept across
+ * launches: when it last edited it, or which cloud copy it took.
  */
 interface SyncContributorMemo {
   get(): unknown;
@@ -50,11 +49,7 @@ interface SyncObserveContext {
 interface SyncApplyContext {
   snapshot: SyncSnapshot;
   baselineState: AppState;
-  /**
-   * The payload this device last pushed for this contributor, or null when it
-   * never synced. Anything that differs from it is local work the cloud has
-   * never seen (CLI edits, offline edits) and must survive the pull.
-   */
+  /** The payload this device last pushed for this contributor, or null when it never synced. */
   baselinePayload: unknown;
   state: AppState;
   getState: () => AppState;
@@ -70,9 +65,8 @@ export interface SyncContributor {
   collect(context: SyncCollectContext): unknown | Promise<unknown>;
   apply?(payload: unknown, context: SyncApplyContext): void | Promise<void>;
   /**
-   * Called before every sync attempt and shortly after local changes, online
-   * or not, so an edit can be dated when it happens rather than when the
-   * network is next reachable.
+   * Called before every sync attempt and shortly after local changes, online or not, so an edit can be
+   * dated when it happens rather than when the network is next reachable.
    */
   observe?(context: SyncObserveContext): void;
 }
@@ -94,11 +88,7 @@ export interface SyncTransport {
   id: string;
   isAvailable(): boolean;
   pullSnapshot(): Promise<SyncSnapshotResponse>;
-  /**
-   * `baseRevision` is the stored revision the snapshot was merged with (0 when
-   * there was none). A transport that can refuse a write made against an older
-   * revision throws `SyncRevisionConflictError`, and the controller pulls again.
-   */
+  /** `baseRevision` is the stored revision the snapshot was merged with (0 when there was none). */
   pushSnapshot(snapshot: SyncSnapshot, options?: { baseRevision?: number | null }): Promise<SyncPushResult>;
 }
 
@@ -110,10 +100,7 @@ export class SyncRevisionConflictError extends Error {
   }
 }
 
-/**
- * This device's merge history could not be read or written. A history that cannot be read is not one that is
- * missing: the controller pauses sync instead of merging as if this device never synced.
- */
+/** This device's merge history could not be read or written. */
 export class SyncHistoryUnavailableError extends Error {
   constructor(message = "This device's sync history could not be stored or read.") {
     super(message);
@@ -130,10 +117,7 @@ export interface SyncSettings {
   lastRoundupEmailAt?: string | null;
 }
 
-/**
- * Durable record of the payloads this device last pushed to the cloud. A read or write the storage refuses
- * throws `SyncHistoryUnavailableError`; null means nothing was ever stored.
- */
+/** Durable record of the payloads this device last pushed to the cloud. */
 export interface SyncBaselineStore {
   /** Account that owns this merge history; absent on stores written before account tracking. */
   loadAccountId?(): string | null;

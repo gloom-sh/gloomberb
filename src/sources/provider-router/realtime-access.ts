@@ -15,12 +15,7 @@ interface CurrentUserSource {
 /** Timers past this many milliseconds fire at once. */
 const MAX_TIMER_DELAY_MS = 2_147_483_647;
 
-/**
- * The signed-in account's real-time cloud entitlement, by the same plan rule
- * the panes show. The server enforces the real entitlement; this only decides
- * when a delayed broker yields to the cloud. Listeners hear about session
- * changes and about a trial running out, which the session itself never reports.
- */
+/** The signed-in account's real-time cloud entitlement, by the same plan rule the panes show. */
 export function createSignedInRealtimeCloudAccess(source: CurrentUserSource = apiClient): RealtimeCloudAccess {
   const listeners = new Set<() => void>();
   let unsubscribeUser: (() => void) | null = null;

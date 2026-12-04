@@ -23,9 +23,8 @@ const DEFAULT_SURFACE_EXPIRY_LIMIT = 18;
 /** Expiries read at a time from a source that takes them one by one. */
 const SURFACE_LOAD_CONCURRENCY = 4;
 /**
- * Expiries asked at once from a source that batches them (`batchesExpiries`):
- * the API client sends one listing's expiries asked in one moment in batch
- * requests of six, side by side.
+ * Expiries asked at once from a source that batches them (`batchesExpiries`): the API client sends one
+ * listing's expiries asked in one moment in batch requests of six, side by side.
  */
 const SURFACE_BATCHED_CONCURRENCY = 48;
 /** Each kept expiry must be at least this much further out than the previous one. */
@@ -79,11 +78,7 @@ export function createSurfaceDependencies(
 /** The Treasury curve is published daily; repeated live reloads read it once per window. */
 const TREASURY_CURVE_REUSE_MS = 30 * 60_000;
 
-/**
- * Dependencies whose Treasury curve is loaded once and reused for `reuseMs`,
- * shared by concurrent callers. A failed load is not kept, so the next reload
- * retries it.
- */
+/** Dependencies whose Treasury curve is loaded once and reused for `reuseMs`, shared by concurrent callers. */
 export function withReusedYieldCurve(
   dependencies: SurfaceLoaderDependencies,
   reuseMs = TREASURY_CURVE_REUSE_MS,
@@ -97,11 +92,8 @@ export interface SurfaceLoadRequest {
   spot: number;
   spotAsOf?: string | number | null;
   /**
-   * The underlying's quote, to read the spot from as OMON reads it
-   * (`optionModelSpot`): a chain from a closed session is priced at that
-   * session's official close, which the quote carries, so the same chain
-   * gives the same surface whatever trades before the next open. Without
-   * it, or without a chain to date, `spot` is used as given.
+   * The underlying's quote, to read the spot from as OMON reads it (`optionModelSpot`): a chain from a
+   * closed session is priced at that session's official close, which the quote carries, so the same chain gives the same surface whatever trades before the next open.
    */
   quote?: Quote | null;
   settings?: Partial<SurfaceSettings>;
@@ -114,10 +106,7 @@ export interface SurfaceLoadRequest {
    * the next FOMC and CPI whatever the limit thins.
    */
   eventDates?: readonly string[];
-  /**
-   * Load exactly these listed expiries instead of a representative sample.
-   * The catalogue is then read from cache and only these slices refresh.
-   */
+  /** Load exactly these listed expiries instead of a representative sample. */
   expiries?: readonly number[];
   signal?: AbortSignal;
   onSnapshot?: (snapshot: SurfaceSnapshot) => void;

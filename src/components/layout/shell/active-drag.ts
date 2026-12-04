@@ -172,11 +172,7 @@ export function useShellActiveDrag({
     }
     // Any later event supersedes the rest check of an earlier move.
     memo.pace.cancel();
-    // Every other pane on screen, docked or floating, whose edges a floating
-    // pane's edges stick to. Alt (Option) lets it go anywhere.
-    // A resize leaves out the windows it moves along a shared edge. A stack
-    // counts once, as the tab it shows, and the pane's own stack not at all:
-    // its tabs sit where it started, and would hold it there.
+    // Every other pane on screen, docked or floating, whose edges a floating pane's edges stick to.
     const magnetTargets = (paneId: string) => {
       if (memo.magnetTargets) return memo.magnetTargets;
       const moving = memo.shared?.ids;

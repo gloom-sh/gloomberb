@@ -34,20 +34,12 @@ interface Route {
   brokerRequest?: { ticker: string; exchange?: string; expiration?: number; context?: MarketDataRequestContext };
 }
 
-/**
- * Queries nothing listens to or loads that stay in memory. Each holds its last
- * value, and one exists per ticker, chain and filing ever asked for, so an
- * unbounded map kept everything a session browsed. A dropped query reads its
- * value back from the persisted cache when asked again.
- */
+/** Queries nothing listens to or loads that stay in memory. */
 const IDLE_QUERY_LIMIT = 64;
 
 /**
- * Datasets with no observation time of their own, dated by when they were
- * read: a copy served again is stamped with that time, and a command that
- * shows it says it was retrieved then (data/saved-copies.ts). Filing
- * documents never change once filed, and quotes, histories, chains and rates
- * carry their own times, so none of those is here.
+ * Datasets with no observation time of their own, dated by when they were read: a copy served again is
+ * stamped with that time, and a command that shows it says it was retrieved then (data/saved-copies.ts).
  */
 const DATED_BY_RETRIEVAL: ReadonlySet<ProviderRouterCachePolicyKey> = new Set(["holders", "analystResearch", "corporateActions", "secFilings"]);
 

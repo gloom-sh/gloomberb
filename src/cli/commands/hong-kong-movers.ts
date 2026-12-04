@@ -1,12 +1,6 @@
 import type { KeptListing } from "../../tickers/search/listing-index";
 
-/**
- * `movers hk`: Hong Kong's gainers or losers, ranked by the regular session's
- * move. The upstream movers lists rank US listings only, so the universe is
- * the HKEX common stocks of the large listings the app ships for search
- * (`bun run listings:snapshot`), quoted through the same batched quote path
- * as `quote`, and the report says exactly that.
- */
+/** `movers hk`: Hong Kong's gainers or losers, ranked by the regular session's move. */
 export const HONG_KONG_MOVERS_MARKET = "hk";
 export type HongKongMoversList = "gainers" | "losers";
 
@@ -30,9 +24,8 @@ export function hongKongUniverseNote(count: number, listed: number): string {
 }
 
 /**
- * Whether a quoted stock is in the ranked universe: a Hong Kong dollar
- * market cap of HK$10B or more, and a price from the session in progress or
- * the last one (a stale or suspended quote has no move to rank).
+ * Whether a quoted stock is in the ranked universe: a Hong Kong dollar market cap of HK$10B or more,
+ * and a price from the session in progress or the last one (a stale or suspended quote has no move to rank).
  */
 export function inHongKongUniverse(quote: { currency?: string; marketCap?: number | null } | null | undefined, stale: boolean): boolean {
   return !!quote && !stale && quote.currency === "HKD" && (quote.marketCap ?? 0) >= HONG_KONG_MIN_MARKET_CAP;

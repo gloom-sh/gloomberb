@@ -62,17 +62,12 @@ export { candidateExchange, listingDistance, otherLegalFormRows, primaryCompanyL
 
 const MAX_NAMED_LISTINGS = 6;
 
-/**
- * Search rows a symbol's listings are read from, by the command bar's `SAN:`
- * venue list and the CLI's venue list alike. A keystroke's ten stop short of a
- * symbol several companies use: CAR's ASX line is its eleventh.
- */
+/** Search rows a symbol's listings are read from, by the command bar's `SAN:` venue list and the CLI's venue list alike. */
 export const LISTING_SEARCH_LIMIT = 30;
 
 /**
- * A listing's name as a choice between listings gives it: a listing that no
- * longer trades says so and when ("First Republic Bank · Last traded Apr 28,
- * 2023"), and drops a name that only repeats its symbol.
+ * A listing's name as a choice between listings gives it: a listing that no longer trades says so and
+ * when ("First Republic Bank · Last traded Apr 28, 2023"), and drops a name that only repeats its symbol.
  */
 function listingChoiceName(result: InstrumentSearchResult): string {
   const withdrawal = parseListingWithdrawal(result.withdrawal);

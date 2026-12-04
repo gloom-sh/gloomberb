@@ -15,10 +15,8 @@ async function usdClose(currency: string, date: string, client: FxHistoryClient)
 }
 
 /**
- * The financials with the close their EV bridge wants (balanceSheetRateWanted):
- * a balance sheet in another currency than the market cap, at our daily
- * closes on its date crossed through the dollar, dated by the older of the
- * two. As they were where no rate is wanted, or none was read within 2.5 s.
+ * The financials with the close their EV bridge wants (balanceSheetRateWanted): a balance sheet in
+ * another currency than the market cap, at our daily closes on its date crossed through the dollar, dated by the older of the two.
  */
 export async function withBalanceSheetRate<T extends TickerFinancials>(financials: T, client: FxHistoryClient = apiClient): Promise<T> {
   const wanted = balanceSheetRateWanted(financials);

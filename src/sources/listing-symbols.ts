@@ -55,8 +55,6 @@ const KNOWN_SUFFIXES = new Set(
 );
 
 // The legacy PSE suffix entry means the Philippines; the host's PSE means Prague (.PR).
-// Keep that spelling out of host venue inference, conflict checks and the suffix a listing is given:
-// it only keeps .PS a known suffix.
 const isLegacyPhilippinesEntry = ([venue, suffix]: readonly [string, string]) => venue === "PSE" && suffix === ".PS";
 const LISTING_SUFFIXES: Record<string, string> = Object.fromEntries(
   Object.entries(EXCHANGE_SUFFIX_MAP).filter((entry) => !isLegacyPhilippinesEntry(entry)),

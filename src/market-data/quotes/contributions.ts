@@ -13,22 +13,13 @@ import { quoteTradingDay, reconcileQuoteDayRange } from "./day-range";
 
 const RETAINED_DESCRIPTIVE_FIELDS = ["high52w", "low52w", "marketCap", "name", "instrumentType"] as const;
 const PRICE_DENOMINATED_DESCRIPTIVE_FIELDS: ReadonlySet<string> = new Set(["high52w", "low52w", "marketCap"]);
-/**
- * Values that belong to one trading day. A quote from another day that leaves
- * them out has no anchor for its own day yet, and keeping the old day's value
- * would show yesterday's close, open or volume as today's. The day range is
- * reconciled separately (reconcileQuoteDayRange).
- */
+/** Values that belong to one trading day. */
 const TRADING_DAY_FIELDS = [
   "changeSessionDate", "previousClose", "previousCloseDate", "open", "volume", "mark", "bid", "ask", "bidSize", "askSize",
   "bidAskTime", "lastTradePrice", "lastTradeTime",
 ] as const;
 
-/**
- * Whether two observations from one source describe different trading days.
- * Only sources that declare the day they anchor to are judged; for the rest a
- * partial tick may legitimately rely on the fields it already sent.
- */
+/** Whether two observations from one source describe different trading days. */
 function isOtherTradingDay(current: Quote, next: Quote): boolean {
   if (!current.changeSessionDate && !next.changeSessionDate) return false;
   const currentDay = quoteTradingDay(current);
@@ -57,10 +48,7 @@ function inferSessionConfidence(
   return "unknown";
 }
 
-/**
- * A CCC coin trades through the equity close. The live tape often leaves the
- * session off, and a copied equity close would paint the coin shut.
- */
+/** A CCC coin trades through the equity close. */
 function alwaysOpenSession(quote: Pick<Quote, "listingExchangeName" | "exchangeName" | "instrumentType" | "marketState">): { marketState: MarketState; sessionConfidence: SessionConfidence } | null {
   const open = isAlwaysOpenExchange(quote.listingExchangeName ?? quote.exchangeName)
     || classifyInstrumentType(quote.instrumentType) === "crypto";
@@ -234,9 +222,7 @@ export function mergeQuoteContribution(
     regularChangePercent: next.regularClose != null ? next.regularChangePercent : undefined,
   };
 
-  // Where a 52-week range comes from is said of that range: it goes with the range the merge keeps. A tick that
-  // relays the same range without saying (a stream's quote built on the served one) keeps the word; one with
-  // another range, or a copy saved before the word existed, says its own, or none.
+  // Where a 52-week range comes from is said of that range: it goes with the range the merge keeps.
   if (next.high52w !== undefined || next.low52w !== undefined) {
     const relayed = next.yearRangeBasis === undefined && next.high52w === current.high52w && next.low52w === current.low52w;
     const basis = relayed ? current.yearRangeBasis : next.yearRangeBasis;

@@ -2,9 +2,8 @@ import type { SecFilingItem } from "../../../types/data-provider";
 import { loadLatestFilings, SEC_FILING_FETCH_LIMIT, type HiddenFilings } from "../../../utils/sec-filings";
 
 /**
- * Registered fund forms: registration statements and their post-effective
- * amendments, prospectus supplements, shareholder reports, the annual census
- * and monthly portfolio reports. An amendment (`N-CSR/A`) matches its form.
+ * Registered fund forms: registration statements and their post-effective amendments, prospectus
+ * supplements, shareholder reports, the annual census and monthly portfolio reports.
  */
 export const ETF_FILING_FORMS = [
   "N-1A",
@@ -51,11 +50,8 @@ export function filterFilingsByForms(filings: readonly SecFilingItem[], forms: r
 }
 
 /**
- * A fund's own filings out of its trust's (ProShares Trust files for 166
- * funds): the ones the service marks as filed for the fund's series. A list
- * the service could not mark, a fund whose registrant runs no other series,
- * or a list in which nothing is marked as the fund's own (a series list that
- * came back empty) stays whole.
+ * A fund's own filings out of its trust's (ProShares Trust files for 166 funds): the ones the service
+ * marks as filed for the fund's series.
  */
 export function fundSeriesFilings(filings: readonly SecFilingItem[]): readonly SecFilingItem[] {
   return filings.some((filing) => filing.fundSeries === true)

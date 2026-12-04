@@ -125,9 +125,7 @@ function resolveRemoteItemIndex<T>(
   return -1;
 }
 
-// How each kit control picks an item for a remote action. The control and the
-// policy that names the item before it runs (terminal-relay/policy.ts) both
-// call these, so the item a person is asked about is the one that runs.
+// How each kit control picks an item for a remote action.
 
 /** A Menu's `select`: the id itself, or `{ id }`, and nothing else. */
 export function remoteMenuItemId(input: unknown): string | undefined {

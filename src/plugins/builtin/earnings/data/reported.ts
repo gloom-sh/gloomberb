@@ -6,12 +6,8 @@ import { logFailure } from "../../../../utils/log-failure";
 import { zonedDateKey, zonedDayStart, zonedWallClockToUtcMs } from "../../../../utils/zoned-date-time";
 
 /**
- * Reports this session has read as out, from the earnings data the app loads
- * anyway: the board, a company's history and the per-ticker calendar behind
- * ERN, EVT and the portfolio's ERN column. Nothing is asked for to fill it,
- * and it lives in memory only. A report counts as out only where its source
- * says so outright (a reported status, an actual figure, a results filing):
- * a date gone by does not, since a projected date can slip.
+ * Reports this session has read as out, from the earnings data the app loads anyway: the board, a
+ * company's history and the per-ticker calendar behind ERN, EVT and the portfolio's ERN column.
  */
 export interface ReportedEarnings {
   /** The listing as the source named it: AAPL, 0700:HKEX, 0700.HK. */
@@ -21,9 +17,8 @@ export interface ReportedEarnings {
   /** The report's day, YYYY-MM-DD: New York's for a US listing, the source's own for one abroad. */
   date: string;
   /**
-   * The earliest it can have come out, epoch ms (`reportEarliestAt`): the
-   * earliest any read of it under this name and day has said, and -Infinity
-   * once one said nothing bounds it.
+   * The earliest it can have come out, epoch ms (`reportEarliestAt`): the earliest any read of it under
+   * this name and day has said, and -Infinity once one said nothing bounds it.
    */
   earliestAt: number;
   /** When this session first read it as out, epoch ms. */
@@ -34,9 +29,8 @@ export interface ReportedEarnings {
 export interface ReportedEarningsSnapshot {
   reports: readonly ReportedEarnings[];
   /**
-   * The latest report day (YYYY-MM-DD) a read has been dropped for to keep
-   * the list within its size, null while none has: a report of a day up to it
-   * may be missing a read that said it came out earlier.
+   * The latest report day (YYYY-MM-DD) a read has been dropped for to keep the list within its size,
+   * null while none has: a report of a day up to it may be missing a read that said it came out earlier.
    */
   forgottenThrough: string | null;
 }
@@ -72,10 +66,8 @@ function instant(value: string | null | undefined): number | null {
 }
 
 /**
- * A listing abroad: a key on a venue that is not a US one (0700:HKEX), or
- * with any suffix (0700.HK, and one no venue table reads). A US class line
- * written with a dot (BRK.B) is taken as one too, which only moves its bound
- * earlier.
+ * A listing abroad: a key on a venue that is not a US one (0700:HKEX), or with any suffix (0700.HK,
+ * and one no venue table reads).
  */
 function listedAbroad(symbol: string): boolean {
   const { exchange } = parsePublicTickerKey(symbol);
@@ -94,18 +86,8 @@ function dayBefore(utcDay: number): number {
 }
 
 /**
- * The earliest a report can have come out, from what its source says
- * outright, strongest first: the release time the company announced; for a
- * US listing, its day in New York from the open where the company announced
- * it for the session and from the close where it announced it for after it;
- * else the start of the day before its own (`dayBefore`), in New York for a
- * US listing and wherever in the world for one abroad. Never its own day's
- * start: a source can list under the next day a report that came out the
- * evening before, and a results filing can follow its release by as long,
- * so a filing's time does not place the release on the filing's day. A bound
- * past the time it was out by is wrong, and the next one is taken; -Infinity
- * when even that day starts after it, since nothing then says how early it
- * came out. Null for a day that does not read.
+ * The earliest a report can have come out, from what its source says outright, strongest first: the
+ * release time the company announced; for a US listing, its day in New York from the open where the company announced it for the session and from the close where it announced it for after it; else the start of the day before its own (`dayBefore`), in New York for a US listing and wherever in the world for one abroad.
  */
 function reportEarliestAt(facts: ReportFacts): number | null {
   const [year, month, day] = facts.date.split("-").map(Number) as [number, number, number];
@@ -122,12 +104,7 @@ function reportEarliestAt(facts: ReportFacts): number | null {
   return bounds.find((bound) => facts.outBy == null || bound <= facts.outBy) ?? Number.NEGATIVE_INFINITY;
 }
 
-/**
- * Notes reports read as out. One read again (by another source, or the same
- * one later) keeps when it was first read and the earlier of the two bounds:
- * a read that says it may have come out sooner is never overruled by one
- * that says later.
- */
+/** Notes reports read as out. */
 export function noteReportedEarnings(reports: Iterable<Omit<ReportedEarnings, "readAt">>, now = Date.now()): void {
   let changed = false;
   for (const report of reports) {

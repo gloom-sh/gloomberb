@@ -3,11 +3,7 @@ import { fuzzyFilter } from "../../utils/fuzzy-search";
 import type { ResultItem } from "./list/model";
 import { paneSettingValue, summarizePaneSettingValue } from "../pane-settings-dialog/value";
 
-/**
- * The focused pane's settings as root search results. The bar only finds a
- * setting: choosing one opens the pane settings dialog on it, where it is
- * changed the way the pane's `...` menu changes it.
- */
+/** The focused pane's settings as root search results. */
 export function buildPaneSettingResultItems(options: {
   paneId: string | null;
   query: string;

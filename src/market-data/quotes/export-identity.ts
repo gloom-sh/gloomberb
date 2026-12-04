@@ -12,19 +12,16 @@ const CLOUD_PROVIDER_ID = "gloomberb-cloud";
 export const CLOUD_SOURCE = "Gloom Cloud";
 
 /**
- * The columns a pane's quote export ends each row with, as `quote --csv` does:
- * the session and feed its figures are from, why a figure is missing, then
- * what the row is (its listing with the venue, the unit its prices are in),
- * where it comes from and when its price was observed.
+ * The columns a pane's quote export ends each row with, as `quote --csv` does: the session and feed
+ * its figures are from, why a figure is missing, then what the row is (its listing with the venue, the unit its prices are in), where it comes from and when its price was observed.
  */
 export const QUOTE_EXPORT_IDENTITY_HEADERS = [
   "Session", "Feed", "status", "symbol_or_series", "currency_or_unit", "interval", "source", "as_of",
 ] as const;
 
 /**
- * The unit a quote's price is in, as `quote --csv` names it: index points for
- * an index level, pct for a Cboe yield index, a pair's quote currency per base
- * (JPY per USD), else its currency.
+ * The unit a quote's price is in, as `quote --csv` names it: index points for an index level, pct for
+ * a Cboe yield index, a pair's quote currency per base (JPY per USD), else its currency.
  */
 export function quoteExportUnit(symbol: string, quote: Pick<Quote, "currency" | "instrumentType"> | null | undefined): string | null {
   const bare = parsePublicTickerKey(symbol).symbol;

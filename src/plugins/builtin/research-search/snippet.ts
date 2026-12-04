@@ -18,10 +18,7 @@ const NAMED_ENTITIES: Record<string, string> = {
   nbsp: " ",
 };
 
-/**
- * Decodes in one pass so `&amp;lt;` yields the literal `&lt;` rather than being
- * decoded twice into `<`.
- */
+/** Decodes in one pass so `&amp;lt;` yields the literal `&lt;` rather than being decoded twice into `<`. */
 function decodeEntities(value: string): string {
   return value.replace(ENTITY, (match, decimal?: string, hex?: string, name?: string) => {
     if (decimal) return codePoint(Number.parseInt(decimal, 10)) ?? match;
@@ -55,14 +52,7 @@ function pushSegment(segments: SnippetSegment[], text: string, marked: boolean):
   segments.push({ text, marked });
 }
 
-/**
- * Splits a server snippet into plain and matched runs.
- *
- * The server is the only writer of these tags, but a snippet is cut out of
- * arbitrary document text: a truncated fragment can end mid-tag, and an
- * unbalanced `</mark>` must not swallow the words around it. Unclosed marks run
- * to the end, stray closers are dropped, and nested marks stay one highlight.
- */
+/** Splits a server snippet into plain and matched runs. */
 export function parseMarkedSnippet(snippet: string): SnippetSegment[] {
   const segments: SnippetSegment[] = [];
   let depth = 0;
@@ -97,10 +87,7 @@ export function snippetMatchTerms(snippet: string): string[] {
   return [...terms];
 }
 
-/**
- * Fits segments into a cell. Table cells normally get `fitTableCellText`, but a
- * highlighted snippet is many text nodes, so the clipping happens here instead.
- */
+/** Fits segments into a cell. */
 export function truncateSegments(segments: SnippetSegment[], width: number): SnippetSegment[] {
   return truncateTextSegments(segments, width, (ellipsis) => ({ text: ellipsis, marked: false }));
 }

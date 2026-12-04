@@ -387,22 +387,13 @@ export function recordResearchActivity(
     });
 }
 
-/**
- * Counts a ticker research tab by its id, once per session like every
- * milestone. External plugin tabs are sent only as "plugin", so the plugins
- * someone installed stay private; so is any id the server would refuse.
- */
+/** Counts a ticker research tab by its id, once per session like every milestone. */
 export function recordResearchTabView(tabId: string, fromExternalPlugin: boolean): void {
   const tab = !fromExternalPlugin && ACTIVITY_ID.test(tabId) ? tabId : "plugin";
   recordResearchActivity("research_tab_viewed", undefined, tab);
 }
 
-/**
- * Ties the visitor to the account right after sign-up or sign-in. Milestones
- * are keyed by account, so the first one under the new user id carries the
- * stored attribution and the anonymous id to the server; without this call a
- * visitor who signs up and leaves is never attributed.
- */
+/** Ties the visitor to the account right after sign-up or sign-in. */
 export function identifyResearchUser(): void {
   try {
     recordResearchActivity("workspace_opened");

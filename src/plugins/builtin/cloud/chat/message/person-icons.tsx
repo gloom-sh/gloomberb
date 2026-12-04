@@ -5,11 +5,8 @@ import { t } from "../../../../../i18n";
 import { CHAT_BOT_ICON, CHAT_PERSON_ICON_WIDTH, chatPersonIconColor, type ChatPersonIcon } from "../people";
 
 /**
- * The icons beside a name, each two cells wide: a cell of space, then the
- * icon in its own colour, or in the row's text colour on a selected row. The
- * desktop names each one in its tooltip. The terminal has none, so it hands
- * the name's own pointer handlers to `terminalTarget`: pointing at an icon
- * opens the card that names it.
+ * The icons beside a name, each two cells wide: a cell of space, then the icon in its own colour, or
+ * in the row's text colour on a selected row.
  */
 export function ChatPersonIcons({
   icons,

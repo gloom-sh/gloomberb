@@ -9,17 +9,7 @@ import type { IssuerListingParams } from "../../../api-client/paths";
 import type { PluginPersistence } from "../../../types/plugin";
 import { secListingKey } from "../../../utils/sec";
 
-/**
- * Executive compensation comes from Gloom Cloud's open proxy-statement
- * reads. A proxy is filed once a year and the extraction does not change
- * after it is verified, so a statement is kept for a long time; the list
- * of years is refreshed more often, since a new filing adds one.
- *
- * An account without Pro is served the preview (`access: "preview"`): each
- * executive's total pay from the latest proxy. A kept answer is reused only
- * for the plan it was served to, so a new Pro account never sees its old
- * preview and an account that lost Pro never sees a kept breakdown.
- */
+/** Executive compensation comes from Gloom Cloud's open proxy-statement reads. */
 
 /** Pro's full statements, or the free preview. */
 export type ProxyTier = "full" | "preview";

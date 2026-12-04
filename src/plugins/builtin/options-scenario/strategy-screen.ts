@@ -49,15 +49,9 @@ export interface StrategyFamilyDef {
   delta: number | null;
   /** The delta its legs further out of the money (a vertical's or a condor's wings) are nearest by default; null without them. */
   wing: number | null;
-  /**
-   * How its rows rank: an income trade's annualised return, a debit trade's
-   * reward to risk, or IV rank high or low first.
-   */
+  /** How its rows rank: an income trade's annualised return, a debit trade's reward to risk, or IV rank high or low first. */
   rank: "return" | "reward-risk" | "iv-rank-high" | "iv-rank-low";
-  /**
-   * Whether it takes in premium or pays it. That names its money column and its
-   * measure: an income trade's annualised return, a debit trade's reward to risk.
-   */
+  /** Whether it takes in premium or pays it. */
   net: "credit" | "debit";
   /** Which side of the trade its plain words start with. */
   lead: "sell" | "buy";

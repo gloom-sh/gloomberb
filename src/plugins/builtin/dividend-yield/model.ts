@@ -17,14 +17,7 @@ export const DEFAULT_SORT_PREFERENCE: DividendSortPreference = {
   direction: "desc",
 };
 
-/**
- * The amount sits beside its ex-date rather than across the pane. The declared
- * amount follows it only for a company declaring in another currency than the
- * listing pays (BP's dollars beside its pence). The currency column shows only
- * when the payments mix currencies; otherwise the amount's own symbol says it.
- * The source column appears when a record cites an original publisher, at the
- * widest of its widths the pane has the room for (`paneWidth`, in cells).
- */
+/** The amount sits beside its ex-date rather than across the pane. */
 export function buildDividendColumns(rows: readonly Pick<DividendRow, "amount" | "currency" | "declared" | "source" | "cashEstimate" | "combined" | "special" | "pending" | "sourceScheduleUrl">[] = [], converted = false, subUnit?: string, paneWidth?: number): DividendColumn[] {
   const mixed = new Set(rows.map((row) => row.currency)).size > 1;
   const digits = dividendAmountDigits(rows, converted, subUnit);
@@ -55,14 +48,7 @@ export function sourceLinksWidth(row: Pick<DividendRow, "source" | "sourceSchedu
   return displayWidth(row.source ?? "") + (schedule && row.sourceScheduleUrl ? 1 + displayWidth(SCHEDULE_LINK_LABEL) : 0);
 }
 
-/**
- * The widths the source column can take, widest first, none without a sourced
- * row. A table whose rows link a schedule beside the notice has three: a
- * publisher's room and the schedule; then both links as the rows hold them;
- * then the publishers alone, where the schedule is left to the selected row's
- * menu. A cell draws the schedule only in a column with the room for both
- * links whole (`sourceLinksWidth`), so the pane's edge never cuts one.
- */
+/** The widths the source column can take, widest first, none without a sourced row. */
 function sourceColumnWidths(rows: readonly Pick<DividendRow, "source" | "sourceScheduleUrl">[]): number[] {
   const sourced = rows.filter((row) => row.source);
   if (!sourced.length) return [];

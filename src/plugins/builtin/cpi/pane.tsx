@@ -65,12 +65,7 @@ type CpiColumn = DataTableColumn & (
 const NAME_WIDTH = 22;
 const NAME_MIN_WIDTH = 10;
 
-/**
- * The columns at a pane's width: the name takes the room the figures leave, up
- * to its full width. When even the shortest name leaves too little room, fit
- * the blank space out of the figures before the first frame. A column with no
- * annual points does not take up room, but is still exported by the table.
- */
+/** The columns at a pane's width: the name takes the room the figures leave, up to its full width. */
 function cpiColumns(width: number, rows: readonly CpiRow[]): CpiColumn[] {
   const yoyPoints = rows.some((row) => row.contributionYoy != null);
   const figures = yoyPoints ? FIGURE_COLUMNS : FIGURE_COLUMNS.filter((column) => column.id !== "contributionYoy");

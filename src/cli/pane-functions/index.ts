@@ -113,12 +113,7 @@ function commoditiesTabReport(registry: PaneFunctionCatalog, asked: ParsedPaneFu
   return { ...asked, target, options };
 }
 
-/**
- * The plugins `fn` resolves a function among. A coded function that reports data, of a built-in plugin, is
- * opened by that plugin and the one that holds its pane (`catalog-snapshot.json`, where a build wrote it, says
- * which), so the other plugins' code is not loaded to run it. Any other word, a source checkout without that
- * file, and any command line with an installed or switched-off plugin, asks them all.
- */
+/** The plugins `fn` resolves a function among. */
 async function pluginsOfFunction(ctx: CliCommandContext, context: MarketContext, args: string[]): Promise<GloomPlugin[]> {
   if ((context.config.disabledPlugins ?? []).length > 0 || await installedPluginCount(ctx) > 0) return ctx.plugins;
   let target: string;
@@ -159,9 +154,8 @@ const PLUGIN_REGISTRY_CACHE = { namespace: "plugin-registry", kind: "feed", enti
 const PLUGIN_REGISTRY_CACHE_POLICY = { staleMs: 24 * 60 * 60_000, expireMs: 7 * 24 * 60 * 60_000 };
 
 /**
- * The registry for a code no function answers to: the profile's copy from the
- * last day, else one short request that nothing waits on once it is cut off,
- * else the copy from the last week.
+ * The registry for a code no function answers to: the profile's copy from the last day, else one short
+ * request that nothing waits on once it is cut off, else the copy from the last week.
  */
 async function readCodeRegistry(resources: AppResourceStorePort | undefined): Promise<readonly RegistryPlugin[]> {
   const cached = resources?.get<RegistryPlugin[]>(PLUGIN_REGISTRY_CACHE);
@@ -208,10 +202,8 @@ function commandWord(argument: string): string {
 }
 
 /**
- * What to run when a command name is a function's code (`gloom OVDV KO`,
- * `gloom help OVDV`): `fn` with the reader's own arguments, or the
- * function's argument hint when they gave none. Null when the word is no
- * function code or the catalog cannot be read, and the command stays unknown.
+ * What to run when a command name is a function's code (`gloom OVDV KO`, `gloom help OVDV`): `fn` with
+ * the reader's own arguments, or the function's argument hint when they gave none.
  */
 async function withPaneCatalog<T>(
   ctx: CliCommandContext,
@@ -250,11 +242,8 @@ export async function functionCodeCommand(
 }
 
 /**
- * The one function code a command name is a slip from (`gloom RCDF PLTR`
- * for RDCF), with the command that runs it on the reader's arguments, read
- * as a command word is (nearFunctionCodes), so a ticker is not taken for one.
- * Null when no code, or more than one, is that close, or the catalog cannot
- * be read.
+ * The one function code a command name is a slip from (`gloom RCDF PLTR` for RDCF), with the command
+ * that runs it on the reader's arguments, read as a command word is (nearFunctionCodes), so a ticker is not taken for one.
  */
 export async function nearFunctionCodeCommand(
   ctx: CliCommandContext,
@@ -278,9 +267,8 @@ export async function nearFunctionCodeCommand(
 const COMMAND_HIT_LIMIT = 3;
 
 /**
- * The functions the catalog finds for a word typed as a command (`gloomberb
- * comps`): what `catalog <word>` would list first, as many as are close.
- * Empty when the word finds none or the catalog cannot be read.
+ * The functions the catalog finds for a word typed as a command (`gloomberb comps`): what `catalog
+ * <word>` would list first, as many as are close.
  */
 export async function catalogCommandHits(ctx: CliCommandContext, token: string): Promise<CatalogCommandHit[]> {
   const word = token.trim();

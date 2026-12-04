@@ -31,9 +31,7 @@ export interface CompositeAxisDomain {
   unitGroup: string;
   /** Each source's price category, retained when different assets share an axis. */
   priceAssetCategories?: string[];
-  /** The reference price of the axis's first market series of each price
-   * category (keyed by category, "" for none). It sets the decimals of the
-   * cursor and last-price labels, so they do not follow the live value. */
+  /** The reference price of the axis's first market series of each price category (keyed by category, "" for none). */
   priceReferences?: Record<string, number>;
   /** The tick table of the axis's first market series of each price category that names one (keyed as `priceReferences`). */
   priceListingTickTables?: Record<string, "hkex-reduced" | "hkex">;
@@ -70,11 +68,7 @@ interface CompositeCalendarTimeScale {
   kind: "calendar";
   startTime: number;
   endTime: number;
-  /**
-   * Empty space reserved after `endTime`, as a fraction of the visible span.
-   * The 0..1 projection covers `startTime` to `endTime` plus that space, so
-   * the newest observation is drawn whole with air after it. Absent means none.
-   */
+  /** Empty space reserved after `endTime`, as a fraction of the visible span. */
   rightOffsetRatio?: number;
 }
 
@@ -85,9 +79,8 @@ interface CompositeMarketTimeScale {
   anchorSeriesId: string;
   cadenceMs: number;
   /**
-   * Wall-clock time one slot stands for before the first observation: the
-   * loaded bars' own average, closed sessions included. Absent means
-   * `cadenceMs`.
+   * Wall-clock time one slot stands for before the first observation: the loaded bars' own average,
+   * closed sessions included.
    */
   historyMsPerSlot?: number;
   anchors: Array<{
@@ -117,10 +110,7 @@ interface CompositeLastPriceMarker {
   yRatio: number;
 }
 
-/**
- * A run of extended-hours bars on the plot, as x ratios, and whether a
- * regular-session bar lies on each side of it.
- */
+/** A run of extended-hours bars on the plot, as x ratios, and whether a regular-session bar lies on each side of it. */
 export interface CompositeExtendedHoursSpan {
   start: number;
   end: number;
@@ -169,9 +159,8 @@ export interface CompositeCursorValue {
   value: number | null;
   point: TimeSeriesPoint | null;
   /**
-   * Under a cursor, the value is the series' last one before the cursor's
-   * time, which it has no observation at: another venue's hours, a coarser
-   * cadence, a dataset that lags.
+   * Under a cursor, the value is the series' last one before the cursor's time, which it has no
+   * observation at: another venue's hours, a coarser cadence, a dataset that lags.
    */
   carried?: boolean;
 }
@@ -190,9 +179,8 @@ export interface CompositeChartScene {
   cursorXRatio: number | null;
   cursorValues: CompositeCursorValue[];
   /**
-   * The panels before they were thinned to the plot's pixels, which the
-   * cursor reads values from: a thinned line or a bucket of candles has no
-   * point at most of the bars it stands for.
+   * The panels before they were thinned to the plot's pixels, which the cursor reads values from: a
+   * thinned line or a bucket of candles has no point at most of the bars it stands for.
    */
   cursorPanels?: CompositePanelScene[];
   /** IANA zone the time axis and cursor read in: the venue's for intraday market bars, else UTC. */
@@ -213,11 +201,7 @@ export interface BuildCompositeChartSceneOptions {
   clipToViewport?: boolean;
   /** Authored series order retained even when the primary anchor is hidden. */
   timelineSeries?: ResolvedSeries[];
-  /**
-   * Empty space kept after the newest observation, as a fraction of the visible
-   * span. Defaults to `COMPOSITE_RIGHT_OFFSET_RATIO`; pass 0 for charts whose x
-   * is not time, where the last observation belongs at the right edge.
-   */
+  /** Empty space kept after the newest observation, as a fraction of the visible span. */
   rightOffsetRatio?: number;
   /** Value axes stretched or squeezed by hand, in place of fitting them to the data. */
   valueScales?: CompositeValueScales;
@@ -234,10 +218,8 @@ export interface CompositeChartXMarker {
 }
 
 /**
- * Something that happened at a time (an intervention): a guide through every
- * panel at that time, drawn under the marks, and its caption in the row below
- * the axis. The row is kept while the chart has events, so the plot does not
- * move as one pans in or out of view; one outside the view is not drawn.
+ * Something that happened at a time (an intervention): a guide through every panel at that time, drawn
+ * under the marks, and its caption in the row below the axis.
  */
 export interface CompositeChartEvent {
   id: string;
@@ -269,17 +251,12 @@ export interface CompositeChartXAxis {
   formatCursor?: (xRatio: number) => string;
 }
 
-/**
- * A crosshair shared between charts, as the last instant of the bar it is
- * on. The chart subscribes itself, so a move re-renders the charts and not
- * the panes around them.
- */
+/** A crosshair shared between charts, as the last instant of the bar it is on. */
 interface CompositeCursorLink {
   subscribe(listener: () => void): () => void;
   /**
-   * Another chart's cursor, shown in place of this chart's own: on the last
-   * bar at or before it, and not at all outside the view. Null while this
-   * chart's cursor is the shared one, or there is none.
+   * Another chart's cursor, shown in place of this chart's own: on the last bar at or before it, and not
+   * at all outside the view.
    */
   time(): number | null;
   /** Whether this chart's cursor is the shared one. */
@@ -306,37 +283,21 @@ export interface CompositeChartProps {
   width: number;
   height: number;
   /**
-   * The chart takes its keys: Left/Right move the cursor and Esc clears it,
-   * [ ] and Space reach the legend, and a navigable chart adds pan, zoom and
-   * the tools.
+   * The chart takes its keys: Left/Right move the cursor and Esc clears it, [ ] and Space reach the
+   * legend, and a navigable chart adds pan, zoom and the tools.
    */
   focused?: boolean;
   interactive?: boolean;
   /** False keeps the hover and keyboard cursor but removes pan, zoom, tools, and their keys. */
   navigable?: boolean;
-  /**
-   * Under a pane's tab strip, a chart that does not navigate leaves Left and
-   * Right to the strip. One that is enterable takes them, as a chart that
-   * navigates does, once Down, Enter or a press moves into it, so its cursor
-   * steps bar by bar; Esc or Up hands them back. A chart with nothing to read
-   * bar by bar leaves it off.
-   */
+  /** Under a pane's tab strip, a chart that does not navigate leaves Left and Right to the strip. */
   enterable?: boolean;
   /**
-   * A hairline across the chart, gutters included, on the line between two
-   * stacked panels (desktop and web), so each panel's axis reads as its own
-   * scale instead of one column of numbers. Default: on for a chart that
-   * cannot be navigated, whose panels are a fixed set of scales; off for one
-   * the user arranges, which has its resize line.
+   * A hairline across the chart, gutters included, on the line between two stacked panels (desktop and
+   * web), so each panel's axis reads as its own scale instead of one column of numbers.
    */
   panelRules?: boolean;
-  /**
-   * Overrides the unit-derived tick and cursor labels on both value axes. It
-   * reads only the value and the axis: what it labels is kept per formatter
-   * and axis, so one that reads anything else (a currency, a setting) is a new
-   * function whenever that changes. Its `tag`, when set, labels the values
-   * tagged on the axis (`spanAxisFormatter`).
-   */
+  /** Overrides the unit-derived tick and cursor labels on both value axes. */
   formatAxisValue?: CompositeAxisValueFormatter;
   xAxis?: CompositeChartXAxis;
   /** Dated events on a time axis; a chart with `xAxis` has no time to put them at. */
@@ -347,29 +308,18 @@ export interface CompositeChartProps {
   remoteKind?: string;
   /** Permit panning into an older unloaded window so the owner can backfill it. */
   allowHistoricalBackfill?: boolean;
-  /**
-   * The owner's cursor. With `onCursorDateChange` the owner moves it; without,
-   * the cursor rests there while no pointer is on the plot.
-   */
+  /** The owner's cursor. */
   cursorDate?: Date | null;
-  /**
-   * A crosshair shared with other charts. By default an interactive chart
-   * with a time axis in a pane shares its layout tab's; null keeps it out.
-   */
+  /** A crosshair shared with other charts. */
   cursorLink?: CompositeCursorLink | null;
   /**
-   * The pane's keys pin the tab's crosshair here though the chart is not
-   * focused, for a chart over a table whose arrows step the table: `p` (the
-   * footer's pin) pins it at the chart's cursor or lifts it, and while it is
-   * pinned Left and Right move the pin a bar and Esc lifts it. Set it only
-   * while the pane is focused.
+   * The pane's keys pin the tab's crosshair here though the chart is not focused, for a chart over a
+   * table whose arrows step the table: `p` (the footer's pin) pins it at the chart's cursor or lifts it, and while it is pinned Left and Right move the pin a bar and Esc lifts it.
    */
   pinKeys?: boolean;
   /**
-   * Told the tab's pinned moment each time it moves, and null when it lifts,
-   * for an owner whose own cursor follows the pin (the table under a chart
-   * selects the row at it). A chart that does not share the tab's crosshair
-   * (a custom x axis) never tells it a pin.
+   * Told the tab's pinned moment each time it moves, and null when it lifts, for an owner whose own
+   * cursor follows the pin (the table under a chart selects the row at it).
    */
   onPinnedMomentChange?: (moment: PinnedMoment | null) => void;
   viewport?: {
@@ -378,10 +328,7 @@ export interface CompositeChartProps {
   };
   /** An explicit research window bounds marks and hover, including right padding. */
   clipToViewport?: boolean;
-  /**
-   * Stable identity for the authored viewport. Changing it resets user navigation;
-   * viewport updates under the same key are treated as adaptive data refreshes.
-   */
+  /** Stable identity for the authored viewport. */
   viewportResetKey?: string;
   colors?: Partial<CompositeChartColors>;
   /** Tick gutter budget. Cursor values can widen it; zero hides both axes. */
@@ -403,18 +350,13 @@ export interface CompositeChartProps {
     interaction: "pan" | "reset" | "zoom",
   ) => void;
   onActivate?: () => void;
-  /**
-   * A press on the chart itself (plot, legend or tool bar), not a wheel turn.
-   * The chart consumes the press, so an owner that shares the pane with a
-   * field that takes typed keys hears it here to hand the keyboard back.
-   */
+  /** A press on the chart itself (plot, legend or tool bar), not a wheel turn. */
   onPress?: () => void;
   onToggleSeries?: (seriesId: string) => void;
   isSeriesToggleable?: (series: ResolvedSeries) => boolean;
   /**
-   * Picks a bar instead of panning: a press on the plot, or Enter at the
-   * keyboard cursor, hands back that bar's date; Esc cancels. `label` is the
-   * Enter hint, such as "anchor here".
+   * Picks a bar instead of panning: a press on the plot, or Enter at the keyboard cursor, hands back
+   * that bar's date; Esc cancels.
    */
   timePick?: { label: string; onPick: (date: Date) => void; onCancel: () => void } | null;
   /**
@@ -423,10 +365,7 @@ export interface CompositeChartProps {
    * keyboard cursor; Esc cancels. `label` is the Enter hint, such as "set limit".
    */
   pricePick?: { label: string; onPick: (value: number) => void; onCancel: () => void } | null;
-  /**
-   * Horizontal price levels on one series' panel. With `onEdit` the level
-   * tool (Shift+H) adds, moves and deletes them by mouse and keyboard.
-   */
+  /** Horizontal price levels on one series' panel. */
   levels?: CompositeChartLevels | null;
   /** Mean and population ±1σ of at least 20 finite observations in the active viewport. */
   rangeStatisticsSeriesId?: string;

@@ -52,10 +52,7 @@ function fieldPlaceholder(field: PositionFieldId, state: OnboardingPositionsStat
   return field === "currency" ? state.blankCurrency : t(FIELD_PLACEHOLDERS[field]);
 }
 
-/**
- * Company name and last price for the symbol being typed, or why it will not resolve. In the terminal the row is
- * `width` cells (the card's note width), one line, as the card's height counts it (tuiPositionsPanelRows).
- */
+/** Company name and last price for the symbol being typed, or why it will not resolve. */
 function PreviewLine({ preview, error, width }: Pick<OnboardingPositionsState, "preview" | "error"> & { width?: number }) {
   const colors = useThemeColors();
   const desktop = useUiCapabilities().nativePaneChrome === true;

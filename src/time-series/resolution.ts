@@ -89,10 +89,7 @@ export const BAR_INTERVAL_UNIT_MS: Readonly<Record<BarIntervalUnit, number>> = {
   month: 30 * 24 * 60 * 60_000,
 };
 
-/**
- * Reads a bar size such as "5m", "1h", "1wk" or "3 months" as a positive
- * count of one unit; null for anything else.
- */
+/** Reads a bar size such as "5m", "1h", "1wk" or "3 months" as a positive count of one unit; null for anything else. */
 export function parseBarInterval(value: unknown): { count: number; unit: BarIntervalUnit } | null {
   if (typeof value !== "string") return null;
   const match = /^(\d+)\s*(m|min|mins|minute|minutes|h|hr|hour|hours|d|day|days|w|wk|week|weeks|mo|month|months)$/i.exec(value.trim());

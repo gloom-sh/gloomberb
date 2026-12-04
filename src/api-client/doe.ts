@@ -53,9 +53,8 @@ export interface DoeSeriesRow {
   yearAgo: DoeYearAgo | null;
   fiveYear: DoeFiveYear | null;
   /**
-   * Where the year-ago and five-year average comparisons come from: the
-   * EIA's own published figures for the week (gas storage), or worked out
-   * from the stored weekly history. Absent from older servers.
+   * Where the year-ago and five-year average comparisons come from: the EIA's own published figures for
+   * the week (gas storage), or worked out from the stored weekly history.
    */
   basis?: DoeComparisonBasis;
   /** One plain read worked out from the numbers. */
@@ -72,9 +71,8 @@ export interface DoeReportStatus {
   nextReleaseAt: string | null;
   nextReleaseHoliday: string | null;
   /**
-   * The economic calendar's consensus and prior for the next release, in the
-   * report's unit (Bcf of net change for gas storage); null when the calendar
-   * has none. Absent from older servers.
+   * The economic calendar's consensus and prior for the next release, in the report's unit (Bcf of net
+   * change for gas storage).
    */
   nextConsensus?: number | null;
   nextPrior?: number | null;

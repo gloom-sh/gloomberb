@@ -1,11 +1,8 @@
 import type { DockLayoutNode, DockSplitNode } from "../../types/config";
 
 /**
- * Panes stacked as tabs in one spot of the dock, one shown at a time: the
- * panes of the subtree, first to last, as a chain of splits that each carry
- * `tabs`. A build from before tabs reads the chain as a plain split and shows
- * the panes side by side instead of losing them, and a split that loses one
- * side is still a stack.
+ * Panes stacked as tabs in one spot of the dock, one shown at a time: the panes of the subtree, first
+ * to last, as a chain of splits that each carry `tabs`.
  */
 export type DockStackNode = DockSplitNode & { tabs: { active: string } };
 
@@ -13,10 +10,7 @@ export function isDockStack(node: DockLayoutNode | null | undefined): node is Do
   return node?.kind === "split" && !!node.tabs;
 }
 
-/**
- * The stack of `instanceIds` showing `active` (the first when it is not one
- * of them), in its stored form; one pane is a plain pane, none is nothing.
- */
+/** The stack of `instanceIds` showing `active` (the first when it is not one of them), in its stored form. */
 export function buildDockStack(instanceIds: readonly string[], active?: string | null): DockLayoutNode | null {
   const ids = [...new Set(instanceIds)];
   if (ids.length === 0) return null;

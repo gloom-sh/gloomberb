@@ -1,8 +1,6 @@
 /**
- * Daily sessions a source left out of a price history because its close was
- * at or below zero (CL=F settled at -37.63 on 2020-04-20): no price can stand
- * for them, so they are not bars, but a reader of the series is told they
- * were sessions.
+ * Daily sessions a source left out of a price history because its close was at or below zero (CL=F
+ * settled at -37.63 on 2020-04-20): no price can stand for them, so they are not bars, but a reader of the series is told they were sessions.
  */
 
 const SESSION_DATE = /^\d{4}-\d{2}-\d{2}$/;

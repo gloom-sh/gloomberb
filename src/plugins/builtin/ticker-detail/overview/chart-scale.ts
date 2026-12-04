@@ -16,11 +16,7 @@ export function parseOverviewChartScaleChoice(value: unknown): OverviewChartScal
   return value === "linear" || value === "log" ? value : "auto";
 }
 
-/**
- * The scale a history's own range calls for. A close at zero or below, which
- * a log axis cannot place, keeps it linear, and so does a rate (a Treasury
- * yield index), whose level does not compound.
- */
+/** The scale a history's own range calls for. */
 export function autoOverviewChartScale(
   points: ReadonlyArray<{ value: number | null }>,
   options: { rate?: boolean } = {},
@@ -42,9 +38,8 @@ export function resolveOverviewChartScale(choice: OverviewChartScaleChoice, auto
 }
 
 /**
- * The choice after switching the scale shown: the other scale, kept for every
- * ticker the pane shows, or auto again once that is the one the history calls
- * for, so switching back never leaves a choice behind.
+ * The choice after switching the scale shown: the other scale, kept for every ticker the pane shows,
+ * or auto again once that is the one the history calls for, so switching back never leaves a choice behind.
  */
 export function toggledOverviewChartScale(choice: OverviewChartScaleChoice, auto: PanelScale): OverviewChartScaleChoice {
   const next: PanelScale = resolveOverviewChartScale(choice, auto) === "log" ? "linear" : "log";

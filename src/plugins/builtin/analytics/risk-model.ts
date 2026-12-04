@@ -72,21 +72,14 @@ interface PortfolioRiskHolding {
   exchange: string;
   quantity: number;
   currency: string;
-  /**
-   * Signed value at the current USD mark, in the account currency at its
-   * current rate; only these marks weight the basket.
-   */
+  /** Signed value at the current USD mark, in the account currency at its current rate; only these marks weight the basket. */
   value: number | null;
   /** Weight in the covered basket, null outside it. */
   weight: number | null;
   /** Gross current value in the portfolio currency, for the covered share only; null when nothing values it. */
   marketValue: number | null;
   priceAsOf: string | null;
-  /**
-   * "close" when no current quote arrived and the latest completed close marks
-   * the holding; "regular-close" when the quote's regular session is over and
-   * its close marks it, not a pre-market or after-hours print.
-   */
+  /** "close" when no current quote arrived and the latest completed close marks the holding. */
   markSource?: "quote" | "close" | "regular-close" | null;
   notionalFx?: string[];
   /** The listing currency its closes were converted from at daily FX closes; null for a USD listing. */
@@ -125,10 +118,7 @@ interface RiskCashHolding extends RiskCashLine {
 /** What the basket views cover of the account. */
 export interface RiskCoverage {
   currency: string;
-  /**
-   * Gross current value of the book in the portfolio currency: every holding
-   * that has one, and the cash.
-   */
+  /** Gross current value of the book in the portfolio currency: every holding that has one, and the cash. */
   marketValue: number;
   coveredValue: number;
   /** Covered share of the book, cash included; an upper bound while `unvalued` lines have no value. */
@@ -167,9 +157,8 @@ export interface RiskDisplayRow {
   /** Holdings rows only: why the holding is outside the covered basket. */
   leftOut?: string;
   /**
-   * A loss or change in money beside `value`, in `amountCurrency`: VaR and
-   * expected shortfall on the covered basket's current value (`amountBase`),
-   * a shock on the repriced line.
+   * A loss or change in money beside `value`, in `amountCurrency`: VaR and expected shortfall on the
+   * covered basket's current value (`amountBase`), a shock on the repriced line.
    */
   amount?: number;
   amountCurrency?: string;
@@ -392,10 +381,8 @@ const basketNetNote = (net: number, currency: string) =>
 const BASKET_GROSS_NOTE = "Basket returns, volatility, betas and stresses are per gross exposure, longs plus shorts at their absolute value: the book's net value is under 10% of it.";
 
 /**
- * What a basket's returns, read per its gross value, are multiplied by to read
- * per its net value: gross over net, 1 for a long-only basket; 1 and `gross`
- * when the net is under a tenth of the gross (or short), which no fund states
- * its risk per.
+ * What a basket's returns, read per its gross value, are multiplied by to read per its net value:
+ * gross over net, 1 for a long-only basket; 1 and `gross` when the net is under a tenth of the gross (or short), which no fund states its risk per.
  */
 function basketNetScale(values: readonly number[]): { factor: number; basis: "net" | "gross" } {
   const gross = values.reduce((sum, value) => sum + Math.abs(value), 0);
@@ -438,9 +425,8 @@ export function portfolioRiskRequests(
   });
 }
 /**
- * Current gross value of a holding outside the USD marks, in the portfolio
- * currency: its listing price, else the broker's snapshot, at the load's rates.
- * It sizes what is left out and never enters a return.
+ * Current gross value of a holding outside the USD marks, in the portfolio currency: its listing
+ * price, else the broker's snapshot, at the load's rates.
  */
 function outsideValue(
   ticker: TickerRecord,
@@ -600,13 +586,7 @@ export function riskCoverageParts(
 const US_FUTURES_VENUES: ReadonlySet<string> = new Set(["CME", "CBT", "NYM", "CMX", "NYB", "CFE"]);
 /** Venues a calendar line names before it says "other markets". */
 const NAMED_CALENDAR_VENUES = 2;
-/**
- * "US trading days, BIST at its last close": the days the basket's returns
- * are on when it holds a listing abroad. The basket, SPY and the factor
- * proxies share the US calendar; a market abroad carries its last close over
- * a US trading day it did not trade (convertClosesToUsd). Null when every
- * holding in the basket trades on a US venue.
- */
+/** "US trading days, BIST at its last close": the days the basket's returns are on when it holds a listing abroad. */
 function riskReturnCalendar(members: ReadonlyArray<{ exchange: string; convertedFrom?: string | null }>): string | null {
   const abroad = [...new Set(members.flatMap((row) => {
     const venue = canonicalExchange(row.exchange);
@@ -676,9 +656,8 @@ export function riskCoverageShortfall(
   };
 }
 /**
- * The stress rows of the given shocks: each line they move, its change in
- * percent of its own value and in money, then the book's total, in percent of
- * its net value with the cash.
+ * The stress rows of the given shocks: each line they move, its change in percent of its own value and
+ * in money, then the book's total, in percent of its net value with the cash.
  */
 /** The Stress row that totals the currency and price shocks over the whole book. */
 export const BOOK_TOTAL_ROW_ID = "shock:book";
@@ -712,11 +691,7 @@ function repricingRows(repricing: RiskRepricing, currency: string, asOf: string)
     },
   ];
 }
-/**
- * Basket estimates use the holdings that qualify, reweighted among themselves.
- * Every other holding stays listed with its reason and counts in the market
- * value they are measured against.
- */
+/** Basket estimates use the holdings that qualify, reweighted among themselves. */
 export function buildPortfolioRisk(
   portfolio: Portfolio,
   tickers: readonly TickerRecord[],
@@ -790,10 +765,7 @@ export function buildPortfolioRisk(
     const history = byId.get(id),
       quote = history?.quote,
       lots = positions(ticker, portfolio.id);
-    // A current quote marks the holding, at its close once the regular session
-    // is over; otherwise its latest completed close does. A converted quote's
-    // session fields are still in its listing currency, and its venue has no
-    // extended prints to leave out.
+    // A current quote marks the holding, at its close once the regular session is over; otherwise its latest completed close does.
     const close = history?.closeMark ?? null;
     const regularClose = !close && quote && !quote.stale && !history?.converted ? regularCloseMark(quote) : null;
     const mark = close

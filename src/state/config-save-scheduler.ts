@@ -24,10 +24,8 @@ const configSaveScheduler = createPersistScheduler<ConfigSource>({
 });
 
 /**
- * A function source is resolved when the write happens, so a caller that
- * schedules often (every cursor move updates recent tickers) can defer the
- * cost of assembling the config until it is actually persisted, and a longer
- * delay keeps such a save from queueing behind every keystroke.
+ * A function source is resolved when the write happens, so a caller that schedules often (every cursor
+ * move updates recent tickers) can defer the cost of assembling the config until it is actually persisted, and a longer delay keeps such a save from queueing behind every keystroke.
  */
 export function scheduleConfigSave(config: ConfigSource, options: { delayMs?: number } = {}): void {
   configSaveScheduler.schedule(config, options.delayMs);

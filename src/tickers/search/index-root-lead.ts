@@ -6,14 +6,8 @@ import { buildTickerSearchCandidates } from "./index";
 import type { TickerSearchCandidate } from "./types";
 
 /**
- * A bare index root (SPX, VIX, NDX; `indexRootFor`) with its index leading,
- * as the CLI reads the word: `search spx` names ^SPX before any listing, and
- * `fn SEAS SPX` opens ^SPX. Search lists the listings of those letters
- * (SpaceX's SPX on six German venues) and funds named for the index first, and
- * the index far down or not at all, so the index is added where search did
- * not send it. A US listing or a saved ticker of the letters keeps the lead, as
- * every command keeps it (MOVE is Corvex), with the index right after it. Any
- * other query keeps its order.
+ * A bare index root (SPX, VIX, NDX; `indexRootFor`) with its index leading, as the CLI reads the word:
+ * `search spx` names ^SPX before any listing, and `fn SEAS SPX` opens ^SPX.
  */
 export function withIndexRootCandidate(
   query: string,

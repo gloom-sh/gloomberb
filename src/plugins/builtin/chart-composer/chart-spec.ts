@@ -12,9 +12,8 @@ import type { ChartResolution, TimeRange } from "../../../time-series/range";
 export const CHART_SPEC_SETTING_KEY = "chartSpec";
 export const CHART_INTERACTION_VIEWPORT_SETTING_KEY = "chartInteractionViewport";
 /**
- * Set on a comparison CMP opens until its funds' facts have been read: the
- * pane then draws each leveraged or inverse fund's daily objective once, and
- * drops the flag, so a line the researcher removes stays removed.
+ * Set on a comparison CMP opens until its funds' facts have been read: the pane then draws each
+ * leveraged or inverse fund's daily objective once, and drops the flag, so a line the researcher removes stays removed.
  */
 export const CHART_LEVERAGE_PENDING_SETTING_KEY = "leverageObjectivesPending";
 /** A shared link's pinned crosshair: the chart pins its tab there once on open, then drops it. */
@@ -24,9 +23,8 @@ const EARLIEST_SHARED_MOMENT = Date.UTC(1900, 0, 1);
 const SHARED_MOMENT_LEAD_MS = 366 * 86_400_000;
 
 /**
- * A link's pinned moment, read as untrusted: a time no earlier than the
- * oldest history a chart here shows and no later than a year from now, or
- * null for anything else (a string, a number past the Date range).
+ * A link's pinned moment, read as untrusted: a time no earlier than the oldest history a chart here
+ * shows and no later than a year from now, or null for anything else (a string, a number past the Date range).
  */
 export function parseSharedPinnedMoment(value: unknown, now = Date.now()): number | null {
   return typeof value === "number" && Number.isFinite(value)
@@ -85,11 +83,7 @@ export function toggleChartSeries(spec: ChartSpec, seriesId: string): ChartSpec 
   };
 }
 
-/**
- * Project the latest resolved data through the authored visibility immediately.
- * Resolution continues in the background, but hiding/restoring a loaded base
- * series should not wait for another provider round trip.
- */
+/** Project the latest resolved data through the authored visibility immediately. */
 export function projectVisibleChartSeries(
   spec: ChartSpec,
   resolvedSeries: readonly ResolvedSeries[],

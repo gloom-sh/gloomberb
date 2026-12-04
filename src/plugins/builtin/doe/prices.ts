@@ -5,11 +5,7 @@ import { isCalendarDay, isFiniteNumber, isStringArray } from "../../../utils/gua
 import { cachedSeriesNote } from "../shared/series-warning";
 import { createCloudEndpoint } from "../shared/cloud-resource";
 
-/**
- * EIA weekly retail prices the petroleum board does not carry, served by Gloom
- * Cloud from the EIA's history workbooks. `key` is the EIA series id a report
- * of the series cites.
- */
+/** EIA weekly retail prices the petroleum board does not carry, served by Gloom Cloud from the EIA's history workbooks. */
 const PRICE_SERIES = [
   {
     id: "gasoline-price",

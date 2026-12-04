@@ -8,9 +8,8 @@ export interface SplitBarPart {
 }
 
 /**
- * Terminal cells per part: proportional, at least one for every part above
- * zero so a small one still shows, trimmed from the largest when the floors
- * overshoot the width.
+ * Terminal cells per part: proportional, at least one for every part above zero so a small one still
+ * shows, trimmed from the largest when the floors overshoot the width.
  */
 function splitBarCells(values: readonly number[], width: number): number[] {
   const sum = values.reduce((total, value) => total + (value > 0 ? value : 0), 0);
@@ -26,11 +25,7 @@ function splitBarCells(values: readonly number[], width: number): number[] {
   return cells;
 }
 
-/**
- * Parts of a whole as one bar: a pay mix, a Buy/Hold/Sell split. The terminal
- * draws block runs; the desktop draws real elements, so a part can be thinner
- * than a cell.
- */
+/** Parts of a whole as one bar: a pay mix, a Buy/Hold/Sell split. */
 export function SplitBar({ parts, width }: { parts: readonly SplitBarPart[]; width: number }) {
   const isDesktopWeb = useUiCapabilities().nativePaneChrome === true;
   const shown = parts.filter((part) => part.value > 0);

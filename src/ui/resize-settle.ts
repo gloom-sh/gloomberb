@@ -2,18 +2,12 @@ import { useContext, useEffect, useRef, useState } from "react";
 import { isLiveResizing, onLiveResizeEnd } from "./live-resize";
 import { LivePaneFrameContext, type CellSize } from "./live-stretch";
 
-/**
- * How long a box's size has to hold still before what is laid out in it
- * settles at that size. A resize's content catches up every 100 ms
- * (live-resize.ts), so a pane under the pointer stays resizing between its
- * catch-ups.
- */
+/** How long a box's size has to hold still before what is laid out in it settles at that size. */
 const RESIZE_SETTLE_MS = 120;
 
 /**
- * How far a box may stretch from the size its layout was made for, on either
- * axis, before the layout is made again mid-resize: past this, tiles and
- * blocks drawn in percentages of the old size would look squashed or pulled.
+ * How far a box may stretch from the size its layout was made for, on either axis, before the layout
+ * is made again mid-resize: past this, tiles and blocks drawn in percentages of the old size would look squashed or pulled.
  */
 const MAX_HELD_STRETCH = 1.5;
 
@@ -29,9 +23,8 @@ function stretch(from: number, to: number): number {
 }
 
 /**
- * The box rendered at `size`: the first change of a resize holds the layout at
- * the size it had, later ones keep it there, and a stretch past
- * MAX_HELD_STRETCH lays it out again at the new size (still resizing).
+ * The box rendered at `size`: the first change of a resize holds the layout at the size it had, later
+ * ones keep it there, and a stretch past MAX_HELD_STRETCH lays it out again at the new size (still resizing).
  */
 function nextResizeHold(state: ResizeHold, size: CellSize, maxStretch = MAX_HELD_STRETCH): ResizeHold {
   if (state.size.width === size.width && state.size.height === size.height) return state;
@@ -47,28 +40,15 @@ function settleResizeHold(state: ResizeHold): ResizeHold {
 
 export interface SettledLayoutSize extends CellSize {
   /**
-   * The box is being resized: from the first move of a resize that has its
-   * pane's frame, or its first change of size, until it has held still for
-   * RESIZE_SETTLE_MS with the pointer let go. Nothing laid out in it should
-   * animate meanwhile.
+   * The box is being resized: from the first move of a resize that has its pane's frame, or its first
+   * change of size, until it has held still for RESIZE_SETTLE_MS with the pointer let go.
    */
   resizing: boolean;
 }
 
 /**
- * Desktop: the size to lay out a surface at whose content is placed in
- * percentages of its box (a heat map's tiles), and whether that box is being
- * resized. A pane resize, a divider, a maximise or restore and a window
- * resize all change the box's size, often once a frame; laying the content
- * out again at every one of them costs a full restyle and moves every tile
- * each time. Instead, while the size changes the layout holds to the size it
- * had and the box stretches it by CSS, and once the size has held still it is
- * laid out once, at the size the box settled on. A stretch too far from the
- * held size lays it out again on the way.
- *
- * `resizing` is the shared signal for anything that animates when its layout
- * changes (a glide, a fade, a pulse): none of it while the size is changing.
- * Off (`enabled: false`, the terminal), the size is the box's at once.
+ * Desktop: the size to lay out a surface at whose content is placed in percentages of its box (a heat
+ * map's tiles), and whether that box is being resized.
  */
 export function useSettledLayoutSize(
   width: number,

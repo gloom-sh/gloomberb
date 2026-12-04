@@ -8,9 +8,8 @@ const COMPANY_NAME_FILLER = new Set([
 ]);
 
 /**
- * The first word of a company name that tells it apart, in capitals without
- * accents: "BANCO" for "Banco Santander, S.A.", "BP" for "BP p.l.c.". Null
- * when the name is only legal forms.
+ * The first word of a company name that tells it apart, in capitals without accents: "BANCO" for
+ * "Banco Santander, S.A.", "BP" for "BP p.l.c.".
  */
 function companyNameToken(name: string | null | undefined): string | null {
   const words = (name ?? "")
@@ -24,10 +23,7 @@ function companyNameToken(name: string | null | undefined): string | null {
   return words.find((word) => word && !COMPANY_NAME_FILLER.has(word)) ?? null;
 }
 
-/**
- * Whether two names are clearly different companies. Names that cannot be
- * compared count as the same, so only a plain conflict hides anything.
- */
+/** Whether two names are clearly different companies. */
 export function areDifferentCompanies(left: string | null | undefined, right: string | null | undefined): boolean {
   const leftToken = companyNameToken(left);
   const rightToken = companyNameToken(right);

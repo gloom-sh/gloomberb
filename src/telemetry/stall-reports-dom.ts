@@ -1,14 +1,6 @@
 import type { StallEvent } from "../utils/main-thread-stall";
 
-/**
- * Only the freezes a user sat through. The system slows the timers of a
- * window behind others or out of view, sometimes to one a second, and the
- * stall monitor cannot tell that from a freeze: a timer back a second late
- * reads the same either way. A window that has been in front, with focus,
- * since before the stall began ran at full speed, so its late timers are
- * freezes. Anything else is dropped, including a real freeze the user
- * clicked into the window during: missing one beats reporting a false one.
- */
+/** Only the freezes a user sat through. */
 export function forwardAttendedStalls(
   forward: (event: StallEvent) => void,
   target: Window = window,

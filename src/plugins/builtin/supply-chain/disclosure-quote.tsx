@@ -5,11 +5,7 @@ import { useThemeColors } from "../../../theme/theme-context";
 import { Box, Text, useUiCapabilities } from "../../../ui";
 import { quoteLanguageLabel, ROLE_COLORS } from "./model";
 
-/**
- * A literal filing quote, with the same relationship accent in every SPLC view.
- * `label` replaces the quote's heading when the text is not a quotation, as
- * a tagged XBRL fact read out in words is not.
- */
+/** A literal filing quote, with the same relationship accent in every SPLC view. */
 export function DisclosureQuote({ role, quote, quoteLanguage, width, label }: { role: SupplyRole; quote: string; quoteLanguage?: string | null; width: number; label?: string }) {
   const colors = useThemeColors();
   const desktop = !!useUiCapabilities().nativePaneChrome;

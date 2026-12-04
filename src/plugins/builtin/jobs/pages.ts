@@ -1,10 +1,7 @@
 import { useCallback, useRef, useState } from "react";
 import { logFailure } from "../../../utils/log-failure";
 
-/**
- * Pages appended past what the first response carried. Keyed on the first
- * response's identity so a refresh drops them instead of stacking stale rows.
- */
+/** Pages appended past what the first response carried. */
 interface Appended<T> {
   key: string;
   items: T[];

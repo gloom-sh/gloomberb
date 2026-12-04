@@ -1,11 +1,4 @@
-/**
- * The pitch between an upgrade button and Stripe. Signed-in free accounts
- * used to land straight on a card form with nothing on it but a price; this
- * says what the plan adds, what today costs and when the first charge lands,
- * and only then opens checkout. It offers both plans: Plus, the free terminal
- * in real time, and Pro, which adds the research functions. It opens on the
- * one the press was about, Plus from a delay and Pro from a research wall.
- */
+/** The pitch between an upgrade button and Stripe. */
 import { logFailure } from "../utils/log-failure";
 import { useCallback, useEffect, useState } from "react";
 import { apiClient, type CloudAccountPlan, type CloudPricing, type PaidCloudPlan } from "../api-client";
@@ -70,11 +63,7 @@ export function planPitch(plan: PaidCloudPlan): string {
   return plan === "plus" ? t("The price now, not 15 minutes ago") : t("One better trade pays for Pro");
 }
 
-/**
- * The words on the sheet for each state. "$0 today" is only ever said when the
- * server confirmed this account still has its trial: an account that used it
- * is billed on the spot, and one we could not check might be.
- */
+/** The words on the sheet for each state. */
 function upgradeDialogCopy(
   offer: UpgradeOffer | null,
   plan: PaidCloudPlan,
@@ -126,9 +115,8 @@ export interface ProStepCopy {
 }
 
 /**
- * Onboarding's plan step makes the pitch itself and opens checkout without the
- * sheet, so it keeps the sheet's rule: the free trial and "$0 today" only when
- * the server confirmed this account still has its trial.
+ * Onboarding's plan step makes the pitch itself and opens checkout without the sheet, so it keeps the
+ * sheet's rule: the free trial and "$0 today" only when the server confirmed this account still has its trial.
  */
 export function proStepCopy(offer: UpgradeOffer | null): ProStepCopy {
   if (offer?.trialAvailable === true) {

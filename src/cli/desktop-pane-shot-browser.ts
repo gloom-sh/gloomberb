@@ -2,24 +2,7 @@ import { mkdir } from "fs/promises";
 import { join } from "path";
 import { logFailure } from "../utils/log-failure";
 
-/**
- * The headless Chrome a pane capture draws in (desktop-pane-shot.ts), driven
- * over the DevTools protocol.
- *
- * On macOS and Linux the protocol runs over a pipe to the browser alone
- * (`--remote-debugging-pipe`): no local port that another program on the
- * machine could connect to, and the page's address (which carries the capture
- * server's secret folder) is sent over that pipe, never on the command line,
- * where other accounts could read it. Bun cannot hand a browser those pipes
- * on Windows yet, so there the browser listens on a local port for its
- * DevTools, as before, and is still told the page over the protocol.
- *
- * Chrome keeps its sandbox, which holds a page that goes wrong inside its
- * renderer. It runs without one only where Chrome cannot have it: as root
- * on Linux, which Chrome refuses, or on a Linux machine whose kernel does not
- * let it build one (some containers), where Chrome says so as it fails to
- * start and the capture starts it again without.
- */
+/** The headless Chrome a pane capture draws in (desktop-pane-shot.ts), driven over the DevTools protocol. */
 
 /** A DevTools command sent to the capture's page, and its result. */
 export interface CdpPage {
@@ -64,11 +47,7 @@ type PendingCdpCall = {
   reject: (error: Error) => void;
 };
 
-/**
- * One DevTools connection to the browser. Commands carry an id and, for the
- * page, its session (flat sessions); replies settle them and events wake who
- * waits on them.
- */
+/** One DevTools connection to the browser. */
 class CdpConnection {
   private nextId = 1;
   private closed = false;
@@ -375,10 +354,7 @@ async function messageText(data: unknown): Promise<string> {
 
 class ChromeSandboxRefusedError extends Error {}
 
-/**
- * Starts the capture browser with one blank page of `widthPx` by `heightPx`,
- * its profile in `userDataDir`. Nothing is loaded until `open`.
- */
+/** Starts the capture browser with one blank page of `widthPx` by `heightPx`, its profile in `userDataDir`. */
 async function launchShotBrowser(
   chrome: string,
   options: ShotBrowserOptions,

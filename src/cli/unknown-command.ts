@@ -26,12 +26,8 @@ interface CurrencyWordPair {
 }
 
 /**
- * The pair a word typed in place of a command or a ticker reads as: a pair
- * in any spelling and case (`eurusd`, `EUR/USD`, `eurusd=x`), or one
- * currency, by its code (`eur`, `JPY`) or a name only it has (`euro`, `yen`),
- * as its pair against the dollar the way markets quote it (EUR/USD, USD/JPY).
- * Null for anything else, and for the dollar on its own, which has no pair
- * of its own.
+ * The pair a word typed in place of a command or a ticker reads as: a pair in any spelling and case
+ * (`eurusd`, `EUR/USD`, `eurusd=x`), or one currency, by its code (`eur`, `JPY`) or a name only it has (`euro`, `yen`), as its pair against the dollar the way markets quote it (EUR/USD, USD/JPY).
  */
 function currencyWordPair(word: string): CurrencyWordPair | null {
   const typed = word.trim();

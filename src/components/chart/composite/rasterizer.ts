@@ -47,11 +47,7 @@ const PRIOR_CLOSE_DOT_PIXELS = 2;
 const PRIOR_CLOSE_GAP_PIXELS = 3;
 const PRIOR_CLOSE_OPACITY = 0.7;
 
-/**
- * Where a point falls in the bitmap. An axis fitted to the data holds every
- * point; one scaled by hand can put points past the edges, which `keepY` keeps
- * there for the drawing to clip, rather than flattening them onto the edge.
- */
+/** Where a point falls in the bitmap. */
 function pixelPoint(point: CompositeProjectedPoint, width: number, height: number, keepY = false): { x: number; y: number } {
   const y = point.yRatio * Math.max(height - 1, 0);
   return {
@@ -74,11 +70,8 @@ const AREA_FILL_MAX_OPACITY = 0.3;
 const AREA_FILL_MIN_OPACITY = 0.02;
 
 /**
- * The area under a line, filled once per pixel column with a vertical
- * gradient: strongest at the series' furthest point from the baseline, fading
- * to almost nothing at the baseline. Filling per segment instead stacked
- * alpha wherever neighbouring segments shared a column, which on dense
- * series (years of daily closes in a few hundred pixels) read as a barcode.
+ * The area under a line, filled once per pixel column with a vertical gradient: strongest at the
+ * series' furthest point from the baseline, fading to almost nothing at the baseline.
  */
 function fillAreaGradient(
   data: Uint8Array,
@@ -225,9 +218,8 @@ function fillBand(
 }
 
 /**
- * Strokes a line's segments with a dash pattern that runs on along the whole
- * line, so a dense series with segments shorter than one dash still shows the
- * pattern rather than restarting it at every point.
+ * Strokes a line's segments with a dash pattern that runs on along the whole line, so a dense series
+ * with segments shorter than one dash still shows the pattern rather than restarting it at every point.
  */
 class DashedStroke {
   private index = 0;
@@ -312,9 +304,7 @@ function drawConnectedSeries(
     }
   }
 
-  // A line segment cannot represent a lone observation (or one isolated by
-  // missing values). Mark only those observations; do not extend them across
-  // time or add markers to normally connected lines.
+  // A line segment cannot represent a lone observation (or one isolated by missing values).
   for (let index = 0; index < points.length; index += 1) {
     const connectedToPrevious = index > 0 && series.points[index]?.breakBefore === false;
     const connectedToNext = index + 1 < points.length && series.points[index + 1]?.breakBefore === false;

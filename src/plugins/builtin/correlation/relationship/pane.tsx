@@ -57,10 +57,8 @@ export {
 } from "./model";
 
 /**
- * 1-6 pick a range. [t]ime range cycles, [p]eriod cycles the correlation
- * window, [c]orr and [f]it toggle their panels: footer keys, bound but not
- * drawn, since the query bar shows all four, and a chart's own `p` gives way
- * to them. Plain `r` is the pane refresh key.
+ * 1-6 pick a range. [t]ime range cycles, [p]eriod cycles the correlation window, [c]orr and [f]it
+ * toggle their panels: footer keys, bound but not drawn, since the query bar shows all four, and a chart's own `p` gives way to them.
  */
 function resolveRelationshipRangeKey(
   event: Pick<KeyEventLike, "name" | "key" | "ctrl" | "shift" | "alt" | "meta" | "super">,

@@ -59,10 +59,7 @@ export interface EventRow extends FilingEpsDetails {
   date: string;
   dateType?: "announcement" | "fiscal-period-end";
   status: EventStatus;
-  /**
-   * The fiscal quarter an earnings row reports (Sep 2026), "-" when no source names it; empty on a row it does not
-   * apply to (a dividend, a split), as are its EPS and revenue.
-   */
+  /** The fiscal quarter an earnings row reports (Sep 2026), "-" when no source names it. */
   period: string;
   /** When in the day an earnings report comes out, as the source says it ("Pre Market"). */
   reportTime?: string;
@@ -346,8 +343,6 @@ function earningsRowIds(earnings: CorporateActionsData["earnings"]): string[] {
   return earnings.map((earning, index) => {
     let id = baseIds[index]!;
     // The source has no event ID or fiscal-period identity for announcements.
-    // Retain colliding records without assigning inferred periods; their supplied
-    // inputs keep distinct details stable when the provider reorders the feed.
     if (counts.get(id)! > 1) id += `:${JSON.stringify([
       earning.time ?? null, earning.currency ?? null, earning.epsActual ?? null,
       earning.epsEstimate ?? null, earning.difference ?? null, earning.surprisePercent ?? null,

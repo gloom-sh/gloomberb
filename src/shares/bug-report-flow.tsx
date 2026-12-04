@@ -15,10 +15,7 @@ const draft = { text: "" };
 /** Terminal rows the form takes under the preview: the pane line, the field, the notes and the buttons. */
 const TERMINAL_FORM_ROWS = 21;
 
-/**
- * Whether Report a Bug can be offered: chat is there to post it, and the
- * window can take a picture of a pane.
- */
+/** Whether Report a Bug can be offered: chat is there to post it, and the window can take a picture of a pane. */
 export function canReportPaneBug(canCapture: boolean): boolean {
   return canCapture && getPaneChatSharing() !== null;
 }

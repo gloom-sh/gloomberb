@@ -4,10 +4,8 @@ import { barCloseDay, barSessionDay, periodBaseDay, periodBaseIndex } from "./pe
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"] as const;
 
 /**
- * The session a year-to-date figure dated `day` is measured from at `venue`:
- * the venue's last close of the year before, `YYYY-MM-DD`. 2026 runs from
- * Wed 31 Dec 2025, 2023 from Fri 30 Dec 2022 (31 Dec was a Saturday). A venue
- * whose sessions are unknown reads December's last weekday.
+ * The session a year-to-date figure dated `day` is measured from at `venue`: the venue's last close of
+ * the year before, `YYYY-MM-DD`. 2026 runs from Wed 31 Dec 2025, 2023 from Fri 30 Dec 2022 (31 Dec was a Saturday).
  */
 export function yearToDateBaseDay(day: string, venue: string | undefined, now = Date.now()): string | null {
   if (!/^\d{4}-\d{2}-\d{2}/.test(day)) return null;

@@ -10,12 +10,8 @@ import { COLLECTION_SETTING, collectionScope } from "../../earnings/scope";
 const EARNINGS_CALENDAR_TEMPLATE = "earnings-calendar-pane";
 
 /**
- * "Earnings Calendar" in the pane menu: the earnings board in a window of its own, its Names filter on the list on
- * screen, by id. Only for a list with tickers, once setup is done, and while Earnings is on; never in the empty
- * state or a row's menu. The board reads the list's names on this device, so no ticker goes into its settings.
- *
- * "Add to Calendar…" under it, on the same terms: the account's calendar link, which carries the dates of every name
- * the person holds and watches.
+ * "Earnings Calendar" in the pane menu: the earnings board in a window of its own, its Names filter on
+ * the list on screen, by id.
  */
 export function useCollectionEarningsMenu({ portfolio, watchlist, tickerCount, setupDone, disabledPlugins }: {
   portfolio: Portfolio | null;

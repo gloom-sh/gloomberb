@@ -24,11 +24,8 @@ function chartRange(options: HeadlessPaneOptionValues): TimeRange | null {
 }
 
 /**
- * YTD as a window: from the prior year's last session to today, so a return
- * comparison starts at the close year-to-date returns are measured from (31
- * Dec 2025 for 2026), never at the year's first session. The earliest of the
- * charted listings' last December sessions, a venue's own calendar where it
- * is known.
+ * YTD as a window: from the prior year's last session to today, so a return comparison starts at the
+ * close year-to-date returns are measured from (31 Dec 2025 for 2026), never at the year's first session.
  */
 function yearToDateWindow(spec: ChartSpec, now = Date.now()): { start: string; end: string } {
   const today = new Date(now).toISOString().slice(0, 10);

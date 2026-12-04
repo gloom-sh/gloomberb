@@ -13,14 +13,8 @@ import { requireHeadlessPortfolio, requireHeadlessWatchlist } from "../shared/he
 import { driverAmount, driverRows, driverScope } from "./drivers";
 
 /*
- * The text report prints each section as its pane tab draws it: exposure
- * ranges and weights as percents, a driver's value compact with its unit
- * (201.18B USD), its fiscal period as KPIS prints it (FY2024) and its scope in
- * words. The title names the scenario, so a one-shock scenario needs no shock
- * column. Every table fits 100 columns, or a narrower terminal: names and
- * scopes take the room the figures leave and are cut at a word only when they
- * cannot fit. Caveats print under their row; a holding's own caveats are the
- * report's error lines. CSV, NDJSON and JSON keep the records whole.
+ * The text report prints each section as its pane tab draws it: exposure ranges and weights as
+ * percents, a driver's value compact with its unit (201.18B USD), its fiscal period as KPIS prints it (FY2024) and its scope in words.
  */
 type CellId = Parameters<typeof exposureCellText>[1];
 type TextRow = ExposureRow & { kind?: string; note?: string | null };

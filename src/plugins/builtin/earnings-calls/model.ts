@@ -36,10 +36,7 @@ export interface TranscriptSegment {
 }
 
 const MAX_SEGMENT_CHARS = 1_600;
-/**
- * A paragraph of a call's original text. A recording transcribed in Chinese
- * comes as one unpunctuated block, so it is cut about this often.
- */
+/** A paragraph of a call's original text. */
 const ORIGINAL_PARAGRAPH_CHARS = 360;
 
 function roleAcronym(value: string): string {

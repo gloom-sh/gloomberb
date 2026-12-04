@@ -2,11 +2,7 @@ import type { PaneTemplateDef } from "../../types/plugin";
 import { acceptsFunctionArg, paneTemplateFunctionArg } from "../../components/command-bar/pane-templates/function-arg";
 import { isDesktopDeepLinkHost, type DesktopDeepLinkHost } from "./deeplink-hosts";
 
-/**
- * What a `gloomberb://` link asks for, read from the link alone. Any web page
- * can open one, so nothing here runs anything: desktop-deeplink.ts carries
- * the action out, asking first for one that changes something.
- */
+/** What a `gloomberb://` link asks for, read from the link alone. */
 
 type CloudDeepLinkRoute = {
   kind: "cloud-alerts" | "cloud-emails" | "cloud-roundup" | "cloud-success" | "cloud-teams";

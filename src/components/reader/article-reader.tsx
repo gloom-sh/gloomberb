@@ -32,10 +32,7 @@ import {
   type ReaderGeometry,
 } from "./reader-text";
 
-/**
- * The longest line the reader sets, in characters. Past about 70 the eye
- * loses its place on the way back to the start of the next line.
- */
+/** The longest line the reader sets, in characters. */
 const TERMINAL_MEASURE = 72;
 /** Fewer hidden words than this are shown rather than tucked behind Read more. */
 const COLLAPSE_MIN_HIDDEN_WORDS = 80;
@@ -67,9 +64,8 @@ export interface ArticleReaderProps {
   onNext?: (() => void) | null;
   onPrevious?: (() => void) | null;
   /**
-   * Labelled parts after the text and before `children`, each under its own
-   * label as `children` is under `childrenLabel`: a story's filings before its
-   * coverage. Empty parts are left out.
+   * Labelled parts after the text and before `children`, each under its own label as `children` is under
+   * `childrenLabel`: a story's filings before its coverage.
    */
   sections?: ReadonlyArray<{ label: string; content: ReactNode }>;
   /** After the text, such as a story's coverage by other outlets, under `childrenLabel`. */
@@ -78,15 +74,8 @@ export interface ArticleReaderProps {
 }
 
 /**
- * One article, laid out to be read: the headline, a line of source and time,
- * the tickers it names as chips, a lead set larger than the body, the facts
- * that carry its figures, then the text at a reading measure with air between
- * paragraphs. A long article shows about a screen and keeps the rest behind
- * Read more.
- *
- * Keys while focused: j/k and the arrows scroll a line, space and Shift+space
- * a page, `]` and `[` jump between sections (paragraphs when there are none),
- * and n/p move to the next or previous article when the pane passes them.
+ * One article, laid out to be read: the headline, a line of source and time, the tickers it names as
+ * chips, a lead set larger than the body, the facts that carry its figures, then the text at a reading measure with air between paragraphs.
  */
 export function ArticleReader(props: ArticleReaderProps) {
   return <ArticleReaderView key={props.articleKey} {...props} />;

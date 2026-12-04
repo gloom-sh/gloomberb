@@ -69,11 +69,7 @@ export interface KellySolveResult {
   warning?: string;
 }
 
-/**
- * The fractions, expected return and growth need no bankroll. The money fields
- * (target, add or trim, units, risk) are null until there is one, and
- * `currentFraction` is null for a holding that has no bankroll to be a share of.
- */
+/** The fractions, expected return and growth need no bankroll. */
 export interface KellySizingResult {
   mode: KellySizingMode;
   bankroll: number;

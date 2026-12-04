@@ -6,21 +6,7 @@ import { zonedWallClockToUtcMs } from "../../../utils/zoned-date-time";
 import { localTimeSuffix } from "../../../utils/utc-time";
 import { optionQuoteValuationTime } from "../vol-surface/model";
 
-/**
- * The underlying price and instant a chain's IV and Greeks are valued at
- * (docs/research-data.md#greeks-spot-and-time). The chain's quotes and the
- * spot belong to one moment:
- *
- * - when the quote carries the official close of the regular session the
- *   chain's quotes were taken in (a chain from the close, read before the next
- *   open or early in it), that close, at the chain's time;
- * - otherwise the underlying's latest price, at the chain's time once its
- *   quotes are over an hour old (outside the session) and now while they are
- *   current.
- *
- * So a pre-market print never moves the delta of a chain still quoting the
- * last close.
- */
+/** The underlying price and instant a chain's IV and Greeks are valued at (docs/research-data.md#greeks-spot-and-time). */
 export interface OptionModelSpot {
   price: number;
   /** When the price was observed: the session's close, or the quote's own time. */

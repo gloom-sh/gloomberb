@@ -2,9 +2,7 @@ import type { ColumnContext } from "../../../portfolio/column-values";
 
 const DAY_MS = 86_400_000;
 
-// What each column reads from the context besides the pane's collection and
-// base currency. A quote tick changes one row's financials; these keep an FX
-// refresh, a new portfolio total or a clock tick from recomputing every cell.
+// What each column reads from the context besides the pane's collection and base currency.
 const FX_COLUMN_IDS = new Set([
   "dollar_volume",
   "market_cap",

@@ -24,10 +24,7 @@ export type ASKGClientErrorCode =
   | "network"
   | "protocol";
 
-/**
- * What the tool-result route made of a posted result. Only `too-late` changes
- * what the user sees: the turn already continued with a synthetic timeout.
- */
+/** What the tool-result route made of a posted result. */
 export type ASKGToolResultOutcome =
   "accepted" | "unknown-call" | "too-late" | "too-large" | "already-recorded";
 
@@ -73,11 +70,7 @@ export interface ASKGConversationSummary {
   updatedAt: string;
 }
 
-/**
- * One tool a stored answer was built from. The platform keeps the call and its
- * outcome, never its rows, so a reopened conversation names what Gloom ran
- * without pretending the table is still there to open.
- */
+/** One tool a stored answer was built from. */
 export interface ASKGConversationTool {
   toolCallId: string;
   name: string;
@@ -146,11 +139,7 @@ export interface ASKGTransport {
     id: string,
     options?: { signal?: AbortSignal },
   ): Promise<boolean>;
-  /**
-   * Rates one answer and returns the rating as stored. Null when the server
-   * has no answer of this person's under that id, which is also what a
-   * server without the route says.
-   */
+  /** Rates one answer and returns the rating as stored. */
   sendFeedback(
     turnId: string,
     request: ASKGFeedbackRequest,
@@ -165,11 +154,7 @@ export interface SseFrame {
   data: string;
 }
 
-/**
- * Incremental server-sent events decoder. Chunk boundaries never line up with
- * frame boundaries, so the trailing partial line is held until more bytes
- * arrive and only a blank line dispatches a frame.
- */
+/** Incremental server-sent events decoder. */
 export function createSseDecoder(): {
   push(chunk: string): SseFrame[];
   flush(): SseFrame[];
@@ -272,10 +257,7 @@ export interface ASKGStreamOutcome {
   done: ASKGDoneReason | null;
 }
 
-/**
- * Drains one SSE body into typed events. Duplicate and replayed events are
- * dropped by `seq` so a resumed stream is idempotent for the caller.
- */
+/** Drains one SSE body into typed events. */
 export async function readASKGEventStream(
   body: ReadableStream<Uint8Array>,
   options: ReadASKGStreamOptions,

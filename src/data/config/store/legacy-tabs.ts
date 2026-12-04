@@ -6,11 +6,7 @@ export interface LegacyTab {
 
 type Match = { key: string; whole: boolean };
 
-/**
- * Match both writers to the same baseline. Prefer unchanged names and pane instances; a rename can
- * follow its instances only when the match is unique in both directions. An empty rename can carry
- * selection/order, but not stale contents. Competing replacements share a vacancy, not pane edits.
- */
+/** Match both writers to the same baseline. */
 export function matchLegacyTabs(base: LegacyTab[], copy: LegacyTab[]): Map<number, Match> {
   const matches = new Map<number, Match>();
   const available = new Set(base);

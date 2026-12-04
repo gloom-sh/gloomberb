@@ -8,19 +8,8 @@ import { coherentEarningsValue, EARNINGS_ESTIMATE_FIELDS } from "./earnings-esti
 import { listingTimeZone } from "../../../market-data/market/trading-sessions";
 
 /**
- * The one reading of a company's report dates that `earnings`, `events`, EE,
- * ERN, OSA and the LEAPS next-earnings column share: the per-ticker
- * calendar's date resolved against the quarters the company has on record
- * (corporate actions, ERN's history), so a symbol shows the same next date,
- * timing and status everywhere.
- *
- * - A confirmed date beats an estimated one; otherwise the calendar's stands
- *   (JPM: the record's 2027-01-13 gives way to the calendar's confirmed
- *   2027-01-14).
- * - A date that has passed is reported, with the actual EPS once it is known
- *   (PEP's 2026-10-08). A report out today is reported as soon as its figure
- *   is, as same-day actuals are (META after the close).
- * - A next date only the calendar knows is added (GS's 2027-01-19).
+ * The one reading of a company's report dates that `earnings`, `events`, EE, ERN, OSA and the LEAPS
+ * next-earnings column share: the per-ticker calendar's date resolved against the quarters the company has on record (corporate actions, ERN's history), so a symbol shows the same next date, timing and status everywhere.
  */
 
 /** Two dates this close are one report under two sources: quarterly reports are some ninety days apart. */
@@ -35,10 +24,8 @@ export function newYorkDay(now = Date.now()): string {
 }
 
 /**
- * The day on a listing's own venue, which its report date is on: SIE:XETRA's
- * 12 Nov report has passed at 02:00 UTC on the 13th, Berlin's Friday, while
- * New York is still on Thursday. A US listing, or a venue with no known
- * clock, keeps New York's day.
+ * The day on a listing's own venue, which its report date is on: SIE:XETRA's 12 Nov report has passed
+ * at 02:00 UTC on the 13th, Berlin's Friday, while New York is still on Thursday.
  */
 export function listingDay(exchange: string | null | undefined, now = Date.now()): string {
   const zone = exchange ? listingTimeZone(undefined, exchange) : null;
@@ -87,14 +74,7 @@ export interface CalendarReport {
   revenueCurrency: string | null;
 }
 
-/**
- * Whether the calendar's consensus is for its own report. A report out keeps
- * its date while the consensus rolls to the next quarter (PEP's 2026-10-08
- * beside December's 2.24), so once a report is out its consensus counts only
- * when something ties it to that report: the calendar's actual beside it,
- * Gloom Cloud's stored report (which says its status, and keeps the report's
- * own consensus), or a forecast quarter ending before the report date.
- */
+/** Whether the calendar's consensus is for its own report. */
 function consensusIsReports(event: EarningsEvent, dateStatus: EarningsDateStatus | null, date: string): boolean {
   if (dateStatus !== "reported" || event.epsActual != null || event.dateStatus != null) return true;
   const periodEnd = event.estimateBasis?.epsEstimate?.periodEndDate ?? null;

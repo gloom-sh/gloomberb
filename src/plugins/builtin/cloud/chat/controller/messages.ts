@@ -28,11 +28,7 @@ export function hasPendingSend(
   ));
 }
 
-/**
- * Whether a live copy of a message says nothing new. A message can come again
- * with its text edited, its images cleared or turned down after review, or
- * taken down; any of those replaces the copy on screen.
- */
+/** Whether a live copy of a message says nothing new. */
 export function isSameMessageRevision(current: ChatMessage, incoming: ChatMessage): boolean {
   return current.content === incoming.content
     && (current.editedAt ?? null) === (incoming.editedAt ?? null)
@@ -41,8 +37,6 @@ export function isSameMessageRevision(current: ChatMessage, incoming: ChatMessag
 }
 
 // Both lists are replaced on edits, reactions, pagination and send transitions.
-// A draft save, upload progress or presence update changes neither. Keep the
-// projection's identity then: subscribers must not redraw the entire transcript.
 const visibleMessages = new WeakMap<ChannelRuntimeState, {
   messages: ChatMessage[];
   pending: ChatMessage[];
@@ -194,10 +188,7 @@ interface MergeChatMessagesOptions {
   markViewed: (persist?: boolean) => void;
 }
 
-/**
- * New messages from others count as unread, as the server counts them: a
- * Gloom Wire post only when it mentions you.
- */
+/** New messages from others count as unread, as the server counts them: a Gloom Wire post only when it mentions you. */
 function countUnread(messages: ChatMessage[], user: CurrentChatUser): number {
   const fromPeople = messages.filter((message) => !isGloomWire(message.user));
   const wireMentions = getMentionMessages(messages.filter((message) => isGloomWire(message.user)), user);

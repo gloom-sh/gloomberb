@@ -15,10 +15,8 @@ import { contractPriceUnit, currencyRateUnitText } from "../time-series/price-un
 import { deliveryMonthLabel } from "../utils/contract-month";
 
 /**
- * What a futures symbol trades, as `ticker`, `quote` and the Overview tab read
- * it: one Settle value dated by its session and one list of contract lines, so
- * the three cannot word the same contract differently. Margins are not part of
- * the terms: nothing here shows or estimates one.
+ * What a futures symbol trades, as `ticker`, `quote` and the Overview tab read it: one Settle value
+ * dated by its session and one list of contract lines, so the three cannot word the same contract differently.
  */
 
 /** A settlement the exchange has not confirmed reads as CTM writes a missing price. */
@@ -36,9 +34,8 @@ export interface FuturesContractLine {
 }
 
 /**
- * Which lines a short or narrow block keeps, best first: the month the symbol
- * prices, what one contract and one tick are worth, and when delivery starts.
- * The unit, last trade, settlement type and point value follow from those.
+ * Which lines a short or narrow block keeps, best first: the month the symbol prices, what one
+ * contract and one tick are worth, and when delivery starts.
  */
 const LINE_RANK: Readonly<Record<FuturesContractLineKey, number>> = {
   contract: 0, size: 1, tick: 2, firstNotice: 3, unit: 4, lastTrade: 5, settlement: 6, pointValue: 7,

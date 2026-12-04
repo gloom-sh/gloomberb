@@ -56,12 +56,7 @@ function labelNamesHost(label: string, host: string): boolean {
   return false;
 }
 
-/**
- * One line of a message as tokens. A written link (`[label](url)`) shows its
- * label, followed by the host it goes to unless the label already names it,
- * so a label never hides where a link leads. Code is text as written: no
- * links, mentions or tickers in it.
- */
+/** One line of a message as tokens. */
 export function chatInlineTokens(text: string): ChatInlineToken[] {
   const segments = parseInlineMarkdown(text, { links: isChatLinkHref });
   const tokens: ChatInlineToken[] = [];

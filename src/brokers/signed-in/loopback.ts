@@ -31,11 +31,7 @@ function one(params: URLSearchParams, key: string, max: number): string | null {
   return value.length > 0 && value.length <= max ? value : null;
 }
 
-/**
- * The broker's answer in a redirect's query: one state, and a code or an
- * error but not both. Anything else the broker adds (`iss`, a description) is
- * left behind, so nothing but these reaches Gloom Cloud.
- */
+/** The broker's answer in a redirect's query: one state, and a code or an error but not both. */
 export function readSignInAnswer(params: URLSearchParams): BrokerSignInAnswer | null {
   const state = one(params, "state", MAX_STATE);
   if (!state) return null;
@@ -54,9 +50,8 @@ export type PastedAddress =
   | { ok: false; reason: "other-sign-in" };
 
 /**
- * Reads the address a browser ended on after the broker's sign-in, as the
- * user pasted it: the whole address, or just its query. Only the answer to
- * `expectedState` is taken.
+ * Reads the address a browser ended on after the broker's sign-in, as the user pasted it: the whole
+ * address, or just its query.
  */
 export function parseSignInAddress(text: string, expectedState: string): PastedAddress {
   const trimmed = text.trim().replace(/^<(.*)>$/, "$1").trim();
@@ -83,11 +78,7 @@ const LISTENER_LIFETIME_MS = 20 * 60_000;
 /** One sign-in's listener. */
 export interface BrokerLoopbackListener {
   port: number;
-  /**
-   * The answer for `state`, once, waiting up to `waitMs` for it; null until it
-   * comes. An answer for another state, or any before the first take names
-   * the state, is refused in the browser and dropped.
-   */
+  /** The answer for `state`, once, waiting up to `waitMs` for it; null until it comes. */
   take(state: string, waitMs: number): Promise<BrokerSignInAnswer | null>;
   /** Sends the browser that brought the taken answer on to `url` (the connect page), or tells it to go back to Gloom. */
   release(url: string | null): void;
@@ -141,13 +132,7 @@ function isAddressInUse(error: unknown): boolean {
 /** Ports tried before giving up when each one's `::1` side is already taken. */
 const PORT_TRIES = 5;
 
-/**
- * Listens on one port on both loopback addresses. The redirect names
- * `localhost`, which a browser may resolve to either, and a port held on one
- * of them only could hand the other to whatever else listens there. So a port
- * whose `::1` side another program holds is never kept: the listener tries
- * another, and throws when none is free on both.
- */
+/** Listens on one port on both loopback addresses. */
 function listenOnLoopback(
   serve: Serve,
   fetch: (request: Request) => Promise<Response> | Response,

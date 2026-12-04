@@ -49,11 +49,7 @@ export function formatNewsCategory(value: string | null | undefined): string {
     .join(" ");
 }
 
-/**
- * Labels for the news tables' category column, which is ten cells wide, for the
- * ids whose label above would be cut in it. Anywhere with room (a story's
- * detail) keeps the full label.
- */
+/** Labels for the news tables' category column, which is ten cells wide, for the ids whose label above would be cut in it. */
 const COLUMN_CATEGORY_LABELS: Record<string, string> = {
   product_approval: "Approval",
 };

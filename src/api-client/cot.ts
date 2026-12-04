@@ -47,10 +47,7 @@ export interface CotPayloadBase {
   asOf: string | null
   /** Latest report's actual source download time, not its publication time. */
   fetchedAt: string | null
-  /**
-   * The publisher's scheduled release. ICE Europe normally publishes Friday
-   * at 18:30 London time; CFTC uses its own calendar. Null where unverified.
-   */
+  /** The publisher's scheduled release. */
   publishedAt: string | null
   status: "available" | "partial" | "unavailable"
   gaps: string[]

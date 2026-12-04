@@ -38,10 +38,8 @@ export type PluginModule = Omit<GloomPlugin, PluginMetadataKey | "broker" | "hos
 interface PluginModuleEntry {
   module: PluginModule;
   /**
-   * The state namespace the module keeps when it sits in a plugin whose own
-   * namespace is different: its panes, tabs and slots read pane, plugin and
-   * config state there, and its setup gets persistence and caches there. Set
-   * it when a module moves to another plugin so its users keep their state.
+   * The state namespace the module keeps when it sits in a plugin whose own namespace is different: its
+   * panes, tabs and slots read pane, plugin and config state there, and its setup gets persistence and caches there.
    */
   stateId?: string;
   /** Left out of the plugin the desktop backend process runs. */
@@ -89,9 +87,8 @@ function paneInNamespace(pane: PaneDef, stateId: string): PaneDef {
 }
 
 /**
- * The module as it runs under a namespace other than its plugin's: every
- * surface it renders and the context its setup receives are moved there,
- * while what it contributes still belongs to the plugin.
+ * The module as it runs under a namespace other than its plugin's: every surface it renders and the
+ * context its setup receives are moved there, while what it contributes still belongs to the plugin.
  */
 function moduleInNamespace(module: PluginModule, stateId: string): PluginModule {
   const slots = module.slots && Object.fromEntries(Object.entries(module.slots).map(([slotName, renderer]) => [
@@ -156,13 +153,7 @@ function composeSlots(modules: readonly PluginModule[]): GloomPlugin["slots"] {
 const compositions = new WeakMap<GloomPlugin, CompositePluginOptions>();
 const backendVariants = new WeakMap<GloomPlugin, GloomPlugin>();
 
-/**
- * Combines implementation modules under one real plugin identity.
- *
- * Modules deliberately have no identity or toggle metadata. Every contribution
- * is owned, enabled, and disposed through the returned parent plugin, and
- * persisted under its namespace unless the module's entry keeps another.
- */
+/** Combines implementation modules under one real plugin identity. */
 export function composeBuiltinPlugin(options: CompositePluginOptions): GloomPlugin {
   const { modules: inputs, hosts, ...metadata } = options;
   const pluginStateId = metadata.stateId ?? metadata.id;
@@ -194,9 +185,7 @@ export function composeBuiltinPlugin(options: CompositePluginOptions): GloomPlug
         startedModules.push(module);
         try {
           for (const cache of module.caches ?? []) cache.attach(ctx.persistence);
-          // Only an async setup is waited for. Awaiting a synchronous one hands
-          // the tick to the panes first: Gloom Cloud restores the saved session
-          // in its second module, and the panes' first requests went out without it.
+          // Only an async setup is waited for.
           const pending = module.setup?.(ctx);
           if (pending) await pending;
         } catch (error) {
@@ -224,10 +213,7 @@ export function composeBuiltinPlugin(options: CompositePluginOptions): GloomPlug
   return plugin;
 }
 
-/**
- * The plugin as the desktop backend process runs it: the same identity
- * without its renderer-only modules. Anything else comes back unchanged.
- */
+/** The plugin as the desktop backend process runs it: the same identity without its renderer-only modules. */
 export function withoutRendererOnlyModules(plugin: GloomPlugin): GloomPlugin {
   const options = compositions.get(plugin);
   if (!options?.modules.some((input) => moduleEntry(input).rendererOnly)) return plugin;

@@ -11,12 +11,7 @@ const EVENTS_ROUTE: FreeRoute = {
   },
 };
 
-/**
- * CALLS is Pro whole, the list of calls included. `events` needs no account
- * and lists a company's earnings dates, each with the EPS it reported and the
- * next one's estimate, without the call or its transcript; EVT is the same
- * list in the app.
- */
+/** CALLS is Pro whole, the list of calls included. */
 export const CALLS_LOCK: ProLock = {
   token: "CALLS",
   argument: "optional",

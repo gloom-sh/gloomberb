@@ -20,10 +20,8 @@ function mapColor(color: unknown): unknown {
 }
 
 /**
- * Every string drawn in the terminal goes through here: a chat message, a
- * name, a headline or a share reaches the screen as the text it is, without
- * control characters (withoutControlCharacters). Colour and weight come from
- * styled chunks, so no text needs an escape sequence of its own.
+ * Every string drawn in the terminal goes through here: a chat message, a name, a headline or a share
+ * reaches the screen as the text it is, without control characters (withoutControlCharacters).
  */
 export function mapTextContent(content: unknown): unknown {
   if (!content) return content;

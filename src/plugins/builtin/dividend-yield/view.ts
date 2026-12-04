@@ -30,9 +30,8 @@ export function formatConvertedAmount(value: number | null | undefined, currency
 }
 
 /**
- * The decimals each unit's amounts share down a column of them, from every
- * amount the column holds (distributionAmountsDigits): one precision per
- * column, as the table's other figures keep.
+ * The decimals each unit's amounts share down a column of them, from every amount the column holds
+ * (distributionAmountsDigits): one precision per column, as the table's other figures keep.
  */
 export function dividendAmountDigits(amounts: readonly { amount: number; currency: string }[], converted = false, subUnit?: string): DividendAmountDigits {
   const values = new Map<string, number[]>();
@@ -73,9 +72,8 @@ function cashEstimateText(estimate: NonNullable<DividendMetrics["forwardEstimate
 }
 
 /**
- * What an estimated figure is estimated from, as a report says it once beside the figures it marks: `$0.10 declared,
- * FX fixing 2026-12-07`, the declared amount in the distribution's own formatting, `FX fixing unavailable` while
- * no fixing is known. Each distinct estimate is named once, whichever figures it marks.
+ * What an estimated figure is estimated from, as a report says it once beside the figures it marks:
+ * `$0.10 declared, FX fixing 2026-12-07`, the declared amount in the distribution's own formatting, `FX fixing unavailable` while no fixing is known.
  */
 export function distinctEstimateTexts(estimates: readonly NonNullable<DividendMetrics["forwardEstimate"]>[]): string[] {
   return [...new Set(estimates.map((estimate) => {
@@ -192,11 +190,8 @@ export interface DividendRow {
 }
 
 /**
- * Where a distribution stands, by the dates on record and never by its place
- * in the history: declared while a declaration still owes it, while its pay
- * date is today or ahead, or before it goes ex; paid once a pay date on record
- * has passed; and ex-dated where the ex-date has passed and no pay date says
- * whether the cash went out.
+ * Where a distribution stands, by the dates on record and never by its place in the history: declared
+ * while a declaration still owes it, while its pay date is today or ahead, or before it goes ex; paid once a pay date on record has passed; and ex-dated where the ex-date has passed and no pay date says whether the cash went out.
  */
 export function dividendRowStatus(row: Pick<DividendRow, "exDate" | "pending" | "payDate">, today = new Date().toISOString().slice(0, 10)): "Declared" | "Paid" | "Ex-dated" {
   if (row.pending) return "Declared";

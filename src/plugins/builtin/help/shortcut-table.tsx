@@ -1,11 +1,4 @@
-/**
- * A reference table of keys: badge, then what the key does.
- *
- * Used for the parts of Help that describe fixed keys rather than rebindable
- * ones. Without a `height` it is sized to its rows so it can sit inside the
- * scrolling tab body next to prose, the way other panes embed a short table;
- * with one it is the whole tab and scrolls itself, like Functions.
- */
+/** A reference table of keys: badge, then what the key does. */
 import { useCallback, useMemo, type ReactNode } from "react";
 import {
   buildSectionedRows,

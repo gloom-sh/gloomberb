@@ -1,11 +1,4 @@
-/**
- * Reads of chat channels no view has open, a few at a time. Connecting a
- * session, a socket coming back and the safety refresh each read every channel
- * read live; for a reader with hundreds of conversations those went out at
- * once, and the reader's other requests (a search, a quote) waited behind them
- * on the same connection. A read someone is waiting on (the channel's pane just
- * opened) is promoted and goes out at once.
- */
+/** Reads of chat channels no view has open, a few at a time. */
 export class BackgroundReads {
   private active = 0;
   private readonly waiting: Array<{ key: string; start: () => void }> = [];

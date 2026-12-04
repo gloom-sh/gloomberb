@@ -224,9 +224,8 @@ function appContextMenuItems(
 export const ADD_ALERT_COMMAND_ID = "set-alert";
 
 /**
- * Whether a menu can offer a plugin command: it is there, not hidden, and its
- * plugin is on (a disabled plugin keeps it registered). A pane passes the
- * disabled plugins from the config it renders with.
+ * Whether a menu can offer a plugin command: it is there, not hidden, and its plugin is on (a disabled
+ * plugin keeps it registered).
  */
 export function pluginCommandAvailable(
   registry: Pick<PluginRegistry, "commands" | "getCommandPluginId" | "getConfig">,
@@ -239,22 +238,12 @@ export function pluginCommandAvailable(
   return !owner || !(disabledPlugins ?? registry.getConfig().disabledPlugins).includes(owner);
 }
 
-/**
- * A saved row's listing as Add Alert reads a typed symbol: its key with the
- * row's venue, as the row is quoted. BHP on ASX is BHP:ASX and SAN in Paris is
- * SAN:EPA, never the bare symbol, which Add Alert reads as the US line (BHP's
- * and Santander's NYSE ADRs) even when the row abroad is saved under it; a
- * key saved under its venue's code (BHP:XASX) by the venue's own (BHP:ASX).
- */
+/** A saved row's listing as Add Alert reads a typed symbol: its key with the row's venue, as the row is quoted. */
 export function alertListingOfTicker(ticker: TickerRecord): string {
   return canonicalTickerKey(ticker.metadata.ticker, ticker.metadata.exchange);
 }
 
-/**
- * A plugin command's form, as the command bar opens it, filled in with
- * `values`, typing starting in `focus` when given. Nothing runs until the
- * form is sent. Forms open in the main window only; anywhere else this says so.
- */
+/** A plugin command's form, as the command bar opens it, filled in with `values`, typing starting in `focus` when given. */
 export function openPluginCommandForm(commandId: string, values: Record<string, string>, registry: Pick<PluginRegistry, "notify">, focus?: string): void {
   const opened = openFormModal({ kind: "plugin-command", commandId, values, ...(focus ? { focus } : {}) });
   if (!opened) registry.notify({ body: t("Open this from the main window."), type: "info" });

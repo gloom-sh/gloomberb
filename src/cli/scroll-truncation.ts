@@ -7,18 +7,16 @@ export interface ScrollBoxMetrics {
   scrollWidth: number;
   clientWidth: number;
   /**
-   * The box draws a scrollbar on that axis, which says it overflows even when the measures cannot:
-   * a table's body, which draws only the rows near the viewport. A plain scroll box draws one by
-   * default and holds all its content, so its measures say it.
+   * The box draws a scrollbar on that axis, which says it overflows even when the measures cannot: a
+   * table's body, which draws only the rows near the viewport.
    */
   scrollbarY: boolean;
   scrollbarX: boolean;
 }
 
 /**
- * What a capture leaves out of a scrolling box, naming the side: a chain
- * centred on the money is cut above and below, a list at its top only below.
- * Self-contained so the screenshot runner can evaluate it in the browser.
+ * What a capture leaves out of a scrolling box, naming the side: a chain centred on the money is cut
+ * above and below, a list at its top only below.
  */
 export function scrollTruncationReasons(box: ScrollBoxMetrics, rowsAnnounced = false): string[] {
   const reasons: string[] = [];

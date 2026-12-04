@@ -3,12 +3,8 @@ import { compactFloatingZ, maxFloatingZ } from "./floating";
 import { detachPane, finalizeLayout } from "./layout-state";
 
 /**
- * Floating windows stacked as tabs: the members share a `stack` key and one
- * rect, in the order the layout lists them, and the one in front (highest z,
- * the later one of equals) is the tab shown. Raising a member (a click on its
- * tab, focus) shows it; moving or resizing the stack moves every member
- * (`floatAtRect`). A key with one member left is dropped when the layout is
- * finalized.
+ * Floating windows stacked as tabs: the members share a `stack` key and one rect, in the order the
+ * layout lists them, and the one in front (highest z, the later one of equals) is the tab shown.
  */
 
 /** The members of the stack `instanceId` floats in, in tab order; empty when it floats alone. */
@@ -28,10 +24,7 @@ function shownStackMember(members: readonly FloatingPaneEntry[]): FloatingPaneEn
   return shown;
 }
 
-/**
- * Every floating stack, by the pane it shows, with its tabs in order. A list
- * sorted some other way (front to back) takes the layout's list as `order`.
- */
+/** Every floating stack, by the pane it shows, with its tabs in order. */
 export function floatingStacks(
   floating: readonly FloatingPaneEntry[],
   order?: readonly { instanceId: string }[],
@@ -54,11 +47,8 @@ export function floatingStacks(
 }
 
 /**
- * Floating entries as a saved layout may hold them, made whole: a `stack`
- * key that is not a non-empty string, or that one entry alone has, is
- * dropped, and every member of a stack takes the rect of the tab it shows.
- * A client that does not know stacks keeps the key but draws each member as
- * a window of its own, so it may have moved them apart.
+ * Floating entries as a saved layout may hold them, made whole: a `stack` key that is not a non-empty
+ * string, or that one entry alone has, is dropped, and every member of a stack takes the rect of the tab it shows.
  */
 export function alignFloatingStacks<T extends FloatingPaneEntry>(floating: readonly T[]): T[] {
   const byKey = new Map<string, T[]>();
@@ -90,11 +80,7 @@ export function hiddenFloatingTabIds(floating: readonly FloatingPaneEntry[]): Se
   return hidden;
 }
 
-/**
- * A key no stack has yet, for a stack `instanceId` starts: its own id unless
- * that is taken. A tab pulled out of a stack leaves the key with the tabs
- * that stay, so the id of the window that started a stack may still name it.
- */
+/** A key no stack has yet, for a stack `instanceId` starts: its own id unless that is taken. */
 function newStackKey(floating: readonly FloatingPaneEntry[], instanceId: string): string {
   const taken = new Set(floating.flatMap((entry) => (entry.stack ? [entry.stack] : [])));
   let key = instanceId;

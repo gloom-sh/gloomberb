@@ -7,18 +7,10 @@ import { volumeProfile } from "../../../../time-series/trader-studies";
 import { normalizedSourcePoints } from "./points";
 import { projectCompositeValue } from "./projection";
 
-/**
- * Unit groups a price can wear, raw or transformed. Volume, oscillators and
- * other derived study outputs are deliberately absent: a level line there
- * would mark a quantity that has no last price to read.
- */
+/** Unit groups a price can wear, raw or transformed. */
 const PRICE_UNIT_GROUPS = /^(?:price|currency|percent|index|log)(?::|$)/;
 
-/**
- * The chart's primary price series: the first exchange-traded price, in
- * authored order. Study outputs are appended after the series they derive
- * from, so an overlay indicator never wins over the price it follows.
- */
+/** The chart's primary price series: the first exchange-traded price, in authored order. */
 function primaryPriceSeries(series: readonly ResolvedSeries[]): ResolvedSeries | null {
   return series.find((entry) => (
     entry.timeBasis?.kind === "market"

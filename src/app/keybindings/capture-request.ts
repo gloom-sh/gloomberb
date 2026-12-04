@@ -1,11 +1,6 @@
 import { createListenerSet } from "../../utils/listeners";
 
-/**
- * A request handed to Help > Shortcuts. `command` binds a key to command bar
- * text: the bar cannot capture a key itself, since the moment it opens it owns
- * the keyboard, and the capture has to outlive the bar closing. `review` opens
- * the table on the first binding with a problem, for the startup notice.
- */
+/** A request handed to Help > Shortcuts. */
 export type KeybindingCaptureRequest =
   | { kind: "command"; query: string }
   | { kind: "review" };

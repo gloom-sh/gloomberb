@@ -34,11 +34,7 @@ function dependenciesMet(
   return dependencies.every((dependency) => String(values[dependency.key] ?? "") === dependency.value);
 }
 
-/**
- * The later answers a change resets: the field's `clearOnChange` keys when the
- * new value differs from the one it replaces. The form modal and pane settings
- * both reset answers here.
- */
+/** The later answers a change resets: the field's `clearOnChange` keys when the new value differs from the one it replaces. */
 export function keysClearedByChange(
   clearOnChange: string[] | undefined,
   previous: unknown,

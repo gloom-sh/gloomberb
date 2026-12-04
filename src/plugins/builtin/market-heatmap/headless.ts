@@ -4,11 +4,7 @@ import { formatCompact, formatPercentRaw } from "../../../utils/format";
 import { MARKET_HEATMAP_REQUEST_COUNT, MARKET_HEATMAP_UNIVERSES, fetchMarketHeatmap, type MarketHeatmapBoard, type MarketHeatmapUniverseId } from "./data";
 import { heatmapDelayedPrintTime, heatmapDelayedQuote, heatmapMove, summarizeHeatmapGroups, type HeatmapGroupBy, type HeatmapGroupSummary } from "./model";
 
-/**
- * A few names always lack a move (foreign listings and new tickers the snapshot
- * has no change for). They are listed in a notice and in `metadata.noMove`; the
- * report is incomplete only when so many lack one that the groups mislead.
- */
+/** A few names always lack a move (foreign listings and new tickers the snapshot has no change for). */
 const MIN_MOVE_COVERAGE = 0.9;
 
 const percent = (value: unknown) => typeof value === "number" ? formatPercentRaw(value) : "—";

@@ -6,10 +6,7 @@ export const EXCEL_CSV_BOM = "\uFEFF";
  */
 const NUMERIC_TEXT = /^[+-]?(?=\.?\d)(?:\d{1,3}(?:,\d{3})+|\d*)(?:\.\d+)?(?:e[+-]?\d+)?%?$/i;
 
-/**
- * Excel and Sheets run a cell that starts with one of these as a formula.
- * Leading spaces do not stop them.
- */
+/** Excel and Sheets run a cell that starts with one of these as a formula. */
 const FORMULA_START = /^(?:[\t\r]| *[=+\-@])/;
 
 function isNumericCsvText(text: string): boolean {
@@ -23,21 +20,14 @@ function normalizeCsvCell(value: unknown): string {
   return String(value);
 }
 
-/**
- * The decimal mark a CSV writes its numbers with. `comma` is what a
- * spreadsheet set to a decimal-comma locale (German, French, Brazilian) reads
- * as a number: `17,2`, never the date `17.2` becomes. Its cells are then
- * separated by `;`, as those spreadsheets read them, so a decimal comma never
- * splits a cell. Text, dates and JSON are never changed.
- */
+/** The decimal mark a CSV writes its numbers with. */
 export type CsvDecimal = "dot" | "comma";
 
 let defaultDecimal: CsvDecimal = "dot";
 
 /**
- * The decimal mark every CSV is written with unless the caller names one:
- * the `csvDecimal` setting, or `--decimal` for one command. Null or absent is
- * the dot.
+ * The decimal mark every CSV is written with unless the caller names one: the `csvDecimal` setting, or
+ * `--decimal` for one command.
  */
 export function setCsvDecimal(decimal: CsvDecimal | null | undefined): void {
   defaultDecimal = decimal === "comma" ? "comma" : "dot";

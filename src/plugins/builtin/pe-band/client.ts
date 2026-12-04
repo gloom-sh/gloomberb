@@ -16,9 +16,8 @@ export interface PeBandInputs {
   financials: TickerFinancials | null;
   history: PricePoint[];
   /**
-   * Daily closes as far back as they are served (PE_BAND_DAILY_RANGE): what
-   * dates a weekly bar's close and prices a figure on the day it became
-   * known. Empty when they failed; the weekly bars stand alone then.
+   * Daily closes as far back as they are served (PE_BAND_DAILY_RANGE): what dates a weekly bar's close
+   * and prices a figure on the day it became known.
    */
   daily: PricePoint[];
   stale: boolean;
@@ -52,11 +51,7 @@ const FX_MAX_ROWS = 8_000;
 
 type ReportClient = Pick<typeof apiClient, "getCloudEarningsHistory" | "getCloudHistory">;
 
-/**
- * Completed daily closes of each currency's dollar pair, from just before the
- * oldest statement in that currency. Never rejects but on cancel: a missing
- * or stale history is said in `error`, and that currency's EPS stays unconverted.
- */
+/** Completed daily closes of each currency's dollar pair, from just before the oldest statement in that currency. */
 async function loadFxCloses(financials: TickerFinancials, client: ReportClient, signal: AbortSignal | undefined, now: Date):
   Promise<{ fx: Map<string, FxCloses>; error: string | null }> {
   const fx = new Map<string, FxCloses>();

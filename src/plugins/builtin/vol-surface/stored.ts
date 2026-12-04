@@ -46,11 +46,7 @@ interface StoredSurface {
 interface StoredSurfaceInfo { sessionDate: string; capturedAt: string }
 export type DatedSurfaceSnapshot = SurfaceSnapshot & { stored?: StoredSurfaceInfo };
 
-/**
- * A stored close as every line dates it: its session, and no feed. The
- * report, the pane's footer and a capture's status line say the same,
- * whichever view shows it: `Tue 17 Nov 2026 · not a live feed (stored close capture)`.
- */
+/** A stored close as every line dates it: its session, and no feed. */
 export function storedSurfaceFreshness(sessionDate: string): HeadlessPaneFreshness {
   return { status: "not-a-feed", basis: "stored close capture", asOf: sessionDate };
 }
@@ -102,12 +98,7 @@ export function storedSurfaceDate(value: string, now = new Date()): string {
 const LISTED_DATES = 30;
 const NEAREST_DATES = 10;
 
-/**
- * Why there is no stored surface to show for `date`. A date on the stored
- * list that still did not load is a capture not shown yet: without real-time
- * data a capture shows 15 minutes after it is taken, which is not a missing
- * date. Otherwise the stored dates are named, newest first.
- */
+/** Why there is no stored surface to show for `date`. */
 function storedSurfaceMiss(symbol: string, date: string, dates: readonly string[]): string {
   if (dates.includes(date)) {
     return `The ${symbol} ${date} close capture is not shown yet: without real-time data a capture shows ${CLOUD_QUOTE_DELAY_MINUTES} minutes after it is taken.`;

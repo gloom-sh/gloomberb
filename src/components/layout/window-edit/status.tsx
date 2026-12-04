@@ -47,12 +47,7 @@ export function resolveNativeFloatingResizeCornerRect(rect: FloatingRect, corner
 const HELP_SEPARATOR = "  ";
 const POINTER_HELP = "click a window to select it, drag to resize";
 
-/**
- * Lays the key help over the panel's help lines in order, a whole item at a
- * time. The pointer hint takes what room is left on the last line; keys that
- * still do not fit stay on the last line, which CSS cuts where the panel
- * ends: its end holds the least used ones.
- */
+/** Lays the key help over the panel's help lines in order, a whole item at a time. */
 function wrapWindowEditHelp(items: readonly string[], width: number, lineCount: number): string[] {
   const lines: string[] = [];
   let current = "";

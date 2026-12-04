@@ -39,11 +39,8 @@ function samePricePoints(left: TickerFinancials["priceHistory"], right: TickerFi
 }
 
 /**
- * Refreshes the newest bars of each intraday history the last resolve plotted
- * up to the present, so bars formed from quotes settle to the provider's
- * version shortly after they close. Only the recent window is requested, and a
- * window from a different source or session contract is never mixed in.
- * Resolves true when any plotted bar changed.
+ * Refreshes the newest bars of each intraday history the last resolve plotted up to the present, so
+ * bars formed from quotes settle to the provider's version shortly after they close.
  */
 export function reconcileChartTail(
   sources: Pick<ChartResolveSources, "dataProvider">,
@@ -67,8 +64,6 @@ export function reconcileChartTail(
     const latest = latestObservationTime(accumulated?.points ?? loaded.points);
     if (!Number.isFinite(latest) || now - latest > MAX_TAIL_RECONCILE_LAG_MS) return false;
     // The newest loaded bar may still have been forming when it was fetched.
-    // Whole-bar starts and whole-minute ends let every chart of this history
-    // that asks at the same boundary share one request and one cached window.
     const step = CHART_RESOLUTION_STEP_MS[tail.resolution];
     const start = Math.floor((latest - step) / step) * step;
     const end = Math.ceil(now / 60_000) * 60_000;

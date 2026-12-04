@@ -31,12 +31,8 @@ export interface ReturnsChartProps {
 }
 
 /**
- * RETURN's chart: every interval of the window as a bar from zero, up in the
- * rising colour and down in the falling one, on the composite chart the
- * Chart pane draws with. The best and worst interval and the newest one are
- * levels across the plot with their returns on the axis, and the cursor rests
- * on the newest bar, so the chart reads its date and return until the pointer
- * or the arrows move it.
+ * RETURN's chart: every interval of the window as a bar from zero, up in the rising colour and down in
+ * the falling one, on the composite chart the Chart pane draws with.
  */
 export function ReturnsChart({ bars, resolution, venue, width, height, focused, emptyMessage, emptyDetail }: ReturnsChartProps) {
   const colors = useThemeColors();

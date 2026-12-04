@@ -23,23 +23,12 @@ const COMMAND_BAR_OVERLAY_Z_INDEX = 2_147_483_646;
 const COMMAND_BAR_PANEL_Z_INDEX = 2_147_483_647;
 const NEW_PANE_LABEL = "New pane";
 
-/**
- * Ticker search's title when Enter changes a pane, as the terminal cuts it: the
- * pane's name gives way first. The desktop cuts the whole title by CSS, which
- * takes the name off its end first too.
- */
+/** Ticker search's title when Enter changes a pane, as the terminal cuts it: the pane's name gives way first. */
 function terminalChangeTickerTitle(full: string, width: number): string {
   return displayWidth(full) <= width ? full : truncateToDisplayWidth(t("Change ticker"), width);
 }
 
-/**
- * The root screen keeps the closed prompt's own words. Opening the bar puts the
- * caret in the same input the header was already showing, so changing the
- * placeholder underneath it read as the control being swapped out. The first
- * opens are the exception: they show plain words to type instead, picked once
- * when the bar opens and kept until it closes. Nested screens are a different
- * screen and say so.
- */
+/** The root screen keeps the closed prompt's own words. */
 function resolvePromptPlaceholder(listState: ListScreenState, example: string | null): string {
   if (listState.kind === "root") {
     return example ? tf("Try: {example}", { example }) : t("Search or run a command");

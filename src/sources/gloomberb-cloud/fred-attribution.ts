@@ -2,11 +2,8 @@ import { parseReportTime } from "../../utils/utc-time";
 import { seriesNotOnFred, type FredSeriesData } from "./fred-series";
 
 /**
- * When FRED last updated a series, its `last_updated` (`2026-10-09 08:08:04-05`),
- * as an ISO instant in UTC, distinct from the publisher's release. Only when
- * that update covers the newest observation shown (`observationEnd` reaches
- * it): metadata from before it does not date the observation shown.
- * Null when it does not, or when FRED's metadata does not say.
+ * When FRED last updated a series, its `last_updated` (`2026-10-09 08:08:04-05`), as an ISO instant in
+ * UTC, distinct from the publisher's release.
  */
 export function fredUpdateTime(
   info: { lastUpdated?: string | null; observationEnd?: string | null } | null | undefined,
@@ -27,11 +24,8 @@ export interface FredProvenance {
 }
 
 /**
- * Where the newest of these observations comes from: FRED, unless Gloom
- * Cloud carried a value FRED does not list yet and named its publisher. Then
- * the source line names that publisher and when it published, so a reader
- * looking for the figure in FRED's own data knows it is not there yet:
- * `U.S. Treasury, published 2026-10-09`. Null for FRED's own.
+ * Where the newest of these observations comes from: FRED, unless Gloom Cloud carried a value FRED
+ * does not list yet and named its publisher.
  */
 export function fredProvenance(
   observations: ReadonlyArray<{ date: string; publisher?: string; publishedAt?: string }>,

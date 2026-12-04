@@ -1,8 +1,6 @@
 /**
- * A custom view is a declarative table: where the rows come from, which
- * columns to show, how to filter and sort them, and how to present them.
- * The terminal owns this schema; the server stores specs opaquely, so a new
- * version here never waits on a deploy. Modeled on `chart-composer/chart-spec`.
+ * A custom view is a declarative table: where the rows come from, which columns to show, how to filter
+ * and sort them, and how to present them.
  */
 
 import { formatCompact, formatCompactAmount } from "../../../utils/format";
@@ -84,11 +82,7 @@ export interface ViewSpecValidationResult {
   warnings: ViewSpecIssue[];
 }
 
-/**
- * A spec that works as typed, signed out too: Europe's indices from WEI's
- * board, their names, last and move. The catalog's example and the empty
- * view's both show it.
- */
+/** A spec that works as typed, signed out too: Europe's indices from WEI's board, their names, last and move. */
 export const EXAMPLE_VIEW_SPEC = JSON.stringify({
   version: VIEW_SPEC_VERSION,
   source: { kind: "inline", pane: "WEI" },
@@ -136,12 +130,7 @@ function normalizeFilter(value: unknown): ViewFilter | null {
   return filter;
 }
 
-/**
- * `source.argument` as the one string a function takes after its code. A list
- * of strings and numbers reads as the words typed after the code, so
- * `["CME", "AAPL"]` is `CME AAPL`. `undefined` when none is given; `null` for a
- * shape that is not an argument at all.
- */
+/** `source.argument` as the one string a function takes after its code. */
 function argumentText(value: unknown): string | undefined | null {
   if (value === undefined || value === null) return undefined;
   if (typeof value === "string") return value;
@@ -445,11 +434,8 @@ export interface ViewDecimalColumn {
 }
 
 /**
- * One decimal count per numeric column, so a column never mixes "236" with
- * "232.1", grown with the rows now shown and never fewer than `held`. Live
- * rows tick several times a second, and a count read from each tick flips the
- * whole column when one value crosses 100 or lands on a whole number. Returns
- * `held` itself when no count grew.
+ * One decimal count per numeric column, so a column never mixes "236" with "232.1", grown with the
+ * rows now shown and never fewer than `held`.
  */
 export function growViewColumnDecimals(
   held: ReadonlyMap<string, number>,

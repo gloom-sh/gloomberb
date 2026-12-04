@@ -19,11 +19,8 @@ export interface ViewRowRange {
 }
 
 /**
- * Columns a data function serializes as a listing's own last price, day change
- * in percent, or day volume, named the same way everywhere they appear
- * (movers, sectors, quote, peers). Matching on both key and header keeps out
- * look-alikes such as an entry price, a clean bond price, a basis-point change
- * or a change in some other unit.
+ * Columns a data function serializes as a listing's own last price, day change in percent, or day
+ * volume, named the same way everywhere they appear (movers, sectors, quote, peers).
  */
 const LIVE_VIEW_COLUMNS: ReadonlyArray<{ key: string; headers: readonly string[]; field: LiveViewField }> = [
   { key: "price", headers: ["Last"], field: "price" },
@@ -73,21 +70,14 @@ export function viewRowSymbol(row: ViewRow, symbolKey: string | null): string | 
   return typeof value === "string" && value.trim() ? value.trim() : null;
 }
 
-/**
- * The shared store's quote for a row, if it arrived after the view loaded. A
- * row scrolled out of the stream keeps its last live value this way, while a
- * quote older than the view's own reload is not newer than the row.
- */
+/** The shared store's quote for a row, if it arrived after the view loaded. */
 export function viewRowQuote(entry: QueryEntry<Quote> | null | undefined, loadedAt: number | null): Quote | null {
   if (!entry || entry.fetchedAt == null) return null;
   if (loadedAt != null && entry.fetchedAt < loadedAt) return null;
   return resolveEntryValue(entry);
 }
 
-/**
- * The row with its live columns taken from the quote. A stale quote, or one in
- * another currency than the row reports, leaves the row as loaded.
- */
+/** The row with its live columns taken from the quote. */
 export function overlayViewRow(row: ViewRow, quote: Quote | null | undefined, fields: ReadonlyMap<string, LiveViewField>): ViewRow {
   if (!quote || quote.stale || fields.size === 0 || !(quote.price > 0) || !Number.isFinite(quote.price)) return row;
   const rowCurrency = typeof row.currency === "string" ? row.currency.trim() : "";
@@ -103,10 +93,8 @@ export function overlayViewRow(row: ViewRow, quote: Quote | null | undefined, fi
 }
 
 /**
- * What a view streams: the rows on screen and the cursor's row in the fast
- * lane, and about one more screen above and below in the background (about
- * once a second) so a short scroll lands on live values. Indexes are positions
- * in the displayed order. A symbol listed twice streams once.
+ * What a view streams: the rows on screen and the cursor's row in the fast lane, and about one more
+ * screen above and below in the background (about once a second) so a short scroll lands on live values.
  */
 export function viewStreamTargets(
   symbols: readonly (string | null)[],

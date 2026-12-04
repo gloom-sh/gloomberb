@@ -13,10 +13,8 @@ import { AUCTION_HISTORY_ALL, type AuctionHistoryWindow } from "./client";
 import type { AuctionFilter } from "./model";
 
 /**
- * Hong Kong government paper tenders in AUCT: Exchange Fund Bills and Notes
- * and HKSAR institutional Government Bonds, from the Hong Kong Monetary
- * Authority's Open API (its Monthly Statistical Bulletin's tender figures),
- * served by Gloom Cloud (`/cloud/econ/hk-tenders`) and credited "Source: HKMA".
+ * Hong Kong government paper tenders in AUCT: Exchange Fund Bills and Notes and HKSAR institutional
+ * Government Bonds, from the Hong Kong Monetary Authority's Open API (its Monthly Statistical Bulletin's tender figures), served by Gloom Cloud (`/cloud/econ/hk-tenders`) and credited "Source: HKMA".
  */
 
 export type AuctionMarket = "us" | "hk";
@@ -34,9 +32,8 @@ const HK_MARKET_WORDS = /\b(hong\s*kong|hk|hkma|hksar)\b/gi;
 const HK_PAPER_WORDS = /\b(efbs?|efns?|exchange\s+fund|hkgbs?|hkd|honia|rmb|cnh)\b/i;
 
 /**
- * The market a search names, and the search left once the words that only
- * name the market are taken out: `HK 10Y` is Hong Kong's 10-year, `EFB` its
- * bills. Null when it names none, so the market chosen stands.
+ * The market a search names, and the search left once the words that only name the market are taken
+ * out: `HK 10Y` is Hong Kong's 10-year, `EFB` its bills.
  */
 export function auctionSearchMarket(query: string): { market: AuctionMarket | null; search: string } {
   const named = HK_MARKET_WORDS.test(query);
@@ -101,10 +98,8 @@ const termMonths = (term: string) => {
 const dayOf = (date: string) => Date.parse(`${date.length === 7 ? `${date}-15` : date}T00:00:00Z`);
 
 /**
- * The months a re-opened Government Bond had left when it was tendered, to the
- * nearest month: HKMA names a re-opening by its issue's tenor (10GB2601 is a
- * 10-year bond), and the 2023-10-26 tender of it sold paper with about 2.2
- * years left. Null for a new issue, EF paper, or a bond without its maturity.
+ * The months a re-opened Government Bond had left when it was tendered, to the nearest month: HKMA
+ * names a re-opening by its issue's tenor (10GB2601 is a 10-year bond), and the 2023-10-26 tender of it sold paper with about 2.2 years left.
  */
 function remainingMonths(tender: HkTender): number | null {
   if (!tender.reopening || !tender.maturity) return null;

@@ -23,19 +23,11 @@ interface TabItem {
   label: string;
   value: string;
   /**
-   * Artwork before the label on the desktop and the web, such as the logo of
-   * the broker a portfolio's account is at (`LogoMark`). It is decoration: the
-   * terminal does not draw it, and automation and screen readers read only
-   * `label`. Keep the same element between renders (useMemo): a title-bar
-   * strip redraws when it changes.
+   * Artwork before the label on the desktop and the web, such as the logo of the broker a portfolio's
+   * account is at (`LogoMark`).
    */
   leading?: ReactNode;
-  /**
-   * The key that switches to this tab, where `label` starts with it (`⌘1 ` of
-   * `⌘1 Research`). The desktop and the web hide it on a touch screen, which
-   * has no keys to press it with, as they hide keycaps; the terminal draws the
-   * label as it is.
-   */
+  /** The key that switches to this tab, where `label` starts with it (`⌘1 ` of `⌘1 Research`). */
   keyPrefix?: string;
   disabled?: boolean;
   /** Text color while inactive; used for group markers such as a team accent. */
@@ -51,11 +43,7 @@ export interface TabsProps {
   activeValue: string | null;
   onSelect: (value: string) => void;
   compact?: boolean;
-  /**
-   * A tighter strip on the desktop and the web. The terminal spaces its tabs
-   * as a regular strip does, so its active tab's brackets never move the
-   * others; only its add button sits closer.
-   */
+  /** A tighter strip on the desktop and the web. */
   dense?: boolean;
   /** `header` is the desktop title-bar strip drawn by the pane chrome (see usePaneHeaderTabs). */
   variant?: "underline" | "pill" | "bare" | "header";
@@ -67,17 +55,13 @@ export interface TabsProps {
   onDrag?: () => void;
   focused?: boolean;
   keyboardNavigation?: boolean;
-  /**
-   * Lists New/Close/Move Tab in the pane menu while focused. Turn it off when
-   * the pane already offers the same actions as footer hints.
-   */
+  /** Lists New/Close/Move Tab in the pane menu while focused. */
   paneMenu?: boolean;
   scrollable?: boolean;
   scrollId?: string;
   /**
-   * The surface the strip sits on (the status bar's panel, a pane's title
-   * bar): the cells the strip draws over its tabs, the edge markers, are
-   * painted with it. The app's background by default.
+   * The surface the strip sits on (the status bar's panel, a pane's title bar): the cells the strip
+   * draws over its tabs, the edge markers, are painted with it.
    */
   background?: string;
 }

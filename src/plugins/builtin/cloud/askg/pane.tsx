@@ -156,14 +156,8 @@ const ASKG_WALL_HINT = "Free with a verified Gloom account.";
 const ASKG_WALL_OWN_KEY = "Or use your own AI provider key: AGENT, from the BYOK AI plugin.";
 
 /**
- * The wall's hint, the routes `fn ASKG`'s note gives (`askgLockNote`): the
- * account, the AI on the reader's own key, and what answers without AI. For
- * a question asked behind the wall, the functions the catalog finds for it:
- * "Without AI, these functions answer it: WEI World Equity Indices, CMP
- * Comparison Chart." Each is typed by its code in the command bar, with the
- * argument the question names (`GC JGB`, `ECO JP,AU`). With no question (the
- * pane opened bare, or on a pane), the command bar, which finds a function
- * by its topic.
+ * The wall's hint, the routes `fn ASKG`'s note gives (`askgLockNote`): the account, the AI on the
+ * reader's own key, and what answers without AI.
  */
 function askgWallHint(found: readonly FunctionForQuestion[], commandBarKey: string): string {
   const withoutAi = found.length > 0
@@ -543,9 +537,7 @@ function TurnView({
   onShare: () => void;
 }) {
   const colors = useThemeColors();
-  // The server holds back the questions to ask next and leaves the blank
-  // lines before them, which would open a gap under the answer. A first
-  // line keeps its indent: it can start a block of code.
+  // The server holds back the questions to ask next and leaves the blank lines before them, which would open a gap under the answer.
   const answerText = turn.answer.replace(/^(?:[ \t]*\r?\n)+/, "").trimEnd();
   // A citation opens its source and shows its chip's number; one that opens nothing stays text.
   const answer = useMemo(() => linkCitations(answerText, sources), [answerText, sources]);
@@ -740,9 +732,7 @@ export function ASKGPane({ paneId, focused, width, height }: PaneProps) {
     askgConversationListStore.ensureLoaded();
   }, [planAccess.emailVerified]);
 
-  // Any stored conversation is worth going back to, including the only one
-  // when it is not the one on screen. A pane too narrow for the list beside
-  // the answer shows it in the answer's place until one is picked.
+  // Any stored conversation is worth going back to, including the only one when it is not the one on screen.
   const listRoom = conversations.conversations.length > 0 && height >= 8;
   const listBeside = shouldShowPaneSidebar(conversations.conversations.length, width, height, 1);
   const showSidebar = listRoom && sidebarFocused;
@@ -984,9 +974,7 @@ export function ASKGPane({ paneId, focused, width, height }: PaneProps) {
     return true;
   }, [controller, conversations.conversations, dialog, resetTimeline, setAttached, state.conversationId]);
 
-  // Typing lands in the composer as soon as the pane has the keyboard: when it
-  // opens, when it is focused again, once the account is ready. Only this
-  // pane's own focus moves it, so no other pane loses the keyboard.
+  // Typing lands in the composer as soon as the pane has the keyboard: when it opens, when it is focused again, once the account is ready.
   const keyboardReady = focused && planAccess.emailVerified;
   const wasReadyRef = useRef(false);
   useEffect(() => {
@@ -1020,8 +1008,6 @@ export function ASKGPane({ paneId, focused, width, height }: PaneProps) {
   }, [ask, planAccess.emailVerified, queuedQuestion]);
 
   // A pane asked about, opening this pane or landing in it while it is open.
-  // It waits for the account, and for an answer still coming in the
-  // conversation on screen, so that answer is never cut off.
   const queuedPaneRef = useRef<AskGloomPaneAttachment | null>(null);
   const [queuedPane, setQueuedPane] = useState<AskGloomPaneAttachment | null>(null);
   useEffect(() => subscribeASKGPaneAttachments((pane) => {
@@ -1035,9 +1021,7 @@ export function ASKGPane({ paneId, focused, width, height }: PaneProps) {
     startPaneConversation(queuedPane);
   }, [planAccess.emailVerified, queuedPane, running, startPaneConversation]);
 
-  // Closing the pane is two Escs away, so the conversation it showed comes
-  // back with the next one this session opens. A question typed with the
-  // command that opened it starts a new one instead.
+  // Closing the pane is two Escs away, so the conversation it showed comes back with the next one this session opens.
   useEffect(() => {
     // Once per pane: a pane that comes back from a dock change has its
     // conversation already, and one that was started empty stays empty.
@@ -1169,9 +1153,7 @@ export function ASKGPane({ paneId, focused, width, height }: PaneProps) {
     return afterLayout(() => revealInScrollBox(scrollRef.current, selectedRowNodeRef.current));
   }, [expandedToolCallId, feedbackFollowUpTurnId, openGroups, selectedId]);
 
-  // Each read as the function, ticker and options that show its data. The
-  // functions can arrive after the pane (a plugin loading late), so the
-  // resolver is built again when they change.
+  // Each read as the function, ticker and options that show its data.
   const registry = getSharedRegistry() ?? null;
   const functionCount = registry?.paneTemplates.size ?? 0;
   const sourceResolver = useMemo(() => createSourceResolver(registry), [registry, functionCount]);

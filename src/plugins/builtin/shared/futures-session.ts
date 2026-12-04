@@ -9,11 +9,7 @@ const newYorkClock = new Intl.DateTimeFormat("en-US", {
 /** How often a delayed futures pane refreshes while its contracts trade. */
 const FUTURES_SESSION_REFRESH_MS = 60_000;
 
-/**
- * Whether CME Globex is trading: Sunday 18:00 to Friday 17:00 New York time,
- * less the daily 17:00 to 18:00 break. Exchange holidays are not modelled; a
- * holiday only costs a few quiet refreshes.
- */
+/** Whether CME Globex is trading: Sunday 18:00 to Friday 17:00 New York time, less the daily 17:00 to 18:00 break. */
 function isCmeGlobexOpen(now = Date.now()): boolean {
   const parts = newYorkClock.formatToParts(new Date(now));
   const weekday = parts.find((part) => part.type === "weekday")?.value ?? "";
@@ -25,9 +21,8 @@ function isCmeGlobexOpen(now = Date.now()): boolean {
 }
 
 /**
- * The refresh cadence for a pane of delayed futures quotes: once a minute
- * while Globex trades, the app's research cadence (null) otherwise. Read at
- * render, so it flips on the pane's next refresh after the open or close.
+ * The refresh cadence for a pane of delayed futures quotes: once a minute while Globex trades, the
+ * app's research cadence (null) otherwise.
  */
 export function futuresSessionRefreshInterval(now = Date.now()): number | null {
   return isCmeGlobexOpen(now) ? FUTURES_SESSION_REFRESH_MS : null;

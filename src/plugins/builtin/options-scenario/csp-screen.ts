@@ -17,10 +17,8 @@ import { seededLegQuotes } from "./hedge";
 import { scenarioValue } from "./model";
 
 /**
- * A cash-secured put screen (docs/research-data.md#cash-secured-put-screen):
- * for each name, the put OSA's `--strategy csp --delta` seed sells on the
- * listed expiry nearest the target, read by the same `cashSecuredPut`, ranked
- * by its annualised yield at the bid.
+ * A cash-secured put screen (docs/research-data.md#cash-secured-put-screen): for each name, the put
+ * OSA's `--strategy csp --delta` seed sells on the listed expiry nearest the target, read by the same `cashSecuredPut`, ranked by its annualised yield at the bid.
  */
 export interface CspScreenCriteria {
   /** The absolute put delta each name's put is nearest, such as 0.30. */

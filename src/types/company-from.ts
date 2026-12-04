@@ -1,8 +1,6 @@
 /**
- * The listing a pane's company data comes from when it is not the listing on
- * screen: a receipt or a foreign line (SKHY, HY9H in Frankfurt) reads its
- * company's home line (000660 on KRX) for news, filings, holders, hiring and
- * the other company panes. Gloom Cloud names it on those answers.
+ * The listing a pane's company data comes from when it is not the listing on screen: a receipt or a
+ * foreign line (SKHY, HY9H in Frankfurt) reads its company's home line (000660 on KRX) for news, filings, holders, hiring and the other company panes.
  */
 export interface CompanyFrom {
   symbol: string;

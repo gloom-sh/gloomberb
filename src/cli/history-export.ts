@@ -1,11 +1,6 @@
 /**
- * `history --csv` as one fixed table, whatever the symbol, its market's state
- * or how many symbols were asked for: the prices, the bar's flag and marks,
- * a coin's or one venue's volume, then the `status` column saying why a row
- * has no figures and the fixed columns naming what each row is. A list
- * of symbols (`history --file`) writes every symbol's bars in one long table,
- * its rows told apart by `symbol_or_series`, and a symbol that served no bars
- * as one row with only its status.
+ * `history --csv` as one fixed table, whatever the symbol, its market's state or how many symbols were
+ * asked for: the prices, the bar's flag and marks, a coin's or one venue's volume, then the `status` column saying why a row has no figures and the fixed columns naming what each row is.
  */
 import type { CliResultColumn } from "./result";
 import { isRescaleFlag, type HistoryRow } from "./history-rows";
@@ -30,11 +25,8 @@ function barMark(key: "partial" | "filled" | "unsettled" | "roll" | "thin" | "se
 }
 
 /**
- * The columns of every `history` export, in this order, in every market
- * state: a bar still forming (Partial), rebuilt from hourly bars (Filled) or
- * closing before its settlement (Unsettled) is marked in its own column
- * whether or not any bar of this run has one, so files of different symbols
- * or days line up when joined.
+ * The columns of every `history` export, in this order, in every market state: a bar still forming
+ * (Partial), rebuilt from hourly bars (Filled) or closing before its settlement (Unsettled) is marked in its own column whether or not any bar of this run has one, so files of different symbols or days line up when joined.
  */
 const HISTORY_EXPORT_COLUMNS: CliResultColumn<ExportedRow>[] = [
   { key: "date", header: "Date" },
@@ -55,9 +47,8 @@ const HISTORY_EXPORT_COLUMNS: CliResultColumn<ExportedRow>[] = [
 ];
 
 /**
- * A continuous future's contract per bar, the bar it rolled at, a bar that
- * traded far below those around it, and one that is its contract's
- * settlement alone (no open, high or low).
+ * A continuous future's contract per bar, the bar it rolled at, a bar that traded far below those
+ * around it, and one that is its contract's settlement alone (no open, high or low).
  */
 const CONTRACT_EXPORT_COLUMNS: CliResultColumn<ExportedRow>[] = [
   { key: "contract", header: "Contract" },
@@ -67,10 +58,8 @@ const CONTRACT_EXPORT_COLUMNS: CliResultColumn<ExportedRow>[] = [
 ];
 
 /**
- * A history converted into another currency (`history --currency USD`): the
- * rate each bar's prices were converted at (units of the currency asked for
- * per unit of the listing's), the date of the FX close it is, and the
- * listing's own close.
+ * A history converted into another currency (`history --currency USD`): the rate each bar's prices
+ * were converted at (units of the currency asked for per unit of the listing's), the date of the FX close it is, and the listing's own close.
  */
 const FX_EXPORT_COLUMNS: CliResultColumn<ExportedRow>[] = [
   { key: "fxRate", header: "FX rate" },
@@ -79,10 +68,8 @@ const FX_EXPORT_COLUMNS: CliResultColumn<ExportedRow>[] = [
 ];
 
 /**
- * The columns of an export of these rows: HISTORY_EXPORT_COLUMNS, and when a
- * bar names its contract (a continuous future such as NG=F) Contract, Roll,
- * Thin and Settle only after them, for every row of the export. A stock's or a coin's file is
- * as it always was.
+ * The columns of an export of these rows: HISTORY_EXPORT_COLUMNS, and when a bar names its contract (a
+ * continuous future such as NG=F) Contract, Roll, Thin and Settle only after them, for every row of the export.
  */
 export function historyExportColumns(rows: readonly Pick<HistoryRow, "contract" | "fxRate">[]): CliResultColumn<ExportedRow>[] {
   const contract = rows.some((row) => typeof row.contract === "string" && row.contract !== "");
@@ -94,9 +81,8 @@ export function historyExportColumns(rows: readonly Pick<HistoryRow, "contract" 
 const BREAK_FLAGS = new Set(["gap", "jump"]);
 
 /**
- * Why an exported history row has no prices: the symbol's failure, or the
- * contradiction its source's prices had (`prices left blank: high<open`).
- * Empty for a bar with its prices.
+ * Why an exported history row has no prices: the symbol's failure, or the contradiction its source's
+ * prices had (`prices left blank: high<open`).
  */
 export function historyExportStatus(row: ExportedRow): string {
   if (typeof row.status === "string" && row.status) return row.status;

@@ -63,21 +63,10 @@ type MarketMoverColumnId =
   | "marketCap"
   | "floatShares";
 export type MarketMoverColumn = DataTableColumn & { id: MarketMoverColumnId };
-/**
- * A row's pre-market or after-hours print with when it was observed
- * (extendedPrintTime); null when the row's time is not that print's, as a row
- * stamped with its day alone is.
- */
+/** A row's pre-market or after-hours print with when it was observed (extendedPrintTime). */
 type MoverExtendedPrint = ExtendedSessionDisplay & { printedAt?: number | null };
 
-/**
- * A list row. Price and change are the regular session's, as `ticker` reads
- * them; a row whose quote has a pre-market or after-hours print carries it in
- * `extended`, measured from that session's close. `closedSession` is set
- * while they are a completed session's close and move (that session's New
- * York date, null when the quote cannot date it), so the volume beside them
- * is known to be that session's too.
- */
+/** A list row. */
 export type MoverQuote = ScreenerQuote & {
   extended?: MoverExtendedPrint | null;
   closedSession?: string | null;
@@ -174,10 +163,8 @@ export function moverExtendedMove(row: MoverQuote, session: ExtendedSession): nu
 }
 
 /**
- * Flatten a mover quote's extended print fields for CLI and headless tabular rows, with when the print was
- * observed (`extendedUpdatedAt`, epoch ms), as `quote` dates an extended print: the print's own time
- * (MoverExtendedPrint.printedAt), never the row's, which a list read from a day's stored figures dates at
- * that day's midnight. Null when the print has no time of its own, so its cell shows the figures alone.
+ * Flatten a mover quote's extended print fields for CLI and headless tabular rows, with when the print
+ * was observed (`extendedUpdatedAt`, epoch ms), as `quote` dates an extended print: the print's own time (MoverExtendedPrint.printedAt), never the row's, which a list read from a day's stored figures dates at that day's midnight.
  */
 export function flattenMoverQuote<T extends MoverQuote>({ extended, closedSession: _closedSession, ...row }: T) {
   const printedAt = extended?.printedAt;
@@ -197,9 +184,8 @@ export function moverExtendedSessions(rows: readonly MoverQuote[]): ExtendedSess
 }
 
 /**
- * What Gainers and Losers rank by: `regular` the regular session's move, the
- * Chg% each row shows (once the session is over, its close's move); `extended`
- * the pre-market or after-hours move from that close.
+ * What Gainers and Losers rank by: `regular` the regular session's move, the Chg% each row shows (once
+ * the session is over, its close's move); `extended` the pre-market or after-hours move from that close.
  */
 export type MoverRankBasis = "regular" | "extended";
 export const MOVER_RANK_BASES: readonly MoverRankBasis[] = ["regular", "extended"];
@@ -228,16 +214,7 @@ function prevailingExtendedSession(rows: readonly MoverQuote[]): ExtendedSession
   return best;
 }
 
-/**
- * A list's rows, read as `ticker` reads them (moverRegularSession), in the
- * order its header names. Most Active ranks by volume. Gainers and Losers rank
- * by the move on `basis`, largest first, and keep only rows moving the list's
- * way on it: after the close a gainer is a stock whose regular session closed
- * up, whatever it did after hours. While the regular session trades its move
- * is the live one, so nothing changes. The extended basis ranks by the
- * pre-market or after-hours move most rows have; with none (the regular
- * session is open) the list ranks by the regular-session move and says so.
- */
+/** A list's rows, read as `ticker` reads them (moverRegularSession), in the order its header names. */
 export function rankMoverQuotes(
   category: ScreenerCategory,
   rows: readonly MoverQuote[],
@@ -297,10 +274,8 @@ function closedSessionOf(quote: Quote): string | null | undefined {
 }
 
 /**
- * A listed row as `ticker` reads its quote: Last and Chg% are the regular
- * session's close and move, and a pre-market or after-hours print is its
- * `extended`, measured from that close; rankMoverQuotes then places it. A row
- * without its quote's sessions (an older server) reads as it came.
+ * A listed row as `ticker` reads its quote: Last and Chg% are the regular session's close and move,
+ * and a pre-market or after-hours print is its `extended`, measured from that close; rankMoverQuotes then places it.
  */
 export function moverRegularSession({ sessions, ...row }: ScreenerQuote): MoverQuote {
   if (!sessions || row.price == null) return row;
@@ -332,10 +307,8 @@ function closedSessionField(quote: Quote): Pick<MoverQuote, "closedSession"> {
 }
 
 /**
- * A trending row from its quote: Last and Chg% are the regular session, as
- * `ticker` reads it, and a pre-market or after-hours print rides beside them.
- * The quote gives its 52-week range; it has no average volume or market cap,
- * so the list shows no columns for them (buildMarketMoverColumns).
+ * A trending row from its quote: Last and Chg% are the regular session, as `ticker` reads it, and a
+ * pre-market or after-hours print rides beside them.
  */
 export function screenerQuoteFromQuote(symbol: string, quote: Quote): MoverQuote {
   const headline = getRegularSessionDisplay(quote)!;
@@ -373,10 +346,7 @@ export function moverReferencePrice(row: Pick<ScreenerQuote, "price" | "change" 
   return Number.isFinite(close) && close > 0 ? close : row.price;
 }
 
-/** Listing currency at its minor unit (¥ none, $ two), four decimals under one
- * unit and a sub-cent coin's digits. A missing listing currency cannot be
- * represented by a USD symbol. The decimals come from `referencePrice`, so a
- * streamed tick landing on $0.50 or crossing $1 keeps the column's digits. */
+/** Listing currency at its minor unit (¥ none, $ two), four decimals under one unit and a sub-cent coin's digits. */
 export function formatMoverPrice(price: number | null, currency: string, referencePrice: number | null | undefined = price): string {
   if (!currency) return formatNumber(price ?? undefined);
   const unit = resolveCurrencyUnit(currency);
@@ -391,10 +361,8 @@ export function formatMoverPrice(price: number | null, currency: string, referen
 const convertedOverlays = new WeakMap<ScreenerQuote, MoverQuote>();
 
 /**
- * The volume beside a quote's completed regular session on a list row: the
- * list's, the volume of the session the row was listed in, while the quote
- * reads that same session, as the quote's own volume is by then often the
- * next day's (none in the pre-market); the quote's otherwise.
+ * The volume beside a quote's completed regular session on a list row: the list's, the volume of the
+ * session the row was listed in, while the quote reads that same session, as the quote's own volume is by then often the next day's (none in the pre-market); the quote's otherwise.
  */
 function completedSessionVolume(original: MoverQuote, closedSession: string | null, quote: Quote): number | null {
   const quoted = screenerVolume(quote.volume);
@@ -403,18 +371,7 @@ function completedSessionVolume(original: MoverQuote, closedSession: string | nu
   return sameSession ? original.volume ?? quoted : quoted;
 }
 
-/**
- * Live quotes on the list's rows, which keep the list's order. Price and
- * change are the regular session's, as `ticker` reads them, so after the
- * close they hold at it and a pre-market or after-hours print is the row's
- * `extended`, and the volume beside that close stays the session's. A row
- * listed as a completed session's close keeps the list's price, move, volume
- * and extended print, taking only the quote's name, while its quote cannot
- * name the close it follows: its own figures would read a pre-market or
- * after-hours print as the day's move, beside rows ranked by the last
- * session's. Range endpoints and the previous close belong to the original
- * screener price denomination.
- */
+/** Live quotes on the list's rows, which keep the list's order. */
 export function overlayMarketMoverQuotes(
   rows: readonly MoverQuote[],
   entries: ReadonlyMap<string, QueryEntry<Quote>>,

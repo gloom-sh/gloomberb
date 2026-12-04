@@ -4,12 +4,7 @@ import { chatMessageMentionsUsername, normalizeChatUsername } from "./utils";
 
 /** The most messages the server returns for one request. */
 const PAGE_SIZE = 100;
-/**
- * A channel reads at most this many pages of its unread messages, the newest
- * ones: 300. A mention older than that in a channel with more than 300 unread
- * is not counted, which keeps a busy channel left unread for weeks from
- * costing hundreds of requests at every launch.
- */
+/** A channel reads at most this many pages of its unread messages, the newest ones: 300. */
 const MAX_PAGES = 3;
 const RETRY_AFTER_FAILURE_MS = 60_000;
 
@@ -49,11 +44,7 @@ function unreadFact(message: ChatMessage, reader: Reader): UnreadFact {
   };
 }
 
-/**
- * The people behind unread messages, and the newest one for you. In a DM or
- * group chat (`everyMessageForYou`) every message is for you; elsewhere only
- * the ones that mention or reply to you are.
- */
+/** The people behind unread messages, and the newest one for you. */
 function peopleOf(facts: Iterable<UnreadFact>, everyMessageForYou: boolean): ChannelUnreadPeople {
   const senders = new Set<string>();
   const mentioners = new Set<string>();
@@ -93,18 +84,7 @@ interface UnreadPeopleOptions {
   onChange: () => void;
 }
 
-/**
- * Who each channel's unread messages are from, for the app badge and the
- * status bar. The server keeps a count per channel and a read marker, not
- * the senders, so they come from the messages after the marker: the ones
- * this device holds, and for a channel whose unread messages are not all
- * here, the newest 300 of the rest read from the server once (then only what
- * is new). Nothing is guessed: a channel that has not loaded yet reports the
- * unread messages it does hold.
- *
- * It does nothing, and makes no request, until something asks to
- * {@link track} it: the app badge, and the status bar while signed in.
- */
+/** Who each channel's unread messages are from, for the app badge and the status bar. */
 export class ChatControllerUnreadPeople {
   private readonly loaded = new Map<string, LoadedUnread>();
   private readonly inFlight = new Set<string>();
@@ -188,12 +168,7 @@ export class ChatControllerUnreadPeople {
       : null;
   }
 
-  /**
-   * The unread messages known for certain: those read from the server after
-   * the read marker, and the cached ones after it. Without the marker nothing
-   * can be placed before or after it, so none is claimed (the server counts
-   * no unread without one either).
-   */
+  /** The unread messages known for certain: those read from the server after the read marker, and the cached ones after it. */
   private knownFacts(channelId: string, state: ChannelRuntimeState, reader: Reader): Map<string, UnreadFact> {
     const facts = new Map<string, UnreadFact>();
     const marker = state.lastViewedMessageId;
@@ -247,10 +222,8 @@ export class ChatControllerUnreadPeople {
 }
 
 /**
- * The newest unread message of a DM whose read marker is not on this device:
- * unread messages are the newest ones, so it is the newest message held from
- * the other person, or failing one, just them as of the conversation's last
- * message.
+ * The newest unread message of a DM whose read marker is not on this device: unread messages are the
+ * newest ones, so it is the newest message held from the other person, or failing one, just them as of the conversation's last message.
  */
 function newestFrom(
   person: NonNullable<ChatChannel["dmUser"]>,
@@ -271,11 +244,7 @@ function directPerson(channel: ChatChannel | undefined): NonNullable<ChatChannel
   return channel?.kind === "direct" ? channel.dmUser ?? null : null;
 }
 
-/**
- * Every message after `after`, oldest first. The server answers a request
- * with the newest ones, so a long run reads back from the newest page to the
- * one that reaches `after`.
- */
+/** Every message after `after`, oldest first. */
 async function readAfter(channelId: string, after: string): Promise<ChatMessage[]> {
   const pages: ChatMessage[][] = [];
   let before: string | undefined;

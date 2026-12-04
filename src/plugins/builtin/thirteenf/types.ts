@@ -55,11 +55,7 @@ export interface ThirteenFHoldingRecord {
   votingAuthorityShared: number | null;
   votingAuthorityNone: number | null;
   putCall: string;
-  /**
-   * How the SEC's newest 13(f) securities list marks the CUSIP: added or
-   * deleted since the list before. An issuer's old CUSIP deleted and a new
-   * one added confirms its shares moved to the new one. Absent otherwise.
-   */
+  /** How the SEC's newest 13(f) securities list marks the CUSIP: added or deleted since the list before. */
   secListStatus?: "added" | "deleted";
 }
 
@@ -118,11 +114,7 @@ export interface FundDetailData {
   savedAt?: number;
   /** The parts still loading, while the fund fills in (loadFundDetail's `onProgress`); absent once whole. */
   loading?: ThirteenFDetailLoading;
-  /**
-   * The prior quarter is on file but its holdings did not load: the header
-   * says so rather than "No prior quarter". `retryAfterSeconds` when the
-   * service said how long to wait.
-   */
+  /** The prior quarter is on file but its holdings did not load: the header says so rather than "No prior quarter". */
   /** `signIn`: the read was refused for the signed-out limit, which signing in lifts. */
   comparisonFailed?: { retryAfterSeconds: number | null; signIn?: true };
 }
@@ -165,9 +157,8 @@ export interface ThirteenFFilerStatus {
 }
 
 /**
- * What a fund filed for the newest quarter past its deadline when no holdings
- * report for it is loaded: a 13F-NT (another manager reported the holdings), a
- * report EDGAR has that is not loaded yet, or nothing EDGAR shows.
+ * What a fund filed for the newest quarter past its deadline when no holdings report for it is loaded:
+ * a 13F-NT (another manager reported the holdings), a report EDGAR has that is not loaded yet, or nothing EDGAR shows.
  */
 export interface ThirteenFFilingGap {
   /** The quarter end, YYYY-MM-DD. */

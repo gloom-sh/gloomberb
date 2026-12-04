@@ -28,11 +28,7 @@ function hintChord(key: string): KeyChord | null {
   return chord;
 }
 
-/**
- * The footer action a key press names: an enabled hint, or an info segment that
- * advertises a shortcut. A typed character never reaches one while a field owns
- * the keyboard.
- */
+/** The footer action a key press names: an enabled hint, or an info segment that advertises a shortcut. */
 function resolvePaneFooterKey(
   footer: CombinedPaneFooter,
   event: KeyEventLike,
@@ -58,10 +54,8 @@ function resolvePaneFooterKey(
 }
 
 /**
- * Every footer hint is a key binding while its pane is focused, so a pane that
- * shows `[a]dd` does not also have to remember to bind `a`. Runs after the
- * pane's own handlers: a pane that binds the key itself keeps it, and this only
- * fills in the hints nobody handled.
+ * Every footer hint is a key binding while its pane is focused, so a pane that shows `[a]dd` does not
+ * also have to remember to bind `a`.
  */
 export function PaneFooterKeys({
   paneId,

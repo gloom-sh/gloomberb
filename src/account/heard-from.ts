@@ -1,14 +1,6 @@
 /**
- * "Where did you hear about Gloom?", asked once in the app right after an
- * account signs up (or in) on the first run's account step or in the sign-in
- * dialog. The account is marked due there; the question itself waits until
- * nothing else is on screen: setup has closed (so nothing is added inside the
- * first run) and no dialog is open. A sign-in on its way to a checkout never
- * marks it, so the question is never shown before or over one.
- *
- * The service decides whether the account is asked and settles it for good on
- * the first answer or skip. Every call here fails silently: an error, or a
- * service too old to know the question, just means it is not asked.
+ * "Where did you hear about Gloom?", asked once in the app right after an account signs up (or in) on
+ * the first run's account step or in the sign-in dialog.
  */
 import type { HeardFromAnswer, HeardFromState } from "../api-client/heard-from";
 import { createListenerSet } from "../utils/listeners";
@@ -39,9 +31,7 @@ export function takeHeardFromDue(accountId: string): boolean {
 
 export const subscribeHeardFromDue = listeners.subscribe;
 
-/**
- * What the person picked: an answer (with its note, if any), or null for Skip.
- */
+/** What the person picked: an answer (with its note, if any), or null for Skip. */
 export type HeardFromChoice = { answer: HeardFromAnswer; note?: string } | null;
 
 export interface HeardFromQuestionDeps {
@@ -49,25 +39,13 @@ export interface HeardFromQuestionDeps {
   reportShown(): Promise<void>;
   answer(answer: HeardFromAnswer, note?: string): Promise<void>;
   skip(): Promise<void>;
-  /**
-   * Shows the question and resolves with the choice. `shown` is called once it
-   * is on screen; `picked` the moment an answer with a follow-up is picked,
-   * so the answer is kept before the note is written.
-   */
+  /** Shows the question and resolves with the choice. */
   ask(shown: () => void, picked: (answer: HeardFromAnswer) => void): Promise<HeardFromChoice>;
 }
 
 export type HeardFromOutcome = "not-asked" | "answered" | "skipped";
 
-/**
- * Asks when the service says to, and keeps the answer. Never throws: a
- * failed read, an older service (its 404) or invalid data ask nothing, and a
- * failed write is only logged, as the question has already closed.
- *
- * An answer picked ahead of its note is sent at once. Closing the note then
- * keeps that answer (never a skip); a written note follows with the same
- * answer.
- */
+/** Asks when the service says to, and keeps the answer. */
 export async function runHeardFromQuestion(deps: HeardFromQuestionDeps): Promise<HeardFromOutcome> {
   let state: HeardFromState;
   try {

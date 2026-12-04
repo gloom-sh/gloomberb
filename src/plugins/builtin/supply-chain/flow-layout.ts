@@ -6,11 +6,7 @@ import { flowBands, flowGroups, type FlowBand, type FlowNode } from "./model";
 /** A node card or a related chip, in pane cells. */
 export interface PositionedNode extends FlowNode { x: number; y: number; width: number; height: number; role: SupplyRole | null }
 
-/**
- * One ribbon from a node's edge to the focus card's edge, in pane cells. The
- * thickness is in rows and is null for a relationship with no comparable
- * figure, which draws as a hairline.
- */
+/** One ribbon from a node's edge to the focus card's edge, in pane cells. */
 export interface FlowRibbon { id: string; band: "suppliers" | "customers"; x0: number; y0: number; x1: number; y1: number; thickness: number | null; role: SupplyRole }
 
 interface FlowRelatedRow { role: SupplyRole; y: number; chips: PositionedNode[]; total: number }

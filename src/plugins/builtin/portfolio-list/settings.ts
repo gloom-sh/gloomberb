@@ -16,10 +16,7 @@ export interface PortfolioPaneSettings {
   hideCash: boolean;
   /** Value a portfolio at the regular close rather than the latest print (`fn PF --close`). */
   valueAtClose: boolean;
-  /**
-   * P&L over a period instead of since cost (`fn PF --from`, `portfolio show
-   * --from`): from the close before this date. Empty for P&L since cost.
-   */
+  /** P&L over a period instead of since cost (`fn PF --from`, `portfolio show --from`): from the close before this date. */
   pnlFrom: string;
   /** The period's last day (`--to`); empty for the latest close. */
   pnlTo: string;
@@ -185,17 +182,14 @@ function resolveCollectionOptions(entries: CollectionEntry[]): PaneSettingOption
 /** Columns that read a portfolio's target weights. */
 const TARGET_COLUMN_IDS = new Set(["target_weight", "drift", "trade", "trade_value"]);
 /**
- * What a portfolio with targets shows when the pane's columns name none of
- * them: TRADE in units and TRADE VAL in money, where the cash line's trade
- * shows and the trades add up to nothing.
+ * What a portfolio with targets shows when the pane's columns name none of them: TRADE in units and
+ * TRADE VAL in money, where the cash line's trade shows and the trades add up to nothing.
  */
 const REBALANCE_COLUMN_IDS = ["weight", "target_weight", "drift", "trade", "trade_value"];
 
 /**
- * A portfolio with target weights shows WEIGHT, TGT WT, DRIFT, TRADE and
- * TRADE VAL right after TICKER, where a rebalance reads them first, unless
- * the pane's columns already pick target columns. A WEIGHT the columns place
- * keeps its place, with the others after it.
+ * A portfolio with target weights shows WEIGHT, TGT WT, DRIFT, TRADE and TRADE VAL right after TICKER,
+ * where a rebalance reads them first, unless the pane's columns already pick target columns.
  */
 function withTargetColumns(columnIds: string[]): string[] {
   if (columnIds.some((id) => TARGET_COLUMN_IDS.has(id))) return columnIds;
@@ -296,9 +290,8 @@ export function resolvePortfolioPaneCollectionId(
 }
 
 /**
- * A collection holding listings in another currency than its totals shows
- * CCY after LAST, so RY's 278.08 reads as Canadian dollars beside JNJ's US
- * ones, unless the pane's columns already place CCY.
+ * A collection holding listings in another currency than its totals shows CCY after LAST, so RY's
+ * 278.08 reads as Canadian dollars beside JNJ's US ones, unless the pane's columns already place CCY.
  */
 function withCurrencyColumn(columnIds: string[]): string[] {
   if (columnIds.includes("currency")) return columnIds;

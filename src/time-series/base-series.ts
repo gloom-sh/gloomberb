@@ -42,9 +42,7 @@ import type {
 import { instrumentLabel } from "./resolve-context";
 import { finiteDate } from "./chart-bounds";
 
-// A series that fails to load keeps its place with no observations. Dropping it
-// made a series the user had added disappear from the legend while it still sat
-// in the series editor, with nothing on screen to explain the difference.
+// A series that fails to load keeps its place with no observations.
 export function unloadableSeries(spec: ChartSeriesSpec, index: number, warning: string, listing?: TickerFinancials,
   contractUnit?: string | null): ResolvedSeries {
   const field = spec.source.kind === "security" ? getTimeSeriesField(spec.source.fieldId) : undefined;

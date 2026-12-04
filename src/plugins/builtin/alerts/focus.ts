@@ -13,10 +13,7 @@ export interface AlertFocus {
 let pending: AlertFocus | null = null;
 const listeners = createListenerSet();
 
-/**
- * ALRT should turn to this rule's tab and select its row: now when it is open, or when it next opens. A later
- * request replaces one not yet taken.
- */
+/** ALRT should turn to this rule's tab and select its row: now when it is open, or when it next opens. */
 export function requestAlertFocus(focus: AlertFocus): void {
   pending = focus;
   listeners.notify();
@@ -36,10 +33,8 @@ export function clearAlertFocus(): void {
 export const subscribeAlertFocus = listeners.subscribe;
 
 /**
- * Keeps a tab's selection on the right rule: the one a notification asked for, and the one already selected when
- * a rule is added above it (its next level), which would otherwise leave the selection on the row that took its
- * place, where `m` and `d` would act on another rule. A rule deleted since it fired leaves the selection where
- * it was, and a rule that only changes place (re-armed, gone off) leaves the selection on its row, as before.
+ * Keeps a tab's selection on the right rule: the one a notification asked for, and the one already
+ * selected when a rule is added above it (its next level), which would otherwise leave the selection on the row that took its place, where `m` and `d` would act on another rule.
  */
 export function useAlertRowSelection(tab: AlertFocusTab, ids: readonly string[], selected: number, select: (index: number) => void): void {
   const focus = useSyncExternalStore(subscribeAlertFocus, getAlertFocus, getAlertFocus);

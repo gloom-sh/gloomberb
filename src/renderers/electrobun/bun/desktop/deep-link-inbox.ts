@@ -14,11 +14,7 @@ function isGloomberbDeepLink(rawUrl: unknown): rawUrl is string {
   }
 }
 
-/**
- * What a log line may say about a link: a kind the app opens, never its path
- * or query. Any other host is only the scheme, since a host the app does not
- * know can be anything.
- */
+/** What a log line may say about a link: a kind the app opens, never its path or query. */
 function describeLink(url: string): string {
   const { hostname, pathname } = new URL(url);
   // gloomberb:ticker/AAPL names its kind in the path.

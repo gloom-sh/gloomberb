@@ -1,10 +1,4 @@
-/**
- * Help > Functions: every typed prefix the bar understands, as a table.
- *
- * The list is long and the job is scanning one column, so the prefix, its
- * argument and the description get their own columns. The prefix keeps its
- * badge, which is how the command bar draws it too.
- */
+/** Help > Functions: every typed prefix the bar understands, as a table. */
 import { useCallback, useMemo, useState } from "react";
 import {
   buildSectionedRows,
@@ -48,10 +42,7 @@ function isFunctionRow(row: FunctionsRow): row is { kind: "item"; key: string; i
 /** Below this the argument folds away and the description takes the room. */
 const ARGUMENT_COLUMN_MIN_TABLE_WIDTH = 64;
 
-/**
- * Entry badges are `[prefix]` or `[prefix, <arg>]`; the argument is the one
- * wrapped in angle brackets.
- */
+/** Entry badges are `[prefix]` or `[prefix, <arg>]`; the argument is the one wrapped in angle brackets. */
 function splitEntryBadges(badges: readonly string[]): { prefix: string[]; argument: string } {
   const argument = badges.find((badge) => badge.startsWith("<")) ?? "";
   return { prefix: badges.filter((badge) => badge !== argument), argument };

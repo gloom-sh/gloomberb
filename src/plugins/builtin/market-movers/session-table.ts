@@ -20,11 +20,8 @@ const VOLUME_LABEL: Record<CloudSessionMoversCategory, string> = {
 };
 
 /**
- * Pre-market and after hours: last, change from the reference close, session
- * volume, relative volume, float and the catalyst. Gaps add the gap and the
- * distance from VWAP. The name gives way first, then the columns a narrow pane
- * can do without (the day's volume, then the float, which stays while a
- * minimum float is set: `float`).
+ * Pre-market and after hours: last, change from the reference close, session volume, relative volume,
+ * float and the catalyst.
  */
 export function buildSessionMoverColumns(
   view: CloudSessionMoversCategory,
@@ -47,9 +44,7 @@ export function buildSessionMoverColumns(
     { id: "catalyst", label: "EVENT", width: 6, align: "left" },
   ];
   const optional: SessionMoverColumnId[] = [...(view === "gaps" ? ["volume" as const] : []), ...(options.float ? [] : ["floatShares" as const])];
-  // Measured the way the table draws it: a header widens its column, and a
-  // left-aligned column after a right-aligned one gets a lead gap. The name
-  // sits between left-aligned columns, so it adds only its width and a gutter.
+  // Measured the way the table draws it: a header widens its column, and a left-aligned column after a right-aligned one gets a lead gap.
   const nameRoom = () => width - getTableWidth(columns.filter((column) => column.id !== "name")) - 1;
   const minName = 12;
   for (const id of optional) {

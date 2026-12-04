@@ -4,12 +4,8 @@ import type { IvCloseBasis, IvMethod } from "./client";
 import { readingSource, type IvStatRow, type IvStatUnit, type RichCheap, type RichCheapDates } from "./model";
 
 /**
- * VCA's sign conventions, and what VIX is beside an at-the-money IV30, one
- * line each: under the table, in the shot and in the report's notes. The risk
- * reversal is the stored 25-delta call and put IVs at a 30-day constant
- * maturity, from the latest quote capture, signed as OVDV signs it; both
- * differences are decimal IV shown in points. Its line is there only while a
- * risk reversal column is.
+ * VCA's sign conventions, and what VIX is beside an at-the-money IV30, one line each: under the table,
+ * in the shot and in the report's notes.
  */
 export function vcaDefinitions({ skew }: { skew: boolean }): string[] {
   return [
@@ -22,14 +18,7 @@ export function vcaDefinitions({ skew }: { skew: boolean }): string[] {
 /** Words for implied volatility that are no function's code: `fn IVOL` names HIVG and OVDV, which list them as `suggestFor`. */
 export const IMPLIED_VOL_WORDS = ["IVOL", "IV", "OVOL", "IMPVOL", "IMPLIEDVOL"];
 
-/**
- * A skew column's header names its sign. The risk reversal is call minus put
- * wherever it is shown (OVDV, VCA, HIVG's rr25d), so positive means calls are
- * richer; HIVG's skew25d keeps the put-minus-call sign it was first exported
- * with, the negative of that. "rr25d call-put (pts)": the stem a script keys
- * on, the sign, and vol points in the unit's usual place, as in "IV30 (%)".
- * No comma, so a CSV header needs no quoting.
- */
+/** A skew column's header names its sign. */
 export const skewHeader = (stem: string, sign: string) => `${stem} ${sign} (pts)`;
 
 /** The underlying price a reading was taken at, to the cent. */
@@ -48,12 +37,7 @@ export function formatStat(value: number | null | undefined, unit: IvStatUnit): 
   if (value == null || !Number.isFinite(value)) return MISSING_VALUE;
   return unit === "vol" ? formatVol(value) : unit === "points" ? formatPoints(value) : value.toFixed(2);
 }
-/**
- * How a stored reading was taken. A quote capture is the option quote mids
- * from the minutes before the close, taken once a session and never updated:
- * it is not a live feed, so it is not called live. A close solved from quote
- * midpoints, where its prints were off the market, says so.
- */
+/** How a stored reading was taken. */
 export function statSource(row: Pick<IvStatRow, "method"> & { basis?: IvCloseBasis | null }): string {
   return row.method === "prices" ? "closes" : row.method ? readingSource(row.method, row.basis) : "";
 }

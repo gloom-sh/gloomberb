@@ -60,11 +60,7 @@ function sharedCurrency(values: ReadonlyArray<{ value: number | undefined; curre
   return first && present.every((entry) => entry.currency === first) ? first : undefined;
 }
 
-/**
- * The company's next dated catalyst on record (a regulatory decision, a court
- * date), for the opening block. Nothing while it loads, for a plan that does
- * not see the calendar, or when none is ahead; a failed read is the footer's.
- */
+/** The company's next dated catalyst on record (a regulatory decision, a court date), for the opening block. */
 function useNextCatalyst(symbol: string | null, enabled: boolean, today: string) {
   const { accessKey } = useResearchCloudSession();
   const loader = useCallback((force: boolean) => (

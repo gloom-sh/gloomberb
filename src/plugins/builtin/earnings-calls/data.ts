@@ -52,11 +52,7 @@ export interface EarningsCallsResult {
   errorStatus?: number;
   /** The server has just started looking for this company's calls. */
   pending?: boolean;
-  /**
-   * The symbol is not one the SEC knows, so there is nothing to look for. Never
-   * set for a listing abroad, which the server answers by its stored calls:
-   * C38U:SGX with none yet is a company whose calls are not yet available.
-   */
+  /** The symbol is not one the SEC knows, so there is nothing to look for. */
   unknownTicker?: boolean;
   /** The company's home line the calls are read from, when not the listing asked. */
   companyFrom?: CompanyFrom | null;
@@ -87,10 +83,7 @@ export function callStatusLabel(call: CloudEarningsCallPayload, now = Date.now()
 /** How long after its start a call not yet transcribed reads as started rather than queued. */
 const STARTED_FOR_MS = 3 * 60 * 60 * 1000;
 
-/**
- * What the IN column says: how far away a call still to come is, and for one
- * over, where its transcript is.
- */
+/** What the IN column says: how far away a call still to come is, and for one over, where its transcript is. */
 export function calendarAway(call: CloudEarningsCallPayload, now: number): string {
   if (isUpcomingCall(call, now)) return callCountdown(call, now);
   if (call.hasTranscript) return "transcribed";
@@ -114,11 +107,7 @@ const UPCOMING_CACHE_POLICY = {
   staleMs: 5 * 60 * 1000,
   expireMs: 24 * 60 * 60 * 1000,
 } as const;
-/**
- * The most calls one calendar asks for, the server's own cap. A peak week of
- * the reporting season holds about 600, so a week is never cut; a calendar
- * that gets this many says it may be (`truncated`).
- */
+/** The most calls one calendar asks for, the server's own cap. */
 export const UPCOMING_LIMIT = 1500;
 
 /** Every company's calls on New York days `from` to `to`, earliest first. */
@@ -179,9 +168,8 @@ function listKey(ticker: string | null, abroad: ListingAbroad | null, limit: num
 const listingCode = (symbol: string) => symbol.trim().toUpperCase().replace(/^0+(?=\d)/, "");
 
 /**
- * A call filed under the listing's own key (0016:HKEX) is the listing's,
- * whatever short name the exchange gives the company there: "SHK PPT" is Sun
- * Hung Kai Properties, "HKEX" Hong Kong Exchanges and Clearing.
+ * A call filed under the listing's own key (0016:HKEX) is the listing's, whatever short name the
+ * exchange gives the company there: "SHK PPT" is Sun Hung Kai Properties, "HKEX" Hong Kong Exchanges and Clearing.
  */
 function filedUnderListing(call: CloudEarningsCallPayload, abroad: ListingAbroad): boolean {
   const separator = call.ticker.lastIndexOf(":");
@@ -191,11 +179,8 @@ function filedUnderListing(call: CloudEarningsCallPayload, abroad: ListingAbroad
 }
 
 /**
- * A server that predates venue-aware lookups ignores the venue and lists the
- * calls of the US company with the same symbol: AI in Paris would show C3.ai.
- * Those calls are another company's, so they are dropped, and without the
- * listing's company they cannot be told apart. A call filed under the
- * listing's own key is never such a call.
+ * A server that predates venue-aware lookups ignores the venue and lists the calls of the US company
+ * with the same symbol: AI in Paris would show C3.ai.
  */
 function listingCalls(calls: CloudEarningsCallPayload[], abroad: ListingAbroad | null): CloudEarningsCallPayload[] {
   if (!abroad) return calls;
@@ -216,9 +201,7 @@ export async function loadEarningsCallsWithClient(
   const offset = listOffset(options?.offset);
   const key = listKey(normalizedTicker, abroad, limit, offset);
   const force = options?.force ?? false;
-  // Only the first page is worth keeping. A later page is an artefact of how
-  // far somebody scrolled, over a shelf that reorders as transcripts publish,
-  // so it is fetched live and never serves as the cached answer for the pane.
+  // Only the first page is worth keeping.
   const store = offset > 0 ? null : persistence;
   const sourceScope = (calls: CloudEarningsCallPayload[]) => ({
     sourceLimit: limit,
@@ -428,11 +411,7 @@ export function cachedUpcomingCalls(days: UpcomingDays): UpcomingCallsResult | n
   return cached ? upcomingFromCache(cached.value, cached.fetchedAt, cached.stale === true) : null;
 }
 
-/**
- * The server answers 202 with a pending marker when a call is known but not
- * transcribed yet, having just queued it. That is not a transcript and must
- * never be cached.
- */
+/** The server answers 202 with a pending marker when a call is known but not transcribed yet, having just queued it. */
 export function isPendingTranscript(
   value: CloudEarningsTranscriptPayload | { status?: string } | null,
 ): boolean {
@@ -516,11 +495,7 @@ export function loadTranscript(
   return loadTranscriptWithClient(apiClient, callId, options);
 }
 
-/**
- * A call's audio, held in memory only: its address is signed and expires, so
- * it is never written to the cache. One with a few minutes left, or a call
- * known to have none, is answered without asking again.
- */
+/** A call's audio, held in memory only: its address is signed and expires, so it is never written to the cache. */
 const heldAudio = new Map<string, { audio: CloudEarningsCallAudioPayload | null; until: number }>();
 const AUDIO_EXPIRY_MARGIN_MS = 5 * 60 * 1000;
 const NO_AUDIO_RECHECK_MS = 10 * 60 * 1000;

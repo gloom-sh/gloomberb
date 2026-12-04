@@ -39,11 +39,8 @@ export interface RippleRow {
 }
 
 /**
- * The listing a symbol names, as the calendar is asked for and matched on: a
- * US listing bare (`NVDA`, an over-the-counter one too), any other with its
- * venue (`2317:TWSE`, `0700:HKEX` however its code is padded). Null where no
- * listing can be told: no symbol, or a bare number with no venue, which could
- * be a code on any of several exchanges (2317 is on TWSE and on HKEX).
+ * The listing a symbol names, as the calendar is asked for and matched on: a US listing bare (`NVDA`,
+ * an over-the-counter one too), any other with its venue (`2317:TWSE`, `0700:HKEX` however its code is padded).
  */
 export function rippleListing(symbol: string | null | undefined, exchange?: string | null): string | null {
   if (!symbol?.trim()) return null;
@@ -249,11 +246,7 @@ export function hopLabel(hop: RippleHop) {
   return `${hop.pct}%${hop.scoped ? "*" : ""} of ${hop.owner}${hop.basis && hop.basis !== "revenue" ? ` ${hop.basis}` : ""}`;
 }
 
-/**
- * The two-hop companies that report in the window. A company whose report
- * the holding's own or a direct counterparty's listing already finds (its
- * other line) is one hop away, on the 1 hop tab.
- */
+/** The two-hop companies that report in the window. */
 export function projectSecondHop(chains: ReadonlyMap<string, SupplyChainPayload>, graphs: ReadonlyMap<string, GraphPayload>, reports: readonly EarningsCalendarReport[]): SecondHopRow[] {
   const next = nextReports(reports);
   const rows: SecondHopRow[] = [];

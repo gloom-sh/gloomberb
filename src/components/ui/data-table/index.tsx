@@ -248,13 +248,7 @@ function resolveTableIndex<T, C extends DataTableColumn>(
   return resolveRemoteRowIndex(input, props.items, (item, index) => props.getItemKey(item, index));
 }
 
-/**
- * Every row as a report reads it: the key, whether it is selected and each
- * column's text, the same text the cells draw. Captured with the semantic
- * snapshot, so a row scrolled out of the viewport still reaches the report.
- * A section header sits in the first column and a time cell carries the
- * instant behind its short text, as the capture of a drawn row reads them.
- */
+/** Every row as a report reads it: the key, whether it is selected and each column's text, the same text the cells draw. */
 function reportedRows<T, C extends DataTableColumn>(props: DataTableProps<T, C>) {
   const normalize = (text: string) => text.replace(/\s+/g, " ").trim();
   const first = props.columns[0];

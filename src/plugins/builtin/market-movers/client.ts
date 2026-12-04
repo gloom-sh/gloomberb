@@ -39,10 +39,7 @@ export interface MarketMoverTabResult extends MarketMoversResult {
 
 /** Rows a list shows. */
 const LIST_ROWS = 25;
-/**
- * Rows a Gainers or Losers list asks for. After the close it keeps only the
- * rows whose regular session moved its way, so it reads more than it shows.
- */
+/** Rows a Gainers or Losers list asks for. */
 export const MOVER_CANDIDATES = 50;
 
 export interface MarketMoverTabDependencies {

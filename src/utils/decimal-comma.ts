@@ -106,12 +106,7 @@ export function parsePastedNumber(value: unknown): PastedNumber {
   return Number.isFinite(number) ? { kind: "number", value: sign * number } : INVALID;
 }
 
-/**
- * What to tell someone whose number could be read two ways: both readings, and
- * what to type for each. `because` says why nothing around it tells them apart
- * ("KWD has 3 decimals"); `decimalAs` is how to type the decimal reading
- * where its plain dotted form would read two ways as well.
- */
+/** What to tell someone whose number could be read two ways: both readings, and what to type for each. */
 export function ambiguousNumberMessage(
   text: string,
   reading: { thousands: number; decimal: number },

@@ -8,11 +8,7 @@ export const TICKER_NEWS_TEMPLATE_ID = "ticker-news-pane";
 
 const NEWS_ITEM_LIMIT = 50;
 
-/**
- * The company news a ticker's News view lists. The overview's latest
- * headlines read the same feed, so the view they open is already loaded and
- * lists the stories they showed.
- */
+/** The company news a ticker's News view lists. */
 export function tickerNewsQuery(ticker: TickerRecord | null | undefined): NewsQuery | null {
   const instrument = instrumentFromTicker(ticker, ticker?.metadata.ticker ?? null);
   return instrument ? {
@@ -25,11 +21,7 @@ export function tickerNewsQuery(ticker: TickerRecord | null | undefined): NewsQu
   } : null;
 }
 
-/**
- * The News view's pane state for one symbol: the row its cursor is on and the
- * story it has open. A story opened from the overview is put there, so the
- * view shows it, and Back lands on its row.
- */
+/** The News view's pane state for one symbol: the row its cursor is on and the story it has open. */
 export function tickerNewsStateKeys(symbol: string): { selectedArticleId: string; openArticleId: string } {
   return { selectedArticleId: `selectedArticleId:${symbol}`, openArticleId: `openArticleId:${symbol}` };
 }

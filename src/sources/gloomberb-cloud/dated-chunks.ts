@@ -7,16 +7,14 @@ import { canonicalHistoryInterval } from "../history-retention";
 const DAY_MS = 86_400_000;
 
 /**
- * The most bars Gloom Cloud answers one dated request with: it cuts a longer
- * window to its newest bars, so daily bars from 1976 came back starting in
- * 2006, with nothing to say so but their count.
+ * The most bars Gloom Cloud answers one dated request with: it cuts a longer window to its newest
+ * bars, so daily bars from 1976 came back starting in 2006, with nothing to say so but their count.
  */
 const MAX_BARS_PER_REQUEST = 5_000;
 
 /**
- * Days of bars one older request covers whole, by bar size: twelve years of
- * days stay under MAX_BARS_PER_REQUEST for a coin, which trades every day,
- * and ninety years of weeks. Months fit in one request whatever the span.
+ * Days of bars one older request covers whole, by bar size: twelve years of days stay under
+ * MAX_BARS_PER_REQUEST for a coin, which trades every day, and ninety years of weeks.
  */
 const CHUNK_DAYS: Readonly<Record<string, number>> = { "1day": 12 * 365, "1week": 90 * 365 };
 
@@ -40,10 +38,8 @@ export function firstBarDate(result: PriceHistoryResult): Date | null {
 }
 
 /**
- * Where an answer for a window from `start` was cut by the service's bar
- * cap (`cap` bars, MAX_BARS_PER_REQUEST for a dated request): its first bar,
- * when it holds that many and starts after `start`. Null for an answer that
- * is the whole window, which then costs no other request.
+ * Where an answer for a window from `start` was cut by the service's bar cap (`cap` bars,
+ * MAX_BARS_PER_REQUEST for a dated request): its first bar, when it holds that many and starts after `start`.
  */
 export function cappedAnswerStart(result: PriceHistoryResult, start: Date, cap = MAX_BARS_PER_REQUEST): Date | null {
   const first = firstBarTime(result);
@@ -51,9 +47,8 @@ export function cappedAnswerStart(result: PriceHistoryResult, start: Date, cap =
 }
 
 /**
- * Whether an answer's bars begin at the start of the window asked
- * (`start`), so the listing's history may go further back than the window:
- * KO's monthly bars of ALL begin with ALL's first month, 1976-12.
+ * Whether an answer's bars begin at the start of the window asked (`start`), so the listing's history
+ * may go further back than the window: KO's monthly bars of ALL begin with ALL's first month, 1976-12.
  */
 export function reachesWindowStart(result: PriceHistoryResult, start: Date, interval: string): boolean {
   const slack = (AT_START_DAYS[canonicalHistoryInterval(interval) ?? ""] ?? 7) * DAY_MS;
@@ -82,17 +77,8 @@ function chunksBack(interval: string, from: number, to: number): Array<{ from: n
 }
 
 /**
- * `result` with the bars from `from` up to `to` beneath it, when an answer
- * said there are more (cappedAnswerStart, reachesWindowStart). They are read
- * in chunks a request holds whole, a few at once, newest first. Reading
- * stops where the bars begin: after a round whose oldest chunk comes back
- * empty, or below the source's coverage, or at a chunk that fails beneath
- * one whose bars begin well after its start (the service answers a window
- * wholly before a listing's first bar with a failure: KO's daily bars of
- * 1940 to 1952, its first being 1962-01-02). An empty chunk with bars older
- * than it is a suspension, read past. Any other chunk that fails leaves the
- * bars newer than it, with `truncatedBefore` naming the first day they are
- * whole from, so a cut is never silent.
+ * `result` with the bars from `from` up to `to` beneath it, when an answer said there are more
+ * (cappedAnswerStart, reachesWindowStart).
  */
 export async function withOlderBars(
   result: PriceHistoryResult,

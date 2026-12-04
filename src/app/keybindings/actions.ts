@@ -1,8 +1,4 @@
-/**
- * Every built-in action a key can be bound to, with the chords it ships with.
- * The ids are what `config.json` and the CLI use, so they read as actions, not
- * as the keys they happen to sit on today.
- */
+/** Every built-in action a key can be bound to, with the chords it ships with. */
 export type CoreKeybindingActionId =
   | "navigate-left"
   | "navigate-right"
@@ -124,9 +120,7 @@ export const KEYBINDING_ACTIONS: readonly KeybindingActionDef[] = [
     category: "Layouts",
     description: "Switch saved layouts by number.",
     defaults: ["CmdOrCtrl+Digit"],
-    // A terminal without the kitty protocol never sends Control with a digit
-    // (Ctrl+1 arrives as 1, Ctrl+3 as Esc), but it sends Alt+1. A browser
-    // keeps Alt+1 for its own tabs, and a Mac types ¡ with it.
+    // A terminal without the kitty protocol never sends Control with a digit (Ctrl+1 arrives as 1, Ctrl+3 as Esc), but it sends Alt+1.
     terminalDefaults: ["Alt+Digit"],
   },
   {
@@ -193,9 +187,7 @@ export const KEYBINDING_ACTIONS: readonly KeybindingActionDef[] = [
     id: "pane-next-tab",
     category: "Pane Management",
     description: "Show the next tab of the focused pane's stack.",
-    // Tab moves between panes and passes the tabs a stack hides; these step
-    // through them. Ctrl+PageDown is the tab key of browsers and editors and
-    // reaches most terminals; Ctrl+Tab, where the host can tell it from Tab.
+    // Tab moves between panes and passes the tabs a stack hides; these step through them.
     defaults: ["Ctrl+PageDown", "Ctrl+Tab"],
   },
   {
@@ -272,9 +264,7 @@ export const KEYBINDING_ACTIONS: readonly KeybindingActionDef[] = [
     id: "pane-ask",
     category: "Pane Management",
     description: "Ask Gloom about the focused pane, in a new conversation with the pane attached.",
-    // A for ask. Alt+A first, because it reaches most terminals, where
-    // Ctrl+Shift+A is often the terminal's own select all; the desktop app
-    // advertises the chord on its platform modifier.
+    // A for ask.
     defaults: ["Alt+A", "CmdOrCtrl+Shift+A"],
   },
   {

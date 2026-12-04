@@ -45,21 +45,14 @@ interface SignalsBase {
   asOf: string;
 }
 
-/**
- * "30 Sep holders not indexed yet (13Fs due 16 Nov); showing 30 Jun": why a
- * ticker's holders, or the crowding ranks, are of the quarter before the
- * newest one due. The filings are in: each fund's own 13F shows the newer
- * quarter (`fn 13F ARK`). What is missing is the index of holders by
- * security, which loads a quarter weeks after its deadline.
- */
+/** "30 Sep holders not indexed yet (13Fs due 16 Nov). */
 export function quarterFallbackText(data: Pick<SignalsBase, "period" | "fallbackFromPeriod"> | null | undefined): string | null {
   return quarterFallbackForms(data)?.[0] ?? null;
 }
 
 /**
- * The note and its shorter forms, longest first, for a footer row with less room: without the deadline, without
- * "holders" and "yet", then the quarter not in alone. Each is a whole statement, where a row cut the one note
- * wherever it ran out (`30 Sep holders not`).
+ * The note and its shorter forms, longest first, for a footer row with less room: without the
+ * deadline, without "holders" and "yet", then the quarter not in alone.
  */
 function quarterFallbackForms(data: Parameters<typeof quarterFallbackText>[0]): [string, ...string[]] | null {
   if (!data?.fallbackFromPeriod || data.fallbackFromPeriod <= data.period) return null;

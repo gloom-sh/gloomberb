@@ -1,11 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { DialogApi, DialogOptions, PromptContext } from "./dialog";
 
-/**
- * The dialog stack both hosts share: open, close, settle, and settle anything
- * left open when the host unmounts. Hosts own rendering and focus. Kept out of
- * the public `gloomberb/dialog` module on purpose.
- */
+/** The dialog stack both hosts share: open, close, settle, and settle anything left open when the host unmounts. */
 
 export type DialogKind = "alert" | "prompt";
 
@@ -49,12 +45,7 @@ const mountedStacks = new Set<MountedStack>();
 /** When each open dialog opened, across hosts. */
 const openedAt = new WeakMap<object, number>();
 
-/**
- * Whether a dialog is open now. Read from the stacks rather than from a
- * render, so a dialog that just closed itself (pane settings handing over to
- * the bar) already counts as closed. Anything that would open the command bar
- * checks this first: the bar would sit over the dialog without its keys.
- */
+/** Whether a dialog is open now. */
 export function isDialogOpen(): boolean {
   for (const stack of mountedStacks) {
     if (stack.dialogs.current.length > 0) return true;
@@ -62,10 +53,7 @@ export function isDialogOpen(): boolean {
   return false;
 }
 
-/**
- * Closes the dialog opened last, the one on top, as Esc would. False when no
- * dialog is open. For remote control, which has no Esc to press.
- */
+/** Closes the dialog opened last, the one on top, as Esc would. */
 export function dismissTopmostDialog(): boolean {
   let top: { stack: MountedStack; id: string; order: number } | null = null;
   for (const stack of mountedStacks) {

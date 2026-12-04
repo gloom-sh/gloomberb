@@ -51,9 +51,7 @@ export const FINANCIAL_SUB_TABS: FinancialSubTab[] = [
           { label: "R&D", key: "researchAndDevelopment", format: "compact", growthDirection: LOWER_IS_BETTER },
           { label: "SG&A", key: "sellingGeneralAndAdministration", format: "compact", growthDirection: LOWER_IS_BETTER },
           {
-            // Only the D&A presented as its own operating expense line; most
-            // companies carry the rest in cost of revenue. Total D&A is on the
-            // cash flow statement.
+            // Only the D&A presented as its own operating expense line; most companies carry the rest in cost of revenue.
             label: "D&A in OpEx",
             key: "depreciationAndAmortizationInIncomeStatement",
             format: "compact",

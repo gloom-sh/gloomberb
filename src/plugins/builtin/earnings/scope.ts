@@ -18,10 +18,7 @@ const INDUSTRIES = [
   { etf: "XOP", name: "Oil & gas exploration" },
 ] as const;
 
-/**
- * Which companies ERN lists: the market, the user's lists, or a fund's holdings. A list that is `deleted` is the one
- * PF opened the board on, gone since: it lists nothing rather than the market.
- */
+/** Which companies ERN lists: the market, the user's lists, or a fund's holdings. */
 export type EarningsScope =
   | { kind: "all" }
   | { kind: "mine" }

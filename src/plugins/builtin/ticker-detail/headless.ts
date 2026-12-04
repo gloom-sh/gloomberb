@@ -451,9 +451,7 @@ async function loadFinancialReport(symbol: string, options: HeadlessPaneOptionVa
     };
   }) ?? [];
   const asOf = newestPeriodEnd(dates);
-  // A figure read from the company's own filings carries where: the filing at its page, or a quarter's two years
-  // to date. JSON has it on the cell (`cells[].source`) and CSV in the row's export_notes; the text report leaves
-  // it out, its results line already naming the announcements.
+  // A figure read from the company's own filings carries where: the filing at its page, or a quarter's two years to date.
   const rowSources = new Map<string, string[]>();
   const sourceOf = (field: string | undefined, index: number) => {
     const statement = table?.statements[index];
@@ -609,11 +607,8 @@ function reportOlderStatements(ctx: HeadlessContext, symbol: string, period: "an
 }
 
 /**
- * Why a statements report has no rows, and what to read instead: a listing
- * with years but no quarters names its years, and says so of a company that
- * reports half-yearly (Qantas on ASX); one with quarters but no full year
- * reported (O8A:FWB2) names its quarters. Null when it has years and
- * quarters, whatever this table lacks.
+ * Why a statements report has no rows, and what to read instead: a listing with years but no quarters
+ * names its years, and says so of a company that reports half-yearly (Qantas on ASX); one with quarters but no full year reported (O8A:FWB2) names its quarters.
  */
 async function missingPeriodsError(
   ctx: HeadlessContext,
@@ -831,12 +826,7 @@ const historyPriceColumns = (volumeMissing: boolean, decimals?: number, pence?: 
   },
 }));
 
-/**
- * The columns of HP's rows. A day or longer bar is a date and an intraday one a
- * UTC time. The text table dates a month's bar as the month and marks a bar
- * whose period runs on (`2026-10 MTD`); the export keeps each bar's own date
- * and adds a `Partial` column when one is.
- */
+/** The columns of HP's rows. */
 function historyColumns(
   size: HistoryBarSize,
   partial: boolean,

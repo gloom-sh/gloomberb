@@ -1,9 +1,6 @@
 /**
- * What the free preview of a Pro function says in place of a bare "requires
- * Gloom Pro": what the free rows are, what Pro adds and when its history
- * starts. Each clause comes from the response; one the response cannot back
- * is left out rather than guessed. The line names Gloom Pro, so reports print
- * it as the lock it is (under "Pro") and a bot-safe check still calls it one.
+ * What the free preview of a Pro function says in place of a bare "requires Gloom Pro": what the free
+ * rows are, what Pro adds and when its history starts.
  */
 export interface FreePreviewNote {
   /** What the free rows are, after "Free shows": `3 of 6 KPI values`, `the 3 latest awards`. */

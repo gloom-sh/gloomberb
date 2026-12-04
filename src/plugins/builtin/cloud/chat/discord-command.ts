@@ -3,12 +3,7 @@ import { ApiRequestError } from "../../../../api-client/errors";
 import type { AppNotificationRequest } from "../../../../types/plugin";
 import type { DiscordComposerCommand } from "./composer-commands";
 
-/**
- * Where /discord sends someone to connect. The approval has to happen in a
- * browser that is signed in to gloom.sh as the same account, which a terminal
- * user's often is not, so the page handles the web sign-in and then starts the
- * Discord authorization itself.
- */
+/** Where /discord sends someone to connect. */
 const DISCORD_LINK_URL = "https://gloom.sh/discord/link";
 
 /** The Discord calls the composer's /discord command makes. */

@@ -17,9 +17,8 @@ import { requestChatPaneAction } from "./pane-requests";
 
 const CHAT_PANE_TEMPLATE_ID = "new-chat-pane";
 /**
- * Pane template value, for a template opened with no conversation: leave the
- * open Chat pane on the conversation it shows instead of switching it to the
- * one the bar would open.
+ * Pane template value, for a template opened with no conversation: leave the open Chat pane on the
+ * conversation it shows instead of switching it to the one the bar would open.
  */
 export const CHAT_KEEP_CONVERSATION_VALUE = "keepConversation";
 const CHAT_SEARCH_PROVIDER_ID = "chat:conversations";
@@ -60,9 +59,8 @@ function unreadLabel(count: number): string {
 }
 
 /**
- * One conversation as a command-bar row: a tag that tells channels from DMs,
- * the name the Chat pane shows, and the unread count on the right. `right` is
- * empty rather than unset so a command's shortcut never stands in for it.
+ * One conversation as a command-bar row: a tag that tells channels from DMs, the name the Chat pane
+ * shows, and the unread count on the right.
  */
 export function chatConversationRow(
   conversation: ChatConversation,

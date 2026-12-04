@@ -38,12 +38,7 @@ function readBoard(payload: JodiBoardPayload): Balances {
   return { oil: payload.oil, gas: payload.gas ?? null, stale: payload.stale === true, gaps: payload.gaps };
 }
 
-/**
- * JODI's latest crude and natural gas balances for the largest countries, each
- * country at its own latest reported month. Gloom Cloud reads JODI's files; a
- * route the server does not serve yet (404) or cannot read (503) is the
- * not-available message.
- */
+/** JODI's latest crude and natural gas balances for the largest countries, each country at its own latest reported month. */
 export async function fetchBalances(
   signal?: AbortSignal,
   client: Pick<typeof apiClient, "getCloudJodiBoard"> = apiClient,

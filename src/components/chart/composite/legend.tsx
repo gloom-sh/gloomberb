@@ -58,11 +58,7 @@ function axisPriceReference(scene: CompositeChartScene | null, series: ResolvedS
   return own;
 }
 
-/**
- * A dataset's values arrive days late, so the legend dates them. Idle, one
- * date leads the legend when it is every value's; otherwise, and under the
- * cursor for a value older than the cursor's date, each carries its own.
- */
+/** A dataset's values arrive days late, so the legend dates them. */
 function legendValueDates(
   series: readonly ResolvedSeries[],
   scene: CompositeChartScene | null,

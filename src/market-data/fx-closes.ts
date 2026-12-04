@@ -26,11 +26,7 @@ const FX_MAX_AGE_DAYS = 7;
 const isDay = (value: string) => /^\d{4}-\d{2}-\d{2}$/.test(value) && Number.isFinite(Date.parse(value))
   && new Date(value).toISOString().slice(0, 10) === value;
 
-/**
- * Completed daily closes of the pair as USD per unit, today's still-trading
- * bar left out. A malformed row, two different closes on one date, or more
- * rows than asked for rejects the whole history rather than a part of it.
- */
+/** Completed daily closes of the pair as USD per unit, today's still-trading bar left out. */
 export function dailyFxCloses(
   response: CloudMarketResponse<CloudPricePointPayload[]>,
   leg: FxLeg,
@@ -60,9 +56,8 @@ export function dailyFxCloses(
 }
 
 /**
- * The last completed close on or before `date` (YYYY-MM-DD), looking back at
- * most a week so a weekend or holiday finds the close before it but a gap in
- * the history is not bridged.
+ * The last completed close on or before `date` (YYYY-MM-DD), looking back at most a week so a weekend
+ * or holiday finds the close before it but a gap in the history is not bridged.
  */
 export function fxCloseOnOrBefore(fx: FxCloses, date: string): { date: string; rate: number } | null {
   const end = Date.parse(`${(date < fx.asOf ? date : fx.asOf)}T00:00:00Z`);

@@ -35,11 +35,7 @@ const CREDENTIAL_FIELD_NAMES = new Set([
   "token",
 ]);
 
-/**
- * The proxy receives the desktop session out of band. Keeping this separate
- * from DesktopPaneShotPayload prevents the token from entering the page,
- * semantic evidence, or JSON CLI output.
- */
+/** The proxy receives the desktop session out of band. */
 function isCredentialField(key: string): boolean {
   const normalized = key.replace(/[^a-z0-9]/gi, "").toLowerCase();
   return CREDENTIAL_FIELD_NAMES.has(normalized)
@@ -79,14 +75,7 @@ export function resolveDesktopShotApiProxy(
   };
 }
 
-/**
- * Data the page may request while it renders. The cloud API is only one of the
- * router's sources, so calling it directly from the page dropped whatever
- * another provider contributes: analyst rating price targets came back empty
- * and corporate actions vanished whenever the cloud leg failed. Quotes are
- * here for board panes that list symbols the payload was never built for.
- * These run on the Bun side through the same router `gloom fn` uses.
- */
+/** Data the page may request while it renders. */
 const SHOT_BRIDGE_MARKET_OPERATIONS = new Set([
   "getAnalystResearch",
   "getCorporateActions",

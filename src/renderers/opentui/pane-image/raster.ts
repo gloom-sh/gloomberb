@@ -80,10 +80,7 @@ function loadAtlas(): GlyphAtlas {
   return atlas;
 }
 
-/**
- * Up, right, down, left arm weights of U+2500 to U+257F: 0 none, 1 light,
- * 2 heavy, 3 double; `.` for arcs and diagonals, drawn on their own.
- */
+/** Up, right, down, left arm weights of U+2500 to U+257F: 0 none, 1 light, 2 heavy, 3 double. */
 const BOX_ARMS = "0101020210102020010102021010202001010202101020200110021001200220"
   + "0011001200210022110012002100220010011002200120021110121021101120"
   + "2120221012202220101110122011102120212012102220220111011202110212"

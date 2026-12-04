@@ -1,7 +1,6 @@
 /**
- * Why an update step failed, as a fixed phase and code rather than the error
- * text: the header says the reason in a few words, and error tracking gets
- * the same two values, which carry no path, URL or account name.
+ * Why an update step failed, as a fixed phase and code rather than the error text: the header says the
+ * reason in a few words, and error tracking gets the same two values, which carry no path, URL or account name.
  */
 
 /** The step that failed. `relaunch` is getting back into the app after an install. */
@@ -78,10 +77,7 @@ const OFFLINE_ERRNO = new Set([
 ]);
 const INTERRUPTED_ERRNO = new Set(["ECONNRESET", "EPIPE", "ECONNABORTED", "ConnectionClosed"]);
 
-/**
- * The code for an error a step threw, from its system error code first and its
- * message second. Only the code leaves the machine; the message stays local.
- */
+/** The code for an error a step threw, from its system error code first and its message second. */
 export function classifyUpdateError(error: unknown): UpdateFailureCode {
   const record = (error && typeof error === "object" ? error : {}) as { code?: unknown; name?: unknown; message?: unknown };
   const message = typeof record.message === "string" ? record.message : typeof error === "string" ? error : "";

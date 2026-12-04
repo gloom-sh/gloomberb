@@ -37,13 +37,7 @@ export interface CellInsets {
   left: number;
 }
 
-/**
- * The box an image draws over. After every frame the terminal shows, the
- * image is measured again from it and kept off every cell something else drew
- * on top of it, so it follows the layout, scrolling and clipping of that frame,
- * goes when the box leaves the screen, and never shows over a window, menu,
- * bar or toast that covers it.
- */
+/** The box an image draws over. */
 export interface NativeSurfaceAnchor {
   renderable: NativeSurfaceRenderableNode;
   /** Cells kept clear inside the box, as a border or padding does. */
@@ -146,9 +140,8 @@ export function insetCellRect(rect: CellRect, insets: CellInsets | undefined): C
 }
 
 /**
- * Where an anchored image is in the frame just drawn: its box (or the part of
- * it the region names) and the cells of it its ancestors leave on screen, none
- * once the box is hidden, destroyed or out of the tree.
+ * Where an anchored image is in the frame just drawn: its box (or the part of it the region names) and
+ * the cells of it its ancestors leave on screen, none once the box is hidden, destroyed or out of the tree.
  */
 function measureNativeSurfaceAnchor(
   anchor: NativeSurfaceAnchor,
@@ -178,15 +171,7 @@ function parentOf(node: unknown): unknown {
   return node && typeof node === "object" ? (node as ParentedNode)?.parent ?? null : null;
 }
 
-/**
- * Whether a renderable the frame drew on top of an anchored image covers it.
- * The image's own pane draws over its charts on purpose (legends, toolbars,
- * axis labels): only its explicit local occluders cut those. Anything else
- * covers the image where it or a box it sits in fills its cells, up to the
- * first box the image also sits in: a window, a menu, a bar, a toast. A
- * see-through layer (a click catcher) does not, and text without a background
- * draws over the image anyway.
- */
+/** Whether a renderable the frame drew on top of an anchored image covers it. */
 function createCoverTest(
   anchor: NativeSurfaceRenderableNode,
   paints: (renderable: unknown) => boolean,
@@ -370,9 +355,8 @@ export class NativeSurfaceManager {
   }
 
   /**
-   * Every image as it shows now, with the cells left visible once the panes,
-   * menus and dialogs over it are cut away: what a picture of the screen
-   * draws back over the blank cells kitty images leave in the frame.
+   * Every image as it shows now, with the cells left visible once the panes, menus and dialogs over it
+   * are cut away: what a picture of the screen draws back over the blank cells kitty images leave in the frame.
    */
   visibleImages(): Array<{ rect: CellRect; fragments: CellRect[]; bitmap: NativeChartBitmap }> {
     const occluders = this.resolvedOccluders();

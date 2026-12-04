@@ -5,10 +5,8 @@ import { resolveTickerActivation } from "../layout/ticker-navigation";
 import { usePluginAppActions, usePluginTickerActions } from "../plugins/runtime";
 
 /**
- * Shared Enter routing for panes that publish a cursor symbol: reuse the Ticker Research pane
- * already bound to this one, or a pinned one the layout has, instead of stacking another pane on
- * top of it (`resolveTickerActivation`). A pane of saved rows passes the row's venue as `exchange`,
- * so the row opens the listing it shows (`PinTickerOptions.exchange`).
+ * Shared Enter routing for panes that publish a cursor symbol: reuse the Ticker Research pane already
+ * bound to this one, or a pinned one the layout has, instead of stacking another pane on top of it (`resolveTickerActivation`).
  */
 export function useTickerSourceActivate(): (
   symbol: string,

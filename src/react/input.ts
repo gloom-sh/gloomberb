@@ -18,11 +18,7 @@ export interface KeyEventLike {
   meta: boolean;
   super?: boolean;
   targetEditable?: boolean;
-  /**
-   * The platform sent this press because the key is held down (DOM `repeat`,
-   * the kitty protocol's repeat event). Absent where the host cannot tell,
-   * such as a terminal that does not report event types.
-   */
+  /** The platform sent this press because the key is held down (DOM `repeat`, the kitty protocol's repeat event). */
   readonly repeat?: boolean;
   readonly defaultPrevented?: boolean;
   readonly propagationStopped?: boolean;
@@ -32,19 +28,11 @@ export interface KeyEventLike {
 
 export interface ShortcutOptions {
   enabled?: boolean;
-  /**
-   * Groups related handlers into one interaction surface. Within each phase,
-   * newer enabled scopes receive events before older scopes and unscoped
-   * handlers. Once a scoped handler prevents the default action, only that
-   * scope receives the rest of the dispatch.
-   */
+  /** Groups related handlers into one interaction surface. */
   scope?: string;
   /**
-   * `capture` is for a modal surface that owns every key while it is open (a
-   * menu, window mode): it runs before everything, whatever mounted later.
-   * `before`, `normal` and `after` are the usual order. `idle` runs last and
-   * only for a key nothing else used, for fallbacks such as the pane menu
-   * key or arming double Esc.
+   * `capture` is for a modal surface that owns every key while it is open (a menu, window mode): it runs
+   * before everything, whatever mounted later.
    */
   phase?: "capture" | "before" | "normal" | "after" | "idle";
   allowEditable?: boolean;
@@ -64,11 +52,7 @@ interface ShortcutEntry extends ShortcutRegistration {
 
 export interface ShortcutRegistry {
   register(registration: ShortcutRegistration): () => void;
-  /**
-   * Runs `listener` for every key, before any handler is picked for it. State
-   * it sets has rendered by the time the handlers run (when the host can
-   * flush), so they read it instead of what the last frame held.
-   */
+  /** Runs `listener` for every key, before any handler is picked for it. */
   beforeDispatch(listener: (event: KeyEventLike) => void): () => void;
   dispatch(event: KeyEventLike): void;
 }
@@ -161,10 +145,7 @@ export function createShortcutRegistry({ flushSync }: ShortcutRegistryOptions = 
     },
   };
 
-  // A held key repeats its press. Only the keys meant to repeat (key-repeat.ts)
-  // reach the handlers again; the rest already ran when the key went down.
-  // `lastPress` is that press: a repeat of a key the app claimed stays claimed,
-  // or the webview would act on it itself (a beep on macOS).
+  // A held key repeats its press.
   let lastPress: { signature: string; claimed: boolean } | null = null;
   return {
     ...registry,
@@ -257,9 +238,8 @@ export function useShortcut(
 }
 
 /**
- * Runs before every key reaches any shortcut handler, whatever its phase or
- * scope, for state the handlers read: set it here and it has rendered by the
- * time they run. Not for acting on the key.
+ * Runs before every key reaches any shortcut handler, whatever its phase or scope, for state the
+ * handlers read: set it here and it has rendered by the time they run.
  */
 export function useBeforeShortcut(listener: (event: KeyEventLike) => void): void {
   useInputHost().useBeforeShortcut(listener);

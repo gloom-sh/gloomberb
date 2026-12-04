@@ -44,10 +44,8 @@ export const RETURN_INTERVAL_VALUES: Array<{ value: ManualChartResolution; alias
 ];
 
 /**
- * The bar size RETURN takes when none is chosen, growing with the range so a
- * year reads a row a day rather than 1,700 hourly ones: hourly to a week,
- * then the bars a price history of the range uses (daily to 1Y, weekly for
- * 5Y, monthly for ALL), and a window's (priceWindowInterval) for `--from`.
+ * The bar size RETURN takes when none is chosen, growing with the range so a year reads a row a day
+ * rather than 1,700 hourly ones: hourly to a week, then the bars a price history of the range uses (daily to 1Y, weekly for 5Y, monthly for ALL), and a window's (priceWindowInterval) for `--from`.
  */
 export function defaultReturnInterval(range: ReturnRange, window?: PriceWindow | null, continuous = false): ManualChartResolution {
   if (window) return priceWindowInterval(window);
@@ -82,22 +80,16 @@ function venueDay(time: number, venue: string | undefined): string {
 }
 
 /**
- * The calendar date a 1W to 5Y window ending at `end` is measured from, the
- * close on or before which is the base of its returns (periodBaseDay), as CMP
- * and every period return measure it: 1M ending Wed 21 Oct is from Mon 21
- * Sep's close. Null for 6H, 1D and 5D, which are spans of time, and ALL.
+ * The calendar date a 1W to 5Y window ending at `end` is measured from, the close on or before which
+ * is the base of its returns (periodBaseDay), as CMP and every period return measure it: 1M ending Wed 21 Oct is from Mon 21 Sep's close.
  */
 function returnBaseDay(range: ReturnRange, end: number, venue?: string): string | null {
   return isReturnPeriod(range) ? periodBaseDay(venueDay(end, venue), range) : null;
 }
 
 /**
- * Where the rows after a base day start, exclusive: past the base day's
- * session close for intraday bars, and before the first bar whose close is
- * from after it for daily (stamped by their date at midnight UTC), weekly
- * and monthly ones (stamped by their period's first day, barCloseDay). For
- * daily and longer bars this is what a request reaches back from; the rows
- * start where returnRowsFrom finds the base among the loaded bars.
+ * Where the rows after a base day start, exclusive: past the base day's session close for intraday
+ * bars, and before the first bar whose close is from after it for daily (stamped by their date at midnight UTC), weekly and monthly ones (stamped by their period's first day, barCloseDay).
  */
 function afterBaseDay(baseDay: string, resolution: ManualChartResolution, venue: string | undefined): number {
   const nextDay = Date.parse(`${baseDay}T00:00:00Z`) + DAY_MS;

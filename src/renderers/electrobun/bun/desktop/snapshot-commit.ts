@@ -29,12 +29,7 @@ export interface DesktopSnapshotCommitOptions {
   reconcileWindows?: boolean;
 }
 
-/**
- * Makes a state change the backend's, saves its config and shows it in every
- * window. The windows follow even when the save fails: the backend holds the
- * change already, and a window left on the old state would send it back. The
- * failed save rejects after that.
- */
+/** Makes a state change the backend's, saves its config and shows it in every window. */
 export async function commitDesktopSnapshot(
   host: DesktopSnapshotCommitHost,
   snapshot: DesktopSharedStateSnapshot,
@@ -60,11 +55,7 @@ export async function commitDesktopSnapshot(
   return host.currentSnapshot();
 }
 
-/**
- * A change no request waits on: a window or popped-out pane closed, a pane
- * docked or moved by dragging. A failure is logged, and the main window says
- * the change was not saved.
- */
+/** A change no request waits on: a window or popped-out pane closed, a pane docked or moved by dragging. */
 export function commitDesktopSnapshotInBackground(
   host: DesktopSnapshotCommitHost,
   snapshot: DesktopSharedStateSnapshot,

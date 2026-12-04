@@ -4,18 +4,7 @@ import type { HeadlessPaneEntry } from "../../../types/headless";
 import { formatHedgePrice } from "./hedge";
 import { amountUnit, UNKNOWN_CURRENCY, type ScenarioPosition } from "./model";
 
-/**
- * A collar (docs/research-data.md#collar): one long put and one short call on
- * the same expiry, with the shares they cover. Per share, for the position as
- * entered:
- *
- * - net premium = call price - put price; positive is a net credit, negative a net debit
- * - floor = put strike + net premium: the least the shares are worth at expiry, net of the options
- * - cap = call strike + net premium: the most they are worth
- *
- * The floor and cap hold when the shares match the contracts (contracts x
- * multiplier); without shares the options alone have neither.
- */
+/** A collar (docs/research-data.md#collar): one long put and one short call on the same expiry, with the shares they cover. */
 export interface Collar {
   currency: string;
   /** Expiry calendar date, YYYY-MM-DD. */

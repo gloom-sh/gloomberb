@@ -4,11 +4,7 @@ import { debugLog } from "../../../../utils/debug-log";
 
 const threadLog = debugLog.createLogger("native-call-thread");
 
-/**
- * Electrobun's native library, where its SDK opens it for this process: the
- * working folder, else beside the running Bun. Another thread opens the same
- * one, already loaded.
- */
+/** Electrobun's native library, where its SDK opens it for this process: the working folder, else beside the running Bun. */
 export function nativeWrapperLibraryPath(): string {
   const name = `libNativeWrapper.${process.platform === "win32" ? "dll" : process.platform === "darwin" ? "dylib" : "so"}`;
   const candidates = [join(process.cwd(), name), join(dirname(process.argv0 || process.execPath), name), join(dirname(process.execPath), name)];

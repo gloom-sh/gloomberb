@@ -58,11 +58,8 @@ export interface FeedDataTableTimeColumn {
   width: number;
   format: (timestamp: Date | string) => string;
   /**
-   * Each item's `timestamp` is an instant, to the minute or finer, so the
-   * feed follows the tab's pinned crosshair: it selects the newest item out
-   * by the pinned moment and mutes the later ones. The default column (how
-   * long ago) is one. Leave it unset for a day, such as a filing date: a day
-   * cannot say whether it came before a moment in it.
+   * Each item's `timestamp` is an instant, to the minute or finer, so the feed follows the tab's pinned
+   * crosshair: it selects the newest item out by the pinned moment and mutes the later ones.
    */
   instant?: boolean;
 }
@@ -113,15 +110,7 @@ interface KeptSelection {
   lost: boolean;
 }
 
-/**
- * Where the selection is once the items or the owner's index change. The
- * owner moving the index moves it. In a feed that streams (`streams`), items
- * coming in above it, or going out, leave it on the same item, though its
- * index moves; when its item goes out, it takes the row now in its place, and
- * says the item was `lost`, so a pin can pick the row at the pin instead. A
- * feed that does not stream (filings by day) keeps the owner's index as it
- * is, so an owner that sends a filtered list back to its top gets the top.
- */
+/** Where the selection is once the items or the owner's index change. */
 function keepSelection(kept: KeptSelection, items: readonly FeedDataTableItem[], index: number, streams: boolean): KeptSelection {
   const id = items[index]?.id ?? null;
   if (!streams || index !== kept.index || kept.id === null) {
@@ -219,10 +208,7 @@ export function FeedDataTableStackView({
   const sortedRows = useMemo(() => {
     return sortIndexedStackRows(items, sortPreference, compareRows);
   }, [items, sortPreference]);
-  // The owner keeps an index; a feed of instants, which streams and follows
-  // the tab's pin, keeps the item at it. It moves the owner's index along with
-  // the item (below), and the row drawn selected is the item's from the first
-  // frame.
+  // The owner keeps an index; a feed of instants, which streams and follows the tab's pin, keeps the item at it.
   const streams = timeColumn ? timeColumn.instant === true : true;
   const [keptState, setKept] = useState<KeptSelection>(() => ({ index: selectedIdx, id: items[selectedIdx]?.id ?? null, lost: false }));
   let kept = keptState;

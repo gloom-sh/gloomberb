@@ -64,10 +64,8 @@ async function loadFloats(
 }
 
 /**
- * A ticker's settlements, each with its percent of float (withPercentFloat):
- * the newest on the current float, as SIW reads it, the rest on the float of
- * their own day; with `pointInTime`, every one on its own day's. A snapshot
- * that fails leaves the settlements as they are.
+ * A ticker's settlements, each with its percent of float (withPercentFloat): the newest on the current
+ * float, as SIW reads it, the rest on the float of their own day; with `pointInTime`, every one on its own day's.
  */
 export async function loadShortInterestWithFloat(
   symbol: string,
@@ -82,12 +80,7 @@ export async function loadShortInterestWithFloat(
   return { ...result, records: snapshot ? withPercentFloat(result.records, snapshot, { pointInTime }) : result.records };
 }
 
-/**
- * Every name's settlements, float and daily closes. The floats, with the
- * statistics' short % of float and its settlement, come in one batched
- * snapshot; settlements and closes are per symbol, six at a time. A name
- * whose closes fail keeps its short interest without a price move.
- */
+/** Every name's settlements, float and daily closes. */
 export async function loadShortWatch(
   symbols: readonly string[],
   options: { signal?: AbortSignal; forceRefresh?: boolean } = {},

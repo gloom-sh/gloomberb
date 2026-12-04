@@ -29,19 +29,7 @@ interface RegistryContributionsOptions {
   wrapBrokerAdapter?: (broker: BrokerAdapter, pluginId: string) => BrokerAdapter;
 }
 
-/**
- * A copy of a pane or tab whose `component` is wrapped when first read, not
- * when registered. Built-in panes declare `get component()` so their module
- * loads on first use; spreading the definition here would run every getter at
- * startup and load all of them. The wrapped component is kept, so a pane keeps
- * one component identity across renders. A plugin that passes a plain
- * `component` takes the same path.
- *
- * A module that fails to load used to fail the registration. The read now
- * happens while a pane is drawn, outside its error card, so the failure is
- * handed back as a component that throws: the card shows it, and Reload tries
- * the load again.
- */
+/** A copy of a pane or tab whose `component` is wrapped when first read, not when registered. */
 function withLazyComponent<T extends { component: (props: never) => ReactNode }>(
   definition: T,
   wrap: (component: T["component"]) => T["component"],
@@ -67,11 +55,7 @@ function withLazyComponent<T extends { component: (props: never) => ReactNode }>
   }) as T;
 }
 
-/**
- * The id a contribution is stored under, or an error a plugin author can act on.
- * A contribution without one would be filed under the key `undefined`, and every
- * list that reads ids as strings would then fail for as long as the plugin loaded.
- */
+/** The id a contribution is stored under, or an error a plugin author can act on. */
 export function requireContributionId(pluginId: string, kind: string, definition: unknown): string {
   const fields = (definition ?? {}) as { id?: unknown; label?: unknown; name?: unknown };
   if (typeof fields.id === "string" && fields.id !== "") return fields.id;

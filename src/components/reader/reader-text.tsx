@@ -9,10 +9,8 @@ import { splitFigures } from "../ui/prose";
 import type { ArticleBlock } from "./article-text";
 
 /**
- * The reader's text: a paragraph, heading, list or table set at the reader's
- * measure in the terminal and in the reader's type on the desktop and the
- * web, where the browser wraps it. Shared by the article reader and the
- * detail reader of list panes.
+ * The reader's text: a paragraph, heading, list or table set at the reader's measure in the terminal
+ * and in the reader's type on the desktop and the web, where the browser wraps it.
  */
 
 /**

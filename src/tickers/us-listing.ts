@@ -12,12 +12,7 @@ export interface UsListing {
   name: string;
 }
 
-/**
- * A company's own listing on a US exchange, found by its name: Sanofi's SNY,
- * Toyota's TM. Funds and contracts that carry its name are not its listing.
- * With `otc`, a line over the counter counts when the company has none on an
- * exchange. Null when search knows no such US line of the company.
- */
+/** A company's own listing on a US exchange, found by its name: Sanofi's SNY, Toyota's TM. */
 export async function findUsListingOfCompany(
   dataProvider: Pick<DataProvider, "search">,
   company: string | null | undefined,

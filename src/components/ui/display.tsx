@@ -95,17 +95,14 @@ export interface ClippedTextProps {
   wrap?: boolean;
   /**
    * The end of `text` a cut keeps whole, as a table cell's `keepEnd` does: what tells it apart from its
-   * neighbours ("Customer 1", "Customer A"). The cut shortens what comes before it, in the terminal by its
-   * count of cells and on the desktop and the web by CSS.
+   * neighbours ("Customer 1", "Customer A").
    */
   keepEnd?: string | null;
 }
 
 /**
- * One line of text cut where its room ends: in the terminal at `width` cells,
- * on the desktop and the web by CSS at its box's edge, or wrapped there with
- * `wrap`. Its box (or its row, with the siblings that keep their room) has to
- * bound it there.
+ * One line of text cut where its room ends: in the terminal at `width` cells, on the desktop and the
+ * web by CSS at its box's edge, or wrapped there with `wrap`.
  */
 export function ClippedText({ text, width, fg, attributes, flex = "0 1 auto", lead = "", cut = truncateToDisplayWidth, wrap = false, keepEnd = null }: ClippedTextProps) {
   const { nativePaneChrome } = useUiCapabilities();

@@ -8,12 +8,8 @@ import { useRemoteUiNode, useRemoteUiScope } from "../../remote/semantic-tree";
 import { useScopedButtonAction } from "./action-scope";
 
 /**
- * `ghost` is the quiet button in a row of buttons: it keeps the border so it
- * still reads as a control next to a primary one. `plain` is text that happens
- * to be clickable: no border, no fill. Anything shaped like a row, a table
- * cell, a status bar chip or a link is `plain` — a box drawn around it reads as
- * a control nested in the surface instead of part of it. Use `quiet` for text
- * actions that also need a filled selection/focus state without a frame.
+ * `ghost` is the quiet button in a row of buttons: it keeps the border so it still reads as a control
+ * next to a primary one.
  */
 export type ButtonVariant = "primary" | "secondary" | "ghost" | "danger" | "plain" | "quiet";
 
@@ -28,22 +24,12 @@ export interface ButtonProps {
   /** Semantic fill for a primary action, retained while keyboard focused. */
   tone?: "positive" | "negative" | "neutral" | "warning";
   disabled?: boolean;
-  /**
-   * The action it started is still running (a retry waiting for its answer).
-   * It reads as disabled and ignores presses, but keeps its key, so it does not
-   * change size and the key does not fall through to something else.
-   */
+  /** The action it started is still running (a retry waiting for its answer). */
   pending?: boolean;
   /** What it says while pending, such as "Retrying...". Without it the label stays. */
   pendingLabel?: string;
   active?: boolean;
-  /**
-   * One of a row of buttons that offers a choice, and whether it is the one
-   * chosen. The terminal writes the chosen one between brackets and every
-   * other one between blanks, so the row says which in its words, not only
-   * its fill, and keeps its width when the choice moves; the desktop says it
-   * to assistive technology. Leave it out on a button that is not a choice.
-   */
+  /** One of a row of buttons that offers a choice, and whether it is the one chosen. */
   selected?: boolean;
   shortcut?: string;
   /**
@@ -56,20 +42,15 @@ export interface ButtonProps {
   width?: number;
   height?: number | string;
   compact?: boolean;
-  /**
-   * Drop the control inset so the label starts flush with the plain text
-   * around it. For `plain` buttons that stand in for a row or a line of copy,
-   * where a few pixels of button padding would break the column they sit in.
-   */
+  /** Drop the control inset so the label starts flush with the plain text around it. */
   flush?: boolean;
   /** Keep an action inside a row from also activating that row. */
   stopPropagation?: boolean;
 }
 
 /**
- * The colour of a button's key: its label's on a filled button, whose fill the
- * page's dim text does not read on (Alt+Enter on Connect was 2.07:1 in
- * colorblind-light), and the quieter dim or muted text beside an unfilled one.
+ * The colour of a button's key: its label's on a filled button, whose fill the page's dim text does
+ * not read on (Alt+Enter on Connect was 2.07:1 in colorblind-light), and the quieter dim or muted text beside an unfilled one.
  */
 function buttonShortcutColor(palette: { bg?: string; fg: string }, inert: boolean, colors: ThemeColors): string {
   const filled = palette.bg !== undefined && palette.bg !== colors.bg && palette.bg !== colors.panel;
@@ -82,13 +63,7 @@ function isFilledVariant(variant: ButtonVariant): boolean {
   return variant === "primary" || variant === "danger";
 }
 
-/**
- * A terminal button's colours. Focus (`active`) fills a secondary or ghost
- * button with the selection; a filled one keeps its fill, which is already
- * stronger than the selection, and marks focus on its label instead
- * (`buttonLabelAttributes`), so a focused primary never reads weaker than an
- * unfocused one.
- */
+/** A terminal button's colours. */
 function resolveButtonColors(variant: ButtonVariant, active: boolean, disabled: boolean, colors: ThemeColors, tone?: ButtonProps["tone"]): { bg?: string; fg: string } {
   if (variant === "quiet") return { bg: active ? colors.selected : undefined, fg: disabled ? colors.textMuted : active ? colors.textBright : colors.textDim };
   if (variant === "plain") {
@@ -115,11 +90,7 @@ function resolveButtonColors(variant: ButtonVariant, active: boolean, disabled: 
   }
 }
 
-/**
- * A terminal button's text: its label, between blanks unless compact. One of a
- * row of choices (`selected` set) always has the two cells, the chosen one's
- * as brackets.
- */
+/** A terminal button's text: its label, between blanks unless compact. */
 function terminalButtonText(label: string, compact: boolean, selected: boolean | undefined): string {
   if (selected) return `[${label}]`;
   return compact && selected === undefined ? label : ` ${label} `;

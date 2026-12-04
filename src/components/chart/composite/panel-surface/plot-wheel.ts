@@ -5,11 +5,7 @@ import { isVerticalWheelDirection, type PendingWheel } from "../panel-gestures";
 import type { CompositePanelSurfaceProps } from "./props";
 import { webFrame } from "./pointer";
 
-/**
- * The wheel over the plot pans it, and with Ctrl zooms it around the pointer.
- * Trackpads fire wheel events faster than the plot can paint, so one frame
- * absorbs every event that arrived since the last one.
- */
+/** The wheel over the plot pans it, and with Ctrl zooms it around the pointer. */
 export function usePlotWheel({
   frame,
   viewport,

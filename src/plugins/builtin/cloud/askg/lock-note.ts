@@ -5,12 +5,8 @@ import { logFailure } from "../../../../utils/log-failure";
 export const ASKG_QUESTION_FUNCTIONS = 3;
 
 /**
- * What `fn ASKG` prints behind the sign-in wall, where commands are at hand:
- * what unlocks Ask Gloom and how, the plugin that runs AI on the reader's own
- * provider key instead (`AI` and `AGENT`), and what answers without AI: the
- * functions the catalog finds for the question asked ("what did the DAX do
- * yesterday" finds WEI and CMP), else the command that finds them. The
- * pane's own wall gives the same routes in the app's terms (`askgWallHint`).
+ * What `fn ASKG` prints behind the sign-in wall, where commands are at hand: what unlocks Ask Gloom
+ * and how, the plugin that runs AI on the reader's own provider key instead (`AI` and `AGENT`), and what answers without AI: the functions the catalog finds for the question asked ("what did the DAX do yesterday" finds WEI and CMP), else the command that finds them.
  */
 export async function askgLockNote({ verifyEmail, argument, functionsFor }: PaneLock): Promise<string> {
   const account = verifyEmail

@@ -7,10 +7,8 @@ import { readResearchRule } from "../alerts/research-rules";
 import { boardKey, boardRowOf, type BoardReport } from "./board-model";
 
 /**
- * ERN on one of the person's portfolios or watchlists sets a results-out
- * earnings alert on each of its names with a report to come, in one go: what
- * the confirm says before anything is saved, and what the toast says after.
- * Each rule is Add Event Alert's own, saved through its checks.
+ * ERN on one of the person's portfolios or watchlists sets a results-out earnings alert on each of its
+ * names with a report to come, in one go: what the confirm says before anything is saved, and what the toast says after.
  */
 
 /** A name of the list with a report to come on the board, and the US listing an earnings alert on it follows. */
@@ -35,12 +33,8 @@ export interface ListAlertPlan {
 const NAMES_SHOWN = 6;
 
 /**
- * The listing an earnings alert on a saved row follows, read as every alert
- * reads the row (its key with its venue), with the exchange Add Event Alert
- * takes for it: a US venue as its form names it (AAPL on NASDAQ, TCEHY over the
- * counter on OTC), US for a bare symbol, which Add Event Alert then reads as
- * any alert does, or null for a line abroad, which it refuses (BHP on ASX, SAP
- * on XETRA, a vendor's 9988.HK).
+ * The listing an earnings alert on a saved row follows, read as every alert reads the row (its key
+ * with its venue), with the exchange Add Event Alert takes for it: a US venue as its form names it (AAPL on NASDAQ, TCEHY over the counter on OTC), US for a bare symbol, which Add Event Alert then reads as any alert does, or null for a line abroad, which it refuses (BHP on ASX, SAP on XETRA, a vendor's 9988.HK).
  */
 function earningsAlertListing(ticker: string, exchange: string | undefined): ListAlertName["listing"] {
   const key = canonicalTickerKey(ticker, exchange);

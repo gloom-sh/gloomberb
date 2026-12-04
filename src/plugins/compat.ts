@@ -7,16 +7,8 @@ import { VERSION } from "../version";
 import { hostPublicModules, missingPeerPlugins } from "./host-link";
 
 /**
- * Whether a plugin checkout can run on this Gloomberb, decided before any of
- * its code is imported, and a precise reason when it cannot.
- *
- * The host updates itself; official plugins follow on their own schedule
- * (auto-update.ts) and the rest move only when the user updates them. A
- * checkout can therefore be older than the host (it imports something the
- * host has since removed) or newer (it needs something this host does not
- * have yet). Either way the plugin fails at import with Bun's generic
- * message, so the host names the export and says which side to update.
- * The policy for deprecating and removing host exports is in PLUGINS.md.
+ * Whether a plugin checkout can run on this Gloomberb, decided before any of its code is imported, and
+ * a precise reason when it cannot.
  */
 
 /** Keyed by the specifier plugins import (`gloomberb/components`), then by export name. */
@@ -34,33 +26,20 @@ export interface DeprecatedHostExport {
   use: string;
 }
 
-/**
- * Runtime exports that were removed from the public API. A stale checkout that
- * still imports one gets "uses X, removed in Z; update the plugin" instead of
- * a generic import failure, and `plugin doctor` flags it before publishing.
- */
+/** Runtime exports that were removed from the public API. */
 export const REMOVED_HOST_EXPORTS: HostExportTable<RemovedHostExport> = {};
 
 /** Still exported and working; `plugin doctor` warns so authors migrate before removal. */
 export const DEPRECATED_HOST_EXPORTS: HostExportTable<DeprecatedHostExport> = {};
 
 interface KnownBrokenPlugin {
-  /**
-   * Checkouts that declare a minimum Gloomberb below this (or none at all) are
-   * refused. Official plugins bump `minGloom` with every release that needs
-   * the host, so it tells an old checkout from a fixed one where their
-   * `version` often does not.
-   */
+  /** Checkouts that declare a minimum Gloomberb below this (or none at all) are refused. */
   declaredMinGloomBelow: string;
   /** Shown as the load error; say what to do. */
   reason: string;
 }
 
-/**
- * Plugin versions that load cleanly but misbehave on this host, keyed by the
- * id in their gloom.json. For behavior a host change broke without an import
- * error, such as a field the plugin reads that is no longer set.
- */
+/** Plugin versions that load cleanly but misbehave on this host, keyed by the id in their gloom.json. */
 const KNOWN_BROKEN_PLUGINS: Readonly<Record<string, KnownBrokenPlugin>> = {};
 
 export interface PluginManifest {
@@ -73,11 +52,7 @@ export interface PluginManifest {
   minGloomberb: string | null;
   /** gloom.json `icon`: the plugin's logo, a path inside the checkout such as `icon.webp`. */
   icon: string | null;
-  /**
-   * gloom.json `hosts`, which the plugin directory shows as the plugin's
-   * network access. Null without a gloom.json. The web proxies the `hosts`
-   * the plugin exports instead, so `plugin doctor` checks the two agree.
-   */
+  /** gloom.json `hosts`, which the plugin directory shows as the plugin's network access. */
   hosts: string[] | null;
   /** gloom.json `linkHosts`: pages the plugin only opens as links, never fetches. */
   linkHosts: string[];
@@ -111,9 +86,8 @@ function peerRangeMinimum(range: unknown): string | null {
 }
 
 /**
- * What a checkout declares about itself: gloom.json `minGloom` (or
- * `minGloomberb`), else a `>=x.y.z` peer range on `gloomberb` in
- * package.json. Values that do not parse are ignored.
+ * What a checkout declares about itself: gloom.json `minGloom` (or `minGloomberb`), else a `>=x.y.z`
+ * peer range on `gloomberb` in package.json.
  */
 export function readPluginManifest(pluginDir: string): PluginManifest {
   const gloom = readJson(join(pluginDir, "gloom.json"));
@@ -141,11 +115,7 @@ export interface PluginIncompatibility {
   needsPlugin?: string;
 }
 
-/**
- * Why this host will not import the plugin in `pluginDir`, or null when it
- * may. Reads only gloom.json and package.json, so nothing the plugin ships
- * runs before the answer is known.
- */
+/** Why this host will not import the plugin in `pluginDir`, or null when it may. */
 export function checkPluginCompatibility(pluginDir: string, hostVersion: string = VERSION): PluginIncompatibility | null {
   const manifest = readPluginManifest(pluginDir);
   const needs = requiredGloomberb(manifest.minGloomberb, hostVersion);

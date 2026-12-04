@@ -5,11 +5,7 @@ import { Readable } from "node:stream";
 import { checkServerIdentity } from "node:tls";
 import { createBrotliDecompress, createGunzip, createInflate } from "node:zlib";
 
-/**
- * A single HTTP hop to an address already checked by the screenshot bridge.
- * The socket uses that address directly, while Host and TLS keep the URL's
- * name. A fresh connection keeps another request's DNS result out of the hop.
- */
+/** A single HTTP hop to an address already checked by the screenshot bridge. */
 export function fetchShotHttpAddress(url: URL, init: RequestInit, address: string): Promise<Response> {
   if (!isIP(address)) return Promise.reject(new Error("The screenshot address must be an IP address."));
   const headers = new Headers(init.headers);

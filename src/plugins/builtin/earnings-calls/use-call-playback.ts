@@ -39,11 +39,8 @@ function sameLine(a: TranscriptLine | null, b: TranscriptLine | null): boolean {
 }
 
 /**
- * The recording of the open call, where the host can play one: asked for
- * once the transcript is on screen, played by the pane's `AudioPlayer`, and
- * tracked to the paragraph being heard. The address it plays is signed and
- * runs out; when the player is refused one that has, a fresh one is asked
- * for and playback carries on from where it was.
+ * The recording of the open call, where the host can play one: asked for once the transcript is on
+ * screen, played by the pane's `AudioPlayer`, and tracked to the paragraph being heard.
  */
 export function useCallPlayback({
   callId,

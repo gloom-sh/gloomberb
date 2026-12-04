@@ -15,9 +15,7 @@ import { listingSuffixVenue } from "../sources/listing-symbols";
 // session to hold: its copy is current while the latest bar is this recent.
 const UNSCHEDULED_HISTORY_MAX_AGE_MS = 18 * 60 * 60 * 1000;
 const MAX_SAME_SESSION_HISTORY_LAG_MS = 30 * 60 * 1000;
-// Sources finish the closing auction and late prints some minutes after the
-// bell, past the delayed feed's lag. A copy fetched later can still carry an
-// unfinished bar when its source had not settled it; only the source can tell.
+// Sources finish the closing auction and late prints some minutes after the bell, past the delayed feed's lag.
 const SESSION_BAR_SETTLE_MS = 30 * 60 * 1000;
 const DELAYED_HISTORY_ALLOWANCE_MS = 15 * 60 * 1000;
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -29,29 +27,15 @@ const ROUND_THE_CLOCK_GAP_MS = 2 * 60 * 60 * 1000;
 
 interface PriceHistoryFreshnessOptions {
   exchange?: string;
-  /**
-   * The listing's symbol. A coin quoted in dollars (BTC-USD) trades around the
-   * clock whether or not the exchange says CCC, and a currency pair (EURUSD=X)
-   * on the FX week; without the symbol a bare pair is read as a US listing and
-   * judged on the NYSE session.
-   */
+  /** The listing's symbol. */
   symbol?: string;
   intervalMs?: number | null;
   session?: HistorySession;
-  /**
-   * When the copy was fetched. A copy fetched once its session had settled
-   * holds that session however early its last bar: a thin listing need not
-   * trade late. Without it, the bars must reach the close.
-   */
+  /** When the copy was fetched. */
   fetchedAt?: number;
 }
 
-/**
- * How old the newest bar of a current copy may be. Completed bars are
- * timestamped at their opening time, so before the next one is delivered the
- * newest may be almost two intervals plus the feed delay old; finer bars keep
- * a floor.
- */
+/** How old the newest bar of a current copy may be. */
 function allowedBarLagMs(intervalMs: number | null): number {
   return Math.max(MAX_SAME_SESSION_HISTORY_LAG_MS, intervalMs != null ? 2 * intervalMs + DELAYED_HISTORY_ALLOWANCE_MS : 0);
 }
@@ -66,9 +50,7 @@ function inferredHistoryIntervalMs(points: PricePoint[]): number | null {
   const gaps = times.slice(1).map((time, index) => time - times[index]!);
   const shortest = Math.min(...gaps);
   if (shortest > 0 && shortest <= 60 * 60 * 1000) return shortest;
-  // A generic range does not specify bar size. Multiple daily labels can
-  // establish daily cadence; a single overnight gap between sparse intraday
-  // observations cannot. One-hour drift allows daily exchange opens over DST.
+  // A generic range does not specify bar size.
   if (times.length >= 3 && shortest >= 20 * 60 * 60 * 1000) {
     const clockTimes = times.map((time) => time % DAY_MS);
     if (Math.max(...clockTimes) - Math.min(...clockTimes) <= 60 * 60 * 1000) return DAY_MS;
@@ -76,10 +58,7 @@ function inferredHistoryIntervalMs(points: PricePoint[]): number | null {
   return null;
 }
 
-// Cached history carries ISO strings for dates, and every pass over a
-// series (normalizing, sorting, charting) parses each one again; a sort
-// comparator does it twice per comparison. Points are never edited in
-// place, so the parse is kept per point.
+// Cached history carries ISO strings for dates, and every pass over a series (normalizing, sorting, charting) parses each one again.
 const pointTimestamps = new WeakMap<PricePoint, number>();
 
 export function getPricePointTimestamp(point: PricePoint): number {
@@ -138,9 +117,7 @@ function comparePricePointsByDate(left: PricePoint, right: PricePoint): number {
   return 0;
 }
 
-// The merged financials view is rebuilt on every quote tick and normalizes
-// the same history array each time. Arrays are replaced, not edited, so the
-// result is kept per input array.
+// The merged financials view is rebuilt on every quote tick and normalizes the same history array each time.
 const normalizedHistories = new WeakMap<PricePoint[], PricePoint[]>();
 
 export function normalizePriceHistory(points: PricePoint[]): PricePoint[] {
@@ -205,9 +182,8 @@ function leadingCalendarDuplicate(points: PricePoint[]): boolean {
 }
 
 /**
- * A round-the-clock series is current while its latest bar is within two bars
- * and the publishing allowance of now, with no hole in the last hours. Cloud
- * applies the same rule to the bars it serves.
+ * A round-the-clock series is current while its latest bar is within two bars and the publishing
+ * allowance of now, with no hole in the last hours.
  */
 function isRoundTheClockHistoryBehind(
   points: PricePoint[], latestTime: number, now: number, intervalMs: number | null,
@@ -283,10 +259,7 @@ export function isPriceHistoryStaleForCurrentWindow(
   return !sourceSessions || !holdsLatestSession(latestTime, now, sourceSessions, allowedLag, fetchedAt);
 }
 
-/**
- * Bare symbols resolve to their US listing at the sources; a bare index symbol to the venue whose sessions it
- * follows, and one written with a venue's suffix (GUBRF.IS) to that venue, whose hours its bars keep.
- */
+/** Bare symbols resolve to their US listing at the sources. */
 function listingSessionExchange(exchange: string | undefined, symbol?: string): string {
   const venue = canonicalExchange(exchange);
   return (venue && !US_SESSION_PUBLISHERS.has(venue) ? venue : "") || indexSessionVenue(symbol)
@@ -294,11 +267,8 @@ function listingSessionExchange(exchange: string | undefined, symbol?: string): 
 }
 
 /**
- * US index publishers (S&P's SNP, Dow Jones's DJI, Nasdaq's NIM, Cboe's index
- * feed, FTSE Russell's WCB) and US futures exchanges, which the session tables
- * have no calendar for. Their bars are read on the US calendar, as the same
- * symbol asked for bare is: under its venue, `^VIX:CXI` or `GC=F:CMX`, Friday's
- * bars counted as behind all weekend, and a chart of it had none to show.
+ * US index publishers (S&P's SNP, Dow Jones's DJI, Nasdaq's NIM, Cboe's index feed, FTSE Russell's
+ * WCB) and US futures exchanges, which the session tables have no calendar for.
  */
 const US_SESSION_PUBLISHERS: ReadonlySet<string> = new Set([
   "SNP", "DJI", "NIM", "NASDAQ GIDS", "WCB", "CXI", "CBOE INDICES", "CHICAGO OPTIONS",
@@ -313,10 +283,8 @@ interface ListingSessions {
 }
 
 /**
- * The sessions a listing's bars are read against at `time`, from the venue's
- * session tables; `weekendDays` replaces its days off. A currency pair's
- * session is the FX week, Sunday to Friday 17:00 New York, whatever venue it
- * is quoted on. Null for a venue without session hours.
+ * The sessions a listing's bars are read against at `time`, from the venue's session tables;
+ * `weekendDays` replaces its days off.
  */
 function listingSessionsAt(
   time: number,
@@ -339,15 +307,7 @@ function listingSessionsAt(
   return { liveOpen: !last || last.close < open ? open : null, last };
 }
 
-/**
- * Whether bars ending at `latestTime`, older than one bar's lag, hold the
- * listing's latest session. Between sessions that is the whole of the last
- * one. While one trades, bars older than the lag are behind it, and the whole
- * of the one before answers only until this one's first delayed bar is due.
- * A session is held whole by bars from its open that reach its close less
- * that lag, or by a copy fetched once it had settled. Weeknights, weekends
- * and holidays read alike: the session tables say which session is the last.
- */
+/** Whether bars ending at `latestTime`, older than one bar's lag, hold the listing's latest session. */
 function holdsLatestSession(
   latestTime: number, now: number, sessions: ListingSessions, allowedLag: number, fetchedAt: number,
 ): boolean {
@@ -375,21 +335,13 @@ const BEHIND_RECHECK_BACKOFF = 4;
 const UNSETTLED_RETRY_MS = 5 * 60 * 1000;
 
 interface CalendarHistoryFetchOptions extends Pick<PriceHistoryFreshnessOptions, "exchange" | "intervalMs" | "symbol"> {
-  /**
-   * The latest check of this request, including a failed or empty one; the
-   * fetch of the copy itself when absent.
-   */
+  /** The latest check of this request, including a failed or empty one; the fetch of the copy itself when absent. */
   checkedAt?: number;
 }
 
 /**
- * - current: holds every settled session it can.
- * - unsettled: fetched before the latest settled close, so it can hold that
- *   session in progress.
- * - pending: unsettled, and re-checked since that close without replacing it;
- *   the next re-check waits.
- * - behind: fetched after that close but without its bar; not due a re-check.
- * - recheck: behind, and due a re-check.
+ * - current: holds every settled session it can. - unsettled: fetched before the latest settled close,
+ * so it can hold that session in progress. - pending: unsettled, and re-checked since that close without replacing it; the next re-check waits. - behind: fetched after that close but without its bar; not due a re-check. - recheck: behind, and due a re-check.
  */
 export type CalendarHistoryFetchState = "current" | "unsettled" | "pending" | "behind" | "recheck";
 

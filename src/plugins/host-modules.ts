@@ -1,14 +1,4 @@
-/**
- * The host modules external plugins may import, and how the host serves them.
- *
- * One table for the plugin bundler (`bundle.ts`), the in-process resolver
- * (`host-resolver.ts`) and the browser renderers that publish the registry a
- * compiled plugin reads. Only dynamic imports on purpose: the bundler runs in
- * Bun and reaches the filesystem, while the renderers here are browser
- * contexts. Taking these from `bundle.ts` once dragged the whole bundler, and
- * through it `plugins/loader.ts`, which reads `process.env.HOME` at module
- * scope, into the desktop view, where it threw on load.
- */
+/** The host modules external plugins may import, and how the host serves them. */
 
 export const PLUGIN_HOST_GLOBAL = "__GLOOM_PLUGIN_HOST__";
 
@@ -23,18 +13,7 @@ interface HostModule {
   native?: true;
 }
 
-/**
- * A CommonJS package's exports as an ES module's: each property of its
- * `module.exports` a named export, beside `default`.
- *
- * The terminal binary and the desktop app's terminal are bundled with
- * `--splitting` (scripts/build.ts, scripts/install-electrobun-tui-shim.ts),
- * and once any module default-imports React, as the OpenTUI renderer does,
- * Bun answers `import("react")` with a chunk that exports `module.exports`
- * as `default` and nothing else. Served like that, a plugin's
- * `import React from "react"` linked and its `import { useEffect } from
- * "react"` did not, and nearly every plugin failed to load there.
- */
+/** A CommonJS package's exports as an ES module's: each property of its `module.exports` a named export, beside `default`. */
 async function importCommonJs(load: HostModuleImporter): Promise<object> {
   const namespace = (await load()) as Record<string, unknown>;
   const moduleExports = namespace.default;
@@ -42,30 +21,14 @@ async function importCommonJs(load: HostModuleImporter): Promise<object> {
   return { ...moduleExports, ...namespace };
 }
 
-/**
- * Every specifier a plugin may import that must resolve to the host's copy.
- * Anything else is a plugin's own dependency and gets bundled normally.
- *
- * Each loads Gloomberb's own module relative to this file: a Bun-compiled host
- * has no filesystem package root from which `import("gloomberb/ui")` could be
- * resolved.
- *
- * Deliberately no `react-dom`: it is a renderer package, and plugins are
- * required to be renderer-neutral so the same code runs in the terminal. A
- * plugin reaching for it should fail to bundle rather than quietly work on the
- * desktop and break in the TUI.
- */
+/** Every specifier a plugin may import that must resolve to the host's copy. */
 const HOST_MODULES: Readonly<Record<string, HostModule>> = {
   "react": { load: () => importCommonJs(() => import("react")) },
   "react/jsx-runtime": { load: () => importCommonJs(() => import("react/jsx-runtime")) },
   "react/jsx-dev-runtime": { load: () => importCommonJs(() => import("react/jsx-dev-runtime")) },
   "gloomberb/types/plugin": { load: () => import("../types/plugin") },
   "gloomberb/types/persistence": { load: () => import("../types/persistence") },
-  // Type modules also export runtime values (`TICKER_RESEARCH_PANE_ID`,
-  // `resolvePaneInstance`, `DEFAULT_COLUMNS`) that plugins reach for. A bundled
-  // copy would be harmless, but the compiled terminal binary and the packaged
-  // desktop app have no host package on disk to bundle it from, so the host
-  // serves these the same way it serves everything else.
+  // Type modules also export runtime values (`TICKER_RESEARCH_PANE_ID`, `resolvePaneInstance`, `DEFAULT_COLUMNS`) that plugins reach for.
   "gloomberb/types/broker": { load: () => import("../types/broker") },
   "gloomberb/types/config": { load: () => import("../types/config") },
   "gloomberb/types/data-provider": { load: () => import("../types/data-provider") },
@@ -79,20 +42,14 @@ const HOST_MODULES: Readonly<Record<string, HostModule>> = {
   "gloomberb/capabilities": { load: () => import("../capabilities") },
   "gloomberb/utils": { load: () => import("../public/utils") },
   "gloomberb/react": { load: () => import("../public/react") },
-  // Modules below hold state or reach the host's services, so a bundled copy
-  // is worse than a missing one. `gloomberb/broker` is the clearest case: it
-  // owns the remote broker client the desktop view sets at startup, and a
-  // plugin carrying its own copy reads an empty one and reports that the
-  // broker host is unavailable.
+  // Modules below hold state or reach the host's services, so a bundled copy is worse than a missing one.
   "gloomberb/broker": { load: () => import("../public/broker") },
   "gloomberb/cloud": { load: () => import("../public/cloud") },
   "gloomberb/map": { load: () => import("../public/map") },
   "gloomberb/dialog": { load: () => import("../ui/dialog") },
   "gloomberb/market-data": { load: () => import("../public/market-data") },
   "gloomberb/time-series": { load: () => import("../public/time-series") },
-  // Layout placement reads and rewrites the app's own layout rules; a bundled
-  // copy would drag the whole pane manager into every plugin that has a launch
-  // command, and diverge from the host the next time those rules change.
+  // Layout placement reads and rewrites the app's own layout rules.
   "gloomberb/layout": { load: () => import("../public/layout") },
   // Quote subscriptions live in host state; a bundled copy would open its own
   // feed and never see the host's updates.
@@ -112,11 +69,7 @@ const HOST_MODULES: Readonly<Record<string, HostModule>> = {
 export const SHARED_SPECIFIERS: readonly string[] = Object.keys(HOST_MODULES)
   .filter((specifier) => !HOST_MODULES[specifier]!.native);
 
-/**
- * Every specifier the Bun process can hand a plugin directly, shared and
- * native alike. This is what the runtime resolver publishes when the host has
- * no package directory for a symlink to point at.
- */
+/** Every specifier the Bun process can hand a plugin directly, shared and native alike. */
 export const PLUGIN_HOST_RESOLVER_IMPORTERS: Readonly<Record<string, HostModuleImporter>> = Object.fromEntries(
   Object.entries(HOST_MODULES).map(([specifier, hostModule]) => [specifier, hostModule.load]),
 );

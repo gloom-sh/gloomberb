@@ -84,19 +84,13 @@ const ASSET_HINT_MAP: Record<string, TickerSearchInstrumentClass> = {
 
 const SAVED_MATCH_BONUS = 900;
 /**
- * The symbol match rank of a benchmark future asked for by its commodity's name: above an exact symbol (4), so
- * the future leads and the company or fund of that ticker follows it. Several answer one name ("oil" is WTI,
- * then Brent) in the order the server sent them.
+ * The symbol match rank of a benchmark future asked for by its commodity's name: above an exact symbol
+ * (4), so the future leads and the company or fund of that ticker follows it.
  */
 const BENCHMARK_FUTURE_RANK = 5;
 /** What a benchmark future's own name is worth as a text match: an exact alias. */
 const BENCHMARK_FUTURE_NAME_SCORE = 8_000;
-/**
- * How many times more popular a company whose name only starts with the query
- * must be to lead one named exactly as typed. TSMC is searched about five
- * times as often as Taiwan Semiconductor Co.; Siemens Energy about as often as
- * Siemens AG, so there the exact name keeps leading.
- */
+/** How many times more popular a company whose name only starts with the query must be to lead one named exactly as typed. */
 const POPULARITY_LEAD_RATIO = 2;
 
 interface SearchQueryIntent {
@@ -218,8 +212,6 @@ export function rankTickerSearchItems<T extends Pick<TickerSearchRankableItem, "
     : items)
     .map((item, index) => {
       // A saved public key replaces its provider row during deduplication.
-      // Score its exact bare symbol like that row, retaining the saved identity
-      // and the resolver's stricter aliases outside this ranking projection.
       const listing = parsePublicTickerKey(item.symbol || item.label);
       const exactListingSymbol = listing.exchange && !isQualifiedTickerQuery(query)
         && listing.symbol === normalizeTickerSymbol(query) ? listing.symbol : null;
@@ -345,11 +337,7 @@ export function rankTickerSearchItems<T extends Pick<TickerSearchRankableItem, "
   promoteMuchMorePopularCompanies(filtered);
 
   type RankedEntry = (typeof ranked)[number];
-  // One exact symbol can name several companies (NET is Cloudflare in New York
-  // and Netcall in London). Saved listings come first, then each company ranks
-  // by its earliest listing position in the returned search order.
-  // Without this, a name that starts with the symbol (Netcall) or the boost for
-  // stocks over funds (GLD) put a thinly traded company first.
+  // One exact symbol can name several companies (NET is Cloudflare in New York and Netcall in London).
   const exactIssuerRank = new Map<string, number>();
   const exactIssuerKey = (entry: RankedEntry) => getIssuerGroupKey(entry.item.detail) || `item:${entry.index}`;
   // A lettered symbol is first its US listing, as the app resolves a bare symbol (`quote AAL` is American

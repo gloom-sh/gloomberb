@@ -63,21 +63,7 @@ function alertHistoryLine(row: AlertHistoryRow): HistoryRow {
   };
 }
 
-/**
- * History's columns at a pane width.
- *
- * Value is owed by an alert this app fired on a figure (owesAlertFigure), and
- * by no other line: a rule change says what was done there, a dated event
- * what it announced, a delivery what its server sent. Those words are no
- * figure, so each such cell is marked as one that may be blank whatever it
- * holds, and a capture leaves its line out: the figure lines alone say whether
- * the column is blank.
- * Quote and Source are owed by none. The app writes a quote's time and how
- * current its feed is only where the quote states them, a rule change and a
- * dated event have neither, and a delivery names only a daily close. So a
- * line without one leaves the cell empty, which is no placeholder to a
- * capture, and neither column is marked as one that may be blank.
- */
+/** History's columns at a pane width. */
 function alertHistoryColumns(width: number): DataTableColumn[] {
   return [
     { id: "time", label: "Time (UTC)", width: 16, align: "left" },
@@ -94,13 +80,7 @@ function alertHistoryColumns(width: number): DataTableColumn[] {
   ];
 }
 
-/**
- * One cell of a line. A Value with nothing to show is a dash, which a strict
- * capture reads where it reads no empty cell. The mark that the cell may be
- * blank follows what the line is, never what the cell holds: none on a line
- * that owes the figure, so its dash is a gap and its figure fills the column,
- * and one on every other line, words or dash.
- */
+/** One cell of a line. */
 function alertHistoryCell(item: HistoryRow, column: Pick<DataTableColumn, "id">, selected: boolean): DataTableCell {
   if (column.id === "value") {
     return {
@@ -154,11 +134,7 @@ export function AlertHistoryPane({ focused, width, height }: PaneProps) {
   // By id, so an alert going off while one is picked leaves it picked.
   const selectedIndex = Math.max(0, items.findIndex((item) => item.id === selectedId));
   const selectedItem = items[selectedIndex];
-  // A crosshair pinned in the tab picks the newest alert that went off by
-  // then and mutes the later ones; the selection follows the pin when it
-  // moves, not when an alert comes in. It reads the id as stored, so a first
-  // row shown with none picked is no pick, and a picked alert that went out
-  // of the list sends the selection to the pin's alert rather than the top.
+  // A crosshair pinned in the tab picks the newest alert that went off by then and mutes the later ones.
   const { isAfterPin } = usePinnedList<HistoryRow>("alert-history:pin", {
     rows: items, getId: historyRowId, moment: historyRowMoment, selectedId, select: setSelectedId,
   });

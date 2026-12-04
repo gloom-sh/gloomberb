@@ -35,10 +35,7 @@ import {
 const LABEL_GAP_PX = 4;
 const SORT_MARKER_SIZE_PX = 9;
 
-/**
- * Artwork a column or cell draws before its text. It is decoration, so
- * assistive technology skips it and the text stays the only name.
- */
+/** Artwork a column or cell draws before its text. */
 function Leading({ children }: { children: ReactNode }) {
   return (
     <span

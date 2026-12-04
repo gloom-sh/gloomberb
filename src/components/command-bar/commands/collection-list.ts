@@ -52,10 +52,8 @@ export interface PastedSymbolList {
 const CAPITAL_SYMBOL = /^\$?[A-Z0-9][A-Z0-9.\-]{0,11}(?::[A-Z0-9]{1,8})?$/;
 
 /**
- * A ticker among words split by spaces alone: up to five letters, with a share
- * class (BRK.B) or a venue (VOD:LSE, VOD.L), or a code with digits (0700,
- * 0017.HK, 005930.KS, D05.SI). A longer word in capitals is a name's
- * (FORTRESS, AMERICA).
+ * A ticker among words split by spaces alone: up to five letters, with a share class (BRK.B) or a
+ * venue (VOD:LSE, VOD.L), or a code with digits (0700, 0017.HK, 005930.KS, D05.SI).
  */
 const SPACED_TICKER = /^\$?(?:[A-Z]{1,5}(?:[.\-][A-Z]{1,2})?|\d{4,6}(?:\.[A-Z]{1,2})?|(?=[A-Z]*\d)[A-Z\d]{2,6}\.[A-Z]{1,2})(?::[A-Z]{1,8})?$/;
 
@@ -68,9 +66,8 @@ function isSpacedCode(entry: string): boolean {
 }
 
 /**
- * A company's name as a list holds one: up to five words, the first and each
- * but a joining word capitalized (`Apple Inc`, `Bank of America`, `NEW
- * FORTRESS ENERGY INC`). A sentence is none: `how did NVDA do today`, `and why?`.
+ * A company's name as a list holds one: up to five words, the first and each but a joining word
+ * capitalized (`Apple Inc`, `Bank of America`, `NEW FORTRESS ENERGY INC`).
  */
 function isShortName(entry: string): boolean {
   const words = entry.split(/\s+/);
@@ -85,9 +82,8 @@ export interface PastedRootList {
 }
 
 /**
- * Tickers and codes in capitals that make a paste split by spaces plainly a
- * list, so its tickers typed in lower or mixed case (`gt`, `oPtU`, `bklN`)
- * are tickers too: a sentence holds a few in capitals at most.
+ * Tickers and codes in capitals that make a paste split by spaces plainly a list, so its tickers typed
+ * in lower or mixed case (`gt`, `oPtU`, `bklN`) are tickers too: a sentence holds a few in capitals at most.
  */
 const LONG_PASTED_LIST = 10;
 
@@ -95,10 +91,8 @@ const LONG_PASTED_LIST = 10;
 const SHEET_TOTAL = /^(?:sub)?totals?$/i;
 
 /**
- * A cell of a pasted sheet that is no symbol and says nothing of the list:
- * what `watchlist add` refuses before any lookup (`N/A`, `--`, `#REF!`, a
- * price such as `1.234,50`), and a summary row's label. One of them never
- * makes the rest of the list a search.
+ * A cell of a pasted sheet that is no symbol and says nothing of the list: what `watchlist add`
+ * refuses before any lookup (`N/A`, `--`, `#REF!`, a price such as `1.234,50`), and a summary row's label.
  */
 function isSheetNoise(cell: string): boolean {
   const text = restoreFigureCommas(cell).trim();
@@ -106,11 +100,8 @@ function isSheetNoise(cell: string): boolean {
 }
 
 /**
- * The entries of a list split by commas, semicolons, tabs or lines, when every
- * one is a symbol, a terminal code or a short name, a sheet's noise left out,
- * and two or more hold a symbol or there are three or more: `NFE, RAD`,
- * `Apple, Microsoft, Nvidia`. Null for a sentence with a comma (`how did NVDA
- * do today, and why?`).
+ * The entries of a list split by commas, semicolons, tabs or lines, when every one is a symbol, a
+ * terminal code or a short name, a sheet's noise left out, and two or more hold a symbol or there are three or more: `NFE, RAD`, `Apple, Microsoft, Nvidia`.
  */
 function separatedList(query: string): PastedRootList | null {
   const cells = uniqueSymbols(splitSymbolArgs([query])).symbols;
@@ -127,15 +118,8 @@ function separatedList(query: string): PastedRootList | null {
 }
 
 /**
- * The symbols of a list pasted into the bare command bar, which flattens its
- * lines into spaces: entries split by commas, semicolons, tabs or lines
- * (`separatedList`), or by spaces alone three or more tickers in capitals,
- * where Bloomberg's cells keep their words (`NFE US Equity RAD US Equity`).
- * A sheet's noise among them (`N/A`, `--`, `#REF!`, a price, `Subtotal`) is
- * left out and named, never the reason the list is a search, and in a long
- * list a ticker in lower case is one (`LONG_PASTED_LIST`). Null for
- * anything else, which stays a search: a name in capitals (`BANK OF
- * AMERICA`, `NEW FORTRESS ENERGY INC`), a sentence, one code.
+ * The symbols of a list pasted into the bare command bar, which flattens its lines into spaces:
+ * entries split by commas, semicolons, tabs or lines (`separatedList`), or by spaces alone three or more tickers in capitals, where Bloomberg's cells keep their words (`NFE US Equity RAD US Equity`).
  */
 export function pastedRootList(query: string): PastedRootList | null {
   const text = protectFigureCommas(query.trim());
@@ -175,13 +159,8 @@ export function pastedRootList(query: string): PastedRootList | null {
 }
 
 /**
- * The entries of text typed or pasted after `AW`, split as `gloom quote`
- * splits its arguments (`splitSymbolArgs`): on commas, semicolons, tabs and
- * lines when it has them, where an entry with spaces may be a company's name
- * or several symbols, else on spaces. A decimal comma (`2.582,52`) splits
- * nothing. Null for one word or none, which keep the single add. Spaces alone
- * also separate a company's name (`Palo Alto Networks`), which is why
- * `separated` says when the text left no doubt it is a list.
+ * The entries of text typed or pasted after `AW`, split as `gloom quote` splits its arguments
+ * (`splitSymbolArgs`): on commas, semicolons, tabs and lines when it has them, where an entry with spaces may be a company's name or several symbols, else on spaces.
  */
 export function pastedSymbolList(raw: string | undefined): PastedSymbolList | null {
   if (!raw || splitSymbolWords([raw]).length < 2) return null;
@@ -189,9 +168,8 @@ export function pastedSymbolList(raw: string | undefined): PastedSymbolList | nu
 }
 
 /**
- * Whether the words are one company's name (`palo alto`, for Palo Alto
- * Networks) rather than symbols: some listing's name has every one of them.
- * PALO and ALTO are tickers too, so a name read as a list would add both.
+ * Whether the words are one company's name (`palo alto`, for Palo Alto Networks) rather than symbols:
+ * some listing's name has every one of them.
  */
 async function namesOneCompany(words: readonly string[], dataProvider: DataProvider): Promise<boolean> {
   const wanted = words.map((word) => word.toLowerCase());

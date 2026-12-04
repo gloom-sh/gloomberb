@@ -74,10 +74,7 @@ export function useCommandBarTickerSearchActions({
 
   const mapTickerSearchCandidateToResultItem = useCallback((candidate: TickerSearchCandidate): ResultItem => {
     const detail = formatTickerSearchDetail(candidate);
-    // The class lives in the badge, so the trailing text carries only the
-    // venue rather than saying "Equity" twice on one row. An unclassified
-    // instrument leaves the badge column empty and keeps its venue on the
-    // right, where every listing's is.
+    // The class lives in the badge, so the trailing text carries only the venue rather than saying "Equity" twice on one row.
     const badge = formatInstrumentBadge(candidate);
     const right = candidate.exchangeLabel || candidate.primaryExchangeLabel || candidate.right || undefined;
     // The candidate's detail leads with the name; the rest repeats the badge or venue.
@@ -192,10 +189,8 @@ export function useCommandBarTickerSearchActions({
 }
 
 /**
- * The instrument the pane reads once this row opens: a search listing is
- * pinned by its venue, a saved ticker without one goes by its record. A broker
- * contract, a saved ticker that carries one, or a choice among several stays
- * with the pane, which resolves the route and its venue.
+ * The instrument the pane reads once this row opens: a search listing is pinned by its venue, a saved
+ * ticker without one goes by its record.
  */
 function rowPrefetchInstrument(
   candidate: TickerSearchCandidate,

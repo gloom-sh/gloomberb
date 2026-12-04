@@ -62,9 +62,8 @@ export function useCommandBarNavigationState({
 }: UseCommandBarNavigationStateOptions): UseCommandBarNavigationStateResult {
   const [rootQuery, setRootQueryValue] = useState(initialQuery);
   /**
-   * The text the bar was last opened on from outside (a menu, a key), not by
-   * typing: typing mirrors the query into the store, and this only follows
-   * the store when something else wrote it.
+   * The text the bar was last opened on from outside (a menu, a key), not by typing: typing mirrors the
+   * query into the store, and this only follows the store when something else wrote it.
    */
   const [openingQuery, setOpeningQuery] = useState(initialQuery);
   const rootQueryRef = useRef(rootQuery);
@@ -81,11 +80,7 @@ export function useCommandBarNavigationState({
 
   const [rootSelectedIdx, setRootSelectedIdx] = useState(0);
   const [rootHoveredIdx, setRootHoveredIdx] = useState<number | null>(null);
-  /**
-   * Whether the highlighted row is the user's own choice. Rows that arrive
-   * later — an AI answer, provider results — may only shift a chosen row, never
-   * replace it, while an untouched selection keeps following the top match.
-   */
+  /** Whether the highlighted row is the user's own choice. */
   const rootSelectionNavigatedRef = useRef(false);
   const markRootSelectionNavigated = useCallback(() => {
     rootSelectionNavigatedRef.current = true;

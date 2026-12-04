@@ -37,9 +37,8 @@ export function formatAlertHistoryValue(value: number | null, kind: string, unit
 }
 
 /**
- * The current reading in a cell: an after-hours, pre-market or overnight
- * print marked before it as the portfolio marks a price (AH 158.78), or in
- * words after it where there is room to say it (`words`: 158.78 after hours).
+ * The current reading in a cell: an after-hours, pre-market or overnight print marked before it as the
+ * portfolio marks a price (AH 158.78), or in words after it where there is room to say it (`words`: 158.78 after hours).
  */
 export function formatCurrentPrice(alert: AlertRule, maxWidth = 9, { words = false }: { words?: boolean } = {}): string {
   if (alert.lastCheckError) return !alert.metric ? "No quote"
@@ -139,9 +138,8 @@ export function isoUtc(value: number | null | undefined): string {
 }
 
 /**
- * The listing an alert is checked on: `EWG:ARCA`, its own exchange, or the
- * venue its last quote came from for a rule set by symbol alone; the symbol
- * until it has been checked.
+ * The listing an alert is checked on: `EWG:ARCA`, its own exchange, or the venue its last quote came
+ * from for a rule set by symbol alone; the symbol until it has been checked.
  */
 export function alertListing(alert: Pick<AlertRule, "symbol" | "exchange" | "lastQuoteExchange">): string {
   // A pair written with its `=X` suffix names itself: GBPUSD=X, never GBPUSD=X:CCY.

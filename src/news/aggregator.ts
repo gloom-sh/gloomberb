@@ -32,12 +32,7 @@ export interface NewsServiceOptions {
   connectionHealth?: ConnectionHealthRegistry;
   /** Defaults to the app's visibility; injectable for tests. */
   visibility?: { isVisible(): boolean; subscribe(listener: () => void): () => void };
-  /**
-   * The session the sources read news with. Its key changes when what the
-   * service answers changes: a session restored at launch, a sign-in or
-   * sign-out, an upgrade. Every open query is then read again and its stories
-   * replaced, so a feed read without the session is not left on screen.
-   */
+  /** The session the sources read news with. */
   session?: NewsSessionSignal;
   savedCopyScope?: () => string | null;
 }
@@ -51,10 +46,8 @@ export type NewsQueryListener = (state: NewsQueryState) => void;
 
 const DEFAULT_POLL_INTERVAL_MS = 2 * 60 * 1000;
 /**
- * The slowest a visible app refreshes open news panes, whatever research
- * cadence is configured: headlines are the one research feed that moves by
- * the minute. A hidden app falls back to the configured cadence, which still
- * feeds breaking-news notifications.
+ * The slowest a visible app refreshes open news panes, whatever research cadence is configured:
+ * headlines are the one research feed that moves by the minute.
  */
 const VISIBLE_POLL_INTERVAL_MS = 2 * 60 * 1000;
 const MIN_POLL_INTERVAL_MS = 15 * 1000;
@@ -209,12 +202,8 @@ export class NewsService {
   }
 
   /**
-   * A new session answers with other news: the live wire once a Pro session
-   * is in place, the held-back one after signing out. Reads still out under
-   * the old session are dropped, open queries are read again and replace
-   * their stories rather than merge into them, and closed ones are forgotten.
-   * A token and its user arrive as separate changes, so the reads wait for
-   * the end of the tick and go out once.
+   * A new session answers with other news: the live wire once a Pro session is in place, the held-back
+   * one after signing out.
    */
   private handleSessionChange(): void {
     if (!this.session) return;

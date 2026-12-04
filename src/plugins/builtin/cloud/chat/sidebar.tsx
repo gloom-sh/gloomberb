@@ -161,8 +161,6 @@ export function ChannelSidebar({
     >
       {({ backgroundColor: sidebarBg, listWidth: sidebarWidth, activeBackgroundColor: cursorBackground }) => {
         // A heading under the cursor takes the fill the sidebar's own rows take there.
-        // Every section reads the same: a caret, a label, and an optional
-        // trailing action, so their channels can all share one indent.
         const sectionHeader = (listWidth: number, { key, label, fg, unread, expanded, onToggle, action }: {
           key: string;
           label: string;

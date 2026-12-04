@@ -40,10 +40,8 @@ const configLog = debugLog.createLogger("config");
 const reportedUnknownThemes = new Set<string>();
 
 /**
- * A theme id this build does not know is kept, not replaced: a newer build on
- * another device may have saved it, and writing the default back would undo
- * that choice everywhere through sync. The app draws the default meanwhile,
- * and says so once.
+ * A theme id this build does not know is kept, not replaced: a newer build on another device may have
+ * saved it, and writing the default back would undo that choice everywhere through sync.
  */
 function sanitizeTheme(value: unknown, fallback: string): string {
   if (typeof value !== "string") return fallback;
@@ -229,9 +227,8 @@ function sanitizeTelemetry(value: unknown): TelemetryConfig | undefined {
 }
 
 /**
- * Keeps the shape honest without judging the contents: a chord that does not
- * parse stays in the file and is reported when the table resolves, so a typo
- * is something the user can see and fix rather than something that vanishes.
+ * Keeps the shape honest without judging the contents: a chord that does not parse stays in the file
+ * and is reported when the table resolves, so a typo is something the user can see and fix rather than something that vanishes.
  */
 function sanitizeKeybindings(value: unknown): KeybindingsConfig | undefined {
   if (!isRecord(value)) return undefined;
@@ -495,11 +492,7 @@ function savedPaneIds(value: unknown): ReadonlySet<string> {
   return ids;
 }
 
-/**
- * The panes a layout's links reach on other tabs. Links stay within a tab,
- * except where another desktop window shows the tab a pane was moved to;
- * those are kept, and every other dangling link is cut as before.
- */
+/** The panes a layout's links reach on other tabs. */
 function crossTabSources(value: LayoutConfig, paneIds: ReadonlySet<string>): ReadonlySet<string> | undefined {
   if (!Array.isArray(value.instances)) return undefined;
   const own = new Set(value.instances.map((instance) => instance?.instanceId));

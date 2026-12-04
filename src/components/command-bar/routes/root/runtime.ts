@@ -29,9 +29,8 @@ const LISTING_NUMBER_QUERY = /^\d{3,6}$/;
 const LISTING_CODE_QUERY = /^(?=[A-Z0-9]*\d)(?=[A-Z0-9]*[A-Z])[A-Z0-9]{3,4}$/;
 
 /**
- * Text that asks for a symbol rather than a local row: symbol-shaped, and in
- * capitals or in no row's name, or a listing's number or code. `nvda` matches
- * Exposure only through its example input; `upd` is in Check for Updates.
+ * Text that asks for a symbol rather than a local row: symbol-shaped, and in capitals or in no row's
+ * name, or a listing's number or code.
  */
 function readsAsSymbol(text: string, rows: readonly ResultItem[]): boolean {
   if (LISTING_NUMBER_QUERY.test(text) || LISTING_CODE_QUERY.test(text)) return true;
@@ -135,12 +134,7 @@ export function useCommandBarRootRuntime({
   } = actions;
   const previousRootSelectionContextRef = useRef<{ query: string; mode: string } | null>(null);
   const previousRootResultIdsRef = useRef<string[]>([]);
-  /**
-   * The row the untouched highlight rests on once the query's answer is in,
-   * and the answer it was on. A later answer that reorders the rows (a
-   * fresher search over a cached one, a broker's) moves the highlight with
-   * its row, so Enter opens the row that was highlighted.
-   */
+  /** The row the untouched highlight rests on once the query's answer is in, and the answer it was on. */
   const pinnedRootRowRef = useRef<{ id: string; answer: string | null } | null>(null);
   const previousAnswerTookTopRef = useRef(0);
   // `MC FP Equity DES` is `DES MC:EPA`, as `MC FP Equity GP` is `GP MC:EPA`.
@@ -247,10 +241,7 @@ export function useCommandBarRootRuntime({
   const shortcutTickerQuery = !currentRoute && isBareCapitalCode(rootQuery)
     && ((rootShortcutIntent.kind !== "none" && rootQuery.trim() === rootShortcutIntent.prefix)
       || (isThreeLetterTickerQuery(rootQuery) && (activeMatch || rootShortcutIntent.kind !== "none"))) ? rootQuery.trim() : null;
-  // Free text that no prefix claims also goes to symbol search, so "nvidia"
-  // finds NVDA without the backtick. Skipped when a local row already carries
-  // that exact name, since an "Exact Match" symbol would otherwise outrank it.
-  // `NET:` is that symbol's venue dropdown. The search itself is the bare symbol.
+  // Free text that no prefix claims also goes to symbol search, so "nvidia" finds NVDA without the backtick.
   const rootListingChoice = useMemo(() => {
     if (currentRoute || activeMatch || rootShortcutIntent.kind !== "none") return null;
     return listingChoiceQuery(rootQuery);
@@ -269,10 +260,7 @@ export function useCommandBarRootRuntime({
     // One letter is too little to be worth a search; one digit is a Hong Kong code as people type it (5 is HSBC's 0005).
     if (symbolQuery.length < 2 && !/^\d$/.test(symbolQuery)) return null;
     const normalizedQuery = normalizeCommandTickerSearchText(symbolQuery);
-    // The install row for "TV" is labelled TV, but it leads on purpose and
-    // must not keep Grupo Televisa out of the list.
-    // A plugin's row never stands in for the symbol: a DM with @spy must not
-    // keep SPY out of the list.
+    // The install row for "TV" is labelled TV, but it leads on purpose and must not keep Grupo Televisa out of the list.
     const hasExactLocalRow = rootResultModel.items.some((item) => (
       item !== pluginInstallItem
       && item.kind !== "ticker"
@@ -356,9 +344,7 @@ export function useCommandBarRootRuntime({
 
     setRootSelectedIdx((current) => {
       if (rootSelectionNavigatedRef.current) {
-        // The user picked this row. Async sections append below it, but an
-        // exact symbol match still lands above, so the row is tracked by id
-        // rather than by index.
+        // The user picked this row.
         const selectedId = previousResultIds[current];
         const shiftedIdx = selectedId ? resultIds.indexOf(selectedId) : -1;
         if (shiftedIdx >= 0) return shiftedIdx;
@@ -366,10 +352,7 @@ export function useCommandBarRootRuntime({
       }
       const pinnedIdx = pinnedRootRowRef.current ? resultIds.indexOf(pinnedRootRowRef.current.id) : -1;
       if (pinnedIdx >= 0) return pinnedIdx;
-      // Untouched, the selection follows the best row on offer until the
-      // answer is in. When every row is an offer or a placeholder, none of
-      // them is the answer and none is selected: Enter must not take one of
-      // them for the ticker still being searched.
+      // Untouched, the selection follows the best row on offer until the answer is in.
       const defaultIdx = orderedRootResults.findIndex(isDefaultSelectable);
       if (defaultIdx < 0 || rootSymbolAnswerPending) return -1;
       const selected = clampIndex(Math.max(rootResultModel.initialIdx, defaultIdx), resultIds.length);

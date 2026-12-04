@@ -1,21 +1,6 @@
 /**
- * Loads OpenTUI's native render library before the terminal starts, and
- * keeps the standalone binary starting when its temp folder cannot run it.
- *
- * A Bun-compiled binary carries the library inside itself. Bun's dlopen
- * writes it to a new file in the temp folder on every launch and loads that
- * file. When the folder is full or read-only the write fails and the load
- * fails on the path inside the binary ("/$bunfs/root/libopentui-*.so: cannot
- * open shared object file"); when it is mounted noexec the file is written
- * but cannot be mapped ("failed to map segment from shared object"). Either
- * way the library is copied once into the native cache folder and loaded
- * from there on every later launch. The copy is named after the embedded
- * file, whose name carries a hash of its contents, so an upgrade never loads
- * an older library.
- *
- * Bun never deletes the files it writes, so each launch would leave 8 MB in
- * the temp folder until it fills up. On Linux the one this launch mapped is
- * removed once it is loaded: the mapping keeps it usable until exit.
+ * Loads OpenTUI's native render library before the terminal starts, and keeps the standalone binary
+ * starting when its temp folder cannot run it.
  */
 import { mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from "fs";
 import { basename, dirname, join } from "path";
@@ -47,9 +32,8 @@ function embeddedRenderLibPath(env: NodeJS.ProcessEnv): string | null {
 }
 
 /**
- * The folder Bun writes embedded libraries to before loading them: a
- * non-empty `BUN_TMPDIR`, else `TMPDIR`, `TMP` or `TEMP`, else the platform's
- * (Bun 1.3, `RealFS.tmpdirPath`).
+ * The folder Bun writes embedded libraries to before loading them: a non-empty `BUN_TMPDIR`, else
+ * `TMPDIR`, `TMP` or `TEMP`, else the platform's (Bun 1.3, `RealFS.tmpdirPath`).
  */
 function bunTempDir(env: NodeJS.ProcessEnv, platform: NodeJS.Platform): string {
   const dir = env.BUN_TMPDIR || env.TMPDIR || env.TMP || env.TEMP;
@@ -174,12 +158,7 @@ export interface RenderLibLoadOptions {
   startedAtMs: number;
 }
 
-/**
- * Loads the library from the temp folder, and from the cache folder when
- * the temp folder cannot hold or run it. Anything this cannot help with is
- * left as it was: the terminal then fails on it where it always did.
- * Throws {@link RenderLibUnavailableError} when both folders fail.
- */
+/** Loads the library from the temp folder, and from the cache folder when the temp folder cannot hold or run it. */
 export function loadRenderLibWith(options: RenderLibLoadOptions): void {
   const { load, embeddedPath, tempDir, cacheDir } = options;
   let tempError: unknown;

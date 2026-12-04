@@ -1,11 +1,4 @@
-/**
- * Whether a batch of DOM mutations changed what the page shows. React's
- * update of an input clears its `name` and sets it back, and sets its `type`
- * again, on every render of it, so a pane that re-renders without drawing
- * anything new (a throttled total catching up, a flash wearing off) would
- * keep a capture waiting on a page that has long stopped changing. An
- * attribute or a text that ends the batch as it began it has not changed.
- */
+/** Whether a batch of DOM mutations changed what the page shows. */
 export function changedThePage(records: readonly MutationRecord[]): boolean {
   // Each attribute's and text's value before the batch: the old value of its first record.
   const before = new Map<Node, Map<string | null, string | null>>();
@@ -35,9 +28,7 @@ export const SHOT_MUTATION_OPTIONS: MutationObserverInit = {
   subtree: true,
 };
 
-// Effects that request pane data start after the first paint. Waiting only two
-// frames can capture the shell before those requests register, leaving a
-// loading chart or stale performance table in an otherwise valid PNG.
+// Effects that request pane data start after the first paint.
 const SHOT_READY_STABLE_FRAMES = 10;
 const REPORT_STABLE_MS = 75;
 

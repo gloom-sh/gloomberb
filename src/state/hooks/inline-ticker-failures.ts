@@ -36,11 +36,7 @@ export interface InlineTickerFailureCache {
   clear(symbol: string): void;
   /** When the soonest of these symbols becomes retryable, or null if none will. */
   nextRetryAt(symbols: readonly string[], now?: number): number | null;
-  /**
-   * Failures describe one market data provider. Rebinding the registry means a
-   * different provider, a reconnect, or a restored network, so its verdicts no
-   * longer apply and every symbol gets a fresh chance.
-   */
+  /** Failures describe one market data provider. */
   scopeTo(scope: unknown): void;
   reset(): void;
 }

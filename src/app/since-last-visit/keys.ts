@@ -14,10 +14,7 @@ export function bindSinceLastVisitKeys(handlers: SinceLastVisitKeyHandlers): () 
   };
 }
 
-/**
- * Runs the strip's open (its first item) or hide for the notification keys.
- * False when the strip is not showing, so the key goes on to whatever else wants it.
- */
+/** Runs the strip's open (its first item) or hide for the notification keys. */
 export function pressSinceLastVisitKey(kind: "open" | "dismiss"): boolean {
   if (!keyHandlers) return false;
   if (kind === "open") keyHandlers.open();

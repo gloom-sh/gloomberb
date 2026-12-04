@@ -20,9 +20,8 @@ interface SuffixedListingMerge {
   /** The rows to save: each listing's row with what its suffixed rows held, then those rows emptied. */
   saves: TickerRecord[];
   /**
-   * Each suffixed row's key to its listing row's key: the rows merged now,
-   * and ones merged before, whose targets an older copy of the config may
-   * still name.
+   * Each suffixed row's key to its listing row's key: the rows merged now, and ones merged before, whose
+   * targets an older copy of the config may still name.
    */
   moved: Map<string, string>;
   /** Custom fields a suffixed row held another value for than its listing's row did: kept on the suffixed row. */
@@ -46,11 +45,7 @@ function isEmptyValue(value: unknown): boolean {
   return value == null || (typeof value === "string" && value.trim() === "");
 }
 
-/**
- * The listing's custom fields with the suffixed row's: the listing's value
- * where it has one, else the suffixed row's. A field both hold with other
- * values keeps the listing's, and the suffixed row's value stays with it.
- */
+/** The listing's custom fields with the suffixed row's: the listing's value where it has one, else the suffixed row's. */
 function mergeCustom(listing: Record<string, unknown>, suffixed: Record<string, unknown>) {
   const custom = { ...listing };
   const kept: Record<string, unknown> = {};
@@ -63,11 +58,8 @@ function mergeCustom(listing: Record<string, unknown>, suffixed: Record<string, 
 }
 
 /**
- * The key of a listing's row (SYMBOL on VENUE): the row saved there already,
- * under the bare symbol or a venue key, else, when `create`, the venue's key
- * (GARAN:BIST, SHOP:XTSE). A merge never takes the bare key, so typing SHOP
- * still means the US listing. Null when there is none to take, or the
- * venue's key holds another venue's row.
+ * The key of a listing's row (SYMBOL on VENUE): the row saved there already, under the bare symbol or
+ * a venue key, else, when `create`, the venue's key (GARAN:BIST, SHOP:XTSE).
  */
 function listingKey(
   symbol: string,
@@ -86,15 +78,8 @@ function listingKey(
 }
 
 /**
- * Rows a portfolio or watchlist holds under a vendor's suffixed key (GARAN.IS
- * on BIST) merged into their listing's own row (GARAN on BIST), which is made
- * when there is none (`listingKey`): memberships, tags and custom fields
- * (`mergeCustom`) join, and lots are added, each once: the listing's row
- * records what it took (`mergedLots`), so a copy sync brings back is not
- * counted twice. The suffixed row stays, emptied, for a link or a layout that
- * names it. A broker's row is the broker's to key and stays as it is, and so
- * does a suffix no saved venue confirms (`listingSuffixVenue`: MKC.V on NYSE
- * is a share class). Null when no suffixed row has a listing's row.
+ * Rows a portfolio or watchlist holds under a vendor's suffixed key (GARAN.IS on BIST) merged into
+ * their listing's own row (GARAN on BIST), which is made when there is none (`listingKey`): memberships, tags and custom fields (`mergeCustom`) join, and lots are added, each once: the listing's row records what it took (`mergedLots`), so a copy sync brings back is not counted twice.
  */
 export function mergeSuffixedListings(tickers: readonly TickerRecord[]): SuffixedListingMerge | null {
   const rows = new Map(tickers.map((ticker) => [ticker.metadata.ticker, ticker] as const));
@@ -164,9 +149,8 @@ export function mergeSuffixedListings(tickers: readonly TickerRecord[]): Suffixe
 }
 
 /**
- * The config with each portfolio's target for a suffixed key moved to its
- * listing's row, added to any target that row had: the two rows' share of
- * the portfolio is one listing's. The same config when no target moved.
+ * The config with each portfolio's target for a suffixed key moved to its listing's row, added to any
+ * target that row had: the two rows' share of the portfolio is one listing's.
  */
 export function moveTargetWeights(config: AppConfig, moved: ReadonlyMap<string, string>): AppConfig {
   let changed = false;
@@ -186,10 +170,8 @@ export function moveTargetWeights(config: AppConfig, moved: ReadonlyMap<string, 
 }
 
 /**
- * `mergeSuffixedListings` for a saved profile: the config with its targets
- * moved is saved first, then the rows, the listings' before the ones they
- * took from, so a stop at any point leaves nothing a second run does not
- * finish. The profile comes back as it now is; null when nothing changed.
+ * `mergeSuffixedListings` for a saved profile: the config with its targets moved is saved first, then
+ * the rows, the listings' before the ones they took from, so a stop at any point leaves nothing a second run does not finish.
  */
 export async function mergeSavedSuffixedListings(
   tickers: readonly TickerRecord[],

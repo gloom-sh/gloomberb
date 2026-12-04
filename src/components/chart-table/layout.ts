@@ -1,12 +1,7 @@
 import { statGridRows, type StatItem } from "../ui/stat-grid";
 import { getTableWidth, hasMeaningfulTableHorizontalOverflow, hiddenTableColumnRows, markHiddenTableColumns, type TableWidthColumn } from "../ui/table-layout";
 
-/**
- * Drop optional columns in priority order, using the same widths as the table. An entry that lists several ids drops
- * them together: a figure and the date it is read with never show apart. What it drops is marked on the columns
- * (`markHiddenTableColumns`), so the table says so above its header (`2 hidden · OPEN INT, OI DATE`) instead of
- * leaving a narrow pane's columns out without a word.
- */
+/** Drop optional columns in priority order, using the same widths as the table. */
 export function fitChartTableColumns<C extends TableWidthColumn & { id: string }>(
   columns: readonly C[],
   width: number,
@@ -42,10 +37,7 @@ const WRAPPED_FIGURE_SHARE = 1 / 3;
 /** An empty table's message: a line saying why, with a blank row above and below it. */
 const EMPTY_TABLE_ROWS = 3;
 
-/**
- * The body rows a table needs: its rows, or room for the message an empty one
- * draws. With no chrome there is no table, so no message: the chart takes it all.
- */
+/** The body rows a table needs: its rows, or room for the message an empty one draws. */
 function tableBodyRows(rows: number, chrome: number): number {
   return rows > 0 ? rows : chrome > 0 ? EMPTY_TABLE_ROWS : 0;
 }
@@ -58,10 +50,7 @@ export function chartTableChromeRows(columns: readonly TableWidthColumn[], width
   return 1 + hiddenTableColumnRows(columns, tableRows) + Number(hasMeaningfulTableHorizontalOverflow(getTableWidth(columns), width - 1));
 }
 
-/**
- * What the band above the table shows: the full chart, one row with the label,
- * a sparkline and the value, or nothing.
- */
+/** What the band above the table shows: the full chart, one row with the label, a sparkline and the value, or nothing. */
 export type ChartBandMode = "full" | "strip" | "none";
 
 export interface ChartTableLayoutInput {
@@ -76,15 +65,7 @@ export interface ChartTableLayoutInput {
   tableRows: number;
   /** Rows the table spends on its header, plus one when a horizontal scrollbar shows. */
   tableChromeRows?: number;
-  /**
-   * Null when there is nothing to chart. `compactRows` is the least it can
-   * draw in below a short table; `maxRows` caps content with a natural
-   * height (a few bars), whose rows beyond it go to the table; `maxShare`
-   * caps the query bar, the figures and the chart together at that share of
-   * `height` (a third under a board whose rows come first), the figures
-   * keeping one row and then the chart a strip when that is less than they
-   * draw in.
-   */
+  /** Null when there is nothing to chart. */
   chart: { minRows?: number; compactRows?: number; maxRows?: number; maxShare?: number; strip?: boolean } | null;
 }
 
@@ -103,11 +84,8 @@ function figureRows(figures: readonly StatItem[], width: number, maxLines: numbe
 }
 
 /**
- * The figures that fit the row budget a line each, dropped from the end, and
- * the lines they may take: a whole-row figure too narrow for one line wraps
- * onto a second rather than cut a date, into rows up to WRAPPED_FIGURE_SHARE
- * of the body, the leading ones first; the rest keep one line, cut. Wrapping
- * never costs a figure that fits a line. A budget of one row wraps none.
+ * The figures that fit the row budget a line each, dropped from the end, and the lines they may take:
+ * a whole-row figure too narrow for one line wraps onto a second rather than cut a date, into rows up to WRAPPED_FIGURE_SHARE of the body, the leading ones first; the rest keep one line, cut.
  */
 function fitFigures(figures: readonly StatItem[], width: number, maxRows: number, body: number): { figures: StatItem[]; maxLines: number } {
   const kept = [...figures];
@@ -118,17 +96,7 @@ function fitFigures(figures: readonly StatItem[], width: number, maxRows: number
   return { figures: kept, maxLines: maxRows > 1 ? Math.max(maxRows, Math.floor(body * WRAPPED_FIGURE_SHARE)) : maxRows };
 }
 
-/**
- * The one height rule for a pane that shows figures, then a chart, then a
- * table, at every size:
- *
- * - The table always keeps its header and a few rows (all of them when it has
- *   fewer, and the line saying why when it has none), so the rows the pane is
- *   about never vanish.
- * - The chart takes 40% of what is left, or everything the table does not
- *   need when all its rows fit, so no blank band opens under a short table.
- * - Below a readable chart the band becomes a one-row strip, then nothing.
- */
+/** The one height rule for a pane that shows figures, then a chart, then a table, at every size. */
 export function chartTableLayout(input: ChartTableLayoutInput): ChartTableLayout {
   const body = Math.max(0, Math.floor(input.height) - (input.queryRows ?? 0));
   const essential = (input.figures ?? []).filter((item) => item.essential === true);

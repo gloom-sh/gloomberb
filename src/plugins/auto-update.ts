@@ -6,30 +6,11 @@ import { applicationPluginMeta } from "./builtin/builtin-plugin-meta";
 import { hasUpdate, type RegistryPlugin } from "./marketplace/model";
 import type { PluginOperationResult, PluginPin } from "./marketplace/store";
 
-/**
- * Keeps official plugins current without their users having to.
- *
- * Gloomberb updates itself, but a plugin moves only when it is updated, so a
- * host release that retires an API would strand every checkout still using
- * it. Plugins Gloom publishes (registry entries whose repository gloom-sh
- * owns) therefore update in the background: once after Gloomberb itself
- * changed version, then at most once a day, and at startup for one that
- * failed to load on a host export this build does not have.
- *
- * An automatic update takes the same guards as the Plugins pane's: it only
- * moves forward, never to code this Gloomberb is too old for, never over a
- * linked or locally edited checkout, and peers first. Third-party plugins,
- * and anything installed from a repository the registry does not list, are
- * left to their users. A leftover checkout of a plugin that is built in now
- * (absorbed.ts) is never pulled, however stale the registry.
- */
+/** Keeps official plugins current without their users having to. */
 
 const OFFICIAL_PLUGIN_OWNER = "gloom-sh";
 
-/**
- * The Plugins pane setting, kept in the config of the built-in plugin that
- * owns the pane. Absent means on.
- */
+/** The Plugins pane setting, kept in the config of the built-in plugin that owns the pane. */
 export const PLUGIN_AUTO_UPDATE_SETTING = { pluginId: applicationPluginMeta.id, key: "autoUpdateOfficialPlugins" } as const;
 
 export function pluginAutoUpdateEnabled(config: Pick<AppConfig, "pluginConfig"> | null | undefined): boolean {
@@ -104,11 +85,7 @@ function peersFirst(candidates: readonly Candidate[]): Candidate[] {
   return ordered;
 }
 
-/**
- * Updates every official plugin that has a newer compatible version, or only
- * the folders in `only`. Never throws for one plugin: a failure is logged and
- * the rest carry on, except a plugin whose peer had an update it did not get.
- */
+/** Updates every official plugin that has a newer compatible version, or only the folders in `only`. */
 export async function runPluginAutoUpdate(
   deps: PluginAutoUpdateDeps,
   only?: readonly string[],

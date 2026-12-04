@@ -8,12 +8,7 @@ export const LETTER_KIND_LABELS: Record<LetterKind, string> = {
   annual_report: "Annual report",
 };
 
-/**
- * What the Kind filter can show. The default leaves out the annual reports,
- * which EDGAR sends by the dozen in proxy season and would bury the letters;
- * they are one choice away, as is each kind on its own and everything.
- * `kinds: null` asks for every kind.
- */
+/** What the Kind filter can show. */
 export const LETTER_KIND_VIEWS = {
   no_annual_reports: { label: "All but annual reports", kinds: ["shareholder_letter", "memo", "commentary"] },
   shareholder_letter: { label: "Shareholder letters", kinds: ["shareholder_letter"] },
@@ -40,10 +35,7 @@ export const DATE_BASIS_LABELS: Record<LetterDateBasis, string> = {
 export const isOwnKey = <T extends object>(record: T, key: unknown): key is keyof T =>
   typeof key === "string" && Object.prototype.hasOwnProperty.call(record, key);
 
-/**
- * The view a saved filter names. Anything else, including an older build's
- * "all" or an inherited name such as `constructor`, is the default view.
- */
+/** The view a saved filter names. */
 export function letterKindView(value: unknown): LetterKindView {
   return isOwnKey(LETTER_KIND_VIEWS, value) ? value : DEFAULT_KIND_VIEW;
 }

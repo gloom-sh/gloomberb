@@ -9,9 +9,8 @@ export function utcDay(value: Date | number): string {
 }
 
 /**
- * The calendar day a value names, as an ISO day (`2026-08-21`): the day an
- * ISO date or timestamp string starts with, as written, or a Date or epoch
- * read in UTC. Null for anything else, a month (`2026-10`) or a word included.
+ * The calendar day a value names, as an ISO day (`2026-08-21`): the day an ISO date or timestamp
+ * string starts with, as written, or a Date or epoch read in UTC.
  */
 export function isoDay(value: unknown): string | null {
   if (typeof value === "string") return ISO_DAY.exec(value.trim())?.[1] ?? null;
@@ -23,9 +22,8 @@ export function isoDay(value: unknown): string | null {
 export type DayCellForm = "full" | "no-year";
 
 /**
- * A calendar day as every table, and the text report beside it, writes one
- * (docs/pane-conventions.md, "One date format"): `21 Aug 2026`, `21 Aug`.
- * Text that names no day (`TBD`) is kept; nothing is the dash.
+ * A calendar day as every table, and the text report beside it, writes one (docs/pane-conventions.md,
+ * "One date format"): `21 Aug 2026`, `21 Aug`.
  */
 export function formatDay(value: unknown, form: DayCellForm = "full"): string {
   const day = isoDay(value);
@@ -36,9 +34,8 @@ export function formatDay(value: unknown, form: DayCellForm = "full"): string {
 const ISO_DAYS_IN_TEXT = /\b\d{4}-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12]\d|3[01])\b/g;
 
 /**
- * Words with every ISO day in them written day first, for a figure's dated
- * detail (`2026-10-16 close` is `16 Oct 2026 close`). A timestamp's day
- * (`2026-10-16T13:21Z`) is not a day on its own and stays as it is.
+ * Words with every ISO day in them written day first, for a figure's dated detail (`2026-10-16 close`
+ * is `16 Oct 2026 close`).
  */
 export function formatDaysInText(text: string, form: DayCellForm = "full"): string {
   return text.replace(ISO_DAYS_IN_TEXT, (day) => formatDay(day, form));
@@ -47,11 +44,7 @@ export function formatDaysInText(text: string, form: DayCellForm = "full"): stri
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 const DAY_TEXT = /^(\d{2}) ([A-Z][a-z]{2}) (\d{4})$/;
 
-/**
- * The ISO day `formatDay` wrote (`21 Aug 2026` is `2026-08-21`), so an export
- * of a drawn day keeps the day; null for other text, a day no calendar has
- * (`31 Feb 2026`) included.
- */
+/** The ISO day `formatDay` wrote (`21 Aug 2026` is `2026-08-21`), so an export of a drawn day keeps the day. */
 export function dayFromText(text: string): string | null {
   const match = DAY_TEXT.exec(text.trim());
   const month = match ? MONTHS.indexOf(match[2]!) : -1;

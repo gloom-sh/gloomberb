@@ -4,10 +4,8 @@
  */
 
 /**
- * What a day's level rests on: the day's trades, or the clearing house's
- * end-of-day settlement price on a day without enough agreeing trades (its
- * `prints` is then 0). Absent from a server that predates it, which read as
- * `traded`.
+ * What a day's level rests on: the day's trades, or the clearing house's end-of-day settlement price
+ * on a day without enough agreeing trades (its `prints` is then 0).
  */
 export type CreditLevelKind = "traded" | "settlement";
 
@@ -19,9 +17,8 @@ export interface CreditBoardPoint {
   /** The contract that was on the run that day, e.g. "2031-12-20". */
   maturity: string;
   /**
-   * HY and EM: the day's price as a conventional spread in bp (ISDA standard
-   * model at the index's coupon and standard recovery). Absent from a server
-   * that predates it and on spread-quoted indexes; null where no spread fits.
+   * HY and EM: the day's price as a conventional spread in bp (ISDA standard model at the index's coupon
+   * and standard recovery).
    */
   spreadBp?: number | null;
 }
@@ -46,9 +43,8 @@ export interface CdxBoardIndex {
   /** HY and EM: the latest level as a conventional spread in bp, as on each point. */
   spreadBp?: number | null;
   /**
-   * The latest day is today's New York trade date, still trading: its level
-   * and prints are so far and the moves run to `changeDate`. Absent from a
-   * server that predates it, which the board then works out from the date.
+   * The latest day is today's New York trade date, still trading: its level and prints are so far and
+   * the moves run to `changeDate`.
    */
   partial?: boolean;
   /** When the latest day's last print on its contract was executed, ISO UTC. */

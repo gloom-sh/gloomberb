@@ -8,9 +8,8 @@ import type { TimeRange } from "../../../../time-series/range";
 import { CHART_RESOLUTION_STEP_MS, type ManualChartResolution } from "../../../../time-series/resolution";
 
 /**
- * The range a price history opens on, in Historical Prices, `fn HP` and
- * `shot HP`: a recent window in daily bars (RANGE_HISTORY_RESOLUTION serves
- * 1M to 1Y daily). 5Y is weekly and ALL monthly, so neither is a place to start.
+ * The range a price history opens on, in Historical Prices, `fn HP` and `shot HP`: a recent window in
+ * daily bars (RANGE_HISTORY_RESOLUTION serves 1M to 1Y daily). 5Y is weekly and ALL monthly, so neither is a place to start.
  */
 export const HISTORY_DEFAULT_RANGE: TimeRange = "3M";
 
@@ -22,11 +21,8 @@ const INTRADAY_SIZES: readonly ManualChartResolution[] = ["1m", "5m", "15m", "30
 const INTRADAY_BELOW_MS = 0.8 * CHART_RESOLUTION_STEP_MS["1d"];
 
 /**
- * The bar size of a history, read from the usual spacing of its bars
- * (medianBarGap), as `history` reads it, so the gap a holiday leaves does not
- * make daily bars weekly. Daily when there is no gap to read. Daily or longer
- * bars asked for in a size (`requested`, the range's) are that size unless
- * the bars show otherwise (requestedBarSize).
+ * The bar size of a history, read from the usual spacing of its bars (medianBarGap), as `history`
+ * reads it, so the gap a holiday leaves does not make daily bars weekly.
  */
 export function historyBarSize(times: readonly number[], requested?: ManualChartResolution | null): HistoryBarSize {
   const gap = medianBarGap(times);

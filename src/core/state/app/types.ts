@@ -95,10 +95,7 @@ export interface AppState {
   focusedPaneId: string | null;
   previousFocusedPaneId: string | null;
   paneState: Record<string, PaneRuntimeState>;
-  /**
-   * The tickers of panes in another desktop window that panes here follow,
-   * by pane id. Set by the desktop process; absent everywhere else.
-   */
+  /** The tickers of panes in another desktop window that panes here follow, by pane id. */
   linkedTickers?: Record<string, string>;
   recentTickers: string[];
   commandBarOpen: boolean;
@@ -119,18 +116,9 @@ export interface AppState {
   updateCheckInProgress: boolean;
   updateNotice: string | null;
   layoutHistory: Record<number, LayoutHistoryEntry>;
-  /**
-   * The pane-state keys set in this session, by pane id, as opposed to
-   * restored with the workspace (see `pane-choices.ts`). Session only: never
-   * saved and never sent to another window.
-   */
+  /** The pane-state keys set in this session, by pane id, as opposed to restored with the workspace (see `pane-choices.ts`). */
   paneChoices?: Record<string, Readonly<Record<string, true>>>;
-  /**
-   * Panes at work that a layout change must not cut off: an Ask Gloom answer
-   * still coming in, with the tool calls it runs. A layout that takes the
-   * screen takes them along (`busy-panes.ts`). Session only: never saved and
-   * never sent to another window.
-   */
+  /** Panes at work that a layout change must not cut off: an Ask Gloom answer still coming in, with the tool calls it runs. */
   busyPaneIds?: ReadonlySet<string>;
 }
 
@@ -214,11 +202,7 @@ export type AppAction =
   | { type: "DELETE_LAYOUT"; index: number }
   | { type: "RENAME_LAYOUT"; index: number; name: string }
   | { type: "DUPLICATE_LAYOUT"; index: number }
-  /**
-   * Moves a pane out of the active layout into a new layout of its own, named
-   * `name` (made unique), which becomes active. `sourceLayoutId` names the
-   * layout it left when that one has no id yet, so Move Back can find it.
-   */
+  /** Moves a pane out of the active layout into a new layout of its own, named `name` (made unique), which becomes active. */
   | { type: "MOVE_PANE_TO_NEW_LAYOUT"; paneId: string; name: string; sourceLayoutId: string }
   /** Returns a pane Move to New Layout moved to the layout it came from, which becomes active. */
   | { type: "MOVE_PANE_BACK"; paneId: string }

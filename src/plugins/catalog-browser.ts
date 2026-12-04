@@ -256,11 +256,7 @@ const browserEarningsPlugin = composeBuiltinPlugin({
   ],
 });
 
-/**
- * Reviewed browser catalog. Native brokers, filesystem/local-process plugins,
- * and modules whose data path is not available through Gloom Cloud or a
- * browser-safe public API are absent rather than registered behind stubs.
- */
+/** Reviewed browser catalog. */
 export const browserBuiltinPlugins: readonly GloomPlugin[] = [
   {
     ...gloomberbCloudPlugin,
@@ -299,12 +295,8 @@ export const browserBuiltinPlugins: readonly GloomPlugin[] = [
 ];
 
 /**
- * The plugin list the hosted web app runs: the reviewed built-ins above plus the
- * plugins compiled into the build from their own repositories, which arrive as
- * loaded modules rather than imports (see `renderers/browser/bundled-plugins.ts`).
- *
- * A plugin that failed to load is dropped here and reported by the marketplace,
- * so one broken bundle cannot take the app down with it.
+ * The plugin list the hosted web app runs: the reviewed built-ins above plus the plugins compiled into
+ * the build from their own repositories, which arrive as loaded modules rather than imports (see `renderers/browser/bundled-plugins.ts`).
  */
 export function getBrowserPlugins(
   bundledPlugins: readonly LoadedExternalPlugin[] = [],

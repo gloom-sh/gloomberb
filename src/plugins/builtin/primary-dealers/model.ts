@@ -44,12 +44,7 @@ export interface DealerRow {
 const total = (id: string, label: string, ...keys: string[]): RowDef => ({ id, label, tab: "positions", depth: 0, keys });
 const part = (id: string, label: string, ...keys: string[]): RowDef => ({ id, label, tab: "positions", depth: 1, keys });
 
-/**
- * The positions the board shows, in reading order: a total, then what it is
- * made of. Every total is the exact sum of its breakdown in each week of the
- * release (the Fed's own description of the Treasury total says it leaves TIPS
- * out, and its numbers include them), so the breakdown always adds up.
- */
+/** The positions the board shows, in reading order: a total, then what it is made of. */
 const POSITION_ROWS: readonly RowDef[] = [
   total("treasuries", "Treasuries", "PDPOSGST-TOT"),
   part("bills", "Bills", "PDPOSGS-B"),
@@ -80,11 +75,7 @@ const POSITION_ROWS: readonly RowDef[] = [
   total("abs", "ABS", "PDPOSABS-TOT"),
 ];
 
-/**
- * Settlement fails: deliver, then receive, for each asset, as the release
- * names them (PDFTD and PDFTR). Corporate and agency-debt fails stay off: they
- * are a different order of size and not what the tab is read for.
- */
+/** Settlement fails: deliver, then receive, for each asset, as the release names them (PDFTD and PDFTR). */
 const FAIL_ASSETS = [
   ["USTET", "Treasuries ex-TIPS"],
   ["UST", "TIPS"],

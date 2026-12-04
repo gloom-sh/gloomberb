@@ -38,21 +38,14 @@ function reasonCodeOf(message: string): ProviderReasonCode {
 }
 
 /**
- * How a load that threw is recorded: `retryable_error` for a failure asking
- * again may get past (no connection, a timeout, 429, a 5xx:
- * `isTransientFailure`), including the router's answer that no source served
- * it because one timed out (`isTransientSourceFailure`), whose kept data is
- * then a saved copy (`savedCopyEntryAt`), and `fatal_error` for any other.
+ * How a load that threw is recorded: `retryable_error` for a failure asking again may get past (no
+ * connection, a timeout, 429, a 5xx: `isTransientFailure`), including the router's answer that no source served it because one timed out (`isTransientSourceFailure`), whose kept data is then a saved copy (`savedCopyEntryAt`), and `fatal_error` for any other.
  */
 export function errorStatus(error: unknown): "retryable_error" | "fatal_error" {
   return isTransientFailure(error) || isTransientSourceFailure(error) ? "retryable_error" : "fatal_error";
 }
 
-/**
- * As `errorStatus`, with an answer that there is nothing (no data, not found)
- * recorded as `empty`. A transient failure stays one whatever it says: a 503
- * "Service unavailable" is an outage, not an empty answer.
- */
+/** As `errorStatus`, with an answer that there is nothing (no data, not found) recorded as `empty`. */
 export function failureStatus(error: unknown, classified: { message: string }): ProviderAttempt["status"] {
   const status = errorStatus(error);
   return status === "fatal_error" && EXPECTED_EMPTY.test(classified.message) ? "empty" : status;
@@ -63,12 +56,7 @@ export function hasFreshEntryData<T>(entry: QueryEntry<T>, ttlMs: number, now = 
   return entry.fetchedAt != null && now - entry.fetchedAt < ttlMs;
 }
 
-/**
- * The last request for this entry failed or came back empty a moment ago.
- * A symbol with no financials (an index, a crypto pair) fails every time;
- * without this, each pane, cursor move or warm-up asks again. One that
- * finished by `since` does not count.
- */
+/** The last request for this entry failed or came back empty a moment ago. */
 export function hasRecentFailedAttempt<T>(entry: QueryEntry<T>, retryAfterMs: number, now = Date.now(), since = 0): boolean {
   const attempt = entry.attempts.at(-1);
   return !!attempt && attempt.status !== "success" && attempt.status !== "partial"
@@ -76,9 +64,8 @@ export function hasRecentFailedAttempt<T>(entry: QueryEntry<T>, retryAfterMs: nu
 }
 
 /**
- * A load of this entry failed (its last request errored), rather than
- * answering, empty or not: what an outage leaves behind, and what is asked
- * again once the service answers.
+ * A load of this entry failed (its last request errored), rather than answering, empty or not: what an
+ * outage leaves behind, and what is asked again once the service answers.
  */
 export function hasFailedLoad<T>(entry: QueryEntry<T>): boolean {
   const status = entry.attempts.at(-1)?.status;
@@ -166,11 +153,7 @@ export function readyChartEntry(
     ...(data && !hasUsablePriceHistory(data) ? { error: { reasonCode: "NO_DATA", message: EMPTY_MESSAGE } } : {}) };
 }
 
-/**
- * A request can resolve after the stream has already delivered a later tick
- * for the same key. The held quote stays when it is current for the session
- * and observed after the incoming one; the request still counts as a refresh.
- */
+/** A request can resolve after the stream has already delivered a later tick for the same key. */
 export function heldQuoteSupersedes(current: QueryEntry<Quote>, incoming: Quote, now = Date.now()): Quote | null {
   const held = current.data ?? current.lastGoodData;
   if (current.savedCopyAt != null || !held || held === incoming) return null;
@@ -196,9 +179,7 @@ export function readyQuoteEntry(
   }
   if (isQuoteStaleForCurrentSession(quote)) {
     const keepFreshQuote = hasFreshQuoteForCurrentSession([current.data, current.lastGoodData]);
-    // A request answers with a stale quote only when no source has a current
-    // one (`acceptLastKnown`). With nothing current held, that last known
-    // price, flagged stale, beats no price. Stream ticks never bring one in.
+    // A request answers with a stale quote only when no source has a current one (`acceptLastKnown`).
     if (options.acceptLastKnown && !keepFreshQuote) {
       return readyEntry(current, { ...quote, stale: true }, source, attempts, { keepLastGoodOnEmpty: true });
     }

@@ -1,7 +1,4 @@
-/**
- * Korean dictionary, keyed by the original English UI text.
- * Keep finance terminology precise and translations concise for dense layouts.
- */
+/** Korean dictionary, keyed by the original English UI text. */
 export const ko: Record<string, string> = {
   "NAV · as of {date}": "NAV · {date} 기준",
   // ── Common UI ────────────────────────────────────────────────

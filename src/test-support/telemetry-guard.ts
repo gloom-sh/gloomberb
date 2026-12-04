@@ -1,9 +1,8 @@
 import { afterAll, afterEach, beforeEach } from "bun:test";
 
 /**
- * The paths a running app reports itself on: crash reports and usage counts
- * (`/telemetry/`), research activity (`/activity/`) and command-search reports
- * (`/assist/searches`). The web app reaches them under `/api`.
+ * The paths a running app reports itself on: crash reports and usage counts (`/telemetry/`), research
+ * activity (`/activity/`) and command-search reports (`/assist/searches`).
  */
 const TELEMETRY_PATH = /^(?:\/api)?\/(?:telemetry\/|activity\/|assist\/searches$)/;
 
@@ -22,15 +21,8 @@ function isTelemetryRequest(input: RequestInfo | URL): boolean {
 const attempts: string[] = [];
 
 /**
- * Tests never send usage counts or crash reports: `test-env.ts` turns them off
- * for the whole process and for every process a test starts. A test that
- * checks telemetry itself opts in and stubs the transport
- * (`setCloudApiFetchTransport`), so nothing reaches `globalThis.fetch`.
- *
- * This is the net under that: a telemetry request that does reach the real
- * `fetch` is refused and fails the test running when it was made (a fire and
- * forget caller swallows the refusal, so throwing alone would pass), or the
- * run's final check when it was made after the last test.
+ * Tests never send usage counts or crash reports: `test-env.ts` turns them off for the whole process
+ * and for every process a test starts.
  */
 const realFetch = globalThis.fetch;
 const guardedFetch = Object.assign(

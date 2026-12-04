@@ -26,12 +26,7 @@ export function withUpdateChannel(config: AppConfig, channel: UpdateChannel): Ap
   return channel === "nightly" ? { ...rest, updates: { channel } } : rest;
 }
 
-/**
- * Whether a downloaded update still follows `channel`'s rules: nightly takes
- * any newer release, stable only a stable one. A nightly build downloaded
- * before the switch back to stable does not fit, and is taken back rather
- * than installed by the next restart.
- */
+/** Whether a downloaded update still follows `channel`'s rules: nightly takes any newer release, stable only a stable one. */
 export function stagedUpdateFitsChannel(release: { version: string } | null | undefined, channel: UpdateChannel): boolean {
   return channel === "nightly" || !release || !isPrereleaseVersion(release.version);
 }

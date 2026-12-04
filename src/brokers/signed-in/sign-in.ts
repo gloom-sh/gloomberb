@@ -1,15 +1,4 @@
-/**
- * Connecting a signed-in broker: Gloom Cloud hands out a link, the user opens
- * it and signs in to the broker there. The link goes on only in a browser
- * signed in to Gloom as this account, so a link someone else started cannot
- * attach their brokerage to it. The connection itself lives in the Cloud
- * account, shared by every device and by the user's agents.
- *
- * A broker that sends the browser back to the device only (`loopback`) comes
- * back to a listener this app opens for the sign-in, or, when the browser is
- * on another computer, to the address the user pastes; the app hands that
- * answer to Cloud, which finishes the sign-in.
- */
+/** Connecting a signed-in broker: Gloom Cloud hands out a link, the user opens it and signs in to the broker there. */
 import { t, tf } from "../../i18n";
 import { logFailure } from "../../utils/log-failure";
 import { ApiRequestError } from "../../api-client/errors";
@@ -28,10 +17,7 @@ import {
   type BrokerSignInAnswer,
 } from "./loopback";
 
-/**
- * "signed-out": Gloom refused the session, so the dialog host signs in again.
- * "finishing": the broker's answer is in and Gloom Cloud is finishing.
- */
+/** "signed-out": Gloom refused the session, so the dialog host signs in again. */
 type BrokerSignInPhase = "starting" | "waiting" | "finishing" | "connected" | "signed-out" | "error";
 
 export interface BrokerSignInSnapshot {
@@ -49,11 +35,7 @@ export interface BrokerSignInSnapshot {
 export type BrokerConnectionRead = Pick<SignedInBrokerConnection, "status"> & { connectedAt?: string | null };
 
 export interface BrokerSignInOptions {
-  /**
-   * Sign in again although the broker is connected, to start a new sign-in
-   * before the broker ends the old one. Without it a connected broker is done
-   * at once, as when a device adds a connection the account already holds.
-   */
+  /** Sign in again although the broker is connected, to start a new sign-in before the broker ends the old one. */
   renew?: boolean;
 }
 

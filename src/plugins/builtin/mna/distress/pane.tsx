@@ -115,19 +115,14 @@ interface RowSpec<Row> {
 }
 
 /**
- * Public records about companies in difficulty, one list per source: 8-K
- * filings, going-concern disclosures, exchange listing designations and
- * insolvency notices. Every view is free and needs no account.
+ * Public records about companies in difficulty, one list per source: 8-K filings, going-concern
+ * disclosures, exchange listing designations and insolvency notices.
  */
 export function DistressBoard({ focused, width, height, tabStrip = null }: {
   focused: boolean;
   width: number;
   height: number;
-  /**
-   * The pane's own tab strip when the body draws it (the terminal). The source
-   * picker then shares its row, so the query bar keeps its width for filters;
-   * on the desktop the strip is in the title bar and the picker is the bar's view.
-   */
+  /** The pane's own tab strip when the body draws it (the terminal). */
   tabStrip?: ReactNode;
 }) {
   const [storedView, setView] = usePluginPaneState<string>("distress:view", DEFAULT_DISTRESS_VIEW);

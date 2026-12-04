@@ -7,13 +7,8 @@ type FredRow = readonly [seriesId: string, name: string, unit: string, frequency
 const BILL_TAGS = ["bill", "T-bill", "T-bills", "tbill", "tbills", "money markets", "money market"] as const;
 
 /**
- * The FRED series Gloom Cloud serves, by group, except the Treasury constant
- * maturities (UST:2Y and so on, from the yield curve) and the credit spreads
- * and yields (from the credit plugin). Ids follow the server's allowlist: a
- * series added there is listed here to reach the catalog.
- * Türkiye's CPI, Brazil's IPCA, MAS's SORA and NAHB's housing market index
- * are served the same way but are not on FRED; their rows name TurkStat,
- * IBGE, MAS and NAHB (`seriesNotOnFred`).
+ * The FRED series Gloom Cloud serves, by group, except the Treasury constant maturities (UST:2Y and so
+ * on, from the yield curve) and the credit spreads and yields (from the credit plugin).
  */
 const GROUPS: ReadonlyArray<{ group: string; rows: readonly FredRow[] }> = [
   {

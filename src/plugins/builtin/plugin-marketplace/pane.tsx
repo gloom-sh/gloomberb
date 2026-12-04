@@ -88,10 +88,8 @@ function categoryLabel(category: string): string {
 }
 
 /**
- * A row reads as a name, a short line and three chips: how many panes, the
- * codes that open them, and how many of its functions Pro unlocks. Narrow
- * panes give up the Pro count, then the codes. Versions are in the detail;
- * a waiting update shows in the status.
+ * A row reads as a name, a short line and three chips: how many panes, the codes that open them, and
+ * how many of its functions Pro unlocks.
  */
 function buildColumns(width: number, fit: { functions: number; status: number }): Column[] {
   const nameWidth = Math.min(23, Math.max(14, Math.floor(width * 0.2)));
@@ -117,10 +115,7 @@ interface EntryFacts {
   pro: number;
 }
 
-/**
- * Read from what the plugin registered when it is loaded here, so a built-in
- * reads the way this build has it; from what the feed says otherwise.
- */
+/** Read from what the plugin registered when it is loaded here, so a built-in reads the way this build has it. */
 function entryFacts(entry: MarketplaceEntry, host: MarketplaceHost | null): EntryFacts {
   const live = entry.installed && host && !entry.loadError ? host.contributions(entry.id) : null;
   const functions = live
@@ -293,10 +288,7 @@ function functionShotUrl(code: string): string {
   return `https://gloom.sh/screenshots/fn/${encodeURIComponent(code)}.png`;
 }
 
-/**
- * A built-in: what it adds and what Pro opens, function by function. The
- * desktop shows a capture or two; the terminal leaves them to gloom.sh.
- */
+/** A built-in: what it adds and what Pro opens, function by function. */
 function BuiltinDetail({ entry, width, facts, scrollRef }: {
   entry: MarketplaceEntry;
   width: number;

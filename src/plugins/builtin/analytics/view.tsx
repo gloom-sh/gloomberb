@@ -19,12 +19,7 @@ export interface AnalyticsMetricRow {
   color?: string;
 }
 
-/**
- * Most important first: in a short pane the figures at the end give way. The
- * account's level and its moves lead, with how old they are and where they
- * come from right after; the basket estimates follow and the margin detail
- * closes the list.
- */
+/** Most important first: in a short pane the figures at the end give way. */
 const FIGURE_ORDER = [
   "fx-unavailable",
   "net-liquidation",
@@ -53,13 +48,7 @@ function figureRank(id: string): number {
   return index < 0 ? FIGURE_ORDER.length : index;
 }
 
-/**
- * The overview's summary and risk rows as one set of figures. A figure's
- * detail stays short so the grid keeps its columns: the P&L percent loses its
- * brackets, a risk row's sample window shows only when the grid has the room
- * for it at `width`, and why a risk row reads "—" goes to the footer
- * (`riskFigureNotices`).
- */
+/** The overview's summary and risk rows as one set of figures. */
 export function analyticsFigures(
   summaryRows: readonly AnalyticsMetricRow[],
   riskRows: readonly AnalyticsMetricRow[],

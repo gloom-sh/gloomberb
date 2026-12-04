@@ -20,12 +20,7 @@ import { useCommandBarPalette } from "./panel/palette";
 import { clampIndex } from "../../utils/math";
 
 const THEME_PREVIEW_DEBOUNCE_MS = 120;
-/**
- * Marks the dark half of the list. The registry's own order groups themes by
- * family, which only helps if you already know which family you want; sorted by
- * name you can find one by reading, and the glyph carries the grouping the
- * order used to.
- */
+/** Marks the dark half of the list. */
 const DARK_THEME_GLYPH = "☾";
 /** The glyph plus the space that keeps names on one left edge, dark or light. */
 const GLYPH_GUTTER_WIDTH = 2;
@@ -52,12 +47,7 @@ interface ThemeRowLayout {
   showCurrent: boolean;
 }
 
-/**
- * A row's name, then the id `config set theme` and the docs use, in one
- * column after the longest name. The id is copied, so it never shows cut:
- * the current row gives up its "current" tag first (its name is bold), then
- * the id goes, before any of a name does.
- */
+/** A row's name, then the id `config set theme` and the docs use, in one column after the longest name. */
 function themeRowLayout(width: number, id: string, current: boolean): ThemeRowLayout {
   const name = Math.min(LONGEST_THEME_NAME, width);
   const idWidth = displayWidth(id);

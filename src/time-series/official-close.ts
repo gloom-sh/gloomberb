@@ -59,10 +59,8 @@ function lastRegularBars(points: readonly PricePoint[], venue: string | undefine
 }
 
 /**
- * The newest regular session that has closed by `now` (the venue's calendar),
- * when the bars hold a regular bar of it: the session whose official close a
- * quote is read for. Null while the venue trades past its last session's
- * bars, for venues without sessions, and when the bars end earlier.
+ * The newest regular session that has closed by `now` (the venue's calendar), when the bars hold a
+ * regular bar of it: the session whose official close a quote is read for.
  */
 export function newestClosedSession(points: readonly PricePoint[], options: { venue: string | undefined; now: number }): ClosedSession | null {
   const latest = latestRegularSessionClose(options.venue, options.now);
@@ -74,24 +72,7 @@ export function newestClosedSession(points: readonly PricePoint[], options: { ve
 /** What the newest closed session's last bar ends on: a close, the note that its print is to come, or nothing to change. */
 export type NewestSessionClose = { close: number } | { pending: true } | null;
 
-/**
- * The close the newest closed session ends on, for its last regular bar
- * (`session`, from newestClosedSession). In order:
- *
- * 1. The quote's official close of that session (`regularClose`, dated by
- *    `regularCloseSessionDate` or the quote's trading day).
- * 2. Right after a US close (POST) without it, the note that the print is to
- *    come: the quote's price then is the last trade before the auction.
- * 3. Otherwise (the venue closed, the next pre-market, a listing that
- *    publishes no closing print) the session's finished daily bar, then the
- *    quote's own close: its price once closed, its previous close in the
- *    next pre-market.
- *
- * Every figure from the quote must be the bars' listing (same venue, same
- * currency where both are known), in the bars' units, and within 25% of the
- * session's last trade; one that is not is not used. A quote of the session
- * still trading, or none, leaves the daily bar's close or nothing.
- */
+/** The close the newest closed session ends on, for its last regular bar (`session`, from newestClosedSession). */
 export function newestSessionClose(
   quote: Quote | null | undefined,
   session: ClosedSession & {
@@ -123,17 +104,8 @@ export function newestSessionClose(
 }
 
 /**
- * Intraday bars of a listing that trades in sessions, each closed session's
- * last regular bar closing on that session's official close (`closes`, by
- * the venue's local date) instead of the last trade before the closing
- * auction: an hourly 19:30 UTC bar of a thin ETF ends on a 19:38 trade at
- * 12.31 while the 20:00 closing print is 12.19, which every total measured
- * from the bars then misses. The bar's high and low widen to take the close.
- * A close more than 25% off the bar's own is another unit's, and not taken.
- *
- * A session still trading, bars after its close (after-hours) and venues
- * without sessions are left as served; the points array is the same one when
- * nothing changed.
+ * Intraday bars of a listing that trades in sessions, each closed session's last regular bar closing
+ * on that session's official close (`closes`, by the venue's local date) instead of the last trade before the closing auction: an hourly 19:30 UTC bar of a thin ETF ends on a 19:38 trade at 12.31 while the 20:00 closing print is 12.19, which every total measured from the bars then misses.
  */
 export function withOfficialCloses(
   points: PricePoint[],

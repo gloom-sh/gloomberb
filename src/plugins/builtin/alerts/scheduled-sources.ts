@@ -7,11 +7,8 @@ import { loadRatePath } from "../rate-path/client";
 import { readEarningsResults, type ScheduledEventSources } from "./scheduled";
 
 /**
- * The next event dates from the data the app already shows: the earnings
- * calendar ERN reads, the CPI board's release calendar, the FOMC meetings
- * WIRP prices and the economic calendar ECO lists, each through its own cache. Results come from ERN's board,
- * where a report's actual EPS lands, and from the per-ticker calendar for a
- * company the board has no actual for (see `readEarningsResults`).
+ * The next event dates from the data the app already shows: the earnings calendar ERN reads, the CPI
+ * board's release calendar, the FOMC meetings WIRP prices and the economic calendar ECO lists, each through its own cache.
  */
 export function scheduledEventSources(marketData: DataProvider | null | undefined): ScheduledEventSources {
   return {

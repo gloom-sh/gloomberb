@@ -162,11 +162,7 @@ export interface KpiQueryOptions {
   /** Point-in-time publication cutoff; excludes later restatements and actuals. */
   asOf?: string
 }
-/**
- * A US listing or a bare symbol asks for the symbol as before. A listing abroad
- * asks for its bare symbol with its venue and company, so it never reads the
- * disclosures of a US company that has the same symbol.
- */
+/** A US listing or a bare symbol asks for the symbol as before. */
 export function companyDisclosurePath(section: "kpis" | "guidance", symbol: string, options: KpiQueryOptions, listing: IssuerListingParams = {}): string {
   const query = new URLSearchParams(Object.entries(options).filter((entry): entry is [string, string] => entry[1] != null));
   const abroad = listingAbroad(symbol, listing.exchange, listing.name);

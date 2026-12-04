@@ -29,11 +29,8 @@ function searchPick(candidate: TickerSearchCandidate): TickerPick {
 }
 
 /**
- * "Which tickers do you follow?": up to three names, picked from the
- * suggestions for the desks the user picked or found with the app's ticker
- * search. Typing searches; the rows are the results while a search is typed
- * and the picks and suggestions otherwise. Nothing is saved here: the
- * wizard puts the picks on the watchlist once the step closes.
+ * "Which tickers do you follow?": up to three names, picked from the suggestions for the desks the
+ * user picked or found with the app's ticker search.
  */
 export function useOnboardingTickers({
   pluginRegistry,

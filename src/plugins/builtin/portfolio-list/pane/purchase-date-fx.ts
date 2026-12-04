@@ -9,11 +9,8 @@ const REFRESH_MS = 30 * 60_000;
 const NO_RATES: PurchaseDateCostFx = new Map();
 
 /**
- * The FX closes of the purchase dates of the portfolio's dated lots, as
- * `portfolio show` reads them, so their cost converts at the rate of the day
- * they were bought into `into`, the currency the pane values the portfolio
- * in. Read again only when the dated lots or the currency change. Nothing is
- * read for a portfolio with no such lot.
+ * The FX closes of the purchase dates of the portfolio's dated lots, as `portfolio show` reads them,
+ * so their cost converts at the rate of the day they were bought into `into`, the currency the pane values the portfolio in.
  */
 export function usePurchaseDateCostFx(
   tickers: readonly TickerRecord[],

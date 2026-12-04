@@ -209,18 +209,12 @@ function batchAnswers<K extends string, T>(response: CloudMarketResponse<CloudBa
 /** How long a listing read waits before asking again after the service said its source failed. */
 const LISTING_RETRY_DELAY_MS = 400;
 /**
- * A company never looked at is searched while it is asked about, for a few
- * seconds at most (the search goes on and the list says pending): a list
- * that has not come in this long is a failure the pane says, not a minute's wait.
+ * A company never looked at is searched while it is asked about, for a few seconds at most (the search
+ * goes on and the list says pending): a list that has not come in this long is a failure the pane says, not a minute's wait.
  */
 const EARNINGS_CALLS_LIST_TIMEOUT_MS = 20_000;
 
-/**
- * How long the service's answer that it has no quote for a listing stands.
- * Resolving the symbol, quoting it and checking whether it stopped trading
- * each ask about a symbol nothing lists: one answer serves them all, so an
- * unknown symbol fails at once instead of after each asks the service again.
- */
+/** How long the service's answer that it has no quote for a listing stands. */
 const QUOTE_NOT_FOUND_MS = 60_000;
 /** The most quote paths remembered as not found: a list of mistyped symbols must not grow the memory without end. */
 const QUOTE_NOT_FOUND_ENTRIES = 256;
@@ -245,9 +239,8 @@ function isListingReadRetried(outcome: { response: CloudMarketResponse<unknown> 
 }
 
 /**
- * `batch`: the caller asks many reads like this one in the same moment (a
- * board's rows), so the read may wait a few milliseconds to go out in a batch
- * request with them. Any other read goes out on its own at once.
+ * `batch`: the caller asks many reads like this one in the same moment (a board's rows), so the read
+ * may wait a few milliseconds to go out in a batch request with them.
  */
 export interface BatchableRead {
   batch?: boolean;
@@ -1467,10 +1460,7 @@ export class CloudDataApi {
     return this.request(queryPath(`/cloud/sec/13f/${path.replace(/^\//, "")}`, params), signalInit(options?.signal));
   }
 
-  /**
-   * Cross-document full-text search, open to every signed-in account; signed
-   * out it answers 401. Only alerts on a saved search need Pro.
-   */
+  /** Cross-document full-text search, open to every signed-in account; signed out it answers 401. */
   async searchCloudDocuments(params: CloudSearchParams, options?: { signal?: AbortSignal }): Promise<CloudSearchResponse> {
     const path = queryPath("/cloud/search", {
       q: params.query.trim(),

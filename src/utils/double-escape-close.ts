@@ -1,27 +1,12 @@
 const DOUBLE_ESCAPE_CLOSE_MS = 650;
 
 /**
- * Where a host cannot say which Esc presses are a held key's auto-repeat (a
- * terminal that does not report key event types), an Esc this soon after the
- * Esc before it is read as the held key, while a stream is live: after an Esc
- * that closed a pane, or one that looked like its repeat. It arms nothing and
- * closes nothing, so a held key cannot go on to close the next pane.
- *
- * Just above the slowest stock repeat interval: macOS repeats every 90 ms by
- * default, Windows, GNOME, KDE and X11 every 25 to 40 ms, and keyboards set
- * faster go lower, so a held key stays under it with room for a late frame.
- * Separate presses are rarely this close: even a quick double tap of one key
- * is further apart. A keyboard set to repeat slower than this reads as
- * separate presses, and a host that flags repeats never reaches this check.
+ * Where a host cannot say which Esc presses are a held key's auto-repeat (a terminal that does not
+ * report key event types), an Esc this soon after the Esc before it is read as the held key, while a stream is live: after an Esc that closed a pane, or one that looked like its repeat.
  */
 const HELD_ESCAPE_GAP_MS = 110;
 
-/**
- * How long a stream stays live with no press. A stall (the redraw after the
- * close, a busy frame) holds the next repeat back, and the ones queued behind
- * it arrive close together: that press arms, but the one after it is still
- * the held key.
- */
+/** How long a stream stays live with no press. */
 const HELD_ESCAPE_STALL_MS = 500;
 
 export interface DoubleEscapeCloseState {
@@ -52,17 +37,8 @@ export function resetDoubleEscapeClose(state: DoubleEscapeCloseState) {
 }
 
 /**
- * Key handling for a double-Esc close: `take` closes on the second Esc of a
- * pair, before the pane sees it, and `arm` makes an Esc the first half. Every
- * Esc arms, whatever the pane does with it (back out of a detail, clear a
- * selection, leave a chart), except an Esc that leaves a draft or closes a
- * menu: see `countEscapeTowardClose` and `keepEscapeFromClosing`.
- *
- * `repeat` is the host's word on whether the key is held down (DOM `repeat`,
- * the kitty protocol's repeat event): true is an auto-repeat, which is no
- * press at all, and false is a press of its own however soon it follows the
- * last. Undefined where the host cannot tell; both then go by the gap
- * between presses, see `HELD_ESCAPE_GAP_MS`.
+ * Key handling for a double-Esc close: `take` closes on the second Esc of a pair, before the pane sees
+ * it, and `arm` makes an Esc the first half.
  */
 export function takeDoubleEscapeClose(
   state: DoubleEscapeCloseState,
@@ -86,21 +62,14 @@ function isHeldEscape(state: DoubleEscapeCloseState, now: number, repeat: boolea
 }
 
 /**
- * Whether an Esc is a held key rather than a press: the host's repeat, or one
- * that comes as fast as a held key's while a stream is live. Read before the
- * Esc arms anything, since arming moves the last press to it.
+ * Whether an Esc is a held key rather than a press: the host's repeat, or one that comes as fast as a
+ * held key's while a stream is live.
  */
 export function isHeldEscapePress(state: DoubleEscapeCloseState, now: number, repeat?: boolean): boolean {
   return repeat === true || isHeldEscape(state, now, repeat);
 }
 
-/**
- * One Esc nothing else took closes a floating window on its own. Call it once
- * the window closed, for a press that was not held (`isHeldEscapePress`): the
- * Esc a double press sends after it closes nothing more
- * (`swallowEscapeAfterSingleClose`), so Esc Esc still closes one window, and
- * a held key, as after a double close, goes on closing nothing.
- */
+/** One Esc nothing else took closes a floating window on its own. */
 export function takeSingleEscapeClose(state: DoubleEscapeCloseState, now: number) {
   resetDoubleEscapeClose(state);
   state.streamAt = now;
@@ -109,10 +78,8 @@ export function takeSingleEscapeClose(state: DoubleEscapeCloseState, now: number
 }
 
 /**
- * The Esc right after one that closed a window on its own, at a double
- * press's pace: the second half of a pair whose first half already closed.
- * It is taken, and reaches nothing. A host's repeat is left to the held-key
- * rules.
+ * The Esc right after one that closed a window on its own, at a double press's pace: the second half
+ * of a pair whose first half already closed.
  */
 export function swallowEscapeAfterSingleClose(state: DoubleEscapeCloseState, now: number, repeat?: boolean): boolean {
   if (repeat === true || now - state.singleClosedAt > DOUBLE_ESCAPE_CLOSE_MS) return false;
@@ -140,19 +107,15 @@ export function offerEscapeTowardClose(event: object, offer: { count(): void; ke
 }
 
 /**
- * In a text field, or while a pane is editing, an Esc counts only when the
- * pane says it left nothing typed behind: Esc Esc from an empty composer
- * closes the pane, from a draft it never does.
+ * In a text field, or while a pane is editing, an Esc counts only when the pane says it left nothing
+ * typed behind: Esc Esc from an empty composer closes the pane, from a draft it never does.
  */
 export function countEscapeTowardClose(event: object) {
   const offer = escapeOffers.get(event);
   if (offer && !offer.kept) offer.count();
 }
 
-/**
- * An Esc that closes a menu or popover of the pane's own, or backs out of a
- * draft, is not the first half of a close.
- */
+/** An Esc that closes a menu or popover of the pane's own, or backs out of a draft, is not the first half of a close. */
 export function keepEscapeFromClosing(event: object) {
   const offer = escapeOffers.get(event);
   if (!offer) return;

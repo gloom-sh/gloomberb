@@ -11,11 +11,8 @@ export function isPaneShareHandoff(): boolean {
 }
 
 /**
- * The share a Gloom share link points at, or null for any other link: the
- * link Share copies and posts (`term.gloom.sh/api/shares/<id>/open`), the
- * public page (`/s/<id>`), the web app's hand-off (`/?share=<id>`) and the
- * API's own open link. Only https on Gloom's own hosts, so a look-alike on
- * another host stays an ordinary link.
+ * The share a Gloom share link points at, or null for any other link: the link Share copies and posts
+ * (`term.gloom.sh/api/shares/<id>/open`), the public page (`/s/<id>`), the web app's hand-off (`/?share=<id>`) and the API's own open link.
  */
 export function paneShareIdFromUrl(raw: string): string | null {
   let url: URL;

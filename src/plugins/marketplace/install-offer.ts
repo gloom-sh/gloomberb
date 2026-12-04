@@ -2,24 +2,17 @@ import { findAbsorbedPlugin } from "../absorbed";
 import type { RegistryPlugin, RegistryPluginShortcut } from "./model";
 
 /**
- * Which registry plugins a typed code may lead to installing, read by the
- * command bar's install row and by the command line's answer to a code it
- * does not know.
+ * Which registry plugins a typed code may lead to installing, read by the command bar's install row
+ * and by the command line's answer to a code it does not know.
  */
 
 /**
- * A repository Gloom publishes, as `owner/name` and nothing else: the command
- * line prints `gloom install <repo>` for it, so a feed entry cannot make that
- * line say more than one plain word.
+ * A repository Gloom publishes, as `owner/name` and nothing else: the command line prints `gloom
+ * install <repo>` for it, so a feed entry cannot make that line say more than one plain word.
  */
 const OFFERED_REPO = /^gloom-sh\/[A-Za-z0-9][A-Za-z0-9._-]*$/;
 
-/**
- * Only plugins Gloom publishes. A typed word must never lead to installing
- * someone else's code, so the repository owner decides, not the feed's tier.
- * A plugin that is built in now (absorbed.ts) is never offered, whatever the
- * feed says: its code opens the built-in, and the installer refuses it.
- */
+/** Only plugins Gloom publishes. */
 function isOfferablePlugin(plugin: RegistryPlugin): boolean {
   return plugin.tier === "official"
     && plugin.bundled !== true

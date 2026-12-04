@@ -6,9 +6,7 @@ interface AccountSession {
   refreshSession(): Promise<void>;
 }
 
-// The session owner registers its singleton during module initialization, before
-// any host renders an account surface. Keep the object so method calls retain
-// their receiver and use the same session state as boot restoration.
+// The session owner registers its singleton during module initialization, before any host renders an account surface.
 export let accountSession: AccountSession;
 
 export function registerAccountSession(session: AccountSession): void {

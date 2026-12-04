@@ -17,16 +17,11 @@ export interface CashDistribution {
 export interface TotalReturnOptions {
   /** The session day a bar belongs to, `YYYY-MM-DD`. */
   dayOf: (point: TimeSeriesPoint) => string;
-  /**
-   * A bar's price in the distributions' currency unit, or null when the two
-   * currencies differ (nothing is converted).
-   */
+  /** A bar's price in the distributions' currency unit, or null when the two currencies differ (nothing is converted). */
   cashPrice: (price: number) => number | null;
   /**
-   * Bars longer than a session (weekly, monthly) are dated at their start, so a
-   * distribution belongs to the bar that holds its ex-date, not the first one
-   * dated on or after it. This is how many days a bar holds; the last bar holds
-   * that many from its own date, and a distribution after that precedes no bar.
+   * Bars longer than a session (weekly, monthly) are dated at their start, so a distribution belongs to
+   * the bar that holds its ex-date, not the first one dated on or after it.
    */
   barDays?: number;
   /** Today, `YYYY-MM-DD`: a distribution dated after it has not gone ex. */

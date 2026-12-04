@@ -63,9 +63,7 @@ function validateRevenueBreakdown(data: RevenueBreakdownPayload): RevenueBreakdo
 export type RevenueResource = CloudResource<RevenueBreakdownPayload>;
 
 interface RevenueArgs { symbol: string; view: RevenueBreakdownView; pro?: boolean; listing?: IssuerListingParams }
-// Revenue by product, segment or region changes only when a filing lands, so a result stays fresh for an hour;
-// the plan is part of the key because a preview and the full split are different answers.
-// SAN in Paris is not SAN in New York: a listing abroad is cached under its venue.
+// Revenue by product, segment or region changes only when a filing lands, so a result stays fresh for an hour.
 const revenueEndpoint = createCloudEndpoint<RevenueArgs, RevenueBreakdownPayload, Pick<typeof apiClient, "getCloudRevenueBreakdown">>({
   kind: "revenue-breakdown", schemaVersion: 1, policy: { staleMs: 60 * 60_000, expireMs: 30 * 86_400_000 },
   key: ({ symbol, view, pro, listing }) => `${secListingKey(symbol, listing?.exchange)}:${view}:${pro ? "full" : "preview"}`,

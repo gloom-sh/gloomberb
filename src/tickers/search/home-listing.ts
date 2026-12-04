@@ -45,13 +45,7 @@ const receiptFreeName = (name: string | null | undefined) => (name ?? "").toLowe
   .replace(/\b(?:adrs?|adss?|gdrs?|cdrs?|drs?|cedears?|(?:american |global )?depositary (?:receipts?|shares?))\b/g, " ")
   .replace(/[^\p{L}\p{N}]+/gu, " ").trim();
 
-/**
- * Whether a depositary receipt is one on a fund: search lists a fund under the
- * receipt's name. The Thai receipt on the Tracker Fund of Hong Kong (HK01 on
- * SET) is the fund's line, not a company's shares, so it ranks and is listed
- * as the fund is, never as a company's primary listing over the fund itself
- * (2800 on HKEX).
- */
+/** Whether a depositary receipt is one on a fund: search lists a fund under the receipt's name. */
 export function isFundReceipt(
   line: { type?: string | null; name?: string | null },
   lines: readonly { type?: string | null; name?: string | null }[],
@@ -79,16 +73,8 @@ export interface WeighedCompanyLine {
 }
 
 /**
- * The line a company's search lists as its primary listing instead of `lead`,
- * the line search put first, often the one-off cross-listing whose short name
- * matched the query (LUFTHANSA on Budapest): its lines go by how far each is
- * from being its own line, then by the search score. The lead gives way only
- * to a closer line, or to one searched at least twice as often, or any scored
- * line when it has no score. With `named` (the service marked the lead with
- * the name as typed) no score outweighs the mark: only a closer line does.
- * `lines` holds the lead. `search` and a company's name typed for a listing
- * (`findListingOfCompanyName`) choose by this one rule, so both open the same
- * listing.
+ * The line a company's search lists as its primary listing instead of `lead`, the line search put
+ * first, often the one-off cross-listing whose short name matched the query (LUFTHANSA on Budapest): its lines go by how far each is from being its own line, then by the search score.
  */
 export function primaryCompanyLine<T>(
   lead: T,
@@ -118,9 +104,8 @@ function lineFacts(candidate: TickerSearchCandidate): CompanyLineFacts {
 }
 
 /**
- * The rows of another company than a name typed with its legal form means
- * (`otherLegalFormCompany`): Blue Owl Capital Inc.'s lines for "Blue Owl
- * Capital Corporation", which is Blue Owl Capital Corp (OBDC).
+ * The rows of another company than a name typed with its legal form means (`otherLegalFormCompany`):
+ * Blue Owl Capital Inc.'s lines for "Blue Owl Capital Corporation", which is Blue Owl Capital Corp (OBDC).
  */
 export function otherLegalFormRows<T extends TickerSearchCandidate>(items: readonly T[], query: string): Set<T> {
   const other = otherLegalFormCompany(query, items.map(candidateName));
@@ -128,12 +113,8 @@ export function otherLegalFormRows<T extends TickerSearchCandidate>(items: reado
 }
 
 /**
- * Search's rows with those of another company than a name typed with its
- * legal form means (`otherLegalFormRows`) stripped of the marks the service
- * gave them for the name: it compares names without their legal forms, so it
- * can mark OWL (Blue Owl Capital Inc.) with "Blue Owl Capital Corporation"
- * as typed, and as the home line, when the name is OBDC's. They rank as a
- * near name, after the company the name is.
+ * Search's rows with those of another company than a name typed with its legal form means
+ * (`otherLegalFormRows`) stripped of the marks the service gave them for the name: it compares names without their legal forms, so it can mark OWL (Blue Owl Capital Inc.) with "Blue Owl Capital Corporation" as typed, and as the home line, when the name is OBDC's.
  */
 export function withoutOtherLegalFormMarks<T extends TickerSearchCandidate>(items: T[], query: string): T[] {
   const other = otherLegalFormRows(items, query);
@@ -185,26 +166,8 @@ function isListedEquity(candidate: TickerSearchCandidate): boolean {
 }
 
 /**
- * The company search lists first is listed under its home line, its common
- * stock on its home exchange, ahead of its depositary receipts: "Sony" and
- * "LVMH" match receipts' tickers (SONY in New York, LVMH in Toronto), and a
- * provider can file Toyota's NYSE receipt before Tokyo's 7203. The line the
- * service marks as the company's home (`homeListing`) takes the lead from
- * the company's first row. Without that mark, a receipt in the lead gives
- * way to the company's own shares on an exchange (`listingDistance` 0, not
- * an OTC or regional line), the name nearest the receipt's first. Then the
- * line `search` calls the company's primary listing (`primaryCompanyLine`)
- * takes the lead, so a name opens what `search` lists first: LHA on XETRA
- * for "lufthansa", not LUFTHANSA on Budapest. A company's lines are never
- * another business's its name is in (`companyLines`: Siemens Energy AG for
- * Siemens AG). The row the service marks with the word as typed is the
- * company the word means, ahead of a line abroad whose symbol is the word:
- * "siemens" is SIE on XETRA, not SIEMENS on NSE (Siemens Ltd.); a US line
- * keeps its ticker. A symbol typed whose first row is another company's
- * regional line abroad leads with the line the service marks as a home under
- * that symbol (YAR is Yara on OSL, not Americold on Hanover). A query that
- * names a venue (LVMH:TSX, 7203.T) asked for that line, and a saved row keeps
- * the lead.
+ * The company search lists first is listed under its home line, its common stock on its home exchange,
+ * ahead of its depositary receipts: "Sony" and "LVMH" match receipts' tickers (SONY in New York, LVMH in Toronto), and a provider can file Toyota's NYSE receipt before Tokyo's 7203.
  */
 export function withHomeListingLead<T extends TickerSearchCandidate>(items: T[], query: string): T[] {
   if (isQualifiedTickerQuery(query)) return items;
@@ -267,19 +230,8 @@ export function withHomeListingLead<T extends TickerSearchCandidate>(items: T[],
 }
 
 /**
- * A US ticker typed that is also a large company's short name leads with the
- * US line, as a bare ticker resolves, then the rows the service marks with
- * the word as typed: the company the word names, ahead of the ticker's other
- * rows. "aia" is the iShares Asia 50 ETF's AIA, then AIA Group's 1299; "byd"
- * is Boyd Gaming's BYD, then BYD Company's 002594 and 1211. Under the
- * ticker, each company's first row then comes before further venues of one
- * already listed (Boyd Gaming's BYD on IEX, the ETF's AIA in Mexico), which
- * would push the other companies out of a short list. A line on a US
- * exchange, a home line and a saved row are no such copies, and a line
- * with no name of its own is no other company. The lead's own
- * home line, which `withHomeListingLead` put right after it, stays there. A
- * name typed as a name (`Aia`) or with its venue (AIA:NASDAQ) asks for
- * something else.
+ * A US ticker typed that is also a large company's short name leads with the US line, as a bare ticker
+ * resolves, then the rows the service marks with the word as typed: the company the word names, ahead of the ticker's other rows.
  */
 export function withNamedCompanyAfterUsLead<T extends TickerSearchCandidate>(items: T[], query: string): T[] {
   if (isQualifiedTickerQuery(query) || !readsAsUsTicker(query)) return items;
@@ -310,18 +262,8 @@ export function withNamedCompanyAfterUsLead<T extends TickerSearchCandidate>(ite
 }
 
 /**
- * The lines the service marks with the word as typed (or whose code it is) on
- * the user's own market, ahead of every other row but the saved ones: for a
- * desk whose market is Hong Kong (the header's Hang Seng, the default of a
- * machine in Hong Kong), "aia" is AIA Group's 1299 before the iShares Asia 50
- * ETF's AIA, "mtr" MTR Corporation's 0066 before Mesa Royalty Trust, "hsbc"
- * HSBC's 0005 before its London line and its New York receipt, "catl" CATL's
- * 3750 before Catalyst Acquisition and its Shenzhen line. Only a company's own
- * shares on that venue lead (no receipt, fund or line quoting shares listed
- * elsewhere), behind the saved rows the list opens with, and only for a word
- * typed without a venue: `AIA:NASDAQ` and
- * `AIA US` ask for that line. A market in the US changes nothing: a US ticker
- * already leads (`withNamedCompanyAfterUsLead`).
+ * The lines the service marks with the word as typed (or whose code it is) on the user's own market,
+ * ahead of every other row but the saved ones: for a desk whose market is Hong Kong (the header's Hang Seng, the default of a machine in Hong Kong), "aia" is AIA Group's 1299 before the iShares Asia 50 ETF's AIA, "mtr" MTR Corporation's 0066 before Mesa Royalty Trust, "hsbc" HSBC's 0005 before its London line and its New York receipt, "catl" CATL's 3750 before Catalyst Acquisition and its Shenzhen line.
  */
 export function withHomeVenueLead<T extends TickerSearchCandidate>(items: T[], query: string, homeVenue: string | null | undefined): T[] {
   const venue = canonicalExchange(homeVenue ?? "");

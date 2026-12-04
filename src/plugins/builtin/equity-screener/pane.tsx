@@ -145,11 +145,8 @@ const rank = (value: number | null) =>
 const EXTENDED_COLUMN_PREFIX = "ext:";
 
 /**
- * Symbol and name, then the focus metric with its covered-universe percentile
- * and date, then the screen's criteria and context metrics as width allows.
- * A PRE-MKT, AFTER-HRS or OVERNIGHT column, named as MOST names it, follows
- * CHG% for each session in `extendedSessions`, and is added only whole, as
- * the metrics are.
+ * Symbol and name, then the focus metric with its covered-universe percentile and date, then the
+ * screen's criteria and context metrics as width allows.
  */
 export function resultColumns(
   width: number,

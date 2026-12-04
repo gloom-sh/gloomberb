@@ -13,11 +13,7 @@ import { ClippedText } from "../../../../components/ui/display";
 
 type PasswordDialogField = "current" | "new" | "confirm";
 
-/**
- * Asks for the account's password to delete the account, when the session
- * signed in more than a day ago. `onDelete` throws to keep the dialog open
- * with its message, e.g. a wrong password.
- */
+/** Asks for the account's password to delete the account, when the session signed in more than a day ago. */
 export function DeleteAccountPasswordDialog({
   dismiss,
   onDelete,

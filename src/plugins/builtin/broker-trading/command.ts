@@ -11,10 +11,7 @@ export interface TradeIntent {
   limitPrice?: number;
   /** Load this working order into the ticket to change it, as its edit button does. */
   modify?: BrokerOrder;
-  /**
-   * A strategy to trade as one spread on the ticker the ticket opens (its
-   * underlying); `quantity` then counts spreads.
-   */
+  /** A strategy to trade as one spread on the ticker the ticket opens (its underlying); `quantity` then counts spreads. */
   legs?: StrategyIntentLeg[];
 }
 

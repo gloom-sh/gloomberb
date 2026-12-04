@@ -2,12 +2,8 @@ import { cliStyles, cliTerminalWidth, renderDefinitions, renderSection, wrapText
 import { escapeRegExp } from "../utils/format";
 
 /**
- * Plain-words meanings of the rates, auction, credit and bond yield, energy, perpetual-futures, portfolio, portfolio risk (beta, R², VaR, HHI),
- * fund, bond fund (SEC yield, tax-equivalent yield, muni/Treasury ratio), short interest, quote-board, futures (basis, contango, roll yield), VIX curve (term structure, 3M/30D, VVIX), CFTC positioning (COT trader classes, net % of open interest), depositary receipt (ADR ratio, premium, implied FX, the peso's CCL and MEP rates) and economic-calendar terms the functions
- * show in their rows, headers and footers.
- * `catalog glossary` lists them, `catalog explain <term>` prints one, and
- * `fn <function> --explain` and `portfolio show --explain` follow a report with
- * the ones it shows. Only terms a pane or report actually prints belong here.
+ * Plain-words meanings of the rates, auction, credit and bond yield, energy, perpetual-futures,
+ * portfolio, portfolio risk (beta, R², VaR, HHI), fund, bond fund (SEC yield, tax-equivalent yield, muni/Treasury ratio), short interest, quote-board, futures (basis, contango, roll yield), VIX curve (term structure, 3M/30D, VVIX), CFTC positioning (COT trader classes, net % of open interest), depositary receipt (ADR ratio, premium, implied FX, the peso's CCL and MEP rates) and economic-calendar terms the functions show in their rows, headers and footers.
  */
 export interface GlossaryEntry {
   term: string;
@@ -16,23 +12,17 @@ export interface GlossaryEntry {
   /** Other names a reader may look it up by: `stop-out` for the high yield. */
   aliases: readonly string[];
   /**
-   * Other names for what the functions that show it cover, which find those
-   * functions as the term and its abbreviation do (`expected shortfall` for
-   * MARS and PORT); the aliases only look the term up. Looked up as aliases are.
+   * Other names for what the functions that show it cover, which find those functions as the term and
+   * its abbreviation do (`expected shortfall` for MARS and PORT); the aliases only look the term up.
    */
   finds?: readonly string[];
   /** The functions that show it, by the token `fn` takes. */
   functions: readonly string[];
-  /**
-   * The labels a report prints when it shows the term, matched whole and
-   * case-sensitively by `--explain`; the term and its abbreviation by default.
-   * A row type can stand for it: an AUCT Note row's rate is a high yield.
-   */
+  /** The labels a report prints when it shows the term, matched whole and case-sensitively by `--explain`. */
   shown?: readonly string[];
   /**
-   * The labels one function prints it under, in place of `shown` for that
-   * function: TRACE heads its yield to worst column `Yield`, a word DVD and ETF
-   * print in other yields.
+   * The labels one function prints it under, in place of `shown` for that function: TRACE heads its
+   * yield to worst column `Yield`, a word DVD and ETF print in other yields.
    */
   shownBy?: Readonly<Record<string, readonly string[]>>;
   /**
@@ -1114,12 +1104,8 @@ function findingNames(entry: GlossaryEntry): string[] {
 let keysByFunction: ReadonlyMap<string, ReadonlySet<string>> | null = null;
 
 /**
- * Whether a query is, whole, the name of a term a function shows (its term,
- * abbreviation or `finds`, in any case and punctuation), by the function's
- * code: `VaR`, `value at risk` and `expected shortfall` name MARS and PORT
- * in `catalog`, `fn`'s hint and the command bar. A word of a longer query, or
- * a loose alias (`close`, `exposure`), names nothing, so common searches list
- * what they did.
+ * Whether a query is, whole, the name of a term a function shows (its term, abbreviation or `finds`,
+ * in any case and punctuation), by the function's code: `VaR`, `value at risk` and `expected shortfall` name MARS and PORT in `catalog`, `fn`'s hint and the command bar.
  */
 export function glossaryNamesFunction(code: string, query: string): boolean {
   keysByFunction ??= GLOSSARY.reduce((map, entry) => {
@@ -1140,10 +1126,7 @@ export function glossaryFunctionsNamed(query: string): string[] {
 export interface GlossaryLookup {
   /** The entries the query names: by the term, its abbreviation or an alias. */
   exact: GlossaryEntry[];
-  /**
-   * The others whose names hold each word of the query: `stop-out` finds stop-out vs median. Beside a term the
-   * query names they hold the words whole; otherwise a word start is enough, and the whole ones come first.
-   */
+  /** The others whose names hold each word of the query: `stop-out` finds stop-out vs median. */
   partial: GlossaryEntry[];
 }
 

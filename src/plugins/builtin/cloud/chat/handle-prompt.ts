@@ -5,10 +5,8 @@ import type { PluginPersistence } from "../../../../types/plugin";
 import { SnapshotStore } from "../../shared/snapshot-store";
 
 /**
- * The handle signup gives an account on the website and through Google or
- * GitHub (`gloom_` and 16 hex digits) until its person picks one. Only this
- * exact shape is asked about: a name someone chose, or one derived at an app
- * signup, is left alone.
+ * The handle signup gives an account on the website and through Google or GitHub (`gloom_` and 16 hex
+ * digits) until its person picks one.
  */
 const PLACEHOLDER_USERNAME = /^gloom_[0-9a-f]{16}$/;
 
@@ -21,11 +19,7 @@ export function normalizeHandleInput(value: string): string {
   return value.trim().replace(/^@+/, "").trim();
 }
 
-/**
- * The patch a chosen handle saves. A name signup filled in with the
- * placeholder goes with it, so the random string leaves the card too; a name
- * the person or their Google or GitHub account gave is kept.
- */
+/** The patch a chosen handle saves. */
 export function handleProfileUpdate(profile: Pick<AccountProfile, "name" | "username">, handle: string): AccountProfileUpdate {
   const name = profile.name.trim().toLowerCase();
   const placeholderName = isPlaceholderUsername(profile.username) && name === profile.username?.toLowerCase();
@@ -33,9 +27,8 @@ export function handleProfileUpdate(profile: Pick<AccountProfile, "name" | "user
 }
 
 /**
- * The server's own rule (letters, digits and _, starting with a letter, 3 to
- * 30 long), used only to word its refusal: a handle of that shape it still
- * refused is one it keeps for itself. The server decides either way.
+ * The server's own rule (letters, digits and _, starting with a letter, 3 to 30 long), used only to
+ * word its refusal: a handle of that shape it still refused is one it keeps for itself.
  */
 const HANDLE_SHAPE = /^[a-zA-Z][a-zA-Z0-9_]{2,29}$/;
 
@@ -65,11 +58,7 @@ interface ChatHandlePromptSnapshot {
 
 const EMPTY: ChatHandlePromptSnapshot = { dismissed: new Set(), saved: new Set() };
 
-/**
- * Whether chat still offers an account its handle, shared by every chat pane.
- * "Not now" is kept per account on this device, so the prompt does not come
- * back on the next open and another account signing in here is still asked.
- */
+/** Whether chat still offers an account its handle, shared by every chat pane. */
 class ChatHandlePromptStore extends SnapshotStore<ChatHandlePromptSnapshot> {
   private persistence: PluginPersistence | null = null;
 

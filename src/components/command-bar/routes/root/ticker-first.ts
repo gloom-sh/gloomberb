@@ -1,16 +1,14 @@
 import { readTerminalListingCode } from "../../../../tickers/terminal-codes";
 
 /**
- * A ticker as one word: a plain one (NFE, BRK.B, 0700, VOD:LSE), or one in
- * the listing syntax of an index (^GSPC), a currency pair (USDJPY=X) or a
- * future (ES=F), as `DES ^GSPC` takes it.
+ * A ticker as one word: a plain one (NFE, BRK.B, 0700, VOD:LSE), or one in the listing syntax of an
+ * index (^GSPC), a currency pair (USDJPY=X) or a future (ES=F), as `DES ^GSPC` takes it.
  */
 const TICKER_WORD = /^(?:\$?[A-Za-z0-9][A-Za-z0-9.\-]{0,11}|\^[A-Za-z0-9][A-Za-z0-9.\-]{0,11}|[A-Za-z0-9][A-Za-z0-9.\-]{0,11}=[XF])(?::[A-Za-z0-9]{1,8})?$/i;
 
 /**
- * The ticker a query names before a function code: one word, or a terminal
- * code (`NFE US Equity`, `VOD LN`) read as its listing. Null for anything
- * else, so a company's name stays a search.
+ * The ticker a query names before a function code: one word, or a terminal code (`NFE US Equity`, `VOD
+ * LN`) read as its listing.
  */
 function tickerBeforeCode(text: string): string | null {
   const words = text.trim().split(/\s+/);
@@ -19,12 +17,8 @@ function tickerBeforeCode(text: string): string | null {
 }
 
 /**
- * A query in Bloomberg's word order, the ticker first, as the bar reads it:
- * `NFE CDS` and `NFE US Equity CDS` are `CDS NFE`, when `takesTicker` says
- * the last word is a function code that takes one. Null for anything else,
- * and for a whole query that is a listing's code, whose market code is a
- * function's too: `SAP GR` is SAP on Xetra, `AMD GF` AMD in Frankfurt,
- * `600519 CG` Moutai in Shanghai.
+ * A query in Bloomberg's word order, the ticker first, as the bar reads it: `NFE CDS` and `NFE US
+ * Equity CDS` are `CDS NFE`, when `takesTicker` says the last word is a function code that takes one.
  */
 export function tickerFirstQuery(query: string, takesTicker: (code: string) => boolean): string | null {
   const words = query.trim().split(/\s+/);

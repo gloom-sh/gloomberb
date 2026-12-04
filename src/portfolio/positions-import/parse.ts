@@ -1,16 +1,6 @@
 /**
- * Reads a broker's positions export (the CSV a brokerage's positions or
- * holdings page downloads, or the first sheet of an Excel one) into the
- * positions it lists: shares, cost and, where the file has one, the purchase
- * date. Broker layouts are recognised by their columns; any other
- * file works when it has a Symbol (or Ticker, or ISIN) and a Quantity (or
- * Shares) column, its headers in English, French, German, Italian, Spanish or
- * Dutch.
- *
- * Rows that are not a holding of a security are left out: cash and money
- * market sweeps, pending activity, totals, account titles and footers.
- * Options and bonds are listed as skipped with the reason, never read as
- * shares of a stock.
+ * Reads a broker's positions export (the CSV a brokerage's positions or holdings page downloads, or
+ * the first sheet of an Excel one) into the positions it lists: shares, cost and, where the file has one, the purchase date.
  */
 import { readCalendarDate } from "../../utils/calendar-date";
 import { isCurrencyCode } from "../../utils/currency-pair";
@@ -56,10 +46,8 @@ export interface FilePosition {
   /** How the file names it: the symbol cleaned of marks (BRK/B reads BRK.B), else its ISIN. */
   symbol: string;
   /**
-   * The position's key, one per position: the ISIN when the file has one, else the symbol's
-   * unambiguous spelling (a broker's DUAL/N is class N, not the Reuters code DUAL.N). Rows of one
-   * ISIN or symbol on different listings are positions of their own, each keyed by what tells it
-   * apart, without spaces so --listing can name it: `IE00B4L5Y983@EUNL/XETRA`, `IE00B4L5Y983@EUR`.
+   * The position's key, one per position: the ISIN when the file has one, else the symbol's unambiguous
+   * spelling (a broker's DUAL/N is class N, not the Reuters code DUAL.N).
    */
   lookupSymbol: string;
   /** The ticker as it is looked up (the file's own beside an ISIN, to tell its listings apart); null when it writes none. */
@@ -141,11 +129,7 @@ export type PositionsColumn =
   | "currency" | "securityType" | "unit" | "value" | "gain" | "cusip" | "exchange" | "price";
 type Role = PositionsColumn;
 
-/**
- * Header names each column goes by, lower case, without accents, with units
- * ($, #, ($)) and a currency (in EUR) taken off. Within a role a name further
- * up wins, so the more specific of two columns is read.
- */
+/** Header names each column goes by, lower case, without accents, with units ($, #, ($)) and a currency (in EUR) taken off. */
 const ENGLISH_ROLE_NAMES: Readonly<Record<Role, readonly string[]>> = {
   symbol: [
     "symbol", "ticker", "ticker symbol", "symbol/cusip", "security symbol", "stock symbol", "trading symbol",
@@ -347,11 +331,7 @@ const SYMBOL = /^[A-Z0-9^][A-Z0-9.\-=^:]{0,19}$/;
 /** A symbol cell with nothing else on its row, read as a ticker only when written as one: upper case and short. */
 const LONE_TICKER = /^[A-Z][A-Z0-9.\-/]{0,9}$/;
 
-/**
- * The longest cell each reading looks at. A file can hold anything; past
- * these lengths a cell is no column name, number, date or ticker, and is not
- * searched, so no cell costs more than its length.
- */
+/** The longest cell each reading looks at. */
 const MAX_HEADER_CELL = 80;
 const MAX_NUMBER_CELL = 40;
 const MAX_SYMBOL_CELL = 40;
@@ -711,13 +691,7 @@ const MAX_DATE_CELL = 40;
 const SLASHED_DATE = /^(\d{1,2})\/(\d{1,2})\/(\d{2}|\d{4})$/;
 const DAY_FIRST_DATE = /^(\d{1,2})([-.])(\d{1,2})\2(\d{2}|\d{4})$/;
 
-/**
- * A purchase date as YYYY-MM-DD. A slashed date is read month first
- * (1/15/2025) or, in a file that writes the day first, day first
- * (15/1/2025); a part over 12 says which it is either way. A dotted or
- * dashed one is day first (15.03.21, 15-03-2021). A day after today is no
- * purchase date.
- */
+/** A purchase date as YYYY-MM-DD. */
 function readFileDate(text: string, now: Date, dayFirst: boolean): string | null {
   if (text.length > MAX_DATE_CELL) return null;
   const value = text.trim().split(/\s+(?=\d{1,2}:\d{2})/)[0] ?? "";

@@ -27,11 +27,7 @@ function selectDockedOutline(geometry: LiveDragGeometry) {
 const selectDockPreview = (geometry: LiveDragGeometry) => geometry.dockPreview;
 const selectZones = (geometry: LiveDragGeometry) => geometry.zones;
 const selectPaneDragActive = (geometry: LiveDragGeometry) => geometry.paneDrag !== null;
-/**
- * The targets show once the pane is on the move: past the drag threshold the
- * drag always has a zone, if only "nowhere". A press that has not moved yet,
- * a click to focus or to pick a tab, draws nothing.
- */
+/** The targets show once the pane is on the move: past the drag threshold the drag always has a zone, if only "nowhere". */
 const selectTargetsShown = (geometry: LiveDragGeometry) => geometry.paneDrag !== null && geometry.zones !== null;
 const selectOutlineWidth = (geometry: LiveDragGeometry) => selectDockedOutline(geometry)?.width ?? null;
 const selectOutlineHeight = (geometry: LiveDragGeometry) => selectDockedOutline(geometry)?.height ?? null;
@@ -72,10 +68,7 @@ function TerminalDockedDragOutline({ live }: { live: LiveDragStore }) {
   );
 }
 
-/**
- * Terminal: where the release would land is an outline with nothing filled
- * in, so what it is over stays readable; the targets sit over it.
- */
+/** Terminal: where the release would land is an outline with nothing filled in, so what it is over stays readable. */
 function TerminalDragOverlays({
   externalDockPreview,
   live,
@@ -122,11 +115,7 @@ const TERMINAL_ZONE_GLYPHS: Record<DropZoneSide, string> = {
   bottom: "▄",
 };
 
-/**
- * Terminal: how much of the accent tints a target, at rest and under the
- * pointer. The desktop's tint is lighter (styles.css) because its targets
- * also have an accent border; a strip here is a single cell with none.
- */
+/** Terminal: how much of the accent tints a target, at rest and under the pointer. */
 const TERMINAL_TARGET_TINT = { rest: 0.25, lit: 0.55 } as const;
 
 /** `hex` (#rrggbb) at `alpha`: the terminal blends it over the cells under it and keeps their text. */

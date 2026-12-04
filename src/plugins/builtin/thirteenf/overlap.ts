@@ -69,12 +69,7 @@ export interface ManagerEtfOverlap {
 /** BRK.B in a 13F and BRK-B in a holdings file are one share class. */
 const symbolKey = (symbol: string) => symbol.trim().toUpperCase().replace(/[./\s]+/g, "-");
 
-/**
- * A manager's latest 13F against an ETF's holdings file. The manager's weights
- * cover its share positions (options and principal amounts left out), the
- * ETF's its whole file (cash and lines without a ticker included), so both sum
- * to one and active share is one minus the overlap.
- */
+/** A manager's latest 13F against an ETF's holdings file. */
 export function buildManagerEtfOverlap(manager: FundDetailData, etf: readonly EtfHoldingLine[]): ManagerEtfOverlap | null {
   const lines = buildFundHoldingRows(manager).filter((row) => row.action !== "exit" && row.value != null && row.value > 0);
   const leftOut = { options: 0, principal: 0 };

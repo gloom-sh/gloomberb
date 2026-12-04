@@ -23,10 +23,7 @@ export interface DvolPayload {
 
 export type DvolApi = Pick<typeof apiClient, "impliedVolatility">;
 
-/**
- * Each coin's last DVOL, kept so OVDV still shows it, saying when it was
- * saved, when the service cannot be reached. Every load asks the service first.
- */
+/** Each coin's last DVOL, kept so OVDV still shows it, saying when it was saved, when the service cannot be reached. */
 export const dvolCache = createPluginCache<DvolPayload>({
   kind: "deribit-dvol", source: "gloom-cloud", schemaVersion: 1, policy: { staleMs: 0, expireMs: 7 * 86_400_000 },
 });

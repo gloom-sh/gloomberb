@@ -15,17 +15,8 @@ interface PointerMove {
 }
 
 /**
- * The two marks a row can carry besides the keyboard selection, each on at most
- * one row: the one under the pointer (its band and its Reply button) and the
- * one the reader was sent to. Neither may outlive its reason.
- *
- * Both drop when the channel changes, when a message arrives or when the pane
- * loses focus; the highlight also on a key press or a click, and the hover when
- * the pointer leaves the transcript, the list scrolls under it or a key moves
- * focus. The highlight fades out on its own after MESSAGE_HIGHLIGHT_MS.
- *
- * The terminal reports the row under the pointer itself (`setHoveredIdx` from the
- * rows); on the desktop the transcript reports pointer moves (`onPointerMove`).
+ * The two marks a row can carry besides the keyboard selection, each on at most one row: the one under
+ * the pointer (its band and its Reply button) and the one the reader was sent to.
  */
 export function useChatRowActivity({
   channelId,

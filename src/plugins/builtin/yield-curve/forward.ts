@@ -1,9 +1,4 @@
-/**
- * The curve priced for a year from now, read from today's curve. The method
- * is in docs/research-data.md (GC): par curves are bootstrapped to discount
- * factors and repriced as par bonds starting in a year; zero curves take the
- * forward zero rate between one year and one year plus each tenor.
- */
+/** The curve priced for a year from now, read from today's curve. */
 
 export interface CurveNode {
   id: string;
@@ -30,12 +25,7 @@ function interpolate(nodes: readonly CurveNode[], years: number): number {
   return nodes.at(-1)!.yield;
 }
 
-/**
- * Discount factors from a par curve. A tenor shorter than a coupon period is a
- * money-market yield, discounted simply; from the first coupon date on, each
- * date's par yield (interpolated) prices a par bond whose earlier coupons are
- * already discounted.
- */
+/** Discount factors from a par curve. */
 export function bootstrapDiscountFactors(nodes: readonly CurveNode[], couponsPerYear: number): Array<{ years: number; factor: number }> {
   const sorted = nodes.filter((node) => Number.isFinite(node.yield) && node.years > 0).toSorted((a, b) => a.years - b.years);
   if (!sorted.length) return [];
@@ -68,11 +58,7 @@ export function discountFactor(factors: readonly { years: number; factor: number
   return null;
 }
 
-/**
- * Each tenor's yield a year from now as today's curve prices it, for the
- * tenors whose end still falls inside the curve. Empty for a curve that starts
- * past the horizon (TIPS, breakevens) or is a spread.
- */
+/** Each tenor's yield a year from now as today's curve prices it, for the tenors whose end still falls inside the curve. */
 export function forwardCurve(nodes: readonly CurveNode[], basis: CurveBasis, couponsPerYear: number, horizon = 1): CurveNode[] {
   const sorted = nodes.filter((node) => Number.isFinite(node.yield) && node.years > 0).toSorted((a, b) => a.years - b.years);
   if (basis === "spread" || sorted.length < 2 || sorted[0]!.years > horizon + EPSILON) return [];

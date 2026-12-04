@@ -5,15 +5,7 @@ import type { AppConfig } from "../types/config";
 import type { OtherWindowTab } from "../types/desktop-window";
 import { logFailure } from "../utils/log-failure";
 
-/**
- * Cloud sync runs in the desktop app's main window, whose state holds only
- * its own tabs while other windows are open. Sync sees every window's tabs:
- * the main window's as it has them now, the others' at their places among
- * them. Without this, a push would leave out the tabs in other windows, and
- * other devices would take them as deleted.
- *
- * The same state, unchanged, with one window, in the terminal and the browser.
- */
+/** Cloud sync runs in the desktop app's main window, whose state holds only its own tabs while other windows are open. */
 export function withOtherWindowTabs(state: AppState, others: readonly OtherWindowTab[]): AppState {
   if (others.length === 0) return state;
   const own = state.config.layouts;
@@ -28,12 +20,7 @@ export function withOtherWindowTabs(state: AppState, others: readonly OtherWindo
   return { ...state, config: { ...state.config, layouts, activeLayoutIndex: Math.max(0, activeLayoutIndex) } };
 }
 
-/**
- * Whether a config sync applies changes a tab another window holds. The whole
- * config is then saved at once: the backend keeps such a tab in its window
- * and takes the change where the pull made it. A later save of the main
- * window's own tabs would not carry it.
- */
+/** Whether a config sync applies changes a tab another window holds. */
 function changesOtherWindowTabs(config: AppConfig, others: readonly OtherWindowTab[]): boolean {
   const pulled = new Map(config.layouts.flatMap((entry) => (entry.id ? [[entry.id, entry] as const] : [])));
   return others.some(({ tab }) => {
@@ -43,10 +30,8 @@ function changesOtherWindowTabs(config: AppConfig, others: readonly OtherWindowT
 }
 
 /**
- * A config sync applies, as the main window keeps it: without the other
- * windows' tabs, which reach their windows through the whole config saved
- * (`changesOtherWindowTabs`). The main window stays on the tab it shows when
- * that tab is still there.
+ * A config sync applies, as the main window keeps it: without the other windows' tabs, which reach
+ * their windows through the whole config saved (`changesOtherWindowTabs`).
  */
 function withoutOtherWindowTabs(config: AppConfig, others: readonly OtherWindowTab[], current: AppConfig): AppConfig {
   const ids = new Set(others.flatMap(({ tab }) => (tab.id ? [tab.id] : [])));
@@ -64,12 +49,7 @@ function withoutOtherWindowTabs(config: AppConfig, others: readonly OtherWindowT
   return { ...config, layouts, activeLayoutIndex, layout };
 }
 
-/**
- * The dispatch a config sync applies through in the main window. A config that
- * changes another window's tab is saved whole at once, and nothing else would
- * write that change: a failed save is logged and `onSaveFailure` tells the
- * person.
- */
+/** The dispatch a config sync applies through in the main window. */
 export function createSyncConfigDispatch({ dispatch, otherWindowTabs, currentConfig, onSaveFailure }: {
   dispatch: Dispatch<AppAction>;
   otherWindowTabs: () => readonly OtherWindowTab[];

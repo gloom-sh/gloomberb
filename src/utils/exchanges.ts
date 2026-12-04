@@ -1,11 +1,6 @@
 import { EXCHANGE_NOTATION } from "./exchange-notation.generated";
 
-/**
- * Every spelling read as a venue, by the venue's code. The table is Gloom
- * Cloud's, generated into exchange-notation.generated.ts so the terminal, the
- * phone and Gloom Cloud read every spelling the same way: add one there, not
- * here.
- */
+/** Every spelling read as a venue, by the venue's code. */
 export const CANONICAL_EXCHANGE_ALIASES: Readonly<Record<string, string>> = EXCHANGE_NOTATION.aliases;
 
 /** What a listing key writes for a venue when it is not the code: its MIC (VOD:XLON). */
@@ -85,11 +80,7 @@ export const EXCHANGE_TIME_ZONES: Record<string, string> = {
   DYDX: "UTC",
 };
 
-/**
- * Venue names by canonical code, for output that names the listing a command
- * resolved ("Euronext Paris (EPA)"). Codes whose name is the code itself
- * (NASDAQ, BSE) are left out.
- */
+/** Venue names by canonical code, for output that names the listing a command resolved ("Euronext Paris (EPA)"). */
 const EXCHANGE_NAMES: Readonly<Record<string, string>> = EXCHANGE_NOTATION.names;
 
 const KNOWN_EXCHANGE_CODES: ReadonlySet<string> = new Set([
@@ -106,11 +97,8 @@ export function isKnownExchangeCode(value?: string): boolean {
 }
 
 /**
- * The venue a code the app does not know names where a listing is typed with it: IDX and XIDX are the Indonesia
- * Stock Exchange (JAKARTA), KLSE Bursa Malaysia, BKK the Stock Exchange of Thailand (the notation table's
- * `typedAliases`, Gloom Cloud's own reading). Never read from a saved ticker or as a listing suffix, so a key is
- * built from the venue's code and none already saved moves. Undefined for a code the app knows, or one no venue
- * is written as.
+ * The venue a code the app does not know names where a listing is typed with it: IDX and XIDX are the
+ * Indonesia Stock Exchange (JAKARTA), KLSE Bursa Malaysia, BKK the Stock Exchange of Thailand (the notation table's `typedAliases`, Gloom Cloud's own reading).
  */
 export function typedExchangeVenue(value?: string): string | undefined {
   const normalized = normalizeExchange(value);

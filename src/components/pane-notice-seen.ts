@@ -4,10 +4,8 @@ import { fnv1aHex } from "../utils/hash";
 import { logFailure } from "../utils/log-failure";
 
 /**
- * Which data warnings the user has already opened, so the footer's ⚠ stops
- * asking for attention (warning yellow) once it has been read. A warning is
- * remembered by its text: the same text in another pane, on another visit or
- * after a restart is still read, and any new or changed text is not.
+ * Which data warnings the user has already opened, so the footer's ⚠ stops asking for attention
+ * (warning yellow) once it has been read.
  */
 
 /** The most warnings remembered; the one opened longest ago is forgotten first. */
@@ -76,9 +74,8 @@ function configure(nextStore: SeenNoticeStore | null): void {
 }
 
 /**
- * Keeps the set in the app's local state store (SQLite in the terminal and the
- * desktop app, browser storage on the web), never in config.json or synced
- * settings. Returns the detach.
+ * Keeps the set in the app's local state store (SQLite in the terminal and the desktop app, browser
+ * storage on the web), never in config.json or synced settings.
  */
 export function attachSeenPaneNotices(pluginState: Pick<AppPluginStateStorePort, "get" | "set">): () => void {
   configure({

@@ -37,10 +37,8 @@ interface SharedCursorTime {
 }
 
 /**
- * The chart's scene with its crosshair applied, for the parts that draw the
- * crosshair: the legend's values, the value and time axes' cursor labels and
- * the plot's crosshair. A pointer move renders those alone; the chart, its
- * series and its axes stay as they are.
+ * The chart's scene with its crosshair applied, for the parts that draw the crosshair: the legend's
+ * values, the value and time axes' cursor labels and the plot's crosshair.
  */
 export interface CompositeCursorSource {
   /** The scene with the cursor, the same object until the cursor moves to another bar. */

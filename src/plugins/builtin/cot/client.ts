@@ -99,10 +99,7 @@ export async function fetchCotContract(contractCode: string, family: CotFamily, 
   catch (error) { throw unavailable(error); }
 }
 export interface CotDetailData { payload: CotContractPayload; price: PricePoint[]; priceSymbol: string | null; priceAsOf: string | null; priceWarning: string | null }
-/**
- * A market's report and its front price. The price's unit is not waited for
- * here: it joins the legend when it is known (loadCotPriceUnit).
- */
+/** A market's report and its front price. */
 export async function loadCotDetail(contractCode: string, family: CotFamily,
   client: Pick<typeof apiClient, "getCloudCotContract" | "getCloudHistory"> = apiClient,
   positions: CotPositions = "futures-only"): Promise<CotDetailData> {
@@ -130,11 +127,8 @@ export async function loadCotDetail(contractCode: string, family: CotFamily,
 const COT_PRICE_UNIT_WAIT_MS = 1_500;
 
 /**
- * The unit a market's front price is written in, as its legend writes it
- * after the price (cotFrontPriceUnit): `USD/gal` for heating oil. It is the
- * contract terms' unit, else the futures catalog's where the terms fail or
- * have not answered within `waitMs`; null for a market with no front price.
- * The chart draws without it, so a slow answer never holds the detail up.
+ * The unit a market's front price is written in, as its legend writes it after the price
+ * (cotFrontPriceUnit): `USD/gal` for heating oil.
  */
 export async function loadCotPriceUnit(contractCode: string, client: Pick<typeof apiClient, "getCloudFuturesContract"> = apiClient,
   waitMs = COT_PRICE_UNIT_WAIT_MS): Promise<string | null> {

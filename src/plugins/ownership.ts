@@ -1,13 +1,4 @@
-/**
- * Built-in module ids and the state namespace each one's state lives in now.
- * Every key does two jobs: config, sync and session state saved under it is
- * rewritten to that namespace, and it is reserved, because an external plugin
- * using it would have its state merged in the same way. A module that moves
- * out to an external plugin leaves this map so that plugin can claim its id.
- *
- * A switched-off module id in `disabledPlugins` follows this map too, unless
- * BUILTIN_DISABLED_PLUGIN_ALIASES sends it somewhere else.
- */
+/** Built-in module ids and the state namespace each one's state lives in now. */
 const BUILTIN_PLUGIN_OWNER_ALIASES: Record<string, string> = {
   analytics: "portfolio",
   "broker-manager": "broker",
@@ -46,9 +37,8 @@ const BUILTIN_PLUGIN_OWNER_ALIASES: Record<string, string> = {
 };
 
 /**
- * Retired ids in `disabledPlugins` whose plugin is not the namespace their
- * state moved to: once a plugin is split, a module's state stays where it was
- * while its switch belongs to the successor that holds the module now.
+ * Retired ids in `disabledPlugins` whose plugin is not the namespace their state moved to: once a
+ * plugin is split, a module's state stays where it was while its switch belongs to the successor that holds the module now.
  */
 const BUILTIN_DISABLED_PLUGIN_ALIASES: Record<string, string> = {
   "chart-composer": "ticker-core",
@@ -81,14 +71,7 @@ const BUILTIN_DISABLED_PLUGIN_ALIASES: Record<string, string> = {
   // no successor holds it, and turning it off was turning Macro off.
 };
 
-/**
- * Retired built-in plugin ids that now stand for a group of built-ins in
- * `disabledPlugins`, reserved for good. Turning the old plugin off, here or in
- * an older app through sync, turns off every successor holding one of its
- * modules; the old id is written back only while all of them are off, so an
- * older app shows it off exactly then, and turning it back on there brings
- * them all back.
- */
+/** Retired built-in plugin ids that now stand for a group of built-ins in `disabledPlugins`, reserved for good. */
 const BUILTIN_PLUGIN_GROUPS: Readonly<Record<string, readonly string[]>> = {
   macro: ["rates-macro", "credit", "earnings"],
   "market-overview": ["global-markets", "screeners", "futures-commodities", "crypto", "alt-data", "quant"],
@@ -102,12 +85,7 @@ export function builtinPluginGroupMembers(pluginId: string): readonly string[] |
   return Object.prototype.hasOwnProperty.call(BUILTIN_PLUGIN_GROUPS, pluginId) ? BUILTIN_PLUGIN_GROUPS[pluginId]! : null;
 }
 
-/**
- * `disabledPlugins` after switching plugins on or off in one go, or null when
- * nothing changes. A retired group id switches every member, the way
- * `gloom plugin enable|disable` does. Changes apply in order, so a later
- * one wins for a plugin two groups share.
- */
+/** `disabledPlugins` after switching plugins on or off in one go, or null when nothing changes. */
 export function applyPluginToggles(
   disabledPlugins: readonly string[],
   changes: Readonly<Record<string, boolean>>,
@@ -150,11 +128,7 @@ function normalizeBuiltinDisabledPluginId(pluginId: string): string {
   return BUILTIN_DISABLED_PLUGIN_ALIASES[pluginId] ?? normalizeBuiltinPluginOwnerId(pluginId);
 }
 
-/**
- * Rewrites retired module ids to the plugin that holds the module now. Group
- * ids are left as they are: the configuration migrations after this one read
- * them before `expandBuiltinPluginGroups` runs.
- */
+/** Rewrites retired module ids to the plugin that holds the module now. */
 export function normalizeBuiltinDisabledPluginIds(pluginIds: readonly string[]): string[] {
   return [...new Set(
     pluginIds
@@ -163,29 +137,19 @@ export function normalizeBuiltinDisabledPluginIds(pluginIds: readonly string[]):
   )];
 }
 
-/**
- * `disabledPlugins` as saved, in the ids the registry knows: a retired group
- * id becomes every member. Applied on every load, after the migrations; it
- * only ever adds switched-off plugins, and running it twice changes nothing.
- */
+/** `disabledPlugins` as saved, in the ids the registry knows: a retired group id becomes every member. */
 export function expandBuiltinPluginGroups(pluginIds: readonly string[]): string[] {
   return [...new Set(pluginIds.flatMap((pluginId) => builtinPluginGroupMembers(pluginId) ?? [pluginId]))];
 }
 
-/**
- * `disabledPlugins` as pulled. Another device may run an app from before
- * modules were merged or plugins split, so retired module ids are rewritten
- * as the migrations would, then groups expanded.
- */
+/** `disabledPlugins` as pulled. */
 export function decodeBuiltinDisabledPluginIds(pluginIds: readonly string[]): string[] {
   return expandBuiltinPluginGroups(normalizeBuiltinDisabledPluginIds(pluginIds));
 }
 
 /**
- * `disabledPlugins` as written to disk and pushed: a group whose members are
- * all off is written as its retired id alone, where its first member stood,
- * and a group partly off as the members that are. Expanding the result gives
- * the list back.
+ * `disabledPlugins` as written to disk and pushed: a group whose members are all off is written as its
+ * retired id alone, where its first member stood, and a group partly off as the members that are.
  */
 export function encodeBuiltinDisabledPluginIds(pluginIds: readonly string[]): string[] {
   const disabled = new Set(pluginIds);
@@ -223,10 +187,7 @@ export function normalizeBuiltinPluginStateMap(
   );
 }
 
-/**
- * Keeps config snapshots readable by clients from before built-in modules were
- * consolidated. Current clients normalize these aliases back to their owner.
- */
+/** Keeps config snapshots readable by clients from before built-in modules were consolidated. */
 export function addLegacyBuiltinPluginOwnerAliases(
   value: Record<string, Record<string, unknown>>,
 ): Record<string, Record<string, unknown>> {

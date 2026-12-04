@@ -1,15 +1,7 @@
 import type { Portfolio, PortfolioCash } from "../types/ticker";
 import { isRecord } from "../utils/guards";
 
-/**
- * A manual portfolio's cash, one balance per currency (HKD and USD side by
- * side). The first balance is saved in `Portfolio.cash`, which every build
- * before several currencies reads, and the others in `Portfolio.otherCash`,
- * so such a build sees one valid balance and never a second copy of it.
- * Every reader takes the balances from `portfolioCashBalances`, which counts
- * each currency once, and every writer saves them with
- * `withPortfolioCashBalances`.
- */
+/** A manual portfolio's cash, one balance per currency (HKD and USD side by side). */
 
 const CURRENCY_CODE = /^[A-Z]{3}$/;
 
@@ -21,12 +13,7 @@ function savedBalance(value: unknown): PortfolioCash | null {
     : null;
 }
 
-/**
- * The portfolio's cash entered by hand, `cash` first and then the other
- * currencies in the order they were set. A currency is counted once: a
- * second entry of it (an older build that set `cash` to a currency
- * `otherCash` also holds) gives way to the first, which is `cash`.
- */
+/** The portfolio's cash entered by hand, `cash` first and then the other currencies in the order they were set. */
 export function portfolioCashBalances(portfolio: Pick<Portfolio, "cash" | "otherCash"> | null | undefined): PortfolioCash[] {
   if (!portfolio) return [];
   const balances: PortfolioCash[] = [];
@@ -38,11 +25,7 @@ export function portfolioCashBalances(portfolio: Pick<Portfolio, "cash" | "other
   return balances;
 }
 
-/**
- * The portfolio holding these balances: the first in `cash`, the others in
- * `otherCash`, neither field when there are none. Each currency once, the
- * first entry of it kept.
- */
+/** The portfolio holding these balances: the first in `cash`, the others in `otherCash`, neither field when there are none. */
 export function withPortfolioCashBalances<T extends object>(
   portfolio: T,
   balances: readonly PortfolioCash[],
@@ -57,12 +40,8 @@ export function withPortfolioCashBalances<T extends object>(
 }
 
 /**
- * A pulled portfolio from a build that does not send `otherCash` (an older
- * desktop build, which strips it from every push), keeping the other
- * currencies this device holds. That build saw `cash` alone, so its `cash`
- * stands, set, replaced or cleared, and a balance here in that same currency
- * gives way to it rather than counting twice. Anything else is taken as it
- * came.
+ * A pulled portfolio from a build that does not send `otherCash` (an older desktop build, which strips
+ * it from every push), keeping the other currencies this device holds.
  */
 export function withKeptOtherCash(pulled: unknown, local: Pick<Portfolio, "cash" | "otherCash"> | null | undefined): unknown {
   if (!isRecord(pulled) || pulled.otherCash !== undefined || !local) return pulled;

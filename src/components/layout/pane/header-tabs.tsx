@@ -14,12 +14,7 @@ import type { TabsProps } from "../../ui/tabs";
 
 const useRegistrationEffect = typeof document === "undefined" ? useEffect : useLayoutEffect;
 
-/**
- * A pane's primary tab strip. On the desktop the pane chrome draws it in the
- * title bar, so the body starts with content instead of spending a row on tabs.
- * The terminal title is one text line with no room for tabs, so there the pane
- * keeps drawing its own `Tabs` in the body.
- */
+/** A pane's primary tab strip. */
 export type PaneHeaderTabsRegistration = Pick<
   TabsProps,
   "tabs" | "activeValue" | "onSelect" | "focused" | "keyboardNavigation" | "paneMenu" | "onAdd" | "addLabel" | "onReorder" | "closeMode"
@@ -62,11 +57,8 @@ export function useNestedTabsDepth(): number {
 }
 
 /**
- * Content nested inside a pane that owns the title bar (a research tab, a
- * stack detail) keeps its own tab strip in its body: only the pane's primary
- * strip goes to the header. Content under the pane's strip is a level deeper,
- * so a strip in it is that strip's choices (left, with `{` and `}`); a stack
- * `detail` takes the pane's place instead, and its strip stays the view's own.
+ * Content nested inside a pane that owns the title bar (a research tab, a stack detail) keeps its own
+ * tab strip in its body: only the pane's primary strip goes to the header.
  */
 export function NestedPaneTabs({ children, detail = false }: { children: ReactNode; detail?: boolean }) {
   const depth = useNestedTabsDepth();
@@ -106,12 +98,7 @@ function registrationSignature(registration: PaneHeaderTabsRegistration | null):
   ]);
 }
 
-/**
- * Hands the pane's tab strip to the chrome. Returns true when the chrome draws
- * it, in which case the pane must not draw its own `Tabs` or reserve a row.
- * Pass null when the pane has no strip right now. `usePaneTabs` wraps this
- * and also returns the body strip.
- */
+/** Hands the pane's tab strip to the chrome. */
 export function usePaneHeaderTabs(registration: PaneHeaderTabsRegistration | null): boolean {
   const context = useContext(PaneHeaderTabsContext);
   const owner = useId();

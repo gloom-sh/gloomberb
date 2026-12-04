@@ -2,11 +2,7 @@ import { isRecord } from "../../../utils/guards";
 
 const PORTFOLIO_PANE_ID = "portfolio-list";
 
-/**
- * The portfolio pane's default columns before AS OF UTC took AGE's place.
- * Frozen here: the current default may change again, and only a
- * list still equal to this one was never chosen by the user.
- */
+/** The portfolio pane's default columns before AS OF UTC took AGE's place. */
 const PREVIOUS_DEFAULT_COLUMN_IDS: readonly string[] = [
   "ticker", "price", "change_pct", "market_cap", "pe", "forward_pe", "latency",
   "sparkline", "shares", "avg_cost", "cost_basis", "mkt_value", "day_pnl", "pnl", "pnl_pct",
@@ -19,11 +15,8 @@ function isPreviousDefault(value: unknown): value is string[] {
 }
 
 /**
- * A layout whose portfolio panes still show the old default columns, with AS
- * OF UTC where AGE was, so they date each row by the price its value uses as
- * new panes do. A list the user changed in any way keeps every column, and a
- * list already moved over is left as it is. Returns the layout itself when
- * nothing changes.
+ * A layout whose portfolio panes still show the old default columns, with AS OF UTC where AGE was, so
+ * they date each row by the price its value uses as new panes do.
  */
 export function swapDefaultPortfolioAgeColumn<T>(layout: T): T {
   if (!isRecord(layout) || !Array.isArray(layout.instances)) return layout;

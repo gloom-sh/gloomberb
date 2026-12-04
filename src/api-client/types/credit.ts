@@ -37,10 +37,7 @@ export interface CloudCdsResponse {
 /** One New York trade date of an issuer's on-the-run 5Y spread. */
 export interface CloudCdsHistoryPointPayload {
   date: string;
-  /**
-   * Median of the day's prints in basis points. Null on a day of a line quoted upfront that only points read: prints
-   * past what any spread prices, or with the coupon blank (a distressed name at 83 points).
-   */
+  /** Median of the day's prints in basis points. */
   spreadBp: number | null;
   prints: number;
   /** Prints that reported the spread; the rest were converted from their upfront. */
@@ -53,11 +50,7 @@ export interface CloudCdsHistoryPointPayload {
   kind?: CreditLevelKind;
 }
 
-/**
- * Past 2,000bp a name is quoted in points upfront on its running coupon, the
- * level and its moves alike; `spreadBp` and the bp moves stay beside them.
- * Absent from servers before it, which read as `spread`.
- */
+/** Past 2,000bp a name is quoted in points upfront on its running coupon, the level and its moves alike. */
 interface CloudCdsUpfrontQuote {
   quote?: "spread" | "upfront";
   /** The line's running coupon, bp. */
@@ -76,17 +69,14 @@ export interface CloudCdsHistoryResponse extends CloudCdsUpfrontQuote {
   asOf: string | null;
   points: CloudCdsHistoryPointPayload[];
   /**
-   * The last point's move over a week and a month in bp, on one contract and
-   * chained through the contract before across a roll, as the index board's.
-   * Null without a comparable level, or once the level is more than 5 trading
-   * days behind the tape; absent from servers before them.
+   * The last point's move over a week and a month in bp, on one contract and chained through the
+   * contract before across a roll, as the index board's.
    */
   change1W?: number | null;
   change1M?: number | null;
   /**
-   * Why the line has no level in the month to its newest print, when one
-   * cause explains it: `upfront-side-unknown` when the prints carry an
-   * upfront without the side that paid it and nothing else places the level.
+   * Why the line has no level in the month to its newest print, when one cause explains it:
+   * `upfront-side-unknown` when the prints carry an upfront without the side that paid it and nothing else places the level.
    */
   noLevelReason?: string | null;
 }

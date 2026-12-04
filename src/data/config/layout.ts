@@ -273,9 +273,7 @@ function sanitizeFloatingEntries(value: unknown, validInstanceIds: Set<string>):
       height: Math.max(1, Math.round(entry.height)),
       zIndex: typeof entry.zIndex === "number" ? Math.round(entry.zIndex) : entry.zIndex,
     }));
-  // A stack raised past the shell's menus and previews in an older session is
-  // renumbered in the same order. Windows stacked as tabs share the rect of
-  // the one they show, whatever a client that does not know stacks did.
+  // A stack raised past the shell's menus and previews in an older session is renumbered in the same order.
   return compactFloatingZ(alignFloatingStacks(entries));
 }
 

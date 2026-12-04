@@ -34,10 +34,8 @@ function priceOptions(alert: AlertPriceSubject, maxWidth?: number): MarketFormat
 }
 
 /**
- * An alert price as its instrument prints: `1.33750` on GBP/USD, `2,800` on
- * Toyota in yen, `70.00p` on a London line in pence, `250.00` in dollars.
- * Numbers only, with the pence sign where the unit is pence; `maxWidth` fits a
- * table cell.
+ * An alert price as its instrument prints: `1.33750` on GBP/USD, `2,800` on Toyota in yen, `70.00p` on
+ * a London line in pence, `250.00` in dollars.
  */
 export function alertPriceText(alert: AlertPriceSubject, value: number, maxWidth?: number): string {
   if (!Number.isFinite(value)) return MISSING_VALUE;

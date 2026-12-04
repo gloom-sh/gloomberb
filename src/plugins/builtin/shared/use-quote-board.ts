@@ -43,13 +43,8 @@ export interface QuoteBoardOptions {
   /** Snapshot poll cadence for on-screen symbols the stream is not carrying. */
   fallbackIntervalMs?: number;
   /**
-   * Paint each listed symbol's cached quote, however old, as the network is
-   * asked, and refresh the listed symbols in a few batches at once. A batch
-   * is given up after `refreshTimeoutMs`, and so is each symbol it left to
-   * be asked for alone, so one slow symbol cannot hold the rest. A row whose
-   * refresh fails or times out keeps its cached quote, marked stale; an
-   * answer that still comes in later paints then, unless a newer load has
-   * started.
+   * Paint each listed symbol's cached quote, however old, as the network is asked, and refresh the
+   * listed symbols in a few batches at once.
    */
   cacheFirst?: boolean;
   /**
@@ -64,9 +59,8 @@ export interface QuoteBoardOptions {
 }
 
 /**
- * The snapshot poll covers what the stream cannot: symbols the plan's stream
- * cap evicted, listings no live feed carries, and a dropped connection. It
- * runs only while the board can be seen.
+ * The snapshot poll covers what the stream cannot: symbols the plan's stream cap evicted, listings no
+ * live feed carries, and a dropped connection.
  */
 const QUOTE_BOARD_FALLBACK_MS = 60_000;
 /** An open market the stream has not moved for this long is polled as well. */
@@ -80,10 +74,7 @@ const STREAM_DROP_REFRESH_SPREAD_MS = 5_000;
 const QUOTE_REFRESH_BATCHES = 4;
 /** And sends no batch smaller than this, so a short list is one request. */
 const QUOTE_REFRESH_MIN_BATCH = 8;
-/**
- * A batch still unanswered after this long is given up and its rows keep
- * their cached quote; so is a symbol it left to be asked for alone.
- */
+/** A batch still unanswered after this long is given up and its rows keep their cached quote. */
 const QUOTE_REFRESH_TIMEOUT_MS = 5_000;
 
 const EMPTY_STATE: BoardQuoteState = { quote: null, loading: false, error: null, stale: false };
@@ -97,21 +88,13 @@ function isFlaggedStale(quote: Quote): boolean {
   return quote.stale === true && !quote.delisting;
 }
 
-/**
- * What a load hands the board for a symbol. `interim`: the batch's dated
- * price for a symbol it left to be asked for alone, shown meanwhile only on
- * a row that has no quote yet (mergeQuotes).
- */
+/** What a load hands the board for a symbol. */
 type LoadedQuoteState = BoardQuoteState & { interim?: true };
 type LoadedQuoteMap = Map<string, LoadedQuoteState>;
 
 /**
- * A failed refresh must not blank a board that was showing prices a second
- * ago: keep the last good quote and mark it stale instead. A load that
- * brings only a price flagged stale shows the newer of it and the last one,
- * marked stale too. An interim price fills only a row with no quote, which
- * stays loading until its own read answers; a row that has one keeps it as
- * it is, so a background top-up never marks it loading or stale.
+ * A failed refresh must not blank a board that was showing prices a second ago: keep the last good
+ * quote and mark it stale instead.
  */
 function mergeQuotes(previous: BoardQuoteMap, loaded: LoadedQuoteMap): BoardQuoteMap {
   const next: BoardQuoteMap = new Map(previous);
@@ -140,11 +123,8 @@ function finitePrice(quote: Quote | null): quote is Quote {
 }
 
 /**
- * Whether the stream is keeping a symbol current: it delivered since this
- * subscription started (the server sends a snapshot on subscribe, so a quiet
- * closed market still counts), the connection has not marked it stale, and an
- * open market has not gone silent. Only the feed stamps a receipt time, so a
- * snapshot another pane loaded never counts.
+ * Whether the stream is keeping a symbol current: it delivered since this subscription started (the
+ * server sends a snapshot on subscribe, so a quiet closed market still counts), the connection has not marked it stale, and an open market has not gone silent.
  */
 export function isStreamCarryingQuote(
   entry: QueryEntry<Quote> | undefined,
@@ -158,12 +138,7 @@ export function isStreamCarryingQuote(
   return quote.marketState !== "REGULAR" || now - receivedAt <= STREAM_SILENCE_MS;
 }
 
-/**
- * The newer of the board's snapshot and the shared feed's quote, per symbol.
- * A feed quote flagged stale because the stream stopped is current again once
- * the board's own refresh answers after the feed last delivered it: the row
- * then shows the newer of the two prices, unflagged.
- */
+/** The newer of the board's snapshot and the shared feed's quote, per symbol. */
 function overlayStreamQuote(base: BoardQuoteState, streamed: Quote | null): BoardQuoteState {
   if (!finitePrice(streamed)) return base;
   const baseTime = base.quote?.lastUpdated ?? 0;
@@ -176,12 +151,7 @@ function overlayStreamQuote(base: BoardQuoteState, streamed: Quote | null): Boar
   return { quote: streamed, loading: base.loading, error: null, stale: streamed.stale === true };
 }
 
-/**
- * `promise`, or a timeout error once `timeoutMs` has passed (never, without
- * one). A result that arrives after the timeout is handed to `onLate`, so the
- * caller can still use what it stopped waiting for; a failure then is only
- * logged, as the caller has recorded the timeout.
- */
+/** `promise`, or a timeout error once `timeoutMs` has passed (never, without one). */
 function within<T>(promise: Promise<T>, timeoutMs: number | undefined, onLate?: (late: T) => void): Promise<T> {
   if (timeoutMs == null) return promise;
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -195,14 +165,8 @@ function within<T>(promise: Promise<T>, timeoutMs: number | undefined, onLate?: 
 }
 
 /**
- * Quotes for `subset`, handed to `apply` as they land: the batch's answer at
- * once, then each symbol it left without a current quote, asked for alone
- * into its own row. Such a symbol whose own read fails shows the dated price
- * the batch had, flagged stale, when it had one. Each request is given
- * `timeoutMs`, when set; one that answers after it is applied then, over the
- * timeout the caller recorded, so `apply` must drop what a newer load
- * superseded. Throws only when the batch itself fails or times out, before
- * anything was applied.
+ * Quotes for `subset`, handed to `apply` as they land: the batch's answer at once, then each symbol it
+ * left without a current quote, asked for alone into its own row.
  */
 async function requestBoardQuotes(
   dataProvider: NonNullable<ReturnType<typeof useAssetData>>,
@@ -266,11 +230,7 @@ async function requestBoardQuotes(
   await Promise.all(subset.map((symbol) => askAlone(symbol, context)));
 }
 
-/**
- * Cached quotes painted under a board that is already loading: a row takes
- * one when it has none or an older one. A row whose refresh already came back
- * empty shows the cached quote as stale.
- */
+/** Cached quotes painted under a board that is already loading: a row takes one when it has none or an older one. */
 function paintCachedQuotes(previous: BoardQuoteMap, cached: readonly { target: { symbol: string }; quote: Quote | null }[]): BoardQuoteMap {
   let next: BoardQuoteMap | null = null;
   for (const { target, quote } of cached) {
@@ -307,17 +267,7 @@ interface OverlayCacheEntry {
   result: BoardQuoteState;
 }
 
-/**
- * Quotes for a board of index, futures or FX symbols (world indices, futures,
- * the movers index strip).
- *
- * The first load may serve the provider cache, which is what makes a board
- * paint instantly on open. After that the symbols ride the shared quote feed,
- * deduplicated with every other pane and ranked by what is on screen; the
- * snapshot poll only fills in what the feed is not carrying. A manual refresh
- * bypasses every cache. `symbols` and `visibleSymbols` must keep stable
- * references until their contents change.
- */
+/** Quotes for a board of index, futures or FX symbols (world indices, futures, the movers index strip). */
 export function useQuoteBoard(symbols: string[], options: QuoteBoardOptions = {}): {
   quotes: BoardQuoteMap;
   refresh: () => void;

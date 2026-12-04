@@ -18,11 +18,7 @@ const WINDOW_CONTROL_DOCK_SUPPRESSION_MS = 5_000;
 /** How long after the main window has its data the popped-out windows of the last session open. */
 const LAUNCH_WINDOWS_DELAY_MS = 300;
 
-/**
- * The windows that hold one popped-out pane each, opened and moved through
- * the window host like every other window. Their frames live in the config's
- * layout, which is how they reopen where they were.
- */
+/** The windows that hold one popped-out pane each, opened and moved through the window host like every other window. */
 export class DesktopDetachedWindowManager {
   /** The panes with a window open. */
   private readonly windows = new Set<string>();
@@ -31,20 +27,15 @@ export class DesktopDetachedWindowManager {
   private readonly pendingMoveFlush = new Set<string>();
   private readonly suppressDockUntil = new Map<string, number>();
   private readonly windowControlDockSuppressed = new Set<string>();
-  /**
-   * At launch, popped-out windows wait for the main window. Opening a window
-   * holds this process until the system has made it (on Windows, its
-   * browser too), and the main window's `init` used to wait behind each one.
-   */
+  /** At launch, popped-out windows wait for the main window. */
   private windowsAllowed = false;
   private windowsTimer: ReturnType<typeof setTimeout> | null = null;
 
   constructor(private readonly backend: DesktopBackend) {}
 
   /**
-   * The main window has its data: the popped-out windows open shortly
-   * after, once it has had a moment to draw and ask for what it shows, and
-   * then `onOpen` runs (the extra full windows open there).
+   * The main window has its data: the popped-out windows open shortly after, once it has had a moment to
+   * draw and ask for what it shows, and then `onOpen` runs (the extra full windows open there).
    */
   openAfterMainWindow(onOpen?: () => void): void {
     if (this.windowsAllowed || this.windowsTimer) return;
@@ -84,9 +75,8 @@ export class DesktopDetachedWindowManager {
   }
 
   /**
-   * A popped-out pane's saved frame, on a screen that is connected: one
-   * saved on a monitor since unplugged or at another resolution opens on
-   * screen, as the shell would leave it where it was asked.
+   * A popped-out pane's saved frame, on a screen that is connected: one saved on a monitor since
+   * unplugged or at another resolution opens on screen, as the shell would leave it where it was asked.
    */
   private onScreen(frame: WindowFrame): WindowFrame {
     const host = this.backend.windowHost;

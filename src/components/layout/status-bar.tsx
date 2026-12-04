@@ -57,11 +57,7 @@ type StatusBarEvent = { stopPropagation?: () => void; preventDefault?: () => voi
 type HoveredControl = string | null;
 type SetHoveredControl = (updater: (current: HoveredControl) => HoveredControl) => void;
 
-/**
- * The note while the data service gives no answer at all, and its short form
- * for a narrow terminal. Every pane's own failure says why; this says once,
- * for the whole app, that it is the connection, and goes when it answers.
- */
+/** The note while the data service gives no answer at all, and its short form for a narrow terminal. */
 const CONNECTION_NOTE = "Can't reach the data service";
 const CONNECTION_NOTE_SHORT = "Offline";
 
@@ -92,10 +88,7 @@ type StatusBarViewProps = {
   showTidyWindows: boolean;
 };
 
-/**
- * A chord as short as a tab label allows: `^2`, `^⇧F`, and on a Mac `⌘2` or
- * `⇧⌘F`. A digit chord names the one digit given.
- */
+/** A chord as short as a tab label allows: `^2`, `^⇧F`, and on a Mac `⌘2` or `⇧⌘F`. */
 function compactChordLabel(chord: KeyChord, mode: ShortcutDisplayMode, digit?: number): string {
   const named = chord.key === "digit" && digit !== undefined ? { ...chord, key: String(digit) } : chord;
   return formatChordForHost(named, mode, undefined, { compact: true });
@@ -141,9 +134,7 @@ export function StatusBar() {
     const chord = advertisedChord(keybindings, actionId, shortcutMode);
     return chord ? compactChordLabel(chord, shortcutMode) : "";
   };
-  // Tabs name the digit that switches to them, as bound on this host. Past
-  // nine there is no digit, and a rebinding off the digits has none either.
-  // A terminal that cannot send Control with a digit names Alt+1 instead.
+  // Tabs name the digit that switches to them, as bound on this host.
   const legacyTerminal = useTerminalReportsControlKeys() === false;
   const switchChord = advertisedChord(keybindings, "switch-layout", shortcutMode, { legacyTerminal });
   const tabKey = (index: number): string => {

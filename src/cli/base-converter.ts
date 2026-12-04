@@ -20,10 +20,8 @@ export type BaseConverter = ((value: number, fromCurrency: string) => Promise<nu
   /** A currency's US dollar rate as the converter reads it, so another conversion on the report uses the same rate; null when unusable. */
   usdRate(currency: string): Promise<UsdRate | null>;
   /**
-   * One unit of `currency` (pence as a hundredth of a pound) in the base at the
-   * previous daily FX close: the rate the converter uses now, less the pair's
-   * move on the day as `fx` reads it. The same rate for a currency priced in
-   * the base; null when the pair has no quote or no close.
+   * One unit of `currency` (pence as a hundredth of a pound) in the base at the previous daily FX close:
+   * the rate the converter uses now, less the pair's move on the day as `fx` reads it.
    */
   previousRate(currency: string): Promise<number | null>;
 };

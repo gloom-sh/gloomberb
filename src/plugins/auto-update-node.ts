@@ -15,11 +15,7 @@ import { installedPeerPlugins } from "./host-link";
 import { getPluginCacheDir, getPluginsDir, pluginsMissingHostExports, readPluginCommit } from "./loader";
 import { bunCommand } from "./dependencies";
 
-/**
- * Automatic plugin updates for a process that can run git and bun: the
- * terminal, and the desktop's Bun side. The schedule and the rules are in
- * auto-update.ts; this reads the plugins folder and runs the installer.
- */
+/** Automatic plugin updates for a process that can run git and bun: the terminal, and the desktop's Bun side. */
 
 const log = debugLog.createLogger("plugin-updates");
 

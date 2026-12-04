@@ -1,11 +1,6 @@
 /**
- * Which listing a position a file names by ISIN is: an ISIN is the security,
- * and the same security trades on several exchanges in several currencies
- * (iShares Core MSCI World is IWDA in Amsterdam, EUNL on Xetra and SWDA in
- * London). The venue or currency the file names picks the listing; else the
- * company's home listing does; else the person importing chooses. Nothing is
- * picked that the file and the search rows do not settle, and every pick
- * among several listings says why.
+ * Which listing a position a file names by ISIN is: an ISIN is the security, and the same security
+ * trades on several exchanges in several currencies (iShares Core MSCI World is IWDA in Amsterdam, EUNL on Xetra and SWDA in London).
  */
 import { parseListingWithdrawal } from "../../market-data/quotes/delisting";
 import type { InstrumentSearchResult } from "../../types/instrument";
@@ -16,10 +11,8 @@ import { canonicalExchange, exchangeCodeVenues, exchangeName, isKnownExchangeCod
 const GERMAN = ["XETRA", "FWB2"] as const;
 
 /**
- * Venues as brokers write them, by name or by their own codes (DEGIRO's NDQ
- * and EAM), and the venue codes they are, in the order a listing is looked
- * for. Spellings the exchange table reads already (XETRA, EPA, XPAR) need no
- * entry.
+ * Venues as brokers write them, by name or by their own codes (DEGIRO's NDQ and EAM), and the venue
+ * codes they are, in the order a listing is looked for.
  */
 const BROKER_VENUES: Readonly<Record<string, readonly string[]>> = {
   NDQ: ["NASDAQ"], NAS: ["NASDAQ"], NSQ: ["NASDAQ"], NSY: ["NYSE"], NYS: ["NYSE"], ASE: ["AMEX"],
@@ -43,9 +36,8 @@ const BROKER_VENUES: Readonly<Record<string, readonly string[]>> = {
 };
 
 /**
- * The venue codes a broker's exchange cell names, in the order a listing is
- * looked for: Tradegate is the German listing, Xetra first. Empty for a venue
- * no code is known for.
+ * The venue codes a broker's exchange cell names, in the order a listing is looked for: Tradegate is
+ * the German listing, Xetra first.
  */
 export function brokerVenueCodes(text: string | null | undefined): string[] {
   return readBrokerVenue(text).codes;
@@ -103,12 +95,8 @@ function ordered(rows: readonly InstrumentSearchResult[], currency: string | nul
 }
 
 /**
- * The listing of `isin` the file means, from the rows a search for the ISIN
- * found: the venue it names, else the ticker it writes, else the currency it
- * says the listing trades in, else the cost's currency, else the company's
- * home listing. A choice when those leave several, none when search found
- * none that trades. US over-the-counter copies of a foreign share count only
- * when the file names that market.
+ * The listing of `isin` the file means, from the rows a search for the ISIN found: the venue it names,
+ * else the ticker it writes, else the currency it says the listing trades in, else the cost's currency, else the company's home listing.
  */
 export function chooseIsinListing(isin: string, rows: readonly InstrumentSearchResult[], hints: IsinListingHints): IsinListing {
   const { codes: venues, own } = readBrokerVenue(hints.exchange);

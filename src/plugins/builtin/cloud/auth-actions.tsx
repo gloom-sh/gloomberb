@@ -1,20 +1,4 @@
-/**
- * The account gates panes share.
- *
- * `SignInWall` is the one wall a pane shows when it cannot load anything until
- * the account is right: same headline grammar, same explanation slot, same two
- * actions, wherever it appears. A pane only supplies the phrase that finishes
- * "Sign in to ...", so the copy stays in one voice instead of drifting per pane.
- * `InlineAuthActions` is the other shape: the same actions, drawn the same
- * way, in a surface that still shows something without them, such as the
- * chat composer of a saved login or an unverified account.
- * `ProWall` is the signed-in counterpart for a pane body that needs Pro.
- *
- * Both take the pane's `lock`, the description its `fn` lock note is written
- * from. The wall then says what that note knows, in one line: the free route
- * that has data for the pane's ticker. For a ticker no plan reads anything
- * for, it gives way to a plain empty state with no ask at all.
- */
+/** The account gates panes share. */
 import { useId } from "react";
 import { Box, Text, useUiCapabilities } from "../../../ui";
 import { Button, EmptyState, PaneStatusBody, usePaneMenuItems } from "../../../components";
@@ -41,25 +25,14 @@ function openAuth(
 const RESEND_VERIFICATION = "Resend Verification Email";
 
 /**
- * What every "Resend Verification Email" button does: sends the link and
- * opens the confirmation dialog, which names the address and carries on once
- * the link is opened. Where no dialog can open, the command bar holds the
- * command, as before.
+ * What every "Resend Verification Email" button does: sends the link and opens the confirmation
+ * dialog, which names the address and carries on once the link is opened.
  */
 function resendVerification(openCommandBar: (query?: string) => void) {
   if (!requestEmailConfirmation()) openCommandBar(RESEND_VERIFICATION);
 }
 
-/**
- * The account actions as buttons: Sign up free and Log in, or the resend for
- * an unconfirmed address. One look for the wall and for the inline copy, so
- * the same action never reads as two different controls.
- *
- * Where both show, Sign up free leads and is the primary: most people who
- * meet a wall have no account yet, and a Log in form is a dead end for them.
- * Log in stays beside it. A surface that offers Log in alone (a saved login)
- * keeps it as its primary.
- */
+/** The account actions as buttons: Sign up free and Log in, or the resend for an unconfirmed address. */
 function AuthButtons({ showSignup, needsVerification, onAuth, onResend, stopPropagation = false }: {
   showSignup: boolean;
   needsVerification: boolean;

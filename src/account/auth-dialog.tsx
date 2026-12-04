@@ -1,10 +1,4 @@
-/**
- * Shared email/password auth dialog plus the request bridge that lets commands
- * (which run outside the React tree) open it. `AuthDialogHost` is mounted by
- * the shell for the life of the app and owns the actual dialog, mirroring the
- * QR sign-in dialog host. The form body itself lives in `auth-form`, which the
- * hosted terminal's sign-in gate reuses.
- */
+/** Shared email/password auth dialog plus the request bridge that lets commands (which run outside the React tree) open it. */
 import { useEffect, useRef, useState } from "react";
 import { apiClient, type AuthUser } from "../api-client";
 import { DialogFrame } from "../components/ui/frame";

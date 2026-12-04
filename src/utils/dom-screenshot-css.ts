@@ -1,7 +1,6 @@
 /**
- * Parsing for the CSS the pane capture paints by hand: box shadows, linear
- * gradients and where a background or mask image sits in its box. Inputs are
- * computed values, so colours are already resolved and lengths are in px.
+ * Parsing for the CSS the pane capture paints by hand: box shadows, linear gradients and where a
+ * background or mask image sits in its box.
  */
 
 /** Splits on `separator` where it is outside parentheses: `rgb(1, 2, 3) 0px 1px, ...`. */
@@ -106,9 +105,8 @@ function stopPosition(token: string, length: number): number | null {
 }
 
 /**
- * A computed `linear-gradient()` or `repeating-linear-gradient()` over a box
- * of `width` x `height`, as a canvas gradient line with stops in order. Null
- * for anything else (radial and conic gradients, or values it cannot read).
+ * A computed `linear-gradient()` or `repeating-linear-gradient()` over a box of `width` x `height`, as
+ * a canvas gradient line with stops in order.
  */
 export function parseLinearGradient(value: string, width: number, height: number): LinearGradient | null {
   const match = /^(repeating-)?linear-gradient\((.*)\)$/s.exec(value.trim());

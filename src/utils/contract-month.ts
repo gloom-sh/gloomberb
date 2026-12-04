@@ -1,10 +1,6 @@
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 
-/**
- * A futures contract month as every pane and report writes it, "Oct 2026":
- * "Oct 26" reads as the 26th of October. `month` is 0-11; a two-digit year
- * (the 26 of HGZ26) is in this century.
- */
+/** A futures contract month as every pane and report writes it, "Oct 2026": "Oct 26" reads as the 26th of October. */
 export function contractMonthLabel(year: number, month: number): string {
   return `${MONTHS[month] ?? String(month + 1).padStart(2, "0")} ${year < 100 ? 2000 + year : year}`;
 }

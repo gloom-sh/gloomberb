@@ -21,10 +21,7 @@ export function createBacktestDependencies(marketData?: DataProvider): BacktestH
 export interface BacktestHistory {
   symbol: string;
   bars: BacktestBar[];
-  /**
-   * Sessions served without a close the test can trade through (at or below
-   * zero, or missing), ascending; `undatedSkipped` counts points without a date.
-   */
+  /** Sessions served without a close the test can trade through (at or below zero, or missing), ascending. */
   skippedDates: string[];
   undatedSkipped: number;
   fetchedAt: number;
@@ -34,12 +31,7 @@ export interface BacktestHistory {
   rollNote?: string;
 }
 
-/**
- * One bar per UTC session date, ascending; later duplicates replace earlier
- * ones. A session served only without a positive close is skipped and named,
- * so the report can say which days the curve steps over, as is one the source
- * left out of the series for that reason (`sourceSkipped`) within the bars' span.
- */
+/** One bar per UTC session date, ascending; later duplicates replace earlier ones. */
 export function toBacktestBars(
   points: readonly PricePoint[],
   sourceSkipped: readonly string[] = [],
@@ -79,11 +71,7 @@ export function toBacktestBars(
   };
 }
 
-/**
- * The daily closes a run tests. A run of the last five or ten years reads the
- * newest bars one request returns (about twenty years); `wholeHistory`, for
- * a run over every session (lookback max), reads on to the first bar kept.
- */
+/** The daily closes a run tests. */
 export async function loadBacktestHistory(
   instrument: InstrumentRef,
   options: { forceRefresh?: boolean; signal?: AbortSignal; wholeHistory?: boolean } = {},

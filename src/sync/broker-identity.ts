@@ -31,17 +31,8 @@ function latestBrokerSync(portfolios: Portfolio[], keyOf: (portfolio: Portfolio)
 }
 
 /**
- * Broker identity is deliberately excluded from cloud payloads, but it is
- * still local state that must survive applying a sanitized portfolio back to
- * this device. Match by the stable portfolio ID first, then by the account
- * suffix in that stable ID. A newer local broker snapshot also wins over old
- * unlinked records left in a cloud snapshot from before a reset.
- *
- * A broker sync speaks for its own connection only. `profiles` are the broker
- * profiles this device keeps after the pull: an account of one linked only on
- * another device stays whatever this device synced since, and only the
- * accounts of a profile that is gone (removed, or replaced by a relink) give
- * way to any newer sync of that broker here.
+ * Broker identity is deliberately excluded from cloud payloads, but it is still local state that must
+ * survive applying a sanitized portfolio back to this device.
  */
 export function mergeLocalBrokerPortfolioIdentity(
   localPortfolios: Portfolio[],

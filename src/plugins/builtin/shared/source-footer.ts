@@ -8,11 +8,8 @@ import { getSharedRegistry } from "../../registry";
 import { useRemoteUiNode } from "../../../remote/semantic-tree";
 
 /**
- * The footer's one form for a pane's data, the line paneFooterLineVariants
- * builds: whose it is when it is not Gloom Cloud's, its date when it is not
- * today's and what is wrong with it (`DTCC · Mon 9 Nov`, `Fri 27 Nov close`).
- * A narrow row shortens it to the date and the state. Today's Gloom Cloud
- * data has no line, and the segment draws nothing.
+ * The footer's one form for a pane's data, the line paneFooterLineVariants builds: whose it is when it
+ * is not Gloom Cloud's, its date when it is not today's and what is wrong with it (`DTCC · Mon 9 Nov`, `Fri 27 Nov close`).
  */
 function sourceFooterSegment(freshness: ReportFreshness, { id = "source" }: { id?: string } = {}): PaneFooterSegment {
   const [line, ...shorter] = paneFooterLineVariants(freshness).map((text) => [{ text, tone: "muted" as const }]);
@@ -20,12 +17,8 @@ function sourceFooterSegment(freshness: ReportFreshness, { id = "source" }: { id
 }
 
 /**
- * The footer for a pane's data read as its report reads it (the definition's
- * freshness over `result`): {@link sourceFooterSegment}'s line, then the
- * footer's clock (`◷15m`) when the report reads the data as delayed, which
- * the line never says in words (paneFooterDelay). The clock is a quote
- * status, so a `gloom shot` whose status line spells out the delay does not
- * draw it again.
+ * The footer for a pane's data read as its report reads it (the definition's freshness over `result`):
+ * {@link sourceFooterSegment}'s line, then the footer's clock (`◷15m`) when the report reads the data as delayed, which the line never says in words (paneFooterDelay).
  */
 export function reportFooterInfo(
   definition: Pick<HeadlessPaneDefinition, "shape" | "freshness">,

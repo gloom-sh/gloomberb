@@ -1,9 +1,6 @@
 import type { NewsArticle } from "../../../../news/types";
 
-/**
- * Filters a news list by a free-text query. Every word must appear in the
- * headline, source, summary, tickers, topics, or categories.
- */
+/** Filters a news list by a free-text query. */
 export function filterNewsArticles<T extends NewsArticle>(
   articles: readonly T[],
   query: string,
@@ -26,11 +23,7 @@ export function filterNewsArticles<T extends NewsArticle>(
   });
 }
 
-/**
- * The empty list's copy. The filter and the mutes only see the stories the
- * list has loaded, so an empty result says so instead of claiming there is
- * no such story at all.
- */
+/** The empty list's copy. */
 export function newsListEmptyCopy(options: {
   query: string;
   /** Stories the list has loaded, before mutes. */

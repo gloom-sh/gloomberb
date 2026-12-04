@@ -8,10 +8,8 @@ import { Box, Text, TextAttributes } from "../../../ui";
 import { MISSING_VALUE, displayWidth } from "../../../utils/format";
 
 /**
- * Cells the research data panes share, so attention, hiring, awards, power and
- * the rest read the same way: one muted placeholder, moves coloured by sign,
- * a listing as its symbol with the venue quiet beside it, and a share as a
- * length next to its number.
+ * Cells the research data panes share, so attention, hiring, awards, power and the rest read the same
+ * way: one muted placeholder, moves coloured by sign, a listing as its symbol with the venue quiet beside it, and a share as a length next to its number.
  */
 
 /** The one placeholder for a value the source does not give. */

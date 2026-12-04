@@ -39,10 +39,7 @@ export type SocketFrameRoutes = {
   quote: (frame: unknown) => void;
 };
 
-/**
- * Reads one server frame and hands it on, in one synchronous pass. A frame that does not parse is logged; a frame
- * of a type nobody listens for is dropped.
- */
+/** Reads one server frame and hands it on, in one synchronous pass. */
 export function dispatchSocketFrame(raw: string, routes: SocketFrameRoutes): void {
   let parsed: any;
   try {

@@ -24,11 +24,8 @@ function titleTickerKey(key: string): string {
 const KEY_LIST_TITLE = /^[^\s·]+(?: · [^\s·]+)*(?: \+\d+)?$/;
 
 /**
- * A title a template wrote, its command and the ticker keys it opened on
- * ("FA 9992:XHKG", "RV 9992:XHKG,PLTR"), with each key by its venue's code
- * ("FA 9992:HKEX"), and a board's list of keys the same way: a Quote Monitor
- * saved as "0700:XHKG · XYZ:XNYS" reads "0700:HKEX · XYZ:NYSE", as its cards
- * do. Any other title is the user's or the pane's own and stays as written.
+ * A title a template wrote, its command and the ticker keys it opened on ("FA 9992:XHKG", "RV
+ * 9992:XHKG,PLTR"), with each key by its venue's code ("FA 9992:HKEX"), and a board's list of keys the same way: a Quote Monitor saved as "0700:XHKG · XYZ:XNYS" reads "0700:HKEX · XYZ:NYSE", as its cards do.
  */
 function displayStoredTitle(title: string): string {
   if (KEY_LIST_TITLE.test(title)) return displayListingKeys(title);

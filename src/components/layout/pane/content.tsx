@@ -75,10 +75,7 @@ export const PaneContent = memo(function PaneContent({
   const closeFailedPane = useCallback(() => {
     closePane?.(paneId);
   }, [closePane, paneId]);
-  // Built again only when what the pane is given changes. The box below
-  // always fills the pane, so a frame a resize sizes ahead of the pane's
-  // props stretches whatever lays out by CSS in it at once (a table's
-  // columns), and the rest renders at the new size when the props catch up.
+  // Built again only when what the pane is given changes.
   const body = useMemo(() => (
     <PaneErrorBoundary paneType={paneType} title={title} onClose={closePane ? closeFailedPane : undefined}>
       <PaneRenderTrace paneId={paneId} paneType={paneType}>

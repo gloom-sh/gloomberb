@@ -5,21 +5,10 @@ import { getSharedRegistry } from "./registry/shared";
 import { withDeadline } from "../utils/async-deadline";
 import { telemetryOptedOut } from "../telemetry/crash-reports";
 
-/**
- * Host extension point for Gloom Cloud sign-in walls, upgrade prompts, and
- * onboarding cloud steps.
- *
- * The Gloom Cloud plugin (`gloomberb-cloud`) registers its prompts during
- * `setup()` and removes them during `dispose()`. Disabling `gloomberb-cloud`
- * turns off every Pro wall, sign-in CTA, upgrade button, delay-upgrade chip,
- * locked-row upgrade overlay, and onboarding cloud/Pro step cleanly.
- */
+/** Host extension point for Gloom Cloud sign-in walls, upgrade prompts, and onboarding cloud steps. */
 
 export const GLOOM_CLOUD_PLUGIN_ID = "gloomberb-cloud";
-/**
- * The key for the Gloom Cloud upgrade call to action. Not `u`: that is the
- * app's install-update key, and one press must not both update and open checkout.
- */
+/** The key for the Gloom Cloud upgrade call to action. */
 export const CLOUD_PLAN_KEY = "$";
 const SITE_MODE_URL = "https://api.gloom.sh/site-mode";
 const SITE_MODE_TIMEOUT_MS = 1_500;
@@ -36,10 +25,7 @@ function notify(): void {
   listeners.notify();
 }
 
-/**
- * Registers a plugin as providing Gloom Cloud account and upgrade prompts.
- * Returns a disposer called when the plugin unloads or is disabled.
- */
+/** Registers a plugin as providing Gloom Cloud account and upgrade prompts. */
 export function registerCloudPrompts(pluginId = GLOOM_CLOUD_PLUGIN_ID): () => void {
   registeredOnce = true;
   providers.add(pluginId);
@@ -61,10 +47,7 @@ export function isCloudHnMode(): boolean {
   return hnMode;
 }
 
-/**
- * Lightweight, non-blocking check of `/site-mode` run once when Gloom Cloud
- * initializes. Never blocks startup or throws; defaults to `false`.
- */
+/** Lightweight, non-blocking check of `/site-mode` run once when Gloom Cloud initializes. */
 export async function loadCloudSiteMode(
   fetcher?: (url: string, init?: RequestInit) => Promise<Response>,
 ): Promise<boolean> {
@@ -108,11 +91,7 @@ function readRegistryDisabledPlugins(): readonly string[] | undefined {
   }
 }
 
-/**
- * Whether Gloom Cloud prompts (upgrade buttons, paywalls, sign-in CTAs) should
- * render right now. False whenever `gloomberb-cloud` is disabled in config or
- * has been disposed.
- */
+/** Whether Gloom Cloud prompts (upgrade buttons, paywalls, sign-in CTAs) should render right now. */
 export function isCloudPromptsActive(disabledPlugins?: readonly string[]): boolean {
   if (isCloudDisabledInList(disabledPlugins)) return false;
   if (isCloudDisabledInList(readRegistryDisabledPlugins())) return false;

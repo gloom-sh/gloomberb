@@ -23,11 +23,7 @@ export interface SessionBarOptions {
   /** The listing's venue, when the caller knows it; otherwise the quote's. */
   venue?: string;
   assetCategory?: string;
-  /**
-   * The bar size the history was asked for or served in, when the caller
-   * knows it. Without it the size is read from the bars' spacing, which a
-   * thinly traded listing (a trade every week or two) makes look weekly.
-   */
+  /** The bar size the history was asked for or served in, when the caller knows it. */
   barSize?: "1d" | "1wk" | "1mo";
 }
 
@@ -37,11 +33,8 @@ export function dailyOrLongerBarSize(resolution: string | null | undefined): Pic
 }
 
 /**
- * The bar size withSessionBar is told for bars asked as `requested`: the
- * request, unless the source stated another (`stated`) or the bars' spacing
- * shows them finer, or coarser and starting their periods (requestedBarSize).
- * A 5Y range asks for weekly bars; served daily, Thursday's bar is a day, and
- * Friday's live price is a bar of its own, not Thursday's close.
+ * The bar size withSessionBar is told for bars asked as `requested`: the request, unless the source
+ * stated another (`stated`) or the bars' spacing shows them finer, or coarser and starting their periods (requestedBarSize).
  */
 export function requestedSessionBarSize(
   points: readonly Pick<PricePoint, "date">[],
@@ -76,10 +69,8 @@ function consistentWith(quote: Quote, price: number, extreme: number | undefined
 }
 
 /**
- * The bar of the session in progress, from the quote: its open, the day's high
- * and low so far, the last price as close, and the volume traded so far. What
- * the history already holds of the bar can only be older, so each extreme
- * and the volume only grow from it.
+ * The bar of the session in progress, from the quote: its open, the day's high and low so far, the
+ * last price as close, and the volume traded so far.
  */
 function sessionBar(prior: PricePoint | undefined, date: Date, quote: Quote, price: number): PricePoint {
   // A later quote cannot establish which reported OHLC field was wrong.
@@ -105,27 +96,7 @@ function sessionBar(prior: PricePoint | undefined, date: Date, quote: Quote, pri
   };
 }
 
-/**
- * Daily history that reaches into the session now trading, with the quote as
- * the truth about that session.
- *
- * Gloom Cloud keeps a copy of each range's daily bars through the session, so
- * the newest bar can be a snapshot of the opening minutes: AAPL at 19:13 UTC
- * with 1.1M of 39M shares, closing at the price of the first minutes. A
- * range cut before the session opened has no bar for the day at all. Charts
- * form the day's bar from the live quote (LiveBarAccumulator); a table that
- * reads the same history takes it the same way.
- *
- * While the session trades and the quote is current, the day's bar is rebuilt
- * from the quote (sessionBar), or added when the history lacks it, and marked
- * `partial` as a bar the day has not finished is. When the venue's calendar
- * says the session trades but no current quote confirms the bar, it is left
- * out: a snapshot of unknown age is not today's row. A weekly or monthly bar
- * covering today takes the quote's price and extremes, its volume as served.
- *
- * Outside a trading session, an existing daily row is only reconciled with
- * the matching session's close; no live row is added.
- */
+/** Daily history that reaches into the session now trading, with the quote as the truth about that session. */
 export function withSessionBar(
   points: PricePoint[],
   quote: Quote | null | undefined,

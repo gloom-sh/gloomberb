@@ -37,13 +37,8 @@ type ChatMessageActionProps = Pick<ChatMessageBaseProps, "index" | "beginReplyTo
 };
 
 /**
- * Reply, React and Edit for one message as icons, or Retry for a failed send:
- * after the header, or floated over the first body line of a grouped message.
- * Only the row the keyboard is on names their keys, so a hint never offers a
- * key that would act on another message or type into the composer. The
- * desktop names each in its tooltip, and the one keyboard focus is on beside
- * the group; the terminal, which has no tooltips, names the one under the
- * pointer beside the actions, over the row (`row`).
+ * Reply, React and Edit for one message as icons, or Retry for a failed send: after the header, or
+ * floated over the first body line of a grouped message.
  */
 export function ChatMessageActions({
   state,
@@ -59,17 +54,11 @@ export function ChatMessageActions({
   actionKeysShown = false,
 }: ChatMessageActionProps & {
   floating?: boolean;
-  /**
-   * Cells between a floating group and its row's right edge. The desktop
-   * gives its rows' right padding, so the icons end where the text does and
-   * stay clear of an overlay scrollbar: WebKit takes a press on the list's
-   * last pixels for its scrollbar, which would swallow the last icon.
-   */
+  /** Cells between a floating group and its row's right edge. */
   floatRight?: number;
   /**
-   * Terminal: the row's width in cells and where the actions start in it, so
-   * the name of the one under the pointer goes where it covers none of them.
-   * A floating group sits at the row's right edge.
+   * Terminal: the row's width in cells and where the actions start in it, so the name of the one under
+   * the pointer goes where it covers none of them.
    */
   row?: { width: number; start?: number };
 }) {
@@ -154,9 +143,8 @@ const WIDEST_HEADER_STATUS = Math.max(...["just now edited", "12/31/99 edited", 
 const WIDEST_HEADER_ACTIONS = 1 + Math.max(MESSAGE_ICON_ACTION_WIDTH * 3, MESSAGE_RETRY_ACTION_WIDTH);
 
 /**
- * Whether a header row `rowWidth` cells wide has room for every icon of its
- * author whatever its status and actions: past that width the icons it shows
- * no longer depend on the width, so a row need not draw again as it changes.
+ * Whether a header row `rowWidth` cells wide has room for every icon of its author whatever its status
+ * and actions: past that width the icons it shows no longer depend on the width, so a row need not draw again as it changes.
  */
 export function chatHeaderFitsEveryIcon(msg: ChatMessageBaseProps["msg"], rowWidth: number): boolean {
   const icons = chatHeaderIcons(msg).length;
@@ -181,17 +169,7 @@ function chatHeaderIcons(msg: ChatMessageBaseProps["msg"]) {
   return msg.announcement ? [] : chatPersonIcons(msg.user);
 }
 
-/**
- * Author, send status and inline actions for the first message of a group.
- *
- * A bot's icon sits beside its name always. The Team and Pro icons show while
- * the row is pointed at or selected, after the status, in the space the row
- * already has: nothing before them moves, and a row that is not pointed at
- * keeps no room for them. A row too narrow for its icons, its status and its
- * actions drops Pro first, then the role, and never cuts the name. An
- * announcement carries its mark beside the name instead, dropped only by a
- * terminal row too narrow for it (the band and its rule still say what it is).
- */
+/** Author, send status and inline actions for the first message of a group. */
 export function ChatMessageHeader({
   msg,
   state,

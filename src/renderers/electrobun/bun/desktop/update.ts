@@ -37,11 +37,7 @@ import { DESKTOP_APP_NAME, LEGACY_DESKTOP_APP_NAME } from "../../shared/app-name
 
 type ElectrobunUpdater = typeof Electrobun.Updater;
 
-/**
- * The part of Electrobun's updater this flow uses. Tests pass a fake, because
- * the real module cannot be loaded or exercised outside the packaged app.
- * `setUpdateSource` is this app's patch (patches/electrobun-devkit@*.patch).
- */
+/** The part of Electrobun's updater this flow uses. */
 export type ElectrobunUpdaterApi = Pick<
   ElectrobunUpdater,
   | "checkForUpdate"

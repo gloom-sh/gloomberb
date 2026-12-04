@@ -159,12 +159,7 @@ const NAVIGATION_RESULT_KINDS: ReadonlySet<string> = new Set([
 export const RELAY_PROMPT_SCOPE = "terminal-relay-prompt";
 /** `metadata.scope` of Ask Gloom's approval row, its keys and the pane-consent prompt. */
 export const ASKG_PROMPT_SCOPE = "askg-prompt";
-/**
- * The prompts that ask the person about an assistant's calls. No UI call acts
- * on one, whichever assistant sent it: it could otherwise approve itself.
- * Every control drawn inside one carries its scope (RemoteUiScope), labelled
- * or not.
- */
+/** The prompts that ask the person about an assistant's calls. */
 const PROMPT_SCOPES: ReadonlySet<string> = new Set([RELAY_PROMPT_SCOPE, ASKG_PROMPT_SCOPE]);
 
 function isPromptNode(node: RemoteUiNodeSnapshot | undefined): boolean {
@@ -174,11 +169,7 @@ function isPromptNode(node: RemoteUiNodeSnapshot | undefined): boolean {
 
 const PROMPT_OPEN = "A Gloom confirmation is open; the assistant cannot act on it.";
 const TARGET_CHANGED = "What the call pointed at changed while the person decided, so it did not run. Read the state again and retry.";
-/**
- * A node id `ui://tree` does not list: unknown, gone, or in a tab behind the
- * one shown. One answer for all of them, so what is behind a tab cannot be
- * found by trying ids.
- */
+/** A node id `ui://tree` does not list: unknown, gone, or in a tab behind the one shown. */
 const NOT_ON_SCREEN = "That control is not on screen.";
 const NO_MATCH_ON_SCREEN = "No control on screen matches.";
 
@@ -194,9 +185,8 @@ export interface UiCallPlan {
   /** What the person is asked before it runs; null runs it without asking. */
   confirm: CallSummary | null;
   /**
-   * Right before the call runs, after any answer: why it may no longer run (a
-   * confirmation is open, the call now aims at a prompt, or what the person
-   * allowed is not what is there now), or null.
+   * Right before the call runs, after any answer: why it may no longer run (a confirmation is open, the
+   * call now aims at a prompt, or what the person allowed is not what is there now), or null.
    */
   recheck(promptOpen: boolean): Promise<string | null>;
 }
@@ -255,12 +245,7 @@ async function readUiTree(read: ReadResource): Promise<RemoteUiNodeSnapshot[]> {
   return Array.isArray(nodes) ? nodes as RemoteUiNodeSnapshot[] : [];
 }
 
-/**
- * Whether a UI action runs something rather than only moving, selecting or
- * typing. A plain menu's `select` runs the item it picks (a pane's action
- * menu); a select field's menu only picks a value. A control the screen does
- * not show could be either, so it counts as one that runs something.
- */
+/** Whether a UI action runs something rather than only moving, selecting or typing. */
 function actionRunsSomething(node: RemoteUiNodeSnapshot | undefined, action: string): boolean {
   if (!node || !LOCAL_UI_ACTIONS.has(action)) return true;
   return action === "select" && node.role === "menu" && (node.metadata?.selection ?? "none") === "none";
@@ -279,9 +264,8 @@ function textOf(value: unknown): string | undefined {
 }
 
 /**
- * The label of the item an action's input picks, found the way the control
- * itself finds it (semantic-helpers.ts): a Menu by id alone, a DataTable's
- * row by index or key, a ListView's entry by index, id or label.
+ * The label of the item an action's input picks, found the way the control itself finds it
+ * (semantic-helpers.ts): a Menu by id alone, a DataTable's row by index or key, a ListView's entry by index, id or label.
  */
 function pickedItemLabel(role: string, metadata: Record<string, unknown> | undefined, input: unknown): string | undefined {
   if (role === "menu") {
@@ -371,9 +355,8 @@ interface TargetDescription {
 }
 
 /**
- * What a UI action that runs something is asked as: the control by label and
- * role, the pane it is in, for a row or item the label it shows, and the
- * fields the assistant set beside it (fieldsSet).
+ * What a UI action that runs something is asked as: the control by label and role, the pane it is in,
+ * for a row or item the label it shows, and the fields the assistant set beside it (fieldsSet).
  */
 async function describeTarget(
   node: RemoteUiNodeSnapshot,

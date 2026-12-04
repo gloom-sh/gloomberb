@@ -14,9 +14,8 @@ import type { TickerRecord } from "../../../types/ticker";
 /** Dividend reads `portfolio show` makes at once. */
 const DIVIDEND_CONCURRENCY = 8;
 /**
- * How long `portfolio show` waits for every holding's dividends together
- * before it prints without the rest: the time a price read gets, as a cold
- * read of a fund's distributions (TLT's) takes longer than a quote.
+ * How long `portfolio show` waits for every holding's dividends together before it prints without the
+ * rest: the time a price read gets, as a cold read of a fund's distributions (TLT's) takes longer than a quote.
  */
 export const DIVIDEND_READ_DEADLINE_MS = MARKET_REQUEST_TIMEOUT_MS;
 /** How far `--drip` projects, in whole years. */
@@ -24,9 +23,8 @@ export const DRIP_MAX_YEARS = 5;
 export const DRIP_DEFAULT_YEARS = 5;
 
 /**
- * Why a holding's income is unknown: its cash history is incomplete, its
- * dividends could not be read (signed out, offline, or past the deadline),
- * or there is no exchange rate from its dividend currency.
+ * Why a holding's income is unknown: its cash history is incomplete, its dividends could not be read
+ * (signed out, offline, or past the deadline), or there is no exchange rate from its dividend currency.
  */
 type IncomeGap =
   | { cause: "no-history" }
@@ -34,10 +32,8 @@ type IncomeGap =
   | { cause: "fx"; currency: string };
 
 /**
- * What a holding pays a year, per share: the trailing twelve months of cash
- * DVD reads (one payment per regular period, minor units such as ZAc and GBp
- * read in their major currency), with the price in the same currency for
- * reinvesting it. Null rate, with the gap, when it is unknown.
+ * What a holding pays a year, per share: the trailing twelve months of cash DVD reads (one payment per
+ * regular period, minor units such as ZAc and GBp read in their major currency), with the price in the same currency for reinvesting it.
  */
 export interface HoldingDividend {
   /** Trailing twelve-month cash per share, in `currency`; null when unknown. */
@@ -83,13 +79,8 @@ export interface HoldingDividends {
 }
 
 /**
- * The dividends of a portfolio's shares and funds, keyed by ticker: each
- * holding's cash history through the data provider, so a history read in the
- * last hours comes from the cache, measured as DVD measures it. The histories
- * need no quote, so they are read beside the quotes (`quotes` may still be
- * coming), and every read shares one deadline from the call; a holding not
- * read by then, or whose read failed, has an unknown rate, never a zero. A
- * listing its quote shows pays nothing (a coin) is left out once it is in.
+ * The dividends of a portfolio's shares and funds, keyed by ticker: each holding's cash history
+ * through the data provider, so a history read in the last hours comes from the cache, measured as DVD measures it.
  */
 export async function loadHoldingDividends(
   tickers: readonly TickerRecord[],
@@ -175,11 +166,7 @@ export interface PortfolioIncome {
   totalIncome: number | null;
 }
 
-/**
- * A year of trailing dividends on each lot, in the portfolio's currency. A
- * short owes the dividend, so its income is negative and so is its yield,
- * which is over the lot's value however it is signed.
- */
+/** A year of trailing dividends on each lot, in the portfolio's currency. */
 export async function portfolioIncome(
   lots: readonly IncomeLot[],
   dividends: ReadonlyMap<string, HoldingDividend>,
@@ -215,10 +202,8 @@ export async function portfolioIncome(
 }
 
 /**
- * Whether `portfolio show` keeps its Income and Yield columns: once any
- * holding's income is known, or a holding's is unknown only for want of a
- * rate into the portfolio's currency, whose rows then show no figure. Income
- * that could not be read at all gives the columns up to the note alone.
+ * Whether `portfolio show` keeps its Income and Yield columns: once any holding's income is known, or
+ * a holding's is unknown only for want of a rate into the portfolio's currency, whose rows then show no figure.
  */
 export function showsIncomeColumns(income: PortfolioIncome): boolean {
   return income.knownHoldings > 0 || [...income.gaps.values()].some((gap) => gap.cause === "fx");

@@ -22,10 +22,8 @@ export interface PriceReturnField {
 const DAILY_WINDOW_LEAD_DAYS = 21;
 
 /**
- * The daily closes a Price Return strip is measured on: five years and the
- * three weeks before them, so 5Y has the close on its start date (a "5Y"
- * range starts the day after it), to the end of today in UTC, so a day keeps
- * one request.
+ * The daily closes a Price Return strip is measured on: five years and the three weeks before them, so
+ * 5Y has the close on its start date (a "5Y" range starts the day after it), to the end of today in UTC, so a day keeps one request.
  */
 export function priceReturnDailyWindow(now = Date.now()): { start: Date; end: Date } {
   const today = new Date(Math.floor(now / 86_400_000) * 86_400_000);
@@ -61,11 +59,7 @@ interface NormalizedHistory {
   history: readonly PricePoint[];
 }
 
-/**
- * The normalized copy of each history read before. A ticker's bars stay the
- * same array while its quote ticks, and every tick asks again with the quote
- * appended, so the bars are sorted and copied once rather than per tick.
- */
+/** The normalized copy of each history read before. */
 const normalizedCopies = new WeakMap<readonly PricePoint[], NormalizedHistory>();
 /** Arrays built here already normalized (a copy, or one with the quote appended): read as they are. */
 const normalizedArrays = new WeakSet<readonly PricePoint[]>();
@@ -112,11 +106,8 @@ function sessionDays(history: readonly PricePoint[], venue: string | undefined):
 }
 
 /**
- * The price a quote's returns run to: its headline, the regular session's
- * price, which stops at the close, never an after-hours or pre-market print
- * (GGAL's 1Y ran to the 29.08 after-hours print beside its 28.53 close). Dated
- * by the session that close is from, or while it trades by the quote's time
- * on the venue's clock. Null without a price.
+ * The price a quote's returns run to: its headline, the regular session's price, which stops at the
+ * close, never an after-hours or pre-market print (GGAL's 1Y ran to the 29.08 after-hours print beside its 28.53 close).
  */
 export function headlinePriceReturnEnd(quote: Quote | null | undefined, venue?: string): PriceReturnEnd | null {
   const close = getRegularSessionDisplay(quote)?.price;

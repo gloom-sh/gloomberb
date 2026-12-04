@@ -27,10 +27,7 @@ export interface StatViewModel {
   attribution: FredProvenance;
   /** The latest print's period at the series' own cadence: "Sep 21", "Aug", "Q2". */
   period: string;
-  /**
-   * What the latest print is a reading of, in full: "Aug 2026", "Q2 2026", "week ending 2026-10-03", "2026-10-09".
-   * Exports keep it so; the pane and the text draw its day first.
-   */
+  /** What the latest print is a reading of, in full: "Aug 2026", "Q2 2026", "week ending 2026-10-03", "2026-10-09". */
   reading: string;
   /** The day the latest print was released (`YYYY-MM-DD`), when FRED says; null for a daily rate. */
   releasedOn: string | null;
@@ -61,10 +58,7 @@ export interface StatViewModel {
   visible: StatPoint[];
   /** The dates the chart shows: the whole history when the range reaches past its start. */
   span: HistorySpan | null;
-  /**
-   * A daily rate's 1D and 1W moves into its latest reading, each ranked against
-   * the whole loaded history whatever the range; empty for other statistics.
-   */
+  /** A daily rate's 1D and 1W moves into its latest reading, each ranked against the whole loaded history whatever the range. */
   moves: MoveRank[];
   observationStale: boolean;
   fetchedAt: number | null;

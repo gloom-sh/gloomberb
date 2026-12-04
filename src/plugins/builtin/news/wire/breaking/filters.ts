@@ -53,11 +53,7 @@ export function parseMutedSectors(value: unknown): Set<string> {
   );
 }
 
-/**
- * A story with no ticker links is market-wide: policy, geopolitics, or market
- * structure. The server never attributes those to a symbol, so absence of
- * tickers is the signal.
- */
+/** A story with no ticker links is market-wide: policy, geopolitics, or market structure. */
 function isMacroArticle(article: MarketNewsItem): boolean {
   return article.tickers.length === 0;
 }
@@ -80,10 +76,7 @@ function matchesScope(
   return isMacroArticle(article) || matchesWatchlist(article, watchedSymbols);
 }
 
-/**
- * Muted only when every sector is muted. A story spanning a muted and an
- * unmuted sector still matters, so partial overlap is deliberately kept.
- */
+/** Muted only when every sector is muted. */
 function isSectorMuted(
   article: MarketNewsItem,
   mutedSectors: ReadonlySet<string>,

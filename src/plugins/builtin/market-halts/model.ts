@@ -31,9 +31,8 @@ export interface HaltRecord {
 }
 
 /**
- * Concise renderings of Nasdaq's trade halt codes
- * (nasdaqtrader.com/trader.aspx?id=TradeHaltCodes), shortened to fit a column
- * while keeping the meaning intact.
+ * Concise renderings of Nasdaq's trade halt codes (nasdaqtrader.com/trader.aspx?id=TradeHaltCodes),
+ * shortened to fit a column while keeping the meaning intact.
  */
 const HALT_REASONS: Readonly<Record<string, string>> = {
   T1: "News pending",
@@ -139,11 +138,7 @@ export function formatEtTime(utcMs: number | null): string {
   return utcMs == null ? MISSING_VALUE : formatEtClock(utcMs);
 }
 
-/**
- * Resumption times usually share the halt's session, so the time alone reads
- * cleanly; an overnight halt gets its ET date back rather than looking like it
- * reopened before it stopped.
- */
+/** Resumption times usually share the halt's session, so the time alone reads cleanly. */
 export function formatEtResumption(utcMs: number | null, haltedAt: number): string {
   if (utcMs == null) return MISSING_VALUE;
   const sameDay = formatEtDate(utcMs) === formatEtDate(haltedAt);

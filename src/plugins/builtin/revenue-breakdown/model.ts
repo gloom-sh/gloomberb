@@ -15,10 +15,7 @@ export const NO_BREAKDOWN_STATE = {
   hint: "This company's filings do not split revenue by product, segment or region.",
 };
 
-/**
- * Trend scales each row's bars to its own range, so shape reads at a glance;
- * Actual puts every row on one scale, so size does; Text shows the numbers.
- */
+/** Trend scales each row's bars to its own range, so shape reads at a glance. */
 export type RevenueMode = "trend" | "actual" | "text";
 export const REVENUE_MODES: { value: RevenueMode; label: string }[] = [
   { value: "trend", label: "Trend" },

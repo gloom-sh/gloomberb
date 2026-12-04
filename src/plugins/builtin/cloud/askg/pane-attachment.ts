@@ -15,11 +15,7 @@ const MAX_PANE_ID_LENGTH = 64;
 const MAX_SYMBOL_LENGTH = 32;
 const MAX_QUERY_LENGTH = 120;
 
-/**
- * Whether what the pane shows goes with the question: a pane with nothing of
- * the user's in it goes as is; one that shows personal data (holdings,
- * account details or messages) waits for a yes, and a no keeps its contents on the device.
- */
+/** Whether what the pane shows goes with the question: a pane with nothing of the user's in it goes as is. */
 type ASKGPaneConsent = "not-needed" | "pending" | "granted" | "declined";
 
 /** A pane attached to the conversation on screen. */

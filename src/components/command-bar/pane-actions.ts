@@ -44,12 +44,8 @@ export function showCollectionInPortfolioPane(
 }
 
 /**
- * The pane a ticker's Enter changes in place, or null when Enter opens a pane
- * instead (or goes to one already open on the ticker). DES and the bar's
- * ticker rows (`des`) change a focused Ticker Research pane; ticker search
- * (`pane`, the backtick or a pane header's ticker) changes the focused pane
- * whenever it shows a ticker (`resolveTickerRetargetPane`). Shift+Enter always
- * opens a new pane. The command bar's key hint reads the same answer.
+ * The pane a ticker's Enter changes in place, or null when Enter opens a pane instead (or goes to one
+ * already open on the ticker).
  */
 export function resolveTickerEnterTarget(
   layout: LayoutConfig,
@@ -143,9 +139,8 @@ export function useCommandBarPaneActions({
   }, [openFixedTickerPane, pluginRegistry.panes, retargetPane, stateRef]);
 
   /**
-   * Ticker search's Enter (the backtick, or the ticker in a pane's header): the focused pane
-   * changes to the ticker when it shows one, with the panes linked to it (the rule is
-   * `resolveTickerRetargetPane`). From any other pane it does what DES does.
+   * Ticker search's Enter (the backtick, or the ticker in a pane's header): the focused pane changes to
+   * the ticker when it shows one, with the panes linked to it (the rule is `resolveTickerRetargetPane`).
    */
   const changePaneTicker = useCallback((symbol: string, options?: PinTickerOptions) => {
     const currentState = stateRef.current;

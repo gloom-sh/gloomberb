@@ -28,10 +28,8 @@ import { quoteMonitorCsv } from "./export";
 import { getSharedRegistry } from "../../../registry";
 
 /**
- * One label form across a board: a listing abroad with its venue (8058:JPX),
- * whether it was typed so or added from a row saved under its bare code, and a
- * US listing, an index or a pair as its symbol. A board of Tokyo names read
- * "8058" on one card and "8031:JPX" on the rest (9 Nov 2026).
+ * One label form across a board: a listing abroad with its venue (8058:JPX), whether it was typed so
+ * or added from a row saved under its bare code, and a US listing, an index or a pair as its symbol.
  */
 function quoteMonitorLabel(symbol: string, ticker: TickerRecord | null): string {
   // By the venue's own code (9992:HKEX), as titles and the CLI name it; the card stays bound to the key as saved.
@@ -106,10 +104,7 @@ function quoteMonitorCursorMove(event: KeyEventLike): GridCursorMove | "open" | 
   return null;
 }
 
-/**
- * The card a move lands on in a grid filled row by row. Up and down keep the
- * column; down from a row above a shorter last row lands on its last card.
- */
+/** The card a move lands on in a grid filled row by row. */
 function moveGridCursor(index: number, count: number, columns: number, move: GridCursorMove): number {
   if (count <= 0) return 0;
   const last = count - 1;
@@ -149,9 +144,7 @@ export function QuoteMonitorPane({ paneId, focused, width, height }: PaneProps) 
   const financialsBySymbol = useAppSelector((state) => state.financials);
   const tickersBySymbol = useAppSelector((state) => state.tickers);
   const valueFlashingEnabled = useAppSelector((state) => state.config.valueFlashingEnabled);
-  // One board-wide subscription and one board-wide history batch. Each card used
-  // to load its own snapshot and its own chart, so a twelve symbol board issued
-  // twenty four extra requests on top of the subscription it already had.
+  // One board-wide subscription and one board-wide history batch.
   const boardEntries = useMemo<BoardEntry[]>(() => symbols.map((symbol) => {
     const ticker = tickersBySymbol.get(symbol) ?? (fallbackTicker?.metadata.ticker === symbol ? fallbackTicker : null);
     const instrument = instrumentFromTicker(ticker, symbol);

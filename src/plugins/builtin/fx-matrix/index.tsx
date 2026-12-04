@@ -70,10 +70,8 @@ const FX_FALLBACK_REFRESH_MS = 60_000;
 const AMOUNT_FIELD_WIDTH = 18;
 
 /**
- * The amount field: it shows the amount grouped (`5,000 EUR`), and is edited
- * as the board saves it (`5000 EUR`), which reads back as itself where `5,000`
- * would ask which was meant. Typing edits a draft, Enter applies it to the
- * board, and leaving it without Enter puts back the amount the board shows.
+ * The amount field: it shows the amount grouped (`5,000 EUR`), and is edited as the board saves it
+ * (`5000 EUR`), which reads back as itself where `5,000` would ask which was meant.
  */
 function useAmountField(shown: string, edited: string) {
   const [draft, setDraft] = useState(shown);

@@ -21,17 +21,12 @@ export type FuturesTermsMap = ReadonlyMap<string, FuturesTermsState>;
 /** The terms change with a roll, and a roll is decided once a day. */
 const TERMS_TTL_MS = 30 * 60_000;
 /**
- * A read that failed is asked again after this: one blip leaves a row without
- * its terms for a minute, not for the TTL, and a service that is down is asked
- * once a minute, not once a tick.
+ * A read that failed is asked again after this: one blip leaves a row without its terms for a minute,
+ * not for the TTL, and a service that is down is asked once a minute, not once a tick.
  */
 const TERMS_RETRY_MS = 60_000;
 
-/**
- * Null when the server has no terms for the symbol, which is an answer and is
- * kept like any other. A read that fails is not kept as one: it rejects, and
- * the cache holds the rejection for `TERMS_RETRY_MS`.
- */
+/** Null when the server has no terms for the symbol, which is an answer and is kept like any other. */
 const termsCache = createTtlCache<FuturesContractTermsPayload | null>({ ttlMs: TERMS_TTL_MS, rejectionMs: TERMS_RETRY_MS });
 
 async function readTerms(symbol: string, batch: boolean): Promise<FuturesContractTermsPayload | null> {
@@ -50,10 +45,8 @@ function loadTerms(symbol: string, batch: boolean): Promise<boolean> {
 }
 
 /**
- * Each listed row's contract terms, as `quote` reads them: the unit its price
- * counts and the nearer month still trading once its continuous symbol has
- * rolled. Only the rows the board lists are asked for, and a row whose terms
- * have not arrived (or that has none) renders without them.
+ * Each listed row's contract terms, as `quote` reads them: the unit its price counts and the nearer
+ * month still trading once its continuous symbol has rolled.
  */
 export function useFuturesBoardTerms(contracts: readonly FuturesContract[], enabled: boolean): FuturesTermsMap {
   const symbolKey = contracts.map((contract) => contract.symbol).join(",");

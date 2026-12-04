@@ -13,13 +13,7 @@ const TERMINAL_PADDING_X = 2;
 /** The terminal search field's label column, as the company picker's. */
 const SEARCH_LABEL_WIDTH = 8;
 
-/**
- * "Which tickers do you follow?": the app's ticker search over one checkbox
- * list, as the Desks step lists desks. With nothing typed the list is the
- * picks and the suggestions for the desks picked; while a search is typed it
- * is what search found. Up to three are ticked; the rest wait until one is
- * unticked.
- */
+/** "Which tickers do you follow?": the app's ticker search over one checkbox list, as the Desks step lists desks. */
 export function TickersStep({
   state,
   inputRef,

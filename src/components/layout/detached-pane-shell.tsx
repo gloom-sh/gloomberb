@@ -92,9 +92,7 @@ export function DetachedPaneShell({ pluginRegistry, desktopWindowBridge }: Detac
   const title = instance && paneDef
     ? getPaneDisplayTitle(titleState, instance, paneDef, pluginRegistry.panes)
     : "Detached Pane";
-  // A dialog owns the keyboard while it is open. The pane stays focused under
-  // its own menu, so the menu's sort and tab items still reach it; the menu
-  // keeps keys from the pane below.
+  // A dialog owns the keyboard while it is open.
   const focused = windowFocused && !dialogOpen;
 
   const focusPane = useCallback(() => {

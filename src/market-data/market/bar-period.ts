@@ -17,24 +17,15 @@ export type BarPeriod = "week" | "month";
 export interface BarPeriodToDate {
   period: BarPeriod;
   /**
-   * The last day the bar covers so far, `YYYY-MM-DD` at its venue: the latest
-   * session that closed in the period, or today while a session trades (every
-   * day for a coin; for a currency pair the FX trading day, which turns at
-   * 17:00 New York, or the Friday that closed the FX week). Null when the
-   * venue's sessions are unknown.
+   * The last day the bar covers so far, `YYYY-MM-DD` at its venue: the latest session that closed in the
+   * period, or today while a session trades (every day for a coin; for a currency pair the FX trading day, which turns at 17:00 New York, or the Friday that closed the FX week).
    */
   through: string | null;
 }
 
 const DAY_MS = 24 * 60 * 60_000;
 
-/**
- * The first day after the calendar period a bar dated `date` falls in: the
- * next month's 1st, or the Monday after its week. Weekly bars are dated by
- * the Monday their week starts, a holiday Monday included (Labor Day week's
- * is 7 Sep 2026), and on every venue, Sunday-to-Thursday ones too; a bar
- * dated by its week's first session (Tue 8 Sep) is read in the same week.
- */
+/** The first day after the calendar period a bar dated `date` falls in: the next month's 1st, or the Monday after its week. */
 function periodEnd(date: string, period: BarPeriod): string | null {
   const start = Date.parse(`${date.slice(0, 10)}T00:00:00Z`);
   if (!Number.isFinite(start)) return null;

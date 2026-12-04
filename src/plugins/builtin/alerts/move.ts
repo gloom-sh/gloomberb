@@ -9,9 +9,8 @@ import type { Quote } from "../../../types/financials";
 import type { AlertCondition, AlertRule } from "./types";
 
 /**
- * Move rules keep a synced list of their own: an app or a Gloom Cloud that
- * reads `alerts` would judge `up 3` as a price above 3. The running app checks
- * them, and for a signed-in account with Cloud sync, Gloom Cloud does too.
+ * Move rules keep a synced list of their own: an app or a Gloom Cloud that reads `alerts` would judge
+ * `up 3` as a price above 3.
  */
 export const MOVE_ALERTS_KEY = "moveAlerts";
 
@@ -25,13 +24,7 @@ export function moveCondition(word: string | undefined): AlertCondition | null {
   return word ? MOVE_WORDS[word.toLowerCase()] ?? null : null;
 }
 
-/**
- * Who hears of a move, as docs/usage.md states it: the running app checks its
- * move rules. Signed in with Cloud sync, Gloom Cloud checks them too and, with
- * the app closed, pushes one that goes off to a registered phone and lists it
- * in the day's market email, unless the app already alerted on that session
- * (`moveDay`). Said where a move alert is made, as a price alert's add says it.
- */
+/** Who hears of a move, as docs/usage.md states it: the running app checks its move rules. */
 export const MOVE_DELIVERY = "The app alerts while it is running; sign in with Cloud sync for a phone alert and a line in the day's market email when it is closed.";
 
 /** The largest move a rule takes, in percent: a fall cannot pass 100%. */

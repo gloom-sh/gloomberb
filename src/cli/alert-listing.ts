@@ -12,11 +12,7 @@ import {
 import { startTickerChangeLookup } from "../tickers/ticker-changes";
 import { logFailure } from "../utils/log-failure";
 
-/**
- * Why an alert was refused for what was typed, with what to type instead as
- * `details`. `reason` says it without the refusal, for a form that checks
- * the symbol before anything is added.
- */
+/** Why an alert was refused for what was typed, with what to type instead as `details`. */
 export class AlertListingRefusal extends Error {
   readonly reason: string;
 
@@ -34,18 +30,8 @@ export interface AlertListingOptions {
 }
 
 /**
- * The listing an alert follows, read as `quote` reads the symbol: the same
- * resolver (a company's name such as "Singtel" is Z74:SGX), and what `quote`
- * says of what became of it. Every place an alert is added goes through here:
- * `gloom alerts add`, ALRT's Add Alert and SA.
- *
- * - A listing that no longer trades is refused, since nothing would ever
- *   check it: DBS, the silver fund delisted in 2023, asks after D05:SGX (DBS
- *   Group Holdings); SQ, which last traded before Block became XYZ, names XYZ.
- * - A symbol its company left for another that something new trades under is
- *   kept, saying so: FB is a fund now, and Meta trades as META.
- *
- * Throws `AlertListingRefusal` with why.
+ * The listing an alert follows, read as `quote` reads the symbol: the same resolver (a company's name
+ * such as "Singtel" is Z74:SGX), and what `quote` says of what became of it.
  */
 export interface AlertListing extends QuotedListing {
   /** What became of the symbol, also among `notes`: FB's line, saying Meta trades as META. */

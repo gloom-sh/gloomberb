@@ -3,14 +3,7 @@ import { Box, Text } from "../../../ui";
 import { clamp } from "../../../utils/math";
 import type { SeriesAxisTag } from "./panel-labels";
 
-/**
- * Keep every tag. Order is by value height, then authored series order for
- * ties. A forward pass separates neighbours; a backward pass fits the bottom
- * edge. Panels shorter than the readout use parallel lanes, not dropped tags
- * or smaller type. The gutter reserves those lanes before the cursor moves.
- * Only a tag pushed off its value's height gets a leader: a tick beside a tag
- * still on its value reads as a minus sign (`-8k` for a positive 8k).
- */
+/** Keep every tag. */
 export function placeSeriesAxisTags(tags: readonly SeriesAxisTag[], pixelHeight: number, labelHeight: number) {
   const height = Math.max(pixelHeight, labelHeight);
   const capacity = Math.max(1, Math.floor(height / labelHeight));

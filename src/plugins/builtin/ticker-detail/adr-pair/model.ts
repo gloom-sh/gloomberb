@@ -62,10 +62,8 @@ export function adrPairLegs(
 }
 
 /**
- * Each leg's quote: the other line's from its own read, and the listing's own
- * from its read or, while that has none (a read that failed), the quote its
- * pane already shows. The pane heads with that price, so the tab never says
- * it is unavailable beside it.
+ * Each leg's quote: the other line's from its own read, and the listing's own from its read or, while
+ * that has none (a read that failed), the quote its pane already shows.
  */
 export function adrPairQuotes(
   legs: AdrPairLegs,

@@ -30,12 +30,7 @@ export function syntheticAccountUnsupportedReason(account?: BrokerAccount | null
 /** Normalised categories the equity basket takes besides depositary receipts; no category at all counts as an equity. */
 const EQUITY_CATEGORIES: ReadonlySet<string> = new Set(["", "STK", "STOCK", "COMMONSTOCK", "EQUITY", "ETF", "ETN", "FUND", "REIT"]);
 
-/**
- * Why a holding cannot enter the daily equity basket, or null. `shorts`: the
- * basket weighs a short at its signed current value, as PORT's does; a
- * series without signed weights (the analytics pane's, the sync's) keeps
- * leaving it out.
- */
+/** Why a holding cannot enter the daily equity basket, or null. */
 export function syntheticPositionUnsupportedReason(ticker: TickerRecord, quoteCurrency: string, portfolioId?: string,
   { shorts = false }: { shorts?: boolean } = {}): string | null {
   const positions = ticker.metadata.positions.filter((position) => (

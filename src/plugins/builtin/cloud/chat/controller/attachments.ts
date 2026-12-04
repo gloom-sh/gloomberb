@@ -120,11 +120,7 @@ function startUpload(entries: () => DraftAttachmentEntry[], entry: DraftAttachme
   });
 }
 
-/**
- * Adds picked, pasted or dropped images to a channel's draft and starts their
- * uploads. Files the server would refuse are reported and left out, as are any
- * past the four a message can carry.
- */
+/** Adds picked, pasted or dropped images to a channel's draft and starts their uploads. */
 export function addDraftAttachments(
   getEntries: () => DraftAttachmentEntry[],
   setEntries: (entries: DraftAttachmentEntry[]) => void,
@@ -197,10 +193,7 @@ export function discardDraftAttachments(entries: DraftAttachmentEntry[]): void {
   }
 }
 
-/**
- * What the next message carries, once every image is up. `blocked` says why
- * it cannot go yet: an upload still running, or one that failed.
- */
+/** What the next message carries, once every image is up. */
 export function readyDraftAttachments(entries: DraftAttachmentEntry[]):
   | { blocked: null; attachments: Array<{ uploaded: ChatAttachment; previewUrl: string | null }> }
   | { blocked: "uploading" | "failed"; attachments: [] } {

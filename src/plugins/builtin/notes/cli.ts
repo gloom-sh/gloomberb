@@ -37,20 +37,7 @@ export const notesCliCommand: BuiltinCliCommandDef = {
     const said = (warnings: string[]) => {
       if (warnings.length > 0) read = { warnings };
     };
-    /**
-     * The file a note of the symbol typed is kept in, the same for show, set
-     * and delete. A note already kept under what was typed is the one, so a
-     * note written before names were read (APPLE.md) or for a symbol that
-     * stopped trading stays reachable. Otherwise the symbol is read as
-     * `quote` reads it (`requireQuotedListing`): a company's name is its
-     * listing (`Apple` is AAPL, under the bare symbol as the app keeps a
-     * ticker it was not given a venue for), and a pair its listing
-     * (USDNGN=X). With `refuse`, a definite "Not a ticker" fails the command
-     * with `quote`'s search hint, so no note is written for a symbol that
-     * does not exist. Any other failure (offline, the data service down, a
-     * symbol with no quote) keeps what was typed, as does `lookUp: false`,
-     * which opens no data source.
-     */
+    /** The file a note of the symbol typed is kept in, the same for show, set and delete. */
     const noteSymbol = async (usage: string, notes: NotesFiles, options: { refuse?: boolean; lookUp?: boolean } = {}) => {
       const raw = requireArg(args[1], usage, ctx);
       const typed = await requireListingArg(raw, exchange, ctx);

@@ -45,12 +45,7 @@ export interface GpuBoardRow extends GpuObservation {
   lastError: string | null;
 }
 
-/**
- * Gloom's daily settle: the official price of one GPU and form factor for a
- * day, set at 20:00 UTC and never revised. A day with too few prices is
- * "no-settle" with no price. A correction is a new entry naming the one it
- * replaces.
- */
+/** Gloom's daily settle: the official price of one GPU and form factor for a day, set at 20:00 UTC and never revised. */
 export interface GpuSettle {
   id: string;
   /** The settle day, YYYY-MM-DD. */

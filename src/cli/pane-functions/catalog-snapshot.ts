@@ -3,12 +3,8 @@ import type { CatalogSeriesFact } from "../series-search";
 import type { PaneCatalogEntry } from "./catalog";
 
 /**
- * What `catalog` lists for the built-in plugins, written down by `bun run catalog:snapshot`, so that a command which
- * only lists functions reads one file instead of loading every plugin's code to ask each what it is. It holds
- * the catalog as it reads on a fresh profile, and what a reader's own lists change in it is put back by
- * `snapshotEntries`. The file is not in git: the release builds write it (`scripts/build.ts` for a binary, the
- * build workflow for the npm package), and where it is absent the plugins are asked. `catalog-snapshot.test.ts`
- * fails when what the generator writes no longer matches the plugins.
+ * What `catalog` lists for the built-in plugins, written down by `bun run catalog:snapshot`, so that a
+ * command which only lists functions reads one file instead of loading every plugin's code to ask each what it is.
  */
 export interface CatalogSnapshotEntry extends Omit<PaneCatalogEntry, "argExamples"> {
   /** The built-in plugin that holds the function. */
@@ -23,9 +19,8 @@ export interface CatalogSnapshot {
   entries: CatalogSnapshotEntry[];
   series: CatalogSeriesFact[];
   /**
-   * The built-in plugins a function that reports data (`fn`) is among, in catalog order (its template's, and its
-   * pane's when another plugin holds that), by every word that names it (its code, an alias, its id), as the whole
-   * catalog settles them. A word that only matches a keyword is not here.
+   * The built-in plugins a function that reports data (`fn`) is among, in catalog order (its template's,
+   * and its pane's when another plugin holds that), by every word that names it (its code, an alias, its id), as the whole catalog settles them.
    */
   functions: Record<string, string[]>;
 }

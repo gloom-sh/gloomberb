@@ -82,11 +82,7 @@ export function useCommandBarRouteActions({
     state,
   ]);
 
-  /**
-   * The real pane settings dialog, on the chosen setting when there is one.
-   * The bar closes first: it would take the dialog's keys, and on the desktop
-   * it would cover it.
-   */
+  /** The real pane settings dialog, on the chosen setting when there is one. */
   const openPaneSettings = useCallback((paneId: string | null, fieldKey?: string) => {
     if (!paneId || !pluginRegistry.hasPaneSettings(paneId)) {
       notify(t("The focused pane has no settings."), { type: "info" });

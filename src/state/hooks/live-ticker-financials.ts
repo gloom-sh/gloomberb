@@ -9,14 +9,7 @@ import type { TickerFinancials } from "../../types/financials";
 import type { TickerRecord } from "../../types/ticker";
 import { useQuoteStreaming } from "./quote-streaming";
 
-/**
- * How a pane that shows a price asks for it to move. The passive readers
- * (`useTickerFinancials`, `useTickerFinancialsMap`, `usePaneTicker`) only
- * observe the shared store, so on their own a pane is live only while some
- * other pane streams the same symbol. These options open (or join) the stream.
- * Identical symbols merge into one subscription in the coordinator, so a pane
- * that streams what the portfolio already streams costs nothing upstream.
- */
+/** How a pane that shows a price asks for it to move. */
 export interface LiveQuoteStreamOptions {
   /** Keep reading passively without streaming, e.g. while a tab is inactive. */
   enabled?: boolean;
@@ -25,10 +18,7 @@ export interface LiveQuoteStreamOptions {
   visible?: boolean;
   selected?: boolean;
   weight?: number;
-  /**
-   * Portfolio scope for broker-held positions. Must match what the caller
-   * reads, or the stream fills a different quote key than the one on screen.
-   */
+  /** Portfolio scope for broker-held positions. */
   instrumentOptions?: TickerInstrumentOptions;
 }
 
@@ -108,10 +98,7 @@ function useTickerQuoteStreams(
   useQuoteStreaming(targets, { enabled: options.enabled !== false });
 }
 
-/**
- * `useTickerFinancials` that also streams the quote, for a pane that shows the
- * price or something computed from it.
- */
+/** `useTickerFinancials` that also streams the quote, for a pane that shows the price or something computed from it. */
 export function useLiveTickerFinancials(
   symbol: string | null | undefined,
   ticker: TickerRecord | null | undefined,
@@ -121,10 +108,7 @@ export function useLiveTickerFinancials(
   return useTickerFinancials(symbol, ticker);
 }
 
-/**
- * `useTickerFinancialsMap` that also streams every ticker's quote. Pass the
- * same `instrumentOptions` the map is read with.
- */
+/** `useTickerFinancialsMap` that also streams every ticker's quote. */
 export function useLiveTickerFinancialsMap(
   tickers: TickerRecord[],
   options: LiveQuoteStreamOptions = {},
@@ -133,14 +117,7 @@ export function useLiveTickerFinancialsMap(
   return useTickerFinancialsMap(tickers, options.instrumentOptions ?? NO_INSTRUMENT_OPTIONS);
 }
 
-/**
- * The value, refreshed at most once per `intervalMs`. The first change after a
- * quiet spell passes straight through and a burst of ticks collapses into one
- * trailing update; a new `resetKey` (another portfolio, another symbol set)
- * passes through at once. For statistics derived from live prices, such as the
- * position weights behind a Sharpe ratio or a beta, that gain nothing from
- * every tick.
- */
+/** The value, refreshed at most once per `intervalMs`. */
 export function useSampledValue<T>(value: T, intervalMs: number, resetKey = ""): T {
   const [sample, setSample] = useState(() => ({ value, key: resetKey }));
   const lastSampleAtRef = useRef(Number.NEGATIVE_INFINITY);

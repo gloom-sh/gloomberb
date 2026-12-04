@@ -41,11 +41,7 @@ export interface MarketHeatmapAsset {
   change: number | null;
   /** Null once this client holds a tile by its delayed figures only (`delayedQuote`); the server sends a number. */
   changePercent: number | null;
-  /**
-   * Whether the source actually carried a session change. `changePercent` keeps
-   * a numeric 0 for the shared screener row shape, so tiles must read this
-   * before showing a flat session that was really missing data.
-   */
+  /** Whether the source actually carried a session change. */
   hasChange: boolean;
   size: number | null;
   sizeKind: MarketHeatmapSizeKind;
@@ -56,21 +52,11 @@ export interface MarketHeatmapAsset {
   industry: string | null;
   marketState: string | null;
   source: MarketHeatmapSource;
-  /**
-   * The move of the last completed regular session, which `price`, `change`
-   * and `changePercent` then are. Null while the regular session trades, and
-   * for a name without that session's close.
-   */
+  /** The move of the last completed regular session, which `price`, `change` and `changePercent` then are. */
   regularChangePercent?: number | null;
   /**
-   * On a real-time board while the session trades, a name the server's live
-   * read did not price: the server sends its tile with no move and no price
-   * (`hasChange` false, `changePercent` 0, `price` 0), as older clients draw
-   * a blank tile, and these are the delayed figures it last had, as of
-   * `printedAt` (epoch milliseconds, null when unknown). A client reads them
-   * whatever `hasChange` says, shows them only as delayed, on that tile, and
-   * its own live quote of the name replaces them (holdDelayedHeatmapTiles).
-   * Absent on every other tile.
+   * On a real-time board while the session trades, a name the server's live read did not price: the
+   * server sends its tile with no move and no price (`hasChange` false, `changePercent` 0, `price` 0), as older clients draw a blank tile, and these are the delayed figures it last had, as of `printedAt` (epoch milliseconds, null when unknown).
    */
   delayedQuote?: MarketHeatmapDelayedQuote | null;
 }
@@ -85,18 +71,13 @@ export interface MarketHeatmapDelayedQuote {
 
 export interface MarketHeatmapResult {
   /**
-   * The board is not current: a real-time board whose last good live read
-   * is old (its refreshes failed), and is dated by that read; or one served
-   * from the delayed snapshot for want of any live read.
+   * The board is not current: a real-time board whose last good live read is old (its refreshes failed),
+   * and is dated by that read.
    */
   stale?: boolean;
   universe: MarketHeatmapUniverseId;
   source: MarketHeatmapSource;
-  /**
-   * Whose prices the board carries: `realtime` for a Pro account, priced
-   * from a live read the server takes every 15 seconds; `delayed`, fifteen
-   * minutes behind, otherwise. An older server leaves it out (delayed).
-   */
+  /** Whose prices the board carries: `realtime` for a Pro account, priced from a live read the server takes every 15 seconds. */
   access?: "realtime" | "delayed";
   fetchedAt: number;
   /** The US market session the snapshot describes; null when the server cannot tell. */
@@ -104,20 +85,13 @@ export interface MarketHeatmapResult {
   /** The completed regular session every stored tile describes outside the regular session, as a New York date; null while it trades. */
   regularSessionDate?: string | null;
   /**
-   * When that session closed, in epoch milliseconds: its real close from the
-   * exchange calendar, so an early close reads 13:00 New York. Null while a
-   * session trades and when the snapshot names no session; an older server
-   * leaves it out.
+   * When that session closed, in epoch milliseconds: its real close from the exchange calendar, so an
+   * early close reads 13:00 New York.
    */
   regularSessionClosedAt?: number | null;
   /**
-   * When the prices the board's moves are read at were printed, in epoch
-   * milliseconds, never later than any of them: on a delayed board the
-   * oldest delayed print while the session trades, on a real-time board its
-   * live read's time (a tile it did not price dates its own figures, in
-   * `delayedQuote`), and outside the session that session's close.
-   * `fetchedAt` is when the server put the board together. Null when a print
-   * is unknown; an older server leaves it out.
+   * When the prices the board's moves are read at were printed, in epoch milliseconds, never later than
+   * any of them: on a delayed board the oldest delayed print while the session trades, on a real-time board its live read's time (a tile it did not price dates its own figures, in `delayedQuote`), and outside the session that session's close.
    */
   pricesAsOf?: number | null;
   assets: MarketHeatmapAsset[];
@@ -146,9 +120,8 @@ export interface DividendSummary {
   exDividendDate: number | null;
   dividendDate: number | null;
   /**
-   * The company's other listing (SHEL:NYSE) dividendDate is from, where this
-   * listing's sources state none: one distribution, paid on one day on every
-   * line. Absent for a listing's own date and from older servers.
+   * The company's other listing (SHEL:NYSE) dividendDate is from, where this listing's sources state
+   * none: one distribution, paid on one day on every line.
    */
   dividendDateListing?: string;
   /** The same for exDividendDate: a distribution another listing has declared ahead. */

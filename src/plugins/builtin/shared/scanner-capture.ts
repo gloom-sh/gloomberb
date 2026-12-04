@@ -2,9 +2,7 @@ import { createContext } from "react";
 import type { apiClient, ScannerFeedEvent, ScannerKind } from "../../../api-client";
 import { venueSessionNow } from "../../../market-data/market/venue-session";
 
-// The panes that read a scanner feed, and the shot capture that reads it for
-// them. Core (the CLI's `shot` and its page) imports this, not the scanner
-// plugin, which imports it too.
+// The panes that read a scanner feed, and the shot capture that reads it for them.
 
 export const HILO_PANE_ID = "scanner-hilo";
 export const FLOW_PANE_ID = "scanner-flow";
@@ -17,9 +15,8 @@ export const SCANNER_PANE_KINDS: Readonly<Record<string, ScannerKind>> = { [HILO
 export type ScannerClient = Pick<typeof apiClient, "subscribeScanner">;
 
 /**
- * Whether US equities are shut at `now` by the exchange calendar: a weekend, a holiday, or the night between the
- * 20:00 New York close of after-hours and the 04:00 pre-market. The scanners have no session to scan then, so HILO and
- * FLOW answer as a closed session whatever a scanner still holding the last one says.
+ * Whether US equities are shut at `now` by the exchange calendar: a weekend, a holiday, or the night
+ * between the 20:00 New York close of after-hours and the 04:00 pre-market.
  */
 export function usScannerSessionClosed(now: number): boolean {
   const phase = venueSessionNow("NYSE", now)?.phase;
@@ -31,12 +28,7 @@ export const ScannerClientContext = createContext<ScannerClient | null>(null);
 /** What one scanner answered a capture: its first usable payload, or the server's refusal. */
 export type ScannerCapture = readonly [scanner: ScannerKind, event: ScannerFeedEvent];
 
-/**
- * A captured pane has the one answer the capture process read with its own
- * session. The page's socket cannot ask again: the server refuses a browser
- * origin like the preview's, and the page holds no credential to send. A live
- * stream would also keep the page from ever holding still for the screenshot.
- */
+/** A captured pane has the one answer the capture process read with its own session. */
 export function createSnapshotScannerClient(captures: readonly ScannerCapture[]): ScannerClient {
   const answers = new Map(captures);
   return {
@@ -48,9 +40,7 @@ export function createSnapshotScannerClient(captures: readonly ScannerCapture[])
   };
 }
 
-// An idle scanner has to win the lock and seed its universe before it reports,
-// which takes several seconds; a short wait turned every cold call into a
-// timeout or a stale "degraded" row.
+// An idle scanner has to win the lock and seed its universe before it reports, which takes several seconds.
 export const SCANNER_SNAPSHOT_TIMEOUT_MS = 30_000;
 
 const SCANNER_LABELS: Record<ScannerKind, string> = {
@@ -58,16 +48,7 @@ const SCANNER_LABELS: Record<ScannerKind, string> = {
   flow: "Options flow",
 };
 
-/**
- * Resolves on the first live or closed payload, or on the server's refusal. A
- * degraded payload is kept and returned only if nothing better arrives before
- * the deadline, since a scanner warming up can pass through a stale row on its
- * way to live. With `acceptStarting`, so is a starting one, for a report that
- * says the scanner is starting rather than failing; a screenshot keeps failing
- * on one, as it would only picture an empty pane. With `closed`, the market is
- * known shut and nothing better is coming: the first answer is taken, whatever
- * it is.
- */
+/** Resolves on the first live or closed payload, or on the server's refusal. */
 export function captureScannerEvent(
   client: ScannerClient,
   scanner: ScannerKind,

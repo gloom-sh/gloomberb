@@ -1,27 +1,16 @@
-/**
- * Text shaping for the call reader. Model summaries arrive as dense
- * paragraphs; on a wide pane they are a wall. Splitting them into one point
- * per sentence and setting the figures in bold is what makes them scannable.
- */
+/** Text shaping for the call reader. */
 
-/**
- * Sentence boundaries, minus the periods inside abbreviations ("U.S.",
- * "Inc.", "vs.") and figures ("$27.8 million").
- */
+/** Sentence boundaries, minus the periods inside abbreviations ("U.S.", "Inc.", "vs.") and figures ("$27.8 million"). */
 const SENTENCE_BOUNDARY =
   /(?<!\b(?:[A-Z]|Inc|Ltd|Co|Corp|vs|Mr|Ms|Mrs|Dr|No|St|Jr|Sr|U\.S|e\.g|i\.e|approx))[.!?]["”')]?\s+(?=["“(]?[A-Z0-9$])/;
 
-/**
- * Phrases a speaker uses to start a new topic; a paragraph break before one
- * lands where an editor would put it.
- */
+/** Phrases a speaker uses to start a new topic; a paragraph break before one lands where an editor would put it. */
 const TOPIC_SHIFT =
   /^(?:Turning to|Moving (?:on )?to|Now,? (?:let me|let's|turning|moving|I'll|I want)|Let me (?:now |also |briefly )?(?:turn|move|shift|start|close|wrap|touch)|With that|Next,|Finally,|In (?:summary|closing)|Before I|Looking (?:ahead|forward)|Lastly,|First,|Second,|Third,|Fourth,|As for|Regarding|Switching to|Shifting to|To (?:wrap|close|summarize))/;
 
 /**
- * A speaking turn as paragraphs of about `targetWords`, for transcripts the
- * server produced before it cut paragraphs itself. Sentences are grouped and
- * the group closes early where the speaker changes topic.
+ * A speaking turn as paragraphs of about `targetWords`, for transcripts the server produced before it
+ * cut paragraphs itself.
  */
 export function splitParagraphs(text: string, targetWords = 80): string[] {
   const paragraphs: string[] = [];

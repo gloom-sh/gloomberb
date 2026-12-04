@@ -6,10 +6,7 @@ import { perpetualListing } from "../tickers/perpetual-listing";
 
 /** How long subscription changes gather before they go out as one unsubscribe and one subscribe frame. */
 export const QUOTE_SUBSCRIPTION_FLUSH_MS = 25;
-/**
- * The most perpetual listings the app streams at once, across every pane: on screen and selected first. The server
- * takes up to 100 from one connection (fewer signed out); the rest keep their fetched readings.
- */
+/** The most perpetual listings the app streams at once, across every pane: on screen and selected first. */
 const PERP_STREAM_BUDGET = 60;
 /** On screen and selected first, then by weight; equal ones keep the order they were asked in. */
 const perpStreamRank = (target: QuoteStreamTarget) => (target.selected ? 2 : 0) + (target.visible ? 1 : 0);

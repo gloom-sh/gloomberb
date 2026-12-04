@@ -1,11 +1,4 @@
-/**
- * Currencies by the names people give them (`peso`, `Swiss franc`, `rand`),
- * for `fx`, which takes ISO codes. Each currency lists its names, the first
- * one saying whose it is. The last word of every name is also the generic
- * word for it (`peso` for the Mexican peso), shared by every currency that
- * uses it, so a word several currencies carry names all of them, most traded
- * first.
- */
+/** Currencies by the names people give them (`peso`, `Swiss franc`, `rand`), for `fx`, which takes ISO codes. */
 const CURRENCY_NAMES: ReadonlyArray<readonly [code: string, ...names: string[]]> = [
   ["MXN", "Mexican peso"],
   ["ARS", "Argentine peso"],
@@ -115,11 +108,7 @@ function nameIndex(): ReadonlyMap<string, readonly NamedCurrency[]> {
   return built;
 }
 
-/**
- * The currencies a name stands for: `Swiss franc` is CHF alone, `peso` is
- * MXN, ARS, COP, CLP, PHP and more. A plural is its singular (`pesos`). Empty
- * for text that names no currency.
- */
+/** The currencies a name stands for: `Swiss franc` is CHF alone, `peso` is MXN, ARS, COP, CLP, PHP and more. */
 export function currenciesNamed(text: string): readonly NamedCurrency[] {
   const key = normalize(text);
   const names = nameIndex();
@@ -133,10 +122,8 @@ export const WORD_CURRENCY_CODES: ReadonlySet<string> = new Set(["TRY", "PEN", "
 let namedCodes: ReadonlySet<string> | undefined;
 
 /**
- * The currency a three-letter code names, as a query types it: `jpy` and
- * `JPY` are JPY, `TRY` the lira but `try` nothing (`WORD_CURRENCY_CODES`).
- * Only the currencies named here count, so `all` is no Albanian lek. Null for
- * any other text.
+ * The currency a three-letter code names, as a query types it: `jpy` and `JPY` are JPY, `TRY` the lira
+ * but `try` nothing (`WORD_CURRENCY_CODES`).
  */
 export function currencyCodeTyped(text: string): string | null {
   const typed = text.trim();

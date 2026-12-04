@@ -127,9 +127,7 @@ async function loadCached<T>(
     .catch((error) => {
       // The next read asks again rather than read the saved copy as current.
       if (fallback) failedFetches.add(key);
-      // Serving the expired copy is right for a failure asking again may get past; hiding that it is
-      // expired is not. A command that shows it ends with when the copy was saved. A refusal or a
-      // reply that fails validation is the error, saved copy or not.
+      // Serving the expired copy is right for a failure asking again may get past; hiding that it is expired is not.
       if (fallback && isTransientFailure(error)) {
         return servedFromSavedCopy({ data: fallback.data, stale: true, savedAt: fallback.fetchedAt, ...(fallback.asOf != null ? { asOf: fallback.asOf } : {}) }, fallback.fetchedAt);
       }
@@ -157,9 +155,8 @@ export interface MarketMoversResult {
   /** Its refresh failed and the list saved at this time (ms) answered instead. */
   savedAt?: number;
   /**
-   * When the list is current at (ms), as the service dates it: what a
-   * footer shows, never a row's own time (a Most Active row read from the
-   * day's stored snapshot can be dated midnight).
+   * When the list is current at (ms), as the service dates it: what a footer shows, never a row's own
+   * time (a Most Active row read from the day's stored snapshot can be dated midnight).
    */
   asOf?: number;
 }
@@ -301,11 +298,7 @@ function cloudScreenerCategory(category: ScreenerCategory): CloudMarketScreenerC
   return "most-active";
 }
 
-/**
- * Whether the signed-in account reads the real-time lists. A session restored
- * without its account, as the CLI starts from the saved one, is asked for it
- * first, so a Plus or Pro account is never handed the delayed lists.
- */
+/** Whether the signed-in account reads the real-time lists. */
 function isCloudScreenerEligible(): boolean | Promise<boolean> {
   const user = apiClient.getCurrentUser();
   if (user || !apiClient.isSignedIn()) return apiClient.isVerified() && hasLiveAccess(user);
@@ -374,11 +367,7 @@ async function bestEffortMarketMetadata(
   }
 }
 
-/**
- * Screeners rank on a snapshot older than the quote fields they return, so a
- * list is re-ranked on its rows' own figures. Unknown values sort last. The
- * rows' regular sessions then place them (rankMoverQuotes).
- */
+/** Screeners rank on a snapshot older than the quote fields they return, so a list is re-ranked on its rows' own figures. */
 function rankScreenerQuotes(category: ScreenerCategory, quotes: ScreenerQuote[]): ScreenerQuote[] {
   const metric = (quote: ScreenerQuote): number | null => {
     const value = category === "most_actives" ? quote.volume : quote.changePercent;

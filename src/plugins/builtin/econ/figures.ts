@@ -1,9 +1,4 @@
-/**
- * The figures of an economic calendar row as numbers. The calendar serves
- * Actual, Forecast and Prior as the text a table prints (`3%`, `30.3K`,
- * `-4.1M bbl`, `77 Bcf`); an export reads them back so a script gets a number
- * and what it is a number of.
- */
+/** The figures of an economic calendar row as numbers. */
 
 /** A figure read back from its text. */
 export interface EconFigure {
@@ -22,12 +17,7 @@ const SCALE_DIGITS: Readonly<Record<string, number>> = { K: 3, M: 6, B: 9, T: 12
 // or a figure with more words after it (`3% y/y`) is not one.
 const FIGURE = /^([+-]?)(?:(\d{1,3}(?:,\d{3})+(?:\.\d+)?)|(\d+(?:[.,]\d+)?|\.\d+))(?:([KMBT])(?![A-Za-z]))?(?:(%)|\s*([A-Za-z][A-Za-z/.]*(?:\s+[A-Za-z/.]+)*))?$/i;
 
-/**
- * The number, unit and scale of a figure the calendar prints; null for a text
- * that is not one figure (`<1.25%` is a bound, not a value) and for a missing one.
- * The one reading of a figure: the table's colours and every export use it, so
- * a figure the app can read is never a null in an export.
- */
+/** The number, unit and scale of a figure the calendar prints. */
 export function parseEconFigure(text: string | null | undefined): EconFigure | null {
   const match = FIGURE.exec((text ?? "").trim().replace(/\u2212/g, "-"));
   if (!match) return null;

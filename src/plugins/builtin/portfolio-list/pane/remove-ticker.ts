@@ -15,11 +15,7 @@ function isTeamCollection(entry: { id: string; teamId?: string }): boolean {
   return !!entry.teamId || parseCollectionRef(entry.id).scope === "team";
 }
 
-/**
- * The open list when `d` may take a ticker out of it: a manual portfolio or a
- * personal watchlist. A broker sync would put the symbol back, and a team list
- * is shared with everyone on the team, so neither offers it.
- */
+/** The open list when `d` may take a ticker out of it: a manual portfolio or a personal watchlist. */
 export function removableCollection(config: AppConfig, collectionId: string | null): RemovableCollection | null {
   if (!collectionId) return null;
   const portfolio = config.portfolios.find((entry) => entry.id === collectionId);

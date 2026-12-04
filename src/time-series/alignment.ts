@@ -77,11 +77,7 @@ export function matchedFreshBarStart(entries: ReadonlyArray<AlignedSeriesValue |
   return start;
 }
 
-/**
- * Aligns heterogeneous observations on one timeline. Step series carry their
- * last known value forward only after `availableAt`; values are never filled
- * backward before the first public observation.
- */
+/** Aligns heterogeneous observations on one timeline. */
 export function alignTimeSeries(
   sourceSeries: readonly ResolvedSeries[],
   options: AlignmentOptions = {},

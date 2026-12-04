@@ -601,10 +601,7 @@ export function DebtMaturitiesPane({ width, height, focused }: PaneProps) {
       metric("next12", "Due next 12 months", latest.next12MonthsShare),
       metric("next3", "Due next 3 years", latest.next3YearsShare),
       { id: "as-of", label: "As of", value: formatDay(latest.asOf) },
-      // A 10-Q filed since: its own row, named by its period, so it never reads
-      // as the schedule's. The filed date goes beside the figures where it fits
-      // and gives way to them where it does not: the footer says it
-      // ("10-Q 2026-09-30, filed 2026-10-27").
+      // A 10-Q filed since: its own row, named by its period, so it never reads as the schedule's.
       ...(quarter ? [{
         id: "latest-10q", label: `10-Q ${formatDay(quarter.asOf)}`, value: quarterDebtText(quarter),
         detail: `filed ${formatDay(quarter.filed)}`, detailVariants: [""], wide: true,

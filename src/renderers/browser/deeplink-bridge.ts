@@ -4,11 +4,7 @@ import type { DesktopDeepLinkBridge } from "../../types/desktop-deeplink";
 import { tickerDeepLink } from "../../app/runtime/deeplink-action";
 import { functionEntryFromSearch, researchEntryFromSearch } from "../../app/runtime/research-entry";
 
-/**
- * A hand-off parameter is consumed once. Leaving it in the address would open
- * a second copy of the shared pane on every reload, and the link would
- * outlive the share it points at.
- */
+/** A hand-off parameter is consumed once. */
 function consumeHandoffParams(search: string, keys: string[]): void {
   const history = window.history;
   if (typeof history?.replaceState !== "function") return;

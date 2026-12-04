@@ -17,10 +17,8 @@ const BOARD_TIMEOUT_MS = 4_000;
 const BARE_NOT_A_TICKER = /Not a ticker: ([A-Za-z0-9]+)\.|Could not (?:check|look up) [^\s,]+(?:, [^\s,]+)*: /;
 
 /**
- * The largest stablecoins, by the code and name the board gives them, which
- * the coins people type bare most often are (USDT, USDC). With the largest
- * coins (TOP_COIN_NAMES) they stand in for a board that cannot be read, as in
- * an outage of the data service that also left the word unchecked.
+ * The largest stablecoins, by the code and name the board gives them, which the coins people type bare
+ * most often are (USDT, USDC).
  */
 const STABLECOIN_NAMES: ReadonlyArray<readonly [string, string]> = [
   ["USDT", "Tether USDt"],

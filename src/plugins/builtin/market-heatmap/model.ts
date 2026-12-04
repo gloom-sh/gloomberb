@@ -3,22 +3,14 @@ import { formatShortDate } from "../../../utils/datetime-format";
 import { displayWidth } from "../../../utils/format";
 import { zonedDateKey, zonedDateTimeParts } from "../../../utils/zoned-date-time";
 
-/**
- * The board's grouping and move arithmetic, shared by the pane and the `fn HM`
- * report so a sector reads the same in both. Isomorphic: no React or renderer.
- */
+/** The board's grouping and move arithmetic, shared by the pane and the `fn HM` report so a sector reads the same in both. */
 
 type HeatmapMoveAsset = Pick<MarketHeatmapAsset, "symbol" | "hasChange" | "changePercent" | "size" | "sector" | "industry"> & {
   /** Treemap area, when it is not `size` itself. */
   weight?: number;
 };
 
-/**
- * The move, or null when there is none: no change data is not a flat session.
- * A name without the last session's close still has the move of the open
- * pre-market or after-hours session it streams (`extendedSession`), or of the
- * completed regular session its quote reports (`regularChangePercent`).
- */
+/** The move, or null when there is none: no change data is not a flat session. */
 export function heatmapMove(
   asset: Pick<MarketHeatmapAsset, "hasChange" | "changePercent" | "regularChangePercent"> & { extendedSession?: string },
 ): number | null {
@@ -29,11 +21,7 @@ export function heatmapMove(
     : null;
 }
 
-/**
- * What a market board's tiles are colored by. The active session, the
- * default, follows an open pre-market or after-hours session; the regular
- * session keeps the regular session's move through extended trading.
- */
+/** What a market board's tiles are colored by. */
 export type HeatmapSessionBasis = "active-session" | "regular-session";
 
 /** A saved choice wins; a pane that never chose follows the active session. */
@@ -51,13 +39,7 @@ export function heatmapNameCount(value: unknown): HeatmapNameCount {
   return HEATMAP_NAME_COUNTS.find((option) => option === count) ?? 500;
 }
 
-/**
- * A market board read by its regular session alone. Taken outside the regular
- * session, a tile's move is that session's only when the server dates it as
- * the completed session's (`regularChangePercent`); any other move there is
- * from a session it does not name, so the tile shows none, and no price.
- * Returns the same array when nothing changes.
- */
+/** A market board read by its regular session alone. */
 export function regularSessionHeatmapAssets<T extends Pick<MarketHeatmapAsset, "hasChange" | "price" | "regularChangePercent">>(
   assets: readonly T[],
   session: string | null | undefined,
@@ -84,10 +66,8 @@ const isTimestamp = (value: number | null | undefined): value is number =>
 export const DELAYED_TILE_MARK = "◷";
 
 /**
- * The delayed figures a real-time board's tile carries for a name the
- * server's live read did not price (`delayedQuote`), while nothing live
- * replaces them: null once the tile has a live move of its own (a streamed
- * quote), and on every other tile. Such a tile is never coloured as live.
+ * The delayed figures a real-time board's tile carries for a name the server's live read did not price
+ * (`delayedQuote`), while nothing live replaces them: null once the tile has a live move of its own (a streamed quote), and on every other tile.
  */
 export function heatmapDelayedQuote(
   asset: Pick<MarketHeatmapAsset, "hasChange" | "changePercent" | "regularChangePercent" | "delayedQuote"> & { extendedSession?: string },

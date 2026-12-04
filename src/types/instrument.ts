@@ -1,10 +1,8 @@
 import type { ListingDelisting } from "./financials";
 
 /**
- * What a ticker is, at the grain that decides which research has data for it:
- * filings, executives and analyst coverage exist for a company's stock,
- * distributions and 13F ownership for funds too, and none of them for a coin,
- * a currency pair or an index.
+ * What a ticker is, at the grain that decides which research has data for it: filings, executives and
+ * analyst coverage exist for a company's stock, distributions and 13F ownership for funds too, and none of them for a coin, a currency pair or an index.
  */
 export type TickerInstrumentKind =
   | "equity"
@@ -73,11 +71,10 @@ export interface InstrumentSearchResult {
    * Albemarle, which the lithium funds hold), sent by newer cloud servers on a
    * row a theme query added. Matched like the name, ranked after name matches. */
   searchKeywords?: string[];
-  /** The company that merged into this one whose old name the query is
-   * (Golden Ocean Group Ltd, GOGL until 2025-08-20, on CMB.Tech's CMBT), sent
-   * by newer cloud servers on a row such a query added. `searchAliases` then
-   * carries that name. A leftover listing of the merged company (GOGLC on
-   * BYMA) is linked to it by search, naming the `successor`. */
+  /**
+   * The company that merged into this one whose old name the query is (Golden Ocean Group Ltd, GOGL
+   * until 2025-08-20, on CMB.Tech's CMBT), sent by newer cloud servers on a row such a query added.
+   */
   formerIssuer?: { symbol: string; name: string; until: string; successor?: { symbol: string; name: string | null } };
   /** The name a renamed company had (Cassava Sciences Inc, now Filana Therapeutics' FLNA), sent by newer cloud
    * servers on the row a search by that name found. `searchAliases` then carries it as EDGAR files it. */
@@ -85,9 +82,8 @@ export interface InstrumentSearchResult {
   /** A US listing that no longer trades, found by its exact symbol (TWTR). Untrusted until parsed. */
   delisting?: ListingDelisting;
   /**
-   * A listing its exchange withdrew and gave to no one since (0011 on HKEX,
-   * Hang Seng Bank), sent by newer cloud servers on the row a search for its
-   * code added: `{ on, reason }`. Untrusted until parsed (parseListingWithdrawal).
+   * A listing its exchange withdrew and gave to no one since (0011 on HKEX, Hang Seng Bank), sent by
+   * newer cloud servers on the row a search for its code added: `{ on, reason }`.
    */
   withdrawal?: unknown;
   /** The company's home line, its common stock on its home exchange (7203 on JPX for Toyota), sent by newer
@@ -95,9 +91,8 @@ export interface InstrumentSearchResult {
   homeListing?: boolean;
   preferredNameMatch?: boolean;
   /**
-   * The company the line belongs to, as the data service identifies it, sent by newer cloud servers on a bare
-   * symbol's own lines: DHL's Xetra and Vienna lines carry one id however each venue names the company. Two lines
-   * are different companies only when their ids differ.
+   * The company the line belongs to, as the data service identifies it, sent by newer cloud servers on a
+   * bare symbol's own lines: DHL's Xetra and Vienna lines carry one id however each venue names the company.
    */
   companyId?: string;
 }

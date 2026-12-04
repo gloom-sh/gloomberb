@@ -65,11 +65,7 @@ export function isCalendarResolution(resolution: ManualChartResolution): resolut
   return resolution === "1d" || resolution === "1wk" || resolution === "1mo";
 }
 
-/**
- * The calendar period a timestamp falls in, as the UTC date of its first day.
- * Vendors use both UTC date labels and actual session-opening timestamps. A
- * daily bar belongs to a calendar session, not the next rolling 24 hours.
- */
+/** The calendar period a timestamp falls in, as the UTC date of its first day. */
 export function calendarBarStart(
   timestamp: number,
   resolution: "1d" | "1wk" | "1mo",

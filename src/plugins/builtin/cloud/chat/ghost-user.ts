@@ -1,17 +1,11 @@
 import type { ChatMessage, ChatUserSummary } from "../../../../api-client";
 
-/**
- * A person on the Gloom Discord with no linked Gloom account. Their messages
- * show in the channel, but there is no profile to open and no one to message.
- */
+/** A person on the Gloom Discord with no linked Gloom account. */
 export function isDiscordGhost(user: Pick<ChatUserSummary, "accountType"> | null | undefined): boolean {
   return user?.accountType === "discord";
 }
 
-/**
- * A managed assistant (Gloombot, Gloom Wire, the AI desk personas): an account
- * Gloom runs, not a person. Wherever it signs a message it carries the bot's icon.
- */
+/** A managed assistant (Gloombot, Gloom Wire, the AI desk personas): an account Gloom runs, not a person. */
 export function isManagedBot(user: Pick<ChatUserSummary, "accountType"> | null | undefined): boolean {
   return user?.accountType === "managed_llm";
 }
@@ -25,9 +19,8 @@ export function isGloomWire(user: Pick<ChatUserSummary, "id"> | null | undefined
 }
 
 /**
- * A reply quotes its author by name only, so whether that author is a managed
- * assistant comes from the users the pane has seen. A quoted announcement is
- * Gloom speaking, not a bot, when the pane has it to tell.
+ * A reply quotes its author by name only, so whether that author is a managed assistant comes from the
+ * users the pane has seen.
  */
 export function isQuotedAuthorManagedBot(
   quoted: { user: { username?: string | null } },

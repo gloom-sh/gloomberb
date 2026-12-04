@@ -5,10 +5,8 @@ const SECTION_WORDS = new Set([
 ]);
 
 /**
- * A publisher to show for a source id the service did not name (a service
- * from before publishers): "acme-wire-news" reads "Acme Wire", "x-some_handle"
- * reads "@some_handle", ids of three letters or fewer are acronyms (FT, SEC).
- * A name that already reads as one is kept.
+ * A publisher to show for a source id the service did not name (a service from before publishers):
+ * "acme-wire-news" reads "Acme Wire", "x-some_handle" reads "@some_handle", ids of three letters or fewer are acronyms (FT, SEC).
  */
 export function readableNewsSource(value: string): string {
   const trimmed = value.trim();

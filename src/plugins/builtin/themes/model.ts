@@ -19,11 +19,7 @@ export function boardYtdBase(payload: { asOf?: unknown; regularSessionDate?: unk
   return yearToDateBaseLabel(day, "NYSE", now);
 }
 
-/**
- * A period's header. YTD says what it is, a return against the close it is
- * measured from, as long as `room` allows: `YTD vs 31 Dec close`, `YTD vs 31
- * Dec`, then `YTD`.
- */
+/** A period's header. */
 export function periodLabel(period: ThemePeriod, ytdBase: string | null, room = Infinity): string {
   if (period !== "returnYtdPercent" || !ytdBase) return PERIOD_LABELS[period];
   const labels = [`YTD vs ${ytdBase} close`, `YTD vs ${ytdBase}`, "YTD"];
@@ -68,10 +64,8 @@ export function sortMembers(rows: readonly ThemeMember[], sort: ThemeSort): Them
 export const SNAPSHOT_STALE_MS = 30 * 60_000;
 
 /**
- * The completed regular session a board describes outside the regular
- * session: its date, and its close when the server sends it. Null while a
- * session trades, and from a server that does not say, whose figures then
- * read as before.
+ * The completed regular session a board describes outside the regular session: its date, and its close
+ * when the server sends it.
  */
 export function boardClose(payload: { regularSessionDate?: unknown; regularSessionClosedAt?: unknown }): { date: string; closedAt: number | null } | null {
   const date = payload.regularSessionDate;

@@ -4,15 +4,8 @@ import { SUBTLE_TEXT_MIN, type Theme } from "./themes";
 type Palette = Readonly<Omit<Theme, "name" | "description">>;
 
 /**
- * The desktop and web design tokens: one type scale, two weights, one spacing
- * scale, the radii, one elevation and one hairline, and the colours the theme
- * names through roles rather than raw palette entries. docs/pane-conventions.md
- * ("Tokens") says which element takes which. styles.css defines the same
- * values as CSS variables (`--gloom-type-*`, `--gloom-space-*`,
- * `--gloom-radius-*`, `--gloom-elevation`, `--gloom-hairline` and the colour
- * roles below), so a component styles itself with `var(...)` and follows the
- * theme and FONT+ without counting pixels. The terminal draws in cells and
- * takes none of these.
+ * The desktop and web design tokens: one type scale, two weights, one spacing scale, the radii, one
+ * elevation and one hairline, and the colours the theme names through roles rather than raw palette entries. docs/pane-conventions.md ("Tokens") says which element takes which. styles.css defines the same values as CSS variables (`--gloom-type-*`, `--gloom-space-*`, `--gloom-radius-*`, `--gloom-elevation`, `--gloom-hairline` and the colour roles below), so a component styles itself with `var(...)` and follows the theme and FONT+ without counting pixels.
  */
 
 /** Type sizes in px at the default 12px app size; FONT+ scales them all. */
@@ -54,11 +47,8 @@ function surfaceSunkenColour(palette: Palette): string {
 }
 
 /**
- * Placeholder text in every field, the command bar's prompt included: the
- * muted text, which a theme keeps at the subtle-text contrast against the page
- * and its panels. A field on a surface of its own (the header, the command
- * bar) passes that surface, and the colour is lifted only as far as it needs
- * to keep the same contrast there.
+ * Placeholder text in every field, the command bar's prompt included: the muted text, which a theme
+ * keeps at the subtle-text contrast against the page and its panels.
  */
 export function placeholderColour(palette: Palette, surface: string = palette.bg): string {
   return blendForContrast(
@@ -75,10 +65,8 @@ export function hoverColour(palette: Palette): string {
 }
 
 /**
- * The least contrast the inactive selection keeps with the page and with a
- * panel, either of which a list sits on: below it the row reads as a shadow
- * in a theme whose selection sits close to its background (high contrast,
- * blue, midnight).
+ * The least contrast the inactive selection keeps with the page and with a panel, either of which a
+ * list sits on: below it the row reads as a shadow in a theme whose selection sits close to its background (high contrast, blue, midnight).
  */
 const INACTIVE_SELECTION_MIN = 1.3;
 /** The least contrast any text keeps on the inactive selection, tones and muted text included. */
@@ -89,11 +77,8 @@ const INACTIVE_SELECTION_BLEND = { from: 0.35, step: 0.01, to: 0.6 } as const;
 const inactiveSelectionCache = new Map<string, string>();
 
 /**
- * The chosen row of a list or table whose pane does not have the keyboard:
- * from a third of the way from the panel to the selection, as far on as it
- * takes to stand apart from the page and a panel (INACTIVE_SELECTION_MIN),
- * and never past 0.6, so the row still says where the cursor is without
- * reading as the one the keys move.
+ * The chosen row of a list or table whose pane does not have the keyboard: from a third of the way
+ * from the panel to the selection, as far on as it takes to stand apart from the page and a panel (INACTIVE_SELECTION_MIN), and never past 0.6, so the row still says where the cursor is without reading as the one the keys move.
  */
 export function inactiveSelectionColour(palette: Palette): string {
   const key = `${palette.panel}|${palette.bg}|${palette.selected}`;

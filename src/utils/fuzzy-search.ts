@@ -15,14 +15,8 @@ function isWordStart(text: string, index: number): boolean {
 }
 
 /**
- * Subsequence fallback, kept deliberately narrow: the first query character
- * must be the first character of the text, and every one after it must start
- * a word or directly follow the previous match, so the query has to read as
- * an ordered run of word prefixes from the start ("cm" or "corrmat" for
- * "Correlation Matrix"). Letters scattered across the text, which is how
- * "nvidia" used to hit "Options Calculator" through its keywords, no longer
- * count, and callers that hand over a keyword-heavy haystack instead of a
- * label still get a run that begins in the label.
+ * Subsequence fallback, kept deliberately narrow: the first query character must be the first
+ * character of the text, and every one after it must start a word or directly follow the previous match, so the query has to read as an ordered run of word prefixes from the start ("cm" or "corrmat" for "Correlation Matrix").
  */
 function matchWordPrefixRun(query: string, label: string): FuzzyMatchResult {
   if (label[0] !== query[0]) return NO_MATCH;
@@ -40,11 +34,7 @@ function matchWordPrefixRun(query: string, label: string): FuzzyMatchResult {
   return qi === query.length ? { match: true, score } : NO_MATCH;
 }
 
-/**
- * Match one lowercase word. Exact, token, prefix, and substring hits are looked
- * up in the full haystack; the looser fallback only ever sees the label, since
- * keywords and descriptions are there to be found by whole words, not letters.
- */
+/** Match one lowercase word. */
 function matchTerm(term: string, haystack: string, label: string, functionLookup: boolean): FuzzyMatchResult {
   if (haystack === term) return { match: true, score: 2500 - term.length };
 
@@ -84,12 +74,7 @@ function fuzzyMatch(query: string, target: string, label: string, functionLookup
   return { match: true, score };
 }
 
-/**
- * Filter and sort items by fuzzy match score. `getText` is the full haystack
- * (label plus keywords, description, shortcut); `getLabel`, when given, confines
- * the subsequence fallback to the label. Without it the fallback runs on the
- * whole haystack.
- */
+/** Filter and sort items by fuzzy match score. */
 export function fuzzyFilter<T>(
   items: T[],
   query: string,

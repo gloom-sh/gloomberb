@@ -24,19 +24,7 @@ interface CoinListing {
   delisting?: unknown;
 }
 
-/**
- * A bare coin ticker usually resolves to a listing that is not the coin. The note applies to a
- * top coin's symbol whenever the listing is not a crypto product, and says how sure it is:
- *
- * - "SOL is Emeren Group ..., not solana. For solana use SOL-USD." when the listing cannot be
- *   what was meant: its name says the coin (a "Bitcoin" trust), or it is stale or delisted
- *   (SOL's Emeren Group last traded months ago).
- * - "LINK is Interlink Electronics, Inc. Also a coin: LINK-USD." for a live company that
- *   happens to share the letters, which may well be the one meant.
- *
- * Every command that reads a bare symbol as a listing says it: quote, ticker, history, options,
- * news, charts, alerts, and the portfolio and watchlist adds.
- */
+/** A bare coin ticker usually resolves to a listing that is not the coin. */
 export function notTheCoinNote(symbol: string, listing: CoinListing | null | undefined): string | null {
   const coin = MAJOR_COINS.get(symbol);
   const type = listing?.instrumentType?.trim();

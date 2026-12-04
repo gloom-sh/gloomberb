@@ -11,12 +11,7 @@ import {
   analyzeTaxEquivalent, distributionBasis, formatMuniTreasuryRatio, type NoBondFigures, type TaxEquivalentAnalysis, type TaxRates, type TreasuryTenor,
 } from "../../../market-data/tax-equivalent";
 
-/**
- * One symbol of `fn DVD A B C`: what DVD read for it, or why it read nothing.
- * A bond fund's facts give its SEC yield, which its cash yields are not; a
- * listing that has none says why (`noBondFigures`), and a check of them that
- * failed says so (`bondError`), which leaves a `--tax-rate` ranking partial.
- */
+/** One symbol of `fn DVD A B C`: what DVD read for it, or why it read nothing. */
 export type DividendRankingEntry =
   | { symbol: string; data: DividendData; bond?: FundBondFacts | null; noBondFigures?: NoBondFigures; bondError?: string }
   | { symbol: string; error: string };
@@ -29,9 +24,8 @@ export function roundedRatio(value: number | null | undefined): number | null {
 }
 
 /**
- * The pay date of the next distribution, when one is declared: the earliest
- * declared row still to pay, else the upcoming pay date the source states.
- * Past distributions carry ex-dates only, so a paid one has none.
+ * The pay date of the next distribution, when one is declared: the earliest declared row still to pay,
+ * else the upcoming pay date the source states.
  */
 function declaredPayDate(data: Pick<DividendData, "declared" | "metrics">, now = new Date()): string | null {
   const today = now.toISOString().slice(0, 10);
@@ -46,9 +40,8 @@ function payDateListing(data: Pick<DividendData, "declared" | "metrics">, now = 
 }
 
 /**
- * What a row is missing, as its Note says: a read that failed, or one that
- * came back without its cash history or its summary (forward rate, payout,
- * pay date). Null for a whole read, which a non-payer's is too.
+ * What a row is missing, as its Note says: a read that failed, or one that came back without its cash
+ * history or its summary (forward rate, payout, pay date).
  */
 function incompleteNote(entry: DividendRankingEntry): string | null {
   if ("error" in entry) return "not read";

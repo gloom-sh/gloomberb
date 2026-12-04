@@ -80,21 +80,11 @@ const NEWS_EXPORT_COLUMNS = [
   { key: "routineSince", header: "Routine since" },
 ];
 
-/**
- * A story's summary under its row, on one line, cut to the width (`rowNote`): the figure a headline leaves out.
- * None for a summary that only repeats the headline; exports keep the summary whole.
- */
+/** A story's summary under its row, on one line, cut to the width (`rowNote`): the figure a headline leaves out. */
 const newsRowNote = (row: Record<string, unknown>) => typeof row.summary === "string"
   ? newsSummaryLine({ title: String(row.title ?? ""), summary: row.summary }) : null;
 
-/**
- * Stories matching text, printed as a symbol's news is, under a line saying
- * what they match. A text naming a commodity that matched nothing says so and
- * offers its future's news when that has stories; `commodity: false` for the
- * future's own news, which is that route. A search that failed (`failure`,
- * its message) says so, with `empty`, the lookup's own answer, rather than
- * that no story matches.
- */
+/** Stories matching text, printed as a symbol's news is, under a line saying what they match. */
 async function printNewsSearch(
   text: string,
   articles: NewsArticle[],
@@ -146,11 +136,7 @@ async function tickerOfWord(word: string, market: MarketContext): Promise<{ symb
   return quote !== null || identity.name != null ? { symbol: listing.symbol, name: identity.name ?? null } : null;
 }
 
-/**
- * A metal's market news: the stories tagged METALS that mention
- * it, for its future, its board code or its name. Under them, the ticker its
- * name is in capitals, whose company news `news GOLD` keeps.
- */
+/** A metal's market news: the stories tagged METALS that mention it, for its future, its board code or its name. */
 async function printMetalNews(route: MetalNewsRoute, limit: number, ctx: Parameters<CliCommandDef["execute"]>[1], market?: MarketContext) {
   const search = searchNewsStories(route.metal, limit, [route.topic]).then((found) => ({ found, failure: undefined }), (error: unknown) => {
     logFailure("cli.commands-market", `Search ${route.topic} news failed`)(error);

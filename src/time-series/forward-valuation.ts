@@ -11,22 +11,7 @@ import type { TimeSeriesPoint } from "./types";
 import { isFiniteNumber } from "../utils/guards";
 import { dailyValuationHistory, type DailyValuationBasis } from "./daily-valuation";
 
-/**
- * Forward multiples over time. No source serves the consensus as it stood on
- * an arbitrary past day, so the history is assembled from three legs:
- *
- * 1. At each report date, the next four quarters' pre-report consensus. Each
- *    value is the consensus at that quarter's own report, so the sum is a
- *    final-vintage NTM figure, not what analysts believed on the day.
- * 2. Snapshots the cloud recorded day by day: the current and next fiscal year
- *    consensus, blended by the months left in the current year. These are
- *    point-in-time and take over from the day recording started.
- * 3. Today's consensus, blended the same way, as the current point.
- *
- * The realized variant divides the same report-date prices by the four
- * quarters that were actually earned afterwards. It is hindsight, kept apart
- * from the forward series so neither is mistaken for the other.
- */
+/** Forward multiples over time. */
 
 const DAY_MS = 24 * 60 * 60 * 1_000;
 const NTM_QUARTERS = 4;

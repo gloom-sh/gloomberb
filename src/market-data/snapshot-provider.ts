@@ -173,10 +173,7 @@ export function createSnapshotDataProvider(snapshot: SnapshotMarketData, fallbac
     return { ...valid, resolution: captured.resolution };
   };
   const detailedPoints = (points: PricePoint[], start: Date, end: Date, symbol: string, exchange?: string, context?: MarketDataRequestContext) => {
-    // A saved chart's leading bars are calculation input, including the seed
-    // for recursive studies. Re-clipping them to a nominal warmup duration can
-    // change the saved result across exchange closures. The resolver still
-    // clips displayed output to its viewport; future bars are never included.
+    // A saved chart's leading bars are calculation input, including the seed for recursive studies.
     const hasBuffer = Array.isArray(intraday(symbol, exchange, context)?.bufferedPoints);
     return points.filter(point => (hasBuffer || getPricePointTimestamp(point) >= +start) && getPricePointTimestamp(point) < +end);
   };

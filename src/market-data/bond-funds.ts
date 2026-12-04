@@ -3,10 +3,8 @@ import type { FundBondFacts, FundFactsPayload } from "../api-client/fund-facts";
 import { tf } from "../i18n";
 
 /**
- * A bond fund's sponsor figures as every view shows them (`fundamentals`,
- * `ticker`, DVD, DES, ETF): the 30-day SEC yield, the yield to worst and the
- * duration, each dated, and the words that keep its distribution yield apart
- * from the SEC yield.
+ * A bond fund's sponsor figures as every view shows them (`fundamentals`, `ticker`, DVD, DES, ETF):
+ * the 30-day SEC yield, the yield to worst and the duration, each dated, and the words that keep its distribution yield apart from the SEC yield.
  */
 
 /** A fund yield as sponsors publish it: `4.04%`. */

@@ -2,19 +2,10 @@
 
 import { setScreenshotWatermarkVisible } from "../../../utils/screenshot-watermark";
 
-/**
- * How long the watermark stays after the last screenshot signal. Cmd+Shift+4
- * still needs a region drag in a system overlay the page never hears about,
- * so time is the only cue left. A mistaken chord costs a few seconds of faint
- * wordmark, nothing more.
- */
+/** How long the watermark stays after the last screenshot signal. */
 const SCREENSHOT_WATERMARK_LINGER_MS = 10_000;
 
-/**
- * Grace after the window regains focus. Cmd+Shift+5 and Win+Shift+S hand
- * focus to a capture app; the shot is taken while we are blurred, and focus
- * comes back right after, so the mark only has to survive that hand-back.
- */
+/** Grace after the window regains focus. */
 const REFOCUS_GRACE_MS = 1_500;
 
 type ScreenshotKeySignal = "show" | "hide" | "keep";
@@ -23,14 +14,7 @@ type ScreenshotKeyEventLike = Pick<KeyboardEvent, "key" | "metaKey" | "shiftKey"
 
 const MODIFIER_KEYS = new Set(["Alt", "AltGraph", "Control", "Fn", "Hyper", "Meta", "OS", "Shift", "Super"]);
 
-/**
- * Classify a keydown. The OS swallows the final key of its screenshot chords
- * (Cmd+Shift+3/4/5 on macOS, Win+Shift+S on Windows), so the modifier prefix
- * is the only part the page ever sees; that prefix reveals the watermark. Any
- * complete chord that does reach the page is an app shortcut, not a
- * screenshot, and hides it again. Print Screen is delivered on Windows and on
- * desktops that do not grab it globally, so it counts as a screenshot outright.
- */
+/** Classify a keydown. */
 function screenshotKeySignal(event: ScreenshotKeyEventLike): ScreenshotKeySignal {
   if (event.key === "PrintScreen" || event.key === "Snapshot") return "show";
   if (MODIFIER_KEYS.has(event.key)) {

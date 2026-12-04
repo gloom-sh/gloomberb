@@ -6,11 +6,7 @@ import type { HeadlessBundleResult, HeadlessBundleSection, HeadlessPaneColumn, H
 import { formatStat, formatTradePrice, PRICE_RETURN_LABEL, PRICE_RETURN_NOTE, SUMMARY_ROWS, type StatValue } from "./format";
 import { continuationNote, type BacktestWindowOptions, type HistoryBacktestResult } from "./window";
 
-/**
- * A backtest of daily bars is not a feed; each run dates itself by the last
- * session it tested. Its source line says what its returns are, which is where
- * a capture of the pane says it.
- */
+/** A backtest of daily bars is not a feed; each run dates itself by the last session it tested. */
 export const BACKTEST_FRESHNESS = {
   status: "not-a-feed", basis: `backtest on daily closes, ${PRICE_RETURN_NOTE}`, observedKey: "date", oldest: null,
 } as const satisfies HeadlessPaneFreshness;

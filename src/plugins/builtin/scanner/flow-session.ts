@@ -8,10 +8,8 @@ import { formatWeekdayDay } from "../../../utils/datetime-format";
 import { formatFlowPremium } from "./flow-model";
 
 /**
- * The session's recorded prints summed by the server under the pane's
- * filters: the net-premium tide through the day and, for one name, its
- * premium by expiry and strike. A print at the ask counts as bought and one at
- * the bid as sold; mid or unknown prints count as neither (docs/usage.md, Options flow).
+ * The session's recorded prints summed by the server under the pane's filters: the net-premium tide
+ * through the day and, for one name, its premium by expiry and strike.
  */
 export type FlowSessionLoader = (search: string, signal?: AbortSignal) => Promise<ScannerFlowSession>;
 

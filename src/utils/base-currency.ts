@@ -2,13 +2,7 @@ import { currenciesNamed } from "./currency-names";
 import { isCurrencyCode } from "./currency-pair";
 import { isIsoCurrencyCode } from "./crypto-pair";
 
-/**
- * Signs people write for a currency, as they read them: C$ and US$ as
- * Canadians and Americans write them, S$, NZ$, R$. These settle a sign the
- * runtime gives another currency too (C$ is also the cordoba's). The runtime
- * adds CA$, A$, HK$, €, £, ₹ and the rest, so a sign several currencies use
- * ($, ¥) names all of them.
- */
+/** Signs people write for a currency, as they read them: C$ and US$ as Canadians and Americans write them, S$, NZ$, R$. */
 const EXTRA_SIGNS: ReadonlyArray<readonly [sign: string, code: string]> = [
   ["US$", "USD"], ["U$S", "USD"], ["C$", "CAD"], ["CAN$", "CAD"], ["AU$", "AUD"], ["S$", "SGD"], ["SG$", "SGD"],
   ["NZ$", "NZD"], ["R$", "BRL"], ["NT$", "TWD"], ["RMB", "CNY"], ["Fr", "CHF"], ["SFr", "CHF"], ["zł", "PLN"],
@@ -73,12 +67,7 @@ export type BaseCurrencyReading =
   | { code: string }
   | { error: string; suggestions: string[] };
 
-/**
- * A base currency as `config set baseCurrency` takes it: an ISO 4217 code in
- * any case (`cad` is CAD). A currency's name or sign (`Canadian dollar`,
- * `CA$`) is refused with the code it stands for, so the setting is always a
- * code the conversions can price; so is a code that is no currency (XAU, XYZ).
- */
+/** A base currency as `config set baseCurrency` takes it: an ISO 4217 code in any case (`cad` is CAD). */
 export function readBaseCurrency(typed: string): BaseCurrencyReading {
   const text = typed.trim();
   const upper = text.toUpperCase();

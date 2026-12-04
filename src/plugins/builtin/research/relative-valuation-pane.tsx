@@ -66,11 +66,8 @@ const REVENUE_GROWTH_LABEL = "Q REV%";
 const PERIOD_REVENUE_GROWTH_LABEL = "REV%";
 
 /**
- * The footer's word on the figures, longest first: the rates MCAP was
- * converted at with their times, the statement period the trailing figures
- * run through and the quarter Q REV% compares, as `fn RV` ends; shorter forms
- * keep the rates without their times, then the period alone after them, then
- * the rates alone.
+ * The footer's word on the figures, longest first: the rates MCAP was converted at with their times,
+ * the statement period the trailing figures run through and the quarter Q REV% compares, as `fn RV` ends; shorter forms keep the rates without their times, then the period alone after them, then the rates alone.
  */
 function basisFooterSegment(conversions: Parameters<typeof conversionNote>[1], baseCurrency: string, basis: readonly string[], through: string | null): PaneFooterSegment | null {
   const column = `MCAP ${baseCurrency}`;

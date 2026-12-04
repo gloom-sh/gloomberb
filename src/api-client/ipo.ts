@@ -1,7 +1,4 @@
-/**
- * The worldwide IPO calendar: deals merged from each venue's own listings,
- * as `GET /cloud/ipo/calendar` serves them. Public, so it works signed out.
- */
+/** The worldwide IPO calendar: deals merged from each venue's own listings, as `GET /cloud/ipo/calendar` serves them. */
 
 /** Where a deal is in its life. A deal moves forward, except to postponed or withdrawn. */
 export type IpoStatus = "filed" | "upcoming" | "priced" | "listed" | "postponed" | "withdrawn";
@@ -13,10 +10,7 @@ type IpoDateKind = "expected" | "confirmed" | "actual";
 
 export type IpoRegion = "us" | "apac" | "europe" | "other";
 
-/**
- * ISO 10383 MIC of a listing venue, such as `XNAS`, `XHKG` or `XTKS`. The
- * server adds venues over time, so any code may arrive.
- */
+/** ISO 10383 MIC of a listing venue, such as `XNAS`, `XHKG` or `XTKS`. */
 type IpoMic = string;
 
 interface IpoFirstDay {
@@ -29,10 +23,8 @@ interface IpoFirstDay {
 }
 
 /**
- * When a US IPO's lock-up is estimated to end: the final prospectus's date
- * plus the period it states, or the first session plus the usual 180 days
- * until the prospectus is read. An estimate: underwriters can release
- * shares early, and some holders agree to other periods.
+ * When a US IPO's lock-up is estimated to end: the final prospectus's date plus the period it states,
+ * or the first session plus the usual 180 days until the prospectus is read.
  */
 export interface IpoLockup {
   /** YYYY-MM-DD. */
@@ -105,11 +97,7 @@ export interface IpoCalendarPayload {
   sources: IpoSourceHealth[];
 }
 
-/**
- * Narrows or moves the window. Without any, the server sends its default:
- * a year back (90 days on a server before that) to 180 days ahead, filed
- * and withdrawn deals left out.
- */
+/** Narrows or moves the window. */
 export interface IpoCalendarParams {
   region?: IpoRegion;
   /** One stage, or several (sent comma-separated). */

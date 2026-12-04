@@ -4,9 +4,8 @@ import { readScheduledRule, scheduledAlertStatus, scheduledToday } from "./sched
 import { checkedOnlyWithPro } from "./pro-rules";
 
 /**
- * Earnings, macro and calendar event rules name the event day they wait for,
- * a release with its print time in UTC and on the reader's clock when they
- * set a zone (`2026-11-06 13:30 UTC, 08:30 New York`); the rest name what they follow.
+ * Earnings, macro and calendar event rules name the event day they wait for, a release with its print
+ * time in UTC and on the reader's clock when they set a zone (`2026-11-06 13:30 UTC, 08:30 New York`); the rest name what they follow.
  */
 export function ruleTarget(rule: EventAlertRule, zone: string | null = null): string {
   const target = eventAlertTarget(rule);
@@ -24,9 +23,8 @@ export function eventWhen(rule: Pick<EventAlertRule, "eventDate" | "eventTime">,
 }
 
 /**
- * Whether a rule is checked only for a signed-in account: Gloom Cloud checks every event rule but an IV level
- * and an earnings, CPI, FOMC or calendar date, which the app reads itself, signed in or not, and the app reads
- * catalysts only with a session. Signed out, such a rule never goes off.
+ * Whether a rule is checked only for a signed-in account: Gloom Cloud checks every event rule but an
+ * IV level and an earnings, CPI, FOMC or calendar date, which the app reads itself, signed in or not, and the app reads catalysts only with a session.
  */
 export function checkedWhenSignedIn(rule: EventAlertRule): boolean {
   return rule.kind !== "iv_level" && !readScheduledRule(rule);

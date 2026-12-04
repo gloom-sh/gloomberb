@@ -89,11 +89,7 @@ let pollGeneration = 0;
 let pollTimer: ReturnType<typeof setTimeout> | null = null;
 let alertStream: AlertQuoteStream | null = null;
 
-/**
- * Streamed checks judge every tick in memory; the last-checked fields they
- * leave behind are written at most this often, or at once when an alert
- * triggers or first gets a baseline.
- */
+/** Streamed checks judge every tick in memory. */
 const STREAM_PERSIST_MS = 60_000;
 
 export const alertsPlugin: GloomPlugin = {

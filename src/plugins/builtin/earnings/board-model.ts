@@ -49,11 +49,7 @@ export interface BoardReport extends FilingEpsDetails {
   owned: Ownership | null;
   /** ISO currency of the EPS and sales figures; null when the report has none. The market cap is always dollars. */
   currency?: string | null;
-  /**
-   * A listing abroad's lines on its markets, the one shown first; on a US line
-   * the board shows instead of its listing abroad (BABA, the day 9988:HKEX
-   * reports too), that listing's. Absent for other US listings.
-   */
+  /** A listing abroad's lines on its markets, the one shown first. */
   listings?: readonly string[];
 }
 

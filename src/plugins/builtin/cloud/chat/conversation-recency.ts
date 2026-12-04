@@ -13,13 +13,8 @@ function timeOf(value: string | null | undefined): number {
 }
 
 /**
- * When a conversation last had activity, in ms, or {@link NO_ACTIVITY}: the
- * newest of what the server reported for it and the newest message this device
- * holds, sent or received. The server's value is what dates a DM whose
- * messages are not loaded yet. A DM or group with no message time known, whether
- * the server says it is empty (null) or reports nothing (the field is absent),
- * counts from when it was started, since starting one is activity: a new DM
- * sorts above older ones. Other channels with nothing known have none.
+ * When a conversation last had activity, in ms, or {@link NO_ACTIVITY}: the newest of what the server
+ * reported for it and the newest message this device holds, sent or received.
  */
 export function conversationActivityAt(
   channel: ChatChannel,
@@ -38,10 +33,7 @@ export function compareConversationActivity(left: number, right: number): number
   return Number(rightKnown) - Number(leftKnown);
 }
 
-/**
- * The items newest first. Items with the same or no known activity keep the
- * order they came in.
- */
+/** The items newest first. */
 export function sortByConversationActivity<T>(items: readonly T[], activityOf: (item: T) => number): T[] {
   return items
     .map((item, index) => ({ item, index, at: activityOf(item) }))

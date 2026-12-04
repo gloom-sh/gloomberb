@@ -1,11 +1,6 @@
 import type { CommandDef, GloomPlugin, PluginConfigField, WizardStep } from "../../types/plugin";
 
-/**
- * A plugin that declares `configSchema` gets one command bar entry that writes
- * the values into its config state. The marketplace opens the same command
- * from its `s` key, so there is exactly one setup form per plugin, built by
- * the host, with the field types the command bar already renders.
- */
+/** A plugin that declares `configSchema` gets one command bar entry that writes the values into its config state. */
 
 export function pluginSetupCommandId(pluginId: string): string {
   return `${pluginId}:setup`;

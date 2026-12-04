@@ -38,11 +38,7 @@ import { projectCompositeValue, resolveAdjacentCompositeCursorDate, unprojectCom
 import type { CompositeChartProps, CompositeChartScene } from "./types";
 import type { CompositeCursorSource } from "./cursor-source";
 
-/**
- * A tool placed from the keyboard: Enter anchors it at the cursor, the arrows
- * move its end and Enter finishes it. Held in data, so a pan, a zoom or a new
- * bar leaves it on the observations it was placed on.
- */
+/** A tool placed from the keyboard: Enter anchors it at the cursor, the arrows move its end and Enter finishes it. */
 interface KeyboardToolPlacement {
   kind: ChartToolKind;
   panelId: string;

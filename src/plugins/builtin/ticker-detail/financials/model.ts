@@ -137,19 +137,7 @@ const FINANCIAL_LABEL_WHOLE_FLUSH_W = 18;
 /** The narrowest metric column a second period is worth on a phone: the longest names lose a letter or two to an ellipsis. */
 const FINANCIAL_LABEL_PAIR_W = 14;
 
-/**
- * The metric column's width in a table `width` cells wide with `periods`
- * period columns `periodWidth` wide. It gives the room to whole periods, not
- * to part of one: as many as fit beside names still read in full, then the
- * names take what is left, up to 28. `flush` is the desktop and the web,
- * where a name starts at the column's edge and so needs fewer cells; there a
- * phone, which would show one period that way, lets its longest names lose a
- * letter for a second, since a figure says little without the one it grew
- * from. Narrower still, the column shrinks to 12 before it takes every value
- * off screen, as a 36-column Financials pane once showed nothing but metric
- * names and "more →". The other 5 cells are the pane's padding, the table's
- * and the scrollbar; each period takes one more, the gap before it.
- */
+/** The metric column's width in a table `width` cells wide with `periods` period columns `periodWidth` wide. */
 export function financialLabelWidth(width: number, periodWidth = FINANCIAL_COL_W, periods = 1, flush = false): number {
   const room = width - 5;
   const pitch = periodWidth + 1;
@@ -168,11 +156,8 @@ const FINANCIAL_GROWTH_W = 7;
 const FINANCIAL_HEADER_RESERVE_W = 2;
 
 /**
- * A period column as wide as the widest value it shows and the growth after
- * it, or its header with the cells the table keeps after one, or the day it
- * ends (`ends`, the table's first row), whichever is widest. A fixed 18 left a
- * short value further from its own column's edge than from its growth, so
- * each pair read tight and the next period far off, and fewer periods fit.
+ * A period column as wide as the widest value it shows and the growth after it, or its header with the
+ * cells the table keeps after one, or the day it ends (`ends`, the table's first row), whichever is widest.
  */
 export function financialPeriodWidth(values: Iterable<string>, headers: Iterable<string>, ends: Iterable<string> = []): number {
   let value = 0;
@@ -186,19 +171,16 @@ export function financialPeriodWidth(values: Iterable<string>, headers: Iterable
 }
 
 /**
- * A period's header, or the day it ends, centred in the cells a column
- * `periodWidth` wide has for its header: the column less the two the table
- * keeps after a label. The header and the day under it share those cells, so
- * one sits centred over the other.
+ * A period's header, or the day it ends, centred in the cells a column `periodWidth` wide has for its
+ * header: the column less the two the table keeps after a label.
  */
 export function financialPeriodHeaderLabel(text: string, periodWidth: number): string {
   return padTo(text, Math.max(displayWidth(text), periodWidth - FINANCIAL_HEADER_RESERVE_W), "center");
 }
 
 /**
- * A line's growth from one period to the next: N/M off a zero or negative base (a loss
- * narrowing, or turning into a profit, is no percentage of the loss). An outflow, kept as a
- * negative number, grows as the money that went out does.
+ * A line's growth from one period to the next: N/M off a zero or negative base (a loss narrowing, or
+ * turning into a profit, is no percentage of the loss).
  */
 function computeGrowth(current: number | undefined, previous: number | undefined, outflow = false): Rate | undefined {
   return outflow ? outflowGrowthRate(current, previous) : growthRate(current, previous);
@@ -244,11 +226,7 @@ const SHARE_COUNT_FIELDS = new Set<keyof FinancialStatement>([
 
 const PER_SHARE_EARNINGS_FIELDS = new Set<keyof FinancialStatement>(["eps", "basicEps"]);
 
-/**
- * Currency changes affect monetary comparisons, not counts of reported
- * shares. Counts and EPS compare only on one share basis: receipts against
- * ordinary shares would read as a split.
- */
+/** Currency changes affect monetary comparisons, not counts of reported shares. */
 function canCompareFinancialRow(
   row: FinancialTableRow,
   current: FinancialStatement,
@@ -273,10 +251,8 @@ function filledLine(statement: FinancialStatement, key: keyof FinancialStatement
 }
 
 /**
- * A filled year's line compared with the source's a year earlier: the lines
- * Gloom Cloud found on the source's basis (`comparable`), or, from a server
- * that does not say, every line of a year a year apart, so a filled year
- * always has its year-on-year change.
+ * A filled year's line compared with the source's a year earlier: the lines Gloom Cloud found on the
+ * source's basis (`comparable`), or, from a server that does not say, every line of a year a year apart, so a filled year always has its year-on-year change.
  */
 function comparableLine(current: FinancialStatement, previous: FinancialStatement, key: keyof FinancialStatement): boolean {
   const fill = current.filledFrom;
@@ -514,9 +490,8 @@ export function receiptShareCountLabel(row: Pick<FinancialTableModelRow, "key" |
 const DIVISOR_WORDS: Readonly<Record<number, string>> = { 1e3: "k", 1e6: "mn", 1e9: "bn", 1e12: "tn" };
 
 /**
- * A cell's figure as a rendered-view report's CSV reads it: the number the cell draws, in the unit it draws it in
- * (2137.1 in `CNY bn`, 10.96 in `%`, 6.75 in `CNY per share`, 19.9 in `bn shares`), so a column of figures is
- * numbers, not `2,137.1 +13%`. Null for a cell that draws no figure (`N/M`, a dash).
+ * A cell's figure as a rendered-view report's CSV reads it: the number the cell draws, in the unit it
+ * draws it in (2137.1 in `CNY bn`, 10.96 in `%`, 6.75 in `CNY per share`, 19.9 in `bn shares`), so a column of figures is numbers, not `2,137.1 +13%`.
  */
 export function financialReportFigure(
   row: FinancialTableRow,
@@ -606,11 +581,8 @@ function repeatsLine(
 }
 
 /**
- * Companies without minority interests or discontinued operations report the
- * net income headline again on several lines, and statements repeat one
- * amount under several names (D&A and Depreciation, Buybacks and Stock
- * Payments). A line that equals its group's headline, or a line kept above
- * it, in every shown period where it is reported adds nothing.
+ * Companies without minority interests or discontinued operations report the net income headline again
+ * on several lines, and statements repeat one amount under several names (D&A and Depreciation, Buybacks and Stock Payments).
  */
 function distinctChildren(
   group: FinancialGroupDef,

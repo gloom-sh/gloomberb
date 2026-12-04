@@ -2,13 +2,7 @@ import { markdownPlainText } from "../utils/markdown";
 import { isRecord } from "../utils/guards";
 import { plainUntrustedLine } from "../utils/untrusted-text";
 
-/**
- * What a shared pane was on when it was shared: the story it had open, the
- * result it had picked, the ticker it shows. It goes with the share, beside
- * the pane's settings, so a chat card, a link preview in another app and the
- * chat's bots can say what the link is about without opening it. A pane on
- * nothing in particular shares none.
- */
+/** What a shared pane was on when it was shared: the story it had open, the result it had picked, the ticker it shows. */
 export interface ShareItem {
   /** The pane it opens, by name: a reader without that pane (a link preview, a bot) still says which. */
   pane: string;

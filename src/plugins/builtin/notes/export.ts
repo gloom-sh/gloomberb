@@ -35,10 +35,8 @@ function safeFileName(value: string): string {
 }
 
 /**
- * Writes every note as Markdown: ticker notes as `<SYMBOL>.md`, quick notes
- * under `quick/<title>.md`, one folder per owner when there are teams. The
- * disk store's own files are what they already are; the export is for the
- * cloud copies so nothing is locked in.
+ * Writes every note as Markdown: ticker notes as `<SYMBOL>.md`, quick notes under `quick/<title>.md`,
+ * one folder per owner when there are teams.
  */
 export async function exportNotesToDirectory(
   dir: string,

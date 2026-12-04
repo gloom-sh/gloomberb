@@ -1,8 +1,6 @@
 /**
- * A Gloom Cloud story's short id: the first eight characters of its id
- * (`6067684e` for `6067684e-2e13-41c5-a7cf-5052b3cefc07`), which `news`
- * prints on each row and the story pane opens (`fn news-story-pane 6067684e`).
- * Gloom Cloud opens the one story whose id starts with it.
+ * A Gloom Cloud story's short id: the first eight characters of its id (`6067684e` for
+ * `6067684e-2e13-41c5-a7cf-5052b3cefc07`), which `news` prints on each row and the story pane opens (`fn news-story-pane 6067684e`).
  */
 const SHORT_STORY_ID_LENGTH = 8;
 

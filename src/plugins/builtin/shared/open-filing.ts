@@ -14,10 +14,8 @@ export interface FilingLinkTarget {
   symbol?: string | null;
   accession?: string | null;
   /**
-   * Listings a filing may be under when no one listing is known to file it,
-   * tried in order: the SEC pane of the first whose list holds it shows it.
-   * A deal's filings are the target's (its proxy, the tender offer for it) or
-   * the acquirer's (its S-4, its own 8-K). Replaces `symbol`.
+   * Listings a filing may be under when no one listing is known to file it, tried in order: the SEC pane
+   * of the first whose list holds it shows it.
    */
   listings?: readonly (string | null | undefined)[];
 }
@@ -35,12 +33,8 @@ async function listingFiling(symbols: readonly string[], accession: string): Pro
 }
 
 /**
- * Opens a source link the way every pane opens one: an SEC filing (an EDGAR
- * Archives link, or a row's accession beside a sec.gov link) in the SEC pane
- * on that filing, under the listing given, as a filing chosen in the command
- * bar opens; any other page, a filing with no listing to show it under, or
- * any link when the SEC pane is turned off, in the browser. A filing the
- * pane's list turns out not to hold goes on to the browser.
+ * Opens a source link the way every pane opens one: an SEC filing (an EDGAR Archives link, or a row's
+ * accession beside a sec.gov link) in the SEC pane on that filing, under the listing given, as a filing chosen in the command bar opens; any other page, a filing with no listing to show it under, or any link when the SEC pane is turned off, in the browser.
  */
 export function useOpenFilingLink(): (url: string, target?: FilingLinkTarget) => void {
   const host = useRendererHost();

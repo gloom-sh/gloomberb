@@ -21,13 +21,7 @@ export function sanitizeUnknown(value: unknown): unknown {
   return output;
 }
 
-/**
- * Puts back what `sanitizeUnknown` keeps off the wire. A pulled config never
- * carries a token, password, key or local path, so taking it as-is deleted
- * them on this device: any plugin setting changed elsewhere (an alert, a
- * price level) wiped every plugin's saved credentials, and the user had to
- * paste them again. Those values belong to this device, so they always win.
- */
+/** Puts back what `sanitizeUnknown` keeps off the wire. */
 function withLocalSensitiveValues(
   pulled: Record<string, unknown>,
   local: Record<string, unknown>,
@@ -67,9 +61,7 @@ export function sanitizePortfolio(portfolio: Portfolio): Portfolio {
     ...(portfolio.fixedCurrency ? { fixedCurrency: true } : {}),
     brokerId: portfolio.brokerId,
     lastSyncedAt: portfolio.lastSyncedAt,
-    // Cash and targets are the user's own entries: a pulled portfolio without
-    // them would erase them on this device. `cash` is the first balance, as an
-    // older build reads it, and `otherCash` the other currencies'.
+    // Cash and targets are the user's own entries: a pulled portfolio without them would erase them on this device.
     ...(cash ? { cash } : {}),
     ...(otherCash.length > 0 ? { otherCash } : {}),
     ...(portfolio.targetWeights ? { targetWeights: { ...portfolio.targetWeights } } : {}),
@@ -83,38 +75,24 @@ export function sanitizePortfolio(portfolio: Portfolio): Portfolio {
 }
 
 /**
- * Set on every payload this build pushes with portfolios: they carry their
- * cash in other currencies (`otherCash`), so one without it holds cash in one
- * currency at most. An older build strips `otherCash` from every push, and
- * its portfolios taken as they came would erase those balances here and then
- * everywhere this device pushes to.
+ * Set on every payload this build pushes with portfolios: they carry their cash in other currencies
+ * (`otherCash`), so one without it holds cash in one currency at most.
  */
 export const PORTFOLIOS_CARRY_OTHER_CASH = "portfoliosCarryOtherCash";
 
 /**
- * Pulled portfolios, each one an older build pushed (no
- * `PORTFOLIOS_CARRY_OTHER_CASH`) keeping the other currencies' cash it holds
- * here (`withKeptOtherCash`); a build that sends them is taken as it came, so
- * a balance cleared there is cleared here.
+ * Pulled portfolios, each one an older build pushed (no `PORTFOLIOS_CARRY_OTHER_CASH`) keeping the
+ * other currencies' cash it holds here (`withKeptOtherCash`); a build that sends them is taken as it came, so a balance cleared there is cleared here.
  */
 export function withLocalOtherCash(pulled: unknown[], local: readonly Portfolio[], carriesOtherCash: boolean): Portfolio[] {
   if (carriesOtherCash) return pulled as Portfolio[];
   return pulled.map((entry) => withKeptOtherCash(entry, isRecord(entry) ? local.find((portfolio) => portfolio.id === entry.id) : null) as Portfolio);
 }
 
-/**
- * Set on every payload this build pushes with watchlists: its lists carry their
- * groups, so one without `groups` has none. An older build's lists never carry
- * them, and taken as they came they would erase the groups here and then
- * everywhere this device pushes to.
- */
+/** Set on every payload this build pushes with watchlists: its lists carry their groups, so one without `groups` has none. */
 export const WATCHLISTS_CARRY_GROUPS = "watchlistsCarryGroups";
 
-/**
- * Pulled watchlists, each list an older build pushed (no `WATCHLISTS_CARRY_GROUPS`)
- * keeping the groups it has here; a build that sends groups is taken as it
- * came, so a group removed there is removed here.
- */
+/** Pulled watchlists, each list an older build pushed (no `WATCHLISTS_CARRY_GROUPS`) keeping the groups it has here. */
 export function withLocalWatchlistGroups(pulled: unknown[], local: readonly Watchlist[], carriesGroups: boolean): Watchlist[] {
   if (carriesGroups) return pulled as Watchlist[];
   return pulled.map((entry) => {
@@ -125,9 +103,7 @@ export function withLocalWatchlistGroups(pulled: unknown[], local: readonly Watc
 }
 
 export function sanitizeWatchlist(watchlist: Watchlist): Watchlist {
-  // The user's own sections: a pulled list without them would erase them on this device. A list
-  // without groups goes as before. They are an array, never keyed by a name or symbol, which
-  // `sanitizeUnknown` would drop for reading like a secret (a Private group, the PATH ticker).
+  // The user's own sections: a pulled list without them would erase them on this device.
   const groups = normalizeWatchlistGroups(watchlist.groups);
   return {
     id: watchlist.id,

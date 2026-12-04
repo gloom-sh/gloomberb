@@ -90,13 +90,7 @@ export function cleanTickerInput(value: string): string {
   return value.trim().replace(/^\$/, "").toUpperCase();
 }
 
-/**
- * Whether a function's argument names the ticker its pane shows. Its report
- * says first: AUCT's `10Y` and IPO's `pending` are free text its own resolver
- * reads, never a symbol to look up. Without a report, a rendered pane whose
- * argument is an id it opens (the story pane's story id) says so, then the
- * shortcut.
- */
+/** Whether a function's argument names the ticker its pane shows. */
 export function argumentNamesTicker(
   template: Pick<PaneTemplateDef, "shortcut"> | undefined,
   headless: Pick<HeadlessPaneDefinition, "argument"> | undefined,
@@ -126,10 +120,7 @@ export type OptionValueWords = (key: string) => number;
 /** Words in the last value of a list (`TRY -20, EUR 5` ends with two); a decimal comma (`TRY -2,5`) separates nothing. */
 const lastValueWords = (value: string) => value.split(/(?<!\d),|,(?!\d)/).at(-1)!.trim().split(/\s+/).filter(Boolean).length;
 
-/**
- * What only `shot` draws: the capture's height, theme, text scale, watermark
- * and status line. `--width` is not one: on `fn` it is the CLI's table width.
- */
+/** What only `shot` draws: the capture's height, theme, text scale, watermark and status line. */
 const SHOT_ONLY_KEYS = new Set(["height", "theme", "scale", "watermark"]);
 
 export function parsePaneFunctionArgs(

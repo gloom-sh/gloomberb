@@ -120,12 +120,7 @@ function descendsFrom(candidate: object, ancestor: object): boolean {
   return false;
 }
 
-/**
- * The pane state a config carries for its active layout, ready to merge over
- * the live map. A saved entry that is a copy of the live entry (the usual case
- * when a caller spreads the current config to change one field) yields the
- * live object itself, so the merge does not hand every pane a new identity.
- */
+/** The pane state a config carries for its active layout, ready to merge over the live map. */
 export function restoreSavedPaneState(
   config: AppConfig,
   livePaneState: Record<string, PaneRuntimeState>,
@@ -151,8 +146,6 @@ function shallowEqualRecords(left: Record<string, unknown>, right: Record<string
 }
 
 // Reconciling runs on every pane-state update for every pane in the layout.
-// A pane whose state object and defaults are unchanged gets the object it
-// got last time, so the clone behind it is paid once per state change.
 const reconciledPaneStates = new WeakMap<object, { defaults: PaneRuntimeState; result: PaneRuntimeState }>();
 const EMPTY_PANE_STATE: PaneRuntimeState = {};
 
@@ -229,10 +222,7 @@ function getPaneState(state: Pick<AppState, "paneState">, paneId: string): PaneR
   return state.paneState[paneId] ?? {};
 }
 
-/**
- * Any pane that publishes `cursorSymbol` in its pane state is a ticker source; every other pane
- * resolves through its binding, so follow chains keep working across source types.
- */
+/** Any pane that publishes `cursorSymbol` in its pane state is a ticker source. */
 export function resolveTickerForPane(state: AppState, paneId: string, seen = new Set<string>()): string | null {
   if (seen.has(paneId)) return null;
   seen.add(paneId);
@@ -308,10 +298,7 @@ function sameRecentCommandEntry(left: RecentCommand, right: RecentCommand | unde
     && left.arg === right.arg;
 }
 
-/**
- * Newest first. The same id with the same argument is promoted instead of
- * duplicated, so two tickers opened in one pane both stay in the ring.
- */
+/** Newest first. */
 export function nextRecentCommands(
   current: readonly RecentCommand[],
   entry: RecentCommand | null,
@@ -352,10 +339,8 @@ export function cloneSavedLayout(entry: SavedLayout): SavedLayout {
 }
 
 /**
- * The active layout as its tab saves it, without the transient windows open
- * over it (the Layouts browser, withoutTransientPanes): creating a layout
- * from LAY saved the LAY window into the one it left, which then reopened
- * with it on top.
+ * The active layout as its tab saves it, without the transient windows open over it (the Layouts
+ * browser, withoutTransientPanes): creating a layout from LAY saved the LAY window into the one it left, which then reopened with it on top.
  */
 function buildSavedLayoutSnapshot(
   entry: SavedLayout | undefined,
@@ -375,11 +360,7 @@ function buildSavedLayoutSnapshot(
 
 const SAVED_LAYOUT_MIRROR_KEYS = new Set<keyof SavedLayout>(["paneState", "focusedPaneId"]);
 
-/**
- * True when two saved-layout lists differ only in what the active layout
- * mirrors from live state (pane state, focus). Structural edits, renames, or
- * reordering make this false.
- */
+/** True when two saved-layout lists differ only in what the active layout mirrors from live state (pane state, focus). */
 export function savedLayoutsDifferOnlyInMirror(
   previous: readonly SavedLayout[],
   next: readonly SavedLayout[],
@@ -524,12 +505,8 @@ export function moveHistoryIndex(
 }
 
 /**
- * The undo history once a research pane opened ahead of its ticker's lookup
- * settles, `current` being the layout it settled into. One that found its
- * listing has its binding and title in every step that holds it. One whose
- * open came to nothing leaves no step: the history goes back to what it was
- * before the open, redo steps included, or, when steps were taken since, those
- * steps lose it and any that then repeats the step nearer the current layout goes.
+ * The undo history once a research pane opened ahead of its ticker's lookup settles, `current` being
+ * the layout it settled into.
  */
 export function settleOpeningPaneHistory(
   entry: LayoutHistoryEntry,

@@ -12,10 +12,8 @@ import { formatSourceCommand, type ASKGAnswerSource } from "./sources";
 import { describeToolRow, type ToolDisplayContext } from "./tool-display";
 
 /**
- * What one source's chip says: the function, ticker and options that show it
- * and the pane that is, with its number in the chip's square, the square its
- * citations in the answer are drawn as. A read no pane shows, or a number no
- * read carries, says so.
+ * What one source's chip says: the function, ticker and options that show it and the pane that is,
+ * with its number in the chip's square, the square its citations in the answer are drawn as.
  */
 function answerSourceChip(
   source: ASKGAnswerSource,

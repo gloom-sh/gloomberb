@@ -1,8 +1,6 @@
 /**
- * The email/password attempt behind every sign-in form (the cloud auth form
- * and onboarding's account step), without any UI: validation before the
- * network call, one attempt at a time, and a late answer from an abandoned
- * attempt ignored. Each form keeps its own fields, layout and keys.
+ * The email/password attempt behind every sign-in form (the cloud auth form and onboarding's account
+ * step), without any UI: validation before the network call, one attempt at a time, and a late answer from an abandoned attempt ignored.
  */
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { AuthUser } from "../api-client";
@@ -24,11 +22,7 @@ export interface EmailAuthAttemptOptions {
   mode: AccountMode;
   email: string;
   password: string;
-  /**
-   * Sign-up retries an email that already has an account as a login with the
-   * same password before the user sees anything. Without it the duplicate
-   * shows as a `switch-to-login` error that Enter follows.
-   */
+  /** Sign-up retries an email that already has an account as a login with the same password before the user sees anything. */
   loginOnDuplicateEmail?: boolean;
   /** Gives a field the keyboard: one that failed validation, or the password after the email. */
   onFocusField: (field: EmailAuthField) => void;

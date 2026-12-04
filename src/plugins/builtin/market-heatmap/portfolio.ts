@@ -15,22 +15,14 @@ import { collectionKindNote } from "../shared/collection-options";
 
 export const PORTFOLIO_HEATMAP_TAB = "portfolio";
 
-/**
- * How a market board's tile area follows size. The day's move, the default on
- * the market boards, makes the movers the big tiles whatever their company's
- * size; the square root of market cap gives mid-size names room next to the
- * largest. Groups still sum their tiles, so a sector's block stays the sum of
- * its names' weights. Portfolio holdings always take their position value as
- * it is.
- */
+/** How a market board's tile area follows size. */
 export type HeatmapSizeBy = "day-move" | "market-cap" | "sqrt-market-cap";
 
 const SIZE_BY_VALUES: readonly HeatmapSizeBy[] = ["day-move", "market-cap", "sqrt-market-cap"];
 
 /**
- * What a pane that never chose sizes by: the day's move on the market boards,
- * and the square root of market cap on a watchlist, which keeps the sizing it
- * had.
+ * What a pane that never chose sizes by: the day's move on the market boards, and the square root of
+ * market cap on a watchlist, which keeps the sizing it had.
  */
 function defaultHeatmapSizeBy(universe: unknown): HeatmapSizeBy {
   return heatmapTabId(typeof universe === "string" ? universe : null) === PORTFOLIO_HEATMAP_TAB
@@ -44,28 +36,18 @@ export function heatmapSizeBy(value: unknown, universe?: unknown): HeatmapSizeBy
 }
 
 /**
- * A move smaller than this, in percentage points, or none at all, takes the
- * smallest tile: a flat name stays on the map and the layout never has a
- * zero-area tile to place.
+ * A move smaller than this, in percentage points, or none at all, takes the smallest tile: a flat name
+ * stays on the map and the layout never has a zero-area tile to place.
  */
 const DAY_MOVE_FLOOR_PERCENT = 0.25;
 
-/**
- * The weight of a name sized by its day move: the square root of the move's
- * size, up or down alike, with the floor above. The root keeps a few outsized
- * movers from taking the board: a +10% name gets about three times the area of
- * a +1% one, not ten.
- */
+/** The weight of a name sized by its day move: the square root of the move's size, up or down alike, with the floor above. */
 function dayMoveWeight(move: number | null | undefined): number {
   const size = typeof move === "number" && Number.isFinite(move) ? Math.abs(move) : 0;
   return Math.sqrt(Math.max(size, DAY_MOVE_FLOOR_PERCENT));
 }
 
-/**
- * A name's tile weight. `marketCap` is the size the snapshot carries (a fund's
- * net assets), `move` the move its tile is coloured by, or null when it has
- * none: the day's move ignores the first and market cap the second.
- */
+/** A name's tile weight. */
 export function heatmapSizeWeight(
   sizeBy: HeatmapSizeBy,
   { marketCap, move }: { marketCap: number; move: number | null | undefined },
@@ -104,9 +86,8 @@ export function heatmapTabId(value: string | null | undefined): HeatmapTabId {
 export const HEATMAP_COLLECTION_KIND_STATE_KEY = "collectionKind";
 
 /**
- * Whether Size by changes the board: the market boards and a watchlist, never
- * a portfolio, whose holdings are always sized by position value. Until the
- * pane has said which list its tab shows, the control stays away.
+ * Whether Size by changes the board: the market boards and a watchlist, never a portfolio, whose
+ * holdings are always sized by position value.
  */
 export function heatmapSizeByApplies(universe: unknown, collectionKind: unknown): boolean {
   return heatmapTabId(typeof universe === "string" ? universe : null) !== PORTFOLIO_HEATMAP_TAB
@@ -117,11 +98,7 @@ export function isRemoteHeatmapUniverse(value: HeatmapTabId): value is MarketHea
   return value !== PORTFOLIO_HEATMAP_TAB;
 }
 
-/**
- * A linked heatmap changes tab only after the portfolio pane moves from one
- * list to another. The first id, including one that arrives after mount, is
- * the list already selected.
- */
+/** A linked heatmap changes tab only after the portfolio pane moves from one list to another. */
 export function heatmapFollowsCollection(
   linked: boolean,
   previous: string | null,
@@ -178,9 +155,8 @@ export function heatmapShownCollectionId(
 }
 
 /**
- * Whether the portfolio pane the heatmap follows switched to another list: the same pane, showing a list other than
- * before. That is the latest choice of list, so it takes over from one picked in the heatmap's menu; moving focus to
- * another portfolio pane chooses nothing and leaves the pick.
+ * Whether the portfolio pane the heatmap follows switched to another list: the same pane, showing a
+ * list other than before.
  */
 export function heatmapSourceSwitchedList(
   previous: { instanceId: string | null; collectionId: string | null } | null,

@@ -38,9 +38,8 @@ export interface FormulaTerms {
   factors: Array<{ index: number; power: 1 | -1 }>;
   divisor: number;
   /**
-   * The leg (its input's place) whose delivery month every other leg is priced
-   * in, all rolling together on its roll day: CL=F in the 3-2-1 crack. Null
-   * for a formula of its legs as served.
+   * The leg (its input's place) whose delivery month every other leg is priced in, all rolling together
+   * on its roll day: CL=F in the 3-2-1 crack.
    */
   leader: number | null;
   /** For a leg priced in its leader's month, the input holding its next listed month (RB2 beside RB=F), by the leg's input. */
@@ -381,12 +380,7 @@ export function formulaRollNote(series: Pick<ResolvedSeries, "points" | "formula
   return `legs in ${series.formulaLeader}'s delivery month, rolling with it: ${earlier > 0 ? `${earlier} earlier, then ` : ""}${listed.join("; ")} (marked roll)`;
 }
 
-/**
- * A formula's one series: its legs weighed, summed and scaled on every date
- * of any leg. A formula of futures carries each point's leg contracts and
- * prices, its roll and whether a leg's session is still forming; one with a
- * leader (a catalog crack) prices every leg in the leader's delivery month.
- */
+/** A formula's one series: its legs weighed, summed and scaled on every date of any leg. */
 export function resolveFormula(
   spec: ChartStudySpec,
   inputs: readonly (ResolvedSeries | undefined)[],

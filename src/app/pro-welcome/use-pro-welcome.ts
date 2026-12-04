@@ -16,9 +16,8 @@ import {
 } from "./model";
 
 /**
- * Whether the row was dismissed lives in the app's local state store (SQLite
- * in the terminal and the desktop app, browser storage on the web), for this
- * machine, never in config.json, cloud sync or anything sent anywhere.
+ * Whether the row was dismissed lives in the app's local state store (SQLite in the terminal and the
+ * desktop app, browser storage on the web), for this machine, never in config.json, cloud sync or anything sent anywhere.
  */
 const STATE_OWNER = "core.pro-welcome";
 const DISMISSED_KEY = "dismissed";
@@ -52,11 +51,7 @@ function readDismissed(pluginState: Pick<AppPluginStateStorePort, "get">): boole
   }
 }
 
-/**
- * The first-weeks Pro row's session (see `./model.ts` for who sees it and
- * what it names). The account's plan is asked for once a session, and only
- * for an account on a trial or paying for Pro that has not dismissed the row.
- */
+/** The first-weeks Pro row's session (see `./model.ts` for who sees it and what it names). */
 export function useProWelcome({
   active,
   pluginState,

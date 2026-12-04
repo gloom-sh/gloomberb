@@ -3,21 +3,8 @@ import type { KeyEventLike } from "./input";
 type RepeatKey = Pick<KeyEventLike, "name" | "key" | "ctrl" | "meta" | "super" | "shift" | "alt" | "targetEditable">;
 
 /**
- * Holding a key makes the platform send it again about thirty times a second
- * (`repeat` on a DOM key event, the repeat event type of the kitty keyboard
- * protocol). Most of what a key does should happen once per press, so the
- * shortcut registry drops a repeat before any handler sees it unless the key
- * is meant to repeat.
- *
- * Only keys that run a command are held to that: a command chord (Ctrl, Cmd or
- * Super with a key), Escape, a function key and the menu key. Letters,
- * digits, Enter, Space and the other plain keys pass untouched, because a pane
- * binds them for typing, stepping and zooming (j and k, + and -, [ and ]) and
- * nothing here can tell those from a one-shot. The core actions bound to a
- * plain key (help, refresh, the pane menu) fire once through the cooldown on
- * their own handlers instead.
- *
- * A command key repeats when it is on the allow-list below.
+ * Holding a key makes the platform send it again about thirty times a second (`repeat` on a DOM key
+ * event, the repeat event type of the kitty keyboard protocol).
  */
 
 /** Move, scroll, select and delete, with any modifier: Ctrl+Left, Cmd+Backspace, Shift+Down. */
@@ -62,10 +49,8 @@ export function mayRepeat(event: RepeatKey): boolean {
 }
 
 /**
- * Plain keys a pane's footer hint keeps repeating: moving, paging, stepping and
- * zooming (`[` `]` `<` `>` `+` `-` `=`, and the vim letters). Any other hint key
- * (an add, an export, a pause on Space) runs once per press: the footer drops
- * its repeats, so a held key never opens a dialog or writes a file again.
+ * Plain keys a pane's footer hint keeps repeating: moving, paging, stepping and zooming (`[` `]` `<`
+ * `>` `+` `-` `=`, and the vim letters).
  */
 const REPEATING_HINT_KEYS: ReadonlySet<string> = new Set([
   ...REPEATING_KEY_NAMES,

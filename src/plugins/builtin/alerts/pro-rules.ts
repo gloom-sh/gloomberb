@@ -6,9 +6,7 @@
 import { resolvePlanAccess, type PlanAccessUser } from "../../../api-client/plan-rules";
 import { proAlertFormNote, proAlertFree, proAlertSavedNote, proAlertsFree } from "../shared/options-pro-copy";
 
-/**
- * The rules checked only for an account with Pro. A free account saves them, and signing in alone does not change that.
- */
+/** The rules checked only for an account with Pro. */
 const PRO_RULE_NAMES: Readonly<Record<string, string>> = {
   options_flow: "options flow",
   iv_spike: "IV spike",
@@ -23,10 +21,7 @@ export function checkedOnlyWithPro(rule: { kind: string }): boolean {
   return Object.hasOwn(PRO_RULE_NAMES, rule.kind);
 }
 
-/**
- * Whether the account in hand gets its Pro rules checked: signed in with Pro. Signed in before the account has
- * loaded (`user` unknown), it is taken to, so a Pro start does not flash Needs Pro.
- */
+/** Whether the account in hand gets its Pro rules checked: signed in with Pro. */
 export function checksProRules(signedIn: boolean, user: PlanAccessUser | null | undefined): boolean {
   return signedIn && (user ? resolvePlanAccess(user).hasProAccess : true);
 }

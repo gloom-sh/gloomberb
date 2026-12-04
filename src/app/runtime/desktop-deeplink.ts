@@ -39,11 +39,8 @@ function notifySuccess(pluginRegistry: PluginRegistry, body: string): void {
 }
 
 /**
- * A link that changes something (creates an alert, adds a layout, starts a
- * conversation, runs a function on free text) waits for a click on a toast
- * that says what it asks: any web page can open a gloomberb:// link, and a
- * browser told to always allow them asks nothing more. Links that only show
- * something, a shared pane among them, run at once.
+ * A link that changes something (creates an alert, adds a layout, starts a conversation, runs a
+ * function on free text) waits for a click on a toast that says what it asks: any web page can open a gloomberb:// link, and a browser told to always allow them asks nothing more.
  */
 function askBeforeRunning(pluginRegistry: PluginRegistry, body: string, label: string, run: () => void): void {
   pluginRegistry.notify({
@@ -143,16 +140,7 @@ function handleOpenTicker(
   }
 }
 
-/**
- * A function link opens the pane its code names, as typing the code and its
- * argument in the command bar would. Only codes that open a pane run; a code
- * for a command (settings, sign out) is refused, so a link only adds a view.
- * An argument runs at once only when it says what to open on (a ticker, a
- * list of them, one of the values the function names), as a code in a chat
- * message does (function-arg.ts). Free text is what some functions act on as
- * they open (ASKG asks it), so a link with any other argument waits for a
- * click on a toast that shows the command.
- */
+/** A function link opens the pane its code names, as typing the code and its argument in the command bar would. */
 function handleOpenFunction(
   action: Extract<DesktopDeepLinkAction, { type: "open-function" }>,
   pluginRegistry: PluginRegistry,

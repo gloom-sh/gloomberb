@@ -67,10 +67,8 @@ export class CachedQuery<T> implements CachedQueryHandle<T> {
     /** Optional source-age/identity limit that also applies to stale fallback. */
     acceptResult?: (result: CachedValue<T>) => boolean;
     /**
-     * The value is a dataset dated by when it was read (a holder or filing
-     * list), not by an observation time of its own: a copy served without
-     * asking the source is stamped with when it was read, and a command notes
-     * it (data/saved-copies.ts `RETRIEVED_AT`).
+     * The value is a dataset dated by when it was read (a holder or filing list), not by an observation
+     * time of its own: a copy served without asking the source is stamped with when it was read, and a command notes it (data/saved-copies.ts `RETRIEVED_AT`).
      */
     datedByRetrieval?: boolean;
   }) {

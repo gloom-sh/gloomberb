@@ -29,11 +29,7 @@ function utcOffsetMinutesAt(timeZone: string, utcMs: number): number | null {
   }
 }
 
-/**
- * This machine's offset from UTC right now, the one thing chat sends about
- * where its user is (never the zone or a place). Null when the machine names
- * no zone, so nothing is reported rather than a guess.
- */
+/** This machine's offset from UTC right now, the one thing chat sends about where its user is (never the zone or a place). */
 export function localUtcOffsetMinutes(utcMs = Date.now(), timeZone: string | null = systemTimeZone()): number | null {
   return timeZone ? utcOffsetMinutesAt(timeZone, utcMs) : null;
 }

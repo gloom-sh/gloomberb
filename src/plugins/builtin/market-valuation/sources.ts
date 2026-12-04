@@ -4,9 +4,7 @@ import type { SeriesDef, ShillerField } from "./defs";
 import type { DatedObservation, DatedSeries } from "./series";
 import type { SeriesCacheInput } from "../shared/series-cache";
 
-/**
- * Every leg goes through the market backend so terminal and browser use the same data.
- */
+/** Every leg goes through the market backend so terminal and browser use the same data. */
 export interface ValuationSourceDeps {
   loadFred: (seriesId: string, limit: number) => Promise<DatedObservation[] | SeriesCacheInput>;
   loadMarketHistory: (

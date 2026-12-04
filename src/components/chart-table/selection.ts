@@ -12,12 +12,7 @@ export interface ChartTableSelectionOptions<T> {
   getDate: (row: T) => Date | null;
   /** The table's selected row, already resolved to a real row id. */
   selectedId: string | null;
-  /**
-   * The row the table shows selected before one is picked (its first). The
-   * keys step from it, but the chart's cursor rests off the line, so its legend
-   * reads the series' last value, the one the figures above it quote, until a
-   * row is picked: CDS's newest print can be days before its line's last level.
-   */
+  /** The row the table shows selected before one is picked (its first). */
   defaultId?: string | null;
   onSelect: (id: string) => void;
   /** The pane's focus: Left and Right step through time only while focused. */
@@ -51,11 +46,7 @@ function nearestDatedRow(rows: readonly DatedRow[], time: number): DatedRow | nu
   return best;
 }
 
-/**
- * From a row without a point, the nearest rows around it in the table that
- * have one, named by which way they lie in time. The table's own order stands
- * in for the missing date, read in the direction its dated rows run.
- */
+/** From a row without a point, the nearest rows around it in the table that have one, named by which way they lie in time. */
 function undatedNeighbours(
   rows: readonly (DatedRow | { id: string; time: null })[],
   index: number,
@@ -69,20 +60,7 @@ function undatedNeighbours(
   return ascending ? { earlier: before, later: after } : { earlier: after, later: before };
 }
 
-/**
- * One selection shared by the table and the chart above it. The table's
- * selected row is the chart's cursor; hovering the chart only previews, so the
- * pointer leaving never clears the selection; clicking the chart selects the
- * nearest row; Left and Right step to the previous and next row in time, the
- * direction the chart reads, whatever order the table is sorted in. From a
- * row with no point they step to the nearest row that has one.
- *
- * The tab's pinned crosshair is the chart's too: `p` pins it at the chart's
- * cursor and lifts it, and while it is pinned Left and Right move the pin a
- * bar and Esc lifts it, as on a focused chart. The selection follows the pin
- * to the newest row at or before it when it moves, so a row picked by hand
- * under the pin stays picked. A chart with no time axis shares no pin.
- */
+/** One selection shared by the table and the chart above it. */
 export function useChartTableSelection<T>({
   rows,
   getId,

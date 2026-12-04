@@ -11,10 +11,7 @@ import { MARKDOWN_HEADING_RE, markdownListItem, parseInlineMarkdown, type Markdo
 
 export interface MarkdownTextProps {
   text: string;
-  /**
-   * Columns the terminal wraps at, and the width tables are fitted to. The
-   * desktop and the web wrap text at the width of the box it sits in.
-   */
+  /** Columns the terminal wraps at, and the width tables are fitted to. */
   lineWidth?: number;
   /** Desktop and web: the space a blank line leaves between paragraphs, in CSS units; one line when unset. */
   paragraphGap?: string;
@@ -23,22 +20,13 @@ export interface MarkdownTextProps {
   catalog?: Record<string, InlineTickerCatalogEntry>;
   textColor?: string;
   openTicker?: (symbol: string) => void;
-  /**
-   * Reads `[label](href)` as a link: the label drawn underlined, and on the
-   * desktop and the web a click hands `href` here. Without it a link stays
-   * the text it was written as.
-   */
+  /** Reads `[label](href)` as a link: the label drawn underlined, and on the desktop and the web a click hands `href` here. */
   onOpenLink?: (href: string) => void;
-  /**
-   * With `onOpenLink`, only the links whose href this accepts are read as
-   * links (Ask Gloom's citations of its sources); every other one stays the
-   * text it was written as. Every link is read when unset.
-   */
+  /** With `onOpenLink`, only the links whose href this accepts are read as links (Ask Gloom's citations of its sources). */
   readsLink?: (href: string) => boolean;
   /**
-   * Links drawn as the lead square of a pane-link chip rather than as
-   * underlined text: Ask Gloom's numbered citations, each the square of the
-   * source chip it opens.
+   * Links drawn as the lead square of a pane-link chip rather than as underlined text: Ask Gloom's
+   * numbered citations, each the square of the source chip it opens.
    */
   linkChips?: boolean;
   /** Draws company logo icons inside inline ticker badges on desktop and web. */
@@ -309,11 +297,7 @@ function padLine(line: TableLine, width: number, align: TableAlign): TableLine {
   ];
 }
 
-/**
- * Natural widths when they fit. Otherwise the widest columns shrink first, so
- * a short label column keeps its width while long prose columns wrap. Returns
- * null when even the narrowest layout overflows.
- */
+/** Natural widths when they fit. */
 function tableColumnWidths(cells: StyledSegment[][][], lineWidth: number | undefined): number[] | null {
   const count = cells[0]?.length ?? 0;
   const natural = new Array<number>(count).fill(0);
@@ -371,11 +355,7 @@ function headerCell(text: string, links: LinkReading): StyledSegment[] {
   return parseInline(text, links).map((segment) => ({ ...segment, bold: true, color: colors.textDim }));
 }
 
-/**
- * Lays a table out as padded lines that fit `lineWidth`. A pane too narrow for
- * the columns gets one record per row instead: the first cell as a title, then
- * each other column as a labelled field.
- */
+/** Lays a table out as padded lines that fit `lineWidth`. */
 function layoutMarkdownTable(table: MarkdownTable, lineWidth?: number, links: LinkReading = false): TableLine[] {
   const header = table.header.map((cell) => headerCell(cell, links));
   const body = table.rows.map((row) => row.map((cell) => parseInline(cell, links)));
@@ -410,9 +390,8 @@ function wrappedTextStyle() {
 }
 
 /**
- * A wrapped line on the desktop and the web: a list item's later lines hang
- * under its text rather than its marker, measured in characters of its own
- * type.
+ * A wrapped line on the desktop and the web: a list item's later lines hang under its text rather than
+ * its marker, measured in characters of its own type.
  */
 function nativeLineStyle(parsed: ParsedLine) {
   const marker = parsed.segments[0]?.text ?? "";

@@ -219,12 +219,8 @@ export interface ResourceRecordSink {
 }
 
 /**
- * The in-memory store, except that the records `durable` picks are handed to
- * a sink as they change and come back from it on the next start. The desktop
- * view and the web app have no cache database of their own: the desktop's
- * sink is the Bun process's, the web app's the browser's (see
- * data/durable-resources.ts), so a pane opens on its saved copy after a
- * restart as it does in the terminal.
+ * The in-memory store, except that the records `durable` picks are handed to a sink as they change and
+ * come back from it on the next start.
  */
 export class WriteThroughResourceStore extends MemoryResourceStore {
   constructor(

@@ -25,9 +25,8 @@ const COMMODITIES_ENERGY_TITLE = "Commodities & Energy";
 const TAB_STATE_KEY = "commodities-energy:tab";
 
 /**
- * The window's title: the curve it shows, by its root ("Curve \u00b7 BZ"), as a
- * workspace on one item names that item (Ticker Research its ticker), so two
- * curves are told apart; the workspace's own name on its boards.
+ * The window's title: the curve it shows, by its root ("Curve \u00b7 BZ"), as a workspace on one item
+ * names that item (Ticker Research its ticker), so two curves are told apart; the workspace's own name on its boards.
  */
 function workspaceTitle(tab: string | undefined, pane: Parameters<typeof paneCurveRoot>[0]): string {
   const root = tab === "curve" ? normalizeCurveRoot(paneCurveRoot(pane)) : null;
@@ -52,9 +51,8 @@ const TAB_ELSEWHERE: Readonly<Record<string, string>> = {
 };
 
 /**
- * FUT's report and shot open the workspace on one of its boards (`fn FUT --tab
- * inventories`): written to the tab's pane state, which the workspace opens
- * on, and to its setting, which sizes a shot and titles the window.
+ * FUT's report and shot open the workspace on one of its boards (`fn FUT --tab inventories`): written
+ * to the tab's pane state, which the workspace opens on, and to its setting, which sizes a shot and titles the window.
  */
 const TAB_REPORT_OPTION: PaneReportOptionDef = {
   key: "tab",
@@ -119,11 +117,8 @@ function workspaceTemplate(
 }
 
 /**
- * A root the command names (`CTM VX`) is the curve's root: written over the one
- * the Markets board's search or pick left in the setting, which the body reads
- * before the command's params, so the window never draws XAZ under `CTM VX`.
- * Only a root the curve lists is written: a bare `CTM`, or one naming no root,
- * keeps the root the window shows.
+ * A root the command names (`CTM VX`) is the curve's root: written over the one the Markets board's
+ * search or pick left in the setting, which the body reads before the command's params, so the window never draws XAZ under `CTM VX`.
  */
 function commandedInstance(tab: WorkspaceTab, instance: PaneTemplateInstanceConfig): PaneTemplateInstanceConfig {
   const root = tab === "curve" ? normalizeCurveRoot(instance.params?.root) : null;

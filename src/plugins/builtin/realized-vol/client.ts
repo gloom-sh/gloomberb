@@ -68,12 +68,8 @@ export interface CurrentAtmIvRequest extends RealizedHistoryRequest {
 }
 
 /**
- * Re-read the current reference's own expiry at the live spot: that one chain
- * is refetched and refitted, the catalogue comes from cache, and the other
- * slices of the full load are not touched. When the refreshed slice cannot
- * price an ATM level, the refresh rejects with why ("ATM IV 31d not
- * refreshed: ..."): the dated reference already shown stays, and the pane
- * warns that it is not moving.
+ * Re-read the current reference's own expiry at the live spot: that one chain is refetched and
+ * refitted, the catalogue comes from cache, and the other slices of the full load are not touched.
  */
 export async function refreshCurrentAtmIv(
   request: CurrentAtmIvRequest,

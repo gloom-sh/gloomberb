@@ -10,11 +10,7 @@ export interface NamedCurrencyPair {
   pair: string;
 }
 
-/**
- * The one currency words name (`swiss franc` is CHF, `yen` JPY) with its
- * pair against the dollar. Null for words that name none, several (`peso`)
- * or the dollar itself, which has no pair of its own.
- */
+/** The one currency words name (`swiss franc` is CHF, `yen` JPY) with its pair against the dollar. */
 export function namedCurrencyPair(typed: string): NamedCurrencyPair | null {
   const words = typed.trim().replace(/\s+/g, " ");
   if (!words || /[^\p{L}\s.'-]/u.test(words)) return null;

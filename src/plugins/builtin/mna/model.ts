@@ -130,10 +130,7 @@ export function stageLabel(deal: MnaDeal): string {
 
 const PENCE = new Set(["GBp", "GBX"]);
 
-/**
- * London quotes arrive in pounds while UK offers are often in pence, so the
- * two compare after scaling; any other currency mismatch has no price.
- */
+/** London quotes arrive in pounds while UK offers are often in pence, so the two compare after scaling. */
 export function inQuoteCurrency(amount: number, from: string | null, quoteCurrency: string | undefined): number | null {
   const offer = from ?? "USD";
   const quote = quoteCurrency ?? "USD";
@@ -154,23 +151,12 @@ function stockLeg(terms: MnaTerms, targetQuote: Quote | null, ratioQuote: Quote 
   return leg == null ? null : terms.exchangeRatio * leg;
 }
 
-/**
- * The leg an election is priced at. It pays each holder the cash or the
- * shares, never both, so it is priced at its cash leg: the legs are set about
- * equal at signing, proration means a holder cannot count on getting the
- * stock, and the cash does not move. The stock leg stands in only when the
- * cash cannot be compared with the target's quote. Without a quote, the cash.
- */
+/** The leg an election is priced at. */
 export function electionLeg(terms: MnaTerms, targetQuote: Quote | null): "cash" | "stock" {
   return !targetQuote || cashLeg(terms, targetQuote) != null ? "cash" : "stock";
 }
 
-/**
- * What the terms pay per target share at the latest prices, in the target
- * quote's currency. Null when a leg cannot be priced: no terms, a ratio
- * without its listing, or cash in another currency. An election is one leg,
- * the one {@link electionLeg} picks.
- */
+/** What the terms pay per target share at the latest prices, in the target quote's currency. */
 function offerValue(deal: MnaDeal, targetQuote: Quote | null, ratioQuote: Quote | null, ratioPrice = ratioQuote?.price): number | null {
   const { terms } = deal;
   if (terms.cashPerShare == null && terms.exchangeRatio == null) return null;
@@ -195,10 +181,8 @@ function pricedByRatio(deal: MnaDeal, targetQuote: Quote | null): boolean {
 }
 
 /**
- * What the terms were worth each day since the announcement: flat for cash,
- * the ratio times the paying listing's close for stock. An election draws
- * the one leg its Offer is priced at (`leg`, from {@link electionLeg}), its
- * stock leg in the target quote's currency as the Offer converts it.
+ * What the terms were worth each day since the announcement: flat for cash, the ratio times the paying
+ * listing's close for stock.
  */
 export function offerSeries(
   deal: MnaDeal,
@@ -231,9 +215,8 @@ export function offerSeries(
 const LEGS_APART_MS = 30 * 60_000;
 
 /**
- * The session a print was made in, as its venue's hours place it: `closed`
- * for one made when no session was open, on a weekend or a holiday, or on a
- * night no overnight session follows.
+ * The session a print was made in, as its venue's hours place it: `closed` for one made when no
+ * session was open, on a weekend or a holiday, or on a night no overnight session follows.
  */
 export type PrintSession = "regular" | "pre-market" | "after-hours" | "overnight" | "closed";
 
@@ -247,14 +230,7 @@ export interface SpreadLeg {
   session: PrintSession | null;
 }
 
-/**
- * What a spread's two prices are. `close`: each leg's official close of one
- * regular session (`session`, the venues' local date), which is how it is
- * priced whenever a leg's venue is out of its regular session. `last`: the
- * legs' last trades, in the regular session or when no matching closes are
- * known; `at` is the older trade's time, `apartMs` how far apart the two
- * trades are (null without both times; 0 for one leg).
- */
+/** What a spread's two prices are. */
 export type SpreadBasis =
   | { kind: "close"; session: string }
   | { kind: "last"; at: number | null; apartMs: number | null; session: PrintSession | null };
@@ -269,9 +245,8 @@ export interface DealSpread {
   /** Which prices the offer and the spread are at. */
   basis: SpreadBasis;
   /**
-   * The spread at the legs' latest prints, beside a close basis whose legs
-   * have traded since that close (pre-market, after hours): its own basis
-   * says when they traded and how far apart. Null otherwise.
+   * The spread at the legs' latest prints, beside a close basis whose legs have traded since that close
+   * (pre-market, after hours): its own basis says when they traded and how far apart.
    */
   latest: { offer: number; price: number; spread: number; basis: Extract<SpreadBasis, { kind: "last" }> } | null;
   /** Each leg's latest print, the target first. */

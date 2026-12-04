@@ -4,12 +4,8 @@ const WEEKDAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"] as const;
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"] as const;
 
 /**
- * When a statistic was released, said after the period it covers:
- * `released Tue 20 Oct`, with the year when it is not the year of the period
- * (`released Fri 15 Jan 2027` for December 2026's figure), and the time in
- * UTC for a release known to the minute (`released Wed 14 Oct 12:30 UTC`).
- * `periodStart` is the date the figure is dated by (`2026-09-01`). Null when
- * `released` is not a date.
+ * When a statistic was released, said after the period it covers: `released Tue 20 Oct`, with the year
+ * when it is not the year of the period (`released Fri 15 Jan 2027` for December 2026's figure), and the time in UTC for a release known to the minute (`released Wed 14 Oct 12:30 UTC`).
  */
 export function releasedText(released: unknown, periodStart?: string | null): string | null {
   const time = parseReportTime(released);
@@ -22,9 +18,8 @@ export function releasedText(released: unknown, periodStart?: string | null): st
 }
 
 /**
- * The period a figure covers and when it was released, as every macro pane,
- * report and footer says it: `Sep 2026, released Tue 20 Oct`. The period
- * alone when the release is not known.
+ * The period a figure covers and when it was released, as every macro pane, report and footer says it:
+ * `Sep 2026, released Tue 20 Oct`.
  */
 export function periodReleasedText(period: string, released: unknown, periodStart?: string | null): string {
   const text = releasedText(released, periodStart);

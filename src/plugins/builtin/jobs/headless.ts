@@ -151,10 +151,7 @@ function companyBundle(symbol: string, state: Exclude<JobsCompanyState, { kind: 
   };
 }
 
-/**
- * `fn JOBS NVDA`: the company's hiring picture. `fn JOBS`: every covered
- * company ranked, as one table section, so both are the same report shape.
- */
+/** `fn JOBS NVDA`: the company's hiring picture. */
 export const jobsHeadless: HeadlessPaneDefinition<"bundle"> = {
   shape: "bundle",
   freshness: { source: "Company careers sites", status: "not-a-feed", basis: "observed job postings" },

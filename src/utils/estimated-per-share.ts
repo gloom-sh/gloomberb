@@ -2,14 +2,8 @@ import type { FinancialStatement, StatementPerShareEstimate } from "../types/fin
 import { MISSING_VALUE } from "./format";
 
 /**
- * EPS Gloom Cloud estimated for a period no EPS was reported for: the period's
- * net income to common over the average of its share counts at start and end
- * (`perShareDerived` on a statement row). Every view shows such a figure as an
- * estimate, the way the app marks other worked-out figures: it leads with
- * ESTIMATE_MARK, and the view says once what the mark means
- * (ESTIMATED_PER_SHARE_NOTE). A chart point says `Estimated` (its provenance
- * quality). A figure worked out from an estimated one (a TTM sum, a P/E on it)
- * is an estimate too.
+ * EPS Gloom Cloud estimated for a period no EPS was reported for: the period's net income to common
+ * over the average of its share counts at start and end (`perShareDerived` on a statement row).
  */
 const ESTIMATE_MARK = "≈";
 export const ESTIMATED_PER_SHARE_NOTE = "≈ Estimated from net income and shares.";

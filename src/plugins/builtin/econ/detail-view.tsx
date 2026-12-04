@@ -56,11 +56,8 @@ interface HistoryRow {
 }
 
 /**
- * The value column is named like the chart's series, so the legend and the
- * table read the same, but it is never wider than the pane leaves: a long
- * event name truncates in the header rather than pushing the right-aligned
- * values off the edge ("162" read "16"). The change column goes next, since a
- * clipped "-0.10pp" would read "-0".
+ * The value column is named like the chart's series, so the legend and the table read the same, but it
+ * is never wider than the pane leaves: a long event name truncates in the header rather than pushing the right-aligned values off the edge ("162" read "16").
  */
 function historyColumns(label: string, width: number): DataTableColumn[] {
   const overflows = (columns: DataTableColumn[]) => hasMeaningfulTableHorizontalOverflow(getTableWidth(columns), width - 1);

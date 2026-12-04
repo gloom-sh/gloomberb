@@ -148,12 +148,7 @@ function readDisplay(value: string): DisplayNumber | typeof BLANK_DISPLAY | null
   return parseDisplayNumber(trimmed);
 }
 
-/**
- * The value in the units the text drew, so a fraction drawn as 6.15% exports
- * 6.15, or null when it is not what was drawn. A column that draws the value
- * with its sign turned (a short position as a negative amount) exports it as
- * drawn, every digit, not the rounded figure read back.
- */
+/** The value in the units the text drew, so a fraction drawn as 6.15% exports 6.15, or null when it is not what was drawn. */
 function valueAsDrawn(value: number, drawn: DisplayNumber, scales: readonly number[] = SIGNED_SCALES): number | null {
   const scale = scales.find((entry) => fitsDrawn(value, drawn, entry));
   return scale === undefined ? null : exportNumber(value * scale);
@@ -643,10 +638,7 @@ export function withRefusedRows(report: CliReportTables, refused: ReadonlyArray<
   return { ...report, tables };
 }
 
-/**
- * `--section`: one table, by its title or the start of it (any case), or its
- * 1-based position. Without a selector the report keeps every table.
- */
+/** `--section`: one table, by its title or the start of it (any case), or its 1-based position. */
 export function selectReportTables(report: CliReportTables, selector: string | true | undefined): CliReportTables {
   if (selector === undefined) return report;
   if (selector === true || !selector.trim()) throw new Error("--section needs a section title or number.");

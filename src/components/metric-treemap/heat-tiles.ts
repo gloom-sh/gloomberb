@@ -34,11 +34,7 @@ const AREA_FONT_DIVISOR = 4.4;
 
 const NO_LABEL: HeatTileLabel = { tier: "none", tickerPx: 0, valuePx: 0, vertical: false };
 
-/**
- * The largest font size at which text `ems` glyph advances long crosses
- * `width` with the full margin. Rather than drop below `floor`, the text takes
- * the margin, down to the narrowest one.
- */
+/** The largest font size at which text `ems` glyph advances long crosses `width` with the full margin. */
 function sizeAcross(width: number, ems: number, floor: number): number {
   const size = (width - TILE_PAD_X_PX * 2) / ems;
   if (size >= floor) return size;
@@ -76,10 +72,8 @@ function fitLabel(width: number, height: number, ticker: string, value: string |
 }
 
 /**
- * The label is laid across the tile where it fits that way, and otherwise up
- * a tall tile, so a tile the layout stood on end is labelled as it would be
- * lying down: a tall tile narrower than its ticker still carries it. A flat
- * strip too short for a line stays blank rather than show a letter on its side.
+ * The label is laid across the tile where it fits that way, and otherwise up a tall tile, so a tile
+ * the layout stood on end is labelled as it would be lying down: a tall tile narrower than its ticker still carries it.
  */
 export function heatTileLabelPx(width: number, height: number, ticker: string, value: string | null): HeatTileLabel {
   const across = fitLabel(width, height, ticker, value);
@@ -89,9 +83,8 @@ export function heatTileLabelPx(width: number, height: number, ticker: string, v
 }
 
 /**
- * The move with its qualifier (an after-hours move's AH) where that still fits
- * at the size the move alone was given, else the move alone. The qualifier
- * never shrinks the text or drops the move.
+ * The move with its qualifier (an after-hours move's AH) where that still fits at the size the move
+ * alone was given, else the move alone.
  */
 export function heatTileValueWithSuffix(
   value: string | null,

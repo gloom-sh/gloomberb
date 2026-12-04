@@ -1,7 +1,6 @@
 /**
- * Studies that read whole bars (high, low, close and volume) rather than one
- * value per observation: session and anchored VWAP, average true range, and
- * the volume traded at each price over a set of bars.
+ * Studies that read whole bars (high, low, close and volume) rather than one value per observation:
+ * session and anchored VWAP, average true range, and the volume traded at each price over a set of bars.
  */
 
 export interface StudyBar {
@@ -23,12 +22,7 @@ function typicalPrice(bar: StudyBar): number {
   return (bar.high + bar.low + bar.close) / 3;
 }
 
-/**
- * The volume-weighted average typical price since the start of each session.
- * `sessionOf` names the session a bar belongs to and a new name starts the
- * sums over; null leaves the bar out and ends the running session. A session
- * has no value until it has traded volume.
- */
+/** The volume-weighted average typical price since the start of each session. */
 export function sessionVwap(
   bars: readonly StudyBar[],
   sessionOf: (bar: StudyBar, index: number) => number | null,
@@ -63,10 +57,8 @@ export function sessionVwap(
 }
 
 /**
- * VWAP from the bar that holds `anchorTime`, never reset: the first bar that
- * ends after it, a bar lasting `barMs` or until the next one opens. An anchor
- * picked on 5-minute bars still starts on its own day on daily bars, which
- * are stamped at the day's start.
+ * VWAP from the bar that holds `anchorTime`, never reset: the first bar that ends after it, a bar
+ * lasting `barMs` or until the next one opens.
  */
 export function anchoredVwap(bars: readonly StudyBar[], anchorTime: number, barMs = 0): VwapValue[] {
   const start = bars.findIndex((bar, index) => (
@@ -77,9 +69,8 @@ export function anchoredVwap(bars: readonly StudyBar[], anchorTime: number, barM
 }
 
 /**
- * Wilder's average true range: the first value is the mean true range of the
- * first `period` bars (the first bar's range is its high less its low), then
- * each bar adds 1/period of its true range.
+ * Wilder's average true range: the first value is the mean true range of the first `period` bars (the
+ * first bar's range is its high less its low), then each bar adds 1/period of its true range.
  */
 export function averageTrueRange(
   bars: readonly StudyBar[],
@@ -121,10 +112,8 @@ export interface VolumeProfile {
 }
 
 /**
- * Volume at price over `bars`: each bar spreads its volume evenly over its
- * high-low range, and a bar with no range puts it all at its close. The value
- * area starts at the point of control and takes the busier neighbouring row
- * (the upper one on a tie) until it holds `valueAreaShare` of the volume.
+ * Volume at price over `bars`: each bar spreads its volume evenly over its high-low range, and a bar
+ * with no range puts it all at its close.
  */
 export function volumeProfile(
   bars: readonly StudyBar[],

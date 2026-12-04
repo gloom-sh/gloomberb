@@ -8,12 +8,7 @@ import { logFailure } from "../utils/log-failure";
 
 type SearchDeps = Pick<ListingDeps, "dataProvider">;
 
-/**
- * "Not a ticker: PALANTIR TECHNOLOGIES. Did you mean PLTR (Palantir
- * Technologies Inc.)?" for words typed where one ticker goes, with the
- * company search names for them. Without one the sentence ends at the
- * symbol, and the error printer adds the search to try.
- */
+/** "Not a ticker: PALANTIR TECHNOLOGIES. */
 export async function notATickerWords(typed: string, deps: SearchDeps): Promise<string> {
   const symbol = typed.trim().replace(/^\$/, "").toUpperCase();
   const message = `Not a ticker: ${symbol}.`;

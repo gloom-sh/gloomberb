@@ -31,10 +31,7 @@ import { isYieldIndexSymbol } from "../../tickers/index-roots";
 // Give the next regular session's NAV time to publish after its actual close.
 const NAV_PUBLICATION_ALLOWANCE_MS = 12 * 60 * 60_000;
 
-/**
- * Receipt time cannot establish when the source observed a quoted price. A
- * stamp slightly ahead of local time is clock skew, not a bad observation.
- */
+/** Receipt time cannot establish when the source observed a quoted price. */
 export function hasValidQuoteObservationTime(quote: Pick<Quote, "lastUpdated">, now = Date.now()): boolean {
   const timestamp = quote.lastUpdated;
   return typeof timestamp === "number" && Number.isFinite(timestamp) && timestamp > 0
@@ -42,11 +39,7 @@ export function hasValidQuoteObservationTime(quote: Pick<Quote, "lastUpdated">, 
     && Number.isFinite(new Date(timestamp).getTime()) && Number.isFinite(new Date(now).getTime());
 }
 
-/**
- * The size of the stamp window a chart bar, an as-of clock and a session edge
- * all move on: a whole minute. A stamp that stays inside the held one's window
- * changes none of them.
- */
+/** The size of the stamp window a chart bar, an as-of clock and a session edge all move on: a whole minute. */
 const QUOTE_STAMP_BUCKET_MS = 60_000;
 
 /** The whole minute a quote's stamp falls in; NaN for an unusable stamp. */

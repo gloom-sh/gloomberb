@@ -48,11 +48,7 @@ interface MemberDestination {
   minimum: number;
 }
 
-/**
- * Functions that take a list of tickers through `options.symbols`. CORR and
- * RIPL resolve the list the way the command bar does, which takes ten
- * tickers; RIPL's own setting takes more, but not through a new pane.
- */
+/** Functions that take a list of tickers through `options.symbols`. */
 const MEMBER_DESTINATIONS: readonly MemberDestination[] = [
   { templateId: "relative-rotation-rrg", label: "Relative Rotation (RRG)", limit: ROTATION_LIMIT, minimum: 1 },
   { templateId: "correlation-pane", label: "Correlation Matrix (CORR)", limit: MAX_CORRELATION_TICKERS, minimum: 2 },
@@ -60,10 +56,7 @@ const MEMBER_DESTINATIONS: readonly MemberDestination[] = [
   { templateId: "earnings-ripple-pane", label: "Earnings Ripple (RIPL)", limit: MAX_TICKER_LIST_SIZE, minimum: 1 },
 ];
 
-/**
- * A watchlist is a list to read and follow; a whole Russell 2000 stays in
- * MEMB. Larger lists save their first 100 as listed.
- */
+/** A watchlist is a list to read and follow; a whole Russell 2000 stays in MEMB. */
 const MEMBER_WATCHLIST_LIMIT = 100;
 
 /**

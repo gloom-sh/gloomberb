@@ -44,10 +44,7 @@ const DATE_COLUMNS = new Set(["lastExDate", "payDate", "secYieldAsOf"]);
 
 type RankingRow = Record<string, unknown> & { symbol: string };
 type RankingColumn = DataTableColumn & { source: HeadlessPaneColumn };
-/**
- * The order `fn DVD` ranks in: trailing yield, highest first. A stable sort
- * of the ranked rows keeps a ticker not read last among those with no yield.
- */
+/** The order `fn DVD` ranks in: trailing yield, highest first. */
 const RANKED_ORDER: SortPreference<string> = { columnId: "trailingYield", direction: "desc" };
 
 function sortRankingRows(rows: RankingRow[], sort: SortPreference<string>): RankingRow[] {
@@ -68,10 +65,7 @@ function cellText(column: HeadlessPaneColumn, row: RankingRow): string {
   return format ? format(value, row) : value == null ? "" : String(value);
 }
 
-/**
- * Several tickers ranked by trailing yield in one table, with the columns and
- * figures `fn DVD A B C` prints; Enter opens a ticker's own dividend pane.
- */
+/** Several tickers ranked by trailing yield in one table, with the columns and figures `fn DVD A B C` prints. */
 export function DividendRankingView({ symbols, focused, width, height, loadData }: {
   symbols: readonly string[];
   focused: boolean;

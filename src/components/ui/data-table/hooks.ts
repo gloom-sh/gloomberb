@@ -13,11 +13,7 @@ export function useFocusOwningPane(): () => void {
   }, [dispatch, paneInstanceId]);
 }
 
-/**
- * Reports the rows in view through `onVisibleRangeChange`, once per change of
- * the range or of `visibleRangeKey`. Each renderer measures its own scroll
- * offset and viewport, in pixels or cells, and passes the row size to match.
- */
+/** Reports the rows in view through `onVisibleRangeChange`, once per change of the range or of `visibleRangeKey`. */
 export function useVisibleRangeEmitter({
   itemCount,
   visibleRangeKey,

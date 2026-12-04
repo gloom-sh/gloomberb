@@ -26,12 +26,7 @@ function contains(outer: LayoutBounds, inner: LayoutBounds): boolean {
     && outer.y + outer.height >= inner.y + inner.height;
 }
 
-/**
- * Every rectangle of `area` that touches none of `obstacles` and runs between
- * the lines their edges and the area's draw. Every largest empty rectangle
- * lies on those lines, so the largest are among them; fine for the few
- * windows a layout floats.
- */
+/** Every rectangle of `area` that touches none of `obstacles` and runs between the lines their edges and the area's draw. */
 function forEachFreeRect(area: LayoutBounds, obstacles: readonly LayoutBounds[], visit: (rect: LayoutBounds) => void): void {
   const clip = (value: number, start: number, length: number) => Math.max(start, Math.min(start + length, value));
   const xs = [...new Set([area.x, area.x + area.width, ...obstacles.flatMap((rect) => [rect.x, rect.x + rect.width].map((x) => clip(x, area.x, area.width)))])].sort((a, b) => a - b);
@@ -58,14 +53,8 @@ function screenRect(layout: LayoutConfig, instanceId: string, area: LayoutBounds
 }
 
 /**
- * The rect a new floating window of `size` opens at in a `termWidth` by
- * `termHeight` area: in the largest spot clear of the other floating windows
- * and of the focused pane, shrunk to it when it is a little small, and centred
- * in it; otherwise one step down and right of the frontmost window, a cascade.
- * It never lands exactly on another window, and never covers all of the
- * focused pane when there is any other way. An area narrower than
- * NARROW_FLOAT_AREA_WIDTH is never searched for a narrower spot: the window
- * spans it and cascades down.
+ * The rect a new floating window of `size` opens at in a `termWidth` by `termHeight` area: in the
+ * largest spot clear of the other floating windows and of the focused pane, shrunk to it when it is a little small, and centred in it; otherwise one step down and right of the frontmost window, a cascade.
  */
 export function placeFloatingRect(
   layout: LayoutConfig,
@@ -125,10 +114,8 @@ function bestFreeSpot(area: LayoutBounds, obstacles: readonly LayoutBounds[], wi
 }
 
 /**
- * One step down and right of the frontmost window (or centred, with no
- * window to follow), wrapping to the top left when it runs off the area, and
- * stepping on while it would sit exactly on another window or cover all of
- * the focused pane.
+ * One step down and right of the frontmost window (or centred, with no window to follow), wrapping to
+ * the top left when it runs off the area, and stepping on while it would sit exactly on another window or cover all of the focused pane.
  */
 function cascadeRect(
   area: LayoutBounds,

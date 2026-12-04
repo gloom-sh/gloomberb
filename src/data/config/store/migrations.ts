@@ -35,10 +35,7 @@ const COMMODITIES_ENERGY_WORKSPACE_CONFIG_VERSION = 28;
 
 /** What a migration may ask of the machine the config is loaded on. */
 export interface ConfigMigrationHost {
-  /**
-   * Whether the plugins folder holds a separately installed copy of this
-   * plugin. Absent where there is no plugins folder, as on the web.
-   */
+  /** Whether the plugins folder holds a separately installed copy of this plugin. */
   hasPluginCheckout?(pluginId: string): boolean;
 }
 

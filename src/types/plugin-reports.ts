@@ -19,19 +19,15 @@ export interface PaneLock {
    */
   functionsFor?(question: string, limit: number): Promise<Array<{ code: string; label: string; command: string }>>;
   /**
-   * Reads data as the report does, so a note can check that a free route it
-   * would name has data for the symbol before naming it. Absent where nothing
-   * can be read.
+   * Reads data as the report does, so a note can check that a free route it would name has data for the
+   * symbol before naming it.
    */
   context?: HeadlessPaneContext;
 }
 
 /**
- * An option of a rendered-view report, which sets the pane setting of its key,
- * or of `settingKey` when the flag reads better than the setting's name
- * (`--columns` for `optionColumnIds`); with `pluginState`, the pane state the
- * view reads it from (a workspace's tab), and the setting too when it also
- * names a `settingKey`.
+ * An option of a rendered-view report, which sets the pane setting of its key, or of `settingKey` when
+ * the flag reads better than the setting's name (`--columns` for `optionColumnIds`); with `pluginState`, the pane state the view reads it from (a workspace's tab), and the setting too when it also names a `settingKey`.
  */
 export interface PaneReportOptionDef extends HeadlessPaneOptionDef {
   /** The value's name in the catalog's flag, `--currencies <codes>`; the type when absent. */

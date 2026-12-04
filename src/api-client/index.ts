@@ -98,12 +98,7 @@ const ASSIST_REQUEST_TIMEOUT_MS = 6_000;
 const SESSION_REVALIDATION_INITIAL_MS = 1_000;
 const SESSION_REVALIDATION_MAX_MS = 30_000;
 
-/**
- * Fits a command's argument values inside the server caps. The value is what
- * the bar runs, so one that is too long is dropped rather than cut; the label
- * only describes it and is truncated. A list still over the cap is left out
- * whole: the assistant would read a partial list as every value there is.
- */
+/** Fits a command's argument values inside the server caps. */
 function capAssistArgOptions(command: AssistCommandDescriptor): AssistCommandDescriptor {
   if (!command.arg?.options) return command;
   const { options, ...arg } = command.arg;
@@ -186,9 +181,8 @@ const NOTES_METHOD_MAP = {
 } as const satisfies Record<string, keyof CloudNotesApi>;
 
 /**
- * Auth methods the client runs itself rather than forwards: each changes or
- * reads the session (a sign-in goes through withSessionTransition) or the
- * user it holds. The type below and the forwarder skip the same names.
+ * Auth methods the client runs itself rather than forwards: each changes or reads the session (a
+ * sign-in goes through withSessionTransition) or the user it holds.
  */
 const AUTH_OWN_METHODS = ["restoreCachedUser", "signUp", "signIn", "signOut", "getSession"] as const satisfies readonly (keyof CloudAuthApi)[];
 /** Sent only with a signed-in session, which the client checks first. */
@@ -274,11 +268,7 @@ class GloomApiClient {
       }
     },
     updateCurrentUserFromSocket: (user, { resync }) => {
-      // Every connection's hello repeats the account. A reconnect that changes
-      // nothing must not tell every listener the user changed: each would load
-      // its data again (teams, theses, sync), and after a server restart every
-      // client reconnects at once. After a long silence they do load again, for
-      // what changed while nothing arrived.
+      // Every connection's hello repeats the account.
       const confirmsVerification = this.socketUnverifiedUser !== null && typeof user.emailVerified === "boolean";
       if (!this.currentUser || (!resync && !confirmsVerification && !changesUser(this.currentUser, user))) return;
       this.updateCurrentUser((currentUser) => ({
@@ -322,18 +312,14 @@ class GloomApiClient {
   }
 
   /**
-   * Changes each time the session credential is replaced (a token installed, changed or cleared, one taken from a
-   * response's headers, the cookie mode switched), before the account it belongs to is known: a non-secret count,
-   * for answers that must not outlive the credential they were sent with.
+   * Changes each time the session credential is replaced (a token installed, changed or cleared, one
+   * taken from a response's headers, the cookie mode switched), before the account it belongs to is known: a non-secret count, for answers that must not outlive the credential they were sent with.
    */
   getCredentialGeneration(): number {
     return this.transport.getCredentialGeneration();
   }
 
-  /**
-   * The transport replaced the credential. Taken from a response's headers, listeners are told now, with the body
-   * still out and the account it belongs to not read yet; replaced here, they are told once by the caller.
-   */
+  /** The transport replaced the credential. */
   private credentialReplaced(): void {
     if (this.replacingCredential) return;
     this.traceAuth("sessionToken:fromResponse");
@@ -396,11 +382,7 @@ class GloomApiClient {
     return this.socketUnverifiedUser ?? this.currentUser;
   }
 
-  /**
-   * Whether a signed-in session exists on this surface. Browser builds keep the
-   * session in an HttpOnly cookie, so the raw token is deliberately null there
-   * and the restored user is the only signal.
-   */
+  /** Whether a signed-in session exists on this surface. */
   isSignedIn(): boolean {
     return !!this.transport.getSessionToken() || !!this.currentUser;
   }
@@ -463,12 +445,7 @@ class GloomApiClient {
       ? this.currentUser : null;
   }
 
-  /**
-   * What this client currently believes about its session, with no secrets.
-   * Exposed over remote control so a "shows my username but not my
-   * subscription" report can be answered from the running app instead of
-   * from guesses about it.
-   */
+  /** What this client currently believes about its session, with no secrets. */
   describeAuthState(): {
     hasSessionCredential: boolean;
     hasSessionToken: boolean;
@@ -712,9 +689,8 @@ class GloomApiClient {
   }
 
   /**
-   * What a session check made within `maxAgeMs` found for the credential in
-   * place, or undefined when none did and the server has to be asked. Lets a
-   * view that opens right after the app checked its session use that answer.
+   * What a session check made within `maxAgeMs` found for the credential in place, or undefined when
+   * none did and the server has to be asked.
    */
   recentSession(maxAgeMs: number): { user: AuthUser | null } | undefined {
     if (!this.sessionChecked || this.sessionCheckedAt === null || this.sessionTransitions > 0 || this.sessionRequest || this.socketUnverifiedUser) return undefined;

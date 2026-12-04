@@ -1,15 +1,12 @@
 /**
- * Public fund and investor letters: a link-only list of each letter's title,
- * who wrote it, when, what kind it is and where its publisher keeps it. The
- * route is anonymous; the Letters code of Topic News parses the answer before
- * drawing anything.
+ * Public fund and investor letters: a link-only list of each letter's title, who wrote it, when, what
+ * kind it is and where its publisher keeps it.
  */
 export type LetterKind = "shareholder_letter" | "memo" | "commentary" | "annual_report";
 
 /**
- * What a letter's date is: the date its publisher states, its EDGAR filing
- * date, or the last change of its document file (for publishers whose pages
- * give no date), which is not a publication date.
+ * What a letter's date is: the date its publisher states, its EDGAR filing date, or the last change of
+ * its document file (for publishers whose pages give no date), which is not a publication date.
  */
 export type LetterDateBasis = "published" | "filed" | "file_modified";
 

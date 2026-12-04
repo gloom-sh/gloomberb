@@ -6,11 +6,7 @@ import { shortDate, weekday } from "../earnings/format";
 
 const DAY_MS = 86_400_000;
 
-/**
- * Whether a call's `callAt` is its start. A call known by its day alone is
- * stored at 00:00 UTC of that New York day; a server that does not say which
- * is read the same way.
- */
+/** Whether a call's `callAt` is its start. */
 export function callTimeKnown(call: Pick<CloudEarningsCallPayload, "callAt" | "callTimeKnown">): boolean {
   const at = call.callAt ? Date.parse(call.callAt) : Number.NaN;
   if (!Number.isFinite(at)) return false;
@@ -26,9 +22,8 @@ export function callDay(call: Pick<CloudEarningsCallPayload, "callAt" | "callTim
 }
 
 /**
- * A call still to come: no transcript yet, and its start ahead, or, known by
- * its day alone, that day today or later in New York. A transcribed call has
- * happened, whatever its date says.
+ * A call still to come: no transcript yet, and its start ahead, or, known by its day alone, that day
+ * today or later in New York.
  */
 export function isUpcomingCall(call: CloudEarningsCallPayload, now = Date.now()): boolean {
   if (call.hasTranscript) return false;
@@ -58,12 +53,7 @@ const localDay = (at: number) => {
   return Date.UTC(date.getFullYear(), date.getMonth(), date.getDate());
 };
 
-/**
- * How far away a call is. With its start: "in 25m" and "in 3h" within a day
- * (the countdown econ events use), then its weekday on this machine's clock
- * within the week ("Thu"), then its date ("30 Oct"); "started" once it has.
- * Known by its day alone: "today", "tomorrow", then the same.
- */
+/** How far away a call is. */
 export function callCountdown(call: CloudEarningsCallPayload, now = Date.now()): string {
   const day = callDay(call);
   if (!day) return "";

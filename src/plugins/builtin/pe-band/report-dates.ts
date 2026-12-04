@@ -19,10 +19,7 @@ export interface ReportDate {
   reportedAt: string | null;
 }
 
-/**
- * The reports that happened, with the quarter they cover. An upcoming report,
- * one whose date is only expected, and one with no fiscal quarter date nothing.
- */
+/** The reports that happened, with the quarter they cover. */
 export function reportDatesFrom(payload: EarningsHistoryPayload): ReportDate[] {
   const asOf = Date.parse(payload.asOf);
   if (!Number.isFinite(asOf)) return [];
@@ -47,12 +44,7 @@ function publishedAt(report: ReportDate): string {
     && newYorkToday(filed) === report.date ? report.reportedAt! : report.date;
 }
 
-/**
- * When the quarter ended on `periodEnd` was reported. It is the one report
- * whose fiscal quarter month is the period's own month or sits within days of
- * it, and which comes after the period. No report, or two on different dates,
- * leaves the period undated rather than guessed.
- */
+/** When the quarter ended on `periodEnd` was reported. */
 function reportedWhen(periodEnd: string, reports: readonly ReportDate[]): string | null {
   const end = Date.parse(`${periodEnd}T00:00:00Z`);
   if (!Number.isFinite(end)) return null;

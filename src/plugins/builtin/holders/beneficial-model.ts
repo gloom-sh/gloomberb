@@ -61,14 +61,7 @@ type JoinableHolder = HolderRecord & { id: string };
 /** The Schedule 13D/13G reporting threshold, in percent of the class. */
 const REPORTING_THRESHOLD = 5;
 
-/**
- * The stake a report discloses, from its own figures first, as the route
- * reads them. A stake under 5% is still a stake; only a report whose figures
- * are all zero (0% and zero shares, or one of them with the other missing)
- * is an exit, and a contradictory one is not. A report with neither figure
- * keeps the route's word for a stake under the threshold, but is never read
- * as an exit.
- */
+/** The stake a report discloses, from its own figures first, as the route reads them. */
 function disclosedStake(
   filing: Pick<BeneficialOwnerFiling, "percentOfClass" | "shares" | "status">,
 ): BeneficialOwnerStatus | null {

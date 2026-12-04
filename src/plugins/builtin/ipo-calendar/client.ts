@@ -7,11 +7,7 @@ import { signalWithTimeout } from "../../../utils/async-deadline";
 import { isFiniteNumber, isNullableFinite, isNullableString, isPositiveNumber } from "../../../utils/guards";
 import { cachedCloudResource, loadCloudResource, unavailableOnServer, type CloudResource } from "../shared/cloud-resource";
 
-/**
- * The board moves on pricing days, not minutes, so a quarter hour of
- * freshness is enough; the week-long expiry is what keeps an offline start
- * usable. The payload is the same for every account.
- */
+/** The board moves on pricing days, not minutes, so a quarter hour of freshness is enough. */
 export const ipoCalendarCache = createPluginCache<IpoCalendarPayload>({
   kind: "ipo-calendar",
   source: "gloom-cloud",
@@ -64,9 +60,8 @@ function validSource(source: IpoSourceHealth): boolean {
 }
 
 /**
- * The server adds venues, listing types and fields over time, so a deal is
- * read for what the pane draws, a region it does not know files under other,
- * and one unreadable deal is left out rather than failing the whole board.
+ * The server adds venues, listing types and fields over time, so a deal is read for what the pane
+ * draws, a region it does not know files under other, and one unreadable deal is left out rather than failing the whole board.
  */
 function validateIpoCalendar(data: IpoCalendarPayload): IpoCalendarPayload {
   if (!data || !text(data.asOf) || !Array.isArray(data.deals) || !Array.isArray(data.sources)) {

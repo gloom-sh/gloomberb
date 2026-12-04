@@ -21,10 +21,8 @@ export interface CursorNeighborPrefetchOptions {
 }
 
 /**
- * Warms the market-data caches for the row under the cursor and its
- * neighbours once the cursor rests, so the follower pane lands on cached
- * data. A held key moves faster than the rest timers and never fires, which
- * keeps this from turning into a fetch per row.
+ * Warms the market-data caches for the row under the cursor and its neighbours once the cursor rests,
+ * so the follower pane lands on cached data.
  */
 export function useCursorNeighborPrefetch({
   tickers,

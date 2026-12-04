@@ -141,10 +141,7 @@ export function downStreams(data: Pick<PerpLiquidationsPayload, "streams">): str
   return [...data.streams].sort((a, b) => venueOrder(a.venue) - venueOrder(b.venue)).filter((stream) => stream.state !== "live")
     .map((stream) => `${venueName(stream.venue)} stream down${stream.lastOkAt ? ` since ${stamp(stream.lastOkAt)} UTC` : ""}`);
 }
-/**
- * Who the figures come from and when they were counted: the venues' streams, tallied up to the server's time. Not a
- * feed: the tab counts again each minute. A stream that is down is said, since its venue's figures stop growing.
- */
+/** Who the figures come from and when they were counted: the venues' streams, tallied up to the server's time. */
 export function liquidationFreshness(data: PerpLiquidationsPayload): HeadlessPaneFreshness {
   const venues = venuesIn(data.markets).map(venueName);
   const down = downStreams(data);

@@ -8,12 +8,8 @@ import { UNLISTED_TYPES, type CliListing } from "./listing-arg";
 const DOLLARS_PER_UNIT = new Set(["EUR", "GBP", "AUD", "NZD"]);
 
 /**
- * "MXN is also a currency: fx MXN, quote USD/MXN" for a bare currency code
- * that read as a listing abroad (MXN is mixi Inc on Stuttgart's exchange): the
- * quote is that company's, and a currency was likely what was typed. Null for
- * a code that is no currency, for the dollar (a US fund trades as USD, and
- * there is no USD/USD), for a listing that named or saved its venue, and for
- * one in the US.
+ * "MXN is also a currency: fx MXN, quote USD/MXN" for a bare currency code that read as a listing
+ * abroad (MXN is mixi Inc on Stuttgart's exchange): the quote is that company's, and a currency was likely what was typed.
  */
 export function currencyCodeNote(
   listing: Pick<CliListing, "symbol" | "exchange" | "saved">,

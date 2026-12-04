@@ -14,31 +14,20 @@ import {
 import { useAssetData } from "../../../runtime";
 
 /**
- * What the overview's dividend yield reads beside the fundamentals: whether a
- * forward yield stands, has stopped, or waits on the history that says, and
- * the cash history a trailing yield is measured from.
+ * What the overview's dividend yield reads beside the fundamentals: whether a forward yield stands,
+ * has stopped, or waits on the history that says, and the cash history a trailing yield is measured from.
  */
 export interface OverviewDividendState {
   /** The history is still being read; the yield is held back rather than shown and then withdrawn. */
   pending: boolean;
   lapse: DividendLapse | null;
-  /**
-   * Cash history for a trailing yield or declarations for an upcoming forward yield.
-   * Null while it is read and when it cannot be, which leaves Gloom Cloud's
-   * yield: a trailing yield is never withdrawn, so it is not held back.
-   */
+  /** Cash history for a trailing yield or declarations for an upcoming forward yield. */
   actions?: CorporateActionsData | null;
 }
 
 const CURRENT: OverviewDividendState = { pending: false, lapse: null };
 
-/**
- * The listing's distribution history as the overview's dividend yield reads
- * it. A trailing yield is measured from it as DVD measures it. A forward
- * yield reads declarations for its next distribution, or cash history once its
- * ex-date is far enough past for the dividend to have stopped; without a
- * history, Gloom Cloud's fifteen months decide on the ex-date alone.
- */
+/** The listing's distribution history as the overview's dividend yield reads it. */
 export function useOverviewDividend(
   symbol: string | null,
   exchange: string,

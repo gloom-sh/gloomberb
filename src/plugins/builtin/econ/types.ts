@@ -10,11 +10,7 @@ export interface EconEvent {
   forecast: string | null;
   prior: string | null;
   impact: EconImpact;
-  /**
-   * Rows Gloom Cloud adds beside its feeds: a central bank's kept decision or
-   * a statistics office's listed release. The feeds' own rows carry none of
-   * the fields below.
-   */
+  /** Rows Gloom Cloud adds beside its feeds: a central bank's kept decision or a statistics office's listed release. */
   kind?: "central-bank-decision" | "statistics-release";
   /** The publisher's own clock time and its IANA zone; null when it states no time. */
   localTime?: string | null;

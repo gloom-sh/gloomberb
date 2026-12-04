@@ -8,11 +8,7 @@ const MS_PER_DAY = 86_400_000;
 const CHICAGO = "America/Chicago";
 const NEW_YORK = "America/New_York";
 
-/**
- * One stretch of a trade date's trading, in minutes after local midnight. An
- * evening stretch opens the calendar day before its trade date (Sunday
- * evening's is Monday's) and runs to `close` on the trade date.
- */
+/** One stretch of a trade date's trading, in minutes after local midnight. */
 interface TradingStretch {
   open: number;
   close: number;
@@ -30,10 +26,7 @@ const hm = (hours: number, minutes = 0) => hours * 60 + minutes;
 const dayOnly = (venue: string, timeZone: string, open: number, close: number): ProductHours =>
   ({ venue, timeZone, stretches: [{ open, close }] });
 
-/**
- * CBOT grains and oilseeds: 19:00 to 07:45 Central from Sunday evening, a
- * pause, then 08:30 to 13:20, Monday to Friday.
- */
+/** CBOT grains and oilseeds: 19:00 to 07:45 Central from Sunday evening, a pause, then 08:30 to 13:20, Monday to Friday. */
 const GRAINS: ProductHours = {
   venue: "CBT",
   timeZone: CHICAGO,
@@ -43,11 +36,8 @@ const GRAINS: ProductHours = {
 const LIVESTOCK = dayOnly("CME", CHICAGO, hm(8, 30), hm(13, 5));
 
 /**
- * Contracts whose regular hours are shorter than CME Globex's whole day (17:00
- * to 16:00 Central), by root, as CME Group (cmegroup.com/trading-hours) and
- * ICE Futures U.S. (ice.com, softs; trading-sessions.ts keeps their opens)
- * publish them. Each trades nothing outside these hours, whatever state its
- * venue's quote carries.
+ * Contracts whose regular hours are shorter than CME Globex's whole day (17:00 to 16:00 Central), by
+ * root, as CME Group (cmegroup.com/trading-hours) and ICE Futures U.S. (ice.com, softs; trading-sessions.ts keeps their opens) publish them.
  */
 const PRODUCT_HOURS: Readonly<Record<string, ProductHours>> = {
   ZC: GRAINS, ZS: GRAINS, ZW: GRAINS, ZM: GRAINS, ZL: GRAINS, KE: GRAINS, ZO: GRAINS, ZR: GRAINS,
@@ -82,16 +72,8 @@ function isUsHolidayOrEarlyClose(date: string): boolean | null {
 }
 
 /**
- * Whether a futures contract with its own shorter hours (grains and oilseeds,
- * livestock, lumber, ICE U.S. softs) is trading at `time`, by its product's
- * clock and not by its quote: CBOT corn reopens at 19:00 Central on Sunday,
- * two hours after CME Globex, coffee at 04:15 New York on Monday, and a quote
- * of either can read REGULAR from Globex's reopen. False outside its hours,
- * in its pauses, on a weekend, and on a trade date its venue's calendar
- * closes. Null for a contract that trades Globex's whole day or whose hours
- * are not known here, and, inside its hours, on a trade date the calendar
- * cannot vouch for (not published, or a US holiday or early close, whose
- * hours vary): the quote's own state says those.
+ * Whether a futures contract with its own shorter hours (grains and oilseeds, livestock, lumber, ICE
+ * U.S. softs) is trading at `time`, by its product's clock and not by its quote: CBOT corn reopens at 19:00 Central on Sunday, two hours after CME Globex, coffee at 04:15 New York on Monday, and a quote of either can read REGULAR from Globex's reopen.
  */
 export function futuresProductOpen(symbol: string | undefined, exchange: string | undefined, time: number): boolean | null {
   if (!symbol || !Number.isFinite(time)) return null;

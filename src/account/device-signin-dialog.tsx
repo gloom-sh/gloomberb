@@ -1,9 +1,6 @@
 /**
- * QR sign-in UI: the hook and panel every QR surface shares, the full-screen
- * dialog, and the request bridge that lets the command bar open it. Commands
- * run outside the React tree, so `requestDeviceSignInDialog` hands the request
- * to `DeviceSignInDialogHost`, which the shell mounts for the life of the app
- * and which owns the actual dialog.
+ * QR sign-in UI: the hook and panel every QR surface shares, the full-screen dialog, and the request
+ * bridge that lets the command bar open it.
  */
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { AuthUser } from "../api-client";
@@ -105,9 +102,8 @@ export function DeviceSignInPanel({
 }
 
 /**
- * Rows the dialog's own lines take around the panel: the terminal's margins,
- * border and padding (7), title, subtitle and key line with the blank rows
- * between them, and the desktop's frame, title block and Cancel.
+ * Rows the dialog's own lines take around the panel: the terminal's margins, border and padding (7),
+ * title, subtitle and key line with the blank rows between them, and the desktop's frame, title block and Cancel.
  */
 const TERMINAL_DIALOG_ROWS = 12;
 const DESKTOP_DIALOG_ROWS = 10;

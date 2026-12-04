@@ -45,10 +45,8 @@ interface EpisodeCloses {
 }
 
 /**
- * The closes the replays read, kept small enough to cache: each instrument's
- * and each currency's at the start and end of every episode it traded
- * through. An episode missing from an instrument's entry is one it has no
- * closes for (listed later, or halted across a boundary).
+ * The closes the replays read, kept small enough to cache: each instrument's and each currency's at
+ * the start and end of every episode it traded through.
  */
 export interface RiskEpisodeHistory {
   /** By instrument (riskInstrumentId), then episode. */

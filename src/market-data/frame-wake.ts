@@ -5,10 +5,8 @@ export interface DataFrameWake {
   /** The market data clock (monotonic, in ms). */
   now(): number;
   /**
-   * Renders the component again in the first market data frame at or after
-   * `time` on that clock, waiting up to one frame interval longer for a frame
-   * that brings quotes. Booked twice, the earlier time wins; a component that
-   * still needs one after it renders books again.
+   * Renders the component again in the first market data frame at or after `time` on that clock, waiting
+   * up to one frame interval longer for a frame that brings quotes.
    */
   wakeAt(time: number): void;
   /** Drops a booked render that is no longer needed. */

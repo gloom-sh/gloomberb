@@ -2,11 +2,7 @@ import { createPaneRequestChannel } from "../plugins/builtin/shared/pane-request
 
 export type TeamPaneSection = "feed" | "members" | "invites" | "channels" | "names" | "settings";
 
-/**
- * What the pane should show when it opens or is brought back: a team and a
- * section, or the create form. Commands and chips set it before creating the
- * pane; an open pane consumes it as it arrives, the way ACM tabs work.
- */
+/** What the pane should show when it opens or is brought back: a team and a section, or the create form. */
 export interface TeamPaneView {
   teamId?: string | null;
   section?: TeamPaneSection;

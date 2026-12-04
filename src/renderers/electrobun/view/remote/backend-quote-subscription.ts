@@ -40,13 +40,7 @@ function targetsSignature(targets: QuoteSubscriptionTarget[]): string {
     .sort());
 }
 
-/**
- * Keeps one window's quote targets subscribed in the backend process. A new
- * target set is registered before the one it replaces is retired, so symbols
- * in both never drop to zero listeners there: a priority change does not close
- * the cloud socket or restart a broker's market data line. An unchanged set
- * sends nothing.
- */
+/** Keeps one window's quote targets subscribed in the backend process. */
 export function createBackendQuoteSubscription(deps: BackendQuoteSubscriptionDeps): {
   sync(targets: QuoteSubscriptionTarget[]): void;
 } {

@@ -4,10 +4,8 @@ import { formatUtcDayTime } from "../../../utils/utc-time";
 import { tapeTimeKey } from "./model";
 
 /**
- * A time as `--from` and `--to` take it: a time of day, `10:30` or `10:30:15`
- * on New York's clock, the session's own, or `14:30Z` / `14:30 UTC` on UTC's;
- * or a timestamp, `2026-11-20T14:30:00Z` (with an offset, or bare on New
- * York's clock), which also names its day (`instant`).
+ * A time as `--from` and `--to` take it: a time of day, `10:30` or `10:30:15` on New York's clock, the
+ * session's own, or `14:30Z` / `14:30 UTC` on UTC's; or a timestamp, `2026-11-20T14:30:00Z` (with an offset, or bare on New York's clock), which also names its day (`instant`).
  */
 export interface TapeClock {
   /** Seconds after midnight. */

@@ -1,9 +1,6 @@
 import type { DatedObservation } from "./series-cache";
 
-/**
- * How a raw FRED series becomes the number people quote. An index level like CPI
- * is meaningless on its own; the year-over-year change is the statistic.
- */
+/** How a raw FRED series becomes the number people quote. */
 export type StatTransform =
   | "level"
   | "yoy"
@@ -63,9 +60,7 @@ export function applyTransform(
 
   const perYear = transform === "qoq-annualized" ? 4 : periodsPerYear(clean);
   const lag = transform === "yoy" ? perYear : 1;
-  // FRED monthly/quarterly observations represent calendar periods. Removing a
-  // missing month before applying a positional lag turns y/y into a 13-month
-  // change, or reports a two-quarter GDP move as one quarter's annualized rate.
+  // FRED monthly/quarterly observations represent calendar periods.
   const calendarCadence = perYear === 12 || perYear === 4 || perYear === 1;
   const byMonth = new Map(clean.map((point) => [point.date.slice(0, 7), point]));
   const lagMonths = transform === "yoy" ? 12 : 12 / perYear;

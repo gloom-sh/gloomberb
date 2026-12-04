@@ -29,22 +29,14 @@ export function isFundType(value?: string): boolean {
 }
 
 /**
- * Whether an equity SEC pane (filings, insider transactions) can show the
- * ticker: an equity, or a type not filled in yet, that is not known to be
- * listed outside the US. A ticker whose venue and currency were never filled
- * in, as when its quote is unavailable, is looked up as a US ticker, as the
- * SEC issuer lookup does with a symbol that names no venue.
+ * Whether an equity SEC pane (filings, insider transactions) can show the ticker: an equity, or a type
+ * not filled in yet, that is not known to be listed outside the US.
  */
 export function mayBeUsEquityTicker(ticker: TickerRecord | null | undefined): boolean {
   return mayBeUsListingOfType(ticker, isEquityType);
 }
 
-/**
- * `mayBeUsEquityTicker`, or an equity listed abroad on a venue its metadata
- * names. The SEC lookup takes such a listing by its company, which either
- * files there (Sanofi, a foreign private issuer) or files nothing
- * (`noSecReportsNotice`); without the venue it cannot place the listing.
- */
+/** `mayBeUsEquityTicker`, or an equity listed abroad on a venue its metadata names. */
 export function mayBeSecEquityListing(ticker: TickerRecord | null | undefined): boolean {
   if (mayBeUsEquityTicker(ticker)) return true;
   return isTickerOfType(ticker, isEquityType) && nonUsSecListingVenue(ticker!.metadata.ticker, ticker!.metadata.exchange) != null;
@@ -56,10 +48,8 @@ export function mayBeUsEquityOrFundTicker(ticker: TickerRecord | null | undefine
 }
 
 /**
- * Whether the fund view (ETF) can open on the ticker: `mayBeUsEquityOrFundTicker`,
- * or an equity or fund known to be listed abroad (3046.HK), which the view
- * gives its issuer's figures where Gloom reads them, and its issuer's page
- * otherwise. Before this `ETF 3046.HK` opened nothing.
+ * Whether the fund view (ETF) can open on the ticker: `mayBeUsEquityOrFundTicker`, or an equity or
+ * fund known to be listed abroad (3046.HK), which the view gives its issuer's figures where Gloom reads them, and its issuer's page otherwise.
  */
 export function mayBeFundViewTicker(ticker: TickerRecord | null | undefined): boolean {
   if (mayBeUsEquityOrFundTicker(ticker)) return true;
@@ -80,11 +70,8 @@ function mayBeUsListingOfType(
 }
 
 /**
- * The metadata places the listing outside the US: a non-USD currency, venues
- * none of which is a US exchange, or, with no venue, a symbol that names one
- * abroad (SAN:EPA, VOD.L, 7203.T). A missing currency or venue is unknown
- * rather than foreign. SEC filings, FINRA short interest, 13F and
- * congressional disclosures only cover US listings.
+ * The metadata places the listing outside the US: a non-USD currency, venues none of which is a US
+ * exchange, or, with no venue, a symbol that names one abroad (SAN:EPA, VOD.L, 7203.T).
  */
 export function isKnownNonUsListing(ticker: TickerRecord | null | undefined): boolean {
   if (!ticker) return false;
@@ -100,21 +87,14 @@ export function isKnownNonUsListing(ticker: TickerRecord | null | undefined): bo
   return tickerHasListingSuffix(symbol.symbol);
 }
 
-/**
- * The metadata shows the ticker is not a US equity: a non-equity type or a
- * listing known to be outside the US. A ticker with no venue or currency is
- * unknown rather than foreign, e.g. an unsaved symbol whose quote is
- * unavailable.
- */
+/** The metadata shows the ticker is not a US equity: a non-equity type or a listing known to be outside the US. */
 export function isKnownNonUsEquityTicker(ticker: TickerRecord | null | undefined): boolean {
   return !!ticker && !mayBeUsEquityTicker(ticker);
 }
 
 /**
- * The venue an SEC issuer lookup has to respect: a listing outside the US,
- * whose bare symbol the SEC may know as another company (SAN is Banco
- * Santander in New York, Sanofi in Paris). Null for a US venue, a routing
- * destination or no venue at all, which look the symbol up as a US ticker.
+ * The venue an SEC issuer lookup has to respect: a listing outside the US, whose bare symbol the SEC
+ * may know as another company (SAN is Banco Santander in New York, Sanofi in Paris).
  */
 export function nonUsSecListingVenue(ticker: string, exchange?: string): string | null {
   const listing = parsePublicTickerKey(ticker);
@@ -128,11 +108,8 @@ export function nonUsSecListingVenue(ticker: string, exchange?: string): string 
 const US_TIME_ZONES = new Set(["America/New_York", "America/Chicago"]);
 
 /**
- * The exchange abroad a listing key names, for data that covers US listings
- * only (US options and trades, FINRA short interest, the US earnings board):
- * EPA for SAN:EPA, JPX for 7203:JPX. Null for a US exchange, no exchange, and
- * venues with no home market (futures, currency and crypto venues), which
- * such data reads by symbol.
+ * The exchange abroad a listing key names, for data that covers US listings only (US options and
+ * trades, FINRA short interest, the US earnings board): EPA for SAN:EPA, JPX for 7203:JPX.
  */
 export function listingAbroadVenue(key: string, exchange?: string | null): string | null {
   const venue = nonUsSecListingVenue(key, exchange ?? undefined);
@@ -144,31 +121,23 @@ export function listingAbroadVenue(key: string, exchange?: string | null): strin
 export const US_FUND_FACTS_ONLY = "Fund facts (fee, NAV, premium) cover US-listed funds and Hong Kong's spot bitcoin and ether ETFs only.";
 
 /**
- * Whether a fund on this venue abroad can have facts: Hong Kong, whose spot
- * bitcoin and ether ETFs Gloom reads from their issuers. The server says which
- * of its funds are covered.
+ * Whether a fund on this venue abroad can have facts: Hong Kong, whose spot bitcoin and ether ETFs
+ * Gloom reads from their issuers.
  */
 export function hasFundFactsAbroad(exchange?: string | null): boolean {
   return canonicalExchange(exchange ?? undefined) === "HKEX";
 }
 
 /**
- * What fund facts are asked for by, for a fund on a venue abroad: a bare
- * code with its venue's key (3046 on HKEX as 3046:XHKG), so the server reads
- * it as that listing and not as a US ticker; a key or suffix that already
- * names its venue (3046:HKEX, 3046.HK) as it is.
+ * What fund facts are asked for by, for a fund on a venue abroad: a bare code with its venue's key
+ * (3046 on HKEX as 3046:XHKG), so the server reads it as that listing and not as a US ticker; a key or suffix that already names its venue (3046:HKEX, 3046.HK) as it is.
  */
 export function fundFactsAbroadKey(symbol: string, exchange?: string | null): string {
   if (parsePublicTickerKey(symbol).exchange || tickerHasListingSuffix(symbol)) return symbol;
   return publicTickerKey(symbol, exchange ?? undefined);
 }
 
-/**
- * The symbol data that covers US listings only reads a listing by: AAPL for
- * AAPL:NASDAQ, ^SPX as it is. A listing abroad throws, naming what covers US
- * listings only, rather than read its bare symbol, which can be another
- * company's US ticker (SAN:EPA is Sanofi, SAN in New York Banco Santander).
- */
+/** The symbol data that covers US listings only reads a listing by: AAPL for AAPL:NASDAQ, ^SPX as it is. */
 export function usListingsOnlyNote(what: string, key: string, exchange?: string | null): string | null {
   const venue = listingAbroadVenue(key, exchange);
   return venue ? `${what} covers US listings only, and ${parsePublicTickerKey(key.trim()).symbol}:${venue} is listed on ${exchangeLabel(venue)}.` : null;

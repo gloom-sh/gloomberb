@@ -2,11 +2,7 @@ import { ambiguousNumberMessage, parseTypedNumber } from "../../../utils/decimal
 import { DEFAULT_OPTION_CALC_DRAFT, updateOptionCalcDraft, type OptionCalcDraft } from "./model";
 import type { CashDividend } from "./binomial";
 
-/**
- * A number as `fx` and FXC read one: `1.234,5`, `1 234,5` and `1,234.5` as
- * written, a decimal comma (`25,5`) a decimal. A lone comma before three
- * digits (`1,234`) could be either, and the message names both readings.
- */
+/** A number as `fx` and FXC read one: `1.234,5`, `1 234,5` and `1,234.5` as written, a decimal comma (`25,5`) a decimal. */
 function numberInput(value: unknown, label: string): number {
   if (typeof value === "number") {
     if (!Number.isFinite(value)) throw new Error(`${label} must be a finite number.`);

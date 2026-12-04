@@ -22,21 +22,13 @@ export function lastSyncedTickersById(baselinePayload: unknown): Map<string, Rec
   return byId;
 }
 
-/**
- * Compared as stored. What this device last synced is read back from storage
- * at launch without the fields that were undefined, so set against a copy
- * collected fresh as is, every ticker read as edited here: a device started
- * after a while away kept all its old rows and pushed them over newer ones.
- */
+/** Compared as stored. */
 export function sameAsStored(left: unknown, right: unknown): boolean {
   const stored = (value: unknown) => (value === undefined ? null : JSON.parse(JSON.stringify(value)));
   return stableStringify(stored(left)) === stableStringify(stored(right));
 }
 
-/**
- * A ticker's own fields. Quotes churn on every refresh, and which portfolios
- * hold it, and how much, merges portfolio by portfolio.
- */
+/** A ticker's own fields. */
 function tickerOwnFields(metadata: Record<string, unknown>): Record<string, unknown> {
   const { quote: _quote, positions: _positions, portfolios: _portfolios, ...rest } = metadata;
   return rest;
@@ -76,13 +68,7 @@ export interface PulledTickersMerge {
   localOnly: LocalOnlyScope | null;
 }
 
-/**
- * Which side holds the latest sync of each live broker portfolio. Its
- * positions are what the broker last reported, so only a later sync replaces
- * them: a pushed copy older than this device's (from a device that was away,
- * or an older build) never takes away positions this device's broker reported
- * since, whatever other portfolios hold on the same ticker.
- */
+/** Which side holds the latest sync of each live broker portfolio. */
 export function latestBrokerPortfolioSyncs(
   atPullStart: AppConfig,
   live: AppConfig,
@@ -111,10 +97,8 @@ export function latestBrokerPortfolioSyncs(
 }
 
 /**
- * A pulled ticker merged with this device's, portfolio by portfolio: this
- * device's part in a portfolio stays when it changed it since it last synced,
- * a live broker portfolio goes to the side with its latest sync, and the rest
- * comes from the pull. Broker contracts never sync and stay local.
+ * A pulled ticker merged with this device's, portfolio by portfolio: this device's part in a portfolio
+ * stays when it changed it since it last synced, a live broker portfolio goes to the side with its latest sync, and the rest comes from the pull.
  */
 export function mergePulledTicker(
   current: TickerRecord | undefined,
@@ -190,9 +174,8 @@ export function mergePulledTicker(
 }
 
 /**
- * A ticker the pull did not carry: without what removed broker profiles left,
- * and without positions in a broker portfolio whose later sync elsewhere no
- * longer reports the ticker. Null when nothing changes.
+ * A ticker the pull did not carry: without what removed broker profiles left, and without positions in
+ * a broker portfolio whose later sync elsewhere no longer reports the ticker.
  */
 export function withoutUnpulledHoldings(ticker: TickerRecord, merge: PulledTickersMerge): TickerRecord | null {
   const sold = (portfolioId: string) => merge.brokerPortfolios.get(portfolioId) === "pulled";

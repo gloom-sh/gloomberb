@@ -77,9 +77,7 @@ export function ChatPane({ focused, width, height }: PaneProps) {
   }, [dispatch, paneId, stateRef]);
   const [channelId, setLocalChannelId] = useState(initialChannelIdRef.current);
   const pendingChannelIdRef = useRef<string | null>(null);
-  // A channel set from outside the pane (the command bar, the unread list)
-  // usually arrives with focus. Taking it in the same render keeps the pane
-  // from showing the old channel focused for a frame, which marks it read.
+  // A channel set from outside the pane (the command bar, the unread list) usually arrives with focus.
   const [followedChannelId, setFollowedChannelId] = useState(persistedChannelId);
   if (followedChannelId !== persistedChannelId) {
     setFollowedChannelId(persistedChannelId);

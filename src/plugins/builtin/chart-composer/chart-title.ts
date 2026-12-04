@@ -11,9 +11,8 @@ const CHART_TITLE_PREFIXES = new Set(["G", "GP", "GIP", "CMP", "GF", "GE"]);
 const TITLE_SERIES_SHOWN = 3;
 
 /**
- * What a registered series reads as in a chart's title: without its ticker
- * when the chart shows that ticker's price, and once for all of its lines
- * (`Z-score`, not `AAPL · Z-score · Z · AAPL · Z-score · Upper`).
+ * What a registered series reads as in a chart's title: without its ticker when the chart shows that
+ * ticker's price, and once for all of its lines (`Z-score`, not `AAPL · Z-score · Z · AAPL · Z-score · Upper`).
  */
 function capabilityTitlePart(
   source: { capabilityId: string; seriesId: string },
@@ -81,10 +80,8 @@ export function chartTitle(spec: ChartSpec, prefix = "G"): string {
 }
 
 /**
- * Whether `title` is one a chart's series gave it: its command, then series
- * the chart draws (`CMP SMH · QQQ · RSP`, `+1` after them for more), or the
- * title of a chart with none. One the user gave the pane, or a command's own
- * (`G Chokepoint transits`), is not.
+ * Whether `title` is one a chart's series gave it: its command, then series the chart draws (`CMP SMH
+ * · QQQ · RSP`, `+1` after them for more), or the title of a chart with none.
  */
 function isSeriesTitle(title: string, spec: ChartSpec): boolean {
   if (title === chartTitle(spec)) return true;
@@ -98,11 +95,8 @@ function isSeriesTitle(title: string, spec: ChartSpec): boolean {
 }
 
 /**
- * The title a chart pane takes when its series change from `previous` to
- * `next`, while its title is still the one its series gave it: SPY added to
- * `CMP SMH · QQQ · RSP` is counted (`CMP SMH · QQQ · RSP +1`), as `CMP SMH,
- * QQQ, RSP, SPY` titles it. Null when the series it names stay the same or
- * the user titled the pane.
+ * The title a chart pane takes when its series change from `previous` to `next`, while its title is
+ * still the one its series gave it: SPY added to `CMP SMH · QQQ · RSP` is counted (`CMP SMH · QQQ · RSP +1`), as `CMP SMH, QQQ, RSP, SPY` titles it.
  */
 export function retitledChart(title: string | undefined, previous: ChartSpec, next: ChartSpec): string | null {
   const current = title?.trim();

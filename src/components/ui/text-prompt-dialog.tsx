@@ -31,11 +31,7 @@ export interface TextPromptDialogProps extends PromptContext<string> {
   footer?: string;
 }
 
-/**
- * Asks for one line of text, or a few with `multiline`. Enter or the primary
- * button resolves the trimmed value; Esc and Cancel close without one (the
- * prompt resolves undefined).
- */
+/** Asks for one line of text, or a few with `multiline`. */
 export function TextPromptDialog({
   resolve,
   dismiss,

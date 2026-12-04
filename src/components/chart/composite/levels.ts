@@ -14,10 +14,7 @@ export interface CompositeChartLevel {
   editable: boolean;
   /** Whether the chart's level action applies to it. */
   actionable: boolean;
-  /**
-   * An editable level that a plain press and drag moves, with no tool in
-   * hand, as an order's line does; the level tool still moves it by keyboard.
-   */
+  /** An editable level that a plain press and drag moves, with no tool in hand, as an order's line does. */
   draggable?: boolean;
   /** Optional read-only annotation, independent of drawing-tool selection. */
   label?: string;
@@ -92,9 +89,8 @@ export function hitTestLevel(levels: readonly ProjectedLevel[], yRatio: number, 
 }
 
 /**
- * A price placed by pointer or arrow key, rounded to what the axis can tell
- * apart (about a two-hundredth of its span), so a level reads 230.45, not
- * 230.4471.
+ * A price placed by pointer or arrow key, rounded to what the axis can tell apart (about a
+ * two-hundredth of its span), so a level reads 230.45, not 230.4471.
  */
 export function roundLevelValue(value: number, domain: Pick<CompositeAxisDomain, "min" | "max">): number {
   const span = Math.abs(domain.max - domain.min);
@@ -103,12 +99,7 @@ export function roundLevelValue(value: number, domain: Pick<CompositeAxisDomain,
   return Number(value.toFixed(decimals));
 }
 
-/**
- * The level labels that fit on the axis beside the ones already there, taken
- * in the order given. Each needs a row of its own, measured by `rowOf` in rows
- * (fractional on the desktop), so a level close to another keeps its line and
- * loses only its label.
- */
+/** The level labels that fit on the axis beside the ones already there, taken in the order given. */
 export function fitAxisLabels<T>(
   candidates: readonly T[],
   taken: readonly T[],

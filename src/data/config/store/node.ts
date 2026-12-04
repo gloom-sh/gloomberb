@@ -32,10 +32,8 @@ const configLog = debugLog.createLogger("config");
 const IN_MEMORY_DATA_DIR = ":memory:";
 
 /**
- * The config.json for a data directory: the file inside it, except that the
- * default data directory of the XDG layout keeps its config in the config
- * directory. A data directory chosen in config.json still carries its own
- * file, as everywhere else, and the global one only points at it.
+ * The config.json for a data directory: the file inside it, except that the default data directory of
+ * the XDG layout keeps its config in the config directory.
  */
 function configFileFor(dataDir: string): string {
   const dirs = getGloomberbDirs();
@@ -45,15 +43,7 @@ function configFileFor(dataDir: string): string {
 
 const expandHomePath = expandUserHome;
 
-/**
- * The data directory the global config records, or null on a first run.
- *
- * Under `GLOOMBERB_HOME` or the XDG layout, a recorded directory that no
- * longer exists gives way to the default data directory: a config.json
- * carried along in a moved folder still names the old `~/.gloomberb`, and
- * honouring that would recreate the old folder, which is the one thing the
- * move was meant to avoid.
- */
+/** The data directory the global config records, or null on a first run. */
 export async function getDataDir(): Promise<string | null> {
   try {
     const dirs = getGloomberbDirs();
@@ -70,10 +60,8 @@ export async function getDataDir(): Promise<string | null> {
 }
 
 /**
- * Whether the plugins folder holds a copy of a plugin that is built in now,
- * under its own folder name or another whose gloom.json claims the id. Only a
- * one-time migration asks, so no ordinary load reads the folder. The folder is
- * resolved per call, so a test can point it away from the real plugins.
+ * Whether the plugins folder holds a copy of a plugin that is built in now, under its own folder name
+ * or another whose gloom.json claims the id.
  */
 function hasAbsorbedPluginCheckout(pluginId: string): boolean {
   const pluginsDir = getGloomberbDirs().plugins;
@@ -108,9 +96,7 @@ async function loadConfigState(dataDir: string): Promise<{ config: AppConfig; ne
     const saved = JSON.parse(raw) as Record<string, unknown>;
     const state = normalizeLoadedConfig(saved, dataDir, migrationHost);
     noteSharedFileRead(configPath, raw);
-    // A config.json that names a different directory than the one it belongs
-    // to came along with a moved folder. Record where it lives now, so the next
-    // launch reads it directly instead of through the missing-path fallback.
+    // A config.json that names a different directory than the one it belongs to came along with a moved folder.
     const recorded = typeof saved.dataDir === "string" ? saved.dataDir : null;
     return {
       config: markChangesHeld(configPath, state.config),

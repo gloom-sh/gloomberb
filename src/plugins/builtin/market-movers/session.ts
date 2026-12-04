@@ -34,10 +34,8 @@ export interface UsSession {
 }
 
 /**
- * What is trading in New York at `now`: the pre-market from 04:00, the regular
- * session on the published calendar's hours (13:00 closes included), and four
- * hours after the close. Holidays and weekends are closed. Past the published
- * years it falls back to weekday hours.
+ * What is trading in New York at `now`: the pre-market from 04:00, the regular session on the
+ * published calendar's hours (13:00 closes included), and four hours after the close.
  */
 export function usSessionAt(now: number): UsSession {
   const date = zonedDateKey(now, NEW_YORK);

@@ -22,17 +22,10 @@ export interface SelectFieldProps {
   options: SelectFieldOption[];
   width?: number | string;
   height?: number;
-  /**
-   * `field` is the framed form control used in dialogs. `well` uses a quiet
-   * filled surface; `inline` reads as text. All open the same Menu.
-   */
+  /** `field` is the framed form control used in dialogs. */
   variant?: "field" | "inline" | "well";
   includeUnsetOption?: boolean;
-  /**
-   * Return focus to the trigger when the menu closes (inside a dialog). A list
-   * that moves its own highlight, such as pane settings, turns it off so the
-   * arrows keep moving the list.
-   */
+  /** Return focus to the trigger when the menu closes (inside a dialog). */
   restoreFocus?: boolean;
   selectRef?: (handle: SelectFieldHandle | null) => void;
   controlRef?: Ref<SelectFieldHandle>;
@@ -45,9 +38,8 @@ export function openSelectField(handle: SelectFieldHandle | null | undefined) {
 }
 
 /**
- * Desktop single-select field: a trigger that opens the kit Menu in the kit
- * Popover, so every dropdown in the app looks and behaves the same. The
- * desktop host draws it; the terminal uses SelectButton's choice dialog.
+ * Desktop single-select field: a trigger that opens the kit Menu in the kit Popover, so every dropdown
+ * in the app looks and behaves the same.
  */
 export function SelectField(props: SelectFieldProps) {
   const HostSelectField = useUiHost().SelectField as ComponentType<SelectFieldProps> | undefined;

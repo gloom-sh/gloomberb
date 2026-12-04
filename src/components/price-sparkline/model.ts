@@ -39,13 +39,7 @@ function closeValue(point: PricePoint): number | null {
   return Number.isFinite(point.close) ? point.close : null;
 }
 
-/**
- * The bars a sparkline draws: those within the period of the latest one, or
- * the last few when that leaves fewer than two. A series runs oldest to
- * newest, so they are found from its end: every quote that moves a line asks
- * for a month of a series of two thousand weekly bars, and testing each bar
- * cost more than all else the quote set off.
- */
+/** The bars a sparkline draws: those within the period of the latest one, or the last few when that leaves fewer than two. */
 export function resolveSparklineHistory(priceHistory: PricePoint[], period: SparklineWindow = "1M"): PricePoint[] {
   let latest = priceHistory.length - 1;
   while (latest >= 0 && !Number.isFinite(getPricePointTimestamp(priceHistory[latest]!))) latest -= 1;

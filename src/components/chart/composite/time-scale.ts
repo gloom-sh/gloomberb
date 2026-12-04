@@ -4,11 +4,8 @@ import type { CompositeTimeScale } from "./types";
 const DAY_MS = 24 * 60 * 60 * 1_000;
 const QUARTER_HOUR_MS = 15 * 60 * 1_000;
 /**
- * Empty space kept after the newest observation, as a fraction of the visible
- * span, so the last bar is drawn whole with air after it instead of hugging the
- * value axis. Six percent is three to five bar slots on the windows these
- * charts show, and because it scales with the plot it reads the same in a
- * narrow terminal pane and at desktop pixel widths.
+ * Empty space kept after the newest observation, as a fraction of the visible span, so the last bar is
+ * drawn whole with air after it instead of hugging the value axis.
  */
 export const COMPOSITE_RIGHT_OFFSET_RATIO = 0.06;
 const MINIMUM_SLOT_FRACTION = 0.25;
@@ -43,9 +40,8 @@ interface CachedMarketAnchors {
 
 const anchorCache = new WeakMap<ResolvedSeries, CachedMarketAnchors>();
 /**
- * The last anchors built over a history, by its first point: a live chart
- * resolves a new series around the same history points on a tick that adds
- * a bar, and its anchors differ from the last ones only at the end.
+ * The last anchors built over a history, by its first point: a live chart resolves a new series around
+ * the same history points on a tick that adds a bar, and its anchors differ from the last ones only at the end.
  */
 const anchorsByFirstPoint = new WeakMap<ResolvedSeries["points"][number], MarketAnchorBuild>();
 /** Past this many changed anchors, building them again costs less than patching. */

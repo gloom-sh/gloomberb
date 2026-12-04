@@ -61,9 +61,8 @@ function parseLayoutRequirements(value: unknown): LayoutRequirement[] {
 }
 
 /**
- * Lenient about extra keys, unlike the legacy parser: the full shape grows as
- * the server does, and a terminal must not reject a layout because the
- * server learned a new field.
+ * Lenient about extra keys, unlike the legacy parser: the full shape grows as the server does, and a
+ * terminal must not reject a layout because the server learned a new field.
  */
 export function parseCloudLayoutEntry(value: unknown): CloudLayoutEntry | null {
   if (!isRecord(value)) return null;
@@ -119,16 +118,8 @@ function canonicalJson(value: unknown): string {
 }
 
 /**
- * Hashes the content of a publishable payload: pane instances with their
- * titles, bindings, params, settings, and publishable state. The dock tree
- * and floating geometry are left out on purpose; where panes sit is personal.
- * Instances are keyed by what they are, not by their wire id, so reordering
- * the instance list does not read as an edit.
- *
- * A title its pane derives from what the window shows (`derivesTitle`, the
- * panes with `instanceTitle`) is left out too: it says nothing the params and
- * settings do not, and a build that words it differently ("CTM BZ", now
- * "Curve · BZ") retitles the window on open, which is not an edit.
+ * Hashes the content of a publishable payload: pane instances with their titles, bindings, params,
+ * settings, and publishable state.
  */
 /** A pane's shared state without the stack it heads: like the rest of the arrangement, no edit of its content. */
 function arrangementFree(state: Record<string, unknown> | undefined): Record<string, unknown> | undefined {

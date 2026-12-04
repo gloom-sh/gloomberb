@@ -14,11 +14,7 @@ import { RemoteSurface, useRemoteSurfaceHeader, useRemoteSurfaceHeading } from "
 import { holdSetupCard } from "./setup-cards";
 import { useCloudPromptsActive, useOnboardingUpgradeEnabled } from "../../plugins/cloud-prompts";
 
-/**
- * Spacing for the DOM card, in px. The card is a form the user fills in, not
- * pane chrome, so it does not sit on the terminal cell grid: an 8px rhythm with
- * one larger break before the footer.
- */
+/** Spacing for the DOM card, in px. */
 export const ONBOARDING_DESKTOP = {
   padding: `${SPACE.xl}px`,
   radius: RADIUS.lg,

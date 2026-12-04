@@ -1,21 +1,4 @@
-/**
- * The layout a launch draws before the app is up.
- *
- * Loading the app's script and starting it takes a second or more, and the
- * page used to say "Loading Gloomberb..." for that time. Instead the app keeps
- * a copy of its own frame: the header, every pane's chrome with its title and
- * tabs, the dividers and the status bar, with each pane's body and footer
- * left empty. The page draws that copy before its script loads, over the
- * root the app renders into, and the app takes it down the first frame it
- * has drawn its own layout. The copy is redrawn only from the same build, in
- * a window of the same size: anything else could put panes where the app
- * will not. The page's side, the stored format and the script that draws
- * it, is boot-frame-page.ts.
- *
- * Each host keeps the copy where its page can read it before any script has
- * loaded: the web app in localStorage, the desktop app beside the remembered
- * window frame, handed to the window as it opens.
- */
+/** The layout a launch draws before the app is up. */
 
 import {
   BOOT_FRAME_BUILD_GLOBAL,
@@ -29,13 +12,7 @@ import {
 /** What a frame keeps: these elements, and the elements on the way to them. */
 const FRAME_ROLES = ["app-header", "pane-window", "dock-divider", "status-bar"];
 const FRAME_SELECTOR = FRAME_ROLES.map((role) => `[data-gloom-role="${role}"]`).join(", ");
-/**
- * Kept empty: pane bodies and footers are most of the page and are the data
- * the app fills from its cache as it starts. The header's market and its
- * state, an update status said last session ("Restart to update") and
- * the status bar's widgets (an unread count, the account) are not true at the
- * next launch.
- */
+/** Kept empty: pane bodies and footers are most of the page and are the data the app fills from its cache as it starts. */
 const EMPTIED_SELECTOR = [
   "pane-body",
   "pane-footer",
@@ -54,9 +31,8 @@ const ELEMENT_NODE = 1;
 const TEXT_NODE = 3;
 
 /**
- * Copies what the frame keeps of `node`: frame elements whole but for their
- * data, and the elements on the way to them bare. Walks the live tree rather
- * than cloning it all, so pane bodies (most of the page) are never copied.
+ * Copies what the frame keeps of `node`: frame elements whole but for their data, and the elements on
+ * the way to them bare.
  */
 function copyFrame(node: Node, insideFrame: boolean): Node | null {
   if (node.nodeType === TEXT_NODE) return insideFrame ? node.cloneNode(false) : null;

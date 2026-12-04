@@ -7,10 +7,8 @@ export function followUpKey(index: number): string {
 }
 
 /**
- * The questions Ask Gloom suggests asking next, under the newest answer: each
- * the chip a pane shared in chat is, its key in the square and the question
- * beside it, one to a line. A press, or its key once the keyboard has left
- * the question field, asks it.
+ * The questions Ask Gloom suggests asking next, under the newest answer: each the chip a pane shared
+ * in chat is, its key in the square and the question beside it, one to a line.
  */
 export function AnswerFollowUps({
   questions,

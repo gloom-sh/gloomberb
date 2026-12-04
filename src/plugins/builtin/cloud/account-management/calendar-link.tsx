@@ -37,14 +37,8 @@ export interface CalendarLink {
 }
 
 /**
- * The private calendar link of the signed-in account, for every surface that
- * offers it (the account pane's Calendar tab, Add to Calendar): one link to
- * subscribe to in Google, Apple or Outlook Calendar. It is never created on
- * load, only by the first copy. `sessionMarker` names the account: a new one
- * drops the link on screen and reads its own.
- *
- * The link is the secret: it stays in this state and on the clipboard, and
- * goes into no log, export, share or pane state.
+ * The private calendar link of the signed-in account, for every surface that offers it (the account
+ * pane's Calendar tab, Add to Calendar): one link to subscribe to in Google, Apple or Outlook Calendar.
  */
 export function useCalendarLink(sessionMarker: string): CalendarLink {
   const renderer = useRendererHost();

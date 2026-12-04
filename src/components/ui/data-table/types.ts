@@ -41,11 +41,7 @@ export interface DataTableCell {
   valueUnit?: string;
   /** Unit for numeric rendered-view reports and CSV export instead of parsing `text`. */
   reportValueUnit?: string;
-  /**
-   * Exempts this cell from `shot --strict` blank checks when the row owes no value
-   * (pending release, in-talks deal). Derive from row kind/status/time, never from nullness;
-   * marked cells do not count as filling the column for rows that do owe a value.
-   */
+  /** Exempts this cell from `shot --strict` blank checks when the row owes no value (pending release, in-talks deal). */
   mayBeBlank?: boolean;
   content?: ReactNode;
   /** Display width of `content` in terminal cells for column auto-sizing and edge clipping. */
@@ -150,10 +146,8 @@ export interface DataTableProps<
   /** Internal: leading columns excluded from drag/drop. */
   anchoredColumns?: number;
   /**
-   * Columns to hide first when narrow (least needed first; string[] entries drop/keep as an atomic group,
-   * and overlapping groups merge). Desktop/web shrinks `flexGrow` columns first, then drops these, then
-   * trailing columns, never dropping row-identifying, sorted, or final-figure columns (`fitColumnsToWidth`).
-   * Unset drops trailing columns first; exports and reports always keep all columns.
+   * Columns to hide first when narrow (least needed first; string[] entries drop/keep as an atomic
+   * group, and overlapping groups merge).
    */
   columnDropOrder?: readonly (string | readonly string[])[];
   /** Internal: reports measured body width in cells. */

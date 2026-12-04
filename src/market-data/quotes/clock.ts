@@ -1,10 +1,4 @@
-/**
- * Quote timestamps are stamped by the exchange and the server; the freshness
- * gates compare them with this machine's clock. A clock running a little
- * behind would otherwise make every fresh tick look like it came from the
- * future and drop it, so a bounded amount of future time is tolerated. The
- * bound grows with the server offset measured from socket frames.
- */
+/** Quote timestamps are stamped by the exchange and the server; the freshness gates compare them with this machine's clock. */
 const MIN_FUTURE_TOLERANCE_MS = 2_000;
 const OFFSET_MARGIN_MS = 1_000;
 // Far-future stamps are still malformed data, whatever the measured offset.
@@ -15,11 +9,7 @@ const samples: number[] = [];
 let measuredOffsetMs: number | null = null;
 let forwardedOffsetMs: number | null = null;
 
-/**
- * Records one server-stamped frame. Network delay can only make the sample
- * smaller than the true offset, so the largest recent sample is the best
- * estimate of how far the server clock runs ahead of this one.
- */
+/** Records one server-stamped frame. */
 export function recordServerClockSample(serverTimeMs: unknown, receivedAtMs = Date.now()): void {
   if (typeof serverTimeMs !== "number" || !Number.isFinite(serverTimeMs) || serverTimeMs <= 0) return;
   if (!Number.isFinite(receivedAtMs)) return;

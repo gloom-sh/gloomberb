@@ -1,12 +1,6 @@
 import { createListenerSet } from "../utils/listeners";
 
-/**
- * Asking Ask Gloom about a pane. Every pane offers it the same way, with no
- * code of its own: the button beside the `?` in a desktop pane header, Ask
- * Gloom in the pane menu, and the pane-ask key. The shell describes the pane
- * here, and Ask Gloom, while its plugin is on, opens a new conversation with
- * the pane attached.
- */
+/** Asking Ask Gloom about a pane. */
 
 /** A pane as Ask Gloom receives it: what it is and what it showed when asked. */
 export interface AskGloomPaneAttachment {
@@ -24,10 +18,7 @@ export interface AskGloomPaneAttachment {
   args: Readonly<Record<string, string>>;
   /** Its text as drawn when asked, bounded; null when none could be read. */
   visibleText: string | null;
-  /**
-   * The pane shows personal data (`PaneDef.personalData`), so Ask Gloom
-   * asks before anything it shows leaves the device.
-   */
+  /** The pane shows personal data (`PaneDef.personalData`), so Ask Gloom asks before anything it shows leaves the device. */
   personal: boolean;
 }
 
@@ -36,11 +27,7 @@ type AskGloomPaneHandler = (attachment: AskGloomPaneAttachment) => void;
 const handlers = new Set<AskGloomPaneHandler>();
 const listeners = createListenerSet();
 
-/**
- * Ask Gloom takes pane questions while it is registered. The shell offers the
- * button, the menu entry and the key only then, so a profile with the cloud
- * plugin off shows none of them.
- */
+/** Ask Gloom takes pane questions while it is registered. */
 export function registerAskGloomPaneHandler(handler: AskGloomPaneHandler): () => void {
   handlers.add(handler);
   listeners.notify();

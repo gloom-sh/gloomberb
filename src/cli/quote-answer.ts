@@ -446,11 +446,8 @@ async function hongKongCodeNote(listing: CliListing, quote: Quote, market: Listi
 }
 
 /**
- * A symbol written like a currency pair that is not a ticker (USD_NGN, as some
- * FX feeds write a pair) names the listing `gloom search` finds nearest to
- * it, as `watchlist add` does: "Did you mean USDNGN=X (US Dollar/Nigerian
- * Naira)?". When search finds nothing near, the row keeps its own error and its
- * search hint.
+ * A symbol written like a currency pair that is not a ticker (USD_NGN, as some FX feeds write a pair)
+ * names the listing `gloom search` finds nearest to it, as `watchlist add` does: "Did you mean USDNGN=X (US Dollar/Nigerian Naira)?".
  */
 async function withCurrencyPairHint(result: QuoteBatchResult, market: ListingDeps): Promise<QuoteBatchResult> {
   const message = errorMessage(result.error);

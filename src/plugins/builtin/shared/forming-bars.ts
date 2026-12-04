@@ -33,17 +33,8 @@ export interface FormingBarsStep<T> {
 }
 
 /**
- * The step a daily study takes before it reads closes (BT's run, HVG's
- * estimates, HIVG's realized volatility): a bar that is not final is left
- * out, and the report says what it is, by the venue's own clock as GR and
- * CORR read it (dailyBarState): a session still trading is today so far (its
- * close is the latest price); one that has ended with its bar still flagged
- * partial is not final; a future's closed session whose settlement is not in
- * yet is not yet settled. Each close can still move, so a study that kept it
- * would give another answer read again. A US cash close the quote verifies at
- * the bell is a finished close: a study that reads closes alone keeps it and
- * reads nothing else of it (its open, high, low and volume are unverified);
- * one that reads whole bars leaves it out as a close only.
+ * The step a daily study takes before it reads closes (BT's run, HVG's estimates, HIVG's realized
+ * volatility): a bar that is not final is left out, and the report says what it is, by the venue's own clock as GR and CORR read it (dailyBarState): a session still trading is today so far (its close is the latest price); one that has ended with its bar still flagged partial is not final; a future's closed session whose settlement is not in yet is not yet settled.
  */
 export function formingBarsStep<T extends DailyBarFields>(bars: readonly T[], options?: FormingBarsOptions & { closesOnly?: false }): FormingBarsStep<T>;
 export function formingBarsStep(bars: readonly PricePoint[], options: FormingBarsOptions): FormingBarsStep<PricePoint>;
@@ -80,10 +71,8 @@ const KIND_TEXT: Record<FormingBarKind, string> = {
 };
 
 /**
- * What the bars left out are, after their dates: "is today so far (partial)",
- * "is not final (partial)", "is not yet settled (unsettled)", "is a verified
- * regular-session close only, not a full daily bar (partial)", or for several
- * of more than one kind "are not final or today so far".
+ * What the bars left out are, after their dates: "is today so far (partial)", "is not final
+ * (partial)", "is not yet settled (unsettled)", "is a verified regular-session close only, not a full daily bar (partial)", or for several of more than one kind "are not final or today so far".
  */
 export function formingBarsState(left: readonly { bar: DatedBar; kind: FormingBarKind }[]): string {
   const one = left.length === 1;

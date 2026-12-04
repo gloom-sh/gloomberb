@@ -1,16 +1,8 @@
 import { toBasisPoints } from "./basis-points";
 
 /**
- * The largest fall from a close to a later close (docs/usage.md, under `history`):
- * the peak it fell from and the trough it reached, each with its date, the
- * fall as a fraction of the peak, and the first later close back at the peak,
- * if any. Read off closes, as returns are; a missing or non-positive close is
- * passed over. The earliest of equal falls is the one named.
- *
- * A series in yield units (^TNX, a yield in percent) falls and rises by its
- * level: the largest fall in percentage points, said in basis points (`bp`),
- * and its largest rise as well (`maxRunUp`). A ratio of two yields is no
- * move anyone reads.
+ * The largest fall from a close to a later close (docs/usage.md, under `history`): the peak it fell
+ * from and the trough it reached, each with its date, the fall as a fraction of the peak, and the first later close back at the peak, if any.
  */
 export interface MaxDrawdown {
   peak: { date: string; close: number };

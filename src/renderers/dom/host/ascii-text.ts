@@ -26,10 +26,8 @@ const WEB_WORDMARKS = new Map<string, string[]>([
 type WebWordmarkVariant = "legacy" | "compat" | null;
 
 /**
- * The DOM host is shared by Electrobun, which passes a real `process.platform`,
- * and the browser build, which passes the sentinel `"browser"` because a web
- * page has no OS of its own. `detectPlatform` trusts only the former and
- * sniffs the navigator for the latter.
+ * The DOM host is shared by Electrobun, which passes a real `process.platform`, and the browser build,
+ * which passes the sentinel `"browser"` because a web page has no OS of its own.
  */
 export function webAsciiTextWordmarkVariant(
   text: string,

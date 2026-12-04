@@ -7,10 +7,8 @@ import { logFailure } from "../../../utils/log-failure";
 import { createTtlCache } from "../../../data/ttl-cache";
 
 /*
- * The stories that report a Form 4, as Gloom Cloud matches them: the filing's
- * owner named in a story about its company's insiders trading, in the months
- * after its trades, the filing among the ones the story's own page lists. What
- * an INS or SEC row names to go from the filing to the news and back.
+ * The stories that report a Form 4, as Gloom Cloud matches them: the filing's owner named in a story
+ * about its company's insiders trading, in the months after its trades, the filing among the ones the story's own page lists.
  */
 
 export interface FilingStory {
@@ -27,9 +25,8 @@ const ACCESSION = /^\d{10}-\d{2}-\d{6}$/;
 /** As many filings as Gloom Cloud reads in one request; a longer list is asked in several. */
 const BATCH = 20;
 /**
- * Batches asked at once: a report of 100 filings asks its five requests in
- * three round trips instead of five, and holds no more than two of the few
- * lookups a server works on at a time.
+ * Batches asked at once: a report of 100 filings asks its five requests in three round trips instead
+ * of five, and holds no more than two of the few lookups a server works on at a time.
  */
 const BATCHES_AT_ONCE = 2;
 /** A filing's stories, by accession, for a few minutes: an INS or SEC pane asks again as its rows redraw. */

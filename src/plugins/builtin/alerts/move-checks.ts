@@ -1,8 +1,4 @@
-// What this device read of each move rule, kept apart from the rules. The
-// synced `moveAlerts` list holds the rules and the latest session each went off
-// in (`moveDay`, for Gloom Cloud), so it changes only when a rule does or goes
-// off; every check and every re-arm for the next session stay in plugin resume
-// state, as IV levels' readings do.
+// What this device read of each move rule, kept apart from the rules.
 import type { QuoteChangeBasis } from "../../../market-data/market/change-basis";
 import type { ExtendedSession } from "../../../market-data/market/status";
 import type { QuoteDataSource } from "../../../types/financials";
@@ -100,12 +96,7 @@ function moveCheckOf(alert: AlertRule): MoveCheck | null {
   };
 }
 
-/**
- * A move rule as this device reads it: the rule with its last reading, and
- * triggered while it waits for the next session. A reading of an earlier
- * arming (before an edit or a re-arm) is not its own. Any other rule, and a
- * move rule never read here, is returned as the rule.
- */
+/** A move rule as this device reads it: the rule with its last reading, and triggered while it waits for the next session. */
 function withMoveCheck(alert: AlertRule, check: MoveCheck | undefined): AlertRule {
   if (!alert.move) return alert;
   const rule = moveRuleOnly(alert);
@@ -142,14 +133,7 @@ export function moveChecksOf(alerts: readonly AlertRule[]): Record<string, MoveC
   return checks;
 }
 
-/**
- * A move rule as the synced list keeps it: the rule, never a reading, so no
- * check writes the list another device pulls. Always active there: whether
- * it went off this session is this device's to say. The latest session it
- * went off in (`moveDay`) goes with it, so Gloom Cloud never alerts on that
- * session again; it changes at most once a session. `syncsMoveDay` says this
- * app keeps `moveDay`, so Gloom Cloud may judge the rule.
- */
+/** A move rule as the synced list keeps it: the rule, never a reading, so no check writes the list another device pulls. */
 export function moveRuleOnly(alert: AlertRule): AlertRule {
   return {
     id: alert.id,

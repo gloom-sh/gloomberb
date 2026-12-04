@@ -1,11 +1,4 @@
-/**
- * How wide a pane sidebar is and whether it is worth drawing.
- *
- * Kept apart from the component so a store that only needs the numbers does
- * not pull a React tree, and above all does not reach the `components` barrel,
- * which re-exports plugin modules and would drag them into a plain module's
- * import graph.
- */
+/** How wide a pane sidebar is and whether it is worth drawing. */
 
 const PANE_SIDEBAR_MIN_WIDTH = 18;
 const PANE_SIDEBAR_MAX_WIDTH = 24;
@@ -40,11 +33,7 @@ export function getPaneSidebarWidthRange(width: number): { min: number; max: num
   };
 }
 
-/**
- * A persisted sidebar width as a usable one. Anything that is not a finite
- * number reads as "follow the pane", which is what an absent, corrupted or
- * older stored value should mean rather than a zero width sidebar.
- */
+/** A persisted sidebar width as a usable one. */
 export function readStoredPaneSidebarWidth(stored: unknown): number | null {
   return typeof stored === "number" && Number.isFinite(stored) ? stored : null;
 }

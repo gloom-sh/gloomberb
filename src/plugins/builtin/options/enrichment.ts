@@ -40,11 +40,7 @@ interface EnrichmentResult {
   error: string | null;
 }
 
-/**
- * Chain response changes drive analytics; streaming spot ticks do not refetch
- * chains. Streamed quotes for the selected expiry (`liveChain`) refit its smile
- * at most once a second against the inputs the last load already resolved.
- */
+/** Chain response changes drive analytics; streaming spot ticks do not refetch chains. */
 export function useOptionsEnrichment(input: {
   instrument: InstrumentRef | null;
   expiration: number | undefined;

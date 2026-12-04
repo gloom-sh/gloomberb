@@ -37,9 +37,8 @@ export type DragPreview =
   };
 
 /**
- * What a pane move takes: a pane in the layout (drawn as an outline until it
- * lands), a floating window with every tab of its stack, or one tab pulled
- * out of a floating stack (an outline too, the stack staying where it is).
+ * What a pane move takes: a pane in the layout (drawn as an outline until it lands), a floating window
+ * with every tab of its stack, or one tab pulled out of a floating stack (an outline too, the stack staying where it is).
  */
 export type PaneDragMode = "docked" | "floating" | "tab";
 
@@ -50,10 +49,7 @@ export interface PaneDragRectState {
   origRect: FloatingRect;
 }
 
-/**
- * The edges of a floating pane a resize moves: -1 the left or top edge, 1 the
- * right or bottom one, 0 neither on that axis.
- */
+/** The edges of a floating pane a resize moves: -1 the left or top edge, 1 the right or bottom one, 0 neither on that axis. */
 export interface ResizeEdges {
   x: -1 | 0 | 1;
   y: -1 | 0 | 1;
@@ -119,9 +115,8 @@ export function constrainFloatingRectToBounds(
 }
 
 /**
- * Where the pointer alone puts a pane on the move, before the screen's edges
- * hold it in: a docked pane at its floating size, held where it was pressed
- * (as far into it as it reaches); a floating one moved by the pointer.
+ * Where the pointer alone puts a pane on the move, before the screen's edges hold it in: a docked pane
+ * at its floating size, held where it was pressed (as far into it as it reaches); a floating one moved by the pointer.
  */
 function freePaneDragRect(
   drag: PaneDragRectState,
@@ -157,9 +152,8 @@ export function resolvePaneDragFloatingRect(
 }
 
 /**
- * Moves one edge of a span by `delta`, keeping it at least `min` long and
- * inside 0..`total`: the far edge (1) grows the length, the near one (-1)
- * moves the start and keeps the far edge where it was.
+ * Moves one edge of a span by `delta`, keeping it at least `min` long and inside 0..`total`: the far
+ * edge (1) grows the length, the near one (-1) moves the start and keeps the far edge where it was.
  */
 function resizeSpan(start: number, length: number, delta: number, edge: -1 | 0 | 1, min: number, total: number): [number, number] {
   if (edge === 1) return [start, Math.max(min, Math.min(total - start, length + delta))];

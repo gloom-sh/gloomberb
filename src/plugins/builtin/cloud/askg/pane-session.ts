@@ -28,12 +28,7 @@ export interface ASKGPaneBindings {
   context: { symbol: string | null; paneId: string };
 }
 
-/**
- * The conversation an Ask Gloom pane is in: the transcript on screen and the
- * answer still coming in. It belongs to the pane, not to one drawing of it, so
- * docking, floating or stacking the pane picks it up where it was instead of
- * mounting an empty conversation and fetching the last one back.
- */
+/** The conversation an Ask Gloom pane is in: the transcript on screen and the answer still coming in. */
 export interface ASKGPaneSession {
   controller: ASKGSessionController;
   bindings: ASKGPaneBindings;

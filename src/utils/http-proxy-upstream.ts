@@ -19,11 +19,7 @@ const REQUEST_BODY_HEADERS = ["content-encoding", "content-language", "content-l
 const REDIRECT_STATUSES = new Set([301, 302, 303, 307, 308]);
 const MAX_REDIRECTS = 5;
 
-/**
- * Whether a proxy may send `method` to a URL: the URL to fetch, or why not and
- * the status to answer with. A redirect is checked with the method it is
- * followed with, a 303 after a POST as a GET.
- */
+/** Whether a proxy may send `method` to a URL: the URL to fetch, or why not and the status to answer with. */
 export type ProxyTargetCheck = (url: string, method: string) => ProxyTargetVerdict | Promise<ProxyTargetVerdict>;
 type ProxyTargetVerdict = { url: URL } | { error: string; status: number };
 
@@ -43,14 +39,8 @@ function upstreamHeaders(raw: Record<string, string>): Headers {
 }
 
 /**
- * Fetches a proxied plugin request, following redirects one hop at a time
- * instead of letting `fetch` do it, so every `Location` passes the same
- * `check` as the first URL. A host that redirects elsewhere (an open
- * redirect, a moved API) would otherwise carry the request anywhere.
- *
- * Method and header handling mirror the Fetch spec: 303, and 301/302 after a
- * POST, become a bodiless GET; credentials the plugin set are dropped when the
- * redirect leaves the origin they were meant for.
+ * Fetches a proxied plugin request, following redirects one hop at a time instead of letting `fetch`
+ * do it, so every `Location` passes the same `check` as the first URL.
  */
 export async function fetchCheckingRedirects(
   first: URL,

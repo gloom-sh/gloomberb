@@ -36,13 +36,7 @@ interface CommandBarKeyboardShortcutArgs {
   visibleListStateRef: RefLike<ListScreenState | null>;
 }
 
-/**
- * Whether the key that opens ticker search should close the bar instead. The
- * bar toggles on any ticker-search chord that could not be typed into the
- * query: a modifier chord, a function key, or the backtick, which has always
- * closed the bar and is not a character anyone searches for. A plain letter
- * bound to ticker search stays typeable here.
- */
+/** Whether the key that opens ticker search should close the bar instead. */
 function isTickerSearchToggle(event: KeyEventLike, keybindings: ResolvedKeybindings): boolean {
   const chords = keybindings.actionsById.get("ticker-search")?.chords ?? [];
   return chords.some((chord) => (
@@ -68,9 +62,7 @@ export function useCommandBarKeyboardShortcuts({
   visibleListStateRef,
 }: CommandBarKeyboardShortcutArgs): void {
   const keybindings = useKeybindings();
-  // The bar sits under every dialog; one opened over it (a form, a sign-in)
-  // gets the keyboard. The bar's handler runs first in the dispatch, so it
-  // steps aside rather than relying on the dialog to stop it.
+  // The bar sits under every dialog; one opened over it (a form, a sign-in) gets the keyboard.
   const dialogOpen = useDialogState((state) => state.isOpen);
   useShortcut((event) => {
     if (event.name === "escape" || isTickerSearchToggle(event, keybindings)) {

@@ -5,11 +5,7 @@ import { colors } from "../../../../theme/colors";
 import { Box, Span, Text, TextAttributes, useUiCapabilities, type BoxRenderable } from "../../../../ui";
 import { TEAM_ACCENT_COLORS, teamAccentHex, teamPrefix } from "../../../../team/model";
 
-/**
- * Every control in the pane registers under a field id. The pane keeps one
- * active id and walks the ring with Tab and the arrows; Enter fires the
- * registered action. Mouse users click; keyboard users reach every control.
- */
+/** Every control in the pane registers under a field id. */
 export interface TeamPaneFocus {
   activeField: string | null;
   setActiveField: (id: string) => void;
@@ -172,9 +168,8 @@ export function PaneCheckbox({
 }
 
 /**
- * The accent picker shows every color as a swatch in that color and checks
- * the chosen one, and it previews the team the way the rest of the app will
- * show it: the sidebar header, the status chip, a tab marker.
+ * The accent picker shows every color as a swatch in that color and checks the chosen one, and it
+ * previews the team the way the rest of the app will show it: the sidebar header, the status chip, a tab marker.
  */
 export function AccentPicker({
   id,

@@ -62,13 +62,7 @@ function seriesDate(date: HeadlessSeries["points"][number]["date"]): string {
   return String(date);
 }
 
-/**
- * The source's result as one table, with the columns that draw it as the
- * source defines them (their formats too). A bundle flattens into one table
- * with a section column, each row tagged with its own section's columns,
- * since two sections can format one key apart; a series into rows of date
- * plus one column per series.
- */
+/** The source's result as one table, with the columns that draw it as the source defines them (their formats too). */
 function viewTableFrom(definition: HeadlessPaneDefinition, result: HeadlessPaneResult): { rows: ViewRow[]; columns: HeadlessPaneColumn[] } {
   switch (definition.shape) {
     case "rows": {
@@ -253,15 +247,7 @@ function checkLoadedView(spec: ViewSpec, loaded: LoadedView): string[] {
   return notes;
 }
 
-/**
- * Loads the spec's source once through `loadViewSource`, the path its pane
- * takes, before the spec is kept. Throws what the source throws (an unknown
- * function with the valid ones, a usage or option error, a failed read), or
- * `UnknownViewKeysError` for keys its rows never carry, so nothing broken is
- * saved. Resolves with what to tell the person: notes the source carried, an
- * empty result, or that it had not answered in time, which is not a failure:
- * a slow source still opens.
- */
+/** Loads the spec's source once through `loadViewSource`, the path its pane takes, before the spec is kept. */
 export async function trialLoadViewSource(
   spec: ViewSpec,
   config: AppConfig,

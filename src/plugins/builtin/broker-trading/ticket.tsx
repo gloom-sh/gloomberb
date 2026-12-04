@@ -80,10 +80,7 @@ function ticketQuoteAge(quote: Quote | undefined, now = Date.now()): string {
 function stepDecimals(step: number): number {
   return Number.isFinite(step) && step > 0 ? Math.max(2, Math.min(8, Math.ceil(-Math.log10(step) - 1e-9))) : 2;
 }
-/**
- * "+1.20 (+0.36%)", or nothing for a quote without a change of its own, such as a spread's. The move takes the
- * price's tick decimals, and its percent two.
- */
+/** "+1.20 (+0.36%)", or nothing for a quote without a change of its own, such as a spread's. */
 function quoteChange(quote: Quote | undefined, decimals: number): string {
   if (!quote || !Number.isFinite(quote.change)) return "";
   const move = quote.change.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: decimals });

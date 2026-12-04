@@ -1,8 +1,6 @@
 /**
- * Every broker a user can connect, whichever way: signed in through the Gloom
- * account (described by the backend) or on this device through an installed
- * adapter. One broker offered both ways is one entry with two methods, so Add
- * Broker and onboarding list "Interactive Brokers" once.
+ * Every broker a user can connect, whichever way: signed in through the Gloom account (described by
+ * the backend) or on this device through an installed adapter.
  */
 import { t, tf } from "../i18n";
 import type { BrokerAdapter } from "../types/broker";
@@ -58,9 +56,8 @@ export function brokerMethodSummary(entry: BrokerDirectoryEntry): string {
 }
 
 /**
- * The method summary with what the broker says of itself, for a list that
- * gives each broker a line under its name: "Sign in · Brokerages you link in
- * SnapTrade" for one that is not itself a broker.
+ * The method summary with what the broker says of itself, for a list that gives each broker a line
+ * under its name: "Sign in · Brokerages you link in SnapTrade" for one that is not itself a broker.
  */
 export function brokerDirectorySummary(entry: BrokerDirectoryEntry): string {
   const described = entry.methods.find((method) => method.kind === "signed-in")?.broker.description?.trim();

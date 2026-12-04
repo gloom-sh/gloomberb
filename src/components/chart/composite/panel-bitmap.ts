@@ -135,9 +135,7 @@ export function useCompositePanelBitmap({
       desktopBitmapRef.current = next;
       desktopDrawnRef.current = input;
       setDesktopBitmap(next);
-      // A chart that fills its box when it opens takes its measured size
-      // before its first paint, by the end of the frame after next. Later
-      // sizes (a resize) keep the debounce.
+      // A chart that fills its box when it opens takes its measured size before its first paint, by the end of the frame after next.
       if (!first) return;
       desktopUnpaintedRef.current = true;
       if (typeof requestAnimationFrame === "function") {

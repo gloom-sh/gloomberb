@@ -1,11 +1,7 @@
 import type { HeadlessPaneRow } from "../../../../types/plugin";
 import type { PortfolioImportSource } from "../../../../types/ticker";
 
-/**
- * A 13F line ranked by reported value, with why it cannot be a portfolio
- * position when it cannot. Read from the rows `fn 13F <manager>` reports, so
- * the import goes through the 13F function rather than the 13F plugin's code.
- */
+/** A 13F line ranked by reported value, with why it cannot be a portfolio position when it cannot. */
 export interface ThirteenFImportLine {
   ticker: string;
   issuer: string;
@@ -41,13 +37,7 @@ const NOT_COMMON: Array<[RegExp, string]> = [
 ];
 const amount = (value: unknown) => (typeof value === "number" && Number.isFinite(value) ? value : null);
 
-/**
- * The manager's current 13F lines, largest reported value first. Common-stock
- * lines with a ticker can become positions; options, principal amounts,
- * preferred stock, warrants, rights and debt, and lines whose CUSIP has no
- * ticker carry the reason they cannot. Two CUSIPs that map to one ticker are
- * one line.
- */
+/** The manager's current 13F lines, largest reported value first. */
 export function rankThirteenFLines(rows: readonly HeadlessPaneRow[]): ThirteenFImportLine[] {
   const lines = new Map<string, ThirteenFImportLine>();
   for (const [index, row] of rows.entries()) {

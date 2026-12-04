@@ -39,10 +39,8 @@ export interface BrokerManagerMessage {
 }
 
 /**
- * What the last action on one profile came to, said on its row: `status` in
- * its STATUS, `text` in its detail, in place of the profile's own status
- * message. It stands until the next action on the profile, or until the
- * profile's own status or sync moves on past it.
+ * What the last action on one profile came to, said on its row: `status` in its STATUS, `text` in its
+ * detail, in place of the profile's own status message.
  */
 export interface BrokerRowNote {
   tone: "info" | "error";
@@ -51,11 +49,7 @@ export interface BrokerRowNote {
   status?: string;
 }
 
-/**
- * The parts of a row a real change moves: its state, its status message and
- * when it last synced. Not the status's `updatedAt`, which an adapter may
- * stamp on every read, nor a sign-in's end, which the pane reads on its own.
- */
+/** The parts of a row a real change moves: its state, its status message and when it last synced. */
 function rowSignature(row: BrokerProfileRow): string {
   return [row.state, row.stateLabel, row.message, row.lastSyncedAt].join("\0");
 }

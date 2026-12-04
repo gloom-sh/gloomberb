@@ -9,9 +9,8 @@ import { parsePublicTickerKey } from "../../../utils/exchanges";
 type ReadSummary = (wall: string, symbol: string, exchange?: string) => Promise<WallSummary | null>;
 
 /**
- * How gloom.sh spells a US ticker in a page's address: lower case, a share
- * class after a dash (`brk-b`), as its canonical link does. The venue is no
- * part of it: `aapl:nasdaq` is no page.
+ * How gloom.sh spells a US ticker in a page's address: lower case, a share class after a dash
+ * (`brk-b`), as its canonical link does.
  */
 const pageTicker = (key: string) => parsePublicTickerKey(key.trim()).symbol.toLowerCase().replace(/[./]/g, "-");
 
@@ -37,14 +36,7 @@ function webRoute(readSummary: ReadSummary): FreeRoute {
   };
 }
 
-/**
- * RISK is Pro whole (`useProFeatureWall`). Its reports are open on gloom.sh,
- * one page per company, and the 10-Ks it reads are in the SEC filing list,
- * which needs no account either: `filings` lists them with a link to each,
- * where Item 1A is the risk factors as written. A foreign issuer files a 20-F
- * instead (ASML), whose Item 3.D holds them. A company that files neither
- * (IAG on LSE) has nothing in RISK either, and the note and the wall say so.
- */
+/** RISK is Pro whole (`useProFeatureWall`). */
 export function riskFactorsLock(readSummary: ReadSummary = readWallSummary): ProLock {
   return {
     token: "RISK",

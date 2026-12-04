@@ -1,10 +1,6 @@
 import { ApiRequestError } from "../../../api-client/errors";
 import { logFailure } from "../../../utils/log-failure";
-/**
- * Map series in G: numbers over time for things with a place (chokepoint
- * transits, port calls). `GEO:<id or alias>` resolves through the server's
- * series index, so a series the server adds is chartable without a release.
- */
+/** Map series in G: numbers over time for things with a place (chokepoint transits, port calls). */
 import {
   getGeoSeries,
   loadGeoCatalog,

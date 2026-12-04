@@ -5,11 +5,7 @@ import { lockNoteReason } from "./pro-lock-note";
 /** A Gloom Cloud refusal the reader can act on: signed out, an unverified email, or no Pro plan. */
 type CloudDeniedStatus = 401 | 402 | 403;
 
-/**
- * The account refusal behind a failed request, or null when it failed for
- * another reason. Looks through the errors that wrap it, so a message written
- * for the reader still says which wall it stands for.
- */
+/** The account refusal behind a failed request, or null when it failed for another reason. */
 function cloudDeniedStatus(error: unknown): CloudDeniedStatus | null {
   for (let current = error, depth = 0; current && depth < 4; depth += 1) {
     const status = current instanceof ApiRequestError ? current.status : undefined;
@@ -20,9 +16,8 @@ function cloudDeniedStatus(error: unknown): CloudDeniedStatus | null {
 }
 
 /**
- * The wall a refused read stands for, as the pane's own wall puts it up: no
- * session is the sign-in wall, an unverified email the same wall asking for
- * the email, a plan without access the Pro wall.
+ * The wall a refused read stands for, as the pane's own wall puts it up: no session is the sign-in
+ * wall, an unverified email the same wall asking for the email, a plan without access the Pro wall.
  */
 export function refusedLock(error: unknown): Pick<PaneLock, "gate" | "verifyEmail"> | null {
   const status = cloudDeniedStatus(error);
@@ -31,11 +26,8 @@ export function refusedLock(error: unknown): Pick<PaneLock, "gate" | "verifyEmai
 }
 
 /**
- * What a headless read throws when the server refused it behind a wall: the
- * pane's lock note on one line, so every consumer of the read says what is
- * locked and how to unlock it, with the refusal as its cause for `fn`, which
- * prints the whole note. Any other failure is returned as it is. The read's
- * context lets the note check the free route it names.
+ * What a headless read throws when the server refused it behind a wall: the pane's lock note on one
+ * line, so every consumer of the read says what is locked and how to unlock it, with the refusal as its cause for `fn`, which prints the whole note.
  */
 export async function explainRefusal(
   error: unknown,

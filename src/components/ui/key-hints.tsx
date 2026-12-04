@@ -26,12 +26,8 @@ export interface KeyHintProps {
 }
 
 /**
- * One key and what it does, the one look every key hint has on the desktop
- * and the web: a pane footer's hints, a dialog's and the command bar
- * prompt's. The key sits in a faint keycap before the words, the words in the
- * muted tone and the key a step brighter, none of it bold. The terminal has
- * its own forms (a footer's `[s]eries`, a dialog line's `Enter here`), so this
- * draws the key and the words there only where nothing else does.
+ * One key and what it does, the one look every key hint has on the desktop and the web: a pane
+ * footer's hints, a dialog's and the command bar prompt's.
  */
 export function KeyHint({ keyName, label, onPress, disabled, color, dataGloomRole }: KeyHintProps) {
   const HostKeyHint = useUiHost().KeyHint as ComponentType<KeyHintProps> | undefined;

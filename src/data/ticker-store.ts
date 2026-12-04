@@ -13,12 +13,8 @@ interface PendingTicker {
 }
 
 /**
- * A row to save that was built on an earlier copy of it, so what it writes is
- * only known once the write lands: `resolve` gets the row as stored at that
- * moment (null when there is none) and returns what to write, or null to
- * leave the row as it is. It can run more than once (a write the lock held up
- * runs again), so it has no effects of its own; `landed` hears what was
- * written, null for nothing. `preview` is what reads see while it waits.
+ * A row to save that was built on an earlier copy of it, so what it writes is only known once the
+ * write lands: `resolve` gets the row as stored at that moment (null when there is none) and returns what to write, or null to leave the row as it is.
  */
 export interface ResolvedTickerRow {
   symbol: string;
@@ -148,10 +144,7 @@ export class TickerStore {
     });
   }
 
-  /**
-   * Runs `statement` through the write queue, reading `entries` back until it
-   * lands. A write of one row replaces a queued write of the same row.
-   */
+  /** Runs `statement` through the write queue, reading `entries` back until it lands. */
   private write(operationName: string, entries: Array<[string, PendingTicker]>, statement: () => void): void {
     for (const [symbol, entry] of entries) this.pending.set(symbol, entry);
     this.access.write(operationName, statement, {

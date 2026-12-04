@@ -163,12 +163,7 @@ function isPrivateMarketplaceField(key: string): boolean {
 
 const SCOPED_COLLECTION_FIELDS = new Set(["collectionid", "visiblecollectionids"]);
 
-/**
- * Collection references are private because a personal id says nothing to
- * anyone else and a broker id must not travel. A team-scoped reference
- * (`team:<teamId>:<id>`) is the exception: it means the same thing on every
- * member's machine, so it survives team publishing.
- */
+/** Collection references are private because a personal id says nothing to anyone else and a broker id must not travel. */
 function isTeamScopedCollectionField(key: string, value: unknown): boolean {
   if (!SCOPED_COLLECTION_FIELDS.has(normalizedKey(key))) return false;
   const values = Array.isArray(value) ? value : [value];
@@ -468,10 +463,8 @@ function mapDockNode(node: DockLayoutNode | null, ids: ReadonlyMap<string, strin
 }
 
 /**
- * A stack of tabs travels as its panes side by side, the form every app and
- * the gallery accept, with its tabs in the state of its first pane under this
- * key: an app that knows stacks puts them back together, and an older one
- * shows them side by side and ignores the key.
+ * A stack of tabs travels as its panes side by side, the form every app and the gallery accept, with
+ * its tabs in the state of its first pane under this key: an app that knows stacks puts them back together, and an older one shows them side by side and ignores the key.
  */
 export const SHARED_STACK_STATE_KEY = "dockStack";
 
@@ -548,12 +541,7 @@ function mapBinding(binding: PaneBinding | undefined, ids: ReadonlyMap<string, s
     : binding ? structuredClone(binding) : undefined;
 }
 
-/**
- * A fixed binding carries the sender's broker contract and listing, neither of
- * which the wire format accepts. The listing's venue survives inside the public
- * ticker key so the receiver resolves the same instrument; the broker contract
- * stays on the device.
- */
+/** A fixed binding carries the sender's broker contract and listing, neither of which the wire format accepts. */
 function publishableBinding(binding: PaneBinding | undefined, ids: ReadonlyMap<string, string>): PaneBinding | undefined {
   if (binding?.kind !== "fixed") return mapBinding(binding, ids);
   const symbol = publicTickerBindingSymbol(binding) ?? binding.symbol.trim().toUpperCase();
@@ -561,9 +549,8 @@ function publishableBinding(binding: PaneBinding | undefined, ids: ReadonlyMap<s
 }
 
 /**
- * A pane's state as it leaves the device, in a share and in what Ask Gloom is
- * told about the pane: rewritten by the pane's `prepareState` (ERN's Names
- * drops one of the person's lists). Private names are dropped after this.
+ * A pane's state as it leaves the device, in a share and in what Ask Gloom is told about the pane:
+ * rewritten by the pane's `prepareState` (ERN's Names drops one of the person's lists).
  */
 export function portablePaneState(
   def: Pick<PaneDef, "portableShare"> | undefined,
@@ -582,9 +569,8 @@ export interface PublishableLayoutContext {
 const NO_TICKERS: ReadonlyMap<string, TickerRecord> = new Map();
 
 /**
- * A pane's setup as it leaves the device, in a share and in what Ask Gloom is
- * told about the pane: rewritten by the pane's `prepare` (the venue map drops
- * the person's home area). Private names are dropped after this.
+ * A pane's setup as it leaves the device, in a share and in what Ask Gloom is told about the pane:
+ * rewritten by the pane's `prepare` (the venue map drops the person's home area).
  */
 export function portablePaneInstance(
   def: Pick<PaneDef, "portableShare"> | undefined,

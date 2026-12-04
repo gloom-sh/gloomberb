@@ -23,11 +23,7 @@ const unsupported = new Set<BatchRoute>();
 /** A service without the batch route answers 404 (or 405, the path served for another method). */
 const isMissingRoute = (error: unknown) => error instanceof ApiRequestError && (error.status === 404 || error.status === 405);
 
-/**
- * The answers to `keys`, a request per `size` of them, a few in flight at a
- * time. A request that fails leaves its keys out, to be asked one at a time; a
- * service without the route answers null, and is not asked for it again.
- */
+/** The answers to `keys`, a request per `size` of them, a few in flight at a time. */
 async function inBatches<T>(
   route: BatchRoute,
   keys: readonly string[],

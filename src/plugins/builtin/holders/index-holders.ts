@@ -6,11 +6,8 @@ import { median } from "../../../utils/math";
 import { nonUsHolderCaveat } from "./report-header";
 
 /**
- * A US listing's 13F holders from the SEC 13F holder index, the list `fn 13F`
- * pages through: every filer that reported the security for the latest
- * quarter, largest first. HDS shows them in the units of the
- * source's own short list (each position at the latest price), and keeps that short list for a
- * listing abroad and whenever the index cannot be read.
+ * A US listing's 13F holders from the SEC 13F holder index, the list `fn 13F` pages through: every
+ * filer that reported the security for the latest quarter, largest first.
  */
 
 /** The most holder rows `fn HDS` and `holders` print. */
@@ -42,9 +39,8 @@ export interface IndexedHolderList {
 const usTicker = /^[A-Z0-9]{1,10}(\.[A-Z]{1,2})?$/;
 
 /**
- * The ticker to ask the index for, or null when the listing is not a US
- * line: a venue abroad (typed `SAN:EPA` or given apart), another currency,
- * or a home line whose list the service priced from the filings.
+ * The ticker to ask the index for, or null when the listing is not a US line: a venue abroad (typed
+ * `SAN:EPA` or given apart), another currency, or a home line whose list the service priced from the filings.
  */
 export function indexHolderTicker(
   symbol: string | null | undefined,
@@ -59,12 +55,7 @@ export function indexHolderTicker(
   return ticker;
 }
 
-/**
- * One page of the index's holders. Rows that exited during the quarter, and
- * option or principal positions, are not holders of the shares; the pages
- * list the period's holders before its exits, so the list ends where the
- * holder count does.
- */
+/** One page of the index's holders. */
 function indexedHolderPage(holdings: TickerHoldings): IndexedHolderList {
   const byCik = new Map<string, IndexedHolder & { previousKnown: boolean }>();
   for (const row of holdings.rows) {
@@ -98,19 +89,13 @@ function indexedHolderPage(holdings: TickerHoldings): IndexedHolderList {
   };
 }
 
-/**
- * Rows the pane asks a page for. The service reads a stored quarter's holders
- * by key and gives up to 200 a page; one that builds the page from the funds'
- * filings (an older one, or a quarter not stored yet) gives 25, and the next
- * page starts where it stopped.
- */
+/** Rows the pane asks a page for. */
 const INDEX_PAGE_ROWS = 100;
 /** Rows the service gives a page at most, as one that builds it from the funds' filings does. */
 const INDEX_PAGE_ROWS_MIN = 25;
 /**
- * Pages one list reads at most: twice what the most rows take at the
- * smallest page, for pages whose options and exits leave fewer holders, and
- * never without end.
+ * Pages one list reads at most: twice what the most rows take at the smallest page, for pages whose
+ * options and exits leave fewer holders, and never without end.
  */
 const INDEX_PAGES_MAX = Math.ceil(HOLDER_ROWS_MAX / INDEX_PAGE_ROWS_MIN) * 2;
 

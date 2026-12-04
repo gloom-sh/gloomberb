@@ -66,11 +66,7 @@ function RemoteChangeDialog({
   );
 }
 
-/**
- * Asks the person to approve one change a remote caller asked for. Resolves
- * true only on Add or Remove; Cancel, Esc, a closed dialog or an aborted
- * `signal` resolve false.
- */
+/** Asks the person to approve one change a remote caller asked for. */
 export async function confirmRemoteChange(
   dialog: DialogApi,
   prompt: RemoteChangePrompt,

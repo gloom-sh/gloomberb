@@ -1,11 +1,7 @@
 import { BrowserView, BrowserWindow } from "electrobun/bun";
 import { measurePerf } from "../../../../utils/perf-marks";
 
-/**
- * Electrobun's window and webview calls that go to the native layer. On
- * Windows each one is answered on the thread that runs the windows, and this
- * process waits for it: while that thread is busy, so is this one.
- */
+/** Electrobun's window and webview calls that go to the native layer. */
 const WINDOW_CALLS = [
   "activate", "close", "show", "showInactive", "hide", "minimize", "unminimize", "maximize", "unmaximize",
   "isMinimized", "isMaximized", "isFullScreen", "setFullScreen", "isAlwaysOnTop", "setAlwaysOnTop",

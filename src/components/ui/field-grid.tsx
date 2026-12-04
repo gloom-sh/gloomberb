@@ -7,11 +7,7 @@ import { useShortcut } from "../../react/input";
 import { Button } from "./button";
 import { NumberField, TextField } from "./fields";
 
-/**
- * One cell of a FieldGrid: an input a calculator or sizer reads its answer
- * from. Numbers edit `value` (a fraction when `percent`); text edits
- * `valueText` live; a field with only `onPress` is an action cell.
- */
+/** One cell of a FieldGrid: an input a calculator or sizer reads its answer from. */
 export interface GridField {
   id: string;
   label: string;
@@ -30,10 +26,7 @@ export interface GridField {
   onClear?: () => void;
   onPress?: () => void;
   tone?: "neutral" | "positive" | "negative";
-  /**
-   * False for a cell Tab never lands on, such as a text cell that applies
-   * when it is left: Tab leaves it like Esc.
-   */
+  /** False for a cell Tab never lands on, such as a text cell that applies when it is left: Tab leaves it like Esc. */
   tabStop?: boolean;
 }
 
@@ -78,15 +71,7 @@ function layoutRows(fields: GridField[], columns: number): GridField[][] {
   return rows;
 }
 
-/**
- * The inputs of a calculator, sizer or form-like pane as one aligned sheet:
- * label, value and unit per cell. The terminal draws cells as text on the pane
- * background; the desktop draws a band of hairline-split cells that matches
- * the query bar above it. The pane keeps which field is active and how
- * editing starts. While a cell is being edited, Tab and Shift+Tab walk the
- * cells and let go past either end, so the next Tab moves to the next pane,
- * and Esc leaves.
- */
+/** The inputs of a calculator, sizer or form-like pane as one aligned sheet: label, value and unit per cell. */
 export function FieldGrid({
   fields,
   activeId,

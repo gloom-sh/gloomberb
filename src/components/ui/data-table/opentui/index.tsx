@@ -159,8 +159,7 @@ function OpenTuiDataTableRowInner<
   contentWidth: number;
   /**
    * The columns as each cell's text is made for and measured at: as an unfitted table draws them, so
-   * text that fits itself to its column (a price's digits) neither shrinks with the blank the fit took
-   * from it nor grows with the room the fit gave it.
+   * text that fits itself to its column (a price's digits) neither shrinks with the blank the fit took from it nor grows with the room the fit gave it.
    */
   cellColumns: C[];
   displayColumns: C[];
@@ -327,14 +326,10 @@ function OpenTuiDataTableRowInner<
         const taken = spill[columnIndex] ?? 0;
         const shownWidth = (clip ? clip.width : column.width - inset) + taken - given;
         // A drawn cell lays itself out in the column as drawn; its width is the one made for its column unfitted.
-        // One that says its width (`contentWidth`) is made for the cells of a cut column that show, as cut text
-        // is fitted to them, so it gives up a piece whole where the edge would cut it.
         const drawnColumn = made.contentWidth !== undefined && shownWidth > 0 && shownWidth < column.width
           ? { ...column, width: shownWidth } : column;
         const cell = made.content !== undefined && cellColumn !== drawnColumn ? renderCell(item, drawnColumn, index, rowState) : made;
-        // Cut text is fitted to what shows; a number the edge cuts stays blank in its own place,
-        // and its cell keeps its background and its press. A drawn cell left no cells draws nothing, as text does.
-        // A figure padded to its column's width gives the name before it its blank, so it is fitted without it.
+        // Cut text is fitted to what shows; a number the edge cuts stays blank in its own place, and its cell keeps its background and its press.
         const fitted = fitColumnCellText(given > 0 ? cell.text.trimStart() : cell.text, clip ? column.width : shownWidth, column.align, clip, cell.note,
           cell.keepEnd);
         const contentCut = shownWidth <= 0 || (clip !== null && column.align === "right" && fitted.text.trim() === "");

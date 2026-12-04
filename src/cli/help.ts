@@ -79,10 +79,7 @@ function commandGroup(entry: CliHelpEntry): string {
   return entry.command.help?.group ?? (entry.source === "plugin" ? PLUGIN_COMMANDS_GROUP : OTHER_GROUP);
 }
 
-/**
- * A usage line as typed. Plugin help written before the rename may start
- * with the old command name, which prints as `gloom`.
- */
+/** A usage line as typed. */
 function withProgramName(invocation: string): string {
   if (invocation.startsWith("gloom ")) return invocation;
   return `gloom ${invocation.startsWith("gloomberb ") ? invocation.slice("gloomberb ".length) : invocation}`;

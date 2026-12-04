@@ -30,30 +30,18 @@ export interface ScreenerQuoteRow {
 
 export interface ScreenerQuoteOverlayOptions {
   /**
-   * While a pre-market or after-hours session is open, show its price and its
-   * move from the regular close, marked with `extendedSession`; otherwise, or
-   * while the quote says nothing has traded in that session yet, the regular
-   * session's, which stops at the close. Without it a row shows the
-   * live price against the previous close. A row that is a completed regular
-   * session's close and move (`regularChangePercent`) keeps them outside the
-   * regular session when its quote has neither an open extended print nor
-   * that session's close of its own, so its price and move never come from
-   * two different days.
+   * While a pre-market or after-hours session is open, show its price and its move from the regular
+   * close, marked with `extendedSession`; otherwise, or while the quote says nothing has traded in that session yet, the regular session's, which stops at the close.
    */
   extendedSessions?: boolean;
   /**
-   * Only the regular session, never an extended print, whatever
-   * `extendedSessions` says: the live quote while the session trades, then
-   * the completed session's close and its move, given as
-   * `regularChangePercent`. A quote that cannot say which close that is
-   * leaves its row as it was.
+   * Only the regular session, never an extended print, whatever `extendedSessions` says: the live quote
+   * while the session trades, then the completed session's close and its move, given as `regularChangePercent`.
    */
   regularSession?: boolean;
   /**
-   * With `regularSession`, the completed regular session the rows already
-   * are (a New York date) when they were taken outside the session. A quote
-   * replaces such a row only with that session's close or a later one, and a
-   * live quote only once a later session trades.
+   * With `regularSession`, the completed regular session the rows already are (a New York date) when
+   * they were taken outside the session.
    */
   completedSessionDate?: string | null;
 }
@@ -95,11 +83,7 @@ function overlayCurrency(row: ScreenerQuoteRow, quote: Quote): string {
   return TWO_UNIT_CURRENCIES.has(resolveCurrencyUnit(row.currency).currency) ? "" : row.currency;
 }
 
-/**
- * The last overlay of each source row. Every stream flush hands over a new
- * entries map, but most rows' quotes did not move; returning the same row
- * object for those lets memoized table rows skip the render.
- */
+/** The last overlay of each source row. */
 const overlayCache = new WeakMap<object, { quote: Quote; basis: string; row: ScreenerQuoteRow }>();
 
 export function overlayScreenerQuoteEntries<T extends ScreenerQuoteRow>(

@@ -9,10 +9,7 @@ export interface RemoteEndpoint {
   port: number;
   token: string;
   startedAt: string;
-  /**
-   * The process-id namespace `pid` belongs to, on Linux. A client in another
-   * one (a sandbox, a container) cannot tell from `pid` whether the app runs.
-   */
+  /** The process-id namespace `pid` belongs to, on Linux. */
   pidNamespace?: string;
 }
 
@@ -67,16 +64,11 @@ export type RemoteControlRequest =
     include?: RemoteStateInclude[];
   };
 
-/**
- * What an in-process caller adds to a request. Never read from the request
- * itself, so a client of the local endpoint cannot claim a confirmation.
- */
+/** What an in-process caller adds to a request. */
 export interface RemoteCallContext {
   /**
-   * The `confirmKey` of the change the person already approved in this app
-   * for this call, from the operation's dry run (Ask Gloom, the terminal
-   * relay). The operation then writes without asking again, and asks anyway
-   * when what it would change no longer has that key.
+   * The `confirmKey` of the change the person already approved in this app for this call, from the
+   * operation's dry run (Ask Gloom, the terminal relay).
    */
   confirmed?: string;
   /** The caller gave up: a confirmation the operation opened closes as declined. */
@@ -181,10 +173,7 @@ export interface RemoteOperationSchema {
   writeTier: RemoteWriteTier;
   requiresConfirmation?: boolean;
   dryRun?: boolean;
-  /**
-   * The result carries a PNG in `image` ({ mimeType, data, width, height,
-   * bytes }). Text-only tool channels (Ask Gloom) leave such an operation out.
-   */
+  /** The result carries a PNG in `image` ({ mimeType, data, width, height, bytes }). */
   returnsImage?: boolean;
 }
 

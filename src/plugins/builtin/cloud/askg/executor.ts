@@ -109,11 +109,7 @@ export const CONFIRMATION_WAITING_NOTE = "Gloom is waiting for the person to ans
  */
 export type ASKGToolPreview =
   | { kind: "change"; summary: string; confirmKey: string }
-  /**
-   * Nothing would change (already on the list), so there is nothing to
-   * approve. The operation checks again when it runs and asks in the app
-   * itself if that is no longer so.
-   */
+  /** Nothing would change (already on the list), so there is nothing to approve. */
   | { kind: "no-change" }
   /** The app refuses the call as asked. */
   | { kind: "refusal"; message: string };
@@ -125,10 +121,7 @@ export interface ASKGToolExecutor {
   ): Promise<ToolResultPayload>;
   /** Null when the call has no dry run that says more than its arguments. */
   preview?(call: ASKGToolCallEvent, signal?: AbortSignal): Promise<ASKGToolPreview | null>;
-  /**
-   * Null when the policy has nothing to add for the call. Throws when it
-   * cannot tell (the screen could not be read): the call does not run.
-   */
+  /** Null when the policy has nothing to add for the call. */
   gate(call: ASKGToolCallEvent, options: { promptOpen: boolean; signal?: AbortSignal }): Promise<ASKGToolGate | null>;
   undo(token: string, signal?: AbortSignal): Promise<AppliedUndo>;
 }
@@ -160,11 +153,7 @@ function encodedSize(value: unknown): number {
 /** Room left for the note that says what was trimmed. */
 const TRIM_NOTE_RESERVE_BYTES = 1_024;
 
-/**
- * Keeps the posted payload under the server's byte cap. An oversized result
- * loses rows (one text value is cut only when no list can shrink), so what
- * reaches Gloom is still whole records and the note says what was shortened.
- */
+/** Keeps the posted payload under the server's byte cap. */
 function withBoundedPayload(payload: ToolResultPayload): ToolResultPayload {
   if (encodedSize(payload) <= MAX_TOOL_RESULT_BYTES) return payload;
 

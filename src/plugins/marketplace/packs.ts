@@ -1,9 +1,6 @@
 /**
- * Starter packs: sets of the research built-ins to have on, so someone who
- * trades options or reads credit starts from a pane list that fits. A pack
- * only ever switches the plugins Ticker Research, Market Overview and Macro
- * were split into. Portfolio, News, Chat, Cloud, the other built-ins and
- * installed plugins stay as they are.
+ * Starter packs: sets of the research built-ins to have on, so someone who trades options or reads
+ * credit starts from a pane list that fits.
  */
 
 /** The plugins packs switch, in the order the Plugins pane lists them. */
@@ -107,11 +104,7 @@ export function matchingPack(disabledPlugins: readonly string[]): StarterPack | 
   }) ?? null;
 }
 
-/**
- * The switches that put every pack plugin back the way `previous` had it,
- * for Undo. Nothing outside the pack plugins is named, so a plugin the user
- * switched in between keeps that state.
- */
+/** The switches that put every pack plugin back the way `previous` had it, for Undo. */
 export function restoreToggles(previousDisabledPlugins: readonly string[]): Record<string, boolean> {
   const disabled = new Set(previousDisabledPlugins);
   return Object.fromEntries(PACK_PLUGIN_IDS.map((id) => [id, !disabled.has(id)]));

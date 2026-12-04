@@ -30,19 +30,11 @@ function ratioBarTrack(page: string, color: string): string {
 export interface RatioBarGlyphOptions {
   /** `end` grows the bar from the right, as the left half of a two-sided chart. */
   align?: "start" | "end";
-  /**
-   * The partial cell's step. Only a bar that grows from the start can use
-   * eighths: a right-aligned bar has nothing finer than a right half block.
-   */
+  /** The partial cell's step. */
   resolution?: "half" | "eighth";
 }
 
-/**
- * A ratio as terminal block glyphs: whole cells and one partial cell, rounded
- * to the nearest step and capped at the width. A ratio above zero keeps at
- * least one step, as the desktop bar keeps a 2px sliver, so a small value
- * never reads as none.
- */
+/** A ratio as terminal block glyphs: whole cells and one partial cell, rounded to the nearest step and capped at the width. */
 export function ratioBarGlyphs(ratio: number, width: number, { align = "start", resolution = "half" }: RatioBarGlyphOptions = {}): string {
   const cells = Math.max(0, Math.floor(width));
   if (!(ratio > 0) || cells === 0) return "";

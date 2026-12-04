@@ -12,11 +12,8 @@ export function chatHighlightBg(palette = colors): string {
 }
 
 /**
- * An announcement's band at rest, well under a message the reader was sent
- * to: on the desktop and the web the kit's accent tint over the list's own
- * surface (a quote's), in the terminal the same strength over the background.
- * Pointed at, a terminal band takes a step toward the selection, as a plain
- * row does from nothing; the desktop's takes the hover band like any row.
+ * An announcement's band at rest, well under a message the reader was sent to: on the desktop and the
+ * web the kit's accent tint over the list's own surface (a quote's), in the terminal the same strength over the background.
  */
 export function chatAnnouncementBg(host: "desktop" | "terminal", palette = colors, hovered = false): string {
   if (host === "desktop") return accentTint();
@@ -42,10 +39,7 @@ export interface ChatMessageRenderState {
    * narrow row fits its icons once instead of again on every hover.
    */
   actionsWidth: number;
-  /**
-   * The Team and Pro icons show: the row is under the pointer or selected.
-   * A bot's icon shows always.
-   */
+  /** The Team and Pro icons show: the row is under the pointer or selected. */
   showPersonIcons: boolean;
   /** Still pending past the slow threshold: drawn dim. */
   isSending: boolean;

@@ -43,9 +43,8 @@ export type AuctionHistoryWindow = number | typeof AUCTION_HISTORY_ALL;
 export const AUCTION_HISTORY_START = "1979-10-31";
 
 /**
- * The feed holds roughly 400 auctions a year, so the default 120 days is one
- * page and a 10-year window (~4,000 auctions) is four, a few seconds inside
- * the throttle.
+ * The feed holds roughly 400 auctions a year, so the default 120 days is one page and a 10-year window
+ * (~4,000 auctions) is four, a few seconds inside the throttle.
  */
 const AUCTION_PAGE_SIZE = 1000;
 /**
@@ -68,9 +67,7 @@ export interface AuctionQuery {
   pageSize?: number;
 }
 
-// A query that has not answered in 15 s does not answer the second time
-// either: the source stalls for a minute at a time. The board then stands on
-// TreasuryDirect and the saved copy (cache.ts) at once, not after 48 s of retries.
+// A query that has not answered in 15 s does not answer the second time either: the source stalls for a minute at a time.
 const TREASURY_FETCH = createThrottledFetch({
   requestsPerMinute: 20,
   maxRetries: 2,
@@ -89,11 +86,7 @@ export function auctionWindowQuery(days: number, now = Date.now()): AuctionQuery
   return { from: isoDateDaysAgo(days, now) };
 }
 
-/**
- * Where ALL splits its archive from its recent auctions: 1 January of last
- * year (UTC). Results that old do not change, so the archive caches for weeks
- * under this date and the recent side, at most two years, refreshes hourly.
- */
+/** Where ALL splits its archive from its recent auctions: 1 January of last year (UTC). */
 export function auctionArchiveBoundary(now = Date.now()): string {
   return `${new Date(now).getUTCFullYear() - 1}-01-01`;
 }

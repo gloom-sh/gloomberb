@@ -62,12 +62,7 @@ interface AppliedLayout {
   forcedFlexShrink: boolean;
 }
 
-/**
- * @opentui/react sends null for a prop that is no longer passed, and the core
- * layout setters ignore null. A reused host node (a status box turning into
- * the content box) would keep its padding, margins and size, so layout props
- * applied on an earlier render get an explicit reset once they go away.
- */
+/** @opentui/react sends null for a prop that is no longer passed, and the core layout setters ignore null. */
 function withLayoutResets(props: OpenTuiPrimitiveProps, applied: AppliedLayout): OpenTuiPrimitiveProps {
   let next: OpenTuiPrimitiveProps | null = null;
   for (const key of applied.keys) {
@@ -122,11 +117,8 @@ const OpenTuiScrollBox = forwardRef<unknown, OpenTuiPrimitiveProps>(function Ope
 const OpenTuiInputPrimitive = createOpenTuiPrimitive("input");
 
 /**
- * A field's placeholder in the terminal's dim role: faint as well as in the
- * placeholder colour, so an example value (`10`, `USD`) does not read as one
- * typed, nor as the hint under the field in the same muted colour (review,
- * 12 Nov 2026: AP's placeholders and hints were one grey). The desktop draws
- * its placeholder inside a sunken field and keeps the colour alone.
+ * A field's placeholder in the terminal's dim role: faint as well as in the placeholder colour, so an
+ * example value (`10`, `USD`) does not read as one typed, nor as the hint under the field in the same muted colour (review, 12 Nov 2026: AP's placeholders and hints were one grey).
  */
 function dimPlaceholder(props: OpenTuiPrimitiveProps): OpenTuiPrimitiveProps {
   const { placeholder, placeholderColor } = props as { placeholder?: unknown; placeholderColor?: unknown };

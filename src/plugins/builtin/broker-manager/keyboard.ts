@@ -3,16 +3,7 @@ import { isPlainKey } from "../../../utils/keyboard";
 import type { BrokerEditKey } from "./detail";
 import { logFailure } from "../../../utils/log-failure";
 
-/**
- * The edit form's keys beside its field ring (the detail's useFieldRing walks
- * the fields). The list and detail actions (a, e, c, s, b, o, d) are footer
- * hints, which bind their own keys, and the table opens a row on Enter, so
- * only editing needs keys of its own.
- *
- * It runs before the stack's Esc (back), and while a text field has the
- * keyboard, so Esc cancels the edit instead of closing the profile and Enter
- * saves from any row.
- */
+/** The edit form's keys beside its field ring (the detail's useFieldRing walks the fields). */
 export function useBrokerManagerKeyboard({
   activeEditKey,
   editing,

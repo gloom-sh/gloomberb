@@ -20,11 +20,7 @@ export interface TerminalDeviceIdentity {
 const ACTIVITY_INTERVAL_MS = 30_000;
 const RELAY_FRAMES = ["terminal.call", "terminal.cancel", "terminal.revoke"] as const;
 
-/**
- * Announces this app on the Cloud socket after each server hello and hands
- * relayed frames to the engine. An older server never offers the relay, so
- * the app never announces itself there.
- */
+/** Announces this app on the Cloud socket after each server hello and hands relayed frames to the engine. */
 export class TerminalRelayClient {
   private announced = false;
   private lastActivityAt = 0;
@@ -55,10 +51,7 @@ export class TerminalRelayClient {
     };
   }
 
-  /**
-   * The session changed: announce once signed in, say goodbye once signed
-   * out, without waiting for the socket to reconnect.
-   */
+  /** The session changed: announce once signed in, say goodbye once signed out, without waiting for the socket to reconnect. */
   refresh(): void {
     if (this.announced && !this.device()) {
       this.socket.sendFrame({ type: "terminal.bye" });

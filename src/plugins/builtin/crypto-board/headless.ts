@@ -219,9 +219,8 @@ function defiExportTables(payload: DefiTvlPayload, list: DefiList, limit: number
 const DEFI_CLOSE_STALE_MINUTES = (24 + 36) * 60;
 
 /**
- * `--list defi`: the largest protocols (or chains, `--by chain`) by TVL with
- * their 7D and 30D change, under the total's line. Dated by the total's day,
- * from a source that publishes it daily.
+ * `--list defi`: the largest protocols (or chains, `--by chain`) by TVL with their 7D and 30D change,
+ * under the total's line.
  */
 async function loadDefi(list: DefiList, limit: number | null, ctx: Parameters<HeadlessPaneDefinition<"rows">["load"]>[1]) {
   const payload = await fetchDefiTvl(ctx.apiClient);
@@ -266,9 +265,8 @@ async function loadDefi(list: DefiList, limit: number | null, ctx: Parameters<He
 }
 
 /**
- * The supply columns, the supply headed with its day when that is older than
- * the prices beside it (`Supply 04 Nov` on a board priced on the 5th): a daily
- * supply figure says its date, as the prices say theirs.
+ * The supply columns, the supply headed with its day when that is older than the prices beside it
+ * (`Supply 04 Nov` on a board priced on the 5th): a daily supply figure says its date, as the prices say theirs.
  */
 function datedSupplyColumns(supplyAsOf: string | null | undefined, pricesAsOf: string | null | undefined): HeadlessPaneColumn[] {
   const supplyDay = supplyAsOf?.slice(0, 10);

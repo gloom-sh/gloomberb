@@ -4,11 +4,8 @@ import type { ResolvedSeries } from "../../../time-series/types";
 const ROLL_ID = ":roll:";
 
 /**
- * A futures formula's rolls as chart events: a guide on each point a leg
- * rolls on, captioned with the contracts it rolls to (`Roll to RBZ26 HOZ26
- * CLZ26`), else `Roll`. A crack priced in one delivery month rolls every leg
- * on its leader's day, so it has one guide per roll. Two formulas rolling on
- * the same point share its guide.
+ * A futures formula's rolls as chart events: a guide on each point a leg rolls on, captioned with the
+ * contracts it rolls to (`Roll to RBZ26 HOZ26 CLZ26`), else `Roll`.
  */
 export function formulaRollEvents(series: readonly ResolvedSeries[]): CompositeChartEvent[] {
   const events = new Map<number, CompositeChartEvent>();

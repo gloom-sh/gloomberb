@@ -45,11 +45,7 @@ function isIntradayChartRequest(request: ChartRequest, history?: QueryEntry<Pric
   return request.bufferRange === "1D" || request.bufferRange === "1W" || request.bufferRange === "1M" || request.bufferRange === "3M";
 }
 
-/**
- * Held bars that still answer for the current window. `fetchedAt` is when
- * they arrived: a copy received once its session had settled holds it however
- * early its last bar, as the router judged it.
- */
+/** Held bars that still answer for the current window. */
 export function normalizeFreshChartData(
   points: PricePoint[] | null | undefined, request: ChartRequest, history?: QueryEntry<PricePoint[]>["history"],
   fetchedAt?: number | null,

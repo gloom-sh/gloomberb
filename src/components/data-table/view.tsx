@@ -95,11 +95,8 @@ export type DataTableSelection<T> =
     };
 
 /**
- * What the table's body shows instead of rows while it has none to show: its
- * first page loading after a tab or filter change, a failed load, a state
- * with nothing to list. The same states `PaneStatusBody` draws, in the
- * table's place under `rootBefore`, so the query bar and figures above stay
- * on screen (and a search field keeps its focus) while the body waits.
+ * What the table's body shows instead of rows while it has none to show: its first page loading after
+ * a tab or filter change, a failed load, a state with nothing to list.
  */
 export type DataTableBodyStatus = Omit<PaneStatusBodyProps, "children" | "width" | "height" | "align">;
 
@@ -135,12 +132,7 @@ export interface DataTableViewProps<
   focused?: boolean;
   selection: DataTableSelection<T>;
   onActivate?: (item: T, index: number) => void;
-  /**
-   * Fires immediately as the lightweight visual cursor moves. Expensive detail
-   * work and persisted selection belong in selection.onChange, which is
-   * coalesced across keyboard repeats and lands before any other key reaches
-   * a handler.
-   */
+  /** Fires immediately as the lightweight visual cursor moves. */
   onCursorChange?: (
     item: T,
     index: number,
@@ -148,26 +140,18 @@ export interface DataTableViewProps<
   ) => void;
   isNavigable?: (item: T, index: number) => boolean;
   /**
-   * A row that goes on from the row above it, as a wrapped description's
-   * second line does: pressing it selects (or activates, or opens the menu
-   * of) the row it belongs to, as pressing that row's first line does.
+   * A row that goes on from the row above it, as a wrapped description's second line does: pressing it
+   * selects (or activates, or opens the menu of) the row it belongs to, as pressing that row's first line does.
    */
   continuesRowAbove?: (item: T, index: number) => boolean;
   rootBefore?: ReactNode;
   rootAfter?: ReactNode;
   /**
-   * What concerns one row, said under the table while that row is selected
-   * (`RowNote`): the whole reason behind the few words the row shows, such as
-   * a name a screen could not price or a peer whose figures are stale. Null
-   * for a row with nothing to say. A note about one row never goes in the
-   * footer, whose notes are the pane's (docs/pane-conventions.md, Row messages).
+   * What concerns one row, said under the table while that row is selected (`RowNote`): the whole reason
+   * behind the few words the row shows, such as a name a screen could not price or a peer whose figures are stale.
    */
   rowNote?: (item: T, index: number) => string | { text: string; tone: NonNullable<NoticeProps["tone"]> } | null | undefined;
-  /**
-   * Replaces the table (header and rows) with a loading, error or empty
-   * state while `rootBefore` stays. Precedence is the caller's, as with
-   * `PaneStatusBody`: pass `loading` only while there is nothing to show.
-   */
+  /** Replaces the table (header and rows) with a loading, error or empty state while `rootBefore` stays. */
   status?: DataTableBodyStatus;
   rootWidth?: number;
   rootHeight?: number;
@@ -177,18 +161,11 @@ export interface DataTableViewProps<
   syncHeaderScroll?: () => void;
   onBodyScrollActivity?: DataTableProps<T, C>["onBodyScrollActivity"];
   keyboardNavigation?: boolean;
-  /**
-   * Offers "Sort by…" in the pane menu while the table is focused. On by
-   * default for a table whose headers sort (it has `onHeaderClick`); pass
-   * false to leave it out.
-   */
+  /** Offers "Sort by…" in the pane menu while the table is focused. */
   sortable?: boolean;
   /** Leaves columns a header click does not sort (a sparkline) out of "Sort by…". */
   isColumnSortable?: (column: C) => boolean;
-  /**
-   * Sets the sort outright. Pass it when a header click cycles through an
-   * unsorted state, so "Reverse Sort" flips the direction instead.
-   */
+  /** Sets the sort outright. */
   onSortChange?: (columnId: string, direction: "asc" | "desc") => void;
   onRootKeyDown?: (
     event: DataTableKeyEvent,
@@ -196,11 +173,7 @@ export interface DataTableViewProps<
   ) => boolean | void;
   resetScrollKey?: unknown;
   initialScrollIndex?: number | null;
-  /**
-   * A column to bring to the middle of a table too wide for its pane: on
-   * first draw and whenever it changes. A grid whose reading is in its middle
-   * (OVDV's ATM column) opens on it rather than on its left edge.
-   */
+  /** A column to bring to the middle of a table too wide for its pane: on first draw and whenever it changes. */
   revealColumnId?: string | null;
 }
 
@@ -338,10 +311,7 @@ export function DataTableView<
       : defaultCursorIndex;
   const effectiveSelectedIndexRef = useRef(effectiveSelectedIndex);
   effectiveSelectedIndexRef.current = effectiveSelectedIndex;
-  // The row the cursor last reached by a key. It scrolls into view with the
-  // rows straight above it that the cursor passes over (a leading Period end,
-  // a section's heading), which no key can reach. A row reached by a press
-  // scrolls only itself, so nothing moves under the pointer between clicks.
+  // The row the cursor last reached by a key.
   const keyboardCursorIndexRef = useRef<number | null>(null);
   const firstRowShownWithRef = useRef((index: number) => index);
   firstRowShownWithRef.current = (index) => {
@@ -718,12 +688,7 @@ export function DataTableView<
     && (!isNavigable || isNavigable(item, index))
   ), [effectiveSelectedIndex, isNavigable]);
 
-  // The row handlers reach the latest cursor logic through a ref, so their
-  // identity survives a parent render. Most callers build `selection` inline,
-  // which used to give every handler a new identity on each render and made
-  // every visible row re-render its cells, even when nothing in it changed.
-  // The row a pressed line belongs to: itself, or for a line that goes on from
-  // the row above, the first line of that row.
+  // The row handlers reach the latest cursor logic through a ref, so their identity survives a parent render.
   const ownerIndex = (index: number) => {
     let owner = index;
     while (continuesRowAbove && owner > 0 && owner < tableProps.items.length

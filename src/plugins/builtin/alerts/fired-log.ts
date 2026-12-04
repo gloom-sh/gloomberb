@@ -3,19 +3,15 @@ import type { QuoteDataSource } from "../../../types/financials";
 import { ALERTS_PLUGIN_ID } from "./constants";
 
 /**
- * The alerts this device's app fired, kept on the device (plugin resume
- * state, never synced): `fn ALRT --tab history` and the History tab read it
- * signed out, and merge Gloom Cloud's deliveries in when signed in. Beside
- * them it keeps when a rule was created, re-armed or deleted here, from the
- * app or `gloom alerts` (`action`).
+ * The alerts this device's app fired, kept on the device (plugin resume state, never synced): `fn ALRT
+ * --tab history` and the History tab read it signed out, and merge Gloom Cloud's deliveries in when signed in.
  */
 export const FIRED_LOG_KEY = "firedLog";
 /** The newest fired alerts kept; older ones fall off as new ones are added. */
 const MAX_FIRED_ALERTS = 1000;
 /**
- * The newest rule changes (created, re-armed, deleted) kept, apart from the
- * fired alerts: a change never counts against them, so no number of changes
- * pushes an alert that went off out of the log.
+ * The newest rule changes (created, re-armed, deleted) kept, apart from the fired alerts: a change
+ * never counts against them, so no number of changes pushes an alert that went off out of the log.
  */
 const MAX_ALERT_CHANGES = 200;
 
@@ -98,9 +94,8 @@ function firedAlertEntry(input: FiredAlertInput, id: string = crypto.randomUUID(
 }
 
 /**
- * The log within its caps, oldest first: the newest MAX_FIRED_ALERTS fired
- * alerts and, counted apart, the newest MAX_ALERT_CHANGES rule changes. Each
- * kind of entry only ever drops its own oldest.
+ * The log within its caps, oldest first: the newest MAX_FIRED_ALERTS fired alerts and, counted apart,
+ * the newest MAX_ALERT_CHANGES rule changes.
  */
 function capAlertLog(entries: readonly FiredAlert[]): FiredAlert[] {
   let changes = entries.reduce((count, entry) => count + (entry.action ? 1 : 0), 0);
@@ -137,10 +132,8 @@ function capFiredAlertKinds(entries: readonly FiredAlert[], kinds: ReadonlySet<s
 }
 
 /**
- * Records an alert another plugin fired (a live scan's new matches) in this
- * log, through the runtime's access to the alerts plugin's resume state.
- * `keepAtMost` bounds how many entries of the recorded kinds the shared log
- * keeps, so a busy source cannot push the price and event alerts out.
+ * Records an alert another plugin fired (a live scan's new matches) in this log, through the runtime's
+ * access to the alerts plugin's resume state.
  */
 export function recordFiredAlertFor(
   runtime: { getResumeState(pluginId: string, key: string): unknown; setResumeState(pluginId: string, key: string, value: unknown): void },
@@ -160,9 +153,8 @@ export function recordFiredAlertFor(
 }
 
 /**
- * Adds entries to the device's log through the plugin's saved state as the
- * shell reads and writes it (`gloom alerts`), where there is no running
- * plugin to record them.
+ * Adds entries to the device's log through the plugin's saved state as the shell reads and writes it
+ * (`gloom alerts`), where there is no running plugin to record them.
  */
 export function appendAlertLog(
   state: { get(key: string): unknown; set(key: string, value: unknown): void },

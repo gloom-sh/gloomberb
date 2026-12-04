@@ -16,11 +16,7 @@ const QUICK_KEY = /^__note-(.+)__$/;
 export const CLOUD_NOTES_CACHE_SCHEMA_VERSION = 1;
 const CACHE_SCHEMA_VERSION = CLOUD_NOTES_CACHE_SCHEMA_VERSION;
 
-/**
- * What the notes tabs need from wherever notes live. `NotesFiles` is the disk
- * implementation; `CloudNotesStore` is the cloud one. A future file-backed
- * notes plugin is another implementation of this.
- */
+/** What the notes tabs need from wherever notes live. */
 export interface NotesStore {
   /** True while saves cannot land: signed out, offline, or a team store without a session. */
   readonly readOnly: boolean;
@@ -29,17 +25,9 @@ export interface NotesStore {
   load(key: string): Promise<string>;
   save(key: string, text: string, options?: { title?: string | null }): Promise<void>;
   delete(key: string): Promise<void>;
-  /**
-   * Every note, newest first. A note that cannot be read is left out and
-   * handed to `skipped`; with `strict`, notes that cannot be listed at all
-   * reject instead of coming back as none.
-   */
+  /** Every note, newest first. */
   list(options?: NotesListOptions): Promise<NoteFileEntry[]>;
-  /**
-   * The quick notes' ids and titles. With `strict`, an index that exists but
-   * cannot be read rejects instead of reading as empty, for a caller that
-   * would otherwise save a replacement over it.
-   */
+  /** The quick notes' ids and titles. */
   loadQuickNotesIndex(options?: { strict?: boolean }): Promise<QuickNoteEntry[]>;
   saveQuickNotesIndex(entries: QuickNoteEntry[]): Promise<void>;
   quickNoteKey(id: string): string;

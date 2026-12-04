@@ -52,9 +52,8 @@ export interface ScenarioMarketSnapshot {
    */
   chainUnavailable?: string;
   /**
-   * The chain read failed in a way asking again may get past (the service could
-   * not be reached, did not answer, or asked to wait), so `chainUnavailable`
-   * is no word on whether a chain is listed. Absent from older snapshots.
+   * The chain read failed in a way asking again may get past (the service could not be reached, did not
+   * answer, or asked to wait), so `chainUnavailable` is no word on whether a chain is listed.
    */
   chainRetry?: boolean;
 }
@@ -63,9 +62,8 @@ export interface ScenarioLoaderDependencies {
   loadQuote(instrument: InstrumentRef, options?: { forceRefresh?: boolean }): Promise<QueryEntry<Quote>>;
   loadSnapshot(instrument: InstrumentRef, options?: { forceRefresh?: boolean }): Promise<QueryEntry<TickerFinancials>>;
   /**
-   * `current`: the chain is valued, so a stored copy past its stale time is
-   * read again before it answers, joining a refresh already running
-   * (`MarketDataCoordinator.loadOptions`).
+   * `current`: the chain is valued, so a stored copy past its stale time is read again before it
+   * answers, joining a refresh already running (`MarketDataCoordinator.loadOptions`).
    */
   loadOptions(request: OptionsRequest, options?: { forceRefresh?: boolean; current?: boolean }): Promise<QueryEntry<OptionsChain>>;
   loadYieldCurve(): Promise<YieldPoint[]>;
@@ -487,9 +485,8 @@ function sharesSetting(settings: Record<string, unknown>): number | undefined {
 }
 
 /**
- * The seeds `--strategy` builds: a call vertical, a straddle, one long put, one
- * short put (a cash-secured put), or a collar (a long put and a short call on
- * one expiry, with the shares they cover).
+ * The seeds `--strategy` builds: a call vertical, a straddle, one long put, one short put (a
+ * cash-secured put), or a collar (a long put and a short call on one expiry, with the shares they cover).
  */
 export const SCENARIO_STRATEGIES = ["vertical", "straddle", "put", "csp", "collar"] as const;
 type ScenarioStrategy = typeof SCENARIO_STRATEGIES[number];
@@ -502,10 +499,8 @@ const usableVolatility = (value: unknown): value is number => positive(value) &&
 export interface StrategyParity { forward: number; daysToExpiry: number }
 
 /**
- * The contracts a strategy seed picks from: every two-sided quote with the IV
- * its midpoint implies against its expiry's parity forward (or a usable
- * provider IV), each side nearest `spot` first. `parityFor` is the forward an
- * expiry's IVs were solved on, null without a rate to solve them by.
+ * The contracts a strategy seed picks from: every two-sided quote with the IV its midpoint implies
+ * against its expiry's parity forward (or a usable provider IV), each side nearest `spot` first.
  */
 export interface QuotedChain {
   calls: QuotedContract[];

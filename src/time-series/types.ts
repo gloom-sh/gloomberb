@@ -71,16 +71,13 @@ export type ChartStudyKind =
   /** A weighted sum of any number of series over a divisor: `(2*42*RB=F + 42*HO=F - 3*CL=F)/3`. */
   | "formula"
   /**
-   * A leveraged or inverse fund's objective drawn from its index fund: `factor`
-   * times the index fund's return each session, compounded (3× daily QQQ beside
-   * TQQQ). Inputs: the index fund.
+   * A leveraged or inverse fund's objective drawn from its index fund: `factor` times the index fund's
+   * return each session, compounded (3× daily QQQ beside TQQQ).
    */
   | "leverage"
   /**
-   * How far a leveraged fund falls short of its objective, in percentage
-   * points: the fund against the `factor`× daily line, and that line against
-   * `factor` times the index fund's return over the period. Inputs: the fund,
-   * then the index fund.
+   * How far a leveraged fund falls short of its objective, in percentage points: the fund against the
+   * `factor`× daily line, and that line against `factor` times the index fund's return over the period.
    */
   | "leverage-decay";
 
@@ -110,15 +107,11 @@ export interface ChartViewportSpec {
   maxPoints?: number;
   /** Intraday market history includes pre-market and after-hours bars where the venue has them. */
   extendedHours?: boolean;
-  /**
-   * Security price series are drawn as total returns: each cash distribution
-   * is reinvested at the close of its ex-date bar. Price returns otherwise.
-   */
+  /** Security price series are drawn as total returns: each cash distribution is reinvested at the close of its ex-date bar. */
   totalReturn?: boolean;
   /**
-   * Security price series are converted into this currency (ISO code) at each
-   * day's FX close, so their returns carry their currency's move. Each in its
-   * listing's currency otherwise.
+   * Security price series are converted into this currency (ISO code) at each day's FX close, so their
+   * returns carry their currency's move.
    */
   currency?: string;
 }
@@ -139,10 +132,8 @@ export interface TimeSeriesPoint {
   availableAt?: Date;
   barStart?: Date;
   /**
-   * The day the figure was released (`2026-10-20`), when its source says so for
-   * this point alone: FRED's newest observation from Gloom Cloud. The report
-   * line reads it; unlike `availableAt`, it never moves where the point is
-   * drawn or aligned, so the newest figure stays at its period like the rest.
+   * The day the figure was released (`2026-10-20`), when its source says so for this point alone: FRED's
+   * newest observation from Gloom Cloud.
    */
   releasedOn?: string;
   value: number | null;
@@ -161,9 +152,8 @@ export interface TimeSeriesPoint {
   fell?: boolean;
   periodLabel?: string;
   /**
-   * A financial statement period as the FA columns name it: `FY2025`, `Q3 FY26`,
-   * `TTM Q3 FY26`, or the period's end date off the issuer's fiscal calendar.
-   * The legend prints it beside the value.
+   * A financial statement period as the FA columns name it: `FY2025`, `Q3 FY26`, `TTM Q3 FY26`, or the
+   * period's end date off the issuer's fiscal calendar.
    */
   fiscalPeriod?: string;
   /** A continuous future's bar (CL=F): the contract it closes on (CLZ26), as its history names it. */
@@ -178,10 +168,8 @@ export interface TimeSeriesPoint {
   /** A continuous future's contract, or a formula's legs', differ from the date before's: a roll. */
   roll?: boolean;
   /**
-   * A price converted into the chart's currency (`viewport.currency`): what
-   * its own-currency prices were multiplied by, that day's FX close over any
-   * sub-unit divisor. Studies that compound a listing's own returns divide it
-   * back out.
+   * A price converted into the chart's currency (`viewport.currency`): what its own-currency prices were
+   * multiplied by, that day's FX close over any sub-unit divisor.
    */
   conversionFactor?: number;
   provenance?: {
@@ -228,9 +216,8 @@ export interface ResolvedSeries {
   /** Unit of rawValue, retained when presentation transforms change unit. */
   rawUnit?: string;
   /**
-   * What a price series' returns are, set when the chart asked for total
-   * returns: `total` once its distributions are reinvested, `price` when the
-   * source gave none to reinvest (`warning` says why).
+   * What a price series' returns are, set when the chart asked for total returns: `total` once its
+   * distributions are reinvested, `price` when the source gave none to reinvest (`warning` says why).
    */
   returnBasis?: "total" | "price";
   returnBasisReason?: string;
@@ -239,17 +226,15 @@ export interface ResolvedSeries {
   convertedFrom?: string;
   unitGroup: string;
   /**
-   * The unit the legend states beside each value, read bare as FUT prints its
-   * price beside its unit: what a futures price counts ("USD / gallon"), where
-   * the currency alone does not say it, and what a formula of them counts.
+   * The unit the legend states beside each value, read bare as FUT prints its price beside its unit:
+   * what a futures price counts ("USD / gallon"), where the currency alone does not say it, and what a formula of them counts.
    */
   statedUnit?: string;
   /** Source instrument category used only for monetary market-price precision. */
   priceAssetCategory?: string;
   /**
-   * The tick table the price's listing trades on, where its tick is finer than
-   * its currency's minor unit (`AssetDisplayContext.listingTickTable`): an HKEX
-   * fund's HK$3.978 keeps its third decimal in the legend and on the axis.
+   * The tick table the price's listing trades on, where its tick is finer than its currency's minor unit
+   * (`AssetDisplayContext.listingTickTable`): an HKEX fund's HK$3.978 keeps its third decimal in the legend and on the axis.
    */
   priceListingTickTable?: "hkex-reduced" | "hkex";
   /**
@@ -258,15 +243,13 @@ export interface ResolvedSeries {
    */
   valueDecimals?: number;
   /**
-   * Every value counts whole things (vessels through a strait in a day): a
-   * count under a thousand prints whole, 41 rather than 41.0. A value that is
-   * not whole (an average of them) keeps its decimals.
+   * Every value counts whole things (vessels through a strait in a day): a count under a thousand prints
+   * whole, 41 rather than 41.0.
    */
   wholeValues?: true;
   /**
-   * The grid a price quoted in fractions of a point moves on (a Treasury
-   * future's half or quarter 32nd): its axis ticks fall on multiples of it,
-   * never on decimal steps that read 104-25.60. Unset for decimal prices.
+   * The grid a price quoted in fractions of a point moves on (a Treasury future's half or quarter 32nd):
+   * its axis ticks fall on multiples of it, never on decimal steps that read 104-25.60.
    */
   tickGrid?: number;
   /**
@@ -274,11 +257,7 @@ export interface ResolvedSeries {
    * currency its price is in (`USD`), as Gloom Cloud serves a coin's volume.
    */
   volumeUnit?: "shares" | "contracts" | (string & {});
-  /**
-   * Set where the volume is the combined volume of an index's members. It has
-   * no unit of its own to state and nothing unknown to warn about; the volume
-   * reads as "Members' volume".
-   */
+  /** Set where the volume is the combined volume of an index's members. */
   volumeBasis?: "index-members";
   nativeFrequency: SeriesPeriod;
   /**
@@ -287,17 +266,13 @@ export interface ResolvedSeries {
    */
   unreportedPeriod?: "quarterly";
   /**
-   * Set where the series' current value is not meaningful (N/M): EV/EBITDA
-   * over EBITDA at or below zero, or a bank's or an insurer's, with why and
-   * the period it would end on (`valuationNotMeaningful`).
+   * Set where the series' current value is not meaningful (N/M): EV/EBITDA over EBITDA at or below zero,
+   * or a bank's or an insurer's, with why and the period it would end on (`valuationNotMeaningful`).
    */
   notMeaningful?: { reason: string; asOf: string };
   /** Acquired market-history cadence; null is explicitly unknown, undefined is legacy or nonmarket. */
   historyResolution?: ManualChartResolution | null;
-  /**
-   * The bar size the points were built in from `historyResolution` bars
-   * (`4h` from `1h`, `2d` from `1d`). Absent when the points are the source's own bars.
-   */
+  /** The bar size the points were built in from `historyResolution` bars (`4h` from `1h`, `2d` from `1d`). */
   barSize?: CustomChartResolution;
   /**
    * When known, the first bar this listing has at `historyResolution`: the
@@ -314,15 +289,11 @@ export interface ResolvedSeries {
   interpolation: SeriesInterpolation;
   /** Present only for exchange-traded market observations. */
   timeBasis?: ResolvedSeriesMarketTimeBasis;
-  /**
-   * The listing a market field reads, whose trading sessions studies such as
-   * VWAP follow. Set even where no exchange time zone is known (futures).
-   */
+  /** The listing a market field reads, whose trading sessions studies such as VWAP follow. */
   listing?: { symbol: string; exchange: string };
   /**
-   * A dataset series as a formula writes it (`FRED:BAMLC0A0CM`,
-   * `CAP:cdx:ig`): what a formula's label and its unit errors name it by,
-   * so they read as written rather than as the source's long title.
+   * A dataset series as a formula writes it (`FRED:BAMLC0A0CM`, `CAP:cdx:ig`): what a formula's label
+   * and its unit errors name it by, so they read as written rather than as the source's long title.
    */
   expression?: string;
   /**
@@ -332,10 +303,7 @@ export interface ResolvedSeries {
   formulaLegs?: readonly string[];
   /** A futures formula priced in one delivery month: the leg (`CL=F`) whose month the others take, rolling with it. */
   formulaLeader?: string;
-  /** Price/volume observations and their derived studies, including 24/7
-   * markets. Independent of whether the chart compresses exchange sessions.
-   * `dataset`: a capability's published observations (vessel transits),
-   * whose values the legend dates because they arrive days late. */
+  /** Price/volume observations and their derived studies, including 24/7 markets. */
   observationKind?: "market" | "dataset";
   /** The move of the series's last bar from the close the latest market quote measures its change from, in percent. */
   latestChangePercent?: number;
@@ -359,9 +327,8 @@ export interface ResolvedSeries {
   /** Listed in the legend so it can be restored, but not drawn. */
   hidden?: boolean;
   /**
-   * A layer of a stacked area (`stackedSeries`): a band from the layers below
-   * to its own top, each point's `value` the top and `rawValue` the layer's own
-   * amount, which the legend shows.
+   * A layer of a stacked area (`stackedSeries`): a band from the layers below to its own top, each
+   * point's `value` the top and `rawValue` the layer's own amount, which the legend shows.
    */
   stacked?: boolean;
   /** Columns below zero take this colour instead, so a change reads by its sign. */
@@ -421,9 +388,8 @@ export interface ChartResolutionResult {
    */
   savedAt?: number;
   /**
-   * Where a series' source starts after the range asked for, and why (a
-   * publisher's cap on history), as `warnings` also carries it, so a report
-   * says it where it would otherwise print a range that quietly starts later.
+   * Where a series' source starts after the range asked for, and why (a publisher's cap on history), as
+   * `warnings` also carries it, so a report says it where it would otherwise print a range that quietly starts later.
    */
   coverageNotices?: string[];
   /** What the price levels of a total-return chart without a comparison are (`warnings` also carries it). */

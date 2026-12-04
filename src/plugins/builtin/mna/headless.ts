@@ -31,10 +31,8 @@ const text = (value: unknown) => (typeof value === "string" ? value : "");
 const percent = (value: unknown) => (typeof value === "number" ? formatPercentShort(value) : MISSING_VALUE);
 
 /**
- * What a spread's prices are, as the report says it: a session's closes
- * dated in full (`Mon 16 Nov close`), or the older trade's time in UTC after
- * its session when that is not the regular one, or how far apart two trades
- * are too far apart to be one moment's (`trades 8h apart`).
+ * What a spread's prices are, as the report says it: a session's closes dated in full (`Mon 16 Nov
+ * close`), or the older trade's time in UTC after its session when that is not the regular one, or how far apart two trades are too far apart to be one moment's (`trades 8h apart`).
  */
 function reportBasisText(basis: SpreadBasis): string {
   if (basis.kind === "close") return closeBasisLabel(basis.session, Date.now(), { dated: true });

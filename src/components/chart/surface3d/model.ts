@@ -1,8 +1,4 @@
-/**
- * Host-agnostic 3D surface chart. Geometry is built once per data change;
- * renderers (WebGL on desktop, the software raster in terminals) only apply a
- * camera per frame. Both use the same projection so labels and hit tests agree.
- */
+/** Host-agnostic 3D surface chart. */
 
 import { clamp } from "../../../utils/math";
 
@@ -86,11 +82,7 @@ function rawProject(point: { x: number; y: number; z: number }, v: Pick<Surface3
   return { x: across * perspective, y: -vertical * perspective, depth };
 }
 
-/**
- * Fits the box (and any spike above it) into the viewport. The fit ignores
- * zoom-independent rotation drift: bounds are the eight box corners, so the
- * chart does not jump in size while it turns.
- */
+/** Fits the box (and any spike above it) into the viewport. */
 export function surface3DViewport(width: number, height: number, input: Surface3DCamera, top = CEILING, reserveRight = 0): Surface3DViewport {
   const camera = clampSurface3DCamera(input);
   const terms = { sinA: Math.sin(camera.azimuth), cosA: Math.cos(camera.azimuth), sinE: Math.sin(camera.elevation), cosE: Math.cos(camera.elevation) };
@@ -148,11 +140,7 @@ function catmullRom(p0: number, p1: number, p2: number, p3: number, t: number): 
   return clamp(value, Math.min(p0, p1, p2, p3), Math.max(p0, p1, p2, p3));
 }
 
-/**
- * Faces joining adjacent rows inside their contiguous support. Complete cells
- * are quads; at the outer boundary a triangle fan joins the wider row to the
- * narrower row's endpoint, using only existing nodes. Internal gaps stay open.
- */
+/** Faces joining adjacent rows inside their contiguous support. */
 function surfaceBoundaryFans(available: readonly (readonly boolean[])[]): Surface3DCell[][] {
   const faces: Surface3DCell[][] = [];
   const contiguous = (row: readonly boolean[]) => {

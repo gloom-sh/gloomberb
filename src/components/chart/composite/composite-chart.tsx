@@ -95,11 +95,7 @@ const WATERMARK_BASE_HEIGHT_PX = 48;
 const MAX_LEGEND_ROWS = 3;
 const MIN_PANEL_ROWS_BESIDE_WRAPPED_LEGEND = 4;
 
-/**
- * Size the screenshot wordmark to roughly half the plot width, capped so it
- * stays a mark rather than a poster. Plots too small for a legible mark get
- * none: a clipped wordmark reads as a glitch.
- */
+/** Size the screenshot wordmark to roughly half the plot width, capped so it stays a mark rather than a poster. */
 function chartWatermarkScale(plotWidthPx: number, plotHeightPx: number): number | null {
   const scale = Math.min(
     (plotWidthPx * 0.5) / WATERMARK_BASE_WIDTH_PX,
@@ -122,10 +118,8 @@ function finiteTimestampOrNull(date: Date | null | undefined): number | null {
 }
 
 /**
- * Desktop: the rows below the plot span the chart's box and their labels the
- * width the gutters leave, so when a resize draws the box at a new size
- * between renders, or CSS sizes it to the box it sits in (`useLiveStretch`),
- * they follow it by CSS. Otherwise they are the size the cells give them.
+ * Desktop: the rows below the plot span the chart's box and their labels the width the gutters leave,
+ * so when a resize draws the box at a new size between renders, or CSS sizes it to the box it sits in (`useLiveStretch`), they follow it by CSS.
  */
 const DESKTOP_FULL_ROW = { width: "100%" } as const;
 const DESKTOP_PLOT_COLUMN = { flex: "1 1 0px", width: "auto", minWidth: 0 } as const;
@@ -135,9 +129,8 @@ const RESTORE_PANELS_LABEL = "All panels";
 const TIME_AXIS_ROW = { ...DESKTOP_FULL_ROW, cursor: "ew-resize" } as const;
 
 /**
- * Each series in the colour the theme draws it: a default-palette slot in the
- * theme's own palette where it has one, a colour picked from the chart's
- * palette lifted to read on its page. The same list when none moves.
+ * Each series in the colour the theme draws it: a default-palette slot in the theme's own palette
+ * where it has one, a colour picked from the chart's palette lifted to read on its page.
  */
 function useThemedSeriesList(list: ResolvedSeries[], themeId: string): ResolvedSeries[];
 function useThemedSeriesList(list: ResolvedSeries[] | undefined, themeId: string): ResolvedSeries[] | undefined;

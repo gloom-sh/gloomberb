@@ -15,11 +15,7 @@ import { ListView, listCursorMove, type ListViewItem } from "./list-view";
 import { logFailure } from "../../utils/log-failure";
 import { sliceWholeCharacters } from "../../utils/untrusted-text";
 
-/**
- * An optional question a confirm asks under its body, such as why: one of a
- * few choices and a short note. Nothing in it is required and it adds no
- * step: the buttons and keys answer the dialog as they do without it.
- */
+/** An optional question a confirm asks under its body, such as why: one of a few choices and a short note. */
 export interface ConfirmDialogQuestion {
   /** Over the choices, e.g. "What made you decide to cancel? (optional)". */
   label: string;
@@ -43,10 +39,7 @@ export interface ConfirmDialogProps extends PromptContext<boolean> {
   cancelLabel?: string;
   confirmVariant?: ButtonVariant;
   width?: number;
-  /**
-   * The terminal's key-hint line under the buttons; an empty string leaves it
-   * out, and the keys off the desktop buttons too.
-   */
+  /** The terminal's key-hint line under the buttons; an empty string leaves it out, and the keys off the desktop buttons too. */
   footer?: string;
   /** A line under the body: the work the confirm started, or why it failed. */
   status?: ReactNode;
@@ -59,31 +52,17 @@ export interface ConfirmDialogProps extends PromptContext<boolean> {
    * action, at the right. By default the action comes first, at the left.
    */
   formButtons?: boolean;
-  /**
-   * How long after opening Enter and `y` do not confirm, for a confirm that
-   * opens on its own while the person may be typing. Esc and `n` always answer.
-   */
+  /** How long after opening Enter and `y` do not confirm, for a confirm that opens on its own while the person may be typing. */
   keyGraceMs?: number;
-  /**
-   * What Enter answers. `cancel` is for an opt-in a stray Enter must not
-   * accept: Enter takes the cancel button, which is drawn as the primary one,
-   * and only `y` or the confirm button confirms.
-   */
+  /** What Enter answers. */
   defaultAction?: "confirm" | "cancel";
-  /**
-   * Asks an optional question under the body. The arrows pick a choice, and
-   * Space or a click on the picked one clears it. Tab moves into the note and
-   * back; while the note has the keys, what is typed goes there, Enter leaves
-   * it and only Esc answers the dialog.
-   */
+  /** Asks an optional question under the body. */
   question?: ConfirmDialogQuestion;
   /** With `question`: what it got, called as the dialog confirms. */
   onAnswer?: (answer: ConfirmDialogAnswer) => void;
   /**
-   * For a confirm whose two buttons are both ways on, such as an offer's
-   * accept and continue: Esc and the desktop close button leave without
-   * either answer (the prompt resolves undefined) instead of pressing the
-   * cancel button. See `confirmDialogChoice`.
+   * For a confirm whose two buttons are both ways on, such as an offer's accept and continue: Esc and
+   * the desktop close button leave without either answer (the prompt resolves undefined) instead of pressing the cancel button.
    */
   escapeLeaves?: boolean;
   /** Buttons that do not fit the dialog's width (long labels on a phone) wrap to another row. */
@@ -167,9 +146,7 @@ export function ConfirmDialog({
     if (event.name === "tab") event.preventDefault();
   }, { allowEditable: true });
 
-  // The desktop shows the keys on the buttons instead of a footer line; a
-  // confirm with no key line keeps its buttons plain there too.
-  // One primary button, the one Enter answers.
+  // The desktop shows the keys on the buttons instead of a footer line; a confirm with no key line keeps its buttons plain there too.
   const keys = footer !== "";
   const confirmButton = (
     <Button
@@ -239,18 +216,11 @@ interface QuestionAnswer {
   /** Moves the keyboard into the note or out of it, the field's own focus with it. */
   focusNote(focused: boolean): void;
   read(): ConfirmDialogAnswer;
-  /**
-   * Whether the note has the keys, ahead of the render that shows it. Only the
-   * note itself: a field under the dialog that kept the focus takes nothing
-   * from the dialog, which answers `y` and Enter as it does without a note.
-   */
+  /** Whether the note has the keys, ahead of the render that shows it. */
   noteHasKeys(event: KeyEventLike): boolean;
   /** A key while the note has the keys: Tab and Enter leave it; the rest is typing. */
   handleNoteKey(event: KeyEventLike): void;
-  /**
-   * A key while the note does not have them: the arrows pick, Space clears
-   * the choice or picks it back, Tab enters the note. True when it was one.
-   */
+  /** A key while the note does not have them: the arrows pick, Space clears the choice or picks it back, Tab enters the note. */
   handleKey(event: KeyEventLike): boolean;
 }
 
@@ -414,10 +384,7 @@ function openConfirmPrompt(
   }).catch(logFailure("ui.confirm-dialog", "Open confirm dialog failed", fallback));
 }
 
-/**
- * Asks in a ConfirmDialog and resolves true only when the person confirms;
- * Cancel, Esc, a click outside or a failed dialog all resolve false.
- */
+/** Asks in a ConfirmDialog and resolves true only when the person confirms. */
 export async function confirmDialog(
   dialog: DialogApi,
   { closeOnClickOutside = true, ...props }: ConfirmDialogOptions,
@@ -426,9 +393,8 @@ export async function confirmDialog(
 }
 
 /**
- * A confirmDialog that asks `question` under its body: the answer when the
- * person confirms, empty when they skipped the question, and null when they
- * cancelled (Cancel, Esc, a click outside or a failed dialog).
+ * A confirmDialog that asks `question` under its body: the answer when the person confirms, empty when
+ * they skipped the question, and null when they cancelled (Cancel, Esc, a click outside or a failed dialog).
  */
 export async function confirmDialogWithAnswer(
   dialog: DialogApi,
@@ -440,10 +406,8 @@ export async function confirmDialogWithAnswer(
 }
 
 /**
- * A confirm whose two buttons are both ways on (an offer's accept and its
- * continue): "confirm" or "cancel" for the button pressed, null when the
- * person stepped out instead (Esc, a click outside, the desktop close button,
- * a failed dialog).
+ * A confirm whose two buttons are both ways on (an offer's accept and its continue): "confirm" or
+ * "cancel" for the button pressed, null when the person stepped out instead (Esc, a click outside, the desktop close button, a failed dialog).
  */
 export async function confirmDialogChoice(
   dialog: DialogApi,

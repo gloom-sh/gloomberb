@@ -114,19 +114,15 @@ export function extractFundamentalSeries(
   const current = currentDerivedValuationPoint(financials, currentValuationStatements(financials, selected, metric), metric, currencies);
   if (!hasHistoricalObservation && !current) return [];
   const dedupedHistorical = dedupeFundamentalPeriods(historical);
-  // Publication timestamps can be shared by distinct fiscal periods. Their
-  // period identities were deduplicated above; a gap must not overwrite a
-  // different period's usable observation released on the same date.
+  // Publication timestamps can be shared by distinct fiscal periods.
   return (current ? [...dedupedHistorical, current] : dedupedHistorical).sort((left, right) => (
     left.date.getTime() - right.date.getTime() || left.observedAt.getTime() - right.observedAt.getTime()
   ));
 }
 
 /**
- * The period a fundamental series asks for that its company reports no figure
- * of, though it reports annual ones: `quarterly` for an issuer that reports
- * twice a year. Null for any other series, and when the annual figures are as
- * missing as the quarterly ones.
+ * The period a fundamental series asks for that its company reports no figure of, though it reports
+ * annual ones: `quarterly` for an issuer that reports twice a year.
  */
 export function unreportedStatementPeriod(
   financials: TickerFinancials,

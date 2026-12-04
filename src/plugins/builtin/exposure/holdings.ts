@@ -8,10 +8,7 @@ import { convertCurrency } from "../../../utils/format";
 import { logFailure } from "../../../utils/log-failure";
 import { getPortfolioPositionMetrics, getPortfolioQuoteDisplay, resolvePortfolioMarketValue } from "../../../portfolio/position-metrics";
 
-/**
- * Every position's quote: one batch where the provider has one, else one
- * request per position, all at once. A position without a quote is null.
- */
+/** Every position's quote: one batch where the provider has one, else one request per position, all at once. */
 async function positionQuotes(positions: TickerRecord[], market: Pick<DataProvider, "getQuote" | "getQuotesBatch">): Promise<Array<Quote | null>> {
   const failed = logFailure("exposure.holdings", "Load portfolio holding quote failed", null);
   if (market.getQuotesBatch) {

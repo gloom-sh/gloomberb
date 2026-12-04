@@ -85,11 +85,7 @@ export interface CloudUpgradeActionContext {
   continueUpgrade: (options: unknown) => void;
 }
 
-/**
- * UI and checkout actions injected by the Gloom Cloud plugin during `setup()`.
- * When the Cloud plugin is disabled or unloaded, every surface degrades to a
- * neutral open-source fallback with no upgrade prompts or checkout calls.
- */
+/** UI and checkout actions injected by the Gloom Cloud plugin during `setup()`. */
 export interface CloudPromptUiProvider {
   SignInWall: ComponentType<SignInWallProps>;
   ProWall: ComponentType<ProWallProps>;

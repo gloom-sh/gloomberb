@@ -83,11 +83,7 @@ export class CloudChatApi {
     return this.options.request<T>(path, withChatFeatures(options));
   }
 
-  /**
-   * Whether the server takes images: its socket "ready" frame offered
-   * chat.attachments, or a REST answer carried them. Until then the client
-   * keeps to text, so an older server never sees an upload.
-   */
+  /** Whether the server takes images: its socket "ready" frame offered chat.attachments, or a REST answer carried them. */
   attachmentsSupported(): boolean {
     return this.restAttachmentSupport || this.options.socket.serverOffers(CHAT_ATTACHMENTS_FEATURE);
   }
@@ -238,11 +234,7 @@ export class CloudChatApi {
     return normalizeChatMessages(messages);
   }
 
-  /**
-   * Uploads one image to a channel ahead of the message that shows it. The
-   * answer describes the stored copy (it may be smaller, or WebP) and its `id`
-   * goes into `sendMessage`'s `attachmentIds`.
-   */
+  /** Uploads one image to a channel ahead of the message that shows it. */
   async uploadAttachment(
     channelId: string,
     upload: ChatAttachmentUpload,

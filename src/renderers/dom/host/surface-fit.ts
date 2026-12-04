@@ -2,37 +2,8 @@ import { WEB_CELL_HEIGHT, WEB_CELL_WIDTH } from "../../../theme/font-scale";
 import { isLiveResizing, onLiveResizeEnd, onLiveResizeStart } from "../../../ui/live-resize";
 
 /**
- * A surface that draws for one size (a chart, a heat map) inside a pane's own
- * layout: under a query bar, beside a table, in a column of text. Panes size
- * their boxes in whole cells from the pane's size, so a surface is a fraction
- * of a cell short of the box it sits in, and nothing in it follows a resize
- * until the pane renders again.
- *
- * A surface looks up its boxes to the pane's content box. On an axis where
- * every box between them follows the frame by CSS already (it stretches or
- * grows), is sized to exactly the space its own parent gives it, or is a
- * fraction of a cell short of a space nothing else takes, and its own cells
- * reach within a cell of the space its parent gives it, the surface takes
- * that space by CSS at rest (`data-gloom-fill-x`/`-y`): it fills its box, and
- * so does each box above it that was short. When a resize starts, the exact
- * boxes above a filled surface follow by CSS for the length of the resize
- * (`data-gloom-follow-x`/`-y`), and the surface follows the frame to the
- * pixel on that axis (`followsFrame`).
- *
- * A box that has a size of its own on the way (a fixed width, a share of the
- * pane, a whole-cell rounding) leaves the surface on its cells on that axis,
- * as it was, and to `useLiveStretch`'s prediction during a resize. So does a
- * box that scrolls content larger than itself (a column of charts and text):
- * following the frame through it would lay all of that content out on every
- * frame. So does a sized box whose data table would be resized with it (the
- * chart-table kit's band over its table): a table keeps the cells its pane
- * gives it at rest, and follows the frame on its own during a resize
- * (`trackTable`).
- *
- * Nothing here changes a box's size at the moment it is marked: an exact box
- * is already the size CSS gives it, and a filled box only gains the fraction
- * of a cell its cells leave, from space that is empty: it starts where that
- * space starts and nothing comes after it, and no sibling grows into it.
+ * A surface that draws for one size (a chart, a heat map) inside a pane's own layout: under a query
+ * bar, beside a table, in a column of text.
  */
 
 type Axis = "x" | "y";
@@ -114,10 +85,8 @@ function innerSize(pass: Pass, parent: HTMLElement, axis: Axis): number {
 }
 
 /**
- * How `element` takes its size on `axis` from its parent: as the flex
- * container's cross axis, its main axis, or neither (a grid, a block's
- * height), with the space the parent gives it there; NaN when that space is
- * not one the element could simply take (siblings that grow too).
+ * How `element` takes its size on `axis` from its parent: as the flex container's cross axis, its main
+ * axis, or neither (a grid, a block's height), with the space the parent gives it there; NaN when that space is not one the element could simply take (siblings that grow too).
  */
 function placement(pass: Pass, element: HTMLElement, axis: Axis): { mode: Mode | null; space: number } {
   const parent = element.parentElement;
@@ -152,9 +121,8 @@ function placement(pass: Pass, element: HTMLElement, axis: Axis): { mode: Mode |
 }
 
 /**
- * Whether the space `element` would grow into on `axis` is empty and right
- * after it: it starts where its space starts, so filling it moves nothing
- * (not a sibling after it, not a centred or end-aligned box).
+ * Whether the space `element` would grow into on `axis` is empty and right after it: it starts where
+ * its space starts, so filling it moves nothing (not a sibling after it, not a centred or end-aligned box).
  */
 function startsSpace(pass: Pass, element: HTMLElement, axis: Axis, space: number): boolean {
   const parent = element.parentElement;
@@ -180,10 +148,7 @@ function sizedFit(pass: Pass, element: HTMLElement, axis: Axis, own: number): { 
   if (mode === null || !Number.isFinite(space)) return null;
   const short = space - own;
   if (Math.abs(short) <= EXACT_PX) return { mode, kind: "exact" };
-  // Whole cells floored from the pane's size leave less than a cell, give or
-  // take the layout's rounding of the pane's box. Counted around a bar the
-  // page draws taller than a row (a query bar), they run a fraction of a cell
-  // past it instead, into what the box clips: filling takes back only that.
+  // Whole cells floored from the pane's size leave less than a cell, give or take the layout's rounding of the pane's box.
   if (Math.abs(short) < cellOn(axis) + EXACT_PX && startsSpace(pass, element, axis, space)) return { mode, kind: "short" };
   return null;
 }
@@ -197,10 +162,8 @@ function scrolls(pass: Pass, element: HTMLElement): boolean {
 }
 
 /**
- * Whether following the frame through `box` on `axis` would resize a data
- * table in it: one whose boxes up to `box` all stretch or grow with it. A
- * table in a box with a size of its own (a table of a fixed width beside a
- * chart) stays put.
+ * Whether following the frame through `box` on `axis` would resize a data table in it: one whose boxes
+ * up to `box` all stretch or grow with it.
  */
 function resizesTable(pass: Pass, box: HTMLElement, axis: Axis): boolean {
   for (const table of box.querySelectorAll<HTMLElement>("[data-gloom-role=\"data-table\"]")) {
@@ -230,10 +193,8 @@ function onlyInFlow(pass: Pass, element: HTMLElement): boolean {
 }
 
 /**
- * Whether `element`'s size on `axis` follows the frame by CSS (exact boxes
- * once marked, short ones once filled), and whether it is definite, that is,
- * does not come from what it holds. Collects the sized boxes on the way into
- * `links`.
+ * Whether `element`'s size on `axis` follows the frame by CSS (exact boxes once marked, short ones
+ * once filled), and whether it is definite, that is, does not come from what it holds.
  */
 function trace(pass: Pass, element: HTMLElement, axis: Axis, links: Link[]): { follows: boolean; definite: boolean } {
   if (isPaneContent(element)) return { follows: true, definite: true };
@@ -329,9 +290,8 @@ export function fitSurface(surface: HTMLElement): void {
 }
 
 /**
- * A floating pane's resize grip sits over the bottom-right corner of its
- * content when it has no footer: a chart that reaches that corner keeps the
- * last label of its time axis clear of it.
+ * A floating pane's resize grip sits over the bottom-right corner of its content when it has no
+ * footer: a chart that reaches that corner keeps the last label of its time axis clear of it.
  */
 function fitGrip(surface: HTMLElement): void {
   const frame = surface.closest("[data-gloom-role=\"pane-window\"][data-floating=\"true\"]");

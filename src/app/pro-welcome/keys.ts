@@ -14,11 +14,7 @@ export function bindProWelcomeKeys(handlers: ProWelcomeKeyHandlers): () => void 
   };
 }
 
-/**
- * Runs the row's open (its first function) or dismiss for the notification
- * keys. False when the row is not showing, so the key goes on to whatever
- * else wants it.
- */
+/** Runs the row's open (its first function) or dismiss for the notification keys. */
 export function pressProWelcomeKey(kind: "open" | "dismiss"): boolean {
   if (!keyHandlers) return false;
   if (kind === "open") keyHandlers.open();

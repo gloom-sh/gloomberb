@@ -14,11 +14,8 @@ import { counterpartyKind, counterpartyName, disclosedValue, disclosureText, ear
   shownSupplyRows, supplyRoleCounts } from "./model";
 
 /**
- * The Table tab's columns, printed as the pane prints them: the share with
- * what it is a share of (31.5% of AIRI revenue), the value in its disclosed
- * currency and scale (53,412,000,000 USD), and Value only when a row has one.
- * Each printed row reads the relationship it was exported from; the exported
- * rows keep every field, quotes and evidence included.
+ * The Table tab's columns, printed as the pane prints them: the share with what it is a share of
+ * (31.5% of AIRI revenue), the value in its disclosed currency and scale (53,412,000,000 USD), and Value only when a row has one.
  */
 function tableColumns(rows: HeadlessPaneRow[], sources: ReadonlyMap<HeadlessPaneRow, SupplyRow>, focusId: string | undefined): HeadlessPaneColumn[] {
   const cell = (read: (row: SupplyRow) => string | null) => (value: unknown, row: HeadlessPaneRow) => {

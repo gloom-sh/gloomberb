@@ -45,10 +45,7 @@ interface IndustryArticles {
   newsState: ReturnType<typeof useNewsArticles>;
 }
 
-/**
- * A topic code asks the service for its own feed. All and the sector codes
- * filter the one all-sector response instead of issuing a request per sector.
- */
+/** A topic code asks the service for its own feed. */
 function useIndustryArticles(entry: NewsIndustryCode | null): IndustryArticles {
   const topicQuery = entry?.topic ? NEWS_QUERY_PRESETS.topic(entry.topic) : null;
   const sectorQuery = entry && !entry.topic ? NEWS_QUERY_PRESETS.sectorAll : null;

@@ -2,12 +2,7 @@ import type { SeriesDefinition } from "../../../series/types";
 import { FUTURES_CONTRACTS, FUTURES_SECTOR_LABELS, futuresGroupTags, type FuturesContract } from "../../../market-data/futures-board";
 import { futuresContractCode } from "../../../utils/futures-generic";
 
-/**
- * The unit the board prints, not a blanket dollar price. Index and sector
- * futures are points, rates are points (the board prints decimals, not 32nds), cents
- * contracts are USX, and a declared quote unit wins over USD. Currency
- * futures are dollars per unit of the foreign currency.
- */
+/** The unit the board prints, not a blanket dollar price. */
 function futuresSeriesUnit(contract: FuturesContract): string {
   if (contract.unit?.startsWith("US cents")) return "USX";
   if (contract.unit?.startsWith("EUR")) return "EUR";
@@ -17,9 +12,8 @@ function futuresSeriesUnit(contract: FuturesContract): string {
 }
 
 /**
- * Words a contract is looked for by that its name does not hold: a currency
- * future by its currency's code and name (`yen`, `JPY` for 6J), and the safe
- * havens, gold, the yen and the franc.
+ * Words a contract is looked for by that its name does not hold: a currency future by its currency's
+ * code and name (`yen`, `JPY` for 6J), and the safe havens, gold, the yen and the franc.
  */
 const CONTRACT_TAGS: Readonly<Record<string, readonly string[]>> = {
   GC: ["safe haven"],

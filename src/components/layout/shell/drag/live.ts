@@ -13,11 +13,7 @@ export interface LiveDockGeometry {
   dividers: ReadonlyMap<string, LayoutBounds>;
 }
 
-/**
- * Where an in-progress drag is right now: the pane on the move, its floating
- * rect, the divider line and the drop target. It lives outside React state,
- * so the shell renders nothing while a drag follows the pointer.
- */
+/** Where an in-progress drag is right now: the pane on the move, its floating rect, the divider line and the drop target. */
 export interface LiveDragGeometry {
   /** The pane being moved, from mouse down to release. */
   paneDrag: { paneId: string; mode: PaneDragMode } | null;
@@ -123,13 +119,7 @@ function sameFrame(a: LiveBoxFrame | null, b: LiveBoxFrame | null): boolean {
   return a.dx === b.dx && a.dy === b.dy && a.x === b.x && a.y === b.y && a.width === b.width && a.height === b.height;
 }
 
-/**
- * Desktop: keeps `box` where the drag has it by restyling its element on every
- * move (`setLiveFrame`), with no render. `frameOf` must be stable while its
- * inputs are; a new one redraws the box once. A render of the caller during
- * the drag may write the box's laid-out size again, so it is drawn back after
- * every one.
- */
+/** Desktop: keeps `box` where the drag has it by restyling its element on every move (`setLiveFrame`), with no render. */
 export function useLiveBoxFrame(
   store: LiveDragStore,
   box: RefObject<BoxRenderable | null>,

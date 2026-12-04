@@ -1,8 +1,6 @@
 /**
- * `/cloud/bank-figures`: a US bank holding company's deposits from its own
- * 10-Q and 10-K, and its lead bank's uninsured deposits and commercial real
- * estate loans from the FDIC call report. Every figure carries the filing or
- * report it was read from. A company that is not a bank answers `bank: false`.
+ * `/cloud/bank-figures`: a US bank holding company's deposits from its own 10-Q and 10-K, and its lead
+ * bank's uninsured deposits and commercial real estate loans from the FDIC call report.
  */
 interface BankFiling {
   form: string;

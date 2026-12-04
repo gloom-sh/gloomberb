@@ -56,11 +56,8 @@ export interface DataFrameRequest {
   /** Driver time before which the task must not run; background keys use it to wait out their interval. */
   notBefore?: number;
   /**
-   * Lets the task wait to share a frame with other work: it runs in the first
-   * frame at or after `notBefore`, but only sets a frame off itself at this
-   * driver time. A frame that runs nothing else does not hold the next one
-   * back or count toward load pacing, so a quote arriving just after it is not
-   * kept waiting.
+   * Lets the task wait to share a frame with other work: it runs in the first frame at or after
+   * `notBefore`, but only sets a frame off itself at this driver time.
    */
   rideUntil?: number;
 }
@@ -89,11 +86,7 @@ export function createTimerFrameDriver(minIntervalMs: number): DataFrameDriver {
   };
 }
 
-/**
- * Paint-aligned frames for DOM renderers. requestAnimationFrame stops while
- * the document is hidden; the fallback timer keeps non-visual consumers (price
- * alerts, totals) moving at about 1 Hz until it shows again.
- */
+/** Paint-aligned frames for DOM renderers. requestAnimationFrame stops while the document is hidden. */
 export function createAnimationFrameDriver(
   minIntervalMs = GUI_DATA_FRAME_MIN_INTERVAL_MS,
   hiddenFallbackMs = HIDDEN_DOCUMENT_FRAME_FALLBACK_MS,

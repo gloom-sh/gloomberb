@@ -1,22 +1,6 @@
 /**
- * Folds one writer's change to a saved profile document (config.json, a
- * ticker row) into another copy of it, so two programs writing the same
- * profile keep each other's edits: the app open in a terminal and a `gloom`
- * command run beside it.
- *
- * `diffProfile` lists what changed between the copy a writer started from
- * and the one it wrote; `applyProfileEdits` replays that list on any other
- * copy. The edits are fine-grained, so unrelated changes never collide:
- *
- * - objects merge key by key;
- * - lists of records with an `id` (or a pane's `instanceId`) merge record by
- *   record, keeping each side's additions, removals and order;
- * - lists of plain values (symbols, ids) merge as sets;
- * - a string that holds JSON (the alert lists) merges as the JSON it holds.
- *
- * When both sides changed the same value, the copy the edits land on keeps
- * its own. A removal always lands: an alert or a watchlist one side deleted
- * stays deleted, whatever the other changed in it meanwhile.
+ * Folds one writer's change to a saved profile document (config.json, a ticker row) into another copy
+ * of it, so two programs writing the same profile keep each other's edits: the app open in a terminal and a `gloom` command run beside it.
  */
 
 export type ProfileJson = null | boolean | number | string | ProfileJson[] | { [key: string]: ProfileJson };
@@ -173,10 +157,7 @@ const REMOVED = Symbol("removed");
 type Updated = ProfileJson | undefined | typeof REMOVED;
 
 export interface ApplyProfileEditsOptions {
-  /**
-   * Who keeps a value both sides changed: the target (`keep`, the default),
-   * or the side the edits came from (`take`).
-   */
+  /** Who keeps a value both sides changed: the target (`keep`, the default), or the side the edits came from (`take`). */
   conflicts?: "keep" | "take";
 }
 
@@ -191,11 +172,7 @@ export function applyProfileEdits<T extends ProfileJson>(target: T, edits: reado
   return result as T;
 }
 
-/**
- * Rewrites the value at `path` with `update`. A step that no longer resolves
- * (a record or key the target removed, a string that no longer holds JSON)
- * leaves the target as it is: that side's removal wins.
- */
+/** Rewrites the value at `path` with `update`. */
 function updateAt(value: ProfileJson | undefined, path: readonly ProfileStep[], index: number, update: (current: ProfileJson | undefined) => Updated): Updated {
   if (index === path.length) return update(value);
   const step = path[index]!;

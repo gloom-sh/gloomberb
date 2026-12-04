@@ -2,12 +2,7 @@ import { ProWall, SignInWall } from "../../cloud-ui";
 import { FLOW_PRO_NOTE } from "../shared/options-pro-copy";
 import { FLOW_LOCK } from "./lock-note";
 
-/**
- * Options flow is the one scanner with no delayed tier to fall back to, so a
- * refusal is a call to action. Signed out, FLOW still asks for a sign-in
- * first, but says it is Pro: a free account would not stream it. The highs
- * and lows scanner has a delayed tier, so a sign-in is all it asks.
- */
+/** Options flow is the one scanner with no delayed tier to fall back to, so a refusal is a call to action. */
 export function ScannerDeniedState({ scanner, reason, placement, width, height }: {
   scanner: "flow" | "hilo";
   reason: string | null;

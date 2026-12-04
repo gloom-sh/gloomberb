@@ -10,12 +10,7 @@ import { cellMouseEvent } from "../host/mouse";
 
 export { ariaKeyShortcut };
 
-/**
- * A key as a small keycap. Its look is `.gloom-keycap` in styles.css: a
- * hairline outline and a faint fill mixed from the text colour it sits with,
- * so it reads on a primary, danger or plain button and in every theme. `fg`
- * sets that colour where the keycap is not inside the text it belongs to.
- */
+/** A key as a small keycap. */
 export function WebKeycap({ keyName, fg, style }: { keyName: string; fg?: string; style?: CSSProperties }) {
   return (
     <kbd className="gloom-keycap" aria-hidden="true" style={{ ...(fg ? { color: fg } : {}), ...style }}>
@@ -24,15 +19,7 @@ export function WebKeycap({ keyName, fg, style }: { keyName: string; fg?: string
   );
 }
 
-/**
- * The kit's KeyHint, the one key hint on the desktop and the web: the key in
- * a keycap, then the whole words. Its colours are styles.css's
- * `.gloom-hint`: the words muted, the keycap a step brighter, both
- * brighter under the pointer when the hint is pressable. `color` sets the
- * words' colour for a hint on a surface of its own (a field's placeholder);
- * the keycap stays a step above. A press is a mouse down and up on the hint,
- * as a footer hint has always taken it, and passes where it landed.
- */
+/** The kit's KeyHint, the one key hint on the desktop and the web: the key in a keycap, then the whole words. */
 export function WebKeyHint({ keyName, label, onPress, disabled = false, color, dataGloomRole, keyboardOnly = false }: KeyHintProps & {
   /** Only for a keyboard: a touch screen leaves it out (`.gloom-key-hint`), as it does a dialog's hints. */
   keyboardOnly?: boolean;

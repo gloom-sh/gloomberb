@@ -15,11 +15,8 @@ type CloudNewsClient = Pick<typeof apiClient, "getCloudNews" | "getCloudNewsStor
   & Partial<Pick<typeof apiClient, "hasSessionCredential">>;
 
 /**
- * The view's only news source: the desktop view runs without capability
- * handlers, so the Gloom Cloud news capability lives in the backend and is not
- * registered here. Lists come through the backend; a page or a story by id
- * is read from Gloom Cloud directly, which is what opens a story from a chat
- * link that carries no list copy.
+ * The view's only news source: the desktop view runs without capability handlers, so the Gloom Cloud
+ * news capability lives in the backend and is not registered here.
  */
 export function createDesktopNewsSource(backend: BackendNews, client: CloudNewsClient = apiClient): NewsCapability {
   return newsProvider({

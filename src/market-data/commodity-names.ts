@@ -1,16 +1,6 @@
 import { futuresContractByCode, type FuturesContract } from "./futures-board";
 
-/**
- * The names a reader types for the commodities on the futures board, by the
- * board code they trade under. A news search that names one ("arabica",
- * "sugar prices") offers the future's own news route (news KC=F), and a
- * future's news searches the stories of its commodity by the first name
- * listed for its code (KC=F reads "coffee"): news is filed under companies,
- * and the service matches the same names to the stories filed under each
- * future. Longer names win where one holds another ("soybean oil", "oil"),
- * and a name in any of its forms counts (hogs, soybeans), as the service
- * reads it. A null code is an oil no future trades: "palm oil" is not crude.
- */
+/** The names a reader types for the commodities on the futures board, by the board code they trade under. */
 const COMMODITY_NAMES: ReadonlyArray<readonly [name: string, code: string | null]> = [
   ["coffee", "KC"], ["arabica", "KC"],
   ["sugar", "SB"], ["cocoa", "CC"], ["cotton", "CT"], ["orange juice", "OJ"], ["lumber", "LBR"],

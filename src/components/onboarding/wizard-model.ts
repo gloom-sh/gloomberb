@@ -10,10 +10,7 @@ import { resolveCurrencyUnit } from "../../utils/currency-units";
 import { convertCurrency } from "../../utils/format";
 import { canonicalExchange, canonicalTickerKey, displayTickerKey, isUsListingExchange } from "../../utils/exchanges";
 
-/**
- * Stages older builds persisted that the wizard no longer renders. A profile
- * that was mid-flow when it upgraded lands on the closest surviving step.
- */
+/** Stages older builds persisted that the wizard no longer renders. */
 const LEGACY_STAGES: Partial<Record<OnboardingStage, OnboardingStage>> = {
   welcome: "portfolio",
   "add-ticker": "portfolio",
@@ -32,22 +29,15 @@ export function getOnboardingProgress(config: AppConfig): OnboardingProgress {
 /** Stages the wizard reaches only once the workspace is built. */
 const WORKSPACE_STAGES: ReadonlySet<OnboardingStage> = new Set(["research", "account", "upgrade", "ready"]);
 
-/**
- * Whether the workspace is built around a holding: the portfolio and desk
- * steps are finished. Older builds saved no desks, so a later stage with a
- * holding counts too. "Which tickers do you follow?" holds the desks picked
- * before it, and the workspace is built once it closes.
- */
+/** Whether the workspace is built around a holding: the portfolio and desk steps are finished. */
 export function isOnboardingWorkspaceBuilt(progress: OnboardingProgress): boolean {
   if (progress.stage === "tickers") return false;
   return !!progress.tickerSymbol && (Array.isArray(progress.desks) || WORKSPACE_STAGES.has(progress.stage));
 }
 
 /**
- * A step that is done for good: the portfolio and desk steps once the
- * workspace is built (building twice would add every desk twice), and Pro
- * for an account that has it. The wizard shows them as done and never asks
- * them again.
+ * A step that is done for good: the portfolio and desk steps once the workspace is built (building
+ * twice would add every desk twice), and Pro for an account that has it.
  */
 function isOnboardingStageFinished(progress: OnboardingProgress, stage: OnboardingStage, pro = false): boolean {
   if (stage === "upgrade") return pro;
@@ -55,11 +45,8 @@ function isOnboardingStageFinished(progress: OnboardingProgress, stage: Onboardi
 }
 
 /**
- * Where Back (and Esc) goes: the step the user came from, passing over any
- * that is finished for good (`pro`: the account has Pro). With no way back
- * recorded (the app restarted on this step), the step before it in the
- * flow. `visited` is the stages the user came through, oldest first; what
- * comes back is what is left of it. Null when the step has no way back.
+ * Where Back (and Esc) goes: the step the user came from, passing over any that is finished for good
+ * (`pro`: the account has Pro).
  */
 export function previousOnboardingStage(
   progress: OnboardingProgress,
@@ -97,10 +84,7 @@ export function withOnboardingProgress(
   };
 }
 
-/**
- * One way to connect one broker. A device option is keyed by its adapter id,
- * which is also its broker type; signing in needs no fields, only the dialog.
- */
+/** One way to connect one broker. */
 export type BrokerOption = {
   id: string;
   name: string;

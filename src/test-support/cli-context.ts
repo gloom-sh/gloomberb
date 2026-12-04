@@ -8,10 +8,8 @@ export interface PrintedCliResult {
 }
 
 /**
- * A command context whose `initMarketData`, `initConfigData` and `initServices` resolve to `market` (config, store, dataProvider, ...),
- * with an empty ticker store unless `market` brings one.
- * `fail` throws, with any details as the error's `details`, every printResult call is kept in `printed`, and `closeCount` reports how many
- * times the command closed its persistence.
+ * A command context whose `initMarketData`, `initConfigData` and `initServices` resolve to `market`
+ * (config, store, dataProvider, ...), with an empty ticker store unless `market` brings one.
  */
 export function createTestCliContext(
   market: Record<string, unknown> = {},

@@ -2,10 +2,8 @@ import { useCallback, useEffect, useRef } from "react";
 import { useOptionalPaneInstanceId } from "../../../state/app/context";
 
 /**
- * A pane's range control and its charts share one request: choosing the range
- * that is already selected sends the charts back to it, as `0` does on a chart
- * whose view was panned or zoomed. A chart answers for its own view, and a pane
- * that keeps a view of its own (a saved one, a loaded window) answers for that.
+ * A pane's range control and its charts share one request: choosing the range that is already selected
+ * sends the charts back to it, as `0` does on a chart whose view was panned or zoomed.
  */
 type ViewReset = () => void;
 
@@ -17,11 +15,7 @@ function runViewResets(scope: string): void {
   for (const reset of [...listeners.get(scope) ?? []]) reset();
 }
 
-/**
- * Registers what happens in this pane when a range is chosen again. Keep it
- * idempotent and a no-op for a view that was never moved: the request also
- * arrives when the user presses the range that was already showing.
- */
+/** Registers what happens in this pane when a range is chosen again. */
 export function useChartViewResetListener(reset: ViewReset, enabled = true): void {
   const scope = useOptionalPaneInstanceId() ?? NO_PANE;
   const latest = useRef(reset);

@@ -24,10 +24,8 @@ export function seriesExpression(definition: SeriesDefinition): string {
 }
 
 /**
- * The one catalog series a bare word is an alias of (`hashrate` is
- * `bitcoin:hashrate`), for a chart typed with the word where a ticker goes.
- * Only the words a series lists as its `aliases`, never any other id or
- * name, and none that two series claim.
+ * The one catalog series a bare word is an alias of (`hashrate` is `bitcoin:hashrate`), for a chart
+ * typed with the word where a ticker goes.
  */
 export function seriesNamedBy(definitions: Iterable<SeriesDefinition>, word: string): SeriesDefinition | undefined {
   const wanted = word.trim().toLowerCase();

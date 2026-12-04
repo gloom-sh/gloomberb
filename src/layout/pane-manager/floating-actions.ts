@@ -44,9 +44,8 @@ export function detachPaneToFrame(
 }
 
 /**
- * `instanceId` floating at `rect`, in front unless `rect` says its z. A tab of
- * a floating stack keeps its place in the list (the stack's tab order), and
- * the other tabs move with it.
+ * `instanceId` floating at `rect`, in front unless `rect` says its z. A tab of a floating stack keeps
+ * its place in the list (the stack's tab order), and the other tabs move with it.
  */
 export function floatAtRect(layout: LayoutConfig, instanceId: string, rect: FloatingRect): LayoutConfig {
   const stack = layout.floating.find((entry) => entry.instanceId === instanceId)?.stack;
@@ -131,11 +130,7 @@ export function resizeFloatingPaneFromCorner(
   }));
 }
 
-/**
- * Floats a pane where it floated last, or, the first time, where there is
- * room (`placeFloatingRect`). Either way it never lands exactly on another
- * window.
- */
+/** Floats a pane where it floated last, or, the first time, where there is room (`placeFloatingRect`). */
 export function floatPane(
   layout: LayoutConfig,
   instanceId: string,

@@ -28,12 +28,7 @@ function kindLabel(document: CloudSearchDocument, hit: CloudSearchHit): string |
   return null;
 }
 
-/**
- * A search document as the reader lays it out. A news story is cleaned of
- * page chrome and opens on its gist; a call keeps each speaker's turn under
- * their name and a filing each part under its section, both as written, and
- * both open where the search matched, as they always have.
- */
+/** A search document as the reader lays it out. */
 export function searchArticle(document: CloudSearchDocument, hit: CloudSearchHit): SearchArticle {
   const news = document.docType === "news";
   const source = news ? document.chunks.find((chunk) => chunk.metadata?.source?.trim())?.metadata.source?.trim() ?? "" : "";

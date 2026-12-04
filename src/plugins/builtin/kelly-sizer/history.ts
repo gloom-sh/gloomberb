@@ -45,16 +45,8 @@ export function kellyTrailingHistoryRequest(instrument: InstrumentRef, years: nu
 }
 
 /**
- * Win rate, mean gain and mean loss of calendar-month returns: each month's
- * last close against the month before's, for every asset, so a coin that
- * trades every day and a stock that trades on weekdays are sized on the same
- * months. A month counts once it has ended (`now` is in a later month), so a
- * month in progress is never a return; the newest `years` × 12 complete
- * months are used. Days and the month now are the venue's (`exchange`), a
- * coin's UTC, so a month that has ended in Tokyo counts before it has in UTC. Null
- * when that leaves fewer than `KELLY_HISTORY_MIN_PERIODS` returns, or every
- * one of them is a gain, or every one of them is a loss. A continuous future
- * (`symbol` NG=F) is read within one contract at each roll.
+ * Win rate, mean gain and mean loss of calendar-month returns: each month's last close against the
+ * month before's, for every asset, so a coin that trades every day and a stock that trades on weekdays are sized on the same months.
  */
 export function estimateKellyHistoryInputs(
   served: readonly PricePoint[],

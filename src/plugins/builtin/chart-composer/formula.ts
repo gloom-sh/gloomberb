@@ -6,31 +6,7 @@ import { MAX_CHART_COMPOSER_SERIES } from "./chart-spec";
 import { parseSeriesExpression, resolveChartFieldAlias, type ParsedSeriesExpression } from "./series-expression";
 import { getTimeSeriesField } from "../../../time-series/field-catalog";
 
-/**
- * Series formulas: a sum of series each times a number, the whole optionally
- * in brackets over or times numbers and series.
- *
- *   42*HO=F - CL=F                       heating-oil crack, USD per barrel
- *   HO=F*42 - BZ=F                       a multiplier on either side
- *   (2*42*RB=F + 42*HO=F - 3*CL=F)/3     3:2:1 crack, per barrel of crude
- *   (42*HO=F - BZ=F)/EURUSD=X            the crack in EUR per barrel
- *   7.45*42*HO=F - 7.45*BZ=F             a gasoil-style crack per tonne
- *
- * A literal 42 on a series is the 42 gallons of a barrel: it makes a price per
- * gallon a price per barrel. A literal 7.45 or 8.45 is the barrels in a tonne
- * of gasoil or gasoline: it makes a price per barrel a price per tonne. A
- * literal 100 makes a percent basis points (0.93% is 93bp), and 0.01 basis
- * points a percent. Any other number is a count and keeps the unit. A series
- * the whole formula is
- * divided or multiplied by changes its unit as the arithmetic does: over
- * EURUSD=X (USD per EUR), dollars are euros.
- *
- * Grammar, no other precedence to learn:
- *   formula := sum | "(" sum ")" { ( "/" | "*" ) factor }
- *   sum     := [ "+" | "-" ] term { ( "+" | "-" ) term }
- *   term    := factor { ( "*" | "×" ) factor }     with exactly one series
- *   factor  := number | series
- */
+/** Series formulas: a sum of series each times a number, the whole optionally in brackets over or times numbers and series. */
 
 interface FormulaLeg {
   series: ParsedSeriesExpression;
@@ -82,12 +58,7 @@ export function looksLikeFormula(expression: string): boolean {
 
 const LISTING = /=[FX]$/i;
 
-/**
- * A tight `-` subtracts after a futures or FX listing, a number or a bracket;
- * elsewhere it is part of a ticker (BRK-B). A listing may carry its exchange
- * or a field (HO=F:NYM-CL=F:NYM), unless the hyphen goes on to spell a field
- * (GC=F:gross-margin).
- */
+/** A tight `-` subtracts after a futures or FX listing, a number or a bracket; elsewhere it is part of a ticker (BRK-B). */
 function minusIsOperator(atom: string, previous: Token | undefined, rest: string): boolean {
   if (!atom) return !previous || previous.kind !== "atom";
   if (LISTING.test(atom) || NUMBER.test(atom)) return true;

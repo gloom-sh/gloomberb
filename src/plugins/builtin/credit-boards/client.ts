@@ -100,12 +100,7 @@ function currencyMove(symbol: string, dollarsPerUnit: boolean, loadHistory: Pric
     .catch(logFailure("credit-boards", "Read a currency's price history failed", null));
 }
 
-/**
- * Each currency's 1M move against the dollar from its daily closes, shared
- * across panes. A currency with no pair or no history reads as unknown.
- * `batched`: `loadHistory` asks a source that batches them
- * (`DataProvider.batchesReads`) with `batch`, so they are all asked at once.
- */
+/** Each currency's 1M move against the dollar from its daily closes, shared across panes. */
 export async function loadCurrencyMoves(
   currencies: readonly string[],
   loadHistory: PriceHistoryLoader,

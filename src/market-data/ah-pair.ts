@@ -4,12 +4,8 @@ import { hongKongListingCode, listingSuffixCandidate } from "../sources/listing-
 import { pricesTimingNote, type PairPriceInput } from "./depositary-pair";
 
 /**
- * A Chinese issuer's onshore and offshore share classes: its A shares in
- * Shanghai or Shenzhen (CNY), its H shares in Hong Kong (HKD), and, where
- * listed on CEINEX in Frankfurt, its D shares (EUR, such as Haier Smart
- * Home's 690D:XETRA beside 6690:HKEX and 600690:SSE). Each class carries the
- * same underlying economic claim per share, so comparing their prices at FX
- * spot gives the A/H and D-share discounts desks quote.
+ * A Chinese issuer's onshore and offshore share classes: its A shares in Shanghai or Shenzhen (CNY),
+ * its H shares in Hong Kong (HKD), and, where listed on CEINEX in Frankfurt, its D shares (EUR, such as Haier Smart Home's 690D:XETRA beside 6690:HKEX and 600690:SSE).
  */
 export interface AhPair {
   /** The H share line (`1088:HKEX`), or null if an A+D issuer has no H line. */
@@ -22,11 +18,7 @@ export interface AhPair {
 
 const A_SHARE_VENUES = new Set(["SSE", "SZSE"]);
 
-/**
- * A listing of the company universe as a key: `1088:HKEX`, `601088:SSE`. A
- * Hong Kong code in the five digits HKEX writes it in (`01211`, as a ticker
- * may be saved) is the four-digit line the company universe lists (`1211`).
- */
+/** A listing of the company universe as a key: `1088:HKEX`, `601088:SSE`. */
 function listingKey(line: { symbol: string; exchange: string }): string {
   const { symbol, exchange } = parsePublicTickerKey(line.symbol);
   const venue = canonicalExchange(exchange ?? line.exchange);

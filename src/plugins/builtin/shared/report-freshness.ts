@@ -12,11 +12,7 @@ import { CLOUD_NEWS_DELAY_HOURS, hasLiveAccess, type PlanAccessUser } from "../.
 import { savedCopyMark } from "../../../data/saved-copies";
 import { CLOUD_SOURCE, quotesSourceName, type BrokerNameOf } from "../../../market-data/quotes/export-identity";
 
-/**
- * Freshness declarations shared by built-in reports. Each `fn` report ends
- * with the source, as-of and status line these feed; see
- * docs/usage.md#how-current-a-report-is.
- */
+/** Freshness declarations shared by built-in reports. */
 
 /** A broker's quote names the broker as its source, by the adapters a report reads its account through. */
 export function brokerNameOf(ctx: Pick<HeadlessPaneContext, "resolveBroker">): BrokerNameOf {
@@ -24,10 +20,8 @@ export function brokerNameOf(ctx: Pick<HeadlessPaneContext, "resolveBroker">): B
 }
 
 /**
- * The source of a book (a portfolio or watchlist) valued at its quotes: where its holdings are from, then where
- * the prices are (`Local portfolio and Gloom Cloud`, `Local watchlist and Interactive Brokers`), the prices'
- * source left out when one of them has no name to give. A book with no quote read is Gloom Cloud's, as a report
- * with nothing to name says.
+ * The source of a book (a portfolio or watchlist) valued at its quotes: where its holdings are from,
+ * then where the prices are (`Local portfolio and Gloom Cloud`, `Local watchlist and Interactive Brokers`), the prices' source left out when one of them has no name to give.
  */
 export function bookSource(holdings: string, quotes: Iterable<Quote | null | undefined>, brokerName?: BrokerNameOf): string {
   const shown = [...quotes].filter((quote): quote is Quote => quote != null);

@@ -17,12 +17,8 @@ import { isKanjiOnlyName, readExactJapaneseName, japaneseNameChoice, japaneseNam
 import { type BareQuote, type ListingArg, ListingArgError, bareQuoteOnce, meantQuestion, nothingTradesAs, parseListingArg } from "./parse";
 
 /**
- * The index a broker's code names, as a listing: VIX.X and $VIX.X at once,
- * $VIX when the sources answer that nothing trades as VIX. `$MOVE` stays
- * Corvex, whose quote then names the index beside it, and `$AAPL` is AAPL, as
- * no index is rooted at it. A quote that fails another way (a timeout, the
- * network) says nothing about what trades, so `$MID` stays MID as typed.
- * Null for anything else.
+ * The index a broker's code names, as a listing: VIX.X and $VIX.X at once, $VIX when the sources
+ * answer that nothing trades as VIX.
  */
 export async function readBrokerIndexCode(
   raw: string,
@@ -36,9 +32,8 @@ export async function readBrokerIndexCode(
 }
 
 /**
- * A word written as a name is, not as a ticker: letters, at least one small
- * (`Naspers`, `leumi`), no digit, dot or capitals alone (`UNISWAP`, `RY.TO`),
- * which a command reads as typed, at the cost of no extra quote.
+ * A word written as a name is, not as a ticker: letters, at least one small (`Naspers`, `leumi`), no
+ * digit, dot or capitals alone (`UNISWAP`, `RY.TO`), which a command reads as typed, at the cost of no extra quote.
  */
 export const NAME_WRITTEN_WORD = /^(?=.*\p{Ll})\p{L}[\p{L}&'’-]*$/u;
 
@@ -57,10 +52,8 @@ export function readDollarIndexCode(raw: string, deps: Pick<ListingDeps, "dataPr
 }
 
 /**
- * The listing a company's name typed where a symbol goes stands for
- * (`findListingOfCompanyName`), saying which one it was read as; null for a
- * symbol, and for a name search finds no listing for, which then fails as a
- * symbol would.
+ * The listing a company's name typed where a symbol goes stands for (`findListingOfCompanyName`),
+ * saying which one it was read as.
  */
 export async function companyNameListingArg(raw: string, deps: ListingDeps): Promise<{ listing: ListingArg; found: CompanyNameListing } | null> {
   const typed = stripStrayEdges(raw).text || raw;

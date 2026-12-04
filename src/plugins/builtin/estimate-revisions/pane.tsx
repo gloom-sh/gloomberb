@@ -108,12 +108,7 @@ const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "
 /** A report's day on the chart's axis, `Nov '26`. */
 const reportMonth = (date: string) => `${MONTHS[Number(date.slice(5, 7)) - 1] ?? ""} '${date.slice(2, 4)}`;
 
-/**
- * Surprises' columns: the report's date, its estimate and actual with the
- * surprise. The currency heads the EPS columns when every report shares it,
- * the date's kind shows only when it varies, and a 1Y percentile only where
- * the source gives one.
- */
+/** Surprises' columns: the report's date, its estimate and actual with the surprise. */
 function surpriseColumns(rows: readonly EstimateSurprise[], width: number): DataTableColumn[] {
   const currencies = new Set(rows.map((row) => row.currency));
   const [only] = currencies;

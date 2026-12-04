@@ -1,14 +1,4 @@
-/**
- * The one mapping from a pane, or a function, to its place in the docs. The
- * `?` on every pane, `F1`'s card and `DOCS <function>` all go through it.
- *
- * A pane stands for the function that opened it (`helpFunctionForPane`: GP for
- * a chart opened as GP, otherwise the pane's first function). A function's
- * entry is its own mnemonic in the docs, or where its help card files it
- * (BTST under BT, MCP on a page of its own). The few panes no function opens
- * are listed here; `targets.test.ts` fails when a pane or a function has no
- * entry in the docs the app ships.
- */
+/** The one mapping from a pane, or a function, to its place in the docs. */
 import { DOCS_SITE } from "../../../docs/content";
 import { ATTENTION_LISTED } from "../attention/listing";
 import type { DocsTopic } from "../../../docs/topics";

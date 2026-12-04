@@ -1,10 +1,4 @@
-/**
- * The built-in adapter behind every signed-in broker profile. The connection
- * lives in the Gloom account, so a profile only names the backend broker
- * (see `profile.ts`) and every call goes to Gloom.
- * This runs wherever broker adapters run, the desktop's Bun process included,
- * so it never opens the connect dialog: failures say what to press instead.
- */
+/** The built-in adapter behind every signed-in broker profile. */
 import { apiClient } from "../../api-client";
 import { ApiRequestError } from "../../api-client/errors";
 import { openUrl } from "../../components/ui/external-link";
@@ -28,10 +22,7 @@ import { SIGNED_IN_BROKER_TYPE, signedInBrokerId } from "./profile";
 
 const METHOD = "Sign in";
 
-/**
- * The message Gloom wrote for the client. The request error's own `message`
- * has the error code appended to it, so this reads the body's field first.
- */
+/** The message Gloom wrote for the client. */
 function writtenMessage(error: ApiRequestError): string | null {
   const written = error.details?.message;
   if (typeof written === "string" && written.trim()) return written.trim();

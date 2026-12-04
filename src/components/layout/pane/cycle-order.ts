@@ -20,10 +20,8 @@ interface PaneCycleOptions {
 }
 
 /**
- * The panes Tab and Shift+Tab step through, docked then floating: every pane
- * that shows, a stack once (the tab it shows, never one it hides), and no
- * docked pane a floating window hides. When nothing but the covered panes is
- * left, those.
+ * The panes Tab and Shift+Tab step through, docked then floating: every pane that shows, a stack once
+ * (the tab it shows, never one it hides), and no docked pane a floating window hides.
  */
 export function getVisiblePaneCycleOrder(
   layout: LayoutConfig,
@@ -51,10 +49,8 @@ export function getVisiblePaneCycleOrder(
 }
 
 /**
- * The tab of `paneId`'s stack, docked or floating, `direction` steps from it
- * in tab order, round from the last to the first: what the next- and
- * previous-tab keys show, since Tab passes the tabs a stack hides. Null when
- * the pane is in no stack.
+ * The tab of `paneId`'s stack, docked or floating, `direction` steps from it in tab order, round from
+ * the last to the first: what the next- and previous-tab keys show, since Tab passes the tabs a stack hides.
  */
 export function adjacentStackTabId(layout: LayoutConfig, paneId: string | null, direction: 1 | -1): string | null {
   if (!paneId) return null;
@@ -67,10 +63,7 @@ export function adjacentStackTabId(layout: LayoutConfig, paneId: string | null, 
 
 const coveredSources = new Set<() => ReadonlySet<string>>();
 
-/**
- * The shell says which docked panes its floating windows hide, as it lays
- * them out; Tab reads it when it moves focus. Returns the unregister.
- */
+/** The shell says which docked panes its floating windows hide, as it lays them out; Tab reads it when it moves focus. */
 export function registerCoveredPaneSource(source: () => ReadonlySet<string>): () => void {
   coveredSources.add(source);
   return () => {

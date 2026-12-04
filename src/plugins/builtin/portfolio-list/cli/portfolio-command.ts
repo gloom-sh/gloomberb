@@ -136,14 +136,7 @@ interface PortfolioCreateArgs {
   currencyFromName?: boolean;
 }
 
-/**
- * `portfolio create` arguments: the name, and the currency `--currency`
- * gives. Without --currency, an ISO code typed in capitals as the name's
- * last word (`Baht2 THB`) is the currency, not part of the name; a name
- * quoted as one argument (`"Baht2 THB"`), or given with --currency, keeps
- * every word. A portfolio totals in a whole currency, so pence (GBp, GBX)
- * and cents are refused. The error sentence otherwise.
- */
+/** `portfolio create` arguments: the name, and the currency `--currency` gives. */
 function parsePortfolioCreateArgs(words: readonly string[], currencyOption?: string): PortfolioCreateArgs | { error: string } {
   if (currencyOption != null) {
     const typed = currencyOption.trim();
@@ -1043,12 +1036,7 @@ const KNOWN_ACTIONS = new Set(["list", "show", "create", "delete", "rm", "add", 
 /** The subcommands as help lists them, for a word that is none of them. */
 const LISTED_ACTIONS = ["list", "show", "create", "delete", "add", "remove", "position", "cash", "target", "import"];
 
-/**
- * `portfolio rebalance Main`: no collection is named "rebalance Main", so the
- * first word was meant as a subcommand. The closest one, every one when none
- * is close, and the command that shows a book's drift and the trades that
- * rebalance it, with the portfolio the rest names.
- */
+/** `portfolio rebalance Main`: no collection is named "rebalance Main", so the first word was meant as a subcommand. */
 function unknownPortfolioAction(args: readonly string[], config: AppConfig): { message: string; details: string } | null {
   const [word = "", ...rest] = args;
   const near = suggestCliCommand(word, LISTED_ACTIONS);

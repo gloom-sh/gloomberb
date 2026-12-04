@@ -34,10 +34,7 @@ const COLUMN_ALIASES: Record<string, ExtraColumnId> = {
   evebitda: "evEbitda", evtoebitda: "evEbitda",
 };
 
-/**
- * The report's own columns under the names a caller asks for them by. Asking for one adds nothing: `--columns trailingPE`
- * was refused as an unknown field, so the P/E the report already carries read as one RV could not give.
- */
+/** The report's own columns under the names a caller asks for them by. */
 const REPORT_COLUMN_NAMES = new Set([
   "symbol", "ticker", "price", "last", "changepercent", "chg", "change",
   "marketcap", "mktcap", "cap",
@@ -51,10 +48,7 @@ const REPORT_COLUMN_NAMES = new Set([
 
 const REPORT_COLUMNS_SENTENCE = "Last, Chg%, Mkt Cap, P/E, Fwd P/E, EV/S, FCF Yield, Quarter Revenue YoY and TTM Op Margin are always in the report";
 
-/**
- * `--columns`: a comma list of the fields above (or their short names), in order, as the canonical names. A column the
- * report always has is accepted and adds nothing, so `--columns trailingPE` alone is the plain report.
- */
+/** `--columns`: a comma list of the fields above (or their short names), in order, as the canonical names. */
 export function normalizeExtraColumns(value: string): string {
   const tokens = value.split(/[,\s]+/).filter(Boolean);
   if (tokens.length === 0) throw new Error(`--columns needs one or more of: ${EXTRA_COLUMN_IDS.join(", ")}.`);

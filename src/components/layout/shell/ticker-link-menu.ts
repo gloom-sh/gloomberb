@@ -20,9 +20,7 @@ import { getTickerLinkSourceTitle } from "../pane/title";
 
 /**
  * Flat link controls for a pane that shows one ticker (Ticker Research, or a pane that sets
- * `PaneDef.tickerFollower`): one "Link to" entry per visible list, scanner, or other single-ticker
- * pane, plus an unlink entry that pins the pane on the symbol it currently shows. A target whose
- * follow chain already reaches this pane is left out, so two panes cannot point at each other.
+ * `PaneDef.tickerFollower`): one "Link to" entry per visible list, scanner, or other single-ticker pane, plus an unlink entry that pins the pane on the symbol it currently shows.
  */
 export function tickerLinkMenuItems({
   instance,

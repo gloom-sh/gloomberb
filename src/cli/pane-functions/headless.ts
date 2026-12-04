@@ -533,10 +533,8 @@ function seriesLatestReading(series: HeadlessSeries, point: HeadlessSeriesPoint)
 }
 
 /**
- * Each series' own last day, as its exported rows' `as_of`, when the series of
- * a report end on different days (a price through Fri 20 Nov beside a spread
- * published through Thu 19 Nov): the closing lines date the newest, which is
- * not every series' day. Nothing for series that end on one day or at a time.
+ * Each series' own last day, as its exported rows' `as_of`, when the series of a report end on
+ * different days (a price through Fri 20 Nov beside a spread published through Thu 19 Nov): the closing lines date the newest, which is not every series' day.
  */
 function seriesLastDays(series: readonly HeadlessSeries[]): Array<string | undefined> {
   const days = series.map((entry) => {
@@ -559,12 +557,8 @@ function seriesPointExportDate(series: HeadlessSeries, date: SeriesPointDate, da
 }
 
 /**
- * A latest value as the series report prints it: percentages and percentage
- * points and valuation multiples usually read to two decimals, series ratios
- * to four significant digits, and a 0 to 100 score to a tenth of a point. A
- * company's reported total (`textCompact`) reads as the tables print one:
- * 63.33B. The exports keep every digit. Any other unit prints as loaded,
- * without float noise.
+ * A latest value as the series report prints it: percentages and percentage points and valuation
+ * multiples usually read to two decimals, series ratios to four significant digits, and a 0 to 100 score to a tenth of a point.
  */
 function seriesValue(series: HeadlessSeries, value: number | null): string {
   if (value == null) return MISSING_VALUE;
@@ -774,9 +768,8 @@ function displayedColumns(columns: HeadlessPaneColumn[]): HeadlessPaneColumn[] {
 const SERIES_FIELDS = ["value", "open", "high", "low", "close", "volume"] as const;
 
 /**
- * Every point of a series: its date (the trading date for session bars) and
- * its values, in the series' unit, which the export's `currency_or_unit`
- * column names beside the bare `Value`, `Open`... headers.
+ * Every point of a series: its date (the trading date for session bars) and its values, in the series'
+ * unit, which the export's `currency_or_unit` column names beside the bare `Value`, `Open`... headers.
  */
 function seriesTable(series: HeadlessSeries, text = false): CliReportTable {
   const fields = SERIES_FIELDS.filter((field) => !(field === "value" && series.valueIsClose) && series.points.some((point) => point[field] != null));
@@ -937,10 +930,8 @@ function printedNotes(result: HeadlessPaneResult): string[] | undefined {
 }
 
 /**
- * What each row of a table is of, from the fields its report names
- * (`rowUnitKey`, `rowSymbolKey`, `rowAsOfKey`, `rowIntervalKey`,
- * `rowSourceKey`); undefined when it names none. An as-of may be an ISO date
- * or instant, or epoch milliseconds.
+ * What each row of a table is of, from the fields its report names (`rowUnitKey`, `rowSymbolKey`,
+ * `rowAsOfKey`, `rowIntervalKey`, `rowSourceKey`); undefined when it names none.
  */
 function rowIdentitiesOf(
   rows: readonly HeadlessPaneRow[],
@@ -981,11 +972,8 @@ function buildExportIdentity(fields: {
 }
 
 /**
- * The tables of a headless report for `--csv` and `--ndjson`, with the text
- * view's columns: a rows or snapshot report is one table, a bundle one per
- * section (key/value sections as `Metric,Value`), a series report one per
- * series with every point, then its statistics. The footer carries the text
- * view's closing line, notices, notes and errors.
+ * The tables of a headless report for `--csv` and `--ndjson`, with the text view's columns: a rows or
+ * snapshot report is one table, a bundle one per section (key/value sections as `Metric,Value`), a series report one per series with every point, then its statistics.
  */
 function headlessReportTables(
   definition: HeadlessPaneDefinition,

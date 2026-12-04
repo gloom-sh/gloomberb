@@ -4,13 +4,7 @@ import { resolvePaneInstance } from "../../../types/config";
 
 const BROKERS_PANE_ID = "brokers";
 
-/**
- * Pane state that asks a Brokers pane to start adding a profile. The pane
- * clears it as it starts, so the add flow itself is never saved with the
- * layout. Unlike the in-memory pane request channel (shared/pane-request.ts),
- * pane state reaches the pane in a detached window too, and only the pane
- * that was shown.
- */
+/** Pane state that asks a Brokers pane to start adding a profile. */
 export const BROKER_ADD_REQUEST_KEY = "brokerAddRequest";
 
 type BrokerAddLauncher = Pick<
@@ -34,11 +28,8 @@ export function openBrokerAddFlow(registry: BrokerAddLauncher): void {
 }
 
 /**
- * Whether a pane that only suggests adding a broker (a manual PF, in its empty
- * state or its pane menu) should offer Add Broker Account: the app has the
- * Brokers pane it opens, which the web app ships without, and the Broker
- * plugin is on. With it off, the action would only offer to turn the plugin
- * back on.
+ * Whether a pane that only suggests adding a broker (a manual PF, in its empty state or its pane menu)
+ * should offer Add Broker Account: the app has the Brokers pane it opens, which the web app ships without, and the Broker plugin is on.
  */
 export function brokerAddOffered(
   disabledPlugins: readonly string[],
@@ -48,10 +39,8 @@ export function brokerAddOffered(
 }
 
 /**
- * Add Broker Account from another pane (the empty state of Orders, Portfolio
- * Analytics and an empty PF, and a manual PF's pane menu): the command bar's
- * own action, so a detached window says to open it from the main window, as
- * the command bar does there.
+ * Add Broker Account from another pane (the empty state of Orders, Portfolio Analytics and an empty
+ * PF, and a manual PF's pane menu): the command bar's own action, so a detached window says to open it from the main window, as the command bar does there.
  */
 export function startBrokerAdd(): void {
   getSharedRegistry()?.openBuiltInWorkflow("add-broker-account");

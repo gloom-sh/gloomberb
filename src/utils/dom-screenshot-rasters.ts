@@ -3,28 +3,11 @@
 import { logFailure } from "./log-failure";
 import { cssUrl, splitTopLevel } from "./dom-screenshot-css";
 
-/**
- * Pixels the pane capture cannot repaint itself. The capture walks the DOM and
- * redraws boxes and text; an `<svg>` (gauges, sparklines, chart drawings,
- * icons) or an `<img>` has neither, so before the paint each one is turned
- * into something the canvas can draw in place: an SVG becomes a standalone SVG
- * image with its computed styles written in, an image is used as it is. The
- * images CSS paints from `url()` (background and mask images, such as the
- * chart toolbar's icons) are loaded too.
- *
- * Anything that would taint the canvas (a cross-origin image without CORS) is
- * left out: one tainted pixel and the whole screenshot can no longer be encoded.
- */
+/** Pixels the pane capture cannot repaint itself. */
 
 const SVG_NAMESPACE = "http://www.w3.org/2000/svg";
 
-/**
- * Inherited properties an SVG reads from its context or from stylesheets. Each
- * element gets the ones whose computed value differs from its parent's, so the
- * standalone image paints with the same colours, strokes and fonts as the page
- * (`currentColor`, CSS variables, `font-family: inherit` and app stylesheets
- * all resolve to plain values).
- */
+/** Inherited properties an SVG reads from its context or from stylesheets. */
 const INHERITED_PROPERTIES = [
   "color",
   "fill",
@@ -55,11 +38,7 @@ const INHERITED_PROPERTIES = [
   "text-rendering",
 ] as const;
 
-/**
- * Properties that do not inherit, with the values that mean "nothing set".
- * The outer `<svg>` gets none of them: the capture applies its opacity to the
- * whole image.
- */
+/** Properties that do not inherit, with the values that mean "nothing set". */
 const OWN_PROPERTIES: Record<string, readonly string[]> = {
   opacity: ["1"],
   "vector-effect": ["none"],

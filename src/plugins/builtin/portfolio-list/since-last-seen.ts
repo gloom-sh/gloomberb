@@ -23,10 +23,7 @@ export function sinceLastSeenTint(move: number, fading: boolean): string {
   return toneTintBg(priceColor(move), fading ? 0.5 : 1);
 }
 
-/**
- * Each row's percent move from `before` to `after`. A row missing from either
- * side, or whose move rounds to 0.00%, is left out, so only what moved shows.
- */
+/** Each row's percent move from `before` to `after`. */
 function movesSince(
   before: ReadonlyMap<string, number>,
   after: ReadonlyMap<string, number>,
@@ -55,10 +52,8 @@ function noteDeparture(paneKey: string, at: number, prices: ReadonlyMap<string, 
 }
 
 /**
- * A pane back in sight draws the prices it last had until fresh quotes land:
- * one remounted from a hidden layout tab, or an app that was hidden, has had
- * none while away. Prices that arrive this soon after coming back still count
- * toward the moves; later ones are ticks the user watched.
+ * A pane back in sight draws the prices it last had until fresh quotes land: one remounted from a
+ * hidden layout tab, or an app that was hidden, has had none while away.
  */
 const RETURN_SETTLE_MS = 3_000;
 
@@ -70,9 +65,8 @@ interface ReturnWindow {
 }
 
 /**
- * Coming back at `at`: the departure to read the moves against, or null when
- * the pane was away for less than `afterMs` or it is off (null). The departure
- * is used up either way: a short glance counts as having looked.
+ * Coming back at `at`: the departure to read the moves against, or null when the pane was away for
+ * less than `afterMs` or it is off (null).
  */
 function takeReturn(paneKey: string, at: number, afterMs: number | null): ReturnWindow | null {
   const departure = departures.get(paneKey);
@@ -82,10 +76,8 @@ function takeReturn(paneKey: string, at: number, afterMs: number | null): Return
 }
 
 /**
- * The moves since the departure at `at`: the rows already `shown`, each kept at
- * its first move so a tick in the first moments back never flips a tint, and
- * any row that has moved since. Null while nothing new moved, and once the
- * window has passed.
+ * The moves since the departure at `at`: the rows already `shown`, each kept at its first move so a
+ * tick in the first moments back never flips a tint, and any row that has moved since.
  */
 function returnMoves(
   back: ReturnWindow,
@@ -108,12 +100,8 @@ export interface SinceLastSeenRecap {
 }
 
 /**
- * Snapshots the prices when the pane goes out of sight and, on coming back
- * after `afterMs`, returns each row's move since then for a few seconds. Out
- * of sight is the pane's own visibility (another layout tab, covered,
- * unmounted) or the app's (in the background), never which pane has focus: a
- * table on screen beside the focused pane is still being watched. `dismiss`
- * ends it early (a key or a click in the table); otherwise it ends by itself.
+ * Snapshots the prices when the pane goes out of sight and, on coming back after `afterMs`, returns
+ * each row's move since then for a few seconds.
  */
 export function useSinceLastSeen({
   paneKey,

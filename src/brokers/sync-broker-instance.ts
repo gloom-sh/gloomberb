@@ -53,11 +53,8 @@ export interface SyncBrokerInstanceResult {
   addedTickers: TickerRecord[];
   updatedTickers: TickerRecord[];
   /**
-   * Carries the sync onto the app as it is now, which may be seconds after the
-   * sync read it, so what changed while the broker answered (a pull from
-   * another device, an edit) stays; `tickers`, `addedTickers` and
-   * `updatedTickers` then hold the sync over it. Hand them to the app before
-   * anything waits: a pull landing in a wait would be overwritten in turn.
+   * Carries the sync onto the app as it is now, which may be seconds after the sync read it, so what
+   * changed while the broker answered (a pull from another device, an edit) stays; `tickers`, `addedTickers` and `updatedTickers` then hold the sync over it.
    */
   rebase(onto: BrokerSyncCommitTarget): void;
   /** Writes the sync's tickers and broker accounts. */
@@ -144,12 +141,7 @@ function rebaseEntriesById<T extends { id: string }>(live: T[], base: T[], synce
   return changed ? next : live;
 }
 
-/**
- * A broker can take seconds to answer, and the app is usable meanwhile. A sync
- * only touches portfolios and broker instances, so only its changes to those
- * are carried onto the live config; a pane opened or a tab switched while the
- * broker was answering stays. A profile removed meanwhile stays removed.
- */
+/** A broker can take seconds to answer, and the app is usable meanwhile. */
 export function rebaseBrokerSyncConfig(
   live: AppConfig,
   base: AppConfig,

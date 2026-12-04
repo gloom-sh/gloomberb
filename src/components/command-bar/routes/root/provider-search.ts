@@ -28,11 +28,7 @@ import { orderListResults, type ResultItem } from "../../list/model";
 import { assistAfterListings, exactMatchAfterCommands, type CommandBarCategoryPriorities, type CommandBarSectionOrder } from "../../view-model";
 import type { CommandBarRoute } from "../../workflow/types";
 
-/**
- * How long the root symbol search may take. Gloom Cloud gives up after ten
- * seconds, so a search still going at this point is stuck on something else (a
- * broker that never answers) and the bar stops searching for it.
- */
+/** How long the root symbol search may take. */
 const ROOT_SEARCH_TIMEOUT_MS = 15_000;
 
 /**
@@ -66,10 +62,8 @@ interface ShownListings {
 }
 
 /**
- * What the bar can show for a symbol the moment it is typed: this visit's
- * answer for the same text, or else the lines the listing index and the
- * saved tickers name exactly, built by the same steps as search's answer so
- * each row is the row the answer brings. Null when neither knows the symbol.
+ * What the bar can show for a symbol the moment it is typed: this visit's answer for the same text, or
+ * else the lines the listing index and the saved tickers name exactly, built by the same steps as search's answer so each row is the row the answer brings.
  */
 function buildInstantAnswer(options: {
   query: string;
@@ -114,15 +108,8 @@ function answerTopListing(items: readonly ResultItem[], query: string | null): s
 }
 
 /**
- * Whether an answer says the index named the wrong lines for the text: it
- * leads with another listing, or, of the exact matches it would draw on its
- * own, it puts one of another symbol ahead of a line the index named. The
- * index knows a symbol's own lines. The other exact matches are the company
- * the service marks with the word as typed (HSBC's home line in London and
- * its 0005 in Hong Kong for "hsbc", AIA Group's 1299 for "aia"), which the
- * index cannot know: held behind the ticker's lines on other venues, they
- * would be pushed down, or out of the list. A further line of the symbol
- * itself still goes below the named ones.
+ * Whether an answer says the index named the wrong lines for the text: it leads with another listing,
+ * or, of the exact matches it would draw on its own, it puts one of another symbol ahead of a line the index named.
  */
 function answerOverrulesIndex(items: ResultItem[], query: string, named: readonly string[]): boolean {
   if (answerTopListing(items, query) !== named[0]) return true;
@@ -213,10 +200,7 @@ export function useRootProviderSearch(options: {
   const activeSearchPortfolio = portfolios.find((portfolio) => portfolio.id === activeCollectionId);
   const searchBrokerId = activeSearchPortfolio?.brokerId;
   const searchBrokerInstanceId = activeSearchPortfolio?.brokerInstanceId;
-  // Built with the keystroke, so the first frame for the text already has it. The index
-  // answers only for a plain symbol: a venue list, a code or near miss whose listing the
-  // answer decides, DES's own list, which the answer replaces whole, and a broker account's
-  // search, whose rows are its own contracts, wait for search.
+  // Built with the keystroke, so the first frame for the text already has it.
   const instantAnswer = useMemo(() => {
     if (currentRoute || !rootTickerSearchArg) return null;
     const answer = buildInstantAnswer({
@@ -371,10 +355,7 @@ export function useRootProviderSearch(options: {
 
   const answered = !!rootTickerSearchArg && rootProviderResultsQuery === rootTickerSearchArg && !!rootProviderResults;
   const showingInstant = !answered && !!instantAnswer && instantAnswer.query === rootTickerSearchArg;
-  // An answer keeps the listing rows on screen where they are, its own following, so the row
-  // under the cursor stays put. Not when the index named them, the user has not moved the
-  // highlight, and the answer says the index named the wrong lines (`answerOverrulesIndex`):
-  // then the answer's order and its first row stand.
+  // An answer keeps the listing rows on screen where they are, its own following, so the row under the cursor stays put.
   if (answered && answerLeadRef.current?.answer !== rootProviderResults) {
     const shown = shownListingsRef.current?.query === rootTickerSearchArg ? shownListingsRef.current : null;
     const overruled = !!shown && shown.fromIndex && shown.keys.length > 0 && !rootSelectionNavigatedRef?.current
@@ -445,9 +426,7 @@ export function useRootProviderSearch(options: {
     () => orderListResults(rootResults, { sectionOrder: rootSectionOrder, categoryPriorities: rootCategoryPriorities }),
     [rootCategoryPriorities, rootResults, rootSectionOrder],
   );
-  // Only the DES route replaces the list wholesale and so wants the selection
-  // reset when the answer lands; a plain query's instruments append below the
-  // local matches, and the row the user is on must stay put.
+  // Only the DES route replaces the list wholesale and so wants the selection reset when the answer lands.
   const activeRootProviderResultsKey = useMemo(() => {
     if (rootPlainTickerSearchArg || shortcutTickerQuery) return null;
     if (!rootTickerSearchArg || rootProviderResultsQuery !== rootTickerSearchArg || !rootProviderResults) return null;

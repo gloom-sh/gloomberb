@@ -7,19 +7,10 @@ import { parsePaneFunctionArgsFor, resolvePaneFunction } from "./pane-functions/
 import type { MarketContext } from "./types";
 import { fredSeriesArgument } from "../series/fred-argument";
 
-/**
- * A capability's series as `history` takes it beside listings: its source
- * and its series (`CAP:bond-yield:jp-10y`). `CAP:EPA`, with no series, is
- * Capgemini on Euronext Paris.
- */
+/** A capability's series as `history` takes it beside listings: its source and its series (`CAP:bond-yield:jp-10y`). */
 const CAPABILITY_SERIES_ID = /^CAP:([A-Za-z0-9][A-Za-z0-9._~%/-]*):([A-Za-z0-9][A-Za-z0-9._~%:/-]*)$/i;
 
-/**
- * The id of a catalog series an entry of a list names, its prefix in
- * capitals and the rest as typed; null for a listing. A FRED series is
- * `FRED:<id>` where the id is no venue's code (`fredSeriesArgument`):
- * `FRED:TSXV` is a listing.
- */
+/** The id of a catalog series an entry of a list names, its prefix in capitals and the rest as typed; null for a listing. */
 export function catalogSeriesId(entry: string): string | null {
   const typed = entry.trim();
   const fred = fredSeriesArgument(typed);

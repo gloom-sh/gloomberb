@@ -18,12 +18,8 @@ export interface FundHoldersAnswer {
 }
 
 /**
- * What `holders`, `13f` and `fn HDS` say for a fund no holder source has an
- * ownership breakdown of (XLE, SPY, EWJ), in place of the source's bare
- * NO_DATA: that it is a fund, and for a US-listed one the commands that read
- * it, each only where it runs: the 13F filers that hold it (`fn 13F`), what it
- * holds where `fn MEMB` covers it, and its fund facts (`fn ETF`). Null for a
- * listing that is not a fund, or a failure that is no answer (a timeout).
+ * What `holders`, `13f` and `fn HDS` say for a fund no holder source has an ownership breakdown of
+ * (XLE, SPY, EWJ), in place of the source's bare NO_DATA: that it is a fund, and for a US-listed one the commands that read it, each only where it runs: the 13F filers that hold it (`fn 13F`), what it holds where `fn MEMB` covers it, and its fund facts (`fn ETF`).
  */
 async function fundHoldersAnswer(
   symbol: string,

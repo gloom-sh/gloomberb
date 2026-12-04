@@ -12,11 +12,8 @@ export const UNGROUPED_LABEL = "Ungrouped";
 const sameName = (left: string, right: string) => left.toLocaleLowerCase() === right.toLocaleLowerCase();
 
 /**
- * A list's groups as they are kept: names trimmed, two names that differ only
- * in case one group under the first's name, each symbol in the first group
- * that lists it, and a group left with no symbol dropped. Undefined when none
- * remain, so a list without groups saves and syncs as it did before groups.
- * Reads anything (a pulled or hand-edited config) and keeps what is well formed.
+ * A list's groups as they are kept: names trimmed, two names that differ only in case one group under
+ * the first's name, each symbol in the first group that lists it, and a group left with no symbol dropped.
  */
 export function normalizeWatchlistGroups(value: unknown): WatchlistGroup[] | undefined {
   if (!Array.isArray(value)) return undefined;
@@ -51,10 +48,7 @@ export function watchlistGroupOf(watchlist: Pick<Watchlist, "groups"> | null | u
   return watchlistGroups(watchlist).find((group) => group.symbols.includes(symbol))?.name ?? null;
 }
 
-/**
- * Whether the list takes groups: a personal one. A team list is shared with
- * everyone on the team and its items are the server's, so it has none.
- */
+/** Whether the list takes groups: a personal one. */
 export function watchlistTakesGroups(watchlist: Pick<Watchlist, "id" | "teamId">): boolean {
   return !watchlist.teamId && parseCollectionRef(watchlist.id).scope !== "team";
 }

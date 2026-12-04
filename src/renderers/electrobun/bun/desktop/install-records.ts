@@ -3,14 +3,8 @@ import { dirname, join, resolve } from "path";
 import { logFailure } from "../../../../utils/log-failure";
 
 /**
- * Electrobun 2 keeps an install's records (its uninstaller and the manifest
- * of what the app put where) in the app's folder under Application Support,
- * and its launcher writes them at every start until they exist. It never
- * makes that folder: on a Mac the app is copied out of the disk image or by
- * Homebrew, and the folder only appears once an update downloads into it.
- * Until then every start logged "Bootstrap install failed ... FileNotFound".
- * So the app makes the folder and has its bundled uninstaller write the
- * records right away, as the launcher would have.
+ * Electrobun 2 keeps an install's records (its uninstaller and the manifest of what the app put where)
+ * in the app's folder under Application Support, and its launcher writes them at every start until they exist.
  */
 
 export interface InstallRecordsContext {

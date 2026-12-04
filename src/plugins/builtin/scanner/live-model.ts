@@ -13,11 +13,7 @@ import {
 import type { TickerRecord } from "../../../types/ticker";
 import { canonicalExchange, isUsListingExchange } from "../../../utils/exchanges";
 
-/**
- * SCAN's own model: the scan a pane runs, as it keeps it in pane state, and
- * the definition Gloom Cloud evaluates. A watchlist is kept by id and sent as
- * its symbols, read when the scan runs, so an edit to the list moves the scan.
- */
+/** SCAN's own model: the scan a pane runs, as it keeps it in pane state, and the definition Gloom Cloud evaluates. */
 export type LiveScanUniverse =
   | { kind: "all" }
   | { kind: "index"; index: LiveScanIndex }

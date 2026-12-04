@@ -28,11 +28,8 @@ interface ManualPortfolioPositionWorkflowOptions {
 }
 
 /**
- * What the Purchase Date and Cost FX fields start from for a holding: its
- * date (several lots, their earliest) and the rate its cost was bought at
- * into the portfolio's currency (several, weighted by cost). Saving them
- * unchanged keeps what the lots have; a rate into another currency is kept
- * without being shown.
+ * What the Purchase Date and Cost FX fields start from for a holding: its date (several lots, their
+ * earliest) and the rate its cost was bought at into the portfolio's currency (several, weighted by cost).
  */
 export function positionCostTermsPrefill(position: TickerPosition | null | undefined, portfolioCurrency: string): { dateAcquired: string; costFx: string } {
   const rate = position?.costFxRate;

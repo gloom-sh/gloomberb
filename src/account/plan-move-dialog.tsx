@@ -1,9 +1,4 @@
-/**
- * Moving a Plus subscription to Pro where it is: the card on file pays, so
- * there is no second checkout to open. The sheet says what Pro adds and what
- * the move costs before anything is charged, asks once, and stays until Pro
- * is on or the server says why it is not.
- */
+/** Moving a Plus subscription to Pro where it is: the card on file pays, so there is no second checkout to open. */
 import { useCallback, useEffect, useState } from "react";
 import { apiClient, type CloudPricing } from "../api-client";
 import { ApiRequestError } from "../api-client/errors";

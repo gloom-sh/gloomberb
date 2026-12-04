@@ -41,13 +41,7 @@ interface UseCommandBarDirectCommandRuntimeOptions {
   setRootQuery: (query: string) => void;
 }
 
-/**
- * DES with a ticker typed (`DES SOL-USD`), once Enter has run it. The bar
- * closes at once, before the ticker resolves, which can wait seconds on a
- * search: kept open, it took the keys typed next into its query (`DES
- * SOL-USDl`) and the pane opened under them, or not at all. The ticker then
- * opens; one that does not resolve, or fails to, opens its ticker search.
- */
+/** DES with a ticker typed (`DES SOL-USD`), once Enter has run it. */
 export async function openTypedDescription<T>(steps: {
   resolve: () => Promise<T | null>;
   close: () => void;

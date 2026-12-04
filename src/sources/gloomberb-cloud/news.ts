@@ -37,10 +37,8 @@ type CloudNewsTickerLink = CloudNewsPayload["tickerLinks"][number];
 const statesMarketCap = (link: CloudNewsTickerLink) => typeof link.marketCap === "number" && link.marketCap > 0;
 
 /**
- * One link a company: a symbol a story tags on several venues (ASML on
- * Euronext Amsterdam and on NASDAQ) keeps its home listing, the line Gloom
- * Cloud states the company's market cap on, else the venue tagged first. The
- * tag stays where the company was first tagged.
+ * One link a company: a symbol a story tags on several venues (ASML on Euronext Amsterdam and on
+ * NASDAQ) keeps its home listing, the line Gloom Cloud states the company's market cap on, else the venue tagged first.
  */
 function homeListingLinks(links: readonly CloudNewsTickerLink[]): CloudNewsTickerLink[] {
   const companies = new Map<string, CloudNewsTickerLink>();

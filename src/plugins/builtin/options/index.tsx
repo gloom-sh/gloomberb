@@ -12,11 +12,7 @@ function OptionsPane(props: OptionsViewProps) {
   return <OptionsView {...props} ivRank />;
 }
 
-/**
- * The research tab strip keeps h/l and the arrows, so the chain steps expiries
- * with [ and ]. It never claims the app's input capture: every app and pane
- * key keeps working while the chain has the cursor.
- */
+/** The research tab strip keeps h/l and the arrows, so the chain steps expiries with [ and ]. */
 function OptionsResearchTab({ width, height, focused }: TickerResearchTabProps) {
   return <OptionsView width={width} height={height} focused={focused} ivRank nestedInTabs />;
 }

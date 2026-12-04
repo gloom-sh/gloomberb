@@ -1,12 +1,4 @@
-/**
- * Mandatory sign-in for the hosted browser terminal.
- *
- * The app mounts and runs behind a dark scrim so the workspace is visible while
- * the panel is up, but nothing behind it is reachable: the panel cannot be
- * dismissed, the scrim swallows the pointer, and every app shortcut is held.
- * The gate closes by itself, because both sign-in paths install a session that
- * `usePlanAccess` observes.
- */
+/** Mandatory sign-in for the hosted browser terminal. */
 import { useState } from "react";
 import { t } from "../i18n";
 import { useAppLanguage } from "../i18n/react";
@@ -26,25 +18,14 @@ import { isPlainKey } from "../utils/keyboard";
 import { Button } from "./ui";
 import { DialogFrame, modalSurfaceStyle } from "./ui/frame";
 
-/**
- * One scope for every surface inside the gate. Scoped handlers run ahead of the
- * app's unscoped ones, and once the hold below claims the event nothing outside
- * this scope sees it.
- */
+/** One scope for every surface inside the gate. */
 const GATE_SCOPE = "sign-in-gate";
 
 /** Switches the email form to QR sign-in; a field has the keyboard, so it is a chord. */
 const SHOW_QR_KEY = "Ctrl+G";
 const SHOW_QR_CHORD = parseKeyChord(SHOW_QR_KEY)!;
 
-/**
- * Swallows whatever the gate's own surfaces did not handle, so the workspace
- * behind the scrim never sees a keystroke. Rendered last inside the gate and
- * remounted with the view it holds: same scope, same phase, so registering
- * after the form or the QR panel gives them first refusal. It never calls
- * `preventDefault`, which on the DOM renderer would reach the real keyboard
- * event and stop the fields from taking input.
- */
+/** Swallows whatever the gate's own surfaces did not handle, so the workspace behind the scrim never sees a keystroke. */
 function HoldAppInput() {
   useShortcut((event) => {
     event.stopPropagation();
@@ -52,11 +33,7 @@ function HoldAppInput() {
   return null;
 }
 
-/**
- * QR device sign-in: the terminal shows a code, and a phone that already has
- * the Gloom app approves it. The controller adopts the approved session, which
- * is what dismisses the gate, so there is no completion callback here.
- */
+/** QR device sign-in: the terminal shows a code, and a phone that already has the Gloom app approves it. */
 function GateQrPanel({ height, onUseEmail }: { height: number; onUseEmail: () => void }) {
   const { snapshot, retry } = useDeviceSignIn();
 

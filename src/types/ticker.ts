@@ -9,10 +9,8 @@ export interface TickerPosition {
   currency?: string;
   dateAcquired?: string;
   /**
-   * What one unit of the lot's `currency` cost in `costFxCurrency` when it was
-   * bought: entered with the position, or the FX close of its purchase date.
-   * Valued in that currency, the lot's cost converts at this rate rather than
-   * today's, so its P&L carries the currency's move since.
+   * What one unit of the lot's `currency` cost in `costFxCurrency` when it was bought: entered with the
+   * position, or the FX close of its purchase date.
    */
   costFxRate?: number;
   /** The currency `costFxRate` converts the cost into: the portfolio's when it was entered. */
@@ -49,10 +47,8 @@ export interface TickerMetadata {
   custom: Record<string, unknown>;
   tags: string[];
   /**
-   * Lots this listing's row took from rows saved under a vendor's suffixed
-   * key (GARAN.IS:BIST into GARAN:BIST), by that key, each as the fields sync
-   * keeps: a copy an older build or sync brings back is not counted twice.
-   * Bookkeeping, never shown, and no reason on its own to keep a row.
+   * Lots this listing's row took from rows saved under a vendor's suffixed key (GARAN.IS:BIST into
+   * GARAN:BIST), by that key, each as the fields sync keeps: a copy an older build or sync brings back is not counted twice.
    */
   mergedLots?: Record<string, string[]>;
 }
@@ -67,9 +63,8 @@ export interface Portfolio {
   description?: string;
   currency: string;
   /**
-   * Set on a manual portfolio created in a currency (`portfolio create
-   * --currency`): it totals in `currency` whatever the base currency, and its
-   * first holding does not change it.
+   * Set on a manual portfolio created in a currency (`portfolio create --currency`): it totals in
+   * `currency` whatever the base currency, and its first holding does not change it.
    */
   fixedCurrency?: boolean;
   brokerId?: string;
@@ -78,23 +73,16 @@ export interface Portfolio {
   lastSyncedAt?: number;
   /** Set on paper portfolios shared with a team; the server holds the items. */
   teamId?: string;
-  /**
-   * Cash held beside the positions, entered by hand: the first balance, in one
-   * currency. A broker account that reports its own cash is shown instead of
-   * this. Builds before several currencies read only this one.
-   */
+  /** Cash held beside the positions, entered by hand: the first balance, in one currency. */
   cash?: PortfolioCash;
   /**
-   * The cash entered by hand in other currencies than `cash`'s, one balance
-   * per currency, never `cash`'s own: read them with `portfolioCashBalances`
-   * (portfolio/cash-balances.ts), which counts each once. Absent while the
-   * portfolio holds cash in one currency at most.
+   * The cash entered by hand in other currencies than `cash`'s, one balance per currency, never `cash`'s
+   * own: read them with `portfolioCashBalances` (portfolio/cash-balances.ts), which counts each once.
    */
   otherCash?: PortfolioCash[];
   /**
-   * Target weights in percent of the total value, cash included, or of the
-   * gross exposure in a book that holds a short (allocation.ts WeightBasis),
-   * keyed by ticker symbol; `CASH` is the cash line.
+   * Target weights in percent of the total value, cash included, or of the gross exposure in a book that
+   * holds a short (allocation.ts WeightBasis), keyed by ticker symbol; `CASH` is the cash line.
    */
   targetWeights?: Record<string, number>;
   /** Where the positions were imported from, such as a manager's 13F; they are not the user's own holdings. */
@@ -111,12 +99,7 @@ export interface PortfolioImportSource {
   period: string;
   /** The day it was filed, YYYY-MM-DD: `PORT --since filed` measures from that day's close. */
   filed: string;
-  /**
-   * The 13F's own weights of the imported holdings, by ticker: each line's
-   * reported value over the imported lines' total. `PORT --since filed` buys
-   * them at the filing-date close and holds them. Absent on portfolios
-   * imported before they were stored.
-   */
+  /** The 13F's own weights of the imported holdings, by ticker: each line's reported value over the imported lines' total. */
   weights?: Record<string, number>;
 }
 
@@ -138,11 +121,6 @@ export interface Watchlist {
   description?: string;
   /** Set on watchlists shared with a team; the server holds the items. */
   teamId?: string;
-  /**
-   * Sections the user put the list's tickers in, in the order they show; a
-   * ticker in none shows under Ungrouped. Kept on the list, not the ticker, so
-   * a ticker on two lists can sit in a different group on each. Absent on a
-   * list without groups, which shows and syncs as it did before groups.
-   */
+  /** Sections the user put the list's tickers in, in the order they show; a ticker in none shows under Ungrouped. */
   groups?: WatchlistGroup[];
 }

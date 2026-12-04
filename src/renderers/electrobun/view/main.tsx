@@ -66,9 +66,7 @@ import { logFailure } from "../../../utils/log-failure";
 // Declared here rather than sniffed: the desktop view and the hosted browser
 // app are both browser contexts but differ in what plugins may do.
 setCurrentPluginTarget("desktop");
-// Errors are held until the Bun process has answered `init` with the install
-// id and the off switch; the reports themselves go out over the same RPC
-// transport as every other Cloud call.
+// Errors are held until the Bun process has answered `init` with the install id and the off switch.
 installWindowCrashListeners();
 installWindowUsageFlush();
 
@@ -221,9 +219,7 @@ async function boot() {
     }),
   };
   const webUiHost = createWebUiHost(init.desktopPlatform);
-  // Compiled by the Bun process, which owns the filesystem. A failure here must
-  // not stop the app from starting: the marketplace reports broken plugins, and
-  // the built-in catalog is enough to run on.
+  // Compiled by the Bun process, which owns the filesystem.
   const externalPlugins = await measurePerfAsync(
     "startup.electrobun.load-external-plugins",
     async () => {

@@ -1,9 +1,6 @@
 /**
- * Listed companies whose debt another entity issues than the one their shares
- * trade as, usually an operating subsidiary or a holding company: what their
- * CDS references (CDS) and what their bonds print under (TRACE). Neither tape
- * names the listed parent, so its name would match no trade. Every name here
- * matches the entity's own spellings on those tapes.
+ * Listed companies whose debt another entity issues than the one their shares trade as, usually an
+ * operating subsidiary or a holding company: what their CDS references (CDS) and what their bonds print under (TRACE).
  */
 const DEBT_ISSUING_ENTITIES: Readonly<Record<string, string>> = {
   CHTR: "CCO Holdings, LLC",

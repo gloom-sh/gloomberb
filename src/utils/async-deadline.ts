@@ -25,10 +25,7 @@ export function withDeadline<T>(
   });
 }
 
-/**
- * The promise's value, or null once it rejects or `timeoutMs` passes. For
- * optional sources that must neither fail nor hold up the caller.
- */
+/** The promise's value, or null once it rejects or `timeoutMs` passes. */
 export function settleWithin<T>(promise: Promise<T>, timeoutMs: number): Promise<T | null> {
   return new Promise<T | null>((resolve) => {
     const timer = setTimeout(() => resolve(null), timeoutMs);
@@ -44,11 +41,7 @@ export function abortError(message: string): DOMException {
   return new DOMException(message, "AbortError");
 }
 
-/**
- * Settles with the promise, or rejects with an AbortError carrying `message`
- * as soon as the signal fires. The work itself keeps running, so one consumer
- * can stop waiting without cancelling a request it shares with others.
- */
+/** Settles with the promise, or rejects with an AbortError carrying `message` as soon as the signal fires. */
 export function abortable<T>(promise: Promise<T>, signal: AbortSignal | undefined, message: string): Promise<T> {
   if (!signal) return promise;
   return new Promise<T>((resolve, reject) => {
@@ -59,11 +52,7 @@ export function abortable<T>(promise: Promise<T>, signal: AbortSignal | undefine
   });
 }
 
-/**
- * Aborts when the caller's signal does or after `timeoutMs`, whichever comes
- * first, with that signal's reason. Wired by hand because AbortSignal.any is
- * missing from the older system WebViews the desktop app runs in.
- */
+/** Aborts when the caller's signal does or after `timeoutMs`, whichever comes first, with that signal's reason. */
 export function signalWithTimeout(signal: AbortSignal | undefined, timeoutMs: number): AbortSignal {
   const timeout = AbortSignal.timeout(timeoutMs);
   if (!signal) return timeout;

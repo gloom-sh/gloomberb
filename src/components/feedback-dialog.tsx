@@ -1,11 +1,4 @@
-/**
- * Send Feedback: a message, an optional screenshot, Send. Opened
- * from the status bar, the `FB` command and Help. The report carries scrubbed
- * debug logs and app details so a bug can be traced without a back-and-forth.
- *
- * `FeedbackDialogHost` is mounted by the shell for the life of the app and
- * owns the dialog; `requestFeedbackDialog` lets commands and chrome open it.
- */
+/** Send Feedback: a message, an optional screenshot, Send. */
 import { useCallback, useEffect, useRef, useState } from "react";
 import { apiClient } from "../api-client";
 import { matchesKeybindingAction, useKeybindings, type KeyChordEventLike } from "../app/keybindings";

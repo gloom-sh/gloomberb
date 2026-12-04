@@ -17,13 +17,8 @@ const PRIVATE_DATA_FILES = [
 const REMOTE_ENDPOINT_FILE = /^remote-control(?:\.[\w-]+)?\.json$/;
 
 /**
- * Tightens a profile made before its folders and files were created private,
- * or under a umask that let others read them: the data folder and each
- * config.json's folder open to the user alone, config.json (broker
- * credentials) and the files above readable by the user alone. A step that
- * fails (a folder another account owns, a disk without POSIX modes) is logged
- * and the others still run; startup goes on either way. Nothing to do on
- * Windows (see private-files.ts).
+ * Tightens a profile made before its folders and files were created private, or under a umask that let
+ * others read them: the data folder and each config.json's folder open to the user alone, config.json (broker credentials) and the files above readable by the user alone.
  */
 export async function tightenProfilePermissions(dataDir: string, configFiles: readonly string[]): Promise<void> {
   if (process.platform === "win32") return;

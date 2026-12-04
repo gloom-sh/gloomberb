@@ -66,11 +66,7 @@ export interface VolatilityConeStatistics {
   sampleSize: number;
 }
 
-/**
- * Consumer guard for daily-data requests whose provider may have fallen back to
- * intraday or weekly bars. The estimators themselves remain general n-session
- * calculations. This detects cadence contradictions, not missing market sessions.
- */
+/** Consumer guard for daily-data requests whose provider may have fallen back to intraday or weekly bars. */
 export function realizedVolatilityCadenceIssue(points: readonly Pick<PricePoint, "date">[]): string | null {
   const timestamps = new Set<number>();
   for (const point of points) {
@@ -232,11 +228,8 @@ function seriesBarsPerYear(history: readonly Observation[], instrument: BarsPerY
 }
 
 /**
- * Latest n-bar estimate, annualised at the series' bars per year (365 for a
- * 24/7 series, 260 for a currency pair, 252 for exchange sessions). Close-to-close and Yang-Zhang need
- * n+1 observations; range estimators need n. Holidays and missing sessions cannot
- * be inferred without an exchange calendar. Supplied invalid observations remain
- * gaps, never bridges.
+ * Latest n-bar estimate, annualised at the series' bars per year (365 for a 24/7 series, 260 for a
+ * currency pair, 252 for exchange sessions).
  */
 export function realizedVolatilityResult(
   points: readonly PricePoint[],

@@ -8,9 +8,7 @@ import { useRemoteUiNode } from "../../../remote/semantic-tree";
 
 const EMPTY_STATUS_INFO: PaneFooterSegment[] = [];
 
-// `r` refreshes every pane, so it is global product knowledge and deliberately
-// has no per-pane footer hint. Do not reintroduce one. See PR #589. Panes bind
-// it with `usePaneRefreshKey`.
+// `r` refreshes every pane, so it is global product knowledge and deliberately has no per-pane footer hint.
 
 /** The shared warning for data on screen older than it should be, for a pane composing its own footer. */
 export const STALE_SEGMENT: PaneFooterSegment = { id: "stale", parts: [{ text: "stale", tone: "warning" }] };
@@ -35,18 +33,14 @@ function buildPaneStatusInfo({
 }
 
 /**
- * Where the company data note sits: after the warning indicator (-10) and
- * before the pane's own status (0 and the ticker quote's -1), so it leads what
- * the pane says about its data and a narrow footer cuts that status first.
+ * Where the company data note sits: after the warning indicator (-10) and before the pane's own status
+ * (0 and the ticker quote's -1), so it leads what the pane says about its data and a narrow footer cuts that status first.
  */
 const COMPANY_DATA_ORDER = -5;
 
 /**
- * A company pane on a receipt or a foreign line that shows its company's data
- * from the home line says which: `company data from 000660 KRX · as of
- * 2026-06-30`, before the pane's own status (after a warning). Nothing when
- * the data is the listing's own. Every company pane registers it here, so it
- * reads, looks and sits the same in each.
+ * A company pane on a receipt or a foreign line that shows its company's data from the home line says
+ * which: `company data from 000660 KRX · as of 2026-06-30`, before the pane's own status (after a warning).
  */
 export function useCompanyDataFooter(companyFrom: CompanyFrom | null | undefined, enabled = true) {
   const language = useAppLanguage();

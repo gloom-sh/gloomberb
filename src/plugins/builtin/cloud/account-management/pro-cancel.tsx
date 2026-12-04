@@ -120,15 +120,8 @@ function dateLabel(iso: string | null | undefined): string | null {
 }
 
 /**
- * Cancels a paid plan the way gloom.sh's cancel window does, in the same
- * steps and with the same requests: why (the reason and a note, both
- * optional here as in the trial's warning), the one save offer the server has
- * for this subscription when it has one, Plus instead of leaving when the
- * server offers it to a Pro subscription, then a plain confirmation with the
- * date the plan stays on to and the price it gives up. The offers are asked
- * for as the flow opens, so the second step never waits on them for long; an
- * answer that does not come counts as none, so nobody is held mid-cancel. Esc
- * or Keep leaves at any step with nothing sent.
+ * Cancels a paid plan the way gloom.sh's cancel window does, in the same steps and with the same
+ * requests: why (the reason and a note, both optional here as in the trial's warning), the one save offer the server has for this subscription when it has one, Plus instead of leaving when the server offers it to a Pro subscription, then a plain confirmation with the date the plan stays on to and the price it gives up.
  */
 export async function cancelProAfterSteps(
   dialog: DialogApi,

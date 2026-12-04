@@ -3,15 +3,7 @@ import { basename, join } from "path";
 import { logFailure } from "../utils/log-failure";
 import { linkHostPackages } from "./host-link";
 
-/**
- * The Bun that installs a plugin's dependencies, and the environment to run
- * it in. A packaged desktop app and the compiled terminal usually have no
- * `bun` on PATH (an app opened from the Finder gets a minimal PATH), and the
- * install then failed quietly, leaving plugins such as BYOK AI without their
- * packages. The running executable is Bun either way: the desktop's Bun
- * process is the bun binary itself, and a compiled binary acts as the Bun CLI
- * when BUN_BE_BUN is set.
- */
+/** The Bun that installs a plugin's dependencies, and the environment to run it in. */
 export function bunCommand(): { command: string; env?: NodeJS.ProcessEnv } | null {
   const onPath = typeof Bun !== "undefined" ? Bun.which("bun") : null;
   if (onPath) return { command: onPath };
@@ -33,9 +25,8 @@ function declaredDependencies(packageDir: string): string[] {
 }
 
 /**
- * Runtime dependencies a plugin declares that are not in its `node_modules`,
- * and the packages those need, one level down: an install cut short left BYOK
- * AI with `@earendil-works/pi-ai` but not the `partial-json` it imports.
+ * Runtime dependencies a plugin declares that are not in its `node_modules`, and the packages those
+ * need, one level down: an install cut short left BYOK AI with `@earendil-works/pi-ai` but not the `partial-json` it imports.
  */
 export function missingPluginDependencies(pluginDir: string): string[] {
   const modules = join(pluginDir, "node_modules");
@@ -63,12 +54,7 @@ interface DependencyInstall {
   done: Promise<unknown>;
 }
 
-/**
- * Every `bun install` this process ran in a plugin folder. It prunes the
- * links to the host and to sibling plugins until they are made again, so an
- * import that fails on a sibling waits for one still running, and its crash
- * report says which ran.
- */
+/** Every `bun install` this process ran in a plugin folder. */
 const installs = new Map<string, DependencyInstall>();
 
 /** Runs `install`, a `bun install` in `pluginDir`, on the record. */

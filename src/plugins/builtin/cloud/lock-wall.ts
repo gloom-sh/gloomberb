@@ -10,18 +10,10 @@ import { knownLockOffer, lockOffer, lockWallCopy, type LockOffer, type LockWallC
 /** A wall with nothing to add: it has no lock, or its routes could not be asked. */
 const NOTHING: LockOffer = { free: null, uncovered: false };
 
-/**
- * Never fires. A route's answer is kept for the next wall of the symbol, so
- * no wall closing stops its check; the check's own deadline does.
- */
+/** Never fires. */
 const NEVER = new AbortController().signal;
 
-/**
- * How often in a row one wall asks its routes without a whole answer. An
- * answer cut short (a read that failed or outran the deadline) is asked for
- * again behind the wall it left, so a slow first read of a listing abroad
- * still ends in what the lock offers; a service that stays down is let be.
- */
+/** How often in a row one wall asks its routes without a whole answer. */
 const MAX_ASKS = 3;
 
 /** What a wall last showed for one lock and listing, and how its asking stands. */
@@ -38,27 +30,13 @@ interface Shown {
 const sameOffer = (a: LockOffer, b: LockOffer) => a.free === b.free && a.uncovered === b.uncovered;
 
 export interface LockWall extends LockWallCopy {
-  /**
-   * The lock's routes are being asked for the first time for this listing. The
-   * wall waits for them, a few seconds at most, so it seldom shows an ask it
-   * then takes back and its buttons seldom move under the pointer. A wall that
-   * has shown something for the listing never waits again.
-   */
+  /** The lock's routes are being asked for the first time for this listing. */
   pending: boolean;
 }
 
 /**
- * What a pane's wall says for its lock and the pane's ticker, decided as the
- * pane's `fn` note decides it (`lockOffer`): the free route to name, or that
- * no plan reads anything for the ticker. `gate` is the wall asking: the
- * sign-in wall or the upgrade wall. The routes are asked once the pane is on
- * screen, and an answer is kept a while, so a wall drawn again says the same
- * at once.
- *
- * A wall only waits before it has shown anything for the listing. Once it
- * has, whatever is asked next (a kept answer that ran out, market data that
- * came after the first draw, an ask that was cut short) is asked behind what
- * the wall shows, which stays until a whole answer replaces it.
+ * What a pane's wall says for its lock and the pane's ticker, decided as the pane's `fn` note decides
+ * it (`lockOffer`): the free route to name, or that no plan reads anything for the ticker.
  */
 export function useLockWall(lock: ProLock | undefined, gate: PaneLock["gate"], symbol: string | null | undefined, exchange = ""): LockWall {
   const marketData = useAssetData();

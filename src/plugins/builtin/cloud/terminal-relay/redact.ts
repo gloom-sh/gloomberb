@@ -1,11 +1,6 @@
 /**
- * Configuration holds broker passwords, API secrets and plugin tokens, and
- * pane settings, pane state, layouts and the UI tree are free-form maps that
- * can carry the same (a token a plugin keeps in its settings, a password
- * typed into a form, an API key or PIN typed into a field named for one).
- * Everything the relay and Ask Gloom send back passes through here, with
- * every such value replaced, so an assistant steered by what it reads cannot
- * copy a credential out of the terminal.
+ * Configuration holds broker passwords, API secrets and plugin tokens, and pane settings, pane state,
+ * layouts and the UI tree are free-form maps that can carry the same (a token a plugin keeps in its settings, a password typed into a form, an API key or PIN typed into a field named for one).
  */
 
 import { namesSecret } from "../../../../remote/secrets";
@@ -14,9 +9,8 @@ import { isRecord } from "../../../../utils/guards";
 /** Fields of a form field or input that hold what was typed. */
 const TYPED_VALUE_KEYS = ["value", "summary", "defaultValue", "initialValue"];
 /**
- * Roles of the UI tree's nodes that hold typed text: a form's field, a text
- * field, and the bare input or textarea a control draws, which an owner that
- * lists the field itself hides but another may not.
+ * Roles of the UI tree's nodes that hold typed text: a form's field, a text field, and the bare input
+ * or textarea a control draws, which an owner that lists the field itself hides but another may not.
  */
 const FIELD_ROLES = new Set(["form-field", "text-field", "input", "textarea"]);
 export const REDACTED = "[redacted]";
@@ -36,12 +30,8 @@ function isFieldNode(record: Record<string, unknown>): boolean {
 }
 
 /**
- * Whether a form or text field is named as a credential by its id, label or
- * placeholder, whatever it is typed as: an API key or a PIN typed in the
- * clear. A field reads three ways: a node of the UI tree (label on the node,
- * id and placeholder in its metadata), that metadata alone, and an entry of
- * a form's field list (id, label and value together). A node's own id is the
- * tree's and names nothing.
+ * Whether a form or text field is named as a credential by its id, label or placeholder, whatever it
+ * is typed as: an API key or a PIN typed in the clear.
  */
 function fieldNamedSecret(record: Record<string, unknown>, context: FieldContext): boolean {
   const listed = context === "field";
@@ -63,9 +53,8 @@ function isForm(record: Record<string, unknown>): boolean {
 }
 
 /**
- * `withheld` hears each value replaced, so the credentials themselves can be
- * listed, and whether it was what someone typed into a field (`typed`) rather
- * than a value kept under a credential's name.
+ * `withheld` hears each value replaced, so the credentials themselves can be listed, and whether it
+ * was what someone typed into a field (`typed`) rather than a value kept under a credential's name.
  */
 type Withheld = (secret: unknown, typed: boolean) => void;
 
@@ -126,18 +115,12 @@ export function redactResource(resource: string, value: unknown): unknown {
   return value;
 }
 
-/**
- * Shorter values are left to the key-based pass: as plain text they would
- * match ordinary words and numbers in a result.
- */
+/** Shorter values are left to the key-based pass: as plain text they would match ordinary words and numbers in a result. */
 const MIN_CREDENTIAL_LENGTH = 8;
 
 /**
- * What was typed into a field named for a credential, wherever else the same
- * result holds it: an input or text field under the field that lists the
- * text again without the field's name. As the whole value of such a node,
- * whatever its length; within any other text, only as long as a stored
- * credential, as shorter ones would match ordinary words and numbers.
+ * What was typed into a field named for a credential, wherever else the same result holds it: an input
+ * or text field under the field that lists the text again without the field's name.
  */
 function withoutTypedSecrets(value: unknown, secrets: ReadonlySet<string>): unknown {
   const long = [...secrets].filter((secret) => secret.length >= MIN_CREDENTIAL_LENGTH).sort((left, right) => right.length - left.length);
@@ -168,12 +151,7 @@ export function redactRelayResult<T>(result: T): T {
   return (typed.size === 0 ? redacted : withoutTypedSecrets(redacted, typed)) as T;
 }
 
-/**
- * The credentials this configuration stores, as text, longest first: every
- * value the key-based pass withholds. Other broker profile settings (a host,
- * an account number) are withheld from configuration too, but they are not
- * secrets a pane's rows must lose.
- */
+/** The credentials this configuration stores, as text, longest first: every value the key-based pass withholds. */
 export function storedCredentials(config: unknown): string[] {
   const found = new Set<string>();
   redactSecrets(config, 0, (secret) => {
@@ -183,10 +161,8 @@ export function storedCredentials(config: unknown): string[] {
 }
 
 /**
- * A result that is not configuration, such as a pane function's rows, is
- * checked for the stored credentials themselves rather than by its keys: a
- * column named "token" there is a crypto token, not a secret. Any text that
- * holds one has it replaced.
+ * A result that is not configuration, such as a pane function's rows, is checked for the stored
+ * credentials themselves rather than by its keys: a column named "token" there is a crypto token, not a secret.
  */
 export function withoutStoredCredentials<T>(value: T, credentials: readonly string[]): T {
   if (credentials.length === 0) return value;

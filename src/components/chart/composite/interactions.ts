@@ -35,10 +35,8 @@ export type CompositeChartInteraction =
 export const COMPOSITE_ZOOM_STEP_FACTOR = 1.2;
 export const COMPOSITE_KEYBOARD_PAN_RATIO = 0.02;
 /**
- * Pixels of trackpad or wheel travel that zoom the viewport by a factor of e.
- * Chromium sends a trackpad pinch as Ctrl+wheel with `deltaY = -100 ln(scale)`
- * (the desktop host turns WebKit's pinch into the same), so at 100 the bars
- * follow the fingers.
+ * Pixels of trackpad or wheel travel that zoom the viewport by a factor of e. Chromium sends a
+ * trackpad pinch as Ctrl+wheel with `deltaY = -100 ln(scale)` (the desktop host turns WebKit's pinch into the same), so at 100 the bars follow the fingers.
  */
 const WHEEL_ZOOM_PIXELS_PER_E = 100;
 /** Bound on one wheel event so a coarse mouse notch cannot zoom by more than this. */
@@ -54,13 +52,7 @@ const WHEEL_ZOOM_RATIO_PER_DELTA = 0.04;
 const SOURCE_VIEWPORT_RESET_RATIO = 0.01;
 const SOURCE_VIEWPORT_RESET_FLOOR_MS = 60_000;
 
-/**
- * The space every navigation gesture works in. Market charts collapse closed
- * sessions, so a position is a bar slot there; calendar charts use wall-clock
- * milliseconds. Data refreshes build a new frame; an in-flight gesture keeps
- * the one it started with, so a refresh can never move the view under the
- * pointer.
- */
+/** The space every navigation gesture works in. */
 export interface CompositeNavigationFrame {
   scale: CompositeTimeScale;
   dataStart: number;
@@ -273,12 +265,7 @@ export interface CompositeWheelGesture {
   deltaY?: number;
 }
 
-/**
- * Pan distance for one wheel event as a fraction of the visible span. Pixel
- * hosts move the plot exactly as far as the fingers travelled, so the sum of
- * both axes pans and a diagonal swipe never flickers between them. Notch hosts
- * step a bounded fraction per event.
- */
+/** Pan distance for one wheel event as a fraction of the visible span. */
 export function resolveCompositeWheelPan(
   gesture: CompositeWheelGesture,
   plotPixelWidth: number,

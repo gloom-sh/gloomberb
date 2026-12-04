@@ -20,11 +20,8 @@ export const FX_CURRENCIES = [
 export type FxCurrency = typeof FX_CURRENCIES[number];
 
 /**
- * The words a reader looks for the board by: the codes it carries (but those
- * that are English words) and the names of its currencies, so `catalog yen`,
- * `catalog chf` and `catalog "swiss franc"` find it. "cad" is a word too, yet
- * in a market catalog it is the loonie far more often than not, so it still
- * finds the board; only the fx line waits for CAD in capitals.
+ * The words a reader looks for the board by: the codes it carries (but those that are English words)
+ * and the names of its currencies, so `catalog yen`, `catalog chf` and `catalog "swiss franc"` find it.
  */
 export const FX_CURRENCY_KEYWORDS: readonly string[] = [
   ...FX_CURRENCIES.filter((code) => code === "CAD" || !WORD_CURRENCY_CODES.has(code)).map((code) => code.toLowerCase()),
@@ -64,13 +61,8 @@ export const CURRENCY_SETS: readonly { id: string; label: string; currencies: re
 ];
 
 /**
- * A cross at its pair's precision (`fxRateDigits`), as `fx` and `quote` print
- * it: a rate in yen from 1 up to three decimals, from 1000 up to two, from 50
- * up to three, from 1 up to five, and below 1 five significant digits (KRW/JPY
- * 0.10712, VND/GBP 0.000030400). `currency` is the one the rate is in, the
- * cross's quote currency. Decimals are counted at `referenceRate` (the cross at
- * a rate that holds still) when there is one, so a live rate ticking across a
- * power of ten, such as JPY/AUD near 0.0100, keeps its decimals.
+ * A cross at its pair's precision (`fxRateDigits`), as `fx` and `quote` print it: a rate in yen from 1
+ * up to three decimals, from 1000 up to two, from 50 up to three, from 1 up to five, and below 1 five significant digits (KRW/JPY 0.10712, VND/GBP 0.000030400).
  */
 export function formatRate(rate: number, currency: string, referenceRate = rate): string {
   if (!Number.isFinite(rate) || rate <= 0) return MISSING_VALUE;
@@ -87,10 +79,8 @@ export function isFxCurrency(code: unknown): code is FxCurrency {
 }
 
 /**
- * The saved currency selection in its saved order, falling back to the majors
- * when it is empty or holds no code this board carries. Unknown codes and
- * repeats drop out. A string is a typed list, as in `--currencies USD,EUR` or
- * `--currencies asia`: codes and set names, in any case.
+ * The saved currency selection in its saved order, falling back to the majors when it is empty or
+ * holds no code this board carries.
  */
 export function resolveCurrencies(saved?: unknown): FxCurrency[] {
   const codes: readonly unknown[] = typeof saved === "string"

@@ -18,12 +18,8 @@ const LISTING_EVENT_ALERTS: ReadonlyArray<{ kind: ListingResearchAlertKind; id: 
 ];
 
 /**
- * The listing an earnings or SEC filing alert follows for the ticker on
- * screen: a company's shares on a US exchange, by symbol and venue (BHP's
- * NYSE receipt is BHP on NYSE). Null for what Add Event Alert and `alerts add`
- * refuse those rules on: a fund, a coin, a currency, a future, a line abroad
- * (BHP on ASX, Sanofi in Paris saved under the bare SAN, which is Banco
- * Santander's NYSE receipt) or over the counter, or a venue nothing names.
+ * The listing an earnings or SEC filing alert follows for the ticker on screen: a company's shares on
+ * a US exchange, by symbol and venue (BHP's NYSE receipt is BHP on NYSE).
  */
 function usCompanyAlertListing(
   ticker: TickerRecord,
@@ -38,12 +34,8 @@ function usCompanyAlertListing(
 }
 
 /**
- * The alerts DES's pane menu offers on the listing it shows: a price alert
- * (SA's form) on any listing, and earnings and SEC filing alerts (Add Event
- * Alert's) on a US company's shares, each form filled in with that listing,
- * venue included. Nothing is added until the form is sent. A command that is
- * missing, hidden or whose plugin is off offers nothing, and neither does a
- * listing that no longer trades, which every one of these forms refuses.
+ * The alerts DES's pane menu offers on the listing it shows: a price alert (SA's form) on any listing,
+ * and earnings and SEC filing alerts (Add Event Alert's) on a US company's shares, each form filled in with that listing, venue included.
  */
 export function tickerAlertMenuItems({
   ticker,

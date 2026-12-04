@@ -8,12 +8,8 @@ import type { QuoteSubscriptionTarget } from "../../../types/data-provider";
 import type { Quote } from "../../../types/financials";
 
 /**
- * Perpetual markets move with the app's quote stream like any listing: a
- * market is quoted as the listing it is saved under (`BTC:HYPERLIQUID`), and
- * its quote carries the market's whole row, live while Gloom Cloud follows the
- * venue's own socket. A view that fetched rows (PERP's board, DES, a list's
- * perpetual columns) lays each quote's newer row over its own, so the one
- * subscription a watchlist row already holds feeds every view of the market.
+ * Perpetual markets move with the app's quote stream like any listing: a market is quoted as the
+ * listing it is saved under (`BTC:HYPERLIQUID`), and its quote carries the market's whole row, live while Gloom Cloud follows the venue's own socket.
  */
 
 type Surface = NonNullable<QuoteSubscriptionTarget["surface"]>;
@@ -24,10 +20,7 @@ export function perpQuoteTarget(marketId: string, surface: Surface = "detail", v
   return listing ? { symbol: listing.key, exchange: listing.exchange, route: "auto", surface, ...(visible ? { visible: true } : {}) } : null;
 }
 
-// A board tick recomputes every visible row. Keep the merged row for an
-// unchanged quote so a different market's tick cannot reselect this row and
-// rerender the whole PERP pane. Both keys are weak: replaced snapshots and
-// quotes can be collected as soon as the coordinator lets them go.
+// A board tick recomputes every visible row.
 const mergedReadings = new WeakMap<PerpBoardRow, WeakMap<NonNullable<Quote["perpetual"]>, PerpBoardRow>>();
 
 /** A fetched row with the newer reading a quote of its market brought; the row itself when the quote has none newer. */
@@ -51,9 +44,8 @@ export function withLiveReading(row: PerpBoardRow, quote: Quote | null | undefin
 const LIVE_FOR_MS = 60_000;
 
 /**
- * Whether a quote of a market is fed by its venue's socket now, not the minute's read: streamed live, not stale, and
- * marked within the last minute by the server's clock. The server says so too, but a socket that went quiet says
- * nothing, so the app keeps its own count.
+ * Whether a quote of a market is fed by its venue's socket now, not the minute's read: streamed live,
+ * not stale, and marked within the last minute by the server's clock.
  */
 function isLivePerpQuote(quote: Quote | null | undefined, now = Date.now() + (getServerClockOffsetMs() ?? 0)): boolean {
   return quote?.dataSource === "live" && quote.stale !== true && Number.isFinite(quote.lastUpdated)
@@ -61,9 +53,8 @@ function isLivePerpQuote(quote: Quote | null | undefined, now = Date.now() + (ge
 }
 
 /**
- * How long until a view looks again at whether its live rows still are: when the first one's minute runs out, a beat
- * after, never more than a minute away. A reading stamped ahead of the clock would otherwise ask for a timer past what
- * `setTimeout` holds, which fires at once, again and again.
+ * How long until a view looks again at whether its live rows still are: when the first one's minute
+ * runs out, a beat after, never more than a minute away.
  */
 function liveRecheckMs(expiresInMs: number): number {
   return Math.min(LIVE_FOR_MS, Math.max(0, expiresInMs) + 250);
@@ -141,11 +132,8 @@ interface Range { start: number; end: number }
 const FIRST_VIEW: Range = { start: 0, end: 40 };
 
 /**
- * A table's rows with the quote stream laid over the ones in view: pass
- * `onVisibleRangeChange` to the table, and its rows in view (and the row
- * `pinned`, the one other tabs follow) are subscribed as it scrolls. `shown`
- * is what the footer dates, the items in view, and `live` says whether every
- * one of them streams.
+ * A table's rows with the quote stream laid over the ones in view: pass `onVisibleRangeChange` to the
+ * table, and its rows in view (and the row `pinned`, the one other tabs follow) are subscribed as it scrolls.
  */
 export function useLivePerpTableRows<T>(
   items: readonly T[],

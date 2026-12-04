@@ -1,12 +1,6 @@
 import { canonicalExchange, isUsListingExchange, parsePublicTickerKey } from "../utils/exchanges";
 
-/**
- * `/cloud/bond-trades`: US corporate bond prints Gloom Cloud keeps, read by
- * CUSIP or by company. A bond read here that its store did not keep yet is
- * kept from then on, with the history the source still publishes for it;
- * `keptSince` says from when prints are held, and nothing before it is.
- * Gloom Pro.
- */
+/** `/cloud/bond-trades`: US corporate bond prints Gloom Cloud keeps, read by CUSIP or by company. */
 
 export interface StoredBondPrint {
   date: string;
@@ -67,9 +61,8 @@ export interface IssuerBondIssuesPayload {
 }
 
 /**
- * The listing a company's bonds are asked by, as Gloom Cloud writes its
- * companies' listings: the bare ticker on a US venue or none, SYMBOL:EXCHANGE
- * elsewhere (`2318:HKEX`).
+ * The listing a company's bonds are asked by, as Gloom Cloud writes its companies' listings: the bare
+ * ticker on a US venue or none, SYMBOL:EXCHANGE elsewhere (`2318:HKEX`).
  */
 export function bondIssuerListing(symbol: string, exchange?: string): string {
   const parsed = parsePublicTickerKey(symbol);

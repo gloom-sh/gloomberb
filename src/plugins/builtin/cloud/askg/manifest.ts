@@ -28,10 +28,8 @@ import {
 const HEADLESS_TOOL_TIMEOUT_MS = 30_000;
 const REMOTE_TOOL_TIMEOUT_MS = 10_000;
 /**
- * A tool that asks first waits for a person to read the prompt and click, so
- * the server holds the call this long: the minute the terminal relay gives a
- * confirmation. A UI action that may ask declares it too. A server from
- * before the window holds either 10 s.
+ * A tool that asks first waits for a person to read the prompt and click, so the server holds the call
+ * this long: the minute the terminal relay gives a confirmation.
  */
 const CONFIRM_TOOL_TIMEOUT_MS = 60_000;
 const REMOTE_RESOURCE_TOOL_NAME = "app.get_resource";
@@ -69,9 +67,8 @@ function projectArgument(argument: HeadlessPaneDefinition["argument"]): ToolMani
 }
 
 /**
- * An enum whose default is not one of its values ("" for "no section") is a
- * schema the platform cannot build, and it drops the whole tool. Without the
- * default the option is simply optional, and the CLI applies its default.
+ * An enum whose default is not one of its values ("" for "no section") is a schema the platform cannot
+ * build, and it drops the whole tool.
  */
 function hasInvalidEnumDefault(option: HeadlessPaneDefinition["options"][number]): boolean {
   return option.type === "enum"

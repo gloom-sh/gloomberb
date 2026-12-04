@@ -1,10 +1,8 @@
 import { CENTRAL_BANKS, centralBankNames } from "../../utils/central-banks";
 
 /**
- * A question about rates, curves or the macro calendar, answered without AI
- * by the three functions a rates desk reads together: CBR for the policy
- * rates, GC for the curves and ECO for the releases and decisions to come,
- * each run for the markets the question names.
+ * A question about rates, curves or the macro calendar, answered without AI by the three functions a
+ * rates desk reads together: CBR for the policy rates, GC for the curves and ECO for the releases and decisions to come, each run for the markets the question names.
  */
 
 /** The word GC's argument takes for each market it has a curve for (`GC jgb`); the other markets have none. */
@@ -36,9 +34,8 @@ const BANKS = CENTRAL_BANKS.map((bank) => ({
 
 const RATES = /\b(?:policy rates?|rate decisions?|central banks?|interest rates?|cash rate|bank rate|base rate|key rate|rate (?:hikes?|cuts?)|(?:cut|cuts|hike|hikes|raise|raises|lower|lowers)(?: interest| policy)? rates|monetary policy)\b/;
 /**
- * A hike or a cut is a policy rate's only where the question names a market
- * or its bank ("Will the ECB cut?"): "Did UAL raise or cut its guidance?" is
- * a company's.
+ * A hike or a cut is a policy rate's only where the question names a market or its bank ("Will the ECB
+ * cut?"): "Did UAL raise or cut its guidance?" is a company's.
  */
 const RATE_MOVES = /\b(?:hike[sd]?|hiking|cuts?|easing|tightening)\b/;
 /** A dividend or earnings yield is a stock's, not a bond's. */

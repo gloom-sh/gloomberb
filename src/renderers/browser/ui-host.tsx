@@ -17,13 +17,8 @@ export const browserUiHost: UiHost = createDomUiHost("browser", {
 const DESKTOP_APP_FRAME_ID = "gloom-desktop-app-link";
 
 /**
- * Opens a `gloomberb://` link from a frame nobody sees, never from the page:
- * Chrome and Firefox fire `beforeunload` on a page that navigates to an app's
- * link, which this app takes for its own end (native-renderer.ts), and Safari
- * puts up "address is invalid" over a page whose link no app answers. In a
- * frame an unanswered link does nothing at all. The Worker's `frame-src`
- * names the scheme for it. The frame stays until the next link replaces it:
- * the browser's "Open Gloom?" question belongs to it.
+ * Opens a `gloomberb://` link from a frame nobody sees, never from the page: Chrome and Firefox fire
+ * `beforeunload` on a page that navigates to an app's link, which this app takes for its own end (native-renderer.ts), and Safari puts up "address is invalid" over a page whose link no app answers.
  */
 function openInDesktopApp(link: string): void {
   if (!link.startsWith("gloomberb://")) return;

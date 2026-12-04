@@ -68,9 +68,8 @@ function maxScrollTop(scrollBox: ScrollBoxRenderable): number {
 }
 
 /**
- * The desktop host rounds its viewport and content to whole rows, which can
- * leave up to half a row of content past the last scrollable row. Where it
- * also reports pixels, the ends are measured in them.
+ * The desktop host rounds its viewport and content to whole rows, which can leave up to half a row of
+ * content past the last scrollable row.
  */
 function pixelRange(scrollBox: ScrollBoxRenderable): { top: number; max: number } | null {
   const { scrollTopPx, scrollHeightPx, viewportPx } = scrollBox;
@@ -115,10 +114,7 @@ function applyScrollTarget(scrollBox: ScrollBoxRenderable, target: ScrollTarget)
   }
 }
 
-/**
- * Moves a scroll box by whole lines, kept within its content. For bodies that
- * step one line per key, where the pane scroll keys would move a quarter page.
- */
+/** Moves a scroll box by whole lines, kept within its content. */
 export function scrollByLines(scrollBox: ScrollBoxRenderable, delta: number): void {
   const target = scrollTargetByDelta(scrollBox, delta);
   if (target) applyScrollTarget(scrollBox, target);

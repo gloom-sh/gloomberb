@@ -18,11 +18,8 @@ import type { ComposerShareLink } from "../pane-links/composer";
 import { DESKTOP_DRAFT_STRIP_STYLE } from "../attachments/desktop";
 
 /**
- * A chip for something a message opens in the terminal: a shared pane as a
- * card (the item it was on, a line or two of it and the pane it opens, with
- * the picture its sender posted when there is one), a Gloom Wire post's story
- * or calendar, or a function written in backticks, drawn in its line of text.
- * A share's card is as tall as what it says; the other chips keep one height.
+ * A chip for something a message opens in the terminal: a shared pane as a card (the item it was on, a
+ * line or two of it and the pane it opens, with the picture its sender posted when there is one), a Gloom Wire post's story or calendar, or a function written in backticks, drawn in its line of text.
  */
 
 /** What a chip says, from the share or the post and nothing of the reader's own. */

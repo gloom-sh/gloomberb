@@ -2,11 +2,8 @@ import { canonicalExchange, parsePublicTickerKey } from "./exchanges";
 import { isIsoCurrencyCode } from "./crypto-pair";
 
 /**
- * The pair an FX listing names, base then quote, in any spelling: EURUSD for
- * EUR/USD, EURUSD=X and EURUSD on the currency venue (EURUSD:CCY, EURUSD:FX);
- * USDJPY for USD/JPY, USDJPY=X and JPY=X, the dollar pair's short spelling.
- * Six bare letters are a pair only on the currency venue, so a six-letter
- * ticker elsewhere never reads as one. Null for anything else.
+ * The pair an FX listing names, base then quote, in any spelling: EURUSD for EUR/USD, EURUSD=X and
+ * EURUSD on the currency venue (EURUSD:CCY, EURUSD:FX); USDJPY for USD/JPY, USDJPY=X and JPY=X, the dollar pair's short spelling.
  */
 export function currencyPairCode(symbol: string, exchange?: string): string | null {
   const listing = parsePublicTickerKey(symbol);

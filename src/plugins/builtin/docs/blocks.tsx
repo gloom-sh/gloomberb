@@ -1,8 +1,6 @@
 /**
- * Docs and lesson blocks drawn with the app's own components: markdown text
- * through `MarkdownText`, pictures through `RemoteImage` on the desktop and
- * the web, and nothing from the page run as code or HTML. The terminal shows
- * a picture's caption and a diagram's steps instead of the picture.
+ * Docs and lesson blocks drawn with the app's own components: markdown text through `MarkdownText`,
+ * pictures through `RemoteImage` on the desktop and the web, and nothing from the page run as code or HTML.
  */
 import { useState, type ReactNode } from "react";
 import { ActionRow, MarkdownText, RemoteImage, usePaneLinkMenuEntry } from "../../../components";
@@ -27,9 +25,8 @@ const CALLOUT_LABELS: Record<string, string> = {
 };
 
 /**
- * On the desktop and the web Docs reads as every reader does (reader-text.tsx):
- * a block of text, a list or a picture is followed by the paragraph gap, and a
- * section heading brings its own space above and below.
+ * On the desktop and the web Docs reads as every reader does (reader-text.tsx): a block of text, a
+ * list or a picture is followed by the paragraph gap, and a section heading brings its own space above and below.
  */
 const SECTION_HEADING_STYLE = READER_HEADING_STYLE;
 const BLOCK_GAP_STYLE = { marginBottom: READER_PARAGRAPH_GAP } as const;
@@ -216,10 +213,8 @@ export function DocsBlocks({ blocks, width, onOpenLink }: {
 }
 
 /**
- * On the desktop and the web the text reads as in every reader
- * (reader-text.tsx): the body size, a step up from the table text, the
- * reading line height, centred at the measure; the column fills a narrower
- * pane and stops there in a wider one.
+ * On the desktop and the web the text reads as in every reader (reader-text.tsx): the body size, a
+ * step up from the table text, the reading line height, centred at the measure; the column fills a narrower pane and stops there in a wider one.
  */
 const DOCS_READING_STYLE = { fontSize: READER_COLUMN_FONT, "--cell-h": `${DESKTOP_LINE_HEIGHT}em`, maxWidth: READER_MEASURE, alignSelf: "center" } as const;
 

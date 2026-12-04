@@ -117,18 +117,14 @@ export async function loadFuturesCurveAsOf(root: string, date: string,
   } catch (error) { throw unavailableOnServer(error, "Past futures curves are not available yet."); }
 }
 
-/**
- * The spot behind a crypto curve's basis, read through the same quote path every pane uses.
- * A failed read is a missing spot, never a failed report: the curve stands without its basis.
- */
+/** The spot behind a crypto curve's basis, read through the same quote path every pane uses. */
 export async function loadCurveSpot(symbol: string, provider: Pick<DataProvider, "getQuote">, now = Date.now()): Promise<CurveSpot> {
   return curveSpot(symbol, await provider.getQuote(symbol, "").catch(logFailure("futures-curve.client", "Load curve spot quote failed", null)), now);
 }
 
 /**
- * A month of the spot index's daily closes, read through the same history path
- * the charts use, which the front premium takes its settlement session's close
- * from. A failed read has none: the curve stands, its premium saying why.
+ * A month of the spot index's daily closes, read through the same history path the charts use, which
+ * the front premium takes its settlement session's close from.
  */
 export async function loadCurveSpotCloses(symbol: string,
   provider: Pick<AssetDataProvider, "getPriceHistoryForResolutionWithMetadata" | "getPriceHistoryForResolution">, force = false): Promise<{ date: Date; close: number }[]> {
@@ -148,10 +144,8 @@ export async function loadCurveSpotCloses(symbol: string,
 const SPOT_BAR_RANGE: TimeRange = "1D";
 
 /**
- * The spot pair's one-minute bars over the last day, read through the same
- * history path the charts use, which the basis pairs each trade with by
- * minute. Bars of any other size pair nothing, and a failed read has none:
- * the curve stands without its basis, each blank saying why.
+ * The spot pair's one-minute bars over the last day, read through the same history path the charts
+ * use, which the basis pairs each trade with by minute.
  */
 export async function loadCurveSpotBars(symbol: string,
   provider: Pick<AssetDataProvider, "getPriceHistoryForResolutionWithMetadata" | "getPriceHistoryForResolution">, force = false): Promise<SpotBar[]> {

@@ -26,9 +26,7 @@ export function valuationQuoteIssue(quote: Quote | undefined): ValuationPriceIss
       ? { affectedAt: new Date(lastUpdated).toISOString() } : {}) };
 }
 
-/** Select the source observation before validating it; a rejected latest row
- * cannot silently borrow an older price. Conflicting rows at that same time
- * retain any reported OHLC contradiction until the source replaces them. */
+/** Select the source observation before validating it; a rejected latest row cannot silently borrow an older price. */
 export function valuationPriceAtOrBefore(history: readonly PricePoint[], date: string) {
   const target = Date.parse(date);
   if (!Number.isFinite(target)) return null;
@@ -60,10 +58,8 @@ export function valuationPriceAtOrBefore(history: readonly PricePoint[], date: s
 }
 
 /**
- * The price a Current multiple divides and when it is from: the regular
- * session's, as `valuation` measures it, so after the close it is the close,
- * dated by it, and never an after-hours or pre-market print. Null without a
- * positive price or a dated quote.
+ * The price a Current multiple divides and when it is from: the regular session's, as `valuation`
+ * measures it, so after the close it is the close, dated by it, and never an after-hours or pre-market print.
  */
 export function currentValuationPrice(quote: Quote | undefined): { price: number; date: Date } | null {
   const price = regularSessionValuationPrice(quote);

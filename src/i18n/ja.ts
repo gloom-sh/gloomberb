@@ -1,9 +1,4 @@
-/**
- * Japanese dictionary, keyed by the original English UI text.
- * Untranslated strings fall back to English at runtime, so entries can be
- * added incrementally. Keep finance jargon precise; keep entries terse so
- * fixed-width terminal layouts stay readable.
- */
+/** Japanese dictionary, keyed by the original English UI text. */
 export const ja: Record<string, string> = {
   "NAV · as of {date}": "NAV · {date}時点",
   // ── Common UI ────────────────────────────────────────────────

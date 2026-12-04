@@ -10,10 +10,8 @@ import { createPaneCatalog } from "./discovery";
 import { namesFunction } from "./resolver";
 
 /**
- * The built-in plugins `fn` may set up without the others: nothing outside one of them reads what its setup leaves
- * behind (a persistence a client attaches, a notification watch), as the FRED series cache rates-macro attaches is
- * read by the chart composer and the other plugins that chart a macro series. `plugin-coupling.test.ts` fails when
- * code one of these plugins loads calls a setup effect that another plugin's module owns.
+ * The built-in plugins `fn` may set up without the others: nothing outside one of them reads what its
+ * setup leaves behind (a persistence a client attaches, a notification watch), as the FRED series cache rates-macro attaches is read by the chart composer and the other plugins that chart a macro series.
  */
 export const SELF_CONTAINED_PLUGINS: readonly string[] = ["ownership", "news", "screeners"];
 

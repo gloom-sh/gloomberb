@@ -8,11 +8,8 @@ function greatestCommonDivisor(a: number, b: number): number {
 }
 
 /**
- * A split's share terms, from its adjustment factor when that is a ratio of
- * whole share counts: "10-for-1", "1-for-10 reverse", and, for one that adds
- * a share for every few held as a bonus issue does (DBS's 1-for-10 in 2024),
- * "11-for-10, 1 new share for every 10 held". Null for a factor no share count
- * states, which may be a spinoff's price adjustment rather than a split.
+ * A split's share terms, from its adjustment factor when that is a ratio of whole share counts:
+ * "10-for-1", "1-for-10 reverse", and, for one that adds a share for every few held as a bonus issue does (DBS's 1-for-10 in 2024), "11-for-10, 1 new share for every 10 held".
  */
 export function splitShareTerms(split: Pick<SplitAction, "fromFactor" | "toFactor">): string | null {
   const { fromFactor: from, toFactor: to } = split;

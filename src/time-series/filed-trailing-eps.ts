@@ -7,16 +7,11 @@ import type { SecuritySeriesSource, TimeSeriesPoint } from "./types";
 import { statementsMovedAcross } from "../market-data/statement-split-basis";
 
 const DAY_MS = 86_400_000;
-/**
- * A figure stops pricing this long after its period end. Sixteen months
- * covers a fiscal year plus its filing, so a year of unavailable quarterly
- * sums falls back on the last annual figure but never on one long overdue.
- */
+/** A figure stops pricing this long after its period end. */
 export const STALE_TRAILING_EPS_MS = 487 * DAY_MS;
 /**
- * The latest period's trailing figure reads statements this far back at most:
- * its four quarters (some 270 days), and for a fiscal fourth quarter read from
- * its year, the three quarters before it. Older rows change nothing.
+ * The latest period's trailing figure reads statements this far back at most: its four quarters (some
+ * 270 days), and for a fiscal fourth quarter read from its year, the three quarters before it.
  */
 const LATEST_WINDOW_MS = 760 * DAY_MS;
 
@@ -41,14 +36,7 @@ function epsSeries(financials: TickerFinancials, period: "ttm" | "annual"): Time
   return extractFundamentalSeries(financials, source);
 }
 
-/**
- * Trailing EPS through time, oldest first. Four reported quarters are summed
- * by the shared statement series, which keeps declared gaps and broken runs
- * of quarters unavailable and reads a fiscal fourth quarter with no EPS of its
- * own from its year. A reported fiscal year is itself a trailing twelve-month
- * figure; at a fiscal year end it replaces the quarterly sum. `known` dates
- * each row's figures (PEB dates them by the company's reports as well).
- */
+/** Trailing EPS through time, oldest first. */
 export function trailingEpsSteps(
   financials: TickerFinancials,
   known: (row: FinancialStatement) => FinancialStatement = knownWhenFiled,
@@ -83,10 +71,8 @@ interface FiledTrailingEps {
 }
 
 /**
- * How far the filed figure may sit from Gloom Cloud's, either way, before it
- * is taken for another share basis (a receipt or a class the flags miss, as
- * BRK.B's statements are per Class A share) rather than newer or restated
- * quarters: PLTR's 1.17 against 1.13 stands, 4.00 against 0.40 does not.
+ * How far the filed figure may sit from Gloom Cloud's, either way, before it is taken for another
+ * share basis (a receipt or a class the flags miss, as BRK.B's statements are per Class A share) rather than newer or restated quarters: PLTR's 1.17 against 1.13 stands, 4.00 against 0.40 does not.
  */
 const SERVED_EPS_RATIO_LIMIT = 1.5;
 
@@ -100,10 +86,7 @@ const isReceipt = (financials: TrailingEpsInputs) => !!(
 /** `filed` is the day the latest EPS on record was filed (a restated one's restating filing), the period end when none is dated. */
 type LatestStep = { periodEnd: string; eps: number; currency: string; filed: string; estimated: boolean } | null;
 
-/**
- * The last period's step by what it is read from: the router answers the same
- * rows many times, in new arrays. Bounded; the oldest entry leaves first.
- */
+/** The last period's step by what it is read from: the router answers the same rows many times, in new arrays. */
 const latestSteps = new Map<string, LatestStep>();
 const LATEST_STEPS_KEPT = 500;
 
@@ -181,13 +164,8 @@ const finite = (value: number | null | undefined): value is number => typeof val
 const positive = (value: number | null | undefined): value is number => finite(value) && value > 0;
 
 /**
- * The financials with their headline trailing EPS and P/E on the filed
- * quarters (filedTrailingEps): `fundamentals.eps` is that figure and
- * `trailingPE` the quote's price over it, so every view that moves the P/E to
- * the regular session price (atRegularSessionPrice, liveTrailingPE) reads the
- * multiple PEB and GE read. Without one, Gloom Cloud's trailing EPS and P/E
- * stand, marked `served`, as does a P/E it serves with no EPS (a fund's). A
- * block with neither is left as it is.
+ * The financials with their headline trailing EPS and P/E on the filed quarters (filedTrailingEps):
+ * `fundamentals.eps` is that figure and `trailingPE` the quote's price over it, so every view that moves the P/E to the regular session price (atRegularSessionPrice, liveTrailingPE) reads the multiple PEB and GE read.
  */
 export function withFiledTrailingEps<T extends TrailingEpsInputs>(financials: T, now = Date.now()): T {
   const fundamentals = financials.fundamentals;

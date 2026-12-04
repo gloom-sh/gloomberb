@@ -55,12 +55,7 @@ export interface SeriesCache {
 const CACHE_SOURCE = "gloomberb-cloud";
 const CACHE_SCHEMA_VERSION = 1;
 
-/**
- * Disk-backed cache for dated series, one instance per pane so their keys cannot
- * collide. Serves a fresh entry without a request, refreshes a stale one, and falls
- * back to expired data when the network fails, so an outage degrades to old numbers
- * rather than an empty pane.
- */
+/** Disk-backed cache for dated series, one instance per pane so their keys cannot collide. */
 export function createSeriesCache(kind: string, staleMs: number): SeriesCache {
   const cache = createPluginCache<SeriesCacheInput, DatedObservation[] | SeriesCacheInput>({
     kind, source: CACHE_SOURCE, schemaVersion: CACHE_SCHEMA_VERSION,
@@ -97,8 +92,6 @@ export function createSeriesCache(kind: string, staleMs: number): SeriesCache {
         return Array.isArray(value) ? { observations: value } : value;
       } catch (error) {
         // A fresh-cache read after a failed forced refresh is not a recovery.
-        // Keep the failure until an actual successful request, without changing
-        // the underlying cache's joining or replacement behavior.
         if (owner === generation && requests.get(key) === request) {
           const previous = cache.get(key, { allowExpired: true });
           if (previous) failures.set(key, error instanceof Error ? error.message : String(error));

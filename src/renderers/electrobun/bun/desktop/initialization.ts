@@ -75,9 +75,7 @@ function buildInitializationPayload(
   // The main window brings in the plugins the launch restores as they land,
   // and says what it could not install; later changes follow as messages.
   const pluginSeed = mainWindow ? getPluginSeedProgress() : null;
-  // Each full window draws its own tabs; a popped-out pane's draws the main
-  // window's. Numbered like every state sent, so the window's first sync is
-  // merged against it.
+  // Each full window draws its own tabs; a popped-out pane's draws the main window's.
   const projected = backend.workspace?.getWindowSnapshot(windowTarget.windowId ?? MAIN_WINDOW_RPC_KEY) ?? null;
   const desktopSnapshot = projected ? backend.stateBroadcaster.stamp(projected) : null;
   if (desktopSnapshot && windowKey) backend.workspace?.noteDelivered(windowKey, desktopSnapshot.stateSeq!, desktopSnapshot);
@@ -118,9 +116,8 @@ async function resolveDesktopDataDir(): Promise<string> {
 export interface DesktopLaunchSteps {
   readConfig(): Promise<AppConfig>;
   /**
-   * Plans the restore of plugins that moved into their own repositories:
-   * the record to merge into the config, and the installs to start once the
-   * services are up. Reads the disk only.
+   * Plans the restore of plugins that moved into their own repositories: the record to merge into the
+   * config, and the installs to start once the services are up.
    */
   planPluginRestore(): Promise<{ record: PluginSeedRecord; start: (() => Promise<unknown>) | null } | null>;
   startServices(config: AppConfig): Promise<unknown>;
@@ -131,10 +128,7 @@ export interface DesktopLaunchSteps {
 function desktopLaunchSteps(backend: DesktopBackend): DesktopLaunchSteps {
   return {
     readConfig: async () => initDataDir(await resolveDesktopDataDir()),
-    // Restore plugins that moved into their own repositories, the same as the
-    // terminal does at startup. Without it a desktop-only user silently loses
-    // a feature the day it is extracted, since nothing else installs it for
-    // them.
+    // Restore plugins that moved into their own repositories, the same as the terminal does at startup.
     planPluginRestore: () => prepareExtractedPluginSeed(),
     startServices: (config) => backend.startServices(config),
     prefetchPluginBundles: () => backend.prefetchExternalPluginBundles(),
@@ -144,16 +138,8 @@ function desktopLaunchSteps(backend: DesktopBackend): DesktopLaunchSteps {
 const launches = new WeakMap<object, Promise<void>>();
 
 /**
- * Opens the data folder and starts the services every window shares: the
- * config, restored plugins, and every plugin registered. That takes most of
- * a second, and it used to wait for the view to load its bundle and ask for
- * `init`. Started when the process starts, it runs while the window opens
- * and the view loads, and `init` finds it done or nearly so. The plugins the
- * view runs then start compiling, still before the view asks for them, and
- * after the services imported them, so two loads never link one plugin at once.
- *
- * Callers share a run in flight. With the services up it does nothing; after
- * they were torn down (all data reset) or a run failed, it starts over.
+ * Opens the data folder and starts the services every window shares: the config, restored plugins, and
+ * every plugin registered.
  */
 export function startDesktopBackend(
   backend: DesktopBackend,
@@ -167,9 +153,7 @@ export function startDesktopBackend(
     const seed = await steps.planPluginRestore();
     await steps.startServices(seed ? { ...initialConfig, ...seed.record } : initialConfig);
     steps.prefetchPluginBundles();
-    // In the background: the window draws without them, and the main window
-    // brings each in as it lands. Never awaited by a launch, so a clone that
-    // hangs holds nothing up.
+    // In the background: the window draws without them, and the main window brings each in as it lands.
     void seed?.start?.().catch(logFailure("plugin-seed", "Plugin restore failed"));
   })();
   launches.set(backend, launch);
@@ -182,11 +166,8 @@ export function startDesktopBackend(
 }
 
 /**
- * Waits for a launch in flight, and starts none: for a request that wants
- * what the launch makes but must not start the services itself. Only `init`
- * (and the process start) launches, so services torn down by a config import
- * or a reset are not brought up twice. Settles either way; a failed launch
- * is for `init` to report.
+ * Waits for a launch in flight, and starts none: for a request that wants what the launch makes but
+ * must not start the services itself.
  */
 export function joinDesktopBackendLaunch(backend: DesktopBackend): Promise<void> {
   const running = launches.get(backend);

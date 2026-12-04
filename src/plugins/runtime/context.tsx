@@ -63,10 +63,7 @@ export function PluginRenderProvider({
   );
 }
 
-/**
- * Renders a plugin's pane, tab or slot inside its render context. Pass the
- * plugin's state namespace so every surface of one plugin reads the same state.
- */
+/** Renders a plugin's pane, tab or slot inside its render context. */
 export function withPluginRender<P>(
   pluginId: string,
   runtime: PluginRuntimeAccess,
@@ -87,11 +84,7 @@ function PluginStateNamespace({ stateId, children }: { stateId: string; children
   return <PluginRenderContext value={value}>{children}</PluginRenderContext>;
 }
 
-/**
- * Renders a component under another state namespace of the plugin render
- * context it is already in. A built-in module that moved to another plugin
- * keeps reading and writing the pane and plugin state it already has.
- */
+/** Renders a component under another state namespace of the plugin render context it is already in. */
 export function withPluginStateNamespace<P>(
   stateId: string,
   component: (props: P) => ReactNode,

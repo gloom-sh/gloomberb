@@ -72,9 +72,7 @@ export function ShellActionMenuOverlay({
     );
   }
 
-  // When the menu is taller than the room it scrolls, only as far as keeps the
-  // highlight in view. Recentring on every move would slide rows under a
-  // pointer that is hovering them.
+  // When the menu is taller than the room it scrolls, only as far as keeps the highlight in view.
   const rows = Math.max(1, Math.min(menuState.items.length, menuState.maxRows ?? menuState.items.length));
   const highlightIndex = Math.max(0, menuState.items.findIndex((item) => item.id === hoveredMenuItemId));
   let start = Math.max(0, Math.min(menuState.items.length - rows, startRef.current));

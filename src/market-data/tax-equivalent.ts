@@ -5,25 +5,7 @@ import type { HeadlessPaneEntry, HeadlessPaneOptionDef } from "../types/headless
 import { formatFundYield, NOT_SEC_YIELD } from "./bond-funds";
 import { isUsListingExchange } from "../utils/exchanges";
 
-/**
- * Tax-equivalent yield and the muni/Treasury ratio, for `fundamentals`,
- * `fn DVD`, `fn ETF` and `fn DES` with `--tax-rate`.
- *
- *   tax-equivalent yield = yield / (1 - (federal rate + state rate))
- *   muni/Treasury ratio  = yield / Treasury par yield at the tenor nearest the fund's duration
- *
- * The yield is the fund's 30-day SEC yield where its sponsor publishes one,
- * else its distribution yield, and the output says which. The federal rate is
- * `--tax-rate` (40.8 is the 37% top bracket plus the 3.8% net investment
- * income tax). The state rate counts only for a single-state municipal fund
- * of `--state`, whose income is exempt from that state's tax too; a national
- * fund's income is taxed by the state like a taxable bond's, so the state
- * rate cancels out. The two rates add up without netting a federal deduction
- * for state tax, which the SALT cap mostly removes: this is how iShares
- * computes the tax-equivalent yields it publishes (on 2026-10-15, MUB 4.0418% at
- * 40.8%: 6.83%; CMF 3.87% at 40.8% + 13.3% California: 8.43%). The ratio
- * compares pre-tax yields, the convention for muni/Treasury ratios.
- */
+/** Tax-equivalent yield and the muni/Treasury ratio, for `fundamentals`, `fn DVD`, `fn ETF` and `fn DES` with `--tax-rate`. */
 const TAX_EQUIVALENT_FORMULA = "tax-equivalent yield = yield / (1 - (federal rate + state rate)); the state rate counts only for a single-state muni fund of --state";
 const MUNI_TREASURY_RATIO_FORMULA = "muni/Treasury ratio = yield / Treasury par yield at the GC tenor nearest the fund's duration";
 
@@ -115,9 +97,8 @@ export const TAX_RATE_OPTIONS: HeadlessPaneOptionDef[] = [
 ];
 
 /**
- * The options as a pane that draws them takes them (`fn DES MUB --tax-rate
- * 40.8`): each is set as the pane setting of its key, which the overview
- * reads (taxRatesFromSettings).
+ * The options as a pane that draws them takes them (`fn DES MUB --tax-rate 40.8`): each is set as the
+ * pane setting of its key, which the overview reads (taxRatesFromSettings).
  */
 export const TAX_RATE_PANE_OPTIONS = TAX_RATE_OPTIONS.map(({ shot: _shot, normalize, ...option }) => ({
   ...option,

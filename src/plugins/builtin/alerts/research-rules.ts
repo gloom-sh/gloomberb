@@ -34,20 +34,13 @@ export interface ResearchAlertConfig {
   /** Perpetuals: the market figure. IV level: `atm`, the 30-day ATM IV, or `rr`, the 30-day 25-delta risk reversal. */
   metric?: "funding8h" | "oiChange24h" | "premium" | "closedMarketPremium" | IvLevelMetric
   print?: string
-  /**
-   * Macro event: which scheduled release (`MACRO_ALERT_EVENTS`). Calendar
-   * event: the release's name as the economic calendar lists it.
-   */
+  /** Macro event: which scheduled release (`MACRO_ALERT_EVENTS`). */
   event?: string
   /** Calendar event: the country the calendar lists the release for (CN, US, DE for a German release). */
   country?: string
   /** Calendar event: who publishes it, when the calendar names them, which tells apart releases of one name. */
   publisher?: string
-  /**
-   * Earnings: `results` goes off when the report's actual EPS is out, rather
-   * than `leadDays` before the date. Such a rule keeps a lead of 0, so a
-   * server that reads only the lead alerts on the day instead.
-   */
+  /** Earnings: `results` goes off when the report's actual EPS is out, rather than `leadDays` before the date. */
   when?: "results"
 }
 /** What an IV level rule follows on its symbol's surface: 30-day ATM IV (in %) or 30-day 25-delta risk reversal (in vol points). */

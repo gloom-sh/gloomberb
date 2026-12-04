@@ -35,11 +35,7 @@ export interface CommandBarPanelProps {
   rootShortcutFeedback: string | null;
   /** What Enter does on the root screen: runs the typed shortcut the feedback line names. */
   onRunShortcut: () => void;
-  /**
-   * Line the scroll box has to reach for the selected row to be fully visible,
-   * or -1 when nothing is selected. Rows are not all one line tall, so this is a
-   * line offset rather than a row index.
-   */
+  /** Line the scroll box has to reach for the selected row to be fully visible, or -1 when nothing is selected. */
   selectedScrollRowIndex: number;
   termHeight: number;
   termWidth: number;

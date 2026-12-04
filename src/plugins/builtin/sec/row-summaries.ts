@@ -6,9 +6,8 @@ import { parseForm4Xml, transactionTypeLabel } from "../insider/insider-data";
 import { buildInsiderTransactionTitle } from "./filing-display";
 
 /**
- * What a small XML filing's own text says, for its row: who traded and which
- * way on an insider form, how much money came in or went out on a fund's
- * annual notice of securities sold.
+ * What a small XML filing's own text says, for its row: who traded and which way on an insider form,
+ * how much money came in or went out on a fund's annual notice of securities sold.
  */
 export interface RowSummary {
   title: string;
@@ -21,12 +20,7 @@ const FUND_FLOW_FORM = /^24F-2NT(?:\/A)?$/i;
 
 const isOwnershipForm = (form: string) => OWNERSHIP_FORMS.test(form.trim());
 
-/**
- * The document a row is read from. Gloom Cloud returns a Form 3, 4 or 5 as
- * its XML; a Form 144 and a 24F-2NT come as the SEC's rendered page unless
- * asked for their XML, which a separate key keeps apart from the page the
- * open filing shows. Other forms are not read for their rows.
- */
+/** The document a row is read from. */
 export function rowSummaryTarget(filing: SecFilingItem): SecFilingItem | null {
   const form = filing.form.trim();
   if (!isOwnershipForm(form) && !FUND_FLOW_FORM.test(form)) return null;

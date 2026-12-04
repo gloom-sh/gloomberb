@@ -1,13 +1,6 @@
 /**
- * A book's P&L between two closes, by position: what `portfolio show --from
- * --to` prints and the PF pane's period P&L shows. Each holding is valued at
- * the close before the window starts and at its last close in the window, as
- * RETURN measures a ticker over the same dates, so the two always agree. A
- * future's closes are its settlements, and a contract counts its size. A short
- * gains when the price falls. A holding in another currency earns its price
- * move at the end's FX rate, and the currency's own move on its start value
- * is the separate FX line, so price and currency are never mixed in one figure.
- * A price in a minor unit (pence, US cents) counts in its major currency.
+ * A book's P&L between two closes, by position: what `portfolio show --from --to` prints and the PF
+ * pane's period P&L shows.
  */
 import { sameCurrency } from "./position-metrics";
 import { heldCurrencyUnit } from "../utils/currency-units";
@@ -59,21 +52,15 @@ export interface PeriodPnlRow {
 }
 
 /**
- * One currency's part of the book over the period: its holdings' price P&L
- * (local), its move on their start value (FX), the two together, and the
- * total's share of the book. Over the holdings that have both closes, as the
- * book's total is; `unpriced` names the ones it leaves out.
+ * One currency's part of the book over the period: its holdings' price P&L (local), its move on their
+ * start value (FX), the two together, and the total's share of the book.
  */
 export interface PeriodCurrencyPnl {
   /** The major currency its holdings are priced in: GBP for a price in pence. */
   currency: string;
   /** The book's own currency, which has no FX line. */
   own: boolean;
-  /**
-   * The holdings' price P&L, in the book's currency at the end's rate. Each
-   * figure is null when every holding in the currency is left out: there is
-   * nothing to add up, which is not a P&L of 0.
-   */
+  /** The holdings' price P&L, in the book's currency at the end's rate. */
   local: number | null;
   /** The currency's move on the holdings' start value; 0 in the book's currency. */
   fx: number | null;
@@ -95,9 +82,8 @@ export interface PeriodPnl {
   total: number;
   totalContribution: number | null;
   /**
-   * What contribution divides by: the book's value at the start, as its
-   * weights are, net for a long-only book and gross (longs plus shorts at
-   * their absolute value) for one that holds a short.
+   * What contribution divides by: the book's value at the start, as its weights are, net for a long-only
+   * book and gross (longs plus shorts at their absolute value) for one that holds a short.
    */
   contributionBase: number | null;
   contributionBasis: "net" | "gross";

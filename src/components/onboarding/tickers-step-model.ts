@@ -10,9 +10,8 @@ export const MAX_TICKER_PICKS = 3;
 export const TICKER_STEP_ROWS = 6;
 
 /**
- * One name on the step: a suggestion, a saved ticker search found, or a
- * search result, which is saved through the usual search upsert once the
- * step closes.
+ * One name on the step: a suggestion, a saved ticker search found, or a search result, which is saved
+ * through the usual search upsert once the step closes.
  */
 export interface TickerPick {
   symbol: string;
@@ -46,10 +45,7 @@ const AMD = stock("AMD", "Advanced Micro Devices");
 const PLTR = stock("PLTR", "Palantir Technologies");
 const GOLD = future("GC=F", "Gold", "CMX");
 
-/**
- * What each desk's traders most often follow, in the order offered. Picks of
- * several desks take turns, so each desk is offered its first names.
- */
+/** What each desk's traders most often follow, in the order offered. */
 const DESK_SUGGESTIONS: Record<DeskKey, readonly FirstRunTickerSeed[]> = {
   equities: [NVDA, AAPL, stock("MSFT", "Microsoft Corp."), PLTR, AMD, stock("AVGO", "Broadcom Inc.")],
   options: [SPY, QQQ, TSLA, NVDA, AMD, IWM],
@@ -102,10 +98,8 @@ export function tickerSuggestions(desks: readonly string[] | undefined): FirstRu
 }
 
 /**
- * The step's rows with no search typed: the picks search found first (a
- * suggestion picked keeps its place), then the suggestions. Past the rows
- * the step has, the last suggestions not picked give way, so every pick
- * stays in view.
+ * The step's rows with no search typed: the picks search found first (a suggestion picked keeps its
+ * place), then the suggestions.
  */
 export function tickerStepRows(picks: readonly TickerPick[], suggestions: readonly FirstRunTickerSeed[]): TickerPick[] {
   const suggested = new Set(suggestions.map((seed) => seed.ticker));
@@ -126,11 +120,8 @@ export function toggleTickerPick(picks: readonly TickerPick[], pick: TickerPick)
 }
 
 /**
- * Whether this first run would show "Which tickers do you follow?", so asks
- * first_run_tickers for its arm: a first run that left "What do you hold?"
- * holding nothing on this build. A holding already names a ticker of the
- * user's and a broker brings several; Run Setup Again, an install that
- * finished setup and one that began it on an earlier build never ask.
+ * Whether this first run would show "Which tickers do you follow?", so asks first_run_tickers for its
+ * arm: a first run that left "What do you hold?" holding nothing on this build.
  */
 export function asksFirstRunTickers(progress: OnboardingProgress): boolean {
   return progress.asksTickers === true

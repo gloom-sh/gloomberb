@@ -52,11 +52,7 @@ function finite(value: number, fallback = 0): number {
   return Number.isFinite(value) ? value : fallback;
 }
 
-/**
- * Value with no optionality left: the discounted forward payoff. Covers expiry,
- * zero volatility, and a zero spot or strike, all of which make the
- * Black-Scholes ratios divide by zero.
- */
+/** Value with no optionality left: the discounted forward payoff. */
 function intrinsicValuation(
   side: OptionSide,
   spot: number,
@@ -76,9 +72,7 @@ function intrinsicValuation(
     ...ZERO_GREEKS,
     price,
     delta: inTheMoney ? (side === "call" ? Math.exp(-dividendYield * years) : -Math.exp(-dividendYield * years)) : 0,
-    // Zero volatility removes uncertainty, but discounting still changes the
-    // forward payoff as time and interest rates change. At expiry only the
-    // terminal payoff remains.
+    // Zero volatility removes uncertainty, but discounting still changes the forward payoff as time and interest rates change.
     thetaPerDay: inTheMoney && years > 0
       ? direction * (dividendYield * discountedSpot - rate * discountedStrike) / DAYS_PER_YEAR
       : 0,
@@ -135,10 +129,8 @@ export function valueOption(input: OptionPricingInput): OptionValuation {
 }
 
 /**
- * The chance the underlying closes above `strike` at expiry under the same
- * Black-Scholes-Merton model: N(d2), the risk-neutral probability a call there
- * finishes in the money. 1 or 0 when nothing is left uncertain (expiry, zero
- * volatility), by where the discounted forward sits.
+ * The chance the underlying closes above `strike` at expiry under the same Black-Scholes-Merton model:
+ * N(d2), the risk-neutral probability a call there finishes in the money. 1 or 0 when nothing is left uncertain (expiry, zero volatility), by where the discounted forward sits.
  */
 export function probabilityAbove(input: Omit<OptionPricingInput, "side">): number {
   const spot = Math.max(0, finite(input.spot));
@@ -160,9 +152,8 @@ export interface ImpliedVolatilityResult {
 }
 
 /**
- * Price rises monotonically with volatility, so bisection always converges and
- * cannot diverge the way a Newton step can near zero vega. The arbitrage bounds
- * are checked first: outside them no volatility exists at all.
+ * Price rises monotonically with volatility, so bisection always converges and cannot diverge the way
+ * a Newton step can near zero vega.
  */
 export function solveImpliedVolatility(
   input: Omit<OptionPricingInput, "volatility">,

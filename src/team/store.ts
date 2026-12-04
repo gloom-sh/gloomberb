@@ -53,12 +53,7 @@ const EMPTY: TeamStoreSnapshot = {
   collapsedTeams: new Set(),
 };
 
-/**
- * One place that knows which teams the account is in. Other plugins read it
- * through the `cloud.team` capability, the chat sidebar and status bar read it
- * directly. Refreshes on sign-in, empties on sign-out, and folds the
- * `team.notification` frames into cards the person can act on.
- */
+/** One place that knows which teams the account is in. */
 /** The slice of the API client the store uses, so tests can hand in a fake. */
 type TeamStoreClient = Pick<
   typeof apiClient,
@@ -215,19 +210,12 @@ class TeamStore {
     this.update({ toggledGroups: next });
   }
 
-  /**
-   * Starts a refresh, or joins the one in flight, and returns nothing: a
-   * failure lands in `error`.
-   */
+  /** Starts a refresh, or joins the one in flight, and returns nothing: a failure lands in `error`. */
   refresh(): void {
     this.refreshAndWait().catch(logFailure("team.store", "Refreshing teams failed"));
   }
 
-  /**
-   * The same refresh for a caller that waits on it. A second caller while one
-   * is in flight gets the same promise. It settles once the teams or the
-   * failure are in state.
-   */
+  /** The same refresh for a caller that waits on it. */
   refreshAndWait(): Promise<void> {
     if (this.refreshPromise) return this.refreshPromise;
     this.update({ loading: true, error: null });

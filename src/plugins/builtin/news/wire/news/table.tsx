@@ -143,12 +143,7 @@ const COLUMN_LABELS: Record<Exclude<NewsColumnId, "time">, string> = {
 const COLUMN_TITLES: Partial<Record<NewsColumnId, string>> = {
   sentiment: "Sentiment",
 };
-/**
- * A column's header. The times are on the reader's clock (newsTimeCell), so
- * TIME names its zone ("TIME HKT"), as the story's own header names it after
- * its time: a Hong Kong reader's "Wed 11:26" said nothing of which 11:26
- * (9 Nov 2026).
- */
+/** A column's header. */
 function columnLabel(id: NewsColumnId, timeZone?: string): string {
   if (id !== "time") return COLUMN_LABELS[id];
   return `TIME ${timeZone ? localTimeZoneShortName(Date.now(), timeZone) : newsTimeZoneLabel()}`;

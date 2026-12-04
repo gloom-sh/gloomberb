@@ -20,10 +20,7 @@ export function ticketOrderMatches(order: Pick<BrokerOrder, "accountId" | "broke
   return sameBrokerContract(held, contract);
 }
 
-/**
- * A price from the chart on the broker's tick, or the ticket's editing step, so the ticket reviews it as shown. Never
- * under one tick: a line dragged to the bottom of the chart is not a price of zero.
- */
+/** A price from the chart on the broker's tick, or the ticket's editing step, so the ticket reviews it as shown. */
 export function chartPriceOnTick(value: number, priceStep?: number, priceDecimals?: number): number {
   const step = priceStep !== undefined && Number.isFinite(priceStep) && priceStep > 0 ? priceStep : ticketEditingPriceStep(Math.max(value, 0), priceDecimals);
   const decimals = Math.min(18, step.toLocaleString("en-US", { useGrouping: false, maximumFractionDigits: 18 }).split(".")[1]?.length ?? 0);
@@ -58,13 +55,7 @@ export function orderLevelTarget(id: string, orders: readonly BrokerOrder[]): { 
   return { order, field: kind === "stop" || order.orderType === "STP" ? "stopPrice" : "limitPrice" };
 }
 
-/**
- * The ticket's draft and this account's working orders as chart levels. Levels hold no broker operation: a moved
- * draft level changes the draft, and a moved order level opens that order's change in the ticket, for its review.
- * `movable` says which working orders' lines move (the broker changes them, and the ticket is free to).
- * While an order is being changed, a dashed line shows the changed price, and its own line stays where the broker
- * holds it until the change is confirmed.
- */
+/** The ticket's draft and this account's working orders as chart levels. */
 export function ticketChartLevels({ draft, editing, orders, latestOrder, modifying, movable, avgCost, position, colors, priceStep, priceDecimals }: {
   draft?: BrokerOrderRequest; editing: boolean; orders: readonly BrokerOrder[]; latestOrder?: BrokerOrder;
   modifying?: BrokerOrder; movable?: (order: BrokerOrder) => boolean;

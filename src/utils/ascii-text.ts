@@ -1,9 +1,6 @@
 /**
- * Text for a terminal that shows only ASCII: a C locale, or a Windows console
- * on a legacy code page (437, 850, 1252), where UTF-8 bytes print as `â€”`.
- * What the CLI writes itself keeps its meaning: a dash is `-`, the `·`
- * between a source line's parts `|`, a price in euros `EUR211.25` (as one in
- * kroner is `NOK393.90`) and one in US cents `447.50c`.
+ * Text for a terminal that shows only ASCII: a C locale, or a Windows console on a legacy code page
+ * (437, 850, 1252), where UTF-8 bytes print as `â€”`.
  */
 
 /** Spelled out before single characters, so the yuan's `CN¥` is not read as the yen's `¥`. */
@@ -45,10 +42,8 @@ const NON_ASCII = /[^\x00-\x7F]/;
 const COMBINING_MARKS = /[\u0300-\u036F]/g;
 
 /**
- * `text` in ASCII: each character above with its spelling, an accented letter
- * without its accent (Société Générale is Societe Generale), a box or block
- * drawing character as `|`, `-`, `+` or `#`, and anything else as `?`.
- * Escape sequences (colour) are ASCII and pass through.
+ * `text` in ASCII: each character above with its spelling, an accented letter without its accent
+ * (Société Générale is Societe Generale), a box or block drawing character as `|`, `-`, `+` or `#`, and anything else as `?`.
  */
 export function asciiText(text: string): string {
   if (!NON_ASCII.test(text)) return text;
@@ -79,19 +74,14 @@ export function asciiText(text: string): string {
 
 type LocaleEnv = Readonly<Record<string, string | undefined>>;
 
-/**
- * The locale text is written in, by the variable POSIX reads first (LC_ALL,
- * then LC_CTYPE, then LANG; an empty one is unset), or null when none is set.
- */
+/** The locale text is written in, by the variable POSIX reads first (LC_ALL, then LC_CTYPE, then LANG. */
 function localeName(env: LocaleEnv): string | null {
   return env.LC_ALL || env.LC_CTYPE || env.LANG || null;
 }
 
 /**
- * Whether the terminal may not read UTF-8: a locale that names no UTF-8
- * (`C`, `POSIX`, `en_US.ISO-8859-1`), or a Windows shell that sets none, whose
- * console code page then decides (`consoleReadsUtf8`). A locale that is UTF-8,
- * or none set elsewhere, is taken to read it.
+ * Whether the terminal may not read UTF-8: a locale that names no UTF-8 (`C`, `POSIX`,
+ * `en_US.ISO-8859-1`), or a Windows shell that sets none, whose console code page then decides (`consoleReadsUtf8`).
  */
 export function localeMayNotReadUtf8(env: LocaleEnv = process.env, platform: string = process.platform): boolean {
   const locale = localeName(env);
@@ -99,11 +89,7 @@ export function localeMayNotReadUtf8(env: LocaleEnv = process.env, platform: str
   return platform === "win32";
 }
 
-/**
- * Where Windows keeps `chcp.com`. Windows looks a bare program name up in the
- * current folder before the system's, so a `chcp.com` left in the folder a
- * command runs in would run in its place; the full path never does.
- */
+/** Where Windows keeps `chcp.com`. */
 function windowsChcpPath(env: Readonly<Record<string, string | undefined>> = process.env): string {
   const root = [env.SystemRoot, env.SYSTEMROOT, env.windir, env.WINDIR]
     .find((dir): dir is string => !!dir && /^[A-Za-z]:[\\/]/.test(dir)) ?? "C:\\Windows";

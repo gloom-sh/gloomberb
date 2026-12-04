@@ -44,10 +44,8 @@ interface PaneLinkEntry {
 const PaneLinkMenuContext = createContext<((entry: PaneLinkEntry) => () => void) | null>(null);
 
 /**
- * Lists the links, $TICKER badges and @mentions drawn inside it in the pane
- * menu, once each and in reading order, so the keyboard can open what a
- * pointer clicks. Wrap the body of one item (a detail page, a filing, a
- * post), not a list whose every row carries links.
+ * Lists the links, $TICKER badges and @mentions drawn inside it in the pane menu, once each and in
+ * reading order, so the keyboard can open what a pointer clicks.
  */
 export function PaneLinkMenu({ children }: { children: ReactNode }) {
   const registrationId = `pane-links:${useId()}`;

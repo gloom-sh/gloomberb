@@ -6,12 +6,7 @@ import type { DailyBarListing } from "../../../time-series/daily-bar-state";
 import { ivNotCollectedText, type IvCloseBasis, type IvCoverageStatus, type IvHistoryPayload, type IvMethod, type IvPoint, type IvRiskReversalStats,
   type IvScreenRow, type IvStats, type ScreenHv } from "./client";
 
-/**
- * A history's warnings in words for the reader. A symbol demand coverage does
- * not collect (unavailable, with the server's coverage wording as its warning)
- * is said plainly, whatever an older server words it as: not collected, or no
- * longer collected when it has readings, with no time promised.
- */
+/** A history's warnings in words for the reader. */
 export function ivHistoryWarnings(payload: Pick<IvHistoryPayload, "status" | "symbol" | "warnings" | "latest" | "series">): string[] {
   return payload.status === "unavailable" && payload.warnings.length
     ? [ivNotCollectedText(payload.symbol, !!payload.latest || payload.series.length > 0)] : [...payload.warnings];
@@ -200,9 +195,8 @@ export interface IvStatRow {
   percentile: number | null;
   samples: number;
   /**
-   * The reading trails the symbol's newest session by more than `STALE_AFTER_SESSIONS`
-   * sessions: its rank and percentile are left out, since they would rank an old
-   * figure as though it were current.
+   * The reading trails the symbol's newest session by more than `STALE_AFTER_SESSIONS` sessions: its
+   * rank and percentile are left out, since they would rank an old figure as though it were current.
    */
   stale: boolean;
   /** Sessions between the reading and the symbol's newest session. */
@@ -500,11 +494,7 @@ export interface RichCheapRow {
   method: IvMethod | null;
   /** Prices a trade close was solved from, when the server says (see `IvCloseBasis`). */
   basis: IvCloseBasis | null;
-  /**
-   * The reading trails the symbol's newest session by more than `STALE_AFTER_SESSIONS`
-   * sessions. It is shown, marked stale, and left out of IV/HV, rank, percentile and
-   * Rich/Cheap, and so are its skew and IV1Y rank when they are as old.
-   */
+  /** The reading trails the symbol's newest session by more than `STALE_AFTER_SESSIONS` sessions. */
   stale: boolean;
   /** Sessions between the reading and the symbol's newest session. */
   sessionsBehind: number | null;
@@ -517,10 +507,7 @@ export interface RichCheapRow {
   termSlope: number | null;
   /** The one-year IV of the IV30's own session. */
   iv1y: number | null;
-  /**
-   * IV1Y percentile on the close IVR and IVP are ranked on. Empty when the 1Y
-   * series has no reading that session, or there is no IV1Y beside it to describe.
-   */
+  /** IV1Y percentile on the close IVR and IVP are ranked on. */
   iv1yPercentile: number | null;
   /** The 25-delta risk reversal at 30 days: call IV minus put IV, so positive means calls are richer, as OVDV signs it. */
   riskReversal: number | null;
@@ -534,10 +521,7 @@ export interface RichCheapRow {
   riskReversalSamples: number;
   riskReversalFullYear: boolean;
   riskReversalSince: string | null;
-  /**
-   * Realized volatility on the reading's own date, so the row reads as IV30 over HV;
-   * the newest HV for a stale reading or one with no HV on its date.
-   */
+  /** Realized volatility on the reading's own date, so the row reads as IV30 over HV. */
   hv: number | null;
   /** Session of the HV shown. */
   hvDate: string | null;
@@ -546,13 +530,7 @@ export interface RichCheapRow {
   verdict: RichCheap;
 }
 
-/**
- * The dates the screened rows agree on, so each is said once instead of per
- * row. The reading (IV30, term slope, IV/HV) and the rank (IVR, IVP) are one
- * ranked close where a symbol has one, so a rank is dated as its row is; an
- * unranked reading is dated alone. A group the rows disagree on gets its own
- * column.
- */
+/** The dates the screened rows agree on, so each is said once instead of per row. */
 export interface RichCheapDates {
   reading: { date: string; method: IvMethod; basis: IvCloseBasis | null } | null;
   /** The trade close every ranked row is ranked on. */
@@ -649,17 +627,7 @@ interface ScreenCoverage {
   missing: string[];
 }
 
-/**
- * What VCA says about symbols without a full history, in the report's notes
- * and the pane's notices. A queued symbol says since when and, with `retry`,
- * when to look again: ten minutes after the newest of them was queued. One
- * backfilling says how far it has got. One that finished with no options
- * history is final and leaves the screen complete; one demand coverage does
- * not collect is not final. An older server says only ready or queued, without
- * dates, so its queued symbols are counted from now as before. A symbol in
- * `explained` (a listing that stopped trading, which its row says) is not
- * listed again as having no options history.
- */
+/** What VCA says about symbols without a full history, in the report's notes and the pane's notices. */
 export function screenCoverage(
   rows: readonly RichCheapRow[],
   options: { now?: number; retry?: boolean; explained?: ReadonlySet<string> } = {},

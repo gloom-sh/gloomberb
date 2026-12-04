@@ -10,12 +10,7 @@ const SHORTCUT_ARG_KINDS: Record<Exclude<HeadlessPaneArgumentKind, "none">, Shor
   "free-text": "text",
 };
 
-/**
- * The template as the command bar reads it. A shortcut that declares no
- * argument takes the one the function declares for `fn` and `catalog`
- * (`headless.argument`), so `PF Book` opens Book in the bar as it does in
- * `gloom fn PF Book`. A shortcut that declares its own argument keeps it.
- */
+/** The template as the command bar reads it. */
 export function withFunctionShortcutArgument(
   template: PaneTemplateDef,
   pane?: Pick<PaneDef, "headless">,

@@ -1,12 +1,6 @@
 /**
- * The pane's words as a reader takes them, a line each, for a rendered-view
- * report of a pane that is not a table (`fn DES`): what one line of the pane
- * says joined as it reads, a labelled value as `Label: value`, a range as
- * `Day Range: SGD66.35 to SGD67.18`, and an icon by its label (`20m delayed`).
- * The pane's chrome is left out: its title bar and tab strip (the report
- * names the open tab), buttons, a chart's drawing (its legend stays) and the
- * footer, which the report's source line says. Self-contained so the
- * screenshot runner can evaluate it in the browser.
+ * The pane's words as a reader takes them, a line each, for a rendered-view report of a pane that is
+ * not a table (`fn DES`): what one line of the pane says joined as it reads, a labelled value as `Label: value`, a range as `Day Range: SGD66.35 to SGD67.18`, and an icon by its label (`20m delayed`).
  */
 export function readReaderLines(root: HTMLElement): string[] {
   const view = root.ownerDocument.defaultView!;

@@ -1,13 +1,7 @@
 import type { StarPromptConfig } from "../../types/config";
 import { isRecord } from "../../utils/guards";
 
-/**
- * The one-time line in the terminal's status bar asking to star the
- * repository. It waits for the third distinct day the terminal app is opened
- * on, then for a minute on screen that day, shows once, and never again:
- * opening the repository, dismissing it and its timeout all end it, and so
- * does quitting while it shows. `starPrompt.enabled: false` turns it off.
- */
+/** The one-time line in the terminal's status bar asking to star the repository. */
 
 export const STAR_PROMPT_REPO_URL = "https://github.com/gloom-sh/gloomberb";
 /** The line waits for this many distinct days of use, today included. */

@@ -10,21 +10,7 @@ import { isProviderBusy, type ProviderBusyError } from "../sources/provider-erro
 import { unknownBloombergMarket, unreadBloombergCode } from "../tickers/terminal-codes";
 import { renamedListingFor } from "../tickers/renamed-listings";
 
-/**
- * The entries of a list (`splitSymbolArgs`, or a file's lines) as the symbols
- * a command resolves. An entry with a space in it is a company's name when
- * search finds the company (`Whirlpool Corporation`, `philip morris intl`),
- * and stays whole for its listing to say what it was read as. One search
- * finds no company for is its words, each a symbol, when each is written as
- * a symbol or has a quote (`AAPL MSFT`, `brk.b bf-b`, `aapl msft` on a
- * pasted line), and otherwise stays whole, a name nothing lists: its words
- * are not taken for other companies' symbols (INTL, a fund, from a misspelt
- * `phillip morris intl`). Only those entries cost a search. One search was
- * too busy to look up is its words only when each has a quote (`GME AMC`),
- * as `readPhraseArgument` reads a quoted line, and otherwise stays whole, so
- * its lookup says so instead of resolving its words as symbols of other
- * companies.
- */
+/** The entries of a list (`splitSymbolArgs`, or a file's lines) as the symbols a command resolves. */
 export async function readNameEntries(
   entries: readonly string[],
   source: Pick<DataProvider, "search"> & Partial<Pick<DataProvider, "getQuotesBatch" | "getQuote">>,
@@ -70,12 +56,8 @@ function writtenAsSymbol(word: string): boolean {
 }
 
 /**
- * Whether the words of an entry search found no company for are symbols:
- * each written as one (2222, BRK.B) or else with a quote, the others asked in
- * one batch (`2222 amd pltr`). With `quoteEvery`, for an entry search was too
- * busy to look up, each but a listing (SAN:EPA) needs a quote, as words in
- * capitals can be a name too (BANK OF AMERICA). A batch that fails says
- * nothing, and the entry stays a name.
+ * Whether the words of an entry search found no company for are symbols: each written as one (2222,
+ * BRK.B) or else with a quote, the others asked in one batch (`2222 amd pltr`).
  */
 async function wordsAreSymbols(
   words: readonly string[],
@@ -112,17 +94,8 @@ export type PhraseReading =
   | { kind: "phrase"; phrase: string };
 
 /**
- * One quoted argument with spaces: a company's name when search finds the
- * company (`"Whirlpool Corporation"`) or it is a renamed company's former
- * name (renamed-listings.ts), else a pasted line of symbols when no
- * word is one the source says is not a ticker (`"AAPL MSFT"`), else a phrase
- * (`"10 year yield"`), which is never split into symbols such as YEAR and
- * YIELD. The words are asked in one batch beside the name search, not a
- * request each; a word written as a listing (`SAN:EPA`) is taken as one, and
- * a number (`10.5`, `5.25%`) is never asked: it makes the line a phrase.
- * When search is too busy to say whether it names a company, a line whose
- * every word has a quote is still symbols; anything else throws
- * `ProviderBusyError`, as its words may be other companies' symbols.
+ * One quoted argument with spaces: a company's name when search finds the company (`"Whirlpool
+ * Corporation"`) or it is a renamed company's former name (renamed-listings.ts), else a pasted line of symbols when no word is one the source says is not a ticker (`"AAPL MSFT"`), else a phrase (`"10 year yield"`), which is never split into symbols such as YEAR and YIELD.
  */
 export async function readPhraseArgument(
   phrase: string,

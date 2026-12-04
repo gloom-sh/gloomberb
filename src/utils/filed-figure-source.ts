@@ -4,12 +4,8 @@ import { statementPeriodMonths } from "./financial-statements";
 import { formatNumber } from "./format";
 
 /**
- * Where one figure of a statement came from, when it was read from the
- * company's own filings (or, for an Australian year, the exchange's key
- * statistics): the period, each filing it was read from with the page, and
- * for a quarter derived from two years to date both figures and the
- * subtraction. A figure from the statements source has none: it names no
- * vendor, so it says nothing here.
+ * Where one figure of a statement came from, when it was read from the company's own filings (or, for
+ * an Australian year, the exchange's key statistics): the period, each filing it was read from with the page, and for a quarter derived from two years to date both figures and the subtraction.
  */
 export interface FiledFigureSource {
   field: string;
@@ -223,12 +219,8 @@ function filedFilingText(operand: Pick<FiledOperand, "filing" | "location">, day
 }
 
 /**
- * A report's line for one filed figure: "Q3 FY26 operating cash flow
- * -4,175,873,000 CNY = 3,215,590,000 for 9 months to 2026-09-30 (quarterly
- * results published 2026-10-29, page 12: <link>) less 7,391,463,000 for 6
- * months to 2026-06-30 (interim results published 2026-08-11, page 83:
- * <link>)."; a figure read as it is, "Q1 FY26 operating cash flow ... CNY
- * for 3 months to 2026-03-31 (quarterly results ..., page 11: <link>)."
+ * A report's line for one filed figure: "Q3 FY26 operating cash flow -4,175,873,000 CNY =
+ * 3,215,590,000 for 9 months to 2026-09-30 (quarterly results published 2026-10-29, page 12: <link>) less 7,391,463,000 for 6 months to 2026-06-30 (interim results published 2026-08-11, page 83: <link>)."; a figure read as it is, "Q1 FY26 operating cash flow ...
  */
 export function filedFigureSourceText(source: FiledFigureSource, period: string, line: string, unit: string | null = null): string {
   const operand = (part: FiledOperand, withValue: boolean) => {

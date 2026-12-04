@@ -43,12 +43,7 @@ import {
   type InsiderViewMode,
 } from "./signals-model";
 
-/**
- * What INS on a ticker shows and over which window, and whose dollars its
- * Insiders view sorts by first. A pane of its own keeps them as its pane
- * state; a company opened from the ranking gets them from the ranking, which
- * starts them where the ranking was.
- */
+/** What INS on a ticker shows and over which window, and whose dollars its Insiders view sorts by first. */
 export interface InsiderViewControl {
   view: InsiderViewMode;
   setView: (view: InsiderViewMode) => void;
@@ -86,11 +81,8 @@ interface InsiderCompanyAnswer {
 }
 
 /**
- * INS on a ticker, its insiders: one row per insider over the window, in
- * the ranking's terms (their nth trade, size against usual, stake, the
- * dollars on the side their trades net to, the last day), read from the
- * server that scores the ranking, so an insider reads the same in both.
- * Enter on one shows their trades, as filed.
+ * INS on a ticker, its insiders: one row per insider over the window, in the ranking's terms (their
+ * nth trade, size against usual, stake, the dollars on the side their trades net to, the last day), read from the server that scores the ranking, so an insider reads the same in both.
  */
 export function InsiderActivityView({ symbol, control, viewBar, width, height, focused, onOpenInsider }: {
   /** The listing's symbol, as the server keys companies: BORR, BRK.B. */

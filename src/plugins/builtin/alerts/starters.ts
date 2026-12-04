@@ -36,16 +36,8 @@ interface AlertStarter {
 const PRICED_KINDS: ReadonlySet<TickerInstrumentKind> = new Set(["equity", "fund", "crypto", "currency", "index", "future"]);
 
 /**
- * The user's own names, held before watched: each by the first of their lists
- * it is on, in the order the lists are kept, and by symbol within a list, as
- * PF lists them. A portfolio imported from a manager's 13F holds the
- * manager's names, not theirs, so it comes after the watchlists. A ticker on
- * no list the config still has is followed by none.
- *
- * A watchlist of starter names only, as many as the app seeds, is the app's
- * list, not theirs, as the server and the company picker read it: it offers
- * none. On a watchlist of their own, a starter name comes after the names
- * they added to it.
+ * The user's own names, held before watched: each by the first of their lists it is on, in the order
+ * the lists are kept, and by symbol within a list, as PF lists them.
  */
 function followedTickers(
   lists: { portfolios: readonly Portfolio[]; watchlists: readonly Watchlist[] },
@@ -80,10 +72,8 @@ function followedTickers(
 }
 
 /**
- * A listing as its button says it: by its symbol on a US venue, which is the
- * US line SA reads a bare symbol as, and with its venue anywhere else (BHP:ASX
- * beside the NYSE receipt's BHP). A coin or a currency pair names itself, as
- * the alerts list writes it.
+ * A listing as its button says it: by its symbol on a US venue, which is the US line SA reads a bare
+ * symbol as, and with its venue anywhere else (BHP:ASX beside the NYSE receipt's BHP).
  */
 function shownListing(listing: string): string {
   const shown = alertListing({ symbol: listing });
@@ -100,10 +90,8 @@ function priceStarter(ticker: TickerRecord): AlertStarter | null {
 }
 
 /**
- * Add Event Alert's form for an earnings alert once results are out, as ERN
- * opens it, on a company's shares on a US exchange only: the form refuses a
- * listing abroad (BHP:ASX, SAN in Paris saved under the bare SAN) or over the
- * counter, and a fund has no earnings.
+ * Add Event Alert's form for an earnings alert once results are out, as ERN opens it, on a company's
+ * shares on a US exchange only: the form refuses a listing abroad (BHP:ASX, SAN in Paris saved under the bare SAN) or over the counter, and a fund has no earnings.
  */
 function earningsStarter(ticker: TickerRecord): AlertStarter | null {
   if (resolveTickerInstrumentKind(ticker) !== "equity") return null;

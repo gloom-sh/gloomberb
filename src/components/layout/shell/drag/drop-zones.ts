@@ -1,15 +1,7 @@
 import type { LayoutBounds } from "../../../../layout/pane-manager";
 import { pointInRect } from "./index";
 
-/**
- * Where a pane on the move can land, as targets in sight, the same on the
- * desktop, the web and in the terminal. Over any pane, in the layout or
- * floating, a small target shows on that pane: its centre stacks the moving
- * pane there as a tab, its four sides split that pane on that side. Thin
- * strips along the window's outer edges put it along that whole edge of the
- * layout. Anywhere else it floats where it is let go. Nothing waits on time:
- * the target under the pointer is what a release does.
- */
+/** Where a pane on the move can land, as targets in sight, the same on the desktop, the web and in the terminal. */
 
 export type DropZoneSide = "center" | "left" | "right" | "top" | "bottom";
 export type DropStripEdge = "left" | "right" | "top" | "bottom";
@@ -60,9 +52,8 @@ export function desktopDropZoneMetrics(cell: { width: number; height: number }):
 }
 
 /**
- * The terminal's: a square is three cells by one row (a cell is about half
- * as wide as it is tall), a cell apart across and touching up and down; a
- * strip is the outermost cell.
+ * The terminal's: a square is three cells by one row (a cell is about half as wide as it is tall), a
+ * cell apart across and touching up and down; a strip is the outermost cell.
  */
 export const TERMINAL_DROP_ZONE_METRICS: DropZoneMetrics = {
   square: { width: 3, height: 1 },
@@ -104,12 +95,7 @@ export function dropStrips(area: LayoutBounds, metrics: DropZoneMetrics): Record
 
 const NO_DROP_ZONE: DropZoneState = { host: null, side: null, edge: null };
 
-/**
- * What the pointer at (`x`, `y`), in shell cells, is over. A strip first: the
- * pointer past the window's edge (over the header or the status bar) is in
- * its strip, and in a corner the nearer edge wins. Then the first of `hosts`
- * (front to back) under the pointer, and the square of its target there.
- */
+/** What the pointer at (`x`, `y`), in shell cells, is over. */
 export function resolveDropZone({
   x,
   y,

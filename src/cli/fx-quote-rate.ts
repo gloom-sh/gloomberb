@@ -12,10 +12,7 @@ export interface FxQuoteLeg {
   invert: boolean;
 }
 
-/**
- * A pair's own listing, as markets quote it: EURJPY=X for EUR/JPY and,
- * inverted, for JPY/EUR; USDSGD=X for USD/SGD.
- */
+/** A pair's own listing, as markets quote it: EURJPY=X for EUR/JPY and, inverted, for JPY/EUR; USDSGD=X for USD/SGD. */
 export function fxPairListing(currency: string, baseCurrency: string): FxQuoteLeg {
   const [base, quote] = quotedFxPair(currency, baseCurrency, 1).pair.split("/") as [string, string];
   return { symbol: `${base}${quote}=X`, invert: base !== currency };

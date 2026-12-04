@@ -22,16 +22,7 @@ function isListingAbroad(listing: Pick<CliListing, "exchange">): boolean {
 
 const isoDate = (date: Date) => date.toISOString().slice(0, 10);
 
-/**
- * What a listing the calendar has no date for says, once, under the table:
- * "VOW3:XETRA: no next report date on record; last reported 2026-10-29
- * (quarter ended 2026-09-30). Headlines: gloom news VOW3:XETRA". A listing
- * abroad whose company's US line, under the same symbol, has a date borrows it
- * as an estimate ("BHP:ASX: no next report date on record; ADR date 2026-11-04
- * (estimate)"); a US line that is another company (SAN:EPA is Sanofi, SAN in
- * New York is Banco Santander) lends nothing. With `lookup` false (a long
- * list) nothing is read and the line is the lead alone.
- */
+/** What a listing the calendar has no date for says, once, under the table: "VOW3:XETRA: no next report date on record. */
 export async function undatedListingNote(
   listing: Pick<CliListing, "symbol" | "exchange" | "key" | "request" | "saved">,
   deps: ListingDeps,

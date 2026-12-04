@@ -28,9 +28,8 @@ const idea = (
 });
 
 /**
- * Technical ideas, read at the last completed session, then fundamental ones, read on `FA`'s bases (the trailing four
- * quarters, or the latest fiscal year when those quarters are that year) and `EE`'s consensus, then the classic
- * scores and the grades. Each keeps to companies above $2B.
+ * Technical ideas, read at the last completed session, then fundamental ones, read on `FA`'s bases
+ * (the trailing four quarters, or the latest fiscal year when those quarters are that year) and `EE`'s consensus, then the classic scores and the grades.
  */
 export const SCREEN_IDEAS: ScreenIdea[] = [
   idea("oversold-uptrend", "Oversold in an uptrend", [
@@ -51,9 +50,7 @@ export const SCREEN_IDEAS: ScreenIdea[] = [
     { field: "macdBullishCrossDays", op: "lte", value: 3 },
     { field: "priceVsSma200Percent", op: "gt", value: 0 },
   ], { field: "macdBullishCrossDays", direction: "asc" }),
-  // A free cash flow yield of 6% or more, about twice the S&P 500's; EV / EBITDA of 10x or less, under the index's
-  // long-run 12x or so; net debt within 3x EBITDA, about where investment grade ends, so a cheap price is not a
-  // stretched balance sheet. Highest yield first.
+  // A free cash flow yield of 6% or more, about twice the S&P 500's.
   idea("value", "Value", [
     { field: "fcfYieldPercent", op: "gte", value: 6 },
     { field: "evToEbitda", op: "lte", value: 10 },
@@ -67,10 +64,7 @@ export const SCREEN_IDEAS: ScreenIdea[] = [
     { field: "revenueCagr5YPercent", op: "gte", value: 5 },
     { field: "fcfYieldPercent", op: "gt", value: 0 },
   ], { field: "roicPercent", direction: "desc" }),
-  // Growth at a reasonable price: consensus EPS growth of 10% to 25% for the fiscal year in progress (Peter Lynch's
-  // range; faster rarely lasts) on a three-year record of 10% a year or more; a forward P/E of 20x or less, so the
-  // price stays within twice the growth; ROIC of 10% or more, so the growth is earned, not a recovery from a loss.
-  // Fastest growth first.
+  // Growth at a reasonable price: consensus EPS growth of 10% to 25% for the fiscal year in progress (Peter Lynch's range.
   idea("garp", "GARP", [
     { field: "forwardEpsGrowthPercent", op: "between", value: [10, 25] },
     { field: "epsCagr3YPercent", op: "gte", value: 10 },
@@ -107,9 +101,7 @@ export const SCREEN_IDEAS: ScreenIdea[] = [
     { field: "lynchUpsidePercent", op: "gte", value: 0 },
     { field: "debtToEquity", op: "lte", value: 1 },
   ], { field: "lynchUpsidePercent", direction: "desc" }),
-  // Five years or more of higher trailing dividends, a yield of 2% or more and a payout of 75% or less of earnings,
-  // room to keep raising. The stored distribution history runs about ten years, so a longer record reads as at
-  // least that. Fastest 3-year dividend growth first.
+  // Five years or more of higher trailing dividends, a yield of 2% or more and a payout of 75% or less of earnings, room to keep raising.
   idea("dividend-growers", "Dividend growers", [
     { field: "dividendGrowthYears", op: "gte", value: 5 },
     { field: "dividendYieldPercent", op: "gte", value: 2 },

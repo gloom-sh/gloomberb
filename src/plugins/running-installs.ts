@@ -1,9 +1,6 @@
 /**
- * The commands of installs nobody waits on (a launch's restore of plugins
- * that moved out of Gloom), which quitting the app stops rather than leave a
- * download running after it. Kept apart from the installer, so the app's way
- * out reaches them without loading it. A process exit stops them as well,
- * but the app cannot count on that event, so it calls this on its way out.
+ * The commands of installs nobody waits on (a launch's restore of plugins that moved out of Gloom),
+ * which quitting the app stops rather than leave a download running after it.
  */
 /** The code of an install that failed because a step ran past its time limit: the network did not answer. */
 export const INSTALL_TIMED_OUT = "install_timed_out";

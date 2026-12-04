@@ -52,11 +52,8 @@ function gridCell(cell: NewsRowCell, width: number, desktop: boolean): { text: s
 }
 
 /**
- * A ticker's latest company news, newest first, as a short section of an
- * overview: the time, the source and the headline, as the news tables show a
- * story, under a heading that names the zone of the times (`News · HKT`). A headline opens its story in the pane's News view, and in a story
- * pane where there is none. Nothing is drawn until there is a story to show:
- * not while the feed loads, nor for a company with none.
+ * A ticker's latest company news, newest first, as a short section of an overview: the time, the
+ * source and the headline, as the news tables show a story, under a heading that names the zone of the times (`News · HKT`).
  */
 function TickerNewsHeadlinesView({ ticker, width, openNewsView, children }: TickerNewsHeadlinesProps) {
   const desktop = useUiCapabilities().nativePaneChrome === true;
@@ -116,8 +113,7 @@ function TickerNewsHeadlinesView({ ticker, width, openNewsView, children }: Tick
 }
 
 /**
- * Read and written in the News plugin's own state, wherever it is drawn: the
- * stories marked read are the news tables', and a story opened here is the one
- * the pane's News view shows.
+ * Read and written in the News plugin's own state, wherever it is drawn: the stories marked read are
+ * the news tables', and a story opened here is the one the pane's News view shows.
  */
 export const TickerNewsHeadlines = withPluginStateNamespace(newsPluginMeta.id, TickerNewsHeadlinesView);

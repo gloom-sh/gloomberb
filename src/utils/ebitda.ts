@@ -24,13 +24,8 @@ interface OperatingIncome {
 }
 
 /**
- * The row's operating income: the reported line, or, where a row lacks it (an
- * energy major's quarter filed without one), derived from the lines it
- * carries: revenue less total expenses, revenue less cost of revenue and
- * operating expenses, else pretax income (or net income with its income tax
- * added back) with interest expense added back and non-operating items taken
- * out, as far as the row carries them. On Exxon Mobil's 2025 year each gives
- * the 33.94B it reported.
+ * The row's operating income: the reported line, or, where a row lacks it (an energy major's quarter
+ * filed without one), derived from the lines it carries: revenue less total expenses, revenue less cost of revenue and operating expenses, else pretax income (or net income with its income tax added back) with interest expense added back and non-operating items taken out, as far as the row carries them.
  */
 function operatingIncome(row: FinancialStatement, derive: boolean): OperatingIncome | null {
   if (finite(row.operatingIncome)) return { value: row.operatingIncome, basis: null, fields: ["operatingIncome"] };
@@ -69,9 +64,8 @@ function pretaxIncome(row: FinancialStatement): { value: number; basis: string; 
 }
 
 /**
- * Whether a company's statements carry no EBITDA that means anything: a bank's
- * or an insurer's interest and claims are its operations, so operating income
- * is not derived for it and an EV over its EBITDA reads N/M.
+ * Whether a company's statements carry no EBITDA that means anything: a bank's or an insurer's
+ * interest and claims are its operations, so operating income is not derived for it and an EV over its EBITDA reads N/M.
  */
 export function isBankOrInsurerIndustry(industry: string | null | undefined): boolean {
   return /\b(banks?|insurance|insurers?|reinsurance)\b/i.test(industry ?? "");
@@ -80,11 +74,7 @@ export function isBankOrInsurerIndustry(industry: string | null | undefined): bo
 /** What an EV/EBITDA reads for a bank or an insurer (isBankOrInsurerIndustry). */
 export const BANK_OR_INSURER_EBITDA = "not meaningful for banks and insurers";
 
-/**
- * EBITDA as the glossary defines it and sell-side comps read it: operating
- * income with D&A added back. Null when the row lacks either; a source's own
- * EBITDA line can carry non-operating income and is never used in its place.
- */
+/** EBITDA as the glossary defines it and sell-side comps read it: operating income with D&A added back. */
 function statementEbitda(row: FinancialStatement, derive: boolean): { value: number; income: OperatingIncome; amortization: { value: number; field: DepreciationField } } | null {
   const amortization = depreciation(row);
   const income = operatingIncome(row, derive);
@@ -97,9 +87,8 @@ export function ebitdaLacksDepreciation(row: FinancialStatement | null | undefin
 }
 
 /**
- * How the row's EBITDA read its operating income where the row reports none:
- * `pretax income + interest expense - non-operating items`. Null where it was
- * reported, or where the row has no EBITDA.
+ * How the row's EBITDA read its operating income where the row reports none: `pretax income + interest
+ * expense - non-operating items`.
  */
 export function ebitdaOperatingIncomeBasis(row: FinancialStatement | null | undefined): string | null {
   if (!row || !finite(row.ebitda) || finite(row.operatingIncome)) return null;
@@ -107,9 +96,8 @@ export function ebitdaOperatingIncomeBasis(row: FinancialStatement | null | unde
 }
 
 /**
- * The row with `ebitda` on that definition, dated by the later of its inputs:
- * the source's figure is dropped, and a row without D&A has none. `derive`
- * false (a bank's or an insurer's rows) reads reported operating income alone.
+ * The row with `ebitda` on that definition, dated by the later of its inputs: the source's figure is
+ * dropped, and a row without D&A has none.
  */
 export function withStatementEbitda<T extends FinancialStatement>(row: T, derive = true): T {
   const ebitda = statementEbitda(row, derive);

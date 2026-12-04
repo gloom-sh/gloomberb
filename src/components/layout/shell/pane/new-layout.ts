@@ -34,10 +34,7 @@ interface UseShellPaneLayoutMovesOptions {
   stateRef: { current: AppState };
 }
 
-/**
- * Move to New Layout and Move Back for the shell's pane menu, its shortcut
- * and the command bar. The layout work is in `layout/pane-layout-move`.
- */
+/** Move to New Layout and Move Back for the shell's pane menu, its shortcut and the command bar. */
 export function useShellPaneLayoutMoves({
   closePaneMenu,
   dispatch,

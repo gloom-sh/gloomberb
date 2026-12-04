@@ -107,20 +107,16 @@ function remoteFailure(code: string, message: string): RemoteControlResponse {
 }
 
 /**
- * Everything the desktop Bun process holds for its windows: the config and
- * services they share, the workspace that owns popped-out panes, the native
- * windows and one RPC channel per window. Request handlers read and change it
- * through this object.
+ * Everything the desktop Bun process holds for its windows: the config and services they share, the
+ * workspace that owns popped-out panes, the native windows and one RPC channel per window.
  */
 export class DesktopBackend {
   config: AppConfig | null = null;
   services: AppServices | null = null;
   workspace: DesktopWorkspace | null = null;
   /**
-   * Every window and screen goes through these: the host, which opens
-   * native windows one at a time, and the full windows' placement on the
-   * screens. `nativeWindows` is the Electrobun host under it, for the calls
-   * only this shell makes.
+   * Every window and screen goes through these: the host, which opens native windows one at a time, and
+   * the full windows' placement on the screens.
    */
   windowHost: SequentialWindowHost | null = null;
   windowController: DesktopWindowController | null = null;
@@ -175,11 +171,7 @@ export class DesktopBackend {
   private lastOtherWindowTabs = "[]";
   private quitting = false;
 
-  /**
-   * Makes the window host, opens the main window where it was left on these
-   * screens, and starts watching them. Extra windows open once the main
-   * window has its data.
-   */
+  /** Makes the window host, opens the main window where it was left on these screens, and starts watching them. */
   startWindows(): void {
     if (this.windowHost) return;
     const shell = new ElectrobunWindowHost({
@@ -210,17 +202,12 @@ export class DesktopBackend {
       if (event.type !== "visibility" || !this.rpcs.isWindowRpcReady(event.id)) return;
       this.rpcs.getWindowRpc(event.id)?.send["desktop.windowVisibility"]({ visible: event.visible });
     });
-    // A quit from outside the app (the Dock, logging out) does not come
-    // through `quit`: where the windows are is written here. Registered
-    // before the main window opens, so it runs before the shell's own
-    // handlers wait for the windows to go.
+    // A quit from outside the app (the Dock, logging out) does not come through `quit`: where the windows are is written here.
     Electrobun.events.on("before-quit", () => {
       stopInstallCommands();
       if (!this.quitting) this.windowController?.flush();
     });
-    // The launch restores plugins that moved into their own repositories in
-    // this process, after the services are up; the main window brings each
-    // in as it lands. Its init carries where the restore was then.
+    // The launch restores plugins that moved into their own repositories in this process, after the services are up.
     subscribePluginSeed(() => {
       const seed = getPluginSeedProgress();
       if (seed) this.readyMainWindowRpc()?.send["plugins.seedProgress"]({ seed });
@@ -360,10 +347,7 @@ export class DesktopBackend {
     return windowId;
   }
 
-  /**
-   * Shows a pane wherever it is: brings its window forward, on its tab, and
-   * has that window focus it. False when no window holds it.
-   */
+  /** Shows a pane wherever it is: brings its window forward, on its tab, and has that window focus it. */
   async focusPaneAnywhere(paneId: string): Promise<boolean> {
     const workspace = this.requireWorkspace();
     const config = this.config;
@@ -398,11 +382,7 @@ export class DesktopBackend {
     this.workspace?.forgetWindow(windowId);
   }
 
-  /**
-   * Closes every window but the main one, without forgetting the extra
-   * ones, which open again at the next launch or session. Where each window
-   * is, the main one included, is written first.
-   */
+  /** Closes every window but the main one, without forgetting the extra ones, which open again at the next launch or session. */
   closeAllWindows(): void {
     this.detachedWindows.closeAll();
     const controller = this.windowController;
@@ -471,9 +451,8 @@ export class DesktopBackend {
   }
 
   /**
-   * Opens services for `nextConfig` and waits for its plugins to register
-   * before the capabilities, workspace and popped-out windows are built on
-   * them. Launch and an imported config both start this way.
+   * Opens services for `nextConfig` and waits for its plugins to register before the capabilities,
+   * workspace and popped-out windows are built on them.
    */
   async startServices(nextConfig: AppConfig): Promise<{ config: AppConfig; services: AppServices }> {
     this.setConfig(nextConfig);
@@ -499,9 +478,8 @@ export class DesktopBackend {
   }
 
   /**
-   * A `gloom` command run beside the app writes the same config.json (an
-   * alert, a setting, a watchlist): the change is taken in and shown in every
-   * window, so no save of the app's copy writes over it.
+   * A `gloom` command run beside the app writes the same config.json (an alert, a setting, a watchlist):
+   * the change is taken in and shown in every window, so no save of the app's copy writes over it.
    */
   private watchConfigWrittenElsewhere(dataDir: string): void {
     this.stopWatchingConfig?.();
@@ -768,12 +746,8 @@ export class DesktopBackend {
   }
 
   /**
-   * An install from before the rename updates its bundle in place and keeps
-   * only the `gloomberb` command its installer linked, so the app adds `gloom`
-   * beside it. First, a Mac `Gloomberb.app` left beside this `Gloom.app` goes,
-   * its links moved here. That looks through PATH, which can hold a slow
-   * network folder, so it runs a while after the main window is up and never
-   * in its way.
+   * An install from before the rename updates its bundle in place and keeps only the `gloomberb` command
+   * its installer linked, so the app adds `gloom` beside it.
    */
   private scheduleCommandLinks(): void {
     if (this.commandLinksScheduled) return;

@@ -70,9 +70,7 @@ export function seedChartResolutionResult(
   // A size the source does not serve is built from its bars, as the settled chart builds it.
   const builtBarSize = isCustomChartResolution(spec.viewport.resolution)
     && resolution === chartBarSizeSource(spec.viewport.resolution, [], seedOpenMinute(spec)) ? spec.viewport.resolution : null;
-  // The seed is replaced by the settled chart moments later. Draw it with
-  // what that chart will know (units, served cadence, where its axis ends) so
-  // the swap changes no label and moves no plot.
+  // The seed is replaced by the settled chart moments later.
   const support: ChartResolutionSupport[][] = [];
   const series: ResolvedSeries[] = [];
   // A hidden series a study reads (a formula's next month) is the study's input alone, never drawn.

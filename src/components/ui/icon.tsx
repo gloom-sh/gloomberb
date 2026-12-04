@@ -53,9 +53,7 @@ export const ICON_GLYPHS: Record<IconName, string> = {
   // Live data, and nothing else: the live-streaming quick setting.
   zap: "⚡",
   sqrt: "√",
-  // A notice the pane sends you (an alert), and a reading marked over the
-  // data (the current IV on a volatility history). Text symbols, one cell
-  // wide in any terminal, unlike the bell emoji or the bullseye.
+  // A notice the pane sends you (an alert), and a reading marked over the data (the current IV on a volatility history).
   bell: "⍾",
   marker: "⌖",
   lock: "🔒",
@@ -85,10 +83,7 @@ export const ICON_GLYPHS: Record<IconName, string> = {
   "thumbs-down": "-1",
   // Ask Gloom: a four-point spark.
   ask: "✦",
-  // Who someone is in chat: a bot's square face, the Gloom mark (a core in a
-  // ring) for the team, a gem for Pro. Three shapes, so they read without
-  // colour, each one cell wide in any terminal: none is an emoji or a
-  // character East Asian terminals widen to two cells.
+  // Who someone is in chat: a bot's square face, the Gloom mark (a core in a ring) for the team, a gem for Pro.
   bot: "⍠",
   team: "◉",
   pro: "◊",
@@ -97,12 +92,7 @@ export const ICON_GLYPHS: Record<IconName, string> = {
   edit: "✎",
   // A message written to you (a DM): text presentation, one cell.
   mail: "✉",
-  // Answer a message, and add a reaction to it: the keys that do it, Enter's
-  // return symbol and the plus. Menlo, SF Mono, Cascadia and DejaVu Sans Mono
-  // each draw the return symbol themselves, at the size of the glyphs beside
-  // it; ↵ is missing from SF Mono and Cascadia and comes small from a
-  // fallback font, and a face shrinks to a dot at text size. One cell each:
-  // the hooked arrow and the outlined face are emoji-capable and take two.
+  // Answer a message, and add a reaction to it: the keys that do it, Enter's return symbol and the plus.
   reply: "⏎",
   react: "+",
 };
@@ -112,11 +102,7 @@ export interface IconProps {
   /** Pixel size on the desktop; the terminal draws one glyph. */
   size?: number;
   color?: string;
-  /**
-   * Desktop: takes its row's full height and draws in the middle of it. A
-   * box centred in a row an odd number of pixels taller lands on a whole
-   * pixel, half a pixel off; the drawing inside the box does not.
-   */
+  /** Desktop: takes its row's full height and draws in the middle of it. */
   fullHeight?: boolean;
 }
 
@@ -144,12 +130,7 @@ export interface IconButtonProps {
   label: string;
   /** Tooltip when it should say more than the name (a count, a state). */
   title?: string;
-  /**
-   * Key that triggers the same action, announced to assistive tech and named
-   * in the tooltip. Give it only while the key acts on what this button acts
-   * on: a row's action names its key on the row the keyboard is on, while its
-   * pane has the keys, and on no other row.
-   */
+  /** Key that triggers the same action, announced to assistive tech and named in the tooltip. */
   shortcut?: string;
   /** The press opens a menu or dialog. */
   hasPopup?: "menu" | "dialog";
@@ -163,37 +144,19 @@ export interface IconButtonProps {
   size?: number;
   /** Keep the press from also reaching a row or header behind the button. */
   stopPropagation?: boolean;
-  /**
-   * The pointer moved onto or off it. The terminal draws no tooltip, so a row
-   * of icons names the one under the pointer beside itself with this.
-   */
+  /** The pointer moved onto or off it. */
   onHoverChange?: (hovered: boolean) => void;
   /**
-   * Desktop: while keyboard focus is on it, show its tooltip text beside it in
-   * the tooltip surface, since a tooltip shows only under the pointer. For
-   * icons with no other visible name (a row's actions that show only when
-   * used). The label goes beside the nearest `ICON_GROUP_ATTRIBUTE` element
-   * holding the button, so it never covers the icons next to it, follows the
-   * group as its row moves, and hides while a list has the group scrolled
-   * out of view. A pointer press, which focuses the button too, shows
-   * nothing. When its pane gives up the app's focus (Tab to the next pane),
-   * the button lets go of the page's focus as well.
+   * Desktop: while keyboard focus is on it, show its tooltip text beside it in the tooltip surface,
+   * since a tooltip shows only under the pointer.
    */
   focusLabel?: boolean;
 }
 
-/**
- * Marks a row of icon buttons whose `focusLabel` goes beside the whole row,
- * not over the icons next to the focused one.
- */
+/** Marks a row of icon buttons whose `focusLabel` goes beside the whole row, not over the icons next to the focused one. */
 export const ICON_GROUP_ATTRIBUTE = "data-gloom-icon-group";
 
-/**
- * The one icon-only button: pane header actions, footer indicators, dialog
- * close, window controls. Desktop draws a hover-washed square with an SVG;
- * the terminal draws the glyph with a space either side, or between brackets
- * while `pressed`.
- */
+/** The one icon-only button: pane header actions, footer indicators, dialog close, window controls. */
 export function IconButton({
   icon,
   label: rawLabel,

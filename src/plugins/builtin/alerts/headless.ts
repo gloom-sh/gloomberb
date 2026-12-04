@@ -1,13 +1,7 @@
 import { MISSING_VALUE } from "../../../utils/format";
 import { closeBasis } from "./metric-model";
 import { moveBasisText, movePercentText } from "./move";
-/**
- * `gloom fn ALRT`: the Alerts pane's three tabs as reports. Prices lists
- * the price alerts as the pane's table does, Events the event alerts (earnings,
- * CPI, FOMC and other calendar releases with their dates, filings, news, IV levels, market moves),
- * History the alerts this device's app fired, with the ones Gloom Cloud
- * delivered to the account over the last 90 days when signed in.
- */
+/** `gloom fn ALRT`: the Alerts pane's three tabs as reports. */
 import type { HeadlessPaneColumn, HeadlessPaneContext, HeadlessPaneDefinition, HeadlessPaneRow, HeadlessRowsResult } from "../../../types/headless";
 import type { PaneLock } from "../../../types/plugin";
 import { refusedLock } from "../shared/cloud-denied";

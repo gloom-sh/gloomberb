@@ -26,12 +26,8 @@ export interface AssetDisplayContext {
   priceBasis?: PriceBasis | null;
   quantityCurrency?: string;
   /**
-   * The tick table the listing trades on, when its tick is finer than its
-   * currency's minor unit: `hkex-reduced`, the spread table Hong Kong's
-   * exchange traded products trade on (0.002 from 1 to 5, 0.005 from 5 to 10),
-   * whose prices under 10 print to three decimals (5.325, not 5.33); `hkex`,
-   * Hong Kong's stocks, whose prices under 10 trade in half cents too: one
-   * that carries a third decimal keeps it (1.835, not 1.84), any other keeps cents.
+   * The tick table the listing trades on, when its tick is finer than its currency's minor unit:
+   * `hkex-reduced`, the spread table Hong Kong's exchange traded products trade on (0.002 from 1 to 5, 0.005 from 5 to 10), whose prices under 10 print to three decimals (5.325, not 5.33); `hkex`, Hong Kong's stocks, whose prices under 10 trade in half cents too: one that carries a third decimal keeps it (1.835, not 1.84), any other keeps cents.
    */
   listingTickTable?: "hkex-reduced" | "hkex";
 }
@@ -48,14 +44,11 @@ export interface MarketFormatOptions extends AssetDisplayContext {
   /** Write the currency's code after a money price (259.36 USD) instead of its sign ($259.36): a report for a base currency other than USD. */
   currencyCode?: boolean;
   /**
-   * A futures contract's tick, the smallest move its price makes: the price
-   * prints to the tick's decimals, 0.0063535 for the yen's 0.0000005 and
-   * 1.11570 for the euro's 0.00005, never fewer.
+   * A futures contract's tick, the smallest move its price makes: the price prints to the tick's
+   * decimals, 0.0063535 for the yen's 0.0000005 and 1.11570 for the euro's 0.00005, never fewer.
    */
   tick?: number;
-  /** A price that holds still for the session, such as the previous close. With
-   * `fixedFractionDigits`, the kind's decimal ceiling is read at this price
-   * instead of at the value, so a live price keeps its decimals as it moves. */
+  /** A price that holds still for the session, such as the previous close. */
   referencePrice?: number;
 }
 
@@ -114,11 +107,8 @@ export function quoteFormatOptions(
 const NEAR_PAR_COIN_PRICE_DIGITS = 4;
 
 /**
- * The decimals a coin trading near a dollar prints to, a dollar stablecoin's
- * 0.9989 and 1.0003 and a bond token's 0.9762, whatever digits its source sent
- * (0.99886, 0.97619265): four either side of par, as CRYP prints them, so
- * `quote`, `ticker` and `G` read one price. Undefined for any other price,
- * which keeps its kind's own decimals (a sub-cent coin's eight).
+ * The decimals a coin trading near a dollar prints to, a dollar stablecoin's 0.9989 and 1.0003 and a
+ * bond token's 0.9762, whatever digits its source sent (0.99886, 0.97619265): four either side of par, as CRYP prints them, so `quote`, `ticker` and `G` read one price.
  */
 export function nearParCoinPriceDigits(
   quote: Pick<Quote, "instrumentType" | "currency" | "previousClose" | "price"> | null | undefined,

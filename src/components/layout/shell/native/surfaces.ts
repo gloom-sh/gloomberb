@@ -44,10 +44,7 @@ interface ShellNativeSurfaceSyncProps {
 const selectAll = (geometry: LiveDragGeometry) => geometry;
 const selectIdle = () => IDLE_DRAG;
 
-/**
- * Keeps the native image surfaces clear of the layout. A component of its own,
- * so following a drag redraws nothing but this.
- */
+/** Keeps the native image surfaces clear of the layout. */
 export function ShellNativeSurfaceSync({
   appHeaderHeight,
   commandBarNativeOccluder,

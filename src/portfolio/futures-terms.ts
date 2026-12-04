@@ -21,9 +21,8 @@ export interface PortfolioFuturesSources {
 }
 
 /**
- * A month of a symbol's daily bars from `provider`: asked for by resolution,
- * since a month's default history can be intraday bars, whose closes are no
- * settlements. Bars a source says are of another cadence are none at all.
+ * A month of a symbol's daily bars from `provider`: asked for by resolution, since a month's default
+ * history can be intraday bars, whose closes are no settlements.
  */
 export function dailyFuturesHistory(
   provider: Pick<DataProvider, "getPriceHistory" | "getPriceHistoryForResolutionWithMetadata">,
@@ -35,13 +34,7 @@ export function dailyFuturesHistory(
   };
 }
 
-/**
- * Each futures holding's contract size and settlement, by symbol, as `quote`
- * reads its terms. The settlement before the latest, which the day's move at
- * the close measures from, is read from the daily bars only when `settlement`
- * is asked for. A future whose terms cannot be read maps to no size and no
- * settlement; any other ticker is left out.
- */
+/** Each futures holding's contract size and settlement, by symbol, as `quote` reads its terms. */
 export async function loadPortfolioFuturesTerms(
   tickers: readonly TickerRecord[],
   { settlement = false, sources = {} }: { settlement?: boolean; sources?: PortfolioFuturesSources } = {},
@@ -60,10 +53,8 @@ export async function loadPortfolioFuturesTerms(
 }
 
 /**
- * The contract size a new futures lot is entered at, from its terms, so the
- * lot is stored with its multiplier as an option's is. Null for any other
- * holding, or a future whose terms cannot be read: the lot is then saved
- * unsized and shown as such, never valued at one unit a contract.
+ * The contract size a new futures lot is entered at, from its terms, so the lot is stored with its
+ * multiplier as an option's is.
  */
 export async function loadFuturesEntrySize(
   ticker: TickerRecord,

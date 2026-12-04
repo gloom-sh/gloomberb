@@ -18,10 +18,7 @@ interface OpeningWindow {
 }
 
 export interface SequentialWindowHostOptions {
-  /**
-   * Whether a window that has not drawn may be closed and opened once more.
-   * Not the main window: on some systems closing it ends the app.
-   */
+  /** Whether a window that has not drawn may be closed and opened once more. */
   canReopen?: (spec: OpenWindowSpec) => boolean;
   /** A window that drew nothing, even opened again; the next one opens anyway. */
   onNeverDrew?: (id: string) => void;
@@ -30,16 +27,7 @@ export interface SequentialWindowHostOptions {
   clearTimer?: (handle: unknown) => void;
 }
 
-/**
- * Opens native windows one at a time: the next once the last one's page has
- * drawn (`windowDrawn`). Asked for three new windows at once, the shell can
- * leave one blank for good; one that has not drawn in time is closed and
- * opened once more, and after that the next window opens anyway.
- *
- * A window waiting its turn already counts as open: a frame, mode, title or
- * focus asked for it is kept for when it opens. Everything else goes
- * straight to the shell, and its events come from the shell.
- */
+/** Opens native windows one at a time: the next once the last one's page has drawn (`windowDrawn`). */
 export class SequentialWindowHost implements DesktopWindowHost {
   private readonly waiting: WaitingWindow[] = [];
   private opening: OpeningWindow | null = null;

@@ -32,11 +32,7 @@ interface FloatingPaneWrapperProps extends PaneHeaderChromeProps {
   children: ReactNode;
 }
 
-/**
- * The window's sides, between its title bar and footer, which draw the top
- * and bottom of the frame. Focused or not, so what is under the window never
- * runs into it; focus draws them in the focus colour, as it does the rest.
- */
+/** The window's sides, between its title bar and footer, which draw the top and bottom of the frame. */
 function TerminalFloatingPaneBorder({ width, height, focused }: { width: number; height: number; focused: boolean }) {
   const borderWidth = Math.max(0, Math.floor(width));
   const borderHeight = Math.max(0, Math.floor(height));

@@ -20,10 +20,7 @@ import {
 } from "./controller-utils";
 import { finiteOrNull } from "../utils/guards";
 
-/**
- * Deprecated: the app no longer tracks a left or right panel. The key stays
- * with a fixed value so older clients that read it keep working.
- */
+/** Deprecated: the app no longer tracks a left or right panel. */
 const DEPRECATED_ACTIVE_PANEL = "left";
 
 interface RemoteResourceContext {

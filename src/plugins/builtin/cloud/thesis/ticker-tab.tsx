@@ -19,10 +19,7 @@ import { usePaneTickerIdentity } from "../../../../state/hooks/pane-ticker";
 import { logFailure } from "../../../../utils/log-failure";
 import { displayTickerKey } from "../../../../utils/exchanges";
 
-/**
- * The Thesis tab on a ticker: the theses that hold it, or the first question
- * when there is none. Sits next to Notes, and is where most theses start.
- */
+/** The Thesis tab on a ticker: the theses that hold it, or the first question when there is none. */
 export function ThesisTickerTab({ focused, width, height }: TickerResearchTabProps) {
   const { ticker } = usePaneTickerIdentity();
   const dialog = useDialog();

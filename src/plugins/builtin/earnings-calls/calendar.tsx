@@ -95,15 +95,7 @@ export function calendarColumns(width: number, { localClock }: { localClock: boo
   return markHiddenTableColumns(original, columns.map((column) => (column.id === "company" ? { ...column, width: companyWidth } : column)));
 }
 
-/**
- * One cell of a call in the calendar.
- *
- * A call known by its day alone has no start to show: its LOCAL and ET are
- * blank with no time missing, which the row says itself (`callTimeKnown`, on a
- * call that has its day). A row with no day at all owes both. The calendar
- * cannot tell a company that has not announced a time from a time the service
- * did not read: both arrive as a day alone, and are read as the former.
- */
+/** One cell of a call in the calendar. */
 function calendarCallCell(call: CloudEarningsCallPayload, column: CalendarColumn, now: number): DataTableCell {
   // A call already over is shown and quieter, as a row that no longer applies is.
   const over = !isUpcomingCall(call, now);

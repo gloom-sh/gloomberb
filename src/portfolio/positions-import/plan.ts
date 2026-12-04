@@ -1,14 +1,6 @@
 /**
- * What importing a broker's positions export into a manual portfolio does,
- * worked out before anything is saved, so the CLI and the app can show it
- * first: each position the file holds with the listing its symbol resolved
- * to, what is skipped and why, and in replace mode the holdings that go.
- * Applying the plan sets each position as `portfolio position set` does.
- *
- * A replace removes only holdings the file does not name. One whose symbol
- * the file lists on a row it could not import stays, and a replace is
- * refused while any of the file's stock or fund rows failed to import, since
- * the portfolio would not then hold what the file does.
+ * What importing a broker's positions export into a manual portfolio does, worked out before anything
+ * is saved, so the CLI and the app can show it first: each position the file holds with the listing its symbol resolved to, what is skipped and why, and in replace mode the holdings that go.
  */
 import type { AppConfig } from "../../types/config";
 import type { Portfolio, TickerRecord } from "../../types/ticker";
@@ -27,9 +19,8 @@ import {
 import { isUsBrokerLayout, readIsin, type FilePosition, type PositionsFile, type PositionsLayoutId, type SkipKind, type SkippedFileRow } from "./parse";
 
 /**
- * What a position answers to when a listing is named for it (`--listing
- * <key>=<listing>`), upper case, most specific first: its own key, its ISIN,
- * its symbol, its ticker.
+ * What a position answers to when a listing is named for it (`--listing <key>=<listing>`), upper case,
+ * most specific first: its own key, its ISIN, its symbol, its ticker.
  */
 function positionListingKeys(position: FilePosition): string[] {
   return [position.lookupSymbol, position.isin, position.symbol, position.ticker]
@@ -47,9 +38,8 @@ export interface ListingTargets {
   /** The listing for each position a key names alone, by the position's own key. */
   picked: Map<string, string>;
   /**
-   * Keys several positions answer to (a bare ISIN the file holds on two
-   * listings), by key: each is for the one of them still waiting for a choice
-   * once the ISINs are searched, never for one that resolved on its own.
+   * Keys several positions answer to (a bare ISIN the file holds on two listings), by key: each is for
+   * the one of them still waiting for a choice once the ISINs are searched, never for one that resolved on its own.
    */
   shared: Map<string, { listing: string; positions: FilePosition[] }>;
 }
@@ -154,16 +144,14 @@ export interface PositionsImportPlan {
 }
 
 /**
- * Rows a replace can leave behind: what the file holds that a portfolio
- * does not (cash, options, bonds, pending activity, a plan fund with no
- * ticker) and positions it holds none of.
+ * Rows a replace can leave behind: what the file holds that a portfolio does not (cash, options,
+ * bonds, pending activity, a plan fund with no ticker) and positions it holds none of.
  */
 const REPLACE_SAFE_SKIPS: ReadonlySet<SkipKind> = new Set(["cash", "pending", "option", "bond", "noTicker", "zero", "netZero"]);
 
 /**
- * The spellings a symbol could match a holding by: BRK.B, BRK/B, BRK B and
- * BRK-B are one, and a listing suffix (ASML.AS) or venue (ASML:AMS) may be
- * left off. Matching too much only keeps a holding a replace would remove.
+ * The spellings a symbol could match a holding by: BRK.B, BRK/B, BRK B and BRK-B are one, and a
+ * listing suffix (ASML.AS) or venue (ASML:AMS) may be left off.
  */
 function symbolKeys(symbol: string): string[] {
   const bare = symbol.trim().toUpperCase().split(":")[0] ?? "";

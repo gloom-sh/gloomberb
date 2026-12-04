@@ -67,10 +67,8 @@ const numberOrNull = (value: unknown) => (typeof value === "number" ? value : nu
 const unitOf = (row: HeadlessPaneRow): CdsQuoteUnit => (row.unit === "pts" ? "pts" : "bp");
 
 /**
- * A level and its moves are numbers with their unit beside them, as the
- * index board's are: bp, or `pts` for a name quoted in points upfront. Text
- * draws them as the pane does (`409bp`, `57.7 pts`, `+10.9 pts`); exports
- * write the number and name the unit.
+ * A level and its moves are numbers with their unit beside them, as the index board's are: bp, or
+ * `pts` for a name quoted in points upfront.
  */
 const quotedColumn = (key: string, header: string, move: boolean): HeadlessPaneColumn => ({
   key,
@@ -91,10 +89,8 @@ const ISSUER_COLUMNS: HeadlessPaneColumn[] = [
 ];
 
 /**
- * A listed issuer as the report keeps it: its level and moves as quoted, with
- * their unit, beside the level in bp it always has. It is dated by its 5Y
- * level's day (JPM's can be weeks before its last trade), or by its last
- * trade without one.
+ * A listed issuer as the report keeps it: its level and moves as quoted, with their unit, beside the
+ * level in bp it always has.
  */
 function issuerRow(row: CdsIssuerSummary): HeadlessPaneRow {
   const quoted = quotedLevel(row);
@@ -120,11 +116,8 @@ function issuerRow(row: CdsIssuerSummary): HeadlessPaneRow {
 const DAILY_DAYS = { defaultValue: 365, minimum: 30, maximum: 730 };
 
 /**
- * Each day's 5Y level on the contract on the run that day, newest first,
- * over the last `days`: the chart as a table, which `--csv --section daily`
- * exports. Its key is `day`, not `date`, so the history is not read as the
- * report's own observation dates. Each exported row is the name's, dated by
- * its own day, in the unit the line is quoted in (`bp`, or `pts` upfront).
+ * Each day's 5Y level on the contract on the run that day, newest first, over the last `days`: the
+ * chart as a table, which `--csv --section daily` exports.
  */
 function dailySection(history: CdsSpreadHistory, days: number, name: string): HeadlessBundleSection {
   const latest = history.points.at(-1)?.date;

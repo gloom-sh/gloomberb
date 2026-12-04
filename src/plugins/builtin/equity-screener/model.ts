@@ -38,10 +38,7 @@ import { formatPriceEarnings, NOT_MEANINGFUL } from "../../../utils/price-earnin
 import { ATTENTION_LISTED } from "../attention/listing";
 import { kpiFreeLimitNote } from "../company-kpis/model";
 
-/**
- * Column headers. Currency sits in the footer; percentage fields carry %.
- * Growth and margins come from the latest fiscal-year statement, so they say FY.
- */
+/** Column headers. */
 export const SHORT_LABELS: Record<NumericField, string> = {
   kpiArr: "ARR",
   kpiNrrPercent: "NRR%",
@@ -225,9 +222,8 @@ const gradeLetter = (value: number): string | null =>
 const compositeLabel = (score: number): string =>
   (COMPOSITE_BANDS.find((band) => score >= band.from) ?? COMPOSITE_BANDS.at(-1)!).label;
 /**
- * The number a cell's sign colour reads, or null for a field without one: a move is its own sign, and a grade the side
- * of the middle it falls on, B- and up above it and D+ and down below, Strong and Top above the composite's middle and
- * Weak and Bottom below. So every grade reads in the colours a move does, in every view that shows it.
+ * The number a cell's sign colour reads, or null for a field without one: a move is its own sign, and
+ * a grade the side of the middle it falls on, B- and up above it and D+ and down below, Strong and Top above the composite's middle and Weak and Bottom below.
  */
 export function screenSignValue(field: NumericField, value: number | null): number | null {
   if (value == null || !Number.isFinite(value)) return null;
@@ -247,11 +243,7 @@ const MEMBERSHIP = new Set<NumericField>(MEMBERSHIP_FIELDS);
 /** Shown after the screen's own criteria when the pane has room. */
 const CONTEXT_FIELDS: NumericField[] = ["marketCap", "price", "changePercent", "trailingPE", "revenueGrowthPercent", "operatingMarginPercent", "dividendYieldPercent"];
 
-/**
- * A value as a cell prints it. A price of a line quoted in a sub-unit
- * (`quotedUnitDivisor`, 100 for pence) keeps the decimals it trades in, as
- * `quote` prints it: GCP's 82.8p is 0.828, not 0.83.
- */
+/** A value as a cell prints it. */
 export function formatScreenValue(field: NumericField, value: number | null, quotedUnitDivisor?: number, currency?: string): string {
   if (value == null || !Number.isFinite(value)) return MISSING_VALUE;
   if (field === "price") return formatMarketPrice(value, { currency, quotedUnitDivisor, minimumFractionDigits: currencyPriceMinDigits(currency) });
@@ -485,9 +477,8 @@ export function screenCurrencyEmpty(
 }
 
 /**
- * A row's id as last read: the table, the order and the lookups of a long list
- * ask for it row by row on every render, and a screen's rows do not change
- * between them.
+ * A row's id as last read: the table, the order and the lookups of a long list ask for it row by row
+ * on every render, and a screen's rows do not change between them.
  */
 const rowIds = new WeakMap<object, { symbol: string; exchange: string; id: string }>();
 export const screenRowId = (row: Pick<ScreenRow, "symbol" | "exchange">) => {

@@ -78,11 +78,7 @@ function stopMouseEvent(event?: { stopPropagation?: () => void; preventDefault?:
   event?.preventDefault?.();
 }
 
-/**
- * The key the terminal draws after an icon segment while its pane is focused
- * (`⚠[!]`), since a glyph has no tooltip there. The desktop shows it in the
- * icon's tooltip instead.
- */
+/** The key the terminal draws after an icon segment while its pane is focused (`⚠[!]`), since a glyph has no tooltip there. */
 function terminalSegmentKey(segment: PaneFooterSegment, focused: boolean): string {
   return focused && segment.icon && segment.shortcut && segment.onPress && !segment.disabled
     ? `[${segment.shortcut}]`

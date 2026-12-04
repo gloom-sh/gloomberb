@@ -29,10 +29,7 @@ function cmdLabelFor(platform: ShortcutPlatform): string {
   return platform === "darwin" ? "Cmd" : "Super";
 }
 
-/**
- * Apple's symbols on a Mac, in the desktop app and in a Mac browser; spelled-out
- * keys in a terminal, which reads Control on a Mac too, and on Windows and Linux.
- */
+/** Apple's symbols on a Mac, in the desktop app and in a Mac browser. */
 export function keyNotationFor(
   mode: ShortcutDisplayMode,
   platform: ShortcutPlatform = detectShortcutPlatform(),
@@ -49,9 +46,8 @@ function hostFormatOptions(mode: ShortcutDisplayMode, platform: ShortcutPlatform
 }
 
 /**
- * Every key label the app shows goes through here or {@link formatShortcutForHost}:
- * `Ctrl+Shift+F` in a terminal and on Windows and Linux, `⇧⌘F` on a Mac.
- * `compact` is the status bar's tab form (`^2`, `^⇧F`).
+ * Every key label the app shows goes through here or {@link formatShortcutForHost}: `Ctrl+Shift+F` in
+ * a terminal and on Windows and Linux, `⇧⌘F` on a Mac.
  */
 export function formatChordForHost(
   chord: KeyChord,
@@ -63,9 +59,8 @@ export function formatChordForHost(
 }
 
 /**
- * A key written as text (`Ctrl+S`, `Shift+Enter`, `CmdOrCtrl+F`,
- * `Shift+Left/Right`) as this host shows keys: `⌃S`, `⇧↩`, `⌘F`, `⇧←/→` on a
- * Mac, as written elsewhere, with `CmdOrCtrl` resolved to Ctrl.
+ * A key written as text (`Ctrl+S`, `Shift+Enter`, `CmdOrCtrl+F`, `Shift+Left/Right`) as this host
+ * shows keys: `⌃S`, `⇧↩`, `⌘F`, `⇧←/→` on a Mac, as written elsewhere, with `CmdOrCtrl` resolved to Ctrl.
  */
 export function formatShortcutForHost(
   text: string,
@@ -75,10 +70,7 @@ export function formatShortcutForHost(
   return formatShortcutText(text, hostFormatOptions(mode, platform));
 }
 
-/**
- * Chords worth showing on this host. A terminal cannot deliver an explicit
- * Command chord, so those rows stay out of the terminal's help.
- */
+/** Chords worth showing on this host. */
 function chordsForHost(chords: readonly KeyChord[], mode: ShortcutDisplayMode): KeyChord[] {
   return chords.filter((chord) => mode !== "terminal" || !chord.cmd);
 }
@@ -94,12 +86,7 @@ export function formatActionChords(
   return chordsForHost(action.chords, mode).map((chord) => formatChordForHost(chord, mode, platform));
 }
 
-/**
- * The one chord a host advertises for an action when there is room for a single
- * label. The terminal takes the first chord it can deliver; desktop hosts prefer
- * a chord on the platform modifier, so the header says ⌘K on a Mac while the
- * terminal keeps saying Ctrl+P. Empty when the action is unbound.
- */
+/** The one chord a host advertises for an action when there is room for a single label. */
 export function advertisedChord(
   resolved: ResolvedKeybindings,
   actionId: string,
@@ -125,11 +112,7 @@ export function formatAdvertisedChord(
   return chord ? formatChordForHost(chord, mode, platform) : "";
 }
 
-/**
- * The accelerator a native menu shows for an action. Menus only take chords on
- * the platform modifier: a bare backtick as a key equivalent would swallow the
- * character everywhere.
- */
+/** The accelerator a native menu shows for an action. */
 export function menuAcceleratorFor(resolved: ResolvedKeybindings, actionId: string): string | undefined {
   const chord = resolved.actionsById.get(actionId)?.chords.find((entry) => entry.primary || entry.cmd);
   return chord ? serializeKeyChord(chord) : undefined;
@@ -142,9 +125,8 @@ export function shortActionLabel(description: string): string {
 }
 
 /**
- * Why a chord a built-in action uses (coreActionOnChord) is refused, the
- * same in the shortcuts editor and `config set keybindings`: "Ctrl+P is
- * taken: Open the command bar. Press another key."
+ * Why a chord a built-in action uses (coreActionOnChord) is refused, the same in the shortcuts editor
+ * and `config set keybindings`: "Ctrl+P is taken: Open the command bar.
  */
 export function takenChordMessage(chord: string, action: ResolvedKeybindingAction): string {
   const name = action.def ? t(action.def.description) : action.pluginShortcut?.description ?? action.id;

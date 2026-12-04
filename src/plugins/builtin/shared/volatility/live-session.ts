@@ -5,9 +5,8 @@ import { usePaneVisible } from "../../../../state/app/activity";
 import { zonedWallClockToUtcMs } from "../../../../utils/zoned-date-time";
 
 /**
- * Listed US options trade only the regular equity session: there is no
- * extended-hours options market, so a chain or surface can only move between
- * the open and the close (13:00 on published early closes).
+ * Listed US options trade only the regular equity session: there is no extended-hours options market,
+ * so a chain or surface can only move between the open and the close (13:00 on published early closes).
  */
 interface OptionsSessionState {
   open: boolean;
@@ -75,16 +74,14 @@ export function optionsClosedText(reopen: { at: string | null }): string {
 }
 
 /**
- * Cboe calculates VIX and its sibling indices from SPX options, which trade 15
- * minutes past the equity close: a day's level settles at 16:15 New York
- * (13:15 after an early close), not at the 16:00 bell.
+ * Cboe calculates VIX and its sibling indices from SPX options, which trade 15 minutes past the equity
+ * close: a day's level settles at 16:15 New York (13:15 after an early close), not at the 16:00 bell.
  */
 const INDEX_SETTLEMENT_LAG_MS = 15 * 60_000;
 
 /**
- * Whether an index level dated `date` (its New York `YYYY-MM-DD`) is that
- * session's settled close at `now`, and when it settles if not yet. A date
- * without a session (a weekend, a holiday) has nothing still trading.
+ * Whether an index level dated `date` (its New York `YYYY-MM-DD`) is that session's settled close at
+ * `now`, and when it settles if not yet.
  */
 function indexCloseSettlement(date: string, now: number): { settled: boolean; settlesAt: number | null } {
   const session = regularSession(date);
@@ -92,10 +89,7 @@ function indexCloseSettlement(date: string, now: number): { settled: boolean; se
   return Number.isFinite(settlesAt) ? { settled: now >= settlesAt, settlesAt } : { settled: true, settlesAt: null };
 }
 
-/**
- * `indexCloseSettlement` for a pane, re-read at the settlement so a label
- * turns to close without waiting on new data. No date has nothing to settle.
- */
+/** `indexCloseSettlement` for a pane, re-read at the settlement so a label turns to close without waiting on new data. */
 export function useIndexCloseSettled(date: string | null | undefined): boolean {
   const [check, setCheck] = useState(0);
   const { settled, settlesAt } = date ? indexCloseSettlement(date, Date.now()) : { settled: true, settlesAt: null };
@@ -108,11 +102,7 @@ export function useIndexCloseSettled(date: string | null | undefined): boolean {
   return settled;
 }
 
-/**
- * Whether the US options market is in its regular session. Re-evaluated at the
- * next open or close while the pane can be seen; a hidden app or a covered
- * pane keeps its last answer, which is recomputed if its boundary has passed.
- */
+/** Whether the US options market is in its regular session. */
 export function useOptionsSessionOpen(enabled = true): boolean {
   const visible = usePaneVisible();
   const [state, setState] = useState(() => usOptionsSession(Date.now()));
@@ -137,11 +127,7 @@ export function useOptionsSessionOpen(enabled = true): boolean {
 export interface LiveSessionRefresh {
   /** The refresh cycle is running, which is what "live" means. */
   live: boolean;
-  /**
-   * Why the last refresh failed, until one succeeds or the cycle stops. The
-   * data it would have replaced stays on screen, so the pane shows this where
-   * it shows its own failed refreshes.
-   */
+  /** Why the last refresh failed, until one succeeds or the cycle stops. */
   error: string | null;
 }
 
@@ -150,14 +136,8 @@ function isCancellation(error: unknown): boolean {
 }
 
 /**
- * Calls `refresh` every `intervalMs` while enabled, the pane can be seen (the
- * app is visible and the pane is not covered) and the options market is open.
- * It never fires on mount, since the caller already loads once, nor right
- * after the caller's own load (`loadedAt`); returning after a hidden or
- * covered stretch, or reaching the open, more than an interval after the last
- * data fires straight away. A refresh still in flight is never overlapped by
- * the next. A refresh that throws or rejects is reported as `error` until the
- * next one succeeds; a cancelled one (an AbortError) is no failure.
+ * Calls `refresh` every `intervalMs` while enabled, the pane can be seen (the app is visible and the
+ * pane is not covered) and the options market is open.
  */
 export function useLiveSessionRefresh(
   refresh: () => void | Promise<unknown>,
@@ -207,11 +187,7 @@ export function useLiveSessionRefresh(
   return { live: active, error: active ? error : null };
 }
 
-/**
- * The latest value, published at most once per `intervalMs`. The trailing value
- * is never dropped, and a new `resetKey` (another contract, expiry or ticker)
- * publishes immediately so a selection change never waits on the throttle.
- */
+/** The latest value, published at most once per `intervalMs`. */
 export function useThrottledValue<T>(value: T, intervalMs: number, resetKey?: unknown): T {
   const [state, setState] = useState(() => ({ value, key: resetKey }));
   const appliedAtRef = useRef(Date.now());

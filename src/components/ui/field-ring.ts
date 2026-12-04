@@ -12,23 +12,13 @@ export interface FieldRingOptions<Id extends string> {
   onActivate: (id: Id) => void;
   /** Keys reach the ring only while this is true, e.g. while the pane has focus. */
   enabled: boolean;
-  /**
-   * Shortcut scope, shared with the form's own keys. The ring runs in the
-   * "before" phase, so it sees Tab ahead of the app's pane cycling.
-   */
+  /** Shortcut scope, shared with the form's own keys. */
   scope: string;
-  /**
-   * Past either end Tab lets go, so the next Tab moves to the next pane and
-   * the form never traps the keyboard; j/k and the arrows stop there. With
-   * `wrap` both go round instead.
-   */
+  /** Past either end Tab lets go, so the next Tab moves to the next pane and the form never traps the keyboard. */
   wrap?: boolean;
   /** j/k and the arrows go round past either end even when Tab lets go. */
   wrapArrows?: boolean;
-  /**
-   * What Enter or Space does on a field that is not taking text: a button
-   * presses, a checkbox toggles. A function is read when the key arrives.
-   */
+  /** What Enter or Space does on a field that is not taking text: a button presses, a checkbox toggles. */
   actions?: Partial<Record<Id, () => void>> | ((id: Id) => (() => void) | null | undefined);
   /** Scrolls the field the keyboard moved to into view; pointer moves leave the scroll alone. */
   scrollRef?: RefObject<ScrollBoxRenderable | null>;
@@ -48,10 +38,8 @@ function step<Id>(ids: readonly Id[], current: Id | null, delta: 1 | -1, wrap: b
 }
 
 /**
- * The keyboard ring of a form: Tab and Shift+Tab, j/k and the arrows walk
- * `ids`, Enter and Space fire the active field's action, and a field the
- * keyboard reaches below the fold scrolls into view. Keys that type into a
- * text field (j, k, Space, Enter) stay with the field.
+ * The keyboard ring of a form: Tab and Shift+Tab, j/k and the arrows walk `ids`, Enter and Space fire
+ * the active field's action, and a field the keyboard reaches below the fold scrolls into view.
  */
 export function useFieldRing<Id extends string>(options: FieldRingOptions<Id>): FieldRing<Id> {
   const bindings = useKeybindings();

@@ -23,17 +23,13 @@ interface RootRowRun {
   /** Position in the list on screen; 0 for text that ran before its list rendered. */
   rank: number;
   /**
-   * Whether the row is the typed shortcut itself ("DES MSFT" resolving to its
-   * own row), rather than another row shown for it. Read only when the run is
-   * reported.
+   * Whether the row is the typed shortcut itself ("DES MSFT" resolving to its own row), rather than
+   * another row shown for it.
    */
   isShortcut: () => boolean;
 }
 
-/**
- * Runs a root row as the report sees it. `action` runs the row and may return
- * false when nothing ran after all.
- */
+/** Runs a root row as the report sees it. */
 export type RunRootRow = (run: RootRowRun, action: () => boolean | void) => void;
 
 interface PendingChoice {
@@ -41,11 +37,7 @@ interface PendingChoice {
   choice: CommandSearchChoice;
 }
 
-/**
- * What running a root row is reported as, or null for a placeholder that
- * answers nothing ("Thinking…", a failed search). `shortcut` means the typed
- * text itself ran ("DES MSFT"); other rows keep their own kind.
- */
+/** What running a root row is reported as, or null for a placeholder that answers nothing ("Thinking…", a failed search). */
 function describeRootChoice(run: RootRowRun): CommandSearchChoice | null {
   const { item, rank } = run;
   if (item.kind === "info") return null;
@@ -70,11 +62,7 @@ interface CommandSearchReportOptions {
   isAutomationQuery: (query: string) => boolean;
   /** The Usage setting, read when a report would go out and again as it is sent. */
   isEnabled: () => boolean;
-  /**
-   * The text the bar was opened with (a menu opens it on "HELP" or "TH ").
-   * When it changes while the bar is open, a menu or a key reopened it: a new
-   * visit.
-   */
+  /** The text the bar was opened with (a menu opens it on "HELP" or "TH "). */
   openingQuery: string;
   rootQueryRef: RefObject<string>;
   /** Whether a route is on screen, to notice the user backing out of one. */
@@ -84,28 +72,8 @@ interface CommandSearchReportOptions {
 }
 
 /**
- * Reports how one visit to the command bar ended, at most once: the root
- * query the user finished and the row they ran from the root list, or, when
- * the bar closes on a root query with nothing run, that they dismissed it.
- * Keystrokes are never reported, nor an empty query, nor anything typed in a
- * route (a ticker search, a picker). Forms and confirms open in the form modal
- * after the bar closes, so the row that opened one counts as run.
- *
- * The first root row that runs is held as the visit's choice until the bar
- * closes. A row that only rewrites the query ("Change Theme" writes "TH ")
- * does not count, and backing out of the route a row opened drops it, so the
- * search goes on. `finish` is the close after something ran: it sends the
- * held choice, or nothing when what ran was not a root choice (a key-bound
- * command, a route a menu opened). `dismiss` is any other close (Esc, a click
- * outside, the bar's own key; unmounting calls it too): it sends the held
- * choice as it stands, or else a dismissal of the root query, skipped while a
- * route is open or the query is still the text the bar opened with. `settle`
- * ends the visit with no report.
- *
- * Reports follow the Usage setting and leave out automation: nothing is sent
- * while remote control is running, nor for a query it typed that the user has
- * not edited. Each report goes out on a later tick, so it never holds up what
- * the user ran; signed out, the client sends nothing.
+ * Reports how one visit to the command bar ended, at most once: the root query the user finished and
+ * the row they ran from the root list, or, when the bar closes on a root query with nothing run, that they dismissed it.
  */
 export function useCommandSearchReport({
   currentRouteRef,

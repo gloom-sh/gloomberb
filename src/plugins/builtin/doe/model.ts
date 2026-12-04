@@ -55,10 +55,8 @@ export function doeSeriesOption(input: string | undefined) {
 const PHYSICAL_SECTORS: ReadonlySet<FuturesSector> = new Set(["metals", "agriculture", "livestock"]);
 
 /**
- * What the inventories board says when the futures search it opened from
- * (`fn FUT HG --tab inventories`) names no energy contract: what it covers,
- * and that the contract's stocks are not on it (a financial future has none).
- * Null for an energy search, one that names nothing, or none at all.
+ * What the inventories board says when the futures search it opened from (`fn FUT HG --tab
+ * inventories`) names no energy contract: what it covers, and that the contract's stocks are not on it (a financial future has none).
  */
 export function doeCoverageNote(query: string | null | undefined): string | null {
   const typed = query?.trim();

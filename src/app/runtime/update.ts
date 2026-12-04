@@ -32,9 +32,8 @@ const UPDATE_CHECK_INTERVAL_MS = 60 * 60_000; // hourly
 const updateLog = debugLog.createLogger("update");
 
 /**
- * The header says why an update failed in a few words and the command bar
- * shows the whole error: the log keeps what the updater actually said, with
- * the step and the reason.
+ * The header says why an update failed in a few words and the command bar shows the whole error: the
+ * log keeps what the updater actually said, with the step and the reason.
  */
 function logUpdateFailure(progress: UpdateProgress): void {
   if (progress.phase === "error") {
@@ -85,10 +84,7 @@ export function useAppUpdateRuntime({
     void performUpdate(release, (progress) => {
       logUpdateFailure(progress);
       if (progress.phase === "done") {
-        // The download had nothing to take (that build is the installed one):
-        // an answer like a check's, so it passes as a notice like one. The
-        // release goes before the progress, so the effect below never starts
-        // it again, and the hourly check does not offer it again.
+        // The download had nothing to take (that build is the installed one): an answer like a check's, so it passes as a notice like one.
         declinedTagRef.current = release.tagName;
         dispatch({ type: "SET_UPDATE_AVAILABLE", release: null });
         dispatch({ type: "SET_UPDATE_PROGRESS", progress: null });
@@ -122,10 +118,7 @@ export function useAppUpdateRuntime({
       dispatch({ type: "SET_UPDATE_NOTICE", notice: null });
     }
 
-    // The desktop host can reject (its RPC request timed out). That is a
-    // failed check like any other: the hourly one must not end as an
-    // unhandled rejection, and a manual one must clear its progress state.
-    // The timeout is still reported, as it was when it went unhandled.
+    // The desktop host can reject (its RPC request timed out).
     const channel = resolveUpdateChannel(stateRef.current.config);
     const result = await checkForUpdateDetailed(VERSION, channel).catch((error: unknown): UpdateCheckResult => {
       const message = error instanceof Error ? error.message : "";

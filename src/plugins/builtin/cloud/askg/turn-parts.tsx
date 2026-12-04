@@ -6,10 +6,8 @@ import { Box, Text, useUiCapabilities } from "../../../../ui";
 import type { ASKGTurn } from "./model";
 
 /**
- * The question as it was asked, set apart from the answer under it as a
- * quote is: a rule down its left edge in the accent and a faint band of it.
- * Gloom's answer is the plain text that follows, so who said what reads at
- * a glance, in a live conversation and in a stored one alike.
+ * The question as it was asked, set apart from the answer under it as a quote is: a rule down its left
+ * edge in the accent and a faint band of it.
  */
 export function TurnQuestion({ text, width }: { text: string; width: number }) {
   const colors = useThemeColors();
@@ -48,13 +46,7 @@ function useSecondsSince(since: number): number {
   return Math.max(0, Math.floor((now - since) / 1_000));
 }
 
-/**
- * The line under an answer still coming in: the spinner, what Gloom is doing
- * and how long it has been at it. It stays through the whole turn (a server
- * read can take twenty seconds without a row to show for it), so the
- * conversation never sits still while Gloom works, and it goes when the
- * answer is done. A call waiting on the person's approval has its own prompt.
- */
+/** The line under an answer still coming in: the spinner, what Gloom is doing and how long it has been at it. */
 export function TurnProgress({ turn }: { turn: ASKGTurn }) {
   const colors = useThemeColors();
   const seconds = useSecondsSince(turn.startedAt);

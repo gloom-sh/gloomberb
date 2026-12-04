@@ -13,9 +13,8 @@ import { Button } from "../../ui/button";
 import { PaneStatusBody } from "../../ui/status";
 
 /**
- * What the pane's ticker is, as `fn` reads it (`listingInstrument`): an index,
- * pair, future or coin by its symbol, a fund by its saved type, anything else
- * by its quote's. Null until something says.
+ * What the pane's ticker is, as `fn` reads it (`listingInstrument`): an index, pair, future or coin by
+ * its symbol, a fund by its saved type, anything else by its quote's.
  */
 function usePaneInstrument(symbol: string | null, ticker: TickerRecord | null): InstrumentOfKind | null {
   const known = symbol ? knownInstrumentOfTicker(symbol, ticker) : null;
@@ -35,10 +34,8 @@ function paneFunctionName(pane: PaneDef): string {
 }
 
 /**
- * A pane with data for some instruments only (`PaneDef.instruments`, company
- * filings and hiring) bound to a ticker it has none for, an index or an ETF,
- * says what the ticker is and offers to open it, as `fn` answers, in place of
- * its source's error or an empty capture. Any other ticker renders the pane.
+ * A pane with data for some instruments only (`PaneDef.instruments`, company filings and hiring) bound
+ * to a ticker it has none for, an index or an ETF, says what the ticker is and offers to open it, as `fn` answers, in place of its source's error or an empty capture.
  */
 export function InstrumentCoverageGate({ pane, children }: { pane: PaneDef; children: ReactNode }) {
   const { symbol, ticker } = usePaneTickerIdentity();

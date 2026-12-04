@@ -10,22 +10,9 @@ import { samePluginSeedFailure, type PluginSeedNotice } from "./seed-progress";
 
 const log = debugLog.createLogger("plugin-seed");
 
-/**
- * Plugins that used to ship inside Gloomberb and now live in their own
- * repositories.
- *
- * Extracting one must not take a working feature away from someone who upgrades.
- * On first launch after the move, each of these is installed once, then recorded
- * so it is never reinstalled — including when the user removes it deliberately.
- *
- * `codes` are the function codes it answered to while it shipped here, for a
- * profile that does not have it: `gloom fn TV` there names the install rather
- * than an unknown code, where the registry feed does not list the code.
- */
+/** Plugins that used to ship inside Gloomberb and now live in their own repositories. */
 export const EXTRACTED_PLUGINS = [
-  // TV was a module inside Macro, so a user who turned Macro off was turning
-  // it off with it. `previousOwnerIds` keeps that choice: the seeder does not
-  // restore what someone disabled.
+  // TV was a module inside Macro, so a user who turned Macro off was turning it off with it.
   { id: "tv", name: "TV", repo: "gloom-sh/gloom-tv", directory: "gloom-tv", codes: ["TV"], previousOwnerIds: ["macro", "macro-tv"] },
   { id: "substack", name: "Substack", repo: "gloom-sh/gloom-substack", directory: "gloom-substack", codes: ["SUB"] },
   { id: "ibkr", name: "Interactive Brokers", repo: "gloom-sh/gloom-ibkr", directory: "gloom-ibkr", codes: [] },
@@ -63,20 +50,16 @@ export interface SeedResult {
 }
 
 /**
- * Checks both product names, because a plugin installed before its repository
- * was renamed sits in a directory under the old one. Missing that install would
- * clone a second copy, and the loader refuses the duplicate id.
+ * Checks both product names, because a plugin installed before its repository was renamed sits in a
+ * directory under the old one.
  */
 function installedDirectory(directory: string, pluginsDir: string): string | null {
   return pluginDirectoryNames(directory).find((name) => existsSync(join(pluginsDir, name))) ?? null;
 }
 
 /**
- * The plugins left to install, each neither recorded as seeded, installed
- * already, nor switched off before the move, and the ids to record as seeded
- * without installing them. After a launch's seed, `pending` is what it could
- * not install. Reads only the config and the plugins folder, so a launch can
- * know before its first frame what it will install after.
+ * The plugins left to install, each neither recorded as seeded, installed already, nor switched off
+ * before the move, and the ids to record as seeded without installing them.
  */
 export function classifyExtractedPlugins(config: AppConfig, pluginsDir: string = getPluginsDir()): { pending: ExtractedPlugin[]; settled: string[] } {
   const alreadySeeded = new Set(config.seededPlugins ?? []);
@@ -106,16 +89,8 @@ export function classifyExtractedPlugins(config: AppConfig, pluginsDir: string =
 }
 
 /**
- * Installs any extracted plugin the user has not seen yet, one at a time, and
- * reports each as it settles (`onSettled`, with where it landed when it did).
- * `plan` is what a launch worked out before its first frame, so each plugin it
- * said it would install is reported, even one another Gloom installed since.
- *
- * Best effort by design: a failure is logged and retried on the next launch
- * rather than recorded, because the common cause is being offline at startup and
- * marking it seeded would silently drop the plugin forever. A plugin that is
- * there by the time its turn comes (a sibling's install brought it along, or
- * another Gloom running beside this one installed it) counts as installed.
+ * Installs any extracted plugin the user has not seen yet, one at a time, and reports each as it
+ * settles (`onSettled`, with where it landed when it did).
  */
 export async function seedExtractedPlugins(
   config: AppConfig,

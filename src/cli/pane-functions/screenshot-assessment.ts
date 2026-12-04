@@ -30,12 +30,7 @@ function regexLiteral(text: string): string {
   return text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
 
-/**
- * `token` as a whole: not inside a longer word or number ("8058:JPX" in
- * "18058:JPX", "1.2" in "1.25"). An edge that is itself punctuation ("$1.2B",
- * "(TTM)") needs no boundary. `notBefore` and `notAfter` list more characters
- * that may not touch it.
- */
+/** `token` as a whole: not inside a longer word or number ("8058:JPX" in "18058:JPX", "1.2" in "1.25"). */
 function showsToken(visible: string, token: string, notBefore = "", notAfter = ""): boolean {
   const before = /^[\p{L}\p{N}]/u.test(token) ? `(?<![\\p{L}\\p{N}${notBefore}]|\\p{N}[.,])` : "";
   const after = /[\p{L}\p{N}]$/u.test(token) ? `(?![\\p{L}\\p{N}${notAfter}]|[.,]\\p{N})` : "";

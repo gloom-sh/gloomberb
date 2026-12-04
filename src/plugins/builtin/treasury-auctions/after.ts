@@ -9,21 +9,8 @@ import {
 import type { TreasuryAuction } from "./types";
 
 /**
- * The after view (docs/research-data.md, Treasury auctions): how an auction
- * ranked against its tenor's own recent history, and what the matching
- * constant-maturity yield did after it.
- *
- * - Stop-out vs median, B/C, indirect and dealer share are each a percentile
- *   against the tenor's previous 24 auctions with that figure: the share of
- *   them below it, half the ones equal. A tenor is the security type and the
- *   benchmark it was sold as (the 10-year note and its 9-Year 10-Month
- *   reopenings are one; a 10-year TIPS is another). Fewer than 12 earlier
- *   auctions rank nothing. The stop-out ranks only against auctions on the
- *   same footing: the median from November 1998, the average before.
- * - The yield change is the Treasury par (CMT) yield of the auction's tenor,
- *   or the TIPS real yield for a TIPS, from the auction day's close to the
- *   close 1, 5 and 20 sessions later, in basis points. An FRN floats and has
- *   none; a day the curve has no close for has none.
+ * The after view (docs/research-data.md, Treasury auctions): how an auction ranked against its tenor's
+ * own recent history, and what the matching constant-maturity yield did after it.
  */
 
 export type AuctionView = "results" | "after";
@@ -48,9 +35,8 @@ export interface AuctionAfter {
 }
 
 /**
- * The window the after view reads first: two years more than it lists, which
- * gives most tenors their 24 before the oldest row listed. A tenor sold a few
- * times a year (the 30-year TIPS) needs more: widerAfterWindow.
+ * The window the after view reads first: two years more than it lists, which gives most tenors their
+ * 24 before the oldest row listed.
  */
 export function afterLoadWindow(window: AuctionHistoryWindow): AuctionHistoryWindow {
   if (window === AUCTION_HISTORY_ALL) return AUCTION_HISTORY_ALL;
@@ -67,12 +53,8 @@ const DAY_MS = 86_400_000;
 const MIN_GAP_MS = 400 * DAY_MS;
 
 /**
- * The next window the after view should read, or null when the one read is
- * enough: every listed tenor has its 24 auctions before the oldest one listed,
- * or began inside the window (its oldest auction read is further from the
- * window's start than its longest gap between auctions, and at least 400
- * days), or the window is already ALL. Cash management bills are one-offs and
- * never ask for more.
+ * The next window the after view should read, or null when the one read is enough: every listed tenor
+ * has its 24 auctions before the oldest one listed, or began inside the window (its oldest auction read is further from the window's start than its longest gap between auctions, and at least 400 days), or the window is already ALL.
  */
 export function widerAfterWindow(
   listed: readonly TreasuryAuction[],

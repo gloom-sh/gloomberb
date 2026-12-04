@@ -4,12 +4,7 @@ import type { TickerFinancials } from "../../../types/financials";
 import { isRoundTheClockCoin, MAJOR_COIN_NAMES, TOP_COIN_NAMES } from "../../../utils/crypto-pair";
 import { parsePublicTickerKey } from "../../../utils/exchanges";
 
-/**
- * The coin a ticker page stands for: the code its listing's pair names (BTC for
- * BTC-USD). Null for a bare ticker whose code names a listed company or fund
- * first (SOL is a stale Emeren Group), so that page keeps its equity tabs, and
- * for a pair Gloom does not read as a coin's (BTC-USDT).
- */
+/** The coin a ticker page stands for: the code its listing's pair names (BTC for BTC-USD). */
 export function coinIdentityOf(context: { ticker: TickerRecord | null; financials: TickerFinancials | null | undefined }): { code: string } | null {
   const symbol = context.ticker?.metadata.ticker;
   const exchange = context.ticker?.metadata.exchange || context.financials?.quote?.exchangeName;

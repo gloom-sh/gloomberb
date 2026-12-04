@@ -15,9 +15,8 @@ const DOLLAR_LEAD = /^(?:US)?\$\s*/i;
 const DOLLAR_TAIL = /\s*USD$/i;
 
 /**
- * A price without the dollar marks it was typed with (`$757.75`, `US$ 1,000`,
- * `757.75 USD`), and whether it had one: a dollar price is written the US way,
- * so a comma in it groups thousands.
+ * A price without the dollar marks it was typed with (`$757.75`, `US$ 1,000`, `757.75 USD`), and
+ * whether it had one: a dollar price is written the US way, so a comma in it groups thousands.
  */
 function withoutDollarMark(text: string): { text: string; dollars: boolean } {
   const trimmed = text.trim();
@@ -29,10 +28,8 @@ function withoutDollarMark(text: string): { text: string; dollars: boolean } {
 export const isDollarMark = (word: string): boolean => /^(?:US\$|\$|USD)$/i.test(word.trim());
 
 /**
- * A price as `parsePastedNumber` reads it, and `81k` is 81000: the scale
- * applies to either reading of a comma and three digits. A dollar price
- * (`$1,000`, `1,000 USD`) is written the US way, so its comma groups thousands
- * and it reads two ways no more.
+ * A price as `parsePastedNumber` reads it, and `81k` is 81000: the scale applies to either reading of
+ * a comma and three digits.
  */
 export function parseAlertPrice(text: string): PastedNumber {
   const { text: bare, dollars } = withoutDollarMark(text);
@@ -47,11 +44,8 @@ export function parseAlertPrice(text: string): PastedNumber {
 }
 
 /**
- * An alert price as every way of adding an alert reads it (`parseAlertPrice`):
- * the number, or an error that names what to type. A comma before exactly
- * three digits (`81,000`) could be thousands or a decimal comma, so it throws
- * naming both readings rather than storing either; text that is no number
- * throws with an example.
+ * An alert price as every way of adding an alert reads it (`parseAlertPrice`): the number, or an error
+ * that names what to type.
  */
 export function readAlertPrice(text: string): number {
   const price = parseAlertPrice(text);
@@ -78,9 +72,8 @@ export function hasAlertCurrency(text: string): boolean {
 }
 
 /**
- * An alert level as typed: a price (`readAlertPrice`), or one in pence
- * (`70p`), kept in pounds as a London line's quote is (0.70) and marked so
- * the line it is set on can be held to pence.
+ * An alert level as typed: a price (`readAlertPrice`), or one in pence (`70p`), kept in pounds as a
+ * London line's quote is (0.70) and marked so the line it is set on can be held to pence.
  */
 export function readAlertLevel(text: string): { price: number; pence?: true; currency?: string } {
   const typed = text.trim();

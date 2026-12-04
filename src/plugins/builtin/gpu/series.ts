@@ -6,11 +6,7 @@ import { GPU_MODELS, gpuListIndex } from "./model";
 /** What the GPU pane says when the free preview leaves history out. */
 const GPU_PRO_ONLY = "Full history is available with Pro.";
 
-/**
- * Each GPU's list index, the one the GPU pane's Equities tab reads shares
- * against. The per-provider listings stay on the board and its History tab:
- * the server lists them, and they come and go.
- */
+/** Each GPU's list index, the one the GPU pane's Equities tab reads shares against. */
 export const GPU_SERIES: readonly SeriesDefinition[] = GPU_MODELS.map((model): SeriesDefinition => ({
   id: `gpu:${model.toLowerCase().replaceAll(" ", "-")}-list-index`,
   name: `${model} rental list index`,

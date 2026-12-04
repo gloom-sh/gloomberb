@@ -67,11 +67,7 @@ function watchUserSeriesFolder(ctx: GloomPluginContext): () => void {
 
 let stopWatching: (() => void) | null = null;
 
-/**
- * CSV files in `<data dir>/series/` as catalog series, chartable against
- * anything else. Files are read where the app can reach the disk: the
- * terminal, and the desktop's Bun process, which lists them for its view.
- */
+/** CSV files in `<data dir>/series/` as catalog series, chartable against anything else. */
 export const userSeriesModule: PluginModule = {
   setup(ctx) {
     const target = getCurrentPluginTarget();

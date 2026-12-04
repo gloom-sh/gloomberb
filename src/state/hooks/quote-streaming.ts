@@ -13,12 +13,7 @@ import { instrumentIdentityKey } from "../../utils/instrument-identity";
 
 const quoteStreamLog = debugLog.createLogger("quote-stream");
 export const DEFAULT_QUOTE_POLL_INTERVAL_MS = 60_000;
-/**
- * Priority weight for targets of a pane that is covered on screen. The stream
- * stays open so the pane is current the moment it comes back, but it ranks
- * below anything the user can see and the server sends it at its off-screen
- * cadence.
- */
+/** Priority weight for targets of a pane that is covered on screen. */
 const OFFSCREEN_QUOTE_WEIGHT = 10;
 
 export interface QuoteStreamingOptions {

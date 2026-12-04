@@ -11,16 +11,7 @@ const SEARCH_CACHE_TTL_MS = 30_000;
 const SEARCH_CACHE_MAX_ENTRIES = 100;
 
 const SEARCH_PROVIDER_TIMEOUT_MS = 5_000;
-/**
- * A keystroke path cannot wait the batch budget on a broker that is failing
- * slowly. A broker whose gateway is down is the common case, and five seconds
- * of it is indistinguishable from the feature being broken. A data provider
- * keeps the batch budget: its answer is the search's, and one that takes a
- * second (a name it has not searched lately, a client far from it) given up
- * leaves the person with no rows, or with only another spelling's (HSB-C for
- * "hsbc", which it reads as a ticker and answers without HSBC's Hong Kong
- * 0005).
- */
+/** A keystroke path cannot wait the batch budget on a broker that is failing slowly. */
 const INTERACTIVE_BROKER_SEARCH_TIMEOUT_MS = 800;
 
 interface BrokerSearchCandidate {
@@ -96,9 +87,8 @@ export class ProviderRouterSearchRoutes {
   constructor(private readonly deps: ProviderRouterSearchDeps) {}
 
   /**
-   * Several searches answered by the preferred provider in a few requests,
-   * each merged as `search` merges that source's rows. Null while a broker can
-   * search: its rows join every search's answer, so those go one at a time.
+   * Several searches answered by the preferred provider in a few requests, each merged as `search`
+   * merges that source's rows.
    */
   async searchBatch(queries: string[], options?: { limit?: number; signal?: AbortSignal }): Promise<Map<string, InstrumentSearchResult[]> | null> {
     if (this.deps.getBrokerCandidates().some((candidate) => candidate.broker.searchInstruments)) return null;

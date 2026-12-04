@@ -20,9 +20,8 @@ function processCpuMs(): number | null {
 }
 
 /**
- * Windows: QueryUnbiasedInterruptTime leaves out sleep and hibernation (the
- * clock timers read keeps counting through them), and GetThreadTimes gives
- * the calling thread's kernel and user time.
+ * Windows: QueryUnbiasedInterruptTime leaves out sleep and hibernation (the clock timers read keeps
+ * counting through them), and GetThreadTimes gives the calling thread's kernel and user time.
  */
 function windowsClocks(): PlatformClocks {
   const kernel32 = dlopen("kernel32.dll", {
@@ -79,9 +78,8 @@ function platformClocks(): PlatformClocks | null {
 }
 
 /**
- * The clocks the stall monitor reads on each check, for the thread that
- * calls this: the thread's CPU time is the caller's own. A platform whose
- * clocks cannot be loaded gives the process's CPU time alone.
+ * The clocks the stall monitor reads on each check, for the thread that calls this: the thread's CPU
+ * time is the caller's own.
  */
 export function createStallClocks(): () => StallClockReading {
   const platform = platformClocks();

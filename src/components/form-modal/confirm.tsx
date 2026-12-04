@@ -16,11 +16,7 @@ import { errorMessage } from "../../utils/errors";
 /** Confirms say one or two lines; they do not need a form's width. */
 export const CONFIRM_MODAL_WIDTH = 60;
 
-/**
- * The bar's confirms named their cancel "Back", which returned to the list the
- * confirm came from. The modal opens after the bar closed, so there is nothing
- * to go back to.
- */
+/** The bar's confirms named their cancel "Back", which returned to the list the confirm came from. */
 function confirmCancelLabel(label: string | undefined): string {
   return !label || label === "Back" ? "Cancel" : label;
 }

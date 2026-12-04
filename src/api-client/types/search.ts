@@ -2,12 +2,7 @@ export type CloudSearchDocType = "transcript" | "news" | "filing";
 
 export type CloudSearchSort = "relevance" | "newest" | "oldest";
 
-/**
- * Per-chunk provenance. Which keys are present depends on `docType`: transcripts
- * carry speaker attribution, news carries the wire source, filings carry the
- * form and section. Kept as one optional-key record so an unknown docType from a
- * newer server still renders instead of failing to parse.
- */
+/** Per-chunk provenance. */
 export interface CloudSearchChunkMetadata {
   speaker?: string;
   role?: string;
@@ -38,10 +33,7 @@ export interface CloudSearchHit {
   snippet: string;
   score: number;
   metadata: CloudSearchChunkMetadata;
-  /**
-   * Chunks of this document that matched. Only sent for a distinct search,
-   * where the row stands for the document rather than for one chunk.
-   */
+  /** Chunks of this document that matched. */
   matchCount?: number;
 }
 

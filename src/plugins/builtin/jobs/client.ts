@@ -13,11 +13,7 @@ export type JobsCloudClient = Pick<
   "getCloudJobs" | "getCloudJobsPostings" | "getCloudJobsMovers"
 >;
 
-/**
- * What the pane and the research tab see for one company. `uncovered` is the
- * server's 404: it looked and found no supported careers system. `pending`
- * means it is looking now, so the caller should poll.
- */
+/** What the pane and the research tab see for one company. */
 export type JobsCompanyState =
   | { kind: "ready"; summary: CloudJobsSummaryPayload }
   | { kind: "pending"; ticker: string; message: string }

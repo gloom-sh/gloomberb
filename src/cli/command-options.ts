@@ -6,15 +6,11 @@ import { spreadsheetOptionHint } from "./spreadsheet-hint";
 
 /** A built-in command, which may say more about an option it does not take than the list of those it does. */
 export interface BuiltinCliCommandDef extends CliCommandDef {
-  /**
-   * A sentence for an unknown option people reach for, such as `--from` on
-   * `history`; null for the rest. `args` are the command's, to name what it was given.
-   */
+  /** A sentence for an unknown option people reach for, such as `--from` on `history`; null for the rest. */
   unknownOptionHint?(flag: string, args: readonly string[]): string | null;
   /**
-   * Whether the argument at `index` of the command's positional arguments
-   * (options and their values left out) is taken exactly as typed: a path, a
-   * note's text, JSON. Every other argument is folded (`foldCommandArgs`).
+   * Whether the argument at `index` of the command's positional arguments (options and their values left
+   * out) is taken exactly as typed: a path, a note's text, JSON.
    */
   keepsArgAsTyped?(positionals: readonly string[], index: number): boolean;
 }
@@ -35,9 +31,8 @@ const PATH_OPTIONS = new Set(["--file", "--output", "--out"]);
 const OPTION_TOKEN = /^--[a-z]/i;
 
 /**
- * The options a command's help declares, from each spelling such as
- * `--range <range>` (takes a value) or `--all` (a switch). Null when it takes
- * any option: `--<option> <value>` on `fn` and `shot`.
+ * The options a command's help declares, from each spelling such as `--range <range>` (takes a value)
+ * or `--all` (a switch).
  */
 function declaredOptions(command: CliCommandDef): Map<string, DeclaredOption> | null {
   const declared = new Map<string, DeclaredOption>();

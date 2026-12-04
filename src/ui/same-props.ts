@@ -1,9 +1,8 @@
 import { isValidElement } from "react";
 
 /**
- * Memoized components that render from their props and context alone, such
- * as the kit's Box and Text: two elements of one with equal props render the
- * same thing.
+ * Memoized components that render from their props and context alone, such as the kit's Box and Text:
+ * two elements of one with equal props render the same thing.
  */
 const pureTypes = new WeakSet<object>();
 
@@ -37,10 +36,8 @@ function sameValue(left: unknown, right: unknown, depth: number): boolean {
 }
 
 /**
- * The memo test for a pure component: props are the same when each is equal,
- * where elements of pure components (a Box of Texts) compare by their props
- * instead of by identity, as a parent builds them afresh on each render.
- * Functions and other objects still compare by identity.
+ * The memo test for a pure component: props are the same when each is equal, where elements of pure
+ * components (a Box of Texts) compare by their props instead of by identity, as a parent builds them afresh on each render.
  */
 export function samePureProps<P extends object>(left: Readonly<P>, right: Readonly<P>): boolean {
   return sameProps(left as Record<string, unknown>, right as Record<string, unknown>, 0);

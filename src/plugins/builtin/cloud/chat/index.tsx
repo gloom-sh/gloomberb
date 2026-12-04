@@ -28,10 +28,7 @@ import { watchUnreadBadge } from "./unread-badge";
 import { getAppBadgeHost } from "../../../../notifications/app-badge";
 import { getNotificationLog, subscribeNotificationLog } from "../../../../notifications/notification-log";
 
-/**
- * `CHAT general` or `CHAT #help` by id; failing that, `CHAT gen` or `CHAT alice`
- * opens the conversation the command bar lists first for that text.
- */
+/** `CHAT general` or `CHAT #help` by id. */
 async function resolveTypedChannelId(rawArg: string): Promise<string> {
   try {
     return await chatController.resolveRequiredChannelId(normalizeShortcutChannelId(rawArg));

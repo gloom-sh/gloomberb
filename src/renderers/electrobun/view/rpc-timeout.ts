@@ -45,20 +45,8 @@ async function awakeTimeBound(startedAt: number, timedOutAt: number, before: Ret
 }
 
 /**
- * Runs one `backend.request` and, when Electrobun's request timer gives up on
- * it, rethrows the timeout with the request named in its `report`. Every other
- * failure passes through untouched. A pane shows only the plain message.
- *
- * The library's error is the same for every method, so crash reports could not
- * tell a stalled update check from a stalled fetch. The name is the method,
- * plus the capability operation for `capability.invoke`. An HTTP request to
- * the Gloom API adds its host and first path segment; any other URL can come
- * from the user's config (a broker gateway, a feed, a plugin endpoint) and is
- * only called external. Never the payload, rest of the path, query or headers.
- * Elapsed time is rounded to 10 s because crash reports are deduplicated per
- * session on the reported message. The error keeps its `Error` type, and
- * carries awake-time evidence, when the host can supply it, so sleep can be
- * told from a request that really stalled.
+ * Runs one `backend.request` and, when Electrobun's request timer gives up on it, rethrows the timeout
+ * with the request named in its `report`.
  */
 export async function nameRpcTimeout<T>(
   method: DesktopBackendRequestMethod,

@@ -43,17 +43,14 @@ export const FX_DISAGREES = "Foreign holdings: daily FX closes disagree with the
 const LOCAL_GAP = "Foreign holdings: local daily history has a gap longer than a market holiday";
 
 /**
- * Most FX trading days in a row (weekdays) a pair may go without a daily
- * close and still be bridged with the last close before them: Good Friday and
- * Easter Monday, 25 December, 1 January, which the daily source skips while
- * US sessions continue. A longer run is missing data and rejects the series.
+ * Most FX trading days in a row (weekdays) a pair may go without a daily close and still be bridged
+ * with the last close before them: Good Friday and Easter Monday, 25 December, 1 January, which the daily source skips while US sessions continue.
  */
 const MAX_BRIDGED_FX_DAYS = 3;
 
 /**
- * Longest run of calendar days a listing may go without a close while US
- * sessions continue (Golden Week, Lunar New Year, national holidays). A longer
- * silence is missing data, not a holiday, and is never carried across.
+ * Longest run of calendar days a listing may go without a close while US sessions continue (Golden
+ * Week, Lunar New Year, national holidays).
  */
 const MAX_LOCAL_CLOSED_DAYS = 10;
 /** The calendar the basket, SPY and the factor proxies share. */

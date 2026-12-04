@@ -16,11 +16,7 @@ import { abortable, abortError } from "../../../utils/async-deadline";
 import { errorMessage } from "../../../utils/errors";
 import { savedCopyAt } from "../../../data/saved-copies";
 
-/**
- * Source reads in flight at once: the board's 23 closes and series in three
- * rounds, not six. Each round is a request's wait, which a shot of the board
- * and `fn VIX` sit through in turn.
- */
+/** Source reads in flight at once: the board's 23 closes and series in three rounds, not six. */
 const VOLATILITY_LOAD_CONCURRENCY = 8;
 const VOLATILITY_HISTORY_LIMIT = 400;
 export interface VolatilityLoadResult {
@@ -68,10 +64,7 @@ export function createVolatilityDependencies(
   };
 }
 let standaloneDependencies: VolatilityLoaderDependencies | null = null;
-/**
- * The app's shared coordinator where one runs; a report outside the app
- * (`fn G`) reads the same Cloud histories through a coordinator of its own.
- */
+/** The app's shared coordinator where one runs. */
 function termDependencies(): VolatilityLoaderDependencies {
   return getSharedMarketDataCoordinator() ? createVolatilityDependencies()
     : standaloneDependencies ??= createVolatilityDependencies(createGloomberbCloudProvider());
@@ -81,14 +74,8 @@ function termDependencies(): VolatilityLoaderDependencies {
 const legError = (legs: ReadonlyArray<{ error?: string | null } | undefined>) => legs.map((leg) => leg?.error).find(Boolean) ?? null;
 
 /**
- * The 3M/30D ratio's history as the board builds it: the board's own VIX and
- * VIX 3M daily closes (one year, the same request and cache), FRED's
- * republished closes from `start` on the dates those lack. When Cboe's closes
- * fail FRED stands in, a day behind, and the warning says so. A ratio read
- * from closes a failed refresh left in place carries when they were saved
- * (`savedAt`), which the chart dates as every pane does; other cached closes
- * name whose. With neither publisher's pair it rejects with both reasons
- * rather than return an empty history.
+ * The 3M/30D ratio's history as the board builds it: the board's own VIX and VIX 3M daily closes (one
+ * year, the same request and cache), FRED's republished closes from `start` on the dates those lack.
  */
 export async function loadVolatilityTermHistory(
   { start, signal }: { start?: Date; signal?: AbortSignal } = {},

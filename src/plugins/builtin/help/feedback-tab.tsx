@@ -47,12 +47,7 @@ function ReportRow({ report, width }: { report: FeedbackReportSummary; width: nu
   );
 }
 
-/**
- * Help's Feedback tab: the reports already sent, with their status and the
- * team's latest reply. Replies also arrive by email; this is where they can
- * be checked without leaving the terminal. Sending, the debug log and GitHub
- * issues are the tab's footer hints.
- */
+/** Help's Feedback tab: the reports already sent, with their status and the team's latest reply. */
 export function FeedbackTab({ width }: { width: number }) {
   const signedIn = useSignedIn();
   const [state, setState] = useState<ReportsState>({ status: "loading" });

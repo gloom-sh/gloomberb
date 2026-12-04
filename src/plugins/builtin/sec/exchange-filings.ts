@@ -63,10 +63,8 @@ export function localFilingListing(symbol: string, exchange?: string) {
 }
 
 /**
- * Whether DES has an All Filings view of the ticker: a US equity (a REIT
- * too), an equity listed abroad, looked up by its company, which files with
- * the SEC (SAN:EPA's 6-Ks, as `filings SAN:EPA` lists them) or files nothing
- * (`noSecReportsNotice`), and any listing whose exchange filings Gloom reads.
+ * Whether DES has an All Filings view of the ticker: a US equity (a REIT too), an equity listed
+ * abroad, looked up by its company, which files with the SEC (SAN:EPA's 6-Ks, as `filings SAN:EPA` lists them) or files nothing (`noSecReportsNotice`), and any listing whose exchange filings Gloom reads.
  */
 export function showsAllFilings(ticker: TickerRecord | null | undefined): boolean {
   return mayBeSecEquityListing(ticker) || Boolean(ticker && localFilingListing(ticker.metadata.ticker, ticker.metadata.exchange));

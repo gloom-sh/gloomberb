@@ -37,11 +37,7 @@ export interface KnownResearchTab {
 
 let discoveredResearchTabs: readonly KnownResearchTab[] = [];
 
-/**
- * The research tabs a command's plugins registered as it read its catalog
- * (`createPaneCatalog`), where no registry runs. `fn DES --tab` is checked
- * against them before any pane opens.
- */
+/** The research tabs a command's plugins registered as it read its catalog (`createPaneCatalog`), where no registry runs. */
 export function setDiscoveredResearchTabs(tabs: readonly KnownResearchTab[]): void {
   discoveredResearchTabs = tabs;
 }

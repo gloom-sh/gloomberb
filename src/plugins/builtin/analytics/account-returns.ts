@@ -12,13 +12,7 @@ const TRADING_DAYS = 252;
 /** Weekends and holidays stretch a daily series to three or four calendar days at most. */
 const MAX_DAILY_GAP_DAYS = 4;
 
-/**
- * The account's own daily returns, from the broker's time-weighted history.
- * Unlike the basket of current holdings, these include financing, FX, options,
- * shorts, fees and the trades actually made, so leveraged and foreign accounts
- * are measured as they are. A money-weighted series mixes in deposit timing and
- * is not used.
- */
+/** The account's own daily returns, from the broker's time-weighted history. */
 export function accountDailyReturns(performance: BrokerPortfolioPerformance | null): DatedReturn[] | null {
   if (!performance || performance.measure === "MWR") return null;
   const points = [...performance.points]

@@ -1,16 +1,14 @@
 /**
- * Reading back a number a table or report drew ("+1.25%", "1.20B", "$1,234.50"),
- * so a CSV export can write the number a spreadsheet uses and name the unit
- * in its header instead of in every cell.
+ * Reading back a number a table or report drew ("+1.25%", "1.20B", "$1,234.50"), so a CSV export can
+ * write the number a spreadsheet uses and name the unit in its header instead of in every cell.
  */
 
 /** What a cell draws for a missing value: a dash, a run of dashes, or the loading ellipsis. */
 export const DISPLAY_PLACEHOLDER = /^(?:[-\u2013\u2014]{1,3}|\u2026|\.\.\.)$/;
 
 /**
- * A number as a table draws it: sign, currency symbol, thousands commas,
- * decimals, a compact scale (12.3k, 1.20B) and a unit (%, x, bp, USD, or c
- * for the cents grain futures quote in).
+ * A number as a table draws it: sign, currency symbol, thousands commas, decimals, a compact scale
+ * (12.3k, 1.20B) and a unit (%, x, bp, USD, or c for the cents grain futures quote in).
  */
 const DISPLAY_NUMBER = /^([+-]?)([A-Z]{0,3}[$\u20ac\u00a3\u00a5\u20b9\u20a9\u20bd\u20ba\u20aa\u20ab\u0e3f])?(?=\.?\d)(\d{1,3}(?:,\d{3})+|\d*)(?:\.(\d+))?([kKMBT])?(%|x|c|\u00a2| ?bps?| [A-Z]{3})?$/;
 

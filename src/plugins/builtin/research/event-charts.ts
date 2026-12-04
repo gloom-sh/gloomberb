@@ -32,11 +32,8 @@ export interface EarningsQuarter {
   epsCurrency?: string;
   revenueCurrency?: string;
   /**
-   * What the row says that its figures do not (earningsQuarters): a reported
-   * one's basis where it is not the table's (quartersEpsBasis), a provisional
-   * figure, no consensus on record, a period end standing for its report; one
-   * to come, its date's status, time and analysts. The beat in EPS is the
-   * quarter's detail's, beside its estimate and actual.
+   * What the row says that its figures do not (earningsQuarters): a reported one's basis where it is not
+   * the table's (quartersEpsBasis), a provisional figure, no consensus on record, a period end standing for its report; one to come, its date's status, time and analysts.
    */
   detail: string;
   /** The reported figure's basis, or an estimate's where Gloom Cloud labels it. */
@@ -47,9 +44,8 @@ export interface EarningsQuarter {
 const basisText = (basis: EpsBasisName) => basis === "unknown" ? "basis unknown" : epsBasisShort(basis === "GAAP" ? "gaap" : "adjusted");
 
 /**
- * The basis the reported quarters' EPS are on, which the EPS column's heading
- * names once (`ADJ EPS`): the one most of them share, null when none is known
- * or two tie. A quarter on another says its own in DETAIL.
+ * The basis the reported quarters' EPS are on, which the EPS column's heading names once (`ADJ EPS`):
+ * the one most of them share, null when none is known or two tie.
  */
 export function quartersEpsBasis(quarters: readonly Pick<EarningsQuarter, "upcoming" | "basis">[]): Exclude<EpsBasisName, "unknown"> | null {
   const counts = new Map<EpsBasisName, number>();
@@ -93,9 +89,8 @@ function axisLabel(period: string, date: string): string {
 const REPORT_LAG_MS = 100 * 86_400_000;
 
 /**
- * A reported fiscal period end that no report covers: a quarter the feed knows
- * only by its end, which is then its only row. One a reported announcement
- * covers (in its quarter, or within REPORT_LAG_MS after it) is that report's.
+ * A reported fiscal period end that no report covers: a quarter the feed knows only by its end, which
+ * is then its only row.
  */
 function uncoveredPeriodEnd(row: EventRow, announced: readonly EventRow[]): boolean {
   const end = Date.parse(row.providerPeriodDate ?? row.date);
@@ -104,11 +99,8 @@ function uncoveredPeriodEnd(row: EventRow, announced: readonly EventRow[]): bool
 }
 
 /**
- * The quarters the Earnings view charts and lists, newest first: the next
- * report with the consensus for the quarter it covers (or, undated, the next
- * quarter analysts estimate), then up to EARNINGS_QUARTERS reported ones with
- * their actual against the estimate. A fiscal period end is no report of its
- * own, unless it is all the feed has of that quarter.
+ * The quarters the Earnings view charts and lists, newest first: the next report with the consensus
+ * for the quarter it covers (or, undated, the next quarter analysts estimate), then up to EARNINGS_QUARTERS reported ones with their actual against the estimate.
  */
 export function earningsQuarters(rows: readonly EventRow[], today: string): EarningsQuarter[] {
   const out = rows.filter((row) => row.status === "Earnings" && row.earningsState === "reported");

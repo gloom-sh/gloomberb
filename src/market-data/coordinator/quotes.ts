@@ -28,11 +28,7 @@ export interface QuoteSubscriptionRequest {
   priority?: QuoteSubscriptionPriority;
 }
 
-/**
- * Remains callable for compatibility with the original disposer API. Updating
- * the handle lets long-lived consumers change priorities without unregistering
- * their whole target set first.
- */
+/** Remains callable for compatibility with the original disposer API. */
 export interface QuoteSubscriptionHandle {
   (): void;
   update(targets: QuoteSubscriptionRequest[]): void;
@@ -58,13 +54,7 @@ const BACKGROUND_QUOTE_APPLY_INTERVAL_MS = 1_000;
 /** How long past its interval an off-screen key waits for a frame that carries visible quotes. */
 const BACKGROUND_QUOTE_RIDE_MS = 250;
 
-/**
- * Visible and selected keys apply every data frame; every other key waits for
- * the background interval. This is the server's rule too: the socket sends
- * the hints as given, and the server paces a target not marked visible or
- * selected at about 1 Hz, so a consumer that gives no hint is paced on both
- * ends rather than polled every frame for ticks that never come.
- */
+/** Visible and selected keys apply every data frame; every other key waits for the background interval. */
 function isForegroundQuoteTarget(target: Pick<QuoteSubscriptionTarget, "visible" | "selected">): boolean {
   return target.selected === true || target.visible === true;
 }

@@ -17,10 +17,8 @@ import { RemoteOperationError } from "./controller-utils";
 import { isProviderBusy, SEARCH_BUSY_CODE, SEARCH_BUSY_MESSAGE } from "../sources/provider-errors";
 
 /**
- * `watchlist.add` and `watchlist.remove`: one ticker on one of the person's
- * own watchlists, through the same membership change the AW and RW commands
- * make. A plan resolves the list and the listing without writing anything,
- * so a caller can show it, ask, and then apply exactly that plan.
+ * `watchlist.add` and `watchlist.remove`: one ticker on one of the person's own watchlists, through
+ * the same membership change the AW and RW commands make.
  */
 
 export type WatchlistAction = "add" | "remove";
@@ -84,11 +82,8 @@ function listNames(watchlists: readonly Watchlist[]): string {
 }
 
 /**
- * The personal watchlist a call names by id or name, or else the default
- * one: the first personal watchlist, which a new profile calls Watchlist and
- * onboarding fills. The confirmation names it, so a wrong guess is declined.
- * Team watchlists are shared with everyone on the team and portfolios are
- * not watchlists, so both are refused, as the list's own remove key does.
+ * The personal watchlist a call names by id or name, or else the default one: the first personal
+ * watchlist, which a new profile calls Watchlist and onboarding fills.
  */
 function resolveWatchlistTarget(config: AppConfig, requested: string | undefined): Watchlist {
   const personal = personalWatchlists(config);

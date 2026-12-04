@@ -1,19 +1,4 @@
-/**
- * Server half of the plugin HTTP transport for the hosted web app.
- *
- * The terminal reaches third-party APIs directly, and the desktop forwards
- * them to its Bun process (`http.fetch`). The web build has neither: it runs
- * on a real origin, so a plugin's request is subject to CORS, and it cannot
- * set `Cookie` because browsers own that header. This route is the web's
- * equivalent of the desktop backend, using the same envelope so the client
- * side of both transports behaves identically.
- *
- * The desktop version deliberately has no allowlist: it runs on the user's own
- * machine, reaching only what that machine could already reach. This one is
- * on the public internet, so an unrestricted copy would be an open proxy
- * running on our bandwidth and our IP reputation. Everything below exists to
- * keep that from happening.
- */
+/** Server half of the plugin HTTP transport for the hosted web app. */
 import {
   encodeResponseBody,
   readRequestInit,
@@ -36,12 +21,8 @@ export interface SignedOutRoute {
 const READ = ["GET", "HEAD"] as const;
 
 /**
- * What a caller without a confirmed session may send, host by host: the
- * reads the plugins that work signed out make, and nothing else. The Origin
- * check is no barrier to a script, so anonymous use stays a read-only proxy
- * to those endpoints (a POST carries a search, as FINRA's tape does), never
- * to the rest of an exchange's API. Every proxied host is listed, with no
- * routes when it needs a sign-in; a test holds the two lists together.
+ * What a caller without a confirmed session may send, host by host: the reads the plugins that work
+ * signed out make, and nothing else.
  */
 export const SIGNED_OUT_ROUTES: Readonly<Record<string, readonly SignedOutRoute[]>> = {
   "api.crypto.com": [{ methods: READ, path: "/dcm/v1/public/" }],

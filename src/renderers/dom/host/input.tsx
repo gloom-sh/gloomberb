@@ -35,10 +35,7 @@ function textInputStyle(props: Record<string, unknown>, multiline: boolean): CSS
 
   return {
     ...base,
-    // Flush unless the caller insets the text. Longhands, never the `padding`
-    // shorthand: React writes style keys in order, and a shorthand here landed
-    // after a caller's `paddingLeft` and wiped it, so every bordered field's
-    // text sat on its border.
+    // Flush unless the caller insets the text.
     ...(overrides?.padding === undefined ? {
       paddingTop: base.paddingTop ?? 0,
       paddingRight: base.paddingRight ?? 0,
@@ -75,12 +72,7 @@ function callTextHandler(handler: unknown, value: string): void {
   }
 }
 
-/**
- * A press on a field must focus it, even when the owner's controlled flag never
- * changed. Panes and charts consume their own mousedown, which suppresses the
- * default focus move, and a field that lost focus externally would otherwise
- * stay dead until its flag happened to toggle.
- */
+/** A press on a field must focus it, even when the owner's controlled flag never changed. */
 function focusOnPress(element: HTMLInputElement | HTMLTextAreaElement | null): void {
   if (!element || document.activeElement === element) return;
   element.focus();
@@ -120,14 +112,7 @@ interface TypedText {
   over: string;
 }
 
-/**
- * What a field the owner controls shows: the owner's value, except while the
- * text just typed waits for its answer. An owner that hears of the edit a
- * render late (the command bar's prompt is fed from the bar beside it) renders
- * the field once more with its old value first, and writing that old text
- * into the field put the caret at its end: after Ctrl+A or Home, the first
- * character went in at the start and the rest at the end.
- */
+/** What a field the owner controls shows: the owner's value, except while the text just typed waits for its answer. */
 function shownFieldValue(owner: string, typed: TypedText | null): string {
   return typed && typed.over === owner ? typed.text : owner;
 }
@@ -141,9 +126,8 @@ function useLatestRef<T>(value: T): RefObject<T> {
 type WebVisualCursor = TextareaRenderable["visualCursor"];
 
 /**
- * How many characters a line of the field holds before it wraps: its text
- * box over the advance of one character of its own font, as the browser lays
- * them out. A character is narrower than a terminal cell.
+ * How many characters a line of the field holds before it wraps: its text box over the advance of one
+ * character of its own font, as the browser lays them out.
  */
 function textareaColumnCount(props: Record<string, unknown>, element: HTMLTextAreaElement | null): number {
   if (typeof props.width === "number") return Math.max(1, Math.floor(props.width));

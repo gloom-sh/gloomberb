@@ -3,11 +3,8 @@ import { readIssuerListing, resolveHeadlessInstrument } from "./headless-market-
 import type { FreeRouteContext } from "./pro-lock-note";
 
 /**
- * Whether the SEC lists a filing of the form for the company, as
- * `filings <ticker> --form <form>` would list it: ASML files 20-F and 6-K, so
- * a route to its 10-Ks or 8-Ks answers "No filings". The service filters by
- * form, so one filing answers; the form is checked again here, as a server
- * without the filter sends the newest filing of any form.
+ * Whether the SEC lists a filing of the form for the company, as `filings <ticker> --form <form>`
+ * would list it: ASML files 20-F and 6-K, so a route to its 10-Ks or 8-Ks answers "No filings".
  */
 export async function filesForm(symbol: string, form: string, context: FreeRouteContext): Promise<boolean> {
   const { symbol: ticker, exchange } = await resolveHeadlessInstrument(context, symbol);

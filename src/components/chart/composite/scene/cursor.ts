@@ -43,11 +43,7 @@ function cursorPointForSeries(
   return points[low - 1] ?? null;
 }
 
-/**
- * The latest unavailable observation at or before the cursor and after the
- * value it reads there, which ends that value. Points are in time order, so
- * the search stops at the first one older than that value.
- */
+/** The latest unavailable observation at or before the cursor and after the value it reads there, which ends that value. */
 function gapAfterCursorValue(
   points: readonly NormalizedSourcePoint[],
   cursorTime: number,
@@ -88,9 +84,7 @@ export function buildCursorValues(
     // observation ends that value at its date, including the idle legend.
     const gap = gapAfterCursorValue(normalizedSourcePoints(entry.source, viewport.timeScale), cursorTime, projected);
     if (gap) projected = null;
-    // The drawn navigation buffer can include observations after the chosen
-    // end. An unarmed legend describes the active window, including when the
-    // pointer leaves; explicitly inspected cursor dates keep their own behavior.
+    // The drawn navigation buffer can include observations after the chosen end.
     if (!cursorDate && projected && projected.timestamp < viewport.startTime) projected = null;
     return {
       seriesId: entry.source.id,
@@ -105,13 +99,8 @@ export function buildCursorValues(
 }
 
 /**
- * The bar a time from another chart lands on: the last one at or before it,
- * as a bar stands for the time from its open until the next. A time before
- * the first bar in view lands on none, and so does one past the plot's right
- * edge while the chart is panned back from its newest bar, rather than
- * pinning the cursor to an edge the time is not at. A chart showing its
- * newest bar lands any later time on it, so a monthly series still reads its
- * latest month on a day after it.
+ * The bar a time from another chart lands on: the last one at or before it, as a bar stands for the
+ * time from its open until the next.
  */
 function linkedCursorDate(scene: CompositeChartScene, requested: Date): Date | null {
   const target = requested.getTime();
@@ -136,14 +125,8 @@ export function compositeLinkedCursorTime(scene: CompositeChartScene, time: numb
 }
 
 /**
- * The last instant of the bar a cursor is on, which is the time it is shared
- * at: a bar stands until the next one or its own interval ends, whichever is
- * first. Another chart then lands on its last bar at or before it, so a daily
- * cursor shows the day's last intraday bar, whose close is the day's, and an
- * intraday cursor shows its own day's bar rather than the next one's. On
- * calendar time the newest bar, with no next one, stands as long as the one
- * before it did, so a series' latest month lands a daily chart on that
- * month's latest day rather than its first.
+ * The last instant of the bar a cursor is on, which is the time it is shared at: a bar stands until
+ * the next one or its own interval ends, whichever is first.
  */
 export function compositeCursorAsOf(scene: CompositeChartScene, date: Date): number {
   const start = date.getTime();
@@ -156,13 +139,7 @@ export function compositeCursorAsOf(scene: CompositeChartScene, date: Date): num
   return Number.isFinite(end) ? end - 1 : start;
 }
 
-/**
- * Applies cursor-only state without rebuilding panel domains or projected
- * series. Keeping those references stable lets renderers reuse the expensive
- * base chart while the cursor moves. `linked` places a time another chart's
- * cursor is at (see `linkedCursorDate`); otherwise the cursor goes to the
- * nearest bar.
- */
+/** Applies cursor-only state without rebuilding panel domains or projected series. */
 export function applyCompositeChartCursor(
   scene: CompositeChartScene,
   requestedCursor: Date | null,

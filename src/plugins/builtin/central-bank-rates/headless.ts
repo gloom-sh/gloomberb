@@ -8,11 +8,7 @@ import {
   policyUnlistedNote,
 } from "./model";
 
-/**
- * The citation block every export row carries, headed as a journalist's
- * spreadsheet names it. `source` and `as_of` are the row's own, so the
- * export's fixed columns of the same names are not added again.
- */
+/** The citation block every export row carries, headed as a journalist's spreadsheet names it. */
 const CITATION_FIELDS = [
   "central_bank", "source", "series_id", "source_url", "as_of", "last_decision",
   "next_meeting", "next_meeting_kind", "next_meeting_source_url", "next_meeting_verified_at", "citation",
@@ -29,9 +25,8 @@ const BOARD_COLUMNS: HeadlessPaneColumn[] = [
 const percentCell = (value: unknown) => policyRate(typeof value === "number" ? value : null);
 
 /**
- * The board's columns as CSV and NDJSON write them: the rate as a number (a
- * target range's midpoint, which the board ranks and charts) with the range's
- * bounds beside it, where the text draws "3.75-4.00%".
+ * The board's columns as CSV and NDJSON write them: the rate as a number (a target range's midpoint,
+ * which the board ranks and charts) with the range's bounds beside it, where the text draws "3.75-4.00%".
  */
 const EXPORT_BOARD_COLUMNS: HeadlessPaneColumn[] = BOARD_COLUMNS.flatMap((column): HeadlessPaneColumn[] => column.key !== "valueText" ? [column] : [
   { key: "value", header: "Rate", align: "right", format: percentCell },

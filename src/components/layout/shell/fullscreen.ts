@@ -9,13 +9,7 @@ export function resolvePaneFocusSourceLayout(
   return cloneLayout(layout);
 }
 
-/**
- * Whether a pane keeps its layer, given the pane filling the screen (null when
- * none does). In fullscreen only that pane is drawn and the others unmount,
- * except a pane at work (`AppState.busyPaneIds`: an Ask Gloom answer coming
- * in): it stays mounted out of sight, since unmounting would release its
- * session with the work in it.
- */
+/** Whether a pane keeps its layer, given the pane filling the screen (null when none does). */
 export function keepsPaneLayer(
   paneId: string,
   fullscreenPaneId: string | null,

@@ -6,10 +6,8 @@ import { quoteFreshnessFields } from "./report-freshness";
 const FX_VENUE = "CCY";
 
 /**
- * One rate in the fields a report reads to date it: when it was observed,
- * whether it is live or delayed (and by how much), whether it is stale, and
- * where its market stands. The FX matrix publishes these for `fn FXC` and
- * `shot FXC`, and `fx` states its pair by them; the matrix does not show them.
+ * One rate in the fields a report reads to date it: when it was observed, whether it is live or
+ * delayed (and by how much), whether it is stale, and where its market stands.
  */
 export type FxRateObservation = {
   currency: string;
@@ -43,17 +41,8 @@ function isoTime(time: number | undefined | null): string | undefined {
 }
 
 /**
- * The observation behind each rate, except USD (the base, observed nowhere)
- * and a currency with no usable rate (drawn as a dash).
- *
- * A rate read from a live pair quote (`legQuote`) says what that quote says:
- * live or delayed, by how much, and its market state. Any other rate is the
- * loaded snapshot: a snapshot refreshed on a schedule, dated by the
- * snapshot's own observation time and held back by the delay the data service
- * states for it (live when that is 0, delayed without a length for an entry
- * that states none), and placed on the FX week, which runs Sunday 17:00 to
- * Friday 17:00 New York time. A rate is stale when its entry says so (a
- * failed refresh, or its own schedule), as the pane's footer counts.
+ * The observation behind each rate, except USD (the base, observed nowhere) and a currency with no
+ * usable rate (drawn as a dash).
  */
 export function fxRateObservations(
   currencies: readonly string[],
@@ -83,9 +72,8 @@ export function fxRateObservations(
 }
 
 /**
- * The one observation a pair is when it is crossed from its legs' rates: as
- * old as its oldest dated leg, as held back as its most delayed leg (live only
- * when every leg is), and stale when any leg is. Null when no leg is observed.
+ * The one observation a pair is when it is crossed from its legs' rates: as old as its oldest dated
+ * leg, as held back as its most delayed leg (live only when every leg is), and stale when any leg is.
  */
 export function fxPairObservation(legs: readonly FxRateObservation[]): FxRateObservation | null {
   const first = legs[0];

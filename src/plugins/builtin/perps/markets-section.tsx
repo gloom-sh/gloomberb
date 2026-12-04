@@ -74,10 +74,8 @@ function fitColumns(width: number, contentWidths: Partial<Record<Column["id"], n
 }
 
 /**
- * DES's perpetual markets on a stock or a coin: one row per venue (its contracts merged, `venue-markets.ts`), the
- * deepest first, markets with a small share of the open interest folded behind a row that shows them. A row opens
- * PERP on its venue's deepest contract. The figures move with the quote stream while the venue streams, and the
- * section ends with PERP's status line: each venue's time, never newer than a figure on its row.
+ * DES's perpetual markets on a stock or a coin: one row per venue (its contracts merged,
+ * `venue-markets.ts`), the deepest first, markets with a small share of the open interest folded behind a row that shows them.
  */
 export function PerpMarketsSection({ symbol, exchange, instrumentType, quote, width }: {
   symbol: string;

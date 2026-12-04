@@ -21,10 +21,7 @@ export function listVisibleTickerSourcePanes(
   ));
 }
 
-/**
- * Whether the pane menu may link this pane to another pane's ticker (`PaneDef.tickerFollower`).
- * A source never follows: its own cursor symbol would win over the binding.
- */
+/** Whether the pane menu may link this pane to another pane's ticker (`PaneDef.tickerFollower`). */
 export function canFollowTickerSource(
   instance: PaneInstanceConfig,
   panes: ReadonlyMap<string, PaneDef>,
@@ -34,10 +31,7 @@ export function canFollowTickerSource(
   return typeof def.tickerFollower === "function" ? def.tickerFollower(instance) : def.tickerFollower === true;
 }
 
-/**
- * A single-ticker pane other panes can follow. Lists and scanners stay sources; Ticker Research
- * follows the same rule as any pane flagged `tickerFollower`.
- */
+/** A single-ticker pane other panes can follow. */
 export function isTickerLinkPeer(
   instance: PaneInstanceConfig,
   panes: ReadonlyMap<string, PaneDef>,
@@ -59,12 +53,7 @@ export function findTickerResearchFollower(
   ) ?? null;
 }
 
-/**
- * Enter focuses the follower already bound to the source pane. A source without one opens the
- * ticker in a research pane, reusing a pinned one rather than stacking another: the one the app
- * unlinked (`PaneUnlinkedFrom.auto`), else the only one the layout has. Shift+Enter (`newPane`)
- * opens a new pane.
- */
+/** Enter focuses the follower already bound to the source pane. */
 export function resolveTickerActivation(
   layout: LayoutConfig,
   sourcePaneId: string | null | undefined,

@@ -3,10 +3,8 @@ import type { CompositeAxisSide } from "./types";
 import { NO_VALUE_SCALES, valueScaleSlot, type CompositeValueRange, type CompositeValueScales } from "./value-scale";
 
 /**
- * The chart's manual value scales: set by a drag or the wheel on an axis, or
- * a drag on the plot of a panel already scaled by hand; cleared per panel or
- * all at once, and whenever `resetKey` changes (in the same render, so a new
- * view never draws in the old one's scale).
+ * The chart's manual value scales: set by a drag or the wheel on an axis, or a drag on the plot of a
+ * panel already scaled by hand.
  */
 export function useCompositeValueScales(resetKey: unknown) {
   const [state, setState] = useState<{ resetKey: unknown; scales: CompositeValueScales }>(() => ({ resetKey, scales: NO_VALUE_SCALES }));

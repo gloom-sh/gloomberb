@@ -63,11 +63,7 @@ async function corporateActionSplits(source: SplitHistorySource, ticker: string)
   return { symbol: actions.symbol, splits: actions.splits, coverage: actions.coverage?.splits === "unavailable" ? "unavailable" : "available" };
 }
 
-/**
- * Sends what has gathered: batches of BATCH_SIZE in the order asked, a few in
- * flight. A ticker a batch leaves out, or every one when the source cannot
- * batch, is read from its corporate actions, a few at a time.
- */
+/** Sends what has gathered: batches of BATCH_SIZE in the order asked, a few in flight. */
 function send(source: SplitHistorySource, session: Session): Promise<unknown> {
   session.timer = null;
   const asked = [...session.gathered.values()];
@@ -85,9 +81,8 @@ function send(source: SplitHistorySource, session: Session): Promise<unknown> {
 }
 
 /**
- * A ticker's share splits (null when the source holds none for it), read once
- * a session: asks that arrive together go out as a few batched reads, and an
- * answer stands ANSWER_MS, a failure RETRY_FAILED_AFTER_MS.
+ * A ticker's share splits (null when the source holds none for it), read once a session: asks that
+ * arrive together go out as a few batched reads, and an answer stands ANSWER_MS, a failure RETRY_FAILED_AFTER_MS.
  */
 export function readSplitHistory(source: SplitHistorySource, ticker: string): Promise<SplitHistory | null> {
   const key = ticker.trim().toUpperCase();

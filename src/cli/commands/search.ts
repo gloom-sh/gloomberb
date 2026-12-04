@@ -75,10 +75,8 @@ export interface SearchFunctionMatch {
 }
 
 /**
- * The functions that carry every word of the query in their name, keywords
- * or description, best first, as `catalog <query>` ranks them: "target
- * weights rebalance" names no company, but PF does that. None when only some
- * of the words match.
+ * The functions that carry every word of the query in their name, keywords or description, best first,
+ * as `catalog <query>` ranks them: "target weights rebalance" names no company, but PF does that.
  */
 async function searchFunctionsForCli(query: string, plugins: GloomPlugin[], context: MarketContext): Promise<SearchFunctionMatch[]> {
   let registry: Awaited<ReturnType<typeof createPaneCatalog>> | null = null;
@@ -712,9 +710,8 @@ const OTHER_SCRIPT_NO_MATCH = "No matches. Try the ticker or the English name.";
 const FUND_WORDS = new Set(["ETF", "ETFS", "ETN", "ETNS", "FUND", "FUNDS", "UCITS", "TRUST", "INDEX"]);
 
 /**
- * For a fund's name of three words or more that found nothing: try fewer, the
- * first half of the others with the fund's word, as a fund can word its name
- * in another order. Null for any other query.
+ * For a fund's name of three words or more that found nothing: try fewer, the first half of the others
+ * with the fund's word, as a fund can word its name in another order.
  */
 function fundSearchHint(query: string): string | null {
   const words = query.replace(/"/g, "").trim().split(/\s+/).filter(Boolean);
@@ -730,10 +727,8 @@ function emptySearchHint(query: string): string {
 }
 
 /**
- * The notes beside the results: the index a bare root names, data the query
- * asks for that no source carries yet, the central bank it names, the setting
- * it names ("light theme"), and for an empty search the catalog, unless one of
- * those or the functions listed already said where to look instead.
+ * The notes beside the results: the index a bare root names, data the query asks for that no source
+ * carries yet, the central bank it names, the setting it names ("light theme"), and for an empty search the catalog, unless one of those or the functions listed already said where to look instead.
  */
 function searchNotes(
   query: string,

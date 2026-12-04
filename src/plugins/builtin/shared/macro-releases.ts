@@ -1,11 +1,4 @@
-/**
- * Macro releases people look for by a name no data series carries: the
- * purchasing managers' indexes and the GDP nowcasts. They are releases in the
- * economic calendar (ECO, `gloom econ`), with actual, forecast and prior, that
- * `alerts add` follows; GDPNow's history is also ECST's. `catalog` and
- * `search` answer a query that names one with `line`, and the data catalog's
- * empty search with `paneHint`, rather than with each other.
- */
+/** Macro releases people look for by a name no data series carries: the purchasing managers' indexes and the GDP nowcasts. */
 interface MacroReleaseTopic {
   /** Runs of words that name it anywhere in a query ("pmi" in "ISM manufacturing PMI"). */
   phrases: readonly string[];
@@ -52,12 +45,8 @@ export function macroReleaseTopic(query: string): Pick<MacroReleaseTopic, "line"
 }
 
 /**
- * Release series a sponsor renamed, by the name's old words and its new: the
- * S&P Global China PMI was Caixin's until RatingDog's from the August 2025
- * survey, and IHS Markit's PMIs are S&P Global's since 2022. A name typed
- * with the old words (`alerts add "Caixin PMI"`) reads as the series' current
- * name, and an alert kept under the old name follows the rows under the new.
- * Only renames of series the calendar lists.
+ * Release series a sponsor renamed, by the name's old words and its new: the S&P Global China PMI was
+ * Caixin's until RatingDog's from the August 2025 survey, and IHS Markit's PMIs are S&P Global's since 2022.
  */
 export const RENAMED_RELEASES: ReadonlyArray<{ former: readonly string[]; current: string; since: string }> = [
   { former: ["Caixin"], current: "RatingDog", since: "the August 2025 survey" },

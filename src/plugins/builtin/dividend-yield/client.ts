@@ -429,9 +429,6 @@ export function buildDividendMetrics(
   const nextPayDateListing = carriedFrom(nextPayDate, reportedPayDate, quoteFields?.dividendDateListing);
 
   // A dividend that has stopped has no forward rate, whatever is still stated for it.
-  // Without a usable history only the latest date known says it, on the annual window.
-  // A monthly payer's history that stops short says so, and its forward rate, trailing yield and last ex-date stop with it:
-  // a rate stated for a distribution the history does not hold (IEF's as of 2026-11-02 beside its 2026-09-01) is not shown.
   const historyEnd = options.historyAvailable !== false
     ? monthlyHistoryEnd({ exDates: eligible.map((payment) => payment.exDate), declared: [
       ...declared, ...payments.filter((payment) => payment.exDate > now).map((payment) => ({ exDate: payment.exDate.toISOString().slice(0, 10) })),

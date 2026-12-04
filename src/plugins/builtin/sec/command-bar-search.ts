@@ -13,12 +13,7 @@ import { logFailure } from "../../../utils/log-failure";
 
 export const SEC_PANE_TEMPLATE_ID = "sec-pane";
 const FILING_ROW_LIMIT = 4;
-/**
- * The issuer's most recent filings, one page of Gloom Cloud's list. Enough to
- * reach the latest annual and quarterly reports of most companies; an issuer
- * that files hundreds of notes a month may not have its 10-K in it, and then
- * the lookup shows nothing rather than an older one. `SEC <ticker>` lists all.
- */
+/** The issuer's most recent filings, one page of Gloom Cloud's list. */
 const RECENT_FILING_COUNT = 200;
 
 const TICKER_TOKEN = /^[A-Z][A-Z0-9.-]{0,5}$/;
@@ -43,9 +38,8 @@ function canonicalForm(token: string): string {
 }
 
 /**
- * A query that asks for an issuer's filings: one ticker plus a form or the word
- * filings ("AAPL 10-K", "10-q msft", "nvda filings"). A bare ticker is not
- * one; it would ask for every issuer anyone types.
+ * A query that asks for an issuer's filings: one ticker plus a form or the word filings ("AAPL 10-K",
+ * "10-q msft", "nvda filings").
  */
 function parseFilingLookup(query: string): FilingLookup | null {
   const tokens = query.trim().toUpperCase().replace(/\bDEF\s+14A\b/g, "DEF14A").split(/\s+/).filter(Boolean);

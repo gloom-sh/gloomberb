@@ -54,10 +54,7 @@ import { subscribeRequestedThesis, type ThesisPaneRequest } from "./pane-request
 import { thesisStore } from "./store";
 
 export const THESIS_PANE_ID = "thesis-board";
-/**
- * The scope select's value for the whole book, whose collection id is null.
- * Not a plain word, so a portfolio or watchlist id named "all" cannot collide.
- */
+/** The scope select's value for the whole book, whose collection id is null. */
 const ALL_SCOPE = "__all__";
 
 type BoardItem =

@@ -10,23 +10,14 @@ interface SelectedLayoutTicker {
   memberCount: number;
 }
 
-/**
- * The instrument the command prompt is offering. The focused pane's ticker
- * when it has one, otherwise the linked desk, so a command that needs a
- * ticker can use the symbol already on screen.
- */
+/** The instrument the command prompt is offering. */
 export function commandPromptTicker(state: AppState): { symbol: string; rootInstanceId: string } | null {
   const selection = selectedLayoutTicker(state);
   if (!selection) return null;
   return { symbol: selection.symbol, rootInstanceId: selection.rootInstanceId };
 }
 
-/**
- * The ticker a layout is on. The focused pane's group wins. Otherwise the
- * largest group of two or more visible panes. A lone pane counts only while
- * it is focused, so a news pane does not hide a linked desk, and an unlinked
- * desk does not invent a group.
- */
+/** The ticker a layout is on. */
 function selectedLayoutTicker(state: AppState): SelectedLayoutTicker | null {
   const groups = new Map<string, { symbol: string; count: number; order: number }>();
   state.config.layout.instances.forEach((instance, order) => {

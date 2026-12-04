@@ -112,9 +112,8 @@ const dayMonth = (date: string, year: boolean) => {
   return `${Number(d)} ${MONTHS[Number(m) - 1]}${year ? ` ${y}` : ""}`;
 };
 /**
- * What a fund's holdings are as of: an issuer file's date ("holdings 2026-10-08"), or for an N-PORT report its
- * period end and filing day ("holdings as of 31 Jul 2026 (N-PORT, filed 22 Sep)"), so a quarter-old report never
- * reads as today's holdings. The filing day names its year when it is not the report's.
+ * What a fund's holdings are as of: an issuer file's date ("holdings 2026-10-08"), or for an N-PORT
+ * report its period end and filing day ("holdings as of 31 Jul 2026 (N-PORT, filed 22 Sep)"), so a quarter-old report never reads as today's holdings.
  */
 export function holdingsBasisText(data: { asOf: string; basis?: "daily" | "nport"; filedOn?: string | null }, short = false) {
   if (data.basis !== "nport") return `holdings ${data.asOf.slice(0, 10)}`;
@@ -142,9 +141,8 @@ export function stockFundAsOf(row: Pick<StockFund, "asOf" | "basis" | "filedOn">
 }
 const count = (value: number, noun = "") => `${value.toLocaleString("en-US")}${noun ? ` ${noun}${value === 1 ? "" : "s"}` : ""}`;
 /**
- * What the funds holding a stock are: how many ETFs were looked through (the covered funds on their daily files,
- * every other US ETF from its latest N-PORT report), and that a report's holdings are a quarter's, filed up to
- * 60 days after the date they are as of.
+ * What the funds holding a stock are: how many ETFs were looked through (the covered funds on their
+ * daily files, every other US ETF from its latest N-PORT report), and that a report's holdings are a quarter's, filed up to 60 days after the date they are as of.
  */
 export function stockFundsNotices(data: StockFundsPayload) {
   const total = data.coverage.daily + data.coverage.nport;

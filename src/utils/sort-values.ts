@@ -36,18 +36,13 @@ export interface HeaderSortOptions<Id extends string, Reset = SortPreference<Id>
   /** Direction a newly clicked column starts in. Defaults to ascending. */
   firstDirection?: SortDirection | ((columnId: Id) => SortDirection);
   /**
-   * State a third click on the same column returns to, such as the table's
-   * default sort or `{ columnId: null }` for unsorted. Without it the column
-   * keeps flipping between directions.
+   * State a third click on the same column returns to, such as the table's default sort or `{ columnId:
+   * null }` for unsorted.
    */
   resetTo?: Reset;
 }
 
-/**
- * Sort state after a column header click. A new column starts in its first
- * direction and a second click flips it; the next click either flips back or,
- * with `resetTo`, returns to that state.
- */
+/** Sort state after a column header click. */
 export function nextHeaderSort<Id extends string, Reset extends SortPreference<string> = never>(
   current: { readonly columnId: Id | null; readonly direction: SortDirection },
   columnId: Id,
@@ -61,9 +56,8 @@ export function nextHeaderSort<Id extends string, Reset extends SortPreference<s
 }
 
 /**
- * Keyboard equivalent of clicking column headers: walks every sort state the
- * mouse can reach (each column ascending then descending, plus the unsorted
- * state when the table has one) so sorting is not mouse-only.
+ * Keyboard equivalent of clicking column headers: walks every sort state the mouse can reach (each
+ * column ascending then descending, plus the unsorted state when the table has one) so sorting is not mouse-only.
  */
 export function cycleSortPreference<Id extends string>(
   columnIds: readonly Id[],

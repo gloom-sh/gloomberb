@@ -59,11 +59,7 @@ function requiredInputs(kind: ChartStudyKind): number {
   return kind === "ratio" || kind === "spread" || kind === "correlation" || kind === "leverage-decay" ? 2 : 1;
 }
 
-/**
- * A contradictory observation interrupts the input history. Running studies on
- * each continuous segment keeps finite windows from skipping the missing bar
- * and makes recursive indicators warm up again from valid observations.
- */
+/** A contradictory observation interrupts the input history. */
 function resolveInterruptedStudy(
   inputs: readonly ResolvedSeries[],
   spec: ChartStudySpec,
@@ -125,9 +121,7 @@ function resolveInterruptedStudy(
       const points = output.points.filter((point) => effectiveTimeSeriesPointTime(point) > start);
       const gap = gaps.get(start);
       if (gap && !isLevelFormula(spec.kind) && spec.kind !== "volume") {
-        // A gap just outside the visible window still invalidates the next
-        // warmup observations. Keep those nulls and their original diagnostic
-        // explicit so clipping cannot hide why a study is unavailable.
+        // A gap just outside the visible window still invalidates the next warmup observations.
         const firstComputed = points[0] ? effectiveTimeSeriesPointTime(points[0]) : Number.POSITIVE_INFINITY;
         points.unshift(...segmentInputs[0]!.points.filter((point) => effectiveTimeSeriesPointTime(point) < firstComputed).map((point) => ({
           date: new Date(point.date), observedAt: new Date(point.observedAt),
@@ -161,12 +155,8 @@ export function activeStudyInputSeriesIds(
 }
 
 /**
- * `anchors`: where each input series is measured from and to, for studies
- * that read returns over the chart's period (a leveraged fund's daily line and
- * its decay start where a comparison starts its legs). Without one, a series'
- * own first and last observations. `barSize`: the size the chart builds its
- * bars in from `marketResolution` ones (2D from 1D), which studies of
- * sessions refuse.
+ * `anchors`: where each input series is measured from and to, for studies that read returns over the
+ * chart's period (a leveraged fund's daily line and its decay start where a comparison starts its legs).
  */
 export function resolveStudies(
   baseSeries: readonly ResolvedSeries[],

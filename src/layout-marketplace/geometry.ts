@@ -33,12 +33,7 @@ function snapRect(
   };
 }
 
-/**
- * Docked panes come from the real dock geometry at preview scale; floating and
- * detached panes are stored in screen cells, so they are scaled by the screen
- * the layout is being previewed against. Units are whatever the caller passes:
- * terminal cells or CSS pixels.
- */
+/** Docked panes come from the real dock geometry at preview scale. */
 export function buildLayoutPreviewRects(
   layout: LayoutConfig,
   bounds: { width: number; height: number },

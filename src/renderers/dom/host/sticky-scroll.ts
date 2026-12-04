@@ -17,19 +17,8 @@ interface Anchor {
 }
 
 /**
- * The scrolling the terminal's ScrollBox does with `stickyScroll`, for a DOM
- * scroller, plus what a browser's own scroll anchoring does where it has none.
- *
- * While the reader is at the bottom, content that grows (a new row, a late
- * image, a row that wraps differently, a shorter viewport) keeps the bottom in
- * view. Away from the bottom, the first row in view stays where it is on screen
- * when anything above it changes: rows prepended by a history page, an edit or
- * a reaction above the viewport, a resize that re-wraps text. Neither rule
- * moves the view for a reader's own scrolling, which is read back from the
- * scroll position each time rather than from a flag that something else sets.
- *
- * Changes arrive from a ResizeObserver on the scroller and its children
- * (after layout, before paint) and a MutationObserver for rows added or removed.
+ * The scrolling the terminal's ScrollBox does with `stickyScroll`, for a DOM scroller, plus what a
+ * browser's own scroll anchoring does where it has none.
  */
 export function attachStickyScroll(
   element: HTMLElement,

@@ -24,9 +24,8 @@ export const CCASS_MIN_MOVE_OPTIONS = [
 export type CcassMinMove = (typeof CCASS_MIN_MOVE_OPTIONS)[number]["value"];
 
 /**
- * How current a CCASS view is, as its capture's status line and its `fn` report date it: the settlement day its
- * holdings are of (`CCASS settlement Mon 30 Nov 2026 · not a live feed`), never the quotes the page loaded beside
- * them. Null while no day is known.
+ * How current a CCASS view is, as its capture's status line and its `fn` report date it: the
+ * settlement day its holdings are of (`CCASS settlement Mon 30 Nov 2026 · not a live feed`), never the quotes the page loaded beside them.
  */
 export function ccassSettlementFreshness(date: string | null | undefined): { asOf: string; status: "not-a-feed"; asOfLabel: string } | null {
   return date ? { asOf: date, status: "not-a-feed", asOfLabel: "CCASS settlement" } : null;
@@ -42,11 +41,7 @@ export interface CcassMovesClient {
   getHkCcassBigChanges(scope: HkCcassMovesScope, options: HkCcassBigChangesOptions): Promise<HkCcassBigChangesPayload>;
 }
 
-/**
- * The session a list of moves opens on: the latest with verified big changes,
- * or a null date when none is on record yet. A failed read throws, so the
- * list says it is unavailable instead of reading every session in its place.
- */
+/** The session a list of moves opens on: the latest with verified big changes, or a null date when none is on record yet. */
 export async function readLatestCcassSession(client: CcassMovesClient, signal?: AbortSignal): Promise<{ date: string | null }> {
   const overview = await client.getHkCcassOverview({ signal });
   return { date: latestVerifiedCcassSession(overview) };

@@ -1,12 +1,4 @@
-/**
- * The docs and the Academy as gloom.sh publishes them for the app: one
- * source, read in the DOCS pane instead of a browser. The site serves the
- * index (every function, every docs page, the Academy outline) at
- * `/api/app-docs` and one lesson at `/api/app-docs/academy/<lesson>`, as JSON
- * blocks of markdown text. Nothing here is HTML and nothing is executed:
- * blocks are drawn with the app's own components, and an unknown block or
- * field is dropped rather than shown.
- */
+/** The docs and the Academy as gloom.sh publishes them for the app: one source, read in the DOCS pane instead of a browser. */
 
 export const DOCS_SITE = "https://gloom.sh";
 export const DOCS_FEED_URL = `${DOCS_SITE}/api/app-docs`;

@@ -29,13 +29,7 @@ function dropLineX(spans: readonly Span[], boundary: number): number | null {
   return null;
 }
 
-/**
- * A press on a movable header: released where it was, it sorts as a click
- * does; moved past a few pixels, it drags the column, an accent line marks
- * the gap it would drop into, and the release moves it there. A table wider
- * than its body scrolls while the pointer holds at its side edge. Escape, or
- * the window losing focus, puts the column back.
- */
+/** A press on a movable header: released where it was, it sorts as a click does. */
 export function useWebColumnDrag({
   contentRef,
   bodyRef,

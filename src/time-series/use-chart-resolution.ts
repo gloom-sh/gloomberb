@@ -48,10 +48,7 @@ export interface UseChartResolutionOptions {
   snapshot?: ChartResolutionResult | null;
   /** Account and access scope for the chart's saved observations. */
   savedCopyScope?: string | null;
-  /**
-   * Minimum spacing between live redraws. Live updates otherwise follow the
-   * shared quote cadence; terminals pass LIVE_CHART_TERMINAL_FRAME_MS.
-   */
+  /** Minimum spacing between live redraws. */
   liveRefreshIntervalMs?: number;
   /** Off: quotes refresh on a shared poll instead of the stream. */
   liveStreaming?: boolean;
@@ -203,11 +200,7 @@ function withQuoteOverrides(
   return { ...live, quoteOverrides: combined };
 }
 
-/**
- * Structural equality over plain chart data. Arrays compare from the end, where
- * live changes land. With `edge`, longer arrays compare only that many items at
- * each end: the caller knows nothing in between can have changed.
- */
+/** Structural equality over plain chart data. */
 function sameChartData(left: unknown, right: unknown, edge = Number.POSITIVE_INFINITY): boolean {
   if (Object.is(left, right)) return true;
   if (typeof left !== "object" || typeof right !== "object" || left === null || right === null) return false;
@@ -310,9 +303,7 @@ export function useChartResolution(
   const stateKey = state.key;
   const stateSavedAt = state.savedAt;
   const [revision, setRevision] = useState(0);
-  // Bumped when a chart painted with the placeholder interval list and the
-  // real one has since landed. Unlike a reload it keeps the cache, so the
-  // pass only re-picks Auto and refreshes the interval tabs.
+  // Bumped when a chart painted with the placeholder interval list and the real one has since landed.
   const [supportRevision, setSupportRevision] = useState(0);
   const generationRef = useRef(0);
   const liveSubscriptionGenerationRef = useRef(0);
@@ -468,9 +459,7 @@ export function useChartResolution(
     };
     const refresher = createLiveChartRefresher(resolveLive, liveFrameMs);
 
-    // Intraday bars formed from quotes settle to the provider's bars shortly
-    // after each boundary. Only the recent window is requested, and a quiet
-    // market with no new quotes requests nothing.
+    // Intraday bars formed from quotes settle to the provider's bars shortly after each boundary.
     const runReconcile = async () => {
       reconcileTimer = null;
       reconcileDue = Number.NaN;

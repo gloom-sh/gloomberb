@@ -65,11 +65,7 @@ export interface ShellMouseEvent {
   x: number;
   y: number;
   button?: number;
-  /**
-   * Where a drag reads the pointer, in cells: to the fraction of a cell on
-   * the desktop; in the terminal the pressed cell plus the whole cells
-   * travelled since.
-   */
+  /** Where a drag reads the pointer, in cells: to the fraction of a cell on the desktop. */
   preciseX?: number;
   preciseY?: number;
   /** Terminal, where it reports pixels: the pointer in px from the screen's corner. */
@@ -175,9 +171,7 @@ export function useShellDragRuntimeState({
     const floating = next
       ? { paneId: next.paneId, rect: constrainFloatingRectToBounds(next.rect, width, contentHeight) }
       : null;
-    // The pointer reports more often than a pane changes place: a terminal
-    // that reports pixels sends one for each, some eight to a cell. A report
-    // that leaves the pane where it is drawn is not news, so nothing renders.
+    // The pointer reports more often than a pane changes place: a terminal that reports pixels sends one for each, some eight to a cell.
     if (floating && current.floating?.paneId === floating.paneId && sameFloatingRect(current.floating.rect, floating.rect)) return;
     // A desktop pane being moved or resized follows by restyling itself
     // (`move`); its start and end, and every terminal frame, redraw through React.
@@ -203,9 +197,7 @@ export function useShellDragRuntimeState({
 
   const updateDividerPreview = useCallback((next: DividerPreviewState | null, dock: LiveDockGeometry | null = null) => {
     const current = live.get().divider;
-    // The desktop divider and the panes on both sides follow by restyling
-    // themselves; React hears only that it started or ended, and the panes'
-    // content catches up a few times a second.
+    // The desktop divider and the panes on both sides follow by restyling themselves.
     if (nativePaneChrome && next && current?.pathKey === next.pathKey) {
       live.move({ divider: next, dock });
       if (dock) catchUp.request();

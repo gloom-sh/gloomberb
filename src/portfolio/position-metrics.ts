@@ -52,9 +52,8 @@ function hasContractMultiplier(multiplier: number | undefined): multiplier is nu
 }
 
 /**
- * What one unit of a lot is worth in prices: its contract multiplier, 1 for a
- * share or a unit that states none, and null for a future that states none,
- * which counts contracts of an unknown size and so is never valued at 1x.
+ * What one unit of a lot is worth in prices: its contract multiplier, 1 for a share or a unit that
+ * states none, and null for a future that states none, which counts contracts of an unknown size and so is never valued at 1x.
  */
 export function positionContractMultiplier(
   ticker: { metadata: Pick<TickerRecord["metadata"], "ticker" | "assetCategory"> },
@@ -65,9 +64,8 @@ export function positionContractMultiplier(
 }
 
 /**
- * Whether a future is held, in `activeTab` or anywhere, in a lot with no
- * contract size and no broker value: it is not valued, and readers leave it
- * out by name rather than total it at one unit a contract.
+ * Whether a future is held, in `activeTab` or anywhere, in a lot with no contract size and no broker
+ * value: it is not valued, and readers leave it out by name rather than total it at one unit a contract.
  */
 export function hasUnknownFuturesContractSize(ticker: TickerRecord, activeTab: string | undefined): boolean {
   return ticker.metadata.positions.some((position) => (!activeTab || position.portfolio === activeTab) && position.shares !== 0
@@ -104,10 +102,8 @@ function resolvePositionCostMultiplier(position: TickerRecord["metadata"]["posit
 }
 
 /**
- * The rate a lot's cost converts at when valued in `valuationCurrency`: the
- * one it was bought at (`costFxRate`), when that rate converts into this very
- * currency and the lot is held in another. Null otherwise, and the cost
- * converts at today's rate as its value does.
+ * The rate a lot's cost converts at when valued in `valuationCurrency`: the one it was bought at
+ * (`costFxRate`), when that rate converts into this very currency and the lot is held in another.
  */
 export function lotCostFxRate(
   position: Pick<TickerPosition, "costFxRate" | "costFxCurrency">,
@@ -126,9 +122,8 @@ export function sameCurrency(left: string, right: string): boolean {
 }
 
 /**
- * Whether a lot's cost, valued in `valuationCurrency`, converts at today's
- * rate: it is held in another currency and no rate from when it was bought
- * applies, so its P&L leaves out the currency's move since.
+ * Whether a lot's cost, valued in `valuationCurrency`, converts at today's rate: it is held in another
+ * currency and no rate from when it was bought applies, so its P&L leaves out the currency's move since.
  */
 export function lotCostAtTodaysRate(
   position: Pick<TickerPosition, "costFxRate" | "costFxCurrency">,
@@ -242,13 +237,7 @@ export function getPortfolioPositionMetrics(
   return metrics;
 }
 
-/**
- * A thin contract's last print can be hours old while its market moves; the
- * midpoint of a two-sided quote is the mark, against the same prior close.
- * A last inside the market, or a print known to predate the quote, yields to
- * the mark. A last outside a market of unknown age keeps the last: the bid and
- * ask may be the leftovers, not the print.
- */
+/** A thin contract's last print can be hours old while its market moves. */
 function optionMarkDisplay(quote: Quote, active: ActiveQuoteDisplay): ActiveQuoteDisplay | null {
   const { bid, ask } = quote;
   if (typeof bid !== "number" || typeof ask !== "number" || !Number.isFinite(bid) || !Number.isFinite(ask)

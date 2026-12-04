@@ -14,10 +14,7 @@ const wide = (key: string, header: string, extra: Partial<HeadlessPaneColumn> = 
 const OBLIGOR: ExportColumn = { key: "obligor", header: "Obligor", minWidth: 16 };
 const INSTRUMENT_ID: ExportColumn = { key: "instrumentId", header: "Instrument ID", stackPriority: 9 };
 
-/**
- * A table of flat records: the exports keep every column; the text report
- * prints the pane's, and leaves out the obligor when the filing names none.
- */
+/** A table of flat records: the exports keep every column. */
 function table(title: string, columns: readonly ExportColumn[], rows: HeadlessPaneRow[], { textKeys, empty }: { textKeys?: readonly string[]; empty?: string } = {}): Section {
   const named = rows.some((row) => row.obligor != null);
   const plain = (column: ExportColumn): HeadlessPaneColumn => { const { exportOnly: _, ...rest } = column; return rest; };

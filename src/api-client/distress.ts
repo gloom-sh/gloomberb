@@ -1,9 +1,6 @@
 /**
- * Public records about companies in difficulty: US 8-K filings under the
- * bankruptcy, obligation and listing items, SEC going-concern disclosures,
- * exchange listing designations and company insolvency notices. Every route
- * is anonymous; field names follow the server, which serves the last three in
- * snake case.
+ * Public records about companies in difficulty: US 8-K filings under the bankruptcy, obligation and
+ * listing items, SEC going-concern disclosures, exchange listing designations and company insolvency notices.
  */
 import type { CloudFilingEventPayload } from "./types";
 

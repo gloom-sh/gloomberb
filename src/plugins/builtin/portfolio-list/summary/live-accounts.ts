@@ -31,14 +31,7 @@ function isSameBrokerStatus(left: BrokerConnectionStatus | null, right: BrokerCo
     && left.quoteData === right.quoteData;
 }
 
-/**
- * Connection status and live accounts of one broker profile. Accounts load
- * when the profile becomes connected and again whenever `refreshKey` changes
- * (pass the stored accounts, which an explicit sync or connect replaces). A
- * status rewrite alone never reloads them: IBKR reports every per-request
- * error through its status and Robinhood rewrites it on each load, which
- * would otherwise reload the account in a loop.
- */
+/** Connection status and live accounts of one broker profile. */
 function useLiveBrokerAccounts(
   broker: BrokerAdapter | null | undefined,
   brokerInstance: BrokerInstanceConfig | null | undefined,
@@ -89,20 +82,15 @@ export interface PortfolioAccountStateResult {
   /** Set when the broker refused to list accounts, so "no cash" is not mistaken for a clean empty. */
   accountsError: string | null;
   /**
-   * The portfolio's broker while it cannot be reached, such as after its
-   * sign-in lapsed: the positions on screen are its last sync. Accounts are
-   * listed only while it is connected, so this is the only word of why the
-   * account is missing or stale.
+   * The portfolio's broker while it cannot be reached, such as after its sign-in lapsed: the positions
+   * on screen are its last sync.
    */
   offline: OfflineBroker | null;
 }
 
 /**
- * The broker behind a portfolio while Gloom cannot reach it: disconnected,
- * failing, without the plugin that connects it, or turned off (`disabled`),
- * which nothing syncs until it is enabled. Null while it is connected or
- * connecting, before it reports a status, and for one that only syncs on
- * demand (IBKR Flex), which is never connected.
+ * The broker behind a portfolio while Gloom cannot reach it: disconnected, failing, without the plugin
+ * that connects it, or turned off (`disabled`), which nothing syncs until it is enabled.
  */
 function resolveOfflineBroker(
   portfolio: Portfolio | null,
@@ -130,11 +118,7 @@ function resolveOfflineBroker(
   return { instance: brokerInstance, brokerName, syncedAt, reason, reconnectable: true };
 }
 
-/**
- * The broker account behind a portfolio: live while its broker is connected,
- * the last synced one otherwise. Live accounts reload on connect and when a
- * sync or connect replaces the stored accounts, never on a status rewrite.
- */
+/** The broker account behind a portfolio: live while its broker is connected, the last synced one otherwise. */
 export function usePortfolioAccountState(
   portfolio: Portfolio | null,
   state: Pick<AppState, "config" | "brokerAccounts">,

@@ -1,19 +1,11 @@
-/**
- * Removing a broker profile, from the Brokers pane or the command bar. A
- * signed-in profile's connection belongs to the Gloom account, so it is
- * disconnected there too, as far as Gloom answers: the profile leaves this
- * device either way, and the message says what the account kept.
- */
+/** Removing a broker profile, from the Brokers pane or the command bar. */
 import type { ConfirmModalOptions } from "../components/form-modal";
 import { t, tf } from "../i18n";
 import type { BrokerInstanceConfig } from "../types/config";
 import { disconnectSignedInProfile, signedInBrokerForProfile } from "./signed-in/connect";
 import { isSignedInBrokerProfile } from "./signed-in/profile";
 
-/**
- * The confirm before `onConfirm` removes `instance`. `brokerName` names the
- * broker when the connector list does not.
- */
+/** The confirm before `onConfirm` removes `instance`. */
 export function brokerProfileRemovalConfirm(
   instance: BrokerInstanceConfig,
   brokerName: string,

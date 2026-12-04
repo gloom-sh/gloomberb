@@ -39,10 +39,7 @@ export interface StaticScatterChartSurfaceProps {
   yLabel?: string;
 }
 
-/**
- * The composite scale is time, so x rides in the timestamp. Returns are small
- * decimals and Date truncates to whole milliseconds, so x is scaled up first.
- */
+/** The composite scale is time, so x rides in the timestamp. */
 const X_TO_TIME = 1_000_000;
 
 function timeForX(x: number): Date {

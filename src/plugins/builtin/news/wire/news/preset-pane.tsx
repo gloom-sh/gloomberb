@@ -41,10 +41,7 @@ interface NewsArticleStackOptions {
   regionalAccess?: Pick<CloudAltLocalNewsPayload, "pro" | "locked"> | null;
 }
 
-/**
- * Selection, sort, the open story, read state and the footer of a wire pane,
- * as the props its NewsArticleStackView needs.
- */
+/** Selection, sort, the open story, read state and the footer of a wire pane, as the props its NewsArticleStackView needs. */
 export function useNewsArticleStack({
   paneKey,
   listKey,

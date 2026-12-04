@@ -144,9 +144,8 @@ export function useShellPaneActions({
   }, [focusedPaneId, persistLayout, pluginRegistry, previousFocusedPaneId, visibleLayout]);
 
   /**
-   * Esc Esc closes the focused pane, as Ctrl+W does, except one holding work
-   * an Esc must not throw away (a draft not sent, an answer coming in): then
-   * the Esc goes on to the pane.
+   * Esc Esc closes the focused pane, as Ctrl+W does, except one holding work an Esc must not throw away
+   * (a draft not sent, an answer coming in): then the Esc goes on to the pane.
    */
   const closeFocusedPaneOnEscape = useCallback(() => {
     if (paneHoldsUnsentWork(focusedPaneId)) return false;
@@ -154,11 +153,8 @@ export function useShellPaneActions({
   }, [closeFocusedPane, focusedPaneId]);
 
   /**
-   * One Esc closes the focused floating window, unless it is locked or holds
-   * unsent work (then the Esc goes on, with no notice: a stray Esc is not a
-   * close request). As with Esc Esc, the next floating window takes the
-   * focus, and with none left it goes back where it was before the window
-   * took it.
+   * One Esc closes the focused floating window, unless it is locked or holds unsent work (then the Esc
+   * goes on, with no notice: a stray Esc is not a close request).
    */
   const closeFocusedFloatingPane = useCallback(() => {
     if (!focusedPaneId || !visibleLayout.floating.some((entry) => entry.instanceId === focusedPaneId)) return false;

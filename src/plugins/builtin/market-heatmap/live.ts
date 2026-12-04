@@ -22,11 +22,7 @@ function sizeOf(asset: HeatmapBoardAsset): number {
   return asset.weight ?? asset.size ?? 0;
 }
 
-/**
- * Weights for this load of a board. A name keeps the weight it was first
- * given, so a snapshot refresh that reorders two neighbours re-sends nothing;
- * a new name takes the weight of its rank.
- */
+/** Weights for this load of a board. */
 export function rankHeatmapQuoteWeights(
   assets: readonly HeatmapBoardAsset[],
   previous: ReadonlyMap<string, number> | null,
@@ -39,13 +35,7 @@ export function rankHeatmapQuoteWeights(
   return weights;
 }
 
-/**
- * The board's stream targets: the largest names first, at most
- * `HEATMAP_MAX_QUOTE_TARGETS`. No `visible` hint: a treemap shows every tile
- * at once, the hint would only add a bonus that changes when the pane is
- * covered, and a tile without it is paced at about once a second, which is
- * all a colour needs. Only the settled selection is marked selected.
- */
+/** The board's stream targets: the largest names first, at most `HEATMAP_MAX_QUOTE_TARGETS`. */
 export function buildHeatmapQuoteTargets(
   assets: readonly HeatmapBoardAsset[],
   weights: ReadonlyMap<string, number>,
@@ -64,12 +54,7 @@ export function buildHeatmapQuoteTargets(
     }));
 }
 
-/**
- * The tile area follows the live price: market cap scales with it until the
- * next snapshot brings a fresh cap. Boards sized by something else (a
- * position's value) already move with their own data, and a market board sized
- * by the day's move reads the live move instead (`heatmapSizeWeight`).
- */
+/** The tile area follows the live price: market cap scales with it until the next snapshot brings a fresh cap. */
 export function liveHeatmapWeight(snapshot: HeatmapBoardAsset, live: HeatmapBoardAsset): number {
   const base = sizeOf(snapshot);
   if (snapshot.weight != null || live === snapshot) return base;

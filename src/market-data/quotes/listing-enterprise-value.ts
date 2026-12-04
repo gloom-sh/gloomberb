@@ -10,9 +10,8 @@ import { viewMarketCapitalization } from "../../utils/market-capitalization";
 import { atRegularSessionPrice, regularSessionValuationPrice } from "./regular-session-valuation";
 
 /**
- * Market cap + total debt (+ leases) - cash + minority interest and preferred
- * equity on one balance sheet, in the market cap's currency: what stands in
- * for a source EV Gloom Cloud withdrew. Every amount is converted already.
+ * Market cap + total debt (+ leases) - cash + minority interest and preferred equity on one balance
+ * sheet, in the market cap's currency: what stands in for a source EV Gloom Cloud withdrew.
  */
 export interface EnterpriseValueBridge {
   /** The balance sheet's date, YYYY-MM-DD. */
@@ -67,10 +66,8 @@ const finite = (value: unknown): value is number => typeof value === "number" &&
 const DAY_MS = 86_400_000;
 
 /**
- * The market cap a bridge adds: the one the reports show beside it, at the
- * quote (viewMarketCapitalization), where it is in the bridge's currency; else
- * the stored one. A cached snapshot's cap is the price when it was read, so
- * `fundamentals` and the reverse DCF would otherwise bridge from different caps.
+ * The market cap a bridge adds: the one the reports show beside it, at the quote
+ * (viewMarketCapitalization), where it is in the bridge's currency; else the stored one.
  */
 function shownMarketCap(priced: Pick<TickerFinancials, "quote" | "fundamentals">, currency: string, stored: number): number {
   const shown = viewMarketCapitalization(priced.quote, priced.fundamentals, regularSessionValuationPrice(priced.quote));

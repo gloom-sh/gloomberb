@@ -3,14 +3,8 @@ import type { PinTickerOptions } from "../../../types/plugin";
 import { canonicalExchange, isUsListingExchange, parsePublicTickerKey, publicTickerKey } from "../../../utils/exchanges";
 
 /**
- * What opens a listing's DES the way a ticker link does: the research pane already open for that listing comes
- * forward, and a new one floats only when there is none.
- *
- * The listing opens under the key DES gives it: a US listing under its bare symbol (the US venues share one
- * namespace), as does a listing abroad already saved under its bare symbol, which the venue passed along
- * opens as that row (`PinTickerOptions.exchange`), never the US listing a bare symbol typed means. A bare
- * symbol saved for another listing keeps the venue on, so the security asked for is the one that opens.
- * `savedExchange` is the venue of the ticker saved under a symbol, if one is.
+ * What opens a listing's DES the way a ticker link does: the research pane already open for that
+ * listing comes forward, and a new one floats only when there is none.
  */
 export function descriptionPin(
   ticker: string,

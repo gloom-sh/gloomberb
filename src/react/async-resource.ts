@@ -16,31 +16,15 @@ interface ResourceState<T> {
   placeholder?: boolean;
 }
 
-/**
- * A stable loader owns a resource; null disables it and discards pending results.
- *
- * `load(force?)` and `reload()` (`load(true)`) start a load and return
- * nothing: a failure lands in `error`. `reloadAndWait()` is the same reload
- * for a caller that waits on it, such as a Retry button that stays busy until
- * the answer is in. It settles once the answer or the failure is in state, and
- * never rejects.
- *
- * With `savedCopy`, the resource opens on what it last loaded under that key,
- * at once and of any age, and loads behind it: `data` is the saved copy and
- * `updatedAt` when it was loaded until the answer replaces both, and a failed
- * load keeps it as a failed refresh does (data/pane-saved-copies.ts).
- */
+/** A stable loader owns a resource; null disables it and discards pending results. */
 export function useAsyncResource<T>(
   loader: ((force: boolean) => Promise<T>) | null,
   options: {
     initialData?: () => T | null;
     clearOnError?: boolean | ((error: unknown) => boolean);
     /**
-     * Leave the previous loader's data on screen, loading, until the new
-     * loader answers, and through its failure as a failed refresh does.
-     * A matching saved copy wins. Use a stable, non-secret access identity
-     * instead of true when data must not carry over across account or plan
-     * changes. A null loader still clears.
+     * Leave the previous loader's data on screen, loading, until the new loader answers, and through its
+     * failure as a failed refresh does.
      */
     keepPreviousData?: boolean | string | null;
     /**

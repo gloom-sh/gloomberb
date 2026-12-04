@@ -1,8 +1,6 @@
 /**
- * The logo a broker is listed with on the desktop and the web: the icon of the
- * plugin that registered it (its gloom.json `icon`), else the app's own for a
- * broker Gloom connects for you (a signed-in broker, which no plugin owns),
- * else none, and the list draws the broker's initial instead (LogoMark).
+ * The logo a broker is listed with on the desktop and the web: the icon of the plugin that registered
+ * it (its gloom.json `icon`), else the app's own for a broker Gloom connects for you (a signed-in broker, which no plugin owns), else none, and the list draws the broker's initial instead (LogoMark).
  */
 import type { BrokerAdapter } from "../types/broker";
 import type { BrokerInstanceConfig } from "../types/config";

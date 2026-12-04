@@ -44,44 +44,25 @@ const ALL_COLUMNS: BoardColumn[] = [
   { id: "cap", label: "MKT CAP", width: 8, align: "right" },
 ];
 
-/**
- * Each kind of report has its own columns. One to come has its date's status
- * (confirmed or projected), its implied move and its analysts, and nothing of
- * a report yet. One out has the move on it, its actual and surprise, and no
- * status: the view says it is out.
- */
+/** Each kind of report has its own columns. */
 const KIND_COLUMNS: Record<BoardKind, ReadonlySet<BoardColumnId>> = {
   upcoming: new Set(["owned", "symbol", "name", "when", "status", "implied", "average", "epsEstimate", "analysts", "revenueEstimate", "cap"]),
   reported: new Set(["owned", "symbol", "name", "when", "implied", "move", "average", "epsEstimate", "epsActual", "basis", "epsSurprise", "revenueEstimate", "cap"]),
 };
 
-/**
- * Dropped first when narrow, labels before figures. Upcoming: the analysts,
- * the status, then the cap and the estimates; the implied move and its
- * average stay beside the name. WHEN quiets a projected date once STATUS goes.
- */
+/** Dropped first when narrow, labels before figures. */
 const DROP_ORDER: Record<BoardKind, BoardColumnId[]> = {
   upcoming: ["analysts", "status", "cap", "revenueEstimate", "epsEstimate", "owned"],
   // Out, the report is the news: EPS ACT, then EPS SURP, outrank SALES EST, MKT CAP and AVG MOVE, which go first.
   reported: ["basis", "average", "cap", "revenueEstimate", "epsSurprise", "epsActual", "epsEstimate", "owned"],
 };
 
-/**
- * The columns in the report's currency. A report in another currency than
- * dollars (a listing abroad's) writes its code after each figure ("7.21 CNY"),
- * and these columns take the room for it; dollars stay bare, so no column
- * says USD down the board.
- */
+/** The columns in the report's currency. */
 const CURRENCY_FIGURES: ReadonlySet<BoardColumnId> = new Set(["epsEstimate", "epsActual", "revenueEstimate"]);
 /** " CNY" after a figure. */
 const CURRENCY_CODE_WIDTH = 4;
 
-/**
- * A figure with its report's currency after it when that is not dollars; a
- * missing or pending one bare. The figure itself is the cell's value, so an
- * export writes numbers down a column whose rows show different codes, and
- * names each row's currency in its own column (BOARD_CURRENCY_EXPORT).
- */
+/** A figure with its report's currency after it when that is not dollars; a missing or pending one bare. */
 function inReportCurrency(cell: DataTableCell, report: BoardReport, figure: number | null | undefined): DataTableCell {
   if (figure == null || cell.text === MISSING_VALUE || cell.text === ACTUAL_PENDING) return cell;
   const currency = report.currency;

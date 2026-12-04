@@ -51,11 +51,7 @@ function rawKeywordEntries(value: unknown): unknown[] {
   return [];
 }
 
-/**
- * Muted keywords saved by the Muted Keywords text field. Accepts the raw
- * comma-separated string the field edits, plus a string[] for programmatic
- * writes; entries may themselves contain separators.
- */
+/** Muted keywords saved by the Muted Keywords text field. */
 function parseNewsMutedKeywords(value: unknown): string[] {
   const seen = new Set<string>();
   const keywords: string[] = [];
@@ -139,9 +135,8 @@ export function useNewsMuteFilter<T extends { source?: string; title?: string }>
 const MAX_SOURCE_OPTIONS = 200;
 
 /**
- * Publisher vocabulary for the Muted Sources picker: distinct `source` values
- * from recently loaded articles, plus already-muted names so a source with no
- * recent stories can still be un-muted.
+ * Publisher vocabulary for the Muted Sources picker: distinct `source` values from recently loaded
+ * articles, plus already-muted names so a source with no recent stories can still be un-muted.
  */
 function collectNewsSourceOptions(
   articles: readonly { source?: string }[],

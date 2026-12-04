@@ -17,15 +17,7 @@ export interface InsiderBaseValues {
 
 const dash = (value: unknown, format: (value: number) => string) => (typeof value === "number" && Number.isFinite(value) ? format(value) : MISSING_VALUE);
 
-/**
- * Every row carries the currency its price and value are in (USD, as a Form 4
- * states them). With another base currency (CAD), each value is also given
- * in it at the daily close of USD/CAD on its transaction day, or the last
- * close before a weekend or holiday (`fxCloseOnOrBefore` over the history
- * PORT and PEB read), with the rate and that close's date beside it. The rate
- * reads as markets quote the pair (USD/CAD, EUR/USD), named by `fxPair`. When
- * the closes cannot be read the values stay in USD and the note says why.
- */
+/** Every row carries the currency its price and value are in (USD, as a Form 4 states them). */
 export async function withInsiderBaseValues(
   rows: readonly HeadlessPaneRow[],
   baseCurrency: string,

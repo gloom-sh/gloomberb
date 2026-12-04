@@ -90,9 +90,8 @@ const STAGE_ACTIVITY: Partial<Record<OnboardingStage, ResearchActivity>> = {
   upgrade: "onboarding_pro_viewed",
 };
 /**
- * A card button's letter key, shown only while no field is being typed in: in
- * a field the letter is typed (the Skip button's `s` went into the Ticker
- * field), and it acts on the card once Esc leaves the field.
+ * A card button's letter key, shown only while no field is being typed in: in a field the letter is
+ * typed (the Skip button's `s` went into the Ticker field), and it acts on the card once Esc leaves the field.
  */
 function cardKey(key: string, editingField: boolean): string | undefined {
   return editingField && key.length === 1 ? undefined : key;
@@ -104,12 +103,7 @@ function paneIdsOf(config: AppConfig): Set<string> {
     .flatMap((layout) => layout.instances.map((instance) => instance.instanceId)));
 }
 
-/**
- * Whether the workspace coach steps aside: while a pane opened after it is
- * open, as it does while Help has focus. It floats above the whole shell, so
- * it would otherwise cover a pane the user opened under it (a floating 13F
- * pane at the top right), and its keys would compete with that pane's.
- */
+/** Whether the workspace coach steps aside: while a pane opened after it is open, as it does while Help has focus. */
 function coachStepsAside(shownWith: ReadonlySet<string> | null, config: AppConfig): boolean {
   if (!shownWith) return false;
   for (const id of paneIdsOf(config)) if (!shownWith.has(id)) return true;
@@ -186,9 +180,7 @@ export function OnboardingWizard({ pluginRegistry, importBrokerPositions, onComp
     stateRef, dispatch,
   });
 
-  // Pro follows sign-in directly unless Gloom Cloud upgrades are suppressed
-  // (e.g. HN launch mode or Cloud plugin disabled). Email verification
-  // continues in the status bar, so an unread inbox never stalls the first session.
+  // Pro follows sign-in directly unless Gloom Cloud upgrades are suppressed (e.g. HN launch mode or Cloud plugin disabled).
   const account = useOnboardingAccount({
     nextStep: () => {
       if (!rerun) recordResearchActivity("onboarding_signed_in");

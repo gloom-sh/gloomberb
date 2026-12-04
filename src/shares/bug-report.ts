@@ -22,11 +22,7 @@ export interface BugReportContext {
   surface: PluginTarget;
 }
 
-/**
- * What a report says besides the line: the pane, the app version and where
- * it runs, `GP AAPL · v0.17.3 · desktop`. The form shows this same line
- * under the picture, so a long pane title is cut here, for both.
- */
+/** What a report says besides the line: the pane, the app version and where it runs, `GP AAPL · v0.17.3 · desktop`. */
 export function bugReportContextLine({ paneLabel, version, surface }: BugReportContext): string {
   return `${truncateWithEllipsis(paneLabel, BUG_REPORT_PANE_LABEL_MAX_CHARS)} · v${version} · ${SURFACE_NAMES[surface]}`;
 }

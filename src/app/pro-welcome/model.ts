@@ -7,14 +7,8 @@ import type { TickerRecord } from "../../types/ticker";
 import { trackedListings } from "../since-last-visit/model";
 
 /**
- * The row someone new to Pro sees, from the first day of their trial through
- * two weeks after their first charge: a few Pro functions they have not
- * opened yet, each on one of their own tickers. The trial is the week that
- * decides whether Pro is kept, so the row is there from its first day.
- * Everything it reads is already on this machine (the command bar's recent
- * runs, the layouts, the portfolios, watchlists and recently viewed tickers)
- * except the first charge's date, which the account's own plan answer
- * carries. Nothing about it is kept per account or sent anywhere.
+ * The row someone new to Pro sees, from the first day of their trial through two weeks after their
+ * first charge: a few Pro functions they have not opened yet, each on one of their own tickers.
  */
 
 const DAY_MS = 86_400_000;
@@ -65,10 +59,8 @@ export interface ProWelcomeEligibility {
 }
 
 /**
- * Someone on a trial of their own Pro plan, every day of it, and a payer of
- * their own plan from the day of their first paid charge through day 14. Not
- * with Pro through a team seat, not once dismissed, and for a payer not when
- * the server gave no first charge.
+ * Someone on a trial of their own Pro plan, every day of it, and a payer of their own plan from the
+ * day of their first paid charge through day 14.
  */
 export function proWelcomeEligible({ access, plan, dismissed, now }: ProWelcomeEligibility): boolean {
   if (dismissed || !plan || plan.proTeam) return false;

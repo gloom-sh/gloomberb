@@ -88,12 +88,7 @@ export interface CloudJobsSummaryPayload {
   /** Open postings the system dates within the last 30 days. */
   posted30d?: number | null;
   remoteShare: number | null;
-  /**
-   * Open roles that are standing postings for continuous-hiring positions
-   * (baristas, servers, store associates, nurses). One more of those says
-   * nothing about the company's plans; open minus evergreen is the count of
-   * specific roles.
-   */
+  /** Open roles that are standing postings for continuous-hiring positions (baristas, servers, store associates, nurses). */
   evergreenCount?: number;
   evergreenShare?: number | null;
   /** Share of open roles that are contract or temporary, among those known. */

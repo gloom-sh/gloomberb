@@ -1,11 +1,8 @@
 import { isUsableRect, type Rect } from "./geometry";
 
 /**
- * The desktop app's windows as this machine keeps them, beside the config
- * and never synced: which layout tabs each extra window shows, and for each
- * monitor arrangement where every window sat. A laptop that docks to two
- * screens and undocks to its own has two arrangements, and each comes back
- * as it was left.
+ * The desktop app's windows as this machine keeps them, beside the config and never synced: which
+ * layout tabs each extra window shows, and for each monitor arrangement where every window sat.
  */
 export const MAIN_WINDOW_ID = "main";
 
@@ -184,10 +181,7 @@ export function forgetWindow(setup: ScreenSetup, windowId: string): ScreenSetup 
   };
 }
 
-/**
- * Puts back a window `forgetWindow` took out: its tab list and its
- * placements, as `before` had them. Placements saved since stay.
- */
+/** Puts back a window `forgetWindow` took out: its tab list and its placements, as `before` had them. */
 export function restoreWindow(setup: ScreenSetup, before: ScreenSetup, windowId: string): ScreenSetup {
   const record = before.windows.find((entry) => entry.id === windowId);
   if (!record) return setup;
@@ -206,11 +200,7 @@ export function restoreWindow(setup: ScreenSetup, before: ScreenSetup, windowId:
   };
 }
 
-/**
- * Only the placements of windows that can open: the main window and the
- * extra windows listed. One whose tabs are gone was not restored, and its
- * placements would stay for good.
- */
+/** Only the placements of windows that can open: the main window and the extra windows listed. */
 function withoutStrayPlacements(setup: ScreenSetup): ScreenSetup {
   const kept = new Set([MAIN_WINDOW_ID, ...setup.windows.map((entry) => entry.id)]);
   let changed = false;

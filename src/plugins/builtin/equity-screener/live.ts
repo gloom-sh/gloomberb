@@ -9,9 +9,8 @@ import { isFiniteNumber } from "../../../utils/guards";
 import { isValuationMultiple, screenRowId } from "./model";
 
 /**
- * A screen row with its quote laid over it: price, change, volume and market
- * cap are the regular session's, and a pre-market, after-hours or overnight
- * print rides beside them in `extended`, measured from that session's close.
+ * A screen row with its quote laid over it: price, change, volume and market cap are the regular
+ * session's, and a pre-market, after-hours or overnight print rides beside them in `extended`, measured from that session's close.
  */
 export type LiveScreenRow = ScreenRow & {
   extended?: ExtendedSessionDisplay;
@@ -30,27 +29,21 @@ function screenRowQuoteKey(row: Pick<ScreenRow, "symbol" | "exchange">): string 
   return buildQuoteKey({ symbol: row.symbol, exchange: row.exchange });
 }
 
-/**
- * The quote's figure in place of the snapshot's. A snapshot figure that was a
- * last price on record goes with its print time and the reason it was stale;
- * any other reason (a cap's share count) still holds.
- */
+/** The quote's figure in place of the snapshot's. */
 function liveMetric(metric: ScreenMetric, value: number, asOf: string, observedAt: string): ScreenMetric {
   const { printedAt: _printedAt, ...rest } = metric;
   return { ...rest, value, asOf, observedAt, state: "available", ...(metric.state === "stale" ? { reason: null } : {}) };
 }
 
 /**
- * Multiples of the price, which move with it as `valuation` reprices them:
- * the snapshot serves each over its row's price (its cap, for P/B), so over
- * the quote's price it is the snapshot's times the price's move.
+ * Multiples of the price, which move with it as `valuation` reprices them: the snapshot serves each
+ * over its row's price (its cap, for P/B), so over the quote's price it is the snapshot's times the price's move.
  */
 const PRICE_MULTIPLE_FIELDS = ["trailingPE", "forwardPE", "priceToBook"] as const;
 
 /**
- * The company's name as its quote gives it, so a row reads as `quote` does
- * (the snapshot's without one), and the unit its quote is in: a line quoted
- * in pence keeps its pence decimals (GCP's £0.828).
+ * The company's name as its quote gives it, so a row reads as `quote` does (the snapshot's without
+ * one), and the unit its quote is in: a line quoted in pence keeps its pence decimals (GCP's £0.828).
  */
 function quoteNamed(row: ScreenRow, quote: Quote): LiveScreenRow {
   const name = quote.name?.trim();
@@ -62,17 +55,8 @@ function quoteNamed(row: ScreenRow, quote: Quote): LiveScreenRow {
 }
 
 /**
- * Price, day change, volume and market cap from a quote, over a snapshot row,
- * as `quote` headlines them: the live quote while the regular session trades,
- * then the completed session's close and its move (getRegularSessionQuoteDisplay,
- * as the boards read it), weekend and overnight included, so an extended print
- * never moves them. That print is the row's `extended`. Market cap scales with
- * the price so it keeps the snapshot's share basis. Membership, sort order and
- * percentiles stay the snapshot's, which ranks by the close too, so rows
- * neither reshuffle nor vanish between snapshots. A quote in another currency
- * unit (GBp against GBP), a stale one, or one older than the snapshot (a
- * live quote observed before it, a quote of an earlier day than the
- * snapshot's price) leaves the row alone.
+ * Price, day change, volume and market cap from a quote, over a snapshot row, as `quote` headlines
+ * them: the live quote while the regular session trades, then the completed session's close and its move (getRegularSessionQuoteDisplay, as the boards read it), weekend and overnight included, so an extended print never moves them.
  */
 function overlayLiveScreenRow(snapshotRow: ScreenRow, quote: Quote | null | undefined): LiveScreenRow {
   if (!quote) return snapshotRow;
@@ -143,12 +127,7 @@ function positionsByQuoteKey(rows: readonly ScreenRow[]): Map<string, number[]> 
   return positions;
 }
 
-/**
- * The rows with their quotes laid over them. Only the rows a quote names are
- * touched, so a long list costs what its quotes do, and the same array comes
- * back while none of them moved a row (a tick for a row off the loaded pages,
- * or one that changes none of what the row shows).
- */
+/** The rows with their quotes laid over them. */
 function overlayRows(
   rows: readonly ScreenRow[],
   quotes: Iterable<readonly [string, Quote | null | undefined]>,
@@ -188,15 +167,7 @@ export function overlayScreenQuotes(rows: readonly ScreenRow[], quotes: Readonly
 /** The fields a quote moves on a row (overlayLiveScreenRow). */
 const LIVE_SORT_FIELDS: ReadonlySet<string> = new Set(["price", "changePercent", "volume", "marketCap", ...PRICE_MULTIPLE_FIELDS]);
 
-/**
- * Rows in the screen's order by the figures they show. A sort on a field the
- * quotes move (price, change, volume, market cap, the P/Es and P/B) is redone on the overlaid
- * values, so the column reads monotone: GRAB's snapshot cap, two closes old,
- * kept it above MANH after its quote moved it below. Rows without a
- * value stay last, a multiple at zero or below just before them, and ties
- * keep the snapshot's order. Any other sort is the
- * snapshot's, which the overlay does not touch.
- */
+/** Rows in the screen's order by the figures they show. */
 export function sortLiveScreenRows<T extends ScreenRow>(rows: readonly T[], sort: ScreenDefinition["sort"]): T[] {
   if (!LIVE_SORT_FIELDS.has(sort.field)) return [...rows];
   const field = sort.field as "price" | "changePercent" | "volume" | "marketCap" | (typeof PRICE_MULTIPLE_FIELDS)[number];
@@ -215,12 +186,7 @@ export function sortLiveScreenRows<T extends ScreenRow>(rows: readonly T[], sort
     .map(({ row }) => row);
 }
 
-/**
- * Where each row sits in the screen's order by the figures it shows
- * (sortLiveScreenRows), by row id in that order. The pane takes it from
- * figures sampled every few seconds, so a tick reorders nothing: the rows it
- * moves are placed by it (placeLiveScreenRows), and the sort is not redone.
- */
+/** Where each row sits in the screen's order by the figures it shows (sortLiveScreenRows), by row id in that order. */
 export function liveScreenPlaces(rows: readonly ScreenRow[], sort: ScreenDefinition["sort"]): ReadonlyMap<string, number> {
   return new Map(sortLiveScreenRows(rows, sort).map((row, index) => [screenRowId(row), index]));
 }

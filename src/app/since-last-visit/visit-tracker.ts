@@ -5,10 +5,8 @@ import { logFailure } from "../../utils/log-failure";
 import { readVisitBaseline, type VisitBaseline, type VisitObservation } from "./model";
 
 /**
- * The last visit (when it was, and its prices) lives in the app's local state
- * store (SQLite in the terminal and the desktop app, browser storage on the
- * web), one row per account, never in config.json, cloud sync or anything
- * sent anywhere.
+ * The last visit (when it was, and its prices) lives in the app's local state store (SQLite in the
+ * terminal and the desktop app, browser storage on the web), one row per account, never in config.json, cloud sync or anything sent anywhere.
  */
 const STATE_OWNER = "core.since-last-visit";
 const KEY_PREFIX = "visit:";

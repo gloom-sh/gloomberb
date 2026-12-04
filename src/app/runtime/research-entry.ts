@@ -2,9 +2,8 @@ import { tickerHasListingSuffix } from "../../sources/listing-symbols";
 import { isSharedExchangeCode, parsePublicTickerKey, publicTickerKey } from "../../utils/exchanges";
 
 /**
- * The listing a link names, from a symbol and the venue beside it: the key
- * `?ticker=` and a `gloomberb://ticker/` link carry. Null for a symbol or a
- * venue no link carries.
+ * The listing a link names, from a symbol and the venue beside it: the key `?ticker=` and a
+ * `gloomberb://ticker/` link carry.
  */
 export function researchLinkSymbol(ticker: string | null | undefined, venue?: string | null): string | null {
   const symbol = ticker?.trim().toUpperCase();
@@ -15,10 +14,7 @@ export function researchLinkSymbol(ticker: string | null | undefined, venue?: st
   if (!validSymbol) return null;
   const exchange = venue?.trim().toUpperCase();
   if ([exchange, requested.exchange].some((code) => code && !/^[A-Z0-9][A-Z0-9 ._-]{0,31}$/.test(code))) return null;
-  // Carry a separate venue through the same listing-qualified resolver used by
-  // search and deep links. An explicit symbol suffix/key remains authoritative.
-  // A code that names several venues (TSE: Tokyo or Toronto) stays as typed for
-  // the resolver to read as the one the symbol trades on.
+  // Carry a separate venue through the same listing-qualified resolver used by search and deep links.
   return exchange && !requested.exchange && !tickerHasListingSuffix(symbol)
     ? isSharedExchangeCode(exchange) ? `${symbol}:${exchange}` : publicTickerKey(symbol, exchange)
     : symbol;

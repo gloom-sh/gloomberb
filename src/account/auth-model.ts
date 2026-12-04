@@ -1,8 +1,6 @@
 /**
- * Shared email/password auth logic for every sign-in surface (onboarding,
- * auth dialog), kept out of React so the transitions that gate a network call
- * (validation, retry classification, username derivation) can be exercised
- * without rendering.
+ * Shared email/password auth logic for every sign-in surface (onboarding, auth dialog), kept out of
+ * React so the transitions that gate a network call (validation, retry classification, username derivation) can be exercised without rendering.
  */
 import { logFailure } from "../utils/log-failure";
 import { apiClient, type AuthUser } from "../api-client";
@@ -10,11 +8,7 @@ import { identifyResearchUser } from "../api-client/research-activity";
 import { t } from "../i18n";
 import { accountSession as chatController } from "./session";
 
-/**
- * `signup` is the one email form that serves new and returning accounts (a
- * duplicate email falls through to login); `login` is that same form after the
- * fall-through failed on the password.
- */
+/** `signup` is the one email form that serves new and returning accounts (a duplicate email falls through to login). */
 export type AccountSub = "signup" | "login" | "qr" | "signed-in";
 
 export type AccountMode = "signup" | "login";
@@ -53,11 +47,7 @@ export function validateAccountPassword(password: string, mode: AccountMode): st
   return null;
 }
 
-/**
- * Sign-up needs a username the caller never typed. Derive a stable one from the
- * email local part; `attempt > 0` appends a suffix so a taken username can be
- * retried without bouncing the user back into the form.
- */
+/** Sign-up needs a username the caller never typed. */
 export function deriveUsernameFromEmail(email: string, attempt = 0): string {
   const localPart = email.trim().toLowerCase().split("@")[0] ?? "";
   let base = localPart.replace(/[^a-z0-9_]+/g, "_").replace(/_{2,}/g, "_").replace(/^_+|_+$/g, "");

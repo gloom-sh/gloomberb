@@ -18,10 +18,8 @@ function edges(guide: CompositeEventGuide): number[] {
 }
 
 /**
- * Dated events' guides in a panel's bitmap, painted before the marks so a bar
- * on the event's day still reads across its own guide: one pixel wide on the
- * bar's centre, dotted for an event whose day is not known yet. A period is
- * shaded from its first day to its last, a guide at each end.
+ * Dated events' guides in a panel's bitmap, painted before the marks so a bar on the event's day still
+ * reads across its own guide: one pixel wide on the bar's centre, dotted for an event whose day is not known yet.
  */
 export function paintEventGuides(
   data: Uint8Array,
@@ -53,10 +51,8 @@ export function paintEventGuides(
 const open = (cell: string | undefined) => cell === undefined || cell === " " || cell === "·";
 
 /**
- * The text plot's guides, `╎`, or `┆` for an event whose day is not known
- * yet (at each end of its period), in blank and grid cells only, and never
- * in the cell just above or below a mark, so the day's candle keeps its high
- * and low readable.
+ * The text plot's guides, `╎`, or `┆` for an event whose day is not known yet (at each end of its
+ * period), in blank and grid cells only, and never in the cell just above or below a mark, so the day's candle keeps its high and low readable.
  */
 export function writeEventGuidesText(rows: string[][], width: number, guides: readonly CompositeEventGuide[]): void {
   const maxX = Math.max(width - 1, 0);

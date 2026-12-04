@@ -37,9 +37,8 @@ function paneChannelId(instance: PaneInstanceConfig): string | null {
 }
 
 /**
- * The Chat pane the command bar shows a conversation in: the one already on
- * it, else the focused one, else the one in front. Null when none is open, so
- * the caller opens one.
+ * The Chat pane the command bar shows a conversation in: the one already on it, else the focused one,
+ * else the one in front.
  */
 export function pickChatPaneToReuse(
   layout: LayoutConfig,
@@ -75,9 +74,8 @@ function setChatPaneJump(
 }
 
 /**
- * Opens an unread channel at the message in the layout's chat pane (the one
- * already on that channel, else the focused one, else the one in front) and
- * closes the unread list. With no chat pane, the caller opens one.
+ * Opens an unread channel at the message in the layout's chat pane (the one already on that channel,
+ * else the focused one, else the one in front) and closes the unread list.
  */
 export function applyUnreadInboxItemToConfig(
   config: AppConfig,

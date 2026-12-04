@@ -50,9 +50,8 @@ export function checkScheduledEventAlertsNow(): void {
 }
 
 /**
- * A release's row on the date a rule follows, when it is one whose figures
- * the rule still waits for: not yet sent, and due after the rule was set (one
- * set after its time sends none, so follows the next listing at once).
+ * A release's row on the date a rule follows, when it is one whose figures the rule still waits for:
+ * not yet sent, and due after the rule was set (one set after its time sends none, so follows the next listing at once).
  */
 function awaitedRow(rule: EventAlertRule, scheduled: ScheduledRule, calendar: readonly EconEvent[] | null): EconEvent | null {
   if (!calendar || !rule.eventDate || rule.printedFor === rule.eventDate || !followsRelease(scheduled.target)) return null;
@@ -62,17 +61,8 @@ function awaitedRow(rule: EventAlertRule, scheduled: ScheduledRule, calendar: re
 }
 
 /**
- * Looks up the next date of every active earnings, macro and calendar event
- * rule, keeps it on the rule so lists can show it, and notifies once per event
- * when its lead time is reached. An earnings rule set for results keeps the
- * report day it waits for until the actual EPS is out, then alerts with it.
- * CPI, FOMC and calendar releases alert again once their figures print, read
- * from the economic calendar: asked for every minute from the release time
- * for half an hour, then at the regular checks for up to `PRINT_WINDOW_MS`.
- * The date the rule alerted for, and the one it sent figures for, are saved
- * on it, so a restart or another device does not alert again; the next
- * event's date arms it again. Runs while the app is open; with no such rules
- * it requests nothing.
+ * Looks up the next date of every active earnings, macro and calendar event rule, keeps it on the rule
+ * so lists can show it, and notifies once per event when its lead time is reached.
  */
 export function startScheduledEventAlerts(
   ctx: Pick<GloomPluginContext, "configState" | "notify" | "showPane" | "pinTicker" | "getTicker" | "log">,
@@ -281,11 +271,8 @@ export function startScheduledEventAlerts(
 }
 
 /**
- * The event date a rule follows after a lookup: the next one found, none when
- * the lookup found none, and the one already known when it failed. A results
- * alert keeps the report day it is still waiting on, as the lookup moves to
- * the next report once that day has passed; a release keeps its day while its
- * figures are still to be sent.
+ * The event date a rule follows after a lookup: the next one found, none when the lookup found none,
+ * and the one already known when it failed.
  */
 function followedDate(
   rule: EventAlertRule,

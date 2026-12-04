@@ -14,12 +14,7 @@ export interface CurvePoint {
   asOf?: string | null;
 }
 
-/**
- * What a series is to the curve. The primary is the curve the rows, the
- * cursor and the readout follow; a ghost is a look-back read as a change
- * against it; a reference (a policy rate, a flat line) is drawn and named once
- * but is never a row; a marker is points at their own x, never a row or a step.
- */
+/** What a series is to the curve. */
 export type CurveSeriesRole = "primary" | "ghost" | "reference" | "marker";
 
 /** How x spreads across the plot: by value, by log value (maturities), or one slot per row. */
@@ -323,10 +318,7 @@ function curveLegendRows(series: readonly CurveSeries[], width: number, caption?
   return caption ? 1 : curveLegendLayout(series, width).length;
 }
 
-/**
- * Rows a curve surface needs to read: its legend, four plot rows, the axis
- * and the readout. The chart-table kit drops the band to a strip below this.
- */
+/** Rows a curve surface needs to read: its legend, four plot rows, the axis and the readout. */
 export function curveSurfaceMinRows({ series, width, caption, slope = false }: {
   series: readonly CurveSeries[];
   width: number;
@@ -337,9 +329,8 @@ export function curveSurfaceMinRows({ series, width, caption, slope = false }: {
 }
 
 /**
- * The one-row stand-in for a curve in a short pane: the caption, the primary
- * curve's shape from the short end to the long, and the selected point's value
- * (the last one when nothing is selected).
+ * The one-row stand-in for a curve in a short pane: the caption, the primary curve's shape from the
+ * short end to the long, and the selected point's value (the last one when nothing is selected).
  */
 export function curveStrip(series: readonly CurveSeries[], formatValue: (value: number) => string, options: {
   caption?: string;

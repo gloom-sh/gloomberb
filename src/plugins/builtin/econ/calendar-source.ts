@@ -33,13 +33,7 @@ export type EconCalendarFrom =
     failure: string | null;
   };
 
-/**
- * The calendar from a UTC day, with the past events the stored calendar
- * holds. A server that keeps no past events (404), one that fails (5xx, an
- * unreadable answer) and no network all leave `events` null, so `econ`
- * still lists the current calendar. A request the server refuses (422, a
- * date too far back) throws with the server's message.
- */
+/** The calendar from a UTC day, with the past events the stored calendar holds. */
 export async function fetchEconCalendarFrom(from: string): Promise<EconCalendarFrom> {
   try {
     const payload = await apiClient.getCloudEconomicCalendarFrom(from);

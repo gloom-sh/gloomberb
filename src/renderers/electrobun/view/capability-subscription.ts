@@ -15,13 +15,7 @@ export interface CapabilitySubscriptionTransport {
   onEvent(subscriptionId: string, listener: (event: unknown) => void): () => void;
 }
 
-/**
- * Runs a capability subscription in the Bun process and forwards its events
- * until the returned dispose is called. The Bun process only registers a
- * subscription once its subscribe request lands, so an unsubscribe sent while
- * that request is in flight would be a no-op and leave it running. Disposing
- * early therefore defers the unsubscribe until the subscribe settles.
- */
+/** Runs a capability subscription in the Bun process and forwards its events until the returned dispose is called. */
 export function subscribeCapability(
   transport: CapabilitySubscriptionTransport,
   { onEvent, onSubscribed, onError, ...request }: CapabilitySubscriptionOptions,

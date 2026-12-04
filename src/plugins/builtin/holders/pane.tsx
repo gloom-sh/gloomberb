@@ -84,11 +84,7 @@ function cikMatches(rows: readonly HolderRow[]): Map<string, Holder13FMatch> {
 /** The width of a three-letter badge ("13F", "ADR"): the label and its padding. */
 const BADGE_WIDTH = 5;
 
-/**
- * A holder's name and its markers. ADR: a position held as receipts on a home line's list. 13F: a fund
- * whose filing opens on Enter or o. The name gives way first, so the markers survive a narrow column;
- * the cell says how wide it draws whole (`contentWidth`), so the table fits the column to it.
- */
+/** A holder's name and its markers. */
 function holderNameCell(
   name: string,
   { receipts, fund }: { receipts: string; fund: boolean },
@@ -114,10 +110,8 @@ function holderNameCell(
 const INDEX_UNREAD = "holder index could not be read; short list";
 
 /**
- * The footer's segment for the source's short list standing in for a 13F
- * holder index that could not be read: what the rows are, and when the list
- * was read (`readAt`). When the list is itself a saved copy, the saved copy's
- * own segment says when, and a capture's status line says it in UTC.
+ * The footer's segment for the source's short list standing in for a 13F holder index that could not
+ * be read: what the rows are, and when the list was read (`readAt`).
  */
 function indexUnreadFooter(readAt: number | null, savedCopy: boolean, now = Date.now()): PaneFooterSegment {
   const when = !savedCopy && readAt !== null ? ` from ${footerTimeText(readAt, now)}` : "";

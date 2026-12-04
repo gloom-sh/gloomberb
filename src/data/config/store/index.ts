@@ -18,11 +18,7 @@ export interface ConfigStoreHost {
   resetAllData(dataDir: string): Promise<void>;
   exportConfig(config: AppConfig, destPath: string): Promise<void>;
   importConfig(dataDir: string, srcPath: string): Promise<AppConfig>;
-  /**
-   * Reports each change another program makes to the config while this one
-   * runs (a `gloom` command run beside the app). A host whose config no other
-   * program writes leaves it out.
-   */
+  /** Reports each change another program makes to the config while this one runs (a `gloom` command run beside the app). */
   watchExternalChanges?(dataDir: string, listener: (change: ExternalConfigChange) => void): () => void;
 }
 
@@ -86,11 +82,7 @@ export async function importConfig(dataDir: string, srcPath: string): Promise<Ap
   return (await getHost()).importConfig(dataDir, srcPath);
 }
 
-/**
- * Calls `listener` with each change another program makes to the config of
- * `dataDir` while this one runs. The listener folds it into the app's state
- * at once: saves already waiting are written with it.
- */
+/** Calls `listener` with each change another program makes to the config of `dataDir` while this one runs. */
 export function watchExternalConfigChanges(dataDir: string, listener: (change: ExternalConfigChange) => void): () => void {
   let stop: (() => void) | null = null;
   let stopped = false;

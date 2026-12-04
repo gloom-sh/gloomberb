@@ -12,12 +12,7 @@ import { CORRELATION_PRICE_RETURN_NOTE, CORRELATION_RETURN_BASIS, GEO_CORRELATIO
 import { newestReportTime } from "../../../utils/utc-time";
 import { DAILY_CLOSES } from "../shared/report-freshness";
 
-/**
- * Daily closes with the exchange the symbol trades on, which the session note
- * needs. A symbol that is not in the local data names no exchange, so its
- * quote says where it lists; a missing quote only leaves the note out.
- * `bars` counts the bars read, contradictory ones included.
- */
+/** Daily closes with the exchange the symbol trades on, which the session note needs. */
 async function loadListedHistory(ctx: HeadlessPaneContext, key: string, range: TimeRange, alwaysQuote = false) {
   const { symbol, exchange } = await resolveHeadlessInstrument(ctx, key);
   const context = ctx.refresh ? { cacheMode: "refresh" as const } : undefined;
@@ -30,9 +25,8 @@ async function loadListedHistory(ctx: HeadlessPaneContext, key: string, range: T
 }
 
 /**
- * The notes a pair's daily returns need, as `correlation` gives them: when
- * its two closes are taken, where they differ (an HKEX close against a coin's
- * UTC day), once per distinct note.
+ * The notes a pair's daily returns need, as `correlation` gives them: when its two closes are taken,
+ * where they differ (an HKEX close against a coin's UTC day), once per distinct note.
  */
 function sessionCloseNotes(pairs: ReadonlyArray<{ left: string; right: string; lastSharedDate: string | null }>, histories: ReadonlyMap<string, { listingSymbol: string; exchange: string }>): string[] {
   const notes = pairs.flatMap(({ left, right, lastSharedDate }) => {

@@ -27,19 +27,8 @@ import { REDACTED, redactConfig, redactRelayResult, redactResource } from "./red
 import { keyArgumentLines, shortValue, type CallSummary } from "./summary";
 
 /**
- * Runs the tool calls Gloom Cloud relays from a remote assistant, in this
- * app, and decides on its own whether each may run: the server's word is
- * never enough.
- *
- * 1. The tool must be one this app generated (manifest.ts).
- * 2. The assistant must be approved for this terminal (one prompt each).
- * 3. A call under the `confirm` policy needs the person's Allow for that
- *    call, given in this app within 60 s. Nothing the server sends counts.
- * 4. Right before running, the call must still be live: not cancelled by the
- *    server, not revoked, not from a closed connection, not answered.
- *
- * Waiting for the person and running the call are separate budgets: up to
- * 60 s for an answer, then up to 15 s for the operation.
+ * Runs the tool calls Gloom Cloud relays from a remote assistant, in this app, and decides on its own
+ * whether each may run: the server's word is never enough.
  */
 
 export const CONFIRM_WINDOW_MS = 60_000;
@@ -107,10 +96,7 @@ interface PlannedCall {
   request: RemoteControlRequest | null;
   binding: TerminalRelayToolKind;
   confirm: CallSummary | null;
-  /**
-   * The operation's own key for the change `confirm` describes, from its dry
-   * run. Passed back once the person allows it, so the app does not ask twice.
-   */
+  /** The operation's own key for the change `confirm` describes, from its dry run. */
   confirmKey?: string;
   /** A call that acts on what is on screen, checked again right before it runs (policy.ts). */
   recheck?: UiCallPlan["recheck"];
@@ -134,11 +120,7 @@ const DATA_FIELDS = new Set(["operation", "query", "symbol", "exchange", "count"
 /** Operations whose dry run says what they would change, and that take a confirmed key. */
 const PLANNED_OPERATIONS = new Set(["watchlist.add", "watchlist.remove"]);
 
-/**
- * A market data read built field by field from what the tool allows. Relay
- * input is never spread into a request: a `type` or `requests` key in it must
- * not turn a read into a call or a batch.
- */
+/** A market data read built field by field from what the tool allows. */
 function dataRequest(input: Record<string, unknown>): RemoteMarketDataRequest {
   const unknown = Object.keys(input).filter((key) => !DATA_FIELDS.has(key));
   if (unknown.length > 0) {
@@ -530,10 +512,8 @@ export class TerminalRelayEngine {
   }
 
   /**
-   * An operation whose dry run resolves what it would change (watchlist.add
-   * names the list and the listing it found) is described by that, not by
-   * its arguments. A dry run the app refuses is the call's answer: nothing
-   * is asked and nothing runs.
+   * An operation whose dry run resolves what it would change (watchlist.add names the list and the
+   * listing it found) is described by that, not by its arguments.
    */
   private async plannedChange(
     operation: string,

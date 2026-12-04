@@ -5,11 +5,7 @@ const SHOT_SOCKET_MAX_IN_FLIGHT = 16;
 /** How long a read waits for its reply on the socket before it is made over HTTP instead. */
 const SHOT_SOCKET_CALL_TIMEOUT_MS = 20_000;
 
-/**
- * Sends a read over the socket. Resolves to null when the socket cannot carry
- * it (closed before or while it waited, or no reply in time): the caller makes
- * it over HTTP then. Null at once when the socket has closed.
- */
+/** Sends a read over the socket. */
 export type ShotApiSocketSend = (
   call: Omit<ShotApiSocketRead, "id"> | Omit<ShotMarketSocketCall, "id">,
   signal: AbortSignal | null | undefined,

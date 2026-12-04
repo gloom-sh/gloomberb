@@ -1,11 +1,6 @@
 import type { FloatMetricTreemapTile, MetricTreemapItem } from "./layout";
 
-/**
- * A treemap with an optional two-level hierarchy (sector, then industry) and
- * an "Other" block for names too small to draw. Items without a `group` lay
- * out flat. Every block is squarified, so the canvas is always filled; a
- * header band is reserved only where its block has room for it.
- */
+/** A treemap with an optional two-level hierarchy (sector, then industry) and an "Other" block for names too small to draw. */
 
 export interface TreemapRect {
   x: number;
@@ -56,10 +51,7 @@ export interface MetricTreemapSceneOptions {
   subgroupInset: number;
   /** Header band height for groups and subgroups. */
   headerHeight: readonly [number, number];
-  /**
-   * The smallest block that carries its header. A subgroup header also needs
-   * company: a one-name industry never gets one, its tile already says it all.
-   */
+  /** The smallest block that carries its header. */
   headerMin: readonly [BoxSize, BoxSize];
   /** Smaller tiles fold into Other. */
   minTile: BoxSize;
@@ -93,11 +85,7 @@ function worstRatio(sum: number, min: number, max: number, side: number): number
   return Math.max((sideSquared * max) / sumSquared, sumSquared / (sideSquared * min));
 }
 
-/**
- * Squarified treemap of `weights`, in order, filling `rect`. Strips share
- * edges computed from one running sum, so snapping a shared edge rounds it
- * the same way for both neighbours and blocks never overlap or gap.
- */
+/** Squarified treemap of `weights`, in order, filling `rect`. */
 function squarifyRects(
   weights: readonly number[],
   rect: TreemapRect,
@@ -202,11 +190,7 @@ function byWeight<T extends { weight: number }>(left: T, right: T): number {
 /** Where each block and tile sat in the last layout, so a refresh keeps the board in place. */
 type SceneRanks = ReadonlyMap<string, number>;
 
-/**
- * A block or tile overtakes the one before it only when it is this much
- * larger. Without it two sectors of nearly equal size swap places on a
- * refresh and every tile flies across the board.
- */
+/** A block or tile overtakes the one before it only when it is this much larger. */
 const ORDER_HYSTERESIS = 1.06;
 
 function groupRankKey(group: string | null): string {

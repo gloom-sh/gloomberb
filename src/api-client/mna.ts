@@ -1,9 +1,5 @@
 import type { CompanyFrom } from "../types/company-from";
-/**
- * Mergers and acquisitions read from news, press releases and SEC filings.
- * A deal is one target and one buyer; a target with competing bidders has a
- * deal per bidder.
- */
+/** Mergers and acquisitions read from news, press releases and SEC filings. */
 
 /** Reported talks, a signed or launched deal, or its end. */
 export type MnaStatus = "talks" | "pending" | "completed" | "terminated";
@@ -27,11 +23,7 @@ export interface MnaTerms {
   /** The listing the exchange ratio pays in, usually the acquirer's. */
   ratioSymbol: string | null;
   currency: string | null;
-  /**
-   * Each holder chooses the cash or the shares (usually prorated to a fixed
-   * mix) instead of getting both. Older servers leave it out, and read every
-   * deal with both legs as paying them together.
-   */
+  /** Each holder chooses the cash or the shares (usually prorated to a fixed mix) instead of getting both. */
   election?: boolean;
   /** A contingent value right rides on top of the per-share terms. */
   cvr: boolean;
@@ -71,10 +63,8 @@ export interface MnaDeal {
 }
 
 /**
- * The day after which either side may end the merger agreement if the deal
- * has not closed: a deadline, not an expected close. Some agreements move it
- * later on their own on a stated condition (regulatory approvals still
- * pending); `extendedTo` is that day and `extension` the condition, briefly.
+ * The day after which either side may end the merger agreement if the deal has not closed: a deadline,
+ * not an expected close.
  */
 export interface MnaOutsideDate {
   /** `YYYY-MM-DD`. */

@@ -44,28 +44,19 @@ export function optionMid(quote: Pick<ParityQuote, "bid" | "ask"> & { quoteStale
 }
 
 /**
- * How far under intrinsic an ask has to be to be no market: 2% of the
- * underlying, so a deep in-the-money quote minutes behind a moving price (a
- * chain refreshed every few minutes beside a live price) is not read as one.
- * The server marks the same quotes (and those quoted before the session)
- * `quoteStale`.
+ * How far under intrinsic an ask has to be to be no market: 2% of the underlying, so a deep
+ * in-the-money quote minutes behind a moving price (a chain refreshed every few minutes beside a live price) is not read as one.
  */
 const UNDER_INTRINSIC_MARGIN = 0.02;
 
-/**
- * Cash-settled index roots, exercised only at expiry (European style), as the
- * server lists them. Such an option can be worth less than intrinsic: a deep
- * in-the-money SPX put a year out is worth about the strike discounted to
- * expiry less the index.
- */
+/** Cash-settled index roots, exercised only at expiry (European style), as the server lists them. */
 const EUROPEAN_INDEX_ROOTS: ReadonlySet<string> = new Set([
   "SPX", "SPXW", "SPXPM", "XSP", "NDX", "NDXP", "XND", "RUT", "RUTW", "MRUT", "VIX", "VIXW", "DJX", "XEO", "MXEA", "MXEF",
 ]);
 
 /**
- * Whether a contract can be exercised before expiry, so no quote of it is worth less than intrinsic: a listed US
- * stock or fund option. A venue-marked coin option (Deribit's) and a cash-settled index root are European; a
- * contract named outside OCC's form is not judged. One without a symbol is taken as a stock's.
+ * Whether a contract can be exercised before expiry, so no quote of it is worth less than intrinsic: a
+ * listed US stock or fund option.
  */
 function americanExercise(contract: { contractSymbol?: string; mark?: unknown }): boolean {
   if (contract.mark != null) return false;
@@ -74,10 +65,7 @@ function americanExercise(contract: { contractSymbol?: string; mark?: unknown })
   return root != null && !EUROPEAN_INDEX_ROOTS.has(root);
 }
 
-/**
- * Whether an ask sits under the option's intrinsic value at `spot`: a quote no one could trade. Only an American
- * option is held to it (`americanExercise`).
- */
+/** Whether an ask sits under the option's intrinsic value at `spot`: a quote no one could trade. */
 export function quoteUnderIntrinsic(
   quote: Pick<ParityQuote, "strike" | "ask" | "contractSymbol"> & { mark?: unknown }, side: "call" | "put", spot: number | undefined,
 ): boolean {
@@ -120,14 +108,8 @@ export interface ImpliedForward {
 }
 
 /**
- * Largest log gap between a parity forward and spot grown at the risk-free rate:
- * 5% for spot and chain observed at different times plus 100% a year of
- * dividend and borrow carry. Stale quotes left on far strikes (for example
- * contracts listed before a split) otherwise produce forwards several times spot.
- * A genuine forward can still exceed it: a hard-to-borrow name with extreme
- * borrow cost, or a short-dated chain around a special dividend loses its
- * forward. Volatility indices are exempt because their options settle on a
- * future that can trade far from the spot index.
+ * Largest log gap between a parity forward and spot grown at the risk-free rate: 5% for spot and chain
+ * observed at different times plus 100% a year of dividend and borrow carry.
  */
 function maxParityCarryLogGap(years: number, underlying?: string): number {
   if (underlying && VOLATILITY_INDEX.test(underlying)) return Infinity;

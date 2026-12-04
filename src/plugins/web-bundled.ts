@@ -22,13 +22,7 @@ export const WEB_BUNDLED_PLUGIN_PACKAGES = [
   "gloom-prediction-markets",
 ] as const;
 
-/**
- * One compiled plugin, as the build hands it to the browser.
- *
- * The identity is repeated here rather than read from the module because it is
- * needed before the module loads, and especially when it fails to: that is the
- * case where the marketplace has to name the plugin that broke.
- */
+/** One compiled plugin, as the build hands it to the browser. */
 export interface WebBundledPluginDescriptor {
   id: string;
   name: string;

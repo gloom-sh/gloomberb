@@ -33,11 +33,8 @@ export interface BugReportDialogProps extends PromptContext<BugReportSent> {
 }
 
 /**
- * Report a Bug: the pane's picture as it will be posted, the pane and the
- * app version, and one line saying what went wrong, all public in #bugs. A
- * pane that shows the person's own data asks before sending: Enter in the
- * line moves to Send, and Send takes a press of its own. A
- * failed send keeps the form and the line.
+ * Report a Bug: the pane's picture as it will be posted, the pane and the app version, and one line
+ * saying what went wrong, all public in #bugs.
  */
 export function BugReportDialog({
   dialogId,
@@ -62,9 +59,7 @@ export function BugReportDialog({
   // State lags a render behind: two presses in one terminal read would both see `sending` false.
   const sendingRef = useRef(false);
   const [error, setError] = useState<string | null>(null);
-  // The Enter that moved to Send, held or pressed twice, must not press it:
-  // Send by key waits until the key has been up a moment. A terminal without
-  // the kitty keyboard protocol sends a held key as fresh presses.
+  // The Enter that moved to Send, held or pressed twice, must not press it: Send by key waits until the key has been up a moment.
   const [sendKey] = useState(createOneShot);
   const question = capture.personalData ? personalDataQuestion(capture.personalData) : null;
 

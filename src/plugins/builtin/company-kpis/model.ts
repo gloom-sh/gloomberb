@@ -169,10 +169,8 @@ export function allGuidance(data: GuidancePayload): KpiGuidance[] {
   return [...new Map([...data.guidance, ...data.history].map((row) => [row.id, row])).values()];
 }
 /**
- * How far back the period just before is, for the kinds that repeat: in fiscal
- * quarters, and in days between period ends (52- and 53-week calendars included).
- * A year to date repeats a year later: the nine months to September against
- * the nine months to September before, never against the same year's half.
+ * How far back the period just before is, for the kinds that repeat: in fiscal quarters, and in days
+ * between period ends (52- and 53-week calendars included).
  */
 const PERIOD_STEP: Partial<Record<KpiObservation["period"]["kind"], { quarters: number; days: readonly [number, number] }>> = {
   quarter: { quarters: 1, days: [80, 100] },
@@ -181,17 +179,7 @@ const PERIOD_STEP: Partial<Record<KpiObservation["period"]["kind"], { quarters: 
   ytd: { quarters: 4, days: [350, 380] },
 };
 const DAY_MS = 86_400_000;
-/**
- * A KPI's change on the period just before: N/M off a zero or negative base,
- * where a percentage of it says nothing. A quarter is set against the quarter
- * before it and a year against the year before, never against an older one
- * when that period is missing: Tencent's Q2 2026 revenue over its Q3 2025 one
- * read +6.19% as if quarter on quarter, where the quarter before gave +4%.
- * A year to date is set against the same window a year earlier: nine months
- * against the half of the same year read +52.73% for an insurer whose nine
- * months grew 0.9%. A balance is set against the balance before it; a period
- * of another kind ("other") against none, its window being unknown.
- */
+/** A KPI's change on the period just before: N/M off a zero or negative base, where a percentage of it says nothing. */
 export function observationChange(row: KpiObservation, observations: KpiObservation[]): { value: number | null; unit: string; notMeaningful?: true } {
   const fiscalOrder = (item: KpiObservation) => item.period.fiscalYear !== null && (item.period.kind === "year" || item.period.fiscalQuarter !== null)
     ? item.period.fiscalYear * 4 + (item.period.fiscalQuarter ?? 0) : null;

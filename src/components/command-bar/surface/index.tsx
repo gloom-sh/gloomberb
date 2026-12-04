@@ -125,9 +125,7 @@ export function CommandBar({
     setRootQuery,
   } = nav;
 
-  // Searches follow the Usage setting, both what the AI may keep and the
-  // report. Read from the live store: turning Usage off from the bar must
-  // count at once, not at the bar's next render (it may never render again).
+  // Searches follow the Usage setting, both what the AI may keep and the report.
   const liveStateRef = useAppStateRef();
   const searchLoggingAllowed = useCallback(() => usageTelemetryAllowed(liveStateRef.current.config), [liveStateRef]);
   // Filled in below, once the assist runtime has run.
@@ -148,9 +146,7 @@ export function CommandBar({
     routeOpen: currentRoute !== null,
     searchIdFor,
   });
-  // Every close that follows something running goes through here, so the
-  // search report sends what ran rather than a dismissal. Esc, a click outside
-  // the bar and the bar's own key close without it.
+  // Every close that follows something running goes through here, so the search report sends what ran rather than a dismissal.
   const closeAfterRun = useCallback((options?: { revertThemePreview?: boolean }) => {
     finishSearchReport();
     closeAll(options);
@@ -226,9 +222,7 @@ export function CommandBar({
     ? listingChoiceQuery(rootQuery)
     : null;
 
-  // Runs the typed text again once a plugin installed from the bar is in, the
-  // way a key bound to it would. Not over a dialog opened since: the bar would
-  // sit over it without its keys, and close a form the user is filling in.
+  // Runs the typed text again once a plugin installed from the bar is in, the way a key bound to it would.
   const rerunQuery = useCallback((query: string) => {
     if (isDialogOpen()) return;
     dispatch({ type: "SET_COMMAND_BAR", open: true, query, launch: { kind: "run-query", query } });
@@ -281,12 +275,7 @@ export function CommandBar({
   const runRootQueryRef = useRef<
     ((query: string, options?: { fallbackPrefix?: string }) => boolean) | null
   >(null);
-  /**
-   * Query whose answer the user is already waiting on, set by activating the
-   * "Thinking…" row. The row leads the list and holds the default selection, so
-   * Enter has to mean something even before the answer is back: it claims the
-   * answer, and the best candidate runs the moment it lands.
-   */
+  /** Query whose answer the user is already waiting on, set by activating the "Thinking…" row. */
   const assistPendingRunRef = useRef<string | null>(null);
   const askAssistNow = useCallback(() => {
     assistPendingRunRef.current = rootQueryRef.current.trim();

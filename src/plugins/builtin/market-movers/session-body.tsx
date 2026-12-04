@@ -47,13 +47,7 @@ const NO_ROWS: SessionMoverRow[] = [];
 const rowKey = (row: Pick<SessionMoverRow, "symbol" | "exchange">) => publicTickerKey(row.symbol, row.exchange);
 const rowSymbol = (row: { symbol: string }) => row.symbol;
 
-/**
- * Pre-market, after-hours and gap lists. Pre-market and after hours open on
- * every plan: without Pro the server answers with the list as it was built a
- * delay before (`access: "delayed"`), as old as the account's quotes, and the
- * footer gives that time. Gaps are Pro only, like the ranked lists they sit
- * beside.
- */
+/** Pre-market, after-hours and gap lists. */
 export function SessionMoversBody(props: {
   view: CloudSessionMoversCategory;
   session: UsSession;
@@ -131,9 +125,7 @@ function SessionMoversTable({ view, session, focused, width, summaryQuotes, live
   const delayed = payload?.access === "delayed";
   const sessionTrading = !!payload && sessionListIsLive(view, payload.session, session);
   const live = sessionTrading && !delayed;
-  // While the list's session trades it is rebuilt every minute, and a failed or
-  // stale answer is asked for again as often; a finished list does not change,
-  // so it follows the refresh interval the user set.
+  // While the list's session trades it is rebuilt every minute, and a failed or stale answer is asked for again as often.
   const refreshEachMinute = sessionListIsLive(view, session.date, session) || !payload || payload.stale === true;
 
   useEffect(() => {

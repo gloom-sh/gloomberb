@@ -1,11 +1,4 @@
-/**
- * Companies ranked by recent open-market insider buying or selling, as
- * `GET /cloud/sec/insider-signals` returns them. Buying counts Form 4
- * purchases (code P), selling the sales (code S) an insider chose to make: a
- * Rule 10b5-1 plan's, a sell-to-cover's, an option exercise's and an
- * offering's are left out. Only officers, directors and 10% owners count.
- * Dates are `YYYY-MM-DD`, values USD.
- */
+/** Companies ranked by recent open-market insider buying or selling, as `GET /cloud/sec/insider-signals` returns them. */
 
 export type InsiderSignalRole =
   | "CEO"
@@ -24,10 +17,7 @@ export type InsiderSignalRoleGroup = "all" | "officers" | "directors" | "owners"
 /** Market value: micro under $300M, small to $2B, mid to $10B, large above. */
 export type InsiderSignalCap = "micro" | "small" | "mid" | "large";
 
-/**
- * One insider in a row: what they traded in the window. On the sell side
- * `buys` and `lastBuy` are the days they sold and the last of them.
- */
+/** One insider in a row: what they traded in the window. */
 export interface InsiderSignalBuyer {
   name: string;
   role: InsiderSignalRole;
@@ -44,24 +34,15 @@ export interface InsiderSignalBuyer {
   /** Sold every share and unit the forms report. */
   exited?: boolean;
   /**
-   * The insider's trade days in the 90 days ending on their last, the days
-   * before the window included: their nth buy (sale), 1 for a lone day. Null
-   * when they traded both ways. Left out by servers that predate it.
+   * The insider's trade days in the 90 days ending on their last, the days before the window included:
+   * their nth buy (sale), 1 for a lone day.
    */
   repeatBuys?: number | null;
-  /**
-   * Their largest day in the window against their usual size, to a tenth and
-   * at most 100 ("100x+"); null without enough history, or when they traded
-   * both ways. Left out by servers that predate it.
-   */
+  /** Their largest day in the window against their usual size, to a tenth and at most 100 ("100x+"). */
   usualRatio?: number | null;
   /** Bought and sold in the window: the row counts the net, on the side it falls. */
   twoWay?: boolean;
-  /**
-   * Dollars of the insider's buying under a Rule 10b5-1 plan, at most `value`;
-   * absent when none. Only a company asked for by its ticker counts plan
-   * purchases: the ranking leaves them out.
-   */
+  /** Dollars of the insider's buying under a Rule 10b5-1 plan, at most `value`; absent when none. */
   planValue?: number;
 }
 
@@ -109,11 +90,7 @@ export interface InsiderSignalRow {
   buyers: InsiderSignalBuyer[];
   /** Stored market value, USD; null when the server has none for it. */
   marketCap?: number | null;
-  /**
-   * Buy side: USD the company's insiders bought in the window under a Rule
-   * 10b5-1 plan, never in `value` or the score; left out by servers that
-   * predate it.
-   */
+  /** Buy side: USD the company's insiders bought in the window under a Rule 10b5-1 plan, never in `value` or the score. */
   planValue?: number;
   /** Buy side: USD the company's insiders sold in the open market in the window, under a plan or not. */
   soldValue?: number;
@@ -128,11 +105,7 @@ interface InsiderSignalsFilters {
 }
 
 export interface InsiderSignalsPayload {
-  /**
-   * The company asked for (`ticker`): `rows` is its row alone, with every
-   * insider, whatever its size. Absent for the ranking, and from a server
-   * that predates the question, which answers the ranking instead.
-   */
+  /** The company asked for (`ticker`): `rows` is its row alone, with every insider, whatever its size. */
   ticker?: string;
   /** Left out by servers that predate selling: buying. */
   side?: InsiderSignalSide;
@@ -144,11 +117,7 @@ export interface InsiderSignalsPayload {
   through: string;
   /** The newest filing day read. */
   asOf: string | null;
-  /**
-   * Days whose filings have all been read. `missingDays`: weekdays since
-   * `from` the server no longer reads on its own and has not read whole, a gap
-   * an outage left (left out by servers that predate it).
-   */
+  /** Days whose filings have all been read. */
   coverage: { from: string | null; through: string | null; missingDays?: string[] };
   rows: InsiderSignalRow[];
 }

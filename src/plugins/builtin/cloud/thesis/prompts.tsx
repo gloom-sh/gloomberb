@@ -4,10 +4,8 @@ import { teamStore } from "../../../../team/store";
 import type { DialogApi, PromptContext } from "../../../../ui/dialog";
 
 /**
- * The questions a thesis flow asks, on the same dialog pattern as the rest
- * of the app: a DialogFrame, kit buttons, and an `Enter save · Esc cancel`
- * footer in the terminal (the desktop shows the keys on the buttons). Every
- * prompt resolves `undefined` when the person backs out.
+ * The questions a thesis flow asks, on the same dialog pattern as the rest of the app: a DialogFrame,
+ * kit buttons, and an `Enter save · Esc cancel` footer in the terminal (the desktop shows the keys on the buttons).
  */
 
 function ask(dialog: DialogApi, props: Omit<TextPromptDialogProps, keyof PromptContext<string>>): Promise<string | undefined> {

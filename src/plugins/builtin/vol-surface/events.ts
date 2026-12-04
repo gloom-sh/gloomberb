@@ -38,14 +38,7 @@ export interface SurfaceEvents {
 /** The expiry's ISO date: a stamp at its settlement or at UTC midnight of the day both read as that day. */
 export const expiryDay = (expiration: number) => new Date(expiration * 1000).toISOString().slice(0, 10);
 
-/**
- * The listed expiries either side of an event: the last one that settles
- * before it and the first that settles after it. A release before the close
- * (CPI at 08:30, an FOMC decision at 14:00) falls inside its own day's
- * expiry, so that expiry is the one after. With nothing live before it, the
- * expiry after `after` stands in for an ordinary day's vol. Null on a side
- * the catalogue does not reach.
- */
+/** The listed expiries either side of an event: the last one that settles before it and the first that settles after it. */
 function eventBrackets(catalogue: readonly number[], date: string): { before: number | null; after: number | null; next: number | null } {
   const sorted = [...new Set(catalogue)].sort((a, b) => a - b);
   const afterIndex = sorted.findIndex((expiration) => expiryDay(expiration) >= date);
@@ -74,13 +67,8 @@ export interface SurfaceEventReading {
   /** ATM IV over the stretch between the two expiries (from now with no expiry before), from their total variances; decimal annualized. */
   forwardVol: number | null;
   /**
-   * The release days' expected absolute move together, decimal and
-   * approximate: the variance between the two expiries less an ordinary
-   * day's on each of the stretch's other calendar days, read as a normal
-   * move's mean absolute size, sqrt(2/pi) sigma, so it compares with MDAY's
-   * average absolute move. An ordinary day's vol is the earlier expiry's ATM
-   * IV, or with no expiry before, the forward vol past the later one. Null
-   * when the stretch prices no more than its ordinary days.
+   * The release days' expected absolute move together, decimal and approximate: the variance between the
+   * two expiries less an ordinary day's on each of the stretch's other calendar days, read as a normal move's mean absolute size, sqrt(2/pi) sigma, so it compares with MDAY's average absolute move.
    */
   impliedMove: number | null;
 }
@@ -90,13 +78,7 @@ const DAY_YEARS = 1 / 365;
 /** The ATM IV at the forward, as the term structure reads it. */
 const atm = (expiry: SurfaceExpiry | undefined) => expiry?.skew.atm ?? expiry?.atmIV ?? null;
 
-/**
- * The releases read off the fitted expiries either side of them, in the
- * calendar days the surface counts. Releases between the same two expiries
- * (FOMC on 9 Dec and CPI on 10 Dec, both between 4 and 11 Dec) share one
- * reading: the stretch's variance is theirs together, so read apart each
- * would count the other's.
- */
+/** The releases read off the fitted expiries either side of them, in the calendar days the surface counts. */
 export function surfaceEventReadings(expiries: readonly SurfaceExpiry[], catalogue: readonly number[],
   events: readonly SurfaceEvent[]): SurfaceEventReading[] {
   const byExpiration = new Map(expiries.map((expiry) => [expiry.expiration, expiry]));

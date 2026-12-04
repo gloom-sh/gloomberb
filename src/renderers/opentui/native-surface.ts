@@ -56,12 +56,8 @@ function sameTarget(left: NativeSurfaceTarget | null, right: NativeSurfaceTarget
 }
 
 /**
- * Where a terminal image surface should draw, re-measured on every lifecycle
- * pass so it follows layout, scrolling and clipping.
- *
- * `sourceKey` names what will be drawn; null means nothing is, which clears
- * the target. `insets` keep the image inside a border or padding and must be
- * memoized. Pass `setRenderableRef` as the ref of the box being drawn over.
+ * Where a terminal image surface should draw, re-measured on every lifecycle pass so it follows
+ * layout, scrolling and clipping.
  */
 export function useNativeSurfaceTarget(
   renderer: NativeRendererHost,

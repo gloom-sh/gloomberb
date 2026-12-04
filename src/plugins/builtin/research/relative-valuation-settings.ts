@@ -14,11 +14,7 @@ export function relativeSymbolsFromPane(symbol: string | null, paneSettings: Rec
   return symbol ? [symbol] : [];
 }
 
-/**
- * The pane's Tickers setting: the list it compares, with how its peers were
- * chosen while they are the ones picked. A list typed there is compared as
- * typed, one ticker alone included.
- */
+/** The pane's Tickers setting: the list it compares, with how its peers were chosen while they are the ones picked. */
 export function buildRelativeValuationSettingsDef(context: PaneSettingsContext): PaneSettingsDef {
   const symbols = relativeSymbolsFromPane(null, context.settings);
   const selection = peerSelectionOf(context.settings[PEER_SELECTION_SETTING], symbols);

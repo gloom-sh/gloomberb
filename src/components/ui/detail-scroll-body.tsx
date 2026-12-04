@@ -9,17 +9,14 @@ export interface DetailScrollBodyProps {
 }
 
 /**
- * On the desktop and the web the scroller itself runs from the stack header
- * to the pane footer, and its inset is padding inside what scrolls: text goes
- * under the footer edge rather than stopping a blank band above it.
+ * On the desktop and the web the scroller itself runs from the stack header to the pane footer, and
+ * its inset is padding inside what scrolls: text goes under the footer edge rather than stopping a blank band above it.
  */
 const NATIVE_DETAIL_INSET = { padding: "var(--gloom-space-md) var(--gloom-inset) var(--gloom-space-lg)" } as const;
 
 /**
- * The scrolling body of a stack detail, filling the space under the stack
- * header, with its content inset from the pane edges. Give
- * `DataTableStackView` the same ref as `detailScrollRef` so j/k and the
- * arrows read it a line at a time.
+ * The scrolling body of a stack detail, filling the space under the stack header, with its content
+ * inset from the pane edges.
  */
 export const DetailScrollBody = forwardRef<ScrollBoxRenderable, DetailScrollBodyProps>(
   function DetailScrollBody({ resetScrollKey, children }, ref) {

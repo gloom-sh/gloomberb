@@ -9,10 +9,8 @@ import { positionQuantityLabel, type PositionQuantityLabel } from "./mutations";
 const FRACTIONAL_FUND_TYPES = new Set(["FUND", "MUTUALFUND"]);
 
 /**
- * Whether a listing is held in whole units: a future's or an option's
- * contracts, and shares listed outside the US, which trade in whole lots
- * (THYAO.IS, SAP:XETRA). US shares, which brokers split into fractions,
- * mutual funds, coins, currencies and bonds may be held in fractions.
+ * Whether a listing is held in whole units: a future's or an option's contracts, and shares listed
+ * outside the US, which trade in whole lots (THYAO.IS, SAP:XETRA).
  */
 function tradesInWholeUnits(ticker: TickerRecord): boolean {
   const kind = resolveAssetDisplayKind({ assetCategory: ticker.metadata.assetCategory });
@@ -23,12 +21,8 @@ function tradesInWholeUnits(ticker: TickerRecord): boolean {
 }
 
 /**
- * Why a typed size cannot be stored as read: a dot and three digits (`1.000`,
- * `1.250`), which is as likely the thousands grouping many locales write
- * (1,000 shares, as cash reads `1.000`) as a fraction of a share, so the
- * command asks which, as it does for `1,250`. On a listing held in whole
- * units the thousands reading is the only one that can be held, and the
- * message says so. Null for any other size (`0.500`, `12.25`).
+ * Why a typed size cannot be stored as read: a dot and three digits (`1.000`, `1.250`), which is as
+ * likely the thousands grouping many locales write (1,000 shares, as cash reads `1.000`) as a fraction of a share, so the command asks which, as it does for `1,250`.
  */
 export function ambiguousQuantityProblem(
   typed: string,

@@ -8,14 +8,8 @@ interface RenderedTableColumn {
 }
 
 /**
- * The semantic node a drawn table publishes its columns and rows under: the
- * one its root names (`data-gloom-ui-node`, DataTableProps.semanticNodeId), or
- * none when that node is not in the tree, so its own headers name its columns.
- * A table drawn without the attribute falls back to the node at its index.
- * Matching by index alone read a table kept mounted in a hidden tab (DES's
- * Revenue under Statements, opened first while the statements loaded) as the
- * table on screen. Self-contained so the screenshot runner can evaluate it in
- * the browser.
+ * The semantic node a drawn table publishes its columns and rows under: the one its root names
+ * (`data-gloom-ui-node`, DataTableProps.semanticNodeId), or none when that node is not in the tree, so its own headers name its columns.
  */
 export function semanticTableFor<T extends { id?: unknown }>(
   nodeId: string | null,
@@ -27,20 +21,8 @@ export function semanticTableFor<T extends { id?: unknown }>(
 }
 
 /**
- * The rows one table draws, as a capture reads them: each visible row's cells
- * with their column, text, exact value, and whether the cell may be blank with
- * nothing missing. That is the column's own word (`DataTableColumn.mayBeBlank`)
- * or the cell's (`DataTableCell.mayBeBlank`, drawn as
- * `data-gloom-cell-may-be-blank`), and `--strict` reads a blank column by it,
- * leaving a marked cell out whatever its text. A cell drawn with
- * `data-gloom-cell-report-text` is read as that text, and a row's
- * `data-gloom-row-report-cells` puts back the cells of a column the table
- * left out as drawn-blank (DataTableProps.reportTextColumns).
- * A cell with no text is left out, and a row with none.
- *
- * `clipped` is set when a cell shows an ellipsis or holds text wider than itself.
- *
- * Self-contained so the screenshot runner can evaluate it in the browser.
+ * The rows one table draws, as a capture reads them: each visible row's cells with their column, text,
+ * exact value, and whether the cell may be blank with nothing missing.
  */
 export function readRenderedTableRows(
   table: Element,

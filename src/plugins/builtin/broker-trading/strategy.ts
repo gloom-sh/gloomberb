@@ -20,10 +20,8 @@ const gcd = (a: number, b: number): number => b ? gcd(b, a % b) : a;
 const flip = (action: Side): Side => action === "BUY" ? "SELL" : "BUY";
 
 /**
- * A builder's legs as one order: each leg keeps its side, the common factor of
- * the contract counts becomes the spread quantity, and the entry premiums say
- * whether opening it pays a debit (BUY) or receives a credit (SELL). Null when
- * a quantity is not a whole number of contracts.
+ * A builder's legs as one order: each leg keeps its side, the common factor of the contract counts
+ * becomes the spread quantity, and the entry premiums say whether opening it pays a debit (BUY) or receives a credit (SELL).
  */
 export function strategyFromLegs(inputs: readonly StrategyLegInput[]): StrategyIntent | null {
   const legs = inputs.filter((leg) => leg.quantity !== 0);
@@ -61,9 +59,8 @@ export function isStrategyOrder(order: { contract: BrokerContractRef; legs?: rea
 }
 
 /**
- * The spread's quote from its legs' quotes, as the debit side reads it: bid is
- * what selling one spread receives at once, ask what buying one pays. A credit
- * order sells that debit spread, so it reads the bid, as a sell does.
+ * The spread's quote from its legs' quotes, as the debit side reads it: bid is what selling one spread
+ * receives at once, ask what buying one pays.
  */
 export function strategyQuote(request: Pick<BrokerOrderRequest, "action" | "legs" | "contract">, quotes: readonly (Quote | undefined)[]): Quote | null {
   const legs = request.legs ?? [];

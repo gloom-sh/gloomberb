@@ -33,9 +33,8 @@ export interface CdsActivity {
   /** The issuer name actually sent, after any symbol lookup. */
   issuer: string | null;
   /**
-   * Set when a name matched no covered issuer and was sent as typed or as its
-   * listing's name: the covered issuers closest to what was typed, for the
-   * view to offer when the tape has nothing under it either.
+   * Set when a name matched no covered issuer and was sent as typed or as its listing's name: the
+   * covered issuers closest to what was typed, for the view to offer when the tape has nothing under it either.
    */
   unmatched?: { nearest: string[] } | null;
   /** How many days of the tape the trades cover. */
@@ -50,10 +49,7 @@ export type InstrumentSearch = (query: string, limit?: number) => Promise<Instru
 /** The names of the issuers whose 5Y line has a level, as the tape spells them. */
 export type CoveredIssuers = () => Promise<readonly string[]>;
 
-/**
- * A ticker as typed: symbol punctuation, no spaces, and no lowercase letter.
- * `WHR` and `BRK.B` are tickers; `goodyear` and `Paramount` are names.
- */
+/** A ticker as typed: symbol punctuation, no spaces, and no lowercase letter. */
 const TICKER_LIKE = /^[A-Z0-9][A-Z0-9.^:-]{0,11}$/;
 const US_PRIMARY_EXCHANGES = new Set(["AMEX", "NASDAQ", "NYSE", "NYSEAMERICAN", "NYSEARCA"]);
 
@@ -76,10 +72,8 @@ function isUsLine(result: InstrumentSearchResult): boolean {
 }
 
 /**
- * Whether a listing carries what was typed: the words in its name or a name
- * search knows it by (`searchAliases`), or a ticker it had (`formerIssuer`:
- * BRCM on Broadcom Inc.). The first US hit for a name that does not is
- * another company.
+ * Whether a listing carries what was typed: the words in its name or a name search knows it by
+ * (`searchAliases`), or a ticker it had (`formerIssuer`: BRCM on Broadcom Inc.).
  */
 function carriesTyped(result: InstrumentSearchResult, typed: string): boolean {
   const symbol = typed.toUpperCase();
@@ -126,33 +120,7 @@ interface CdsIssuerResolution {
   unmatched: { nearest: string[] } | null;
 }
 
-/**
- * The backend matches DTCC issuer names, so what was typed has to become one.
- *
- * Any one-word input, whatever its case (`CHTR`, `chtr`), is first looked up
- * among the tickers whose debt sits with another entity: CHTR is CCO
- * Holdings, LLC.
- *
- * A ticker (`WHR`) becomes the listed company's name without its share class
- * ("Alphabet Inc.", not "Alphabet Inc. Class A Common Stock"): its primary US
- * common stock where exchanges reuse the symbol, else its US line. An
- * untracked symbol has no local metadata to expand it, and its quote name
- * never arrives for a fixed binding, so the shared instrument search is the
- * only reliable expansion.
- *
- * Then the names of the covered issuers (`goodyear`, `GOODYEAR`, `paramount `
- * are The Goodyear Tire & Rubber Company and Paramount Global), by words of
- * three letters or more: `f` and `ge` go to the symbol they are. Only then a
- * listing abroad with that exact symbol, and only when it names a covered
- * issuer: Goodyear India, the first hit for `goodyear`, is no CDS name. Last,
- * the primary US common stock with the symbol, or the first one whose name
- * carries what was typed. Nothing matched, the input goes to the tape as
- * typed, with the covered issuers closest to it.
- *
- * A longer name in capitals and lowercase is already a company name and is
- * sent as written. A search outage falls back to the raw input rather than
- * taking the CDS request down with it.
- */
+/** The backend matches DTCC issuer names, so what was typed has to become one. */
 async function resolveCdsIssuer(
   query: string,
   searchInstruments: InstrumentSearch,
@@ -241,10 +209,7 @@ const NO_UPFRONT_LINE = { quote: "spread", couponBp: null, upfrontPts: null, cha
 export type CdsSpreadHistoryLoader = (issuer: string) => Promise<CdsSpreadHistory>;
 export type CdsHistoryFetch = (params: CloudCdsHistoryParams) => Promise<CloudCdsHistoryResponse>;
 
-/**
- * Daily on-the-run 5Y levels for the name the trade request already resolved,
- * so no second instrument search runs. Oldest first.
- */
+/** Daily on-the-run 5Y levels for the name the trade request already resolved, so no second instrument search runs. */
 export async function loadCdsSpreadHistory(
   issuer: string,
   fetchHistory: CdsHistoryFetch = (params) => apiClient.getCloudCdsHistory(params),
@@ -278,10 +243,8 @@ export type CdsLevelsFetch = () => Promise<CloudCdsLevelsResponse>;
 export type CdsSpreadLevelsLoader = () => Promise<CdsSpreadLevels>;
 
 /**
- * Every listed issuer's latest 5Y level and its 1W and 1M moves, in one
- * request: the last point of each name's line in the last month, the line
- * the pane charts, so the list can be ranked by them. A name without one is
- * not in the response.
+ * Every listed issuer's latest 5Y level and its 1W and 1M moves, in one request: the last point of
+ * each name's line in the last month, the line the pane charts, so the list can be ranked by them.
  */
 export async function loadCdsSpreadLevels(
   fetchLevels: CdsLevelsFetch = fetchCachedCloudCdsLevels,

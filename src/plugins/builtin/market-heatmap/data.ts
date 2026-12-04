@@ -15,18 +15,9 @@ export interface MarketHeatmapSources { client?: Pick<typeof apiClient, "getMark
 
 /** A board as this client holds it: the server's snapshot, and what the request behind it was. */
 export interface MarketHeatmapBoard extends MarketHeatmapResult {
-  /**
-   * When the response arrived and passed validation. `fetchedAt` is when the
-   * server put the snapshot together, which a check a minute later can
-   * return unchanged. A board served from the cache keeps the time of the
-   * response it came from.
-   */
+  /** When the response arrived and passed validation. */
   checkedAt: number;
-  /**
-   * How many of the largest listings the board covers: the count asked for,
-   * or fewer when the server serves fewer. A company listed twice is one
-   * listing of them but one tile, so `assets` can be shorter.
-   */
+  /** How many of the largest listings the board covers: the count asked for, or fewer when the server serves fewer. */
   topCount: number;
 }
 
@@ -34,20 +25,15 @@ const DEFAULT_COUNT = 80;
 /** The most names one board asks for; a server that serves fewer answers with its own maximum. */
 const MAX_MARKET_HEATMAP_COUNT = 500;
 /**
- * How often a board is worth checking again: a real-time board's live read
- * is renewed every 15 seconds on the server, a delayed board's snapshot is
- * cached there for a minute.
+ * How often a board is worth checking again: a real-time board's live read is renewed every 15 seconds
+ * on the server, a delayed board's snapshot is cached there for a minute.
  */
 export function heatmapCheckIntervalMs(board: Pick<MarketHeatmapResult, "access"> | null | undefined): number {
   return board?.access === "realtime" ? 15_000 : 60_000;
 }
 const boards = createTtlCache<MarketHeatmapBoard>({ ttlMs: heatmapCheckIntervalMs });
 
-/**
- * One tile per symbol. A company listed on two exchanges (KHC on NASDAQ and
- * NYSE) arrives twice; drawing both would collide tile ids and count its
- * sector twice, so the larger listing stays where it ranked.
- */
+/** One tile per symbol. */
 function dedupeHeatmapAssets<T extends { symbol: string; size: number | null }>(assets: readonly T[]): T[] {
   const kept = new Map<string, number>();
   const result: T[] = [];
@@ -64,13 +50,8 @@ function dedupeHeatmapAssets<T extends { symbol: string; size: number | null }>(
 }
 
 /**
- * A real-time board's tile the server's live read did not price comes as a
- * tile with no move and no price, the shape older clients draw blank, with
- * its delayed figures in `delayedQuote`. This client holds it as a name that
- * has moved in the session but has no live move yet (`hasChange` true,
- * `changePercent` null), whatever `hasChange` the server sent: the tile then
- * shows its delayed figures, marked, until the stream's live quote of the
- * name gives it a move of its own. Every other tile is left as it came.
+ * A real-time board's tile the server's live read did not price comes as a tile with no move and no
+ * price, the shape older clients draw blank, with its delayed figures in `delayedQuote`.
  */
 function holdDelayedHeatmapTiles<T extends MarketHeatmapAsset>(assets: readonly T[]): T[] {
   return assets.map((asset) => (asset.delayedQuote && typeof asset.delayedQuote === "object"

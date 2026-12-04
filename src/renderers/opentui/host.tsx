@@ -26,15 +26,7 @@ export { useKeyboard, useTerminalDimensions };
 
 const terminalMedia = createTerminalMediaReaper({ stateFile: terminalMediaStateFile() });
 
-/**
- * Frames a second while something follows the pointer: what the fastest
- * common displays show. The renderer otherwise starts a frame no sooner than
- * a sixtieth of a second after the last, and a pointer report that comes just
- * after one waits all of it, though a frame takes a few ms to draw: what is
- * dragged trails the pointer by a frame, and at a hand's speed moves two or
- * three cells at a time. Over SSH every frame crosses the network, and twice
- * the frames is twice the bytes, so the usual pace stays.
- */
+/** Frames a second while something follows the pointer: what the fastest common displays show. */
 const POINTER_FRAME_RATE = 120;
 
 function isRemoteSession(env: NodeJS.ProcessEnv = process.env): boolean {
