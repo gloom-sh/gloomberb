@@ -264,6 +264,36 @@ test("extracted world-map, buildout, and twitter auto-migrate for upgrading user
   expect(installedWithoutOverview).not.toContain("gloom-sh/gloom-map");
 });
 
+test("extracted bio, gov, alt-data-feeds, and power packs auto-migrate and respect disabled previous owners", async () => {
+  const dataDir = await createTempConfigDir();
+  const newIds = ["bio", "gov", "alt-data-feeds", "power"];
+  const priorSeeded = EXTRACTED_PLUGINS.filter((plugin) => !newIds.includes(plugin.id)).map((plugin) => plugin.id);
+
+  // Upgrading user with defaults gets all four packs auto-installed.
+  await writeConfigJson(dataDir, createSavedConfig({ seededPlugins: priorSeeded }));
+  const installed: string[] = [];
+  const res = await seedExtractedPlugins(await loadConfig(dataDir), async (ref) => { installed.push(ref); }, dataDir);
+  expect(installed).toEqual(["gloom-sh/gloom-bio", "gloom-sh/gloom-gov", "gloom-sh/gloom-alt-data", "gloom-sh/gloom-power"]);
+  expect(res.installed).toEqual(newIds);
+
+  // Disabling alt-data skips alt-data-feeds and power, but keeps bio and gov (since gloomberb-cloud is still enabled).
+  await writeConfigJson(dataDir, createSavedConfig({ seededPlugins: priorSeeded, disabledPlugins: ["alt-data"] }));
+  const withoutAltData: string[] = [];
+  await seedExtractedPlugins(await loadConfig(dataDir), async (ref) => { withoutAltData.push(ref); }, dataDir);
+  expect(withoutAltData).toEqual(["gloom-sh/gloom-bio", "gloom-sh/gloom-gov"]);
+
+  // Disabling only one of clinical-trials/openfda still installs bio; disabling both skips bio.
+  await writeConfigJson(dataDir, createSavedConfig({ seededPlugins: priorSeeded, disabledPlugins: ["clinical-trials"] }));
+  const oneBioDisabled: string[] = [];
+  await seedExtractedPlugins(await loadConfig(dataDir), async (ref) => { oneBioDisabled.push(ref); }, dataDir);
+  expect(oneBioDisabled).toContain("gloom-sh/gloom-bio");
+
+  await writeConfigJson(dataDir, createSavedConfig({ seededPlugins: priorSeeded, disabledPlugins: ["clinical-trials", "openfda"] }));
+  const bothBioDisabled: string[] = [];
+  await seedExtractedPlugins(await loadConfig(dataDir), async (ref) => { bothBioDisabled.push(ref); }, dataDir);
+  expect(bothBioDisabled).not.toContain("gloom-sh/gloom-bio");
+});
+
 // The drop targets added nothing to how a layout is saved but the `stack` key
 // of floating windows stacked as tabs. A layout saved before opens and saves
 // back as it was, and a client that does not know the key keeps it.

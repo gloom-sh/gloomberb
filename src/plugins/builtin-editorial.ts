@@ -34,13 +34,12 @@ export const BUILTIN_EDITORIAL: Readonly<Record<string, BuiltinEditorial>> = {
   alerts: { categories: ["alerts"], tagline: "Price, earnings, filing, news and flow alerts." },
   "alt-data": {
     categories: ["research", "data"],
-    tagline: "Supply chains, hiring, apps, GPUs and power.",
+    tagline: "Supply chains, exposure, jobs and GPUs.",
     highlights: ["SPLC", "GPU", "JOBS"],
     screenshots: ["SPLC", "GPU", "JOBS"],
   },
   application: { categories: ["core"] },
   broker: { categories: ["broker"], tagline: "Broker accounts, sync and connections." },
-  "clinical-trials": { categories: ["research"], tagline: "Clinical trials by drug, condition, sponsor." },
   "comment-letters": { categories: ["research"], tagline: "SEC comment letters and company replies." },
   credit: {
     categories: ["macro", "markets"],
@@ -84,7 +83,6 @@ export const BUILTIN_EDITORIAL: Readonly<Record<string, BuiltinEditorial>> = {
   members: { categories: ["markets", "research"], tagline: "ETF holdings and index changes." },
   news: { categories: ["news"], tagline: "Market news wire and company news." },
   notes: { categories: ["productivity"], tagline: "Notes on tickers, personal or shared." },
-  openfda: { categories: ["research"], tagline: "FDA adverse events and drug recalls." },
   "options-volatility": {
     categories: ["research", "markets"],
     tagline: "Option chains, positioning and volatility.",

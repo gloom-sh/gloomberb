@@ -9,8 +9,8 @@ import { key } from "./web-app";
  * and every wrapped text uses the width it sits in. A box sized in cells, or
  * text wrapped at a count of columns, leaves a band above the footer or a gap
  * at the right edge that grows and shrinks with the pane. The open
- * Trials study, and the Changelog version and the release in it, are opened
- * as a person does, by double clicking a row, and each level is measured.
+ * Changelog version and the release in it are opened as a person does, by
+ * double clicking a row, and each level is measured.
  *
  * The full registry, on the real web build: `bun run check:pane-layout`
  * (layout-sweep.ts).
@@ -34,7 +34,6 @@ const RESTORE = { width: 1400, height: 900 };
 
 /** `opens`: what a double click on a row opens, then on a row in that, and so on. */
 const PANES: Array<{ id: string; label: string; opens?: string[] }> = [
-  { id: "trials", label: "Trials study", opens: ["a study"] },
   { id: "changelog", label: "Changelog version and release", opens: ["a version", "a release"] },
   { id: "askg", label: "Ask Gloom answer" },
   { id: "risk", label: "10-K risk factors" },

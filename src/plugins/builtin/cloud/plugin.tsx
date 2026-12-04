@@ -3,11 +3,6 @@ import { apiClient } from "../../../api-client";
 import { createGloomberbCloudCapabilities, createGloomberbCloudProvider } from "../../../sources/gloomberb-cloud";
 import { accountManagementModule } from "./account-management";
 import { chatModule } from "./chat";
-import {
-  CONGRESS_TRADES_PANE_ID,
-  CongressPane,
-} from "../congress-trades/pane";
-import { congressHeadless } from "../congress-trades/headless";
 import { composeBuiltinPlugin, type PluginModule } from "../plugin-module";
 import { askgConversationListStore } from "./askg/conversation-store";
 import { ASKG_PANE_ID, ASKGPane } from "./askg/pane";
@@ -18,9 +13,8 @@ import { registerMcpConnectCommand } from "./mcp-connect/command";
 import { registerCloudUpgradeCommand } from "./upgrade-command";
 import { CloudUpgradeStatusWidget } from "./upgrade-status-widget";
 import { CloudVerificationStatusWidget } from "./verification-status-widget";
-import { createPublicPaneShare } from "../shared/public-pane";
-import { teamModule } from "./team/module";
 import { registerMcpConnectSection } from "./mcp-connect/sections";
+import { teamModule } from "./team/module";
 import { TerminalControlSection } from "./terminal-relay/connect-section";
 import { terminalRelayGrants } from "./terminal-relay/grants";
 import { TerminalRelayStatusWidget } from "./terminal-relay/indicator";
@@ -167,35 +161,6 @@ const terminalRelayModule: PluginModule = {
   },
 };
 
-const congressTradesModule: PluginModule = {
-  panes: [{
-    id: CONGRESS_TRADES_PANE_ID,
-    name: "Congress",
-    icon: "G",
-    component: CongressPane,
-    defaultPosition: "right",
-    defaultMode: "floating",
-    defaultFloatingSize: { width: 112, height: 30 },
-    tableExport: true,
-  }],
-  paneTemplates: [{
-    id: "congress-trades-pane",
-    paneId: CONGRESS_TRADES_PANE_ID,
-    label: "Congress Trades",
-    description: "Track newly disclosed House and Senate periodic transaction reports.",
-    keywords: ["congress", "house", "senate", "trades", "ptr", "stock", "disclosures"],
-    shortcut: { prefix: "CG", argPlaceholder: "ticker", argKind: "ticker", argOptional: true },
-    headless: congressHeadless,
-    createInstance: (_context, options) => {
-      const symbol = (options?.symbol ?? options?.arg)?.trim().toUpperCase();
-      return symbol
-        ? { instanceId: `${CONGRESS_TRADES_PANE_ID}:${symbol}`, title: `Congress ${symbol}`, placement: "floating", settings: { ticker: symbol } }
-        : { placement: "floating" };
-    },
-    publicShare: createPublicPaneShare("Congress Trades"),
-  }],
-};
-
 export function createGloomberbCloudPlugin(): GloomPlugin {
   return composeBuiltinPlugin({
     id: "gloomberb-cloud",
@@ -213,7 +178,6 @@ export function createGloomberbCloudPlugin(): GloomPlugin {
       cloudAccountModule,
       askgModule,
       terminalRelayModule,
-      congressTradesModule,
     ],
   });
 }

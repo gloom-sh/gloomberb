@@ -41,6 +41,10 @@ export const EXTRACTED_PLUGINS = [
   { id: "buildout", name: "TheBuildout", repo: "gloom-sh/gloom-buildout", directory: "gloom-buildout", codes: ["TBO", "TBOC"], previousOwnerIds: ["gloomberb-cloud"] },
   { id: "twitter", name: "X Feed", repo: "gloom-sh/gloom-twitter", directory: "gloom-twitter", codes: ["TWIT"], previousOwnerIds: ["gloomberb-cloud"] },
   { id: "world-map", name: "World Map", repo: "gloom-sh/gloom-map", directory: "gloom-map", codes: ["MAP"], previousOwnerIds: ["global-markets", "market-overview"] },
+  { id: "bio", name: "Bio & FDA", repo: "gloom-sh/gloom-bio", directory: "gloom-bio", codes: ["TRIAL", "FDA"], previousAllOwnerIds: ["clinical-trials", "openfda"] },
+  { id: "gov", name: "Government Awards & Congress", repo: "gloom-sh/gloom-gov", directory: "gloom-gov", codes: ["AWARDS", "CG"], previousAllOwnerIds: ["gloomberb-cloud", "alt-data"] },
+  { id: "alt-data-feeds", name: "Alternative Data Feeds", repo: "gloom-sh/gloom-alt-data", directory: "gloom-alt-data", codes: ["HIRE", "APPS", "BUZZ", "STORES", "AKPI"], previousOwnerIds: ["alt-data"] },
+  { id: "power", name: "Power & Grid", repo: "gloom-sh/gloom-power", directory: "gloom-power", codes: ["POWER", "EPWR"], previousOwnerIds: ["alt-data", "market-overview"] },
 ] as const;
 
 type ExtractedPlugin = (typeof EXTRACTED_PLUGINS)[number];
@@ -90,7 +94,9 @@ export function classifyExtractedPlugins(config: AppConfig, pluginsDir: string =
     // existed), or turned off before the move, which restoring it would
     // override: recorded so we stop looking.
     if (installedDirectory(entry.directory, pluginsDir)
-      || disabled.has(entry.id) || ("previousOwnerIds" in entry && entry.previousOwnerIds.some((id) => disabled.has(id)))) {
+      || disabled.has(entry.id)
+      || ("previousOwnerIds" in entry && entry.previousOwnerIds.some((id) => disabled.has(id)))
+      || ("previousAllOwnerIds" in entry && entry.previousAllOwnerIds.every((id) => disabled.has(id)))) {
       settled.push(entry.id);
       continue;
     }

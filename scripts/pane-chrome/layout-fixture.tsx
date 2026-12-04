@@ -4,17 +4,15 @@
  * that sets text or scrolls content (the stack detail reader, the article
  * reader, markdown, prose paragraphs, a table, and a page with a table as tall
  * as its rows and label and value rows, a series list beside its detail
- * under a query bar), plus the real Trials and
- * Changelog panes, whose open items read through the detail reader, the
- * Calls pane on an invented earnings call with its recording, and Ask Gloom,
- * RISK and EK on an invented answer and invented filings, and Hiring on an
- * invented company's roles. Every study,
- * release, article, call, answer and filing is invented, and nothing is
- * fetched: the Trials registry, the release feed and Gloom Cloud's reads are
- * answered in the page, signed in on a Pro plan.
+ * under a query bar), plus the real Changelog pane, whose open items read
+ * through the detail reader, the Calls pane on an invented earnings call with
+ * its recording, and Ask Gloom, RISK and EK on an invented answer and invented
+ * filings, and Hiring on an invented company's roles. Every release, article,
+ * call, answer and filing is invented, and nothing is fetched: the release feed
+ * and Gloom Cloud's reads are answered in the page, signed in on a Pro plan.
  *
  * Scenario options (query string, after `scenario=layout`): `pane=<id>`
- * (trials, changelog, calls, askg, risk, ek, jobs, reader, markdown, prose, inline, list, or a pane of the main
+ * (changelog, calls, askg, risk, ek, jobs, reader, markdown, prose, inline, list, or a pane of the main
  * fixture such as table or chart-bar), `audio=<url>` (the recording the call
  * plays, `none` for a call without one), `calls=calendar` or `calls=META`
  * (the Calls pane alone or on one company, over a production-like day of
@@ -32,7 +30,6 @@ import { buildSectionedRows, isSectionedItemRow, renderSectionedRowHeader, secti
 import { MarkdownText } from "../../src/components/markdown-text";
 import { ArticleReader } from "../../src/components/reader/article-reader";
 import { parseArticle } from "../../src/components/reader/article-text";
-import { TrialsPane } from "../../src/plugins/builtin/clinical-trials/pane";
 import { changelogModule } from "../../src/plugins/builtin/changelog";
 import { EarningsCallsPane } from "../../src/plugins/builtin/earnings-calls/pane";
 import { ASKGPane } from "../../src/plugins/builtin/cloud/askg/pane";
@@ -63,34 +60,6 @@ const SENTENCES = [
   "The sponsor expects to enrol participants at four sites and to report results a year after the last visit.",
   "Visits take place at the start, at six weeks and at twelve weeks, with a phone call between them.",
 ];
-/** One long paragraph, then a list and a short closing paragraph: the shape a registry summary takes. */
-const SUMMARY = [
-  [...SENTENCES, ...SENTENCES].join(" "),
-  "The main questions it aims to answer are:",
-  "* Does the program lengthen the distance walked in six minutes?",
-  "* Does it change how often participants return to hospital?",
-  SENTENCES.slice(0, 3).join(" "),
-].join("\n\n");
-
-function inventedStudy(index: number) {
-  return {
-    protocolSection: {
-      identificationModule: { nctId: `NCT0900${String(index).padStart(4, "0")}`, briefTitle: `Home Exercise After a Long Hospital Stay, Study ${index + 1}`, officialTitle: "An invented study" },
-      statusModule: {
-        overallStatus: index % 2 ? "RECRUITING" : "NOT_YET_RECRUITING",
-        studyFirstPostDateStruct: { date: "2026-10-09" },
-        lastUpdatePostDateStruct: { date: `2026-10-${String(16 - index).padStart(2, "0")}` },
-        startDateStruct: { date: "2026-11-01", type: "ESTIMATED" },
-        primaryCompletionDateStruct: { date: "2027-11", type: "ESTIMATED" },
-        completionDateStruct: { date: "2028-03", type: "ESTIMATED" },
-      },
-      sponsorCollaboratorsModule: { leadSponsor: { name: "Lumen Clinical Workshop", class: "OTHER" } },
-      designModule: { studyType: "INTERVENTIONAL", phases: ["NA"], enrollmentInfo: { count: 120 + index } },
-      conditionsModule: { conditions: ["Deconditioning", "Hospital Readmission", "Frailty"] },
-      descriptionModule: { briefSummary: SUMMARY },
-    },
-  };
-}
 
 const RELEASE_BODY = [
   "## Highlights",
@@ -122,7 +91,7 @@ const RELEASES = Array.from({ length: 6 }, (_, index) => ({
   prerelease: false,
 }));
 
-/** Answers the Trials registry and the release feed in the page; anything else fails. */
+/** Answers the release feed in the page; anything else fails. */
 export function installLayoutFetches(params?: URLSearchParams): void {
   if (params?.get("pane") === "calls") installCallFetches(params);
   if (params?.get("pane") === "askg") installAskgFetches();
@@ -130,9 +99,6 @@ export function installLayoutFetches(params?: URLSearchParams): void {
   if (params?.get("pane") === "ek") installFilingEventFetches();
   if (params?.get("pane") === "jobs") installJobsFetches();
   const answer = (url: string): Response | null => {
-    if (url.startsWith("https://clinicaltrials.gov/api/v2/studies")) {
-      return Response.json({ studies: Array.from({ length: 12 }, (_, index) => inventedStudy(index)) });
-    }
     if (url.startsWith("https://api.github.com/repos/") && url.includes("/releases")) return Response.json(RELEASES);
     // Gloom Cloud serves the summaries; GitHub's own copy is not asked for then.
     if (url.endsWith("/public/releases/summaries")) return Response.json({ fetchedAt: new Date(0).toISOString(), stale: false, markdown: SUMMARIES });
@@ -639,14 +605,6 @@ function FilingEventsFixturePane(props: PaneProps) {
   );
 }
 
-function TrialsFixturePane(props: PaneProps) {
-  return (
-    <PluginRenderProvider pluginId="clinical-trials" runtime={RUNTIME}>
-      <TrialsPane {...props} />
-    </PluginRenderProvider>
-  );
-}
-
 const ChangelogPane = changelogModule.panes![0]!.component;
 
 function ChangelogFixturePane(props: PaneProps) {
@@ -807,7 +765,6 @@ function ListDetailFixturePane({ focused, width, height }: PaneProps) {
 export const LAYOUT_PANES = {
   inline: { name: "Inline", component: InlineFixturePane },
   list: { name: "List and detail", component: ListDetailFixturePane },
-  trials: { name: "Trials", component: TrialsFixturePane },
   changelog: { name: "Changelog", component: ChangelogFixturePane },
   calls: { name: "Earnings Calls", component: CallsFixturePane },
   askg: { name: "Ask Gloom", component: AskgFixturePane },
@@ -821,7 +778,7 @@ export const LAYOUT_PANES = {
 
 /** One pane, docked alone or floating over an empty dock at a size off the cell grid. */
 export function layoutLayout(params: URLSearchParams): LayoutConfig {
-  const paneId = params.get("pane") ?? "trials";
+  const paneId = params.get("pane") ?? "changelog";
   const instanceId = `${paneId}:layout`;
   // The Calls pane opens on the newest call's transcript, as a layout can ask it to;
   // `calls=calendar` opens it alone, and `calls=<ticker>` on that company's calls.

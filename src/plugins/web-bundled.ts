@@ -13,8 +13,12 @@
  * catalog stays installable on the desktop and in the terminal as before.
  */
 export const WEB_BUNDLED_PLUGIN_PACKAGES = [
+  "gloom-alt-data",
+  "gloom-bio",
+  "gloom-gov",
   "gloom-map",
   "gloom-polls",
+  "gloom-power",
   "gloom-prediction-markets",
 ] as const;
 

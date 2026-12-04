@@ -120,7 +120,7 @@ export const altDataPluginMeta = {
   name: "Supply Chain & Alt Data",
   version: "1.0.0",
   // Research attention joins once ATTN is listed again (attention/listing.ts).
-  description: `Supply chains and exposure, government awards, hiring, apps and job postings, social mentions, store footprints, operational KPIs, ${ATTENTION_LISTED ? "research attention, " : ""}GPU prices, and power queues.`,
+  description: `Supply chains and exposure, job postings, ${ATTENTION_LISTED ? "research attention, " : ""}and GPU prices.`,
   toggleable: true,
 };
 
