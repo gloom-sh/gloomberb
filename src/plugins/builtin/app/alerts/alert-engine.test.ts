@@ -1,4 +1,4 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect, setSystemTime, test } from "bun:test";
 import { foldStreamTick, mergeStreamTickRanges, type StreamTickRange } from "../../../../market-data/quotes/tick-range";
 import type { Quote } from "../../../../types/financials";
 import { evaluateAlert, createAlert, editAlert, rearmAlert, serializeAlerts, deserializeAlerts, readAlertsStoreError, tickTrigger } from "./alert-engine";
@@ -14,8 +14,39 @@ import { readResearchRule } from "./research-rules";
 import { alertsFiredSince, type VisitBaseline } from "../../../../app/since-last-visit/model";
 import { fitTerminalStrip } from "../../../../app/since-last-visit/terminal-fit";
 import { VisitTracker } from "../../../../app/since-last-visit/visit-tracker";
+import { createTestQuote } from "../../../../test-support/data-provider";
+import { alertQuote, quoteAlertFields } from "./quotes";
+import { planMoveAlerts } from "./cli-move";
+import { moveChecksOf, readMoveChecks, withMoveChecks } from "./move-checks";
 
 useAlertTestClock();
+
+test("price and bulk move rules record the same close without replacing their check time", () => {
+  const checkedAt = Date.parse("2026-12-04T20:00:00Z");
+  setSystemTime(checkedAt);
+  const closeAt = Date.parse("2026-12-04T16:40:00Z");
+  const quote = createTestQuote({ symbol: "BT-A", exchangeName: "LSE", currency: "GBP", dataSource: "delayed",
+    marketState: "CLOSED", changeSessionDate: "2026-12-04", lastUpdated: Date.parse("2026-12-04T18:15:00Z") });
+  expect(quoteAlertFields(alertQuote(quote, quote.symbol), checkedAt)).toMatchObject({
+    lastQuoteUpdatedAt: closeAt, lastQuoteClosed: true, lastCheckedAt: checkedAt,
+  });
+  const symbols = ["BT-A.L", "BT.A:LSE"];
+  const plan = planMoveAlerts({ kind: "move", symbols, condition: "above", percent: 5 }, symbols.map((input) => ({
+    input, listing: { symbol: input, exchange: "LSE" }, quote,
+  })), [], checkedAt);
+  expect(plan.added).toHaveLength(1);
+  expect(plan.sameListing).toHaveLength(1);
+  expect(withMoveChecks(plan.added, readMoveChecks(moveChecksOf(plan.added)))[0]).toMatchObject({
+    lastQuoteUpdatedAt: closeAt, lastQuoteClosed: true, lastCheckedAt: checkedAt,
+  });
+  const extendedAt = Date.parse("2026-12-04T22:00:00Z");
+  const afterHours = createTestQuote({ exchangeName: "NASDAQ", marketState: "POST", changeSessionDate: "2026-12-04",
+    lastUpdated: extendedAt, regularClose: 100, regularCloseSessionDate: "2026-12-04", postMarketPrice: 101, postMarketChange: 1, extendedSessionPrint: true });
+  setSystemTime(extendedAt);
+  expect(quoteAlertFields(alertQuote(afterHours, "AAPL"), extendedAt)).toMatchObject({
+    lastCheckedPrice: 101, lastQuoteUpdatedAt: extendedAt, lastQuoteSession: "POST",
+  });
+});
 
 test("a level alert goes off past its level, never at it, and a crossing needs the price before", () => {
   const above = createAlert("AAPL", "above", 200);

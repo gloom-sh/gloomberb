@@ -34,8 +34,8 @@ const registeredBrokerName: BrokerNameOf = (providerId) => getSharedRegistry()?.
 
 /**
  * {@link sourceFooterSegment} for the quotes a pane shows: the broker or
- * exchange they are from when they are not Gloom Cloud's, and the newest's
- * session when it is not today's (`Interactive Brokers · Fri 27 Nov close`).
+ * exchange they are from when they are not Gloom Cloud's, and their shared
+ * session when it is not today's and all the quotes have the same timestamp.
  * Their delay is left to the pane's clock. `dated: false` leaves the session
  * out too, for a pane whose body already dates the quote (a quote headline).
  * Null with no quote.
@@ -49,7 +49,7 @@ export function quoteSourceFooterSegment(
   const shown = [...quotes].filter((quote): quote is Quote => quote != null && quote.lastUpdated > 0);
   const freshness = quotesFreshness(shown, undefined, now, brokerName);
   if (!freshness) return null;
-  return sourceFooterSegment(dated ? freshness : { ...freshness, asOf: null }, { id });
+  return sourceFooterSegment(dated && !freshness.asOfLabel ? freshness : { ...freshness, asOf: null }, { id });
 }
 
 /**

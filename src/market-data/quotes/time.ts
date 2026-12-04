@@ -52,6 +52,10 @@ export function asOfClock(time: number, now = Date.now()): string {
   return `${now - time < WEEK_MS ? formatUtcWeekdayTime(time) : formatUtcDayTime({ time, dateOnly: false }, now)} UTC${localTimeSuffix(time)}`;
 }
 
+export function formatQuoteObservationClock(time: unknown, now = Date.now()): string | null {
+  return typeof time === "number" && Number.isFinite(time) && time > 0 ? asOfClock(time, now) : null;
+}
+
 /** What a book the source sent without its time says in place of one. */
 export const QUOTE_BOOK_UNDATED = "not dated";
 

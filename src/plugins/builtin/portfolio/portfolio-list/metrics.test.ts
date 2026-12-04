@@ -728,7 +728,7 @@ describe("watchlist and portfolio LAST, CHG and CHG% around the close", () => {
     expect(text(latest, "as_of")).toBe("Thu 22:22");
     // A watchlist values nothing: its LAST is the close, so AS OF is the close's, never the after-hours print's.
     const watchlist: ColumnContext = { ...latest, valuationBasis: undefined };
-    expect([text(watchlist, "price"), text(watchlist, "as_of")]).toEqual(["160.57", "Thu 20:00"]);
+    expect([text(watchlist, "price"), text(watchlist, "as_of")]).toEqual(["160.57", "Thu 20:00 close"]);
     // At the close: LAST times the shares, the session's move, and the venue's close (16:00 New York).
     expect(value(atClose, "mkt_value")).toBe(10 * 160.57);
     expect(value(atClose, "pnl")).toBeCloseTo(605.7, 8);

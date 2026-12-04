@@ -22,6 +22,7 @@ export interface MoveCheck {
   pence?: true;
   /** The extended session the move's price is a print of (`AlertRule.lastQuoteSession`). */
   print?: ExtendedSession;
+  closed?: true;
   /** Why the last check had no quote. */
   error?: string;
   /** It went off, and waits for a later session to arm it again. */
@@ -65,6 +66,7 @@ export function readMoveChecks(value: unknown): Record<string, MoveCheck> {
       ...isText(check.exchange) ? { exchange: check.exchange } : {},
       ...check.pence === true ? { pence: true as const } : {},
       ...PRINTS.has(check.print as ExtendedSession) ? { print: check.print as ExtendedSession } : {},
+      ...check.closed === true ? { closed: true as const } : {},
       ...isText(check.error) ? { error: check.error } : {},
       ...check.fired === true ? { fired: true as const } : {},
       ...isNumber(check.firedAt) ? { firedAt: check.firedAt } : {},
@@ -90,6 +92,7 @@ function moveCheckOf(alert: AlertRule): MoveCheck | null {
     ...alert.lastQuoteExchange ? { exchange: alert.lastQuoteExchange } : {},
     ...alert.lastQuotePence ? { pence: true as const } : {},
     ...alert.lastQuoteSession ? { print: alert.lastQuoteSession } : {},
+    ...alert.lastQuoteClosed ? { closed: true as const } : {},
     ...alert.lastCheckError ? { error: alert.lastCheckError } : {},
     ...alert.status === "triggered" ? { fired: true as const, ...alert.triggeredAt ? { firedAt: alert.triggeredAt } : {} } : {},
     ...alert.moveSession ? { session: alert.moveSession } : {},
@@ -112,6 +115,7 @@ function withMoveCheck(alert: AlertRule, check: MoveCheck | undefined): AlertRul
     ...check.exchange ? { lastQuoteExchange: check.exchange } : {},
     ...check.pence ? { lastQuotePence: true } : {},
     ...check.print ? { lastQuoteSession: check.print } : {},
+    ...check.closed ? { lastQuoteClosed: true } : {},
     ...check.error ? { lastCheckError: check.error } : {},
     ...check.fired ? { status: "triggered" as const, ...check.firedAt ? { triggeredAt: check.firedAt } : {} } : {},
     ...check.session ? { moveSession: check.session } : {},

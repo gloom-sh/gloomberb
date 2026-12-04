@@ -23,6 +23,7 @@ import type { PaneFooterSegment } from "../components/layout/pane/footer";
 import { combinePaneFooterRegistrations, fitPaneFooterInfo, footerTimeText, hasPaneFooterContent, savedCopyFooterSegment } from "../components/layout/pane/footer/model";
 import { displayTimeZone, setDisplayTimeZone, setReaderClockZone, subscribeReaderClockZone } from "../utils/utc-time";
 import { newsTimeCell, newsTimeZoneLabel } from "../plugins/builtin/markets/news/wire/news/row";
+import { quoteMonitorRow } from "../plugins/builtin/equities/ticker-detail/quote-monitor/rows";
 
 test("mixed quotes name the venue for each calendar reopen, including the first to reopen", () => {
   const fixtures = [["CL=F", "NYM"], ["GC=F", "CMX"], ["LMT", "NYSE"], ["TLT", "NASDAQ"], ["0883", "HKEX"]] as const;
@@ -37,6 +38,19 @@ test("mixed quotes name the venue for each calendar reopen, including the first 
   expect(formatFreshnessLine(mixed)).toContain("NYM reopens 23:00 UTC");
   const cash = quotesFreshness(quotes.slice(2), { datesEachVenue: true }, now)!;
   expect(formatFreshnessLine(cash)).toContain("HKEX opens Mon 01:30 UTC");
+});
+
+test("a mixed quote footer does not date all rows with the newest print", () => {
+  const now = Date.parse("2026-12-05T05:00:00Z");
+  const tokyo = createTestQuote({ symbol: "4502", exchangeName: "JPX", marketState: "CLOSED", dataSource: "delayed", lastUpdated: Date.parse("2026-12-04T06:30:00Z") });
+  const london = createTestQuote({ symbol: "VOD", exchangeName: "LSE", marketState: "CLOSED", dataSource: "delayed", lastUpdated: Date.parse("2026-12-04T16:40:00Z") });
+  const mixed = quotesFreshness([tokyo, london], undefined, now)!;
+  expect(mixed.asOfLabel).toBe("newest observation");
+  expect(quoteSourceFooterSegment([tokyo, london], { now })?.parts).toEqual([]);
+  expect(quotesFreshness([tokyo], undefined, now)?.asOf).toBe("2026-12-04T06:30:00.000Z");
+  expect([tokyo, london].map((quote) => quoteMonitorRow(quote.symbol, quote, now).updatedAt)).toEqual([
+    Date.parse("2026-12-04T06:30:00Z"), Date.parse("2026-12-04T16:40:00Z"),
+  ]);
 });
 import type { MarketNewsItem } from "../types/news-source";
 import { observationFooterSegment } from "../components/layout/pane/footer/freshness";

@@ -25,6 +25,8 @@ Run `HELP` inside the app for a searchable index of every command and shortcut, 
 ## Watchlists, portfolios, and brokers
 
 - Add tickers to a watchlist (`AW AAPL` or press `a` in a watchlist pane; paste comma- or newline-separated lists directly).
+- Pasted lists skip prices and dates, and aliases of the same listing add only one row. Use `SYMBOL:EXCHANGE` to choose a specific listing.
+- A watchlist's **As of** column dates each price separately, even when markets close at different times.
 - Track holdings in manual portfolios (`PF`) or connect brokerages in `BR` (SnapTrade, Interactive Brokers, Public, Robinhood, SimpleFIN, and external broker plugins).
 - Import positions from broker CSV exports or 13F filings via the portfolio pane menu.
 - Multi-currency portfolios convert into your `baseCurrency` (`gloom config set baseCurrency EUR`), track cash, dividends/DRIP, short positions, and target-weight rebalancing.

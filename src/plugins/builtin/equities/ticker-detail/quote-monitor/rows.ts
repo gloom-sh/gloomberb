@@ -9,6 +9,7 @@ import {
   type MarketFormatOptions,
 } from "../../../../../market-data/market/format";
 import { quoteExportFeed, quoteExportUnit, quoteSourceName, type BrokerNameOf } from "../../../../../market-data/quotes/export-identity";
+import { formatQuoteObservationClock } from "../../../../../market-data/quotes/time";
 import { isYieldIndexSymbol } from "../../../../../tickers/index-roots";
 import { toBasisPoints } from "../../../../../utils/basis-points";
 import { MISSING_VALUE, formatPercentRaw } from "../../../../../utils/format";
@@ -69,6 +70,7 @@ const CHANGE_BASIS_COLUMN: HeadlessPaneColumn = { key: "changeBasis", header: "C
 const QUOTE_MONITOR_SESSION_COLUMNS: HeadlessPaneColumn[] = [
   { key: "session", header: "Session", optional: true, dropPriority: 3 },
   { key: "feed", header: "Feed", optional: true, dropPriority: 2 },
+  { key: "updatedAt", header: "Updated", textFormat: (value) => formatQuoteObservationClock(value) ?? MISSING_VALUE },
 ];
 
 /** A Cboe yield's move in basis points, the figure its card reads (+2.2bp), as `quote --csv` exports it. */

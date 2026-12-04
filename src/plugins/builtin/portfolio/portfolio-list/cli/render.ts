@@ -71,7 +71,7 @@ import { listedMarketCapitalization, selectMarketCapitalization } from "../../..
 import { chunked, LIST_FINANCIALS_CONCURRENCY, mapWithConcurrency } from "../../../../../utils/concurrency";
 import { liveMarketCapitalization } from "../../../../../market-data/quotes/live-valuation";
 import { delistingLabel } from "../../../../../market-data/quotes/delisting";
-import { formatExtendedPrintAsOf } from "../../../../../market-data/quotes/time";
+import { formatExtendedPrintAsOf, formatQuoteObservationClock, formatQuoteSessionAsOf } from "../../../../../market-data/quotes/time";
 import { instrumentFromTicker } from "../../../../../market-data/request-types";
 import { toMarketDataContext } from "../../../../../market-data/selectors";
 import { cliFreshnessFooter } from "../../../../../cli/result";
@@ -1093,9 +1093,7 @@ async function showCollectionWithMarketData(
       fxHistory: costFxHistory, quotes, futures: futures ?? new Map(), source, listingLabel, explain, real, ...(cpi ? { cpi } : {}) });
     return;
   }
-  let freshness = isPortfolio ? undefined : quotesFreshness(quotes.values(), { source: quotedSource });
-  // A watchlist's stale rows, named under the closing line that counts them.
-  let staleNote: string | null = null;
+  let freshness = isPortfolio ? undefined : quotesFreshness(quotes.values(), { source: quotedSource, datesEachVenue: true });
 
   const valuation = matchedPortfolio
     ? await valuePortfolioPositions({ tickers: filtered, quotes, portfolioId: id, currency, baseCurrency: config.baseCurrency, toBase, basis, futures, purchaseDateFx,
@@ -1564,12 +1562,11 @@ async function showCollectionWithMarketData(
     // `--limit` and `--tail` keep rows of the table as every list keeps them, and the line under it says of how many.
     const window = windowTextRows(watched, ctx.cliOptions ?? {});
     const shown = window.rows;
+    const shownQuotes = shown.map(({ quote }) => quote);
+    freshness = quotesFreshness(shownQuotes, { source: bookSource(holdings, shownQuotes, dataProvider.sourceNameOf), datesEachVenue: true });
     const extendedSessions = extendedSessionsOf(shown.map(({ extended }) => extended?.session));
     // Funding is the one column a list earns by holding perpetual markets; any other list's table is unchanged.
     const showFunding = shown.some(({ funding }) => funding !== undefined);
-    // So is Last Trade, by holding a stale quote: the rows the closing line counts stale, dated as `quote` dates them.
-    const stale = watched.filter((entry) => entry.stale);
-    const staleShown = shown.some((entry) => entry.stale);
     const rows = shown.map(({ ticker, quote, headline, extended, venue, marketCap, funding, stale: rowStale, lastTrade }) => {
       const priceText = quote && headline
         ? colorBySign(formatListPrice(headline.price, quote, ticker.metadata.assetCategory), headline.change)
@@ -1577,13 +1574,16 @@ async function showCollectionWithMarketData(
       // A listing that no longer trades has no day's move: its last session's is years old.
       const changeText = quote?.delisting ? "—" : headline ? colorBySign(formatPercentRaw(headline.changePercent), headline.change) : "—";
       const staleText = quote?.delisting ? delistingLabel(quote.delisting) : lastTrade ? `STALE ${lastTrade}` : "STALE";
+      const clock = formatQuoteObservationClock(quote ? quoteHeadlineTime(quote) : null);
+      const updated = rowStale ? cliStyles.warning(clock && !quote?.delisting ? `STALE · ${clock}` : staleText)
+        : formatQuoteSessionAsOf(quote) ?? (clock || "—");
       return [
         ...sections ? [groupOf.get(ticker.metadata.ticker) ?? UNGROUPED_LABEL] : [],
         listingLabel(ticker),
         venue ?? "—",
         priceText,
         changeText,
-        ...staleShown ? [rowStale ? cliStyles.warning(staleText) : ""] : [],
+        updated,
         ...extendedCells(extendedSessions, extended, quote, ticker.metadata.assetCategory),
         ...showFunding ? [funding == null ? "—" : colorBySign(formatPerpetualRate(funding, 4), funding)] : [],
         marketCap == null ? "—" : `${formatCompact(marketCap)} ${currency}`,
@@ -1597,7 +1597,7 @@ async function showCollectionWithMarketData(
         { header: "Exchange" },
         { header: "Last", align: "right" },
         { header: "Chg", align: "right" },
-        ...staleShown ? [{ header: "Last Trade", shrink: false }] : [],
+        { header: "Updated" },
         ...extendedSessions.map((session) => ({ header: EXTENDED_SESSION_LABELS[session], align: "right" as const, optional: true, dropPriority: 1 })),
         // As the TUI's FUND 8H: per eight hours whatever interval the venue pays on.
         ...showFunding ? [{ header: "Fund 8H", align: "right" as const, optional: true, dropPriority: 1 }] : [],
@@ -1609,13 +1609,8 @@ async function showCollectionWithMarketData(
     if (window.note) console.log(cliStyles.muted(window.note));
     const notes = marketCapNotes(shown);
     if (notes.length > 0) console.log(["", ...notes.map((note) => cliStyles.muted(note))].join("\n"));
-    // The closing line counts the stale rows; the line under it names them.
-    if (stale.length > 0) {
-      staleNote = `Stale: ${namedList(stale.map(({ ticker, quote, lastTrade }) => `${listingLabel(ticker)}${quote?.delisting ? ` (${delistingLabel(quote.delisting)})`
-        : lastTrade ? ` (last trade ${lastTrade})` : ""}`))}.`;
-    }
   }
-  if (freshness) console.log(`\n${cliFreshnessFooter(freshness)}${staleNote ? `\n${cliStyles.muted(staleNote)}` : ""}`);
+  if (freshness) console.log(`\n${cliFreshnessFooter(freshness)}`);
   if (explain) console.log(`\n${renderReportGlossary(EXPLAINED_REPORT, explained)}`);
 }
 

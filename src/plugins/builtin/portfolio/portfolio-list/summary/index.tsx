@@ -489,9 +489,7 @@ export function buildPortfolioFooterSegments({
   if (isPortfolioTab ? !totals.hasPositions && !accountStatusText : totals.watchlistCount === 0) return [];
 
   if (refreshingSize > 0) return [...accountStatus, { id: "refresh", progress: true, parts: [{ text: "Refreshing...", tone: "muted" }] }];
-  // The newest quote's session when it is not today's (`Fri 27 Nov close`), after the broker it is from when it is
-  // not Gloom Cloud's. Today's Gloom Cloud quotes need no line, and neither do no quotes.
-  const quoted = quoteSourceFooterSegment(quotes, { id: "refresh" });
+  const quoted = quoteSourceFooterSegment(quotes, { id: "refresh", dated: false });
   return quoted ? [...accountStatus, quoted] : accountStatus;
 }
 
