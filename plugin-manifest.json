@@ -1185,7 +1185,7 @@
           {
             "code": "OMON",
             "name": "Options",
-            "description": "Options chain for the selected ticker."
+            "description": "Options chain for the selected ticker. For adjusted contracts, run gloom options TICKER --adjusted."
           },
           {
             "code": "OPX",
