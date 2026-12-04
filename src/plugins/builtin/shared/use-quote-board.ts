@@ -148,6 +148,7 @@ export function overlayStreamQuote(base: BoardQuoteState, streamed: Quote | null
   const baseDay = base.quote ? quoteTradingDay(base.quote) : null;
   const streamedDay = quoteTradingDay(streamed);
   if (streamedTime === baseTime && baseDay != null && streamedDay != null && streamedDay < baseDay) return base;
+  const laterSession = baseDay != null && streamedDay != null && streamedDay > baseDay;
   const sessionChanged =
     (base.quote?.changeSessionDate != null && streamed.changeSessionDate != null && streamed.changeSessionDate !== base.quote.changeSessionDate)
     || (baseDay != null && streamedDay != null && streamedDay !== baseDay);
@@ -170,7 +171,7 @@ export function overlayStreamQuote(base: BoardQuoteState, streamed: Quote | null
     : streamed;
   if (effectiveStreamed.stale === true && base.quote && !base.stale && base.answeredAt != null
     && base.answeredAt >= (effectiveStreamed.receivedAt ?? 0)) {
-    return streamedTime > baseTime ? { ...base, quote: { ...effectiveStreamed, stale: false }, error: null } : base;
+    return streamedTime > baseTime || laterSession ? { ...base, quote: { ...effectiveStreamed, stale: false }, error: null } : base;
   }
   if (base.quote === effectiveStreamed && !base.stale && base.error === null) return base;
   return { quote: effectiveStreamed, loading: base.loading, error: null, stale: effectiveStreamed.stale === true };

@@ -76,8 +76,7 @@ test("the EV bridge adds the market cap the report shows, a held stale quote's i
   expect(other).toContain("That market cap is in USD, not the 70B CAD the Market Cap row shows.");
 });
 
-test("fundamentals aligns trailing Net Income and Profit Margin with the trailing four quarterly statements", () => {
-  // Trailing statements total 316.62B revenue and 1.694B net income (~0.54% margin), while headline netIncome was common-only (1.076B).
+test("fundamentals computes profit margin from the displayed trailing income to common shareholders", () => {
   const quarterlyStatements = [
     { date: "2026-09-30", period: "Q3", currency: "EUR", totalRevenue: 75.28e9, netIncome: -4.41e9 },
     { date: "2026-06-30", period: "Q2", currency: "EUR", totalRevenue: 80.60e9, operatingIncome: 2.95e9, netIncome: 1.342e9 },
@@ -89,29 +88,20 @@ test("fundamentals aligns trailing Net Income and Profit Margin with the trailin
     quote: { ...quote, symbol: "VOW3", currency: "EUR", listingExchangeName: "XETRA" },
     quarterlyStatements, annualStatements: [], priceHistory: [],
     fundamentals: {
-      financialCurrency: "EUR", revenue: 316.62e9, netIncome: 1.076e9,
+      financialCurrency: "EUR", revenue: 316.62e9, netIncome: 1.076e9, netIncomeBasis: "common",
       operatingMargin: 0.0112, profitMargin: 0.00535,
       operatingCashFlow: 12e9, freeCashFlow: 5e9,
-      // Provider dated an older window while statements run through 2026-09-30: note must date the substituted window.
       trailingPeriodEnd: "2026-06-30",
     },
   };
   const text = plainText(renderFundamentalsReport(vw, "fundamentals"));
   expect(text).toContain("Revenue (TTM) 316.62B EUR");
-  expect(text).toContain("Net Income (TTM) 1.69B EUR");
-  expect(text).toContain("Profit Margin 0.54%");
-  expect(text).toContain("TTM figures: the twelve months to 2026-09-30.");
-  expect(text).not.toContain("2026-06-30");
-  expect(text).not.toContain("1.08B");
-  expect(text).not.toContain("1.12%");
-  expect(text).not.toContain("12B EUR");
-  expect(text).not.toContain("5B EUR");
-
-  const samePeriod = { ...vw, fundamentals: { ...vw.fundamentals!, trailingPeriodEnd: "2026-09-30" } };
-  const samePeriodText = plainText(renderFundamentalsReport(samePeriod, "fundamentals"));
-  expect(samePeriodText).toContain("Operating Margin 1.12%");
-  expect(samePeriodText).toContain("Operating Cash Flow (TTM) 12B EUR");
-  expect(samePeriodText).toContain("Free Cash Flow (TTM) 5B EUR");
+  expect(text).toContain("Income to Common Shareholders (TTM) 1.08B EUR");
+  expect(text).toContain("Profit Margin 0.34%");
+  expect(text).toContain("TTM figures: the twelve months to 2026-06-30.");
+  expect(text).toContain("Operating Margin 1.12%");
+  expect(text).toContain("Operating Cash Flow (TTM) 12B EUR");
+  expect(text).toContain("Free Cash Flow (TTM) 5B EUR");
 });
 
 test("multi-symbol monthly history keeps forming-bar period-to-date freshness like single-symbol history", async () => {

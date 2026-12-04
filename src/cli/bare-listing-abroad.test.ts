@@ -125,14 +125,16 @@ test("quote, history stdin and CMP keep exchange suffixes attached to their list
   }
 
   histories.length = 0;
+  lookups.length = 0;
   const persistence = new AppPersistence(":memory:");
   const config = createDefaultConfig("/tmp/gloom-listing-suffix-test");
   const cli = createTestCliContext({ config, dataProvider, persistence, store: new TickerRepository(persistence.tickers) }, { format: "json" });
   cli.context.plugins = getLoadablePlugins();
   try {
-    await captureConsole(() => runPaneFunction(["CMP", ...inputs, "--from", "2026-09-01", "--to", "2026-09-02"], cli.context));
+    await captureConsole(() => runPaneFunction(["CMP", ...inputs, "USB-PA", "nestle sw", "--from", "2026-09-01", "--to", "2026-09-02"], cli.context));
     expect(cli.printed[0]!.result.failure).toBeUndefined();
-    expect([...new Set(histories)].sort()).toEqual([...keys].sort());
+    expect([...new Set(histories)].sort()).toEqual([...keys, "USB-PA:NYSE", "NESN:SWX"].sort());
+    expect(lookups).toContain("nestle sw");
   } finally {
     persistence.close();
   }

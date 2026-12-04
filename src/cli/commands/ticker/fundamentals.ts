@@ -3,7 +3,7 @@ import { formatReportedMoney, REPORTING_CURRENCY_NOT_SOURCED } from "../../../ut
 import { financialEnterpriseValue, enterpriseValueLabel, reportedEnterpriseValue, withFinancialEnterpriseValue, ttmConversionNote, trailingPeriodNote, epsConversionNote, trailingEpsSourceNote, convertedPriceEarningsNote, isFinancialEnterpriseValueReason, enterpriseValueReconciliationNote, computedEnterpriseValueNote, enterpriseValueCheck, fundamentalsCurrency, trailingEpsFiscalYear } from "../../../utils/fundamentals";
 import { halfYearGrowthPeriod } from "../../../utils/financial-statements";
 import { type ServedRate, servedRatesNotMeaningful } from "../../../utils/served-rates";
-import { NOT_MEANINGFUL_TEXT } from "../../../utils/growth";
+import { NOT_MEANINGFUL_TEXT, revenueMargin } from "../../../utils/growth";
 import { NOT_MEANINGFUL, priceEarningsOnEarnings, formatPriceEarnings, forwardFiscalYear } from "../../../utils/price-earnings";
 import { selectMarketCapitalization, viewMarketCapitalization, marketCapBasisNote, withheldMarketCap } from "../../../utils/market-capitalization";
 import { formatPercent, formatCompact, formatNumber, formatPercentRaw, MISSING_VALUE } from "../../../utils/format";
@@ -38,7 +38,6 @@ import { readFundFacts } from "../../../market-data/fund-facts";
 import { type TaxEquivalentAnalysis, taxEquivalentLines } from "../../../market-data/tax-equivalent";
 import { isRoundTheClockCoin } from "../../../utils/crypto-pair";
 import { METADATA_SEPARATOR, appendDescription, appendMetricSection, datedCount, sharesOutstandingText } from "./sections";
-import { overviewTrailingIncome } from "../../../plugins/builtin/equities/ticker-detail/overview/model";
 
 /** A source's enterprise value is in the units of the capitalization it reports beside it,
  * which without a declared unit is the listing's quote currency (as the overview labels it). */
@@ -336,6 +335,7 @@ export function fundamentalsMetrics(
     ? { text: NOT_MEANINGFUL_TEXT, value: null, unit: "%" } : percentFigure(fundamentals?.[key], format);
   const receipt = fundamentals?.sharesOutstanding != null && sharesOutstandingInReceipts(quote, fundamentals, profile?.description);
   const withdrawn = fundamentals?.notMeaningful ?? {};
+  const profitMargin = revenueMargin(fundamentals?.netIncome, fundamentals?.revenue);
   return [
     { label: "Market Cap", ...marketCap },
     { label: "Enterprise Value", ...enterpriseValueFigure(enterpriseValue, withFinancialEnterpriseValue(fundamentals, profile)) },
@@ -357,12 +357,13 @@ export function fundamentalsMetrics(
     },
     ...bondFundMetrics(bond, regularSessionValuationPrice(quote)),
     { label: "Revenue (TTM)", ...reportedMoney(fundamentals?.revenue, reportingCurrency) },
-    { label: "Net Income (TTM)", ...reportedMoney(fundamentals?.netIncome, reportingCurrency) },
+    { label: fundamentals?.netIncomeBasis === "common" ? "Income to Common Shareholders (TTM)" : "Net Income (TTM)", ...reportedMoney(fundamentals?.netIncome, reportingCurrency) },
     { label: "Operating Cash Flow (TTM)", ...reportedMoney(fundamentals?.operatingCashFlow, reportingCurrency) },
     { label: "Free Cash Flow (TTM)", ...reportedMoney(fundamentals?.freeCashFlow, reportingCurrency) },
     // Levels, not changes, so they carry no sign.
     { label: "Operating Margin", ...rate("operatingMargin", formatFractionPercentCell) },
-    { label: "Profit Margin", ...rate("profitMargin", formatFractionPercentCell) },
+    { label: "Profit Margin", ...(profitMargin === NOT_MEANINGFUL
+      ? { text: NOT_MEANINGFUL_TEXT, value: null, unit: "%" } : percentFigure(profitMargin, formatFractionPercentCell)) },
     { label: "Revenue Growth", ...rate("revenueGrowth", signed) },
     { label: growthPeriod ? `Revenue ${growthPeriod}` : "Last Quarter Growth", ...rate("lastQuarterGrowth", signed) },
     { label: "1Y Return", ...percentFigure(priceReturns.return1Y, signed) },
@@ -421,7 +422,8 @@ function forwardLabel(fundamentals: TickerFinancials["fundamentals"]): string {
 /** A line's name without the fiscal year a forward figure names: `Forward P/E FY27` is Forward P/E. */
 /** A metric's name whatever period its label names: `Forward P/E FY28` is Forward P/E, `EPS FY Mar-26` is EPS (TTM), `Revenue H1 2026 vs H1 2025` the latest period's growth. */
 export const metricName = (label: string) => label.replace(/ FY\d{2}$/, "").replace(/^(EPS|P\/E) FY [A-Z][a-z]{2}-\d{2}$/, "$1 (TTM)")
-  .replace(/^Revenue H[12] .+ vs H[12] .+$/, "Last Quarter Growth");
+  .replace(/^Revenue H[12] .+ vs H[12] .+$/, "Last Quarter Growth")
+  .replace(/^Income to Common Shareholders \(TTM\)$/, "Net Income (TTM)");
 
 export function withoutStockRows<T extends { label: string }>(metrics: T[], fund: boolean): T[] {
   return fund ? metrics.filter((metric) => !STOCK_ONLY_METRICS.has(metricName(metric.label))) : metrics;
@@ -450,12 +452,13 @@ export function fundamentalsNotes(
 ): string[] {
   const fundamentals = priced.fundamentals;
   const shown = (label: string) => metrics.some((metric) => metric.label === label && metric.text !== "—");
+  const trailingMoneyShown = (label: string) => metrics.some((metric) => metricName(metric.label) === label && metric.text !== "—");
   // The cap shown is the share count times the price where the provider's sits more than 2% from it; the note names the provider's.
   const capitalization = shown("Market Cap") ? viewMarketCapitalization(priced.quote, fundamentals, regularSessionValuationPrice(priced.quote)) : null;
   const shareBasis = capitalization ? marketCapBasisNote(capitalization) : undefined;
-  const conversion = [...TRAILING_MONEY_METRICS].some(shown) ? ttmConversionNote(fundamentals) : undefined;
+  const conversion = [...TRAILING_MONEY_METRICS].some(trailingMoneyShown) ? ttmConversionNote(fundamentals) : undefined;
   // Which twelve months the revenue, net income and margin are, as Financials' TTM column names them.
-  const period = shown("Revenue (TTM)") || shown("Net Income (TTM)") ? trailingPeriodNote(fundamentals) : undefined;
+  const period = trailingMoneyShown("Revenue (TTM)") || trailingMoneyShown("Net Income (TTM)") ? trailingPeriodNote(fundamentals) : undefined;
   const eps = metrics.some((metric) => metricName(metric.label) === "EPS (TTM)" && metric.text !== "—") ? epsConversionNote(fundamentals) : undefined;
   const epsSource = trailingEpsSourceNote(fundamentals, { eps: shown("EPS (TTM)"), pe: shown("P/E (TTM)") });
   const priceEarnings = metrics.some((metric) => metricName(metric.label) === "P/E (TTM)" && typeof metric.value === "number")
@@ -642,39 +645,16 @@ function fundamentalsReportMetrics(snapshot: FundamentalsReportData, view: "fund
   return valuation.length === 0 ? [] : [...valuationPriceMetrics(financials).filter((metric) => metric.text !== "—"), ...valuation];
 }
 
-/** Aligns trailing income and margins with Financials' TTM statement window, matching DES Overview. */
-function withStatementAlignedTrailingIncome(snapshot: FundamentalsReportData): FundamentalsReportData {
-  const fundamentals = snapshot.fundamentals;
-  if (!fundamentals) return snapshot;
-  const { income } = overviewTrailingIncome(snapshot, fundamentals, fundamentalsCurrency(snapshot));
-  if (!income) return snapshot;
-  const samePeriod = fundamentals.trailingPeriodEnd === income.end;
-  return {
-    ...snapshot,
-    fundamentals: {
-      ...fundamentals,
-      revenue: income.revenue,
-      netIncome: income.netIncome,
-      profitMargin: income.profitMargin === NOT_MEANINGFUL ? undefined : income.profitMargin,
-      operatingMargin: income.operatingMargin === NOT_MEANINGFUL ? undefined : income.operatingMargin ?? (samePeriod ? fundamentals.operatingMargin : undefined),
-      operatingCashFlow: samePeriod ? fundamentals.operatingCashFlow : undefined,
-      freeCashFlow: samePeriod ? fundamentals.freeCashFlow : undefined,
-      trailingPeriodEnd: income.end,
-    },
-  };
-}
-
 /** Shared prepared figures and sections for `fundamentals` / `valuation` text and tabular exports. */
 function prepareFundamentalsView(financials: FundamentalsReportData, view: "fundamentals" | "valuation") {
-  const aligned = withStatementAlignedTrailingIncome(financials);
-  const quote = aligned.quote;
-  const profile = aligned.profile;
-  const symbol = quote?.symbol ?? aligned.symbol;
+  const quote = financials.quote;
+  const profile = financials.profile;
+  const symbol = quote?.symbol ?? financials.symbol;
   const sectionTitle = view === "valuation" ? "Valuation" : "Fundamentals";
-  const metrics = fundamentalsReportMetrics(aligned, view);
-  const fund = fundFactsNote(symbol, aligned.exchange || quote?.exchangeName, aligned, null, aligned.fundFacts);
-  const bank = view === "fundamentals" && aligned.bank ? bankSection(aligned.bank, symbol, bankSectionContext(aligned)) : null;
-  const notes = fundamentalsNotes(atLivePriceEarnings(aligned), metrics, quote?.currency, listingEnterpriseView(aligned).note);
+  const metrics = fundamentalsReportMetrics(financials, view);
+  const fund = fundFactsNote(symbol, financials.exchange || quote?.exchangeName, financials, null, financials.fundFacts);
+  const bank = view === "fundamentals" && financials.bank ? bankSection(financials.bank, symbol, bankSectionContext(financials)) : null;
+  const notes = fundamentalsNotes(atLivePriceEarnings(financials), metrics, quote?.currency, listingEnterpriseView(financials).note);
   return { quote, profile, symbol, sectionTitle, metrics, fund, bank, notes };
 }
 

@@ -27,7 +27,7 @@ import { readNameEntries } from "../name-entries";
 import { appCommandStop, bankFigurePointer, bankWordPointer } from "../known-gaps";
 import { findCatalogSeries, type SeriesSource } from "../series-search";
 import type { PluginCodeCommands, PluginCodeStop } from "./plugin-code";
-import { readTerminalCodeArg } from "../../tickers/company-name-listing";
+import { findListingOfCompanyName, isCompanyNameInput, readTerminalCodeArg } from "../../tickers/company-name-listing";
 import { readNearMissListing, unknownBloombergMarket, unreadBloombergCode } from "../../tickers/terminal-codes";
 import { notATickerWords } from "../company-name-hint";
 import type { MarketContext } from "../types";
@@ -451,9 +451,11 @@ async function withChartTerminalCodes(args: ParsedPaneFunctionArgs, context: Mar
       return entry.replace(typed, code.key);
     }
     const nearMiss = /\s/.test(typed) ? readNearMissListing(typed) : null;
-    if (!nearMiss) return entry;
-    notes.push(`Read "${typed}" as ${nearMiss.symbol}.`);
-    return entry.replace(typed, nearMiss.symbol);
+    const named = !nearMiss && isCompanyNameInput(typed) ? await findListingOfCompanyName(context.dataProvider, typed) : null;
+    const symbol = nearMiss?.symbol ?? (named ? [named.symbol, named.exchange].filter(Boolean).join(":") : null);
+    if (!symbol) return entry;
+    notes.push(`Read "${typed}" as ${symbol}.`);
+    return entry.replace(typed, symbol);
   };
   const words = await Promise.all(args.quotedWords.map(async (word) => /\s/.test(word.trim())
     ? (await Promise.all(word.split(/([;,\n])/).map((part, index) => index % 2 === 1 ? part : readEntry(part)))).join("")

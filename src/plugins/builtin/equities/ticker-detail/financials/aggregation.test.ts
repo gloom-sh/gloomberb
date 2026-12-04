@@ -288,9 +288,7 @@ test("a TTM over complete quarters runs to the latest four that pass, past a new
   expect(computeTTM(quarters.slice(2), [], complete)).toBeNull();
 });
 
-test("DES Overview's revenue and net income are Financials' dated TTM, not an undated summary past a quarter not in yet", () => {
-  // NVDA: Q3 FY27 had only its EPS on file, so Financials' TTM ran to Q2 FY27 while Overview printed the summary's
-  // undated 361.81B beside it.
+test("DES Overview keeps undated summary income separate from dated filed cash flow", () => {
   const quarterlyStatements: FinancialStatement[] = [
     ...["2025-07-27", "2025-10-26", "2026-01-25", "2026-04-26", "2026-07-26"].map((date, index) => ({
       date, currency: "USD", totalRevenue: (index + 1) * 10e9, netIncome: (index + 1) * 6e9, operatingIncome: (index + 1) * 7e9, eps: 1,
@@ -306,10 +304,10 @@ test("DES Overview's revenue and net income are Financials' dated TTM, not an un
     quoteCurrency: "USD", baseCurrency: "USD", toBase: (value) => value,
   });
   const stat = (label: string) => stats.find((field) => field.label === label);
-  expect(stat("Revenue")).toMatchObject({ value: "140B USD", detail: ["TTM to 26 Jul 2026", "to 26 Jul 2026", "to 26 Jul"] });
-  expect(stat("Net Income")?.value).toBe("84B USD");
-  expect(stat("Profit Marg")?.value).toBe("60.00%");
-  // With no served FCF, the same four filed quarters' FCF, as RV and RDCF read it, dated as Revenue is.
+  expect(stat("Revenue")?.value).toBe("361.81B USD");
+  expect(stat("Revenue")?.detail).toBeUndefined();
+  expect(stat("Net Income")?.value).toBe("226.26B USD");
+  expect(stat("Profit Marg")?.value).toBe("62.54%");
   expect(stat("FCF")).toMatchObject({ value: "70B USD", detail: ["TTM to 26 Jul 2026", "to 26 Jul 2026", "to 26 Jul"] });
   // FA's annual cash flow measures a newer release from the newest quarter with cash flow on file, as its quarterly view
   // does, not from the FY2026 column: the Q3 FY27 release (EPS only, 2026-10-25) is newer than it.
@@ -324,8 +322,8 @@ test("DES Overview's revenue and net income are Financials' dated TTM, not an un
     statementFinancials: { annualStatements, quarterlyStatements, financialCurrency: "USD" },
     quoteCurrency: "HKD", baseCurrency: "HKD", toBase: (value) => value,
   });
-  expect(converted.find(({ label }) => label === "Revenue")?.value).toBe("1.12T HKD");
-  expect(converted.find(({ label }) => label === "Net Income")?.value).toBe("672B HKD");
+  expect(converted.find(({ label }) => label === "Revenue")?.value).toBe("10 HKD");
+  expect(converted.find(({ label }) => label === "Net Income")?.value).toBe("6 HKD");
 });
 
 test("positions use the portfolio's totals currency, not the app currency", () => {

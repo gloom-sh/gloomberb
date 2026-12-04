@@ -696,6 +696,13 @@ test("history-repaired closed index moves stay stable over stream", async () => 
   expect(overlaidRoll.previousCloseSource).toBeUndefined();
   const rolledBase = { ...base, quote: { ...flatSessionRoll, previousCloseSource: "history" as const } };
   expect(overlayStreamQuote(rolledBase, sameSessionUnrepaired)).toBe(rolledBase);
+  const answeredAt = closedAt + 60_000;
+  const staleStream = (quote: Quote): Quote => ({ ...quote, stale: true, receivedAt: closedAt });
+  expect(overlayStreamQuote({ ...base, answeredAt }, staleStream(flatSessionRoll)).quote).toMatchObject({
+    changeSessionDate: "2026-12-05", previousClose: 9161.9, stale: false,
+  });
+  const answeredRoll = { ...rolledBase, answeredAt };
+  expect(overlayStreamQuote(answeredRoll, staleStream(sameSessionUnrepaired))).toBe(answeredRoll);
 
   // Same-session newer print whose incoming close changed without the history marker must also clear previousCloseSource.
   const newerChangedClose = mergeQuoteContribution(repairedInput, {

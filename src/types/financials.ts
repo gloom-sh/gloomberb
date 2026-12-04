@@ -303,10 +303,10 @@ export interface Fundamentals extends DepositaryReceiptFacts {
   trailingPEConversion?: TrailingPEConversion;
   /** Derivation source when Gloom Cloud replaced provider trailing EPS (`statements`, `home`, or `cpo`). */
   trailingEpsBasis?: "statements" | "home" | "cpo";
-  /** Period end (`YYYY-MM-DD`) of the 12-month statements window for `revenue`, `netIncome`, and `profitMargin`. */
+  /** Period end (`YYYY-MM-DD`) of the trailing figures, when supplied. */
   trailingPeriodEnd?: string;
-  /** `"statements"` when trailing revenue/netIncome/margin come from the statements TTM window. */
-  trailingIncomeBasis?: "statements";
+  /** Set when the trailing net income is the amount available to common shareholders. */
+  netIncomeBasis?: "common";
   /** Provider-reported issuer market cap; `marketCapCurrency` identifies its units when known. */
   marketCap?: number;
   marketCapCurrency?: string;
