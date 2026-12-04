@@ -55,12 +55,7 @@ export interface InstrumentOfKind {
   type?: string | null;
 }
 
-/**
- * The kind the instrument is not covered as, or null when the function covers
- * it. An instrument nothing classifies (`other`) is let through: only a kind
- * the function's data plainly does not hold (an index for company filings) is
- * answered instead of loaded.
- */
+/** The kind the instrument is not covered as, or null when the function covers it. */
 export function uncoveredInstrumentKind(
   covered: readonly TickerInstrumentKind[] | undefined,
   kind: TickerInstrumentKind | null,

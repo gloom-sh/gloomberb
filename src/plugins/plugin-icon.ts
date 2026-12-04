@@ -4,11 +4,8 @@ import { logFailure } from "../utils/log-failure";
 import { readPluginManifest } from "./compat";
 
 /**
- * A plugin's logo as the desktop and the web draw it: the file its gloom.json
- * names as `icon` (PLUGINS.md), or the `icon.svg`, `icon.webp` or `icon.png`
- * a checkout without one ships beside its entry, read into a `data:` URL. The
- * view has no filesystem, so the Bun process that reads the plugins folder
- * hands the image over with the plugin's bundle.
+ * A plugin's logo as the desktop and the web draw it: the file its gloom.json names as `icon`
+ * (PLUGINS.md), or the `icon.svg`, `icon.webp` or `icon.png` a checkout without one ships beside its entry, read into a `data:` URL.
  */
 
 const ICON_TYPES: Readonly<Record<string, string>> = {

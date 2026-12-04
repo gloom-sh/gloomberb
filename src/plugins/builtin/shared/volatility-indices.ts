@@ -1,8 +1,4 @@
-/**
- * The volatility indices the VIX function reads: the curve's tenors, then
- * the board's other rows. Shared so that what points at VIX for one of them
- * (`fn INS ^VVIX`) names the same list the function shows.
- */
+/** The volatility indices the VIX function reads: the curve's tenors, then the board's other rows. */
 export const VOLATILITY_CURVE_INDICES = [
   { id: "vix9d", symbol: "^VIX9D", label: "VIX 9D", tenor: "9D", days: 9 },
   { id: "vix", symbol: "^VIX", label: "VIX", tenor: "30D", days: 30 },

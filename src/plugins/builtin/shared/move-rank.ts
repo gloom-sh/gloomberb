@@ -1,16 +1,6 @@
 import { formatPercentileRank } from "../../../utils/format";
 
-/**
- * "Was it a big day?": the size of a series' latest move against every move of
- * the same horizon in its history. GC gets its tenors' ranks from Gloom Cloud,
- * which holds the stored curves' whole history; ECST ranks the FRED history it
- * already loads, and `fred --change` prints the moves themselves.
- *
- * A move is an observation against the series' last one on or before the day
- * before (1D) or seven calendar days before (1W), within ten days, the way GC's
- * look-backs pick their sessions. A holiday is skipped; a longer gap (a tenor
- * Treasury stopped printing for years) is no move at all.
- */
+/** "Was it a big day?": the size of a series' latest move against every move of the same horizon in its history. */
 export type MoveHorizon = "1D" | "1W";
 
 export const MOVE_HORIZONS: readonly MoveHorizon[] = ["1D", "1W"];

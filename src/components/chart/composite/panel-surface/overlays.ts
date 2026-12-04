@@ -8,11 +8,7 @@ import type { useCompositePanelBitmap } from "../panel-bitmap";
 import { buildChartToolVectors, drawChartToolOverlay, type ChartToolDrag } from "../tools";
 import type { CompositePanelSurfaceProps } from "./props";
 
-/**
- * What draws over the plot's raster: the panel's drawings, the tool in hand
- * and the levels. The terminal paints them into the raster's layers; the
- * desktop and the web draw them as vectors over it.
- */
+/** What draws over the plot's raster: the panel's drawings, the tool in hand and the levels. */
 export function usePanelOverlays({
   bitmap,
   isDesktopWeb,
@@ -50,9 +46,7 @@ export function usePanelOverlays({
   const drawingProjection = useMemo(() => ({ timeScale: scene.timeScale }), [scene.timeScale]);
   const bitmapLayers = useMemo(() => {
     if (!bitmap) return null;
-    // The desktop composites overlays as vectors, so the plot raster stays put
-    // while a tool drags. Copying and reblending it per frame is what made the
-    // ruler feel heavy.
+    // The desktop composites overlays as vectors, so the plot raster stays put while a tool drags.
     if (isDesktopWeb) return [bitmap];
     const base = !activeDrag && panelDrawings.length === 0 ? bitmap : drawChartToolOverlay(
       bitmap,

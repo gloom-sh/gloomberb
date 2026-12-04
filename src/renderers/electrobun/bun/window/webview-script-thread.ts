@@ -4,10 +4,8 @@ import { nativeWrapperLibraryPath, startNativeCallThread, type NativeCallThread,
 import { scriptForWebview } from "./script-for-webview";
 
 /**
- * Past this a script's call counts as stuck: the thread that runs the
- * windows takes one in milliseconds, and keeps taking them while a menu is
- * open or a window is held mid-move. The app's own freeze watchdog waits
- * as long.
+ * Past this a script's call counts as stuck: the thread that runs the windows takes one in
+ * milliseconds, and keeps taking them while a menu is open or a window is held mid-move.
  */
 const SCRIPT_CALL_LIMIT_MS = 30_000;
 /** After this many stuck threads in a row, scripts run on the app's thread. */
@@ -17,9 +15,8 @@ let installed = false;
 let reported = false;
 
 /**
- * Once per process, and only once it happens: scripts waiting on the app's
- * thread again, or piling up behind a call that does not return, is the
- * freeze this thread removes, so error tracking hears of it.
+ * Once per process, and only once it happens: scripts waiting on the app's thread again, or piling up
+ * behind a call that does not return, is the freeze this thread removes, so error tracking hears of it.
  */
 function reportScriptThreadFailure(failure: NativeCallThreadFailure | "unavailable"): void {
   if (reported) return;

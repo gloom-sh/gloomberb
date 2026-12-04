@@ -61,9 +61,8 @@ export const HISTORY_RANGE_VALUES: HeadlessPaneOptionValue[] = [
 ];
 
 /**
- * The history windows and YTD, which runs from the prior year's last close
- * (the one year-to-date returns are measured from), for a chart that compares
- * returns.
+ * The history windows and YTD, which runs from the prior year's last close (the one year-to-date
+ * returns are measured from), for a chart that compares returns.
  */
 export const RETURN_RANGE_VALUES: HeadlessPaneOptionValue[] = [
   ...HISTORY_RANGE_VALUES.slice(0, 5),
@@ -93,9 +92,8 @@ export const FINANCIAL_PERIOD_COUNT_OPTION: HeadlessPaneOptionDef = {
 };
 
 /**
- * `shot` refusals (`HeadlessPaneOptionDef.shot`) for the options only the
- * report reads: how many rows it prints, and where its page starts. The pane
- * lists every row it loads and loads more as it scrolls.
+ * `shot` refusals (`HeadlessPaneOptionDef.shot`) for the options only the report reads: how many rows
+ * it prints, and where its page starts.
  */
 export const REPORT_ROWS = { reportOnly: "sets how many rows the text report prints" };
 export const REPORT_PAGE = { reportOnly: "pages the text report" };

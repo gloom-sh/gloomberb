@@ -1,13 +1,7 @@
 import { useSyncExternalStore } from "react";
 import { createListenerSet } from "../utils/listeners";
 
-/**
- * Panes placed before their ticker is found. Opening a ticker the app does
- * not hold yet looks it up over the network (search, then its quote), which
- * can take seconds; the pane shows at once and the lookup settles it. Until
- * then the pane has a symbol and no ticker record, and says it is loading
- * rather than that no ticker is selected.
- */
+/** Panes placed before their ticker is found. */
 const opening = new Set<string>();
 const listeners = createListenerSet();
 

@@ -42,12 +42,7 @@ export interface AppRuntimeServices {
 export interface AppServicesFactoryOptions {
   config: AppConfig;
   plugins: readonly GloomPlugin[];
-  /**
-   * The entries behind the external plugins in `plugins`. One of them failing
-   * to register is recorded on its entry and shown in the marketplace; without
-   * this list the runtime cannot tell it apart from a built-in, whose failure
-   * is a bug that should stop startup.
-   */
+  /** The entries behind the external plugins in `plugins`. */
   externalPlugins?: readonly LoadedExternalPlugin[];
 }
 

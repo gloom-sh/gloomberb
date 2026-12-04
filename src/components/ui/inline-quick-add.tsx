@@ -55,11 +55,6 @@ export function InlineQuickAddRow({
     const queryWidth = [...value.trim()].length;
     if (queryWidth > 0) {
       // A typed query hugs its preview unless the caller asked for a wider field.
-      // The cursor and the next keystroke both need a cell: a key lands before
-      // the field widens, and with one cell to spare the input scrolled its
-      // first character out of view (OMV.VI read "MV.VI"). The terminal field
-      // also keeps a fifth of its width clear after the cursor, so a longer
-      // symbol needs that much more (USDTRY=X read "SDTRY=X").
       return Math.max(minInputWidth ?? 4, Math.min(maxInputWidth, queryWidth + 2 + Math.floor(queryWidth / 4)));
     }
     return Math.max(minInputWidth ?? 6, Math.min(10, Math.floor(width * 0.18)));
@@ -106,9 +101,7 @@ export function InlineQuickAddRow({
   );
 
   if (nativePaneChrome) {
-    // A row across the pane is a band like the query bar: chrome height, the
-    // field as its leading segment. A fixed-width control (a chart's series
-    // picker) keeps its one-cell row.
+    // A row across the pane is a band like the query bar: chrome height, the field as its leading segment.
     const band = rowWidth === "100%";
     return (
       <Box

@@ -19,18 +19,12 @@ export const PEER_SELECTION_SETTING = "peerSelection";
 export const AUTO_PEERS_SETTING = "autoPeers";
 
 /**
- * What picking peers reads through: the subject's financials and FX rates
- * from the market data client, the covered equities from the screener. The
- * report passes its own context, the pane the app's clients, so both pick
- * the same peers.
+ * What picking peers reads through: the subject's financials and FX rates from the market data client,
+ * the covered equities from the screener.
  */
 export type PeerPickContext = Pick<HeadlessPaneContext, "signal" | "marketData" | "apiClient" | "resolveInstrument">;
 
-/**
- * No peers could be picked. The message is the report's, which names
- * `--peers` and the command that lists peers instead; `reason` is the pane's,
- * which says only why.
- */
+/** No peers could be picked. */
 export class PeerPickError extends Error {
   constructor(readonly reason: string, reportReason: string, symbol: string) {
     super(`${reportReason} List them yourself: gloom fn RV ${symbol} <tickers>.`);

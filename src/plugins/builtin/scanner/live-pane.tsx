@@ -98,11 +98,8 @@ const OPTIONAL_COLUMNS: DataTableColumn[] = [
 const DISPLAY_ORDER = ["symbol", "name", "price", "change", "conditions", "rvol", "volume", "vwap", "gap", "status"];
 
 /**
- * Symbol, name, price and change, then one column per condition with the
- * figure it matched on, then context as the width allows: a column is added
- * only when it fits whole, the row's status first, and only when a row has
- * one (after the close none does, and an empty column would take the room of
- * the figures).
+ * Symbol, name, price and change, then one column per condition with the figure it matched on, then
+ * context as the width allows: a column is added only when it fits whole, the row's status first, and only when a row has one (after the close none does, and an empty column would take the room of the figures).
  */
 export function liveScanColumns(width: number, conditions: readonly LiveScanCondition[], withStatus: boolean): DataTableColumn[] {
   const own = conditions.map((condition, index): DataTableColumn => {

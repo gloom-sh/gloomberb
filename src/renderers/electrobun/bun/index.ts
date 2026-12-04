@@ -20,16 +20,12 @@ console.log = (...args) => console.error(...args);
 console.info = (...args) => console.error(...args);
 console.warn = (...args) => console.error(...args);
 
-// The Bun process has no Debug pane. An error logged here, such as a plugin
-// that failed to import, would otherwise be invisible outside the view's
-// marketplace row; the launcher log is where a desktop user can look.
+// The Bun process has no Debug pane.
 debugLog.mirrorToConsole({ minLevel: "error" });
 
 setConfigStoreHost(nodeConfigStoreHost);
 
-// Electrobun exits this process on an uncaught exception; the listener goes
-// ahead of it and spools the report for the next launch. Nothing is sent
-// before the config, and its off switch, has been read.
+// Electrobun exits this process on an uncaught exception; the listener goes ahead of it and spools the report for the next launch.
 installProcessCrashListeners();
 
 // Before any window opens: on Windows each message to a window is a script
@@ -37,8 +33,6 @@ installProcessCrashListeners();
 runWebviewScriptsOffThread();
 
 // A Windows install from before Electrobun 2 lives in the installer's folder.
-// Its last update put this build in Electrobun's folder, the only one
-// Electrobun 2 updates: the installer's folder is retired in the background.
 void settleInstallerFolder({
   platform: process.platform,
   execPath: process.execPath,
@@ -48,9 +42,7 @@ void settleInstallerFolder({
   console.error("[desktop] could not retire the installer's folder", error instanceof Error ? error.message : String(error));
 });
 
-// An install from before the rename runs from Gloomberb.app, where its updater
-// put this build. It takes the new name and opens again from there before any
-// window shows. Anywhere else this returns without touching the disk.
+// An install from before the rename runs from Gloomberb.app, where its updater put this build.
 const appRename = await renameLegacyMacApp({
   execPath: process.execPath,
   platform: process.platform,

@@ -39,9 +39,8 @@ export interface AskAboutPaneOptions {
 const DEFAULT_FLOATING_Z = 50;
 
 /**
- * The tab each strip of the pane has open, outermost first: on the desktop the
- * primary strip sits in the header, the rest are in the body with the
- * terminal's, where the semantic tree names their pane.
+ * The tab each strip of the pane has open, outermost first: on the desktop the primary strip sits in
+ * the header, the rest are in the body with the terminal's, where the semantic tree names their pane.
  */
 function activePaneTabs(paneId: string, remoteUi: RemoteUiRegistry | null, nativePaneChrome: boolean): string[] {
   const tabs: string[] = [];
@@ -66,9 +65,8 @@ function activePaneTabs(paneId: string, remoteUi: RemoteUiRegistry | null, nativ
 }
 
 /**
- * Ask Gloom about a pane, from its header button, its menu or the pane-ask
- * key: describes the pane (its function and arguments, and its text as drawn
- * now) and hands it to Ask Gloom. Offered only while Ask Gloom takes it.
+ * Ask Gloom about a pane, from its header button, its menu or the pane-ask key: describes the pane
+ * (its function and arguments, and its text as drawn now) and hands it to Ask Gloom.
  */
 export function useShellPaneAsk({
   focusedPaneId,

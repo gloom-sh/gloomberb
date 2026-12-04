@@ -15,13 +15,7 @@ interface ListingEvidence {
   description?: string | null;
 }
 
-/**
- * Whether a listing is a depositary receipt. Gloom Cloud's flag decides when
- * it is set. Without it (an older service, or a listing it has no evidence
- * for) this reads the instrument type, the name, and the security name a
- * profile description opens with. A listing in another currency is the
- * ordinary line even when its profile mentions the receipts.
- */
+/** Whether a listing is a depositary receipt. */
 function isDepositaryReceipt(input: ListingEvidence): boolean {
   if (typeof input.isDepositaryReceipt === "boolean") return input.isDepositaryReceipt;
   const currency = input.currency?.trim().toUpperCase();
@@ -31,11 +25,7 @@ function isDepositaryReceipt(input: ListingEvidence): boolean {
   return DEPOSITARY_SUBJECT.test(input.description?.trim() ?? "");
 }
 
-/**
- * Whether a record's share counts are in receipts. Gloom Cloud says so with
- * `shareBasis`; without it, a receipt's counts are read as receipts, as its
- * market cap is.
- */
+/** Whether a record's share counts are in receipts. */
 function sharesInReceipts(input: ListingEvidence & { shareBasis?: ShareBasis | null }): boolean {
   if (input.shareBasis === "depositary_receipt") return true;
   if (input.shareBasis === "ordinary") return false;
@@ -43,9 +33,8 @@ function sharesInReceipts(input: ListingEvidence & { shareBasis?: ShareBasis | n
 }
 
 /**
- * Whether a listing's shares outstanding are counted in receipts: the
- * fundamentals' basis, else the listing's flag (the fundamentals' or the
- * quote's), else what the quote and profile say.
+ * Whether a listing's shares outstanding are counted in receipts: the fundamentals' basis, else the
+ * listing's flag (the fundamentals' or the quote's), else what the quote and profile say.
  */
 export function sharesOutstandingInReceipts(
   quote: Pick<Quote, "isDepositaryReceipt" | "instrumentType" | "name" | "currency"> | null | undefined,
@@ -63,14 +52,8 @@ export function sharesOutstandingInReceipts(
 }
 
 /**
- * What a receipt's home line is a unit of, from how its market writes the
- * code: a B3 code ending in 4 to 8 is a preferred share (PETR4, ITUB4) and
- * one ending in 11 a unit; a BMV line marked CPO holds certificates
- * (TLEVISACPO) and one marked UB, UBD or UBL units (FEMSAUBD, KOFUBL); a
- * Korean code ending in 5, 7 or 9 is a preferred share (005935), and any
- * other line on those three markets an ordinary share (VALE3, WALMEX). A home
- * line elsewhere, or none, says plain shares: its code does not say its class
- * (PFBCOLOM is Bancolombia's preferred).
+ * What a receipt's home line is a unit of, from how its market writes the code: a B3 code ending in 4
+ * to 8 is a preferred share (PETR4, ITUB4) and one ending in 11 a unit; a BMV line marked CPO holds certificates (TLEVISACPO) and one marked UB, UBD or UBL units (FEMSAUBD, KOFUBL); a Korean code ending in 5, 7 or 9 is a preferred share (005935), and any other line on those three markets an ordinary share (VALE3, WALMEX).
  */
 function homeShareClass(home: string | null | undefined): { one: string; many: string } {
   const ticker = (home ?? "").trim().toUpperCase();

@@ -29,24 +29,18 @@ export interface RealizedVolatilityModel {
    */
   shortWindows: number[];
   /**
-   * What a short history leaves out, said once: "History starts 2026-05-07: 121
-   * daily bars so far; the 180- and 260-bar windows need more". Null when the
-   * history covers the lookback and every window.
+   * What a short history leaves out, said once: "History starts 2026-05-07: 121 daily bars so far; the
+   * 180- and 260-bar windows need more".
    */
   historyNote: string | null;
   /**
-   * The newest session left out while it is not final, as BT leaves it out:
-   * "2026-10-30 is today so far (partial) and left out: the estimates run
-   * through 2026-10-29, the last complete session", or for a session that has
-   * ended with its bar still flagged partial "2026-11-27 is not final
-   * (partial) and left out: ...". Null when every bar is final.
+   * The newest session left out while it is not final, as BT leaves it out: "2026-10-30 is today so far
+   * (partial) and left out: the estimates run through 2026-10-29, the last complete session", or for a session that has ended with its bar still flagged partial "2026-11-27 is not final (partial) and left out: ...".
    */
   formingNote: string | null;
   /**
-   * What the newest bar the estimates use is when it is a US cash close the
-   * quote verifies at the bell, which close-to-close reads alone: "regular-
-   * session close price verified (not full daily bars)", as GR and CORR say it.
-   * Null otherwise.
+   * What the newest bar the estimates use is when it is a US cash close the quote verifies at the bell,
+   * which close-to-close reads alone: "regular- session close price verified (not full daily bars)", as GR and CORR say it.
    */
   closeNote: string | null;
   /** A continuous future's estimates read within one contract at each roll: "rolls back-adjusted" (rollAdjustedHistory). Null for anything else. */

@@ -27,16 +27,7 @@ function compareCopies(a: LoadedExternalPlugin, b: LoadedExternalPlugin): number
   return left < right ? -1 : left > right ? 1 : 0;
 }
 
-/**
- * Keeps one folder of each plugin id that more than one loaded plugin
- * declares. A second copy (a download beside a marketplace install, a dev
- * link beside a clone) would otherwise fail to register on the id the first
- * took, on every launch. The others come back with `duplicateOf` and an
- * `error` naming the folder that loads instead, so nothing registers them,
- * and the Plugins pane lists them. Only plugins that loaded compete, so a
- * copy that failed to import never hides one that works. Folders are left as
- * they are.
- */
+/** Keeps one folder of each plugin id that more than one loaded plugin declares. */
 export function skipDuplicatePluginIds(entries: LoadedExternalPlugin[]): LoadedExternalPlugin[] {
   const kept = new Map<string, LoadedExternalPlugin>();
   for (const entry of entries) {

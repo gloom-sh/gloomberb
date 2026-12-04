@@ -17,11 +17,7 @@ type TurnOnRegistry = Pick<
   "allPlugins" | "commands" | "getCommandPluginId" | "getDisabledPaneTemplateOwner" | "paneTemplates"
 >;
 
-/**
- * Matches the code alone or as the first word, case-insensitively, against
- * the functions of switched-off plugins. Only plugins the user can switch
- * back on are offered.
- */
+/** Matches the code alone or as the first word, case-insensitively, against the functions of switched-off plugins. */
 function matchPluginTurnOnOffer({
   query,
   pluginRegistry,
@@ -52,11 +48,7 @@ function matchPluginTurnOnOffer({
   return null;
 }
 
-/**
- * The row for a code whose plugin is off, or null. Enter turns the plugin on,
- * then runs the typed text again, argument and all, as if just entered.
- * `enabled` is false whenever something else claimed the query.
- */
+/** The row for a code whose plugin is off, or null. */
 export function useRootPluginTurnOnItem({
   enabled,
   query,

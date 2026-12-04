@@ -15,10 +15,7 @@ export interface DesktopStateRpc {
 
 interface DesktopStateBroadcasterOptions<Rpc extends DesktopStateRpc> {
   forEachReadyWindowRpc: (callback: (rpc: Rpc) => void) => void;
-  /**
-   * Which state a window draws: windows with the same view share one key.
-   * Without it every window gets the shared state.
-   */
+  /** Which state a window draws: windows with the same view share one key. */
   viewKey?: (rpc: Rpc) => string;
   /** The state for a view key, from the shared one; null sends that window nothing. */
   project?: (viewKey: string, shared: DesktopSharedStateSnapshot) => DesktopSharedStateSnapshot | null;
@@ -33,9 +30,8 @@ interface ProjectedState {
 }
 
 /**
- * The parts of a snapshot a window applies, as the text the windows compare;
- * the revision and layout flag only qualify them. Being text, it keeps no
- * reference to objects this process may change later.
+ * The parts of a snapshot a window applies, as the text the windows compare; the revision and layout
+ * flag only qualify them.
  */
 function desktopStateKey(snapshot: DesktopSharedStateSnapshot): string {
   return JSON.stringify({
@@ -86,12 +82,8 @@ export class DesktopStateBroadcaster<Rpc extends DesktopStateRpc> {
   }
 
   /**
-   * Sends the state to every ready window in the order the changes happen,
-   * except a window that sent its whole state and already holds this one: it
-   * would decode and compare the state only to drop it. A popped-out window
-   * gets every state. It applies one only when the part for its own pane
-   * changed, and then whole, so the state its own change produces is what
-   * brings its copy of the tabs and settings up to date.
+   * Sends the state to every ready window in the order the changes happen, except a window that sent its
+   * whole state and already holds this one: it would decode and compare the state only to drop it.
    */
   sendDesktopState(snapshot: DesktopSharedStateSnapshot | null): void {
     if (!snapshot) return;

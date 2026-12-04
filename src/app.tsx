@@ -200,9 +200,7 @@ function AppInner({
     updateCheckInProgress,
     updateProgress,
   ]);
-  // Cloud sync in the desktop app's main window pushes and pulls every
-  // window's tabs, not only its own (sync/other-window-tabs.ts). The same
-  // state, getter and dispatch with one window and everywhere else.
+  // Cloud sync in the desktop app's main window pushes and pulls every window's tabs, not only its own (sync/other-window-tabs.ts).
   const desktopWindows = getDesktopWindows();
   const otherWindowTabs = useSyncExternalStore(
     desktopWindows?.subscribe ?? noSubscription,
@@ -225,15 +223,11 @@ function AppInner({
   const dialog = useDialog();
   const toast = useToastHost();
   const isDetachedWindow = desktopWindowBridge?.kind === "detached";
-  // The main desktop window does the app-wide work (account sync, update
-  // checks, launch notices, background alerts); a popped-out pane's window
-  // and every other full window leave it to it.
+  // The main desktop window does the app-wide work (account sync, update checks, launch notices, background alerts).
   const appWideWorkElsewhere = isDetachedWindow || desktopWindowBridge?.primary === false;
   // Not while setup is already showing.
   const runSetupAgain = useRunSetupAgain(onboardingActive ? undefined : onRunSetupAgain);
-  // A setup card holds the keyboard over the whole window; the workspace coach
-  // after the cards floats over a live workspace, whose "Ctrl+P adds more"
-  // needs the command bar's prompt (and Help) where they always are.
+  // A setup card holds the keyboard over the whole window.
   const setupCardShown = onboardingActive && getOnboardingProgress(config).stage !== "research";
   const detachedPaneId = isDetachedWindow ? desktopWindowBridge.paneId ?? null : null;
   const focusDetachedPane = useMemo(() => {
@@ -468,9 +462,7 @@ function AppInner({
   useEffect(() => (
     appWideWorkElsewhere ? undefined : attachSeenPaneNotices(pluginRegistry.persistence.pluginState)
   ), [appWideWorkElsewhere, pluginRegistry]);
-  // The listings a typed symbol names before search answers. Every window reads
-  // them; the main window keeps what search answers and, while it can be seen,
-  // refreshes the shipped ones.
+  // The listings a typed symbol names before search answers.
   useEffect(() => attachListingIndex({
     pluginState: pluginRegistry.persistence.pluginState,
     writable: !appWideWorkElsewhere,
@@ -479,9 +471,6 @@ function AppInner({
   }), [appWideWorkElsewhere, dataProvider, pluginRegistry]);
 
   // Persist layout changes (switching, saving, deleting, renaming layouts).
-  // The saved layouts also mirror live pane state and focus, so they change on
-  // every cursor move; those updates are written on the low-priority delay
-  // rather than paying a full config serialization per keystroke.
   const prevLayouts = useRef(state.config.layouts);
   useEffect(() => {
     if (state.config.layouts === prevLayouts.current) return;
@@ -517,9 +506,7 @@ function AppInner({
     notify: notifyRequest,
   });
   const showSinceLastVisit = !!sinceLastVisit.recap && state.config.presentationMode !== true;
-  // Someone new to Pro, through the trial and the first two paid weeks: Pro
-  // functions they have not opened, on their own tickers. Its own row under
-  // the strip, never part of it.
+  // Someone new to Pro, through the trial and the first two paid weeks: Pro functions they have not opened, on their own tickers.
   const proWelcome = useProWelcome({
     active: !appWideWorkElsewhere && !onboardingActive && !signInGateActive,
     pluginState: pluginRegistry.persistence.pluginState,
@@ -649,15 +636,9 @@ interface AppProps {
   desktopThemePreview?: DesktopThemePreviewState | null;
   remoteControlAdapter?: RemoteControlAdapter;
   updatesEnabled?: boolean;
-  /**
-   * Requires a Gloom Cloud session before the app is usable. The hosted browser
-   * terminal sets this; desktop and the TUI keep sign-in optional.
-   */
+  /** Requires a Gloom Cloud session before the app is usable. */
   requireSignIn?: boolean;
-  /**
-   * Settings can open setup again (Run Setup Again). The browser keeps no
-   * setup progress, so it turns this off.
-   */
+  /** Settings can open setup again (Run Setup Again). */
   setupEnabled?: boolean;
   /** Fires once the startup state is in place and the first real layout can paint. */
   onInitialized?: () => void;

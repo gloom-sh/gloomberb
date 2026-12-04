@@ -2,11 +2,7 @@ import type { SecFilingItem } from "../types/data-provider";
 import { formatCompact } from "./format";
 import { secFilingItemCodes } from "./sec";
 
-/**
- * How many filings a full list asks for: the most the filings service
- * returns for one issuer. A filter searches only these, so when an issuer has
- * this many, older matching filings may exist.
- */
+/** How many filings a full list asks for: the most the filings service returns for one issuer. */
 export const SEC_FILING_FETCH_LIMIT = 20_000;
 
 /**

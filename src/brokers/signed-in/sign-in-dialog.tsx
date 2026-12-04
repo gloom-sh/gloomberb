@@ -1,11 +1,4 @@
-/**
- * The dialog that connects a signed-in broker, plus the request bridge that
- * lets the Brokers pane and onboarding open it. Those run outside the React
- * tree or in the desktop view, which is also where the browser hand-off has to
- * happen, so the broker adapter never opens it. The Brokers pane's add flow and
- * New Portfolio's form show the same step in place, built from the pieces
- * exported here.
- */
+/** The dialog that connects a signed-in broker, plus the request bridge that lets the Brokers pane and onboarding open it. */
 import { useEffect, useRef, useState } from "react";
 import { apiClient } from "../../api-client";
 import { SignInCodePanel } from "../../components/sign-in-code-panel";
@@ -60,12 +53,7 @@ export const BROKER_CONNECT_SUBTITLE = "Continue in your browser.";
 /** The key every connect surface takes for a fresh link, as the desktop shows it. */
 export const BROKER_CONNECT_NEW_LINK = { key: "r", label: "new link" };
 
-/**
- * Under the panel: the broker's own note, or what connecting a single-connection
- * broker does to other apps. When the broker will ask to replace the Gloom
- * connection it already lists (`replace`, as Gloom says), the note says to
- * choose that before the user gets there; `may` when Gloom cannot tell.
- */
+/** Under the panel: the broker's own note, or what connecting a single-connection broker does to other apps. */
 function brokerSignInNote(broker: SignedInBroker, replace: BrokerReplacePrompt | null = null): string | null {
   if (replace && broker.capabilities.singleConnection) {
     return replace === "will"
@@ -78,12 +66,7 @@ function brokerSignInNote(broker: SignedInBroker, replace: BrokerReplacePrompt |
       : null);
 }
 
-/**
- * One attempt at connecting `broker`, with a controller of its own: started on
- * mount, cancelled on unmount. A session Gloom refused ends it at once as
- * "signed-out", for a new Gloom sign-in and a fresh attempt; "connected" waits
- * a beat so it is seen, and `finish` skips the wait.
- */
+/** One attempt at connecting `broker`, with a controller of its own: started on mount, cancelled on unmount. */
 export function useBrokerSignInAttempt(
   broker: SignedInBroker,
   write: boolean,
@@ -135,9 +118,8 @@ export async function promptGloomSignIn(dialog: DialogApi): Promise<boolean> {
 }
 
 /**
- * Rows the dialog's own lines take around the connect view: the terminal's
- * margins, border and padding (7), title, subtitle and key line with the
- * blank rows between them, and the desktop's frame, title block and Cancel.
+ * Rows the dialog's own lines take around the connect view: the terminal's margins, border and padding
+ * (7), title, subtitle and key line with the blank rows between them, and the desktop's frame, title block and Cancel.
  */
 const TERMINAL_DIALOG_ROWS = 12;
 const DESKTOP_DIALOG_ROWS = 10;
@@ -227,9 +209,8 @@ function BrokerSignInDialog({
 }
 
 /**
- * On the desktop a connect's note, under the panel, is set to a reading
- * measure rather than the width of the dialog or pane. The terminal wraps it
- * to the width it has, since every row it takes is one the QR code may need.
+ * On the desktop a connect's note, under the panel, is set to a reading measure rather than the width
+ * of the dialog or pane.
  */
 const NOTE_MEASURE = 56;
 
@@ -237,9 +218,8 @@ const NOTE_MEASURE = 56;
 const PASTE_ROWS = 2;
 
 /**
- * Asks for the address the browser ended on, for a broker that comes back to
- * this device when the browser could not reach it. Resolves undefined when
- * dismissed.
+ * Asks for the address the browser ended on, for a broker that comes back to this device when the
+ * browser could not reach it.
  */
 function promptSignInAddress(dialog: DialogApi, broker: SignedInBroker): Promise<string | undefined> {
   return textPromptDialog(dialog, {
@@ -258,9 +238,8 @@ function promptSignInAddress(dialog: DialogApi, broker: SignedInBroker): Promise
 }
 
 /**
- * One attempt at connecting a signed-in broker as the user sees it: the link,
- * QR code and status, with the broker's note wrapped under them. The connect
- * dialog, Add Broker's step in the Brokers pane and New Portfolio's show it.
+ * One attempt at connecting a signed-in broker as the user sees it: the link, QR code and status, with
+ * the broker's note wrapped under them.
  */
 export function BrokerConnectView({
   broker,
@@ -359,12 +338,7 @@ export interface BrokerSignInRequest {
 
 const requestListeners = new Set<(request: BrokerSignInRequest) => void>();
 
-/**
- * Connects a signed-in broker, signing in to Gloom first when needed.
- * Resolves true once the broker is connected, false when the user cancels or
- * no dialog host is mounted. A broker that is already connected is done at
- * once unless `renew` asks for a new sign-in.
- */
+/** Connects a signed-in broker, signing in to Gloom first when needed. */
 export function requestBrokerSignIn(
   broker: SignedInBroker,
   options: { write?: boolean; renew?: boolean; replace?: BrokerReplacePrompt | null } = {},

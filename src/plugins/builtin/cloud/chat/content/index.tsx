@@ -106,10 +106,8 @@ function isSignedOut(snapshot: { user: unknown; hasSavedSession: boolean }): boo
 const RECENT_SESSION_CHECK_MS = 30_000;
 
 /**
- * Chat sits behind the wall every account-gated pane shows: signed out there
- * is no transcript, no channel list and nothing to read, only the wall. A
- * saved login, or an account still confirming its email, reads the chat and
- * is asked at the composer to finish signing in.
+ * Chat sits behind the wall every account-gated pane shows: signed out there is no transcript, no
+ * channel list and nothing to read, only the wall.
  */
 export function ChatContent(props: ChatContentProps) {
   const controller = props.controller ?? chatController;

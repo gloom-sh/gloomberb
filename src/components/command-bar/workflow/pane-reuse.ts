@@ -2,28 +2,7 @@ import type { PaneBinding, PaneInstanceConfig } from "../../../types/config";
 import type { PaneDef, PaneTemplateDef, PaneTemplateInstanceConfig } from "../../../types/plugin";
 import { scopedBrokerContractIdentityKey } from "../../../utils/instrument-identity";
 
-/**
- * Which open pane a pane template focuses instead of adding another one.
- *
- * Opening a function that is already open focuses its window. What counts as
- * "the same function" is, in order:
- *
- * 1. The pane that holds the spec's stable `instanceId`, unless that pane has
- *    since been pointed at another ticker.
- * 2. A pane the spec describes exactly (binding, params and settings).
- * 3. A pane of the same type that shows what the spec names: the same ticker
- *    or binding, the same params and every setting the spec sets. A pane
- *    carries more settings than its spec as soon as the user touches one (the
- *    live streaming toggle, a range, a column), and a stable id outlives the
- *    ticker or channel a pane was opened on, so neither can be required to
- *    match. Settings the spec leaves out are tolerated only when they cannot
- *    belong to another function, which the host knows in one of two ways: the
- *    template is the only one that opens its pane type, or the pane type
- *    declares its `identitySettings` and the window carries none of them that
- *    the spec leaves out (ERN's window has no `board`, EVTS's has). Either way
- *    the spec has to name a ticker or take no argument (or an optional one,
- *    typed bare): a blank form that builds something new (VIEW) is not tolerated.
- */
+/** Which open pane a pane template focuses instead of adding another one. */
 
 /** Key order in stored settings is not guaranteed, so compare on sorted keys. */
 function stableKey(value: unknown): string {
@@ -37,9 +16,8 @@ function stableKey(value: unknown): string {
 }
 
 /**
- * A ticker pane's id names the ticker it opened on (`options:AAPL`), but a pane linked to a list
- * since then, or unlinked on another ticker, shows something else. Typing `OMON AAPL` must not
- * retarget it: a linked pane would silently stop following, and an unlinked one would be taken over.
+ * A ticker pane's id names the ticker it opened on (`options:AAPL`), but a pane linked to a list since
+ * then, or unlinked on another ticker, shows something else.
  */
 function showsOtherTicker(owner: PaneInstanceConfig, spec: PaneTemplateInstanceConfig): boolean {
   return spec.binding?.kind === "fixed" && (
@@ -49,11 +27,8 @@ function showsOtherTicker(owner: PaneInstanceConfig, spec: PaneTemplateInstanceC
 }
 
 /**
- * When the pane holding a ticker template's id shows another ticker, the command opens its own
- * pinned pane under a further stable id (`options:AAPL:pinned`, then `:pinned-2`), so typing it
- * again lands on that pane rather than a new one (OMON keeps rewriting its settings, so the
- * whole-spec match would miss it). A pinned pane that was linked or moved on since is
- * skipped the same way, so the ids never run out into unkeyed duplicates.
+ * When the pane holding a ticker template's id shows another ticker, the command opens its own pinned
+ * pane under a further stable id (`options:AAPL:pinned`, then `:pinned-2`), so typing it again lands on that pane rather than a new one (OMON keeps rewriting its settings, so the whole-spec match would miss it).
  */
 export function withFreeTickerInstanceId(
   instances: PaneInstanceConfig[],

@@ -111,10 +111,7 @@ const RANGE_INLINE_MIN_TRACK = 10;
 /** Desktop px between the logo and the name and price beside it. */
 const LOGO_GAP_PX = 6;
 
-/**
- * Grid rows a futures Contract block may take. It sits above the chart, so a
- * short pane keeps the chart in view by dropping the least useful terms.
- */
+/** Grid rows a futures Contract block may take. */
 function contractRowBudget(height: number | undefined): number {
   if (height == null || height >= 32) return Number.POSITIVE_INFINITY;
   return height >= 24 ? 3 : 2;
@@ -128,11 +125,7 @@ interface OverviewTabProps {
   coin?: CryptoMarketAsset | null;
   /** A perpetual contract's own funding and premium, right under its price, given the width of the overview's content. */
   perpetuals?: ReactNode | ((contentWidth: number) => ReactNode);
-  /**
-   * The perpetual markets on a stock or a coin, one row per venue, given the width of the overview's content.
-   * Another market on the security, not its own price: it follows the security's range, chart, returns and
-   * figures, so those open the tab.
-   */
+  /** The perpetual markets on a stock or a coin, one row per venue, given the width of the overview's content. */
   perpetualMarkets?: ReactNode | ((contentWidth: number) => ReactNode);
   /** The company's latest news, given the width of the overview's content; it draws nothing while there is none. */
   news?: ReactNode | ((contentWidth: number) => ReactNode);

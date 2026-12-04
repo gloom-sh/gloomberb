@@ -1,8 +1,4 @@
-/**
- * Connecting a signed-in broker from Add Broker and onboarding. The connection
- * lives in the Gloom account, so a device needs one profile per broker:
- * connecting again syncs the profile it already has.
- */
+/** Connecting a signed-in broker from Add Broker and onboarding. */
 import { ApiRequestError } from "../../api-client/errors";
 import { withDeadline } from "../../utils/async-deadline";
 import type { AppConfig, BrokerInstanceConfig } from "../../types/config";
@@ -38,13 +34,7 @@ export interface ConnectSignedInBrokerDeps<T> {
   requestSignIn?: (broker: SignedInBroker) => Promise<boolean>;
 }
 
-/**
- * Asks the user to connect `broker`, then syncs its profile, creating it the
- * first time. Resolves null when the broker was not connected.
- *
- * Connecting a broker whose profile is turned off turns it back on first:
- * nothing syncs a disabled profile, and connecting it again is asking for it.
- */
+/** Asks the user to connect `broker`, then syncs its profile, creating it the first time. */
 export async function connectSignedInBrokerProfile<T>(
   broker: SignedInBroker,
   deps: ConnectSignedInBrokerDeps<T>,
@@ -68,11 +58,7 @@ export type SignedInProfileDisconnect =
   /** The account keeps the broker: signed out of Gloom, or Gloom did not do it. */
   | { stillConnected: true; signedOut: boolean };
 
-/**
- * Disconnects the Gloom account's connection behind a signed-in profile before
- * the profile goes. Already gone is fine. It never throws: the profile leaves
- * this device whatever Gloom answers, and the caller says what the account kept.
- */
+/** Disconnects the Gloom account's connection behind a signed-in profile before the profile goes. */
 export async function disconnectSignedInProfile(instance: BrokerInstanceConfig): Promise<SignedInProfileDisconnect> {
   if (!isSignedInBrokerProfile(instance)) return { stillConnected: false };
   try {

@@ -1,7 +1,4 @@
-/**
- * The unread badge on the macOS Dock icon or the browser tab. Hosts that
- * cannot show one do not install a sink.
- */
+/** The unread badge on the macOS Dock icon or the browser tab. */
 export interface AppBadgeHost {
   /** `""` clears the badge; otherwise the label from {@link appBadgeLabel}. */
   setBadge(label: string): void;

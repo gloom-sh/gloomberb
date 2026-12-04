@@ -11,10 +11,7 @@ import { fitStatusLine } from "../../../utils/status-line-fit";
 import { wrapTextLines } from "../../../utils/text-wrap";
 import { useThemeColors } from "../../../theme/theme-context";
 
-/**
- * The most lines a capture's notes take above its status line: a long one (an EV bridge) must not crowd the body out.
- * The second gives way when that shows the body's last line or chart whole (fitShotNotes).
- */
+/** The most lines a capture's notes take above its status line: a long one (an EV bridge) must not crowd the body out. */
 const CAPTURE_NOTE_LINES = 2;
 
 /**
@@ -34,9 +31,8 @@ function captureNoteText(notes: readonly string[], width: number, lines: number)
 }
 
 /**
- * Gives the body the notes' second line when that line is all that cuts the body's last line or chart (a research
- * tab's last line under a two-line EV note): those then show whole. Kept at two lines when one more row would not
- * make them whole, or when nothing is cut. `setLines` draws the notes in that many lines and resolves once drawn.
+ * Gives the body the notes' second line when that line is all that cuts the body's last line or chart
+ * (a research tab's last line under a two-line EV note): those then show whole.
  */
 async function fitShotNotes(wraps: boolean, setLines: (lines: number) => Promise<void>): Promise<void> {
   if (!wraps) return;
@@ -55,14 +51,8 @@ type ShotDelay = { detail: string; delay?: string };
 declare global {
   interface Window {
     /**
-     * Set by a capture that carries a status line: shows the first of the
-     * variants (longest first) that fits the footer, else its shorter forms,
-     * its date and qualifiers kept whole (fitStatusLine), and resolves to the
-     * text shown. `dates` says what the line
-     * dates, so the pane's own text that says the same goes. `ownStatus`: the
-     * view dates its data in its own footer (a DES research tab), which stays
-     * whole beside the line. With no variants the pane has nothing to date:
-     * the footer row is given back to the body and the text shown is empty.
+     * Set by a capture that carries a status line: shows the first of the variants (longest first) that
+     * fits the footer, else its shorter forms, its date and qualifiers kept whole (fitStatusLine), and resolves to the text shown.
      */
     __GLOOM_CLI_SHOT_FIT_STATUS__?: (variants: string[], options?: { dates?: ShotLineDates; delay?: ShotDelay | null; ownStatus?: boolean }) => Promise<string>;
   }
@@ -142,19 +132,7 @@ function useShotStatusLine(enabled: boolean, hasAsOf: () => boolean, fitNotes: (
   return { text, dates, crowded, ownStatus, delay };
 }
 
-/**
- * Static captures retain the first warning in full and say how many more there
- * are. The warning wraps independently of the status line. Captures also retain what a filter leaves out (`capture`) and
- * optional source status without action shortcuts. With `statusLine` the footer also carries the capture's dated
- * status line (`Fri 9 Oct close · 15 min delayed · markets closed · regular session opens Mon 13:30 UTC, 09:30 ET`),
- * inside the requested size: the body gives up the footer row for it. The
- * pane's own text that says the same goes, so the date is said once: its `as
- * of` (a footer segment or a query bar's) when the line dates the pane's data,
- * and its quote date and delay when the line states them. A pane's `as of`
- * also gives way before the line would be cut. A view that dates its data in
- * its own footer (the line's `ownStatus`) keeps that footer's status, as
- * `preserveStatus` does for a whole pane.
- */
+/** Static captures retain the first warning in full and say how many more there are. */
 export function PaneShotFrame({ paneId, title, width, height, preserveStatus = false, statusLine = false, children }: {
   paneId: string;
   title: string;

@@ -25,11 +25,7 @@ export interface ShortInterestRow {
   settlementDate: string;
   /** When FINRA published the settlement, `YYYY-MM-DD`; `-` when the date is not one. */
   publishedDate: string;
-  /**
-   * The day of the share count the percent of float is read on; `current` for
-   * the newest settlement's, read on today's float when that float is undated,
-   * so the column never looks missing beside a percent; `-` when there is none.
-   */
+  /** The day of the share count the percent of float is read on. */
   floatAsOf: string;
   sharesShort: string;
   shortRatio: string;

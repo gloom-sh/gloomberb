@@ -16,10 +16,7 @@ export interface ShortcutHintProps {
   hotkey: string;
   /** What the terminal writes after `[key]`: `eries` for `[s]eries`, ` remove` for `[x] remove`. */
   label: string;
-  /**
-   * The whole words the desktop and the web show after the keycap ("series").
-   * Read from `hotkey` and `label` when left out (keyHintWords).
-   */
+  /** The whole words the desktop and the web show after the keycap ("series"). */
   words?: string;
   prefix?: string;
   disabled?: boolean;
@@ -37,11 +34,7 @@ function stopMouseEvent(event?: ShortcutHintMouseEvent) {
   event?.preventDefault?.();
 }
 
-/**
- * A key and its action: `[s]eries` in the terminal, the key brightest; on the
- * desktop and the web the KeyHint every key hint shares, the key in a keycap
- * before the whole word.
- */
+/** A key and its action: `[s]eries` in the terminal, the key brightest. */
 export function ShortcutHint({
   hotkey,
   label,

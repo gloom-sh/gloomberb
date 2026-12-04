@@ -51,23 +51,15 @@ export interface SecFilingItem {
   filingUrl: string;
   primaryDocumentUrl?: string;
   /**
-   * The SEC file number EDGAR lists the filing under for this company, empty
-   * when it lists none: a 13D/13G about the company carries its 005- number,
-   * one it filed as a holder of another company none. Absent when the source
-   * does not say (an older server).
+   * The SEC file number EDGAR lists the filing under for this company, empty when it lists none: a
+   * 13D/13G about the company carries its 005- number, one it filed as a holder of another company none.
    */
   fileNumber?: string;
-  /**
-   * In a fund's list from a trust that runs several funds: whether EDGAR
-   * lists the filing under the fund's own series. Absent when the source does
-   * not say (another registrant, an older server, a filing older than the
-   * series list reaches).
-   */
+  /** In a fund's list from a trust that runs several funds: whether EDGAR lists the filing under the fund's own series. */
   fundSeries?: boolean;
   /**
-   * The company's home line the filing was read from, when the listing asked
-   * is a receipt or a foreign line with no filer of its own (HY9H in
-   * Frankfurt reads SK hynix's). Absent on the listing's own filings.
+   * The company's home line the filing was read from, when the listing asked is a receipt or a foreign
+   * line with no filer of its own (HY9H in Frankfurt reads SK hynix's).
    */
   companyFrom?: CompanyFrom;
   /**
@@ -76,10 +68,8 @@ export interface SecFilingItem {
    */
   pressReleaseUrl?: string;
   /**
-   * What a Form 4 did, when Gloom Cloud read it for the list: whose shares,
-   * the main transaction and its shares and average price. A company's list
-   * holds the Form 4s it filed as an owner of other companies' shares, which
-   * only this names. Absent from other forms and from an older server.
+   * What a Form 4 did, when Gloom Cloud read it for the list: whose shares, the main transaction and its
+   * shares and average price.
    */
   form4?: SecForm4Trade;
 }
@@ -98,11 +88,8 @@ export interface SecFilingsPage {
   hasMore: boolean;
   nextOffset: number;
   /**
-   * The newest filing day (YYYY-MM-DD) of each form the company's whole list
-   * holds, by the form as filed (`10-K/A` apart from `10-K`), whatever forms
-   * the page asks for: what the company reports as, and empty when the SEC
-   * lists no filing for it. Absent when the source does not say (an older
-   * server).
+   * The newest filing day (YYYY-MM-DD) of each form the company's whole list holds, by the form as filed
+   * (`10-K/A` apart from `10-K`), whatever forms the page asks for: what the company reports as, and empty when the SEC lists no filing for it.
    */
   newestByForm?: Record<string, string>;
 }
@@ -158,11 +145,7 @@ export interface EarningsEvent {
   earningsDate: Date;
   earningsCallDate?: Date | null;
   isDateEstimate?: boolean | null;
-  /**
-   * The report's status as Gloom Cloud holds it: reported once the report is
-   * out, before the calendar has its actual. Absent from servers that do not
-   * say; `isDateEstimate` and `epsActual` tell the rest.
-   */
+  /** The report's status as Gloom Cloud holds it: reported once the report is out, before the calendar has its actual. */
   dateStatus?: EarningsDateStatus | null;
   estimateBasis?: Partial<Record<EarningsEstimateField, EarningsEstimateBasis>>;
   epsEstimate: number | null;
@@ -202,10 +185,7 @@ export interface MarketDataRequestContext {
   brokerId?: string;
   brokerInstanceId?: string;
   instrument?: BrokerContractRef | null;
-  /**
-   * "refresh" always fetches. "current" refetches a stored value past its stale time before answering, and
-   * answers with it only if that fetch fails: for a caller that cannot see a refresh landing in the background.
-   */
+  /** "refresh" always fetches. */
   cacheMode?: "default" | "refresh" | "current";
   statementHistory?: "extended";
   /** A validated, same-target detailed retry constrained to one exhausted source. */
@@ -217,22 +197,18 @@ export interface MarketDataRequestContext {
   /** The listing's company, from its own quote: an SEC lookup for a non-US listing checks the registrant against it. */
   listingName?: string;
   /**
-   * The caller asks many reads like this one in the same moment (a board's
-   * rows), having checked `batchesReads`: a provider that batches them may
-   * hold this one a moment to send it with the others.
+   * The caller asks many reads like this one in the same moment (a board's rows), having checked
+   * `batchesReads`: a provider that batches them may hold this one a moment to send it with the others.
    */
   batch?: boolean;
   /**
-   * The caller prints what the quote's move is from: a short-lived process
-   * (the CLI) waits briefly for the daily closes that date a previous close
-   * no venue calendar dates. The long-lived app dates every quote anyway.
+   * The caller prints what the quote's move is from: a short-lived process (the CLI) waits briefly for
+   * the daily closes that date a previous close no venue calendar dates.
    */
   datesChangeBasis?: boolean;
   /**
-   * The newest bars one read returns will do (a backtest of its last ten
-   * years): a history the service cut at its bar cap, or one beginning with
-   * the window asked, is answered as it came, without reads of its older bars.
-   * Without it `ALL` is every bar kept.
+   * The newest bars one read returns will do (a backtest of its last ten years): a history the service
+   * cut at its bar cap, or one beginning with the window asked, is answered as it came, without reads of its older bars.
    */
   newestBars?: boolean;
 }
@@ -251,25 +227,17 @@ export interface SearchRequestContext {
   brokerId?: string;
   brokerInstanceId?: string;
   /**
-   * A person is waiting on this result, so a slow broker should be abandoned in
-   * well under a second rather than given the batch budget. The data service is
-   * still waited for: its answer is the search's.
+   * A person is waiting on this result, so a slow broker should be abandoned in well under a second
+   * rather than given the batch budget.
    */
   interactive?: boolean;
-  /**
-   * `always` asks for perpetual markets beside the listings for every query. Without it, a command that looks up
-   * one bare symbol the listings show to be a US stock does not ask for them.
-   */
+  /** `always` asks for perpetual markets beside the listings for every query. */
   perpetuals?: "always";
-  /**
-   * Rows to ask a catalogue for. Every listing of a symbol several companies
-   * use (CAR: Avis, Carrefour, CAR Group) takes more than a keystroke's ten.
-   */
+  /** Rows to ask a catalogue for. */
   limit?: number;
   /**
-   * Called when a later source improves the result the search already returned,
-   * typically a broker adding contract detail to a symbol the cloud found
-   * first. Receives the full merged list, not a delta.
+   * Called when a later source improves the result the search already returned, typically a broker
+   * adding contract detail to a symbol the cloud found first.
    */
   onPartial?: (results: InstrumentSearchResult[]) => void;
 }
@@ -290,10 +258,8 @@ export interface QuoteBatchResult {
   quote: Quote | null;
   error?: unknown;
   /**
-   * Set only with `deferFollowUps`: the batch left this target without a
-   * current quote, and `getQuote` with this cache mode is the read that
-   * settles it. `quote` meanwhile is the dated price the batch had, flagged
-   * stale, or none.
+   * Set only with `deferFollowUps`: the batch left this target without a current quote, and `getQuote`
+   * with this cache mode is the read that settles it.
    */
   followUp?: "default" | "refresh";
   /**
@@ -307,24 +273,15 @@ export interface QuoteBatchResult {
 export interface QuoteBatchOptions {
   forceRefresh?: boolean;
   /**
-   * Answer from the local cache alone, stale and expired quotes included, and
-   * never reach the network: what a board paints before its refresh lands. A
-   * provider with no cache answers every target with no quote.
+   * Answer from the local cache alone, stale and expired quotes included, and never reach the network:
+   * what a board paints before its refresh lands.
    */
   cacheOnly?: boolean;
-  /**
-   * Ask the sources even for a target whose cached quote is still fresh; that
-   * copy answers only when they cannot. A command that prints quotes once
-   * shows the service's quote of the moment, so every form of one listing
-   * (BRK.B saved on NYSE, BRK-B, BRK.B:NYSE) prints the same quote, never
-   * each form's own copy from whenever it was last asked for.
-   */
+  /** Ask the sources even for a target whose cached quote is still fresh; that copy answers only when they cannot. */
   revalidate?: boolean;
   /**
-   * Answer from the cache and the batch read alone: a target they leave
-   * without a current quote comes back with `followUp` instead of being
-   * asked for on its own. A board paints the batch as soon as it answers and
-   * asks for those itself, so a slow one holds only its own row.
+   * Answer from the cache and the batch read alone: a target they leave without a current quote comes
+   * back with `followUp` instead of being asked for on its own.
    */
   deferFollowUps?: boolean;
   /** The caller stopped waiting; a transport that can abandon the request does. */
@@ -351,21 +308,13 @@ export interface AssetDataProvider {
   readonly revalidatesInBackground?: boolean;
 
   canProvide?(ticker: string, exchange?: string, context?: MarketDataRequestContext): Promise<boolean> | boolean;
-  /**
-   * Name of the source a plain market request reaches first. A router answers
-   * for its highest-priority member; a remote transport asks the process that
-   * owns the router. Absent on a plain provider, whose own name is the answer.
-   */
+  /** Name of the source a plain market request reaches first. */
   primaryMarketSourceName?(): string | null | Promise<string | null>;
   getCachedFinancialsForTargets?(targets: CachedFinancialsTarget[], options?: { allowExpired?: boolean; includeStaleQuotes?: boolean }): Map<string, TickerFinancials> | Promise<Map<string, TickerFinancials>>;
   getQuotesBatch?(targets: QuoteSubscriptionTarget[], options?: QuoteBatchOptions): Promise<QuoteBatchResult[]>;
   /**
-   * Whether reads of `method` asked with others in one moment (context
-   * `batch`) go out as batch requests (trailing history, dated option
-   * expiries), so a caller that otherwise keeps a few in flight may ask them
-   * all at once. A router answers true only when every source it could ask
-   * for them does; a remote transport asks the process that owns the router.
-   * Absent or false: ask a few at a time, without `batch`.
+   * Whether reads of `method` asked with others in one moment (context `batch`) go out as batch requests
+   * (trailing history, dated option expiries), so a caller that otherwise keeps a few in flight may ask them all at once.
    */
   batchesReads?(method: BatchedReadMethod): boolean | Promise<boolean>;
   getTickerFinancialsBatch?(targets: CachedFinancialsTarget[], options?: { forceRefresh?: boolean; datesChangeBasis?: boolean }): Promise<TickerFinancialsBatchResult[]>;
@@ -378,36 +327,23 @@ export interface AssetDataProvider {
   search(query: string, context?: SearchRequestContext): Promise<InstrumentSearchResult[]>;
   getSecFilings?(ticker: string, count?: number, exchange?: string, context?: MarketDataRequestContext): Promise<SecFilingItem[]>;
   /**
-   * One page of a listing's filings of some forms, newest first, picked by the
-   * source: a reader of one form (INS's Form 4s) never takes the company's
-   * whole list to filter it.
+   * One page of a listing's filings of some forms, newest first, picked by the source: a reader of one
+   * form (INS's Form 4s) never takes the company's whole list to filter it.
    */
   getSecFilingsPage?(ticker: string, query: SecFilingsPageQuery, exchange?: string, context?: MarketDataRequestContext): Promise<SecFilingsPage>;
   getHolders?(ticker: string, exchange?: string, context?: MarketDataRequestContext): Promise<HolderData>;
   getAnalystResearch?(ticker: string, exchange?: string, context?: MarketDataRequestContext): Promise<AnalystResearchData>;
   getCorporateActions?(ticker: string, exchange?: string, context?: MarketDataRequestContext): Promise<CorporateActionsData>;
   /**
-   * The share splits of several bare symbols in a few requests, and nothing
-   * else of their corporate actions, by symbol as asked: null for one the
-   * source holds no split history for. A symbol the source could not answer
-   * for is left out; null when the source cannot answer a batch at all.
+   * The share splits of several bare symbols in a few requests, and nothing else of their corporate
+   * actions, by symbol as asked: null for one the source holds no split history for.
    */
   getSplitHistoryBatch?(symbols: string[], options?: { signal?: AbortSignal }): Promise<Map<string, SplitHistory | null> | null>;
-  /**
-   * A US symbol's changes: where the issuer that held it trades now (FB is
-   * META), or what its holder was called before. Null when none is on record.
-   */
+  /** A US symbol's changes: where the issuer that held it trades now (FB is META), or what its holder was called before. */
   getTickerChanges?(symbol: string, options?: { signal?: AbortSignal }): Promise<TickerChanges | null>;
-  /**
-   * `getTickerChanges` for several symbols in a few requests, by symbol as
-   * asked: null for one with no change on record. A symbol the source could not
-   * answer for is left out; null when the source cannot answer a batch at all.
-   */
+  /** `getTickerChanges` for several symbols in a few requests, by symbol as asked: null for one with no change on record. */
   getTickerChangesBatch?(symbols: string[], options?: { signal?: AbortSignal }): Promise<Map<string, TickerChanges | null> | null>;
-  /**
-   * Every listing of the company a listing belongs to (RCI and RCI.B:TSX are
-   * Rogers). Null when the source does not hold the company.
-   */
+  /** Every listing of the company a listing belongs to (RCI and RCI.B:TSX are Rogers). */
   getIssuerListings?(symbol: string, exchange?: string, options?: { signal?: AbortSignal; related?: boolean }): Promise<IssuerListings | null>;
   /**
    * Several searches in a few requests, each answered with the rows `search`
@@ -416,22 +352,14 @@ export interface AssetDataProvider {
    * all, or when another source (a connected broker) adds rows of its own.
    */
   searchBatch?(queries: string[], options?: { limit?: number; signal?: AbortSignal }): Promise<Map<string, InstrumentSearchResult[]> | null>;
-  /**
-   * True of a symbol known, before any request, to be a stock on a US exchange. A lookup of one is not searched for
-   * its share-class spellings (NVDA as NVD-A) and asks for no perpetual contracts. Set by a command line that
-   * ships the listings; absent elsewhere, where every lookup asks.
-   */
+  /** True of a symbol known, before any request, to be a stock on a US exchange. */
   knownUsStock?(symbol: string): boolean;
   getEarningsCalendar?(symbols: string[], context?: MarketDataRequestContext): Promise<EarningsEvent[]>;
   getSecFilingDocuments?(filing: SecFilingItem): Promise<SecFilingDocument[]>;
   getSecFilingContent?(filing: SecFilingItem): Promise<string | null>;
   /** Fetch article summary/description by URL (lazy-loaded on selection) */
   getArticleSummary(url: string): Promise<string | null>;
-  /**
-   * Price history for a range. This and the `*WithMetadata` methods are the
-   * canonical history API; the plain resolution and detailed variants below are
-   * compatibility projections of them.
-   */
+  /** Price history for a range. */
   getPriceHistory(ticker: string, exchange: string, range: TimeRange, context?: MarketDataRequestContext): Promise<PricePoint[]>;
   /** Default history with source-declared cadence, when the provider can retain it. */
   getPriceHistoryWithMetadata?(
@@ -482,9 +410,8 @@ export interface AssetDataProvider {
   ): Promise<ManualChartResolution[]> | ManualChartResolution[];
   getOptionsChain?(ticker: string, exchange?: string, expirationDate?: number, context?: MarketDataRequestContext): Promise<OptionsChain>;
   /**
-   * `ticks`, when given, is the range of the ticks `quote` is the newest of,
-   * from a hop that passes on only the newest (a desktop window's quote batch),
-   * so a reader that judges every tick still sees the ones it dropped.
+   * `ticks`, when given, is the range of the ticks `quote` is the newest of, from a hop that passes on
+   * only the newest (a desktop window's quote batch), so a reader that judges every tick still sees the ones it dropped.
    */
   subscribeQuotes?(
     targets: QuoteSubscriptionTarget[],

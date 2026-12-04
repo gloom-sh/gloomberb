@@ -28,12 +28,7 @@ export function controlBorderColor(focused = false, active = false, palette: The
   return controlBorderColour(palette);
 }
 
-/**
- * The four buttons. Primary (and danger, its negative twin) is filled and
- * bold; secondary is a 1px border; ghost (and plain) is text that takes the
- * hover fill; a chosen (`active`) button is the selection fill. None of them
- * casts a shadow. The icon button is `.gloom-icon-button` in styles.css.
- */
+/** The four buttons. */
 export function buttonPalette(
   props: Pick<ButtonProps, "variant" | "active" | "disabled" | "tone">,
   palette: ThemeColors = colors,

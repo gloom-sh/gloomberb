@@ -6,9 +6,8 @@ import type { DataTableCell, DataTableColumn, DataTableProps } from "./types";
 const MutedRowContext = createContext(false);
 
 /**
- * Whether the drawn content around it is in a muted table row
- * (`DataTableProps.isRowMuted`): a cell's own components (ticker badges) read
- * it and draw muted and plain, as the row's text does.
+ * Whether the drawn content around it is in a muted table row (`DataTableProps.isRowMuted`): a cell's
+ * own components (ticker badges) read it and draw muted and plain, as the row's text does.
  */
 export function useDataTableRowMuted(): boolean {
   return useContext(MutedRowContext);
@@ -21,10 +20,8 @@ function MutedContent({ children }: { children: ReactNode }) {
 type RenderCell<T, C extends DataTableColumn> = DataTableProps<T, C>["renderCell"];
 
 /**
- * A table's cells with its muted rows (`isRowMuted`) drawn the one way: every
- * cell in `textMuted` and plain weight, its value colours included, and the
- * content a cell draws itself told to do the same. The selection still shows
- * on a muted row, which stays selectable.
+ * A table's cells with its muted rows (`isRowMuted`) drawn the one way: every cell in `textMuted` and
+ * plain weight, its value colours included, and the content a cell draws itself told to do the same.
  */
 export function mutedRowCells<T, C extends DataTableColumn>(
   renderCell: RenderCell<T, C>,

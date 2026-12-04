@@ -49,10 +49,8 @@ export interface BatchedLookups {
   /** Whether a symbol's searches were all answered in a batch, so its lookup asks the sources for quotes alone. */
   answered(plan: ListLookupPlan): boolean;
   /**
-   * Whether the service answered every search a symbol's lookup runs, found or
-   * not, and its own quote without refusing it: a symbol it then finds nothing
-   * for is not found, whatever it refused the others, and asking again gives
-   * the same answer.
+   * Whether the service answered every search a symbol's lookup runs, found or not, and its own quote
+   * without refusing it: a symbol it then finds nothing for is not found, whatever it refused the others, and asking again gives the same answer.
    */
   settled(plan: ListLookupPlan): boolean;
 }
@@ -60,14 +58,8 @@ export interface BatchedLookups {
 const searchKey = (query: string) => query.trim().toUpperCase();
 
 /**
- * The data provider a list of symbols is looked up through: the searches and
- * ticker changes every symbol's lookup will ask for go out first as a few
- * batched requests, and the quotes the lookups then ask for are gathered into
- * batch requests, so a pasted list of hundreds of symbols is a handful of
- * requests rather than several per symbol. Everything else, and anything a
- * batch left unanswered (a service without batches, a query it could not
- * search, a listing a batch has no quote for), is asked as before, one at a
- * time, so each lookup reads what it would have read alone.
+ * The data provider a list of symbols is looked up through: the searches and ticker changes every
+ * symbol's lookup will ask for go out first as a few batched requests, and the quotes the lookups then ask for are gathered into batch requests, so a pasted list of hundreds of symbols is a handful of requests rather than several per symbol.
  */
 export async function batchedListLookups(
   dataProvider: DataProvider,

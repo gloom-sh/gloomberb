@@ -16,14 +16,7 @@ export interface SummaryRow {
 }
 const stat = (value: number | null, kind: StatValue["kind"]): StatValue => ({ value, kind });
 
-/**
- * What every return of a run is: the close's change alone. The closes are not
- * adjusted for dividends or fund distributions (HYG's trades fill at the
- * prices it traded at), so for a fund that pays out the total return is higher.
- * Reports and exports print the whole label; the pane, whose metric column
- * keeps its width beside the chart, prints `Price return` and says the rest
- * once in its footer (`PRICE_RETURN_NOTE`).
- */
+/** What every return of a run is: the close's change alone. */
 export const PRICE_RETURN_LABEL = "Price return (distributions not included)";
 export const PRICE_RETURN_NOTE = "price return: distributions not included";
 

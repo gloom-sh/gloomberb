@@ -5,10 +5,7 @@ import { cdxBoardCache, sovrBoardCache } from "./client";
 import { cdxHeadless, sovrHeadless } from "./headless";
 import { CREDIT_BOARD_SERIES } from "./series";
 
-/**
- * What `CDX HY` or `SOVR Brazil` asks the board to open on. Always named, empty for the bare command, so a
- * pane the command reuses is not asked again for what an earlier command named.
- */
+/** What `CDX HY` or `SOVR Brazil` asks the board to open on. */
 function openingOn(param: string) {
   return (_context: unknown, options?: PaneTemplateCreateOptions): PaneTemplateInstanceConfig => (
     { placement: "floating", params: { [param]: options?.arg?.trim() ?? "" } }

@@ -3,12 +3,8 @@ import { createListenerSet } from "../../utils/listeners";
 import type { KeyChord } from "./chord";
 
 /**
- * Whether the terminal reports Control with any key (the kitty keyboard
- * protocol), as the terminal host learns it from the terminal's answers at
- * start: true when it does, false when the terminal answered without it, null
- * before it answers and outside a terminal. Without the protocol Control
- * never reaches a digit: Ctrl+1 arrives as 1, Ctrl+3 as Esc. Alt does, as Esc
- * then the digit.
+ * Whether the terminal reports Control with any key (the kitty keyboard protocol), as the terminal
+ * host learns it from the terminal's answers at start: true when it does, false when the terminal answered without it, null before it answers and outside a terminal.
  */
 let reportsControlKeys: boolean | null = null;
 const listeners = createListenerSet();

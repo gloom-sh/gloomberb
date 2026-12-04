@@ -14,10 +14,8 @@ function normalizeCode(value?: string): string {
 }
 
 /**
- * Whether the cloud streams this target in real time to an entitled account:
- * a US-listed equity or ETF, an OPRA option under its OCC symbol, or a crypto
- * pair. Other listings, futures, FX, bonds and broker-local option symbols
- * only stream live through the broker that holds them.
+ * Whether the cloud streams this target in real time to an entitled account: a US-listed equity or
+ * ETF, an OPRA option under its OCC symbol, or a crypto pair.
  */
 export function isCloudRealtimeInstrument(target: QuoteSubscriptionTarget): boolean {
   const contract = target.context?.instrument;
@@ -35,12 +33,8 @@ export function isCloudRealtimeInstrument(target: QuoteSubscriptionTarget): bool
 }
 
 /**
- * What a broker profile can stream right now:
- * - "unsupported": no quote stream for this profile (statement-only modes).
- * - "offline": the broker reports it is not connected.
- * - "delayed": connected, but the session serves delayed quotes.
- * - "live": connected and not known to be delayed. A broker without a
- *   status is taken at its word.
+ * What a broker profile can stream right now: - "unsupported": no quote stream for this profile
+ * (statement-only modes). - "offline": the broker reports it is not connected. - "delayed": connected, but the session serves delayed quotes. - "live": connected and not known to be delayed.
  */
 export type BrokerQuoteStreamState = "live" | "delayed" | "offline" | "unsupported";
 
@@ -61,10 +55,7 @@ export function resolveBrokerQuoteStreamState(
   }
 }
 
-/**
- * A live broker keeps the targets routed to it. A delayed one keeps only the
- * targets the cloud cannot serve in real time to this account.
- */
+/** A live broker keeps the targets routed to it. */
 export function canBrokerServeTarget(state: BrokerQuoteStreamState, cloudRealtime: boolean): boolean {
   return state === "live" || (state === "delayed" && !cloudRealtime);
 }

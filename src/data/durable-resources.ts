@@ -25,13 +25,8 @@ function keyOf({ namespace, kind, entityKey, variantKey, sourceKey }: ResourceCa
 }
 
 /**
- * A sink that gathers changes and hands them to `write` together: the first
- * change arms one write `delayMs` later (later ones do not push it back), a
- * refresh that saves twenty records makes one write, and a record saved twice
- * in that time is written once. Writes run one at a time, in order, and join
- * the app's pending persistence, so a quit or a hidden page drains them
- * (`flushPendingPersistence`). A write that fails is logged and its changes
- * dropped: the next launch fetches those again.
+ * A sink that gathers changes and hands them to `write` together: the first change arms one write
+ * `delayMs` later (later ones do not push it back), a refresh that saves twenty records makes one write, and a record saved twice in that time is written once.
  */
 export function createBatchedResourceSink(
   write: (batch: ResourceSyncBatch, access: ProResourceAccess) => Promise<unknown> | unknown,
@@ -100,10 +95,7 @@ export function createBatchedResourceSink(
   };
 }
 
-/**
- * The records a launch starts from: the most recently read first, while they
- * fit the budget. `sizeOf` measures a record the way its store counts it.
- */
+/** The records a launch starts from: the most recently read first, while they fit the budget. */
 export function selectWarmRecords<R extends Pick<CachedResourceRecord, "lastAccessedAt">>(
   records: readonly R[],
   sizeOf: (record: R) => number,
@@ -122,9 +114,8 @@ export function selectWarmRecords<R extends Pick<CachedResourceRecord, "lastAcce
 }
 
 /**
- * The namespaces the DOM renderers keep of their own: the plugins' caches and
- * account snapshots (`plugin:`) and the panes' saved copies (`pane:`). The
- * desktop view's market data lives in its Bun process, which keeps it there.
+ * The namespaces the DOM renderers keep of their own: the plugins' caches and account snapshots
+ * (`plugin:`) and the panes' saved copies (`pane:`).
  */
 export const VIEW_RESOURCE_NAMESPACES = ["plugin:", "pane:"] as const;
 
@@ -144,11 +135,7 @@ function isKey(value: unknown): value is ResourceCacheKey {
   return !!key && typeof key.namespace === "string" && typeof key.kind === "string" && typeof key.entityKey === "string";
 }
 
-/**
- * Applies a batch a renderer sent (`createBatchedResourceSink`) to a store,
- * each record with its own times. Records `accept` refuses, or that are not
- * records, are skipped.
- */
+/** Applies a batch a renderer sent (`createBatchedResourceSink`) to a store, each record with its own times. */
 export function applyResourceSync(store: SyncTarget, batch: Partial<ResourceSyncBatch> | null | undefined, accept: (key: ResourceCacheKey) => boolean = isViewResourceKey): void {
   for (const update of Array.isArray(batch?.proAccess) ? batch.proAccess : []) {
     if (update && typeof update.account === "string" && update.account && typeof update.allowed === "boolean") {

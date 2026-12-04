@@ -5,27 +5,8 @@ import { isInside, replaceSpecifier, SOURCE_LOADERS, sourceLoader, withSiblingIm
 import { pluginDirectoryNames } from "./plugin-names";
 
 /**
- * A second import of a plugin whose first one failed on a sibling plugin it
- * imports (IBKR Gateway imports Interactive Brokers), that really looks again.
- *
- * Bun keeps both halves of that failure for the rest of the process. Its
- * resolver remembers each folder it read, so `node_modules` stays without the
- * sibling after the link is made. And the module that failed stays failed
- * under its path, so importing the entry again, even under a fresh query,
- * reaches the same error through the entry's own `./plugin` import. Until
- * now only a restart cleared it, which is why the gateway failed on a launch
- * and worked on the next one.
- *
- * The retry undoes both. It makes Bun read the plugin's folders again (a
- * lookup that misses in a folder Bun had read drops that folder from its
- * cache), and it imports every file of the plugin under a new module key, so
- * nothing from the failed attempt is reused. Imports that leave the plugin,
- * the sibling's files included, resolve to the same modules as always, so the
- * plugin shares the sibling's state as on a normal load.
- *
- * A plugin's imports of its siblings no longer go through the link at all
- * (peer-imports.ts), so what is left for the retry is a plugin that Bun
- * already failed in this process, imported before its sibling was there.
+ * A second import of a plugin whose first one failed on a sibling plugin it imports (IBKR Gateway
+ * imports Interactive Brokers), that really looks again.
  */
 
 /** The query that gives a plugin's files their new module keys. */

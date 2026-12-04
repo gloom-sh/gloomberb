@@ -29,11 +29,7 @@ function researchPaneTab(state: HandoffState, pane: PaneInstanceConfig): string 
   return researchLinkTab(typeof tab === "string" ? tab : null) ?? "overview";
 }
 
-/**
- * The listing a pane shows, as a link names it. Null with no ticker, and for
- * a broker's contract or a symbol no link carries, as the research pane
- * leaves those out of the page's own address.
- */
+/** The listing a pane shows, as a link names it. */
 function paneListing(state: HandoffState, paneId: string): { ticker: string; symbol: string } | null {
   const ticker = resolveTickerForPane(state as AppState, paneId);
   const instrument = ticker ? resolveInstrumentForPane(state, paneId) : null;
@@ -46,12 +42,8 @@ function paneListing(state: HandoffState, paneId: string): { ticker: string; sym
 }
 
 /**
- * The ticker in focus, as the command bar's own rows name it (Add NVDA to
- * Watchlist), or with none there the research pane's, which is the company
- * on screen while a calendar or a sector table has the focus. Its tab is the
- * research pane's that shows it: the focused pane's when that is one, else
- * the first on the same ticker, which a list or a chart in focus drives.
- * Null when neither names a listing.
+ * The ticker in focus, as the command bar's own rows name it (Add NVDA to Watchlist), or with none
+ * there the research pane's, which is the company on screen while a calendar or a sector table has the focus.
  */
 export function desktopHandoff(state: HandoffState): DesktopHandoff | null {
   const research = state.config.layout.instances.filter((pane) => pane.paneId === TICKER_RESEARCH_PANE_ID);

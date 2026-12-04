@@ -1,12 +1,6 @@
 import type { ResolvedSeries, SeriesStyle } from "../../../time-series/types";
 
-/**
- * What tells one line from another besides its colour, so a chart still reads
- * in greyscale and for colour-blind eyes. Each renderer draws its own form of
- * the same cue: the bitmap (kitty, desktop, web, `shot`) a dash pattern or a
- * heavier stroke, the cell fallback a different mark along the line, and the
- * legend a sample of whichever the plot shows next to the series name.
- */
+/** What tells one line from another besides its colour, so a chart still reads in greyscale and for colour-blind eyes. */
 export interface SeriesLineCue {
   /** The dash pattern, `heavy` before it at the wider stroke: `solid`, `heavy`, `dashed`, `heavy-dashed`. */
   id: string;
@@ -26,18 +20,8 @@ const SOLID_LINE_THICKNESS = 1.5;
 const HEAVY_LINE_THICKNESS = 3;
 
 /**
- * One cue for every base series a chart can hold (MAX_CHART_SERIES), each its
- * own dash and weight on the bitmap, its own mark in cells and its own legend
- * sample, so no two lines of a comparison are told apart by colour alone: with
- * five, the sixth line of `CMP MSFT,BRK.B,0700:HKEX,MC:EPA,SPY,ACWI` came back
- * to the first's solid line, in a colour-blind theme too. The first five are
- * the cues charts have always had, in their order; the patterns after them
- * differ most from those first. Only lines past the last one (a full chart's
- * studies) share a cue with an earlier line.
- *
- * Dash lengths allow for the stroke's round ends, which eat about its width
- * out of every gap: a 6 on, 5 off pattern reads as even dashes, and a heavy
- * stroke takes longer gaps.
+ * One cue for every base series a chart can hold (MAX_CHART_SERIES), each its own dash and weight on
+ * the bitmap, its own mark in cells and its own legend sample, so no two lines of a comparison are told apart by colour alone: with five, the sixth line of `CMP MSFT,BRK.B,0700:HKEX,MC:EPA,SPY,ACWI` came back to the first's solid line, in a colour-blind theme too.
  */
 const LINE_CUES: readonly SeriesLineCue[] = [
   { id: "solid", dash: [], thickness: SOLID_LINE_THICKNESS, glyph: "•", sample: "──" },
@@ -69,12 +53,8 @@ function isLineCueStyle(style: SeriesStyle): boolean {
 }
 
 /**
- * A cue for each line of a chart that draws two or more, or one beside bars
- * (candles, OHLC): its legend entry then shows a line, not the dot the bars'
- * entry has. Lines are counted in legend order, hidden ones included, so
- * hiding one does not restyle the others; the first keeps the plain solid
- * line, and each of a full chart's (MAX_CHART_SERIES, as many as LINE_CUES) has a cue no other has.
- * A chart with one line and no bars gets none and looks as it always has.
+ * A cue for each line of a chart that draws two or more, or one beside bars (candles, OHLC): its
+ * legend entry then shows a line, not the dot the bars' entry has.
  */
 export function assignSeriesLineCues(series: readonly ResolvedSeries[]): ReadonlyMap<string, SeriesLineCue> {
   const lines = series.filter((entry) => isLineCueStyle(entry.style) && !entry.profile);

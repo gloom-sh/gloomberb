@@ -1,10 +1,6 @@
 import { rename as renameFile } from "fs/promises";
 
-/**
- * How long to wait before each new try. About a second and a half in all:
- * long enough for a scanner to finish with a small file, short enough that a
- * save that really cannot happen still fails while the user waits on it.
- */
+/** How long to wait before each new try. */
 const RETRY_DELAYS_MS = [10, 25, 50, 100, 200, 400, 800];
 
 /** The refusals Windows gives while another process holds either file open. */
@@ -16,14 +12,7 @@ export interface RenameIntoPlaceOptions {
   sleep?: (ms: number) => Promise<void>;
 }
 
-/**
- * Renames a file just written over `target`. Windows refuses the rename while
- * anything still holds either file open: a virus scanner reading the file
- * just written, the search indexer or a sync client reading the old one. That
- * passes in a moment, so a refusal there is tried again for a moment before
- * it counts, as the plugin installer does for its folders. Elsewhere such a
- * refusal is a real permission problem and fails at once.
- */
+/** Renames a file just written over `target`. */
 export async function renameIntoPlace(
   source: string,
   target: string,

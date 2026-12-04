@@ -26,11 +26,8 @@ export function parsedPriceHistoryKey(
 }
 
 /**
- * What a settled chart learned about a listing that its cached bars do not
- * carry: the quote's currency and instrument type, and the intervals its
- * source serves. A seed drawn without them labels its axes without units and
- * offers placeholder intervals, so the settled chart that replaces it a
- * moment later moves the plot and redraws every label.
+ * What a settled chart learned about a listing that its cached bars do not carry: the quote's currency
+ * and instrument type, and the intervals its source serves.
  */
 interface SeedListingFacts {
   quoteMetadata?: QuoteMetadata | null;

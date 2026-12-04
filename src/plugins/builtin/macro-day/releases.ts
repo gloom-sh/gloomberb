@@ -1,12 +1,4 @@
-// Published release days, not a rule engine: the dates each release came
-// out, read from the publishers' own archives. A release cancelled or moved (the
-// 2025 shutdown) is as published, and a scheduled date is not a release day
-// until it is out. Dates are New York calendar days, but for the Bank of
-// Japan's decisions, which are its own Tokyo days (announced around noon in
-// Tokyo, after the New York close the evening before), so a day's close is the
-// first to carry the decision. Brazil's IPCA days and the ECB's and BoJ's
-// decision days come from Gloom Cloud only; the list the app ships with has
-// the US releases.
+// Published release days, not a rule engine: the dates each release came out, read from the publishers' own archives.
 import { zonedDateKey } from "../../../utils/zoned-date-time";
 import { MACRO_RELEASE_TABLE } from "./release-table";
 

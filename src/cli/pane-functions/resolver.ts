@@ -637,8 +637,6 @@ export async function resolvePaneFunction(
   // What the user types for the function, which every error about it names.
   const token = paneFunctionCode(template, pane, registry);
   // A word after a function that takes none is most often one of its option values (`fn JODI gas`).
-  // Every function the catalog lists with no argument refuses one, a rendered view (HALT) as a report (CBR).
-  // The catalog lists templates and the panes no template opens (HELP); a pane opened by its id stands for its templates.
   const listed = template !== undefined || ![...registry.paneTemplates.values()].some((entry) => entry.paneId === pane.id);
   const refusesArgument = listed ? takesNoArgument(paneFunctionArgument(template, pane)) : headless?.argument.kind === "none";
   if (refusesArgument && args.arg?.trim()) {

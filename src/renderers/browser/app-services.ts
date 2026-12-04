@@ -10,12 +10,7 @@ import { isBrokerAccountSnapshotKey } from "../../brokers/account-cache";
 import { JsonTickerRepository } from "../../data/json-ticker-repository";
 import type { BrowserResources } from "./resource-db";
 
-/**
- * The web app's services. `resources` are the saved copies the launch opened
- * (resource-db.ts): every cache, the plugins' and the market data's, starts
- * from them and writes through to them, so a reload opens its panes on what
- * they last showed.
- */
+/** The web app's services. */
 export function createBrowserAppServices({ config, plugins, externalPlugins }: AppServicesFactoryOptions, resources?: BrowserResources) {
   const cloudProvider = createGloomberbCloudProvider();
   const persistence = new JsonPersistence(localStorage, {

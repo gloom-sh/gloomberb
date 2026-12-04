@@ -36,12 +36,7 @@ import { createVisitBaselineStore, VisitTracker } from "./visit-tracker";
 const COMPARE_WAIT_MS = 10_000;
 /** Quotes ticking in batches are read once they settle, not on every tick. */
 const SWEEP_DELAY_MS = 2_000;
-/**
- * How long after the return a report the panes read as out still joins the
- * strip, or brings it up: their first reads. One first read later (a pane
- * opened an hour on) is no news of the return; a later read of one already
- * named can still take it off the strip.
- */
+/** How long after the return a report the panes read as out still joins the strip, or brings it up: their first reads. */
 const REPORTS_JOIN_MS = 30_000;
 /**
  * Ticker Research's Events > Earnings view, registered under its old id by the
@@ -49,11 +44,7 @@ const REPORTS_JOIN_MS = 30_000;
  */
 const EARNINGS_TAB_ID = "corporate-actions";
 
-/**
- * Usage counts, by the strip's own names: never which tickers. Showing is not
- * the user opening anything, so it counts as on screen at launch (`restored`);
- * opening anything it names and turning the strip off are opens.
- */
+/** Usage counts, by the strip's own names: never which tickers. */
 const SHOWN_FUNCTION = "LASTVISIT";
 const OPENED_FUNCTION = "LASTVISIT-OPEN";
 const OFF_FUNCTION = "LASTVISIT-OFF";
@@ -78,20 +69,15 @@ export type SinceLastVisitItem =
   | { kind: "move"; move: VisitMove; instrument: InstrumentRef };
 
 export interface SinceLastVisit {
-  /**
-   * The last visit and what happened since, while the strip has something to
-   * show; null otherwise. Alerts first, then reports, then moves.
-   */
+  /** The last visit and what happened since, while the strip has something to show; null otherwise. */
   recap: { seenAt: number; items: SinceLastVisitItem[] } | null;
   /** Hides the strip for this session. */
   hide(): void;
   /** Turns the strip off on this machine, with a toast that can undo it. */
   turnOff(): void;
   /**
-   * Opens what an item names: a fired alert where its notice opens it (its
-   * listing, or an economic release's row in the calendar, with its rule
-   * selected in ALRT), a report its company's earnings in Ticker Research, a
-   * moved ticker its research.
+   * Opens what an item names: a fired alert where its notice opens it (its listing, or an economic
+   * release's row in the calendar, with its rule selected in ALRT), a report its company's earnings in Ticker Research, a moved ticker its research.
    */
   open(item: SinceLastVisitItem): void;
   /** The strip is on screen: counted once per session. */

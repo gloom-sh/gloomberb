@@ -13,10 +13,8 @@ import { formatMove, SETTLEMENT_TEXT } from "../credit-boards/model";
 export const CDS_PANE_ID = "cds";
 
 /**
- * Raw DTCC values are decimals: `Fixed rate-Leg 1 = 0.01` is a 100bp coupon and
- * `Spread-Leg 1 = 0.00256` under notation code "3" is 25.6bp. Spread notation
- * "4" is already basis points; "1" is monetary and cannot supply a bp rate.
- * Conversions happen here and nowhere else.
+ * Raw DTCC values are decimals: `Fixed rate-Leg 1 = 0.01` is a 100bp coupon and `Spread-Leg 1 =
+ * 0.00256` under notation code "3" is 25.6bp.
  */
 const PERCENT_TO_BP = 100;
 const DECIMAL_TO_BP = 10_000;
@@ -34,10 +32,7 @@ export interface CdsTrade {
   notionalCapped: boolean;
   currency: string | null;
   couponBp: number | null;
-  /**
-   * Only what the report carried. Never derived from upfront or coupon, and
-   * empty when the field held points upfront (`pointsUpfront`).
-   */
+  /** Only what the report carried. */
   spreadBp: number | null;
   /** The quote of a print whose spread field held points upfront, not bp. */
   pointsUpfront: number | null;
@@ -81,10 +76,8 @@ type CdsQuote = "spread" | "upfront";
 export type CdsQuoteUnit = "bp" | "pts";
 
 /**
- * Legal-name noise the tape spells inconsistently: "Oracle Corporation",
- * "ORACLE CORPORATION", and "Oracle Cop" are one issuer. Only suffixes and
- * articles belong here. Words that distinguish real entities, such as holdings,
- * group, or a year, must keep their own row.
+ * Legal-name noise the tape spells inconsistently: "Oracle Corporation", "ORACLE CORPORATION", and
+ * "Oracle Cop" are one issuer.
  */
 const LEGAL_NAME_NOISE = new Set([
   "the", "co", "company", "corp", "corporation", "cop",
@@ -92,9 +85,8 @@ const LEGAL_NAME_NOISE = new Set([
 ]);
 
 /**
- * Obligation vocabulary the tape writes into `UPI Underlier Name` when it has
- * no reference entity: seniority, instrument type, format, rule reference, and
- * currency. A name built only from these describes a bond, not an issuer.
+ * Obligation vocabulary the tape writes into `UPI Underlier Name` when it has no reference entity:
+ * seniority, instrument type, format, rule reference, and currency.
  */
 const OBLIGATION_NOISE = new Set([
   "sr", "senior", "sub", "subordinated", "jr", "junior",
@@ -107,19 +99,14 @@ const OBLIGATION_NOISE = new Set([
 ]);
 
 /**
- * What only a bond's own description carries: a currency and coupon leading it
- * (`EUR 1,125 GLENCORE CAPITA (REGS/32) 20-2028`), a coupon written as a
- * percent (`1,208%16-031128 EMTN`, `ALSTOM 0PCT21 11012029`). The issuer such a
- * line mentions is the bond's, spelled as its description shortens it, not the
- * reference entity's name: the row is left to the codes that resolve it.
+ * What only a bond's own description carries: a currency and coupon leading it (`EUR 1,125 GLENCORE
+ * CAPITA (REGS/32) 20-2028`), a coupon written as a percent (`1,208%16-031128 EMTN`, `ALSTOM 0PCT21 11012029`).
  */
 const BOND_DESCRIPTION = /^(?:eur|usd|gbp|jpy|chf|cad|aud|sek|nok|dkk)\s+\d|%|\d+\s*pct\d*/i;
 
 /**
- * A code where a name goes: an ISIN (`FR0013216926`, `US92332YAB74`), a
- * nine-character CUSIP or RED pair code, or a six-character RED entity code
- * (`HK5754`), each with a digit. The tape keys these into the issuer field
- * when it has no name; shown as an issuer they read as a company that is none.
+ * A code where a name goes: an ISIN (`FR0013216926`, `US92332YAB74`), a nine-character CUSIP or RED
+ * pair code, or a six-character RED entity code (`HK5754`), each with a digit.
  */
 const IDENTIFIER_NAME = /^(?:[A-Z]{2}[A-Z0-9]{9}\d|(?=[A-Z]*\d)[A-Z0-9]{9}|(?=[A-Z]*\d)[A-Z0-9]{6})$/;
 
@@ -181,12 +168,8 @@ export function issuerGroupKey(name: string): string {
 const MIN_NAME_LETTERS = 3;
 
 /**
- * The covered issuer a name stands for, by its words: the issuer of that very
- * name, else one whose name holds those words in a row (`goodyear` is "The
- * Goodyear Tire & Rubber Company"), one that starts with them first, then the
- * shortest, so `ford` is Ford Motor Company and not Ford Motor Credit. Null
- * when none does, and for fewer than three letters (`f`, `ge`), which are a
- * symbol to look up.
+ * The covered issuer a name stands for, by its words: the issuer of that very name, else one whose
+ * name holds those words in a row (`goodyear` is "The Goodyear Tire & Rubber Company"), one that starts with them first, then the shortest, so `ford` is Ford Motor Company and not Ford Motor Credit.
  */
 export function coveredIssuerMatch(name: string, covered: readonly string[]): string | null {
   const wanted = issuerGroupKey(displayIssuerName(name));

@@ -28,10 +28,7 @@ let dispatchRef: ((action: AppAction) => void) | null = null;
 let getStateRef: (() => { layout: LayoutConfig; termWidth: number; termHeight: number; focusedPaneId: string | null }) | null = null;
 let restoreHiddenRef: ((layout: LayoutConfig) => LayoutConfig) | null = null;
 
-/**
- * `getState().layout` is the layout on screen. `restoreHidden` puts the panes
- * it leaves out back into an edit of it before the edit is saved.
- */
+/** `getState().layout` is the layout on screen. */
 export function setLayoutManagerDispatch(
   dispatch: (action: AppAction) => void,
   getState: () => { layout: LayoutConfig; termWidth: number; termHeight: number; focusedPaneId: string | null },
@@ -71,10 +68,7 @@ function matchDesks(query: string): Desk<string>[] {
   ));
 }
 
-/**
- * Opens the desk as a new tab after the others. Its company is the focused
- * pane's stock, else the most recent stock the user looked at.
- */
+/** Opens the desk as a new tab after the others. */
 async function addDesk(ctx: GloomPluginContext, desk: Desk<string>): Promise<void> {
   const registry = getSharedRegistry();
   if (!registry || !dispatchRef || !getStateRef) return;

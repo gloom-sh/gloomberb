@@ -28,9 +28,8 @@ export function ThirteenFTickerPane({ focused, width, height }: Pick<PaneProps, 
 }
 
 /**
- * A ticker's 13F holders with their position in that ticker: value, shares,
- * weight in the fund's book and the quarter's action. The 13F pane shows it
- * for a ticker query, as `fn 13F <ticker>` does.
+ * A ticker's 13F holders with their position in that ticker: value, shares, weight in the fund's book
+ * and the quarter's action.
  */
 export function ThirteenFTickerHoldingsView({ symbol, focused, width, height, queryBar, hints, onRootKeyDown, onUnavailable, onDetailChange }: Pick<PaneProps, "focused" | "width" | "height"> & {
   symbol: string;
@@ -87,9 +86,7 @@ export function ThirteenFTickerHoldingsView({ symbol, focused, width, height, qu
   ];
   const [sort, setSort] = usePluginPaneState<{ id: string; desc: boolean }>("13f-ticker:sort", { id: "value", desc: true });
   const rows = useMemo(() => [...(data?.rows ?? [])].sort((a, b) => compareCells(a, b, sort.id, sort.desc)), [data?.rows, sort]);
-  // The period is the as-of: the query bar's meta where there is one, else a
-  // cell. Holder counts and the loaded rows' value total say how much of the
-  // list has paged in, not something about the ticker, so they stay out.
+  // The period is the as-of: the query bar's meta where there is one, else a cell.
   const net = data ? data.newCount - data.exitCount : 0;
   const statItems: StatItem[] = data ? [
     ...(queryBar ? [] : [{ id: "period", label: "Period", value: formatDay(data.period) }]),

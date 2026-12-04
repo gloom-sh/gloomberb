@@ -58,10 +58,8 @@ function prefixPointsEqual(left: readonly TimeSeriesPoint[], right: readonly Tim
 }
 
 /**
- * Reuses a previous ResolvedSeries object when a parent allocated a new wrapper
- * for the same data, including live ticks that only change the last bar's
- * close/time. Bitmap dirty detection keys off object identity, so this keeps
- * an otherwise-stable plot from full-rerastering on every quote.
+ * Reuses a previous ResolvedSeries object when a parent allocated a new wrapper for the same data,
+ * including live ticks that only change the last bar's close/time.
  */
 function reuseResolvedSeriesIdentity(
   previous: ResolvedSeries | undefined,

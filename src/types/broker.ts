@@ -77,10 +77,7 @@ export interface BrokerConnectionStatus {
    */
   needsSignIn?: boolean;
   mode?: string;
-  /**
-   * Timeliness of the quotes this session streams, when the broker knows it.
-   * A "delayed" session never outranks a real-time cloud quote.
-   */
+  /** Timeliness of the quotes this session streams, when the broker knows it. */
   quoteData?: "realtime" | "delayed";
   updatedAt: number;
 }
@@ -101,16 +98,9 @@ export interface BrokerHistoryOptions {
 
 /** What a broker's order stream calls. */
 export interface BrokerOrderListener {
-  /**
-   * An order as the broker now reports it: placed, partly or wholly filled,
-   * replaced, cancelled, rejected or expired. The same `orderId` names the
-   * order through all of them, as `getOrderStatus` and `cancelOrder` take it.
-   */
+  /** An order as the broker now reports it: placed, partly or wholly filled, replaced, cancelled, rejected or expired. */
   order(order: BrokerOrder): void;
-  /**
-   * Whether changes are being pushed now. While false, as before the first
-   * call, the host polls open orders instead; on true it reconciles once.
-   */
+  /** Whether changes are being pushed now. */
   live?(live: boolean): void;
 }
 
@@ -118,17 +108,11 @@ export interface BrokerAdapter {
   readonly id: string;
   readonly name: string;
   readonly cachePolicy?: CachePolicyMap;
-  /**
-   * Intraday history includes pre-market and after-hours bars when its
-   * `BrokerHistoryOptions` ask for the extended session. The chart then
-   * starts the day at the pre-market open; without it, the regular session.
-   */
+  /** Intraday history includes pre-market and after-hours bars when its `BrokerHistoryOptions` ask for the extended session. */
   readonly extendedHoursHistory?: boolean;
   /**
-   * The quotes and bars this broker supplies stay on the user's device: Gloom Cloud sync never
-   * uploads them, for a broker whose terms restrict redistributing its market data. Its accounts
-   * sync like any broker's, unless the user keeps a connection on the device (`localOnly` on the
-   * profile). Hosts that honor it export `LOCAL_BROKER_MARKET_DATA` from `gloomberb/broker`.
+   * The quotes and bars this broker supplies stay on the user's device: Gloom Cloud sync never uploads
+   * them, for a broker whose terms restrict redistributing its market data.
    */
   readonly localMarketData?: boolean;
   /**
@@ -180,13 +164,7 @@ export interface BrokerAdapter {
     instrument?: BrokerContractRef | null,
   ): Promise<ManualChartResolution[]> | ManualChartResolution[];
   getOptionsChain?(ticker: string, instance: BrokerInstanceConfig, exchange?: string, expirationDate?: number, instrument?: BrokerContractRef | null): Promise<OptionsChain>;
-  /**
-   * Whether this profile can stream quotes at all. Return false for modes that
-   * only sync statements, so their positions stream from the cloud instead.
-   * Quotes are also only routed to a broker whose status is "connected".
-   * Answer from the profile's configuration, not from session state: the
-   * desktop app asks in its view, while the session lives in the backend.
-   */
+  /** Whether this profile can stream quotes at all. */
   canStreamQuotes?(instance: BrokerInstanceConfig): boolean;
   subscribeQuotes?(
     instance: BrokerInstanceConfig,
@@ -194,11 +172,7 @@ export interface BrokerAdapter {
     onQuote: (target: QuoteSubscriptionTarget, quote: Quote) => void,
   ): () => void;
   listOpenOrders?(instance: BrokerInstanceConfig): Promise<BrokerOrder[]>;
-  /**
-   * Pushes order changes as the broker reports them, for every account the
-   * profile includes. The host baselines from `listOpenOrders` and polls it
-   * while `live` is false or never called; see BrokerOrderListener.
-   */
+  /** Pushes order changes as the broker reports them, for every account the profile includes. */
   subscribeOrders?(instance: BrokerInstanceConfig, listener: BrokerOrderListener): () => void;
   /** Explicit status, including terminal orders. Null means unconfirmed, never cancelled by absence. */
   getOrderStatus?(instance: BrokerInstanceConfig, orderId: number): Promise<BrokerOrder | null>;
@@ -208,13 +182,7 @@ export interface BrokerAdapter {
   /** Config patch for the host's explicit enable/disable trading confirmation. Must not perform I/O. */
   getTradingConfigUpdate?(instance: BrokerInstanceConfig, enabled: boolean): Record<string, unknown>;
   previewOrder?(instance: BrokerInstanceConfig, request: BrokerOrderRequest): Promise<BrokerOrderPreview>;
-  /**
-   * Place, change and cancel throw when the broker did not take the action. An error with `refused: true` says the
-   * broker answered no, or nothing was sent: the order is as it was, and its message is one short line the app shows as
-   * it is ("Aries cannot find this order"). Any other error is a lost answer, whose outcome the app treats as unknown.
-   * One order of a bracket or OCO pair cancels alone, or with the group's other working orders where the adapter
-   * declares `linkedOrders: "group"`, which then also refuses to change one.
-   */
+  /** Place, change and cancel throw when the broker did not take the action. */
   placeOrder?(instance: BrokerInstanceConfig, request: BrokerOrderRequest): Promise<BrokerOrder>;
   modifyOrder?(instance: BrokerInstanceConfig, orderId: number, request: BrokerOrderRequest): Promise<BrokerOrder>;
   cancelOrder?(instance: BrokerInstanceConfig, orderId: number): Promise<void>;
@@ -223,10 +191,7 @@ export interface BrokerAdapter {
    * one broker: `{brokerName} · {method}` instead of adapter name and mode.
    */
   describeInstance?(instance: BrokerInstanceConfig): { brokerName: string; method: string };
-  /**
-   * The broker a profile's portfolios belong to, when it is not the adapter id.
-   * A portfolio keeps its broker when the user switches connection method.
-   */
+  /** The broker a profile's portfolios belong to, when it is not the adapter id. */
   portfolioBrokerId?(instance: BrokerInstanceConfig): string;
 }
 

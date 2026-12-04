@@ -59,10 +59,7 @@ export type KeybindingMatch =
 export interface ResolveKeybindingsOptions {
   /** Plugin shortcuts to fold into the table, for listing and conflict checks. */
   pluginShortcuts?: Iterable<KeyboardShortcut>;
-  /**
-   * The host the table is for. Actions the host does not have (quit on the
-   * desktop, pop-out in the terminal) then neither match nor conflict.
-   */
+  /** The host the table is for. */
   host?: "terminal" | "desktop";
 }
 
@@ -77,11 +74,7 @@ function pluginShortcutDefaultChord(shortcut: KeyboardShortcut): KeyChord {
   };
 }
 
-/**
- * An override's chords. `null` in the config is a deliberate unbind and gives
- * an empty list; text that does not parse is reported and dropped, and when
- * nothing parses the override is ignored so a typo never silently unbinds.
- */
+/** An override's chords. */
 function parseChordList(
   value: string | string[] | null | undefined,
   target: string,

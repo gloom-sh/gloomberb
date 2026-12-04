@@ -13,10 +13,8 @@ export const US_LIST_VENUE = "NYSE";
 export const SESSION_PART: Partial<Record<string, "pre-market" | "after-hours">> = { premarket: "pre-market", afterhours: "after-hours" };
 
 /**
- * `Fri 20 Nov close`, or `Fri 20 Nov pre-market` for a list of a part of the
- * session that has ended: the session a list read at `asOf` shows once the US
- * market has shut (`shownSessionDay`), as `fn MOST` dates it. Null while the
- * market trades, when the list's own time is its date.
+ * `Fri 20 Nov close`, or `Fri 20 Nov pre-market` for a list of a part of the session that has ended:
+ * the session a list read at `asOf` shows once the US market has shut (`shownSessionDay`), as `fn MOST` dates it.
  */
 export function shownListSession(
   asOf: number | string | null | undefined,

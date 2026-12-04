@@ -7,24 +7,8 @@ import { cString, objcOrNull } from "../desktop/macos-objc";
 import type { WindowMinimumSize } from "./frame";
 
 /**
- * Electrobun has no minimum window size (2.0.5 neither), so the app shrank
- * under it at every resize and jumped back once the resize event came. Here
- * each system holds the window to it while it is being resized:
- *
- * - macOS: `NSWindow.contentMinSize`.
- * - Windows: the window's `WM_GETMINMAXINFO` answer, by a window procedure
- *   placed before Electrobun's that raises its minimum tracking size to this
- *   one, at the window's DPI.
- * - Linux: GTK's geometry hints, which the window manager reads.
- *
- * The app's code runs on a thread of its own, not the one the windows belong
- * to, so each change is handed to that thread: AppKit's
- * `performSelectorOnMainThread:`, GLib's main loop. A Windows window procedure
- * runs on the window's thread and has to answer there and then, which is why
- * Windows and Linux use a few lines of C compiled at runtime (Bun's `cc`).
- *
- * The snap back in events.ts stays as the fallback for a system where this
- * does not apply.
+ * Electrobun has no minimum window size (2.0.5 neither), so the app shrank under it at every resize
+ * and jumped back once the resize event came.
  */
 
 /** The C the Windows window procedure is made of. Pointer-sized integers are `long long`: `long` is 32-bit there. */
@@ -175,10 +159,8 @@ let compiledSetter: MinSizeSetter | null | undefined;
 const compiledLibraries: unknown[] = [];
 
 /**
- * Hands `compile` a file holding `source`, in a folder this process just made
- * for it alone (owner only, under a random name), never a shared name another
- * user could have written first. `cc` reads the file only while it compiles,
- * so the folder goes right after.
+ * Hands `compile` a file holding `source`, in a folder this process just made for it alone (owner
+ * only, under a random name), never a shared name another user could have written first.
  */
 function fromPrivateSource<T>(source: string, compile: (path: string) => T): T {
   const folder = mkdtempSync(join(tmpdir(), "gloom-native-min-size-"));

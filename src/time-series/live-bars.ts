@@ -28,10 +28,7 @@ export interface LiveBarOptions {
   resolution: ManualChartResolution;
   exchange?: string;
   assetCategory?: string;
-  /**
-   * Start of the current uninterrupted live observation. A quiet stretch inside
-   * it had no trades, so it is not a gap in the history.
-   */
+  /** Start of the current uninterrupted live observation. */
   liveSince?: number;
   /** The history's declared bar contract and acquisition time, when its source provides one. */
   session?: Pick<HistorySession, "timestampConvention" | "observedAt">;

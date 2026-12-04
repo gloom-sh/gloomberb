@@ -4,13 +4,7 @@ import { deleteSavedCopy, hasSavedCopy, readSavedCopy, writeSavedCopy } from "..
 
 /** How many entries a store keeps once nothing is watching them. */
 export interface QueryStoreRetention {
-  /**
-   * Entries to keep once nothing on screen is watching them, on top of the
-   * watched ones. Browsing a ticker adds an entry to every store its panes
-   * touch, and nothing used to remove one, so a session that researched a few
-   * hundred symbols held every price history, statement set and filing it had
-   * ever shown until exit (#452).
-   */
+  /** Entries to keep once nothing on screen is watching them, on top of the watched ones. */
   maxRetainedEntries?: number;
   /** True while a mounted pane is subscribed to this key, so it must be kept. */
   isWatched?: (key: string) => boolean;
@@ -25,9 +19,8 @@ export interface QueryStoreOptions<T> extends QueryStoreRetention {
    */
   project?: (key: string, entry: QueryEntry<T>) => QueryEntry<T>;
   /**
-   * Keeps each answer as a saved copy under this name (data/pane-saved-copies.ts):
-   * a key nothing has loaded yet this run starts from its copy, of any age, as
-   * `data` in a ready entry. Freshness checks still require a new answer.
+   * Keeps each answer as a saved copy under this name (data/pane-saved-copies.ts): a key nothing has
+   * loaded yet this run starts from its copy, of any age, as `data` in a ready entry.
    */
   savedCopies?: { name: string; scope: () => string | null; version?: number; writeIntervalMs?: number; observedOnly?: boolean; mark?: (value: T, at: number) => T };
 }
@@ -146,13 +139,7 @@ export class QueryStore<T> {
     return next;
   }
 
-  /**
-   * Marks an unwatched key as the most recently used and drops the least
-   * recently used unwatched entries past the ceiling. A watched key is never
-   * evicted and does not count, so a pane cannot blank and a large portfolio
-   * still leaves room to go back to the tickers just browsed. An evicted key
-   * returns to idle and refetches the next time something asks for it.
-   */
+  /** Marks an unwatched key as the most recently used and drops the least recently used unwatched entries past the ceiling. */
   private retain(key: string): void {
     const limit = this.options.maxRetainedEntries;
     if (limit === undefined) return;

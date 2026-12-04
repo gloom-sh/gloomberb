@@ -26,10 +26,8 @@ const NARROW_TIDY_WIDTH = 80;
 /** Rows a pane needs to show its header and a screen of rows; a shorter terminal shows one stack. */
 const NARROW_TIDY_MIN_ROWS = 12;
 /**
- * The narrowest pane Tidy tiles: where both the panes' own grid and an even
- * grid would leave one narrower (six panes at 80 columns were 12-column
- * tiles, "Main Port›"), it stacks them in one column instead, as a narrow
- * terminal's Tidy does.
+ * The narrowest pane Tidy tiles: where both the panes' own grid and an even grid would leave one
+ * narrower (six panes at 80 columns were 12-column tiles, "Main Port›"), it stacks them in one column instead, as a narrow terminal's Tidy does.
  */
 const TIDY_MIN_PANE_WIDTH = 30;
 
@@ -106,11 +104,8 @@ export function shouldShowTidyWindows(layout: LayoutConfig): boolean {
 }
 
 /**
- * Whether a screen of `size` cells holds panes side by side and one above
- * another: as wide as Tidy tiles a grid at, and as tall as two rows of panes
- * that each show a screen of rows. A phone holds no grid, upright or on its
- * side, so a workspace made for one (the web's first visit) comes there as
- * one stack of tabs instead.
+ * Whether a screen of `size` cells holds panes side by side and one above another: as wide as Tidy
+ * tiles a grid at, and as tall as two rows of panes that each show a screen of rows.
  */
 export function holdsPaneGrid(size: { width: number; height: number }): boolean {
   return size.width >= NARROW_TIDY_WIDTH && size.height >= NARROW_TIDY_MIN_ROWS * 2;
@@ -126,10 +121,8 @@ function withStacks(node: DockLayoutNode | null, stacks: ReadonlyMap<string, rea
 }
 
 /**
- * A narrow terminal's Tidy: every pane at the full width, in one column of
- * at most two stacks, one above the other, each holding its share of the
- * panes as tabs in reading order. A grid of eight panes at 52 columns was
- * eleven-column tiles no table could be read in.
+ * A narrow terminal's Tidy: every pane at the full width, in one column of at most two stacks, one
+ * above the other, each holding its share of the panes as tabs in reading order.
  */
 function narrowDockTree(rects: readonly GridlockRect[], stacks: ReadonlyMap<string, readonly string[]>, height: number): DockLayoutNode | null {
   const order = [...rects]
@@ -147,10 +140,8 @@ function narrowDockTree(rects: readonly GridlockRect[], stacks: ReadonlyMap<stri
 }
 
 /**
- * The one column a narrow terminal's Tidy leaves (`narrowDockTree`): one
- * stack, or a stack above another or above a pane, with nothing floating.
- * Tidied on a wider terminal, its panes are tiled in a grid again rather
- * than kept as the two stacks the narrow one needed.
+ * The one column a narrow terminal's Tidy leaves (`narrowDockTree`): one stack, or a stack above
+ * another or above a pane, with nothing floating.
  */
 function isNarrowTidyColumn(layout: LayoutConfig): boolean {
   const root = layout.dockRoot;
@@ -203,12 +194,7 @@ export function gridlockAllPanes(
   return fits(even) ? even : narrow();
 }
 
-/**
- * Tidy Windows, for every surface that offers it: retile `layout` into a
- * `size` viewport and hand the result to `apply`. A layout with no panes to
- * tidy stays put, with no toast. Given `notify`, the user is told, and
- * `onRevert` backs the toast's Revert action.
- */
+/** Tidy Windows, for every surface that offers it: retile `layout` into a `size` viewport and hand the result to `apply`. */
 export function tidyWindows({ layout, size, paneTypes, apply, notify, onRevert }: {
   layout: LayoutConfig;
   size: { width: number; height: number };

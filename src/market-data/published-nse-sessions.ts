@@ -19,11 +19,8 @@ export function hasPublishedNseCalendar(year: number): boolean {
 }
 
 /**
- * Published special sessions on days NSE and BSE are otherwise shut (the
- * Diwali Muhurat session), as local minutes: the normal market's open, and
- * its close with the closing auction and post-close, as a regular day's 09:15
- * and 16:00 are. 2026: Sun 8 Nov, normal market from 14:20, closing auction
- * to 15:30 (NSE circular NSE/CMTR/76941 of 19 Oct 2026; BSE trades the same session).
+ * Published special sessions on days NSE and BSE are otherwise shut (the Diwali Muhurat session), as
+ * local minutes: the normal market's open, and its close with the closing auction and post-close, as a regular day's 09:15 and 16:00 are. 2026: Sun 8 Nov, normal market from 14:20, closing auction to 15:30 (NSE circular NSE/CMTR/76941 of 19 Oct 2026; BSE trades the same session).
  */
 const NSE_SPECIAL_SESSIONS: Record<string, { open: number; close: number }> = {
   "2026-11-08": { open: 14 * 60 + 20, close: 16 * 60 },

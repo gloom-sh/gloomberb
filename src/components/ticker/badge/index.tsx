@@ -34,12 +34,7 @@ export interface TickerBadgeProps {
 /** The one chip (display.tsx Badge): 16px in an 18px row, the small-mark radius. */
 const NATIVE_CHIP_STYLE = { height: "calc(100% - 2px)", borderRadius: "var(--gloom-radius-sm)", position: "relative" };
 const NATIVE_LOGO_CHIP_STYLE = { height: "calc(100% - 2px)", borderRadius: "var(--gloom-radius-sm)", position: "relative", alignItems: "center", gap: "var(--gloom-space-xs)" };
-/**
- * Desktop and web: under the pointer the resting text stays in the flow,
- * unseen, and the price is laid over it. The chip keeps the width its resting
- * text gives it, whatever the font draws the price with, and the pointer stays
- * over the same element, so nothing re-lays out and hover does not flicker.
- */
+/** Desktop and web: under the pointer the resting text stays in the flow, unseen, and the price is laid over it. */
 const NATIVE_RESTING_TEXT_UNDER_PRICE = { color: "transparent" };
 const NATIVE_PRICE_OVER_RESTING_TEXT = { position: "absolute", inset: 0, overflow: "hidden", pointerEvents: "none" };
 

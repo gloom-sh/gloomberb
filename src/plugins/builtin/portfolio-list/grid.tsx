@@ -61,10 +61,7 @@ function positionAdjustedChangePercent(
     : null;
 }
 
-/**
- * A portfolio's ticker it holds no position in: one followed, as setup adds a
- * holding entered without shares. Its tile reads like a watchlist entry.
- */
+/** A portfolio's ticker it holds no position in: one followed, as setup adds a holding entered without shares. */
 function isFollowedOnly(
   ticker: TickerRecord,
   financials: TickerFinancials | undefined,
@@ -89,11 +86,7 @@ function tileWeight(
   return Math.max(1, Math.abs(weight));
 }
 
-/**
- * Each tile's area: a holding's market value, else what a watchlist sizes by.
- * A followed ticker beside holdings takes the smallest holding's area, since
- * its market cap would bury every position the portfolio values.
- */
+/** Each tile's area: a holding's market value, else what a watchlist sizes by. */
 function gridTileWeights(
   tickers: TickerRecord[],
   financialsMap: Map<string, TickerFinancials>,

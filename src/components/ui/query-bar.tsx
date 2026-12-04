@@ -33,10 +33,7 @@ export interface QueryBarSearch {
   onNavigateDown?: () => void;
   /** Compares drafts before committing, e.g. trim so a trailing space does not re-query. */
   normalizeValue?: (value: string) => string;
-  /**
-   * A find in a document: Enter and Shift+Enter step to the next and the
-   * previous match, and the field keeps the keyboard.
-   */
+  /** A find in a document: Enter and Shift+Enter step to the next and the previous match, and the field keeps the keyboard. */
   onStep?: (direction: 1 | -1) => void;
 }
 
@@ -62,23 +59,13 @@ export interface QueryBarSelectFilter<T extends string = string> extends QueryBa
   title?: string;
   /** Draw the options inline (one click) instead of a menu. For four or fewer short values. */
   inline?: boolean;
-  /**
-   * Inline filters: a long list that runs past the bar's edge (expiries). On
-   * the desktop it is a strip that scrolls by itself, where other inline
-   * choices fold into their menu when the bar runs short of room.
-   */
+  /** Inline filters: a long list that runs past the bar's edge (expiries). */
   scrolls?: boolean;
-  /**
-   * The options are the range a chart in this pane shows (1D, 1Y, MAX). Choosing
-   * the one already selected sends the pane's charts back to it, as `0` does
-   * after a pan or zoom, and does nothing to a chart that was not moved. Inline
-   * filters only.
-   */
+  /** The options are the range a chart in this pane shows (1D, 1Y, MAX). */
   chartRange?: boolean;
   /**
-   * The choice says what the view shows (FA's statement), not how it is
-   * narrowed: a rendered-view report names it in its heading, as it names the
-   * open tab.
+   * The choice says what the view shows (FA's statement), not how it is narrowed: a rendered-view report
+   * names it in its heading, as it names the open tab.
    */
   heading?: boolean;
 }
@@ -100,11 +87,7 @@ export interface QueryBarToggleFilter extends QueryBarFilterBase {
   /** A shorter label for the terminal's single row, and for a desktop bar short of room. */
   short?: string;
   onChange: (value: boolean) => void;
-  /**
-   * The state the pane starts in; the other one narrows and gets a reset. True
-   * for a toggle that shows something by default (a fit line), so turning it
-   * on is not counted as a filter.
-   */
+  /** The state the pane starts in; the other one narrows and gets a reset. */
   defaultValue?: boolean;
 }
 
@@ -122,11 +105,7 @@ export interface QueryBarTextFilter extends QueryBarFilterBase {
   debounceMs?: number;
   /** Input width in cells; the label is drawn beside it. */
   width?: number;
-  /**
-   * Enter in the field. `onChange` still follows typing, so a pane that should
-   * apply the value only when it is complete (a date) can keep a draft in
-   * `onChange` and apply here.
-   */
+  /** Enter in the field. */
   onSubmit?: (value: string) => void;
 }
 
@@ -137,9 +116,8 @@ export interface QueryBarView<T extends string = string> {
   options: readonly { value: T; label: string; hint?: string; disabled?: boolean }[];
   onChange: (value: T) => void;
   /**
-   * What the choice is ("Interval", "Sort"): its name for a screen reader, and
-   * its menu's on the desktop when a bar short of room folds it. A chart's range
-   * is "Range" and any other unnamed view "View".
+   * What the choice is ("Interval", "Sort"): its name for a screen reader, and its menu's on the desktop
+   * when a bar short of room folds it.
    */
   label?: string;
   /** Terminal: left/right cycle the view while this is true. */
@@ -167,25 +145,14 @@ export interface QueryBarProps {
    * pane over one security puts its ticker badge here so the list opens it.
    */
   leading?: ReactNode;
-  /**
-   * The date the data is as of (`as of 2026-10-09`): its own segment before
-   * `meta`, which never gives way. When the row runs short, inline filters
-   * collapse to their menus first. A `gloom shot` whose status line dates
-   * the data leaves it out, so the date is said once.
-   */
+  /** The date the data is as of (`as of 2026-10-09`): its own segment before `meta`, which never gives way. */
   asOf?: string;
 }
 
 /** Cells a text filter's field takes when it names none. */
 const DEFAULT_TEXT_FIELD_CELLS = 20;
 
-/**
- * Cells a text filter's field takes: the width it names, or where that is
- * narrower its value, so a value is never cut. The terminal's field also
- * needs the cursor after the value and the cell it keeps past the cursor: a
- * 10-cell Date field there cut 2026-11-13 to "6-11-13". The desktop's field
- * shows a value as wide as itself.
- */
+/** Cells a text filter's field takes: the width it names, or where that is narrower its value, so a value is never cut. */
 function textFieldCells(filter: Pick<QueryBarTextFilter, "width" | "value">, terminal = true): number {
   return Math.max(filter.width ?? DEFAULT_TEXT_FIELD_CELLS, displayWidth(filter.value) + (terminal ? 2 : 0));
 }

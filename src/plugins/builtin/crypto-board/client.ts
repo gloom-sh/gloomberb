@@ -85,12 +85,8 @@ const DAY_MS = 86_400_000;
 const PREVIOUS_CLOSE_MAX_AGE_DAYS = 2;
 
 /**
- * A coin of a board from before Gloom Cloud measured its moves since 00:00
- * UTC (a server not yet updated, a copy cached from one), whose change runs
- * over the screener's 24 hours: moved from its previous close instead, the
- * close of its last UTC day while its daily closes reach the last two days.
- * Otherwise that close may be weeks old (Toncoin on 18 Oct 2026), and the
- * coin has no move.
+ * A coin of a board from before Gloom Cloud measured its moves since 00:00 UTC (a server not yet
+ * updated, a copy cached from one), whose change runs over the screener's 24 hours: moved from its previous close instead, the close of its last UTC day while its daily closes reach the last two days.
  */
 function onUtcDayBasis(asset: CryptoMarketAsset, now: number): CryptoMarketAsset {
   const history = asset.history;

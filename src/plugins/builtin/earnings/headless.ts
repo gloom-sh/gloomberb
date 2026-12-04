@@ -335,11 +335,7 @@ async function abroadHistoryNotice(symbol: string, company: string | null, hasNe
   return us ? `${lead} ${shortCompanyName(company!)}'s US listing is ${us.symbol}: ERN ${us.symbol} has them.` : lead;
 }
 
-/**
- * A listing abroad with no next report on the calendar: "VOW3:XETRA: no next
- * report date on record; last reported 2026-10-29 (quarter ended 2026-09-30).
- * Headlines: gloom news VOW3:XETRA".
- */
+/** A listing abroad with no next report on the calendar: "VOW3:XETRA: no next report date on record. */
 async function noNextReportAbroad(symbol: string, context: HeadlessPaneContext): Promise<string> {
   const [bare = symbol, exchange = ""] = symbol.split(":");
   const last = await lastReportOnRecord(context.marketData, { symbol: bare, exchange }, listingDay(exchange));

@@ -112,11 +112,7 @@ type FinancialTableColumn = DataTableColumn & (
 
 const NO_COLLAPSED_GROUPS: ReadonlySet<string> = new Set();
 
-/**
- * A group's name in the metric column. It draws its indent (an empty one still takes a cell), its disclosure
- * and its name a cell apart, and says that width (`contentWidth`) so the table fits the column to it whole.
- * The desktop draws the disclosure as a path, not a glyph.
- */
+/** A group's name in the metric column. */
 function financialGroupNameCell(
   row: Extract<FinancialTableRow, { kind: "group" }>,
   color: string,

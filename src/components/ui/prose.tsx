@@ -8,11 +8,7 @@ export interface ProseRun {
   figure: boolean;
 }
 
-/**
- * Money, percentages and quantities with a unit, plus bare numbers except
- * years, each with its sign. Ordinals and fiscal labels (Q2, FY26, 2Q) are
- * left alone.
- */
+/** Money, percentages and quantities with a unit, plus bare numbers except years, each with its sign. */
 const FIGURE_PATTERN =
   /[+\-\u2212]?(?:[$€£¥]\s?\d[\d,]*(?:\.\d+)?(?:\s?(?:trillion|billion|million|thousand|bn|mn|k|m|b)\b)?|\b\d[\d,]*(?:\.\d+)?\s?(?:%|percent(?:age points?)?|bps|basis points|x\b|trillion|billion|million|thousand)|\b\d[\d,]*(?:\.\d+)?\b)/gi;
 
@@ -26,9 +22,8 @@ const isWordChar = (char: string | undefined) => char !== undefined && /[\p{L}\p
 const isJoiner = (char: string | undefined) => char === "-" || char === "/";
 
 /**
- * Digits joined to a word by a hyphen or slash are part of a code or a date
- * (2025-10-31, 10-K, 8-K/A, 0000320193-24-000123), not a figure. So is a
- * zero-padded number, an id rather than a quantity.
+ * Digits joined to a word by a hyphen or slash are part of a code or a date (2025-10-31, 10-K, 8-K/A,
+ * 0000320193-24-000123), not a figure.
  */
 function isCodeDigits(text: string, start: number, end: number, digits: string): boolean {
   return /^0\d/.test(digits)
@@ -65,11 +60,7 @@ export interface ProseProps {
   text: string;
   width: number;
   color?: string;
-  /**
-   * Numbers set in bold and brightened. Turn it off for text that carries its
-   * own meaning in its colour, such as an error, where a brightened figure
-   * would read as a separate thing.
-   */
+  /** Numbers set in bold and brightened. */
   figures?: boolean;
   /** Applied to the whole paragraph, e.g. bold for a question. */
   attributes?: number;
@@ -158,12 +149,7 @@ function styledRuns(
   return new StyledText(chunks);
 }
 
-/**
- * A paragraph with figures in bold. The terminal renderer does not wrap on
- * its own, so lines are pre-wrapped and styled one at a time; desktop
- * chrome wraps the styled paragraph itself. `indent` is applied to every
- * line after the first, for bullets.
- */
+/** A paragraph with figures in bold. */
 export function Prose({
   text,
   width,
@@ -227,10 +213,7 @@ export function Prose({
   });
 }
 
-/**
- * The widest a paragraph runs. On a wide pane a full-width line is over two
- * hundred characters, which the eye loses on the way back.
- */
+/** The widest a paragraph runs. */
 export const READING_WIDTH = 100;
 
 export interface BulletListProps {

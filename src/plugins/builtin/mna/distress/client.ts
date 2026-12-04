@@ -19,10 +19,8 @@ import { isCalendarDay, isHttpUrl, isIsoInstant, isNonEmptyText, isNonNegativeIn
 import { unavailableOnServer } from "../../shared/cloud-resource";
 
 /**
- * The parsers check every field the tab draws or links, so a changed or broken
- * answer becomes an error state rather than a wrong row. Unknown enum values
- * that only label a row (a procedure kind) pass through with a plain label;
- * the going-concern verdict, whose wording matters, must be one of four.
+ * The parsers check every field the tab draws or links, so a changed or broken answer becomes an error
+ * state rather than a wrong row.
  */
 class UnreadableRecords extends Error {
   constructor(subject: string) {

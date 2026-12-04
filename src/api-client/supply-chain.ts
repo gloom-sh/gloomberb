@@ -50,10 +50,8 @@ export interface SupplyRow {
   pctOfRevenue: number | null;
   pctScope: string | null;
   /**
-   * For a share tagged with a business segment, what the filing's sentence
-   * makes it a share of: "total" for the whole company's revenue the segment
-   * earns (NVDA's 16% of total revenue, from Compute & Networking), "segment"
-   * for the segment's own. Absent while unread, and from older servers.
+   * For a share tagged with a business segment, what the filing's sentence makes it a share of: "total"
+   * for the whole company's revenue the segment earns (NVDA's 16% of total revenue, from Compute & Networking), "segment" for the segment's own.
    */
   pctScopeBasis?: "total" | "segment" | null;
   pctBasis: "revenue" | "receivables" | "cost" | "purchases" | null;
@@ -66,9 +64,8 @@ export interface SupplyRow {
   jurisdiction?: string | null;
   entityScope?: "entity" | "group" | "anonymous" | "aggregate" | null;
   /**
-   * Every disclosure behind the row is a related-party (connected) trade: the
-   * counterparty is the company's parent, its group or a company under the
-   * same control, never a plain supplier or customer. Absent from older servers.
+   * Every disclosure behind the row is a related-party (connected) trade: the counterparty is the
+   * company's parent, its group or a company under the same control, never a plain supplier or customer.
    */
   relatedParty?: boolean;
   period: string;
@@ -129,10 +126,7 @@ export interface SupplyChainPayload {
   says: SupplyRow[];
   names: SupplyRow[];
   counts: { says: Record<SupplyRole, number>; names: Record<SupplyRole, number> };
-  /**
-   * Shares from a period before the latest one their reporter disclosed on the
-   * same basis: dated, never current rows. Absent from older servers.
-   */
+  /** Shares from a period before the latest one their reporter disclosed on the same basis: dated, never current rows. */
   earlier?: { says: SupplyRow[]; names: SupplyRow[] };
   earlierCounts?: { says: Record<SupplyRole, number>; names: Record<SupplyRole, number> };
   access: "full" | "preview";

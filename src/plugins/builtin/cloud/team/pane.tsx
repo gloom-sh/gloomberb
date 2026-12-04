@@ -105,11 +105,8 @@ const TEAM_NAMES_STORAGE_ID = firstPartyTeamStorageId(TEAM_NAMES_STATE_KEY);
 const TEAM_BRIEF_STORAGE_ID = firstPartyTeamStorageId("team:brief");
 
 /**
- * What the last action on one row (a member, an invitation, a link, a
- * channel, an invitation to me) came to, said on that row: `status` in its
- * status cell, `text` under it while one of its controls holds the ring.
- * Keyed `member:<id>`, `invitation:<id>`, `link:<token>`, `channel:<id>`,
- * `received:<id>`.
+ * What the last action on one row (a member, an invitation, a link, a channel, an invitation to me)
+ * came to, said on that row: `status` in its status cell, `text` under it while one of its controls holds the ring.
  */
 interface RowNote {
   status: string;

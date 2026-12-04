@@ -29,13 +29,7 @@ type OptionFieldDef = {
 };
 
 const OPTION_TEXT_MIN_CONTRAST = 4.5;
-// How far the in-the-money band stands off the out-of-the-money one. The two
-// sit edge to edge across the strike column, so this is the step the eye
-// actually reads, and holding it fixed is what makes the banding land the same
-// way on every palette. Both sides share one neutral band: the call and put
-// columns already carry their colour in the text, and a green and a red slab
-// under it drowned the numbers. The step stays small enough that the selected
-// row still stands clear of the band it sits in.
+// How far the in-the-money band stands off the out-of-the-money one.
 const MONEYNESS_MIN_SEPARATION = 1.25;
 const MONEYNESS_MAX_TINT = 0.42;
 
@@ -85,10 +79,8 @@ const OPTION_FIELDS_BY_TOKEN = new Map(OPTION_FIELD_DEFS.flatMap((field) => [
 ] as const));
 
 /**
- * `fn OMON --columns bid,ask,spread,extrinsicPerYear`: the fields mirrored
- * around the strike, in order, as the pane setting stores them (a put-only
- * field such as costOfSpot sits on the put side alone). An unknown field
- * fails, naming the ones there are.
+ * `fn OMON --columns bid,ask,spread,extrinsicPerYear`: the fields mirrored around the strike, in
+ * order, as the pane setting stores them (a put-only field such as costOfSpot sits on the put side alone).
  */
 export function normalizeOptionColumnsOption(raw: string): string {
   const tokens = raw.split(/[\s,]+/).filter(Boolean);

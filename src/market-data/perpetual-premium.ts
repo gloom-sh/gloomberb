@@ -14,12 +14,7 @@ export interface PerpetualPremiumRow {
   underlyingPremium: number | null;
 }
 
-/**
- * A stock perpetual's premium to its stock. While the stock's market is open, the stored price Gloom Cloud compares a
- * streaming mark with is minutes old, so a live quote of the stock, where the screen has one, is the reference
- * instead, when the contract tracks that very listing. Otherwise (another listing of the issuer, a quote that is
- * itself a contract's, a delayed quote, a shut market, another currency) the row's own figure stands.
- */
+/** A stock perpetual's premium to its stock. */
 export function premiumToUnderlying(row: PerpetualPremiumRow, stock: Quote | null | undefined): number | null {
   return underlyingPremiumReading(row, stock).premium;
 }

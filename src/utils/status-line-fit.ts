@@ -1,11 +1,8 @@
 import { displayWidth } from "./format";
 
 /**
- * What a status line too narrow for its row keeps whole: the date and time it states, and what qualifies its data (a
- * delay, a negation, stale rows, a saved copy), so a cut never drops `30 Nov 2026` from `Mon 30 Nov 2026 close`,
- * `15 min delayed` from a delayed quote's line or `2 stale` from a board's, or turns `not a live feed` into `… feed`.
- * Shared by the pane footer's cut (fitPaneFooterInfo), a capture's status line (cli-pane-shot-frame) and a status line
- * a pane draws in its body.
+ * What a status line too narrow for its row keeps whole: the date and time it states, and what
+ * qualifies its data (a delay, a negation, stale rows, a saved copy), so a cut never drops `30 Nov 2026` from `Mon 30 Nov 2026 close`, `15 min delayed` from a delayed quote's line or `2 stale` from a board's, or turns `not a live feed` into `… feed`.
  */
 
 const WEEKDAY = "(?:Mon|Tue|Wed|Thu|Fri|Sat|Sun)";
@@ -17,11 +14,8 @@ const COUNT = "\\b\\d+(?: of \\d+)? ";
 const CLAUSE = "[^·()]*[^·()\\s]";
 
 /**
- * What a line says its data is not, or what is wrong with it: a negation to the end of its clause (`not a live feed`),
- * a delay (`15 min delayed`, `15-20 min delayed`, `up to 2 h delayed`, `live and 15 min delayed`, a dataset's `lag 2
- * days`), stale rows (`stale`,
- * `2 of 16 stale`, `2 stale`, `SMH stale`), nominal prices (`1 of 3 nominal`) and a saved copy shown in place of a
- * refresh (`couldn't refresh; saved copy from 21:49 UTC`, `saved copy`).
+ * What a line says its data is not, or what is wrong with it: a negation to the end of its clause
+ * (`not a live feed`), a delay (`15 min delayed`, `15-20 min delayed`, `up to 2 h delayed`, `live and 15 min delayed`, a dataset's `lag 2 days`), stale rows (`stale`, `2 of 16 stale`, `2 stale`, `SMH stale`), nominal prices (`1 of 3 nominal`) and a saved copy shown in place of a refresh (`couldn't refresh; saved copy from 21:49 UTC`, `saved copy`).
  */
 const QUALIFIER = [
   `\\b(?:not|never)\\b${CLAUSE}`,

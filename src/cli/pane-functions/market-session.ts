@@ -66,18 +66,12 @@ const CLOSED_STATES = new Set(["CLOSED", "PREPRE", "POSTPOST"]);
 const US_EXCHANGE_TIME_ZONE = "America/New_York";
 
 /**
- * A venue's session now, from its calendar (weekends and published holidays),
- * or from the state its source reports when the app has no calendar for it,
- * such as an index publisher or a futures exchange (whose weekend gap it
- * knows); an index quote that states none is placed on the sessions it
- * carries. Null when none of them says.
+ * A venue's session now, from its calendar (weekends and published holidays), or from the state its
+ * source reports when the app has no calendar for it, such as an index publisher or a futures exchange (whose weekend gap it knows); an index quote that states none is placed on the sessions it carries.
  */
 function venueSession(exchange: string, marketState: string | undefined, now: number, calendar?: QuoteIndexSession): VenueSession | null {
   if (isAlwaysOpenExchange(exchange)) return { state: "always" };
   // Spot FX trades its week, Sunday 17:00 to Friday 17:00 New York, by the clock as an exchange rate's line has it.
-  // A source's own state is not its week: a quote source stamps a pair CLOSED from that open to London's midnight, which read
-  // `markets closed` beside `fx`'s `markets open` for the same pair.
-  // Shut, it says when it reopens, as a futures venue's weekend does: the week's first trade, Sunday 17:00 New York.
   if (exchange === FX_VENUE) {
     const reopens = nextFxWeekOpen(now);
     return reopens == null ? { state: "open" } : { state: "closed", timeZone: US_EXCHANGE_TIME_ZONE,
@@ -106,11 +100,7 @@ function venueSession(exchange: string, marketState: string | undefined, now: nu
   return state ? { state, ...quotedSessions(calendar, now) } : null;
 }
 
-/**
- * Where an index quote's own sessions put the market now, for a quote that
- * states no session. Before the open it is pre-market on the day of the open,
- * as the venue calendars have it, and closed on any earlier day (a weekend, a holiday).
- */
+/** Where an index quote's own sessions put the market now, for a quote that states no session. */
 function quotedState({ timeZone, current, regular }: QuoteIndexSession, now: number): ReportMarketState | null {
   if (now >= current.end) return "closed";
   if (now >= current.start) return "open";
@@ -120,9 +110,8 @@ function quotedState({ timeZone, current, regular }: QuoteIndexSession, now: num
 }
 
 /**
- * An index publisher's sessions (SNP, DJI, NASDAQ GIDS) as its quote dates
- * them, read like a venue's calendar: the open still to come, and the latest
- * regular session that has closed.
+ * An index publisher's sessions (SNP, DJI, NASDAQ GIDS) as its quote dates them, read like a venue's
+ * calendar: the open still to come, and the latest regular session that has closed.
  */
 function quotedSessions({ timeZone, current, regular }: QuoteIndexSession, now: number): Pick<VenueSession, "next" | "last" | "timeZone" | "quoted"> {
   const closed = [...regular, current].filter((window) => window.end <= now).sort((left, right) => right.end - left.end)[0];
@@ -138,9 +127,8 @@ function quotedSessions({ timeZone, current, regular }: QuoteIndexSession, now: 
 const FX_VENUE = "CCY";
 
 /**
- * A venue's latest regular session that closed by `now`, from its calendar:
- * its local date, open, and when its closing price was set (closingPriceTime),
- * where the calendar knows its close hour.
+ * A venue's latest regular session that closed by `now`, from its calendar: its local date, open, and
+ * when its closing price was set (closingPriceTime), where the calendar knows its close hour.
  */
 function lastSessionOf(exchange: string, now: number): VenueSession["last"] {
   const latestClose = latestRegularSessionClose(exchange, now);
@@ -156,9 +144,8 @@ function lastSessionOf(exchange: string, now: number): VenueSession["last"] {
 const CLOSING_PRINT_WINDOW_MS = 2 * 60_000;
 
 /**
- * Where a print stands in its venue's latest closed session: from two minutes
- * before its closing price was set on (`close`), before that, or in neither
- * (another day, before the open, no calendar).
+ * Where a print stands in its venue's latest closed session: from two minutes before its closing price
+ * was set on (`close`), before that, or in neither (another day, before the open, no calendar).
  */
 function printInLastSession(time: number, session: VenueSession): "close" | "before-close" | null {
   const last = session.last;
@@ -169,12 +156,8 @@ function printInLastSession(time: number, session: VenueSession): "close" | "bef
 }
 
 /**
- * A print from before its session's close, from any feed: the EGX 30's
- * 12:14:55 UTC read at 12:39, the venue closing 12:25, is its last print, not
- * the close, and so is a share's last trade at 14:40 on a day that closed at
- * 16:00. The close is the regular session's (closingPriceTime), not a
- * calendar's that runs on into after-hours: TWSE closes at 13:30, its calendar
- * at 14:30.
+ * A print from before its session's close, from any feed: the EGX 30's 12:14:55 UTC read at 12:39, the
+ * venue closing 12:25, is its last print, not the close, and so is a share's last trade at 14:40 on a day that closed at 16:00.
  */
 function isPreClosePrint(observation: SessionObservation, session: VenueSession): boolean {
   const time = observation.time;
@@ -182,19 +165,14 @@ function isPreClosePrint(observation: SessionObservation, session: VenueSession)
 }
 
 /**
- * The newest observation is its venue's latest close: the venue has not
- * opened since, and the print is from that session's day, after its open (an
- * after-hours print of that day counts), and not from before its close
- * (`isPreClosePrint`). Returns that session's local date.
+ * The newest observation is its venue's latest close: the venue has not opened since, and the print is
+ * from that session's day, after its open (an after-hours print of that day counts), and not from before its close (`isPreClosePrint`).
  */
 function closeDateOf(observation: SessionObservation, session: VenueSession, now: number): string | null {
   const time = observation.time;
   if (!time || time.dateOnly) return null;
   if (futuresListingVenue("", observation.exchange)) return null;
-  // FX closes once a week, Friday 17:00 New York time: a print in its last
-  // minute is that Friday's close. An earlier print of the day (20:39Z) is no
-  // close, and a tick after it, over the weekend, is no price of the week:
-  // both keep their own time.
+  // FX closes once a week, Friday 17:00 New York time: a print in its last minute is that Friday's close.
   const weekClose = canonicalExchange(observation.exchange) === FX_VENUE ? currentFxClosureStart(now) : null;
   if (weekClose != null) {
     return isFxWeekClosePrint(time.time, weekClose) ? zonedDateKey(weekClose - 1, "America/New_York") : null;
@@ -207,10 +185,8 @@ function closeDateOf(observation: SessionObservation, session: VenueSession, now
 }
 
 /**
- * Whose trading day a close on this venue is: `US` for the US listing venues,
- * which share one calendar, `FX` for currency pairs, whose day turns in New
- * York, the venue's code elsewhere. Null when no calendar dates it and the
- * close is only a UTC date.
+ * Whose trading day a close on this venue is: `US` for the US listing venues, which share one
+ * calendar, `FX` for currency pairs, whose day turns in New York, the venue's code elsewhere.
  */
 function closeMarketOf(exchange: string, session: VenueSession): string | null {
   if (exchange === FX_VENUE) return "FX";
@@ -221,13 +197,8 @@ function closeMarketOf(exchange: string, session: VenueSession): string | null {
 }
 
 /**
- * The market a venue's sessions belong to, as a report that mixes markets
- * names it: `US` for the US listing venues, which share one calendar (and an
- * index publisher's sessions dated in New York), `FX` for currency pairs, the
- * venue's code for any other the app has a calendar of (`LSE`). Null for one
- * known only by the state its source stamps (an index publisher dated
- * elsewhere, a futures venue), whose open a report cannot name: its sessions
- * are still dated by venue (`reportVenueSessionDates`), as they always were.
+ * The market a venue's sessions belong to, as a report that mixes markets names it: `US` for the US
+ * listing venues, which share one calendar (and an index publisher's sessions dated in New York), `FX` for currency pairs, the venue's code for any other the app has a calendar of (`LSE`).
  */
 function sessionMarketOf(exchange: string, session: VenueSession): string | null {
   if (exchange === FX_VENUE) return "FX";
@@ -247,10 +218,8 @@ export interface VenueSessionDate {
 }
 
 /**
- * Each market's session, for a report whose rows trade on more than one
- * (a US line beside Xetra and Paris ones): the newest row of each, dated in
- * its venue's own day, in the order the markets first appear. Empty when the
- * rows share one market, or fewer than two can be placed.
+ * Each market's session, for a report whose rows trade on more than one (a US line beside Xetra and
+ * Paris ones): the newest row of each, dated in its venue's own day, in the order the markets first appear.
  */
 export function reportVenueSessionDates(observations: readonly SessionObservation[], now: number): VenueSessionDate[] {
   const newestByMarket = new Map<string, { observation: SessionObservation & { time: ReportTime }; session: VenueSession }>();
@@ -286,11 +255,8 @@ export interface VenueMarket extends ReportMarket {
 const MIN_NAMED_MARKETS = 2;
 
 /**
- * Where each market behind a mixed report stands now, each
- * with its own next open (`LSE` opens 08:00 UTC, `US` 13:30 UTC), in the
- * order the markets first appear. Empty for one market or
- * any that cannot be placed or named (one trading around the clock among them,
- * an index publisher with no calendar).
+ * Where each market behind a mixed report stands now, each with its own next open (`LSE` opens 08:00
+ * UTC, `US` 13:30 UTC), in the order the markets first appear.
  */
 export function reportVenueMarkets(observations: readonly SessionObservation[], now: number): VenueMarket[] {
   const markets = new Map<string, VenueSession>();
@@ -316,11 +282,8 @@ export function reportVenueMarkets(observations: readonly SessionObservation[], 
 }
 
 /**
- * Where the markets behind a quote report stand now, and whether the newest
- * observation is a close, and whose, or the last print of a session that
- * closed after it (`lastPrint`: a feed that stopped before the close). Null
- * market when the venues disagree (Tokyo open, New York closed), trade around
- * the clock, or none can be placed; a report then says nothing rather than guess.
+ * Where the markets behind a quote report stand now, and whether the newest observation is a close,
+ * and whose, or the last print of a session that closed after it (`lastPrint`: a feed that stopped before the close).
  */
 export function reportMarketSession(
   observations: readonly SessionObservation[],

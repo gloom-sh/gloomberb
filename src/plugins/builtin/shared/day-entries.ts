@@ -4,11 +4,8 @@ import { formatDaysInText, isoDaysInText } from "../../../utils/day-format";
 type DayEntries = { entries: HeadlessPaneEntry[]; textEntries: HeadlessPaneEntry[] };
 
 /**
- * A report section's figures, drawn with their days first as the pane writes
- * them (`26 Nov 2026 00:11 UTC`): the text report prints them so
- * (`textEntries`), while JSON and CSV keep each line's days in ISO
- * (`2026-11-26 00:11 UTC`), as they always wrote them. A day without its
- * year has none to read back and stays as drawn.
+ * A report section's figures, drawn with their days first as the pane writes them (`26 Nov 2026 00:11
+ * UTC`): the text report prints them so (`textEntries`), while JSON and CSV keep each line's days in ISO (`2026-11-26 00:11 UTC`), as they always wrote them.
  */
 export function dayFirstEntries(entries: HeadlessPaneEntry[]): DayEntries {
   return {
@@ -17,19 +14,14 @@ export function dayFirstEntries(entries: HeadlessPaneEntry[]): DayEntries {
   };
 }
 
-/**
- * The other way round: figures written with ISO days, which JSON and CSV keep,
- * and the text report draws day first. `whole` names the keys whose line is a
- * link or an identifier, left as it is.
- */
+/** The other way round: figures written with ISO days, which JSON and CSV keep, and the text report draws day first. */
 export function isoDayEntries(entries: HeadlessPaneEntry[], whole: readonly string[] = []): DayEntries {
   return { entries, textEntries: dayFirstTextEntries(entries, whole) };
 }
 
 /**
- * Text-report lines with each ISO day drawn first: a line's words, or a value
- * that is words (`Stale cash history as of 2026-11-20; …`). For a section
- * whose `textEntries` are already their own lines; `whole` as above.
+ * Text-report lines with each ISO day drawn first: a line's words, or a value that is words (`Stale
+ * cash history as of 2026-11-20; …`).
  */
 export function dayFirstTextEntries(entries: HeadlessPaneEntry[], whole: readonly string[] = []): HeadlessPaneEntry[] {
   return entries.map((entry) => {

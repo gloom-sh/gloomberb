@@ -220,9 +220,7 @@ export function createQuickNotesPane(registry: NotesStoreRegistry) {
       setLoadError(null);
       textareaRef.current?.setText("");
       let cancelled = false;
-      // The user can start typing before a slow load resolves; handleNoteChange
-      // marks the buffer as owning this tab, and applying the loaded text then
-      // would silently wipe what was typed.
+      // The user can start typing before a slow load resolves.
       const applyLoaded = (text: string) => {
         if (cancelled || loadedTabIdRef.current === activeTabId) return;
         loadedTabIdRef.current = activeTabId;

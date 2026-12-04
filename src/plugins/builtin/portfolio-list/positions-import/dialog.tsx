@@ -149,10 +149,8 @@ function replaceConfirmation(plan: PositionsImportPlan, portfolioName: string, h
 }
 
 /**
- * The preview of a positions import: what each of the file's positions
- * becomes, what is left out and why, and, for a portfolio that exists,
- * whether the file merges into it or replaces it. Nothing is saved until
- * Import.
+ * The preview of a positions import: what each of the file's positions becomes, what is left out and
+ * why, and, for a portfolio that exists, whether the file merges into it or replaces it.
  */
 export function PositionsImportDialog({ resolve, dialogId, preview, lookUp, confirm, commit, pickListing }: PositionsImportDialogProps) {
   const colors = useThemeColors();

@@ -32,10 +32,7 @@ function gapText(row: Record<string, unknown>, key: RelativeValuationGapKey): st
   return gaps?.[key] ?? MISSING_VALUE;
 }
 
-/**
- * The pre-market, after-hours or overnight print and its move from the regular close in Last, for the peers that have
- * one; "mid" when it is a bid and ask midpoint.
- */
+/** The pre-market, after-hours or overnight print and its move from the regular close in Last, for the peers that have one. */
 const extendedColumn = (session: ExtendedSession): HeadlessPaneColumn => extendedPriceColumn(
   session,
   (value, row) => [`${price(value, row)}${row.extendedMark ? " mid" : ""} ${percent(row.extendedChangePercent)}`,

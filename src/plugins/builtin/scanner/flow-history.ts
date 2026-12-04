@@ -43,11 +43,7 @@ function nextFlowCursor(
   return oldestLive ?? undefined;
 }
 
-/**
- * Recorded prints below everything the pane already holds, one page at a
- * time. The first page starts under the oldest live print the pane has kept,
- * so the two never overlap or leave a gap; later pages continue from the last.
- */
+/** Recorded prints below everything the pane already holds, one page at a time. */
 export function useFlowHistory(
   query: ScannerFlowHistoryQuery,
   oldestLive: { at: number; id: string } | null,

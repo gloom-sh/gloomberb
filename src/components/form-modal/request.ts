@@ -19,23 +19,15 @@ export interface ConfirmModalOptions {
   /** "stay" keeps the confirm open after it ran; "back" closes it, as "close" does. */
   successBehavior?: "close" | "back" | "stay";
   /**
-   * Runs once `onConfirm` succeeded and the confirm has closed (or stayed),
-   * for work that belongs after it, such as opening the bar again. Skipped
-   * when the confirm was closed before the work finished.
+   * Runs once `onConfirm` succeeded and the confirm has closed (or stayed), for work that belongs after
+   * it, such as opening the bar again.
    */
   onSuccess?: () => void;
-  /**
-   * Says what `onConfirm` threw once the confirm was closed and cannot say it
-   * inline: on the row it concerns, say. A toast when missing.
-   */
+  /** Says what `onConfirm` threw once the confirm was closed and cannot say it inline: on the row it concerns, say. */
   onFailureAfterClose?: (failure: unknown) => void;
 }
 
-/**
- * What to fill in. The host builds the form when it opens, from the state at
- * that moment, so a launch from a menu, a pane or the bar needs no builder of
- * its own.
- */
+/** What to fill in. */
 export type FormModalRequest =
   | { kind: "builtin"; actionId: string }
   /** `focus` is the field typing starts in when `values` fill the ones before it; the first one when missing or hidden. */
@@ -50,12 +42,7 @@ type FormModalListener = (request: FormModalRequest) => boolean;
 
 const listeners = new Set<FormModalListener>();
 
-/**
- * Opens a form in the central modal. Asked for while a form or confirm is
- * open, it opens once that one closes. False when no host is mounted (a
- * detached window, an isolated render), when there is nothing to fill in, or
- * when another form is already waiting.
- */
+/** Opens a form in the central modal. */
 export function openFormModal(request: FormModalRequest): boolean {
   // One host answers: the newest, as an older one is on its way out.
   const host = [...listeners].at(-1);

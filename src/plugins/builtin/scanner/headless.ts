@@ -43,17 +43,14 @@ import { flowLockNote } from "./lock-note";
 import { buildHiloBarRows, filterHiloRows, formatHiloPrice, type HiloMinPrice, type HiloSort } from "./hilo-model";
 
 /**
- * How long a report waits for a scanner that is starting: an idle one can take
- * most of the 30 s a capture gives it to win its lock and seed (a cold HILO
- * took 30 s on a weekend), past what an Ask Gloom call is given. After this it
- * answers with what the starting scanner holds, said to be stale.
+ * How long a report waits for a scanner that is starting: an idle one can take most of the 30 s a
+ * capture gives it to win its lock and seed (a cold HILO took 30 s on a weekend), past what an Ask Gloom call is given.
  */
 const HEADLESS_SCANNER_WAIT_MS = 12_000;
 
 /**
- * The most a FLOW report waits in all, inside the 20 s a script gives a call:
- * its recorded prints and session sums get what the live feed's wait left,
- * and one not answered by then is said under errors.
+ * The most a FLOW report waits in all, inside the 20 s a script gives a call: its recorded prints and
+ * session sums get what the live feed's wait left, and one not answered by then is said under errors.
  */
 const FLOW_REPORT_BUDGET_MS = 16_000;
 
@@ -76,10 +73,7 @@ function loadScannerSnapshot<T extends ScannerPayload>(
   });
 }
 
-/**
- * A report's read of a scanner: HEADLESS_SCANNER_WAIT_MS at most, after which a starting scanner is answered as one.
- * While the market is shut (`closed`) its first answer, as no session is coming to wait for.
- */
+/** A report's read of a scanner: HEADLESS_SCANNER_WAIT_MS at most, after which a starting scanner is answered as one. */
 function loadReportSnapshot<T extends ScannerPayload>(
   client: Pick<HeadlessPaneApiClient, "subscribeScanner">,
   scanner: ScannerKind,
@@ -90,9 +84,8 @@ function loadReportSnapshot<T extends ScannerPayload>(
 }
 
 /**
- * The scanner says which instance served it, real-time or the delayed one free
- * accounts get, and whether it is running: a closed session's scan is final,
- * and a degraded one may have fallen behind.
+ * The scanner says which instance served it, real-time or the delayed one free accounts get, and
+ * whether it is running: a closed session's scan is final, and a degraded one may have fallen behind.
  */
 export function scannerFreshness(payload: Pick<ScannerHiloPayload, "status"> & Partial<Pick<ScannerHiloPayload, "access" | "delayMinutes">>): HeadlessPaneFreshness {
   if (payload.status === "closed") return { status: "not-a-feed", basis: "closed session" };
@@ -101,10 +94,8 @@ export function scannerFreshness(payload: Pick<ScannerHiloPayload, "status"> & P
 }
 
 /**
- * A scanner read while the US market is shut (a weekend, a holiday, the night)
- * answers as the closed session it is, whatever it says: one still starting
- * has nothing to list because the market is closed, and one still holding the
- * last session has nothing new to report.
+ * A scanner read while the US market is shut (a weekend, a holiday, the night) answers as the closed
+ * session it is, whatever it says: one still starting has nothing to list because the market is closed, and one still holding the last session has nothing new to report.
  */
 function closedWhileShut<T extends Pick<ScannerPayload, "status">>(payload: T, closed: boolean): T {
   return closed && (payload.status === "starting" || payload.status === "live") ? { ...payload, status: "closed" } : payload;

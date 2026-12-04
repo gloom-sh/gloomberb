@@ -29,12 +29,8 @@ export const VERIFICATION_POLL_MS = 5_000;
 export const SESSION_RETRY_MS = 30_000;
 export const SAFETY_REFRESH_MS = 30_000;
 /**
- * Of the channels read live that no view has open (conversations with
- * notifications on), how many each safety refresh reads: the ones read longest
- * ago. Their messages come over the socket as they are sent, so the refresh is
- * a backstop; a reader with hundreds of conversations sent a read for every one
- * of them each tick, and every other request of theirs (a search) waited
- * behind those on a slow connection.
+ * Of the channels read live that no view has open (conversations with notifications on), how many each
+ * safety refresh reads: the ones read longest ago.
  */
 export const SAFETY_REFRESH_BACKGROUND_LIMIT = 4;
 /** How many reads of channels no view has open go out at once (BackgroundReads). */
@@ -80,9 +76,8 @@ export interface ChannelUnreadPeople {
   /** The ones among them with an unread message that mentions you or replies to you. */
   mentioners: string[];
   /**
-   * The newest unread message for you: in a DM or group chat the newest
-   * unread message, elsewhere the newest that mentions or replies to you.
-   * Null when none is known on this device.
+   * The newest unread message for you: in a DM or group chat the newest unread message, elsewhere the
+   * newest that mentions or replies to you.
    */
   latestForYou: UnreadMessageForYou | null;
   /**
@@ -97,9 +92,8 @@ export interface ChatControllerSnapshot {
   channels: ChatChannel[];
   channelStates: ChatChannelState[];
   /**
-   * When each direct and group conversation last had a message, in ms, by
-   * channel id; a conversation with no known activity is left out. The same
-   * object until one of them changes.
+   * When each direct and group conversation last had a message, in ms, by channel id; a conversation
+   * with no known activity is left out.
    */
   conversationActivity: ConversationActivity;
   channelsLoading: boolean;
@@ -121,11 +115,8 @@ export interface ChatControllerSnapshot {
   replyToId: string | null;
   unreadMentionCount: number;
   /**
-   * Who sent the unread messages of each channel with any, by channel id: what
-   * the app badge counts people from and the status bar names them from.
-   * Empty unless one of them asked for it
-   * ({@link ChatController.trackUnreadPeople}). A channel whose unread messages
-   * are not on this device yet lists only the ones that are, until they load.
+   * Who sent the unread messages of each channel with any, by channel id: what the app badge counts
+   * people from and the status bar names them from.
    */
   unreadPeople: Record<string, ChannelUnreadPeople>;
 }
@@ -151,18 +142,9 @@ export interface ChannelRuntimeState {
   refreshMessagesPromise: Promise<void> | null;
   loadOlderMessagesPromise: Promise<void> | null;
   reachedOldestMessage: boolean;
-  /**
-   * False until this session has fetched a full latest page. The incremental
-   * cursor only ever asks for newer messages, so a message missed live can
-   * never be requested again; one uncursored fetch per session repairs it.
-   */
+  /** False until this session has fetched a full latest page. */
   backfilled: boolean;
-  /**
-   * The account that backfill read the channel as (null signed out). Each
-   * message comes back with that reader's own reactions, so a different
-   * reader (a pane that mounted before the session was restored, a sign-in)
-   * reads the latest page again.
-   */
+  /** The account that backfill read the channel as (null signed out). */
   backfilledAs: string | null;
   messages: ChatMessage[];
   pendingMessages: ChatMessage[];

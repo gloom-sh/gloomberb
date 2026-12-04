@@ -66,12 +66,7 @@ export function slashSpellsListing(symbol: string): boolean {
   }
 }
 
-/**
- * Whether SA can open `A/B` as the ratio of two listings before anything is quoted: no listing is written that
- * way. One that is stays a listing's price, and Add Alert asks the service first, as `alerts add` does: a pair
- * the listing reader respells (BRK/B is BRK-B, EUR/USD is EURUSD=X, BTC/USD is BTC-USD), a spot commodity
- * (XAU/USD), and one or two letters after the slash, a share class or series (BF/B, BAC/PL).
- */
+/** Whether SA can open `A/B` as the ratio of two listings before anything is quoted: no listing is written that way. */
 function slashNamesTwoListings(symbol: string): boolean {
   if (namesTwoListings(symbol)) return true;
   const pair = /^([^/\s:]+)\/([^/\s:]+)$/.exec(symbol);

@@ -3,10 +3,8 @@ import { Box, Text, TextAttributes } from "../../ui";
 import { useThemeColors } from "../../theme/theme-context";
 
 /**
- * Each line's height, in its own type: room for the font's ascent and descent,
- * so a line's letters sit inside its box in every engine, without relying on
- * `text-box` trimming (WebKit before 18.2 ignores it). Half of the space
- * above and below the letters also separates the name from the line under it.
+ * Each line's height, in its own type: room for the font's ascent and descent, so a line's letters sit
+ * inside its box in every engine, without relying on `text-box` trimming (WebKit before 18.2 ignores it).
  */
 const LINE_HEIGHT = 1.2;
 
@@ -14,9 +12,8 @@ const LINE_HEIGHT = 1.2;
 const INK_ROOM = "0.3em";
 
 /**
- * The line clips for the ellipsis, and WebKit clips both ways whatever the
- * other axis says, so the clip box reaches past the line by padding, and an
- * equal negative margin keeps the line where it was.
+ * The line clips for the ellipsis, and WebKit clips both ways whatever the other axis says, so the
+ * clip box reaches past the line by padding, and an equal negative margin keeps the line where it was.
  */
 const LINE_STYLE = {
   display: "block",

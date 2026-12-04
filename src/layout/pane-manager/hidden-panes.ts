@@ -80,9 +80,8 @@ function commonPathPrefix(paths: ReadonlyArray<ReadonlyArray<0 | 1>>): Array<0 |
 }
 
 /**
- * Puts a hidden branch back beside the smallest subtree that holds the panes
- * it sat beside, or beside everything when those are gone. Branches put back
- * first sat deeper, so the target grows over them to keep the old nesting.
+ * Puts a hidden branch back beside the smallest subtree that holds the panes it sat beside, or beside
+ * everything when those are gone.
  */
 function reattachBranch(
   root: DockLayoutNode | null,
@@ -160,14 +159,8 @@ function restoreHiddenEntries<T extends { instanceId: string }>(
 }
 
 /**
- * Panes whose plugin is off, or whose pane type nothing registered, stay in
- * the saved layout while the shell leaves them off screen. The shell edits
- * the layout it shows, so before an edit is saved this puts every hidden pane
- * back from `saved`: its instance and state, its floating or popped-out frame,
- * and its docked branch beside the panes it sat next to. A hidden pane the
- * edit itself kept is left as the edit has it.
- *
- * With nothing edited, `restoreHiddenPanes(saved, shown)` is `saved` again.
+ * Panes whose plugin is off, or whose pane type nothing registered, stay in the saved layout while the
+ * shell leaves them off screen.
  */
 export function restoreHiddenPanes(
   saved: LayoutConfig,

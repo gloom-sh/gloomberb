@@ -562,13 +562,7 @@ function kellyShotYears(resolved: ResolvedPaneFunction): number {
   return Number(resolved.options.years ?? findCapabilityOption(resolved.capability, "years")?.defaultValue ?? 5);
 }
 
-/**
- * The daily closes KELLY's History tab asks for (`calendarMonthReturnsRequest`), from
- * the month-end before its window. Captured history answers every request, so
- * the trailing five years stood in for that window and gave 59 returns where
- * the KELLY report reads 60. Null when the source answers no dated history:
- * the trailing range is captured instead, as the pane falls back to it.
- */
+/** The daily closes KELLY's History tab asks for (`calendarMonthReturnsRequest`), from the month-end before its window. */
 async function loadKellyShotHistory(
   context: MarketContext, instrument: InstrumentRef, exchange: string, years: number,
 ): Promise<PricePoint[] | null> {
@@ -594,9 +588,8 @@ function withSavedName(ticker: TickerRecord, saved: TickerRecord | null): Ticker
 }
 
 /**
- * The page only knows the tickers the payload carries, so a collection pane
- * captured with just the argument symbol showed an empty portfolio. Portfolio
- * and watchlist members ride along for the panes that display them.
+ * The page only knows the tickers the payload carries, so a collection pane captured with just the
+ * argument symbol showed an empty portfolio.
  */
 async function collectShotSymbolsWithCollections(
   resolved: ResolvedPaneFunction,

@@ -18,11 +18,7 @@ export interface ListPreview<T> {
   first: T[];
 }
 
-/**
- * A long list as its length and first few items. The log keeps each entry's
- * data for its 5,000 entries, so one that names every row of a 300-row list
- * holds those names for as long as the entry lives.
- */
+/** A long list as its length and first few items. */
 export function previewList<T, R = T>(
   items: readonly T[],
   map: (item: T) => R = (item) => item as unknown as R,

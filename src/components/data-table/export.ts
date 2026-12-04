@@ -24,9 +24,8 @@ function cellValueUnit(cell: DataTableCell | undefined): string | undefined {
 }
 
 /**
- * A right-aligned column whose cells all read as numbers in one unit exports
- * bare numbers and moves the unit into the header. Anything else exports what
- * the cell shows. A cell's own `value` wins over both.
+ * A right-aligned column whose cells all read as numbers in one unit exports bare numbers and moves
+ * the unit into the header.
  */
 function exportColumn(column: DataTableColumn, cells: readonly DataTableCell[]): { label: string; values: unknown[] } {
   // Values in a unit their text leaves out (a market cap in the base currency) name it in the header, when they share one.
@@ -59,12 +58,8 @@ function orderMetadata(rows: readonly (readonly unknown[])[]): readonly (readonl
 }
 
 /**
- * The unit each row's figures are in, where a column's figures are in units that differ by row (a statement's money,
- * per-share and percent lines): the one the row's figures in those columns share, empty where they do not share one.
- * Where each of those columns is in a currency of its own (a statement with a currency per column), the column's
- * header names it (`columns`, by column index) and the row's unit is the rest (`bn`, `per share`) (rowAndColumnUnits).
- * Null where every column's figures share one unit, which its header names. `--csv` of a rendered table writes the
- * same `currency_or_unit` (domRowUnits).
+ * The unit each row's figures are in, where a column's figures are in units that differ by row (a
+ * statement's money, per-share and percent lines): the one the row's figures in those columns share, empty where they do not share one.
  */
 function rowValueUnits(
   cells: readonly (readonly DataTableCell[])[],

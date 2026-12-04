@@ -63,21 +63,15 @@ interface FundamentalsMetric {
 
 type MetricFigure = Omit<FundamentalsMetric, "label">;
 
-/**
- * An amount in the currency the source reported it in. One it named none for
- * is bare, with no unit, and a note under the block says so
- * (unsourcedCurrencyNote). `codes`: per share too (6.54 USD).
- */
+/** An amount in the currency the source reported it in. */
 function reportedMoney(value: number | undefined, currency: string | undefined, perShare = false, codes = false): MetricFigure {
   const unit = currency?.trim();
   return { text: formatReportedMoney(value, currency, perShare, codes), value, ...(unit ? { unit } : {}) };
 }
 
 /**
- * What a US stock or fund line's day range from Gloom Cloud counts: its
- * regular session's prints on every US venue that set a price, odd lots
- * excluded, as GIP's bars and TAS's session range count them. Null for a
- * future, a coin, a listing abroad or another source's quote.
+ * What a US stock or fund line's day range from Gloom Cloud counts: its regular session's prints on
+ * every US venue that set a price, odd lots excluded, as GIP's bars and TAS's session range count them.
  */
 export function consolidatedRangeBasis(quote: Quote): string | null {
   const venue = quote.listingExchangeName || quote.exchangeName || "";
@@ -261,9 +255,8 @@ function dividendYieldLabel(basis: string | undefined, bond: FundBondFacts | nul
 const BOND_METRIC_LABELS = { secYield: "30-Day SEC Yield", yieldToWorst: "Yield to Worst" } as const;
 
 /**
- * A bond fund's 30-day SEC yield, yield to worst and duration as its sponsor
- * publishes them, each dated: `4.04% (as of 2026-10-15)`, then the DV01 per
- * share its duration gives at the regular session price.
+ * A bond fund's 30-day SEC yield, yield to worst and duration as its sponsor publishes them, each
+ * dated: `4.04% (as of 2026-10-15)`, then the DV01 per share its duration gives at the regular session price.
  */
 function bondFundMetrics(bond: FundBondFacts | null, price: number | null): FundamentalsMetric[] {
   if (!bond) return [];

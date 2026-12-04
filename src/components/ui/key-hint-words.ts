@@ -1,13 +1,7 @@
 import { formatShortcutForHost, keyNotationFor } from "../../app/keybindings/labels";
 import { displayWidth } from "../../utils/format";
 
-/**
- * What a key hint says, read three ways from one definition. A footer hint
- * writes what the terminal shows after its key: `{ key: "s", label: "eries" }`
- * is `[s]eries`. The desktop and the web show the key in a keycap before the
- * whole word (`s` series), never inside it, and the pane menu names it
- * ("Series"). This file turns the terminal's label into those words.
- */
+/** What a key hint says, read three ways from one definition. */
 export interface KeyHintSource {
   key: string;
   /** What the terminal writes after `[key]`. */
@@ -28,23 +22,7 @@ function sameName(a: string, b: string): boolean {
   return a.startsWith(b) || b.startsWith(a);
 }
 
-/**
- * The hint's words, without the key: `[s]eries` is "series", `[x] remove`
- * "remove", `[Esc]tabs` "tabs", `[t]BO` "TBO".
- *
- * - A label that starts with a space, and any key that is not a single letter
- *   (`Enter`, `Esc`, `Ctrl+S`, `/`, `0`), is followed by words of its own.
- * - A letter key starts its word, and the label is the rest of it (`[a]dd`),
- *   unless the hint's `title` or `id` names the label alone: `{ key: "m",
- *   label: "re-arm", title: "Re-arm" }` and `{ id: "stop", key: "x", label:
- *   "stop" }` are words of their own, and so is a label that undoes what the
- *   id names (`{ id: "mute", key: "m", label: "unmute" }`). A title with the
- *   key and the label inside one of its words puts the key inside that word:
- *   `{ key: "x", label: "port all", title: "Export All" }` is "export all".
- * - With neither, a label that starts with the key's own letter (`[u]upgrade`)
- *   or with a capital (`[d]Broker`) is a word of its own, as the pane menu has
- *   always read it; an all-capital label is the rest of a code (`[t]BO`).
- */
+/** The hint's words, without the key: `[s]eries` is "series", `[x] remove` "remove", `[Esc]tabs` "tabs", `[t]BO` "TBO". */
 export function keyHintWords(hint: KeyHintSource): string {
   const { key, label } = hint;
   const words = label.trim();

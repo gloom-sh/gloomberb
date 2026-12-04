@@ -34,11 +34,7 @@ export function GpuModelQuery({ models, model, setModel, width, allowAll = true 
     options: [...(allowAll ? [{ value: "", label: "All GPUs" }] : []), ...models.map((value) => ({ value, label: value }))], onChange: setModel }]} />;
 }
 
-/**
- * Variant chips, the same in every GPU table: form factor and memory in two
- * aligned slots. The terminal prints them as quiet text, where a block of
- * colour on every row would outweigh the price.
- */
+/** Variant chips, the same in every GPU table: form factor and memory in two aligned slots. */
 export function GpuVariantChips({ row, width, selected = false }: { row: Pick<GpuBoardRow, "formFactor" | "memoryGb">; width: number; selected?: boolean }) {
   const colors = useThemeColors();
   const desktop = useUiCapabilities().nativePaneChrome === true;

@@ -3,12 +3,7 @@ import { parseTypedNumber, readConvertedAmount } from "../utils/decimal-comma";
 import { currenciesNamed } from "../utils/currency-names";
 import { currencyPairSpelling, fxFigureText, fxRateDigits, quotedFxPair } from "../utils/currency-pair";
 
-/**
- * What `gloom fx` is asked for. A bare code is one unit of it in the base
- * currency (`NGN`: USD per 1 NGN). A pair is market convention, BASE/QUOTE:
- * `USD/NGN` is how many NGN one USD buys, and `ZAR/NGN` a cross of two codes
- * with neither in USD.
- */
+/** What `gloom fx` is asked for. */
 export interface FxRequest {
   /** The currency one unit of which is priced: NGN in `NGN`, USD in `USD/NGN`. */
   currency: string;
@@ -17,9 +12,8 @@ export interface FxRequest {
   /** Each currency typed as its name (`yen`) and the code it was read as, said beside the answer. */
   readAs?: string[];
   /**
-   * A side typed as a minor unit (ZAc, GBp, GBX, ILA): `currency` and
-   * `baseCurrency` are then its major currency, whose rate is read, and the
-   * unit is converted at its fixed fraction of it (100 ZAc is R1.00).
+   * A side typed as a minor unit (ZAc, GBp, GBX, ILA): `currency` and `baseCurrency` are then its major
+   * currency, whose rate is read, and the unit is converted at its fixed fraction of it (100 ZAc is R1.00).
    */
   units?: { currency?: FxSubUnit; baseCurrency?: FxSubUnit };
 }
@@ -33,10 +27,8 @@ interface FxSubUnit {
 const CURRENCY_CODE = /^[A-Z]{3}$/;
 
 /**
- * The minor units quotes are priced in, by the code as typed: pence (GBp,
- * GBX), South African cents (ZAc) and agorot (ILA). GBp is read in its own
- * case, as GBP and gbp are pounds; the others are no ISO code, so any case is
- * the unit, never upper-cased into a currency of their own.
+ * The minor units quotes are priced in, by the code as typed: pence (GBp, GBX), South African cents
+ * (ZAc) and agorot (ILA).
  */
 export function fxSubUnit(typed: string): (FxSubUnit & { currency: string }) | null {
   const text = typed.trim();
@@ -63,10 +55,8 @@ function isKnownCurrency(code: string): boolean {
 }
 
 /**
- * A currency typed as its name: the code a name that is one currency's reads
- * as, or the sentence listing the currencies a name several share (`peso`),
- * with `retry` the argument that asks for the first of them. Null for text
- * that names none.
+ * A currency typed as its name: the code a name that is one currency's reads as, or the sentence
+ * listing the currencies a name several share (`peso`), with `retry` the argument that asks for the first of them.
  */
 function readCurrencyName(typed: string, retry: (code: string) => string): { code: string } | { error: string } | null {
   const named = currenciesNamed(typed);
@@ -326,15 +316,7 @@ export function describeFxLegs(legs: readonly FxQuotedFigure[]): string {
   return `via USD: ${legs.map(({ pair, figure }) => `${pair} ${fxFigureText(figure, pair.slice(4))}`).join(", ")}`;
 }
 
-/**
- * Both directions on one line: `1 NGN = 0.000752791 USD  (USD/NGN 1328.39)`.
- * The side that is the pair as markets quote it is that quote's figure as
- * sent, with at least the pair's decimals (EUR/USD 1.12650, USD/JPY
- * 157.848, IDR/JPY 0.0096120): the rate a conversion multiplies or divides
- * by, never a rounded one. The other side is its inverse to six significant
- * digits. A cross (no `quoted` figure of its own) shows the pair's decimals,
- * and the dollar pairs it is read from are named beside it (`describeFxLegs`).
- */
+/** Both directions on one line: `1 NGN = 0.000752791 USD (USD/NGN 1328.39)`. */
 export function describeFxRate(request: FxRequest, rate: number, quoted?: FxQuotedFigure): string {
   const head = `1 ${request.currency} =`, pair = `${request.baseCurrency}/${request.currency}`;
   if (request.currency === request.baseCurrency || !isUsableRate(rate)) {

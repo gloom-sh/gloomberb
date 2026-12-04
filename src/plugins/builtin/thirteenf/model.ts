@@ -73,11 +73,7 @@ export const DEFAULT_FILING_POSITION_SORT: FundSortPreference<FilingPositionColu
 const TICKER_LIKE_RE = /^[A-Z][A-Z0-9.-]{0,5}$/;
 const CIK_RE = /^\d{6,10}$/;
 
-/**
- * A word shaped like a ticker in any case (aapl, BRK.B, brk-b), for a report
- * that tries it as a ticker before a fund name. The pane's live search keeps
- * lowercase words for fund names (`inferBrowserTabFromQuery`).
- */
+/** A word shaped like a ticker in any case (aapl, BRK.B, brk-b), for a report that tries it as a ticker before a fund name. */
 export function isTickerShapedQuery(query: string): boolean {
   const trimmed = query.trim();
   return !CIK_RE.test(trimmed) && !/^(latest|recent)$/i.test(trimmed)

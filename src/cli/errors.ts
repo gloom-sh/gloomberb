@@ -23,9 +23,8 @@ const SOURCE_UNAVAILABLE_CODE = "source_unavailable";
 
 
 /**
- * An answer of the data service that a source it reads failed and nothing it
- * kept could stand in (the 13F source down): the service was reached, and
- * asked again later it may answer.
+ * An answer of the data service that a source it reads failed and nothing it kept could stand in (the
+ * 13F source down): the service was reached, and asked again later it may answer.
  */
 export function isSourceUnavailableAnswer(error: unknown): error is ApiRequestError {
   return error instanceof ApiRequestError && error.code === SOURCE_UNAVAILABLE_CODE;
@@ -62,9 +61,8 @@ export function fail(message: string, details?: unknown, code?: string): never {
 }
 
 /**
- * Fails with its own code and the fields `--json` reads beside the message:
- * `{ ok: false, error: { code, message, ...fields } }`. Text prints the
- * message alone, and the exit status is any failure's.
+ * Fails with its own code and the fields `--json` reads beside the message: `{ ok: false, error: {
+ * code, message, ...fields } }`.
  */
 export function failWithFields(message: string, code: string, fields: Record<string, unknown>): never {
   throw new CliFailure(message, undefined, code, undefined, fields);
@@ -82,9 +80,8 @@ export function failRetryable(message: string, code: string): never {
 }
 
 /**
- * What a command says when its requests never reached the data service:
- * `message` names what it could not get (by default only that), and the
- * details what to check. `--json` marks it retryable.
+ * What a command says when its requests never reached the data service: `message` names what it could
+ * not get (by default only that), and the details what to check.
  */
 export function unreachableError(message = DATA_SERVICE_UNREACHABLE_MESSAGE): CliErrorObject {
   return { code: SERVICE_UNREACHABLE_CODE, message, details: unreachableHint(), retryable: true };

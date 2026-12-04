@@ -289,10 +289,8 @@ export class ChatController {
   }
 
   /**
-   * Mark all read in the Unread list: each unread channel is read through its
-   * newest message the way opening it in Chat reads it, and a channel with
-   * nothing on this device yet once its latest messages load. A failed load
-   * leaves that channel unread.
+   * Mark all read in the Unread list: each unread channel is read through its newest message the way
+   * opening it in Chat reads it, and a channel with nothing on this device yet once its latest messages load.
    */
   markAllChannelsRead(): void {
     let changed = false;
@@ -368,10 +366,8 @@ export class ChatController {
   }
 
   /**
-   * Keeps who sent each channel's unread messages (`unreadPeople` in the
-   * snapshot) current until the returned stop is called, reading what the
-   * device does not hold. Nothing is read, and the snapshot leaves it empty,
-   * unless something tracks it: the app badge and the status bar widget.
+   * Keeps who sent each channel's unread messages (`unreadPeople` in the snapshot) current until the
+   * returned stop is called, reading what the device does not hold.
    */
   trackUnreadPeople(): () => void {
     return this.unreadPeople.track();
@@ -392,9 +388,8 @@ export class ChatController {
   }
 
   /**
-   * Every conversation the Chat sidebar lists, with its unread count and last
-   * activity, from what this device already holds; no request. Null until a
-   * verified account is signed in.
+   * Every conversation the Chat sidebar lists, with its unread count and last activity, from what this
+   * device already holds; no request.
    */
   listConversations(): ChatConversationList | null {
     const user = this.session.user;
@@ -455,12 +450,7 @@ export class ChatController {
   }
 
   /** Single-flight: every open chat pane calls this on mount. */
-  /**
-   * Reads the signed-in user again. `reuseCheckWithinMs` accepts a session
-   * check the app made that recently instead: the web app checks its session
-   * before the first paint, and the status bar opening right after has
-   * nothing new to learn from a second request.
-   */
+  /** Reads the signed-in user again. */
   async refreshSession(options: { reuseCheckWithinMs?: number } = {}): Promise<void> {
     if (this.sessionRefreshPromise) return this.sessionRefreshPromise;
     this.realtime.stopSessionRetry();
@@ -521,11 +511,7 @@ export class ChatController {
     return this.messageLoading.refreshChannelMessages(channelId);
   }
 
-  /**
-   * Fetches the latest page again in full after an image failed to load.
-   * Private images come with links signed for an hour or two, and a fresh
-   * copy of the message carries a fresh link. At most once a minute a channel.
-   */
+  /** Fetches the latest page again in full after an image failed to load. */
   refreshChannelImageLinks(channelId: string): void {
     const normalizedChannelId = normalizeChannelId(channelId);
     const now = Date.now();
@@ -606,12 +592,8 @@ export class ChatController {
   }
 
   /**
-   * Installs a session obtained outside the cookie-capturing transport (device
-   * sign-in hands over a raw token in the response body) the same way boot
-   * restoration does, then persists it through the normal session persistence
-   * so a restart stays signed in even if a follow-up refresh cannot reach the
-   * server. Callers should still refreshSession() afterwards to validate and
-   * pick up the full profile.
+   * Installs a session obtained outside the cookie-capturing transport (device sign-in hands over a raw
+   * token in the response body) the same way boot restoration does, then persists it through the normal session persistence so a restart stays signed in even if a follow-up refresh cannot reach the server.
    */
   adoptSession(sessionToken: string, user: PersistedAuthUser): void {
     this.invalidateSessionRefresh();

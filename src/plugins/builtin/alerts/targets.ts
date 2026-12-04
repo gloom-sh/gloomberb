@@ -37,13 +37,8 @@ const pane = (templateId: string, options?: PaneTemplateCreateOptions): AlertTar
   ({ kind: "pane", templateId, ...(options ? { options } : {}) });
 
 /**
- * The one map from what an alert follows to what it opens, for every rule kind and every delivered alert:
- * a perpetual opens PERP on its market; a dated event the pane its date comes from (ERN, CPI, WIRP, ECO); catalyst,
- * Congress and 13F rules their calendar or list, on the company or fund they name; an IV level the symbol's
- * OVDV, whose fits it reads; a hiring move HIRE on the company; an IPO the IPO calendar searched for its
- * company or keyword; any other rule on a security
- * that listing's DES. A rule on no security opens the pane it watches (SRCH for a news keyword, FLOW for flow
- * on the user's lists, FIRST for breaking news). Null when there is nothing to open.
+ * The one map from what an alert follows to what it opens, for every rule kind and every delivered
+ * alert: a perpetual opens PERP on its market; a dated event the pane its date comes from (ERN, CPI, WIRP, ECO); catalyst, Congress and 13F rules their calendar or list, on the company or fund they name; an IV level the symbol's OVDV, whose fits it reads; a hiring move HIRE on the company; an IPO the IPO calendar searched for its company or keyword; any other rule on a security that listing's DES.
  */
 export function alertTarget(subject: AlertSubject): AlertTarget | null {
   const { kind, symbol } = subject;

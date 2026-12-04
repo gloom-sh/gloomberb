@@ -41,10 +41,7 @@ export interface RegistryPlugin {
   tier: PluginTier;
   bundled: boolean;
   featured?: boolean;
-  /**
-   * A sponsor's plugin, flagged by the feed from gloom.sh's sponsor list (never
-   * by the plugin itself). It is listed after the featured built-in.
-   */
+  /** A sponsor's plugin, flagged by the feed from gloom.sh's sponsor list (never by the plugin itself). */
   sponsored?: boolean;
   stars: number;
   updatedAt?: string;
@@ -91,12 +88,7 @@ export interface InstalledPlugin {
   needsRestart?: boolean;
 }
 
-/**
- * In list order. `featured` is Gloom Cloud, then `sponsored` the plugins of
- * Gloom's sponsors, then what can be added. Built-ins follow: `research` holds
- * the ones starter packs switch, so a pack's reach is exactly that section,
- * and `builtin` the rest.
- */
+/** In list order. */
 export type MarketplaceSection = "featured" | "sponsored" | "installed" | "available" | "research" | "builtin";
 
 export interface MarketplaceEntry {
@@ -126,10 +118,7 @@ export interface MarketplaceEntry {
   /** The registry's tag, when the plugin is installable. */
   availableVersion?: string;
   availableCommit?: string;
-  /**
-   * Where the checkout's own remote is, for a plugin the registry does not
-   * pin. Filled in by a check the pane runs; absent until it answers.
-   */
+  /** Where the checkout's own remote is, for a plugin the registry does not pin. */
   remoteCommit?: string;
   minGloomberb?: string;
   contributes?: RegistryPlugin["contributes"];
@@ -143,11 +132,7 @@ export interface MarketplaceEntry {
   errorCount: number;
   lastError?: string;
   needsRestart: boolean;
-  /**
-   * The plugin cannot run on the current renderer — IBKR Gateway in a browser,
-   * for example. Distinct from "not installed": the user may have it installed
-   * and working elsewhere.
-   */
+  /** The plugin cannot run on the current renderer — IBKR Gateway in a browser, for example. */
   unsupportedHere: boolean;
   section: MarketplaceSection;
 }
@@ -175,15 +160,7 @@ function isFeatured(id: string, bundled: boolean, feedFeatured: boolean | undefi
   return feedFeatured === true || (bundled && BUILTIN_EDITORIAL[id]?.featured === true);
 }
 
-/**
- * Merges the remote catalog with what is actually loaded.
- *
- * Three sources disagree in normal operation and all three matter: the registry
- * knows about plugins the user has not installed, the app knows about plugins
- * the registry has never heard of (installed straight from a git URL), and a
- * plugin can be installed but inert because this renderer cannot run it. The
- * merge keeps all three visible rather than showing whichever list is handy.
- */
+/** Merges the remote catalog with what is actually loaded. */
 /** The folder `gloom install owner/repo` creates, which is the repository name. */
 function repoDirectory(repo: string | undefined): string | null {
   const name = repo?.split("/")[1]?.replace(/\.git$/, "");
@@ -191,9 +168,8 @@ function repoDirectory(repo: string | undefined): string | null {
 }
 
 /**
- * Built-ins write their copy as sentences and registry plugins as labels, so a
- * row's short line is read without its closing period, whoever wrote it, and
- * the detail's paragraph always has one. An ellipsis stays as written.
+ * Built-ins write their copy as sentences and registry plugins as labels, so a row's short line is
+ * read without its closing period, whoever wrote it, and the detail's paragraph always has one.
  */
 function rowLine(text: string | undefined): string {
   return (text ?? "").trim().replace(/(?<!\.)\.$/, "");

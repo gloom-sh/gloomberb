@@ -5,9 +5,7 @@ export { StaticChartSurface } from "./chart/static";
 export { CurveSurface, curveGhostColors, curveSlope, curveStrip, curveSurfaceMinRows, historyStatistics } from "./chart/curve";
 export type { CurveSurfaceProps, CurveSlopeReadout, CurvePoint, CurveSeries, CurveSeriesRole, CurveXScale, HistoryObservation, HistoryStatistics } from "./chart/curve";
 export type { StaticChartOverlay, StaticChartXMarker } from "./chart/static/chart-surface";
-// The time-series chart: one or more panels of resolved series with axes,
-// a cursor, and range selection. Ticker overview, polls, econ statistics,
-// and prediction markets all draw with it.
+// The time-series chart: one or more panels of resolved series with axes, a cursor, and range selection.
 export { CompositeChart, pricePointsToResolvedSeries } from "./chart/composite";
 // Figures, then a chart, then a table: the header zone, its size rule at every
 // pane size, and the selection the chart and the table share.
@@ -51,16 +49,12 @@ export { SpeedometerGauge } from "./speedometer-gauge";
 export type { SpeedometerSegment } from "./speedometer-gauge";
 export { TickerListTableView, useTickerRowPaneMenu } from "./ticker/list-table-view";
 export type { TickerListVisibleRange } from "./ticker/list-table-view";
-// What `TickerListTableView` puts in each configured column, and the value it
-// sorts on. A pane that shows the user's own column set has to read them the
-// same way or its rows disagree with the portfolio's.
+// What `TickerListTableView` puts in each configured column, and the value it sorts on.
 export { getColumnValue, getSortValue } from "../portfolio/column-values";
 export type { ColumnContext } from "../portfolio/column-values";
 export { TickerBadgeList } from "./ticker/badge/list";
 export { TickerBadgeText } from "./ticker/badge/text";
-// One `useInlineTickers` catalog entry in running text. With `badgeQuotes`
-// the badge follows its own symbol's quote, so a tick re-renders the chip
-// rather than the document around it.
+// One `useInlineTickers` catalog entry in running text.
 export { InlineTickerBadge } from "./ticker/badge";
 export type { InlineTickerBadgeProps } from "./ticker/badge";
 export { InputSearchBar, useSearchFocusUp, useSearchUpRootKeyDown } from "./input-search-bar";
@@ -151,9 +145,7 @@ export { useExternalLinkFooter } from "./use-external-link-footer";
 // Markdown as the app renders it, for panes that show text written by someone
 // else: a model's answer, a release note, a fetched article.
 export { MarkdownText } from "./markdown-text";
-// The shared UI kit. Listed by name rather than re-exported with `*` because
-// this file is the public `gloomberb/components` surface: a kit component
-// reaches plugins only once it is added here.
+// The shared UI kit.
 export {
   ActionRow, Badge, BulletList, Button, ButtonActionScope, Card, Checkbox, ChoiceDialog, choiceDialog, ColumnGrid, ColumnGridPair, ConfirmDialog, confirmDialog,
   COUNTRY_FLAG_CELLS, CountryFlag, CountryFlagLead, DataTable, dayCell,

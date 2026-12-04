@@ -4,10 +4,8 @@ import type { TickerChanges } from "../types/ticker-changes";
 import { createTestDataProvider, createTestFinancials, createTestQuote } from "./data-provider";
 
 /*
- * Symbols whose company moved, as Gloom Cloud answers them, beside ones that
- * did not: HFC's company became DINO, RDS-A's (and RDS-B's) became SHEL. A new
- * company holds META (the fund that was META moved to METV, Meta Platforms
- * renamed into it), and AAPL has no change at all.
+ * Symbols whose company moved, as Gloom Cloud answers them, beside ones that did not: HFC's company
+ * became DINO, RDS-A's (and RDS-B's) became SHEL.
  */
 const HFC_HOP = { from: "HFC", to: "DINO", date: "2022-03-15" };
 const RDS_HOP = { from: "RDS.A", to: "SHEL", date: "2022-01-31" };
@@ -37,9 +35,8 @@ const MOVED_SYMBOL_QUOTES: Record<string, Quote> = {
 const CLOSES: Record<string, number> = { HFC: 0.26, "RDS-A": 103.58, META: 736.72, AAPL: 342 };
 
 /**
- * A source that serves quotes, bars, financials and news for HFC, RDS-A,
- * META and AAPL whatever became of them, and their ticker changes from
- * `changes` (Gloom Cloud's answers by default). `overrides` replace any method.
+ * A source that serves quotes, bars, financials and news for HFC, RDS-A, META and AAPL whatever became
+ * of them, and their ticker changes from `changes` (Gloom Cloud's answers by default).
  */
 export function createMovedSymbolsProvider(
   changes: DataProvider["getTickerChanges"] = async (symbol) => MOVED_SYMBOL_CHANGES[symbol] ?? null,

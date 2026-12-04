@@ -23,13 +23,7 @@ const ROUTE_PRECEDENCE: Record<NonNullable<QuoteSubscriptionPriorityTarget["rout
   broker: 2,
 };
 
-/**
- * Merges every pane's request for one instrument. Priority fields come from
- * the most important request, but the route does not: a broker request wins
- * whenever any pane makes it, and the router decides whether that broker can
- * stream. A cursor or focus change therefore never moves an instrument
- * between sources.
- */
+/** Merges every pane's request for one instrument. */
 export function mergeQuoteSubscriptionTargets<T extends QuoteSubscriptionPriorityTarget>(
   targets: Iterable<T>,
 ): T | null {

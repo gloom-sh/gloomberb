@@ -5,11 +5,7 @@ import { staticSeries } from "../../../components/chart/static/series";
 import type { ResolvedSeries } from "../../../time-series/types";
 import { cpiYearGapNote } from "../shared/cpi-year-gap";
 
-/**
- * The rows Gloom Cloud serves, by the ids its board uses, so `CPI shelter`
- * can open on one before the board has loaded. Aliases are the names a trader
- * types for them.
- */
+/** The rows Gloom Cloud serves, by the ids its board uses, so `CPI shelter` can open on one before the board has loaded. */
 export const CPI_ROW_OPTIONS: ReadonlyArray<{ value: string; label: string; aliases?: readonly string[] }> = [
   { value: "all-items", label: "All items", aliases: ["headline"] },
   { value: "core", label: "Core", aliases: ["ex food and energy"] },
@@ -80,11 +76,7 @@ export function cpiRows(payload: CpiBoardPayload, sort: CpiSort = CPI_TABLE_ORDE
   return [...pinned, ...sorted];
 }
 
-/**
- * The row's name, indented under its group while the table is in the
- * release's order. The indent is no-break spaces: table cells do not wrap, and
- * on the desktop that also folds ordinary leading spaces away.
- */
+/** The row's name, indented under its group while the table is in the release's order. */
 export function cpiRowLabel(row: CpiRow, hierarchy: boolean): string {
   return hierarchy ? `${"\u00a0\u00a0".repeat(row.depth)}${row.label}` : row.label;
 }

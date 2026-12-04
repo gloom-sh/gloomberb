@@ -81,9 +81,7 @@ export {
   truncateToDisplayWidth,
 } from "../utils/format";
 
-// Broker and instrument helpers. IBKR needs all of these, and any broker plugin
-// will: instance lookup, currency minor units, venue normalization, and stable
-// hashing for cache keys.
+// Broker and instrument helpers.
 export {
   buildBrokerPortfolioId,
   createBrokerInstanceId,
@@ -147,20 +145,12 @@ export { zonedDateKey, zonedDateTimeParts, zonedDayStart, zonedWallClockToUtcMs 
 // A list pane with a search field hands the arrow keys between the two.
 export { isPlainArrowDown, isPlainArrowUp, stopSearchFocusNavigation } from "../utils/search-focus-navigation";
 
-// Timing for the work a pane does on the main thread: parsing a large payload,
-// rebuilding rows, re-sorting a table. Slow samples are logged by the host's
-// perf logger, so a plugin's hot paths show up in the same trace as the app's
-// instead of being invisible.
+// Timing for the work a pane does on the main thread: parsing a large payload, rebuilding rows, re-sorting a table.
 export { measurePerf, measurePerfAsync } from "../utils/perf-marks";
 
-// Opening a URL a provider handed back, and bounding a call that may never
-// answer. Both are security or startup rules the host already settled: an
-// auth flow must not launch a `file:` or `javascript:` URL, and optional
-// discovery must not hold up a launch forever.
+// Opening a URL a provider handed back, and bounding a call that may never answer.
 export { safeExternalUrl } from "../utils/external-url";
 export { withDeadline } from "../utils/async-deadline";
 
-// Which renderer this copy of the plugin is running in. A plugin with a native
-// half needs it to tell the terminal, where it owns the panes, from the Bun
-// process behind the desktop view, where it only answers capability calls.
+// Which renderer this copy of the plugin is running in.
 export { getCurrentPluginTarget } from "../plugins/current-target";

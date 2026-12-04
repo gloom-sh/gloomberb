@@ -22,9 +22,7 @@ export function resolveFeedUrl(value: string, base: string): string {
   }
 }
 
-// Read the structure of a syndication document without executing declarations or
-// resolving entities. Descendant source/content metadata must not impersonate
-// an entry's direct children. This is deliberately not a validating XML parser.
+// Read the structure of a syndication document without executing declarations or resolving entities.
 export function parseFeedXml(xml: string, base: string): FeedElement | null {
   const tokens = /<!DOCTYPE(?:[^<>"'\[]|"[^"]*"|'[^']*')*>|<!--[\s\S]*?-->|<!\[CDATA\[[\s\S]*?\]\]>|<\?[\s\S]*?\?>|<\/?[A-Za-z_][\w.:-]*(?:[^<>"']|"[^"]*"|'[^']*')*>|[^<]+/g;
   const stack: FeedElement[] = [];

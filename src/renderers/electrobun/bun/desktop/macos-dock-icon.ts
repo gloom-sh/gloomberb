@@ -22,10 +22,7 @@ function createImage(objc: Objc, svg: string): ObjcId | null {
   return image;
 }
 
-/**
- * Repaints the Dock icon in the active theme's accent. The bundle icon stays
- * the official mint one, so the Dock shows it again whenever Gloomberb quits.
- */
+/** Repaints the Dock icon in the active theme's accent. */
 export function applyMacosDockIcon(themeId: string): void {
   if (themeId === appliedThemeId) return;
   const objc = objcOrNull();

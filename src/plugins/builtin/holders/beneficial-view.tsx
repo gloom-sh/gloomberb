@@ -66,10 +66,8 @@ function beneficialLegend(rows: readonly BeneficialOwnerRow[]): string | null {
 }
 
 /**
- * The 13D/G tab: who disclosed more than 5% of the class, the stake each
- * filer's latest report gives and how it moved, one row per filer, joined to
- * the Table tab's 13F holders for the quarter's action. A latest report is
- * the latest disclosure, not today's position.
+ * The 13D/G tab: who disclosed more than 5% of the class, the stake each filer's latest report gives
+ * and how it moved, one row per filer, joined to the Table tab's 13F holders for the quarter's action.
  */
 export function BeneficialOwnersView({
   focused,

@@ -55,10 +55,8 @@ export function PageStackView({
 }
 
 /**
- * The item's title on the one row Back sits in: a title longer than the room
- * the row leaves ends in an ellipsis, it never wraps. The room is only known
- * once the row is laid out, so until then the whole title is drawn, clipped
- * by its box.
+ * The item's title on the one row Back sits in: a title longer than the room the row leaves ends in an
+ * ellipsis, it never wraps.
  */
 function TerminalStackTitle({ title }: { title: string }) {
   const boxRef = useRef<BoxRenderable>(null);

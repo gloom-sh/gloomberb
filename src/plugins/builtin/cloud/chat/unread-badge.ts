@@ -8,9 +8,8 @@ type UnreadSnapshot = Pick<ChatControllerSnapshot, "channelStates" | "hasSavedSe
 type BadgeSnapshot = UnreadSnapshot & Pick<ChatControllerSnapshot, "channels" | "unreadPeople">;
 
 /**
- * What the Unread list holds as unread, and what the status bar counts: the
- * unread messages of every channel and the missed notices not yet read. Zero
- * signed out, where the status bar shows no count either.
+ * What the Unread list holds as unread, and what the status bar counts: the unread messages of every
+ * channel and the missed notices not yet read.
  */
 export function unreadTotal(snapshot: UnreadSnapshot, notices: readonly NotificationLogEntry[]): number {
   if (!snapshot.user && !snapshot.hasSavedSession) return 0;
@@ -46,11 +45,8 @@ export interface UnreadForYou {
 const NOBODY: UnreadForYou = { latest: null, people: 0, messages: 0 };
 
 /**
- * Everyone who sent you an unread DM or group message, and everyone whose
- * unread message in any other channel mentions or replies to you, each once
- * however many messages they sent or where; with the newest of those
- * messages and how many there are. Untagged channel messages are not for
- * you. Nobody signed out.
+ * Everyone who sent you an unread DM or group message, and everyone whose unread message in any other
+ * channel mentions or replies to you, each once however many messages they sent or where; with the newest of those messages and how many there are.
  */
 export function unreadForYou(snapshot: BadgeSnapshot): UnreadForYou {
   if (!snapshot.user && !snapshot.hasSavedSession) return NOBODY;
@@ -71,12 +67,7 @@ export function unreadForYou(snapshot: BadgeSnapshot): UnreadForYou {
   return { latest, people: people.size, messages };
 }
 
-/**
- * What the app badge counts: people, not messages ({@link unreadForYou}),
- * then every missed notice not yet read. Untagged channel messages add
- * nothing. Zero signed out. The status bar names the newest of those people
- * and counts the rest of the unread messages ({@link unreadTotal}).
- */
+/** What the app badge counts: people, not messages ({@link unreadForYou}), then every missed notice not yet read. */
 function unreadBadgeCount(snapshot: BadgeSnapshot, notices: readonly NotificationLogEntry[]): number {
   if (!snapshot.user && !snapshot.hasSavedSession) return 0;
   return unreadForYou(snapshot).people + unreadNotificationLogCount(notices);
@@ -96,12 +87,8 @@ interface UnreadBadgeOptions {
 }
 
 /**
- * Keeps the app badge on {@link unreadBadgeCount}: one `setBadge` per change
- * of the label, none while it stays the same (past 99 it reads `99+` however
- * many more arrive), and a clear when stopped, as when the plugin is turned
- * off. Signing out zeroes the count, which clears it. While it runs the
- * controller reads who the unread messages are from; a host with no badge
- * never starts it, so reads nothing extra. Returns the stop.
+ * Keeps the app badge on {@link unreadBadgeCount}: one `setBadge` per change of the label, none while
+ * it stays the same (past 99 it reads `99+` however many more arrive), and a clear when stopped, as when the plugin is turned off.
  */
 export function watchUnreadBadge({ controller, log, setBadge }: UnreadBadgeOptions): () => void {
   let applied = "";

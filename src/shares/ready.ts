@@ -5,12 +5,7 @@ import { errorMessage } from "../utils/errors";
 
 type Notify = (notification: AppNotificationRequest) => unknown;
 
-/**
- * Whether the account can make a share link or post to chat now. When it
- * cannot, one toast says what is missing: a sign-in, which then calls `retry`
- * so Share or the report carries on, or a verified email. `purpose` finishes
- * "Sign in to ...".
- */
+/** Whether the account can make a share link or post to chat now. */
 export function readyToShare(notify: Notify, retry: () => void, purpose: string): boolean {
   if (!apiClient.isSignedIn()) {
     notify({

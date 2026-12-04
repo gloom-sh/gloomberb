@@ -9,14 +9,7 @@ function finite(value: number | null | undefined): value is number {
   return typeof value === "number" && Number.isFinite(value);
 }
 
-/**
- * The change from `previous` to `current` as a fraction of `previous` (0.25 for +25%).
- *
- * Off a zero or negative base it is not meaningful: a loss of 10 narrowing to a loss of 5,
- * or turning into a profit of 5, is no percentage of the loss, whatever arithmetic gives
- * (+50% and +150% against its size). Undefined where either figure is missing, or the
- * change overflows a number.
- */
+/** The change from `previous` to `current` as a fraction of `previous` (0.25 for +25%). */
 export function growthRate(current: number | null | undefined, previous: number | null | undefined): Rate | undefined {
   if (!finite(current) || !finite(previous)) return undefined;
   if (previous <= 0) return NOT_MEANINGFUL;
@@ -26,9 +19,8 @@ export function growthRate(current: number | null | undefined, previous: number 
 }
 
 /**
- * The change in the size of an outflow, a line kept as a negative number (capex, dividends paid):
- * -10 to -12 is +20%, a fifth more spent. A base that is not an outflow (zero or positive) is not
- * meaningful, as it is for growthRate; nor is a period that took money in.
+ * The change in the size of an outflow, a line kept as a negative number (capex, dividends paid): -10
+ * to -12 is +20%, a fifth more spent.
  */
 export function outflowGrowthRate(current: number | null | undefined, previous: number | null | undefined): Rate | undefined {
   if (!finite(current) || !finite(previous)) return undefined;
@@ -36,11 +28,7 @@ export function outflowGrowthRate(current: number | null | undefined, previous: 
   return growthRate(-current, -previous);
 }
 
-/**
- * `numerator` over `revenue`: a margin, or a cost's share of revenue. Over zero or negative
- * revenue it is not meaningful (a loss over negative revenue would read as a positive margin).
- * Undefined where either figure is missing.
- */
+/** `numerator` over `revenue`: a margin, or a cost's share of revenue. */
 export function revenueMargin(numerator: number | null | undefined, revenue: number | null | undefined): Rate | undefined {
   if (!finite(numerator) || !finite(revenue)) return undefined;
   if (revenue <= 0) return NOT_MEANINGFUL;

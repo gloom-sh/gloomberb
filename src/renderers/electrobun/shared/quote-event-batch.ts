@@ -3,12 +3,8 @@ import { carriesOtherPrices, foldStreamTick, type StreamTickRange } from "../../
 import type { Quote } from "../../../types/financials";
 
 /**
- * Quote streams cross from the backend process to a window as one message per
- * short interval holding the latest tick per instrument, instead of one RPC
- * message per tick. An instrument whose ticks in the interval priced other
- * than its latest one carries their range as `ticks` (`foldStreamTick`), so a
- * window that judges every tick (price alerts) still sees the ones the batch
- * left out. Other events on the same stream keep their order.
+ * Quote streams cross from the backend process to a window as one message per short interval holding
+ * the latest tick per instrument, instead of one RPC message per tick.
  */
 const QUOTE_EVENT_BATCH_KIND = "quote-batch";
 const QUOTE_EVENT_BATCH_INTERVAL_MS = 40;
@@ -60,10 +56,7 @@ export function unpackQuoteEvents(event: unknown): { events: unknown[]; clockOff
   };
 }
 
-/**
- * Collects the quote events of one stream and sends them as a batch per
- * interval, latest tick per instrument. The timer runs only while ticks wait.
- */
+/** Collects the quote events of one stream and sends them as a batch per interval, latest tick per instrument. */
 interface PendingQuoteEvent {
   event: unknown;
   /** The range of the instrument's ticks this interval, once a second one came. */

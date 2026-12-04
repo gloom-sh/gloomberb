@@ -1,12 +1,6 @@
 import type { PluginPersistence } from "../../../../types/plugin";
 
-/**
- * Which remote assistants may control this terminal. Asked once per
- * assistant (a Gloom Cloud key or a signed-in client): "Always allow" and
- * "Deny" are kept with the profile, "Allow for this session" lasts until the
- * app quits. Revoking in Account Management, revoking the key or
- * disconnecting the client in Cloud settings forgets the decision.
- */
+/** Which remote assistants may control this terminal. */
 export type AssistantDecision = "always" | "session" | "deny";
 
 export interface AssistantGrant {

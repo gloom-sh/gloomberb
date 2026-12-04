@@ -12,11 +12,7 @@ export function editDistance(left: string, right: string): number {
   return previous[right.length]!;
 }
 
-/**
- * The edits (insert, delete, replace, swap two neighbours) between two
- * strings, up to two; anything further apart is 2. One slip of the keys is
- * 1, so `RCDF` is one from `RDCF` and `USDNGM` one from `USDNGN`.
- */
+/** The edits (insert, delete, replace, swap two neighbours) between two strings, up to two; anything further apart is 2. */
 export function typoDistance(left: string, right: string): number {
   if (left === right) return 0;
   if (Math.abs(left.length - right.length) > 1) return 2;

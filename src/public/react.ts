@@ -38,9 +38,7 @@ export type PluginRuntimeAccess = HostPluginRuntimeAccess;
 
 export { useInlineTickerOpener, useInlineTickerQuote, useInlineTickerQuoteFact, useInlineTickers } from "../state/hooks/inline-tickers";
 
-// Any feed plugin needs to remember which items have been read, persisted and
-// capped. Substack and the news wire both use this; a third-party feed plugin
-// would otherwise reimplement it or copy it and drift.
+// Any feed plugin needs to remember which items have been read, persisted and capped.
 export {
   DEFAULT_MAX_READ_IDS,
   markPersistedReadId,
@@ -79,9 +77,7 @@ export { useShortcut } from "../react/input";
 export { countEscapeTowardClose, keepEscapeFromClosing } from "../utils/double-escape-close";
 export { usePaneUnsentWork } from "../state/pane-unsent-work";
 
-// The size of the surface the app is drawing into. A pane that pages or
-// virtualizes its own rows needs it, and it has to come from the renderer:
-// terminal cells, desktop pixels, and a browser tab are all different.
+// The size of the surface the app is drawing into.
 export { useViewport } from "../react/input";
 
 // The pane's own instance record, for a pane whose template seeds `params`
@@ -106,17 +102,11 @@ export { useTickerSourceActivate } from "../react/ticker-source";
 // while some other pane streams the same symbols.
 export { useFxRatesMap, useTickerFinancialsMap } from "../market-data/hooks";
 
-// The same reads that also stream the quotes, for a pane that shows a price or
-// something computed from it. Identical symbols share one subscription with
-// every other pane; a covered pane's quotes drop to the off-screen cadence and
-// a hidden app pauses them. Pass `visible: false` for values that are only
-// aggregated (totals, weights) rather than shown per row.
+// The same reads that also stream the quotes, for a pane that shows a price or something computed from it.
 export { useLiveTickerFinancials, useLiveTickerFinancialsMap, useTickerQuoteStream } from "../state/hooks/live-ticker-financials";
 export type { LiveQuoteStreamOptions } from "../state/hooks/live-ticker-financials";
 
 // Loading one thing asynchronously into a pane: data, loading, error, reload.
-// Every data pane needs this, and a plugin that hand-rolls it drifts from the
-// host's cancellation and stale-response handling.
 export { useAsyncResource } from "../react/async-resource";
 
 // Periodic refresh tied to pane visibility, and the "updated 2m ago" label
@@ -126,10 +116,7 @@ export { useAsyncResource } from "../react/async-resource";
 export { AGE_TICK_MS, useAutoRefresh, useUpdatedAgo, useUtcDay } from "../react/auto-refresh";
 export type { AutoRefreshOptions } from "../react/auto-refresh";
 
-// Whether market data should flow: `usePaneVisible()` is true while the app
-// can be seen and the pane is not covered by other windows; `useAppVisible()`
-// is the app half alone. Gate streams, polls and clocks on these, not on pane
-// focus: a user watches quotes in one pane while typing in another.
+// Whether market data should flow: `usePaneVisible()` is true while the app can be seen and the pane is not covered by other windows.
 export { useAppVisible, usePaneVisible } from "../state/app/activity";
 
 // The class behind `useConnectionHealth()`. A value export so a plugin test

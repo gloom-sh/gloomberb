@@ -15,21 +15,12 @@ export interface PortfolioAccountMetrics {
 }
 
 /**
- * When a broker account snapshot was taken, relative to the position marks.
- * - "marks": in the same import as the positions (a statement or a sync).
- *   The snapshot priced every lot at its broker mark, so a lot has since
- *   moved by its quote value minus that mark.
- * - "loaded": later, listed on connect or reloaded live. The snapshot already
- *   holds every move up to then, so a lot moves from the quote value first
- *   seen with the snapshot. The default: it can miss a move but never counts
- *   one twice.
+ * When a broker account snapshot was taken, relative to the position marks. - "marks": in the same
+ * import as the positions (a statement or a sync).
  */
 export type BrokerSnapshotBasis = "marks" | "loaded";
 
-/**
- * Quote values first seen with each loaded snapshot, by lot, in the account's
- * currency. A reload is a new object and starts over.
- */
+/** Quote values first seen with each loaded snapshot, by lot, in the account's currency. */
 const loadedSnapshotBaselines = new WeakMap<BrokerAccount, Map<string, number>>();
 
 interface SnapshotDelta {
@@ -43,16 +34,7 @@ function percentChange(value: number, previousValue: number): number {
   return previousValue !== 0 ? (value / previousValue) * 100 : Number.NaN;
 }
 
-/**
- * Broker account figures are one-shot snapshots. Carry them forward by the
- * move current quotes show since the snapshot, so the header follows the
- * stream while staying anchored to the broker's own numbers.
- *
- * The snapshot is in the account's currency and is converted at the current
- * rate, which already moves every holding with FX. A loaded snapshot's
- * baselines are therefore kept in the account's currency and converted at the
- * same current rate, so only the quotes move the figure, never the FX rate twice.
- */
+/** Broker account figures are one-shot snapshots. */
 function brokerSnapshotDelta(
   totals: PortfolioSummaryTotals,
   account: BrokerAccount,
@@ -156,10 +138,7 @@ export function resolvePortfolioAccountMetrics(
 ): PortfolioAccountMetrics {
   const delta = account ? brokerSnapshotDelta(totals, account, basis, convertAccountValue) : { gross: 0, net: 0 };
 
-  // The broker's day P&L includes trades closed today, lots opened at their
-  // fill and fees, which quotes cannot see. It stays the anchor while it is
-  // from this session, so the figure and its basis never flip. One from an
-  // earlier session only stands in, unmoved, when quotes cannot give today's.
+  // The broker's day P&L includes trades closed today, lots opened at their fill and fees, which quotes cannot see.
   const currentSession = !!account && isCurrentSessionSnapshot(account);
   const brokerDailyPnl = account && isFiniteNumber(account.dailyPnl) && (currentSession || !Number.isFinite(totals.dailyPnl))
     ? convertAccountValue(account.dailyPnl)

@@ -36,14 +36,7 @@ export interface MoveAddRequest {
 
 const MOVE_EXAMPLE = "alerts add GBPUSD=X moves 0.5%, alerts add AZN.L down 3%, or alerts add --watchlist Book up 3%";
 
-/**
- * A move as `alerts add` takes it: the symbols, then `moves`, `up` or `down`
- * and a percent (`moves 0.5%`, `down 3`). A level written with a signed
- * percent is that move (`below -3%` is down 3%, `above +2%` up 2%); one with
- * an unsigned percent (`below 3%`) is refused, as a price level is a price.
- * With `watchlist` the symbols come from the list, so none is typed. Null
- * for any other form; throws a message naming what it takes.
- */
+/** A move as `alerts add` takes it: the symbols, then `moves`, `up` or `down` and a percent (`moves 0.5%`, `down 3`). */
 export function parseMoveAddArgs(args: readonly string[], watchlist: boolean): MoveAddRequest | null {
   if (args.length < 2) return null;
   const word = args.at(-2)!;

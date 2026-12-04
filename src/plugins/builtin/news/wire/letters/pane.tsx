@@ -33,12 +33,7 @@ const LETTERS_FOOTER_ID = "news-industry:letters";
 /** What a report or capture of NI LTR says it lists, in place of NI's "published stories". */
 const LETTERS_REPORT_BASIS = "public letters";
 
-/**
- * The Letters code of Topic News: public fund and investor letters as links.
- * Each row names the date, who wrote it, the title and the kind; Enter or a
- * click opens the publisher's own page. It reads an anonymous route, so it
- * works signed out.
- */
+/** The Letters code of Topic News: public fund and investor letters as links. */
 export function LettersBody({ focused, width, height, codeFilter }: {
   focused: boolean;
   width: number;

@@ -40,9 +40,8 @@ export function detectChatCommandTrigger(draft: string, cursorOffset: number): C
 }
 
 /**
- * The functions whose code starts with the query, the exact one and the
- * shortest first, then those with a word of their name that does, as people
- * are found by their handle or their name.
+ * The functions whose code starts with the query, the exact one and the shortest first, then those
+ * with a word of their name that does, as people are found by their handle or their name.
  */
 export function filterCommandSuggestions(
   functions: ReadonlyMap<string, ChatFunction>,
@@ -66,11 +65,7 @@ export function filterCommandSuggestions(
     .map(({ code, name, arg }) => ({ code, name, takesArg: arg !== "none" }));
 }
 
-/**
- * The code in place of what was typed, with the closing backtick. A function
- * that takes an argument leaves the cursor before it, after a space, for the
- * ticker or topic; any other leaves it after the span and a space.
- */
+/** The code in place of what was typed, with the closing backtick. */
 export function applyCommandSuggestion(
   draft: string,
   trigger: ChatCommandTrigger,

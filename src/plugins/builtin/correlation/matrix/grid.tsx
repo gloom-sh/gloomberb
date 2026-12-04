@@ -23,9 +23,8 @@ export interface CorrelationMatrixLayout {
 }
 
 /**
- * Column widths of a matrix of these symbols in a pane this wide: cells grow
- * with the pane up to MATRIX_CELL_WIDTH and keep room for the longest label
- * (a map series' SUEZ.TANKER), and past the pane's width the matrix scrolls.
+ * Column widths of a matrix of these symbols in a pane this wide: cells grow with the pane up to
+ * MATRIX_CELL_WIDTH and keep room for the longest label (a map series' SUEZ.TANKER), and past the pane's width the matrix scrolls.
  */
 export function correlationMatrixLayout(symbols: readonly string[], width: number): CorrelationMatrixLayout {
   const labels = matrixSymbolLabels(symbols);
@@ -56,14 +55,8 @@ export interface CorrelationMatrixNavigation {
 }
 
 /**
- * The matrix's cursor, hover and keys, the same in every pane that draws it
- * (CORR, and Correlation in portfolio analytics). The arrows and h, j, k and
- * l move the cell, starting from a hovered label's row when there is one;
- * Enter opens the hovered symbol, else the cell's pair, else the row label's
- * symbol. Under a tab strip the matrix sits one level down, as a chart does:
- * the strip keeps Left, Right, h and l until Down, Enter or a click moves
- * into it, and Esc, or Up from the top row, hands them back. Without a strip
- * the matrix has its keys throughout.
+ * The matrix's cursor, hover and keys, the same in every pane that draws it (CORR, and Correlation in
+ * portfolio analytics).
  */
 export function useCorrelationMatrixNavigation({
   symbols,

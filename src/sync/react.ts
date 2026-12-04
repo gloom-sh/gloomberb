@@ -8,12 +8,7 @@ import { createSyncBaselineStore } from "./baseline";
 import { cloudSyncController } from "./controller";
 
 const CLOUD_SYNC_POLL_MS = 15_000;
-/**
- * How long the launch's first draw waits for a synced workspace that has
- * already arrived to be merged in. Only this device's own work is left by
- * then, so it is normally a few milliseconds; past this the layout on this
- * device is drawn and the synced one follows.
- */
+/** How long the launch's first draw waits for a synced workspace that has already arrived to be merged in. */
 const STARTUP_APPLY_BUDGET_MS = 120;
 
 interface CloudSyncRuntimeOptions {
@@ -31,11 +26,7 @@ interface CloudSyncRuntimeOptions {
   appActive?: boolean;
 }
 
-/**
- * Runs Cloud sync for the app. Returns true while the launch's first draw
- * should wait: the synced workspace arrived while the app was loading and is
- * being merged in.
- */
+/** Runs Cloud sync for the app. */
 export function useCloudSyncRuntime({
   state,
   getState,

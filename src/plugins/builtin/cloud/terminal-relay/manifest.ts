@@ -21,11 +21,8 @@ import {
 } from "./policy";
 
 /**
- * The tools this app runs for a remote assistant, generated from the remote
- * API schema: every operation is a tool, so a new operation reaches the
- * assistant without anyone listing it. Gloom Cloud advertises these as
- * `terminal.<name>` and adds its own `terminal.devices` and
- * `terminal.call_result`.
+ * The tools this app runs for a remote assistant, generated from the remote API schema: every
+ * operation is a tool, so a new operation reaches the assistant without anyone listing it.
  */
 export const TERMINAL_RELAY_PROTOCOL = 1;
 
@@ -218,13 +215,7 @@ function buildTools(viewSources = ""): TerminalRelayTool[] {
 const TOOLS = buildTools();
 const TOOLS_BY_NAME = new Map(TOOLS.map((tool) => [tool.name, tool]));
 
-/**
- * What the app announces to Gloom Cloud. The tool that creates a view names
- * the functions it can read from the running registry, installed plugins
- * included. The snapshot Gloom Cloud keeps for before a terminal connects is
- * made with no registry, so it carries the rule and not the list: a view can
- * only be created from an open terminal, which announces its own.
- */
+/** What the app announces to Gloom Cloud. */
 export function terminalRelayToolDescriptors(
   catalog: ViewSourceCatalog | undefined = getSharedRegistry(),
 ): TerminalRelayToolDescriptor[] {

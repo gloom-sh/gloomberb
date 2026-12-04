@@ -3,13 +3,7 @@ import type { AppConfig, SavedLayout } from "../types/config";
 import { isRecord } from "../utils/guards";
 import { sanitizeUnknown } from "./sanitize";
 
-/**
- * What a saved layout mirrors from the live session rather than from the
- * workspace the user arranged. None of it crosses the network: it is the view
- * this device is looking at right now, not a layout two devices should agree
- * on. Syncing it made every poll hand each client the other's open detail,
- * cursor and scroll position, and each apply pushed the view straight back.
- */
+/** What a saved layout mirrors from the live session rather than from the workspace the user arranged. */
 const SESSION_SAVED_LAYOUT_KEYS = ["paneState", "focusedPaneId", "activePanel"] as const;
 
 /** Together these are the workspace: the tabs, the one showing, and its arrangement. */
@@ -30,11 +24,7 @@ function withoutSessionLayoutState(savedLayout: SavedLayout): SavedLayout {
   return rest;
 }
 
-/**
- * A pulled layout list describes the workspace; the session state stays with
- * this device. Entries are matched by name first so a renamed or reordered
- * list still hands each layout back its own pane state.
- */
+/** A pulled layout list describes the workspace; the session state stays with this device. */
 export function withLocalSessionLayoutState(
   pulled: SavedLayout[],
   local: SavedLayout[],
@@ -65,12 +55,7 @@ function withoutShownTabs(node: unknown): unknown {
   };
 }
 
-/**
- * A layout as the user arranged it. Stacking order and the tab a stack shows
- * follow whichever pane was focused last, and a pane in its own desktop window
- * is one a terminal draws inline as a floating pane, so none of them tells two
- * copies apart.
- */
+/** A layout as the user arranged it. */
 function arrangedLayout(layout: unknown): unknown {
   if (!isRecord(layout)) return layout;
   const windows = [
@@ -90,9 +75,8 @@ function arrangedLayout(layout: unknown): unknown {
 const layoutIntents = new WeakMap<object, string | null>();
 
 /**
- * A key for the workspace a payload describes, equal for two copies that only
- * differ in what reflects one device, so a real edit can be told from them.
- * Null when the payload holds no complete workspace.
+ * A key for the workspace a payload describes, equal for two copies that only differ in what reflects
+ * one device, so a real edit can be told from them.
  */
 export function layoutIntent(payload: unknown): string | null {
   if (!isRecord(payload) || !Array.isArray(payload.layouts)) return null;

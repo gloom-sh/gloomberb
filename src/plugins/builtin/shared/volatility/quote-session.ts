@@ -18,12 +18,7 @@ function previousDate(date: string): string {
   return new Date(Date.UTC(year, month - 1, day - 1)).toISOString().slice(0, 10);
 }
 
-/**
- * The US session a listed chain's quotes and volume are from, YYYY-MM-DD: the
- * latest one open by the time of its quotes. Read before the open (Tuesday
- * premarket), Monday's last quotes carry Monday's volume, not a Tuesday count.
- * A venue that trades around the clock (Deribit) has no such session: null.
- */
+/** The US session a listed chain's quotes and volume are from, YYYY-MM-DD: the latest one open by the time of its quotes. */
 export function optionQuoteSession(chain: Pick<OptionsChain, "asOf" | "venue">, exchange = "NYSE"): string | null {
   if (chain.venue) return null;
   const time = chain.asOf ? Date.parse(chain.asOf) : Number.NaN;

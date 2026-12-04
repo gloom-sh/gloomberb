@@ -6,14 +6,7 @@ import { markSavedCopy, savedCopyAt } from "../../../data/saved-copies";
 import { logFailure } from "../../../utils/log-failure";
 import { abortable, withDeadline } from "../../../utils/async-deadline";
 
-/**
- * The session a chain's open interest is counted at
- * (docs/research-data.md#greeks-spot-and-time). Gloom Cloud states it on the
- * chain (`openInterestAsOf`). A chain that does not say, from an older server,
- * borrows OPX's listed date, the session whose close its counts are, only when
- * the chain's counts are OPX's: every contract with a count in both agrees.
- * Otherwise the date is not stated.
- */
+/** The session a chain's open interest is counted at (docs/research-data.md#greeks-spot-and-time). */
 export interface OpenInterestAsOf {
   /** The session the chain's counts are as of, YYYY-MM-DD; null when it cannot be established. */
   date: string | null;
@@ -25,11 +18,7 @@ export interface OpenInterestAsOf {
   matched: number;
 }
 
-/**
- * The date the chain states for its counts: a session, or null when none of
- * its counts is dated. Undefined when the chain does not say, and only then is
- * OPX's listing compared.
- */
+/** The date the chain states for its counts: a session, or null when none of its counts is dated. */
 export function statedOpenInterestAsOf(chain: Pick<OptionsChain, "openInterestAsOf">): OpenInterestAsOf | undefined {
   const stated = chain.openInterestAsOf;
   if (stated !== null && (typeof stated !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(stated))) return undefined;
@@ -68,12 +57,7 @@ export function readListedOpenInterest(scope: string, symbol: string, expiry: st
   return listedAtExpiry(readOpenInterest(scope, symbol, expiry), expiry);
 }
 
-/**
- * OPX's listed open interest for one expiry; null when it cannot be read in
- * time or names another expiry. The request is the one OPX shares for the
- * symbol and expiry, so the deadline and `signal` stop this wait only: the
- * request runs on for OPX, which an abort of it would fail.
- */
+/** OPX's listed open interest for one expiry; null when it cannot be read in time or names another expiry. */
 export async function loadListedOpenInterest(
   symbol: string,
   expiry: string,

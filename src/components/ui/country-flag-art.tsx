@@ -175,10 +175,8 @@ const MA_PENTAGRAM = `M${[0, 2, 4, 1, 3].map((index) => {
 const UZ_STARS = [[9.6, 1.6], [11.6, 1.6], [13.6, 1.6], [11.6, 3.4], [13.6, 3.4], [13.6, 5.2]].map(([cx, cy]) => star(cx!, cy!, 0.62)).join("");
 
 /**
- * Hand-drawn at the size they are shown, the way a table shows them: a little
- * simpler than the real thing (7 stripes, a ring of dots) so each stays
- * recognisable at 18 by 12 pixels. Keyed by region, so the euro is the EU's and
- * both yuan are China's.
+ * Hand-drawn at the size they are shown, the way a table shows them: a little simpler than the real
+ * thing (7 stripes, a ring of dots) so each stays recognisable at 18 by 12 pixels.
  */
 export const FLAG_ART: Record<string, ReactNode> = {
   US: (

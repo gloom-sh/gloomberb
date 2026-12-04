@@ -1,10 +1,4 @@
-/**
- * Public Gloom Cloud runtime surface for external plugins (`gloomberb/cloud`).
- *
- * Lets external plugins call authenticated Gloom Cloud endpoints, react to
- * sign-in and plan changes, and reuse the shared sign-in / upgrade UI without
- * importing internal client modules.
- */
+/** Public Gloom Cloud runtime surface for external plugins (`gloomberb/cloud`). */
 
 import { apiClient, type AuthUser } from "../api-client";
 

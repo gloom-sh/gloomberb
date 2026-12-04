@@ -72,9 +72,7 @@ export function doeHeadless(defaultTab: DoeTab | "all"): HeadlessPaneDefinition<
     async load(args) {
       // Read afresh; a failed read answers from the board an earlier one saved, which the report says it is.
       const data = (await loadDoeBoard(true)).payload;
-      // Each tab is dated by its own EIA report (petroleum Wednesday, gas Thursday);
-      // once the next one is a day overdue the tables have missed it. The basis
-      // names what Vs 1Y and Vs 5Y avg are measured against.
+      // Each tab is dated by its own EIA report (petroleum Wednesday, gas Thursday).
       const freshness = (tabs: readonly DoeTab[], rows: readonly DoeSeriesRow[]) => {
         const reports = [...new Set(tabs.flatMap((tab) => doeReport(data, tab) ?? []))];
         const comparison = doeComparisonBasis(rows);

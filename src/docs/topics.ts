@@ -1,8 +1,6 @@
 /**
- * What the DOCS pane can show and how it is addressed: a function's entry, a
- * docs page, an Academy lesson, or the index with a search. Topics travel as
- * short keys (`fn:OMON`, `page:mcp`, `lesson:/academy/...`) so a pane
- * instance can hold one in its params and its back stack in pane state.
+ * What the DOCS pane can show and how it is addressed: a function's entry, a docs page, an Academy
+ * lesson, or the index with a search.
  */
 import { functionDocsUrl } from "../cli/pane-functions/function-help";
 import { DOCS_SITE, type DocsFeed, type DocsFunction, type DocsLessonSummary, type DocsPage } from "./content";

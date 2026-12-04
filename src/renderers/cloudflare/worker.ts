@@ -41,29 +41,16 @@ const API_PATH = /^\/api(?:\/|$)/;
 const APPLE_APP_SITE_ASSOCIATION_PATH = "/.well-known/apple-app-site-association";
 const ROBOTS_PATH = "/robots.txt";
 /**
- * Files the web build names after their contents (`main-<hash>.js`, the launch
- * frame, the bundled plugins: `withContentHash` in scripts/build-web.ts, the
- * first 16 hex digits of a SHA-256). A name never serves other bytes, so a
- * browser keeps them for a year without asking again; the bundle audit checks
- * each such name against its file. Lazy chunks keep plain names and are
- * revalidated as before.
+ * Files the web build names after their contents (`main-<hash>.js`, the launch frame, the bundled
+ * plugins: `withContentHash` in scripts/build-web.ts, the first 16 hex digits of a SHA-256).
  */
 export const IMMUTABLE_ASSET_PATH = /^\/assets\/.+-[a-f0-9]{16}\.(?:js|css)$/;
 const IMMUTABLE_CACHE_CONTROL = "public, max-age=31536000, immutable";
-/**
- * The icons and the install manifest keep their names from build to build.
- * The browser asked whether each had changed before the first paint of every
- * open; a copy up to a day old does no harm.
- */
+/** The icons and the install manifest keep their names from build to build. */
 const DAILY_ASSET_PATH = /^\/(?:favicon\.(?:ico|svg)|manifest\.webmanifest|app-icon-\d+\.png)$/;
 const DAILY_CACHE_CONTROL = "public, max-age=86400";
 
-/**
- * Crawling stays allowed on purpose. Deep links are kept out of the index by
- * the `x-robots-tag` header on their HTML, which a crawler only sees if it may
- * fetch the page. A `Disallow` would leave already indexed URLs stuck as
- * "Indexed, though blocked by robots.txt".
- */
+/** Crawling stays allowed on purpose. */
 const ROBOTS_TXT = "User-agent: *\nAllow: /\n";
 
 /**

@@ -9,17 +9,11 @@ type AsyncResourceOptions<T> = NonNullable<Parameters<typeof useAsyncResource<T>
 
 export type UsePaneResourceOptions<T> = AsyncResourceOptions<T> & {
   focused: boolean;
-  /**
-   * Auto-refresh config. Defaults to refreshing on `resource.updatedAt`. Pass `false`
-   * to disable, or an object to override `lastUpdated` / `intervalMs` / `enabled`.
-   */
+  /** Auto-refresh config. */
   autoRefresh?: boolean | (AutoRefreshOptions & {
     lastUpdated?: number | null;
   });
-  /**
-   * Manual refresh key (`r`) config. Defaults to `{ enabled: true }` calling `resource.reload`.
-   * Pass `false` to disable, or an object to override `enabled` / `skipWhileLoading` / `onReload`.
-   */
+  /** Manual refresh key (`r`) config. */
   refreshKey?: boolean | {
     enabled?: boolean;
     skipWhileLoading?: boolean;
@@ -27,10 +21,7 @@ export type UsePaneResourceOptions<T> = AsyncResourceOptions<T> & {
   };
 };
 
-/**
- * Standard async pane data hook combining `useAsyncResource`, `useAutoRefresh`,
- * and `usePaneRefreshKey`.
- */
+/** Standard async pane data hook combining `useAsyncResource`, `useAutoRefresh`, and `usePaneRefreshKey`. */
 export function usePaneResource<T>(
   loader: ((force: boolean) => Promise<T>) | null,
   { focused, autoRefresh = true, refreshKey = true, ...resourceOptions }: UsePaneResourceOptions<T>,

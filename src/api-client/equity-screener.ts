@@ -232,11 +232,7 @@ export interface ScreenSnapshot {
   sourceOldestAt: string | null;
   sourceNewestAt: string | null;
 }
-/**
- * How a symbol criterion read one of its values. One named with its venue (a
- * watchlist member, BN:TSX) matches the company, so the listing and the
- * company's other screened listings; a bare one (PM) matches the code.
- */
+/** How a symbol criterion read one of its values. */
 export interface ScreenListingRead {
   /** The value as the criterion gives it: RCI.B:TSX, PM. */
   value: string;

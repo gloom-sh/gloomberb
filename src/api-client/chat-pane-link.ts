@@ -1,9 +1,6 @@
 /**
- * What a chat message opens in the terminal beside its text, as the server
- * sends it: the news story a Gloom Wire headline names, the calendar a morning
- * post reads from. Only the server writes it, from ids it already resolved.
- * A kind this version does not know, or a malformed one, reads as absent and
- * the message is plain text, as it is for a server that predates the field.
+ * What a chat message opens in the terminal beside its text, as the server sends it: the news story a
+ * Gloom Wire headline names, the calendar a morning post reads from.
  */
 export type ChatPaneLink =
   | { kind: "news-story"; storyId: string }

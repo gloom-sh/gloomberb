@@ -83,14 +83,8 @@ interface InsiderSignalsAnswer {
 }
 
 /**
- * INS without a ticker: the companies whose insiders bought, or sold, their
- * own shares in the open market lately, ranked, each with why as columns:
- * the lead insider's role, nth trade, size against usual and stake. Filters
- * narrow by role, size, clusters, new positions or whole stakes sold, and
- * market value. Enter or a double click opens a company here as INS on its
- * ticker, on its insiders over the ranking's window, the ranking's side's
- * dollars first; its trades are one click away. Back or Esc returns to the
- * same row.
+ * INS without a ticker: the companies whose insiders bought, or sold, their own shares in the open
+ * market lately, ranked, each with why as columns: the lead insider's role, nth trade, size against usual and stake.
  */
 export function InsiderSignalsView({ width, height, focused, renderCompany }: InsiderSignalsViewProps) {
   const colors = useThemeColors();

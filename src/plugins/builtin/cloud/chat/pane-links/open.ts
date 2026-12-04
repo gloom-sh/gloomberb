@@ -13,10 +13,8 @@ interface PaneLinkActions {
 }
 
 /**
- * A share opens the way every share link does in this app; one it cannot open
- * here (offline, a snapshot) opens its web page instead. A Wire post opens its
- * story or calendar from the app's own pane templates. A function written in
- * a message runs in the command bar, so it opens where and as typing it would.
+ * A share opens the way every share link does in this app; one it cannot open here (offline, a
+ * snapshot) opens its web page instead.
  */
 export function openChatPaneLink(link: ChatMessagePaneLink, actions: PaneLinkActions): void {
   if (link.kind === "command") {

@@ -20,19 +20,7 @@ const rank = (value: number | null) => value == null ? null : Math.round(value);
 /** The basis fields are read to four decimals, finer than any cell shows. */
 const basisValue = (value: number | null) => value == null ? null : Number(value.toFixed(4));
 
-/**
- * One contract as the report reads it, the same fields in the same order for
- * every root. Prices and changes are at the root's tick precision. `price` is
- * the latest trade and `settlement` the exchange settlement for the curve's
- * settlement session (a past curve's settled rows have no separate trade).
- * `change` is `price` less `settlement`; `noTradeSince` dates the settlement
- * a contract has not traded since, whose change is therefore blank, and
- * `settleShown` dates a row that shows only settlement. `openInterestAsOf` is the session the open interest counts, a day
- * or so before the trade in `asOf`; null when the server cannot date it. A crypto
- * root adds the basis: the spot in the minute of `price`'s trade and that
- * minute (`spot`, `spotTime`), the fractional days from the trade to final
- * settlement, and the premium and its yearly rate.
- */
+/** One contract as the report reads it, the same fields in the same order for every root. */
 function contractRow(row: FuturesContract, data: FuturesCurvePayload, root: string, past: boolean, basis?: ContractBasis) {
   const price = (value: number | null | undefined) => curveRoundedPrice(value, root);
   return {
@@ -52,11 +40,7 @@ function contractRow(row: FuturesContract, data: FuturesCurvePayload, root: stri
   };
 }
 
-/**
- * The table: what a hedge reads, in one order for every root; JSON keeps every
- * field. A crypto root's spot is the one each trade is read against; the
- * export dates it, where the text leaves its minute to As Of UTC, the trade's.
- */
+/** The table: what a hedge reads, in one order for every root; JSON keeps every field. */
 function contractColumns(root: string, settlementDate: string | null, options: { basis: boolean; last: boolean; notice: boolean; text?: boolean; changeSince?: string | null }): HeadlessPaneColumn[] {
   const price = (value: unknown) => typeof value === "number" ? curvePrice(value, root) : MISSING_VALUE;
   const date = (value: unknown) => typeof value === "string" ? formatDay(value) : MISSING_VALUE;
@@ -160,11 +144,7 @@ function specEntries(data: FuturesCurvePayload): HeadlessPaneEntry[] {
   ];
 }
 
-/**
- * A Treasury contract's DV01 is its cheapest-to-deliver note's divided by
- * that note's conversion factor. CME publishes the factors, but not where they
- * can be read, so the terms say how to size it rather than print a figure.
- */
+/** A Treasury contract's DV01 is its cheapest-to-deliver note's divided by that note's conversion factor. */
 const TREASURY_DV01_ENTRY: HeadlessPaneEntry = {
   key: "dv01", label: "DV01", value: null,
   formatted: "not published here; price the cheapest-to-deliver in fn YAS and divide its DV01 by its CME conversion factor",

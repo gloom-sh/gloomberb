@@ -156,9 +156,8 @@ export function recommendationTotal(data: AnalystResearchData | null): number | 
 }
 
 /**
- * The latest recommendation mix as Buy, Hold and Sell, strong ratings folded
- * in, with the period named only when it is not the current month. Null when
- * any count is missing, so a partial mix never reads as a whole one.
+ * The latest recommendation mix as Buy, Hold and Sell, strong ratings folded in, with the period named
+ * only when it is not the current month.
  */
 export function ratingSplit(data: AnalystResearchData | null) {
   const rec = recommendationMix(data);
@@ -171,9 +170,8 @@ export function ratingSplit(data: AnalystResearchData | null) {
 }
 
 /**
- * The latest mix with each rating named, as the pane's Buy/Hold/Sell split
- * names them: "4 Strong Buy · 9 Buy · 9 Hold · 4 Sell", strong sells in Sell.
- * A missing count reads "-", so a partial mix never reads as a whole one.
+ * The latest mix with each rating named, as the pane's Buy/Hold/Sell split names them: "4 Strong Buy ·
+ * 9 Buy · 9 Hold · 4 Sell", strong sells in Sell.
  */
 function formatRecommendationMix(data: AnalystResearchData | null): string {
   const rec = recommendationMix(data);

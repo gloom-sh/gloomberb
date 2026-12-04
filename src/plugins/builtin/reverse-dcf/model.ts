@@ -18,10 +18,7 @@ export const DISCOUNT_RATES = [0.07, 0.08, 0.09, 0.1, 0.11, 0.12];
 /** The discount rates a reader can choose, in percent: 7 to 12 in half steps, the range the sensitivity rows span. */
 export const DISCOUNT_RATE_CHOICES = Array.from({ length: 11 }, (_, index) => 7 + index / 2);
 
-/**
- * A discount rate typed in percent (`8.5`, `8,5`, `9`) as the percent it is; throws a sentence naming the
- * choices for anything else, a rate off the half steps or outside 7 to 12 included.
- */
+/** A discount rate typed in percent (`8.5`, `8,5`, `9`) as the percent it is. */
 export function parseDiscountRatePercent(value: string, flag = "--discount-rate"): number {
   const read = parseTypedNumber(value);
   // A rate is never in the thousands: 8,500 typed is no rate either way.
@@ -251,13 +248,8 @@ function fallbackFreeCashFlow(
 const TTM_BASE_RATIO = 1.5;
 
 /**
- * How a trailing free cash flow more than 1.5 times the latest fiscal year's,
- * or under two thirds of it, differs from it (`2.7x` FY2025's `5.3B USD`;
- * GOOG's `0.27x` FY2025's `73.27B USD` on a year of capex): the growth priced
- * in starts from the trailing figure, the past growth ends at the year's. A
- * low base inflates the growth priced in as a high one deflates it. Null when
- * they are near each other, either is not positive, or the model has no growth
- * to say.
+ * How a trailing free cash flow more than 1.5 times the latest fiscal year's, or under two thirds of
+ * it, differs from it (`2.7x` FY2025's `5.3B USD`; GOOG's `0.27x` FY2025's `73.27B USD` on a year of capex): the growth priced in starts from the trailing figure, the past growth ends at the year's.
  */
 export function ttmBaseGap(model: Pick<ReverseDcfModel, "freeCashFlow" | "fiscalYearFcf" | "currency" | "error">): { multiple: string; year: string; fcf: string } | null {
   const { freeCashFlow, fiscalYearFcf } = model;

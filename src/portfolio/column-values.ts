@@ -92,10 +92,8 @@ import {
 } from "./allocation";
 
 /**
- * A position's move on the day in the book's currency: its price's move, and
- * where the currency's own move is known (`fxDayMoves`) that too, its value
- * before taken at the previous FX close. A future's contract value is no
- * money held: its move is the price's alone, at today's rate.
+ * A position's move on the day in the book's currency: its price's move, and where the currency's own
+ * move is known (`fxDayMoves`) that too, its value before taken at the previous FX close.
  */
 function positionDayPnl(
   position: { units: number; isFuture: boolean },
@@ -118,24 +116,20 @@ export interface ColumnContext {
   baseCurrency: string;
   exchangeRates: Map<string, number>;
   /**
-   * Each currency's move on the day against `baseCurrency`, as a factor
-   * (1.001 for +0.1%): DAY holds a holding's currency move with its price's,
-   * as the summary's day and `portfolio show` do. Absent, DAY is the price's.
+   * Each currency's move on the day against `baseCurrency`, as a factor (1.001 for +0.1%): DAY holds a
+   * holding's currency move with its price's, as the summary's day and `portfolio show` do.
    */
   fxDayMoves?: ReadonlyMap<string, number>;
   /** Clock for quote age (per second while shown) and day-based columns. */
   now: number;
   /**
-   * What market values, P&L, weights and the day's move are priced at, and
-   * LAST, CHG and CHG% show with it (rowHeadlineDisplay). Absent, as in a
-   * list that values nothing (a watchlist), the values are at the latest print
-   * and LAST is the regular session's, as `quote` heads it.
+   * What market values, P&L, weights and the day's move are priced at, and LAST, CHG and CHG% show with
+   * it (rowHeadlineDisplay).
    */
   valuationBasis?: PortfolioValuationBasis;
   /**
-   * What a portfolio's weights divide by (allocationWeightBase): its priced
-   * holdings at net market value plus its cash, or, for a book that holds a
-   * short, its gross exposure. It may trail the rows by about a second.
+   * What a portfolio's weights divide by (allocationWeightBase): its priced holdings at net market value
+   * plus its cash, or, for a book that holds a short, its gross exposure.
    */
   portfolioWeightBase?: number;
   /** Which of the two `portfolioWeightBase` is. */
@@ -158,12 +152,8 @@ export interface ColumnContext {
   /** Moves whenever `futuresTerms` does. */
   futuresTermsVersion?: number;
   /**
-   * P&L over a period instead of since cost (the pane's P&L From): P&L shows
-   * each row's P&L between the two closes and P&L% its contribution to the
-   * book. Rows are missing while the closes load (`pending`). `lines` are
-   * the lines under the rows: a book in more than one currency's part in each
-   * (its price P&L, its FX line, its total), so the rows and FX lines add up
-   * to the header's total.
+   * P&L over a period instead of since cost (the pane's P&L From): P&L shows each row's P&L between the
+   * two closes and P&L% its contribution to the book.
    */
   periodPnl?: { rows: ReadonlyMap<string, PeriodPnlRow>; pending: boolean; lines?: readonly PeriodSummaryLine[] | null };
   /** Moves whenever `periodPnl` does. */
@@ -512,9 +502,8 @@ export function resolvePortfolioPriceValue(
 }
 
 /**
- * What Last and Chg show for a future valued at the close: the settlement it
- * is valued at and the move from the one before, so its value is still Last
- * times its quantity. Null on the latest print, or without a settlement.
+ * What Last and Chg show for a future valued at the close: the settlement it is valued at and the move
+ * from the one before, so its value is still Last times its quantity.
  */
 function settledHeadline(
   metrics: PortfolioPositionMetrics,
@@ -553,12 +542,8 @@ const sharedRowMetrics = new WeakMap<ColumnContext, WeakMap<TickerRecord, RowPos
 const rowMetricsByOwner = new WeakMap<object, WeakMap<TickerRecord, RowPositionMetrics>>();
 
 /**
- * Lets the cells and sort keys read with `ctx` work out each row's position
- * figures once per quote, rather than twice a cell: a pane's rows recompute
- * every visible cell when a quote ticks. Contexts given the same `owner` share
- * the figures while they agree on the tab, currency and rates (a context that
- * disagrees works them out again). Only for records that are replaced when
- * they change, never edited in place.
+ * Lets the cells and sort keys read with `ctx` work out each row's position figures once per quote,
+ * rather than twice a cell: a pane's rows recompute every visible cell when a quote ticks.
  */
 export function sharePositionMetrics<T extends ColumnContext>(ctx: T, owner: object = ctx): T {
   let rows = rowMetricsByOwner.get(owner);

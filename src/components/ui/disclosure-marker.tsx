@@ -4,19 +4,11 @@ export interface DisclosureMarkerProps {
   expanded: boolean;
   /** Text color; the caller passes the color of the label the marker leads. */
   color: string;
-  /**
-   * Cells the marker occupies on the desktop. `ActionRow` gives it the two
-   * cells between the row's edge and its label; a table cell gives it one.
-   */
+  /** Cells the marker occupies on the desktop. */
   width?: 1 | 2;
 }
 
-/**
- * The open/closed chevron in front of anything that expands. The terminal
- * draws a glyph; the desktop draws a path, because a rotated square does not
- * keep its ink inside the box it spins in, so the open one leant over whatever
- * the row started against and the two states never lined up with each other.
- */
+/** The open/closed chevron in front of anything that expands. */
 export function DisclosureMarker({ expanded, color, width = 1 }: DisclosureMarkerProps) {
   const desktop = useUiCapabilities().nativePaneChrome === true;
   if (!desktop) return <Text fg={color}>{expanded ? "\u25be" : "\u25b8"}</Text>;

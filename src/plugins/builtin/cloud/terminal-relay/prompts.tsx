@@ -21,11 +21,7 @@ function usePromptWidth(): { width: number | string; maxWidth?: number } {
   return useUiHost().kind === "opentui" ? { width: WIDTH } : { width: "100%", maxWidth: WIDTH };
 }
 
-/**
- * Whole seconds left of the answer window, counted from when the prompt
- * opened (the engine starts its timer then). Only the desktop and the web
- * count down; the terminal names the window once in its footer line.
- */
+/** Whole seconds left of the answer window, counted from when the prompt opened (the engine starts its timer then). */
 function useSecondsLeft(windowMs: number, live: boolean): number {
   const [openedAt] = useState(() => Date.now());
   const [now, setNow] = useState(openedAt);

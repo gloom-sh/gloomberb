@@ -34,12 +34,8 @@ export const REQUEST_TIMED_OUT_MESSAGE = "Request timed out";
 export const CONNECTION_LOST_MESSAGE = "Connection lost";
 
 /**
- * A call to the desktop's Bun process that did not complete in time: the
- * request timer ran out, or the window had no way to send it. `name` stays
- * "Error", so crash reports and filters see the same type as before.
- *
- * The message is what a pane shows, in plain words. `report` names the
- * request and what happened to it, for logs and crash reports only.
+ * A call to the desktop's Bun process that did not complete in time: the request timer ran out, or the
+ * window had no way to send it.
  */
 export class RpcTimeoutError extends Error {
   readonly elapsedMs: number;
@@ -61,10 +57,7 @@ export class RpcTimeoutError extends Error {
   }
 }
 
-/**
- * Suppress only when sleep is measured and the request did not have its full
- * awake budget. Timer lateness alone also happens during a real awake stall.
- */
+/** Suppress only when sleep is measured and the request did not have its full awake budget. */
 export function isSleepRpcTimeout(error: unknown): boolean {
   return error instanceof RpcTimeoutError && error.awakeUpperBoundMs !== null && error.awakeUpperBoundMs < error.limitMs;
 }

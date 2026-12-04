@@ -18,11 +18,8 @@ export interface PaneFuturesTerms {
 const NO_TERMS: PaneFuturesTerms = { terms: new Map(), version: 0 };
 
 /**
- * The contract size and settlement of each future in the collection, as
- * `portfolio show` reads them, so its rows value contracts and, at the close,
- * the settlement. The settlement before the latest, which the day's move at
- * the close measures from, is read from daily bars only while `settlement` is
- * asked for. Nothing is read for a collection without futures.
+ * The contract size and settlement of each future in the collection, as `portfolio show` reads them,
+ * so its rows value contracts and, at the close, the settlement.
  */
 export function usePortfolioFuturesTerms(
   tickers: readonly TickerRecord[],

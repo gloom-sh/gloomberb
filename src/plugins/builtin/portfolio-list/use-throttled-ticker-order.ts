@@ -20,14 +20,7 @@ function hasUnseenSymbol(symbols: ReadonlySet<string> | undefined, seen: Readonl
   return false;
 }
 
-/**
- * The order a table shows while quotes move it. A user's sort change, a row
- * joining or leaving, and a row getting its first figure in the sort column
- * (the list's values arriving after its rows) all apply at once. Rows that
- * already had a figure only reshuffle among themselves once per `throttleMs`,
- * so live ticks do not make the list jump. `valuedSymbols` are the rows that
- * have a figure now; leave it out for an order that has no such arrival.
- */
+/** The order a table shows while quotes move it. */
 export function useThrottledTickerOrder(
   candidateSymbols: string[],
   resetKey: string,

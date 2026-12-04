@@ -6,9 +6,8 @@ import type { IconName } from "../../../../components/ui/icon";
 import { isManagedBot } from "./ghost-user";
 
 /**
- * Who someone is in chat, at a glance: a bot's own colour, the icons their
- * account earns, their local time and what they trade. The server derives
- * each from the account; a field it leaves out shows nothing.
+ * Who someone is in chat, at a glance: a bot's own colour, the icons their account earns, their local
+ * time and what they trade.
  */
 
 type ChatPersonIconId = "bot" | "team" | "pro";
@@ -26,10 +25,7 @@ export const CHAT_BOT_ICON: ChatPersonIcon = { id: "bot", icon: "bot", label: "B
 const TEAM_ICON: ChatPersonIcon = { id: "team", icon: "team", label: "Gloom team" };
 const PRO_ICON: ChatPersonIcon = { id: "pro", icon: "pro", label: "Pro" };
 
-/**
- * The icons beside a name: at most one role, the bot's for a bot Gloom runs
- * or the team's for Gloom staff, then Pro. A bot carries only its own.
- */
+/** The icons beside a name: at most one role, the bot's for a bot Gloom runs or the team's for Gloom staff, then Pro. */
 export function chatPersonIcons(user: Pick<ChatUserSummary, "accountType" | "badges"> | null | undefined): ChatPersonIcon[] {
   if (!user) return [];
   if (isManagedBot(user)) return [CHAT_BOT_ICON];
@@ -43,10 +39,7 @@ export function chatPersonIcons(user: Pick<ChatUserSummary, "accountType" | "bad
 /** Cells one icon takes on a line: a cell of space before it, then the icon. */
 export const CHAT_PERSON_ICON_WIDTH = 2;
 
-/**
- * The icons that fit in `width` cells. Pro goes first, then the role: a
- * narrow row keeps the name whole and the row's actions in reach.
- */
+/** The icons that fit in `width` cells. */
 export function fitChatPersonIcons(icons: readonly ChatPersonIcon[], width: number): ChatPersonIcon[] {
   let kept = [...icons];
   while (kept.length > 0 && kept.length * CHAT_PERSON_ICON_WIDTH > width) {
@@ -73,11 +66,8 @@ const BOT_COLOUR_MIN_DISTANCE = 80;
 const ROLE_COLOUR_MIN_DISTANCE = 90;
 
 /**
- * The two role colours come from the theme's accent and warning tokens: the
- * bot takes the one furthest from the colours chat already uses for people
- * (every user name and an @mention are the positive token, the message text
- * is the text token, and the negative token reads as an error); Team takes
- * the other, so a bot and a staff member never share a colour.
+ * The two role colours come from the theme's accent and warning tokens: the bot takes the one furthest
+ * from the colours chat already uses for people (every user name and an @mention are the positive token, the message text is the text token, and the negative token reads as an error); Team takes the other, so a bot and a staff member never share a colour.
  */
 function roleHues(palette: ThemeColors): { bot: string; team: string } {
   const avoid = [palette.positive, palette.text, palette.negative];
@@ -128,12 +118,7 @@ function usableOffset(value: number | null | undefined): number | null {
   return typeof value === "number" && Number.isInteger(value) && value >= -12 * 60 && value <= 14 * 60 ? value : null;
 }
 
-/**
- * Someone's local time as the card shows it: `14:05`, then `tomorrow` or
- * `yesterday` when their day is not the reader's. Null when the person keeps
- * it hidden or their app never said. Their offset is the one their app last
- * reported, so it already follows their daylight saving time.
- */
+/** Someone's local time as the card shows it: `14:05`, then `tomorrow` or `yesterday` when their day is not the reader's. */
 function formatChatLocalTime(
   utcOffsetMinutes: number | null | undefined,
   now = Date.now(),

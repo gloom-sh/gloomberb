@@ -25,12 +25,8 @@ export const CHART_SERIES_CAPABILITY_KIND = "chart-series";
 const BOND_YIELD_WORDS = /\b(?:yield|yields|bond|bonds|treasury|treasuries|gilt|gilts|bund|bunds|govt|sovereign|mbono|bono|cetes|prefixado|jgb)\b/i;
 
 /**
- * What a chart says of a `CAP:` series nothing answers to, whether no source
- * has its first word or its source has no series by the rest: that it is not
- * covered, and where the nearest series are, never that a plugin or provider
- * should be enabled (none would chart it). A government yield the curves do
- * not carry (`CAP:bond-yield:za-10y`) points at the catalog of those they do
- * and the world grid of 2- and 10-year yields.
+ * What a chart says of a `CAP:` series nothing answers to, whether no source has its first word or its
+ * source has no series by the rest: that it is not covered, and where the nearest series are, never that a plugin or provider should be enabled (none would chart it).
  */
 export function uncoveredCapabilityMessage(capabilityId: string, seriesId?: string): string {
   const name = seriesId ? `${capabilityId}:${seriesId}` : capabilityId;

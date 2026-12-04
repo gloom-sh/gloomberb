@@ -24,22 +24,15 @@ export interface CloudEconEventPayload {
   /** Who publishes the release (Freddie Mac for the 30-year mortgage rate), and its page when one is named. */
   source?: { name: string; url?: string };
   /**
-   * The indicator this release is of, the same from one release to the next
-   * (`us-unemployment-rate` on every month's row), where `id` names the one
-   * row. Absent from a server that names none; exports leave the column empty.
+   * The indicator this release is of, the same from one release to the next (`us-unemployment-rate` on
+   * every month's row), where `id` names the one row.
    */
   indicatorId?: string | null;
-  /**
-   * Where the forecast (the consensus) was read from, `week-feed` or
-   * `release-calendar`, and when that feed was read. Absent on a row with no
-   * forecast and on one kept before the read was recorded.
-   */
+  /** Where the forecast (the consensus) was read from, `week-feed` or `release-calendar`, and when that feed was read. */
   consensus?: { source: string; readAt: string } | null;
   /**
-   * A central bank's next decision, or a country's next CPI release from its
-   * statistics office's calendar, listed past the end of the calendar's
-   * listing: no release is listed after `listedThrough`, the listing's last
-   * UTC day. Absent from an older server.
+   * A central bank's next decision, or a country's next CPI release from its statistics office's
+   * calendar, listed past the end of the calendar's listing: no release is listed after `listedThrough`, the listing's last UTC day.
    */
   pastListing?: boolean;
   listedThrough?: string;
@@ -51,9 +44,8 @@ export interface CloudEconCalendarFromPayload {
   /** The first UTC day the stored calendar holds; null when it holds nothing. */
   storedFrom: string | null;
   /**
-   * The first UTC day any read lists: `storedFrom`, or the furthest day back
-   * the calendar reaches (400 days) once that is later. Absent from an older
-   * server.
+   * The first UTC day any read lists: `storedFrom`, or the furthest day back the calendar reaches (400
+   * days) once that is later.
    */
   listedFrom?: string;
   /** The last UTC day the calendar lists releases for; absent from an older server. */
@@ -71,11 +63,8 @@ export interface CloudShortRate {
   /** Days in the year the rate is quoted over. */
   dayCountBasis: 360 | 365;
   /**
-   * "business-252": compounded over 252 business days a year (Brazil's CDI),
-   * grown as (1 + r)^(days / 365), business days taken as 252/365 of the
-   * calendar days. "daily-365": compounded each calendar day on ACT/365
-   * (ZARONIA), grown as (1 + r / 365)^days. Absent: simple interest on
-   * `dayCountBasis`.
+   * "business-252": compounded over 252 business days a year (Brazil's CDI), grown as (1 + r)^(days /
+   * 365), business days taken as 252/365 of the calendar days.
    */
   compounding?: "business-252" | "daily-365" | null;
   publisher: string;
@@ -103,10 +92,7 @@ export interface CloudMacroReleaseDaysPayload {
   /** The last New York day the lists are complete for. */
   coveredThrough: string;
   sources: string[];
-  /**
-   * New York dates, oldest first. Brazil's IPCA days when the server can vouch for them, and the ECB's decision days;
-   * the BoJ's decision days are its own Tokyo days.
-   */
+  /** New York dates, oldest first. */
   releases: Record<"cpi" | "jobs" | "fomc", string[]> & { ipca?: string[]; ecb?: string[]; boj?: string[] };
   /** Each kind's figures by New York release day, for the days they are known. */
   figures?: Partial<Record<"cpi" | "jobs" | "fomc" | "ipca" | "ecb" | "boj", Record<string, {
@@ -134,10 +120,7 @@ export interface CloudMacroReleaseDaysPayload {
 export interface CloudFredObservationPayload {
   date: string;
   value: number | null;
-  /**
-   * Who published a value FRED does not list yet, such as a Treasury yield
-   * Gloom Cloud read from the Treasury first. Absent on FRED's own values.
-   */
+  /** Who published a value FRED does not list yet, such as a Treasury yield Gloom Cloud read from the Treasury first. */
   publisher?: string;
   /** When that publisher's value was first read, ISO in UTC. */
   publishedAt?: string;
@@ -178,10 +161,7 @@ export interface CloudFredSeriesCatalogPayload {
   series: Array<{ id: string; title?: string | null; group?: string | null }>;
 }
 
-/**
- * One month of Robert Shiller's dataset. FRED carries no long-run S&P earnings,
- * so this is what every earnings-based valuation ratio is built from.
- */
+/** One month of Robert Shiller's dataset. */
 interface CloudShillerObservationPayload {
   date: string;
   price: number | null;

@@ -1,8 +1,4 @@
-// These run per row and per badge on every render of any list, and the
-// inputs come from a palette of a few dozen colours. Each function keeps its
-// results by argument so the gamma math and hex parsing happen once per
-// distinct input rather than thousands of times per frame. The caches are
-// bounded so an unexpected stream of one-off colours cannot grow them.
+// These run per row and per badge on every render of any list, and the inputs come from a palette of a few dozen colours.
 const CACHE_LIMIT = 4096;
 
 function remember<T>(cache: Map<string, T>, key: string, compute: () => T): T {

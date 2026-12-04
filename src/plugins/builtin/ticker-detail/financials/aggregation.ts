@@ -283,11 +283,7 @@ function aggregateQuarterlyStatements(
   return aggregate;
 }
 
-/**
- * The four quarters to the one dated `end`, summed: what a quarterly column
- * reads a flow over a year from. Null when fewer than four consecutive
- * quarters end there.
- */
+/** The four quarters to the one dated `end`, summed: what a quarterly column reads a flow over a year from. */
 export function trailingFourQuarters(
   quarterlyStatements: readonly FinancialStatement[],
   end: string,
@@ -304,9 +300,8 @@ function sortedQuarters(quarterlyStatements: readonly FinancialStatement[]): Fin
 }
 
 /**
- * The trailing twelve months Gloom Cloud built where the quarters do not give
- * them (a half-yearly reporter: FY2025 + H1 2026 − H1 2025), as a TTM column.
- * Null when there is none or it ends no later than the latest year.
+ * The trailing twelve months Gloom Cloud built where the quarters do not give them (a half-yearly
+ * reporter: FY2025 + H1 2026 − H1 2025), as a TTM column.
  */
 export function servedTrailingStatement(
   trailing: TickerFinancials["trailingStatement"],
@@ -330,12 +325,7 @@ export function servedTrailingStatement(
   };
 }
 
-/**
- * The latest four quarters summed. With `complete`, the latest four that all
- * pass it: a quarter whose statements are not in yet (only its EPS is on file,
- * as a company's newest quarter is between its earnings release and its 10-Q)
- * never joins the sum, which then runs to the quarter before it.
- */
+/** The latest four quarters summed. */
 export function computeTTM(
   quarterlyStatements: FinancialStatement[],
   annualStatements: readonly FinancialStatement[] = [],
@@ -353,13 +343,7 @@ export function computeTTM(
   return null;
 }
 
-/**
- * The twelve months a TTM column's growth is measured against: the same kind
- * of window a year earlier. For four quarters, the four before them. For a
- * year plus the half since it, the twelve months to a year before its end, a
- * fiscal year or four quarters ending then; none when neither is on file
- * (never the latest year, which ends at another point of the year).
- */
+/** The twelve months a TTM column's growth is measured against: the same kind of window a year earlier. */
 function previousTrailing(
   ttm: FinancialTableStatement,
   quarterlyStatements: readonly FinancialStatement[],

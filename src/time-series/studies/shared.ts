@@ -19,10 +19,7 @@ export interface NumericSample {
 }
 
 export const STUDY_COLORS = ["#f6c85f", "#4dabf7", "#b197fc", "#63e6be", "#ffa94d", "#ff6b6b"];
-/**
- * Overlays that sit on the price keep colours of their own, never the blue the
- * first price series takes; the profile is grey so it stays behind the bars.
- */
+/** Overlays that sit on the price keep colours of their own, never the blue the first price series takes. */
 export const KIND_COLORS: Partial<Record<ChartStudyKind, string>> = {
   vwap: "#ffa94d",
   "anchored-vwap": "#b197fc",
@@ -32,11 +29,7 @@ export const KIND_COLORS: Partial<Record<ChartStudyKind, string>> = {
 };
 /** The decay study's two lines: the fund against the daily line, the daily line against the period multiple. */
 export const DECAY_COLORS = ["#ffa94d", "#66d9e8"] as const;
-/**
- * One per anchor, so eight lines never repeat a colour. None is red or pink
- * (falling candles take the theme's negative), orange (VWAP), yellow (the
- * first moving average) or blue (the price).
- */
+/** One per anchor, so eight lines never repeat a colour. */
 export const ANCHOR_COLORS = ["#b197fc", "#66d9e8", "#8ce99a", "#e599f7", "#9775fa", "#3bc9db", "#c0eb75", "#d0bfff"];
 
 export function positiveInteger(value: unknown, fallback: number): number {

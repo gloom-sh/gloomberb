@@ -28,19 +28,7 @@ function sumKnown(values: readonly (number | null | undefined)[]): number | null
   return sum;
 }
 
-/**
- * The CASH and TOTAL rows under a book's holdings, as `portfolio show`
- * prints them. CASH has its value, weight, target, drift and, in TRADE VAL,
- * the amount that reaches its target: TRADE counts units, which cash has
- * none of, so it stays blank there. Cash held in several currencies first
- * has a row per currency (CASH HKD, CASH USD) with its value and weight,
- * and the CASH row under them is the whole line, as a ticker's position line
- * is under its lots: the target belongs to all the cash. TOTAL adds up the
- * allocation columns: the weight, the targets, the drifts and the trades, so
- * a book whose targets cover it sums to zero. Its value, day and P&L are the
- * header's, and stay there. Null rows when the book has neither cash nor a
- * target.
- */
+/** The CASH and TOTAL rows under a book's holdings, as `portfolio show` prints them. */
 export function allocationSummaryRows(
   allocation: Pick<PortfolioAllocation, "rows" | "cash" | "total" | "weightBasis" | "targetSum">,
   { currency }: { currency: string },

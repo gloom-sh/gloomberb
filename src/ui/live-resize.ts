@@ -1,11 +1,4 @@
-/**
- * Desktop: the pointer is resizing a frame right now (a pane, a split, a
- * sidebar). The frame follows the pointer by restyling itself, and what is
- * laid out on the cell grid inside it renders at the new size a few times a
- * second (`createCatchUp`). Anything that would render on its own whenever its
- * box changes size, such as a table measuring its viewport in cells, waits for
- * the end instead of rendering once per cell the pointer crosses.
- */
+/** Desktop: the pointer is resizing a frame right now (a pane, a split, a sidebar). */
 let active = 0;
 const startListeners = new Set<() => void>();
 const endListeners = new Set<() => void>();
@@ -54,11 +47,7 @@ export function onLiveCatchUp(listener: () => void): () => void {
   return () => { catchUpListeners.delete(listener); };
 }
 
-/**
- * How long content laid out on the cell grid waits, at most, to render at the
- * size a resize has reached. A frame follows every pointer move; drawing a
- * chart or a table at every one of them would cost the frames it follows in.
- */
+/** How long content laid out on the cell grid waits, at most, to render at the size a resize has reached. */
 const LIVE_RESIZE_CATCH_UP_MS = 100;
 
 export interface CatchUp {
@@ -68,9 +57,8 @@ export interface CatchUp {
 }
 
 /**
- * Runs `catchUp` one interval after a move, and again one interval after the
- * next move once it has run: a few times a second while the pointer moves,
- * and once more after it stops.
+ * Runs `catchUp` one interval after a move, and again one interval after the next move once it has
+ * run: a few times a second while the pointer moves, and once more after it stops.
  */
 export function createCatchUp(catchUp: () => void, intervalMs = LIVE_RESIZE_CATCH_UP_MS): CatchUp {
   let timer: ReturnType<typeof setTimeout> | null = null;

@@ -64,11 +64,7 @@ type HeaderActionEvent = {
   stopPropagation?: () => void;
 };
 
-/**
- * Chooses what the prompt can say at a given width. The descriptive label earns
- * its space before the shortcut hint does, because the prompt is what tells a
- * first-time user the command bar exists at all.
- */
+/** Chooses what the prompt can say at a given width. */
 function resolveHeaderPromptContent(width: number, shortcutLabel: string): {
   placeholder: string;
   shortcut: string;
@@ -86,28 +82,12 @@ const PROMPT_CARET = "> ";
 /** Cells kept clear between what the open prompt shows and the keys it names at its end. */
 const PROMPT_HINT_GAP = 2;
 
-/**
- * The topbar's own fill in the terminal. The prompt used to be the only thing
- * wearing it, which left the bar reading as a pale input pasted onto a darker
- * strip; now the whole row carries it and the prompt paints nothing of its own.
- * Desktop has real chrome to sit on and uses the header colour directly.
- */
+/** The topbar's own fill in the terminal. */
 function headerSurface(colors: ReturnType<typeof useThemeColors>): string {
   return blendHex(colors.header, colors.bg, 0.55);
 }
 
-/**
- * Desktop chrome for the prompt. Closed it draws nothing: no fill and no edge,
- * so the caret and its placeholder sit straight on the header instead of in a
- * pale box pasted onto it. The hover fill is the whole affordance, and the
- * border stays in the box model as a transparent hairline so opening the bar
- * cannot shift the text by a pixel. Open it is the top half of the command
- * surface: same fill, same border and same shadow as the sheet, rounded only
- * where it is not touching it, and stretched to the header's full height so the
- * two meet with no gap. Both boxes take their left edge and width from
- * `resolveHeaderPromptGeometry`, so the seam is invisible rather than nearly
- * invisible.
- */
+/** Desktop chrome for the prompt. */
 function nativePromptSurfaceStyle(colors: ReturnType<typeof useThemeColors>, open: boolean) {
   if (!open) {
     return {

@@ -1,15 +1,10 @@
 import type { CompanyFrom } from "../types/company-from";
-/**
- * Schedule 13D and 13G beneficial ownership reports about one issuer, as
- * `GET /cloud/sec/beneficial-owners` returns them. Percentages are percent
- * points (7.3 means 7.3% of the class) and dates are `YYYY-MM-DD`.
- */
+/** Schedule 13D and 13G beneficial ownership reports about one issuer, as `GET /cloud/sec/beneficial-owners` returns them. */
 
 type BeneficialOwnerKind = "13D" | "13G";
 /**
- * What the filer's latest report says it holds: `below-threshold` is a
- * reported stake under 5% (still a stake, no longer reportable), `exited` a
- * report of zero shares or 0%.
+ * What the filer's latest report says it holds: `below-threshold` is a reported stake under 5% (still
+ * a stake, no longer reportable), `exited` a report of zero shares or 0%.
  */
 export type BeneficialOwnerStatus = "holder" | "below-threshold" | "exited";
 /** Which reports to list; the route takes the kind in capitals. */
@@ -22,10 +17,7 @@ export interface BeneficialOwnerReportingPerson {
   shares: number | null;
 }
 
-/**
- * One report: the latest per filer in `owners`, every report in `filings`.
- * The previous-report fields and `status` come only with `owners`.
- */
+/** One report: the latest per filer in `owners`, every report in `filings`. */
 export interface BeneficialOwnerFiling {
   filerCik: string | null;
   filerName: string;

@@ -12,9 +12,8 @@ export const SPIN_OFF_FLAG = "spin-off";
 export const ADJUSTMENT_FLAG = "adjustment";
 
 /**
- * A close this far below the one before can be a business leaving the line
- * rather than the market: only then are the listing's corporate actions read
- * beside its bars.
+ * A close this far below the one before can be a business leaving the line rather than the market:
+ * only then are the listing's corporate actions read beside its bars.
  */
 const BREAK_FALL = 0.2;
 
@@ -37,10 +36,8 @@ export function hasPriceBreak(rows: readonly Pick<DemergerRow, "close">[]): bool
 }
 
 /**
- * The bar a corporate action's ex-date falls in: the daily bar of that
- * session (the next one when the source has none of it), or the week's or
- * month's bar that holds it. -1 when the bars do not reach it, or, with
- * `barBefore`, when no bar comes before it (a demerger's fall needs one).
+ * The bar a corporate action's ex-date falls in: the daily bar of that session (the next one when the
+ * source has none of it), or the week's or month's bar that holds it. -1 when the bars do not reach it, or, with `barBefore`, when no bar comes before it (a demerger's fall needs one).
  */
 function actionBarIndex(rows: readonly DemergerRow[], exDate: string, barBefore: boolean): number {
   const day = (row: DemergerRow) => row.date.slice(0, 10);

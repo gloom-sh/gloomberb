@@ -298,16 +298,8 @@ export interface ScreenUpdateResult {
 }
 
 /**
- * Updates the screen's `exchange` filter with smart currency alignment:
- * - Selecting exchanges with one shared home currency (e.g. `HKEX -> HKD`,
- *   `JPX -> JPY`, `HOSE -> VND`, `XETRA + EPA -> EUR`) automatically switches
- *   `currency` to that home currency so results immediately appear instead of
- *   returning 0 rows in USD.
- * - If the only previous criterion was the untouched USD `Market cap >= 10B`
- *   default and the user picks a non-USD exchange, drops that arbitrary floor
- *   so the full exchange ranks biggest-to-smallest right away.
- * - Selecting exchanges across multiple currencies switches to "All currencies"
- *   and moves monetary sorts off `marketCap` cleanly instead of failing.
+ * Updates the screen's `exchange` filter with smart currency alignment: - Selecting exchanges with one
+ * shared home currency (e.g. `HKEX -> HKD`, `JPX -> JPY`, `HOSE -> VND`, `XETRA + EPA -> EUR`) automatically switches `currency` to that home currency so results immediately appear instead of returning 0 rows in USD. - If the only previous criterion was the untouched USD `Market cap >= 10B` default and the user picks a non-USD exchange, drops that arbitrary floor so the full exchange ranks biggest-to-smallest right away. - Selecting exchanges across multiple currencies switches to "All currencies" and moves monetary sorts off `marketCap` cleanly instead of failing.
  */
 export function applyExchangeFilter(
   definition: ScreenDefinition,

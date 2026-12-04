@@ -33,11 +33,7 @@ export interface OnboardingAccountState {
   syncExistingAccountSession: () => void;
 }
 
-/**
- * Owns the account step's sub-state machine; the email attempt itself is the
- * one the cloud auth form runs. Skipping never routes through here, so a
- * failed or hung request can't keep the user from finishing onboarding.
- */
+/** Owns the account step's sub-state machine; the email attempt itself is the one the cloud auth form runs. */
 export function useOnboardingAccount({
   nextStep,
   setEditingField,

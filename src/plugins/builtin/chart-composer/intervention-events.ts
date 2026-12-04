@@ -29,13 +29,8 @@ export function chartInterventionPair(spec: ChartSpec): FxInterventionPair | nul
 }
 
 /**
- * Japan's interventions as chart events, each on the bar that holds its day:
- * the day's first bar (its daily bar, or its first intraday one), else the bar
- * before it, which a weekly or monthly bar starting earlier is. A total with
- * no day yet is dotted from its first day's bar to its last day's. `barTimes`
- * are the pair's bar times, oldest first; a daily or longer bar counts as the
- * nearest UTC day, since one is stamped at a venue's midnight (23:00Z for
- * London's in summer).
+ * Japan's interventions as chart events, each on the bar that holds its day: the day's first bar (its
+ * daily bar, or its first intraday one), else the bar before it, which a weekly or monthly bar starting earlier is.
  */
 function interventionChartEvents(
   markers: readonly FxInterventionMarker[],

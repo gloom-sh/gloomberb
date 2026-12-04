@@ -9,12 +9,7 @@ import { ButtonActionScope } from "./action-scope";
 import { blendForContrast, higherContrast } from "../../theme/color-utils";
 import { Button } from "./button";
 
-/**
- * Asking again from an empty or failed state. The state draws the button
- * (first, so it answers Enter), keeps it busy while the check runs, and when
- * the answer comes back the same, says when it checked: otherwise a press that
- * changes nothing on screen looks like a press that did nothing.
- */
+/** Asking again from an empty or failed state. */
 export interface StatusRetry {
   /** Asks again. A returned promise keeps the button busy until it settles. */
   onRetry: () => unknown;
@@ -22,11 +17,7 @@ export interface StatusRetry {
   label?: string;
   /** The label while it runs: "Retrying..." for the default label. */
   pendingLabel?: string;
-  /**
-   * The same check running from anywhere (the button, `r`, a timer), such as
-   * a resource's `loading`. Needed when the old answer stays on screen while
-   * it runs, as an uncovered company does.
-   */
+  /** The same check running from anywhere (the button, `r`, a timer), such as a resource's `loading`. */
   pending?: boolean;
   /** Said after "Checked just now." when an empty state comes back the same, such as "Still no careers system." */
   unchanged?: string;
@@ -55,9 +46,8 @@ function isThenable(value: unknown): value is PromiseLike<unknown> {
 }
 
 /**
- * A check is the button's own promise, `retry.pending`, or the body showing
- * its spinner (`shown === "loading"`) once a retry has been offered. When one
- * ends on the empty or failed state it started from, the answer did not change.
+ * A check is the button's own promise, `retry.pending`, or the body showing its spinner (`shown ===
+ * "loading"`) once a retry has been offered.
  */
 function useRetryFeedback(retry: StatusRetry | undefined, shown: ShownStatus | "loading"): RetryFeedback {
   const [, rerender] = useReducer((count: number) => count + 1, 0);

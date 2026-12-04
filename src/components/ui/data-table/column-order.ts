@@ -1,15 +1,6 @@
-/**
- * Dragging a table's header moves its column, and the pane remembers the
- * order. These are the rules every renderer and the pane's settings share:
- * which leading columns stay put, where a drop lands, how a remembered order
- * applies to the columns a pane passes, and how a move is written back.
- */
+/** Dragging a table's header moves its column, and the pane remembers the order. */
 
-/**
- * The pane setting a table's remembered column order is kept under, by table
- * (`DataTableColumnReorder.key`). Every kit table in every pane writes it, so
- * it takes the reserved `pane.` prefix: a plugin's own settings never use it.
- */
+/** The pane setting a table's remembered column order is kept under, by table (`DataTableColumnReorder.key`). */
 export const COLUMN_ORDER_SETTING = "pane.columnOrder";
 
 /** How far a press on a header moves before it drags its column rather than sorting: pixels on the desktop and the web. */
@@ -27,9 +18,8 @@ interface OrderedColumn {
 }
 
 /**
- * The leading columns that name the row and stay first: the first column, and
- * with it the narrow unlabeled or rank columns before it, so a selection
- * marker or a rank stays beside the ticker it marks.
+ * The leading columns that name the row and stay first: the first column, and with it the narrow
+ * unlabeled or rank columns before it, so a selection marker or a rank stays beside the ticker it marks.
  */
 export function rowAnchorColumnCount(columns: readonly OrderedColumn[]): number {
   let count = 0;
@@ -40,12 +30,7 @@ export function rowAnchorColumnCount(columns: readonly OrderedColumn[]): number 
   return count;
 }
 
-/**
- * The columns in the remembered order. The anchored columns stay first as the
- * pane gave them; the others follow `saved`, and one it does not name (a
- * column the pane added since) keeps its place after the column before it in
- * the pane's own order. The same array when nothing moves.
- */
+/** The columns in the remembered order. */
 export function orderColumns<C extends { id: string }>(
   columns: readonly C[],
   saved: readonly string[] | undefined,
@@ -74,13 +59,8 @@ export function orderColumns<C extends { id: string }>(
 }
 
 /**
- * The gap a dragged column would drop into, for a pointer at `x`: 0 before the
- * first column, `spans.length` after the last, never before the anchored ones.
- * `spans` are the columns' extents in the same units as `x`. `frozenEnd` is
- * where a frozen first column ends on screen while the table is scrolled
- * under it: the columns it covers cannot be dropped beside, so a pointer over
- * it means the first gap past it, and a column it half covers is judged by
- * the part that shows.
+ * The gap a dragged column would drop into, for a pointer at `x`: 0 before the first column,
+ * `spans.length` after the last, never before the anchored ones.
  */
 export function columnDropBoundary(
   spans: readonly { start: number; end: number }[],
@@ -125,13 +105,7 @@ export function moveColumnId(
   return next;
 }
 
-/**
- * The order to remember once a move turns the table's `before` order into
- * `after` (the same ids). The table's ids take the places they held in
- * `saved` in their new order, so a column the table does not show now (one
- * a narrow pane dropped, another view's) keeps its own place. Ids `saved`
- * does not have yet go in after the id before them in `before`.
- */
+/** The order to remember once a move turns the table's `before` order into `after` (the same ids). */
 export function rememberColumnOrder(
   saved: readonly string[] | undefined,
   before: readonly string[],

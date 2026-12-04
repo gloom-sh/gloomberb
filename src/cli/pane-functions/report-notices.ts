@@ -4,9 +4,8 @@ import type { PaneDef, PaneTemplateDef } from "../../types/plugin";
 import { isFiniteNumber, isRecord } from "../../utils/guards";
 
 /**
- * What a function declares its view's data to be: its pane's
- * `reportFreshness`, or its template's, which names the one view it opens
- * when the pane hosts several (DDIS in Fixed Income).
+ * What a function declares its view's data to be: its pane's `reportFreshness`, or its template's,
+ * which names the one view it opens when the pane hosts several (DDIS in Fixed Income).
  */
 export function declaredReportFreshness(resolved: {
   pane: Pick<PaneDef, "reportFreshness">;
@@ -23,12 +22,8 @@ export interface RenderedReportNotices {
 }
 
 /**
- * What a rendered pane says about the rows it lists, from the `report-notice`
- * nodes it publishes: `{ text, key?, value? }`, or `{ texts }` for the
- * warnings behind its footer's ⚠ (usePaneNoticeFooter). The pane knows what
- * its view leaves out (the option chain's strike window) and what its figures
- * cannot be read without (a filing conflict, the rate a figure was converted
- * at); the report repeats it, each line once.
+ * What a rendered pane says about the rows it lists, from the `report-notice` nodes it publishes: `{
+ * text, key?, value? }`, or `{ texts }` for the warnings behind its footer's ⚠ (usePaneNoticeFooter).
  */
 export function renderedReportNotices(semanticUi: readonly RemoteUiNodeSnapshot[]): RenderedReportNotices {
   const notices: string[] = [];
@@ -47,11 +42,8 @@ export function renderedReportNotices(semanticUi: readonly RemoteUiNodeSnapshot[
 }
 
 /**
- * Why a rendered pane cannot give the report it was asked for, from the
- * `report-failure` node it publishes: `{ message, details? }`. OMON opened on
- * an expiry the chain does not list says so in its body; the report fails with
- * the error the plain command (`options --expiration`) prints, instead of
- * reading that body back as a view. Null when the pane publishes none.
+ * Why a rendered pane cannot give the report it was asked for, from the `report-failure` node it
+ * publishes: `{ message, details? }`.
  */
 export function renderedReportFailure(semanticUi: readonly RemoteUiNodeSnapshot[]): { message: string; details?: string } | null {
   const metadata = semanticUi.find((node) => node.role === "report-failure")?.metadata;
@@ -62,19 +54,16 @@ export function renderedReportFailure(semanticUi: readonly RemoteUiNodeSnapshot[
 }
 
 /**
- * Whether the rendered view dates its data in its own footer, which the
- * quotes the page loaded do not date (`own-status`): a DES research tab such
- * as Ownership, whose holdings the listing's quote says nothing of. A capture
- * of it keeps that footer, and its status line is never the quotes'.
+ * Whether the rendered view dates its data in its own footer, which the quotes the page loaded do not
+ * date (`own-status`): a DES research tab such as Ownership, whose holdings the listing's quote says nothing of.
  */
 export function rendersOwnStatus(semanticUi: readonly RemoteUiNodeSnapshot[]): boolean {
   return semanticUi.some((node) => node.role === "own-status");
 }
 
 /**
- * The load a rendered pane says failed, from the `pane-load-error` node its
- * status footer publishes (usePaneStatusFooter): the error the footer shows.
- * Null when the pane loaded, or is loading.
+ * The load a rendered pane says failed, from the `pane-load-error` node its status footer publishes
+ * (usePaneStatusFooter): the error the footer shows.
  */
 export function renderedLoadError(semanticUi: readonly RemoteUiNodeSnapshot[]): string | null {
   const message = semanticUi.find((node) => node.role === "pane-load-error")?.metadata?.message;
@@ -98,17 +87,8 @@ function isStringList(value: unknown): value is string[] {
 }
 
 /**
- * How current a rendered pane says its data is, from the `report-freshness`
- * node it publishes: `{ asOf?, status?, delayMinutes?, source?, sources?,
- * maxAgeMinutes?, oldestAge?, ageOnly?, note?, noteVariants?, basis?, asOfLabel?, datesEachVenue? }`; `basis` names what a pane
- * that is not a feed lists, when one pane lists different things (NI's
- * stories, and its LTR code's letters). A capture keeps no footer status and
- * few cells carry a time, so a pane that knows its feed (OMON's chain) dates
- * the report here, as the plain command over the same data does, and a pane
- * over several venues (PERP) dates each one as its report does, as does one
- * whose quotes trade on several markets (RV's `datesEachVenue`). A pane whose
- * figures come from several dated quotes (FXC's pair rates) publishes them
- * instead, see `renderedReportObservations`.
+ * How current a rendered pane says its data is, from the `report-freshness` node it publishes: `{
+ * asOf?, status?, delayMinutes?, source?, sources?, maxAgeMinutes?, oldestAge?, ageOnly?, note?, noteVariants?, basis?, asOfLabel?, datesEachVenue? }`; `basis` names what a pane that is not a feed lists, when one pane lists different things (NI's stories, and its LTR code's letters).
  */
 export function renderedReportFreshness(
   semanticUi: readonly RemoteUiNodeSnapshot[],
@@ -135,12 +115,8 @@ export function renderedReportFreshness(
 }
 
 /**
- * The dated observations a rendered pane's figures come from, from the
- * `observations` its `report-freshness` node publishes: one record per quote
- * or rate, in the fields of a headless report's rows (`quoteTime`,
- * `dataSource`, `delayMinutes`, `stale`, `sessionExchange`, `marketState`).
- * The report reads them as it reads those rows, so it says what the newest is,
- * how far the feed is held back, which are stale and where the market stands.
+ * The dated observations a rendered pane's figures come from, from the `observations` its
+ * `report-freshness` node publishes: one record per quote or rate, in the fields of a headless report's rows (`quoteTime`, `dataSource`, `delayMinutes`, `stale`, `sessionExchange`, `marketState`).
  */
 export function renderedReportObservations(semanticUi: readonly RemoteUiNodeSnapshot[]): Record<string, unknown>[] {
   const observations = semanticUi.find((node) => node.role === "report-freshness")?.metadata?.observations;
@@ -148,11 +124,8 @@ export function renderedReportObservations(semanticUi: readonly RemoteUiNodeSnap
 }
 
 /**
- * The report options that print what a rendered pane shows, when it shows
- * another view than it was opened on, from the `report-options` node it
- * publishes: `{ options: { date: "2026-11-17" } }` for OVDV standing in its
- * stored close while the chain is closed. A capture reads its report with
- * them, so what it says it covers is what it shows. Empty when none.
+ * The report options that print what a rendered pane shows, when it shows another view than it was
+ * opened on, from the `report-options` node it publishes: `{ options: { date: "2026-11-17" } }` for OVDV standing in its stored close while the chain is closed.
  */
 export function renderedReportOptions(semanticUi: readonly RemoteUiNodeSnapshot[]): Record<string, string> {
   const options = semanticUi.find((node) => node.role === "report-options")?.metadata?.options;

@@ -1,29 +1,20 @@
 import { createContext, useContext, useId, useLayoutEffect, useMemo, useState, type ReactNode } from "react";
 
-/**
- * The Ticker Research strip owns h/l and the arrows. A tab's content can show
- * its own strip (Holders' chart/table) or a detail that moves with h/l (a 13F
- * fund's sections); this says which of them gets the keys, so it never depends
- * on which handler registered first.
- */
+/** The Ticker Research strip owns h/l and the arrows. */
 interface ResearchTabKeys {
   claim(owner: string, claimed: boolean): void;
 }
 
 const ResearchTabKeysContext = createContext<ResearchTabKeys | null>(null);
 
-/**
- * True inside a Ticker Research tab. A strip of the tab's own leaves h/l to the
- * research strip there and switches with its own key instead.
- */
+/** True inside a Ticker Research tab. */
 export function useInResearchTab(): boolean {
   return useContext(ResearchTabKeysContext) !== null;
 }
 
 /**
- * While `claimed`, h/l and the arrows go to the caller instead of the research
- * strip, the way a pane's own tabs let go of them while a detail is open. Esc
- * closing the detail hands them back. Outside the research pane it does nothing.
+ * While `claimed`, h/l and the arrows go to the caller instead of the research strip, the way a pane's
+ * own tabs let go of them while a detail is open.
  */
 export function useClaimResearchTabKeys(claimed: boolean): void {
   const context = useContext(ResearchTabKeysContext);

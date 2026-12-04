@@ -1,8 +1,6 @@
 import { canonicalExchange, EXCHANGE_TIME_ZONES, isKnownExchangeCode, parsePublicTickerKey } from "./exchanges";
 
-// The fiat codes a pair against USD is read as FX for, never as a coin. The
-// list Cloud reads: it serves these pairs by the same rule, so a copy judged
-// here as current or stale agrees with the answer it was fetched from.
+// The fiat codes a pair against USD is read as FX for, never as a coin.
 const FIAT_CURRENCY_CODES = new Set([
   "USD", "EUR", "JPY", "GBP", "CHF", "CAD", "AUD", "NZD", "CNY", "CNH", "HKD", "SGD", "SEK", "NOK", "DKK",
   "ZAR", "INR", "BRL", "MXN", "KRW", "TWD", "ILS", "PLN", "TRY", "CZK", "HUF",
@@ -25,11 +23,8 @@ function isQuotedCoinPair(symbol: string): boolean {
 }
 
 /**
- * A series that trades around the clock: anything on the crypto venue (CCC), or
- * a coin quoted in dollars whether or not the caller named that venue. A bare
- * BTC-USD is the coin, not a US listing; a bare BTC (no quote) is a US fund. A
- * bare coin quoted in euros or in another coin (BTC-EUR) is the coin too, never
- * a US listing whose session closed at 16:00 New York.
+ * A series that trades around the clock: anything on the crypto venue (CCC), or a coin quoted in
+ * dollars whether or not the caller named that venue.
  */
 export function isRoundTheClockCoin(symbol?: string, exchange?: string): boolean {
   const parsed = symbol ? parsePublicTickerKey(symbol) : null;
@@ -40,9 +35,8 @@ export function isRoundTheClockCoin(symbol?: string, exchange?: string): boolean
 }
 
 /**
- * A message as a reader takes it: a coin named by its pair (USDT-USD), never with
- * the crypto venue's internal code after it (USDT-USD:CCC). A credit rating's CCC,
- * which no listing precedes, stays.
+ * A message as a reader takes it: a coin named by its pair (USDT-USD), never with the crypto venue's
+ * internal code after it (USDT-USD:CCC).
  */
 export function withoutCryptoVenueCode(text: string): string {
   return text.replace(/(\S):CCC\b/g, "$1");
@@ -50,11 +44,7 @@ export function withoutCryptoVenueCode(text: string): string {
 
 const SLASH_COIN_PAIR = /^([A-Z0-9]{1,15})\/(USD|EUR|GBP|JPY|KRW|CAD|INR|CNY|AUD|USDT|USDC|BTC|ETH)$/;
 
-/**
- * What the crypto venue (CCC) quotes a coin in: BTC-GBP, BTC-KRW, LINK-ETH.
- * It has no coin in a stablecoin (BTC-USDT) or in most other currencies
- * (BTC-TRY, BTC-BRL).
- */
+/** What the crypto venue (CCC) quotes a coin in: BTC-GBP, BTC-KRW, LINK-ETH. */
 const VENUE_QUOTE_LEGS: ReadonlySet<string> = new Set(["USD", "EUR", "GBP", "JPY", "KRW", "CAD", "INR", "CNY", "AUD", "BTC", "ETH"]);
 
 let isoCurrencyCodes: ReadonlySet<string> | null = null;

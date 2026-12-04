@@ -109,9 +109,7 @@ export function useSecFilingContentCache({
   const nextTarget = upcoming[0] ?? null;
   const contentEntry = useSecFilingContent(nextTarget);
 
-  // The queue takes one filing at a time; the next few are read beside it, and
-  // taken from the coordinator once the head settles (below). Each is asked
-  // once per scope: the coordinator shares a read in flight and keeps it.
+  // The queue takes one filing at a time; the next few are read beside it, and taken from the coordinator once the head settles (below).
   const readAhead = useRef<{ scopeKey: string; keys: Set<string> }>({ scopeKey, keys: new Set() });
   useEffect(() => {
     const coordinator = getSharedMarketDataCoordinator();

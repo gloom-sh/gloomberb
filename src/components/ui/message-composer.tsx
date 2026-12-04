@@ -20,10 +20,7 @@ export interface MessageComposerProps {
   onSubmit?: () => void;
   keyBindings?: Array<Record<string, unknown>>;
   wrapText?: boolean;
-  /**
-   * Desktop and web: a control at the end of the field, such as an attach
-   * button. The terminal draws only the field.
-   */
+  /** Desktop and web: a control at the end of the field, such as an attach button. */
   accessory?: ReactNode;
 }
 

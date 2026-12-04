@@ -1,11 +1,6 @@
 import type { InstrumentSearchResult } from "../types/instrument";
 
-/**
- * Company names as venues spell them, compared and shortened for sentences.
- * One company's listings carry its name with different legal forms and share
- * wording ("Microsoft Corporation Common Stock", "Coca-Cola Company CDR"), so
- * they are compared by the words that say whose they are.
- */
+/** Company names as venues spell them, compared and shortened for sentences. */
 
 // Letters that do not decompose into a plain one and an accent: Sabancı is Sabanci as venues and search spell it.
 const UNDECOMPOSED_LETTERS: Readonly<Record<string, string>> = {
@@ -71,10 +66,8 @@ function companyWords(name: string | null | undefined): Set<string> {
 }
 
 /**
- * Whether two names are one company's, however each venue spells it: one
- * name's words are all in the other's, so "SPDR S&P 500 ETF Trust" is State
- * Street's, "Coca-Cola Company CDR" Coca-Cola's, and "CAR Group" not Avis
- * Budget Group. An empty name matches none.
+ * Whether two names are one company's, however each venue spells it: one name's words are all in the
+ * other's, so "SPDR S&P 500 ETF Trust" is State Street's, "Coca-Cola Company CDR" Coca-Cola's, and "CAR Group" not Avis Budget Group.
  */
 export function sameCompany(left: string | null | undefined, right: string | null | undefined): boolean {
   const a = companyWords(left);
@@ -92,10 +85,8 @@ const LEGAL_FORM_NAMES: Readonly<Record<string, string>> = {
 };
 
 /**
- * The legal form a company's name ends with, before any share wording, one
- * name for each of its spellings: "corporation" for "Blue Owl Capital Corp"
- * and "Blue Owl Capital Corporation", "incorporated" for "Blue Owl Capital
- * Inc.". Null for a name that ends without one, or is nothing else.
+ * The legal form a company's name ends with, before any share wording, one name for each of its
+ * spellings: "corporation" for "Blue Owl Capital Corp" and "Blue Owl Capital Corporation", "incorporated" for "Blue Owl Capital Inc.".
  */
 export function legalForm(name: string | null | undefined): string | null {
   const words = foldNameLetters(name ?? "").toLowerCase().replace(/\./g, "").split(/[^\p{L}\p{N}]+/u).filter(Boolean);
@@ -105,13 +96,8 @@ export function legalForm(name: string | null | undefined): string | null {
 }
 
 /**
- * Which names are another company than the one a name typed with its legal
- * form means, among `names` (the lines search found): the typed name under
- * another legal form, once a line bears it under the typed one. "Blue Owl
- * Capital Corporation" is Blue Owl Capital Corp (OBDC), so Blue Owl Capital
- * Inc. (OWL) is another company, though one company's venues spell its
- * legal form many ways and the names are alike without it. Typed without a
- * legal form, or with one no line bears, no name is.
+ * Which names are another company than the one a name typed with its legal form means, among `names`
+ * (the lines search found): the typed name under another legal form, once a line bears it under the typed one.
  */
 export function otherLegalFormCompany(
   typed: string,
@@ -128,12 +114,8 @@ export function otherLegalFormCompany(
 }
 
 /**
- * Whether two names are one company's name however each venue writes the legal
- * form and the share wording: "Deutsche Post AG" and "Deutsche Post" are, "DHL
- * Express" and "DHL" are not (`sameCompany` would read them as one, since one
- * name's words are all in the other's). For a name the data service gives a
- * company besides its own (a former name, a trade name), which a line is told
- * by only when it is exactly that name. An empty name matches none.
+ * Whether two names are one company's name however each venue writes the legal form and the share
+ * wording: "Deutsche Post AG" and "Deutsche Post" are, "DHL Express" and "DHL" are not (`sameCompany` would read them as one, since one name's words are all in the other's).
  */
 export function sameCompanyName(left: string | null | undefined, right: string | null | undefined): boolean {
   const a = companyKey(left ?? "");
@@ -161,18 +143,8 @@ export interface CompanyLineFacts {
 }
 
 /**
- * The lines among `lines` that are `lead`'s company's own (`sameCompany`),
- * less those under a name that adds words for another business, though one
- * name's words are all in the other's: Siemens Energy AG and Siemens
- * Healthineers AG are not Siemens AG, nor Sony Financial Group Sony Group. A
- * name is another business's where a venue lists a line under it beside a
- * line under the lead's own name (both on XETRA, both in Tokyo), or where it
- * and a line under the lead's name are each marked as a home line, since a
- * company has one (Siemens Ltd. on NSE beside Siemens AG on XETRA). Receipts
- * are named for the shares they hold, so they never tell two businesses
- * apart, and nor do words that name a class of shares (Class B). A name with
- * more words on no shared venue stays the company's (Deutsche Lufthansa AG on
- * XETRA for LUFTHANSA on Budapest). `lead` is always one of them.
+ * The lines among `lines` that are `lead`'s company's own (`sameCompany`), less those under a name
+ * that adds words for another business, though one name's words are all in the other's: Siemens Energy AG and Siemens Healthineers AG are not Siemens AG, nor Sony Financial Group Sony Group.
  */
 export function companyLines<T>(lead: T, lines: readonly T[], facts: (line: T) => CompanyLineFacts): T[] {
   const own = facts(lead);
@@ -191,10 +163,8 @@ export function companyLines<T>(lead: T, lines: readonly T[], facts: (line: T) =
 }
 
 /**
- * How many words a listing's name has beyond a company name typed for it,
- * which it must have every word of: 0 for the same name however each spells
- * its legal form ("Whirlpool Corp" for "Whirlpool Corporation"), 2 for
- * "Whirlpool of India Ltd.". Null when it lacks a word, or nothing was typed.
+ * How many words a listing's name has beyond a company name typed for it, which it must have every
+ * word of: 0 for the same name however each spells its legal form ("Whirlpool Corp" for "Whirlpool Corporation"), 2 for "Whirlpool of India Ltd.".
  */
 export function companyNameExtraWords(typed: string, name: string | null | undefined): number | null {
   const wanted = companyWords(typed);
@@ -204,9 +174,8 @@ export function companyNameExtraWords(typed: string, name: string | null | undef
 }
 
 /**
- * Whether a typed word is a short form of a name's word, as a list writes
- * one: its first letter and the rest in order, at least three letters
- * (`intl` for international, `hldgs` for holdings, `grp` for group).
+ * Whether a typed word is a short form of a name's word, as a list writes one: its first letter and
+ * the rest in order, at least three letters (`intl` for international, `hldgs` for holdings, `grp` for group).
  */
 function abbreviates(short: string, word: string): boolean {
   if (short.length < 3 || short.length >= word.length || short[0] !== word[0] || !/^\p{L}+$/u.test(short)) return false;
@@ -219,13 +188,8 @@ function abbreviates(short: string, word: string): boolean {
 }
 
 /**
- * `companyNameExtraWords` for a name typed with short forms, as a list or a
- * spreadsheet writes it ("philip morris intl" for Philip Morris
- * International Inc.): each typed word is one of the name's, or a short form
- * of another of its words (`abbreviates`). `extra` counts the name's words
- * left unmatched, `abbreviated` the typed words read as short forms, so an
- * exact name ranks before one only a short form reaches. Null when a typed
- * word is in the name neither way, or nothing was typed.
+ * `companyNameExtraWords` for a name typed with short forms, as a list or a spreadsheet writes it
+ * ("philip morris intl" for Philip Morris International Inc.): each typed word is one of the name's, or a short form of another of its words (`abbreviates`).
  */
 export function companyNameMatch(typed: string, name: string | null | undefined): { extra: number; abbreviated: number } | null {
   const wanted = companyWords(typed);
@@ -254,13 +218,8 @@ function instrumentWords(name: string | null | undefined): Set<string> {
 }
 
 /**
- * Whether two venues' names can be one instrument's: one company's
- * (`sameCompany`), or one fund's however a venue words it, with or without
- * "ETF", "Index Fund" or "Trust" ("Technology Select Sector SPDR Fund" in
- * Buenos Aires is State Street's ETF in New York). Two names that are not are
- * another company's or another fund's ("W.A.G Payment Solutions" is not the
- * iShares fund, nor "UBS MSCI India" iShares' India fund). An empty name
- * matches none.
+ * Whether two venues' names can be one instrument's: one company's (`sameCompany`), or one fund's
+ * however a venue words it, with or without "ETF", "Index Fund" or "Trust" ("Technology Select Sector SPDR Fund" in Buenos Aires is State Street's ETF in New York).
  */
 export function sameListedName(left: string | null | undefined, right: string | null | undefined): boolean {
   if (sameCompany(left, right)) return true;
@@ -272,9 +231,8 @@ export function sameListedName(left: string | null | undefined, right: string | 
 }
 
 /**
- * Whether a venue names its line a depositary receipt ("Toyota Motor
- * Corporation CEDEAR", "SS SPDR S&P 500 ETF Trust - CEDEAR"): a receipt of a
- * line elsewhere, whose short form of that line's name says little of whose it is.
+ * Whether a venue names its line a depositary receipt ("Toyota Motor Corporation CEDEAR", "SS SPDR S&P
+ * 500 ETF Trust - CEDEAR"): a receipt of a line elsewhere, whose short form of that line's name says little of whose it is.
  */
 export function namesDepositaryReceipt(name: string | null | undefined): boolean {
   return /\b(?:cedears?|adrs?|ads|cdrs?|cdis?|depositary)\b/i.test(name ?? "");
@@ -299,18 +257,12 @@ export function groupByCompany<T>(
   return groups;
 }
 
-/**
- * A one-letter code a venue pads onto the end of a name after a run of
- * spaces: the `R` of "Americold Realty Trust Inc.   R". A longer word there
- * (`AG`, `ASA`) is the name's own.
- */
+/** A one-letter code a venue pads onto the end of a name after a run of spaces: the `R` of "Americold Realty Trust Inc. R". */
 const STRAY_NAME_TAIL = /\s{2,}[A-Za-z0-9]$/;
 
 /**
- * A listing's name as a venue's file writes it, without the stray fragment a
- * fixed-width file leaves after a run of spaces ("Americold Realty Trust
- * Inc.   R" on Hanover is "Americold Realty Trust Inc."), and with its spaces
- * single. A name that is only the fragment keeps it.
+ * A listing's name as a venue's file writes it, without the stray fragment a fixed-width file leaves
+ * after a run of spaces ("Americold Realty Trust Inc. R" on Hanover is "Americold Realty Trust Inc."), and with its spaces single.
  */
 export function cleanListingName(name: string): string {
   const trimmed = name.trim();
@@ -319,9 +271,8 @@ export function cleanListingName(name: string): string {
 }
 
 /**
- * A company's name without its legal form, for sentences: "Avis Budget Group,
- * Inc." is "Avis Budget Group", and "Wells Fargo & Company" is "Wells Fargo",
- * never cut at its "&".
+ * A company's name without its legal form, for sentences: "Avis Budget Group, Inc." is "Avis Budget
+ * Group", and "Wells Fargo & Company" is "Wells Fargo", never cut at its "&".
  */
 export function shortCompanyName(name: string): string {
   const words = name.trim().split(/\s+/).filter(Boolean);

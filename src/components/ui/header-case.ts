@@ -1,7 +1,4 @@
-/**
- * Table headers read in one case everywhere, whatever case a pane wrote them
- * in. Greek letters keep theirs: σ and Σ mean different things.
- */
+/** Table headers read in one case everywhere, whatever case a pane wrote them in. */
 export function headerCase(label: string): string {
   return label.replace(/[^Ͱ-Ͽ]+/g, (run) => run.toLocaleUpperCase());
 }
@@ -12,11 +9,7 @@ const MINOR_WORDS = new Set([
   "of", "on", "or", "per", "the", "to", "via", "vs", "with",
 ]);
 
-/**
- * Section headings read in title case. A lower-case word is capitalised
- * (`By function` reads `By Function`); a word with any capital is kept as
- * written, so acronyms and names survive (`EPS comparison`, `iShares`).
- */
+/** Section headings read in title case. */
 export function titleCase(label: string): string {
   const parts = label.split(/([\s/]+)/);
   const words = parts.flatMap((part, index) => (index % 2 === 0 && part ? [index] : []));

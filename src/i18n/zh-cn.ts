@@ -1,9 +1,4 @@
-/**
- * Simplified Chinese dictionary, keyed by the original English UI text.
- * Untranslated strings fall back to English at runtime, so entries can be
- * added incrementally. Keep finance jargon precise; keep entries terse so
- * fixed-width terminal layouts stay readable.
- */
+/** Simplified Chinese dictionary, keyed by the original English UI text. */
 export const zhCN: Record<string, string> = {
   "NAV · as of {date}": "NAV · 截至{date}",
   // ── Common UI ────────────────────────────────────────────────

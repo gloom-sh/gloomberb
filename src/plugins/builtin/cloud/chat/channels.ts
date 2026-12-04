@@ -99,12 +99,7 @@ export async function openDmTargetFromCommand(ctx: GloomPluginContext, usernames
   if (channel && isCurrent()) openChatConversation(ctx, channel.id);
 }
 
-/**
- * `DM` in the command bar. Bare, it lists your DMs and groups, unread first,
- * then the latest, and ends with New DM, which opens the Chat pane's dialog.
- * With names after it, the conversations those names find come first, then
- * the row that starts or opens a DM with exactly what was typed.
- */
+/** `DM` in the command bar. */
 export function buildDmCommandResults(ctx: GloomPluginContext, arg: string): CommandResultDef[] {
   const list = chatController.listConversations();
   const conversations = list

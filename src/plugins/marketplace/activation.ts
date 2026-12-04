@@ -5,13 +5,7 @@ export type PluginActivation =
   | { ok: true; pluginId: string; name: string; restart?: boolean }
   | { ok: false; error: string; name?: string };
 
-/**
- * Brings a freshly installed or updated checkout into this session. What
- * cannot be activated is still recorded, with its error, so the row says
- * `failed` and the detail says why rather than the plugin simply not
- * appearing until a restart. The Plugins pane and the automatic updater both
- * come through here, so an update lands the same way whichever of them ran it.
- */
+/** Brings a freshly installed or updated checkout into this session. */
 export async function activateInstalledPlugin(
   directory: string,
   host: MarketplaceHost,
@@ -52,9 +46,8 @@ export async function activateInstalledPlugin(
 }
 
 /**
- * Brings a fresh install into this session, the sibling plugins it brought
- * along first: IBKR Gateway, for one, registers against Interactive Brokers.
- * A sibling that only finishes after a restart holds the plugin to the same.
+ * Brings a fresh install into this session, the sibling plugins it brought along first: IBKR Gateway,
+ * for one, registers against Interactive Brokers.
  */
 export async function activateInstall(
   installed: { directory: string; peers?: readonly string[] },
@@ -71,10 +64,8 @@ export async function activateInstall(
 }
 
 /**
- * Brings plugins the automatic updater moved into this session, exactly as
- * the pane does after an update, and says so in one toast rather than one per
- * plugin. A plugin split across files keeps running its old modules until a
- * restart, so most updates finish there.
+ * Brings plugins the automatic updater moved into this session, exactly as the pane does after an
+ * update, and says so in one toast rather than one per plugin.
  */
 export async function activateUpdatedPlugins(
   directories: readonly string[],

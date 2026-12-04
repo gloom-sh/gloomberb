@@ -4,10 +4,7 @@ import { t } from "../../../i18n";
 import { useInlineTickerOpener } from "../../../state/hooks/inline-tickers";
 import { useOptionalDialog } from "../../../ui/dialog";
 
-/**
- * The keyboard way to open a ticker badge: one symbol opens straight away,
- * several ask which one first. Opens the same research pane a badge click does.
- */
+/** The keyboard way to open a ticker badge: one symbol opens straight away, several ask which one first. */
 export function useOpenTickerChoice(): (symbols: readonly string[]) => void {
   const openTicker = useInlineTickerOpener();
   const dialog = useOptionalDialog();

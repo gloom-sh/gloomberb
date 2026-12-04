@@ -60,11 +60,7 @@ interface BuiltinPluginManifestEntry {
 export interface BuiltinManifest {
   version: 1;
   plugins: BuiltinPluginManifestEntry[];
-  /**
-   * Plugins that used to ship inside Gloomberb and now live in their own
-   * repositories (extracted-plugins.ts). The app installs them by id, so the
-   * directory keeps each id for its repository.
-   */
+  /** Plugins that used to ship inside Gloomberb and now live in their own repositories (extracted-plugins.ts). */
   extracted: Array<{ id: string; repo: string }>;
   /** Built-in ids with no editorial entry; a non-empty list fails generation. */
   uncategorised: string[];
@@ -74,11 +70,7 @@ export interface BuiltinManifest {
 
 const NATIVE_TARGETS: PluginTarget[] = ["cli", "tui", "desktop"];
 
-/**
- * The codes a plugin's pane templates answer to. Commands a plugin registers
- * while it sets up (ALRT, NOTE) are not known until it runs, so they are not
- * listed; the Plugins pane reads them from the running app.
- */
+/** The codes a plugin's pane templates answer to. */
 function functionsOf(plugin: GloomPlugin) {
   return pluginFunctions({
     // An unlisted function (`listed: false`) is not published.

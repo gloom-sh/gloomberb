@@ -23,10 +23,7 @@ function currencyName(code: string): string | null {
   }
 }
 
-/**
- * Currencies are chosen as an ordered list. A set fills that list in one pick;
- * the list stays editable, and reads as Custom once it stops matching a set.
- */
+/** Currencies are chosen as an ordered list. */
 export function fxMatrixSettings(context: PaneSettingsContext): PaneSettingsDef {
   const currencies = resolveCurrencies(context.settings.currencies);
   const matching = CURRENCY_SETS.find((set) => (
@@ -86,10 +83,8 @@ export function fxMatrixSettings(context: PaneSettingsContext): PaneSettingsDef 
 const SET_NAMES = CURRENCY_SETS.map((set) => set.id).join(", ");
 
 /**
- * `--currencies` as typed: codes and set names in any case, separated by
- * commas or spaces, returned as the codes in order without repeats. A token
- * that is neither fails, naming it and the codes the board carries, where the
- * pane setting would drop it and quietly show the majors.
+ * `--currencies` as typed: codes and set names in any case, separated by commas or spaces, returned as
+ * the codes in order without repeats.
  */
 function parseCurrenciesOption(value: string): string {
   const tokens = value.split(/[\s,]+/).filter(Boolean);

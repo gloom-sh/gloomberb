@@ -82,9 +82,8 @@ export interface GeoLayerInfo {
   /** Short plain words, never a source name. */
   statusNote?: string;
   /**
-   * Who published the data, as a reader cites it (`IMF PortWatch`), when the
-   * server names one: a public institution, never a vendor. Reports cite it
-   * as their source and publisher; absent, they cite Gloom Cloud.
+   * Who published the data, as a reader cites it (`IMF PortWatch`), when the server names one: a public
+   * institution, never a vendor.
    */
   publisher?: string;
   access: "free" | "pro";
@@ -109,10 +108,7 @@ export interface GeoCluster {
   kinds?: Record<string, number>;
 }
 
-/**
- * A clustering answer has no features: everything is in `clusters`. Closer
- * in, a capped answer keeps the top features by rank and sets `truncated`.
- */
+/** A clustering answer has no features: everything is in `clusters`. */
 export interface GeoFeaturesPayload {
   layer: string;
   asOf: string | null;
@@ -177,9 +173,8 @@ export interface GeoSeriesPayload {
   /** Its layer's `publisher`, when the server names one. */
   publisher?: string;
   /**
-   * When the publisher published the newest point (ISO), for a series dated
-   * by the day it counts and the day it came out (TSA's travelers, EIA-930
-   * demand). Absent when the server does not know it.
+   * When the publisher published the newest point (ISO), for a series dated by the day it counts and the
+   * day it came out (TSA's travelers, EIA-930 demand).
    */
   publishedAt?: string;
 }

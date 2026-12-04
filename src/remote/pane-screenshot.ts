@@ -1,8 +1,4 @@
-/**
- * pane.screenshot: one pane as a PNG, painted from what the window shows now.
- * The bounds keep the image legible for an assistant and small enough for one
- * Gloom Cloud socket frame (the terminal relay carries it to the MCP).
- */
+/** pane.screenshot: one pane as a PNG, painted from what the window shows now. */
 
 /** Neither side of the image is longer; assistants shrink larger images anyway. */
 export const PANE_SCREENSHOT_MAX_EDGE = 1600;

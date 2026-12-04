@@ -1,11 +1,7 @@
 import type { QuoteBatchResult, QuoteSubscriptionTarget } from "../types/data-provider";
 import { isRateLimited, isTransientServiceFailure } from "../sources/provider-errors";
 
-/**
- * Waits before each new ask for a list's rows that failed for a reason that
- * says nothing of the symbol. Two: a busy moment passes within them, and a
- * list still refused after them is done within ten seconds, each row saying why.
- */
+/** Waits before each new ask for a list's rows that failed for a reason that says nothing of the symbol. */
 const QUOTE_RETRY_WAITS_MS: readonly number[] = [2_000, 6_000];
 
 /** Lists longer than this say how far they have got while they are slow. */
@@ -25,22 +21,15 @@ function isTransientQuoteFailure({ error, transient }: Pick<QuoteBatchResult, "e
 }
 
 /**
- * A list is asked for this many symbols at a time, a few asks in flight, so it
- * says how far it has got as each ask comes back: the service takes up to a
- * hundred from a signed-out caller.
+ * A list is asked for this many symbols at a time, a few asks in flight, so it says how far it has got
+ * as each ask comes back: the service takes up to a hundred from a signed-out caller.
  */
 const QUOTE_LIST_CHUNK = 100;
 const QUOTE_LIST_CHUNKS_IN_FLIGHT = 3;
 
 /**
- * A list's quotes, its rows that failed for a reason that says nothing of the
- * symbol (`isTransientQuoteFailure`) asked for again after each wait, so a
- * busy moment never marks a listing that trades as having no quote. A row
- * still failing after the last wait keeps the latest reason it was given.
- * Rows come back in the order of `targets`, each the target it was asked as.
- * `onSettled` is told of each row once it is final, as the ask it came in
- * returns: answered, refused for its own reason, or failing after the last
- * wait.
+ * A list's quotes, its rows that failed for a reason that says nothing of the symbol
+ * (`isTransientQuoteFailure`) asked for again after each wait, so a busy moment never marks a listing that trades as having no quote.
  */
 export async function quotesWithRetries(
   targets: QuoteSubscriptionTarget[],

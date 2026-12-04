@@ -8,20 +8,13 @@ import { logFailure } from "../../utils/log-failure";
 import { asksAboutRatesOrMacro } from "./rates-question";
 
 /**
- * A question about named tickers, answered without AI by the functions a desk
- * opens for them: their prices over the days asked about (CMP for several,
- * HP for one, QQ for today's), the first one's news (CN) and its analysts
- * (ANR), or the one function a narrower question asks for (GUIDE, HDS).
- * "What moved DAL UAL and AAL from November 9 to November 13, 2026?" was
- * offered 13F, ALRT and HDS, found by "13" and "moved" in their descriptions.
+ * A question about named tickers, answered without AI by the functions a desk opens for them: their
+ * prices over the days asked about (CMP for several, HP for one, QQ for today's), the first one's news (CN) and its analysts (ANR), or the one function a narrower question asks for (GUIDE, HDS).
  */
 
 /**
- * Words a question writes in capitals that are no company it asks about,
- * whether or not a listing trades under them: AI is C3.ai's ticker and the AI
- * trade, ON onsemi's and a word. Two-letter words, macro and accounting
- * abbreviations, agencies, indices, indicators, rates and currencies; the
- * central banks' are BANK_WORDS.
+ * Words a question writes in capitals that are no company it asks about, whether or not a listing
+ * trades under them: AI is C3.ai's ticker and the AI trade, ON onsemi's and a word.
  */
 const NOT_TICKERS = new Set([
   // Indices and their gauges: "How did DXY do?" asks about the dollar.

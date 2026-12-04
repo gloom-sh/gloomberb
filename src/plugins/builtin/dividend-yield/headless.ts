@@ -34,11 +34,7 @@ import {
 const DEFAULT_TYPE = "all";
 const DEFAULT_LIMIT = 40;
 
-/**
- * The history's columns; amounts converted from the currency the company
- * declares in are in their source's unit. Each unit's amounts share one
- * precision down the column (`digits`, dividendAmountDigits).
- */
+/** The history's columns; amounts converted from the currency the company declares in are in their source's unit. */
 function paymentColumns(converted: boolean, digits: DividendAmountDigits, subUnit?: string) {
   const amount = (value: number, currency: string) => converted
     ? formatConvertedAmount(value, currency, subUnit, digits) : formatDistributionAmount(value, currency, digits.get(currency));
@@ -182,10 +178,8 @@ function matchesType(payment: DividendPayment, type: string): boolean {
 }
 
 /**
- * A bond fund's distribution yields say they are not its SEC yield, which
- * follows them with its date, and its yield to worst and duration after it;
- * with `--tax-rate`, a section gives the tax-equivalent yield and the
- * muni/Treasury ratio, each saying what it was computed from.
+ * A bond fund's distribution yields say they are not its SEC yield, which follows them with its date,
+ * and its yield to worst and duration after it; with `--tax-rate`, a section gives the tax-equivalent yield and the muni/Treasury ratio, each saying what it was computed from.
  */
 export function projectDividendYieldHeadless(
   data: DividendData,

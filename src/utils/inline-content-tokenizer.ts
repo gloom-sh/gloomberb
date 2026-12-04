@@ -44,12 +44,7 @@ function trimTrailingTickerPunctuation(value: string): string {
   return trimmed;
 }
 
-/**
- * The cashtag at the start of `value` ($NVDA, $SAN:EPA), or null. A venue
- * after the colon counts only when it is one the app knows ($NVDA:AMD is
- * $NVDA), and a symbol starting with a digit only with one ($7203:TSE; $100
- * is money).
- */
+/** The cashtag at the start of `value` ($NVDA, $SAN:EPA), or null. */
 function cashtag(value: string): string | null {
   const colon = value.indexOf(":");
   const symbol = colon > 0 ? value.slice(1, colon) : value.slice(1);

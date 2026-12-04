@@ -102,12 +102,7 @@ function bindSelectedContract(spec: ChartSpec, context: PaneTemplateContext, opt
   )) };
 }
 
-/**
- * A series authored as a bare symbol resolves its venue through the sender's
- * ticker records at render time. Those records do not travel, so the venue is
- * written into the spec before the pane leaves the device. Broker contract
- * details stay local; only the public exchange is pinned.
- */
+/** A series authored as a bare symbol resolves its venue through the sender's ticker records at render time. */
 function pinChartSpecListings(spec: ChartSpec, tickers: ReadonlyMap<string, TickerRecord>): ChartSpec {
   let changed = false;
   const series = spec.series.map((entry) => {
@@ -141,9 +136,7 @@ function prepareChartPaneForShare(
   { tickers, pinnedTime }: { tickers: ReadonlyMap<string, TickerRecord>; pinnedTime?: number },
 ): PaneInstanceConfig {
   const pane = withShareableDrawings(saved);
-  // A crosshair pinned in the sender's tab travels with the link, so it opens
-  // on that moment. A moment the pane still holds from a link it was opened
-  // from is never passed on, whatever else the pane holds.
+  // A crosshair pinned in the sender's tab travels with the link, so it opens on that moment.
   const { [CHART_PINNED_MOMENT_SETTING_KEY]: held, ...settings } = pane.settings ?? {};
   const spec = parseChartSpec(pane.settings?.[CHART_SPEC_SETTING_KEY]);
   if (!spec) return held === undefined ? pane : { ...pane, settings };

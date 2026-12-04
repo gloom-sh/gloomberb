@@ -27,10 +27,8 @@ export const TEAM_PANE_SECTIONS: readonly { value: TeamPaneSection; label: strin
 ];
 
 /**
- * Where a line of the feed leads: another section of this pane, a pane on the
- * thing itself, or nowhere for what has no pane of its own (a ticker note
- * lives on its ticker, a layout and a view in their own menus) and for a
- * join, which says all there is.
+ * Where a line of the feed leads: another section of this pane, a pane on the thing itself, or nowhere
+ * for what has no pane of its own (a ticker note lives on its ticker, a layout and a view in their own menus) and for a join, which says all there is.
  */
 export type TeamActivityTarget =
   | { kind: "section"; section: TeamPaneSection }

@@ -70,11 +70,8 @@ async function wholeListForm4s(provider: DataProvider, symbol: string, exchange:
 }
 
 /**
- * Pages of the company's Form 4s, picked by the source: PG's list is some
- * 6,000 filings of every form, read whole to keep its Form 4s. The first page
- * says what else the list holds by form (`newestByForm`), which tells a
- * foreign private issuer and a company with no filings at all; a source that
- * does not say has its whole list read for it, and only then.
+ * Pages of the company's Form 4s, picked by the source: PG's list is some 6,000 filings of every form,
+ * read whole to keep its Form 4s.
  */
 async function pagedForm4s(provider: DataProvider, symbol: string, exchange: string): Promise<Form4Listing> {
   const read = (offset: number) => provider.getSecFilingsPage!(symbol, { forms: INSIDER_FORMS, limit: FORM4_PAGE, offset }, exchange);
@@ -106,9 +103,8 @@ async function pagedForm4s(provider: DataProvider, symbol: string, exchange: str
 const bareCik = (cik: string | null | undefined) => cik?.trim().replace(/^0+/, "") ?? "";
 
 /**
- * A Form 4 the service already read for the list and found to be about
- * another issuer's shares: one the company filed as an owner (Berkshire's of
- * Occidental), which INS leaves out, so its document is never read.
+ * A Form 4 the service already read for the list and found to be about another issuer's shares: one
+ * the company filed as an owner (Berkshire's of Occidental), which INS leaves out, so its document is never read.
  */
 function summarizedAsOtherIssuer(filing: SecFilingItem): boolean {
   const issuer = bareCik(filing.form4?.issuerCik);

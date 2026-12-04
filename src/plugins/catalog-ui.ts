@@ -61,12 +61,8 @@ export const uiBuiltinPlugins: GloomPlugin[] = [
 ];
 
 /**
- * The plugin list for a UI renderer: the built-ins it ships with, plus any
- * external plugins that loaded and support this renderer.
- *
- * Deliberately not `getLoadablePlugins`, which is the CLI catalog and also
- * carries the debug plugin. Routing the desktop
- * through it would quietly change which plugins the app runs.
+ * The plugin list for a UI renderer: the built-ins it ships with, plus any external plugins that
+ * loaded and support this renderer.
  */
 export function getRendererPlugins(externalPlugins: readonly LoadedExternalPlugin[] = []): GloomPlugin[] {
   return [

@@ -3,10 +3,8 @@ import { isFuturesInstrument } from "../../market-data/futures-contract";
 import type { Quote } from "../../types/financials";
 
 /**
- * A company whose news follows a futures market, for the hint `news` gives a
- * futures code: news is filed under company tickers, and funds such as UNG
- * rarely carry stories of their own. Index, rates and currency futures have
- * none; market headlines fit them better.
+ * A company whose news follows a futures market, for the hint `news` gives a futures code: news is
+ * filed under company tickers, and funds such as UNG rarely carry stories of their own.
  */
 const CONTRACT_COMPANIES: Readonly<Record<string, string>> = {
   NG: "EQT", TTF: "LNG", CL: "XOM", BZ: "XOM", RB: "XOM", HO: "XOM",

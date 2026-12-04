@@ -12,13 +12,7 @@ import { useAsyncResource } from "../../../react/async-resource";
 import type { BrokerInstanceConfig } from "../../../types/config";
 import { formatDetailDate, formatShortDate } from "../../../utils/datetime-format";
 
-/**
- * Some brokers end a sign-in on their own clock, however often it was
- * refreshed (IBKR: seven days after consent). While such a sign-in is live the
- * pane always says when it ends, and Connect renews it early; Gloom flags the
- * last stretch (`soon`), when it is time to renew. A broker with no such
- * clock, or a sign-in that is not live, has no end to show.
- */
+/** Some brokers end a sign-in on their own clock, however often it was refreshed (IBKR: seven days after consent). */
 export interface SignInEnd {
   endsAt: number;
   /** Gloom says it is time to renew: within its warning window, or past the end. */
@@ -28,11 +22,7 @@ export interface SignInEnd {
 /** What Gloom says about a profile's sign-in: when it ends, and what the broker asks on the next one. */
 interface SignInRead {
   end: SignInEnd | null;
-  /**
-   * Whether the broker will or may ask to replace the Gloom connection it
-   * lists when the user signs in again; undefined from a Gloom server that
-   * predates it.
-   */
+  /** Whether the broker will or may ask to replace the Gloom connection it lists when the user signs in again. */
   replacePrompt?: BrokerReplacePrompt | null;
 }
 
@@ -64,11 +54,8 @@ export function signInEndNote(endsAt: number, now = Date.now()): string {
 }
 
 /**
- * What Gloom says about each signed-in profile's sign-in, by instance id: when
- * it ends, for a broker that ends it on a clock, and whether the broker will
- * ask to replace Gloom's connection on the next one. Read from Gloom when the
- * pane opens and after a connect or sync; a failed read is the same as
- * nothing to say.
+ * What Gloom says about each signed-in profile's sign-in, by instance id: when it ends, for a broker
+ * that ends it on a clock, and whether the broker will ask to replace Gloom's connection on the next one.
  */
 export function useSignInReads(
   instances: readonly BrokerInstanceConfig[],

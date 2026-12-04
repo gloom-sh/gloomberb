@@ -1,14 +1,7 @@
 import type { PaneFooterSegment } from "../../../components";
 import { getPublishedUsEquityCalendarDay } from "../../../market-data/published-us-sessions";
 
-/**
- * When a short interest settlement reaches readers. FINRA's calendar follows a
- * fixed rule (Rule 4560): positions are struck on the 15th of the month, or the
- * business day before when it is not one, and on the month's last business day;
- * firms report two business days later and FINRA publishes seven business days
- * after the settlement. The dataset carries only the settlement date, so the
- * rest is read from that rule where the US exchange holiday calendar is known.
- */
+/** When a short interest settlement reaches readers. */
 const PUBLICATION_LAG_BUSINESS_DAYS = 7;
 const MID_MONTH_DAY = 15;
 const DAY_MS = 86_400_000;

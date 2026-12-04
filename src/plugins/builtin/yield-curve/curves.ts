@@ -48,12 +48,7 @@ export function curveOption(id: CurveId): CurveOption {
   return CURVE_OPTIONS.find((option) => option.id === id) ?? CURVE_OPTIONS[0]!;
 }
 
-/**
- * `GC`, `GC 2026-01-02`, `GC JGB`, `GC TIPS 2024-01-02`: a curve word and a
- * date, either order. Words with no digit are no date: one that names no
- * curve (`GC world`, `GC "South Africa"`) lists the curves and points at the
- * world tab, which sets them side by side, as does a second curve word.
- */
+/** `GC`, `GC 2026-01-02`, `GC JGB`, `GC TIPS 2024-01-02`: a curve word and a date, either order. */
 export function parseCurveArgument(value: unknown, now = new Date()): { curve: CurveId | null; date: string } {
   const words = typeof value === "string" ? value.trim().split(/\s+/).filter(Boolean) : [];
   let curve: CurveId | null = null;

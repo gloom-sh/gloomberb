@@ -95,10 +95,7 @@ export function profileToDraft(profile: AccountProfile | null): AccountDraft {
   };
 }
 
-/**
- * What a save sends for chat's card. Nothing for a server that predates the
- * settings; desks only while showing them is on and some are picked.
- */
+/** What a save sends for chat's card. */
 export function chatCardUpdate(
   profile: AccountProfile | null,
   draft: Pick<AccountDraft, "showLocalTime" | "showDesks" | "desks">,

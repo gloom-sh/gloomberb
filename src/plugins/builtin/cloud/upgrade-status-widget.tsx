@@ -27,11 +27,8 @@ interface CloudUpgradeStatusWidgetProps {
 }
 
 /**
- * Global entitlement status: the trial countdown while a plan is on loan, or,
- * signed out or on the free plan, the one place that says the app's prices
- * are late (`◷ 15m delayed`), pressed for the upgrade, which opens on Plus:
- * the plan that ends the delay. Said here, a price outside a pane footer
- * leaves its own mark out. Plus and Pro accounts have nothing to report.
+ * Global entitlement status: the trial countdown while a plan is on loan, or, signed out or on the
+ * free plan, the one place that says the app's prices are late (`◷ 15m delayed`), pressed for the upgrade, which opens on Plus: the plan that ends the delay.
  */
 export function CloudUpgradeStatusWidget({ controller = chatController }: CloudUpgradeStatusWidgetProps) {
   useAppLanguage();

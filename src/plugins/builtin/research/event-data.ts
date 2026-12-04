@@ -12,10 +12,8 @@ import { fundCorporateActions } from "../../../market-data/fund-actions";
 import { delistingLabel } from "../../../market-data/quotes/delisting";
 
 /**
- * What every Events view reads for its ticker: the corporate actions feed
- * resolved against the earnings calendar, the analyst estimates and the
- * listing's statements, built into event rows once. EVT's Earnings and
- * Dividends views and EE share it, so they agree on every figure.
+ * What every Events view reads for its ticker: the corporate actions feed resolved against the
+ * earnings calendar, the analyst estimates and the listing's statements, built into event rows once.
  */
 export function useEventData(variant: "corporate-actions" | "earnings-estimates" = "corporate-actions") {
   const dataProvider = useAssetData();

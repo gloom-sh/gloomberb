@@ -7,26 +7,7 @@ import {
 } from "react";
 import { useOptionalPaneInstanceId } from "./app/context";
 
-/**
- * Memory a pane keeps for as long as the pane exists, rather than for as long
- * as it is mounted.
- *
- * Docking, floating, stacking or fullscreening a pane draws it in another
- * place in the tree, so its component mounts again. What it shows has to come
- * back on the first frame: a pane that reads it from component state, or has to
- * fetch it again, draws its empty state in between and loses the selection.
- * What the user chose and can save belongs in pane state (`usePluginPaneState`,
- * `usePaneSettingValue`); this holds what cannot be saved or must not be: a
- * live conversation with its answer still coming in, a transcript, a draft.
- * It is in memory only, so a relaunch starts without it, and a shared layout
- * never carries it.
- *
- * Another layout taking the screen unmounts every pane it does not hold, and
- * their memory is released like a closed pane's. A pane whose work must
- * outlive that (an answer still coming in) reports it with `SET_PANE_BUSY`
- * while it runs, and the layout change takes the pane along instead
- * (`core/state/app/busy-panes.ts`).
- */
+/** Memory a pane keeps for as long as the pane exists, rather than for as long as it is mounted. */
 
 /**
  * How long a pane's memory outlives its last mounted view. A move between the

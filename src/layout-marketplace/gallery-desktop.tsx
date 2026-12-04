@@ -37,10 +37,7 @@ const PAGE_STEP = 10;
 type ScrollableRow = { matches?(selector: string): boolean; scrollIntoView?(options: { block: "nearest" }): void };
 type RowKeyEvent = { key?: string; preventDefault?: () => void; stopPropagation?: () => void };
 
-/**
- * The cursor row scrolls into view when the keyboard moves it. A row the
- * pointer highlighted stays put, so hovering never slides the list.
- */
+/** The cursor row scrolls into view when the keyboard moves it. */
 function useCursorRowInView(selected: boolean) {
   const rowRef = useRef<ScrollableRow | null>(null);
   useEffect(() => {

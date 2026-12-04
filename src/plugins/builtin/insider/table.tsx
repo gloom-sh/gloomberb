@@ -20,11 +20,7 @@ import {
 /** The contrast a buy or sell keeps against the selected row. */
 const SELECTED_TONE_MIN_CONTRAST = 3.6;
 
-/**
- * The theme's gain and loss colours, as every pane draws a buy and a sale. A
- * trade under a Rule 10b5-1 plan, set up in advance, takes the side's colour
- * muted, as the chart draws Plan buys and Plan sales.
- */
+/** The theme's gain and loss colours, as every pane draws a buy and a sale. */
 export function insiderToneColor(tone: InsiderTypeTone, plan = false): string {
   const color = tone === "buy" ? colors.positive : tone === "sell" ? colors.negative : colors.textDim;
   return plan && tone !== "neutral" ? blendHex(color, colors.textDim, 0.55) : color;

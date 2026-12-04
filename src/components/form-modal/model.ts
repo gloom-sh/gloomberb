@@ -39,10 +39,7 @@ export interface FormStepContext {
   contentWidth: number;
 }
 
-/**
- * Where the keyboard is. The primary button is the last stop of the ring, so a
- * form whose fields are all selects can still be sent with Enter.
- */
+/** Where the keyboard is. */
 export interface FormFocus {
   fieldId: string | null;
   onSubmit: boolean;
@@ -53,11 +50,7 @@ export function initialFormFocus(route: FormRoute): FormFocus {
   return { fieldId, onSubmit: fieldId === null };
 }
 
-/**
- * Writes one value. A changed value clears the fields listed in its
- * `clearOnChange`, and a field that the new values hide gives the focus back
- * to the first visible one.
- */
+/** Writes one value. */
 export function applyFormValue(route: FormRoute, fieldId: string, value: CommandBarFieldValue): FormRoute {
   const values = { ...route.values, [fieldId]: value };
   const changedField = route.fields.find((field) => field.id === fieldId);
@@ -113,10 +106,8 @@ function wrappedRows(text: string, width: number): number {
 }
 
 /**
- * Terminal rows of the scrolling body, drawn the way the body draws it: the
- * description lines and a spacer, then per field a label, the control, its
- * wrapped description and a gap. The body is this tall up to the rows the
- * viewport leaves it, and scrolls past that.
+ * Terminal rows of the scrolling body, drawn the way the body draws it: the description lines and a
+ * spacer, then per field a label, the control, its wrapped description and a gap.
  */
 export function formBodyRows(route: FormRoute, width: number): number {
   let rows = 0;

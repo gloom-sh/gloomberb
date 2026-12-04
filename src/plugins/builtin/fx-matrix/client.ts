@@ -15,10 +15,8 @@ export interface FxLegReading {
   /** The pair quote, only when the rate is its own: it then says what the rate is (live or delayed, its session). */
   quote: Quote | null;
   /**
-   * USD per unit at the pair quote's previous daily close, for the rate drawn
-   * whether it is the quote's or a loaded rate of the same FX trading day
-   * (fxLegMoveReference); null when the quote is stale, has none, or is not
-   * of the board's trading day (fxBoardMoveDay).
+   * USD per unit at the pair quote's previous daily close, for the rate drawn whether it is the quote's
+   * or a loaded rate of the same FX trading day (fxLegMoveReference); null when the quote is stale, has none, or is not of the board's trading day (fxBoardMoveDay).
    */
   reference: number | null;
   /** The close `reference` is, as `quote` names it ("vs Wed 21 Oct close"). */
@@ -30,12 +28,8 @@ export interface FxLegReading {
 }
 
 /**
- * The board's USD legs, read once the way the pane reads them, through the
- * same market data coordinator over the same service: each leg's loaded rate
- * (`loadFxRate`, dated by the shared FX cache), replaced by its pair quote when
- * that quote is current and at least as new. The pair quote brings the
- * previous close a cross's move is read against, for either rate. A leg with
- * neither has no rate, never parity.
+ * The board's USD legs, read once the way the pane reads them, through the same market data
+ * coordinator over the same service: each leg's loaded rate (`loadFxRate`, dated by the shared FX cache), replaced by its pair quote when that quote is current and at least as new.
  */
 export async function loadFxBoard(
   currencies: readonly string[],

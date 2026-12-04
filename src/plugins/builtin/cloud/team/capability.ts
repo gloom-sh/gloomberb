@@ -19,10 +19,7 @@ function publicSnapshot(snapshot: TeamStoreSnapshot) {
   };
 }
 
-/**
- * What other plugins may know about teams. They consume this, never the
- * store, so the cloud plugin can change internals without touching them.
- */
+/** What other plugins may know about teams. */
 export function createCloudTeamCapability(): PluginCapability {
   return {
     id: CLOUD_TEAM_CAPABILITY_ID,

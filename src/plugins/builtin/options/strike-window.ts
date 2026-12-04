@@ -3,12 +3,7 @@ import { calculateOptionGreeks, solveChainVolatilities } from "./analytics";
 import { formatStrikeLabel } from "../../../utils/options";
 import { findNearestStrikeIndex } from "./table";
 
-/**
- * Which strikes of an expiry the chain lists. Every strike by default, as
- * layouts saved before the setting existed showed; or a count either side of
- * the money; or the strikes whose call or put delta falls in a band, which
- * reaches deep in-the-money LEAPS without scrolling past the wings.
- */
+/** Which strikes of an expiry the chain lists. */
 export type StrikeWindow =
   | { kind: "all" }
   | { kind: "around"; count: number }

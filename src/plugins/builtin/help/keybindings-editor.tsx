@@ -67,11 +67,7 @@ const TABLE_CHROME = 5;
 /** ACTION keeps at least this beside NOTE; narrower, NOTE is dropped and the footer carries the selected row's. */
 const ACTION_MIN_WIDTH = 30;
 
-/**
- * Whether the NOTE column shows: only while some row has a note, and ACTION
- * keeps ACTION_MIN_WIDTH cells beside it. At 80 cells an empty NOTE took 26
- * while ACTION read "Change the focused pa…".
- */
+/** Whether the NOTE column shows: only while some row has a note, and ACTION keeps ACTION_MIN_WIDTH cells beside it. */
 function showsKeybindingNotes(width: number, keyColumnWidth: number, anyNote: boolean): boolean {
   return anyNote && width - TABLE_CHROME - keyColumnWidth - NOTE_COLUMN_WIDTH >= ACTION_MIN_WIDTH;
 }

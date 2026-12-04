@@ -27,32 +27,13 @@ interface DoubleEscapeCloseOptions {
   dragging?: () => boolean;
   /** Closes the target; false when nothing was closed and the Esc goes on to the pane. */
   close(): boolean;
-  /**
-   * Closes the target on one Esc that nothing in it took, where one Esc is
-   * enough (a floating window); false where it is not, and the Esc goes on.
-   */
+  /** Closes the target on one Esc that nothing in it took, where one Esc is enough (a floating window). */
   closeOnSingle?: () => boolean;
 }
 
 /**
- * Esc Esc closes the focused pane, even one that could still go back: every
- * Esc is the first half of a pair, whatever the pane did with it. Where one
- * Esc is enough (`closeOnSingle`, a floating window), an Esc nothing took
- * closes it, and the Esc after it at a double press's pace closes nothing
- * more. Kept out:
- *
- * - an Esc in a text field, or while the pane is editing, unless the pane
- *   counts it because nothing typed is left behind (an empty composer);
- * - an Esc while a menu, dialog or overlay is open, and one that closes a
- *   menu or popover of the pane's own (`keepEscapeFromClosing`);
- * - a held Esc, which closes one pane: the shortcut registry drops the
- *   repeats a host flags, and a stream the host cannot flag (a terminal)
- *   arms and closes nothing for as long as its presses come faster than a
- *   person's. A host that reports repeats has no such pause: Esc Esc, Esc
- *   Esc closes two panes however fast the presses come.
- *
- * A surface that takes Esc in a scoped `before` handler (onboarding, a form,
- * key capture) runs ahead of the arming and so never counts.
+ * Esc Esc closes the focused pane, even one that could still go back: every Esc is the first half of a
+ * pair, whatever the pane did with it.
  */
 export function useDoubleEscapeClose({ targetId, overlayOpen, editing, dragging, close, closeOnSingle }: DoubleEscapeCloseOptions): void {
   const stateRef = useRef(createDoubleEscapeCloseState());

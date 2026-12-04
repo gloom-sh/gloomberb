@@ -159,9 +159,7 @@ export function Shell({
   hoveredMenuItemIdRef.current = hoveredMenuItemId;
   const menuStateRef = useRef(menuState);
   menuStateRef.current = menuState;
-  // The desktop menu closes on the press outside it, which re-renders before
-  // the menu button's own handler runs; remembering the close lets that same
-  // press on the button act as a toggle instead of reopening the menu.
+  // The desktop menu closes on the press outside it, which re-renders before the menu button's own handler runs.
   const lastMenuCloseRef = useRef<{ paneId: string; at: number } | null>(null);
   const closePaneMenu = useCallback(() => {
     const open = menuStateRef.current;
@@ -455,9 +453,7 @@ export function Shell({
     setTransientFocusLayout(null);
   }, [closePaneMenu, setTransientFocusLayout]);
 
-  // Fullscreen shows one pane. When focus or the layout moves anywhere else
-  // (Tab, a layout switch, a pane opened from the command bar), leave it, so
-  // the keyboard never lands on a pane that is not on screen.
+  // Fullscreen shows one pane.
   useEffect(() => {
     const current = transientFocusLayoutStateRef.current;
     if (!current?.active) return;
@@ -491,11 +487,7 @@ export function Shell({
 
   const dockLeafLayouts = useMemo(() => getDockLeafLayouts(activeLayout, bounds, dockGeometryOptions), [activeLayout, bounds, dockGeometryOptions]);
   const dockDividerLayouts = useMemo(() => getDockDividerLayouts(activeLayout, bounds, dockGeometryOptions), [activeLayout, bounds, dockGeometryOptions]);
-  // What is on screen. In fullscreen that is one pane filling the content
-  // area, while the layout above still holds the tiled and floating rects it
-  // returns to. Everything drawn, hit tested or cut out over the panes (the
-  // focus border, the pointer, kitty image occluders) reads these, or it lands
-  // on cells the fullscreen pane now owns.
+  // What is on screen.
   const fullscreenRect = useMemo(() => ({ x: 0, y: 0, width, height: contentHeight }), [contentHeight, width]);
   const screenDockLeafLayouts = useMemo(() => (
     transientFocusActive
@@ -773,9 +765,7 @@ export function Shell({
   openPaneMenuRef.current = openPaneMenu;
 
 
-  // The open pane menu owns the keyboard, ahead of any pane however late it
-  // mounted, and over a text field it was opened from. The desktop kit menu
-  // moves and chooses on its own; the terminal menu is driven here.
+  // The open pane menu owns the keyboard, ahead of any pane however late it mounted, and over a text field it was opened from.
   useShortcut((event) => {
     const menu = menuStateRef.current;
     if (!menu || !modalSurfaceOwnsKey(event, keybindings)) return;

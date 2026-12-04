@@ -1,11 +1,4 @@
-/**
- * The signed-in brokers Gloom Cloud offers, as last seen. Add Broker, the
- * Brokers pane, onboarding and the adapter read it synchronously. It refreshes
- * at startup and when Add Broker or onboarding opens, and the last list is kept
- * in plugin state (which, unlike the desktop view's resource cache, survives a
- * restart everywhere) so the directory still lists them offline. The desktop's
- * Bun half never fetches; it picks up the list the view saved.
- */
+/** The signed-in brokers Gloom Cloud offers, as last seen. */
 import { logFailure } from "../../utils/log-failure";
 import type { PluginPersistence } from "../../types/plugin";
 import { listSignedInBrokers, type SignedInBroker } from "./client";

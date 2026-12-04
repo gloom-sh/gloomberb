@@ -61,10 +61,8 @@ export type QuoteCliRecord = Omit<QuoteBatchResult, "error"> & {
 };
 
 /**
- * The entries of a command's arguments (`splitSymbolArgs`), each once however
- * its case or share class was written: `AAPL aapl BRK.B BRK-B` is AAPL and
- * BRK.B. An entry with a space, from a comma list or pasted lines, keeps its
- * case: it may be a company's name, which `readSymbols` says.
+ * The entries of a command's arguments (`splitSymbolArgs`), each once however its case or share class
+ * was written: `AAPL aapl BRK.B BRK-B` is AAPL and BRK.B.
  */
 export function normalizeSymbols(args: string[]): string[] {
   return uniqueEntries(splitSymbolArgs(args));
@@ -81,20 +79,16 @@ export function uniqueEntries(entries: readonly string[]): string[] {
 }
 
 /**
- * The symbols to resolve: each entry with a space read as a company's name
- * when search finds one, else as its words when they are symbols
- * (`readNameEntries`), with the repeats that leaves dropped. A name stays whole.
+ * The symbols to resolve: each entry with a space read as a company's name when search finds one, else
+ * as its words when they are symbols (`readNameEntries`), with the repeats that leaves dropped.
  */
 export async function readSymbols(symbols: readonly string[], dataProvider: Parameters<typeof readNameEntries>[1]): Promise<string[]> {
   return uniqueEntries(await readNameEntries(symbols, dataProvider));
 }
 
 /**
- * The symbols typed, of `--file <path>` and of standard input (`-`), read by
- * the reader `watchlist add` uses, and its notes on what it left out (a
- * stray separator, the prices beside the symbols, in one line). Standard
- * input is read only when asked for, so a script that pipes in nothing never
- * waits on it.
+ * The symbols typed, of `--file <path>` and of standard input (`-`), read by the reader `watchlist
+ * add` uses, and its notes on what it left out (a stray separator, the prices beside the symbols, in one line).
  */
 export async function readListedSymbols(
   args: readonly string[],

@@ -623,10 +623,7 @@ function noRefresh(): void {}
 
 /** The terminal query bar's gap between its controls and before its meta. */
 const QUERY_BAR_GAP = 2;
-/**
- * The meta's parts, most important first, joined with " · " as far as they
- * fit in `room` cells; the first always, whole. Without a room, all of them.
- */
+/** The meta's parts, most important first, joined with " · " as far as they fit in `room` cells; the first always, whole. */
 function fitMetaParts(parts: ReadonlyArray<string | null | undefined>, room: number | null): string {
   const present = parts.filter((part): part is string => !!part);
   let text = present[0] ?? "";

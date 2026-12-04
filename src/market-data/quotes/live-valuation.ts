@@ -11,11 +11,8 @@ import { NOT_MEANINGFUL, priceEarningsOnEarnings, type PriceEarnings } from "../
 import { isPositiveNumber as positive } from "../../utils/guards";
 
 /**
- * Price-derived statistics repriced at the quote's regular session price
- * (the live price while it trades, the close after it) with the base
- * values the server serves beside them (shares outstanding, EPS, dividend
- * rate). Each one falls back to its stored snapshot whenever the base value
- * cannot be shown to be on the quote's listing, currency and unit.
+ * Price-derived statistics repriced at the quote's regular session price (the live price while it
+ * trades, the close after it) with the base values the server serves beside them (shares outstanding, EPS, dividend rate).
  */
 
 /** The server's bound for repricing a served trailing P/E: beyond it the source
@@ -63,10 +60,7 @@ function repriceMultiple(
   return price / perShare;
 }
 
-/**
- * Trailing P/E over the regular session price; not meaningful when the trailing EPS is zero or a loss. An EPS in another
- * currency than the price is repriced at the rate the served P/E converted it at.
- */
+/** Trailing P/E over the regular session price; not meaningful when the trailing EPS is zero or a loss. */
 export function liveTrailingPE(quote: Quote | null | undefined, fundamentals: Fundamentals | undefined): PriceEarnings | undefined {
   // Withdrawn as no multiple of the share (utils/share-multiples).
   if (fundamentals?.notMeaningful?.trailingPE) return NOT_MEANINGFUL;
@@ -84,10 +78,8 @@ export function liveForwardPE(quote: Quote | null | undefined, fundamentals: Fun
 }
 
 /**
- * `financials` at the regular session price (atRegularSessionPrice) with the trailing and forward P/E the Overview,
- * the portfolio and EQS show (liveTrailingPE, liveForwardPE): one the source measured at an older print is the price
- * over its EPS. A P/E with no number (N/M, or none) stays as the block has it, for its reason. Gloom Cloud's EV bridge
- * adds the market cap shown at that price (withBridgeAtMarketCap), so the cap and the EV read one price.
+ * `financials` at the regular session price (atRegularSessionPrice) with the trailing and forward P/E
+ * the Overview, the portfolio and EQS show (liveTrailingPE, liveForwardPE): one the source measured at an older print is the price over its EPS.
  */
 export function atLivePriceEarnings<T extends Pick<TickerFinancials, "quote" | "fundamentals">>(financials: T): T {
   const priced = atRegularSessionPrice(financials);
@@ -123,11 +115,8 @@ export function measuresTrailingYield(fundamentals: Pick<Fundamentals, "dividend
 }
 
 /**
- * A trailing dividend yield as DVD measures it (trailingDividendYield): the
- * cash history's trailing twelve months over the quote's regular session
- * price, in the cash's currency. Null when the history cannot be read in full
- * (a row that is no paid distribution, no currency, dividends not covered) or
- * the price is in another currency, where DVD leaves its own blank.
+ * A trailing dividend yield as DVD measures it (trailingDividendYield): the cash history's trailing
+ * twelve months over the quote's regular session price, in the cash's currency.
  */
 export function historyTrailingDividendYield(
   sourceActions: CorporateActionsData,
@@ -144,13 +133,7 @@ export function historyTrailingDividendYield(
   return trailingDividendYield(payments as CashDistribution[], price, now);
 }
 
-/**
- * The dividend yield a listing shows at its regular session price. A trailing
- * one is DVD's, measured from `actions`, the listing's cash history
- * (historyTrailingDividendYield), so the overview, DIV% and DVD read one
- * figure; until that history is read, or when it cannot be read in full, it
- * is Gloom Cloud's, as a forward one is (liveDividendYield).
- */
+/** The dividend yield a listing shows at its regular session price. */
 export function listingDividendYield(
   quote: Quote | null | undefined,
   fundamentals: Fundamentals | undefined,
@@ -162,11 +145,8 @@ export function listingDividendYield(
 }
 
 /**
- * Whether a capitalization's implied share price is one this listing traded
- * at: the prior close (a source capitalization) or anywhere in the session
- * range (one repriced when it was served), within the server's tolerance.
- * META's class A count implies 851 against a 747 close and fails; so does an
- * ADR count off by its ratio.
+ * Whether a capitalization's implied share price is one this listing traded at: the prior close (a
+ * source capitalization) or anywhere in the session range (one repriced when it was served), within the server's tolerance.
  */
 function impliedPriceOnListing(implied: number, quote: Quote): boolean {
   const anchors = [quote.previousClose, quote.low, quote.high].filter(positive);
@@ -175,13 +155,7 @@ function impliedPriceOnListing(implied: number, quote: Quote): boolean {
     && implied <= Math.max(...anchors) * (1 + PRICE_BASIS);
 }
 
-/**
- * Market capitalization at the regular session price (the live price while it
- * trades, the close after it). The stored capitalization keeps
- * its currency; shares outstanding only replace it when they reproduce it at
- * a price the listing traded at, so a count for another class or listing
- * never scales the price.
- */
+/** Market capitalization at the regular session price (the live price while it trades, the close after it). */
 export function liveMarketCapitalization(
   quote: Quote | null | undefined,
   fundamentals: Fundamentals | undefined,
@@ -207,12 +181,8 @@ function quoteLevel(quote: Quote): (value: number | null | undefined) => value i
 }
 
 /**
- * The 52-week range a quote states, when it is one: both bounds above 0 (a
- * Treasury yield index's at any level, 0 and below included), and for an index
- * not its day's range again (a source that repeats the session's low and high
- * as the year's: the EGX 30's 52,691.30 high on a day its bars spanned 39,537
- * to 56,931). A range the service read from the stored daily bars instead
- * (Quote.yearRangeBasis) is one whatever it equals.
+ * The 52-week range a quote states, when it is one: both bounds above 0 (a Treasury yield index's at
+ * any level, 0 and below included), and for an index not its day's range again (a source that repeats the session's low and high as the year's: the EGX 30's 52,691.30 high on a day its bars spanned 39,537 to 56,931).
  */
 export function statedYearRange(quote: Quote | null | undefined): { low: number; high: number } | null {
   if (!quote) return null;
@@ -224,9 +194,8 @@ export function statedYearRange(quote: Quote | null | undefined): { low: number;
 }
 
 /**
- * The 52-week extremes with today's session folded in, so a new high or low
- * reads 100% or 0% instead of pinning against a stale bound. A caller that
- * positions a pre- or post-market price passes it so the range contains it.
+ * The 52-week extremes with today's session folded in, so a new high or low reads 100% or 0% instead
+ * of pinning against a stale bound.
  */
 export function liveFiftyTwoWeekRange(
   quote: Quote | null | undefined,
@@ -241,11 +210,8 @@ export function liveFiftyTwoWeekRange(
 }
 
 /**
- * The currency an analyst's targets are written in: the one the target or its
- * research names, whatever the quote's (a target in pounds under a quote in
- * pence stays in pounds). When neither names one, the quote's, but its major
- * unit when the quote is in a minor one (GBp, USX) and the target's reference
- * price, or the target itself, is a hundred times under the quote's price.
+ * The currency an analyst's targets are written in: the one the target or its research names, whatever
+ * the quote's (a target in pounds under a quote in pence stays in pounds).
  */
 export function analystTargetDisplayCurrency(
   analyst: AnalystResearchData | null | undefined,
@@ -263,11 +229,7 @@ export function analystTargetDisplayCurrency(
     ? unit.currency : quoteCurrency;
 }
 
-/**
- * The price an analyst target is compared with. The current price when the
- * target is quoted in the listing's currency; otherwise the research snapshot's
- * own price, which is on the target's basis.
- */
+/** The price an analyst target is compared with. */
 export function targetReferencePrice(
   analyst: AnalystResearchData | null | undefined,
   quoteCurrency: string,

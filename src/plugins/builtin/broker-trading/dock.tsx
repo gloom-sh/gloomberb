@@ -28,13 +28,7 @@ function tradeDockWidths(width: number, native: boolean, cellWidth = 8): { initi
 
 interface DividerPointerEvent { x?: number; preciseX?: number; preventDefault?(): void; stopPropagation?(): void }
 
-/**
- * Trade is the chart with the ticket beside it; Chart is the chart alone and
- * Overview never carries the ticket. b or s on either opens Trade. Below the
- * width where both fit, Trade is the ticket alone and the Chart tab is the
- * other half. The ticket stays mounted across tabs once opened, so a draft
- * survives a look at another tab.
- */
+/** Trade is the chart with the ticket beside it. */
 export function ResearchTradeWorkspace({ width, height, focused, symbol, tabId, selectTab, onCapture, locked = false, children }: {
   width: number; height: number; focused: boolean; symbol: string; tabId: string;
   selectTab(id: string): void; onCapture(captured: boolean): void;

@@ -8,18 +8,7 @@ import {
 import type { AppSessionSnapshot, PaneDef } from "../types/plugin";
 import { addPaneFloating, bringToFront, getDockedPaneIds, isPaneInLayout } from "./pane-manager";
 
-/**
- * Opening a pane from a CLI command that launches the UI.
- *
- * `gloom <something> <args>` has to leave the app in the state the
- * arguments describe before the first frame: the pane present, focused, and
- * already holding the query rather than whatever the last session left. That is
- * two writes with different lifetimes — the layout in the config, the pane's
- * own state in the session snapshot — and getting either subtly wrong (a second
- * instance, a floating pane behind the others, a stale search) is not visible
- * until someone runs the command. These two helpers are that logic, so a plugin
- * with a launch command does not reimplement the layout rules.
- */
+/** Opening a pane from a CLI command that launches the UI. */
 
 export interface PaneLaunchPlacement {
   paneId: string;
@@ -45,9 +34,8 @@ function syncActiveLayout(
 }
 
 /**
- * Returns the config with the pane open and frontmost, reusing the instance the
- * user already has rather than adding a second one: a launch command run
- * against a saved workspace should land in the pane that is already there.
+ * Returns the config with the pane open and frontmost, reusing the instance the user already has
+ * rather than adding a second one: a launch command run against a saved workspace should land in the pane that is already there.
  */
 export function openPaneForLaunch(
   config: AppConfig,

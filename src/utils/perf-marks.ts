@@ -6,9 +6,8 @@ const PERF_ERROR_MS = 200;
 const perfLog = debugLog.createLogger("perf");
 
 /**
- * `GLOOMBERB_PERF_TRACE=1` mirrors every sample to stderr as one line with the
- * elapsed process time, so a tmux-driven run yields a startup timeline without
- * opening the in-app log. Resolved once: the check sits on every measured call.
+ * `GLOOMBERB_PERF_TRACE=1` mirrors every sample to stderr as one line with the elapsed process time,
+ * so a tmux-driven run yields a startup timeline without opening the in-app log.
  */
 const traceToStderr = typeof process !== "undefined"
   && !!process.env?.GLOOMBERB_PERF_TRACE
@@ -22,9 +21,7 @@ export function monotonicNow(): number {
 
 const now = monotonicNow;
 
-// Scalars rather than an object: every measured section writes them, and
-// only the stall monitor ever reads them. The metadata is the caller's own
-// object, kept by reference.
+// Scalars rather than an object: every measured section writes them, and only the stall monitor ever reads them.
 let lastSampleName: string | null = null;
 let lastSampleEndedAt = 0;
 let lastSampleDurationMs = 0;
@@ -41,34 +38,18 @@ let heldMetadata: Record<string, unknown> | undefined;
 let personWaitTotalMs = 0;
 let personWaitUntakenMs = 0;
 
-/**
- * The most recent measured section, when it ended and what it was measured
- * with. The stall monitor reads it so a report of "the app froze" carries the
- * last thing the app is known to have been doing.
- */
+/** The most recent measured section, when it ended and what it was measured with. */
 export function lastPerfSample(): { name: string; endedAt: number; metadata?: Record<string, unknown> } | null {
   if (lastSampleName == null) return null;
   return { name: lastSampleName, endedAt: lastSampleEndedAt, ...(lastSampleMetadata ? { metadata: lastSampleMetadata } : {}) };
 }
 
-/**
- * Whether the last step ended inside a section that started at `startedAt`
- * and took at least half of its `durationMs`. That step says more about the
- * time than the section around it: a SQLite statement that held the thread
- * through most of a window's request keeps its lock and try facts, where a
- * short one before the request's real work does not.
- */
+/** Whether the last step ended inside a section that started at `startedAt` and took at least half of its `durationMs`. */
 function lastStepAccountsForSection(startedAt: number, durationMs: number): boolean {
   return lastSampleName != null && lastSampleEndedAt >= startedAt && lastSampleDurationMs * 2 >= durationMs;
 }
 
-/**
- * Keeps the step that held the thread longest since the stall monitor last
- * looked (`takeHeldPerfSample`). After a freeze the thread first runs what
- * queued up behind it, so the last step before the monitor's late timer is
- * rarely what froze it. A step inside a section that took at least half of
- * it stands for the section, as it does for the last step.
- */
+/** Keeps the step that held the thread longest since the stall monitor last looked (`takeHeldPerfSample`). */
 function noteHeldStep(
   name: string,
   startedAt: number,
@@ -87,10 +68,8 @@ function noteHeldStep(
 }
 
 /**
- * The step that held the thread longest since the last call, and forgets it:
- * the stall monitor asks on every tick, so a stall only weighs the steps that
- * ended inside it. Only steps that ran on the thread throughout count, not an
- * awaited one's time, and not the time a step waited on a person.
+ * The step that held the thread longest since the last call, and forgets it: the stall monitor asks on
+ * every tick, so a stall only weighs the steps that ended inside it.
  */
 export function takeHeldPerfSample(): { name: string; endedAt: number; durationMs: number; metadata?: Record<string, unknown> } | null {
   if (heldName == null) return null;
@@ -107,9 +86,8 @@ function notePersonWait(ms: number): void {
 }
 
 /**
- * How long the thread waited on a person (`waitedOnPerson`) since the last
- * call, and forgets it: the stall monitor takes it out of a stall, which
- * leaves only the freeze around it.
+ * How long the thread waited on a person (`waitedOnPerson`) since the last call, and forgets it: the
+ * stall monitor takes it out of a stall, which leaves only the freeze around it.
  */
 export function takePersonWaitMs(): number {
   const ms = personWaitUntakenMs;

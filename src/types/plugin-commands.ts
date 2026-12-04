@@ -71,30 +71,16 @@ export interface CommandBarSearchProvider {
   minQueryLength?: number;
   /** Default 300. Ignored by `match`. */
   debounceMs?: number;
-  /**
-   * How long `provide` may take once it starts, in ms. Default 8000. Past it
-   * the bar aborts `signal`, drops a late answer and stops showing Searching.
-   * Ignored by `match`.
-   */
+  /** How long `provide` may take once it starts, in ms. Default 8000. */
   timeoutMs?: number;
-  /**
-   * Codes (`CHAT`) after which the provider is still asked, typed alone or
-   * with text after them, with the whole query. Every other provider stays
-   * quiet once a code claims the text.
-   */
+  /** Codes (`CHAT`) after which the provider is still asked, typed alone or with text after them, with the whole query. */
   shortcuts?: readonly string[];
   provide(
     query: string,
     context: CommandBarSearchContext,
     signal: AbortSignal,
   ): Promise<CommandBarResultDef[]>;
-  /**
-   * Rows from what the app already holds in memory. When set, the bar calls
-   * this instead of `provide`, as it renders and on every keystroke, so it
-   * must be cheap: no request, no waiting. Its rows are ranked with the bar's
-   * own matches as they are typed and sit under Suggested in the empty bar.
-   * Keep `provide` answering the same rows for older versions of the app.
-   */
+  /** Rows from what the app already holds in memory. */
   match?(query: string, context: CommandBarSearchContext): CommandBarResultDef[];
 }
 

@@ -4,11 +4,7 @@ import { fitAxisLabels, type CompositeChartLevels, type ProjectedLevel } from ".
 import type { CompositeAxisDomain } from "../types";
 import { usePanelCursor, type PanelCursorView } from "./panel-cursor";
 
-/**
- * A panel's level labels at the plot's right edge, which step aside where the
- * cursor's label covers theirs on the axis. A level's label leaves its value
- * to the axis, unless the cursor's covers it there.
- */
+/** A panel's level labels at the plot's right edge, which step aside where the cursor's label covers theirs on the axis. */
 export function PanelLevelLabels({
   view,
   projectedLevels,

@@ -14,19 +14,12 @@ export interface DialogContextValue {
 
 export const DialogContext = createContext<DialogContextValue | null>(null);
 
-/**
- * False while another dialog is stacked over this one. A field that stays
- * focused under a stacked picker would take its keys, so dialog inputs pass
- * this into `focused`. True outside any dialog.
- */
+/** False while another dialog is stacked over this one. */
 export function useDialogIsTopmost(): boolean {
   return useContext(DialogContext)?.keyboardEnabled ?? true;
 }
 
-/**
- * True while any dialog is open, so it has the keyboard. False outside a
- * dialog host (a pane drawn on its own), where `useDialogState` throws.
- */
+/** True while any dialog is open, so it has the keyboard. */
 export function useAnyDialogOpen(): boolean {
   return useContext(DialogContext)?.isOpen ?? false;
 }

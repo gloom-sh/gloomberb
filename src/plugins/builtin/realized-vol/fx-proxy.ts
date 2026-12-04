@@ -13,12 +13,8 @@ import { createSurfaceDependencies, loadVolatilitySurface, type SurfaceLoaderDep
 import type { SurfaceSnapshot } from "../vol-surface/model";
 
 /**
- * An FX pair has no option chain here, and OTC FX volatility is not served:
- * the options of a currency fund that holds one side of it (USDJPY: FXY) are
- * the listed proxy. A thin one: the fund's chains often price an ATM level on
- * one or two expiries, and its IV reads above interbank FX volatility. So the
- * proxy is shown with its date, how many of the fund's expiries priced, and
- * how far its IV30 sits above the pair's own realized volatility.
+ * An FX pair has no option chain here, and OTC FX volatility is not served: the options of a currency
+ * fund that holds one side of it (USDJPY: FXY) are the listed proxy.
  */
 export interface FxVolProxy {
   /** The pair the symbol is (USDJPY for USDJPY=X or 6J=F). */

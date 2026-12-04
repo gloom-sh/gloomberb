@@ -33,9 +33,8 @@ export interface MarketBoardRow {
   asOfText?: string;
   history: PricePoint[];
   /**
-   * Stale and partial rows carry a word beside their date: `stale` (in the
-   * warning colour) for an observation too old to be the market now, `so far`
-   * for a day still trading, whose figures will move until it ends.
+   * Stale and partial rows carry a word beside their date: `stale` (in the warning colour) for an
+   * observation too old to be the market now, `so far` for a day still trading, whose figures will move until it ends.
    */
   status?: "available" | "stale" | "partial" | "unavailable";
   /**
@@ -80,10 +79,7 @@ export interface MarketBoardStackProps<T extends MarketBoardRow> {
   /** Colour the change by sign. Off by default: a rate moving up is not good news. */
   signedChange?: boolean;
   extraColumns?: Array<{ column: DataTableColumn; sortValue: (row: T) => string | number | null; renderCell: (row: T) => DataTableCell }>;
-  /**
-   * Content above the board. A function gets the columns the board fitted to
-   * the width, so a header zone can count the scrollbar row they need.
-   */
+  /** Content above the board. */
   rootBefore?: ReactNode | ((board: { columns: readonly DataTableColumn[] }) => ReactNode);
   emptyTitle?: string;
   /** What concerns one row (it has no figure, its figure is old), under the board while it is selected (DataTableView `rowNote`). */
@@ -91,12 +87,8 @@ export interface MarketBoardStackProps<T extends MarketBoardRow> {
 }
 
 /**
- * What a board gives up, in order, when the pane is too narrow for it: the
- * second label, the sparkline, the as-of year, then the change date, the
- * percentile, the pane's own extra columns and the change. Shortening dates
- * costs less than losing a column, so it comes before the data columns. The
- * value and its date are never given up: a narrow board read as names alone
- * (SOVR without its 5Y) or without the date of its figures (CBR without AS OF).
+ * What a board gives up, in order, when the pane is too narrow for it: the second label, the
+ * sparkline, the as-of year, then the change date, the percentile, the pane's own extra columns and the change.
  */
 const FIT_STEPS = ["labelDetail", "history", "shortAsOf", "changeAsOf", "percentile", "extra", "change"] as const;
 /** The narrowest the name column gives way to in a board too narrow for every column. */

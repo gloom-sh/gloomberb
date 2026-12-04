@@ -5,10 +5,8 @@ function wrappedRows(text: string, width: number): number {
 }
 
 /**
- * Rows for each feature of a ranked list in `budget` rows: a title and its
- * wrapped description (`1 + descriptionRows[i]`), a title alone (1) or nothing
- * (0). As many features from the top keep their description as leave a row for
- * every one below them; when not even the titles fit, the lowest ranked drop.
+ * Rows for each feature of a ranked list in `budget` rows: a title and its wrapped description (`1 +
+ * descriptionRows[i]`), a title alone (1) or nothing (0).
  */
 function planProFeatureRows(budget: number, descriptionRows: readonly number[]): number[] {
   const count = descriptionRows.length;
@@ -24,10 +22,8 @@ function planProFeatureRows(budget: number, descriptionRows: readonly number[]):
 }
 
 /**
- * Rows a row of buttons takes in `columns` cells when it wraps to the next row
- * instead of running off the card: `widths` are the buttons' cells in order,
- * with one cell between neighbours on a row. A button wider than the row still
- * gets a row of its own.
+ * Rows a row of buttons takes in `columns` cells when it wraps to the next row instead of running off
+ * the card: `widths` are the buttons' cells in order, with one cell between neighbours on a row.
  */
 function wrappedActionRows(widths: readonly number[], columns: number): number {
   let rows = 1;
@@ -77,17 +73,8 @@ export interface ProStepLayout {
 }
 
 /**
- * What the terminal plan step shows in a card of a given size: every list
- * whole, with the step's blank rows, while the longest fits. Otherwise the
- * rows around the note and the controls go (`compact`), each list degrades as
- * `planProFeatureRows` says, and what the lists leave goes back as the blank
- * rows around them, the one over the buttons first. The actions are never
- * part of the budget a list gets: they keep the rows they need, more than one
- * when the buttons wrap.
- *
- * One layout serves every list: the card is as tall as the tallest needs
- * (`rows`) and the list keeps that one's rows (`listRows`), so picking a plan
- * changes the lines and nothing else, and the buttons stay where they are.
+ * What the terminal plan step shows in a card of a given size: every list whole, with the step's blank
+ * rows, while the longest fits.
  */
 export function planProStep(input: ProStepLayoutInput): ProStepLayout {
   const { rows, columns, note, controls, error, actions, lists, shown } = input;

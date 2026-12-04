@@ -16,10 +16,8 @@ const PREFERRED_SYMBOL = /\.PR(?:\.|$)/;
 const INSTRUMENT_NAME =
   /(?:^|[\s,.(-])(warrants?|wts?|rights?|units?)(?:\s*(?:\([^)]*\))?\s*$|[\s,]+(?:each|exp(?:iring|ire|\.)?|exercisable|to\s+(?:purchase|buy|acquire|subscribe)|consisting)\b)/i;
 /**
- * Units that are the share: a partnership's, a trust's, a REIT's, an income
- * fund's, depositary units and a holding company's (Brookfield Renewable
- * Partners L.P. Units, Choice Properties REIT Units, Boralex Income Fund -
- * Units, Icahn Enterprises Depositary Units, Hess Midstream Holdings Unit).
+ * Units that are the share: a partnership's, a trust's, a REIT's, an income fund's, depositary units
+ * and a holding company's (Brookfield Renewable Partners L.P.
  */
 const SHARE_UNITS = /\b(?:common|partnership|ordinary|stapled|beneficial|trust|lp|l\.p\.|llc|class\s+[a-z]|reit|fund|depositary|holdings?)\s*[-–]?\s*units?\b/i;
 /** A blank-check company's words: its units are a share and a warrant together. */
@@ -27,20 +25,14 @@ const SPAC_NAME = /\b(?:acquisition|blank\s+check|spac)\b/i;
 /** SET's own warrants: JMART-W4. */
 const SET_WARRANT = /-W\d*$/;
 /**
- * A Thai depositary receipt: the foreign company's code and the two-digit
- * number of the Thai broker that issued it (SOFTBANK80, AAPL01, NVDA19). Its
- * ratio to the company's share is the issuer's and is not on record.
+ * A Thai depositary receipt: the foreign company's code and the two-digit number of the Thai broker
+ * that issued it (SOFTBANK80, AAPL01, NVDA19).
  */
 const THAI_RECEIPT = /^[A-Z][A-Z0-9]{1,7}(?:01|03|06|11|13|19|23|24|80)$/;
 
 /**
- * A fund's own name: an exchange-traded fund, note or product (a UCITS one
- * too), a Brazilian index fund ("Fundo de Índice", "Classe de Índice"), an
- * index or mutual fund, a unit trust, an investment trust plc. A sponsor's
- * name ("Global X ETFs") is not one, nor is a company named after the unit
- * trusts it runs ("Unit Trust Corporation"), nor "Fund", "Trust" or "REIT"
- * alone (Blackstone Secured Lending Fund, Northern Trust, Federal Realty
- * Investment Trust).
+ * A fund's own name: an exchange-traded fund, note or product (a UCITS one too), a Brazilian index
+ * fund ("Fundo de Índice", "Classe de Índice"), an index or mutual fund, a unit trust, an investment trust plc.
  */
 const FUND_NAMES = [
   /\b(?:ETF|ETN|ETP)\b/,
@@ -52,16 +44,8 @@ const FUND_NAMES = [
   /(?<!real[- ]estate\s|property\s)\binvestment\s+trust\s+(?:plc|ltd|limited)\b/i,
 ];
 /**
- * A profile's first sentence saying the line is a fund: "The Inv-GW CHNXT 50
- * ETF is an exchange-traded fund", "Cohen & Steers Infrastructure Fund, Inc.
- * is a closed ended balanced mutual fund", "PIMCO Dynamic Income Fund is a
- * closed ended fixed income mutual fund", "Literacy Capital plc is a British
- * closed-ended investment company", "Sprott Physical Uranium Trust is a
- * closed-end commodity trust", "... is an investment trust", an Australian
- * listed investment company. Closed-end funds and investment trusts are
- * valued on their assets, not their earnings. Not a company that sponsors or
- * runs funds ("is an exchange-traded fund sponsor"), nor a real estate
- * investment trust; a business development company is read apart.
+ * A profile's first sentence saying the line is a fund: "The Inv-GW CHNXT 50 ETF is an exchange-traded
+ * fund", "Cohen & Steers Infrastructure Fund, Inc. is a closed ended balanced mutual fund", "PIMCO Dynamic Income Fund is a closed ended fixed income mutual fund", "Literacy Capital plc is a British closed-ended investment company", "Sprott Physical Uranium Trust is a closed-end commodity trust", "... is an investment trust", an Australian listed investment company.
  */
 const FUND_DESCRIPTION =
   /\bis\s+(?:an?\s+|the\s+)?(?:(?:type|kind|form)\s+of\s+)?(?:(?!(?:of|sponsor|provider|manager|issuer|operator|administrator|distributor|advis[eo]r)\b)[\w&,'’-]+\s+){0,3}?(?:exchange[- ]traded\s+(?:funds?|notes?|products?|commodit(?:y|ies))|closed[- ]end(?:ed)?\s+(?:[\w-]+\s+){0,3}?(?:funds?|trusts?|(?:investment|management)\s+(?:compan(?:y|ies)|firms?|vehicles?))|mutual\s+funds?|unit\s+(?:investment\s+)?trusts?|index\s+funds?|listed\s+investment\s+compan(?:y|ies)|(?<!real[- ]estate\s|realty\s|property\s|mortgage\s)investment\s+trusts?)\b(?!\s+(?:sponsor|provider|manager|management|issuer|company|corporation|bank|business|platform|firm|operator|administrator|distributor)s?\b)/i;
@@ -73,10 +57,8 @@ const ABBREVIATIONS = /\b(?:Inc|Ltd|Corp|Co|Plc|plc|PLC|LLC|Pty|Pvt|Bhd)\.|\b(?:
 const firstSentence = (text: string): string =>
   text.trim().replace(ABBREVIATIONS, (match) => match.replaceAll(".", "")).split(/\.(?:\s|$)/)[0] ?? "";
 /**
- * The types a source gives a fund, as one exact list (spaces, dashes and
- * underscores dropped, upper case): an exchange-traded fund, note or product,
- * a mutual, money market or closed-end fund, a unit or investment trust.
- * Gloom Cloud's screener reads the same list.
+ * The types a source gives a fund, as one exact list (spaces, dashes and underscores dropped, upper
+ * case): an exchange-traded fund, note or product, a mutual, money market or closed-end fund, a unit or investment trust.
  */
 const FUND_TYPES = new Set([
   "ETF", "ETN", "ETP", "EXCHANGETRADEDFUND", "EXCHANGETRADEDNOTE", "EXCHANGETRADEDPRODUCT", "FUND", "MUTUALFUND",
@@ -101,11 +83,8 @@ const profileSubject = (description: string): string =>
   firstSentence(description).split(/\s+(?:is|was|are|operates|engages|provides)\s/)[0] ?? "";
 
 /**
- * Whether a profile's name or first sentence is this listing's own: it shares a word with the quote's name, or names
- * the listing's symbol (IBOV11 Fund). A receipt's profile is its underlying's, which it stands for (COPX on BYMA,
- * Banco Comafi's CEDEAR of the Global X Copper Miners ETF). A profile can be another listing's under the same symbol
- * (USAU, U.S. Gold Corp., carried the name of a Lyxor ETF): such a name says nothing of this listing. Without a quote
- * name, or a word to compare, it stands.
+ * Whether a profile's name or first sentence is this listing's own: it shares a word with the quote's
+ * name, or names the listing's symbol (IBOV11 Fund).
  */
 function ownProfileText(financials: ShareInputs, text: string): boolean {
   const quote = nameWords(financials.quote?.name ?? "");
@@ -118,11 +97,8 @@ function ownProfileText(financials: ShareInputs, text: string): boolean {
 }
 
 /**
- * Whether a listing is a fund, whose units are no company's shares: its type (FUND_TYPES), its quote's name, or its
- * profile's name or first sentence where each is the listing's own (ownProfileText). 159682 on SZSE, the ChiNext 50
- * ETF a source types EQUITY, read 0.87x on an EPS of 1.27. Closed-end funds and investment trusts are funds wherever
- * they list (Polar Capital Technology, Scottish Mortgage, Pershing Square, Literacy Capital); a business development
- * company is not. Gloom Cloud's screener reads funds alike.
+ * Whether a listing is a fund, whose units are no company's shares: its type (FUND_TYPES), its quote's
+ * name, or its profile's name or first sentence where each is the listing's own (ownProfileText). 159682 on SZSE, the ChiNext 50 ETF a source types EQUITY, read 0.87x on an EPS of 1.27.
  */
 function isFund(financials: ShareInputs): boolean {
   if (FUND_TYPES.has((financials.quote?.instrumentType ?? "").replace(/[\s_-]/g, "").toUpperCase())) return true;
@@ -145,18 +121,8 @@ type ShareInputs = Pick<TickerFinancials, "quote" | "profile" | "fundamentals">;
 type EpsInputs = ShareInputs & Partial<Pick<TickerFinancials, "financialCurrency" | "annualStatements" | "quarterlyStatements" | "trailingStatement">>;
 
 /**
- * Why a listing's price over its company's EPS is no P/E, if it is not: a
- * warrant, a right or a unit is not the share (BZFDW, BuzzFeed's warrant at
- * $0.0054, read 0.03x), and a depositary receipt with no ratio on record is
- * on another count than the share (SOFTBANK80 on SET, a Thai receipt at
- * 7.85 THB over SoftBank's 203.71 THB a share, read 0.04x; AMD on the TSX, a
- * Canadian receipt Gloom Cloud flags because AMD's home line is elsewhere,
- * read 17.1x for about 120x on the share). Gloom Cloud puts a receipt whose
- * ratio is on record on the receipt already (TSM's 5 shares, a CEDEAR's
- * published ratio). A unit is told by its name only on a US venue or for a
- * blank-check company; a REIT's, a fund's or a partnership's units are its
- * share, and PSA.PR.U is a preferred. Nor is a fund's price over the EPS a
- * source gives it a P/E (isFund).
+ * Why a listing's price over its company's EPS is no P/E, if it is not: a warrant, a right or a unit
+ * is not the share (BZFDW, BuzzFeed's warrant at $0.0054, read 0.03x), and a depositary receipt with no ratio on record is on another count than the share (SOFTBANK80 on SET, a Thai receipt at 7.85 THB over SoftBank's 203.71 THB a share, read 0.04x; AMD on the TSX, a Canadian receipt Gloom Cloud flags because AMD's home line is elsewhere, read 17.1x for about 120x on the share).
  */
 export function notTheShare(financials: ShareInputs): string | undefined {
   const quote = financials.quote;

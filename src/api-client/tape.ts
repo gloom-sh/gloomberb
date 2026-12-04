@@ -40,10 +40,8 @@ export interface TapeSnapshot {
   cancels: number;
   connected: boolean;
   /**
-   * Present when a window was asked for (`from`/`to`): the span served, its
-   * end clipped to the feed cutoff, and whether a channel held more than its
-   * capacity there, so only the first of its prints are listed. Absent from a
-   * server that predates windows, which answers with the latest tape.
+   * Present when a window was asked for (`from`/`to`): the span served, its end clipped to the feed
+   * cutoff, and whether a channel held more than its capacity there, so only the first of its prints are listed.
    */
   window?: TapeRange & { truncated: { trades: boolean; quotes: boolean } };
 }

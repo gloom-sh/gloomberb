@@ -20,10 +20,8 @@ export interface CentralBank {
 }
 
 /**
- * The banks on the CBR board, in its order: the G20 members with a policy
- * rate, then the other banks the same BIS batch covers. Gloom Cloud serves
- * the rows; a bank here that the served board does not carry yet is "not on
- * the board right now" to its chart series.
+ * The banks on the CBR board, in its order: the G20 members with a policy rate, then the other banks
+ * the same BIS batch covers.
  */
 export const CENTRAL_BANKS: readonly CentralBank[] = [
   { id: "US", place: "United States", name: "Federal Reserve", short: "Fed", instrument: "Fed funds target, midpoint",
@@ -74,9 +72,8 @@ export function centralBankNamed(query: string): CentralBank | null {
 }
 
 /**
- * The bank a single word is the short name of, in any case: what a sentence
- * calls it or a one-word alias (ECB, BoJ, RBA, Fed, FOMC, Banxico). Never a
- * name it shares with a company (BCB, BCB Bancorp's too). Null otherwise.
+ * The bank a single word is the short name of, in any case: what a sentence calls it or a one-word
+ * alias (ECB, BoJ, RBA, Fed, FOMC, Banxico).
  */
 export function centralBankShortNamed(word: string): CentralBank | null {
   const wanted = nameKey(word);
@@ -101,11 +98,8 @@ function wordsIndex(words: readonly string[], name: readonly string[]): number {
 }
 
 /**
- * The bank a query asks about: named on its own (`centralBankNamed`), or by
- * a name with words that ask for its policy rate around it ("bank of japan
- * rate", "Federal Reserve rate", "BOE base rate"), or its jurisdiction with
- * "policy rate" or "interest rate" ("Japan policy rate"). Null for anything
- * else, a name inside a longer phrase ("Bank of Japan bonds").
+ * The bank a query asks about: named on its own (`centralBankNamed`), or by a name with words that ask
+ * for its policy rate around it ("bank of japan rate", "Federal Reserve rate", "BOE base rate"), or its jurisdiction with "policy rate" or "interest rate" ("Japan policy rate").
  */
 export function centralBankAskedAbout(query: string): CentralBank | null {
   const named = centralBankNamed(query);
@@ -156,10 +150,8 @@ export function centralBankInNews(query: string): CentralBank | null {
 const ASKING_WORDS = new Set(["current", "latest", "today"]);
 
 /**
- * What a news search asks of the bank besides naming it, lower case: "rate
- * cut" of "fed rate cut", "" of "copom selic" or "Bank of Mexico". Its
- * names, place and decision words are taken out, and the words that only ask
- * for the newest.
+ * What a news search asks of the bank besides naming it, lower case: "rate cut" of "fed rate cut", ""
+ * of "copom selic" or "Bank of Mexico".
  */
 export function centralBankNewsTopic(bank: CentralBank, query: string): string {
   let words = nameKey(query).split(" ").filter(Boolean);

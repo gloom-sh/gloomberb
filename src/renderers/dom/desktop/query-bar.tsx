@@ -28,10 +28,7 @@ function isFoldable(item: HostQueryBarItem): boolean {
   return item.kind === "select" && item.inline === true && !isStrip(item);
 }
 
-/**
- * What a bar short of room gives up. Each step keeps what the one before gave
- * up, except that folding the inline choices brings the view back while it fits.
- */
+/** What a bar short of room gives up. */
 interface QueryBarFit {
   /** Inline choices drop their label ("Range"): their choices name themselves. A strip keeps its own. */
   bareInline: boolean;
@@ -86,14 +83,7 @@ function observeSizes(element: HTMLElement, update: () => void): () => void {
   };
 }
 
-/**
- * Which of `stepCount` fit steps the bar is drawn at: the first whose controls
- * fit its width. A step that ran past the width is remembered with the width it
- * needed, so the bar goes back up only once it is that wide again and does not
- * open for a pixel and fold on the next. A change to what the bar holds (`key`)
- * starts again from the top. Measured before paint, so no step is ever seen;
- * while a pane is being dragged to a new size, once the drag ends.
- */
+/** Which of `stepCount` fit steps the bar is drawn at: the first whose controls fit its width. */
 function useFitStep(scrollRef: RefObject<HTMLDivElement | null>, stepCount: number, key: string): number {
   const [state, setState] = useState({ key, step: 0 });
   const step = state.key === key ? Math.min(state.step, stepCount - 1) : 0;
@@ -124,11 +114,7 @@ function useFitStep(scrollRef: RefObject<HTMLDivElement | null>, stepCount: numb
 /** The least room the context is drawn in, in ems of its text: about three letters and its ellipsis. */
 const CONTEXT_MIN_EMS = 2.5;
 
-/**
- * The context (`meta`) gives way first, down to nothing; cut shorter than
- * `CONTEXT_MIN_EMS` it is not drawn at all rather than left as a sliver
- * of a word. Its box keeps its place, so nothing beside it moves.
- */
+/** The context (`meta`) gives way first, down to nothing. */
 function useContextGivesWay(metaRef: RefObject<HTMLSpanElement | null>, text: string | undefined): void {
   useLayoutEffect(() => {
     const element = metaRef.current;
@@ -148,11 +134,8 @@ function useContextGivesWay(metaRef: RefObject<HTMLSpanElement | null>, text: st
 }
 
 /**
- * A strip that scrolls by itself narrows no further than its widest choice and
- * the fades either side of it (`--qb-strip-floor`, styles.css), so a whole
- * choice always shows and takes a click: the rest of the bar gives way, and
- * then scrolls, first. The chosen choice is kept in the middle, clear of the
- * fades, as the strip narrows and as the choice moves.
+ * A strip that scrolls by itself narrows no further than its widest choice and the fades either side
+ * of it (`--qb-strip-floor`, styles.css), so a whole choice always shows and takes a click: the rest of the bar gives way, and then scrolls, first.
  */
 function useStripFloor(stripRef: RefObject<HTMLDivElement | null>, strip: boolean, key: string): void {
   useLayoutEffect(() => {

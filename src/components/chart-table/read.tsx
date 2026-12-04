@@ -10,9 +10,8 @@ const CHART_READ_MAX_ROWS = 3;
 const READ_INSET = 1;
 
 /**
- * The terminal's lines for a read under a chart at a pane `width`: the whole
- * sentence on one row when it fits, otherwise wrapped at words onto up to
- * `CHART_READ_MAX_ROWS` rows. None when there is no read or no room for one.
+ * The terminal's lines for a read under a chart at a pane `width`: the whole sentence on one row when
+ * it fits, otherwise wrapped at words onto up to `CHART_READ_MAX_ROWS` rows.
  */
 function terminalChartReadLines(text: string | null | undefined, width: number): string[] {
   const room = Math.floor(width) - 2 * READ_INSET;
@@ -27,12 +26,7 @@ function terminalChartReadLines(text: string | null | undefined, width: number):
   ];
 }
 
-/**
- * The rows the longest of these reads needs under a chart at a pane `width`
- * (none when none has one). A pane puts it in `minRows` so the band does not
- * flip between a chart and a strip as the selection moves between a short
- * read and a long one. The desktop and the web cut a read by CSS on one row.
- */
+/** The rows the longest of these reads needs under a chart at a pane `width` (none when none has one). */
 export function useChartReadRows(texts: ReadonlyArray<string | null | undefined>, width: number): number {
   const { nativePaneChrome } = useUiCapabilities();
   let rows = 0;
@@ -50,12 +44,7 @@ export interface ChartReadProps {
   width: number;
 }
 
-/**
- * The plain read under a chart's axis. In the terminal the whole sentence is
- * wrapped onto up to `CHART_READ_MAX_ROWS` rows (take its rows from the chart
- * with `useChartReadRows`); the desktop and the web keep one row and cut it
- * by CSS where its box ends.
- */
+/** The plain read under a chart's axis. */
 export function ChartRead({ text, width }: ChartReadProps) {
   const colors = useThemeColors();
   const { nativePaneChrome } = useUiCapabilities();

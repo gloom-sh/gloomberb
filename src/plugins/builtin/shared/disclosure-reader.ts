@@ -25,16 +25,8 @@ export interface DisclosureReaderDocumentState {
 }
 
 /**
- * Composes a clean, institutional Markdown document for `DetailReader`
- * (`bodyFormat: "markdown"`) across both `DISC` and `SEC` / `DES Filings`:
- * 1. Executive summary & bulleted key takeaways
- * 2. Clean English translation (for concise non-English notices when available)
- * 3. Full extracted document body (paragraphs, lists and headings preserved, up to 40k chars)
- * 4. Original non-English title when translated
- *
- * The issuer's own words (the document, its title, and the summary and
- * translation written from them) open no link, and their headings read as
- * bold lines, so they cannot pass for a section of the reader.
+ * Composes a clean, institutional Markdown document for `DetailReader` (`bodyFormat: "markdown"`)
+ * across both `DISC` and `SEC` / `DES Filings`: 1.
  */
 export function formatDisclosureReaderMarkdown(input: {
   title: string;

@@ -29,13 +29,7 @@ const SHOT_PRICE_HISTORY_RANGE = "5Y" as const;
 const FINANCIAL_ANALYSIS_PANE_ID = "financial-analysis";
 const FINANCIAL_ANALYSIS_TEMPLATE_ID = "financial-analysis-pane";
 
-/**
- * The saved row of the listing a pane function was given. A listing named by
- * its venue (0700:HKEX, or Z74 with --exchange SGX) that was saved under its
- * bare symbol on that venue is that row, keyed as named: the pane looks its
- * ticker up by the key it is bound to, and a row keyed 0700 would leave it
- * with no ticker at all. A bare row saved on another venue is another listing.
- */
+/** The saved row of the listing a pane function was given. */
 export async function loadStoredShotTicker(context: MarketContext, symbol: string): Promise<TickerRecord | null> {
   const normalized = cleanTickerInput(symbol);
   const { symbol: bare, exchange } = parsePublicTickerKey(normalized);
@@ -48,11 +42,7 @@ export async function loadStoredShotTicker(context: MarketContext, symbol: strin
   return { ...saved, metadata: { ...saved.metadata, ticker: normalized } };
 }
 
-/**
- * A holding the pane can value without a quote: some position carries the
- * broker's own mark or market value. An option contract no quote covers stays
- * at that mark in the pane, so a failed quote lookup for it is not an error.
- */
+/** A holding the pane can value without a quote: some position carries the broker's own mark or market value. */
 export async function loadBrokerMarkedHolding(context: MarketContext, symbol: string): Promise<TickerRecord | null> {
   const ticker = await loadStoredShotTicker(context, symbol);
   const marked = ticker?.metadata.positions.some(({ shares, markPrice, marketValue }) => (
@@ -107,15 +97,7 @@ export async function withShotPriceHistory(
   }
 }
 
-/**
- * SEAS reads monthly closes, and its Weekdays tab daily ones. Captured history
- * answers every request, so the weekly seed would stand in for them and price
- * each month at a week's close. The pane's own load fetches the shot tab's
- * cadence, tagged so no other cadence is answered. Beside monthly closes it
- * also reads a month of daily ones, which name the close the running month
- * runs to: those are returned as `daily`, for the capture to answer that
- * request with.
- */
+/** SEAS reads monthly closes, and its Weekdays tab daily ones. */
 export async function withShotSeasonalityHistory(
   context: MarketContext,
   instrument: InstrumentRef,
@@ -132,12 +114,7 @@ export async function withShotSeasonalityHistory(
     daily: history.served.daily ?? [] };
 }
 
-/**
- * RETURN reads bars of its interval over its range. Captured history answers
- * every request, so the weekly seed stood in for its hourly bars, and a 5D
- * window held none of them. The pane's own load fetches the bars it asks
- * for, tagged so no other cadence is answered.
- */
+/** RETURN reads bars of its interval over its range. */
 export async function withShotReturnHistory(
   context: MarketContext,
   instrument: InstrumentRef,
@@ -165,11 +142,7 @@ export function readsDailyReturns(resolved: ResolvedPaneFunction): boolean {
   return resolved.capability.id === "return-correlation" || resolved.capability.id === "security-relationship";
 }
 
-/**
- * A range capture is weekly at 5Y and monthly at ALL. Captured history answers
- * the panes' daily request, so it would turn their daily returns into weekly or
- * monthly ones.
- */
+/** A range capture is weekly at 5Y and monthly at ALL. */
 export async function withShotDailyReturns(
   context: MarketContext,
   instrument: InstrumentRef,
@@ -182,12 +155,7 @@ export async function withShotDailyReturns(
   return { ...financials, priceHistory, priceHistoryResolution: CORRELATION_HISTORY_RESOLUTION };
 }
 
-/**
- * Valuation prices each column at its period-end close and accepts only daily
- * bars. Captured history answers every request, so the weekly seed stood in
- * for them and every cell read "no price". The pane's own load fetches daily
- * closes back to its oldest column, tagged so no other cadence is answered.
- */
+/** Valuation prices each column at its period-end close and accepts only daily bars. */
 export async function withShotPeriodEndHistory(
   context: MarketContext,
   instrument: InstrumentRef,

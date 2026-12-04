@@ -39,10 +39,8 @@ interface ViewBundleOptions {
   failureMessage: string;
   missingEntryMessage: string;
   /**
-   * Leave identifiers unminified (whitespace and syntax still are), so the
-   * components keep their names and a page audit can say which one drew an
-   * element (`scripts/pane-chrome/ui-audit.ts`). Bun's `keepNames` alone did
-   * not keep them.
+   * Leave identifiers unminified (whitespace and syntax still are), so the components keep their names
+   * and a page audit can say which one drew an element (`scripts/pane-chrome/ui-audit.ts`).
    */
   keepNames?: boolean;
   /** Script text emitted ahead of everything else in the bundle. */

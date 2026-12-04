@@ -17,15 +17,8 @@ export interface FiledFigureEntry {
 const capitalize = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
 
 /**
- * The Open Source choices of a line's filed figures, newest first: under each
- * period and its figure ("Q3 FY26 · -4,175,873,000"), the filing it was read
- * from, at its page, or for a quarter derived from two years to date the
- * later one and the earlier one subtracted from it, each with its figure
- * ("9 months to 30 Sep 2026 · 3,215,590,000", "− 6 months to 30 Jun 2026 ·
- * 7,391,463,000"). A choice opens its filing at the page; one the response
- * gives no link for still says what and where it is. `urls` maps a choice to
- * its link; a choice's id names its column, so two columns ending the same day
- * (a filled half beside a quarter) never share one.
+ * The Open Source choices of a line's filed figures, newest first: under each period and its figure
+ * ("Q3 FY26 · -4,175,873,000"), the filing it was read from, at its page, or for a quarter derived from two years to date the later one and the earlier one subtracted from it, each with its figure ("9 months to 30 Sep 2026 · 3,215,590,000", "− 6 months to 30 Jun 2026 · 7,391,463,000").
  */
 export function filedSourceChoices(entries: readonly FiledFigureEntry[]): { choices: ChoiceDialogChoice[]; urls: Map<string, string> } {
   const urls = new Map<string, string>();

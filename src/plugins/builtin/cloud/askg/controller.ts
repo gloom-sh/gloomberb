@@ -56,11 +56,7 @@ const SESSION_EXPIRY_GRACE_MS = 5_000;
  */
 const CONFIRMATION_CLOSE_MARGIN_MS = 2_000;
 
-/**
- * How a confirmation prompt ended. `expired` is this app's own deadline for
- * the call; `abandoned` is the turn giving up on it (the call timed out on the
- * server, the turn ended, was cancelled or lost its stream).
- */
+/** How a confirmation prompt ended. */
 type ConfirmationAnswer = "approved" | "declined" | "expired" | "abandoned";
 
 export interface ASKGControllerManifest {
@@ -79,11 +75,7 @@ export interface ASKGControllerOptions {
   createId?(): string;
 }
 
-/**
- * How a refused delivery reads in the timeline. A result that misses its window
- * is a timed out tool, because the turn already continued with a synthetic
- * timeout for it; the other refusals describe a call the turn cannot use.
- */
+/** How a refused delivery reads in the timeline. */
 function refusedResult(
   payload: ToolResultPayload,
   outcome: ASKGToolResultOutcome,
@@ -105,12 +97,7 @@ function refusedResult(
   }
 }
 
-/**
- * A result whose post failed never reached the turn, which continues without
- * it once the call times out. The row says so in its own words: the
- * transport's message can carry the server's response body, and that echoes
- * the whole payload back.
- */
+/** A result whose post failed never reached the turn, which continues without it once the call times out. */
 function undeliveredResult(payload: ToolResultPayload): ToolResultPayload {
   return {
     ...payload,
@@ -120,10 +107,8 @@ function undeliveredResult(payload: ToolResultPayload): ToolResultPayload {
 }
 
 /**
- * The features a turn on this session asks for: exactly the ones the session
- * response accepted, read from the session the turn runs on, so a renegotiated
- * session never inherits what an earlier one allowed. An older server sends
- * none, and its turns go out as they always have.
+ * The features a turn on this session asks for: exactly the ones the session response accepted, read
+ * from the session the turn runs on, so a renegotiated session never inherits what an earlier one allowed.
  */
 function turnCapabilities(session: ASKGSessionStartResponse): ASKGCapabilities | null {
   const capabilities: ASKGCapabilities = {
@@ -136,9 +121,8 @@ function turnCapabilities(session: ASKGSessionStartResponse): ASKGCapabilities |
 }
 
 /**
- * Refusals that say ratings cannot work from here at all: signed out, no plan
- * that reaches Ask Gloom, or a protocol this build does not speak. The control
- * goes away rather than failing on every click.
+ * Refusals that say ratings cannot work from here at all: signed out, no plan that reaches Ask Gloom,
+ * or a protocol this build does not speak.
  */
 function feedbackUnavailable(error: unknown): boolean {
   return error instanceof ASKGTransportError
@@ -163,9 +147,8 @@ function errorState(error: unknown): ASKGErrorState {
 }
 
 /**
- * Runs one ASKG conversation: negotiates the session, reads the turn stream,
- * executes delegated tool calls locally, and posts their results back. It owns
- * no rendering, so the pane only subscribes and dispatches user intent.
+ * Runs one ASKG conversation: negotiates the session, reads the turn stream, executes delegated tool
+ * calls locally, and posts their results back.
  */
 export class ASKGSessionController {
   private state: ASKGConversationState = EMPTY_ASKG_CONVERSATION;
@@ -175,10 +158,8 @@ export class ASKGSessionController {
   private manifest: ASKGControllerManifest | null = null;
   private readonly confirmations = new Map<string, (answer: ConfirmationAnswer) => void>();
   /**
-   * Calls that change the app, or ask first, take turns here (enterLane): each
-   * decides whether to ask, asks and runs before the next one starts, so at
-   * most one question is ever open and nothing it would press changes under
-   * it. Reads run at once.
+   * Calls that change the app, or ask first, take turns here (enterLane): each decides whether to ask,
+   * asks and runs before the next one starts, so at most one question is ever open and nothing it would press changes under it.
    */
   private laneTail: Promise<void> = Promise.resolve();
   /** Calls waiting for their turn, by tool call id; a question that opens refuses them. */
@@ -254,11 +235,7 @@ export class ASKGSessionController {
     }
   }
 
-  /**
-   * Prior questions and answers, oldest first, for the next turn's context.
-   * Only sent while no conversation is open: once the platform holds the
-   * transcript it is the context, and it sends nothing to disagree with.
-   */
+  /** Prior questions and answers, oldest first, for the next turn's context. */
   private history(): ASKGTurnRequest["history"] {
     if (this.state.conversationId) return undefined;
     return this.state.turns
@@ -348,11 +325,7 @@ export class ASKGSessionController {
     }
   }
 
-  /**
-   * Replaces the open transcript with a stored one. The conversation becomes
-   * the one the next question continues, and its turns render through the
-   * same view as a conversation that just streamed.
-   */
+  /** Replaces the open transcript with a stored one. */
   openConversation(conversation: ASKGConversationDetail): void {
     if (this.disposed) return;
     this.cancel();
@@ -366,11 +339,7 @@ export class ASKGSessionController {
     this.dispatch({ type: "conversation-started" });
   }
 
-  /**
-   * Asks a failed or stopped question again. The attempt is dropped rather
-   * than kept above the retry, so a transcript reads as the conversation the
-   * user had rather than as a list of attempts.
-   */
+  /** Asks a failed or stopped question again. */
   async retryTurn(turnId: string): Promise<void> {
     if (this.disposed || isTurnRunning(this.state)) return;
     const turn = this.state.turns.find((entry) => entry.id === turnId);
@@ -386,9 +355,7 @@ export class ASKGSessionController {
       this.abandonPendingConfirmations();
       return;
     }
-    // The server reports a delegated call it gave up on (timed out, or its
-    // script ended) like one it got a result for. A prompt still open for it
-    // closes: an approval could no longer reach the turn.
+    // The server reports a delegated call it gave up on (timed out, or its script ended) like one it got a result for.
     if (event.type === "tool-executed") {
       this.settleConfirmation(event.toolCallId, "abandoned");
       return;
@@ -562,11 +529,7 @@ export class ASKGSessionController {
     }
   }
 
-  /**
-   * Whether a call takes turns with the others: anything but a read this
-   * app's manifest knows, and anything that asks first. A tool the manifest
-   * does not know waits its turn too; the executor refuses it anyway.
-   */
+  /** Whether a call takes turns with the others: anything but a read this app's manifest knows, and anything that asks first. */
   private takesTurns(call: ASKGToolCallEvent): boolean {
     const tool = this.manifest?.tools.find((entry) => entry.name === call.name);
     return !tool
@@ -600,9 +563,8 @@ export class ASKGSessionController {
   }
 
   /**
-   * The shared policy's word on a call that acts on what is on screen or a
-   * confirmed operation it describes; null for any other call. Throws when
-   * it cannot tell, and the call does not run.
+   * The shared policy's word on a call that acts on what is on screen or a confirmed operation it
+   * describes; null for any other call.
    */
   private async gateCall(call: ASKGToolCallEvent, signal?: AbortSignal): Promise<ASKGToolGate | null> {
     const manifest = this.manifest ?? await this.options.loadManifest();
@@ -621,10 +583,7 @@ export class ASKGSessionController {
     return false;
   }
 
-  /**
-   * The operation's own account of a call that needs approval, when it has
-   * one. Null keeps the server's description.
-   */
+  /** The operation's own account of a call that needs approval, when it has one. */
   private async previewCall(call: ASKGToolCallEvent, signal?: AbortSignal): Promise<ASKGToolPreview | null> {
     try {
       const manifest = this.manifest ?? await this.options.loadManifest();
@@ -662,12 +621,7 @@ export class ASKGSessionController {
     }
   }
 
-  /**
-   * Waits for the person's answer to one call. The prompt closes on its own
-   * a little before the server stops waiting (`deadlineAt`, by this clock),
-   * so an approval always has time to land; an older server that waits less
-   * than the call declared says so in the frame, and is honoured the same way.
-   */
+  /** Waits for the person's answer to one call. */
   private awaitConfirmation(toolCallId: string, deadlineAt: number): Promise<ConfirmationAnswer> {
     return new Promise<ConfirmationAnswer>((resolve) => {
       const timer = setTimeout(
@@ -701,11 +655,7 @@ export class ASKGSessionController {
     }
   }
 
-  /**
-   * Rates one answer. The control shows the choice at once; a refusal puts the
-   * previous one back without a word, because a rating is not worth an error.
-   * A thumbs down keeps the reason it already had, a thumbs up drops it.
-   */
+  /** Rates one answer. */
   rateAnswer(turnId: string, rating: ASKGFeedbackRating): Promise<void> {
     const current = this.state.turns.find((turn) => turn.id === turnId)?.feedback;
     const reason = rating === "down" && current?.rating === "down" ? current.reason : null;
@@ -728,11 +678,7 @@ export class ASKGSessionController {
     });
   }
 
-  /**
-   * Sends one answer to Gloom with its rating. Only the consent travels: the
-   * platform copies the question, the answer and which tools ran from its own
-   * transcript, so nothing else on this machine can go with it.
-   */
+  /** Sends one answer to Gloom with its rating. */
   shareAnswer(turnId: string): Promise<void> {
     const current = this.state.turns.find((turn) => turn.id === turnId)?.feedback;
     if (!current?.rating || current.shared) return Promise.resolve();

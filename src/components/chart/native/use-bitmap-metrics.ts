@@ -69,10 +69,8 @@ function subscribe(renderer: NativeRendererHost, onChange: () => void): () => vo
 }
 
 /**
- * The renderer's pixel resolution, cell grid and capabilities, re-rendering the
- * caller when a resize, a font zoom or a late terminal reply changes them. A
- * bitmap sized from these during render needs this rather than reading them off
- * the renderer, or a parent that stops re-rendering leaves it at its old size.
+ * The renderer's pixel resolution, cell grid and capabilities, re-rendering the caller when a resize,
+ * a font zoom or a late terminal reply changes them.
  */
 export function useNativeBitmapMetrics(renderer: NativeRendererHost): NativeBitmapMetrics {
   const subscribeToRenderer = useCallback((onChange: () => void) => subscribe(renderer, onChange), [renderer]);

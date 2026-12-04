@@ -16,11 +16,8 @@ export const SECTOR_NEWS_SECTORS = [
 export type SectorNewsSelection = "all" | typeof SECTOR_NEWS_SECTORS[number];
 
 /**
- * NI codes, Bloomberg style: topics the service tags from a story's text and
- * source (`NI MNA`), and the sectors NI always had (`NI TECH`). ENERGY and
- * METALS are topics, so they take their market's news from every sector:
- * METALS is metal prices, futures and bullion, not a miner's releases. `LTR` is the one code that
- * lists no stories: public fund and investor letters, as links.
+ * NI codes, Bloomberg style: topics the service tags from a story's text and source (`NI MNA`), and
+ * the sectors NI always had (`NI TECH`).
  */
 export interface NewsIndustryCode {
   code: string;

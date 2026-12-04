@@ -1,10 +1,8 @@
 import { zonedDateTimeParts } from "./zoned-date-time";
 
 /**
- * Times in CLI and report text print in UTC with the zone named, so a value
- * copied out of a report means the same thing on every machine and in every
- * time zone. A reader who set a time zone (`config set timezone`) also gets
- * their own clock beside it. JSON keeps the raw ISO or epoch values.
+ * Times in CLI and report text print in UTC with the zone named, so a value copied out of a report
+ * means the same thing on every machine and in every time zone.
  */
 
 const DATE_ONLY = /^\d{4}-\d{2}-\d{2}$/;
@@ -29,10 +27,7 @@ export function isZonedIsoDateTime(value: string): boolean {
   return ZONED_ISO_DATE_TIME.test(value);
 }
 
-/**
- * Reads a Date, epoch milliseconds, an ISO date or a zoned ISO date and time.
- * A date and time without a zone, or anything else, is not a report time.
- */
+/** Reads a Date, epoch milliseconds, an ISO date or a zoned ISO date and time. */
 export function parseReportTime(value: unknown): ReportTime | null {
   if (value instanceof Date) {
     const time = value.getTime();

@@ -156,9 +156,7 @@ export async function refreshChatControllerSession({
       // Only the credential stored with a cached user can restore that user.
       const user = (cachedToken === persistedToken ? session.user : null) ?? normalizeSessionUser(apiClient.getConfirmedDisplayUser());
       setSessionUser(user);
-      // getSession() clears the API client's cached user when the endpoint
-      // answers null. Keep both session views aligned while the protected
-      // request validates the preserved native credential.
+      // getSession() clears the API client's cached user when the endpoint answers null.
       apiClient.restoreCachedUser(user);
       session.sessionChecked = true;
       persistSession(session.sessionToken, session.user);

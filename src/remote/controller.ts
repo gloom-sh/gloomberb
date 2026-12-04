@@ -88,10 +88,7 @@ interface AppRemoteControllerOptions {
   isDialogOpen?: () => boolean;
   /** Closes the dialog on top as Esc would; false when none is open. */
   closeTopmostDialog?: () => boolean;
-  /**
-   * Asks the person in the app to approve a change to their data; false when
-   * they decline or `signal` aborts. Without it such operations refuse.
-   */
+  /** Asks the person in the app to approve a change to their data; false when they decline or `signal` aborts. */
   confirmChange?: (prompt: RemoteChangePrompt, signal?: AbortSignal) => Promise<boolean>;
   /** Paints one pane of this window as a PNG; absent where there are no pixels (the TUI). */
   capturePane?: CapturePane;
@@ -102,9 +99,8 @@ const PLANNED_OPERATIONS = new Set(["watchlist.add", "watchlist.remove"]);
 /** Reads change nothing, so their answer carries no layout or command-bar state. */
 const READ_OPERATIONS = new Set(REMOTE_OPERATIONS.filter((entry) => entry.sideEffectLevel === "none").map((entry) => entry.id));
 /**
- * Calls that act on the dialog on top, or on nothing drawn behind it: made
- * while a form or the setup covers the app, they are not reported as hidden.
- * `ui.invoke` and `ui.invokeMatching` are, when the node they pressed is in a pane.
+ * Calls that act on the dialog on top, or on nothing drawn behind it: made while a form or the setup
+ * covers the app, they are not reported as hidden.
  */
 const NOT_BEHIND_A_DIALOG = new Set([
   "app.closeDialog",
@@ -400,11 +396,7 @@ export function createAppRemoteController({
     getState,
   });
 
-  /**
-   * Adds or removes one ticker on a personal watchlist, after the person
-   * approves that exact change in the app. A caller that already showed them
-   * the dry run's summary and got a yes passes its confirmKey instead.
-   */
+  /** Adds or removes one ticker on a personal watchlist, after the person approves that exact change in the app. */
   const changeWatchlist = async (
     operation: string,
     input: Record<string, unknown>,
@@ -435,11 +427,8 @@ export function createAppRemoteController({
   );
 
   /**
-   * A view's source loads once before the view is kept, so a function that
-   * does not exist or cannot read answers with its own error instead of
-   * leaving a pane that never fills, and a column, filter or sort on a key its
-   * rows never carry is answered with the keys they do carry. What the load
-   * noted comes back as warnings.
+   * A view's source loads once before the view is kept, so a function that does not exist or cannot read
+   * answers with its own error instead of leaving a pane that never fills, and a column, filter or sort on a key its rows never carry is answered with the keys they do carry.
    */
   const checkViewSource = async (spec: ViewSpec, action: "create" | "update", signal?: AbortSignal): Promise<string[]> => {
     try {

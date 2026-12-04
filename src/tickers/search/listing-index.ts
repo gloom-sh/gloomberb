@@ -7,27 +7,13 @@ import { classifyInstrumentKind, getIssuerGroupKey, normalizeTickerSymbol } from
 import { getSearchResultSymbol } from "./result";
 
 /**
- * The listings a symbol is known to name before search answers, so the
- * command bar shows a typed symbol's exact match on the keystroke instead of
- * after a round trip. Two layers, looked up by symbol:
- *
- * - The major listings of the US, Hong Kong, China, Singapore, Japan and
- *   Europe, shipped with the app (`major-listings.json`, made by
- *   `bun run listings:snapshot` from the same search the bar asks) and
- *   re-read from search a slice a day.
- * - The exact listings each search answered since, newest kept.
- *
- * Both are kept as search answered them, every field the ranking reads
- * (popularity, the home line, a delisting), so a row built from one is the
- * row the answer brings and ranks where it does. Search still runs and has
- * the last word; this only says what it will most likely say. A remembered
- * answer stands for two weeks after a search last confirmed it.
+ * The listings a symbol is known to name before search answers, so the command bar shows a typed
+ * symbol's exact match on the keystroke instead of after a round trip.
  */
 
 /**
- * A listing as shipped and stored: symbol, name, exchange, type, currency,
- * primary exchange, home listing, popularity, and the rest of the row as
- * search sent it (its source when not Gloom Cloud, a delisting).
+ * A listing as shipped and stored: symbol, name, exchange, type, currency, primary exchange, home
+ * listing, popularity, and the rest of the row as search sent it (its source when not Gloom Cloud, a delisting).
  */
 export type KeptListing = [
   symbol: string,
@@ -112,12 +98,7 @@ let version = 0;
 let generation = 0;
 const listeners = new Set<() => void>();
 
-/**
- * The key a symbol and every spelling of it is kept under: BRK.B, BRK-B and
- * BRK B, NOVO.B and NOVO-B, SAP:XETR and SAP. A class is kept apart from the
- * letters it follows, since those are often another company's symbol: BT.A is
- * BT Group, BTA a fund; HM.B is H&M, HMB a bank.
- */
+/** The key a symbol and every spelling of it is kept under: BRK.B, BRK-B and BRK B, NOVO.B and NOVO-B, SAP:XETR and SAP. */
 export function listingIndexKey(symbol: string): string {
   const normalized = normalizeTickerSymbol(symbol);
   return (parsePublicTickerKey(normalized).symbol || normalized).trim().replace(/[\s\-/]+/g, ".");
@@ -175,9 +156,8 @@ function isKeptListing(value: unknown): value is KeptListing {
 }
 
 /**
- * A search's rows as the index reads them: one without a symbol is left out,
- * and a missing name, venue or type reads as none (search sends some lines
- * with no name), so one odd row cannot stop a refresh or a search.
+ * A search's rows as the index reads them: one without a symbol is left out, and a missing name, venue
+ * or type reads as none (search sends some lines with no name), so one odd row cannot stop a refresh or a search.
  */
 function wellFormedRows(rows: readonly InstrumentSearchResult[]): InstrumentSearchResult[] {
   return rows.flatMap((row) => {

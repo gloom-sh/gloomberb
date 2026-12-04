@@ -23,32 +23,20 @@ export const PANE_HEADER_ACTION = " ... ";
 export const PANE_HEADER_HELP = " ? ";
 export const PANE_HEADER_CLOSE = " x ";
 /**
- * Desktop: narrower than this many cells, a header leaves Ask Gloom out (the
- * pane menu and the key still ask), so the title keeps room and the `?`, the
- * menu and the close button sit where they always do.
+ * Desktop: narrower than this many cells, a header leaves Ask Gloom out (the pane menu and the key
+ * still ask), so the title keeps room and the `?`, the menu and the close button sit where they always do.
  */
 export const PANE_HEADER_ASK_MIN_WIDTH = 32;
 /**
- * Desktop and web: the least a header is wide, in cells, to hold a stack's
- * tabs and the shown pane's own strip side by side. Narrower (a phone, where
- * a workspace comes as one stack), each strip showed one cut tab and hid the
- * rest behind a chevron.
+ * Desktop and web: the least a header is wide, in cells, to hold a stack's tabs and the shown pane's
+ * own strip side by side.
  */
 const PANE_HEADER_TWO_STRIPS_MIN_WIDTH = 56;
 /** Same width as the close mark, so the header hit areas stay put. */
 export const PANE_HEADER_RESTORE = " - ";
 const PANE_HEADER_LOCK = " 🔒 ";
 const HIDDEN_HEADER_BUTTON = { visibility: "hidden" } as const;
-/**
- * Desktop and web: how far the active title-bar tab reaches past the header's
- * bottom rule into the pane. A strip wider than its pane scrolls, and WebKit
- * (the macOS app, Safari) draws a scrolling box as a layer of its own that it
- * places on a whole device pixel: in a title bar that sits a fraction of a
- * pixel off the grid (a pane moved or split to a fraction of a cell), the tab
- * then ends a device pixel above the rule and the rule's last row shows under
- * it. Reaching a pixel past the rule, the tab still covers it, and the part
- * in the pane is the colour of what is under it.
- */
+/** Desktop and web: how far the active title-bar tab reaches past the header's bottom rule into the pane. */
 const HEADER_TAB_OVERHANG_PX = 1;
 /** Terminal: between two tabs of a stack, and the most of a title one tab shows. */
 const STACK_TAB_SEPARATOR = " │ ";
@@ -86,16 +74,8 @@ export interface StackTabSpan {
 }
 
 /**
- * Terminal: the tabs of a stack its header shows in `width` cells, as text
- * and where each starts, in cells from where the title starts (after the
- * grip); `index` is the tab's place in the stack. Every tab shows when they
- * fit. When they do not, the tab shown (`activeIndex`) keeps its name, as
- * many others as keep a letter each share what is left, in tab order, and a
- * dim `+n` after them counts the rest. A press on the count shows the first
- * tab left out after the one shown, so pressing it again steps through them.
- * The header always names what the pane shows; the count goes first when
- * there is no room for it beside a letter of that name. The pointer runtime
- * finds the tab under a press with the same spans.
+ * Terminal: the tabs of a stack its header shows in `width` cells, as text and where each starts, in
+ * cells from where the title starts (after the grip); `index` is the tab's place in the stack.
  */
 export function terminalStackTabSpans(
   titles: readonly string[],

@@ -46,11 +46,7 @@ export interface PluginTeamStateEntry<T> {
   updatedAt: string;
 }
 
-/**
- * Plugin-owned data shared with a team, keyed per plugin. Writes take the
- * revision they expect and fail when a teammate wrote first, so nothing is
- * overwritten silently. Scoped to the active team unless a teamId is given.
- */
+/** Plugin-owned data shared with a team, keyed per plugin. */
 export interface PluginTeamState {
   activeTeamId(): string | null;
   get<T>(key: string, options?: { teamId?: string }): Promise<PluginTeamStateEntry<T> | null>;

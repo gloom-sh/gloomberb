@@ -7,10 +7,7 @@ function observations(history: readonly MoneyMarketObservation[]) {
   return history.map((point) => ({ date: point.date, value: point.value }));
 }
 
-/**
- * The two money-market lines the pane computes: the rates and balances under
- * them are FRED series in the catalog already.
- */
+/** The two money-market lines the pane computes: the rates and balances under them are FRED series in the catalog already. */
 export const MONEY_MARKET_SERIES: readonly SeriesDefinition[] = [
   {
     id: "money-markets:net-liquidity",

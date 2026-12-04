@@ -15,11 +15,7 @@ export type RemoteControlHandler = (request: RemoteControlRequest, context?: Rem
 
 const RemoteControlHandlerContext = createContext<RemoteControlHandler | null>(null);
 
-/**
- * The in-process handler for app operations and resources, or null outside a
- * remote control host. Panes use it to run the same operations a remote client
- * would, instead of opening a second controller.
- */
+/** The in-process handler for app operations and resources, or null outside a remote control host. */
 export function useRemoteControlHandler(): RemoteControlHandler | null {
   return useContext(RemoteControlHandlerContext);
 }

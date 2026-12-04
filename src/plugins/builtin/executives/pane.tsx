@@ -55,10 +55,7 @@ const PAY_PARTS: Array<{ key: keyof CloudExecutiveRowPayload; label: string }> =
     { key: "allOther", label: "Other" },
   ];
 
-/**
- * How the chief executive's pay was made up, as one bar. Salary is usually
- * a sliver and equity most of it; seeing that beats the table.
- */
+/** How the chief executive's pay was made up, as one bar. */
 function PayMixBar({
   row,
   width,

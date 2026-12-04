@@ -123,11 +123,8 @@ function formatListPrice(value: number, quote: Parameters<typeof quoteFormatOpti
 }
 
 /**
- * What a collection's Last and Chg show, as the PF and watchlist panes do: the
- * traded price until the regular close, then that close and its move, with a
- * pre-market or after-hours print beside them, measured from that close.
- * Market value and P&L keep the latest print unless the book is valued at the
- * regular close (`portfolio show --close`), which is this Last.
+ * What a collection's Last and Chg show, as the PF and watchlist panes do: the traded price until the
+ * regular close, then that close and its move, with a pre-market or after-hours print beside them, measured from that close.
  */
 export function collectionQuoteHeadline(quote: CollectionQuote | undefined): {
   headline: ActiveQuoteDisplay | null;

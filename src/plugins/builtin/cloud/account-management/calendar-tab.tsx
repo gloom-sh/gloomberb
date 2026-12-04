@@ -12,11 +12,7 @@ import { useAppLanguage } from "../../../../i18n/react";
 import { Box } from "../../../../ui";
 import { CalendarLinkStats, CalendarLinkText, useCalendarLink } from "./calendar-link";
 
-/**
- * The Calendar tab of the account pane: one private link to subscribe to in
- * Google, Apple or Outlook Calendar. `c` copies it (creating it the first
- * time), `n` replaces it after a confirm. The link is never created on load.
- */
+/** The Calendar tab of the account pane: one private link to subscribe to in Google, Apple or Outlook Calendar. */
 export function CalendarAccountTab({ width, sessionMarker }: { width: number; sessionMarker: string }) {
   const language = useAppLanguage();
   const { feed, loading, loadError, busy, message, shownUrl, retry, copyLink, regenerateLink } = useCalendarLink(sessionMarker);

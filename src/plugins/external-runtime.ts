@@ -1,14 +1,6 @@
 import type { LoadedExternalPlugin } from "./loader";
 
-/**
- * The external plugins this process knows about, as a list that can change
- * after startup.
- *
- * Startup hands the app a frozen array of what was in the plugins folder. An
- * install, update, or removal from the marketplace has to be reflected in the
- * same list, otherwise the pane keeps describing the folder as it was when
- * the app launched. This is that list, with the startup array as its seed.
- */
+/** The external plugins this process knows about, as a list that can change after startup. */
 
 let entries: LoadedExternalPlugin[] = [];
 let seeded: readonly LoadedExternalPlugin[] | null = null;
@@ -41,9 +33,8 @@ export function upsertExternalPlugin(entry: LoadedExternalPlugin): void {
 }
 
 /**
- * Drops the entry for a plugin id, or for a folder: a plugin that failed to
- * import only has its folder to be addressed by, and the id the marketplace
- * knows it under is the registry's.
+ * Drops the entry for a plugin id, or for a folder: a plugin that failed to import only has its folder
+ * to be addressed by, and the id the marketplace knows it under is the registry's.
  */
 export function removeExternalPlugin(pluginId: string, directory?: string): void {
   const next = entries.filter((entry) => (

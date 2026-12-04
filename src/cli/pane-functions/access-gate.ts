@@ -1,10 +1,6 @@
 import { joinEnglishList as listText } from "../../utils/format";
 
-/**
- * What keeps a pane from showing everything it has: a Pro lock on part of it,
- * or a wall that needs an account. Reports and screenshots name it, so a
- * failure says "locked" instead of a generic incomplete or empty.
- */
+/** What keeps a pane from showing everything it has: a Pro lock on part of it, or a wall that needs an account. */
 export type PaneAccessGate = "pro" | "sign-in";
 
 // A Pro-gated loader reports what is locked in its errors ("Full history requires Gloom Pro").
@@ -24,11 +20,8 @@ function errorMessages(errors: unknown): string[] {
 const PRO_UPGRADE_POINTER = "gloom.sh/cloud";
 
 /**
- * What a report's free view holds back, said once: the Pro lines its pane
- * phrases (several run on as one), else the tables it left out (`Paid funding
- * and Hourly candles need Gloom Pro`), then where to get Gloom Pro. The text
- * report prints it after `Pro:`, an export's footer after `pro:`. Null when
- * nothing is locked.
+ * What a report's free view holds back, said once: the Pro lines its pane phrases (several run on as
+ * one), else the tables it left out (`Paid funding and Hourly candles need Gloom Pro`), then where to get Gloom Pro.
  */
 export function reportGateText(locks: readonly string[], lockedTables: readonly string[] = []): string | null {
   const sentences = locks.map((lock) => lock.trim().replace(/\.+$/, "")).filter(Boolean);

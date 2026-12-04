@@ -68,12 +68,7 @@ function isReaderTab(value: string): value is ReaderTab {
 
 type CallColumn = DataTableColumn;
 
-/**
- * The list's columns. One company's calls (`CALLS 600690`) name it in the
- * title, so no column repeats it and the period, an event's name among them
- * ("written results"), takes its room. A length no call states (a written
- * call has none) leaves the table.
- */
+/** The list's columns. */
 const callTicker = (call: CloudEarningsCallPayload) => call.ticker;
 function callListColumns(width: number, showTicker: boolean): CallColumn[] {
   const tickerWidth = showTicker ? 8 : 0;
@@ -190,10 +185,7 @@ function sortValue(call: CloudEarningsCallPayload, columnId: string): string | n
   }
 }
 
-/**
- * Props are the intersection of a pane and a ticker research tab so the same
- * component can serve both surfaces.
- */
+/** Props are the intersection of a pane and a ticker research tab so the same component can serve both surfaces. */
 interface EarningsCallsViewProps {
   focused: boolean;
   width: number;
@@ -215,11 +207,7 @@ function nextCallFigure(call: CloudEarningsCallPayload, now: number): StatItem {
   };
 }
 
-/**
- * CALLS: with a ticker, that company's calls, its next one on its own line;
- * alone, the calendar of every company's calls this week, or the shelf of
- * transcripts.
- */
+/** CALLS: with a ticker, that company's calls, its next one on its own line. */
 export function EarningsCallsPane({ focused, width, height }: EarningsCallsViewProps) {
   const { symbol, exchange, ticker: boundTicker } = useSymbolBinding();
   // `shot CALLS --view transcripts` (a pane setting) opens on the shelf; a choice made in the pane wins.

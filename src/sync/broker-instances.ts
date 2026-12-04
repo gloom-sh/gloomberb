@@ -7,12 +7,7 @@ function withExcludedAccounts(excludedAccounts: BrokerExcludedAccount[] | undefi
   return excludedAccounts ? { excludedAccounts } : {};
 }
 
-/**
- * A profile's left-out accounts once a pull meets this device's, with `synced` the list this device
- * last synced for it. A device that predates the choice sends none, which changes nothing here;
- * only a list does, an empty one taking every account back. A pulled list replaces one this device
- * has not changed since it last synced; one changed here stays, like any edit made here.
- */
+/** A profile's left-out accounts once a pull meets this device's, with `synced` the list this device last synced for it. */
 function mergedExcludedAccounts(
   local: BrokerExcludedAccount[] | undefined,
   pulled: unknown,
@@ -37,24 +32,7 @@ export function idsOf(entries: unknown[]): Set<string> {
   return new Set(entries.flatMap((entry) => (isRecord(entry) && typeof entry.id === "string" ? [entry.id] : [])));
 }
 
-/**
- * Takes the pulled profiles when this device has not changed its own since it
- * last synced. When it has (a broker sync alone moves `lastSyncedAt`), it keeps
- * its own, but profile by profile against the ones it last synced (`synced`):
- * one removed on another device goes, one removed here stays gone, and one
- * added elsewhere arrives. Keeping the whole list instead pushed a profile
- * removed elsewhere back to every device.
- *
- * An older build that changed its own profiles pushes its whole list, without
- * a profile added here since it last pulled, so only a list merged the same
- * way (`removalsCount`) can remove one: the profile's settings never sync and
- * would be lost for good.
- *
- * Which accounts a profile leaves out merges on its own even then
- * (`mergedExcludedAccounts`): a choice made on another device arrives at once,
- * not once this device stops changing its profiles, and this device's next
- * push carries it instead of dropping it from the account's copy.
- */
+/** Takes the pulled profiles when this device has not changed its own since it last synced. */
 export function mergeBrokerInstances(
   local: BrokerInstanceConfig[],
   incoming: Array<Partial<BrokerInstanceConfig>>,
@@ -112,9 +90,8 @@ export function mergeBrokerInstances(
 }
 
 /**
- * A broker portfolio goes with a profile the pull removed, unless the pulled
- * portfolios still list it: another device handed it to a profile it kept.
- * Only a profile this device had synced counts as removed elsewhere.
+ * A broker portfolio goes with a profile the pull removed, unless the pulled portfolios still list it:
+ * another device handed it to a profile it kept.
  */
 export function withoutRemovedBrokerPortfolios(
   config: AppConfig,
@@ -156,10 +133,8 @@ export function removedBrokerHoldings(before: AppConfig, after: AppConfig): Remo
 }
 
 /**
- * The ticker as the removal on the other device left it: without the removed
- * profiles' positions and contracts, or its place in their portfolios. Null
- * when nothing is left to keep, as that removal deleted it; the same record
- * when the removal did not touch it.
+ * The ticker as the removal on the other device left it: without the removed profiles' positions and
+ * contracts, or its place in their portfolios.
  */
 export function withoutRemovedBrokerHoldings(ticker: TickerRecord, removed: RemovedBrokerHoldings): TickerRecord | null {
   const { metadata } = ticker;

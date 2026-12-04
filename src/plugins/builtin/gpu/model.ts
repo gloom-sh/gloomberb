@@ -23,14 +23,7 @@ export const gpuFamilies = (rows: readonly Pick<GpuObservation, "gpuModel">[]) =
 /** A GPU name as typed, for comparison: case, spaces, dashes and underscores do not matter. */
 const gpuKey = (value: string) => value.toLowerCase().replace(/[\s_-]+/g, "");
 
-/**
- * The GPU a typed name means, so "h100", "H-100" and "H100 80GB SXM" all
- * read H100. A whole name wins over a longer one it begins ("A10" is not
- * A100), and the most leading words that name a GPU win over fewer ("RTX PRO
- * 6000"). Otherwise the first GPU, in board order, whose name begins with
- * what was typed ("B2" is B200), or that begins it ("H100SXM"). Null when
- * nothing matches.
- */
+/** The GPU a typed name means, so "h100", "H-100" and "H100 80GB SXM" all read H100. */
 export function gpuFamily(query: string, families: readonly string[]): string | null {
   const words = query.trim().split(/[\s_-]+/).filter(Boolean);
   if (!words.length) return null;

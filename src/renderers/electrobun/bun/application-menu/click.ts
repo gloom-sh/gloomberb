@@ -50,11 +50,8 @@ export function applicationMenuCommand(event: unknown): ElectrobunApplicationMen
 }
 
 /**
- * Holding a menu accelerator (Cmd+Shift+L, Cmd+K) makes the system click its
- * item again about thirty times a second, and the click that reaches the Bun
- * process says nothing about being a repeat. Each command runs once, then not
- * again until none has come for a cooldown: a held key stays refused, and
- * nothing queues up to run after it is released.
+ * Holding a menu accelerator (Cmd+Shift+L, Cmd+K) makes the system click its item again about thirty
+ * times a second, and the click that reaches the Bun process says nothing about being a repeat.
  */
 export function createApplicationMenuGate(options?: { cooldownMs?: number; now?: () => number }) {
   const shots = createOneShots(options);

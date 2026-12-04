@@ -29,15 +29,11 @@ interface UseCommandBarSelectionRuntimeOptions {
   rootShortcutIntent: ShortcutIntent;
   rootThemeBaseIdRef: MutableRefObject<string | null>;
   /**
-   * The command-search report, which runs each root row (and Tab on a typed
-   * shortcut) so it can tell a row that ran from one that only opened a route
-   * or rewrote the query. It never holds the row up.
+   * The command-search report, which runs each root row (and Tab on a typed shortcut) so it can tell a
+   * row that ran from one that only opened a route or rewrote the query.
    */
   runRootRow?: RunRootRow;
-  /**
-   * The search that decides the best row is still out, so the list on screen
-   * is a stand-in for the answer.
-   */
+  /** The search that decides the best row is still out, so the list on screen is a stand-in for the answer. */
   searchPending: boolean;
 }
 

@@ -1,9 +1,6 @@
 /**
- * Which Gloom Cloud requests the pane screenshot page may send through its
- * local proxy, which adds the user's session (desktop-pane-shot.ts). The page
- * only draws panes, so it gets the reads panes make and nothing that acts on
- * the account: no sign-in or sign-out, billing, keys, chat, sync or sharing,
- * and no write of any kind.
+ * Which Gloom Cloud requests the pane screenshot page may send through its local proxy, which adds the
+ * user's session (desktop-pane-shot.ts).
  */
 
 /** The API families panes read their data from. */
@@ -11,16 +8,8 @@ const READ_FAMILIES = /^\/(?:cloud|market|news|public|research)(?:\/|$)/;
 /** Auth routes inside a read family. */
 const AUTH_IN_FAMILY = /^\/cloud\/auth(?:\/|$)/;
 /**
- * Reads outside those families that panes make, none of whose answers holds a
- * credential, token or key: the session and plan an access gate reads (the
- * session cut to its user, see `isShotSessionPath`), plan prices, the service
- * probe, the roadmap, the layout gallery (marketplace and team layouts),
- * theses, and a signed-in broker's catalog, connection status, holdings,
- * orders and fills. The Buildout plan is one: its answer is the plan and its
- * prices, never the token `POST /account/buildout/token` mints, which stays
- * refused, so the Buildout panes cannot be drawn with a plan's data. So is
- * the account's place on an add-on waitlist (joined or not); joining and
- * leaving are writes, refused like any other.
+ * Reads outside those families that panes make, none of whose answers holds a credential, token or
+ * key: the session and plan an access gate reads (the session cut to its user, see `isShotSessionPath`), plan prices, the service probe, the roadmap, the layout gallery (marketplace and team layouts), theses, and a signed-in broker's catalog, connection status, holdings, orders and fills.
  */
 const READ_PATHS = [
   /^\/auth\/get-session$/,
@@ -37,9 +26,8 @@ const READ_PATHS = [
   /^\/brokers\/[a-z][a-z0-9-]{0,31}(?:\/(?:snapshot|orders|executions))?$/,
 ];
 /**
- * Reads sent as a POST because their query is a list or a definition: batches,
- * scans, analyses and the equity screen's query. Its saved-screen writes,
- * ticker check and export are not here.
+ * Reads sent as a POST because their query is a list or a definition: batches, scans, analyses and the
+ * equity screen's query.
  */
 const READ_POSTS = new Set([
   "/cloud/equity-screener/query",
@@ -56,11 +44,8 @@ const READ_POSTS = new Set([
 ]);
 
 /**
- * The path as a server could read it: decoded and lower-cased, so an escaped
- * letter or another case cannot step past a check. Null for one that steps up
- * a folder or holds a backslash once decoded, which is refused rather than
- * trusted to reach the server as the path it was checked as. An encoded slash
- * inside a segment (a symbol such as `EUR/USD`) is fine.
+ * The path as a server could read it: decoded and lower-cased, so an escaped letter or another case
+ * cannot step past a check.
  */
 function readablePath(path: string): string | null {
   if (!path.startsWith("/") || path.includes("//")) return null;
@@ -75,11 +60,7 @@ function readablePath(path: string): string | null {
   return decoded.toLowerCase();
 }
 
-/**
- * Whether the page may send `method` to the API path `path` (the part after
- * the API's base, query excluded). A batch read sent as POST must be named
- * exactly, with nothing escaped.
- */
+/** Whether the page may send `method` to the API path `path` (the part after the API's base, query excluded). */
 export function isShotApiRequestAllowed(method: string, path: string): boolean {
   const readable = readablePath(path);
   if (readable === null) return false;

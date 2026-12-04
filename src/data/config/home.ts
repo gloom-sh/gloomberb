@@ -4,34 +4,14 @@ import { homedir } from "os";
 import { isAbsolute, join } from "path";
 
 /**
- * Where Gloomberb keeps everything local: the global config that records the
- * data directory, the data directory itself unless that record says
- * otherwise, installed plugins, and the plugin bundle cache.
- *
- * `~/.gloomberb` by default. `GLOOMBERB_HOME` moves the whole folder (#728):
- * editing `dataDir` in config.json alone could never do that, because the
- * file holding the edit lives in the folder being moved, and a launch that
- * did not find it there started a fresh `~/.gloomberb`.
- *
- * On Linux a new install follows the XDG Base Directory spec instead (#1267):
- * config.json in `$XDG_CONFIG_HOME/gloomberb`, the data directory, plugins
- * and the terminal media pid file in `$XDG_DATA_HOME/gloomberb`, the plugin
- * and native caches in `$XDG_CACHE_HOME/gloomberb`. An existing `~/.gloomberb` keeps
- * winning, so no install moves. Once an XDG config.json exists it wins over
- * a `~/.gloomberb` created later (an older version, a stray `mkdir`), so the
- * choice cannot flip and leave the data behind.
- *
- * Every caller goes through `getGloomberbDirs`, so the terminal, the desktop
- * app and the CLI resolve the same folders from the same environment.
+ * Where Gloomberb keeps everything local: the global config that records the data directory, the data
+ * directory itself unless that record says otherwise, installed plugins, and the plugin bundle cache.
  */
 const GLOOMBERB_HOME_ENV = "GLOOMBERB_HOME";
 const XDG_FOLDER = "gloomberb";
 
 export interface GloomberbDirs {
-  /**
-   * `override`: everything under `GLOOMBERB_HOME`. `home`: everything under
-   * `~/.gloomberb`. `xdg`: split across the XDG base directories.
-   */
+  /** `override`: everything under `GLOOMBERB_HOME`. */
   kind: "override" | "home" | "xdg";
   /** The global config.json, which records the data directory. */
   configFile: string;
@@ -102,10 +82,7 @@ function xdgFolders(env: NodeJS.ProcessEnv): GloomberbDirs {
   };
 }
 
-/**
- * The folders this launch uses. Resolved per call rather than cached, so a
- * test can point `HOME` or `GLOOMBERB_HOME` at a scratch directory.
- */
+/** The folders this launch uses. */
 export function getGloomberbDirs(
   env: NodeJS.ProcessEnv = process.env,
   platform: NodeJS.Platform = process.platform,

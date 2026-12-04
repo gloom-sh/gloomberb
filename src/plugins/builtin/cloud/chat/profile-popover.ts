@@ -15,9 +15,8 @@ interface ProfilePopoverOptions {
 }
 
 /**
- * Your own card from your account, as others see it once your settings are
- * saved: your clock while you share it, and the desks you chose. Badges come
- * from the chat's copy of you, which the server signs.
+ * Your own card from your account, as others see it once your settings are saved: your clock while you
+ * share it, and the desks you chose.
  */
 function accountProfileToChatUser(profile: AccountProfile): ChatUserSummary {
   const offset = profile.showLocalTime === true ? localUtcOffsetMinutes() : null;
@@ -162,11 +161,7 @@ export function useChatProfilePopover(trackOwnProfileUserId?: string) {
     showProfilePopover(targetUser, { ...options, pin: true });
   }, [closeProfilePopover, showProfilePopover]);
 
-  /**
-   * Closes the card at once, pinned or not: a click outside it or Esc. When
-   * that click lands on the name that pinned it, the name's own toggle then
-   * leaves it closed instead of pinning it again.
-   */
+  /** Closes the card at once, pinned or not: a click outside it or Esc. */
   const dismissProfilePopover = useCallback(() => {
     if (pinnedRef.current) {
       dismissedPinnedUserIdRef.current = profilePopoverUserIdRef.current;

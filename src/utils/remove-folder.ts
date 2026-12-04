@@ -10,16 +10,7 @@ export interface RemoveFolderOptions {
   remove?: RemoveFolder;
 }
 
-/**
- * Removes a folder, trying again while something still holds a file in it.
- * Windows keeps a folder locked for a moment after the program that used it
- * has gone: a browser's helper processes finishing, a virus scan of what was
- * just written. Bun's `rm` takes `maxRetries` and `retryDelay` and ignores
- * both (1.3.14), so the first EBUSY is final unless it is retried here.
- *
- * Never throws. Resolves null once the folder is gone, or the last error when
- * it is still locked after `budgetMs`.
- */
+/** Removes a folder, trying again while something still holds a file in it. */
 export async function removeFolder(path: string, options: RemoveFolderOptions = {}): Promise<unknown> {
   const { budgetMs = 3_000, firstDelayMs = 50, remove = rm } = options;
   const deadline = Date.now() + budgetMs;

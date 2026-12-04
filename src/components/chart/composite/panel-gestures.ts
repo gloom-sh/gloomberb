@@ -41,11 +41,7 @@ export function manualValueAxes(panel: Pick<CompositePanelScene, "axes">): Value
   });
 }
 
-/**
- * A drag pans in the frame it started in; see `CompositeNavigationFrame`. The
- * plot covers the viewport plus its reserved right offset, so a cell is worth
- * that much time and the bars keep pace with the pointer.
- */
+/** A drag pans in the frame it started in; see `CompositeNavigationFrame`. */
 export function startPanGesture(
   frame: CompositeNavigationFrame,
   viewport: CompositeViewportRange,
@@ -74,11 +70,7 @@ export interface PanSample {
 const PAN_RELEASE_WINDOW_MS = 100;
 /** How long a throw takes to lose about two thirds of its speed. */
 const PAN_COAST_DECAY_MS = 325;
-/**
- * Plot widths per second a release must reach to coast, and below which a
- * coast stops. Only a flick coasts: a drag placing a bar under the pointer
- * moves at about one plot width a second and must leave it there.
- */
+/** Plot widths per second a release must reach to coast, and below which a coast stops. */
 export const PAN_COAST_START_SPEED = 2.5;
 export const PAN_COAST_STOP_SPEED = 0.02;
 
@@ -115,9 +107,8 @@ export interface PendingAxisWheel {
 export const AXIS_DOUBLE_PRESS_MS = 400;
 
 /**
- * How recent the first press of a host's own double click (`detail` 2) must be
- * to count as one on the same plot: twice the usual system setting, so the
- * host still decides what a double click is.
+ * How recent the first press of a host's own double click (`detail` 2) must be to count as one on the
+ * same plot: twice the usual system setting, so the host still decides what a double click is.
  */
 export const PLOT_DOUBLE_CLICK_MS = 1000;
 

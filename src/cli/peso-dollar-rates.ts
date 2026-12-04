@@ -23,11 +23,8 @@ export function isPesoDollarPair(currency: string, baseCurrency: string): boolea
 }
 
 /**
- * The peso's market dollar rates beside the official one: the CCL rate
- * Galicia's receipt implies against its peso line, and the CCL and MEP rates
- * of its Buenos Aires C and D lines. The four quotes are read in one batch,
- * through the same quote path as `quote`. The receipt's ratio is the one
- * Gloom Cloud serves on it; without it that row is left out.
+ * The peso's market dollar rates beside the official one: the CCL rate Galicia's receipt implies
+ * against its peso line, and the CCL and MEP rates of its Buenos Aires C and D lines.
  */
 export async function loadPesoDollarRates(
   getQuotesBatch: (targets: QuoteSubscriptionTarget[]) => Promise<QuoteBatchResult[]>,

@@ -2,11 +2,7 @@ import { publicTickerKey } from "../../../utils/exchanges";
 import { futuresGenericListing } from "../../../utils/futures-generic";
 import { isFiniteNumber } from "../../../utils/guards";
 
-/**
- * Horizontal price levels drawn on a ticker. They live in the synced plugin
- * config keyed by listing, not in a pane, so every chart of the ticker shows
- * them and they follow the account to other machines.
- */
+/** Horizontal price levels drawn on a ticker. */
 export const PRICE_LEVELS_KEY = "priceLevels";
 const DEFAULT_LEVEL_COLOR = "#f5a524";
 const MAX_LEVELS_PER_TICKER = 24;
@@ -25,13 +21,7 @@ export type PriceLevelEdit =
   | { kind: "move"; id: string; price: number }
   | { kind: "remove"; id: string };
 
-/**
- * The key levels are kept under. Pass the exchange the chart resolved, so every
- * chart of a listing agrees. A generic future is keyed by its root and position
- * alone: its venue follows from the root, and a typed G CL1 carries none while
- * the research tab carries the ticker's, and the Roll and Adjust controls
- * rewrite the ticker (CL1F5R) without changing what the levels mark.
- */
+/** The key levels are kept under. */
 export function priceLevelTickerKey(symbol: string, exchange?: string): string {
   const generic = futuresGenericListing(symbol, exchange);
   return generic ? `${generic.root}${generic.position}` : publicTickerKey(symbol, exchange);

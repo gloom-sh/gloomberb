@@ -1,8 +1,6 @@
 /**
- * The live scanner's wire format: a user's own intraday conditions over a
- * universe of US stocks, evaluated by Gloom Cloud against a market-wide
- * snapshot it refreshes every few seconds (real-time for Pro, 15 minutes
- * delayed otherwise). `GET /market/scanner/live?scan=<definition JSON>`.
+ * The live scanner's wire format: a user's own intraday conditions over a universe of US stocks,
+ * evaluated by Gloom Cloud against a market-wide snapshot it refreshes every few seconds (real-time for Pro, 15 minutes delayed otherwise).
  */
 
 /** Minutes a move, a volume window or an event can look back over. */
@@ -58,9 +56,8 @@ export interface LiveScanMatch {
   vwapPercent: number | null;
   gapPercent: number | null;
   /**
-   * The figure each condition matched on, in the definition's order: a
-   * percent for a move or a gap, a multiple for a volume spike, the time of
-   * the event (epoch ms) for a new high or low or a VWAP cross.
+   * The figure each condition matched on, in the definition's order: a percent for a move or a gap, a
+   * multiple for a volume spike, the time of the event (epoch ms) for a new high or low or a VWAP cross.
    */
   values: Array<number | null>;
   /** The latest event a condition matched on. */

@@ -99,20 +99,12 @@ export function useShellNativePointerRuntime({
     startNativePaneDrag("floating", paneId, rect, event, { focus: true });
   }, [startNativePaneDrag]);
 
-  /**
-   * A press that may become a move of a docked pane. A press on a stack's
-   * hidden tab (`focus` false) leaves the shown pane as it is: the release
-   * shows the tab if the pointer did not move, or the move takes it out.
-   */
+  /** A press that may become a move of a docked pane. */
   const startNativeDockedDrag = useCallback((paneId: string, rect: LayoutBounds, event: ShellMouseEvent, options?: { focus?: boolean }) => {
     startNativePaneDrag("docked", paneId, rect, event, { focus: options?.focus !== false });
   }, [startNativePaneDrag]);
 
-  /**
-   * A press on a tab of a floating stack: a move pulls that tab out as an
-   * outline, the stack staying where it is; a release where it was pressed
-   * shows the tab.
-   */
+  /** A press on a tab of a floating stack: a move pulls that tab out as an outline, the stack staying where it is. */
   const startNativeTabDrag = useCallback((paneId: string, rect: FloatingRect, event: ShellMouseEvent) => {
     startNativePaneDrag("tab", paneId, rect, event);
   }, [startNativePaneDrag]);

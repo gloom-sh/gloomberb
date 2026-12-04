@@ -68,14 +68,7 @@ function setDetachedFrame(layout: LayoutConfig, paneId: string, frame: WindowFra
   };
 }
 
-/**
- * Only this process sees a popped-out window move. A renderer's copy of the
- * layout can hold an older frame: a popped-out window rehydrates only when its
- * own pane changes, and the main window can send state it built before the
- * last move reached it. Applying that frame would throw the window back, so a
- * pane that stays popped out keeps its window where it is, whatever the
- * config says; a pane the config newly pops out opens where it puts it.
- */
+/** Only this process sees a popped-out window move. */
 function keepDetachedFrames(layout: LayoutConfig, current: LayoutConfig): LayoutConfig {
   return current.detached.reduce((next, entry) => (
     next.detached.some((candidate) => candidate.instanceId === entry.instanceId)
@@ -102,11 +95,8 @@ function keepMainDetachedFrames(state: WindowLayouts, current: LayoutConfig): Wi
 }
 
 /**
- * A popped-out window cannot open, move or close panes, and its copy of the
- * layout is refreshed only when its own pane changes. So a whole-config save
- * from it can only mean edits to its own pane (title, settings, binding); the
- * rest of the layout it sends can predate a pane the main window just opened,
- * and taking it would close that pane again.
+ * A popped-out window cannot open, move or close panes, and its copy of the layout is refreshed only
+ * when its own pane changes.
  */
 function takeOwnPaneInstance(layout: LayoutConfig, sent: LayoutConfig, paneId: string): LayoutConfig {
   const instance = findPaneInstance(sent, paneId);
@@ -133,10 +123,8 @@ function rememberDetachedFrame(layout: LayoutConfig, paneId: string): LayoutConf
 }
 
 /**
- * How many states sent to a window are kept for its next sync to be merged
- * against: a window takes each state as it comes, so its sync names one of
- * the last few (frame saves, the quickest series, are debounced). They are
- * not copies: the workspace never changes a state in place, it builds a new one.
+ * How many states sent to a window are kept for its next sync to be merged against: a window takes
+ * each state as it comes, so its sync names one of the last few (frame saves, the quickest series, are debounced).
  */
 const SENT_HISTORY = 8;
 
@@ -159,9 +147,8 @@ export interface DesktopWorkspace {
   /** Names of each full window's tabs, for menus that offer to move something there. */
   windowTabNames(windowId: string): { active: string; count: number } | null;
   /**
-   * The tabs the windows besides the main one hold, at their places, for the
-   * main window's cloud sync; empty with one window. Read to tell the main
-   * window, and kept as what it was told.
+   * The tabs the windows besides the main one hold, at their places, for the main window's cloud sync;
+   * empty with one window.
    */
   otherWindowTabs(): OtherWindowTab[];
   /** A state `windowId` was sent, under the number it carried; its next sync may be built on it. Only with more than one window. */
@@ -191,9 +178,8 @@ export interface DesktopWorkspace {
   ): DesktopSharedStateSnapshot;
   closeDetachedPane(paneId: string): DesktopSharedStateSnapshot;
   /**
-   * Opens a full window on `layoutId` (moved from where it is), or on a new
-   * tab, empty or holding `paneId` (moved from where it is). One change: null,
-   * and no window, when what it would hold cannot move.
+   * Opens a full window on `layoutId` (moved from where it is), or on a new tab, empty or holding
+   * `paneId` (moved from where it is).
    */
   openWindow(windowId: string, holding?: { layoutId?: string; paneId?: string }): DesktopSharedStateSnapshot | null;
   /** Closes a full window; its tabs go back to the main window. */
@@ -202,11 +188,7 @@ export interface DesktopWorkspace {
   movePaneToWindow(paneId: string, windowId: string): DesktopSharedStateSnapshot | null;
   /** Shows one of a window's tabs there. */
   activateLayout(windowId: string, layoutId: string): DesktopSharedStateSnapshot;
-  /**
-   * A popped-out pane's window says whether its pane is at work (an Ask Gloom
-   * answer coming in). While it is, the pane keeps its window whatever tab the
-   * main window shows (`keepBusyPopOuts`). Nothing anyone draws changes.
-   */
+  /** A popped-out pane's window says whether its pane is at work (an Ask Gloom answer coming in). */
   setPaneBusy(paneId: string, busy: boolean): void;
 }
 
@@ -234,11 +216,7 @@ export function createDesktopWorkspace(
   const sent = new Map<string, Map<number, DesktopSharedStateSnapshot>>();
   /** What each window last sent: what its next sync is built on unless it took a newer state since. */
   const received = new Map<string, DesktopSharedStateSnapshot>();
-  /**
-   * The other windows' tabs as the main window was last told them. A config
-   * it saves after a cloud pull carries them; one counts as changed only
-   * where it differs from these, so an edit made since in its own window stays.
-   */
+  /** The other windows' tabs as the main window was last told them. */
   let otherTabsTold: SavedLayout[] = [];
   /** Popped-out panes at work, as their windows report them. */
   const busyPopOuts = new Set<string>();

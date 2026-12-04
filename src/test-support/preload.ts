@@ -7,24 +7,7 @@ import { resetCloudPromptsForTests } from "../plugins/cloud-prompts";
 import { resetCloudPromptUiForTests } from "../plugins/cloud-ui";
 import { setCliAsciiLocaleOverride, setCliColorEnabledOverride, setCliPlainOverride, setCliWidthOverride } from "../utils/cli-output";
 
-/**
- * `bun test` runs every file in one process, so module state outlives the file
- * that set it. A crash report queued while no reporter is installed, such as a
- * plugin that fails to register in an app runtime test, would wait in the
- * queue and go out with the next reporter another file installs, and its key
- * would keep a later identical report from being queued at all. Every test
- * starts with no reporter, an empty queue and nothing seen.
- *
- * Commands also keep output overrides for the process: a parity test that
- * runs --plain would otherwise make a later serializer test keep empty
- * columns. Start each test with the default output modes and terminal width.
- *
- * Data warnings the user has opened are remembered the same way, and would
- * leave a later test's footer icon muted instead of warning yellow. So are the
- * listings search answered, which would name a later test's symbol before its
- * own search does, and so are panes still waiting on a ticker lookup, which
- * would show a later test's pane as loading.
- */
+/** `bun test` runs every file in one process, so module state outlives the file that set it. */
 beforeEach(() => {
   resetCrashReporterForTests();
   resetCloudPromptsForTests();

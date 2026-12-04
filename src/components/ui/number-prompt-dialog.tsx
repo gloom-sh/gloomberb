@@ -22,10 +22,7 @@ export interface NumberPromptDialogProps extends PromptContext<number> {
   invalidMessage: string;
 }
 
-/**
- * One prefilled number field. Enter keeps a valid value, Esc closes without
- * one (the dialog host resolves the prompt with undefined).
- */
+/** One prefilled number field. */
 export function NumberPromptDialog({
   resolve,
   dismiss,

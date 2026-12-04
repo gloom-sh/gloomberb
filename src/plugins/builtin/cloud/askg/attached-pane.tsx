@@ -20,11 +20,7 @@ export function attachedPaneBlockHeight(attached: ASKGAttachedPane | null): numb
 /** The question's end, which a long pane label never pushes out of view. */
 const PROMPT_END = " shows?";
 
-/**
- * The pane a conversation is about, above the composer: a chip with its
- * function, and an x that takes it off. A pane that shows personal data
- * asks first whether what it shows may go with the question.
- */
+/** The pane a conversation is about, above the composer: a chip with its function, and an x that takes it off. */
 export function AttachedPaneBlock({
   attached,
   width,

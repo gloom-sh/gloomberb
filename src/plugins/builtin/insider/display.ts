@@ -14,10 +14,7 @@ const PERSON_SUFFIXES: Record<string, string> = {
 /** Words that make an owner an organisation, whose name stays as filed. */
 const ENTITY_WORD = /^(?:inc|incorporated|corp|corporation|co|company|cos|llc|l\.?l\.?c|lp|l\.?p|llp|lllp|ltd|limited|plc|trust|trusts|tr|ttee|trustee|trustees|fund|funds|foundation|partners|partnership|holdings?|group|capital|management|mgmt|advisors?|advisers?|investments?|investors?|ventures?|bank|bancorp|n\.?a|s\.?a|ag|gmbh|b\.?v|n\.?v|s\.?a\.?r\.?l|associates|estate|securities|financial|enterprises?|international|global|equity|opportunit(?:y|ies)|master|offshore|onshore|spv|irrevocable|revocable|living|family|charitable|endowment|pension|retirement|plan|university|college|council|board|series|ltd\.)$/i;
 
-/**
- * Surname particles that belong with the next word ("Van Der Berg"). Short
- * words that are also surnames on their own (Le, Du, Di, Al) are left out.
- */
+/** Surname particles that belong with the next word ("Van Der Berg"). */
 const SURNAME_PARTICLES = new Set(["van", "von", "de", "del", "della", "der", "den", "la", "dos", "das", "ten", "ter", "st", "st."]);
 
 function isEntityName(name: string): boolean {

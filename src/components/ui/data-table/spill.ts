@@ -6,20 +6,7 @@ function drawsPlainText(cell: DataTableCell): boolean {
   return cell.content === undefined && !cell.note && cell.leading === undefined && cell.backgroundColor === undefined && !cell.onMouseDown;
 }
 
-/**
- * How many cells past its column a row's text reads on. A left-aligned text
- * its column cuts ("RatingDog Manufacturing …") goes on into the blank the
- * right-aligned text after it leaves in the same row (a dash in a figure
- * column seven cells wide leaves six), up to one blank before that text, and
- * is cut there if it is longer still. Each row reads only its own blank: no
- * column moves as the rows scroll by, and a long figure in another row takes
- * nothing from this one. 0 when the text fits, when the next column is not
- * right-aligned, or when either cell draws more than its text.
- *
- * Every renderer draws it from this: the terminal moves the edge between the
- * two cells, the desktop and the web let the text's cell span the next
- * column, its text stopping a blank before the figure.
- */
+/** How many cells past its column a row's text reads on. */
 export function tableCellSpill(
   column: Pick<DataTableColumn, "width" | "align">,
   cell: DataTableCell,

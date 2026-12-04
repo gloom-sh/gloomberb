@@ -40,11 +40,7 @@ const FORMS_13F_CACHE_POLICY = {
 export interface Forms13FReadOptions {
   /** A part of the answer that could not be read, said beside what was. */
   onWarning?: (warning: string) => void;
-  /**
-   * A read answered from the copy saved at `savedAt` (ms) because its refresh
-   * failed. Only a caller that says when its copy was saved (the footer's
-   * "saved copy from", a command's closing line) is answered from one.
-   */
+  /** A read answered from the copy saved at `savedAt` (ms) because its refresh failed. */
   onSavedCopy?: (savedAt: number) => void;
   forceRefresh?: boolean;
 }
@@ -52,11 +48,8 @@ export interface Forms13FReadOptions {
 interface Forms13FRequestOptions extends Forms13FReadOptions {
   cache?: boolean;
   /**
-   * The sign-in the answer is for, when it depends on it (a filing's holdings:
-   * the first 1,000 lines signed out, the whole book signed in). Its copy
-   * serves only that state and a request in flight only readers bound to the
-   * same sign-in. One the sign-in left before it went out, or before it
-   * answered, is not sent, kept or answered: it fails with SignInChangedError.
+   * The sign-in the answer is for, when it depends on it (a filing's holdings: the first 1,000 lines
+   * signed out, the whole book signed in).
    */
   binding?: SessionBinding;
   /**
@@ -305,12 +298,7 @@ function thirteenFSourceError(error: unknown): unknown {
   return new ApiRequestError(THIRTEENF_SOURCE_UNAVAILABLE, error.status, error.retryAfterMs, "source_unavailable", error.details);
 }
 
-/**
- * When the copy Gloom Cloud answered from was read from the 13F source (ms),
- * or null for a fresh answer. While the source is unavailable the service
- * answers from a copy it stored, each row saying when it was read
- * (`stored_as_of`); the oldest is the answer's.
- */
+/** When the copy Gloom Cloud answered from was read from the 13F source (ms), or null for a fresh answer. */
 function storedCopyTime(value: unknown): number | null {
   const rows = Array.isArray(value) ? value : [value];
   let oldest = Number.POSITIVE_INFINITY;
@@ -322,11 +310,8 @@ function storedCopyTime(value: unknown): number | null {
 }
 
 /**
- * When a filings list's stored copy was read, by the filings of the quarter a
- * reader is shown (`period`, else the newest the list holds): a fund's row
- * shows that quarter's report alone, so a filing of an older quarter read on
- * an earlier day does not date it (Spark's 30 Sep 13F read on 21 Nov beside
- * its older ones read on 7 Nov).
+ * When a filings list's stored copy was read, by the filings of the quarter a reader is shown
+ * (`period`, else the newest the list holds): a fund's row shows that quarter's report alone, so a filing of an older quarter read on an earlier day does not date it (Spark's 30 Sep 13F read on 21 Nov beside its older ones read on 7 Nov).
  */
 function quarterCopyTime(period: string | undefined) {
   return (value: unknown): number | null => {

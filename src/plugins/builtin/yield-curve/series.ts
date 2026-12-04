@@ -5,10 +5,7 @@ import type { SeriesDefinition } from "../../../series/types";
 import { unavailableOnServer } from "../shared/cloud-resource";
 import { TREASURY_MATURITIES } from "./treasury-data";
 
-/**
- * FRED constant-maturity yields, charted as `UST:10Y` (DGS10). These ids stay
- * on that series. The curve pane plots the Treasury par curve, below.
- */
+/** FRED constant-maturity yields, charted as `UST:10Y` (DGS10). */
 export const TREASURY_SERIES: readonly SeriesDefinition[] = TREASURY_MATURITIES.map((entry) => ({
   id: `ust:${entry.maturity}`,
   name: `${entry.maturity} Treasury constant maturity`,

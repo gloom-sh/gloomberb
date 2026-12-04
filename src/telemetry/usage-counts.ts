@@ -12,29 +12,7 @@ import { TICKER_RESEARCH_PANE_ID, type TelemetryConfig } from "../types/config";
 import { VERSION } from "../version";
 import { telemetryOptedOut } from "./crash-reports";
 
-/**
- * Anonymous function usage counts.
- *
- * Counts how often each function is opened (from the command bar, a menu or
- * a link in another pane) and which functions are on screen when the
- * workspace is restored at launch, and posts the counts to Gloom's API,
- * which forwards them to analytics; the app never talks to an analytics
- * service itself. What leaves the machine is each function's mnemonic with
- * its two counts, the surface, the app version, the OS and the random
- * install id. A function from a plugin that is neither built in nor an
- * official gloom-sh plugin goes out as `plugin`, so no private plugin's name
- * leaves the machine. Nothing from the workspace goes along: no tickers,
- * arguments, layouts, portfolios or queries.
- *
- * The same setting covers command-bar searches, which are not anonymous:
- * when signed in, a search the user finishes in the bar (the text, the AI's
- * suggestions and the row they ran) is stored with their account to improve
- * search. See `usageTelemetryAllowed` and the command bar's search report.
- *
- * Counting never throws and never blocks. Counts add up in memory and are
- * sent a minute after the first one, then at most every 15 minutes, and
- * when the app quits.
- */
+/** Anonymous function usage counts. */
 
 const FIRST_FLUSH_DELAY_MS = 60_000;
 const FLUSH_INTERVAL_MS = 15 * 60_000;
@@ -69,11 +47,7 @@ export interface UsageCounterHost {
   isEnabled(): boolean;
   /** The crash reports' install id. Null means nothing can be sent yet. */
   getInstallId(): Promise<string | null> | string | null;
-  /**
-   * The official gloom-sh plugins, whose functions keep their mnemonic.
-   * Without it, or until it has answered, every external plugin's function
-   * is `plugin`.
-   */
+  /** The official gloom-sh plugins, whose functions keep their mnemonic. */
   officialPluginIds?(): Promise<ReadonlySet<string>>;
   /** Defaults to the Cloud API client. */
   send?(payload: UsageCountsPayload): Promise<void>;
@@ -108,10 +82,8 @@ export function usageCountsEnabled(
 }
 
 /**
- * Whether the Usage setting allows sending something right now, for what it
- * covers besides the counts (command-bar searches): the config switch and the
- * environment, plus the installed surface's own opt-outs, such as Do Not
- * Track in the browser and the launch environment on the desktop. Never throws.
+ * Whether the Usage setting allows sending something right now, for what it covers besides the counts
+ * (command-bar searches): the config switch and the environment, plus the installed surface's own opt-outs, such as Do Not Track in the browser and the launch environment on the desktop.
  */
 export function usageTelemetryAllowed(config: { telemetry?: TelemetryConfig } | null | undefined): boolean {
   try {
@@ -123,14 +95,7 @@ export function usageTelemetryAllowed(config: { telemetry?: TelemetryConfig } | 
   }
 }
 
-/**
- * Tells a function of the app, built-in plugins included, from one an
- * external plugin contributes. `pluginId` is the owner the registry reports.
- * An external plugin keeps its mnemonic only when it was installed from
- * gloom-sh or built into the app; a fork or a private plugin that reuses an
- * official id does not. Never throws; when in doubt the function counts as
- * an external plugin's.
- */
+/** Tells a function of the app, built-in plugins included, from one an external plugin contributes. */
 export function describeUsageFunction(
   registry: Pick<PluginRegistry, "allPlugins">,
   pluginId: string | null | undefined,
@@ -157,9 +122,8 @@ export function rememberBuiltinPlugins(plugins: Iterable<object>): void {
 }
 
 /**
- * The function a pane stands for: the mnemonic of the first template with a
- * shortcut that opens it (charts: G, GP, GIP count as G), owned by whoever
- * registered that template. Never throws; an unknown pane counts as nothing.
+ * The function a pane stands for: the mnemonic of the first template with a shortcut that opens it
+ * (charts: G, GP, GIP count as G), owned by whoever registered that template.
  */
 export function usageFunctionForPane(
   registry: Pick<PluginRegistry, "allPlugins" | "paneTemplates" | "getPanePluginId" | "getPaneTemplatePluginId">,
@@ -179,10 +143,7 @@ export function usageFunctionForPane(
   }
 }
 
-/**
- * Runs work that automation drives, such as remote control: what it opens
- * is not the user opening a function.
- */
+/** Runs work that automation drives, such as remote control: what it opens is not the user opening a function. */
 export async function runAutomated<T>(work: () => Promise<T> | T): Promise<T> {
   automationDepth += 1;
   try {
@@ -208,11 +169,7 @@ export function recordFunctionOpen(fn: UsageFunction): void {
   }
 }
 
-/**
- * Counts the functions open in the workspace restored at launch, one per
- * pane. Only the first call in a session counts; an empty list marks a
- * launch with nothing restored.
- */
+/** Counts the functions open in the workspace restored at launch, one per pane. */
 export function recordRestoredFunctions(fns: readonly UsageFunction[]): void {
   try {
     if (restoredRecorded) return;
@@ -226,10 +183,8 @@ export function recordRestoredFunctions(fns: readonly UsageFunction[]): void {
 }
 
 /**
- * Counts a function that put itself on screen at launch, with nothing opened
- * by the user (the since-last-visit strip): in `restored`, never `opened`, and
- * no open listener hears of it. Unlike `recordRestoredFunctions` it can be
- * called on its own, once the function knows it showed. Never throws.
+ * Counts a function that put itself on screen at launch, with nothing opened by the user (the
+ * since-last-visit strip): in `restored`, never `opened`, and no open listener hears of it.
  */
 export function recordFunctionShown(fn: UsageFunction): void {
   try {
@@ -250,10 +205,8 @@ export interface UsageInstall {
 }
 
 /**
- * The install as usage counts report it, for what else the Usage setting
- * covers that is filed under the install id (an install experiment, see
- * api-client/install-experiments.ts). Null while nothing can be sent: no
- * host yet, Usage counts off, or no install id. Never throws.
+ * The install as usage counts report it, for what else the Usage setting covers that is filed under
+ * the install id (an install experiment, see api-client/install-experiments.ts).
  */
 export async function usageInstall(): Promise<UsageInstall | null> {
   try {
@@ -282,12 +235,7 @@ export function installUsageCounter(next: UsageCounterHost): () => void {
   };
 }
 
-/**
- * Sends what has been counted, waiting at most `timeoutMs`. For an exit
- * path: resolves as soon as there is nothing left, and never rejects. It
- * does not wait on the network before sending, so a page going away still
- * gets its request out.
- */
+/** Sends what has been counted, waiting at most `timeoutMs`. */
 export async function flushUsageCounts(options: { timeoutMs?: number } = {}): Promise<void> {
   const timeoutMs = options.timeoutMs ?? 1_500;
   if (flushTimer) {

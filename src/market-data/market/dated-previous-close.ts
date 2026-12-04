@@ -12,16 +12,13 @@ import { cleanFloat32Price } from "../../utils/float32-price";
 /** History closes come as float32 (30.93000030517578) where the quote says 30.93: one close. */
 const SAME_CLOSE_RELATIVE = 1e-5;
 /**
- * An index's previous close and its daily close of that day closer than this,
- * as a share of the close, are one close told twice (a feed that rounds to a
- * decimal): a hundredth of a percent, the precision a day change is shown to.
+ * An index's previous close and its daily close of that day closer than this, as a share of the close,
+ * are one close told twice (a feed that rounds to a decimal): a hundredth of a percent, the precision a day change is shown to.
  */
 const SAME_INDEX_CLOSE_RELATIVE = 1e-4;
 /**
- * How long a reading that named no day, corrected an index's close, or found
- * no official close yet for a closed B3 session stands before the closes are
- * read again: a history a session behind catches up, a failed read is
- * retried, a correction is checked again.
+ * How long a reading that named no day, corrected an index's close, or found no official close yet for
+ * a closed B3 session stands before the closes are read again: a history a session behind catches up, a failed read is retried, a correction is checked again.
  */
 const UNDATED_RETRY_MS = 10 * 60_000;
 /** Readings kept at once; the oldest goes first. */
@@ -33,11 +30,7 @@ const MAX_READS_IN_FLIGHT = 6;
  * indices (`fn WEI`) checks two dozen at the same time, each one small read.
  */
 const MAX_INDEX_READS_IN_FLIGHT = 32;
-/**
- * The longest a caller waits for an index check. Gloom Cloud measures an
- * index's move from its previous session's bar already: this check stands
- * behind it, so it must never make a board of indices slow.
- */
+/** The longest a caller waits for an index check. */
 const INDEX_CHECK_WAIT_MS = 300;
 /** How long one read may take before its slot goes to the next: a hung read must not stall the rest. */
 const READ_DEADLINE_MS = 10_000;
@@ -77,15 +70,13 @@ interface Reading {
   /** A closed quote on such a venue whose session's bar was not in the history yet: read again until it lands. */
   awaitsSessionClose?: boolean;
   /**
-   * A thin listing that did not trade in the session its venue's calendar
-   * puts before the move's, whose earlier closes do not hold its previous
-   * close either (ThinPreviousTrade): no day can be named for it.
+   * A thin listing that did not trade in the session its venue's calendar puts before the move's, whose
+   * earlier closes do not hold its previous close either (ThinPreviousTrade): no day can be named for it.
    */
   untraded?: boolean;
   /**
-   * A quote its source left behind its listing's daily bars (laggingSession):
-   * the later session whose close is its price, that bar's range, and the
-   * day the listing last traded when nothing traded in it.
+   * A quote its source left behind its listing's daily bars (laggingSession): the later session whose
+   * close is its price, that bar's range, and the day the listing last traded when nothing traded in it.
    */
   session?: LaggingSession;
   at: number;
@@ -104,27 +95,20 @@ interface LaggingSession {
 const tradedBar = (point: Pick<DailyClose, "volume">): boolean => typeof point.volume === "number" && point.volume > 0;
 
 /**
- * Venues whose quoted previous close is the exchange's official close, not
- * the last trade its daily bar closes on, with how far apart the two can be:
- * the BMV's closing auction gave WALMEX 53.57 on Thu 5 Nov 2026 beside a
- * 53.68 last trade. The bar of the trading weekday right before the move's
- * session still dates it, when the two are that close.
+ * Venues whose quoted previous close is the exchange's official close, not the last trade its daily
+ * bar closes on, with how far apart the two can be: the BMV's closing auction gave WALMEX 53.57 on Thu 5 Nov 2026 beside a 53.68 last trade.
  */
 const OFFICIAL_PREVIOUS_CLOSE_VENUES: ReadonlyMap<string, number> = new Map([["BMV", 0.01]]);
 
 /**
- * Venues whose closed quote can end on a print after the closing call while
- * the daily bar is the official close, as history and the portfolio read it:
- * B3's PETR4 quoted R$45.36 on Fri 6 Nov 2026 beside a R$45.30 close.
+ * Venues whose closed quote can end on a print after the closing call while the daily bar is the
+ * official close, as history and the portfolio read it: B3's PETR4 quoted R$45.36 on Fri 6 Nov 2026 beside a R$45.30 close.
  */
 export const DAILY_BAR_CLOSE_VENUES: ReadonlySet<string> = new Set(["B3"]);
 
 /**
- * A session volume below which a share or fund on a venue whose calendar
- * dates its moves may not have traded in the session before: its daily closes
- * are read to find its previous trade (thinPreviousTrade). B95 on SGX traded
- * 3,661 units on Fri 6 Nov 2026 and last before that on 22 Oct, while the
- * calendar put its move "vs Thu 5 Nov".
+ * A session volume below which a share or fund on a venue whose calendar dates its moves may not have
+ * traded in the session before: its daily closes are read to find its previous trade (thinPreviousTrade).
  */
 const THIN_SESSION_VOLUME = 50_000;
 

@@ -4,10 +4,8 @@ import { currencyPairSpelling } from "../utils/currency-pair";
 import { logFailure } from "../utils/log-failure";
 
 /**
- * Japan's foreign exchange interventions as its Ministry of Finance publishes
- * them: each intervention, from the quarterly releases, and each monthly
- * total, which names no day and no pair until its quarter is released. Shown
- * in `fx` and `history` notes for a yen pair, and on a yen pair's chart.
+ * Japan's foreign exchange interventions as its Ministry of Finance publishes them: each intervention,
+ * from the quarterly releases, and each monthly total, which names no day and no pair until its quarter is released.
  */
 
 /** The two currencies of a yen pair, as the listing writes them: USD and JPY for USDJPY=X. */

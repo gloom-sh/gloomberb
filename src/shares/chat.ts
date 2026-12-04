@@ -1,9 +1,6 @@
 import type { PaneImageCapture } from "./pane-image";
 
-/**
- * Chat is optional. Report a Bug posts a pane's picture through it and is not
- * offered without it; Share copies a link and does not need it.
- */
+/** Chat is optional. */
 export interface PaneChatSharing {
   /** Loads chat's session and channels, so a post can go out. */
   prepare(): Promise<void>;

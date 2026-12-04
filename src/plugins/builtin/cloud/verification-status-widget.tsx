@@ -15,16 +15,7 @@ import { logFailure } from "../../../utils/log-failure";
 const VERIFICATION_POLL_MS = 30_000;
 const RESEND_COOLDOWN_MS = 60_000;
 
-/**
- * Persistent nudge for a signed-in account whose email is still unverified.
- * Onboarding no longer blocks on the inbox, so this is where the reminder
- * lives until the link is clicked: it re-checks the session while the app is
- * active and disappears on its own once the account is verified.
- *
- * It is the one thing in the status bar that asks for something, so it is the
- * one drawn in the warning colour. A press sends the link again and opens the
- * confirmation dialog, which names the address and waits for the link.
- */
+/** Persistent nudge for a signed-in account whose email is still unverified. */
 export function CloudVerificationStatusWidget() {
   useAppLanguage();
   const colors = useThemeColors();

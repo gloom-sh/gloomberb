@@ -27,9 +27,8 @@ import type { TickerRecord } from "../../types/ticker";
 import { TICKER_RESEARCH_PANE_ID } from "../../types/config";
 
 /**
- * `ambiguous` is not a failure to show as one: the symbol resolved to several
- * listings, so the badge stays a badge and opening it asks which listing was
- * meant. Only `missing` degrades to plain text.
+ * `ambiguous` is not a failure to show as one: the symbol resolved to several listings, so the badge
+ * stays a badge and opening it asks which listing was meant.
  */
 type InlineTickerStatus = "loading" | "ready" | "ambiguous" | "missing";
 
@@ -46,28 +45,15 @@ export interface InlineTickerCatalogEntry {
 
 export interface UseInlineTickersOptions {
   liveQuotes?: boolean;
-  /**
-   * How long a badge must stay mounted before it resolves anything. Rows in a
-   * virtualised table mount only while they are in the visible range, so a
-   * settle window means rows flicked past during a scroll never cost a lookup
-   * or a quote subscription.
-   */
+  /** How long a badge must stay mounted before it resolves anything. */
   settleMs?: number;
-  /**
-   * Leave live prices to the badges. The catalog then changes only when a
-   * symbol resolves or its first quote lands, so a host that lays out a whole
-   * document (a chat transcript, an answer, a detail page) does not re-render
-   * on every tick; each badge re-renders on its own symbol's quote instead.
-   * Render the entries with `InlineTickerBadge`.
-   */
+  /** Leave live prices to the badges. */
   badgeQuotes?: boolean;
 }
 
 /**
- * Badges print the day's change rounded to 0.1%, so they gain nothing from the
- * fast lane a portfolio row or a detail price gets. They stream as off-screen,
- * low-weight targets: about one update a second, and they give way to the
- * symbols a user is watching when a plan's symbol budget runs out.
+ * Badges print the day's change rounded to 0.1%, so they gain nothing from the fast lane a portfolio
+ * row or a detail price gets.
  */
 const INLINE_TICKER_STREAM_WEIGHT = 20;
 
@@ -84,12 +70,7 @@ function tickerKey(symbol: string): string {
   return listingKeys.get(symbol) ?? symbol;
 }
 
-/**
- * Points a badge's symbol at the ticker its lookup settled on. A lookup that
- * settles on a key other than the badge's own ($BRK-B on BRK.B, $TTF on TTF=F)
- * must say so here: the next pass reads the badge's ticker under this key, and
- * one that finds nothing asks again, gets the same answer and never stops.
- */
+/** Points a badge's symbol at the ticker its lookup settled on. */
 function pointBadgeAt(symbol: string, key: string): void {
   if (key === symbol) listingKeys.delete(symbol);
   else listingKeys.set(symbol, key);
@@ -123,11 +104,7 @@ interface QuoteRequest {
   context: InlineTickerContext;
 }
 
-/**
- * Every badge in a table is its own component asking for its own symbol. Each
- * one queues here instead of fetching, so the whole visible page of rows leaves
- * as a single batch the coordinator can dedupe, cache and prioritise.
- */
+/** Every badge in a table is its own component asking for its own symbol. */
 let pendingQuoteBatch: { requests: Map<string, QuoteRequest>; promise: Promise<void> } | null = null;
 
 function queueQuoteLoad(symbol: string, request: QuoteRequest): Promise<void> {
@@ -214,11 +191,7 @@ function readQuote(instrument: InstrumentRef): Quote | null {
   return entry ? resolveEntryValue(entry) : null;
 }
 
-/**
- * Which of the instruments have any quote yet, as a string that only changes
- * when one arrives or goes away. Ticks leave it alone, so the host holding the
- * catalog does not re-render with the market.
- */
+/** Which of the instruments have any quote yet, as a string that only changes when one arrives or goes away. */
 function useQuotePresence(instruments: readonly InstrumentRef[]): string {
   const keys = useMemo(() => instruments.map((instrument) => buildQuoteKey(instrument)), [instruments]);
   const subscribe = useCallback((listener: () => void) => subscribeQuoteKeys(keys, listener), [keys]);
@@ -229,11 +202,7 @@ function useQuotePresence(instruments: readonly InstrumentRef[]): string {
   return useSyncExternalStore(subscribe, getSnapshot, () => "");
 }
 
-/**
- * One badge's live quote. Subscribes to that symbol's quote key only, so a tick
- * re-renders this badge and nothing around it. The stream itself is opened by
- * `useInlineTickers`; this only reads what it fills.
- */
+/** One badge's live quote. */
 export function useInlineTickerQuote(
   symbol: string | null,
   ticker: TickerRecord | null | undefined,
@@ -244,10 +213,7 @@ export function useInlineTickerQuote(
   return useMemo(() => (instrument ? readQuote(instrument) : null), [instrument, version]);
 }
 
-/**
- * One fact about a symbol's quote, such as whether it is real-time. The caller
- * re-renders only when that fact changes, not on every tick of the price.
- */
+/** One fact about a symbol's quote, such as whether it is real-time. */
 export function useInlineTickerQuoteFact<T extends string | number | boolean | null>(
   symbol: string | null,
   ticker: TickerRecord | null | undefined,
@@ -269,11 +235,7 @@ function useInlineQuoteSubscription(symbol: string | null, ticker: TickerRecord 
   return { instrument, keys, subscribe };
 }
 
-/**
- * Opens a ticker link in Ticker Research, on its `tabId` view when one is named. `exchange` is
- * the venue of the saved row the link shows, when it shows one: that row opens as it is
- * (`PinTickerOptions.exchange`).
- */
+/** Opens a ticker link in Ticker Research, on its `tabId` view when one is named. */
 export function useInlineTickerOpener(): (symbol: string, exchange?: string, tabId?: string) => void {
   const registry = getSharedRegistry();
   return useCallback((symbol: string, exchange?: string, tabId?: string) => {
@@ -542,9 +504,7 @@ export function useInlineTickers(
         ? readStreamedQuote(symbol) ?? financials.get(tickerKey(symbol))?.quote ?? null
         : null;
       const resolutionFailure = ticker ? null : inlineTickerResolutionFailures.read(symbol);
-      // A ticker the provider cannot price is still a ticker: it keeps its
-      // badge and simply shows no change. `missing` is reserved for text that
-      // never named an instrument at all.
+      // A ticker the provider cannot price is still a ticker: it keeps its badge and simply shows no change.
       const status: InlineTickerStatus = ticker
         ? liveQuotes && !quote && !inlineTickerQuoteFailures.read(symbol)
           ? "loading"

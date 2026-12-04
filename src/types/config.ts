@@ -21,16 +21,10 @@ export interface BrokerInstanceConfig {
   lastSyncedAt?: number;
   /**
    * The user keeps this connection's data on this device: Cloud sync leaves out the profile, its
-   * accounts' portfolios and account values, and the positions in them. Daily roundups, the weekly
-   * brief, position alerts, the mobile app and Ask Gloom's portfolio context then go without it.
+   * accounts' portfolios and account values, and the positions in them.
    */
   localOnly?: boolean;
-  /**
-   * The accounts the user left out of Gloom, each with the name it had then so Brokers can list it.
-   * Such an account has no portfolio, is offered nowhere an order is placed, and is not synced; a
-   * signed-in broker does not read it at all. Every other account is in, so one linked later shows
-   * up. Synced with the profile; an empty list says the user took every account back.
-   */
+  /** The accounts the user left out of Gloom, each with the name it had then so Brokers can list it. */
   excludedAccounts?: BrokerExcludedAccount[];
 }
 
@@ -80,9 +74,8 @@ export interface PanePlacementMemory {
 }
 
 /**
- * A ticker link Move to New Layout had to cut: the pane followed another one
- * that stayed behind (or left with the moved pane) and was pinned on `symbol`.
- * Move Back links it again while it is still pinned there.
+ * A ticker link Move to New Layout had to cut: the pane followed another one that stayed behind (or
+ * left with the moved pane) and was pinned on `symbol`.
  */
 export interface PaneMovedLink {
   instanceId: string;
@@ -119,20 +112,13 @@ export interface PaneInstanceConfig {
   unlinkedFrom?: PaneUnlinkedFrom;
 }
 
-/**
- * The link a follower left when it was pinned on the ticker it showed. Its title says so
- * (`AAPL  ⧉ Unlinked`) until it is linked again.
- */
+/** The link a follower left when it was pinned on the ticker it showed. */
 export interface PaneUnlinkedFrom {
   /** The pane it followed. */
   instanceId: string;
   /** That pane's kind (`portfolio-list`), so a research pane can follow a new one of it. */
   paneId?: string;
-  /**
-   * The app cut the link, not the user: the source closed or left the layout, or another
-   * research pane took it. A research pane pinned this way follows again once its source, or
-   * one of that kind, is in the layout with no research pane of its own (`relinkPinnedResearchPanes`).
-   */
+  /** The app cut the link, not the user: the source closed or left the layout, or another research pane took it. */
   auto?: true;
 }
 
@@ -163,10 +149,7 @@ export interface FloatingPaneEntry {
   width: number;
   height: number;
   zIndex?: number;
-  /**
-   * Floating windows stacked as tabs share this key and one rect; the one
-   * in front (highest z) is shown (layout/pane-manager/floating-stack.ts).
-   */
+  /** Floating windows stacked as tabs share this key and one rect. */
   stack?: string;
 }
 
@@ -185,11 +168,7 @@ export interface LayoutConfig {
   detached: DetachedPaneEntry[];
 }
 
-/**
- * Where a tab's content came from when it is linked to a team layout. The
- * revision and fingerprint say whether the local copy drifted and whether the
- * team has something newer; the arrangement on screen is never part of it.
- */
+/** Where a tab's content came from when it is linked to a team layout. */
 export interface LayoutOrigin {
   kind: "team";
   teamId: string;
@@ -245,26 +224,13 @@ export interface OnboardingProgress {
    * step can be left, and the layouts are rebuilt in place.
    */
   rerun?: boolean;
-  /**
-   * This first run left "What do you hold?" holding nothing on a build that
-   * asks "Which tickers do you follow?". Only such a run is put in the
-   * first_run_tickers experiment, so an install that began setup on an
-   * earlier build never sees the step.
-   */
+  /** This first run left "What do you hold?" holding nothing on a build that asks "Which tickers do you follow?". */
   asksTickers?: boolean;
 }
 
-/**
- * User key overrides. Bindings use the accelerator grammar the menus already
- * speak (`CmdOrCtrl+Shift+F`, `Alt+1`, `F5`, `` ` ``). Kept local to the machine:
- * a laptop with a German layout and a desk with a US keyboard want different keys.
- */
+/** User key overrides. */
 export interface KeybindingsConfig {
-  /**
-   * Built-in actions keyed by action id (`ticker-search`, `command-bar`,
-   * `pane-close`, `plugin:<shortcutId>`). A string or list replaces the default
-   * chords; `null` unbinds the action.
-   */
+  /** Built-in actions keyed by action id (`ticker-search`, `command-bar`, `pane-close`, `plugin:<shortcutId>`). */
   actions?: Record<string, string | string[] | null>;
   /**
    * Command bar text to run when a chord is pressed, keyed by chord. The text is
@@ -276,24 +242,16 @@ export interface KeybindingsConfig {
 
 /** What the app sends home on its own. Absent means every default applies. */
 export interface TelemetryConfig {
-  /**
-   * Automatic crash reports (uncaught errors, render crashes, plugin load
-   * failures) to Gloom's API. `false` turns them off; absent means on.
-   */
+  /** Automatic crash reports (uncaught errors, render crashes, plugin load failures) to Gloom's API. */
   crashReports?: boolean;
   /**
-   * Anonymous counts of which functions are opened and which are on screen
-   * at launch, to Gloom's API, and, when signed in, the searches finished in
-   * the command bar, kept with the account to improve search. `false` turns
-   * both off; absent means on.
+   * Anonymous counts of which functions are opened and which are on screen at launch, to Gloom's API,
+   * and, when signed in, the searches finished in the command bar, kept with the account to improve search.
    */
   usage?: boolean;
 }
 
-/**
- * Which builds the app updates to. `stable` is the tagged releases; `nightly`
- * adds the daily prerelease built from main.
- */
+/** Which builds the app updates to. */
 export type UpdateChannel = "stable" | "nightly";
 
 /** How this machine updates the app. Absent means the stable channel. */
@@ -302,10 +260,7 @@ export interface UpdatesConfig {
   channel?: UpdateChannel;
 }
 
-/**
- * The one-time line in the terminal's status bar asking to star Gloomberb on
- * GitHub. Absent means on and not shown yet. Kept on this machine only.
- */
+/** The one-time line in the terminal's status bar asking to star Gloomberb on GitHub. */
 export interface StarPromptConfig {
   /** `false` turns the line off; absent means on. */
   enabled?: boolean;
@@ -346,24 +301,11 @@ export interface AppConfig {
   activeLayoutIndex: number;
   brokerInstances: BrokerInstanceConfig[];
   disabledPlugins: string[];
-  /**
-   * Plugins that used to ship inside Gloomberb and have since moved to their own
-   * repositories. Recorded once installed, so an upgrade restores them without
-   * re-installing on every launch, and so a user who removes one on purpose is
-   * not fought with.
-   */
+  /** Plugins that used to ship inside Gloomberb and have since moved to their own repositories. */
   seededPlugins?: string[];
-  /**
-   * The extracted plugins the last launch's seed could not install, and
-   * whether git was missing then. Absent until a seed fails, and again once
-   * one installs everything. `doctor` fails on it, and the launch notice that
-   * Gloom tries again is said once per failure.
-   */
+  /** The extracted plugins the last launch's seed could not install, and whether git was missing then. */
   pluginSeedFailure?: PluginSeedFailure;
-  /**
-   * Manual portfolios have taken the one currency their positions share. Runs
-   * once per install, so later holdings never move a portfolio's currency.
-   */
+  /** Manual portfolios have taken the one currency their positions share. */
   portfolioCurrenciesAdopted?: boolean;
   disabledSources: string[];
   pluginConfig: Record<string, Record<string, unknown>>;
@@ -374,11 +316,7 @@ export interface AppConfig {
   recentTickers: string[];
   /** Pane templates recently run from the command bar, newest first. */
   recentCommands: RecentCommand[];
-  /**
-   * How many times the empty command bar has opened, counted to one past its
-   * introduction (see `command-bar-intro.ts`). A new config starts at 0; one
-   * from an earlier build has none and reads as past it. Kept on this machine only.
-   */
+  /** How many times the empty command bar has opened, counted to one past its introduction (see `command-bar-intro.ts`). */
   commandBarOpens?: number;
   language?: LanguagePreference;
   onboardingComplete?: boolean;
@@ -392,17 +330,11 @@ export interface AppConfig {
   starPrompt?: StarPromptConfig;
   /** The update channel. Kept on this machine only. */
   updates?: UpdatesConfig;
-  /**
-   * The IANA zone (`Asia/Tokyo`) the CLI and function reports show a local
-   * time in, beside every UTC time. Absent prints UTC alone. Trading-day dates
-   * are never shifted by it.
-   */
+  /** The IANA zone (`Asia/Tokyo`) the CLI and function reports show a local time in, beside every UTC time. */
   timezone?: string;
   /**
-   * The decimal mark CSV exports write numbers with, the CLI's and the app's:
-   * `comma` writes `17,2` with cells split by `;`, as a spreadsheet in a
-   * decimal-comma locale reads them. Absent is the dot. Text and JSON keep
-   * the dot. Kept on this machine only.
+   * The decimal mark CSV exports write numbers with, the CLI's and the app's: `comma` writes `17,2` with
+   * cells split by `;`, as a spreadsheet in a decimal-comma locale reads them.
    */
   csvDecimal?: "comma" | "dot";
   /**
@@ -410,16 +342,11 @@ export interface AppConfig {
    * status bar, for a screen that is shown rather than worked at. Absent is off.
    */
   presentationMode?: boolean;
-  /**
-   * The market the header shows. Absent until the user picks one: the
-   * benchmark of this machine's time zone. Kept on this machine only.
-   */
+  /** The market the header shows. */
   headerMarket?: HeaderMarketChoice;
   /**
-   * The strip above the layout that names the alerts that went off, the
-   * earnings reported and what moved in the user's portfolios and watchlists
-   * since their last visit. `false` turns it off; absent means on. Kept on
-   * this machine only.
+   * The strip above the layout that names the alerts that went off, the earnings reported and what moved
+   * in the user's portfolios and watchlists since their last visit.
    */
   sinceLastVisit?: boolean;
 }
@@ -462,10 +389,8 @@ const TICKER_PANE_IDS = new Set([
 ]);
 
 /**
- * Ticker panes that also have a view without a ticker, which an unbound
- * instance shows: INS alone ranks the market's insider buying. Normalizing a
- * layout leaves such an instance unbound instead of removing it or linking it
- * to a list.
+ * Ticker panes that also have a view without a ticker, which an unbound instance shows: INS alone
+ * ranks the market's insider buying.
  */
 const TICKERLESS_VIEW_PANE_IDS = new Set(["insider"]);
 
@@ -546,10 +471,8 @@ const DEFAULT_HOME_LAYOUT: LayoutConfig = {
 };
 
 /**
- * One screen for "where are we": valuation and the economy in the wide slots,
- * with the faster sentiment, volatility and credit reads beside them. These stay
- * separate panes because each measures a different thing on a different horizon;
- * the layout is what puts them on one screen.
+ * One screen for "where are we": valuation and the economy in the wide slots, with the faster
+ * sentiment, volatility and credit reads beside them.
  */
 const DEFAULT_MACRO_LAYOUT: LayoutConfig = {
   dockRoot: {

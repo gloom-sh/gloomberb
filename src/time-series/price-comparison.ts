@@ -199,11 +199,8 @@ export function priceComparisonSeriesIds(spec: ChartSpec): string[] | null {
 }
 
 /**
- * The currency each compared leg's return is in, by series id, where the
- * chart would not say it otherwise: every leg's own currency when
- * they are in more than one (GUBRF.IS in TRY beside NTR in USD), or the
- * chart's `viewport.currency` for every leg it converts. Empty for legs all in
- * one currency, the chart's own, or a currency their unit does not name.
+ * The currency each compared leg's return is in, by series id, where the chart would not say it
+ * otherwise: every leg's own currency when they are in more than one (GUBRF.IS in TRY beside NTR in USD), or the chart's `viewport.currency` for every leg it converts.
  */
 export function comparisonLegCurrencies(
   series: readonly Pick<ResolvedSeries, "id" | "unit" | "rawUnit" | "convertedFrom">[],
@@ -221,11 +218,8 @@ export function comparisonLegCurrencies(
 }
 
 /**
- * What a total-return chart's price levels are when it is not a comparison (the
- * raw price axis): prices with cash distributions reinvested, not what the
- * listing quotes. A chart in one currency names the legs converted into it.
- * Null for a price chart in each listing's currency, and when no leg is a
- * total return or was converted.
+ * What a total-return chart's price levels are when it is not a comparison (the raw price axis):
+ * prices with cash distributions reinvested, not what the listing quotes.
  */
 export function priceLevelsNotice(spec: ChartSpec, series: readonly ResolvedSeries[]): string | null {
   const target = spec.viewport.currency;

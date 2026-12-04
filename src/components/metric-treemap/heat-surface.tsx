@@ -42,10 +42,7 @@ export interface HeatTreemapCanvas {
 
 const NARROW_CANVAS_PX = 600;
 
-/**
- * The canvas a heat map is laid out on. The pane and the surface both build
- * the scene from this, so keyboard navigation walks the tiles the user sees.
- */
+/** The canvas a heat map is laid out on. */
 export function heatTreemapCanvas(
   width: number,
   height: number,
@@ -107,14 +104,7 @@ interface ShownScene<T> {
   scene: MetricTreemapScene<T>;
 }
 
-/**
- * The scene a heat map shows in a `width` by `height` box (cells). Each
- * layout is seeded with the scene on screen under the same `key` (a tab), so
- * a refresh nudges tiles instead of reshuffling the board. On the desktop,
- * while the box is being resized the scene on screen stretches with it and a
- * refresh's new sizes wait: the board is laid out once, at the size the box
- * settles on.
- */
+/** The scene a heat map shows in a `width` by `height` box (cells). */
 export function useHeatTreemapScene<T>(
   items: readonly MetricTreemapItem<T>[],
   width: number,

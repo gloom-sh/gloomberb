@@ -4,12 +4,7 @@ import { t, tf } from "../../i18n";
 
 export { rankTickerSearchItems } from "../../tickers/search";
 
-/**
- * Drop repeats of an id, keeping the first. The root list is assembled from
- * overlapping sources (pane shortcuts, commands, plugin commands, ticker
- * actions, layout items) in priority order, so the first hit is the one whose
- * category and detail fit best.
- */
+/** Drop repeats of an id, keeping the first. */
 export function dedupeById<T extends { id: string }>(items: T[]): T[] {
   const seen = new Set<string>();
   const result: T[] = [];
@@ -90,9 +85,8 @@ export function resolveCommandBarMode(query: string, commandList?: Command[]): C
 }
 
 /**
- * A section whose every row is disabled or unselectable is an offer, not an
- * answer, so it sorts below real matches however its category is prioritized:
- * past the async bands (100 to 200) and the AI's lead, short of danger (900).
+ * A section whose every row is disabled or unselectable is an offer, not an answer, so it sorts below
+ * real matches however its category is prioritized: past the async bands (100 to 200) and the AI's lead, short of danger (900).
  */
 const OFFER_SECTION_DEMOTION = 500;
 
@@ -173,24 +167,14 @@ export function getRowPresentation(item: CommandBarItemView, selected: boolean, 
   };
 }
 
-/**
- * The section holding the offer to install an official plugin whose code was
- * typed. It leads even an exact symbol, so plain Enter installs what the user
- * named; the code is often a ticker too (PM is Philip Morris), and that stock
- * sits right below it rather than being hidden.
- */
+/** The section holding the offer to install an official plugin whose code was typed. */
 export const PLUGIN_INSTALL_CATEGORY = "Plugins";
 const PLUGIN_INSTALL_SECTION_PRIORITY = -200;
-/**
- * An exactly matching symbol is the most certain answer the terminal has, so
- * only a plugin install offer outranks it. Typing "sive" put the AI's "DES SIVE" above the SIVE row
- * it was derived from, which is a guess sitting above the fact behind it.
- */
+/** An exactly matching symbol is the most certain answer the terminal has, so only a plugin install offer outranks it. */
 const EXACT_MATCH_SECTION_PRIORITY = -150;
 /**
- * The listing a near miss or a terminal's code was read as (`700.HK` as 0700
- * on HKEX), when no row is the exact match: a fact the typed text points at,
- * so it sits under an exact symbol and above the AI's guess.
+ * The listing a near miss or a terminal's code was read as (`700.HK` as 0700 on HKEX), when no row is
+ * the exact match: a fact the typed text points at, so it sits under an exact symbol and above the AI's guess.
  */
 const DID_YOU_MEAN_SECTION_PRIORITY = -120;
 /**
@@ -200,36 +184,26 @@ const DID_YOU_MEAN_SECTION_PRIORITY = -120;
 export const PASTED_LIST_CATEGORY = "Pasted list";
 const PASTED_LIST_SECTION_PRIORITY = -110;
 /**
- * The AI leads the rest even though it is the slowest source (~600ms+): it
- * translates the sentence the user typed into commands, which is the answer to
- * what they asked when no symbol matched outright. Its Thinking placeholder
- * reserves the rows from the start, so the arrival replaces a row instead of
- * shifting the list.
+ * The AI leads the rest even though it is the slowest source (~600ms+): it translates the sentence the
+ * user typed into commands, which is the answer to what they asked when no symbol matched outright.
  */
 const ASSIST_SECTION_PRIORITY = -100;
 /**
- * Where the AI's section goes once the typed text names a listing: after the
- * listings and the local matches, ahead of news and the rest of the corpus.
- * The symbol is the answer there, and the AI's reading of it (DES on the same
- * symbol) is a guess that arrives last; above the listings, its Thinking row
- * would hold the top until the symbol's rows pushed it down, and its answer
- * would push down the rows the user is reading.
+ * Where the AI's section goes once the typed text names a listing: after the listings and the local
+ * matches, ahead of news and the rest of the corpus.
  */
 const ASSIST_AFTER_LISTINGS_PRIORITY = 150;
 /** Empty-bar recents lead the browse list, under an exact symbol or the AI. */
 const SUGGESTED_SECTION_PRIORITY = -90;
 /**
- * The other async sections sit below the local matches in arrival order, so
- * each answer only ever pushes rows below itself: instruments at 100, then news
- * at 190 and the rest of the corpus at 200 (both contributed by their provider).
+ * The other async sections sit below the local matches in arrival order, so each answer only ever
+ * pushes rows below itself: instruments at 100, then news at 190 and the rest of the corpus at 200 (both contributed by their provider).
  */
 const INSTRUMENTS_SECTION_PRIORITY = 100;
 
 /**
- * Where the exact listing goes when the word also names one of the bar's own
- * commands (`wordNamesCommand`): after the local matches, ahead of the other
- * listings, so "full" runs Fullscreen Pane and EQ FULL sits under it. A bare
- * uppercase function code uses ranked results with the literal listing first.
+ * Where the exact listing goes when the word also names one of the bar's own commands
+ * (`wordNamesCommand`): after the local matches, ahead of the other listings, so "full" runs Fullscreen Pane and EQ FULL sits under it.
  */
 const EXACT_MATCH_AFTER_COMMANDS_PRIORITY = 50;
 

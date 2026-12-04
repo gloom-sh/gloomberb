@@ -10,10 +10,8 @@ const SQLITE_BUSY_SLEEP_BUFFER = new Int32Array(new SharedArrayBuffer(4));
 
 export const SQLITE_BUSY_TIMEOUT_MS = 2000;
 /**
- * SQLite is synchronous here, so a contended statement parks the whole app:
- * the busy handler waits inside the call, and the retry loop sleeps on top of
- * it. Anything above this is a freeze the user felt, and it is worth a line
- * naming the statement that caused it rather than leaving a mystery pause.
+ * SQLite is synchronous here, so a contended statement parks the whole app: the busy handler waits
+ * inside the call, and the retry loop sleeps on top of it.
  */
 const SQLITE_BLOCKING_REPORT_MS = 50;
 
@@ -41,9 +39,8 @@ function sleepSync(delayMs: number): void {
 }
 
 /**
- * Names a statement that held the thread for a while: which one, how many
- * tries it took, and whether it waited on another connection's lock (a busy
- * answer came back) or was simply slow (a large write, the disk).
+ * Names a statement that held the thread for a while: which one, how many tries it took, and whether
+ * it waited on another connection's lock (a busy answer came back) or was simply slow (a large write, the disk).
  */
 export function reportIfBlocking(operationName: string, startedAt: number, attempts: number, lockWait: boolean): void {
   const elapsedMs = now() - startedAt;

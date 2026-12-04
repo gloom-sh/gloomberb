@@ -24,17 +24,7 @@ import { debugLog } from "../../../utils/debug-log";
 
 const log = debugLog.createLogger("desktop-plugins");
 
-/**
- * Prepares external plugins for the desktop view.
- *
- * The view is a browser context and cannot read the plugins folder, so the
- * Bun process does both halves here: it imports each plugin natively to read
- * its metadata, and compiles it to an ES module the view can evaluate.
- *
- * Bundling is cached against the newest mtime in the plugin directory. Without
- * that, every window open would recompile every plugin, which is slow enough to
- * be visible at startup.
- */
+/** Prepares external plugins for the desktop view. */
 
 interface CacheEntry {
   mtimeMs: number;
@@ -114,13 +104,7 @@ async function bundleLoadedPlugin(
       return { ...base, code: cached.code };
     }
 
-    // The view is compiled for production, so its React only ships the
-    // production JSX runtime. A bundle built from a process without
-    // NODE_ENV set targets jsx-dev-runtime instead and fails on first
-    // render with "jsxDEV is not a function".
-    //
-    // The view has no `process`, so the bundler also gives a plugin that reads
-    // one a stand-in (see plugins/plugin-process.ts), named after the plugin.
+    // The view is compiled for production, so its React only ships the production JSX runtime.
     const outDir = pluginBundleCacheDir(getPluginCacheDir());
     const result = await bundleExternalPlugin(pluginDir, join(outDir, directory), {
       define: { "process.env.NODE_ENV": "\"production\"" },

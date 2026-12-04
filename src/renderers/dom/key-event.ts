@@ -168,12 +168,7 @@ function isShownFocusable(element: Element): boolean {
   return typeof html.getClientRects !== "function" || html.getClientRects().length > 0;
 }
 
-/**
- * Tab and Shift+Tab walk the controls of the open dialog and wrap inside it,
- * the way every modal on the platform does. The app claims Tab for pane focus
- * everywhere else, so a dialog that handles Tab itself (a form ring) keeps it:
- * this only runs for a Tab no handler took.
- */
+/** Tab and Shift+Tab walk the controls of the open dialog and wrap inside it, the way every modal on the platform does. */
 export function moveDialogFocus(
   event: Pick<KeyboardEvent, "key" | "shiftKey" | "ctrlKey" | "metaKey" | "altKey" | "defaultPrevented">,
   doc: FocusTrapDocument | undefined = (globalThis as { document?: FocusTrapDocument }).document,

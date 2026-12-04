@@ -28,10 +28,7 @@ const WITHHELD_MARKET_CAP: Record<NonNullable<Fundamentals["marketCapUnavailable
   },
 };
 
-/**
- * Why a listing has no market cap when Gloom Cloud withheld it: `gap` for a cell, `note` for a line under a
- * report. Null when the cap was not withheld.
- */
+/** Why a listing has no market cap when Gloom Cloud withheld it: `gap` for a cell, `note` for a line under a report. */
 export function withheldMarketCap(fundamentals: Pick<Fundamentals, "unavailableFields" | "marketCapUnavailable"> | undefined):
   { gap: string; note: string } | null {
   if (!fundamentals?.unavailableFields?.includes("marketCap")) return null;

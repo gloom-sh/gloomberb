@@ -14,10 +14,7 @@ import { instrumentIdentityKey } from "../utils/instrument-identity";
 import { intradayQuoteMembership, usAfterHoursSessionBell } from "./chart-data";
 import { chartBarSizeSource, isIntradayResolution } from "./resolution";
 
-/**
- * A terminal chart re-rasterizes its whole bitmap for each redraw. It follows
- * the shared quote cadence but never redraws faster than this.
- */
+/** A terminal chart re-rasterizes its whole bitmap for each redraw. */
 export const LIVE_CHART_TERMINAL_FRAME_MS = 250;
 
 export function chartQuoteOverrideKeyForSource(source: SecuritySeriesSource): string {
@@ -41,13 +38,7 @@ function supportsLiveQuote(
   return isMarketFieldId(fieldId) || valuationSeriesUsesLiveQuote(fieldId);
 }
 
-/**
- * Displayed or study-required quote-sensitive instruments, deduplicated by
- * routing identity. `visible: false` marks a chart that is not on screen, so
- * its quotes arrive at the off-screen cadence. A formula priced in one
- * delivery month follows its legs' next months too (RB2 beside RB=F), so its
- * latest value is in one month between the rolls, as its settled ones are.
- */
+/** Displayed or study-required quote-sensitive instruments, deduplicated by routing identity. */
 export function getLiveChartQuoteTargets(
   chart: ChartSpec,
   priority: { selected?: boolean; visible?: boolean } = {},
@@ -82,11 +73,7 @@ export function liveChartQuoteTargetSignature(spec: ChartSpec): string {
     .join("\n");
 }
 
-/**
- * A malformed timestamp cannot outrank a usable source observation forever. A
- * stamp just ahead of the local clock is a clock difference, not a malformed
- * one; the observation check already allows the shared clock tolerance.
- */
+/** A malformed timestamp cannot outrank a usable source observation forever. */
 export function compareChartQuoteRecency(next: Quote, current: Quote): number {
   const now = Date.now();
   const sourceTime = (quote: Quote) => hasValidQuoteObservationTime(quote, now) ? quote.lastUpdated : -Infinity;
@@ -100,9 +87,7 @@ export function compareChartQuoteRecency(next: Quote, current: Quote): number {
 function isNewerQuote(next: Quote, current: Quote | undefined, completesBellPair: boolean): boolean {
   if (!current) return true;
   const order = compareChartQuoteRecency(next, current);
-  // Providers can change status while retaining the original source/receipt
-  // timestamps. At that same observation, the incoming status is authoritative.
-  // An older source observation or receipt still cannot replace newer data.
+  // Providers can change status while retaining the original source/receipt timestamps.
   return order > 0 || (order === 0 && next.lastUpdated === current.lastUpdated
     && (completesBellPair || (next.stale === true) !== (current.stale === true)));
 }
@@ -124,10 +109,7 @@ function formsBellPair(next: Quote, current: Quote, exchange: string | undefined
 
 function hasResolutionRelevantChange(next: Quote, current: Quote | undefined): boolean {
   if (!current) return true;
-  // Bid/ask updates restamp a quote many times a second without moving its
-  // price or volume. The stamp alone matters only when it crosses into
-  // another minute, where it can open a bar at the same price.
-  // Every chart bar boundary, intraday or calendar, is a whole minute (quoteStampBucket).
+  // Bid/ask updates restamp a quote many times a second without moving its price or volume.
   return !Object.is(quoteStampBucket(next), quoteStampBucket(current))
     || next.price !== current.price
     || next.volume !== current.volume
@@ -155,13 +137,7 @@ export interface LiveChartQuoteObserverOptions {
   onChange: (quoteOverrides: ReadonlyMap<string, Quote>) => void;
 }
 
-/**
- * Follows the chart's instruments in the shared quote store. The store is fed
- * by the one deduplicated stream every pane shares, so a chart opens no
- * connection of its own and updates at the same cadence as the rest of the app.
- * Receipt-only heartbeats keep freshness metadata current without rebuilding
- * unchanged series, studies and chart bitmaps.
- */
+/** Follows the chart's instruments in the shared quote store. */
 export function observeLiveChartQuotes({ readSpec, store, onChange }: LiveChartQuoteObserverOptions): () => void {
   const entries = getLiveChartQuoteTargets(readSpec()).map((target) => ({
     key: chartQuoteOverrideKeyForTarget(target),
@@ -207,12 +183,7 @@ export interface LiveChartRefresher {
   dispose: () => void;
 }
 
-/**
- * Serializes chart refreshes. A slow refresh has at most one follow-up queued,
- * which runs with the latest inputs, so a quote burst never fans out into
- * overlapping resolves. `minIntervalMs` spaces refresh starts on surfaces
- * where each redraw is expensive.
- */
+/** Serializes chart refreshes. */
 export function createLiveChartRefresher(
   run: () => Promise<void> | void,
   minIntervalMs = 0,

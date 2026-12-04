@@ -95,13 +95,7 @@ function formatFrequency(freq: DividendMetrics["paymentFrequency"]): string {
   }
 }
 
-/**
- * The dividend figures over the history chart, most important first so a
- * short pane keeps the yields. Labels stay short so a narrow terminal does not
- * clip them. The latest ex-date is the table's first row, so it shows only
- * when there is no table. A bond fund's yields are distribution yields, which
- * say they are not its SEC yield, and the SEC yield follows them with its date.
- */
+/** The dividend figures over the history chart, most important first so a short pane keeps the yields. */
 function buildMetricItems(metrics: DividendMetrics, currency: string, hasHistory: boolean, short: boolean,
   declared: DividendData["declared"], bond: FundBondFacts | null = null, convertedFrom?: string, convertedSubUnit?: string): StatItem[] {
   // The rates of a listing paid in a conversion of what its company declares say what they were converted from.

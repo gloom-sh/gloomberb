@@ -83,11 +83,7 @@ function parseIsoDateAsLocalDate(value: string): Date | null {
   return new Date(Number(year), Number(month) - 1, Number(day));
 }
 
-/**
- * A cached account taken no later than the positions were imported was
- * priced at the same broker marks. A live listing, or one taken after the
- * import (on connect), already holds later moves.
- */
+/** A cached account taken no later than the positions were imported was priced at the same broker marks. */
 function resolveSnapshotBasis(account: BrokerAccount, portfolio: Portfolio, live: boolean): BrokerSnapshotBasis {
   if (live) return "loaded";
   const asOfDate = account.asOfDate ? parseIsoDateAsLocalDate(account.asOfDate) : null;

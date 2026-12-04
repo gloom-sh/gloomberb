@@ -3,28 +3,18 @@ import { isResearchAlertKind, normalizeResearchRule, type ResearchAlertKind } fr
 import { researchAlertDescription } from "./research-builder";
 export const EVENT_ALERTS_KEY = "eventAlerts";
 /**
- * IV level rules, kept apart from `eventAlerts`: released versions read every
- * rule there and refuse the whole list over a kind they do not know, so a rule
- * synced from a newer app would stop every event alert on a device not yet
- * updated. They never read this key.
+ * IV level rules, kept apart from `eventAlerts`: released versions read every rule there and refuse
+ * the whole list over a kind they do not know, so a rule synced from a newer app would stop every event alert on a device not yet updated.
  */
 export const IV_LEVEL_ALERTS_KEY = "ivLevelAlerts";
 /**
- * Calendar event rules (any release in the economic calendar), kept apart for
- * the same reason: a released version refuses the whole `eventAlerts` list
- * over one. CPI and FOMC stay `macro_event` rules in `eventAlerts`, which
- * every version reads.
+ * Calendar event rules (any release in the economic calendar), kept apart for the same reason: a
+ * released version refuses the whole `eventAlerts` list over one.
  */
 export const CALENDAR_ALERTS_KEY = "calendarAlerts";
-/**
- * IPO rules, kept apart for the same reason. Gloom Cloud checks them, so it
- * reads this list beside `eventAlerts`.
- */
+/** IPO rules, kept apart for the same reason. */
 export const IPO_ALERTS_KEY = "ipoAlerts";
-/**
- * Pan-Asia and global exchange disclosure rules, kept apart for backward
- * compatibility with older apps. Gloom Cloud reads this list beside `eventAlerts`.
- */
+/** Pan-Asia and global exchange disclosure rules, kept apart for backward compatibility with older apps. */
 export const DISCLOSURE_ALERTS_KEY = "disclosureAlerts";
 export const MAX_EVENT_ALERTS = 40;
 
@@ -64,11 +54,7 @@ export interface EventAlertRule {
   printedFor?: string;
   /** Calendar events: when the release on `eventDate` prints, ISO UTC, when the calendar gives its time. */
   eventTime?: string;
-  /**
-   * IV level: when the level was reached. The rule stays Alerted until it is
-   * re-armed. Its readings stay on the device (`ivLevelChecks`), so synced
-   * config changes only when a rule goes off or is edited.
-   */
+  /** IV level: when the level was reached. */
   triggeredAt?: number;
 }
 

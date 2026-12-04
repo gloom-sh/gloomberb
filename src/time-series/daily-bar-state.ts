@@ -38,16 +38,7 @@ export interface DailyBarFields {
   volume?: number | null;
 }
 
-/**
- * What a daily bar is at a time:
- * - `final`: a finished bar; `verifiedAt` is the bell when the quote verifies a US cash close.
- * - `verified-close`: a US cash bar flagged partial, or with no open, high, low or volume, whose close the quote
- *   verifies at the bell (verifiedUsDailyClose): a finished close, not a full daily bar.
- * - `day-so-far`: a bar flagged partial whose session still trades, by the venue's own clock.
- * - `not-final`: a bar flagged partial whose session has ended or cannot be placed; `cash` when it is a US cash
- *   bar, whose close is then unconfirmed.
- * - `unsettled`: a future's closed session whose settlement is not in yet.
- */
+/** What a daily bar is at a time: - `final`: a finished bar. */
 export type DailyBarState =
   | { kind: "final"; verifiedAt?: number }
   | { kind: "verified-close"; verifiedAt: number }
@@ -72,16 +63,8 @@ function usCashListing(listing: DailyBarListing): boolean {
 }
 
 /**
- * Whether the daily bar dated `day` (its UTC date) is a session its venue
- * still trades at `now`, by the venue's own clock: a coin's UTC day, a
- * currency pair's while the FX week is open, a future's trade date while its
- * hours run, a US share's session before its close, any other listing's
- * session before its close. A bar served `partial` stays flagged in a copy
- * read after its session ended (a Friday coin or pair read on Saturday, a US
- * early close read on the weekend), and that is no day so far. Where no clock
- * here can tell (a venue without a calendar, a future on a US holiday or
- * early close), a current quote that says its session trades decides; null
- * when nothing can.
+ * Whether the daily bar dated `day` (its UTC date) is a session its venue still trades at `now`, by
+ * the venue's own clock: a coin's UTC day, a currency pair's while the FX week is open, a future's trade date while its hours run, a US share's session before its close, any other listing's session before its close.
  */
 function dailyBarTrading(listing: DailyBarListing, time: number, day: string, now: number): boolean | null {
   const { quote } = listing;

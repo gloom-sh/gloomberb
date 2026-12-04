@@ -1,9 +1,6 @@
 /**
- * The trailing dividend yield, read one way everywhere it shows: `DVD`, its
- * ranking, portfolio income, and a fund's yield in `fundamentals`, `ticker`,
- * the `DES` overview and DIV% (historyTrailingDividendYield).
- * Trailing twelve-month cash per share (trailingCashAt) at its source's
- * precision, over the regular session price in the cash's currency.
+ * The trailing dividend yield, read one way everywhere it shows: `DVD`, its ranking, portfolio income,
+ * and a fund's yield in `fundamentals`, `ticker`, the `DES` overview and DIV% (historyTrailingDividendYield).
  */
 import { calendarMonthsBefore } from "./calendar-date";
 import { median } from "./math";
@@ -20,9 +17,8 @@ export interface CashDistribution {
   exDate: Date;
   amount: number;
   /**
-   * The issuer's own dividend announcement form says it is a special (Gloom
-   * Cloud's `parts` of an HKEX row): it counts in the trailing year, and is no
-   * period of the payer's year nor a payment the forward rate reads.
+   * The issuer's own dividend announcement form says it is a special (Gloom Cloud's `parts` of an HKEX
+   * row): it counts in the trailing year, and is no period of the payer's year nor a payment the forward rate reads.
    */
   special?: true;
   /** The issuer's own form says what it is, regular or special: a day of such payments is never read as a one-off by its size. */
@@ -47,9 +43,8 @@ export const LATE_GRACE_DAYS = [...new Set(Object.values(REGULAR_CADENCE)
   .map((cadence) => Math.min(cadence.halfPeriodDays, MAX_LATE_GRACE_DAYS)))];
 
 /**
- * How far past two years the cadence looks when those two years hold a single ex-date: an annual payer whose
- * ex-date came a few days later than the year before (Moutai's June 25, 2021 and June 30, 2022) has one in
- * them for those days, and read as no cadence its trailing cash fell to nothing until the late one went ex.
+ * How far past two years the cadence looks when those two years hold a single ex-date: an annual payer
+ * whose ex-date came a few days later than the year before (Moutai's June 25, 2021 and June 30, 2022) has one in them for those days, and read as no cadence its trailing cash fell to nothing until the late one went ex.
  */
 export const CADENCE_GRACE_DAYS = MAX_LATE_GRACE_DAYS;
 
@@ -79,15 +74,8 @@ function cadenceOf(times: readonly number[], asOf: Date): DistributionCadence | 
 }
 
 /**
- * The ex-dates (times, oldest first) that recur in no slot of the payer's
- * year: none was paid within SAME_SLOT_DAYS of a year before one, nor of a
- * year after it, and that year after has passed by `asOf` (OFF_CYCLE_DAYS).
- * Each ex-date pairs with at most one a year before and one a year after, the
- * closest pairs first, so an extra beside a regular one does not share its
- * counterpart. WH Group (0288) pays an interim each August or September and a
- * final each May; its HK$0.30 special of 6 October 2025 recurred in no slot,
- * and counted as a period it read the two years to 23 Nov 2026 as quarterly.
- * Gloom Cloud reads the cadence by the same rule (uneven-regular-payments).
+ * The ex-dates (times, oldest first) that recur in no slot of the payer's year: none was paid within
+ * SAME_SLOT_DAYS of a year before one, nor of a year after it, and that year after has passed by `asOf` (OFF_CYCLE_DAYS).
  */
 function offCycleTimes(times: readonly number[], asOf: Date): Set<number> {
   const at = asOf.getTime();
@@ -111,13 +99,8 @@ function offCycleTimes(times: readonly number[], asOf: Date): Set<number> {
 }
 
 /**
- * Cadence of ex-dates in the two years ending at `asOf`, ignoring later
- * payments, read without those that recurred in no slot of the payer's year
- * (offCycleTimes) where the rest show a regular cadence and the twelve months
- * to `asOf` hold no more ex-dates than it pays: an extra is never a period.
- * Where they show none (a history with a hole, the slots of a schedule that
- * moved), or the year paid more often (Ambev's December, June and September),
- * every ex-date is read.
+ * Cadence of ex-dates in the two years ending at `asOf`, ignoring later payments, read without those
+ * that recurred in no slot of the payer's year (offCycleTimes) where the rest show a regular cadence and the twelve months to `asOf` hold no more ex-dates than it pays: an extra is never a period.
  */
 export function inferCadence(payments: readonly Pick<CashDistribution, "exDate" | "special">[], asOf: Date): DistributionCadence | null {
   // A special its issuer's form types is no period.
@@ -131,18 +114,8 @@ export function inferCadence(payments: readonly Pick<CashDistribution, "exDate" 
 }
 
 /**
- * The payments trailing twelve-month cash is made of as known at `asOf`, one
- * per regular period, and how many a year the issuer's cadence pays (null
- * without a regular cadence).
- *
- * A fixed one-year ex-date window counts a fifth quarterly (or thirteenth
- * monthly) payment when this year's ex-date is a few days earlier than last
- * year's, and one fewer when it is later. For a regular cadence, a payment is
- * superseded once its counterpart about one year later has gone ex, and a
- * payment just past one year is kept while its counterpart is briefly late and
- * the window holds fewer than one year of payments. Irregular cash uses the
- * plain window, so special distributions are neither dropped nor extended.
- * `stated` is a cadence read for the payer elsewhere (statedCadence).
+ * The payments trailing twelve-month cash is made of as known at `asOf`, one per regular period, and
+ * how many a year the issuer's cadence pays (null without a regular cadence).
  */
 export function trailingPayments<Payment extends CashDistribution>(payments: readonly Payment[], asOf: Date, stated?: DistributionCadence | null): { counted: Payment[]; perYear: number | null; cadence: DistributionCadence | null } {
   // A special its issuer's form types is no period (trailingCashAt counts it in its year).
@@ -182,19 +155,16 @@ export function trailingPayments<Payment extends CashDistribution>(payments: rea
 }
 
 /**
- * Trailing twelve-month cash as known at `asOf` (trailingPayments), with the
- * specials the issuer's forms type that went ex in the twelve months
- * (trailingSpecialCash) counted whole.
+ * Trailing twelve-month cash as known at `asOf` (trailingPayments), with the specials the issuer's
+ * forms type that went ex in the twelve months (trailingSpecialCash) counted whole.
  */
 export function trailingCashAt<Payment extends CashDistribution>(payments: readonly Payment[], asOf: Date): number {
   return trailingPayments(payments, asOf).counted.reduce((sum, payment) => sum + payment.amount, trailingSpecialCash(payments, asOf));
 }
 
 /**
- * The specials the issuer's own forms type (CashDistribution.special) that
- * went ex in the twelve months to `asOf`, summed: what the trailing year
- * holds beside its regular payments. Stella's (1836) HK$0.56 of 19 May 2026,
- * paid beside its HK$0.37 final.
+ * The specials the issuer's own forms type (CashDistribution.special) that went ex in the twelve
+ * months to `asOf`, summed: what the trailing year holds beside its regular payments.
  */
 export function trailingSpecialCash(payments: readonly CashDistribution[], asOf: Date): number {
   const cutoff = calendarMonthsBefore(asOf, 12);
@@ -203,20 +173,8 @@ export function trailingSpecialCash(payments: readonly CashDistribution[], asOf:
 }
 
 /**
- * Trailing cash at a past `asOf` read with what came after it: trailingCashAt,
- * plus each payment that has left the trailing year while the payment in its
- * slot a year on had not gone ex yet but did, no later than half a period past
- * the anniversary (SAME_SLOT_DAYS where the payer had no regular cadence).
- * As known on the day, an annual payer's cash fell to nothing for the days its
- * ex-date came later than the year before (Haier's 2019 final, 62 days past
- * the 2018 one's anniversary, past the late grace), and a payer that added an
- * interim read only the interim until its final went ex: a chart of the past
- * has the later payment to say the payer kept paying. A slot nothing filled
- * in time (Haier paid no dividend in 1999) still falls to nothing, a
- * payment whose counterpart a year on already went ex (by trailingPayments'
- * pairing, however early) is never carried beside it, and a typed special is
- * never carried. The latest point is as known: what comes next is not yet
- * paid.
+ * Trailing cash at a past `asOf` read with what came after it: trailingCashAt, plus each payment that
+ * has left the trailing year while the payment in its slot a year on had not gone ex yet but did, no later than half a period past the anniversary (SAME_SLOT_DAYS where the payer had no regular cadence).
  */
 export function trailingCashInHindsight<Payment extends CashDistribution>(payments: readonly Payment[], asOf: Date): number {
   const cash = trailingCashAt(payments, asOf);
@@ -257,12 +215,8 @@ export interface TrailingPayments {
 }
 
 /**
- * The payments a regular payer's trailing cash counts when it is fewer than
- * its cadence pays in a year: a hole in the history (ECC's monthly July to
- * September 2026 distributions), a missed or late payment, or a fund under a
- * year old. Null for a full year, an irregular payer and an issuer with no
- * cadence, whose trailing cash is the plain window. `stated` is a cadence read
- * for the payer elsewhere (statedCadence).
+ * The payments a regular payer's trailing cash counts when it is fewer than its cadence pays in a
+ * year: a hole in the history (ECC's monthly July to September 2026 distributions), a missed or late payment, or a fund under a year old.
  */
 export function trailingPaymentShortfall(payments: readonly CashDistribution[], asOf: Date, stated?: DistributionCadence | null): TrailingPayments | null {
   const { counted, perYear, cadence } = trailingPayments(payments, asOf, stated);
@@ -277,16 +231,8 @@ const STATED_TOLERANCE = 0.02;
 const STATED_CADENCES = [["annual", 1], ["semi-annual", 2], ["quarterly", 4], ["monthly", 12]] as const;
 
 /**
- * The cadence of a young history, its only two ex-dates in the two years to
- * `asOf`, as a stated forward rate reads it (`stated`: the annual rate and the
- * ex-date of the payment it annualizes): the count it annualizes that payment
- * (or the latest) by, within 2%, or two a year where it is the two payments
- * summed. Two ex-dates show one gap, and an interim four months after a final
- * reads as quarterly: CNGR's H line (2579) paid its 2025 final in June 2026
- * and its 2026 interim in September, 107 days apart. Gloom Cloud serves its
- * rate at the frequency the issuer's Shenzhen line shows, twice the HK$0.44
- * interim. Null for a history with fewer, more or older ex-dates, and for a
- * rate that reads no cadence: inferCadence's gap stands.
+ * The cadence of a young history, its only two ex-dates in the two years to `asOf`, as a stated
+ * forward rate reads it (`stated`: the annual rate and the ex-date of the payment it annualizes): the count it annualizes that payment (or the latest) by, within 2%, or two a year where it is the two payments summed.
  */
 export function statedCadence(payments: readonly CashDistribution[], asOf: Date,
   stated: { annualRate: number; exDate: Date | null } | null): DistributionCadence | null {
@@ -308,19 +254,8 @@ export function statedCadence(payments: readonly CashDistribution[], asOf: Date,
 const RECURRING_UNEVEN_RATIO = 1.15;
 
 /**
- * A regular payer's payments of the trailing year when they differ widely:
- * exactly as many as its cadence pays, the largest more than 1.5 times the
- * smallest (HSBC's final beside its interims, AstraZeneca's interim beside its
- * final), or a two-a-year payer's interim and final sized apart the same way
- * each year (recurringUneven: Far East Horizon's). Their total is the year's
- * cash, where the latest one annualized is not (HSBA's interim read as 2.17% a
- * year beside the 4.08% it paid). Null for an even year, one with a hole or an
- * extra payment, an annual payer and an irregular one, and for a year that
- * changed level once and kept it (steppedPayments): a cut or a raise is a new
- * rate, not interims beside a final. `next` is the annual rate of a
- * distribution declared after the year's payments, as the stated forward rate
- * annualizes it. `latest` is the newest payment's ex-date. A one-off special
- * is no regular payment (regularPayments).
+ * A regular payer's payments of the trailing year when they differ widely: exactly as many as its
+ * cadence pays, the largest more than 1.5 times the smallest (HSBC's final beside its interims, AstraZeneca's interim beside its final), or a two-a-year payer's interim and final sized apart the same way each year (recurringUneven: Far East Horizon's).
  */
 export function unevenRegularPayments(payments: readonly CashDistribution[], asOf: Date, next?: { exDate: Date; annualRate: number } | null): { total: number; latest: Date } | null {
   const regular = regularPayments(payments, asOf);
@@ -347,15 +282,8 @@ const RECURRING_BAND = [2 / 3, 1.5] as const;
 const SAME_AMOUNT_SHARE = 1e-6;
 
 /**
- * The regular distributions paid by `asOf`, one per ex-date (its rows summed,
- * one stated twice counted once), oldest first, without one-offs: a day three
- * times the median of the days in the 400 before it that paid nothing like it
- * a year before. HSBC's final, four and a half times its interims, recurs each
- * March: it is regular. A special its issuer's form types is none, and a day
- * the forms type is never read as a one-off by its size: Stella's (1836)
- * HK$0.37 final of 19 May 2026 is regular beside its HK$0.56 special. Gloom
- * Cloud serves the forward rate by the same rule (its uneven-regular-payments),
- * so DES and DVD agree; keep the two in step.
+ * The regular distributions paid by `asOf`, one per ex-date (its rows summed, one stated twice counted
+ * once), oldest first, without one-offs: a day three times the median of the days in the 400 before it that paid nothing like it a year before.
  */
 function regularPayments(payments: readonly CashDistribution[], asOf: Date): CashDistribution[] {
   const byDay = new Map<number, number[]>();
@@ -408,15 +336,8 @@ function evenAmounts(amounts: readonly number[]): boolean {
 }
 
 /**
- * A two-a-year payer's year (oldest first) whose payments differ by over
- * RECURRING_UNEVEN_RATIO, and whose payments a year before (`history`, the
- * closest to each one's anniversary within half a period) differed the same
- * way: the same one larger, by over that ratio too, the four of them rising
- * and falling. An interim and a final the payer sizes apart each year, not a
- * run of raises or cuts: Far East Horizon (3360) paid HK$0.30 in April 2025
- * and HK$0.25 in September, then HK$0.31 in June 2026 and HK$0.25 in
- * September; its HK$0.25 annualized read 10.0% at HK$4.995 on 23 Nov 2026,
- * beside the 11.2% the year paid.
+ * A two-a-year payer's year (oldest first) whose payments differ by over RECURRING_UNEVEN_RATIO, and
+ * whose payments a year before (`history`, the closest to each one's anniversary within half a period) differed the same way: the same one larger, by over that ratio too, the four of them rising and falling.
  */
 function recurringUneven(year: readonly CashDistribution[], history: readonly CashDistribution[]): boolean {
   const differs = ([first, second]: readonly CashDistribution[]) =>
@@ -441,14 +362,8 @@ function recurringUneven(year: readonly CashDistribution[], history: readonly Ca
 }
 
 /**
- * A year's payments (`year`, oldest first) that changed level once and kept
- * it: every one before the change at one level, every one after at another,
- * the new level paid at least twice, or once and declared again (`declared`,
- * the next distribution's amount), and not paid in the same periods of the
- * year before, which `history` holds. ECC's $0.14 monthly to March 2026 and
- * $0.06 from April is a cut; HSBC's three interims after a final four times
- * their size are not, being the size of the interims a year earlier, nor is
- * an interim after a final, whose newest level is paid once.
+ * A year's payments (`year`, oldest first) that changed level once and kept it: every one before the
+ * change at one level, every one after at another, the new level paid at least twice, or once and declared again (`declared`, the next distribution's amount), and not paid in the same periods of the year before, which `history` holds.
  */
 function steppedPayments(year: readonly CashDistribution[], history: readonly CashDistribution[], declared: number | null): boolean {
   const amounts = year.map((payment) => payment.amount);
@@ -469,13 +384,8 @@ function steppedPayments(year: readonly CashDistribution[], history: readonly Ca
 }
 
 /**
- * The ex-dates (as times) of a monthly or quarterly payer's rows whose one
- * amount is its regular payment and an extra one paid the same day, which a
- * history keyed by ex-date keeps as a single row: ECC's $0.39 of 7 Oct 2022,
- * in October's place between $0.14 months. Such a row falls in its period's
- * place, is over 1.5 times the even payments either side of it, and its period
- * a year before or after is not as large (a final beside interims, as HSBC's,
- * is every year), with at least one of those years in the history.
+ * The ex-dates (as times) of a monthly or quarterly payer's rows whose one amount is its regular
+ * payment and an extra one paid the same day, which a history keyed by ex-date keeps as a single row: ECC's $0.39 of 7 Oct 2022, in October's place between $0.14 months.
  */
 export function combinedPaymentTimes(payments: readonly CashDistribution[]): Set<number> {
   // A row its issuer's forms split is told apart by them, not guessed.

@@ -33,12 +33,8 @@ interface CorrelationHistoryLeg extends DailyBarListing {
 const DAY_MS = 86_400_000;
 
 /**
- * What a daily-close analysis says of `day`, the newest date it uses, and
- * when it is as of: a US cash close the quote verifies (its bell), a session
- * still trading (today so far, by its quote), a future's unsettled close, or
- * a bar flagged unfinished whose session has ended or cannot be placed, which
- * is not final and no day so far either (dailyBarState). Null when every
- * leg's bar for `day` is a finished close.
+ * What a daily-close analysis says of `day`, the newest date it uses, and when it is as of: a US cash
+ * close the quote verifies (its bell), a session still trading (today so far, by its quote), a future's unsettled close, or a bar flagged unfinished whose session has ended or cannot be placed, which is not final and no day so far either (dailyBarState).
  */
 export function correlationBarFreshness(
   legs: readonly CorrelationHistoryLeg[],

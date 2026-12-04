@@ -7,11 +7,7 @@ export interface CellSize {
   height: number;
 }
 
-/**
- * Desktop: a pane whose frame a resize sizes ahead of what it renders. The
- * frame follows the pointer on every move; what its content lays out on the
- * cell grid renders at the new size a few times a second (live-resize.ts).
- */
+/** Desktop: a pane whose frame a resize sizes ahead of what it renders. */
 export interface LivePaneFrame {
   /** The frame's size as its content last rendered. */
   readonly rendered: CellSize;
@@ -25,9 +21,8 @@ export interface LivePaneFrame {
 export const LivePaneFrameContext = createContext<LivePaneFrame | null>(null);
 
 /**
- * How a surface's size along one axis moves with its pane's frame during one
- * resize: cells of surface per cell of frame, from where both were when it
- * began.
+ * How a surface's size along one axis moves with its pane's frame during one resize: cells of surface
+ * per cell of frame, from where both were when it began.
  */
 interface StretchAxis {
   pane: number;
@@ -45,12 +40,7 @@ function startStretchAxis(pane: number, own: number): StretchAxis {
   return { pane, own, slope: pane > 0 ? clamp01(own / pane) : 1 };
 }
 
-/**
- * The slope the surface has shown since the resize began, once the frame has
- * moved far enough to tell. Sizes are whole cells, so a change within one of
- * the frame's follows it, and one within a cell of nothing stays put: a chart
- * across the pane, and one of a fixed height in a column of text.
- */
+/** The slope the surface has shown since the resize began, once the frame has moved far enough to tell. */
 function learnStretchAxis(axis: StretchAxis, pane: number, own: number): StretchAxis {
   const moved = pane - axis.pane;
   if (Math.abs(moved) < LEARN_AFTER_CELLS) return axis;
@@ -67,10 +57,8 @@ function predictStretchAxis(axis: StretchAxis, renderedPane: number, own: number
 const NO_FOLLOW = { x: false, y: false } as const;
 
 /**
- * The box's size for one move of a resize, in cells: the predicted size on
- * each axis CSS does not follow, its rendered cells on each it does, or null
- * when both are its cells. Always both axes: an axis whose prediction is back
- * at its cells has to be drawn there, not left at the last move's size.
+ * The box's size for one move of a resize, in cells: the predicted size on each axis CSS does not
+ * follow, its rendered cells on each it does, or null when both are its cells.
  */
 function liveStretchFrame(
   css: { x: boolean; y: boolean },

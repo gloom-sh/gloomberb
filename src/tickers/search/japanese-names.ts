@@ -35,10 +35,8 @@ function nameKey(text: string): string {
 }
 
 /**
- * What a word typed in Japanese was read as: the listings it names (at most
- * `MAX_NAME_MATCHES`, the major companies first), how many companies it names
- * in all, and how: a market's word, a company's whole name, the start of the
- * names, or a word within them.
+ * What a word typed in Japanese was read as: the listings it names (at most `MAX_NAME_MATCHES`, the
+ * major companies first), how many companies it names in all, and how: a market's word, a company's whole name, the start of the names, or a word within them.
  */
 export interface JapaneseNameReading {
   listings: JapaneseNameListing[];
@@ -63,9 +61,8 @@ function majorTokyoCodes(): Promise<ReadonlySet<string>> {
 }
 
 /**
- * The Tokyo listings' Japanese names (`bun run japanese-names:snapshot`), each
- * with the form it is compared in, read and folded once, the first time a name
- * in Japanese is.
+ * The Tokyo listings' Japanese names (`bun run japanese-names:snapshot`), each with the form it is
+ * compared in, read and folded once, the first time a name in Japanese is.
  */
 function japaneseNames(): Promise<readonly ListedName[]> {
   names ??= import("./japanese-names.json").then((snapshot) => (snapshot.default.names as unknown as ReadonlyArray<readonly [string, string]>)

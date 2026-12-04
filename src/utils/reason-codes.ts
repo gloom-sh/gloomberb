@@ -1,12 +1,8 @@
 import { displayListingKeys } from "./exchanges";
 
 /**
- * Reason codes are a data service's words for a machine: why it has nothing
- * (NO_DATA, NOT_FOUND) or could not answer (UPSTREAM_ERROR, TIMEOUT). An
- * error built from such an answer often carries one as its whole message, or
- * after a symbol ("AAPL: UPSTREAM_ERROR"). Nothing shows one as it is: the
- * shared states, table bodies, pane footers and the CLI read text through
- * here, the one place a code becomes words.
+ * Reason codes are a data service's words for a machine: why it has nothing (NO_DATA, NOT_FOUND) or
+ * could not answer (UPSTREAM_ERROR, TIMEOUT).
  */
 
 const BUSY = "the source is busy, try again shortly";
@@ -42,10 +38,7 @@ export function isReasonCode(text: string | null | undefined): boolean {
   return Object.hasOwn(CLAUSES, trimmed) || CODE_SHAPE.test(trimmed);
 }
 
-/**
- * What a reason code says happened, as a clause to follow a colon or stand in
- * a footer: "the source did not answer". An unknown code reads as a failure.
- */
+/** What a reason code says happened, as a clause to follow a colon or stand in a footer: "the source did not answer". */
 function reasonCodeClause(code: string): string {
   const trimmed = code.trim();
   if (Object.hasOwn(CLAUSES, trimmed)) return CLAUSES[trimmed]!;
@@ -64,11 +57,8 @@ function withEmbeddedCodes(text: string): string {
 }
 
 /**
- * Text fit to show as a state's title or a CLI error: a bare reason code as
- * a sentence ("The source did not answer."), a known code inside a longer
- * text as its clause ("AAPL: the source did not answer"), anything else as
- * it is, with a listing stored under its venue's MIC named as it is typed
- * (`0700:XHKG` reads `0700:HKEX`, displayListingKeys).
+ * Text fit to show as a state's title or a CLI error: a bare reason code as a sentence ("The source
+ * did not answer."), a known code inside a longer text as its clause ("AAPL: the source did not answer"), anything else as it is, with a listing stored under its venue's MIC named as it is typed (`0700:XHKG` reads `0700:HKEX`, displayListingKeys).
  */
 export function readableError(text: string): string {
   if (!isReasonCode(text)) return displayListingKeys(withEmbeddedCodes(text));

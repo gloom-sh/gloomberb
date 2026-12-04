@@ -3,15 +3,7 @@ import type { InputRenderable } from "../../../ui/host";
 import { createListenerSet } from "../../../utils/listeners";
 import type { DialogKeyHint } from "../../ui/frame";
 
-/**
- * What the header prompt needs to act as the command bar's input while the bar
- * is open. Published by the panel, read by the header.
- *
- * A store rather than app state or context: the header and the command bar are
- * siblings, and the query of a nested screen (a picker, pane settings) lives in
- * the bar's own route stack, not in app state, so `state.commandBarQuery` alone
- * cannot drive the input.
- */
+/** What the header prompt needs to act as the command bar's input while the bar is open. */
 export interface CommandBarPromptBinding {
   /** Changes per screen so the input remounts with a fresh buffer. */
   screenKey: string;
@@ -28,9 +20,8 @@ let binding: CommandBarPromptBinding | null = null;
 const listeners = createListenerSet();
 
 /**
- * The prompt's field while the bar is open, so the bar's own editing keys
- * (Ctrl+W, Ctrl+U) act at the caret the person sees, as in every other field,
- * and leave the caret where the text was cut.
+ * The prompt's field while the bar is open, so the bar's own editing keys (Ctrl+W, Ctrl+U) act at the
+ * caret the person sees, as in every other field, and leave the caret where the text was cut.
  */
 let promptInput: RefObject<InputRenderable | null> | null = null;
 let pendingCaret: { query: string; caret: number } | null = null;

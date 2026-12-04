@@ -1,16 +1,4 @@
-/**
- * "Connect an AI assistant": pick an MCP client, copy the one command or
- * config it needs. Signing in from the client needs no key; a key is the
- * fallback, created here through the account API and shown once.
- *
- * The command bar runs outside the React tree, so `requestMcpConnectDialog`
- * hands the request to `McpConnectDialogHost`, which the shell mounts for the
- * life of the app, like the sign-in dialogs. Surfaces that already hold the
- * dialog API (the account pane) call `openMcpConnectDialog` directly.
- *
- * The created key lives in this dialog's state only: it is never logged,
- * stored or synced, and it is gone once the dialog closes.
- */
+/** "Connect an AI assistant": pick an MCP client, copy the one command or config it needs. */
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { apiClient } from "../../../../api-client";
 import { usePlanAccess } from "../../../../api-client/plan-access";
@@ -76,11 +64,7 @@ function statusColor(tone: NonNullable<Status>["tone"], colors: ReturnType<typeo
   return colors[tone];
 }
 
-/**
- * The snippet, one row per line. A line with the key in it runs past the
- * block, and breaking it at its spaces strands a word per row, so it wraps at
- * the edge, as a shell prints it; every other line wraps at its spaces.
- */
+/** The snippet, one row per line. */
 function SnippetBlock({ text, secret, width }: { text: string; secret: string | null; width: number }) {
   const colors = useThemeColors();
   const { nativePaneChrome } = useUiCapabilities();
@@ -119,9 +103,7 @@ function McpConnectDialog({
   width: openedWidth,
 }: PromptContext<void> & { width: number }) {
   useAppLanguage();
-  // Follows a window or terminal resized while the dialog is open. The
-  // terminal's box keeps the width it opened with, so the content never
-  // grows past it there; the desktop sizes the box to the content.
+  // Follows a window or terminal resized while the dialog is open.
   const viewport = useViewport();
   const { nativePaneChrome } = useUiCapabilities();
   const fit = mcpConnectContentWidth(viewport.width);

@@ -123,11 +123,7 @@ export function useAppStateRef() {
   return stateRef;
 }
 
-/**
- * Reads the store at the moment of the call. Unlike `useAppStateRef`, it stays
- * current after the component unmounts, for work that outlives it: a confirm
- * the command bar opened and then closed behind.
- */
+/** Reads the store at the moment of the call. */
 export function useAppGetState(): () => AppState {
   const context = useRequiredAppContext();
   return useMemo(
@@ -235,15 +231,7 @@ function sameConfigOutsideLayoutMirror(previous: AppConfig, next: AppConfig): bo
   return true;
 }
 
-/**
- * The config for panes that read settings and collections but never the saved
- * layouts. Every pane-state update mirrors the live pane state into
- * `config.layouts`, which replaces the config object; a pane subscribed to the
- * whole config re-renders on every cursor move in every other pane. This
- * keeps the previous reference while nothing outside that mirror changed.
- * Anything that writes config back must read the live `state.config` instead,
- * because `SET_CONFIG` reapplies the saved pane state it carries.
- */
+/** The config for panes that read settings and collections but never the saved layouts. */
 export function usePaneAppConfig(): AppConfig {
   const lastRef = useRef<AppConfig | null>(null);
   return useAppSelector((state) => {
@@ -342,9 +330,8 @@ export function usePaneStateValue<T>(key: string, fallback: T, paneId?: string):
 }
 
 /**
- * Whether this pane's `key` was chosen in this session rather than restored
- * with the workspace, and the call for a pick that may leave the value as it
- * is (see `pane-choices.ts`). Any write of the key already counts.
+ * Whether this pane's `key` was chosen in this session rather than restored with the workspace, and
+ * the call for a pick that may leave the value as it is (see `pane-choices.ts`).
  */
 export function usePaneChoice(key: string, paneId?: string): [chosen: boolean, choose: () => void] {
   const dispatch = useAppDispatch();
@@ -380,11 +367,7 @@ export function usePaneSettingValue<T>(
   return [value, setValue];
 }
 
-/**
- * Persist related pane settings in one layout update. `retitle` gets the
- * pane's title as saved and returns the one that goes with the new settings,
- * or null to leave it.
- */
+/** Persist related pane settings in one layout update. */
 export function useUpdatePaneSettings(paneId?: string) {
   const scopedPaneId = useScopedPaneId(paneId);
   const updateLayout = useUpdatePaneLayout();
@@ -402,9 +385,8 @@ export function useUpdatePaneSettings(paneId?: string) {
 }
 
 /**
- * Rewrites one setting of a pane that may be absent (a table drawn outside a
- * pane): `update` gets its value and returns the next one, `undefined` to
- * remove it, or the same value to leave the layout alone.
+ * Rewrites one setting of a pane that may be absent (a table drawn outside a pane): `update` gets its
+ * value and returns the next one, `undefined` to remove it, or the same value to leave the layout alone.
  */
 export function useOptionalPaneSettingUpdater(paneId: string | null, key: string) {
   const updateLayout = useUpdatePaneLayout();
@@ -641,9 +623,7 @@ export function AppProvider({
     if (signature === lastMainSyncRef.current) return;
     lastMainSyncRef.current = signature;
     latestMainStateRevisionRef.current += 1;
-    // A snapshot that did not arrive must not count as sent. Forget it, unless
-    // a newer one has replaced it, so the next effect run sends it again. The
-    // two syncs below dedupe the same way.
+    // A snapshot that did not arrive must not count as sent.
     fireAndForget(
       desktopBridge.syncMainState(
         { ...snapshot, mainStateRevision: latestMainStateRevisionRef.current },
@@ -714,9 +694,7 @@ export function AppProvider({
   }, [desktopBridge, detachedPaneBusy]);
 
   useLayoutEffect(() => {
-    // The DOM renderer measures everything in grid cells, so resizing the cell
-    // is what actually scales panes and windows. A resize notification makes
-    // viewport-derived measurements re-read the new grid immediately.
+    // The DOM renderer measures everything in grid cells, so resizing the cell is what actually scales panes and windows.
     if (syncFontScale(state.config.fontSize) && typeof window !== "undefined" && typeof window.dispatchEvent === "function") {
       window.dispatchEvent(new Event("resize"));
     }

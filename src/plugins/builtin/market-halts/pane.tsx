@@ -68,9 +68,7 @@ export function MarketHaltsPane({ focused, width, height }: PaneProps) {
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => acquireMarketHaltsHealth(connectionHealth), [connectionHealth]);
   useEffect(() => { setNow(Date.now()); }, [fetchedAt]);
-  // Halts start and lift within minutes; the app-wide interval (30 min by
-  // default) would show a halt long after it ended. Nasdaq's feed is meant
-  // to be polled.
+  // Halts start and lift within minutes; the app-wide interval (30 min by default) would show a halt long after it ended.
   useAutoRefresh(fetchedAt, load, { intervalMs: HALT_REFRESH_MS });
 
   useEffect(() => {
@@ -83,9 +81,7 @@ export function MarketHaltsPane({ focused, width, height }: PaneProps) {
     [filter, now, records, sortPreference],
   );
 
-  // A crosshair pinned in the tab picks the newest halt by then and mutes
-  // the later ones; the selection follows the pin when it moves, not when a
-  // refresh brings a halt in. Status and age still read the clock now.
+  // A crosshair pinned in the tab picks the newest halt by then and mutes the later ones.
   const { pinnedRow, isAfterPin } = usePinnedList<HaltRecord>("market-halts:pin", {
     rows, getId: haltId, moment: haltMoment, selectedId, select: setSelectedId,
   });

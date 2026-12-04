@@ -1,29 +1,7 @@
 import type { FinancialStatement, SplitAction, SplitShareBasis, StatementSplit, StatementTradingBasis, TickerFinancials } from "../types/financials";
 import { splitShareTerms } from "./split-terms";
 
-/**
- * Statement figures on the share basis the listing trades on.
- *
- * A filing states EPS and share counts on the basis of the day it was filed. A split that goes ex after the last
- * filing on file (Sandisk's 8-for-1 of 20 Nov 2026, after its 10-Q of 30 Oct) is in the listing's prices, its served
- * share count and its served EPS at once, and in none of the statements until the next filing restates them: a
- * 2026-07-03 close of 218.13 (1,745.04 before the split) over the 10-K's 73.76 of EPS read 2.96x, and times its 146M
- * shares a market cap of 31.85bn where the company was worth 255bn. Every view that sets a price beside a statement
- * (FA and DES Financials' valuation, PEB, GE, RV) reads the rows from here, so they read one basis.
- *
- * Splits between filings are the statements source's to restate (an SEC filing after a split restates the periods
- * before it, and the EPS basis check proves each figure, utils/sec-eps-basis); only splits after every filing on
- * file are moved here. Moving needs two things: the split's share terms (a factor in no share terms, a spin-off's
- * price adjustment, moves no share count) and evidence the rows are from before it.
- *
- * The two kinds of figure are restated apart, so each is checked by its own count. EPS and the weighted counts it is
- * struck on are restated for a split before the figures are issued (IAS 33.64, ASC 260), and a data source often
- * restates them for a later one; the balance sheet's period-end count never is. A Hong Kong interim dated 30 Jun and
- * published after a 1-for-1 bonus issue of 10 Jul states EPS and diluted shares on the new basis beside the old
- * period-end count: its EPS stays, its count moves. A figure moves when its count sits from the served one by the
- * splits' ratio, or, in a row filed before the ex-date, when it sits by neither that nor 1; a filed row on the new
- * basis is withheld, and an undated row is never moved without its count saying so (kept when it sits by 1).
- */
+/** Statement figures on the share basis the listing trades on. */
 
 const PER_SHARE = ["eps", "basicEps"] as const satisfies readonly (keyof FinancialStatement)[];
 /** EPS and the counts it is struck on, restated together. */
@@ -56,9 +34,8 @@ const receipt = (financials: Pick<Inputs, "quote" | "fundamentals">) => !!(finan
   || financials.quote?.adrRatio || financials.fundamentals?.adrRatio);
 
 /**
- * The count a group of figures is checked by: basic shares first for EPS (the served count is the shares outstanding,
- * which diluted shares run above by convertibles and awards), the ordinary shares for the balance sheet's counts.
- * Berkshire's balance sheet counts its A shares (1.42M) beside 2.14B B-equivalent weighted shares and 2.13B served.
+ * The count a group of figures is checked by: basic shares first for EPS (the served count is the
+ * shares outstanding, which diluted shares run above by convertibles and awards), the ordinary shares for the balance sheet's counts.
  */
 const GROUP_SHARES: Record<FigureGroup, (row: FinancialStatement) => number | undefined> = {
   income: (row) => [row.basicShares, row.dilutedShares].find(positive),
@@ -86,9 +63,8 @@ function servedOver(financials: Inputs, group: FigureGroup): number | null {
 }
 
 /**
- * Whether the statements may be on an older share basis than the listing, which only its split history can say:
- * the server moved the listing's count across a recent split, or the served count sits from either kind of count by
- * a fifth or more either way. A receipt's statements are per ordinary share and are read apart (share-multiples).
+ * Whether the statements may be on an older share basis than the listing, which only its split history
+ * can say: the server moved the listing's count across a recent split, or the served count sits from either kind of count by a fifth or more either way.
  */
 export function mayPredateSplit(financials: Inputs): boolean {
   const rows = statementRows(financials);
@@ -107,10 +83,8 @@ export function mayPredateSplit(financials: Inputs): boolean {
 type Outcome = StatementTradingBasis["eps"];
 
 /**
- * What a group's figures in one row get from its count against the served one (`ratio`): moved when it sits from it
- * by the splits' ratio (`shares`), kept when by 1 in an undated row (the filer or a source restated them), withheld
- * when by 1 in a row filed before the ex-date (it cannot be on the new basis). By neither, a filed row moves (its
- * filing predates the split) and an undated one is withheld, never moved on its period end alone.
+ * What a group's figures in one row get from its count against the served one (`ratio`): moved when it
+ * sits from it by the splits' ratio (`shares`), kept when by 1 in an undated row (the filer or a source restated them), withheld when by 1 in a row filed before the ex-date (it cannot be on the new basis).
  */
 function outcome(ratio: number | null, shares: number, dated: boolean): Outcome {
   const near = (value: number) => ratio !== null && Math.abs(Math.log(ratio / value)) < SAME_BASIS;
@@ -176,9 +150,8 @@ function statedOverServedEps(financials: Inputs): number | null {
 }
 
 /**
- * The financials when the split history could not be read and the server names no split: left as they are unless the
- * statements' EPS sits from the served one as far, and the same way, as their counts do, which only a split after
- * them does. A share class counted apart (Berkshire's A shares) or a line of H shares moves the count and not the EPS.
+ * The financials when the split history could not be read and the server names no split: left as they
+ * are unless the statements' EPS sits from the served one as far, and the same way, as their counts do, which only a split after them does.
  */
 function withoutSplitHistory<T extends Inputs>(financials: T): T {
   const counts = servedOver(financials, "income");
@@ -199,13 +172,7 @@ function withRows<T extends Inputs>(financials: T, move: (row: FinancialStatemen
   };
 }
 
-/**
- * The financials with every statement row on the listing's trading basis (see above). `splits` is the listing's
- * split history, null when it could not be read (or not in time): then the split the server says it moved the
- * listing's count across stands in for it, and without one the rows are withheld only on an EPS that moved with the
- * counts (withoutSplitHistory). `today` (YYYY-MM-DD, UTC) bounds the splits already in the prices; one announced for
- * later is not.
- */
+/** The financials with every statement row on the listing's trading basis (see above). */
 export function withStatementsOnTradingBasis<T extends Inputs>(
   financials: T,
   splits: readonly SplitAction[] | null,

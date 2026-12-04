@@ -41,9 +41,8 @@ function isPointerMove(event: globalThis.MouseEvent): boolean {
 }
 
 /**
- * Where the browser predicts the pointer will be a moment after this move, when
- * it predicts at all (Chrome does for the mouse; WebKit returns none). The
- * event itself already sits at the last of its coalesced points.
+ * Where the browser predicts the pointer will be a moment after this move, when it predicts at all
+ * (Chrome does for the mouse.
  */
 function predictedPoint(event: globalThis.MouseEvent): { clientX: number; clientY: number } | null {
   const predicted = (event as PointerMoveEvent).getPredictedEvents?.();
@@ -125,11 +124,7 @@ export const WebBox = forwardRef<HTMLDivElement, Record<string, unknown> & { chi
       /** Moved far enough to be a drag: the drag shield is up. */
       shielded: boolean;
     } | null>(null);
-    /**
-     * Ends the press. "end" reports a release at `event` (or the last point);
-     * "cancel" reports the drag abandoned (the window lost focus or the system
-     * took the pointer), so a move can put things back.
-     */
+    /** Ends the press. */
     const endDocumentDragRef = useRef<(event: globalThis.MouseEvent | null, outcome: "end" | "cancel") => void>(() => {});
     const handlersRef = useRef<BoxHandlers | null>(null);
     // Created once: they read the latest props through propsRef, so a re-render
@@ -321,9 +316,7 @@ export const WebBox = forwardRef<HTMLDivElement, Record<string, unknown> & { chi
     useEffect(() => {
       const element = elementRef.current;
       if (!element || !handlesWheel) return;
-      // WebKit pinches with gesture events; with `pinchAsWheel` they reach the
-      // handler as the Ctrl+wheel Chromium sends for one. The wheel events a
-      // newer WebKit adds for the same pinch are dropped, so it zooms once.
+      // WebKit pinches with gesture events; with `pinchAsWheel` they reach the handler as the Ctrl+wheel Chromium sends for one.
       let pinching = false;
       let pinchScale = 1;
       const handleWheel = (event: WheelEvent) => {

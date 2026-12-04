@@ -50,12 +50,7 @@ export interface CryptoMarketAsset {
   /** Market-cap rank within its kind. */
   rank: number;
   price: number;
-  /**
-   * The day's move as `quote` gives the coin: from the previous UTC day's
-   * close, the price at 00:00 UTC. A coin whose close Gloom Cloud cannot date
-   * to the last two days moves over 24 hours (`changeBasis` "24h") or not at
-   * all ("none"), its previousClose null.
-   */
+  /** The day's move as `quote` gives the coin: from the previous UTC day's close, the price at 00:00 UTC. */
   previousClose: number | null;
   change: number | null;
   changePercent: number | null;
@@ -181,11 +176,7 @@ export interface DefiTvlProtocol {
   change7dPercent: number | null;
   change30d: number | null;
   change30dPercent: number | null;
-  /**
-   * USD its users paid in fees over the last 24 hours, 7 and 30 days, its
-   * versions together, read with its TVL; null where the source has no
-   * figure. Absent from servers before them.
-   */
+  /** USD its users paid in fees over the last 24 hours, 7 and 30 days, its versions together, read with its TVL. */
   fees24h?: number | null;
   fees7d?: number | null;
   fees30d?: number | null;
@@ -239,9 +230,8 @@ export interface BitcoinNetworkDailyValue {
 }
 
 /**
- * `GET /cloud/crypto/bitcoin/network`: the bitcoin network's daily hash rate,
- * the difficulty at each retarget, the next retarget's estimate and hashprice,
- * derived from the block rewards, the BTC price and the difficulty.
+ * `GET /cloud/crypto/bitcoin/network`: the bitcoin network's daily hash rate, the difficulty at each
+ * retarget, the next retarget's estimate and hashprice, derived from the block rewards, the BTC price and the difficulty.
  */
 export interface BitcoinNetworkPayload {
   version: 1;

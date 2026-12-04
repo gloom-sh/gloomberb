@@ -28,10 +28,7 @@ export const DEFAULT_FLOW_FILTERS: FlowFilters = {
   universe: "active",
 };
 
-/**
- * One source for the in-pane filter chips and the settings dialog. `label` is the
- * dialog wording, `short` the chip wording.
- */
+/** One source for the in-pane filter chips and the settings dialog. */
 export const FLOW_FILTER_OPTIONS = {
   minPremium: [
     { value: "50000", label: "$50K", short: "50K" },

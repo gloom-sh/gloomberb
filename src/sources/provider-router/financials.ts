@@ -53,11 +53,7 @@ function isFundFinancials(financials: Pick<TickerFinancials, "quote" | "quoteMet
   return ["etf", "exchangetradedfund", "mutualfund", "fund"].includes(researchInstrumentType(financials) ?? "");
 }
 
-/**
- * What a fund's profile keeps: its description, and where a quoted one is
- * from with the fund's own page beside it. A provider's website for a fund is
- * its manager's, not the fund's.
- */
+/** What a fund's profile keeps: its description, and where a quoted one is from with the fund's own page beside it. */
 function fundProfile(profile: CompanyProfile): CompanyProfile {
   const source = profile.descriptionSource;
   return {
@@ -136,11 +132,7 @@ const ACTIVE_PROVIDER_QUOTE_MAX_AGE_MS = 10 * 60_000;
 // the server cache on top of that before calling the provider stuck.
 const ACTIVE_DELAYED_PROVIDER_QUOTE_MAX_AGE_MS = 30 * 60_000;
 
-/**
- * PRE and POST are live sessions only where the exchange trades outside
- * regular hours. Some sources report POST for Tokyo or Sydney for hours after the
- * close, and that closing quote is exactly what a world board should show.
- */
+/** PRE and POST are live sessions only where the exchange trades outside regular hours. */
 function isQuoteInActiveSession(quote: Quote, now: number): boolean {
   const exchange = quote.listingExchangeName || quote.exchangeName;
   if (isExtendedHoursExchange(quote)) return activeUsMarketSession(now, exchange) != null;
@@ -150,36 +142,7 @@ function isQuoteInActiveSession(quote: Quote, now: number): boolean {
 // An opening auction can print before the continuous open (Hong Kong's at 09:20).
 const OPENING_AUCTION_MS = 15 * 60_000;
 
-/**
- * Whether Gloom Cloud vouches that a quote is current, however long ago its
- * last trade was. The service judges more than that trade's age: it knows
- * when it asked for the quote and how often the listing trades, so a thinly
- * traded listing's hour-old trade can be the current price while its venue
- * trades. Its verdict stands in for the age bound when:
- * - the service answered on this request, or a cache entry still inside its
- *   TTL holds that answer (`recentAnswer`); a copy past the TTL is not vouched for;
- * - the answer says `stale: false`. One without the flag vouches for nothing,
- *   and one flagged stale never gets this far;
- * - it reports a US extended-hours session and the trade is no older than
- *   the regular session that session extends: after the close, today's
- *   regular session or its after-hours; before the open, the previous
- *   regular session or anything since. Whether the quote carries the
- *   session's price is the freshness rule's call, made before this one. The
- *   service bounds an extended-hours print's age itself, real-time or
- *   delayed: past half an hour it asks the source again and keeps the print
- *   only when the source shows nothing has traded since. GS after hours on
- *   16 Nov 2026 went more than ten minutes between trades, and its real-time
- *   quote was dropped as stuck, so the put screen had no price for it; or
- * - the quote is delayed, it reports the regular session, the venue's
- *   session is in progress as the delayed feed shows it, and the trade
- *   belongs to that session; a currency pair's session is the service's to
- *   judge. The service bounds a delayed quote's feed age in the regular
- *   session but not a real-time one's, so there real-time quotes keep the
- *   age bound.
- * The answer says nothing about how often a listing trades, so a liquid
- * listing the service wrongly vouches for is accepted too. The service's own
- * bound for liquid listings, about twenty minutes, is tighter than this one.
- */
+/** Whether Gloom Cloud vouches that a quote is current, however long ago its last trade was. */
 function isVouchedCurrentByService(quote: Quote, exchange: string | undefined, now: number): boolean {
   if (quote.providerId !== "gloomberb-cloud" || quote.stale !== false) return false;
   if (quote.dataSource !== "live" && quote.dataSource !== "delayed") return false;
@@ -235,11 +198,7 @@ export function providerQuoteMatchesTarget(quote: Quote | null | undefined, symb
   return true;
 }
 
-/**
- * `recentAnswer`: the source answered with this quote on this request, or a
- * cache entry still inside its TTL holds it. Only then can the source's own
- * verdict on a delayed quote stand in for the age bound.
- */
+/** `recentAnswer`: the source answered with this quote on this request, or a cache entry still inside its TTL holds it. */
 export function isProviderQuoteUsableForCurrentSession(
   quote: Quote | null | undefined,
   exchange?: string,
@@ -270,12 +229,8 @@ function hasQuotedPrice(quote: Quote): boolean {
 }
 
 /**
- * A source's answer for the target that is priced and dated but not current
- * for its session, flagged stale: the last price there is, for when no source
- * has a current one. It keeps its own observation time, which dates it
- * wherever it is shown, and the flag keeps it out of anything that needs a
- * current price. Null for an answer that names another listing, carries no
- * price or no valid time.
+ * A source's answer for the target that is priced and dated but not current for its session, flagged
+ * stale: the last price there is, for when no source has a current one.
  */
 export function lastKnownProviderQuote(quote: Quote | null | undefined, exchange?: string, symbol?: string): Quote | null {
   if (!providerQuoteMatchesTarget(quote, symbol, exchange)) return null;
@@ -513,9 +468,7 @@ function mergeFundamentals(primary: Fundamentals | undefined, fallback: Fundamen
     setOrDelete(merged, "dividendRate", dividend.dividendRate);
   }
   const forward = primary?.forwardPE != null || readsConsensus(primary) ? primary : fallback;
-  // Forward EPS reprices the forward multiple, so it pairs with that multiple's
-  // observation; a withdrawn one never comes back from an older fallback, and
-  // a consensus that is a loss or none never takes an older multiple.
+  // Forward EPS reprices the forward multiple, so it pairs with that multiple's observation.
   if (merged && forward) {
     if (readsConsensus(forward)) for (const key of FORWARD_FIELDS) setOrDelete(merged, key, forward[key]);
     else setOrDelete(merged, "forwardEps", forward.forwardEps);
@@ -583,9 +536,7 @@ export function mergeFinancials(primary: TickerFinancials | null, fallback: Tick
     mergeQuoteMetadata(metadata(primary), metadata(fallback)),
   );
   const resolvedIdentity = { quote: resolvedQuote, quoteMetadata };
-  // A fund's distribution yield or description must not be borrowed from an
-  // old company response for a colliding symbol. Only classified fund sources
-  // can contribute those fields when the resolved security is a fund.
+  // A fund's distribution yield or description must not be borrowed from an old company response for a colliding symbol.
   const primaryResearch = isFundFinancials(resolvedIdentity) && !isFundFinancials(primary) ? undefined : primary;
   const fallbackResearch = isFundFinancials(resolvedIdentity) && !isFundFinancials(fallback) ? undefined : fallback;
 

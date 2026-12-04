@@ -16,9 +16,8 @@ import type { JsonValue } from "./protocol";
 import { resolveRemoteToolBinding } from "./manifest";
 
 /**
- * Where a figure in an answer came from, as the person can open it: the
- * function, what it was run on and the options it was run with. Opening it is
- * `fn` and `shot` with the same words, in a pane.
+ * Where a figure in an answer came from, as the person can open it: the function, what it was run on
+ * and the options it was run with.
  */
 export interface ASKGSourceCommand {
   /** The function's code as typed: `HP`. */
@@ -387,10 +386,8 @@ export const SOURCE_LINK_SCHEME = "gloom-source:";
 const WRITTEN_SOURCE_LINK_RE = /(?<![!\\])\[((?:\\.|[^[\]\\])*)\]\(gloom-source:([^)\s]*)\)/g;
 
 /**
- * The answer with each source link it wrote itself turned back into the
- * citation of the source it opens (`[ 9 ](gloom-source:2)` is `[2]`), or into
- * its label when it opens none. Only `linkCitations` writes these links, from
- * the citations, so what a square shows is always the source it opens.
+ * The answer with each source link it wrote itself turned back into the citation of the source it
+ * opens (`[ 9 ](gloom-source:2)` is `[2]`), or into its label when it opens none.
  */
 function withoutWrittenSourceLinks(answer: string): string {
   if (!answer.includes(SOURCE_LINK_SCHEME)) return answer;

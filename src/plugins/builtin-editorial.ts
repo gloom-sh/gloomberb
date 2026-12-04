@@ -12,17 +12,13 @@ export interface BuiltinEditorial {
   tagline?: string;
   /** The codes a row or card shows, at most three; the first three otherwise. */
   highlights?: readonly string[];
-  /**
-   * Codes whose capture the directory shows, at most three, best first. Each
-   * names a reviewed image at gloom.sh/screenshots/fn/<CODE>.png.
-   */
+  /** Codes whose capture the directory shows, at most three, best first. */
   screenshots?: readonly string[];
 }
 
 /**
- * Anything missing here is reported by `generate-plugin-manifest.ts` rather
- * than silently defaulted, so a new built-in cannot slip into the directory
- * uncategorised.
+ * Anything missing here is reported by `generate-plugin-manifest.ts` rather than silently defaulted,
+ * so a new built-in cannot slip into the directory uncategorised.
  */
 export const BUILTIN_EDITORIAL: Readonly<Record<string, BuiltinEditorial>> = {
   "gloomberb-cloud": {

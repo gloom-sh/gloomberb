@@ -95,9 +95,7 @@ function storeFinancialsSnapshot(
   if (normalized.quote) {
     const quoteKey = buildQuoteKey(instrument);
     const currentQuoteEntry = stores.quoteStore.get(quoteKey);
-    // A tick streamed while the snapshot was in flight is newer than its quote. And a snapshot read
-    // from the cache carries the quote saved with it: no newer than a saved copy the quote's own
-    // failed refresh answered with, it is that copy, and the quote keeps saying so.
+    // A tick streamed while the snapshot was in flight is newer than its quote.
     if (!heldQuoteSupersedes(currentQuoteEntry, normalized.quote) && !repeatsHeldSavedCopy(currentQuoteEntry, normalized.quote)) {
       stores.quoteStore.set(
         quoteKey,
@@ -120,11 +118,7 @@ function repeatsHeldSavedCopy(current: QueryEntry<Quote>, incoming: Quote): bool
   return !!held && savedCopyAt(held) != null && savedCopyAt(incoming) == null && !(incoming.lastUpdated > held.lastUpdated);
 }
 
-/**
- * Fresh data, or a failure too recent to ask about again unless forced. A
- * failure from before `failuresBefore` (the moment the data service answered
- * again after an outage) does not count: the outage, not the symbol, failed it.
- */
+/** Fresh data, or a failure too recent to ask about again unless forced. */
 function canReuseSnapshotEntry(entry: QueryEntry<TickerFinancials>, failuresBefore = 0): boolean {
   return hasFreshEntryData(entry, SNAPSHOT_CACHE_TTL_MS)
     || hasRecentFailedAttempt(entry, SNAPSHOT_FAILURE_RETRY_MS, Date.now(), failuresBefore);

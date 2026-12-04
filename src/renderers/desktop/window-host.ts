@@ -1,11 +1,6 @@
 import type { DesktopDisplay, Rect } from "./geometry";
 
-/**
- * Everything the desktop app asks of its shell about windows and screens.
- * The window state, its persistence and folding windows onto the screens
- * that remain (window-controller.ts, window-layouts.ts) only go through
- * this, so moving to another shell means writing one of these for it.
- */
+/** Everything the desktop app asks of its shell about windows and screens. */
 
 export interface WindowSize {
   width: number;
@@ -41,11 +36,7 @@ export type NativeWindowEvent =
   | { type: "visibility"; id: string; visible: boolean };
 
 export interface DesktopWindowHost {
-  /**
-   * Whether the shell lets a window choose where it opens and move itself.
-   * A Wayland compositor places windows on its own, so a saved position
-   * cannot be restored there; sizes and maximized still are.
-   */
+  /** Whether the shell lets a window choose where it opens and move itself. */
   readonly canPlaceWindows: boolean;
   /** Whether a window can go full screen from here. */
   readonly canFullscreen: boolean;
@@ -53,11 +44,7 @@ export interface DesktopWindowHost {
   openWindow(spec: OpenWindowSpec): void;
   closeWindow(id: string): void;
   hasWindow(id: string): boolean;
-  /**
-   * Where a window is and how it is shown. While its `close` event is being
-   * delivered, a window closed from outside still answers, with what was
-   * last known of it, so where it was last moved can be saved.
-   */
+  /** Where a window is and how it is shown. */
   getWindowState(id: string): NativeWindowState | null;
   setFrame(id: string, frame: Rect): void;
   setMaximized(id: string, maximized: boolean): void;

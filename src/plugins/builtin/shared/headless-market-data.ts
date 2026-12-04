@@ -19,9 +19,8 @@ export function loadHeadlessContractPriceUnit(ctx: Pick<HeadlessPaneContext, "ap
 }
 
 /**
- * The venue and company an issuer lookup names for a listing abroad: the
- * venue from the key or the saved listing, the company from the listing's own
- * quote. A US listing or a symbol with no venue names neither.
+ * The venue and company an issuer lookup names for a listing abroad: the venue from the key or the
+ * saved listing, the company from the listing's own quote.
  */
 export async function resolveIssuerListing(
   key: string,
@@ -38,10 +37,8 @@ export async function resolveIssuerListing(
 }
 
 /**
- * `resolveIssuerListing` for a caller that decides on the company's name: a
- * quote that could not be read rejects, where the lenient one names the venue
- * alone, as it does for a quote that names no company. A listing abroad with
- * no name here is one whose quote answered without it.
+ * `resolveIssuerListing` for a caller that decides on the company's name: a quote that could not be
+ * read rejects, where the lenient one names the venue alone, as it does for a quote that names no company.
  */
 export async function readIssuerListing(
   key: string,

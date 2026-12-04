@@ -2,15 +2,8 @@ import type { AppConfig, PluginSeedFailure } from "../types/config";
 import { logFailure } from "../utils/log-failure";
 
 /**
- * The plugins this launch is installing because they moved out of Gloom into
- * their own repositories (extracted-plugins.ts), as the app sees them.
- *
- * The installs run after the first frame, in the process that can run git and
- * bun: the terminal's own, or the desktop's Bun process, which passes each
- * change to its main window. The app brings every plugin into the session as
- * it lands, then records the outcome in its config and says what could not be
- * installed. Until then the panes they add stay in the layout, hidden like
- * any pane whose plugin is not there, and appear in place once it is.
+ * The plugins this launch is installing because they moved out of Gloom into their own repositories
+ * (extracted-plugins.ts), as the app sees them.
  */
 
 export interface PluginSeedNotice {
@@ -45,11 +38,7 @@ export function samePluginSeedFailure(a: PluginSeedFailure | undefined, b: Plugi
 let progress: PluginSeedProgress | null = null;
 const listeners = new Set<() => void>();
 
-/**
- * Adopts a snapshot unless an equal or newer one is already here. A listener
- * that throws (the desktop's send to a window that is closing) is logged and
- * the others still hear: the install it reports has happened either way.
- */
+/** Adopts a snapshot unless an equal or newer one is already here. */
 export function publishPluginSeedProgress(next: PluginSeedProgress): void {
   if (progress && next.seq <= progress.seq) return;
   progress = next;

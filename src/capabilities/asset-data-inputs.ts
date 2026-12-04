@@ -23,10 +23,8 @@ const LISTING = [required("ticker", "string"), optional("exchange", "string"), o
 const RANGE_WORDS = TIME_RANGES.join("|");
 
 /**
- * Each built-in asset-data operation's summary and input, as `gloom api get`
- * lists them and `api invoke` checks a payload against: a missing or
- * mistyped field is named with the fields the operation takes, never a
- * TypeError from inside the source.
+ * Each built-in asset-data operation's summary and input, as `gloom api get` lists them and `api
+ * invoke` checks a payload against: a missing or mistyped field is named with the fields the operation takes, never a TypeError from inside the source.
  */
 const ASSET_DATA_OPERATION_SPECS: Readonly<Record<string, AssetDataOperationSpec>> = {
   canProvide: { summary: "Whether the source answers for a listing", fields: LISTING },
@@ -147,11 +145,7 @@ function describeValue(value: unknown): string {
   return typeof value === "object" ? "an object" : String(value);
 }
 
-/**
- * The schema of one operation's input: the payload must be an object with
- * every required field, each field of its type. A date field is read into a
- * Date. Fields it does not name pass through untouched.
- */
+/** The schema of one operation's input: the payload must be an object with every required field, each field of its type. */
 function inputSchema(operationId: string, fields: readonly InputField[]): CapabilitySchema<Record<string, unknown>> {
   const shape = inputShape(fields);
   const refuse = (problem: string): never => {

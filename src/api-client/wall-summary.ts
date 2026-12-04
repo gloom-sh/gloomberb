@@ -28,16 +28,10 @@ function parseWallSummary(value: unknown): WallSummary | null {
   return { kind: "counts", items };
 }
 
-// A public summary needs no session credential. A separate transport still
-// follows the installed desktop/web bridge and keeps this optional feature
-// out of clients, such as public share pages, that never render Pro walls.
+// A public summary needs no session credential.
 const publicTransport = new CloudApiRequestTransport();
 
-/**
- * Public aggregate facts only: null where the service has no summary for the
- * symbol. A request that fails or times out rejects, for a caller that must
- * tell a summary it could not read from one that is not there.
- */
+/** Public aggregate facts only: null where the service has no summary for the symbol. */
 export async function readWallSummary(wall: string, symbol: string, exchange?: string): Promise<WallSummary | null> {
   const query = new URLSearchParams({ wall, symbol });
   if (exchange) query.set("exchange", canonicalExchange(exchange));

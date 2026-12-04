@@ -78,12 +78,8 @@ export function useFlowFeed() {
 }
 
 /**
- * The only status a scanner pane can change between: the cloud entitlement this
- * feed arrived on, stream health while it is entitled, or the auth/entitlement
- * refusal. The delay comes from the payload, since the server moves a session
- * between the realtime and delayed instances without a remount. `closed` is the
- * exchange calendar's word that the US market is shut, said before the feed
- * answers and whatever it says.
+ * The only status a scanner pane can change between: the cloud entitlement this feed arrived on,
+ * stream health while it is entitled, or the auth/entitlement refusal.
  */
 export function useScannerStatusFooter(
   registrationId: string,

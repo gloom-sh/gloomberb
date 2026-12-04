@@ -1,14 +1,11 @@
-// Generated from Gloom Cloud's exchange-notation table, the one table of how
-// venues are written. Do not edit: change the table and regenerate this copy.
-// A parity test fails when it is edited by hand.
+// Generated from Gloom Cloud's exchange-notation table, the one table of how venues are written.
 
 export interface ExchangeNotation {
   /** Every spelling read as a venue, by the venue's code. */
   aliases: Readonly<Record<string, string>>
   /**
-   * Other spellings of venues `aliases` does not name, by the venue's code,
-   * read only where a listing is typed (INTP:IDX is INTP:JAKARTA): never in a
-   * saved ticker or as a listing suffix.
+   * Other spellings of venues `aliases` does not name, by the venue's code, read only where a listing is
+   * typed (INTP:IDX is INTP:JAKARTA): never in a saved ticker or as a listing suffix.
    */
   typedAliases: Readonly<Record<string, string>>
   /** What a listing key writes for a venue when it is not the code (its MIC). */

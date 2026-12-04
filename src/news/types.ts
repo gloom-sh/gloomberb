@@ -24,9 +24,8 @@ export interface NewsStoryItem {
 }
 
 /**
- * A Form 4 a story about insiders trading reports: one filing's lines of the
- * side the story reports, by an insider it names, dated in the period it names,
- * summed as filed.
+ * A Form 4 a story about insiders trading reports: one filing's lines of the side the story reports,
+ * by an insider it names, dated in the period it names, summed as filed.
  */
 export interface NewsInsiderFiling {
   accession: string;
@@ -50,9 +49,8 @@ export interface NewsInsiderFiling {
 }
 
 /**
- * A story's times as the service reports them, ISO instants: its first and
- * latest publication across the reports it gathers, and when the service first
- * and last saw it. A field the service did not send is absent.
+ * A story's times as the service reports them, ISO instants: its first and latest publication across
+ * the reports it gathers, and when the service first and last saw it.
  */
 export interface NewsStoryTimes {
   firstPublishedAt?: string;
@@ -111,9 +109,8 @@ export interface NewsQuery {
   ticker?: string;
   exchange?: string;
   /**
-   * The listing's name, which a coin pair's feed searches stories for when none
-   * are filed under the pair ("Hyperliquid USD" for HYPE32196-USD). Not part of
-   * the query's key: it is the same listing's name.
+   * The listing's name, which a coin pair's feed searches stories for when none are filed under the pair
+   * ("Hyperliquid USD" for HYPE32196-USD).
    */
   listingName?: string;
   tickerTier?: "primary" | "related" | "any";
@@ -135,11 +132,7 @@ export interface NewsQuery {
 
 type NewsQueryPhase = "idle" | "loading" | "ready" | "refreshing" | "error";
 
-/**
- * Which news a source answered with: the live wire, or the one held back for
- * an account without real-time news. Read from the answer itself, never from
- * the plan the app remembers.
- */
+/** Which news a source answered with: the live wire, or the one held back for an account without real-time news. */
 export type NewsAccess = "realtime" | "delayed";
 
 export interface NewsPage {

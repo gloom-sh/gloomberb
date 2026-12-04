@@ -47,9 +47,8 @@ function timestamp(milliseconds: number | undefined): string | null {
 const OPTION_PRICE_DIGITS = stablePriceFractionDigits({ assetCategory: "OPT" });
 
 /**
- * A premium at the contract's fixed decimals whatever the quote, so a bid on a
- * whole dime prints 1.20 rather than 1.2 and streamed prices hold their width.
- * A cell too narrow drops grouping first, then decimals.
+ * A premium at the contract's fixed decimals whatever the quote, so a bid on a whole dime prints 1.20
+ * rather than 1.2 and streamed prices hold their width.
  */
 export function formatOptionPrice(value: number, maxWidth?: number): string {
   return formatMarketPrice(value, { assetCategory: "OPT", fixedFractionDigits: OPTION_PRICE_DIGITS, maxWidth });
@@ -58,9 +57,8 @@ export function formatOptionPrice(value: number, maxWidth?: number): string {
 const price = (value: number) => Number.isFinite(value) && value > 0 ? formatOptionPrice(value) : MISSING_VALUE;
 
 /**
- * The spread is the one quote fact the chain table cannot show: its columns
- * carry bid and ask separately, never the width between them. Callers format
- * it at their own density, so the arithmetic lives here only once.
+ * The spread is the one quote fact the chain table cannot show: its columns carry bid and ask
+ * separately, never the width between them.
  */
 export type OptionSpread =
   | { kind: "two-sided"; spread: number; percentOfMid: number }
@@ -75,10 +73,7 @@ export function optionSpread({ bid, ask }: Pick<OptionMarketReference, "bid" | "
   return { kind: bid > 0 || ask > 0 ? "one-sided" : "unavailable" };
 }
 
-/**
- * Providers send 0 for a side with no quote. A zero ask is never a real offer;
- * a zero bid is one (nobody pays for a far wing) unless the ask is missing too.
- */
+/** Providers send 0 for a side with no quote. */
 export function optionQuoteSide(contract: Pick<OptionContract, "bid" | "ask">, side: "bid" | "ask"): number | null {
   const valid = (value: number) => Number.isFinite(value) && value > 0;
   if (side === "ask") return valid(contract.ask) ? contract.ask : null;

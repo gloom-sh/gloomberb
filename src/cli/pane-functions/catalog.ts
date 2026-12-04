@@ -45,9 +45,8 @@ import { tickerQuestion, type TickerQuestion } from "./ticker-question";
 import { quotedSearchCommand } from "../commands/news-search";
 
 /**
- * The `news` search for words no function matches (`catalog hurricane`):
- * one word quoted so `news` searches the stories rather than a ticker, several
- * as typed in one pair of quotes.
+ * The `news` search for words no function matches (`catalog hurricane`): one word quoted so `news`
+ * searches the stories rather than a ticker, several as typed in one pair of quotes.
  */
 function catalogNewsCommand(query: string): string {
   const words = query.trim().replace(/\s+/g, " ").replace(/["']/g, "");
@@ -107,9 +106,7 @@ function templateNameToken(template: PaneTemplateDef): string {
 
 /**
  * What a user types for a function, as the catalog lists it and every error names it: a template's
- * shortcut or, with none, its name (`story`, not its id `news-story-pane`) unless that name opens
- * another function first, a pane opened by a built-in command (LAY) by that command's mnemonic,
- * else the pane's id.
+ * shortcut or, with none, its name (`story`, not its id `news-story-pane`) unless that name opens another function first, a pane opened by a built-in command (LAY) by that command's mnemonic, else the pane's id.
  */
 export function paneFunctionCode(template: PaneTemplateDef | undefined, pane: PaneDef, registry: PaneFunctionCatalog): string {
   if (template) {
@@ -122,17 +119,14 @@ export function paneFunctionCode(template: PaneTemplateDef | undefined, pane: Pa
 }
 
 /**
- * Panes that a template with no code opens in the app and the command line has
- * nothing to show for: the app's own debug log, and a team's page and its
- * unread chat, which a capture does not read. `catalog` leaves them out; `fn`
- * and `shot` still open them by name and say why they are empty.
+ * Panes that a template with no code opens in the app and the command line has nothing to show for:
+ * the app's own debug log, and a team's page and its unread chat, which a capture does not read.
  */
 const APP_ONLY_PANE_IDS = new Set(["debug", "team", "unread-inbox"]);
 
 /**
- * Whether `catalog` lists a template with no code: not when its pane is one
- * the command line has nothing to show for, nor when another template lists
- * the pane under a code (New Portfolio Pane creates a list PF shows).
+ * Whether `catalog` lists a template with no code: not when its pane is one the command line has
+ * nothing to show for, nor when another template lists the pane under a code (New Portfolio Pane creates a list PF shows).
  */
 function listsUncodedTemplate(template: PaneTemplateDef, codedPaneIds: ReadonlySet<string>): boolean {
   return !APP_ONLY_PANE_IDS.has(template.paneId) && !codedPaneIds.has(template.paneId);

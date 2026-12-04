@@ -25,11 +25,7 @@ export interface RealizedVolEvidenceStatus {
   /** The windows the history is too short for: their series have no values, and the capture is whole without them. */
   shortWindows?: number[];
   currentIv: { value: number; date: string; label: string; source: string | null; expiration: number } | null;
-  /**
-   * An FX pair or currency future: it has no option chain, so no ATM IV is
-   * missing from a whole capture. The currency fund's IV30 that stands in is
-   * the IV point drawn, when there is one (`proxyIv`, in percent).
-   */
+  /** An FX pair or currency future: it has no option chain, so no ATM IV is missing from a whole capture. */
   fxPair?: boolean;
   proxyIv?: { fund: string; value: number; date: string } | null;
   /** The proxy's IV30 is over 5 sessions behind the pair's last bar: no current IV, so the capture is not whole. */

@@ -20,11 +20,7 @@ const FLAG_STYLE = {
   height: "calc(var(--cell-w, 8px) * 1.5)",
 } as const;
 
-/**
- * A small flag, 2.25 grid cells wide, for the desktop and the web. Decoration
- * only: it is hidden from assistive technology, so the label beside it stays
- * the name. The terminal draws nothing.
- */
+/** A small flag, 2.25 grid cells wide, for the desktop and the web. */
 export function CountryFlag({ region, reserve = false }: CountryFlagProps) {
   const desktop = useUiCapabilities().nativePaneChrome === true;
   return desktop ? flagArt(region, reserve, FLAG_STYLE) : null;

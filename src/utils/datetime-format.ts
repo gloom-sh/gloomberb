@@ -11,10 +11,7 @@ export function parseDisplayDate(value: DisplayDateValue): Date | null {
   return Number.isNaN(date.getTime()) ? null : date;
 }
 
-/**
- * Whole minutes, hours or days in an age, the one ladder every relative-time
- * label reads from. Null under a minute, which includes a time in the future.
- */
+/** Whole minutes, hours or days in an age, the one ladder every relative-time label reads from. */
 function elapsedUnits(ageMs: number): { count: number; unit: "m" | "h" | "d" } | null {
   if (!(ageMs >= 60_000)) return null;
   const minutes = Math.floor(ageMs / 60_000);

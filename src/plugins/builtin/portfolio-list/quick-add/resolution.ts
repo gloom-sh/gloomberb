@@ -30,10 +30,8 @@ import {
 
 const QUICK_ADD_MAX_QUERY_LENGTH = 32;
 /**
- * The listing syntax `quote` and `watchlist add` take: a slash writes a pair
- * as crypto exchanges and FX desks do (BTC/GBP, EUR/USD), `=X` and `=F` a
- * pair's and a future's listing (EURUSD=X, CL=F), `^` an index (^GSPC), a
- * colon the venue (SAN:EPA), and `&` is in some symbols (M&M.NS).
+ * The listing syntax `quote` and `watchlist add` take: a slash writes a pair as crypto exchanges and
+ * FX desks do (BTC/GBP, EUR/USD), `=X` and `=F` a pair's and a future's listing (EURUSD=X, CL=F), `^` an index (^GSPC), a colon the venue (SAN:EPA), and `&` is in some symbols (M&M.NS).
  */
 const QUICK_ADD_SYMBOL_RE = /^[A-Z0-9^][A-Z0-9.\-/=^:&\s]*$/i;
 const QUICK_ADD_NAME_RE = /^\p{L}[\p{L}\p{M}\p{N}\s.&'’·・-]*$/u;
@@ -86,9 +84,8 @@ export function normalizeQuickAddQuery(value: string): string {
 }
 
 /**
- * Whether what was typed may be several symbols: a pasted list's separators,
- * or words with spaces between them, which `watchlist add` reads as a
- * company's name or as the symbols it holds.
+ * Whether what was typed may be several symbols: a pasted list's separators, or words with spaces
+ * between them, which `watchlist add` reads as a company's name or as the symbols it holds.
  */
 export function mayBeQuickAddList(value: string): boolean {
   const folded = foldTypedText(value);
@@ -180,10 +177,7 @@ export function exchangeLabelFromValidation(
   return validation.ticker?.metadata.exchange || "";
 }
 
-/**
- * The symbol key can already store another listing. Only this listing's own
- * record, and its cached quote, belong to this add.
- */
+/** The symbol key can already store another listing. */
 function tickerForResolved(
   resolved: ResolvedTickerSearch,
   tickers: Map<string, TickerRecord>,
@@ -285,13 +279,8 @@ export async function resolveQuickAddValidation({
 }
 
 /**
- * A pasted list read as `watchlist add` reads it and each symbol decided as it
- * would add it (`addSymbolList`, a dry run): its lines and cells, any length,
- * a sheet's noise named as no symbol rather than refusing the list, and a
- * symbol whose company moved or whose line stopped trading left for a choice.
- * What was typed as one entry comes back as that `entry`, to check as a
- * symbol typed alone. `dataProvider` is the row's own (`listAddLookups`), so
- * the add that Enter makes reads the answers this check got.
+ * A pasted list read as `watchlist add` reads it and each symbol decided as it would add it
+ * (`addSymbolList`, a dry run): its lines and cells, any length, a sheet's noise named as no symbol rather than refusing the list, and a symbol whose company moved or whose line stopped trading left for a choice.
  */
 export async function checkQuickAddList({
   value,

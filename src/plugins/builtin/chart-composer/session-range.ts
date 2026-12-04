@@ -20,10 +20,8 @@ function usStockLine(symbol: string, exchange: string): boolean {
 }
 
 /**
- * The bars that start in a US regular session: from the venue's published
- * open to its close, 13:00 New York on an early close (the day after
- * Thanksgiving, Christmas Eve). A day the calendar does not publish is taken
- * as 09:30 to 16:00.
+ * The bars that start in a US regular session: from the venue's published open to its close, 13:00 New
+ * York on an early close (the day after Thanksgiving, Christmas Eve).
  */
 function regularSessionBars<T extends Pick<PricePoint, "date">>(points: readonly T[], exchange: string): T[] {
   return points.filter(({ date }) => {
@@ -81,11 +79,8 @@ interface SessionRangeWindow {
 }
 
 /**
- * What a US line's intraday bars count and how many of the regular session's
- * spans had no bar: `Bars are of every US venue's prints that set a
- * price; odd lots and special-condition prints count only in volume. 3 of 276
- * minutes had none, so no bar.` Each session is counted from the 09:30 open to
- * its close, or to its newest bar while it trades. Null for another venue.
+ * What a US line's intraday bars count and how many of the regular session's spans had no bar: `Bars
+ * are of every US venue's prints that set a price; odd lots and special-condition prints count only in volume. 3 of 276 minutes had none, so no bar.` Each session is counted from the 09:30 open to its close, or to its newest bar while it trades.
  */
 export function usBarCoverageNotice(
   windows: ReadonlyArray<SessionRangeWindow & { resolution?: string | null }>,

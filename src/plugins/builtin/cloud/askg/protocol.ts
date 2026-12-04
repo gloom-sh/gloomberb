@@ -19,37 +19,21 @@ export const MAX_TOOL_RESULT_BYTES = 262_144;
 /** Source form for valid tool names advertised to ASKG. */
 export const TOOL_NAME_PATTERN = "^[a-z0-9][a-z0-9_.]{0,47}$";
 
-/**
- * The server tool that runs a script of tool calls in one step. The platform
- * owns the name: a client that advertises a tool called this is refused.
- */
+/** The server tool that runs a script of tool calls in one step. */
 export const SCRIPT_TOOL_NAME = "run_script";
 
-/**
- * Optional protocol features. A client offers them at session start, the
- * server answers with the ones it will use, and the client repeats the
- * accepted set on every turn of that session. A missing key, or a server that
- * sends nothing, means the feature is off; unknown keys are ignored.
- */
+/** Optional protocol features. */
 export interface ASKGCapabilities {
   /** 1: the turn may answer by running scripts of tool calls. */
   scripts?: 1;
-  /**
-   * 1: answers can be rated. Only the session start carries it; a turn never
-   * repeats it, and a reopened conversation says it on its own response.
-   */
+  /** 1: answers can be rated. */
   feedback?: 1;
   /**
-   * 1: every read gets a source number (`ref` on its `tool-call` and
-   * `tool-executed` frames and in the stored transcript), and the answer cites
-   * it after each figure as `[n]`. Numbers run on across a conversation.
+   * 1: every read gets a source number (`ref` on its `tool-call` and `tool-executed` frames and in the
+   * stored transcript), and the answer cites it after each figure as `[n]`.
    */
   sources?: 1;
-  /**
-   * 1: a finished answer is followed by a `follow-ups` frame with one to three
-   * questions to ask next. The model writes them after its answer; the server
-   * takes them out of the answer's text, so no client ever reads them there.
-   */
+  /** 1: a finished answer is followed by a `follow-ups` frame with one to three questions to ask next. */
   followUps?: 1;
   /**
    * 1: completed server tool calls also emit structured `artifact` frames
@@ -73,11 +57,7 @@ export interface ASKGFeedbackRequest {
   rating: ASKGFeedbackRating;
   /** Only with a thumbs down. */
   reason?: ASKGFeedbackReason | null;
-  /**
-   * The person agreed to send this answer. The request carries the consent,
-   * not the text: the platform copies the question, the answer and the names
-   * of the tools that ran from its own transcript, and nothing else.
-   */
+  /** The person agreed to send this answer. */
   share?: boolean;
 }
 
@@ -105,12 +85,7 @@ export type WriteTier = RemoteWriteTier;
 type ASKGClientKind = "tui" | "desktop" | "web";
 
 /** Origin of an advertised client tool. */
-/**
- * Origin of a tool. This client only ever advertises "headless" and
- * "remote-op"; "server" describes the tools the platform runs itself and
- * reports back in `serverTools`, so a session response can describe its whole
- * tool surface.
- */
+/** Origin of a tool. */
 export type ToolManifestSource = "headless" | "remote-op" | "server";
 
 /** The subset this client is allowed to advertise at session start. */
@@ -147,11 +122,7 @@ interface ToolManifest {
   columns?: ToolManifestColumn[];
   inputSchema?: ToolInputSchema;
   confirm: "never" | "always";
-  /**
-   * How long the server may wait for the call. A tool that asks first
-   * declares the minute a person needs to answer; the server gives it that
-   * window (a server from before it, 10 s), and says which in each frame.
-   */
+  /** How long the server may wait for the call. */
   timeoutMs: number;
 }
 
@@ -162,9 +133,8 @@ export interface ASKGClientDescriptor {
 }
 
 /**
- * The user's portfolios, watchlists and broker accounts by id and display
- * name, so Gloom passes real ids to tools instead of guessing them. Never
- * positions, quantities or balances. Each list is optional and bounded.
+ * The user's portfolios, watchlists and broker accounts by id and display name, so Gloom passes real
+ * ids to tools instead of guessing them.
  */
 export interface ASKGUserData {
   portfolios?: Array<{ id: string; name: string; kind: "manual" | "broker" }>;
@@ -235,11 +205,7 @@ export interface ASKGTurnRequest {
   conversationId?: string;
   input: string;
   context?: ASKGSessionContext;
-  /**
-   * Only read for a turn that named no conversation. The platform stores the
-   * transcript, so once there is one it is the context, and two clients on one
-   * conversation cannot disagree about what was said.
-   */
+  /** Only read for a turn that named no conversation. */
   history?: Array<{ role: "user" | "assistant"; text: string }>;
   /** The features the session accepted, repeated because each turn decides alone. */
   capabilities?: ASKGCapabilities;
@@ -302,11 +268,7 @@ export type ToolResultStatus =
   | "partial"
   | "cancelled";
 
-/**
- * Reports a completed server tool or an accepted client execution. It also
- * reports a delegated call the turn gave up on (`timeout`, or `cancelled` when
- * its script ended), which closes a confirmation prompt still open for it.
- */
+/** Reports a completed server tool or an accepted client execution. */
 interface ASKGToolExecutedEvent extends ASKGEventBase {
   type: "tool-executed";
   turnId: string;
@@ -315,11 +277,7 @@ interface ASKGToolExecutedEvent extends ASKGEventBase {
   source: ToolManifestSource;
   status: ToolResultStatus;
   summary: ToolExecutionSummary;
-  /**
-   * What a tool the platform ran was asked, so its row can name the subject.
-   * Absent on an older server, on a tool this client ran, and on a call whose
-   * arguments were empty or too large to send.
-   */
+  /** What a tool the platform ran was asked, so its row can name the subject. */
   args?: Record<string, JsonValue>;
   /** The number the answer cites this read by, as on its `tool-call` frame. */
   ref?: number;

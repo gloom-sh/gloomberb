@@ -13,9 +13,8 @@ import type { CompositeAxisDomain, CompositeChartScene, CompositePanelScene } fr
 import { isOhlcSeriesStyle } from "../../../time-series/spec";
 
 /**
- * The crosshair, and a marker where it crosses each line: hollow where the
- * line has no observation at the cursor's time and carries its last one.
- * Columns are read off their own bars.
+ * The crosshair, and a marker where it crosses each line: hollow where the line has no observation at
+ * the cursor's time and carries its last one.
  */
 export function resolvePanelCrosshair(
   panel: CompositePanelScene,
@@ -109,10 +108,7 @@ export function cursorAxisLabel(
 
 export const MINIMUM_AXIS_LABEL_WIDTH = 3;
 
-/**
- * Reserve cursor precision even when the tick values are round numbers. This
- * keeps the plot stable while the pointer moves between integer tick values.
- */
+/** Reserve cursor precision even when the tick values are round numbers. */
 export function compositeAxisLabelWidth(
   domain: CompositeAxisDomain | undefined,
   format: CompositeAxisValueFormatter | undefined,

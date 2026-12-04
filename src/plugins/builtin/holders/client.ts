@@ -12,11 +12,7 @@ export async function loadHolderData(
   return provider.getHolders(symbol, exchange, context);
 }
 
-/**
- * Today's shares outstanding in ordinary shares, the count a 13D/13G percent
- * of class divides; on a depositary receipt the ordinary shares behind it,
- * or null when they are not given.
- */
+/** Today's shares outstanding in ordinary shares, the count a 13D/13G percent of class divides. */
 export function classSharesToday(financials: Pick<TickerFinancials, "quote" | "fundamentals"> | null | undefined): number | null {
   const fundamentals = financials?.fundamentals;
   if (!fundamentals) return null;

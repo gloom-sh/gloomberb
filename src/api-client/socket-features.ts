@@ -1,20 +1,13 @@
 import { ListenerSet } from "./socket-listeners";
 
-/**
- * Protocol features this client can read. A server lists the ones it offers
- * in "ready"; the client opts into the shared ones, so an older server never
- * sees a request it does not understand.
- */
+/** Protocol features this client can read. */
 const MARKET_BATCH_FEATURE = "market.batch";
 /** Chat frames carry `attachments`; without it the server writes images into the text. */
 export const CHAT_ATTACHMENTS_FEATURE = "chat.attachments";
 /** The app can run terminal tools relayed from a remote assistant; it still announces itself first. */
 export const TERMINAL_RELAY_FEATURE = "terminal.relay";
 const CLIENT_SOCKET_FEATURES = [MARKET_BATCH_FEATURE, CHAT_ATTACHMENTS_FEATURE, TERMINAL_RELAY_FEATURE] as const;
-/**
- * The server streams perpetual listings (`BTC:HYPERLIQUID`) from their venues. Until a server offers it, they are
- * kept off market.subscribe: an older one would read `BTC` on HYPERLIQUID as a stock symbol.
- */
+/** The server streams perpetual listings (`BTC:HYPERLIQUID`) from their venues. */
 const MARKET_PERPS_FEATURE = "market.perps";
 
 export type SocketFeatureHooks = {

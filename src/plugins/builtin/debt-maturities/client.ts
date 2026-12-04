@@ -117,11 +117,7 @@ function validMetric(
   );
 }
 
-/**
- * A 10-Q newer than the schedule, in its currency, whose amounts are facts of
- * that filing on its own balance-sheet date. Servers before it was added send
- * no field, which reads as no newer 10-Q.
- */
+/** A 10-Q newer than the schedule, in its currency, whose amounts are facts of that filing on its own balance-sheet date. */
 function validQuarter(
   quarter: DebtQuarter,
   latest: NonNullable<DebtMaturitiesPayload["latest"]>,
@@ -154,12 +150,7 @@ function validQuarter(
   );
 }
 
-/**
- * Reject mixed filing/currency cohorts and preserve absent principal as null.
- * The latest 10-Q is optional and additive: one that does not hold up, or
- * comes with no annual schedule, is dropped and the schedule stands. The
- * payload keeps the field only when it carries a 10-Q.
- */
+/** Reject mixed filing/currency cohorts and preserve absent principal as null. */
 function validateDebtMaturities(
   data: DebtMaturitiesPayload,
   symbol: string,

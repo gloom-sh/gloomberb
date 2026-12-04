@@ -1,8 +1,4 @@
-/**
- * Notes are what a tool row prints under its name and what Gloom reads next to
- * the result. Both want one short line: the platform refuses a result whose
- * note is too long, and a row is no place for a log.
- */
+/** Notes are what a tool row prints under its name and what Gloom reads next to the result. */
 const MAX_TOOL_NOTE_LENGTH = 400;
 
 /** Subjects named per warning group before the rest are counted. */
@@ -16,9 +12,8 @@ function oneLine(text: string): string {
 }
 
 /**
- * Drops a response body pasted into an error message ("Request failed:
- * {"type":"validation",...}"), keeping the words before it. A row says what
- * went wrong; the raw payload helps nobody reading it.
+ * Drops a response body pasted into an error message ("Request failed: {"type":"validation",...}"),
+ * keeping the words before it.
  */
 function withoutRawJson(text: string): string {
   const line = oneLine(text);

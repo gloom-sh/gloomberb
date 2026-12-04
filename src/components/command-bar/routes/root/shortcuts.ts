@@ -50,10 +50,8 @@ export function isBareCapitalCode(query: string): boolean {
 }
 
 /**
- * The query a command runs as: one typed ticker first (`MC FP Equity DES`) in
- * the code's own order (`DES MC:EPA`), so it lists, searches and opens on
- * Enter as the code typed first does, as a pane's code typed after its ticker
- * does (`MC FP Equity GP`). Any other query as typed.
+ * The query a command runs as: one typed ticker first (`MC FP Equity DES`) in the code's own order
+ * (`DES MC:EPA`), so it lists, searches and opens on Enter as the code typed first does, as a pane's code typed after its ticker does (`MC FP Equity GP`).
  */
 export function commandShortcutQuery(query: string, intent: ShortcutIntent): string {
   return intent.kind !== "none" && intent.source === "command" && intent.tickerFirst && intent.argText

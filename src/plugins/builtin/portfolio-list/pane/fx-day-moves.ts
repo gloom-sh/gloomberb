@@ -10,11 +10,8 @@ const FX_DAY_MOVE_REFRESH_MS = 5 * 60_000;
 const NO_MOVES: ReadonlyMap<string, number> = new Map();
 
 /**
- * Each currency's move on the day against the book's, as a factor (1.001 for
- * +0.1%), read as `fx` reads a pair's from its previous daily close, so the
- * pane's Day's move holds a foreign holding's currency move as `portfolio
- * show` does (`calculatePortfolioSummaryTotals`). A currency whose pair has no
- * close to read against is left out, and moves with its price alone.
+ * Each currency's move on the day against the book's, as a factor (1.001 for +0.1%), read as `fx`
+ * reads a pair's from its previous daily close, so the pane's Day's move holds a foreign holding's currency move as `portfolio show` does (`calculatePortfolioSummaryTotals`).
  */
 export function useFxDayMoves(currencies: readonly string[], totalsCurrency: string): ReadonlyMap<string, number> {
   const dataProvider = useAssetData();

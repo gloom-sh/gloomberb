@@ -6,10 +6,8 @@ export interface PaneRequestChannel<T> {
 }
 
 /**
- * Hands a one-shot request to a pane that may not be mounted yet: a command
- * opens the pane and asks it to show a tab, a record, or a question. The value
- * lives only in memory, so unlike pane params it is never saved with the
- * layout and replayed on the next launch.
+ * Hands a one-shot request to a pane that may not be mounted yet: a command opens the pane and asks it
+ * to show a tab, a record, or a question.
  */
 export function createPaneRequestChannel<T>(): PaneRequestChannel<T> {
   const listeners = new Set<(value: T) => void>();

@@ -30,11 +30,7 @@ function sendUpdateProgress(rpc: DesktopRpc, progress: UpdateProgress): void {
   }
 }
 
-/**
- * Every window but the main one closes, and the workspace and services go,
- * before the data they read is replaced. Extra windows open again with the
- * next session where their tabs are still there.
- */
+/** Every window but the main one closes, and the workspace and services go, before the data they read is replaced. */
 function closeDesktopSession(backend: DesktopBackend): void {
   backend.closeAllWindows();
   backend.workspace = null;

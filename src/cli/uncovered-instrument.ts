@@ -6,10 +6,8 @@ import { parsePublicTickerKey } from "../utils/exchanges";
 const VIX_FUNCTION_INDICES: ReadonlySet<string> = new Set(VOLATILITY_INDICES.map((index) => index.symbol));
 
 /**
- * The command that reads what an instrument outside a function's coverage does
- * have, for the CLI to offer: the VIX function for a volatility index it
- * reads, a fund's fundamentals (yield, facts, profile), and the research
- * report of anything else (the quote, ranges and history of an index or pair).
+ * The command that reads what an instrument outside a function's coverage does have, for the CLI to
+ * offer: the VIX function for a volatility index it reads, a fund's fundamentals (yield, facts, profile), and the research report of anything else (the quote, ranges and history of an index or pair).
  */
 export function uncoveredInstrumentCommand(instrument: InstrumentOfKind): string {
   const symbol = instrument.symbol;

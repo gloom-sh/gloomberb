@@ -12,13 +12,7 @@ import { Popover } from "./popover";
 export type MenuItem = HostMenuItem;
 export type MenuProps = HostMenuProps;
 
-/**
- * The one list of choices used by every menu in the app: filter menus, select
- * fields, multi-selects, the pane menu. Single-select marks the current item
- * with a check; multi-select gives every item a checkbox; plain menus show an
- * optional hint (a shortcut) on the right. Keyboard: arrows or j/k move, Enter
- * or Space chooses, Esc closes (through the popover).
- */
+/** The one list of choices used by every menu in the app: filter menus, select fields, multi-selects, the pane menu. */
 export function Menu(props: MenuProps) {
   const HostMenu = useUiHost().Menu as ComponentType<MenuProps> | undefined;
   // A menu that lists a prompt's answers (a pane's Approve) carries the prompt's scope.

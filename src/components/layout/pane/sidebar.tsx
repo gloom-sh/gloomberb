@@ -29,9 +29,8 @@ export interface PaneSidebarRenderState {
   backgroundColor: string;
   listWidth: number;
   /**
-   * The fill of the row the sidebar shows as chosen, the one its `PaneSidebarRow`s
-   * draw: lit while the sidebar has the keys, the inactive selection otherwise.
-   * A row a sidebar draws itself (a section heading under the cursor) takes it too.
+   * The fill of the row the sidebar shows as chosen, the one its `PaneSidebarRow`s draw: lit while the
+   * sidebar has the keys, the inactive selection otherwise.
    */
   activeBackgroundColor: string;
 }
@@ -53,9 +52,8 @@ export interface PaneSidebarResize {
   min: number;
   max: number;
   /**
-   * Fires as the drag goes with the clamped width: on every frame in the
-   * terminal, a few times a second on the desktop, where the divider and the
-   * sidebar's box follow the pointer on their own in between.
+   * Fires as the drag goes with the clamped width: on every frame in the terminal, a few times a second
+   * on the desktop, where the divider and the sidebar's box follow the pointer on their own in between.
    */
   onResize: (width: number) => void;
   /** Fires once the pointer is released, for callers that persist the width. */
@@ -91,9 +89,8 @@ export function PaneSidebar({
   const sidebarRef = useRef<BoxRenderable>(null);
   const dragOriginRef = useRef<{ pointerX: number; width: number } | null>(null);
   /**
-   * Desktop drag: the sidebar's box follows the pointer by restyling itself
-   * (`setLiveFrame`), and its content catches up through `onResize` a few
-   * times a second, at the width last caught up to.
+   * Desktop drag: the sidebar's box follows the pointer by restyling itself (`setLiveFrame`), and its
+   * content catches up through `onResize` a few times a second, at the width last caught up to.
    */
   const liveDragRef = useRef<{ width: number; caughtUp: number; catchUp: CatchUp; end: () => void } | null>(null);
   const resizeRef = useRef(resize);
@@ -186,10 +183,6 @@ export function PaneSidebar({
   }, [resize, resolveDragWidth, stopLiveDrag]);
 
   // The keyboard moves the divider too: `<` and `>` while the pane is focused.
-  // They are bound and listed in the pane menu, not drawn in the footer: the
-  // width of a list is not one of the pane's actions, and the divider shows
-  // where it is (on the desktop its tooltip names the keys). Each press is a
-  // finished resize, so it persists.
   const resizeRegistrationId = `pane-sidebar-resize:${useId()}`;
   const canNarrow = !!resize && width > resize.min;
   const canWiden = !!resize && width < resize.max;

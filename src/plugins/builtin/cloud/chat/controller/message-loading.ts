@@ -34,12 +34,7 @@ export class ChatControllerMessageLoading {
     return this.runMessagesRefresh(normalizeChannelId(channelId), { showLoading: true });
   }
 
-  /**
-   * Reads a channel's latest messages, once at a time per channel. A
-   * `background` read of a channel no view has open waits its turn behind the
-   * other channels' (BackgroundReads); any other read goes out at once, and
-   * sends one still waiting for the channel with it.
-   */
+  /** Reads a channel's latest messages, once at a time per channel. */
   runMessagesRefresh(channelId: string, options: { showLoading: boolean; background?: boolean }): Promise<void> {
     const channel = this.options.ensureChannelState(channelId);
     const background = options.background === true && channel.openViewCount === 0;

@@ -92,10 +92,8 @@ const STATEMENT_SPLITS_WAIT_MS = 3_000;
 const STATEMENT_SPLITS_KEPT = 200;
 
 /**
- * How long a short-lived process (the CLI) waits in all, per request that
- * prints what its moves are from, for the daily closes that date them. The
- * long-lived app never waits: it answers with what was read and dates the
- * copies after.
+ * How long a short-lived process (the CLI) waits in all, per request that prints what its moves are
+ * from, for the daily closes that date them.
  */
 const CHANGE_BASIS_WAIT_MS = 2_500;
 
@@ -123,13 +121,7 @@ export class AssetDataRouter implements DataProvider {
   private realtimeCloudAccess: RealtimeCloudAccess = createSignedInRealtimeCloudAccess();
   /** A short-lived process exits before a background refresh can land, so it must await stale entries. */
   private revalidateInBackground = true;
-  /**
-   * Every quote this router answers names the day its previous close is from,
-   * where the venue's calendar cannot. The closes come from the providers
-   * alone, the chart's month of them shared: a broker is never asked once
-   * per listing. A read that lands dates the latest copy for its listing's
-   * stream subscribers.
-   */
+  /** Every quote this router answers names the day its previous close is from, where the venue's calendar cannot. */
   private readonly previousCloseDates = new PreviousCloseDates(
     (listing) => this.historyRoutes.getPriceHistory(listing.symbol, listing.exchange, "1M", listingHistoryContext(listing.context), { askBrokers: false }),
     { onDated: (listing, quote) => { for (const listener of this.datedQuoteListeners.get(datedCloseListingKey(listing)) ?? []) listener(quote); } },

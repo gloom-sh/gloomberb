@@ -26,18 +26,16 @@ export interface GitHubReleaseListing {
 }
 
 /**
- * A nightly build or another prerelease: GitHub's prerelease flag, or a tag
- * with a prerelease part (`v0.17.5-nightly.20261015.42.gabc1234`). Changelogs
- * leave these out; only the nightly update channel installs them.
+ * A nightly build or another prerelease: GitHub's prerelease flag, or a tag with a prerelease part
+ * (`v0.17.5-nightly.20261015.42.gabc1234`).
  */
 export function isPrereleaseRelease(release: Pick<GitHubReleaseListing, "tag_name" | "prerelease">): boolean {
   return release.prerelease === true || isPrereleaseVersion(release.tag_name);
 }
 
 /**
- * The highest version among published releases that `usable` accepts
- * (drafts and tags that are not versions never count), by semver rather than
- * by date: a stable release that passed a nightly's version wins over it.
+ * The highest version among published releases that `usable` accepts (drafts and tags that are not
+ * versions never count), by semver rather than by date: a stable release that passed a nightly's version wins over it.
  */
 export function newestRelease<T extends GitHubReleaseListing>(
   releases: readonly T[],
@@ -150,9 +148,8 @@ export async function fetchChangelogReleases(
 const CHANGELOG_SUMMARIES_API_URL = `https://api.github.com/repos/${GLOOMBERB_REPO}/contents/CHANGELOG.md`;
 
 /**
- * CHANGELOG.md read from GitHub itself, as written, or null when the
- * repository has none: the Changelog's second source, after Gloom Cloud
- * (src/api-client/release-summaries.ts).
+ * CHANGELOG.md read from GitHub itself, as written, or null when the repository has none: the
+ * Changelog's second source, after Gloom Cloud (src/api-client/release-summaries.ts).
  */
 export async function fetchChangelogSummaries(signal?: AbortSignal): Promise<string | null> {
   const response = await fetch(CHANGELOG_SUMMARIES_API_URL, {

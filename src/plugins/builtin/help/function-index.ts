@@ -1,10 +1,4 @@
-/**
- * Which function `HELP` followed by a mnemonic, and F1, mean. Every mnemonic
- * the command bar runs (core commands, plugin commands, pane templates)
- * resolves to one function, keyed by its primary mnemonic, with its help card
- * when the app ships one. A plugin function without a card still gets one
- * from what it registered.
- */
+/** Which function `HELP` followed by a mnemonic, and F1, mean. */
 import { commands as builtInCommands, getCommandPrefixes, type Command } from "../../../components/command-bar/commands/registry";
 import { FUNCTION_HELP, type FunctionHelp } from "../../../cli/pane-functions/function-help";
 import { usageFunctionForPane } from "../../../telemetry/usage-counts";
@@ -59,12 +53,7 @@ function withHelp(fn: Omit<HelpFunction, "help">): HelpFunction {
   return { ...fn, help: FUNCTION_HELP[fn.code] ?? null };
 }
 
-/**
- * Registers mnemonics in the order the command bar prefers them: core
- * commands, then plugin commands, then templates. A mnemonic already taken
- * keeps its first owner, so T, the DES alias, is DES and not the Ticker
- * Research template.
- */
+/** Registers mnemonics in the order the command bar prefers them: core commands, then plugin commands, then templates. */
 function buildHelpFunctionIndex(sources: HelpFunctionSources): HelpFunctionIndex {
   const functions: HelpFunction[] = [];
   for (const command of sources.commands ?? builtInCommands) {
@@ -164,11 +153,7 @@ function searchScore(fn: HelpFunction, terms: string[], query: string): number {
   return score;
 }
 
-/**
- * What `HELP <arg>` asks for. The argument is a mnemonic or an alias
- * (`HELP OMON`, `HELP ct`), a mnemonic followed by its own argument
- * (`HELP OMON NVDA`), or words to look a function up by (`HELP options`).
- */
+/** What `HELP <arg>` asks for. */
 export function parseHelpArgument(arg: string, index: HelpFunctionIndex): HelpRequest {
   const query = arg.trim();
   if (!query) return { kind: "pane" };
@@ -188,11 +173,8 @@ export function parseHelpArgument(arg: string, index: HelpFunctionIndex): HelpRe
 }
 
 /**
- * The function a pane instance stands for: the one its pane names for it
- * (a workspace's active tab, `helpFunction`), else, for a pane several
- * functions open (charts, TAS and QR), the mnemonic its title starts with
- * ("GP AAPL", "QR MSFT"); otherwise the pane's first function, as usage
- * counts see it.
+ * The function a pane instance stands for: the one its pane names for it (a workspace's active tab,
+ * `helpFunction`), else, for a pane several functions open (charts, TAS and QR), the mnemonic its title starts with ("GP AAPL", "QR MSFT"); otherwise the pane's first function, as usage counts see it.
  */
 export function helpFunctionForPane(
   index: HelpFunctionIndex,

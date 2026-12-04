@@ -32,11 +32,7 @@ export function isShotRequestRefused(error: unknown): boolean {
   return error instanceof ApiRequestError && error.status === 403 && error.code === SHOT_REQUEST_REFUSED;
 }
 
-/**
- * A write refused with 412 because the server holds a newer revision than the
- * one the write was based on. `current` is what the server holds now, or null
- * when it could not be read back.
- */
+/** A write refused with 412 because the server holds a newer revision than the one the write was based on. */
 export class RevisionConflictError<T = unknown> extends Error {
   constructor(
     message: string,
@@ -74,12 +70,8 @@ export function isRetryableApiError(error: unknown): boolean {
 }
 
 /**
- * A 200 reply saying its data is unavailable this time (a board's `unavailable`
- * status, a market answer's `retryable_error`): the server's own source did
- * not answer. Like a 5xx it may pass, so a saved copy answers it with its note.
- * A permanent reason (a route not served yet, an unsupported symbol or series,
- * sign-in or entitlement) comes as its status, or as a plain error, and stays
- * the error.
+ * A 200 reply saying its data is unavailable this time (a board's `unavailable` status, a market
+ * answer's `retryable_error`): the server's own source did not answer.
  */
 export function sourceDidNotAnswer(message: string): ApiRequestError {
   return new ApiRequestError(message, undefined, undefined, "retryable_error");
@@ -88,11 +80,7 @@ export function sourceDidNotAnswer(message: string): ApiRequestError {
 // Registered, so a mark set by another copy of this module is still read.
 const ASKED_TWICE = Symbol.for("gloomberb.listingReadAskedTwice");
 
-/**
- * Marks a listing read's failure, or its failed answer, as the second of two
- * asks (`CloudDataApi.readListing`). Only such a failure is said to be the data
- * service not answering; any other 5xx keeps the server's own words.
- */
+/** Marks a listing read's failure, or its failed answer, as the second of two asks (`CloudDataApi.readListing`). */
 export function markAskedTwice<T>(value: T): T {
   if (value && typeof value === "object" && Object.isExtensible(value) && !wasAskedTwice(value)) {
     Object.defineProperty(value, ASKED_TWICE, { value: true });
@@ -174,8 +162,7 @@ const NO_MESSAGE = "The server returned an error without a message.";
 
 /**
  * A request the API's schema refused comes back as the values it was sent
- * (`{"type":"validation","on":"query","found":{...}}`), which is no message to
- * show; it is said in words instead.
+ * (`{"type":"validation","on":"query","found":{...}}`), which is no message to show; it is said in words instead.
  */
 function validationErrorText(parsed: Record<string, unknown>): string | null {
   if (parsed.type !== "validation") return null;
@@ -204,10 +191,7 @@ export function parseApiErrorCode(body: string): string | undefined {
   }
 }
 
-/**
- * A proxy in front of the API (Cloudflare) can replace an error body with its
- * own HTML page; its title ("api.gloom.sh | 502: Bad gateway") is the message.
- */
+/** A proxy in front of the API (Cloudflare) can replace an error body with its own HTML page. */
 function htmlErrorTitle(body: string): string | null {
   if (!/^\s*<(?:!doctype\s+html|html)[\s>]/i.test(body)) return null;
   const title = /<title[^>]*>([^<]*)<\/title>/i.exec(body)?.[1]?.replace(/\s+/g, " ").trim();

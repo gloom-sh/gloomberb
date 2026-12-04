@@ -1,13 +1,6 @@
 /**
- * "Add to Calendar…": the account's private calendar link, offered where
- * people read their own names' earnings (the earnings board on their lists,
- * the portfolio pane's menu) instead of only under ACM > Calendar. The same
- * link and the same flow as that tab (`useCalendarLink`): the first copy
- * creates it, and a copied link shows to select by hand. Replacing it stays in
- * ACM.
- *
- * The link is shown in this dialog only, after a copy, and is gone when it
- * closes: it never enters a pane, its state, a share or a log.
+ * "Add to Calendar…": the account's private calendar link, offered where people read their own names'
+ * earnings (the earnings board on their lists, the portfolio pane's menu) instead of only under ACM > Calendar.
  */
 import { useCallback, useEffect, useSyncExternalStore } from "react";
 import { requestAuthDialog } from "../../../../account/auth-dialog";
@@ -140,11 +133,7 @@ function openCalendarLinkDialog(dialog: DialogApi): void {
     .catch(logFailure(LOG, "The calendar link dialog failed"));
 }
 
-/**
- * What "Add to Calendar…" does: the calendar link dialog for a signed-in
- * account. Signed out, the account dialog first (the link is kept with an
- * account, on every plan), then the link once the person is in.
- */
+/** What "Add to Calendar…" does: the calendar link dialog for a signed-in account. */
 export function useAddToCalendar(): () => void {
   const dialog = useOptionalDialog();
   const { openCommandBar } = usePluginAppActions();

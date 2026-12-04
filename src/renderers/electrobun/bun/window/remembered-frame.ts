@@ -3,11 +3,7 @@ import { dirname, join } from "path";
 import { getGloomberbDirs } from "../../../../data/config/home";
 import type { WindowFrame } from "./frame";
 
-/**
- * Where builds before the window setup (desktop/screen-setup.ts) kept the
- * main window's last frame. Read once, for the first launch after the
- * update, when the setup has nothing for the main window yet.
- */
+/** Where builds before the window setup (desktop/screen-setup.ts) kept the main window's last frame. */
 const FILE_NAME = "desktop-window.json";
 
 export interface RememberedDesktopWindow {

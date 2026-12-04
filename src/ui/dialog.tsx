@@ -21,26 +21,15 @@ export interface DialogStyle {
   [key: string]: unknown;
 }
 
-/**
- * What `alert` and `prompt` open. `content` is the dialog body, or a function
- * of the dialog's context for a body that closes or answers it. `size` and
- * `style` size the terminal box; the desktop sizes a dialog to its content.
- */
+/** What `alert` and `prompt` open. */
 export interface DialogOptions<C = AlertContext> {
   content?: ReactNode | ((context: C) => ReactNode);
-  /**
-   * Any string still compiles, so an options object built ahead (where "large"
-   * widens to string) keeps working; the terminal treats an unknown size as medium.
-   */
+  /** Any string still compiles, so an options object built ahead (where "large" widens to string) keeps working. */
   size?: DialogSize | (string & {});
   style?: DialogStyle;
   /** Terminal: Esc closes the dialog unless this is false. The desktop always closes on Esc. */
   closeOnEscape?: boolean;
-  /**
-   * A click on the backdrop closes the dialog. Off by default. A function is
-   * asked at the click, for a dialog that closes so only while nothing in it
-   * would be lost.
-   */
+  /** A click on the backdrop closes the dialog. */
   closeOnClickOutside?: boolean | (() => boolean);
   /** Hosts ignore options they do not know. */
   [key: string]: unknown;

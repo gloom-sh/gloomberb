@@ -7,14 +7,7 @@ import { classifyInstrumentType } from "../tickers/instrument-kind";
 import { US_CENTS } from "../utils/currency-units";
 import { parsePublicTickerKey } from "../utils/exchanges";
 
-/**
- * A futures position is held in contracts. One contract is worth its price
- * times the contract's multiplier, which comes from the exchange's terms the
- * way `quote` states them (Size, Point Value), and is stored on the lot as an
- * option's is (`TickerPosition.multiplier`), so every reader values it alike.
- * A lot whose contract size is unknown is not valued at all: a price per
- * ounce times a count of contracts is no value.
- */
+/** A futures position is held in contracts. */
 
 /** What one contract counts: the price times `multiplier` is one contract's value, in the quote's currency. */
 export interface FuturesContractSize {
@@ -22,9 +15,8 @@ export interface FuturesContractSize {
   /** One contract as the exchange words it, shortened for a row: "100 oz", "5,000 bushels", "$50 x index". */
   size: string;
   /**
-   * What the price, and so a lot's average cost, counts when it is not the
-   * quote's dollars: US cents (USX) for a grain or a soft, whose 5,000-bushel
-   * multiplier makes a value in cents. Absent where the price is in dollars.
+   * What the price, and so a lot's average cost, counts when it is not the quote's dollars: US cents
+   * (USX) for a grain or a soft, whose 5,000-bushel multiplier makes a value in cents.
    */
   currency?: typeof US_CENTS;
 }
@@ -58,9 +50,8 @@ export function isFuturesTicker(ticker: { metadata: Pick<TickerRecord["metadata"
 }
 
 /**
- * One contract's multiplier and size from the exchange's terms: GC's $100
- * point value is 100 oz a contract, ZC's $50 a cent is 5,000 bushels. Null
- * without terms, so the size is never guessed.
+ * One contract's multiplier and size from the exchange's terms: GC's $100 point value is 100 oz a
+ * contract, ZC's $50 a cent is 5,000 bushels.
  */
 export function futuresContractSize(spec: Pick<FuturesContractSpec, "unit" | "size" | "pointValue"> | null | undefined): FuturesContractSize | null {
   if (!spec || !(typeof spec.pointValue === "number" && Number.isFinite(spec.pointValue) && spec.pointValue > 0)) return null;

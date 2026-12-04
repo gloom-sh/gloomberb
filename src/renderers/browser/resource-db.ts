@@ -10,13 +10,8 @@ import { logFailure } from "../../utils/log-failure";
 import { proResourceAccounts, type ProResourceAccess } from "../../data/pro-resource-access";
 
 /**
- * The web app's saved copies, in the browser's IndexedDB: every cached
- * resource the page writes (its plugins' caches and its market data), so a
- * reload opens its panes on them as the terminal opens on its cache database.
- * `records` keeps each record as saved; `meta` keeps its last read and size,
- * small enough to read whole when choosing what a launch starts from and
- * what goes. Writes stay within the warm-start budget by dropping the least
- * recently read records.
+ * The web app's saved copies, in the browser's IndexedDB: every cached resource the page writes (its
+ * plugins' caches and its market data), so a reload opens its panes on them as the terminal opens on its cache database.
  */
 const DB_NAME = "gloomberb-cache";
 const DB_VERSION = 2;
@@ -173,12 +168,7 @@ async function writeBatch(db: IDBDatabase, batch: ResourceSyncBatch, access: Pro
   await done(transaction);
 }
 
-/**
- * Opens the saved copies a launch starts from, and the sink the page writes
- * through. Without IndexedDB (a private window that refuses it, a test), or
- * when it does not answer within `OPEN_TIMEOUT_MS`, the page starts from
- * nothing and keeps what it fetches for the session only.
- */
+/** Opens the saved copies a launch starts from, and the sink the page writes through. */
 export async function openBrowserResources(factory: IDBFactory | undefined = globalThis.indexedDB): Promise<BrowserResources | undefined> {
   if (!factory) return undefined;
   let db: IDBDatabase | undefined;

@@ -1,8 +1,4 @@
-/**
- * The launch frame's format and the inline script that draws it, for the
- * page builds and the desktop Bun process; the DOM side that records it is
- * boot-frame.ts.
- */
+/** The launch frame's format and the inline script that draws it, for the page builds and the desktop Bun process. */
 
 export interface BootFrame {
   /** The build that drew it; markup only matches the stylesheet it was drawn with. */
@@ -45,15 +41,8 @@ export function isBootFrame(value: unknown): value is BootFrame {
 }
 
 /**
- * Strips a frame's markup, in `container` and the container itself, of
- * everything that could load, run, navigate, take focus or be found as the
- * app's own: elements that load or run, event handlers, links and sources,
- * form targets, styles that fetch, ids and names. The recorder runs it on the
- * copy it stores, and the page again on the copy it reads back, which is only
- * as trustworthy as the file or storage it was kept in.
- *
- * The page's inline script carries this function's source, so it is plain
- * JavaScript that reads nothing outside itself.
+ * Strips a frame's markup, in `container` and the container itself, of everything that could load,
+ * run, navigate, take focus or be found as the app's own: elements that load or run, event handlers, links and sources, form targets, styles that fetch, ids and names.
  */
 export function scrubBootFrame(container: ParentNode): void {
   const droppedElements = [

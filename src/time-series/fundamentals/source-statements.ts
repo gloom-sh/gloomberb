@@ -18,11 +18,8 @@ import { mergeStatementsByPeriod } from "./statement-merge";
 import { hasValuationInputs } from "./valuation-multiples";
 
 /**
- * A split restates EPS onto the new share count, and SEC history dates the
- * restated figure by the filing that evidenced the split. The earnings were
- * known at the original filing; price history is split-adjusted the same way,
- * so a multiple of the restated figure steps when it was first filed. The
- * EPS series itself keeps the restatement's date: its value is the restated one.
+ * A split restates EPS onto the new share count, and SEC history dates the restated figure by the
+ * filing that evidenced the split.
  */
 export function knownWhenFiled(row: FinancialStatement): FinancialStatement {
   const filed = row.epsBasis?.status === "split-adjusted" ? row.epsBasis.originalFiled : undefined;
@@ -38,13 +35,8 @@ export function valuationStatements(financials: Pick<TickerFinancials, "annualSt
 }
 
 /**
- * A fiscal fourth quarter's EPS stated without a filing date of its own (a
- * 10-K states the year, the results release the quarter) was public once its
- * year's filing was, so it is dated by that filing. The daily P/E of the
- * quarters after it then sums the same four quarters PEB and the headline EPS
- * (TTM) sum (time-series/filed-trailing-eps), rather than reading the quarter
- * from the year and landing a cent of rounding away from them. The window that
- * ends with the year takes the year's own EPS (fiscalYearEpsAtYearEnd).
+ * A fiscal fourth quarter's EPS stated without a filing date of its own (a 10-K states the year, the
+ * results release the quarter) was public once its year's filing was, so it is dated by that filing.
  */
 function fourthQuarterEpsAtYearFiling(row: FinancialStatement, annual: readonly FinancialStatement[]): FinancialStatement {
   if (!isFiniteNumber(row.eps) || hasStatementGap(row, "eps") || statementFieldAvailability(row, "eps")) return row;
@@ -54,10 +46,8 @@ function fourthQuarterEpsAtYearFiling(row: FinancialStatement, annual: readonly 
 }
 
 /**
- * At a fiscal year end the filed year's diluted EPS is the daily trailing
- * figure, as PEB and the headline EPS (TTM) read it (filed-trailing-eps): four
- * quarters need not add up to their year (3.90 for the year beside four
- * quarters of 1.00), so their sum stands only where the year gives no dated EPS.
+ * At a fiscal year end the filed year's diluted EPS is the daily trailing figure, as PEB and the
+ * headline EPS (TTM) read it (filed-trailing-eps): four quarters need not add up to their year (3.90 for the year beside four quarters of 1.00), so their sum stands only where the year gives no dated EPS.
  */
 function fiscalYearEpsAtYearEnd(statements: readonly InternalStatement[], annual: readonly FinancialStatement[]): InternalStatement[] {
   return statements.map((statement) => {
@@ -110,9 +100,7 @@ export function sourceStatements(
     const annualRows = known.annual;
     known = { ...known, quarterly: known.quarterly.map((row) => fourthQuarterEpsAtYearFiling(row, annualRows)) };
     known = { quarterly: known.quarterly.map(datedValuationStatement), annual: known.annual.map(datedValuationStatement) };
-    // A later comparative quarter may repeat a year-end balance sheet that
-    // the annual filing already published. Only identical, same-currency
-    // snapshots can inherit that earlier evidence; changed values cannot.
+    // A later comparative quarter may repeat a year-end balance sheet that the annual filing already published.
     known.quarterly = known.quarterly.map((statement) => {
       const dated = { ...statement, fieldAvailability: Object.fromEntries(NUMERIC_STATEMENT_FIELDS.flatMap((field) => {
         const availableAt = statementFieldAvailability(statement, field);

@@ -5,19 +5,8 @@ import { daysToExpiryFrom, optionMid, type OptionSide } from "../shared/volatili
 import { optionSpread } from "./market-reference";
 
 /**
- * What holding a contract costs in time value, read the same way by the OMON
- * columns and the LEAPS screen (`gloom options --leaps`):
- *
- *   intrinsic          = max(0, spot - strike) for a call, max(0, strike - spot) for a put
- *   extrinsic          = midpoint - intrinsic, the midpoint of a two-sided quote
- *   extrinsic per year = extrinsic / spot / years to expiry
- *
- * Years are calendar days to the 16:00 New York close on the expiry date, over
- * 365, counted from the instant the Greeks are valued at. Under a day from the
- * close there is no yearly figure: a few cents over a few hours annualises to
- * noise. Extrinsic is negative when the midpoint sits below intrinsic value, as
- * a wide deep in-the-money quote can. Without a two-sided quote or a current
- * spot there is no figure, never a zero.
+ * What holding a contract costs in time value, read the same way by the OMON columns and the LEAPS
+ * screen (`gloom options --leaps`).
  */
 export interface OptionCarry {
   /** Time value per share, in the contract's currency. */
@@ -47,16 +36,8 @@ export function optionCarry(
 }
 
 /**
- * Extrinsic per year net of financing and dividends, a fraction of spot per
- * year (`gloom options --leaps --columns carry-net`):
- *
- *   call: (extrinsic - strike x rate x years + spot x dividend yield x years) / spot / years
- *   put:  (extrinsic + strike x rate x years - spot x dividend yield x years) / spot / years
- *
- * A call bought instead of the stock leaves the strike in cash earning the rate
- * and forgoes the dividends; a put's midpoint already has both in it the other
- * way round (put-call parity), so the signs turn. Simple interest over the same
- * years as `optionCarry`. Null when the carry has no yearly figure.
+ * Extrinsic per year net of financing and dividends, a fraction of spot per year (`gloom options
+ * --leaps --columns carry-net`).
  */
 export function optionCarryNet(
   carry: OptionCarry,
@@ -72,9 +53,8 @@ export function optionCarryNet(
 }
 
 /**
- * Where the underlying has to finish for a contract bought at its midpoint to
- * pay back at expiry: strike plus the midpoint for a call, strike less it for a
- * put. Null without a two-sided quote.
+ * Where the underlying has to finish for a contract bought at its midpoint to pay back at expiry:
+ * strike plus the midpoint for a call, strike less it for a put.
  */
 export function optionBreakeven(contract: Pick<OptionContract, "bid" | "ask" | "strike">, side: OptionSide): number | null {
   const mid = optionMid(contract);
@@ -89,10 +69,8 @@ export function optionSpreadPercent(contract: Pick<OptionContract, "bid" | "ask"
 }
 
 /**
- * What a contract costs against the stock it covers: the midpoint of a
- * two-sided quote over spot, so a protective put's premium reads as a share of
- * the position it protects (a 5.495 put on a 778.57 underlying is 0.706%).
- * Null without a two-sided quote or a current spot, never a zero.
+ * What a contract costs against the stock it covers: the midpoint of a two-sided quote over spot, so a
+ * protective put's premium reads as a share of the position it protects (a 5.495 put on a 778.57 underlying is 0.706%).
  */
 export function optionCostOfSpot(
   contract: Pick<OptionContract, "bid" | "ask">,
@@ -105,11 +83,7 @@ export function optionCostOfSpot(
 /** Below this a cost of spot reads as a bound: the digits would outrun the column. */
 const MIN_COST_OF_SPOT_PERCENT = 0.001;
 
-/**
- * A fraction as a percent to three significant digits: 0.00706 reads 0.706%,
- * 0.0123 reads 1.23%, 0.123 reads 12.3%. Under a thousandth of a percent it
- * reads <0.001%, so a far out-of-the-money quote stays inside the column.
- */
+/** A fraction as a percent to three significant digits: 0.00706 reads 0.706%, 0.0123 reads 1.23%, 0.123 reads 12.3%. */
 export function formatCostOfSpot(value: number | null | undefined): string {
   if (value == null || !Number.isFinite(value) || value < 0) return MISSING_VALUE;
   const percent = value * 100;

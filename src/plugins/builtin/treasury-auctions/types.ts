@@ -1,10 +1,6 @@
 export const TREASURY_AUCTIONS_PANE_ID = "treasury-auctions";
 
-/**
- * Normalized Treasury auction record. Fiscal Data returns every field as a
- * string, including the literal `"null"` for metrics an auction does not
- * report, so numbers are parsed once here.
- */
+/** Normalized Treasury auction record. */
 export interface TreasuryAuction {
   /** cusip | auction_date, or security_type | auction_date | security_term when the feed omits a CUSIP. */
   id: string;

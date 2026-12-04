@@ -2,10 +2,7 @@ import type { FinancialStatement } from "../../../../types/financials";
 
 const finite = (value: unknown): number | undefined => (typeof value === "number" && Number.isFinite(value) ? value : undefined);
 
-/**
- * Operating income after tax at the period's effective rate (tax provision ÷ pretax income, held between 0% and
- * 100%); a pretax loss pays no tax. Undefined when a line is missing. ROIC and the reinvestment rate read it.
- */
+/** Operating income after tax at the period's effective rate (tax provision ÷ pretax income, held between 0% and 100%). */
 export function statementNopat(statement: FinancialStatement): number | undefined {
   const operating = finite(statement.operatingIncome);
   const tax = finite(statement.taxProvision);

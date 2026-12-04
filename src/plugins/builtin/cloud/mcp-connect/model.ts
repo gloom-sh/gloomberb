@@ -1,8 +1,6 @@
 /**
- * What the "Connect an AI assistant" dialog shows for each MCP client: the
- * endpoint this build talks to, and the one command or config snippet the
- * client needs. The commands are the ones gloom.sh/docs/mcp gives; change them
- * there first.
+ * What the "Connect an AI assistant" dialog shows for each MCP client: the endpoint this build talks
+ * to, and the one command or config snippet the client needs.
  */
 import { ApiRequestError } from "../../../../api-client/errors";
 import { DEFAULT_API_URL, getCloudApiBaseUrl } from "../../../../api-client/request";
@@ -30,12 +28,7 @@ export const MCP_CLIENTS: readonly McpClient[] = [
   { id: "other", label: "Other", keyName: "MCP client" },
 ];
 
-/**
- * The MCP endpoint next to the API this build is configured for, so a dev or
- * staging build shows its own server. The web app reaches the API through its
- * own `/api` path, which only forwards to the public API and which an MCP
- * client outside the browser cannot use, so it gets the public endpoint.
- */
+/** The MCP endpoint next to the API this build is configured for, so a dev or staging build shows its own server. */
 function mcpEndpointUrl(apiBaseUrl: string, pageOrigin: string | null): string {
   const base = apiBaseUrl.trim().replace(/\/+$/, "");
   if (pageOrigin && base === `${pageOrigin}/api`) return `${DEFAULT_API_URL}${MCP_ENDPOINT_PATH}`;

@@ -1,12 +1,8 @@
 import { isIP } from "net";
 
 /**
- * Whether an IP address is on the public internet: not this machine, not a
- * private or link-local network, not a carrier-grade NAT (a VPN's own
- * addresses), documentation, multicast or reserved block. A request made for
- * a page that only reads public data (the pane screenshot's HTTP bridge) is
- * refused for anything else, so a URL it is handed cannot reach a service on
- * the user's machine or network.
+ * Whether an IP address is on the public internet: not this machine, not a private or link-local
+ * network, not a carrier-grade NAT (a VPN's own addresses), documentation, multicast or reserved block.
  */
 export function isPublicAddress(address: string): boolean {
   const bare = address.replace(/^\[|\]$/g, "").replace(/%.*$/, "");

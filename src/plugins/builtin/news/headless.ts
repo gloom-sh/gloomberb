@@ -132,10 +132,7 @@ function newsOptions() {
   ];
 }
 
-/**
- * A bare symbol listed on several exchanges is ambiguous to the news service.
- * The pane asks with the saved listing's exchange, so the report does too.
- */
+/** A bare symbol listed on several exchanges is ambiguous to the news service. */
 async function resolveTicker(
   args: HeadlessPaneLoadArgs,
   context: HeadlessPaneContext,

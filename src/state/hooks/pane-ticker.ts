@@ -22,13 +22,7 @@ export interface PaneTickerIdentity {
 
 const NO_IDENTITY: PaneTickerIdentity = { symbol: null, ticker: null, contract: undefined, error: undefined };
 
-/**
- * The pane's symbol and ticker without its financials. `usePaneTicker` also
- * observes the quote, snapshot and chart of the symbol and schedules a snapshot
- * load whenever the ticker changes, so a pane that only needs the symbol (news,
- * filings, insiders, estimates) would re-render on every quote tick of it. Use
- * this in those panes; keep `usePaneTicker` for panes that show the quote.
- */
+/** The pane's symbol and ticker without its financials. */
 export function usePaneTickerIdentity(paneId?: string): PaneTickerIdentity {
   const paneContextId = useOptionalPaneInstanceId();
   const needsFocusedPane = paneId == null && paneContextId == null;

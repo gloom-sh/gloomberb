@@ -52,11 +52,7 @@ const realTimers: Timers = {
   clear: (handle) => clearTimeout(handle as ReturnType<typeof setTimeout>),
 };
 
-/**
- * Runs one scan: asks, waits for the snapshot's next refresh, asks again.
- * A new definition drops the old answer and asks at once; stopping keeps the
- * last answer on screen. Only the newest request may answer.
- */
+/** Runs one scan: asks, waits for the snapshot's next refresh, asks again. */
 class LiveScanPoller {
   private definition: LiveScanWireDefinition | null = null;
   private key = "";
@@ -161,10 +157,7 @@ class LiveScanPoller {
   }
 }
 
-/**
- * The live answer to one scan while `enabled`. Leaving the pane on screen or
- * keeping its alerts on is the caller's call.
- */
+/** The live answer to one scan while `enabled`. */
 export function useLiveScanFeed(
   definition: LiveScanWireDefinition | null,
   key: string,

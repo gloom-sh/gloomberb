@@ -5,10 +5,8 @@ import { logFailure } from "./log-failure";
 import { nonUsSecListingVenue } from "./sec";
 
 /**
- * An HKEX company's statements set against its HKEXnews announcements, which
- * `fundamentals`, FA and the reverse DCF cite as US statements cite their
- * 10-Q: when the latest period's figures were first published, and what came
- * out after them.
+ * An HKEX company's statements set against its HKEXnews announcements, which `fundamentals`, FA and
+ * the reverse DCF cite as US statements cite their 10-Q: when the latest period's figures were first published, and what came out after them.
  */
 
 /** A results announcement or business update on HKEXnews, as a statement report cites it. */
@@ -21,10 +19,8 @@ interface ResultsAnnouncement {
 }
 
 /**
- * The announcement that released the latest period's results, which is when
- * its figures were first published, and what was released after it, whose
- * figures the statements do not have: the newest results announcement, and
- * a business update newer than that.
+ * The announcement that released the latest period's results, which is when its figures were first
+ * published, and what was released after it, whose figures the statements do not have: the newest results announcement, and a business update newer than that.
  */
 export interface ExchangeResults {
   publisher: "HKEXnews";
@@ -53,11 +49,8 @@ function resultsKind(types: readonly string[]): ResultsAnnouncement["kind"] | nu
 }
 
 /**
- * The results announcements behind an HKEX company's latest statement period
- * (`latestPeriod`, YYYY-MM-DD): the first results announcement within 120
- * days after the period ends; and released after that one, the newest
- * results announcement and a business update newer than it. Null without a
- * latest period.
+ * The results announcements behind an HKEX company's latest statement period (`latestPeriod`,
+ * YYYY-MM-DD): the first results announcement within 120 days after the period ends; and released after that one, the newest results announcement and a business update newer than it.
  */
 export function matchExchangeResults(
   latestPeriod: string | null | undefined,

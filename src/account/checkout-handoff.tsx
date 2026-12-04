@@ -1,9 +1,6 @@
 /**
- * What follows "Start free trial": checkout opens in the browser, and this
- * dialog says so, keeps the way back to it and waits for the plan to arrive. The
- * browser button reopens the same checkout instead of starting another, and
- * a terminal that cannot open a browser (over SSH, say) gets the short link
- * and its QR code to finish on any device.
+ * What follows "Start free trial": checkout opens in the browser, and this dialog says so, keeps the
+ * way back to it and waits for the plan to arrive.
  */
 import { useCallback, useEffect, useState } from "react";
 import { apiClient, type PaidCloudPlan } from "../api-client";
@@ -39,9 +36,8 @@ export interface CheckoutHandoffTarget {
 type CheckoutHandoffPlan = "waiting" | "plus" | "pro" | "verify";
 
 /**
- * The plan once the account has one; "verify" when checkout went through but
- * the plan waits for the email to be confirmed, which an unverified account
- * can reach.
+ * The plan once the account has one; "verify" when checkout went through but the plan waits for the
+ * email to be confirmed, which an unverified account can reach.
  */
 function checkoutHandoffPlan(user: PlanAccessUser | null | undefined): CheckoutHandoffPlan {
   const tier = cloudTier(user);
@@ -207,10 +203,8 @@ function CheckoutHandoffDialog({
 }
 
 /**
- * Shows the hand-off while `target` creates the checkout, with the way back
- * to it as soon as it exists, and keeps it up until the plan arrives or the
- * person closes it. Resolves true once the account has a plan, otherwise when
- * it is closed.
+ * Shows the hand-off while `target` creates the checkout, with the way back to it as soon as it
+ * exists, and keeps it up until the plan arrives or the person closes it.
  */
 export async function promptCheckoutHandoff(
   dialog: DialogApi,

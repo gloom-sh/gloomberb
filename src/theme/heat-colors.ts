@@ -36,9 +36,7 @@ function heatmapBaseBackground(): string {
   return blendHex(colors.panel, colors.bg, HEATMAP_BASE_BLEND);
 }
 
-// Diverging: red below zero, green above, and no tint at zero. A yellow
-// midpoint made every moderate positive the same olive, so 0.45 and 0.64
-// could not be told apart.
+// Diverging: red below zero, green above, and no tint at zero.
 function heatmapSemanticColor(value: number): string {
   return value < 0 ? colors.negative : colors.positive;
 }
@@ -99,16 +97,7 @@ export function resolveHeatCellColors(
   };
 }
 
-/**
- * Heat map tiles take their colours from the selected theme. Losses run from
- * a muted middle to the theme's negative colour and gains to its positive, so
- * the strongest tiles are the app's own down and up colours. The middle is
- * the theme's neutral tone, lifted off a dark page or set into a light one
- * just far enough to read as a tile. Colour builds in OKLab, hue ahead of
- * lightness so a small move already leans to its side, and is full at 3%.
- * Each tile takes whichever of the theme's light or dark text reads better
- * on it, or white or black where neither reaches 4.5:1.
- */
+/** Heat map tiles take their colours from the selected theme. */
 const HEATMAP_TILE_FULL_SCALE_PERCENT = 3;
 /** How fast colour builds from flat: below 1 a small move already leans to its side. */
 const HEATMAP_TILE_EASING = 0.8;
@@ -133,9 +122,8 @@ const HEATMAP_END_MIN_FROM_FLAT = 0.12;
 /** ...and the two ends this far from each other. */
 const HEATMAP_ENDS_MIN_APART = 0.15;
 /**
- * Only for a palette whose own up and down colours cannot carry the scale: an
- * end too close to the page keeps its hue at this lightness, and an end with
- * no hue, or two ends too alike, take the usual red and green.
+ * Only for a palette whose own up and down colours cannot carry the scale: an end too close to the
+ * page keeps its hue at this lightness, and an end with no hue, or two ends too alike, take the usual red and green.
  */
 const HEATMAP_FALLBACK = {
   lightness: { dark: 0.7, light: 0.52 },

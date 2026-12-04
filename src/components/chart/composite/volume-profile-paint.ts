@@ -9,9 +9,8 @@ const VALUE_AREA_OPACITY = 0.3;
 const POC_OPACITY = 0.5;
 
 /**
- * Paints the profile against the right edge, before the series so the price
- * stays on top: faint outside the value area, stronger inside it, strongest
- * at the point of control, which also runs a dotted level across the plot.
+ * Paints the profile against the right edge, before the series so the price stays on top: faint
+ * outside the value area, stronger inside it, strongest at the point of control, which also runs a dotted level across the plot.
  */
 export function paintVolumeProfile(
   data: Uint8Array,
@@ -45,9 +44,8 @@ export function paintVolumeProfile(
 }
 
 /**
- * The terminal text plot's profile: one bar per text row from the right
- * edge, written into blank cells only so every price mark stays readable.
- * `▓` marks the point of control, `▒` the value area and `░` the rest.
+ * The terminal text plot's profile: one bar per text row from the right edge, written into blank cells
+ * only so every price mark stays readable.
  */
 export function writeVolumeProfileText(
   rows: string[][],

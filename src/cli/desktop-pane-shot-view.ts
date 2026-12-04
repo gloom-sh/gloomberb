@@ -4,16 +4,8 @@ import { buildViewBundle, electrobunViewPath, readViewStylesheet } from "../rend
 import { withShotTempDir } from "./shot-temp-dir";
 
 /**
- * The page `shot` and rendered `fn` reports draw a pane in: the view bundle,
- * the chunks it loads later (the world map's land, the docs) and the
- * stylesheet, by path under the page's root. What changes per capture, the
- * pane and its data, goes in the page's HTML instead (desktop-pane-shot.ts).
- *
- * A source checkout builds these on first use. The release binary has no
- * sources to build from, so scripts/build.ts builds them once, packs them
- * with `packShotView` and embeds the archive, which its entry hands to
- * `usePrebuiltShotView` before the CLI starts. The desktop app ships the same
- * archive alongside its CLI entry rather than embedding it in an executable.
+ * The page `shot` and rendered `fn` reports draw a pane in: the view bundle, the chunks it loads later
+ * (the world map's land, the docs) and the stylesheet, by path under the page's root.
  */
 export type ShotViewFiles = ReadonlyMap<string, string>;
 
@@ -61,9 +53,7 @@ export async function packShotView(dir: string): Promise<Uint8Array> {
   return Bun.gzipSync(new TextEncoder().encode(json), { level: 9 });
 }
 
-/**
- * Serve the page from the archive at `archivePath` rather than building it.
- */
+/** Serve the page from the archive at `archivePath` rather than building it. */
 export function usePrebuiltShotView(archivePath: string): void {
   prebuiltArchive = archivePath;
   loading = null;
@@ -95,9 +85,8 @@ async function buildShotViewFromSource(): Promise<ShotViewFiles> {
 }
 
 /**
- * The page's files, once every file it needs is there: the bundle, the
- * stylesheet, and each chunk the bundle loads by path (`import("./x.chunk.js")`,
- * see build-assets.ts), which a pane would otherwise only miss when it draws.
+ * The page's files, once every file it needs is there: the bundle, the stylesheet, and each chunk the
+ * bundle loads by path (`import("./x.chunk.js")`, see build-assets.ts), which a pane would otherwise only miss when it draws.
  */
 function completeShotView(files: Map<string, string>): ShotViewFiles {
   const script = files.get(SHOT_VIEW_SCRIPT);

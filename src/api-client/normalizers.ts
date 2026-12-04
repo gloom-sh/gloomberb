@@ -20,11 +20,7 @@ import type {
 import { normalizeTimestamp } from "../utils/timestamp";
 import { parseChatPaneLink } from "./chat-pane-link";
 
-/**
- * Saved-search writes answer with either the record itself or `{ search }`.
- * Both shapes are accepted so a server-side envelope change cannot silently
- * hand the pane an object with no `id`.
- */
+/** Saved-search writes answer with either the record itself or `{ search }`. */
 export function normalizeSavedSearchResponse(
   response: unknown,
 ): CloudSavedSearch {
@@ -39,13 +35,7 @@ export function normalizeSavedSearchResponse(
   return search;
 }
 
-/**
- * A wire story or filing need not name an issuer, and the server sends `ticker:
- * null` when it does not. Coerced to an empty string at the boundary so the
- * declared `string` is true of every hit: consumers test it for truthiness,
- * join it into search text, and hand it to a badge, and a null reaches each of
- * those as an empty chip, the literal "null", or a crash.
- */
+/** A wire story or filing need not name an issuer, and the server sends `ticker: null` when it does not. */
 function normalizeSearchHit(hit: CloudSearchHit): CloudSearchHit {
   return hit.ticker ? hit : { ...hit, ticker: "" };
 }
@@ -86,11 +76,7 @@ const CHAT_MESSAGE_ORIGINS: readonly string[] = ["app", "discord"] satisfies Cha
 
 const CHAT_USER_BADGES: readonly string[] = ["team", "pro"] satisfies ChatUserBadge[];
 
-/**
- * A value a newer server adds that this client does not know reads as absent:
- * a human, a message from the app, no badge. A clock or desks that are not
- * what the server promises are dropped rather than shown wrong.
- */
+/** A value a newer server adds that this client does not know reads as absent: a human, a message from the app, no badge. */
 function normalizeChatUser(user: ChatUserSummary): ChatUserSummary {
   if (!user || typeof user !== "object") return user;
   const { accountType, badges, utcOffsetMinutes, desks, ...rest } = user;

@@ -45,11 +45,7 @@ interface PaneScreenshotPrepared {
   financials?: Array<[string, TickerFinancials]>;
 }
 
-/**
- * How `gloom shot` certifies a pane that publishes a `chart-data` semantic
- * node. The pane owns its evidence format; the CLI only accepts what `read`
- * re-derives and checks it against the request here.
- */
+/** How `gloom shot` certifies a pane that publishes a `chart-data` semantic node. */
 export interface PaneScreenshotEvidenceHook<E extends PaneScreenshotEvidence = PaneScreenshotEvidence> {
   paneId: string;
   /** The `kind` of the chart-data node the pane publishes. */
@@ -63,9 +59,8 @@ export interface PaneScreenshotEvidenceHook<E extends PaneScreenshotEvidence = P
   /** Symbols or sources that did not finish loading or drew nothing; empty once complete. */
   unavailable(evidence: E | null, request: PaneScreenshotEvidenceRequest): string[];
   /**
-   * What a view that drew some of its data leaves out, in the few words a
-   * capture's status names it by (OVDV: "4 of 7 expiries ready; empty: ..."):
-   * the capture is partial, not without data. Null when nothing is left out.
+   * What a view that drew some of its data leaves out, in the few words a capture's status names it by
+   * (OVDV: "4 of 7 expiries ready.
    */
   gaps?(evidence: E, request: PaneScreenshotEvidenceRequest): string | null;
   /** Freezes the pane's inputs before rendering, so the capture and the verifier agree. */

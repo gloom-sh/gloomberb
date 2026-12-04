@@ -38,11 +38,7 @@ export function themeSeriesColors(themeId: string): readonly string[] | null {
 
 const DEFAULT_SLOT = new Map<string, number>(SERIES_COLORS.map((color, index) => [color, index]));
 
-/**
- * A series colour as the theme draws it. A slot of the default palette moves
- * to the same slot of the theme's palette; any other colour, chosen on purpose
- * by a pane or a person, stays as it is.
- */
+/** A series colour as the theme draws it. */
 export function themedSeriesColor(color: string, themeId: string): string {
   const palette = THEME_SERIES_COLORS[themeId];
   const slot = palette ? DEFAULT_SLOT.get(color.toLowerCase()) : undefined;
@@ -52,12 +48,8 @@ export function themedSeriesColor(color: string, themeId: string): string {
 const setCache = new WeakMap<object, Map<string, Readonly<Record<string, string>>>>();
 
 /**
- * Named colours that sit side by side in one view (a supply chain's roles), as
- * a theme draws them: each the theme's own slot (`themedSeriesColor`), a slot
- * that a theme's shorter palette wraps onto a colour already in the set taking
- * the palette's next free one, and each pushed toward the theme's text only
- * as far as reading it on the page takes, as the theme's gains and losses are.
- * A pastel slot on a light page reads as its darker shade, never as a wash.
+ * Named colours that sit side by side in one view (a supply chain's roles), as a theme draws them:
+ * each the theme's own slot (`themedSeriesColor`), a slot that a theme's shorter palette wraps onto a colour already in the set taking the palette's next free one, and each pushed toward the theme's text only as far as reading it on the page takes, as the theme's gains and losses are.
  */
 function themedColorSet<K extends string>(slots: Readonly<Record<K, string>>, themeId: string): Readonly<Record<K, string>> {
   let byTheme = setCache.get(slots);

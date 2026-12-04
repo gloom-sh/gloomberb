@@ -1,12 +1,4 @@
-/**
- * One key chord: the key plus the modifiers held with it.
- *
- * Bindings are written in the accelerator grammar the menus already use
- * (`CmdOrCtrl+Shift+F`, `Alt+1`, `F5`, `` ` ``). `CmdOrCtrl` is the primary
- * modifier: Control in a terminal, Command on the macOS desktop and web hosts,
- * and either one is accepted when matching, which is how every built-in chord
- * behaved before bindings became configurable.
- */
+/** One key chord: the key plus the modifiers held with it. */
 export interface KeyChord {
   /**
    * Lowercase key: a single character, a named key such as `tab` or `f5`, or
@@ -125,11 +117,7 @@ function emptyChord(): KeyChord {
   return { key: "", ctrl: false, cmd: false, primary: false, alt: false, shift: false };
 }
 
-/**
- * Parses `Ctrl+Shift+P` style text. Returns null for text that names no key or
- * mixes `Ctrl` or `Cmd` with `CmdOrCtrl`. Case-insensitive throughout, and an
- * uppercase letter means the letter, not Shift: `Ctrl+K` is Control and k.
- */
+/** Parses `Ctrl+Shift+P` style text. */
 export function parseKeyChord(text: string): KeyChord | null {
   const trimmed = text.trim();
   if (!trimmed) return null;
@@ -175,12 +163,7 @@ export function serializeKeyChord(chord: KeyChord): string {
   return parts.join("+");
 }
 
-/**
- * How a host writes keys. `text` spells them out joined by `+` (`Ctrl+Shift+F`),
- * as terminals, Windows and Linux do; `mac` is Apple's notation: the modifier
- * symbols in the order its menus use, Control, Option, Shift, Command, then the
- * key, with nothing between (`⇧⌘F`, `⌥↩`).
- */
+/** How a host writes keys. */
 export type KeyNotation = "text" | "mac";
 
 export interface FormatKeyChordOptions {
@@ -189,19 +172,13 @@ export interface FormatKeyChordOptions {
   /** The label for an explicit Command chord; Windows and Linux desktops call it Super. */
   cmdLabel?: string;
   notation?: KeyNotation;
-  /**
-   * As short as a tab label allows, in text notation: `^` for Control and `⇧`
-   * for Shift (`^2`, `^⇧F`). Mac notation is already that short.
-   */
+  /** As short as a tab label allows, in text notation: `^` for Control and `⇧` for Shift (`^2`, `^⇧F`). */
   compact?: boolean;
 }
 
 const MAC_MODIFIER_SYMBOLS = { ctrl: "⌃", alt: "⌥", shift: "⇧", cmd: "⌘" } as const;
 
-/**
- * Keys a Mac names by the symbol its menus print. The rest keep their names:
- * `Esc`, `Space`, `Home` and `PageUp` read better spelled out than as ⎋, ↖ or ⇞.
- */
+/** Keys a Mac names by the symbol its menus print. */
 const MAC_KEY_SYMBOLS: Record<string, string> = {
   return: "↩",
   tab: "⇥",
@@ -409,12 +386,7 @@ export function keyChordDigit(event: KeyChordEventLike): number | null {
   return digit && /^[1-9]$/.test(digit) ? Number.parseInt(digit, 10) : null;
 }
 
-/**
- * The chord an event represents, for capture. Returns null for a bare modifier.
- * The host's own primary modifier is recorded as `CmdOrCtrl`, so a chord bound
- * from the terminal still fires under Command in the desktop app on the same
- * machine; the other one stays explicit.
- */
+/** The chord an event represents, for capture. */
 export function keyChordFromEvent(event: KeyChordEventLike, primaryModifier: PrimaryModifier): KeyChord | null {
   const raw = eventKeyName(event);
   if (MODIFIER_ONLY_EVENT_NAMES.has(raw.toLowerCase())) return null;

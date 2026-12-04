@@ -42,13 +42,8 @@ function JoinDialogBody() {
 }
 
 /**
- * The Signals tab of a drug developer's research pane: an add-on that is not
- * built, said plainly, with a no-charge waitlist. Nothing in it is data, so
- * it shows no rows, real or made up. Joining asks first, every time, and
- * never happens at sign-in: signed out, the button only opens the sign-in.
- * The launch email goes to the account's address, so an unverified one is
- * asked to verify it first: the app sends nothing for an address it knows is
- * unverified, and says the same when the service refuses one it thought was.
+ * The Signals tab of a drug developer's research pane: an add-on that is not built, said plainly, with
+ * a no-charge waitlist.
  */
 export function PharmaSignalsResearchTab({ width, height, focused }: TickerResearchTabProps) {
   const client = useContext(PharmaWaitlistClientContext) ?? apiClient;

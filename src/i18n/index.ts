@@ -104,11 +104,7 @@ export function subscribeLanguage(listener: () => void): () => void {
   return () => languageListeners.delete(listener);
 }
 
-/**
- * Applies the persisted `language` config field once the app config is
- * available. An explicit GLOOMBERB_LANG env var still wins so a single run
- * can be forced into another language without touching the config.
- */
+/** Applies the persisted `language` config field once the app config is available. */
 export function applyLanguageFromConfig(config: { language?: string } | null | undefined): void {
   const override = getEnvironmentLanguageOverride();
   if (override) {
@@ -124,10 +120,7 @@ export function applyLanguageFromConfig(config: { language?: string } | null | u
   if (normalized) updateLanguage(normalized);
 }
 
-/**
- * Applies an explicit user language choice at runtime (from the LANG
- * command). "auto" re-runs environment detection.
- */
+/** Applies an explicit user language choice at runtime (from the LANG command). */
 export function applyLanguagePreference(preference: LanguagePreference): void {
   updateLanguage(
     getEnvironmentLanguageOverride()
@@ -148,10 +141,7 @@ export function setDisabledTranslationPlugins(pluginIds: readonly string[]): voi
   if (changed) notifyLanguageListeners();
 }
 
-/**
- * Registers a plugin's own keys for one language. The latest entry for a key
- * in this plugin and language wins until its disposer is called.
- */
+/** Registers a plugin's own keys for one language. */
 export function registerTranslations(
   pluginId: string,
   language: TranslatedLanguage,
@@ -195,32 +185,22 @@ function lookup(language: TranslatedLanguage, key: string): string | undefined {
   return Object.hasOwn(dictionary, key) ? dictionary[key] : undefined;
 }
 
-/**
- * Translates a user-visible string. Keys are the original English text;
- * anything missing from the active dictionary falls back to English, so
- * untranslated or dynamic strings render unchanged.
- */
+/** Translates a user-visible string. */
 export function t(text: string): string {
   if (currentLanguage === "en") return text;
   return lookup(currentLanguage, text) ?? text;
 }
 
 /**
- * A user-visible string in every language the app ships, English first, each
- * once: what a name typed for it may be, whatever the app's language (`--tab
- * Resumen` from a shell, beside the pane that shows `t(name)`).
+ * A user-visible string in every language the app ships, English first, each once: what a name typed
+ * for it may be, whatever the app's language (`--tab Resumen` from a shell, beside the pane that shows `t(name)`).
  */
 export function everyTranslation(text: string): string[] {
   const languages = Object.keys(DICTIONARIES) as TranslatedLanguage[];
   return [...new Set([text, ...languages.map((language) => lookup(language, text) ?? text)])];
 }
 
-/**
- * Context-scoped translation for English homonyms (gettext msgctxt style).
- * Dictionary entries use the concatenated key of context and text; falls back to the
- * plain entry, then to the English text. Example: "Options" as a picker
- * heading (选项) vs. the Options plugin (期权).
- */
+/** Context-scoped translation for English homonyms (gettext msgctxt style). */
 export function tc(context: string, text: string): string {
   if (currentLanguage === "en") return text;
   return lookup(currentLanguage, `${context}${text}`) ?? lookup(currentLanguage, text) ?? text;

@@ -23,11 +23,7 @@ export const STAT_CATEGORIES: ReadonlyArray<{ id: StatCategoryId; label: string 
   { id: "trade", label: "Trade & Costs" },
 ];
 
-/**
- * Whether a rising number is welcome. Unemployment climbing is bad, payrolls
- * climbing is good, and an index level like CPI is neither on its own, so the
- * table colours the change accordingly instead of pretending every rise is green.
- */
+/** Whether a rising number is welcome. */
 export type StatDirection = "higher-is-good" | "higher-is-bad" | "neutral";
 
 export interface StatDef {
@@ -38,27 +34,18 @@ export interface StatDef {
   category: StatCategoryId;
   seriesId: string;
   transform: StatTransform;
-  /**
-   * Multiplier applied to raw observations before the transform, to bring a series
-   * into the unit it is quoted in. Percent changes are ratios, so scaling cannot
-   * affect them; it only matters for levels.
-   */
+  /** Multiplier applied to raw observations before the transform, to bring a series into the unit it is quoted in. */
   scale?: number;
   direction: StatDirection;
   /** Drives the chart axis and the cursor readout. */
   axisUnit: "%" | "";
   formatValue: (value: number) => string;
   /**
-   * A spread, kept in percentage points like every level here and read in
-   * basis points (`+19bp`) like GC does: the pane, its chart and the report
-   * alike (`statValueText`).
+   * A spread, kept in percentage points like every level here and read in basis points (`+19bp`) like GC
+   * does: the pane, its chart and the report alike (`statValueText`).
    */
   basisPoints?: boolean;
-  /**
-   * A level that means something: the Fed's target, zero for a spread. The
-   * legend writes the level after the label, so the label names it in words
-   * ("Fed target 2.0%"), never as the figure again ("2% 2.0%").
-   */
+  /** A level that means something: the Fed's target, zero for a spread. */
   reference: { value: number; label: string } | null;
   /** How old the newest print may get before the pane flags it stale. */
   staleAfterMs: number;
@@ -67,9 +54,8 @@ export interface StatDef {
   /** Other words the catalog and the pane's filter find it by: `PMMS` for the mortgage rate. */
   keywords?: readonly string[];
   /**
-   * The names a reader gives the indicator, read as an argument ahead of any
-   * FRED series id: `PCE` is the price index release, not the series FRED files
-   * under that id (personal spending), and `gdp` is real GDP, not its nowcast.
+   * The names a reader gives the indicator, read as an argument ahead of any FRED series id: `PCE` is
+   * the price index release, not the series FRED files under that id (personal spending), and `gdp` is real GDP, not its nowcast.
    */
   aliases?: readonly string[];
   /** Concise measurement identity that must remain beside the values. */
@@ -81,10 +67,7 @@ export interface StatDef {
   rankMoves?: boolean;
   /** When in the day a reading is taken, named beside its date: "15:30 ET" for Treasury yields. */
   cutoff?: string;
-  /**
-   * Stats this one is computed from. Its newest print is held to their common
-   * date, so a published spread never runs ahead of the legs shown beside it.
-   */
+  /** Stats this one is computed from. */
   derivedFrom?: readonly string[];
   /**
    * Newest observations to request. Omitted for daily and weekly series, whose

@@ -13,12 +13,8 @@ export const SOCKET_CONNECT_TIMEOUT_MS = 10_000;
  */
 export const SOCKET_QUIET_PING_MS = 10_000;
 /**
- * A connection that has not answered a ping in this long, nothing else come
- * back meanwhile, is taken for dead (a half-open link: a laptop that slept, a
- * network that changed under it). It is dropped and opened again; until then
- * prices it streamed read as stale. Only an unanswered ping drops it: silence
- * alone does not, since a check that runs late (a hidden tab's throttled
- * timers, a wake from sleep) finds any connection silent.
+ * A connection that has not answered a ping in this long, nothing else come back meanwhile, is taken
+ * for dead (a half-open link: a laptop that slept, a network that changed under it).
  */
 export const SOCKET_PING_ANSWER_MS = 10_000;
 /** How often an open connection's silence is checked; it never needs to be exact. */
@@ -27,11 +23,8 @@ const SOCKET_SILENCE_CHECK_MS = 2_500;
 const RECONNECT_FIRST_DELAY_MS = 1000;
 const RECONNECT_MAX_DELAY_MS = 10_000;
 /**
- * Each reconnect waits its delay times a random factor in this range: the
- * first one 0.25 to 2.25 s. A server restart or a proxy reload drops every
- * client in the same second; spread over two seconds, their reconnects do
- * not arrive as one burst. The first one still lands inside the quote
- * stream's grace (QUOTE_STREAM_DOWN_GRACE_MS), so nothing reads as stale.
+ * Each reconnect waits its delay times a random factor in this range: the first one 0.25 to 2.25 s. A
+ * server restart or a proxy reload drops every client in the same second; spread over two seconds, their reconnects do not arrive as one burst.
  */
 const RECONNECT_JITTER_MIN = 0.25;
 const RECONNECT_JITTER_SPAN = 2;

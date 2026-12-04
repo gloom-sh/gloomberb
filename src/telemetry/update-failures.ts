@@ -6,27 +6,11 @@ import { compareSemver } from "../utils/semver";
 import { VERSION } from "../version";
 import { reportCrash, type CrashReportContext } from "./crash-reports";
 
-/**
- * Failed update steps, sent to error tracking through the crash reporter (and
- * so behind the same off switch). A report is the step, a fixed code, the
- * versions, the channel, the platform and how the app was installed: never the
- * error's text, which can hold a path, a user name or a signed URL.
- *
- * The process that runs the update reports it: the terminal app, and the
- * desktop app's Bun process. The desktop view and the web install no host, so
- * the same failure is never sent twice. One report per step, code and app
- * version a day is enough to see a stuck updater; the hourly check that keeps
- * failing offline adds nothing after the first.
- *
- * The desktop host also keeps what an install was about to do, so the next
- * launch can tell an install that never took, or an update downloaded and
- * then quit without, from one that worked (`reviewLastUpdateAttempt`).
- */
+/** Failed update steps, sent to error tracking through the crash reporter (and so behind the same off switch). */
 
 /**
- * Where the running app sits. macOS installs replace the app bundle in place,
- * which only works from a folder the user can write: not from a disk image,
- * and not from the read-only copy App Translocation runs a quarantined app from.
+ * Where the running app sits. macOS installs replace the app bundle in place, which only works from a
+ * folder the user can write: not from a disk image, and not from the read-only copy App Translocation runs a quarantined app from.
  */
 export type UpdateInstallKind =
   | "desktop-applications"
@@ -82,10 +66,7 @@ export interface UpdateFailureContext {
 const DAY_MS = 24 * 60 * 60 * 1000;
 /** Older attempts say nothing about this launch: the user installed by hand, or reinstalled. */
 const ATTEMPT_MAX_AGE_MS = 30 * DAY_MS;
-/**
- * The install quits the app and opens the new one as soon as it is gone. A new
- * version first seen this long after is one the user opened again by hand.
- */
+/** The install quits the app and opens the new one as soon as it is gone. */
 const RELAUNCH_GRACE_MS = 10 * 60 * 1000;
 const VERSION_PATTERN = /^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]{1,60})?$/;
 
@@ -133,13 +114,7 @@ function buildUpdateFailureReport(
   };
 }
 
-/**
- * The report as the crash reporter sends it. Today's server keeps the error's
- * type, message, plugin and pane: the message is the step and code, so error
- * tracking groups one issue per failure, and the pane holds the rest as
- * `key=value` pairs. The `update` field carries the same values for a server
- * that reads it.
- */
+/** The report as the crash reporter sends it. */
 function updateFailureCrashReport(report: UpdateFailureReport): {
   error: { name: string; message: string };
   context: CrashReportContext;

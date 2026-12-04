@@ -27,10 +27,7 @@ interface ChatTextProps extends ChatUserHandlers {
   /** Code, list markers, a quote's bar and a link's host. */
   mutedColor: string;
   openTicker: (symbol: string) => void;
-  /**
-   * Desktop and web: opens a function written in backticks, which then draws
-   * as a chip. Without it, as in the terminal, the code stays text.
-   */
+  /** Desktop and web: opens a function written in backticks, which then draws as a chip. */
   openPaneLink?: (link: ChatMessagePaneLink) => void;
 }
 
@@ -101,11 +98,7 @@ function UserMentionToken({
   );
 }
 
-/**
- * The tokens of a message line: styled text, links, @mentions and $TICKER
- * chips. `inline` draws them for a line of text on the desktop and the web;
- * otherwise each is a cell of a terminal row.
- */
+/** The tokens of a message line: styled text, links, @mentions and $TICKER chips. */
 function ChatTokens({
   tokens,
   keyPrefix,

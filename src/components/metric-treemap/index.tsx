@@ -26,12 +26,7 @@ export { formatHeatTileMove, settleTreemapLayoutItems } from "./heat-tiles";
 type PreventableMouseEvent = { preventDefault(): void };
 type PointerMoveEvent = { x?: number; y?: number; pixelX?: number; pixelY?: number };
 
-/**
- * Hover selects the tile under the pointer, but only when the pointer really
- * moved. The terminal re-sends "over" when tiles relayout under a resting
- * pointer, and a browser can replay a move after layout or scroll; either
- * would silently take the selection the keyboard just made.
- */
+/** Hover selects the tile under the pointer, but only when the pointer really moved. */
 function usePointerMoved(): (event: PointerMoveEvent | undefined) => boolean {
   const lastRef = useRef<string | null>(null);
   return useCallback((event) => {

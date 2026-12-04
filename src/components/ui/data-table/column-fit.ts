@@ -15,30 +15,18 @@ interface ColumnFitOptions {
   /** The column the table is sorted by stays: rows in an order no column shows read as unsorted. */
   sortColumnId: string | null;
   /**
-   * False for a table set not to scroll sideways: the desktop narrows its
-   * columns to the pane instead of drawing them at their set widths, so
-   * there is no column for the pane's edge to cut and none to leave out.
+   * False for a table set not to scroll sideways: the desktop narrows its columns to the pane instead of
+   * drawing them at their set widths, so there is no column for the pane's edge to cut and none to leave out.
    */
   scrollsSideways: boolean;
   dropOrder: TableColumnDropOrder | undefined;
-  /**
-   * The columns that date a row's figures, which leave last. Read from the
-   * labels the pane wrote ("As of"), since the columns fitted carry the
-   * header as drawn, which a translation no longer heads so.
-   */
+  /** The columns that date a row's figures, which leave last. */
   asOfColumnIds?: readonly string[];
   columnGap: number | undefined;
   horizontalPadding: number | undefined;
 }
 
-/**
- * A table's columns fitted to a body `cells` wide (`fitColumnsToWidth`), by
- * what the table says of them. The row's identifier is the columns that say
- * so (`DataTableColumn.identifiesRow`: a chain's strike, wherever the reader
- * put the other fields), else the leading `anchoredColumns`; it and the
- * sorted column stay, each with the set the pane's order lists it in. The
- * same array where everything fits, or where what must stay does not.
- */
+/** A table's columns fitted to a body `cells` wide (`fitColumnsToWidth`), by what the table says of them. */
 function fitDataTableColumns<C extends DataTableColumn>(
   columns: readonly C[],
   cells: number,
@@ -56,15 +44,8 @@ function fitDataTableColumns<C extends DataTableColumn>(
 }
 
 /**
- * The columns a table draws at the width its renderer reports
- * (`onViewportWidthChange`): all of them as set where they fit, where the
- * renderer reports none (the terminal, which fits what its columns hold) or
- * where the table narrows its columns rather than scroll sideways, else the
- * ones `fitColumnsToWidth` keeps, at the widths it narrowed them to.
- * `showAll` draws them all as set at the reader's asking and names the first
- * one the fit had left out, for the renderer to scroll to; `fit` goes back.
- * Both are in the pane menu while there is something to show or to fit, and
- * the asking is forgotten once every column fits again.
+ * The columns a table draws at the width its renderer reports (`onViewportWidthChange`): all of them
+ * as set where they fit, where the renderer reports none (the terminal, which fits what its columns hold) or where the table narrows its columns rather than scroll sideways, else the ones `fitColumnsToWidth` keeps, at the widths it narrowed them to.
  */
 export function useDataTableColumnFit<C extends DataTableColumn>(columns: readonly C[], options: ColumnFitOptions): {
   /** The columns the fit draws and the width of each one it narrowed; null draws them all as set. */

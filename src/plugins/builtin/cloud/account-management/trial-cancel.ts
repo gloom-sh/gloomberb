@@ -17,14 +17,8 @@ export const CANCEL_REASONS: ReadonlyArray<{ id: CloudCancelReason; label: strin
 ];
 
 /**
- * Ends a Pro trial the way the account page on gloom.sh does: first a warning
- * that it ends the trial and Pro now, and only a confirmed answer reaches the
- * server. Ending Pro cannot be undone, so a stray Enter keeps the trial; `y`
- * or End Trial Now ends it. The warning also asks why, as the cancel window
- * on gloom.sh does, but nothing there is required and it adds no step: the
- * reason and note picked go with the request, and none go when none were.
- * Null when the person kept the trial, or when no trial is running (a stale
- * key or click after it ended), which asks nothing.
+ * Ends a Pro trial the way the account page on gloom.sh does: first a warning that it ends the trial
+ * and Pro now, and only a confirmed answer reaches the server.
  */
 export async function endTrialAfterWarning(
   dialog: DialogApi,

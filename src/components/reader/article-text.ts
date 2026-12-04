@@ -1,14 +1,6 @@
 /**
- * Turns the text of an indexed article, call or filing into blocks a reader
- * can lay out: paragraphs of a few sentences, headings, lists and tables, with
- * web page chrome and wire boilerplate left out.
- *
- * Everything here is extractive. Lines are dropped only when they match a
- * known kind of page furniture as a whole ("Share this article", a cookie
- * banner, the headline printed again), sentences are never reworded, and a
- * paragraph is split only between sentences. When a rule is unsure it keeps
- * the text: a stray share link costs a glance, a lost sentence costs the
- * story. The reader keeps the raw text one action away for the same reason.
+ * Turns the text of an indexed article, call or filing into blocks a reader can lay out: paragraphs of
+ * a few sentences, headings, lists and tables, with web page chrome and wire boilerplate left out.
  */
 
 export type ArticleBlock =
@@ -28,10 +20,7 @@ export interface ParseArticleOptions {
   title?: string;
   /** The publisher or wire, dropped where the page prints it again. */
   source?: string;
-  /**
-   * Leave out web page chrome and wire boilerplate. For news; a transcript or
-   * a filing is kept as written.
-   */
+  /** Leave out web page chrome and wire boilerplate. */
   clean?: boolean;
 }
 
@@ -53,11 +42,7 @@ function normalizeKey(text: string): string {
 // ---------------------------------------------------------------------------
 // Sentences
 
-/**
- * Words that end in a period without ending the sentence. Lowercased, without
- * the period. Initials (J.), dotted acronyms (U.S.) and months are covered by
- * patterns below.
- */
+/** Words that end in a period without ending the sentence. */
 const ABBREVIATIONS = new Set([
   "mr", "mrs", "ms", "dr", "prof", "sr", "jr", "st", "mt", "ft", "ave", "blvd",
   "inc", "corp", "co", "ltd", "plc", "llc", "lp", "bros", "dept", "no", "nos",
@@ -76,11 +61,8 @@ function endsWithAbbreviation(before: string): boolean {
 }
 
 /**
- * Splits text into sentences at a period, question or exclamation mark
- * (with any closing quote or bracket) followed by a space and a capital,
- * an opening quote or a bracket. Never after an abbreviation or an initial,
- * and never before a digit, so "No. 5" and "Oct. 10" hold together. Unsure
- * cases stay one sentence: a missed break costs nothing in a reader.
+ * Splits text into sentences at a period, question or exclamation mark (with any closing quote or
+ * bracket) followed by a space and a capital, an opening quote or a bracket.
  */
 function splitSentences(text: string): string[] {
   const sentences: string[] = [];
@@ -100,9 +82,8 @@ function splitSentences(text: string): string[] {
 }
 
 /**
- * Where to break `counts` (words per sentence) into `groups` runs so each run
- * is as close to the same size as it can be: a linear partition, small enough
- * to solve exactly for any paragraph a page holds.
+ * Where to break `counts` (words per sentence) into `groups` runs so each run is as close to the same
+ * size as it can be: a linear partition, small enough to solve exactly for any paragraph a page holds.
  */
 function balancedBreaks(counts: number[], groups: number): number[] {
   const n = counts.length;
@@ -133,11 +114,7 @@ function balancedBreaks(counts: number[], groups: number): number[] {
   return breaks;
 }
 
-/**
- * Splits a long paragraph between sentences into runs of about
- * `targetWords`, as even as the sentences allow. A paragraph within a third
- * of the target, or one long sentence, stays whole.
- */
+/** Splits a long paragraph between sentences into runs of about `targetWords`, as even as the sentences allow. */
 function splitParagraph(text: string, targetWords = PARAGRAPH_TARGET_WORDS): string[] {
   const total = countWords(text);
   if (total <= Math.round(targetWords * 4 / 3)) return [text];

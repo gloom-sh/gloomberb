@@ -4,9 +4,8 @@ import { maxDrawdown } from "../utils/max-drawdown";
 import { historyRolls, type HistoryRoll, type HistoryRow } from "./history-rows";
 
 /**
- * How `history <root>=F --back-adjust` closes the gap at each roll: by the
- * points between the two contracts (difference, the default), which keeps
- * moves in points, or by their ratio, which keeps them in percent.
+ * How `history <root>=F --back-adjust` closes the gap at each roll: by the points between the two
+ * contracts (difference, the default), which keeps moves in points, or by their ratio, which keeps them in percent.
  */
 export type BackAdjustMethod = "difference" | "ratio";
 
@@ -36,15 +35,8 @@ export function contractCloses(points: readonly PricePoint[]): ContractCloses {
 const round = (value: number) => Math.round(value * 1e8) / 1e8;
 
 /**
- * A continuous future's bars stitched into one series at the rolls they
- * name (historyRolls): at each roll the gap between the incoming and the
- * outgoing contract on the same day is closed, every price before it moved
- * by that gap (or scaled by it), the newest contract's prices left as they
- * traded. The gap is read on the roll's own bar from the outgoing contract's
- * close that day (`closes(from)`); where it has none, on the bar before from
- * the incoming contract's close. Volumes are left alone. A roll neither
- * contract's bars can price ends the comparable span. Bars before that
- * span, including bars with no contract attribution, stay as traded.
+ * A continuous future's bars stitched into one series at the rolls they name (historyRolls): at each
+ * roll the gap between the incoming and the outgoing contract on the same day is closed, every price before it moved by that gap (or scaled by it), the newest contract's prices left as they traded.
  */
 export function backAdjustHistory<Row extends Pick<HistoryRow, "date" | "open" | "high" | "low" | "close" | "contract" | "roll">>(
   rows: readonly Row[],
@@ -103,11 +95,8 @@ export function backAdjustedDrawdown(rows: readonly Pick<HistoryRow, "date" | "c
 }
 
 /**
- * "CLX26 to CLZ26 on 2026-10-16 (+0.62)": each roll stitched, newest last,
- * as the warning lists them, and from when the bars name their contracts
- * when the first ones do not (`namedFrom`): a roll before that is not known,
- * so it is left as traded. A roll no close could price (`unstitched`) is
- * named with the contracts the source served no bars of (`unserved`).
+ * "CLX26 to CLZ26 on 2026-10-16 (+0.62)": each roll stitched, newest last, as the warning lists them,
+ * and from when the bars name their contracts when the first ones do not (`namedFrom`): a roll before that is not known, so it is left as traded.
  */
 export function stitchedRollsNote(
   symbol: string,

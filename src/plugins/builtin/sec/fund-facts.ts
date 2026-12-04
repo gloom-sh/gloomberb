@@ -375,9 +375,8 @@ function provenance(...parts: (string | null | undefined)[]): string {
 }
 
 /**
- * The facts as report entries: JSON keeps each raw number, the text says its
- * date and publisher beside it, so every figure can be checked against the
- * sponsor's page it came from.
+ * The facts as report entries: JSON keeps each raw number, the text says its date and publisher beside
+ * it, so every figure can be checked against the sponsor's page it came from.
  */
 export function fundFactEntries(facts: FundFactsPayload): HeadlessPaneEntry[] {
   const entries: HeadlessPaneEntry[] = [];
@@ -524,9 +523,8 @@ export function fundFactsStaleText(symbol: string, facts: FundFactsPayload): str
 }
 
 /**
- * Why a covered fund has no NAV, in one line, translated for the pane: what
- * Gloom reads for it and what that leaves out, as the server's `navReason`
- * says it. Null when it has a NAV, and from servers before the reason.
+ * Why a covered fund has no NAV, in one line, translated for the pane: what Gloom reads for it and
+ * what that leaves out, as the server's `navReason` says it.
  */
 export function fundFactsNavReasonText(symbol: string, facts: FundFactsPayload): string | null {
   if (!facts.covered || facts.nav || !facts.navReason) return null;

@@ -1,11 +1,7 @@
 import type { BoxRenderable as NativeBoxRenderable } from "@opentui/core";
 import type { BoxRenderable } from "../../ui/host";
 
-/**
- * Calls `listener` with a box's laid-out width in cells, now if it has one and
- * after every layout that changes it. For text that has to be cut to the room
- * a flex row gives it, which only the layout knows. Returns the unsubscribe.
- */
+/** Calls `listener` with a box's laid-out width in cells, now if it has one and after every layout that changes it. */
 export function observeBoxWidth(
   box: BoxRenderable | null,
   listener: (width: number) => void,

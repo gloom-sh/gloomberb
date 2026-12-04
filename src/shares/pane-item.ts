@@ -26,16 +26,7 @@ interface Entry {
 const entries = new Map<string, Set<Entry>>();
 let nextOrder = 0;
 
-/**
- * Says what the pane is on now, for Share to keep with its link: the story
- * it has open, the result it has picked. Pass null when it is on nothing in
- * particular, and a function for an item that takes work to put together:
- * it is read only when a link is made. A tab that is not shown says nothing. `kit` marks the shared components'
- * own guesses (a stack's detail title, a reader's opening), which a pane's
- * own item outranks; they combine, so a stack's title takes its reader's
- * opening as its excerpt. Any pane may say; a link reads it only from a pane
- * that opts in with `shareItem.open` (paneShareItemFor).
- */
+/** Says what the pane is on now, for Share to keep with its link: the story it has open, the result it has picked. */
 export function usePaneShareItem(item: PaneShareItemInput, options: { paneId?: string; kit?: boolean } = {}): void {
   const contextPaneId = useOptionalPaneInstanceId();
   const paneId = options.paneId ?? contextPaneId;
@@ -72,11 +63,7 @@ function readEntry(entry: Entry): PaneShareItemPart | null {
   }
 }
 
-/**
- * What the pane says it is on: the pane's own item first, then the kit's,
- * the one shown last first within each. A title without an excerpt takes the
- * kit's excerpt (a stack's title, its reader's opening).
- */
+/** What the pane says it is on: the pane's own item first, then the kit's, the one shown last first within each. */
 function declaredPaneShareItem(paneId: string): PaneShareItemPart | null {
   const said = [...entries.get(paneId) ?? []]
     .sort((a, b) => Number(a.kit) - Number(b.kit) || b.order - a.order)
@@ -101,9 +88,8 @@ interface PaneShareItemSource {
 }
 
 /**
- * The item a share keeps: what the pane says it is on, else the ticker it
- * shows, else the argument its function was opened with; null when it is on
- * none of these.
+ * The item a share keeps: what the pane says it is on, else the ticker it shows, else the argument its
+ * function was opened with.
  */
 function resolvePaneShareItem(source: PaneShareItemSource): ShareItem | null {
   const declared = source.paneId ? shareItem(source.paneName, declaredPaneShareItem(source.paneId)) : null;

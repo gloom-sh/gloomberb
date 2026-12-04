@@ -34,13 +34,7 @@ type KnownItems = Map<string, Map<string, TeamCollectionItem>>;
 const OUTBOUND_DEBOUNCE_MS = 400;
 const teamsLog = debugLog.createLogger("teams");
 
-/**
- * Keeps team watchlists and paper portfolios in step with the server at the
- * item level. Inbound: the collection list and every item on start, then each
- * collection.updated frame. Outbound: any local membership change on a team
- * collection is pushed as an add, update, or remove. There are no revisions,
- * so the last known server set is what local edits are diffed against.
- */
+/** Keeps team watchlists and paper portfolios in step with the server at the item level. */
 export function useTeamCollectionsSync(host: Omit<TeamCollectionsHost, "dispatch" | "getState">): void {
   const dispatch = useAppDispatch();
   const stateRef = useAppStateRef();

@@ -47,9 +47,8 @@ function saveFailureMessage(error: unknown): string {
 }
 
 /**
- * The dollar rates the app already holds for the currencies the rows are
- * valued in, read from the market data cache: setup asks for no rate of its
- * own. Empty for rows all in one currency, which compare as they are.
+ * The dollar rates the app already holds for the currencies the rows are valued in, read from the
+ * market data cache: setup asks for no rate of its own.
  */
 function heldUsdRates(rows: readonly OnboardingPositionRow[]): Map<string, number> {
   const currencies = new Set(rows.flatMap((row) => (row.value === null ? [] : [resolveCurrencyUnit(row.currency).currency])));
@@ -98,9 +97,7 @@ export function useOnboardingProgress({
           show();
           return nextConfig;
         } catch (error) {
-          // The step moves on all the same, with the reason on the card: a
-          // profile that cannot be written must not hold anyone on a step.
-          // The next save that works records where they are.
+          // The step moves on all the same, with the reason on the card: a profile that cannot be written must not hold anyone on a step.
           setPersistenceError(saveFailureMessage(error));
           show();
           throw error;
@@ -153,12 +150,8 @@ export function useOnboardingWorkspace({
   viewportRef.current = viewport;
 
   /**
-   * Seeds the watchlist and swaps Home for the first-run workspace built
-   * around `symbol`, with the picked desks as tabs right after it. The
-   * names picked at "Which tickers do you follow?" lead the watchlist. Run
-   * again, it replaces the layouts it made before instead of adding copies,
-   * and from Settings it leaves an existing watchlist alone. The config
-   * comes back for the caller to persist with its own progress patch.
+   * Seeds the watchlist and swaps Home for the first-run workspace built around `symbol`, with the
+   * picked desks as tabs right after it.
    */
   const buildFirstRunWorkspace = useCallback(async (
     baseConfig: AppConfig,
@@ -271,9 +264,8 @@ export function useOnboardingWorkspace({
   }, [continueAfterAdd, continueFromPositions]);
 
   /**
-   * Leaves "What do you hold?" holding nothing, as the Desks step can be left
-   * picking nothing: the workspace is built around the first name on the
-   * first-run watchlist, and holdings can be added once it is open.
+   * Leaves "What do you hold?" holding nothing, as the Desks step can be left picking nothing: the
+   * workspace is built around the first name on the first-run watchlist, and holdings can be added once it is open.
    */
   const skipPositions = useCallback(() => {
     if (positions.positions.length > 0) return;
@@ -290,11 +282,8 @@ export function useOnboardingWorkspace({
   }, [positions, saveProgressInBackground]);
 
   /**
-   * Leaves "What do you trade most?": builds the workspace with the picked desks as
-   * tabs (none when skipped, which is today's workspace) and moves on. A first
-   * run that holds nothing asks first_run_tickers for its arm first, at the
-   * moment "Which tickers do you follow?" would show: the `tickers` arm goes
-   * there with the desks, and the workspace is built once it closes.
+   * Leaves "What do you trade most?": builds the workspace with the picked desks as tabs (none when
+   * skipped, which is today's workspace) and moves on.
    */
   const finishDesks = useCallback((desks: readonly DeskKey[]) => {
     if (buildingDesksRef.current) return;
@@ -337,10 +326,8 @@ export function useOnboardingWorkspace({
   }, [buildFirstRunWorkspace, commitWorkspaceProgress, persistProgress, positions.portfolioId, saveProgressInBackground, stateRef]);
 
   /**
-   * The picks as the watchlist takes them: a saved ticker as it is, a search
-   * result saved through the usual search upsert, a suggestion by its seed
-   * when the app has no ticker for it yet. One that cannot be saved is left
-   * out.
+   * The picks as the watchlist takes them: a saved ticker as it is, a search result saved through the
+   * usual search upsert, a suggestion by its seed when the app has no ticker for it yet.
    */
   const savePickedTickers = useCallback(async (picks: readonly TickerPick[]): Promise<FirstRunPick[]> => {
     const saved: FirstRunPick[] = [];
@@ -364,10 +351,8 @@ export function useOnboardingWorkspace({
   }, [dispatch, pluginRegistry, stateRef]);
 
   /**
-   * Leaves "Which tickers do you follow?": the picks lead the watchlist and the
-   * workspace is built around the first, with the desks picked before it.
-   * Skip keeps the first run as the control has it. Either way the step's end
-   * is reported with how many names it kept, never which.
+   * Leaves "Which tickers do you follow?": the picks lead the watchlist and the workspace is built
+   * around the first, with the desks picked before it.
    */
   const finishTickers = useCallback((picks: readonly TickerPick[], skipped: boolean) => {
     if (buildingDesksRef.current) return;
@@ -479,10 +464,7 @@ export function useOnboardingCompletion({
         complete: true,
         progress: undefined,
       });
-      // Saved once more from the state. A pane that queued a save while the
-      // one above ran queued the config with setup still open, which would
-      // open it again at the next launch; this replaces it, and retries a
-      // save that failed.
+      // Saved once more from the state.
       scheduleConfigSave(() => ({ ...stateRef.current.config, recentTickers: stateRef.current.recentTickers }));
       if (!saved) onSaveFailure();
       // The funnel counts first runs; a run from Settings is not one.

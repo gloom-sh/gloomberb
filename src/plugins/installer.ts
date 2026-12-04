@@ -27,13 +27,7 @@ import { compareSemver, requiredGloomberb } from "../utils/semver";
 import { VERSION } from "../version";
 import { fail } from "../cli/errors";
 
-/**
- * Installs, updates, links and removes plugins in the plugins folder. The
- * `install`, `update`, `remove` and `plugin link` commands, the marketplace
- * pane and the desktop's Bun side all come through here, so a plugin lands
- * the same way whichever of them asked. It runs git and bun, so it only loads
- * in a Bun process.
- */
+/** Installs, updates, links and removes plugins in the plugins folder. */
 
 const PLUGINS_DIR = getPluginsDir();
 
@@ -52,9 +46,8 @@ const GITHUB_SEGMENT_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._-]*(?![\s\S])/;
  */
 const COMMIT_PATTERN = /^[0-9a-f]{40}$/i;
 /**
- * A tag or branch name as git spells one: never starting with a dash, which
- * git would read as an option, and without `..`, `//`, `@{`, a trailing slash
- * or dot, or `.lock` at the end.
+ * A tag or branch name as git spells one: never starting with a dash, which git would read as an
+ * option, and without `..`, `//`, `@{`, a trailing slash or dot, or `.lock` at the end.
  */
 const PIN_REF_PATTERN = /^(?!.*\.\.)(?!.*\/\/)(?!.*@\{)(?!.*\.lock$)(?!.*[./]$)[A-Za-z0-9][A-Za-z0-9._/@+-]*$/;
 
@@ -384,21 +377,12 @@ async function checkoutPin(targetDir: string, pin: PluginPin, quiet: boolean, ti
   await checkoutCommit(targetDir, await fetchPin(targetDir, pin, quiet, timeoutMs), quiet, timeoutMs);
 }
 
-/**
- * Runs `bun install` in `targetDir` and links the host. `recordAs` is the
- * folder the plugin is installed under, when `targetDir` is where it is
- * being put together. Null when there was nothing to install or no bun.
- */
+/** Runs `bun install` in `targetDir` and links the host. */
 async function installDependencies(targetDir: string, quiet: boolean, timeoutMs?: number, recordAs: string = targetDir): Promise<RunResult | null> {
   const pkgPath = join(targetDir, "package.json");
   if (!existsSync(pkgPath)) return null;
   if (!quiet) console.log(cliStyles.muted("Installing plugin dependencies..."));
-  // --production: plugin repos depend on `gloomberb` as a devDependency so
-  // their own CI can typecheck against the real API. At runtime the host is
-  // symlinked in instead, and pulling a second full copy here would both
-  // waste a lot of disk and risk a duplicate React.
-  // Bun's own lines (its version, "[5.00ms] done") are kept off the
-  // terminal like git's, and shown only when they say why it failed.
+  // --production: plugin repos depend on `gloomberb` as a devDependency so their own CI can typecheck against the real API.
   const bun = bunCommand();
   const result = bun
     ? await recordDependencyInstall(recordAs, () => run(bun.command, ["install", "--production"], targetDir, { stdout: "pipe", stderr: "pipe" }, bun.env, timeoutMs)

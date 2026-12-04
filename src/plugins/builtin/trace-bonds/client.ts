@@ -68,9 +68,8 @@ export type BondQuery =
     /** The tape's own symbol root, matched exactly: `WHR` is `WHR4800338` and `WHR.GM`, never `WHRL…`. */
     root: string | null;
     /**
-     * A stock ticker the text can be, whose company is asked for when nothing
-     * else matches: `CMLSQ`, `BRK.B`, a code (`2318`, `601318`) or a listing
-     * (`2318.HK`, `2318:HKEX`).
+     * A stock ticker the text can be, whose company is asked for when nothing else matches: `CMLSQ`,
+     * `BRK.B`, a code (`2318`, `601318`) or a listing (`2318.HK`, `2318:HKEX`).
      */
     ticker: string | null;
   };
@@ -139,9 +138,8 @@ const TRADED: CompareFilter = { fieldName: "lastTradeDate", compareType: "GREATE
 const anyBond = () => true;
 
 /**
- * Whether an issue belongs to the symbol root asked for: `WHR` takes
- * `WHR4800338` and `WHR.GM` but not `WHRL1234`, so a short root does not
- * pull in every longer one that starts with it.
+ * Whether an issue belongs to the symbol root asked for: `WHR` takes `WHR4800338` and `WHR.GM` but not
+ * `WHRL1234`, so a short root does not pull in every longer one that starts with it.
  */
 function issueOfRoot(bond: Pick<CorporateBond, "symbol">, root: string): boolean {
   const issue = bond.symbol?.toUpperCase();
@@ -149,9 +147,8 @@ function issueOfRoot(bond: Pick<CorporateBond, "symbol">, root: string): boolean
 }
 
 /**
- * The root's issues and no longer root's, filtered by the tape: symbols
- * continue the root with a dot, a slash or a digit, which sort between
- * `WHR-` and `WHR:`, and a letter, which starts another root, sorts after.
+ * The root's issues and no longer root's, filtered by the tape: symbols continue the root with a dot,
+ * a slash or a digit, which sort between `WHR-` and `WHR:`, and a letter, which starts another root, sorts after.
  */
 function rootFilters(root: string): CompareFilter[] {
   return [

@@ -5,12 +5,7 @@ import { t, tf } from "../../../../../i18n";
 import type { ChatMessage } from "../../../../../api-client";
 import { displayWidth } from "../../../../../utils/format";
 
-/**
- * How many messages from other people came in while the reader was away from
- * the bottom, and are still below them. Nothing counts while the reader follows
- * the bottom, where each one is simply shown; the count starts over when they
- * reach it again, by any means, and in another channel.
- */
+/** How many messages from other people came in while the reader was away from the bottom, and are still below them. */
 export function useUnseenMessageCount({
   channelId,
   following,
@@ -24,9 +19,7 @@ export function useUnseenMessageCount({
   userId: string | undefined;
 }): number {
   const latestId = messages[messages.length - 1]?.id ?? null;
-  // The newest message the reader had reached the bottom with. Kept in state and
-  // moved during render, so a message that arrives at a reader who is following
-  // is never counted for the frame before an effect would catch up.
+  // The newest message the reader had reached the bottom with.
   const [seen, setSeen] = useState({ channelId, id: latestId });
   if (seen.channelId !== channelId || (following && seen.id !== latestId)) {
     setSeen({ channelId, id: latestId });

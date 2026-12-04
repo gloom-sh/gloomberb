@@ -2,20 +2,7 @@ import { lstatSync, symlinkSync } from "fs";
 import { lstat, readFile, readlink, stat, symlink, writeFile } from "fs/promises";
 import { basename, dirname, join, resolve } from "path";
 
-/**
- * The terminal command is `gloom`. `gloomberb`, its name before 0.18.4, keeps
- * working beside it, for scripts and habits.
- *
- * An install from before the rename has only `gloomberb`, and the ways it
- * updates (the standalone binary replacing itself, the desktop app replacing
- * its bundle) never add a command. So the new build adds `gloom` beside
- * `gloomberb` when it runs. A `gloom` that is already there, whatever it is,
- * is left alone, and a folder this user cannot write is skipped.
- *
- * The desktop app looks through PATH, which can hold a slow or unreachable
- * network folder, so its half only reads and writes asynchronously and runs
- * once the app is up.
- */
+/** The terminal command is `gloom`. */
 const COMMAND_NAME = "gloom";
 const LEGACY_COMMAND_NAME = "gloomberb";
 
@@ -43,10 +30,8 @@ function addSymlink(target: string, path: string): string | null {
 }
 
 /**
- * For the standalone binary, which updates by replacing itself: links the
- * other name to it in its own folder, `gloom` beside a `gloomberb` installed
- * before the rename (or `gloomberb` beside a `gloom`). Returns the link it
- * added, or null. A binary under any other name is left as it is.
+ * For the standalone binary, which updates by replacing itself: links the other name to it in its own
+ * folder, `gloom` beside a `gloomberb` installed before the rename (or `gloomberb` beside a `gloom`).
  */
 export function linkStandaloneCommand(execPath: string): string | null {
   const name = basename(execPath);
@@ -64,11 +49,7 @@ export const HOMEBREW_PREFIXES = ["/opt/homebrew", "/usr/local"];
 /** Homebrew's command folders on Apple Silicon and on Intel. */
 const HOMEBREW_BINS = HOMEBREW_PREFIXES.map((prefix) => join(prefix, "bin"));
 
-/**
- * Where a Mac keeps the desktop app's command: install.sh's folder, `~/bin`,
- * Homebrew's, then the rest of PATH. A GUI app's PATH rarely has the first
- * ones, so they are named outright.
- */
+/** Where a Mac keeps the desktop app's command: install.sh's folder, `~/bin`, Homebrew's, then the rest of PATH. */
 export function macCommandFolders(homeDir: string, pathEnv: string, homebrewBins: readonly string[] = HOMEBREW_BINS): string[] {
   return [...new Set([
     homeDir ? join(homeDir, ".local", "bin") : "",
@@ -88,11 +69,7 @@ async function pathExistsAsync(path: string, followLinks = false): Promise<boole
   }
 }
 
-/**
- * Next to a `gloomberb` link into an app bundle, adds `gloom` linked to the
- * same bundle's `gloom`. The target is written the way Homebrew writes its
- * own links, so a later `brew upgrade` sees the link as its own.
- */
+/** Next to a `gloomberb` link into an app bundle, adds `gloom` linked to the same bundle's `gloom`. */
 async function linkMacCommand(folder: string): Promise<string | null> {
   let target: string;
   try {

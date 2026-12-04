@@ -41,11 +41,7 @@ function trimLog(path: string): void {
   writePrivateFileSync(path, keep.slice(keep.indexOf("\n") + 1));
 }
 
-/**
- * The stall reporter for a Bun process (the terminal app, the desktop app's
- * main process). Its log and state are readable by the user alone: the log
- * says what the user was doing when the app froze.
- */
+/** The stall reporter for a Bun process (the terminal app, the desktop app's main process). */
 export function createNodeStallReporterHost(options: {
   /** The profile's data folder, or null before the config is loaded. */
   getDataDir(): string | null;

@@ -60,10 +60,7 @@ export interface IndicatorViewModel {
   chart: ValuationChartProjection;
   /** The dates the chart shows: the whole history when the range reaches past its start. */
   span: HistorySpan | null;
-  /**
-   * The first usable reading. The mean, the percentiles, the trend and the
-   * all-time high and low are taken from here whatever the range.
-   */
+  /** The first usable reading. */
   historyStart: string | null;
   asOf: string;
   /** How often the indicator is read when `asOf` is the first day of its period (Shiller's monthly CAPE); null otherwise. */

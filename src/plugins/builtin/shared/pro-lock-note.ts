@@ -13,25 +13,18 @@ export function lockNoteReason(note: string): string {
 export type FreeRouteContext = Pick<HeadlessPaneContext, "marketData" | "apiClient" | "signal" | "resolveInstrument">;
 
 /**
- * A free command a lock note can name in place of the locked function: what
- * it lists, and whether it has data for the symbol the reader asked about. A
- * note never sends a reader to a command that answers "No data".
+ * A free command a lock note can name in place of the locked function: what it lists, and whether it
+ * has data for the symbol the reader asked about.
  */
 export interface FreeRoute {
   /** The command and what it lists, finishing "Free, with no sign-in: ...". Run it signed out before naming it. */
   text(ticker: string, company: string): string;
   /**
-   * The same route as the pane's wall names it, in a few words finishing
-   * "Free: ..." with no period: the function a reader of the app opens
-   * (`SEC lists the 8-Ks, each with its items`), or the page.
+   * The same route as the pane's wall names it, in a few words finishing "Free: ..." with no period: the
+   * function a reader of the app opens (`SEC lists the 8-Ks, each with its items`), or the page.
    */
   wall(ticker: string): string;
-  /**
-   * Whether the route has data for the symbol, read as the route reads it.
-   * Leave it out only for a route that answers for every symbol the function
-   * takes. A read that fails, or is still out after a few seconds, counts as
-   * no data; pass `context.signal` on to reads that take one.
-   */
+  /** Whether the route has data for the symbol, read as the route reads it. */
   answers?(symbol: string, context: FreeRouteContext): Promise<boolean | null>;
 }
 
@@ -39,29 +32,19 @@ export interface FreeRoute {
 const ANSWER_TTL_MS = 5 * 60_000;
 
 /**
- * How long a note waits on its routes' data checks, all of them together: a
- * check still out then counts as no data, so a stalled service costs the note
- * its route, never the reader's command.
+ * How long a note waits on its routes' data checks, all of them together: a check still out then
+ * counts as no data, so a stalled service costs the note its route, never the reader's command.
  */
 const ROUTE_CHECK_WAIT_MS = 3_000;
 
-/**
- * How many symbols one route keeps an answer for. A pane's wall asks for every
- * ticker it is opened on, so over a long session the answers are bounded and
- * one that ran out leaves when the next is kept.
- */
+/** How many symbols one route keeps an answer for. */
 const ANSWERS_KEPT = 200;
 
 const answers = new WeakMap<FreeRoute, TtlCache<boolean | null>>();
 
 const answerKey = (symbol: string) => symbol.trim().toUpperCase();
 
-/**
- * Whether the route has data for the symbol, null when its check failed or was
- * still out at the deadline. A check that answered is kept for the TTL; one
- * that failed or ran out of time is dropped, so the next note checks again
- * rather than hiding the route for minutes over one slow read.
- */
+/** Whether the route has data for the symbol, null when its check failed or was still out at the deadline. */
 async function routeAnswers(route: FreeRoute, check: NonNullable<FreeRoute["answers"]>, symbol: string, context: FreeRouteContext, deadline: number): Promise<boolean | null> {
   const bySymbol = answers.get(route) ?? createTtlCache<boolean | null>({ ttlMs: ANSWER_TTL_MS, maxEntries: ANSWERS_KEPT, dropExpired: true });
   answers.set(route, bySymbol);
@@ -88,25 +71,18 @@ export interface ProLock {
   does: string;
   /** What the wall hides, as the object of "none of" and "to read": "it" or "them". */
   shows: "it" | "them";
-  /**
-   * The free routes, best first: the note and the wall name the first with
-   * data for the symbol (`lockOffer`), or none.
-   */
+  /** The free routes, best first: the note and the wall name the first with data for the symbol (`lockOffer`), or none. */
   free?: readonly FreeRoute[];
   /** What the wall asks for: Gloom Cloud Pro (default), or only a free Gloom account. */
   needs?: "pro" | "sign-in";
   /**
-   * Whether the function takes a ticker: `none` for a board such as FLOW,
-   * `optional` for one that also lists every company (CALLS, JOBS), where the
-   * command repeats the ticker only when the reader gave one. Default `ticker`.
+   * Whether the function takes a ticker: `none` for a board such as FLOW, `optional` for one that also
+   * lists every company (CALLS, JOBS), where the command repeats the ticker only when the reader gave one.
    */
   argument?: "ticker" | "optional" | "none";
   /**
-   * For a function that reads what its free routes read (RISK the SEC's
-   * 10-Ks and 20-Fs, FLOW the listing's options): the sentence the note
-   * says when every route answered that the symbol has none. The note then
-   * gives no unlock instructions for that request, and the wall gives way to
-   * the sentence alone: upgrading won't add coverage for that listing.
+   * For a function that reads what its free routes read (RISK the SEC's 10-Ks and 20-Fs, FLOW the
+   * listing's options): the sentence the note says when every route answered that the symbol has none.
    */
   noneFor?: (ticker: string) => string;
 }
@@ -129,10 +105,8 @@ function candidateRoutes(routes: readonly FreeRoute[]): readonly FreeRoute[] {
 }
 
 /**
- * The offer the candidates' answers make, best first, up to the first with
- * data: GUIDE's guidance ranges where it covers the company, else its 8-Ks.
- * Every check answering no leaves the symbol uncovered where the function
- * reads what they read; a failed or stalled one is not known to.
+ * The offer the candidates' answers make, best first, up to the first with data: GUIDE's guidance
+ * ranges where it covers the company, else its 8-Ks.
  */
 function offerFrom(pane: Pick<ProLock, "noneFor">, candidates: readonly FreeRoute[], answered: ReadonlyArray<boolean | null>): LockOffer {
   const first = answered.indexOf(true);
@@ -140,13 +114,7 @@ function offerFrom(pane: Pick<ProLock, "noneFor">, candidates: readonly FreeRout
   return { free: null, uncovered: !!pane.noneFor && candidates.length > 0 && answered.length === candidates.length && answered.every((answer) => answer === false) };
 }
 
-/**
- * What the lock offers for the symbol. The routes' checks run together under
- * one deadline, so a stalled first route neither holds the answer past it nor
- * keeps the next route from being named. Without a symbol the routes read
- * `<ticker>` and the first is named; without a way to read data, only a route
- * that answers for every symbol is.
- */
+/** What the lock offers for the symbol. */
 export async function lockOffer(pane: Pick<ProLock, "free" | "noneFor">, symbol: string | null, context?: FreeRouteContext): Promise<LockOffer> {
   const routes = pane.free ?? [];
   if (!symbol) return { free: routes[0] ?? null, uncovered: false };
@@ -163,12 +131,7 @@ export async function lockOffer(pane: Pick<ProLock, "free" | "noneFor">, symbol:
   return offerFrom(pane, candidates, answered);
 }
 
-/**
- * The offer where it takes no asking: no symbol, no route to check, or every
- * check it rests on answered within the TTL. Null while one would have to
- * run. For a wall drawn again (a tab switched back to), which then never
- * shows its wait a second time.
- */
+/** The offer where it takes no asking: no symbol, no route to check, or every check it rests on answered within the TTL. */
 export function knownLockOffer(pane: Pick<ProLock, "free" | "noneFor">, symbol: string | null): LockOffer | null {
   const routes = pane.free ?? [];
   if (!symbol) return { free: routes[0] ?? null, uncovered: false };
@@ -192,10 +155,8 @@ export interface LockWallCopy {
 }
 
 /**
- * The wall's words for an offer, at the gate the wall stands for: the sign-in
- * wall of a session that is missing or unverified, or the upgrade wall of a
- * plan without access. A wall that only asks for a free account says its
- * route needs no sign-in, since the account it asks for is free too.
+ * The wall's words for an offer, at the gate the wall stands for: the sign-in wall of a session that
+ * is missing or unverified, or the upgrade wall of a plan without access.
  */
 export function lockWallCopy(pane: Pick<ProLock, "needs" | "noneFor">, offer: LockOffer, symbol: string | null, gate: PaneLock["gate"]): LockWallCopy {
   const ticker = symbol ?? "<ticker>";

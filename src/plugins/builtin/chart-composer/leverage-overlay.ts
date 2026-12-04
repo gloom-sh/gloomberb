@@ -51,12 +51,7 @@ function hasLeverageOverlay(spec: ChartSpec): boolean {
   return spec.studies.some((study) => study.kind === "leverage" || study.kind === "leverage-decay");
 }
 
-/**
- * Whether a report of this chart could draw a daily objective at all: a
- * price comparison without one yet, over daily bars. One session's chart, or
- * bars asked for by the week, month or hour, would only warn that the line
- * needs daily bars, so its legs' facts are not asked for.
- */
+/** Whether a report of this chart could draw a daily objective at all: a price comparison without one yet, over daily bars. */
 export function mayDrawDailyObjective(spec: ChartSpec): boolean {
   if (hasLeverageOverlay(spec) || !priceComparisonSeriesIds(spec)) return false;
   if (spec.viewport.range === "1D" && !spec.viewport.dateWindow) return false;
@@ -64,13 +59,8 @@ export function mayDrawDailyObjective(spec: ChartSpec): boolean {
 }
 
 /**
- * A price comparison with each leveraged or inverse fund's daily objective
- * drawn beside it: `factor` times its index fund each session, compounded
- * from where the chart compares (3× daily QQQ beside TQQQ), with the index
- * fund added as a leg when the chart has no room for it otherwise, and the
- * fund's decay against that line and against the factor times the index
- * fund's period return in a Decay panel. Any other chart, or a chart that
- * already draws an objective, is returned as it was.
+ * A price comparison with each leveraged or inverse fund's daily objective drawn beside it: `factor`
+ * times its index fund each session, compounded from where the chart compares (3× daily QQQ beside TQQQ), with the index fund added as a leg when the chart has no room for it otherwise, and the fund's decay against that line and against the factor times the index fund's period return in a Decay panel.
  */
 export function withLeverageOverlay(spec: ChartSpec, objectives: ReadonlyMap<string, DailyObjective>): ChartSpec {
   const compared = priceComparisonSeriesIds(spec);

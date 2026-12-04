@@ -38,13 +38,7 @@ import type { PaneScreenshotResult } from "./screenshot-types";
 import { assessPaneScreenshot, shotLoadedNothing } from "./screenshot-assessment";
 import { LIVE_STREAMING_SETTING_KEY } from "../../state/hooks/live-streaming";
 
-/**
- * Whether a capture's footer keeps a row for the dated status line. A pane of
- * the user's own state (notes, connections, documentation) declares `local`:
- * it has no data to date, and "not a live feed" would be said of its own
- * state. A capture that loaded nothing gives the row back later
- * (`shotLoadedNothing`).
- */
+/** Whether a capture's footer keeps a row for the dated status line. */
 function shotHasStatusLine(resolved: Pick<ResolvedPaneFunction, "pane" | "template">): boolean {
   return !declaredReportFreshness(resolved).local;
 }
@@ -74,17 +68,7 @@ function recordBridgedQuotes(bridge: DesktopPaneShotBridge, onSavedCopy?: (saved
   };
 }
 
-/**
- * How current a capture's data is (`captureStatusLine`). A pane that dates its
- * view itself (the news wire's delay, FXC's rates) is taken at its word, and so
- * is a report that says what its data is (EE's estimates, MDAY's study): the
- * quotes the page loaded beside them do not date them. A pane that declares a
- * status is never dated by the quotes it shows; otherwise those quotes date it,
- * with their delay and observation dates. Then the pane's report, as
- * `fn` ends; then what the rendered view carries. A function that opens one
- * view of a pane hosting several declares it on its template (DDIS in Fixed
- * Income), so its filings, not the issuer's stock quote, date the capture.
- */
+/** How current a capture's data is (`captureStatusLine`). */
 function shotFreshness(
   resolved: Pick<ResolvedPaneFunction, "pane" | "template">,
   payload: Pick<DesktopPaneShotPayload, "financials" | "instrumentFinancials">,
@@ -134,9 +118,8 @@ function shotFreshness(
 }
 
 /**
- * A capture's data dated as its `fn` report dates it, from the same loader:
- * COT's weekly report, CHOKE's transits, GPU's prices. Undefined for a pane
- * without a report, or when it did not load.
+ * A capture's data dated as its `fn` report dates it, from the same loader: COT's weekly report,
+ * CHOKE's transits, GPU's prices.
  */
 async function reportShotFreshness(
   resolved: Pick<ResolvedPaneFunction, "headless">,
@@ -160,11 +143,7 @@ interface ShotReportCoverage {
   gaps?: string;
 }
 
-/**
- * Whether the pane's report covers what was asked, loaded once with the
- * capture's other uses of it. Undefined for a pane without a report, or when
- * it did not load.
- */
+/** Whether the pane's report covers what was asked, loaded once with the capture's other uses of it. */
 async function reportShotCoverage(
   resolved: Pick<ResolvedPaneFunction, "headless">,
   loadModel: () => Promise<LoadedHeadlessPaneModel>,
@@ -182,9 +161,8 @@ async function reportShotCoverage(
 }
 
 /**
- * The capture's result with its report's completeness: a capture of a partial
- * report is partial too, whatever the rendered view shows. Whether the image
- * is fit to use stays what the render says.
+ * The capture's result with its report's completeness: a capture of a partial report is partial too,
+ * whatever the rendered view shows.
  */
 function withReportCoverage(result: PaneScreenshotResult, coverage: ShotReportCoverage | undefined): PaneScreenshotResult {
   if (!coverage || coverage.complete) return result;
@@ -200,10 +178,8 @@ function withReportCoverage(result: PaneScreenshotResult, coverage: ShotReportCo
 const SHOT_REPORT_WAIT_MS = 20_000;
 
 /**
- * The report options for what the capture shows, where that is not what it
- * was asked for: the tab it shows (`shownReportTab`), and the view the pane
- * says it stands in (`renderedReportOptions`: OVDV's stored close while the
- * chain is closed). Undefined when it shows what was asked.
+ * The report options for what the capture shows, where that is not what it was asked for: the tab it
+ * shows (`shownReportTab`), and the view the pane says it stands in (`renderedReportOptions`: OVDV's stored close while the chain is closed).
  */
 function shownReportOptions(
   resolved: Pick<ResolvedPaneFunction, "headless" | "options">,
@@ -216,10 +192,8 @@ function shownReportOptions(
 }
 
 /**
- * The value of the report's `tab` option for the tab the capture shows, when
- * it was asked for another: `DOE --tab all` draws Crude, so it is dated by
- * Wednesday's petroleum report, not by Thursday's gas storage. Undefined when
- * it shows the tab asked for.
+ * The value of the report's `tab` option for the tab the capture shows, when it was asked for another:
+ * `DOE --tab all` draws Crude, so it is dated by Wednesday's petroleum report, not by Thursday's gas storage.
  */
 function shownReportTab(
   resolved: Pick<ResolvedPaneFunction, "headless" | "options">,
@@ -292,9 +266,8 @@ export async function renderDesktopShot({
   captureImage?: boolean;
   onlyUsable?: boolean;
   /**
-   * Called when the report behind the status line was still loading at the
-   * wait's end: the load was aborted, but a loader that ignores the signal
-   * may keep the process alive.
+   * Called when the report behind the status line was still loading at the wait's end: the load was
+   * aborted, but a loader that ignores the signal may keep the process alive.
    */
   onStalledReport?: () => void;
   /** Called once the pane's data is read and the page starts to draw it. */

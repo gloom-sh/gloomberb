@@ -38,12 +38,8 @@ export function rangeRowChrome(labelWidth: number, endpointWidth: number): numbe
 }
 
 /**
- * How a range row writes its ends: as the quote prints a price ($5,072.00),
- * or, on a row too narrow for those beside a track even under its short
- * label, the bare number: a 27-cell CC=F pane cut its highs, "Day $5,072.00
- * ● $5,28". From 100 up a compact end drops the decimals the low and the
- * high do not need to read apart (5,072 and 5,287, but 150.1 and 150.4, never
- * 150 twice); below 100 it keeps them, or 18.13 and 18.60 would read 18 and 19.
+ * How a range row writes its ends: as the quote prints a price ($5,072.00), or, on a row too narrow
+ * for those beside a track even under its short label, the bare number: a 27-cell CC=F pane cut its highs, "Day $5,072.00 ● $5,28".
  */
 type RangeEndpointStyle = "price" | "compact";
 
@@ -93,11 +89,7 @@ export function rangeEndpointStyle(width: number, shortLabelWidth: number, price
   return width - rangeRowChrome(shortLabelWidth, priceEndpointWidth) < RANGE_MIN_TRACK_WIDTH ? "compact" : "price";
 }
 
-/**
- * Where the price sits in a range, on one row: the label, the low, a track
- * with a neutral marker and the high. The marker is the position, so no
- * percentage repeats it.
- */
+/** Where the price sits in a range, on one row: the label, the low, a track with a neutral marker and the high. */
 export function CompactRangeBar({
   current,
   low,

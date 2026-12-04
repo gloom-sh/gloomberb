@@ -1,8 +1,6 @@
 /**
- * QR / device sign-in flow: start a device authorization, show the code, and
- * poll until the Gloom companion app approves it. On approval the session is
- * adopted through the same persistence and API-client path boot restoration
- * uses, so the rest of the app sees a normal signed-in session.
+ * QR / device sign-in flow: start a device authorization, show the code, and poll until the Gloom
+ * companion app approves it.
  */
 import { logFailure } from "../utils/log-failure";
 import {
@@ -27,11 +25,7 @@ export interface DeviceSignInSnapshot {
   verificationUri: string | null;
   /** Signed-in user once phase is "approved". */
   user: AuthUser | null;
-  /**
-   * Last transport problem. While phase stays "waiting" this is a transient
-   * poll failure that is being retried with backoff; with phase "error" the
-   * start call itself is being retried.
-   */
+  /** Last transport problem. */
   error: string | null;
 }
 

@@ -7,9 +7,8 @@ const WEEKDAY_BARS_PER_YEAR = 260;
 /** Daily bars in a year for an asset that trades every day, such as crypto. */
 const CALENDAR_BARS_PER_YEAR = 365;
 /**
- * Share of observation days a weekday has to carry, for Saturday and Sunday
- * alike, before the series counts as trading every day. A lone stray weekend
- * print in an exchange history is under it; a 24/7 series sits near 14%.
+ * Share of observation days a weekday has to carry, for Saturday and Sunday alike, before the series
+ * counts as trading every day.
  */
 const MIN_WEEKEND_DAY_SHARE = 0.05;
 const DAY_MS = 86_400_000;
@@ -28,14 +27,8 @@ export function currencyPairInstrument(symbol: string | undefined, exchange?: st
 }
 
 /**
- * Daily bars the series holds in a year: 365 when it has both Saturday and
- * Sunday observations (24/7 assets), 260 for a currency pair, which trades on
- * every weekday with no exchange holidays, and 252 otherwise (exchange
- * sessions). A pair is told by what it is, not by its dates, so a month of it
- * is annualised as a year is. Both weekend days are required so a venue that
- * trades Sunday to Thursday, or whose bars start late on the previous evening
- * in UTC, is not read as trading every day. Annualised volatility and Sharpe
- * scale with the square root of this, and a one-year window is this many bars.
+ * Daily bars the series holds in a year: 365 when it has both Saturday and Sunday observations (24/7
+ * assets), 260 for a currency pair, which trades on every weekday with no exchange holidays, and 252 otherwise (exchange sessions).
  */
 export function barsPerYear(times: Iterable<Date | string | number>, instrument: BarsPerYearInstrument = {}): BarsPerYear {
   const days = new Set<number>();

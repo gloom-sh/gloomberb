@@ -13,11 +13,8 @@ const MAX_TEXT_LENGTH = 200;
 const MIN_FALLBACK_LENGTH = 3;
 
 /**
- * The text `news` was asked to search for rather than a symbol: several words,
- * quoted or not (`news "european gas"`, `news european gas`), or one word that
- * still carries its quotes (`news '"gold"'`: a shell drops one pair, so the
- * word keeps the inner pair). A bare word is a symbol until nothing answers
- * to it (`newsFallbackText`).
+ * The text `news` was asked to search for rather than a symbol: several words, quoted or not (`news
+ * "european gas"`, `news european gas`), or one word that still carries its quotes (`news '"gold"'`: a shell drops one pair, so the word keeps the inner pair).
  */
 export function newsSearchText(args: readonly string[]): string | null {
   const text = args.join(" ").trim().replace(/\s+/g, " ");
@@ -42,13 +39,8 @@ function companyNameWords(companyName: string): string[] {
 }
 
 /**
- * Whether a word typed for `news` may mean more than the listing it found:
- * a plain word (letters only, three or more, typed with a lower-case letter,
- * as a word is and a ticker rarely is) that is a whole word of the company's
- * name, the name split at its case changes too ("gold" for Gold.com Inc.,
- * "gap" for The Gap, "peso" for PesoRama Inc.); a word a name only starts
- * with ("cost" in Costco, "app" in AppLovin) is not. The stories then decide
- * (`wordMeansMore`).
+ * Whether a word typed for `news` may mean more than the listing it found: a plain word (letters only,
+ * three or more, typed with a lower-case letter, as a word is and a ticker rarely is) that is a whole word of the company's name, the name split at its case changes too ("gold" for Gold.com Inc., "gap" for The Gap, "peso" for PesoRama Inc.); a word a name only starts with ("cost" in Costco, "app" in AppLovin) is not.
  */
 export function commonWordCandidate(typed: string, companyName: string | null | undefined): boolean {
   const word = typed.trim();
@@ -57,10 +49,8 @@ export function commonWordCandidate(typed: string, companyName: string | null | 
 }
 
 /**
- * Whether the stories that mention a word are mostly about something else
- * than the ticker it resolved to: three or more stories, fewer than half of
- * them filed under the ticker. "gold" is mostly the metal's market; "meta"
- * is mostly Meta Platforms.
+ * Whether the stories that mention a word are mostly about something else than the ticker it resolved
+ * to: three or more stories, fewer than half of them filed under the ticker.
  */
 export function wordMeansMore(stories: readonly NewsArticle[], symbol: string, key = symbol): boolean {
   if (stories.length < 3) return false;
@@ -260,9 +250,8 @@ export interface CommodityNewsRoute {
 }
 
 /**
- * The future of the commodity a search names, offered when no story matched:
- * `news KC=F` searches the stories of coffee, so it is offered only when
- * those are not what just found nothing and they have a story to show.
+ * The future of the commodity a search names, offered when no story matched: `news KC=F` searches the
+ * stories of coffee, so it is offered only when those are not what just found nothing and they have a story to show.
  */
 export async function commodityNewsRoute(text: string): Promise<CommodityNewsRoute | null> {
   const contract = commodityNamedIn(text);

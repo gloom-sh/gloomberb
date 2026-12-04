@@ -2,8 +2,6 @@ import { blendHex, relativeLuminance } from "../../../../theme/color-utils";
 import type { Theme } from "../../../../theme/themes";
 
 // The Gloom mark: a lit dot with two soft halos of the same color on a tile.
-// The official icon is mint on graphite; the desktop Dock icon repaints it in
-// the active theme's accent.
 const APP_ICON_ACCENT = "#6de7b6";
 const APP_ICON_BACKGROUND = "#252628";
 

@@ -3,9 +3,8 @@ import type { BrokerAccount, BrokerOrder, BrokerOrderClass, BrokerOrderLinkRole,
 import { brokerOrderKey, canChangeBrokerOrder } from "./orders-data";
 
 /**
- * Brackets, OCO pairs and trailing stops: what a broker takes, what a draft of
- * one must hold, and how the orders it becomes are listed together. The broker
- * places and runs them; nothing here makes one out of separate orders.
+ * Brackets, OCO pairs and trailing stops: what a broker takes, what a draft of one must hold, and how
+ * the orders it becomes are listed together.
  */
 
 export type LinkedFeature = BrokerOrderClass | "trailing";
@@ -85,10 +84,7 @@ export function restingEntryPrice(request: BrokerOrderRequest, quote: Pick<Quote
   return undefined;
 }
 
-/**
- * Checks a draft's bracket, OCO pair or trailing stop against what the broker
- * declared, before any preview. Throws with the reason to show.
- */
+/** Checks a draft's bracket, OCO pair or trailing stop against what the broker declared, before any preview. */
 export function checkLinkedOrder(request: BrokerOrderRequest, capabilities: BrokerTradingCapabilities, brokerName: string, checkPrice: (value: number, label: string) => void): void {
   const buy = request.action === "BUY";
   const trailing = request.orderType === "TRAIL";

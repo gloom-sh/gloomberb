@@ -15,11 +15,7 @@ function resolveColumnClock(columns: readonly ColumnConfig[]): "age" | "day" | n
   return clock;
 }
 
-/**
- * The clock time-relative columns read. Quote ages tick once a second while
- * an AGE column is shown; held days and event dates only move at the UTC day
- * boundary. Nothing runs while the app is hidden or no such column is shown.
- */
+/** The clock time-relative columns read. */
 export function useColumnClock(columns: readonly ColumnConfig[], active: boolean): number {
   const clock = active ? resolveColumnClock(columns) : null;
   const [now, setNow] = useState(Date.now);

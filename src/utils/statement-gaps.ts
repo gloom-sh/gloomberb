@@ -1,11 +1,7 @@
 import type { EarningsField, FinancialStatement, StatementGapField } from "../types/financials";
 import { isIncomeStatementField } from "./income-statement";
 
-/**
- * Lines outside net income that a source can declare unavailable for a period.
- * Net income lines use the same `unavailableFields` list but keep their own
- * per-field owners (see income-statement.ts).
- */
+/** Lines outside net income that a source can declare unavailable for a period. */
 const STATEMENT_GAP_FIELDS = ["totalRevenue", "operatingRevenue", "pretaxIncome", "taxProvision"] as const satisfies readonly StatementGapField[];
 const EARNINGS_FIELDS = ["basicEps", "eps"] as const satisfies readonly EarningsField[];
 
@@ -48,12 +44,7 @@ export function withStatementGaps<T extends FinancialStatement>(row: T, fields: 
   return result;
 }
 
-/**
- * Carry declared gaps into a row merged from these inputs. A gap any input
- * declares wins over another input's value, so neither a vendor figure nor a
- * chart residual can fill it. Net income entries already on the target stay
- * as their owner merge left them.
- */
+/** Carry declared gaps into a row merged from these inputs. */
 export function mergeStatementGaps(target: FinancialStatement, rows: readonly (FinancialStatement | undefined)[]): void {
   const lines = STATEMENT_GAP_FIELDS.filter((field) => rows.some((row) => hasStatementGap(row, field)));
   const earnings = EARNINGS_FIELDS.filter((field) => rows.some((row) => hasStatementGap(row, field)));
@@ -66,10 +57,7 @@ export function mergeStatementGaps(target: FinancialStatement, rows: readonly (F
   for (const field of [...lines, ...earnings]) removeValue(target, field);
 }
 
-// Gloom Cloud strips a withdrawn value and names it with an id on the row,
-// such as "…-2025q4-revenue". The suffix names the line; the row is the period.
-// This bridge goes away once the payload lists the lines in `unavailableFields`
-// and `unavailableEarnings` itself.
+// Gloom Cloud strips a withdrawn value and names it with an id on the row, such as "…-2025q4-revenue".
 const WITHDRAWN_LINE_SUFFIXES: ReadonlyArray<readonly [string, GapField]> = [
   ["-operating-revenue", "operatingRevenue"],
   ["-revenue", "totalRevenue"],

@@ -82,9 +82,8 @@ export interface ChartPaneModel extends HeadlessSeriesResult {
 }
 
 /**
- * Map series read straight from the Cloud client, so a report or screenshot
- * charts them where plugin capability handlers are not running; every other
- * capability series goes through the registry as before.
+ * Map series read straight from the Cloud client, so a report or screenshot charts them where plugin
+ * capability handlers are not running; every other capability series goes through the registry as before.
  */
 function headlessCapabilityResolver(context: HeadlessPaneContext) {
   const registry = context.capabilities ? createChartSeriesResolver(context.capabilities) : null;
@@ -108,9 +107,7 @@ export async function loadChartPaneModel(
   const primaryHistories = new Map<string, { key: string; rank: number }>();
   const instruments = new Map<string, InstrumentRef>();
   const resolvedSeries = new Map<string, ChartSeriesSpec>();
-  // The pane extends settled bars with streamed quotes. A report has no
-  // stream, so a current window takes the latest quote once instead, read
-  // beside the histories: a listing named with its venue does not wait for it.
+  // The pane extends settled bars with streamed quotes.
   const quoteOverrides = new Map<string, Quote>();
   // A window of set dates (YTD, --from) ends where its dates do, so no quote extends its bars. The quote still
   // names each company: a listing whose history carries no quote (0700:HKEX, MC:EPA) printed `—` for a name.

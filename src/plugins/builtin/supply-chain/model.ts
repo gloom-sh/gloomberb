@@ -12,9 +12,8 @@ const ROLE_SLOTS: Readonly<Record<SupplyRole, string>> = {
   supplier: SERIES_COLORS[0], customer: SERIES_COLORS[1], partner: SERIES_COLORS[3], competitor: SERIES_COLORS[5], investee: SERIES_COLORS[7],
 };
 /**
- * One colour per role, the same in the table, the flow, the graph and the
- * evidence, as the drawing theme reads it: its colour-blind palette, and a
- * shade that reads on a light page.
+ * One colour per role, the same in the table, the flow, the graph and the evidence, as the drawing
+ * theme reads it: its colour-blind palette, and a shade that reads on a light page.
  */
 export const ROLE_COLORS: Readonly<Record<SupplyRole, string>> = currentThemeColorSet(ROLE_SLOTS);
 
@@ -41,18 +40,15 @@ export function counterpartyLabel(row: Pick<SupplyRow, "counterparty" | "pctBasi
   return name.replace(GENERIC_WORDS, (word) => word.toLowerCase()).replace(/^./, (first) => first.toUpperCase());
 }
 /**
- * A related-party (connected) trade the report prints: the counterparty is
- * the company's parent, its group or a company under the same control. The
- * server labels a row one only when every disclosure behind it is one.
+ * A related-party (connected) trade the report prints: the counterparty is the company's parent, its
+ * group or a company under the same control.
  */
 export const isRelatedParty = (row: Pick<SupplyRow, "relatedParty">) => row.relatedParty === true;
 /** A company and its subsidiaries ("X及其子公司"): the figure is the group's, not X's alone. */
 const namedGroup = (row: SupplyRow) => row.entityScope === "group" && !row.counterparty.aggregate;
 /**
- * What the counterparty is beside its name, the same in the table, the flow
- * and the graph: a cohort group, an undisclosed name, a related party (so a
- * parent's group never reads as a plain supplier or customer), and a company
- * with its subsidiaries as a group. `short` for a narrow column.
+ * What the counterparty is beside its name, the same in the table, the flow and the graph: a cohort
+ * group, an undisclosed name, a related party (so a parent's group never reads as a plain supplier or customer), and a company with its subsidiaries as a group.
  */
 export const counterpartyKindLabel = (row: SupplyRow, short = false) => {
   const kind = counterpartyKind(row);

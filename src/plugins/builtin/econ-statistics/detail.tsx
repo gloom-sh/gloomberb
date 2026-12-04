@@ -21,11 +21,7 @@ function statAxis(stat: StatDef): SeriesAxis {
   };
 }
 
-/**
- * The selected statistic: its range figures, the chart filling the column, and
- * the official series it comes from. The mean is in the chart legend and the
- * percentile in the table row, so neither repeats here.
- */
+/** The selected statistic: its range figures, the chart filling the column, and the official series it comes from. */
 export function StatDetail({
   view,
   width,

@@ -1,10 +1,8 @@
 import { allocateCompositePanelHeights } from "./scene";
 
 /**
- * How a chart pane lays its chart out, as the user left it: the panels'
- * heights, a panel given the whole plot, the drawing tool bar kept open and the
- * legend collapsed. Kept in the pane's settings beside its drawings, so it
- * outlives a restart; a chart outside a pane keeps it while it is mounted.
+ * How a chart pane lays its chart out, as the user left it: the panels' heights, a panel given the
+ * whole plot, the drawing tool bar kept open and the legend collapsed.
  */
 export const CHART_LAYOUT_SETTING_KEY = "chartLayout";
 
@@ -16,10 +14,7 @@ export interface ChartLayoutPrefs {
   panelWeights?: Readonly<Record<string, number>>;
   /** The panel given the whole plot while the others wait. */
   maximizedPanelId?: string;
-  /**
-   * The drawing tool bar is kept open. It is folded to the tool in hand
-   * otherwise, and opens under the pointer.
-   */
+  /** The drawing tool bar is kept open. */
   toolbarPinned?: boolean;
   /** The legend shows its first series and how many more it holds. */
   legendCollapsed?: boolean;
@@ -58,9 +53,8 @@ export function minimumPanelRows(plotRows: number, panelCount: number): number {
 }
 
 /**
- * Rows as weights in the unit the panels' own weights add up to (`weightTotal`
- * over the same panels), so each panel lays out at exactly its rows and a
- * pane resized later keeps the split.
+ * Rows as weights in the unit the panels' own weights add up to (`weightTotal` over the same panels),
+ * so each panel lays out at exactly its rows and a pane resized later keeps the split.
  */
 function weightsFromRows(
   rows: readonly { id: string; rows: number }[],
@@ -72,9 +66,8 @@ function weightsFromRows(
 }
 
 /**
- * The boundary above panel `index` moved down by `deltaRows` (up when
- * negative): the panel above gains what the one below gives, each keeping
- * `minRows`. The others keep theirs.
+ * The boundary above panel `index` moved down by `deltaRows` (up when negative): the panel above gains
+ * what the one below gives, each keeping `minRows`.
  */
 function movePanelBoundary(rows: readonly number[], index: number, deltaRows: number, minRows: number): number[] {
   const next = [...rows];
@@ -91,9 +84,8 @@ function movePanelBoundary(rows: readonly number[], index: number, deltaRows: nu
 }
 
 /**
- * The weights a drag on the line above panel `index` sets, from the rows the
- * panels had when it started: null until the line has moved a whole row, so
- * a click that jitters by a few pixels keeps the split as it was.
+ * The weights a drag on the line above panel `index` sets, from the rows the panels had when it
+ * started: null until the line has moved a whole row, so a click that jitters by a few pixels keeps the split as it was.
  */
 export function draggedPanelWeights(
   start: { rows: readonly { id: string; rows: number }[]; weightTotal: number },
@@ -107,12 +99,7 @@ export function draggedPanelWeights(
   return weightsFromRows(start.rows.map((entry, position) => ({ id: entry.id, rows: next[position]! })), start.weightTotal);
 }
 
-/**
- * The top panel's weight for it to lay out a row taller (1) or shorter (-1).
- * The panels below keep their weights, so they share what is left as they did
- * and a step back undoes a step. Null when the top panel would go under
- * `minRows`, or a panel below that has it would.
- */
+/** The top panel's weight for it to lay out a row taller (1) or shorter (-1). */
 export function stepTopPanel(
   panels: readonly { rows: number; weight: number }[],
   direction: 1 | -1,
@@ -134,13 +121,8 @@ export function stepTopPanel(
 }
 
 /**
- * A legend line with more entries than it has room for ends on a whole entry
- * and counts the ones past it: `× 0700 -44.08% in HKD +3`, never a value cut
- * through (`o MC -37.84` of -37.84%) beside a total that reads as part of it.
- * `widths` are the entries' cells, one cell apart. `shown` entries stay whole
- * from the line's start in `width` cells, `more` are past them, and the count
- * takes `countWidth` cells with its gap. A first entry wider than the line is
- * the one entry cut, in what the count leaves. Null when the line holds them all.
+ * A legend line with more entries than it has room for ends on a whole entry and counts the ones past
+ * it: `× 0700 -44.08% in HKD +3`, never a value cut through (`o MC -37.84` of -37.84%) beside a total that reads as part of it.
  */
 export function fitLegendLine(
   widths: readonly number[],

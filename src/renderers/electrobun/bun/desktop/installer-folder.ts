@@ -6,27 +6,8 @@ import { DESKTOP_APP_IDENTIFIERS } from "../../shared/app-name";
 import { psString, runScriptInBackground, writePowerShellScript } from "./windows-script";
 
 /**
- * Electrobun 2 updates a Windows install only in its own folder,
- * `<local app data>\<identifier>\<channel>\app`: its native update manager
- * refuses any other, and its launcher writes the install's records there
- * (the uninstaller, its Apps & features entry, the Start menu and Desktop
- * shortcuts). The Windows installer (scripts/windows-installer.iss) installs
- * into that folder too.
- *
- * Installer installs from before Electrobun 2 live in the installer's own
- * folder, `Programs\Gloom` unless the user picked another, with the
- * installer's uninstall entry and the `gloom` command's PATH entry leading
- * there. The last of those builds updates into Electrobun's folder and opens
- * this build from it. This build then retires the installer's folder: its
- * own uninstaller removes what it installed, its entry and PATH entry, and
- * the shortcuts it made, which the launcher had just pointed at this folder
- * and which come back here. What it leaves in a folder the installer picked
- * (files the app wrote there) goes too; one the user picked keeps them.
- * It runs in the background, once the window is up. Until it finishes,
- * a file beside the app's folder names the installer's folder, and the next
- * start runs it again: after the old build was still open, its uninstaller
- * failed (its entry stays, for the next try), or a shortcut or PATH could
- * not be written.
+ * Electrobun 2 updates a Windows install only in its own folder, `<local app
+ * data>\<identifier>\<channel>\app`: its native update manager refuses any other, and its launcher writes the install's records there (the uninstaller, its Apps & features entry, the Start menu and Desktop shortcuts).
  */
 
 /** The installer's AppId, which names its uninstall entry (windows-installer.iss). */

@@ -48,12 +48,7 @@ type FocusableNode = {
 type FocusedNode = { blur?(): void; closest?(selector: string): unknown; matches?(selector: string): boolean };
 type SettingsDocument = { activeElement: FocusedNode | null; getElementById(id: string): FocusableNode | null };
 
-/**
- * The highlighted row is where the keyboard acts. A control a click or a closed
- * menu left focused elsewhere in the dialog would take Enter for its own row,
- * so it lets go when the highlight moves away from it. Returns the DOM id the
- * row carries: a Box ref is cell geometry, not the element.
- */
+/** The highlighted row is where the keyboard acts. */
 function useFollowHighlight(selected: boolean): string {
   const rowId = `pane-setting-row-${useId()}`;
   useEffect(() => {

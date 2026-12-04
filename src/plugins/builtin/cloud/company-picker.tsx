@@ -1,17 +1,4 @@
-/**
- * "Which companies do you follow?", asked once of a brand-new account whose
- * lists are still the ones the app seeded. Alerts on the seeded tickers bring
- * about 3.5% of idle people back, against 8.8% for tickers they chose and
- * 13.5% for positions, and the Monday brief only covers chosen tickers. So
- * the picks go on the watchlist and the seeded names nobody picked come off:
- * the list becomes theirs, and the server can tell (fewer than 7 starters
- * left means the list was made by hand).
- *
- * The native onboarding already asks for a holding or a followed company, so
- * this is for everyone who signs up without it, which is most people: the web
- * terminal and sign-ups from gloom.sh. It uses the onboarding's card so the
- * two read as one product.
- */
+/** "Which companies do you follow?", asked once of a brand-new account whose lists are still the ones the app seeded. */
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { apiClient, type AuthUser } from "../../../api-client";
 import { matchesNavigationKey, useKeybindings, type NavigationAction } from "../../../app/keybindings";
@@ -88,9 +75,8 @@ export interface CompanyPick {
 }
 
 /**
- * Whether this account still has only what the app seeded: nothing in a
- * portfolio (holding or followed) and a watchlist that is empty or the
- * untouched starter list.
+ * Whether this account still has only what the app seeded: nothing in a portfolio (holding or
+ * followed) and a watchlist that is empty or the untouched starter list.
  */
 function needsCompanyPicks(tickers: Iterable<TickerRecord>, watchlistId: string | undefined): boolean {
   let starters = 0;

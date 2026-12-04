@@ -4,12 +4,8 @@ import { WEB_CELL_HEIGHT, WEB_CELL_WIDTH } from "../../../theme/font-scale";
 import { commonStyle } from "./style";
 
 /**
- * Blink lays the whole page out into compositor layers again whenever a
- * style transform changes, even on a `will-change` layer: 4 to 9 ms a frame
- * on a ten-pane desktop. The same transform held by a running animation's
- * keyframes only updates the compositor (under 1 ms), at the same latency.
- * WebKit has no such pass, and there an animation per frame costs more than
- * the plain style, so it keeps the style.
+ * Blink lays the whole page out into compositor layers again whenever a style transform changes, even
+ * on a `will-change` layer: 4 to 9 ms a frame on a ten-pane desktop.
  */
 const ANIMATION_CARRIES_SLIDE = typeof navigator !== "undefined"
   && /Chrome\//.test(navigator.userAgent)

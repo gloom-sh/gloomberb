@@ -81,12 +81,7 @@ export interface FormModalRuntime {
 const TERMINAL_CHROME_ROWS = 2 + 2 + 2 + 2;
 /** Border and padding the terminal dialog host draws around the content. */
 export const TERMINAL_DIALOG_INSET = 6;
-/**
- * The desktop dialog's own cap (`.gloom-dialog`, 48px short of the window)
- * less its border. The form fills it as a column: the body scrolls and gives
- * up height first, so the title and the buttons stay in view whatever the
- * wrapped text or the font scale.
- */
+/** The desktop dialog's own cap (`.gloom-dialog`, 48px short of the window) less its border. */
 const DESKTOP_MODAL_MAX_HEIGHT = "calc(100vh - 50px)";
 
 function isCommit(event: KeyEventLike): boolean {
@@ -251,9 +246,8 @@ export function FormModalContent({
   ), []);
 
   /**
-   * Signs a broker in from the form: Gloom's sign-in stacked over it when
-   * needed, then the connect step inside it, again after a session Gloom
-   * refused. False when the user backed out.
+   * Signs a broker in from the form: Gloom's sign-in stacked over it when needed, then the connect step
+   * inside it, again after a session Gloom refused.
    */
   const signInBroker = useCallback((broker: SignedInBroker) => runBrokerSignIn(broker, undefined, {
     isSignedIn: () => apiClient.isSignedIn(),

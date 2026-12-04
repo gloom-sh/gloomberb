@@ -12,15 +12,10 @@ export type ShillerField =
   | "cape"
   | "excessCapeYield";
 
-/**
- * Every leg resolves through the market backend, including the hosted browser build.
- */
+/** Every leg resolves through the market backend, including the hosted browser build. */
 type SeriesSource =
   | { kind: "fred"; seriesId: string; limit: number }
-  /**
-   * Same-dated FRED series added together. A date is kept only when every leg
-   * reports it, so a partially released quarter never shows as a drop.
-   */
+  /** Same-dated FRED series added together. */
   | { kind: "fred-sum"; seriesIds: readonly string[]; limit: number }
   | { kind: "market-history"; symbol: string; exchange: string; startDate: string }
   | { kind: "shiller"; field: ShillerField };
@@ -48,12 +43,7 @@ export interface ZoneHit {
   color: string;
 }
 
-/**
- * Upper edge of a valuation band, in the indicator's own units, ascending.
- * `max: null` is the open top band. Bands carry their own id, so an indicator
- * where a high reading means cheap (a yield spread) simply lists them in the
- * opposite order rather than needing an inversion flag.
- */
+/** Upper edge of a valuation band, in the indicator's own units, ascending. */
 interface ZoneBand {
   max: number | null;
   id: ValuationZoneId;
@@ -107,10 +97,7 @@ export interface IndicatorDef {
   reference: { value: number; label: string } | null;
   /** Y-axis gridline spacing, in the indicator's own units. */
   chartGridStep: number;
-  /**
-   * Log-linear suits a level that compounds. A measure that can sit at or below
-   * zero, like an excess yield, needs the linear fit.
-   */
+  /** Log-linear suits a level that compounds. */
   trendModel: "log" | "linear";
   /** How old the newest observation may get before the pane flags it stale. */
   staleAfterMs: number;
@@ -164,12 +151,7 @@ export function shortZoneLabel(id: ValuationZoneId): string {
   }
 }
 
-/**
- * True when a bigger number means a more expensive market. A yield-shaped measure
- * runs the other way, and lists its bands starting at overvalued to say so. The
- * summary table uses this to put every row on one "expensive" scale, so a column
- * can be read straight down.
- */
+/** True when a bigger number means a more expensive market. */
 export function higherIsExpensive(indicator: IndicatorDef): boolean {
   return indicator.zones[0]?.id !== "significantly-overvalued";
 }
@@ -195,11 +177,7 @@ export function zoneScaleBands(indicator: IndicatorDef): ZoneScaleBand[] {
   });
 }
 
-/**
- * Position a value on the scale as a 0..1 fraction. Each valuation band gets equal
- * width so fair sits near the visual center instead of being pushed to one side by
- * a long open-ended band.
- */
+/** Position a value on the scale as a 0..1 fraction. */
 export function zoneScaleFraction(indicator: IndicatorDef, value: number): number {
   const edges = indicator.zoneScale.edges;
   const bands = edges.length - 1;

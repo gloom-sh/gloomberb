@@ -98,17 +98,8 @@ const SGX_HALF_DAY_CLOSE = 12 * 60 + 20;
 const ASX_EARLY_CLOSE = 14 * 60 + 15;
 
 /**
- * Half-day sessions, as the local close with the closing auction rounded up
- * the way freshness.ts lists regular closes (a weekend eve has none):
- * - HKEX trades its morning session only on the eves of Lunar New Year,
- *   Christmas and New Year, its closing auction ending by 12:10 (the circulars
- *   above, and hkex.com.hk Trading Hours, Securities Market).
- * - SGX trades to 12:00 on the same eves, its closing routine and trade at
- *   close ending 12:16 (sgx.com/stock-exchange/trading; 2027 by that rule from
- *   the MOM holidays above).
- * - ASX closes at 14:10 with its closing auction on the last business day
- *   before Christmas and the last of the year (ASX Notice 1245.26, Oct 2026,
- *   and the trading calendar above).
+ * Half-day sessions, as the local close with the closing auction rounded up the way freshness.ts lists
+ * regular closes (a weekend eve has none): - HKEX trades its morning session only on the eves of Lunar New Year, Christmas and New Year, its closing auction ending by 12:10 (the circulars above, and hkex.com.hk Trading Hours, Securities Market). - SGX trades to 12:00 on the same eves, its closing routine and trade at close ending 12:16 (sgx.com/stock-exchange/trading; 2027 by that rule from the MOM holidays above). - ASX closes at 14:10 with its closing auction on the last business day before Christmas and the last of the year (ASX Notice 1245.26, Oct 2026, and the trading calendar above).
  */
 const PUBLISHED_APAC_EARLY_CLOSES: Readonly<Record<string, Record<number, Readonly<Record<string, number>>>>> = {
   HKEX: {

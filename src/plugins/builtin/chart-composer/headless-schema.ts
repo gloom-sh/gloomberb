@@ -9,11 +9,7 @@ import { STATEMENT_CURRENCY_OPTION } from "../shared/statement-currency";
 
 type PaneSchema = Pick<HeadlessPaneDefinition, "argument" | "options" | "discovery">;
 
-/**
- * GF opens on quarterly bars, as its catalog entry says and as the template
- * builds them in the app; a default left at annual would override that for
- * every `fn`, `shot` and agent read. Annual is `--period annual`.
- */
+/** GF opens on quarterly bars, as its catalog entry says and as the template builds them in the app. */
 const FUNDAMENTAL_PERIOD_OPTION: HeadlessPaneOptionDef = { ...FINANCIAL_PERIOD_OPTION, defaultValue: "quarterly" };
 
 const BAR_SIZES = CHART_BAR_SIZE_PRESETS.map((value) => ({ value }));
@@ -27,10 +23,7 @@ const EXTENDED_HOURS_OPTION = {
 
 const BAR_SIZE_DESCRIPTION = "Bar size: any count of minutes, hours, days, weeks or months; one the source does not serve is built from its shorter bars";
 
-/**
- * A typed bar size as the chart stores it. A listed one matches in any case,
- * so `1M` stays one minute; any other is read by `parseChartBarSize`.
- */
+/** A typed bar size as the chart stores it. */
 function normalizeBarSize(value: string, auto: boolean): string {
   const listed = (auto ? ["auto"] : []).concat(BAR_SIZES.map((entry) => entry.value)).find((entry) => entry === value.trim().toLowerCase());
   if (listed) return listed;

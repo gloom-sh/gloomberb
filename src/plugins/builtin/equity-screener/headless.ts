@@ -59,11 +59,8 @@ const spacedJson = (definition: ScreenDefinition) =>
   JSON.stringify(definition).replace(/([,:])(?=["{[\d-])/g, "$1 ");
 
 /**
- * A symbol criterion whose one value names a watchlist (`"value": ["HY3"]`)
- * reads as the watchlist's listings with their venues, at most a screen's
- * 500, with the note that says so; any other criterion is left as it is. The
- * screener matches each by company (BN:TSX is Brookfield, never Danone's BN
- * in Paris).
+ * A symbol criterion whose one value names a watchlist (`"value": ["HY3"]`) reads as the watchlist's
+ * listings with their venues, at most a screen's 500, with the note that says so; any other criterion is left as it is.
  */
 async function withWatchlistSymbols(
   definition: ScreenDefinition,
@@ -87,11 +84,7 @@ async function withWatchlistSymbols(
 /** The `--definition` value of the catalog's worked example, quoted for a shell. */
 const EXAMPLE_DEFINITION_OPTION = `--definition '${spacedJson(EXAMPLE_SCREEN_DEFINITION)}'`;
 
-/**
- * Each row's quote through the standard quote path, keyed as the overlay
- * reads it. A row without one, or every row when the batch fails, keeps the
- * snapshot's figures.
- */
+/** Each row's quote through the standard quote path, keyed as the overlay reads it. */
 async function loadRowQuotes(rows: readonly ScreenRow[], ctx: HeadlessPaneContext): Promise<Map<string, Quote>> {
   const provider = ctx.marketData;
   if (!provider?.getQuotesBatch || rows.length === 0) return new Map();

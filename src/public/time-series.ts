@@ -1,9 +1,4 @@
-/**
- * Chart range and resolution vocabulary (`gloomberb/time-series`).
- *
- * Shared so a plugin producing history speaks the same range and resolution
- * language as the charts that render it, instead of inventing a parallel one.
- */
+/** Chart range and resolution vocabulary (`gloomberb/time-series`). */
 // The names are listed rather than re-exported with `*` because this list is
 // the public surface: a new export in these modules stays internal until it is
 // added here.
@@ -28,9 +23,7 @@ export type {
 export { aggregatePriceBars } from "../time-series/bar-aggregation";
 export type { AggregatedPricePoint, BarAggregationListing } from "../time-series/bar-aggregation";
 
-// The resolved shape itself: what a chart-series capability returns and what
-// the composite chart draws. A plugin that answers `chartSeriesProvider`
-// builds one of these.
+// The resolved shape itself: what a chart-series capability returns and what the composite chart draws.
 export {
   CHART_SPEC_VERSION,
 } from "../time-series/types";

@@ -1,9 +1,4 @@
-/**
- * Scrubs debug text before it leaves the machine in a feedback report. Logs
- * are free text (intercepted console output, plugin messages, request
- * errors), so secrets are found by shape as well as by name. The server
- * scrubs again; this pass keeps them off the wire in the first place.
- */
+/** Scrubs debug text before it leaves the machine in a feedback report. */
 
 const REDACTED = "[redacted]";
 

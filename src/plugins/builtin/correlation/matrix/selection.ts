@@ -32,10 +32,8 @@ export function matrixSelection(symbols: readonly string[], cursor: MatrixCursor
 }
 
 /**
- * The pair chart's rows below a matrix of `count` symbols, in a pane `height`
- * tall that also draws the query bar and `noteRows` lines of notes (the
- * return basis, a cell's note). The kit budget includes the read line. No
- * compact strip: the matrix wins.
+ * The pair chart's rows below a matrix of `count` symbols, in a pane `height` tall that also draws the
+ * query bar and `noteRows` lines of notes (the return basis, a cell's note).
  */
 function matrixChartRows(width: number, height: number, count: number, matrixWidth: number, noteRows = 0): number {
   const layout = chartTableLayout({
@@ -47,10 +45,8 @@ function matrixChartRows(width: number, height: number, count: number, matrixWid
 }
 
 /**
- * The matrix's and the pair chart's rows in the pane (matrixChartRows): the
- * chart, with its read line (`readRows` lines where a narrow pane wraps it),
- * takes what the matrix's header and rows leave after the query bar and the
- * notes, so a note line never comes out of the matrix's last row.
+ * The matrix's and the pair chart's rows in the pane (matrixChartRows): the chart, with its read line
+ * (`readRows` lines where a narrow pane wraps it), takes what the matrix's header and rows leave after the query bar and the notes, so a note line never comes out of the matrix's last row.
  */
 export function matrixPaneRows(
   width: number, height: number, count: number, matrixWidth: number, noteRows: number, charted: boolean, readRows = 1,

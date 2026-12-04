@@ -55,12 +55,7 @@ const GRID_IMAGE_BOX = { width: 156, height: 120 };
 const IMAGE_GAP_PX = 4;
 const CHIP_THUMB_PX = 40;
 
-/**
- * Takes files dropped on the chat or pasted into its composer. It draws no box
- * of its own (`display: contents`), so the layout is the thread's; events
- * still bubble through it. `onDragActiveChange` lets the thread show where to
- * drop.
- */
+/** Takes files dropped on the chat or pasted into its composer. */
 export function DesktopChatDropTarget({
   enabled,
   onFiles,

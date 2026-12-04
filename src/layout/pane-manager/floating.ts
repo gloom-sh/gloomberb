@@ -84,43 +84,27 @@ export function maxFloatingZ(layout: LayoutConfig): number {
 /** Where floating panes stack from, above the docked panes and the dividers between them. */
 const FLOATING_PANE_BASE_Z = 50;
 
-/**
- * The shell's fixed overlays of a pane move, over every pane. A move draws a
- * pair at `under` and `over`: on the desktop the landing preview under the
- * pane on the move (lifted to `over` while it is over a target, or its outline
- * when it was docked); in the terminal, which cannot see through a pane, the
- * docked pane's outline under the landing outline. The drop targets a move
- * offers (the target on the pane under the pointer, the strips along the
- * window's edges) sit over both, at `targets`.
- */
+/** The shell's fixed overlays of a pane move, over every pane. */
 export const SHELL_DRAG_Z = { under: 95, over: 96, targets: 97 } as const;
 
 /** The lowest of the shell's fixed overlays over every pane. */
 const SHELL_PREVIEW_Z = SHELL_DRAG_Z.under;
 
 /**
- * How far above its own z a floating pane draws: its resize edges one level
- * up (shell/pane/layers.tsx), window mode's highlight up to three
- * (shell/window-mode/overlays.tsx).
+ * How far above its own z a floating pane draws: its resize edges one level up
+ * (shell/pane/layers.tsx), window mode's highlight up to three (shell/window-mode/overlays.tsx).
  */
 const FLOATING_PANE_CHROME_LAYERS = 3;
 
 /**
- * The highest z a floating pane holds, 91: with its chrome above it, still
- * under the drag and dock previews, the window-mode status and the pane menu,
- * which the shell draws at fixed levels over every pane, in the terminal's
- * cells, in the kitty images it cuts around them and on the desktop alike.
- * Raising a pane adds one to the top, so a stack that would pass this is
- * renumbered from the base in the same order; a layout saved with a higher
- * stack is renumbered when it loads.
+ * The highest z a floating pane holds, 91: with its chrome above it, still under the drag and dock
+ * previews, the window-mode status and the pane menu, which the shell draws at fixed levels over every pane, in the terminal's cells, in the kitty images it cuts around them and on the desktop alike.
  */
 const FLOATING_PANE_MAX_Z = SHELL_PREVIEW_Z - FLOATING_PANE_CHROME_LAYERS - 1;
 
 /**
- * The entries with the same front-to-back order and no z above
- * `FLOATING_PANE_MAX_Z`: the same array when none is, else every entry
- * renumbered from the base (equal z keep their array order, as they draw).
- * Past 42 floating panes the numbers cannot fit and the top ones run over.
+ * The entries with the same front-to-back order and no z above `FLOATING_PANE_MAX_Z`: the same array
+ * when none is, else every entry renumbered from the base (equal z keep their array order, as they draw).
  */
 export function compactFloatingZ(entries: FloatingPaneEntry[]): FloatingPaneEntry[] {
   if (entries.every((entry) => (entry.zIndex ?? FLOATING_PANE_BASE_Z) <= FLOATING_PANE_MAX_Z)) return entries;

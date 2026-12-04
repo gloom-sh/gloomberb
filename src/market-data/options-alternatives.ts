@@ -13,10 +13,7 @@ export interface ListedOptionsAlternative {
   name: string;
 }
 
-/**
- * Futures roots with no option chain here, and the listed fund whose options
- * are the nearest stand-in. One table for every surface that says so.
- */
+/** Futures roots with no option chain here, and the listed fund whose options are the nearest stand-in. */
 const FUTURES_ALTERNATIVES: Readonly<Record<string, ListedOptionsAlternative>> = {
   GC: { symbol: "GLD", name: "SPDR Gold Shares" },
   SI: { symbol: "SLV", name: "iShares Silver Trust" },
@@ -60,10 +57,8 @@ function futuresRoot(symbol: string, known: (root: string) => boolean = (root) =
 }
 
 /**
- * The listed fund whose options stand in for an instrument with no chain, if
- * there is one: a future's (GLD for gold), or the currency fund for an FX
- * pair or currency future (FXE for EUR/USD and 6E, UUP for AUD/USD). A cross
- * two funds hold (EUR/JPY) has none of its own.
+ * The listed fund whose options stand in for an instrument with no chain, if there is one: a future's
+ * (GLD for gold), or the currency fund for an FX pair or currency future (FXE for EUR/USD and 6E, UUP for AUD/USD).
  */
 export function listedOptionsAlternative(symbol: string): ListedOptionsAlternative | null {
   const root = futuresRoot(symbol);
@@ -83,15 +78,8 @@ const CURRENCY_FUND_NAMES: Readonly<Record<string, string>> = {
 };
 
 /**
- * Venues abroad whose own derivatives market lists options on stocks trading
- * there, by the app's venue code: HKEX's stock options, Osaka's on Tokyo
- * listings, Eurex's on Xetra and SIX listings, Euronext's, Nasdaq Nordic's,
- * IDEM's, MEFF's, ICE Futures Europe's on London listings, the Montreal
- * Exchange's on Toronto listings, and the Korean, Taiwanese, Indian,
- * Australian, Brazilian, Mexican and South African exchanges'. Gloom serves
- * option chains on US listings, and on BTC and ETH, only: a listing on one of
- * these has options Gloom does not serve, not none at all, and no plan
- * changes that. A venue that lists none keeps "Options are not available".
+ * Venues abroad whose own derivatives market lists options on stocks trading there, by the app's venue
+ * code: HKEX's stock options, Osaka's on Tokyo listings, Eurex's on Xetra and SIX listings, Euronext's, Nasdaq Nordic's, IDEM's, MEFF's, ICE Futures Europe's on London listings, the Montreal Exchange's on Toronto listings, and the Korean, Taiwanese, Indian, Australian, Brazilian, Mexican and South African exchanges'.
  */
 const UNSERVED_OPTIONS_VENUES: ReadonlySet<string> = new Set([
   "HKEX", "JPX", "KRX", "TWSE", "NSE", "BSE", "ASX",
@@ -103,9 +91,8 @@ const UNSERVED_OPTIONS_VENUES: ReadonlySet<string> = new Set([
 const SERVED_OPTIONS = "Gloom serves options on US listings, BTC and ETH.";
 
 /**
- * The venue of a listing whose options its venue lists and Gloom does not
- * serve (UNSERVED_OPTIONS_VENUES): HKEX for 0700:HKEX, as stored (0700:XHKG)
- * or bare with its exchange. Null anywhere else.
+ * The venue of a listing whose options its venue lists and Gloom does not serve
+ * (UNSERVED_OPTIONS_VENUES): HKEX for 0700:HKEX, as stored (0700:XHKG) or bare with its exchange.
  */
 export function unservedOptionsVenue(symbol: string, exchange?: string | null): string | null {
   const venue = parsePublicTickerKey(symbol.trim()).exchange ?? canonicalExchange(exchange ?? "");
@@ -113,11 +100,8 @@ export function unservedOptionsVenue(symbol: string, exchange?: string | null): 
 }
 
 /**
- * What a chain that is not served points to, worded for the CLI: the listed
- * alternative and the command that reads its chain (`run`), with OSA on it;
- * the currency funds for a cross no one fund holds; for a listing whose venue
- * lists options Gloom does not serve, what it does serve; OSA on any listed
- * underlying otherwise. A coin has its own (`coinOptionsAlternativesText`).
+ * What a chain that is not served points to, worded for the CLI: the listed alternative and the
+ * command that reads its chain (`run`), with OSA on it; the currency funds for a cross no one fund holds; for a listing whose venue lists options Gloom does not serve, what it does serve; OSA on any listed underlying otherwise.
  */
 export function optionsUnavailableDetails(symbol: string, run: (symbol: string) => string, exchange?: string | null): string {
   const alternative = listedOptionsAlternative(symbol);
@@ -260,11 +244,7 @@ export function coinOptionsAlias(code: string) {
   };
 }
 
-/**
- * The CME currency futures, each as the pair it settles on, in the order the
- * pair is quoted: 6E is EUR/USD, 6J USD/JPY. No chain of options on any of
- * them is served here, as none is on the spot pair.
- */
+/** The CME currency futures, each as the pair it settles on, in the order the pair is quoted: 6E is EUR/USD, 6J USD/JPY. */
 const FX_FUTURES_PAIRS: Readonly<Record<string, string>> = {
   "6E": "EURUSD", "6J": "USDJPY", "6B": "GBPUSD", "6A": "AUDUSD", "6C": "USDCAD", "6S": "USDCHF", "6N": "NZDUSD", "6M": "USDMXN",
 };
@@ -307,9 +287,8 @@ function fxVolatilityFunds(pair: string): string[] {
 }
 
 /**
- * The one fund whose options stand in for a pair's volatility: the fund that
- * holds its euro, yen or pound (USDJPY: FXY), else the dollar fund for a
- * dollar pair (AUDUSD: UUP). Null for a cross two funds hold, or none.
+ * The one fund whose options stand in for a pair's volatility: the fund that holds its euro, yen or
+ * pound (USDJPY: FXY), else the dollar fund for a dollar pair (AUDUSD: UUP).
  */
 export function fxVolatilityProxyFund(pair: string): string | null {
   const funds = fxVolatilityFunds(pair);
@@ -317,21 +296,12 @@ export function fxVolatilityProxyFund(pair: string): string | null {
   return funds.length === 1 ? funds[0]! : null;
 }
 
-/**
- * What a currency fund's options give, said before the funds are named: an
- * at-the-money IV30 and no more. Their chains are too thin for 25-delta
- * wings, so the risk reversal and butterfly an FX desk reads are not there.
- */
+/** What a currency fund's options give, said before the funds are named: an at-the-money IV30 and no more. */
 const FX_PROXY_GIVES = "Currency-ETF options are the listed proxy and give an ATM IV30 only, no 25-delta risk reversal or butterfly";
 
 /**
- * What exists instead for the volatility of an FX pair or currency future,
- * worded as one line for the CLI: OTC FX volatility is not served, the
- * currency funds' options are the nearest listed thing (the one that holds
- * the pair's euro, yen or pound, else any of them) and what they give, HIVG
- * for that fund's IV history, and HVT for the pair's realized volatility.
- * Null for anything that is no FX pair. `code` is the function asked (OVDV),
- * `symbol` as typed.
+ * What exists instead for the volatility of an FX pair or currency future, worded as one line for the
+ * CLI: OTC FX volatility is not served, the currency funds' options are the nearest listed thing (the one that holds the pair's euro, yen or pound, else any of them) and what they give, HIVG for that fund's IV history, and HVT for the pair's realized volatility.
  */
 function fxVolatilityAnswer(code: string, symbol: string): string | null {
   const pair = fxVolatilityPair(symbol);
@@ -366,9 +336,8 @@ export function fxVolatilityNote(symbol: string, exchange?: string): string | nu
 }
 
 /**
- * A volatility function's `refuseSymbol` for FX (OVDV, VCA, HIVG): an FX pair
- * or currency future is answered before any request, with one line saying
- * OTC FX volatility is not covered and what to read instead.
+ * A volatility function's `refuseSymbol` for FX (OVDV, VCA, HIVG): an FX pair or currency future is
+ * answered before any request, with one line saying OTC FX volatility is not covered and what to read instead.
  */
 export function fxVolatilityRefusal(code: string) {
   return (key: string): { message: string; details?: string } | null => {

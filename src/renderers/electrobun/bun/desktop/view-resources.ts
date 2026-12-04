@@ -5,13 +5,7 @@ import { resourceRecordKey, type WarmResourceRecord } from "../../../../data/mem
 import type { AppConfig } from "../../../../types/config";
 import type { DesktopResourceRequest } from "../../shared/protocol";
 
-/**
- * The view keeps the plugins' caches in memory and writes them through to
- * this process's cache database. A window starts from the ones read most
- * recently (`WARM_RESOURCE_BUDGET`), with every saved broker account snapshot
- * whatever its place, so its panes open on their saved copies as the
- * terminal's do.
- */
+/** The view keeps the plugins' caches in memory and writes them through to this process's cache database. */
 export function loadDesktopViewResources(services: Pick<AppServices, "persistence">, config: Pick<AppConfig, "brokerInstances">): WarmResourceRecord[] {
   const resources = services.persistence.resources;
   const records = new Map<string, WarmResourceRecord>();

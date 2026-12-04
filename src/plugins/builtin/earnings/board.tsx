@@ -121,12 +121,8 @@ interface BoardData {
 }
 
 /**
- * ERN without a ticker: the market's report days, largest companies first,
- * with the implied move and each company's average move. With tickers, or the
- * Names filter (Mine, a portfolio, a watchlist or a fund's holdings),
- * the upcoming reports of those companies instead. Every board reads the Hong
- * Kong, China A and Singapore top 100's reports too, ranked by their value in
- * dollars beside US companies, a code after each figure not in dollars.
+ * ERN without a ticker: the market's report days, largest companies first, with the implied move and
+ * each company's average move.
  */
 export function EarningsBoard({ focused, width, height, scopedSymbols, highlight = null }: {
   focused: boolean;

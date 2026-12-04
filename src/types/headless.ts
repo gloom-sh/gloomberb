@@ -43,10 +43,7 @@ export interface HeadlessPaneOptionValue {
 }
 
 
-/**
- * Declarative option schema shared by headless panes and the pane function CLI.
- * `settingKey` and `pluginState` keep existing screenshot state wiring compatible.
- */
+/** Declarative option schema shared by headless panes and the pane function CLI. */
 export interface HeadlessPaneOptionDef {
   key: string;
   description: string;
@@ -199,9 +196,8 @@ export interface HeadlessPaneEntry {
 }
 
 /**
- * Report freshness status (`docs/usage.md#how-current-a-report-is`):
- * `live` (real-time), `delayed` (held back by `delayMinutes`), `stale` (past allowed age),
- * `not-a-feed` (filings/fundamentals/calendars/local), `unreported` (unknown).
+ * Report freshness status (`docs/usage.md#how-current-a-report-is`): `live` (real-time), `delayed`
+ * (held back by `delayMinutes`), `stale` (past allowed age), `not-a-feed` (filings/fundamentals/calendars/local), `unreported` (unknown).
  */
 export type HeadlessFreshnessStatus = "live" | "delayed" | "stale" | "not-a-feed" | "unreported";
 
@@ -568,10 +564,7 @@ export interface HeadlessPaneDefinition<Shape extends HeadlessPaneShape = Headle
     args: HeadlessPaneLoadArgs,
     ctx: HeadlessPaneContext,
   ): Promise<HeadlessArgumentExpansion | null>;
-  /**
-   * Computes extra pane settings/pluginState for `shot` beyond declarative option wiring.
-   * Only apply option-derived state for keys in `given` (since `args` includes defaults); throw if the view cannot be drawn.
-   */
+  /** Computes extra pane settings/pluginState for `shot` beyond declarative option wiring. */
   shotState?(
     args: HeadlessPaneLoadArgs,
     load: () => Promise<HeadlessPaneResultByShape[Shape]>,

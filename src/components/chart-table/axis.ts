@@ -14,13 +14,8 @@ export function spanDigits(domain: Pick<CompositeAxisDomain, "min" | "max">): nu
 }
 
 /**
- * A tick formatter whose precision follows the plotted range, so a 2bp range
- * reads 44.8bp / 45.5bp / 46.2bp instead of 45bp / 45bp / 46bp.
- *
- * `valueDigits` is the data's own precision, as its table reads it. The value
- * tags on the axis (the last value, a level, the cursor) keep it, or the
- * ticks' digits where those are finer, so a 3.75% level on an axis ticked
- * 3.5% / 4.0% reads 3.75%. Without it the tags read as the ticks do.
+ * A tick formatter whose precision follows the plotted range, so a 2bp range reads 44.8bp / 45.5bp /
+ * 46.2bp instead of 45bp / 45bp / 46bp.
  */
 export function spanAxisFormatter(
   format: (value: number, digits: number) => string,

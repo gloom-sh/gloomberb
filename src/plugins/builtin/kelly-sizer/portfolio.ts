@@ -3,13 +3,7 @@ import type { TickerRecord } from "../../../types/ticker";
 import { allocationTotal, type AllocationHolding } from "../../../portfolio/allocation";
 import { getCollectionTypeFromConfig } from "../portfolio-list/pane/data";
 
-/**
- * What the portfolio is worth to bet with: its equity. A broker account's is
- * its Net Liq. Otherwise it is the priced holdings at net value plus the cash
- * entered for the portfolio, the portfolio header's Total. A broker portfolio
- * with neither has no known equity: its positions alone are its gross, which
- * margin puts above the equity, so it gives no bankroll.
- */
+/** What the portfolio is worth to bet with: its equity. */
 export function resolveKellyBankroll({
   netLiquidation,
   brokerPortfolio,

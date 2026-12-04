@@ -1,8 +1,4 @@
-/**
- * The kinds of `gloomberb://` link the app opens, by host: `gloomberb://ticker/AAPL`
- * is a ticker link. Kept apart from the link parser so the desktop backend can
- * name a link's kind in its log without loading the parser's command-bar code.
- */
+/** The kinds of `gloomberb://` link the app opens, by host: `gloomberb://ticker/AAPL` is a ticker link. */
 const DESKTOP_DEEP_LINK_HOSTS = [
   "cloud",
   "ticker",

@@ -116,10 +116,7 @@ export function drawLine(
   }
 }
 
-/**
- * Opaque whole-buffer fill. Doubling copyWithin runs at memcpy speed, where the
- * per-pixel blend path costs most of a chart raster on its own.
- */
+/** Opaque whole-buffer fill. */
 export function fillOpaque(data: Uint8Array, color: RgbaColor) {
   if (data.length < 4) return;
   data[0] = color.r;

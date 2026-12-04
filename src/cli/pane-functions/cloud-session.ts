@@ -8,13 +8,7 @@ interface PersistedCloudSession {
   sessionToken?: unknown;
 }
 
-/**
- * A container has no local plugin state, so a bot or a CI job has no way to
- * reach Pro gated panes. `GLOOMBERB_SESSION_TOKEN` gives headless callers the
- * same session the desktop app persists after signing in, and it wins over the
- * stored one so a service account can be pointed somewhere else without
- * touching the user's own state.
- */
+/** A container has no local plugin state, so a bot or a CI job has no way to reach Pro gated panes. */
 export function resolvePersistedCloudSessionToken(
   context: Pick<MarketContext, "persistence">,
 ): string | null {

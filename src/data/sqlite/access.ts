@@ -5,16 +5,13 @@ import { monotonicNow as now } from "../../utils/perf-marks";
 import { isSqliteBusyError, reportIfBlocking, trySqliteBusyOperation, withSqliteBusyRetry, withSqliteLockWait } from "./retry";
 
 /**
- * How long a write of the app waits for a lock another program holds (a
- * second copy of the app, the `gloom` command, a restart's old process). The
- * app runs SQLite on its only thread, so every millisecond of it is a frozen
- * window: past this, the write waits in a queue instead.
+ * How long a write of the app waits for a lock another program holds (a second copy of the app, the
+ * `gloom` command, a restart's old process).
  */
 const SQLITE_APP_WRITE_WAIT_MS = 200;
 /**
- * Reads are not held up by another program's writes (WAL); only its opening
- * or recovering the database locks them out, briefly. A read that gives up
- * throws, and user data that does not load reads as gone, so it waits longer.
+ * Reads are not held up by another program's writes (WAL); only its opening or recovering the database
+ * locks them out, briefly.
  */
 const SQLITE_APP_READ_WAIT_MS = 1_000;
 /**
@@ -79,16 +76,9 @@ export interface SqliteAccess {
   writeCache(operationName: string, write: () => void): boolean;
   /** A read of user data, or a statement asked for by the user: waits for a lock up to a second, then throws. */
   run<T>(operationName: string, statement: () => T): T;
-  /**
-   * A write of user data. Returns whether it landed now; when it did not, it
-   * is queued behind the lock, in order with every write after it, and
-   * `settled` runs once it is written, superseded or given up on.
-   */
+  /** A write of user data. */
   write(operationName: string, write: () => void, options?: SqliteWriteOptions): boolean;
-  /**
-   * One timer tick's worth of the queue: queued writes in order, for up to
-   * the tick's budget. True when the queue is empty.
-   */
+  /** One timer tick's worth of the queue: queued writes in order, for up to the tick's budget. */
   flush(): boolean;
   /** The flush `holdCommits` named has ended: commits held back for it go ahead. */
   resume(): void;
@@ -97,22 +87,15 @@ export interface SqliteAccess {
 }
 
 interface SqliteWriteOptions {
-  /**
-   * The one row this write replaces or deletes in full. A queued write with
-   * the same key is superseded and dropped from the queue: the later write
-   * is all that row will hold, and it runs after every write queued before.
-   * A write that touches several rows has no key.
-   */
+  /** The one row this write replaces or deletes in full. */
   key?: string;
   settled?: () => void;
 }
 
 export interface SqliteAccessOptions {
   /**
-   * The app's own connection, on the thread that answers the user: no
-   * statement waits on another program for more than a moment. Without it
-   * (commands, tests) statements wait out the busy timeout and retry, as a
-   * command has nothing better to do.
+   * The app's own connection, on the thread that answers the user: no statement waits on another program
+   * for more than a moment.
    */
   interactive?: boolean;
   /** Deadline for a command's durable write only; reads and cache work keep their own retries. */

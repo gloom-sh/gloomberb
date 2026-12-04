@@ -24,10 +24,7 @@ import {
   type FormRouteResult,
 } from "./routes";
 
-/**
- * Pane settings width, in cells. The broker connect step that New Portfolio
- * advances to fits in it too, since a dialog keeps the width it opened with.
- */
+/** Pane settings width, in cells. */
 const FORM_MODAL_WIDTH = FORM_DIALOG_WIDTH;
 /** A prompt or a JSON body needs room to read. */
 const FORM_MODAL_TEXTAREA_WIDTH = 88;
@@ -43,10 +40,8 @@ interface FormModalHostProps {
 }
 
 /**
- * Opens every form (a built-in workflow, a plugin command's wizard, a pane
- * template's settings) and every confirm as one centered modal. Mounted by the
- * main window's shell for the life of the app; `openFormModal` and
- * `openConfirmModal` reach it. Renders nothing.
+ * Opens every form (a built-in workflow, a plugin command's wizard, a pane template's settings) and
+ * every confirm as one centered modal.
  */
 export function FormModalHost({ dataProvider, pluginRegistry, tickerRepository }: FormModalHostProps) {
   const dialog = useDialog();
@@ -78,9 +73,7 @@ export function FormModalHost({ dataProvider, pluginRegistry, tickerRepository }
     openRef.current?.dismiss?.();
   }, [commandBarOpen]);
 
-  // The dialog opens after the caller returns, and its keys are bound once it
-  // has drawn. A key sent with the one that asked for it, such as the Enter
-  // after a bar command, would reach the pane under it: it goes nowhere.
+  // The dialog opens after the caller returns, and its keys are bound once it has drawn.
   useShortcut((event) => {
     const handle = openRef.current;
     if (!handle || handle.drawn) return;

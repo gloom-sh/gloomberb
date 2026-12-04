@@ -20,11 +20,8 @@ export interface ChatStatusPreviewItem {
 type PreviewRoom = (item: ChatStatusPreviewItem) => boolean;
 
 /**
- * The message for you that the status bar shows on arrival, in place of the
- * chat toast, for {@link STATUS_PREVIEW_MS}: then it folds into the chip that
- * names who wants you. The newest message wins; nothing stacks. It shows only
- * while a status bar with room for it is mounted ({@link attach}); otherwise
- * the toast goes up as before.
+ * The message for you that the status bar shows on arrival, in place of the chat toast, for {@link
+ * STATUS_PREVIEW_MS}: then it folds into the chip that names who wants you.
  */
 export class ChatStatusPreview {
   private current: ChatStatusPreviewItem | null = null;
@@ -43,9 +40,8 @@ export class ChatStatusPreview {
   }
 
   /**
-   * Takes the message for the status bar when one has room for it, and shows
-   * it unless a newer one is showing (that one stays; this one counts in the
-   * chip). False when no status bar can: the caller raises its toast instead.
+   * Takes the message for the status bar when one has room for it, and shows it unless a newer one is
+   * showing (that one stays.
    */
   offer(item: ChatStatusPreviewItem): boolean {
     if (![...this.rooms].some((room) => room(item))) return false;

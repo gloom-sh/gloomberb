@@ -39,9 +39,8 @@ export interface PaneFunctionCapability {
   /** A rendered view that refuses any option it does not declare (PaneDef.reportOptionsOnly), as a headless report does. */
   strictOptions?: boolean;
   /**
-   * A rendered view's own settings, by key (its settings dialog's fields):
-   * `fn` takes one of them as a flag beside the declared options, and refuses
-   * any other flag rather than set a setting no pane reads.
+   * A rendered view's own settings, by key (its settings dialog's fields): `fn` takes one of them as a
+   * flag beside the declared options, and refuses any other flag rather than set a setting no pane reads.
    */
   settingKeys?: string[];
 }
@@ -90,11 +89,7 @@ function fallbackCapability(
   };
 }
 
-/**
- * The keys of a pane's settings dialog. A dialog built from the pane's
- * current settings is asked with none, which is how a new pane opens; one
- * that needs more of the app than that names none.
- */
+/** The keys of a pane's settings dialog. */
 function paneSettingKeys(pane: Pick<PaneDef, "settings">): string[] {
   const { settings } = pane;
   if (!settings) return [];

@@ -149,9 +149,8 @@ export interface PaneScreenshotResult {
   complete: boolean;
   unavailableSymbols: string[];
   /**
-   * When the oldest copy the page drew from was saved (ms): a read the data
-   * service did not answer was answered from a copy saved earlier, through
-   * the market bridge or the API proxy. A report dates its view as saved.
+   * When the oldest copy the page drew from was saved (ms): a read the data service did not answer was
+   * answered from a copy saved earlier, through the market bridge or the API proxy.
    */
   savedCopyAt?: number;
   /** Rows of a list whose read failed (refused, timed out): pictured without figures and named on the status line. */
@@ -165,11 +164,7 @@ export interface PaneScreenshotResult {
   refused?: true;
   /** Columns blank in every row the capture drew, by their headers: data the pane lost (`shotBlankColumns`). */
   blankColumns?: string[];
-  /**
-   * Columns the capture cut at the edge of their table, by their headers: a
-   * wider --width shows them. A warning (`shotCutColumnsWarning`), which
-   * leaves the picture usable.
-   */
+  /** Columns the capture cut at the edge of their table, by their headers: a wider --width shows them. */
   cutColumns?: string[];
   dataEvidence: PaneScreenshotDataEvidence | null;
   /** What the pane says its view leaves out, such as OMON's "21 of 145 strikes". */

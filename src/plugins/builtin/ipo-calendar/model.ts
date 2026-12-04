@@ -26,15 +26,7 @@ export function isIpoTab(value: unknown): value is IpoTab {
 /** Every status, in the order a deal moves through them. */
 export const IPO_STATUSES: readonly IpoStatus[] = ["filed", "upcoming", "priced", "listed", "postponed", "withdrawn"];
 
-/**
- * What the board says a deal is: its status, except for an upcoming deal
- * whose dates have come. One whose book has opened with no listing date named
- * yet is `offering`; one whose listing day has passed at its venue with no
- * pricing or first session reported is `overdue` (late to be reported, or
- * pulled), and `delayed` once DELAYED_AFTER_BUSINESS_DAYS more weekdays have
- * passed: no longer upcoming, kept until its source stops listing it. None of
- * these is a status the server sends.
- */
+/** What the board says a deal is: its status, except for an upcoming deal whose dates have come. */
 export type IpoBoardStatus = IpoStatus | "offering" | "overdue" | "delayed";
 
 /** Every word the board shows, in the order a deal moves through them. */
@@ -216,10 +208,8 @@ const REGION_WORDS: Partial<Record<IpoRegion, readonly string[]>> = {
 };
 
 /**
- * Words that name a kind of deal rather than one: `lockup` (`lock-up`,
- * `lock up`, `lockups`) lists the deals with a lock-up estimate, `spac` the
- * SPACs' own IPOs, and `de-spac` (`despac`) those too: a SPAC's merger with
- * its target is no IPO, so the calendar has none of its own.
+ * Words that name a kind of deal rather than one: `lockup` (`lock-up`, `lock up`, `lockups`) lists the
+ * deals with a lock-up estimate, `spac` the SPACs' own IPOs, and `de-spac` (`despac`) those too: a SPAC's merger with its target is no IPO, so the calendar has none of its own.
  */
 export type IpoKeyword = "lockup" | "spac" | "de-spac";
 
@@ -231,13 +221,7 @@ export function ipoKeyword(query: string): IpoKeyword | null {
   return null;
 }
 
-/**
- * Company in either script, symbol, venue, country code or name, and the
- * status the board shows. The word `pending` is no status of its own: it is
- * every deal not priced yet, offering and overdue ones included.
- * A region's name (`europe`, `asia`) lists the region's deals, on whichever tab is open.
- * A kind of deal (`lockup`, `spac`, `de-spac`, see ipoKeyword) lists that kind.
- */
+/** Company in either script, symbol, venue, country code or name, and the status the board shows. */
 function matchesIpoQuery(deal: IpoDeal, query: string, now: Date): boolean {
   const needle = query.trim().toLowerCase();
   if (!needle) return true;
@@ -257,9 +241,8 @@ export function filterIpoDeals(deals: readonly IpoDeal[], tab: IpoTab, query = "
 }
 
 /**
- * The board's two lists, each with its own columns: the deals not trading
- * yet, with their price range or offer price and size, and the deals that
- * have listed, with their first-day return.
+ * The board's two lists, each with its own columns: the deals not trading yet, with their price range
+ * or offer price and size, and the deals that have listed, with their first-day return.
  */
 export type IpoList = "upcoming" | "listed";
 
@@ -272,13 +255,7 @@ export function isIpoList(value: unknown): value is IpoList {
   return value === "upcoming" || value === "listed";
 }
 
-/**
- * Which list a deal is on. A listed deal is a recent listing, and so is a
- * priced one whose first session has a price or whose listing day has come at
- * its venue (its first close may not be in yet). Everything else, priced ahead
- * of its day, in its book, filed, postponed or withdrawn, is upcoming: it has
- * no return to show.
- */
+/** Which list a deal is on. */
 function ipoList(deal: IpoDeal, now = new Date()): IpoList {
   if (deal.status === "listed") return "listed";
   if (deal.status !== "priced") return "upcoming";
@@ -305,11 +282,7 @@ function calendarGroup(status: IpoStatus): number {
   }
 }
 
-/**
- * The date a deal sorts by in its group. An upcoming deal still in book
- * building may have its subscription window before a listing date, and a
- * deal priced on a Shenzhen or ASX book may have no listing date yet.
- */
+/** The date a deal sorts by in its group. */
 function calendarDate(deal: IpoDeal): string | null {
   switch (deal.status) {
     case "upcoming": return deal.listingDate ?? deal.subscriptionClose ?? deal.subscriptionOpen;
@@ -321,10 +294,8 @@ function calendarDate(deal: IpoDeal): string | null {
 }
 
 /**
- * The date a deal's row shows: its calendar date, except that a deal priced
- * on a book that has closed, with no listing day named yet, has no date ahead
- * of it. The book's closing day is behind it and says nothing of when it
- * lists, so it shows none rather than a day gone by.
+ * The date a deal's row shows: its calendar date, except that a deal priced on a book that has closed,
+ * with no listing day named yet, has no date ahead of it.
  */
 export function ipoShownDate(deal: IpoDeal, now = new Date()): string | null {
   const date = calendarDate(deal);
@@ -332,13 +303,7 @@ export function ipoShownDate(deal: IpoDeal, now = new Date()): string | null {
   return date < venueToday(deal.timezone, now) ? null : date;
 }
 
-/**
- * One date order per list. Upcoming reads soonest first throughout: the deals
- * in their offer now, then the ones dated ahead, set or priced alike, then
- * those with no date ahead (a priced deal waiting for its listing day among
- * them), then the overdue ones, then the filings, then the deals that
- * stopped, a delayed one among them. Recent listings read latest first.
- */
+/** One date order per list. */
 function calendarOrder(boardStatus: (deal: IpoDeal) => IpoBoardStatus, now: Date): (a: IpoDeal, b: IpoDeal) => number {
   const shown = new Map<IpoDeal, string | null>();
   const dateOf = (deal: IpoDeal) => {
@@ -429,12 +394,7 @@ const IPO_COLUMNS: readonly IpoColumn[] = [
   { id: "lockup", label: "LOCKUP", width: 7, align: "left", mayBeBlank: true },
 ];
 
-/**
- * The columns each list has. An upcoming deal has no return yet; a recent
- * listing ends on its return. STATUS shows only a status other than the
- * list's own (ipoListStatus), so a deal priced, in its book or late stands out
- * among the upcoming ones, and one priced on its listing day among those listed.
- */
+/** The columns each list has. */
 const IPO_LIST_COLUMNS: Record<IpoList, readonly IpoColumnId[]> = {
   upcoming: ["ticker", "company", "market", "date", "status", "price", "size"],
   listed: ["ticker", "company", "market", "date", "status", "price", "size", "return", "lockup"],
@@ -449,12 +409,7 @@ export function ipoListStatus(deal: IpoDeal, list: IpoList | null | undefined, n
   return list && status === IPO_LIST_STATUS[list] ? "" : status;
 }
 
-/**
- * What a narrow pane gives up first, so COMPANY and DAY 1 stay. SIZE is
- * only filled once terms are out, STATUS follows from the calendar's order,
- * the date and a return, the lock-up estimate goes before the price, and MKT
- * before the date a deal lists on.
- */
+/** What a narrow pane gives up first, so COMPANY and DAY 1 stay. */
 const NARROW_DROP_ORDER: readonly IpoColumnId[] = ["size", "status", "lockup", "price", "market", "date", "ticker"];
 
 /**
@@ -489,12 +444,8 @@ export function longestIpoCompany(deals: readonly Pick<IpoDeal, "company">[]): n
 }
 
 /**
- * `columns` (buildIpoColumns, less any the list leaves quiet) with the cells
- * MKT holds for one long venue (`NYSE American`, among deals in `Nasdaq` and
- * `Tokyo`) given to COMPANY while its names are cut, down to a plain venue's
- * (`flagCells` more for the flag the desktop and the web draw). That venue is
- * then cut, and whole in the deal's detail. `width` is the pane's, as
- * buildIpoColumns takes it; COMPANY takes what the others leave.
+ * `columns` (buildIpoColumns, less any the list leaves quiet) with the cells MKT holds for one long
+ * venue (`NYSE American`, among deals in `Nasdaq` and `Tokyo`) given to COMPANY while its names are cut, down to a plain venue's (`flagCells` more for the flag the desktop and the web draw).
  */
 export function ipoColumnsBesideNames<C extends IpoColumn>(columns: readonly C[], width: number, longestCompany: number, flagCells = 0): C[] {
   const company = columns.find((column) => column.id === "company");
@@ -535,11 +486,7 @@ export function buildIpoColumns(width: number, marketWidth = 10, list?: IpoList,
   return dropColumnsToFit(columns, width - 1, list ? NARROW_DROP_ORDER_BY_LIST[list] : NARROW_DROP_ORDER);
 }
 
-/**
- * A deal the app can open, keyed on its own venue so `0700` or `7203` never
- * opens a US ticker. A venue with no exchange code (Dublin) has no key a
- * provider resolves, so its rows do not open.
- */
+/** A deal the app can open, keyed on its own venue so `0700` or `7203` never opens a US ticker. */
 export function ipoTickerKey(deal: IpoDeal): string | null {
   if (!deal.symbol || !deal.exchange) return null;
   return publicTickerKey(deal.symbol, deal.exchange);
@@ -558,10 +505,7 @@ function amount(value: number): string {
 const DIRECT_LISTING_PRICE = "direct listing";
 const DIRECT_LISTING_NO_PRICE = "direct listing, no offer price";
 
-/**
- * "$18", "HK$26.20-28.50", "240-260p", "CHF 45": the offer price once set, else the range.
- * A direct listing sells no shares at a price: "direct listing" (`full`: "direct listing, no offer price").
- */
+/** "$18", "HK$26.20-28.50", "240-260p", "CHF 45": the offer price once set, else the range. */
 export function formatIpoPrice(deal: IpoDeal, { full = false }: { full?: boolean } = {}): string {
   const low = deal.offerPrice ?? deal.priceLow ?? deal.priceHigh;
   if (low == null && deal.listingType === "direct") return full ? DIRECT_LISTING_NO_PRICE : DIRECT_LISTING_PRICE;

@@ -60,12 +60,8 @@ import { timestampFooterSegment } from "../../../components/layout/pane/footer/f
 const NO_SAVED_ETFS: string[] = [];
 
 /**
- * Prices, the day move and the returns stream; the year of history behind the
- * returns only reloads on the app's research cadence. While the feed is not
- * carrying a fund, the last load failed, or a fund printed in a session the
- * board has not rolled to, the quotes reload quietly at this pace, read
- * against the history already loaded: outside regular hours that is all an
- * open board asks for.
+ * Prices, the day move and the returns stream; the year of history behind the returns only reloads on
+ * the app's research cadence.
  */
 const SECTOR_FALLBACK_REFRESH_MS = 60_000;
 
@@ -167,8 +163,6 @@ function EtfBoard({ collectionId, focused, width, height, rootBefore }: EtfBoard
   );
   const liveStreaming = useLiveStreamingSetting();
   // Funds on screen stream first when the plan caps how many symbols stream.
-  // A sort on a live column reorders rows as quotes tick, so the window is
-  // only known in the fixed orders; otherwise every fund counts as on screen.
   const [visibleRange, setVisibleRange] = useState<DataTableVisibleRange | null>(null);
   const liveSort = sortPreference.columnId !== "name" && sortPreference.columnId !== "etf";
   const windowSymbols = useMemo(

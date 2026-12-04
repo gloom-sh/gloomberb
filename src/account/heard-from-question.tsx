@@ -53,18 +53,7 @@ function choiceLabel(answer: HeardFromAnswer): string {
   return UNTRANSLATED.has(answer) ? LABELS[answer] : t(LABELS[answer]);
 }
 
-/**
- * "Where did you hear about Gloom?" on the card the app's other one-question
- * steps use. One row is one answer: a click, or Enter on the highlighted
- * row. Other opens a short note under the list, sent with Enter (empty is
- * fine). Esc, or Skip, skips; from the note, Esc (Back) goes back to the
- * list. The card holds the keyboard while it is up, as setup does.
- *
- * Social and AI assistant answers with a follow-up are kept when picked
- * (`onPicked`), then ask the optional follow-up under the list: Enter
- * sends the note (empty is fine), Esc or Skip closes the card. Either way the
- * answer is already kept.
- */
+/** "Where did you hear about Gloom?" on the card the app's other one-question steps use. */
 function HeardFromCard({ onShown, onPicked, onDone }: {
   onShown: () => void;
   onPicked: (answer: HeardFromAnswer) => void;
@@ -220,11 +209,8 @@ function currentAccountId(): string | null {
 }
 
 /**
- * Asks the account marked due (account/heard-from.ts) once nothing else is
- * up: no dialog, no setup card ("Which companies do you follow?" goes
- * first) and no open command bar, whose typing the card would take. Mounted
- * by the app only while setup and the sign-in gate are closed, so the first
- * run never shows it.
+ * Asks the account marked due (account/heard-from.ts) once nothing else is up: no dialog, no setup
+ * card ("Which companies do you follow?" goes first) and no open command bar, whose typing the card would take.
  */
 export function HeardFromQuestionHost() {
   const dialogOpen = useDialogState((state) => state.isOpen);

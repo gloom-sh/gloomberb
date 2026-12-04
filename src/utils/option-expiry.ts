@@ -1,8 +1,4 @@
-/**
- * Option expiries as people type and read them. A chain stamps each expiry as
- * Unix seconds at that calendar date's UTC midnight, so a date and its stamp
- * convert both ways, and two stamps on the same UTC date are the same expiry.
- */
+/** Option expiries as people type and read them. */
 
 import type { OptionsChain } from "../types/financials";
 import { hasRegularCloseHour, latestRegularSessionClose, sessionCalendarTimeZone } from "../market-data/market/freshness";
@@ -26,9 +22,8 @@ export const OPTION_EXPIRATION_PLACEHOLDER = "date|unix";
 const UTC_SETTLEMENT_SECONDS = 8 * 3600;
 
 /**
- * Whether an expiry stamp is the settlement instant itself, as Deribit stamps
- * its BTC and ETH expiries (08:00 UTC), rather than a listed option's date. No
- * US listing is stamped at that hour: they carry the date's midnight or its close.
+ * Whether an expiry stamp is the settlement instant itself, as Deribit stamps its BTC and ETH expiries
+ * (08:00 UTC), rather than a listed option's date.
  */
 export function isSettlementStamp(seconds: number): boolean {
   return Number.isFinite(seconds) && ((seconds % 86_400) + 86_400) % 86_400 === UTC_SETTLEMENT_SECONDS;
@@ -242,9 +237,8 @@ export function expiryChoiceText(expiration: number, now: number, flag?: string)
 }
 
 /**
- * Why an expired date shows no chain, naming the day its last session closed
- * and the nearest live expiry, with the flag that asks for it when given:
- * `expired on 23 Oct; nearest live: 30 Oct (--expiration 2026-10-30)`.
+ * Why an expired date shows no chain, naming the day its last session closed and the nearest live
+ * expiry, with the flag that asks for it when given: `expired on 23 Oct; nearest live: 30 Oct (--expiration 2026-10-30)`.
  */
 export function expiredExpiryText(
   requested: number, expirations: readonly number[], now: number, { exchange, flag }: { exchange?: string; flag?: string } = {},

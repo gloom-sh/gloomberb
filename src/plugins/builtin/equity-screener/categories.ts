@@ -2,10 +2,8 @@ import type { ScreenDefinition, ScreenPayload, ScreenRow } from "../../../api-cl
 import { editDistance } from "../../../utils/typo-distance";
 
 /**
- * The sector and industry names a screen's `sector` and `industry` criteria
- * match, as the screener's rows carry them (read from the covered universe on
- * 2026-10-28): the eleven sectors and the industries under them. A criterion
- * matches a name exactly, so `Utility` or `utilities` matches nothing.
+ * The sector and industry names a screen's `sector` and `industry` criteria match, as the screener's
+ * rows carry them (read from the covered universe on 2026-10-28): the eleven sectors and the industries under them.
  */
 export const SCREEN_SECTORS = [
   "Basic Materials", "Communication Services", "Consumer Cyclical", "Consumer Defensive", "Energy",
@@ -107,10 +105,8 @@ function closestCategoryNames(typed: string, names: Iterable<string>, limit = CL
 }
 
 /**
- * The names each category field matches: the sector and industry lists above
- * with those the rows carry, and the exchanges and currencies the covered
- * universe reports. A field with no list (an older server's universe) is left
- * out, so nothing is said of its values.
+ * The names each category field matches: the sector and industry lists above with those the rows
+ * carry, and the exchanges and currencies the covered universe reports.
  */
 function knownNames(payload: Pick<ScreenPayload, "universe">, rows: readonly Pick<ScreenRow, NamedField>[]): Record<NamedField, Set<string> | null> {
   const seen = (field: NamedField) => rows.flatMap((row) => row[field] ? [row[field]!] : []);
@@ -125,9 +121,8 @@ function knownNames(payload: Pick<ScreenPayload, "universe">, rows: readonly Pic
 }
 
 /**
- * The values of a screen's category criteria that name nothing the screen
- * covers (`Utility` for the Utilities sector), so the screen reads why it
- * matched nothing, or less than it should, rather than "No data".
+ * The values of a screen's category criteria that name nothing the screen covers (`Utility` for the
+ * Utilities sector), so the screen reads why it matched nothing, or less than it should, rather than "No data".
  */
 export function unmatchedCategoryValues(
   definition: ScreenDefinition,

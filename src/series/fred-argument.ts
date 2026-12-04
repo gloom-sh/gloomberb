@@ -1,10 +1,8 @@
 import { isKnownExchangeCode } from "../utils/exchanges";
 
 /**
- * The FRED series a typed `FRED:<id>` names (`FRED:T10Y2Y` is T10Y2Y), as the
- * catalog and `fn G` write a series: never the symbol FRED on a venue called
- * T10Y2Y. A venue the app knows (`FRED:TSXV`) is that listing, so null, as is
- * any other text.
+ * The FRED series a typed `FRED:<id>` names (`FRED:T10Y2Y` is T10Y2Y), as the catalog and `fn G` write
+ * a series: never the symbol FRED on a venue called T10Y2Y.
  */
 export function fredSeriesArgument(text: string): string | null {
   const id = /^FRED:([A-Z0-9_]+)$/i.exec(text.trim())?.[1]?.toUpperCase();

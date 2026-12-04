@@ -37,10 +37,7 @@ const HELP_TABS = [
 
 type HelpTabId = typeof HELP_TABS[number]["value"];
 const GLOOMBERB_ISSUES_URL = "https://github.com/gloom-sh/gloomberb/issues";
-/**
- * Where the web app sends people who want the installed app. The route picks
- * the installer for the visitor's OS, so one link serves every platform.
- */
+/** Where the web app sends people who want the installed app. */
 const DESKTOP_DOWNLOAD_URL = "https://gloom.sh/download/desktop";
 const DESKTOP_DOWNLOAD_DESCRIPTION = "Get Gloom for Mac or Windows";
 
@@ -53,10 +50,7 @@ function closesCommandBar(label: string): boolean {
   return label === "`" || label.includes("+") || /[⌃⌥⇧⌘]/.test(label);
 }
 
-/**
- * Real functions on real tickers, one click each, for someone who has not
- * learned a code yet. Each row runs its text as if typed into the bar.
- */
+/** Real functions on real tickers, one click each, for someone who has not learned a code yet. */
 const TRY_THESE = [
   { query: "DES AAPL", description: "Apple at a glance" },
   { query: "GP NVDA", description: "Nvidia's price chart" },

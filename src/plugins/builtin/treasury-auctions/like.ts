@@ -4,16 +4,8 @@ import { auctionBenchmark, isPendingAuction } from "./model";
 import type { TreasuryAuction } from "./types";
 
 /**
- * `fn AUCT 3Y --like 2026-11-09`: the earlier auctions of the same tenor
- * that ranked most like one, and what the Treasury yield did after them.
- *
- * Likeness is read on the percentiles the after view shows (after.ts), which
- * already put each auction against its own tenor's recent history: a 2.46
- * bid-to-cover reads differently in 2008 and 2026, its percentile does not.
- * The distance is the root mean square of the gaps between the two auctions'
- * stop-out vs median, B/C and indirect percentiles, 0 for an auction that
- * ranked the same on all three; only the ones the auction has count, and an
- * earlier auction is compared only when it has them all.
+ * `fn AUCT 3Y --like 2026-11-09`: the earlier auctions of the same tenor that ranked most like one,
+ * and what the Treasury yield did after them.
  */
 
 /** How many of the closest earlier auctions `--like` lists. */

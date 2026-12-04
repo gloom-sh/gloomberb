@@ -30,9 +30,8 @@ function formatAlertWorkflowPrice(value: number): string {
 }
 
 /**
- * The price an alert is judged on, as the form shows it: the latest print, an
- * extended-hours one named by its session (158.78 After-Hours), as `quote`
- * names it beside Last.
+ * The price an alert is judged on, as the form shows it: the latest print, an extended-hours one named
+ * by its session (158.78 After-Hours), as `quote` names it beside Last.
  */
 function formatAlertWorkflowCurrentPrice(print: SessionPriceDisplay, quote: Quote): string {
   const price = isPenceQuotedLine(quote) ? `${Number((print.price * 100).toPrecision(12))}p`
@@ -83,12 +82,8 @@ function updateAlertWorkflowFieldDescriptions(
 }
 
 /**
- * Add Alert checks the symbol as it is typed, shows the quote under it and
- * fills the target from the current price until the user types their own. Run
- * by every form, which owns the values; it acts only in Add Alert's. The
- * symbol is read as Add Alert and `alerts add` read it (`resolveAlertListing`):
- * a company's name finds its listing, a listing that stopped trading says
- * why it is refused, and a symbol its company left says where it went.
+ * Add Alert checks the symbol as it is typed, shows the quote under it and fills the target from the
+ * current price until the user types their own.
  */
 export function useAlertWorkflowQuoteSync({
   listingDeps,

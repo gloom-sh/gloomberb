@@ -39,10 +39,7 @@ const RANGE_OPTIONS = [
 type ColumnId = "name" | "latest" | "previous" | "period" | "percentile";
 interface Column extends DataTableColumn { id: ColumnId }
 
-/**
- * Category headings are rows, because the table renders a section header in place
- * of the item that declares it. Interleaving them keeps every statistic visible.
- */
+/** Category headings are rows, because the table renders a section header in place of the item that declares it. */
 type Row =
   | { kind: "header"; id: string; category: StatCategoryId }
   | { kind: "stat"; id: string; view: StatViewModel };

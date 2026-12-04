@@ -63,10 +63,7 @@ export interface ChartCrosshairOverlay {
   markers?: readonly { pixelY: number; color: string; hollow?: boolean }[];
 }
 
-/**
- * Overlay shapes in plot ratios, drawn without touching the plot raster. The
- * desktop composites them as vectors; the terminal paints them into the bitmap.
- */
+/** Overlay shapes in plot ratios, drawn without touching the plot raster. */
 export interface ChartVectorShape {
   id: string;
   points: readonly { x: number; y: number }[];
@@ -132,25 +129,16 @@ export interface BoxRenderable {
   absoluteY?: number;
   absoluteBounds?: { x: number; y: number; width: number; height: number };
   getBoundingClientRect?: () => { x: number; y: number; width: number; height: number };
-  /**
-   * Desktop only: draws the box at `frame` by restyling its own element, with
-   * no render, until it is called with null. The offset rides the compositor,
-   * so it costs no layout or repaint; a size lays out the box's own subtree.
-   */
+  /** Desktop only: draws the box at `frame` by restyling its own element, with no render, until it is called with null. */
   setLiveFrame?: (frame: LiveBoxFrame | null) => void;
   /**
-   * Desktop only: calls `listener` with the box's size in cells each time the
-   * browser lays it out at a new one (a ResizeObserver, after layout and
-   * before paint). A box that is not displayed (a hidden tab) reports
-   * nothing; the first size once it shows again comes with `revealed`.
-   * Returns the unsubscribe.
+   * Desktop only: calls `listener` with the box's size in cells each time the browser lays it out at a
+   * new one (a ResizeObserver, after layout and before paint).
    */
   observeSize?: (listener: (size: { width: number; height: number }, change: { revealed: boolean }) => void) => () => void;
   /**
-   * Desktop only, for a surface root (a chart, a heat map): fills the box the
-   * surface sits in where its cells leave a fraction of a cell, refits when
-   * that box changes size at rest, and takes part in every resize (see
-   * `followsFrame`). Returns the untrack.
+   * Desktop only, for a surface root (a chart, a heat map): fills the box the surface sits in where its
+   * cells leave a fraction of a cell, refits when that box changes size at rest, and takes part in every resize (see `followsFrame`).
    */
   trackSurface?: () => () => void;
   /** Desktop only: fits a tracked surface to its box again, after it renders at new cells. */
@@ -268,17 +256,13 @@ export interface NativePaneImage {
   height: number;
   /** The same picture as RGBA pixels, for a preview drawn in cells. */
   pixels: Uint8ClampedArray;
-  /**
-   * The cells it was drawn from, row by row, for a preview where they fit.
-   * Absent when kitty images were drawn in: the cells under them are blank.
-   */
+  /** The cells it was drawn from, row by row, for a preview where they fit. */
   cells?: { cols: number; rows: number; cells: NativeFrameCell[] };
 }
 
 /**
- * What the frame on screen drew on top, cell by cell: kitty images are drawn
- * out of band, so the terminal image layer reads this to keep each image under
- * whatever covers it.
+ * What the frame on screen drew on top, cell by cell: kitty images are drawn out of band, so the
+ * terminal image layer reads this to keep each image under whatever covers it.
  */
 export interface NativeFrameHits {
   /** The renderable drawn last at a cell of the frame on screen, or null. */
@@ -337,15 +321,11 @@ export interface NativeRendererHost {
   write?(data: string | Uint8Array): boolean;
   captureMouseRenderable?(renderable: unknown): void;
   /**
-   * Terminal renderers only: something on screen follows the pointer until
-   * the returned function is called, so each frame is drawn as soon as the
-   * fastest displays could show it rather than at the usual pace.
+   * Terminal renderers only: something on screen follows the pointer until the returned function is
+   * called, so each frame is drawn as soon as the fastest displays could show it rather than at the usual pace.
    */
   followPointer?(): () => void;
-  /**
-   * Terminal renderers only: whether kitty graphics can be drawn, `null` until
-   * the terminal answers. A host without it never draws kitty graphics.
-   */
+  /** Terminal renderers only: whether kitty graphics can be drawn, `null` until the terminal answers. */
   getKittySupport?(): boolean | null;
   /** Terminal renderers only: asks the terminal about kitty graphics once and keeps the answer. */
   ensureKittySupport?(): Promise<boolean>;
@@ -408,15 +388,11 @@ export interface ImageSurfaceProps extends BoxProps {
   alt?: string;
   objectFit?: "contain" | "cover";
   /**
-   * Draw `children` until the image has loaded, not only without a `src` or
-   * once it fails, so a box that waits on a picture shows its stand-in rather
-   * than an empty one. The terminal always does.
+   * Draw `children` until the image has loaded, not only without a `src` or once it fails, so a box that
+   * waits on a picture shows its stand-in rather than an empty one.
    */
   fallbackWhileLoading?: boolean;
-  /**
-   * A colour behind the picture once it has loaded (a logo made for a light
-   * page), never behind `children`. The terminal draws none.
-   */
+  /** A colour behind the picture once it has loaded (a logo made for a light page), never behind `children`. */
   imageBackground?: string;
 }
 export interface MediaSurfaceProps extends BoxProps {
@@ -448,9 +424,8 @@ export interface AudioPlayerHandle {
   currentTime(): number;
 }
 /**
- * A transport bar over one audio source (play, the elapsed and total time, a
- * seek track, the speed), drawn by hosts that can play media. The pane owns
- * the source and the speed and hears where playback is.
+ * A transport bar over one audio source (play, the elapsed and total time, a seek track, the speed),
+ * drawn by hosts that can play media.
  */
 export interface HostAudioPlayerProps {
   src: string;
@@ -476,11 +451,7 @@ interface SpinnerMarkProps extends BoxProps {
 export interface AsciiTextProps extends BoxProps {
   text: string;
   font?: AsciiFontName;
-  /**
-   * Multiplier on the glyph cell. When set, DOM hosts paint the block glyphs
-   * themselves at that size instead of relying on a font that has them, so
-   * the art looks the same on every platform. Terminals ignore it.
-   */
+  /** Multiplier on the glyph cell. */
   scale?: number;
   color?: string;
   fg?: string;
@@ -631,11 +602,8 @@ export interface HostPopoverProps {
   children: ReactNode;
   anchorPoint?: { x: number; y: number } | null;
   /**
-   * Opens beside this element instead of the trigger, such as a name the
-   * pointer is on: below it with the left edges aligned, above it when there
-   * is no room below, and kept inside the boundary. A Box ref is one. Read
-   * each time the popover places itself, so it follows the element when the
-   * page scrolls.
+   * Opens beside this element instead of the trigger, such as a name the pointer is on: below it with
+   * the left edges aligned, above it when there is no room below, and kept inside the boundary.
    */
   anchor?: BoxRenderable | null;
   /** `pane` also keeps the popover inside the pane it opens from. Default `viewport`. */
@@ -650,10 +618,7 @@ export interface HostPopoverProps {
   label?: string;
   /** `menu` is the tight padding a Menu wants; `content` (default) is for free-form content. */
   density?: "content" | "menu";
-  /**
-   * Move focus into the popover when it opens (default). An autocomplete under
-   * an input passes false so typing continues in the input.
-   */
+  /** Move focus into the popover when it opens (default). */
   focusOnOpen?: boolean;
 }
 
@@ -685,10 +650,7 @@ export interface HostMenuProps {
   label?: string;
   /** Esc, or a choice in a menu that closes on select. */
   onClose?(): void;
-  /**
-   * Controlled highlight, for a menu driven by another control (an
-   * autocomplete input). With it, the menu leaves the keyboard to that control.
-   */
+  /** Controlled highlight, for a menu driven by another control (an autocomplete input). */
   highlightedId?: string | null;
   onHighlight?(id: string): void;
 }
@@ -770,29 +732,14 @@ export interface RendererHost {
   requestExit(): void;
   /** False where the app cannot quit itself (a browser tab): Quit is not offered. */
   canExit?: boolean;
-  /**
-   * From a press on a title bar. `press.detail` counts the clicks: where the
-   * system's title bars maximize on a double-click, the second press does that
-   * instead of moving the window.
-   */
+  /** From a press on a title bar. */
   startWindowDrag?(press?: { detail?: number }): Promise<void> | void;
   controlWindow?(action: "minimize" | "toggle-maximize" | "close"): Promise<void> | void;
   /** From a press on the page's top edge, where its own window frame has none to pull. */
   startWindowResize?(edge: "top" | "top-left" | "top-right"): Promise<void> | void;
-  /**
-   * Opens a link in the person's browser. Resolves false when no browser could
-   * be shown from here (a terminal over SSH, or no opener installed), so the
-   * caller can show the link instead; void when the host cannot tell.
-   */
+  /** Opens a link in the person's browser. */
   openExternal(url: string): Promise<boolean | void>;
-  /**
-   * Hands a `gloomberb://` link to the system, which opens it in the installed
-   * desktop app. Only the web app has it, and only on a Mac: the Windows app
-   * registers no handler for the scheme, a phone, a tablet and Linux have no
-   * desktop app to open, and the terminal and the desktop app are the
-   * installed app. Nothing says whether the link
-   * opened: a browser tells a page nothing about the apps on the machine.
-   */
+  /** Hands a `gloomberb://` link to the system, which opens it in the installed desktop app. */
   openInDesktopApp?(link: string): void;
   copyText(text: string): Promise<void>;
   copyPngImage?(pngBase64: string): Promise<void>;
@@ -838,11 +785,7 @@ export function UiHostProvider({
   ui: UiHost;
   renderer: RendererHost;
   nativeRenderer?: NativeRendererHost;
-  /**
-   * Changes with the host's cell size (the DOM's follows the font size). The
-   * context carries it so every kit element, memoized ones included, and every
-   * reader of `cellWidthPx` renders again on the new grid.
-   */
+  /** Changes with the host's cell size (the DOM's follows the font size). */
   cellGrid?: number;
   children: ReactNode;
 }) {
@@ -865,19 +808,12 @@ export function useUiCapabilities(): NonNullable<UiHost["capabilities"]> {
   return useUiHost().capabilities ?? {};
 }
 
-/**
- * The binding this host advertises for the command bar, for any copy that has
- * to name it. Read from the keybinding table and the host rather than
- * hardcoded, so a hint never quotes a key the header does not.
- */
+/** The binding this host advertises for the command bar, for any copy that has to name it. */
 export function useCommandBarShortcut(): string {
   return useActionShortcut("command-bar");
 }
 
-/**
- * The key this host advertises for a keybinding action (`pane-menu`,
- * `pane-close`, `plugin:<id>`), for tooltips and menus. Empty when unbound.
- */
+/** The key this host advertises for a keybinding action (`pane-menu`, `pane-close`, `plugin:<id>`), for tooltips and menus. */
 export function useActionShortcut(actionId: string): string {
   const keybindings = useKeybindings();
   // Display only, so a surface rendered outside the host (a toast in a test)
@@ -887,11 +823,8 @@ export function useActionShortcut(actionId: string): string {
 }
 
 /**
- * Writes a key named in text (`Ctrl+S`, `Shift+Enter`, `Shift+Left/Right`) the
- * way this host shows keys: Apple's symbols on a Mac desktop or in a Mac
- * browser (`⌃S`, `⇧↩`), as written in a terminal and on Windows and Linux.
- * For any key a pane, hint, tooltip or sentence names that is not a
- * keybinding action (those come from useActionShortcut).
+ * Writes a key named in text (`Ctrl+S`, `Shift+Enter`, `Shift+Left/Right`) the way this host shows
+ * keys: Apple's symbols on a Mac desktop or in a Mac browser (`⌃S`, `⇧↩`), as written in a terminal and on Windows and Linux.
  */
 export function useShortcutLabel(): (text: string) => string {
   const kind = useContext(UiHostContext)?.ui.kind;

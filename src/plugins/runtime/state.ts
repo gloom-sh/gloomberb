@@ -20,12 +20,7 @@ import { deletePluginPaneStateValue, getPluginPaneStateValue } from "../../layou
 import { isPaneChoice, pluginChoiceKey } from "../../core/state/app/pane-choices";
 export { deletePluginPaneStateValue, getPluginPaneStateValue, setPluginPaneStateValue } from "../../layout/pane-state";
 
-/**
- * Removes this plugin's pane-state keys that match `shouldDrop`. Pane state is
- * mirrored into the saved layout and written to disk, so a plugin that keys
- * a cache by symbol must drop the symbols it no longer shows, or the pane
- * grows with every ticker visited and every update pays for copying it.
- */
+/** Removes this plugin's pane-state keys that match `shouldDrop`. */
 export function usePrunePluginPaneState(paneId?: string): (shouldDrop: (key: string) => boolean) => void {
   const { pluginId } = usePluginRenderContext();
   const contextPaneId = useOptionalPaneInstanceId();
@@ -86,9 +81,8 @@ export function usePluginPaneState<T>(key: string, fallback: T, paneId?: string)
 }
 
 /**
- * Whether this plugin's pane-state `key` was chosen in this session rather
- * than restored with the workspace, and the call for a pick that may leave the
- * value as it is (see `pane-choices.ts`). Any write of the key already counts.
+ * Whether this plugin's pane-state `key` was chosen in this session rather than restored with the
+ * workspace, and the call for a pick that may leave the value as it is (see `pane-choices.ts`).
  */
 export function usePluginPaneChoice(key: string, paneId?: string): [chosen: boolean, choose: () => void] {
   const { pluginId } = usePluginRenderContext();

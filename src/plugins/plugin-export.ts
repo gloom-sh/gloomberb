@@ -1,17 +1,11 @@
 import type { GloomPlugin, PluginTarget } from "../types/plugin";
 
 /**
- * What a plugin module exports and where it runs, read the same way by every
- * loader: the terminal importing from disk, the desktop's Bun side reading
- * metadata, the desktop view and the web app evaluating compiled bundles, and
- * the CLI validating an install. It imports nothing at runtime so the browser
- * renderers can use it too.
+ * What a plugin module exports and where it runs, read the same way by every loader: the terminal
+ * importing from disk, the desktop's Bun side reading metadata, the desktop view and the web app evaluating compiled bundles, and the CLI validating an install.
  */
 
-/**
- * The plugin a module exports: `export default`, or a named `plugin` export.
- * Null when that is not a plugin with an id and a name.
- */
+/** The plugin a module exports: `export default`, or a named `plugin` export. */
 export function pluginFromModule(mod: unknown): GloomPlugin | null {
   const exports = mod as { default?: GloomPlugin; plugin?: GloomPlugin } | null | undefined;
   const plugin = exports?.default ?? exports?.plugin;

@@ -477,10 +477,8 @@ function coinNewsHint(pair: string, pairName: string | null | undefined, keyword
 }
 
 /**
- * What a price or metric alert typed as a bare ticker that is also a catalog
- * series' name says: the listing it was saved on, named, and where the series
- * is. A coin's DVOL also points to the IV alert that follows the coin's own
- * 30-day implied volatility. Null for any other ticker.
+ * What a price or metric alert typed as a bare ticker that is also a catalog series' name says: the
+ * listing it was saved on, named, and where the series is.
  */
 function sameNameSeriesNote(
   typed: string,
@@ -504,11 +502,7 @@ function retypeCommand(symbol: string, condition: AlertCondition, price: number,
   return `gloom alerts add ${symbol} ${condition} ${price}${exchange ? ` --exchange ${exchange}` : ""}`;
 }
 
-/**
- * The listing's last price, as the alert will check it, for telling 81.000
- * typed for 81000 from 81; null when there is none, and the price is then
- * read as written.
- */
+/** The listing's last price, as the alert will check it, for telling 81.000 typed for 81000 from 81. */
 function lastPrice(quote: Quote): number | null {
   const price = getActiveQuoteDisplay(quote)?.price ?? quote.price;
   return price != null && Number.isFinite(price) && price !== 0 ? price : null;

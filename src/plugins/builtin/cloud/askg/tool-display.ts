@@ -1,13 +1,7 @@
 import type { ASKGToolRow } from "./model";
 import { SCRIPT_TOOL_NAME, type JsonValue } from "./protocol";
 
-/**
- * How a tool call reads in the timeline. A note is written for Gloom as much
- * as for the person reading, so it can name a metadata field, paste a server
- * error or list every symbol it skipped. The row says what happened in plain
- * words, once: a quiet mark, what was read, how much came back, and at most
- * one short line about what is missing. Everything else waits in the detail.
- */
+/** How a tool call reads in the timeline. */
 
 /** The state a row's mark shows. `partial` reads like `ok`: it is a result. */
 export type ToolMark = "running" | "waiting" | "ok" | "partial" | "failed" | "stopped" | "declined";
@@ -35,10 +29,7 @@ export interface ToolDisplayContext {
   toolTitle?(name: string): string | null;
 }
 
-/**
- * Names for the tools the platform runs. A tool missing here still reads as
- * words: `perps.history` becomes "Perps history".
- */
+/** Names for the tools the platform runs. */
 const TOOL_TITLES: Record<string, string> = {
   pf: "Holdings",
   port: "Portfolio risk",

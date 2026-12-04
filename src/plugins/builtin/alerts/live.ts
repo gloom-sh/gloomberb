@@ -18,21 +18,14 @@ const ALERT_STREAM_FRESH_MS = 90_000;
 const ALERT_STREAM_WEIGHT = 20;
 
 /**
- * The listing an alert's quotes stream on: the one it names, or for a rule set
- * by symbol alone (BTC-USD, AAPL, EURUSD=X, GC=F) the venue its last quote
- * was from, so it follows the key a watchlist row of that listing streams on.
- * A bare symbol is a key of its own, and with many rows on screen the feed
- * left it, an off-screen target, without ticks.
+ * The listing an alert's quotes stream on: the one it names, or for a rule set by symbol alone
+ * (BTC-USD, AAPL, EURUSD=X, GC=F) the venue its last quote was from, so it follows the key a watchlist row of that listing streams on.
  */
 export function alertInstrument(alert: Pick<AlertRule, "symbol" | "exchange" | "lastQuoteExchange">): InstrumentRef {
   return { symbol: alert.symbol, exchange: alert.exchange || alert.lastQuoteExchange || "" };
 }
 
-/**
- * The price an alert compares, from a streamed quote fresh enough to act on.
- * Snapshot loads, stale connections, quiet symbols and a copy saved before
- * the app last closed return null, which leaves the symbol to the poll.
- */
+/** The price an alert compares, from a streamed quote fresh enough to act on. */
 export function streamedAlertQuote(quote: Quote | null | undefined, now = Date.now()): Quote | null {
   if (!quote || quote.delivery !== "stream" || quote.stale === true || savedCopyAt(quote) != null) return null;
   const receivedAt = quote.receivedAt;
@@ -81,11 +74,7 @@ export function syncAlertQuoteStream(): void {
   runningStream?.sync();
 }
 
-/**
- * Keeps the active alerts' symbols on the shared quote feed and reports when
- * any of them moves. Like every stream it pauses while the app is hidden;
- * the alert poll carries the symbols then.
- */
+/** Keeps the active alerts' symbols on the shared quote feed and reports when any of them moves. */
 export function createAlertQuoteStream({
   readAlerts,
   onQuotes,

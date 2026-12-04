@@ -5,12 +5,7 @@ export interface BacktestPreset {
   exit: string;
 }
 
-/**
- * Standard single-instrument rules. Presets use states (>, <), so a test that
- * starts inside a regime is already invested; "crosses" is available for
- * custom rules that should wait for a fresh signal. "custom" keeps the rules
- * typed in settings.
- */
+/** Standard single-instrument rules. */
 export const BACKTEST_PRESETS: BacktestPreset[] = [
   { id: "golden-cross", label: "Golden cross (50/200)", entry: "sma(50) > sma(200)", exit: "sma(50) < sma(200)" },
   { id: "trend-200", label: "Above 200-day average", entry: "close > sma(200)", exit: "close < sma(200)" },
@@ -30,11 +25,7 @@ export const CUSTOM_PRESET_ID = "custom";
 
 const typedRule = (entry: string, exit: string) => entry.trim() !== "" || exit.trim() !== "";
 
-/**
- * The strategy a run tests: the preset chosen; with none chosen, the typed
- * rules when there are any (`fn BT --entry ... --exit ...` means custom),
- * else the default preset.
- */
+/** The strategy a run tests: the preset chosen. */
 export function strategyPreset(preset: string | null | undefined, entry: string, exit: string): string {
   if (preset) return preset;
   return typedRule(entry, exit) ? CUSTOM_PRESET_ID : DEFAULT_PRESET.id;

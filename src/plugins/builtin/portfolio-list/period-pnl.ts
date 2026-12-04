@@ -26,9 +26,8 @@ const PERIOD_HISTORY_READS = 6;
 const DAY_MS = 86_400_000;
 
 /**
- * Daily bars over any window: a day or two would otherwise be read in hourly
- * bars (a future from a Globex hour, not its settlement) and more than five
- * years in weekly ones (a window from a Wednesday starting the Friday before).
+ * Daily bars over any window: a day or two would otherwise be read in hourly bars (a future from a
+ * Globex hour, not its settlement) and more than five years in weekly ones (a window from a Wednesday starting the Friday before).
  */
 const DAILY_CLOSES: readonly ChartResolutionSupport[] = [{ resolution: "1d", maxRange: "ALL" }];
 
@@ -51,11 +50,8 @@ export interface LoadedPeriodPnl extends PeriodPnl {
 }
 
 /**
- * A holding's close before the window and its last close in it, read as
- * RETURN reads a window (its base close and its last row) but always in daily
- * bars, so the P&L runs close to close, a future's from settlement to
- * settlement, however short or long the window. Over the windows RETURN reads
- * in daily bars too, the two agree to the cent.
+ * A holding's close before the window and its last close in it, read as RETURN reads a window (its
+ * base close and its last row) but always in daily bars, so the P&L runs close to close, a future's from settlement to settlement, however short or long the window.
  */
 async function windowCloses(provider: DataProvider, ticker: TickerRecord, window: PriceWindow, now: number, refresh: boolean) {
   const series = await loadReturnSeries(provider, {
@@ -78,9 +74,8 @@ async function windowCloses(provider: DataProvider, ticker: TickerRecord, window
 }
 
 /**
- * A portfolio's P&L by position between the close before `window.from` and
- * the last close on or before `window.to`, in `currency`, on the holdings it
- * holds now. A future counts its contracts at the size its terms give.
+ * A portfolio's P&L by position between the close before `window.from` and the last close on or before
+ * `window.to`, in `currency`, on the holdings it holds now.
  */
 export async function loadPeriodPnl({
   tickers, portfolioId, currency, window, provider, fxHistory, quotes, futures, now = Date.now(), refresh = false,

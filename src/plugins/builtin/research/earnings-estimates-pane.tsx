@@ -49,10 +49,8 @@ function sharedEstimateCurrency(rows: readonly EventRow[], metric: "eps" | "reve
 }
 
 /**
- * The Estimates view's columns: the period, then each metric's consensus with
- * its low and high, its growth on the year before and the analysts behind it.
- * Narrow, the counts go first (the detail keeps them), then the ranges, the
- * period end and growth.
+ * The Estimates view's columns: the period, then each metric's consensus with its low and high, its
+ * growth on the year before and the analysts behind it.
  */
 function estimateColumns(width: number, units: { eps?: string; revenue?: string } = {}): EstimateColumn[] {
   const heading = (label: string, unit: string | undefined) => (unit ? `${label} ${unit}` : label);

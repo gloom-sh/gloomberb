@@ -4,9 +4,8 @@ import { formatShortDate } from "../../../../../utils/datetime-format";
 import { formatInsiderName } from "../../../insider/display";
 
 /*
- * What a story's own page holds besides its text: the outlets that covered it,
- * the most relevant to it first, and, for a story about insiders trading, the
- * Form 4 filings it reports, each insider's filings together with their total.
+ * What a story's own page holds besides its text: the outlets that covered it, the most relevant to it
+ * first, and, for a story about insiders trading, the Form 4 filings it reports, each insider's filings together with their total.
  */
 
 /** Words that name nothing a story is about. */
@@ -28,9 +27,8 @@ function words(text: string): string[] {
 }
 
 /**
- * The words a story is about, weighted: a name (a word its own text
- * capitalises after the start of a sentence, Stevens, Nvidia, Q3) counts twice
- * what any other word does.
+ * The words a story is about, weighted: a name (a word its own text capitalises after the start of a
+ * sentence, Stevens, Nvidia, Q3) counts twice what any other word does.
  */
 function storyTerms(title: string, summary: string | undefined): Map<string, number> {
   const text = `${title}. ${summary ?? ""}`;

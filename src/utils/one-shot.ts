@@ -1,12 +1,4 @@
-/**
- * A held key, a held menu accelerator and a double press all trigger an action
- * again when it was meant to run once. A one-shot refuses a trigger while the
- * run it started is still going and for a cooldown after the last trigger.
- *
- * Every trigger counts, refused ones too, so a key held down stays refused
- * until it has been up for a whole cooldown. A refused trigger is dropped, not
- * queued: nothing runs after the key is released.
- */
+/** A held key, a held menu accelerator and a double press all trigger an action again when it was meant to run once. */
 
 /** Longer than the delay before a held key starts repeating on the usual keyboard settings. */
 export const ONE_SHOT_COOLDOWN_MS = 600;
@@ -15,10 +7,7 @@ export const ONE_SHOT_COOLDOWN_MS = 600;
 const MAX_RUN_MS = 30_000;
 
 export interface OneShot {
-  /**
-   * Whether a trigger now is refused. Refusing counts as a trigger, so it extends the cooldown.
-   * A trigger that says it is a key repeat is always refused, however long the repeat delay was.
-   */
+  /** Whether a trigger now is refused. */
   refuses(trigger?: { repeat?: boolean }): boolean;
   /** Begins a run that ends in `end()`; further triggers are refused until then. */
   start(): void;

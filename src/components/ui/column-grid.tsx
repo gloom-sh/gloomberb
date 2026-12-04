@@ -11,9 +11,8 @@ export interface ColumnGridColumn {
   /** Cells the terminal gives the column, from the caller's own cell math. */
   width: number;
   /**
-   * On the desktop and the web the column takes an equal share of the room the
-   * fixed columns leave, and never less than this many characters. Without it
-   * the column holds `width` characters there too.
+   * On the desktop and the web the column takes an equal share of the room the fixed columns leave, and
+   * never less than this many characters.
    */
   growFrom?: number;
   /** Where the column's text sits; a number column is right-aligned. */
@@ -23,19 +22,15 @@ export interface ColumnGridColumn {
 }
 
 /**
- * What a cell's text opens (a row's market, a security's DES): the text is the
- * target, as a key-value row's value is, and inside a `PaneLinkMenu` the pane
- * menu lists it as `label`, so the keyboard reaches what a click opens.
+ * What a cell's text opens (a row's market, a security's DES): the text is the target, as a key-value
+ * row's value is, and inside a `PaneLinkMenu` the pane menu lists it as `label`, so the keyboard reaches what a click opens.
  */
 export interface ColumnGridLink {
   label: string;
   onOpen: () => void;
 }
 
-/**
- * Text the grid fits to its column (padded on the terminal, cut by CSS on the desktop), or content the column holds.
- * `attributes` are the text's marks, such as the bold of an unread headline.
- */
+/** Text the grid fits to its column (padded on the terminal, cut by CSS on the desktop), or content the column holds. */
 export type ColumnGridCell =
   | { text: string; color?: string; attributes?: number; link?: ColumnGridLink }
   | { content: ReactNode }
@@ -49,38 +44,23 @@ export interface ColumnGridProps {
   width?: number;
   /** Names the grid for the pane chrome checks (`data-gloom-role`). */
   role?: string;
-  /**
-   * The first row is the columns' header. A rendered-view report then reads
-   * each other row with its cells named (`Venue: Hyperliquid, Mark: 149.57
-   * USDC`), never as one run of figures.
-   */
+  /** The first row is the columns' header. */
   header?: boolean;
 }
 
-/**
- * Desktop text, in a box that takes what its track gives it. Whether its track
- * can be narrower than the text is `clipOf`'s to say; where it can, the text
- * carries `data-gloom-clip` and styles.css clips it, without a scroll container
- * where the engine has `overflow: clip`, and ends it in an ellipsis.
- */
+/** Desktop text, in a box that takes what its track gives it. */
 const TEXT_BOX: CSSProperties = { display: "block", minWidth: 0 };
 const CLIPPED = { "data-gloom-clip": "text" } as const;
 
 /**
- * The clip a cell's text gets: a fixed column is as wide as its characters at
- * every frame, but a growing column can fall to `growFrom` characters at any
- * frame of a resize, between two catch-ups, however far the pointer moved. Text
- * longer than that is clipped, so a cell never draws outside its track.
+ * The clip a cell's text gets: a fixed column is as wide as its characters at every frame, but a
+ * growing column can fall to `growFrom` characters at any frame of a resize, between two catch-ups, however far the pointer moved.
  */
 function clipOf(text: string, column: ColumnGridColumn): typeof CLIPPED | undefined {
   return displayWidth(text) > (column.growFrom ?? column.width) ? CLIPPED : undefined;
 }
 
-/**
- * The grid's tracks as CSS: characters for fixed columns, an equal share for
- * growing ones. Gaps that are all alike are the grid's column gap; otherwise
- * each gap is a track of its own, which no cell sits in.
- */
+/** The grid's tracks as CSS: characters for fixed columns, an equal share for growing ones. */
 function gridTemplate(columns: readonly ColumnGridColumn[]): { template: string; gap: string | undefined; lines: number[] } {
   const track = (column: ColumnGridColumn) => column.growFrom != null ? `minmax(${column.growFrom}ch, 1fr)` : `${column.width}ch`;
   const gaps = columns.slice(1).map((column) => column.gapBefore ?? 0);

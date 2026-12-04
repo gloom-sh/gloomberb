@@ -1,23 +1,6 @@
 /**
- * A/B experiments on an app install: the terminal and the desktop app alike,
- * by the random install id their usage counts carry.
- *
- * The registry and the bucketing live with the Gloom Cloud API, as they do for
- * the web terminal's experiments (web-experiments.ts). The app asks for its
- * arm at the moment an experiment's change would show, in every arm
- * (`experiment_assign`), and once it has gone on with that arm it confirms
- * it (`experiment_exposed`). The API records the assignment as
- * `experiment_assigned` and the confirmation as `experiment_exposed`, both
- * under `install:<id>`, the id its usage counts already go under. Later usage
- * can read against the assigned arm or the arm it saw. Turning an experiment
- * off there takes effect here without a release.
- *
- * It is covered by the Usage setting and sends nothing with it off, under
- * Do Not Track or Global Privacy Control, or in an automated browser: those
- * installs get the control and are not counted. An answer that fails or
- * comes too late gets the control too, so the change never holds anything
- * up, and confirms nothing: an install never confirms an exposure to an arm
- * it did not see.
+ * A/B experiments on an app install: the terminal and the desktop app alike, by the random install id
+ * their usage counts carry.
  */
 import { apiClient, type InstallExperimentAnswer, type InstallExperimentReport } from "./index";
 import { VERSION } from "../version";
@@ -63,9 +46,8 @@ function report(install: UsageInstall, experiment: string): Pick<InstallExperime
 }
 
 /**
- * The arm of an install experiment to show, asked for when its change would
- * show; nothing is counted until the caller confirms it. Null shows the
- * control and is never confirmed: no answer in time, or one outside `arms`.
+ * The arm of an install experiment to show, asked for when its change would show; nothing is counted
+ * until the caller confirms it.
  */
 function assignInstallExperiment<Arm extends string>(
   experiment: string,
@@ -91,10 +73,7 @@ function assignInstallExperiment<Arm extends string>(
   return answer;
 }
 
-/**
- * Counts the install in the arm it went on with: the exposure. Once a
- * session, and only for an arm the API gave this session. Never throws.
- */
+/** Counts the install in the arm it went on with: the exposure. */
 function confirmInstallExperiment(experiment: string, arm: string, ask: Ask = askApi): void {
   if (confirmed.has(experiment)) return;
   confirmed.add(experiment);
@@ -106,10 +85,7 @@ function confirmInstallExperiment(experiment: string, arm: string, ask: Ask = as
   })().catch(logFailure("install-experiments", "Install experiment exposure failed"));
 }
 
-/**
- * first_run_tickers' arm for this install, asked once the step would show.
- * Null is the control without an answer, which is never counted.
- */
+/** first_run_tickers' arm for this install, asked once the step would show. */
 export function assignFirstRunTickers(ask?: Ask): Promise<FirstRunTickersArm | null> {
   return assignInstallExperiment(FIRST_RUN_TICKERS_EXPERIMENT, FIRST_RUN_TICKERS_ARMS, ask);
 }

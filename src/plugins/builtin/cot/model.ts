@@ -39,9 +39,7 @@ const ROOTS: Record<string, { code: string; exchange: string; priceSymbol: strin
   VX: { code: "1170E1", exchange: "CFE", priceSymbol: null, name: "VIX Futures" },
   SR3: { code: "134741", exchange: "CME", priceSymbol: null, name: "3-Month SOFR" },
   ES: { code: "13874A", exchange: "CME", priceSymbol: "ES=F", name: "E-Mini S&P 500" },
-  // CME crypto, verified against the CFTC board on 2026-10-09. Only the standard
-  // bitcoin and ether contracts return five years of front-price history; the
-  // micros, XRP and SOL come back with a single bar, so they chart no price.
+  // CME crypto, verified against the CFTC board on 2026-10-09.
   BTC: { code: "133741", exchange: "CME", priceSymbol: "BTC=F", name: "Bitcoin", crypto: true },
   ETH: { code: "146021", exchange: "CME", priceSymbol: "ETH=F", name: "Ether", crypto: true },
   MBT: { code: "133742", exchange: "CME", priceSymbol: null, name: "Micro Bitcoin", crypto: true },

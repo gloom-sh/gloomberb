@@ -52,10 +52,8 @@ function readBoard(payload: PsdBoardPayload): CommodityBalances {
 }
 
 /**
- * USDA's world wheat, corn, soybean, cotton, coffee and sugar balances for the
- * latest market year, and the season-average price forecasts. Gloom Cloud reads USDA's
- * files; a route the server does not serve yet (404) or cannot read (503) is
- * the not-available message.
+ * USDA's world wheat, corn, soybean, cotton, coffee and sugar balances for the latest market year, and
+ * the season-average price forecasts.
  */
 export async function fetchCommodityBalances(
   signal?: AbortSignal,

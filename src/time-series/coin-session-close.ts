@@ -26,10 +26,7 @@ export function isRoundTheClockLeg(series: ResolvedSeries | undefined): boolean 
   return (!!venue && isAlwaysOpenExchange(venue)) || isRoundTheClockCoin(series.listing?.symbol, series.listing?.exchange);
 }
 
-/**
- * A leg whose venue closes each day at a known hour: a US fund, a London share. A venue whose close hour is not
- * known has no close to measure a coin at: the coin keeps its UTC closes, and the notice names no close.
- */
+/** A leg whose venue closes each day at a known hour: a US fund, a London share. */
 export function sessionVenueOf(series: ResolvedSeries | undefined): string | null {
   const venue = legVenue(series);
   return venue && !isRoundTheClockLeg(series) && !isAlwaysOpenExchange(venue) && sessionCalendarTimeZone(venue) && hasRegularCloseHour(venue)

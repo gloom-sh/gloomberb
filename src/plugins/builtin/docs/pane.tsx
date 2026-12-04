@@ -1,10 +1,4 @@
-/**
- * DOCS: the gloom.sh docs and Academy lessons read inside the app. The index
- * is a searchable list of every function, docs page and lesson; opening one
- * reads it in the pane, links between them stay in the pane, and Back walks
- * the way back. The `?` on a pane and `DOCS <function>` open an entry on top
- * of wherever the reader is. The browser is one explicit key away (`o`).
- */
+/** DOCS: the gloom.sh docs and Academy lessons read inside the app. */
 import { useCallback, useEffect, useMemo, useRef, type RefObject } from "react";
 import {
   ActionRow,

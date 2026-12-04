@@ -11,11 +11,8 @@ import type { AppConfig } from "../../types/config";
 import { logFailure } from "../../utils/log-failure";
 
 /**
- * Brings the plugins the launch restores (cli/restore-plugins.ts) into the
- * running app as each lands, the way the Plugins pane does after an install,
- * then records the outcome in the config and says what could not be
- * installed. The main window alone does this: it owns the config and the
- * plugin registrations.
+ * Brings the plugins the launch restores (cli/restore-plugins.ts) into the running app as each lands,
+ * the way the Plugins pane does after an install, then records the outcome in the config and says what could not be installed.
  */
 export interface PluginSeedConsumer {
   /** Settles once the plugins the app started with have registered. */
@@ -26,10 +23,7 @@ export interface PluginSeedConsumer {
   isRunning(directory: string): boolean;
   /** The broker types registered in the session now. */
   brokerTypes(): Iterable<string>;
-  /**
-   * Syncs the saved broker profiles of these types. The launch's sync ran
-   * before their plugin was back, so it had no broker to ask.
-   */
+  /** Syncs the saved broker profiles of these types. */
   syncBrokers(types: ReadonlySet<string>): void;
   record(record: PluginSeedRecord): void;
   notify(notice: PluginSeedNotice): void;

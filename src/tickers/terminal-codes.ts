@@ -3,16 +3,7 @@ import { getListingSymbol, hongKongListingCode, hongKongWorkingCode, tickerHasLi
 import { isCurrencyCode } from "../utils/currency-pair";
 import { canonicalExchange, isKnownExchangeCode, isPredictionMarketExchange, isSharedExchangeCode, isUsListingExchange, typedExchangeVenue } from "../utils/exchanges";
 
-/**
- * A listing written the way a market data terminal names it, read as the
- * listing it is. Reuters codes put the venue after a dot (WFC.N for the New
- * York Stock Exchange, AAPL.O or AAPL.OQ for Nasdaq) and a share class in
- * lower case before it (BRKb.N). Bloomberg writes the symbol, the market and
- * the asset class, its yellow key: JPM US Equity (the US composite), VOD LN
- * Equity (London), 7203 JP (Tokyo, the key left off), SPX Index, EURUSD
- * Curncy, CL1 Comdty. The suffixes of listings abroad (VOD.L, 7203.T, RY.TO,
- * 0700.HK) and US share classes (BRK.B) are not codes; they read as before.
- */
+/** A listing written the way a market data terminal names it, read as the listing it is. */
 export interface TerminalListingCode {
   /** The code as typed, trimmed: `WFC.N`, `JPM US Equity`. */
   typed: string;
@@ -29,9 +20,8 @@ export interface TerminalListingCode {
   /** Bloomberg's yellow key, when the code is one: typed, or the Equity a market code implies. */
   yellowKey?: BloombergYellowKey;
   /**
-   * Further listings the code can name, tried in order when search does not
-   * list the first: VOLV.B:SFB for `VOLVB SS` (Bloomberg glues a Nordic class
-   * on), RY:TSXV for `RY CN` (Canada is Toronto, then the Venture exchange).
+   * Further listings the code can name, tried in order when search does not list the first: VOLV.B:SFB
+   * for `VOLVB SS` (Bloomberg glues a Nordic class on), RY:TSXV for `RY CN` (Canada is Toronto, then the Venture exchange).
    */
   alternatives?: readonly TerminalListing[];
 }
@@ -56,9 +46,8 @@ interface BloombergMarket {
    */
   venues: readonly string[];
   /**
-   * How a local symbol differs from Bloomberg's there: a Nordic share class
-   * glued on (VOLVB is VOLV.B), a code without its leading zeros (700 is
-   * 0700), the China composite's venue read from the code (6 is Shanghai).
+   * How a local symbol differs from Bloomberg's there: a Nordic share class glued on (VOLVB is VOLV.B),
+   * a code without its leading zeros (700 is 0700), the China composite's venue read from the code (6 is Shanghai).
    */
   local?: "nordic-class" | "pad4" | "china";
   /** Where Bloomberg's ticker is not the venue's own code (Maybank is MAY MK, 1155 on Bursa): what to type instead. */
@@ -70,13 +59,7 @@ interface BloombergMarket {
 const at = (...venues: string[]): BloombergMarket => ({ venues });
 const US_COMPOSITE = at("");
 
-/**
- * Bloomberg's market codes, checked against OpenFIGI (Bloomberg's open
- * symbology) with a known listing on each venue. Every venue is one the
- * exchange-notation table names, or the code search lists a venue by where
- * the table has none yet (ISE, JAKARTA, SET, BURSAMY); a parity test holds
- * both, so a code reads as the same venue a typed `SYM:EXCH` does.
- */
+/** Bloomberg's market codes, checked against OpenFIGI (Bloomberg's open symbology) with a known listing on each venue. */
 export const BLOOMBERG_MARKETS: Readonly<Record<string, BloombergMarket>> = {
   US: US_COMPOSITE,
   UV: US_COMPOSITE,
@@ -336,11 +319,8 @@ function normalizeTyped(raw: string): string {
 }
 
 /**
- * The one reader of a terminal's code: Reuters' (WFC.N) and Bloomberg's
- * (`VOD LN`, `JPM US Equity`, `SPX Index`, `EURUSD Curncy`, `CL1 Comdty`).
- * A Bloomberg equity code without its yellow key is read only in capitals.
- * Null for anything else, and for a market code no venue here answers to
- * (`unknownBloombergMarket` says which).
+ * The one reader of a terminal's code: Reuters' (WFC.N) and Bloomberg's (`VOD LN`, `JPM US Equity`,
+ * `SPX Index`, `EURUSD Curncy`, `CL1 Comdty`).
  */
 export function readTerminalListingCode(raw: string): TerminalListingCode | null {
   const typed = normalizeTyped(raw);
@@ -361,11 +341,8 @@ export interface UnknownBloombergMarket {
 }
 
 /**
- * A line written as a Bloomberg equity code whose market code no venue here
- * answers to (`AAPL GP`, `KO PG`, `AAPL ZZ Equity`, `SM PM`): one entry,
- * refused with a suggestion unless it is a company's name, never two
- * symbols. Without the yellow key only capitals count, so `Apple Co` stays a
- * name. Null for anything else.
+ * A line written as a Bloomberg equity code whose market code no venue here answers to (`AAPL GP`, `KO
+ * PG`, `AAPL ZZ Equity`, `SM PM`): one entry, refused with a suggestion unless it is a company's name, never two symbols.
  */
 export function unknownBloombergMarket(raw: string): UnknownBloombergMarket | null {
   const typed = normalizeTyped(raw);
@@ -398,16 +375,8 @@ export interface UnreadBloombergCode {
 }
 
 /**
- * A line written as a Bloomberg code with an index, currency, commodity or
- * government bond key that no symbol here is read from: one entry, refused
- * with a hint, never split into words or searched for as a company's name
- * (`MOVE Index` found a Stuttgart product named after the index, and
- * `GTJPY10Y Govt` split into GTJPY10Y and the GOVT fund). An index, a
- * commodity or a bond is one word before its key (`FTSE 100 Index` is a
- * name); a currency's code may carry its pricing source or tenor
- * (`USDJPY BGN Curncy`, `USDJPY 1M 25D RR Curncy`). The first word is in
- * capitals or has a digit, so `Gold Comdty` and `Nasdaq Index` stay names.
- * Null for anything else, and for a code `readTerminalListingCode` reads.
+ * A line written as a Bloomberg code with an index, currency, commodity or government bond key that no
+ * symbol here is read from: one entry, refused with a hint, never split into words or searched for as a company's name (`MOVE Index` found a Stuttgart product named after the index, and `GTJPY10Y Govt` split into GTJPY10Y and the GOVT fund).
  */
 export function unreadBloombergCode(raw: string): UnreadBloombergCode | null {
   const typed = normalizeTyped(raw);
@@ -432,11 +401,7 @@ export function isSearchOnlyVenue(exchange: string): boolean {
   return !!exchange && !isKnownExchangeCode(exchange);
 }
 
-/**
- * Company legal forms written after a name. Two words ending in one (`SAP SE`,
- * `SIEMENS AG`, `NESTLE SA`) look like a Bloomberg code, and SE is also
- * SIX Swiss's market code, so the name is looked up first.
- */
+/** Company legal forms written after a name. */
 const LEGAL_FORMS: ReadonlySet<string> = new Set([
   "AG", "SE", "SA", "NV", "AB", "AS", "BV", "KK", "OY", "CO", "PLC", "ASA", "OYJ", "SPA", "LTD", "INC", "CORP", "LLC",
   "GMBH", "KGAA", "BHD", "TBK", "PCL",

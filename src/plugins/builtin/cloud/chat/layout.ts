@@ -20,11 +20,7 @@ const MESSAGE_GROUP_THRESHOLD_MS = 5 * 60 * 1000;
 const MESSAGE_SELECTION_BOTTOM_INSET = 1;
 
 export const CHAT_COMPOSER_MAX_ROWS = 5;
-/**
- * Cells each of a message's icon actions (Reply, React, Edit) takes: the
- * terminal's glyph with a space either side. The desktop's icon button fits
- * in the same room.
- */
+/** Cells each of a message's icon actions (Reply, React, Edit) takes: the terminal's glyph with a space either side. */
 export const MESSAGE_ICON_ACTION_WIDTH = 3;
 /** Cells the Retry a failed send offers takes, in place of the icons. */
 export const MESSAGE_RETRY_ACTION_WIDTH = 9;
@@ -81,15 +77,7 @@ function wrapTextLines(text: string, width: number) {
 /** The widest day change a chat chip is laid out for. */
 const RESERVED_BADGE_CHANGE_PERCENT = -999.9;
 
-/**
- * Text width of a chat chip. Chips follow their own quote while the transcript
- * is wrapped from the first one, so the width covers the widest day change.
- * Terminal lines render the chip with this as its `maxTextWidth`, so a move
- * past it drops detail instead of spilling into the next token. It also still
- * covers the symbol and price with one more integer digit, which chips once
- * grew to under the pointer, so transcripts keep wrapping where they did; a
- * hovered chip now keeps its resting width.
- */
+/** Text width of a chat chip. */
 export function chatBadgeTextWidth(symbol: string, entry: InlineTickerCatalogEntry): number {
   const status: TickerBadgeStatus = entry.status === "loading" || entry.status === "ambiguous" ? entry.status : "ready";
   const quote = entry.quote;

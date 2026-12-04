@@ -10,20 +10,13 @@ const LISTED_COLLECTION_NAMES = 6;
 
 /** How a collection argument is read: `prefix` also takes the start of one collection's name. */
 export interface CollectionNameOptions {
-  /**
-   * `PF family` opens Family Office when no other collection's name starts
-   * with "family". Ids are internal, so only a whole one reads. For what
-   * opens a pane or a report; a command that changes or deletes a collection
-   * takes its whole name.
-   */
+  /** `PF family` opens Family Office when no other collection's name starts with "family". */
   prefix?: boolean;
 }
 
 /**
- * The portfolio or watchlist an argument names, by its id or its name,
- * trimmed and in any case: `Family`, `family` and `FAMILY` are one portfolio.
- * An exact id wins over another collection's name. Every command and function
- * that takes a portfolio or watchlist argument reads it here.
+ * The portfolio or watchlist an argument names, by its id or its name, trimmed and in any case:
+ * `Family`, `family` and `FAMILY` are one portfolio.
  */
 export function findNamedCollection<T extends { id: string; name: string }>(
   collections: readonly T[],
@@ -51,21 +44,12 @@ function collectionsStartingWith<T extends { id: string; name: string }>(collect
 }
 
 /**
- * What a list argument that names a watchlist reads (`SIW HY3`): its symbols,
- * at most a function's `maximum`, and a note saying the name was read as the
- * watchlist, which matters when it is a ticker too (`AI`): `Read AI as
- * watchlist AI (12 symbols).` or `Read HY3 as watchlist HY3 (70 symbols); the
- * first 60 are read.` Every function's list argument, in `fn` and in the
- * command bar, reads a watchlist's name here.
+ * What a list argument that names a watchlist reads (`SIW HY3`): its symbols, at most a function's
+ * `maximum`, and a note saying the name was read as the watchlist, which matters when it is a ticker too (`AI`): `Read AI as watchlist AI (12 symbols).` or `Read HY3 as watchlist HY3 (70 symbols); the first 60 are read.` Every function's list argument, in `fn` and in the command bar, reads a watchlist's name here.
  */
 /**
- * What a saved ticker is read as in a function's list: its symbol, with its
- * venue for a listing abroad (ASML:AMS, 2330:TWSE), as the same symbols typed
- * read. A bare `ASML` is the US line, so a watchlist read as `ASML`, `2330`
- * compared the wrong listings and exported keys a join collided on. A symbol
- * that names its venue reads by the one code RV and `compare` print: ASML:XAMS
- * as ASML:AMS, a vendor's 2330.TW as 2330:TWSE. US listings and venues with
- * no home market (futures, currencies, coins) stay bare.
+ * What a saved ticker is read as in a function's list: its symbol, with its venue for a listing abroad
+ * (ASML:AMS, 2330:TWSE), as the same symbols typed read.
  */
 export function watchlistMemberSymbol(metadata: { ticker: string; exchange?: string | null }): string {
   const { ticker } = metadata;

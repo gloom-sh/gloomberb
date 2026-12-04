@@ -46,9 +46,6 @@ type PriceHistoryCachePolicyKey = Extract<
   "priceHistoryIntraday" | "priceHistoryDaily"
 >;
 // Bumped instead of adding markers: every older record is a miss and refetches.
-// Refetch source/session metadata under the current public backend contract.
-// 8: copies saved while Gloom Cloud could serve bars on two split bases (NRDY
-// after its 1-for-15 reverse split of 19 Aug 2026) are not shown again.
 const PRICE_HISTORY_CACHE_VERSION = 8;
 interface HistoryRequestDescriptor {
   target: { symbol: string; exchange: string };
@@ -62,9 +59,8 @@ interface HistoryRequestDescriptor {
   method: "getPriceHistory" | "getPriceHistoryForResolution" | "getDetailedPriceHistory";
   context?: MarketDataRequestContext;
   /**
-   * False to fetch from the providers alone: a broker's saved copy still
-   * answers, but a broker is not asked, so reads made for every quote never
-   * spend its request pacing.
+   * False to fetch from the providers alone: a broker's saved copy still answers, but a broker is not
+   * asked, so reads made for every quote never spend its request pacing.
    */
   askBrokers?: boolean;
   cachePolicyKey: PriceHistoryCachePolicyKey;
@@ -237,9 +233,7 @@ function expandedHistoryCacheVariantKeys(
 
 const HOUR_MS = 3_600_000;
 const DAY_MS = 86_400_000;
-// A broader cached range can answer a narrower range only at a bar size the
-// narrower range uses itself. Weekly 5Y bars clipped to 1M hide the current
-// week, and a weekly series is never judged stale.
+// A broader cached range can answer a narrower range only at a bar size the narrower range uses itself.
 const MAX_RANGE_BAR_MS: Record<TimeRange, number> = {
   "1D": 15 * 60_000, "1W": HOUR_MS, "1M": DAY_MS, "3M": DAY_MS, "6M": DAY_MS, "1Y": DAY_MS, "5Y": 7 * DAY_MS, ALL: Infinity,
 };
@@ -285,9 +279,8 @@ function brokerHistoryOptions(candidate: BrokerCandidate, context?: MarketDataRe
 }
 
 /**
- * With Ext hours on, a broker that serves only the regular session answers
- * after the market-data providers, which may hold the extended session; it is
- * still the last resort before nothing. Otherwise the order is unchanged.
+ * With Ext hours on, a broker that serves only the regular session answers after the market-data
+ * providers, which may hold the extended session; it is still the last resort before nothing.
  */
 function brokersForSession(candidates: BrokerCandidate[], context?: MarketDataRequestContext): { first: BrokerCandidate[]; last: BrokerCandidate[] } {
   if (context?.historySession !== "extended") return { first: candidates, last: [] };
@@ -322,12 +315,8 @@ function splitPriceFactor(split: SplitAction): number | null {
 }
 
 /**
- * A jump is a split left unadjusted when it is the split's own price factor,
- * in the split's direction, in a bar no later than the split: the closes
- * before it are on the old share count. It need not be the split's bar: a
- * source that kept closes from before a split and added adjusted ones after
- * shows the split where its two stretches meet, NFE's weeks before its 1:50
- * reverse split of 14 Sep 2026 going from 1.17 to 55.50 in December 2025.
+ * A jump is a split left unadjusted when it is the split's own price factor, in the split's direction,
+ * in a bar no later than the split: the closes before it are on the old share count.
  */
 function isUnadjustedSplit(cliff: PriceBasisBreak, splits: readonly SplitAction[]): boolean {
   return splits.some((split) => {
@@ -352,10 +341,7 @@ function normalizeRequestResult(value: PriceHistoryResult, request: HistoryReque
   };
 }
 
-/**
- * A copy fetched at `fetchedAt`, now for a source's answer. A listing that no
- * longer trades is never behind: its bars end on its last session for good.
- */
+/** A copy fetched at `fetchedAt`, now for a source's answer. */
 function resultIsStale(value: PriceHistoryResult, symbol: string, exchange: string, fetchedAt: number, intervalMs?: number | null): boolean {
   if (value.delisting) return false;
   return isPriceHistoryStaleForCurrentWindow(value.points, Date.now(), {
@@ -367,12 +353,7 @@ function resultIsStale(value: PriceHistoryResult, symbol: string, exchange: stri
 // Longer than any intraday break (lunch, futures maintenance), shorter than a night.
 const SESSION_BREAK_MS = 3 * 3_600_000;
 
-/**
- * 1D is the latest session. A broader cached range clipped to the trailing
- * 24 hours would otherwise also keep the previous session's afternoon, so cut
- * at the last overnight break. Round-the-clock markets have none, and a thin
- * listing's quiet hours within one local day are not a break.
- */
+/** 1D is the latest session. */
 function clipHistoryToRange(value: PriceHistoryResult, range: TimeRange, exchange: string): PriceHistoryResult {
   const points = clipPriceHistoryToRange(value.points, range);
   if (range !== "1D") return { ...value, points };
@@ -411,14 +392,8 @@ export class ProviderRouterHistoryRoutes {
   private readonly calendarRecheckAt = new Map<string, number>();
 
   /**
-   * A daily or longer series whose close jumps past fivefold by a split its
-   * listing has on record (`isUnadjustedSplit`): the source served the closes
-   * before it unadjusted. NFE's weekly closes once went from 1.17 to 55.50,
-   * where the adjusted series reads 58.50 to 55.50. Such a series is not kept,
-   * and a saved one answers only when no source does. A jump that is no split
-   * on record is a move (an 85% crash in a day, a coin's sixfold week), kept
-   * like any other series, and so is one whose splits do not come back in
-   * time. Only a series with such a jump reads the splits.
+   * A daily or longer series whose close jumps past fivefold by a split its listing has on record
+   * (`isUnadjustedSplit`): the source served the closes before it unadjusted.
    */
   private async unadjustedAcrossSplit(value: PriceHistoryResult, request: HistoryRequestDescriptor): Promise<boolean> {
     const cliffs = closeCliffs(value, request);

@@ -1,7 +1,6 @@
 /**
- * Off everywhere until the terminal app's entry point allows it, after
- * `starPromptEnvironmentAllows`: the desktop app, the web terminal, CLI
- * commands, `shot` and tests never record days or show the line.
+ * Off everywhere until the terminal app's entry point allows it, after `starPromptEnvironmentAllows`:
+ * the desktop app, the web terminal, CLI commands, `shot` and tests never record days or show the line.
  */
 let allowed = false;
 
@@ -29,10 +28,7 @@ export function bindStarPromptKeys(handlers: StarPromptKeyHandlers): () => void 
   };
 }
 
-/**
- * Runs the line's open or dismiss for the notification keys. False when the
- * line is not showing, so the key goes on to whatever else wants it.
- */
+/** Runs the line's open or dismiss for the notification keys. */
 export function pressStarPromptKey(kind: "open" | "dismiss"): boolean {
   if (!keyHandlers) return false;
   if (kind === "open") keyHandlers.open();

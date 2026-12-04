@@ -1,12 +1,4 @@
-/**
- * Grouped rows for a data table.
- *
- * The table renders a section header wherever `renderSectionHeader` returns
- * one, and skips those rows for selection and CSV export. Panes used to spell
- * that out with a local `{ kind: "header" } | { kind: "entry" }` union each
- * time (plugin marketplace, earnings, world indices, futures); this is the same
- * shape, once, with the header count the marketplace established.
- */
+/** Grouped rows for a data table. */
 import type { DataTableCell } from "../ui";
 import type { DataTableSectionHeader } from "../ui/data-table";
 
@@ -29,9 +21,8 @@ export const EMPTY_TABLE_CELL: DataTableCell = { text: "" };
 
 export interface SectionedRowsOptions {
   /**
-   * The rows a section needs before its header earns a line: a calendar's
-   * month with one or two events reads from their dates, and its header would
-   * be as tall as the month. Fewer, and the rows follow the section before.
+   * The rows a section needs before its header earns a line: a calendar's month with one or two events
+   * reads from their dates, and its header would be as tall as the month.
    */
   minItemsForHeader?: number;
 }

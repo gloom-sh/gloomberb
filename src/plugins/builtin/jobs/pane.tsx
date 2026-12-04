@@ -103,11 +103,7 @@ function HiringProWall({ symbol, exchange, width, height }: { symbol: string | n
 
 // Company view ----------------------------------------------------------------
 
-/**
- * The company's figures, most important first: a short pane keeps the first
- * ones. Details only fit beside the figures in a wide pane; elsewhere they
- * would cost the grid a column.
- */
+/** The company's figures, most important first: a short pane keeps the first ones. */
 function companyFigures(summary: CloudJobsSummaryPayload, width: number): StatItem[] {
   const trend = summary.change30d;
   const roomy = width >= 134;

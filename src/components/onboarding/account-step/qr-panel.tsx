@@ -10,10 +10,7 @@ import {
 } from "../../../account/device-signin-dialog";
 import { ONBOARDING_DESKTOP } from "../onboarding-frame";
 
-/**
- * QR device sign-in inside the onboarding account step. The controller starts
- * on mount and cancels on unmount, so backing out to the chooser stops polling.
- */
+/** QR device sign-in inside the onboarding account step. */
 export function AccountQrPanel({
   onApproved,
   height,

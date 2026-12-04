@@ -38,11 +38,7 @@ export type ScheduledEventTarget =
 export const followsRelease = (target: ScheduledEventTarget): target is Exclude<ScheduledEventTarget, { kind: "earnings" }> =>
   target.kind !== "earnings";
 
-/**
- * The day a rule's dates count from: New York's for earnings, CPI and FOMC,
- * whose calendars give New York days; the UTC day for a calendar release,
- * which the economic calendar lists by its UTC day.
- */
+/** The day a rule's dates count from: New York's for earnings, CPI and FOMC, whose calendars give New York days. */
 export function scheduledToday(target: ScheduledEventTarget, now: number = Date.now()): string {
   return target.kind === "release" ? new Date(now).toISOString().slice(0, 10) : newYorkToday(new Date(now));
 }
@@ -57,19 +53,14 @@ export interface ScheduledRule {
 }
 
 /**
- * How long past its report date a results alert waits for the actual EPS:
- * an after-close report is filled in overnight, and a late one a day or two
- * later. Past it the alert lets that report go and follows the next one.
+ * How long past its report date a results alert waits for the actual EPS: an after-close report is
+ * filled in overnight, and a late one a day or two later.
  */
 const RESULTS_WAIT_DAYS = 3;
 
 /**
- * Where a scheduled alert stands on `today` (a New York calendar day):
- * `armed` before its lead time, `due` from the lead day through the event day
- * until it alerts, `fired` once it has for this event, `passed` after the
- * event day, and `unscheduled` with no event date to wait for. A results
- * alert is due from the report day through `RESULTS_WAIT_DAYS` after it, and
- * goes off within that only once the actual EPS is out.
+ * Where a scheduled alert stands on `today` (a New York calendar day): `armed` before its lead time,
+ * `due` from the lead day through the event day until it alerts, `fired` once it has for this event, `passed` after the event day, and `unscheduled` with no event date to wait for.
  */
 export type ScheduledPhase = "unscheduled" | "armed" | "due" | "fired" | "passed";
 
@@ -308,10 +299,7 @@ interface EarningsDateRow {
   earningsDate: Date;
 }
 
-/**
- * The next earnings day of `symbol` on or after `today`. The day is the UTC
- * date of the report time, the day ERN and `gloom earnings` show.
- */
+/** The next earnings day of `symbol` on or after `today`. */
 function nextEarningsDate(events: readonly EarningsDateRow[], symbol: string, today: string): string | null {
   const wanted = symbol.trim().toUpperCase();
   const dates = events
@@ -351,9 +339,8 @@ export interface ScheduledEventSources {
   cpi(): Promise<CpiReleaseCalendar>;
   fomc(): Promise<ReadonlyArray<{ date: string }>>;
   /**
-   * The economic calendar ECO lists: the dates of calendar releases, and the
-   * figures every release alert sends once they print. `force` asks past a
-   * fresh cache, while a print is due.
+   * The economic calendar ECO lists: the dates of calendar releases, and the figures every release alert
+   * sends once they print.
    */
   calendar?(force?: boolean): Promise<readonly EconEvent[]>;
   /** The reports of `symbols` from `from` to `to`, actual EPS included once out; results alerts read it. */
@@ -363,11 +350,8 @@ export interface ScheduledEventSources {
 export type ScheduledDateLookup = { date: string | null } | { error: string };
 
 /**
- * The next date of every target, keyed by `scheduledTargetKey`: one earnings
- * request for all the symbols, one CPI, one FOMC and one calendar read. A
- * source that fails gives its targets an error and leaves the others alone.
- * `today` is New York's day; a calendar release follows its next row still
- * to come at `now`.
+ * The next date of every target, keyed by `scheduledTargetKey`: one earnings request for all the
+ * symbols, one CPI, one FOMC and one calendar read.
  */
 export async function lookupScheduledDates(
   targets: readonly ScheduledEventTarget[],

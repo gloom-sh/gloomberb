@@ -15,13 +15,7 @@ interface SessionOpen {
   sundayOpen?: number;
 }
 
-/**
- * CME Group's Globex trading day opens at 17:00 Central the evening before
- * (cmegroup.com/trading-hours). Grains and oilseeds reopen at 19:00 and
- * livestock trade 08:30 to 13:05, but no contract trades across 17:00, so
- * every one of them starts its trading day there. Cboe Futures (VX) keeps
- * the same hours.
- */
+/** CME Group's Globex trading day opens at 17:00 Central the evening before (cmegroup.com/trading-hours). */
 const GLOBEX: SessionOpen = { timeZone: "America/Chicago", open: 17 * 60, overnight: true };
 const VENUE_OPENS: Readonly<Record<string, SessionOpen>> = { CME: GLOBEX, CBT: GLOBEX, NYM: GLOBEX, CMX: GLOBEX, CFE: GLOBEX };
 
@@ -70,9 +64,8 @@ function sessionVenue(symbol: string | undefined, exchange: string | undefined):
 }
 
 /**
- * When the trading session holding `time` opened: futures by their venue's
- * published hours, other listings by their regular session. Exchange holidays
- * on futures venues are not modelled; a holiday has no bars to place.
+ * When the trading session holding `time` opened: futures by their venue's published hours, other
+ * listings by their regular session.
  */
 export function latestTradingSessionOpen(symbol: string | undefined, exchange: string | undefined, time: number): number | null {
   if (!Number.isFinite(time)) return null;
@@ -81,10 +74,8 @@ export function latestTradingSessionOpen(symbol: string | undefined, exchange: s
 }
 
 /**
- * When a futures listing's sessions open, in minutes after local midnight:
- * its source's minute and hour bars start on the clock, not at the open, so a
- * bar built from them must not straddle it. Null for other listings, whose
- * bars start at the open.
+ * When a futures listing's sessions open, in minutes after local midnight: its source's minute and
+ * hour bars start on the clock, not at the open, so a bar built from them must not straddle it.
  */
 export function futuresSessionOpenMinute(symbol: string | undefined, exchange: string | undefined): number | null {
   const session = symbol || exchange ? futuresSessionOpen(symbol ?? "", exchange) : null;
@@ -94,9 +85,8 @@ export function futuresSessionOpenMinute(symbol: string | undefined, exchange: s
 }
 
 /**
- * The zone a listing's intraday times read in: a futures venue's own clock
- * (Chicago for CME Group, New York for ICE U.S.), otherwise the venue's. Null
- * for crypto, FX and venues without a known clock, which read in UTC.
+ * The zone a listing's intraday times read in: a futures venue's own clock (Chicago for CME Group, New
+ * York for ICE U.S.), otherwise the venue's.
  */
 export function listingTimeZone(symbol: string | undefined, exchange: string | undefined): string | null {
   const futures = symbol || exchange ? futuresSessionOpen(symbol ?? "", exchange) : null;
@@ -109,13 +99,8 @@ export function listingTimeZone(symbol: string | undefined, exchange: string | u
 const US_PRE_MARKET_OPEN_MINUTES = 4 * 60;
 
 /**
- * Where a one-day chart of a listing starts: the open of the trading session
- * holding its latest bar, so a closed market, a weekend or a holiday shows
- * the last session. Futures follow their venue's published open (17:00
- * Central the evening before on CME Group), stocks their regular open. With
- * extended hours a US listing starts at 04:00 New York on the latest bar's
- * day, so a pre-market bar opens the new day. Null keeps a rolling day:
- * crypto, FX and venues without known hours.
+ * Where a one-day chart of a listing starts: the open of the trading session holding its latest bar,
+ * so a closed market, a weekend or a holiday shows the last session.
  */
 export function latestSessionStart(
   symbol: string | undefined,
@@ -136,9 +121,8 @@ export function latestSessionStart(
 }
 
 /**
- * The close a session is measured from: the last bar before `start` that
- * traded in the previous session, its regular hours on a stock venue with
- * known hours. Null when the loaded history does not reach back that far.
+ * The close a session is measured from: the last bar before `start` that traded in the previous
+ * session, its regular hours on a stock venue with known hours.
  */
 export function priorSessionClose(
   bars: ReadonlyArray<{ time: number; close: number }>,

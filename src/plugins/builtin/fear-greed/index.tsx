@@ -11,9 +11,7 @@ import { FEAR_GREED_SERIES } from "./series";
 export const fearGreedPlugin: GloomPlugin = {
   ...fearGreedPluginMeta,
 
-  // One JSON endpoint over HTTPS, so every renderer. CNN sends no CORS
-  // headers and wants a Referer, which is why the host is declared: the web
-  // app proxies it.
+  // One JSON endpoint over HTTPS, so every renderer.
   targets: ["cli", "tui", "desktop", "web"],
   hosts: ["production.dataviz.cnn.io"],
 

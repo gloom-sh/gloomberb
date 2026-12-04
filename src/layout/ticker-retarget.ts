@@ -13,21 +13,8 @@ import { isPaneInLayout } from "./pane-manager";
 import { isTickerLinkPeer } from "./ticker-navigation";
 
 /*
- * Ticker search (the backtick, or a click on the ticker in a pane's header) changes what the
- * focused pane shows rather than opening another pane, whenever that pane shows one ticker:
- * Ticker Research, or a pane flagged `tickerFollower` (OMON, G of one security, FA).
- *
- * - A pane on a fixed ticker changes to the new one, and every pane linked to it moves along.
- * - A linked pane changes its source instead, up the chain of single-ticker panes it follows, so
- *   the linked group moves together: OPX on the Options desk changes OMON, and OPX, OVDV and HIVG
- *   follow it.
- * - A group whose top pane follows a watchlist, portfolio or scanner is pinned on the new ticker
- *   and leaves the list. A search never edits the user's list or moves its cursor, and the list
- *   may not hold the ticker at all; the pane menu's "Link to" puts the group back on the list.
- *
- * A pane that shows no ticker (a list, a market board, a comparison chart, INS without one) has
- * no target here, and its search opens a ticker pane as it always has. Shift+Enter opens a new
- * pane from any pane.
+ * Ticker search (the backtick, or a click on the ticker in a pane's header) changes what the focused
+ * pane shows rather than opening another pane, whenever that pane shows one ticker: Ticker Research, or a pane flagged `tickerFollower` (OMON, G of one security, FA).
  */
 
 /** The pane whose ticker search changes when `paneId` has the focus, or null to open a pane instead. */
@@ -57,11 +44,7 @@ export interface TickerRetargetSelection {
   listing?: TickerListingRef;
 }
 
-/**
- * The layout with `target` (from `resolveTickerRetargetPane`) pinned on `symbol`. Its title
- * names the new ticker where it named the old one, and a pane that keeps its ticker elsewhere
- * (a chart's series) moves it through `PaneDef.retargetTicker`.
- */
+/** The layout with `target` (from `resolveTickerRetargetPane`) pinned on `symbol`. */
 export function retargetTickerPane(
   layout: LayoutConfig,
   target: PaneInstanceConfig,

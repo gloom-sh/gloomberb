@@ -8,12 +8,7 @@ const CAP = "▸";
 /** Cells a capped bar keeps after its end for the cap. */
 export const WALL_CAP_RESERVE = 2;
 
-/**
- * One maturity bucket of the wall, inline in its table row. Dated buckets
- * share one scale; a bucket past it (Thereafter, open ended) runs to the end,
- * capped, so its length is never read as a measure; its PRINCIPAL cell says
- * how much.
- */
+/** One maturity bucket of the wall, inline in its table row. */
 export function WallBar({ bar, width, reserve, selected }: {
   bar: BucketBar | null;
   width: number;

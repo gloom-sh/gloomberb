@@ -8,10 +8,7 @@ import { buildCommandBarWorkflowRoute } from "./route-builder";
 import { teamPrefix } from "../../../team/model";
 import { teamStore } from "../../../team/store";
 
-/**
- * Where a new collection lives: me, or one of my teams. Only asked when there
- * is a team; the default follows the FOCUS lens.
- */
+/** Where a new collection lives: me, or one of my teams. */
 function ownerField(): { field: CommandBarWorkflowField; value: string } | null {
   const snapshot = teamStore.getSnapshot();
   if (snapshot.teams.length === 0) return null;

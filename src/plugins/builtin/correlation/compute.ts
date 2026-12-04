@@ -18,22 +18,10 @@ export interface DailyClose {
   close: number;
 }
 
-/**
- * How a series moves between two shared dates. Prices use returns. A map
- * series is a daily count that can be zero (Hormuz logs days with no
- * transits), where a return or log change is undefined, so it uses the
- * change in level. Pearson correlation ignores the unit, so the level change
- * needs no scaling.
- */
+/** How a series moves between two shared dates. */
 export type ChangeBasis = "return" | "difference";
 
-/**
- * Keep the final valid close for each UTC trading date, in chronological order.
- * A bar whose prices contradict each other (a high under its open) is left out,
- * as `history` leaves it blank: the series has a gap there, and the next return
- * runs from the close before it, as across a holiday. So is a pair's close its
- * source copied from the open, which nothing rebuilt (flag close copied).
- */
+/** Keep the final valid close for each UTC trading date, in chronological order. */
 export function dailyCloses(points: readonly PricePoint[]): DailyClose[] {
   return [...dailyCloseObservations(points)].map(([dateKey, point]) => ({ dateKey, close: point.close }));
 }
@@ -54,11 +42,7 @@ export interface AlignedDailyClose {
   rightClose: number;
 }
 
-/**
- * Align prices before computing returns. Aligning return end dates alone pairs
- * a stock's Friday-to-Monday move with crypto's Sunday-to-Monday move, and does
- * the same across different exchange holidays or missing observations.
- */
+/** Align prices before computing returns. */
 export function alignDailyCloses(left: readonly DailyClose[], right: readonly DailyClose[]): AlignedDailyClose[] {
   const rightByDate = new Map(right.map((point) => [point.dateKey, point.close]));
   return left.flatMap((point) => {

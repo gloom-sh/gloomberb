@@ -30,12 +30,7 @@ const EDITOR_ROLES = new Set(["text-field", "textarea"]);
 /** The button Enter presses on the surface is the one it sends with. */
 const SUBMIT_SHORTCUT = "Enter";
 
-/**
- * Registers its subtree's nodes in the app's registry, and keeps them, so the
- * surface can list its own controls. Every node drawn inside is the open
- * form's (`metadata.scope` "form"), so `ui.invokeMatching` tries them first,
- * as it does a form modal's.
- */
+/** Registers its subtree's nodes in the app's registry, and keeps them, so the surface can list its own controls. */
 function surfaceRegistry(parent: RemoteUiRegistry, own: Map<string, RemoteUiNodeRegistration>): RemoteUiRegistry {
   return {
     register(id, registration) {
@@ -75,11 +70,7 @@ function isPassword(metadata: Record<string, unknown>): boolean {
 
 const FIELD_KEYS = ["placeholder", "active", "focused", "required", "error", "options", "items", "selectedIndex", "checked"] as const;
 
-/**
- * A field as the surface lists it. A password, or a field whose id, label or
- * placeholder names a credential (an API key typed in the clear), says
- * whether it is filled, never what.
- */
+/** A field as the surface lists it. */
 function surfaceField(node: RemoteUiNodeSnapshot) {
   const metadata = node.metadata ?? {};
   const value = metadata.value;

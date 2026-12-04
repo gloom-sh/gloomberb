@@ -1,11 +1,6 @@
 /**
- * Generic futures tickers (CL1, TY2F5R): a rolling series that follows the
- * nth listed contract of a root, not a tradeable contract. Gloom Cloud builds
- * them; the grammar mirrors its parser. After the root and position, F5 rolls
- * five business days before first notice (last trade for cash-settled roots),
- * D15 on the 15th, OI on the open interest switch, and without any the root's
- * standard roll, which the continuous alias (CL=F) follows too. R
- * ratio-adjusts, A difference-adjusts, neither leaves prices as traded.
+ * Generic futures tickers (CL1, TY2F5R): a rolling series that follows the nth listed contract of a
+ * root, not a tradeable contract.
  */
 
 import { canonicalExchange, parsePublicTickerKey } from "./exchanges";
@@ -51,12 +46,8 @@ const FIRST_NOTICE_ROOTS = new Set([
 ]);
 
 /**
- * Business days before first notice (last trade where none comes first) a
- * root's standard roll leaves a contract, as Gloom Cloud counts them: six for
- * equity index, sector and currency futures (CME's quarterly roll date); two
- * for WTI crude and Henry Hub gas, whose mini and micro contracts stop a day
- * earlier, so the family rolls together; none for VX (it holds its contract
- * through expiry); one for every other root.
+ * Business days before first notice (last trade where none comes first) a root's standard roll leaves
+ * a contract, as Gloom Cloud counts them: six for equity index, sector and currency futures (CME's quarterly roll date); two for WTI crude and Henry Hub gas, whose mini and micro contracts stop a day earlier, so the family rolls together; none for VX (it holds its contract through expiry); one for every other root.
  */
 const STANDARD_ROLL_DAYS: Readonly<Record<string, number>> = {
   ...Object.fromEntries(["ES", "NQ", "RTY", "EMD", "RS1", "NKD", "NIY", "MES", "MNQ", "M2K", "YM", "MYM", "RX",
@@ -69,9 +60,8 @@ const STANDARD_ROLL_DAYS: Readonly<Record<string, number>> = {
 };
 
 /**
- * Continuous symbols written as other roots' are (`CL=F`) for a root that has
- * none, Cboe's VIX futures: `VX=F` is the front generic VX1, which follows
- * the same front contract.
+ * Continuous symbols written as other roots' are (`CL=F`) for a root that has none, Cboe's VIX
+ * futures: `VX=F` is the front generic VX1, which follows the same front contract.
  */
 const GENERIC_FOR_ALIAS: Readonly<Record<string, string>> = { "VX=F": "VX1" };
 
@@ -108,9 +98,8 @@ export function parseFuturesGeneric(value: unknown): FuturesGeneric | null {
 }
 
 /**
- * A listing that is a generic: the symbol parses and its exchange is empty or
- * the root's own venue, as Gloom Cloud decides, so a security elsewhere that
- * happens to spell like one (PL8 on the ASX) is never captioned or rolled as one.
+ * A listing that is a generic: the symbol parses and its exchange is empty or the root's own venue, as
+ * Gloom Cloud decides, so a security elsewhere that happens to spell like one (PL8 on the ASX) is never captioned or rolled as one.
  */
 export function futuresGenericListing(symbol: string, exchange?: string | null): FuturesGeneric | null {
   const key = parsePublicTickerKey(symbol);
@@ -124,10 +113,8 @@ export function futuresGenericListing(symbol: string, exchange?: string | null):
 const FUTURES_VENUES = new Set(Object.values(ROOT_VENUES));
 
 /**
- * The futures venue and contract root of a listing: a continuous contract
- * (`ES=F`), a dated one (`CLZ26.NYM`), a generic (`CL1`) or the dollar index
- * (`DX-Y.NYB`), on its venue's code or any name quotes give it. Null for a
- * listing on a venue that is not one of the futures exchanges.
+ * The futures venue and contract root of a listing: a continuous contract (`ES=F`), a dated one
+ * (`CLZ26.NYM`), a generic (`CL1`) or the dollar index (`DX-Y.NYB`), on its venue's code or any name quotes give it.
  */
 export function futuresListingVenue(symbol: string, exchange?: string | null): { venue: string; root: string | null } | null {
   const ticker = symbol.trim().toUpperCase();
@@ -142,20 +129,15 @@ export function futuresListingVenue(symbol: string, exchange?: string | null): {
 }
 
 /**
- * The venue that lists a contract's root, read from its symbol alone, whatever
- * exchange its quote names: cotton's `CT=F` and `CTZ26` are ICE Futures U.S.'s
- * (NYB) even when the quote says NYMEX. Null for any other symbol.
+ * The venue that lists a contract's root, read from its symbol alone, whatever exchange its quote
+ * names: cotton's `CT=F` and `CTZ26` are ICE Futures U.S.'s (NYB) even when the quote says NYMEX.
  */
 export function futuresRootVenue(symbol: string): string | null {
   const root = futuresListingVenue(parsePublicTickerKey(symbol).symbol)?.root;
   return root ? ROOT_VENUES[root] ?? null : null;
 }
 
-/**
- * Whether two listings are the same generic under any roll rule or adjustment
- * (CL1 and CL1F5R, TY1 and ZN1). The chart's Roll and Adjust controls rewrite
- * the ticker, and what it follows must not rewrite it back.
- */
+/** Whether two listings are the same generic under any roll rule or adjustment (CL1 and CL1F5R, TY1 and ZN1). */
 export function isSameFuturesGeneric(
   a: { symbol: string; exchange?: string | null },
   b: { symbol: string; exchange?: string | null },

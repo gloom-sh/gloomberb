@@ -74,11 +74,7 @@ interface ProfileFit {
   loss: number;
 }
 
-/**
- * With m and sigma fixed, a, b*rho and b are linear least-squares coefficients.
- * Profiling them leaves a deterministic two-dimensional numerical fit. Constraint
- * penalties guide the search, but only a valid raw SVI candidate can be accepted.
- */
+/** With m and sigma fixed, a, b*rho and b are linear least-squares coefficients. */
 function fitSvi(points: SmilePoint[], years: number, maxIterations: number): SviParameters | null {
   const left = points[0]!.logMoneyness;
   const right = points[points.length - 1]!.logMoneyness;
@@ -303,11 +299,7 @@ function validTenors(input: readonly VolatilityTenorPoint[]): VolatilityTenorPoi
     .slice().sort((a, b) => a.years - b.years);
 }
 
-/**
- * Interpolate total variance at a fixed log-moneyness, never IV. Outside the
- * observed range, hold the nearest IV constant and explicitly mark extrapolation.
- * Conflicting duplicate tenors are ambiguous and return null.
- */
+/** Interpolate total variance at a fixed log-moneyness, never IV. */
 export function interpolateTotalVariance(input: readonly VolatilityTenorPoint[], years: number): InterpolatedVolatility | null {
   if (!Number.isFinite(years) || years < 0) return null;
   const points = validTenors(input);

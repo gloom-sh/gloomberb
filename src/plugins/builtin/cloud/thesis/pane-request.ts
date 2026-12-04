@@ -1,10 +1,8 @@
 import { createPaneRequestChannel } from "../../shared/pane-request";
 
 /**
- * What the board should open when it appears or is brought back: a thesis by
- * id, or whichever thesis covers a symbol (falling back to starting one).
- * Commands and notification cards set it before creating the pane; an open
- * pane consumes it as it arrives.
+ * What the board should open when it appears or is brought back: a thesis by id, or whichever thesis
+ * covers a symbol (falling back to starting one).
  */
 export interface ThesisPaneRequest {
   thesisId?: string | null;

@@ -78,10 +78,7 @@ export interface TeamLayoutsRuntime {
   remove: (layoutId: string) => void;
 }
 
-/**
- * Every team's layouts in one list. Each entry's revision is also recorded so
- * linked tabs learn about updates from the same fetch the gallery makes.
- */
+/** Every team's layouts in one list. */
 export function useTeamLayouts(active: boolean, teams: readonly TeamSummary[]): TeamLayoutsRuntime {
   const [state, setState] = useState<TeamLayoutsState>({ status: "idle", items: [] });
   const [revision, setRevision] = useState(0);

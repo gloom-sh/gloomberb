@@ -123,11 +123,8 @@ function sessionUtcBounds(value: string, timeZone: string): {
 }
 
 /**
- * The zone a listing's sessions are dated in: its exchange's, else the one its
- * key or listing suffix names (RMS.AX trades on the ASX). A session is the
- * bars of one local day, so it starts at the local open even where that falls
- * before UTC midnight (10:00 in Sydney is 23:00 UTC the day before). UTC for a
- * listing without a known venue, such as a bare US symbol.
+ * The zone a listing's sessions are dated in: its exchange's, else the one its key or listing suffix
+ * names (RMS.AX trades on the ASX).
  */
 export function intradaySessionTimeZone(symbol: string, exchange: string | undefined): string {
   const parsed = parsePublicTickerKey(symbol);

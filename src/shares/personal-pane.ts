@@ -38,12 +38,8 @@ function ownerConnectsBroker(registry: PanePersonalDataSource["registry"], paneT
 }
 
 /**
- * The personal data a pane shows now, from its `PaneDef.personalData` (and,
- * for a pane that declares nothing, the fallback in `resolvePanePersonalData`);
- * null for market data. The one answer to "does this pane show the person's
- * own data, so ask before it leaves the device": a public link to it, its
- * picture in a bug report and attaching it to an Ask Gloom question all read
- * it here, from the same context.
+ * The personal data a pane shows now, from its `PaneDef.personalData` (and, for a pane that declares
+ * nothing, the fallback in `resolvePanePersonalData`); null for market data.
  */
 export function panePersonalData({ registry, ...source }: PanePersonalDataSource): PanePersonalData | null {
   return resolvePanePersonalData(source.pane.def, personalDataContext(source), {
@@ -55,10 +51,7 @@ export interface CapturedPersonalDataSource extends Omit<PanePersonalDataSource,
   /** The pane pictured. */
   paneId: string;
   panes: ReadonlyMap<string, Pick<ResolvedPane, "instance" | "def">>;
-  /**
-   * Where each pane of the window is drawn, docked and floating, when the
-   * picture is read off the screen; null when it paints the pane alone.
-   */
+  /** Where each pane of the window is drawn, docked and floating, when the picture is read off the screen. */
   drawn: ReadonlyMap<string, LayoutBounds> | null;
 }
 
@@ -66,12 +59,7 @@ function overlaps(a: LayoutBounds, b: LayoutBounds): boolean {
   return a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height;
 }
 
-/**
- * The personal data a picture of a pane can show. The desktop and the web
- * paint the pane's own DOM, so that is the pane's answer. The terminal reads
- * the picture off the screen, where a floating pane can cover part of it, so
- * there it is also the answer of every pane drawn on any part of its area.
- */
+/** The personal data a picture of a pane can show. */
 export function capturedPersonalData({ paneId, panes, drawn, ...source }: CapturedPersonalDataSource): PanePersonalData | null {
   const pane = panes.get(paneId);
   const own = pane ? panePersonalData({ ...source, pane }) : null;

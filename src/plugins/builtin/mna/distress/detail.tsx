@@ -39,11 +39,7 @@ import {
 /** Wide enough for "Company number" and a gap. */
 const LABEL_WIDTH = 16;
 
-/**
- * Detail bodies for the distress lists. Everything here is source text drawn
- * as plain text, with the record's own dates, and the licence terms each
- * source publishes under beside its rows.
- */
+/** Detail bodies for the distress lists. */
 
 function Field({ label, value, width, bright = false, country }: {
   label: string;

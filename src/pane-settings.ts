@@ -64,11 +64,7 @@ export function deletePaneSetting(
   return setPaneSettings(layout, paneId, Object.keys(nextSettings).length > 0 ? nextSettings : undefined);
 }
 
-/**
- * Reserved settings key for the pane lock. The value lives on the instance
- * rather than in pane settings so a plugin's `applyValue` never sees it and a
- * published layout never carries someone else's lock.
- */
+/** Reserved settings key for the pane lock. */
 export const PANE_LOCK_SETTING_KEY = "pane.locked";
 
 export function isPaneLocked(instance: PaneInstanceConfig | null | undefined): boolean {

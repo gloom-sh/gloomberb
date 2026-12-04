@@ -59,23 +59,17 @@ export interface CliResult<T = unknown> {
   warnings?: string[];
   /**
    * Source, as-of and status of market data, as every `fn` report states them
-   * (docs/usage.md#how-current-a-report-is): the last line of the text output
-   * and `metadata.freshness` in JSON. Exports cite it too (`exportSource`):
-   * CSV ends with it as `#` lines, or `tables` footer does, and JSON carries
-   * it as `source`. NDJSON stays rows only. CSV and NDJSON rows end with the
-   * fixed columns of `EXPORT_IDENTITY_COLUMNS`, its source and as-of among them.
+   * (docs/usage.md#how-current-a-report-is): the last line of the text output and `metadata.freshness` in JSON.
    */
   freshness?: ReportFreshness;
   /**
-   * What exports cite (CSV's closing `#` lines, JSON's `source`) when the text
-   * does not end with `freshness`: an `fn` report states its own, and
-   * `fear-greed` prints its row alone.
+   * What exports cite (CSV's closing `#` lines, JSON's `source`) when the text does not end with
+   * `freshness`: an `fn` report states its own, and `fear-greed` prints its row alone.
    */
   exportFreshness?: ReportFreshness;
   /**
-   * Why a result that still prints counts as a failure (a report with no
-   * data): the command exits 1, and JSON says `ok: false` with this as
-   * `error` beside the data, so the envelope and the exit status agree.
+   * Why a result that still prints counts as a failure (a report with no data): the command exits 1, and
+   * JSON says `ok: false` with this as `error` beside the data, so the envelope and the exit status agree.
    */
   failure?: CliErrorObject;
 }
@@ -104,10 +98,7 @@ export interface CliResultRenderOptions<T = unknown, Row = Record<string, unknow
   /** Columns for text mode only. CSV and the JSON envelope keep `columns`, or the data keys without them. */
   textColumns?: CliResultColumn<Row>[];
   rows?: (data: T) => Row[];
-  /**
-   * How text mode lays rows out. "record" prints each row as aligned label/value lines, which
-   * suits a single result. Defaults to "record" when data is one object and "table" otherwise.
-   */
+  /** How text mode lays rows out. */
   layout?: "table" | "record";
   /** Text-mode message when there are no rows. */
   empty?: string;
@@ -141,43 +132,31 @@ export interface CliResultRenderOptions<T = unknown, Row = Record<string, unknow
    */
   tables?: CliReportTables;
   /**
-   * What the rows are of, for the fixed columns (`EXPORT_IDENTITY_COLUMNS`)
-   * CSV and NDJSON end every row with when the result cites a source: one
-   * identity for every row, or each row's own. Without it a row's own
-   * `symbol` and `currency` fields say it, as far as they go.
+   * What the rows are of, for the fixed columns (`EXPORT_IDENTITY_COLUMNS`) CSV and NDJSON end every row
+   * with when the result cites a source: one identity for every row, or each row's own.
    */
   exportIdentity?: ExportIdentity | ((row: Row) => ExportIdentity);
   /**
-   * What a row's own `as_of` is the as-of of when the rows are dated apart and
-   * it is not the row itself: `history` of several symbols dates each bar by
-   * its symbol's bars (`"symbol"`), so no bar reads as dated by its own day.
+   * What a row's own `as_of` is the as-of of when the rows are dated apart and it is not the row itself:
+   * `history` of several symbols dates each bar by its symbol's bars (`"symbol"`), so no bar reads as dated by its own day.
    */
   exportAsOfOf?: string;
   /** What CSV says after the source lines as `# note:` lines: what the rows do not show, such as where a series begins. */
   exportNotes?: readonly string[];
   csvTrailingColumns?: readonly string[];
   /**
-   * The rows are statistics dated by a period and a release (`econ`, `fred`):
-   * CSV and NDJSON rows also end with `period`, `released` and `retrieved`
-   * (`EXPORT_DATING_COLUMNS`) after the identity columns, from the `period`
-   * and `released` of each row's `exportIdentity`, and `as_of` is the release.
-   * A column the rows already have by name keeps its own values. Needs a
-   * cited source, as the fixed columns do.
+   * The rows are statistics dated by a period and a release (`econ`, `fred`): CSV and NDJSON rows also
+   * end with `period`, `released` and `retrieved` (`EXPORT_DATING_COLUMNS`) after the identity columns, from the `period` and `released` of each row's `exportIdentity`, and `as_of` is the release.
    */
   exportDated?: boolean;
   /**
-   * Why a row's figures are empty (`Not a ticker: ZZZZQQ.`, `Chg%: no previous
-   * close`), for the `status` column CSV writes after the row's own columns and
-   * the `status` field of an NDJSON row; empty for a whole row. The column is
-   * there whenever this is, with rows or without, so the header never depends
-   * on what loaded. A figure that is no number (NaN) is written empty and,
-   * without a reason here, named as `<header>: not available`.
+   * Why a row's figures are empty (`Not a ticker: ZZZZQQ.`, `Chg%: no previous close`), for the `status`
+   * column CSV writes after the row's own columns and the `status` field of an NDJSON row; empty for a whole row.
    */
   exportStatus?: (row: Row) => string | null | undefined;
   /**
-   * Row fields a report gained after its columns were set: CSV writes them
-   * last, after `retrieved_at`, and NDJSON ends each row with them, so no
-   * column an earlier export had moves.
+   * Row fields a report gained after its columns were set: CSV writes them last, after `retrieved_at`,
+   * and NDJSON ends each row with them, so no column an earlier export had moves.
    */
   exportAppendedKeys?: readonly string[];
 }

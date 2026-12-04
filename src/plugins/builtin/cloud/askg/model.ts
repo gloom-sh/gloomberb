@@ -57,10 +57,7 @@ export interface ASKGToolRow {
   requiresConfirmation: boolean;
   /** Dry run description shown before a `user-data` or `broker` call runs. */
   preview?: JsonValue;
-  /**
-   * What the approval asks, when the call says more than its tool: the
-   * control a UI action presses, by label and role.
-   */
+  /** What the approval asks, when the call says more than its tool: the control a UI action presses, by label and role. */
   confirmTitle?: string;
   rowCount?: number;
   elapsedMs?: number;
@@ -117,11 +114,7 @@ export interface ASKGTurn {
   startedAt: number;
   /** Absent until rated, here or on a stored conversation. */
   feedback?: ASKGTurnFeedback;
-  /**
-   * The server numbered this turn's reads for the answer to cite (its stream
-   * named a `+sources` prompt version). Absent on an older server, on a turn
-   * that fell back to no numbers, and on a stored turn, which keeps no version.
-   */
+  /** The server numbered this turn's reads for the answer to cite (its stream named a `+sources` prompt version). */
   numbered?: true;
   /** Questions to ask next, from the server once the answer finished. */
   followUps?: string[];
@@ -143,10 +136,7 @@ export interface ASKGConversationState {
   turns: ASKGTurn[];
   /** Highest applied `seq`, so a resumed stream skips replayed events. */
   lastSeq: number;
-  /**
-   * The server takes answer ratings: a session or a reopened conversation
-   * said so. Until then, and on an older server, no answer shows the control.
-   */
+  /** The server takes answer ratings: a session or a reopened conversation said so. */
   feedbackAvailable: boolean;
 }
 
@@ -175,10 +165,7 @@ export type ASKGAction =
   | { type: "feedback"; turnId: string; feedback: ASKGTurnFeedback | null }
   | { type: "feedback-unavailable" }
   | { type: "event"; event: ASKGSseEvent }
-  /**
-   * `preview` is what the app resolved the call to, in place of the server's
-   * account of its arguments; `title` names what a UI action will press.
-   */
+  /** `preview` is what the app resolved the call to, in place of the server's account of its arguments. */
   | { type: "tool-awaiting-confirmation"; toolCallId: string; preview?: string; title?: string }
   | { type: "tool-running"; toolCallId: string }
   | { type: "tool-result"; payload: ToolResultPayload }
@@ -191,11 +178,7 @@ export type ASKGAction =
   | { type: "conversation-started" }
   | { type: "reset" };
 
-/**
- * Tiers that never run without the user saying so. `read` is silent; a
- * `ui-write` call that presses something on screen is asked about call by
- * call (executor.ts gate), the rest of `ui-write` is reversible.
- */
+/** Tiers that never run without the user saying so. */
 export function requiresLocalConfirmation(call: {
   writeTier: WriteTier;
   requiresConfirmation: boolean;

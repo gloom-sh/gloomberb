@@ -31,13 +31,7 @@ export function beneficialRouteForm(form: Exclude<HolderForm, "13f">): Beneficia
 
 const num = (value: unknown) => (typeof value === "number" && Number.isFinite(value) ? value : null);
 
-/**
- * Columns for the 13D/13G rows. `textFormat` is what text prints (`holders
- * --form` and `fn HDS --form`); `fn HDS --csv` reads `format`, and `holders
- * --csv` and JSON keep the raw values. `% Class` is as filed; `% Today` is
- * the same shares over today's count, only where that count is no longer the
- * report's base.
- */
+/** Columns for the 13D/13G rows. */
 export const BENEFICIAL_REPORT_COLUMNS = [
   {
     key: "filer",

@@ -5,22 +5,16 @@ const MS_PER_DAY = 24 * 60 * 60 * 1000;
 const FRIDAY = 5;
 
 /**
- * CME Group's Globex week runs from Sunday 17:00 Central to Friday 16:00
- * Central, 17:00 in New York, which ICE Futures U.S. keeps too
- * (cmegroup.com/trading-hours, ice.com). Nothing trades between, whatever
- * state a quote stamped before the Friday close still carries. The venues
- * have no other calendar here: their daily breaks and holiday sessions vary
- * by contract, so the quote's own state says those.
+ * CME Group's Globex week runs from Sunday 17:00 Central to Friday 16:00 Central, 17:00 in New York,
+ * which ICE Futures U.S. keeps too (cmegroup.com/trading-hours, ice.com).
  */
 const WEEK_ZONE = "America/Chicago";
 const WEEK_CLOSE_MINUTES = 16 * 60;
 const WEEK_OPEN_MINUTES = 17 * 60;
 
 /**
- * The futures venues the weekly gap covers, and whether the week's first open
- * is theirs to name: every Globex contract opens by Sunday 17:00 Central, but
- * an ICE U.S. one opens when its own hours say, from Sunday evening (cotton)
- * to Monday morning (coffee), so the venue has no one reopen to give.
+ * The futures venues the weekly gap covers, and whether the week's first open is theirs to name: every
+ * Globex contract opens by Sunday 17:00 Central, but an ICE U.S. one opens when its own hours say, from Sunday evening (cotton) to Monday morning (coffee), so the venue has no one reopen to give.
  */
 const WEEK_VENUES: Readonly<Record<string, { reopens: boolean }>> = {
   CME: { reopens: true },
@@ -43,12 +37,7 @@ export interface FuturesWeekendClosure {
   reopensOn?: string;
 }
 
-/**
- * The weekend gap of a futures venue's week that `time` falls in, from the
- * Friday close to the Sunday open; null on any other instant, and for a venue
- * that is not a futures exchange here. Only ever the closed side: a moment
- * outside it is not known to be open.
- */
+/** The weekend gap of a futures venue's week that `time` falls in, from the Friday close to the Sunday open. */
 export function futuresWeekendClosure(exchange: string | undefined, time: number): FuturesWeekendClosure | null {
   const venue = WEEK_VENUES[canonicalExchange(exchange)];
   if (!venue || !Number.isFinite(time)) return null;

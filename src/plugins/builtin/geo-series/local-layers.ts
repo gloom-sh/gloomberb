@@ -1,12 +1,4 @@
-/**
- * Layers the app serves itself, beside the server's catalog. A plugin whose
- * rows have a place (TheBuildout's facilities) registers one, and the map,
- * its table and its detail read it through the same wire contract as a server
- * layer: the catalog lists it, and its feature, entity and detail requests are
- * answered in the app without reaching Gloom Cloud. A scope (the company or
- * theme the pane follows) narrows what a local layer answers; server layers
- * never see it.
- */
+/** Layers the app serves itself, beside the server's catalog. */
 import {
   resetGeoCatalogCache,
   type GeoBbox,
@@ -108,11 +100,7 @@ function decodeSegment(segment: string): string {
   }
 }
 
-/**
- * A request that answers the local layers itself and sends everything else on.
- * `scope` narrows the local layers' answers; a new scope is a new request
- * function, so the map's feed and table ask again.
- */
+/** A request that answers the local layers itself and sends everything else on. */
 export function withLocalGeoLayers(request: GeoRequest, scope: string | null = null): GeoRequest {
   return (<T>(path: string, init?: RequestInit): Promise<T> => {
     const [route = "", search = ""] = path.split("?");

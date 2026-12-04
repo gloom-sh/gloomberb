@@ -8,9 +8,8 @@ import type { Quote } from "../../../types/financials";
 import { displayWidth } from "../../../utils/format";
 
 /**
- * `ambiguous` resolved to several listings, so there is nothing to wait for and
- * nothing to price: the badge shows the bare symbol and opening it asks which
- * listing was meant.
+ * `ambiguous` resolved to several listings, so there is nothing to wait for and nothing to price: the
+ * badge shows the bare symbol and opening it asks which listing was meant.
  */
 export type TickerBadgeStatus = "loading" | "ready" | "ambiguous";
 
@@ -23,11 +22,7 @@ export const TICKER_BADGE_CHROME_WIDTH = 3;
  */
 const MAX_FITTED_PRICE_ROUNDING = 0.01;
 
-/**
- * A chip's fill and text. At rest its tone (the day's move, or the accent while
- * there is none) on a light wash of itself; under the pointer a deeper wash,
- * with text lit the way every hovered control's is.
- */
+/** A chip's fill and text. */
 export function tickerBadgeColors(tone: string, hovered: boolean, palette: ThemeColors = colors): { fg: string; bg: string } {
   if (!hovered) return { fg: tone, bg: toneTintBg(tone, 1, palette) };
   const bg = blendHex(palette.bg, tone, 0.42);

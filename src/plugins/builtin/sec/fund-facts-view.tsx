@@ -15,13 +15,7 @@ export function useFundFacts(symbol: string | null | undefined) {
   return useAsyncResource<CloudResource<FundFactsPayload>>(ticker ? loader : null, { initialData });
 }
 
-/**
- * The fund's facts as the summary sheet over its filings, or one line saying
- * why there are none. Loading is one muted line, so the filings never wait.
- * A stale NAV adds the line saying since when, under the marked figures; a
- * fund without a NAV, the line saying why; an exchange-traded note, its
- * issuer, fee and index.
- */
+/** The fund's facts as the summary sheet over its filings, or one line saying why there are none. */
 export function FundFactsSummary({ symbol, width, facts, loading, error }: {
   symbol: string;
   width: number;

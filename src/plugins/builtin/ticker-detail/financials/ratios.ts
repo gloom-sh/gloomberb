@@ -28,13 +28,8 @@ import {
 } from "./model";
 
 /**
- * Why a ratio or one of its inputs has no number: a line the statements do
- * not carry for the period, an average with no opening balance sheet on file
- * (the period before the column's), a ratio whose denominator makes it meaningless
- * (a loss under P/E, negative equity under ROE), no close at the period end,
- * a close still loading, a quarter with fewer than four quarters to sum
- * for a trailing flow, or operations that brought cash in, where a runway
- * has no burn to divide by.
+ * Why a ratio or one of its inputs has no number: a line the statements do not carry for the period,
+ * an average with no opening balance sheet on file (the period before the column's), a ratio whose denominator makes it meaningless (a loss under P/E, negative equity under ROE), no close at the period end, a close still loading, a quarter with fewer than four quarters to sum for a trailing flow, or operations that brought cash in, where a runway has no burn to divide by.
  */
 export type RatioGap = "not-reported" | "no-opening" | "short-history" | "no-burn" | "not-meaningful" | "no-price" | "loading";
 export type RatioAmount = number | RatioGap;
@@ -62,9 +57,8 @@ export interface RatioPeriod {
   /** Flows cover one quarter and are annualized. */
   quarterly: boolean;
   /**
-   * A quarterly column's trailing year, for inputs that read one: the fiscal
-   * year ending with the quarter, or the four quarters to it summed; null when
-   * neither is on file.
+   * A quarterly column's trailing year, for inputs that read one: the fiscal year ending with the
+   * quarter, or the four quarters to it summed; null when neither is on file.
    */
   trailing?: FinancialTableStatement | null;
   /** The close at the period end in the statement's currency; today's quote for the newest column (todaysRatioPricing). */
@@ -89,19 +83,15 @@ interface RatioInputDef {
   /** A flow over the period. Quarterly columns multiply it by four. */
   annualized?: boolean;
   /**
-   * A flow over a year (leverage and valuation ratios): quarterly columns read
-   * the trailing four quarters (TTM), and show "< 4 quarters" rather than
-   * annualize a short history.
+   * A flow over a year (leverage and valuation ratios): quarterly columns read the trailing four
+   * quarters (TTM), and show "< 4 quarters" rather than annualize a short history.
    */
   trailing?: boolean;
   /** A shorter name for quarterly columns, so the label, TTM and its unit fit the label column. */
   trailingLabel?: string;
   /** Debt net of cash: where the listing reports lease liabilities, a row naming them follows it (withLeaseRow). */
   netDebt?: boolean;
-  /**
-   * Not an operand: a line the input before it includes or leaves out, shown under it. Neither its value nor
-   * its gap enters the ratio.
-   */
+  /** Not an operand: a line the input before it includes or leaves out, shown under it. */
   memo?: boolean;
   value: (period: RatioPeriod) => RatioAmount;
   /** Whether the figure `value` reads for the period is an estimate (utils/estimated-per-share). */
@@ -163,10 +153,7 @@ const line = (...keys: (keyof FinancialStatement)[]): BalanceLine => (statement)
   return undefined;
 };
 
-/**
- * The opening and closing balance. Both ends must come from the same
- * definition, so a line is only used when both statements carry it.
- */
+/** The opening and closing balance. */
 const balanceEnds = (...lines: BalanceLine[]) => ({ statement, opening }: RatioPeriod): [number, number] | undefined => {
   if (!opening) return undefined;
   for (const read of lines) {
@@ -198,11 +185,8 @@ const equityEnds = balanceEnds(...equityLines);
 const MAX_MEANINGFUL_ROE = 5;
 
 /**
- * Net income over average equity, or N/M when that average says nothing about
- * the capital: equity zero or negative at either end, where an average across
- * a sign change can land anywhere near zero (AbbVie's FY2025 went from 3.33bn
- * to -3.27bn and read 15,367%), or a return beyond ±500% (Colgate's FY2025,
- * 1,603% on 0.13bn). The screener's Annual ROE applies the same rule.
+ * Net income over average equity, or N/M when that average says nothing about the capital: equity zero
+ * or negative at either end, where an average across a sign change can land anywhere near zero (AbbVie's FY2025 went from 3.33bn to -3.27bn and read 15,367%), or a return beyond ±500% (Colgate's FY2025, 1,603% on 0.13bn).
  */
 function returnOnEquity(income: number, [opening, closing]: [number, number]): RatioAmount {
   if (opening <= 0 || closing <= 0) return "not-meaningful";
@@ -292,10 +276,7 @@ function dilutedEps({ statement }: RatioPeriod): RatioAmount {
 
 const estimatedEps = ({ statement }: RatioPeriod) => isEstimatedPerShare(statement, "eps");
 
-/**
- * Period-end close times period-end shares outstanding, never weighted-average shares; the newest column's is
- * today's (todaysRatioPricing).
- */
+/** Period-end close times period-end shares outstanding, never weighted-average shares. */
 function marketCap(period: RatioPeriod): RatioAmount {
   if (period.marketCap !== undefined) return period.marketCap;
   const shares = finite(period.statement.ordinarySharesNumber);
@@ -305,9 +286,8 @@ function marketCap(period: RatioPeriod): RatioAmount {
 }
 
 /**
- * Total debt less cash and short-term investments, with the balance sheet's lease liabilities where the listing's
- * are included (utils/lease-liabilities). A balance sheet without its lease line then has no net debt, nor one
- * without the short-term investments its filer reports in other periods (runwayCash).
+ * Total debt less cash and short-term investments, with the balance sheet's lease liabilities where
+ * the listing's are included (utils/lease-liabilities).
  */
 function netDebt(period: RatioPeriod): RatioAmount {
   const { statement, leaseBasis: basis } = period;
@@ -550,9 +530,7 @@ export const RATIO_TABS: RatioTabDef[] = [
           {
             label: "Cash + ST Inv + Rec",
             format: "money",
-            // Cash and short-term investments as the runway reads them; a filer that reports no
-            // receivables is its cash and investments alone, which the row under it says. One that
-            // reports them in other periods is missing them in this one, as short-term investments are.
+            // Cash and short-term investments as the runway reads them.
             value: (period) => {
               const cash = runwayCash(period);
               const owed = receivables(period.statement);
@@ -667,9 +645,8 @@ export const RATIO_TABS: RatioTabDef[] = [
 export const RATIO_TAB_KEYS = new Set(RATIO_TABS.map((tab) => tab.key));
 
 /**
- * Which gap a ratio shows when inputs are missing: a line the filer did not
- * report explains more than a missing close, and a close still loading may
- * yet arrive.
+ * Which gap a ratio shows when inputs are missing: a line the filer did not report explains more than
+ * a missing close, and a close still loading may yet arrive.
  */
 const GAP_ORDER: RatioGap[] = ["not-reported", "no-opening", "short-history", "no-burn", "not-meaningful", "no-price", "loading"];
 

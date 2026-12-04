@@ -2,12 +2,8 @@ import type { CorporateActionsData, DeclaredDividendAction, Fundamentals } from 
 import { declaredDividendCash, declaredDividends } from "./declared-dividends";
 
 /**
- * What a forward dividend yield is everywhere it shows (fundamentals, DVD,
- * EQS): the indicated annual rate Gloom Cloud serves over the price, dated by
- * the ex-date of the distribution it annualizes. While no other is announced
- * that is the latest distribution, whose ex-date has passed. A future ex-date
- * is only a forecast when current declarations were read and none matches.
- * A declaration names the stated amount and pay date, never an amount inferred from the rate.
+ * What a forward dividend yield is everywhere it shows (fundamentals, DVD, EQS): the indicated annual
+ * rate Gloom Cloud serves over the price, dated by the ex-date of the distribution it annualizes.
  */
 export const LATEST_DISTRIBUTION = "latest distribution annualized";
 /** What a forward rate is when it is the trailing year's regular payments: the label exports give it. */
@@ -57,12 +53,8 @@ function statedDeclaration(exDate: string, options: DeclaredBasisOptions): { amo
 }
 
 /**
- * `latest distribution annualized, as of 2026-08-20`, or for a rate dated
- * ahead, `annualized from the declared $0.98 payable 2026-12-10, ex
- * 2026-11-19`, the amount and pay date when they are stated; the basis alone
- * when the date is unknown. `payDate` is the pay date a source states beside
- * that ex-date without a declared row (DVD's summary). Its days are ISO, as
- * exports keep them; DVD's pane and text draw them day first.
+ * `latest distribution annualized, as of 2026-08-20`, or for a rate dated ahead, `annualized from the
+ * declared $0.98 payable 2026-12-10, ex 2026-11-19`, the amount and pay date when they are stated; the basis alone when the date is unknown.
  */
 export function forwardDividendBasis(
   asOf: string | Date | null | undefined,

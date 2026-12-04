@@ -8,10 +8,8 @@ export function detectShortcutPlatform(): ShortcutPlatform {
 }
 
 /**
- * The terminal names keys the way a terminal delivers them, Control included on
- * a Mac; the desktop app and the web follow the platform. Labels themselves are
- * written by src/app/keybindings/labels.ts (formatChordForHost,
- * formatShortcutForHost).
+ * The terminal names keys the way a terminal delivers them, Control included on a Mac; the desktop app
+ * and the web follow the platform.
  */
 export function getShortcutDisplayMode(uiKind: "opentui" | "desktop-web" | undefined): ShortcutDisplayMode {
   return uiKind === "opentui" ? "terminal" : "platform";

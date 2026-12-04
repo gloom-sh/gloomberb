@@ -13,11 +13,8 @@ interface OutputPathContext {
 const WINDOWS_PATH = /^(?:[A-Za-z]:[\\/]|\\\\)/;
 
 /**
- * The absolute path `--output <path>` names, in any form a shell passes it:
- * relative to the folder the command runs in, absolute, or under the home
- * folder (`~/Desktop/rv.csv`, which a shell leaves as typed after
- * `--output=`). A Windows path is read as one on Windows; anywhere else it
- * is refused, since it would write a file named after the whole path.
+ * The absolute path `--output <path>` names, in any form a shell passes it: relative to the folder the
+ * command runs in, absolute, or under the home folder (`~/Desktop/rv.csv`, which a shell leaves as typed after `--output=`).
  */
 export function resolveOutputPath(raw: string, context: OutputPathContext = {}): string {
   const platform = context.platform ?? process.platform;

@@ -30,10 +30,8 @@ export function isFxMarketOpen(time: number): boolean {
 }
 
 /**
- * The FX trading day a print made at `time` belongs to, as "YYYY-MM-DD": the
- * day rolls at 17:00 New York time, so Wednesday 18:00 New York is
- * Thursday's. A print stamped exactly 17:00:00 is that day's close, so it is
- * still that day's.
+ * The FX trading day a print made at `time` belongs to, as "YYYY-MM-DD": the day rolls at 17:00 New
+ * York time, so Wednesday 18:00 New York is Thursday's.
  */
 export function fxTradingDay(time: number): string {
   // The roll is 17:00, seven hours before New York's midnight, daylight saving or not.
@@ -41,10 +39,8 @@ export function fxTradingDay(time: number): string {
 }
 
 /**
- * The FX trading day of a print made at `time` (fxTradingDay), or null for a
- * print made while the market is shut: from just after Friday's 17:00 New
- * York close, whose own print still counts, through Sunday's 17:00 open. A
- * tick over the weekend belongs to no trading day.
+ * The FX trading day of a print made at `time` (fxTradingDay), or null for a print made while the
+ * market is shut: from just after Friday's 17:00 New York close, whose own print still counts, through Sunday's 17:00 open.
  */
 export function fxPrintTradingDay(time: number): string | null {
   return Number.isFinite(time) && isFxMarketOpen(time - 1) ? fxTradingDay(time) : null;
@@ -85,11 +81,7 @@ export function latestFxWeekOpen(time: number): number | null {
   return latestNewYorkFivePm(time, 0);
 }
 
-/**
- * When the FX week opens again, Sunday 17:00 New York, for a moment it is
- * shut; null while it trades. A closure lasts two days, so the open is the
- * latest one three days on.
- */
+/** When the FX week opens again, Sunday 17:00 New York, for a moment it is shut; null while it trades. */
 export function nextFxWeekOpen(time: number): number | null {
   if (!Number.isFinite(time) || isFxMarketOpen(time)) return null;
   const open = latestFxWeekOpen(time + 3 * DAY_MS);
@@ -108,14 +100,8 @@ export function isFxWeekClosePrint(time: number, weekClose: number): boolean {
 }
 
 /**
- * When a rate fetched at `fetchedAt` must be read again because it may stand
- * in for a close it is not: once the close of its FX week is out (the
- * week's close, `delayMs` later for a delayed feed). A rate fetched at 20:39Z
- * on a Friday is no close, yet the hours the market is shut do not age it
- * (fxFreshUntil), so until Sunday's open it stood in for Friday's close. The
- * week is the one `fetchedAt` falls in, not the one it is now, so the time is
- * the same whether it is asked on Friday or on Sunday. Infinity for a rate
- * that is that close (isFxWeekClosePrint).
+ * When a rate fetched at `fetchedAt` must be read again because it may stand in for a close it is not:
+ * once the close of its FX week is out (the week's close, `delayMs` later for a delayed feed).
  */
 export function fxPreCloseRefetchAt(fetchedAt: number | undefined, observedAt: number | undefined, delayMs: number): number {
   if (fetchedAt == null || !Number.isFinite(fetchedAt)) return Infinity;
@@ -125,9 +111,8 @@ export function fxPreCloseRefetchAt(fetchedAt: number | undefined, observedAt: n
 }
 
 /**
- * The close of the FX week a rate fetched at `time` belongs to: the latest
- * one while its print may still be on its way (`delayMs`), else the next one.
- * The next close is a week on, give or take the hour a clock change moves it.
+ * The close of the FX week a rate fetched at `time` belongs to: the latest one while its print may
+ * still be on its way (`delayMs`), else the next one.
  */
 function fxWeekCloseOf(time: number, delayMs: number): number | null {
   const latest = latestFxWeekClose(time);
@@ -139,21 +124,12 @@ function fxWeekCloseOf(time: number, delayMs: number): number | null {
   return null;
 }
 
-/**
- * When the closure the market is in began (Friday 17:00 New York time); null
- * while it trades. That is `latestFxWeekClose` for every moment the week is
- * shut, since a closure never lasts to the next Friday, daylight saving weeks
- * included.
- */
+/** When the closure the market is in began (Friday 17:00 New York time); null while it trades. */
 export function currentFxClosureStart(time: number): number | null {
   return isFxMarketOpen(time) ? null : latestFxWeekClose(time);
 }
 
-/**
- * When an FX observation has aged `windowMs`, counting only time the market
- * is open. Friday's last print stays current over the weekend, while a rate
- * that stopped updating during the week still goes stale on schedule.
- */
+/** When an FX observation has aged `windowMs`, counting only time the market is open. */
 export function fxFreshUntil(observedAt: number, windowMs: number): number {
   if (!Number.isFinite(observedAt)) return observedAt + windowMs;
   // New York offsets are whole hours and the week turns at 17:00, so the

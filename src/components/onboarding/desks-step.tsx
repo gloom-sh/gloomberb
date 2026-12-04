@@ -6,10 +6,7 @@ import { ToggleList } from "../toggle-list";
 
 const TERMINAL_PADDING_X = 2;
 
-/**
- * Ticks or unticks a desk; the ticked ones keep the order they were ticked
- * in. A fourth tick is ignored: untick one first.
- */
+/** Ticks or unticks a desk; the ticked ones keep the order they were ticked in. */
 export function toggleDeskChoice(chosen: DeskKey[], key: DeskKey): DeskKey[] {
   if (chosen.includes(key)) return chosen.filter((entry) => entry !== key);
   return chosen.length < MAX_DESK_PICKS ? [...chosen, key] : chosen;

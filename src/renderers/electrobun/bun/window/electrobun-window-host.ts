@@ -11,9 +11,8 @@ import type { FocusableElectrobunWindow } from "./focus";
 import { logFailure } from "../../../../utils/log-failure";
 
 /**
- * Electrobun (2.0.5, as 1.18) has no event for displays coming and going, nor
- * for a window being minimized: both are read on a timer, this often while
- * there is more than one window...
+ * Electrobun (2.0.5, as 1.18) has no event for displays coming and going, nor for a window being
+ * minimized: both are read on a timer, this often while there is more than one window...
  */
 const POLL_MS = 3_000;
 /**
@@ -22,18 +21,13 @@ const POLL_MS = 3_000;
  */
 const QUIET_POLL_MS = 10_000;
 /**
- * A window's own events read whether it is minimized at once, so one coming
- * back redraws without waiting for the timer: a focus, a move or a resize
- * (a restore on Windows). A blur reads it again this long after, once the
- * minimize animation has run.
+ * A window's own events read whether it is minimized at once, so one coming back redraws without
+ * waiting for the timer: a focus, a move or a resize (a restore on Windows).
  */
 const AFTER_BLUR_MS = 600;
 
 export interface ElectrobunWindowHostOptions {
-  /**
-   * Makes the native window: the view it loads, its RPC channel and preload
-   * are the backend's. `onFrameChange` runs after each move or resize.
-   */
+  /** Makes the native window: the view it loads, its RPC channel and preload are the backend's. */
   create(spec: OpenWindowSpec, hooks: { onFrameChange: () => void }): BrowserWindow;
   platform?: NodeJS.Platform;
   env?: NodeJS.ProcessEnv;
@@ -71,11 +65,7 @@ function readElectrobunDisplays(read: () => ElectrobunDisplay[]): DesktopDisplay
   }
 }
 
-/**
- * Whether windows can place themselves. Under a Wayland session GTK talks to
- * the compositor, which ignores a window's own position; run through XWayland
- * (GDK_BACKEND=x11) they can.
- */
+/** Whether windows can place themselves. */
 function canPlaceWindowsOn(platform: NodeJS.Platform, env: NodeJS.ProcessEnv): boolean {
   if (platform !== "linux") return true;
   const wayland = env.XDG_SESSION_TYPE === "wayland" || !!env.WAYLAND_DISPLAY;

@@ -48,11 +48,7 @@ type ThesisStoreClient = Pick<
   | "draftThesis"
 >;
 
-/**
- * The theses the account can see, kept fresh from realtime frames and
- * readable offline from the last copy. Writes go through here so every pane
- * showing a thesis sees the saved version at once.
- */
+/** The theses the account can see, kept fresh from realtime frames and readable offline from the last copy. */
 class ThesisStore extends SnapshotStore<ThesisStoreSnapshot> {
   constructor(private readonly client: ThesisStoreClient = apiClient) {
     super(EMPTY);
@@ -63,12 +59,7 @@ class ThesisStore extends SnapshotStore<ThesisStoreSnapshot> {
   private openThesis: ((thesisId: string) => void) | null = null;
   private disposers: Array<() => void> = [];
   private refreshPromise: Promise<void> | null = null;
-  /**
-   * Counts the times the store stopped or lost its account. A refresh keeps
-   * the count it started under and says nothing once it has moved on, so a
-   * request that outlives a dispose, a restart or a sign-out cannot write its
-   * answer, or its failure, over what the store holds now.
-   */
+  /** Counts the times the store stopped or lost its account. */
   private generation = 0;
   private refreshTimer: ReturnType<typeof setTimeout> | null = null;
   private started = false;
@@ -130,19 +121,12 @@ class ThesisStore extends SnapshotStore<ThesisStoreSnapshot> {
     return this.snapshot.theses.find((thesis) => thesis.id === id) ?? null;
   }
 
-  /**
-   * Starts a refresh, or joins the one in flight, and returns nothing: a
-   * failure lands in `error`, and the list shown stays.
-   */
+  /** Starts a refresh, or joins the one in flight, and returns nothing: a failure lands in `error`, and the list shown stays. */
   refresh(): void {
     this.refreshAndWait().catch(logFailure("cloud.thesis.store", "Refreshing theses failed"));
   }
 
-  /**
-   * The same refresh for a caller that waits on it. A second caller while one
-   * is in flight gets the same promise. It settles once the theses or the
-   * failure are in state, or once a sign-out or stop dropped the refresh.
-   */
+  /** The same refresh for a caller that waits on it. */
   refreshAndWait(): Promise<void> {
     if (this.refreshPromise) return this.refreshPromise;
     this.update({ loading: true, error: null });

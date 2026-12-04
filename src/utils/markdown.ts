@@ -1,7 +1,6 @@
 /**
- * The markdown every renderer of it reads: inline marks (the reader, buildout
- * and Ask Gloom panes through components/markdown-text.tsx, and chat), and the
- * line structure chat draws (headings, lists, quotes and fenced code).
+ * The markdown every renderer of it reads: inline marks (the reader, buildout and Ask Gloom panes
+ * through components/markdown-text.tsx, and chat), and the line structure chat draws (headings, lists, quotes and fenced code).
  */
 
 export interface MarkdownSegment {
@@ -15,21 +14,11 @@ export interface MarkdownSegment {
 }
 
 export interface InlineMarkdownOptions {
-  /**
-   * Reads `[label](href)` as a link: every one, or those whose href this
-   * accepts. A link not read stays the text it was written as.
-   */
+  /** Reads `[label](href)` as a link: every one, or those whose href this accepts. */
   links?: boolean | ((href: string) => boolean);
 }
 
-// A backslash escapes the punctuation markdown would read ("\\*" is a star),
-// a link's label included. A bracket inside a label is escaped: "[a [b](href)"
-// links "b" only.
-// A bracket after a bang is a picture, which stays as written. A bare address
-// is read whole, so the underscores and stars in it are not marks. A mark
-// opens before a character and closes after one, so "2 * 3 * 4" is
-// arithmetic, and an underscore inside a word (snake_case, a_b_c) is not one.
-// An italic span may hold a bold one ("*covers **96%** of value*").
+// A backslash escapes the punctuation markdown would read ("\\*" is a star), a link's label included.
 const BARE_ADDRESS = String.raw`\b(?:https?:\/\/|www\.)[^\s<>"']+`;
 const INLINE_RE = new RegExp([
   String.raw`\\(?<escaped>[\\` + "`" + String.raw`*_~#>[\]()-])`,
@@ -125,11 +114,8 @@ function escapeOutsideAddresses(text: string, marks: RegExp): string {
 }
 
 /**
- * Text from outside the app (a filing, its translation, its summary) set into
- * markdown: it opens no link or code of its own, and a heading in it reads as
- * a bold line, so it cannot pass for a heading of the text around it. Its
- * stars, underscores and tildes read as written too, unless `styles` keeps
- * them as marks (text written in markdown). List items keep their shape.
+ * Text from outside the app (a filing, its translation, its summary) set into markdown: it opens no
+ * link or code of its own, and a heading in it reads as a bold line, so it cannot pass for a heading of the text around it.
  */
 export function escapeMarkdown(text: string, { styles = false }: { styles?: boolean } = {}): string {
   // Every bracket, backtick and backslash, in an address too, so none opens a
@@ -165,11 +151,7 @@ const FENCE_OPEN_RE = /^\s{0,3}```[^`]*$/;
 const FENCE_CLOSE_RE = /^\s{0,3}```\s*$/;
 const QUOTE_RE = /^>(?: (.*))?$/;
 
-/**
- * A message's lines and what each is. The fence lines of a code block are
- * dropped; a fence that never closes stays a line of text, so it cannot turn
- * the rest of the message into code.
- */
+/** A message's lines and what each is. */
 export function parseMarkdownLines(text: string): MarkdownLine[] {
   const lines = text.split("\n");
   const parsed: MarkdownLine[] = [];
@@ -203,10 +185,7 @@ export function parseMarkdownLines(text: string): MarkdownLine[] {
   return parsed;
 }
 
-/**
- * The text without its marks, for wherever it shows as one plain line (a
- * reply's quote, a notification). A link reads as its label.
- */
+/** The text without its marks, for wherever it shows as one plain line (a reply's quote, a notification). */
 export function markdownPlainText(text: string, options: InlineMarkdownOptions = {}): string {
   const plain = (line: string) => parseInlineMarkdown(line, options).map((segment) => segment.text).join("");
   return parseMarkdownLines(text).map((line) => {

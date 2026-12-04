@@ -15,22 +15,14 @@ export interface ThemeSummary {
   worst: { symbol: string; changePercent: number } | null;
   stale: boolean;
 }
-/**
- * A member's figures. `price`, `changePercent` and the returns are the regular
- * session's: outside it, its close and that close's move. The extended fields
- * are the pre-market or after-hours print measured from that close; a server
- * sends them only when there is one, and older servers never do.
- */
+/** A member's figures. */
 export interface ThemeMember extends Record<ThemePeriod | "price", number | null> {
   symbol: string;
   name: string | null;
   exchange: string | null;
   present: boolean;
   asOf: Record<ThemePeriod | "price", string | null>;
-  /**
-   * When the price was quoted, an instant, while a session trades (`asOf.price` names only its day); null for a
-   * close or a price with no quote time. Older servers leave it out.
-   */
+  /** When the price was quoted, an instant, while a session trades (`asOf.price` names only its day). */
   priceObservedAt?: string | null;
   stale: boolean;
   extendedSession?: "PRE" | "POST" | null;
@@ -44,9 +36,8 @@ interface SnapshotMetadata {
   snapshotId: string;
   stale: boolean;
   /**
-   * Whose prices the board carries: `realtime` for a Pro account, priced from
-   * a live read the server renews every 15 seconds; `delayed`, fifteen
-   * minutes behind, otherwise. An older server leaves it out (delayed).
+   * Whose prices the board carries: `realtime` for a Pro account, priced from a live read the server
+   * renews every 15 seconds.
    */
   access?: "realtime" | "delayed";
   /** The US market as the board reads it: now for a real-time board, fifteen minutes back otherwise. Absent from older servers. */

@@ -1,10 +1,6 @@
 /**
- * QR rendering for both hosts: half-block Unicode lines for the terminal, and
- * an SVG data URI for the desktop web host, which must not draw shapes with
- * cell characters and would render them with unscannable line gaps anyway.
- *
- * A QR code must be dark-on-light for phone cameras, so both outputs have to be
- * painted with a dark foreground on a light background whatever the theme is.
+ * QR rendering for both hosts: half-block Unicode lines for the terminal, and an SVG data URI for the
+ * desktop web host, which must not draw shapes with cell characters and would render them with unscannable line gaps anyway.
  */
 import qrcode from "qrcode-generator";
 
@@ -54,11 +50,8 @@ export function renderQrLines(text: string): string[] {
 }
 
 /**
- * One `background-image` value for the desktop host, and the modules across
- * it, quiet zone included, so the host can draw each module in whole pixels.
- * Runs of dark modules are merged into a single rect per run so the markup
- * stays small, and `shape-rendering="crispEdges"` keeps module edges from
- * being blurred away.
+ * One `background-image` value for the desktop host, and the modules across it, quiet zone included,
+ * so the host can draw each module in whole pixels.
  */
 export function renderQrSvgDataUri(text: string): { image: string; modules: number } {
   const { size, isDark } = qrGrid(text);

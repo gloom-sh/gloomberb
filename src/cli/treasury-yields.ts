@@ -1,12 +1,6 @@
 import { commandWord } from "../utils/shell-word";
 
-/**
- * A US Treasury yield typed as if it were a ticker: US10Y, UST10Y, US10YR,
- * USGG10YR, 10Y, TNX, "10 year yield". None is a ticker (TNX is TenX
- * Protocols, TYX an ASX miner), and a name search finds the yield futures at
- * best, so `quote`, `search` and `catalog` name what does have it: the
- * Cboe index, the daily FRED series and the whole curve.
- */
+/** A US Treasury yield typed as if it were a ticker: US10Y, UST10Y, US10YR, USGG10YR, 10Y, TNX, "10 year yield". */
 export interface TreasuryYieldTenor {
   /** "10-year". */
   label: string;
@@ -41,13 +35,7 @@ const NAMING_WORDS = new Set(["us", "u", "s", "usa", "ust", "usgg", "treasury", 
 /** Words that may sit beside it and say nothing more. */
 const FILLER_WORDS = new Set(["the", "on", "of", "par", "cmt", "constant", "maturity", "govt", "government"]);
 
-/**
- * The Treasury tenor a text spells, or null. One tenor and nothing that says
- * another market: "10Y" alone, "US10Y", "UST 10yr", "10 year yield",
- * "3-month bill" or a bare Cboe root (TNX). A phrase names the market ("10
- * year" alone does not), and a month needs it even written compactly (3M is
- * the company). Never a caret symbol (^TNX), which `quote` already answers.
- */
+/** The Treasury tenor a text spells, or null. */
 export function treasuryYieldTenor(text: string): TreasuryYieldTenor | null {
   const typed = text.trim();
   if (!typed || typed.length > 40 || typed.startsWith("^")) return null;

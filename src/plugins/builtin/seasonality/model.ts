@@ -43,17 +43,15 @@ export interface SeasonalityModel {
   averagePath: SeasonalityPathPoint[];
   asOf: Date | null;
   /**
-   * The session whose close the newest month runs to, "YYYY-MM-DD", when the
-   * model was given one (`SettledClose`): a monthly bar is dated by its
-   * month's first day, which names no close. Null without one.
+   * The session whose close the newest month runs to, "YYYY-MM-DD", when the model was given one
+   * (`SettledClose`): a monthly bar is dated by its month's first day, which names no close.
    */
   closeDay: string | null;
   /** The month still running (0 for January), whose return is to date; null once the newest month has ended. */
   runningMonth: number | null;
   /**
-   * The first month on record ("2000-08") when the lookback reaches before
-   * it: a 30-year lookback on NG=F, whose history starts in 2000, covers the
-   * years since. Null when the history covers every year asked for.
+   * The first month on record ("2000-08") when the lookback reaches before it: a 30-year lookback on
+   * NG=F, whose history starts in 2000, covers the years since.
    */
   historyStart: string | null;
 }
@@ -82,18 +80,7 @@ export interface SettledClose {
   monthEnded: boolean;
 }
 
-/**
- * Takes the last close in each UTC calendar month, so monthly, weekly and
- * daily bars give the same months. A month's return runs from the previous month's last
- * close to its own, so a month is only returned when the month before it is in
- * the history too.
- *
- * With `lastClose`, the newest month runs to that session's close and is named
- * by it: a running month's bar can hold the latest price or a close days old,
- * and its date, the month's first day, says neither. A month after it has no
- * close yet and is left out. A close older than the month before the bars'
- * newest is a stale read, and the bars keep their own months.
- */
+/** Takes the last close in each UTC calendar month, so monthly, weekly and daily bars give the same months. */
 export function projectSeasonality(
   history: readonly PricePoint[],
   options: { symbol: string; lookbackYears: number; lastClose?: SettledClose | null },

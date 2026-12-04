@@ -19,11 +19,7 @@ const SUB_UNIT_NAMES: Record<string, string> = {
   ZAc: "cents",
 };
 
-/**
- * A currency code as a reader should see it; a sub-unit says which one,
- * "GBp (pence)", "US¢ (US cents)", and with `ofMajor` what it divides:
- * "ILA (agorot, 1/100 ILS)".
- */
+/** A currency code as a reader should see it. */
 export function currencyUnitLabel(code?: string | null, { ofMajor = false }: { ofMajor?: boolean } = {}): string {
   const raw = (code ?? "").trim();
   // US cents have no standard code; the one quotes carry (USX) is shown as US¢.

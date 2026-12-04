@@ -15,10 +15,8 @@ import { SEEDED_LIST_MIN_STARTERS, STARTER_SYMBOLS } from "../../tickers/starter
 import { slugifyName } from "../../utils/slugify";
 
 /**
- * The watchlist a first run lands with: the two index ETFs and the names most
- * people recognize, capped so the pane reads at a glance. Startup already
- * seeds a longer default list; this trims it to the cap and drops anything
- * the user holds, since holdings live in the heatmap next to it.
+ * The watchlist a first run lands with: the two index ETFs and the names most people recognize, capped
+ * so the pane reads at a glance.
  */
 export const FIRST_RUN_WATCHLIST: ReadonlyArray<Pick<TickerMetadata, "ticker" | "name" | "exchange" | "assetCategory">> = [
   { ticker: "SPY", name: "SPDR S&P 500 ETF", exchange: "NYSEARCA", assetCategory: "ETF" },
@@ -56,15 +54,7 @@ const STOCK_WATCHLIST = { id: "watchlist", name: "Watchlist" } as const;
 /** What the starter list is called when the user's own list already has the stock list's name. */
 const STARTER_WATCHLIST_NAME = "Starters";
 
-/**
- * The watchlist the first run fills with its starter names, and the config
- * that holds it. The first watchlist is filled when it is the app's own: the
- * stock list holding nothing, or a list of starter names only, as many as a
- * seeded list holds (`SEEDED_LIST_MIN_STARTERS`). Any other list holds names
- * the user put there (a CLI add before the first launch): it is never seeded,
- * trimmed or renamed, and the starters go to a list of their own after the
- * user's.
- */
+/** The watchlist the first run fills with its starter names, and the config that holds it. */
 export function firstRunWatchlist(
   config: AppConfig,
   tickers: ReadonlyMap<string, TickerRecord>,

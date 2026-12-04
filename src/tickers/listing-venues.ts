@@ -40,17 +40,15 @@ export interface ListingVenue {
   /** The exchange withdrew the listing (Hang Seng Bank's 0011 on HKEX): it is on record, and nothing trades there. */
   withdrawal?: ListingWithdrawal;
   /**
-   * The company the line belongs to, as the data service identifies it: two
-   * venues are different companies only when their ids differ, however each
-   * names the company (DHL Group AG on Xetra, Deutsche Post AG in Vienna).
+   * The company the line belongs to, as the data service identifies it: two venues are different
+   * companies only when their ids differ, however each names the company (DHL Group AG on Xetra, Deutsche Post AG in Vienna).
    */
   companyId?: string;
   /** The data service marks the line as its company's home line: its main listing. */
   home?: true;
   /**
-   * The other names the line's company answers to, as the data service sends
-   * them (a former name, a trade name): DHL Group's rows carry "Deutsche Post
-   * AG", the name it had, which a venue that never renamed its line still shows.
+   * The other names the line's company answers to, as the data service sends them (a former name, a
+   * trade name): DHL Group's rows carry "Deutsche Post AG", the name it had, which a venue that never renamed its line still shows.
    */
   aliases?: string[];
 }
@@ -78,12 +76,7 @@ function ownSymbol(listed: string | undefined, asked: string): { symbol: string 
   return symbol && symbol !== asked.trim().toUpperCase() ? { symbol } : {};
 }
 
-/**
- * The venues a symbol trades on and the company on each, from the same
- * listing picker the command bar opens for `SAN:`. This is the one venue list
- * every command names; whether a venue it leaves out trades the symbol is the
- * listing's own quote's to say (`quotedOnVenue`).
- */
+/** The venues a symbol trades on and the company on each, from the same listing picker the command bar opens for `SAN:`. */
 export async function listingVenues(
   symbol: string,
   { store, dataProvider }: ListingDeps,

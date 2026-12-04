@@ -25,22 +25,15 @@ export interface PanePortableShareDef {
     settings?: PaneSharePrivateFields;
     state?: PaneSharePrivateFields;
   };
-  /**
-   * Rewrites the instance before it leaves the device, on every publish. The
-   * receiver has none of the sender's local ticker records, so anything
-   * resolved through them (a listing's venue, for example) must be pinned into
-   * the instance here; a layout published to the gallery passes none.
-   */
+  /** Rewrites the instance before it leaves the device, on every publish. */
   prepare?(pane: PaneInstanceConfig, context: {
     tickers: ReadonlyMap<string, TickerRecord>;
     /** The moment the pane's layout tab has its crosshair pinned at, so a link opens there. */
     pinnedTime?: number;
   }): PaneInstanceConfig;
   /**
-   * Rewrites the pane's state before it leaves the device, on every publish,
-   * for a field private by its value rather than its name: ERN's Names keeps
-   * a sector fund but never one of the person's lists. `private.state` and
-   * the sensitive-name filter still apply to what it returns.
+   * Rewrites the pane's state before it leaves the device, on every publish, for a field private by its
+   * value rather than its name: ERN's Names keeps a sector fund but never one of the person's lists.
    */
   prepareState?(state: Readonly<Record<string, unknown>>): Record<string, unknown>;
 }
@@ -55,26 +48,20 @@ export interface PaneDef {
   defaultFloatingSize?: { width: number; height: number };
   defaultMode?: "docked" | "floating";
   /**
-   * A window for the account or the app rather than data (account, brokers,
-   * orders, connections, team, Ask Gloom): it opens floating even in a layout
-   * being built as a grid, and is not one of the layout's panes when deciding
-   * whether a new one docks.
+   * A window for the account or the app rather than data (account, brokers, orders, connections, team,
+   * Ask Gloom): it opens floating even in a layout being built as a grid, and is not one of the layout's panes when deciding whether a new one docks.
    */
   utilityWindow?: true;
   /** Pane publishes its selected symbol as pane-state `cursorSymbol`, so ticker panes can follow it. */
   tickerSource?: boolean;
   /**
-   * Pane shows one ticker read through its binding (`usePaneTicker`, `usePaneTickerIdentity`), so
-   * its pane menu offers "Link to" each visible list, scanner, and other single-ticker pane, and
-   * it then follows that pane's selection. A function decides per instance (a chart with one
-   * security, not a comparison). A follower must never write its own `cursorSymbol`: that would
-   * win over the binding.
+   * Pane shows one ticker read through its binding (`usePaneTicker`, `usePaneTickerIdentity`), so its
+   * pane menu offers "Link to" each visible list, scanner, and other single-ticker pane, and it then follows that pane's selection.
    */
   tickerFollower?: boolean | ((pane: PaneInstanceConfig) => boolean);
   /**
-   * A single-ticker pane that keeps its ticker somewhere besides its binding (a chart's series)
-   * moves it here when ticker search changes the ticker the pane shows. The host has already set
-   * the binding and the title; `previous` is the ticker the pane showed until now.
+   * A single-ticker pane that keeps its ticker somewhere besides its binding (a chart's series) moves it
+   * here when ticker search changes the ticker the pane shows.
    */
   retargetTicker?(pane: PaneInstanceConfig, symbol: string, previous: string | null): PaneInstanceConfig;
   /**
@@ -85,91 +72,66 @@ export interface PaneDef {
    */
   instruments?: readonly TickerInstrumentKind[];
   /**
-   * For a pane type that two or more functions open (ERN and EVTS): the settings that say
-   * what a window shows, as against how (a range, a toggle, a column choice). Opening a
-   * function again focuses a window whose binding, params and settings match what the
-   * function opens; a window with a setting of its own that is not listed here is still that
-   * window, and one with a listed setting the function does not set belongs to another
-   * function and is left alone. Without it, a pane type opened by several functions is
-   * matched on its settings exactly, and a window that picked up any setting is not found.
-   * An empty list says binding and params alone name the window.
+   * For a pane type that two or more functions open (ERN and EVTS): the settings that say what a window
+   * shows, as against how (a range, a toggle, a column choice).
    */
   identitySettings?: readonly string[];
   /**
-   * The title a saved window of this pane has, from its params and settings,
-   * for lists that name windows without rendering them (the Layouts browser).
-   * A pane that titles itself by what it shows ("Curve \u00b7 BZ") gives the same
-   * title here, so two of its windows are told apart before either is opened.
+   * The title a saved window of this pane has, from its params and settings, for lists that name windows
+   * without rendering them (the Layouts browser).
    */
   instanceTitle?(pane: PaneInstanceConfig): string | null;
   /**
-   * The function a saved window stands for as it is now, for its `?` and F1:
-   * a workspace whose tabs are functions of their own (Commodities & Energy:
-   * FUT, CTM, COT) names its active tab's. Null or absent: the function its
-   * title starts with, else the pane's first.
+   * The function a saved window stands for as it is now, for its `?` and F1: a workspace whose tabs are
+   * functions of their own (Commodities & Energy: FUT, CTM, COT) names its active tab's.
    */
   helpFunction?(pane: PaneInstanceConfig): string | null;
   /** Renderer-neutral data model used by CLI functions, automation, and hosted tools. */
   headless?: HeadlessPaneDefinition;
   /**
-   * Source and status a rendered-view report (`fn` on a pane without a
-   * `headless` model) cites, when "Gloom Cloud" with the state the footer
-   * shows would be wrong: local data, a calculator, filed records.
+   * Source and status a rendered-view report (`fn` on a pane without a `headless` model) cites, when
+   * "Gloom Cloud" with the state the footer shows would be wrong: local data, a calculator, filed records.
    */
   reportFreshness?: Pick<HeadlessPaneFreshness, "source" | "status" | "basis" | "local">;
   /**
-   * Options a rendered-view report takes (`fn OMON AAPL --strikes 10`):
-   * each sets the pane setting of its key, is checked by its `normalize`, and
-   * is listed with its example by `gloom catalog`.
+   * Options a rendered-view report takes (`fn OMON AAPL --strikes 10`): each sets the pane setting of
+   * its key, is checked by its `normalize`, and is listed with its example by `gloom catalog`.
    */
   reportOptions?: readonly PaneReportOptionDef[];
   /**
-   * A rendered-view report that takes its `reportOptions` and nothing else:
-   * any other option is refused with the ones it takes (`fn FUT --bogus 1`),
-   * as a `headless` report refuses one, instead of being set as a pane
-   * setting of that name.
+   * A rendered-view report that takes its `reportOptions` and nothing else: any other option is refused
+   * with the ones it takes (`fn FUT --bogus 1`), as a `headless` report refuses one, instead of being set as a pane setting of that name.
    */
   reportOptionsOnly?: boolean;
   /**
-   * What a rendered-view report takes after the function, for a pane whose
-   * template reads it with no shortcut to say so (X Feed's query): the
-   * catalog lists it, and `fn` refuses an argument from a function that
-   * declares none here, in its shortcut or in a `headless` model.
+   * What a rendered-view report takes after the function, for a pane whose template reads it with no
+   * shortcut to say so (X Feed's query): the catalog lists it, and `fn` refuses an argument from a function that declares none here, in its shortcut or in a `headless` model.
    */
   reportArgument?: Pick<HeadlessPaneArgumentDef, "kind" | "placeholder" | "description" | "optional" | "examples"> & {
     /**
-     * The argument names something the pane opens by its own id (the story
-     * pane's story id), never a symbol: `fn` does not look it up as a ticker.
-     * A query (X Feed's) leaves it unset and keeps its ticker reading.
+     * The argument names something the pane opens by its own id (the story pane's story id), never a
+     * symbol: `fn` does not look it up as a ticker.
      */
     identifier?: boolean;
   };
   /**
-   * Lines a rendered-view report prints above its table, from the settings it
-   * ran with: what the default view leaves out and how to see more. `--json`
-   * carries them in `data.metadata.notices`.
+   * Lines a rendered-view report prints above its table, from the settings it ran with: what the default
+   * view leaves out and how to see more.
    */
   reportNotices?(settings: Readonly<Record<string, unknown>>): string[];
   /**
-   * What a rendered-view report prints in place of the pane when a sign-in
-   * wall or the Pro lock covers all of it: what is locked, what can still be
-   * read without it and where, and how to unlock it. A `headless` pane's report
-   * prints it when the server refuses the read (401, 402 or 403). Without it
-   * the report prints the wall's own words, or the refusal. Either way it cites
-   * no source, since nothing was read. A free route it names must have data
-   * for the symbol (`lock.context` reads it), so the note may resolve later.
+   * What a rendered-view report prints in place of the pane when a sign-in wall or the Pro lock covers
+   * all of it: what is locked, what can still be read without it and where, and how to unlock it.
    */
   reportLockNote?(lock: PaneLock): string | Promise<string>;
   /**
-   * The sign-in wall covers the whole pane whenever there is no Gloom Cloud
-   * session (ASKG): a rendered-view report without one prints its
-   * `reportLockNote` at once rather than render the wall to read it.
+   * The sign-in wall covers the whole pane whenever there is no Gloom Cloud session (ASKG): a
+   * rendered-view report without one prints its `reportLockNote` at once rather than render the wall to read it.
    */
   signInWall?: boolean;
   /**
-   * What a rendered-view report needs before it shows anything, such as a
-   * sign-in: `gloom catalog` lists it under Requires, as it does a
-   * `headless` model's `discovery.dataRequirements`.
+   * What a rendered-view report needs before it shows anything, such as a sign-in: `gloom catalog` lists
+   * it under Requires, as it does a `headless` model's `discovery.dataRequirements`.
    */
   reportRequirements?: readonly string[];
   /**
@@ -180,9 +142,8 @@ export interface PaneDef {
    */
   shotFitsRows?: true | ((pane: PaneInstanceConfig) => boolean);
   /**
-   * A report of the pane grows to the whole text of the page its reader has
-   * open (a docs page), so it is not cut at the first screen. A list the reader
-   * opens from keeps its height.
+   * A report of the pane grows to the whole text of the page its reader has open (a docs page), so it is
+   * not cut at the first screen.
    */
   shotFitsReader?: true;
   /** Add an Excel-compatible CSV action for the pane's single active DataTable. */
@@ -190,30 +151,14 @@ export interface PaneDef {
   settings?: PaneSettingsDef | ((context: PaneSettingsContext) => PaneSettingsDef | null);
   /** Portable sharing is public by default; list the few pane-owned fields that must remain local. */
   portableShare?: PanePortableShareDef;
-  /**
-   * What a public link to the pane may name as the item it was on, beside the
-   * pane (`shares/pane-item.ts`); unset, the link names the pane alone. Only for
-   * a pane of public data, and only the app's own panes: a plugin loaded from
-   * outside the app names nothing, whatever it sets here.
-   */
+  /** What a public link to the pane may name as the item it was on, beside the pane (`shares/pane-item.ts`). */
   shareItem?: PaneShareItemDef;
   /**
-   * The person's own data the pane shows, so copying a public link to it,
-   * posting its picture in a bug report and attaching it to an Ask Gloom
-   * question ask first. A function decides
-   * per instance from what it shows now (a chat pane on a public channel, a
-   * quote of a ticker not held), and a function that returns null opts that
-   * instance out. Leave it off for market data. A pane that says nothing is
-   * still asked about when its plugin connects a broker (`holdings`) or the
-   * pane keeps fields private when shared (`portableShare.private`,
-   * `personal`), for plugins written before this field existed; declare it
-   * to say exactly what the pane shows.
+   * The person's own data the pane shows, so copying a public link to it, posting its picture in a bug
+   * report and attaching it to an Ask Gloom question ask first.
    */
   personalData?: PanePersonalData | ((context: PanePersonalDataContext) => PanePersonalData | null);
-  /**
-   * Compact controls surfaced next to the pane title. A key references a
-   * toggle field in settings, or a two-option select field when `onValue` is set.
-   */
+  /** Compact controls surfaced next to the pane title. */
   quickSettings?: readonly PaneQuickSettingDef[];
 }
 
@@ -225,28 +170,17 @@ export interface PaneShareItemDef {
   open?: true;
   /** The one ticker the pane shows, when it follows one (`tickerFollower`). */
   ticker?: true;
-  /**
-   * The option the pane's function was opened with (`NI CRYPTO`), when the
-   * function lists it (`argOptions`). Free text is never named.
-   */
+  /** The option the pane's function was opened with (`NI CRYPTO`), when the function lists it (`argOptions`). */
   argument?: true;
 }
 
 /**
- * Kinds of personal data a pane can show: `holdings` (positions, balances,
- * orders, profit and loss), `account` (account numbers, email, plan),
- * `messages` (private conversations) and `personal` (the person's own data
- * of a kind the pane does not name).
+ * Kinds of personal data a pane can show: `holdings` (positions, balances, orders, profit and loss),
+ * `account` (account numbers, email, plan), `messages` (private conversations) and `personal` (the person's own data of a kind the pane does not name).
  */
 export type PanePersonalData = "holdings" | "account" | "messages" | "personal";
 
-/**
- * The glyph a quick setting draws in the pane header, each with one meaning:
- * `zap` (⚡) live data, and nothing else; `bell` (⍾) the pane notifies you
- * of something new; `marker` (⌖) a reading marked over the data, such as the
- * current IV on a volatility history; `sqrt` (√) sizes or scales by the
- * square root. A toggle none of them names stays in the pane's settings.
- */
+/** The glyph a quick setting draws in the pane header, each with one meaning: `zap` (⚡) live data, and nothing else. */
 export type PaneQuickSettingIcon = "zap" | "bell" | "marker" | "sqrt";
 
 export interface PaneQuickSettingDef {
@@ -254,16 +188,9 @@ export interface PaneQuickSettingDef {
   key: string;
   icon: PaneQuickSettingIcon;
   label?: string;
-  /**
-   * For a two-option select field: the option the control turns on. Turning
-   * it off picks the field's other option.
-   */
+  /** For a two-option select field: the option the control turns on. */
   onValue?: string;
-  /**
-   * Shows the control only where it changes something, for a setting that
-   * applies to some of what the pane can show. The field stays in the
-   * settings dialog either way.
-   */
+  /** Shows the control only where it changes something, for a setting that applies to some of what the pane can show. */
   visible?: (context: PaneSettingsContext) => boolean;
 }
 

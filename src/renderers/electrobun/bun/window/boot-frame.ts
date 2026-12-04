@@ -31,11 +31,7 @@ interface BootFrameSender {
   session: boolean;
 }
 
-/**
- * Keeps the frame a view sent, if it may: from the main window, while a
- * session is up, and of the right shape and size. A closing window's last
- * frame, sent after a reset, is dropped. Returns whether it was written.
- */
+/** Keeps the frame a view sent, if it may: from the main window, while a session is up, and of the right shape and size. */
 export function saveDesktopBootFrame(path: string, frame: unknown, sender: BootFrameSender): boolean {
   if (!sender.mainWindow || !sender.session || !isBootFrame(frame)) return false;
   mkdirSync(dirname(path), { recursive: true });

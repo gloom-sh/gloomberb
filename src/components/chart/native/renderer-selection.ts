@@ -55,10 +55,7 @@ function shouldQueryKittySupport(
   return !renderer.isDestroyed && preference !== "braille" && snapshot.kittySupport === null;
 }
 
-/**
- * One capabilities/resolution/resize trio per CliRenderer. Chart surfaces used to
- * each attach their own listeners, so multi-chart panes blew past MaxListeners(10).
- */
+/** One capabilities/resolution/resize trio per CliRenderer. */
 interface RendererReadinessHub {
   snapshot: NativeChartRendererSnapshot;
   consumers: Set<() => void>;

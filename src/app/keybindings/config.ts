@@ -27,11 +27,7 @@ function sameChords(left: readonly KeyChord[], right: readonly KeyChord[]): bool
   return left.length === right.length && left.every((chord, index) => keyChordsEqual(chord, right[index]!));
 }
 
-/**
- * Binds an action to `chords`. An empty list unbinds it; a list equal to the
- * defaults clears the override instead of recording a redundant one. Plugin
- * shortcuts pass their own defaults, since the table does not know them.
- */
+/** Binds an action to `chords`. */
 export function applyActionBinding(
   config: KeybindingsConfig | undefined,
   actionId: string,

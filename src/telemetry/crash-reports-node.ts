@@ -14,12 +14,7 @@ import {
   type SpooledCrashReport,
 } from "./crash-reports";
 
-/**
- * The crash reporter for a Bun process: the terminal app and the desktop
- * app's main process. Reads the off switch from the config and the
- * environment, keeps the install id in a file next to config.json, and
- * spools a batch to disk when the process is about to die.
- */
+/** The crash reporter for a Bun process: the terminal app and the desktop app's main process. */
 
 const INSTALL_ID_FILE = "install-id";
 const SPOOL_FILE = "crash-reports.json";
@@ -42,9 +37,8 @@ export function describeNodeOs(): string {
 }
 
 /**
- * The random id that identifies this install in crash reports and usage
- * counts, created on first use and kept in `<dataDir>/install-id`. It is used
- * for nothing else.
+ * The random id that identifies this install in crash reports and usage counts, created on first use
+ * and kept in `<dataDir>/install-id`.
  */
 export function readOrCreateInstallId(dataDir: string): string | null {
   const cached = installIds.get(dataDir);

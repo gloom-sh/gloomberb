@@ -71,11 +71,7 @@ function canWakeBroker(candidate: BrokerCandidate): boolean {
 }
 
 export class ProviderRouterStreamingRoutes {
-  /**
-   * Broker sessions that sent a delayed quote for an instrument the cloud
-   * streams in real time, since they last connected. Kept only while some
-   * subscription watches the profile, so the next one tries the broker again.
-   */
+  /** Broker sessions that sent a delayed quote for an instrument the cloud streams in real time, since they last connected. */
   private readonly delayedBrokerSessions = new Set<string>();
   private readonly delayedSessionListeners = new Set<() => void>();
   private readonly brokerWatches = new Map<string, BrokerWatch>();
@@ -83,13 +79,7 @@ export class ProviderRouterStreamingRoutes {
 
   constructor(private readonly deps: ProviderRouterStreamingDeps) {}
 
-  /**
-   * Routes each target to the cloud stream or to the broker that holds it.
-   * The choice depends on the instrument, the broker's live status and the
-   * account's entitlement, never on which pane asked or how visible it is.
-   * The subscription moves targets between sources on its own when a broker
-   * connects, disconnects or turns out to be delayed.
-   */
+  /** Routes each target to the cloud stream or to the broker that holds it. */
   subscribeQuotes(targets: QuoteSubscriptionTarget[], onQuote: QuoteListener): () => void {
     const streamingProvider = this.deps.providersInPriorityOrder().find((provider) => typeof provider.subscribeQuotes === "function") ?? null;
     const routable = targets.map((target) => this.describeTarget(target, !streamingProvider));

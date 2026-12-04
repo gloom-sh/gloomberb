@@ -1,16 +1,8 @@
 import { useCallback, useEffect, useState } from "react";
 
 /**
- * What the last action on one row of a list came to, kept for that row
- * (docs/pane-conventions.md, "Row messages"): the row's status cell shows
- * its short state, its detail the full reason. The footer and toasts stay
- * out of it.
- *
- * A note stands until the caller replaces or clears it (the next action on
- * the row), or, given `signature`, until the row's own status moves past what
- * it was when the note first showed: a later state is newer news than the
- * note. A note on a row that is not listed waits for it; whether a note
- * belongs in a toast instead (its row has left the list) is the caller's call.
+ * What the last action on one row of a list came to, kept for that row (docs/pane-conventions.md, "Row
+ * messages"): the row's status cell shows its short state, its detail the full reason.
  */
 export interface RowNotes<Row, Note> {
   /** The row's note while it stands, else null. */
@@ -31,11 +23,7 @@ const NO_NOTES: ReadonlyMap<string, never> = new Map<string, never>();
 
 export function useRowNotes<Row, Note>(rows: readonly Row[], options: {
   key: (row: Row) => string;
-  /**
-   * The parts of a row a real change moves (its state, its message), never a
-   * timestamp a poll restamps on every read. Without it a note stands until
-   * it is replaced or cleared.
-   */
+  /** The parts of a row a real change moves (its state, its message), never a timestamp a poll restamps on every read. */
   signature?: (row: Row) => string;
 }): RowNotes<Row, Note> {
   const { key, signature } = options;

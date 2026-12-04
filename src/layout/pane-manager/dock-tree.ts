@@ -23,10 +23,7 @@ export interface DockLeafRef {
   stackPath?: Array<0 | 1>;
 }
 
-/**
- * A spot of the dock on screen: one pane, or a stack of tabs showing
- * `instanceId` (its `path` is then the stack's).
- */
+/** A spot of the dock on screen: one pane, or a stack of tabs showing `instanceId` (its `path` is then the stack's). */
 export interface DockLeafLayout extends DockLeafRef {
   rect: LayoutBounds;
   /** A stack: its tabs in order. */
@@ -49,11 +46,7 @@ export interface DockGeometryOptions {
   precise?: boolean;
   dividerSize?: number | { horizontal: number; vertical: number };
   reserveDividerGutters?: boolean;
-  /**
-   * Precise only: the space left between two panes, in cells per axis (the
-   * desktop's 4px). Each pane gives up half of it on the side it shares with
-   * the other; the split and its divider stay where the ratio puts them.
-   */
+  /** Precise only: the space left between two panes, in cells per axis (the desktop's 4px). */
   gap?: number | { horizontal: number; vertical: number };
 }
 
@@ -330,10 +323,8 @@ export function getDockDividerLayouts(layout: LayoutConfig, bounds: LayoutBounds
 }
 
 /**
- * The leaves and dividers under the split at `path`, laid out in `bounds`
- * (the split's own) as they will be once its ratio is `ratio`: what a divider
- * drag moves, as `resizeSplitAtPath` will lay it out, without the rest of the
- * tree. Null when no split is at `path`.
+ * The leaves and dividers under the split at `path`, laid out in `bounds` (the split's own) as they
+ * will be once its ratio is `ratio`: what a divider drag moves, as `resizeSplitAtPath` will lay it out, without the rest of the tree.
  */
 export function getDockSplitGeometry(
   layout: LayoutConfig,

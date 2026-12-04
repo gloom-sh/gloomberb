@@ -15,11 +15,7 @@ import { readResearchRule, type IvLevelMetric, type ResearchAlertConfig } from "
 const IV_LEVEL_TENOR = { label: "1M", years: 30 / 365 };
 /** OVDV's delta axis at that tenor: the 25-delta put, ATM (the delta-neutral strike) and the 25-delta call. */
 const IV_LEVEL_DELTAS = [-0.25, 0, 0.25] as const;
-/**
- * A tenor with listed expiries on one side only is carried flat from the
- * nearest (OVDV marks it E); an IV level takes that only from an expiry this
- * close to 30 days.
- */
+/** A tenor with listed expiries on one side only is carried flat from the nearest (OVDV marks it E). */
 const MAX_EXTRAPOLATION_DAYS = 10;
 /** Option quotes move through the session; readings are taken this often while the app runs. */
 const CHECK_INTERVAL_MS = 15 * 60_000;
@@ -28,9 +24,8 @@ const FIRST_CHECK_DELAY_MS = 8_000;
 const LOAD_TIMEOUT_MS = 60_000;
 
 /**
- * The device's last reading of each IV level rule, by rule id, in plugin
- * resume state: never synced, so a reading every 15 minutes writes nothing
- * another device pulls, and a pull never takes one away.
+ * The device's last reading of each IV level rule, by rule id, in plugin resume state: never synced,
+ * so a reading every 15 minutes writes nothing another device pulls, and a pull never takes one away.
  */
 export const IV_LEVEL_CHECKS_KEY = "ivLevelChecks";
 
@@ -69,10 +64,8 @@ export function readIvLevelChecks(value: unknown): Record<string, IvLevelCheck> 
 }
 
 /**
- * An IV level rule's symbol's 30-day ATM IV and 25-delta risk reversal, in
- * decimals: the 1M row of OVDV's Table on the delta axis with fixed tenors
- * (ATM, 25dP and 25dC), solved at 30 days on the same fits. Null with `error`
- * when the chain gives none.
+ * An IV level rule's symbol's 30-day ATM IV and 25-delta risk reversal, in decimals: the 1M row of
+ * OVDV's Table on the delta axis with fixed tenors (ATM, 25dP and 25dC), solved at 30 days on the same fits.
  */
 interface IvLevelReading {
   atm: number | null;

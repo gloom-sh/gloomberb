@@ -35,12 +35,7 @@ interface PluginInstallOffer {
 }
 
 
-/**
- * Matches the code alone or as the first word, with a ticker or query after
- * it, case-insensitively. A code the app already answers to (a built-in, or a
- * plugin that is installed) always wins, and an installed plugin is never
- * offered again, even when it is switched off or failed to load.
- */
+/** Matches the code alone or as the first word, with a ticker or query after it, case-insensitively. */
 function matchPluginInstallOffer({
   query,
   registry,
@@ -84,12 +79,7 @@ function collectClaimedShortcutCodes(
   return codes;
 }
 
-/**
- * The registry as last read; empty until the first answer, and on failure.
- * Read from the first typed character, and only once a renderer has declared
- * itself: a command bar rendered by a test stays off the network, and cannot
- * pick up rows from whatever the live registry holds that day.
- */
+/** The registry as last read; empty until the first answer, and on failure. */
 function useRegistryPlugins(active: boolean): readonly RegistryPlugin[] {
   const [plugins, setPlugins] = useState<readonly RegistryPlugin[] | null>(null);
   const load = active && plugins === null && getCurrentPluginTarget() !== "cli";
@@ -135,11 +125,7 @@ interface PluginInstallItemContext {
   openUrl: (url: string) => void;
 }
 
-/**
- * One row: the function's name and description, then what Enter does. Where
- * the plugin cannot be installed, Enter opens its page instead of an install
- * that would fail.
- */
+/** One row: the function's name and description, then what Enter does. */
 function buildPluginInstallItem(
   offer: PluginInstallOffer,
   query: string,

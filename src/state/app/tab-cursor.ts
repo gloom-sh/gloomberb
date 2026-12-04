@@ -5,11 +5,8 @@ import { createListenerSet } from "../../utils/listeners";
 import { AppContext, useOptionalAppSelector, useOptionalPaneInstanceId, type AppContextStoreValue } from "./context";
 
 /**
- * The time the pointer or keyboard cursor is at on one chart of a layout tab,
- * which the tab's other charts show at the same moment: the last instant the
- * cursor covers, so a chart reads its data as of then. It is held per tab, in
- * memory only: a cursor moves on every pointer event, and the app store would
- * re-run every pane's selectors on each one.
+ * The time the pointer or keyboard cursor is at on one chart of a layout tab, which the tab's other
+ * charts show at the same moment: the last instant the cursor covers, so a chart reads its data as of then.
  */
 interface TabCursor {
   time: number;
@@ -20,10 +17,8 @@ interface TabCursor {
 }
 
 /**
- * The moment a tab's crosshair is pinned at, as a list that follows it reads
- * it: `serial` is new each time the pin is set or moved, so a list mounted
- * again under the same pin (a tab switch) can tell it already followed it,
- * and one pinned again at the same time follows again.
+ * The moment a tab's crosshair is pinned at, as a list that follows it reads it: `serial` is new each
+ * time the pin is set or moved, so a list mounted again under the same pin (a tab switch) can tell it already followed it, and one pinned again at the same time follows again.
  */
 export interface PinnedMoment {
   at: number;
@@ -49,9 +44,7 @@ function isMoment(time: number): boolean {
 function setTabCursorTime(tabKey: string, sourceId: string | null, time: number | null): void {
   const current = cursors.get(tabKey);
   if (time === null) {
-    // Only the chart the cursor is on can take it away: a chart clearing a
-    // cursor it no longer holds must not clear another chart's. A null source
-    // clears whichever chart holds it.
+    // Only the chart the cursor is on can take it away: a chart clearing a cursor it no longer holds must not clear another chart's.
     if (!current || (sourceId !== null && current.sourceId !== sourceId)) return;
     cursors.delete(tabKey);
   } else {

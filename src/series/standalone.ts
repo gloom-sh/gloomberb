@@ -13,10 +13,8 @@ export type SeriesPlugins = readonly GloomPlugin[] | (() => readonly GloomPlugin
 export const pluginsOf = (plugins: SeriesPlugins): readonly GloomPlugin[] => typeof plugins === "function" ? plugins() : plugins;
 
 /**
- * Charts the catalog's loaded series where no plugin runtime runs, such as a
- * `gloom fn G` report: the series plugins declare, and the files in the
- * data directory's series folder. Series a plugin registers from its setup
- * need the app.
+ * Charts the catalog's loaded series where no plugin runtime runs, such as a `gloom fn G` report: the
+ * series plugins declare, and the files in the data directory's series folder.
  */
 export function standaloneSeriesInvoker(
   plugins: SeriesPlugins,
@@ -56,10 +54,8 @@ export function standaloneSeriesInvoker(
 }
 
 /**
- * The plugins' catalog series by what `fn G` charts each as (`FRED:DFII10`),
- * where no plugin runtime runs: a series with an input (a ticker's field) is
- * no one expression. The first plugin to declare an expression keeps it, as
- * the registry's `findByExpression` does.
+ * The plugins' catalog series by what `fn G` charts each as (`FRED:DFII10`), where no plugin runtime
+ * runs: a series with an input (a ticker's field) is no one expression.
  */
 export function standaloneSeriesCatalog(
   plugins: SeriesPlugins,

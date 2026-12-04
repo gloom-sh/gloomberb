@@ -56,14 +56,7 @@ function fit(group: Group, width: number, limit: number): Placed | null {
   return null;
 }
 
-/**
- * The events' captions in one row, newest first so the latest keeps the most
- * room. Each is the longest of its captions that fits beside its guide; when
- * two collide, the older one takes a shorter caption, then the newer one
- * does, then the two share one caption (`merge`), and without one, or with
- * no room even for that, the older is left out. A caption is never moved away
- * from its guide to find room.
- */
+/** The events' captions in one row, newest first so the latest keeps the most room. */
 export function layoutEventCaptions(
   anchors: readonly EventCaptionAnchor[],
   width: number,

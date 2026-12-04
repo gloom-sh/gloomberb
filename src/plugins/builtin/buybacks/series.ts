@@ -9,12 +9,7 @@ const WHERE = [
     description: "Shares a Hong Kong listing bought back each session other than on the Exchange (another exchange it is listed on, or off market), 0 on a session without one, as DES › Ownership › Buybacks charts them. Needs Pro." },
 ] as const;
 
-/**
- * The shares a Hong Kong listing bought back each session, the two column
- * series of DES › Ownership › Buybacks. The close they are drawn under is
- * the ticker's own price. Pro readings: the free preview holds only the
- * newest sessions, so it fails with the pane's words.
- */
+/** The shares a Hong Kong listing bought back each session, the two column series of DES › Ownership › Buybacks. */
 export const BUYBACK_SERIES: readonly SeriesDefinition[] = WHERE.map(({ id, where, name, tags, description }): SeriesDefinition => ({
   id: `buybacks:${id}`,
   name,

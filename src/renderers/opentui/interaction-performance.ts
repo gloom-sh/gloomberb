@@ -102,11 +102,7 @@ function statsForFrame(renderer: CliRenderer): CliRendererStats {
   }
 }
 
-/**
- * Opt-in key-to-frame telemetry for repeatable tmux benchmarks. The recorder
- * ignores printable keys, buffers in memory, and writes once during renderer
- * shutdown so measurement does not add filesystem work to the hot path.
- */
+/** Opt-in key-to-frame telemetry for repeatable tmux benchmarks. */
 export function installInteractionPerformanceRecorder(
   renderer: CliRenderer,
   outputPath = process.env.GLOOMBERB_INTERACTION_PERF,

@@ -20,10 +20,7 @@ import {
 
 export const DEFAULT_COLLECTION_ID: SectorCollectionId = "sectors";
 
-/**
- * The pre-market or after-hours print beside a row's regular close, measured
- * from that close (getExtendedSessionDisplay); all null without one.
- */
+/** The pre-market or after-hours print beside a row's regular close, measured from that close (getExtendedSessionDisplay). */
 export interface SectorExtendedFields {
   extendedSession?: ExtendedSession | null;
   extendedPrice?: number | null;
@@ -168,11 +165,7 @@ export function normalizeRowsForCollection(
   });
 }
 
-/**
- * Apply an update to one collection's rows. An updater that returns the rows
- * it was given leaves `rowsByCollection` itself, so the pane state is not
- * rewritten for a reload that changed nothing.
- */
+/** Apply an update to one collection's rows. */
 export function updateRowsForCollection(
   rowsByCollection: SectorRowsByCollection,
   collectionId: SectorCollectionId,
@@ -214,13 +207,7 @@ function sameSectorRow(left: SectorRow, right: SectorRow): boolean {
   return true;
 }
 
-/**
- * The rows after a reload. A full reload replaces every row and clears the
- * loading markers it set. A background reload leaves those markers alone,
- * keeps a fund it could not load on its last row while that row belongs to
- * the session the reload landed on, and returns `rows` itself when nothing
- * changed, so an idle board is neither rewritten nor re-rendered.
- */
+/** The rows after a reload. */
 export function applySectorReload(
   rows: SectorRow[],
   loaded: ReadonlyMap<string, Partial<SectorRow> | null>,

@@ -6,20 +6,8 @@ import { MISSING_VALUE, formatCompact } from "../../../utils/format";
 import { amountUnit, exportPercent, UNKNOWN_CURRENCY, type ScenarioPosition } from "./model";
 
 /**
- * Hedge budget sizing (docs/research-data.md#options-scenario-analysis): how
- * many of the position as entered a budget of NAV buys, what that spends, and
- * how much of the underlying it protects.
- *
- * The position is scaled as a whole, in sets of its smallest whole ratio (a
- * put, a 1x1 spread, a 2x1 ratio), so the hedge keeps its shape. A set costs
- * its net debit: each leg's price times its signed contracts and multiplier.
- * The price is the entry price as entered, except for a leg a strategy seed
- * entered at its contract's midpoint (`priceSource: "mid"`, its id the
- * contract's symbol in the loaded chain), which buys at the ask and sells at
- * the bid, so a seeded hedge never spends past its budget.
- * The protecting legs are the long puts, or the long calls when the position
- * holds no long put; notional protected is their contracts times multiplier
- * times spot.
+ * Hedge budget sizing (docs/research-data.md#options-scenario-analysis): how many of the position as
+ * entered a budget of NAV buys, what that spends, and how much of the underlying it protects.
  */
 export interface HedgeBudgetInputs {
   /** Portfolio NAV, in the position's currency. */

@@ -14,10 +14,8 @@ export const futuresContractCache = createPluginCache<FuturesContractTermsPayloa
 });
 
 /**
- * A futures symbol's contract terms and latest confirmed settlement, beside
- * the quote rather than in its way: the quote renders without them, a symbol
- * the server has no terms for (or a failed request) leaves them out, and a
- * cached copy shows at once while it is checked again.
+ * A futures symbol's contract terms and latest confirmed settlement, beside the quote rather than in
+ * its way: the quote renders without them, a symbol the server has no terms for (or a failed request) leaves them out, and a cached copy shows at once while it is checked again.
  */
 export function useFuturesContractTerms(symbol: string | null): FuturesContractTermsPayload | null {
   const loader = useCallback(async (force: boolean) => (await loadCloudResource(futuresContractCache, symbol!,

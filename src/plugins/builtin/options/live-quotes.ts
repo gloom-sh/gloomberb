@@ -8,9 +8,8 @@ import { isFiniteNumber } from "../../../utils/guards";
 export const OPTIONS_QUOTE_EXCHANGE = "OPTIONS";
 const OPTIONS_CHAIN_REFRESH_INTERVAL_MS = 10 * 60_000;
 /**
- * Real-time chains are cached for about ten seconds upstream, so a visible
- * chain in the regular session refetches its whole snapshot at this cadence.
- * Visible strikes stream on top of it.
+ * Real-time chains are cached for about ten seconds upstream, so a visible chain in the regular
+ * session refetches its whole snapshot at this cadence.
  */
 const OPTIONS_LIVE_CHAIN_REFRESH_INTERVAL_MS = 15_000;
 
@@ -76,11 +75,7 @@ function normalizeVisibleRange(
   return { start, end };
 }
 
-/**
- * The broker profile a chain came from. Its contracts' quotes are asked of the
- * same profile, so a broker that streams options (and no cloud stream) keeps
- * the chain it served current, rather than leaving it to a slower source.
- */
+/** The broker profile a chain came from. */
 export interface OptionQuoteBroker {
   brokerId?: string;
   brokerInstanceId?: string;

@@ -8,17 +8,7 @@ import { debugLog } from "../../../utils/debug-log";
 
 const log = debugLog.createLogger("desktop-plugins");
 
-/**
- * Evaluates the plugin bundles the Bun process compiled for this view.
- *
- * The host's shared modules have to be published before any bundle is imported:
- * a compiled plugin's `react` and `gloomberb/*` imports read from that registry
- * rather than carrying their own copies (see `plugins/bundle.ts`).
- *
- * Bundles are imported from blob URLs. The desktop view has no origin to fetch
- * from and no filesystem, and writing them to a served directory would mean
- * managing a cache the renderer cannot clean up reliably.
- */
+/** Evaluates the plugin bundles the Bun process compiled for this view. */
 export async function loadDesktopExternalPlugin(bundle: DesktopExternalPluginBundle): Promise<LoadedExternalPlugin> {
   await installPluginHostModules();
 

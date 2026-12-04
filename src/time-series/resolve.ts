@@ -182,10 +182,7 @@ function chartIsPriceOnly(spec: ChartSpec, calculationSeriesIds: ReadonlySet<str
   });
 }
 
-/**
- * A US stock or fund listing, including one a broker contract routes through
- * SMART in dollars. Options and futures have no pre-market session.
- */
+/** A US stock or fund listing, including one a broker contract routes through SMART in dollars. */
 function tradesUsExtendedHours(exchange: string | undefined, contract: BrokerContractRef | null | undefined): boolean {
   if (contract?.secType && !["STK", "ETF"].includes(contract.secType.toUpperCase())) return false;
   const venue = exchange || contract?.primaryExchange || contract?.exchange;
@@ -197,9 +194,8 @@ function tradesUsExtendedHours(exchange: string | undefined, contract: BrokerCon
 const SHORT_HISTORY_MAX_BARS = 20;
 
 /**
- * Auto on a preset range of market series alone, at no authored period and
- * untouched by pan or zoom: the chart that can fall back to the range a young
- * listing has traded.
+ * Auto on a preset range of market series alone, at no authored period and untouched by pan or zoom:
+ * the chart that can fall back to the range a young listing has traded.
  */
 function canFitShortHistory(spec: ChartSpec, options: ChartResolveOptions): boolean {
   const visible = spec.series.filter((entry) => entry.visible !== false);
@@ -270,16 +266,10 @@ async function resolveChartSpecWindow(
   let noPriceHistory = false;
   let result = await resolveChartSpecPass(spec, capturing(captured), cache, options, () => { noPriceHistory = true; });
   const servesIntraday = !!result.resolutionSupport?.some((entry) => isIntradayResolution(entry.resolution));
-  // A listing younger than the range has a few bars at its size: a bar or two
-  // at weekly or monthly size, a handful of hourly ones. When its sources
-  // serve finer bars, Auto charts the shortest range that holds them all, at
-  // that range's interval. Coarse bars are dated at their period's start, so
-  // the finer bars can place the first trade in a shorter range still.
+  // A listing younger than the range has a few bars at its size: a bar or two at weekly or monthly size, a handful of hourly ones.
   let shown = result.resolution && servesIntraday ? visibleMarketBars(result) : { count: 0, first: Number.POSITIVE_INFINITY };
   let range = shown.count > 0 && shown.count < SHORT_HISTORY_MAX_BARS ? coveringRange(shown.first, now) : null;
-  // A listing in its first session has no daily bar yet, so no bar at all at
-  // the range's size: its sources said they hold none. The month's intraday
-  // bars place its first trade.
+  // A listing in its first session has no daily bar yet, so no bar at all at the range's size: its sources said they hold none.
   if (!range && noPriceHistory && servesIntraday && visibleMarketBars(result).count === 0) range = "1M";
   while (range && TIME_RANGES.indexOf(range) < TIME_RANGES.indexOf(shownSpec.viewport.range)) {
     const liveTails = cache.liveTails;
@@ -303,10 +293,8 @@ async function resolveChartSpecWindow(
 }
 
 /**
- * The splits a comparison's listings took inside their windows, read from
- * each listing's corporate actions (once per chart, as total returns read
- * them), and any price basis breaks in the listing's native bars. Unavailable
- * split history cannot clear a suspicious high/low range.
+ * The splits a comparison's listings took inside their windows, read from each listing's corporate
+ * actions (once per chart, as total returns read them), and any price basis breaks in the listing's native bars.
  */
 async function assessComparedSplits(
   spec: ChartSpec,
@@ -378,9 +366,7 @@ async function resolveChartSpecPass(
 
   const loadFinancials = (source: Extract<ChartSeriesSpec["source"], { kind: "security" }>) => {
     const fieldId = getTimeSeriesField(source.fieldId)?.id ?? source.fieldId;
-    // Calendar-window research needs the same full source bundle as a period
-    // count. The extended bundle also carries the estimate history behind the
-    // forward multiples; daily PEG also needs consecutive trailing years.
+    // Calendar-window research needs the same full source bundle as a period count.
     const statementHistory = /^(fundamental|valuation)\./.test(fieldId)
       && (fieldId !== "valuation.pegRatio" || source.period === "daily")
       ? "extended" as const : undefined;
@@ -1295,10 +1281,7 @@ async function resolveChartSpecPass(
     .filter((entry) => visibleSeriesIds.has(entry.id))
     .map((entry) => eligibleComparisonSeries(entry, priceComparison))
     .map((entry) => prepareBaseSeriesForStudies(entry, priceComparisonBoundsForSeries(entry, priceComparison) ?? comparisonBounds, false, priceComparison ? undefined : requestVisibleBounds));
-  // Studies run over the same loaded history their base series carries. Clipping
-  // them to the requested window instead left a study with no observations
-  // wherever the accumulated buffer had already been panned past, so a study's
-  // panel emptied out mid-pan and only refilled once the next fetch landed.
+  // Studies run over the same loaded history their base series carries.
   const calculationSeries = rawSeries;
   let resolved = baseSeries;
 

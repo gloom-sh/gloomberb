@@ -33,9 +33,8 @@ export type { QuoteFlashDirection };
 const BOOK_CURRENCY_COLUMN_IDS: ReadonlySet<string> = new Set(["market_cap", "cost_basis", "mkt_value", "trade_value", "day_pnl", "pnl"]);
 
 /**
- * A column whose amounts read in the book's currency, under a header that
- * names it as the CLI's do (`MKT VAL (CAD)`, `P&L (CAD)`, `MCAP (TRY)`),
- * whatever currency the rows' prices are in, wide enough for it.
+ * A column whose amounts read in the book's currency, under a header that names it as the CLI's do
+ * (`MKT VAL (CAD)`, `P&L (CAD)`, `MCAP (TRY)`), whatever currency the rows' prices are in, wide enough for it.
  */
 function bookCurrencyColumn(column: ColumnConfig, currency: string): ColumnConfig {
   const label = `${column.label} (${currency})`;
@@ -60,30 +59,23 @@ const SESSION_MARK_WIDTH = 3;
 /** The widest a futures quantity grows the QTY column: `-12,000 × 5,000 bushels` fits. */
 const MAX_QUANTITY_COLUMN_WIDTH = 24;
 
-/**
- * Columns that describe the company. A dash in every row means none of them
- * has one (a book of futures, funds or currencies), so the column goes.
- */
+/** Columns that describe the company. */
 const COMPANY_COLUMN_IDS: ReadonlySet<string> = new Set([
   "market_cap", "pe", "forward_pe", "dividend_yield", "target", "target_pct", "rating", "ex_div", "next_earn", "sector", "industry",
 ]);
 /**
- * What a narrow book gives up, in order, so its value and P&L stay on screen:
- * the valuation columns, then the cost (quantity times average cost), the
- * month's sparkline, and last each quote's time, which the footer's clock
- * still gives.
+ * What a narrow book gives up, in order, so its value and P&L stay on screen: the valuation columns,
+ * then the cost (quantity times average cost), the month's sparkline, and last each quote's time, which the footer's clock still gives.
  */
 const NARROW_BOOK_DROP_ORDER = ["forward_pe", "pe", "dividend_yield", "market_cap", "cost_basis", PRICE_SPARKLINE_COLUMN_ID, "as_of"];
 /**
- * What a narrow book over a period gives up next, so the period's P&L and
- * CONTRIB stay on screen: today's columns (the day's P&L, its change, the
- * latest price) and the cost a period's P&L does not read.
+ * What a narrow book over a period gives up next, so the period's P&L and CONTRIB stay on screen:
+ * today's columns (the day's P&L, its change, the latest price) and the cost a period's P&L does not read.
  */
 const NARROW_PERIOD_DROP_ORDER = [...NARROW_BOOK_DROP_ORDER, "day_pnl", "change_pct", "avg_cost", "price"];
 /**
- * What the desktop's table gives up after those, where a book is still wider
- * than its pane (`DataTableProps.columnDropOrder`), so its value and P&L stay
- * beside the ticker: the average cost, then the day's change and P&L.
+ * What the desktop's table gives up after those, where a book is still wider than its pane
+ * (`DataTableProps.columnDropOrder`), so its value and P&L stay beside the ticker: the average cost, then the day's change and P&L.
  */
 const NARROW_BOOK_COLUMN_DROP_ORDER = ["avg_cost", "change_pct", "day_pnl"] as const;
 /** Columns of a held position: a list that shows one is a book, whose value outranks its valuation. */
@@ -95,10 +87,8 @@ const isEmptyCell = (text: string) => /^[\s—–-]*$/.test(text);
 const NO_COMPANY_DATA_TYPES: ReadonlySet<string> = new Set(["FUTURE", "FUTURES", "FUT", "CURRENCY", "CRYPTO", "CRYPTOCURRENCY", "INDEX", "OPTION", "BOND", "PERP"]);
 
 /**
- * Whether a row's company columns say all they will: its quote is in, and so
- * are its fundamentals, or its snapshot answered without them (`answered`).
- * A stock, a fund or a listing of no stated type waits for that answer, as
- * its dash may still fill in; a future, a currency or an index does not.
+ * Whether a row's company columns say all they will: its quote is in, and so are its fundamentals, or
+ * its snapshot answered without them (`answered`).
  */
 function companyDataSettled(financials: TickerFinancials | undefined, answered: boolean): boolean {
   const quote = financials?.quote;
@@ -108,13 +98,7 @@ function companyDataSettled(financials: TickerFinancials | undefined, answered: 
   return !!type && NO_COMPANY_DATA_TYPES.has(type);
 }
 
-/**
- * The columns a book can show: a company column no row has a figure for is
- * hidden once every row has settled. A column
- * already hidden (`hidden`) stays hidden while a row added since settles,
- * unless a settled row has a figure for it, so adding a row never brings it
- * back for a moment.
- */
+/** The columns a book can show: a company column no row has a figure for is hidden once every row has settled. */
 export function eligiblePortfolioColumns(
   columns: readonly ColumnConfig[],
   rows: readonly { cell: (column: ColumnConfig) => string; settled: boolean }[],

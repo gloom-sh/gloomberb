@@ -1,10 +1,7 @@
 import { readStoredPaneSidebarWidth } from "../../../components/layout/pane/sidebar-metrics";
 import type { PluginPersistence } from "../../../types/plugin";
 
-/**
- * Minimal external store compatible with `useSyncExternalStore`. Subclasses
- * mutate via `update(patch)` and read via `this.snapshot` / `getSnapshot()`.
- */
+/** Minimal external store compatible with `useSyncExternalStore`. */
 export class SnapshotStore<T extends object> {
   protected snapshot: T;
   private readonly listeners = new Set<(snapshot: T) => void>();

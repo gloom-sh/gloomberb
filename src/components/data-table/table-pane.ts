@@ -23,11 +23,7 @@ export function handleRefreshKey(event: DataTableKeyEvent, reload: () => void, o
   return true;
 }
 
-/**
- * Plain `r` reloads the focused pane in every state, including a failed load
- * that mounts no table. It has no footer hint (see status-footer.ts), and a
- * key something inside the pane already used is left alone.
- */
+/** Plain `r` reloads the focused pane in every state, including a failed load that mounts no table. */
 export function usePaneRefreshKey(
   reload: () => void,
   { focused, enabled = true }: { focused: boolean; enabled?: boolean },

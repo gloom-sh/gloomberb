@@ -4,13 +4,7 @@ import type { DataProvider, MarketDataRequestContext } from "../../../types/data
 import type { AnalystResearchData } from "../../../types/financials";
 import { isUsEquityExchange, typedExchangeCode } from "../../../utils/exchanges";
 
-/**
- * The listing's analyst research. A listing no analyst covers (CENN) is
- * answered with research that holds nothing, which `hasAnalystCoverage`
- * reads, not with a failure: the service answered it has nothing for a
- * symbol it knows. A symbol it does not know, and a source that did not
- * answer, still fail.
- */
+/** The listing's analyst research. */
 export async function loadAnalystResearch(
   provider: DataProvider,
   symbol: string,

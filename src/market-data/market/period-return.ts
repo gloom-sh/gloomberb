@@ -3,12 +3,8 @@ import { zonedDateKey } from "../../utils/zoned-date-time";
 import { isAlwaysOpenExchange, latestRegularSessionClose, sessionCalendarTimeZone } from "./freshness";
 
 /**
- * One convention for every period return (CMP, RETURN, the futures board,
- * sector and short-interest boards, the volatility curve's look-backs): a
- * period runs from the close on or before the same calendar date one period
- * before its end, and says so, `from Mon 21 Sep close`. A month before Wed 21
- * Oct is Mon 21 Sep, so 1M is measured from Mon 21 Sep's close; a month
- * before Tue 20 Oct is Sun 20 Sep, so from Fri 18 Sep's close.
+ * One convention for every period return (CMP, RETURN, the futures board, sector and short-interest
+ * boards, the volatility curve's look-backs): a period runs from the close on or before the same calendar date one period before its end, and says so, `from Mon 21 Sep close`.
  */
 export type ReturnPeriod = "1W" | "1M" | "3M" | "6M" | "1Y" | "3Y" | "5Y" | "YTD";
 
@@ -17,10 +13,8 @@ const PERIODS: ReadonlySet<string> = new Set<ReturnPeriod>(["1W", "1M", "3M", "6
 const DAY_MS = 86_400_000;
 
 /**
- * How far before its base day a base close may be: a weekend with the longest
- * closures markets take (Spring Festival put TWSE's previous session twelve
- * days back in February 2026). A close further back is a gap in the history (a
- * halt, a listing that started later), so the period has no base.
+ * How far before its base day a base close may be: a weekend with the longest closures markets take
+ * (Spring Festival put TWSE's previous session twelve days back in February 2026).
  */
 export const PERIOD_BASE_MAX_GAP_DAYS = 14;
 

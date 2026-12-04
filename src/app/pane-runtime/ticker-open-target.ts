@@ -8,9 +8,8 @@ import { isDialogOpen } from "../../ui/dialog-stack";
 import { SECURITY_DESCRIPTION_SEARCH } from "../../core/state/app/command-bar-launch";
 
 /**
- * A resolved open joins the app's tickers: the store takes the record when it
- * is not the one it holds, and a ticker new to the app is announced once.
- * Every open, from the command bar, a link or a pane, publishes it this way.
+ * A resolved open joins the app's tickers: the store takes the record when it is not the one it holds,
+ * and a ticker new to the app is announced once.
  */
 export function publishTickerOpenTarget(target: TickerOpenTarget, { tickers, dispatch, events }: {
   tickers: ReadonlyMap<string, TickerRecord>;
@@ -25,11 +24,7 @@ export function publishTickerOpenTarget(target: TickerOpenTarget, { tickers, dis
   }
 }
 
-/**
- * An open whose symbol names several listings offers them in ticker search, unless a dialog would
- * sit over the bar. The pick opens the listing, as the open would have, rather than changing the
- * focused pane's ticker.
- */
+/** An open whose symbol names several listings offers them in ticker search, unless a dialog would sit over the bar. */
 export function offerTickerListings(error: unknown, rawSymbol: string, dispatch: Dispatch<AppAction>): void {
   if (!(error instanceof AmbiguousTickerError) || isDialogOpen()) return;
   dispatch({

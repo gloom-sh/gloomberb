@@ -30,10 +30,8 @@ export interface CurveSurfaceProps {
   primarySeriesId?: string;
   selectedPointId?: string | null;
   /**
-   * Whether `selectedPointId` was picked (in the table, by a key or on the chart) rather than being the row a pane
-   * falls back to while nothing is picked (its first maturity). A picked row, the pointer and a key step each put
-   * the crosshair on the chart, with every curve's value there tagged on its axis in its colour; a fallback row is
-   * named in the readout alone, so the axis never shows the leftmost point's values at its right edge.
+   * Whether `selectedPointId` was picked (in the table, by a key or on the chart) rather than being the
+   * row a pane falls back to while nothing is picked (its first maturity).
    */
   selectionPicked?: boolean;
   onSelectedPointChange?: (id: string, point: CurvePoint) => void;
@@ -99,9 +97,7 @@ export function CurveSurface({ series, width, height, focused = false, primarySe
   // legend has no room to name is left off rather than drawn unnamed.
   let named: Set<string> | null = null;
   if (caption) {
-    // One row: the caption, then the series it draws when there is more than
-    // one to tell apart, the primary first. The caption gives way before a
-    // series name does, then the last series go.
+    // One row: the caption, then the series it draws when there is more than one to tell apart, the primary first.
     const ordered = primary ? [primary, ...visible.filter((entry) => entry !== primary)] : visible;
     const pack = (withCaption: boolean) => {
       const row: LegendItem[] = withCaption ? [{ id: "caption", text: caption, color: undefined }] : [];

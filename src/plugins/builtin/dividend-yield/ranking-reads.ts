@@ -19,11 +19,7 @@ const rankingReads = createConcurrencyLimiter(RANKING_CONCURRENCY);
 /** How a ranking reads one ticker. */
 export interface DividendRankingReads {
   loadData(symbol: string): Promise<DividendData>;
-  /**
-   * A fund's bond facts, null for a fund without them, or why the listing has
-   * none (NoBondFigures). A rejection is a check that failed, which the row
-   * keeps as `bondError`; the fund ranks as before either way.
-   */
+  /** A fund's bond facts, null for a fund without them, or why the listing has none (NoBondFigures). */
   loadBond?(symbol: string): Promise<FundBondFacts | NoBondFigures | null>;
 }
 

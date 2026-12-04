@@ -1,15 +1,6 @@
 /**
- * The blocks of text with a figure in them that a pane's body shows, outside
- * its controls, chrome, states and charts, and outside the labels of its
- * tables and labelled values: what a capture of a pane that marks no rows
- * (DIAG's prose, CORR's matrix) is read by.
- *
- * A block is the element a run of text lays out in: the inline pieces of one
- * line (`Page {a} of {b}`, which React writes as several text nodes, or a
- * figure in a span) count once. A label is not data: "52W High" or "10Y" over
- * a "-" is an empty grid, as `filledKeyValueCount` reads it.
- *
- * Self-contained so the screenshot runner can evaluate it in the browser.
+ * The blocks of text with a figure in them that a pane's body shows, outside its controls, chrome,
+ * states and charts, and outside the labels of its tables and labelled values: what a capture of a pane that marks no rows (DIAG's prose, CORR's matrix) is read by.
  */
 export function countContentFigures(root: HTMLElement, isVisible: (element: Element) => boolean): number {
   const view = root.ownerDocument.defaultView!;

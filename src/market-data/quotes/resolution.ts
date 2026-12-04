@@ -84,12 +84,7 @@ function dailyReferenceRank(providerId?: string): number {
   return DAILY_REFERENCE_RANK[providerId ?? ""] ?? 3;
 }
 
-/**
- * A broker's live feed first, then any fresh live feed, then everything else
- * by observation time. A delayed source can carry a later stamp (its fetch
- * time, a different clock) without being the later price, so live data wins
- * while it is current; once stale it competes on time like any other.
- */
+/** A broker's live feed first, then any fresh live feed, then everything else by observation time. */
 function priceRank(quote: QuoteContribution, now: number): number {
   if (quote.dataSource !== "live") return 2;
   if (quote.providerId === "ibkr") return 0;

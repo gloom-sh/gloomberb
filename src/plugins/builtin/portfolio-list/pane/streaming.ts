@@ -52,11 +52,7 @@ export function usePortfolioPaneStreaming({
   const mountedRef = useRef(true);
   const warmupInFlightRef = useRef(new Set<string>());
   const warmupAttemptRef = useRef(new Map<string, number>());
-  // The scheduled warmup batch, keyed by what it will fetch. Quote ticks and
-  // prefetches replace the financials map many times a second; a batch that
-  // still fetches the same rows keeps its timer instead of restarting it, or
-  // it would never fire while the tape is busy. One that keeps changing, as
-  // first quotes arrive row by row, is sent after VISIBLE_FINANCIAL_WARMUP_MAX_WAIT_MS.
+  // The scheduled warmup batch, keyed by what it will fetch.
   const pendingWarmupRef = useRef<{
     key: string;
     timeoutId: ReturnType<typeof setTimeout>;

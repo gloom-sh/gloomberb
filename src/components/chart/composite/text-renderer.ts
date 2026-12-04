@@ -45,10 +45,7 @@ function drawLine(rows: string[][], x0: number, y0: number, x1: number, y1: numb
   }
 }
 
-/**
- * The cell a point falls in. An axis scaled by hand can put it past the top or
- * bottom row, where `keepY` leaves it for the drawing to clip.
- */
+/** The cell a point falls in. */
 function cellPoint(point: CompositeProjectedPoint, width: number, height: number, keepY = false): { x: number; y: number } {
   const y = Math.round(point.yRatio * Math.max(height - 1, 0));
   return {
@@ -317,12 +314,7 @@ export function renderCompositePanelText(
   return renderCompositePanelCells(panel, width, cursorXRatio, cursorYRatio).lines;
 }
 
-/**
- * The panel in a terminal without graphics. Every mark a series draws is
- * tinted with that series' colour, so columns, candles and lines read as they
- * do on the bitmap (a beat green beside a miss red); glyph cues still tell
- * lines apart without colour.
- */
+/** The panel in a terminal without graphics. */
 export function renderCompositePanelCells(
   panel: CompositePanelScene,
   width: number,

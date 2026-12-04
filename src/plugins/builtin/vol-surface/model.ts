@@ -102,9 +102,8 @@ export interface SurfaceFailure {
 }
 
 /**
- * What a surface's spot is (`optionModelSpot`): the official close of the
- * session the chain was quoted in (`close`, that session's New York date),
- * or the latest price (`last`, with the extended session it printed in).
+ * What a surface's spot is (`optionModelSpot`): the official close of the session the chain was quoted
+ * in (`close`, that session's New York date), or the latest price (`last`, with the extended session it printed in).
  */
 interface SurfaceSpotBasis {
   basis: "close" | "last";
@@ -130,9 +129,8 @@ export interface SurfaceSnapshot {
   rateAsOf: string | null;
   fetchedAt: number;
   /**
-   * When the oldest chain shown was saved, when any is a copy kept from an
-   * earlier load because the service could not be reached this time; absent
-   * when every chain is the service's answer.
+   * When the oldest chain shown was saved, when any is a copy kept from an earlier load because the
+   * service could not be reached this time; absent when every chain is the service's answer.
    */
   savedAt?: number;
 }
@@ -507,17 +505,12 @@ export function surfaceCalendarWarnings(expiries: readonly SurfaceExpiry[]): str
   });
 }
 
-/**
- * The shortest gap a term slope spans. Annualised across a day or two
- * (QQQ's 19 and 20 Nov weeklies), a tenth of a point of IV reads as hundreds
- * of points a year.
- */
+/** The shortest gap a term slope spans. */
 export const TERM_SLOPE_MIN_GAP_DAYS = 14;
 
 /**
- * The ATM-forward IV change per year to the first later expiry that has one
- * at least `TERM_SLOPE_MIN_GAP_DAYS` out: spot plays no part in it. The last
- * expiries, with none that far past them, have none.
+ * The ATM-forward IV change per year to the first later expiry that has one at least
+ * `TERM_SLOPE_MIN_GAP_DAYS` out: spot plays no part in it.
  */
 export function withSurfaceTermSlopes(expiries: readonly SurfaceExpiry[]): SurfaceExpiry[] {
   const sorted = [...expiries].sort((a, b) => a.years - b.years);
@@ -568,12 +561,7 @@ export interface SurfaceGrid {
 /** Default 3D window: strikes within this many ATM standard deviations of the forward. */
 const SURFACE_SIGMA_WINDOW = 2.5;
 
-/**
- * Restrict each listed expiry to strikes within `sigmas` ATM standard
- * deviations of its forward. A one-day 90% put is quoted, but its IV describes a
- * strike with no probability mass; drawing it as a wall beside a one-year smile
- * misrepresents the surface. Rows without an ATM IV are left untouched.
- */
+/** Restrict each listed expiry to strikes within `sigmas` ATM standard deviations of its forward. */
 export function windowSurfaceGrid(grid: SurfaceGrid, snapshot: SurfaceSnapshot, sigmas = SURFACE_SIGMA_WINDOW): SurfaceGrid {
   if (!(sigmas > 0)) return grid;
   const rows = grid.rows.map((row) => {
@@ -598,10 +586,8 @@ export function evaluateSurfaceSmile(expiry: SurfaceExpiry, strike: number): num
 }
 
 /**
- * The delta-neutral straddle strike, where d1 = 0 so the call and put deltas
- * mirror: K = F exp(sigma(K)^2 T / 2), solved by fixed point on the smile.
- * On a delta axis ATM must sit between 45P and 45C; spot does not once the
- * forward drifts away from it at long tenors.
+ * The delta-neutral straddle strike, where d1 = 0 so the call and put deltas mirror: K = F
+ * exp(sigma(K)^2 T / 2), solved by fixed point on the smile.
  */
 function deltaNeutralStrike(forward: number, years: number, volatilityAt: (logMoneyness: number) => number | null): number | null {
   let k = 0;
@@ -613,11 +599,7 @@ function deltaNeutralStrike(forward: number, years: number, volatilityAt: (logMo
   return forward * Math.exp(k);
 }
 
-/**
- * The spot and carry a delta is read at. A venue that marks at the forward
- * at its own rate (Deribit, `venue`) quotes forward delta, N(d1), so its
- * 25-delta strikes are the ones its own deltas name; a US chain's is spot delta.
- */
+/** The spot and carry a delta is read at. */
 export function deltaBasis(rateMethod: SurfaceExpiry["rateMethod"], spot: number, forward: number, rate: number, dividendYield: number) {
   return rateMethod === "venue" ? { spot: forward, rate, dividendYield: rate } : { spot, rate, dividendYield };
 }

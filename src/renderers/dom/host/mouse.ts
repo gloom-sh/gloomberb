@@ -69,9 +69,8 @@ export interface PinchGestureEvent extends Event {
 const PINCH_WHEEL_PIXELS_PER_E = 100;
 
 /**
- * One step of a WebKit pinch (`step`, the scale since the last one) as the
- * Ctrl+wheel event Chromium sends for it, so one handler serves both. Null
- * for a step that zooms nothing.
+ * One step of a WebKit pinch (`step`, the scale since the last one) as the Ctrl+wheel event Chromium
+ * sends for it, so one handler serves both.
  */
 export function pinchWheelEvent(event: PinchGestureEvent, step: number): CellMouseEvent | null {
   if (!(step > 0) || !Number.isFinite(step) || step === 1) return null;
@@ -85,9 +84,8 @@ export function pinchWheelEvent(event: PinchGestureEvent, step: number): CellMou
 }
 
 /**
- * `ahead` is where the browser predicts the pointer will be a moment later
- * (`getPredictedEvents`), for drawing what follows it; hit tests and releases
- * keep the real point.
+ * `ahead` is where the browser predicts the pointer will be a moment later (`getPredictedEvents`), for
+ * drawing what follows it.
  */
 export function cellMouseEvent(event: MouseLikeEvent, type?: string, ahead?: { clientX: number; clientY: number } | null) {
   const preciseX = event.clientX / WEB_CELL_WIDTH;

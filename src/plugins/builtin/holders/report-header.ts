@@ -5,10 +5,8 @@ import { canonicalExchange, isUsListingExchange, resolveExchangeTimeZone } from 
 import { isNoSourceAnswer } from "../../../sources/provider-errors";
 
 /**
- * The lines above a holder table in text reports (`holders`, `insider`,
- * `13f`, `fn HDS`): which listing, in which unit, and how much of the list
- * is shown. Holder lists come as the source's own top holders, usually
- * without a total, so the count says that rather than implying a full list.
+ * The lines above a holder table in text reports (`holders`, `insider`, `13f`, `fn HDS`): which
+ * listing, in which unit, and how much of the list is shown.
  */
 export interface HolderReportFacts {
   name?: string | null;
@@ -182,12 +180,7 @@ export function nonUsHolderCaveat(exchange?: string | null, currency?: string | 
   return `SEC 13F filings only, not the ${venue} share register: the line's largest holders may be missing.`;
 }
 
-/**
- * What a listing no holder source has rows for reads, in place of the
- * source's bare NO_DATA. Abroad it says which filings were read, in the
- * caveat's words: a Shanghai or Shenzhen line no 13F filer reports holding
- * is not one with no shareholders.
- */
+/** What a listing no holder source has rows for reads, in place of the source's bare NO_DATA. */
 export function noHoldersText(symbol: string, exchange?: string | null, currency?: string | null): string {
   if (!isNonUsHolderListing(exchange, currency)) return `No holders on record for ${symbol}.`;
   const canonical = canonicalExchange(exchange ?? "");

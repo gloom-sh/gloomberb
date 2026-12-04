@@ -51,12 +51,7 @@ function normalizeReportingPerson(value: unknown): BeneficialOwnerReportingPerso
 
 const STATUSES: readonly BeneficialOwnerStatus[] = ["holder", "below-threshold", "exited"];
 
-/**
- * A report as the table can trust it. Fields the route adds later pass
- * through; a report without a filer, accession or filing date is dropped,
- * and a number that is not one stays null instead of being guessed. History
- * reports carry no previous report or status, and none is made up for them.
- */
+/** A report as the table can trust it. */
 function normalizeBeneficialOwnerFiling(value: unknown): BeneficialOwnerFiling | null {
   const raw = recordOrNull(value);
   if (!raw) return null;

@@ -14,13 +14,7 @@ export interface Holder13FMatch {
 
 const HOLDER_MATCH_LIMIT = 25;
 const HOLDER_MATCH_CONCURRENCY = 4;
-/**
- * How long matching may take in all. Each holder is two 13F reads (a fund
- * search, then its filings), four holders at a time; with the 13F service
- * answering, 25 holders land in a few seconds. A service that does not answer
- * must not hold the pane, or a capture of it, on what is an enhancement: past
- * this the lookups still running stop, and their holders stay unmatched.
- */
+/** How long matching may take in all. */
 const HOLDER_MATCH_BUDGET_MS = 15_000;
 
 function normalizeName(value: string): string {

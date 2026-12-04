@@ -11,11 +11,7 @@ import {
 } from "../leverage";
 import { DECAY_COLORS, derivedPoint, outputSeries } from "./shared";
 
-/**
- * The objective's line and its decay compound session returns: they need daily
- * bars, whatever the chart's range. Bars built from daily ones (2D, 3D) are
- * not: each holds several sessions. `barSize` is the size the chart builds.
- */
+/** The objective's line and its decay compound session returns: they need daily bars, whatever the chart's range. */
 export function dailyBarsIssue(
   spec: ChartStudySpec,
   input: ResolvedSeries,

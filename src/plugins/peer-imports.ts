@@ -6,23 +6,8 @@ import { installedPeerPlugins } from "./host-link";
 import { escapeRegExp } from "../utils/format";
 
 /**
- * A plugin's imports of a sibling plugin it declares as a peer (IBKR Gateway
- * imports `gloom-ibkr/gateway-bridge`), read from the sibling's own folder
- * instead of through the link in the plugin's `node_modules`.
- *
- * That link is a junction on Windows, and a process can be unable to follow
- * a junction at all. On the first launch after an update the gateway failed
- * with its link in place and pointing at Interactive Brokers: the loader wrote
- * it again four times, never saw it resolve, and an import that looked again
- * failed the same way, while Interactive Brokers itself loaded from its folder
- * in the same process. The next launch worked.
- *
- * So the host resolves those imports itself and hands Bun the sibling's file
- * by its absolute path: the file the link leads to, under the module key the
- * sibling's own imports give it, so the plugin still shares the sibling's
- * modules. The terminal and the desktop's Bun process rewrite the plugin's
- * source as Bun loads it; the desktop's compile for the view resolves them in
- * the bundler. The link stays, for editors, `tsc`, and older Gloom versions.
+ * A plugin's imports of a sibling plugin it declares as a peer (IBKR Gateway imports
+ * `gloom-ibkr/gateway-bridge`), read from the sibling's own folder instead of through the link in the plugin's `node_modules`.
  */
 
 type SourceLoader = "ts" | "tsx" | "js" | "jsx";
@@ -49,10 +34,7 @@ export function isInside(root: string, path: string): boolean {
 /** Where a module is named: after `from`, `import` or `import(`, and in `require(`. */
 const IMPORTED_AT = String.raw`(\bfrom\s*|\bimport\s*(?:\(\s*)?|\brequire\s*\(\s*)`;
 
-/**
- * `contents` with `specifier` replaced by `replacement` where it is imported.
- * The same text in a string anywhere else stays.
- */
+/** `contents` with `specifier` replaced by `replacement` where it is imported. */
 export function replaceSpecifier(contents: string, specifier: string, replacement: string): string {
   const imported = new RegExp(`${IMPORTED_AT}(["'\`])${escapeRegExp(specifier)}\\2`, "g");
   return contents.replace(imported, (_match, at: string) => `${at}${JSON.stringify(replacement)}`);

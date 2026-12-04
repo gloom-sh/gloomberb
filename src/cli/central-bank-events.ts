@@ -1,18 +1,14 @@
 import { centralBankNamed } from "../utils/central-banks";
 
 /**
- * Central bank acronyms that are also the symbol of a listing people ask
- * about (BOE is a NYSE fund, RBI Raiffeisen Bank in Vienna), so `events BOE`
- * stays that listing's. ECB S.A. in Warsaw is reached as ECB:WSE.
+ * Central bank acronyms that are also the symbol of a listing people ask about (BOE is a NYSE fund,
+ * RBI Raiffeisen Bank in Vienna), so `events BOE` stays that listing's.
  */
 const LISTED_SYMBOLS = new Set(["BOE", "BOC", "RBA", "PBOC", "RBI", "BOK"]);
 
 /**
- * What `events` says for a central bank named on its own ("ECB", "Norges
- * Bank"): its meetings are no company's corporate events, and CBR has its
- * rate and the next decision from the bank's own calendar (China's next LPR
- * fixing; SAMA publishes none). Null for anything else, a symbol with a venue
- * included.
+ * What `events` says for a central bank named on its own ("ECB", "Norges Bank"): its meetings are no
+ * company's corporate events, and CBR has its rate and the next decision from the bank's own calendar (China's next LPR fixing; SAMA publishes none).
  */
 export function centralBankEventsMessage(typed: string): string | null {
   const bank = centralBankNamed(typed);

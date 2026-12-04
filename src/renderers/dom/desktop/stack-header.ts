@@ -1,11 +1,6 @@
 import { createContext, type RefObject } from "react";
 
-/**
- * Offered by an open stack detail to the toolbar at the top of its content.
- * When a detail starts with a query bar, Back and the item title move into
- * that bar as its first segments, so the detail has one toolbar instead of a
- * Back band stacked on a filter band.
- */
+/** Offered by an open stack detail to the toolbar at the top of its content. */
 export interface StackHeaderSlot {
   backLabel: string;
   title?: string;

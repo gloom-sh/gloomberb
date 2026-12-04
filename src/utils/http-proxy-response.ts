@@ -1,23 +1,4 @@
-/**
- * The envelope a proxied plugin request travels in.
- *
- * A renderer that cannot reach a third-party API itself (the desktop webview,
- * the hosted web app, the pane screenshot page) posts the request to a process
- * that can: the desktop's Bun backend, the web app's worker route, or the CLI
- * that serves the screenshot page. Every hop uses these shapes and helpers, so
- * the client half of each transport behaves identically.
- *
- * `set-cookie` travels beside the other headers rather than inside them,
- * because a `Headers` object built in a renderer cannot hold multiple cookies
- * and the browser strips the header anyway. Callers that read cookies, like a
- * plugin completing a login, need `get("set-cookie")` and `getSetCookie()` to
- * work, so `createProxyResponse` restores them.
- *
- * JSON only holds text, so a body that is not UTF-8 (a zip archive, an image,
- * a CSV in another charset) travels as base64 in `bodyBase64`. Decoding those
- * bytes as text would replace every invalid sequence and leave the plugin a
- * corrupt file.
- */
+/** The envelope a proxied plugin request travels in. */
 interface HttpProxyRequestInit {
   method?: string;
   headers?: Record<string, string>;
@@ -27,10 +8,8 @@ interface HttpProxyRequestInit {
   redirect?: "follow" | "error" | "manual";
   timeoutMs?: number;
   /**
-   * Send it on a connection of its own, not one kept open from an earlier
-   * request: what `keepalive: false` asks of Bun's fetch. The retry of a read
-   * that got no answer, and the check that the service answers at all, may
-   * otherwise go out on the connection that went quiet.
+   * Send it on a connection of its own, not one kept open from an earlier request: what `keepalive:
+   * false` asks of Bun's fetch.
    */
   freshConnection?: boolean;
 }
@@ -70,10 +49,7 @@ function headersToRecord(headers: HeadersInit | undefined): Record<string, strin
 /** A multiple of 3, so every slice encodes without padding and the parts join into one string. */
 const BASE64_CHUNK_BYTES = 3 * 0x2000;
 
-/**
- * The native codec where the runtime has one, over ten times faster on a 20 MB
- * archive. Older webviews still need the fallback.
- */
+/** The native codec where the runtime has one, over ten times faster on a 20 MB archive. */
 export function encodeBase64(bytes: Uint8Array, native = typeof bytes.toBase64 === "function"): string {
   if (native) return bytes.toBase64();
   const parts: string[] = [];
@@ -198,10 +174,7 @@ export function toResponseHead(response: Response): Omit<HttpProxyResponseEnvelo
 
 const STRICT_UTF8 = new TextDecoder("utf-8", { fatal: true });
 
-/**
- * Server half: a buffered body as envelope fields. UTF-8 text stays in `body`,
- * so text responses read exactly as before; anything else goes as base64.
- */
+/** Server half: a buffered body as envelope fields. */
 export function encodeResponseBody(bytes: Uint8Array): Pick<HttpProxyResponseEnvelope, "body" | "bodyBase64"> {
   // Decoding drops a leading byte-order mark, so a body that starts with one
   // would lose those three bytes if it went as text.

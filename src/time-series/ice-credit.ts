@@ -1,12 +1,6 @@
 /**
- * The ICE BofA credit indexes FRED publishes and Gloom Cloud serves: option
- * adjusted spreads by rating and region (US, euro, and the emerging markets
- * corporate indexes by grade and by region), and effective yields (US
- * investment grade and high yield, investment grade by maturity and by
- * rating), all in percent. One list for the CRD board, the data catalog,
- * `fred`'s basis point text and FRED's coverage notice. FRED publishes no euro
- * investment grade (ICE BofA Euro Corporate) spread, so the euro row is high
- * yield only.
+ * The ICE BofA credit indexes FRED publishes and Gloom Cloud serves: option adjusted spreads by rating
+ * and region (US, euro, and the emerging markets corporate indexes by grade and by region), and effective yields (US investment grade and high yield, investment grade by maturity and by rating), all in percent.
  */
 export interface IceCreditSeries {
   seriesId: string;

@@ -42,15 +42,7 @@ function shortSymbol(symbol: string): string {
   return symbol.replace(/:[A-Z0-9]+$/i, "").replace(/-USD$/i, "");
 }
 
-/**
- * Each symbol's label in the matrix's header row and column. A map series
- * shows its alias (HORMUZ, SUEZ.TANKER): the GEO prefix would leave no room
- * for the name. A ticker drops its venue and a coin its dollar quote (3046,
- * ETH) where no other symbol of the matrix then reads the same, as SHEL
- * beside SHEL:LSE would. A label longer than its cells is cut with an
- * ellipsis, so "3046:" or "ETH-U" never reads as a whole name; the query bar
- * and the pair's line under the chart name each in full.
- */
+/** Each symbol's label in the matrix's header row and column. */
 export function matrixSymbolLabels(symbols: readonly string[]): Map<string, string> {
   const shortened = symbols.map((symbol) => geoSeriesToken(symbol) ? null : shortSymbol(symbol));
   const readers = new Map<string, number>();

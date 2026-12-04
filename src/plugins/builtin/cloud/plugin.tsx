@@ -134,10 +134,8 @@ const askgModule: PluginModule = {
 };
 
 /**
- * Remote control from the Gloom Cloud MCP: which assistants were approved
- * live with the profile, and the status chip shows one at work. The relay
- * itself is mounted by the app (terminal-relay/host.tsx) and stays off while
- * this plugin is.
+ * Remote control from the Gloom Cloud MCP: which assistants were approved live with the profile, and
+ * the status chip shows one at work.
  */
 let removeTerminalControlSection: (() => void) | null = null;
 

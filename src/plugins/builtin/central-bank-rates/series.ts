@@ -5,20 +5,12 @@ import { cachedSeriesNote } from "../shared/series-warning";
 import { loadCentralBankRates } from "./client";
 import { policySeriesAttribution } from "./model";
 
-/**
- * The board rows the endpoint reads from FRED (the Fed's and the ECB's rates,
- * `source: "fred"` on the row); every other row is the BIS central bank policy
- * rates (`source: "bis"`). Check a new bank against `fn CBR --json`.
- */
+/** The board rows the endpoint reads from FRED (the Fed's and the ECB's rates, `source: "fred"` on the row). */
 const FRED_ROWS: ReadonlySet<string> = new Set(["US", "EA"]);
 
 /**
- * A policy rate's observations, carried to the day the bank's own site last
- * showed the same level when that is later: a rate holds until the bank
- * changes it, and BIS publishes its observations days late. Japan's 1.25%
- * stopped at BIS's 10 Nov 2026 while the BoJ's site showed it on the 19th,
- * with no decision between. A rate that may have changed since (a decision
- * BIS has not reported, `stale`) stops at its last observation.
+ * A policy rate's observations, carried to the day the bank's own site last showed the same level when
+ * that is later: a rate holds until the bank changes it, and BIS publishes its observations days late.
  */
 function policyRatePoints(row: Pick<CentralBankRow, "history" | "status" | "value" | "confirmedAt">): Array<{ date: string; value: number | null }> {
   const points = row.history.map((point) => ({ date: point.date, value: point.value }));

@@ -16,11 +16,7 @@ export type InsiderColumnId = "date" | "insider" | "role" | "type" | "security" 
 
 export interface InsiderColumn extends DataTableColumn {
   id: InsiderColumnId;
-  /**
-   * The currency the CCY column names, and that Price and Value are written
-   * in without a sign, as PF writes LAST beside CCY. Unset when the amounts
-   * keep their $.
-   */
+  /** The currency the CCY column names, and that Price and Value are written in without a sign, as PF writes LAST beside CCY. */
   currency?: string;
   /** The date column is at its narrowest and writes the year in two digits: `03 Nov 26`. */
   compact?: boolean;
@@ -37,11 +33,7 @@ export interface InsiderTableRow {
   tone: InsiderTypeTone;
   /** An amended filing (Form 4/A), marked after the type at every width. */
   amended: boolean;
-  /**
-   * An open-market trade on a form with the Rule 10b5-1 box checked. Its type
-   * reads in the plan tone the chart's Plan sales and Plan buys name once,
-   * rather than "10b5-1" after every row; the export keeps the words.
-   */
+  /** An open-market trade on a form with the Rule 10b5-1 box checked. */
   plan: boolean;
   security: string | null;
   shares: number | null;

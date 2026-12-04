@@ -37,10 +37,8 @@ export async function resolveAlertQuote(
 const ALERT_QUOTE_BATCH = 100;
 
 /**
- * Quotes for many listings, a hundred to a request and one request after
- * another, each read as `resolveAlertQuote` reads one: five hundred move
- * rules are five requests a check, not five hundred. A listing with no
- * quote gets why, as a string. Without batches, each is asked on its own.
+ * Quotes for many listings, a hundred to a request and one request after another, each read as
+ * `resolveAlertQuote` reads one: five hundred move rules are five requests a check, not five hundred.
  */
 export async function resolveAlertQuotes(
   marketData: Pick<DataProvider, "getQuote" | "getQuotesBatch">,
@@ -124,11 +122,8 @@ export function quoteAlertFields(
 const PRINT_CLOCK_SKEW_MS = 5 * 60_000;
 
 /**
- * Whether a quote printed before the one an alert was last checked on: a
- * cached copy older than what the alert has already seen (at launch, a quote
- * read minutes before the app last closed). It must neither set the alert off
- * nor become its last reading. A last print timed past the check that read
- * it, beyond clocks apart, says nothing, so it holds no quote back.
+ * Whether a quote printed before the one an alert was last checked on: a cached copy older than what
+ * the alert has already seen (at launch, a quote read minutes before the app last closed).
  */
 export function printedBeforeLastCheck(
   alert: Pick<AlertRule, "lastQuoteUpdatedAt" | "lastCheckedAt">,
@@ -169,10 +164,8 @@ const priceText = (value: number) => value.toLocaleString("en-US", Math.abs(valu
   : { maximumSignificantDigits: 4 });
 
 /**
- * "GOLD is Gold.com, Inc.; for Gold, the future is GC=F (gloom alerts add
- * GC=F below 3700).": a commodity's word typed bare that a security trades as
- * (GOLD is Gold.com, WTI is W&T Offshore), with the future it may have meant,
- * as `quote` says it. Null for any other symbol, a venue named, or a future.
+ * "GOLD is Gold.com, Inc.; for Gold, the future is GC=F (gloom alerts add GC=F below 3700).": a
+ * commodity's word typed bare that a security trades as (GOLD is Gold.com, WTI is W&T Offshore), with the future it may have meant, as `quote` says it.
  */
 export function commodityFutureNote(
   typed: string,
@@ -188,12 +181,8 @@ export function commodityFutureNote(
 }
 
 /**
- * Why a price target is refused: more than ten times the last price, or under
- * a tenth of it, which is a slip or another instrument's price (bitcoin's,
- * typed on the BTC fund). `coinNote` is the note `quote` gives a bare coin
- * ticker on a listing that is not the coin, which says what to use instead.
- * Null when the target is near enough, or there is no positive last price to
- * measure it against.
+ * Why a price target is refused: more than ten times the last price, or under a tenth of it, which is
+ * a slip or another instrument's price (bitcoin's, typed on the BTC fund).
  */
 export function farTargetMessage(symbol: string, target: number, last: number | null | undefined, coinNote: string | null, pence = false): string | null {
   if (last == null || !Number.isFinite(last) || last <= 0) return null;

@@ -26,15 +26,8 @@ function firstChildEndingBelow(element: Element, y: number): number {
 }
 
 /**
- * Rows of a long scroller that wrap their text to its width, while the pointer
- * resizes a pane: the rows in and near the view follow the new width on every
- * frame, the rest keep the width they had and take the new one when it lets
- * go. Laying out every row of a long transcript on every frame would cost the
- * frames the resize follows in, for rows nobody sees until it ends.
- *
- * A held row that comes near the view while the resize goes on (rows above
- * re-wrapping, a taller viewport) follows again from the next frame, before
- * it can be seen. Its width is held in CSS, so the row's own renders keep it.
+ * Rows of a long scroller that wrap their text to its width, while the pointer resizes a pane: the
+ * rows in and near the view follow the new width on every frame, the rest keep the width they had and take the new one when it lets go.
  */
 export function attachResizeRows(element: HTMLElement): ResizeRows {
   const held = new Set<HTMLElement>();

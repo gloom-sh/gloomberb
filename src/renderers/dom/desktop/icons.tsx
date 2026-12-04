@@ -257,10 +257,8 @@ const FOCUS_LABEL_GAP = 6;
 const SCROLL_CLIP_SLACK = 1;
 
 /**
- * Whether a box between the button and its pane cuts into `group` (a list the
- * row was scrolled out of, or any other box that clips what is in it). A list
- * keeps rows past its edges in the page, so the group still has a place
- * there: behind whatever is beside the list, such as a chat's composer.
+ * Whether a box between the button and its pane cuts into `group` (a list the row was scrolled out of,
+ * or any other box that clips what is in it).
  */
 function clippedInsidePane(button: HTMLElement, group: DOMRect): boolean {
   const pane = button.closest(PANE_SELECTOR);
@@ -276,11 +274,8 @@ function clippedInsidePane(button: HTMLElement, group: DOMRect): boolean {
 }
 
 /**
- * Where a focus label goes, in viewport pixels: after the button's group if
- * it fits in the pane, else before it, else under it (over it when that
- * leaves the pane); always clear of the group's icons. Null while the group
- * is scrolled out of the pane, or any way out of a list inside it, when there
- * is nothing to name: the label is on the page, where no list would clip it.
+ * Where a focus label goes, in viewport pixels: after the button's group if it fits in the pane, else
+ * before it, else under it (over it when that leaves the pane); always clear of the group's icons.
  */
 function focusLabelPlace(button: HTMLElement, label: { width: number; height: number }): { left: number; top: number } | null {
   const group = (button.closest(`[${ICON_GROUP_ATTRIBUTE}]`) ?? button).getBoundingClientRect();

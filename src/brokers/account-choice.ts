@@ -1,8 +1,4 @@
-/**
- * Which of a profile's accounts Gloom shows (`BrokerInstanceConfig.excludedAccounts`). Every
- * account is in until the user leaves it out in Brokers; one left out has no portfolio, is offered
- * nowhere an order is placed, and is not synced.
- */
+/** Which of a profile's accounts Gloom shows (`BrokerInstanceConfig.excludedAccounts`). */
 import type { BrokerExcludedAccount, BrokerInstanceConfig } from "../types/config";
 import { isRecord } from "../utils/guards";
 import { t } from "../i18n";
@@ -35,8 +31,7 @@ export interface AccountInclusion {
 
 /**
  * Every account of a profile to choose from: the ones it reports, then the ones the user left out,
- * which it no longer reads. None for a profile with a single account it shows, which has nothing to
- * choose; one left out is always offered back.
+ * which it no longer reads.
  */
 export function profileAccountChoices(
   instance: AccountChoiceSource,
@@ -74,9 +69,7 @@ export function sameExcludedAccounts(
 
 /**
  * Whether `excluded` leaves the profile no account Gloom shows: every account it is known to have,
- * those `known` (as its last sync reported them, or as Brokers lists them) and those already left
- * out, is in it. The list the profile already has is never refused, so an edit of anything else
- * saves; nor is one for a profile whose accounts are not known yet.
+ * those `known` (as its last sync reported them, or as Brokers lists them) and those already left out, is in it.
  */
 export function leavesNoAccount(
   instance: AccountChoiceSource,

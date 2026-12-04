@@ -165,10 +165,8 @@ function localDayKey(date: Date, timeZone: string): string {
 }
 
 /**
- * Formats a disclosure release instant in its local exchange timezone:
- * - Today (with minute precision): `14:03 HKT`
- * - Earlier day (with minute precision): `27 Nov 17:22`
- * - Day-only feeds (e.g. Bursa Malaysia): `27 Nov 2026`
+ * Formats a disclosure release instant in its local exchange timezone: - Today (with minute
+ * precision): `14:03 HKT` - Earlier day (with minute precision): `27 Nov 17:22` - Day-only feeds (e.g. Bursa Malaysia): `27 Nov 2026`
  */
 export function formatDisclosureLocalTime(
   item: Pick<

@@ -57,13 +57,7 @@ export function resolveInstrumentForPane(state: InstrumentState, paneId: string)
   return instrumentFromTicker(ticker, symbol, { portfolioId });
 }
 
-/**
- * The listing a contract trades on. A broker's order route (IBKR and Aries
- * send SMART) names no listing, so research, SEC and FINRA lookups and the
- * venue label take the contract's primary exchange, else the saved ticker's
- * own listing in the same currency, else none, which reads the symbol's home
- * listing. Passing SMART on made Cloud treat AAPL as a listing abroad.
- */
+/** The listing a contract trades on. */
 function contractListingExchange(ticker: TickerRecord, instrument: BrokerContractRef): string {
   const routed = (exchange?: string) => canonicalExchange(exchange) === "SMART";
   if (instrument.exchange === undefined) return ticker.metadata.exchange;

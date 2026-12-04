@@ -61,18 +61,14 @@ interface VirtualRow {
 
 /** Width of the fade that marks columns hidden past a horizontal edge. */
 const OVERFLOW_FADE_PX = 28;
-/**
- * One part of the line that names the columns left out: cut with an ellipsis where the line is short of room. Two
- * parts give up length by how long each is, so a long one never leaves the other no room at all.
- */
+/** One part of the line that names the columns left out: cut with an ellipsis where the line is short of room. */
 const HIDDEN_COLUMNS_TEXT_STYLE: CSSProperties = {
   minWidth: 0, paddingInline: "var(--gloom-space-sm)", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis",
 };
 
 /**
- * A fade over one horizontal edge of the table, drawn above the scroller
- * rather than as a mask on it so the vertical scrollbar stays crisp. The
- * header band fades into the header colour and the rows into the table's.
+ * A fade over one horizontal edge of the table, drawn above the scroller rather than as a mask on it
+ * so the vertical scrollbar stays crisp.
  */
 function overflowFadeStyle(side: "left" | "right", offsetPx: number, bottomPx: number, topPx: number): CSSProperties {
   const direction = side === "left" ? "to left" : "to right";

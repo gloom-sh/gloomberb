@@ -1,9 +1,6 @@
 import type { FinancialStatement } from "../types/financials";
 
-/**
- * The month a period end closes. A 52/53-week period that ends in a month's
- * first week (Jan 3, 2026) closes the month before, as its filer counts it.
- */
+/** The month a period end closes. */
 function closingMonth(date: string): { year: number; month: number } | null {
   const match = /^(\d{4})-(\d{2})-(\d{2})/.exec(date);
   if (!match) return null;
@@ -25,12 +22,7 @@ export function fiscalYearEndMonth(annualStatements: readonly Pick<FinancialStat
   return latest ? closingMonth(latest)?.month ?? null : null;
 }
 
-/**
- * A fiscal period as issuers and Bloomberg name it: `FY2026` for a year,
- * `Q4 FY26` for a quarter. A fiscal year is named by the calendar year it
- * ends in. Without a fiscal calendar, or for a period off it (a transition
- * period, an off-cycle observation), the period end date is shown instead.
- */
+/** A fiscal period as issuers and Bloomberg name it: `FY2026` for a year, `Q4 FY26` for a quarter. */
 export function fiscalPeriodLabel(date: string, kind: "annual" | "quarterly", yearEndMonth: number | null): string {
   const closing = closingMonth(date);
   if (!closing || yearEndMonth == null) return date.slice(0, 10);

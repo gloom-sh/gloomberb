@@ -19,12 +19,7 @@ const DAY_MS = 86_400_000;
 /** The venue code every coin is quoted under (`cryptoQuoteKey`). */
 const CRYPTO_EXCHANGE = "CCC";
 
-/**
- * How the board's report, capture and footer date its prices. Coins are priced apart, and a coin that has not traded
- * lately keeps its own time, so the line says when the newest price is from and how old the oldest is, and no more: a
- * price read from the board is neither real-time nor held back, so it claims no feed (`ageOnly`). Crypto trades
- * around the clock, so a newest price an hour old means the board has stopped refreshing.
- */
+/** How the board's report, capture and footer date its prices. */
 export const CRYPTO_BOARD_FRESHNESS: HeadlessPaneFreshness = { ageOnly: true, maxAgeMinutes: 60 };
 
 /** A tab of the board: a list of assets, or DeFi's value locked. */
@@ -70,11 +65,7 @@ export interface CryptoRow extends CryptoRowSupply {
   price: number;
   /** The price as the board prints it. */
   priceText: string;
-  /**
-   * The move since 00:00 UTC, from the previous UTC day's close, as `quote`
-   * measures a coin (CRYPTO_CHANGE_BASIS_LABEL); null when the coin has no
-   * such close to measure from.
-   */
+  /** The move since 00:00 UTC, from the previous UTC day's close, as `quote` measures a coin (CRYPTO_CHANGE_BASIS_LABEL). */
   changePercent: number | null;
   return7d: number | null;
   return30d: number | null;
@@ -109,11 +100,8 @@ export interface CryptoRow extends CryptoRowSupply {
   low24hText: string;
   high24hText: string;
   /**
-   * Whose the low and high are, in plain words: `Coinbase only` when it alone of the exchanges read reached it,
-   * `Coinbase` when it was the only one read, `2 of 3`, `both` or `all 3` when more did, `other exchange` when none
-   * did (the composite's wick was an exchange not read), `checking` while the server still reads them, or a dash
-   * when no exchange was read. `+ Kraken` when the row's own price from that exchange lay outside the range and
-   * widened it.
+   * Whose the low and high are, in plain words: `Coinbase only` when it alone of the exchanges read
+   * reached it, `Coinbase` when it was the only one read, `2 of 3`, `both` or `all 3` when more did, `other exchange` when none did (the composite's wick was an exchange not read), `checking` while the server still reads them, or a dash when no exchange was read.
    */
   low24hVenueText: string;
   high24hVenueText: string;
@@ -128,9 +116,8 @@ const COMPOSITE_PRICE_VENUE = "composite";
 const OTHER_EXCHANGE = "other exchange";
 
 /**
- * Whose an extreme is: the exchange that alone reached it among several read (`Coinbase only`), the one read when
- * only one was, how many of those read did (`2 of 3`, `both`, `all 3`), and when none did, another exchange's. An
- * exchange that could not be read is not among those counted. A price newer than the range that widened it is the row's own price venue's.
+ * Whose an extreme is: the exchange that alone reached it among several read (`Coinbase only`), the
+ * one read when only one was, how many of those read did (`2 of 3`, `both`, `all 3`), and when none did, another exchange's.
  */
 function extremeVenueText(reached: readonly string[] | undefined, checked: readonly string[] | undefined): string {
   if (!checked?.length || !reached) return MISSING_VALUE;

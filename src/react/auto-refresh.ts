@@ -6,21 +6,15 @@ import { formatRelativeAge } from "../utils/datetime-format";
 /** The label only changes once a minute, so a coarse tick is enough. */
 export const AGE_TICK_MS = 30_000;
 
-/**
- * How old a pane's data is, as a footer-ready label that keeps ageing on its
- * own. Returns null before the first successful load so callers can leave the
- * footer empty instead of claiming a freshness they do not have. The clock
- * rests while the pane cannot be seen and catches up when it can.
- */
+/** How old a pane's data is, as a footer-ready label that keeps ageing on its own. */
 export function useUpdatedAgo(lastUpdated: number | null): string | null {
   const now = useAgeClock(lastUpdated);
   return lastUpdated ? formatRelativeAge(lastUpdated, now) : null;
 }
 
 /**
- * The time a label that says how old data is reads against: it moves every
- * `AGE_TICK_MS` once the data has loaded (`since`, restarting when it
- * reloads), and rests while the pane cannot be seen.
+ * The time a label that says how old data is reads against: it moves every `AGE_TICK_MS` once the data
+ * has loaded (`since`, restarting when it reloads), and rests while the pane cannot be seen.
  */
 export function useAgeClock(since: number | null): number {
   const visible = usePaneVisible();
@@ -38,13 +32,7 @@ export function useAgeClock(since: number | null): number {
 
 const UTC_DAY_MS = 86_400_000;
 
-/**
- * Today's UTC date (`2026-11-12`), which moves at each UTC midnight while the
- * pane can be seen and catches up when it can. A footer that leaves the day
- * off a time of today (`Gloom Cloud · 12:25 UTC`) reads it again with this
- * among its inputs, so a pane left open overnight names the day
- * (`Thu 12 Nov 12:25 UTC`).
- */
+/** Today's UTC date (`2026-11-12`), which moves at each UTC midnight while the pane can be seen and catches up when it can. */
 export function useUtcDay(): string {
   const visible = usePaneVisible();
   const [clock, setClock] = useState(() => Date.now());
@@ -76,9 +64,8 @@ export interface AutoRefreshOptions {
 }
 
 /**
- * When the next automatic refresh is due: one interval after the newer of the
- * last good data and the last attempt this hook made. Counting from the last
- * attempt is what stops a dead endpoint from turning into a retry storm.
+ * When the next automatic refresh is due: one interval after the newer of the last good data and the
+ * last attempt this hook made.
  */
 function nextAutoRefreshAt(
   lastUpdated: number | null,
@@ -89,17 +76,8 @@ function nextAutoRefreshAt(
 }
 
 /**
- * Re-pull a pane once its data is one interval old, so network panes follow
- * the one cadence the user already configured instead of each hardcoding its
- * own. Callers that know their data moves faster pass `intervalMs`.
- *
- * Each refresh is scheduled from `lastUpdated` rather than on a free-running
- * timer, so data never ages to twice the interval. The clock rests while the
- * pane cannot be seen (the app is hidden or the pane is covered) and, once it
- * can, data that came due meanwhile refreshes at once. Pass `null` for data
- * that has never loaded or that the pane already treats as stale: the hook
- * then retries one interval after its last attempt. Mounting counts as an
- * attempt, because a pane loads its data on mount.
+ * Re-pull a pane once its data is one interval old, so network panes follow the one cadence the user
+ * already configured instead of each hardcoding its own.
  */
 export function useAutoRefresh(
   lastUpdated: number | null,

@@ -4,11 +4,7 @@ import type { OptionSide } from "../shared/volatility";
 import type { OptionTableRow } from "./types";
 import { optionMarketReference } from "./market-reference";
 
-/**
- * Which contract the calculator should open on. An explicit pick (clicking a
- * call or put cell) wins; otherwise an option position's own side is preferred,
- * then calls, then whichever side the strike actually has.
- */
+/** Which contract the calculator should open on. */
 export function resolveCalcSide(
   explicitSide: OptionSide | null,
   positionSide: "C" | "P" | null | undefined,
@@ -46,11 +42,8 @@ export interface ChainCalcValuation {
 }
 
 /**
- * How the chain came by the IV it hands the calculator, when solving this
- * contract's own midpoint from spot would not give it back: a strike's IV is
- * solved from its out-of-the-money side against the parity forward, or read
- * off its neighbours. Null when the chain's forward is spot carried at the
- * calculator's own rate and yield and this side is the one solved.
+ * How the chain came by the IV it hands the calculator, when solving this contract's own midpoint from
+ * spot would not give it back: a strike's IV is solved from its out-of-the-money side against the parity forward, or read off its neighbours.
  */
 function chainIvBasis(row: OptionTableRow, side: OptionSide, valuation: ChainCalcValuation | null | undefined): ChainIvBasis | null {
   const volatility = row.impliedVolatility;

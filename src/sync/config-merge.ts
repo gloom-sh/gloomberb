@@ -110,9 +110,7 @@ export function mergeConfigPayload(
     };
   }
   const next: AppConfig = { ...config };
-  // Two guards, both needed. baselineConfig catches edits made while this pull
-  // was in flight; lastSyncedPayload catches edits made while the app was not
-  // running at all (CLI writes, offline edits), which otherwise look pristine.
+  // Two guards, both needed. baselineConfig catches edits made while this pull was in flight.
   const lastSynced = isRecord(lastSyncedPayload) ? lastSyncedPayload : null;
   const localPayload = collectCoreConfigPayload(config) as Record<string, unknown>;
   const matchesLastSynced = (key: string) => (

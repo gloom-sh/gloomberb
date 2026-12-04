@@ -1,10 +1,4 @@
-/**
- * Opening a link in a browser the person can see, from a terminal. The
- * terminal often runs somewhere else: over SSH, a browser started on that
- * machine shows on its screen or nowhere, and `open` or `xdg-open` still
- * report success. Those cases get no command at all, so the caller knows
- * nothing opened and can show the link instead.
- */
+/** Opening a link in a browser the person can see, from a terminal. */
 
 import { systemOpenCommand } from "../../utils/external-url";
 
@@ -14,11 +8,7 @@ function present(value: string | undefined): boolean {
   return !!value?.trim();
 }
 
-/**
- * The command `$BROWSER` names, with the link in it. Editors with a remote
- * terminal (VS Code over SSH, Codespaces) point it at a helper that opens the
- * link on the person's own machine. A `:` separated list takes its first entry.
- */
+/** The command `$BROWSER` names, with the link in it. */
 function envBrowserCommand(browser: string, url: string): string[] | null {
   const entry = browser.split(":")[0]?.trim();
   if (!entry) return null;
@@ -28,10 +18,7 @@ function envBrowserCommand(browser: string, url: string): string[] | null {
     : [...parts, url];
 }
 
-/**
- * The commands to try in order, each with the link as its last argument.
- * Empty when this terminal cannot show a browser to the person using it.
- */
+/** The commands to try in order, each with the link as its last argument. */
 export function browserOpenCommands(url: string, env: Env, platform: NodeJS.Platform): string[][] {
   const remote = present(env.SSH_CONNECTION) || present(env.SSH_CLIENT) || present(env.SSH_TTY);
   const forwarded = present(env.BROWSER) ? envBrowserCommand(env.BROWSER!, url) : null;
@@ -67,11 +54,7 @@ export function browserOpenCommands(url: string, env: Env, platform: NodeJS.Plat
 /** How long an opener may run before it counts as having opened the browser. */
 const OPENER_SETTLE_MS = 5_000;
 
-/**
- * Runs one opener. Exit 0 opened the link; a missing command or another exit
- * code did not. An opener still running after a few seconds is a browser
- * started in the foreground of the command, which has opened the link.
- */
+/** Runs one opener. */
 export async function runBrowserOpener(command: string[]): Promise<boolean> {
   try {
     const proc = Bun.spawn(command, { stdin: "ignore", stdout: "ignore", stderr: "ignore" });

@@ -21,11 +21,7 @@ const CORE_PRIMARY = new Map(coreCommands.flatMap((command) => {
   return primary ? aliases.map((alias) => [alias, primary] as const) : [];
 }));
 
-/**
- * The functions a plugin answers to, once each, in the order it registered
- * them: its pane templates, then its commands. A code that is an alias of a
- * core command is listed under the code people type.
- */
+/** The functions a plugin answers to, once each, in the order it registered them: its pane templates, then its commands. */
 export function pluginFunctions({ templates, commands = [] }: FunctionSources): PluginFunction[] {
   const byCode = new Map<string, PluginFunction>();
   const add = (rawCode: string | undefined, name: string, description = "") => {

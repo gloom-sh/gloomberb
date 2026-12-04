@@ -6,10 +6,7 @@ import { buildBrokerPortfolioId, getBrokerInstance, isBrokerPortfolioId } from "
 import { includedBrokerAccounts, isExcludedAccount } from "./account-choice";
 import { isSignedInBrokerProfile } from "./signed-in/profile";
 
-/**
- * The broker a profile's portfolios belong to. A signed-in IBKR profile answers
- * "ibkr", so it finds the portfolio an IBKR Flex or Gateway profile made.
- */
+/** The broker a profile's portfolios belong to. */
 export function resolvePortfolioBrokerId(instance: BrokerInstanceConfig, adapter?: BrokerAdapter | null): string {
   return adapter?.portfolioBrokerId?.(instance) ?? instance.brokerType;
 }
@@ -28,10 +25,8 @@ function findBrokerInstanceMode(config: AppConfig, instanceId: string | undefine
 }
 
 /**
- * Whether `next` takes the portfolio over: a live Gateway beats anything else,
- * signing in replaces a Flex statement, and a portfolio whose profile is gone
- * goes to whoever syncs it. Otherwise the portfolio stays where it is, so
- * removing the old profile later does not take the portfolio with it.
+ * Whether `next` takes the portfolio over: a live Gateway beats anything else, signing in replaces a
+ * Flex statement, and a portfolio whose profile is gone goes to whoever syncs it.
  */
 function shouldPreferBrokerInstance(config: AppConfig, current: Portfolio, next: BrokerInstanceConfig): boolean {
   if (current.brokerInstanceId === next.id) return false;
@@ -42,11 +37,7 @@ function shouldPreferBrokerInstance(config: AppConfig, current: Portfolio, next:
   return isSignedInBrokerProfile(next) && currentMode === "flex";
 }
 
-/**
- * Whether a signed-in profile other than `instance` holds the portfolio. Its
- * account data there is current, so another profile of the same account (the
- * Flex statement it replaced) leaves the portfolio alone.
- */
+/** Whether a signed-in profile other than `instance` holds the portfolio. */
 export function isHeldByOtherSignedInProfile(
   config: AppConfig,
   portfolioId: string,
@@ -58,10 +49,8 @@ export function isHeldByOtherSignedInProfile(
 }
 
 /**
- * The accounts `instance` reports that another enabled profile already holds
- * under the account's own number, such as IBKR U1234567 synced on this device
- * and linked through SnapTrade as well. That profile keeps the account, so its
- * portfolio and positions appear once.
+ * The accounts `instance` reports that another enabled profile already holds under the account's own
+ * number, such as IBKR U1234567 synced on this device and linked through SnapTrade as well.
  */
 export function accountsHeldUnderOwnNumber(
   config: AppConfig,
@@ -80,10 +69,8 @@ export function accountsHeldUnderOwnNumber(
 }
 
 /**
- * The accounts of `instance` to list: without those the user left out of the
- * profile, and without those another enabled profile holds under their own
- * number (`accountsHeldUnderOwnNumber`), so an account linked twice appears
- * once wherever accounts are chosen or shown.
+ * The accounts of `instance` to list: without those the user left out of the profile, and without
+ * those another enabled profile holds under their own number (`accountsHeldUnderOwnNumber`), so an account linked twice appears once wherever accounts are chosen or shown.
  */
 export function accountsShownFor(
   config: AppConfig,
@@ -95,10 +82,7 @@ export function accountsShownFor(
   return held.size ? included.filter((account) => !held.has(account.accountId)) : included;
 }
 
-/**
- * The portfolios `instance` holds for accounts the user left out of it. They
- * go, with what the profile synced into them, until the account is taken back.
- */
+/** The portfolios `instance` holds for accounts the user left out of it. */
 export function excludedAccountPortfolioIds(config: Pick<AppConfig, "portfolios">, instance: BrokerInstanceConfig): Set<string> {
   if (!instance.excludedAccounts?.length) return new Set();
   return new Set(config.portfolios.flatMap((portfolio) =>
@@ -116,10 +100,8 @@ export function withoutExcludedAccountPortfolios<T extends Pick<AppConfig, "port
 }
 
 /**
- * Who keeps a portfolio when the profile holding it is removed: another
- * enabled profile of the same broker that syncs the same account. Only a
- * hand-over to or from a signed-in profile (an account switching how it
- * connects) keeps the portfolio; otherwise it goes with its profile.
+ * Who keeps a portfolio when the profile holding it is removed: another enabled profile of the same
+ * broker that syncs the same account.
  */
 export function findPortfolioHeir(
   config: AppConfig,
@@ -241,11 +223,7 @@ export function clearBrokerInstanceTickerData(
   brokerPortfolioIds: Set<string>,
   /** Portfolios this profile just took over: whatever another profile imported there goes too. */
   takenOverPortfolioIds: ReadonlySet<string> = new Set(),
-  /**
-   * Portfolios this sync writes. A position there without a profile came from
-   * another device's sync of the same account, so this one replaces it too;
-   * one entered by hand stays.
-   */
+  /** Portfolios this sync writes. */
   syncedPortfolioIds: ReadonlySet<string> = new Set(),
 ): TickerRecord | null {
   const positions = ticker.metadata.positions.filter((position) =>
@@ -298,10 +276,7 @@ export function knownBrokerHoldings(
   };
 }
 
-/**
- * A broker portfolio that is gone, along with the profile it was made for. One
- * that still has its profile stays: that profile restores it on its next sync.
- */
+/** A broker portfolio that is gone, along with the profile it was made for. */
 function isGoneBrokerPortfolio(portfolioId: string, known: KnownBrokerHoldings): boolean {
   if (!isBrokerPortfolioId(portfolioId) || known.portfolioIds.has(portfolioId)) return false;
   const instanceId = brokerInstanceIdOfPortfolio(portfolioId);
@@ -314,11 +289,8 @@ function isLeftoverBrokerPosition(position: TickerPosition, known: KnownBrokerHo
 }
 
 /**
- * The ticker without what removed broker profiles left on it: positions and
- * links in portfolios that are gone with their profile, and contracts of
- * profiles that are gone. A pull from another device brings such positions
- * without the profile that imported them, as a profile never leaves its
- * device, so nothing else ever clears them. Null when there is none.
+ * The ticker without what removed broker profiles left on it: positions and links in portfolios that
+ * are gone with their profile, and contracts of profiles that are gone.
  */
 export function clearLeftoverBrokerHoldings(ticker: TickerRecord, known: KnownBrokerHoldings): TickerRecord | null {
   const { metadata } = ticker;

@@ -24,14 +24,8 @@ export function countryColumnShown(countryFilter: CountryFilter): boolean {
 }
 
 /**
- * The calendar's columns at `width` cells for the events listed (`events`):
- * `columns` the table draws, `exportColumns` all of them, as Export CSV
- * writes them, in the reader's column order where `exportInReaderOrder`. `flagged` leads each country's code with its flag (the
- * desktop and the web), and `readerZone` is the reader's own time zone.
- * `actualNote` is the widest word a row says under ACTUAL in place of its
- * figure (actualNoteWidth), which the column keeps whole.
- * Every width comes from the whole list, never the rows in view, so no
- * column moves as the reader scrolls.
+ * The calendar's columns at `width` cells for the events listed (`events`): `columns` the table draws,
+ * `exportColumns` all of them, as Export CSV writes them, in the reader's column order where `exportInReaderOrder`.
  */
 export function econCalendarColumns({ width, events, countryFilter, impactFilter, flagged, readerZone, actualNote = 0 }: {
   width: number;
@@ -66,9 +60,7 @@ export function econCalendarColumns({ width, events, countryFilter, impactFilter
     { id: "forecast", label: forecastLabel, title: "Forecast", width: forecastWidth, align: "right" },
     { id: "prior", label: "PRIOR", width: priorWidth, align: "right" },
   ];
-  // Padding, one gap per column boundary, and the vertical scrollbar lane;
-  // one column short of that clipped the PRIOR values at the right edge.
-  // `times` is the time columns (UTC, and the reader's clock); impact, country and event are the other three.
+  // Padding, one gap per column boundary, and the vertical scrollbar lane.
   const roomBeside = (figures: readonly EconCalendarColumn[], times: number, timesWidth: number) => (impactWidth: number, countryWidth: number) => (
     width - 3 - (times + 3 + figures.length) + (showCountry ? 0 : 1) + (showImpact ? 0 : 1)
       - (timesWidth + (showImpact ? impactWidth : 0) + (showCountry ? countryWidth : 0) + figures.reduce((sum, column) => sum + column.width, 0))

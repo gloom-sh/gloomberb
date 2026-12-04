@@ -23,10 +23,8 @@ export interface UsePaneNoticeFooterOptions {
   title?: string;
   enabled?: boolean;
   /**
-   * The notes a picture of the pane prints as its note line, every notice
-   * otherwise: for a pane whose footer already says some of them in other
-   * words (what its numbers leave out, as segments a capture keeps), the
-   * rest. Empty prints none; the dialog always lists every notice.
+   * The notes a picture of the pane prints as its note line, every notice otherwise: for a pane whose
+   * footer already says some of them in other words (what its numbers leave out, as segments a capture keeps), the rest.
    */
   captureNotes?: readonly string[];
 }

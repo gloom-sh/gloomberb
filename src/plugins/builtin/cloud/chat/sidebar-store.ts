@@ -24,11 +24,7 @@ function isSection(value: unknown): value is ChatSidebarSection {
   return SECTIONS.includes(value as ChatSidebarSection);
 }
 
-/**
- * Per-device chat sidebar shape: how wide it was dragged and which of its
- * fixed sections are folded. Global rather than per-pane so every open chat
- * pane reads the same sidebar, the way folded teams already do.
- */
+/** Per-device chat sidebar shape: how wide it was dragged and which of its fixed sections are folded. */
 class ChatSidebarStore extends SidebarWidthSnapshotStore<ChatSidebarSnapshot> {
   constructor() {
     super(EMPTY, WIDTH_STATE_KEY);

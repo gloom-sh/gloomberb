@@ -4,10 +4,8 @@ import { getPluginsDir, loadExternalPlugin } from "./loader";
 import type { PluginTarget } from "../types/plugin";
 
 /**
- * The plugin manager for a process that can run git and bun: the terminal,
- * and the desktop's Bun side on behalf of its view. Wraps the installer so
- * the marketplace and `gloom install` do exactly the same thing, and
- * turns its failures into results the pane can show next to the row.
+ * The plugin manager for a process that can run git and bun: the terminal, and the desktop's Bun side
+ * on behalf of its view.
  */
 
 /** A manager that can run git, so it always answers `remoteHeads`. */

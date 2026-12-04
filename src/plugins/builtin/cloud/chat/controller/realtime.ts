@@ -27,13 +27,7 @@ interface ChatControllerRealtimeOptions {
   invalidateMentionCandidates: () => void;
 }
 
-/**
- * After a drop, the full-page reads wait a random moment up to this long. A
- * server restart reconnects every client within about two seconds and each
- * reads a page per channel it shows; spread out, they reach the server as a
- * trickle. Only reactions, edits and removals made during the drop wait for
- * it: the catch-up reads new messages as soon as the socket is back.
- */
+/** After a drop, the full-page reads wait a random moment up to this long. */
 const CHAT_RESYNC_SPREAD_MS = 3_000;
 
 export class ChatControllerRealtime {

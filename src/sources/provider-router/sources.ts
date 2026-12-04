@@ -20,13 +20,7 @@ export function collectCapabilityRouteSources(capabilities: PluginCapability[]):
   return [...capabilitySources.values()];
 }
 
-/**
- * One source per id. A host can hand the router a source a plugin also
- * registers (the web app passes its own Gloom Cloud client, which stays when
- * the plugin is turned off): asked as two, every read that falls through to
- * the next source, or races it, sends the same request twice. The first one
- * listed keeps its clients; the other fills in what it lacks.
- */
+/** One source per id. */
 export function mergeRouteSourcesById(sources: readonly CapabilityRouteSource[]): CapabilityRouteSource[] {
   const byId = new Map<string, CapabilityRouteSource>();
   for (const source of sources) {

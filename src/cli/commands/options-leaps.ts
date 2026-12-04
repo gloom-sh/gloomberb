@@ -24,12 +24,8 @@ import {
 import { takeFlag, takeOption } from "./command-utils";
 
 /**
- * `gloom options <symbol...> --leaps`: long-dated contracts ranked across
- * symbols for a stock replacement, by what the time value costs per year.
- * Delta, IV and carry come from the same solver and formulas as the options
- * pane (`carry.ts`, `analytics.ts`); IV rank and the ex-dividend date from
- * the same sources as OVDV and DES, and the next report as `earnings`, EE and
- * ERN resolve it.
+ * `gloom options <symbol...> --leaps`: long-dated contracts ranked across symbols for a stock
+ * replacement, by what the time value costs per year.
  */
 export const LEAPS_USAGE = "options <symbol...> --leaps [--side calls|puts] [--delta <low-high>] [--max-spread <percent>] "
   + "[--min-oi <contracts>] [--min-days <days>] [--max-days <days>] [--expiry-from <date>] [--expiry-to <date>] "
@@ -97,10 +93,7 @@ const LEAPS_FLAGS = [
   "--side", "--delta", "--max-spread", "--min-oi", "--min-days", "--max-days", "--expiry-from", "--expiry-to", "--columns", "--sort",
 ] as const;
 
-/**
- * `--leaps` and the options that only mean something with it, taken out of
- * `args`. One given without a value reads as empty, which its parser refuses.
- */
+/** `--leaps` and the options that only mean something with it, taken out of `args`. */
 export function takeLeapsOptions(args: string[]): { leaps: boolean; raw: Record<string, string | undefined>; given: string[] } {
   const given: string[] = [];
   const raw: Record<string, string | undefined> = {};

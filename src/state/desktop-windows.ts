@@ -2,10 +2,8 @@ import { t, tf } from "../i18n";
 import type { DesktopWindowInfo, DesktopWindowsBridge, DesktopWindowTarget } from "../types/desktop-window";
 
 /**
- * The desktop app's full windows, as the window this runs in sees them: set
- * once at startup by the desktop view, absent in the terminal, the browser
- * and a popped-out pane's window. Menus and the command bar read it when
- * they open.
+ * The desktop app's full windows, as the window this runs in sees them: set once at startup by the
+ * desktop view, absent in the terminal, the browser and a popped-out pane's window.
  */
 let desktopWindows: DesktopWindowsBridge | null = null;
 

@@ -23,10 +23,7 @@ export type { QuoteSubscriptionTarget } from "../types/data-provider";
 export type { QueryEntry } from "../market-data/result-types";
 export type { Quote } from "../types/financials";
 
-// A screener-style pane holds rows it fetched itself and overlays the live
-// feed on top. These are the host's helpers for that pattern: build the
-// subscription targets from the rows, merge the entries back in, and summarise
-// whether the feed is live, mixed, or polling for the footer.
+// A screener-style pane holds rows it fetched itself and overlays the live feed on top.
 export {
   buildScreenerQuoteTargets,
   overlayScreenerQuoteEntries,

@@ -5,18 +5,7 @@ import { currencyMinorDigits, getCurrencySymbol, resolveAssetDisplayKind } from 
 import { MISSING_VALUE, formatNumber } from "../utils/format";
 import { parseTypedNumber } from "../utils/decimal-comma";
 
-/**
- * Weights, targets and the trades that would rebalance a portfolio. `PF`, its
- * `fn PF` report and `gloom portfolio show` all read these figures from
- * here, so a weight never differs between them.
- *
- * A weight is a share of the total value, cash included: the priced holdings
- * at their net market value plus the cash line. A book that holds a short
- * weighs against its gross exposure instead (WeightBasis). A holding without
- * a price is left out of the total and the weights and is listed as
- * unpriced, never valued at zero; so is a currency's cash without a rate
- * into the portfolio's currency.
- */
+/** Weights, targets and the trades that would rebalance a portfolio. */
 
 /** The cash line's symbol in targets and reports. */
 export const CASH_SYMBOL = "CASH";
@@ -69,11 +58,7 @@ interface PortfolioCashBalanceLine extends AllocationCashBalance {
   weight: number | null;
 }
 
-/**
- * The cash line: all the portfolio's cash, whatever currencies it is in. Its
- * target (`CASH`), drift and trade are the whole line's; each currency's
- * balance has its own value and weight.
- */
+/** The cash line: all the portfolio's cash, whatever currencies it is in. */
 export interface PortfolioCashLine extends AllocationFigures {
   /** All the cash in the portfolio's currency; null while a balance has no rate. */
   value: number | null;
@@ -109,10 +94,7 @@ function weightBase(total: number | null | undefined): number | null {
   return finite(total) && total > 0 ? total : null;
 }
 
-/**
- * A holding's weight, drift and trade against a total. Rows read this with
- * their own live value, so the pane and the reports share one formula.
- */
+/** A holding's weight, drift and trade against a total. */
 export function allocationFigures(
   holding: Pick<AllocationHolding, "held" | "marketValue" | "units" | "unitPrice">,
   total: number | null | undefined,
@@ -138,14 +120,7 @@ export function allocationFigures(
   return { weight, targetWeight, drift, tradeValue, tradeUnits };
 }
 
-/**
- * What weights divide by. `total`: the total value, cash included, as a book
- * without a short is weighed. `gross`: a book that holds a short weighs each
- * position's signed value against its gross exposure, longs plus shorts at
- * their absolute value, so the absolute weights add up to 100% however close
- * to zero the hedge nets, or below it. Cash is no exposure and has no weight
- * there.
- */
+/** What weights divide by. */
 export type WeightBasis = "total" | "gross";
 
 /** Whether any held position is short: its value, or its units when it has no price, below zero. */

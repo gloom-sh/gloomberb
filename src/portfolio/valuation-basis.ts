@@ -5,14 +5,7 @@ import type { ReportTime } from "../utils/utc-time";
 import { futuresSettlementDisplay, type FuturesSettlement } from "./futures-positions";
 import { getPortfolioQuoteDisplay, type PortfolioPositionMetrics } from "./position-metrics";
 
-/**
- * What a portfolio's market value is priced at. `latest-print` (the default,
- * as brokers value a book) takes the last trade, pre-market and after hours
- * included. `regular-close` takes the price Last shows: the regular session's
- * close once it is over, so a value is Last times the shares. A future has no
- * regular close but its exchange settlement, which `quote` gives as Settle:
- * on that basis it is valued there, dated by its session.
- */
+/** What a portfolio's market value is priced at. */
 export type PortfolioValuationBasis = "latest-print" | "regular-close";
 
 /** The basis as reports and panes state it, after "Priced at". */

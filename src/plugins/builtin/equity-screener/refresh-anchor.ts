@@ -10,15 +10,7 @@ export interface RefreshAnchor {
   version: number;
 }
 
-/**
- * A refresh puts a new snapshot's rows under the scroll position. This asks
- * the table to keep the row that sat at its top there: the anchor is the
- * row's place in the new rows, as a `scrollToIndex` request with a new
- * `version` per refresh. A list at its top stays there, and a row the new
- * snapshot dropped leaves the scroll as it is. The request lapses once the
- * user scrolls (`release`), and a moment after, when the table has long since
- * applied it.
- */
+/** A refresh puts a new snapshot's rows under the scroll position. */
 export function useRefreshAnchor(
   snapshotId: string | null,
   rows: readonly ScreenRow[],

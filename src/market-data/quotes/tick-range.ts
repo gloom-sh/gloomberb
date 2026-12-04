@@ -1,13 +1,7 @@
 import type { Quote } from "../../types/financials";
 import { getActiveQuoteDisplay, type ActiveQuoteDisplay } from "../market/status";
 
-/**
- * A data frame applies only the newest tick of each key, and a key off
- * screen waits a second between applies. What the ticks it folded in did is
- * kept as their range, read as the active session shows a price
- * (getActiveQuoteDisplay), so a reader that judges every tick (price alerts)
- * still sees one that crossed a level and came back before its frame.
- */
+/** A data frame applies only the newest tick of each key, and a key off screen waits a second between applies. */
 
 /** One tick at an edge of the range: its active-session price and move, and when it printed. */
 export interface StreamTickReading extends ActiveQuoteDisplay {
@@ -28,10 +22,8 @@ export interface StreamTickRange {
   /** The last tick's price, which the applied quote shows. */
   last: number;
   /**
-   * The same ticks as a pre-market or after-hours quote shows them, once one
-   * named no session but carried that session's print (an after-hours tick
-   * with its print and the regular close): the quote they are applied onto
-   * says which session they were in (`streamTicksAsShown`).
+   * The same ticks as a pre-market or after-hours quote shows them, once one named no session but
+   * carried that session's print (an after-hours tick with its print and the regular close): the quote they are applied onto says which session they were in (`streamTicksAsShown`).
    */
   sessions?: Partial<Record<TickSession, StreamTickRange>>;
   regular?: StreamTickRange & { latest: StreamTickReading };
@@ -51,11 +43,7 @@ function tickReading(quote: Quote): StreamTickReading | null {
   return reading(getActiveQuoteDisplay(quote), quote);
 }
 
-/**
- * A tick that names no session, read as a quote in `session` shows it, when
- * it carries that session's print; its move from the previous close when it
- * gives none.
- */
+/** A tick that names no session, read as a quote in `session` shows it, when it carries that session's print. */
 function sessionReading(quote: Quote, session: TickSession): StreamTickReading | null {
   if (quote.marketState != null || quote.stale === true) return null;
   const print = session === "PRE" ? quote.preMarketPrice : quote.postMarketPrice;
@@ -171,11 +159,8 @@ export function carriesOtherPrices(range: StreamTickRange): boolean {
 }
 
 /**
- * The range as `applied`, the quote its last tick left, shows its price: in
- * that quote's session when ticks named none (`sessions`). Null when that
- * quote does not show their last price, so the ticks are not what it shows
- * (a unit its listing's other quotes refuse, an older print than its
- * snapshot), or when they all priced as it does.
+ * The range as `applied`, the quote its last tick left, shows its price: in that quote's session when
+ * ticks named none (`sessions`).
  */
 export function streamTicksAsShown(range: StreamTickRange, applied: Quote): StreamTickRange | null {
   if (applied.stale === true) return null;
@@ -215,9 +200,8 @@ function readFlatRange(value: unknown): StreamTickRange | undefined {
 }
 
 /**
- * A range as it crossed from another process in JSON (a desktop window's
- * quote batch), where an unavailable move arrives as null. Undefined for
- * anything that is not one.
+ * A range as it crossed from another process in JSON (a desktop window's quote batch), where an
+ * unavailable move arrives as null.
  */
 export function readStreamTickRange(value: unknown): StreamTickRange | undefined {
   const range = readFlatRange(value);

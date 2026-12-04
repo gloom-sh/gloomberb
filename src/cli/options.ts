@@ -5,12 +5,7 @@ export interface CliGlobalOptions {
   format: CliOutputFormat;
   quiet: boolean;
   color: boolean | null;
-  /**
-   * `--plain`: tables without rules, arrows in words, every column kept with
-   * "—" for an empty cell (`setCliPlainOverride`); `--no-plain` turns it
-   * off. Null leaves it to the environment: on with NO_COLOR set to a value,
-   * or when stdout is not a terminal (`plainByDefault`).
-   */
+  /** `--plain`: tables without rules, arrows in words, every column kept with "—" for an empty cell (`setCliPlainOverride`). */
   plain: boolean | null;
   limit?: number;
   /** `--tail <n>`: the newest n rows of a dated series, in their printed order. Never set with `limit`. */
@@ -21,18 +16,11 @@ export interface CliGlobalOptions {
   dryRun: boolean;
   yes: boolean;
   /**
-   * `--output <path>` (or `--out`): the file a `--csv`, `--json` or
-   * `--ndjson` export is written to, in UTF-8, in place of stdout. A shell's
-   * redirect is not always UTF-8: Windows PowerShell 5.1 writes `>` as
-   * UTF-16. `fn`, `shot` and a plugin command that declares its own
-   * `--output` read the flag themselves.
+   * `--output <path>` (or `--out`): the file a `--csv`, `--json` or `--ndjson` export is written to, in
+   * UTF-8, in place of stdout.
    */
   output?: string;
-  /**
-   * `--decimal comma|dot`: the decimal mark of a `--csv` export, for this run.
-   * A decimal comma separates the cells with `;`. Unset, the `csvDecimal`
-   * setting decides, and without it the dot.
-   */
+  /** `--decimal comma|dot`: the decimal mark of a `--csv` export, for this run. */
   decimal?: CsvDecimal;
 }
 

@@ -96,12 +96,7 @@ interface PlacedAxisTick {
   topPercent: number;
 }
 
-/**
- * Tick labels at their exact heights, a line apart. Hosts that do not snap to
- * rows can squeeze ticks closer than the text is tall in a short panel, so the
- * inner ones thin out while the top and bottom stay; any left within a line of
- * the cursor or an anchor badge give way to it.
- */
+/** Tick labels at their exact heights, a line apart. */
 export function placeAxisTicks({
   ticks,
   height,

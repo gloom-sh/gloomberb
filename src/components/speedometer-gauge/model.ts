@@ -64,10 +64,8 @@ export function gaugePoint(centerX: number, centerY: number, radius: number, ang
 }
 
 /**
- * Where a segment's label goes on the desktop gauge: one at the top centred
- * above the arc, one on the left ending at its anchor and one on the right
- * starting from it, so each runs away from the arc. Centred on their anchors,
- * "EXT FEAR" and "EXT GREED" ran back over the red and green arcs.
+ * Where a segment's label goes on the desktop gauge: one at the top centred above the arc, one on the
+ * left ending at its anchor and one on the right starting from it, so each runs away from the arc.
  */
 export function desktopGaugeLabel(segment: SpeedometerSegment, min: number, max: number) {
   const midpoint = (valueToDegrees(segment.from, min, max) + valueToDegrees(segment.to, min, max)) / 2;

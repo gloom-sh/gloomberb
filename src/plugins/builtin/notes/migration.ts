@@ -19,15 +19,7 @@ export function notesMigratedAt(persistence: PluginPersistence | null): string |
   return persistence?.getState<string>(MIGRATED_AT_KEY) ?? null;
 }
 
-/**
- * First signed-in launch: every `.md` on disk goes up unless the cloud
- * already holds a newer copy. Files stay where they are; they are the export
- * format now. Idempotent through the migratedAt stamp, and a partial failure
- * leaves the stamp unset so the next launch retries. That includes a local
- * read: a note or quick notes index that cannot be read now waits for the
- * next launch while the rest go up, and a notes folder that cannot be read
- * rejects. A file that does not exist is not a failure.
- */
+/** First signed-in launch: every `.md` on disk goes up unless the cloud already holds a newer copy. */
 export async function migrateLocalNotes(
   files: NotesFiles,
   cloud: CloudNotesStore,
@@ -43,9 +35,7 @@ export async function migrateLocalNotes(
   let uploaded = 0;
   let skipped = 0;
   const rejected: string[] = [];
-  // A key the server refuses (400) will be refused next launch too, so it is
-  // logged once and does not block the stamp; anything else (network, auth)
-  // rethrows so the whole import retries later.
+  // A key the server refuses (400) will be refused next launch too, so it is logged once and does not block the stamp.
   const save = async (key: string, text: string, title: string | null) => {
     try {
       await cloud.save(key, text, { title });

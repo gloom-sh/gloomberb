@@ -5,14 +5,7 @@ import { findPaneInstance } from "../types/config";
 import { formatDetailDate, formatZonedMoment } from "../utils/datetime-format";
 import { usePaneFooter, type PaneFooterSegment } from "./layout/pane/footer";
 
-/**
- * The footer's one form for a list that follows the tab's pinned crosshair:
- * `pinned 20 Nov 14:30 HKT`. Every list names the pin on the same clock, the
- * host's, with its zone said, whatever clock its own rows are on (the tape's
- * New York, a column in UTC), so no list reads the moment on another clock
- * without saying so. Kept in a capture of the pane: it is why the later rows
- * read muted.
- */
+/** The footer's one form for a list that follows the tab's pinned crosshair: `pinned 20 Nov 14:30 HKT`. */
 function pinnedMomentFooterSegment(at: number, now = Date.now(), timeZone?: string): PaneFooterSegment {
   return {
     id: "pinned-moment",

@@ -1,18 +1,16 @@
 import { currencyPairSpelling } from "../utils/currency-pair";
 
 /**
- * What a price counts, read from its unit: the currency it is in and the
- * quantity one unit of that currency buys ("USD / gallon"), as futures
- * contract terms word it, or as a catalog series writes it ("USD/gallon").
+ * What a price counts, read from its unit: the currency it is in and the quantity one unit of that
+ * currency buys ("USD / gallon"), as futures contract terms word it, or as a catalog series writes it ("USD/gallon").
  */
 
 /** Gallons in one US oil barrel: heating oil and gasoline quote per gallon, crude per barrel. */
 export const GALLONS_PER_BARREL = 42;
 
 /**
- * Barrels in a metric tonne of a refined product, the conversions a formula
- * knows by their number: gasoil 7.45 bbl/t (ICE gasoil's own), gasoline 8.45.
- * Times one, a price per barrel is a price per tonne.
+ * Barrels in a metric tonne of a refined product, the conversions a formula knows by their number:
+ * gasoil 7.45 bbl/t (ICE gasoil's own), gasoline 8.45.
  */
 const BARRELS_PER_TONNE = { gasoil: 7.45, gasoline: 8.45 } as const;
 
@@ -27,9 +25,8 @@ const BARREL = /^(?:barrels?|bbl)$/i;
 const TONNE = /^(?:tonnes?|metric tons?|mt|t)$/i;
 
 /**
- * The currency code a unit's leading factor names: `USD` for "USD", `USX`
- * (US cents, the quote currency of grains and livestock) for "US cents".
- * Null for anything else.
+ * The currency code a unit's leading factor names: `USD` for "USD", `USX` (US cents, the quote
+ * currency of grains and livestock) for "US cents".
  */
 export function unitCurrencyToken(factor: string): string | null {
   const token = factor.trim();
@@ -46,9 +43,8 @@ function unitParts(unit: string): { currency: string | null; per: string } | nul
 }
 
 /**
- * A futures contract's unit when it says what the quote's currency buys:
- * "USD / gallon" for a USD quote, "US cents / bushel" for a USX one. Null
- * where it does not (index points, % of par) or names another currency.
+ * A futures contract's unit when it says what the quote's currency buys: "USD / gallon" for a USD
+ * quote, "US cents / bushel" for a USX one.
  */
 export function contractPriceUnit(unit: string | null | undefined, currency: string | null | undefined): string | null {
   const parts = unit ? unitParts(unit) : null;
@@ -64,9 +60,8 @@ export function quantityIdentity(quantity: string): string {
 }
 
 /**
- * The physical quantities a price can count, each by one name: what sets a
- * price's scale, so a per-gallon and a per-barrel price never share an axis.
- * A share, a unit or a currency is none of them.
+ * The physical quantities a price can count, each by one name: what sets a price's scale, so a
+ * per-gallon and a per-barrel price never share an axis.
  */
 const PHYSICAL_QUANTITIES: ReadonlyArray<readonly [RegExp, string]> = [
   [GALLON, "gallon"],
@@ -108,28 +103,24 @@ export function isPerBarrelUnit(unit: string): boolean {
 }
 
 /**
- * The per-barrel unit a per-gallon price takes once multiplied by 42, in the
- * same wording: "USD / gallon" is "USD / barrel", "USD/gallon" "USD/barrel".
- * Any other unit is returned as it is.
+ * The per-barrel unit a per-gallon price takes once multiplied by 42, in the same wording: "USD /
+ * gallon" is "USD / barrel", "USD/gallon" "USD/barrel".
  */
 export function perBarrelUnit(unit: string): string {
   return isPerGallonUnit(unit) ? unit.replace(/(\/\s*)\S.*$/, "$1barrel") : unit;
 }
 
 /**
- * The per-tonne unit a per-barrel price takes once multiplied by the barrels
- * in a tonne (7.45 for gasoil), in the same wording: "USD / barrel" is
- * "USD / tonne". Any other unit is returned as it is.
+ * The per-tonne unit a per-barrel price takes once multiplied by the barrels in a tonne (7.45 for
+ * gasoil), in the same wording: "USD / barrel" is "USD / tonne".
  */
 export function perTonneUnit(unit: string): string {
   return isPerBarrelUnit(unit) ? unit.replace(/(\/\s*)\S.*$/, "$1tonne") : unit;
 }
 
 /**
- * A rate of one currency in another as reports and exports name it: `JPY /
- * USD`, the chart's unit for USDJPY=X, is `JPY per USD`, as `history` says,
- * and a currency future's `USD / CHF` is `USD per CHF`. Any other unit
- * (`USD / barrel`, `USD`) is returned as it is.
+ * A rate of one currency in another as reports and exports name it: `JPY / USD`, the chart's unit for
+ * USDJPY=X, is `JPY per USD`, as `history` says, and a currency future's `USD / CHF` is `USD per CHF`.
  */
 export function currencyRateUnitText(unit: string): string {
   const match = /^([A-Z]{3})\s*\/\s*([A-Z]{3})$/.exec(unit.trim());

@@ -78,12 +78,7 @@ function stats(curve: readonly number[], start: string, end: string, barsInYear:
   };
 }
 
-/**
- * Long-only, fully invested or flat. A rule true at a session's close fills at
- * the next session's open (or its close when no open is recorded), so no
- * signal trades on the bar that produced it. Cash earns nothing. Buy-and-hold
- * buys at the same first fill and pays the same entry cost.
- */
+/** Long-only, fully invested or flat. */
 export function runBacktest(
   bars: readonly BacktestBar[],
   entry: Rule,

@@ -22,14 +22,7 @@ export function dividendPriceTime(priceAsOf: string | null | undefined): string 
   return time ? priceTimeText(time) : undefined;
 }
 
-/**
- * When the reference price is from. The price is the regular session's
- * (regularSessionValuationPrice), so once that session is over it is dated by
- * its close, or by the session date when the venue's calendar has no hour,
- * never by the after-hours print that last updated the quote. A quote whose
- * own time is missing or ahead of now dates nothing, and its staleness is
- * the quote's for its session.
- */
+/** When the reference price is from. */
 export function dividendQuotePriceMetadata(quote: Quote) {
   const quoteTime = dividendPriceAsOf(quote.lastUpdated);
   const valuedAt = quoteTime ? regularSessionValuationTime(quote) : null;

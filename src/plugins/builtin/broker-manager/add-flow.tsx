@@ -45,9 +45,8 @@ import { useBrokerManagerKeyboard } from "./keyboard";
 import type { BrokerManagerMessage, BrokerRowNote } from "./pane-actions";
 
 /**
- * Adding a profile, one step at a time in the pane's detail: the broker, how
- * it connects when it offers both ways, then its fields on this device or the
- * connect step for signing in.
+ * Adding a profile, one step at a time in the pane's detail: the broker, how it connects when it
+ * offers both ways, then its fields on this device or the connect step for signing in.
  */
 export type BrokerAddStep =
   | { kind: "broker" }
@@ -512,9 +511,7 @@ function ChoiceList({
         flexGrow={1}
         remoteLabel={label}
         rowDescriptions={rowDescriptions}
-        // The desktop sets the rows on the pane at its inset, and the pointer
-        // moves the one highlight the keys move. A two-line row has its own
-        // room above and below, so those rows sit one under the next.
+        // The desktop sets the rows on the pane at its inset, and the pointer moves the one highlight the keys move.
         {...(desktop ? { surface: "plain" as const, bgColor: "transparent", selectOnHover: true, ...(rowDescriptions ? { rowGap: 0 } : {}) } : {})}
       />
     </Box>
@@ -617,11 +614,7 @@ function DeviceProfileForm({
   );
 }
 
-/**
- * One attempt at connecting a signed-in broker: the link and status the
- * connect dialog shows, in the pane. Enter skips the beat "Connected" stays up
- * for, and `r` asks for a new link.
- */
+/** One attempt at connecting a signed-in broker: the link and status the connect dialog shows, in the pane. */
 function ConnectAttempt({
   broker,
   write,

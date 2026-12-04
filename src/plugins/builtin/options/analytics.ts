@@ -29,10 +29,7 @@ export interface OptionsSummary {
   expirationVolume: number | null;
   putCallVolumeRatio: number | null;
   putCallOpenInterestRatio: number | null;
-  /**
-   * Contracts the source sent without a volume or an open interest count. A
-   * missing count is not read as zero, so any one leaves its total and ratio blank.
-   */
+  /** Contracts the source sent without a volume or an open interest count. */
   uncounted: { volume: number; openInterest: number };
 }
 
@@ -62,34 +59,28 @@ export interface ChainVolatilities {
   valuationTime: number;
   byStrike: ReadonlyMap<number, number>;
   /**
-   * Strikes in `byStrike` whose volatility was not solved: with no two-sided
-   * out-of-the-money quote to solve from, it is read off the neighbouring solved
-   * strikes (flat beyond the last of them). Shown marked, never as a solved figure.
+   * Strikes in `byStrike` whose volatility was not solved: with no two-sided out-of-the-money quote to
+   * solve from, it is read off the neighbouring solved strikes (flat beyond the last of them).
    */
   filled: ReadonlySet<number>;
   /**
-   * The forward each expiry's IVs were solved against (by expiration, Unix
-   * seconds): its quotes' put-call parity forward, else spot carried at the
-   * rate and dividend yield. A strike at or above it is solved from its call,
-   * one below from its put. Absent for a venue that marks its own IV.
+   * The forward each expiry's IVs were solved against (by expiration, Unix seconds): its quotes'
+   * put-call parity forward, else spot carried at the rate and dividend yield.
    */
   forwards: ReadonlyMap<number, { forward: number; parity: boolean }>;
 }
 
 /**
- * How a chain's IV is solved, said under the chain in a report and in the pane's
- * footer while a strike's IV is filled: marked "~", it is read off the
- * neighbouring solved strikes, not solved from a quote.
+ * How a chain's IV is solved, said under the chain in a report and in the pane's footer while a
+ * strike's IV is filled: marked "~", it is read off the neighbouring solved strikes, not solved from a quote.
  */
 export const IV_FILLED_NOTE = "~ IV filled from neighbouring strikes";
 export const IV_FILLED_SHORT = "~ IV filled";
 export const IV_FILLED_DETAIL = "Each strike's IV is solved from the midpoint of its out-of-the-money option. A strike with no two-sided quote there "
   + "has its IV read off the nearest solved strikes, flat beyond the last one, and its cell leads with ~.";
 /**
- * Why a chain has no IV at all: every out-of-the-money contract is offered with
- * no bid (a short-Treasury fund's, whose strikes sit a point apart around a price
- * that moves pennies a day), so there is no midpoint to solve one from. An
- * in-the-money quote's spread is wider than its time value and prices no volatility.
+ * Why a chain has no IV at all: every out-of-the-money contract is offered with no bid (a
+ * short-Treasury fund's, whose strikes sit a point apart around a price that moves pennies a day), so there is no midpoint to solve one from.
  */
 export const IV_UNSOLVED_NOTE = "no IV: no out-of-the-money strike has a bid to solve it from";
 export const IV_UNSOLVED_SHORT = "no IV: no OTM bid";

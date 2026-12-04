@@ -18,11 +18,7 @@ export const catalystSymbol = (event: CatalystEvent): string | null => {
   return party?.ticker ? publicTickerKey(party.ticker, party.exchange ?? undefined) : null;
 };
 export const catalystTickers = (event: CatalystEvent) => [...new Set(event.parties.filter((p) => p.ticker).map((p) => publicTickerKey(p.ticker!, p.exchange ?? undefined)))].join(", ");
-/**
- * A source named the event but withheld its date (a company's PDUFA target
- * without the day). The filing's date is when it was said, so the row has no
- * date of its own; only the announcement and observation dates stand.
- */
+/** A source named the event but withheld its date (a company's PDUFA target without the day). */
 export const catalystDateWithheld = (event: Pick<CatalystEvent, "metadata">, field: CatalystFilters["dateField"] = "any") =>
   event.metadata?.dateWithheld === true && field !== "announced" && field !== "observed";
 export const CATALYST_DATE_WITHHELD = "Date not disclosed";
@@ -320,11 +316,7 @@ export function catalystQuery(options: Record<string, unknown>, symbol?: string,
 
 const FILTER_KEYS = ["type", "agency", "country", "sector", "status", "source", "search", "from", "to", "upcoming"] as const;
 
-/**
- * Why a list is empty: a filter the reader set, or nothing linked to the
- * company. Litigation also says which court dockets are not collected, since
- * an empty list there otherwise reads as a company with no cases.
- */
+/** Why a list is empty: a filter the reader set, or nothing linked to the company. */
 export function catalystEmptyTitle(data: Pick<CatalystResponse, "coverage"> | null | undefined, query: CatalystFilters, changes: boolean, noun = "events"): string {
   if (data?.coverage.totalEvents === 0) return "Catalyst history is collecting.";
   if (changes) return "No observed status or date changes match.";

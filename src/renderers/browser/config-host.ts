@@ -55,17 +55,7 @@ function holdsGrid(screen: BrowserScreen | undefined): boolean {
   return !screen || holdsPaneGrid(screen);
 }
 
-/**
- * The first-visit workspace: six panes, with one company down the middle.
- * The research pane owns the symbol; the news and chart panes follow it, so
- * typing a new ticker while the research pane is focused swaps all three.
- * The market panes on either side stay put.
- *
- * A screen that holds no grid of panes (a phone, upright or on its side) gets
- * the same panes as one stack of tabs at the full width instead, the
- * company's first and the research pane in front: six panes side by side
- * there were a dozen columns each.
- */
+/** The first-visit workspace: six panes, with one company down the middle. */
 function createBrowserResearchLayout(symbol: string, screen?: BrowserScreen): LayoutConfig {
   const follow = { kind: "follow" as const, sourceInstanceId: BROWSER_RESEARCH_PANE_ID };
   const dockRoot: DockLayoutNode = holdsGrid(screen)
@@ -118,9 +108,7 @@ function asOneStack(saved: SavedLayout): SavedLayout {
 function createBrowserDefaultConfig(dataDir: string, search = "", screen?: BrowserScreen): AppConfig {
   const config = createDefaultConfig(dataDir);
   const entry = researchEntryFromSearch(search) ?? { symbol: "NVDA", tab: "overview" };
-  // A first visit starts with a research workspace around one company. Saved
-  // layouts retain their existing panes and bindings when a visitor returns,
-  // on any screen.
+  // A first visit starts with a research workspace around one company.
   const research: SavedLayout = {
     name: "Research",
     layout: createBrowserResearchLayout(entry.symbol, screen),
@@ -134,10 +122,7 @@ function createBrowserDefaultConfig(dataDir: string, search = "", screen?: Brows
   return browserReady(config);
 }
 
-/**
- * `screen` is read when the starter workspace is made (a first visit, or a
- * reset), so it fits the window then; without one it is the grid.
- */
+/** `screen` is read when the starter workspace is made (a first visit, or a reset), so it fits the window then. */
 export function createBrowserConfigStore(storage: StorageLike, search = "", screen?: () => BrowserScreen): ConfigStoreHost {
   const data = new SafeJsonStorage<unknown>(storage, BROWSER_STORAGE_KEYS.config, null);
   return {

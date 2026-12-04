@@ -122,9 +122,7 @@ export function InputSearchBar({
     if (focused && active) inputRef.current?.focus?.();
   }, [active, focused, focusToken, inputRef]);
 
-  // The terminal's field scrolls to its cursor. A value set from outside (a pane opened on a date) left the cursor at its
-  // end, which scrolled the start out of view: 2026-11-13 read "6-11-13". A field not being typed in shows its value
-  // from the start; typing picks up at its end.
+  // The terminal's field scrolls to its cursor.
   const editing = focused && active;
   const terminal = nativePaneChrome !== true;
   useEffect(() => {

@@ -11,11 +11,8 @@ import { logFailure } from "../../../utils/log-failure";
 
 export type IvMethod = "quote-mid" | "trade-close";
 /**
- * Which prices a trade-close reading was solved from: each option's closing
- * print, kept because it sat inside the closing two-sided quote (`print`), the
- * quote midpoint, used where a print sat outside it (`mid`), or both
- * (`mixed`). Absent when no closing quote was stored to check the prints
- * against, as for most history before the checks began.
+ * Which prices a trade-close reading was solved from: each option's closing print, kept because it sat
+ * inside the closing two-sided quote (`print`), the quote midpoint, used where a print sat outside it (`mid`), or both (`mixed`).
  */
 export type IvCloseBasis = "print" | "mid" | "mixed";
 export type IvCoverageStatus = "ready" | "backfilling" | "queued" | "unavailable";
@@ -31,9 +28,8 @@ export interface IvPoint {
   iv180: number | null;
   iv365: number | null;
   /**
-   * 30-day 25-delta put and call IV: on quote captures, and on trade closes
-   * from servers that read the wings from the closes too. Optional: a server
-   * that leaves them out has no skew history to give.
+   * 30-day 25-delta put and call IV: on quote captures, and on trade closes from servers that read the
+   * wings from the closes too.
    */
   put25_30?: number | null;
   call25_30?: number | null;
@@ -59,11 +55,8 @@ export interface IvStats {
   rankNote?: string | null;
 }
 /**
- * The latest 30-day 25-delta risk reversal (call IV minus put IV, decimal)
- * against its own prior 52 weeks, closes against closes (a symbol whose closes
- * carry no wings: quote captures against quote captures). Rank and percentile
- * come from `minSamples` prior sessions; until they reach back a year
- * (`fullYear`) a reader says how many there are. Absent from older servers.
+ * The latest 30-day 25-delta risk reversal (call IV minus put IV, decimal) against its own prior 52
+ * weeks, closes against closes (a symbol whose closes carry no wings: quote captures against quote captures).
  */
 export interface IvRiskReversalStats {
   value: number;
@@ -135,13 +128,7 @@ const IV_COVERAGE_REASONS: Partial<Record<IvCoverageStatus, string>> = {
   unavailable: "no options history",
 };
 
-/**
- * A name IV history does not collect, said plainly. The server collects at
- * most 400 requested names and keeps one only while it is requested within
- * 30 days; with that full, a new name is not collected and an idle one is no
- * longer collected (its readings stop where it went idle). Nothing says when
- * a slot frees, so no time is promised (docs/research-data.md#implied-volatility-history).
- */
+/** A name IV history does not collect, said plainly. */
 export function ivNotCollectedText(symbol: string, readings: boolean): string {
   return `${symbol} IV history is ${readings ? "no longer" : "not"} collected: coverage for requested names is full.`;
 }

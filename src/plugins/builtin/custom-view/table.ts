@@ -1,9 +1,6 @@
 /**
- * How a view's table draws its source's rows: the text of each cell, from
- * the spec's transform or the source's own format, and how wide each column
- * is set (docs/pane-conventions.md, "Columns in a narrow pane"): codes and
- * figures as wide as what they hold, the columns of names and sentences set
- * to grow with the pane.
+ * How a view's table draws its source's rows: the text of each cell, from the spec's transform or the
+ * source's own format, and how wide each column is set (docs/pane-conventions.md, "Columns in a narrow pane"): codes and figures as wide as what they hold, the columns of names and sentences set to grow with the pane.
  */
 
 import type { DataTableColumn } from "../../../components/ui/data-table/types";
@@ -28,9 +25,8 @@ export type ViewTableColumn = DataTableColumn & Pick<ViewCellColumn, "key" | "tr
 const ROW_SOURCE = Symbol("view row source");
 
 /**
- * How the source drew one row's cells, where the view's columns cannot say
- * it: a bundle's sections each format their own keys, and two sections can
- * format one key apart; an entry carries its value's text already formatted.
+ * How the source drew one row's cells, where the view's columns cannot say it: a bundle's sections
+ * each format their own keys, and two sections can format one key apart; an entry carries its value's text already formatted.
  */
 interface ViewRowSource {
   columns: ReadonlyMap<string, HeadlessPaneColumn>;
@@ -40,11 +36,7 @@ interface ViewRowSource {
 
 type SourcedRow = ViewRow & { [ROW_SOURCE]?: ViewRowSource };
 
-/**
- * Tags `row` with the columns and text its source drew it with. A symbol key
- * is no row key: filters, sorts, the source's key list and exports never see
- * it, and the copy a live quote makes of the row keeps it.
- */
+/** Tags `row` with the columns and text its source drew it with. */
 export function withViewRowSource(row: ViewRow, source: ViewRowSource): ViewRow {
   (row as SourcedRow)[ROW_SOURCE] = source;
   return row;
@@ -80,19 +72,16 @@ function formattedText(format: NonNullable<HeadlessPaneColumn["format"]>, value:
 }
 
 /**
- * The format a source draws a column's cells with: the text report's, which
- * says more than an export's (a time to the second, a list joined), except
- * for a value the report prints under its row rather than in its column.
+ * The format a source draws a column's cells with: the text report's, which says more than an export's
+ * (a time to the second, a list joined), except for a value the report prints under its row rather than in its column.
  */
 function sourceFormat(column: HeadlessPaneColumn): HeadlessPaneColumn["format"] {
   return column.underRow ? column.format : column.textFormat ?? column.format;
 }
 
 /**
- * A cell's text: the spec's transform when the column names one, else the
- * text the source draws the value with (the row's own section's format where
- * it has one), else the plain value.
- * `base` and `decimals` are formatViewValue's.
+ * A cell's text: the spec's transform when the column names one, else the text the source draws the
+ * value with (the row's own section's format where it has one), else the plain value.
  */
 export function viewCellText(row: ViewRow, column: Pick<ViewCellColumn, "key" | "transform" | "source">, base?: number, decimals?: number): string {
   const value = row[column.key];
@@ -110,10 +99,8 @@ export function viewCellText(row: ViewRow, column: Pick<ViewCellColumn, "key" | 
 }
 
 /**
- * The number a cell exports, for a column that shows it in its own unit:
- * CSV and `fn VIEW` keep the source's figure (123456789 for 123.46M) rather
- * than read it back from the text. A percent, an absolute value or an index
- * shows another number, which exports as it reads.
+ * The number a cell exports, for a column that shows it in its own unit: CSV and `fn VIEW` keep the
+ * source's figure (123456789 for 123.46M) rather than read it back from the text.
  */
 export function viewCellExportValue(row: ViewRow, column: Pick<ViewCellColumn, "key" | "transform">): number | undefined {
   const value = row[column.key];
@@ -126,9 +113,8 @@ const CODE_WIDTH = 12;
 /** The widest a column of names or sentences is set; the cells past it end in an ellipsis. */
 const TEXT_WIDTH = 40;
 /**
- * The width the column that grows is set to: it takes what the pane has
- * beyond the other columns, up to its whole text, so a narrow pane cuts a
- * long name before it pushes a figure out of view.
+ * The width the column that grows is set to: it takes what the pane has beyond the other columns, up
+ * to its whole text, so a narrow pane cuts a long name before it pushes a figure out of view.
  */
 const GROWING_WIDTH = 20;
 /** The widest a column of codes or figures is set, so one odd value cannot take the pane. */
@@ -150,18 +136,7 @@ function isWording(texts: readonly string[]): boolean {
   return characters > 0 && letters * 2 >= characters;
 }
 
-/**
- * Sets each column's width from what it holds on `rows`, the source's rows
- * as loaded, so a live tick never moves a column. A column of numbers is
- * right-aligned unless the spec or source aligns it; it and a column of
- * codes are as wide as their widest text, a cell more for a figure that
- * streams (`live`), whose next tick can be a digit longer. A column of names
- * or sentences (the source's `shrink`, or text longer than a code that is
- * mostly letters) is set to its widest text up to TEXT_WIDTH, except the one
- * with the longest text, which is set to at most GROWING_WIDTH and grows
- * with the pane: a name or a headline gets the pane's spare width, and a
- * ticker, a date or a publisher does not. A width the spec set is kept.
- */
+/** Sets each column's width from what it holds on `rows`, the source's rows as loaded, so a live tick never moves a column. */
 export function sizeViewColumns(
   columns: readonly ViewCellColumn[],
   rows: readonly ViewRow[],

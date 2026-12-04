@@ -45,10 +45,7 @@ const COLUMNS: HeadlessPaneColumn[] = [
   column("grade", { key: "traceGradeCode", header: "Grade" }),
 ];
 
-/**
- * One issuer's tape (`sharesOneIssuer`) leaves the issuer column out of the
- * text table, as the pane does; exports and piped output keep it.
- */
+/** One issuer's tape (`sharesOneIssuer`) leaves the issuer column out of the text table, as the pane does. */
 function reportColumns(bonds: readonly CorporateBond[]): HeadlessPaneColumn[] {
   if (!sharesOneIssuer(bonds)) return COLUMNS;
   return COLUMNS.map((spec) => spec.key === "issuerName" ? { ...spec, minTableWidth: Number.MAX_SAFE_INTEGER } : spec);

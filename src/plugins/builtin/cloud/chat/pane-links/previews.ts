@@ -5,10 +5,8 @@ import { plainUntrustedLine } from "../../../../../utils/untrusted-text";
 import type { PaneDef } from "../../../../../types/plugin";
 
 /**
- * What a share chip shows, read from the share itself and nothing else: its
- * title, the pane it holds and what that pane says it is, and the item the
- * pane was on when it was shared. The read does not count as a view of the
- * share.
+ * What a share chip shows, read from the share itself and nothing else: its title, the pane it holds
+ * and what that pane says it is, and the item the pane was on when it was shared.
  */
 export type SharePreview =
   | { status: "loading" }
@@ -114,9 +112,8 @@ export function peekSharePreview(id: string): SharePreview {
 }
 
 /**
- * Whether each of the shares is read yet, as one string that changes when one
- * of them is: for a parent that sizes its children's cards by what they say
- * (the terminal's composer). Reads each share as `useSharePreview` does.
+ * Whether each of the shares is read yet, as one string that changes when one of them is: for a parent
+ * that sizes its children's cards by what they say (the terminal's composer).
  */
 export function useSharePreviewStates(ids: readonly string[]): string {
   const key = ids.join(",");

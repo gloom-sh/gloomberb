@@ -1,7 +1,6 @@
 /**
- * Pre-market, after-hours and gap lists for MOST, served by the market
- * screener route beside gainers, losers and most active. Methodology:
- * docs/quote-board-data.md.
+ * Pre-market, after-hours and gap lists for MOST, served by the market screener route beside gainers,
+ * losers and most active.
  */
 
 export type CloudSessionMoversCategory = "premarket" | "afterhours" | "gaps";
@@ -58,9 +57,8 @@ export interface CloudSessionMoversPayload {
   asOf: string;
   stale?: boolean;
   /**
-   * `delayed` for an account without Pro: the list as it was built at least
-   * `delayMinutes` before it was served, as old as that account's quotes,
-   * and `asOf` that time. Absent on Pro's live list.
+   * `delayed` for an account without Pro: the list as it was built at least `delayMinutes` before it was
+   * served, as old as that account's quotes, and `asOf` that time.
    */
   access?: "delayed";
   delayMinutes?: number;

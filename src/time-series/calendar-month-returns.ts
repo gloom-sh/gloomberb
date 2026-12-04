@@ -13,21 +13,16 @@ export function venueMonth(now: number, exchange: string): { year: number; month
 }
 
 /**
- * The trailing range of daily closes over `years` (one year or five), read
- * when a source answers no dated history (`calendarMonthReturnsRequest` failed
- * or came back empty). It starts days into the month before the window, so
- * five years of month-end closes give 59 returns, not 60.
+ * The trailing range of daily closes over `years` (one year or five), read when a source answers no
+ * dated history (`calendarMonthReturnsRequest` failed or came back empty).
  */
 export function trailingDailyClosesRequest(instrument: InstrumentRef, years: number): ChartRequest {
   return { instrument, bufferRange: years <= 1 ? "1Y" : "5Y", granularity: "resolution", resolution: "1d" };
 }
 
 /**
- * The daily closes `years` × 12 calendar-month returns are read from: from the
- * first day of the month before the window's first month, so every month has
- * the close it is measured from, to the end of the UTC day, so a day keeps one
- * request. The window ends with the last month finished on the venue's
- * calendar. KELLY's History tab, its report and its screenshots ask for it alike.
+ * The daily closes `years` × 12 calendar-month returns are read from: from the first day of the month
+ * before the window's first month, so every month has the close it is measured from, to the end of the UTC day, so a day keeps one request.
  */
 export function calendarMonthReturnsRequest(instrument: InstrumentRef, years: number, now = Date.now()): ChartRequest {
   const { year, month } = venueMonth(now, instrument.exchange ?? "");

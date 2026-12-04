@@ -13,12 +13,7 @@ import {
   formatReplyToast,
 } from "./utils";
 
-/**
- * How long an app in the background holds a chat banner. The reader may be
- * reading the message at that moment on another device or in a popped-out
- * window, which tells the server within a second; the banner goes up only if
- * the server still has the message unseen.
- */
+/** How long an app in the background holds a chat banner. */
 const BACKGROUND_ALERT_DELAY_MS = 2_000;
 
 type Notify = (notification: AppNotificationRequest) => AppNotificationDelivery | void;
@@ -45,22 +40,12 @@ function isReadHere(channel: ChannelRuntimeState, messageId: string): boolean {
   return messageIndex >= 0 && messageIndex <= viewedIndex;
 }
 
-/**
- * Tells the server how a notification reached the reader. `seen`: where they
- * were looking (the open channel, a toast in the foreground), which also
- * stops the phone push waiting on it. Without it, only a banner on a
- * computer nobody may be at, which still stops the email and the reminder on
- * the next reconnect.
- */
+/** Tells the server how a notification reached the reader. */
 function acknowledge(notification: ChatNotification, seen: boolean): void {
   void apiClient.markChatNotificationsDelivered([notification.id], { seen }).catch(() => {});
 }
 
-/**
- * Decides, once per message, whether a chat notification shows in the status
- * bar, as a toast or as a desktop banner. A message already read here or on
- * another device stays quiet, whether it arrives live or again on reconnect.
- */
+/** Decides, once per message, whether a chat notification shows in the status bar, as a toast or as a desktop banner. */
 export class ChatNotificationAlerts {
   private readonly notifiedMessageIds = new Set<string>();
   private readonly waiting = new Map<string, ReturnType<typeof setTimeout>>();
@@ -130,9 +115,8 @@ export class ChatNotificationAlerts {
   }
 
   /**
-   * A DM or group message, a mention or a reply, while the app is in front:
-   * the status bar shows it in place of the toast when it has room, and the
-   * server hears it was seen, as for a toast. Channel chatter never shows there.
+   * A DM or group message, a mention or a reply, while the app is in front: the status bar shows it in
+   * place of the toast when it has room, and the server hears it was seen, as for a toast.
    */
   private presentInStatusBar(notification: ChatNotification, channel: ChatChannel | undefined): boolean {
     const direct = channel?.kind === "direct" || channel?.kind === "group";

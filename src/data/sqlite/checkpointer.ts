@@ -32,14 +32,7 @@ export const CHECKPOINTER_STUCK_AFTER_MS = 30_000;
 
 const checkpointLog = debugLog.createLogger("sqlite");
 
-/**
- * Runs on its own thread with its own connection. A passive checkpoint
- * copies what it can without waiting on a lock and never stops the app's
- * connection from reading or writing meanwhile. It flushes the WAL to disk
- * before copying it, and the database after: that flush is what makes the
- * app's writes of user data durable (access.ts), so it never runs with
- * `synchronous=OFF`.
- */
+/** Runs on its own thread with its own connection. */
 const WORKER_SOURCE = `
 import { Database } from "bun:sqlite";
 let db = null;
@@ -225,11 +218,7 @@ export function startWalCheckpointer(
     }
   };
 
-  /**
-   * Restarts the clock whenever the thread answers and still owes one. A
-   * thread stuck without an error event would otherwise leave user writes
-   * unflushed until the backstop checkpoint or close.
-   */
+  /** Restarts the clock whenever the thread answers and still owes one. */
   const watch = () => {
     stopWatching();
     if (owed === 0 || failed || stopped) return;

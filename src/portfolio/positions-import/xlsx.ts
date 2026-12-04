@@ -1,9 +1,6 @@
 /**
  * The first (or recognised holdings) sheet of an Excel workbook (.xlsx) as rows of cell text, for the
- * brokers whose positions page downloads only a workbook. Text cells read as
- * written, numbers in plain decimal notation (12.5, never 1.25E1), and a
- * number formatted as a date as its YYYY-MM-DD day. Formulas read as the value
- * Excel saved with them. Nothing else of the workbook is read.
+ * brokers whose positions page downloads only a workbook.
  */
 import { unzipSync } from "fflate";
 
@@ -36,11 +33,8 @@ interface XmlElement {
 }
 
 /**
- * The `name` elements of `xml` in order, found with indexOf so any input is
- * read in one pass: an element left unclosed ends the scan, a start tag
- * longer than any real one is passed over, and `<row/>` is an empty row that
- * takes nothing after it. Elements of the same name are not nested in the
- * parts read (rows, cells, strings, runs).
+ * The `name` elements of `xml` in order, found with indexOf so any input is read in one pass: an
+ * element left unclosed ends the scan, a start tag longer than any real one is passed over, and `<row/>` is an empty row that takes nothing after it.
  */
 function* xmlElements(xml: string, name: string): Generator<XmlElement> {
   const open = `<${name}`;

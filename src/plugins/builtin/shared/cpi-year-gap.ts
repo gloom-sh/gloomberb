@@ -1,8 +1,4 @@
-/**
- * The months BLS never published a CPI index for: October 2025, which the
- * 2025 shutdown left uncollected. Every index of the release, all items and
- * core among them, has no level that month, so a change against it has none.
- */
+/** The months BLS never published a CPI index for: October 2025, which the 2025 shutdown left uncollected. */
 const UNPUBLISHED_CPI_MONTHS: ReadonlySet<string> = new Set(["2025-10"]);
 
 const MONTH_NAMES = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November",

@@ -35,13 +35,7 @@ function draftFor(draft: PromptDraft, userId: string | null): PromptDraft {
   return draft.userId === userId ? draft : { userId, ...EMPTY_DRAFT };
 }
 
-/**
- * The first-chat handle prompt for an account still on its signup
- * placeholder. It never blocks the channel: it sits above the composer until
- * the person saves a handle or says "Not now", which this device remembers
- * for that account. Everything it holds belongs to the account it was typed
- * for, and a save that finishes after another account signed in is dropped.
- */
+/** The first-chat handle prompt for an account still on its signup placeholder. */
 export function useChatHandlePrompt({
   user,
   accountType,

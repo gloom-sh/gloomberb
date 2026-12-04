@@ -60,13 +60,7 @@ export interface UsageCountsPayload {
   counts: FunctionUsageCount[];
 }
 
-/**
- * Body of `POST /telemetry/experiment`: an install experiment, filed under the
- * install id like the usage counts. `experiment_assign` asks for the arm to
- * show now, `experiment_exposed` confirms the arm the app went on with and is
- * counted as the exposure; the other events end the change, with counts only,
- * never what was picked.
- */
+/** Body of `POST /telemetry/experiment`: an install experiment, filed under the install id like the usage counts. */
 export type InstallExperimentReport = {
   installId: string;
   surface: UsageCountsSurface;
@@ -159,12 +153,7 @@ function fitCommandSearchReport(report: CommandSearchReport): CommandSearchRepor
 export class CloudTelemetryApi {
   constructor(private readonly request: CloudApiRequest) {}
 
-  /**
-   * Sends a batch of app errors. The session goes along when one exists, so
-   * a signed-in report is tied to the account; a signed-out one is identified
-   * by the install id only. `keepalive` lets a browser finish the request
-   * after the page unloads.
-   */
+  /** Sends a batch of app errors. */
   reportCrashErrors(payload: CrashReportsPayload): Promise<void> {
     const controller = new AbortController();
     return withDeadline(
@@ -180,11 +169,7 @@ export class CloudTelemetryApi {
     );
   }
 
-  /**
-   * Sends a batch of function usage counts. The server reads the plan from
-   * the session and otherwise keeps the batch anonymous: it is filed under
-   * the install id, never the account.
-   */
+  /** Sends a batch of function usage counts. */
   reportUsageCounts(payload: UsageCountsPayload): Promise<void> {
     const controller = new AbortController();
     return withDeadline(
@@ -200,11 +185,7 @@ export class CloudTelemetryApi {
     );
   }
 
-  /**
-   * Asks for an install experiment's arm, or reports how its change ended.
-   * Filed under the install id, never the account; the caller checks the
-   * Usage setting allows it. Gives up after `timeoutMs`.
-   */
+  /** Asks for an install experiment's arm, or reports how its change ended. */
   reportInstallExperiment(payload: InstallExperimentReport, timeoutMs = REPORT_TIMEOUT_MS): Promise<InstallExperimentAnswer> {
     const controller = new AbortController();
     return withDeadline(
@@ -220,11 +201,7 @@ export class CloudTelemetryApi {
     );
   }
 
-  /**
-   * Stores how a command-bar search ended. The session goes along, since the
-   * row is the account's; the caller checks it exists and that the Usage
-   * setting allows the report.
-   */
+  /** Stores how a command-bar search ended. */
   reportCommandSearch(report: CommandSearchReport): Promise<void> {
     const body = fitCommandSearchReport(report);
     if (!body) return Promise.resolve();

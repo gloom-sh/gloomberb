@@ -10,19 +10,12 @@ import {
   type ResolvedPortfolioAccountState,
 } from "./summary";
 
-/**
- * Rows the open drawer needs: its title, the numbers the header row had no room
- * for, then every currency balance. The pane caps it; the drawer's own list only
- * scrolls by wheel, since the table keeps the paging keys.
- */
+/** Rows the open drawer needs: its title, the numbers the header row had no room for, then every currency balance. */
 export function cashMarginDrawerHeight(accountState: ResolvedPortfolioAccountState, detailCount: number): number {
   return 1 + (detailCount > 0 ? 1 : 0) + Math.max(1, accountState.visibleCashBalances.length);
 }
 
-/**
- * Opens from the `[c]ash` hint and takes no rows while closed. It continues
- * the header row rather than repeating it, so no number is shown twice.
- */
+/** Opens from the `[c]ash` hint and takes no rows while closed. */
 export function PortfolioCashMarginDrawer({
   accountState,
   detail,

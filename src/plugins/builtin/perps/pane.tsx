@@ -46,10 +46,8 @@ const withRankedRow = (entry: SectionedRow<Ranked>, row: PerpBoardRow): Sectione
   entry.kind === "item" ? { ...entry, item: { ...entry.item, row } } : entry;
 
 /**
- * The footer line for the rows on screen: each venue's own observation time, how old the oldest price is, `live` while
- * every one of them streams, and what the funding figures are, the line `fn PERP` and `shot PERP` end with. It keeps
- * ageing while the pane is seen (`since` is when the rows loaded), and is published for a capture to date itself the
- * same way.
+ * The footer line for the rows on screen: each venue's own observation time, how old the oldest price
+ * is, `live` while every one of them streams, and what the funding figures are, the line `fn PERP` and `shot PERP` end with.
  */
 function usePerpStatusLine(rows: readonly PerpBoardRow[], funding: readonly PerpBoardRow[], since: number | null, live = false): PaneFooterSegment[] {
   const declare = useCallback((now: number) => rows.length ? perpFreshness(rows, { funding, now, live }) : null, [rows, funding, live]);

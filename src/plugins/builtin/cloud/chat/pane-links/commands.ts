@@ -5,9 +5,8 @@ import { getPaneTemplateDisplayLabel, paneTemplateShortcutPrefixes } from "../..
 import type { CommandDef, PaneTemplateDef } from "../../../../../types/plugin";
 
 /**
- * What a function takes after its code in a message: what a pane function
- * takes from somebody else's words (function-arg.ts, which links share), or a
- * function's code for HELP (`HELP OMON`).
+ * What a function takes after its code in a message: what a pane function takes from somebody else's
+ * words (function-arg.ts, which links share), or a function's code for HELP (`HELP OMON`).
  */
 type ChatFunctionArg = FunctionArgKind | "code";
 
@@ -35,12 +34,7 @@ export interface ChatCommand {
   fn: ChatFunction;
 }
 
-/**
- * The commands a chip may run besides the functions that open panes: a
- * company's description and the help window. Every other command changes
- * settings or data (adds to a portfolio, switches the theme), which one click
- * on somebody else's message must never do, so its code stays text.
- */
+/** The commands a chip may run besides the functions that open panes: a company's description and the help window. */
 const OPENING_COMMAND_ARGS = new Map<string, ChatFunctionArg>([["security-description", "ticker"], ["help", "code"]]);
 
 export interface ChatFunctionSource {
@@ -57,10 +51,8 @@ function upperCodes(codes: readonly string[]): string[] {
 }
 
 /**
- * The functions of the app's own panes and plugins, by every code that runs
- * them, as the command bar matches its first word. A code the bar runs as a
- * command that is not one of those above is left out, even where a pane
- * shares it, since that command is what a click would run.
+ * The functions of the app's own panes and plugins, by every code that runs them, as the command bar
+ * matches its first word.
  */
 export function chatFunctionsFrom(source: ChatFunctionSource, core: readonly Command[] = coreCommands): ReadonlyMap<string, ChatFunction> {
   const byCode = new Map<string, ChatFunction>();
@@ -98,9 +90,8 @@ export function chatFunctionsFrom(source: ChatFunctionSource, core: readonly Com
 }
 
 /**
- * Everything the functions are built from, in one string: a plugin swapped,
- * a code moved to a command or a plugin switched off changes it, where the
- * number of templates and commands may stay the same.
+ * Everything the functions are built from, in one string: a plugin swapped, a code moved to a command
+ * or a plugin switched off changes it, where the number of templates and commands may stay the same.
  */
 function sourceSignature(source: ChatFunctionSource): string {
   let signature = source.disabledPlugins?.join(",") ?? "";

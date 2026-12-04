@@ -60,11 +60,7 @@ export function buildBuiltInFormRoute(
   });
 }
 
-/**
- * A plugin command's wizard as one form. Without values from a typed
- * argument, the command's own argument parser fills what it can from the
- * focused ticker, as a launch from a pane always has.
- */
+/** A plugin command's wizard as one form. */
 export function buildPluginCommandFormRoute(
   command: CommandDef,
   state: AppState,

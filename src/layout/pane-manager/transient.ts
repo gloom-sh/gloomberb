@@ -2,11 +2,7 @@ import type { LayoutConfig } from "../../types/config";
 import { getDockedPaneIds } from "./dock-tree";
 import { removePane } from "./layout-state";
 
-/**
- * Windows the app opens over a layout to work on layouts, not part of one:
- * the Layouts browser (LAY). A layout is never saved with one, so it reopens
- * without it, and its windows are counted without one.
- */
+/** Windows the app opens over a layout to work on layouts, not part of one: the Layouts browser (LAY). */
 const TRANSIENT_PANE_IDS: ReadonlySet<string> = new Set(["layout-marketplace"]);
 
 /** Whether a pane is a window no layout keeps (TRANSIENT_PANE_IDS): opened over a layout, never saved with one. */
@@ -17,9 +13,8 @@ export function isTransientPane(paneId: string): boolean {
 const withoutTransient = new WeakMap<LayoutConfig, LayoutConfig>();
 
 /**
- * The layout without its transient windows (TRANSIENT_PANE_IDS): the same
- * object when it has none, and the same result each time for one layout, so
- * a layout saved on every change stays one value while it does not change.
+ * The layout without its transient windows (TRANSIENT_PANE_IDS): the same object when it has none, and
+ * the same result each time for one layout, so a layout saved on every change stays one value while it does not change.
  */
 export function withoutTransientPanes(layout: LayoutConfig): LayoutConfig {
   if (!layout.instances.some((instance) => isTransientPane(instance.paneId))) return layout;
@@ -40,9 +35,8 @@ interface LayoutWindowCounts {
 }
 
 /**
- * How many windows a layout has in each place, its transient ones left out:
- * one count for the Layouts browser ("4 docked · 2 floating") and `gloom
- * layout`, so the two never disagree.
+ * How many windows a layout has in each place, its transient ones left out: one count for the Layouts
+ * browser ("4 docked · 2 floating") and `gloom layout`, so the two never disagree.
  */
 export function layoutWindowCounts(layout: LayoutConfig): LayoutWindowCounts {
   const saved = withoutTransientPanes(layout);

@@ -24,11 +24,7 @@ function splitConnectedSegments(
   return segments;
 }
 
-/**
- * Largest-Triangle-Three-Buckets. Keeps the first and last samples and one
- * representative from each interior bucket so a line still fits the pixel
- * budget without flattening extrema.
- */
+/** Largest-Triangle-Three-Buckets. */
 export function downsampleLttb(
   points: readonly CompositeProjectedPoint[],
   threshold: number,
@@ -176,11 +172,7 @@ function downsampleProjectedSeries(
   return points === series.points ? series : { ...series, points };
 }
 
-/**
- * The dates every stacked layer keeps: those the top layer keeps. Each layer
- * is drawn from the one below it, so layers sampled apart would leave slivers
- * and overlaps between their edges.
- */
+/** The dates every stacked layer keeps: those the top layer keeps. */
 function stackedSampleDates(panel: CompositePanelScene, pixelWidth: number): ReadonlySet<number> | null {
   const top = panel.series.findLast((entry) => entry.source.stacked);
   if (!top) return null;
@@ -201,10 +193,7 @@ function downsamplePanel(panel: CompositePanelScene, pixelWidth: number): Compos
   return changed ? { ...panel, series } : panel;
 }
 
-/**
- * Caps each panel's projected series to the plot's pixel budget. Cursor
- * snapping still uses the full `dates` / `dateRatios` lists on the scene.
- */
+/** Caps each panel's projected series to the plot's pixel budget. */
 export function downsampleCompositeChartScene(
   scene: CompositeChartScene,
   pixelWidth: number,

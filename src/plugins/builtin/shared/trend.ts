@@ -2,11 +2,7 @@ import { MISSING_VALUE, formatNumber } from "../../../utils/format";
 
 const MS_PER_DAY = 86_400_000;
 
-/**
- * A log fit suits a level that compounds. A measure that can sit at or below
- * zero, like an excess yield or most economic statistics, needs the linear one,
- * since taking logs would silently drop exactly its most extreme readings.
- */
+/** A log fit suits a level that compounds. */
 export type TrendModel = "log" | "linear";
 
 export interface TrendPoint {

@@ -50,9 +50,7 @@ type DropOrder = readonly (string | readonly string[])[];
 // goes before the expiry, which names the contract on the curve's time axis.
 const CONTRACTS_DROP_ORDER: DropOrder = ["percentile", "volume", INTEREST, "notice", "asOf", "change", "settle", "expiry"];
 const column = (id: string) => COLUMNS.find((entry) => entry.id === id)!;
-// The curve's rows move with the look-back curves drawn above them; the
-// footer carries the quote time every row would otherwise repeat. The session
-// change stays on Contracts, where the full table has the width for it.
+// The curve's rows move with the look-back curves drawn above them; the footer carries the quote time every row would otherwise repeat.
 const CURVE_COLUMNS: DataTableColumn[] = [
   column("symbol"), column("expiry"), column("settle"), column("price"),
   { id: "change1w", label: "VS 1W", width: 10, align: "right" },
@@ -60,9 +58,7 @@ const CURVE_COLUMNS: DataTableColumn[] = [
   column("percentile"), column("oi"), column("oiDate"), column("volume"),
 ];
 const CURVE_DROP_ORDER: DropOrder = ["percentile", "volume", "change1m", INTEREST, "change1w", "settle", "expiry"];
-// A crypto curve also reads against spot. Its widths are the tightest each column
-// holds (BTCV26.CME, 128000.00), so the two new columns fit beside the rest, and
-// a narrow pane drops the least useful ones before a number would be clipped.
+// A crypto curve also reads against spot.
 const BASIS_CURVE_COLUMNS: DataTableColumn[] = [
   { ...column("symbol"), width: 10 }, column("expiry"), { ...column("settle"), width: 10 }, { ...column("price"), width: 10 },
   { id: "vsSpot", label: "VS SPOT", width: 9, align: "right" },
@@ -82,10 +78,7 @@ const contractKey = (row: FuturesContract) => row.symbol;
 const contractDate = (row: FuturesContract) => new Date(row.expiration);
 const sentenceCase = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
 
-/**
- * The footer's spot, naming what the quote is and its feed; a narrow footer gives those up before the price and its
- * time. Each basis reads the spot in its own trade's minute, so a quote gone stale only says so.
- */
+/** The footer's spot, naming what the quote is and its feed; a narrow footer gives those up before the price and its time. */
 function spotSegment(spot: CurveSpot, root: string, clock: number): PaneFooterSegment {
   if (spot.status !== "ok") return { id: "spot", parts: [{ text: spot.reason ?? `no ${spot.symbol} quote`, tone: "warning" }] };
   const label = curveSpotLabel(spot, root, clock);

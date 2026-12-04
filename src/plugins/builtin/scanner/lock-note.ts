@@ -20,14 +20,7 @@ const OPTIONS_ROUTE: FreeRoute = {
   },
 };
 
-/**
- * FLOW is Pro whole: the one scanner with no delayed tier to fall back to.
- * The options chain needs no account and lists each contract's day volume and
- * open interest, the raw counts behind a sweep or a block, without the prints.
- * FLOW takes a ticker only to narrow the market to one name, so the note
- * repeats it only when the reader gave one, and only when the listing has
- * options served: FLOW's prints are of the same US options.
- */
+/** FLOW is Pro whole: the one scanner with no delayed tier to fall back to. */
 export const FLOW_LOCK: ProLock = {
   token: "FLOW",
   argument: "optional",

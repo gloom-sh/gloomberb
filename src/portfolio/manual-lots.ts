@@ -13,11 +13,7 @@ export function manualPortfolioLots(ticker: TickerRecord, portfolioId: string): 
 export interface ManualPortfolioPositionPrefill {
   /** The manual lots the ticker holds in the portfolio. Setting a position replaces every one of them. */
   lotCount: number;
-  /**
-   * The lot itself, or the total of several: signed shares added up, cost
-   * averaged by shares, in their common currency. Null with no lot, and with
-   * several that cannot be totalled.
-   */
+  /** The lot itself, or the total of several: signed shares added up, cost averaged by shares, in their common currency. */
   position: TickerPosition | null;
   /** The currencies of several lots that disagree. They are not totalled across currencies. */
   currencies?: string[];
@@ -26,9 +22,8 @@ export interface ManualPortfolioPositionPrefill {
 }
 
 /**
- * Why the cost FX rates of several lots cannot become one: some lots convert
- * their cost at the rate they were bought at and some at today's, the lots are
- * in different currencies, or their rates convert into different currencies.
+ * Why the cost FX rates of several lots cannot become one: some lots convert their cost at the rate
+ * they were bought at and some at today's, the lots are in different currencies, or their rates convert into different currencies.
  */
 export type LotCostFxConflict = "todays-rate" | "lot-currencies" | "rate-currencies";
 
@@ -49,18 +44,8 @@ function lotCostFx(lot: TickerPosition): { rate: number; currency: string } | nu
 }
 
 /**
- * The purchase date and cost FX rate several lots keep when they become one
- * position (a set over several lots, or a team's new count collapsing them):
- *
- * - The date is the earliest of the lots': the PF ACQ and HELD columns read the
- *   earliest lot already, so it reads the same after the merge.
- * - The rate is the lots' rates weighted by each lot's cost (shares times
- *   average cost), so the position's cost converts to exactly what the lots'
- *   costs did; by shares when a lot has no cost, there being no cost to keep.
- *
- * A rate is kept only when it is honest: every held lot has one, into one
- * currency, and the lots share a currency. Otherwise `costFxConflict` says why
- * and there is no rate. A lot of no shares weighs nothing and blocks nothing.
+ * The purchase date and cost FX rate several lots keep when they become one position (a set over
+ * several lots, or a team's new count collapsing them).
  */
 export function mergeLotCostTerms(lots: readonly TickerPosition[]): MergedLotCostTerms {
   const dated = lots
@@ -97,11 +82,8 @@ function tidyNumber(value: number): number {
 }
 
 /**
- * A ticker's manual holding in one portfolio as a single position, for what
- * starts from it: the position form (so an unchanged save keeps the holding)
- * and team collection sync (the quantity it sends and compares). One lot is
- * itself; several are consolidated into the position a save would leave,
- * instead of whichever lot came first.
+ * A ticker's manual holding in one portfolio as a single position, for what starts from it: the
+ * position form (so an unchanged save keeps the holding) and team collection sync (the quantity it sends and compares).
  */
 export function getManualPortfolioPositionPrefill(ticker: TickerRecord, portfolioId: string): ManualPortfolioPositionPrefill {
   const lots = manualPortfolioLots(ticker, portfolioId);

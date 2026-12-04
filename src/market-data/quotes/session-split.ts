@@ -11,11 +11,7 @@ export function readSessionSplit(value: unknown, divisor = 1): QuoteSessionSplit
   return { exDate, priceFactor, sourcePreviousClose: sourcePreviousClose / divisor };
 }
 
-/**
- * A split as shares before and after: "3-for-1" for a price factor of 1/3,
- * "1-for-10 reverse" for 10, "3-for-2" for 2/3. Null for a factor no pair of
- * whole share counts up to 1,000 gives.
- */
+/** A split as shares before and after: "3-for-1" for a price factor of 1/3, "1-for-10 reverse" for 10, "3-for-2" for 2/3. */
 export function splitRatioText(priceFactor: number): string | null {
   if (!positive(priceFactor) || priceFactor === 1) return null;
   for (let before = 1; before <= 1000; before++) {

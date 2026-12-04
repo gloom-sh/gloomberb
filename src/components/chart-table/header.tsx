@@ -40,10 +40,8 @@ export interface ChartTableChart {
   /** Content with a natural height (a few bars): the band never takes more, the table gets the rest. */
   maxRows?: number;
   /**
-   * The most of the height the zone may take, query bar, figures and chart
-   * together, as a share (a third), for a board whose rows are the point and
-   * whose chart is context: it goes in the table's `rootAfter`, under the
-   * rows, and the chart gives way to a strip below its readable rows.
+   * The most of the height the zone may take, query bar, figures and chart together, as a share (a
+   * third), for a board whose rows are the point and whose chart is context: it goes in the table's `rootAfter`, under the rows, and the chart gives way to a strip below its readable rows.
    */
   maxShare?: number;
   /** The strip for a custom chart; kit series derive their own. Null keeps no strip. */
@@ -68,9 +66,8 @@ export interface ChartTableChart {
   /** The history is still loading: the band keeps its rows so the table does not jump. */
   loading?: boolean;
   /**
-   * Shown in the band when the series have nothing to draw, so a chart that
-   * follows the selected row keeps its rows on a row without history instead
-   * of the table jumping up and back.
+   * Shown in the band when the series have nothing to draw, so a chart that follows the selected row
+   * keeps its rows on a row without history instead of the table jumping up and back.
    */
   empty?: string;
 }

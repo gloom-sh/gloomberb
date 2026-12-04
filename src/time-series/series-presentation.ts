@@ -46,10 +46,8 @@ export function resolvePriceHistoryIntegrity(
 }
 
 /**
- * What sets a price's scale beyond its currency: the physical quantity it
- * counts ("gallon" for USD / gallon, "barrel" for USD/bbl), or "currency" for
- * an FX rate (USD / EUR). Null for a bare currency, a share or a unit, which
- * scale as any price in their currency does.
+ * What sets a price's scale beyond its currency: the physical quantity it counts ("gallon" for USD /
+ * gallon, "barrel" for USD/bbl), or "currency" for an FX rate (USD / EUR).
  */
 function scaleQuantity(unit: string): string | null {
   const slash = unit.indexOf("/");
@@ -89,19 +87,15 @@ function drawnInPriceOf(entry: ResolvedSeries, price: ResolvedSeries): boolean {
 }
 
 /**
- * Which prices of a set split onto an axis of their own, by the set they are
- * in: decided once every price in it has bars, then kept, so the axes of a
- * chart never trade places as its bars load, make a new high or pan.
+ * Which prices of a set split onto an axis of their own, by the set they are in: decided once every
+ * price in it has bars, then kept, so the axes of a chart never trade places as its bars load, make a new high or pan.
  */
 const distantPriceSplits = new Map<string, ReadonlySet<string>>();
 const DISTANT_PRICE_SPLITS_KEPT = 256;
 
 /**
- * Prices in one unit whose sizes are an order apart, sharing the left axis of
- * a panel with nothing on its right: those under SHARED_AXIS_LEVEL_SHARE of
- * the largest move to the right axis, with what is drawn in their price, so
- * each reads on a scale of its own. Silver at $52 beside gold at $4,050 drew
- * as a flat line on gold's $0-$4K axis. Series a spec placed stay.
+ * Prices in one unit whose sizes are an order apart, sharing the left axis of a panel with nothing on
+ * its right: those under SHARED_AXIS_LEVEL_SHARE of the largest move to the right axis, with what is drawn in their price, so each reads on a scale of its own.
  */
 function splitDistantPrices(series: ResolvedSeries[], requested: ReadonlyMap<string, ChartSeriesSpec["axis"]>): ResolvedSeries[] {
   const placed = (entry: ResolvedSeries) => requested.get(entry.id) === "left" || requested.get(entry.id) === "right";

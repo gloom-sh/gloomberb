@@ -18,20 +18,7 @@ interface TickerResearchGroupDef {
   views: readonly string[];
 }
 
-/**
- * Ticker Research's top strip, in order. Each group offers its views as
- * choices under the strip; a view is still known by its own tab id everywhere
- * else (saved layouts, a locked pane, `?tab=`, `--tab`, links between tabs,
- * the views people stay on), so the grouping is only how the strip reads.
- *
- * Trade is Chart with the ticket beside it, and closing the ticket goes back
- * to Chart (`ResearchTradeWorkspace`), so it is Chart's second view. ADR vs
- * Home, the receipt's price against its home line, is the last of
- * Financials. Signals, a drug developer's add-on waitlist, is the last of
- * Events, beside its catalysts. Each shows only for some tickers, so each
- * comes after the views every ticker has. A plugin's own tab is in no group:
- * it gets its own top tab after these (`groupTickerResearchTabs`).
- */
+/** Ticker Research's top strip, in order. */
 const TICKER_RESEARCH_GROUPS: readonly TickerResearchGroupDef[] = [
   { id: "overview", name: "Overview", views: ["overview"] },
   { id: "chart", name: "Chart", views: ["chart", "broker-trade"] },
@@ -47,11 +34,8 @@ const TICKER_RESEARCH_GROUPS: readonly TickerResearchGroupDef[] = [
 ];
 
 /**
- * What a view was called before it was named apart from its group (Financials
- * > Financials, Analysts > Analyst, Notes > Notes): `--tab analyst` and a
- * typed label still open it. Ids never changed; Financials > Dividends, now
- * Dividend Yield, keeps no alias, as `--tab dividends` has always opened
- * Events > Dividends.
+ * What a view was called before it was named apart from its group (Financials > Financials, Analysts >
+ * Analyst, Notes > Notes): `--tab analyst` and a typed label still open it.
  */
 const FORMER_VIEW_NAMES: Readonly<Record<string, readonly string[]>> = {
   financials: ["Financials"],
@@ -62,21 +46,16 @@ const FORMER_VIEW_NAMES: Readonly<Record<string, readonly string[]>> = {
 };
 
 /**
- * The names a typed tab (`--tab`, `?tab=`) opens a view, a group or Dividends
- * by besides its id: its name in every language the app ships, as the pane
- * labels it in any of them (`Resumen` is Overview), and the view's former
- * names. The pane and the check before it opens read the same list.
+ * The names a typed tab (`--tab`, `?tab=`) opens a view, a group or Dividends by besides its id: its
+ * name in every language the app ships, as the pane labels it in any of them (`Resumen` is Overview), and the view's former names.
  */
 export function researchTabNames(id: string, name: string, otherNames: readonly string[] = []): string[] {
   return [...everyTranslation(name), ...otherNames.flatMap((other) => everyTranslation(other)), ...FORMER_VIEW_NAMES[id] ?? []];
 }
 
 /**
- * Every name `--tab` opens on some ticker: a registered view by id, name or
- * former name, a group (Ownership), and Dividends, each in any language
- * (`researchTabNames`). A command checks a typed tab against them before a
- * pane opens, so one no ticker has fails at once; which of them a ticker
- * shows, the pane says.
+ * Every name `--tab` opens on some ticker: a registered view by id, name or former name, a group
+ * (Ownership), and Dividends, each in any language (`researchTabNames`).
  */
 export function researchTabChoices(tabs: readonly { id: string; name: string; otherNames?: readonly string[] }[]): Array<{ value: string; label: string; aliases?: readonly string[] }> {
   return [
@@ -99,9 +78,8 @@ export interface TickerResearchTabGroup {
 const OWN_GROUP_PREFIX = "tab:";
 
 /**
- * The top tabs for the views a ticker has (`buildVisibleTickerResearchTabs`):
- * a group with none of them is left out, and a plugin's tab that belongs to
- * no group is a top tab of its own after the built-in ones, by its `order`.
+ * The top tabs for the views a ticker has (`buildVisibleTickerResearchTabs`): a group with none of
+ * them is left out, and a plugin's tab that belongs to no group is a top tab of its own after the built-in ones, by its `order`.
  */
 export function groupTickerResearchTabs(tabs: readonly TickerResearchTabSummary[]): TickerResearchTabGroup[] {
   const byId = new Map(tabs.map((tab) => [tab.id, tab]));

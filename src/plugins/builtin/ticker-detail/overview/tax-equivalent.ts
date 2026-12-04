@@ -10,11 +10,8 @@ import { formatFundYield } from "../../../../market-data/bond-funds";
 import type { StatField } from "./types";
 
 /**
- * A fund's tax-equivalent yield and muni/Treasury ratio for the overview, at
- * the rates `fn DES MUB --tax-rate 40.8` set on the pane: the same analysis
- * DVD, ETF and fundamentals show. Null without rates, and while the fund's
- * facts or the Treasury curve are still read, so a section is never drawn
- * and then withdrawn.
+ * A fund's tax-equivalent yield and muni/Treasury ratio for the overview, at the rates `fn DES MUB
+ * --tax-rate 40.8` set on the pane: the same analysis DVD, ETF and fundamentals show.
  */
 export function useOverviewTaxEquivalent(input: {
   symbol: string;
@@ -39,10 +36,8 @@ export function useOverviewTaxEquivalent(input: {
 }
 
 /**
- * The analysis as overview figures, as narrow as the bond figures beside
- * them: the rate, the tax-equivalent yield and what it is on, the ratio and
- * the Treasury it divides by. A figure that is missing reads `—` with why,
- * cut to fit; DVD and fundamentals give the formulas whole.
+ * The analysis as overview figures, as narrow as the bond figures beside them: the rate, the
+ * tax-equivalent yield and what it is on, the ratio and the Treasury it divides by.
  */
 export function taxEquivalentFields(analysis: TaxEquivalentAnalysis | { error: string }): StatField[] {
   const missing = (label: string, why: string): StatField => ({ label, value: MISSING_VALUE, detail: why, clipDetail: true });

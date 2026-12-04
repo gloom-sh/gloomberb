@@ -28,11 +28,7 @@ import { isProviderBusy, type ProviderBusyError } from "../sources/provider-erro
 
 export type { TickerOpenTarget } from "./search/types";
 
-/**
- * What an open that found nothing says: neither the key's own quote nor the
- * listing search found the listing. Opens from a board row, a link and the
- * command bar all say it the same way.
- */
+/** What an open that found nothing says: neither the key's own quote nor the listing search found the listing. */
 export function tickerOpenFailureMessage(symbol: string): string {
   return `Could not open ${symbol}: no quote or listing found.`;
 }

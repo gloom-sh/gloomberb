@@ -1,11 +1,4 @@
-/**
- * Series a plugin registers for the data catalog and the chart composer.
- *
- * One definition is one catalog entry: a named line with a unit and a
- * frequency that the composer can draw next to any other entry. A definition
- * either loads its own history (`load`) or points at something the composer
- * already draws (`expression`), such as a FRED series or a ticker field.
- */
+/** Series a plugin registers for the data catalog and the chart composer. */
 import type { ChartBarSize, ManualChartResolution } from "../time-series/resolution";
 
 /** How often a series gets a new observation. */
@@ -19,9 +12,8 @@ export type SeriesFrequency =
   | "irregular";
 
 /**
- * What a series asks for before it can be charted: a ticker (AAPL), an option
- * contract (AAPL 260618C00200000) or a crypto pair (BTC-USD). A series without
- * an input charts as it is.
+ * What a series asks for before it can be charted: a ticker (AAPL), an option contract (AAPL
+ * 260618C00200000) or a crypto pair (BTC-USD).
  */
 export type SeriesInput = "ticker" | "option" | "crypto";
 
@@ -29,9 +21,8 @@ export type SeriesInput = "ticker" | "option" | "crypto";
 export type SeriesDrawStyle = "line" | "area" | "step" | "columns" | "points";
 
 /**
- * Where a chart puts a series when it is added: `price` over its ticker's
- * price, on the price's axis (a moving average, a band around the price);
- * `panel` in a panel of its own under the price (an oscillator, a z-score).
+ * Where a chart puts a series when it is added: `price` over its ticker's price, on the price's axis
+ * (a moving average, a band around the price); `panel` in a panel of its own under the price (an oscillator, a z-score).
  */
 export type SeriesPlacement = "price" | "panel";
 
@@ -66,25 +57,16 @@ export interface SeriesLoadRequest {
   end?: Date;
   /** The symbol typed for a series with an `input`, upper case (AAPL, BTC-USD). */
   ticker?: string;
-  /**
-   * The bar size the chart draws prices in (`1d`, `1wk`, `5m`): the one it
-   * was set to, or its range's default. A series computed from a ticker's
-   * bars uses it to compute on the same bars.
-   */
+  /** The bar size the chart draws prices in (`1d`, `1wk`, `5m`): the one it was set to, or its range's default. */
   resolution?: ManualChartResolution;
   /**
-   * Set when the chart builds its bars from `resolution` bars rather than
-   * drawing those (`4h` from `1h`, `2d` from `1d`): the bar size it draws. A
-   * series computed from a ticker's bars builds them the same way with
-   * `aggregatePriceBars`, so its points fall on the chart's bars.
+   * Set when the chart builds its bars from `resolution` bars rather than drawing those (`4h` from `1h`,
+   * `2d` from `1d`): the bar size it draws.
    */
   barSize?: ChartBarSize;
   /**
-   * Set when the chart draws minute or hour bars with pre-market and
-   * after-hours trading (a US listing's start at 04:00 New York, on the
-   * clock). A series computed from a ticker's bars asks for the same session
-   * and passes `extendedHours` to `aggregatePriceBars`, so its bars start
-   * where the chart's do, even when the source serves the regular session only.
+   * Set when the chart draws minute or hour bars with pre-market and after-hours trading (a US listing's
+   * start at 04:00 New York, on the clock).
    */
   extendedHours?: boolean;
   signal?: AbortSignal;
@@ -120,19 +102,11 @@ export interface SeriesLinesLoadResult extends Omit<SeriesLoadResult, "points"> 
 export type SeriesLoadOutput = readonly SeriesPoint[] | SeriesLoadResult | SeriesLinesLoadResult;
 
 interface SeriesDefinitionBase {
-  /**
-   * `namespace:name`, unique across the app, e.g. `fear-greed:index`. The
-   * namespace belongs to the plugin that registers its first series; a loaded
-   * series charts as `CAP:<id>`. Letters, digits, `.`, `_` and `-`.
-   */
+  /** `namespace:name`, unique across the app, e.g. `fear-greed:index`. */
   id: string;
   /** What the catalog and the chart legend call the series. */
   name: string;
-  /**
-   * The unit every value is in. Series in the same unit share a chart axis.
-   * See `describeSeriesUnits()` for the accepted forms: `%`, `bp`, `index`,
-   * `USD`, `billion USD`, `thousand barrels/day` and so on.
-   */
+  /** The unit every value is in. */
   unit: string;
   frequency: SeriesFrequency;
   /** The catalog tab the series is listed under, such as "Credit" or "Sentiment". */
@@ -140,18 +114,15 @@ interface SeriesDefinitionBase {
   /** Extra words the catalog search matches, such as a ticker the series is often read against. */
   tags?: readonly string[];
   /**
-   * Words `fn G` charts the series by where a ticker goes (`hashrate`), each
-   * in lower case: only when no listing answers to the word, the quote source
-   * says it is not a ticker, and no other series has the word. A series with
-   * an `input` takes none.
+   * Words `fn G` charts the series by where a ticker goes (`hashrate`), each in lower case: only when no
+   * listing answers to the word, the quote source says it is not a ticker, and no other series has the word.
    */
   aliases?: readonly string[];
   /** One sentence for the catalog search and for `gloomberb` automation. */
   description?: string;
   /**
-   * The official body that publishes the data (a statistics agency, a central
-   * bank, an exchange regulator), when the series is public data. Never the
-   * service a plugin fetches it from.
+   * The official body that publishes the data (a statistics agency, a central bank, an exchange
+   * regulator), when the series is public data.
    */
   publisher?: string;
   /** The publisher's page for the series. */
@@ -163,25 +134,15 @@ interface SeriesDefinitionBase {
   limitation?: string;
   /** Ask for a ticker, an option or a crypto pair before charting. */
   input?: SeriesInput;
-  /**
-   * Where a chart draws the series when it is added. `price` needs a ticker
-   * `input` and a value in the ticker's price (unit `currency`). Without it,
-   * the series joins the main panel when it fits there.
-   */
+  /** Where a chart draws the series when it is added. */
   placement?: SeriesPlacement;
 }
 
 /** A series that loads its own history. */
 export interface LoadedSeriesDefinition extends SeriesDefinitionBase {
-  /**
-   * The observations from `request.start` to `request.end`, oldest or newest
-   * first. Returning more history than asked for is fine; the chart clips it.
-   */
+  /** The observations from `request.start` to `request.end`, oldest or newest first. */
   load(request: SeriesLoadRequest): SeriesLoadOutput | Promise<SeriesLoadOutput>;
-  /**
-   * For a series that changes during the day: how often, in milliseconds, a
-   * chart showing it loads it again. At least one minute.
-   */
+  /** For a series that changes during the day: how often, in milliseconds, a chart showing it loads it again. */
   refreshMs?: number;
   /** How the series is drawn when first added; a line when omitted. */
   style?: SeriesDrawStyle;
@@ -196,18 +157,12 @@ export interface LoadedSeriesDefinition extends SeriesDefinitionBase {
   rollsWith?: never;
 }
 
-/**
- * A catalog entry for something the chart composer already draws:
- * `FRED:UNRATE`, `UST:10Y`, `FUT:ES`, `^VIX:close`. With an `input`, write
- * `{ticker}` where the symbol goes: `{ticker}:close`.
- */
+/** A catalog entry for something the chart composer already draws: `FRED:UNRATE`, `UST:10Y`, `FUT:ES`, `^VIX:close`. */
 export interface ExpressionSeriesDefinition extends SeriesDefinitionBase {
   expression: string;
   /**
-   * For a formula of continuous futures (`(2*42*RB=F + 42*HO=F - 3*CL=F)/3`):
-   * the leg, as the formula writes it (`CL=F`), whose delivery month every
-   * other leg is priced in, all rolling together on its roll day. Without it
-   * each leg is its own front month.
+   * For a formula of continuous futures (`(2*42*RB=F + 42*HO=F - 3*CL=F)/3`): the leg, as the formula
+   * writes it (`CL=F`), whose delivery month every other leg is priced in, all rolling together on its roll day.
    */
   rollsWith?: string;
   load?: never;

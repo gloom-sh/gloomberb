@@ -1,47 +1,16 @@
-/**
- * A keyed in-memory cache that serves a loaded value for a while and shares a
- * load that is still out. It is what a plugin reaches for instead of keeping
- * its own `Map<key, { at, value }>` with a TTL constant and `Date.now() - at`
- * checks, each copy with its own rule for a concurrent call, a forced reload
- * and a failed load.
- *
- * It holds nothing across a restart, and `load` never answers with an expired
- * value. A pane whose data must outlive a restart, or fall back to the saved
- * copy when a refresh fails, wants `createPluginCache` (src/data/plugin-cache.ts).
- *
- * The rules, for every key:
- * - A fresh value is served as it is; a load that is still out is shared, so
- *   two callers never start two requests for one key. A load is shared for
- *   no longer than `ttlMs` (a number), so one that hangs cannot hold the key.
- * - `force` skips a fresh value and starts a load, except that it joins one
- *   that is already out when that load began after the value it would
- *   replace: panes that refresh together make one request, not one each.
- * - The last good value stays until a load brings a newer one. A forced
- *   load that fails, or brings a value `keep` refuses, leaves it in place,
- *   and `peek(key, { stale: true })` reads it past its TTL while a reload is
- *   out, for a view that keeps drawing the last copy.
- * - A load that rejects reaches every caller waiting on it. By default
- *   nothing is kept, so the next call asks again; `rejectionMs` keeps the
- *   rejection that long, for a load a poll would otherwise repeat each tick.
- * - A load runs as soon as `load` is called, not on a later tick.
- */
+/** A keyed in-memory cache that serves a loaded value for a while and shares a load that is still out. */
 export interface TtlCacheOptions<V> {
   /** How long a loaded value is served, from when it arrives; a function sets it per value. */
   ttlMs: number | ((value: V) => number);
-  /**
-   * Whether a loaded value is kept. One that is not still answers the callers
-   * waiting on it, and the next call loads again. Default: every value.
-   */
+  /** Whether a loaded value is kept. */
   keep?: (value: V) => boolean;
   /** How long a rejected load is kept and served again. Default 0: it is dropped. */
   rejectionMs?: number;
   /** The oldest keys go first past this many. Default: unbounded. */
   maxEntries?: number;
   /**
-   * Forgets a key whose value ran out, when another key is next stored, for a
-   * cache whose keys are open-ended and whose values are never read stale: a
-   * key asked for once then leaves when its TTL does, not when `maxEntries`
-   * pushes it out. Default false: the last good value stays, as above.
+   * Forgets a key whose value ran out, when another key is next stored, for a cache whose keys are
+   * open-ended and whose values are never read stale: a key asked for once then leaves when its TTL does, not when `maxEntries` pushes it out.
    */
   dropExpired?: boolean;
   /** The clock, for tests. */
@@ -51,21 +20,13 @@ export interface TtlCacheOptions<V> {
 export interface TtlCache<V> {
   /** The key's fresh value or the load already out for it; otherwise starts `load`. */
   load(key: string, load: () => V | PromiseLike<V>, options?: { force?: boolean }): Promise<V>;
-  /**
-   * The key's fresh value, `undefined` when it has none. `stale` also reads
-   * the last good value past its TTL, for a view that keeps drawing it until
-   * the next load lands.
-   */
+  /** The key's fresh value, `undefined` when it has none. */
   peek(key: string, options?: { stale?: boolean }): V | undefined;
   /** Whether the key's last load was rejected and `rejectionMs` still keeps that rejection. */
   failed(key: string): boolean;
   /** Keeps a value that arrived by another road, for the TTL. */
   set(key: string, value: V): void;
-  /**
-   * Forgets the key. With `only`, a promise `load` returned, forgets just the
-   * load or kept rejection it stands for, and only while it is still the
-   * key's: a caller that gives up on a load cannot drop a newer one.
-   */
+  /** Forgets the key. */
   delete(key: string, only?: Promise<V>): void;
   clear(): void;
 }

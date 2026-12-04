@@ -4,11 +4,7 @@ import { formatMoneyCompact } from "./format";
 import { adjacentQuarterPeriods, formatSplitRatio } from "./model";
 import type { FundDetailData, ThirteenFFilingGap, ThirteenFOtherManager, ThirteenFPeriodReport } from "./types";
 
-/**
- * Summary lines for the 13F text reports. Each says which quarters the rows
- * compare, that values are as filed, and, whenever rows are cut, how many
- * are shown and the option that shows the rest.
- */
+/** Summary lines for the 13F text reports. */
 
 /** The largest `--limit` the 13F report accepts. */
 export const THIRTEENF_MAX_LIMIT = 200;

@@ -2,12 +2,8 @@ import { isCryptoPairSymbol } from "../utils/crypto-pair";
 import { canonicalExchange, isKnownExchangeCode, parsePublicTickerKey } from "../utils/exchanges";
 
 /**
- * A perpetual market as a listing: the contract's own symbol on its venue,
- * saved and quoted like any other listing (`BZUSDT:BINANCE`). Gloom Cloud
- * names the market by its canonical id (`binance:BZUSDT`); a Hyperliquid
- * builder dex market (`hyperliquid:xyz:BRENTOIL`) is `XYZ-BRENTOIL:HYPERLIQUID`,
- * its dex before a dash, since a listing's symbol holds no colon. The venue is
- * the exchange, so the same contract name on two venues is two listings.
+ * A perpetual market as a listing: the contract's own symbol on its venue, saved and quoted like any
+ * other listing (`BZUSDT:BINANCE`).
  */
 
 /** Venue id in a market id, by the exchange code its listings carry. */
@@ -64,10 +60,7 @@ export function perpetualVenueName(exchange: string | null | undefined): string 
   return VENUE_NAMES[canonicalExchange(exchange ?? "")] ?? null;
 }
 
-/**
- * The listing of a Gloom Cloud market id (`binance:BZUSDT`,
- * `hyperliquid:default:BTC`, `hyperliquid:xyz:BRENTOIL`); null for anything else.
- */
+/** The listing of a Gloom Cloud market id (`binance:BZUSDT`, `hyperliquid:default:BTC`, `hyperliquid:xyz:BRENTOIL`). */
 export function perpetualListingOfMarket(marketId: string): PerpetualListing | null {
   const match = /^([a-z]+):(.+)$/i.exec(marketId.trim());
   if (!match) return null;

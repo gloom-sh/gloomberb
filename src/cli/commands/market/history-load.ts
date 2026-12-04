@@ -64,9 +64,8 @@ const VALID_RANGES = new Set<HistoryRange>(HISTORY_RANGES);
 export const HISTORY_RANGE_ALIASES = "5d, 1mo, 3mo, 6mo, 1y, 5y and max";
 
 /**
- * A range as typed, in any case and as other tools spell it: `1mo`, `1m` and
- * `1 month` are 1M, `1wk` and `5d` (a week's five sessions) 1W, `5yr` 5Y,
- * `max` ALL.
+ * A range as typed, in any case and as other tools spell it: `1mo`, `1m` and `1 month` are 1M, `1wk`
+ * and `5d` (a week's five sessions) 1W, `5yr` 5Y, `max` ALL.
  */
 function readHistoryRange(value: string): HistoryRange | null {
   const typed = value.trim().toUpperCase().replace(/\s+/g, "");
@@ -306,19 +305,8 @@ export function takeHistoryCurrency(args: string[], ctx: Parameters<CliCommandDe
 }
 
 /**
- * `history --currency USD`: each bar's prices converted from the listing's
- * currency at the daily FX close of its date, the close before it on a day
- * with none (a Sunday bar on Tadawul), never a rate of another week. A price
- * in a minor unit (pence, GBp or GBX; cents, ZAc; agorot, ILA) is read as its
- * fraction of the major currency, whose closes are read, and a minor unit
- * converted into is the same fraction: 115.8 GBp is £1.158, never 115.8
- * pounds, and GBp into GBP is no FX at all. A bar
- * still forming is converted at the latest close. Each row keeps its rate,
- * that close's date and its own close in `fxRate`, `fxDate` and
- * `localClose`, and a warning names the FX series read. Volume stays in
- * shares. Daily, weekly and monthly bars of a listing priced in a currency
- * only: index points, a pair's rate and intraday bars are refused. A history
- * already in the currency is as served.
+ * `history --currency USD`: each bar's prices converted from the listing's currency at the daily FX
+ * close of its date, the close before it on a day with none (a Sunday bar on Tadawul), never a rate of another week.
  */
 export async function convertListingHistory(
   history: ListingHistory,

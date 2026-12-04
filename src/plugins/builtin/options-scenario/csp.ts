@@ -11,23 +11,8 @@ import { amountUnit, exportPercent, UNKNOWN_CURRENCY, type ScenarioPosition } fr
 import { logFailure } from "../../../utils/log-failure";
 
 /**
- * A cash-secured put (docs/research-data.md#cash-secured-put): one short put
- * with the cash to buy the shares at the strike set aside. Figures, for the
- * position as entered:
- *
- * - cash secured = strike x multiplier x contracts
- * - premium received = entry price x multiplier x contracts; a `--strategy csp`
- *   seed enters at the quote midpoint
- * - yield on cash = premium / cash secured
- * - annualised yield = yield on cash x 365 / days to expiry (simple, not compounded)
- * - the same premium and yields at the bid, the price a sell order fills at
- *   without crossing the spread, when the put has a two-sided quote
- * - spread = ask - bid, and as a percent of the midpoint
- * - out of the money = (spot - strike) / spot, against the scenario's spot
- * - break-even = strike - entry price
- * - days to expiry = calendar days from the valuation date in New York to the expiry date
- * - earnings before expiry: yes when the next report is on or before the expiry date,
- *   no when it is after, unknown when the calendar has no upcoming date or could not be read
+ * A cash-secured put (docs/research-data.md#cash-secured-put): one short put with the cash to buy the
+ * shares at the strike set aside.
  */
 export interface CashSecuredPut {
   currency: string;
@@ -83,11 +68,7 @@ export interface CspEarnings {
   unavailable?: true;
 }
 
-/**
- * What `loadNextEarningsDate` answers when the earnings calendar could not be
- * read, in place of a date. Unlike null (no date published) it is reported as
- * unavailable. A string, so a capture can keep it in the pane's settings.
- */
+/** What `loadNextEarningsDate` answers when the earnings calendar could not be read, in place of a date. */
 export const EARNINGS_CALENDAR_UNAVAILABLE = "calendar-unavailable";
 
 const DAY_MS = 86_400_000;

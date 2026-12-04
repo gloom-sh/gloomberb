@@ -3,11 +3,8 @@ import type { CloudApiSocket } from "../api-client/socket";
 import type { AuthUser } from "../api-client/types";
 
 /**
- * A request whose response replaces the session credential in its headers, as the app's own transport takes it,
- * with its body held: returns once the headers are in (and the client has had the chance to tell its listeners),
- * the body still out and no account read for the new credential. `finish` lets the body in and puts the default
- * transport back; until then any other request through the transport is answered 503. The token is the caller's
- * synthetic value.
+ * A request whose response replaces the session credential in its headers, as the app's own transport
+ * takes it, with its body held: returns once the headers are in (and the client has had the chance to tell its listeners), the body still out and no account read for the new credential.
  */
 export async function replaceCredentialInResponseHeaders(token: string): Promise<{ finish: () => Promise<void> }> {
   const body = Promise.withResolvers<string>();

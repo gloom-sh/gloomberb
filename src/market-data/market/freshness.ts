@@ -182,10 +182,7 @@ const exchangeLocalTimeFormatters = new Map<string, Intl.DateTimeFormat>();
 
 type UsSessionState = Exclude<MarketState, never>;
 
-// Every streamed tick asks for local dates and session states, and each
-// Intl.DateTimeFormat call costs microseconds. Their inputs only matter to the
-// minute (sessions and dates change on whole minutes), so answers are reused
-// per minute and zone; the caches stay small across a day of streaming.
+// Every streamed tick asks for local dates and session states, and each Intl.DateTimeFormat call costs microseconds.
 const MINUTE_CACHE_LIMIT = 4096;
 const localDateCache = new Map<string, string | null>();
 const localMinuteCache = new Map<string, number | null>();

@@ -9,18 +9,11 @@ export interface DialogActionsProps {
   alignEnd?: boolean;
   /** Buttons that do not fit wrap to another row. */
   wrap?: boolean;
-  /**
-   * Desktop and web: keys no button carries and a quiet note, across from
-   * the buttons. The terminal says these in the dialog's footer line.
-   */
+  /** Desktop and web: keys no button carries and a quiet note, across from the buttons. */
   hints?: DialogDesktopFooter;
 }
 
-/**
- * The row of buttons that answers a dialog. On the desktop and the web the
- * buttons show their keys and `hints` sit on the same row, so the dialog
- * needs no key line under it.
- */
+/** The row of buttons that answers a dialog. */
 export function DialogActions({ children, alignEnd = false, wrap = false, hints }: DialogActionsProps) {
   const HostDialogActions = useUiHost().DialogActions as ComponentType<DialogActionsProps> | undefined;
   if (HostDialogActions) {

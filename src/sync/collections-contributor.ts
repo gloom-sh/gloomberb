@@ -141,9 +141,7 @@ export const coreCollectionsSyncContributor: SyncContributor = {
     if (changed.length > 0) dispatch({ type: "SET_TICKERS", tickers: nextTickers });
     // The moved targets first, so a stop before the rows strands none on an emptied key.
     if (suffixed.config) await saveConfigImmediately(suffixed.config);
-    // Written one at a time, so an edit or a broker sync can replace a row
-    // before its turn. That copy is newer and its writer saves it; this one
-    // written over it would come back at launch as an edit and be pushed.
+    // Written one at a time, so an edit or a broker sync can replace a row before its turn.
     for (const record of changed) {
       if (getState().tickers.get(record.metadata.ticker) !== record) continue;
       await tickerRepository.saveTicker(record);
@@ -152,12 +150,8 @@ export const coreCollectionsSyncContributor: SyncContributor = {
 };
 
 /**
- * An older build still files lots under a vendor's suffixed key (GARAN.IS)
- * and pushes them: pulled, they merge into the listing's row here as at
- * launch (`mergeSuffixedListings`), each lot once, so they never count in
- * both rows or go back out under the old key. The merged rows replace their
- * entries in `tickers` and `changed`; the config comes back with targets
- * moved, or null when none moved.
+ * An older build still files lots under a vendor's suffixed key (GARAN.IS) and pushes them: pulled,
+ * they merge into the listing's row here as at launch (`mergeSuffixedListings`), each lot once, so they never count in both rows or go back out under the old key.
  */
 function mergePulledSuffixedListings(
   tickers: Map<string, TickerRecord>,

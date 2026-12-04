@@ -36,30 +36,17 @@ export interface SetManualPortfolioPositionInput {
   /** Null when the cost is not known (a broker export that gives none): the lot is saved without one. */
   avgCost: number | null;
   currency: string;
-  /**
-   * A future's contract multiplier from its terms (futuresContractSize). Left
-   * out, the lot keeps the one it had, so an edit while the terms cannot be
-   * read does not unsize it.
-   */
+  /** A future's contract multiplier from its terms (futuresContractSize). */
   multiplier?: number;
-  /**
-   * The purchase date, YYYY-MM-DD. Null clears it; left out, the lots keep
-   * theirs (several, their earliest: mergeLotCostTerms).
-   */
+  /** The purchase date, YYYY-MM-DD. */
   dateAcquired?: string | null;
-  /**
-   * The rate the cost was bought at: one unit of `currency` in `costFx.currency`.
-   * Null clears it; left out, manual lots in the same currency keep theirs
-   * (several, weighted by cost), and lots whose rates cannot become one
-   * refuse the set (LotCostFxMergeError).
-   */
+  /** The rate the cost was bought at: one unit of `currency` in `costFx.currency`. */
   costFx?: { rate: number; currency: string } | null;
 }
 
 /**
- * Several lots replaced by one position whose cost FX rate would be inferred
- * from theirs, when theirs cannot honestly become one (mergeLotCostTerms):
- * the set is refused until the position's own rate is given or cleared.
+ * Several lots replaced by one position whose cost FX rate would be inferred from theirs, when theirs
+ * cannot honestly become one (mergeLotCostTerms): the set is refused until the position's own rate is given or cleared.
  */
 export class LotCostFxMergeError extends Error {
   constructor(readonly lotCount: number, readonly conflict: LotCostFxConflict, ratedCount: number) {
@@ -87,11 +74,7 @@ export function positionQuantityLabel(
   return ticker && isFuturesTicker(ticker) ? "Contracts" : "Shares";
 }
 
-/**
- * A signed size as every manual entry takes it: a finite number, negative for
- * a short, never zero, which is no position. The message names what it
- * counts.
- */
+/** A signed size as every manual entry takes it: a finite number, negative for a short, never zero, which is no position. */
 export function validatePositionShares(shares: number, label: PositionQuantityLabel = "Shares"): string | null {
   if (!Number.isFinite(shares)) return label === "Contracts" ? "Contracts must be a number." : "Shares must be a number.";
   if (shares !== 0) return null;
@@ -130,9 +113,8 @@ export function getManualPortfolioPosition(ticker: TickerRecord, portfolioId: st
 }
 
 /**
- * The currency a position is saved in: the one typed, else what a future's
- * contract prices in (USX, US cents, for corn, so a cost typed as quoted
- * counts cents), else the listing's, the portfolio's or the base currency.
+ * The currency a position is saved in: the one typed, else what a future's contract prices in (USX, US
+ * cents, for corn, so a cost typed as quoted counts cents), else the listing's, the portfolio's or the base currency.
  */
 export function resolveManualPositionCurrency(
   rawCurrency: string | undefined,
@@ -152,13 +134,8 @@ export function resolveManualPositionCurrency(
 const HUNDREDTHS_COST_TIMES = { min: 25, max: 400 };
 
 /**
- * The hundredths a cost typed with no currency was likely meant in: about a
- * hundred times the listing's last price, to be held in the whole currency of
- * a line that trades in its hundredths (pence on LSE, cents on JSE, agorot on
- * TASE). SHEL:LSE at £37.38 set at 3450 was stored at £3,450 a share, and its
- * P&L read -8.2M. The hundredths' code (GBp) and how many times the price the
- * cost is; null for a cost near the price, a currency with no hundredths, a
- * line quoted in whole units, or no usable price.
+ * The hundredths a cost typed with no currency was likely meant in: about a hundred times the
+ * listing's last price, to be held in the whole currency of a line that trades in its hundredths (pence on LSE, cents on JSE, agorot on TASE).
  */
 export function hundredthsCostSlip(
   avgCost: number,
@@ -197,12 +174,7 @@ export function hasOpenPortfolioPositions(portfolioId: string, tickers: Iterable
   return openPositionCurrencies(portfolioId, tickers).size > 0;
 }
 
-/**
- * Whether a manual portfolio's currency follows its holdings. Only with the
- * default USD base: a base currency the user chose is what manual portfolios
- * total in. Team portfolios keep the currency the team gave them, and one
- * created in a currency keeps that.
- */
+/** Whether a manual portfolio's currency follows its holdings. */
 function takesHoldingsCurrency(config: AppConfig, portfolio: Portfolio): boolean {
   return isManualPortfolio(portfolio) && !portfolio.teamId && !portfolio.fixedCurrency && config.baseCurrency.trim().toUpperCase() === "USD";
 }
@@ -215,10 +187,8 @@ function withPortfolioCurrency(config: AppConfig, portfolioId: string, currency:
 }
 
 /**
- * The first position set in a manual portfolio decides its currency, so ASX
- * shares bought in AUD total in AUD and later holdings convert into it. Call
- * only when the portfolio had no open positions before this one. Null when
- * nothing changes.
+ * The first position set in a manual portfolio decides its currency, so ASX shares bought in AUD total
+ * in AUD and later holdings convert into it.
  */
 export function adoptFirstPositionCurrency(config: AppConfig, portfolioId: string, positionCurrency: string): AppConfig | null {
   const portfolio = config.portfolios.find((entry) => entry.id === portfolioId);
@@ -228,10 +198,8 @@ export function adoptFirstPositionCurrency(config: AppConfig, portfolioId: strin
 }
 
 /**
- * Once per install, for portfolios entered before the first position set the
- * currency: a manual portfolio still on USD whose open positions are all in
- * one other currency (ASX shares in AUD) takes that currency. Records that it
- * ran, so later changes in holdings never move a portfolio's currency.
+ * Once per install, for portfolios entered before the first position set the currency: a manual
+ * portfolio still on USD whose open positions are all in one other currency (ASX shares in AUD) takes that currency.
  */
 export function adoptHeldPortfolioCurrencies(config: AppConfig, tickers: Iterable<TickerRecord>): AppConfig {
   if (config.portfolioCurrenciesAdopted) return config;
@@ -254,13 +222,7 @@ function updatePortfolio(config: AppConfig, portfolioId: string, update: (portfo
   };
 }
 
-/**
- * Records the cash a portfolio holds in one currency, beside its positions and
- * its cash in any other currency, which stay. `replaced` is that currency's
- * earlier balance when it differs from the new one, for the caller to say
- * what went (HK$38,000.00 replaced by HK$39,000.00), and null when there was
- * none or it was the same. `balances` is all the cash after the change.
- */
+/** Records the cash a portfolio holds in one currency, beside its positions and its cash in any other currency, which stay. */
 export function setPortfolioCash(
   config: AppConfig,
   portfolioId: string,
@@ -283,11 +245,7 @@ export function setPortfolioCash(
   };
 }
 
-/**
- * Clears a portfolio's cash in one currency, or in every currency when none
- * is given. `removed` is the balances cleared, empty when there was nothing
- * to clear; `balances` is the cash left.
- */
+/** Clears a portfolio's cash in one currency, or in every currency when none is given. */
 export function clearPortfolioCash(
   config: AppConfig,
   portfolioId: string,
@@ -334,10 +292,7 @@ export function clearPortfolioTargetWeights(
   };
 }
 
-/**
- * A new manual portfolio in `baseCurrency`, or, with `fixedCurrency`, in
- * `currency` for good (Portfolio.fixedCurrency).
- */
+/** A new manual portfolio in `baseCurrency`, or, with `fixedCurrency`, in `currency` for good (Portfolio.fixedCurrency). */
 export function createManualPortfolio(
   config: AppConfig,
   name: string,
@@ -422,12 +377,7 @@ export function removeTickerFromWatchlist(
   };
 }
 
-/**
- * The ticker without the ids of watchlists missing from `watchlistIds`, or
- * the same record when it lists none. Team watchlist ids stay: the team sync
- * owns that membership and would take a dropped id as removing the ticker
- * from the shared list. Portfolios and positions are never touched.
- */
+/** The ticker without the ids of watchlists missing from `watchlistIds`, or the same record when it lists none. */
 export function withoutMissingWatchlists(ticker: TickerRecord, watchlistIds: ReadonlySet<string>): TickerRecord {
   const kept = ticker.metadata.watchlists.filter((id) => watchlistIds.has(id) || parseCollectionRef(id).scope === "team");
   if (kept.length === ticker.metadata.watchlists.length) return ticker;
@@ -445,11 +395,7 @@ function pruneMissingWatchlists(config: AppConfig, tickers: Iterable<TickerRecor
   return changed;
 }
 
-/**
- * Removes a watchlist and its id from every ticker that listed it. Left on a
- * ticker, the id outlives the list: the ticker still counts as watched, and
- * sync uploads it as a member of a list that is gone.
- */
+/** Removes a watchlist and its id from every ticker that listed it. */
 export function deleteWatchlist(
   config: AppConfig,
   tickers: Iterable<TickerRecord>,

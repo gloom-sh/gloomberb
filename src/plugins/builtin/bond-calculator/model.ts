@@ -21,12 +21,8 @@ function defaultBondDraft(now = new Date()): BondDraft {
 }
 
 /**
- * A coupon, yield or clean price as a sheet or a European keyboard writes it
- * (parseTypedNumber, the reader `fx` and the calculators share): `98,5`,
- * `1.234,5` and `1,234.5` read as written. A comma before three digits
- * (`3,875`, `74,893`) reads as the decimal it is: a percent rate is never in
- * the thousands, and a clean price is quoted per 100 of face, so `3,875` is
- * 3.875% and `74,893` a price of 74.893, not 74893.
+ * A coupon, yield or clean price as a sheet or a European keyboard writes it (parseTypedNumber, the
+ * reader `fx` and the calculators share): `98,5`, `1.234,5` and `1,234.5` read as written.
  */
 function inputNumber(value: string, label: string): number {
   const text = value.trim();

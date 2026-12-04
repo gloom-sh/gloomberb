@@ -13,10 +13,8 @@ function columnName(column: DataTableColumn): string {
 }
 
 /**
- * The pane menu's column entries while the table is focused: "Move Column…"
- * does a header drag from the keyboard (a column, then the one it should
- * follow), and "Reset Columns" puts the pane's own order back once the reader
- * has changed it.
+ * The pane menu's column entries while the table is focused: "Move Column…" does a header drag from
+ * the keyboard (a column, then the one it should follow), and "Reset Columns" puts the pane's own order back once the reader has changed it.
  */
 export function useDataTableColumnMenuItems({
   enabled,

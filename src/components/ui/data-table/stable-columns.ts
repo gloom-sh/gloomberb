@@ -1,13 +1,7 @@
 import { useRef } from "react";
 import type { DataTableColumn } from "./types";
 
-/**
- * Panes often build their column list inline, so its identity changes on every
- * render even when nothing in it did. Row memoization keys on the derived
- * display columns, so a fresh array would re-render every visible row on each
- * keypress. Compares every own field of every column so a pane-specific field
- * that changes still gets through.
- */
+/** Panes often build their column list inline, so its identity changes on every render even when nothing in it did. */
 function columnsEqual<C extends DataTableColumn>(
   previous: readonly C[],
   next: readonly C[],

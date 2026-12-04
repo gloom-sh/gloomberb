@@ -7,11 +7,7 @@ export function isHistoryCoverageDate(value: unknown): value is string {
   return typeof value === "string" && COVERAGE_DATE.test(value) && Number.isFinite(Date.parse(value));
 }
 
-/**
- * The first date a source vouches for, whatever its reason (an unverified
- * predecessor lineage, a fund's inception). No symbol is checked: any declared
- * boundary applies to the history it came with. The later boundary wins.
- */
+/** The first date a source vouches for, whatever its reason (an unverified predecessor lineage, a fund's inception). */
 export function parseHistoryCoverageStart(coverage: unknown): string | undefined {
   if (!coverage || typeof coverage !== "object") return undefined;
   const { verifiedLineageStart, firstAllowedBarDate } = coverage as Record<string, unknown>;

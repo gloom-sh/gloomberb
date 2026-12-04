@@ -12,10 +12,8 @@ import { createCloudViewsCapability, teamViewsStore } from "./views";
 import { logFailure } from "../../../../utils/log-failure";
 
 /**
- * Teams inside the cloud plugin: the store every surface reads, the team pane
- * where a team is created and run, the `TEAM` and `FOCUS` commands, the
- * `cloud.team` capability for other plugins, and the accent chips in the
- * status bar.
+ * Teams inside the cloud plugin: the store every surface reads, the team pane where a team is created
+ * and run, the `TEAM` and `FOCUS` commands, the `cloud.team` capability for other plugins, and the accent chips in the status bar.
  */
 let disposeTeamState: (() => void) | null = null;
 let disposeChannelRefresh: (() => void) | null = null;

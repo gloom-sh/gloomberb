@@ -1,12 +1,6 @@
 import type { CloudApiRequest } from "./request";
 
-/**
- * "Where did you hear about Gloom?": one optional question a new account is
- * asked once, kept on the account. The service decides whether to ask and
- * settles it for good on the first answer or skip; the account comes from
- * the session alone. The app asks before the email is confirmed
- * (`unconfirmed=1`), since confirming holds nothing up here.
- */
+/** "Where did you hear about Gloom?": one optional question a new account is asked once, kept on the account. */
 export const HEARD_FROM_ANSWERS = [
   "search",
   "youtube",
@@ -22,10 +16,7 @@ export const HEARD_FROM_ANSWERS = [
 
 export type HeardFromAnswer = (typeof HEARD_FROM_ANSWERS)[number];
 
-/**
- * Answers with an optional follow-up. The answer is kept the moment it is picked;
- * the note is sent after it, with the same answer, if written.
- */
+/** Answers with an optional follow-up. */
 const HEARD_FROM_NOTE_ANSWERS: ReadonlySet<HeardFromAnswer> = new Set(["youtube", "tiktok", "instagram", "x", "ai_assistant"]);
 
 export function heardFromAsksForNote(answer: HeardFromAnswer): boolean {
@@ -67,11 +58,7 @@ export class CloudHeardFromApi {
     await this.request<unknown>("/account/heard-from/shown?unconfirmed=1", { method: "POST" });
   }
 
-  /**
-   * An answer, with Other's text or an optional follow-up. A repeat or a later
-   * answer changes nothing; the same answer again with its note adds it (a service without notes
-   * refuses it, and the answer stays).
-   */
+  /** An answer, with Other's text or an optional follow-up. */
   async answerHeardFrom(answer: HeardFromAnswer, note?: string): Promise<void> {
     const text = note && (answer === "other" || heardFromAsksForNote(answer)) ? heardFromNote(note) : "";
     const body = !text ? { answer } : answer === "other" ? { answer, other: text } : { answer, note: text };

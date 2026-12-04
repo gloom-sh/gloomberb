@@ -14,9 +14,8 @@ import { logFailure } from "../../../utils/log-failure";
 
 const READ_FETCH_GRACE_MS = 1_000;
 /**
- * The view gives up on a feedback upload after 45 s (api-client/feedback.ts),
- * but aborting in the view does not stop the Bun process's fetch. Stop it a
- * little sooner there, so a retry after the timeout cannot store the report twice.
+ * The view gives up on a feedback upload after 45 s (api-client/feedback.ts), but aborting in the view
+ * does not stop the Bun process's fetch.
  */
 const FEEDBACK_SUBMIT_BUN_TIMEOUT_MS = 43_000;
 
@@ -93,15 +92,7 @@ async function drainStreamText(body: ReadableStream<Uint8Array>): Promise<string
   return text + decoder.decode();
 }
 
-/**
- * Opens a Gloom Cloud response the caller reads as it arrives, such as the
- * Ask Gloom turn stream.
- *
- * The buffered transport above cannot carry one: it resolves only once the
- * whole body is in, which for server-sent events is never. The Bun process
- * keeps the body open instead and forwards it as `http.stream.chunk`
- * messages, reassembled here into a `ReadableStream`.
- */
+/** Opens a Gloom Cloud response the caller reads as it arrives, such as the Ask Gloom turn stream. */
 async function electrobunCloudApiStreamFetch(url: string, init?: RequestInit): Promise<Response> {
   if (init?.signal?.aborted) {
     throw createAbortError();

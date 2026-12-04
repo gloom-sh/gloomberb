@@ -24,11 +24,8 @@ export const VISIBLE_FINANCIAL_WARMUP_DELAY_MS = 350;
 /** A warmup batch whose rows keep changing is sent at the latest this long after it was first scheduled. */
 export const VISIBLE_FINANCIAL_WARMUP_MAX_WAIT_MS = 1_000;
 /**
- * Visible rows whose financials are missing go out as one batch, up to what
- * the service takes in one request (100 targets). A signed-out reader gets
- * 300 targets a minute, so one batch is a third of that and the rows past it
- * follow in the next one. Asked three at a time, a 60-row list took eight
- * seconds to show its market caps.
+ * Visible rows whose financials are missing go out as one batch, up to what the service takes in one
+ * request (100 targets).
  */
 const VISIBLE_SNAPSHOT_WARMUP_BATCH_LIMIT = 100;
 /** A row on a broker contract is read from the broker one request at a time, so those still trickle in. */

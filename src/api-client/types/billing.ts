@@ -14,11 +14,7 @@ export interface CloudAccountPlan {
     active?: boolean;
     /** The interval it bills on; null without a subscription. */
     billingInterval?: "month" | "year" | null;
-    /**
-     * What the subscription's own price bills each interval, in dollars before
-     * any discount; null without a subscription. It stays the price the
-     * subscriber signed up at when the list price moves.
-     */
+    /** What the subscription's own price bills each interval, in dollars before any discount; null without a subscription. */
     amountUsd?: number | null;
     /** ISO end of the period paid for: the renewal, or the end once cancelled. */
     currentPeriodEnd?: string | null;
@@ -35,9 +31,8 @@ export interface CloudAccountPlan {
   /** The team whose plan gives this account Pro, when its own plan does not. */
   proTeam?: { id: string; name: string } | null;
   /**
-   * ISO time the account first paid for Pro, while its own subscription is
-   * paid; null on a trial, through a team, or when unknown. Older servers
-   * leave it out.
+   * ISO time the account first paid for Pro, while its own subscription is paid; null on a trial,
+   * through a team, or when unknown.
    */
   firstChargeAt?: string | null;
 }

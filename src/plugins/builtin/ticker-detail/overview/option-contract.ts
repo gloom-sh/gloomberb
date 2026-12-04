@@ -11,9 +11,8 @@ import type { StatField } from "./types";
 const contractKey = (symbol: string) => symbol.replace(/\s+/g, "").toUpperCase();
 
 /**
- * An option contract's own row of its chain, the same query OMON reads: it
- * carries the open interest and implied volatility a contract quote leaves out.
- * Null for anything that is not an option, and until the chain answers.
+ * An option contract's own row of its chain, the same query OMON reads: it carries the open interest
+ * and implied volatility a contract quote leaves out.
  */
 export function useOptionContractRow(ticker: TickerRecord | null | undefined): OptionContract | null {
   const target = resolveOptionsTarget(ticker);
@@ -35,9 +34,8 @@ export function useOptionContractRow(ticker: TickerRecord | null | undefined): O
 }
 
 /**
- * What a contract is, then what its market says about it: underlying, side,
- * strike, expiry and deliverable, with the open interest, implied volatility
- * and volume the broker's chain gives. A figure the broker leaves out is left out.
+ * What a contract is, then what its market says about it: underlying, side, strike, expiry and
+ * deliverable, with the open interest, implied volatility and volume the broker's chain gives.
  */
 export function optionContractFields(
   target: Pick<ResolvedOptionsTarget, "parsedOption" | "effectiveTicker" | "instrument"> | null,

@@ -3,11 +3,8 @@ import type { FiredAlertInput } from "../alerts/fired-log";
 import { conditionText, conditionUnit, matchValue } from "./live-model";
 
 /**
- * What a pane remembers of a running scan through the session: when each
- * symbol first matched, which ones it alerted on, and which arrived with the
- * latest refresh. Kept per scan and session, so a new scan or a new day starts
- * over, and in memory only: a restart starts over too, without alerting on
- * what already matched.
+ * What a pane remembers of a running scan through the session: when each symbol first matched, which
+ * ones it alerted on, and which arrived with the latest refresh.
  */
 export interface LiveScanTrack {
   /** The scan and the New York session date it tracks. */
@@ -35,27 +32,14 @@ export interface TrackStep {
   track: LiveScanTrack | null;
   /** Matches to alert on: new to the session while alerts are on. */
   alert: LiveScanMatch[];
-  /**
-   * Whether this refresh's alert sounds and goes to the desktop. A loose scan
-   * can bring new symbols on every refresh: they are still told in the app,
-   * in one notice per refresh, but sound at most once a minute.
-   */
+  /** Whether this refresh's alert sounds and goes to the desktop. */
   loud: boolean;
 }
 
 /** A scan's alerts sound and reach the desktop at most this often. */
 const LOUD_ALERT_EVERY_MS = 60_000;
 
-/**
- * Folds one refresh into the track. The first refresh of a scan and session
- * with data (live or degraded, from a snapshot) only records what matches:
- * turning alerts on, changing the scan or opening the app mid-session never
- * alerts on a list that was already there. A refresh without data (the
- * scanner starting, the market closed) changes nothing, so the list that comes
- * after it is not taken as new. After that a symbol alerts once a session,
- * the first time it matches, so one that flickers across a threshold does not
- * alert on every refresh.
- */
+/** Folds one refresh into the track. */
 export function trackLiveScan(
   previous: LiveScanTrack | null,
   payload: LiveScanPayload,

@@ -2,11 +2,7 @@ import type { SeriesDefinition } from "../../../series/types";
 import { fetchAttention } from "./client";
 import { emptyAttention, historyPoints } from "./model";
 
-/**
- * The hourly research attention ATTN charts for one ticker. A Pro reading
- * served per account: the free preview carries no history, so it fails with
- * the pane's own words instead of drawing an empty chart.
- */
+/** The hourly research attention ATTN charts for one ticker. */
 export const ATTENTION_SERIES: readonly SeriesDefinition[] = [{
   id: "attention:research-hours",
   name: "Research attention",

@@ -64,11 +64,7 @@ interface UnsavedHistory {
   accountId?: string;
 }
 
-/**
- * The launch's read of the cloud's copy, started before the app had the state
- * to merge it with. It is the first sync's pull with a head start, and only
- * that sync's: the runtime, transport and session that asked for it.
- */
+/** The launch's read of the cloud's copy, started before the app had the state to merge it with. */
 interface EarlyPull {
   runtime: SyncRuntime;
   transport: SyncTransport;

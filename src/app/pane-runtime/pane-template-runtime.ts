@@ -37,10 +37,8 @@ interface UseAppPaneTemplateRuntimeOptions {
 }
 
 /**
- * Whether shared data opens the pane by itself: the template takes it whole
- * (a chart a plugin built), so its settings form would ask for what the data
- * already says. A template that restores shares decides; any other takes data
- * that holds something.
+ * Whether shared data opens the pane by itself: the template takes it whole (a chart a plugin built),
+ * so its settings form would ask for what the data already says.
  */
 function shareDataOpens(template: Pick<PaneTemplateDef, "publicShare">, shareData: unknown): boolean {
   if (!shareData || typeof shareData !== "object" || Array.isArray(shareData)) return false;

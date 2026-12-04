@@ -4,13 +4,8 @@ import { optionQuoteTime, type ScenarioMarketSnapshot } from "./client";
 import { extendedSession, formatSpotTime } from "../options/model-spot";
 
 /**
- * How current a scenario's figures are, for its report and for the pane that
- * publishes the same (`report-freshness`), so `fn OSA` and a capture of it
- * date the position alike. A position typed whole (legs, spot, rate and
- * yield) is the reader's own inputs, not a feed. Otherwise the figures are
- * valued at the underlying's quote, so it dates them, with its delay and where
- * its market stands (after hours, closed), beside the feed the chain came
- * through. Without a current quote the load's own time stands in.
+ * How current a scenario's figures are, for its report and for the pane that publishes the same
+ * (`report-freshness`), so `fn OSA` and a capture of it date the position alike.
  */
 export function scenarioFreshness(
   market: Pick<ScenarioMarketSnapshot, "asOf" | "chain" | "underlyingQuote"> | null,

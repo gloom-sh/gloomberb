@@ -5,11 +5,8 @@ import { listingAbroadVenue } from "../../utils/sec";
 import { tickerChangeSymbol } from "../ticker-changes";
 
 /**
- * One rule for a bare symbol, whatever the profile saved before: a US-shaped
- * symbol (SHEL, not SHEL.L, SHEL:LSE or 7203) is its US listing whenever it
- * has one. A saved listing abroad (SHEL on LSE, saved from SHEL.L under the
- * bare key) answers for it only when the symbol lists on no US exchange
- * (GARAN, on BIST alone).
+ * One rule for a bare symbol, whatever the profile saved before: a US-shaped symbol (SHEL, not SHEL.L,
+ * SHEL:LSE or 7203) is its US listing whenever it has one.
  */
 function isBareUsShapedSymbol(symbol: string): boolean {
   return !symbol.includes(":") && !!tickerChangeSymbol(symbol) && !tickerHasListingSuffix(symbol);

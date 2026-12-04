@@ -77,17 +77,13 @@ export interface DesktopPaneShotPayload {
   deviceScaleFactor?: number;
   /** Label drawn at the right edge of the pane title bar; null draws nothing. */
   watermark?: string | null;
-  /**
-   * The pane footer keeps a row for the capture's dated status line, filled
-   * once the pane has loaded. Absent for `--no-status` and for reports.
-   */
+  /** The pane footer keeps a row for the capture's dated status line, filled once the pane has loaded. */
   statusLine?: boolean;
   /** A DES overview report tracks its deferred snapshot explicitly, rather than settling like a screenshot. */
   readTickerReport?: boolean;
   /**
-   * The zone a report's text shows the reader's clock in beside each UTC
-   * time (`config set timezone`), as the CLI's own text does. Absent for a
-   * picture, which keeps UTC alone.
+   * The zone a report's text shows the reader's clock in beside each UTC time (`config set timezone`),
+   * as the CLI's own text does.
    */
   readerTimeZone?: string;
   /**
@@ -96,23 +92,20 @@ export interface DesktopPaneShotPayload {
    */
   readerClockZone?: string;
   /**
-   * A report reads every column of a table, the ones past its right edge
-   * too: no table leaves a column out for width, as a picture's does
-   * (`DataTableProps.columnDropOrder`).
+   * A report reads every column of a table, the ones past its right edge too: no table leaves a column
+   * out for width, as a picture's does (`DataTableProps.columnDropOrder`).
    */
   everyColumn?: boolean;
   /**
-   * The tallest the capture may grow, in cells, to show every row its tables
-   * scroll past or all the text its reader scrolls past; absent keeps the
-   * requested height (`--height`, most panes).
+   * The tallest the capture may grow, in cells, to show every row its tables scroll past or all the text
+   * its reader scrolls past.
    */
   maxHeightCells?: number;
   /** The `data-gloom-role`s of the scrolling boxes the capture grows to fit; the tables' bodies when absent. */
   fitRoles?: string[];
   /**
-   * The tallest the capture may grow, in cells, to show a chart the bottom
-   * edge of a scrolling body cuts (growToShowCutCharts); absent keeps the
-   * requested height.
+   * The tallest the capture may grow, in cells, to show a chart the bottom edge of a scrolling body cuts
+   * (growToShowCutCharts).
    */
   fitChartsHeightCells?: number;
   tickers: TickerRecord[];
@@ -135,11 +128,7 @@ export interface DesktopPaneShotPayload {
   statSeries: Array<[string, DatedObservation[]]>;
   chartModel?: ChartResolutionResult;
   paneState: Record<string, PaneRuntimeState>;
-  /**
-   * Installed plugins compiled for the browser, the same way the desktop view
-   * receives them. Without these a pane from the plugins folder resolves in
-   * the CLI but is unknown to the page that renders it.
-   */
+  /** Installed plugins compiled for the browser, the same way the desktop view receives them. */
   externalPlugins?: DesktopExternalPluginBundle[];
 }
 
@@ -148,18 +137,15 @@ export interface DesktopPaneShotApiProxy {
   baseUrl: string;
   sessionToken: string | null;
   /**
-   * Called with when a copy was saved (ms) each time the proxy answers a
-   * read the data service did not answer from a copy saved earlier, so the
-   * report dates what it shows as saved (`SHOT_SAVED_COPY_READS`).
+   * Called with when a copy was saved (ms) each time the proxy answers a read the data service did not
+   * answer from a copy saved earlier, so the report dates what it shows as saved (`SHOT_SAVED_COPY_READS`).
    */
   onSavedCopy?: (savedAt: number) => void;
 }
 
 /**
- * The reads the proxy keeps a copy of and answers from it when the data
- * service does not answer: a futures symbol's contract terms, which a pane's
- * settle line and Contract block are drawn from beside the bridged quote's
- * saved copy. Offline, DES GC=F kept the saved price and lost both.
+ * The reads the proxy keeps a copy of and answers from it when the data service does not answer: a
+ * futures symbol's contract terms, which a pane's settle line and Contract block are drawn from beside the bridged quote's saved copy.
  */
 const SHOT_SAVED_COPY_READS: ReadonlyArray<{
   path: RegExp;
@@ -190,13 +176,7 @@ function savedCopyRead(method: string, path: string): { read: typeof SHOT_SAVED_
   return null;
 }
 
-/**
- * The page renders panes that fetch their own data. Left alone it can only
- * reach the cloud API, so a pane whose values come from a provider the router
- * merges in (analyst price targets, cash dividends) rendered thinner than the
- * same pane in the terminal. The bridge lets the page ask the Bun process to
- * run those requests through the real provider router instead.
- */
+/** The page renders panes that fetch their own data. */
 export interface DesktopPaneShotBridge {
   marketData(operation: string, args: unknown[]): Promise<unknown>;
   /** `signal` ends the read when the page gives up on it (its own deadline), so it holds nothing past that. */
@@ -205,10 +185,8 @@ export interface DesktopPaneShotBridge {
 
 interface DesktopPaneShotRenderedCell {
   /**
-   * The cell can be blank with nothing missing: its whole column can
-   * (DataTableColumn.mayBeBlank), or its row owes no value here
-   * (DataTableCell.mayBeBlank). A strict capture leaves it out of a blank
-   * column's count whatever its text.
+   * The cell can be blank with nothing missing: its whole column can (DataTableColumn.mayBeBlank), or
+   * its row owes no value here (DataTableCell.mayBeBlank).
    */
   mayBeBlank?: true;
   columnId?: string;
@@ -241,33 +219,28 @@ interface DesktopPaneShotSurface {
 export interface DesktopPaneShotRenderResult {
   visibleText: string;
   /**
-   * What the visible text fields hold (OVME's Underlying, a search box), which
-   * `visibleText` leaves out: an input's value is not its text. A password
-   * field is never read. Absent when no field holds anything.
+   * What the visible text fields hold (OVME's Underlying, a search box), which `visibleText` leaves out:
+   * an input's value is not its text.
    */
   fieldValues?: string[];
   /**
-   * The visible text a line per block of the page, as the browser lays it out,
-   * where `visibleText` has run them together: the words of a pane that is prose
-   * and not a table, to be read as paragraphs. Absent in a capture that did not read it.
+   * The visible text a line per block of the page, as the browser lays it out, where `visibleText` has
+   * run them together: the words of a pane that is prose and not a table, to be read as paragraphs.
    */
   visibleLines?: string[];
   /**
-   * The words a reader takes from the pane, a line each, without its chrome
-   * (readReaderLines): a rendered-view report of a pane that is not a table
-   * prints these. Absent in a capture that did not read them.
+   * The words a reader takes from the pane, a line each, without its chrome (readReaderLines): a
+   * rendered-view report of a pane that is not a table prints these.
    */
   readerLines?: string[];
   /**
-   * The rows a report reads, when a table reports every row (an option chain's
-   * strike window) rather than those in the viewport; `rows` stays what the
-   * capture shows. Absent when every table is read from the viewport.
+   * The rows a report reads, when a table reports every row (an option chain's strike window) rather
+   * than those in the viewport.
    */
   reportRows?: DesktopPaneShotRenderedRow[];
   /**
-   * The rows each visible table holds, by `tableIndex`, drawn or not (the
-   * table's `rowCount`); null for a table that does not say. With `rows`, what
-   * a capture that cuts a list says it shows: "36 of 76 rows".
+   * The rows each visible table holds, by `tableIndex`, drawn or not (the table's `rowCount`); null for
+   * a table that does not say.
    */
   tableRowTotals?: Array<number | null>;
   /** `truncationReasons` without the cuts of tables whose every row is in `reportRows`. */
@@ -286,40 +259,33 @@ export interface DesktopPaneShotRenderResult {
   emptyStateDetected: boolean;
   emptyStateMarkers: string[];
   /**
-   * The words of the one empty or failed state a pane body shows with
-   * nothing else but its chrome (query bar, tabs, a table's header): its
-   * title, message and hint, a line each, without its buttons. Absent when
-   * the body shows anything more.
+   * The words of the one empty or failed state a pane body shows with nothing else but its chrome (query
+   * bar, tabs, a table's header): its title, message and hint, a line each, without its buttons.
    */
   emptyStateText?: string[];
   /**
-   * What each visible error and empty state says, its title and message
-   * without its buttons, a line each: the words a `--strict` Reason quotes.
-   * Absent when no state shows, or in a capture that did not read them.
+   * What each visible error and empty state says, its title and message without its buttons, a line
+   * each: the words a `--strict` Reason quotes.
    */
   stateText?: { error?: string[]; empty?: string[] };
   /**
-   * The headers of the table columns the capture cut: drawn past the edge of
-   * their table's viewport (a table too wide for the pane scrolls sideways),
-   * whole or in part. Absent when none is, or in a capture that did not read them.
+   * The headers of the table columns the capture cut: drawn past the edge of their table's viewport (a
+   * table too wide for the pane scrolls sideways), whole or in part.
    */
   cutColumns?: string[];
   /** A wall that needs an account, or a Pro lock on part of the pane. */
   accessGate?: PaneAccessGate | null;
   /**
-   * A Pro lock that is a partner's own plan (TheBuildout Pro), one Gloom Pro
-   * does not include: the plan every visible lock names, and what each says.
-   * Absent when any lock, wall or wording is Gloom's own.
+   * A Pro lock that is a partner's own plan (TheBuildout Pro), one Gloom Pro does not include: the plan
+   * every visible lock names, and what each says.
    */
   partnerLock?: { plan: string; text: string[] };
   signInGate?: "verify-email" | "pro" | "free";
   /** What the sign-in wall itself says, its buttons included, without the title and tabs drawn above it. */
   signInWallText?: string;
   /**
-   * The blocks of text with a figure in them that the pane's body shows
-   * outside its controls, chrome, notices, charts and labels
-   * (`countContentFigures`): what a pane that marks no rows (DIAG's prose,
-   * CORR's matrix) is read by. Absent in a capture that did not count them.
+   * The blocks of text with a figure in them that the pane's body shows outside its controls, chrome,
+   * notices, charts and labels (`countContentFigures`): what a pane that marks no rows (DIAG's prose, CORR's matrix) is read by.
    */
   contentFigures?: number;
   semanticUi: RemoteUiNodeSnapshot[];
@@ -328,13 +294,7 @@ export interface DesktopPaneShotRenderResult {
   statusLineClipped?: boolean;
 }
 
-/**
- * The status line variants for a capture, longest first, worked out from what
- * the pane rendered; null gives the footer row back to the pane, for a capture
- * with nothing loaded to date (a wall, an empty state). `dates` says what the
- * line dates (`CaptureStatusLine`): the pane's own data, whose `as of` text is
- * then left out rather than repeat the date, or the quotes on screen.
- */
+/** The status line variants for a capture, longest first, worked out from what the pane rendered. */
 interface ShotStatusLineVariants {
   variants: readonly string[];
   dates?: "data" | "quotes" | null;
@@ -358,9 +318,7 @@ const SHOT_MODE_CSS = [
   "[data-gloom-role='pane-close']",
   "[data-gloom-role='resize-handle']",
 ].join(", ") + " { display: none !important; }\n"
-  // The pane fills the viewport and has rounded corners. With the page painted
-  // in the theme background, the PNG carried square theme-coloured corners
-  // that showed on any other backdrop; a transparent page keeps only the pane.
+  // The pane fills the viewport and has rounded corners.
   + "html, body, #root { background: transparent !important; }\n"
   + "[data-gloom-role='pane-window'][data-floating='true'] { box-shadow: none !important; }\n"
   // Sits where the hidden close button was: one cell high, right-aligned in the title bar.
@@ -372,9 +330,8 @@ const SHOT_READY_TIMEOUT_MS = 45_000;
 const DEFAULT_DEVICE_SCALE_FACTOR = 2;
 
 /**
- * Starts building the capture's page while its data is read: the build is
- * the same for every capture, and `renderDesktopPaneScreenshot` waits on it.
- * A build that fails is retried there, and reported.
+ * Starts building the capture's page while its data is read: the build is the same for every capture,
+ * and `renderDesktopPaneScreenshot` waits on it.
  */
 export function prepareDesktopPaneShotView(): void {
   loadShotView().catch(() => { /* Intentional ignore: the render loads the view again and reports its failure. */ });
@@ -585,10 +542,8 @@ export function replyOverShotSocket(socket: { send(data: string): number; close(
 }
 
 /**
- * One call the page sent over its API socket (`SHOT_API_SOCKET_PATH`): a read
- * made as the proxy makes it, with the session the page never holds, or an
- * asset-data operation answered as the market bridge answers it. The reply's
- * JSON, its body in base64. A call that is neither answers why.
+ * One call the page sent over its API socket (`SHOT_API_SOCKET_PATH`): a read made as the proxy makes
+ * it, with the session the page never holds, or an asset-data operation answered as the market bridge answers it.
  */
 export async function answerShotApiCall(
   message: string,

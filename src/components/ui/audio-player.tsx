@@ -4,11 +4,7 @@ import type { HostAudioPlayerProps } from "../../ui/host";
 
 export type AudioPlayerProps = HostAudioPlayerProps;
 
-/**
- * A transport bar over one recording: play and pause, the elapsed and total
- * time, a seek track and the speed. Drawn by hosts that play audio (the
- * desktop and the web); the terminal has none, and nothing is drawn there.
- */
+/** A transport bar over one recording: play and pause, the elapsed and total time, a seek track and the speed. */
 export function AudioPlayer(props: AudioPlayerProps) {
   const { AudioPlayer: HostAudioPlayer } = useUiHost();
   return HostAudioPlayer ? <HostAudioPlayer {...props} /> : null;
@@ -37,12 +33,7 @@ function selectingText(): boolean {
   return !!selection && !selection.isCollapsed;
 }
 
-/**
- * A passage of a recording's transcript: clicked, it plays from where it
- * starts; while it is heard it is marked like the row under the cursor of a
- * table, and the pointer over it shows half that. Without a recording it is
- * the plain block it wraps, the same in every renderer.
- */
+/** A passage of a recording's transcript: clicked, it plays from where it starts. */
 export function PlaybackLine({ start, current = false, onPlay, marginTop, nodeRef, children }: PlaybackLineProps) {
   const { nativePaneChrome } = useUiCapabilities();
   const playable = nativePaneChrome === true && start !== null && onPlay !== undefined;

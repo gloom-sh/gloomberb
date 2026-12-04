@@ -21,11 +21,8 @@ export function isSpreadSeries(seriesId: string): boolean {
 }
 
 /**
- * The unit a series' observations export in, for the `currency_or_unit`
- * column beside its bare `value`: `bp` for a spread (exported in basis
- * points), `pct` for a percent, otherwise FRED's own units, with "annual
- * rate" as the text header says it. Null when FRED's metadata did not come
- * back.
+ * The unit a series' observations export in, for the `currency_or_unit` column beside its bare
+ * `value`: `bp` for a spread (exported in basis points), `pct` for a percent, otherwise FRED's own units, with "annual rate" as the text header says it.
  */
 export function fredUnit(seriesId: string, info: { units?: string | null; seasonalAdjustment?: string | null } | null | undefined): string | null {
   if (isSpreadSeries(seriesId)) return "bp";

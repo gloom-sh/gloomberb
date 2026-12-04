@@ -131,13 +131,7 @@ function transientTicker(symbol: string, exchange: string, currency: string): Ti
   return { metadata: { ticker: symbol, exchange, currency, name: symbol, portfolios: [], watchlists: [], positions: [], custom: {}, tags: [] } };
 }
 
-/**
- * The underlying's price: the level every strike is read against. A chain
- * priced at a session's close or an extended-session print shows that spot
- * with its stamp (`modelSpotStamp`), and any extended print after it named by
- * its session; the regular session's live price shows its day change. A stale
- * quote stays on screen, muted, while the footer says why.
- */
+/** The underlying's price: the level every strike is read against. */
 function spotItem(
   underlying: TickerFinancials | null | undefined,
   assetCategory: string | undefined,

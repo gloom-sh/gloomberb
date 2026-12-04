@@ -10,11 +10,8 @@ import { plainUntrustedLine } from "../../utils/untrusted-text";
 import { IconButton } from "./icon";
 
 /**
- * The chip for a pane something opens: a pane shared in chat, a Gloom Wire
- * post's story or calendar, a function written in a message, a source of an
- * Ask Gloom answer. One chip for all of them, so they read as one thing and
- * open as one thing; a question Ask Gloom suggests asking next is the same
- * chip, its key in the square.
+ * The chip for a pane something opens: a pane shared in chat, a Gloom Wire post's story or calendar, a
+ * function written in a message, a source of an Ask Gloom answer.
  */
 export interface PaneLinkChipContent {
   title: string;
@@ -22,27 +19,15 @@ export interface PaneLinkChipContent {
   detail: string;
   /** The lead square: the opened pane's letter, or what ties the chip to its text (a source's number, a key). */
   icon: string;
-  /**
-   * `item` only: a line or two of what the item says, under its title. With
-   * no title it is one line: a pane's own description over its row.
-   */
+  /** `item` only: a line or two of what the item says, under its title. */
   excerpt?: string;
-  /**
-   * `item` only: what it opens is still being read. The card keeps the room
-   * most cards take (two lines over their pane's row) with its `title` (the
-   * link) on the first, so it does not jump when the share arrives.
-   */
+  /** `item` only: what it opens is still being read. */
   pending?: boolean;
 }
 
 /**
- * - `card`: a shared pane, two lines beside its square (or the picture its sender posted).
- * - `item`: a shared pane and what it was on: the item's title, a line or two
- *   of it, and under them the pane it opens as the `line` chip draws it (or
- *   beside them, the picture its sender posted). As tall as what it says, with
- *   the same gap over the pane on every card.
- * - `line`: one line, as a Wire post's story or calendar.
- * - `inline`: the height of the line of text it is written in, as a function in a message.
+ * - `card`: a shared pane, two lines beside its square (or the picture its sender posted). - `item`: a
+ * shared pane and what it was on: the item's title, a line or two of it, and under them the pane it opens as the `line` chip draws it (or beside them, the picture its sender posted).
  */
 type PaneLinkChipVariant = "card" | "item" | "line" | "inline";
 

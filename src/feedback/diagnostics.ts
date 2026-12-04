@@ -1,8 +1,4 @@
-/**
- * The debug context attached to every feedback report: what is running, where,
- * and what went wrong recently. It never includes config, portfolios, broker
- * settings or pane params; the logs are scrubbed by `redactText`.
- */
+/** The debug context attached to every feedback report: what is running, where, and what went wrong recently. */
 import { apiClient } from "../api-client";
 import { connectionHealth } from "../core/connection-health";
 import { getLanguage } from "../i18n";

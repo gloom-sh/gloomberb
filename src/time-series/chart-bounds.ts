@@ -201,11 +201,8 @@ export function calculationBounds(
 }
 
 /**
- * How far past a view moved into the past its history reaches: half a view,
- * as far as the interval's longest window allows with the view still in it.
- * Those are the bars a pan forward meets first. Without them, a view whose
- * bars were loaded for it alone (a zoom to finer bars, then a pan) ends where
- * they do, and a pan forward stops there with nothing to ask for.
+ * How far past a view moved into the past its history reaches: half a view, as far as the interval's
+ * longest window allows with the view still in it.
  */
 export function barsAhead(view: DateBounds, maxRange: TimeRange | null, now: number): number {
   if (view.start === null || view.end === null || view.end >= now) return 0;
@@ -250,17 +247,7 @@ export function comparisonDisplayBounds(bounds: DateBounds, comparison: PriceCom
   };
 }
 
-/**
- * An untouched market chart ends at its newest bar. A quote that arrives just
- * after the reference time moves it on; a closed market (a night, a weekend)
- * moves it back, so the plot does not end in an empty stretch that the first
- * pan would then collapse.
- *
- * It never moves back past a newer observation of another series: a weekly or
- * monthly bar is dated at its period's start (BKLN's November bar at 1 Nov), and
- * a daily series beside it (a high-yield spread, observed through 19 Nov)
- * would otherwise lose every day after that date.
- */
+/** An untouched market chart ends at its newest bar. */
 export function followLatestMarketObservation(
   bounds: DateBounds,
   series: readonly ResolvedSeries[],
@@ -287,13 +274,7 @@ export function followLatestMarketObservation(
   };
 }
 
-/**
- * The dates a capability series (CHOKE's transits) is asked for. A view the
- * user panned or zoomed keeps the range's dates loaded too: the chart's
- * navigation stops at the newest observation it has, so a series asked for
- * the moved view alone ended where the view did, and the view could never go
- * forward to the newest data again, not even by zooming out.
- */
+/** The dates a capability series (CHOKE's transits) is asked for. */
 export function capabilityRequestBounds(view: DateBounds, range: DateBounds, moved: boolean): DateBounds {
   if (!moved) return view;
   return {
@@ -310,11 +291,7 @@ function medianStep(times: readonly number[]): number {
 
 /**
  * A chart of published series alone (FRED, capability datasets) opens at its oldest observation when
- * every series starts well inside the range: the ICE spreads FRED keeps three
- * years of, on a 5Y chart, would leave two blank years on the left. Well
- * inside is more than two of the series' own steps after the range's start,
- * so a quarterly series whose first quarter in the range falls a month in
- * moves nothing.
+ * every series starts well inside the range: the ICE spreads FRED keeps three years of, on a 5Y chart, would leave two blank years on the left.
  */
 export function startAtOldestObservation(bounds: DateBounds, series: readonly ResolvedSeries[]): DateBounds {
   if (bounds.start === null || bounds.end === null) return bounds;
@@ -334,10 +311,8 @@ export function startAtOldestObservation(bounds: DateBounds, series: readonly Re
 }
 
 /**
- * A chart of capability series alone (CHOKE's vessel transits) ends at its
- * newest observation, not today: such data is published days late, and an
- * axis running on to today would read as days with nothing in them. The
- * start stays where the range put it, so no empty span opens on the left.
+ * A chart of capability series alone (CHOKE's vessel transits) ends at its newest observation, not
+ * today: such data is published days late, and an axis running on to today would read as days with nothing in them.
  */
 export function endAtNewestObservation(bounds: DateBounds, series: readonly ResolvedSeries[]): DateBounds {
   if (bounds.end === null) return bounds;
@@ -353,12 +328,8 @@ export function endAtNewestObservation(bounds: DateBounds, series: readonly Reso
 }
 
 /**
- * A comparison's lines all stop at the last close its legs share: Hong Kong
- * and Paris have Thursday's bar hours before New York opens, and the legs are
- * then compared to Wednesday's close. A window that follows the newest data
- * (`followsNewest`: a preset range, or dates left open) ends there too, where
- * `drawn` ends, not on a day no line reaches. Set dates and a panned view
- * keep their own end.
+ * A comparison's lines all stop at the last close its legs share: Hong Kong and Paris have Thursday's
+ * bar hours before New York opens, and the legs are then compared to Wednesday's close.
  */
 export function endAtComparedClose(
   bounds: DateBounds,
@@ -370,12 +341,8 @@ export function endAtComparedClose(
 }
 
 /**
- * 1D shows the latest trading session of the chart's first market listing,
- * from its open to the newest bar, with the close before it as a reference.
- * Null keeps the rolling day: crypto, open FX and venues without known hours.
- * The reference is the quote's previous close when the quote is from the
- * session shown, as the legend's change is; otherwise the last bar of the
- * session before.
+ * 1D shows the latest trading session of the chart's first market listing, from its open to the newest
+ * bar, with the close before it as a reference.
  */
 export function latestSessionView(
   primary: ResolvedSeries | undefined,

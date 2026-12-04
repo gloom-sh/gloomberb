@@ -12,13 +12,7 @@ function nonPositive(value: number | null | undefined): boolean {
   return typeof value === "number" && Number.isFinite(value) && value <= 0;
 }
 
-/**
- * A P/E checked against the earnings it divides by. Zero or negative earnings
- * make it not meaningful whatever multiple a source served beside them: a
- * source P/E priced at an older, profitable period stays positive after the
- * trailing EPS turns into a loss (MSTR's 5.47 beside EPS -99.08). Unknown
- * earnings leave the multiple as served.
- */
+/** A P/E checked against the earnings it divides by. */
 export function priceEarningsOnEarnings(
   multiple: number | null | undefined,
   earnings: number | null | undefined,
@@ -39,11 +33,7 @@ export function formatPriceEarnings(value: PriceEarnings | null | undefined, pre
   return value <= 0 ? "N/M" : formatNumber(value, precision);
 }
 
-/**
- * The fiscal year a forward consensus is for, as a label names it: `FY27`
- * for a year that ends in 2027, whichever month. Null for a block that does
- * not say.
- */
+/** The fiscal year a forward consensus is for, as a label names it: `FY27` for a year that ends in 2027, whichever month. */
 export function forwardFiscalYear(periodEnd: string | null | undefined): string | null {
   return typeof periodEnd === "string" && /^\d{4}-\d{2}-\d{2}$/.test(periodEnd) ? `FY${periodEnd.slice(2, 4)}` : null;
 }

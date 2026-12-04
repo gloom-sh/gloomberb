@@ -68,9 +68,8 @@ interface UseShellTerminalPointerRuntimeOptions {
 }
 
 /**
- * A press as the terminal reported it: its cell and, where the terminal
- * reports pixels, its pixel, with how many cells the drag it began has
- * travelled since.
+ * A press as the terminal reported it: its cell and, where the terminal reports pixels, its pixel,
+ * with how many cells the drag it began has travelled since.
  */
 interface TerminalPress {
   x: number;
@@ -85,18 +84,8 @@ interface TerminalPress {
 const TRAVEL_HOLD = 1 / 8;
 
 /**
- * How many cells a drag has travelled on one axis: the pointer's `travel`
- * since the press, in cells, to the nearest whole one. It keeps the `step` it
- * was at until the pointer is an eighth of a cell past the midpoint to the
- * next, so a hand resting on a midpoint does not flick a pane between two
- * cells.
- *
- * A terminal that reports pixels gives the travel to the pixel, so what is
- * dragged follows once the pointer is a little over half a cell along,
- * whichever part of its cell the press was in, and is never further than that
- * from where it was grabbed. Counting the cells the pointer entered instead
- * (all a terminal that reports cells can do) moves it after anything from a
- * pixel to a whole cell of travel one way, and the rest of the cell the other.
+ * How many cells a drag has travelled on one axis: the pointer's `travel` since the press, in cells,
+ * to the nearest whole one.
  */
 function travelStep(step: number, travel: number): number {
   return Math.abs(travel - step) <= 0.5 + TRAVEL_HOLD ? step : Math.round(travel);
@@ -115,9 +104,8 @@ function getVisibleFloatingRect(
 }
 
 /**
- * The tab of a stack whose title is `x` cells into its header's title, laid
- * out as the header lays it out (`terminalStackTabSpans`) in a header `width` wide
- * that shows `shown`.
+ * The tab of a stack whose title is `x` cells into its header's title, laid out as the header lays it
+ * out (`terminalStackTabSpans`) in a header `width` wide that shows `shown`.
  */
 function stackTabAt(
   stack: readonly string[],
@@ -184,12 +172,7 @@ export function useShellTerminalPointerRuntime({
   } = dragRuntime;
   const nativeRenderer = useNativeRenderer();
   const pressRef = useRef<TerminalPress | null>(null);
-  // A drag the shell starts is the shell's until the release: every report
-  // comes here, wherever the pointer goes. Left to itself the renderer sends
-  // them to whatever the pointer was over at the first one, as often as not a
-  // line of the pane's own text. A resize that redraws that text away leaves
-  // them going to nothing, and the window stops at its first step until the
-  // release; a pane whose numbers change under a divider drag does the same.
+  // A drag the shell starts is the shell's until the release: every report comes here, wherever the pointer goes.
   const startDrag = useCallback((drag: Parameters<typeof startShellDrag>[0]) => {
     capturePointerDrag(nativeRenderer, shellRef.current);
     startShellDrag(drag);
@@ -197,9 +180,7 @@ export function useShellTerminalPointerRuntime({
 
   return useCallback((event: ShellMouseEvent) => {
     const shellY = event.y - appHeaderHeight;
-    // A press above the shell is not its own. A drag it began goes on wherever
-    // the pointer is: over the header a pane is against the top edge, and a
-    // release there still lands it.
+    // A press above the shell is not its own.
     if (event.type === "down" && shellY < 0) return;
     // Where the pointer has a drag, in whole cells: the pressed cell plus the
     // cells travelled since (`travelStep`), or the cell it is in when the

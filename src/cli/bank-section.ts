@@ -8,11 +8,8 @@ import { nonUsSecListingVenue } from "../utils/sec";
 import { parsePublicTickerKey } from "../utils/exchanges";
 
 /**
- * The Bank section of `fundamentals` for a bank holding company: its deposits
- * and their change on the quarter from its own filings, and its lead bank's
- * uninsured share and CRE concentration from the FDIC call report. Every line
- * names the quarter and the filing or report date it is from. Methodology is
- * in docs/usage.md (Statement filings and bank figures).
+ * The Bank section of `fundamentals` for a bank holding company: its deposits and their change on the
+ * quarter from its own filings, and its lead bank's uninsured share and CRE concentration from the FDIC call report.
  */
 export interface BankSection {
   /** Label and text, as the report prints them. */

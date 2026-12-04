@@ -4,45 +4,7 @@ import { formatProcessActivity, formatProcessActivitySummary, type ProcessActivi
 import { VERSION } from "../version";
 import { reportCrash } from "./crash-reports";
 
-/**
- * Freezes, made visible outside the app's own Debug Log.
- *
- * The stall monitor (utils/main-thread-stall.ts) notices when a process could
- * not answer the user for a while and names the measured section that held
- * it (or the last one before it), and
- * hands the stall to its sink. The terminal app and the desktop app's Bun
- * process record their own stalls here; the desktop window sends the stalls
- * it had in front of the user (stall-reports-dom.ts) to the Bun process,
- * which records them too. Where a host is installed, each
- * stall:
- *
- * - goes to a plain-text stall log in the profile folder, one line each, so a
- *   user or support can read what froze and when;
- * - from a second up, counts toward a report sent through the crash reporter
- *   (and so behind the same off switch), the way update failures are: the
- *   duration bucket, the section's fixed name, the process, the longest
- *   stall and how many there were. No free text: a section name keeps only
- *   its fixed leading part, so a ticker in a queue key never leaves.
- *
- * A report also says when in the process's life the stall came (still
- * starting or up, and an uptime bucket), how long before it the named section
- * ended (or that it ended inside it), what share of the stall that section
- * itself ran (all of it: it froze the thread; little: it ran after a wait
- * nothing measured), and,
- * for the desktop app's own process, whether the app was in front and had a
- * window on screen: a hidden app's slowed timers read like a freeze. A stall
- * after a SQLite statement names the statement (a fixed name), its tries and
- * whether it waited on another program's lock. Where the platform's clocks
- * can be read, it says how much of the stall the thread spent on the CPU
- * and how busy the process's other threads were, which tells script or a
- * collection (busy) from a wait on the disk, a lock or another thread
- * (idle); the time the computer slept never counts as a stall (see
- * utils/main-thread-stall.ts). All of it is buckets and flags.
- *
- * One report per process, bucket, section and app version a day; stalls of
- * the same kind after that are counted and carried in the next report, and
- * every report says how many stalls the process had in the last day.
- */
+/** Freezes, made visible outside the app's own Debug Log. */
 
 /** Which process stalled. */
 export type StallProcess = "window" | "app" | "terminal";

@@ -275,10 +275,7 @@ export interface SplitShareBasis {
   exDate: string;
   /** What a price from before the split is multiplied by: 15 for a 1-for-15 reverse split, 0.1 for a 10-for-1 split. */
   priceFactor: number;
-  /**
-   * `filing`: the count a filing reported as of `reportedAsOf`, moved by the split, the cap that count times the price.
-   * `provider_cap`: the provider's cap, its share count (`reportedShares`) being from before the split.
-   */
+  /** `filing`: the count a filing reported as of `reportedAsOf`, moved by the split, the cap that count times the price. */
   method: "filing" | "provider_cap";
   reportedShares: number;
   reportedAsOf?: string;
@@ -525,19 +522,13 @@ export interface DividendAction {
   /** Original notice or sponsor page, when it supplies facts for this row. */
   source?: DividendNoticeSource;
   /**
-   * The dividends the row holds by the issuer's own dividend announcement
-   * forms (an HKEX listing's): each in the row's currency, summing to its
-   * amount, a special marked, with the form's type and where it is published.
-   * Absent where no form speaks for the row, and from older servers.
+   * The dividends the row holds by the issuer's own dividend announcement forms (an HKEX listing's):
+   * each in the row's currency, summing to its amount, a special marked, with the form's type and where it is published.
    */
   parts?: { amount: number; special: boolean; type: string; form: { url: string; publishedOn: string } }[];
 }
 
-/**
- * A distribution the issuer has declared and not yet paid, as the source
- * states it. Kept apart from paid `dividends`; issuer-confirmed declarations
- * enter ex-date-based cash figures once ex-dated, with any conversion estimate.
- */
+/** A distribution the issuer has declared and not yet paid, as the source states it. */
 export interface DeclaredDividendAction {
   exDate: string;
   /** Per share, in the listing's dividend currency (`currency`). */
@@ -578,11 +569,7 @@ export interface SplitHistory {
   coverage: "available" | "unavailable";
 }
 
-/**
- * How a reported EPS relates to the company's statements: `gaap` is the
- * quarter's diluted EPS as the statements report it; `adjusted` is the
- * consensus-basis figure, which leaves out items the statements include.
- */
+/** How a reported EPS relates to the company's statements: `gaap` is the quarter's diluted EPS as the statements report it. */
 export type EarningsEpsBasis = "gaap" | "adjusted" | "company-adjusted" | "street";
 
 export interface FilingEpsDetails {
@@ -631,9 +618,8 @@ export interface CorporateActionsData {
   /** Declared and unpaid, for the listings Gloom Cloud has them for; absent elsewhere and from older servers. */
   declaredDividends?: DeclaredDividendAction[];
   /**
-   * What each paid row was declared as when the company declares in another
-   * currency than the listing pays (BP's dollars beside its London pence), per
-   * ordinary share, keyed by the paid row's ex-date. Absent elsewhere and from older servers.
+   * What each paid row was declared as when the company declares in another currency than the listing
+   * pays (BP's dollars beside its London pence), per ordinary share, keyed by the paid row's ex-date.
    */
   declaredCash?: DeclaredCash;
   /** Set when `dividends` is the last good history standing in for a refresh that could not read it: when that history was read. */
@@ -645,9 +631,8 @@ export interface CorporateActionsData {
 }
 
 /**
- * A business demerged out of a listing (Tata Motors' commercial vehicles into
- * TMCV): the listing's price falls by that business's value on the ex-date,
- * which is no market move.
+ * A business demerged out of a listing (Tata Motors' commercial vehicles into TMCV): the listing's
+ * price falls by that business's value on the ex-date, which is no market move.
  */
 export interface DemergerAction {
   /** The first session the listing traded without the business, YYYY-MM-DD. */
@@ -680,9 +665,8 @@ export interface CompanyProfile {
   country?: string;
   description?: string;
   /**
-   * Who published the description and where, when it is quoted from a
-   * document rather than the data provider's own text: a fund's issuer page,
-   * or the key facts its exchange publishes.
+   * Who published the description and where, when it is quoted from a document rather than the data
+   * provider's own text: a fund's issuer page, or the key facts its exchange publishes.
    */
   descriptionSource?: { publisher: string; url: string };
   sector?: string;
@@ -718,11 +702,7 @@ export interface IncomeStatementSource {
   basis: "parent" | "consolidated" | "common";
 }
 
-/**
- * Statement lines a source can declare unavailable for one period. A declared
- * gap survives merges and caches, and charts never recompute it, for example
- * as the full year minus the other quarters.
- */
+/** Statement lines a source can declare unavailable for one period. */
 export type StatementGapField = IncomeStatementField | "totalRevenue" | "operatingRevenue" | "pretaxIncome" | "taxProvision";
 
 /** Lines Gloom Cloud fills from a listing's exchange for a year the statements source does not have yet. */
@@ -775,8 +755,7 @@ export interface ResultsStatementFill {
   documents: StatementFilingDocument[];
   /**
    * Per line, its document index and location in the original document, and the figure as that document
-   * gives it (`value`): a derived line's later year to date, with the earlier one subtracted from it
-   * (`subtract`, or `subtractDocument` alone from a server that does not give its page and figure).
+   * gives it (`value`): a derived line's later year to date, with the earlier one subtracted from it (`subtract`, or `subtractDocument` alone from a server that does not give its page and figure).
    */
   lines: Partial<Record<ResultsFillField, {
     document: number;
@@ -826,8 +805,7 @@ export interface StatementTrailing {
   basis: string;
   /**
    * Why the four quarters to the same end must not stand in for this: the latest quarters come from the
-   * company's announcements and the earlier ones from a source that defines a line otherwise. Absent where
-   * the quarters may be summed.
+   * company's announcements and the earlier ones from a source that defines a line otherwise.
    */
   overQuarters?: string;
 }
@@ -928,10 +906,8 @@ export interface StatementSplit {
 }
 
 /**
- * What a statement row's figures got for the splits after them (market-data/statement-split-basis): moved across them,
- * withheld, or kept, already on their basis. EPS and the weighted counts it is struck on are one kind, the balance
- * sheet's period-end counts the other: a filer restates the first for a split before it issues its figures, never the
- * second.
+ * What a statement row's figures got for the splits after them (market-data/statement-split-basis):
+ * moved across them, withheld, or kept, already on their basis.
  */
 export interface StatementTradingBasis {
   eps: "adjusted" | "withheld" | "kept";
@@ -1249,11 +1225,7 @@ export interface ConsensusEpsSnapshot {
   source: string;
 }
 
-/**
- * The inputs behind a forward multiple history. Providers only serve today's
- * consensus, so the past is the pre-report consensus per quarter plus whatever
- * the cloud has recorded day by day since it started observing the listing.
- */
+/** The inputs behind a forward multiple history. */
 export interface EpsEstimateHistory {
   fetchedAt?: string;
   currency?: string;
@@ -1278,9 +1250,8 @@ export interface TickerFinancials {
   earningsReleases?: EarningsAction[];
   statementHistory?: StatementHistoryAttempt;
   /**
-   * Gloom Cloud reads this listing's statements from its SEC filings, which did not answer in time: the rows are
-   * its other source's, on that source's definitions (a total debt with or without finance leases), and a read
-   * minutes later serves the filed ones.
+   * Gloom Cloud reads this listing's statements from its SEC filings, which did not answer in time: the
+   * rows are its other source's, on that source's definitions (a total debt with or without finance leases), and a read minutes later serves the filed ones.
    */
   filedStatementsPending?: true;
   /** @deprecated No longer populated. */
@@ -1315,9 +1286,8 @@ export interface TickerFinancials {
 }
 
 /**
- * Units of `to` per unit of `from` at our daily FX closes on the balance sheet's `date`, or the last trading day
- * before it (`closeDate`): what the enterprise value bridge converts a balance sheet's debt and cash at, as Gloom
- * Cloud's bridge does (CNY/HKD 1.0921 for Pop Mart's June 2026 sheet).
+ * Units of `to` per unit of `from` at our daily FX closes on the balance sheet's `date`, or the last
+ * trading day before it (`closeDate`): what the enterprise value bridge converts a balance sheet's debt and cash at, as Gloom Cloud's bridge does (CNY/HKD 1.0921 for Pop Mart's June 2026 sheet).
  */
 export interface BalanceSheetRate {
   from: string;
@@ -1381,17 +1351,13 @@ export interface OptionsChain {
   realtimeEligible?: boolean;
   /** ISO timestamp for the upstream options snapshot. */
   asOf?: string;
-  /**
-   * The rate the venue prices its premiums at (Deribit marks at zero); the
-   * model rate when absent, as for US listed options.
-   */
+  /** The rate the venue prices its premiums at (Deribit marks at zero); the model rate when absent, as for US listed options. */
   rate?: number;
   /** The venue a chain is listed on when it is not a US options exchange (Deribit). */
   venue?: string;
   /**
-   * The session the chain's open interest counts, YYYY-MM-DD, as Gloom Cloud
-   * states it; null when none of its counts is dated. Absent from a source
-   * that does not say (an older server, another provider).
+   * The session the chain's open interest counts, YYYY-MM-DD, as Gloom Cloud states it; null when none
+   * of its counts is dated.
    */
   openInterestAsOf?: string | null;
 }

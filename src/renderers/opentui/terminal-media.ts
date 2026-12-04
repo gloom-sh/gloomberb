@@ -33,13 +33,7 @@ export function terminalMediaStateFile(): string {
   return join(getGloomberbDirs().data, "terminal-media.pid");
 }
 
-/**
- * Startup cleanup, for any renderer. Reaping used to happen only just before
- * starting a new terminal player, which meant a stranded one survived for as
- * long as nobody played TV in a terminal again. The desktop app is the likeliest
- * thing to be launched next, and it never plays terminal media, so leaving it
- * out is what let a player decode video for hours after its app was gone.
- */
+/** Startup cleanup, for any renderer. */
 export function reapStaleTerminalMedia(): void {
   createTerminalMediaReaper({
     stateFile: terminalMediaStateFile(),
@@ -55,11 +49,7 @@ export interface TerminalMediaArgsOptions {
   platform?: NodeJS.Platform;
 }
 
-/**
- * Best variant at or below this bitrate, roughly 480p on YouTube's live ladder.
- * A pane is a few hundred pixels wide, so the default (highest variant, often
- * 1080p60) decodes detail the terminal throws away.
- */
+/** Best variant at or below this bitrate, roughly 480p on YouTube's live ladder. */
 const HLS_BITRATE_CAP = 1_500_000;
 
 /**
@@ -78,9 +68,8 @@ const HLS_BITRATE_CAP = 1_500_000;
  */
 
 /**
- * `vo=kitty` is a software path from decode to tty write, and it is paid three
- * times over: by the player, by tmux, and by the terminal emulator. These options
- * keep the work proportional to what a text grid can actually display.
+ * `vo=kitty` is a software path from decode to tty write, and it is paid three times over: by the
+ * player, by tmux, and by the terminal emulator.
  */
 export function buildTerminalMediaArgs(options: TerminalMediaArgsOptions): string[] {
   const { url, title, muted, platform = process.platform } = options;

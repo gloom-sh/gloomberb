@@ -44,18 +44,11 @@ import { fail } from "../errors";
 import { windowTextRows } from "../row-window";
 import { VERSION } from "../../version";
 
-/**
- * The `plugins`, `update` and `plugin doctor` commands. Installing, updating
- * and linking themselves live in plugins/installer.ts, shared with the
- * marketplace and the desktop.
- */
+/** The `plugins`, `update` and `plugin doctor` commands. */
 
 const PLUGINS_DIR = getPluginsDir();
 
-/**
- * For a leftover checkout of a plugin that is built in now. The folder is
- * not removed for the user: an older Gloomberb sharing it may still load it.
- */
+/** For a leftover checkout of a plugin that is built in now. */
 function absorbedNotice(absorbed: AbsorbedPlugin, directory: string | null): string {
   const built = `${absorbed.name} is built into Gloom now`;
   return directory ? `${built}; remove this copy with "gloom remove ${directory}".` : `${built}.`;

@@ -35,12 +35,7 @@ export interface BrokerInstanceUpdateOptions {
   replaceConfig?: boolean;
   /** Keep this connection's data on this device, out of Gloom Cloud sync (`BrokerInstanceConfig.localOnly`). */
   localOnly?: boolean;
-  /**
-   * The accounts to leave out of Gloom (`BrokerInstanceConfig.excludedAccounts`); an empty list takes
-   * every account back. Their portfolios go at once; sync the profile to bring back one taken back.
-   * A list that would leave out every account the profile is known to have is refused (the update
-   * throws and changes nothing): keep one, or disable the profile instead.
-   */
+  /** The accounts to leave out of Gloom (`BrokerInstanceConfig.excludedAccounts`); an empty list takes every account back. */
   excludedAccounts?: BrokerExcludedAccount[];
 }
 
@@ -66,9 +61,8 @@ export interface PinTickerOptions {
    */
   reusePaneId?: string;
   /**
-   * The venue of the listing the caller shows under `symbol` (a list row's, a holding's, a
-   * badge's: `ticker.metadata.exchange`). Its saved row opens as it is, so a bare key saved for
-   * a listing abroad (AAA on ASX) opens that listing, not the US one the bare symbol typed means.
+   * The venue of the listing the caller shows under `symbol` (a list row's, a holding's, a badge's:
+   * `ticker.metadata.exchange`).
    */
   exchange?: string;
 }
@@ -92,11 +86,7 @@ export interface GloomPluginContext {
   registerShortcut(shortcut: KeyboardShortcut): void;
   registerTickerAction(action: TickerAction): void;
   registerContextMenuProvider(provider: ContextMenuProviderDef): void;
-  /**
-   * Adds a series to the data catalog and the chart composer, at any time
-   * after setup starts (after loading a list, say). Throws when the definition
-   * is invalid or its id is taken; the returned function removes it again.
-   */
+  /** Adds a series to the data catalog and the chart composer, at any time after setup starts (after loading a list, say). */
   registerSeries(series: SeriesDefinition): () => void;
   registerSyncContributor(contributor: SyncContributor): () => void;
   registerSyncTransport(transport: SyncTransport): () => void;
@@ -122,12 +112,8 @@ export interface GloomPluginContext {
   readonly paneSettings: PluginPaneSettingsState;
   readonly teamState: PluginTeamState;
   /**
-   * Where the plugin runs: `app` in the terminal or desktop app, `command`
-   * while one CLI command (`gloom doctor`, `gloom fn`) loads the plugins and
-   * exits. A command keeps nothing running and shows no notification, so a
-   * plugin starts no pollers, streams or timers there: an alert one fired
-   * would reach no one, and the command could not save that it went off.
-   * Absent means `app`.
+   * Where the plugin runs: `app` in the terminal or desktop app, `command` while one CLI command (`gloom
+   * doctor`, `gloom fn`) loads the plugins and exits.
    */
   readonly runtime?: "app" | "command";
 

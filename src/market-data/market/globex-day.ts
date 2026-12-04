@@ -10,11 +10,7 @@ const ZONE = "America/Chicago";
 const BREAK_START_MINUTES = 16 * 60;
 const BREAK_END_MINUTES = 17 * 60;
 const GLOBEX_VENUES = new Set(["CME", "CBT", "NYM", "CMX"]);
-/**
- * Cboe Futures keeps Globex's day (VX: trading-sessions.ts). CME Group's
- * calendar does not cover it, so only the US equity calendar vouches for its
- * days: a US holiday or early close is left to the quote.
- */
+/** Cboe Futures keeps Globex's day (VX: trading-sessions.ts). */
 const GLOBEX_HOURS_VENUES = new Set([...GLOBEX_VENUES, "CFE"]);
 
 const isoDay = (day: number) => new Date(day * MS_PER_DAY).toISOString().slice(0, 10);

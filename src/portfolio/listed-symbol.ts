@@ -28,11 +28,7 @@ function listingMarket(ticker: TickerRecord): string | null {
   return isUsEquityExchange(exchange) || exchange === "SMART" ? "US" : exchange;
 }
 
-/**
- * The market most of a list's listings trade in, its home: a list of US names
- * with BAE Systems among them is a US list. US on a tie, or when no row is a
- * listing on a venue.
- */
+/** The market most of a list's listings trade in, its home: a list of US names with BAE Systems among them is a US list. */
 export function listHomeMarket(tickers: Iterable<TickerRecord>): string {
   const counts = new Map<string, number>();
   for (const ticker of tickers) {
@@ -51,9 +47,8 @@ export function listHomeMarket(tickers: Iterable<TickerRecord>): string {
 }
 
 /**
- * A row's symbol as a list shows it: with its venue (BA:LSE, RHM:XETRA,
- * 0005:HKEX) when it trades outside the list's home market, so BA on LSE never
- * reads as Boeing in a US list; else as `display` writes it.
+ * A row's symbol as a list shows it: with its venue (BA:LSE, RHM:XETRA, 0005:HKEX) when it trades
+ * outside the list's home market, so BA on LSE never reads as Boeing in a US list; else as `display` writes it.
  */
 export function listedSymbol(ticker: TickerRecord, display: string, homeMarket: string | undefined): string {
   // A key saved under its venue's code reads by the venue's name, as every other row: ES3:XSES is ES3:SGX.
@@ -64,10 +59,7 @@ export function listedSymbol(ticker: TickerRecord, display: string, homeMarket: 
   return canonicalTickerKey(listing.symbol, listing.exchange);
 }
 
-/**
- * A listing as an export names it, always with its venue (BA:LSE, AAPL:NASDAQ), so a script never reads BA as
- * Boeing; an index, a pair, a future or a coin is its symbol (^HSI, CL=F), which no venue qualifies.
- */
+/** A listing as an export names it, always with its venue (BA:LSE, AAPL:NASDAQ), so a script never reads BA as Boeing. */
 export function exportedListingSymbol(symbol: string, exchange: string | undefined, instrumentType?: string | null): string {
   if (kindFromListingSyntax(symbol, exchange) || classifyInstrumentType(instrumentType) === "index") return parsePublicTickerKey(symbol).symbol;
   const listing = venueListing(symbol, exchange);

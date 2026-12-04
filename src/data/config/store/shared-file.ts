@@ -6,23 +6,8 @@ import { diffSharedConfig } from "./shared-layout";
 import { debugLog } from "../../../utils/debug-log";
 
 /**
- * config.json is shared: the app keeps it in memory and saves it as it goes,
- * while a `gloom` command run beside it (`alerts add`, `config set`,
- * `watchlist create`) reads, changes and writes it too. Each program that
- * writes the file goes through here, so neither undoes the other:
- *
- * - what this program last read from the file or wrote to it is kept, and a
- *   file that no longer reads so was changed by another program;
- * - that change is folded into whatever this program writes next, and handed
- *   to the program's listeners (the app folds it into its state);
- * - a write happens under a lock file, so two programs never read the same
- *   file and then each write over the other's change.
- *
- * A config object records how many of those changes it already holds (on a
- * symbol, which spreads copy and JSON leaves out). One built before the app
- * took a change in, a save still waiting on its timer, is written with that
- * change folded in, while one built after it is written as it is, so an edit
- * made in the app after taking the change in is never undone by it again.
+ * config.json is shared: the app keeps it in memory and saves it as it goes, while a `gloom` command
+ * run beside it (`alerts add`, `config set`, `watchlist create`) reads, changes and writes it too.
  */
 
 const log = debugLog.createLogger("config");
@@ -67,12 +52,7 @@ function stateFor(path: string): SharedFileState {
   return state;
 }
 
-/**
- * How many of the file's changes `value` holds: those found before it was
- * read or took them in. A value that does not say (built from scratch, or
- * passed through a structured clone) counts as holding `unmarked`, every
- * change found so far unless the caller knows better.
- */
+/** How many of the file's changes `value` holds: those found before it was read or took them in. */
 export function changesHeld(path: string, value: object, unmarked = stateFor(path).changes.length): number {
   const held = (value as Record<symbol, unknown>)[CHANGES_HELD];
   return typeof held === "number" ? held : unmarked;
@@ -148,9 +128,8 @@ function enqueue(state: SharedFileState, job: () => Promise<void>): Promise<void
 }
 
 /**
- * Writes `contents` (this program's copy, holding the first `held` changes)
- * with every change it lacks folded in, including one found just now. Writes
- * to one file run one after another in call order.
+ * Writes `contents` (this program's copy, holding the first `held` changes) with every change it lacks
+ * folded in, including one found just now.
  */
 export function writeSharedFile(
   path: string,
@@ -185,10 +164,8 @@ function checkSharedFile(path: string): Promise<void> {
 }
 
 /**
- * Calls `listener` with each change another program makes to the file,
- * found by watching it, or at the latest when this program next writes it.
- * A listener runs before anything else is written, and must fold the change
- * into this program's copy before it returns.
+ * Calls `listener` with each change another program makes to the file, found by watching it, or at the
+ * latest when this program next writes it.
  */
 export function watchSharedFile(path: string, listener: (change: SharedFileChange) => void): () => void {
   const state = stateFor(path);

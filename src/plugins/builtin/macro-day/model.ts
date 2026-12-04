@@ -22,9 +22,8 @@ export interface MacroDayEarningsReport {
 }
 
 /**
- * How a day's move is measured: a price's return, or for a yield (^TNX, whose
- * level is the yield in percent) the change in that yield, in percentage
- * points, which the pane and the report read in basis points.
+ * How a day's move is measured: a price's return, or for a yield (^TNX, whose level is the yield in
+ * percent) the change in that yield, in percentage points, which the pane and the report read in basis points.
  */
 export type MacroDayMoveBasis = "return" | "yield";
 
@@ -32,9 +31,8 @@ export type MacroDayMoveBasis = "return" | "yield";
 export const macroDayMoveBasis = (symbol: string): MacroDayMoveBasis => isYieldIndexSymbol(symbol) ? "yield" : "return";
 
 /**
- * A move as it reads: a return in percent (`+0.76%`), a yield's change in
- * basis points (`+4.0bp`, or `+4.0` under a column headed bp). One that
- * rounds to zero is unsigned.
+ * A move as it reads: a return in percent (`+0.76%`), a yield's change in basis points (`+4.0bp`, or
+ * `+4.0` under a column headed bp).
  */
 export function formatMacroDayMove(value: number | null | undefined, basis: MacroDayMoveBasis,
   { signed = true, unit = true }: { signed?: boolean; unit?: boolean } = {}): string {

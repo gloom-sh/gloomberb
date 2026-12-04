@@ -8,11 +8,7 @@ import type { PricePoint } from "../../../types/financials";
 import type { TickerRecord } from "../../../types/ticker";
 import { resolveOptionsTarget } from "../../../utils/options";
 
-/**
- * The shortest range that reaches back to a contract's first daily bar. An
- * option lists months before it expires and may trade a handful of times, so
- * a stock's five years would hold one bar.
- */
+/** The shortest range that reaches back to a contract's first daily bar. */
 function optionChartRange(points: readonly Pick<PricePoint, "date">[], now: number): TimeRange | null {
   const first = points.reduce<number | null>((oldest, point) => {
     const time = new Date(point.date).getTime();
@@ -25,9 +21,8 @@ function optionChartRange(points: readonly Pick<PricePoint, "date">[], now: numb
 }
 
 /**
- * The range an option contract's chart opens on, from its own daily history:
- * a month until that answers, which is most of a weekly's life. Null for
- * anything that is not an option.
+ * The range an option contract's chart opens on, from its own daily history: a month until that
+ * answers, which is most of a weekly's life.
  */
 export function useOptionChartRange(ticker: TickerRecord | null | undefined): TimeRange | null {
   const instrument = resolveOptionsTarget(ticker)?.isOptionTicker ? instrumentFromTicker(ticker) : null;

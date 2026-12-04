@@ -1,9 +1,6 @@
 /**
- * What G reads a series as from the catalog, the same in the pane and in
- * `fn G`: a bare FRED id or a series alias typed where a ticker goes
- * (`G DFII10`, `G hashrate`), and the short name a catalog series is
- * labelled by however it was typed (`FRED:DFII10` is "10Y TIPS real yield",
- * not FRED's own title).
+ * What G reads a series as from the catalog, the same in the pane and in `fn G`: a bare FRED id or a
+ * series alias typed where a ticker goes (`G DFII10`, `G hashrate`), and the short name a catalog series is labelled by however it was typed (`FRED:DFII10` is "10Y TIPS real yield", not FRED's own title).
  */
 import { getSharedRegistry } from "../../registry";
 import { seriesExpression, seriesNamedBy } from "../../../series/registry";
@@ -32,11 +29,8 @@ export function registryCatalogLookups(): CatalogSeriesLookups {
 }
 
 /**
- * The catalog series a bare symbol typed where a ticker goes names: a FRED id
- * the catalog lists (DFII10 is FRED:DFII10) or a word a series lists as its
- * alias, with its id, transform, axis and panel kept. Null for any other
- * series. It does not check that no ticker answers to the symbol: the caller
- * charts it only once the symbol's quote says it is no ticker.
+ * The catalog series a bare symbol typed where a ticker goes names: a FRED id the catalog lists
+ * (DFII10 is FRED:DFII10) or a word a series lists as its alias, with its id, transform, axis and panel kept.
  */
 export function bareCatalogCandidate(series: ChartSeriesSpec, lookups: CatalogSeriesLookups): ChartSeriesSpec | null {
   const { source } = series;

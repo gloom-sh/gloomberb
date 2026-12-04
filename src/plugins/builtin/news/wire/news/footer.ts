@@ -38,11 +38,7 @@ interface UseNewsArticleFooterOptions {
   regionalAccess?: Pick<CloudAltLocalNewsPayload, "pro" | "locked"> | null;
 }
 
-/**
- * Whether the stories are the live wire: what the service's answer said when
- * it said; otherwise held back for an account without real-time news, and
- * not said at all for one with it. The plan never claims the live wire.
- */
+/** Whether the stories are the live wire: what the service's answer said when it said. */
 export function newsFeedRealtime(feedAccess: NewsAccess | null): boolean | null {
   if (feedAccess) return feedAccess === "realtime";
   if (!apiClient.isSignedIn() && !apiClient.isDisplayScopePending()) return false;

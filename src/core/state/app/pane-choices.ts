@@ -1,15 +1,8 @@
 import type { AppState, PaneRuntimeState } from "./types";
 
 /**
- * Which pane-state values were chosen in this session, as opposed to restored
- * with a workspace: a start, a desk switch, a layout or a snapshot applied
- * brings back what an earlier session chose. A write of the key in this
- * session, by any route (a pick in the pane, a command, a link, a plugin) and
- * even of the value it already holds, is the user asking for it.
- *
- * Some choices need Gloom Cloud Pro. Restored for an account without it, the
- * pane shows its free default instead of a wall nobody asked for
- * (`shownPaneChoice`), and keeps the saved choice for when the plan has Pro.
+ * Which pane-state values were chosen in this session, as opposed to restored with a workspace: a
+ * start, a desk switch, a layout or a snapshot applied brings back what an earlier session chose.
  */
 
 const NO_CHOICES: Readonly<Record<string, true>> = {};

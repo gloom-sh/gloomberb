@@ -13,11 +13,7 @@ function discardDeniedResearch(error: unknown): boolean {
     || isCloudSessionRequired(error instanceof Error ? error.message : String(error));
 }
 
-/**
- * The bare symbol and exchange behind a ticker key. A listing chosen from
- * search is keyed "AMD:XNAS"; Cloud research endpoints take "AMD" plus the
- * exchange, and the key's exchange wins over saved metadata.
- */
+/** The bare symbol and exchange behind a ticker key. */
 export function listingIdentity(key: string | null | undefined, savedExchange = ""): { symbol: string; exchange: string } | null {
   const value = key?.trim();
   if (!value) return null;
@@ -26,11 +22,8 @@ export function listingIdentity(key: string | null | undefined, savedExchange = 
 }
 
 /**
- * The venue and company an SEC issuer read names for the pane's listing, from
- * the pane's ticker as the SEC filings pane reads it: the key's venue, else the
- * saved one, and the company the listing was saved as (listingAbroad). Nothing
- * for a US listing or a symbol with no venue. A name that is only the symbol
- * is left out, so the server falls back to the name on a quote it holds.
+ * The venue and company an SEC issuer read names for the pane's listing, from the pane's ticker as the
+ * SEC filings pane reads it: the key's venue, else the saved one, and the company the listing was saved as (listingAbroad).
  */
 function issuerListing(ticker: TickerRecord | null | undefined): IssuerListingParams {
   if (!ticker) return {};
@@ -47,10 +40,7 @@ export function useIssuerListing(ticker: TickerRecord | null | undefined): Issue
   return useMemo(() => ({ exchange, name }), [exchange, name]);
 }
 
-/**
- * The pane's symbol for research panes that load their own data. Identity only:
- * it does not observe the quote, so a price tick does not re-render the pane.
- */
+/** The pane's symbol for research panes that load their own data. */
 export function useBoundTicker() {
   const { symbol, ticker } = usePaneTickerIdentity();
   return {
@@ -61,11 +51,7 @@ export function useBoundTicker() {
   };
 }
 
-/**
- * One listing's research, loaded with `loader`. `savedAs` names what it is
- * (with anything else it depends on beyond the listing): the pane then opens
- * on the copy it last loaded for this listing, and refreshes behind it.
- */
+/** One listing's research, loaded with `loader`. */
 export function useTickerRequest<T>(
   loader: (symbol: string, exchange: string, forceRefresh: boolean) => Promise<T>,
   symbol: string | null,

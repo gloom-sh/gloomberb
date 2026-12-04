@@ -10,11 +10,8 @@ import { regularSessionCloseOn } from "./market/freshness";
 import { getRegularSessionDisplay, regularSessionDisplayDate } from "./market/status";
 
 /**
- * A depositary receipt beside its home listing: the ratio Gloom Cloud serves
- * on both lines, the two prices, and the dollar rate they imply. For GGAL
- * (1 ADR = 10 shares) at $37.91 and GGAL.BA at ARS 6,260, 6,260 × 10 / 37.91
- * = 1,651 pesos a dollar: the rate paid by buying the shares in pesos and
- * selling the receipt abroad, the CCL rate, against an official 1,529.
+ * A depositary receipt beside its home listing: the ratio Gloom Cloud serves on both lines, the two
+ * prices, and the dollar rate they imply.
  */
 
 /** A served pair, when it is whole: a receipt, a positive ratio, at least one home line. */

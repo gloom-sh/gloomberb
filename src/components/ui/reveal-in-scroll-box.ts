@@ -2,18 +2,15 @@ import type { BoxRenderable, ScrollBoxRenderable } from "../../ui";
 
 export interface RevealOptions {
   /**
-   * Where the top of a node that has to move lands, as a fraction of the
-   * viewport from its top: reading on from a passage (the line being heard, a
-   * find's match) wants it high with what follows below, where the least
-   * distance would leave it on the bottom edge. A node already in view stays.
+   * Where the top of a node that has to move lands, as a fraction of the viewport from its top: reading
+   * on from a passage (the line being heard, a find's match) wants it high with what follows below, where the least distance would leave it on the bottom edge.
    */
   anchor?: number;
 }
 
 /**
- * Scrolls the least distance that brings `node` inside `scrollBox`'s viewport,
- * so the control the keyboard just moved to is on screen. The desktop measures
- * pixel rects; the terminal compares absolute cell rows with the viewport's.
+ * Scrolls the least distance that brings `node` inside `scrollBox`'s viewport, so the control the
+ * keyboard just moved to is on screen.
  */
 export function revealInScrollBox(scrollBox: ScrollBoxRenderable | null, node: BoxRenderable | null, options: RevealOptions = {}): void {
   if (!scrollBox || !node) return;

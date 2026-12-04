@@ -27,20 +27,15 @@ export function activePriceAlertsFor(alertsJson: unknown, target: AlertTarget): 
 }
 
 /**
- * The condition that fires when the price reaches `level` from where it
- * trades now: above for a level overhead, below for one underneath, and
- * crosses when the price sits on it or is unknown.
+ * The condition that fires when the price reaches `level` from where it trades now: above for a level
+ * overhead, below for one underneath, and crosses when the price sits on it or is unknown.
  */
 function levelAlertCondition(level: number, currentPrice: number | null): AlertCondition {
   if (currentPrice === null || !Number.isFinite(currentPrice) || level === currentPrice) return "crosses";
   return level > currentPrice ? "above" : "below";
 }
 
-/**
- * The alerts store with a price alert at a chart level added. An active alert
- * already watching that price on the listing is returned instead of a
- * duplicate, and a store that does not parse is left alone.
- */
+/** The alerts store with a price alert at a chart level added. */
 export function addLevelAlert(
   storeJson: unknown,
   target: AlertTarget,

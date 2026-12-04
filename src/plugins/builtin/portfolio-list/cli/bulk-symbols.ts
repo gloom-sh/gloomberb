@@ -54,10 +54,8 @@ export const SYMBOL_LIST_HELP = {
 export { shellWord };
 
 /**
- * A row's line, and under it the listing a company's name was read as, the
- * company that had the symbol before the listing added, the venue and
- * currency of a bare symbol added on its only listing, abroad, and the coin
- * hint when a bare coin ticker was read as something else.
+ * A row's line, and under it the listing a company's name was read as, the company that had the symbol
+ * before the listing added, the venue and currency of a bare symbol added on its only listing, abroad, and the coin hint when a bare coin ticker was read as something else.
  */
 function rowLines(row: SymbolRow, verb: Verb): string {
   return [
@@ -153,13 +151,7 @@ interface CollectionRef {
   name: string;
 }
 
-/**
- * One line per symbol and the summary under them; `--json` and `--csv` give
- * the rows, with the summary in the JSON metadata and on standard error beside
- * CSV. A separator dropped from a symbol of the list, and the cells a table
- * read by one column left out, are named as warnings. The command exits
- * non-zero when no symbol ended up as asked.
- */
+/** One line per symbol and the summary under them. */
 export function printSymbolRows(
   ctx: CliCommandContext,
   rows: SymbolRow[],

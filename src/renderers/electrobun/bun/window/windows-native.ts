@@ -81,13 +81,7 @@ function win32OrNull(): Win32 | null {
 
 const WM_SIZE = 0x0005;
 
-/**
- * Electrobun opens a window's page at the size of the whole window and fits it
- * to the client area on each WM_SIZE. A framed window's client area is smaller
- * than the window, so until the window first changed size its page ran past
- * the right and bottom edges, the Close button with it. Sends the window the
- * WM_SIZE that fits the page. False off Windows.
- */
+/** Electrobun opens a window's page at the size of the whole window and fits it to the client area on each WM_SIZE. */
 export function fitPageToClientArea(windowHandle: Pointer): boolean {
   const win32 = win32OrNull();
   if (!win32) return false;
@@ -106,11 +100,7 @@ const TOP_EDGE_HIT_TESTS: Record<DesktopWindowResizeEdge, number> = { top: 12, "
 const GUI_THREAD_INFO_SIZE = 72;
 const GUI_THREAD_INFO_CAPTURE_OFFSET = 24;
 
-/**
- * The window holding the mouse on `windowHandle`'s thread, if any. Chromium
- * takes the mouse on every press, and Windows will not start a move while
- * another window holds it.
- */
+/** The window holding the mouse on `windowHandle`'s thread, if any. */
 function mouseCaptureOnThreadOf(win32: Win32, windowHandle: Pointer): Pointer | null {
   const thread = win32.symbols.GetWindowThreadProcessId(windowHandle, null);
   if (!thread) return null;
@@ -121,17 +111,7 @@ function mouseCaptureOnThreadOf(win32: Win32, windowHandle: Pointer): Pointer | 
   return capture ? capture as Pointer : null;
 }
 
-/**
- * Hands a press on the header to Windows as a press on a native title bar, from
- * where the pointer is. Its move loop then moves the window until the button
- * comes up: it snaps to the edges and corners of the screen and comes out of
- * maximized, which a window moved by hand does not. Electrobun's own mover
- * only moves. False off Windows.
- *
- * The page holds the mouse from the press, so it is asked to let go first, as
- * a native title bar's window would have. Both messages go to the window's
- * thread, which handles them in order.
- */
+/** Hands a press on the header to Windows as a press on a native title bar, from where the pointer is. */
 export function startSystemWindowMove(windowHandle: Pointer): boolean {
   const win32 = win32OrNull();
   if (!win32) return false;
@@ -139,10 +119,8 @@ export function startSystemWindowMove(windowHandle: Pointer): boolean {
 }
 
 /**
- * Hands a press on the page's top edge to Windows as a press on the frame's
- * top edge, which the page covers: its size loop then resizes the window until
- * the button comes up. A maximized window has no edge to pull, so the press
- * moves it, as one at the top of a maximized title bar does. False off Windows.
+ * Hands a press on the page's top edge to Windows as a press on the frame's top edge, which the page
+ * covers: its size loop then resizes the window until the button comes up.
  */
 export function startSystemWindowResize(windowHandle: Pointer, edge: DesktopWindowResizeEdge): boolean {
   const win32 = win32OrNull();

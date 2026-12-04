@@ -6,9 +6,8 @@ import { cleanDomProps, commonStyle } from "./style";
 type ImageStatus = "loading" | "loaded" | "failed";
 
 /**
- * Images that failed to load this session, such as a company with no logo:
- * a row scrolled back into view draws its fallback at once rather than an
- * empty box while it asks again.
+ * Images that failed to load this session, such as a company with no logo: a row scrolled back into
+ * view draws its fallback at once rather than an empty box while it asks again.
  */
 const failedImages = new Set<string>();
 const IMAGES_KEPT = 2_000;
@@ -19,13 +18,8 @@ function remember(images: Set<string>, src: string): void {
 }
 
 /**
- * Every new image element starts loading, even for a picture that loaded
- * before: what counts is whether this element has it to draw. One the
- * browser still holds is complete at once, so a row scrolled back into view
- * draws it on its first frame (see the layout effect); one it has to fetch
- * again keeps the stand-in until it arrives. A loaded status carried over
- * from another element drew the white plate behind an image not yet there,
- * a blank white square in the desktop app for as long as the fetch took.
+ * Every new image element starts loading, even for a picture that loaded before: what counts is
+ * whether this element has it to draw.
  */
 function initialStatus(src: string): ImageStatus {
   return failedImages.has(src) ? "failed" : "loading";

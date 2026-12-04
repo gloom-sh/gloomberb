@@ -11,13 +11,7 @@ import { appendScreenPage } from "./model";
 /** A refresh re-reads what a long list holds, up to this many rows, so it does not walk an endless one. */
 const REFRESH_ROW_LIMIT = 1_000;
 
-/**
- * Query changes and pagination cannot exchange data across immutable snapshots.
- * A refresh of a screen already loaded replaces its rows in place: the first
- * page of the new snapshot, then as many more as the list held, swapped in
- * together so the table keeps its length and its scroll position. A refresh
- * that finds the same snapshot keeps the pages as they are.
- */
+/** Query changes and pagination cannot exchange data across immutable snapshots. */
 export function useScreenResults(
   definition: ScreenDefinition,
   sessionKey: string,

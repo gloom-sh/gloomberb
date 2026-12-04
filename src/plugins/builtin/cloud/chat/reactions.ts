@@ -34,10 +34,7 @@ export function reactionPickerChoices(message: Pick<ChatMessage, "reactions">): 
   return [...palette, ...others];
 }
 
-/**
- * The reactions with yours set or cleared, as the server will answer, so the
- * chip moves the moment it is pressed.
- */
+/** The reactions with yours set or cleared, as the server will answer, so the chip moves the moment it is pressed. */
 export function withOwnReaction(
   reactions: readonly ChatReaction[],
   emoji: string,

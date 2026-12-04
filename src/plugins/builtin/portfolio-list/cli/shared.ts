@@ -17,11 +17,7 @@ export class PortfolioCliError extends Error {
   }
 }
 
-/**
- * Fails the command with the error's message and hint, or the fallback for
- * anything unexpected. A lookup search was too busy for goes on as it is, for
- * the CLI to say so as a failure worth retrying.
- */
+/** Fails the command with the error's message and hint, or the fallback for anything unexpected. */
 export function failPortfolioCommand(ctx: CliCommandContext, error: unknown, fallback: string): never {
   if (isProviderBusy(error)) throw error;
   if (error instanceof Error) {
@@ -31,11 +27,7 @@ export function failPortfolioCommand(ctx: CliCommandContext, error: unknown, fal
   return ctx.fail(fallback);
 }
 
-/**
- * Fails an action that changes a portfolio or watchlist when `--dry-run` was
- * given. None of them previews, so running it anyway would save the change
- * under a flag that promises not to; this fails before anything is written.
- */
+/** Fails an action that changes a portfolio or watchlist when `--dry-run` was given. */
 export function refuseDryRun(ctx: CliCommandContext, noun: "watchlist" | "portfolio", action: string): void {
   if (ctx.cliOptions.dryRun) ctx.fail(`${noun} ${action} has no --dry-run; it changes the ${noun} when it runs.`);
 }
@@ -98,14 +90,7 @@ export function misplacedSymbolList(
   };
 }
 
-/**
- * A number argument: `1.234,5` and `1,234.5` are 1234.5, `18,50` is 18.5. With
- * a currency it is an amount of it (cash), where `1,234` and `1.234` are
- * thousands unless the currency has three decimals (`readCurrencyAmount`);
- * without one it is a price per share or a share count, where a lone dot is a
- * decimal point (`readTypedNumber`). One that reads two ways fails naming
- * both, rather than storing either.
- */
+/** A number argument: `1.234,5` and `1,234.5` are 1234.5, `18,50` is 18.5. */
 export function parseAmountArg(rawValue: string | undefined, label: string, currency?: string): number {
   const value = currency ? readCurrencyAmount(rawValue, label, currency) : readTypedNumber(rawValue, label);
   if (Number.isFinite(value)) return value;

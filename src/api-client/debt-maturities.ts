@@ -76,9 +76,8 @@ export type DebtAmountBasis = "principal" | "carrying" | "contractual_undiscount
 /** The accounting standard of a schedule read in its filing's own bands. */
 type DebtBandTaxonomy = "ifrs-full" | "cn-cas";
 /**
- * One time band exactly as the filing reports it: from and to, in months
- * after the balance-sheet date (to null: open ended), and the rows or members
- * it was read from. Never split into years.
+ * One time band exactly as the filing reports it: from and to, in months after the balance-sheet date
+ * (to null: open ended), and the rows or members it was read from.
  */
 export interface DebtBand {
   label: string;
@@ -108,10 +107,7 @@ export interface DebtFreeEvidence {
 }
 
 export interface DebtMaturitiesPayload {
-  /**
-   * 1 from servers before ladders in a filing's own bands; 2 when the server serves them; 3 when it also keeps the
-   * schedules a newer debt-free 10-K superseded under `history`.
-   */
+  /** 1 from servers before ladders in a filing's own bands. */
   version: 1 | 2 | 3;
   symbol: string;
   cik: string | null;
@@ -148,9 +144,8 @@ export interface DebtMaturitiesPayload {
     /** The document a schedule read from the filing itself came from; null or absent for SEC company facts. */
     source?: DebtLadderSource | null;
     /**
-     * Only on a schedule in its filing's own bands (version 2): its standard,
-     * what its amounts are, the bands as reported and their sum. `buckets`
-     * and the principal figures are then not read.
+     * Only on a schedule in its filing's own bands (version 2): its standard, what its amounts are, the
+     * bands as reported and their sum.
      */
     taxonomy?: DebtBandTaxonomy;
     amountBasis?: DebtAmountBasis;
@@ -162,18 +157,11 @@ export interface DebtMaturitiesPayload {
   history: DebtHistoryPoint[];
   /** The latest 10-Q when it is newer than `latest`. Older servers and cached payloads leave it out. */
   latestQuarter?: DebtQuarter | null;
-  /**
-   * The newest 10-K reports no debt and is newer than any schedule: zero principal as of it, with no `latest`.
-   * Version 3 keeps the schedules before it under `history`.
-   */
+  /** The newest 10-K reports no debt and is newer than any schedule: zero principal as of it, with no `latest`. */
   debtFree?: boolean;
   debtFreeEvidence?: DebtFreeEvidence | null;
   /** What the schedule could not read: a payload with any is partial. */
   warnings: string[];
-  /**
-   * What the schedule covers and how it was read ("Issued debt only: …"),
-   * apart from what it misses. Older servers and cached payloads leave it
-   * out, and send these among `warnings`.
-   */
+  /** What the schedule covers and how it was read ("Issued debt only: …"), apart from what it misses. */
   notes?: string[];
 }

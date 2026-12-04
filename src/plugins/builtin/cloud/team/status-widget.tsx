@@ -9,10 +9,8 @@ import { openTeamPane } from "../../../../team/pane-request";
 import { teamStore } from "../../../../team/store";
 
 /**
- * One chip per team in the status bar, in the team's accent, with the unread
- * chat count and the number of pending cards (invites, layout updates). Hidden
- * teams under FOCUS keep their chip so the lens is visible, dimmed. A click
- * opens the team pane on that team.
+ * One chip per team in the status bar, in the team's accent, with the unread chat count and the number
+ * of pending cards (invites, layout updates).
  */
 export function TeamStatusWidget() {
   const { createPaneFromTemplate } = usePluginAppActions();

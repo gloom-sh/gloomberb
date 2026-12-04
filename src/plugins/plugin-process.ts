@@ -1,34 +1,9 @@
-/**
- * The `process` a plugin sees in the desktop view and the web app.
- *
- * A plugin written for the terminal runs in Bun and reads `process.env`,
- * `process.platform` and friends without a second thought. The desktop view
- * and the browser are not Node: there is no `process`, so the same plugin
- * died on load with `ReferenceError: process is not defined`. Defining a global
- * `process` would be simpler, but the host itself looks at `globalThis.process`
- * to tell a Node runtime from a browser (updater, platform labels, libc
- * detection), so every plugin would change how the host behaves. The bundler
- * (`bundle.ts`) gives each plugin bundle its own copy instead, as a module
- * level constant that only that bundle's references to `process` read.
- *
- * What it holds is the harmless half of `process`: a copy of `env` with only
- * `NODE_ENV` in it (never the host's real environment, which the view cannot
- * read and a plugin should not receive by RPC), the platform of the window it
- * runs in, empty `argv` and `versions`, and timers and listeners that work or
- * do nothing. What cannot exist in a view (`exit`, `kill`, `chdir`, memory
- * and CPU readings) throws an error naming the plugin, instead of "is not a
- * function". Anything else is left undefined, so feature detection such as
- * `process.stdin?.isTTY` keeps working.
- */
+/** The `process` a plugin sees in the desktop view and the web app. */
 
 /** The name the bundler gives the shim; no plugin source declares it. */
 export const PLUGIN_PROCESS_IDENTIFIER = "__gloomPluginProcess";
 
-/**
- * Builds the shim. This function is serialised into the plugin bundle with
- * `toString()`, so it has to stay self-contained: no imports and no module
- * level names, only globals the view provides.
- */
+/** Builds the shim. */
 function createPluginProcess(pluginName: string): Record<string, unknown> {
   const nav = (globalThis as {
     navigator?: { userAgentData?: { platform?: string }; platform?: string; userAgent?: string };

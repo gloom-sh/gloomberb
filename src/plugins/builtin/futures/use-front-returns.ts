@@ -36,23 +36,15 @@ interface FrontReturnsState {
 
 export type FrontReturnsMap = ReadonlyMap<string, FrontReturnsState>;
 
-/**
- * The baselines are earlier days' closes, so a contract's history is reused
- * for half an hour; the live quote moves the returns in between.
- */
+/** The baselines are earlier days' closes, so a contract's history is reused for half an hour. */
 const HISTORY_TTL_MS = 30 * 60_000;
 /**
- * A read that failed is asked again after this: one blip leaves a row without
- * returns for a minute, not for the TTL, and a service that is down is asked
- * once a minute, not once a tick.
+ * A read that failed is asked again after this: one blip leaves a row without returns for a minute,
+ * not for the TTL, and a service that is down is asked once a minute, not once a tick.
  */
 const HISTORY_RETRY_MS = 60_000;
 
-/**
- * Null when the source has no history for the contract (delisted, unknown),
- * which is an answer and is kept like any other. A read that fails is not kept
- * as one: it rejects, and the cache holds the rejection for `HISTORY_RETRY_MS`.
- */
+/** Null when the source has no history for the contract (delisted, unknown), which is an answer and is kept like any other. */
 const historyCache = createTtlCache<readonly PricePoint[] | null>({ ttlMs: HISTORY_TTL_MS, rejectionMs: HISTORY_RETRY_MS });
 
 const DAY_MS = 86_400_000;
@@ -62,10 +54,8 @@ function dayOf(point: PricePoint): string | null {
 }
 
 /**
- * A year's read starts on the day a year back, so when that day did not trade
- * (a weekend, a holiday) it holds no close on or before it, and the 1Y return
- * has no base. The weeks before it are read too, for a contract that traded
- * from the start of the year; one listed since has no close a year back to find.
+ * A year's read starts on the day a year back, so when that day did not trade (a weekend, a holiday)
+ * it holds no close on or before it, and the 1Y return has no base.
  */
 async function withYearBackClose(provider: DataProvider, symbol: string, points: PricePoint[]): Promise<PricePoint[]> {
   const read = provider.getDetailedPriceHistoryWithMetadata;

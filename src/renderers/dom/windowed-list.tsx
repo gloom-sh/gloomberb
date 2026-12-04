@@ -10,9 +10,7 @@ import { useWindowedRows } from "./windowed-rows";
 /** Uses the table's windowing engine, with measured rows and end anchoring. */
 export function WebWindowedList({ itemKeys, renderItem, scrollRef, estimateSize = 64, overscan = 8, onScrollActivity, onPinChange, onPointerMove, role }: WindowedListProps) {
   const contentRef = useRef<HTMLDivElement | null>(null);
-  // Only the reader (a scroll to a position the list did not set) or a jump
-  // unpins. Sizes and arrivals keep it, as the DOM scroll box's sticky scroll
-  // does, and being at the end pins.
+  // Only the reader (a scroll to a position the list did not set) or a jump unpins.
   const pinnedRef = useRef(true);
   // On a hidden initial mount, rows can be measured on reveal before the
   // viewport observer runs. Keep the initial pin until that first real rect.

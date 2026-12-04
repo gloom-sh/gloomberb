@@ -44,12 +44,7 @@ export function buildEmptyChartPreset(): ChartSpec {
   return chartSpec([]);
 }
 
-/**
- * `GAA/VOO`, `GAA / VOO`, and `CL=F - ES=F` are a ratio or a spread of two series.
- * A slash that is the symbol stays one series (`EUR/USD`, `BTC/USD`), and so does
- * a field written with a slash (`AAPL:EV/EBITDA`) and the symbol a catalog series
- * takes after one (`CAP:short-volume:ratio/AAPL`). A comma-separated list stays a list.
- */
+/** `GAA/VOO`, `GAA / VOO`, and `CL=F - ES=F` are a ratio or a spread of two series. */
 function derivedPair(expression: string): { series: ParsedSeriesExpression[]; formula: PairStudySelection } | null {
   const trimmed = expression.trim();
   if (!trimmed || /[;,\n]/.test(trimmed)) return null;

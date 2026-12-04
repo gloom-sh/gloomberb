@@ -28,13 +28,7 @@ const EARNINGS_ROUTE: FreeRoute = {
   answers: async (symbol, context) => (await context.marketData.getEarningsCalendar?.([symbol]) ?? []).length > 0,
 };
 
-/**
- * EM, EEO and GUID read one Gloom Cloud route that asks for a signed-in account
- * with a verified email, and no plan. The report names the function it was run
- * for. GUIDE lists a company's latest guidance ranges, as a free preview, and
- * its 8-Ks hold what GUIDE does not cover; `earnings` lists the next report
- * date with its consensus EPS estimate, as ERN does in the app.
- */
+/** EM, EEO and GUID read one Gloom Cloud route that asks for a signed-in account with a verified email, and no plan. */
 const GUIDANCE_LOCK: ProLock = {
   token: "GUID",
   needs: "sign-in",

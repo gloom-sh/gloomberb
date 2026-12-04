@@ -19,9 +19,8 @@ export interface FundMember {
 }
 export interface FundMembersPayload {
   /**
-   * Whose prices the members carry: `realtime` for a Pro account, priced from
-   * a live read the server renews every 15 seconds; `delayed`, fifteen
-   * minutes behind, otherwise. An older server leaves it out (delayed).
+   * Whose prices the members carry: `realtime` for a Pro account, priced from a live read the server
+   * renews every 15 seconds.
    */
   access?: "realtime" | "delayed";
   fund: MemberFund; asOf: string; fetchedAt: string; excludedDerivatives: number; stale: boolean;
@@ -50,10 +49,7 @@ export interface FundChangesPayload {
   estimateLabel: string; attribution: { text: string; url: string } | null;
 }
 export interface MemberFundsPayload { funds: (MemberFund & { asOf: string | null; filedOn?: string | null })[] }
-/**
- * An ETF holding a stock: its weight in the fund's latest holdings, and what those holdings are as of. A covered
- * fund's `name` is the one MEMB lists it under; any other fund's is its N-PORT report's.
- */
+/** An ETF holding a stock: its weight in the fund's latest holdings, and what those holdings are as of. */
 export interface StockFund {
   ticker: string; name: string; basis: "daily" | "nport"; weight: number | null; shares: number; marketValue: number | null;
   /** The stock as the fund's holdings name it. */

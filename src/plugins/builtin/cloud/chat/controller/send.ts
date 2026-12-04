@@ -27,11 +27,7 @@ interface DeliverPendingMessageOptions {
   notify: (notification: AppNotificationRequest) => void;
 }
 
-/**
- * Sends a message already drawn as pending. The images went up before, so a
- * send only names them; a retry repeats the same ids and idempotency key and
- * the server answers with the message it may already have stored.
- */
+/** Sends a message already drawn as pending. */
 function deliverPendingMessage({
   channel,
   connection,
@@ -100,11 +96,7 @@ interface SendChannelMessageOptions {
   notify: (notification: AppNotificationRequest) => void;
 }
 
-/**
- * Sends the composer's text and images. The message shows at once as sent;
- * it waits only while an image is still uploading, and an image that failed
- * has to be retried or removed first.
- */
+/** Sends the composer's text and images. */
 export function sendChatMessageToChannel({
   channelId,
   channel,
@@ -160,12 +152,7 @@ export function sendChatMessageToChannel({
   return true;
 }
 
-/**
- * Posts a message that carries an image uploaded for it (a pane shared to
- * chat), without touching the channel's draft. It shows as sending at once,
- * like a typed message; a failed send stays in the channel to retry, and the
- * returned promise rejects with the reason.
- */
+/** Posts a message that carries an image uploaded for it (a pane shared to chat), without touching the channel's draft. */
 export async function postImageMessageToChannel({
   channelId,
   channel,
@@ -230,9 +217,8 @@ export async function postImageMessageToChannel({
 }
 
 /**
- * Sends a failed message again: same text, same images (not uploaded again)
- * and the same idempotency key, so a send that did reach the server is not
- * stored twice. It looks sent again at once, like a new message.
+ * Sends a failed message again: same text, same images (not uploaded again) and the same idempotency
+ * key, so a send that did reach the server is not stored twice.
  */
 export function retryChatMessageInChannel({
   channel,

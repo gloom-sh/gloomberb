@@ -53,10 +53,7 @@ export type CommandBarNotifyFn = (
 
 export interface CommandBarCollectionWorkflowActions {
   connectBrokerProfile: (brokerId: string, values: WorkflowStringValues) => Promise<void>;
-  /**
-   * Asks the user to connect `broker` (the form's connect step), then syncs
-   * its profile. False when they backed out before it connected.
-   */
+  /** Asks the user to connect `broker` (the form's connect step), then syncs its profile. */
   connectSignedInBroker: (broker: SignedInBroker) => Promise<boolean>;
   createManualPortfolio: (name: string, owner?: CollectionOwner) => Promise<void>;
   createWatchlist: (name: string, owner?: CollectionOwner) => Promise<void>;

@@ -1,9 +1,4 @@
-/**
- * Email/password auth form body, without any surrounding chrome. The dialog
- * wraps it in a `DialogFrame`; the hosted-terminal sign-in gate wraps it in its
- * own panel. The sign-in attempt it shares with onboarding lives in
- * `email-auth-attempt`, the non-React logic in `auth-model`.
- */
+/** Email/password auth form body, without any surrounding chrome. */
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { apiClient, type AuthUser } from "../api-client";
 import { matchesKeyChord, parseKeyChord } from "../app/keybindings";
@@ -23,11 +18,7 @@ const AUTH_FIELD_WIDTH = 42;
 
 type ResetState = "idle" | "sending" | "sent";
 
-/**
- * The form's secondary actions. A field always has the keyboard here, so each
- * takes a Control chord that no field uses for editing, shown on its button.
- * Control on every host, like the other in-form chords (Ctrl+S save).
- */
+/** The form's secondary actions. */
 const SWITCH_MODE_KEY = "Ctrl+L";
 const RESET_PASSWORD_KEY = "Ctrl+R";
 const REVEAL_PASSWORD_KEY = "Ctrl+O";
@@ -41,10 +32,7 @@ export interface AuthFormProps {
   onSignedIn: (user: AuthUser) => void;
   /** Omitted where the form cannot be abandoned, e.g. the sign-in gate. */
   onEscape?: () => void;
-  /**
-   * Groups this form's keys with the surface that owns it. Left unset inside a
-   * dialog, where `useDialogKeyboard` falls back to the dialog's own scope.
-   */
+  /** Groups this form's keys with the surface that owns it. */
   shortcutScope?: string;
   /** Fires when the user flips between sign-up and log in, so the host can retitle. */
   onModeChange?: (mode: AccountMode) => void;
@@ -96,11 +84,7 @@ export function AuthForm({
     onSignedIn,
   });
 
-  /**
-   * Moves the keyboard to a field. Focusing directly as well as through the
-   * `focused` prop brings it back when a clicked button holds the focus and
-   * the field is already the active one.
-   */
+  /** Moves the keyboard to a field. */
   const focusField = useCallback((field: EmailAuthField) => {
     setActiveField(field);
     if (!submitting) (field === "email" ? emailInputRef : passwordInputRef).current?.focus?.();

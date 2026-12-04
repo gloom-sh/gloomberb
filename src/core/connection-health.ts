@@ -35,9 +35,8 @@ export interface ConnectionHealthState extends ConnectionHealthSource {
   lastTransitionAt: number | null;
   currentDetail: string | null;
   /**
-   * Since when the service behind the source gave no answer at all (a refused
-   * connection, or one that hung with nothing back), while nothing it sent has
-   * come back since; null while it answers. See `reportReachability`.
+   * Since when the service behind the source gave no answer at all (a refused connection, or one that
+   * hung with nothing back), while nothing it sent has come back since; null while it answers.
    */
   unreachableSince: number | null;
 }
@@ -65,18 +64,14 @@ export const GLOOM_CLOUD_HTTP_CONNECTION_ID = "gloom-cloud-http";
 export const GLOOM_CLOUD_SOCKET_CONNECTION_ID = "gloom-cloud-socket";
 export const GLOOM_CLOUD_FRED_CONNECTION_ID = "gloom-cloud-fred";
 /**
- * A desktop window's link to the app's Bun process, which every request from
- * a desktop pane crosses on its way to the data service. It is no source of
- * its own (nothing to list in Connections); it only recovers
- * (`reportRecovery`), when it answers again after a request across it went
- * unanswered.
+ * A desktop window's link to the app's Bun process, which every request from a desktop pane crosses on
+ * its way to the data service.
  */
 export const DESKTOP_BRIDGE_CONNECTION_ID = "desktop-bridge";
 
 /**
- * Whether a recovery means a load that failed for want of an answer can be
- * asked again: the data service answers again, or the desktop window's link to
- * the process that asks it does.
+ * Whether a recovery means a load that failed for want of an answer can be asked again: the data
+ * service answers again, or the desktop window's link to the process that asks it does.
  */
 export function recoversDataRequests(sourceId: string): boolean {
   return sourceId === GLOOM_CLOUD_HTTP_CONNECTION_ID || sourceId === DESKTOP_BRIDGE_CONNECTION_ID;
@@ -183,12 +178,7 @@ export class ConnectionHealthRegistry {
     this.emit();
   }
 
-  /**
-   * Whether the service behind a source answers at all. A request refused, or
-   * hung with nothing back, makes it unreachable; the first answer of any kind
-   * after that makes it reachable again, and `subscribeRecovery` listeners
-   * hear of it, so what failed during the outage can be asked again.
-   */
+  /** Whether the service behind a source answers at all. */
   reportReachability(sourceId: string, reachable: boolean): void {
     const source = this.sources.get(sourceId);
     if (!source || (source.unreachableSince === null) === reachable) return;
@@ -197,11 +187,7 @@ export class ConnectionHealthRegistry {
     if (reachable) this.emitRecovery(sourceId);
   }
 
-  /**
-   * Tells recovery listeners the source answers again. They run inside the
-   * request that brought the answer: one that throws must fail neither that
-   * request nor the listeners after it.
-   */
+  /** Tells recovery listeners the source answers again. */
   private emitRecovery(sourceId: string): void {
     for (const listener of [...this.recoveryListeners]) {
       try {
@@ -235,9 +221,8 @@ export class ConnectionHealthRegistry {
   }
 
   /**
-   * Tells recovery listeners that a link with no source of its own answers
-   * again after a request across it went unanswered
-   * (`DESKTOP_BRIDGE_CONNECTION_ID`).
+   * Tells recovery listeners that a link with no source of its own answers again after a request across
+   * it went unanswered (`DESKTOP_BRIDGE_CONNECTION_ID`).
    */
   reportRecovery(linkId: string): void {
     this.emitRecovery(linkId);

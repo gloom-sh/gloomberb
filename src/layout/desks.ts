@@ -27,14 +27,8 @@ import { resolveTickerInstrumentKind } from "../tickers/instrument-kind";
 import { DESK_KEYS, type DeskKey } from "./desk-keys";
 
 /**
- * Desks: ready-made layout tabs for one kind of trading, offered when the app
- * first runs ("What do you trade most?") and later with DESK. A desk is a list of
- * functions as the command bar takes them, built through the same pane
- * templates, so each tile is what typing the function opens. Only functions
- * that show real data signed out and on Free go in a desk; a Pro-only function
- * waits in the desk's Pro row, added when the account has Pro. The Rates and
- * Options desks grew out of the Rates and Volatility desks in the layout
- * gallery.
+ * Desks: ready-made layout tabs for one kind of trading, offered when the app first runs ("What do you
+ * trade most?") and later with DESK.
  */
 
 export { type DeskKey };

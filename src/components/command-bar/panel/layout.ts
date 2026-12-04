@@ -95,9 +95,7 @@ export function resolveCommandBarPanelLayout({
   const paddingRows = nativePaneChrome ? nativePanelPaddingRows : SHEET_PADDING_ROWS;
   const chromeRows = hasChromeRow ? CHROME_ROWS : 0;
   const bottomClearance = nativePaneChrome ? DESKTOP_BOTTOM_CLEARANCE : TERMINAL_BOTTOM_CLEARANCE;
-  // Budgeted for a sheet without a chrome row; the row and its blank line are
-  // paid out of the list, so the sheet's footprint does not jump when a typed
-  // prefix brings feedback or a nested screen brings its back link.
+  // Budgeted for a sheet without a chrome row.
   const listBudget = Math.max(
     BODY_MIN_ROWS,
     Math.min(
@@ -107,9 +105,7 @@ export function resolveCommandBarPanelLayout({
     ),
   );
   const baseBodyHeight = Math.max(BODY_MIN_ROWS, listBudget - chromeRows);
-  // The theme picker keeps its own rows rather than a list state, so it reports
-  // a count of its own; without one the sheet used to open at full height over
-  // a dozen themes.
+  // The theme picker keeps its own rows rather than a list state, so it reports a count of its own.
   const compactRowCount = themePickerActive ? themePickerRowCount : nativeListRowCount;
   const shouldUseCompactListHeight = nativePaneChrome
     && (hasVisibleListState || themePickerActive);

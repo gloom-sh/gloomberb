@@ -3,22 +3,8 @@ import { areNearbyFinancialPeriodEnds } from "../../utils/financial-statements";
 import { withStatementGaps } from "../../utils/statement-gaps";
 
 /**
- * Fiscal fourth quarters are rarely filed on their own: a US filer's Q4 is the
- * 10-K year less the Q3 10-Q's nine months, and vendors derive it the same
- * way. Two general rules keep that arithmetic honest.
- *
- * - Restatement guard. When an earlier period of the year was re-reported with
- *   a different value after the nine-month figure was filed, the full year and
- *   the nine months sit on different bases. The fourth quarter is then a gap
- *   for that line, in SEC rows and in the vendor's rows, until a restated
- *   nine-month comparative is filed.
- * - Vendor check. When the vendor's full year agrees with SEC's but its fourth
- *   quarter does not agree with SEC's (reported directly, or the year less
- *   nine months), the vendor's quarters use another measure and its fourth
- *   quarter absorbed the difference. That fourth quarter is a gap too, never a
- *   substituted value.
- *
- * See "Statement corrections" in docs/research-data.md.
+ * Fiscal fourth quarters are rarely filed on their own: a US filer's Q4 is the 10-K year less the Q3
+ * 10-Q's nine months, and vendors derive it the same way.
  */
 
 /** A company-facts duration observation of one line. */

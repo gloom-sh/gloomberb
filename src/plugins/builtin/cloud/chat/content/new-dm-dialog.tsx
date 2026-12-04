@@ -50,11 +50,7 @@ function currentTokenQuery(value: string): string {
   return normalizeUsername(token);
 }
 
-/**
- * Everyone the chat has seen but you, by username. A user whose settings
- * refuse a DM from you carries that reason, so the list can show it before
- * anything is sent; one you already share a DM with opens it.
- */
+/** Everyone the chat has seen but you, by username. */
 function candidateUsers(
   userByUsername: ReadonlyMap<string, ChatUserSummary>,
   currentUserId: string | null | undefined,

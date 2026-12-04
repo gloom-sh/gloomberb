@@ -18,13 +18,8 @@ function loadUser32() {
 }
 
 /**
- * Electrobun ends its Windows event loop with PostQuitMessage, from the thread
- * the app's code runs on rather than the one running the loop. The loop never
- * ends: the app sits out a 5 s timeout with Chromium never shut down, and a
- * Gloom opened meanwhile finds Chromium's profile still held, hands itself to
- * the closing app and crashes. The quit message goes to the loop's own thread
- * instead, once this app's windows are gone; with one still open, Electrobun's
- * timeout ends the app as before. Does nothing off Windows.
+ * Electrobun ends its Windows event loop with PostQuitMessage, from the thread the app's code runs on
+ * rather than the one running the loop.
  */
 export function quitWindowsEventLoopOnItsThread(window: { ptr: Pointer | null }): void {
   if (process.platform !== "win32" || !window.ptr) return;

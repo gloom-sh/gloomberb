@@ -2,10 +2,7 @@ import { MISSING_VALUE } from "../../../utils/format";
 import type { CloudEarningsCallPayload } from "../../../api-client";
 import { formatShortDate } from "../../../utils/datetime-format";
 
-/**
- * "FQ4 26", "H1 26" or "FY 26": the fiscal period, compact enough for a table
- * column. If only the fiscal year is known, show it without a period prefix.
- */
+/** "FQ4 26", "H1 26" or "FY 26": the fiscal period, compact enough for a table column. */
 function formatPeriod(
   fiscalYear: number | null,
   fiscalQuarter: number | null,

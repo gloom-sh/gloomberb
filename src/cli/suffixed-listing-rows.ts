@@ -10,12 +10,8 @@ import type { ConfigContext, MarketContext } from "./types";
 const log = debugLog.createLogger("cli.suffixed-listings");
 
 /**
- * The profile with the rows a collection holds under a vendor's suffixed key
- * (GARAN.IS) merged into their listing's row (`mergeSuffixedListings`), as
- * the app does at launch, for a command about to change a portfolio or
- * watchlist: what it reads is then what it saves over. A dry run writes
- * nothing and reads the profile as it is. A merge that fails leaves the rows
- * as they were.
+ * The profile with the rows a collection holds under a vendor's suffixed key (GARAN.IS) merged into
+ * their listing's row (`mergeSuffixedListings`), as the app does at launch, for a command about to change a portfolio or watchlist: what it reads is then what it saves over.
  */
 async function mergedForWrite<TContext extends ConfigContext>(ctx: Pick<CliCommandContext, "cliOptions">, context: TContext): Promise<TContext> {
   if (ctx.cliOptions.dryRun) return context;

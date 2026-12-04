@@ -34,10 +34,8 @@ interface RegisteredCliCommand {
 }
 
 /**
- * An installed plugin the command line does not run: switched off, built for
- * other renderers (a desktop-only plugin), or failed to load (its `plugin` is
- * then a stand-in named after its folder). Read to say why a code it owns
- * opens nothing, never to run it.
+ * An installed plugin the command line does not run: switched off, built for other renderers (a
+ * desktop-only plugin), or failed to load (its `plugin` is then a stand-in named after its folder).
  */
 export interface IdleCliPlugin {
   plugin: GloomPlugin;

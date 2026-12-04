@@ -3,11 +3,8 @@ import { abortable, settleWithin } from "../utils/async-deadline";
 import { distributionHistory, forwardYieldMayHaveLapsed, historyEndsText, lapsedDividend, lastPaidNote, NO_CURRENT_DIVIDEND } from "../utils/forward-dividend";
 
 /**
- * How long a distribution history must go without a dividend before it says a
- * security pays none: fifteen months, since an annual payer's next ex-date can
- * slip a few weeks past a year (Gloom Cloud withdraws a lapsed yield the same
- * way). Gloom Cloud's history reaches back ten years (SAP's and Novartis's
- * annual dividends from 2017 on), well past this window.
+ * How long a distribution history must go without a dividend before it says a security pays none:
+ * fifteen months, since an annual payer's next ex-date can slip a few weeks past a year (Gloom Cloud withdraws a lapsed yield the same way).
  */
 const NO_DIVIDEND_WINDOW_MS = 455 * 86_400_000;
 
@@ -15,25 +12,8 @@ const NO_DIVIDEND_WINDOW_MS = 455 * 86_400_000;
 const HISTORY_DEADLINE_MS = 5_000;
 
 /**
- * The continuous dividend yield an option model values an underlying at, read
- * the same way by OSA and the options chain's Greeks
- * (docs/research-data.md#greeks-spot-and-time):
- *
- * - `stated`: the yield the underlying's fundamentals state, which the caller
- *   reads (0 for a company whose quote affirms it pays none);
- * - `none-paid`: 0, when no yield is stated but its distribution history,
- *   current and covering dividends, has none paid or declared in the last
- *   fifteen months (a fund that pays none, such as GLD);
- * - `stopped`: 0, when the dividend has stopped by the issuer's own cadence
- *   (lapsedDividend, as every pane reads a lapsed forward yield): WHR, last
- *   paid 2026-02-27, whose stated 12.91% annualized a payment that did not
- *   recur. `lastPaid` dates it.
- *
- * A monthly payer's history that ends (lapsedDividend's `historyEnds`) says
- * nothing of whether it still pays: a stated yield stands, with `historyEnds`
- * the last ex-date its history holds, and none stated stays unknown.
- *
- * Null when none says: an unknown yield is never taken as 0.
+ * The continuous dividend yield an option model values an underlying at, read the same way by OSA and
+ * the options chain's Greeks (docs/research-data.md#greeks-spot-and-time).
  */
 export interface ModelDividendYield {
   /** Decimal annual yield. */

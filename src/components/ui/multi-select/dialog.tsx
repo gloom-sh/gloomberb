@@ -38,10 +38,7 @@ import {
 } from "./index";
 import { logFailure } from "../../../utils/log-failure";
 
-/**
- * One action on the highlighted row, shown beside Done: editing a value the
- * option carries, such as an indicator's period.
- */
+/** One action on the highlighted row, shown beside Done: editing a value the option carries, such as an indicator's period. */
 export interface MultiSelectRowAction {
   label: string;
   shortcut: string;
@@ -50,18 +47,11 @@ export interface MultiSelectRowAction {
   shortcutFor?(value: string): string;
   /** Whether the highlighted option offers it; `selected` is its checkbox. */
   appliesTo(value: string, selected: boolean): boolean;
-  /**
-   * A returned label replaces the row's label while the dialog stays open;
-   * `{ close: true }` closes the dialog, for an action that continues outside it.
-   */
+  /** A returned label replaces the row's label while the dialog stays open. */
   run(value: string): Promise<string | { close: true } | void> | string | { close: true } | void;
 }
 
-/**
- * A choice the highlighted row carries, on a line of its own under the list:
- * an indicator's colour. The pointer picks any; its key steps to the next, as
- * a row action's key runs it.
- */
+/** A choice the highlighted row carries, on a line of its own under the list: an indicator's colour. */
 export interface MultiSelectRowChoice {
   label: string;
   shortcut: string;
@@ -88,10 +78,8 @@ export interface MultiSelectDialogContentProps extends AlertContext {
   rowAction?: MultiSelectRowAction;
   rowChoice?: MultiSelectRowChoice;
   /**
-   * For a long list: a filter box over the rows (typing narrows them by label
-   * and description), each description beside its label and, when ordered,
-   * each selection's position at the row's end. The keyboard stays with the
-   * box: arrows move, Space picks, [ and ] reorder, Enter is done.
+   * For a long list: a filter box over the rows (typing narrows them by label and description), each
+   * description beside its label and, when ordered, each selection's position at the row's end.
    */
   searchable?: boolean;
 }

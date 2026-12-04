@@ -9,10 +9,8 @@ import { getPricePointTimestamp } from "./price-history";
 import { zonedDateKey } from "./zoned-date-time";
 
 /**
- * A price-history window typed as `--from` and `--to`: a year (2007) or a date
- * (2008-09-15, or any form `readCalendarDate` reads). A year runs from 1 Jan
- * as a start and to 31 Dec as an end. Without `--to` the window runs to
- * today; `--to` needs a `--from`. Dates are YYYY-MM-DD, both inclusive.
+ * A price-history window typed as `--from` and `--to`: a year (2007) or a date (2008-09-15, or any
+ * form `readCalendarDate` reads).
  */
 export interface PriceWindow {
   from: string;
@@ -23,9 +21,8 @@ const YEAR = /^\d{4}$/;
 const DAY_MS = 86_400_000;
 
 /**
- * Today as the window reads it: the reader's date (in `timeZone`, the host's
- * when not given), or UTC's when that is later, so a date that has begun for
- * the reader (east of UTC, or in UTC already) is never refused as still ahead.
+ * Today as the window reads it: the reader's date (in `timeZone`, the host's when not given), or UTC's
+ * when that is later, so a date that has begun for the reader (east of UTC, or in UTC already) is never refused as still ahead.
  */
 function priceWindowToday(now: Date, timeZone?: string): string {
   const pad = (value: number) => String(value).padStart(2, "0");
@@ -50,12 +47,7 @@ function readBound(value: string, edge: "start" | "end", flag: string, now: Date
   throw new Error(`Invalid ${flag} "${value}". ${dateOptionError(text, flag, { now, subject: `the window's ${edge}`, formats: PRICE_WINDOW_FORMATS, example: edge === "start" ? "2007" : "2009" })}`);
 }
 
-/**
- * The window `--from` and `--to` name, or null when neither was given. Throws
- * a message naming the option for a value that is no year or date, a `--to`
- * alone, a start after the end, or a start still ahead. An end past today
- * stops at today.
- */
+/** The window `--from` and `--to` name, or null when neither was given. */
 export function readPriceWindow(
   from: string | undefined,
   to: string | undefined,

@@ -61,10 +61,8 @@ function flatLine(
 }
 
 /**
- * A series detail: its figures, then a chart of the selected range filling the
- * rest of the column, with the mean and an optional reference level drawn flat.
- * Only those two lines get legend entries, so a series drawn in several colour
- * bands still reads as one.
+ * A series detail: its figures, then a chart of the selected range filling the rest of the column,
+ * with the mean and an optional reference level drawn flat.
  */
 export function SeriesDetailChart({
   stats,

@@ -5,9 +5,8 @@ import { resolveCurrencyUnit } from "../../../utils/currency-units";
 import { canonicalExchange, normalizeSymbol } from "../../../utils/exchanges";
 
 /**
- * The whole book beside the equity basket: the cash it holds by currency, and
- * the stress shocks that reprice every line of it (holdings and cash) through
- * its currency or its own price, rather than through a basket regression.
+ * The whole book beside the equity basket: the cash it holds by currency, and the stress shocks that
+ * reprice every line of it (holdings and cash) through its currency or its own price, rather than through a basket regression.
  */
 
 /** One currency of the cash a portfolio holds beside its positions. */
@@ -20,10 +19,8 @@ export interface RiskCashLine {
 const ISO_CURRENCY = /^[A-Z]{3}$/;
 
 /**
- * The portfolio's cash by currency: the broker account's own balances when it
- * reports them per currency, else its total cash (in the portfolio's currency
- * when the account names none), else each currency's balance entered with
- * `portfolio cash set`.
+ * The portfolio's cash by currency: the broker account's own balances when it reports them per
+ * currency, else its total cash (in the portfolio's currency when the account names none), else each currency's balance entered with `portfolio cash set`.
  */
 export function riskCashLines(
   portfolio: Pick<Portfolio, "cash" | "otherCash" | "currency">,

@@ -26,9 +26,8 @@ export interface FiredRuleHost {
 type FiredEntry = Pick<FiredAlertInput, "kind" | "ruleId" | "symbol" | "exchange" | "release">;
 
 /**
- * A fired alert as its notification opens it, read from the entry the device's log keeps of it: an Events rule
- * (an IV level, a dated event) is on Events, every other on Levels. A research rule's `US` is any US venue,
- * which names no listing. An alert on an economic release keeps the calendar's row it went off for.
+ * A fired alert as its notification opens it, read from the entry the device's log keeps of it: an
+ * Events rule (an IV level, a dated event) is on Events, every other on Levels.
  */
 function firedRuleOf(entry: FiredEntry): FiredRule {
   return {
@@ -50,11 +49,8 @@ export function firedRuleFromLog(log: unknown, ruleId: string): FiredRule {
 }
 
 /**
- * Opens what a rule that went off is about, the same from its toast, a clicked browser banner and its line in
- * Unread: its listing in Ticker Research, as DES opens it; an economic release on its row in the calendar, where
- * its figures sit beside consensus and prior; ALRT for a rule on neither, a date the calendar does not list yet.
- * In every case ALRT is on the rule's row, now or when it next opens, where `m` re-arms it and `n` sets its next
- * level. A rule deleted since still opens its listing, and leaves ALRT's selection alone.
+ * Opens what a rule that went off is about, the same from its toast, a clicked browser banner and its
+ * line in Unread: its listing in Ticker Research, as DES opens it; an economic release on its row in the calendar, where its figures sit beside consensus and prior; ALRT for a rule on neither, a date the calendar does not list yet.
  */
 export function openFiredRule(host: FiredRuleHost, fired: FiredRule): void {
   requestAlertFocus({ tab: fired.tab, id: fired.ruleId });
@@ -68,9 +64,8 @@ export function openFiredRule(host: FiredRuleHost, fired: FiredRule): void {
 type FiredRuleContext = Pick<GloomPluginContext, "getTicker" | "pinTicker" | "showPane">;
 
 /**
- * The action every fired alert's notification carries, whatever its kind, and what Since Last Visit opens for it
- * from the device's log. An alert on a release names the calendar's row it is about (`release`): its date's
- * reminder and its figures both open on it.
+ * The action every fired alert's notification carries, whatever its kind, and what Since Last Visit
+ * opens for it from the device's log.
  */
 export function firedAlertAction(ctx: FiredRuleContext, entry: FiredEntry): { label: string; onClick: () => void } {
   const fired = firedRuleOf(entry);

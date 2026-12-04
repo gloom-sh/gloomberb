@@ -2,9 +2,8 @@ import { formatShortDate } from "../utils/datetime-format";
 import { normalizeSearchText } from "./search/ranking";
 
 /**
- * A listing abroad whose company renamed itself and moved to a new symbol:
- * the change history the data service keeps is of US listings, so `quote
- * ELET3.SA` found nothing and its hint searched for the dead symbol again.
+ * A listing abroad whose company renamed itself and moved to a new symbol: the change history the data
+ * service keeps is of US listings, so `quote ELET3.SA` found nothing and its hint searched for the dead symbol again.
  */
 export interface RenamedListing {
   /** The symbol it left, as the venue writes it. */
@@ -39,17 +38,7 @@ function renamedListingFormerName(listing: RenamedListing): string {
   return listing.formerNames[0] ?? listing.formerLabel ?? listing.from;
 }
 
-/**
- * Checked in, each from the issuer's own notice. Eletrobras (Centrais
- * Elétricas Brasileiras S.A.) renamed itself AXIA Energia in November 2025,
- * and each of its B3 lines took the new code: ELET3 AXIA3, the class B
- * preferred ELET6 AXIA6, the class A preferred ELET5 AXIA5. On 5 Jun 2026,
- * moving to the Novo Mercado, AXIA converted both preferred classes into its
- * common shares, which trade as AXIA3 (AXIA's release of 9 Jun 2026), so
- * the preferred codes, old and new, lead there. Its ADSs' change (EBR to
- * AXIA) is in the US history already. A name leads to the common shares,
- * listed first.
- */
+/** Checked in, each from the issuer's own notice. */
 const ELETROBRAS = ["Eletrobras", "Centrais Elétricas Brasileiras"] as const;
 const AXIA_PREFERRED_CONVERTED = "2026-06-05";
 /**

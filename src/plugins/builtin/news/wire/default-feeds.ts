@@ -1,11 +1,7 @@
 import type { RssFeedConfig } from "./rss/parser";
 import { MANAGED_NEWS_FEED } from "./rss/managed-feed";
 
-/**
- * Bundled so a terminal without a Gloom Cloud session still has a wire to read.
- * All of these are public, key-free RSS endpoints; users can disable any of
- * them and add their own with the Add News Feed command.
- */
+/** Bundled so a terminal without a Gloom Cloud session still has a wire to read. */
 export const DEFAULT_FEEDS: RssFeedConfig[] = [
   {
     id: "default-cnbc-top",

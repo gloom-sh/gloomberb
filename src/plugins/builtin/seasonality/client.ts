@@ -19,16 +19,13 @@ export interface SeasonalityHistory {
   /** A continuous future's returns, read within one contract at each roll: "rolls back-adjusted" (rollAdjustedHistory). */
   rollNote?: string;
   /**
-   * The bars as served and their size, what a capture hands the pane to read
-   * again: a continuous future's daily bars before their rolls were closed,
-   * anything else's `history` itself, and beside monthly bars the daily ones
-   * that name the running month's close (`lastClose`).
+   * The bars as served and their size, what a capture hands the pane to read again: a continuous
+   * future's daily bars before their rolls were closed, anything else's `history` itself, and beside monthly bars the daily ones that name the running month's close (`lastClose`).
    */
   served: { points: PricePoint[]; resolution: ManualChartResolution; daily?: PricePoint[] };
   /**
-   * Monthly cadence: the latest session close that had settled when the
-   * history was read, which the running month and the year to date run to
-   * (`projectSeasonality`). Null when no daily bars could be read.
+   * Monthly cadence: the latest session close that had settled when the history was read, which the
+   * running month and the year to date run to (`projectSeasonality`).
    */
   lastClose?: SettledClose | null;
 }
@@ -51,11 +48,8 @@ function lastCloseRequest(instrument: InstrumentRef): ChartRequest {
 }
 
 /**
- * The bars a tab reads: monthly or daily ones, and for a continuous future
- * (NG=F) daily ones either way, the newest a read returns (all of NG=F's,
- * from August 2000), whose rolls are back-adjusted before the months are
- * taken. A lookback reaching before them says where they start
- * (SeasonalityModel.historyStart).
+ * The bars a tab reads: monthly or daily ones, and for a continuous future (NG=F) daily ones either
+ * way, the newest a read returns (all of NG=F's, from August 2000), whose rolls are back-adjusted before the months are taken.
  */
 function seasonalityRequest(instrument: InstrumentRef, cadence: SeasonalityCadence): ChartRequest {
   if (isContinuousFuture(instrument.symbol)) {
@@ -65,10 +59,8 @@ function seasonalityRequest(instrument: InstrumentRef, cadence: SeasonalityCaden
 }
 
 /**
- * A continuous future's daily bars with every roll back-adjusted, as the tab
- * reads them: the Weekdays tab the last five years of sessions, the others
- * each month's last close dated by the month's first day, as monthly bars
- * are. Anything else as served.
+ * A continuous future's daily bars with every roll back-adjusted, as the tab reads them: the Weekdays
+ * tab the last five years of sessions, the others each month's last close dated by the month's first day, as monthly bars are.
  */
 function seasonalitySeries(
   bars: readonly PricePoint[], instrument: InstrumentRef, cadence: SeasonalityCadence, fetchedAt: number,

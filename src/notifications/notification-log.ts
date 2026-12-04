@@ -5,11 +5,8 @@ import type { AppNotificationRequest } from "../types/plugin";
 const NOTIFICATION_LOG_LIMIT = 300;
 
 /**
- * The notices worth finding again after their toast is gone: a price alert or
- * a catalyst that fired, a high-impact economic print, a team card, and new
- * matches of a live scan with its alerts on. Chat
- * keeps its own unread state on the account, and plain info, success and
- * error toasts are not logged.
+ * The notices worth finding again after their toast is gone: a price alert or a catalyst that fired, a
+ * high-impact economic print, a team card, and new matches of a live scan with its alerts on.
  */
 export type MissedNoticeKind = "price" | "catalyst" | "econ" | "team" | "scan";
 
@@ -84,10 +81,7 @@ function commit(next: NotificationLogEntry[]): void {
   for (const listener of listeners) listener();
 }
 
-/**
- * Loads the log from a device-local store. Notices recorded before the store
- * was attached are kept, so a fire during startup is not lost.
- */
+/** Loads the log from a device-local store. */
 function configureNotificationLog(nextStore: NotificationLogStore | null): void {
   store = nextStore;
   let saved: readonly unknown[] = [];
@@ -105,9 +99,8 @@ const LOG_STATE_OWNER = "core.notifications";
 const LOG_STATE_KEY = "missed";
 
 /**
- * Keeps the log in the app's local state store (SQLite in the terminal and the
- * desktop app, browser storage on the web), never in config.json or synced
- * settings, so team text in a notice stays on this device. Returns the detach.
+ * Keeps the log in the app's local state store (SQLite in the terminal and the desktop app, browser
+ * storage on the web), never in config.json or synced settings, so team text in a notice stays on this device.
  */
 export function attachNotificationLog(pluginState: Pick<AppPluginStateStorePort, "get" | "set">): () => void {
   configureNotificationLog({
@@ -137,11 +130,7 @@ export function unreadNotificationLogCount(log: readonly NotificationLogEntry[] 
   return count;
 }
 
-/**
- * Records a notice whose `refId` names a price alert, a catalyst, an economic
- * release, a team card or a live scan; anything else returns null and is not kept. The same ref replaces its
- * row: a price alert that fires again is new and unread again.
- */
+/** Records a notice whose `refId` names a price alert, a catalyst, an economic release, a team card or a live scan. */
 export function appendNotificationLog(
   notification: Pick<AppNotificationRequest, "title" | "body" | "refId">,
   at = Date.now(),

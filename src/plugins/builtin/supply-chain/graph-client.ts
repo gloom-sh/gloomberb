@@ -13,17 +13,7 @@ const id = (x: unknown): x is string => typeof x === "string" && x.length > 0;
 type GraphLink = GraphPayload["links"][number];
 type GraphReach = GraphPayload["upstream"][number];
 
-/**
- * One node per company. The server can hold one company under several
- * entities (The Adecco Group and Adecco Group, Weatherford listed and not),
- * each a node, so the graph drew it twice and listed a route to each. The
- * nodes of one company become the one that speaks for it: the focus, the
- * target, else a listed one, else a named one. Links between the same two
- * companies with the same relationship become one with all their evidence. A
- * link inside one company drops out of the routes over it, and a route that
- * comes back to a company it left is no route. A company reached in one
- * direction keeps its best route and its shortest, as one reach.
- */
+/** One node per company. */
 function mergeGraphCompanies(data: GraphPayload): GraphPayload {
   const keys = companyKeysOf(data.nodes);
   const rank = (node: SupplyEntity) => node.id === data.entity?.id ? 0 : node.id === data.target?.id ? 1 : node.ticker ? 2 : node.anonymous ? 4 : 3;

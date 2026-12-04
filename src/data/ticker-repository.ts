@@ -11,29 +11,13 @@ function parseTickerMetadata(json: string): TickerMetadata {
 }
 
 /**
- * Ticker rows are shared like config.json: a `gloom watchlist add` or
- * `portfolio position set` run beside the app writes the row the app holds a
- * copy of, and another copy of the app (the desktop app beside the terminal
- * one) can delete a row in its cleanup. Each row's copy is kept as it was read
- * or last saved here. A save over a row another program changed since keeps
- * that program's change and adds this one's (see `profile-merge.ts`); a save
- * over a row another program deleted since leaves it deleted, as a removal
- * always lands. Which of those it is gets decided in the write's own
- * transaction, when it lands (`TickerStore.saveResolved`).
+ * Ticker rows are shared like config.json: a `gloom watchlist add` or `portfolio position set` run
+ * beside the app writes the row the app holds a copy of, and another copy of the app (the desktop app beside the terminal one) can delete a row in its cleanup.
  */
 export class TickerRepository {
-  /**
-   * Each row as this program's copy of it was read or last saved, by symbol:
-   * what the next save of it is compared with. Only a write that landed moves
-   * it, never one still queued or dropped for a later write of the same row.
-   */
+  /** Each row as this program's copy of it was read or last saved, by symbol: what the next save of it is compared with. */
   private readonly copies = new Map<string, string>();
-  /**
-   * Rows this program holds a copy of that a read of every row found gone:
-   * another program deleted them. Their copies stay, so a save of the app's
-   * copy still leaves them deleted, until the app has dropped them from what
-   * it shows (`takeRowsDeletedElsewhere`) and lets them go.
-   */
+  /** Rows this program holds a copy of that a read of every row found gone: another program deleted them. */
   private readonly goneElsewhere = new Set<string>();
 
   constructor(private readonly tickers: TickerStore) {}
@@ -108,11 +92,8 @@ export class TickerRepository {
   }
 
   /**
-   * The rows another program deleted that this program held, as reads of
-   * every row found them gone since the last call, for the app to drop from
-   * what it shows; their copies go with them, so a ticker added again after
-   * is a new row. A row with a save of it on its way is kept for a later
-   * call: that save is still compared with its copy.
+   * The rows another program deleted that this program held, as reads of every row found them gone since
+   * the last call, for the app to drop from what it shows; their copies go with them, so a ticker added again after is a new row.
    */
   takeRowsDeletedElsewhere(): string[] {
     const taken = [...this.goneElsewhere].filter((symbol) => !this.writing(symbol));
@@ -129,11 +110,8 @@ export class TickerRepository {
   }
 
   /**
-   * A row read is what this program's copy of it is built on from now (null:
-   * there is none, so the next save writes a new row), but not while a save
-   * of the row is on its way or waits behind another program's lock: that
-   * save was built on the copy before, and is compared with that one, and
-   * what the read sees of the row is that save's own.
+   * A row read is what this program's copy of it is built on from now (null: there is none, so the next
+   * save writes a new row), but not while a save of the row is on its way or waits behind another program's lock: that save was built on the copy before, and is compared with that one, and what the read sees of the row is that save's own.
    */
   private noteRead(symbol: string, metadata: string | null): void {
     if (this.writing(symbol)) return;
@@ -143,17 +121,8 @@ export class TickerRepository {
   }
 
   /**
-   * `metadata`, this program's copy, as a row the store resolves when the
-   * write lands, against the copy it was built on (`copies`, as it stands
-   * then):
-   * - no copy: a row this program has not read, written as it is;
-   * - the stored row is gone: another program deleted it since, and it stays
-   *   deleted until the app has dropped it (`takeRowsDeletedElsewhere`) or
-   *   reads that one row anew (`loadTicker`);
-   * - the stored row is the copy, or this very row: written as it is;
-   * - otherwise another program changed it, and that change is folded in.
-   * Once written, the copy is what this program built, so a later save of a
-   * copy that never read the change folds it in again.
+   * `metadata`, this program's copy, as a row the store resolves when the write lands, against the copy
+   * it was built on (`copies`, as it stands then): - no copy: a row this program has not read, written as it is; - the stored row is gone: another program deleted it since, and it stays deleted until the app has dropped it (`takeRowsDeletedElsewhere`) or reads that one row anew (`loadTicker`); - the stored row is the copy, or this very row: written as it is; - otherwise another program changed it, and that change is folded in.
    */
   private rowToSave(metadata: TickerMetadata): ResolvedTickerRow {
     const symbol = metadata.ticker;

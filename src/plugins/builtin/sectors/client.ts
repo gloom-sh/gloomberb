@@ -26,11 +26,7 @@ interface SectorLoadedRow extends SectorRowOutcome {
   savedAt: number | null;
 }
 
-/**
- * The year of daily bars each fund's returns are read from, by fund. A load
- * given one asks only for the funds it lacks and adds what it reads, so a
- * refresh of the prices alone sends no history request.
- */
+/** The year of daily bars each fund's returns are read from, by fund. */
 export type SectorHistories = Map<string, PricePoint[]>;
 
 export async function loadSectorRows(
@@ -82,9 +78,7 @@ export async function loadSectorRows(
     if (!completed.confirmed) unconfirmed.add(symbol);
   }
   const quoteDates = new Map([...quotes].map(([symbol, quote]) => [symbol, quote ? quoteSessionDate(quote) : null]));
-  // The shared session is the newest one the funds report. A pre-market quote
-  // that cannot say which session it follows reports none: it must not pull
-  // every other fund onto a session that has not traded, unless no fund can say.
+  // The shared session is the newest one the funds report.
   const datedQuotes = [...quoteDates].filter((entry): entry is [string, string] => entry[1] != null);
   const confirmedQuotes = datedQuotes.filter(([symbol]) => !unconfirmed.has(symbol));
   const asOfDate = [...(confirmedQuotes.length > 0 ? confirmedQuotes : datedQuotes).map(([, date]) => date),

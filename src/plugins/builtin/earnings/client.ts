@@ -100,12 +100,7 @@ export async function loadEarningsBoard(query: EarningsCalendarQuery, force = fa
   return result;
 }
 
-/**
- * A history's cache key. A listing abroad's history differs by plan (Gloom
- * Cloud adds its announcements' figures for Pro), so `accessKey` (the session
- * and plan) keeps one account's apart from another's, and from the next
- * sign-in's.
- */
+/** A history's cache key. */
 const historyKey = (symbol: string, limit?: number, accessKey?: string) => {
   const key = limit == null ? symbol : `${symbol}:${limit}`;
   return accessKey ? `${key}|${accessKey}` : key;

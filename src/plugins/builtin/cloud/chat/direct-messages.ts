@@ -2,11 +2,7 @@ import type { ChatChannel, ChatUserSummary } from "../../../../api-client";
 import { ApiRequestError } from "../../../../api-client/errors";
 import { t, tf } from "../../../../i18n";
 
-/**
- * The server's code for "this user only takes DMs from people they have
- * written to first". Any other refusal, a block among them, stays the neutral
- * generic line so the reason never reads as "they blocked you".
- */
+/** The server's code for "this user only takes DMs from people they have written to first". */
 const DMS_CLOSED_CODE = "dms_closed";
 
 /** Why a DM cannot be started: the user's own setting, or an account nobody can DM (a bot, a bridged Discord user). */
@@ -38,13 +34,7 @@ function refusalOf(user: ChatUserSummary): DirectMessageRefusal | null {
   return null;
 }
 
-/**
- * What "Message @name" does for this user: open the DM you already share,
- * start one, or nothing. The server only lets you start a DM with someone
- * whose settings take DMs from people they have not talked to; one that
- * already exists stays open to both sides. A summary from an older server
- * that leaves the setting out is assumed to take DMs.
- */
+/** What "Message @name" does for this user: open the DM you already share, start one, or nothing. */
 export function directMessageAvailability(
   user: ChatUserSummary,
   { currentUserId, channels }: { currentUserId: string | null | undefined; channels: readonly ChatChannel[] },
@@ -57,31 +47,18 @@ export function directMessageAvailability(
 }
 
 export interface DirectMessageAction {
-  /**
-   * Opens the DM you already share, starts one, or cannot: their settings or
-   * the account refuse a new DM. A menu shows a refused one disabled, the
-   * card of someone with no public profile says why, and a profile card or
-   * the pane menu leaves it out.
-   */
+  /** Opens the DM you already share, starts one, or cannot: their settings or the account refuse a new DM. */
   kind: "open" | "start" | "refused";
   username: string;
   /** For a menu: "Message @name", or "Open DM with @name" when one exists. */
   menuLabel: string;
   /** For a button beside the name: "Message" or "Open DM". */
   buttonLabel: string;
-  /**
-   * A refused one: why, for a line where the button would be. It leaves the
-   * name out; the card it sits on already shows it.
-   */
+  /** A refused one: why, for a line where the button would be. */
   refusal?: string;
 }
 
-/**
- * The "Message" action on a user's name, card or message. Null for yourself
- * and before you can send. Refused for a bot, a bridged Discord user, and
- * someone who takes no DMs from people they have not talked to, unless you
- * already share one.
- */
+/** The "Message" action on a user's name, card or message. */
 export function directMessageAction(
   user: ChatUserSummary,
   context: { currentUserId: string | null | undefined; channels: readonly ChatChannel[]; canSend: boolean },
@@ -117,11 +94,7 @@ function directMessageRefusalText(username: string, reason: DirectMessageRefusal
     : tf("@{username} does not take DMs.", { username });
 }
 
-/**
- * The first named user a group chat cannot include. Unlike a direct message,
- * a DM already shared with them does not help: every member of a new group
- * has to take DMs from people they have not talked to.
- */
+/** The first named user a group chat cannot include. */
 function groupChatRefusal(
   usernames: readonly string[],
   userByUsername: ReadonlyMap<string, ChatUserSummary>,
@@ -134,11 +107,7 @@ function groupChatRefusal(
   return null;
 }
 
-/**
- * What the app knows, before asking the server, about why these names cannot
- * start a conversation. Null when it knows of no reason (an unknown name, an
- * existing DM, or users who take DMs).
- */
+/** What the app knows, before asking the server, about why these names cannot start a conversation. */
 export function knownConversationRefusal(
   usernames: readonly string[],
   {

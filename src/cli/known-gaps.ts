@@ -12,11 +12,7 @@ import { isCryptoPairSymbol, isRoundTheClockCoin, runTogetherCoinPair } from "..
 import { currencyCodeTyped } from "../utils/currency-names";
 import { uncarriedIndexFor, uncarriedIndexLine } from "../tickers/index-roots";
 
-/**
- * What a listing is to a sub-minute ask: a US listing, which has a tape; one
- * known to trade abroad, a future, or another class a symbol's own syntax names
- * (an index, a currency pair, a coin), none of which has trades or quotes.
- */
+/** What a listing is to a sub-minute ask: a US listing, which has a tape. */
 type SubMinuteListing = "unknown" | "abroad" | "future" | "other";
 
 function subMinuteListing(symbol: string): SubMinuteListing {
@@ -28,28 +24,15 @@ function subMinuteListing(symbol: string): SubMinuteListing {
 }
 
 /**
- * A coin or a currency pair written without the venue that names it: BTC-USD
- * and ETH/BTC, BTCUSDT as a crypto venue writes it, EUR/USD and EUR-USD. None
- * is a US listing, so none has a tape. A bare coin code (BTC) is a US fund.
+ * A coin or a currency pair written without the venue that names it: BTC-USD and ETH/BTC, BTCUSDT as a
+ * crypto venue writes it, EUR/USD and EUR-USD.
  */
 function isPairWithoutTape(symbol: string): boolean {
   return isRoundTheClockCoin(symbol) || isCryptoPairSymbol(symbol) || runTogetherCoinPair(symbol) != null
     || currencyPairCode(symbol) != null || currencyPairSpelling(symbol) != null;
 }
 
-/**
- * Where data finer than a minute is: nowhere as bars. GIP draws 1-minute
- * bars; for a US listing TAS lists each trade of the latest session (a window
- * of it with `--from`/`--to`) and QR each quote, and no older session. `history --interval`, GIP's
- * `--chart-resolution 1s` and QR on a listing abroad all say this. The tape
- * covers US equities only, and TAS and QR answer anything else with an
- * error or an empty table, so a listing without one is told only the bars
- * that exist for it. A future's finest are G's 1-minute bars of its session
- * (`fn G GC=F --range-preset 1D`) and `history`'s 5-minute bars of 1D, both
- * checked on GC=F and SI=F on 2026-10-21. GIP is not named for one: its
- * window is the UTC day, not the session, and it was reported with no points
- * for a future.
- */
+/** Where data finer than a minute is: nowhere as bars. */
 export function subMinuteDataMessage(symbol = "<ticker>", listing: SubMinuteListing = subMinuteListing(symbol)): string {
   const none = "No second or tick bars";
   switch (listing) {
@@ -66,9 +49,8 @@ export function subMinuteDataMessage(symbol = "<ticker>", listing: SubMinuteList
 }
 
 /**
- * Whether a listing trades abroad, by its key, its saved exchange or its
- * listing suffix (RMS.AX is the ASX): the SIP tape carries US listings only,
- * so it has nothing for one, and its bare symbol can be another company there.
+ * Whether a listing trades abroad, by its key, its saved exchange or its listing suffix (RMS.AX is the
+ * ASX): the SIP tape carries US listings only, so it has nothing for one, and its bare symbol can be another company there.
  */
 export function listedAbroad(key: string, exchange?: string): boolean {
   if (key === "<ticker>") return false;
@@ -190,9 +172,8 @@ const KNOWN_GAPS: ReadonlyArray<{
 ];
 
 /**
- * A bank's deposits, uninsured share, CRE and net interest margin: no function is named for them (NIM is one slip
- * from NI, CRE the start of every credit function), the Bank section of `fundamentals` shows the first three and
- * EQS screens on NIM (Pro).
+ * A bank's deposits, uninsured share, CRE and net interest margin: no function is named for them (NIM
+ * is one slip from NI, CRE the start of every credit function), the Bank section of `fundamentals` shows the first three and EQS screens on NIM (Pro).
  */
 const BANK_FIGURES_TOPIC = {
   topic: "Bank deposits, uninsured share and CRE / capital",
@@ -512,10 +493,8 @@ export function commandPointerLeads(query: string): boolean {
 }
 
 /**
- * A command of the app's command bar that no function or CLI command is: Send Feedback (FB) and Connect an AI
- * assistant (MCP). `catalog` finds one by its words (`catalog report bug`, `catalog codex mcp`); `fn` and `shot`
- * by its code (`fn MCP`), so neither reads it as a slip from a function's code (CMP). Add a command here when its
- * code is one people type at the command line.
+ * A command of the app's command bar that no function or CLI command is: Send Feedback (FB) and
+ * Connect an AI assistant (MCP).
  */
 interface AppCommand {
   /** The codes the command bar opens it with; the first is the one shown. */
@@ -557,9 +536,8 @@ const APP_COMMANDS: readonly AppCommand[] = [
 ];
 
 /**
- * The command bar's commands that add a ticker to a list or take one off,
- * which setup names ("Later: Ctrl+P, then AP"): no function, so `catalog AP`
- * listed APPS and CATL for its letters.
+ * The command bar's commands that add a ticker to a list or take one off, which setup names ("Later:
+ * Ctrl+P, then AP"): no function, so `catalog AP` listed APPS and CATL for its letters.
  */
 const LIST_COMMANDS: Record<string, { name: string; shell: string }> = {
   AW: { name: "Add to Watchlist", shell: "watchlist add <watchlist> <ticker>" },
@@ -570,9 +548,7 @@ const LIST_COMMANDS: Record<string, { name: string; shell: string }> = {
 
 /**
  * The line `catalog` prints for a command of the app's command bar that is no function: `catalog FB`,
- * `catalog report bug` and `catalog MCP` name it, with where the command bar opens it; `catalog AP` the list
- * commands (`LIST_COMMANDS`) with their shell form; `catalog zoom` the font size (FONT+, FONT-). Null for any
- * other query. `search` leaves it out: FB and ZM there are tickers.
+ * `catalog report bug` and `catalog MCP` name it, with where the command bar opens it; `catalog AP` the list commands (`LIST_COMMANDS`) with their shell form; `catalog zoom` the font size (FONT+, FONT-).
  */
 export function appCommandPointer(query: string): string | null {
   const asked = words(query);
@@ -649,11 +625,7 @@ export function bankFigurePointer(name: string, arg: string): { message: string;
   return bankFiguresAnswer(`${name} is not a function: a bank's figures are in the Bank section of fundamentals.`, arg);
 }
 
-/**
- * The answer to `fn BANK JPM`: BANK opens CBR, the central banks' rates, which
- * takes no ticker; with one it asks for that bank's figures, which the Bank
- * section of `fundamentals` has. Null for any other name, and with no ticker.
- */
+/** The answer to `fn BANK JPM`: BANK opens CBR, the central banks' rates, which takes no ticker. */
 export function bankWordPointer(name: string, arg: string | null | undefined): { message: string; details: string } | null {
   const ticker = arg?.trim() ?? "";
   if (!/^banks?$/i.test(name.trim()) || !/^[A-Za-z0-9.:^-]+$/.test(ticker)) return null;

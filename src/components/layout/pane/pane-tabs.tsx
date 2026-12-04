@@ -12,9 +12,8 @@ const VIEW_KEYS_FOOTER_ORDER = 50;
 
 export interface PaneTabsOptions extends TabsProps {
   /**
-   * Nested under another title-bar strip on the desktop (a Ticker Research
-   * tab), offer the choice as a `QueryBar` view of this width instead of a
-   * second tab row. The terminal keeps its `Tabs` row.
+   * Nested under another title-bar strip on the desktop (a Ticker Research tab), offer the choice as a
+   * `QueryBar` view of this width instead of a second tab row.
    */
   queryBarWidth?: number;
 }
@@ -26,29 +25,7 @@ export interface PaneTabs {
   rows: number;
 }
 
-/**
- * A pane's primary tab strip in one call. It registers the strip with the
- * chrome, which draws it in the desktop title bar, and otherwise returns the
- * row the body draws first, so the tabs are described once. Call it above any
- * early return, and draw `strip` above every body state, loading and error
- * included.
- *
- * The strip is chrome: it is there from the first frame and stays while a tab,
- * a filter or a refresh loads, fails or comes back empty, so switching never
- * takes it away. Pass null only while there is nothing to choose between: a
- * sign-in or plan wall, no ticker or portfolio yet, a detail that replaces the
- * tabs by design. A conditional call is listed with its reason in
- * `src/architecture/pane-tabs-allowlist.json`.
- *
- * A nested strip (inside `NestedPaneTabs`) takes `{` and `}` to walk its
- * choices, the outermost focused one in the pane. As a query-bar view
- * (`queryBarWidth`) right under the title bar's strip (a research tab's
- * views, a Fixed Income section's) it starts its bar, where the terminal's
- * tab row starts; one a level deeper is the shown view's own switch (Holders'
- * Table and Chart under Ownership's views) and sits at the right, as a view's
- * presentation does, and so does a stack detail's own (an app's Chart and
- * Evidence in Apps).
- */
+/** A pane's primary tab strip in one call. */
 export function usePaneTabs(options: PaneTabsOptions | null): PaneTabs {
   const inHeader = usePaneHeaderTabs(options);
   const { nativePaneChrome } = useUiCapabilities();
@@ -67,11 +44,7 @@ export function usePaneTabs(options: PaneTabsOptions | null): PaneTabs {
   return { strip: <Tabs {...tabs} />, rows: 1 };
 }
 
-/**
- * `{` and `}` on a focused nested strip with choices, cycling past either end.
- * Only the outermost focused one in the pane has them (`usePaneViewKeys`).
- * Their hint joins the pane's own; it never adds a footer row of its own.
- */
+/** `{` and `}` on a focused nested strip with choices, cycling past either end. */
 function useNestedViewKeys(options: PaneTabsOptions | null) {
   const bindings = useKeybindings();
   const previousKeys = bindings.actionsById.get("navigate-prev-view")?.chords.map(serializeKeyChord) ?? [];

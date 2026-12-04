@@ -5,9 +5,8 @@ import { formatShortDate } from "../../utils/datetime-format";
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
 
 /**
- * A listing's delisting as Gloom Cloud sends it, or undefined for anything
- * else: the service's answer is untrusted, and a malformed one must not mark
- * a listing that trades.
+ * A listing's delisting as Gloom Cloud sends it, or undefined for anything else: the service's answer
+ * is untrusted, and a malformed one must not mark a listing that trades.
  */
 export function parseListingDelisting(value: unknown): ListingDelisting | undefined {
   if (!value || typeof value !== "object") return undefined;
@@ -19,9 +18,8 @@ export function parseListingDelisting(value: unknown): ListingDelisting | undefi
 }
 
 /**
- * What a listing that no longer trades reads as beside its symbol, always with
- * its last session: "Delisted Oct 27, 2022" when the exchange's removal is on
- * record, "Last traded Apr 28, 2023" when only the last trade is known.
+ * What a listing that no longer trades reads as beside its symbol, always with its last session:
+ * "Delisted Oct 27, 2022" when the exchange's removal is on record, "Last traded Apr 28, 2023" when only the last trade is known.
  */
 export function delistingLabel(delisting: ListingDelisting): string {
   const date = formatShortDate(delisting.lastTradeDate, { utc: true });

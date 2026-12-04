@@ -4,19 +4,8 @@ import { WARM_RESOURCE_BUDGET } from "./durable-resources";
 import { packJson, unpackJson } from "./packed-json";
 
 /**
- * What a pane last loaded, kept so the next launch opens on it at once and
- * refreshes behind it, on every renderer: the terminal keeps it in its cache
- * database, the desktop view and the web app in their durable stores
- * (data/durable-resources.ts).
- *
- * A copy is filed under the key its loader names: everything the answer
- * depends on (`["analyst", symbol, exchange]`), so a pane never opens on a
- * copy of something it no longer asks for, and a schema version, so a copy
- * of an older shape is dropped rather than drawn. The data hooks take it as
- * `savedCopy` (react/async-resource.ts, components/paged-rows.ts).
- *
- * Values keep their dates, maps and sets; a value holding anything else that
- * is not plain data (a function, a class instance) is not saved.
+ * What a pane last loaded, kept so the next launch opens on it at once and refreshes behind it, on
+ * every renderer: the terminal keeps it in its cache database, the desktop view and the web app in their durable stores (data/durable-resources.ts).
  */
 export interface SavedCopyKey {
   /** Everything the loaded value depends on. */
@@ -162,9 +151,8 @@ export function hasSavedCopy(key: SavedCopyKey): boolean {
 }
 
 /**
- * A copy saved again this soon after the last one for its key is skipped: a
- * pane that refreshes every few seconds does not rewrite its copy each time,
- * and the next launch opens on one at most this old.
+ * A copy saved again this soon after the last one for its key is skipped: a pane that refreshes every
+ * few seconds does not rewrite its copy each time, and the next launch opens on one at most this old.
  */
 const lastWrites = new WeakMap<AppResourceStorePort, Map<string, number>>();
 

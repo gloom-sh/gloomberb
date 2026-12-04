@@ -23,12 +23,7 @@ export function formatPerShareNumber(value: number | undefined): string {
  */
 export const REPORTING_CURRENCY_NOT_SOURCED = "reporting currency not sourced";
 
-/**
- * Keep reported monetary amounts in their own units, independently of a
- * quote. A per-share amount reads with its sign ($6.54), or with `code` its
- * code (6.54 USD) as every other amount does. With no currency the amount is
- * bare, and the report says REPORTING_CURRENCY_NOT_SOURCED once for it.
- */
+/** Keep reported monetary amounts in their own units, independently of a quote. */
 export function formatReportedMoney(value: number | undefined, currency?: string, perShare = false, code = false): string {
   if (value == null || !Number.isFinite(value)) return "—";
   const amount = perShare ? formatPerShareNumber(value) : formatCompact(value);

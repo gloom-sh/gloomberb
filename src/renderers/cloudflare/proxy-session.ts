@@ -26,11 +26,7 @@ import { SESSION_COOKIE_NAMES } from "../../api-client/session-cookie";
 
 type ApiFetch = (request: Request) => Promise<Response>;
 
-/**
- * Forwarded beside the session cookie because the API reads it to decide
- * whether a check may extend the session. Leaving it off would quietly stretch
- * a "don't remember me" sign-in every time a plugin made a request.
- */
+/** Forwarded beside the session cookie because the API reads it to decide whether a check may extend the session. */
 const DONT_REMEMBER_COOKIE_NAMES = ["__Secure-gloomberb.dont_remember", "gloomberb.dont_remember"];
 const FORWARDED_COOKIE_NAMES = new Set<string>([...SESSION_COOKIE_NAMES, ...DONT_REMEMBER_COOKIE_NAMES]);
 const SESSION_NAMES = new Set<string>(SESSION_COOKIE_NAMES);
@@ -40,24 +36,12 @@ const DEFAULT_MAX_ENTRIES = 1_000;
 const DEFAULT_CHECK_TIMEOUT_MS = 5_000;
 /** How long past its own timeout a shared check may run before a waiter gives up on it. */
 const SHARED_CHECK_GRACE_MS = 500;
-/**
- * Per user, per isolate. A focused prediction-market pane alone polls about
- * 60 requests a minute, so this leaves room for a busy layout while still
- * stopping a script from turning one account into a free proxy.
- */
+/** Per user, per isolate. */
 const DEFAULT_REQUESTS_PER_WINDOW = 300;
-/**
- * Per IP address, per isolate, for callers without a confirmed session. A
- * signed-out layout of the heaviest proxied panes (prediction markets, bond
- * tape, Treasury, halts) stays well under this; a script does not.
- */
+/** Per IP address, per isolate, for callers without a confirmed session. */
 const DEFAULT_ANONYMOUS_REQUESTS_PER_WINDOW = 240;
 const DEFAULT_WINDOW_MS = 60_000;
-/**
- * Confirmed cookie variants one user may hold in the cache at once. A user
- * normally has one per browser; the cap stops one account from minting
- * variants to push everyone else's confirmations out of the shared cache.
- */
+/** Confirmed cookie variants one user may hold in the cache at once. */
 const DEFAULT_MAX_ENTRIES_PER_USER = 4;
 
 /** A live session names its user; anything else is refused or unanswered. */
@@ -100,12 +84,7 @@ export interface ProxySessionGateOptions {
   checkTimeoutMs?: number;
 }
 
-/**
- * The window an anonymous caller is counted in. Cloudflare sets
- * `cf-connecting-ip` on every request that reaches the worker. An IPv6 caller
- * is counted by its /64, the block one subscriber is usually handed, so
- * rotating through it does not open fresh windows.
- */
+/** The window an anonymous caller is counted in. */
 export function anonymousRateKey(request: Request): string {
   const ip = request.headers.get("cf-connecting-ip")?.trim().toLowerCase() ?? "";
   if (!ip.includes(":")) return `ip:${ip || "unknown"}`;

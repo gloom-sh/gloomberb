@@ -11,10 +11,8 @@ import { isPlainKey } from "../../utils/keyboard";
 import type { FormStep, FormStepContext } from "./model";
 
 /**
- * Connecting a signed-in broker inside New Portfolio: the link and note the
- * connect dialog shows, in the form's own dialog. One step per attempt, so
- * the attempt after a new Gloom sign-in starts a controller of its own rather
- * than reading the refusal the last one ended on.
+ * Connecting a signed-in broker inside New Portfolio: the link and note the connect dialog shows, in
+ * the form's own dialog.
  */
 export function brokerConnectStep(
   broker: SignedInBroker,

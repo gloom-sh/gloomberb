@@ -18,19 +18,15 @@ type TickerRowsPort = AppTickerRepositoryPort & {
    */
   changesElsewhere?(): number | null | Promise<number | null>;
   /**
-   * The rows the repository held a copy of that a read found deleted by
-   * another program (`TickerRepository.takeRowsDeletedElsewhere`), whoever
-   * wrote them last: rows the app added itself since its last look included.
+   * The rows the repository held a copy of that a read found deleted by another program
+   * (`TickerRepository.takeRowsDeletedElsewhere`), whoever wrote them last: rows the app added itself since its last look included.
    */
   takeRowsDeletedElsewhere?(): string[] | Promise<string[]>;
 };
 
 /**
- * Takes in what a `gloom` command run beside the app writes to the profile:
- * config.json (alerts, settings, watchlists and portfolios, layouts) as soon
- * as the file changes, and ticker rows (watchlist members, positions) within
- * a couple of seconds. The app shows them, an alert added from the terminal
- * is checked, and no later save of the app's own copy writes over them.
+ * Takes in what a `gloom` command run beside the app writes to the profile: config.json (alerts,
+ * settings, watchlists and portfolios, layouts) as soon as the file changes, and ticker rows (watchlist members, positions) within a couple of seconds.
  */
 export function useExternalProfileChanges({
   enabled,
@@ -104,10 +100,8 @@ export function useExternalProfileChanges({
 }
 
 /**
- * Replaces the app's copy of each row the database holds differently, and
- * drops each row another program deleted (`deleted`), so no later save of
- * the app's copy brings it back. Rows only the app holds stay, and so does
- * one the app is saving: its save folds the other program's change in.
+ * Replaces the app's copy of each row the database holds differently, and drops each row another
+ * program deleted (`deleted`), so no later save of the app's copy brings it back.
  */
 function takeStoredTickerRows(
   rows: readonly TickerRecord[],

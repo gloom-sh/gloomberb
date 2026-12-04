@@ -1,9 +1,4 @@
-/**
- * Where the DOCS pane gets its text. The index comes from gloom.sh, read at
- * most every few hours and kept; the copy that ships with the app covers a
- * first start and a machine that is offline. A lesson is read when it is
- * opened and kept the same way, so a lesson read once stays readable.
- */
+/** Where the DOCS pane gets its text. */
 import { createPluginCache } from "../data/plugin-cache";
 import type { PluginPersistence } from "../types/plugin";
 import { createThrottledFetch } from "../utils/throttled-fetch";

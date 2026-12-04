@@ -11,13 +11,7 @@ const openWindows = new Map<number, AttentionWindow>();
 let focusedWindowId: number | null = null;
 let sawFocusChange = false;
 
-/**
- * Whether anyone was looking when the desktop app's Bun process froze. The
- * system slows a hidden app's timers, which reads like a freeze, so a stall
- * report from this process says whether one of the app's windows had the
- * keyboard (the app was in front) and whether one was open and not
- * minimized. Read only for a stall about to be reported.
- */
+/** Whether anyone was looking when the desktop app's Bun process froze. */
 function desktopAttention(): StallAttention {
   let visible: boolean | null = false;
   try {

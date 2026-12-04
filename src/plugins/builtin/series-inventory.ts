@@ -1,20 +1,4 @@
-/**
- * Every chart a built-in pane draws, and whether its series is in the data
- * catalog. `series-inventory.test.ts` fails when a module starts drawing a
- * chart without an entry here, when an entry names a series nobody
- * registers, or when a built-in registers a series this list does not name,
- * so the audit cannot drift from the code.
- *
- * `series` lists catalog ids, with a trailing `*` for a prefix. A chart that
- * is not in the catalog says why:
- * - `not-a-time-series`: plotted against something other than dates (a
- *   curve by maturity, a surface, a treemap, strikes, a distribution).
- * - `derived`: a chart composer study draws it from catalog series
- *   (correlation, realized volatility, a spread between two tickers).
- * - `per-item`: one deal, trial, filing or model run, with no stable id to list.
- * - `account`: built from the user's own portfolio or inputs.
- * - `not-yet`: a dated series that could be registered and is not yet.
- */
+/** Every chart a built-in pane draws, and whether its series is in the data catalog. */
 type SeriesInventoryStatus =
   /** `runtime`: registered while the app runs (files, accounts), so none exist in a test. */
   | { series: readonly string[]; runtime?: true }

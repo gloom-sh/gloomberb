@@ -4,10 +4,8 @@ import { makePrivateDirSync, writePrivateFileSync } from "../../../../utils/priv
 import type { DesktopViewIds } from "../../shared/protocol";
 
 /**
- * The copy on disk of the ids the desktop view keeps in its WebView storage
- * (view/view-ids.ts), in the data folder beside the install id. That storage
- * belongs to the app's bundle identifier, and this copy is what a build under
- * another identifier starts from.
+ * The copy on disk of the ids the desktop view keeps in its WebView storage (view/view-ids.ts), in the
+ * data folder beside the install id.
  */
 const FILE_NAME = "desktop-view-ids.json";
 const KEY = /^gloomberb\.[a-z0-9.-]{1,64}$/i;
@@ -38,10 +36,7 @@ export function readDesktopViewIds(dataDir: string): DesktopViewIds {
   }
 }
 
-/**
- * Replaces the copy with what the view sent, written whole or not at all and
- * readable by the user alone. Throws when it cannot, so the view tries again.
- */
+/** Replaces the copy with what the view sent, written whole or not at all and readable by the user alone. */
 export function saveDesktopViewIds(dataDir: string, ids: unknown): void {
   const path = viewIdsPath(dataDir);
   const temporary = `${path}.${process.pid}.tmp`;

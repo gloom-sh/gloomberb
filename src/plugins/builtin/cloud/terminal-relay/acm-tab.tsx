@@ -17,12 +17,7 @@ function decisionText(grant: AssistantGrant): string {
   return grant.decision === "always" ? t("Always allowed") : t("Allowed this session");
 }
 
-/**
- * The Agents tab of the account pane: the remote assistants that asked to
- * control this terminal, and what was decided. `r` revokes the selected one,
- * so its next call asks again; revoking a key or disconnecting a client in
- * Cloud settings does the same from the web.
- */
+/** The Agents tab of the account pane: the remote assistants that asked to control this terminal, and what was decided. */
 export function AgentsAccountTab({ focused, width }: { focused: boolean; width: number }) {
   const language = useAppLanguage();
   const grants = useSyncExternalStore(

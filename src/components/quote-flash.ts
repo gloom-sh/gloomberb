@@ -7,11 +7,7 @@ export type QuoteFlashDirection = "up" | "down" | "flat";
 
 /** How long a changed price stays flashed. */
 const FLASH_DURATION_MS = 300;
-/**
- * Quiet time after a flash before the same symbol may flash again. Streamed
- * prices can change several times a second; without a gap a busy symbol would
- * stay dimmed and its price would be harder to read than a quiet one's.
- */
+/** Quiet time after a flash before the same symbol may flash again. */
 const FLASH_GAP_MS = 300;
 
 function resolveFlashPrice(financials: TickerFinancials | null | undefined): number | null {
@@ -32,10 +28,7 @@ interface FlashState {
   nextAllowedAt: number;
 }
 
-/**
- * Per-symbol flash bookkeeping. Each symbol flashes on its own clock, so one
- * symbol's tick never cuts another symbol's flash short.
- */
+/** Per-symbol flash bookkeeping. */
 class QuoteFlashTracker {
   private readonly previousPrices = new Map<string, number>();
   private readonly flashes = new Map<string, FlashState>();

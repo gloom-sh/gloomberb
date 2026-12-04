@@ -18,27 +18,22 @@ interface ReturnRoll {
   /** Where the roll was found: a change of contract in the bars, or the contract calendar before they name one. */
   source: "bars" | "calendar";
   /**
-   * What the roll day's return was read from: the incoming contract's own
-   * move from the bar's open (its first trade of the session), or none
-   * (`flat`) for a bar that has no open to read.
+   * What the roll day's return was read from: the incoming contract's own move from the bar's open (its
+   * first trade of the session), or none (`flat`) for a bar that has no open to read.
    */
   basis: "open" | "flat";
 }
 
 export interface RollAdjustedHistory {
   /**
-   * The same bars, every price before a roll scaled by its gap (back-adjusted
-   * by ratio), so a return across a roll is one contract's. Volumes and every
-   * other field are as served. For returns only: levels, charts and `history`
-   * show the prices as traded.
+   * The same bars, every price before a roll scaled by its gap (back-adjusted by ratio), so a return
+   * across a roll is one contract's.
    */
   points: PricePoint[];
   rolls: ReturnRoll[];
   /**
-   * "rolls back-adjusted"; from when, when the bars before name no contract
-   * and the calendar does not have the root ("rolls back-adjusted from
-   * 2026-09-08"); "rolls left as traded" when neither says where a roll is.
-   * Null for anything but a continuous future's daily bars.
+   * "rolls back-adjusted"; from when, when the bars before name no contract and the calendar does not
+   * have the root ("rolls back-adjusted from 2026-09-08"); "rolls left as traded" when neither says where a roll is.
    */
   note: string | null;
 }
@@ -47,18 +42,8 @@ const MONTH_CODES = "FGHJKMNQUVXZ";
 const DAY_MS = 86_400_000;
 
 /**
- * When a root's front contract stops trading, from the exchange's rule, for
- * the roots whose continuous series (NG=F) rolls on the session after it:
- * - `month-start`: the nth session before the delivery month's first day
- *   (Henry Hub gas: three; its E-mini and micro one session earlier);
- * - `before-25th`: the nth session before the 25th of the month before
- *   delivery, one more when the 25th is no session (WTI crude: three);
- * - `month-end`: the last session of the month that many months before
- *   delivery (heating oil and RBOB one, Brent last day two).
- * Sessions are the series' own bars, so a holiday is skipped as the exchange
- * skips it. Checked against NG=F, QG=F, CL=F, HO=F, RB=F and BZ=F daily bars
- * from 2021 to 2026: the session after each last trade is where their rolls
- * show (NG=F's largest moves on it, 8.9% a day on average against 3.7%).
+ * When a root's front contract stops trading, from the exchange's rule, for the roots whose continuous
+ * series (NG=F) rolls on the session after it: - `month-start`: the nth session before the delivery month's first day (Henry Hub gas: three; its E-mini and micro one session earlier); - `before-25th`: the nth session before the 25th of the month before delivery, one more when the 25th is no session (WTI crude: three); - `month-end`: the last session of the month that many months before delivery (heating oil and RBOB one, Brent last day two).
  */
 type LastTradeRule =
   | { kind: "month-start"; sessions: number }

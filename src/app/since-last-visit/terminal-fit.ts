@@ -13,15 +13,7 @@ export interface TerminalFit {
   turnOff: boolean;
 }
 
-/**
- * What the terminal's one row has room for. The date of the last visit (the
- * short lead), Hide and one item always stay: a move without its date would
- * read as the day's. Turn off stays next, as long as an item fits beside it
- * (the command bar's Since Last Visit has it too); then as many items as fit,
- * in order; then Hide's key; then the lead in full. A first item of words
- * with no room whole (a long alert rule) is cut to the room there is, down to
- * `firstCutColumns`; null for a first item that is never cut (a move).
- */
+/** What the terminal's one row has room for. */
 export function fitTerminalStrip(
   width: number,
   [fullLead, shortLead]: readonly [string, string],

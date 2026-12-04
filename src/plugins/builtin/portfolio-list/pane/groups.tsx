@@ -33,11 +33,7 @@ export interface CollapsedGroup {
   group: string;
 }
 
-/**
- * A watchlist's rows under its groups, each group's rows in the order given
- * (the table's sort), then Ungrouped. Undefined when no row is in a group, so
- * a list without groups shows as it always has.
- */
+/** A watchlist's rows under its groups, each group's rows in the order given (the table's sort), then Ungrouped. */
 export function buildWatchlistTableGroups(
   watchlist: Pick<Watchlist, "id" | "groups"> | null,
   sortedTickers: readonly TickerRecord[],
@@ -64,10 +60,8 @@ export function toggleCollapsedGroup(collapsed: readonly CollapsedGroup[], list:
 }
 
 /**
- * Moving the rows of a personal watchlist between its groups: Move to Group…
- * (`g`) and Remove from Group in a row's menu, and Rename Group… and Delete
- * Group… in the pane menu while the cursor is on a group's header. `onMoved`
- * hears the group a row went to, so the pane can show it.
+ * Moving the rows of a personal watchlist between its groups: Move to Group… (`g`) and Remove from
+ * Group in a row's menu, and Rename Group… and Delete Group… in the pane menu while the cursor is on a group's header.
  */
 export function useWatchlistGroupActions({
   watchlist,

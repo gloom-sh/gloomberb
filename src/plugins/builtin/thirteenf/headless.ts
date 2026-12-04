@@ -222,14 +222,7 @@ async function readingSavedCopies<T extends object>(ctx: HeadlessPaneContext, ru
   }
 }
 
-/**
- * How long a report waits on its split lookups, largest lines first. A large
- * filer off the ranking has a few hundred lines that move like a split (its
- * Est 13F reads them all), and its 200 largest can hold dozens (its Holdings
- * read theirs); read cold, they took 15 to 35 s, past what an Ask Gloom tool
- * call is given. A line not read in time has no Est P&L, is left out of the
- * Est 13F, and is named as one the time ran out on.
- */
+/** How long a report waits on its split lookups, largest lines first. */
 const SPLIT_LOOKUP_BUDGET_MS = 8_000;
 
 const defaultDependencies: Required<ThirteenFHeadlessDependencies> = {
@@ -261,11 +254,8 @@ const defaultDependencies: Required<ThirteenFHeadlessDependencies> = {
 };
 
 /**
- * A report's 13F books and every input it waits on with them (a split lookup,
- * a second fund, an ETF's holdings file), read in one sign-in from the first
- * book to the last input. One that changes before they are all in throws them
- * away, with the saved copies they answered from, and reads them again in the
- * new one; a sign-in that keeps changing fails the report (inHoldingsSession).
+ * A report's 13F books and every input it waits on with them (a split lookup, a second fund, an ETF's
+ * holdings file), read in one sign-in from the first book to the last input.
  */
 function inReportSession<T>(ctx: HeadlessPaneContext, read: (session: HoldingsSession) => Promise<T>): Promise<T> {
   const entry = savedCopies.get(ctx);
@@ -468,9 +458,8 @@ function filingGapNotes(latestPeriod: string | null, gap: ThirteenFFilingGap | n
 const TICKER_MISS_WARNING = /^(?:No CUSIP found|Ambiguous CUSIP) for /;
 
 /**
- * Filers with `word` as a whole word in their name, those it starts first:
- * "man" in Man Group plc and Prudent Man Advisors, not in Ackerman Asset
- * Management.
+ * Filers with `word` as a whole word in their name, those it starts first: "man" in Man Group plc and
+ * Prudent Man Advisors, not in Ackerman Asset Management.
  */
 function fundsNamed(word: string, funds: readonly ThirteenFFund[]): ThirteenFFund[] {
   const escaped = word.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");

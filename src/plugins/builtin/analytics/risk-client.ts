@@ -61,10 +61,7 @@ interface RiskMarketHistory {
   closeMark?: { price: number; date: string; currency: string; fxClose?: { date: string; rate: number } } | null;
   /** The listing's own price when it does not quote in USD: it values a left-out holding, never a return. */
   listing?: { price: number; currency: string } | null;
-  /**
-   * Set when the listing quotes in another currency and its closes were
-   * restated in USD at same-date daily FX closes; quote and closeMark are then in USD.
-   */
+  /** Set when the listing quotes in another currency and its closes were restated in USD at same-date daily FX closes. */
   converted?: {
     currency: string;
     fxAsOf: string;
@@ -90,21 +87,11 @@ export interface RiskMarketSnapshot {
   /** The closes the Stress view's historical episodes replay, loaded apart from the rest and only for that view. */
   episodes?: RiskEpisodeState;
 }
-/**
- * The most holdings one load requests daily history for, largest current USD
- * value first. Each holding costs one read of up to 18 months of closes,
- * sixteen to a batch request, again after every two-minute cache expiry, and the
- * correlation view pairs every basket holding with every other. See
- * docs/research-data.md for the measured cost behind the number.
- */
+/** The most holdings one load requests daily history for, largest current USD value first. */
 export const RISK_HISTORY_LIMIT = 150;
 /** Holdings quoted in one load, 50 to a batch request. */
 const RISK_QUOTE_LIMIT = 500;
-/**
- * Histories asked at once. They go out sixteen to a batch request, side by
- * side (getCloudHistory's `batch`): a 60-holding book is four requests, where
- * four single reads at a time took about 6 s.
- */
+/** Histories asked at once. */
 const HISTORY_CONCURRENCY = 64;
 const MAX_FX_CURRENCIES = 24;
 const BEYOND_SIZE_REASON = `Beyond the supported size: only the ${RISK_HISTORY_LIMIT} largest holdings by value are modelled`;

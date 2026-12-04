@@ -1,15 +1,6 @@
 /**
- * The help card for one function, opened by `HELP <fn>` in the command bar
- * and F1 on a focused pane: what it answers, how to type it, the keys that
- * matter in its pane, how fresh its data is on each plan, its Bloomberg
- * equivalent and its docs entry. Enter reads the entry in DOCS, inside the
- * app; the link beside it is the same entry on gloom.sh, in the browser. A
- * popped-out window cannot open a pane, so there Enter opens the link. Esc,
- * the close button or a click outside closes it.
- *
- * `useFunctionHelpHost` is mounted with the app's global shortcuts for the
- * life of the window and owns the dialog; `requestFunctionHelp` lets the
- * command bar and F1 open it.
+ * The help card for one function, opened by `HELP <fn>` in the command bar and F1 on a focused pane:
+ * what it answers, how to type it, the keys that matter in its pane, how fresh its data is on each plan, its Bloomberg equivalent and its docs entry.
  */
 import { useEffect, useRef, type ReactNode } from "react";
 import { usePlanAccess, type CloudTier } from "../../../api-client/plan-access";

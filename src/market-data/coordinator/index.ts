@@ -94,57 +94,28 @@ import { mergeStreamTickRanges, streamTicksAsShown, type StreamTickRange } from 
 
 /** How long a streamed tick may reuse the quote fields read from the cache. */
 const STREAM_QUOTE_BASELINE_TTL_MS = 60_000;
-/**
- * A repeat of an unchanged quote, or one restamped within the same minute,
- * only moves its arrival time and stamp. Writing that would re-render every
- * reader per heartbeat, so it is recorded at most this often: often enough
- * that quote ages and the stream watchdog see a live feed.
- */
+/** A repeat of an unchanged quote, or one restamped within the same minute, only moves its arrival time and stamp. */
 const STREAM_RECEIPT_REFRESH_MS = 5_000;
 /** Keeps a long session of browsing from holding a baseline per visited symbol. */
 const STREAM_QUOTE_BASELINE_LIMIT = 256;
-/**
- * Per-store ceiling for entries nothing on screen is watching. Quotes and FX
- * rates stay uncapped: they are a few fields each, and a large portfolio
- * legitimately holds thousands. The capped stores are the heavy ones, where a
- * single entry is a full price history, statement set or filing document.
- *
- * A key a pane is watching is never evicted, so this only governs entries left
- * behind by navigation. 64 keeps a deep back-and-forth instant while bounding
- * what browsing can retain. For scale: the refresh plan in #452 asked for 17
- * financials on a 1934-ticker install, and a session there measured 2.33 MB of
- * resident memory per distinct ticker visited.
- *
- * One number for every capped store. Filing text is the heaviest
- * entry of the group by some margin, so give secContentStore its own smaller
- * cap if this ceiling turns out to be too generous for it.
- */
+/** Per-store ceiling for entries nothing on screen is watching. */
 const RETAINED_ENTRIES_PER_STORE = 64;
-/**
- * Past this many remembered reloads, those for keys no pane watches are
- * dropped. A session browses hundreds of symbols; only what is on screen is
- * asked again after an outage.
- */
+/** Past this many remembered reloads, those for keys no pane watches are dropped. */
 const REMEMBERED_RELOADS_PRUNE_AT = 512;
 const outageReloadFailed = logFailure("market-data.coordinator.index", "Loading again after an outage failed");
 /**
- * The least time between two sweeps of what an outage failed
- * (`reloadAfterOutage`): a link that keeps dropping and coming back is asked
- * again once in this window, at its end, not at every flip.
+ * The least time between two sweeps of what an outage failed (`reloadAfterOutage`): a link that keeps
+ * dropping and coming back is asked again once in this window, at its end, not at every flip.
  */
 const OUTAGE_RELOAD_MIN_INTERVAL_MS = 10_000;
 /**
- * How many loads a sweep after an outage runs at once, beside the one batch
- * for quotes and the one for snapshots: a layout of charts and tables must
- * not send its whole backlog in the same instant.
+ * How many loads a sweep after an outage runs at once, beside the one batch for quotes and the one for
+ * snapshots: a layout of charts and tables must not send its whole backlog in the same instant.
  */
 const OUTAGE_RELOAD_CONCURRENCY = 4;
 /**
- * A delayed quote's last print is already its feed's lag old (15 minutes on
- * the free feed) when it arrives, so a stream that drops leaves it current
- * until its market could have printed for this long since: then it is frozen
- * and reads stale. A real-time quote reads stale as soon as it could have
- * printed.
+ * A delayed quote's last print is already its feed's lag old (15 minutes on the free feed) when it
+ * arrives, so a stream that drops leaves it current until its market could have printed for this long since: then it is frozen and reads stale.
  */
 const DELAYED_STREAM_OUTAGE_GRACE_MS = 5 * 60_000;
 
@@ -194,9 +165,8 @@ export class MarketDataCoordinator {
   /** Each followed key's readers, with the ranges they have not taken yet. */
   private readonly streamTickFollowers = new Map<string, Set<{ ranges: Map<string, StreamTickRange> }>>();
   /**
-   * How to ask again for each key a load wrote, so what an outage failed is
-   * asked again for the panes still showing it once the data service answers
-   * (`reloadAfterOutage`).
+   * How to ask again for each key a load wrote, so what an outage failed is asked again for the panes
+   * still showing it once the data service answers (`reloadAfterOutage`).
    */
   private readonly reloads = new Map<string, RememberedReload>();
   /** `loadNoQuoteEnding` answers, one per listing. */
@@ -212,9 +182,8 @@ export class MarketDataCoordinator {
   /** When the data service last answered again after an outage: a failure before it no longer holds a load back. */
   private failuresBefore = 0;
   /**
-   * Since when the quote stream has been down, while it is down
-   * (`setQuoteStreamDown`): a streamed quote nothing refreshed since reads as
-   * stale. Null while the stream runs.
+   * Since when the quote stream has been down, while it is down (`setQuoteStreamDown`): a streamed quote
+   * nothing refreshed since reads as stale.
    */
   private quoteStreamDownSince: number | null = null;
   /** Tells streamed quotes' readers when a delayed quote's outage grace has run out. */
@@ -228,21 +197,15 @@ export class MarketDataCoordinator {
   };
 
   /**
-   * The merged financials view below is derived from a snapshot entry and keyed
-   * the same way, so it has to go when that entry does. Left behind it would
-   * hold its own normalized copy of the price history, which is the larger half
-   * of what the snapshot key costs.
+   * The merged financials view below is derived from a snapshot entry and keyed the same way, so it has
+   * to go when that entry does.
    */
   private readonly retainedSnapshots: QueryStoreRetention = {
     ...this.retained,
     onEvict: (key) => { this.financialsSnapshotCache.delete(key); },
   };
 
-  /**
-   * Options, filings and article summaries mirror a provider query that holds
-   * the same value. Evicting the entry only frees it once the subscription to
-   * that query goes too; the router then drops queries nothing holds.
-   */
+  /** Options, filings and article summaries mirror a provider query that holds the same value. */
   private readonly retainedCachedQueries: QueryStoreRetention = {
     ...this.retained,
     onEvict: (key) => {
@@ -272,10 +235,7 @@ export class MarketDataCoordinator {
     this.secDocumentsStore, this.secContentStore, this.articleSummaryStore,
   ];
   private readonly liveFxRates = new Map<string, { rate: number; observedAt: number; receivedAt: number }>();
-  /**
-   * The last rate a request loaded per currency; a streamed rate must stay
-   * near it to be believed, and one observed before it does not replace it.
-   */
+  /** The last rate a request loaded per currency. */
   private readonly loadedFxRates = new Map<string, { rate: number; asOf: number | null }>();
   /** The last pair quote each currency's leg received, as the stream sent it. */
   private readonly fxLegFrames = new Map<string, Quote>();
@@ -308,12 +268,7 @@ export class MarketDataCoordinator {
     );
   }
 
-  /**
-   * Follows every streamed tick of these quote keys, not only the newest one
-   * a frame applies. When a frame's ticks of a key priced other than the quote
-   * it applied, `listener` hears in that frame's notify pass and `take` holds
-   * their range. Nothing is stored and no pane renders for it.
-   */
+  /** Follows every streamed tick of these quote keys, not only the newest one a frame applies. */
   followStreamTicks(keys: readonly string[], listener: () => void): StreamTickFollow {
     const follower = { ranges: new Map<string, StreamTickRange>() };
     let followed = new Set<string>();
@@ -390,16 +345,7 @@ export class MarketDataCoordinator {
     return interrupted;
   }
 
-  /**
-   * The quote stream went down at `since`, or runs again (null). While it is
-   * down, a quote a pane streams that nothing refreshed since reads as stale
-   * once its market could have printed since (couldQuoteHavePrintedSince), so
-   * a price that stopped moving says so instead of passing for live; a
-   * delayed quote only once it could have printed for
-   * DELAYED_STREAM_OUTAGE_GRACE_MS. A closed market's last price stays
-   * current: the stream had nothing to bring. The held quote itself is kept:
-   * the next tick, or a refresh, replaces it.
-   */
+  /** The quote stream went down at `since`, or runs again (null). */
   setQuoteStreamDown(since: number | null): void {
     if (this.destroyed || this.quoteStreamDownSince === since) return;
     this.quoteStreamDownSince = since;
@@ -417,9 +363,8 @@ export class MarketDataCoordinator {
   }
 
   /**
-   * A streamed quote shown from entries none of which was written since the
-   * stream went down, whose market could have printed since: for a delayed
-   * quote, for at least DELAYED_STREAM_OUTAGE_GRACE_MS of that time.
+   * A streamed quote shown from entries none of which was written since the stream went down, whose
+   * market could have printed since: for a delayed quote, for at least DELAYED_STREAM_OUTAGE_GRACE_MS of that time.
    */
   private isInterruptedQuote(key: string, quoteEntry: QueryEntry<Quote>, entries: ReadonlyArray<QueryEntry<unknown>>): boolean {
     const since = this.quoteStreamDownSince;
@@ -463,12 +408,7 @@ export class MarketDataCoordinator {
     return this.fxStore.get(buildFxKey(currency));
   }
 
-  /**
-   * Building the merged view re-normalizes the whole price history, and every
-   * consumer asks for it on every render. The result is kept per instrument
-   * until one of the three store entries is replaced, so callers also get a
-   * stable identity to memoize on.
-   */
+  /** Building the merged view re-normalizes the whole price history, and every consumer asks for it on every render. */
   private readonly financialsSnapshotCache = new Map<string, {
     snapshotEntry: QueryEntry<TickerFinancials>;
     quoteEntry: QueryEntry<Quote>;
@@ -509,9 +449,8 @@ export class MarketDataCoordinator {
   }
 
   /**
-   * The ticker change lookup for an instrument's symbol (`startTickerChangeLookup`), through
-   * this coordinator's source: what `listingFateGate` reads beside the quote. A broker's
-   * contract has none.
+   * The ticker change lookup for an instrument's symbol (`startTickerChangeLookup`), through this
+   * coordinator's source: what `listingFateGate` reads beside the quote.
    */
   lookupTickerChanges(instrument: InstrumentRef): TickerChangeLookup {
     const listing = fateListing(instrument);
@@ -519,9 +458,8 @@ export class MarketDataCoordinator {
   }
 
   /**
-   * What became of an instrument's listing (`loadListingFate`): its quote as this store
-   * has or loads it, its changes from `lookupTickerChanges`. A line that trades waits only
-   * a short grace for the lookup once its quote is in; a stopped one waits for it.
+   * What became of an instrument's listing (`loadListingFate`): its quote as this store has or loads it,
+   * its changes from `lookupTickerChanges`.
    */
   async loadListingFate(instrument: InstrumentRef): Promise<ListingFate> {
     const listing = fateListing(instrument);
@@ -531,10 +469,8 @@ export class MarketDataCoordinator {
   }
 
   /**
-   * When a listing with no quote last traded (`loadNoQuoteLastTraded`), as
-   * `quote`, `ticker` and `history` say it ("STPP last traded 2020-07-16; no
-   * longer listed"): null for one that has a quote, traded within the month,
-   * or is a broker's contract. Read once per listing for every pane that asks.
+   * When a listing with no quote last traded (`loadNoQuoteLastTraded`), as `quote`, `ticker` and
+   * `history` say it ("STPP last traded 2020-07-16; no longer listed"): null for one that has a quote, traded within the month, or is a broker's contract.
    */
   loadNoQuoteEnding(instrument: InstrumentRef): Promise<NoQuoteLastTrade | null> {
     const listing = fateListing(instrument);

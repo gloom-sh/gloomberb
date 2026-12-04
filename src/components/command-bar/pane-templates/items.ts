@@ -32,11 +32,7 @@ export function getPaneTemplateArgKind(template: PaneTemplateDef): string | unde
   return template.shortcut?.argKind ?? template.shortcut?.argPlaceholder;
 }
 
-/**
- * The argument a recent pane run keeps: a ticker or ticker list only. Free
- * text (an Ask Gloom question, EXPO weights, a portfolio id, a search) would
- * otherwise land in config.json, its exports and cloud sync.
- */
+/** The argument a recent pane run keeps: a ticker or ticker list only. */
 export function recentPaneTemplateArg(template: PaneTemplateDef, arg: string | undefined): string | undefined {
   const argKind = getPaneTemplateArgKind(template);
   if (argKind !== "ticker" && argKind !== "ticker-list" && argKind !== "tickers") return undefined;
@@ -111,14 +107,8 @@ export function getAvailablePaneTemplatesForState(options: {
 }
 
 /**
- * "ETF flows", "etf flows bitcoin" and "bitcoin etf" spell out ETFF (Crypto
- * ETF Flows), not ETF for a ticker called FLOWS or BITCOIN: a query whose
- * words are all words of one keyword, in any order, of a template whose own
- * code extends the typed one is no ticker argument, and is left to the
- * search, which ranks that template first. "ETF IBIT" stays Fund Facts for
- * IBIT, since no keyword of ETFF holds both words, and "JOBS DAY" stays Jobs
- * for Dayforce, since the template that lists "jobs day" (MDAY) does not
- * extend JOBS.
+ * "ETF flows", "etf flows bitcoin" and "bitcoin etf" spell out ETFF (Crypto ETF Flows), not ETF for a
+ * ticker called FLOWS or BITCOIN: a query whose words are all words of one keyword, in any order, of a template whose own code extends the typed one is no ticker argument, and is left to the search, which ranks that template first.
  */
 function spellsOutLongerCode(query: string, code: string, templates: readonly PaneTemplateDef[]): boolean {
   const words = query.toLowerCase().split(/\s+/).filter(Boolean);

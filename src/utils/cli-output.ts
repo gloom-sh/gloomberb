@@ -15,32 +15,20 @@ export interface CliTableColumn {
   /** Among optional columns, a higher priority is dropped sooner; equal ones go rightmost first. */
   dropPriority?: number;
   /**
-   * By default a fitted table never cuts a cell, so a date, a figure, a
-   * symbol or a title stays whole: text wraps in its cell and columns move
-   * under their rows. False keeps the column on one line. True is the
-   * explicit opt-out: the table cuts the column's cells, down to its header
-   * and `minWidth`, before columns move, for free text that names nothing,
-   * such as a description.
+   * By default a fitted table never cuts a cell, so a date, a figure, a symbol or a title stays whole:
+   * text wraps in its cell and columns move under their rows.
    */
   shrink?: boolean;
   /**
-   * When the table does not fit, columns move to lines under their row, each
-   * value whole after its header: first the ones too wide to sit beside the
-   * first column, then a higher priority sooner, then long text, then
-   * rightmost first. The first column stays.
+   * When the table does not fit, columns move to lines under their row, each value whole after its
+   * header: first the ones too wide to sit beside the first column, then a higher priority sooner, then long text, then rightmost first.
    */
   stackPriority?: number;
-  /**
-   * Once moved under the rows, only the first `stackRows` rows print the
-   * column; 0 leaves it out. Plain output prints it under every row, and a
-   * fitted table names what it left out under itself.
-   */
+  /** Once moved under the rows, only the first `stackRows` rows print the column; 0 leaves it out. */
   stackRows?: number;
   /**
-   * Left out of a table fitted to fewer terminal columns than this, whether
-   * or not it would fit: a detail a narrow table has no room for beside what
-   * it is about (a filing's acceptance time beside its filed date). Piped
-   * output keeps it.
+   * Left out of a table fitted to fewer terminal columns than this, whether or not it would fit: a
+   * detail a narrow table has no room for beside what it is about (a filing's acceptance time beside its filed date).
    */
   minTableWidth?: number;
 }
@@ -53,10 +41,7 @@ export interface CliTableOptions {
   below?: ReadonlyArray<readonly string[] | undefined>;
   /** Each line under a row stays one line, cut to the table's width, rather than wrapping: a story's summary. */
   cutBelow?: boolean;
-  /**
-   * The rows, by index, that head the rows under them and hold no values (a statement's Margins). Plain output
-   * leaves their cells blank: a dash there read as a value missing in every period.
-   */
+  /** The rows, by index, that head the rows under them and hold no values (a statement's Margins). */
   headings?: ReadonlySet<number>;
 }
 

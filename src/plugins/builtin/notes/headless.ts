@@ -1,8 +1,7 @@
 import { MISSING_VALUE } from "../../../utils/format";
 /**
- * `gloom fn NOTE`: the quick notes the Notes pane opens, read where the pane
- * reads them (Gloom Cloud when signed in, the files on this device otherwise),
- * with no page drawn and no market data waited on.
+ * `gloom fn NOTE`: the quick notes the Notes pane opens, read where the pane reads them (Gloom Cloud
+ * when signed in, the files on this device otherwise), with no page drawn and no market data waited on.
  */
 import { apiClient } from "../../../api-client";
 import type { HeadlessPaneContext, HeadlessPaneDefinition, HeadlessPaneFreshness, HeadlessPaneRow } from "../../../types/headless";
@@ -25,9 +24,8 @@ function firstLine(text: string): string {
 }
 
 /**
- * The notes plugin's saved state as the app left it, read only: the Cloud
- * store's copy of the notes it read, which answers a note that has not changed
- * since without a request, and every note offline. The report writes nothing.
+ * The notes plugin's saved state as the app left it, read only: the Cloud store's copy of the notes it
+ * read, which answers a note that has not changed since without a request, and every note offline.
  */
 function savedNotesState(context: Pick<HeadlessPaneContext, "readSavedState">): Pick<PluginPersistence, "getState" | "setState"> {
   return {
@@ -40,12 +38,7 @@ function savedNotesState(context: Pick<HeadlessPaneContext, "readSavedState">): 
   };
 }
 
-/**
- * The store the pane opens, and what the report says of it. A session that
- * checks reads Gloom Cloud; one Gloom Cloud cannot check (offline, the service
- * down) reads the copy this device saved, saying so and when it was saved, as
- * the pane shows it offline; without a session, the files on disk.
- */
+/** The store the pane opens, and what the report says of it. */
 async function personalStore(context: Pick<HeadlessPaneContext, "config" | "readSavedState">): Promise<{ store: NotesStore; offline?: { savedAt: number; reason: string } }> {
   if (!apiClient.getSessionToken()) return { store: new NotesFiles(context.config.dataDir) };
   const saved = savedNotesState(context);

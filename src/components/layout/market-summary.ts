@@ -23,16 +23,11 @@ import { timeZoneLabel, zonedDateKey, zonedDateTimeParts } from "../../utils/zon
 import type { MarketState, Quote } from "../../types/financials";
 import { logFailure } from "../../utils/log-failure";
 
-/**
- * The header's quote rides the shared feed. The snapshot poll only runs
- * while the feed has not delivered for this long: signed out, a dropped
- * connection, or a build without a streaming source.
- */
+/** The header's quote rides the shared feed. */
 const QUOTE_FALLBACK_REFRESH_MS = 5 * 60_000;
 /**
- * The header is always on screen but never the thing being read, so its
- * quote ranks as a visible monitor symbol with a low weight: panes the user
- * is working in win any per-plan cap on streamed symbols.
+ * The header is always on screen but never the thing being read, so its quote ranks as a visible
+ * monitor symbol with a low weight: panes the user is working in win any per-plan cap on streamed symbols.
  */
 const QUOTE_STREAM_WEIGHT = 20;
 const MS_PER_MINUTE = 60_000;
@@ -47,9 +42,8 @@ export type MarketStateForm = "full" | "short" | "bare";
 
 export interface MarketSummary {
   /**
-   * The market's venue and where its day stands, in each form a narrowing
-   * header steps down through (`NYSE pre-market`, `NYSE pre`, `pre`); empty
-   * when it trades around the clock or nothing says.
+   * The market's venue and where its day stands, in each form a narrowing header steps down through
+   * (`NYSE pre-market`, `NYSE pre`, `pre`); empty when it trades around the clock or nothing says.
    */
   marketLabels: Record<MarketStateForm, string>;
   /** When that changes, read on the venue's clock (`opens 9:30 ET`, `2h10 left`); null when nothing says. */
@@ -79,18 +73,8 @@ export interface MarketSummaryFit {
 const STATE_FORMS: readonly MarketStateForm[] = ["full", "short", "bare"];
 
 /**
- * Picks which parts of the cluster survive at a given width, ordered by how
- * much each can still change: the quote first, then the market state, then
- * the detail (the opening time or countdown) that widens the state. A
- * narrowing header therefore sheds the detail, then shortens the state
- * (`NYSE pre-market`, `NYSE pre`, `pre`) before it lets it go, and keeps the
- * quote longest, giving up its move before it gives way. With
- * `stateOverMove` the quote gives up its move first, and the bare state
- * (`closed`) stays beside the price longest: a price with a move and no state
- * reads as live while the market is shut (`Hang Seng 22,902 +0.92%` before
- * HKEX opens). Each width includes the gap after its part; `detailWidth` is
- * what the detail adds to the full state, and `quoteMoveWidth` what the move
- * adds to the quote.
+ * Picks which parts of the cluster survive at a given width, ordered by how much each can still
+ * change: the quote first, then the market state, then the detail (the opening time or countdown) that widens the state.
  */
 export function resolveMarketSummaryFit(options: {
   available: number;
@@ -130,10 +114,8 @@ function isUsableHeaderQuote(quote: Quote | null | undefined): quote is Quote {
 }
 
 /**
- * The price the strip shows: an index level or a coin above a thousand in
- * whole units (`6,843`, `$75,686`), anything else as its quote line writes
- * it, with its currency's sign and its instrument's fixed decimals, so a
- * streamed tick never slides the cluster.
+ * The price the strip shows: an index level or a coin above a thousand in whole units (`6,843`,
+ * `$75,686`), anything else as its quote line writes it, with its currency's sign and its instrument's fixed decimals, so a streamed tick never slides the cluster.
  */
 function headerPriceText(quote: Quote, price: number): string {
   const options = liveQuoteFormatOptions(quote, quote.currency, "ETF");
@@ -145,11 +127,8 @@ function headerPriceText(quote: Quote, price: number): string {
 }
 
 /**
- * The quote in the header's one slot: the live price while its session
- * trades, its close and the move to it once it is over, and the open
- * pre-market or after-hours print with its move from the close while one is
- * on, as `ticker` headlines them. A percent slot as wide as "+0.53%" keeps a
- * tick from sliding the market state.
+ * The quote in the header's one slot: the live price while its session trades, its close and the move
+ * to it once it is over, and the open pre-market or after-hours print with its move from the close while one is on, as `ticker` headlines them.
  */
 function headerQuoteSummary(
   quote: Quote | null | undefined,

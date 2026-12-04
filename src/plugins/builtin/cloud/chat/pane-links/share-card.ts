@@ -6,14 +6,7 @@ function sameName(a: string, b: string): boolean {
   return a.trim().toLowerCase() === b.trim().toLowerCase();
 }
 
-/**
- * What a share's card says: the item its pane was on, a line or two of it, and
- * the pane it opens. Without an item, or with one named as its pane, the pane
- * is said once: its row (with the share's own title when that says more, as
- * `DES SAMPL Options · Research`) under its own description. Before the share
- * is read the card is its link in the room most cards take; once it is gone,
- * its link alone.
- */
+/** What a share's card says: the item its pane was on, a line or two of it, and the pane it opens. */
 export function shareCardContent(url: string, preview: SharePreview): PaneLinkChipContent {
   if (preview.status === "loading") return { title: url, detail: "", icon: "", pending: true };
   if (preview.status !== "ready") return { title: url, detail: "", icon: "" };

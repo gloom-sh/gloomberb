@@ -33,11 +33,7 @@ export interface TickerActivity {
 
 const RECENT_LIMIT = 5;
 
-/**
- * This ticker's latest fills across connected trading profiles, newest
- * first. One profile failing leaves the others shown. Working orders come
- * from the app's order feed.
- */
+/** This ticker's latest fills across connected trading profiles, newest first. */
 async function loadTickerActivity(sources: readonly TickerOrderSource[]): Promise<TickerActivity> {
   let failed = false;
   const results = await Promise.all(sources.map(async ({ broker, instance, contract }) => {

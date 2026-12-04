@@ -20,10 +20,8 @@ const ActionScopeContext = createContext<ActionScope | null>(null);
 const PRIMARY_ACTION_KEY = "Enter";
 
 /**
- * Collects the kit Buttons rendered inside it (an empty or failed state's
- * Retry, Log in, Start) so they work without a mouse: the first answers Enter
- * while the pane is focused and shows it, and every one is in the pane menu.
- * Outside a pane it only renders its children.
+ * Collects the kit Buttons rendered inside it (an empty or failed state's Retry, Log in, Start) so
+ * they work without a mouse: the first answers Enter while the pane is focused and shows it, and every one is in the pane menu.
  */
 export function ButtonActionScope({ children }: { children: ReactNode }) {
   const inPane = usePaneFooterScopeActive();

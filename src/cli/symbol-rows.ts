@@ -29,14 +29,7 @@ import { isCurrencyPairListing } from "../utils/fx-market-hours";
 import { isCurrencyCode } from "../utils/currency-pair";
 import { logFailure } from "../utils/log-failure";
 
-/**
- * What became of one symbol of an add or remove. `needs_choice`: a symbol of
- * an add whose company moved or merged away, whose listing stopped trading, or
- * that matched only a listing abroad; it is not added, and the row offers what
- * to add instead. `not_a_symbol`: an entry refused before any lookup (`N/A`,
- * `$$$`, a price). `not_looked_up`: Gloom Cloud kept refusing its lookup, so
- * it is neither found nor missing, and is worth adding again.
- */
+/** What became of one symbol of an add or remove. */
 export type SymbolStatus =
   | "added" | "already_listed" | "removed" | "not_listed" | "not_found" | "needs_choice" | "failed" | "not_a_symbol" | "not_looked_up";
 
@@ -58,21 +51,14 @@ export interface SymbolRow extends Record<string, unknown> {
   readAs?: string;
   /** A not-found symbol's nearest listing in search, as the line names it: `USDNGN=X (US Dollar/Nigerian Naira)`. Only when asked for and found. */
   suggestion?: string;
-  /**
-   * A bare coin ticker read as something other than the coin (ETH as a fund, SOL as
-   * Solvay), and the pair to use instead. Also in `notes` when the symbol was added.
-   */
+  /** A bare coin ticker read as something other than the coin (ETH as a fund, SOL as Solvay), and the pair to use instead. */
   hint: string | null;
   /** A bare symbol several companies list: the first listings to choose from, and how many there are in all. */
   choices?: readonly ListingChoice[];
   listingCount?: number;
   /** What became of a symbol that asks for a choice, as `search` says it: "NEP became XIFR on 2025-02-03". */
   successor?: string;
-  /**
-   * The symbol the company that held the symbol trades as now (COF for DFS),
-   * when it moved or merged away. A row that needs a choice offers it; its
-   * listing is the match that was not stored.
-   */
+  /** The symbol the company that held the symbol trades as now (COF for DFS), when it moved or merged away. */
   tradesAs?: string | null;
   /** An added row's line saying that company moved or merged away, so the listing stored is another's. */
   changeNote?: string;
@@ -121,9 +107,8 @@ export function failedRow(input: string, error: Error, status: SymbolStatus = fa
 }
 
 /**
- * Why a row was not added or removed, as its line's parentheses say it: the
- * listings to choose from after a choice it asks for ("Choose an exchange for
- * NEP: NEP:SET, NEP:XHAM"), and after them what became of the symbol.
+ * Why a row was not added or removed, as its line's parentheses say it: the listings to choose from
+ * after a choice it asks for ("Choose an exchange for NEP: NEP:SET, NEP:XHAM"), and after them what became of the symbol.
  */
 export function failedReason(row: SymbolRow, subject: string): string {
   const text = reason(row.message ?? "", subject);
@@ -156,17 +141,14 @@ function successorOf(resolution: Pick<CliTicker, "change" | "formerIssuer">): Sy
 }
 
 /**
- * How recently another company may have left a symbol for its new holder to
- * need a choice: a list kept from then means that company. Earlier reuse
- * (FSBC, 2021) is added, its line saying who had it.
+ * How recently another company may have left a symbol for its new holder to need a choice: a list kept
+ * from then means that company.
  */
 const RECENT_REUSE_MS = 2 * 365 * 24 * 60 * 60_000;
 
 /**
- * Whether a listing trades outside the US: on a venue in another country's
- * time zone (DFS:LSE), or, on one the app cannot place, in another currency
- * (GNTY:PSX in rupees). Coins and perpetual markets, on venues that keep UTC,
- * and currency pairs (USDJPY=X, quoted in yen) trade in no country.
+ * Whether a listing trades outside the US: on a venue in another country's time zone (DFS:LSE), or, on
+ * one the app cannot place, in another currency (GNTY:PSX in rupees).
  */
 function isListedAbroad(ticker: TickerRecord): boolean {
   const venue = canonicalExchange(ticker.metadata.exchange);
@@ -188,12 +170,8 @@ type SymbolDeps = { store: TickerSource; dataProvider: DataProvider };
 const NO_SAVED_ROWS = { loadTicker: async () => null, loadAllTickers: async () => [] };
 
 /**
- * Whether a bare symbol also names a US listing: a US company had or has it
- * (its change history: DFS was Discover Financial Services), or it lists on
- * a US venue, by the venues the lookup saw or, when it asked none (a saved
- * row, read with no search), by search now, else by the symbol's own quote,
- * which names its US line first. When neither answers it counts as naming
- * one, so the match stays a choice.
+ * Whether a bare symbol also names a US listing: a US company had or has it (its change history: DFS
+ * was Discover Financial Services), or it lists on a US venue, by the venues the lookup saw or, when it asked none (a saved row, read with no search), by search now, else by the symbol's own quote, which names its US line first.
  */
 async function namesUsListing(resolution: CliTicker, deps: SymbolDeps): Promise<boolean> {
   if (resolution.change || resolution.formerIssuer) return true;
@@ -225,10 +203,8 @@ function abroadOnlyNote(resolution: CliTicker): string {
 }
 
 /**
- * What a bare symbol listed only abroad was more likely typed for: a
- * currency (MXN, mixi Inc in Stuttgart) or a US ticker one slip away (APPL,
- * Aptus Pharma in Mumbai, for AAPL). "APPL is one slip from AAPL (Apple
- * Inc.)" or "MXN is also a currency"; null when the symbol is likely meant as typed.
+ * What a bare symbol listed only abroad was more likely typed for: a currency (MXN, mixi Inc in
+ * Stuttgart) or a US ticker one slip away (APPL, Aptus Pharma in Mumbai, for AAPL).
  */
 async function meantInstead(symbol: string, deps: SymbolDeps): Promise<string | null> {
   if (symbol !== "USD" && /^[A-Z]{3}$/.test(symbol) && isCurrencyCode(symbol)) return `${symbol} is also a currency`;
@@ -578,11 +554,8 @@ interface AddOutcome {
 }
 
 /**
- * What one looked-up symbol of an add comes to, the same for a list and a
- * symbol alone: added (or already there), left for a choice (`choiceNeeded`,
- * or nothing lists under it while its company trades as another), or failed.
- * A match left for a choice is dropped from `staged` unless `added` holds it,
- * a listing an earlier symbol of the same add went to.
+ * What one looked-up symbol of an add comes to, the same for a list and a symbol alone: added (or
+ * already there), left for a choice (`choiceNeeded`, or nothing lists under it while its company trades as another), or failed.
  */
 async function settleAdd(
   input: string,
@@ -628,12 +601,7 @@ async function settleAdd(
   }), error: null };
 }
 
-/**
- * Resolves the symbols several at a time and adds each that resolves; one that
- * does not never stops the rest, and one whose match needs a choice
- * (`settleAdd`) is left out, with nothing of it saved. Every change is
- * written once, at the end, or not at all for a dry run.
- */
+/** Resolves the symbols several at a time and adds each that resolves. */
 export async function addSymbols({
   symbols,
   exchange,
@@ -697,9 +665,8 @@ export async function addSymbols({
 }
 
 /**
- * `resolveCliTicker` for a symbol a list takes outside an add (`portfolio
- * position set`): a bare symbol that read as a future keeps the list's venue,
- * or asks, as an add does (`keepListVenue`). Saves the listing it settles on.
+ * `resolveCliTicker` for a symbol a list takes outside an add (`portfolio position set`): a bare
+ * symbol that read as a future keeps the list's venue, or asks, as an add does (`keepListVenue`).
  */
 export async function resolveListTicker(
   symbol: string,
@@ -715,12 +682,8 @@ export async function resolveListTicker(
 }
 
 /**
- * One symbol added as a symbol of a list is (`settleAdd`), for `watchlist add`
- * and `portfolio add` given one: a match a list would leave for a choice is
- * left for it alone too, and nothing of it saved. The single add fails fast
- * where a list waits and looks again: a refused lookup is the error, to retry.
- * The lookup comes back with the row, for what the single add prints beside
- * it, and so does the error of one that failed.
+ * One symbol added as a symbol of a list is (`settleAdd`), for `watchlist add` and `portfolio add`
+ * given one: a match a list would leave for a choice is left for it alone too, and nothing of it saved.
  */
 export async function addSymbol(
   input: string,
@@ -752,10 +715,8 @@ export async function addSymbol(
 }
 
 /**
- * How a typed symbol the command bar adds on its own is decided, as a symbol
- * of a pasted list is (`settleAdd`): a needs-choice row when it would not be
- * stored as it matched, else the row it would add, which says when it is
- * listed only abroad; null when nothing was looked up. Nothing is saved.
+ * How a typed symbol the command bar adds on its own is decided, as a symbol of a pasted list is
+ * (`settleAdd`): a needs-choice row when it would not be stored as it matched, else the row it would add, which says when it is listed only abroad; null when nothing was looked up.
  */
 export async function typedSymbolChoice(input: string, store: TickerSource, dataProvider: DataProvider): Promise<SymbolRow | null> {
   const symbol = input.trim().toUpperCase();

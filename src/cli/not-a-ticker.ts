@@ -11,11 +11,7 @@ import { isTreasuryFredSeries, treasuryYieldHint, treasuryYieldTenor } from "./t
 // One that already names what to try (a search, a FRED series, a yield, a currency's rate, the pair search offered) is left alone.
 const NOT_A_TICKER_SENTENCE = /Not a ticker: ((?:(?!\.\s)[^\n`\x1b])+?)\.(?=\s|\x1b|$)(?! Try `gloom (?:search|fred|quote|fx) | Did you mean )/g;
 
-/**
- * The symbol as the user typed it on the command line (`Apple`), not as the router saw it (`APPLE`).
- * A symbol list splits as the commands split it; a command that takes one name (`Apple Inc`) is
- * matched as the whole argument first, so the hint searches for the name.
- */
+/** The symbol as the user typed it on the command line (`Apple`), not as the router saw it (`APPLE`). */
 function typedSymbol(symbol: string, args: readonly string[]): string {
   const wanted = symbol.toUpperCase();
   for (const arg of args) {
@@ -38,15 +34,7 @@ function searchHint(typed: string): string {
 /** Whether an id is a FRED series the catalog charts (DFEDTARU), which `gloom fred` prints. */
 export type FredSeriesCheck = (seriesId: string) => boolean;
 
-/**
- * Adds the search hint after each "Not a ticker: APPLE." in text meant for a person. The router
- * only knows the symbol upper-cased, so the hint reads the user's own spelling from `args`. A FRED
- * series id (DFEDTARU) is no ticker search finds, so its hint is the `fred` command instead, a
- * coin on the crypto board typed bare (USDT, TETHER) names its one symbol, USDT-USD, once
- * `primeBoardCoins` has read the board, and a Treasury yield typed as a ticker (US10Y) names the
- * commands that have it. A one-word company name a line says was read as a listing ("Read
- * "APPLE" as AAPL:NASDAQ") is put back in the user's spelling too.
- */
+/** Adds the search hint after each "Not a ticker: APPLE." in text meant for a person. */
 export function withSearchHints(text: string, args: readonly string[], isFredSeries: FredSeriesCheck = () => false): string {
   const named = withCoinHints(withTypedNames(text, args), args);
   return named.includes("Not a ticker: ")

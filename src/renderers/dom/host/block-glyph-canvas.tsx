@@ -3,11 +3,8 @@ import { memo, useEffect, useLayoutEffect, useRef, useState, type CSSProperties 
 import { useThemeId } from "../../../theme/theme-context";
 
 /**
- * Quadrant coverage for the 2x2 block glyphs the ascii fonts are built from,
- * as [top-left, top-right, bottom-left, bottom-right]. Fonts on Windows and
- * Linux either lack these glyphs or fall back to a face with other metrics,
- * so drawing the cells directly is the only way the wordmark looks the same
- * everywhere.
+ * Quadrant coverage for the 2x2 block glyphs the ascii fonts are built from, as [top-left, top-right,
+ * bottom-left, bottom-right].
  */
 const QUADRANTS: Record<string, readonly [boolean, boolean, boolean, boolean]> = {
   " ": [false, false, false, false],
@@ -54,10 +51,7 @@ function blockGlyphPath(
   return path;
 }
 
-/**
- * Page zoom and moving between displays change the ratio after mount; without
- * following it the canvas keeps its old backing size and goes blurry.
- */
+/** Page zoom and moving between displays change the ratio after mount. */
 function useDevicePixelRatio(): number {
   const [ratio, setRatio] = useState(() => globalThis.devicePixelRatio || 1);
   useEffect(() => {

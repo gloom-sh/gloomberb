@@ -7,10 +7,8 @@ import { quotesSourceName, type BrokerNameOf } from "../market-data/quotes/expor
 import { canonicalExchange, parsePublicTickerKey } from "../utils/exchanges";
 
 /**
- * The source, as-of and status line of a plain CLI command, derived exactly as
- * an `fn` report derives it: rows read like a headless report's rows (quote
- * `dataSource`, `delayMinutes`, `stale` flags, observation times, worst of
- * across rows) under what the command declares about them. Nothing to cite, no line.
+ * The source, as-of and status line of a plain CLI command, derived exactly as an `fn` report derives
+ * it: rows read like a headless report's rows (quote `dataSource`, `delayMinutes`, `stale` flags, observation times, worst of across rows) under what the command declares about them.
  */
 export function rowsFreshness(
   rows: readonly object[],
@@ -26,17 +24,7 @@ export function rowsFreshness(
   );
 }
 
-/**
- * Worst of across the quotes shown, dated by the newest, with their delay and
- * where their markets stand. Quotes that failed to load say nothing. Their
- * source is named as their pane footer names it: Gloom Cloud, an exchange
- * whose own trade prices a coin, a broker or plugin data provider by the name
- * `brokerName` gives its id, joined with `and`. A source with no name to give
- * leaves the source out, never Gloom Cloud by default. A listing counts once,
- * at its newest print: `shot PF` loads each holding's quote with its
- * financials and again as the page reads it, and read "4 of 20 stale" for ten
- * holdings.
- */
+/** Worst of across the quotes shown, dated by the newest, with their delay and where their markets stand. */
 export function quotesFreshness(
   quotes: Iterable<Quote | null | undefined>,
   declared?: HeadlessPaneFreshness,
@@ -50,11 +38,7 @@ export function quotesFreshness(
   return rows.length > 0 ? rowsFreshness(rows, source === undefined ? declared : { ...declared, source }, undefined, now) : undefined;
 }
 
-/**
- * Fundamentals: reported figures, not a feed. Dated by when the statistics
- * block was observed, with the newest statement period they run through
- * named in the status; stale only when the block says so.
- */
+/** Fundamentals: reported figures, not a feed. */
 export function fundamentalsFreshness(financials: TickerFinancials, now = Date.now()): ReportFreshness {
   const fundamentals = financials.fundamentals;
   const period = latestReportedPeriod(financials);

@@ -1,10 +1,4 @@
-/**
- * Market-data request shapes and price formatting (`gloomberb/market-data`).
- *
- * A plugin that provides quotes or history has to build the same request
- * objects the host does, and format prices the same way, or its output looks
- * foreign next to first-party panes.
- */
+/** Market-data request shapes and price formatting (`gloomberb/market-data`). */
 // The names are listed rather than re-exported with `*` because this list is
 // the public surface: a new export in these modules stays internal until it is
 // added here.

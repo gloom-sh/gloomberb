@@ -20,11 +20,7 @@ export interface FieldLabelProps {
   maxWidth?: number;
 }
 
-/**
- * A form field's label. The active field's label is bright and bold. The
- * terminal also marks it with "> " (and indents the others to match) because
- * its input shows only a cursor; the desktop control draws a focus ring.
- */
+/** A form field's label. */
 export function FieldLabel({ label, active = false, width, maxWidth }: FieldLabelProps) {
   const colors = useThemeColors();
   const { nativePaneChrome } = useUiCapabilities();

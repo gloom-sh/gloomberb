@@ -13,11 +13,8 @@ function shellWord(arg: string): string {
 }
 
 /**
- * `quote ^TNX --xlsx`: the error names the formats there are, and the one a
- * spreadsheet opens, as the command that was typed (`command`, the words
- * before its arguments: `quote`, `fn QQ`) with `--csv` in place of the flag.
- * `args` are what followed it; a file named after the flag keeps its name as a
- * `.csv`, else the file is named after the command or the function.
+ * `quote ^TNX --xlsx`: the error names the formats there are, and the one a spreadsheet opens, as the
+ * command that was typed (`command`, the words before its arguments: `quote`, `fn QQ`) with `--csv` in place of the flag.
  */
 export function spreadsheetOptionHint(flag: string, command: string, args: readonly string[] = []): string | null {
   const name = flag.split("=")[0]!.toLowerCase();

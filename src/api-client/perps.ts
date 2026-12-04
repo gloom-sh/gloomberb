@@ -3,9 +3,8 @@ type AssetClass = (typeof ASSET_CLASSES)[number]
 type PerpVenue = "hyperliquid" | "binance" | "bybit" | "okx" | "deribit" | "coinbase" | "kraken" | "dydx"
 
 /**
- * Where a market's open interest was read, when, and how its USD figure was made: a venue can serve it from another
- * endpoint than the mark (Binance's openInterest), read at another moment, or stream it, so the market's own source
- * and time do not date it.
+ * Where a market's open interest was read, when, and how its USD figure was made: a venue can serve it
+ * from another endpoint than the mark (Binance's openInterest), read at another moment, or stream it, so the market's own source and time do not date it.
  */
 export interface PerpOpenInterestSource {
   /** The venue endpoint, or socket, that returned it. */
@@ -99,10 +98,7 @@ interface UnderlyingReference {
   sourceUrl: string
 }
 
-/**
- * The venue's latest long/short account reading for one contract, in its own hourly bucket. Shares are
- * fractions and may sum to less than one (flat accounts); OKX publishes only the ratio, so its shares are derived.
- */
+/** The venue's latest long/short account reading for one contract, in its own hourly bucket. */
 export interface PerpLongShortRatio {
   venue: string
   /** Key of what is counted, such as `accounts_all`; `definitionText` says it in words. */

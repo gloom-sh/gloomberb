@@ -20,9 +20,8 @@ import type { DataTableColumn, DataTableColumnReorder } from "./types";
 import { unfittedTableColumns } from "../table-layout";
 
 /**
- * A pane's column list to write, or undefined where it is the pane's own default
- * list, so the pane's setting goes and columns later added to its defaults still
- * reach it.
+ * A pane's column list to write, or undefined where it is the pane's own default list, so the pane's
+ * setting goes and columns later added to its defaults still reach it.
  */
 function listOrDefault(order: string[], defaultOrder: readonly string[] | undefined): string[] | undefined {
   return defaultOrder && sameIds(order, defaultOrder) ? undefined : order;
@@ -36,9 +35,8 @@ export interface DataTableColumnOrder<C extends DataTableColumn> {
   columns: C[];
   unfittedColumns: readonly C[];
   /**
-   * Another list of the table's columns (what a pane exports, drawn or not) in the order the reader left the
-   * table's: the columns they share keep that order, and one the table does not draw stays after the one it
-   * follows in the list.
+   * Another list of the table's columns (what a pane exports, drawn or not) in the order the reader left
+   * the table's: the columns they share keep that order, and one the table does not draw stays after the one it follows in the list.
    */
   order: (columns: readonly C[]) => C[];
   /** Moves a column to an index of `columns`; absent where the order is fixed. */
@@ -49,14 +47,7 @@ export interface DataTableColumnOrder<C extends DataTableColumn> {
   reset: () => void;
 }
 
-/**
- * A table's columns in the order its pane remembers, the move a header drag
- * makes, and Reset Columns. The order is kept in the pane's settings, so it is
- * saved and synced with the layout, per pane; a pane whose settings already
- * order its columns passes them as `control` and the drag rewrites those
- * instead. With `menu`, Reset Columns goes in the pane menu while the order
- * is the reader's own; `DataTableView` lists it with the table's sort instead.
- */
+/** A table's columns in the order its pane remembers, the move a header drag makes, and Reset Columns. */
 export function useDataTableColumnOrder<C extends DataTableColumn>(
   columns: readonly C[],
   reorder: false | DataTableColumnReorder | undefined,

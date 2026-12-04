@@ -15,19 +15,15 @@ export function formatExpDate(ts: number): string {
 }
 
 /**
- * A strike as every options pane writes it: grouped, with every listed
- * decimal (`82,000`, `82.5`). 15 significant digits keep every listed decimal
- * but drop binary noise from computed strikes such as spot * 0.9.
+ * A strike as every options pane writes it: grouped, with every listed decimal (`82,000`, `82.5`). 15
+ * significant digits keep every listed decimal but drop binary noise from computed strikes such as spot * 0.9.
  */
 export function formatStrikeLabel(strike: number): string {
   return Number.isFinite(strike)
     ? strike.toLocaleString("en-US", { maximumSignificantDigits: 15 }) : "\u2014";
 }
 
-/**
- * Parse IBKR option symbol like "UBER 260821C00090000" into components.
- * Returns null if not a recognized option symbol.
- */
+/** Parse IBKR option symbol like "UBER 260821C00090000" into components. */
 export function parseOptionSymbol(symbol: string): { underlying: string; expTs: number; strike: number; side: "C" | "P" } | null {
   const m = symbol.match(/^(\S+)\s+(\d{2})(\d{2})(\d{2})([CP])(\d{8})$/);
   if (!m) return null;
@@ -49,10 +45,8 @@ export function parseOptionTicker(symbol: string): ReturnType<typeof parseOption
 }
 
 /**
- * One contract of a chain, on the broker that served it: the underlying's
- * broker and profile, with the expiry, side, strike and 100-share deliverable
- * the symbol carries. Null when the underlying is not a broker's or the
- * symbol is not a contract, and the contract then opens by its symbol alone.
+ * One contract of a chain, on the broker that served it: the underlying's broker and profile, with the
+ * expiry, side, strike and 100-share deliverable the symbol carries.
  */
 export function chainOptionContract(contractSymbol: string, underlying: BrokerContractRef | null | undefined, currency: string): BrokerContractRef | null {
   const contract = parseOptionContract(contractSymbol);
@@ -243,10 +237,7 @@ export function formatOptionTicker(symbol: string): string {
   return `${contract.underlying} ${contract.side} $${formatOptionStrike(contract.strike)} ${month}'${String(contract.year).slice(2)}`;
 }
 
-/**
- * The name of an option contract written out: underlying, expiry day, strike and side, as the options chain
- * dates it. "AAPL Dec 18 '26 $300 Call" for AAPL261218C00300000; null when the symbol is not a contract.
- */
+/** The name of an option contract written out: underlying, expiry day, strike and side, as the options chain dates it. */
 export function optionContractName(symbol: string): string | null {
   const contract = parseOptionContract(symbol);
   if (!contract) return null;

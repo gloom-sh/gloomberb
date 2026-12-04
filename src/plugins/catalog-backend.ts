@@ -3,11 +3,7 @@ import { withoutRendererOnlyModules } from "./builtin/plugin-module";
 import { getLoadablePlugins } from "./catalog";
 import { loadExternalPlugins, type LoadedExternalPlugin } from "./loader";
 
-/**
- * Every loadable plugin, in the same order and under the same ids as the
- * renderer's, so toggles and state line up; built-ins leave out the modules
- * they mark renderer-only.
- */
+/** Every loadable plugin, in the same order and under the same ids as the renderer's, so toggles and state line up. */
 export function getDesktopBackendPlugins(
   externalPlugins: LoadedExternalPlugin[] = [],
 ): GloomPlugin[] {

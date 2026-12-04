@@ -2,10 +2,8 @@ import { displayWidth } from "../../../../utils/format";
 import { fitTableCellText, tableColumnLeadGap, tableColumnStarts } from "../../table-layout";
 
 /**
- * Where the viewport cuts a column: `inset` cells hidden on its left (past the
- * scroll, or under a frozen first column), then `width` cells that show (0
- * when none do). A column whose shown cells stop short of its width is cut on
- * the right as well. `cutColumnText` says what such a column draws.
+ * Where the viewport cuts a column: `inset` cells hidden on its left (past the scroll, or under a
+ * frozen first column), then `width` cells that show (0 when none do).
  */
 export interface DataTableColumnClip {
   inset: number;
@@ -17,17 +15,7 @@ function clipCutsRight(clip: DataTableColumnClip, columnWidth: number): boolean 
   return clip.inset + clip.width < columnWidth;
 }
 
-/**
- * What a cut column draws in the cells that show. Text is fitted to them from
- * the visible edge, with an ellipsis when it is longer, so a name reads
- * "Definitive agr\u2026", never a hard stop. A number, right-aligned or
- * centred, keeps its place in the column and shows when those cells hold all
- * of it; otherwise they stay blank, because part of one reads as another
- * number (LAST 98.53 as "98", a header as "LA"). Scrolling brings it whole.
- *
- * `fit` places the text in a width (fitTableCellText or fitTableHeaderText);
- * `cutRight` tells it the width ends at the viewport's edge.
- */
+/** What a cut column draws in the cells that show. */
 export function cutColumnText(
   text: string,
   align: string | undefined,

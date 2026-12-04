@@ -35,9 +35,8 @@ export type RatioTableColumn = DataTableColumn & (
 );
 
 /**
- * The first row of a statement or ratio table: the day each column's period
- * ends, under the fiscal period that heads it (`FY2026` over `2026-01-25`).
- * It is part of the heading, so the cursor passes it.
+ * The first row of a statement or ratio table: the day each column's period ends, under the fiscal
+ * period that heads it (`FY2026` over `2026-01-25`).
  */
 export interface PeriodEndRow {
   kind: "period-end";
@@ -48,12 +47,7 @@ export const PERIOD_END_ROW: PeriodEndRow = { kind: "period-end", id: PERIOD_END
 /** The period-end row's name, in the metric column: under the column's own header, as its second line. */
 export const PERIOD_END_NAME_CELL: DataTableCell = { text: "Period end", color: colors.textMuted };
 
-/**
- * A statement's period-end cell: the day, centred in the cells the header
- * over it is centred in. The table draws a header against its column's right
- * edge on the desktop and the web and in the last column (`flush`), and a
- * cell short of it elsewhere, so the day is drawn the same way.
- */
+/** A statement's period-end cell: the day, centred in the cells the header over it is centred in. */
 export function periodEndCell(end: string | undefined, width: number, flush: boolean, filingUrl?: string, growthBasis?: FinancialGrowthBasis | null): DataTableCell {
   if (!end) return { text: "" };
   const shown = formatDay(end);

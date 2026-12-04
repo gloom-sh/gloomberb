@@ -19,12 +19,7 @@ const UNREADABLE = "The data source's answer could not be read. Try again shortl
 /** Longer than any sentence the worker writes; anything past it is not one of them. */
 const MAX_REFUSAL_LENGTH = 160;
 
-/**
- * The sentence a pane shows for a refusal. The worker answers with
- * `{ error }` in plain words; anything else (an edge error page, a body cut
- * short, a message that is not one short line) gets a sentence for its
- * status, never the raw body.
- */
+/** The sentence a pane shows for a refusal. */
 async function refusalMessage(response: Response): Promise<string> {
   const body = await response.json().catch(() => {
     // Intentional ignore: a refusal body that is not JSON gets the sentence for its status below.
@@ -44,11 +39,8 @@ function isEnvelope(value: unknown): value is HttpProxyResponseEnvelope {
 }
 
 /**
- * A request that never got an answer fails with the browser's own words
- * ("Failed to fetch", "Load failed"), which a pane would print as they are.
- * It becomes a sentence instead, keeping the original as `cause` for code
- * that classifies network failures. A caller's abort or timeout stays as it
- * was, since callers check for those by name.
+ * A request that never got an answer fails with the browser's own words ("Failed to fetch", "Load
+ * failed"), which a pane would print as they are.
  */
 async function answered(request: () => Promise<Response>, signal: AbortSignal | null | undefined): Promise<Response> {
   try {
@@ -60,11 +52,7 @@ async function answered(request: () => Promise<Response>, signal: AbortSignal | 
   }
 }
 
-/**
- * A browser owns `User-Agent`. Chrome drops one set by script, but Firefox
- * sends it, which turns a simple cross-origin GET into a preflight that some
- * of the hosts called directly do not allow. Every browser leaves it out.
- */
+/** A browser owns `User-Agent`. */
 function withoutUserAgent(init: RequestInit | undefined): RequestInit | undefined {
   if (!init?.headers) return init;
   const headers = new Headers(init.headers);
@@ -84,21 +72,7 @@ function needsProxy(url: string, hosts: readonly string[]): boolean {
   }
 }
 
-/**
- * Client half of the plugin HTTP transport for the hosted web app.
- *
- * A plugin calling `httpFetch` in the terminal reaches the API directly, and on
- * the desktop it goes to the Bun process. In a browser tab neither is possible:
- * most third-party APIs send no CORS headers, and headers like `Cookie` belong
- * to the browser and are dropped from anything script sets. Requests that need
- * either are posted to the worker's `/http-proxy` route instead.
- *
- * Only hosts on the shared allowlist are routed. Everything else, including
- * same-origin calls and the CORS-friendly APIs the marketplace and the data
- * sources already use, goes out as a direct fetch exactly as before. Sending
- * those through the proxy would cost a round trip, lose streaming, and be
- * refused by the worker anyway.
- */
+/** Client half of the plugin HTTP transport for the hosted web app. */
 export function createBrowserHttpProxyTransport(
   send: typeof fetch = fetch,
   hosts: readonly string[] = PROXY_ALLOWED_HOSTS,

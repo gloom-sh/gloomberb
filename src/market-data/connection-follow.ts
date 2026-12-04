@@ -6,18 +6,14 @@ import {
 import type { MarketDataCoordinator } from "./coordinator";
 
 /**
- * A stream that was open and closes, cleanly or cut by a server restart, and
- * comes straight back is not called stale for it. One that failed (never
- * opened, or open but left a ping unanswered) is at once: the socket has
- * already waited out its silence by then.
+ * A stream that was open and closes, cleanly or cut by a server restart, and comes straight back is
+ * not called stale for it.
  */
 export const QUOTE_STREAM_DOWN_GRACE_MS = 3_000;
 
 /**
- * Keeps the market data in step with the data service's connection: what
- * failed while the service (or the desktop bridge to it) gave no answer is
- * asked again once it answers, and streamed prices read as stale while the
- * quote stream is down.
+ * Keeps the market data in step with the data service's connection: what failed while the service (or
+ * the desktop bridge to it) gave no answer is asked again once it answers, and streamed prices read as stale while the quote stream is down.
  */
 export function followDataServiceHealth(
   health: ConnectionHealthRegistry,

@@ -1,11 +1,8 @@
 import type { Quote } from "../types/financials";
 
 /**
- * One US ETF through the sessions around a close, for the reports that
- * headline the regular session and give an extended print its own column.
- * Friday 2026-10-09 closed at 198.78, up 1.00 (+0.51%) from 197.78, and
- * printed 198.80 after hours. Each quote carries the regular close beside the
- * price the source sends, as Gloom Cloud does.
+ * One US ETF through the sessions around a close, for the reports that headline the regular session
+ * and give an extended print its own column.
  */
 const CLOSE = {
   previousClose: 197.78,
@@ -34,11 +31,7 @@ export function sessionQuotes(symbol = "XLK", overrides: Partial<Quote> = {}) {
       ...base, ...CLOSE, price: 198.8, change: 1.02, changePercent: 0.5157,
       changeSessionDate: "2026-10-09", marketState: "CLOSED", lastUpdated: Date.parse("2026-10-09T23:58:08Z"),
     } as Quote,
-    /**
-     * Sunday 20:30 ET: the overnight session that opens Monday, its trade at
-     * 198.95 the price. As after hours, the change is from Thursday's close and
-     * the overnight move from Friday's; the exchange stays closed.
-     */
+    /** Sunday 20:30 ET: the overnight session that opens Monday, its trade at 198.95 the price. */
     overnight: {
       ...base, ...CLOSE, price: 198.95, change: 1.17, changePercent: 0.5916,
       overnightPrice: 198.95, overnightChange: 0.17, overnightChangePercent: 0.0855, overnightPriceKind: "trade",

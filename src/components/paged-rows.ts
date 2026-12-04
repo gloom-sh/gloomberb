@@ -29,16 +29,11 @@ export interface PagedRowsOptions<T, P = RowPage<T>> {
   /** Drops rows a later page repeats, as when new items land between two requests. */
   getId?: (row: T) => string;
   /**
-   * Leave the previous loader's rows on screen until the new loader's first
-   * page answers, for a search that refines as the user types. Without it a
-   * new loader starts from an empty list.
+   * Leave the previous loader's rows on screen until the new loader's first page answers, for a search
+   * that refines as the user types.
    */
   keepPreviousRows?: boolean;
-  /**
-   * The key the first page is saved under: everything it depends on. The list
-   * opens on that page at once, of any age, and loads behind it; a failed
-   * load keeps it as a failed reload does (data/pane-saved-copies.ts).
-   */
+  /** The key the first page is saved under: everything it depends on. */
   savedCopy?: SavedCopyKey | null;
   snapshotPage?: (page: P) => P;
 }
@@ -116,13 +111,7 @@ function appendRows<T>(current: T[], next: T[], getId: ((row: T) => string) | un
   return merged;
 }
 
-/**
- * An offset-paged list: the first page, later pages appended on demand, and
- * their loading and failure state. Pair `loadMore` with `useTableLoadMore`.
- * Like `useAsyncResource`, a stable loader owns the list: a new loader (a new
- * query or filter) aborts what is in flight and starts over, and null clears
- * it. Answers from a superseded request are ignored.
- */
+/** An offset-paged list: the first page, later pages appended on demand, and their loading and failure state. */
 export function usePagedRows<P extends RowPage<unknown>>(
   loadPage: PageLoader<P> | null,
   options: PagedRowsOptions<PageRow<P>, P> = {},

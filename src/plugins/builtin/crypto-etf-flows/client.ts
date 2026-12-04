@@ -4,11 +4,8 @@ import { isCalendarDay, isIsoInstant, isNonEmptyText, isNullableFinite, isNullab
 import { createCloudEndpoint } from "../shared/cloud-resource";
 
 /**
- * The flows as served, or an error: the asset asked for, its funds once each,
- * every day newest first with a figure or none for each fund, and where they
- * are from. A payload that breaks any of it is not drawn. A day's price move
- * that is not a number or null is dropped from that day alone: the flows
- * stand without it.
+ * The flows as served, or an error: the asset asked for, its funds once each, every day newest first
+ * with a figure or none for each fund, and where they are from.
  */
 function validateCryptoEtfFlows(payload: CryptoEtfFlowsPayload, asset: CryptoEtfFlowAsset): CryptoEtfFlowsPayload {
   const invalid = (): never => { throw new Error("The server returned invalid crypto ETF flows"); };

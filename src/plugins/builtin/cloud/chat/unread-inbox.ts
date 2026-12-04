@@ -20,20 +20,12 @@ export interface UnreadInboxItem {
   channelId: string;
   title: string;
   unreadCount: number;
-  /**
-   * The newest message known to be unread, a mention of you first. Null when
-   * the messages after the read marker are not on this device: the count is
-   * still right, but which messages it counts is not known here.
-   */
+  /** The newest message known to be unread, a mention of you first. */
   preview: ChatMessage | null;
   mentionsYou: boolean;
 }
 
-/**
- * Cached messages after the read marker are unread for certain. Without the
- * marker in the cache nothing can be placed before or after it, so no message
- * is claimed as unread (the cache may be older than what was read elsewhere).
- */
+/** Cached messages after the read marker are unread for certain. */
 function knownUnreadMessages(
   state: UnreadInboxChannelState,
   userId: string | null,
@@ -51,11 +43,7 @@ function messageTime(message: ChatMessage | undefined): number {
   return Number.isFinite(time) ? time : Number.NEGATIVE_INFINITY;
 }
 
-/**
- * One row per channel with unread messages, the newest known unread message
- * first; rows whose messages are not known here follow, most unread first.
- * Listing them reads nothing.
- */
+/** One row per channel with unread messages, the newest known unread message first. */
 export function listUnreadInboxItems(options: {
   channels: ChatChannel[];
   states: UnreadInboxChannelState[];

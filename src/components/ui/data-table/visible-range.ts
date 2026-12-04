@@ -34,11 +34,7 @@ export function sameVisibleRange(a: DataTableVisibleRange, b: DataTableVisibleRa
   return a.start === b.start && a.end === b.end && a.wholeStart === b.wholeStart && a.wholeEnd === b.wholeEnd;
 }
 
-/**
- * The first visible row, in rows, that brings `targetIndex` into view. With
- * `fromIndex` above it, the rows from there down come into view too, as many
- * as fit with the target still on screen; a centered target stays centered.
- */
+/** The first visible row, in rows, that brings `targetIndex` into view. */
 export function resolveDataTableScrollTop(
   targetIndex: number,
   currentTop: number,

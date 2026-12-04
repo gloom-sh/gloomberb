@@ -1,11 +1,7 @@
 import { MAX_POSITIONS_FILE_BYTES } from "../../../../portfolio/positions-import/parse";
 import { expandHomePath, loadNodeFileModules } from "../../../../utils/node-file-read";
 
-/**
- * Reads a positions file the terminal was given as a path. Node modules load
- * at run time, so the web and desktop bundles, which pick the file with the
- * system dialog, never pull them in.
- */
+/** Reads a positions file the terminal was given as a path. */
 export async function readPositionsFilePath(rawPath: string): Promise<{ bytes: Uint8Array; name: string }> {
   const { fs, homedir, basename } = await loadNodeFileModules();
   const unquoted = rawPath.trim().replace(/^(['"])(.*)\1$/, "$2");

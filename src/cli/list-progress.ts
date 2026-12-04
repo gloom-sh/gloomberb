@@ -6,13 +6,8 @@ const PROGRESS_AFTER_MS = 2_000;
 const PROGRESS_EVERY_MS = 5_000;
 
 /**
- * Lines on standard error while a command works through a list of symbols
- * slowly, worded by `line` from how many are settled, how many there are, and
- * whether a line was printed already: two seconds in, then every five seconds
- * until all are. Nothing for one symbol or a list that is quick, nor with
- * `--quiet`. It is told (0, total) as the list starts and again as each
- * symbol settles; the lines come from a timer, so a list waiting on one slow
- * answer still says so.
+ * Lines on standard error while a command works through a list of symbols slowly, worded by `line`
+ * from how many are settled, how many there are, and whether a line was printed already: two seconds in, then every five seconds until all are.
  */
 export function listProgressNotice(
   ctx: Pick<CliCommandContext, "cliOptions">,

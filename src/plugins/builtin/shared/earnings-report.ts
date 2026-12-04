@@ -3,11 +3,8 @@ import { formatNumber, MISSING_VALUE } from "../../../utils/format";
 import { growthRate, isNotMeaningful, type NotMeaningful } from "../../../utils/growth";
 
 /**
- * How every earnings surface (ERN, EE, the corporate-actions events and
- * their headless rows) reads and names a reported quarter's EPS basis, an
- * upcoming estimate's when Gloom Cloud names one, and a report date's
- * status. Gloom Cloud resolves one figure per quarter; this keeps the panes
- * from naming it differently.
+ * How every earnings surface (ERN, EE, the corporate-actions events and their headless rows) reads and
+ * names a reported quarter's EPS basis, an upcoming estimate's when Gloom Cloud names one, and a report date's status.
  */
 
 const BASES: ReadonlySet<string> = new Set<EarningsEpsBasis>(["gaap", "adjusted", "company-adjusted", "street"]);
@@ -85,20 +82,14 @@ export function isProvisionalActual(row: { epsActual?: number | null; epsActualS
 export const NO_CONSENSUS = "no consensus";
 
 /**
- * A report that is out with no actual yet (the calendar fills it the next
- * day, a press release only when it proves the figure) says so where its
- * actual would be, one word everywhere: ERN, the board, EE's detail. A
- * listing abroad's figures come from its own results documents, with Gloom
- * Pro only, so its row without one is not waiting on anything: it keeps its
- * dash.
+ * A report that is out with no actual yet (the calendar fills it the next day, a press release only
+ * when it proves the figure) says so where its actual would be, one word everywhere: ERN, the board, EE's detail.
  */
 export const ACTUAL_PENDING = "pending";
 
 /**
- * Gloom Cloud reads a report's date from the calendar for a week after it, so
- * an actual is pending only that long: an older report with none (a 2023
- * report known only from its results filing) has none coming, and keeps its
- * dash.
+ * Gloom Cloud reads a report's date from the calendar for a week after it, so an actual is pending
+ * only that long: an older report with none (a 2023 report known only from its results filing) has none coming, and keeps its dash.
  */
 const PENDING_DAYS = 7;
 

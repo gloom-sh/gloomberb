@@ -11,9 +11,8 @@ import {
 import { PageStackView, type DataTableColumn } from "../ui";
 
 /**
- * Shorter than the pause a person takes before pressing Enter, longer than
- * the gap between two steps of a held key, so scrolling through a list never
- * fires it and settling on a row does.
+ * Shorter than the pause a person takes before pressing Enter, longer than the gap between two steps
+ * of a held key, so scrolling through a list never fires it and settling on a row does.
  */
 const DETAIL_PREFETCH_REST_MS = 120;
 
@@ -28,17 +27,11 @@ export interface DataTableStackViewProps<
   detailTitle?: string;
   onDetailKeyDown?: (event: DataTableKeyEvent) => boolean | void;
   /**
-   * The open detail's scroll body, usually a `DetailScrollBody`. j/k and the
-   * up/down arrows step it one line, where the pane scroll keys would move a
-   * quarter page. `onDetailKeyDown` sees the key first.
+   * The open detail's scroll body, usually a `DetailScrollBody`. j/k and the up/down arrows step it one
+   * line, where the pane scroll keys would move a quarter page.
    */
   detailScrollRef?: RefObject<ScrollBoxRenderable | null>;
-  /**
-   * Warms whatever the detail of `item` will need, once the cursor has rested
-   * on it. Runs before Enter, so it must be free of side effects beyond
-   * filling a cache: no read marking, no state that opens the detail. Called
-   * again only when the cursor moves to another row.
-   */
+  /** Warms whatever the detail of `item` will need, once the cursor has rested on it. */
   prefetchDetail?: (item: T, index: number) => void;
 }
 

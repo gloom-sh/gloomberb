@@ -5,10 +5,7 @@ import { publicTickerKey } from "../../../utils/exchanges";
 import { usePluginAppActions, usePluginTickerActions } from "../../runtime";
 import { descriptionPin } from "./description-pin";
 
-/**
- * Opens a listing's DES (`descriptionPin`). Every pane's DES hand-off (`d`, a menu entry, a linked row) goes
- * through here, so none opens `NEE:XNYS` beside the `NEE` already on screen.
- */
+/** Opens a listing's DES (`descriptionPin`). */
 export function useOpenDescription(): (ticker: string, exchange?: string) => void {
   const { pinTicker } = usePluginTickerActions();
   const getState = useAppGetState();

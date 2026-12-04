@@ -6,11 +6,8 @@ import { displayWidth, truncateToDisplayWidth } from "../../utils/format";
 const HOVER_LABEL_MIN_WIDTH = 4;
 
 /**
- * Terminal: which side of the controls under the pointer their name goes and
- * its text with a space either side, given the free cells before and after
- * them in the row: after when it fits, else before, else on the roomier side
- * cut to fit, else nowhere. It never covers the controls, which keep the
- * pointer. The desktop names a control in its tooltip instead.
+ * Terminal: which side of the controls under the pointer their name goes and its text with a space
+ * either side, given the free cells before and after them in the row: after when it fits, else before, else on the roomier side cut to fit, else nowhere.
  */
 export function terminalHoverLabelSide(
   label: string,

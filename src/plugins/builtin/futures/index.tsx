@@ -105,9 +105,7 @@ export function FuturesPane({ focused, width, height }: PaneProps) {
   const [visibleRange, setVisibleRange] = useState<DataTableVisibleRange | null>(null);
 
   const contractsBySector = useMemo(() => getContractsBySector(), []);
-  // The stream follows the rows on screen; collapsed sectors and filtered-out
-  // contracts drop to the off-screen cadence. A sort on a live column moves
-  // rows with every tick, so then every listed contract counts as on screen.
+  // The stream follows the rows on screen; collapsed sectors and filtered-out contracts drop to the off-screen cadence.
   const windowSymbols = useMemo(
     () => buildFuturesRows(contractsBySector, sortPreference, NO_BOARD_QUOTES, {
       query: searchQuery,

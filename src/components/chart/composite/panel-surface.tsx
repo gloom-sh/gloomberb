@@ -48,12 +48,7 @@ const PANEL_RULE_STYLE = {
   pointerEvents: "none",
 } as const;
 
-/**
- * One panel of a composite chart: its plot between its value axes, and what
- * draws over them. The hooks in `panel-surface/` own its parts: the tool's
- * readout, the levels, the overlays, the axis labels and tags, and the
- * pointer's gestures on the plot and on the axes.
- */
+/** One panel of a composite chart: its plot between its value axes, and what draws over them. */
 export function CompositePanelSurface({
   panel,
   scene,
@@ -103,9 +98,7 @@ export function CompositePanelSurface({
   const { cellHeightPx = 18, cellWidthPx = 8, fractionalViewport = false } = useUiCapabilities();
   const renderer = useNativeRenderer();
   const plotRef = useRef<BoxRenderable | null>(null);
-  // The pointer's height over the plot, 0 at the top and 1 at the bottom. It
-  // moves with the pointer without rendering the panel: only what draws the
-  // crosshair reads it.
+  // The pointer's height over the plot, 0 at the top and 1 at the bottom.
   const [pointerY] = useState(() => createValueStore<number | null>(null));
   const [toolDrag, setToolDrag] = useState<ChartToolDrag | null>(null);
   // A pointer drag owns the plot while it lasts; otherwise a tool placed from

@@ -40,14 +40,8 @@ function measureTurn<T>(name: string, run: () => T): T {
 }
 
 /**
- * Names every turn a window's channel takes on this process: the part of a
- * request answered before its first wait (`rpc.request.<method>`), a message
- * from the window (`rpc.message.<name>`), and the encoding, encryption and
- * sending of an answer (`rpc.respond.<method>`) or a message to the window
- * (`rpc.send.<name>`). A stall that follows one then says which, where the
- * report would otherwise name whatever was last measured minutes before.
- * Call before the channel's window is created: Electrobun hands it the
- * transport then.
+ * Names every turn a window's channel takes on this process: the part of a request answered before its
+ * first wait (`rpc.request.<method>`), a message from the window (`rpc.message.<name>`), and the encoding, encryption and sending of an answer (`rpc.respond.<method>`) or a message to the window (`rpc.send.<name>`).
  */
 export function measureRpcTraffic(rpc: { setTransport(transport: RpcTransport): void }): void {
   const setTransport = rpc.setTransport;

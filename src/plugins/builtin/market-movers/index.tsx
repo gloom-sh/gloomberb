@@ -91,9 +91,7 @@ function MarketMoversPane({ focused, width, height }: PaneProps) {
   const [savedSummarySymbols] = usePaneSettingValue<string[]>("summarySymbols", NO_SAVED_SELECTION);
   const tabs = useMemo(() => resolveTabs(savedTabs), [savedTabs]);
   const summarySymbols = useMemo(() => resolveSummarySymbols(savedSummarySymbols), [savedSummarySymbols]);
-  // Pane state rather than local state, so a restored layout opens on the tab
-  // the user picked. `--list` on the CLI and screenshots land in `requestedTab`,
-  // which holds until the user picks a tab, whatever session is trading.
+  // Pane state rather than local state, so a restored layout opens on the tab the user picked.
   const [savedTab, setSavedTab] = usePluginPaneState<TabId>("activeTab", tabs[0]!.id);
   const [pickedIn, setPickedIn] = usePluginPaneState<string | null>("activeTabSession", null);
   const [requestedTab, setRequestedTab] = usePluginPaneState<TabId | null>("requestedTab", null);

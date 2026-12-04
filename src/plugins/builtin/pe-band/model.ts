@@ -30,9 +30,8 @@ interface PeBandWeek {
 
 export interface PeBandRow extends EpsStep {
   /**
-   * In price units: the first eligible close at or after a scoped figure's
-   * publication, otherwise the last session on or before it (a weekly close
-   * before daily coverage).
+   * In price units: the first eligible close at or after a scoped figure's publication, otherwise the
+   * last session on or before it (a weekly close before daily coverage).
    */
   price: number | null;
   priceAt?: Date | null;
@@ -62,15 +61,13 @@ export interface PeBandModel {
   /** Price currency. */
   currency: string | null;
   /**
-   * The weekly closes the percentile and range rank over, each dated by the
-   * session it closed on where the daily closes cover its week (a bar is
-   * dated by its first day, its close by its last).
+   * The weekly closes the percentile and range rank over, each dated by the session it closed on where
+   * the daily closes cover its week (a bar is dated by its first day, its close by its last).
    */
   weeks: PeBandWeek[];
   /**
-   * What the chart draws: the weeks, and the close of each day a figure in
-   * the table became known, so selecting its row puts the chart's cursor on
-   * that day and the price the row reads.
+   * What the chart draws: the weeks, and the close of each day a figure in the table became known, so
+   * selecting its row puts the chart's cursor on that day and the price the row reads.
    */
   points: PeBandWeek[];
   /** Newest first. */
@@ -81,9 +78,8 @@ export interface PeBandModel {
   /** The weekly P/E readings the percentile and range rank over: the first one's date and how many. */
   sample: { start: Date; weeks: number } | null;
   /**
-   * Band values above this are left off the chart, so the value axis fits the
-   * price and the lines near it: one and a half times the highest close, or
-   * the line just above today's P/E when that is higher.
+   * Band values above this are left off the chart, so the value axis fits the price and the lines near
+   * it: one and a half times the highest close, or the line just above today's P/E when that is higher.
    */
   bandCeiling: number | null;
   /** Figures in the window dated by period end because neither a publication date nor a report is on record. */
@@ -93,9 +89,8 @@ export interface PeBandModel {
   /** Set when current EPS was converted to the listing currency. */
   conversion: EpsConversion | null;
   /**
-   * What rests on an estimated EPS (utils/estimated-per-share): today's EPS and
-   * P/E, the range and percentile (a week of the sample priced on one), and
-   * whether anything the pane shows does.
+   * What rests on an estimated EPS (utils/estimated-per-share): today's EPS and P/E, the range and
+   * percentile (a week of the sample priced on one), and whether anything the pane shows does.
    */
   estimated: { current: boolean; range: boolean; any: boolean };
   /** Blocks the pane: nothing can be priced. */
@@ -104,20 +99,14 @@ export interface PeBandModel {
   notice: string | null;
 }
 
-/**
- * Trailing EPS through time, oldest first, as the headline EPS (TTM) reads it
- * (time-series/filed-trailing-eps). A figure is known no later than the
- * company's report of that quarter, when `reports` has it, including one with
- * no publication date of its own.
- */
+/** Trailing EPS through time, oldest first, as the headline EPS (TTM) reads it (time-series/filed-trailing-eps). */
 function trailingEpsSteps(financials: TickerFinancials, reports: readonly ReportDate[] = []): EpsStep[] {
   return sharedTrailingEpsSteps(financials, (row: FinancialStatement) => datedByReport(knownWhenFiled(row), reports));
 }
 
 /**
- * Decimals that keep three significant digits of a per-share amount: two from
- * 1 up, more below it, so 0.0712 does not print as 0.07 and a YoY can be
- * recomputed from the figures shown.
+ * Decimals that keep three significant digits of a per-share amount: two from 1 up, more below it, so
+ * 0.0712 does not print as 0.07 and a YoY can be recomputed from the figures shown.
  */
 export function perShareDigits(value: number): number {
   const magnitude = Math.abs(value);

@@ -5,13 +5,7 @@ import { isCryptoPairSymbol } from "../utils/crypto-pair";
 import { canonicalExchange, isUsListingExchange } from "../utils/exchanges";
 import { companyNameCase, sameCompany, shortCompanyName } from "./company-name";
 
-/**
- * A symbol that changed (FB became META), as data for `--json`. `moved`: the
- * issuer that held the symbol left it, so whatever lists under it now is a
- * different security, and commands print `note`. `formerly`: the symbol's
- * holder traded under another symbol before (METV was META); the user got
- * what they typed, so nothing is printed.
- */
+/** A symbol that changed (FB became META), as data for `--json`. */
 export interface TickerChange {
   symbol: string;
   kind: "moved" | "formerly";
@@ -73,10 +67,7 @@ export function isUsSymbolVenue(exchange?: string | null): boolean {
   return !venue || isUsListingExchange(venue) || venue.startsWith("OTC");
 }
 
-/**
- * The symbol a change lookup is for: a plain one, bare or on a US venue. The
- * history is of US listings; SAN:EPA, a future or a pair has none.
- */
+/** The symbol a change lookup is for: a plain one, bare or on a US venue. */
 export function tickerChangeSymbol(symbol: string, exchange?: string | null): string | null {
   const plain = symbol.trim().toUpperCase();
   return PLAIN_SYMBOL.test(plain) && !isCryptoPairSymbol(plain) && isUsSymbolVenue(exchange) ? plain : null;
@@ -139,11 +130,7 @@ function entryFor(symbol: string, source: TickerChangeSource & Required<TickerCh
   return entry;
 }
 
-/**
- * Starts looking up a symbol's changes, beside the request that answers the
- * command. Fails soft: offline, refused or slow means no note, and `settle`
- * never holds the command up by more than its grace.
- */
+/** Starts looking up a symbol's changes, beside the request that answers the command. */
 export function startTickerChangeLookup(
   source: TickerChangeSource | null | undefined,
   symbol: string,
@@ -253,10 +240,8 @@ export function describeTickerChange(
 }
 
 /**
- * The company that last held a symbol and merged into another one, as a
- * command says it beside whatever lists under the symbol now: "GOGL was
- * Golden Ocean Group until 2025, now Cmb.Tech: CMBT". `--json` carries it as
- * `formerIssuer`, next to `tickerChange`.
+ * The company that last held a symbol and merged into another one, as a command says it beside
+ * whatever lists under the symbol now: "GOGL was Golden Ocean Group until 2025, now Cmb.Tech: CMBT".
  */
 export interface FormerIssuer extends FormerIssuerRecord {
   /** The line a command prints. */
@@ -271,14 +256,7 @@ function sameSymbol(left: string, right: string): boolean {
   return left.trim().toUpperCase().replace(/-/g, ".") === right.trim().toUpperCase().replace(/-/g, ".");
 }
 
-/**
- * The note for a symbol whose last issuer merged into another company.
- * `current` is what the command found trading under the symbol: null when
- * nothing does, left out when it did not look. Nothing when the company it
- * merged into took the symbol or is what lists there now, or when what lists
- * there is the merged company itself, trading well after the merger (the
- * record is then not about this line).
- */
+/** The note for a symbol whose last issuer merged into another company. */
 export function describeFormerIssuer(
   typed: string,
   payload: TickerChanges | null,

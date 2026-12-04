@@ -2,11 +2,7 @@ import type { ChatAttachmentUpload } from "../../../../../api-client";
 import { expandHomePath, loadNodeFileModules } from "../../../../../utils/node-file-read";
 import { MAX_CHAT_IMAGE_BYTES, sniffChatImageType } from "./model";
 
-/**
- * Reads image files the terminal composer was handed as paths. A path that
- * is no file is skipped, so a pasted path-like string stays text; a file too
- * large or not an image is still returned, for the upload checks to report.
- */
+/** Reads image files the terminal composer was handed as paths. */
 export async function readChatImageFiles(paths: string[]): Promise<ChatAttachmentUpload[]> {
   const { fs, homedir, basename } = await loadNodeFileModules();
   const uploads: ChatAttachmentUpload[] = [];

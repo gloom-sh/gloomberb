@@ -24,10 +24,7 @@ export interface RemoteUiNodeRegistration {
   metadata?: Record<string, unknown>;
   /** Defers expensive metadata projection until a remote snapshot requests it. */
   getMetadata?: () => Record<string, unknown>;
-  /**
-   * What the tree leaves out for its size, read only for this one node
-   * (`ui://node/{id}`): a table's every row. Merged over its metadata.
-   */
+  /** What the tree leaves out for its size, read only for this one node (`ui://node/{id}`): a table's every row. */
   getDetail?: () => Record<string, unknown>;
 }
 
@@ -137,11 +134,7 @@ export function useRemoteUiRegistry(): RemoteUiRegistry | null {
 
 const RemoteUiScopeContext = createContext<string | null>(null);
 
-/**
- * Names the surface the kit buttons below belong to, as `metadata.scope`. The
- * form modal marks its own "form", and `ui.invokeMatching` tries those first
- * while it is open, since it sits over every pane.
- */
+/** Names the surface the kit buttons below belong to, as `metadata.scope`. */
 export function RemoteUiScope({ scope, children }: { scope: string; children: ReactNode }) {
   return <RemoteUiScopeContext value={scope}>{children}</RemoteUiScopeContext>;
 }
@@ -160,10 +153,8 @@ export function RemoteUiPaneScope({ paneId, children }: { paneId: string; childr
 const RemoteUiShownContext = createContext(true);
 
 /**
- * Marks what is drawn below as on screen or not: a tab kept mounted behind the
- * one shown (`Box visible={active}`) wraps its body in this with `shown={active}`,
- * and its nodes leave the tree until it is shown again. A scope inside a hidden
- * one stays hidden.
+ * Marks what is drawn below as on screen or not: a tab kept mounted behind the one shown (`Box
+ * visible={active}`) wraps its body in this with `shown={active}`, and its nodes leave the tree until it is shown again.
  */
 export function RemoteUiShownScope({ shown, children }: { shown: boolean; children: ReactNode }) {
   const outer = useContext(RemoteUiShownContext);
@@ -172,12 +163,7 @@ export function RemoteUiShownScope({ shown, children }: { shown: boolean; childr
 
 let nextRemoteNodeSequence = 0;
 
-/**
- * Every Box and Text on screen passes through here, and almost none of them
- * are interactive. The id and the registration wrapper are created the first
- * time a node registers, so a plain element costs two refs and an effect that
- * returns at once.
- */
+/** Every Box and Text on screen passes through here, and almost none of them are interactive. */
 export function useRemoteUiNode(registration: RemoteUiNodeRegistration | null | undefined): string | null {
   const registry = useRemoteUiRegistry();
   const paneId = useContext(RemoteUiPaneContext);

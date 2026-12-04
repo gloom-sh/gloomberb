@@ -81,10 +81,8 @@ interface VolatilityTermLeg {
   missingDates: string[];
 }
 /**
- * VIX and VIX 3M with their 3M/30D ratio, each date read from one publisher:
- * Cboe's daily closes (the board's, with any streamed level for today) where
- * it has both, FRED's republished closes on the dates Cboe lacks, such as
- * before the board's year. The curve and this history end on the same date.
+ * VIX and VIX 3M with their 3M/30D ratio, each date read from one publisher: Cboe's daily closes (the
+ * board's, with any streamed level for today) where it has both, FRED's republished closes on the dates Cboe lacks, such as before the board's year.
  */
 export interface VolatilityTermHistory {
   legs: [VolatilityTermLeg, VolatilityTermLeg];

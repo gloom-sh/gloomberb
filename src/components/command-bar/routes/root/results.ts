@@ -87,24 +87,13 @@ export interface RootResultModelOptions {
   paneShortcutItems: (options?: PaneShortcutItemsOptions) => ResultItem[];
   pluginCommandItems: () => ResultItem[];
   pluginCommandResultItems: (command: CommandDef, shortcutArg: string) => ResultItem[];
-  /**
-   * The install row for a code only an official plugin the user lacks answers
-   * to. It leads the list but claims nothing: the same text may be a ticker.
-   */
+  /** The install row for a code only an official plugin the user lacks answers to. */
   pluginInstallItem?: ResultItem | null;
   rootQuery: string;
   rootShortcutIntent: RootShortcutIntent;
-  /**
-   * Rows from plugin search providers, already ordered by provider priority.
-   * Appended after the local matches so a late answer never moves the row the
-   * user is aiming at, and only ever adds to what the bar already resolved.
-   */
+  /** Rows from plugin search providers, already ordered by provider priority. */
   providerResultItems?: ResultItem[];
-  /**
-   * Rows from providers that answer from memory, built with the keystroke. The
-   * empty bar shows them under Suggested; typed text ranks them as one block
-   * among the local matches, at the place of their best row.
-   */
+  /** Rows from providers that answer from memory, built with the keystroke. */
   providerMatchItems?: ResultItem[];
   runDirectCommand: (command: Command, arg: string) => void;
   runSecurityDescriptionShortcut: (query?: string) => void | Promise<void>;
@@ -113,9 +102,8 @@ export interface RootResultModelOptions {
 }
 
 /**
- * The row that opens a function's code as a ticker instead (`FB as a ticker`,
- * `CATL as a ticker`): the security search for the code. Null for a code no
- * ticker is written like, or with no security search to open.
+ * The row that opens a function's code as a ticker instead (`FB as a ticker`, `CATL as a ticker`): the
+ * security search for the code.
  */
 function tickerCodeItem(
   code: string,

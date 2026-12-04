@@ -2,11 +2,7 @@ import { CATALYST_TYPES } from "../../../api-client/catalysts";
 import { checkedOnlyWithPro } from "./pro-rules";
 import { RESEARCH_ALERT_FORMS } from "./research-rules";
 
-/**
- * One form `gloom alerts add` takes. `help alerts` lists every one, a phrase
- * none of them reads is refused with their names, and the CLI docs page lists
- * the same forms.
- */
+/** One form `gloom alerts add` takes. */
 export interface AlertAddForm {
   /** What the alert is, as a refusal lists it. */
   name: string;

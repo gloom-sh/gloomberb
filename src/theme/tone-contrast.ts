@@ -3,19 +3,16 @@ import { colors, floatingPaneTitleBg, paneTitleBg } from "./colors";
 import type { ThemeColors } from "./colors";
 
 /**
- * Whether the theme reads its text at body contrast on every surface, its
- * tones and hints included: the light and colour-blind themes
- * (Theme.readableTones). Dark themes draw as they always have.
+ * Whether the theme reads its text at body contrast on every surface, its tones and hints included:
+ * the light and colour-blind themes (Theme.readableTones).
  */
 export function readsAtBodyContrast(palette: ThemeColors = colors): boolean {
   return palette.readableTones === true;
 }
 
 /**
- * A cell's colour in a selected row: an up, down, warning or neutral tone as the
- * theme lifts it to read on the selection (Theme.selectedNegative), any other
- * colour as it is. Data tables draw every coloured cell of the selected row
- * through it, in the terminal and on the desktop alike.
+ * A cell's colour in a selected row: an up, down, warning or neutral tone as the theme lifts it to
+ * read on the selection (Theme.selectedNegative), any other colour as it is.
  */
 function selectedCellColor<T extends string | undefined>(color: T, palette: ThemeColors = colors): T | string {
   if (color === undefined) return color;
@@ -32,13 +29,8 @@ function isDirectionTone(color: string, palette: ThemeColors): boolean {
 }
 
 /**
- * The colour a cell of the selected row is drawn in, null for the
- * selection's own text colour: a cell with no colour of its own takes it,
- * and so does every other cell of a table that sets
- * `selectedTextOverridesCellColor`, except an up or down figure, which keeps
- * its direction (lifted by selectedCellColor) in every table, and a cell
- * that asks to keep its colour. The band shows the selection; the -6.31% on
- * it stays red. Both table renderers draw through it.
+ * The colour a cell of the selected row is drawn in, null for the selection's own text colour: a cell
+ * with no colour of its own takes it, and so does every other cell of a table that sets `selectedTextOverridesCellColor`, except an up or down figure, which keeps its direction (lifted by selectedCellColor) in every table, and a cell that asks to keep its colour.
  */
 export function selectedRowCellColor(
   color: string | undefined,
@@ -52,10 +44,8 @@ export function selectedRowCellColor(
 }
 
 /**
- * A tone on the pane title bar, such as a quick setting that is on (the live
- * ⚡): lifted to body contrast on the bar in a theme that reads its tones so
- * (Theme.readableTones), since the bar sits darker than the page
- * its tokens are checked on; as it is in any other theme.
+ * A tone on the pane title bar, such as a quick setting that is on (the live ⚡): lifted to body
+ * contrast on the bar in a theme that reads its tones so (Theme.readableTones), since the bar sits darker than the page its tokens are checked on; as it is in any other theme.
  */
 export function paneTitleTone(tone: string, focused: boolean, floating = false, palette: ThemeColors = colors): string {
   if (!readsAtBodyContrast(palette)) return tone;

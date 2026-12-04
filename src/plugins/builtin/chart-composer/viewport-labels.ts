@@ -17,12 +17,7 @@ const RESOLUTION_LABELS: Record<ManualChartResolution | "auto", string> = {
 // Months take MO beyond one (3MO), as 3M and 6M are ranges in the same bar.
 const BUILT_UNIT_LABELS = { m: "m", h: "h", d: "D", wk: "W", mo: "MO" } as const;
 
-/**
- * The one way chart intervals are labelled. Intraday reads in lowercase units
- * (1m, 1h, 4h) and daily and longer as D W M, with a count when there are
- * several (2D, 2W), so an interval never collides with a range such as 1M
- * (one month) in the same bar.
- */
+/** The one way chart intervals are labelled. */
 export function formatChartResolution(resolution: ChartResolution): string {
   if (resolution === "auto" || isManualChartResolution(resolution)) return RESOLUTION_LABELS[resolution];
   const parts = chartBarSizeParts(resolution);

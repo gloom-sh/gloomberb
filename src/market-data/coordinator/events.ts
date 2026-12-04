@@ -3,11 +3,7 @@ import { marketDataFrames, type DataFrameScheduler } from "../frame-scheduler";
 
 const uniqueKeyLists = new WeakMap<readonly string[], readonly string[]>();
 
-/**
- * `keys` without repeats. React reads a hook's version on every store change
- * and every render, always with the same memoized list, so its de-duplicated
- * copy is kept with it rather than built each time.
- */
+/** `keys` without repeats. */
 function uniqueKeys(keys: readonly string[]): readonly string[] {
   let unique = uniqueKeyLists.get(keys);
   if (!unique) {

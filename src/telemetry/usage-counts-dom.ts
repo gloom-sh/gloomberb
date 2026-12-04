@@ -1,11 +1,6 @@
 import { flushUsageCounts } from "./usage-counts";
 
-/**
- * The desktop view and the web terminal send what they have counted when the
- * page goes away or into the background. The request uses `keepalive`, so a
- * browser finishes it after unload; a phone that never fires `pagehide`
- * still sends when the tab is hidden.
- */
+/** The desktop view and the web terminal send what they have counted when the page goes away or into the background. */
 export function installWindowUsageFlush(target: Window = window): () => void {
   const flush = () => {
     void flushUsageCounts({ timeoutMs: 1_000 });

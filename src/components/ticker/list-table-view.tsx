@@ -48,10 +48,7 @@ export interface TickerTableCell {
   valueUnit?: string;
   /** A tint behind a cell that stands out for a moment, such as a price that moved since the user last looked. */
   backgroundColor?: string;
-  /**
-   * Makes the cell a link: a click selects the row and calls this instead of
-   * the row's own click. The pane gives the same action a key (its menu).
-   */
+  /** Makes the cell a link: a click selects the row and calls this instead of the row's own click. */
   onPress?: () => void;
 }
 
@@ -62,18 +59,13 @@ type ResolveTickerTableCell = (
 ) => TickerTableCell;
 
 /**
- * A row after the tickers that adds them up, such as a book's FX line over a
- * period, its cash or its total: its cells by column id, read-only, with no
- * menu and nothing to open.
+ * A row after the tickers that adds them up, such as a book's FX line over a period, its cash or its
+ * total: its cells by column id, read-only, with no menu and nothing to open.
  */
 export interface TickerTableSummaryRow {
   id: string;
   cells: Readonly<Record<string, Pick<TickerTableCell, "text" | "color" | "value">>>;
-  /**
-   * The cursor lands on it as on a ticker, so the pane's own actions reach the
-   * line (a book's cash takes a target weight). The cursor is then at
-   * `summaryRowKey(id)`. Never selected otherwise.
-   */
+  /** The cursor lands on it as on a ticker, so the pane's own actions reach the line (a book's cash takes a target weight). */
   selectable?: boolean;
 }
 

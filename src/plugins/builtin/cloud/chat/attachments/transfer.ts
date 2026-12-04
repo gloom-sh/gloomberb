@@ -41,13 +41,7 @@ export function transferCarriesFiles(transfer: TransferData | null | undefined):
   return listOf(transfer?.types).includes("Files");
 }
 
-/**
- * The files a paste attaches, or null to let the text paste as usual. A
- * screenshot, a copied image or a file copied in a file manager attaches; a
- * copy that also has real text (cells from a spreadsheet, which come with a
- * picture of themselves) pastes its text. A file manager puts the file's name
- * on the clipboard as text, and that does not count.
- */
+/** The files a paste attaches, or null to let the text paste as usual. */
 export function clipboardAttachments(transfer: TransferData | null | undefined): TransferFile[] | null {
   const files = transferFiles(transfer);
   if (files.length === 0) return null;
@@ -124,12 +118,7 @@ function isAbsolutePath(path: string): boolean {
   return path.startsWith("/") || path.startsWith("~/") || /^[A-Za-z]:[\\/]/.test(path);
 }
 
-/**
- * The image files a terminal paste names, or null when it is ordinary text.
- * Dropping a file on a terminal types its path, escaped or quoted the way the
- * terminal likes (`/a/My\ Shot.png`, `'/a/My Shot.png'`, `file:///a/x.png`);
- * every word must be such a path for the paste to count.
- */
+/** The image files a terminal paste names, or null when it is ordinary text. */
 export function pastedImagePaths(text: string): string[] | null {
   const trimmed = text.trim();
   if (!trimmed) return null;

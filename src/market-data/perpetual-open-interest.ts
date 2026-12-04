@@ -6,12 +6,7 @@ export type PerpOpenInterest = Partial<Pick<PerpBoardRow, "openInterestBase" | "
 
 const readableTime = (value: unknown) => typeof value === "string" && Number.isFinite(Date.parse(value));
 
-/**
- * Where and when a market's open interest was read, as the server states it. Never the market's own source: a venue
- * serves open interest from another endpoint (Binance's openInterest), and a streamed mark sits beside the open
- * interest the last poll read. Null without open interest, from a server that does not say, and for a market stored
- * before it was recorded.
- */
+/** Where and when a market's open interest was read, as the server states it. */
 export function openInterestSourceOf(row: PerpOpenInterest): PerpOpenInterestSource | null {
   const source: unknown = row.openInterestSource;
   if (row.openInterestBase == null && row.openInterestUsd == null || !isRecord(source)) return null;
@@ -31,11 +26,7 @@ export function rowReadAt(row: PerpOpenInterest & Pick<PerpBoardRow, "observedAt
 /** Two stamps this close are one reading: a venue's poll can stamp its mark and its open interest a few ms apart. */
 const SAME_READING_MS = 1_000;
 
-/**
- * Whether every figure on a row is from its own observation: no open interest older than it. A streamed Binance mark
- * sits beside the open interest the last poll read (its socket carries none), so its row is not one reading and a view
- * holding it is not live; Hyperliquid's socket carries both, and a row with no open interest source has one time only.
- */
+/** Whether every figure on a row is from its own observation: no open interest older than it. */
 export function readAsOne(row: PerpOpenInterest & Pick<PerpBoardRow, "observedAt">): boolean {
   return Date.parse(row.observedAt) - Date.parse(rowReadAt(row)) <= SAME_READING_MS;
 }

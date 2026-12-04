@@ -4,12 +4,8 @@ import { logFailure } from "../../../utils/log-failure";
 import type { DesktopViewIds } from "../shared/protocol";
 
 /**
- * What the desktop view keeps only in its WebView storage: the id Cloud sync
- * knows this device by, and the visitor id and first touch a gloom.sh link
- * handed over. macOS and Windows keep that storage under the app's bundle
- * identifier, so a build under another identifier would start without them.
- * The Bun process keeps a copy in the data folder (bun/desktop/view-ids.ts),
- * and a view whose storage lacks one takes it back from there.
+ * What the desktop view keeps only in its WebView storage: the id Cloud sync knows this device by, and
+ * the visitor id and first touch a gloom.sh link handed over. macOS and Windows keep that storage under the app's bundle identifier, so a build under another identifier would start without them.
  */
 const VIEW_ID_KEYS = [SYNC_CLIENT_ID_STORAGE_KEY, ANONYMOUS_ID_STORAGE_KEY, ATTRIBUTION_STORAGE_KEY] as const;
 
@@ -55,10 +51,8 @@ export function restoreViewIds(storage: ViewIdStorage, kept: DesktopViewIds | un
 }
 
 /**
- * A function that sends the ids in `storage` to be kept on disk when they
- * differ from the copy there (`kept`, from `init`). It reads three keys, so it
- * can run whenever one of them may have been written. A save that fails is
- * tried again at the next call.
+ * A function that sends the ids in `storage` to be kept on disk when they differ from the copy there
+ * (`kept`, from `init`).
  */
 export function createViewIdMirror(
   storage: ViewIdStorage,

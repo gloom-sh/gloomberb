@@ -7,10 +7,8 @@ import type {
 } from "./types/billing";
 
 /**
- * The yearly billing switch's answers, checked before anything is shown: an
- * offer whose figures disagree, a review whose lines do not add up to its
- * total, or a link that is not Stripe's own hosted invoice is never shown
- * as it came.
+ * The yearly billing switch's answers, checked before anything is shown: an offer whose figures
+ * disagree, a review whose lines do not add up to its total, or a link that is not Stripe's own hosted invoice is never shown as it came.
  */
 
 function isCents(value: unknown): value is number {

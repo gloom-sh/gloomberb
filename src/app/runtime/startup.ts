@@ -46,10 +46,7 @@ const RESTORED_FUNCTIONS_WAIT_MS = 15_000;
 /** Long enough to read what to install before it goes. */
 const PLUGIN_SEED_NOTICE_MS = 12_000;
 
-/**
- * One function per pane placed in the layout: docked, floating and popped
- * out. Panes of disabled plugins are hidden and left out.
- */
+/** One function per pane placed in the layout: docked, floating and popped out. */
 function restoredUsageFunctions(
   layout: LayoutConfig,
   pluginRegistry: PluginRegistry,

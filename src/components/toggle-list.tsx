@@ -34,12 +34,7 @@ export interface ToggleListProps {
   remoteLabel?: string;
   remoteScope?: string;
   remoteMetadata?: Record<string, unknown>;
-  /**
-   * The terminal row's width in cells. With it, a label and detail that do
-   * not both fit are cut with an ellipsis, the detail first, and a
-   * two-cell gap always parts them; without it they are
-   * drawn whole.
-   */
+  /** The terminal row's width in cells. */
   width?: number;
 }
 

@@ -27,11 +27,7 @@ type DesktopWindowStyleMask = {
   FullSizeContentView?: boolean;
 };
 
-/**
- * No native title bar: the header is the title bar. On Windows "hidden" is a
- * bare popup with no frame to resize by, which Windows also takes for
- * fullscreen; "hiddenInset" keeps the sizing frame and cuts out the caption.
- */
+/** No native title bar: the header is the title bar. */
 function desktopTitleBarStyle(): DesktopTitleBarStyle {
   return process.platform === "linux" ? "hidden" : "hiddenInset";
 }
@@ -73,11 +69,8 @@ function desktopWindowStyleMask(): DesktopWindowStyleMask {
 const APP_VIEW_URL = "views://mainview/index.html";
 
 /**
- * Electrobun's Windows webview takes a page load that starts while Ctrl is
- * down for a Ctrl+click on a link: it cancels the load and asks for a new
- * window instead. A window opened from a Ctrl chord, as Ctrl+Shift+O pops a
- * pane out, stayed blank. Its page is loaded again, which Electrobun lets
- * through within half a second of the one it cancelled.
+ * Electrobun's Windows webview takes a page load that starts while Ctrl is down for a Ctrl+click on a
+ * link: it cancels the load and asks for a new window instead.
  */
 function loadAgainWhenTakenForCtrlClick(window: BrowserWindow): void {
   (window.webview as { on: (name: string, handler: (event: unknown) => void) => void }).on("new-window-open", (event) => {
@@ -99,9 +92,8 @@ interface AppWindowOptions {
 }
 
 /**
- * Opens a window on the app view with this platform's chrome and icon, keeps
- * its cached frame current as it moves, and holds it to `minSize`: the system
- * does while it is resized, and a resize that still ends under it is undone.
+ * Opens a window on the app view with this platform's chrome and icon, keeps its cached frame current
+ * as it moves, and holds it to `minSize`: the system does while it is resized, and a resize that still ends under it is undone.
  */
 export function createAppWindow({ title, frame, rpc, minSize, onFrameChange, preload }: AppWindowOptions): BrowserWindow {
   // Opening a window waits on the native layer, the webview's creation included.

@@ -3,11 +3,8 @@ import { filesForm } from "../shared/free-routes";
 import { proLockNote, type ProLock } from "../shared/pro-lock-note";
 
 /**
- * EK is Pro whole (`useProFeatureWall`): signed out it shows the sign-in wall
- * and on a free account the Pro wall, never a partial feed. The 8-Ks themselves
- * are in SEC, which needs no account: its rows carry each 8-K's filing date,
- * acceptance time and items, by number and in words. A company filing no 8-Ks
- * (ASML files 6-Ks) gets no route.
+ * EK is Pro whole (`useProFeatureWall`): signed out it shows the sign-in wall and on a free account
+ * the Pro wall, never a partial feed.
  */
 export const EK_LOCK: ProLock = {
   token: "EK",

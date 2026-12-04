@@ -1,7 +1,4 @@
-/**
- * US ticker symbol changes: FB became META on 2022-06-09. Gloom Cloud serves
- * them signed out too; its history starts in April 2017.
- */
+/** US ticker symbol changes: FB became META on 2022-06-09. */
 
 /** One change: `from` became `to` on `date` (YYYY-MM-DD). */
 export interface TickerChangeHop {
@@ -24,9 +21,8 @@ export interface TickerChanges {
   /** Every change on either side of the symbol, newest first. */
   changes: TickerChangeHop[];
   /**
-   * The issuer that last held the symbol merged into another company: GOGL
-   * was Golden Ocean Group Ltd until 2025-08-20, and CMB.Tech, which it merged
-   * into, trades as CMBT. Null or absent when none is on record.
+   * The issuer that last held the symbol merged into another company: GOGL was Golden Ocean Group Ltd
+   * until 2025-08-20, and CMB.Tech, which it merged into, trades as CMBT.
    */
   formerIssuer?: FormerIssuerRecord | null;
 }

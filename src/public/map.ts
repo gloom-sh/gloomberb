@@ -1,10 +1,4 @@
-/**
- * Public map and geo-layer surface for external plugins (`gloomberb/map`).
- *
- * Lets external plugins register local geographic layers into the World Map
- * catalog, query geo layers and venue schedules, and read the shared map scope
- * state key.
- */
+/** Public map and geo-layer surface for external plugins (`gloomberb/map`). */
 
 export type {
   CloudWorldVenueMapPayload,

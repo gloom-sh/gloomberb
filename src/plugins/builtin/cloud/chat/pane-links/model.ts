@@ -4,18 +4,16 @@ import { tokenizeInlineLinks } from "../../../../../utils/link-tokenizer";
 import { formatShortDate } from "../../../../../utils/datetime-format";
 
 /**
- * Something a message opens in the terminal, drawn as a chip under its text:
- * a Gloom share link someone posted, or what a Gloom Wire post names in its
- * `paneLink` (never read out of the post's text).
+ * Something a message opens in the terminal, drawn as a chip under its text: a Gloom share link
+ * someone posted, or what a Gloom Wire post names in its `paneLink` (never read out of the post's text).
  */
 type ChatMessageChipLink =
   | { kind: "share"; id: string; url: string }
   | { kind: "wire"; link: ChatPaneLink };
 
 /**
- * What a chip opens: one of the above, or a function written in backticks in
- * the text (`NI CRYPTO`), which draws its chip where it is written and runs
- * in the command bar.
+ * What a chip opens: one of the above, or a function written in backticks in the text (`NI CRYPTO`),
+ * which draws its chip where it is written and runs in the command bar.
  */
 export type ChatMessagePaneLink =
   | ChatMessageChipLink
@@ -35,10 +33,7 @@ export const MAX_SHARE_CHIPS = 3;
 const NONE: ChatMessagePaneLinks = { links: [], content: "" };
 const memo = new WeakMap<object, ChatMessagePaneLinks>();
 
-/**
- * The text without the given link tokens. A line that held nothing but such
- * links goes with them, and so does a blank line left doubled where it stood.
- */
+/** The text without the given link tokens. */
 function withoutLinks(content: string, drop: ReadonlySet<number>): string {
   const lines: Array<{ text: string; removed: boolean }> = [{ text: "", removed: false }];
   let dropped = false;
@@ -73,13 +68,7 @@ function withoutLinks(content: string, drop: ReadonlySet<number>): string {
   return kept.join("\n");
 }
 
-/**
- * Gloom Wire news posts used to end in the publisher's article address, on a
- * line of their own. A story opens in Gloom now, so for a post whose `paneLink`
- * names one that line is neither drawn nor offered by Open. Only that last line
- * goes, and only when it is nothing but one web address; the story is never
- * read out of the address, and a message with no `paneLink` is left as written.
- */
+/** Gloom Wire news posts used to end in the publisher's article address, on a line of their own. */
 function withoutLegacyArticleLink(content: string): string {
   const lines = content.trimEnd().split("\n");
   if (lines.length < 2 || !/^https?:\/\/\S+$/i.test(lines[lines.length - 1]!.trim())) return content;
@@ -112,10 +101,7 @@ function computePaneLinks(message: Pick<ChatMessage, "content" | "paneLink">): C
   return { links, content: drop.size > 0 ? withoutLinks(content, drop) : content };
 }
 
-/**
- * The chips a message draws and the text left beside them. A message with
- * none keeps its text exactly, so plain messages render as before.
- */
+/** The chips a message draws and the text left beside them. */
 export function chatMessagePaneLinks(message: Pick<ChatMessage, "content" | "paneLink"> | null | undefined): ChatMessagePaneLinks {
   if (!message) return NONE;
   const cached = memo.get(message);

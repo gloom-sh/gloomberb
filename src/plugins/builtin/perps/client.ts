@@ -50,10 +50,7 @@ function validatePerpsRankings(data: PerpRankingsPayload): PerpRankingsPayload {
     && new Set(data[key].map((row) => row.marketId)).size === data[key].length)) throw new Error("The server returned unreadable perpetual rankings");
   return data;
 }
-/**
- * The server ranks by its own figures and has no long-share order. A full board (Pro) and the fixed preview
- * both arrive whole, so ordering them here is the order the server would give: highest first, none last.
- */
+/** The server ranks by its own figures and has no long-share order. */
 const LONG_SHORT_SORT = "long-short";
 const byLongShare = (rows: readonly PerpBoardRow[]) => [...rows].sort((a, b) =>
   (b.longShortRatio?.longShare ?? -Infinity) - (a.longShortRatio?.longShare ?? -Infinity) || a.marketId.localeCompare(b.marketId));
@@ -62,10 +59,7 @@ export async function fetchPerpsBoard(query: PerpBoardQuery, client: Pick<typeof
   const data = validatePerpsBoard(await client.getCloudPerpsBoard({ ...query, sort: "oi" }));
   return { ...data, rows: byLongShare(data.rows) };
 }
-/**
- * The ranked lists, of one asset class when `assetClass` names one (not "all"). An older server ranks every class: its
- * lists are cut to the class here, so a report never ranks gas contracts under crypto.
- */
+/** The ranked lists, of one asset class when `assetClass` names one (not "all"). */
 export async function fetchPerpsRankings(client: Pick<typeof apiClient, "getCloudPerpsRankings"> = apiClient, assetClass?: string): Promise<PerpRankingsPayload> {
   const only = assetClass && assetClass !== "all" ? assetClass : undefined;
   const data = validatePerpsRankings(await client.getCloudPerpsRankings(only));
@@ -81,10 +75,7 @@ function validatePerpsCompare(data: PerpBoardPayload, baseAsset: string): PerpBo
   if (!data.rows.every((row) => bases.has(row.baseAsset.toUpperCase()))) throw new Error("The server returned contracts for another asset");
   return data;
 }
-/**
- * One asset across venues. A name the venues do not list as typed (BTC-USD, bitcoin, brent) is read as the base asset
- * it stands for, nearest first; the rows say which one answered.
- */
+/** One asset across venues. */
 export async function fetchPerpsCompare(baseAsset: string, client: Pick<typeof apiClient, "getCloudPerpsCompare"> = apiClient): Promise<PerpBoardPayload> {
   const direct = validatePerpsCompare(await client.getCloudPerpsCompare(baseAsset), baseAsset);
   if (direct.rows.length || direct.locked) return direct;

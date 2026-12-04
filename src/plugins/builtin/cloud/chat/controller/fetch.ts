@@ -23,10 +23,7 @@ export async function fetchLatestChannelMessages(
   const hasIncrementalCursor = !!channel.lastCursor;
   const hadMessages = channel.messages.length > 0;
   const countIncrementalUnread = hadMessages && hasIncrementalCursor;
-  // The first fetch of a session drops the cursor so anything missed while the
-  // socket was connected comes back. Merging is keyed by message id, so
-  // re-reading known messages changes nothing and counts no unread. A new
-  // reader backfills too: the page carries each reader's own reactions.
+  // The first fetch of a session drops the cursor so anything missed while the socket was connected comes back.
   const readerId = deps.readerId?.() ?? null;
   const backfillGaps = !channel.backfilled || channel.backfilledAs !== readerId;
 

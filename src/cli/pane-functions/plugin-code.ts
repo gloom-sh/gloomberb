@@ -8,10 +8,8 @@ import { plainUntrustedLine } from "../../utils/untrusted-text";
 import type { IdleCliPlugin } from "../registry";
 
 /**
- * Why a code the command line does not know is a plugin's: one that is
- * installed but does not run here, or one Gloom publishes that this profile
- * does not have. `gloom catalog` lists only what runs, so `fn` and `shot`
- * answer for the rest in a sentence and the command that fixes it.
+ * Why a code the command line does not know is a plugin's: one that is installed but does not run
+ * here, or one Gloom publishes that this profile does not have.
  */
 export interface PluginCodeStop {
   message: string;

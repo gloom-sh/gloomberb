@@ -2,9 +2,8 @@ import { useSyncExternalStore } from "react";
 import { createListenerSet } from "../../../../utils/listeners";
 
 /**
- * Something a Chat pane should do once it has the keyboard, asked for from
- * outside it: the command bar opens a conversation to write in, or the New DM
- * dialog. The pane that is focused on that conversation takes it.
+ * Something a Chat pane should do once it has the keyboard, asked for from outside it: the command bar
+ * opens a conversation to write in, or the New DM dialog.
  */
 export type ChatPaneRequest =
   | { action: "compose"; channelId: string }
@@ -32,10 +31,7 @@ function clearChatPaneRequest(): void {
   listeners.notify();
 }
 
-/**
- * Hands the request to the pane on `channelId` and clears it. Null when there
- * is none for that pane or it went stale.
- */
+/** Hands the request to the pane on `channelId` and clears it. */
 export function takeChatPaneRequest(channelId: string, now = Date.now()): ChatPaneRequest | null {
   if (!pending) return null;
   const { request, at } = pending;

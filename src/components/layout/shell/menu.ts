@@ -56,10 +56,8 @@ export interface PaneMenuLayoutMove {
 }
 
 /**
- * The pane's own actions at the top of its menu: every footer hint with its
- * key, a footer shortcut such as `!`, then what the pane's kit controls add
- * (sort, filters, tabs). So the menu is the full list of what the keyboard can
- * do in this pane, even when a narrow footer cuts hints off.
+ * The pane's own actions at the top of its menu: every footer hint with its key, a footer shortcut
+ * such as `!`, then what the pane's kit controls add (sort, filters, tabs).
  */
 export function paneFooterMenuItems(footer: CombinedPaneFooter | undefined): ContextMenuItem[] {
   if (!footer) return [];

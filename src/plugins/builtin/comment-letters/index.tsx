@@ -10,10 +10,7 @@ export const commentLettersPlugin: GloomPlugin = {
     "SEC staff comment letters and company responses (CORRESP and UPLOAD). Search their text or list a company's letters by ticker.",
   toggleable: true,
 
-  // EDGAR full-text search is one JSON endpoint over HTTPS, so every
-  // renderer. It sends no CORS headers, which is why the host is declared:
-  // the web app proxies it. A company's filing list and a letter's text come
-  // from the SEC filings service the SEC pane uses.
+  // EDGAR full-text search is one JSON endpoint over HTTPS, so every renderer.
   targets: ["cli", "tui", "desktop", "web"],
   hosts: ["efts.sec.gov"],
 

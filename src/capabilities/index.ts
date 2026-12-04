@@ -1,10 +1,4 @@
-/**
- * Capability contracts, factories and clients (`gloomberb/capabilities`).
- *
- * The names are listed rather than re-exported with `*` because this list is
- * the public surface: a new export in these modules stays internal until it is
- * added here. Host code that needs an unlisted name imports its module directly.
- */
+/** Capability contracts, factories and clients (`gloomberb/capabilities`). */
 export {
   recordSchema,
 } from "./types";

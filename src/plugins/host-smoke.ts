@@ -6,16 +6,7 @@ import { logFailure } from "../utils/log-failure";
 import { removeFolder } from "../utils/remove-folder";
 import { loadExternalPlugin } from "./loader";
 
-/**
- * The plugin the smoke writes: one import from each kind of module a real
- * plugin uses. `react` and the JSX runtime have to be the host's own
- * instance, imported by name as registry plugins do: a host that served
- * React's default export alone passed a default import and failed every
- * plugin. `gloomberb/ui` is shared state, `gloomberb/types/config` is a
- * value from a module that used to be bundled from the package directory,
- * and `smoke-dep` stands in for a dependency `bun install` put in the
- * plugin's own `node_modules`.
- */
+/** The plugin the smoke writes: one import from each kind of module a real plugin uses. */
 const SMOKE_PLUGIN_SOURCE = `
 import React, { memo, useCallback, useEffect, useState, useSyncExternalStore } from "react";
 import { Box, Text } from "gloomberb/ui";
@@ -46,11 +37,8 @@ export default {
 `;
 
 /**
- * A dependency whose `exports` map picks the entry by condition, as
- * `youtubei.js`, `meriyah`, and `@earendil-works/pi-ai` do. A standalone
- * executable that does not read package.json at runtime cannot resolve it
- * at all, and one that resolves it with the wrong conditions lands on the
- * browser build.
+ * A dependency whose `exports` map picks the entry by condition, as `youtubei.js`, `meriyah`, and
+ * `@earendil-works/pi-ai` do.
  */
 const SMOKE_DEPENDENCY_PACKAGE = {
   name: "smoke-dep",

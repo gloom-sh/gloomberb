@@ -41,28 +41,15 @@ export interface SelectButtonProps<T extends string = string> {
   /** Dialog title. Defaults to `label`. */
   title?: string;
   disabled?: boolean;
-  /**
-   * Draws the value as active. Panes pass `value !== default` so a row of
-   * selects shows at a glance which ones are narrowing what you are looking at.
-   */
+  /** Draws the value as active. */
   emphasized?: boolean;
   idPrefix?: string;
   showLabel?: boolean;
-  /**
-   * `inline`: the label and the value in a row, in a toolbar. `field`: a
-   * bordered field. `form`: a field in a form of text fields; on the desktop
-   * and the web its label sits above it, bold, as a TextField's does; the
-   * terminal draws it inline. `well`: a field without its border, on a
-   * recessed fill, for a dense panel such as the order ticket.
-   */
+  /** `inline`: the label and the value in a row, in a toolbar. */
   variant?: "inline" | "field" | "form" | "well";
   width?: number;
   onFocus?: () => void;
-  /**
-   * Opens the choices from the keyboard. Outside a QueryBar (whose filters are
-   * in the pane menu) the trigger has no key of its own, so a pane gives it a
-   * footer hint or form key that calls `open()`.
-   */
+  /** Opens the choices from the keyboard. */
   controlRef?: Ref<SelectControl>;
 }
 

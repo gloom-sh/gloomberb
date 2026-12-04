@@ -1,10 +1,4 @@
-/**
- * Well-known index roots that people type bare. As a bare symbol each one is
- * another instrument (MOVE is Corvex, MID a fund) or nothing at all (VIX); the
- * index itself is quoted as ^ROOT, or as the symbol the sources list it
- * under where that differs (VHSI is ^HSIL). Every entry is offered as a
- * command to run, so only roots whose symbol returns a quote belong here.
- */
+/** Well-known index roots that people type bare. */
 const INDEX_SYMBOLS = new Map([["VHSI", "^HSIL"]]);
 const INDEX_ROOTS = new Map([
   ["VIX", "Cboe Volatility Index"],

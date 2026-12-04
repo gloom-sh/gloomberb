@@ -8,16 +8,7 @@ export interface OcclusionPane {
   order: number;
 }
 
-/**
- * Panes whose every cell is covered by panes stacked above them.
- *
- * The terminal renderer is immediate-mode: it redraws every visible
- * renderable each frame before diffing, so a pane buried under floating
- * windows still costs its full draw on every keypress. Marking it invisible
- * skips the draw while its React tree, state, and subscriptions stay
- * mounted. Coverage is exact, so a pane hidden by the union of two windows
- * counts too, not only one wholly inside another.
- */
+/** Panes whose every cell is covered by panes stacked above them. */
 export function resolveOccludedPaneIds(
   panes: readonly OcclusionPane[],
   bounds: { width: number; height: number },
@@ -62,19 +53,7 @@ export function resolveOccludedPaneIds(
   return occluded;
 }
 
-/**
- * Docked panes whose title bar floating windows hide, half of it or more. A
- * focused pane shows its focus there (the frame, the title), so focus moved
- * to one of these could not be seen: Tab passes them by. The bar is judged
- * along its middle line, where the title reads: the terminal's one row (the
- * frame's top line, title in it), the desktop's taller bar whatever line
- * sits over its top (a divider, a window's border). A window over the body,
- * or over no more than the top edge of the bar, hides nothing that says
- * focus.
- *
- * `headerRows` is the bar's height in the layout's units: 1 on the terminal,
- * the chrome row on the desktop (`paneHeaderRows`).
- */
+/** Docked panes whose title bar floating windows hide, half of it or more. */
 export function resolveTitleCoveredPaneIds(
   docked: ReadonlyArray<{ paneId: string; rect: LayoutBounds }>,
   floating: readonly LayoutBounds[],
@@ -103,10 +82,8 @@ export function resolveTitleCoveredPaneIds(
 }
 
 /**
- * Where focus belongs when the focused pane is hidden under floating panes,
- * as a docked pane is under a window that fills a narrow terminal: the
- * topmost pane that shows, so the keys go to what the reader sees. Null while
- * the focused pane shows, or nothing does.
+ * Where focus belongs when the focused pane is hidden under floating panes, as a docked pane is under
+ * a window that fills a narrow terminal: the topmost pane that shows, so the keys go to what the reader sees.
  */
 export function visibleFocusTarget(
   focusedPaneId: string | null,

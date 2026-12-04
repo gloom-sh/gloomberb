@@ -94,10 +94,7 @@ export function hoverBg(palette: ThemeColors = colors): string {
   return hoverColour(palette);
 }
 
-/**
- * The chosen row of a list or table in a pane that is not focused (ui-tokens
- * `inactiveSelectionColour`); the focused pane's chosen row is `selected`.
- */
+/** The chosen row of a list or table in a pane that is not focused (ui-tokens `inactiveSelectionColour`). */
 export function inactiveSelectedBg(palette: ThemeColors = colors): string {
   return inactiveSelectionColour(palette);
 }
@@ -122,11 +119,8 @@ export function placeholderText(palette: ThemeColors = colors, surface?: string)
 const HOVER_TEXT_MIN_CONTRAST = 4.5;
 
 /**
- * Text on a control under the pointer: the theme's bright text, which hovered
- * buttons and table actions light up to, pushed toward black or white only as
- * far as `surface` needs for it to stay readable. A chip tinted with its own
- * tone (a ticker's day move, a mention) is the case that needs it: a phosphor
- * theme's bright text is its own hue, and red on a green chip is not readable.
+ * Text on a control under the pointer: the theme's bright text, which hovered buttons and table
+ * actions light up to, pushed toward black or white only as far as `surface` needs for it to stay readable.
  */
 export function hoverText(surface: string, palette: ThemeColors = colors): string {
   return blendForContrast(
@@ -195,12 +189,7 @@ export function commandBarSubtleText(palette: ThemeColors = colors): string {
   return blendForContrast(palette.textDim, base, fallback, 4.1);
 }
 
-/**
- * Accent for the command bar's AI section. No theme ships a violet token, so the
- * hue is fixed — that is the point, it has to read as "not one of your results"
- * on monochrome palettes too — and only darkened or lightened until it clears
- * the subtle-text contrast floor on both command bar surfaces.
- */
+/** Accent for the command bar's AI section. */
 export function commandBarAccentText(palette: ThemeColors = colors): string {
   const surfaces = [commandBarBg(palette), commandBarPanelBg(palette)] as const;
   return blendForContrastOnSurfaces(
@@ -211,11 +200,7 @@ export function commandBarAccentText(palette: ThemeColors = colors): string {
   );
 }
 
-/**
- * Matched terms inside a result row's snippet. It has to stay legible on the
- * selected row too, so contrast is checked against the selection background as
- * well as the two panel surfaces.
- */
+/** Matched terms inside a result row's snippet. */
 export function commandBarMatchText(palette: ThemeColors = colors): string {
   const surfaces = [
     commandBarBg(palette),
@@ -239,12 +224,7 @@ function commandBarBadgeHue(tone: CommandBarBadgeTone, palette: ThemeColors): st
   return palette.borderFocused;
 }
 
-/**
- * Text-only tag left of a result label. One hue per family so commands,
- * instruments, documents and AI answers scan apart without a filled box, pulled
- * towards the subtle text so the tag stays quieter than the label, then pushed
- * only until it clears every surface it can land on, the selected row included.
- */
+/** Text-only tag left of a result label. */
 export function commandBarBadgeText(tone: CommandBarBadgeTone, palette: ThemeColors = colors): string {
   const surfaces = [
     commandBarBg(palette),
@@ -325,11 +305,7 @@ export function shownPriceColor(value: number, digits: number, palette: ThemeCol
 
 const TONE_TINT = 0.18;
 
-/**
- * The background a tone tints, such as a ticker badge in its day's move or a
- * price that moved since the user last looked. A `strength` under 1 lightens
- * it, for a tint on its way out.
- */
+/** The background a tone tints, such as a ticker badge in its day's move or a price that moved since the user last looked. */
 export function toneTintBg(tone: string, strength = 1, palette: ThemeColors = colors): string {
   return blendHex(palette.bg, tone, TONE_TINT * strength);
 }

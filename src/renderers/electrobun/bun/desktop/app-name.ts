@@ -5,22 +5,7 @@ import { HOMEBREW_PREFIXES, macCommandFolders } from "../../../../updater/comman
 import { logFailure } from "../../../../utils/log-failure";
 import { DESKTOP_APP_NAME, isDesktopAppIdentifier, LEGACY_DESKTOP_APP_NAME } from "../../shared/app-name";
 
-/**
- * A Mac install from before the rename is `Gloomberb.app`, and its updater
- * puts each new build in that same bundle. So the new build, when it starts
- * from `Gloomberb.app`, renames its bundle to `Gloom.app` and opens again from
- * there, and the `gloom` and `gloomberb` links the install script made into
- * the old bundle follow it. Run from `Gloom.app`, it removes a
- * `Gloomberb.app` left beside it.
- *
- * Homebrew installs are left to Homebrew: its record names the bundle it
- * installed, and a bundle renamed under it makes `brew upgrade` fail. The cask
- * moves it to `Gloom.app` at the next `brew upgrade --cask gloom`.
- *
- * Nothing moves when a link into the old bundle sits in a folder this user
- * cannot write, since that command would stop working; the app runs under the
- * old name and tries again at the next start.
- */
+/** A Mac install from before the rename is `Gloomberb.app`, and its updater puts each new build in that same bundle. */
 const APP_BUNDLE = `${DESKTOP_APP_NAME}.app`;
 const LEGACY_APP_BUNDLE = `${LEGACY_DESKTOP_APP_NAME}.app`;
 /** The terminal commands an installer links into the bundle's Resources. */
@@ -156,10 +141,8 @@ async function movableLinks(bundle: string, options: MacAppNameOptions): Promise
 }
 
 /**
- * Renames the running app from `Gloomberb.app` to `Gloom.app` and points the
- * command links that led into it at the new bundle. The caller relaunches from
- * `bundle` when it says `renamed`. A `Gloom.app` of this app already there
- * gives way to the running one, which is the build its updater just installed.
+ * Renames the running app from `Gloomberb.app` to `Gloom.app` and points the command links that led
+ * into it at the new bundle.
  */
 export async function renameLegacyMacApp(options: MacAppNameOptions): Promise<MacAppRename> {
   if (options.platform !== "darwin") return { kind: "none" };
@@ -198,11 +181,8 @@ export async function renameLegacyMacApp(options: MacAppNameOptions): Promise<Ma
 }
 
 /**
- * Run from `Gloom.app`: removes a `Gloomberb.app` of this app beside it (an
- * install from before the rename, next to one made from a new download) after
- * pointing its command links at the running bundle. Left alone under
- * Homebrew, or when a link into it cannot be moved. Resolves to the removed
- * bundle, or null.
+ * Run from `Gloom.app`: removes a `Gloomberb.app` of this app beside it (an install from before the
+ * rename, next to one made from a new download) after pointing its command links at the running bundle.
  */
 export async function removeLegacyMacApp(options: MacAppNameOptions): Promise<string | null> {
   if (options.platform !== "darwin") return null;

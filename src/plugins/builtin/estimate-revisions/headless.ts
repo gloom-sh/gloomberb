@@ -8,10 +8,8 @@ import type { EstimateSurprise } from "../../../api-client/estimate-revisions";
 import { isNotMeaningful } from "../../../utils/growth";
 
 /**
- * A report as the Surprises tab reads it: `percent` is the surprise the pane
- * shows, the actual over the estimate (the source's own only when either is
- * missing), and null with `percentNotMeaningful` against a loss or zero estimate;
- * `difference` is its VS EST, the actual less the estimate.
+ * A report as the Surprises tab reads it: `percent` is the surprise the pane shows, the actual over
+ * the estimate (the source's own only when either is missing), and null with `percentNotMeaningful` against a loss or zero estimate; `difference` is its VS EST, the actual less the estimate.
  */
 function surpriseRow(row: EstimateSurprise) {
   const surprise = estimateSurprise(row);

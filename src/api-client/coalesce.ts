@@ -8,10 +8,8 @@ import { ApiRequestError } from "./errors";
 const WINDOW_MS = 4;
 
 /**
- * How long a batch route the service answered 404 is left alone before it is
- * asked again: an app that updated before its service, or that reached an
- * instance a deploy had not replaced yet, gets its batches once the service
- * has them.
+ * How long a batch route the service answered 404 is left alone before it is asked again: an app that
+ * updated before its service, or that reached an instance a deploy had not replaced yet, gets its batches once the service has them.
  */
 export const BATCH_ROUTE_REPROBE_MS = 15 * 60_000;
 
@@ -34,18 +32,7 @@ export function createMissingRouteLatch(): { missing(): boolean; refused(error: 
   };
 }
 
-/**
- * Reads asked in the same moment, sent as batch requests. A read waits a few
- * milliseconds (WINDOW_MS); the reads of one group gathered by then go out
- * together through `batch`, at most `max` a request, each answered with its
- * own item. A lone read goes out on its own, as it always did.
- *
- * A batch refused as asked (ASKED_ALONE_AFTER) has its reads asked one at a
- * time, at most `fallbackConcurrency` at once, and so has every read a batch
- * left out; a 404 (a service without the route) sends every read that way
- * until the route is asked again (BATCH_ROUTE_REPROBE_MS). Any other failure
- * fails every read of the batch with it.
- */
+/** Reads asked in the same moment, sent as batch requests. */
 export function createReadCoalescer<Key, Result>(options: {
   max: number;
   fallbackConcurrency: number;

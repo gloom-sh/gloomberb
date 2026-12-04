@@ -46,9 +46,8 @@ function olderOf(left: string | null, right: string | null): string | null {
 }
 
 /**
- * The currency RV compares market caps in, the same in the pane and `fn RV`:
- * the asked one, else the peers' own when they share one (four Xetra names in
- * euros), else the app's base currency, dollars unless set.
+ * The currency RV compares market caps in, the same in the pane and `fn RV`: the asked one, else the
+ * peers' own when they share one (four Xetra names in euros), else the app's base currency, dollars unless set.
  */
 export function relativeCapCurrency(
   asked: string | null | undefined,
@@ -61,13 +60,7 @@ export function relativeCapCurrency(
   return baseCurrency || "USD";
 }
 
-/**
- * Every row's market cap in `target`, through each currency's US dollar
- * rate (a pence cap is first made pounds). A row already in `target`, or
- * with no cap, stays as it is. A currency with no usable rate leaves its
- * rows in their own currency and is listed in `unconverted`, so the table
- * never mixes a guess in.
- */
+/** Every row's market cap in `target`, through each currency's US dollar rate (a pence cap is first made pounds). */
 export function convertMarketCaps<Row extends CapRow>(
   rows: readonly Row[],
   target: string,
@@ -110,9 +103,8 @@ export function convertMarketCaps<Row extends CapRow>(
 }
 
 /**
- * Every row's mean analyst target in `target`, at the rates the caps convert
- * at (convertMarketCaps): `targetMeanNative` and `targetNativeCurrency` keep
- * the target as served. A currency with no usable rate keeps its targets.
+ * Every row's mean analyst target in `target`, at the rates the caps convert at (convertMarketCaps):
+ * `targetMeanNative` and `targetNativeCurrency` keep the target as served.
  */
 export function convertTargets<Row extends { symbol: string; targetMean?: unknown; targetCurrency?: unknown }>(
   rows: readonly Row[],

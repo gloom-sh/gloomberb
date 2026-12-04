@@ -46,14 +46,8 @@ function quoteTrend(value: number | null | undefined): PriceSparklineTrend {
 const DESKTOP_DETAIL_CHAR_PX = 12 * 0.6;
 
 /**
- * The extended print's line, "After-Hours Sat 00:34 UTC $70.60 +1.35%": the
- * full label where the room allows, else "AH", "PM" or "ON" as the heat map
- * marks them, each with the print's own time (the close above is dated at the
- * close), then without it (`dated` false: the as-of line says it instead), and
- * no line where even that does not fit. Its move is never set without its
- * price: "AH +2.77%" beside the day's +2.33% read as a second day's move
- * (^N225 on a 70-column board, 9 Nov 2026), which a wide card's
- * "After-Hours 60,404.00 +2.77%" did not.
+ * The extended print's line, "After-Hours Sat 00:34 UTC $70.60 +1.35%": the full label where the room
+ * allows, else "AH", "PM" or "ON" as the heat map marks them, each with the print's own time (the close above is dated at the close), then without it (`dated` false: the as-of line says it instead), and no line where even that does not fit.
  */
 function extendedLineParts(
   extended: ExtendedSessionDisplay,

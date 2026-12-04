@@ -21,15 +21,13 @@ export interface BarAggregationListing {
   symbol?: string;
   exchange?: string;
   /**
-   * The chart draws pre-market and after-hours trading: US sessions then start
-   * at 04:00 New York, the regular session's bars too, so a series built from
-   * the regular session alone falls on the same bars as the chart's.
+   * The chart draws pre-market and after-hours trading: US sessions then start at 04:00 New York, the
+   * regular session's bars too, so a series built from the regular session alone falls on the same bars as the chart's.
    */
   extendedHours?: boolean;
   /**
-   * The bar size the source bars are in (`1m` for 5m bars), when the caller
-   * knows it: a thinly traded listing's bars are that long even where no two
-   * of them are adjacent. Read from the shortest gap between them otherwise.
+   * The bar size the source bars are in (`1m` for 5m bars), when the caller knows it: a thinly traded
+   * listing's bars are that long even where no two of them are adjacent.
    */
   resolution?: ManualChartResolution;
 }

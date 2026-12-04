@@ -29,25 +29,17 @@ import {
 import type { DesktopWindowHost, NativeWindowEvent, WindowSize } from "./window-host";
 
 /**
- * A quit this soon after extra windows closed keeps them for the next launch:
- * closing every window at once (the Windows taskbar, logging out) closes
- * them one by one, maybe the main window, and so the quit, last.
+ * A quit this soon after extra windows closed keeps them for the next launch: closing every window at
+ * once (the Windows taskbar, logging out) closes them one by one, maybe the main window, and so the quit, last.
  */
 const QUIT_GRACE_MS = 1_000;
 
-/**
- * How often the clock is read to notice the system slept: no event says so.
- * Timers stand still while it sleeps and the wall clock does not, so a
- * reading this much later than the tick (`WAKE_GAP_MS`) follows a sleep, or a
- * process stopped as long, which the same check-up suits.
- */
+/** How often the clock is read to notice the system slept: no event says so. */
 const WAKE_TICK_MS = 2_000;
 const WAKE_GAP_MS = 8_000;
 /**
- * After a sleep the system moves windows and takes them out of maximized or
- * full screen while its displays come back, one by one and for a few
- * seconds. Those moves are not saved, and each window is put back in the
- * mode it was left in once at the start and again at the end.
+ * After a sleep the system moves windows and takes them out of maximized or full screen while its
+ * displays come back, one by one and for a few seconds.
  */
 const RESUME_FIRST_PASS_MS = 750;
 const RESUME_SETTLE_MS = 5_000;
@@ -74,10 +66,7 @@ export interface DesktopWindowControllerOptions {
   /** The main window as an older build saved it, used once when the setup has nothing for it yet. */
   legacyMainPlacement?: WindowPlacement | null;
   title?: (windowId: string) => string;
-  /**
-   * The person closed an extra window; its tabs go back to the main window.
-   * A quit that follows within `QUIT_GRACE_MS` keeps it for the next launch.
-   */
+  /** The person closed an extra window; its tabs go back to the main window. */
   onWindowClosed?: (windowId: string) => void;
   onMainWindowClosed?: () => void;
   onWindowFocused?: (windowId: string) => void;
@@ -91,13 +80,8 @@ export interface DesktopWindowControllerOptions {
 }
 
 /**
- * The full app windows on screen: where each opens, keeping where each sits
- * for the monitor arrangement in use, and putting them back when the screens
- * change. Unplugging a display folds its windows onto the displays that
- * remain, keeping their place on the screen in proportion; plugging it back
- * restores the setup saved for that arrangement. Whatever the setup says,
- * every window this side places lands on a screen that is connected: the
- * shell does not pull back a window asked to open off screen.
+ * The full app windows on screen: where each opens, keeping where each sits for the monitor
+ * arrangement in use, and putting them back when the screens change.
  */
 export class DesktopWindowController {
   private setup: ScreenSetup;
@@ -106,11 +90,7 @@ export class DesktopWindowController {
   private readonly open = new Set<string>();
   /** Each window's last frame while neither maximized nor full screen, which is what a restore returns to. */
   private readonly windowedFrames = new Map<string, Rect>();
-  /**
-   * The mode each window was last put in, by the person or by this side. The
-   * system can take a window out of it on its own (a sleep, a display going),
-   * which is not the person's choice and is undone.
-   */
+  /** The mode each window was last put in, by the person or by this side. */
   private readonly modes = new Map<string, WindowMode>();
   /** When the clock was last read awake. */
   private awakeAt: number;
@@ -174,11 +154,7 @@ export class DesktopWindowController {
     this.commit(withExtraWindows(this.setup, records));
   }
 
-  /**
-   * Where a window opens, always on a connected screen: what was saved for
-   * these screens; else where it last sat on other screens, moved onto
-   * these (a monitor unplugged, a new resolution); else a place of its own.
-   */
+  /** Where a window opens, always on a connected screen: what was saved for these screens. */
   placementFor(windowId: string): WindowPlacement {
     const saved = placementFor(this.setup, this.arrangement, windowId);
     if (saved) return { ...saved, frame: this.onScreen(saved.frame) };
@@ -210,10 +186,7 @@ export class DesktopWindowController {
     this.applyModes(windowId, placement);
   }
 
-  /**
-   * Closes a window from this side: its placements stay unless `forget`, for
-   * a window closed for good. Where it was last moved is saved first.
-   */
+  /** Closes a window from this side: its placements stay unless `forget`, for a window closed for good. */
   closeWindow(windowId: string, options: { forget?: boolean } = {}): void {
     const moved = this.saveTimers.has(windowId);
     this.cancelSave(windowId);
@@ -231,9 +204,8 @@ export class DesktopWindowController {
   }
 
   /**
-   * Writes every open window's placement now, for a quit: a window that was
-   * never moved has saved nothing yet, and opens where it is next time too.
-   * Extra windows closed just before come back with it (`QUIT_GRACE_MS`).
+   * Writes every open window's placement now, for a quit: a window that was never moved has saved
+   * nothing yet, and opens where it is next time too.
    */
   flush(): void {
     for (const windowId of [...this.saveTimers.keys()]) this.cancelSave(windowId);
@@ -264,9 +236,8 @@ export class DesktopWindowController {
   }
 
   /**
-   * Reads the clock, on the tick and before anything is saved or placed: a
-   * reading far later than the last means the system slept, and the windows
-   * are looked after before a move it made is taken for the person's.
+   * Reads the clock, on the tick and before anything is saved or placed: a reading far later than the
+   * last means the system slept, and the windows are looked after before a move it made is taken for the person's.
    */
   private noteAwake(): void {
     const now = this.now();
@@ -325,14 +296,10 @@ export class DesktopWindowController {
     return display ? cascadeFrame(anchor, display) : anchor;
   }
 
+  /** A frame on a connected screen. */
   /**
-   * A frame on a connected screen. Where the system places windows itself
-   * (Wayland), only the size is this side's, and it still fits a screen.
-   */
-  /**
-   * A frame a window can open at: at least the minimum size, as the window
-   * cannot be made smaller, and on a connected screen. On a screen smaller
-   * than the minimum it keeps its top left corner there.
+   * A frame a window can open at: at least the minimum size, as the window cannot be made smaller, and
+   * on a connected screen.
    */
   private onScreen(frame: Rect): Rect {
     const sized = this.atLeastMinimum(frame);
@@ -398,9 +365,7 @@ export class DesktopWindowController {
       this.saveTimers.delete(windowId);
       this.noteAwake();
       if (this.settling) return;
-      // The system moves windows off a display it lost before anything says
-      // the display is gone; those moves belong to the new arrangement and
-      // must not overwrite where the windows sat on the old one.
+      // The system moves windows off a display it lost before anything says the display is gone.
       const displays = this.options.host.listDisplays();
       if (arrangementKey(displays) !== this.arrangement) {
         this.handleDisplays(displays);
@@ -411,9 +376,8 @@ export class DesktopWindowController {
   }
 
   /**
-   * Records where a window is now under the arrangement in use, and its mode:
-   * `mode` when this side just put it in one, the mode it was left in while the
-   * system settles after a sleep, else the one it shows. Nothing while it is minimized.
+   * Records where a window is now under the arrangement in use, and its mode: `mode` when this side just
+   * put it in one, the mode it was left in while the system settles after a sleep, else the one it shows.
    */
   private remember(windowId: string, mode?: WindowMode): void {
     const state = this.open.has(windowId) ? this.options.host.getWindowState(windowId) : null;
@@ -471,13 +435,7 @@ export class DesktopWindowController {
     }
   }
 
-  /**
-   * The screens changed. A setup saved for the new arrangement is put back
-   * as it was; otherwise each window whose display is gone moves onto one
-   * that remains, at the same place in proportion and in the same mode: the
-   * same screen at its new resolution, else the main window's display.
-   * Windows still on a display stay. All of them end up on screen.
-   */
+  /** The screens changed. */
   handleDisplays(nextDisplays: readonly DesktopDisplay[]): void {
     const displays = usableDisplays(nextDisplays);
     const key = arrangementKey(displays);

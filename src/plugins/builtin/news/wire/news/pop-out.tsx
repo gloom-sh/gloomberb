@@ -17,11 +17,7 @@ export const NEWS_STORY_PANE_ID = "news-story";
 const NEWS_STORY_TEMPLATE_ID = "news-story-pane";
 const NO_STORY: NewsArticle[] = [];
 
-/**
- * Stories on their way from a list to the pane just opened for them. Once
- * open, the pane keeps its own copy in pane state, so this only has to cover
- * the hand-off and stays small.
- */
+/** Stories on their way from a list to the pane just opened for them. */
 const MAX_HANDED_OFF_STORIES = 20;
 const handedOffStories = new Map<string, NewsArticle>();
 

@@ -5,11 +5,8 @@ import { homeInsiderReportsNote, venueHomeCountry } from "../../../utils/sec";
 import { parseForm4IssuerCik } from "./insider-data";
 
 /**
- * A company's SEC filing list holds every Form 4 it is named on: its insiders'
- * trades in its shares, and the ones it filed itself as an owner of another
- * company's shares (Banco Santander buying Santander Consumer, Sanofi
- * converting Regeneron notes). Only the form's issuer tells them apart, so a
- * filing is the company's own until its document names another issuer.
+ * A company's SEC filing list holds every Form 4 it is named on: its insiders' trades in its shares,
+ * and the ones it filed itself as an owner of another company's shares (Banco Santander buying Santander Consumer, Sanofi converting Regeneron notes).
  */
 export function isOtherIssuerFiling(filing: SecFilingItem, content: string | null | undefined): boolean {
   if (!content) return false;
@@ -35,9 +32,8 @@ function newestFiled(filings: readonly FiledForm[], form: RegExp): number {
 }
 
 /**
- * The company reports as a foreign private issuer: its newest report is a
- * 20-F, 40-F or 6-K rather than a 10-K, 10-Q or 8-K. Such an issuer's insiders
- * file no Form 4, so its list holds only the forms it filed as an owner.
+ * The company reports as a foreign private issuer: its newest report is a 20-F, 40-F or 6-K rather
+ * than a 10-K, 10-Q or 8-K.
  */
 export function filesAsForeignPrivateIssuer(filings: readonly FiledForm[]): boolean {
   const foreign = newestFiled(filings, FOREIGN_PRIVATE_ISSUER_FORM);
@@ -45,10 +41,8 @@ export function filesAsForeignPrivateIssuer(filings: readonly FiledForm[]): bool
 }
 
 /**
- * What the pane, `fn INS` and `insider` say when a company has no Form 4 of
- * its own, and beside it, for a company from abroad, that its insiders'
- * reports at home are not covered either (`homeInsiderReportsNote`). Each
- * already names the company above it.
+ * What the pane, `fn INS` and `insider` say when a company has no Form 4 of its own, and beside it,
+ * for a company from abroad, that its insiders' reports at home are not covered either (`homeInsiderReportsNote`).
  */
 export function insiderEmptyNotice(foreignPrivateIssuer: boolean, home: string | null = null): string {
   const notice = foreignPrivateIssuer

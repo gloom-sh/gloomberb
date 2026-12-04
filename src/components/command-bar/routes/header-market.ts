@@ -22,11 +22,7 @@ export function isHeaderMarketRoute(payload: Record<string, unknown> | undefined
   return payload?.action === HEADER_MARKET_SEARCH.action;
 }
 
-/**
- * The benchmarks the picker offers, by name, the one the header shows marked
- * current; a query keeps the ones it matches, by name, symbol, venue or
- * region (`hong kong`, `HSI`).
- */
+/** The benchmarks the picker offers, by name, the one the header shows marked current. */
 function headerMarketBenchmarkItems(
   query: string,
   currentKey: string,

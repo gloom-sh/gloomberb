@@ -39,10 +39,8 @@ export function describeKeybindingsForCli(config: AppConfig) {
 }
 
 /**
- * Why the first of `chords` a built-in action other than `exceptId` already
- * uses is refused, as the shortcuts editor says it; null when none is. The
- * table is the terminal's and the desktop's at once, so an action either has
- * keeps its key.
+ * Why the first of `chords` a built-in action other than `exceptId` already uses is refused, as the
+ * shortcuts editor says it.
  */
 function takenByCoreAction(config: AppConfig, chords: readonly KeyChord[], exceptId?: string, command = false): string | null {
   const resolved = resolveKeybindings(config.keybindings);
@@ -57,12 +55,7 @@ export type KeybindingCliSetResult =
   | { ok: true; config: AppConfig; value: unknown }
   | { ok: false; message: string };
 
-/**
- * `config set keybindings.actions.<action> <chords>` and
- * `config set keybindings.commands.<chord> <query>`. Chords are separated by
- * whitespace, since no chord contains a space; `null` unbinds and `default`
- * clears an override.
- */
+/** `config set keybindings.actions.<action> <chords>` and `config set keybindings.commands.<chord> <query>`. */
 export function applyKeybindingCliSet(config: AppConfig, key: string, rawValue: string): KeybindingCliSetResult {
   const [, section, ...rest] = key.split(".");
   const target = rest.join(".");

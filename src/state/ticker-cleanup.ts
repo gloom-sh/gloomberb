@@ -2,10 +2,7 @@ import type { AppTickerRepositoryPort } from "../core/app-service-ports";
 import { hasPendingTickerWrites, settleTickerWrites, tickerWriteRevision } from "../data/ticker-writes";
 import type { TickerRecord } from "../types/ticker";
 
-/**
- * Persist cleanup before publishing it, retrying against edits acknowledged in between.
- * Return the cleaned map so callers can recheck it after their config save.
- */
+/** Persist cleanup before publishing it, retrying against edits acknowledged in between. */
 export async function persistTickerCleanup({
   tickerRepository,
   getTickers,

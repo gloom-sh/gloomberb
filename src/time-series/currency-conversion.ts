@@ -6,9 +6,8 @@ import { logFailure } from "../utils/log-failure";
 import type { ResolvedSeries, TimeSeriesPoint } from "./types";
 
 /**
- * A comparison in one currency (`fn CMP THYAO:BIST MSFT --currency USD`): each
- * leg's prices converted at the daily FX close of their day, so a leg's return
- * carries its currency's move against the one asked for.
+ * A comparison in one currency (`fn CMP THYAO:BIST MSFT --currency USD`): each leg's prices converted
+ * at the daily FX close of their day, so a leg's return carries its currency's move against the one asked for.
  */
 
 /** USD per unit of a currency at each completed daily close from `startDate` (YYYY-MM-DD) to today. */
@@ -42,11 +41,8 @@ export function scalePricePoint(point: TimeSeriesPoint, factor: number): TimeSer
 }
 
 /**
- * Prices in `from` units as prices in the target currency: each point's
- * prices times USD per `from` over USD per target at the last completed close
- * on or before its day (a USD side is 1), and over the sub-unit divisor of a
- * price in pence or cents. A point with no close in the week before it is
- * left out, not converted at another day's rate. Volume is left alone.
+ * Prices in `from` units as prices in the target currency: each point's prices times USD per `from`
+ * over USD per target at the last completed close on or before its day (a USD side is 1), and over the sub-unit divisor of a price in pence or cents.
  */
 function convertPricePoints(
   points: readonly TimeSeriesPoint[],

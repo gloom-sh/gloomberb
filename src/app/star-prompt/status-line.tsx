@@ -37,11 +37,7 @@ interface StarPromptCopy {
   columns: number;
 }
 
-/**
- * The longest lead the status bar has room for beside its other widgets, or
- * null when not even the short one fits; the line then waits for a wider
- * terminal rather than show cut off.
- */
+/** The longest lead the status bar has room for beside its other widgets, or null when not even the short one fits. */
 function starPromptCopy(widgetRoom: number, openKey: string, dismissKey: string): StarPromptCopy | null {
   const spare = widgetRoom - STATUS_WIDGET_COLUMNS;
   const keys = (openKey ? 1 + displayWidth(openKey) : 0)
@@ -64,10 +60,8 @@ interface StarPromptStatusLineProps {
 }
 
 /**
- * One line in the terminal's status bar, once, asking to star the repository:
- * the notification action key opens it in the browser, the dismiss key or the
- * × hides it, and it times out on its own. It never takes focus and sits in
- * the status bar's own row, so it covers nothing. See `./model.ts` for when.
+ * One line in the terminal's status bar, once, asking to star the repository: the notification action
+ * key opens it in the browser, the dismiss key or the × hides it, and it times out on its own.
  */
 export function StarPromptStatusLine(props: StarPromptStatusLineProps) {
   if (!isStarPromptAllowed()) return null;

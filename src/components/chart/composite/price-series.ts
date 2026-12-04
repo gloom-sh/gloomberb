@@ -28,9 +28,7 @@ export interface PricePointsToResolvedSeriesOptions {
   priceListingTickTable?: ResolvedSeries["priceListingTickTable"];
 }
 
-// A chart re-resolves its series on every quote tick to append one live
-// point; the history points behind it never change identity, so their
-// resolved form is kept per point and provider.
+// A chart re-resolves its series on every quote tick to append one live point.
 const resolvedPoints = new WeakMap<PricePoint, { providerId: string | undefined; resolved: TimeSeriesPoint | null }>();
 
 function normalizePricePoint(point: PricePoint, providerId?: string): TimeSeriesPoint | null {

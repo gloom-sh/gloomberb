@@ -1,15 +1,7 @@
 import type { CorporateActionsData, DemergerAction, DividendAction, EarningsAction, SplitAction } from "../types/financials";
 import { splitShareTerms } from "./split-terms";
 
-/**
- * A factor in a listing's split history that is no share split. One dated a
- * demerger's ex-date on record is that spin-off's price adjustment (CTVA's
- * 6665:1000 of 2026-10-01, the day its seed business left as VYLR); any other
- * that states no share count (GE's 1253:1000 of 2024-04-02, with no demerger
- * on record) is an adjustment factor, and says no more than that. The figures
- * before it are labelled as adjusted, never multiplied back: what was paid or
- * traded before the adjustment is not known from them.
- */
+/** A factor in a listing's split history that is no share split. */
 export interface PriceAdjustment {
   date: string;
   /** What the factor moves a price by: 6.665 for 6665:1000. */
@@ -22,13 +14,7 @@ export interface PriceAdjustment {
 
 type Factor = Pick<SplitAction, "date" | "fromFactor" | "toFactor" | "ratio">;
 
-/**
- * The split as a price adjustment: a factor no share count states. One that
- * lowers the price on a demerger's ex-date is that demerger's; any other is an
- * adjustment, no more. Null for a split in share terms, on a demerger's
- * ex-date too (a 2-for-1 beside CTVA's 6665:1000 stays a split), and for a
- * factor that moves nothing.
- */
+/** The split as a price adjustment: a factor no share count states. */
 export function priceAdjustment(split: Factor, demergers: readonly DemergerAction[] = []): PriceAdjustment | null {
   if (!/^\d{4}-\d{2}-\d{2}/.test(split.date) || splitShareTerms(split)) return null;
   const { fromFactor: from, toFactor: to } = split;

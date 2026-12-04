@@ -19,19 +19,12 @@ export interface RippleSources {
   graphsAhead?(symbols: readonly string[], options: GraphOptions): Promise<void>;
 }
 
-/**
- * The graph query behind the 2 hops tab. Supplier and customer links only, and
- * only evidence from filings, company announcements and calls (graph classes
- * structured and primary), the tiers the 1 hop tab's disclosures are read with.
- * The server filters before it ranks and caps each direction, so news and
- * partner routes cannot use up the 50 companies a direction returns.
- */
+/** The graph query behind the 2 hops tab. */
 const RIPPLE_GRAPH_OPTIONS: GraphOptions = { ...DEFAULT_GRAPH_OPTIONS, depth: 2, roles: ["customer", "supplier"], tiers: ["structured", "primary"] };
 
 /**
- * What opens SPLC's Path view on a 2 hops row: from the holding to the company
- * that reports, on RIPL's own query in the row's direction, so the route the
- * row shows is the one Path lists.
+ * What opens SPLC's Path view on a 2 hops row: from the holding to the company that reports, on RIPL's
+ * own query in the row's direction, so the route the row shows is the one Path lists.
  */
 export function rippleRouteSettings(row: Pick<SecondHopRow, "company" | "link">): Record<string, string> {
   return { tab: "path", to: row.company, depth: String(RIPPLE_GRAPH_OPTIONS.depth), direction: row.link === "supplier" ? "upstream" : "downstream",
@@ -59,11 +52,7 @@ export interface RippleSnapshot {
   to: string;
 }
 
-/**
- * The same caches SPLC and ERN fill, so opening either pane after this costs
- * nothing. `graph`: no graph source, graphs read through the cache, or graphs
- * from the cache alone (fetched only when missing) while 2 hops is not on screen.
- */
+/** The same caches SPLC and ERN fill, so opening either pane after this costs nothing. */
 export function cachedRippleSources(accessKey: string, force = false, graph: "off" | "load" | "cached" = "off"): RippleSources & { staleFlags: boolean[] } {
   const staleFlags: boolean[] = [];
   // A forced read takes what this refresh read ahead as fresh.
@@ -105,11 +94,7 @@ async function eachLimited(symbols: readonly string[], load: (symbol: string) =>
 const locked = () => ({ graphs: new Map<string, GraphPayload>(), failures: [] as Failure[], locked: true });
 const isPreview = (graphs: ReadonlyMap<string, GraphPayload>) => [...graphs.values()].some((graph) => graph.access === "preview");
 
-/**
- * One graph per holding. The first answer says whether the account sees two
- * hops; a one-hop preview skips the rest, which are otherwise read ahead in
- * batch requests.
- */
+/** One graph per holding. */
 async function loadGraphs(holdings: readonly string[], graph: NonNullable<RippleSources["graph"]>, ahead?: RippleSources["graphsAhead"]) {
   const graphs = new Map<string, GraphPayload>();
   const failures: Failure[] = [];

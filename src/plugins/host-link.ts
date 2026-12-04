@@ -6,34 +6,15 @@ import { installPluginHostResolver } from "./host-resolver";
 import { isPluginPackageName, pluginDirectoryNames } from "./plugin-names";
 
 /**
- * External plugins live in `<plugins folder>/<name>/`, outside any
- * `node_modules` chain that could reach the running Gloomberb install. Left
- * alone, `import { Box } from "gloomberb/ui"` does not resolve, and a plugin
- * that lists `react` as a real dependency gets its *own* copy — two React
- * instances in one process, which throws on the first hook.
- *
- * So the host links itself and its React into each plugin's `node_modules`.
- * Plugins declare both as peer dependencies and never install them. This keeps
- * one module instance per process and makes plugin imports resolve exactly the
- * way they do for first-party code.
- *
- * Links are rebuilt after every install and update, because `bun install`
- * prunes entries it does not know about, and repaired at load time so a plugin
- * copied in by hand still works.
- *
- * A compiled or packaged host has no package directory to link to. It serves
- * the same modules from inside the process instead (see host-resolver.ts),
- * and this reports that as `provider: "process"` rather than as an error.
+ * External plugins live in `<plugins folder>/<name>/`, outside any `node_modules` chain that could
+ * reach the running Gloomberb install.
  */
 
 // No react-dom: plugins are renderer-neutral (see SHARED_SPECIFIERS in
 // host-modules.ts), so one that imports it should fail to resolve.
 const LINKED_PACKAGES = ["gloomberb", "react"] as const;
 
-/**
- * The names the host is published under: `gloomberb`, which plugins import
- * as, and `@gloom-sh/terminal`.
- */
+/** The names the host is published under: `gloomberb`, which plugins import as, and `@gloom-sh/terminal`. */
 const HOST_PACKAGE_NAMES: ReadonlySet<string> = new Set(["gloomberb", "@gloom-sh/terminal"]);
 
 let cachedHostRoot: string | null | undefined;
@@ -65,11 +46,7 @@ export function findHostPackageRoot(startDir: string = import.meta.dir): string 
 
 let hostPublicModuleMap: Map<string, string> | null = null;
 
-/**
- * The host's public modules, `gloomberb/ui` to the file it names, read from
- * the export map in the host's package.json. Empty for a packaged host: it
- * has no package on disk and serves the same specifiers from the process.
- */
+/** The host's public modules, `gloomberb/ui` to the file it names, read from the export map in the host's package.json. */
 export function hostPublicModules(): ReadonlyMap<string, string> {
   if (hostPublicModuleMap) return hostPublicModuleMap;
   const modules = new Map<string, string>();
@@ -381,18 +358,11 @@ export interface HostLinkResult {
 }
 
 export interface HostLinkOptions {
-  /**
-   * Registers the in-process resolver when there is no package root. Tests
-   * stub this: the real one changes how `react` resolves for the whole
-   * process, which is the point in a packaged host and a hazard in a test run.
-   */
+  /** Registers the in-process resolver when there is no package root. */
   installResolver?: () => boolean;
 }
 
-/**
- * Points `<pluginDir>/node_modules/{gloomberb,react}` at the running install.
- * Safe to call repeatedly.
- */
+/** Points `<pluginDir>/node_modules/{gloomberb,react}` at the running install. */
 export function linkHostPackages(
   pluginDir: string,
   hostRoot = findHostPackageRoot(),

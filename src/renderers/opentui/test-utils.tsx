@@ -56,11 +56,7 @@ export async function emitKeypress(
   return lastEvent!;
 }
 
-/**
- * Dialogs open in testRender's host, outside the tree under test, as they open
- * outside the app in production. This registers the app's bridge the way App
- * does, so dialog content reaches only the providers the app would give it.
- */
+/** Dialogs open in testRender's host, outside the tree under test, as they open outside the app in production. */
 export function TestDialogProvider({ children }: { children: ReactNode }) {
   return (
     <>

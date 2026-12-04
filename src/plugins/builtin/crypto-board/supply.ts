@@ -3,10 +3,8 @@ import { MISSING_VALUE, formatCompact, formatCompactAmount } from "../../../util
 import { formatCryptoPercent, utcCloseAsOfText, type CryptoRowSupply } from "./model";
 
 /**
- * Who publishes the supply the service reads: DefiLlama's stablecoin charts,
- * each day that UTC day's close, dated as the DeFi total is. The payload names
- * the service that serves it, so the board names the publisher, as the DeFi
- * tab names its own.
+ * Who publishes the supply the service reads: DefiLlama's stablecoin charts, each day that UTC day's
+ * close, dated as the DeFi total is.
  */
 export const STABLECOIN_SUPPLY_PUBLISHER = "DefiLlama";
 
@@ -22,10 +20,7 @@ export const SUPPLY_RANGES: ReadonlyArray<{ value: SupplyRangeId; label: string;
   { value: "ALL", label: "All", days: null },
 ];
 
-/**
- * Each board code's supply, by upper-case symbol. Symbols repeat across
- * issuers; the payload lists the largest first, and that one keeps the code.
- */
+/** Each board code's supply, by upper-case symbol. */
 export function supplyByCode(payload: StablecoinSupplyPayload | null | undefined): ReadonlyMap<string, CryptoRowSupply> {
   if (!payload) return NO_CODES;
   const cached = codesByPayload.get(payload);
@@ -69,10 +64,8 @@ export interface StackedSupply {
 }
 
 /**
- * The chart's days in `range`, counted back from the newest day, and its
- * layers: the coins the payload charts (the six largest), then Other, the
- * total less those coins. A day before a coin existed counts it as nothing in
- * Other's sum; a day the total is missing has no Other.
+ * The chart's days in `range`, counted back from the newest day, and its layers: the coins the payload
+ * charts (the six largest), then Other, the total less those coins.
  */
 export function stackedSupply(payload: StablecoinSupplyPayload | null | undefined, range: SupplyRangeId): StackedSupply | null {
   const history = payload?.history;

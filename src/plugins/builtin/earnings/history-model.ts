@@ -48,9 +48,8 @@ export interface HistoryRow extends FilingEpsDetails {
   revenueEstimate: number | null;
   revenueActual: number | null;
   /**
-   * ISO currency of `revenueActual` when a US listing reports its revenue in
-   * another currency (yuan for a company reporting in China); null when it is
-   * in dollars, or in the row's own `currency`.
+   * ISO currency of `revenueActual` when a US listing reports its revenue in another currency (yuan for
+   * a company reporting in China).
    */
   revenueCurrency: string | null;
   /** The revenue is the press release's, until the statements have the quarter. */
@@ -65,12 +64,7 @@ export interface HistoryRow extends FilingEpsDetails {
   moveRatio: number | null;
 }
 
-/**
- * A row's period: the quarter as the company names it (Q3 FY27) or by its
- * end month (Sep '26); a listing abroad's half, year or year to date by its
- * fiscal year (H1 FY26, FY25, 9M FY26), or by its months and end month where
- * its year end is not known (6M Jun '26). `short` years fit a table column.
- */
+/** A row's period: the quarter as the company names it (Q3 FY27) or by its end month (Sep '26). */
 export function periodText(
   row: Pick<HistoryRow, "periodKind" | "periodMonths" | "periodFiscalYear" | "fiscalHalf" | "fiscalQuarter" | "fiscalPeriod">,
   short = true,

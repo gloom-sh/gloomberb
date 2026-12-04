@@ -5,10 +5,7 @@ import type { Quote } from "../types/financials";
 import { quoteFeedDelayMinutes } from "../market-data/market/freshness";
 import { PERPETUAL_TYPE } from "../tickers/perpetual-listing";
 
-/**
- * Minimum shape the plan helpers need. Both `AuthUser` (from `/auth/get-session`)
- * and `AccountProfile` (from `/account/profile`) satisfy it.
- */
+/** Minimum shape the plan helpers need. */
 /** The plans Gloom Cloud sells an account: Plus is Free in real time, Pro adds the research functions. */
 export type CloudTier = "free" | "plus" | "pro";
 
@@ -75,13 +72,7 @@ function trialDaysLeft(user: PlanAccessUser | null | undefined, now = Date.now()
   return Math.max(1, Math.ceil(remainingMs / MS_PER_DAY));
 }
 
-/**
- * The plan in force for the account right now. The server's answer decides,
- * but the trial clock is re-checked locally so a session captured before the
- * trial lapsed cannot keep claiming a plan. Plus is known by `tier` alone: to
- * a server from before Plus every paid account is Pro, and `effectivePlan`
- * still reads "pro" for Plus so that apps from before it show its prices live.
- */
+/** The plan in force for the account right now. */
 export function cloudTier(user: PlanAccessUser | null | undefined, now = Date.now()): CloudTier {
   if (user?.emailVerified !== true) return "free";
   // `plan` alone says Plus where a copy of the account kept no `tier`, as it alone says Pro below.
@@ -107,16 +98,7 @@ export function hasLiveAccess(user: PlanAccessUser | null | undefined, now = Dat
 export type QuoteDelayFacts = Pick<Quote, "dataSource" | "delisting" | "priceObservation" | "providerId" | "listingExchangeName" | "exchangeName">
   & Partial<Pick<Quote, "symbol" | "instrumentType">>;
 
-/**
- * The delay in minutes an account sees on a price, null when it sees none.
- * Whether it sees one: an account without real-time access (signed out, free,
- * a trial that ended) does, on a price that is not live. A live price (a
- * coin, a broker's own feed) has none, and neither does a price with no delay
- * to speak of (a delisted line's last trade, a fund's NAV, a polled perpetual quote). Plus, Pro and trial
- * accounts never see one. How long: the quote's own feed delay when it states
- * one (`quoteFeedDelayMinutes`: 20 for SGX), as the quote's footer says it,
- * else the free tier's quote delay.
- */
+/** The delay in minutes an account sees on a price, null when it sees none. */
 export function freeQuoteDelayMinutes(
   access: Pick<PlanAccess, "hasLiveAccess">,
   quote: QuoteDelayFacts | null | undefined,

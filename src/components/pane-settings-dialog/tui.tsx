@@ -15,11 +15,7 @@ export function useTuiDialogListRows(): number {
   return Math.max(3, useViewport().height - TUI_DIALOG_LIST_CHROME_ROWS);
 }
 
-/**
- * A list in a terminal settings dialog. Past the rows the terminal has room
- * for it scrolls to the cursor instead of running under the dialog's edge,
- * and the highlighted row's description sits under it.
- */
+/** A list in a terminal settings dialog. */
 export function TuiDialogList({ descriptionColor, ...props }: ListViewProps & {
   /** The highlighted row's description in a tone: what its action ran into. */
   descriptionColor?: (index: number) => string | undefined;

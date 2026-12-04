@@ -1,21 +1,4 @@
-/**
- * Answers given from a copy saved earlier because refreshing it failed:
- * offline, a hung or refused proxy, a service error.
- *
- * A CLI command answers once, so the line it ends with says "couldn't
- * refresh; saved copy from <time>" instead of reading as live or delayed, but
- * only when what it shows came from such a copy: a saved copy of something
- * else it loaded on the way (a fallback for a pane it does not print) says
- * nothing about the data on screen. The app says the same of a quote, in the
- * footer of a pane showing one (`savedCopyAt`), until a refresh replaces it.
- *
- * The copy served is marked with a symbol that JSON never writes, and the
- * command's output is searched for the marks. Quotes and CLI marks spread
- * into derived rows; panes can mark a cached resource without changing its
- * enumerable fields. A quote built from a newer answer must not
- * inherit a mark through a spread: `withSavedCopyMarkOf` gives it the mark of
- * what was served instead.
- */
+/** Answers given from a copy saved earlier because refreshing it failed: offline, a hung or refused proxy, a service error. */
 const SAVED_AT = Symbol("gloomberb.savedCopyAt");
 
 let collecting = 0;
@@ -31,10 +14,8 @@ function mark<T>(value: T, savedAt: number, enumerable = true): T {
 }
 
 /**
- * The value a command answers with when it came from a copy saved at
- * `savedAt` (ms) after its refresh failed: a marked copy while a command runs,
- * the value itself otherwise. An array's items are marked one by one, since
- * a report shows its rows rather than the array that held them.
+ * The value a command answers with when it came from a copy saved at `savedAt` (ms) after its refresh
+ * failed: a marked copy while a command runs, the value itself otherwise.
  */
 export function servedFromSavedCopy<T>(value: T, savedAt: number): T {
   if (collecting === 0 || !Number.isFinite(savedAt) || !value || typeof value !== "object") return value;
@@ -87,9 +68,8 @@ export function oldestSavedCopyAt(values: Iterable<unknown>): number | null {
 }
 
 /**
- * `value` carrying the saved-copy mark of `served` and no other: what is
- * built from an answer (resolved, merged onto an older quote) is a saved copy
- * exactly when that answer was.
+ * `value` carrying the saved-copy mark of `served` and no other: what is built from an answer
+ * (resolved, merged onto an older quote) is a saved copy exactly when that answer was.
  */
 export function withSavedCopyMarkOf<T extends object>(value: T, served: unknown): T {
   const savedAt = savedCopyAt(served);
@@ -105,9 +85,8 @@ const MAX_DEPTH = 6;
 const MAX_NODES = 50_000;
 
 /**
- * When the oldest saved copy among `shown` (what a command prints, or the
- * data its closing line is drawn from) was saved, or null when none of it
- * came from one. The oldest, since that is how old what is shown can be.
+ * When the oldest saved copy among `shown` (what a command prints, or the data its closing line is
+ * drawn from) was saved, or null when none of it came from one.
  */
 export function savedCopyShownAt(shown: unknown): number | null {
   if (collecting === 0 || !anyMarked) return null;
@@ -138,16 +117,8 @@ export async function collectSavedCopies<T>(run: () => Promise<T>): Promise<T> {
 }
 
 /**
- * Copies of a dataset read earlier, served again without asking its source:
- * a holder list or a filing list inside its cache time, or one a failed
- * refresh fell back to. Such data has no time of its own to be dated by, so
- * when it was read is its date: a report built from it was not retrieved when
- * the command ran but when the copy was saved, and a pane that shows it says
- * so. Rows are often rebuilt field by field from such a read (INS's trades
- * from a filing list), which no mark survives, so a command also keeps a
- * ledger of every copy it was served (`servedCopiesAt`), and its closing line
- * is dated by the oldest. Quotes and price history are not in it: they carry
- * their own observation times, which date them.
+ * Copies of a dataset read earlier, served again without asking its source: a holder list or a filing
+ * list inside its cache time, or one a failed refresh fell back to.
  */
 const RETRIEVED_AT = Symbol("gloomberb.retrievedAt");
 
@@ -158,10 +129,8 @@ const served: Array<{ at: number; refreshFailed: boolean }> = [];
 const stamped = new WeakMap<object, { at: number; value: object }>();
 
 /**
- * `value` stamped with the time the copy it comes from was read from its
- * source (`at`, ms), not stamped again when it already says. The stamp is a
- * symbol that is neither enumerable nor written by JSON, so the value's
- * fields are untouched.
+ * `value` stamped with the time the copy it comes from was read from its source (`at`, ms), not
+ * stamped again when it already says.
  */
 export function stampRetrievedAt<T>(value: T, at: number): T {
   if (!value || typeof value !== "object" || !Number.isFinite(at)) return value;
@@ -187,9 +156,8 @@ export function noteServedCopy(at: number, refreshFailed: boolean): void {
 }
 
 /**
- * The oldest dataset copy the running command was served (`retrievedAt`) and
- * the oldest of those a failed refresh fell back to (`savedAt`), ms; null
- * where there is none, and both null outside a command.
+ * The oldest dataset copy the running command was served (`retrievedAt`) and the oldest of those a
+ * failed refresh fell back to (`savedAt`), ms; null where there is none, and both null outside a command.
  */
 export function servedCopiesAt(): { retrievedAt: number | null; savedAt: number | null } {
   if (collecting === 0) return { retrievedAt: null, savedAt: null };

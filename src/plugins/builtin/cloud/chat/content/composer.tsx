@@ -22,11 +22,7 @@ const DESKTOP_CHAT_INPUT_TOP_MARGIN_PX = 6;
 /** A reply's or an edit's preview gives way to Cancel after it, cut in CSS. */
 const PREVIEW_CLIP_STYLE = { ...NATIVE_CLIP_STYLE, flex: "0 1 auto" } as const;
 
-/**
- * The line saying why the composer is closed, a blank row, then its button,
- * as a wall sets them. The desktop has no pane border under the button, so a
- * row below keeps it off the pane's edge.
- */
+/** The line saying why the composer is closed, a blank row, then its button, as a wall sets them. */
 function chatAuthPromptRows(nativePaneChrome: boolean | undefined): number {
   return nativePaneChrome ? 4 : 3;
 }
@@ -151,9 +147,7 @@ export function ChatComposerArea({
   attachPickerRef,
 }: ChatComposerAreaProps) {
   if (!canSend) {
-    // Signed out the pane shows the sign-in wall instead; what reaches here is
-    // a saved login to finish or an address to confirm. The line and its
-    // button sit as a wall's do, a row apart.
+    // Signed out the pane shows the sign-in wall instead; what reaches here is a saved login to finish or an address to confirm.
     return (
       // Inset like the transcript above it, so the prompt lines up with the messages.
       <Box width={contentWidth + 2} paddingX={1} height={chatAuthPromptRows(nativePaneChrome)} flexDirection="column">

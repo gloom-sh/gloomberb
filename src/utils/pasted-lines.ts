@@ -1,16 +1,12 @@
 /**
- * How a one-line field takes a paste of several lines: `true` joins them as
- * words, each line break or tab a space (`AAPL MSFT`); `"list"` keeps each
- * line and each tab-separated cell an entry, joined with ", " (`Apple Inc,
- * Meta Platforms`), so a pasted column or sheet row of names or terminal codes
- * (`VOD LN`, `BARC LN`) stays one entry a line.
+ * How a one-line field takes a paste of several lines: `true` joins them as words, each line break or
+ * tab a space (`AAPL MSFT`).
  */
 export type PastedLines = boolean | "list";
 
 /**
- * The characters a one-line field that reads a pasted list takes, past a
- * terminal field's stock thousand, which cut a column of 300 terminal codes
- * (about 5,000 characters) after its 67th line without a word.
+ * The characters a one-line field that reads a pasted list takes, past a terminal field's stock
+ * thousand, which cut a column of 300 terminal codes (about 5,000 characters) after its 67th line without a word.
  */
 export const PASTED_LIST_MAX_LENGTH = 20_000;
 
