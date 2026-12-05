@@ -8,7 +8,7 @@ const US_VENUES = new Set(["NASDAQ", "NYSE", "AMEX", "ARCA", "BATS", "CBOE", "NY
 const SYMBOL = /^[A-Z][A-Z0-9.]{0,9}$/;
 const PRESET_LABELS: Record<VcaPreset, string> = { etfs: "Index and sector ETFs", megacaps: "US mega caps" };
 
-export interface DroppedVcaSymbol { symbol: string; reason: string }
+interface DroppedVcaSymbol { symbol: string; reason: string }
 export interface VcaUniverse { label: string; instruments: InstrumentRef[]; dropped: DroppedVcaSymbol[]; error: string | null }
 
 /** Stored IV covers US-listed option underlyings; other listings are left out rather than queued. */

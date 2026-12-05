@@ -46,7 +46,7 @@ function quoteFeedWord(quote: Quote): string | null {
  * 08:09 UTC` before it: when a card's price, or an extended print, was observed.
  * CLI text puts the reader's clock beside it when they set a zone (localTimeSuffix).
  */
-export function asOfClock(time: number, now = Date.now()): string {
+function asOfClock(time: number, now = Date.now()): string {
   const iso = new Date(time).toISOString();
   if (iso.slice(0, 10) === new Date(now).toISOString().slice(0, 10)) return `${iso.slice(11, 16)} UTC${localTimeSuffix(time)}`;
   return `${now - time < WEEK_MS ? formatUtcWeekdayTime(time) : formatUtcDayTime({ time, dateOnly: false }, now)} UTC${localTimeSuffix(time)}`;

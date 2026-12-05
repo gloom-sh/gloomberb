@@ -19,6 +19,7 @@ import { createTestArticle } from "../test-support/news";
 import { marketDataCliCommands } from "./commands/market";
 import { ticker } from "./commands/ticker";
 import * as paneShot from "./desktop-pane-shot";
+import { paneStateMarkers } from "./desktop-pane-shot";
 import { resolveCliListing } from "./listing-arg";
 import { moneyMarketReport } from "../plugins/builtin/macro/money-markets/headless";
 import { runPaneFunction } from "./pane-functions";
@@ -310,7 +311,7 @@ test("a rendered table keeps the figures, notices and source beside it, and an e
     expect(explained.failure).toBeUndefined();
     const unexplained = await runFrankfurtDes(config);
     expect(unexplained.failure).toBeDefined();
-    expect(paneShot.paneStateMarkers("Range 1Y Add a series to start the chart").empty).toContain("Add a series to start the chart");
+    expect(paneStateMarkers("Range 1Y Add a series to start the chart").empty).toContain("Add a series to start the chart");
   } finally {
     render.mockRestore();
     prepare.mockRestore();
