@@ -896,7 +896,7 @@ async function resolveChartSpecPass(
     const dailyKey = `${instrumentKey(source)}|${resolution}|${periodStart}|${quoteDay}`;
     const listing = { symbol: source.instrument.symbol, exchange: venue };
     const target = publicListingTarget(source.instrument.symbol, source.instrument.exchange);
-    const context = requestContext(source);
+    const context = { ...requestContext(source), cacheMode: "refresh" as const };
     const fetch = async (request: HistoryResultRequest) =>
       (await fetchHistoryResult(sources.dataProvider!, target.symbol, target.exchange ?? "", request, context).catch(() => null))?.points ?? [];
     return cache.formingPeriodDaily.load(dailyKey, !quoteHasVolume,

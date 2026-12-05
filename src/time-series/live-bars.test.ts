@@ -1,4 +1,7 @@
-import { describe, expect, spyOn, test } from "bun:test";
+import { describe, expect, setSystemTime, spyOn, test } from "bun:test";
+import { AppPersistence } from "../data/app-persistence";
+import { AssetDataRouter } from "../sources/provider-router";
+import type { DataProvider } from "../types/data-provider";
 import type { PricePoint, Quote } from "../types/financials";
 import { isPublishedEquityHoliday, isTimestampStaleForExchangeSession } from "../market-data/market/freshness";
 import { createIdleEntry } from "../market-data/result-types";
@@ -817,12 +820,15 @@ describe("forming weekly and monthly bar volume coverage", () => {
     } };
   }
 
-  function weeklyVolumeResolver(history: PricePoint[], daily: () => PricePoint[], ranged?: () => PricePoint[]) {
-    const provider = createTestDataProvider({
+  function weeklyProvider(history: PricePoint[], daily: () => PricePoint[], ranged = daily) {
+    return createTestDataProvider({
       getTickerFinancials: async () => ({ annualStatements: [], quarterlyStatements: [], priceHistory: [] }),
-      getPriceHistoryForResolution: async (_symbol, _venue, _range, resolution) => resolution === "1d" ? (ranged ?? daily)() : history,
+      getPriceHistoryForResolution: async (_symbol, _venue, _range, resolution) => resolution === "1d" ? ranged() : history,
       getDetailedPriceHistory: async (_symbol, _venue, _start, _end, interval) => interval === "1d" ? daily() : history,
     });
+  }
+
+  function weeklyVolumeResolver(provider: DataProvider) {
     return async (quote: Quote, cache: ChartResolveCache, elapsed = 0) => {
       const chart = await resolveChartSpecData(chartSpec("1wk"), {
         dataProvider: provider, now: new Date(quote.lastUpdated + elapsed),
@@ -836,7 +842,7 @@ describe("forming weekly and monthly bar volume coverage", () => {
   test.each(["detail", "range"])("first-session resolver reconciles %s daily history even when the quote has volume", async (source) => {
     const coarse = [...weeklyHistory, { ...weekDaily[0]!, volume: 50_000 }];
     const daily = [{ ...weekDaily[0]!, volume: 180_000 }];
-    const resolveVolume = weeklyVolumeResolver(coarse, () => source === "detail" ? daily : [], () => daily);
+    const resolveVolume = weeklyVolumeResolver(weeklyProvider(coarse, () => source === "detail" ? daily : [], () => daily));
     const cache = new ChartResolveCache();
     const quote = { ...mondayQuote, volume: 150_000 };
     expect(await resolveVolume(quote, cache)).toBe(180_000);
@@ -846,10 +852,10 @@ describe("forming weekly and monthly bar volume coverage", () => {
   test("warm and cold resolvers reconcile the same revised Wednesday daily count", async () => {
     let dailyCalls = 0;
     let volume = 150_000;
-    const resolveVolume = weeklyVolumeResolver(weeklyHistory, () => {
+    const resolveVolume = weeklyVolumeResolver(weeklyProvider(weeklyHistory, () => {
       dailyCalls++;
       return [...weekDaily.slice(0, 2), { ...weekDaily[2]!, volume, partial: true }];
-    });
+    }));
     const cache = new ChartResolveCache();
     expect(await resolveVolume(wednesdayQuote, cache)).toBe(370_800);
     expect(await resolveVolume(wednesdayQuote, cache, 5_000)).toBe(370_800);
@@ -859,6 +865,65 @@ describe("forming weekly and monthly bar volume coverage", () => {
     expect(await Promise.all([resolveVolume(later, cache), resolveVolume(later, cache)])).toEqual([382_800, 382_800]);
     expect(dailyCalls).toBe(2);
     expect(await resolveVolume(later, new ChartResolveCache())).toBe(382_800);
+  });
+
+  const wednesdayMidday = Date.parse("2026-12-02T18:00:00Z");
+  const regularQuote = (): Quote => ({ ...wednesdayQuote, marketState: "REGULAR", lastUpdated: Date.now(), regularCloseSessionDate: undefined });
+
+  test.each(["detail", "range"])("paced chart refresh revalidates the router's cached %s daily count once for overlapping resolves", async (source) => {
+    const persistence = new AppPersistence(":memory:");
+    let volume = 150_000;
+    const calls = { detail: 0, range: 0 };
+    const rows = () => [...weekDaily.slice(0, 2), { ...weekDaily[2]!, volume, partial: true }];
+    const provider = weeklyProvider(weeklyHistory, () => {
+      calls.detail++;
+      return source === "detail" ? rows() : [weekDaily[0]!, { ...weekDaily[2]!, volume: undefined }];
+    }, () => { calls.range++; return rows(); });
+    const router = new AssetDataRouter(provider, [], persistence.resources);
+    const resolveVolume = weeklyVolumeResolver(router);
+    const cache = new ChartResolveCache();
+    const rangesPerLoad = source === "range" ? 1 : 0;
+    try {
+      setSystemTime(new Date(wednesdayMidday));
+      expect(await resolveVolume(regularQuote(), cache)).toBe(370_800);
+      volume = 180_000;
+      setSystemTime(new Date(wednesdayMidday + 60_000));
+      expect(await resolveVolume(regularQuote(), cache)).toBe(370_800);
+
+      setSystemTime(new Date(wednesdayMidday + 125_000));
+      const cached = source === "range" ? await router.getPriceHistoryForResolution("TLT", "TSXV", "1W", "1d")
+        : await router.getDetailedPriceHistory("TLT", "TSXV", new Date("2026-11-30"), new Date("2026-12-02T23:59:59.999Z"), "1d");
+      expect(cached.at(-1)?.volume).toBe(150_000);
+      expect(calls).toEqual({ detail: 1, range: rangesPerLoad });
+      const quote = regularQuote();
+      expect(await Promise.all([resolveVolume(quote, cache), resolveVolume(quote, cache)])).toEqual([382_800, 382_800]);
+      expect(calls).toEqual({ detail: 2, range: rangesPerLoad * 2 });
+      expect(await weeklyVolumeResolver(new AssetDataRouter(provider, []))(quote, new ChartResolveCache())).toBe(382_800);
+    } finally {
+      setSystemTime();
+      persistence.close();
+    }
+  });
+
+  test("router-backed daily gaps revalidate both history routes with backoff and stop after four attempts", async () => {
+    const persistence = new AppPersistence(":memory:");
+    const calls = { detail: 0, range: 0 };
+    const missingTuesday = [weekDaily[0]!, weekDaily[2]!];
+    const router = new AssetDataRouter(weeklyProvider(weeklyHistory,
+      () => { calls.detail++; return missingTuesday; }, () => { calls.range++; return missingTuesday; }), [], persistence.resources);
+    const resolveVolume = weeklyVolumeResolver(router);
+    const cache = new ChartResolveCache();
+    try {
+      for (const [seconds, attempts] of [[0, 1], [20, 1], [31, 2], [80, 2], [92, 3], [200, 3], [213, 4], [500, 4]] as const) {
+        setSystemTime(new Date(wednesdayMidday + seconds * 1000));
+        const quote = regularQuote();
+        expect(await Promise.all([resolveVolume(quote, cache), resolveVolume({ ...quote, volume: undefined }, cache)])).toEqual([null, null]);
+        expect(calls).toEqual({ detail: attempts, range: attempts });
+      }
+    } finally {
+      setSystemTime();
+      persistence.close();
+    }
   });
 
   test.each(paths)("%s: Saturday quotes cannot certify an unfinished month or change a completed week", (path) => {
