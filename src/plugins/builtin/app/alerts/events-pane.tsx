@@ -1,5 +1,7 @@
 import { CATALYST_POLL_STATUS } from "./catalysts";
 import { useTableSort } from "../../../../components/data-table/table-pane";
+import { getTableWidth } from "../../../../components/ui/table-layout";
+import { displayWidth } from "../../../../utils/format";
 import type { SortDirection } from "../../../../utils/sort-values";
 import { useCallback, useMemo, useState } from "react";
 import {
@@ -162,6 +164,11 @@ export function EventAlertsPane({ focused, width, height }: PaneProps) {
   );
   // An IV level is read by this app, so its last reading needs no session.
   const columns = columnsFor(width, (hasResearch && !!history.data) || rules.some((rule) => rule.kind === "iv_level"), waiting);
+  // The reader's clock after a release's UTC time only where every row it fits without it still fits with it: in a
+  // narrow pane what each alert follows comes first, as ECO keeps its figures before that column.
+  const followingRoom = width - 1 - getTableWidth(columns.filter((column) => column.id !== "target")) - 1;
+  const clockZone = readerZone && rules.every((rule) => displayWidth(ruleTarget(rule, null)) > followingRoom
+    || displayWidth(ruleTarget(rule, readerZone)) <= followingRoom) ? readerZone : null;
   const add = useCallback(
     () => openPluginCommandWorkflow("set-event-alert"),
     [openPluginCommandWorkflow],
@@ -288,7 +295,7 @@ export function EventAlertsPane({ focused, width, height }: PaneProps) {
                     ? ruleStateText(states.get(rule.id))
                     : ""
                 : column.id === "target"
-                ? ruleTarget(rule, readerZone)
+                ? ruleTarget(rule, clockZone)
                 : column.id === "status"
                   ? unread ? "No data" : state
                   : new Date(rule.createdAt).toISOString().slice(0, 10),
