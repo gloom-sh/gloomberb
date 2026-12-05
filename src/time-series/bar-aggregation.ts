@@ -1,6 +1,5 @@
 import type { PricePoint, Quote } from "../types/financials";
 import { isAlwaysOpenExchange, isVenueTradingDay } from "../market-data/market/freshness";
-import { quoteTradingDay } from "../market-data/quotes/day-range";
 import { futuresSessionOpenMinute, latestSessionStart, listingTimeZone } from "../market-data/market/trading-sessions";
 import { isRoundTheClockCoin } from "../utils/crypto-pair";
 import { hasLikelyQuoteUnitMismatch } from "../utils/currency-units";
@@ -14,7 +13,7 @@ import {
   calendarBarStart,
   hasQuoteSessionVolume,
   isChartCalendarTradingDay,
-  liveQuoteObservation,
+  formingPeriodObservation,
   quoteSessionRange,
   withoutBarVolume,
   type CalendarPeriodVolumeCoverage,
@@ -281,71 +280,48 @@ function greatestCommonDivisor(left: number, right: number): number {
   return right === 0 ? left : greatestCommonDivisor(right, left % right);
 }
 
-const MAX_FORMING_PERIOD_DAYS = 35;
-
-function hasValidBarVolume(bar: Pick<PricePoint, "volume">): boolean {
-  return isFiniteNumber(bar.volume) && bar.volume >= 0;
+function sessionVolume(bar: PricePoint | undefined): number | undefined {
+  return isFiniteNumber(bar?.volume) && bar.volume >= 0 ? bar.volume : undefined;
 }
 
-/** Prior sessions strictly before `quoteDay` must be settled (not `partial: true`) with non-negative volume. */
-function isSettledSessionBar(bar: Pick<PricePoint, "partial" | "volume">): boolean {
-  return bar.partial !== true && hasValidBarVolume(bar);
+function reconcileSession(earlier: PricePoint, later: PricePoint): PricePoint {
+  const firstVolume = sessionVolume(earlier);
+  const lastVolume = sessionVolume(later);
+  return {
+    ...earlier,
+    open: earlier.open ?? later.open,
+    high: Math.max(earlier.high ?? earlier.close, later.high ?? later.close, earlier.close, later.close),
+    low: Math.min(earlier.low ?? earlier.close, later.low ?? later.close, earlier.close, later.close),
+    close: later.close,
+    volume: firstVolume === undefined ? lastVolume : Math.max(firstVolume, lastVolume ?? 0),
+  };
 }
 
-/** Expected venue trading days in `[periodStart, quoteDay)` (strictly before `quoteDay`). */
-function expectedPeriodDaysBefore(
-  periodStart: string,
-  quoteDay: string,
-  listing: BarAggregationListing,
-): string[] {
-  const startMs = Date.parse(`${periodStart}T00:00:00Z`);
-  const endMs = Date.parse(`${quoteDay}T00:00:00Z`);
-  if (!Number.isFinite(startMs) || !Number.isFinite(endMs) || startMs >= endMs) return [];
-  const days: string[] = [];
-  for (let offset = 0; offset < MAX_FORMING_PERIOD_DAYS; offset += 1) {
-    const time = startMs + offset * DAY_MS;
-    if (time >= endMs) break;
+function periodSessions(daily: readonly PricePoint[], start: string, today: string, listing: BarAggregationListing) {
+  const sessions = new Map<string, PricePoint | undefined>();
+  for (let time = Date.parse(start); time <= Date.parse(today); time += DAY_MS) {
     const day = new Date(time).toISOString().slice(0, 10);
-    if (isChartCalendarTradingDay(listing.exchange, day, listing.symbol)) days.push(day);
+    if (isChartCalendarTradingDay(listing.exchange, day, listing.symbol)) sessions.set(day, undefined);
   }
-  return days;
+  const chronological = daily.map(bar => ({ bar, time: getPricePointTimestamp(bar) }))
+    .filter(({ time }) => Number.isFinite(time)).sort((left, right) => left.time - right.time);
+  for (const { bar, time } of chronological) {
+    const day = calendarBarStart(time, "1d", listing.exchange);
+    if (!sessions.has(day) || !isFiniteNumber(bar.close) || bar.close <= 0
+      || (day !== today && (bar.partial || bar.unsettled || sessionVolume(bar) === undefined))) continue;
+    const existing = sessions.get(day);
+    sessions.set(day, existing ? reconcileSession(existing, bar) : { ...bar, date: new Date(day) });
+  }
+  return sessions;
 }
 
-/**
- * Whether `daily` contains settled non-negative volume for every expected prior
- * trading session in `[periodStart, quoteDay)` (and valid volume for `quoteDay`
- * when `quoteHasVolume` is false). A skipped weekday only passes when a known
- * exchange closure confirms the venue was shut; daily rows dated on weekends or
- * known closures are ignored.
- */
 export function hasFormingPeriodDailyCoverage(
-  daily: readonly PricePoint[],
-  periodStart: string,
-  quoteDay: string,
-  listing: BarAggregationListing,
+  daily: readonly PricePoint[], periodStart: string, quoteDay: string, listing: BarAggregationListing,
   options?: { quoteHasVolume?: boolean },
 ): boolean {
-  if (!isChartCalendarTradingDay(listing.exchange, quoteDay, listing.symbol)) return false;
-  const venue = listing.exchange;
-  const expected = expectedPeriodDaysBefore(periodStart, quoteDay, listing);
-  const expectedSet = new Set(expected);
-  const requireQuoteDay = options?.quoteHasVolume === false;
-  if (expected.length === 0 && !requireQuoteDay) return true;
-  const priorSettled = new Set<string>();
-  let quoteDayCovered = false;
-  for (const bar of daily) {
-    const time = getPricePointTimestamp(bar);
-    if (!Number.isFinite(time) || !isFiniteNumber(bar.close) || bar.close <= 0) continue;
-    const day = calendarBarStart(time, "1d", venue);
-    if (day === quoteDay) {
-      if (hasValidBarVolume(bar)) quoteDayCovered = true;
-      continue;
-    }
-    if (expectedSet.has(day) && isSettledSessionBar(bar)) {
-      priorSettled.add(day);
-    }
-  }
-  return expected.every((day) => priorSettled.has(day)) && (!requireQuoteDay || quoteDayCovered);
+  const sessions = periodSessions(daily, periodStart, quoteDay, listing);
+  return sessions.has(quoteDay) && [...sessions].every(([day, bar]) =>
+    (day === quoteDay && options?.quoteHasVolume !== false) || sessionVolume(bar) !== undefined);
 }
 
 export interface FormingCalendarPeriodResult {
@@ -368,152 +344,34 @@ export function withFormingCalendarPeriodBar(
   resolution: "1wk" | "1mo",
   options: { symbol?: string; exchange?: string; now: number; assetCategory?: string },
 ): FormingCalendarPeriodResult {
-  const observation = liveQuoteObservation(quote, options.now, options.assetCategory, "regular");
-  if (!observation || !quote) return { points: history as PricePoint[] };
+  const unchanged = { points: history as PricePoint[] };
+  if (!quote) return unchanged;
   const venue = options.exchange || quote.listingExchangeName || quote.exchangeName;
-  const observationDay = calendarBarStart(observation.time, "1d", venue, false);
-  const declaredDay = quoteTradingDay(quote);
-  if (declaredDay && declaredDay !== observationDay) return { points: history as PricePoint[] };
-  const quoteDay = declaredDay ?? observationDay;
-  const periodStart = calendarBarStart(Date.parse(`${quoteDay}T00:00:00Z`), resolution, venue);
-
-  const listing: BarAggregationListing = { symbol: options.symbol, exchange: venue, resolution: "1d" };
-  if (!isChartCalendarTradingDay(venue, quoteDay, options.symbol)) return { points: history as PricePoint[] };
-  const expectedBefore = expectedPeriodDaysBefore(periodStart, quoteDay, listing);
-  const expectedSet = new Set(expectedBefore);
-
-  // Exclude daily rows dated on weekends or known exchange closures so they never enter bySession.
-  const inPeriod: Array<{ bar: PricePoint; time: number; sessionDay: string }> = [];
-  for (const bar of daily) {
-    const time = getPricePointTimestamp(bar);
-    if (!Number.isFinite(time) || !isFiniteNumber(bar.close) || bar.close <= 0) continue;
-    if (calendarBarStart(time, resolution, venue) !== periodStart) continue;
-    const sessionDay = calendarBarStart(time, "1d", venue);
-    if (sessionDay === quoteDay || expectedSet.has(sessionDay)) {
-      inPeriod.push({ bar, time, sessionDay });
-    }
+  const latest = history.at(-1);
+  const observation = formingPeriodObservation(latest, quote, resolution, venue, options.now, options.assetCategory);
+  if (!observation || observation.nominal) return unchanged;
+  const { periodStart, day: quoteDay, price } = observation;
+  const listing: BarAggregationListing = { symbol: options.symbol ?? quote.symbol, exchange: venue, resolution: "1d" };
+  const sessions = periodSessions(daily, periodStart, quoteDay, listing);
+  for (const [day, bar] of sessions) {
+    if ((!bar && day !== quoteDay) || (bar && hasLikelyQuoteUnitMismatch(
+      { currency: quote.currency, price: bar.close }, { currency: quote.currency, price },
+    ))) return unchanged;
   }
-  inPeriod.sort((left, right) => left.time - right.time);
-  if (inPeriod.length === 0 && expectedBefore.length > 0) return { points: history as PricePoint[] };
-
-  // Guard unit scale against both the daily closes and the coarse history before synthesizing.
-  const referenceClose = inPeriod.at(-1)?.bar.close;
-  const historyClose = history.at(-1)?.close;
-  if (referenceClose === undefined && !isFiniteNumber(historyClose)) return { points: history as PricePoint[] };
-  if (
-    (referenceClose !== undefined && hasLikelyQuoteUnitMismatch(
-      { currency: quote.currency, price: referenceClose },
-      { currency: quote.currency, price: observation.price },
-    ))
-    || (isFiniteNumber(historyClose) && (
-      hasLikelyQuoteUnitMismatch(
-        { currency: quote.currency, price: historyClose },
-        { currency: quote.currency, price: observation.price },
-      )
-      || (referenceClose !== undefined && hasLikelyQuoteUnitMismatch(
-        { currency: quote.currency, price: historyClose },
-        { currency: quote.currency, price: referenceClose },
-      ))
-    ))
-  ) {
-    return { points: history as PricePoint[] };
-  }
-
-  // Deduplicate and merge daily bars by trading session day so multiple timestamps
-  // for one session never double-count that session's cumulative volume. Prior
-  // sessions strictly before `quoteDay` accept settled rows only.
-  const bySession = new Map<string, PricePoint>();
-  const priorSettled = new Set<string>();
-  for (const { bar, sessionDay } of inPeriod) {
-    if (sessionDay < quoteDay) {
-      if (!isSettledSessionBar(bar)) continue;
-      priorSettled.add(sessionDay);
-    }
-    const existing = bySession.get(sessionDay);
-    if (!existing) {
-      bySession.set(sessionDay, {
-        ...bar,
-        date: new Date(`${sessionDay}T00:00:00Z`),
-      });
-      continue;
-    }
-    const open = isFiniteNumber(existing.open) ? existing.open : bar.open;
-    const high = Math.max(
-      isFiniteNumber(existing.high) ? existing.high : existing.close,
-      isFiniteNumber(bar.high) ? bar.high : bar.close,
-      bar.close,
-    );
-    const low = Math.min(
-      isFiniteNumber(existing.low) ? existing.low : existing.close,
-      isFiniteNumber(bar.low) ? bar.low : bar.close,
-      bar.close,
-    );
-    const existingVol = hasValidBarVolume(existing) ? existing.volume! : undefined;
-    const barVol = hasValidBarVolume(bar) ? bar.volume! : undefined;
-    const volume = existingVol !== undefined || barVol !== undefined
-      ? Math.max(existingVol ?? 0, barVol ?? 0)
-      : undefined;
-    bySession.set(sessionDay, {
-      ...existing,
-      date: new Date(`${sessionDay}T00:00:00Z`),
-      ...(isFiniteNumber(open) ? { open } : {}),
-      high,
-      low,
-      close: bar.close,
-      ...(volume !== undefined ? { volume } : {}),
-    });
-  }
-
   const quoteRange = quoteSessionRange(quote, observation, "1d", venue);
-  const quoteVolume = hasQuoteSessionVolume(quote) ? quote.volume! : undefined;
-  const quoteExisting = bySession.get(quoteDay);
-  const existingQuoteDayVol = quoteExisting && hasValidBarVolume(quoteExisting) ? quoteExisting.volume! : undefined;
-  const quoteDayVolume = quoteVolume !== undefined
-    ? Math.max(existingQuoteDayVol ?? 0, quoteVolume)
-    : existingQuoteDayVol;
-  if (quoteExisting) {
-    const high = Math.max(
-      isFiniteNumber(quoteExisting.high) ? quoteExisting.high : quoteExisting.close,
-      quoteRange?.high ?? observation.price,
-      observation.price,
-    );
-    const low = Math.min(
-      isFiniteNumber(quoteExisting.low) ? quoteExisting.low : quoteExisting.close,
-      quoteRange?.low ?? observation.price,
-      observation.price,
-    );
-    bySession.set(quoteDay, {
-      ...quoteExisting,
-      date: new Date(`${quoteDay}T00:00:00Z`),
-      high,
-      low,
-      close: observation.price,
-      ...(quoteDayVolume !== undefined ? { volume: quoteDayVolume } : {}),
-    });
-  } else {
-    bySession.set(quoteDay, {
-      date: new Date(`${quoteDay}T00:00:00Z`),
-      open: quoteRange?.open ?? observation.price,
-      high: quoteRange?.high ?? observation.price,
-      low: quoteRange?.low ?? observation.price,
-      close: observation.price,
-      ...(quoteDayVolume !== undefined ? { volume: quoteDayVolume } : {}),
-    });
-  }
-
-  if (
-    !expectedBefore.every((day) => priorSettled.has(day))
-    || quoteDayVolume === undefined
-    || ![...bySession.values()].every(hasValidBarVolume)
-  ) {
-    return { points: history as PricePoint[] };
-  }
-
-  const reconciled = [...bySession.entries()]
-    .sort(([left], [right]) => left.localeCompare(right))
-    .map(([, bar]) => bar);
-  const [aggregated] = aggregatePriceBars(reconciled, resolution, listing);
-  if (!aggregated || !hasValidBarVolume(aggregated)) return { points: history as PricePoint[] };
+  const quoteBar = { date: new Date(quoteDay), ...quoteRange, close: price,
+    volume: hasQuoteSessionVolume(quote) ? quote.volume : undefined };
+  const dailyToday = sessions.get(quoteDay);
+  const today = dailyToday ? reconcileSession(dailyToday, quoteBar) : quoteBar;
+  const latestPeriod = latest && calendarBarStart(getPricePointTimestamp(latest), resolution, venue);
+  const coarseVolume = sessions.size === 1 && latestPeriod === periodStart ? sessionVolume(latest) : undefined;
+  if (coarseVolume !== undefined) today.volume = Math.max(coarseVolume, today.volume ?? 0);
+  const quoteDayVolume = today.volume;
+  if (quoteDayVolume === undefined) return unchanged;
+  sessions.set(quoteDay, today);
+  const bars = [...sessions.values()].filter((bar): bar is PricePoint => !!bar);
+  const [aggregated] = aggregatePriceBars(bars, resolution, listing);
+  if (!aggregated || sessionVolume(aggregated) === undefined) return unchanged;
 
   const formed: PricePoint = {
     ...aggregated,
@@ -525,8 +383,6 @@ export function withFormingCalendarPeriodBar(
     coveredThrough: quoteDay,
     includedSessionVolume: quoteDayVolume,
   };
-  const latest = history.at(-1);
-  const latestPeriod = latest ? calendarBarStart(getPricePointTimestamp(latest), resolution, venue) : null;
   if (!latestPeriod || latestPeriod < periodStart) {
     return { points: [...history, formed], volumeCoverage };
   }

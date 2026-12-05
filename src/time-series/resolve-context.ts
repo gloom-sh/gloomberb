@@ -1,9 +1,10 @@
 import type { HistoryRetention } from "../sources/history-retention";
 import type { PriceHistoryResult } from "../types/price-history";
+import { FormingPeriodCache } from "./forming-period-cache";
 import { LiveBarAccumulator } from "./live-bars";
 import type { ChartBarSize, ChartResolutionSupport, ManualChartResolution } from "./resolution";
 import type { DataProvider, MarketDataRequestContext } from "../types/data-provider";
-import type { CorporateActionsData, EarningsAction, PricePoint, Quote, QuoteMetadata, TickerFinancials } from "../types/financials";
+import type { CorporateActionsData, EarningsAction, Quote, QuoteMetadata, TickerFinancials } from "../types/financials";
 import type { EarningsHistoryPayload } from "../api-client/earnings";
 import type { FredSeriesLoadResult, FredSeriesRequest } from "../sources/gloomberb-cloud/fred-series";
 import type { LoadFxCloses } from "./currency-conversion";
@@ -83,18 +84,6 @@ export interface LiveTailRequest {
   historySession?: "extended";
 }
 
-export interface FormingPeriodDailyEntry {
-  promise: Promise<PricePoint[]>;
-  settled: boolean;
-  /** True when this load queried both detail and ranged daily endpoints. */
-  triedRanged: boolean;
-}
-
-export interface FormingPeriodDailyRetryState {
-  attempts: number;
-  retryAfter: number;
-}
-
 /** Raw source data retained while live quotes recompute the chart tail. */
 export class ChartResolveCache {
   readonly financialsByInstrument = new Map<string, Promise<TickerFinancials | null>>();
@@ -116,9 +105,7 @@ export class ChartResolveCache {
   /** Forming bars per accumulated history, kept across live re-resolves. */
   readonly liveBars = new Map<string, LiveBarAccumulator>();
   /** Daily bars for the current forming week/month, cached per day across live resolves. */
-  readonly formingPeriodDailyByKey = new Map<string, FormingPeriodDailyEntry>();
-  /** Backoff and attempt ceiling for incomplete forming-period daily loads under a per-day key. */
-  readonly formingPeriodDailyRetryByKey = new Map<string, FormingPeriodDailyRetryState>();
+  readonly formingPeriodDaily = new FormingPeriodCache();
   /** The loaded history each accumulated history last merged, so an unchanged load is not merged again. */
   readonly accumulatedFrom = new Map<string, LoadedPriceHistory>();
   /** Histories plotted by the latest resolve that follow the present. */

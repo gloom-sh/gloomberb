@@ -284,18 +284,18 @@ describe("appendLiveQuotePoint", () => {
 
     const endOfJanuary = appendLiveQuotePoint(
       history,
-      quoteFixture({ lastUpdated: Date.parse("2026-01-31T20:30:00Z") }),
+      quoteFixture({ lastUpdated: Date.parse("2026-01-30T20:30:00Z") }),
       {
-        now: Date.parse("2026-01-31T20:31:00Z"),
+        now: Date.parse("2026-01-30T20:31:00Z"),
         mode: "ohlc",
         resolution: "1mo",
       },
     );
     const startOfFebruary = appendLiveQuotePoint(
       history,
-      quoteFixture({ lastUpdated: Date.parse("2026-02-01T20:30:00Z") }),
+      quoteFixture({ lastUpdated: Date.parse("2026-02-02T20:30:00Z") }),
       {
-        now: Date.parse("2026-02-01T20:31:00Z"),
+        now: Date.parse("2026-02-02T20:31:00Z"),
         mode: "ohlc",
         resolution: "1mo",
       },

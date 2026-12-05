@@ -32,18 +32,13 @@ import {
   withFormingCalendarPeriodBar,
 } from "./bar-aggregation";
 import {
-  calendarBarStart,
+  formingPeriodObservation,
   hasQuoteSessionVolume,
-  isChartCalendarTradingDay,
-  liveQuoteObservation,
   startsCalendarPeriod,
   type CalendarPeriodVolumeCoverage,
 } from "./chart-data";
-import { quoteTradingDay } from "../market-data/quotes/day-range";
-import { fetchHistoryResult } from "../sources/history-result";
+import { fetchHistoryResult, type HistoryResultRequest } from "../sources/history-result";
 import { publicListingTarget } from "../sources/listing-target";
-import { hasLikelyQuoteUnitMismatch } from "../utils/currency-units";
-import { getPricePointTimestamp } from "../utils/price-history";
 import { TIME_RANGES, type TimeRange } from "./range";
 import type { DataProvider } from "../types/data-provider";
 import type { CorporateActionsData, EarningsAction, PricePoint, Quote, TickerFinancials } from "../types/financials";
@@ -112,7 +107,6 @@ import type {
 import {
   type ChartResolveSources,
   type ChartResolveOptions,
-  type FormingPeriodDailyEntry,
   type LiveTailRequest,
   ChartResolveCache,
   type LoadedPriceHistory,
@@ -213,11 +207,6 @@ function tradesUsExtendedHours(exchange: string | undefined, contract: BrokerCon
 
 /** Fewer bars than this make a line or two, not a chart. */
 const SHORT_HISTORY_MAX_BARS = 20;
-/** Backoff and ceiling for retrying incomplete forming-period daily loads on the same day. */
-const FORMING_DAILY_RETRY_BASE_MS = 30_000;
-const FORMING_DAILY_RETRY_MAX_MS = 10 * 60_000;
-const FORMING_DAILY_MAX_ATTEMPTS = 4;
-
 /**
  * Auto on a preset range of market series alone, at no authored period and untouched by pan or zoom:
  * the chart that can fall back to the range a young listing has traded.
@@ -897,9 +886,6 @@ async function resolveChartSpecPass(
     .flatMap((study) => study.inputSeriesIds));
   const historicalPriceSeries = new Map<string, ResolvedSeries>();
   const nativeComparisonSeries = new Map<string, ResolvedSeries>();
-  // Coalesce forming-period daily loads across series within one pass, while bounding
-  // retries for incomplete results under the per-day cache key.
-  const passFormingPeriodDaily = new Map<string, Promise<PricePoint[]>>();
   const loadFormingPeriodDaily = (
     source: Extract<ChartSeriesSpec["source"], { kind: "security" }>,
     resolution: "1wk" | "1mo",
@@ -907,121 +893,18 @@ async function resolveChartSpecPass(
     quoteDay: string,
     venue: string | undefined,
     quoteHasVolume: boolean,
-    nowMs: number,
   ): Promise<PricePoint[]> => {
     const dailyKey = `${instrumentKey(source)}|${resolution}|${periodStart}|${quoteDay}`;
-    const passKey = `${dailyKey}|${quoteHasVolume ? 1 : 0}`;
-    const inPass = passFormingPeriodDaily.get(passKey);
-    if (inPass) return inPass;
     const listing = { symbol: source.instrument.symbol, exchange: venue };
-    const coversPrior = (points: readonly PricePoint[]) =>
-      hasFormingPeriodDailyCoverage(points, periodStart, quoteDay, listing, { quoteHasVolume: true });
-    const coversFull = (points: readonly PricePoint[]) =>
-      hasFormingPeriodDailyCoverage(points, periodStart, quoteDay, listing, { quoteHasVolume: false });
-    const covers = quoteHasVolume ? coversPrior : coversFull;
-    // Key retry state by what a fetch actually covered so a caller whose live quote supplies
-    // quoteDay volume never erases backoff or attempt counts for callers that need the daily row.
-    const priorRetryKey = `${dailyKey}|prior`;
-    const fullRetryKey = `${dailyKey}|full`;
-    const retryKey = quoteHasVolume ? priorRetryKey : fullRetryKey;
-    const recordMiss = (key: string) => {
-      const currentRetry = cache.formingPeriodDailyRetryByKey.get(key);
-      const attempts = (currentRetry?.attempts ?? 0) + 1;
-      const delayMs = Math.min(FORMING_DAILY_RETRY_MAX_MS, FORMING_DAILY_RETRY_BASE_MS * (2 ** (attempts - 1)));
-      cache.formingPeriodDailyRetryByKey.set(key, {
-        attempts,
-        retryAfter: Math.max(currentRetry?.retryAfter ?? 0, nowMs + delayMs),
-      });
-    };
-    const clearCoveredRetries = (points: readonly PricePoint[]) => {
-      if (coversPrior(points)) cache.formingPeriodDailyRetryByKey.delete(priorRetryKey);
-      if (coversFull(points)) cache.formingPeriodDailyRetryByKey.delete(fullRetryKey);
-    };
-    const isRetryBlocked = (): boolean => {
-      const retry = cache.formingPeriodDailyRetryByKey.get(retryKey);
-      return !!retry && (retry.attempts >= FORMING_DAILY_MAX_ATTEMPTS || nowMs < retry.retryAfter);
-    };
-    const pending = (async (): Promise<PricePoint[]> => {
-      let joinedFreshFetch = false;
-      while (true) {
-        const cached = cache.formingPeriodDailyByKey.get(dailyKey);
-        if (cached) {
-          const wasPending = !cached.settled;
-          const cachedPoints = await cached.promise;
-          clearCoveredRetries(cachedPoints);
-          if (covers(cachedPoints)) {
-            return cachedPoints;
-          }
-          const latest = cache.formingPeriodDailyByKey.get(dailyKey);
-          if (latest && latest !== cached) {
-            // Another waiter already replaced the stale cache entry with a fresh fetch; join it.
-            joinedFreshFetch = true;
-            continue;
-          }
-          const satisfiedByInFlight = (wasPending || joinedFreshFetch) && (quoteHasVolume || cached.triedRanged);
-          if (satisfiedByInFlight || isRetryBlocked()) {
-            return cachedPoints;
-          }
-          if (latest === cached) {
-            cache.formingPeriodDailyByKey.delete(dailyKey);
-          }
-        } else if (isRetryBlocked()) {
-          return [];
-        }
-
-        const target = publicListingTarget(source.instrument.symbol, source.instrument.exchange);
-        const context = requestContext(source);
-        const entry: FormingPeriodDailyEntry = {
-          settled: false,
-          triedRanged: false,
-          promise: Promise.resolve([]),
-        };
-        entry.promise = (async (): Promise<PricePoint[]> => {
-          try {
-            const detail = await fetchHistoryResult(
-              sources.dataProvider!,
-              target.symbol,
-              target.exchange ?? "",
-              {
-                kind: "detail",
-                start: new Date(`${periodStart}T00:00:00Z`),
-                end: new Date(`${quoteDay}T23:59:59.999Z`),
-                interval: "1d",
-              },
-              context,
-            ).catch(() => null);
-            const detailPoints = detail?.points ?? [];
-            let dailyPoints = detailPoints;
-            if (!covers(detailPoints)) {
-              entry.triedRanged = true;
-              const ranged = await fetchHistoryResult(
-                sources.dataProvider!,
-                target.symbol,
-                target.exchange ?? "",
-                { kind: "resolution", range: resolution === "1wk" ? "1W" : "1M", resolution: "1d" },
-                context,
-              ).catch(() => null);
-              dailyPoints = [...(ranged?.points ?? []), ...detailPoints];
-            }
-            const hasPrior = coversPrior(dailyPoints);
-            const hasFull = coversFull(dailyPoints);
-            if (hasPrior) cache.formingPeriodDailyRetryByKey.delete(priorRetryKey);
-            if (hasFull) cache.formingPeriodDailyRetryByKey.delete(fullRetryKey);
-            if (cache.formingPeriodDailyByKey.get(dailyKey) === entry) {
-              if (!hasPrior) recordMiss(priorRetryKey);
-              if (entry.triedRanged && !hasFull) recordMiss(fullRetryKey);
-            }
-            return dailyPoints;
-          } finally {
-            entry.settled = true;
-          }
-        })();
-        cache.formingPeriodDailyByKey.set(dailyKey, entry);
-        return await entry.promise;
-      }
-    })();
-    passFormingPeriodDaily.set(passKey, pending);
-    return pending;
+    const target = publicListingTarget(source.instrument.symbol, source.instrument.exchange);
+    const context = requestContext(source);
+    const fetch = async (request: HistoryResultRequest) =>
+      (await fetchHistoryResult(sources.dataProvider!, target.symbol, target.exchange ?? "", request, context).catch(() => null))?.points ?? [];
+    return cache.formingPeriodDaily.load(dailyKey, !quoteHasVolume,
+      () => referenceNow.getTime() + Math.max(0, Date.now() - resolutionStartedAt),
+      (points, needToday) => hasFormingPeriodDailyCoverage(points, periodStart, quoteDay, listing, { quoteHasVolume: !needToday }),
+      () => fetch({ kind: "detail", start: new Date(periodStart), end: new Date(`${quoteDay}T23:59:59.999Z`), interval: "1d" }),
+      () => fetch({ kind: "resolution", range: resolution === "1wk" ? "1W" : "1M", resolution: "1d" }));
   };
   const loaded = await Promise.all(spec.series.map(async (seriesSpec, index) => {
     if (!calculationSeriesIds.has(seriesSpec.id)) return null;
@@ -1179,44 +1062,20 @@ async function resolveChartSpecPass(
           && merged.quote
           && sources.dataProvider
         ) {
-          const observation = liveQuoteObservation(
-            merged.quote,
-            observationNow,
-            resolvedSource.instrument.instrument?.secType,
-            "regular",
-          );
-          if (observation) {
-            const venue = resolvedSource.instrument.exchange || merged.quote.listingExchangeName || merged.quote.exchangeName;
-            const observationDay = calendarBarStart(observation.time, "1d", venue, false);
-            const declaredDay = quoteTradingDay(merged.quote);
-            const quoteDay = !declaredDay || declaredDay === observationDay ? (declaredDay ?? observationDay) : null;
-            const latestBar = comparisonHistory.at(-1);
-            const unitMismatch = !!latestBar && hasLikelyQuoteUnitMismatch(
-              { currency: merged.quote.currency, price: latestBar.close },
-              { currency: merged.quote.currency, price: observation.price },
-            );
-            if (quoteDay && !unitMismatch && isChartCalendarTradingDay(venue, quoteDay, resolvedSource.instrument.symbol)) {
-              const periodStart = calendarBarStart(Date.parse(`${quoteDay}T00:00:00Z`), liveBarResolution, venue);
-              const latestPeriod = latestBar ? calendarBarStart(getPricePointTimestamp(latestBar), liveBarResolution, venue) : null;
-              if (!startsCalendarPeriod(quoteDay, liveBarResolution, venue, resolvedSource.instrument.symbol) && (!latestPeriod || latestPeriod <= periodStart)) {
-                const dailyPoints = await loadFormingPeriodDaily(
-                  resolvedSource,
-                  liveBarResolution,
-                  periodStart,
-                  quoteDay,
-                  venue,
-                  hasQuoteSessionVolume(merged.quote),
-                  observationNow,
-                );
-                const built = withFormingCalendarPeriodBar(comparisonHistory, dailyPoints, merged.quote, liveBarResolution, {
-                  symbol: resolvedSource.instrument.symbol,
-                  exchange: venue,
-                  now: observationNow,
-                  assetCategory: resolvedSource.instrument.instrument?.secType,
-                });
-                basePoints = built.points;
-                volumeCoverage = built.volumeCoverage;
-              }
+          const instrument = resolvedSource.instrument;
+          const venue = instrument.exchange || merged.quote.listingExchangeName || merged.quote.exchangeName;
+          const latest = comparisonHistory.at(-1);
+          const observation = formingPeriodObservation(latest, merged.quote, liveBarResolution, venue, observationNow, instrument.instrument?.secType);
+          if (observation && !observation.nominal) {
+            const { periodStart, day } = observation;
+            const quoteHasVolume = hasQuoteSessionVolume(merged.quote);
+            if (!quoteHasVolume || !startsCalendarPeriod(day, liveBarResolution, venue, instrument.symbol)) {
+              const daily = await loadFormingPeriodDaily(resolvedSource, liveBarResolution, periodStart, day, venue, quoteHasVolume);
+              const built = withFormingCalendarPeriodBar(comparisonHistory, daily, merged.quote, liveBarResolution, {
+                symbol: instrument.symbol, exchange: venue, now: observationNow, assetCategory: instrument.instrument?.secType,
+              });
+              basePoints = built.points;
+              volumeCoverage = built.volumeCoverage;
             }
           }
         }
