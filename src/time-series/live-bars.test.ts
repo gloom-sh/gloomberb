@@ -5,6 +5,7 @@ import { createTestDataProvider } from "../test-support/data-provider";
 import type { HistorySession } from "../types/price-history";
 import { LiveBarAccumulator } from "./live-bars";
 import { appendLiveQuotePoint, keepsMultiSessionVolume } from "./chart-data";
+import { withFormingCalendarPeriodBar } from "./bar-aggregation";
 import { emptyFinancials, mergeHistory } from "./base-series";
 import { chartBellPairOf, chartQuoteOverrideKeyForSource, observeLiveChartQuotes } from "./live-quotes";
 import { resolveChartSpecData } from "./resolve";
@@ -830,7 +831,7 @@ describe("forming weekly and monthly bar volume coverage", () => {
     // Explicit coverage evidence works even when fetch time is from an earlier day (Monday).
     const monFetchSession: HistorySession = { ...wedFetchSession, observedAt: Date.parse("2026-11-30T20:00:00Z") };
     const verifiedHistory = [...weeklyHistory, dated("2026-11-30", 0.26, 0.275, 0.245, 0.25, 370_800)];
-    const wedCoverage = { periodStart: "2026-11-30", coveredThrough: "2026-12-02", quoteObservedAt: wednesdayQuote.lastUpdated };
+    const wedCoverage = { periodStart: "2026-11-30", coveredThrough: "2026-12-02", includedSessionVolume: wednesdayQuote.volume };
     const withCoverage = mergeHistory(
       { ...emptyFinancials(), quote: wednesdayQuote }, verifiedHistory, undefined, now, "1wk", "TSXV", true, undefined,
       { bars: new LiveBarAccumulator(), session: monFetchSession, volumeCoverage: wedCoverage },
@@ -941,7 +942,7 @@ describe("forming weekly and monthly bar volume coverage", () => {
     const wedWeeklyCoverage = {
       periodStart: "2026-11-30",
       coveredThrough: "2026-12-02",
-      quoteObservedAt: wednesdayQuote.lastUpdated,
+      includedSessionVolume: wednesdayQuote.volume,
     };
     const firstWedWeekly = weeklyBars.apply(verifiedWedWeekly, wednesdayQuote, {
       now: Date.parse("2026-12-02T21:30:00Z"),
@@ -973,7 +974,7 @@ describe("forming weekly and monthly bar volume coverage", () => {
     const wedMonthlyCoverage = {
       periodStart: "2026-12-01",
       coveredThrough: "2026-12-02",
-      quoteObservedAt: wednesdayQuote.lastUpdated,
+      includedSessionVolume: wednesdayQuote.volume,
     };
     const firstWedMonthly = monthlyBars.apply(verifiedWedMonthly, wednesdayQuote, {
       now: Date.parse("2026-12-02T21:30:00Z"),
@@ -1029,21 +1030,21 @@ describe("forming weekly and monthly bar volume coverage", () => {
       },
     });
     const cache = new ChartResolveCache();
-    const resolve = (q: Quote = wednesdayQuote) => resolveChartSpecData(chartSpec("1wk"), {
+    const resolve = (nowIso: string, q: Quote = wednesdayQuote) => resolveChartSpecData(chartSpec("1wk"), {
       dataProvider: provider,
-      now: new Date("2026-12-02T21:30:00Z"),
+      now: new Date(nowIso),
       loadFredSeries: async () => { throw new Error("unused"); },
       quoteOverrides: new Map([[chartQuoteOverrideKeyForSource(priceSource), q]]),
     }, cache);
 
-    // Pass 1: incomplete daily response withholds volume and does not pin the incomplete entry in cache.
-    const first = await resolve();
+    // Pass 1: incomplete daily response withholds volume and holds off retries during backoff.
+    const first = await resolve("2026-12-02T21:30:00Z");
     expect(dailyDetailCalls).toBe(1);
     expect(first.series.find((s) => s.id === "vol")?.points.at(-1)?.value).toBeNull();
 
-    // Gap fills later: Pass 2 on the same cache retries and restores verified weekly volume (370,800).
+    // Gap fills later: after the retry window elapses, Pass 2 on the same cache retries and restores verified volume (370,800).
     availableDaily = weekDaily.slice(0, 3);
-    const second = await resolve();
+    const second = await resolve("2026-12-02T21:31:00Z");
     expect(dailyDetailCalls).toBe(2);
     expect(second.series.find((s) => s.id === "vol")?.points.at(-1)).toMatchObject({
       date: new Date("2026-11-30T00:00:00.000Z"),
@@ -1051,9 +1052,203 @@ describe("forming weekly and monthly bar volume coverage", () => {
     });
 
     // Pass 3 reuses the now-complete cached daily bars with no extra daily fetch.
-    const third = await resolve({ ...wednesdayQuote, volume: 175_000, lastUpdated: Date.parse("2026-12-02T21:05:00Z") });
+    const third = await resolve("2026-12-02T21:32:00Z", { ...wednesdayQuote, volume: 175_000, lastUpdated: Date.parse("2026-12-02T21:05:00Z") });
     expect(dailyDetailCalls).toBe(2);
     expect(third.series.find((s) => s.id === "vol")?.points.at(-1)?.value).toBe(377_800);
+  });
+
+  test("replacing a partial Tuesday daily row with a settled row restores the full weekly total", async () => {
+    let availableDaily: PricePoint[] = [
+      weekDaily[0]!,
+      { ...weekDaily[1]!, volume: 20_000, partial: true },
+      weekDaily[2]!,
+    ];
+    let dailyDetailCalls = 0;
+    const provider = createTestDataProvider({
+      getTickerFinancials: async () => ({ annualStatements: [], quarterlyStatements: [], priceHistory: [], quote: wednesdayQuote }),
+      getPriceHistoryForResolution: async (_s, _e, _r, resolution) => resolution === "1wk" ? weeklyHistory : availableDaily,
+      getDetailedPriceHistory: async (_s, _e, _start, _end, interval) => {
+        if (interval === "1d") {
+          dailyDetailCalls += 1;
+          return availableDaily;
+        }
+        return weeklyHistory;
+      },
+    });
+    const cache = new ChartResolveCache();
+    const resolve = (nowIso: string) => resolveChartSpecData(chartSpec("1wk"), {
+      dataProvider: provider,
+      now: new Date(nowIso),
+      loadFredSeries: async () => { throw new Error("unused"); },
+      quoteOverrides: new Map([[chartQuoteOverrideKeyForSource(priceSource), wednesdayQuote]]),
+    }, cache);
+
+    // Partial Tuesday snapshot must not verify Wednesday's subtotal or block a retry.
+    const whilePartial = await resolve("2026-12-02T21:30:00Z");
+    expect(dailyDetailCalls).toBe(1);
+    expect(whilePartial.series.find((s) => s.id === "vol")?.points.at(-1)?.value).toBeNull();
+
+    // Once Tuesday settles (43,800, partial unset), the next retry restores the full 370,800 total.
+    availableDaily = weekDaily.slice(0, 3);
+    const afterSettled = await resolve("2026-12-02T21:31:00Z");
+    expect(dailyDetailCalls).toBe(2);
+    expect(afterSettled.series.find((s) => s.id === "vol")?.points.at(-1)?.value).toBe(370_800);
+  });
+
+  test("live anchor baseline binds to the count actually used (daily count vs quote count) and never certifies a larger coarse total", () => {
+    const now = Date.parse("2026-12-02T21:30:00Z");
+
+    // Branch 1 (daily count used): Wed daily 180K > quote 168K -> anchor verifies 382,800 bound to 180K.
+    // Reusing that anchor with 173K (or an out-of-order 160K -> 173K) stays at 382,800 until quote exceeds 180K.
+    const dailyLarger = [weekDaily[0]!, weekDaily[1]!, { ...weekDaily[2]!, volume: 180_000 }];
+    const builtDaily = withFormingCalendarPeriodBar(weeklyHistory, dailyLarger, wednesdayQuote, "1wk", {
+      symbol: "TLT", exchange: "TSXV", now,
+    });
+    expect(builtDaily.points.at(-1)?.volume).toBe(382_800);
+    expect(builtDaily.volumeCoverage?.includedSessionVolume).toBe(180_000);
+    const dailyAcc = new LiveBarAccumulator();
+    expect(dailyAcc.apply(builtDaily.points, wednesdayQuote, {
+      now, resolution: "1wk", exchange: "TSXV", volumeCoverage: builtDaily.volumeCoverage,
+    }).at(-1)?.volume).toBe(382_800);
+    const wed173 = { ...wednesdayQuote, volume: 173_000, lastUpdated: Date.parse("2026-12-02T21:05:00Z") };
+    expect(dailyAcc.apply(builtDaily.points, wed173, {
+      now, resolution: "1wk", exchange: "TSXV", volumeCoverage: builtDaily.volumeCoverage,
+    }).at(-1)?.volume).toBe(382_800);
+    const wed160 = { ...wednesdayQuote, volume: 160_000, lastUpdated: Date.parse("2026-12-02T21:06:00Z") };
+    expect(dailyAcc.apply(builtDaily.points, wed160, {
+      now, resolution: "1wk", exchange: "TSXV", volumeCoverage: builtDaily.volumeCoverage,
+    }).at(-1)?.volume).toBe(382_800);
+    const wed174 = { ...wednesdayQuote, volume: 174_000, lastUpdated: Date.parse("2026-12-02T21:07:00Z") };
+    expect(dailyAcc.apply(builtDaily.points, wed174, {
+      now, resolution: "1wk", exchange: "TSXV", volumeCoverage: builtDaily.volumeCoverage,
+    }).at(-1)?.volume).toBe(382_800);
+    const wed185 = { ...wednesdayQuote, volume: 185_000, lastUpdated: Date.parse("2026-12-02T21:08:00Z") };
+    expect(dailyAcc.apply(builtDaily.points, wed185, {
+      now, resolution: "1wk", exchange: "TSXV", volumeCoverage: builtDaily.volumeCoverage,
+    }).at(-1)?.volume).toBe(387_800);
+
+    // Branch 2 (quote count used): Wed daily 150K < quote 168K -> anchor verifies 370,800 bound to 168K.
+    // Reusing that anchor with 173K adds only the 5,000 above 168K (375,800).
+    const dailySmaller = [weekDaily[0]!, weekDaily[1]!, { ...weekDaily[2]!, volume: 150_000 }];
+    const builtQuote = withFormingCalendarPeriodBar(weeklyHistory, dailySmaller, wednesdayQuote, "1wk", {
+      symbol: "TLT", exchange: "TSXV", now,
+    });
+    expect(builtQuote.points.at(-1)?.volume).toBe(370_800);
+    expect(builtQuote.volumeCoverage?.includedSessionVolume).toBe(168_000);
+    const quoteAcc = new LiveBarAccumulator();
+    expect(quoteAcc.apply(builtQuote.points, wednesdayQuote, {
+      now, resolution: "1wk", exchange: "TSXV", volumeCoverage: builtQuote.volumeCoverage,
+    }).at(-1)?.volume).toBe(370_800);
+    expect(quoteAcc.apply(builtQuote.points, wed173, {
+      now, resolution: "1wk", exchange: "TSXV", volumeCoverage: builtQuote.volumeCoverage,
+    }).at(-1)?.volume).toBe(375_800);
+
+    // Coarse weekly bar carrying a larger unverified total (950K) is replaced by verified 382,800, not certified at 950K.
+    const inflatedHistory = [...weeklyHistory, dated("2026-11-30", 0.26, 0.275, 0.245, 0.25, 950_000)];
+    const builtFromInflated = withFormingCalendarPeriodBar(inflatedHistory, dailyLarger, wednesdayQuote, "1wk", {
+      symbol: "TLT", exchange: "TSXV", now,
+    });
+    expect(builtFromInflated.points.at(-1)?.volume).toBe(382_800);
+    expect(new LiveBarAccumulator().apply(builtFromInflated.points, wed173, {
+      now, resolution: "1wk", exchange: "TSXV", volumeCoverage: builtFromInflated.volumeCoverage,
+    }).at(-1)?.volume).toBe(382_800);
+  });
+
+  test("non-US holiday week keeps weekly volume and a persistent gap bounds resolver retries", async () => {
+    // 1. TSXV Canada Day (Wed 2026-07-01): Jul 2 quote with Mon Jun 29 + Tue Jun 30 keeps volume with 1 detail call and 0 ranged retries.
+    const canadaPrior = [dated("2026-06-22", 0.25, 0.26, 0.24, 0.25, 500_000)];
+    const canadaDaily = [
+      dated("2026-06-29", 0.25, 0.27, 0.24, 0.26, 159_000),
+      dated("2026-06-30", 0.26, 0.27, 0.25, 0.26, 43_800),
+    ];
+    const july2Quote: Quote = {
+      ...wednesdayQuote,
+      price: 0.27,
+      regularClose: 0.27,
+      volume: 168_000,
+      lastUpdated: Date.parse("2026-07-02T19:00:00Z"),
+      regularCloseSessionDate: "2026-07-02",
+      changeSessionDate: "2026-07-02",
+    };
+    let canadaDetailCalls = 0;
+    let canadaRangedCalls = 0;
+    const canadaProvider = createTestDataProvider({
+      getTickerFinancials: async () => ({ annualStatements: [], quarterlyStatements: [], priceHistory: [], quote: july2Quote }),
+      getPriceHistoryForResolution: async (_s, _e, _r, resolution) => {
+        if (resolution === "1d") {
+          canadaRangedCalls += 1;
+          return canadaDaily;
+        }
+        return canadaPrior;
+      },
+      getDetailedPriceHistory: async (_s, _e, _start, _end, interval) => {
+        if (interval === "1d") {
+          canadaDetailCalls += 1;
+          return canadaDaily;
+        }
+        return canadaPrior;
+      },
+    });
+    const canadaCache = new ChartResolveCache();
+    for (const offsetSec of [0, 10, 60]) {
+      const resolved = await resolveChartSpecData(chartSpec("1wk"), {
+        dataProvider: canadaProvider,
+        now: new Date(Date.parse("2026-07-02T19:30:00Z") + offsetSec * 1000),
+        loadFredSeries: async () => { throw new Error("unused"); },
+        quoteOverrides: new Map([[chartQuoteOverrideKeyForSource(priceSource), july2Quote]]),
+      }, canadaCache);
+      expect(resolved.series.find((s) => s.id === "vol")?.points.at(-1)?.value).toBe(370_800);
+    }
+    expect(canadaDetailCalls).toBe(1);
+    expect(canadaRangedCalls).toBe(0);
+
+    // 2. Persistent gap across rapid ticks and long-running resolve loop keeps request counts strictly bounded.
+    let gapDetailCalls = 0;
+    let gapRangedCalls = 0;
+    const persistentGapProvider = createTestDataProvider({
+      getTickerFinancials: async () => ({ annualStatements: [], quarterlyStatements: [], priceHistory: [], quote: wednesdayQuote }),
+      getPriceHistoryForResolution: async (_s, _e, _r, resolution) => {
+        if (resolution === "1d") {
+          gapRangedCalls += 1;
+          return [weekDaily[0]!, weekDaily[2]!];
+        }
+        return weeklyHistory;
+      },
+      getDetailedPriceHistory: async (_s, _e, _start, _end, interval) => {
+        if (interval === "1d") {
+          gapDetailCalls += 1;
+          return [weekDaily[0]!, weekDaily[2]!];
+        }
+        return weeklyHistory;
+      },
+    });
+    const gapCache = new ChartResolveCache();
+    const baseNow = Date.parse("2026-12-02T21:30:00Z");
+    // Rapid 5-second ticks inside initial backoff must not refetch on every tick.
+    for (const seconds of [0, 5, 10, 15, 20, 25]) {
+      const resolved = await resolveChartSpecData(chartSpec("1wk"), {
+        dataProvider: persistentGapProvider,
+        now: new Date(baseNow + seconds * 1000),
+        loadFredSeries: async () => { throw new Error("unused"); },
+        quoteOverrides: new Map([[chartQuoteOverrideKeyForSource(priceSource), wednesdayQuote]]),
+      }, gapCache);
+      expect(resolved.series.find((s) => s.id === "vol")?.points.at(-1)?.value).toBeNull();
+    }
+    expect(gapDetailCalls).toBe(1);
+    expect(gapRangedCalls).toBe(1);
+
+    // Even across many later ticks spanning hours, retries hit the attempt ceiling and stop refetching.
+    for (const minutes of [1, 3, 8, 20, 40, 60, 90, 120]) {
+      const resolved = await resolveChartSpecData(chartSpec("1wk"), {
+        dataProvider: persistentGapProvider,
+        now: new Date(baseNow + minutes * 60_000),
+        loadFredSeries: async () => { throw new Error("unused"); },
+        quoteOverrides: new Map([[chartQuoteOverrideKeyForSource(priceSource), wednesdayQuote]]),
+      }, gapCache);
+      expect(resolved.series.find((s) => s.id === "vol")?.points.at(-1)?.value).toBeNull();
+    }
+    expect(gapDetailCalls).toBeLessThanOrEqual(4);
+    expect(gapRangedCalls).toBeLessThanOrEqual(4);
   });
 
   test("session rollovers, missing-volume fallbacks, unit-mismatch guard, and daily/intraday volume preservation", async () => {

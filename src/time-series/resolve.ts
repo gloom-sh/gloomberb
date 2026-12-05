@@ -211,6 +211,10 @@ function tradesUsExtendedHours(exchange: string | undefined, contract: BrokerCon
 
 /** Fewer bars than this make a line or two, not a chart. */
 const SHORT_HISTORY_MAX_BARS = 20;
+/** Backoff and ceiling for retrying incomplete forming-period daily loads on the same day. */
+const FORMING_DAILY_RETRY_BASE_MS = 30_000;
+const FORMING_DAILY_RETRY_MAX_MS = 10 * 60_000;
+const FORMING_DAILY_MAX_ATTEMPTS = 4;
 
 /**
  * Auto on a preset range of market series alone, at no authored period and untouched by pan or zoom:
@@ -891,8 +895,8 @@ async function resolveChartSpecPass(
     .flatMap((study) => study.inputSeriesIds));
   const historicalPriceSeries = new Map<string, ResolvedSeries>();
   const nativeComparisonSeries = new Map<string, ResolvedSeries>();
-  // Coalesce forming-period daily loads across series within one pass, while evicting
-  // incomplete results from the persistent per-day cache so later resolves can retry.
+  // Coalesce forming-period daily loads across series within one pass, while bounding
+  // retries for incomplete results under the per-day cache key.
   const passFormingPeriodDaily = new Map<string, Promise<PricePoint[]>>();
   const loadFormingPeriodDaily = (
     source: Extract<ChartSeriesSpec["source"], { kind: "security" }>,
@@ -901,6 +905,7 @@ async function resolveChartSpecPass(
     quoteDay: string,
     venue: string | undefined,
     quoteHasVolume: boolean,
+    nowMs: number,
   ): Promise<PricePoint[]> => {
     const dailyKey = `${instrumentKey(source)}|${resolution}|${periodStart}|${quoteDay}`;
     const passKey = `${dailyKey}|${quoteHasVolume ? 1 : 0}`;
@@ -909,14 +914,26 @@ async function resolveChartSpecPass(
     const listing = { symbol: source.instrument.symbol, exchange: venue };
     const covers = (points: readonly PricePoint[]) =>
       hasFormingPeriodDailyCoverage(points, periodStart, quoteDay, listing, { quoteHasVolume });
+    const strictCovers = (points: readonly PricePoint[]) =>
+      hasFormingPeriodDailyCoverage(points, periodStart, quoteDay, listing, { quoteHasVolume, strictCalendar: true });
     const pending = (async (): Promise<PricePoint[]> => {
       const cached = cache.formingPeriodDailyByKey.get(dailyKey);
+      const retry = cache.formingPeriodDailyRetryByKey.get(dailyKey);
+      const retryBlocked = !options.refreshHistory
+        && !!retry
+        && (retry.attempts >= FORMING_DAILY_MAX_ATTEMPTS || nowMs < retry.retryAfter);
       if (cached) {
         const cachedPoints = await cached;
-        if (covers(cachedPoints)) return cachedPoints;
+        if (covers(cachedPoints)) {
+          cache.formingPeriodDailyRetryByKey.delete(dailyKey);
+          return cachedPoints;
+        }
+        if (retryBlocked) return cachedPoints;
         if (cache.formingPeriodDailyByKey.get(dailyKey) === cached) {
           cache.formingPeriodDailyByKey.delete(dailyKey);
         }
+      } else if (retryBlocked) {
+        return [];
       }
       const target = publicListingTarget(source.instrument.symbol, source.instrument.exchange);
       const context = requestContext(source);
@@ -934,7 +951,7 @@ async function resolveChartSpecPass(
           context,
         ).catch(() => null);
         const detailPoints = detail?.points ?? [];
-        if (covers(detailPoints)) return detailPoints;
+        if (strictCovers(detailPoints)) return detailPoints;
         const ranged = await fetchHistoryResult(
           sources.dataProvider!,
           target.symbol,
@@ -946,8 +963,12 @@ async function resolveChartSpecPass(
       })();
       cache.formingPeriodDailyByKey.set(dailyKey, fetchPromise);
       const dailyPoints = await fetchPromise;
-      if (!covers(dailyPoints) && cache.formingPeriodDailyByKey.get(dailyKey) === fetchPromise) {
-        cache.formingPeriodDailyByKey.delete(dailyKey);
+      if (covers(dailyPoints)) {
+        cache.formingPeriodDailyRetryByKey.delete(dailyKey);
+      } else if (cache.formingPeriodDailyByKey.get(dailyKey) === fetchPromise) {
+        const attempts = options.refreshHistory ? 1 : (retry?.attempts ?? 0) + 1;
+        const delayMs = Math.min(FORMING_DAILY_RETRY_MAX_MS, FORMING_DAILY_RETRY_BASE_MS * (2 ** (attempts - 1)));
+        cache.formingPeriodDailyRetryByKey.set(dailyKey, { attempts, retryAfter: nowMs + delayMs });
       }
       return dailyPoints;
     })();
@@ -1137,6 +1158,7 @@ async function resolveChartSpecPass(
                   quoteDay,
                   venue,
                   hasQuoteSessionVolume(merged.quote),
+                  observationNow,
                 );
                 if (dailyPoints.length > 0) {
                   const built = withFormingCalendarPeriodBar(comparisonHistory, dailyPoints, merged.quote, liveBarResolution, {

@@ -83,6 +83,11 @@ export interface LiveTailRequest {
   historySession?: "extended";
 }
 
+export interface FormingPeriodDailyRetryState {
+  attempts: number;
+  retryAfter: number;
+}
+
 /** Raw source data retained while live quotes recompute the chart tail. */
 export class ChartResolveCache {
   readonly financialsByInstrument = new Map<string, Promise<TickerFinancials | null>>();
@@ -103,8 +108,10 @@ export class ChartResolveCache {
   readonly capabilitySeriesByRequest = new Map<string, Promise<ResolvedSeries>>();
   /** Forming bars per accumulated history, kept across live re-resolves. */
   readonly liveBars = new Map<string, LiveBarAccumulator>();
-  /** Complete daily bars for the current forming week/month, cached per day across live resolves. */
+  /** Daily bars for the current forming week/month, cached per day across live resolves. */
   readonly formingPeriodDailyByKey = new Map<string, Promise<PricePoint[]>>();
+  /** Backoff and attempt ceiling for incomplete forming-period daily loads under a per-day key. */
+  readonly formingPeriodDailyRetryByKey = new Map<string, FormingPeriodDailyRetryState>();
   /** The loaded history each accumulated history last merged, so an unchanged load is not merged again. */
   readonly accumulatedFrom = new Map<string, LoadedPriceHistory>();
   /** Histories plotted by the latest resolve that follow the present. */

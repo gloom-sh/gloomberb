@@ -34,8 +34,11 @@ export interface CalendarPeriodVolumeCoverage {
   periodStart: string;
   /** Latest venue-local session (`YYYY-MM-DD`) whose volume is included in the bar. */
   coveredThrough: string;
-  /** Quote timestamp (epoch ms) whose cumulative volume was already folded into the bar, if any. */
-  quoteObservedAt?: number;
+  /**
+   * Cumulative session volume for `coveredThrough` already included in the bar.
+   * Live quotes on `coveredThrough` only add trades above this count.
+   */
+  includedSessionVolume?: number;
 }
 
 export type AppendLiveQuotePointOptions = { assetCategory?: string } & (

@@ -68,8 +68,10 @@ interface HistoryAnchor {
   high: number | null;
   low: number | null;
   close: number | null;
-  /** Cumulative volume when this version of the bar was loaded. */
+  /** Cumulative volume when this version of the bar was loaded (or verified session baseline). */
   volumeBase: number | null;
+  /** Verified `coveredThrough` session volume already inside the anchor, when bound by coverage. */
+  includedSessionVolume: number | null;
   /** Cumulative volume when the next bar opened. */
   volumeEnd: number | null;
   /** True when a weekly/monthly anchor was live-updated without verified volume coverage through that session. */
@@ -82,21 +84,13 @@ function pointTime(point: Pick<PricePoint, "date">): number {
   return date instanceof Date ? date.getTime() : new Date(date).getTime();
 }
 
-function effectiveVolumeObservedAt(options: Pick<LiveBarOptions, "session" | "volumeCoverage">): number | undefined {
-  const sessionObservedAt = options.session?.observedAt;
-  const quoteObservedAt = options.volumeCoverage?.quoteObservedAt;
-  if (sessionObservedAt === undefined) return quoteObservedAt;
-  if (quoteObservedAt === undefined) return sessionObservedAt;
-  return Math.max(sessionObservedAt, quoteObservedAt);
-}
-
 function anchorKey(
   point: PricePoint,
   time: number,
   observedAt?: number,
   volumeCoverage?: CalendarPeriodVolumeCoverage,
 ): string {
-  return `${time}|${point.open}|${point.high}|${point.low}|${point.close}|${point.volume}|${observedAt ?? ""}|${volumeCoverage?.periodStart ?? ""}|${volumeCoverage?.coveredThrough ?? ""}|${volumeCoverage?.quoteObservedAt ?? ""}`;
+  return `${time}|${point.open}|${point.high}|${point.low}|${point.close}|${point.volume}|${observedAt ?? ""}|${volumeCoverage?.periodStart ?? ""}|${volumeCoverage?.coveredThrough ?? ""}|${volumeCoverage?.includedSessionVolume ?? ""}`;
 }
 
 function foldIntoBar(bar: PricePoint, observation: PricePoint): PricePoint {
@@ -241,8 +235,8 @@ export class LiveBarAccumulator {
 
   private syncAnchor(latest: PricePoint, latestTime: number, options: LiveBarOptions, exchange?: string): void {
     const { resolution } = options;
-    const observedAt = effectiveVolumeObservedAt(options);
-    const key = anchorKey(latest, latestTime, options.session?.observedAt, options.volumeCoverage);
+    const observedAt = options.session?.observedAt;
+    const key = anchorKey(latest, latestTime, observedAt, options.volumeCoverage);
     if (this.anchor?.key === key) return;
     const previous = this.anchor?.time === latestTime ? this.anchor : null;
     const formed = this.bars.find((bar) => this.sameBar(bar, latestTime, resolution, exchange));
@@ -256,6 +250,8 @@ export class LiveBarAccumulator {
     const anchorPeriod = calendar ? calendarBarStart(latestTime, resolution, exchange) : "";
     const coverage = multiSession && options.volumeCoverage?.periodStart === anchorPeriod
       ? options.volumeCoverage : undefined;
+    const includedSessionVolume = coverage && isFiniteNumber(coverage.includedSessionVolume) && coverage.includedSessionVolume >= 0
+      ? coverage.includedSessionVolume : null;
     const anchorSessionDay = !calendar ? null
       : resolution === "1d" ? anchorPeriod
       : coverage ? coverage.coveredThrough
@@ -284,10 +280,13 @@ export class LiveBarAccumulator {
       high: carried?.high ?? null,
       low: carried?.low ?? null,
       close: carried?.close ?? null,
-      // The provider's volume counts trades until it was loaded; later trades
-      // add to it. A count observed before the load or on another session is older than that bar.
-      volumeBase: !volumeWithheld && sameVolumeSession && this.observedSince(observedAt, this.lastVolumeTime)
-        ? this.cumulative : null,
+      // When verified coverage binds the exact `coveredThrough` count already in the anchor,
+      // pin the baseline to that count once the accumulator is on that session. Otherwise,
+      // use the cumulative count observed since load time on the same session.
+      volumeBase: volumeWithheld || !sameVolumeSession ? null
+        : includedSessionVolume !== null ? includedSessionVolume
+        : this.observedSince(observedAt, this.lastVolumeTime) ? this.cumulative : null,
+      includedSessionVolume: volumeWithheld ? null : includedSessionVolume,
       volumeEnd: forming && !volumeWithheld ? null : this.cumulative,
       volumeWithheld,
       point: null,
@@ -300,14 +299,18 @@ export class LiveBarAccumulator {
     return observedAt === undefined || time >= observedAt;
   }
 
-  private shiftVolumes(shift: number): void {
+  private shiftVolumes(shift: number, restarted = false): void {
     const shifted = (value: number | null) => value === null ? null : value - shift;
     for (const bar of this.bars) {
       bar.volumeStart = shifted(bar.volumeStart);
       bar.volumeEnd = shifted(bar.volumeEnd);
     }
     const anchor = this.anchor!;
-    anchor.volumeBase = shifted(anchor.volumeBase);
+    // An explicit verified session count is an absolute floor for its session; a same-day
+    // out-of-order quote drop must not shift it below what is already included in the anchor.
+    if (restarted || anchor.includedSessionVolume === null) {
+      anchor.volumeBase = shifted(anchor.volumeBase);
+    }
     anchor.volumeEnd = shifted(anchor.volumeEnd);
   }
 
@@ -391,7 +394,7 @@ export class LiveBarAccumulator {
       && observationDay !== calendarBarStart(previousTime, "1d", exchange, false);
     const newVolumeDay = calendar && Number.isFinite(this.lastVolumeTime)
       && observationDay !== calendarBarStart(this.lastVolumeTime, "1d", exchange, false);
-    const observedAt = effectiveVolumeObservedAt(options);
+    const observedAt = options.session?.observedAt;
     const beforeVolume = this.cumulative;
     let previous = beforeVolume;
     const updatingForming = !!forming && !crossesBell && this.inBar(membershipTime, forming.time, options, exchange);
@@ -406,6 +409,7 @@ export class LiveBarAccumulator {
         const anchorPeriod = calendarBarStart(anchor.time, resolution, exchange);
         if (!keepsMultiSessionVolume(quote, time, resolution, exchange, options.volumeCoverage, anchorPeriod)) {
           anchor.volumeWithheld = true;
+          anchor.includedSessionVolume = null;
           anchor.volumeEnd ??= previous;
         }
       }
@@ -417,17 +421,21 @@ export class LiveBarAccumulator {
       // volume exceeds the prior session's last print. Any other drop re-anchors the
       // count lower; volume already attributed to bars stays and only later trades are added.
       const base = restarted ? 0 : volume;
-      this.shiftVolumes(previous - base);
+      this.shiftVolumes(previous - base, restarted);
       previous = base;
     }
     if (volume !== null) {
-      if (anchor.volumeBase === null && !anchor.volumeWithheld && this.observedSince(observedAt, time)) {
-        const previousSameDay = !calendar || (
-          Number.isFinite(previousTime)
-          && calendarBarStart(previousTime, "1d", exchange, false) === observationDay
-        );
-        anchor.volumeBase = previous !== null && previousSameDay && !restarted && this.observedSince(observedAt, previousTime)
-          ? previous : volume;
+      if (anchor.volumeBase === null && !anchor.volumeWithheld) {
+        if (anchor.includedSessionVolume !== null) {
+          anchor.volumeBase = anchor.includedSessionVolume;
+        } else if (this.observedSince(observedAt, time)) {
+          const previousSameDay = !calendar || (
+            Number.isFinite(previousTime)
+            && calendarBarStart(previousTime, "1d", exchange, false) === observationDay
+          );
+          anchor.volumeBase = previous !== null && previousSameDay && !restarted && this.observedSince(observedAt, previousTime)
+            ? previous : volume;
+        }
       }
       if (forming && forming.volumeEnd === null && volume !== this.cumulative) forming.point = null;
       this.cumulative = volume;
