@@ -119,6 +119,15 @@ function listedRevenue(report: { revenueActual: number | null; revenueActualSour
 }
 const wholeOrNull = (value: unknown) => (typeof value === "number" && Number.isInteger(value) ? value : null);
 
+const isWeekdayIso = (date: string): boolean => {
+  const day = new Date(`${date}T00:00:00Z`).getUTCDay();
+  return day !== 0 && day !== 6;
+};
+
+/** Pre-market/after-hours labels only make sense on trading weekdays, never Saturday/Sunday releases. */
+const sessionTimingForDate = (date: string, timing: EarningsTiming | null): EarningsTiming | null =>
+  timing && isWeekdayIso(date) ? timing : null;
+
 /** ERN's rows as the shared calendar resolver reads and rebuilds them. */
 const historyAdapter = (today: string, abroad: boolean): ReportRowAdapter<HistoryRow> => ({
   slot: (row) => ({ date: row.date, dateStatus: row.dateStatus, epsActual: row.epsActual }),
@@ -145,8 +154,8 @@ const historyAdapter = (today: string, abroad: boolean): ReportRowAdapter<Histor
     return {
       key: report.date,
       date: report.date,
-      // The calendar's pre-market and after-hours are New York's, not a listing abroad's session.
-      timing: (abroad ? null : report.timing) ?? row?.timing ?? null,
+      // The calendar's pre-market and after-hours are New York's, not a listing abroad's session or a weekend release.
+      timing: sessionTimingForDate(report.date, (abroad ? null : report.timing) ?? row?.timing ?? null),
       expectedTiming: (abroad || report.timing == null) && !!row?.expectedTiming,
       fiscalPeriod: row?.fiscalPeriod ?? report.fiscalPeriod,
       fiscalQuarter: row?.fiscalQuarter ?? null,
@@ -213,7 +222,7 @@ export function historyRows(
       // A listing abroad's half and quarter can share a day.
       key: quarter ? report.date : `${report.date}:${period.kind}`,
       date: report.date,
-      timing: report.timing,
+      timing: sessionTimingForDate(report.date, report.timing),
       expectedTiming: report.timingSource === "history",
       fiscalPeriod: report.fiscalPeriod,
       fiscalQuarter: quarter && report.fiscalYear != null && report.fiscalQuarter != null

@@ -161,7 +161,7 @@ export function planFirstRunWatchlist(
 const COMPACT_HOME_BELOW = { width: 100, height: 30 } as const;
 
 /** The list column's share of a compact Home's width, beside the chart. */
-export const COMPACT_HOME_LIST_SHARE = 0.42;
+const COMPACT_HOME_LIST_SHARE = 0.42;
 
 /** The left column's share an empty portfolio keeps on a full-size Home: its empty state and footer at 120x36 (dock-tree.ts rounds it to rows). */
 const EMPTY_PORTFOLIO_SHARE = 0.2;

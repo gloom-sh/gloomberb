@@ -9,6 +9,9 @@ import { buildEventRows, nextCatalystOf, nextCatalystQuery } from "../../plugins
 import { earningsQuarters } from "../../plugins/builtin/equities/research/event-charts";
 import { QUARTER_TEXT_COLUMNS, loadEventSources, quarterTextRows, supplementEventEarnings } from "../../plugins/builtin/equities/research/event-sources";
 import { historyRows } from "../../plugins/builtin/equities/earnings/history-model";
+import { earningsCalendarHeadless } from "../../plugins/builtin/equities/earnings/headless";
+import { filedPeriodText, filingGapText } from "../../plugins/builtin/filings/thirteenf/report-notes";
+import { onboardingCoachRows } from "../../components/onboarding/onboarding-frame";
 import { historyColumns, renderHistoryCell } from "../../plugins/builtin/equities/earnings/history-table";
 import { fetchCatalysts } from "../../plugins/builtin/filings/catalysts/client";
 import { centralBankRatesModule } from "../../plugins/builtin/macro/central-bank-rates";
@@ -41,7 +44,7 @@ import type { MarketContext } from "../types";
 import { buildPaneCatalogEntries, findFunctionCode, type PaneFunctionCatalog } from "./catalog";
 import { createPaneCatalog } from "./discovery";
 import { buildFunctionReport } from "./report";
-import { runPaneFunction } from "./index";
+import { reportFailure, runPaneFunction } from "./index";
 import { serializeCliResult } from "../result";
 import { renderReportCsv } from "../report-tables";
 import type { CliGlobalOptions } from "../options";
@@ -51,7 +54,7 @@ import { assessPaneScreenshot } from "./screenshot-assessment";
 import { deriveHeadlessFreshness } from "./freshness";
 import { cotHeadless } from "../../plugins/builtin/commodities/cot/headless";
 import type { CotContractPayload } from "../../api-client/cot";
-import { reportCoverage, reportGaps } from "./headless";
+import { buildHeadlessFunctionReport, reportCoverage, reportGaps } from "./headless";
 import { applyListingArgument, findPaneFunction, parsePaneFunctionArgsFor, resolvePaneFunction, UnknownPaneFunctionError, withRenamedTickers, withTickerList } from "./resolver";
 import { appCommandPointer } from "../known-gaps";
 import { createMovedSymbolsProvider } from "../../test-support/moved-symbols";
@@ -1056,4 +1059,121 @@ test("strict screenshot assessment recognises chart-composer projectedPointCount
   expect(empty.rowCount).toBe(0);
   expect(empty.empty).toBe(true);
   expect(empty.usable).toBe(false);
+});
+
+test("ERN history suppresses BMO/AMC on weekend releases and respects --limit", async () => {
+  const weekendRows = historyRows({
+    symbol: "BRK.B",
+    name: "Berkshire Hathaway Inc.",
+    asOf: "2026-12-05T12:00:00Z",
+    fiscalAnchor: null,
+    consensusBasis: null,
+    reports: [
+      {
+        date: "2026-11-07",
+        timing: "bmo",
+        timingSource: "company",
+        fiscalPeriod: "2026-09",
+        dateStatus: "reported",
+        epsEstimate: null,
+        epsAnalysts: null,
+        epsActual: 5.94,
+        epsBasis: "street",
+        revenueEstimate: null,
+        revenueActual: 117_590_000_000,
+        implied: null,
+        realized: { move: 0.008 },
+      },
+    ],
+  }, "2026-12-05", null);
+  expect(weekendRows[0]?.date).toBe("2026-11-07");
+  expect(weekendRows[0]?.timing).toBeNull();
+
+  const historyPayload: EarningsHistoryPayload = {
+    symbol: "OXY",
+    name: "Occidental Petroleum Corporation",
+    asOf: "2026-12-05T12:00:00Z",
+    fiscalAnchor: null,
+    consensusBasis: "adjusted",
+    reports: Array.from({ length: 8 }, (_, index) => ({
+      symbol: "OXY",
+      name: "Occidental Petroleum Corporation",
+      date: `202${6 - Math.floor(index / 4)}-${String(11 - (index % 4) * 3).padStart(2, "0")}-05`,
+      timing: "amc" as const,
+      timingSource: "company" as const,
+      fiscalPeriod: null,
+      dateStatus: "reported" as const,
+      marketCap: null,
+      epsEstimate: 1.0,
+      epsAnalysts: 10,
+      epsActual: 1.2,
+      epsBasis: "adjusted" as const,
+      revenueEstimate: 6e9,
+      revenueActual: 6.2e9,
+      implied: null,
+      realized: null,
+    })),
+  };
+  const result = await earningsCalendarHeadless.load(
+    { rawArgument: "OXY", argument: "OXY", options: { limit: 4 }, symbols: ["OXY"] },
+    {
+      config: context.config,
+      marketData: createTestDataProvider(),
+      signal: new AbortController().signal,
+      apiClient: { getCloudEarningsHistory: async () => historyPayload } as Parameters<typeof earningsCalendarHeadless.load>[1]["apiClient"],
+    },
+  );
+  expect(result.rows).toHaveLength(4);
+  expect(result.metadata).toMatchObject({ total: 8, returned: 4, truncated: true });
+});
+
+test("13F period subtitles and 13F-NT banners always include the year, and onboarding coach reserves top-band rows", () => {
+  expect(filedPeriodText("2026-09-30", "2026-11-16", "2026-06-30"))
+    .toBe("Period 30 Sep 2026 · filed 16 Nov 2026 (47 days after quarter end) | QoQ vs 30 Jun 2026");
+  expect(filingGapText({
+    period: "2026-09-30",
+    due: "2026-11-16",
+    checked: true,
+    filing: {
+      form: "13F-NT",
+      filed: "2026-11-16",
+      periodOfReport: "2026-09-30",
+      accessionNumber: "0001336528-26-000010",
+      otherManagers: [{ name: "PERSHING SQUARE INC.", cik: "0002026053" }],
+    },
+  }, { command: false })).toBe("13F-NT for Q3 2026, filed 16 Nov 2026; holdings reported by PERSHING SQUARE INC. (CIK 0002026053)");
+  expect(onboardingCoachRows(38)).toBe(2);
+  expect(onboardingCoachRows(24)).toBe(2);
+  expect(onboardingCoachRows(14)).toBe(1);
+});
+
+test("explicitly complete zero-row headless reports (such as 0% 13F overlap) exit 0 with their message", async () => {
+  const zeroOverlapDef: HeadlessPaneDefinition<"rows"> = {
+    shape: "rows",
+    argument: { kind: "free-text", placeholder: "cik", description: "CIK" },
+    describe: () => "13F Overlap",
+    freshness: { status: "not-a-feed", basis: "13F filings" },
+    columns: [{ key: "ticker", header: "Ticker" }],
+    load: async () => ({
+      columns: [{ key: "ticker", header: "Ticker" }],
+      rows: [],
+      empty: "Overlap 0.0%, 0 shared positions",
+      complete: true,
+      unavailableSymbols: [],
+      metadata: { overlap: 0 },
+    }),
+  };
+  const pane: PaneDef = { id: "overlap-test-pane", name: "Overlap Test", component: () => null, headless: zeroOverlapDef };
+  const template: PaneTemplateDef = { id: "overlap-test-pane", paneId: "overlap-test-pane", label: "Overlap Test", shortcut: { prefix: "OVL" } };
+  const catalog: PaneFunctionCatalog = {
+    panes: new Map([[pane.id, pane]]),
+    paneTemplates: new Map([[template.id, template]]),
+    destroy: () => {},
+  };
+  const resolved = await resolvePaneFunction(catalog, context, parsePaneFunctionArgs(["OVL", "0001067983"]));
+  const report = await buildHeadlessFunctionReport({ ...resolved, headless: zeroOverlapDef }, context, "0001067983");
+  expect(report.data.empty).toBe(false);
+  expect(report.data.complete).toBe(true);
+  expect(report.text).toContain("Overlap 0.0%, 0 shared positions");
+  expect(reportFailure(report.data, "fn OVL 0001067983", { tables: report.tables })).toBeNull();
 });

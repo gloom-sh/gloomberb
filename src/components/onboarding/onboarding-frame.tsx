@@ -137,103 +137,138 @@ export function OnboardingModal({
   );
 }
 
+/** Rows the in-flow onboarding coach strip occupies above Shell so it never covers pane content. */
+export function onboardingCoachRows(viewportHeight: number): number {
+  return viewportHeight < 16 ? 1 : 2;
+}
+
 export function OnboardingCoach({
   step,
   title,
   children,
   actions,
-  clearOfLeft,
 }: {
   step: string;
   title: string;
   children: ReactNode;
   actions: ReactNode;
-  /**
-   * The share of the width on the left the terminal card stays clear of while
-   * it can still be 40 columns wide: the Home's list column, whose footer
-   * (its delay clock) the card covered at 80 columns.
-   */
-  clearOfLeft?: number;
 }) {
   const colors = useThemeColors();
   const desktop = useUiCapabilities().nativePaneChrome === true;
   const viewport = useViewport();
+  const rows = onboardingCoachRows(viewport.height);
 
   if (desktop) {
     return (
       <Box
-        position="absolute"
-        top={2}
-        right={2}
-        zIndex={90}
-        // Wide enough for the primary action and its key on one line.
-        width="min(432px, calc(100vw - 32px))"
-        flexDirection="column"
+        width="100%"
+        height={rows}
+        flexShrink={0}
+        flexDirection="row"
+        alignItems="center"
+        justifyContent="space-between"
         style={{
-          height: "auto",
-          padding: SPACE.lg,
-          // The one floating surface (docs/pane-conventions.md, "Design system").
+          paddingInline: "var(--gloom-inset)",
           backgroundColor: "var(--gloom-surface-raised)",
-          border: "1px solid var(--gloom-control-border)",
-          borderRadius: RADIUS.lg,
-          boxShadow: "var(--gloom-elevation)",
+          borderBottom: "1px solid var(--gloom-control-border)",
+          gap: "var(--gloom-space-sm)",
           boxSizing: "border-box",
+          overflow: "hidden",
         }}
         data-gloom-role="onboarding-coach"
       >
-        <Text
-          fg={colors.borderFocused}
-          attributes={TextAttributes.BOLD}
-        >
-          {step}
-        </Text>
-        <Text
-          fg={colors.textBright}
-          attributes={TextAttributes.BOLD}
-          style={{ marginTop: 4 }}
-        >
-          {title}
-        </Text>
-        <Box style={{ marginTop: 6 }}>{children}</Box>
-        <Box flexDirection="row" justifyContent="flex-end" gap={1} style={{ marginTop: 12 }}>
+        <Box flexDirection="column" flexGrow={1} flexShrink={1} minWidth={0} overflow="hidden">
+          <Box flexDirection="row" alignItems="center" style={{ gap: "var(--gloom-space-xs)" }} overflow="hidden">
+            <Text fg={colors.borderFocused} attributes={TextAttributes.BOLD} wrapMode="none">
+              {step}
+            </Text>
+            <Text fg={colors.textMuted} wrapMode="none">{"·"}</Text>
+            <Text fg={colors.textBright} attributes={TextAttributes.BOLD} wrapMode="none" truncate>
+              {title}
+            </Text>
+          </Box>
+          {rows >= 2 ? (
+            <Box flexDirection="row" minWidth={0} overflow="hidden">
+              {children}
+            </Box>
+          ) : null}
+        </Box>
+        <Box flexDirection="row" alignItems="center" flexShrink={0} style={{ gap: "var(--gloom-space-xs)" }}>
           {actions}
         </Box>
       </Box>
     );
   }
 
-  const availableWidth = Math.max(1, viewport.width - 4);
-  const beside = clearOfLeft ? viewport.width - Math.ceil(viewport.width * clearOfLeft) - 2 : Infinity;
-  const cardWidth = Math.min(Math.max(40, Math.min(54, availableWidth, beside)), availableWidth);
-  const cardHeight = Math.min(12, Math.max(1, viewport.height - 3));
-  const right = viewport.width - cardWidth >= 2 ? 2 : 0;
+  // Terminal: an in-flow top band (same convention as SinceLastVisitStrip / ProWelcomeRow)
+  // that shrinks Shell via topBandRows and never overlaps any pane at any terminal size.
+  if (rows === 1) {
+    return (
+      <Box
+        width="100%"
+        height={1}
+        flexShrink={0}
+        flexDirection="row"
+        alignItems="center"
+        justifyContent="space-between"
+        paddingX={1}
+        gap={1}
+        backgroundColor={colors.panel}
+        overflow="hidden"
+        data-gloom-role="onboarding-coach"
+      >
+        <Box flexDirection="row" flexGrow={1} flexShrink={1} minWidth={0} overflow="hidden">
+          <Text fg={colors.borderFocused} attributes={TextAttributes.BOLD} wrapMode="none">{step}</Text>
+          <Text fg={colors.textMuted} wrapMode="none">{" · "}</Text>
+          <Text fg={colors.textBright} attributes={TextAttributes.BOLD} wrapMode="none" truncate>{title}</Text>
+        </Box>
+        <Box flexDirection="row" alignItems="center" gap={1} flexShrink={0}>
+          {actions}
+        </Box>
+      </Box>
+    );
+  }
 
+  const wide = viewport.width >= 100;
   return (
     <Box
-      position="absolute"
-      top={2}
-      right={right}
-      width={cardWidth}
-      height={cardHeight}
-      zIndex={90}
+      width="100%"
+      height={2}
+      flexShrink={0}
       flexDirection="column"
       paddingX={1}
-      paddingY={1}
       backgroundColor={colors.panel}
-      borderStyle="single"
-      borderColor={colors.borderFocused}
+      overflow="hidden"
       data-gloom-role="onboarding-coach"
     >
-      <Box height={1} flexDirection="row">
-        <Text fg={colors.borderFocused} attributes={TextAttributes.BOLD}>{step}</Text>
-      </Box>
-      <Box height={1}>
-        <Text fg={colors.textBright} attributes={TextAttributes.BOLD}>{title}</Text>
-      </Box>
-      <Box height={1} />
-      <Box flexGrow={1} minHeight={0}>{children}</Box>
-      {/* As OnboardingActions: a button that does not fit beside the one before it wraps under it. */}
-      <Box flexDirection="row" flexWrap="wrap" alignItems="center" columnGap={1} flexShrink={0}>{actions}</Box>
+      {wide ? (
+        <>
+          <Box height={1} flexDirection="row" alignItems="center" justifyContent="space-between" gap={1} overflow="hidden">
+            <Box flexDirection="row" flexGrow={1} flexShrink={1} minWidth={0} overflow="hidden">
+              <Text fg={colors.borderFocused} attributes={TextAttributes.BOLD} wrapMode="none">{step}</Text>
+              <Text fg={colors.textMuted} wrapMode="none">{" · "}</Text>
+              <Text fg={colors.textBright} attributes={TextAttributes.BOLD} wrapMode="none" truncate>{title}</Text>
+            </Box>
+            <Box flexDirection="row" alignItems="center" gap={1} flexShrink={0}>
+              {actions}
+            </Box>
+          </Box>
+          <Box height={1} flexDirection="row" alignItems="center" overflow="hidden">
+            {children}
+          </Box>
+        </>
+      ) : (
+        <>
+          <Box height={1} flexDirection="row" alignItems="center" overflow="hidden">
+            <Text fg={colors.borderFocused} attributes={TextAttributes.BOLD} wrapMode="none">{step}</Text>
+            <Text fg={colors.textMuted} wrapMode="none">{" · "}</Text>
+            <Text fg={colors.textBright} attributes={TextAttributes.BOLD} wrapMode="none" truncate>{title}</Text>
+          </Box>
+          <Box height={1} flexDirection="row" alignItems="center" gap={1} overflow="hidden">
+            {actions}
+          </Box>
+        </>
+      )}
     </Box>
   );
 }

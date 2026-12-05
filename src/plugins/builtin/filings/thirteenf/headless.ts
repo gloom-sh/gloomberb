@@ -652,7 +652,22 @@ export function createThirteenFHeadless(
         const rows = buildFundOverlap(first, second);
         const cut = cutText(rows.length, limit, "positions");
         const read = `${compare} read as the 13F manager ${second.name} (CIK ${second.cik})`;
-        return { columns: [{ key: "ticker", header: "Ticker" }, { key: "type", header: "Type" }, { key: "issuer", header: "Issuer" }, { key: "weight", header: "First weight", align: "right", format: weight }, { key: "comparedWeight", header: "Second weight", align: "right", format: weight }], rows: rows.slice(0, limit).map(row => ({ ...row })), errors: [...(first.warnings ?? []), ...(second.warnings ?? []), ...(!comparedPeriod ? ["No reporting quarter is loaded for both funds."] : [])], metadata: { view, comparedWith: "fund", firstFund: first.name, cik: first.cik, secondFund: second.name, secondCik: second.cik, firstPeriod: first.latestForm?.periodOfReport ?? null, secondPeriod: second.latestForm?.periodOfReport ?? null, comparedPeriod, shown: Math.min(rows.length, limit), total: rows.length, truncated: rows.length > limit, notices: [...flagNotices, read, [comparedPeriod ? `Quarter compared: ${comparedPeriod}` : "", cut].filter(Boolean).join(" | ")].filter(Boolean) } };
+        const errors = [...(first.warnings ?? []), ...(second.warnings ?? []), ...(!comparedPeriod ? ["No reporting quarter is loaded for both funds."] : [])];
+        const zeroOverlap = !!comparedPeriod && rows.length === 0 && errors.length === 0;
+        const overlapWeight = rows.reduce((sum, row) => sum + Math.min(row.weight ?? 0, row.comparedWeight ?? 0), 0);
+        return {
+          columns: [{ key: "ticker", header: "Ticker" }, { key: "type", header: "Type" }, { key: "issuer", header: "Issuer" }, { key: "weight", header: "First weight", align: "right", format: weight }, { key: "comparedWeight", header: "Second weight", align: "right", format: weight }],
+          rows: rows.slice(0, limit).map(row => ({ ...row })),
+          ...(zeroOverlap ? { empty: "Overlap 0.0%, 0 shared positions", complete: true, unavailableSymbols: [] } : {}),
+          errors,
+          metadata: {
+            view, comparedWith: "fund", firstFund: first.name, cik: first.cik, secondFund: second.name, secondCik: second.cik,
+            firstPeriod: first.latestForm?.periodOfReport ?? null, secondPeriod: second.latestForm?.periodOfReport ?? null,
+            comparedPeriod, overlap: comparedPeriod ? overlapWeight : null,
+            shown: Math.min(rows.length, limit), total: rows.length, truncated: rows.length > limit,
+            notices: [...flagNotices, read, [comparedPeriod ? `Quarter compared: ${comparedPeriod}` : "", cut].filter(Boolean).join(" | ")].filter(Boolean),
+          },
+        };
       }
       if (view === "crowding") {
         const { rows: sourceRows, ...metadata } = await loadCrowding(ctx.signal);

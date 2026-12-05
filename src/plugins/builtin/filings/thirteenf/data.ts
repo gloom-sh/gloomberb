@@ -21,7 +21,7 @@ import { isoDateDaysAgo, isoDateToday, isoDateYearsAgo } from "../../../../utils
 import { abortable, OperationTimeoutError, withDeadline } from "../../../../utils/async-deadline";
 import { logFailure } from "../../../../utils/log-failure";
 import { quarterFallbackText } from "./signals";
-import { cappedReadText } from "./report-notes";
+import { cappedReadText, THIRTEENF_MAX_LIMIT } from "./report-notes";
 import {
   amendmentKind,
   buildBrowserRows,
@@ -217,22 +217,33 @@ async function loadBrowserPage(
   }
 
   if (tab === "latest") {
-    const filings = await listThirteenFFilings(isoDateDaysAgo(21, now), to, latestLimit, signal, pageApiOptions);
+    const windowFrom = isoDateDaysAgo(21, now);
+    // One filer can submit many back-dated quarters in one day, so fetch extra raw filings before deduplicating per CIK.
+    let fetchLimit = Math.min(THIRTEENF_MAX_LIMIT, Math.max(latestLimit * 4, 60));
+    let filings = await listThirteenFFilings(windowFrom, to, fetchLimit, signal, pageApiOptions);
+    let rows = buildBrowserRows({ latestFilings: filings, source: "latest" });
+    while (rows.length < latestLimit && filings.length >= fetchLimit && fetchLimit < THIRTEENF_MAX_LIMIT) {
+      fetchLimit = THIRTEENF_MAX_LIMIT;
+      filings = await listThirteenFFilings(windowFrom, to, fetchLimit, signal, pageApiOptions);
+      rows = buildBrowserRows({ latestFilings: filings, source: "latest" });
+    }
+    const shownRows = rows.slice(0, latestLimit);
+    const shownCiks = new Set(shownRows.map((row) => row.cik));
     // An original filing or a restatement is its period's whole report, and an
     // amendment of unknown kind shows no totals either way: only one that adds
     // NEW HOLDINGS needs the fund's earlier filing for its quarter's totals.
-    const selected = dedupeLatestForms(filings).filter((form) => amendmentKind(form) === "new-holdings");
-    const rows = buildBrowserRows({ latestFilings: filings, source: "latest" });
+    const selected = dedupeLatestForms(filings).filter((form) => shownCiks.has(form.cik) && amendmentKind(form) === "new-holdings");
+    const hasMore = rows.length > latestLimit || (rows.length >= latestLimit && filings.length >= fetchLimit && fetchLimit < THIRTEENF_MAX_LIMIT);
     const result: BrowserLoadResult = {
-      rows,
+      rows: shownRows,
       period: filings[0]?.periodOfReport,
-      hasMore: filings.length >= latestLimit,
+      hasMore,
       nextOffset: offset + filings.length,
     };
-    fillReports(result, rows, loadReportsForFunds(selected.map((form) => ({ cik: form.cik, name: form.companyName })), {
+    fillReports(result, shownRows, loadReportsForFunds(selected.map((form) => ({ cik: form.cik, name: form.companyName })), {
       from, to, signal, ...apiOptions,
       periods: new Map(selected.map((form) => [form.cik, form.periodOfReport])),
-    }), (reports) => buildBrowserRows({ latestFilings: filings, reports, source: "latest" }), signal);
+    }), (reports) => buildBrowserRows({ latestFilings: filings, reports, source: "latest" }).slice(0, latestLimit), signal);
     return result;
   }
 

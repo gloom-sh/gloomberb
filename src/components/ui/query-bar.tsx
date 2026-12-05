@@ -179,13 +179,30 @@ function terminalFilterCells(filter: QueryBarFilter, menu: boolean): number {
   return filter.label.length + displayWidth(current?.short ?? current?.label ?? "") + 1;
 }
 
+const MAX_TERMINAL_SEARCH_CELLS = 48;
+
+/** Base width of the terminal search input before claiming unused row space. */
+function baseTerminalSearchCells(width: number): number {
+  return Math.max(16, Math.min(36, Math.floor(width * 0.3)));
+}
+
+/**
+ * Desired terminal search width to display the full placeholder (or typed value)
+ * without truncation: 2 cells for "/ " plus 1 cell for the input cursor.
+ */
+function wantedTerminalSearchCells(width: number, search: Pick<QueryBarSearch, "placeholder" | "value">): number {
+  const primary = typeof search.placeholder === "string" ? search.placeholder : search.placeholder[0] ?? "";
+  const needed = Math.max(displayWidth(primary), displayWidth(search.value)) + 3;
+  return Math.max(baseTerminalSearchCells(width), Math.min(MAX_TERMINAL_SEARCH_CELLS, needed));
+}
+
 /**
  * The cells a terminal query bar takes with every control drawn in full: what decides whether its inline filters
  * collapse to menus so the controls and as-of can keep their places. `meta` gives way by itself.
  */
 function terminalRowCells(width: number, { search, filters = [], view, asOf }: Pick<QueryBarProps, "search" | "filters" | "view" | "asOf">, filterMenus = false, viewMenu = false): number {
   const parts = [
-    ...search ? [Math.max(16, Math.min(36, Math.floor(width * 0.3)))] : [],
+    ...search ? [baseTerminalSearchCells(width)] : [],
     ...filters.map((filter) => terminalFilterCells(filter, filterMenus)),
     ...view ? [viewMenu
       ? displayWidth(view.options.find((option) => option.value === view.value)?.label ?? "")
@@ -222,7 +239,7 @@ function omittedTerminalFilters(
     : terminalFilterCells(filter, filterMenus);
   const viewAtEnd = !!view && !view.start;
   const fixed = [
-    ...search ? [Math.max(16, Math.min(36, Math.floor(width * 0.3)))] : [],
+    ...search ? [baseTerminalSearchCells(width)] : [],
     ...clear ? ["clear".length] : [],
     ...view ? [viewMenu ? displayWidth(view.options.find((option) => option.value === view.value)?.label ?? "")
       : scrolls(view.options) ? SCROLLING_STRIP_MIN_CELLS : segmentCells(view.options)] : [],
@@ -453,12 +470,41 @@ export function QueryBar({ width, search, filters = [], view, meta, asOf: given,
     metadata: { narrowing: narrowingCount, search: search?.value ?? null, view: view?.value ?? null, selections },
   });
 
+  const collapseInline = (!!asOf || !!view && !view.start) && filters.some(collapsibleInline)
+    && terminalRowCells(width, { search, filters, view, asOf }) > width;
+  const collapseView = collapseInline && !!view && !view.start
+    && terminalRowCells(width, { search, filters, view, asOf }, true) > width;
+  const showAsOf = asOf && (!collapseInline || terminalRowCells(width, { search, filters, view, asOf }, true, collapseView) <= width);
+  const omitted = omittedTerminalFilters(width, { search, filters, view, asOf: showAsOf ? asOf : undefined, meta, leading },
+    collapseInline, collapseView, narrowingCount >= 2);
+  const terminalSearchWidth = (() => {
+    if (!search) return 0;
+    const base = baseTerminalSearchCells(width);
+    if (leading || omitted.length > 0) return base;
+    const wanted = wantedTerminalSearchCells(width, search);
+    if (wanted <= base) return base;
+    const viewAtEnd = !!view && !view.start;
+    const usedParts = [
+      base,
+      ...filters.map((filter) => terminalFilterCells(filter, collapseInline)),
+      ...(narrowingCount >= 2 ? ["clear".length] : []),
+      ...(view ? [collapseView
+        ? displayWidth(view.options.find((option) => option.value === view.value)?.label ?? "")
+        : segmentCells(view.options)] : []),
+      ...(viewAtEnd || meta || showAsOf ? [0] : []),
+      ...(typeof showAsOf === "string" ? [displayWidth(showAsOf)] : []),
+      ...(meta ? [displayWidth(meta)] : []),
+    ];
+    const used = 2 + usedParts.reduce((sum, part) => sum + part, 0) + 2 * Math.max(0, usedParts.length - 1);
+    return Math.min(wanted, base + Math.max(0, width - used));
+  })();
+
   const searchNode = search ? (
     <InputSearchBar
       value={search.value}
       focused={search.focused}
       active={search.active}
-      width={HostQueryBar ? "100%" : Math.max(16, Math.min(36, Math.floor(width * 0.3)))}
+      width={HostQueryBar ? "100%" : terminalSearchWidth}
       focusToken={search.focusToken ?? 0}
       inputRef={inputRef}
       placeholder={search.placeholder}
@@ -624,11 +670,6 @@ export function QueryBar({ width, search, filters = [], view, meta, asOf: given,
     );
   }
 
-  const collapseInline = (!!asOf || !!view && !view.start) && filters.some(collapsibleInline)
-    && terminalRowCells(width, { search, filters, view, asOf }) > width;
-  const collapseView = collapseInline && !!view && !view.start
-    && terminalRowCells(width, { search, filters, view, asOf }, true) > width;
-  const showAsOf = asOf && (!collapseInline || terminalRowCells(width, { search, filters, view, asOf }, true, collapseView) <= width);
   const viewStrip = view ? collapseView ? (
     <SelectButton label={view.label ?? "View"} showLabel={false} value={view.value} options={view.options} onChange={(value) => choose(view, value)} />
   ) : (
@@ -643,8 +684,6 @@ export function QueryBar({ width, search, filters = [], view, meta, asOf: given,
     </Box>
   ) : null;
   const viewAtEnd = !!view && !view.start;
-  const omitted = omittedTerminalFilters(width, { search, filters, view, asOf: showAsOf ? asOf : undefined, meta, leading },
-    collapseInline, collapseView, narrowingCount >= 2);
   const omittedIds = new Set(omitted.map((filter) => filter.id));
   const omittedLabel = `${omitted.length} more ${omitted.length === 1 ? "filter" : "filters"}: ${omitted.map(queryBarFilterSummary).join(", ")}`;
   return (

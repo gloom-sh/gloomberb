@@ -24,10 +24,11 @@ import {
 } from "./scene";
 import {
   HeatPulseTracker,
-  heatTileLabelCells,
+  heatTileDirectionMark,
   heatTileLabelPx,
   heatTileMotion,
   heatTileValueWithSuffix,
+  terminalHeatTileLines,
 } from "./heat-tiles";
 
 type PreventableMouseEvent = { preventDefault(): void };
@@ -263,7 +264,7 @@ const VERTICAL_LABEL_STYLE: CSSProperties = {
 };
 
 const DomHeatTile = memo(function DomHeatTile({
-  id, rect, canvasWidth, canvasHeight, gap, label, value, valueSuffix, background, foreground,
+  id, rect, canvasWidth, canvasHeight, gap, label, value, valueSuffix, colorValue, background, foreground,
   selected, reducedMotion, resizing, glide, pulseCount, events,
 }: {
   id: string;
@@ -274,6 +275,7 @@ const DomHeatTile = memo(function DomHeatTile({
   label: string;
   value: string | null;
   valueSuffix: string | null;
+  colorValue: number | null;
   background: string;
   foreground: string;
   selected: boolean;
@@ -284,7 +286,12 @@ const DomHeatTile = memo(function DomHeatTile({
   pulseCount: number;
   events: SurfaceEvents;
 }) {
+  const directionMark = heatTileDirectionMark(colorValue);
   const text = heatTileLabelPx(rect.width - gap * 2, rect.height - gap * 2, label, value);
+  const shownTicker = text.tier === "ticker" && directionMark
+    && heatTileLabelPx(rect.width - gap * 2, rect.height - gap * 2, `${label}${directionMark}`, null).tier !== "none"
+    ? `${label}${directionMark}`
+    : label;
   const shownValue = heatTileValueWithSuffix(value, valueSuffix, {
     width: (text.vertical ? rect.height : rect.width) - gap * 2,
     valuePx: text.valuePx,
@@ -382,10 +389,15 @@ const DomHeatTile = memo(function DomHeatTile({
   const lines = (
     <>
       {text.tier !== "none" && (
-        <Text style={{ ...lineStyle, fontSize: text.tickerPx, fontWeight: 700, lineHeight: 1.12 }}>{label}</Text>
+        <Text style={{ ...lineStyle, fontSize: text.tickerPx, fontWeight: 700, lineHeight: 1.12 }}>{shownTicker}</Text>
       )}
       {text.tier === "full" && value && (
         <Text style={{ ...lineStyle, fontSize: text.valuePx, fontWeight: 500, lineHeight: 1.12 }}>{shownValue}</Text>
+      )}
+      {text.tier === "none" && directionMark && rect.width >= 10 && rect.height >= 10 && (
+        <Text style={{ ...lineStyle, fontSize: Math.min(11, Math.max(8, Math.floor(Math.min(rect.width, rect.height) * 0.65))), fontWeight: 700, lineHeight: 1 }}>
+          {directionMark}
+        </Text>
       )}
     </>
   );
@@ -651,6 +663,7 @@ function DomHeatTreemap<T>({
               label={item.label}
               value={item.primaryText ?? null}
               valueSuffix={item.primaryTextSuffix ?? null}
+              colorValue={item.colorValue ?? null}
               background={tileColors.background}
               foreground={tileColors.foreground}
               selected={tile.item.id === selectedId}
@@ -705,9 +718,8 @@ const TerminalHeatTile = memo(function TerminalHeatTile({
     : resolveHeatmapTileColors(colorValue, colors);
   const renderWidth = Math.max(1, width - (width >= 3 ? 1 : 0));
   const renderHeight = Math.max(1, height - (height >= 2 ? 1 : 0));
-  const tier = heatTileLabelCells(renderWidth, renderHeight, label, value);
   const shownValue = heatTileValueWithSuffix(value, valueSuffix, { width: renderWidth });
-  const lines = tier === "full" && shownValue ? [label, shownValue] : tier === "none" ? [] : [label];
+  const lines = terminalHeatTileLines(renderWidth, renderHeight, label, shownValue, colorValue);
   const top = Math.max(0, Math.floor((renderHeight - lines.length) / 2));
   return (
     <Box

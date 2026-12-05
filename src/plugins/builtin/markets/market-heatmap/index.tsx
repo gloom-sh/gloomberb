@@ -29,6 +29,7 @@ import type { GloomPlugin, PaneProps, PaneSettingField } from "../../../../types
 import type { TickerRecord } from "../../../../types/ticker";
 import { t, tf } from "../../../../i18n";
 import { priceColor } from "../../../../theme/colors";
+import { useThemeColors } from "../../../../theme/theme-context";
 import { MISSING_VALUE, displayWidth, formatCompact, formatCurrency, formatPercentRaw } from "../../../../utils/format";
 import { isPlainKey } from "../../../../utils/keyboard";
 import { useAppSelector, usePaneAppConfig, usePaneSettingValue, usePaneStateValue } from "../../../../state/app/context";
@@ -307,6 +308,7 @@ function useSettledLayoutItems<T>(items: readonly MetricTreemapItem<T>[], tolera
 }
 
 function MarketHeatmapPane({ focused, width, height }: PaneProps) {
+  const colors = useThemeColors();
   const { pinTicker } = usePluginTickerActions();
   const liveStreaming = useLiveStreamingSetting();
   const { nativePaneChrome } = useUiCapabilities();
@@ -688,15 +690,23 @@ function MarketHeatmapPane({ focused, width, height }: PaneProps) {
     const loadingSegment: PaneFooterSegment[] = !portfolioTab && loading
       ? [{ id: "loading", progress: true, parts: [{ text: "loading", tone: "muted" as const }] }]
       : [];
+    const legend: PaneFooterSegment = {
+      id: "legend",
+      parts: [
+        { text: "\u25bc Down", color: colors.negative },
+        { text: "\u25b2 Up", color: colors.positive },
+      ],
+    };
     // The caption takes the room the rest leaves, with "loading" counted in
     // always, so a refresh never squeezes the row; a narrow pane drops its
     // least important parts rather than truncating every segment.
-    const others = [...selected, ...failed, ...feed, ...(quoteDelay ? [quoteDelay] : [])];
+    const others = [...selected, legend, ...failed, ...feed, ...(quoteDelay ? [quoteDelay] : [])];
     const room = width - others.reduce((total, segment) => total + footerSegmentWidth(segment) + 1, 0) - LOADING_FOOTER_WIDTH - 1;
     const caption = shownBoard ? heatmapBoardCaption(shownBoard, { now: Date.now(), maxWidth: room }) : null;
     return {
       info: [
         ...selected,
+        legend,
         ...failed,
         ...(caption ? [{ id: "board", parts: [{ text: caption, tone: "muted" as const }] }] : []),
         ...feed,
@@ -704,7 +714,7 @@ function MarketHeatmapPane({ focused, width, height }: PaneProps) {
         ...(quoteDelay ? [quoteDelay] : []),
       ],
     };
-  }, [feedStatus, hasBoard, loadError, loading, portfolioTab, quoteDelay, selectedAsset, shownBoard, width]);
+  }, [colors.negative, colors.positive, feedStatus, hasBoard, loadError, loading, portfolioTab, quoteDelay, selectedAsset, shownBoard, width]);
 
   return (
     <Box flexDirection="column" width={width} height={height}>

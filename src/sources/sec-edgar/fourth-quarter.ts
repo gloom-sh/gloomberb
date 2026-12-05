@@ -100,22 +100,48 @@ export function secFourthQuarters(fields: StatementGapField[], observations: rea
       continue;
     }
     const within = concept.filter((fact) => fact.start >= year.start && fact.end < year.end);
-    const nineMonths = within.filter((fact) => {
+    const nineMonthFacts = within.filter((fact) => {
       const length = days(fact.start, fact.end);
       return fact.start === year.start && length >= 250 && length <= 290;
-    }).sort(byFiled).at(-1);
+    }).sort(byFiled);
+    const nineMonths = nineMonthFacts.at(-1);
     if (!nineMonths) continue;
+    // Filing dates on which this concept revised an earlier report of the same span (e.g. discontinued operations).
+    const restatingFilings = new Set<string>();
+    for (const later of concept) {
+      if (concept.some((earlier) => earlier.start === later.start && earlier.end === later.end
+        && earlier.filed < later.filed && isRevision(earlier, later))) {
+        restatingFilings.add(later.filed);
+      }
+    }
+    // The 10-K that reported `year` restated a prior comparative, or `year` itself was restated from an earlier 10-K.
+    const yearRestated = restatingFilings.has(year.filed)
+      || concept.some((earlier) => earlier.start === year.start && earlier.end === year.end
+        && earlier.filed < year.filed && isRevision(earlier, year));
+    // A comparative 9M filed on or after a restating 10-K shares that 10-K's presentation when the 9M itself was revised onto it.
+    const nineMonthsRevisedOntoYear = yearRestated
+      && nineMonths.filed >= year.filed
+      && days(year.end, nineMonths.filed) <= RESTATEMENT_WINDOW_DAYS
+      && nineMonthFacts.some((earlier) => earlier.filed < nineMonths.filed && isRevision(earlier, nineMonths));
     // Restated comparatives arrive with the following year's filings; a
     // re-tagged period long after that is not a presentation of this year.
-    const restated = within.some((later) => later.end <= nineMonths.end && later.filed > nineMonths.filed
+    const laterWithinRevision = within.some((later) => later.end <= nineMonths.end && later.filed > nineMonths.filed
       && days(year.end, later.filed) <= RESTATEMENT_WINDOW_DAYS
       && within.some((earlier) => earlier.start === later.start && earlier.end === later.end
         && earlier.filed < later.filed && isRevision(earlier, later)));
+    // Unrestated 10-K vs later restated 9M comparative (from a subsequent year's restatement) also mixes bases.
+    const nineMonthsRestatedPastYear = !yearRestated
+      && nineMonths.filed > year.filed
+      && days(year.end, nineMonths.filed) <= RESTATEMENT_WINDOW_DAYS
+      && nineMonthFacts.some((earlier) => earlier.filed < nineMonths.filed && isRevision(earlier, nineMonths));
+    const mixedBasis = laterWithinRevision
+      || nineMonthsRestatedPastYear
+      || (yearRestated && !nineMonthsRevisedOntoYear);
     result.push({
       date: year.end,
       fields,
       annual: year.val,
-      ...(restated ? {} : { fourthQuarter: year.val - nineMonths.val }),
+      ...(mixedBasis ? {} : { fourthQuarter: year.val - nineMonths.val }),
     });
   }
   return result.sort((left, right) => left.date.localeCompare(right.date));
