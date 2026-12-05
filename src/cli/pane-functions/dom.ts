@@ -474,7 +474,7 @@ async function buildDomPaneReportFromRender(
   const headingSymbols = result.symbols.length || binding?.kind !== "fixed" ? result.symbols : [binding.symbol];
   // The figures beside a table say what it is read with (OMON's ATM IV, DES Ownership's Period): the report keeps them.
   const figures = hasStructuredRows ? renderedFigures(result.render, notices) : [];
-  const figureLines = figures.map((figure) => `${figure.label}: ${figure.value}`);
+  const figureLines = figures.map((figure) => cliPlainText(`${figure.label}: ${figure.value}`));
   // A wall in place of the whole pane: nothing was read, so the report says
   // what is locked and how to reach it, and cites no source.
   const gate = !hasStructuredRows ? result.render.accessGate ?? null : null;
