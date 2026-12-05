@@ -376,10 +376,9 @@ export function OptionsScenarioPane({ width, height, focused }: PaneProps) {
     // A spot other than the last price says what it is: the one the quote mids imply, or a typed what-if.
     { id: "spot", label: "Spot", value: money(scenario.position.spot),
       detail: spotBasis === "implied by option quotes" ? earlierSession ? "implied · earlier option session" : "per share, implied" : spotBasis === "typed" ? "per share, typed"
-        : spotTimed ? `per share, ${spotStamp}` : "per share",
-      // The band keeps its columns: the stamp's day, its time, then the stamp give way first.
-      ...(spotTimed ? { detailVariants: [...scenarioSpotStampVariants(spotBasis!, spotObservedAt)
-        .map((form) => `per share, ${form}`), "per share"] } : {}) },
+        : spotTimed ? spotStamp : "per share",
+      // The band keeps its columns: the stamp's day, its time, then the basis give way first.
+      ...(spotTimed ? { detailVariants: [...scenarioSpotStampVariants(spotBasis!, spotObservedAt), spotBasis!] } : {}) },
     { id: "value", label: "Value", value: money(scenario.valuation.price), detail: valueUnit },
     { id: "max-profit", label: "Max profit", value: risk?.unlimitedProfit ? "Unlimited" : money(risk?.maxProfit ?? null) },
     { id: "max-loss", label: "Max loss", value: risk?.unlimitedLoss ? "Unlimited" : money(risk?.maxLoss ?? null) },
