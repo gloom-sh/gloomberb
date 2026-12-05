@@ -64,7 +64,8 @@ import {
   type AppState,
 } from "../../../../state/app/context";
 import { colors } from "../../../../theme/colors";
-import { isUsListingExchange, parsePublicTickerKey, publicTickerKey, canonicalExchange } from "../../../../utils/exchanges";
+import { isUsListingExchange, parsePublicTickerKey, publicTickerKey, canonicalExchange, usIndexPublisherMarket } from "../../../../utils/exchanges";
+import { barPeriodToDate } from "../../../../market-data/market/bar-period";
 import { getTimeSeriesField, isMarketFieldId } from "../../../../time-series/field-catalog";
 import { isDatasetChart, isOhlcSeriesStyle } from "../../../../time-series/spec";
 import { useThemeColors } from "../../../../theme/theme-context";
@@ -242,7 +243,7 @@ const BAR_NAMES: Record<string, string> = { "1d": "daily", "1wk": "weekly", "1mo
  */
 function chartBarsNotice(
   spec: Pick<ChartSpec, "viewport">,
-  series: readonly Pick<ResolvedSeries, "historyResolution" | "barSize" | "points">[],
+  series: readonly Pick<ResolvedSeries, "historyResolution" | "barSize" | "points" | "timeBasis">[],
   now = Date.now(),
 ): string | null {
   const bars = series.find((entry) => entry.historyResolution && entry.points.length > 0);
@@ -253,19 +254,24 @@ function chartBarsNotice(
     ? `${spec.viewport.dateWindow.start} to ${spec.viewport.dateWindow.end}`
     : spec.viewport.range;
   const start = (newest.barStart ?? newest.date).getTime();
-  const day = (time: number) => formatUtcDayTime({ time, dateOnly: true }, now);
+  const day = (time: number) => formatUtcDayTime({ time, dateOnly: true }, 0);
   const name = BAR_NAMES[size] ?? `${size}`;
   if (size === "1wk" || size === "1mo") {
     const period = size === "1wk" ? "week" : "month";
     const startDate = new Date(start);
-    const forming = size === "1wk"
-      ? now < start + 7 * 86_400_000
-      : startDate.getUTCFullYear() === new Date(now).getUTCFullYear() && startDate.getUTCMonth() === new Date(now).getUTCMonth();
+    const rawVenue = bars.timeBasis?.exchange;
+    const venue = rawVenue && usIndexPublisherMarket(rawVenue) ? "NYSE" : rawVenue;
+    const startDay = startDate.toISOString().slice(0, 10);
+    const forming = venue
+      ? barPeriodToDate(startDay, period, venue, now) != null
+      : size === "1wk"
+        ? now < start + 5 * 86_400_000
+        : startDate.getUTCFullYear() === new Date(now).getUTCFullYear() && startDate.getUTCMonth() === new Date(now).getUTCMonth();
     const volume = forming && newest.volume != null && newest.volume > 0;
     return `${range} of ${name} bars; the newest is the ${period} of ${day(start)}${forming ? ", to date" : ""}${volume ? `, its volume that ${period}'s so far` : ""}.`;
   }
   if (size === "1d") return `${range} of daily bars; the newest is ${day(start)}.`;
-  return `${range} of ${name} bars; the newest starts ${formatUtcDayTime({ time: start, dateOnly: false }, now)} UTC.`;
+  return `${range} of ${name} bars; the newest starts ${formatUtcDayTime({ time: start, dateOnly: false }, 0)} UTC.`;
 }
 
 const QUICK_ADD_CAPTURE = "quick-add";
@@ -1636,7 +1642,12 @@ export function ChartComposerResearchTab({ focused, width, height, onCapture }: 
   const symbol = paneSymbol ? publicTickerKey(paneSymbol, ticker?.metadata.exchange) : null;
   // An option contract opens on the range its own history fills; a chart the researcher set keeps its range.
   const optionRange = useOptionChartRange(ticker);
-  const fallback = useMemo(() => symbol ? buildPriceChartPreset(symbol, optionRange ?? undefined) : buildEmptyChartPreset(), [optionRange, symbol]);
+  const fallback = useMemo(() => {
+    if (!symbol) return buildEmptyChartPreset();
+    const preset = buildPriceChartPreset(symbol, optionRange ?? undefined);
+    if (preset.series.length > 0 || !paneSymbol || symbol === paneSymbol) return preset;
+    return buildPriceChartPreset(paneSymbol, optionRange ?? undefined);
+  }, [optionRange, paneSymbol, symbol]);
   const [storedSpec, setStoredSpec] = usePaneSettingValue<unknown>(CHART_SPEC_SETTING_KEY, fallback);
   const spec = useMemo(() => parseChartSpecOr(storedSpec, fallback), [fallback, storedSpec]);
   const previousSymbolRef = useRef(symbol);

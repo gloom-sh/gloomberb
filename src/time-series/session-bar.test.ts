@@ -13,19 +13,28 @@ const apple: Quote = {
 };
 const options = { now: saturday, barSize: "1d" as const };
 
-test("history and completed-close consumers keep only the verified cash close from either kind of suspect daily row", () => {
+test("history and completed-close consumers keep finalized OHLCV when close matches regular close, and strip suspect or partial rows to the verified close", () => {
   const prior = { date: new Date("2026-11-25"), open: 353.48, high: 356.75, low: 345.13, close: 355.58, volume: 54_285_300 };
   for (const { quote, row } of [
     { quote: apple, row: { date: day, open: 358.21, high: 359.5, low: 355.64, close: 359.25, volume: 22_825_593 } },
     { quote: { ...apple, symbol: "SPY", listingExchangeName: "ARCA", instrumentType: "ETF", price: 731.3, regularClose: 728.32 },
       row: { date: day, open: 725.86, high: 731.3, low: 719.61, close: 731.3, volume: 40_502_032 } },
   ]) {
-    const expected = [prior, { date: day, close: quote.regularClose }];
-    for (const latest of [row, { ...row, close: quote.regularClose! }, { ...row, partial: true },
-      { date: day, close: quote.regularClose!, partial: true }]) {
-      expect(withSessionBar([prior, latest], quote, options)).toEqual(expected);
-      expect(finalDailyBars([prior, latest], options, quote)).toEqual(expected);
+    const stripped = [prior, { date: day, close: quote.regularClose }];
+    // Mismatched close, partial rows, or OHLC integrity violations keep only the verified close.
+    for (const latest of [
+      row,
+      { ...row, partial: true },
+      { date: day, close: quote.regularClose!, partial: true },
+      { ...row, high: quote.regularClose! - 5, close: quote.regularClose! },
+    ]) {
+      expect(withSessionBar([prior, latest], quote, options)).toEqual(stripped);
+      expect(finalDailyBars([prior, latest], options, quote)).toEqual(stripped);
     }
+    // A finalized non-partial bar whose close already matches regularClose and passes OHLC integrity keeps full OHLCV.
+    const finalized = { ...row, close: quote.regularClose! };
+    expect(withSessionBar([prior, finalized], quote, options)).toEqual([prior, finalized]);
+    expect(finalDailyBars([prior, finalized], options, quote)).toEqual([prior, finalized]);
   }
 });
 

@@ -179,14 +179,21 @@ export function verifiedUsDailyClose(
     ? { close, time: bell } : null;
 }
 
-/** Verify only a daily cash row's close: today's history has no regular-session provenance for its other fields. */
+/**
+ * Reconcile a US daily cash row with its verified regular close.
+ * A finalized non-partial bar whose close already matches the verified close
+ * and whose OHLC values pass integrity checks keeps its full OHLCV fields;
+ * partial, mismatched, or inconsistent rows keep only the verified close.
+ */
 export function reconcileUsDailyClose(points: PricePoint[], quote: Quote | null | undefined, options: SessionBarOptions): PricePoint[] {
   const last = points.at(-1);
   const observation = verifiedUsDailyClose(last, quote, options);
   if (!last || !observation) return points;
   const { close } = observation;
-  if (!last.partial && last.close === close && last.open == null && last.high == null && last.low == null
-    && last.volume == null && last.venueVolume == null && last.volumeBasis == null) return points;
+  const closeTolerance = Math.max(1e-7, Math.abs(close) * 1e-6);
+  if (!last.partial && Math.abs(last.close - close) <= closeTolerance && !pricePointIntegrity(last)) {
+    return last.close === close ? points : [...points.slice(0, -1), { ...last, close }];
+  }
   return [...points.slice(0, -1), { date: last.date, close }];
 }
 

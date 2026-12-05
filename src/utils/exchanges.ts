@@ -346,5 +346,8 @@ export function storedKeyListing(key: string, exchange?: string): { symbol: stri
 export function publicTickerKey(symbol: string, exchange?: string): string {
   const parsed = parsePublicTickerKey(symbol);
   const publicValue = publicExchange(parsed.exchange ?? exchange);
+  if (parsed.symbol.startsWith("^") && publicValue && (usIndexPublisherMarket(publicValue) || /\s/.test(publicValue))) {
+    return parsed.symbol;
+  }
   return publicValue ? `${parsed.symbol}:${publicValue}` : parsed.symbol;
 }

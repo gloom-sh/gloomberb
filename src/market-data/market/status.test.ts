@@ -21,6 +21,7 @@ import {
   regularSessionMove,
 } from "./status";
 import { parseListingDelisting } from "../quotes/delisting";
+import { formatExtendedPrintAsOf, formatQuoteSessionAsOf, quoteBookTimeParts } from "../quotes/time";
 import { indexLevelMarketState } from "./index-level";
 import { mergeQuoteContribution, normalizeQuoteContribution } from "../quotes/contributions";
 import { resolveCanonicalQuote, upsertQuoteContributionMap } from "../quotes/resolution";
@@ -711,4 +712,28 @@ test("history-repaired closed index moves stay stable over stream", async () => 
   });
   expect(newerChangedClose.previousClose).toBe(9125.0);
   expect(newerChangedClose.previousCloseSource).toBeUndefined();
+});
+
+test("weekend quote books never read after-hours outside extended hours, and extended print timestamps carry the calendar date", () => {
+  const saturday = Date.parse("2026-12-05T16:00:00Z");
+  const duringFridayAfterHours = Date.parse("2026-12-05T00:59:30Z");
+  const tlt: Quote = {
+    symbol: "TLT", currency: "USD", price: 87.90, change: -0.71, changePercent: -0.80,
+    previousClose: 88.87, regularClose: 88.16, regularCloseSessionDate: "2026-12-04",
+    changeSessionDate: "2026-12-04",
+    postMarketPrice: 87.90, postMarketChange: -0.26, postMarketChangePercent: -0.29,
+    bid: 87.98, ask: 88.08, bidAskTime: Date.parse("2026-12-05T00:59:00Z"),
+    dataSource: "delayed", marketState: "POSTPOST", listingExchangeName: "NASDAQ",
+    lastUpdated: Date.parse("2026-12-05T00:48:00Z"),
+  };
+  const spy: Quote = { ...tlt, symbol: "SPY", listingExchangeName: "ARCA", bidAskTime: Date.parse("2026-12-05T01:00:00Z") };
+
+  // On Saturday afternoon (outside extended hours), both 00:59 UTC (19:59 ET) and 01:00 UTC (20:00 ET) read "last quote", never "after-hours".
+  expect(quoteBookTimeParts(tlt, saturday)).toEqual(["Sat 5 Dec 2026 00:59 UTC", "last quote", "delayed"]);
+  expect(quoteBookTimeParts(spy, saturday)).toEqual(["Sat 5 Dec 2026 01:00 UTC", "last quote", "delayed"]);
+  // During actual Friday after-hours (19:59:30 ET), the 19:59 ET book reads "after-hours".
+  expect(quoteBookTimeParts(tlt, duringFridayAfterHours)).toEqual(["Sat 5 Dec 2026 00:59 UTC", "after-hours", "delayed"]);
+  // After-hours and closed-session timestamps always carry the calendar date and 4-digit year, even on the same UTC day.
+  expect(formatExtendedPrintAsOf(tlt, saturday)).toBe("Sat 5 Dec 2026 00:48 UTC");
+  expect(formatQuoteSessionAsOf(tlt, saturday)).toBe("CLOSED · Fri 4 Dec 2026 21:00 UTC");
 });

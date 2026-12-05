@@ -83,8 +83,11 @@ test("text names a listing stored under its venue's MIC as it is typed, and leav
     expect(displayListingKeys(text)).toBe(text);
   }
   expect(readableError("No quote for 0700:XHKG")).toBe("No quote for 0700:HKEX");
-  // Caret indices display plainly without an exchange suffix.
+  // Caret indices display plainly without an exchange suffix, and US index publisher feeds stay bare in public keys.
   expect(displayTickerKey("^GDAXI:XETRA")).toBe("^GDAXI");
   expect(displayTickerKey("^GSPC:SNP")).toBe("^GSPC");
   expect(displayTickerKey("VOW3:XETR")).toBe("VOW3:XETRA");
+  expect(publicTickerKey("^VIX", "CBOE INDICES")).toBe("^VIX");
+  expect(publicTickerKey("^GSPC", "SNP")).toBe("^GSPC");
+  expect(publicTickerKey("^FTSE", "LSE")).toBe("^FTSE:XLON");
 });

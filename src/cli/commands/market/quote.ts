@@ -6,7 +6,7 @@ import type { Quote } from "../../../types/financials";
 import { nearParCoinPriceDigits, quoteFormatOptions, currencyPriceMinDigits, formatMarketPrice, formatMarketPriceWithCurrency, penceFigure, withCurrencyMinorDigits } from "../../../market-data/market/format";
 import { quoteVolumeCurrency, isIndexLevel, reportedQuoteVolume, YIELD_INDEX_EXPORT_UNIT, INDEX_POINTS_EXPORT_UNIT } from "../../../market-data/market/index-level";
 import { quoteChangeBasis, changeBasisLabel, changeBasisNote, quotePreviousCloseDate, printPredatesChangeBasis, closeDayLabel, futuresQuoteFromSettle, changeBasisJson, quoteSettleText } from "../../../market-data/market/change-basis";
-import { asOfClock } from "../../../market-data/quotes/time";
+import { formatDatedUtcClock } from "../../../market-data/quotes/time";
 import { type ExtendedSession, EXTENDED_SESSION_LABELS, getExtendedSessionDisplay, getQuoteSessionFields, headlineCloseDate, extendedPrintTime, quoteSessionStateLabel, quoteSessionLabel, quoteHeadlineTime, getRegularSessionDisplay } from "../../../market-data/market/status";
 import { withMarketData } from "../../context";
 import { takeOption, takeFlagOption } from "../command-utils";
@@ -518,7 +518,7 @@ function quoteRows(results: QuoteCliRecord[], now = Date.now()) {
       ...quote?.dailyClose ? { nominalLabel: dailyCloseSessionLabel(quote) ?? undefined } : {},
       // Last as a completed session's close beside an extended print: Updated names the close's day (Tue 17 Nov
       // close), the print its own time, so neither price reads as the other's. JSON keeps updatedAt as it was.
-      ...closeBesidePrint ? { nominalLabel: closeDayLabel(closeBesidePrint.date, now), extendedAt: asOfClock(Math.min(closeBesidePrint.printedAt, now), now) } : {},
+      ...closeBesidePrint ? { nominalLabel: closeDayLabel(closeBesidePrint.date, now), extendedAt: formatDatedUtcClock(Math.min(closeBesidePrint.printedAt, now)) } : {},
     };
   });
 }

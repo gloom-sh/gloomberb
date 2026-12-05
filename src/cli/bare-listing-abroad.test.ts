@@ -309,6 +309,7 @@ test("a rendered table keeps the figures, notices and source beside it, and an e
     expect(explained.failure).toBeUndefined();
     const unexplained = await runFrankfurtDes(config);
     expect(unexplained.failure).toBeDefined();
+    expect(paneShot.paneStateMarkers("Range 1Y Add a series to start the chart").empty).toContain("Add a series to start the chart");
   } finally {
     render.mockRestore();
     prepare.mockRestore();

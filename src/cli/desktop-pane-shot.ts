@@ -1115,6 +1115,8 @@ const ERROR_STATE_PATTERNS = [
 ];
 
 const EMPTY_STATE_PATTERNS = [
+  /\bAdd a series to start the chart\b/gi,
+  /\bNo observations in this range\b/gi,
   /\bNo chart data\b/gi,
   /\bNo graph data\b/gi,
   /\bNo historical prices\b/gi,
