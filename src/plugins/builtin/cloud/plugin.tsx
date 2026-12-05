@@ -7,6 +7,7 @@ import { composeBuiltinPlugin, type PluginModule } from "../plugin-module";
 import { askgConversationListStore } from "./askg/conversation-store";
 import { ASKG_PANE_ID, ASKGPane } from "./askg/pane";
 import { askGloomQuestion, requestASKGPaneAttachment } from "./askg/pending-question";
+import { openAskFullView, registerAskFullView } from "./askg/full-view";
 import { registerAskGloomPaneHandler } from "../../../ask-gloom/pane-request";
 import { registerCloudAuthCommands } from "./auth-commands";
 import { registerMcpConnectCommand } from "./mcp-connect/command";
@@ -76,6 +77,8 @@ const ASKG_TEMPLATE_ID = "askg-pane";
 
 /** While Ask Gloom is on, every pane offers to be asked about. */
 let removeAskGloomPaneHandler: (() => void) | null = null;
+/** Ask as a full view of the desktop app, where the profile turned its tab on. */
+let removeAskFullView: (() => void) | null = null;
 
 const askgModule: PluginModule = {
   setup(ctx) {
@@ -88,10 +91,14 @@ const askgModule: PluginModule = {
       requestASKGPaneAttachment(attachment);
       ctx.createPaneFromTemplate(ASKG_TEMPLATE_ID);
     });
+    removeAskFullView?.();
+    removeAskFullView = registerAskFullView(ctx, ASKG_PANE_ID);
   },
   dispose() {
     removeAskGloomPaneHandler?.();
     removeAskGloomPaneHandler = null;
+    removeAskFullView?.();
+    removeAskFullView = null;
   },
   panes: [{
     id: ASKG_PANE_ID,
@@ -126,6 +133,9 @@ const askgModule: PluginModule = {
       // The question is handed to the pane directly, so it is never persisted
       // with the layout and never replayed on the next launch.
       askGloomQuestion(options?.arg ?? "");
+      // With the Ask tab on, the question (or the pane asked about) goes
+      // there, and no window opens over the layout.
+      if (openAskFullView()) return null;
       // One assistant: a second question focuses the conversation already open
       // and asks there instead of stacking another pane.
       return { placement: "floating", instanceId: "askg:main" };

@@ -48,6 +48,7 @@ import { useBrokerImportRuntime } from "./app/runtime/broker-import";
 import { useDesktopDeepLinkRuntime } from "./app/runtime/desktop-deeplink";
 import { useDesktopApplicationMenuRuntime } from "./app/runtime/desktop-menu";
 import { useAppGlobalShortcuts } from "./app/global-shortcuts";
+import { bindFullViewHost } from "./full-views/registry";
 import { AppDialogBridge } from "./app/dialog-bridge";
 import { KeybindingsProvider, useResolvedKeybindings } from "./app/keybindings";
 import { useAppPaneRuntime } from "./app/pane-runtime";
@@ -450,6 +451,16 @@ function AppInner({
     stateRef,
     tickerRepository,
   });
+
+  // Full views (Ask) take the main window only: a popped-out pane or a second
+  // window has none, and a question asked from one opens what it opened before.
+  useEffect(() => (appWideWorkElsewhere ? undefined : bindFullViewHost({
+    getConfig: () => stateRef.current.config,
+    open: (id) => {
+      if (stateRef.current.commandBarOpen) dispatch({ type: "SET_COMMAND_BAR", open: false });
+      dispatch({ type: "OPEN_FULL_VIEW", id });
+    },
+  })), [appWideWorkElsewhere, dispatch, stateRef]);
 
   // Wire up app-level notifications.
   pluginRegistry.bindHost({ notify: appNotifier.notify });

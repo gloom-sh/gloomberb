@@ -94,7 +94,8 @@ const RELEASES = Array.from({ length: 6 }, (_, index) => ({
 /** Answers the release feed in the page; anything else fails. */
 export function installLayoutFetches(params?: URLSearchParams): void {
   if (params?.get("pane") === "calls") installCallFetches(params);
-  if (params?.get("pane") === "askg") installAskgFetches();
+  // Ask is also a full view over any of these layouts (`fullView`).
+  if (params?.get("pane") === "askg" || params?.has("fullView")) installAskgFetches(params.has("fullView"));
   if (params?.get("pane") === "risk") installRiskFetches();
   if (params?.get("pane") === "ek") installFilingEventFetches();
   if (params?.get("pane") === "jobs") installJobsFetches();
@@ -452,18 +453,34 @@ function askgSourceRegistry(): PluginRegistry {
   return {
     panes: new Map([pane("financials", "Financials", "F"), pane("ticker-detail", "Ticker", "T")]),
     paneTemplates: new Map([template("financials-pane", "financials", "Financials", "FA"), template("ticker-detail-pane", "ticker-detail", "Ticker", "T")]),
+    // The status bar under Ask's full view asks for its widgets.
+    renderSlot: () => null,
   } as unknown as PluginRegistry;
 }
 
 /**
  * Gloom Cloud for Ask Gloom: signed in on Pro, with one invented conversation
  * the pane reopens as the one it last showed, its answer citing two reads.
+ * `earlier` lists more of them from the days before, as a full view's rail shows them.
  */
-function installAskgFetches(): void {
-  const summary = { id: "conv-fixture", title: "Lumen margins", messageCount: 2, lastMessageAt: FIXTURE_AT, createdAt: FIXTURE_AT, updatedAt: FIXTURE_AT };
+function installAskgFetches(earlier = false): void {
+  const at = earlier ? new Date(Date.now() - 3_600_000).toISOString() : FIXTURE_AT;
+  const summary = { id: "conv-fixture", title: "Lumen margins", messageCount: 2, lastMessageAt: at, createdAt: at, updatedAt: at };
+  const before = (hours: number, title: string) => {
+    const then = new Date(Date.now() - hours * 3_600_000).toISOString();
+    return { id: `conv-${hours}`, title, messageCount: 2, lastMessageAt: then, createdAt: then, updatedAt: then };
+  };
+  const items = earlier ? [
+    summary,
+    before(30, "Holdings reporting this week"),
+    before(34, "Classroom kit orders by season"),
+    before(80, "Observatory backlog against last year"),
+    before(130, "Which suppliers make the rare-earth glass the lenses need?"),
+    before(500, "River studio output since June"),
+  ] : [summary];
   const tool = (ref: number, name: string, args: Record<string, string>) => ({ toolCallId: `call-${ref}`, name, origin: "server", status: "ok", args, rowCount: 8, ref });
   signInOnPro((path) => {
-    if (path.endsWith("/askg/conversations")) return Response.json({ count: 1, items: [summary] });
+    if (path.endsWith("/askg/conversations")) return Response.json({ count: items.length, items });
     if (path.endsWith("/askg/conversations/conv-fixture")) {
       return Response.json({
         ...summary,

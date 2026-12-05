@@ -26,6 +26,7 @@ import {
   withFocusedPane,
 } from "./layout";
 import { keepBusyPanes } from "./busy-panes";
+import { reduceFullView } from "./full-view";
 import { reduceLayoutAction } from "./layout-reducer";
 import { paneStateChoiceKeys, pluginChoiceKey, withPaneChoices } from "./pane-choices";
 import type { AppAction, AppState, CollectionSortPreference, PaneRuntimeState } from "./types";
@@ -55,8 +56,9 @@ function countEmptyCommandBarOpen(state: AppState): AppState {
 
 export function appReducer(state: AppState, action: AppAction): AppState {
   // A pane at work goes along when another layout takes the screen, or the
-  // change would release it with its work (busy-panes.ts).
-  return keepBusyPanes(state, reduceAppAction(state, action), action);
+  // change would release it with its work (busy-panes.ts). A full view gives
+  // the window back to a layout that is chosen or shown a pane (full-view.ts).
+  return reduceFullView(state, keepBusyPanes(state, reduceAppAction(state, action), action), action);
 }
 
 function reduceAppAction(state: AppState, action: AppAction): AppState {
@@ -435,5 +437,7 @@ export function createInitialState(config: AppConfig, sessionSnapshot: AppSessio
     updateCheckInProgress: false,
     updateNotice: null,
     layoutHistory: {},
+    // Where the app was closed; it shows only while that full view is on offer.
+    activeFullViewId: sessionSnapshot?.activeFullViewId ?? null,
   };
 }

@@ -113,6 +113,19 @@ import {
   LEAVE_OUT_PANE_KEY,
 } from "./attached-pane";
 import { ASKGConversationSidebar } from "./sidebar";
+import { ASKG_FULL_VIEW_PANE_ID, askFullViewOffered, setAskFullViewAttention } from "./full-view";
+import {
+  ASK_COLUMN_CELLS,
+  ASK_CONVERSATION_COLUMN_STYLE,
+  ASK_PROSE_STYLE,
+  ASK_RAIL_CELLS,
+  ASK_RAIL_MIN_VIEW_CELLS,
+  ASK_READING_CHARACTERS_PER_CELL,
+  AskFullViewFrame,
+  AskRail,
+  AskSendControl,
+  useAskFullView,
+} from "./full-view-layout";
 import {
   activeTurn,
   canRateTurn,
@@ -562,16 +575,20 @@ function TurnView({
   // The desktop and the web wrap the answer in CSS, in the reading column; a
   // table is laid out in characters, so it is fitted to that column's measure.
   const { nativePaneChrome } = useUiCapabilities();
-  const answerWidth = nativePaneChrome ? Math.min(width, READER_MEASURE_CHARACTERS) : width;
+  // The Ask tab's column is as wide as its blocks are; its prose is set in reading type.
+  const fullView = useAskFullView();
+  const columnWidth = nativePaneChrome && !fullView ? Math.min(width, READER_MEASURE_CHARACTERS) : width;
   // A chart or a table is laid out in cells, so it takes the cells that column has.
-  const blockColumn = useBlockColumn(answerWidth);
+  const blockColumn = useBlockColumn(columnWidth);
+  const answerWidth = fullView ? Math.max(24, Math.floor(blockColumn.width * ASK_READING_CHARACTERS_PER_CELL)) : columnWidth;
+  const proseStyle = fullView ? ASK_PROSE_STYLE : undefined;
   return (
-    <Box flexDirection="column" paddingTop={1}>
+    <Box flexDirection="column" paddingTop={fullView ? 2 : 1}>
       {blockColumn.rule}
       <TurnQuestion text={turn.prompt} width={width} />
       {tools}
       {segments ? segments.map((segment, index) => (segment.kind === "text" ? (
-        <Box key={index} paddingTop={1}>
+        <Box key={index} paddingTop={1} style={proseStyle}>
           <MarkdownText
             text={segmentTexts?.[index] ?? segment.text}
             lineWidth={answerWidth}
@@ -587,7 +604,7 @@ function TurnView({
       ) : (
         <PlacedBlock key={index} segment={segment} width={blockColumn.width} openTicker={openTicker} />
       ))) : answerText ? (
-        <Box paddingTop={1}>
+        <Box paddingTop={1} style={proseStyle}>
           <MarkdownText
             text={answer}
             lineWidth={answerWidth}
@@ -763,16 +780,26 @@ export function ASKGPane({ paneId, focused, width, height }: PaneProps) {
     askgConversationListStore.ensureLoaded();
   }, [planAccess.emailVerified]);
 
+  // The Ask tab: this pane with the window to itself (full-view.ts), its
+  // conversations on a rail that stays until it is folded away.
+  const fullView = !!nativePaneChrome && paneId === ASKG_FULL_VIEW_PANE_ID;
+  const [railOpen, setRailOpen] = usePaneSessionState("askg:rail", true, paneId);
+  const railFits = width >= ASK_RAIL_MIN_VIEW_CELLS;
+  const railShown = fullView && railOpen && railFits;
+
   // Any stored conversation is worth going back to, including the only one when it is not the one on screen.
-  const listRoom = conversations.conversations.length > 0 && height >= 8;
+  const listRoom = conversations.conversations.length > 0 && height >= 8 && (!fullView || railFits);
   const listBeside = shouldShowPaneSidebar(conversations.conversations.length, width, height, 1);
+  // The list has the keyboard. In a layout that is also when it is drawn.
   const showSidebar = listRoom && sidebarFocused;
-  const listCoversBody = showSidebar && !listBeside;
-  const sidebarWidth = !showSidebar
-    ? 0
-    : listCoversBody
-      ? width
-      : getPaneSidebarWidth(width, !!nativePaneChrome, conversations.width);
+  const listCoversBody = !fullView && showSidebar && !listBeside;
+  const sidebarWidth = fullView
+    ? (railShown ? ASK_RAIL_CELLS : 0)
+    : !showSidebar
+      ? 0
+      : listCoversBody
+        ? width
+        : getPaneSidebarWidth(width, !!nativePaneChrome, conversations.width);
 
   const running = isTurnRunning(state);
   // The draft lives only as long as the pane does, and an answer coming in
@@ -1022,12 +1049,16 @@ export function ASKGPane({ paneId, focused, width, height }: PaneProps) {
     dispatch({ type: "SET_INPUT_CAPTURED", captured: false });
   }, [dispatch]);
 
+  // Every Ask Gloom pane hears a hand-off, and one answers it: the Ask tab
+  // while it is on offer, which is where a question then opens.
+  const takesRequests = fullView || !askFullViewOffered(config);
+
   // A question typed at the command bar, either opening this pane or landing
   // in the conversation already open here.
-  useEffect(() => subscribeASKGQuestions((question) => {
+  useEffect(() => (takesRequests ? subscribeASKGQuestions((question) => {
     queuedQuestionRef.current = question;
     setQueuedQuestion(question);
-  }), []);
+  }) : undefined), [takesRequests]);
 
   useEffect(() => {
     // The restored cloud session arrives after the first render, so a question
@@ -1041,10 +1072,10 @@ export function ASKGPane({ paneId, focused, width, height }: PaneProps) {
   // A pane asked about, opening this pane or landing in it while it is open.
   const queuedPaneRef = useRef<AskGloomPaneAttachment | null>(null);
   const [queuedPane, setQueuedPane] = useState<AskGloomPaneAttachment | null>(null);
-  useEffect(() => subscribeASKGPaneAttachments((pane) => {
+  useEffect(() => (takesRequests ? subscribeASKGPaneAttachments((pane) => {
     queuedPaneRef.current = pane;
     setQueuedPane(pane);
-  }), []);
+  }) : undefined), [takesRequests]);
   useEffect(() => {
     if (!queuedPane || !planAccess.emailVerified || running) return;
     setQueuedPane(null);
@@ -1102,7 +1133,15 @@ export function ASKGPane({ paneId, focused, width, height }: PaneProps) {
     const finished = wasRunningRef.current && !running;
     wasRunningRef.current = running;
     if (finished) askgConversationListStore.refresh();
-  }, [running]);
+    // The Ask tab says so when its answer came in while a layout was on screen.
+    if (finished && fullView && !focusedRef.current) setAskFullViewAttention(true);
+  }, [fullView, running]);
+  // So does an approval that waits there; looking at the tab clears the mark.
+  useEffect(() => {
+    if (!fullView) return;
+    if (focused) setAskFullViewAttention(false);
+    else if (confirmation) setAskFullViewAttention(true);
+  }, [confirmation, focused, fullView]);
 
   // A list that shrank below the point of switching leaves nothing to focus.
   useEffect(() => {
@@ -1242,10 +1281,16 @@ export function ASKGPane({ paneId, focused, width, height }: PaneProps) {
     if (!listRoom) return;
     if (inputFocused) blurInput();
     setResultFocused(false);
+    setRailOpen(true);
     setSidebarFocused(true);
     // The list opens on the conversation on screen, else on the newest one.
     setSidebarCursorId(state.conversationId ?? conversations.conversations[0]?.id ?? null);
-  }, [blurInput, conversations.conversations, inputFocused, listRoom, state.conversationId]);
+  }, [blurInput, conversations.conversations, inputFocused, listRoom, setRailOpen, state.conversationId]);
+
+  const toggleRail = useCallback(() => {
+    leaveSidebar();
+    setRailOpen((open) => !open);
+  }, [leaveSidebar, setRailOpen]);
 
   // The row the sidebar's keyboard is on, or the open conversation.
   const sidebarTargetId = sidebarCursorId ?? state.conversationId;
@@ -1462,9 +1507,10 @@ export function ASKGPane({ paneId, focused, width, height }: PaneProps) {
     + Math.max(0, ...expandedTables.map((table) => table.rows.length));
   const attachedHeight = attachedPaneBlockHeight(attached);
   const draftLines = useMemo(() => {
-    const textWidth = Math.max(8, width - sidebarWidth - (nativePaneChrome ? 6 : 5));
+    const room = fullView ? Math.min(ASK_COLUMN_CELLS, width - sidebarWidth) - 6 : width - sidebarWidth;
+    const textWidth = Math.max(8, room - (nativePaneChrome ? 6 : 5));
     return Math.min(MAX_COMPOSER_LINES, Math.max(1, wrapTextLines(inputValue, textWidth).length));
-  }, [inputValue, nativePaneChrome, sidebarWidth, width]);
+  }, [fullView, inputValue, nativePaneChrome, sidebarWidth, width]);
   const composerHeight = nativePaneChrome ? draftLines + 2 : draftLines;
   const composerBlockHeight = nativePaneChrome ? composerHeight : composerHeight + 2;
   // The conversation keeps a readable slice no matter what else is open.
@@ -1811,13 +1857,218 @@ export function ASKGPane({ paneId, focused, width, height }: PaneProps) {
   }
 
   const bodyWidth = listCoversBody ? width : Math.max(24, width - sidebarWidth);
-  const contentWidth = Math.max(24, bodyWidth - (nativePaneChrome ? 2 : 4));
+  // The Ask tab's column, and a pane's body less its inset.
+  const contentWidth = fullView
+    ? Math.max(24, Math.min(ASK_COLUMN_CELLS, bodyWidth - 4))
+    : Math.max(24, bodyWidth - (nativePaneChrome ? 2 : 4));
+  const promptWidth = fullView ? contentWidth : bodyWidth;
   const lastTurnId = activeTurn(state)?.id ?? null;
   const placeholder = running
     ? "Gloom is answering…"
     : state.turns.length > 0
       ? "Ask a follow-up…"
       : "Ask Gloom a question…";
+
+  const turns = state.turns.map((turn, index) => (
+    <TurnView
+      key={turn.id}
+      turn={turn}
+      width={contentWidth}
+      latest={turn.id === lastTurnId}
+      rateable={canRateTurn(state, turn)}
+      feedbackSelected={selectedId === answerStopId(turn.id)}
+      feedbackKeysShown={focused && !inputFocused && !showSidebar && feedbackTarget?.id === turn.id}
+      feedbackFollowUpOpen={feedbackFollowUp?.id === turn.id}
+      selectedRowRef={selectedRowRef}
+      catalog={catalog}
+      openTicker={openTicker}
+      tools={(
+        <TurnTools
+          turn={turn}
+          width={contentWidth}
+          context={displayContext}
+          selectedId={selectedId}
+          expandedToolCallId={expandedToolCallId}
+          openGroups={openGroups}
+          selectedRowRef={selectedRowRef}
+          onPressRow={pressRow}
+          onPressGroup={pressGroup}
+          onUndo={(toolCallId) => void controller.undo(toolCallId)}
+        />
+      )}
+      sources={turnSources[index] ?? NO_SOURCES}
+      followUps={turn.id === lastTurnId ? followUps : NO_FOLLOW_UPS}
+      displayContext={displayContext}
+      onOpenSource={openSource}
+      onAskFollowUp={(question) => {
+        leaveSidebar();
+        askAndCompose(question);
+      }}
+      onRetry={() => retryAndCompose(turn.id)}
+      onUpgrade={upgrade}
+      // The controls keep their press from the column behind them, so
+      // they close the list themselves.
+      onRate={(rating) => {
+        leaveSidebar();
+        rateAnswer(turn, rating);
+      }}
+      onReason={(reason) => {
+        leaveSidebar();
+        chooseFeedbackReason(turn, reason);
+      }}
+      onShare={() => {
+        leaveSidebar();
+        shareAnswer(turn);
+      }}
+    />
+  ));
+
+  const openFailureBody = openFailure ? (
+    <PaneStatusBody
+      subject="Conversation"
+      error={openFailure.message}
+      retry={{ onRetry: () => showConversation(openFailure.conversationId) }}
+    />
+  ) : null;
+
+  // What waits on an answer, over the field.
+  const prompts = (
+    <>
+      {confirmation ? (
+        <ConfirmationPrompt
+          row={confirmation}
+          previewRows={confirmationPreview}
+          width={contentWidth}
+          onApprove={() => controller.resolveConfirmation(confirmation.toolCallId, true)}
+          onDecline={() => controller.resolveConfirmation(confirmation.toolCallId, false)}
+        />
+      ) : null}
+
+      {expandedRow && detailHeight > 0 ? (
+        <Box flexDirection="column" flexShrink={0}>
+          <Divider />
+          <ToolResultDetail
+            row={expandedRow}
+            view={describeToolRow(expandedRow, displayContext)}
+            width={nativePaneChrome ? promptWidth : promptWidth - 2}
+            height={detailHeight - 1}
+            focused={focused && resultActive}
+            canOpenPane={sourceResolver.target(expandedRow).kind === "pane"}
+            openPaneShortcut={paneRow?.toolCallId === expandedRow.toolCallId && canOpenPane ? "o" : undefined}
+            onOpenSymbol={openSymbol}
+            onOpenPane={() => openPaneForTool(expandedRow)}
+          />
+        </Box>
+      ) : null}
+
+      {attached ? (
+        <AttachedPaneBlock
+          attached={attached}
+          width={promptWidth}
+          onAttach={() => answerPaneConsent(true)}
+          onLeaveOut={() => answerPaneConsent(false)}
+          onRemove={() => {
+            setAttached(null);
+            if (focusedRef.current) focusInput();
+          }}
+        />
+      ) : null}
+    </>
+  );
+
+  const composer = (
+    <MessageComposer
+      inputRef={inputRef}
+      initialValue={inputValue}
+      focused={inputFocused && focused}
+      placeholder={placeholder}
+      width="100%"
+      height={composerHeight}
+      terminalPrefix=" > "
+      terminalBottomInset={nativePaneChrome ? 0 : 1}
+      onFocusRequest={focusInput}
+      onInput={setInputValue}
+      keyBindings={[
+        { name: "return", action: "submit" },
+        { name: "linefeed", action: "submit" },
+        { name: "return", shift: true, action: "newline" },
+        { name: "linefeed", shift: true, action: "newline" },
+      ]}
+      onSubmit={submitInput}
+      wrapText
+      // The Ask tab draws the field's surface, and ends it with the one control that sends or stops.
+      bare={fullView}
+      accessory={fullView ? (
+        <AskSendControl running={running} ready={inputValue.trim().length > 0} onSend={submitInput} onStop={() => controller.cancel()} />
+      ) : undefined}
+    />
+  );
+
+  if (fullView) {
+    const openSummary = conversations.conversations.find((conversation) => conversation.id === state.conversationId);
+    const lowQuota = quota !== null && quota <= LOW_QUOTA;
+    return (
+      <AskFullViewFrame
+        rail={(
+          <AskRail
+            conversations={conversations.conversations}
+            openId={state.conversationId}
+            cursorId={showSidebar ? sidebarCursorId : null}
+            note={conversations.error
+              ? "List unavailable"
+              : conversations.conversations.length > 0
+                ? null
+                : conversations.loaded ? "No conversations yet" : "Loading"}
+            onNew={() => {
+              leaveSidebar();
+              newConversation();
+            }}
+            onOpen={openConversation}
+            onDelete={(conversationId) => {
+              deleteConversation(conversationId).catch(logFailure("cloud.askg.pane", "Delete a conversation failed"));
+            }}
+            onPress={() => {
+              if (inputFocused) blurInput();
+            }}
+          />
+        )}
+        railShown={railShown}
+        railFits={railFits}
+        conversationTitle={openSummary ? askgConversationLabel(openSummary) : null}
+        onToggleRail={toggleRail}
+        onNew={newConversation}
+        empty={state.turns.length === 0 && !openFailure}
+        title="Ask about your portfolio, a ticker or the market."
+        starters={examples.map((question, index) => (
+          <Button
+            key={question}
+            label={question}
+            variant="secondary"
+            height={1.5}
+            active={!inputFocused && exampleIndex === index}
+            onPress={() => askAndCompose(question)}
+          />
+        ))}
+        conversation={(
+          <ScrollBox ref={scrollRef} flexGrow={1} minHeight={0} scrollY focusable={false} paddingX={2}>
+            <Box flexDirection="column" style={ASK_CONVERSATION_COLUMN_STYLE}>
+              {openFailureBody ?? turns}
+            </Box>
+          </ScrollBox>
+        )}
+        prompts={prompts}
+        field={composer}
+        fieldFocused={inputFocused && focused}
+        caption={lowQuota
+          ? (quota === 0 ? "No questions left today" : `${quota} ${quota === 1 ? "question" : "questions"} left today`)
+          : state.turns.length === 0
+            ? "Gloom reads your panes and data to answer, and lists each source it used."
+            : null}
+        captionTone={lowQuota && quota === 0 ? "warning" : "muted"}
+        onPressColumn={leaveSidebar}
+      />
+    );
+  }
 
   return (
     <Box
@@ -1862,13 +2113,7 @@ export function ASKGPane({ paneId, focused, width, height }: PaneProps) {
         onMouseDown={() => setSidebarFocused(false)}
       >
       <ScrollBox ref={scrollRef} flexGrow={1} minHeight={0} scrollY focusable={false} paddingX={1}>
-        {openFailure ? (
-          <PaneStatusBody
-            subject="Conversation"
-            error={openFailure.message}
-            retry={{ onRetry: () => showConversation(openFailure.conversationId) }}
-          />
-        ) : state.turns.length === 0 ? (
+        {openFailureBody ?? (state.turns.length === 0 ? (
           <ASKGWelcome
             examples={examples}
             width={contentWidth}
@@ -1877,124 +2122,11 @@ export function ASKGPane({ paneId, focused, width, height }: PaneProps) {
           />
         ) : (
           // The conversation reads in the reading column on the desktop and the web.
-          <ReaderMeasure>
-            {state.turns.map((turn, index) => (
-              <TurnView
-                key={turn.id}
-                turn={turn}
-                width={contentWidth}
-                latest={turn.id === lastTurnId}
-                rateable={canRateTurn(state, turn)}
-                feedbackSelected={selectedId === answerStopId(turn.id)}
-                feedbackKeysShown={focused && !inputFocused && !showSidebar && feedbackTarget?.id === turn.id}
-                feedbackFollowUpOpen={feedbackFollowUp?.id === turn.id}
-                selectedRowRef={selectedRowRef}
-                catalog={catalog}
-                openTicker={openTicker}
-                tools={(
-                  <TurnTools
-                    turn={turn}
-                    width={contentWidth}
-                    context={displayContext}
-                    selectedId={selectedId}
-                    expandedToolCallId={expandedToolCallId}
-                    openGroups={openGroups}
-                    selectedRowRef={selectedRowRef}
-                    onPressRow={pressRow}
-                    onPressGroup={pressGroup}
-                    onUndo={(toolCallId) => void controller.undo(toolCallId)}
-                  />
-                )}
-                sources={turnSources[index] ?? NO_SOURCES}
-                followUps={turn.id === lastTurnId ? followUps : NO_FOLLOW_UPS}
-                displayContext={displayContext}
-                onOpenSource={openSource}
-                onAskFollowUp={(question) => {
-                  leaveSidebar();
-                  askAndCompose(question);
-                }}
-                onRetry={() => retryAndCompose(turn.id)}
-                onUpgrade={upgrade}
-                // The controls keep their press from the column behind them, so
-                // they close the list themselves.
-                onRate={(rating) => {
-                  leaveSidebar();
-                  rateAnswer(turn, rating);
-                }}
-                onReason={(reason) => {
-                  leaveSidebar();
-                  chooseFeedbackReason(turn, reason);
-                }}
-                onShare={() => {
-                  leaveSidebar();
-                  shareAnswer(turn);
-                }}
-              />
-            ))}
-          </ReaderMeasure>
-        )}
+          <ReaderMeasure>{turns}</ReaderMeasure>
+        ))}
       </ScrollBox>
-
-      {confirmation ? (
-        <ConfirmationPrompt
-          row={confirmation}
-          previewRows={confirmationPreview}
-          width={contentWidth}
-          onApprove={() => controller.resolveConfirmation(confirmation.toolCallId, true)}
-          onDecline={() => controller.resolveConfirmation(confirmation.toolCallId, false)}
-        />
-      ) : null}
-
-      {expandedRow && detailHeight > 0 ? (
-        <Box flexDirection="column" flexShrink={0}>
-          <Divider />
-          <ToolResultDetail
-            row={expandedRow}
-            view={describeToolRow(expandedRow, displayContext)}
-            width={nativePaneChrome ? bodyWidth : bodyWidth - 2}
-            height={detailHeight - 1}
-            focused={focused && resultActive}
-            canOpenPane={sourceResolver.target(expandedRow).kind === "pane"}
-            openPaneShortcut={paneRow?.toolCallId === expandedRow.toolCallId && canOpenPane ? "o" : undefined}
-            onOpenSymbol={openSymbol}
-            onOpenPane={() => openPaneForTool(expandedRow)}
-          />
-        </Box>
-      ) : null}
-
-      {attached ? (
-        <AttachedPaneBlock
-          attached={attached}
-          width={bodyWidth}
-          onAttach={() => answerPaneConsent(true)}
-          onLeaveOut={() => answerPaneConsent(false)}
-          onRemove={() => {
-            setAttached(null);
-            if (focusedRef.current) focusInput();
-          }}
-        />
-      ) : null}
-
-      <MessageComposer
-        inputRef={inputRef}
-        initialValue={inputValue}
-        focused={inputFocused && focused}
-        placeholder={placeholder}
-        width="100%"
-        height={composerHeight}
-        terminalPrefix=" > "
-        terminalBottomInset={nativePaneChrome ? 0 : 1}
-        onFocusRequest={focusInput}
-        onInput={setInputValue}
-        keyBindings={[
-          { name: "return", action: "submit" },
-          { name: "linefeed", action: "submit" },
-          { name: "return", shift: true, action: "newline" },
-          { name: "linefeed", shift: true, action: "newline" },
-        ]}
-        onSubmit={submitInput}
-        wrapText
-      />
+      {prompts}
+      {composer}
       </Box>
     </Box>
   );

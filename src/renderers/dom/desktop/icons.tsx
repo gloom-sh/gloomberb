@@ -215,6 +215,17 @@ const ICONS: Record<IconName, ReactNode> = {
       <path d="M4 4V2.8A.8.8 0 0 1 4.8 2H9.2a.8.8 0 0 1 .8.8v4.4a.8.8 0 0 1-.8.8H8" stroke="currentColor" strokeWidth="1.1" />
     </>
   ),
+  // A window with a list down its left side.
+  sidebar: (
+    <>
+      <rect x="1.5" y="2.4" width="9" height="7.2" rx="1.3" stroke="currentColor" strokeWidth="1.1" />
+      <path d="M4.7 2.6v6.8" stroke="currentColor" strokeWidth="1.1" />
+    </>
+  ),
+  // An arrow up: the question goes.
+  send: <path d="M6 9.6V2.6M3.1 5.4 6 2.5l2.9 2.9" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />,
+  // A square: the answer stops.
+  stop: <rect x="3" y="3" width="6" height="6" rx="1" fill="currentColor" />,
 };
 
 export function WebIcon({ name, size = 12, color, fullHeight }: IconProps) {

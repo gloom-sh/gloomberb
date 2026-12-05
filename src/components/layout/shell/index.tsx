@@ -84,6 +84,8 @@ import {
 } from "./cursor-occlusion";
 import { requestPaneDocs } from "../../../docs/requests";
 import { DOCS_PANE_TEMPLATE_ID } from "../../../docs/content";
+import { useFullViews } from "../../../full-views/use-full-views";
+import { FullViewSurface } from "../full-view-surface";
 
 
 interface ShellProps {
@@ -105,6 +107,7 @@ interface TransientFocusLayoutState {
   active: boolean;
 }
 
+
 export function Shell({
   pluginRegistry,
   dataProvider,
@@ -118,7 +121,16 @@ export function Shell({
   const dispatch = useAppDispatch();
   const config = useAppSelector((state) => state.config);
   const paneState = useAppSelector((state) => state.paneState);
-  const focusedPaneId = useAppSelector((state) => state.focusedPaneId);
+  // A full view (Ask) has the window in place of the layout, which is kept
+  // as it is but not drawn: none of its panes is on screen, so none has the
+  // focus the pane keys act on, and only a pane at work stays mounted (as
+  // under a fullscreen pane). Once opened a full view stays mounted, hidden
+  // behind the layout, so what it was doing goes on.
+  const { views: fullViews, active: fullView } = useFullViews();
+  const [openedFullViewIds, setOpenedFullViewIds] = useState<readonly string[]>([]);
+  if (fullView && !openedFullViewIds.includes(fullView.id)) setOpenedFullViewIds([...openedFullViewIds, fullView.id]);
+  const layoutFocusedPaneId = useAppSelector((state) => state.focusedPaneId);
+  const focusedPaneId = fullView ? null : layoutFocusedPaneId;
   const previousFocusedPaneId = useAppSelector((state) => state.previousFocusedPaneId);
   const commandBarOpen = useAppSelector((state) => state.commandBarOpen);
   const stateRef = useAppStateRef();
@@ -267,11 +279,16 @@ export function Shell({
     visibleLayout,
     width,
   });
-  const transientFocusActive = !windowMode && transientFocusLayoutState?.active === true;
+  const transientFocusActive = !fullView && !windowMode && transientFocusLayoutState?.active === true;
   const activeLayout = transientFocusActive && transientFocusLayoutState
     ? transientFocusLayoutState.layout
     : windowModeLayout;
   const transientFocusPaneId = transientFocusActive ? transientFocusLayoutState?.paneId ?? null : null;
+  // The one pane on screen, when one has the whole of it: the fullscreen
+  // pane, or a full view's, which is in no layout, so every pane of the
+  // layout is off screen under it.
+  const soloActive = transientFocusActive || !!fullView;
+  const soloPaneId = fullView ? fullView.paneId : transientFocusPaneId;
 
   useEffect(() => {
     if (!windowMode || !transientFocusLayoutState) return;
@@ -296,7 +313,7 @@ export function Shell({
     dragFloatingRect: live.get().floating,
     nativePaneChrome,
     overlayOpen,
-    transientFocusActive,
+    transientFocusActive: soloActive,
     visibleFloatingPanes,
     width,
   }), [
@@ -304,7 +321,7 @@ export function Shell({
     live,
     nativePaneChrome,
     overlayOpen,
-    transientFocusActive,
+    soloActive,
     visibleFloatingPanes,
     width,
   ]);
@@ -490,15 +507,15 @@ export function Shell({
   // What is on screen.
   const fullscreenRect = useMemo(() => ({ x: 0, y: 0, width, height: contentHeight }), [contentHeight, width]);
   const screenDockLeafLayouts = useMemo(() => (
-    transientFocusActive
-      ? dockLeafLayouts.filter((leaf) => leaf.instanceId === transientFocusPaneId).map((leaf) => ({ ...leaf, rect: fullscreenRect }))
+    soloActive
+      ? dockLeafLayouts.filter((leaf) => leaf.instanceId === soloPaneId).map((leaf) => ({ ...leaf, rect: fullscreenRect }))
       : dockLeafLayouts
-  ), [dockLeafLayouts, fullscreenRect, transientFocusActive, transientFocusPaneId]);
+  ), [dockLeafLayouts, fullscreenRect, soloActive, soloPaneId]);
   const screenFloatingPanes = useMemo(() => (
-    transientFocusActive
-      ? visibleFloatingPanes.filter(({ pane }) => pane.instance.instanceId === transientFocusPaneId).map((entry) => ({ ...entry, rect: fullscreenRect }))
+    soloActive
+      ? visibleFloatingPanes.filter(({ pane }) => pane.instance.instanceId === soloPaneId).map((entry) => ({ ...entry, rect: fullscreenRect }))
       : visibleFloatingPanes
-  ), [fullscreenRect, transientFocusActive, transientFocusPaneId, visibleFloatingPanes]);
+  ), [fullscreenRect, soloActive, soloPaneId, visibleFloatingPanes]);
   // Docked panes whose title bar a floating window hides: Tab passes them by,
   // so focus never lands where it cannot be seen.
   const titleCoveredPaneIds = useMemo(() => resolveTitleCoveredPaneIds(
@@ -510,13 +527,13 @@ export function Shell({
   titleCoveredRef.current = titleCoveredPaneIds;
   useEffect(() => registerCoveredPaneSource(() => titleCoveredRef.current), []);
   const screenDockedPanes = useMemo(() => (
-    transientFocusActive
-      ? dockedPanes.filter((pane) => pane.instance.instanceId === transientFocusPaneId)
+    soloActive
+      ? dockedPanes.filter((pane) => pane.instance.instanceId === soloPaneId)
       : dockedPanes
-  ), [dockedPanes, transientFocusActive, transientFocusPaneId]);
+  ), [dockedPanes, soloActive, soloPaneId]);
   const screenDividerLayouts = useMemo(
-    () => (transientFocusActive ? [] : dockDividerLayouts),
-    [dockDividerLayouts, transientFocusActive],
+    () => (soloActive ? [] : dockDividerLayouts),
+    [dockDividerLayouts, soloActive],
   );
   const externalDockPreview = useMemo(
     () => resolveExternalDockPreview(desktopDockPreview, bounds),
@@ -621,7 +638,7 @@ export function Shell({
     askAboutFocusedPane,
     cancelActiveDrag,
     closeAllFloatingPanes,
-    closeFocusedFloatingPane: transientFocusActive ? () => false : closeFocusedFloatingPane,
+    closeFocusedFloatingPane: soloActive ? () => false : closeFocusedFloatingPane,
     closeFocusedPane,
     closeFocusedPaneOnEscape,
     copyFocusedPaneScreenshot,
@@ -633,7 +650,8 @@ export function Shell({
     openFocusedPaneMenu,
     openFocusedPaneSettings,
     openLayoutGallery,
-    overlayOpen,
+    // Under a full view no pane of the layout is there for these keys to act on.
+    overlayOpen: overlayOpen || !!fullView,
     popOutFocusedPane,
     shareFocusedPane,
     showAdjacentStackTab,
@@ -845,7 +863,7 @@ export function Shell({
     setHoveredMenuItemId,
     setMenuState,
     shellRef,
-    transientFocusActive,
+    transientFocusActive: soloActive,
     updateWindowModePreviewLayout,
     visibleFloatingPanes: screenFloatingPanes,
     visibleLayout,
@@ -890,7 +908,7 @@ export function Shell({
       )}
       {/* Behind the panes, where nothing is docked: the desktop's gap between
           docked panes would show slivers of it. */}
-      {screenDockLeafLayouts.length === 0 && (
+      {screenDockLeafLayouts.length === 0 && !fullView && (
         <Box
           position="absolute"
           left={0}
@@ -967,13 +985,24 @@ export function Shell({
         startNativeFloatingDrag={startNativeFloatingDrag}
         startNativeFloatResize={startNativeFloatResize}
         startNativeTabDrag={startNativeTabDrag}
-        transientFocusActive={transientFocusActive}
-        transientFocusPaneId={transientFocusPaneId}
+        transientFocusActive={soloActive}
+        transientFocusPaneId={soloPaneId}
         visibleFloatingPanes={visibleFloatingPanes}
         width={width}
         windowModeDockResizePathKey={windowModeDockResizePathKey}
         windowModePaneId={windowMode?.paneId ?? null}
       />
+
+      {fullViews.filter((view) => view === fullView || openedFullViewIds.includes(view.id)).map((view) => (
+        <FullViewSurface
+          key={view.id}
+          view={view}
+          active={view === fullView}
+          pluginRegistry={pluginRegistry}
+          width={width}
+          height={contentHeight}
+        />
+      ))}
 
       <ShellWindowModeOverlays
         bounds={bounds}

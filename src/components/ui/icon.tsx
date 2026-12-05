@@ -44,7 +44,10 @@ export type IconName =
   | "edit"
   | "mail"
   | "reply"
-  | "react";
+  | "react"
+  | "sidebar"
+  | "send"
+  | "stop";
 
 /** Terminal glyph for each icon; the desktop host draws SVG. */
 export const ICON_GLYPHS: Record<IconName, string> = {
@@ -96,6 +99,10 @@ export const ICON_GLYPHS: Record<IconName, string> = {
   // Answer a message, and add a reaction to it: the keys that do it, Enter's return symbol and the plus.
   reply: "⏎",
   react: "+",
+  // A list beside the page that folds away, and a question's two ends: send it, stop its answer.
+  sidebar: "◧",
+  send: "↑",
+  stop: "■",
 };
 
 export interface IconProps {

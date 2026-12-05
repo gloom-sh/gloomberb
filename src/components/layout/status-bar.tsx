@@ -34,6 +34,7 @@ import { Button } from "../ui/button";
 import { confirmDialog } from "../ui/confirm-dialog";
 import { Tabs } from "../ui/tabs";
 import { useTransientLayout } from "./transient-layout";
+import { useFullViews } from "../../full-views/use-full-views";
 import { linkedLayoutMarker, linkedLayoutStatus, linkedLayoutUpdates } from "../../layout-marketplace/linked";
 import { teamAccentHex } from "../../team/model";
 import { teamStore } from "../../team/store";
@@ -42,6 +43,7 @@ import { requestFeedbackDialog } from "../feedback-dialog";
 import { openFormModal } from "../form-modal";
 import { getDesktopWindows, layoutMoveTargets } from "../../state/desktop-windows";
 import { fireAndForget } from "../../utils/fire-and-forget";
+import { logFailure } from "../../utils/log-failure";
 import { recordFunctionOpen } from "../../telemetry/usage-counts";
 import {
   NARROW_STATUS_BAR_COLUMNS,
@@ -115,6 +117,11 @@ const openNewLayout = (event?: StatusBarEvent) => {
 
 const TERMINAL_NEW_LAYOUT_LABEL = " + ";
 
+/** A full view's tab among the layouts', whose values are their indexes. */
+const FULL_VIEW_TAB_PREFIX = "view:";
+const fullViewTabValue = (id: string) => `${FULL_VIEW_TAB_PREFIX}${id}`;
+const fullViewIdFromTabValue = (value: string) => (value.startsWith(FULL_VIEW_TAB_PREFIX) ? value.slice(FULL_VIEW_TAB_PREFIX.length) : null);
+
 export function StatusBar() {
   const { nativePaneChrome, nativeContextMenu } = useUiCapabilities();
   const { showContextMenu } = useContextMenu();
@@ -127,6 +134,8 @@ export function StatusBar() {
   const statusBarVisible = useAppChromeShown().statusBar;
   const layout = useAppSelector((state) => state.config.layout);
   const { transientLayout } = useTransientLayout();
+  // Full views (Ask) have their tabs before the layouts'.
+  const { views: fullViews, active: activeFullView } = useFullViews();
   const [hoveredControl, setHoveredControl] = useState<string | null>(null);
   const keybindings = useKeybindings();
   const shortcutMode = getShortcutDisplayMode(useUiHost().kind);
@@ -144,9 +153,10 @@ export function StatusBar() {
     return switchChord?.key === "digit" ? `${compactChordLabel(switchChord, shortcutMode, index + 1)} ` : "";
   };
 
-  const hasMultipleLayouts = layouts.length > 1 || !!transientLayout;
+  const hasMultipleLayouts = layouts.length > 1 || !!transientLayout || fullViews.length > 0;
   const tidyWindowsWanted = useMemo(() => shouldShowTidyWindows(layout), [layout])
     && !transientLayout?.active
+    && !activeFullView
     && !!registry;
   const remoteRevisions = useSyncExternalStore(
     (onChange) => linkedLayoutUpdates.subscribe(onChange),
@@ -236,29 +246,52 @@ export function StatusBar() {
   while (activeTooWide() && activeCut.nameWidth > 1) activeCut.nameWidth -= 1;
   const savedLayoutTabs = savedLayoutTabsAt(nameWidth, activeCut);
   const transientKey = transientLayout?.shortcutActionId ? actionKey(transientLayout.shortcutActionId) : "";
-  const layoutTabs = transientLayout
-    ? [
-      ...savedLayoutTabs,
-      {
+  // The key opens the first full view, so only its tab names it. A view with
+  // something new in it is marked until it is opened.
+  const fullViewKey = actionKey("full-view");
+  const fullViewTabs = fullViews.map((view, index) => {
+    const key = index === 0 && fullViewKey ? `${fullViewKey} ` : "";
+    const marker = view !== activeFullView && view.needsAttention?.() ? " \u2022" : "";
+    return {
+      label: `${key}${view.label}${marker}`,
+      ...(key ? { keyPrefix: key } : {}),
+      value: fullViewTabValue(view.id),
+      reorderable: false,
+    };
+  });
+  const layoutTabs = [
+    ...fullViewTabs,
+    ...savedLayoutTabs,
+    ...(transientLayout
+      ? [{
         label: [transientKey, transientLayout.label].filter(Boolean).join(" "),
         ...(transientKey ? { keyPrefix: `${transientKey} ` } : {}),
         value: transientLayout.id,
         reorderable: false,
-      },
-    ]
-    : savedLayoutTabs;
+      }]
+      : []),
+  ];
   const layoutTabsWidth = tabsWidthOf(layoutTabs);
-  const activeLayoutValue = transientLayout?.active ? transientLayout.id : String(activeLayoutIdx);
+  const activeLayoutValue = activeFullView
+    ? fullViewTabValue(activeFullView.id)
+    : transientLayout?.active ? transientLayout.id : String(activeLayoutIdx);
   const handleLayoutSelect = (value: string) => {
     const groupId = groupIdFromMarkerValue(value);
     if (groupId) {
       teamStore.toggleGroup(groupId);
       return;
     }
+    const fullViewId = fullViewIdFromTabValue(value);
+    if (fullViewId) {
+      dispatch({ type: "OPEN_FULL_VIEW", id: fullViewId });
+      return;
+    }
     if (value === transientLayout?.id) {
-      if (transientLayout.active) {
+      // The pane in focus is a layout's: it takes the window back from a full view.
+      if (activeFullView) dispatch({ type: "CLOSE_FULL_VIEW" });
+      if (transientLayout.active && !activeFullView) {
         transientLayout.onExit?.();
-      } else {
+      } else if (!transientLayout.active) {
         transientLayout.onActivate?.();
       }
       return;
@@ -268,6 +301,7 @@ export function StatusBar() {
     if (transientLayout?.active) {
       transientLayout.onDeactivate?.();
     }
+    // A full view gives the window back to the layout chosen, the one behind it included.
     dispatch({ type: "SWITCH_LAYOUT", index });
   };
   const handleLayoutReorder = (fromValue: string, toValue: string) => {
@@ -421,11 +455,28 @@ export function StatusBar() {
   }, [activeLayoutIdx, layoutContextMenuItems, layouts, showContextMenu]);
   const handleLayoutTabContextMenu = useCallback((value: string, event: any) => {
     if (value === transientLayout?.id) return;
+    const fullViewId = fullViewIdFromTabValue(value);
+    if (fullViewId) {
+      // A full view's tab is not a layout's: its menu only takes the tab away.
+      event?.stopPropagation?.();
+      const view = fullViews.find((entry) => entry.id === fullViewId);
+      if (!view?.hide) {
+        event?.preventDefault?.();
+        return;
+      }
+      if (event?.type !== "contextmenu" && event?.button === 2 && nativeContextMenu === true) return;
+      showContextMenu({ kind: "app" }, [{
+        id: `full-view:hide:${view.id}`,
+        label: tf("Hide {name} Tab", { name: view.label }),
+        onSelect: () => view.hide?.(),
+      }], event).catch(logFailure("status-bar", "Open a full view tab's menu failed"));
+      return;
+    }
     const index = Number(value);
     if (!Number.isInteger(index) || index < 0 || index >= layouts.length) return;
     if (event?.type !== "contextmenu" && event?.button === 2 && nativeContextMenu === true) return;
     void openLayoutContextMenu(index, event);
-  }, [layouts.length, nativeContextMenu, openLayoutContextMenu, transientLayout?.id]);
+  }, [fullViews, layouts.length, nativeContextMenu, openLayoutContextMenu, showContextMenu, transientLayout?.id]);
   const layoutTabItems = layoutTabs.map((tab) => ({
     ...tab,
     onContextMenu: handleLayoutTabContextMenu,
