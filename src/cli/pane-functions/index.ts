@@ -155,20 +155,31 @@ const PLUGIN_REGISTRY_WAIT_MS = 2_500;
 const PLUGIN_REGISTRY_CACHE = { namespace: "plugin-registry", kind: "feed", entityKey: "plugins.gloom.sh" };
 const PLUGIN_REGISTRY_CACHE_POLICY = { staleMs: 24 * 60 * 60_000, expireMs: 7 * 24 * 60 * 60_000 };
 
+/** When the registry last could not be read, so offline a search waits on it once in a while, not every time. */
+const PLUGIN_REGISTRY_MISS = { namespace: "plugin-registry", kind: "unreachable", entityKey: "plugins.gloom.sh" };
+const PLUGIN_REGISTRY_MISS_POLICY = { staleMs: 10 * 60_000, expireMs: 10 * 60_000 };
+
 /**
- * The registry for a code no function answers to: the profile's copy from the last day, else one short
- * request that nothing waits on once it is cut off, else the copy from the last week.
+ * The registry for a code no function answers to, or a catalog search: the profile's copy from the last day,
+ * else one short request that nothing waits on once it is cut off, else the copy from the last week. A
+ * request that failed is not made again for ten minutes, so offline only the first search waits on it.
  */
 async function readCodeRegistry(resources: AppResourceStorePort | undefined): Promise<readonly RegistryPlugin[]> {
   const cached = resources?.get<RegistryPlugin[]>(PLUGIN_REGISTRY_CACHE);
   const kept = Array.isArray(cached?.value) ? cached.value : null;
   if (kept && !cached!.stale) return kept;
+  const missed = resources?.get<number>(PLUGIN_REGISTRY_MISS);
+  if (missed && !missed.stale) {
+    if (kept) return kept;
+    throw new Error("The plugin registry could not be read a few minutes ago.");
+  }
   try {
     const { readRegistryOnce } = await import("../../plugins/marketplace/feed");
     const plugins = await readRegistryOnce(PLUGIN_REGISTRY_WAIT_MS);
     resources?.set(PLUGIN_REGISTRY_CACHE, plugins, { cachePolicy: PLUGIN_REGISTRY_CACHE_POLICY });
     return plugins;
   } catch (error) {
+    resources?.set(PLUGIN_REGISTRY_MISS, Date.now(), { cachePolicy: PLUGIN_REGISTRY_MISS_POLICY });
     if (kept) return kept;
     throw error;
   }
