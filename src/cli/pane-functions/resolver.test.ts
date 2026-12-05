@@ -25,7 +25,10 @@ import { ipoCalendarPlugin } from "../../plugins/builtin/markets/ipo-calendar";
 import { ratePathModule } from "../../plugins/builtin/macro/rate-path";
 import { ratePathHeadless } from "../../plugins/builtin/macro/rate-path/headless";
 import { ratePathDateRange, ratePathMixedDatesNotice } from "../../plugins/builtin/macro/rate-path/model";
-import { assessPaneScreenshot, chartNodePlottedCount } from "./screenshot-assessment";
+import { assessPaneScreenshot, chartNodePlottedCount, shotExitCode } from "./screenshot-assessment";
+import { buildDomPaneReportFromRender } from "./dom";
+import { paneStateMarkers } from "../desktop-pane-shot";
+import { CLI_EXIT_CODES } from "../exit-codes";
 import { themesHeadless } from "../../plugins/builtin/markets/themes/headless";
 import { marketMoversModule } from "../../plugins/builtin/markets/market-movers";
 import { buildSessionMoverColumns, renderSessionMoverCell } from "../../plugins/builtin/markets/market-movers/session-table";
@@ -41,13 +44,12 @@ import type { MarketContext } from "../types";
 import { buildPaneCatalogEntries, findFunctionCode, type PaneFunctionCatalog } from "./catalog";
 import { createPaneCatalog } from "./discovery";
 import { buildFunctionReport } from "./report";
-import { runPaneFunction } from "./index";
+import { reportFailure, runPaneFunction } from "./index";
 import { serializeCliResult } from "../result";
 import { renderReportCsv } from "../report-tables";
 import type { CliGlobalOptions } from "../options";
 import { setCliColorEnabledOverride, setCliPlainOverride } from "../../utils/cli-output";
 import { buildCreateOptions, parsePaneFunctionArgs } from "./options";
-import { assessPaneScreenshot } from "./screenshot-assessment";
 import { deriveHeadlessFreshness } from "./freshness";
 import { cotHeadless } from "../../plugins/builtin/commodities/cot/headless";
 import type { CotContractPayload } from "../../api-client/cot";
@@ -999,7 +1001,7 @@ test("WIRP surfaces mixed estimate dates in headline range, notes, freshness, an
   expect(asOfCol?.stackRows).toBeUndefined();
 });
 
-test("strict screenshot assessment recognises chart-composer projectedPointCount and still flags empty charts", () => {
+test("empty charts exit non-zero via shot and fn paths while populated standalone and mixed-content chart panes exit 0", async () => {
   expect(chartNodePlottedCount({
     role: "chart-data",
     label: "Chart",
@@ -1016,44 +1018,120 @@ test("strict screenshot assessment recognises chart-composer projectedPointCount
     metadata: { baseSeries: [{ pointCount: 120 }] },
   } as never)).toBe(120);
 
-  const resolved = {
+  const resolvedChart = {
     token: "DES",
+    label: "Ticker Detail",
     pane: { id: "new-ticker-detail-pane", name: "Ticker Detail" },
     template: { id: "new-ticker-detail-pane", paneId: "new-ticker-detail-pane", label: "Ticker Detail" },
     capability: { id: "new-ticker-detail-pane", screenshotReadiness: "live-dom" },
+    instance: { instanceId: "des-1", paneId: "new-ticker-detail-pane", settings: { activeTabId: "chart" } },
     options: { tab: "chart" },
   } as never;
   const payload = { financials: [], options: { tab: "chart" } } as never;
   const baseRender = {
     rows: [],
     visibleKeyValues: [],
-    visibleText: "TLT:TSXV 5Y",
+    visibleText: "^VIX 1Y 21.67",
+    truncated: false,
+    truncationReasons: [],
     loadingStateDetected: false,
     errorStateDetected: false,
+    errorStateMarkers: [],
     emptyStateDetected: false,
+    emptyStateMarkers: [],
     accessGate: null,
     partnerLock: null,
     surfaces: [],
   };
+
+  // 1. Populated standalone chart pane exits 0 for both `shot` and `fn`.
   const populated = assessPaneScreenshot(
-    resolved,
+    resolvedChart,
     payload,
     { ...baseRender, semanticUi: [{ role: "chart-data", label: "Chart", metadata: { kind: "chart-composer", ready: true, projectedPointCount: 261 } }] } as never,
-    "TLT:TSXV",
+    "^VIX",
     "/tmp/out.png",
   );
   expect(populated.rowCount).toBe(261);
   expect(populated.empty).toBe(false);
   expect(populated.usable).toBe(true);
+  expect(shotExitCode(populated, false)).toBe(CLI_EXIT_CODES.ok);
+  const populatedReport = await buildDomPaneReportFromRender(resolvedChart, populated);
+  expect(populatedReport.data.empty).toBe(false);
+  expect(reportFailure(populatedReport.data, "fn DES ^VIX", { tables: populatedReport.tables })).toBeNull();
 
-  const empty = assessPaneScreenshot(
-    resolved,
+  // 2. Empty standalone chart exits non-zero (actual exit status 1) via BOTH `shot` (default & --strict) and `fn`.
+  const emptyChartText = "Add a series to start the chart";
+  const emptyMarkers = paneStateMarkers(emptyChartText, []);
+  expect(emptyMarkers.empty).toEqual([emptyChartText]);
+  const emptyShot = assessPaneScreenshot(
+    resolvedChart,
     payload,
-    { ...baseRender, semanticUi: [{ role: "chart-data", label: "Chart", metadata: { kind: "chart-composer", ready: true, projectedPointCount: 0 } }] } as never,
-    "TLT:TSXV",
-    "/tmp/out.png",
+    {
+      ...baseRender,
+      visibleText: emptyChartText,
+      emptyStateDetected: true,
+      emptyStateMarkers: emptyMarkers.empty,
+      semanticUi: [{ role: "chart-data", label: "Chart", metadata: { kind: "chart-composer", ready: true, projectedPointCount: 0 } }],
+    } as never,
+    "^VIX",
+    "/tmp/empty.png",
   );
-  expect(empty.rowCount).toBe(0);
-  expect(empty.empty).toBe(true);
-  expect(empty.usable).toBe(false);
+  expect(emptyShot.rowCount).toBe(0);
+  expect(emptyShot.empty).toBe(true);
+  expect(emptyShot.usable).toBe(false);
+  expect(shotExitCode(emptyShot, false)).toBe(CLI_EXIT_CODES.error);
+  expect(shotExitCode(emptyShot, true)).toBe(CLI_EXIT_CODES.unusableShot);
+  const emptyReport = await buildDomPaneReportFromRender(resolvedChart, emptyShot);
+  expect(emptyReport.data.empty).toBe(true);
+  expect(String(emptyReport.data.reason)).toContain(emptyChartText);
+  const emptyFailure = reportFailure(emptyReport.data, "fn DES ^VIX", { tables: emptyReport.tables });
+  expect(emptyFailure).not.toBeNull();
+  expect(emptyFailure?.code).toBe("no_data");
+
+  // 3. Mixed-content pane (populated table rows beside an empty secondary chart) ignores the secondary
+  // chart empty message and exits 0 for both `shot` and `fn`.
+  const mixedText = "Tenor IV 1W chg 30D 21.67 +1.42 No observations in this range";
+  expect(paneStateMarkers(mixedText, ["No observations in this range"]).empty).toEqual([]);
+  const mixedRows = [{
+    tableIndex: 0,
+    rowIndex: 0,
+    key: "vix",
+    selected: true,
+    cells: [
+      { columnId: "tenor", columnLabel: "Tenor", text: "30D" },
+      { columnId: "value", columnLabel: "IV", text: "21.67" },
+    ],
+  }];
+  const mixedResolved = {
+    token: "VIX",
+    label: "Volatility",
+    pane: { id: "volatility-pane", name: "Volatility" },
+    template: { id: "volatility-pane", paneId: "volatility-pane", label: "Volatility" },
+    capability: { id: "volatility-pane", screenshotReadiness: "live-dom" },
+    instance: { instanceId: "vix-1", paneId: "volatility-pane", settings: {} },
+    options: {},
+  } as never;
+  const mixedShot = assessPaneScreenshot(
+    mixedResolved,
+    { financials: [], options: {} } as never,
+    {
+      ...baseRender,
+      visibleText: mixedText,
+      rows: mixedRows,
+      reportRows: mixedRows,
+      emptyStateDetected: false,
+      emptyStateMarkers: [],
+      semanticUi: [],
+    } as never,
+    "",
+    "/tmp/vix.png",
+  );
+  expect(mixedShot.rowCount).toBe(1);
+  expect(mixedShot.empty).toBe(false);
+  expect(mixedShot.usable).toBe(true);
+  expect(shotExitCode(mixedShot, false)).toBe(CLI_EXIT_CODES.ok);
+  const mixedReport = await buildDomPaneReportFromRender(mixedResolved, mixedShot);
+  expect(mixedReport.data.empty).toBe(false);
+  expect(reportFailure(mixedReport.data, "fn VIX", { tables: mixedReport.tables })).toBeNull();
 });

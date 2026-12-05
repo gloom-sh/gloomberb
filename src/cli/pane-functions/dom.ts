@@ -433,7 +433,7 @@ function reportRows(result: PaneScreenshotResult): DesktopPaneShotRenderedRow[] 
   }];
 }
 
-async function buildDomPaneReportFromRender(
+export async function buildDomPaneReportFromRender(
   resolved: ResolvedPaneFunction,
   result: PaneScreenshotResult,
   /** Reads data for the lock note, which names a free route only when it has data for the symbol. */
