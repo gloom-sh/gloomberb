@@ -21,7 +21,7 @@ import {
 import { idleCliPlugins, installedPluginCount } from "../registry";
 import { pluginSupportsTarget } from "../../plugins/plugin-export";
 import type { RegistryPlugin } from "../../plugins/marketplace/model";
-import type { UninstalledFunction } from "./plugin-code";
+import type { PluginCodeSources, UninstalledFunction } from "./plugin-code";
 import type { AppResourceStorePort } from "../../core/app-service-ports";
 import { buildFunctionReport, resolvePaneFunctionReportSource } from "./report";
 import { expandResolvedArgument } from "./headless";
@@ -850,7 +850,8 @@ async function listFromSnapshot(
   return withConfigData(ctx, async (context) => {
     if ((context.config.disabledPlugins ?? []).length > 0) return false;
     const entries = snapshotEntries(snapshot, await exampleListName(context));
-    const uninstalled = await uninstalledFor(ctx, context, parsed, entries);
+    // Nothing is installed here and only built-in plugins run, which the registry never offers: no plugin is loaded to tell.
+    const uninstalled = await uninstalledFor(ctx, context, parsed, entries, { idle: [], running: [] });
     printCatalog(ctx, parsed, effectiveParsed, entries, findSeriesFacts(snapshot.series, parsed.query), uninstalled);
     return true;
   });
@@ -858,21 +859,24 @@ async function listFromSnapshot(
 
 /**
  * The functions of plugins Gloom publishes, not installed here, that a catalog query names (`uninstalledFunctions`):
- * none for the whole list or for a function's own code, so neither waits on the registry.
+ * none for the whole list or for a function's own code, so neither waits on the registry. `plugins` are the installed
+ * plugins that do not run and the ones that do, where the caller knows them without loading any.
  */
 async function uninstalledFor(
   ctx: CliCommandContext,
   context: ConfigContext,
   { query, botSafeOnly }: ReturnType<typeof parsePaneCatalogArgs>,
   entries: readonly PaneCatalogEntry[],
+  plugins?: Pick<PluginCodeSources, "idle" | "running">,
 ): Promise<UninstalledFunction[]> {
   const asked = query.trim().toUpperCase();
   const known = new Set(entries.flatMap((entry) => [entry.token, ...entry.aliases].map((code) => code.toUpperCase())));
   if (!asked || botSafeOnly || known.has(asked)) return [];
   const { uninstalledFunctions } = await import("./plugin-code");
   return uninstalledFunctions(query, {
-    idle: idleCliPlugins(ctx),
-    running: ctx.plugins.map((plugin) => plugin.id),
+    // Read only once a published function matches, so a query that names none loads no plugin to tell.
+    get idle() { return plugins?.idle ?? idleCliPlugins(ctx); },
+    get running() { return plugins?.running ?? ctx.plugins.map((plugin) => plugin.id); },
     loadRegistry: () => readCodeRegistry(context.persistence?.resources),
   }, known);
 }

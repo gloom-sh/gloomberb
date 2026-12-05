@@ -206,9 +206,12 @@ export async function uninstalledFunctions(
 ): Promise<UninstalledFunction[]> {
   if (!query.trim()) return [];
   const registry = await sources.loadRegistry().catch(logFailure("cli.plugin-code", "Read the plugin registry for a catalog search failed", []));
+  const named = publishedCodes(registry).filter((entry) => !known.has(entry.code) && matchesFunctionSearch(query, entry.words));
+  // What is installed and running is read only for a query that names one.
+  if (named.length === 0) return [];
   const installed = sources.idle.map((entry) => ({ id: entry.plugin.id, directory: entry.directory }));
-  return publishedCodes(registry)
-    .filter((entry) => !known.has(entry.code) && !sources.running.includes(entry.id) && !installed.some(entry.installed))
-    .filter((entry) => matchesFunctionSearch(query, entry.words))
+  const running = sources.running;
+  return named
+    .filter((entry) => !running.includes(entry.id) && !installed.some(entry.installed))
     .map((entry) => ({ code: entry.code, name: entry.label, plugin: entry.name, install: `gloom install ${entry.repo}` }));
 }
