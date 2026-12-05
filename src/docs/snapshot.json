@@ -1,7 +1,7 @@
 {
  "format": 1,
  "site": "https://gloom.sh",
- "updatedAt": "2026-12-01",
+ "updatedAt": "2026-12-05",
  "categories": [
   {
    "id": "research",
@@ -1470,7 +1470,7 @@
   {
    "code": "PF",
    "name": "Portfolio",
-   "description": "Positions with live P&L",
+   "description": "Positions, weights, and P&L",
    "detail": "Your portfolio or watchlist with live quotes, P&L, weights, and sparklines. Set target weights and each holding shows its drift from them and the trade that rebalances it. Broker-synced and manual positions sit in the same table.",
    "category": "workspace",
    "shot": "https://gloom.sh/screenshots/fn/PF.png",
@@ -1601,8 +1601,8 @@
   {
    "code": "TEAM",
    "name": "Teams",
-   "description": "Members, invites, channels",
-   "detail": "Members, invites, channels, and settings for your teams, which share layouts, lists, notes, theses, views, and chat. TEAM new creates one (Pro; joining is free); TEAM invite @user adds people.",
+   "description": "Feed, members, private names",
+   "detail": "The feed, members, invites, channels, private names, and settings of your teams, which share layouts, lists, notes, theses, views, and chat. TEAM new creates one (Pro; joining is free); TEAM invite @user adds people.",
    "category": "cloud",
    "access": "cloud",
    "lesson": "/academy/terminal-and-workspace/your-workspace/chat-and-teams"
@@ -1645,9 +1645,9 @@
   },
   {
    "code": "UPGRADE",
-   "name": "Upgrade to Pro",
-   "description": "Pro checkout",
-   "detail": "Opens Pro checkout, or the billing portal during a trial; signs you up first when signed out. Hidden once you pay for Pro; manage the plan in ACM.",
+   "name": "Upgrade",
+   "description": "Plus and Pro plans",
+   "detail": "Opens the Plus and Pro plans, then checkout for the one you pick; signs you up first when signed out. On Plus it moves the plan to Pro. Hidden once you pay for Pro; manage the plan in ACM.",
    "category": "cloud",
    "lesson": "/academy/terminal-and-workspace/how-the-terminal-works/free-pro-and-freshness"
   },
@@ -2137,7 +2137,7 @@
     },
     {
      "type": "paragraph",
-     "text": "Each pane's footer says how fresh its data is: **15m delayed** on Free, **real-time** on Pro where the pane supports it. **Stale** means a refresh failed: press `r`."
+     "text": "The footer shows **◷15m** when prices are delayed by 15 minutes. Where Pro provides real-time prices, there is no delay clock. **Stale** means a refresh failed: press `r`."
     },
     {
      "type": "paragraph",
@@ -2482,9 +2482,11 @@
     "Interactive Brokers",
     "simulation",
     "spreads",
-    "OSA"
+    "OSA",
+    "bracket",
+    "OCO"
    ],
-   "updatedAt": "2026-11-25",
+   "updatedAt": "2026-12-05",
    "blocks": [
     {
      "type": "image",
@@ -2533,6 +2535,14 @@
     {
      "type": "paragraph",
      "text": "`1` to `4` pick market, limit, stop or stop limit. `b` and `s` switch between buy and sell, `r` reviews."
+    },
+    {
+     "type": "paragraph",
+     "text": "On SnapTrade, take profit / stop loss and OCO pairs show for an account whose brokerage runs them: one that [SnapTrade's brokerage list](https://support.snaptrade.com/brokerages) marks for OTO, OCO or OTOCO equity orders, such as TradeStation, Tradier or Webull. Webull Canada takes a take profit and stop loss only together, and no OCO pair. The brokerage runs every order of the group, and they list as one. Cancelling one cancels the rest; to change one, cancel the group and place it again."
+    },
+    {
+     "type": "paragraph",
+     "text": "Single limit orders on SnapTrade can also trade outside regular hours (pre-market, after-hours and overnight where the brokerage supports it); brackets, OCO pairs and other order types trade in the regular session."
     },
     {
      "type": "heading",
@@ -2722,7 +2732,7 @@
   {
    "slug": "cloud-and-data",
    "title": "Gloom Cloud",
-   "lead": "Free, Pro and Team plans, sign-in, chat, the calendar feed, the live toggle, and what stays on your machine.",
+   "lead": "Free, Plus, Pro and Team plans, sign-in, chat, the calendar feed, the live toggle, and what stays on your machine.",
    "category": "Account and teams",
    "tags": [
     "cloud",
@@ -2734,7 +2744,7 @@
     "pricing",
     "privacy"
    ],
-   "updatedAt": "2026-11-24",
+   "updatedAt": "2026-12-02",
    "blocks": [
     {
      "type": "paragraph",
@@ -2749,13 +2759,14 @@
      "type": "list",
      "items": [
       "**Free:** US stocks and options 15 minutes delayed, news 12 hours delayed, sync, chat and the AI command bar.",
-      "**Pro:** real-time US stocks and options, the real-time news wire, options flow, call transcripts, [hiring data](/docs/hiring-data) and the [MCP server](/docs/mcp). 7-day free trial.",
+      "**Plus:** Free in real time: US stocks, ETFs and options, the news wire, the X feed and M&A deals as they are announced. The [MCP server](/docs/mcp) on the market, news and filings tools. 7-day free trial.",
+      "**Pro:** Plus, and options flow, call transcripts, [hiring data](/docs/hiring-data), real-time FX, every [MCP](/docs/mcp) tool, the [REST API](/docs/rest-api) and [Google Sheets](/docs/google-sheets). 7-day free trial.",
       "**Team:** Pro for every member, billed to the team. See [Teams](/docs/teams)."
      ]
     },
     {
      "type": "paragraph",
-     "text": "[Prices](/cloud#pricing) and [data coverage](/data-coverage) are on the site."
+     "text": "[Prices](/pricing) and [data coverage](/data-coverage) are on the site."
     },
     {
      "type": "heading",
@@ -2781,7 +2792,11 @@
     },
     {
      "type": "paragraph",
-     "text": "`UPGRADE` opens Pro checkout, or the billing portal during a trial. To cancel a trial or a subscription, use **Cancel Trial** or **Cancel Pro** in `ACM` > Pro, or [gloom.sh/cloud/account](/cloud/account)."
+     "text": "`UPGRADE` opens the Plus and Pro plans, or the billing portal during a Pro trial. To cancel a trial or a subscription, use **Cancel Trial** or **Cancel Pro** in `ACM` > Pro, or [gloom.sh/cloud/account](/cloud/account)."
+    },
+    {
+     "type": "paragraph",
+     "text": "To move between Plus and Pro, open **Plans** at [gloom.sh/cloud/account](/cloud/account?view=plans). Moving up charges the difference for the days left, moving down credits them, and your billing day stays the same."
     },
     {
      "type": "heading",
@@ -3002,7 +3017,7 @@
     "debt",
     "capital structure"
    ],
-   "updatedAt": "2026-11-24",
+   "updatedAt": "2026-12-03",
    "blocks": [
     {
      "type": "heading",
@@ -3052,7 +3067,7 @@
      "type": "list",
      "items": [
       "Headroom shows only when the reported figure matches the covenant's definition and is under about six months old. Negative headroom is a disclosed breach, not a default forecast.",
-      "A company that is missing is not covered yet. It does not mean it has no debt."
+      "A company that is missing, or shows no instruments, is not covered or not read yet. It does not mean it has no debt."
      ]
     },
     {
@@ -3953,7 +3968,7 @@
     "ATM",
     "Form 144"
    ],
-   "updatedAt": "2026-11-27",
+   "updatedAt": "2026-12-03",
    "blocks": [
     {
      "type": "paragraph",
@@ -3961,7 +3976,7 @@
     },
     {
      "type": "paragraph",
-     "text": "**Form 144** is a notice of a proposed resale, not confirmation that the sale happened. A holder selling existing shares does not itself create new shares."
+     "text": "**Form 144** is a notice of a proposed resale, not confirmation that the sale happened; every listed company's are read. A holder selling existing shares does not itself create new shares."
     },
     {
      "type": "paragraph",
@@ -4858,7 +4873,7 @@
     "terminal",
     "remote control"
    ],
-   "updatedAt": "2026-11-30",
+   "updatedAt": "2026-12-02",
    "blocks": [
     {
      "type": "paragraph",
@@ -4866,7 +4881,7 @@
     },
     {
      "type": "paragraph",
-     "text": "Part of [Gloom Pro](/cloud). The same keys work for the [REST API](/docs/rest-api) and [Google Sheets](/docs/google-sheets)."
+     "text": "Part of [Gloom Pro](/pricing), and of [Gloom Plus](/pricing) for the market, news and filings tools. On Pro the same keys work for the [REST API](/docs/rest-api) and [Google Sheets](/docs/google-sheets)."
     },
     {
      "type": "heading",
@@ -4914,7 +4929,7 @@
      "type": "list",
      "items": [
       "`?groups=market,company,filings` lists only those groups (`market`, `company`, `filings`, `macro`, `credit`, `derivatives`, `alt`, `workspace`, `portfolio`, `brokers`, `terminal`, or `research`).",
-      "`?mode=compact` lists three discovery tools (`gloom.tools`, `gloom.describe`, `gloom.call`, ~3 KB total) that reach every tool on demand. Large multi-broker lists auto-switch to compact mode over 160 KB unless `?mode=full` is passed.",
+      "`?mode=compact` lists three discovery tools (`gloom.tools`, `gloom.describe`, `gloom.call`, ~3 KB total) that reach every tool on demand. Large multi-broker lists auto-switch to compact mode over 200 KB unless `?mode=full` is passed.",
       "`?naming=underscore` lists tools with `_` instead of `.` (`market_quotes`, `company_transcripts`) for harnesses whose tool APIs reject dots. Both dotted and underscore names, as well as legacy tool names, work on `tools/call`."
      ]
     },
@@ -4935,8 +4950,9 @@
     {
      "type": "list",
      "items": [
-      "Creating keys needs Pro. Any valid account can `initialize`, `tools/list`, call `market.search`, read the daily GPU settle (`gpu.prices` with `view: \"settles\"`), and read connected brokerage accounts (`portfolio.*`). Every other tool call needs Pro.",
-      "Keys and OAuth sessions allow 120 requests a minute and 5,000 a day. Over the limit returns `429` with `Retry-After`.",
+      "Creating keys needs Plus or Pro. Any valid account can `initialize`, `tools/list`, call `market.search`, read the daily GPU settle (`gpu.prices` with `view: \"settles\"`), and read connected brokerage accounts (`portfolio.*`). Every other tool call needs Plus or Pro.",
+      "**Plus** calls market data, news, macro, fundamentals, filings and your own portfolio, notes and lists: 500 tool calls a day across the account, 150 of them on the tools that read news, the X feed and filings. The allowance refills at 00:00 UTC. Transcripts, KPIs and guidance, hiring, supply chains, credit, alternative data and options flow need Pro.",
+      "**Pro** calls every tool. Keys and OAuth sessions allow 120 requests a minute and 5,000 a day. Over the limit returns `429` with `Retry-After`.",
       "If Pro lapses, keys stay but Pro tool calls are refused.",
       "Results are capped at 256 KB. Pass optional `fields` or `sections` on heavy tools to trim payloads."
      ]
@@ -5101,7 +5117,7 @@
     },
     {
      "type": "paragraph",
-     "text": "A broker you connect in Gloom reaches every client with Read access. The `portfolio.*` tools cover all of them in one call and need no Pro."
+     "text": "A broker you connect in Gloom reaches every client with Read access. The `portfolio.*` tools cover all of them in one call and need no paid plan."
     },
     {
      "type": "paragraph",
@@ -5257,7 +5273,7 @@
     {
      "type": "list",
      "items": [
-      "Create a key with **Market data only** access in [Cloud settings, Agents](/cloud/account?view=agents). It needs [Gloom Pro](/cloud).",
+      "Create a key with **Market data only** access in [Cloud settings, Agents](/cloud/account?view=agents). It needs [Gloom Pro](/pricing).",
       "In your sheet, open **Extensions > Apps Script**.",
       "Replace everything in `Code.gs` with [gloom.sh/sheets/gloom.js](https://gloom.sh/sheets/gloom.js) and save.",
       "Reload the sheet, choose **Gloom > Set API key** and paste the key. If Google says the script is unverified, choose **Advanced**, then **Go to** your project.",
@@ -5491,11 +5507,11 @@
     {
      "type": "list",
      "items": [
-      "**Alternative data:** GPU rental prices, supply chain, hiring postings and momentum, social mentions, app attention, power and grid, perpetuals, catalysts and litigation, congressional trades, operating exposure.",
+      "**Alternative data:** GPU rental prices, supply chain, hiring postings and momentum, social mentions, app attention, power and grid, catalysts and litigation, government awards, congressional trades, operating exposure.",
       "**Filings and company text:** KPIs and guidance, executive pay, risk factors, 8-K events, transcripts, credit documents, SEC filings, insiders and 13F.",
       "**News:** real-time stories, sources and topics.",
-      "**Macro and positioning:** CPI, energy inventories, COT, yield curves, central bank rates, short interest, CDS, government awards.",
-      "**Market data:** quotes, history, financial statements, estimates, options and gamma positioning, futures and crypto."
+      "**Macro and positioning:** CPI, energy inventories, COT, yield curves, central bank rates, rate path, short interest.",
+      "**Market data:** quotes, history, financial statements, estimates, options and gamma positioning, futures, CDS, crypto and perpetuals."
      ]
     },
     {
