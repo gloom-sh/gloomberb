@@ -13,7 +13,7 @@ export const ivHistoryModule: PluginModule = {
     defaultPosition: "right", shareItem: { ticker: true }, tickerFollower: true, defaultMode: "floating", defaultFloatingSize: { width: 118, height: 36 },
     tableExport: true,
     settings: { title: "Implied Volatility History", fields: [
-      { key: "lookback", label: "Lookback", type: "select", options: [{ value: "1Y", label: "1 year" }, { value: "2Y", label: "2 years" }, { value: "ALL", label: "All stored" }] },
+      { key: "lookback", label: "Lookback", type: "select", options: [{ value: "1Y", label: "1 year" }, { value: "2Y", label: "2 years" }, { value: "ALL", label: "All stored" }], defaultValue: "1Y" },
       { key: "hvWindow", label: "Realized window", type: "select", options: [{ value: "20", label: "20 sessions" }, { value: "30", label: "30 sessions" }] },
     ] },
   }, {

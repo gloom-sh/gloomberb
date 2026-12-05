@@ -132,7 +132,7 @@ export function setCliColorEnabledOverride(value: boolean | null): void {
 /**
  * Plain output, for a screen reader, very large text or a pipe: tables have
  * no rule under their header, keep every column they have with "—" in an
- * empty cell, and say their arrows in words (`plainWords`), as do the
+ * empty cell, and say their arrows and Greek symbols in words (`plainWords`), as do the
  * markers the CLI writes itself (`cliArrow`); a user's own text is never
  * rewritten. Colour is off unless `--color` asks for it. The CLI turns it on
  * for NO_COLOR and output that is not a terminal (`plainByDefault`), and
@@ -184,13 +184,29 @@ export function cliArrow(arrow: "→" | "←" | "↑" | "↓"): string {
   return cliPlainEnabled() ? ARROW_WORDS[arrow]! : arrow;
 }
 
+// The Greek letters labels use as symbols, said as their names: a screen reader reads `Δ` as "capital Greek letter delta".
+const GREEK_WORDS: Record<string, string> = { "Δ": "delta", "Γ": "gamma", "Θ": "theta", "σ": "sigma", "β": "beta" };
+const GREEK = /[ΔΓΘσβ]/;
+
+/** Greek symbols as their names, a space kept from the number or word beside them: `1σ fit` is "1 sigma fit", `C Δ` "C delta". */
+function greekWords(text: string): string {
+  if (!GREEK.test(text)) return text;
+  return text.replace(/[ΔΓΘσβ]/g, (letter: string, offset: number, whole: string) => {
+    const before = whole[offset - 1];
+    const after = whole[offset + 1];
+    return `${before && /[\p{L}\p{N}.%]/u.test(before) ? " " : ""}${GREEK_WORDS[letter]}${after && /[\p{L}\p{N}]/u.test(after) ? " " : ""}`;
+  });
+}
+
 /**
- * Arrows as the words they stand for, so a screen reader says them: a range
- * `2026-04-03 → 04-06` reads "2026-04-03 to 04-06", `+25bp ↑` "+25bp up",
- * the keys `←/→` "left/right". Text without an arrow is returned as it is.
- * For a plain table's cells and headers, never a whole output.
+ * Arrows and Greek symbols as the words they stand for, so a screen reader
+ * says them: a range `2026-04-03 → 04-06` reads "2026-04-03 to 04-06",
+ * `+25bp ↑` "+25bp up", the keys `←/→` "left/right", `C Δ` "C delta". Text
+ * without either is returned as it is. For a plain table's cells and headers
+ * and a prose report's lines (`cliPlainText`), never a whole output.
  */
 function plainWords(text: string): string {
+  text = greekWords(text);
   if (!ARROW.test(text)) return text;
   return text
     .replace(/←\s*\/\s*→/g, "left/right")
@@ -202,6 +218,11 @@ function plainWords(text: string): string {
       const atEnd = end === whole.length || whole[end] === "\n";
       return `${atStart ? lead : " "}${ARROW_WORDS[arrow]}${atEnd ? "" : " "}`;
     });
+}
+
+/** A line of a report's prose in plain output, its arrows and Greek symbols in words (`plainWords`); otherwise as it is. */
+export function cliPlainText(text: string): string {
+  return cliPlainEnabled() ? plainWords(text) : text;
 }
 
 /** A table header's sort mark in words: `MKT VAL ▼` is "MKT VAL (sorted descending)". */

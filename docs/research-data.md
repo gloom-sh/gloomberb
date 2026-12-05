@@ -97,10 +97,13 @@ Ranks `CSP` candidates across a ticker list or watchlist by annualized yield, do
 
 ## Seasonality
 
-`SEAS` aggregates historical calendar-month (or day-of-year) returns over the selected year lookback:
+`SEAS` reads a listing's closes in its own currency: price only, so dividends, distributions and currency moves are left out (a fund that pays out in October reads lower that month than its total return).
 
-- Reports mean return, median return, win rate (% positive months), and min/max range per calendar month.
-- Incomplete current months are marked separately from completed historical months.
+- **Returns** uses month-end closes: a month's return runs from the previous month's last close to its own. The lookback counts calendar years, the current one included. Where a listing's monthly bars start later than its daily history, the earlier month-ends are its daily closes.
+- **By month** gives each calendar month's average, median and share of up years over the completed months in the lookback. The running year and its running month are shown, marked `*`, and left out of By month until the month ends.
+- **Overlay** draws each year's return since the prior year-end at each month-end. Its average is the mean of the completed years only, named beside it (`Average 2017-2025`), so it can differ from By month, which counts the running year's finished months.
+- **Weekdays** uses every daily close served, the last five years, whatever the lookback: each session's return from the session before, filed under its weekday. A session still trading is left out. Turn of month is a month's last session and the next month's first three. A session counts there only once its place in its month is known, so the sessions before the first whole month and the latest session are left out, and Turn of month and Other days hold fewer sessions than the weekdays.
+- **As of**: a report is dated by the session close the running month runs to (`month to date, through Fri 4 Dec 2026`), or by the last month's close once it has ended. `gloom fn SEAS <ticker> --explain` prints these terms under the report.
 
 ## Earnings ripple
 

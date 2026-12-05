@@ -925,9 +925,13 @@ test("plain output words the arrows of its tables and nothing else: a note, an a
     const { stdout, stderr } = await captureConsole(() => {
       printCliResult({ data: { text: note }, warnings: ["Read as typed: a ↓ b"] }, baseOptions, { text: (data) => data.text });
       printCliResult({ data: [{ move: "+25bp ↑", text: "a → b" }] }, baseOptions);
+      printCliResult({ data: [{ "C Δ": "0.52", fit: "+1.2σ", band: "Δ .70-.90" }] }, baseOptions);
       printCliError(new Error("Not found: x → y"), baseOptions);
     });
-    expect(stdout.split("\n")).toEqual(["margin ↑ → buy", "→ keep ←/→ in mind", "Move      Text", "+25bp up  a to b"]);
+    expect(stdout.split("\n")).toEqual([
+      "margin ↑ → buy", "→ keep ←/→ in mind", "Move      Text", "+25bp up  a to b",
+      "C delta  Fit         Band", "0.52     +1.2 sigma  delta .70-.90",
+    ]);
     expect(stderr).toBe("warning: Read as typed: a ↓ b\nerror: Not found: x → y");
   } finally {
     setCliPlainOverride(null);

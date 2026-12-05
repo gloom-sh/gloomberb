@@ -706,6 +706,35 @@ export const GLOSSARY: readonly GlossaryEntry[] = [
     definition: "Credit indexes start a new series every Mar 20 and Sep 20, its 5-year contract maturing five years and three months later (Dec 2031 from Sep 2026). "
       + "The board follows the series on the run, the new one from the first day it prints at least half as often as the old; across a roll moves stay on one contract.",
   },
+  // Seasonality (SEAS).
+  {
+    term: "Seasonal average", aliases: ["seasonal mean", "month average", "weekday average"], functions: ["SEAS"], shown: ["Avg"],
+    definition: "The mean return of a calendar month over the completed years in the lookback (By month), or of a weekday's sessions (Weekdays). "
+      + "Returns are close to close in the listing's own currency: dividends, distributions and currency moves are left out.",
+  },
+  {
+    term: "Seasonal median", aliases: ["month median"], functions: ["SEAS"], shown: ["Median"],
+    definition: "The middle return once a month's years, or a weekday's sessions, are sorted. One extreme year moves the average but not the median.",
+  },
+  {
+    term: "Up share", aliases: ["hit rate", "up years", "share of up years"], functions: ["SEAS"], shown: ["Up"],
+    definition: "The share of years the month closed higher than the month before (By month), or of sessions that closed higher than the session before (Weekdays).",
+  },
+  {
+    term: "Year to date", short: "YTD", aliases: ["month to date", "mtd", "running month", "partial year"], functions: ["SEAS"], shown: ["year to date", "YTD"],
+    definition: "The running year, marked *, from the prior year-end close to the latest session close; its running month, also marked *, is month to date. "
+      + "Both are shown but left out of By month and of the Overlay average until they end.",
+  },
+  {
+    term: "Overlay average", aliases: ["average path"], functions: ["SEAS"], shown: ["Average"],
+    definition: "Each month-end's mean return since the prior year-end, over the completed years named beside it (Average 2017-2025). "
+      + "The running year is drawn but not averaged, so it can differ from By month, which counts the running year's finished months.",
+  },
+  {
+    term: "Turn of month", aliases: ["turn of the month", "month turn", "last day", "other days"], functions: ["SEAS"], shown: ["Turn of month"],
+    definition: "A month's last session and the next month's first three, against every other session. A session counts here only once its place in its month is known, "
+      + "so the sessions before the first whole month and the latest session are left out: Turn of month and Other days hold fewer sessions than the weekdays.",
+  },
   // Backtests (BT).
   {
     term: "Price return", aliases: ["price returns", "distributions not included"], functions: ["BT"],

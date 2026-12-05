@@ -1,7 +1,7 @@
-import { MISSING_VALUE } from "../../../../utils/format";
-import { useCallback, useMemo } from "react";
+import { formatPercent, MISSING_VALUE } from "../../../../utils/format";
+import { useCallback, useMemo, useRef } from "react";
 import { CompositeChart, DataTableView, EmptyState, PaneStatusBody, QueryBar, StatGrid, statGridRows, usePaneFooter,
-  usePaneNoticeFooter, usePaneTabs, usePaneTicker, type DataTableCell, type DataTableColumn, type StatItem } from "../../../../components";
+  usePaneNoticeFooter, usePaneTabs, usePaneTicker, type DataTableCell, type DataTableColumn, type SelectControl, type StatItem } from "../../../../components";
 import { resolveChartPalette } from "../../../../components/chart/core/palette";
 import { staticSeries } from "../../../../components/chart/static/series";
 import { usePaneResource } from "../../shared/pane-resource";
@@ -16,19 +16,15 @@ import type { PaneProps } from "../../../../types/plugin";
 import { Box } from "../../../../ui";
 import { formatWeekdayDay } from "../../../../utils/datetime-format";
 import { cachedSeasonalityHistory, loadSeasonalityHistory } from "./client";
-import { type DailyReturnStat, MONTH_LABELS, OVERLAY_YEAR, projectSeasonality, projectWeekdays, type SeasonalityModel,
+import { averagePathLabel, type DailyReturnStat, MONTH_LABELS, OVERLAY_YEAR, projectSeasonality, projectWeekdays, type SeasonalityModel,
   TURN_OF_MONTH_LABELS, type WeekdayModel } from "./model";
 
 const TABS = [{ value: "returns", label: "Returns" }, { value: "overlay", label: "Overlay" }, { value: "weekdays", label: "Weekdays" }];
 export const LOOKBACK_OPTIONS = [{ value: "5", label: "5Y" }, { value: "10", label: "10Y" }, { value: "20", label: "20Y" }];
 /** The move that tints a cell at full strength: a month of ±10%, a year of ±30%, an average session of ±0.5%. */
 const MONTH_SCALE = 0.1, YEAR_SCALE = 0.3, SESSION_SCALE = 0.005;
-function pct(value: number | null | undefined, digits = 1): string {
-  if (value == null) return MISSING_VALUE;
-  const fixed = (value * 100).toFixed(digits);
-  // A return that rounds to zero reads 0.0%, never -0.0%.
-  return /[1-9]/.test(fixed) ? `${value > 0 ? "+" : ""}${fixed}%` : `${(0).toFixed(digits)}%`;
-}
+/** A return, signed; one that rounds to zero reads 0.0%, never -0.0%. */
+const pct = (value: number | null | undefined, digits = 1) => formatPercent(value, digits);
 
 interface Row { id: string; label: string; cells: (number | null)[]; total: number | null; kind: "stat" | "hit" | "year"; partial?: boolean }
 
@@ -59,10 +55,12 @@ function renderCell(row: Row, column: DataTableColumn, runningMonth: number | nu
   const value = column.id === "total" ? row.total : row.cells[Number(column.id.slice(1))] ?? null;
   if (row.kind === "hit") return hitCell(value);
   const scale = column.id === "total" ? YEAR_SCALE : MONTH_SCALE;
-  // The month still running is a return to date: shown, but not tinted as a finished month.
-  const quiet = value == null || (row.partial && column.id === `m${runningMonth}`);
+  // The month still running is a return to date: shown, marked as the year is (`2026*`), and not tinted as a finished month.
+  const running = !!row.partial && column.id === `m${runningMonth}`;
+  const quiet = value == null || running;
   const heat = resolveHeatCellColors(value == null ? null : value / scale, { quiet });
-  return { text: pct(value), value: value == null ? null : value * 100, backgroundColor: heat.background, color: heat.foreground };
+  return { text: `${pct(value)}${running && value != null ? "*" : ""}`, value: value == null ? null : value * 100,
+    backgroundColor: heat.background, color: heat.foreground };
 }
 
 type WeekdayRow = { kind: "section"; id: string; label: string } | { kind: "stat"; id: string; label: string; stat: DailyReturnStat };
@@ -110,8 +108,10 @@ function overlaySeries(model: SeasonalityModel, colors: ReturnType<typeof useThe
     // Older years fade toward the background so the latest and the average stay on top.
     ...past.reverse().map((path, index) => toSeries(`y${path.year}`, String(path.year),
       blendHex(colors.bg, colors.textDim, 0.35 + 0.65 * ((index + 1) / past.length)), path.points)),
-    ...(model.averagePath.length ? [toSeries("average", "Average", colors.warning, model.averagePath)] : []),
-    ...(latest ? [toSeries(`y${latest.year}`, String(latest.year), colors.positive, latest.points)] : []),
+    // Named by the years it averages: the running year is drawn but left out of it.
+    ...(model.averagePath.length ? [toSeries("average", averagePathLabel(model), colors.warning, model.averagePath)] : []),
+    // The newest year stands out in the text colour, not a gain's or a loss's: it can be either.
+    ...(latest ? [toSeries(`y${latest.year}`, String(latest.year), colors.textBright, latest.points)] : []),
   ];
 }
 
@@ -146,6 +146,7 @@ export function SeasonalityPane({ width, height, focused }: PaneProps) {
   const [view, setView] = usePluginPaneState("activeTabId", "returns");
   const [lookback, setLookback] = usePaneSettingValue("lookbackYears", "10");
   const [selectedRow, setSelectedRow] = usePluginPaneState<string | null>("selectedRow", null);
+  const lookbackControl = useRef<SelectControl>(null);
   const instrument = instrumentFromTicker(ticker, symbol);
   const instrumentKey = JSON.stringify(instrument);
   const exchange = instrument?.exchange;
@@ -185,8 +186,10 @@ export function SeasonalityPane({ width, height, focused }: PaneProps) {
   usePaneFooter("seasonality", () => ({ info: [
     ...(history.loading ? [{ id: "loading", progress: true, parts: [{ text: "loading history", tone: "muted" as const }] }] : []),
     ...(history.data?.stale ? [{ id: "stale", parts: [{ text: "stale history", tone: "warning" as const }] }] : []),
-    ...(closes ? [{ id: "date", parts: [{ text: closes, tone: "muted" as const }] }] : []),
-  ] }), [history.loading, history.data?.stale, closes]);
+    // Kept in captures: the span the figures cover, which the capture's own date does not say.
+    ...(closes ? [{ id: "date", capture: true, parts: [{ text: closes, tone: "muted" as const }] }] : []),
+  ], hints: cadence === "monthly" ? [{ id: "lookback", key: "y", label: "ears", title: "Lookback", onPress: () => lookbackControl.current?.open() }] : [] }),
+  [history.loading, history.data?.stale, closes, cadence]);
 
   const stats = useMemo((): StatItem[] => weekdayModel?.start ? weekdayStats(weekdayModel) : model ? monthStats(model) : [],
     [model, weekdayModel]);
@@ -198,7 +201,8 @@ export function SeasonalityPane({ width, height, focused }: PaneProps) {
 
   return <Box width={width} height={height} flexDirection="column" overflow="hidden">
     {strip}
-    {queryRows ? <QueryBar width={width} filters={[{ id: "lookback", label: "Lookback", value: String(lookback), options: LOOKBACK_OPTIONS, onChange: setLookback }]} /> : null}
+    {queryRows ? <QueryBar width={width} filters={[{ id: "lookback", label: "Lookback", controlRef: lookbackControl, value: String(lookback),
+      options: LOOKBACK_OPTIONS, onChange: setLookback }]} /> : null}
     {!symbol ? <EmptyState title="Select a ticker." /> : <PaneStatusBody subject="seasonality" loading={history.loading && !model && !weekdayModel}
       error={!model && !weekdayModel ? history.error ?? identityError ?? null : null}
       empty={model ? !model.years.length : !!weekdayModel && !weekdayModel.start}>
@@ -217,7 +221,8 @@ export function SeasonalityPane({ width, height, focused }: PaneProps) {
           ? <CompositeChart series={series} panels={[{ id: "main" }]} width={width} height={contentHeight} focused={focused}
             navigable={false} showLegend showTimeAxis remoteKind="seasonality"
             viewport={{ start: new Date(Date.UTC(OVERLAY_YEAR, 0, 1)), end: new Date(Date.UTC(OVERLAY_YEAR, 11, 31)) }} clipToViewport
-            xAxis={{ ticks: MONTH_LABELS.map((label, month) => ({ ratio: (Date.UTC(OVERLAY_YEAR, month, 1) - Date.UTC(OVERLAY_YEAR, 0, 1)) / (365 * 86_400_000), label })),
+            // Each month is labelled at its month-end, where its point is drawn: the January figure sits over "Jan", not over "Feb".
+            xAxis={{ ticks: MONTH_LABELS.map((label, month) => ({ ratio: (Date.UTC(OVERLAY_YEAR, month + 1, 0) - Date.UTC(OVERLAY_YEAR, 0, 1)) / (365 * 86_400_000), label })),
               formatCursor: (ratio) => new Date(Date.UTC(OVERLAY_YEAR, 0, 1) + ratio * 365 * 86_400_000).toISOString().slice(5, 10) }}
             colors={{ background: palette.bgColor, grid: palette.gridColor, crosshair: palette.crosshairColor, text: colors.text,
               textDim: palette.axisColor, negative: colors.negative }} />

@@ -180,15 +180,22 @@ function quoteLevel(quote: Quote): (value: number | null | undefined) => value i
     : positive;
 }
 
+/** How far past its day's bounds a year's may be and still be the day's again: a basis point, rounding between two reads of one session. */
+const DAY_RANGE_SLACK = 0.0001;
+
 /**
  * The 52-week range a quote states, when it is one: both bounds above 0 (a Treasury yield index's at
  * any level, 0 and below included), and for an index not its day's range again (a source that repeats the session's low and high as the year's: the EGX 30's 52,691.30 high on a day its bars spanned 39,537 to 56,931).
+ * A year's range inside its latest day's is that day read twice, however the two reads round:
+ * HSTECH's 3,435.06 to 3,587.02 on Fri 4 Dec 2026, a session that ran 3,435.14 to 3,587.02, from a series of one bar.
  */
 export function statedYearRange(quote: Quote | null | undefined): { low: number; high: number } | null {
   if (!quote) return null;
   const level = quoteLevel(quote);
   if (!level(quote.low52w) || !level(quote.high52w) || quote.high52w < quote.low52w) return null;
-  const repeatsDay = quote.low52w === quote.low && quote.high52w === quote.high;
+  const withinDay = level(quote.low) && level(quote.high) && quote.high >= quote.low
+    && quote.low52w >= quote.low - Math.abs(quote.low) * DAY_RANGE_SLACK && quote.high52w <= quote.high + Math.abs(quote.high) * DAY_RANGE_SLACK;
+  const repeatsDay = (quote.low52w === quote.low && quote.high52w === quote.high) || withinDay;
   if (repeatsDay && quote.yearRangeBasis !== "daily-bars" && isIndexLevel(quote.instrumentType)) return null;
   return { low: quote.low52w, high: quote.high52w };
 }

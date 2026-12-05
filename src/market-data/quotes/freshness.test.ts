@@ -667,10 +667,14 @@ describe("an index's verified close", () => {
     // After the bell but before ^VIX's own close: a stalled feed, not the close.
     expect(verified(vix({ lastUpdated: Date.parse("2026-11-27T18:05:00Z") }))).toBe(false);
     expect(verified(vix({ lastUpdated: Date.parse("2026-11-27T17:00:00Z") }))).toBe(false);
-    // No CLOSED answer, one for another print, or one 20 minutes or more old confirms nothing.
+    // No CLOSED answer, one for another print, or one read before the index closed confirms nothing.
     expect(verified(vix({}, null))).toBe(false);
     expect(verified(vix({}, { asOf: Date.parse("2026-11-27T18:14:00Z") }))).toBe(false);
-    expect(verified(vix({}, { fetchedAt: "2026-11-28T18:50:00Z" }))).toBe(false);
+    expect(verified(vix({}, { fetchedAt: "2026-11-27T18:14:00Z" }))).toBe(false);
+    // One read the night before still stands: no session has run since.
+    expect(verified(vix({}, { fetchedAt: "2026-11-28T04:30:00Z" }))).toBe(true);
+    // A US index's quote with no sessions has no CLOSED answer of the source's.
+    expect(verified(vix({ indexSession: undefined }))).toBe(false);
     expect(verified(vix({ marketState: "REGULAR" }))).toBe(false);
     expect(verified(vix({ sessionConfidence: "derived" }))).toBe(false);
     // Monday: once its sessions run again, by the calendar or the ones the quote carries (overnight hours), Friday's close is old.
@@ -681,6 +685,53 @@ describe("an index's verified close", () => {
     // A yield index keeps the bond market's days, and a share is no index.
     expect(verified(vix({ symbol: "^TNX" }))).toBe(false);
     expect(verified(vix({ symbol: "AAPL", instrumentType: "EQUITY", listingExchangeName: "NASDAQ", exchangeName: "NASDAQ" }))).toBe(false);
+  });
+
+  // `quote HSTECH` and `quote ^IXIC` on Sat 5 Dec 2026 19:00 UTC: Friday's closes, served stale.
+  const weekend = Date.parse("2026-12-05T19:00:00Z");
+  const hstech = (overrides: Partial<Quote> = {}) => quote({
+    symbol: "HSTECH", price: 3469.14, currency: "", change: -48.67, previousClose: 3517.81, changeSessionDate: "2026-12-04",
+    listingExchangeName: "HKEX", exchangeName: "HKEX", instrumentType: "INDEX", marketState: "CLOSED", sessionConfidence: "explicit",
+    stale: true, lastUpdated: Date.parse("2026-12-04T08:08:00Z"), ...overrides,
+  });
+  const nasdaqDay = (day: string) => ({ start: Date.parse(`${day}T14:30:00Z`), end: Date.parse(`${day}T21:00:00Z`) });
+  const ixic = (closed: { fetchedAt: string } | null = { fetchedAt: "2026-12-05T04:32:00Z" }, overrides: Partial<Quote> = {}) => {
+    const lastUpdated = overrides.lastUpdated ?? Date.parse("2026-12-04T22:16:00Z");
+    return quote({
+      symbol: "^IXIC", price: 24186.78, currency: "USD", change: -586.22, previousClose: 24773, changeSessionDate: "2026-12-04",
+      listingExchangeName: "NASDAQ GIDS", exchangeName: "NASDAQ GIDS", instrumentType: "INDEX", marketState: "CLOSED", sessionConfidence: "explicit",
+      stale: true, lastUpdated,
+      indexSession: {
+        timeZone: "America/New_York", current: nasdaqDay("2026-12-04"), regular: ["2026-12-01", "2026-12-02", "2026-12-03", "2026-12-04"].map(nasdaqDay),
+        ...closed ? { closedQuote: { fetchedAt: Date.parse(closed.fetchedAt), asOf: lastUpdated } } : {},
+      } as Quote["indexSession"],
+      ...overrides,
+    });
+  };
+
+  test("a weekend's official closes read closed, not stale: HSTECH's at its own hours, ^IXIC's confirmed CLOSED overnight", () => {
+    for (const close of [hstech(), ixic()]) {
+      const placed = withVerifiedIndexClose(close, weekend);
+      expect([placed.stale, isQuoteStaleForCurrentSession(placed, weekend), isQuoteStaleForDisplay(placed, weekend), quoteSessionLabel(placed, weekend)])
+        .toEqual([undefined, false, false, "CLOSED"]);
+      expect([placed.price, placed.previousClose]).toEqual([close.price, close.previousClose!]);
+    }
+    // Monday's session in Hong Kong (01:30 UTC) and in New York (14:30 UTC) makes them Friday's again.
+    expect(verified(hstech(), Date.parse("2026-12-07T02:00:00Z"))).toBe(false);
+    expect(verified(ixic(), Date.parse("2026-12-07T15:00:00Z"))).toBe(false);
+  });
+
+  test("a print before the close, a session it carries without a CLOSED answer, or a venue of unknown hours stays stale", () => {
+    // Stopped at 11:00 Hong Kong on Friday: a stalled feed, not the close.
+    expect(verified(hstech({ lastUpdated: Date.parse("2026-12-04T03:00:00Z") }), weekend)).toBe(false);
+    // Thursday's close is a session behind.
+    expect(verified(hstech({ lastUpdated: Date.parse("2026-12-03T08:08:00Z") }), weekend)).toBe(false);
+    expect(verified(hstech({ marketState: "REGULAR" }), weekend)).toBe(false);
+    expect(verified(hstech({ sessionConfidence: "derived" }), weekend)).toBe(false);
+    expect(verified(hstech({ listingExchangeName: "ZSE", exchangeName: "ZSE" }), weekend)).toBe(false);
+    expect(verified(ixic(null), weekend)).toBe(false);
+    expect(verified(ixic({ fetchedAt: "2026-12-04T20:00:00Z" }), weekend)).toBe(false);
+    expect(verified(ixic(undefined, { lastUpdated: Date.parse("2026-12-04T18:00:00Z") }), weekend)).toBe(false);
   });
 });
 
