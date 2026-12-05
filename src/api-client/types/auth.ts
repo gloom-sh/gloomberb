@@ -42,11 +42,6 @@ export interface CloudVerificationResponse {
   alreadyVerified?: boolean;
 }
 
-/** A short-lived, single-use browser URL that establishes the existing desktop session. */
-export interface CloudBrowserHandoffResponse {
-  url: string;
-}
-
 export interface DeviceAuthStartResponse {
   deviceCode: string;
   /** 8 characters formatted "XXXX-XXXX", shown so a user without the app can type it. */
