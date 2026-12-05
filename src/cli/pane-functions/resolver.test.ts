@@ -11,6 +11,8 @@ import { QUARTER_TEXT_COLUMNS, loadEventSources, quarterTextRows, supplementEven
 import { historyRows } from "../../plugins/builtin/equities/earnings/history-model";
 import { earningsCalendarHeadless } from "../../plugins/builtin/equities/earnings/headless";
 import { filedPeriodText, filingGapText } from "../../plugins/builtin/filings/thirteenf/report-notes";
+import { sliceLatestFilingsPage } from "../../plugins/builtin/filings/thirteenf/data";
+import { buildBrowserRows } from "../../plugins/builtin/filings/thirteenf/model";
 import { onboardingCoachRows } from "../../components/onboarding/onboarding-frame";
 import { historyColumns, renderHistoryCell } from "../../plugins/builtin/equities/earnings/history-table";
 import { fetchCatalysts } from "../../plugins/builtin/filings/catalysts/client";
@@ -1145,6 +1147,44 @@ test("13F period subtitles and 13F-NT banners always include the year, and onboa
   expect(onboardingCoachRows(38)).toBe(2);
   expect(onboardingCoachRows(24)).toBe(2);
   expect(onboardingCoachRows(14)).toBe(1);
+});
+
+test("13F Latest pagination advances only past consumed raw filings across consecutive pages", () => {
+  // 200 distinct managers across 440 raw filings (each manager has 2-3 back-dated filings in sequence).
+  const rawFilings = Array.from({ length: 200 }, (_, managerIdx) => {
+    const cik = String(1_000_000 + managerIdx).padStart(10, "0");
+    const count = managerIdx % 5 === 0 ? 3 : 2;
+    return Array.from({ length: count }, (__, filingIdx) => ({
+      accessionNumber: `${cik}-26-${String(filingIdx + 1).padStart(6, "0")}`,
+      cik,
+      companyName: `Manager ${managerIdx}`,
+      formType: "13F-HR",
+      periodOfReport: `2026-0${9 - filingIdx * 3}-30`,
+      filedAsOfDate: "2026-12-04",
+      isAmendment: false,
+      amendmentType: null,
+      tableValueTotal: 1_000_000 * (managerIdx + 1),
+      tableEntryTotal: 10,
+    }));
+  }).flat();
+  expect(rawFilings.length).toBe(440);
+
+  // Page 1 asks for 120 distinct managers out of the fetched 440 raw rows.
+  const page1 = sliceLatestFilingsPage(rawFilings, 120);
+  const rows1 = buildBrowserRows({ latestFilings: page1.consumed, source: "latest" });
+  expect(rows1).toHaveLength(120);
+  expect(page1.hasRemaining).toBe(true);
+  expect(page1.consumedCount).toBeLessThan(rawFilings.length);
+
+  // Page 2 resumes from offset = page1.consumedCount and receives managers 121-200 with zero skipped.
+  const page2 = sliceLatestFilingsPage(rawFilings.slice(page1.consumedCount), 120);
+  const rows2 = buildBrowserRows({ latestFilings: page2.consumed, source: "latest" });
+  expect(rows2).toHaveLength(80);
+  expect(page2.hasRemaining).toBe(false);
+  expect(page1.consumedCount + page2.consumedCount).toBe(rawFilings.length);
+
+  const allCiks = new Set([...rows1, ...rows2].map((row) => row.cik));
+  expect(allCiks.size).toBe(200);
 });
 
 test("explicitly complete zero-row headless reports (such as 0% 13F overlap) exit 0 with their message", async () => {

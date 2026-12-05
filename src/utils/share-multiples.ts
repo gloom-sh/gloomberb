@@ -353,12 +353,14 @@ export function withShareMultiples<T extends EpsInputs>(financials: T): T {
   if (!fundamentals) return financials;
   const share = notTheShare(financials);
   const noRate = !share && fundamentals.scopedEarnings === undefined ? noRateForEps(financials) : undefined;
+  // A multiple or EPS an earlier pass withdrew is one the block had; keep an
+  // EPS-validity withdrawal across repeated passes until a fresh EPS arrives.
+  const had = fundamentals.notMeaningful ?? {};
+  const preservedBadEps = !finite(fundamentals.eps) ? had.eps : undefined;
   const badEps = !share && !noRate && fundamentals.scopedEarnings === undefined
-    ? staleAnnualEps(financials) ?? epsAgainstIncome(financials)
+    ? staleAnnualEps(financials) ?? epsAgainstIncome(financials) ?? preservedBadEps
     : undefined;
   const reason = share ?? noRate ?? badEps;
-  // A multiple an earlier pass withdrew is one the block had.
-  const had = fundamentals.notMeaningful ?? {};
   const has: Record<keyof Withdrawn, boolean> = {
     trailingPE: finite(fundamentals.trailingPE) || finite(fundamentals.eps) || !!had.trailingPE,
     forwardPE: !!share && (finite(fundamentals.forwardPE) || !!had.forwardPE),

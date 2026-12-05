@@ -544,7 +544,21 @@ test("withShareMultiples withdraws bad EPS alongside trailingPE when EPS is >10x
   expect(checked.fundamentals?.eps).toBeUndefined();
   expect(checked.fundamentals?.notMeaningful?.trailingPE).toContain("more than 10 times off");
   expect(checked.fundamentals?.notMeaningful?.eps).toBe(checked.fundamentals?.notMeaningful?.trailingPE);
-  const exported = exportedFundamentals(checked.fundamentals);
+  // Applying withShareMultiples a second time must be idempotent and preserve both withdrawal reasons.
+  const checkedTwice = withShareMultiples(checked);
+  expect(checkedTwice.fundamentals?.trailingPE).toBeUndefined();
+  expect(checkedTwice.fundamentals?.eps).toBeUndefined();
+  expect(checkedTwice.fundamentals?.notMeaningful?.trailingPE).toBe(checked.fundamentals?.notMeaningful?.trailingPE);
+  expect(checkedTwice.fundamentals?.notMeaningful?.eps).toBe(checked.fundamentals?.notMeaningful?.eps);
+  // Once a valid replacement EPS arrives, the withdrawal clears and both EPS and trailingPE stand.
+  const replaced = withShareMultiples({
+    ...checkedTwice,
+    fundamentals: { ...checkedTwice.fundamentals, eps: 36.87, trailingPE: 15.78 },
+  });
+  expect(replaced.fundamentals?.eps).toBe(36.87);
+  expect(replaced.fundamentals?.trailingPE).toBe(15.78);
+  expect(replaced.fundamentals?.notMeaningful).toBeUndefined();
+  const exported = exportedFundamentals(checkedTwice.fundamentals);
   expect(exported?.eps).toBeNull();
   expect(exported?.trailingPE).toBeNull();
   expect(exported?.notMeaningful?.eps).toContain("more than 10 times off");

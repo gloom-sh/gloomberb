@@ -16,6 +16,7 @@ export interface SecDurationFact {
   val?: number;
   filed?: string;
   form?: string;
+  accn?: string;
 }
 
 /** One fiscal year of an SEC line, as used to check fourth quarters. */
@@ -75,6 +76,64 @@ function isRevision(earlier: Fact, later: Fact): boolean {
     && difference > 0.0005 * Math.max(Math.abs(earlier.val), Math.abs(later.val));
 }
 
+function filingKey(fact: Fact): string {
+  return fact.accn ? `accn:${fact.accn}` : `filed:${fact.filed}`;
+}
+
+function sameFiling(left: Fact, right: Fact): boolean {
+  return left.accn && right.accn ? left.accn === right.accn : left.filed === right.filed;
+}
+
+/**
+ * Verifies that interim cumulative spans and standalone quarters filed from
+ * `anchor.filed` through `nineMonths.filed` form one consistent presentation
+ * (`Q1 + Q2 = 6M`, `6M + Q3 = 9M`) with no mid-year restatements between them.
+ */
+function interimChainAddsUp(within: readonly Fact[], anchor: Fact, nineMonths: Fact): boolean {
+  const cumulative = within.filter((fact) =>
+    fact.start === nineMonths.start
+    && fact.end <= nineMonths.end
+    && fact.filed >= anchor.filed
+    && fact.filed <= nineMonths.filed);
+  const ends = [...new Set(cumulative.map((fact) => fact.end))].sort();
+  if (ends.length < 3 || ends.at(-1) !== nineMonths.end) return false;
+  // Reject if any interim span within [anchor.filed, nineMonths.filed] was itself restated by another filing in the window.
+  for (const fact of within) {
+    if (fact.end > nineMonths.end || fact.filed < anchor.filed || fact.filed > nineMonths.filed) continue;
+    if (within.some((later) =>
+      later.start === fact.start
+      && later.end === fact.end
+      && later.filed > fact.filed
+      && later.filed <= nineMonths.filed
+      && isRevision(fact, later))) {
+      return false;
+    }
+  }
+  let before: Fact | undefined;
+  for (const end of ends) {
+    const toDate = end === nineMonths.end
+      ? nineMonths
+      : cumulative.filter((fact) => fact.end === end).sort(byFiled).at(-1);
+    if (!toDate) return false;
+    if (before) {
+      const gapDays = days(before.end, end);
+      if (gapDays < 70 || gapDays > 110) return false;
+      const quarter = within.find((fact) =>
+        sameFiling(fact, toDate)
+        && fact.end === end
+        && fact.start > before!.end
+        && days(fact.start, end) >= 70
+        && days(fact.start, end) <= 110);
+      if (!quarter) return false;
+      const diff = Math.abs(toDate.val - before.val - quarter.val);
+      const tol = Math.max(roundingUnit(toDate.val, before.val) * 2, Math.abs(quarter.val) / 1000);
+      if (diff > tol) return false;
+    }
+    before = toDate;
+  }
+  return true;
+}
+
 /** The fiscal years one SEC line can check, from its company-facts observations. */
 export function secFourthQuarters(fields: StatementGapField[], observations: readonly SecDurationFact[]): SecFourthQuarter[] {
   const facts = observations.filter(isFact);
@@ -104,44 +163,90 @@ export function secFourthQuarters(fields: StatementGapField[], observations: rea
       const length = days(fact.start, fact.end);
       return fact.start === year.start && length >= 250 && length <= 290;
     }).sort(byFiled);
-    const nineMonths = nineMonthFacts.at(-1);
-    if (!nineMonths) continue;
-    // Filing dates on which this concept revised an earlier report of the same span (e.g. discontinued operations).
+    if (nineMonthFacts.length === 0) continue;
+
+    // Filings on which this concept revised an earlier report of the same span (e.g. discontinued operations).
     const restatingFilings = new Set<string>();
     for (const later of concept) {
       if (concept.some((earlier) => earlier.start === later.start && earlier.end === later.end
         && earlier.filed < later.filed && isRevision(earlier, later))) {
-        restatingFilings.add(later.filed);
+        restatingFilings.add(filingKey(later));
       }
     }
-    // The 10-K that reported `year` restated a prior comparative, or `year` itself was restated from an earlier 10-K.
-    const yearRestated = restatingFilings.has(year.filed)
-      || concept.some((earlier) => earlier.start === year.start && earlier.end === year.end
-        && earlier.filed < year.filed && isRevision(earlier, year));
-    // A comparative 9M filed on or after a restating 10-K shares that 10-K's presentation when the 9M itself was revised onto it.
-    const nineMonthsRevisedOntoYear = yearRestated
-      && nineMonths.filed >= year.filed
-      && days(year.end, nineMonths.filed) <= RESTATEMENT_WINDOW_DAYS
-      && nineMonthFacts.some((earlier) => earlier.filed < nineMonths.filed && isRevision(earlier, nineMonths));
-    // Restated comparatives arrive with the following year's filings; a
-    // re-tagged period long after that is not a presentation of this year.
-    const laterWithinRevision = within.some((later) => later.end <= nineMonths.end && later.filed > nineMonths.filed
-      && days(year.end, later.filed) <= RESTATEMENT_WINDOW_DAYS
-      && within.some((earlier) => earlier.start === later.start && earlier.end === later.end
-        && earlier.filed < later.filed && isRevision(earlier, later)));
-    // Unrestated 10-K vs later restated 9M comparative (from a subsequent year's restatement) also mixes bases.
-    const nineMonthsRestatedPastYear = !yearRestated
-      && nineMonths.filed > year.filed
-      && days(year.end, nineMonths.filed) <= RESTATEMENT_WINDOW_DAYS
-      && nineMonthFacts.some((earlier) => earlier.filed < nineMonths.filed && isRevision(earlier, nineMonths));
-    const mixedBasis = laterWithinRevision
-      || nineMonthsRestatedPastYear
-      || (yearRestated && !nineMonthsRevisedOntoYear);
+    // Whether `year` itself revised an earlier 10-K for the exact same annual span.
+    const yearRevisedOwnSpan = concept.some((earlier) =>
+      earlier.start === year.start
+      && earlier.end === year.end
+      && earlier.filed < year.filed
+      && isRevision(earlier, year));
+    // Whether the 10-K carrying `year` restated any comparative or revised `year` itself.
+    const yearRestated = restatingFilings.has(filingKey(year)) || yearRevisedOwnSpan;
+
+    const sameFilingNine = nineMonthFacts.find((fact) => sameFiling(fact, year));
+    const onFile = nineMonthFacts.filter((fact) => fact.filed <= year.filed).at(-1);
+    const postYearNine = nineMonthFacts.filter((fact) =>
+      fact.filed > year.filed && !sameFiling(fact, year) && days(year.end, fact.filed) <= RESTATEMENT_WINDOW_DAYS);
+    const firstPostYearNine = postYearNine[0];
+    // Any revision of 9M after `firstPostYearNine` indicates a second, separate restatement.
+    const laterSeparateNineRevision = firstPostYearNine != null && nineMonthFacts.some((later) =>
+      later.filed > firstPostYearNine.filed && isRevision(firstPostYearNine, later));
+    // Confirming later 10-K repeating `year` unchanged proves no restatement occurred between `year` and that later 10-K.
+    const confirmedUnchangedAfter = (afterFiled: string) => concept.some((later) =>
+      later.start === year.start
+      && later.end === year.end
+      && /^10-K(?:\/A)?$/.test(later.form ?? "")
+      && later.filed > afterFiled
+      && !isRevision(year, later));
+
+    let matchedNine: Fact | undefined;
+    if (sameFilingNine) {
+      matchedNine = sameFilingNine;
+    } else if (!yearRestated) {
+      // Unrestated 10-K: pair with the unrestated 9M on file when the 10-K was filed,
+      // unless an intervening restatement changed the interim spans before the 10-K.
+      if (onFile && !restatingFilings.has(filingKey(onFile))) {
+        const laterWithinBeforeYear = within.some((later) =>
+          later.end <= onFile.end
+          && later.filed > onFile.filed
+          && later.filed <= year.filed
+          && within.some((earlier) => earlier.start === later.start && earlier.end === later.end
+            && earlier.filed < later.filed && isRevision(earlier, later)));
+        const nineRestatedAfterYear = postYearNine.some((later) => isRevision(onFile, later));
+        if (!laterWithinBeforeYear && !nineRestatedAfterYear) matchedNine = onFile;
+      } else if (!onFile && firstPostYearNine && !restatingFilings.has(filingKey(firstPostYearNine)) && !laterSeparateNineRevision) {
+        matchedNine = firstPostYearNine;
+      }
+    } else if (!yearRevisedOwnSpan) {
+      // First 10-K for this fiscal year adopted a restatement (e.g. discontinued operations).
+      const onFileRestated = onFile != null && restatingFilings.has(filingKey(onFile));
+      const postRevisedOnFile = firstPostYearNine != null && (onFile == null || isRevision(onFile, firstPostYearNine));
+      if (onFile && onFileRestated) {
+        // Change already adopted during the year: accept `onFile` only if no later 9M revised it onto a second basis.
+        if (!postRevisedOnFile && !postYearNine.some((later) => isRevision(onFile, later))) {
+          matchedNine = onFile;
+        }
+      } else if (firstPostYearNine && !laterSeparateNineRevision && postRevisedOnFile) {
+        // Restatement adopted at the 10-K: require positive evidence tying `firstPostYearNine`
+        // to `year`'s presentation (full post-10-K interim arithmetic chain or a later 10-K
+        // confirming `year` unchanged past `firstPostYearNine`), with no later restatement.
+        if (interimChainAddsUp(within, year, firstPostYearNine) || confirmedUnchangedAfter(firstPostYearNine.filed)) {
+          matchedNine = firstPostYearNine;
+        }
+      }
+    } else if (firstPostYearNine && !laterSeparateNineRevision) {
+      // `year` itself revised an earlier 10-K (successive restatement): never pair with pre-`year`
+      // 9M facts; only accept a post-`year` comparative chain verified on `year`'s presentation.
+      const revisedAfterPrev = onFile == null || isRevision(onFile, firstPostYearNine);
+      if (revisedAfterPrev && (interimChainAddsUp(within, year, firstPostYearNine) || confirmedUnchangedAfter(firstPostYearNine.filed))) {
+        matchedNine = firstPostYearNine;
+      }
+    }
+
     result.push({
       date: year.end,
       fields,
       annual: year.val,
-      ...(mixedBasis ? {} : { fourthQuarter: year.val - nineMonths.val }),
+      ...(matchedNine ? { fourthQuarter: year.val - matchedNine.val } : {}),
     });
   }
   return result.sort((left, right) => left.date.localeCompare(right.date));

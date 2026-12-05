@@ -69,12 +69,10 @@ export function TickerBadge({
   const muted = useDataTableRowMuted();
   const weight = muted ? TextAttributes.NONE : TextAttributes.BOLD;
   const text = getTickerBadgeText({ symbol, status, quote, liveQuote, maxTextWidth, move });
-  // Never encode a live move by colour alone: if width forced the chip back to the bare symbol without % or ▲/▼, keep the neutral accent tint.
-  const showsMoveIndicator = text !== symbol;
   const tone = muted ? colors.textMuted
-    : status === "ready" && shownMove != null && showsMoveIndicator
+    : status === "ready" && shownMove != null
     ? priceColor(shownMove)
-    : status === "ready" && quoteForDisplay && showsMoveIndicator
+    : status === "ready" && quoteForDisplay
     ? priceColor(quoteForDisplay.changePercent)
     : colors.borderFocused;
   const price = hovered ? getTickerBadgeHoverText({ symbol, status, quote, liveQuote, maxTextWidth, move }) : null;

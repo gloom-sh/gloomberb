@@ -23,9 +23,8 @@ import {
   type TreemapRect,
 } from "./scene";
 import {
+  domHeatTileLayout,
   HeatPulseTracker,
-  heatTileDirectionMark,
-  heatTileLabelPx,
   heatTileMotion,
   heatTileValueWithSuffix,
   terminalHeatTileLines,
@@ -286,16 +285,13 @@ const DomHeatTile = memo(function DomHeatTile({
   pulseCount: number;
   events: SurfaceEvents;
 }) {
-  const directionMark = heatTileDirectionMark(colorValue);
-  const text = heatTileLabelPx(rect.width - gap * 2, rect.height - gap * 2, label, value);
-  const shownTicker = text.tier === "ticker" && directionMark
-    && heatTileLabelPx(rect.width - gap * 2, rect.height - gap * 2, `${label}${directionMark}`, null).tier !== "none"
-    ? `${label}${directionMark}`
-    : label;
-  const shownValue = heatTileValueWithSuffix(value, valueSuffix, {
-    width: (text.vertical ? rect.height : rect.width) - gap * 2,
-    valuePx: text.valuePx,
-  });
+  const text = domHeatTileLayout(rect.width - gap * 2, rect.height - gap * 2, label, value, colorValue);
+  const shownValue = text.tier === "full"
+    ? heatTileValueWithSuffix(value, valueSuffix, {
+      width: (text.vertical ? rect.height : rect.width) - gap * 2,
+      valuePx: text.valuePx,
+    })
+    : null;
   // Where this tile sat before the last relayout, kept to slide it from there.
   const placedRef = useRef(rect);
   const glideRef = useRef<{ dx: number; dy: number; count: number; playing: boolean }>({ dx: 0, dy: 0, count: 0, playing: false });
@@ -388,16 +384,17 @@ const DomHeatTile = memo(function DomHeatTile({
   };
   const lines = (
     <>
-      {text.tier !== "none" && (
-        <Text style={{ ...lineStyle, fontSize: text.tickerPx, fontWeight: 700, lineHeight: 1.12 }}>{shownTicker}</Text>
+      {(text.tier === "full" || text.tier === "ticker" || text.tier === "ticker-mark") && (
+        <Text style={{ ...lineStyle, fontSize: text.tickerPx, fontWeight: 700, lineHeight: 1.12 }}>{text.ticker}</Text>
       )}
-      {text.tier === "full" && value && (
+      {text.tier === "full" && shownValue && (
         <Text style={{ ...lineStyle, fontSize: text.valuePx, fontWeight: 500, lineHeight: 1.12 }}>{shownValue}</Text>
       )}
-      {text.tier === "none" && directionMark && rect.width >= 10 && rect.height >= 10 && (
-        <Text style={{ ...lineStyle, fontSize: Math.min(11, Math.max(8, Math.floor(Math.min(rect.width, rect.height) * 0.65))), fontWeight: 700, lineHeight: 1 }}>
-          {directionMark}
-        </Text>
+      {text.tier === "ticker-mark" && text.mark && (
+        <Text style={{ ...lineStyle, fontSize: text.markPx, fontWeight: 700, lineHeight: 1.12 }}>{text.mark}</Text>
+      )}
+      {text.tier === "mark" && text.mark && (
+        <Text style={{ ...lineStyle, fontSize: text.markPx, fontWeight: 700, lineHeight: 1 }}>{text.mark}</Text>
       )}
     </>
   );

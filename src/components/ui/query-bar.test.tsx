@@ -1,15 +1,20 @@
 import { expect, test } from "bun:test";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { act, createRef, useState } from "react";
 import { createOpenTuiTestHarness, settleFrame, TestDialogProvider } from "../../renderers/opentui/test-utils";
 import { RemoteUiRegistryProvider, useRemoteUiRegistry, type RemoteUiRegistry } from "../../remote/semantic-tree";
 import { AppContext, PaneInstanceProvider, appReducer, createInitialState, useAppSelector, type AppAction, type AppState } from "../../state/app/context";
 import { createDefaultConfig } from "../../types/config";
-import { Box } from "../../ui";
+import { Box, Text } from "../../ui";
 import { useDialog } from "../../ui/dialog";
 import { Button } from "./button";
 import { QueryBar, type QueryBarFilter } from "./query-bar";
 import { Tabs } from "./tabs";
 import type { SelectControl } from "./select-button";
+import { OnboardingWizard } from "../onboarding/onboarding-wizard";
+import { PluginRegistry } from "../../plugins/registry";
 
 const tui = createOpenTuiTestHarness();
 
@@ -348,3 +353,120 @@ test("QueryBar expands terminal search width into unused row space so placeholde
   await settleFrame(tui.setup(), 4);
   expect(tui.frame()).toContain("fund, ticker, CIK, or latest");
 });
+
+for (const { width, height, expectDescription } of [
+  { width: 80, height: 24, expectDescription: false },
+  { width: 132, height: 38, expectDescription: true },
+] as const) {
+  test(`OnboardingWizard research coach renders in-flow without covering pane content and dismisses on Escape at ${width}x${height}`, async () => {
+    const dataDir = mkdtempSync(join(tmpdir(), `gloom-coach-render-${width}x${height}-`));
+    try {
+      const config = createDefaultConfig(dataDir);
+      config.onboardingComplete = false;
+      config.onboardingProgress = {
+        version: 1,
+        stage: "research",
+        tickerSymbol: "BRK.B",
+        desks: ["equities"],
+        positionsImported: 2,
+      };
+      let state: AppState = createInitialState(config);
+      const listeners = new Set<() => void>();
+      const store = {
+        dispatch: (action: AppAction) => {
+          const next = appReducer(state, action);
+          if (next === state) return;
+          state = next;
+          for (const listener of listeners) listener();
+        },
+        getState: () => state,
+        subscribe: (listener: () => void) => {
+          listeners.add(listener);
+          return () => { listeners.delete(listener); };
+        },
+      };
+      const registry = new PluginRegistry();
+      const reportedCoachRows: number[] = [];
+      let completed = 0;
+      let resolveComplete: (() => void) | null = null;
+      const donePromise = new Promise<void>((resolve) => { resolveComplete = resolve; });
+
+      function WorkspaceWithCoach() {
+        const [showOnboarding, setShowOnboarding] = useState(true);
+        const [coachRows, setCoachRows] = useState(0);
+        return (
+          <Box flexDirection="column" width="100%" height="100%">
+            {showOnboarding ? (
+              <OnboardingWizard
+                pluginRegistry={registry}
+                importBrokerPositions={async () => ({ imported: 0, skipped: 0, errors: [], totalImported: 0 })}
+                onCoachRowsChange={(rows) => {
+                  reportedCoachRows.push(rows);
+                  setCoachRows(rows);
+                }}
+                onComplete={() => {
+                  completed += 1;
+                  setShowOnboarding(false);
+                  resolveComplete?.();
+                }}
+              />
+            ) : null}
+            <Box flexDirection="column" flexGrow={1} height={height - (showOnboarding ? coachRows : 0)}>
+              <Text>HOME CHART HEADER</Text>
+              <Box flexGrow={1}><Text>HOME CHART SERIES</Text></Box>
+              <Text>HOME CHART FOOTER</Text>
+            </Box>
+          </Box>
+        );
+      }
+
+      const { root } = await tui.createRoot({ width, height });
+      await act(async () => {
+        root.render(
+          <AppContext.Provider value={store}>
+            <TestDialogProvider>
+              <WorkspaceWithCoach />
+            </TestDialogProvider>
+          </AppContext.Provider>,
+        );
+      });
+      await settleFrame(tui.setup(), 6);
+
+      const beforeLines = tui.frame().split("\n");
+      expect(reportedCoachRows.at(-1)).toBe(2);
+      expect(beforeLines[0]).toContain("YOUR WORKSPACE");
+      expect(beforeLines[0]).toContain("Built around BRK.B");
+      if (expectDescription) {
+        expect(beforeLines[0]).toContain("Keep exploring");
+        expect(beforeLines[1]).toContain("BRK.B charted");
+      } else {
+        expect(beforeLines[1]).toContain("Keep exploring");
+      }
+      const headerRowBefore = beforeLines.findIndex((line) => line.includes("HOME CHART HEADER"));
+      const seriesRowBefore = beforeLines.findIndex((line) => line.includes("HOME CHART SERIES"));
+      const footerRowBefore = beforeLines.findIndex((line) => line.includes("HOME CHART FOOTER"));
+      expect(headerRowBefore).toBe(2);
+      expect(seriesRowBefore).toBeGreaterThan(headerRowBefore);
+      expect(footerRowBefore).toBe(height - 1);
+
+      // Dismiss via Escape: coach disappears, coachRows resets to 0, and workspace reclaims rows 0..1.
+      await act(async () => {
+        await tui.emitKeypress({ name: "escape" });
+        await Promise.race([
+          donePromise,
+          new Promise((_, reject) => setTimeout(() => reject(new Error("OnboardingWizard Escape dismissal timed out")), 3_000)),
+        ]);
+      });
+      await settleFrame(tui.setup(), 6);
+
+      const afterLines = tui.frame().split("\n");
+      expect(completed).toBe(1);
+      expect(reportedCoachRows.at(-1)).toBe(0);
+      expect(tui.frame()).not.toContain("YOUR WORKSPACE");
+      expect(afterLines[0]).toContain("HOME CHART HEADER");
+      expect(afterLines[height - 1]).toContain("HOME CHART FOOTER");
+    } finally {
+      rmSync(dataDir, { recursive: true, force: true });
+    }
+  });
+}

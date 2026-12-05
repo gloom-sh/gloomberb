@@ -29,7 +29,7 @@ import { filledButtonForeground, paneTitleTone } from "./tone-contrast";
 import { surfaceRaisedColour } from "./ui-tokens";
 import { buttonPalette } from "../renderers/dom/desktop/control-styles";
 import { getTickerBadgeText, tickerBadgeColors } from "../components/ticker/badge/format";
-import { terminalHeatTileLines } from "../components/metric-treemap/heat-tiles";
+import { domHeatTileLayout, terminalHeatTileLines } from "../components/metric-treemap/heat-tiles";
 
 const AA_MIN = 4.5;
 
@@ -38,8 +38,8 @@ describe("theme accessibility contrast across all derived surfaces", () => {
     const failures: string[] = [];
     const check = (label: string, fg: string, bg: string) => {
       const ratio = contrastRatio(fg, bg);
-      if (ratio < AA_MIN) {
-        failures.push(`${label}: ${fg} on ${bg} = ${ratio.toFixed(2)}:1 (< ${AA_MIN}:1)`);
+      if (!Number.isFinite(ratio) || ratio < AA_MIN) {
+        failures.push(`${label}: ${fg} on ${bg} = ${Number.isFinite(ratio) ? `${ratio.toFixed(2)}:1` : String(ratio)} (< ${AA_MIN}:1)`);
       }
     };
 
@@ -169,13 +169,40 @@ describe("theme accessibility contrast across all derived surfaces", () => {
     expect(failures).toEqual([]);
   });
 
-  test("heatmap tiles expose direction without relying on colour alone", () => {
+  test("non-finite contrast ratios are caught rather than silently passing", () => {
+    const fails = (ratio: number) => !Number.isFinite(ratio) || ratio < AA_MIN;
+    expect(fails(Number.NaN)).toBe(true);
+    expect(fails(Number.POSITIVE_INFINITY)).toBe(true);
+    expect(fails(contrastRatio("not-a-color", "#ffffff"))).toBe(true);
+    expect(fails(contrastRatio("#000000", "#ffffff"))).toBe(false);
+  });
+
+  test("heatmap tiles expose direction without relying on colour alone on both terminal and desktop", () => {
     expect(terminalHeatTileLines(10, 3, "NVDA", "+2.4%", 2.4)).toEqual(["NVDA", "+2.4%"]);
     expect(terminalHeatTileLines(11, 1, "NVDA", "+2.4%", 2.4)).toEqual(["NVDA +2.4%"]);
     expect(terminalHeatTileLines(4, 2, "NVDA", "+12.4%", 12.4)).toEqual(["NVDA", "\u25b2"]);
     expect(terminalHeatTileLines(5, 1, "OXY", "-1.8%", -1.8)).toEqual(["OXY \u25bc"]);
     expect(terminalHeatTileLines(4, 1, "OXY", "-1.8%", -1.8)).toEqual(["OXY\u25bc"]);
     expect(terminalHeatTileLines(2, 1, "NVDA", "-1.8%", -1.8)).toEqual(["\u25bc"]);
+
+    // Desktop 26x26 px (inner 25x25): NVDA fits horizontally, NVDA▲ does not, so stacked NVDA over ▲ renders.
+    const square26 = domHeatTileLayout(25, 25, "NVDA", "+2.4%", 2.4);
+    expect(square26.tier).toBe("ticker-mark");
+    expect(square26.ticker).toBe("NVDA");
+    expect(square26.mark).toBe("\u25b2");
+    // Wide short desktop tile fits inline NVDA▼.
+    const wideShort = domHeatTileLayout(44, 16, "NVDA", "-1.8%", -1.8);
+    expect(wideShort.tier).toBe("ticker");
+    expect(wideShort.ticker).toBe("NVDA\u25bc");
+    // Short narrow tile where neither inline NVDA▲ nor stacked NVDA+▲ fits falls back to standalone ▲.
+    const tight = domHeatTileLayout(25, 15, "NVDA", "+2.4%", 2.4);
+    expect(tight.tier).toBe("mark");
+    expect(tight.mark).toBe("\u25b2");
+    // Flat tile keeps bare ticker without spurious arrow.
+    const flat = domHeatTileLayout(25, 25, "NVDA", "0.0%", 0);
+    expect(flat.tier).toBe("ticker");
+    expect(flat.ticker).toBe("NVDA");
+    expect(flat.mark).toBe("");
   });
 
   test("live ticker badges include a non-colour direction cue when narrow and stay bare when liveQuote is false", () => {

@@ -159,6 +159,38 @@ function savedCopies(onSavedCopy?: (savedAt: number) => void) {
   return copies;
 }
 
+/**
+ * Slices raw newest-first 13F filings into one page of at most `limit` distinct
+ * managers and reports how many raw filings were consumed so consecutive pages
+ * advance only past the consumed rows and never skip undisplayed managers.
+ */
+export function sliceLatestFilingsPage<T extends { cik: string }>(
+  filings: readonly T[],
+  limit: number,
+): { consumed: T[]; consumedCount: number; hasRemaining: boolean } {
+  const target = Math.max(1, limit);
+  const seen = new Set<string>();
+  let consumedCount = 0;
+  for (let index = 0; index < filings.length; index += 1) {
+    const cik = filings[index]!.cik;
+    if (seen.size < target) {
+      seen.add(cik);
+      consumedCount = index + 1;
+      continue;
+    }
+    if (seen.has(cik)) {
+      consumedCount = index + 1;
+      continue;
+    }
+    break;
+  }
+  return {
+    consumed: filings.slice(0, consumedCount),
+    consumedCount,
+    hasRemaining: consumedCount < filings.length,
+  };
+}
+
 async function loadBrowserPage(
   tab: ThirteenFBrowserTab,
   query: string,
@@ -212,29 +244,31 @@ async function loadBrowserPage(
     // One filer can submit many back-dated quarters in one day, so fetch extra raw filings before deduplicating per CIK.
     let fetchLimit = Math.min(THIRTEENF_MAX_LIMIT, Math.max(latestLimit * 4, 60));
     let filings = await listThirteenFFilings(windowFrom, to, fetchLimit, signal, pageApiOptions);
-    let rows = buildBrowserRows({ latestFilings: filings, source: "latest" });
-    while (rows.length < latestLimit && filings.length >= fetchLimit && fetchLimit < THIRTEENF_MAX_LIMIT) {
+    let page = sliceLatestFilingsPage(filings, latestLimit);
+    let shownRows = buildBrowserRows({ latestFilings: page.consumed, source: "latest" });
+    while (shownRows.length < latestLimit && filings.length >= fetchLimit && fetchLimit < THIRTEENF_MAX_LIMIT) {
       fetchLimit = THIRTEENF_MAX_LIMIT;
       filings = await listThirteenFFilings(windowFrom, to, fetchLimit, signal, pageApiOptions);
-      rows = buildBrowserRows({ latestFilings: filings, source: "latest" });
+      page = sliceLatestFilingsPage(filings, latestLimit);
+      shownRows = buildBrowserRows({ latestFilings: page.consumed, source: "latest" });
     }
-    const shownRows = rows.slice(0, latestLimit);
     const shownCiks = new Set(shownRows.map((row) => row.cik));
     // An original filing or a restatement is its period's whole report, and an
     // amendment of unknown kind shows no totals either way: only one that adds
     // NEW HOLDINGS needs the fund's earlier filing for its quarter's totals.
-    const selected = dedupeLatestForms(filings).filter((form) => shownCiks.has(form.cik) && amendmentKind(form) === "new-holdings");
-    const hasMore = rows.length > latestLimit || (rows.length >= latestLimit && filings.length >= fetchLimit && fetchLimit < THIRTEENF_MAX_LIMIT);
+    const selected = dedupeLatestForms(page.consumed).filter((form) => shownCiks.has(form.cik) && amendmentKind(form) === "new-holdings");
+    // Advance only past the raw rows actually consumed for this page so undisplayed rows stay reachable on the next page.
+    const hasMore = page.hasRemaining || filings.length >= fetchLimit;
     const result: BrowserLoadResult = {
       rows: shownRows,
-      period: filings[0]?.periodOfReport,
+      period: page.consumed[0]?.periodOfReport ?? filings[0]?.periodOfReport,
       hasMore,
-      nextOffset: offset + filings.length,
+      nextOffset: offset + page.consumedCount,
     };
     fillReports(result, shownRows, loadReportsForFunds(selected.map((form) => ({ cik: form.cik, name: form.companyName })), {
       from, to, signal, ...apiOptions,
       periods: new Map(selected.map((form) => [form.cik, form.periodOfReport])),
-    }), (reports) => buildBrowserRows({ latestFilings: filings, reports, source: "latest" }).slice(0, latestLimit), signal);
+    }), (reports) => buildBrowserRows({ latestFilings: page.consumed, reports, source: "latest" }), signal);
     return result;
   }
 
