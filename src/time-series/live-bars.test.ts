@@ -4,9 +4,9 @@ import { isPublishedEquityHoliday, isTimestampStaleForExchangeSession } from "..
 import { createIdleEntry } from "../market-data/result-types";
 import { createTestDataProvider } from "../test-support/data-provider";
 import type { HistorySession } from "../types/price-history";
-import { LiveBarAccumulator } from "./live-bars";
+import { LiveBarAccumulator, type LiveBarOptions } from "./live-bars";
 import { appendLiveQuotePoint, keepsMultiSessionVolume } from "./chart-data";
-import { withFormingCalendarPeriodBar } from "./bar-aggregation";
+import { aggregatePriceBars, withFormingCalendarPeriodBar } from "./bar-aggregation";
 import { emptyFinancials, mergeHistory } from "./base-series";
 import { chartBellPairOf, chartQuoteOverrideKeyForSource, observeLiveChartQuotes } from "./live-quotes";
 import { resolveChartSpecData } from "./resolve";
@@ -797,6 +797,74 @@ describe("forming weekly and monthly bar volume coverage", () => {
     studies: [],
   });
 
+  const paths = ["accumulator", "stateless"] as const;
+  function projector(path: typeof paths[number]) {
+    const bars = path === "accumulator" ? new LiveBarAccumulator() : undefined;
+    return { apply(history: PricePoint[], quote: Quote, options: Omit<LiveBarOptions, "session"> & { session?: HistorySession }) {
+      return mergeHistory(null, history, quote, options.now, options.resolution, options.exchange, true, undefined,
+        { bars, volumeCoverage: options.volumeCoverage, session: options.session }).priceHistory;
+    } };
+  }
+
+  test.each(paths)("%s: session counts are totals; absent or partial sessions are not evidence", (path) => {
+    const project = projector(path);
+    const options = { now: mondayQuote.lastUpdated, resolution: "1wk" as const, exchange: "TSXV" };
+    const monday = [...weeklyHistory, { ...weekDaily[0]!, volume: 50_000 }];
+    expect(project.apply(monday, { ...mondayQuote, volume: 150_000 }, options).at(-1)?.volume).toBe(150_000);
+    const wed = { ...options, now: wednesdayQuote.lastUpdated };
+    for (const daily of [[weekDaily[0]!], [weekDaily[0]!, { ...weekDaily[1]!, partial: true }],
+      [weekDaily[0]!, { ...weekDaily[1]!, volume: undefined }]]) {
+      const built = withFormingCalendarPeriodBar(monday, daily, wednesdayQuote, "1wk", wed);
+      for (const chart of [project, projector(path)]) {
+        expect(chart.apply(built.points, wednesdayQuote, { ...wed, volumeCoverage: built.volumeCoverage }).at(-1)?.volume).toBeUndefined();
+      }
+    }
+    const noCount = { ...wednesdayQuote, volume: undefined };
+    const missing = withFormingCalendarPeriodBar(monday, weekDaily.slice(0, 2), noCount, "1wk", wed);
+    expect(project.apply(missing.points, noCount, { ...wed, volumeCoverage: missing.volumeCoverage }).at(-1)?.volume).toBeUndefined();
+    const wrongUnits = { ...wednesdayQuote, price: 25.50, regularClose: 25.50 };
+    const prior = [{ ...weeklyHistory[1]!, close: 0.255 }];
+    const guarded = withFormingCalendarPeriodBar(prior, weekDaily, wrongUnits, "1wk", wed);
+    expect(project.apply(guarded.points, wrongUnits, wed)).toEqual(prior);
+  });
+
+  test.each(paths)("%s: only scheduled sessions can contribute to the daily sum", (path) => {
+    const dates = ["2026-06-29", "2026-06-30", "2026-07-01", "2026-07-02", "2026-07-03", "2026-07-04", "2026-07-05"];
+    const daily = dates.map(day => dated(day, 10, 11, 9, 10, 100));
+    const prior = [dated("2026-06-01", 10, 11, 9, 10, 1000)];
+    for (const [exchange, resolution, session, rows, expected] of [
+      ["TSXV", "1wk", "2026-07-02", daily, 350],
+      ["CSE", "1wk", "2026-07-02", daily.filter(bar => +bar.date !== Date.parse("2026-07-01")), undefined],
+      ["TSXV", "1mo", "2026-07-06", daily, 350],
+    ] as const) {
+      const quote: Quote = { ...mondayQuote, listingExchangeName: exchange, marketState: "REGULAR", price: 10, volume: 150,
+        regularClose: undefined, changeSessionDate: session, regularCloseSessionDate: session, lastUpdated: Date.parse(`${session}T16:00:00Z`) };
+      const options = { now: quote.lastUpdated, resolution, exchange };
+      const built = withFormingCalendarPeriodBar(prior, rows, quote, resolution, options);
+      expect(projector(path).apply(built.points, quote, { ...options, volumeCoverage: built.volumeCoverage }).at(-1)?.volume).toBe(expected);
+    }
+  });
+
+  test.each(paths)("%s: custom buckets preserve single-venue totals but not subtotals across reported gaps", (path) => {
+    const weekly = weeklyHistory.map((bar, index) => ({ ...bar, volume: undefined, venueVolume: { venue: "TSXV", volume: (index + 1) * 100 } }));
+    const sameBucket = weekly.map((bar, index) => ({ ...bar, date: new Date(index ? "2026-11-30" : "2026-11-23") }));
+    const settled = { ...mondayQuote, lastUpdated: Date.parse("2026-12-07T16:00:00Z"), changeSessionDate: "2026-12-07", regularCloseSessionDate: "2026-12-07" };
+    const bucket = (rows: PricePoint[]) => aggregatePriceBars(projector(path).apply(rows, settled, {
+      now: settled.lastUpdated, exchange: "TSXV", resolution: "1wk",
+    }), "2wk", { resolution: "1wk", exchange: "TSXV" })[0];
+    expect(bucket(sameBucket)?.venueVolume).toEqual({ venue: "TSXV", volume: 300 });
+    const gap = bucket([sameBucket[0]!, { ...sameBucket[1]!, close: NaN }]);
+    expect(gap?.close).toBe(sameBucket[0]!.close);
+    expect(gap?.volume).toBeUndefined();
+    expect(gap?.venueVolume).toBeUndefined();
+    const gapInLivePeriod = projector(path).apply([sameBucket[0]!, { ...sameBucket[1]!, close: NaN }], mondayQuote, {
+      now: mondayQuote.lastUpdated, exchange: "TSXV", resolution: "1wk",
+    });
+    const [forming] = aggregatePriceBars(gapInLivePeriod, "2wk", { resolution: "1wk", exchange: "TSXV" });
+    expect(forming?.close).toBe(sameBucket[0]!.close);
+    expect(forming?.venueVolume).toBeUndefined();
+  });
+
   test("fetch time (session.observedAt) is kept apart from coverage evidence and never verifies mid-period volume", async () => {
     // Anchor holds only Monday's 159K, even though history was fetched on Wednesday.
     const anchorHistory = [...weeklyHistory, dated("2026-11-30", 0.26, 0.275, 0.255, 0.27, 159_000)];
@@ -929,9 +997,9 @@ describe("forming weekly and monthly bar volume coverage", () => {
     expect(coldResolved.series.find((s) => s.id === "vol")?.points.at(-2)?.value).toBe(650_000);
   });
 
-  test("verified anchor arriving with the first Wednesday quote keeps its full volume for both weekly and monthly bars", async () => {
+  test.each(paths)("%s: verified anchor arriving with the first Wednesday quote keeps its full volume for both weekly and monthly bars", async (path) => {
     // Weekly: warmed on Monday (159K), skipped Tuesday; verified Wednesday anchor (370,800) arrives with the FIRST Wed quote.
-    const weeklyBars = new LiveBarAccumulator();
+    const weeklyBars = projector(path);
     const mondayAnchor = [...weeklyHistory, dated("2026-11-30", 0.26, 0.275, 0.255, 0.27, 159_000)];
     expect(weeklyBars.apply(mondayAnchor, mondayQuote, {
       now: Date.parse("2026-11-30T21:30:00Z"),
@@ -964,7 +1032,7 @@ describe("forming weekly and monthly bar volume coverage", () => {
     }).at(-1)?.volume).toBe(375_800);
 
     // Monthly: warmed on Tuesday Dec 1 (first trading day of Dec, 43,800); verified Dec anchor (211,800) arrives with the FIRST Wed quote.
-    const monthlyBars = new LiveBarAccumulator();
+    const monthlyBars = projector(path);
     expect(monthlyBars.apply(monthlyHistory, tuesdayQuote, {
       now: Date.parse("2026-12-01T21:30:00Z"),
       resolution: "1mo",
@@ -1096,7 +1164,7 @@ describe("forming weekly and monthly bar volume coverage", () => {
     expect(afterSettled.series.find((s) => s.id === "vol")?.points.at(-1)?.value).toBe(370_800);
   });
 
-  test("live anchor baseline binds to the count actually used (daily count vs quote count) and never certifies a larger coarse total", () => {
+  test.each(paths)("%s: live anchor baseline binds to the count actually used (daily count vs quote count) and never certifies a larger coarse total", (path) => {
     const now = Date.parse("2026-12-02T21:30:00Z");
 
     // Branch 1 (daily count used): Wed daily 180K > quote 168K -> anchor verifies 382,800 bound to 180K.
@@ -1107,7 +1175,7 @@ describe("forming weekly and monthly bar volume coverage", () => {
     });
     expect(builtDaily.points.at(-1)?.volume).toBe(382_800);
     expect(builtDaily.volumeCoverage?.includedSessionVolume).toBe(180_000);
-    const dailyAcc = new LiveBarAccumulator();
+    const dailyAcc = projector(path);
     expect(dailyAcc.apply(builtDaily.points, wednesdayQuote, {
       now, resolution: "1wk", exchange: "TSXV", volumeCoverage: builtDaily.volumeCoverage,
     }).at(-1)?.volume).toBe(382_800);
@@ -1136,7 +1204,7 @@ describe("forming weekly and monthly bar volume coverage", () => {
     });
     expect(builtQuote.points.at(-1)?.volume).toBe(370_800);
     expect(builtQuote.volumeCoverage?.includedSessionVolume).toBe(168_000);
-    const quoteAcc = new LiveBarAccumulator();
+    const quoteAcc = projector(path);
     expect(quoteAcc.apply(builtQuote.points, wednesdayQuote, {
       now, resolution: "1wk", exchange: "TSXV", volumeCoverage: builtQuote.volumeCoverage,
     }).at(-1)?.volume).toBe(370_800);
@@ -1150,7 +1218,7 @@ describe("forming weekly and monthly bar volume coverage", () => {
       symbol: "TLT", exchange: "TSXV", now,
     });
     expect(builtFromInflated.points.at(-1)?.volume).toBe(382_800);
-    expect(new LiveBarAccumulator().apply(builtFromInflated.points, wed173, {
+    expect(projector(path).apply(builtFromInflated.points, wed173, {
       now, resolution: "1wk", exchange: "TSXV", volumeCoverage: builtFromInflated.volumeCoverage,
     }).at(-1)?.volume).toBe(382_800);
   });
@@ -1524,13 +1592,13 @@ describe("forming weekly and monthly bar volume coverage", () => {
     expect(mixedRangedCalls).toBe(4);
   });
 
-  test("warmed weekly and monthly period rollovers preserve settled completed-period volume while applying forming rules to the new period", () => {
+  test.each(paths)("%s: warmed weekly and monthly period rollovers preserve settled completed-period volume while applying forming rules to the new period", (path) => {
     // 1. Weekly rollover: verified Nov 30 anchor on Fri Dec 4 (802,395) -> settled Nov 30 + Mon Dec 7 quote (no coverage).
     const verifiedNov30 = withFormingCalendarPeriodBar(weeklyHistory, weekDaily, fridayQuote, "1wk", {
       symbol: "TLT", exchange: "TSXV", now: Date.parse("2026-12-05T00:30:00Z"),
     });
     expect(verifiedNov30.points.at(-1)?.volume).toBe(802_395);
-    const weeklyAcc = new LiveBarAccumulator();
+    const weeklyAcc = projector(path);
     expect(weeklyAcc.apply(verifiedNov30.points, fridayQuote, {
       now: Date.parse("2026-12-05T00:30:00Z"),
       resolution: "1wk",
@@ -1582,7 +1650,7 @@ describe("forming weekly and monthly bar volume coverage", () => {
     expect(afterTue[3]?.volume).toBeUndefined();
 
     // Rolling directly from verified Fri Dec 4 to a mid-week Tue Dec 8 quote (skipping Mon) keeps Nov 30 and withholds Dec 7.
-    const skipMonAcc = new LiveBarAccumulator();
+    const skipMonAcc = projector(path);
     skipMonAcc.apply(verifiedNov30.points, fridayQuote, {
       now: Date.parse("2026-12-05T00:30:00Z"),
       resolution: "1wk",
@@ -1604,7 +1672,7 @@ describe("forming weekly and monthly bar volume coverage", () => {
       ...weeklyHistory,
       { ...dated("2026-11-30", 0.25, 0.26, 0.245, 0.255, 83_152), partial: true },
     ];
-    const withheldLatestAcc = new LiveBarAccumulator();
+    const withheldLatestAcc = projector(path);
     expect(withheldLatestAcc.apply(unverifiedPartialNov30, fridayQuote, {
       now: Date.parse("2026-12-05T00:30:00Z"),
       resolution: "1wk",
@@ -1627,7 +1695,7 @@ describe("forming weekly and monthly bar volume coverage", () => {
 
     // Newer Dec 7 bar appended in incoming history (provider bar or resolver-synthesized bar) while Nov 30 is still partial:
     // period-scoped withholding keeps Nov 30 stripped until settled Nov 30 replaces it.
-    const withheldAppendedAcc = new LiveBarAccumulator();
+    const withheldAppendedAcc = projector(path);
     expect(withheldAppendedAcc.apply(unverifiedPartialNov30, fridayQuote, {
       now: Date.parse("2026-12-05T00:30:00Z"),
       resolution: "1wk",
@@ -1639,6 +1707,9 @@ describe("forming weekly and monthly bar volume coverage", () => {
       resolution: "1wk",
       exchange: "TSXV",
     });
+    expect(projector(path).apply([...unverifiedPartialNov30, dec7ProviderBar], monDec7Quote, {
+      now: monDec7Quote.lastUpdated, resolution: "1wk", exchange: "TSXV",
+    })[2]?.volume).toBeUndefined();
     expect(appendedWhilePartial).toHaveLength(4);
     expect(appendedWhilePartial[2]?.date).toEqual(new Date("2026-11-30T00:00:00Z"));
     expect(appendedWhilePartial[2]?.volume).toBeUndefined();
@@ -1673,7 +1744,7 @@ describe("forming weekly and monthly bar volume coverage", () => {
       monthlyHistory[0]!,
       dated("2026-11-01", 0.28, 0.30, 0.25, 0.27, 2_000_000),
     ];
-    const monthlyAcc = new LiveBarAccumulator();
+    const monthlyAcc = projector(path);
     expect(monthlyAcc.apply(novVerifiedHistory, mondayQuote, {
       now: Date.parse("2026-11-30T21:30:00Z"),
       resolution: "1mo",
@@ -1717,7 +1788,7 @@ describe("forming weekly and monthly bar volume coverage", () => {
     expect(afterDec2[2]?.volume).toBeUndefined();
 
     // Rolling directly from verified Nov 1 (on Nov 30) to mid-month Wed Dec 2 (skipping Dec 1) keeps Nov and withholds Dec.
-    const skipDec1Acc = new LiveBarAccumulator();
+    const skipDec1Acc = projector(path);
     skipDec1Acc.apply(novVerifiedHistory, mondayQuote, {
       now: Date.parse("2026-11-30T21:30:00Z"),
       resolution: "1mo",
@@ -1788,7 +1859,7 @@ describe("forming weekly and monthly bar volume coverage", () => {
       dated("2026-06-01", 195, 205, 190, 200, 10_000_000),
       dated("2026-07-01", 200, 212, 198, 210, 12_000_000),
     ];
-    const satMonthlyAcc = new LiveBarAccumulator();
+    const satMonthlyAcc = projector(path);
     expect(satMonthlyAcc.apply(julVerifiedMonthly, friJul31Nasdaq, {
       now: Date.parse("2026-07-31T20:30:00Z"),
       resolution: "1mo",
@@ -1800,7 +1871,7 @@ describe("forming weekly and monthly bar volume coverage", () => {
       resolution: "1mo",
       exchange: "NASDAQ",
     });
-    expect(onSatMonthly).toHaveLength(2);
+    expect(onSatMonthly).toEqual(julSettledMonthly);
     expect(onSatMonthly[1]).toMatchObject({ date: new Date("2026-07-01T00:00:00Z"), volume: 12_000_000 });
     const onMonMonthly = satMonthlyAcc.apply(julSettledMonthly, monAug3Nasdaq, {
       now: Date.parse("2026-08-03T15:05:00Z"),
@@ -1820,7 +1891,7 @@ describe("forming weekly and monthly bar volume coverage", () => {
       dated("2026-07-20", 200, 206, 198, 205, 2_000_000),
       dated("2026-07-27", 205, 212, 204, 210, 2_500_000),
     ];
-    const satWeeklyAcc = new LiveBarAccumulator();
+    const satWeeklyAcc = projector(path);
     expect(satWeeklyAcc.apply(jul27VerifiedWeekly, friJul31Nasdaq, {
       now: Date.parse("2026-07-31T20:30:00Z"),
       resolution: "1wk",
@@ -1832,7 +1903,7 @@ describe("forming weekly and monthly bar volume coverage", () => {
       resolution: "1wk",
       exchange: "NASDAQ",
     });
-    expect(onSatWeekly).toHaveLength(2);
+    expect(onSatWeekly).toEqual(jul27SettledWeekly);
     expect(onSatWeekly[1]).toMatchObject({ date: new Date("2026-07-27T00:00:00Z"), volume: 2_500_000 });
     const onMonWeekly = satWeeklyAcc.apply(jul27SettledWeekly, monAug3Nasdaq, {
       now: Date.parse("2026-08-03T15:05:00Z"),

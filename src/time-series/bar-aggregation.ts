@@ -299,7 +299,10 @@ function reconcileSession(earlier: PricePoint, later: PricePoint): PricePoint {
 
 function periodSessions(daily: readonly PricePoint[], start: string, today: string, listing: BarAggregationListing) {
   const sessions = new Map<string, PricePoint | undefined>();
-  for (let time = Date.parse(start); time <= Date.parse(today); time += DAY_MS) {
+  const end = Date.parse(today);
+  const begin = Date.parse(start);
+  if (end - begin >= 31 * DAY_MS) return sessions;
+  for (let time = begin; time <= end; time += DAY_MS) {
     const day = new Date(time).toISOString().slice(0, 10);
     if (isChartCalendarTradingDay(listing.exchange, day, listing.symbol)) sessions.set(day, undefined);
   }
@@ -353,6 +356,7 @@ export function withFormingCalendarPeriodBar(
   const { periodStart, day: quoteDay, price } = observation;
   const listing: BarAggregationListing = { symbol: options.symbol ?? quote.symbol, exchange: venue, resolution: "1d" };
   const sessions = periodSessions(daily, periodStart, quoteDay, listing);
+  if (!sessions.has(quoteDay)) return unchanged;
   for (const [day, bar] of sessions) {
     if ((!bar && day !== quoteDay) || (bar && hasLikelyQuoteUnitMismatch(
       { currency: quote.currency, price: bar.close }, { currency: quote.currency, price },

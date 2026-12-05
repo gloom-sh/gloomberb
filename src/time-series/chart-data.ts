@@ -469,6 +469,7 @@ export function projectPeriod(
   }
   const { day, periodStart, nominal } = observation;
   const same = latestPeriod === periodStart;
+  if (same && !Number.isFinite(latest.close)) return points;
   const sessionRange = nominal ? null : quoteSessionRange(quote, observation, resolution, venue);
   const watched = nominal ? undefined : observePrice?.(periodStart, observation.time, observation.price, sessionRange);
   const range = watched ?? sessionRange;

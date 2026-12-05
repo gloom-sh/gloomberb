@@ -368,7 +368,9 @@ export class LiveBarAccumulator {
     if (volume !== null) {
       const observedAt = options.session?.observedAt;
       if (updatingAnchor && anchor.volumeEnd === null && anchor.volumeBase === null && this.observedSince(observedAt, time)) {
-        anchor.volumeBase = previous !== null && !restarted && (!calendar || onSameVenueDay(time, previousTime, exchange)) && this.observedSince(observedAt, previousTime) ? previous : volume;
+        const sameSession = !calendar || (Number.isFinite(previousTime)
+          && calendarBarStart(time, "1d", exchange, false) === calendarBarStart(previousTime, "1d", exchange, false));
+        anchor.volumeBase = previous !== null && !restarted && sameSession && this.observedSince(observedAt, previousTime) ? previous : volume;
       }
       if (forming && forming.volumeEnd === null && volume !== this.cumulative) forming.point = null;
       this.cumulative = volume;
@@ -432,7 +434,7 @@ export class LiveBarAccumulator {
       high: range?.high ?? price,
       low: range?.low ?? price,
       close: price,
-      volumeStart: sessionCount ? 0 : previous ?? volume,
+      volumeStart: calendar && preMarket ? volume : sessionCount ? 0 : previous ?? volume,
       volumeEnd: null,
       ...(afterHoursStart !== undefined ? { afterHoursStart } : {}),
       ...(!cashArrivedFirst && afterHoursStart === time && barTime === time ? {
@@ -455,7 +457,8 @@ export class LiveBarAccumulator {
       if (anchor.open !== null && anchor.close !== null) {
         const close = anchor.close;
         value = { ...latest, open: anchor.open, high: Math.max(anchor.high ?? close, anchor.open, close),
-          low: Math.min(anchor.low ?? close, anchor.open, close), close, ...this.cumulative !== null ? { volume: this.cumulative } : {} };
+          low: Math.min(anchor.low ?? close, anchor.open, close), close,
+          ...this.cumulative !== null && anchor.volumeEnd === null ? { volume: this.cumulative } : {} };
       }
     } else {
       let volume = latest.volume;
