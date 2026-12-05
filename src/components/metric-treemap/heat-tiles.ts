@@ -75,7 +75,7 @@ function fitLabel(width: number, height: number, ticker: string, value: string |
  * The label is laid across the tile where it fits that way, and otherwise up a tall tile, so a tile
  * the layout stood on end is labelled as it would be lying down: a tall tile narrower than its ticker still carries it.
  */
-export function heatTileLabelPx(width: number, height: number, ticker: string, value: string | null): HeatTileLabel {
+function heatTileLabelPx(width: number, height: number, ticker: string, value: string | null): HeatTileLabel {
   const across = fitLabel(width, height, ticker, value);
   if (across.tier !== "none" || height <= width) return across;
   const along = fitLabel(height, width, ticker, value);
@@ -222,7 +222,7 @@ export function domHeatTileLayout(
 }
 
 /** The same tiers on a cell grid: whole words or nothing, never a clipped ticker. */
-export function heatTileLabelCells(width: number, height: number, ticker: string, value: string | null): HeatTileLabelTier {
+function heatTileLabelCells(width: number, height: number, ticker: string, value: string | null): HeatTileLabelTier {
   if (width < ticker.length || height < 1 || ticker.length === 0) return "none";
   if (value && height >= 2 && width >= value.length) return "full";
   return "ticker";
@@ -261,10 +261,51 @@ export function terminalHeatTileLines(
       if (height >= 2) return [label, mark];
       if (width >= label.length + 2) return [`${label} ${mark}`];
       if (width >= label.length + 1) return [`${label}${mark}`];
+      // Never drop direction on a 1-row tile when the bare label fills the width.
+      return [mark];
     }
     return [label];
   }
   return mark ? [mark] : [];
+}
+
+/**
+ * Fit quality rank of a candidate tile label (full or short) when rendered with
+ * its move/direction cue:
+ * 3 = label + signed move, 2 = label + direction arrow, 1 = bare label (flat only),
+ * 0 = arrow alone or empty.
+ */
+export type HeatTileLabelFitRank = 0 | 1 | 2 | 3;
+
+export function domHeatTileLabelFit(
+  width: number,
+  height: number,
+  label: string,
+  value: string | null,
+  colorValue: number | null | undefined,
+): HeatTileLabelFitRank {
+  const layout = domHeatTileLayout(width, height, label, value, colorValue);
+  if (layout.tier === "full") return 3;
+  if (layout.tier === "ticker" || layout.tier === "ticker-mark") {
+    return heatTileDirectionMark(colorValue) ? 2 : 1;
+  }
+  return 0;
+}
+
+export function terminalHeatTileLabelFit(
+  width: number,
+  height: number,
+  label: string,
+  value: string | null,
+  colorValue: number | null | undefined,
+): HeatTileLabelFitRank {
+  const lines = terminalHeatTileLines(width, height, label, value, colorValue);
+  if (lines.length === 0) return 0;
+  if (value && ((lines.length === 2 && lines[0] === label && lines[1] === value) || lines[0] === `${label} ${value}`)) return 3;
+  const mark = heatTileDirectionMark(colorValue);
+  if (mark && ((lines.length === 2 && lines[0] === label && lines[1] === mark) || lines[0] === `${label} ${mark}` || lines[0] === `${label}${mark}`)) return 2;
+  if (!mark && lines[0] === label) return 1;
+  return 0;
 }
 
 /** "+2.7%": one decimal on the tile; the footer and the tooltip carry two. */

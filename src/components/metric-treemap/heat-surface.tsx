@@ -24,14 +24,15 @@ import {
   type TreemapRect,
 } from "./scene";
 import {
+  domHeatTileLabelFit,
   domHeatTileLayout,
   formatHeatTileMove,
   HeatPulseTracker,
-  heatTileLabelCells,
-  heatTileLabelPx,
   heatTileMotion,
   heatTileValueWithSuffix,
+  terminalHeatTileLabelFit,
   terminalHeatTileLines,
+  type HeatTileLabelFitRank,
 } from "./heat-tiles";
 
 type PreventableMouseEvent = { preventDefault(): void };
@@ -298,9 +299,17 @@ function useItemsById<T>(
   }, [groupSummary, items, scene]);
 }
 
-/** The label a tile shows: its own, else its shorter one where only that fits. */
-function fittingLabel(item: Pick<MetricTreemapItem, "label" | "shortLabel">, fits: (label: string) => boolean): string {
-  return !fits(item.label) && item.shortLabel && fits(item.shortLabel) ? item.shortLabel : item.label;
+/**
+ * Picks the label a tile shows (full or short) so direction is never dropped
+ * while any form with it fits: full with move, short with move, full with
+ * arrow, short with arrow, bare label when flat, else arrow alone.
+ */
+function fittingLabel(
+  item: Pick<MetricTreemapItem, "label" | "shortLabel">,
+  fit: (label: string) => HeatTileLabelFitRank,
+): string {
+  if (!item.shortLabel) return item.label;
+  return fit(item.shortLabel) > fit(item.label) ? item.shortLabel : item.label;
 }
 
 // ---------------------------------------------------------------------------
@@ -716,7 +725,10 @@ function DomHeatTreemap<T>({
         {scene.tiles.map((tile) => {
           const item = itemsById.get(tile.item.id) ?? tile.item;
           const tileColors = resolveHeatmapTileColors(item.colorValue, colors);
-          const label = fittingLabel(item, (text) => heatTileLabelPx(tile.width - gap * 2, tile.height - gap * 2, text, null).tier !== "none");
+          const label = fittingLabel(
+            item,
+            (text) => domHeatTileLabelFit(tile.width - gap * 2, tile.height - gap * 2, text, item.primaryText ?? null, item.colorValue ?? null),
+          );
           return (
             <DomHeatTile
               key={tile.item.id}
@@ -860,6 +872,7 @@ function TerminalHeatTreemap<T>({
           const item = itemsById.get(tile.item.id) ?? tile.item;
           // The cells the tile draws in, its gutter taken off, as TerminalHeatTile reckons them.
           const cells = { width: Math.max(1, tile.width - (tile.width >= 3 ? 1 : 0)), height: Math.max(1, tile.height - (tile.height >= 2 ? 1 : 0)) };
+          const shownValue = heatTileValueWithSuffix(item.primaryText ?? null, item.primaryTextSuffix ?? null, { width: cells.width });
           return (
             <TerminalHeatTile
               key={tile.item.id}
@@ -868,7 +881,7 @@ function TerminalHeatTreemap<T>({
               y={tile.y}
               width={tile.width}
               height={tile.height}
-              label={fittingLabel(item, (text) => heatTileLabelCells(cells.width, cells.height, text, null) !== "none")}
+              label={fittingLabel(item, (text) => terminalHeatTileLabelFit(cells.width, cells.height, text, shownValue, item.colorValue ?? null))}
               value={item.primaryText ?? null}
               valueSuffix={item.primaryTextSuffix ?? null}
               colorValue={item.colorValue ?? null}
