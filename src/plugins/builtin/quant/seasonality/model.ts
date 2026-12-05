@@ -182,7 +182,9 @@ export function averagePathLabel(model: Pick<SeasonalityModel, "averageYears">):
  * source can serve a listing's daily sessions for years and cut its monthly series to one bar (HSTECH's two
  * years of sessions beside a single December 2026 bar). A month taken from daily bars is its last session's
  * close, filed under the session's date at the venue and dated by the month's first day, as a monthly bar is.
- * The monthly bars as they are when the daily ones start no earlier.
+ * The monthly bars as they are when the daily ones start no earlier, or are not daily: a source that does not
+ * say what cadence it served is taken to have served the one asked for, and weeks dated by their Monday would
+ * file a week's close under the month it started in (`isDailyCadence`).
  */
 export function withEarlierMonthsFromDaily(
   monthly: readonly PricePoint[],
@@ -192,15 +194,20 @@ export function withEarlierMonthsFromDaily(
   const venue = sessionVenue(options.symbol, options.exchange);
   const served = monthly.map((point) => new Date(point.date)).filter((date) => Number.isFinite(date.getTime()));
   const first = served.length ? Math.min(...served.map(monthKeyOf)) : Number.POSITIVE_INFINITY;
-  const months = new Map<number, PricePoint>();
+  const sessions = new Map<string, number>();
   for (const point of daily
     .map((entry) => ({ time: new Date(entry.date).getTime(), close: entry.close }))
     .filter((entry) => Number.isFinite(entry.time) && Number.isFinite(entry.close) && entry.close > 0)
     .sort((left, right) => left.time - right.time)) {
-    const day = calendarBarStart(point.time, "1d", venue);
+    sessions.set(calendarBarStart(point.time, "1d", venue), point.close);
+  }
+  const days = [...sessions.entries()].sort(([left], [right]) => left.localeCompare(right));
+  if (!isDailyCadence(days)) return [...monthly];
+  const months = new Map<number, PricePoint>();
+  for (const [day, close] of days) {
     const date = new Date(`${day.slice(0, 7)}-01T00:00:00Z`);
     const key = monthKeyOf(date);
-    if (key < first) months.set(key, { date, close: point.close });
+    if (key < first) months.set(key, { date, close });
   }
   return months.size ? [...months.values(), ...monthly] : [...monthly];
 }
