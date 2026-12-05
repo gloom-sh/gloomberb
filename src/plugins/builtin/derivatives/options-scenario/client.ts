@@ -16,7 +16,7 @@ import type { YieldPoint } from "../../macro/yield-curve/treasury-data";
 import { optionExpirationClose, parseLegs, scenarioCurrency, validatePosition, type ScenarioControls, type ScenarioLeg, type ScenarioPosition } from "./model";
 import { loadModelDividendYield, type ModelDividendYield } from "../../../../market-data/model-dividend-yield";
 import { abortable, abortError } from "../../../../utils/async-deadline";
-import { extendedSession, latestOptionSpot, modelSpotStamp, modelSpotStampVariants, type OptionModelSpot } from "../options/model-spot";
+import { extendedSession, latestOptionSpot, modelSpotStamp, modelSpotStampVariants, optionModelSpot, type OptionModelSpot } from "../options/model-spot";
 import { errorMessage } from "../../../../utils/errors";
 import { optionsListingCoverageTitle } from "../../../../market-data/options-alternatives";
 import { isTransientFailure } from "../../../../api-client/errors";
@@ -42,6 +42,8 @@ export interface ScenarioMarketSnapshot {
   dividendHistoryEnds?: string | null;
   source: string | null;
   underlyingQuote: Quote | null;
+  /** Unified model spot basis resolved with `optionModelSpot` (regular close when options are closed). */
+  modelSpot?: OptionModelSpot | null;
   rateAsOf: string[];
   warnings: string[];
   /** Why the requested expiry has no chain, naming the listed dates nearest it. */
@@ -201,23 +203,26 @@ export async function loadScenarioMarket(
   }
   if (!chain) warnings.push(coverageTitle ?? "Options chain unavailable");
   else if (chainEntry?.error || (chainEntry?.staleAt != null && chainEntry.staleAt <= now)) warnings.push("Options chain is stale");
+  const modelSpot = quoteCurrent ? optionModelSpot(quote, chain, now, request.instrument.exchange) : null;
+  const closedBasis = modelSpot?.basis === "close";
+  const asOf = closedBasis ? modelSpot.valuationTime : (quoteCurrent && positive(quote!.lastUpdated) ? quote!.lastUpdated : now);
   const rateExpiration = request.rateExpiration ?? (expired ? undefined : request.expiration) ?? expirationDates[0];
   const curve = curveResult.status === "fulfilled" ? curveResult.value : [];
   if (curveResult.status === "rejected") warnings.push(`Treasury: ${errorMessage(curveResult.reason)}`);
-  const rate = surfaceTreasuryRate(curve, rateExpiration == null ? NaN : daysToExpiryFrom(rateExpiration, now) / 365);
+  const rate = surfaceTreasuryRate(curve, rateExpiration == null ? NaN : daysToExpiryFrom(rateExpiration, asOf) / 365);
   warnings.push(...rate.warnings);
   // A currency does not go stale with its quote: the listing's quote, its snapshot, or its contracts name it.
   const currency = [symbolMatches(quote?.symbol, symbol) ? quote?.currency : undefined,
     symbolMatches(financialsSymbol, symbol) ? financials?.quote?.currency : undefined,
     chain?.calls[0]?.currency, chain?.puts[0]?.currency].find((value) => !!value?.trim())?.trim().toUpperCase() ?? "";
   return {
-    symbol, exchange: request.instrument.exchange, spot: quoteCurrent ? latestOptionSpot(quote!).price : null, currency,
-    asOf: quoteCurrent && positive(quote!.lastUpdated) ? quote!.lastUpdated : now,
+    symbol, exchange: request.instrument.exchange, spot: modelSpot ? modelSpot.price : (quoteCurrent ? latestOptionSpot(quote!).price : null), currency,
+    asOf,
     chain, expirationDates, rate: rate.rate, dividendYield: dividend?.value ?? null, dividendYieldBasis: dividend?.basis ?? null,
     ...(dividend?.basis === "stopped" ? { dividendLastPaid: dividend.lastPaid ?? null } : {}),
     ...(dividend?.historyEnds ? { dividendHistoryEnds: dividend.historyEnds } : {}),
     source: quoteCurrent ? quoteEntry?.source ?? quote!.providerId ?? null : null,
-    underlyingQuote: quoteCurrent ? quote : null, rateAsOf: rate.asOf, warnings: [...new Set(warnings)],
+    underlyingQuote: quoteCurrent ? quote : null, modelSpot, rateAsOf: rate.asOf, warnings: [...new Set(warnings)],
     ...(missingExpiry ? { missingExpiry } : {}),
     ...(chainUnavailable ? { chainUnavailable } : {}),
     ...(failure?.retry ? { chainRetry: true } : {}),
@@ -279,11 +284,12 @@ const cents = (value: number) => value.toFixed(2);
 export function scenarioSpotBasis(
   settings: Record<string, unknown>,
   position: Pick<ScenarioPosition, "spot" | "legs">,
-  market: Pick<ScenarioMarketSnapshot, "spot" | "underlyingQuote"> | null | undefined,
+  market: Pick<ScenarioMarketSnapshot, "spot" | "underlyingQuote" | "modelSpot"> | null | undefined,
 ): string {
   if (supplied(settings.spot)) return "typed";
   const marketSpot = market?.spot;
   if (marketSpot == null) return "input";
+  if (market?.modelSpot?.basis === "close") return "regular close";
   if (position.legs.some((leg) => leg.volatilitySource === "mid") && cents(marketSpot) !== cents(position.spot)) return "implied by option quotes";
   return (market?.underlyingQuote ? extendedSession(market.underlyingQuote) : null) ?? "last price";
 }
@@ -291,17 +297,22 @@ export function scenarioSpotBasis(
 const EXTENDED_BASES: readonly string[] = ["pre-market", "after hours", "overnight"];
 
 /**
- * A spot basis as the pane and report name it: an extended-session print with
- * its time, stamped as every options pane stamps its spot (`modelSpotStamp`),
- * `pre-market Wed 21 Oct 09:42 UTC`; any other basis as it is.
+ * A spot basis as the pane and report name it: regular close or an extended-session
+ * print carries its date/time, stamped as every options pane stamps its spot
+ * (`modelSpotStamp`); any other basis as it is.
  */
 export function scenarioSpotStamp(basis: string, observedAt: number): string {
+  if (basis === "regular close") {
+    const stamped = modelSpotStamp({ basis: "close", session: null, observedAt });
+    return stamped ? `regular ${stamped}` : basis;
+  }
   if (!EXTENDED_BASES.includes(basis)) return basis;
   return modelSpotStamp({ basis: "last", session: basis as OptionModelSpot["session"], observedAt }) ?? basis;
 }
 
-/** That stamp's shorter forms, longest first (`modelSpotStampVariants`): `pre-market 09:42 UTC`, `pre-market`. */
+/** That stamp's shorter forms, longest first (`modelSpotStampVariants`). */
 export function scenarioSpotStampVariants(basis: string, observedAt: number): string[] {
+  if (basis === "regular close") return ["regular close", "close"];
   if (!EXTENDED_BASES.includes(basis)) return [];
   return modelSpotStampVariants({ basis: "last", session: basis as OptionModelSpot["session"], observedAt });
 }
@@ -393,7 +404,9 @@ export function scenarioPositionFromSettings(
     if (!market?.chain || market.warnings.includes("Options chain is stale")) throw seedChainError(market);
     if (spot == null) throw new Error("A current underlying price or explicit --spot is required");
     // Leg IVs are solved at the market's own spot and time, never at a what-if override.
-    const pricing = market.spot != null && rate != null ? { spot: market.spot, asOf: market.asOf, rate, dividendYield: dividendYield ?? 0 } : null;
+    const pricing = market.spot != null && rate != null
+      ? { spot: market.spot, asOf: market.asOf, rate, dividendYield: dividendYield ?? 0, closedBasis: market.modelSpot?.basis === "close" }
+      : null;
     if (delta != null && !pricing) throw new Error("Choosing the put by delta needs the Treasury rate; supply --rate, or pick it with --strike");
     const seeded = scenarioStrategyLegs(market.chain, spot, settings.strategy, pricing, strike, collarStrikes, delta,
       unusableChainText(market, exchange));
@@ -492,7 +505,7 @@ export const SCENARIO_STRATEGIES = ["vertical", "straddle", "put", "csp", "colla
 type ScenarioStrategy = typeof SCENARIO_STRATEGIES[number];
 const isScenarioStrategy = (value: unknown): value is ScenarioStrategy => SCENARIO_STRATEGIES.includes(value as ScenarioStrategy);
 
-export interface StrategyPricing { spot: number; asOf: number; rate: number; dividendYield: number }
+export interface StrategyPricing { spot: number; asOf: number; rate: number; dividendYield: number; closedBasis?: boolean }
 
 const usableVolatility = (value: unknown): value is number => positive(value) && value <= 5;
 
@@ -500,7 +513,8 @@ export interface StrategyParity { forward: number; daysToExpiry: number }
 
 /**
  * The contracts a strategy seed picks from: every two-sided quote with the IV its midpoint implies
- * against its expiry's parity forward (or a usable provider IV), each side nearest `spot` first.
+ * against its expiry's parity forward (or directly against the regular close when options are closed,
+ * keeping one spot basis across expiries), each side nearest `spot` first.
  */
 export interface QuotedChain {
   calls: QuotedContract[];
@@ -512,7 +526,7 @@ export interface QuotedChain {
 function quoteStrategyChain(chain: OptionsChain, spot: number, pricing: StrategyPricing | null): QuotedChain {
   const parity = new Map<number, StrategyParity | null>();
   const parityFor = (expiration: number) => {
-    if (!pricing) return null;
+    if (!pricing || pricing.closedBasis) return null;
     if (!parity.has(expiration)) {
       const daysToExpiry = daysToExpiryFrom(expiration, pricing.asOf);
       const { forward } = extractImpliedForward(chain.calls.filter((call) => call.expiration === expiration),
@@ -526,9 +540,16 @@ function quoteStrategyChain(chain: OptionsChain, spot: number, pricing: Strategy
     const mid = optionMid(contract);
     if (!positive(contract.strike) || mid == null) return [];
     const expiry = parityFor(contract.expiration);
-    // q=r turns the spot pricer into discounted forward pricing.
-    const volatility = expiry ? solveImpliedVolatility({ side, spot: expiry.forward, strike: contract.strike,
-      daysToExpiry: expiry.daysToExpiry, rate: pricing!.rate, dividendYield: pricing!.rate }, mid).volatility : null;
+    // When options are closed and anchored to regular close, solve IV directly against that single spot basis
+    // so BS(spot) === mid and every expiry uses the same spot; otherwise q=r prices off the parity forward.
+    const volatility = pricing?.closedBasis
+      ? solveImpliedVolatility({
+        side, spot: pricing.spot, strike: contract.strike,
+        daysToExpiry: daysToExpiryFrom(contract.expiration, pricing.asOf),
+        rate: pricing.rate, dividendYield: pricing.dividendYield,
+      }, mid).volatility
+      : expiry ? solveImpliedVolatility({ side, spot: expiry.forward, strike: contract.strike,
+        daysToExpiry: expiry.daysToExpiry, rate: pricing!.rate, dividendYield: pricing!.rate }, mid).volatility : null;
     if (usableVolatility(volatility)) return [{ contract, side, mid, volatility, solved: true }];
     return usableVolatility(contract.impliedVolatility) ? [{ contract, side, mid, volatility: contract.impliedVolatility, solved: false }] : [];
   });
@@ -691,7 +712,10 @@ export function seedScreenPosition(
   if (market.spot == null) throw new Error("A current underlying price is required");
   if (market.rate == null) throw new Error("Choosing legs by delta needs the Treasury rate");
   if (market.dividendYield == null) throw new Error("Dividend yield unavailable");
-  const pricing = { spot: market.spot, asOf: market.asOf, rate: market.rate, dividendYield: market.dividendYield };
+  const pricing = {
+    spot: market.spot, asOf: market.asOf, rate: market.rate, dividendYield: market.dividendYield,
+    closedBasis: market.modelSpot?.basis === "close",
+  };
   const quoted = quoteStrategyChain(chain, market.spot, pricing);
   const { legs, shares } = pick(quoted, pricing, unusableChainText(market, market.exchange));
   const first = Math.min(...legs.map((leg) => leg.expiration));

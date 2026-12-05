@@ -19,7 +19,7 @@ import { Box } from "../../../../ui";
 import { parsePublicTickerKey } from "../../../../utils/exchanges";
 import { compareSortValues } from "../../../../utils/sort-values";
 import { useAssetData } from "../../../runtime";
-import { createScenarioDependencies } from "./client";
+import { createScenarioDependencies, scenarioSpotStamp } from "./client";
 import {
   cspScreenNotes, cspScreenReportRow, rewardRiskText, STRATEGY_MONEY_UNIT, strategyScreenReportRow, type CspScreenReportRow,
   type StrategyScreenReportRow,
@@ -40,6 +40,7 @@ const COLUMNS: DataTableColumn[] = [
   { id: "symbol", label: "Symbol", width: 7, align: "left" },
   { id: "expiry", label: "Expiry", width: 11, align: "right" },
   { id: "days", label: "DTE", width: 4, align: "right" },
+  { id: "spot", label: "Spot", width: 8, align: "right" },
   { id: "strike", label: "Strike", width: 8, align: "right" },
   { id: "bid", label: "Bid", width: 7, align: "right" },
   { id: "ask", label: "Ask", width: 7, align: "right" },
@@ -228,6 +229,7 @@ export function CspScreenPane({ width, height, focused }: PaneProps) {
       case "symbol": return { text: row.symbol, color: colors.textBright };
       case "expiry": return { ...dayCell(row.expiry), color: colors.textDim };
       case "days": return { text: row.days == null ? MISSING_VALUE : String(row.days) };
+      case "spot": return { text: priceText(row.spot) };
       case "strike": return { text: row.strike == null ? MISSING_VALUE : String(row.strike) };
       case "bid": return { text: priceText(row.bid) };
       case "ask": return { text: priceText(row.ask) };
@@ -313,8 +315,14 @@ export function CspScreenPane({ width, height, focused }: PaneProps) {
   const selection = { kind: "id" as const, selectedId: selectedSymbol, getId: (row: { symbol: string }) => row.symbol, onChange: (id: string) => setSelected(id) };
   // The selected name's whole reason, under the table: the row has room for its few words only. Its quote
   // times name it too, as each name's chain is read at its own time, never one time for the screen.
-  const rowNote = (row: ScreenRow | TradeRow) => row.source.note ? `${row.symbol}: ${row.source.note}`
-    : row.source.quoteTimes ? `${row.symbol}: ${scenarioQuoteTimesLabel(row.source.quoteTimes)}` : null;
+  const rowNote = (row: ScreenRow | TradeRow) => {
+    if (row.source.note) return `${row.symbol}: ${row.source.note}`;
+    const spotPart = typeof row.spot === "number"
+      ? `Spot ${priceText(row.spot)}${row.spotBasis ? ` (${scenarioSpotStamp(row.spotBasis, row.source.quoteTimes?.underlying ?? Date.now())})` : ""}`
+      : null;
+    const parts = [spotPart, row.source.quoteTimes ? scenarioQuoteTimesLabel(row.source.quoteTimes) : null].filter(Boolean);
+    return parts.length ? `${row.symbol}: ${parts.join(" · ")}` : null;
+  };
   return <Box width={width} height={height} flexDirection="column" overflow="hidden">
     {tabStrip}
     <QueryBar width={width} filters={filters} meta={strategy === "csp" ? undefined : STRATEGY_MONEY_UNIT} />

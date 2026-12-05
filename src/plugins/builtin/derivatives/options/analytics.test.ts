@@ -3,7 +3,7 @@ import type { OptionContract, OptionsChain, PricePoint } from "../../../../types
 import { valueOption } from "../../shared/volatility";
 import { getExtendedSessionDisplay } from "../../../../market-data/market/status";
 import { createTestQuote } from "../../../../test-support/data-provider";
-import { latestOptionSpot } from "./model-spot";
+import { latestOptionSpot, vixOptionModelSpot } from "./model-spot";
 import { isStaleOptionLast } from "./market-reference";
 import {
   calculateOptionGreeks,
@@ -291,4 +291,22 @@ test("HV30 rejects weekly and intraday bars instead of applying daily annualizat
     expect(summary.impliedHistoricalRatio).toBeNull();
     expect(summary.historicalVolatilityUnavailableReason).toContain(step > 86_400_000 ? "weekly" : "intraday");
   }
+});
+
+test("OMON ^VIX values off expiry-matched VX future or flags spot fallback when unmatched", () => {
+  const base = { price: 21.67, observedAt: Date.parse("2026-12-04T21:15:00Z"), valuationTime: Date.parse("2026-12-04T21:14:58Z"), basis: "close" as const, session: null };
+  const vxCurve = {
+    asOf: "2026-12-04T21:15:00Z",
+    settlementDate: "2026-12-04",
+    contracts: [
+      { symbol: "VX/Z6", expiration: "2026-12-16", lastTrade: "2026-12-16", price: 21.25, settlement: 21.21, asOf: "2026-12-04T21:15:00Z" } as never,
+      { symbol: "VX/F7", expiration: "2027-01-20", lastTrade: "2027-01-20", price: 21.9, settlement: 21.85, asOf: "2026-12-04T21:15:00Z" } as never,
+    ],
+  };
+  const dec16 = Date.parse("2026-12-16T00:00:00Z") / 1000;
+  const dec09 = Date.parse("2026-12-09T00:00:00Z") / 1000;
+  const matched = vixOptionModelSpot(base, dec16, vxCurve);
+  expect(matched).toMatchObject({ price: 21.21, basis: "future", futureSymbol: "VX/Z6", futureExpiry: "2026-12-16" });
+  const fallback = vixOptionModelSpot(base, dec09, vxCurve);
+  expect(fallback).toMatchObject({ price: 21.67, basis: "close", vixSpotFallback: true, futureExpiry: "2026-12-09" });
 });

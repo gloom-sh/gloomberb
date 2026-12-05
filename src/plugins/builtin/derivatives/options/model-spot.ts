@@ -1,7 +1,9 @@
+import type { FuturesCurvePayload } from "../../../../api-client/futures-curve";
 import { getExtendedSessionDisplay, type ExtendedSession } from "../../../../market-data/market/status";
 import { activeUsMarketSession } from "../../../../market-data/market/freshness";
 import { getPublishedUsEquitySession } from "../../../../market-data/published-us-sessions";
 import type { OptionsChain, Quote } from "../../../../types/financials";
+import { expiryIsoDate } from "../../../../utils/option-expiry";
 import { zonedWallClockToUtcMs } from "../../../../utils/zoned-date-time";
 import { localTimeSuffix } from "../../../../utils/utc-time";
 import { optionQuoteValuationTime } from "../vol-surface/model";
@@ -13,10 +15,57 @@ export interface OptionModelSpot {
   observedAt: number;
   /** The instant time to expiry is measured from. */
   valuationTime: number;
-  /** `close`: the regular session's official close; `last`: the latest price. */
-  basis: "close" | "last";
+  /** `close`: the regular session's official close; `last`: the latest price; `future`: expiry-matched VX future for VIX options. */
+  basis: "close" | "last" | "future";
   /** The session the latest price is from, when it is not the regular one. */
   session: "pre-market" | "after hours" | "overnight" | null;
+  /** Matched futures contract symbol when `basis === "future"` (e.g. `VX/Z6`). */
+  futureSymbol?: string;
+  /** ISO expiry date matched or attempted for VIX options. */
+  futureExpiry?: string;
+  /** True when a VIX option expiry fell back to spot ^VIX because no expiry-matched VX future was available. */
+  vixSpotFallback?: boolean;
+}
+
+/** True for Cboe VIX index options, which settle on matching VX futures rather than cash spot ^VIX. */
+export function isVixOptionUnderlying(symbol: string | null | undefined): boolean {
+  return symbol?.trim().toUpperCase() === "^VIX";
+}
+
+/**
+ * Resolves the valuation anchor for ^VIX options: uses the expiry-matched Cboe VX future
+ * when available, or falls back to cash spot ^VIX with `vixSpotFallback: true` so the pane
+ * and report explicitly state that spot is used instead of the settling VX future.
+ */
+export function vixOptionModelSpot(
+  base: OptionModelSpot | null,
+  selectedExpiration: number | null,
+  vxCurve: Pick<FuturesCurvePayload, "contracts" | "asOf" | "settlementDate"> | null | undefined,
+): OptionModelSpot | null {
+  const targetExpiry = selectedExpiration != null ? expiryIsoDate(selectedExpiration) : undefined;
+  if (targetExpiry && vxCurve?.contracts?.length) {
+    const matched = vxCurve.contracts.find((contract) =>
+      contract.expiration === targetExpiry || contract.lastTrade === targetExpiry);
+    const futurePrice = matched
+      ? (base?.basis === "close" ? (matched.settlement ?? matched.price) : (matched.price ?? matched.settlement))
+      : null;
+    if (matched && positive(futurePrice)) {
+      const parsedObserved = matched.asOf ? Date.parse(matched.asOf)
+        : vxCurve.settlementDate ? Date.parse(`${vxCurve.settlementDate}T21:00:00Z`)
+          : vxCurve.asOf ? Date.parse(vxCurve.asOf) : Number.NaN;
+      const observedAt = Number.isFinite(parsedObserved) ? parsedObserved : (base?.observedAt ?? Date.now());
+      return {
+        price: futurePrice,
+        observedAt,
+        valuationTime: base?.valuationTime ?? observedAt,
+        basis: "future",
+        session: null,
+        futureSymbol: matched.symbol,
+        futureExpiry: targetExpiry,
+      };
+    }
+  }
+  return base ? { ...base, vixSpotFallback: true, ...(targetExpiry ? { futureExpiry: targetExpiry } : {}) } : null;
 }
 
 const newYorkDate = new Intl.DateTimeFormat("en-CA", { timeZone: "America/New_York", year: "numeric", month: "2-digit", day: "2-digit" });
@@ -74,18 +123,23 @@ export function formatSpotTime(time: number): string {
   return `${WEEKDAYS[date.getUTCDay()]} ${date.getUTCDate()} ${MONTHS[date.getUTCMonth()]} ${date.toISOString().slice(11, 16)} UTC${localTimeSuffix(time)}`;
 }
 
-type SpotStampInput = Pick<OptionModelSpot, "basis" | "session" | "observedAt">;
+type SpotStampInput = Pick<OptionModelSpot, "basis" | "session" | "observedAt" | "futureSymbol">;
 
 /**
  * The stamp every options pane puts beside the spot it priced a chain with
  * (docs/research-data.md#greeks-spot-and-time): `close Tue 20 Oct` for the
- * official close of the session the chain was quoted in, `pre-market Wed 21
- * Oct 09:35 UTC` (`after hours`, `overnight`) for an extended-session print.
+ * official close of the session the chain was quoted in, `VX/Z6 future Fri 4 Dec`
+ * for an expiry-matched VIX future, `pre-market Wed 21 Oct 09:35 UTC`
+ * (`after hours`, `overnight`) for an extended-session print.
  * Null for the regular session's latest price, which the pane's live or
  * delayed status already dates.
  */
 export function modelSpotStamp(spot: SpotStampInput): string | null {
   const dated = Number.isFinite(spot.observedAt);
+  if (spot.basis === "future") {
+    const label = `${spot.futureSymbol ?? "VX"} future`;
+    return dated ? `${label} ${formatCalendarDay(newYorkDate.format(spot.observedAt))}` : label;
+  }
   if (spot.basis === "close") return dated ? `close ${formatCalendarDay(newYorkDate.format(spot.observedAt))}` : "close";
   return spot.session && dated ? `${spot.session} ${formatSpotTime(spot.observedAt)}` : null;
 }
@@ -97,6 +151,7 @@ export function modelSpotStamp(spot: SpotStampInput): string | null {
  */
 export function modelSpotStampVariants(spot: SpotStampInput): string[] {
   if (!modelSpotStamp(spot)) return [];
+  if (spot.basis === "future") return [`${spot.futureSymbol ?? "VX"} future`, "future"];
   if (spot.basis === "close") return ["close"];
   return [`${spot.session} ${new Date(spot.observedAt).toISOString().slice(11, 16)} UTC`, spot.session!];
 }

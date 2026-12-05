@@ -24,11 +24,22 @@ export const skewHeader = (stem: string, sign: string) => `${stem} ${sign} (pts)
 /** The underlying price a reading was taken at, to the cent. */
 export const formatSpot = (value: number | null | undefined) => value == null || !Number.isFinite(value) ? MISSING_VALUE
   : value.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-export const formatVol = (value: number | null | undefined) => value == null || !Number.isFinite(value) ? MISSING_VALUE : `${(value * 100).toFixed(1)}%`;
-export const formatPoints = (value: number | null | undefined) =>
-  value == null || !Number.isFinite(value) ? MISSING_VALUE : `${value >= 0 ? "+" : ""}${(value * 100).toFixed(1)}`;
-export const formatRank = (value: number | null | undefined, suffix = "") =>
-  value == null || !Number.isFinite(value) ? MISSING_VALUE : `${Math.round(value)}${suffix ? ` ${suffix}` : ""}`;
+export const formatVol = (value: number | null | undefined) => {
+  if (value == null || !Number.isFinite(value)) return MISSING_VALUE;
+  const scaled = value * 100;
+  return `${(Math.abs(scaled) < 0.05 ? 0 : scaled).toFixed(1)}%`;
+};
+export const formatPoints = (value: number | null | undefined) => {
+  if (value == null || !Number.isFinite(value)) return MISSING_VALUE;
+  const scaled = value * 100;
+  if (Math.abs(scaled) < 0.05) return "0.0";
+  return `${scaled > 0 ? "+" : ""}${scaled.toFixed(1)}`;
+};
+export const formatRank = (value: number | null | undefined, suffix = "") => {
+  if (value == null || !Number.isFinite(value)) return MISSING_VALUE;
+  const rounded = Math.round(value) === 0 ? 0 : Math.round(value);
+  return `${rounded}${suffix ? ` ${suffix}` : ""}`;
+};
 export const shortDate = (date: string | null | undefined) => date ? formatDay(date, "no-year") : MISSING_VALUE;
 export const verdictLabel = (verdict: RichCheap) => verdict === "rich" ? "Rich" : verdict === "cheap" ? "Cheap" : verdict === "fair" ? "Fair" : MISSING_VALUE;
 

@@ -667,12 +667,18 @@ export function screenStaleNote(rows: readonly RichCheapRow[]): string | null {
  * ("SPY 33, TSLA 12"). Null once every percentile rests on a year.
  */
 export function screenRiskReversalNote(rows: readonly RichCheapRow[]): string | null {
-  const short = rows.filter((row) => row.riskReversalPercentile != null && !row.riskReversalFullYear);
+  const ranked = rows.filter((row) => row.riskReversalPercentile != null);
+  const short = ranked.filter((row) => !row.riskReversalFullYear);
   if (!short.length) return null;
+  const allShort = short.length === ranked.length;
   const first = short[0]!;
   const same = short.every((row) => row.riskReversalSamples === first.riskReversalSamples && row.riskReversalSince === first.riskReversalSince);
-  const counted = same ? `${first.riskReversalSamples} sessions${first.riskReversalSince ? ` from ${first.riskReversalSince}` : ""}`
-    : `fewer sessions than a year (${short.map((row) => `${row.symbol} ${row.riskReversalSamples}`).join(", ")})`;
+  if (same) {
+    const who = allShort ? "" : ` for ${short.map((row) => row.symbol).join(", ")}`;
+    const counted = `${first.riskReversalSamples} sessions${first.riskReversalSince ? ` from ${first.riskReversalSince}` : ""}`;
+    return `25D RR pctl${who} rests on ${counted}; a year is about 250.`;
+  }
+  const counted = `fewer sessions than a year (${short.map((row) => `${row.symbol} ${row.riskReversalSamples}`).join(", ")})`;
   return `25D RR pctl rests on ${counted}; a year is about 250.`;
 }
 

@@ -2,7 +2,7 @@ import { MISSING_VALUE } from "../../../../utils/format";
 import type { HeadlessPaneColumn, HeadlessPaneDefinition } from "../../../../types/plugin";
 import { expirationOptionSeconds, OPTION_EXPIRATION_FORMAT, OPTION_EXPIRATION_PLACEHOLDER } from "../../../../utils/option-expiry";
 import { resolveHeadlessInstrument } from "../../shared/headless-market-data";
-import { createScenarioDependencies } from "./client";
+import { createScenarioDependencies, scenarioSpotStamp } from "./client";
 import { formatHedgePrice } from "./hedge";
 import { exportPercent } from "./model";
 import { scenarioQuoteTimesLabel, type ScenarioQuoteTimes } from "./freshness";
@@ -38,8 +38,14 @@ function quoteTimeFields(times: ScenarioQuoteTimes | undefined) {
     ...(times.farOptions !== undefined ? { farOptionQuotesAt: iso(times.farOptions) } : {}) } : {};
 }
 
-const quoteTimeNotes = (rows: readonly (CspScreenRow | StrategyScreenRow)[]) => rows.flatMap((row) =>
-  row.quoteTimes ? [`${row.symbol}: ${scenarioQuoteTimesLabel(row.quoteTimes)}`] : []);
+const quoteTimeNotes = (rows: readonly (CspScreenRow | StrategyScreenRow)[]) => rows.flatMap((row) => {
+  const details = "csp" in row ? row.csp : row.trade;
+  const spotPart = details && typeof details.spot === "number"
+    ? `Spot ${formatHedgePrice(details.spot)}${details.spotBasis ? ` (${scenarioSpotStamp(details.spotBasis, row.quoteTimes?.underlying ?? Date.now())})` : ""}`
+    : null;
+  const parts = [spotPart, row.quoteTimes ? scenarioQuoteTimesLabel(row.quoteTimes) : null].filter(Boolean);
+  return parts.length ? [`${row.symbol}: ${parts.join(" · ")}`] : [];
+});
 
 export function cspScreenReportRow(row: CspScreenRow): CspScreenReportRow {
   const { csp } = row;
@@ -74,6 +80,8 @@ const COLUMNS: HeadlessPaneColumn[] = [
   { key: "earnings", header: "Earnings", textFormat: (_value, row) => cspEarningsCell(row) },
 ];
 const NOTE: HeadlessPaneColumn = { key: "note", header: "Note", underRow: true };
+const TEXT_SPOT_COLUMN: HeadlessPaneColumn = { key: "spot", header: "Spot", align: "right", format: priceCell };
+const CSP_TEXT_COLUMNS: HeadlessPaneColumn[] = [...COLUMNS.slice(0, 4), TEXT_SPOT_COLUMN, ...COLUMNS.slice(4), NOTE];
 /**
  * What Spot and DTE are measured from: the spot is the one the option quotes
  * imply when the trade is seeded at their mids, not the equity's own print,
@@ -258,7 +266,7 @@ export const cspScreenHeadless: HeadlessPaneDefinition<"rows"> = {
     return {
       freshness: screen.freshness,
       columns: [...COLUMNS, ...EXPORT_ONLY, NOTE, ...BASIS_COLUMNS],
-      textColumns: [...COLUMNS, NOTE],
+      textColumns: CSP_TEXT_COLUMNS,
       rows: screen.rows.map(cspScreenReportRow),
       ...ROW_IDENTITY,
       complete: unavailable.length === 0 && !screen.ivRankError,

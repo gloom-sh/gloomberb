@@ -12,9 +12,13 @@ import type { DataProvider } from "../../../../types/data-provider";
 import type { OptionsChain, Quote, TickerFinancials } from "../../../../types/financials";
 import { DATA_SERVICE_UNREACHABLE_MESSAGE } from "../../../../utils/network-failure";
 import type { ImpliedVolatilityApi } from "../iv-history/client";
-import type { ScenarioLoaderDependencies } from "./client";
+import { vcaUniverse } from "../iv-history/universe";
+import { screenRiskReversalNote, type RichCheapRow } from "../iv-history/model";
+import { formatPoints } from "../iv-history/format";
+import { loadScenarioMarket, scenarioPositionFromSettings, scenarioSpotBasis, type ScenarioLoaderDependencies } from "./client";
+import { scenarioHedgeBudget } from "./hedge";
 import { CSP_SCREEN_DEFAULTS, cspEarningsCell, cspEarningsText, loadCspScreen, type CspScreenCriteria } from "./csp-screen";
-import { scenarioQuoteTimesLabel } from "./freshness";
+import { scenarioFreshness, scenarioQuoteTimesLabel } from "./freshness";
 import { localSpanSuffix, setDisplayTimeZone } from "../../../../utils/utc-time";
 import { apiClient } from "../../../../api-client";
 import { buildFunctionReport } from "../../../../cli/pane-functions/report";
@@ -453,5 +457,87 @@ describe("cash-secured put screen chain freshness", () => {
     } finally {
       setDisplayTimeZone(null);
     }
+  });
+
+  test("closed-market OSA and CSP keep one regular-close spot basis instead of per-expiry parity or after-hours prints", async () => {
+    const fridayCloseMs = Date.parse("2026-12-04T21:00:00.000Z");
+    const fridayChainMs = Date.parse("2026-12-04T21:14:58.000Z");
+    const satAfterHoursMs = Date.parse("2026-12-05T00:59:59.000Z");
+    const saturdayNow = Date.parse("2026-12-05T16:15:00.000Z");
+    const spyQuote = createTestQuote({
+      symbol: "SPY",
+      price: 728.08,
+      regularClose: 728.08,
+      regularCloseSessionDate: "2026-12-04",
+      postMarketPrice: 723.3,
+      postMarketTime: satAfterHoursMs,
+      marketState: "CLOSED",
+      lastUpdated: satAfterHoursMs,
+    });
+    const exp1 = Date.parse("2027-01-15T00:00:00Z") / 1000;
+    const exp2 = Date.parse("2027-03-19T00:00:00Z") / 1000;
+    const chainFor = (exp: number, offset: number): OptionsChain => ({
+      underlyingSymbol: "SPY",
+      expirationDates: [exp1, exp2],
+      asOf: new Date(fridayChainMs).toISOString(),
+      dataSource: "delayed",
+      delayMinutes: 15,
+      providerId: "test",
+      calls: [{ contractSymbol: `SPY_${exp}_C728`, strike: 728, currency: "USD", bid: 22 + offset, ask: 22.4 + offset, lastPrice: 22.2 + offset, change: 0, percentChange: 0, volume: 100, openInterest: 500, impliedVolatility: 0.18, expiration: exp, lastTradeDate: Math.floor(fridayCloseMs / 1000) }],
+      puts: [
+        { contractSymbol: `SPY_${exp}_P728`, strike: 728, currency: "USD", bid: 20.1, ask: 20.5, lastPrice: 20.3, change: 0, percentChange: 0, volume: 100, openInterest: 500, impliedVolatility: 0.18, expiration: exp, lastTradeDate: Math.floor(fridayCloseMs / 1000) },
+        { contractSymbol: `SPY_${exp}_P655`, strike: 655, currency: "USD", bid: 7.0, ask: 7.1, lastPrice: 7.05, change: 0, percentChange: 0, volume: 200, openInterest: 1000, impliedVolatility: 0.22, expiration: exp, lastTradeDate: Math.floor(fridayCloseMs / 1000) },
+      ],
+    });
+    const deps: ScenarioLoaderDependencies = {
+      loadQuote: async () => ({ data: spyQuote, error: null, staleAt: saturdayNow + 60_000, source: "gloomberb-cloud", status: "ready", fetchedAt: saturdayNow }),
+      loadSnapshot: async () => ({ data: createTestFinancials({ quote: spyQuote, fundamentals: { dividendYield: 0.012 } } as Partial<TickerFinancials>), error: null, staleAt: saturdayNow + 60_000, status: "ready", fetchedAt: saturdayNow }),
+      loadOptions: async ({ expirationDate }) => ({
+        data: chainFor(expirationDate ?? exp1, expirationDate === exp2 ? 3 : 0),
+        error: null,
+        staleAt: saturdayNow + 60_000,
+        status: "ready",
+        fetchedAt: saturdayNow,
+      }),
+      loadYieldCurve: async () => [{ maturity: "3M", maturityYears: 0.25, yield: 4.2, asOf: "2026-12-04" }] as Awaited<ReturnType<typeof apiClient.getCloudYieldCurve>>,
+      now: () => saturdayNow,
+    };
+    const m1 = await loadScenarioMarket({ instrument: { symbol: "SPY", exchange: "ARCA" }, expiration: exp1 }, deps);
+    const m2 = await loadScenarioMarket({ instrument: { symbol: "SPY", exchange: "ARCA" }, expiration: exp2 }, deps);
+    const pos1 = scenarioPositionFromSettings({ symbol: "SPY", strategy: "put", strike: "655" }, m1)!;
+    const pos2 = scenarioPositionFromSettings({ symbol: "SPY", strategy: "put", strike: "655" }, m2)!;
+    expect(pos1.spot).toBe(728.08);
+    expect(pos2.spot).toBe(728.08);
+    expect(pos1.asOf).toBe(fridayChainMs);
+    expect(scenarioSpotBasis({ strategy: "put" }, pos1, m1)).toBe("regular close");
+    expect(buildScenario(pos1, {}).valuation.pnl).toBeCloseTo(0, 2);
+    const hedge = scenarioHedgeBudget({ nav: "100m", budgetBps: "50", sleeve: "60m" }, pos1, m1)!;
+    expect(hedge.spot).toBe(728.08);
+    expect(hedge.notional).toBeCloseTo(hedge.contracts * 100 * 728.08, 2);
+    const freshness = scenarioFreshness(m1, false, saturdayNow);
+    expect(freshness.observations?.every((obs) => (obs.updatedAt ?? 0) <= fridayChainMs)).toBe(true);
+  });
+
+  test("VCA records dropped index symbols with reason, names short-history subset symbols, and prints no signed zero", () => {
+    const u = vcaUniverse("custom", "SPY,^VIX", null, []);
+    expect(u.instruments.map((i) => i.symbol)).toEqual(["SPY"]);
+    expect(u.dropped).toHaveLength(1);
+    expect(u.dropped[0]!.symbol).toBe("^VIX");
+    expect(u.dropped[0]!.reason).toContain("index");
+    expect(u.error).toContain("^VIX");
+
+    const row = (symbol: string, full: boolean, samples: number, since: string): RichCheapRow => ({
+      symbol, status: "ready", date: "2026-12-04", method: "trade-close", basis: null, stale: false,
+      spot: 100, iv30: 0.2, iv90: 0.21, iv1y: 0.22, iv1yPercentile: 50, rank: 50, percentile: 50,
+      verdict: "fair", termSlope: -0.01, riskReversal: -0.03, riskReversalPercentile: 40,
+      riskReversalSamples: samples, riskReversalSince: since, riskReversalFullYear: full,
+      skewDate: "2026-12-04", hv: 0.18, hvDate: "2026-12-04", ivHv: 1.11, queuedAt: null, backfilledThrough: null,
+    });
+    expect(screenRiskReversalNote([row("SPY", true, 252, "2025-12-04"), row("IEF", false, 60, "2025-12-16")]))
+      .toBe("25D RR pctl for IEF rests on 60 sessions from 2025-12-16; a year is about 250.");
+    expect(formatPoints(-0.000136)).toBe("0.0");
+    expect(formatPoints(0)).toBe("0.0");
+    expect(formatPoints(-0.015)).toBe("-1.5");
+    expect(formatPoints(0.023)).toBe("+2.3");
   });
 });
