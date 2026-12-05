@@ -20,6 +20,16 @@ test("plugin Cloud requests reject paths that do not stay on the API origin", as
   }
 });
 
+test("Cloud requests reject normalized authority references before calling the transport", async () => {
+  const fetchTransport = jest.fn(async () => Response.json({}));
+  const transport = new CloudApiRequestTransport({ fetchTransport });
+  const { host } = new URL(transport.baseUrl);
+  for (const prefix of ["/\\", "/\t/", "/\n\\", "/\r/", " \t//"]) {
+    await expect(transport.request(`${prefix}${host}/health`)).rejects.toThrow(/Gloom Cloud API path/);
+  }
+  expect(fetchTransport).not.toHaveBeenCalled();
+});
+
 function responseWithBody(body: () => Promise<string>): Response {
   return {
     ok: true,

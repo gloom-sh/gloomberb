@@ -651,7 +651,9 @@ export class CloudApiRequestTransport {
   }
 
   private requestUrl(path: string): string {
-    if (!path.startsWith("/") || path.startsWith("//")) throw new Error("Expected a Gloom Cloud API path starting with one slash.");
+    if (!path.startsWith("/") || /^\/[\t\n\r]*[/\\]/.test(path)) {
+      throw new Error("Expected a Gloom Cloud API path starting with one slash.");
+    }
     const base = new URL(this.baseUrl);
     const url = new URL(path, base);
     if (url.origin !== base.origin) throw new Error("Gloom Cloud requests must stay on the API origin.");

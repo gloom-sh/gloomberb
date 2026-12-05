@@ -315,8 +315,9 @@ async function fetchPin(targetDir: string, pin: PluginPin, quiet: boolean, timeo
 }
 
 /** Leaves HEAD detached at one exact commit, which is the state `update` expects to find. */
-async function checkoutCommit(targetDir: string, commit: string, quiet: boolean, timeoutMs?: number): Promise<void> {
-  await git(["checkout", "--detach", "--force", commit], targetDir, quiet, `Could not check out ${commit.slice(0, 7)}`, timeoutMs);
+async function checkoutCommit(targetDir: string, commit: string, quiet: boolean, options: { force?: boolean; timeoutMs?: number } = {}): Promise<void> {
+  const flag = options.force === false ? "--no-overwrite-ignore" : "--force";
+  await git(["checkout", "--detach", flag, commit], targetDir, quiet, `Could not check out ${commit.slice(0, 7)}`, options.timeoutMs);
 }
 
 
@@ -373,7 +374,7 @@ export async function describeOlderCommit(dir: string, installed: string, candid
 /** Brings `targetDir` to the pinned commit. */
 async function checkoutPin(targetDir: string, pin: PluginPin, quiet: boolean, timeoutMs?: number): Promise<void> {
   if (!pin.ref && !pin.commit) return;
-  await checkoutCommit(targetDir, await fetchPin(targetDir, pin, quiet, timeoutMs), quiet, timeoutMs);
+  await checkoutCommit(targetDir, await fetchPin(targetDir, pin, quiet, timeoutMs), quiet, { timeoutMs });
 }
 
 /** Runs `bun install` in `targetDir` and links the host. */
@@ -701,10 +702,9 @@ export async function readPluginRemoteHeads(names?: readonly string[]): Promise<
 }
 
 /**
- * Whether the checkout has edits to tracked files, which `update` would
- * discard: it checks commits out with --force. Untracked files, such as a
- * lockfile `bun install` wrote, survive a checkout and do not count. When git
- * cannot answer, the checkout counts as changed.
+ * Whether the checkout has edits to tracked files. Untracked files, such as a
+ * lockfile `bun install` wrote, do not count. When git cannot answer, the
+ * checkout counts as changed.
  */
 export async function hasLocalChanges(dir: string): Promise<boolean> {
   const result = await run("git", ["status", "--porcelain", "--untracked-files=no"], dir, { stdout: "pipe", stderr: "pipe" })
@@ -732,9 +732,13 @@ export async function updatePlugin(name: string, options: PluginInstallOptions =
     const listing = (await loadRegistryListings({ reviewed: true })).get(remote);
     pin = listing?.pin ?? undefined;
     if (!pin) fail(`No reviewed commit available for ${remote}.`);
+    if (pinMatches(before, pin.commit)) {
+      if (!quiet) console.log(cliStyles.muted(`${name} is already up to date.`));
+      return { directory: name, path: targetDir, commit: before, plugin: null, before, changed: false };
+    }
     const required = requiredGloomberb(listing?.minGloomberb);
     if (required) fail(`${remote} needs Gloom ${required}, this is ${VERSION}.`, "Update Gloom first.");
-    if (!pinMatches(before, pin.commit) && await hasLocalChanges(targetDir)) {
+    if (await hasLocalChanges(targetDir)) {
       fail(`"${name}" has local changes. Commit or stash them before updating.`);
     }
   }
@@ -745,7 +749,7 @@ export async function updatePlugin(name: string, options: PluginInstallOptions =
       if (!quiet) console.log(cliStyles.muted(`Kept ${name}: ${kept}.`));
       return { ...describe(targetDir, name, null), before, changed: false, kept };
     }
-    await checkoutCommit(targetDir, commit, quiet);
+    await checkoutCommit(targetDir, commit, quiet, { force: !official });
   } else {
     // Not in the registry, so there is nothing reviewed to land on: follow the
     // remote's default branch, whether the checkout is on a branch or detached

@@ -154,6 +154,64 @@ describe("default plugin installs", () => {
     }, 20_000);
   }
 
+  test("the next launch retries a failed restore without reinstalling a settled plugin", async () => {
+    const root = mkdtempSync(join(tmpdir(), "gloom-restore-"));
+    scratch.push(root);
+    const mapOrigin = remote(["1.0.0", "1.1.0"]);
+    const tvOrigin = remote(["2.0.0", "2.1.0"]);
+    const tv = { id: "tv", name: "TV", repo: "gloom-sh/gloom-tv", tier: "official", commit: git(tvOrigin, ["rev-parse", "v1"]) };
+    const map = { ...row, commit: git(mapOrigin, ["rev-parse", "v1"]) };
+    const seededPlugins = EXTRACTED_PLUGINS.map((entry) => entry.id).filter((id) => id !== map.id && id !== tv.id);
+    writeFileSync(join(root, "config.json"), JSON.stringify({ ...createDefaultConfig(root), seededPlugins }));
+    const env = {
+      GLOOMBERB_HOME: root,
+      GIT_CONFIG_COUNT: "2",
+      GIT_CONFIG_KEY_0: `url.file://${mapOrigin}.insteadOf`,
+      GIT_CONFIG_VALUE_0: `https://github.com/${map.repo}.git`,
+      GIT_CONFIG_KEY_1: `url.file://${tvOrigin}.insteadOf`,
+      GIT_CONFIG_VALUE_1: `https://github.com/${tv.repo}.git`,
+    };
+    const launch = (ref: string) => runIsolated(root, `
+      const { restoreExtractedPlugins } = await import(${JSON.stringify(join(import.meta.dir, "../cli/restore-plugins.ts"))});
+      await restoreExtractedPlugins();
+      const { seededPlugins, pluginSeedFailure } = await Bun.file(${JSON.stringify(join(root, "config.json"))}).json();
+      const commits = Object.fromEntries(installer.installedPluginDirectories().map((directory) => [
+        directory, loader.readPluginCommit(loader.getPluginsDir() + "/" + directory),
+      ]));
+      return { seededPlugins, pluginSeedFailure, commits };
+    `, env, { plugins: [tv, { ...map, ref }] });
+
+    expect(await launch("not-published")).toEqual({
+      seededPlugins: [...seededPlugins, tv.id].sort(),
+      pluginSeedFailure: { plugins: [map.id], gitMissing: false },
+      commits: { "gloom-tv": tv.commit },
+    });
+    rmSync(join(root, "plugins", "gloom-tv"), { recursive: true });
+    expect(await launch("v1")).toEqual({
+      seededPlugins: [...seededPlugins, tv.id, map.id].sort(),
+      commits: { "gloom-map": map.commit },
+    });
+  }, 20_000);
+
+  test("conflicting official commits for one repo refuse default installs in either order", async () => {
+    const root = mkdtempSync(join(tmpdir(), "gloom-reviewed-"));
+    scratch.push(root);
+    const origin = remote(["1.0.0", "1.1.0"]);
+    const rows = ["v1", "HEAD"].map((ref) => ({ ...row, ref: undefined, commit: git(origin, ["rev-parse", ref]) }));
+    for (const plugins of [rows, [...rows].reverse()]) {
+      const result = await runIsolated(root, `
+        const installed = await createNodePluginManager("cli").install(${JSON.stringify(repo)}, undefined, { reviewed: true });
+        return { installed, directories: installer.installedPluginDirectories() };
+      `, {
+        GLOOMBERB_HOME: root,
+        GIT_CONFIG_COUNT: "1",
+        GIT_CONFIG_KEY_0: `url.file://${origin}.insteadOf`,
+        GIT_CONFIG_VALUE_0: `https://github.com/${repo}.git`,
+      }, { plugins: [...plugins, plugins[0]] });
+      expect(result).toEqual({ installed: { ok: false, error: `No reviewed commit available for ${repo}.` }, directories: [] });
+    }
+  }, 20_000);
+
   test("onboarding ignores another repo's duplicate id and official updates return to the reviewed commit", async () => {
     const root = mkdtempSync(join(tmpdir(), "gloom-reviewed-"));
     scratch.push(root);
@@ -169,7 +227,11 @@ describe("default plugin installs", () => {
       await manager.remove("gloom-map");
       const unpinned = await installer.installPlugin(${JSON.stringify(repo)}, { quiet: true });
       const updated = await manager.update("gloom-map");
-      return { installed, installedCommit, before: unpinned.commit, updated, after: readPluginCommit(path) };
+      const packageFile = path + "/package.json";
+      await Bun.write(packageFile, "local edit");
+      const current = await manager.update("gloom-map");
+      return { installed, installedCommit, before: unpinned.commit, updated, after: readPluginCommit(path),
+        current, localEdit: await Bun.file(packageFile).text() };
     `, {
       GLOOMBERB_HOME: root,
       GIT_CONFIG_COUNT: "1",
@@ -183,7 +245,49 @@ describe("default plugin installs", () => {
     expect(result).toEqual({
       installed: { ok: true, directory: "gloom-map" }, installedCommit: commit, before: head,
       updated: { ok: true, directory: "gloom-map", changed: true }, after: commit,
+      current: { ok: true, directory: "gloom-map", changed: false }, localEdit: "local edit",
     });
+  }, 20_000);
+
+  test("an official move preserves tracked edits and untracked files that would be overwritten", async () => {
+    const root = mkdtempSync(join(tmpdir(), "gloom-reviewed-"));
+    scratch.push(root);
+    const origin = remote(["1.0.0", "1.1.0"]);
+    const before = git(origin, ["rev-parse", "v1"]);
+    writeFileSync(join(origin, "notes.txt"), "reviewed notes");
+    git(origin, ["add", "notes.txt"]);
+    git(origin, ["commit", "-qm", "Add notes"]);
+    const result = await runIsolated(root, `
+      const manager = createNodePluginManager("cli");
+      const { path } = await installer.installPlugin(${JSON.stringify(repo)}, { quiet: true, pin: { commit: ${JSON.stringify(before)} } });
+      const packageFile = path + "/package.json";
+      const packageOriginal = await Bun.file(packageFile).text();
+      await Bun.write(packageFile, "local edit");
+      const tracked = await manager.update("gloom-map");
+      const localEdit = await Bun.file(packageFile).text();
+      await Bun.write(packageFile, packageOriginal);
+      const notes = path + "/notes.txt";
+      await Bun.write(notes, "local notes");
+      const untracked = await manager.update("gloom-map");
+      const untrackedNotes = await Bun.file(notes).text();
+      await Bun.write(path + "/.git/info/exclude", "notes.txt\\n");
+      const ignored = await manager.update("gloom-map");
+      return { tracked, localEdit, untracked, untrackedNotes, ignored,
+        ignoredNotes: await Bun.file(notes).text(), after: loader.readPluginCommit(path) };
+    `, {
+      GLOOMBERB_HOME: root,
+      GIT_CONFIG_COUNT: "1",
+      GIT_CONFIG_KEY_0: `url.file://${origin}.insteadOf`,
+      GIT_CONFIG_VALUE_0: `https://github.com/${repo}.git`,
+    }, { plugins: [{ ...row, ref: undefined, commit: git(origin, ["rev-parse", "HEAD"]) }] });
+
+    expect(result.tracked).toMatchObject({ ok: false, error: expect.stringContaining("has local changes") });
+    expect(result.localEdit).toBe("local edit");
+    expect(result.untracked).toMatchObject({ ok: false, error: expect.stringContaining("Could not check out") });
+    expect(result.untrackedNotes).toBe("local notes");
+    expect(result.ignored).toMatchObject({ ok: false, error: expect.stringContaining("Could not check out") });
+    expect(result.ignoredNotes).toBe("local notes");
+    expect(result.after).toBe(before);
   }, 20_000);
 });
 

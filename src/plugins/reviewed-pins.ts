@@ -12,10 +12,22 @@ export function isFullPluginCommit(commit: unknown): commit is string {
 
 /** Official rows only, keyed by repository, not by the plugin's self-declared id. */
 export function officialRegistryRows(plugins: readonly RegistryPlugin[]): Map<string, RegistryPlugin> {
-  return new Map(plugins.flatMap((plugin) => (
-    plugin.tier === "official" && typeof plugin.repo === "string" && isOfficialPluginRepo(plugin.repo)
-      ? [[plugin.repo.toLowerCase(), plugin] as const] : []
-  )));
+  const rows = new Map<string, RegistryPlugin>();
+  const ambiguous = new Set<string>();
+  const commitKey = (commit: unknown) => isFullPluginCommit(commit) ? commit.toLowerCase() : commit;
+  for (const plugin of plugins) {
+    if (plugin.tier !== "official" || typeof plugin.repo !== "string" || !isOfficialPluginRepo(plugin.repo)) continue;
+    const repo = plugin.repo.toLowerCase();
+    if (ambiguous.has(repo)) continue;
+    const previous = rows.get(repo);
+    if (previous && commitKey(previous.commit) !== commitKey(plugin.commit)) {
+      rows.delete(repo);
+      ambiguous.add(repo);
+    } else if (!previous) {
+      rows.set(repo, plugin);
+    }
+  }
+  return rows;
 }
 
 export function reviewedPluginPin(listing: Pick<RegistryPlugin, "tier" | "repo" | "ref" | "commit"> | undefined): (PluginPin & { commit: string }) | undefined {
