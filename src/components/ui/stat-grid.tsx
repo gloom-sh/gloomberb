@@ -361,6 +361,16 @@ const WRAPPED_HEAD_STYLE = { ...NATIVE_CLIP_STYLE, flex: "0 1 auto" } as const;
 const DETAIL_STYLE = { ...NATIVE_CLIP_STYLE, flex: "0 1 auto" } as const;
 /** A desktop label column that shrinks, cut behind a `…` (NATIVE_CLIP_STYLE), so the value beside it stays whole. */
 const LABEL_YIELDS_STYLE = { ...NATIVE_CLIP_STYLE, flex: "0 1 auto" } as const;
+/**
+ * A desktop label longer than the grid's label column, cut behind a `…` where the column ends: a text box draws past
+ * its width by default, so the label ran on under the value and the detail beside it.
+ */
+const LABEL_CUT_STYLE = NATIVE_CLIP_STYLE;
+
+/** The desktop's style for a label: none while it fits its column whole. */
+function nativeLabelStyle(line: Pick<StatCellLine, "labelYields" | "labelCut">) {
+  return line.labelYields ? LABEL_YIELDS_STYLE : line.labelCut ? LABEL_CUT_STYLE : undefined;
+}
 const WRAPPED_END_STYLE = { flex: "0 0 auto", whiteSpace: "pre" } as const;
 
 /**
@@ -392,6 +402,17 @@ function labelText(label: string, labelWidth: number): string {
 }
 
 /**
+ * A cell's label as drawn, and whether it is cut for being longer than its column: the terminal's `labelWidth` cells
+ * (one is the gap before the value), the desktop's `labels` characters, where CSS draws the `…`.
+ */
+function cellLabel(label: string, labelWidth: number, labels: number, nativePaneChrome: boolean): Pick<StatCellLine, "label" | "labelCut"> {
+  const cells = displayWidth(label);
+  return nativePaneChrome
+    ? { label, labelCut: cells > labels }
+    : { label: labelText(label, labelWidth), labelCut: cells > labelWidth - 1 };
+}
+
+/**
  * Characters of the desktop's text per cell: its 12px monospace font (0.6em a character) in 8px cells, both scaled
  * by FONT+. A desktop cell's room is counted in characters, or a detail that fits whole is dropped as too long.
  */
@@ -401,10 +422,14 @@ const NATIVE_CELL_CHROME = 4;
 
 /** What a one-line cell shows (statCellLine). */
 export interface StatCellLine {
+  /** The label as drawn: the terminal's cut behind a `…` and padded to its column, the desktop's whole for CSS to cut. */
+  label: string;
   /** The terminal's label column, in cells. */
   labelWidth: number;
   /** The label column gives way to the value: cut behind a `…` (the desktop shrinks it). */
   labelYields: boolean;
+  /** The label is longer than its column and ends in a `…` there, so the value and the detail keep their own room. */
+  labelCut: boolean;
   value: string;
   /** Cells of the split bar after the value; 0 for none. */
   bar: number;
@@ -417,6 +442,7 @@ export interface StatCellLine {
  * column is `labels` and widest value `widestValue`. A figure shows whole or not at all, never cut to a stub
  * (`In CCASS 82.79% 16` for `16.48B sh`): the label column gives way to the value first, and the detail shows in the
  * longest form that fits beside it, else its leading parts or words where they keep at least half of it, else none.
+ * A label longer than its column ends in a `…` there and never runs under the value (a 62-character KPI name did).
  * Worked out in terminal cells; the desktop's room in its own characters, which are narrower than its cells.
  */
 export function statCellLine(
@@ -439,7 +465,7 @@ export function statCellLine(
     ? Math.floor((width + (item.wide ? 0 : CELL_GAP) - NATIVE_CELL_CHROME - (bar ? bar + 1 : 0)) * NATIVE_CHARS_PER_CELL) - labels - displayWidth(value)
     : valueWidth - displayWidth(value) - (bar ? bar + 1 : 0) - 2;
   const shown = fittingStatDetail(item, room);
-  return { labelWidth, labelYields, value, bar, detail: shown ? oneLineDetail(shown, room) : "" };
+  return { ...cellLabel(t(item.label), labelWidth, labels, nativePaneChrome), labelWidth, labelYields, value, bar, detail: shown ? oneLineDetail(shown, room) : "" };
 }
 
 /**
@@ -473,9 +499,9 @@ export function StatGrid({ items, width, columns: columnsProp, maxLines }: StatG
         const wrapped = wrapping[rowIndex];
         if (wrapped) {
           const item = row[0]!;
-          const label = t(item.label);
           const width = item.wide ? innerWidth : cellWidth;
           const labelWidth = cellLabelWidth(width, labels, widestValue);
+          const { label, labelCut } = cellLabel(t(item.label), labelWidth, labels, !!nativePaneChrome);
           const [firstValue, ...moreValue] = wrapped.value;
           return (
             <Box key={rowIndex} height={WRAPPED_CELL_LINES} flexDirection="row" data-gloom-role="stat-grid-row">
@@ -491,8 +517,8 @@ export function StatGrid({ items, width, columns: columnsProp, maxLines }: StatG
                 data-gloom-stat-id={item.id}
                 data-gloom-essential={item.essential === true ? "true" : undefined}
               >
-                <Text fg={colors.textDim} data-gloom-role="stat-grid-label">
-                  {nativePaneChrome ? label : labelText(label, labelWidth)}
+                <Text fg={colors.textDim} data-gloom-role="stat-grid-label" style={nativePaneChrome ? nativeLabelStyle({ labelYields: false, labelCut }) : undefined}>
+                  {label}
                 </Text>
                 <Box flexDirection="column" flexGrow={1} minWidth={0}>
                   {nativePaneChrome ? (
@@ -535,9 +561,8 @@ export function StatGrid({ items, width, columns: columnsProp, maxLines }: StatG
         return (
         <Box key={rowIndex} height={1} flexDirection="row" gap={nativePaneChrome ? 0 : CELL_GAP} data-gloom-role="stat-grid-row">
           {row.map((item, index) => {
-            const label = t(item.label);
             const width = item.wide ? innerWidth : cellWidth;
-            const { labelWidth, labelYields, value, bar: barCells, detail } = statCellLine(item, width, { labels, widestValue, nativePaneChrome: !!nativePaneChrome });
+            const { label, labelYields, labelCut, value, bar: barCells, detail } = statCellLine(item, width, { labels, widestValue, nativePaneChrome: !!nativePaneChrome });
             return (
               <Box
                 key={item.id ?? `${rowIndex}:${index}`}
@@ -555,8 +580,8 @@ export function StatGrid({ items, width, columns: columnsProp, maxLines }: StatG
                   ? { gridColumn: `span ${columns - row.length + 1}` }
                   : undefined}
               >
-                <Text fg={colors.textDim} data-gloom-role="stat-grid-label" style={nativePaneChrome && labelYields ? LABEL_YIELDS_STYLE : undefined}>
-                  {nativePaneChrome ? label : labelText(label, labelWidth)}
+                <Text fg={colors.textDim} data-gloom-role="stat-grid-label" style={nativePaneChrome ? nativeLabelStyle({ labelYields, labelCut }) : undefined}>
+                  {label}
                 </Text>
                 <Text fg={toneColor(item)} attributes={TextAttributes.BOLD} data-gloom-role="stat-grid-value">{value}</Text>
                 {item.split && barCells ? (
