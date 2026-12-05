@@ -598,27 +598,35 @@ export function econCalendarDay(value: string, now = new Date(), option = ""): s
  */
 export function parseEcoArgument(text: string, now = new Date()): { country: CountryFilter | null; from: string } | { error: string } {
   const words = text.trim().split(/\s+/).filter(Boolean);
+  // Words that name countries or regions (`G7`, `US,G7`) are read as them first, so a region with a digit in
+  // its name is never taken for a date; the words left are the day.
+  const isCountryWord = (word: string) => !("error" in parseCountryFilter(word));
+  const named = words.filter(isCountryWord);
+  const dayWords = words.filter((word) => !isCountryWord(word));
+  const countries = named.length > 0 ? parseCountryFilter(named.join(" ")) : null;
+  const country = countries && "filter" in countries ? countries.filter : null;
+  if (dayWords.length === 0) return { country, from: "" };
+  const day = readCalendarDate(dayWords.join(" "));
+  if (day) return { country, from: day };
   // The longest run of words that is a date (`Nov 10 2026` is three); the words left are the countries.
-  for (let length = Math.min(3, words.length); length > 0; length -= 1) {
-    for (let start = 0; start + length <= words.length; start += 1) {
-      const from = readCalendarDate(words.slice(start, start + length).join(" "));
+  for (let length = Math.min(3, dayWords.length); length > 0; length -= 1) {
+    for (let start = 0; start + length <= dayWords.length; start += 1) {
+      const from = readCalendarDate(dayWords.slice(start, start + length).join(" "));
       if (!from) continue;
-      const rest = [...words.slice(0, start), ...words.slice(start + length)].join(" ");
-      if (!rest) return { country: null, from };
+      const rest = [...named, ...dayWords.slice(0, start), ...dayWords.slice(start + length)].join(" ");
       const parsed = parseCountryFilter(rest);
       return "error" in parsed ? { error: `${parsed.error} ${COUNTRY_FILTER_HINT}` } : { country: parsed.filter, from };
     }
   }
   // A word with a digit or a month's name was meant as a date: its error is the date's, not an unknown country's.
-  const dateWords = words.filter((word) => /\d/.test(word) || isMonthName(word));
-  if (dateWords.length > 0 && (dateWords.length === words.length || dateOptionHint(dateWords.join(" "), ""))) {
+  const dateWords = dayWords.filter((word) => /\d/.test(word) || isMonthName(word));
+  if (dateWords.length > 0 && (dateWords.length === dayWords.length || dateOptionHint(dateWords.join(" "), ""))) {
     try {
       econCalendarDay(dateWords.join(" "), now);
     } catch (error) {
       return { error: (error as Error).message };
     }
   }
-  if (words.length === 0) return { country: null, from: "" };
   const parsed = parseCountryFilter(words.join(" "));
   return "error" in parsed ? { error: `${parsed.error} ${COUNTRY_FILTER_HINT}` } : { country: parsed.filter, from: "" };
 }

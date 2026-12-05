@@ -174,6 +174,13 @@ describe("date options", () => {
     expect(parseEcoArgument("uk")).toEqual({ country: "GB", from: "" });
     expect(parseEcoArgument("2026-11-31")).toMatchObject({ error: expect.stringContaining("a day to list from") });
     expect(parseEcoArgument("XX 2026-11-10")).toMatchObject({ error: expect.stringContaining('Unknown country "XX"') });
+    // A region with a digit in its name is the region, not a date written wrong (`ECO G7` was refused).
+    expect(parseEcoArgument("G7")).toEqual({ country: "G7", from: "" });
+    expect(parseEcoArgument("US,G7")).toEqual({ country: "US,G7", from: "" });
+    expect(parseEcoArgument("g7 2026-11-10")).toEqual({ country: "G7", from: "2026-11-10" });
+    expect(parseEcoArgument("2026-11-10 US,G7")).toEqual({ country: "US,G7", from: "2026-11-10" });
+    expect(parseEcoArgument("Nov 10 2026 G7")).toEqual({ country: "G7", from: "2026-11-10" });
+    expect(parseEcoArgument("G7 2026-11-31")).toMatchObject({ error: expect.stringContaining("a day to list from") });
   });
 });
 
