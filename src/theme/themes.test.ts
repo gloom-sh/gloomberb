@@ -37,6 +37,7 @@ import { buttonPalette } from "../renderers/dom/desktop/control-styles";
 import { WebBox } from "../renderers/dom/host/box";
 import { WebImageSurface } from "../renderers/dom/host/image-surface";
 import { WebText } from "../renderers/dom/host/text";
+import { createOpenTuiTestHarness } from "../renderers/opentui/test-utils";
 import { UiHostProvider, type RendererHost, type UiHost } from "../ui/host";
 import { getTickerBadgeText, tickerBadgeColors } from "../components/ticker/badge/format";
 import { HeatTreemapSurface } from "../components/metric-treemap/heat-surface";
@@ -301,8 +302,15 @@ describe("theme accessibility contrast across all derived surfaces", () => {
     }
   });
 
-  test("grouped heat tiles keep direction across DOM and terminal renderers in order: full+move, short+move, short+arrow, arrow alone", () => {
+  const tui = createOpenTuiTestHarness({ width: 62, height: 4 });
+
+  test("grouped heat tiles keep direction in DOM order (including rotated full move on tall 28x55 px tile)", () => {
     const previousTheme = getCurrentThemeId();
+    const tallRotated = domHeatTileLayout(28, 55, "Tech", "+2.4%", 2.4);
+    expect(tallRotated.tier).toBe("full");
+    expect(tallRotated.vertical).toBe(true);
+    expect(tallRotated.ticker).toBe("Tech");
+
     const member: MetricTreemapItem<string> = {
       id: "nvda",
       label: "NVDA",
@@ -345,36 +353,12 @@ describe("theme accessibility contrast across all derived surfaces", () => {
         makeGroupTile("group:tech-full", 0, 0, 110, 42),
         // 50x42 px (inner 49x41): short label + move -> Tech / +2.4%.
         makeGroupTile("group:tech-short-move", 110, 0, 50, 42),
+        // 29x56 px (inner 28x55): tall tile rotates to fit full numeric move -> Tech / +2.4% (not Tech▲).
+        makeGroupTile("group:tech-tall-rotated", 160, 0, 29, 56),
         // 59x17 px (inner 58x16): short label + arrow -> Tech▲ (never collapses to bare ▲).
-        makeGroupTile("group:tech-short-arrow", 160, 0, 59, 17),
+        makeGroupTile("group:tech-short-arrow", 189, 0, 59, 17),
         // 22x17 px (inner 21x16): arrow alone -> ▲.
-        makeGroupTile("group:tech-arrow", 219, 0, 22, 17),
-      ],
-    };
-    const terminalUi = {
-      kind: "terminal",
-      capabilities: { nativePaneChrome: false },
-      Box: WebBox,
-      Text: WebText,
-      ImageSurface: WebImageSurface,
-    } as unknown as UiHost;
-    // TerminalHeatTile subtracts a 1-cell right gutter when width >= 3 (so outer width = inner width + 1).
-    const terminalScene: MetricTreemapScene<string> = {
-      width: 60,
-      height: 4,
-      headers: [],
-      other: null,
-      tiles: [
-        // 17x1 outer (16x1 inner): full label + move -> Technology +2.4%.
-        makeGroupTile("group:term-full-move", 0, 0, 17, 1),
-        // 11x1 outer (10x1 inner): short label + move -> Tech +2.4% (never bare Technology).
-        makeGroupTile("group:term-short-move", 17, 0, 11, 1),
-        // 7x1 outer (6x1 inner): short label + arrow -> Tech ▲.
-        makeGroupTile("group:term-short-arrow-spaced", 28, 0, 7, 1),
-        // 6x1 outer (5x1 inner): short label + arrow -> Tech▲.
-        makeGroupTile("group:term-short-arrow-tight", 35, 0, 6, 1),
-        // 5x1 outer (4x1 inner): arrow alone -> ▲ (never bare Tech without direction).
-        makeGroupTile("group:term-arrow", 41, 0, 5, 1),
+        makeGroupTile("group:tech-arrow", 248, 0, 22, 17),
       ],
     };
     try {
@@ -399,45 +383,92 @@ describe("theme accessibility contrast across all derived surfaces", () => {
       );
       const domDoc = new Window().document;
       domDoc.body.innerHTML = domHtml;
-      const domTileTexts = Array.from(domDoc.querySelectorAll('[data-gloom-role="heat-tile"]')).map((tile) =>
-        Array.from(tile.querySelectorAll(":scope > span, :scope > div > span"), (span) => span.textContent?.trim() ?? "").filter(Boolean),
-      );
-      expect(domTileTexts).toEqual([
-        ["Technology", "+2.4%"],
-        ["Tech", "+2.4%"],
-        ["Tech\u25b2"],
-        ["\u25b2"],
+      const domTiles = Array.from(domDoc.querySelectorAll('[data-gloom-role="heat-tile"]')).map((tile) => ({
+        texts: Array.from(tile.querySelectorAll(":scope > span, :scope > div > span"), (span) => span.textContent?.trim() ?? "").filter(Boolean),
+        vertical: (tile.querySelector(":scope > div")?.getAttribute("style") ?? "").includes("vertical-rl"),
+      }));
+      expect(domTiles).toEqual([
+        { texts: ["Technology", "+2.4%"], vertical: false },
+        { texts: ["Tech", "+2.4%"], vertical: false },
+        { texts: ["Tech", "+2.4%"], vertical: true },
+        { texts: ["Tech\u25b2"], vertical: false },
+        { texts: ["\u25b2"], vertical: false },
       ]);
+    } finally {
+      syncTheme(previousTheme);
+    }
+  });
 
-      const termHtml = renderToStaticMarkup(
+  test("grouped heat tiles render through OpenTUI with direction in order: full+move, short+move, short+arrow, arrow alone", async () => {
+    const previousTheme = getCurrentThemeId();
+    const member: MetricTreemapItem<string> = {
+      id: "nvda",
+      label: "NVDA",
+      weight: 100,
+      colorValue: 2.4,
+      primaryText: "+2.4%",
+      group: "Technology",
+      data: "NVDA",
+    };
+    const makeGroupTile = (id: string, x: number, y: number, width: number, height: number) => ({
+      item: {
+        id,
+        label: "Technology",
+        shortLabel: "Tech",
+        weight: 100,
+        group: "Technology",
+        data: "Technology",
+      },
+      members: [member],
+      x,
+      y,
+      width,
+      height,
+    });
+    // TerminalHeatTile subtracts a 1-cell right gutter when width >= 3 (so outer width = inner width + 1).
+    const terminalScene: MetricTreemapScene<string> = {
+      width: 60,
+      height: 4,
+      headers: [],
+      other: null,
+      tiles: [
+        // 17x1 outer (16x1 inner): full label + move -> Technology +2.4%.
+        makeGroupTile("group:term-full-move", 0, 0, 17, 1),
+        // 11x1 outer (10x1 inner): short label + move -> Tech +2.4% (never bare Technology).
+        makeGroupTile("group:term-short-move", 17, 0, 11, 1),
+        // 7x1 outer (6x1 inner): short label + arrow -> Tech ▲.
+        makeGroupTile("group:term-short-arrow-spaced", 28, 0, 7, 1),
+        // 6x1 outer (5x1 inner): short label + arrow -> Tech▲.
+        makeGroupTile("group:term-short-arrow-tight", 35, 0, 6, 1),
+        // 5x1 outer (4x1 inner): arrow alone -> ▲ (never bare Tech without direction).
+        makeGroupTile("group:term-arrow", 41, 0, 5, 1),
+      ],
+    };
+    try {
+      await tui.render(
         createElement(
-          UiHostProvider,
-          { ui: terminalUi, renderer: {} as RendererHost },
-          createElement(
-            ThemeProvider,
-            { themeId: "colorblind-light" },
-            createElement(HeatTreemapSurface<string>, {
-              scene: terminalScene,
-              resizing: false,
-              items: [member],
-              width: 62,
-              height: 4,
-              selectedId: null,
-              onSelect: () => {},
-            }),
-          ),
+          ThemeProvider,
+          { themeId: "colorblind-light" },
+          createElement(HeatTreemapSurface<string>, {
+            scene: terminalScene,
+            resizing: false,
+            items: [member],
+            width: 62,
+            height: 4,
+            selectedId: null,
+            onSelect: () => {},
+          }),
         ),
+        { width: 62, height: 4 },
       );
-      const termDoc = new Window().document;
-      termDoc.body.innerHTML = termHtml;
-      const termTexts = Array.from(termDoc.querySelectorAll("span"), (span) => span.textContent?.trim() ?? "").filter(Boolean);
-      expect(termTexts).toEqual([
-        "Technology +2.4%",
-        "Tech +2.4%",
-        "Tech \u25b2",
-        "Tech\u25b2",
-        "\u25b2",
-      ]);
+      const frame = await tui.waitForFrameToContain("Tech +2.4%");
+      // TerminalHeatTreemap adds paddingX={1}, so tile x=0 starts at column 1.
+      const row0 = frame.split("\n")[0] ?? "";
+      expect(row0.slice(1, 17)).toBe("Technology +2.4%");
+      expect(row0.slice(18, 28)).toBe("Tech +2.4%");
+      expect(row0.slice(29, 35)).toBe("Tech \u25b2");
+      expect(row0.slice(36, 41)).toBe("Tech\u25b2");
+      expect(row0.slice(42, 46).trim()).toBe("\u25b2");
     } finally {
       syncTheme(previousTheme);
     }

@@ -73,12 +73,15 @@ function fitLabel(width: number, height: number, ticker: string, value: string |
 
 /**
  * The label is laid across the tile where it fits that way, and otherwise up a tall tile, so a tile
- * the layout stood on end is labelled as it would be lying down: a tall tile narrower than its ticker still carries it.
+ * the layout stood on end is labelled as it would be lying down: a tall tile narrower than its ticker
+ * still carries it, and a tall tile that can fit the full numeric move rotated never drops to an arrow.
  */
 function heatTileLabelPx(width: number, height: number, ticker: string, value: string | null): HeatTileLabel {
   const across = fitLabel(width, height, ticker, value);
-  if (across.tier !== "none" || height <= width) return across;
+  if (across.tier === "full" || height <= width) return across;
   const along = fitLabel(height, width, ticker, value);
+  if (along.tier === "full") return { ...along, vertical: true };
+  if (across.tier !== "none") return across;
   return along.tier === "none" ? NO_LABEL : { ...along, vertical: true };
 }
 
