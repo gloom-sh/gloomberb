@@ -91,7 +91,7 @@ import { useOptionsSessionOpen, useThrottledValue } from "../../shared/volatilit
 import { useRemoteUiNode } from "../../../../remote/semantic-tree";
 import { optionCarry, optionCostOfSpot } from "./carry";
 import {
-  formatModelSpotPrice, formatSpotTime, isVixOptionUnderlying, modelSpotExtendedPrint, modelSpotLabel, modelSpotStamp, modelSpotStampVariants, optionModelSpot,
+  formatModelSpotPrice, formatSpotTime, isVixOptionUnderlying, modelSpotExtendedPrint, modelSpotLabel, modelSpotStamp, modelSpotStampVariants, optionChainValuationTime, optionModelSpot,
   vixOptionModelSpot, type OptionModelSpot,
 } from "./model-spot";
 import { chainOpenInterestAsOf, loadListedOpenInterest, openInterestAsOfLabel, readListedOpenInterest, statedOpenInterestAsOf, volumeSessionLabel } from "./open-interest-as-of";
@@ -501,8 +501,14 @@ export function OptionsView({ width, height, focused, nestedInTabs = false, ivRa
   // The band reads deltas at the spot and instant the chain's Greeks are valued at, so a strike in it prints a delta in it.
   const rawWindowSpot = useMemo(() => optionModelSpot(underlyingStale ? null : underlying?.quote, strikeChain, Date.now(), effectiveExchange, sessionInstrument),
     [strikeChain, spot == null, sessionInstrument]);
-  const windowSpot = useMemo(() => isVixOptions ? vixOptionModelSpot(rawWindowSpot, selectedExpiration ?? null, vxCurve.data) : rawWindowSpot,
-    [isVixOptions, rawWindowSpot, selectedExpiration, vxCurve.data]);
+  const windowChainValuationTime = useMemo(
+    () => optionChainValuationTime(strikeChain, Date.now(), effectiveExchange, sessionInstrument),
+    [strikeChain, effectiveExchange, sessionInstrument],
+  );
+  const windowSpot = useMemo(
+    () => isVixOptions ? vixOptionModelSpot(rawWindowSpot, selectedExpiration ?? null, vxCurve.data, windowChainValuationTime) : rawWindowSpot,
+    [isVixOptions, rawWindowSpot, selectedExpiration, vxCurve.data, windowChainValuationTime],
+  );
   const windowUseSpotAsForward = windowSpot?.basis === "future";
   const windowDividendYield = windowUseSpotAsForward && strikeChain ? optionChainRate(strikeChain) : dividendYield;
   const windowDeltas = useMemo(
@@ -662,8 +668,14 @@ export function OptionsView({ width, height, focused, nestedInTabs = false, ivRa
   const underlyingQuote = underlyingStale ? null : underlying?.quote;
   const rawModelSpot = useMemo(() => liveChain ? optionModelSpot(underlyingQuote, liveChain, Date.now(), effectiveExchange, sessionInstrument) : null,
     [liveChain, underlyingQuote, effectiveExchange, sessionInstrument]);
-  const modelSpot = useMemo(() => isVixOptions ? vixOptionModelSpot(rawModelSpot, selectedExpiration ?? null, vxCurve.data) : rawModelSpot,
-    [isVixOptions, rawModelSpot, selectedExpiration, vxCurve.data]);
+  const chainValuationTime = useMemo(
+    () => optionChainValuationTime(liveChain, Date.now(), effectiveExchange, sessionInstrument),
+    [liveChain, effectiveExchange, sessionInstrument],
+  );
+  const modelSpot = useMemo(
+    () => isVixOptions ? vixOptionModelSpot(rawModelSpot, selectedExpiration ?? null, vxCurve.data, chainValuationTime) : rawModelSpot,
+    [isVixOptions, rawModelSpot, selectedExpiration, vxCurve.data, chainValuationTime],
+  );
   const greeksSpot = modelSpot?.price;
   const useSpotAsForward = modelSpot?.basis === "future";
   // Futures-referenced options (^VIX priced off the matched VX future) use q = r (Black-76) at the chain's own discount rate.

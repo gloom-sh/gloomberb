@@ -5,7 +5,7 @@ import { getExtendedSessionDisplay } from "../../../../market-data/market/status
 import { createTestQuote } from "../../../../test-support/data-provider";
 import { draftFromParams } from "../options-calculator/model";
 import { buildChainCalcParams } from "./calc-seed";
-import { latestOptionSpot, modelSpotStamp, vixOptionModelSpot } from "./model-spot";
+import { latestOptionSpot, modelSpotStamp, optionChainValuationTime, optionModelSpot, vixOptionModelSpot } from "./model-spot";
 import { isStaleOptionLast } from "./market-reference";
 import {
   calculateOptionGreeks,
@@ -422,6 +422,40 @@ test("OMON ^VIX values off expiry-matched VX future only with verified expiry an
     },
   );
   expect(dstMatched?.observedAt).toBe(Date.parse("2026-07-15T20:00:00Z"));
+
+  // Null/stale cash VIX quote with a valid Friday close chain: pass the chain valuation time
+  // independently so a later overnight VX trade is rejected, an earlier VX settle is used,
+  // and missing chain valuation time rejects all VX candidates.
+  const saturdayNow = Date.parse("2026-12-05T16:00:00Z");
+  const fridayVixChain = { underlyingSymbol: "^VIX", asOf: "2026-12-04T21:14:58.000Z" };
+  const vixInstrument = { symbol: "^VIX", exchange: "CBOE", instrumentType: "INDEX" };
+  const nullCashBase = optionModelSpot(null, fridayVixChain, saturdayNow, "CBOE", vixInstrument);
+  expect(nullCashBase).toBeNull();
+  const independentChainTime = optionChainValuationTime(fridayVixChain, saturdayNow, "CBOE", vixInstrument);
+  expect(independentChainTime).toBe(Date.parse("2026-12-04T21:14:58.000Z"));
+
+  // Later VX trade only (no valid earlier settle) with null cash quote must be rejected.
+  expect(vixOptionModelSpot(nullCashBase, dec16, {
+    asOf: "2026-12-05T02:10:00Z",
+    settlementDate: null,
+    contracts: [{ symbol: "VX/Z6", expiration: "2026-12-16", lastTrade: "2026-12-15", price: 21.80, settlement: null, asOf: "2026-12-05T02:10:00Z" } as never],
+  }, independentChainTime)).toBeNull();
+
+  // Later VX trade alongside an earlier Friday VX settle with null cash quote: rejects the
+  // later trade and uses the preceding settle, preserving the chain's valuationTime.
+  expect(vixOptionModelSpot(nullCashBase, dec16, vxCurve, independentChainTime)).toMatchObject({
+    price: 21.21,
+    basis: "future",
+    futureSymbol: "VX/Z6",
+    futureExpiry: "2026-12-16",
+    observedAt: Date.parse("2026-12-04T21:00:00Z"),
+    valuationTime: Date.parse("2026-12-04T21:14:58.000Z"),
+  });
+
+  // Without any chain valuation timestamp (null base + missing chain asOf), reject VX candidates.
+  expect(optionChainValuationTime({ underlyingSymbol: "^VIX" }, saturdayNow, "CBOE", vixInstrument)).toBeNull();
+  expect(vixOptionModelSpot(null, dec16, vxCurve, null)).toBeNull();
+  expect(vixOptionModelSpot(null, dec16, vxCurve)).toBeNull();
 });
 
 test("OMON ^VIX forward-mode IV, Greeks, and calculator handoff carry the matched VX forward and non-default chain rate consistently (q = r)", () => {

@@ -59,16 +59,50 @@ function parseTradeTimestamp(value: string | null | undefined): number {
 }
 
 /**
+ * The chain's own valuation instant, computed independently of whether a cash
+ * underlying quote is present or fresh. Returns null when no chain or usable
+ * chain timestamp is available.
+ */
+export function optionChainValuationTime(
+  chain: (Pick<OptionsChain, "asOf" | "venue"> & { underlyingSymbol?: string }) | null | undefined,
+  now: number,
+  exchange?: string,
+  instrument?: OptionsSessionInstrument | null,
+): number | null {
+  if (!chain) return null;
+  const chainTime = chain.asOf ? Date.parse(chain.asOf) : Number.NaN;
+  if (!Number.isFinite(chainTime)) return null;
+  const alwaysOpen = Boolean(chain.venue) || (Boolean(exchange) && isAlwaysOpenExchange(exchange!));
+  const sessionInstrument: OptionsSessionInstrument = {
+    symbol: instrument?.symbol ?? chain.underlyingSymbol,
+    exchange: instrument?.exchange ?? exchange,
+    instrumentType: instrument?.instrumentType,
+  };
+  if (!alwaysOpen && !isUsOptionsSessionOpen(now, sessionInstrument)) {
+    const closedSession = latestClosedUsOptionsSession(now, sessionInstrument);
+    if (closedSession) {
+      const chainDate = newYorkDate.format(chainTime);
+      if (chainDate === closedSession.date && chainTime <= closedSession.close) return chainTime;
+      if (chainTime < closedSession.open) return chainTime;
+      return regularCloseTime(exchange, closedSession.date);
+    }
+  }
+  return Math.min(chainTime, now);
+}
+
+/**
  * Resolves the valuation reference for ^VIX options: uses the expiry-matched Cboe VX future
- * only when its verified explicit expiration matches the option expiry and the selected price
- * carries its own timestamp at or before the chain's valuation time. Otherwise falls back to
- * cash spot ^VIX with `vixSpotFallback: true` so the pane and report explicitly state that
- * spot is used in place of the pricing-reference VX future.
+ * only when its verified explicit expiration matches the option expiry, a finite chain
+ * valuation timestamp is known (from `chainValuationTime` or `base.valuationTime`), and the
+ * selected price carries its own timestamp at or before that valuation instant. Otherwise
+ * falls back to cash spot ^VIX with `vixSpotFallback: true` (or null when no cash quote is
+ * available) so a later VX print can never price an earlier chain.
  */
 export function vixOptionModelSpot(
   base: OptionModelSpot | null,
   selectedExpiration: number | null,
   vxCurve: Pick<FuturesCurvePayload, "contracts" | "asOf" | "settlementDate"> | null | undefined,
+  chainValuationTime?: number | null,
 ): OptionModelSpot | null {
   const targetExpiry = selectedExpiration != null ? expiryIsoDate(selectedExpiration) : undefined;
   if (targetExpiry && vxCurve?.contracts?.length) {
@@ -77,16 +111,20 @@ export function vixOptionModelSpot(
       const explicitExpiry = contract.expiration?.trim();
       return Boolean(explicitExpiry && ISO_DATE.test(explicitExpiry) && explicitExpiry === targetExpiry);
     });
-    if (matched) {
-      const chainValuationTime = base && Number.isFinite(base.valuationTime) ? base.valuationTime : null;
+    const baseTime = base && Number.isFinite(base.valuationTime) ? base.valuationTime : null;
+    const independentTime = chainValuationTime != null && Number.isFinite(chainValuationTime) ? chainValuationTime : null;
+    const valuationTime = baseTime != null && independentTime != null
+      ? Math.min(baseTime, independentTime)
+      : (independentTime ?? baseTime);
+    if (matched && valuationTime != null) {
       const settlementAt = parseSettlementDate(vxCurve.settlementDate);
       const settlementCandidate = positive(matched.settlement) && Number.isFinite(settlementAt)
-        && (chainValuationTime == null || settlementAt <= chainValuationTime)
+        && settlementAt <= valuationTime
         ? { price: matched.settlement, observedAt: settlementAt }
         : null;
       const tradeAt = parseTradeTimestamp(matched.asOf);
       const tradeCandidate = positive(matched.price) && Number.isFinite(tradeAt)
-        && (chainValuationTime == null || tradeAt <= chainValuationTime)
+        && tradeAt <= valuationTime
         ? { price: matched.price, observedAt: tradeAt }
         : null;
       const preferSettlement = base?.basis === "close";
@@ -97,7 +135,7 @@ export function vixOptionModelSpot(
         return {
           price: chosen.price,
           observedAt: chosen.observedAt,
-          valuationTime: chainValuationTime ?? chosen.observedAt,
+          valuationTime,
           basis: "future",
           session: null,
           futureSymbol: matched.symbol,
