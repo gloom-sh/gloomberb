@@ -8,6 +8,8 @@ import {
   parseSubmissionArchiveNames,
   parseTickerLookup,
 } from "./sec-edgar";
+import { secFourthQuarters } from "./sec-edgar/fourth-quarter";
+import { form4TradeText } from "../utils/sec-filings";
 
 const originalFetch = globalThis.fetch;
 
@@ -914,4 +916,69 @@ test("ownership XML support preserves PDF fallback and readable HTML filing cont
   expect(requests).toEqual([]);
   const html = "https://www.sec.gov/Archives/edgar/data/999/ownership.html";
   expect(await client.getFilingContent({ form: "4/A", filingUrl: html, primaryDocumentUrl: html })).toBe("Ownership filing disclosure.");
+});
+
+test("secFourthQuarters guards restated years without matching 9M and derives Q4 from restated 9M comparatives", () => {
+  const checks = secFourthQuarters(["totalRevenue"], [
+    { concept: "Revenues", start: "2024-01-01", end: "2024-09-30", val: 19_968e6, form: "10-Q", filed: "2024-11-12" },
+    { concept: "Revenues", start: "2024-01-01", end: "2024-12-31", val: 26_728e6, form: "10-K", filed: "2025-02-18" },
+    { concept: "Revenues", start: "2025-01-01", end: "2025-09-30", val: 19_841e6, form: "10-Q", filed: "2025-11-10" },
+    // Restating 10-K revises FY2024 and reports FY2025 ex-discontinued ops.
+    { concept: "Revenues", start: "2024-01-01", end: "2024-12-31", val: 21_700e6, form: "10-K", filed: "2026-02-19" },
+    { concept: "Revenues", start: "2025-01-01", end: "2025-12-31", val: 21_593e6, form: "10-K", filed: "2026-02-19" },
+    // Q3 2026 10-Q provides the restated 9M 2025 comparative matching the FY2025 10-K.
+    { concept: "Revenues", start: "2025-01-01", end: "2025-09-30", val: 16_481e6, form: "10-Q", filed: "2026-11-09" },
+  ]);
+  // FY2024 has no restated 9M comparative: guarded (undefined), never restated FY - unrestated 9M ($1.732B).
+  expect(checks.find((entry) => entry.date === "2024-12-31")?.fourthQuarter).toBeUndefined();
+  // FY2025 uses restated FY - restated 9M ($21.593B - $16.481B = $5.112B).
+  expect(checks.find((entry) => entry.date === "2025-12-31")?.fourthQuarter).toBe(5_112e6);
+});
+
+test("form4TradeText uses securityTitle for derivative-table share classes and formats prices with commas", () => {
+  expect(form4TradeText({
+    cik: "0001067983",
+    form4: {
+      ownerName: "ABEL GREGORY E",
+      issuerName: "BERKSHIRE HATHAWAY INC",
+      issuerTicker: "BRK.A",
+      issuerCik: "0001067983",
+      code: "P",
+      side: "buy",
+      shares: 2,
+      price: 888869.52,
+      derivative: true,
+      securityTitle: "Class A Common Stock",
+    },
+  })).toBe("ABEL GREGORY E: Bought 2 Class A shares at $888,869.52");
+  expect(form4TradeText({
+    cik: "0000320193",
+    form4: {
+      ownerName: "COOK TIMOTHY D",
+      issuerName: "Apple Inc.",
+      issuerTicker: "AAPL",
+      issuerCik: "0000320193",
+      code: "M",
+      side: "acquired",
+      shares: 5000,
+      price: 1200.5,
+      derivative: true,
+      securityTitle: "Employee Stock Option (Right to Buy)",
+    },
+  })).toBe("COOK TIMOTHY D: Exercised 5k options at $1,200.50");
+  expect(form4TradeText({
+    cik: "0000320193",
+    form4: {
+      ownerName: "COOK TIMOTHY D",
+      issuerName: "Apple Inc.",
+      issuerTicker: "AAPL",
+      issuerCik: "0000320193",
+      code: "S",
+      side: "sell",
+      shares: 120000,
+      price: 231.5,
+      derivative: false,
+      securityTitle: "Common Stock",
+    },
+  })).toBe("COOK TIMOTHY D: Sold 120k shares at $231.50");
 });

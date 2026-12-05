@@ -1,5 +1,6 @@
 import type { ButtonProps } from "../../../components/ui/button";
 import { blendHex, colors, type ThemeColors } from "../../../theme/colors";
+import { filledButtonForeground } from "../../../theme/tone-contrast";
 import { RADIUS, controlBorderColour } from "../../../theme/ui-tokens";
 
 /** Buttons, fields, selects and list cards (docs/pane-conventions.md, "Tokens"). */
@@ -52,7 +53,7 @@ export function buttonPalette(
       border: controlBorderColour(palette),
     };
   }
-  if (props.tone && props.variant === "primary") return { fg: palette.bg, bg: palette[props.tone], border: props.active ? palette.textBright : palette[props.tone] };
+  if (props.tone && props.variant === "primary") return { fg: filledButtonForeground(palette[props.tone], palette), bg: palette[props.tone], border: props.active ? palette.textBright : palette[props.tone] };
   if (props.active) {
     return {
       fg: palette.selectedText,
@@ -64,13 +65,13 @@ export function buttonPalette(
   switch (props.variant) {
     case "primary":
       return {
-        fg: palette.bg,
+        fg: filledButtonForeground(palette.borderFocused, palette),
         bg: palette.borderFocused,
         border: palette.borderFocused,
       };
     case "danger":
       return {
-        fg: palette.bg,
+        fg: filledButtonForeground(palette.negative, palette),
         bg: palette.negative,
         border: palette.negative,
       };

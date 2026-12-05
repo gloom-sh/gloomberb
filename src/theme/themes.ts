@@ -1,10 +1,8 @@
 import { editDistance } from "../utils/typo-distance";
 import {
-  blendForContrast,
   blendForContrastOnSurfaces,
   blendHex,
   contrastRatio,
-  higherContrast,
   relativeLuminance,
 } from "./color-utils";
 
@@ -53,12 +51,12 @@ export interface Theme {
 
 const BODY_TEXT_MIN = 4.5;
 /**
- * What the up, down, warning and neutral colours keep in a light or colour-blind theme, on the page
- * and in a selected row: body contrast, because a loss, a delay or a warning is read, not just seen.
+ * Minimum WCAG AA contrast ratio kept by every text role, tone, muted hint,
+ * accent text, and selected-row tone across every theme and derived surface.
  */
 export const TONE_TEXT_MIN = 4.5;
-/** What muted text and the up, down and warning colours keep against the page. */
-export const SUBTLE_TEXT_MIN = 3.6;
+/** Minimum contrast ratio for muted text and placeholders across every theme. */
+export const SUBTLE_TEXT_MIN = 4.5;
 const SELECTED_SURFACE_MIN = 1.75;
 
 function highestMinimumContrast(surfaces: readonly string[], candidates: readonly string[]): string {
@@ -70,101 +68,91 @@ function highestMinimumContrast(surfaces: readonly string[], candidates: readonl
 }
 
 /**
- * `base` walked toward `toward` in small steps until it reads at `min` on every surface: the least
- * change that does, so a tone keeps its hue.
+ * `base` walked toward `toward` in fine steps until it reads at `min` on every surface: the least
+ * change that does, so a tone keeps its hue and already-passing colours remain untouched.
  */
 function tintForContrast(base: string, surfaces: readonly string[], toward: string, min: number): string {
-  for (let step = 0; step <= 50; step += 1) {
-    const candidate = step === 0 ? base : blendHex(base, toward, step / 50);
+  for (let step = 0; step <= 100; step += 1) {
+    const candidate = step === 0 ? base : blendHex(base, toward, step / 100);
     if (surfaces.every((surface) => contrastRatio(candidate, surface) >= min)) return candidate;
   }
   return toward;
 }
 
 interface ThemeNorms {
-  /** Light and colour-blind themes: tones at TONE_TEXT_MIN on the page and in a selected row. */
+  /** Light and colour-blind themes: marks themes whose tones follow readable-tones convention. */
   readableTones: boolean;
 }
 
 function normalizeTheme(theme: Theme, { readableTones }: ThemeNorms): Theme {
-  const bodySurfaces = [theme.bg, theme.panel] as const;
-  const bodyContrastExtreme = highestMinimumContrast(bodySurfaces, ["#ffffff", "#000000"]);
-  const text = blendForContrastOnSurfaces(
-    theme.text,
-    bodySurfaces,
-    highestMinimumContrast(bodySurfaces, [theme.textBright, theme.headerText, "#f2f2f2"]),
-    BODY_TEXT_MIN,
-  );
-  const textDim = blendForContrastOnSurfaces(
-    theme.textDim,
-    bodySurfaces,
-    highestMinimumContrast(bodySurfaces, [text, theme.textBright, "#d0d7de"]),
-    BODY_TEXT_MIN,
-  );
-  const textMuted = blendForContrastOnSurfaces(
-    theme.textMuted,
-    bodySurfaces,
-    highestMinimumContrast(bodySurfaces, [textDim, text, "#c0c7d1"]),
-    SUBTLE_TEXT_MIN,
-  );
-  const positive = blendForContrastOnSurfaces(
-    theme.positive,
-    bodySurfaces,
-    blendHex(theme.positive, theme.textBright, 0.5),
-    SUBTLE_TEXT_MIN,
-  );
-  const negative = blendForContrastOnSurfaces(
-    theme.negative,
-    bodySurfaces,
-    blendHex(theme.negative, theme.textBright, 0.45),
-    SUBTLE_TEXT_MIN,
-  );
-  const neutral = blendForContrastOnSurfaces(
-    theme.neutral,
-    bodySurfaces,
-    highestMinimumContrast(bodySurfaces, [textDim, text, "#c0c7d1"]),
-    SUBTLE_TEXT_MIN,
-  );
-  const warning = blendForContrastOnSurfaces(
-    theme.warning,
-    bodySurfaces,
-    blendHex(theme.warning, theme.textBright, 0.5),
-    SUBTLE_TEXT_MIN,
-  );
+  const baseSurfaces = [theme.bg, theme.panel] as const;
+  const bodyExtreme = highestMinimumContrast(baseSurfaces, ["#ffffff", "#000000"]);
   const selected = blendForContrastOnSurfaces(
     theme.selected,
-    bodySurfaces,
-    blendHex(theme.selected, bodyContrastExtreme, 0.62),
+    baseSurfaces,
+    blendHex(theme.selected, bodyExtreme, 0.62),
     SELECTED_SURFACE_MIN,
   );
-  const headerText = blendForContrast(
-    theme.headerText,
-    theme.header,
-    higherContrast(text, theme.textBright, theme.header),
-    BODY_TEXT_MIN,
-  );
-  const selectedText = blendForContrast(
-    theme.selectedText,
-    selected,
-    highestMinimumContrast([selected], [text, theme.textBright, "#f2f2f2"]),
-    BODY_TEXT_MIN,
-  );
-  // Toward the page's far end on the page; toward the row's far end in a selected row.
-  const bodyExtreme = highestMinimumContrast(bodySurfaces, ["#ffffff", "#000000"]);
+  // Every derived surface body text sits on: base, panel, docked/floating pane bodies, raised surfaces, and row hover.
+  const staticSurfaces = [
+    theme.bg,
+    theme.panel,
+    blendHex(theme.panel, theme.border, 0.08),
+    blendHex(theme.panel, theme.border, 0.18),
+    blendHex(theme.panel, theme.bg, 0.12),
+    blendHex(theme.bg, selected, 0.5),
+  ] as const;
+  // Normalize borderFocused so it clears 4.5:1 both as accent text on every pane surface and as primary button fill with bg text.
+  const borderFocused = (() => {
+    for (let step = 0; step <= 100; step += 1) {
+      const candidate = step === 0 ? theme.borderFocused : blendHex(theme.borderFocused, bodyExtreme, step / 100);
+      const surfaces = [
+        ...staticSurfaces,
+        blendHex(theme.bg, candidate, 0.06),
+        blendHex(theme.bg, candidate, 0.08),
+      ];
+      if (surfaces.every((surface) => contrastRatio(candidate, surface) >= BODY_TEXT_MIN)) return candidate;
+    }
+    return bodyExtreme;
+  })();
+  const paneSurfaces = [
+    ...staticSurfaces,
+    blendHex(theme.bg, borderFocused, 0.06),
+    blendHex(theme.bg, borderFocused, 0.08),
+  ] as const;
+  const readable = (tone: string) => tintForContrast(tone, paneSurfaces, bodyExtreme, BODY_TEXT_MIN);
+  const text = readable(theme.text);
+  const textBright = readable(theme.textBright);
+  const textDim = readable(theme.textDim);
+  const textMuted = readable(theme.textMuted);
+  const positive = readable(theme.positive);
+  const negative = readable(theme.negative);
+  const warning = readable(theme.warning);
+  const neutral = readable(theme.neutral);
+  const headerExtreme = highestMinimumContrast([theme.header], ["#ffffff", "#000000"]);
+  const headerText = tintForContrast(theme.headerText, [theme.header], headerExtreme, BODY_TEXT_MIN);
   const selectedExtreme = highestMinimumContrast([selected], ["#ffffff", "#000000"]);
-  const readable = (tone: string) => tintForContrast(tone, bodySurfaces, bodyExtreme, TONE_TEXT_MIN);
+  const selectedText = tintForContrast(theme.selectedText, [selected], selectedExtreme, BODY_TEXT_MIN);
   const onSelected = (tone: string) => tintForContrast(tone, [selected], selectedExtreme, TONE_TEXT_MIN);
-  // A light or colour-blind theme reads its tones at body contrast on the page too; a dark one keeps its own there.
-  const page = readableTones
-    ? { positive: readable(positive), negative: readable(negative), warning: readable(warning), neutral: readable(neutral) }
-    : { positive, negative, warning, neutral };
-  // Every theme reads a tone on the selection at body contrast: the band shows the row, the tone its direction.
+  // Every theme reads its text, accents, muted hints and tones at >= 4.5:1 on every derived surface.
   return {
-    ...theme, text, textDim, textMuted, ...page, headerText, selected, selectedText,
-    selectedPositive: onSelected(page.positive),
-    selectedNegative: onSelected(page.negative),
-    selectedWarning: onSelected(page.warning),
-    selectedNeutral: onSelected(page.neutral),
+    ...theme,
+    borderFocused,
+    text,
+    textBright,
+    textDim,
+    textMuted,
+    positive,
+    negative,
+    warning,
+    neutral,
+    headerText,
+    selected,
+    selectedText,
+    selectedPositive: onSelected(positive),
+    selectedNegative: onSelected(negative),
+    selectedWarning: onSelected(warning),
+    selectedNeutral: onSelected(neutral),
     ...(readableTones ? { readableTones: true } : {}),
   };
 }

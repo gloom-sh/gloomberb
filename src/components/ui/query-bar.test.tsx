@@ -311,3 +311,40 @@ test("first click on unfocused pane transitions real focus and acts while keepin
   expect(leftTabsPicked).toEqual([]);
   expect(store.getState().focusedPaneId).toBe("pane-float");
 });
+
+test("QueryBar expands terminal search width into unused row space so placeholders are not truncated", async () => {
+  const initialState = createInitialState(createDefaultConfig("/tmp/gloom-querybar-search-test"));
+  const store = {
+    dispatch: () => {},
+    getState: () => initialState,
+    subscribe: () => () => {},
+  };
+  const { root } = await tui.createRoot({ width: 90, height: 4 });
+  await act(async () => {
+    root.render(
+      <AppContext.Provider value={store}>
+        <QueryBar
+          width={90}
+          search={{
+            value: "",
+            onChange: () => {},
+            placeholder: "fund, ticker, CIK, or latest",
+            focused: true,
+            active: false,
+            onActiveChange: () => {},
+          }}
+          view={{
+            value: "performance",
+            options: [
+              { value: "performance", label: "Top" },
+              { value: "latest", label: "Latest" },
+            ],
+            onChange: () => {},
+          }}
+        />
+      </AppContext.Provider>,
+    );
+  });
+  await settleFrame(tui.setup(), 4);
+  expect(tui.frame()).toContain("fund, ticker, CIK, or latest");
+});

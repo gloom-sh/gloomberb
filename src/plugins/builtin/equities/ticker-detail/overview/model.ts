@@ -403,6 +403,12 @@ export function buildOverviewStats({
   }
   if (fundamentals?.eps != null) {
     stats.push({ label: trailingEpsYear ? `EPS ${trailingEpsYear}` : "EPS", ...reported(fundamentals.eps, fundamentalsEpsCurrency({ fundamentals, financialCurrency, quote }), true) });
+  } else if (fundamentals?.notMeaningful?.eps) {
+    stats.push({
+      label: trailingEpsYear ? `EPS ${trailingEpsYear}` : "EPS",
+      value: NOT_MEANINGFUL_TEXT,
+      detail: [fundamentals.notMeaningful.eps, "basis unavailable"],
+    });
   }
   if (fundamentals?.pegRatio != null) {
     stats.push({ label: "PEG", value: formatPriceEarnings(fundamentals.pegRatio, 2) });

@@ -114,9 +114,8 @@ export function filingLagDays(period: string | null | undefined, filed: string |
 }
 
 /**
- * "Period 30 Jun · filed 14 Aug 2026 (45 days after quarter end) | QoQ vs 31 Mar":
- * when the positions date from and when they became public. A date in the
- * filing's year leaves its year out.
+ * "Period 30 Jun 2026 · filed 14 Aug 2026 (45 days after quarter end) | QoQ vs 31 Mar 2026":
+ * when the positions date from and when they became public, each date carrying its year.
  */
 export function filedPeriodText(
   period: string | null | undefined,
@@ -126,12 +125,11 @@ export function filedPeriodText(
   if (!period) return "";
   const filedDay = calendarDay(filed);
   if (!filed || !filedDay) return periodText(period, previousPeriod);
-  const year = filedDay.getUTCFullYear();
   const lag = filingLagDays(period, filed);
   const after = lag != null && lag >= 0 ? ` (${count(lag)} ${lag === 1 ? "day" : "days"} after quarter end)` : "";
   return [
-    `Period ${filingDayText(period, year)} · filed ${filingDayText(filed)}${after}`,
-    previousPeriod ? `QoQ vs ${filingDayText(previousPeriod, year)}` : "",
+    `Period ${filingDayText(period)} · filed ${filingDayText(filed)}${after}`,
+    previousPeriod ? `QoQ vs ${filingDayText(previousPeriod)}` : "",
   ].filter(Boolean).join(" | ");
 }
 
@@ -256,28 +254,27 @@ function openCommand(manager: ThirteenFOtherManager): string {
 
 /**
  * What a fund filed for the newest quarter past its deadline instead of a
- * holdings report: "13F-NT for Q2 2026, filed 14 Aug; holdings reported by
+ * holdings report: "13F-NT for Q2 2026, filed 14 Aug 2026; holdings reported by
  * PERSHING SQUARE INC. | open: fn 13F 0002026053", or "No 13F for Q2 2026,
- * due 14 Aug" once EDGAR shows nothing. `command: false` names the CIK instead
+ * due 14 Aug 2026" once EDGAR shows nothing. `command: false` names the CIK instead
  * of the command, for the pane.
  */
 export function filingGapText(gap: ThirteenFFilingGap, { command = true }: { command?: boolean } = {}): string {
   const quarter = quarterText(gap.period);
-  const year = Number(gap.due.slice(0, 4));
   const filing = gap.filing;
   if (filing?.form.startsWith("13F-NT")) {
     const [first, ...others] = filing.otherManagers ?? [];
-    const filed = `13F-NT for ${quarter}, filed ${filingDayText(filing.filed, year)}`;
+    const filed = `13F-NT for ${quarter}, filed ${filingDayText(filing.filed)}`;
     if (!first) return `${filed}; another manager reported its holdings`;
     const more = others.length ? ` and ${count(others.length)} more` : "";
     return command
       ? `${filed}; holdings reported by ${first.name}${more} | open: ${openCommand(first)}`
       : `${filed}; holdings reported by ${first.name}${first.cik ? ` (CIK ${first.cik})` : ""}${more}`;
   }
-  if (filing) return `${filing.form} for ${quarter} filed ${filingDayText(filing.filed, year)}; its holdings are not loaded yet`;
+  if (filing) return `${filing.form} for ${quarter} filed ${filingDayText(filing.filed)}; its holdings are not loaded yet`;
   // Unasked, EDGAR may well hold a 13F-NT or a report the source has not loaded: say only what the loaded filings show.
-  if (!gap.checked) return `${quarter} 13F (due ${filingDayText(gap.due, year)}) not in the loaded filings; EDGAR not checked`;
-  return `No 13F for ${quarter}, due ${filingDayText(gap.due, year)}`;
+  if (!gap.checked) return `${quarter} 13F (due ${filingDayText(gap.due)}) not in the loaded filings; EDGAR not checked`;
+  return `No 13F for ${quarter}, due ${filingDayText(gap.due)}`;
 }
 
 /** A search asks EDGAR about a few lagging funds only: "EDGAR checked for the first 10 of 14 funds with no Q2 2026 13F loaded; ...". */

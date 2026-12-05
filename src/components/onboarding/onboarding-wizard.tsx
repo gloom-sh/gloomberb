@@ -34,6 +34,7 @@ import {
   OnboardingHeader,
   OnboardingModal,
   OnboardingTitle,
+  onboardingCoachRows,
   onboardingDescriptionExtraRows,
   TERMINAL_CARD_INSET,
   terminalCardSize,
@@ -54,7 +55,6 @@ import {
   toggleOnboardingPlugin,
 } from "./plugins-step";
 import { TickersStep } from "./tickers-step";
-import { COMPACT_HOME_LIST_SHARE } from "./first-run-workspace";
 import { useOnboardingTickers } from "./wizard-tickers";
 import { getOnboardingProgress, isOnboardingWorkspaceBuilt, previousOnboardingStage } from "./wizard-model";
 import {
@@ -84,6 +84,7 @@ interface OnboardingWizardProps {
   pluginRegistry: PluginRegistry;
   importBrokerPositions: AppBrokerImportRuntime["importBrokerPositions"];
   onComplete: (config: AppConfig) => void | Promise<void>;
+  onCoachRowsChange?: (rows: number) => void;
 }
 
 /** The Desks card's terminal width; a narrower window clamps it, and the rows fit what is left. */
@@ -130,7 +131,7 @@ function useCoachStepsAside(config: AppConfig, stage: OnboardingStage): boolean 
   return stage === "research" && coachStepsAside(shownWith, config);
 }
 
-export function OnboardingWizard({ pluginRegistry, importBrokerPositions, onComplete }: OnboardingWizardProps) {
+export function OnboardingWizard({ pluginRegistry, importBrokerPositions, onComplete, onCoachRowsChange }: OnboardingWizardProps) {
   const language = useAppLanguage();
   const colors = useThemeColors();
   const desktop = useUiCapabilities().nativePaneChrome === true;
@@ -460,6 +461,16 @@ export function OnboardingWizard({ pluginRegistry, importBrokerPositions, onComp
 
   const coachKeysHidden = inputCaptured || typingInField;
   const activePositionsButton = editingField ? null : positionsButton;
+  const coachVisible = stage === "research" && !helpFocused && !coachAside;
+  const coachRows = coachVisible ? onboardingCoachRows(viewportHeight) : 0;
+
+  useEffect(() => {
+    onCoachRowsChange?.(coachRows);
+  }, [coachRows, onCoachRowsChange]);
+
+  useEffect(() => () => {
+    onCoachRowsChange?.(0);
+  }, [onCoachRowsChange]);
 
   if (helpFocused || coachAside) {
     return null;
@@ -469,17 +480,16 @@ export function OnboardingWizard({ pluginRegistry, importBrokerPositions, onComp
     const ticker = progress.tickerSymbol ?? t("your company");
     return <OnboardingCoach step={t("YOUR WORKSPACE")}
       title={tf("Built around {ticker}", { ticker })}
-      clearOfLeft={COMPACT_HOME_LIST_SHARE}
       actions={<>
-        {/* Each button shows its key, as Connect shows Alt+Enter; in the
-            terminal the second wraps under the first where the row is short.
-            The desktop card has no room for both: its dismiss key is in the
-            tooltip. Esc puts it away as it closes any card; the notification
-            dismiss key and F10 do too. In a field, or with a pane holding the
-            keyboard, the keys are the field's: the card shows none. */}
+        {/* Each button shows its key, as Connect shows Alt+Enter; the in-flow
+            top band never covers pane content at any terminal size. Esc puts it
+            away as it closes any card; the notification dismiss key and F10 do too.
+            In a field, or with a pane holding the keyboard, the keys are the field's:
+            the band shows none. */}
         <OnboardingButton
           label="Keep exploring"
           variant={cloudPrompts ? "ghost" : "primary"}
+          compact={!desktop}
           shortcut={!desktop && !coachKeysHidden ? "Esc" : undefined}
           title={desktop ? `${t("Keep exploring")} (Esc)` : undefined}
           onPress={() => { void finish(); }}
@@ -488,13 +498,14 @@ export function OnboardingWizard({ pluginRegistry, importBrokerPositions, onComp
           <OnboardingButton
             label="Connect free Cloud"
             variant="primary"
+            compact={!desktop}
             shortcut={!coachKeysHidden && notificationActionShortcut || undefined}
             onPress={() => saveProgressInBackground({ stage: "account" })}
           />
         ) : null}
       </>}>
-      {/* A skipped "What do you hold?" leaves no holdings to draw: the card names what is there. */}
-      <Text fg={colors.textDim} wrapText>{tf(progress.positionsImported === 0
+      {/* A skipped "What do you hold?" leaves no holdings to draw: the band names what is there. */}
+      <Text fg={colors.textDim} wrapMode="none" truncate>{tf(progress.positionsImported === 0
         ? progress.desks?.length
           ? "A watchlist, the top news, and {ticker} charted. Your desks are tabs at the bottom; {shortcut} adds more."
           : "A watchlist, the top news, and {ticker} charted. Every pane moves; {shortcut} adds more."

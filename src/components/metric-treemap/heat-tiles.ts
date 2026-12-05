@@ -4,7 +4,7 @@ import type { MetricTreemapItem } from "./layout";
  * A heat map tile says as much as its size allows and no more: a big tile its
  * ticker over the move, a small one the ticker, a tiny one only its colour.
  */
-export type HeatTileLabelTier = "full" | "ticker" | "none";
+type HeatTileLabelTier = "full" | "ticker" | "none";
 
 export interface HeatTileLabel {
   tier: HeatTileLabelTier;
@@ -100,10 +100,49 @@ export function heatTileValueWithSuffix(
 }
 
 /** The same tiers on a cell grid: whole words or nothing, never a clipped ticker. */
-export function heatTileLabelCells(width: number, height: number, ticker: string, value: string | null): HeatTileLabelTier {
+function heatTileLabelCells(width: number, height: number, ticker: string, value: string | null): HeatTileLabelTier {
   if (width < ticker.length || height < 1 || ticker.length === 0) return "none";
   if (value && height >= 2 && width >= value.length) return "full";
   return "ticker";
+}
+
+/** Single-glyph direction cue for tiles that cannot fit their full signed percent move. */
+export function heatTileDirectionMark(colorValue: number | null | undefined): string {
+  if (colorValue == null || !Number.isFinite(colorValue)) return "";
+  const rounded = Number(colorValue.toFixed(1));
+  if (rounded > 0) return "\u25b2";
+  if (rounded < 0) return "\u25bc";
+  return "";
+}
+
+/**
+ * Lines drawn inside a terminal heat tile so direction stays readable without colour:
+ * - Stacked ticker + signed move when 2+ rows and width allow;
+ * - Inline "TICKER +1.2%" on a single wide row when both fit;
+ * - Ticker + direction arrow ("▲"/"▼") on a second line or beside the ticker when space is tighter;
+ * - Single direction arrow on tiny unlabelled tiles.
+ */
+export function terminalHeatTileLines(
+  width: number,
+  height: number,
+  label: string,
+  value: string | null,
+  colorValue: number | null | undefined,
+): string[] {
+  if (width < 1 || height < 1) return [];
+  const mark = heatTileDirectionMark(colorValue);
+  const tier = heatTileLabelCells(width, height, label, value);
+  if (tier === "full" && value) return [label, value];
+  if (value && width >= label.length + 1 + value.length) return [`${label} ${value}`];
+  if (tier === "ticker") {
+    if (mark) {
+      if (height >= 2) return [label, mark];
+      if (width >= label.length + 2) return [`${label} ${mark}`];
+      if (width >= label.length + 1) return [`${label}${mark}`];
+    }
+    return [label];
+  }
+  return mark ? [mark] : [];
 }
 
 /** "+2.7%": one decimal on the tile; the footer and the tooltip carry two. */

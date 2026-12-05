@@ -525,6 +525,8 @@ function AppInner({
     pluginsReady,
   });
   const showProWelcome = !!proWelcome.chips && state.config.presentationMode !== true;
+  const [onboardingCoachRows, setOnboardingCoachRows] = useState(0);
+  const activeOnboardingCoachRows = onboardingActive && onOnboardingComplete ? onboardingCoachRows : 0;
 
   const chrome = useAppChromeShown();
   const keybindingHost = useUiHost().kind === "opentui" ? "terminal" : "desktop";
@@ -590,6 +592,14 @@ function AppInner({
           )}
           {showSinceLastVisit ? <SinceLastVisitStrip strip={sinceLastVisit} /> : null}
           {showProWelcome ? <ProWelcomeRow welcome={proWelcome} /> : null}
+          {onboardingActive && onOnboardingComplete ? (
+            <OnboardingWizard
+              pluginRegistry={pluginRegistry}
+              importBrokerPositions={importBrokerPositions}
+              onComplete={onOnboardingComplete}
+              onCoachRowsChange={setOnboardingCoachRows}
+            />
+          ) : null}
           <TransientLayoutProvider>
             {/* With a saved session the panes wait for it, and for a synced
                 workspace that is already here, so they are drawn once. */}
@@ -600,20 +610,13 @@ function AppInner({
               desktopWindowBridge={desktopWindowBridge}
               desktopDockPreview={desktopDockPreview}
               commandBarNativeOccluder={commandBarNativeOccluder}
-              topBandRows={(showSinceLastVisit ? 1 : 0) + (showProWelcome ? 1 : 0)}
+              topBandRows={(showSinceLastVisit ? 1 : 0) + (showProWelcome ? 1 : 0) + activeOnboardingCoachRows}
             />}
             <StatusBar />
           </TransientLayoutProvider>
           {!onboardingActive ? <CompanyPickerHost pluginRegistry={pluginRegistry} /> : null}
           {initialized && !onboardingActive && !signInGateActive ? <HeardFromQuestionHost /> : null}
           <TerminalRelayHost device={remoteControlAdapter?.terminalDevice} />
-          {onboardingActive && onOnboardingComplete ? (
-            <OnboardingWizard
-              pluginRegistry={pluginRegistry}
-              importBrokerPositions={importBrokerPositions}
-              onComplete={onOnboardingComplete}
-            />
-          ) : null}
           {signInGateActive ? <SignInGate /> : null}
           {state.commandBarOpen && (
             <CommandBar

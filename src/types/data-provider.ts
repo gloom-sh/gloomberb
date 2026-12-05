@@ -109,6 +109,8 @@ export interface SecForm4Trade {
   price: number | null;
   /** True when the transaction is in options or other derivatives (a form with no share lines): `shares` counts those. */
   derivative?: boolean;
+  /** The security title as reported on the main transaction ("Class A Common Stock", "Common Stock"). */
+  securityTitle?: string | null;
 }
 
 export interface SecFilingDocument {

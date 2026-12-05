@@ -68,13 +68,15 @@ export function TickerBadge({
   // A badge in a muted table row reads as the row does: muted, plain, no tone of its move.
   const muted = useDataTableRowMuted();
   const weight = muted ? TextAttributes.NONE : TextAttributes.BOLD;
+  const text = getTickerBadgeText({ symbol, status, quote, liveQuote, maxTextWidth, move });
+  // Never encode a live move by colour alone: if width forced the chip back to the bare symbol without % or ▲/▼, keep the neutral accent tint.
+  const showsMoveIndicator = text !== symbol;
   const tone = muted ? colors.textMuted
-    : status === "ready" && shownMove != null
+    : status === "ready" && shownMove != null && showsMoveIndicator
     ? priceColor(shownMove)
-    : status === "ready" && quoteForDisplay
+    : status === "ready" && quoteForDisplay && showsMoveIndicator
     ? priceColor(quoteForDisplay.changePercent)
     : colors.borderFocused;
-  const text = getTickerBadgeText({ symbol, status, quote, liveQuote, maxTextWidth, move });
   const price = hovered ? getTickerBadgeHoverText({ symbol, status, quote, liveQuote, maxTextWidth, move }) : null;
   const { fg: color, bg: backgroundColor } = tickerBadgeColors(tone, hovered);
   // An ambiguous symbol is worth opening: that is how the listing gets picked.
