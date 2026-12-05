@@ -750,7 +750,8 @@ export function QueryBar({ width, search, filters = [], view, meta, asOf: given,
         <OmittedFiltersMarker count={omitted.length} label={omittedLabel} onOpen={() => openFilters(omitted.map((filter) => filter.id))} />
       )}
       {narrowingCount >= 2 && (
-        <Box onMouseDown={resetAll} cursor="pointer"><Text fg={colors.textDim}>clear</Text></Box>
+        // Whole or not at all, as every control is: the context after it gives way first (`cle` read as nothing).
+        <Box flexShrink={0} onMouseDown={resetAll} cursor="pointer"><Text fg={colors.textDim}>clear</Text></Box>
       )}
       {(viewAtEnd || meta || showAsOf) && <Box flexGrow={1} />}
       {/* The as-of keeps its width; the context after it gives way before the controls when the row runs short. */}

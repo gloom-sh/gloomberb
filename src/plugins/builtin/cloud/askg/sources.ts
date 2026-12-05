@@ -209,7 +209,7 @@ function serverToolCommand(name: string, args: Record<string, JsonValue>): ASKGS
   return SERVER_TOOL_SOURCES[name]?.(args) ?? null;
 }
 
-interface CatalogFunction {
+export interface CatalogFunction {
   template?: PaneTemplateDef;
   pane: PaneDef;
 }
@@ -236,7 +236,7 @@ function functionsByToolName(catalog: PaneFunctionCatalog): Map<string, CatalogF
 }
 
 /** Functions by every code the app opens them by, upper case. */
-function functionsByCode(catalog: PaneFunctionCatalog): Map<string, CatalogFunction> {
+export function functionsByCode(catalog: PaneFunctionCatalog): Map<string, CatalogFunction> {
   const byCode = new Map<string, CatalogFunction>();
   for (const template of catalog.paneTemplates.values()) {
     const pane = catalog.panes.get(template.paneId);
@@ -283,7 +283,7 @@ function clientToolCommand(catalog: PaneFunctionCatalog, found: CatalogFunction,
  * argument it takes and only options it declares, with a value it lists. A
  * command that fails here is never drawn as a link.
  */
-function checkCommand(found: CatalogFunction | undefined, source: ASKGSourceCommand): boolean {
+export function checkCommand(found: CatalogFunction | undefined, source: ASKGSourceCommand): boolean {
   if (!found) return false;
   if (source.arg && takesNoArgument(paneFunctionArgument(found.template, found.pane))) return false;
   const capability = getPaneFunctionCapability(found.template, found.pane);

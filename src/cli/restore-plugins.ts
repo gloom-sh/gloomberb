@@ -3,12 +3,11 @@ import { loadCliConfigIfAvailable } from "./context";
 import { getPluginsDir } from "../plugins/loader";
 import {
   classifyExtractedPlugins,
-  pluginSeedFailure,
   pluginSeedNotice,
   seedExtractedPlugins,
 } from "../plugins/extracted-plugins";
 import type { PluginDirectoryInfo, PluginInstallOptions, RegistryListing } from "../plugins/installer";
-import { publishPluginSeedProgress, samePluginSeedFailure, type PluginSeedEntry, type PluginSeedProgress, type PluginSeedRecord } from "../plugins/seed-progress";
+import { pluginSeedFailure, publishPluginSeedProgress, samePluginSeedFailure, type PluginSeedEntry, type PluginSeedProgress, type PluginSeedRecord } from "../plugins/seed-progress";
 import { INSTALL_TIMED_OUT } from "../plugins/running-installs";
 import { debugLog } from "../utils/debug-log";
 import type { AppConfig } from "../types/config";
@@ -40,7 +39,7 @@ const installerDeps = async (): Promise<PluginSeedDeps> => {
   const installer = await import("../plugins/installer");
   return {
     gitInstalled: installer.gitInstalled,
-    loadRegistryListings: installer.loadRegistryListings,
+    loadRegistryListings: () => installer.loadRegistryListings({ reviewed: true }),
     installListedPlugin: installer.installListedPlugin,
   };
 };
@@ -123,17 +122,13 @@ async function installPending(
   const result = await seedExtractedPlugins(config, async (repo) => {
     // One install the network never answered: the others would wait as long.
     if (stalled) throw stalled;
-    // Through the registry like `gloom install`: the reviewed commit, and
-    // nothing on a Gloomberb too old for it. That failure is retried at the
-    // next launch, by when this Gloomberb has usually updated itself. Only no
-    // answer at all stops every install: the network hangs, and a clone would
-    // too. A registry that fails is not silent: the plugins install from
-    // their repositories. Quiet: git's or bun's output would land on the
-    // terminal app's screen.
+    // Nothing is installed without a reviewed commit. A failed restore is
+    // retried next launch; keep git and bun quiet while the app owns the screen.
     listings ??= withDeadline(deps.loadRegistryListings(), REGISTRY_WAIT_MS, "the plugin registry did not answer");
     try {
       const installed = await deps.installListedPlugin(repo, {
         quiet: true,
+        reviewed: true,
         timeouts: INSTALL_LIMITS,
         requireDependencies: true,
       }, await listings);

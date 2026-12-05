@@ -4,6 +4,7 @@ import { useSearchFocusUp } from "../components/input-search-bar";
 import { Box, Text, TextAttributes, type InputRenderable } from "../ui";
 import { InputSearchBar } from "../components";
 import { ListView, type ListViewItem } from "../components/ui/list-view";
+import { pageCursorTarget } from "../components/ui/page-cursor";
 import { useShortcut, useViewport } from "../react/input";
 import { useThemeColors } from "../theme/theme-context";
 import { truncateToDisplayWidth } from "../utils/format";
@@ -20,7 +21,6 @@ import { linkedLayoutMarker } from "./linked";
 
 const DETAILS_WIDTH = 42;
 /** Rows PageUp and PageDown skip. */
-const PAGE_STEP = 10;
 
 interface GalleryRow extends ListViewItem {
   entry: GalleryEntry | null;
@@ -194,6 +194,13 @@ export function LayoutGalleryTerminal({
 
   const bindings = useKeybindings();
   const isSearchUp = useSearchFocusUp();
+  const bodyHeight = Math.max(4, paneHeight - 1);
+  // A page is the rows the list shows, section headings among them, as in every list (`pageCursorTarget`).
+  const pageTo = useCallback((direction: -1 | 1) => {
+    const from = selectedIndex < 0 ? 0 : selectedIndex;
+    const next = rows[pageCursorTarget((index) => !!(rows[index]?.entry || rows[index]?.action), rows.length, from, direction, bodyHeight - 1)];
+    if (next && (next.entry || next.action)) select(next.id);
+  }, [bodyHeight, rows, select, selectedIndex]);
   // Unscoped on purpose: a scoped handler would outrank the pane menu opened
   // over the gallery, and j/k/Enter belong to that menu while it is open.
   useShortcut((event) => {
@@ -212,12 +219,10 @@ export function LayoutGalleryTerminal({
       });
     } else if (isPlainKey(event, "home")) run(() => moveTo(0));
     else if (isPlainKey(event, "end")) run(() => moveTo(selectableRows.length - 1));
-    else if (isPlainKey(event, "pageup")) run(() => moveTo(cursorPosition - PAGE_STEP));
-    else if (isPlainKey(event, "pagedown")) run(() => moveTo(cursorPosition + PAGE_STEP));
+    else if (isPlainKey(event, "pageup")) run(() => pageTo(-1));
+    else if (isPlainKey(event, "pagedown")) run(() => pageTo(1));
     else if (isPlainKey(event, "enter", "return") && selectedRow?.action) run(() => activate(selectedRow));
   }, { allowEditable: true, enabled: focused && !dialogOpen, phase: "before" });
-
-  const bodyHeight = Math.max(4, paneHeight - 1);
 
   return (
     <Box flexGrow={1} flexDirection="column" backgroundColor={colors.bg}>

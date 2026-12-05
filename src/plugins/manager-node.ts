@@ -42,7 +42,7 @@ export function createNodePluginManager(target: PluginTarget, hooks: NodePluginM
   return {
     // Through the registry, like `gloom install`: a plugin that builds on
     // another brings it along instead of failing to load without it.
-    install: (repo, pin) => attempt(async () => (await installer()).installListedPlugin(repo, { quiet: true, ...(pin ? { pin } : {}) })),
+    install: (repo, pin, options) => attempt(async () => (await installer()).installListedPlugin(repo, { quiet: true, pin, reviewed: options?.reviewed })),
     update: (directory, pin) => attempt(async () => (await installer()).updatePlugin(directory, { quiet: true, pin })),
     remove: (directory) => attempt(async () => {
       await (await installer()).removePlugin(directory, { quiet: true });

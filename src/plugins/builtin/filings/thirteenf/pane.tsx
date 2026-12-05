@@ -51,6 +51,7 @@ import {
   buildTimelineColumns,
   buildTimelineRows,
   inferBrowserTabFromQuery,
+  isRankedByReportedValue,
   nextThirteenFDue,
   quartersBehindLatest,
   selectedIndexById,
@@ -59,7 +60,7 @@ import {
   sortHoldingRows,
   sortTimelineRows,
 } from "./model";
-import { filingGapText, holdingUnreadNotes, isOptionType, isStaleFiling, nextFilingText, quartersOldText } from "./report-notes";
+import { filingDayText, filingGapText, holdingUnreadNotes, isOptionType, isStaleFiling, nextFilingText, quartersOldText } from "./report-notes";
 import {
   renderBrowserCell,
   renderFilingPositionCell,
@@ -98,8 +99,8 @@ const THIRTEENF_TABS = [{ label: "Funds", value: "funds" }, { label: "Crowding",
 
 const rowId = (row: { id: string }) => row.id;
 
-function browserPageSnapshot({ rows, period, quarter, warning, savedAt, hasMore, nextOffset }: BrowserLoadResult): BrowserLoadResult {
-  return { rows, period, quarter, warning, savedAt, hasMore, nextOffset };
+function browserPageSnapshot({ rows, period, quarter, reportedValue, warning, savedAt, hasMore, nextOffset }: BrowserLoadResult): BrowserLoadResult {
+  return { rows, period, quarter, reportedValue, warning, savedAt, hasMore, nextOffset };
 }
 
 function ThirteenFBrowserPane({ focused, width, height, onDetailChange }: PaneProps & { onDetailChange: (open: boolean) => void }) {
@@ -180,13 +181,14 @@ function ThirteenFBrowserPane({ focused, width, height, onDetailChange }: PanePr
     if (!showTickerHoldings) handleRefreshKey(event, browser.reload, { stopPropagation: true });
   }, { allowEditable: true });
 
-  const rankedByReportedValue = browserMode === "performance" && !!rows[0]?.rankedByReportedValue;
+  const rankedByReportedValue = browserMode === "performance" && isRankedByReportedValue(rows);
   const browserSort = useMemo(() => browserSortFor(sortPreference, browserMode, rankedByReportedValue), [sortPreference, browserMode, rankedByReportedValue]);
   // The rows' reports fill the rows in place after their page answers (from the network or a saved copy);
   // a row the table drew before then is drawn again only as a new object.
   const sortedRows = useMemo(() => sortBrowserRows(rows.map((row) => ({ ...row })), browserSort), [rows, browserSort, reportPaint]);
   const columns = useMemo(() => {
-    if (browserMode !== "performance" || rankedByReportedValue) return buildBrowserColumns(false);
+    if (browserMode !== "performance") return buildBrowserColumns(false);
+    if (rankedByReportedValue) return buildBrowserColumns({ withEstimate: false, rankedByReportedValue: true });
     const history = rows[0]?.priorReturns ?? [];
     return [...buildBrowserColumns().filter(column => !["rows", "filed"].includes(column.id)), ...history.map((point, index) => ({ id: `return${index + 1}` as FundBrowserColumnId, label: point.quarter, width: 10, align: "right" as const, omitWhenEmpty: true }))];
   }, [browserMode, rows, rankedByReportedValue]);
@@ -215,11 +217,18 @@ function ThirteenFBrowserPane({ focused, width, height, onDetailChange }: PanePr
   useEffect(() => () => prefetcher.cancel(), [prefetcher]);
   const prefetchDetail = useCallback((row: FundBrowserRow) => prefetcher.prefetch(row.cik), [prefetcher]);
 
+  const reportedValue = useMemo(() => (
+    pagesSettled && rankedByReportedValue ? browser.pages.find((page) => page.reportedValue)?.reportedValue : undefined
+  ), [browser.pages, pagesSettled, rankedByReportedValue]);
+  const reportedNotice = reportedValue
+    ? `Ranked by reported value${reportedValue.through ? ` · through ${filingDayText(reportedValue.through)}` : ""}${reportedValue.complete ? "" : " · still indexing"}`
+    : null;
   const browserStatusInfo = useMemo<PaneFooterSegment[]>(() => [
         ...(loadingMore ? [{ id: "loading-more", progress: true, parts: [{ text: "loading more", tone: "muted" as const }] }] : []),
+        ...(reportedNotice ? [{ id: "reported-value", parts: [{ text: reportedNotice, tone: reportedValue?.complete ? ("muted" as const) : ("warning" as const) }] }] : []),
         ...(warning ? [{ id: "warning", parts: [{ text: warning, tone: "warning" as const }] }] : []),
         ...savedInfo,
-  ], [loadingMore, warning, savedInfo]);
+  ], [loadingMore, reportedNotice, reportedValue?.complete, warning, savedInfo]);
   const searchHints = useMemo(() => [{ id: "search", key: "/", label: "search", onPress: focusSearch }], [focusSearch]);
   usePaneStatusFooter({
     registrationId: THIRTEENF_PANE_ID,

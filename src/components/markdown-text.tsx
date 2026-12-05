@@ -17,6 +17,11 @@ export interface MarkdownTextProps {
   paragraphGap?: string;
   /** Desktop and web: the size, weight and space of a heading line, such as a reader's section heading; the text's own when unset. */
   headingStyle?: Readonly<Record<string, string | number>>;
+  /**
+   * Desktop and web: the box a table sits in. A table is laid out in characters, so prose set in a
+   * proportional face gives its tables the monospace one here, with whatever frame it draws them in.
+   */
+  tableStyle?: Readonly<Record<string, string | number>>;
   catalog?: Record<string, InlineTickerCatalogEntry>;
   textColor?: string;
   openTicker?: (symbol: string) => void;
@@ -632,6 +637,7 @@ export function MarkdownText({
   badgeLogos,
   paragraphGap,
   headingStyle,
+  tableStyle,
 }: MarkdownTextProps) {
   const { nativePaneChrome } = useUiCapabilities();
   const links: LinkReading = onOpenLink === undefined ? false : readsLink ?? true;
@@ -644,7 +650,7 @@ export function MarkdownText({
       {blocks.map((block, index) => {
         if (block.kind === "table") {
           return (
-            <Box key={index} flexDirection="column">
+            <Box key={index} flexDirection="column" data-gloom-role="markdown-table" style={nativePaneChrome ? tableStyle : undefined}>
               {layoutMarkdownTable(block.table, lineWidth, links).map((line, lineIndex) => (
                 <Text key={lineIndex} fg={textColor}>
                   {line.map((segment, segmentIndex) => (

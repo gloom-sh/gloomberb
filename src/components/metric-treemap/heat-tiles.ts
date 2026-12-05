@@ -75,7 +75,7 @@ function fitLabel(width: number, height: number, ticker: string, value: string |
  * The label is laid across the tile where it fits that way, and otherwise up a tall tile, so a tile
  * the layout stood on end is labelled as it would be lying down: a tall tile narrower than its ticker still carries it.
  */
-function heatTileLabelPx(width: number, height: number, ticker: string, value: string | null): HeatTileLabel {
+export function heatTileLabelPx(width: number, height: number, ticker: string, value: string | null): HeatTileLabel {
   const across = fitLabel(width, height, ticker, value);
   if (across.tier !== "none" || height <= width) return across;
   const along = fitLabel(height, width, ticker, value);
@@ -222,7 +222,7 @@ export function domHeatTileLayout(
 }
 
 /** The same tiers on a cell grid: whole words or nothing, never a clipped ticker. */
-function heatTileLabelCells(width: number, height: number, ticker: string, value: string | null): HeatTileLabelTier {
+export function heatTileLabelCells(width: number, height: number, ticker: string, value: string | null): HeatTileLabelTier {
   if (width < ticker.length || height < 1 || ticker.length === 0) return "none";
   if (value && height >= 2 && width >= value.length) return "full";
   return "ticker";

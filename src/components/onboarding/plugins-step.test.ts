@@ -79,12 +79,12 @@ describe("onboarding recommended plugins", () => {
     expect(toggleOnboardingPlugin(initial, "unknown-plugin", installed)).toEqual(initial);
   });
 
-  test("installs selected plugins sequentially with registry pins, activates them, and notifies once on completion", async () => {
+  test("requests reviewed installs by repository and activates them in order", async () => {
     const { host, notifications, activated } = createFakeHost(["polls"]);
-    const installCalls: Array<{ repo: string; pin?: PluginPin }> = [];
+    const installCalls: Array<{ repo: string; pin?: PluginPin; reviewed?: boolean }> = [];
     const manager: PluginManager = {
-      async install(repo, pin) {
-        installCalls.push({ repo, pin });
+      async install(repo, pin, options) {
+        installCalls.push({ repo, pin, reviewed: options?.reviewed });
         const directory = repo.split("/")[1]!;
         return { ok: true, directory };
       },
@@ -99,12 +99,11 @@ describe("onboarding recommended plugins", () => {
     const summary = await installOnboardingPlugins(["world-map", "bio", "polls"], {
       manager,
       host,
-      loadPins: async () => new Map([["world-map", { ref: "v1.2.0", commit: "a".repeat(40) }]]),
     });
 
     expect(installCalls).toEqual([
-      { repo: "gloom-sh/gloom-map", pin: { ref: "v1.2.0", commit: "a".repeat(40) } },
-      { repo: "gloom-sh/gloom-bio", pin: undefined },
+      { repo: "gloom-sh/gloom-map", pin: undefined, reviewed: true },
+      { repo: "gloom-sh/gloom-bio", pin: undefined, reviewed: true },
     ]);
     expect(activated).toEqual(["world-map", "bio"]);
     expect(summary).toEqual({ installed: ["World Map", "Bio & FDA"], failed: [], restart: false });
@@ -116,9 +115,10 @@ describe("onboarding recommended plugins", () => {
 
   test("reports partial failures cleanly without aborting remaining plugins", async () => {
     const { host, notifications } = createFakeHost();
+    const failedIds: string[] = [];
     const manager: PluginManager = {
       async install(repo) {
-        if (repo.endsWith("gloom-bio")) return { ok: false, error: "git clone failed" };
+        if (repo.endsWith("gloom-bio")) return { ok: false, error: "No reviewed commit available" };
         return { ok: true, directory: repo.split("/")[1]! };
       },
       async update() { return { ok: true, directory: "" }; },
@@ -132,9 +132,10 @@ describe("onboarding recommended plugins", () => {
     const summary = await installOnboardingPlugins(["world-map", "bio", "power"], {
       manager,
       host,
-      loadPins: async () => new Map(),
+      recordInstallFailures(ids) { failedIds.push(...ids); },
     });
 
+    expect(failedIds).toEqual(["bio"]);
     expect(summary).toEqual({ installed: ["World Map", "Power & Grid"], failed: ["Bio & FDA"], restart: false });
     expect(notifications.at(-1)).toEqual({
       type: "error",
@@ -158,7 +159,6 @@ describe("onboarding recommended plugins", () => {
     const summary = await installOnboardingPlugins(["world-map"], {
       manager,
       host,
-      loadPins: async () => new Map(),
     });
 
     expect(summary).toEqual({ installed: ["World Map"], failed: [], restart: true });

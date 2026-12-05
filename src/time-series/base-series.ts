@@ -2,7 +2,7 @@ import { quoteFormatOptions, resolveAssetDisplayKind } from "../market-data/mark
 import { hasValidQuoteObservationTime } from "../market-data/quotes/freshness";
 import { getActiveQuoteDisplay, getRegularSessionDisplay } from "../market-data/market/status";
 import type { HistorySession } from "../types/price-history";
-import { appendLiveQuotePoint, hasUnknownBondHistoryBasis } from "./chart-data";
+import { appendLiveQuotePoint, hasUnknownBondHistoryBasis, type CalendarPeriodVolumeCoverage } from "./chart-data";
 import type { LiveBarAccumulator } from "./live-bars";
 import { CHART_RESOLUTION_STEP_MS, type ChartBarSize, type ManualChartResolution } from "./resolution";
 import type { Quote, QuoteMetadata, TickerFinancials } from "../types/financials";
@@ -103,19 +103,31 @@ export function mergeHistory(
   exchange?: string,
   appendQuote = true,
   assetCategory?: string,
-  live?: { bars?: LiveBarAccumulator; since?: number; session?: HistorySession; extendedHours?: boolean; bellPair?: readonly [Quote, Quote] },
+  live?: {
+    bars?: LiveBarAccumulator;
+    since?: number;
+    session?: HistorySession;
+    volumeCoverage?: CalendarPeriodVolumeCoverage;
+    extendedHours?: boolean;
+    bellPair?: readonly [Quote, Quote];
+  },
 ): TickerFinancials {
   const base = financials ?? emptyFinancials();
   const quote = latestQuote(base.quote, quoteOverride);
   const unknownHistoryBasis = hasUnknownBondHistoryBasis(quote, assetCategory, base.quoteMetadata?.instrumentType);
-  if (!appendQuote || unknownHistoryBasis) return { ...base, quote, priceHistory: history };
+  if (!appendQuote || unknownHistoryBasis) {
+    const priceHistory = liveBarResolution === "1wk" || liveBarResolution === "1mo"
+      ? appendLiveQuotePoint(history, undefined, { now, mode: "ohlc", resolution: liveBarResolution,
+        exchange: exchange || quote?.listingExchangeName || quote?.exchangeName }) : history;
+    return { ...base, quote, priceHistory };
+  }
   // Market bars fold every observed quote into the forming bar; other series
   // price their latest point from the current quote alone.
   const priceHistory = live?.bars && liveBarResolution
     ? live.bars.apply(history, quote, { now, resolution: liveBarResolution, exchange, assetCategory, liveSince: live.since, session: live.session,
-      extendedHours: live.extendedHours }, live.bellPair ?? chartBellPairOf(quoteOverride))
+      volumeCoverage: live.volumeCoverage, extendedHours: live.extendedHours }, live.bellPair ?? chartBellPairOf(quoteOverride))
     : appendLiveQuotePoint(history, quote, liveBarResolution
-      ? { now, mode: "ohlc", resolution: liveBarResolution, exchange, extendedHours: live?.extendedHours, assetCategory }
+      ? { now, mode: "ohlc", resolution: liveBarResolution, exchange, extendedHours: live?.extendedHours, assetCategory, volumeCoverage: live?.volumeCoverage }
       : { now });
   return { ...base, quote, priceHistory };
 }

@@ -119,6 +119,12 @@ export interface BrowserLoadResult {
   rows: FundBrowserRow[];
   period?: string;
   quarter?: string;
+  /** Present when the performance list is ranked by reported value instead of estimated returns. */
+  reportedValue?: {
+    through: string;
+    complete: boolean;
+    sourceAsOf?: string;
+  };
   warning?: string;
   /** A refresh failed and the oldest copy that answered instead was saved at this time (ms). */
   savedAt?: number;
@@ -207,16 +213,19 @@ async function loadBrowserPage(
 
   if (tab === "performance") {
     const topFunds = await listTopThirteenFFunds(quarter, browserLimit, signal, pageApiOptions);
-    const reported = topFunds[0]?.reportedValue;
+    const reported = topFunds.find((fund) => fund.reportedValue)?.reportedValue;
     if (reported) {
-      const through = reported.through ? ` · through ${reported.through}` : "";
       return {
         rows: buildBrowserRows({ topFunds, source: "performance" }),
         quarter,
         period: topFunds[0]?.periodOfReport,
+        reportedValue: {
+          through: reported.through,
+          complete: reported.complete,
+          ...(reported.sourceAsOf ? { sourceAsOf: reported.sourceAsOf } : {}),
+        },
         hasMore: topFunds.length >= browserLimit,
         nextOffset: offset + topFunds.length,
-        warning: `Ranked by reported value${through}${reported.complete ? "" : " · still indexing"}`,
       };
     }
     const quarters = priorQuarters(quarter);
@@ -288,7 +297,8 @@ async function loadBrowserPage(
     const periodOfReport = quarterToPeriod(quarter);
     try {
       const holders = await lookupThirteenFHoldersByCusip(cusip, periodOfReport, signal, apiOptions);
-      const fallback = quarterFallbackText({ period: holders.periodOfReport, fallbackFromPeriod: holders.fallbackFromPeriod });
+      const fallback = holders.periodOfReport < periodOfReport
+        ? quarterFallbackText({ period: holders.periodOfReport, fallbackFromPeriod: holders.fallbackFromPeriod ?? periodOfReport }) : null;
       const pageCiks = holders.ciks.slice(offset, offset + browserLimit);
       const funds = pageCiks.map((cik) => ({ cik, name: cik }));
       const rows = buildBrowserRows({ funds, source: "ticker" });
@@ -624,7 +634,7 @@ async function fundPerformanceIn(
     loadRankingHistory(quarters, signal, apiOptions),
   ]);
   const own = ranked?.find((fund) => fund.cik === detail.cik && fund.periodOfReport === period);
-  const ranking = !quarter ? null : !ranked || ranked[0]?.reportedValue ? "unavailable" : own ? "ranked" : "unranked";
+  const ranking = !quarter ? null : !ranked || ranked.some((fund) => fund.reportedValue) ? "unavailable" : own ? "ranked" : "unranked";
   // A line that moved as across a split is priced by its corporate actions: split-adjusted, as a trade, or left out unread.
   const factors: SplitFactors = own?.pnl != null || !options.splitFactor ? new Map() : await loadSplitFactors(detail, options.splitFactor, signal, { budgetMs: options.splitBudgetMs });
   const filed = own?.pnl != null ? null : estimateFilingQuarterReturn(detail, factors);

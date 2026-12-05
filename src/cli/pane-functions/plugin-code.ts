@@ -1,10 +1,11 @@
 import { EXTRACTED_PLUGINS } from "../../plugins/extracted-plugins";
 import { logFailure } from "../../utils/log-failure";
-import { findOfferedShortcut, isRegistryPluginInstalled } from "../../plugins/marketplace/install-offer";
+import { findOfferedShortcut, isRegistryPluginInstalled, offeredShortcuts } from "../../plugins/marketplace/install-offer";
 import type { RegistryPlugin } from "../../plugins/marketplace/model";
 import { pluginDirectoryNames } from "../../plugins/plugin-names";
 import type { PluginTarget } from "../../types/plugin";
 import { plainUntrustedLine } from "../../utils/untrusted-text";
+import { matchesFunctionSearch } from "../../utils/function-search";
 import type { IdleCliPlugin } from "../registry";
 
 /**
@@ -164,4 +165,53 @@ export async function pluginCodeStop(name: string, sources: PluginCodeSources, c
   const code = name.trim().toUpperCase();
   if (!/^[A-Z0-9]{1,12}$/.test(code)) return null;
   return idleStop(code, sources.idle, commands) ?? await missingStop(code, sources, commands);
+}
+
+/** A function a plugin Gloom publishes adds, which this profile does not have: what `catalog` lists after the functions it has. */
+export interface UninstalledFunction {
+  code: string;
+  name: string;
+  plugin: string;
+  /** `gloom install gloom-sh/<name>`. */
+  install: string;
+}
+
+/** Each code a plugin Gloom publishes declares, with what a query is matched against: the feed's, else the list the app ships. */
+function publishedCodes(registry: readonly RegistryPlugin[]): (CodeOwner & { code: string; words: string[] })[] {
+  const listed = offeredShortcuts(registry).flatMap(({ plugin, shortcut }) => {
+    const owner = registryOwner(registry, shortcut.code);
+    if (!owner || owner.id !== plugin.id) return [];
+    const code = printable(shortcut.code, "").toUpperCase();
+    return code ? [{ ...owner, code, words: [code, shortcut.name, plugin.name, plugin.tagline ?? ""].map((word) => plainUntrustedLine(word ?? "")) }] : [];
+  });
+  const seen = new Set(listed.map((entry) => entry.code));
+  const shipped = EXTRACTED_PLUGINS.flatMap((plugin) => (plugin.codes as readonly string[])
+    .filter((code) => !seen.has(code))
+    .flatMap((code) => {
+      const owner = extractedOwner(code);
+      return owner ? [{ ...owner, code, words: [code, plugin.name] }] : [];
+    }));
+  return [...listed, ...shipped];
+}
+
+/**
+ * The functions a catalog query names, by code, name or what their plugin covers (`map`, `world`, `MAP` find World
+ * Map), whose plugin Gloom publishes and this profile has not installed, so a search finds them as `fn` and the
+ * command bar do. `known` are the codes the catalog already lists.
+ */
+export async function uninstalledFunctions(
+  query: string,
+  sources: PluginCodeSources,
+  known: ReadonlySet<string>,
+): Promise<UninstalledFunction[]> {
+  if (!query.trim()) return [];
+  const registry = await sources.loadRegistry().catch(logFailure("cli.plugin-code", "Read the plugin registry for a catalog search failed", []));
+  const named = publishedCodes(registry).filter((entry) => !known.has(entry.code) && matchesFunctionSearch(query, entry.words));
+  // What is installed and running is read only for a query that names one.
+  if (named.length === 0) return [];
+  const installed = sources.idle.map((entry) => ({ id: entry.plugin.id, directory: entry.directory }));
+  const running = sources.running;
+  return named
+    .filter((entry) => !running.includes(entry.id) && !installed.some(entry.installed))
+    .map((entry) => ({ code: entry.code, name: entry.label, plugin: entry.name, install: `gloom install ${entry.repo}` }));
 }

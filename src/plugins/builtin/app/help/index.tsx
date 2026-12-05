@@ -132,7 +132,7 @@ function HelpPane({ focused, width, height }: PaneProps) {
     setActiveTabId(value as HelpTabId);
   };
   const { strip: tabStrip, rows: tabRows } = usePaneTabs({
-    tabs: [...HELP_TABS], activeValue: activeTabId, onSelect: selectTab, focused, compact: true, scrollable: false,
+    tabs: [...HELP_TABS], activeValue: activeTabId, onSelect: selectTab, focused, compact: true,
   });
   const contentHeight = Math.max(0, height - tabRows);
   // The scrolling tab bodies pad by one cell, so their tables get the rest.

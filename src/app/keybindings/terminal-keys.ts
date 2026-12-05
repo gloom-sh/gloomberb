@@ -15,11 +15,20 @@ export function setTerminalReportsControlKeys(value: boolean | null): void {
   listeners.notify();
 }
 
+/** Whether the terminal reports Control with any key, as last learnt (`useTerminalReportsControlKeys` re-renders on it). */
+export function terminalReportsControlKeys(): boolean | null {
+  return reportsControlKeys;
+}
+
 export function useTerminalReportsControlKeys(): boolean | null {
   return useSyncExternalStore(listeners.subscribe, () => reportsControlKeys, () => null);
 }
 
-/** Whether a terminal without the kitty protocol can send the chord: not Control with a digit. */
+/**
+ * Whether a terminal without the kitty protocol can send the chord: not Control with a digit, nor Control
+ * with Shift, which arrives as Control alone (Ctrl+Shift+G as Ctrl+G), as it does through tmux.
+ */
 export function legacyTerminalSends(chord: KeyChord): boolean {
-  return !((chord.ctrl || chord.primary) && (chord.key === "digit" || /^[0-9]$/.test(chord.key)));
+  const control = chord.ctrl || chord.primary;
+  return !(control && (chord.shift || chord.key === "digit" || /^[0-9]$/.test(chord.key)));
 }

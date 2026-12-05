@@ -241,7 +241,7 @@ async function boot() {
   // `activate` registers the plugin over there too, where its capabilities and
   // brokers actually run, and adopts the manifests that come back.
   const pluginManager: PluginManager = {
-    install: (repo, pin) => backendRequest("plugins.install", { ref: repo, ...(pin ? { pin } : {}) }),
+    install: (repo, pin, options) => backendRequest("plugins.install", { ref: repo, pin, reviewed: options?.reviewed }),
     update: (directory, pin) => backendRequest("plugins.update", { directory, ...(pin ? { pin } : {}) }),
     remove: (directory) => backendRequest("plugins.remove", { directory }),
     remoteHeads: (directories) => backendRequest("plugins.remoteHeads", { directories: [...directories] }),

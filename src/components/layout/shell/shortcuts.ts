@@ -3,9 +3,10 @@ import {
   advertisedChord,
   getDefaultKeybindings,
   isPaneKeybindingAction,
+  legacyTerminalSends,
   matchKeybinding,
   matchesNavigationKey,
-  menuAcceleratorFor,
+  menuAcceleratorFor as platformAccelerator,
   serializeKeyChord,
   type CoreKeybindingActionId,
   type ResolvedKeybindings,
@@ -64,7 +65,17 @@ export type PaneManagementAccelerators = Record<
 export function paneManagementAccelerators(
   keybindings: ResolvedKeybindings,
   mode: ShortcutDisplayMode = "platform",
+  { legacyTerminal = false }: {
+    /** The terminal sends no Control+Shift chord (tmux): the menu names the chord it can send, Alt+F for Ctrl+Shift+F. */
+    legacyTerminal?: boolean;
+  } = {},
 ): PaneManagementAccelerators {
+  const menuAcceleratorFor = (bindings: ResolvedKeybindings, id: string) => {
+    const accelerator = platformAccelerator(bindings, id);
+    if (mode !== "terminal" || !legacyTerminal || !accelerator) return accelerator;
+    const chord = advertisedChord(bindings, id, "terminal", { legacyTerminal: true });
+    return chord && legacyTerminalSends(chord) ? serializeKeyChord(chord) : accelerator;
+  };
   const terminalAsk = mode === "terminal" ? advertisedChord(keybindings, "pane-ask", "terminal") : null;
   // The backtick has no modifier, so it is said as the terminal advertises it.
   const tickerSearch = advertisedChord(keybindings, "ticker-search", mode);

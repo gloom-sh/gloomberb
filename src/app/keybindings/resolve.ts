@@ -107,10 +107,17 @@ function parseDefaults(texts: readonly string[]): KeyChord[] {
 }
 
 const DEFAULT_CHORDS = new Map(KEYBINDING_ACTIONS.map((action) => [action.id, parseDefaults(action.defaults)]));
+/** The chords only the terminal adds by default (`terminalDefaults`): Alt+G beside Ctrl+Shift+G. */
+const TERMINAL_ONLY_CHORDS = new Map<string, KeyChord[]>(KEYBINDING_ACTIONS.map((action) => [action.id, parseDefaults(action.terminalDefaults ?? [])]));
 const TERMINAL_DEFAULT_CHORDS = new Map(KEYBINDING_ACTIONS.map((action) => [
   action.id,
-  [...DEFAULT_CHORDS.get(action.id)!, ...parseDefaults(action.terminalDefaults ?? [])],
+  [...DEFAULT_CHORDS.get(action.id)!, ...TERMINAL_ONLY_CHORDS.get(action.id)!],
 ]));
+
+/** Whether `chord` is one of the terminal's own default chords of an action the user left as it is. */
+function isTerminalOnlyDefault(action: ResolvedKeybindingAction, chord: KeyChord): boolean {
+  return !action.custom && (TERMINAL_ONLY_CHORDS.get(action.id)?.includes(chord) ?? false);
+}
 
 /**
  * Two chords fire on the same keypress somewhere: identical, or one says
@@ -222,6 +229,16 @@ export function resolveKeybindings(
     commands.push({ chord, text, query: query.trim() });
   }
 
+  // A chord only the terminal adds by default gives way to one the user bound, a command or another action's own
+  // keys: it is a second key (the action keeps Ctrl+Shift+G), so the user's binding keeps it, as a command keeps one
+  // digit of the 1-9 family.
+  const userChords = [...commands.map((command) => command.chord), ...actions.filter((action) => action.custom).flatMap((action) => action.chords)];
+  for (const action of actions) {
+    if (action.chords.some((chord) => isTerminalOnlyDefault(action, chord) && userChords.some((user) => keyChordsOverlap(user, chord)))) {
+      action.chords = action.chords.filter((chord) => !isTerminalOnlyDefault(action, chord) || !userChords.some((user) => keyChordsOverlap(user, chord)));
+    }
+  }
+
   issues.push(...collectConflicts(actions, commands));
 
   return {
@@ -269,7 +286,9 @@ export function matchKeybinding(resolved: ResolvedKeybindings, event: KeyChordEv
  * leaves a core key (the command bar, close pane, quit) dead. Null when no
  * built-in action has it; a plugin shortcut or a bound command does not count.
  * A command may take one digit of the 1-9 family (`Alt+1`): it wins that key
- * (matchKeybinding), and the other eight still switch layouts.
+ * (matchKeybinding), and the other eight still switch layouts. Any binding may
+ * take a chord only the terminal adds by default (`Alt+G`): the action keeps
+ * its own (`Ctrl+Shift+G`), and the binding wins that key (`resolveKeybindings`).
  */
 export function coreActionOnChord(
   resolved: ResolvedKeybindings,
@@ -278,7 +297,7 @@ export function coreActionOnChord(
   { command = false }: { command?: boolean } = {},
 ): ResolvedKeybindingAction | null {
   return resolved.actions.find((action) => action.def && action.id !== exceptId
-    && action.chords.some((existing) => keyChordsOverlap(existing, chord)
+    && action.chords.some((existing) => (keyChordsOverlap(existing, chord) && !isTerminalOnlyDefault(action, existing))
       || (!command && existing.key === "digit" && /^[1-9]$/.test(chord.key) && keyChordsOverlap({ ...existing, key: chord.key }, chord))))
     ?? null;
 }

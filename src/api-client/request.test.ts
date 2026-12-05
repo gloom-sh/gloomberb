@@ -12,6 +12,23 @@ import {
 import { DataServiceUnreachableError, isNetworkFailure } from "../utils/network-failure";
 import { OperationTimeoutError } from "../utils/async-deadline";
 import { debugLog } from "../utils/debug-log";
+import { cloudRequest } from "../public/cloud";
+
+test("plugin Cloud requests reject paths that do not stay on the API origin", async () => {
+  for (const path of ["api/data", "https://example.com/data", "//example.com/data", "/\\example.com/data"]) {
+    await expect(cloudRequest(path)).rejects.toThrow(/Gloom Cloud/);
+  }
+});
+
+test("Cloud requests reject normalized authority references before calling the transport", async () => {
+  const fetchTransport = jest.fn(async () => Response.json({}));
+  const transport = new CloudApiRequestTransport({ fetchTransport });
+  const { host } = new URL(transport.baseUrl);
+  for (const prefix of ["/\\", "/\t/", "/\n\\", "/\r/", " \t//"]) {
+    await expect(transport.request(`${prefix}${host}/health`)).rejects.toThrow(/Gloom Cloud API path/);
+  }
+  expect(fetchTransport).not.toHaveBeenCalled();
+});
 
 function responseWithBody(body: () => Promise<string>): Response {
   return {
@@ -914,6 +931,27 @@ describe("CloudApiRequestTransport shared reads", () => {
     b.abort(new Error("b left"));
     await expect(second).rejects.toThrow("b left");
     expect(signal?.aborted).toBe(true);
+  });
+
+  test("market GETs only share a response with the same redirect policy", async () => {
+    for (const policies of [[undefined, "error", "manual"], ["error", undefined, "manual"]] as const) {
+      const { promise: ready, resolve: answer } = Promise.withResolvers<void>();
+      const calls: Array<RequestRedirect | undefined> = [];
+      const transport = new CloudApiRequestTransport({
+        fetchTransport: async (_url, init) => {
+          calls.push(init?.redirect);
+          return responseWithBody(async () => {
+            await ready;
+            return JSON.stringify({ redirect: init?.redirect ?? "follow" });
+          });
+        },
+      });
+      const requested = [...policies, ...policies];
+      const pending = requested.map((redirect) => transport.request("/market/quote?symbol=NVDA", { redirect }));
+      answer();
+      expect(await Promise.all(pending)).toEqual(requested.map((redirect) => ({ redirect: redirect ?? "follow" })));
+      expect(calls).toEqual([...policies]);
+    }
   });
 });
 

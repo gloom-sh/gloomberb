@@ -1,4 +1,5 @@
 import { saveConfig } from "../data/config/store";
+import { withoutEmbeddedPanes } from "../layout/embedded-pane-id";
 import type { AppConfig } from "../types/config";
 import { debugLog } from "../utils/debug-log";
 import { measurePerfAsync } from "../utils/perf-marks";
@@ -12,8 +13,9 @@ const log = debugLog.createLogger("persist");
 
 type ConfigSource = AppConfig | (() => AppConfig);
 
+/** The config to write. A pane embedded in another sees itself in the layout it reads; a save it asks for leaves it out. */
 function resolveConfig(source: ConfigSource): AppConfig {
-  return typeof source === "function" ? source() : source;
+  return withoutEmbeddedPanes(typeof source === "function" ? source() : source);
 }
 
 const configSaveScheduler = createPersistScheduler<ConfigSource>({

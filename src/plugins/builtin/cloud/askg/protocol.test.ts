@@ -1,9 +1,15 @@
 import { describe, expect, test } from "bun:test";
+import type { PaneFunctionCatalog } from "../../../../cli/pane-functions/catalog";
+import type { NextEarnings, Quote } from "../../../../types/financials";
 import type { HeadlessPaneDefinition } from "../../../../types/headless";
+import type { PaneDef, PaneTemplateDef } from "../../../../types/plugin";
+import type { TickerRecord } from "../../../../types/ticker";
 import { marketValuationHeadless } from "../../macro/market-valuation/headless";
 import { artifactUrlDestination } from "./artifacts";
 import { askgReducer, EMPTY_ASKG_CONVERSATION } from "./model";
+import { createAnswerPaneReader, placeablePanes } from "./answer-panes";
 import { answerSegments, withoutBlockTags } from "./placed-blocks";
+import { askgSignals } from "./signals";
 import {
   ASKG_PROTOCOL_VERSION,
   TOOL_NAME_PATTERN,
@@ -78,6 +84,91 @@ test("an answer that places its blocks reads as text and blocks in the order wri
     segment.kind === "text" ? segment.text : segment.kind
   ))).toEqual(["Revenue grew [1].", "charts", "By segment:", "table", "Again and done."]);
   expect(withoutBlockTags(answer)).toBe("Revenue grew [1].\n\nBy segment:\nAgain and done.");
+});
+
+test("a pane an answer names is drawn only as a listed function, on an argument, with options that function declares", () => {
+  const chart: HeadlessPaneDefinition<"rows"> = {
+    shape: "rows",
+    argument: { kind: "ticker" },
+    options: [{ key: "range", description: "Range", type: "enum", values: [{ value: "1M" }, { value: "1Y", aliases: ["year"] }] }],
+    load: () => ({ rows: [] }),
+  };
+  const none: HeadlessPaneDefinition<"rows"> = { shape: "rows", argument: { kind: "none" }, options: [], load: () => ({ rows: [] }) };
+  const pane = (id: string): PaneDef => ({ id, name: id, component: () => null, defaultPosition: "left" });
+  const template = (prefix: string, paneId: string, headless: HeadlessPaneDefinition): PaneTemplateDef => (
+    { id: `${paneId}-pane`, paneId, label: prefix, description: prefix, shortcut: { prefix }, headless }
+  );
+  const catalog: PaneFunctionCatalog = {
+    panes: new Map([["chart", pane("chart")], ["calendar", pane("calendar")], ["notes", pane("notes")]]),
+    // NOTE is a function of the app that no answer may place.
+    paneTemplates: new Map([template("GP", "chart", chart), template("ECO", "calendar", none), template("NOTE", "notes", chart)].map((entry) => [entry.id, entry])),
+    destroy() {},
+  };
+
+  // What the server is told this app draws: the listed functions it has, with the values their options take.
+  expect(placeablePanes(catalog)).toEqual([
+    { code: "GP", arg: "ticker", shows: "price chart", options: { range: ["1M", "1Y"] } },
+    { code: "ECO", arg: "none", shows: "economic calendar" },
+  ]);
+
+  const read = createAnswerPaneReader(catalog);
+  expect(read("GP NVDA --range 1Y")).toEqual({ command: { code: "GP", arg: "NVDA", options: { range: "1Y" } }, rows: 18 });
+  expect(read("gp NVDA AMD --range=year")?.command).toEqual({ code: "GP", arg: "NVDA,AMD", options: { range: "year" } });
+  expect(read("ECO")?.command).toEqual({ code: "ECO", arg: "", options: {} });
+  for (const words of ["GP", "GP NVDA --range 10Y", "GP NVDA --theme dark", "GP NVDA --range", "ECO NVDA", "NOTE NVDA", "XX NVDA", ""]) {
+    expect(read(words)).toBeNull();
+  }
+  expect(createAnswerPaneReader(null)("GP NVDA")).toBeNull();
+
+  // In the answer a pane's tag is a block of its own: once, never while it is still arriving, and gone from a copy of the text.
+  const answer = "Down on the week [1].\n[[pane:GP NVDA --range 1Y]]\nAgain [[pane:GP NVDA --range 1Y]] and [[chart:chart_9]] done.";
+  expect(answerSegments(`${answer}\n[[pane:GP AM`, undefined, true)).toEqual([
+    { kind: "text", text: "Down on the week [1]." },
+    { kind: "pane", words: "GP NVDA --range 1Y" },
+    { kind: "text", text: "Again and done." },
+  ]);
+  expect(withoutBlockTags(answer)).toBe("Down on the week [1].\nAgain and done.");
+});
+
+test("a signal in the person's names is one a ticker, from a price of the session it names, holdings first", () => {
+  const now = Date.parse("2026-12-05T10:00:00Z");
+  const friday = Date.parse("2026-12-04T21:00:00Z");
+  const ticker = (symbol: string, held: boolean, assetCategory = "STK") => ({
+    metadata: {
+      ticker: symbol, exchange: "NASDAQ", currency: "USD", name: `${symbol} Holdings, Inc.`, assetCategory,
+      portfolios: held ? ["main"] : [], watchlists: held ? [] : ["tech"], positions: held ? [{ portfolio: "main", shares: 10, broker: "manual" }] : [],
+      broker_contracts: [], custom: {}, tags: [],
+    },
+  }) as unknown as TickerRecord;
+  const quote = (changePercent: number, more: Partial<Quote> = {}): Quote => ({
+    symbol: "X", price: 100, currency: "USD", change: changePercent, changePercent, lastUpdated: friday, marketState: "CLOSED",
+    exchangeName: "NASDAQ", high52w: 200, low52w: 50, ...more,
+  }) as Quote;
+  const quotes: Record<string, Quote | null> = {
+    HELD: quote(-4.2),
+    QUIET: quote(0.4),
+    LOW: quote(-6, { price: 50.1 }),
+    // Prices that are no ground for a signal: one of no session in particular, one too old to be this session's.
+    NOMINAL: quote(-9, { nominalPrice: { session: "2026-12-04", lastTraded: null } }),
+    OLD: quote(-9, { lastUpdated: Date.parse("2026-11-20T21:00:00Z") }),
+    OPTION: quote(-30),
+    SOON: quote(0.1),
+  };
+  const signals = askgSignals({
+    config: { watchlists: [{ id: "tech", name: "Tech" }] } as never,
+    tickers: [ticker("LOW", false), ticker("QUIET", true), ticker("HELD", true), ticker("NOMINAL", true), ticker("OLD", true), ticker("OPTION", true, "OPT"), ticker("SOON", false)],
+    quoteOf: (entry) => quotes[entry.metadata.ticker] ?? null,
+    nextEarningsOf: (entry) => (entry.metadata.ticker === "SOON" || entry.metadata.ticker === "LOW" ? { date: "2026-12-09", timing: "amc" } as NextEarnings : null),
+    now,
+  });
+  expect(signals.map((signal) => [signal.symbol, signal.kind, signal.place, signal.line])).toEqual([
+    // Friday's move read on a Saturday is said to be Friday's, and the holding comes first.
+    ["HELD", "move", "Portfolio", "Down 4.2% on Friday, at $100.00"],
+    // At its low and reporting on Wednesday: one card, for the stronger of the two.
+    ["LOW", "low", "Tech", "At $50.10, down 6% on Friday"],
+    ["SOON", "earnings", "Tech", "Reports on Wednesday after the close"],
+  ]);
+  expect(signals[0]).toMatchObject({ name: "HELD Holdings", direction: "down", question: "Why did HELD fall 4.2% on Friday?" });
 });
 
 function jsonRoundTrip<T>(value: T): T {

@@ -104,6 +104,7 @@ export function LayoutMarketplaceGallery({
   const activeIndex = useAppSelector((state) => state.config.activeLayoutIndex);
   const currentLayout = useAppSelector((state) => state.config.layout);
   const currentPaneState = useAppSelector((state) => state.paneState);
+  const pluginConfig = useAppSelector((state) => state.config.pluginConfig);
   const { signedIn } = usePlanAccess();
   const discover = useLayoutMarketplace(true, signedIn);
   const teamSnapshot = useSyncExternalStore(
@@ -125,9 +126,9 @@ export function LayoutMarketplaceGallery({
   // A capture's active layout holds the captured pane alone (`shot LAY`): the reader's own layouts are the others.
   const capture = usePaneCapture();
   const owned = useMemo(
-    () => filterGalleryEntries(buildOwnedEntries(layouts, activeIndex, { panes, teams, remoteRevisions }), query, panes)
+    () => filterGalleryEntries(buildOwnedEntries(layouts, activeIndex, { panes, teams, remoteRevisions, config: { pluginConfig } }), query, panes)
       .filter((entry) => !capture || entry.index !== activeIndex),
-    [activeIndex, capture, layouts, panes, query, remoteRevisions, teams],
+    [activeIndex, capture, layouts, panes, pluginConfig, query, remoteRevisions, teams],
   );
   const community = useMemo(
     () => filterGalleryEntries(buildCommunityEntries(discover.state.items), query, panes),
@@ -339,7 +340,7 @@ export function LayoutMarketplaceGallery({
     if (entry.index === null) return;
     const saved = savedFor(entry);
     const content = contentFor(entry);
-    const payload = publishableMarketplaceLayout(content.layout, content.paneState, panes);
+    const payload = publishableMarketplaceLayout(content.layout, content.paneState, panes, { config: { pluginConfig } });
     const requires = requirementsFor(content.layout);
     const origin = saved?.origin;
 
@@ -396,7 +397,7 @@ export function LayoutMarketplaceGallery({
     } finally {
       setPublishing(false);
     }
-  }, [chooseTeam, contentFor, dispatch, layouts.length, panes, pluginRegistry, promptName, pullTeamUpdates, requestSignIn, requirementsFor, resolveConflict, savedFor, signedIn, teamLayouts]);
+  }, [chooseTeam, contentFor, dispatch, layouts.length, panes, pluginConfig, pluginRegistry, promptName, pullTeamUpdates, requestSignIn, requirementsFor, resolveConflict, savedFor, signedIn, teamLayouts]);
 
   const unlink = useCallback((entry: GalleryEntry) => {
     if (entry.index === null || !savedFor(entry)?.origin) return;
@@ -493,7 +494,7 @@ export function LayoutMarketplaceGallery({
     try {
       const item = await discover.publish(
         name,
-        publishableMarketplaceLayout(currentLayout, currentPaneState, panes),
+        publishableMarketplaceLayout(currentLayout, currentPaneState, panes, { config: { pluginConfig } }),
       );
       try {
         await renderer.copyText(publicMarketplaceLayoutUrl(item.id));
@@ -509,7 +510,7 @@ export function LayoutMarketplaceGallery({
     } finally {
       setPublishing(false);
     }
-  }, [activeIndex, currentLayout, currentPaneState, dialog, discover, layouts, panes, pluginRegistry, renderer, requestSignIn, signedIn]);
+  }, [activeIndex, currentLayout, currentPaneState, dialog, discover, layouts, panes, pluginConfig, pluginRegistry, renderer, requestSignIn, signedIn]);
 
   const search = useGallerySearch();
   // Unscoped, like the view's keys: the pane menu opened over the gallery
@@ -524,6 +525,8 @@ export function LayoutMarketplaceGallery({
       changeQuery("");
       search.blur();
     } else if (detailId) setDetailId(null);
+    // A search left in place is the next thing Esc takes back, as in every list pane.
+    else if (query.trim()) changeQuery("");
     else close();
   }, { enabled: focused && !dialogOpen, phase: "before", allowEditable: true });
 

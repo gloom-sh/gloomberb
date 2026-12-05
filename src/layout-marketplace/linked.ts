@@ -2,7 +2,7 @@ import type { PaneRuntimeState } from "../core/state/app/types";
 import type { LayoutConfig, LayoutOrigin, SavedLayout } from "../types/config";
 import type { PaneDef } from "../types/plugin";
 import { layoutContentFingerprint, type CloudLayoutEntry } from "./cloud";
-import { publishableMarketplaceLayout } from "../shares/portable-layout";
+import { publishableMarketplaceLayout, type PublishableLayoutContext } from "../shares/portable-layout";
 import { logFailure } from "../utils/log-failure";
 
 export interface LinkedLayoutStatus {
@@ -27,9 +27,10 @@ function fingerprintSavedLayout(
   layout: LayoutConfig,
   paneState: Record<string, PaneRuntimeState>,
   panes: ReadonlyMap<string, PaneDef>,
+  config: PublishableLayoutContext["config"],
 ): string | null {
   try {
-    return layoutContentFingerprint(publishableMarketplaceLayout(layout, paneState, panes), derivesTitle(panes));
+    return layoutContentFingerprint(publishableMarketplaceLayout(layout, paneState, panes, { config }), derivesTitle(panes));
   } catch (error) {
     return logFailure("layout-marketplace.linked", "Fingerprint linked layout failed", null)(error);
   }
@@ -39,12 +40,14 @@ export function linkedLayoutStatus(
   saved: Pick<SavedLayout, "layout" | "paneState" | "origin">,
   panes: ReadonlyMap<string, PaneDef>,
   remoteRevision: number | null | undefined,
+  config?: PublishableLayoutContext["config"],
 ): LinkedLayoutStatus | null {
   if (!saved.origin) return null;
   const fingerprint = fingerprintSavedLayout(
     saved.layout,
     (saved.paneState ?? {}) as Record<string, PaneRuntimeState>,
     panes,
+    config,
   );
   return {
     origin: saved.origin,

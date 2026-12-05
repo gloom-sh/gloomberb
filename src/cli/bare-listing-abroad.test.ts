@@ -286,7 +286,7 @@ test("a rendered table keeps the figures, notices and source beside it, and an e
     visibleKeyValues: [{ label: "Period", text: "Period 30 Jun 2026", value: "30 Jun 2026" },
       { label: "Net funds", text: "Net funds -31 63 new, 94 exited", value: "-31", detail: "63 new, 94 exited" }],
     semanticUi: [
-      { id: "ui:1", role: "report-notice", label: "13F quarter", actions: [], metadata: { text: "30 Sep holders not indexed yet (13Fs due 16 Nov); showing 30 Jun" } },
+      { id: "ui:1", role: "report-notice", label: "13F quarter", actions: [], metadata: { text: "30 Sep holders still being indexed; showing 30 Jun" } },
       { id: "ui:2", role: "report-freshness", label: "13F holders", actions: [], metadata: { source: "SEC EDGAR", status: "not-a-feed", basis: "13F filings", asOf: "2026-06-30" } },
     ],
   }).mockResolvedValueOnce({
@@ -301,7 +301,7 @@ test("a rendered table keeps the figures, notices and source beside it, and an e
   try {
     const held = await runFrankfurtDesPrinted(config);
     const text = serializeCliResult(held.result, DEFAULT_CLI_OPTIONS, held.options);
-    expect(text).toContain("30 Sep holders not indexed yet (13Fs due 16 Nov); showing 30 Jun\n\nPeriod: 30 Jun 2026\nNet funds: -31 · 63 new, 94 exited");
+    expect(text).toContain("30 Sep holders still being indexed; showing 30 Jun\n\nPeriod: 30 Jun 2026\nNet funds: -31 · 63 new, 94 exited");
     expect(held.result.data.freshness).toMatchObject({ source: "SEC EDGAR", asOf: "2026-06-30", status: "not-a-feed" });
     expect(held.result.failure).toBeUndefined();
     const explained = await runFrankfurtDes(config);

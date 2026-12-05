@@ -5,6 +5,7 @@ import {
   Button,
   DataTableStackView,
   EmptyState,
+  Notice,
   QueryBar,
   useQueryBarSearch,
   usePaneFooter,
@@ -13,10 +14,14 @@ import {
   type PaneFooterSegment,
 } from "../../../../components";
 import { usePluginPaneState } from "../../../runtime";
-import { useAppConfig, usePaneSettingValue } from "../../../../public/react";
+import { usePaneSettingValue } from "../../../../public/react";
+import { useReaderClockZone } from "../../../../components/use-reader-clock-zone";
 import { readerTimeZone, zonedClock } from "../../../../utils/utc-time";
 import { usePaneInstance } from "../../../../state/app/context";
 import { commandRequestParams } from "../../shared/command-tab";
+import { cpiCalendarYearGapReason } from "../../shared/cpi-year-gap";
+import { draftTextFilter, useDraftField } from "../../shared/draft-field";
+import { errorMessage } from "../../../../utils/errors";
 import { useAsyncResource } from "../../../../react/async-resource";
 import { useAutoRefresh } from "../../../../react/auto-refresh";
 import { usePaneVisible } from "../../../../state/app/activity";
@@ -42,6 +47,7 @@ import {
   figureGap,
   figureGapText,
   calendarDisplayRows,
+  dateKey,
   dayLabel,
   econEventName,
   econFigureCell,
@@ -52,7 +58,10 @@ import {
   impactIndicator,
   loadCalendar,
   lowerImpactHidden,
+  econCalendarDay,
   eventCountry,
+  loadCalendarFrom,
+  parseEcoArgument,
   matchesCountry,
   matchesEventSearch,
   matchesImpact,
@@ -113,12 +122,11 @@ function EconCalendarPane({ focused, width, height }: PaneProps) {
   useEffect(() => {
     if (shown === cached && calendar.savedAt != null) calendar.load();
   }, [cached, calendar.load, calendar.savedAt, shown]);
-  const loading = calendar.loading || (!shown && !calendar.error);
-  const events = shown?.data ?? NO_EVENTS;
+  const currentEvents = shown?.data ?? NO_EVENTS;
   const stale = shown?.stale ?? false;
   const fetchedAt = shown?.fetchedAt ?? null;
   // A cache that could not be refreshed arrives as a result, not a failure.
-  const error = calendar.error ?? (loading || shown?.source === "stale-fallback" ? null : shown?.refreshError ?? null);
+  const currentError = calendar.error ?? (calendar.loading || (!shown && !calendar.error) || shown?.source === "stale-fallback" ? null : shown?.refreshError ?? null);
   // The selected row and the open event are remembered by event id, so a
   // reload or a shared layout comes back to the same release.
   const [selectedKey, setSelectedKey] = usePluginPaneState<string | null>("selectedKey", null);
@@ -142,6 +150,32 @@ function EconCalendarPane({ focused, width, height }: PaneProps) {
     setCountryFilter(requestedCountry);
   }, [countryPending, countryRequest, requestedCountry, setCountryFilter, setShownCountryRequest]);
   const [now, setNow] = useState(Date.now());
+  // The day the calendar lists from (`ECO US 2026-11-10`, the Date field, `fn ECO --from`); empty lists it as it
+  // opens, on the present. A day before today reads the stored calendar, which keeps each release and its figures
+  // after the current calendar has dropped it.
+  const [fromDay, setFromDay] = usePaneSettingValue<string>("from", "");
+  const dateField = useDraftField(fromDay);
+  const [dateError, setDateError] = useState<string | null>(null);
+  const pastFrom = fromDay && fromDay < new Date(now).toISOString().slice(0, 10) ? fromDay : null;
+  const loadStored = useCallback(async () => ({ day: pastFrom!, read: await loadCalendarFrom(pastFrom!) }), [pastFrom]);
+  const storedResource = useAsyncResource(pastFrom ? loadStored : null);
+  const stored = pastFrom && storedResource.data?.day === pastFrom ? storedResource.data.read : null;
+  const storedEvents = stored?.events ?? null;
+  const awaitingStored = !!pastFrom && !stored && !storedResource.error;
+  // A server that keeps no past releases, or one that could not be reached, lists the current calendar instead, and says so.
+  const storedUnread = !pastFrom ? null
+    : storedResource.error ? `${storedResource.error}; listing the current calendar`
+    : stored && !stored.events ? (stored.failure ? `Past releases could not be read (${stored.failure}); listing the current calendar`
+      : "This server keeps no past releases; listing the current calendar")
+    : null;
+  const events = storedEvents ?? currentEvents;
+  const loading = awaitingStored || calendar.loading || (!shown && !calendar.error);
+  const error = storedEvents ? null : currentError;
+  // A day before the first the stored calendar lists says where it starts.
+  const storedFrom = stored?.events ? stored.listedFrom ?? stored.storedFrom : null;
+  const listedBefore = pastFrom && stored?.events && (storedFrom == null || storedFrom > pastFrom)
+    ? storedFrom ? `Listed from ${shortDayLabel(dayStart(storedFrom))}; nothing earlier is stored` : "No past releases are stored"
+    : null;
   const [openKey, setOpenKey] = usePluginPaneState<string | null>("openKey", null);
   const [search, setSearch] = usePluginPaneState("search", "");
   const searchFocus = useQueryBarSearch();
@@ -211,30 +245,61 @@ function EconCalendarPane({ focused, width, height }: PaneProps) {
       nowRowIdx = r;
     }
   }
+  // A day to list from: its first release, with its day header above it; the last release before it when none is that late.
+  const fromEventIdx = !fromDay ? -1
+    : ((index) => index >= 0 ? index : filtered.length - 1)(filtered.findIndex((ev) => dateKey(ev.date) >= fromDay));
+  let fromRowIdx = fromEventIdx >= 0 ? eventIdxToRowIdx.get(fromEventIdx) ?? -1 : -1;
+  while (fromRowIdx > 0 && rows[fromRowIdx - 1]!.kind !== "event") fromRowIdx -= 1;
   // Without a remembered row the pane sits at the present: the next release,
-  // or the latest one once the week's releases are all out.
+  // or the latest one once the week's releases are all out; or at the day it lists from.
+  const anchorEventIdx = fromDay ? fromEventIdx : nextUpcomingEventIdx;
   const rememberedIdx = filtered.findIndex((ev) => ev.id === selectedKey);
   const selectedIdx = rememberedIdx >= 0 ? rememberedIdx
-    : nextUpcomingEventIdx >= 0 ? nextUpcomingEventIdx : Math.max(0, filtered.length - 1);
+    : anchorEventIdx >= 0 ? anchorEventIdx : Math.max(0, filtered.length - 1);
 
   // The present at the top of the table: NOW a few rows down for context, but
   // never above today, so a Saturday opens on NOW and Monday rather than on
   // Friday's last releases. Asked for on open, on a filter change and on a
   // forced reload; it holds until the user scrolls or moves the selection.
-  const presentRowIdx = nowRowIdx >= 0 ? Math.max(0, todayRowIdx, nowRowIdx - 3) : -1;
+  const presentRowIdx = fromDay ? fromRowIdx : nowRowIdx >= 0 ? Math.max(0, todayRowIdx, nowRowIdx - 3) : -1;
   const [presentRequest, setPresentRequest] = useState(1);
   const [presentAnchor, setPresentAnchor] = useState<{ index: number; version: number; align?: "center" } | null>(null);
   const servedPresentRequest = useRef(0);
   useEffect(() => {
-    if (servedPresentRequest.current === presentRequest || filtered.length === 0) return;
-    // On open the selection moves to the next release as well.
-    if (servedPresentRequest.current === 0 && nextUpcomingEventIdx >= 0) {
-      setSelectedKey(filtered[nextUpcomingEventIdx]?.id ?? null);
+    // A day before today waits for the stored calendar, so the table is not placed on the current one first.
+    if (servedPresentRequest.current === presentRequest || filtered.length === 0 || awaitingStored) return;
+    // On open the selection moves to the next release (or the day listed from) as well.
+    if (servedPresentRequest.current === 0 && anchorEventIdx >= 0) {
+      setSelectedKey(filtered[anchorEventIdx]?.id ?? null);
     }
     servedPresentRequest.current = presentRequest;
     setPresentAnchor(presentRowIdx >= 0 ? { index: presentRowIdx, version: presentRequest } : null);
-  }, [filtered.length, presentRequest]);
+  }, [awaitingStored, filtered.length, presentRequest]);
   const returnToPresent = useCallback(() => setPresentRequest((request) => request + 1), []);
+  // A new day to list from, from the field or a command, places the table on it.
+  const shownFrom = useRef(fromDay);
+  useEffect(() => {
+    if (shownFrom.current === fromDay) return;
+    shownFrom.current = fromDay;
+    setSelectedKey(null);
+    returnToPresent();
+  }, [fromDay, returnToPresent, setSelectedKey]);
+  const selectDate = useCallback((value: string) => {
+    try {
+      const next = econCalendarDay(value);
+      setFromDay(next);
+      dateField.setDraft(next);
+      setDateError(null);
+      dateField.leave();
+      // The same day again goes back to it.
+      if (next === fromDay) {
+        setSelectedKey(null);
+        returnToPresent();
+      }
+    } catch (failure) {
+      setDateError(errorMessage(failure));
+    }
+  }, [dateField, fromDay, returnToPresent, setFromDay, setSelectedKey]);
   const leavePresent = useCallback(() => setPresentAnchor(null), []);
 
   // A release an alert opened the calendar on: its row selected, in the middle of the table, past a filter, a search
@@ -305,7 +370,8 @@ function EconCalendarPane({ focused, width, height }: PaneProps) {
   // The desktop and the web lead each country's code with its flag.
   const flagged = useUiCapabilities().nativePaneChrome === true;
   // A reader who set a time zone (`config set timezone`) gets their clock in a column beside UTC.
-  const readerZone = readerTimeZone(useAppConfig().timezone);
+  // The reader's clock beside UTC: the timezone setting, else the system's, as news and footers read their times.
+  const readerZone = readerTimeZone(useReaderClockZone());
   // `awaiting` under Actual on a release past its time: the column keeps the word whole.
   const actualNote = useMemo(() => actualNoteWidth(filtered, now, events), [events, filtered, now]);
   const { columns, exportColumns, exportInReaderOrder } = useMemo(
@@ -355,6 +421,8 @@ function EconCalendarPane({ focused, width, height }: PaneProps) {
   const noConsensus = !!focusedEvent && awaitsConsensus(focusedEvent);
   // The row in hand is past its time and its figure is not in yet: when it was due, or that the source has none.
   const focusedGap = focusedEvent ? figureGap(focusedEvent, now, events) : null;
+  // A US CPI y/y BLS could not publish says why, as `econ` does under its table.
+  const unpublished = focusedEvent ? cpiCalendarYearGapReason(focusedEvent) : null;
   const awaitedFigure = focusedEvent && focusedGap ? figureGapText(focusedEvent, focusedGap) : null;
   // The blank time on the row in hand, with why: a bank whose calendar gives the day and not the time.
   const noTimeNote = focusedEvent && hasNoStatedTime(focusedEvent) ? noTimeNoteText(focusedEvent.timeNote!) : null;
@@ -378,15 +446,20 @@ function EconCalendarPane({ focused, width, height }: PaneProps) {
     ...(pastListingStatus ? [{ id: "listed-through", parts: [{ text: pastListingStatus, tone: "muted" as const }],
       variants: [[{ text: `releases through ${shortDayLabel(dayStart(releasesThrough!))}`, tone: "muted" as const }]] }] : []),
     ...(showStale ? [{ id: "stale", parts: [{ text: "STALE", tone: "warning" as const }] }] : []),
+    ...(storedUnread ? [{ id: "stored-unread", parts: [{ text: storedUnread, tone: "warning" as const }],
+      variants: [[{ text: "past releases unread", tone: "warning" as const }]] }] : []),
+    ...(listedBefore && !detailEvent ? [{ id: "listed-before", parts: [{ text: listedBefore, tone: "warning" as const }] }] : []),
     // Behind the warnings, so a narrow footer gives it up before them.
     // The blank time first: of the row in hand's notes it is the one the row cannot say itself.
     ...(noTimeNote ? [{ id: "no-time", parts: [{ text: noTimeNote, tone: "muted" as const }],
       variants: [[{ text: "no time stated", tone: "muted" as const }]] }] : []),
-    ...(awaitedFigure ? [{ id: "awaiting-figure", parts: [{ text: awaitedFigure, tone: "warning" as const }],
+    ...(unpublished ? [{ id: "not-published", parts: [{ text: unpublished, tone: "muted" as const }],
+      variants: [[{ text: "not published", tone: "muted" as const }]] }] : []),
+    ...(awaitedFigure && !unpublished ? [{ id: "awaiting-figure", parts: [{ text: awaitedFigure, tone: "warning" as const }],
       variants: [[{ text: focusedGap === "none" ? "no figure" : "awaiting figure", tone: "warning" as const }]] }] : []),
     ...(noConsensus ? [{ id: "no-consensus", parts: [{ text: NO_CONSENSUS_NOTE, tone: "muted" as const }],
       variants: [[{ text: "no consensus yet", tone: "muted" as const }]] }] : []),
-  ], [allImpactKey, awaitedFigure, detailEvent, focusedGap, hiddenCount, hiddenStatus, listedAfterStatus, nextText, noConsensus, noTimeNote, pastListingStatus, releasesThrough, showStale, width]);
+  ], [allImpactKey, awaitedFigure, detailEvent, unpublished, focusedGap, hiddenCount, hiddenStatus, listedAfterStatus, listedBefore, nextText, noConsensus, noTimeNote, pastListingStatus, releasesThrough, showStale, storedUnread, width]);
   // A report of the pane (`gloom fn ECO`) says it too.
   const listedThrough = listedEnd;
   useRemoteUiNode(listedAfter && listedThrough ? {
@@ -426,12 +499,14 @@ function EconCalendarPane({ focused, width, height }: PaneProps) {
     hints: [
       { id: "impact", key: "f", label: " impact", title: "Next Impact", onPress: () => cycleImpactFilter(1) },
       { id: "region", key: "c", label: " region", title: "Next Region", onPress: () => cycleCountryFilter(1) },
+      // The day to list from, as GC and CTM take theirs.
+      { id: "date", key: "d", label: "ate", title: "List From a Date", onPress: dateField.focus },
     ],
     keys: [
       { id: "impact-back", key: "Shift+F", label: "", onPress: () => cycleImpactFilter(-1) },
       { id: "region-back", key: "Shift+C", label: "", onPress: () => cycleCountryFilter(-1) },
     ],
-  } : null, [cycleCountryFilter, cycleImpactFilter, listOpen]);
+  } : null, [cycleCountryFilter, cycleImpactFilter, dateField.focus, listOpen]);
 
   const openDisplayRow = useCallback((row: DisplayRow) => {
     if (row.kind !== "event") return;
@@ -518,10 +593,17 @@ function EconCalendarPane({ focused, width, height }: PaneProps) {
           options: [...COUNTRY_CYCLE, ...(COUNTRY_CYCLE.includes(countryFilter) ? [] : [countryFilter])]
             .map((value) => ({ value, label: value === "all" ? "All" : value.split(",").join(", ") })),
           onChange: (value: string) => selectCountryFilter(value as CountryFilter) },
+        draftTextFilter(dateField, focused && !detailEvent, "date", "Date", "today", selectDate, fromDay),
       ]}
       meta={selectedEvent ? dayLabel(selectedEvent.date, today) : undefined}
     />
   );
+  const rootBefore = dateError ? (
+    <Box flexDirection="column" width={width}>
+      {filterControls}
+      <Notice tone="negative">{dateError}</Notice>
+    </Box>
+  ) : filterControls;
 
   const detailContent = detailEvent ? (
     <EconDetailView
@@ -537,14 +619,14 @@ function EconCalendarPane({ focused, width, height }: PaneProps) {
 
   return (
     <DataTableStackView<DisplayRow, EconCalendarColumn>
-      focused={focused && !searchFocus.active}
+      focused={focused && !searchFocus.active && !dateField.active}
       detailOpen={!!detailEvent}
       onBack={() => setOpenKey(null)}
       detailTitle={detailEvent ? econEventName(detailEvent) : undefined}
       detailContent={detailContent}
       rootWidth={width}
-      rootHeight={Math.max(1, height - 1)}
-      rootBefore={filterControls}
+      rootHeight={Math.max(1, height - 1 - (dateError ? 1 : 0))}
+      rootBefore={rootBefore}
       onRootKeyDown={handleRootKeyDown}
       selection={{
         kind: "index",
@@ -617,6 +699,14 @@ export const economicCalendarModule: PluginModule = {
         return parsed.filter;
       },
     }, {
+      key: "from",
+      type: "string",
+      placeholder: "date",
+      description: "The first day to list: an earlier day lists the releases since, with their figures",
+      example: "--from 2026-11-10",
+      exampleWithoutArgument: true,
+      normalize: (value) => econCalendarDay(String(value ?? ""), new Date(), "--from"),
+    }, {
       key: "impact",
       type: "enum",
       values: [{ value: "high" }, { value: "medium", aliases: ["med"] }, { value: "low" }, { value: "all" }],
@@ -647,7 +737,7 @@ export const economicCalendarModule: PluginModule = {
     shortcut: {
       prefix: "ECO",
       argKind: "text", argOnlySelects: true,
-      argPlaceholder: "countries",
+      argPlaceholder: "countries, date",
       argOptional: true,
       openWithoutArg: true,
       argOptions: () => [
@@ -657,12 +747,16 @@ export const economicCalendarModule: PluginModule = {
         { value: "MX,BR,ZA,IN,KR", label: "Mexico, Brazil, South Africa, India and Korea" },
       ],
     },
+    // `ECO US 2026-11-10` lists the US from that day; a command without a day lists from today.
     createInstance: (_context, options) => {
       const typed = options?.arg?.trim();
-      if (!typed) return {};
-      const parsed = parseCountryFilter(typed);
-      if ("error" in parsed) throw new Error(`${parsed.error} ${COUNTRY_FILTER_HINT}`);
-      return { params: commandRequestParams({ country: parsed.filter }) };
+      if (!typed) return { settings: { from: "" } };
+      const parsed = parseEcoArgument(typed);
+      if ("error" in parsed) throw new Error(parsed.error);
+      return {
+        settings: { from: parsed.from },
+        ...parsed.country ? { params: commandRequestParams({ country: parsed.country }) } : {},
+      };
     },
   }],
   setup(ctx) {

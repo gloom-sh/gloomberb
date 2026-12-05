@@ -4,7 +4,9 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from "os";
 import { join } from "path";
 
-import { checkoutRegistryPlugin, linkInstallFolders, registryCheckoutFolder } from "./registry-plugins";
+import { EXTRACTED_PLUGIN_COMMITS } from "../src/plugins/extracted-plugin-catalog";
+import type { RegistryPlugin } from "../src/plugins/marketplace/model";
+import { checkoutRegistryPlugin, linkInstallFolders, registryCheckoutFolder, registryCheckoutTarget, reportFault } from "./registry-plugins";
 
 const root = mkdtempSync(join(tmpdir(), "gloom-registry-checkout-"));
 afterAll(() => rmSync(root, { recursive: true, force: true }));
@@ -56,7 +58,7 @@ describe("registry checkout folders", () => {
     const dir = join(root, "plugins");
     mkdirSync(dir);
     const checkouts = ["gloom-sh", "someone-else"].map((owner) => {
-      const checkout = { id: owner, dir: join(dir, registryCheckoutFolder(`${owner}/gloom-ibkr`)), installName: "gloom-ibkr" };
+      const checkout = { id: owner, repo: `${owner}/gloom-ibkr`, dir: join(dir, registryCheckoutFolder(`${owner}/gloom-ibkr`)), installName: "gloom-ibkr" };
       mkdirSync(checkout.dir);
       writeFileSync(join(checkout.dir, "owner"), owner);
       return checkout;
@@ -68,4 +70,25 @@ describe("registry checkout folders", () => {
     expect(checkouts.map((checkout) => readFileSync(join(checkout.dir, "owner"), "utf8"))).toEqual(["gloom-sh", "someone-else"]);
     expect(readFileSync(join(dir, "gloom-ibkr", "owner"), "utf8")).toBe("gloom-sh");
   });
+});
+
+// CI checks a plugin where users' installs land, so a pin this checkout ships is checked before it ships.
+test("registry plugins are checked out at the commit installs land on", () => {
+  const row = (fields: Partial<RegistryPlugin>) => ({ id: "power", name: "Power", tier: "official", repo: "gloom-sh/gloom-power", ...fields }) as RegistryPlugin;
+  expect(registryCheckoutTarget(row({}))).toEqual({ commit: EXTRACTED_PLUGIN_COMMITS["gloom-sh/gloom-power"]! });
+  const tagged = { ref: "v1.0.1", commit: "a".repeat(40) };
+  expect(registryCheckoutTarget(row(tagged))).toEqual(tagged);
+  // A community plugin, and an official one the bundled table does not know, follow the registry row.
+  expect(registryCheckoutTarget(row({ tier: "community", repo: "someone/gloom-power" }))).toMatchObject({ repo: "someone/gloom-power" });
+  expect(registryCheckoutTarget(row({ repo: "gloom-sh/gloom-new" }))).toMatchObject({ repo: "gloom-sh/gloom-new" });
+});
+
+test("a report that calls something the host no longer has is a fault; one that cannot reach the service is not", () => {
+  // `gloom --json fn POWER` on 0.20.27, and the same report offline once fixed.
+  const broken = { stdout: "", stderr: JSON.stringify({ ok: false, error: { code: "cli_error", message: "client.getCloudPowerBoard is not a function. (In 'client.getCloudPowerBoard(filter, signal)', 'client.getCloudPowerBoard' is undefined)" } }, null, 2) };
+  const offline = { stdout: "", stderr: JSON.stringify({ ok: false, error: { code: "service_unreachable", message: "Gloom couldn't reach its data service" } }) };
+  expect(reportFault(broken)).toStartWith("client.getCloudPowerBoard is not a function");
+  expect(reportFault(offline)).toBeNull();
+  expect(reportFault({ stdout: JSON.stringify({ ok: true, data: { note: "x is not defined" } }), stderr: "" })).toBeNull();
+  expect(reportFault({ stdout: "", stderr: "TypeError: undefined is not an object (evaluating 'ctx.marketData.getQuote')" })).toContain("is not an object");
 });

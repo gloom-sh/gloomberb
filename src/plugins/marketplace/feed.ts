@@ -1,6 +1,6 @@
 import { httpFetch } from "../../utils/http-transport";
 import { createThrottledFetch } from "../../utils/throttled-fetch";
-import { isOfficialPluginRepo } from "../auto-update";
+import { isOfficialPluginRepo } from "../reviewed-pins";
 import type { RegistryFeed, RegistryPlugin } from "./model";
 import { errorMessage } from "../../utils/errors";
 

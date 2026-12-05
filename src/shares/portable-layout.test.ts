@@ -300,6 +300,39 @@ describe("layout marketplace payloads", () => {
     expect(stateFails.title).toBe("Names");
   });
 
+  test("a map without its plugin keeps its legacy home place out of shares and Ask Gloom", () => {
+    const config = createDefaultConfig("/gloom");
+    config.pluginConfig["market-overview"] = { mapHomeArea: " Hong Kong " };
+    const home: PaneInstanceConfig = {
+      instanceId: "world-venue-map:1", paneId: "world-venue-map", title: "Map · Ships · Hong Kong",
+      settings: { place: "hong kong", layer: "ships" },
+    };
+    const away: PaneInstanceConfig = {
+      ...home, instanceId: "world-venue-map:2", title: "Map · Ships · Singapore",
+      settings: { place: "Singapore", layer: "ships" },
+    };
+    config.layout = {
+      dockRoot: null, instances: [home, away], detached: [],
+      floating: [home, away].map(({ instanceId }) => ({ instanceId, x: 0, y: 0, width: 80, height: 24 })),
+    };
+    const shared = publishableMarketplaceLayout(config.layout, {}, new Map(), { config });
+    expect(shared.layout.instances[0]).toMatchObject({ title: "Map · Ships", settings: { layer: "ships" } });
+    expect(shared.layout.instances[0]?.settings).not.toHaveProperty("place");
+    expect(shared.layout.instances[1]).toMatchObject({ title: away.title, settings: away.settings });
+
+    const def: PaneDef = { id: home.paneId, name: home.paneId, component, defaultPosition: "right", personalData: () => null };
+    const attachment = buildAskGloomPaneAttachment({
+      registry: { paneTemplates: new Map(), brokers: new Map(), getPanePluginId: () => null, getBrokerPluginId: () => null },
+      pane: { instance: home, def }, state: createInitialState(config), layout: config.layout,
+      title: home.title!, visibleText: null,
+    });
+    expect(attachment.args).toEqual({ layer: "ships" });
+    expect(attachment.title).toBe("Map · Ships");
+    expect(attachedPaneContext(attachPane(attachment)).layout).toEqual({
+      attachedPane: { title: "Map · Ships", arguments: { layer: "ships" } },
+    });
+  });
+
   test("a team search keeps its query out of the pane definition, shares, and default Ask Gloom context", async () => {
     const def = researchSearchPlugin.panes![0]!;
     const template = researchSearchPlugin.paneTemplates![0]!;

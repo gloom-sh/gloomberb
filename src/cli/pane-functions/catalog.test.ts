@@ -308,7 +308,7 @@ test("a lone match found only through a word of its description is labelled the 
     const entries = await buildPaneCatalogEntries(registry, context);
     const searched = (query: string) => renderPaneCatalogReport(filterPaneCatalogEntries(entries, query), parsePaneCatalogArgs([query]))
       .replace(/\x1b\[[0-9;]*m/g, "");
-    expect(searched("managers")).toStartWith('Closest match for "managers": no function is named for it. Try gloom fn ECO <countries>.\n\nECO  Economic Calendar');
+    expect(searched("managers")).toStartWith('Closest match for "managers": no function is named for it. Try gloom fn ECO <countries, date>.\n\nECO  Economic Calendar');
     // One that takes a ticker leads with it: EVT lists spin-offs, the IPO calendar none.
     expect(searched("spin-off")).toStartWith('Closest match for "spin-off": no function is named for it. Try gloom fn EVT <ticker>.\n\nEVT  Corporate Actions');
     expect(searched("vix")).toStartWith("VIX  VIX Curve");
@@ -557,3 +557,36 @@ test("the command bar's list commands setup names are answered by catalog, never
   expect(appCommandStop("rp", "SPY")?.details).toStartWith("From the shell: gloom portfolio remove <portfolio> SPY\n");
   expect(appCommandStop("AP")?.details).toStartWith("From the shell: gloom portfolio add <portfolio> <ticker>\n");
 });
+
+test("a search names the functions of a plugin Gloom publishes that is not installed, offline too, and never one installed", async () => {
+  const { uninstalledFunctions } = await import("./plugin-code");
+  const published = (id: string, name: string, repo: string, tagline: string, code: string) => ({
+    id, name, tagline, repo, author: { name: "Gloom" }, categories: [], targets: ["tui", "desktop"], hosts: [],
+    contributes: { panes: [], capabilities: [], broker: false, shortcuts: [{ code, name, description: tagline }] },
+    tier: "official", bundled: false, stars: 0,
+  }) as import("../../plugins/marketplace/model").RegistryPlugin;
+  const registry = [
+    published("world-map", "World Map", "gloom-sh/gloom-map", "Trading venues, shipping, chokepoints and ports", "MAP"),
+    published("hackernews", "Hacker News", "gloom-sh/gloom-hackernews", "The front page", "HN"),
+    { ...published("elsewhere", "Map Elsewhere", "someone/maps", "Maps", "MAPX"), tier: "community" as const },
+  ];
+  const sources = { idle: [], running: [], loadRegistry: async () => registry };
+  const codes = async (query: string, over: Partial<typeof sources> = {}, known = new Set<string>()) => (
+    (await uninstalledFunctions(query, { ...sources, ...over }, known)).map((entry) => entry.code)
+  );
+  for (const query of ["map", "world", "MAP", "world map", "chokepoints"]) expect(await codes(query), query).toEqual(["MAP"]);
+  expect(await uninstalledFunctions("map", sources, new Set())).toEqual([
+    { code: "MAP", name: "World Map", plugin: "World Map", install: "gloom install gloom-sh/gloom-map" },
+  ]);
+  expect(await codes("hacker news")).toEqual(["HN"]);
+  expect(await codes("")).toEqual([]);
+  // Installed, it is the catalog's own: loaded, switched off, or checked out under its folder.
+  expect(await codes("map", { running: ["world-map"] })).toEqual([]);
+  expect(await codes("map", { idle: [{ plugin: { id: "world-map", name: "World Map" } as GloomPluginStub, reason: "off" }] })).toEqual([]);
+  expect(await codes("map", { idle: [{ plugin: { id: "maps", name: "Maps" } as GloomPluginStub, reason: "failed", directory: "gloom-map" }] })).toEqual([]);
+  expect(await codes("map", {}, new Set(["MAP"]))).toEqual([]);
+  // With the registry unread, the plugins that left the app still answer from the list it ships.
+  expect(await codes("world map", { loadRegistry: async () => { throw new Error("offline"); } })).toEqual(["MAP"]);
+});
+
+type GloomPluginStub = import("../../types/plugin").GloomPlugin;

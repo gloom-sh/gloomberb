@@ -21,6 +21,7 @@ import { PORTFOLIO_ROW_MENU_KEYS } from "./row-actions";
 import { PORTFOLIO_REORDER_THROTTLE_MS } from "./use-throttled-ticker-order";
 import { useThrottledMemo } from "./use-throttled-memo";
 import { listedSymbol } from "../../../../portfolio/listed-symbol";
+import { EXTENDED_SESSION_MARKS } from "../../../../market-data/market/status";
 
 // Tile text and colour follow quotes a few times a second; tile areas only
 // move on the reorder cadence, so a tick does not reshuffle the layout.
@@ -158,8 +159,11 @@ function buildPortfolioGridItem(
   const held = isPortfolioTab && !followed;
   const primaryColumn = followed ? PRICE_COLUMN : isPortfolioTab ? MARKET_VALUE_COLUMN : MARKET_CAP_COLUMN;
   const primary = getColumnValue(primaryColumn, ticker, financials, context).text;
+  // A holding at an after-hours print says so beside its move, as the summary's Day does (LAST, which marks it
+  // in the table, is not on a tile): the chart and quote beside it headline the close.
+  const session = held ? getColumnValue(PRICE_COLUMN, ticker, financials, context).session : undefined;
   const secondary = held
-    ? `${getColumnValue(DAY_PNL_COLUMN, ticker, financials, context).text} ${change}`
+    ? `${getColumnValue(DAY_PNL_COLUMN, ticker, financials, context).text} ${change}${session ? ` ${EXTENDED_SESSION_MARKS[session]}` : ""}`
     : change;
   const tertiary = followed
     ? null

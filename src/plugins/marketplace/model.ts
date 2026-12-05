@@ -3,6 +3,7 @@ import { compareSemver, formatVersion, requiredGloomberb } from "../../utils/sem
 import { runsExternalPlugins } from "../current-target";
 import { BUILTIN_EDITORIAL } from "../builtin-editorial";
 import { builtinPluginGroupMembers } from "../ownership";
+import { isOfficialPluginRepo, reviewedPluginPin } from "../reviewed-pins";
 import type { FunctionAccess } from "../../cli/pane-functions/function-help";
 import { PACK_PLUGIN_IDS } from "./packs";
 
@@ -343,10 +344,15 @@ export function mergeCatalog(options: {
 export type UpdateFacts = Pick<
   MarketplaceEntry,
   "installed" | "bundled" | "linked" | "installedVersion" | "installedCommit" | "availableVersion" | "availableCommit" | "remoteCommit"
->;
+> & Partial<Pick<MarketplaceEntry, "repo" | "tier">>;
 
 /** The commit an update would land on: the reviewed one, or the remote's head. */
 function targetCommit(entry: UpdateFacts): string | undefined {
+  if (isOfficialPluginRepo(entry.repo)) {
+    return reviewedPluginPin({
+      tier: entry.tier ?? "community", repo: entry.repo, ref: entry.availableVersion, commit: entry.availableCommit,
+    })?.commit;
+  }
   // A registry-listed plugin moves between reviewed commits, never to whatever
   // its default branch holds today, so its own remote does not get a say.
   if (entry.availableVersion || entry.availableCommit) return entry.availableCommit;
@@ -365,6 +371,10 @@ function targetCommit(entry: UpdateFacts): string | undefined {
  */
 export function hasUpdate(entry: UpdateFacts): boolean {
   if (!entry.installed || entry.bundled || entry.linked) return false;
+  if (isOfficialPluginRepo(entry.repo)) {
+    const target = targetCommit(entry);
+    return !!target && target.toLowerCase() !== entry.installedCommit?.toLowerCase();
+  }
   const byVersion = compareSemver(entry.installedVersion, entry.availableVersion);
   if (byVersion !== null) return byVersion < 0;
   const target = targetCommit(entry);
@@ -383,6 +393,7 @@ export function needsRemoteCheck(entry: MarketplaceEntry): boolean {
     && !entry.bundled
     && !entry.linked
     && !!entry.directory
+    && !isOfficialPluginRepo(entry.repo)
     && !entry.availableVersion
     && !entry.availableCommit;
 }
@@ -574,10 +585,12 @@ export function installConsent(
   return {
     title: `Install ${plugin.name}?`,
     body: [
-      `${plugin.name} runs with your full permissions. It is not sandboxed.`,
+      `${plugin.name} runs ${PLUGIN_PERMISSIONS}. It is not sandboxed.`,
       `Source: github.com/${plugin.repo}${pin?.ref ? ` at ${pin.ref}` : ""}${pin?.commit ? ` (${pin.commit.slice(0, 7)})` : ""}`,
       plugin.tier === "official" ? "Published by Gloom." : plugin.tier === "verified" ? "Reviewed by Gloom." : "Community plugin, not reviewed.",
       ...(plugin.hosts.length > 0 ? [`Declares access to ${plugin.hosts.join(", ")}.`] : []),
     ],
   };
 }
+
+export const PLUGIN_PERMISSIONS = "with your full permissions";

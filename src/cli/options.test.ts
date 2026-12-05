@@ -6,6 +6,9 @@ import { parseCliGlobalArgs } from "./options";
 import { inferCliErrorOptions } from "./errors";
 import { cliPlainEnabled, plainByDefault, setCliColorEnabledOverride, setCliPlainOverride, setCliWidthOverride } from "../utils/cli-output";
 import { dateOptionError, isoDateOption, readCalendarDate } from "../utils/calendar-date";
+import { parseEcoArgument } from "../plugins/builtin/macro/econ/calendar-model";
+import { priorWithPeriod, withFedUpperBound } from "../plugins/builtin/macro/econ/figures";
+import { resolveFredMapping } from "../plugins/builtin/macro/econ/fred-series-map";
 
 describe("--decimal", () => {
   test("names a CSV's decimal mark for one run, and is refused without --csv", () => {
@@ -161,5 +164,47 @@ describe("date options", () => {
     expect(readCalendarDate("1/11/2026")).toBeNull();
     expect(readCalendarDate("31/02/2026")).toBeNull();
     expect(dateOptionError("1/11/2026", "--date")).toContain("1/11/2026 is 1 Nov or 11 Jan; type --date 2026-11-01 for 1 Nov or --date 2026-01-11 for 11 Jan");
+  });
+
+  // `ECO 2026-11-10` was refused as an unknown country: the calendar had no way to a past day.
+  test("ECO takes countries and a day to list from in either order, and a date written wrong is the date's error", () => {
+    expect(parseEcoArgument("US 2026-11-10")).toEqual({ country: "US", from: "2026-11-10" });
+    expect(parseEcoArgument("2026-11-10")).toEqual({ country: null, from: "2026-11-10" });
+    expect(parseEcoArgument("Nov 10 2026 mx,br")).toEqual({ country: "MX,BR", from: "2026-11-10" });
+    expect(parseEcoArgument("uk")).toEqual({ country: "GB", from: "" });
+    expect(parseEcoArgument("2026-11-31")).toMatchObject({ error: expect.stringContaining("a day to list from") });
+    expect(parseEcoArgument("XX 2026-11-10")).toMatchObject({ error: expect.stringContaining('Unknown country "XX"') });
+    // A region with a digit in its name is the region, not a date written wrong (`ECO G7` was refused).
+    expect(parseEcoArgument("G7")).toEqual({ country: "G7", from: "" });
+    expect(parseEcoArgument("US,G7")).toEqual({ country: "US,G7", from: "" });
+    expect(parseEcoArgument("g7 2026-11-10")).toEqual({ country: "G7", from: "2026-11-10" });
+    expect(parseEcoArgument("2026-11-10 US,G7")).toEqual({ country: "US,G7", from: "2026-11-10" });
+    expect(parseEcoArgument("Nov 10 2026 G7")).toEqual({ country: "G7", from: "2026-11-10" });
+    expect(parseEcoArgument("G7 2026-11-31")).toMatchObject({ error: expect.stringContaining("a day to list from") });
+  });
+});
+
+describe("economic calendar figures", () => {
+  // Enter on "Inflation Rate MoM" or "PPI MoM" said no history; the Dec 10 CPI y/y prior was September's, unlabelled.
+  test("each name a release goes by reads one history, and a prior from before a skipped month names its period", () => {
+    const series = (title: string, indicatorId?: string) => resolveFredMapping(title, "US", indicatorId)?.seriesId ?? null;
+    for (const [title, id] of [["CPI m/m", "CPIAUCSL"], ["Inflation Rate MoM", "CPIAUCSL"], ["Core Inflation Rate YoY", "CPILFENS"],
+      ["PPI MoM", "PPIFIS"], ["PPI YoY", "PPIFID"], ["Core PPI MoM", "PPIFES"], ["GDP Growth Rate QoQ Adv", "GDPC1"],
+      ["Michigan Consumer Sentiment Prel", "UMCSENT"], ["Non Farm Payrolls", "PAYEMS"]] as const) expect(series(title), title).toBe(id);
+    // Another series of the same family is not taken for it; a title only the id explains is read by the id.
+    expect(series("Inflation Rate MoM NSA")).toBeNull();
+    expect(series("Cleveland Fed CPI MoM")).toBeNull();
+    expect(series("Consumer Prices y/y", "us-core-inflation-rate-yoy")).toBe("CPILFENS");
+    expect(resolveFredMapping("Inflation Rate MoM", "GB")).toBeNull();
+    const row = { prior: "3.7%", referencePeriod: "Nov. 2026" };
+    expect(priorWithPeriod({ ...row, priorReferencePeriod: "Sep 2026" })).toBe("3.7% (Sep)");
+    expect(priorWithPeriod({ ...row, priorReferencePeriod: "2025-12" })).toBe("3.7% (Dec 2025)");
+    expect(priorWithPeriod(row)).toBe("3.7%");
+    // The month right before is what any prior is for, and is not named.
+    expect(priorWithPeriod({ ...row, priorReferencePeriod: "Oct. 2026" })).toBe("3.7%");
+    // The Fed's decision in one form: a range is its upper bound.
+    const fed = { country: "US", event: "Fed Interest Rate Decision", actual: null, forecast: "4.25%", prior: "3.75-4.00%" };
+    expect(withFedUpperBound([fed])[0]).toMatchObject({ forecast: "4.25%", prior: "4.00%" });
+    expect(withFedUpperBound([{ ...fed, country: "GB" }])[0]!.prior).toBe("3.75-4.00%");
   });
 });

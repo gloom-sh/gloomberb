@@ -11,6 +11,10 @@ import {
 import { setSharedRegistryForTests } from "./registry/shared";
 import type { PluginRegistry } from "./registry";
 import { openCloudUpgradeUrl, refreshCloudChatSession, registerCloudPromptUi, type CloudPromptUiProvider } from "./cloud-ui";
+import { runCloudUpgrade } from "./builtin/cloud/cloud-upgrade";
+import { apiClient, setCloudApiFetchTransport } from "../api-client";
+import { verifiedUser } from "../test-support/cloud-api";
+import type { RendererHost } from "../ui";
 
 describe("cloud-prompts injection boundary", () => {
   test("disabling or disposing Gloom Cloud turns off all prompts and onboarding upgrades", () => {
@@ -99,5 +103,42 @@ describe("cloud-prompts injection boundary", () => {
     refreshCloudChatSession();
     expect(refreshed).toBe(1);
     disposePrompts();
+  });
+
+  test("runCloudUpgrade falls back directly to the Cloud plan page when checkout creation fails", async () => {
+    const requestedPaths: string[] = [];
+    const openedUrls: string[] = [];
+    const disposePrompts = registerCloudPrompts();
+    apiClient.setSessionToken("upgrade-fallback-session");
+    apiClient.restoreCachedUser({ ...verifiedUser, plan: "free" });
+    setCloudApiFetchTransport(async (url) => {
+      requestedPaths.push(new URL(url).pathname);
+      return Response.json({ message: "Service unavailable" }, { status: 503 });
+    });
+
+    try {
+      await runCloudUpgrade({
+        rendererHost: {
+          openExternal: async (url: string) => {
+            openedUrls.push(url);
+            return true;
+          },
+        } as unknown as RendererHost,
+        dialog: null,
+        getViewportWidth: () => 120,
+        placement: "header",
+        plan: "plus",
+        continueUpgrade: () => {},
+      }, { recordIntent: false });
+    } finally {
+      disposePrompts();
+      setCloudApiFetchTransport(null);
+      apiClient.dispose();
+      apiClient.setSessionToken(null);
+      apiClient.restoreCachedUser(null);
+    }
+
+    expect(requestedPaths).toEqual(["/stripe/checkout"]);
+    expect(openedUrls).toEqual(["https://gloom.sh/cloud?upgrade=plus"]);
   });
 });

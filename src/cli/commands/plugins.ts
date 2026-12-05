@@ -30,6 +30,7 @@ import {
   type RegistryListing,
 } from "../../plugins/installer";
 import { isReservedBuiltinPluginId } from "../../plugins/ownership";
+import { isOfficialPluginRepo } from "../../plugins/reviewed-pins";
 import { pluginFromModule, pluginSupportsTarget } from "../../plugins/plugin-export";
 import { removeFolder } from "../../utils/remove-folder";
 import { formatVersion, requiredGloomberb } from "../../utils/semver";
@@ -108,7 +109,7 @@ export async function updatePlugins(name?: string) {
       continue;
     }
     const remote = readPluginRemote(targetDir);
-    const listing = remote ? listings.get(remote.toLowerCase()) : undefined;
+    const listing = remote && !isOfficialPluginRepo(remote) ? listings.get(remote.toLowerCase()) : undefined;
     const required = requiredGloomberb(listing?.minGloomberb);
     if (required) {
       console.log(cliStyles.warning(`Skipping ${dir} (needs Gloom ${required}, this is ${VERSION})`));
@@ -368,7 +369,10 @@ async function readInstalledPlugins(options: { check?: boolean }): Promise<Insta
   // Off by default: this is a local listing, and asking every remote turns it
   // into a network call that can hang behind a credential prompt.
   const listings = options.check ? await loadRegistryListings() : new Map<string, RegistryListing>();
-  const heads = options.check && updatable.length > 0 ? await readPluginRemoteHeads(updatable) : {};
+  const reviewedListings = options.check ? await loadRegistryListings({ reviewed: true }) : new Map<string, RegistryListing>();
+  const remotes = new Map(updatable.map((name) => [name, options.check ? readPluginRemote(join(PLUGINS_DIR, name))?.toLowerCase() : undefined]));
+  const unpinned = updatable.filter((name) => !isOfficialPluginRepo(remotes.get(name)));
+  const heads = options.check && unpinned.length > 0 ? await readPluginRemoteHeads(unpinned) : {};
 
   return entries.map((name) => {
     const dir = join(PLUGINS_DIR, name);
@@ -401,12 +405,13 @@ async function readInstalledPlugins(options: { check?: boolean }): Promise<Insta
     if (!options.check) return row;
     // `update` skips it, so nothing is waiting.
     if (builtIn) return { ...row, update: "" };
-    const remote = readPluginRemote(dir);
+    const remote = remotes.get(name);
     // A registry-listed plugin moves between reviewed commits, so what its
     // branch holds today says nothing about whether an update is waiting.
-    const reviewed = remote ? listings.get(remote.toLowerCase())?.pin?.commit : undefined;
-    const target = reviewed ?? heads[name];
-    const behind = !linked && !!target && !!commit && !commit.toLowerCase().startsWith(target.toLowerCase());
+    const official = isOfficialPluginRepo(remote);
+    const reviewed = remote ? (official ? reviewedListings : listings).get(remote)?.pin?.commit : undefined;
+    const target = official ? reviewed : reviewed ?? heads[name];
+    const behind = !linked && !!target && !!commit && commit.toLowerCase() !== target.toLowerCase();
     return { ...row, update: linked ? "" : behind ? target!.slice(0, 7) : "up to date" };
   });
 }

@@ -15,6 +15,7 @@ import type { TickerFinancials } from "../types/financials";
 import { chartQuoteOverrideKeyForSource } from "./live-quotes";
 import { resolveChartSpecData } from "./resolve";
 import { ChartResolveCache } from "./resolve-context";
+import { FormingPeriodCache } from "./forming-period-cache";
 import { seedChartResolutionResult } from "./chart-seed";
 import { mergePriceHistoryWindows, priceHistoryWindowsAgree } from "./history-acquisition";
 import { CHART_SPEC_VERSION, type ChartSeriesSpec, type ChartSpec } from "./types";
@@ -43,6 +44,70 @@ const fredLoad = (
 });
 
 describe("resolveChartSpecData", () => {
+  test("daily rows evict with their retry budget, without displacing an in-flight load", async () => {
+    const cache = new FormingPeriodCache(2);
+    const calls: string[] = [];
+    let now = 0;
+    const load = (key: string, wait?: Promise<void>) => cache.load(key, true, () => now, () => false, async () => {
+      calls.push(key);
+      await wait;
+      return [];
+    }, async () => []);
+    for (let attempt = 0; attempt < 5; attempt++) {
+      await load("old");
+      now += 600_000;
+    }
+    expect(calls).toEqual(["old", "old", "old", "old"]);
+    const gate = Promise.withResolvers<void>();
+    const first = load("first", gate.promise);
+    const second = load("second", gate.promise);
+    await load("overflow");
+    const joined = load("first");
+    gate.resolve();
+    await Promise.all([first, second, joined]);
+    await load("old");
+    expect(calls.slice(4)).toEqual(["first", "second", "old"]);
+  });
+
+  test("a caller without quote volume can join a prior-session load and shares its backoff", async () => {
+    const cache = new FormingPeriodCache(1);
+    const gate = Promise.withResolvers<void>();
+    const prior = [{ date: new Date("2026-11-30"), close: 1, volume: 100 }];
+    let details = 0;
+    let ranges = 0;
+    const load = (needToday: boolean) => cache.load("period", needToday, () => 0,
+      (rows, full) => rows.length === (full ? 2 : 1),
+      async () => { details++; await gate.promise; return prior; }, async () => { ranges++; return []; });
+    const first = load(false);
+    const second = load(true);
+    gate.resolve();
+    expect(await Promise.all([first, second])).toEqual([prior, prior]);
+    await load(false);
+    await load(true);
+    expect([details, ranges]).toEqual([1, 1]);
+  });
+
+  test("successful daily refreshes do not spend the gap retry budget", async () => {
+    const cache = new FormingPeriodCache(1);
+    let now = 0;
+    let calls = 0;
+    const prior = [{ date: new Date("2026-11-30"), close: 1, volume: 100 }];
+    const load = (needToday: boolean) => cache.load("period", needToday, () => now,
+      (rows, full) => rows.length >= (full ? 2 : 1), async () => { calls++; return prior; }, async () => []);
+    for (let refresh = 0; refresh < 6; refresh++) {
+      now += 300_000;
+      await Promise.all([load(false), load(false)]);
+    }
+    expect(calls).toBe(6);
+    await load(true);
+    expect(calls).toBe(7);
+    for (let retry = 0; retry < 5; retry++) {
+      now += 300_000;
+      await Promise.all([load(false), load(true)]);
+    }
+    expect(calls).toBe(10);
+  });
+
   test("credit stress windows disclose source coverage without clipping buffers, the spread in bp and the effective yield in percent", async () => {
     const spec = buildCustomChartPreset("FRED:BAMLC0A0CM,FRED:BAMLC0A0CMEY");
     const requests: string[] = [];

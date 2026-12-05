@@ -1,6 +1,6 @@
 import { apiClient, type CloudEconEventPayload } from "../../../../api-client";
 import { ApiRequestError, isPermanentClientError } from "../../../../api-client/errors";
-import { withPercentUnits } from "./figures";
+import { withFedUpperBound, withPercentUnits } from "./figures";
 import type { EconEvent } from "./types";
 
 function toEconEvent(event: CloudEconEventPayload): EconEvent {
@@ -10,10 +10,14 @@ function toEconEvent(event: CloudEconEventPayload): EconEvent {
   };
 }
 
+/** The calendar's rows as the app reads them: a percent indicator's figures in percent on every row, the Fed's decision as the upper bound of its range. */
+function readableRows(events: readonly CloudEconEventPayload[]): EconEvent[] {
+  return withPercentUnits(withFedUpperBound(events.map(toEconEvent)));
+}
+
 /** The calendar, a percent indicator's figures in percent on every row (`withPercentUnits`). */
 export async function fetchEconCalendar(): Promise<EconEvent[]> {
-  const events = await apiClient.getCloudEconomicCalendar();
-  return withPercentUnits(events.map(toEconEvent));
+  return readableRows(await apiClient.getCloudEconomicCalendar());
 }
 
 /** The stored calendar from a day, or why it was not read so the caller reads the current calendar instead. */
@@ -41,7 +45,7 @@ export async function fetchEconCalendarFrom(from: string): Promise<EconCalendarF
       return { events: null, failure: "the server returned an unreadable calendar" };
     }
     return {
-      events: withPercentUnits(payload.events.map(toEconEvent)),
+      events: readableRows(payload.events),
       storedFrom: payload.storedFrom,
       listedFrom: typeof payload.listedFrom === "string" && /^\d{4}-\d{2}-\d{2}$/.test(payload.listedFrom) ? payload.listedFrom : null,
       listedThrough: typeof payload.listedThrough === "string" && /^\d{4}-\d{2}-\d{2}$/.test(payload.listedThrough) ? payload.listedThrough : null,

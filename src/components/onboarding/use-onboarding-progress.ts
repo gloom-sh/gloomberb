@@ -4,9 +4,10 @@ import { apiClient } from "../../api-client";
 import type { SyncBrokerInstanceResult } from "../../brokers/sync-broker-instance";
 import { saveConfigImmediately, scheduleConfigSave } from "../../state/config-save-scheduler";
 import type { AppConfig, OnboardingProgress } from "../../types/config";
-import type { useAppDispatch, useAppStateRef } from "../../state/app/context";
+import { useAppGetState, type useAppDispatch, type useAppStateRef } from "../../state/app/context";
 import { t } from "../../i18n";
 import type { PluginRegistry } from "../../plugins/registry";
+import { pluginSeedFailure } from "../../plugins/seed-progress";
 import { resolvePlanAccess } from "../../api-client/plan-access";
 import type { PortfolioSub } from "./onboarding-steps";
 import type { useOnboardingPositions } from "./wizard-positions";
@@ -247,12 +248,24 @@ export function useOnboardingWorkspace({
       : "research"
   ), [pluginRegistry]);
 
+  const getState = useAppGetState();
   const finishPlugins = useCallback((selectedIds: readonly string[]) => {
     if (selectedIds.length > 0) {
-      void installOnboardingPlugins(selectedIds).catch(logFailure("onboarding.plugins", "Background plugin install failed"));
+      void installOnboardingPlugins(selectedIds, {
+        recordInstallFailures: (ids) => {
+          const current = getState().config;
+          const config = {
+            ...current,
+            seededPlugins: current.seededPlugins?.filter((id) => !ids.includes(id)),
+            pluginSeedFailure: pluginSeedFailure([...current.pluginSeedFailure?.plugins ?? [], ...ids], current.pluginSeedFailure?.gitMissing ?? false),
+          };
+          dispatch({ type: "SET_CONFIG", config });
+          scheduleConfigSave(() => getState().config);
+        },
+      }).catch(logFailure("onboarding.plugins", "Background plugin install failed"));
     }
     saveProgressInBackground({ stage: "research" });
-  }, [saveProgressInBackground]);
+  }, [dispatch, getState, saveProgressInBackground]);
 
   // Continue with a ticker typed but not added adds it first, then goes on once its row is listed.
   const [continueAfterAdd, setContinueAfterAdd] = useState(false);

@@ -11,7 +11,7 @@ import {
   type DataTableColumn,
 } from "../../../../components";
 import { useThemeColors } from "../../../../theme/theme-context";
-import { Box, Text, useUiCapabilities, type BoxRenderable } from "../../../../ui";
+import { Box, Text, TextAttributes, useUiCapabilities, type BoxRenderable } from "../../../../ui";
 import { truncateWithEllipsis } from "../../../../utils/text-wrap";
 import {
   formatCellValue,
@@ -31,6 +31,16 @@ import {
   type ToolRowView,
 } from "./tool-display";
 import { ClippedText } from "../../../../components/ui/display";
+import { NATIVE_CLIP_STYLE } from "../../../../components/ui/clip-style";
+import { ASK_CARD_STYLE, useAskFullView } from "./full-view-layout";
+
+const STATUS_STYLE = {
+  ...ASK_CARD_STYLE,
+  padding: "var(--gloom-space-sm) var(--gloom-space-md)",
+  gap: "var(--gloom-space-sm)",
+  cursor: "pointer",
+} as const;
+const STATUS_LABEL_STYLE = { ...NATIVE_CLIP_STYLE, flex: "1 1 auto" } as const;
 
 /** Undo a write; not `u`, which installs an app update whenever one is waiting. */
 export const UNDO_KEY = "z";
@@ -55,19 +65,22 @@ function listedRows(turn: ASKGTurn): ASKGToolRow[] {
   return turn.tools.filter((row) => !(isScriptRow(row) && (row.status === "ok" || row.status === "partial")));
 }
 
-/** A finished turn with many calls reads as one line until it is opened. */
-function isTurnFolded(turn: ASKGTurn, openGroups: ReadonlySet<string>): boolean {
+/** A finished turn's calls fold into one line: past a few of them in a pane, and always in the Ask tab (`foldAll`), where that line is the turn's status. */
+function foldsCalls(turn: ASKGTurn, foldAll: boolean): boolean {
   if (turn.status === "streaming") return false;
-  const calls = turn.tools.filter((row) => !isScriptRow(row));
-  return calls.length > GROUP_THRESHOLD && !openGroups.has(toolGroupId(turn.id));
+  return turn.tools.filter((row) => !isScriptRow(row)).length > (foldAll ? 0 : GROUP_THRESHOLD);
+}
+
+/** A finished turn with many calls reads as one line until it is opened. */
+function isTurnFolded(turn: ASKGTurn, openGroups: ReadonlySet<string>, foldAll: boolean): boolean {
+  return foldsCalls(turn, foldAll) && !openGroups.has(toolGroupId(turn.id));
 }
 
 /** What j/k walk in one turn: its fold line when folded, else the fold line (if any) and each row. */
-export function turnTimelineIds(turn: ASKGTurn, openGroups: ReadonlySet<string>): string[] {
+export function turnTimelineIds(turn: ASKGTurn, openGroups: ReadonlySet<string>, foldAll = false): string[] {
   if (turn.tools.length === 0) return [];
-  const groupable = turn.status !== "streaming" && turn.tools.filter((row) => !isScriptRow(row)).length > GROUP_THRESHOLD;
-  if (!groupable) return listedRows(turn).map((row) => row.toolCallId);
-  if (isTurnFolded(turn, openGroups)) return [toolGroupId(turn.id)];
+  if (!foldsCalls(turn, foldAll)) return listedRows(turn).map((row) => row.toolCallId);
+  if (isTurnFolded(turn, openGroups, foldAll)) return [toolGroupId(turn.id)];
   return [toolGroupId(turn.id), ...listedRows(turn).map((row) => row.toolCallId)];
 }
 
@@ -203,9 +216,35 @@ function ToolGroupRow({
 }) {
   const colors = useThemeColors();
   const { nativePaneChrome } = useUiCapabilities();
+  const fullView = useAskFullView();
   const group = useMemo(() => describeToolGroup(turn.tools, context), [context, turn.tools]);
   const failed = group.failed > 0 ? `${group.failed} failed` : "";
   const labelWidth = Math.max(8, width - 4 - group.meta.length - (failed ? failed.length + 2 : 0) - 2);
+  if (fullView) {
+    // The Ask tab's status line: how the turn ended and what it read, opening on the reads themselves.
+    const done = turn.status === "complete";
+    return (
+      <Box
+        ref={selected ? selectedRowRef : undefined}
+        flexDirection="row"
+        alignItems="center"
+        flexShrink={0}
+        data-gloom-role="askg-status"
+        data-gloom-interactive="true"
+        aria-expanded={open ? "true" : "false"}
+        hoverBackgroundColor="var(--gloom-hover-fill)"
+        style={{ ...STATUS_STYLE, ...(selected ? { boxShadow: "inset 0 0 0 1px var(--gloom-accent)" } : {}) }}
+        onMouseDown={onPress}
+      >
+        <Icon name={done ? "check" : "close"} color={done ? colors.positive : colors.textMuted} size={12} />
+        <Text fg={done ? colors.positive : colors.textDim} attributes={TextAttributes.BOLD} selectable={false}>{done ? "Complete" : "Stopped"}</Text>
+        <Text fg={colors.textDim} selectable={false} style={STATUS_LABEL_STYLE}>{`· ${group.label}`}</Text>
+        {failed ? <Text fg={colors.negative} selectable={false}>{failed}</Text> : null}
+        <Text fg={colors.textMuted} selectable={false}>{group.meta}</Text>
+        <Icon name={open ? "chevron-down" : "chevron-right"} color={colors.textMuted} size={12} />
+      </Box>
+    );
+  }
   return (
     <Box ref={selected ? selectedRowRef : undefined} flexDirection="column">
       <ActionRow
@@ -250,11 +289,12 @@ export function TurnTools({
   onPressGroup: (groupId: string) => void;
   onUndo: (toolCallId: string) => void;
 }) {
-  const ids = turnTimelineIds(turn, openGroups);
+  const fullView = useAskFullView();
+  const ids = turnTimelineIds(turn, openGroups, fullView);
   if (ids.length === 0) return null;
   const groupId = toolGroupId(turn.id);
   const grouped = ids[0] === groupId;
-  const folded = isTurnFolded(turn, openGroups);
+  const folded = isTurnFolded(turn, openGroups, fullView);
   const rows = folded ? [] : listedRows(turn);
   return (
     <Box flexDirection="column" paddingTop={1}>

@@ -44,6 +44,11 @@ export const DEFAULT_BROWSER_SORT: FundSortPreference<FundBrowserColumnId> = {
 
 const RETURN_SORT_COLUMNS = new Set<FundBrowserColumnId>(["estQuarterReturn", "return1", "return2", "return3"]);
 
+/** Whether a browser list was ranked by reported value rather than estimated returns. */
+export function isRankedByReportedValue(rows: readonly Pick<FundBrowserRow, "rankedByReportedValue">[]): boolean {
+  return rows.some((row) => row.rankedByReportedValue === true);
+}
+
 /** Estimated returns exist only on the performance ranking; other lists sort by reported value instead. */
 export function browserSortFor(
   preference: FundSortPreference<FundBrowserColumnId>,
@@ -263,16 +268,20 @@ export function buildBrowserRows(options: {
       : latestForm?.periodOfReport ?? topFund?.periodOfReport;
     const form = latestForm?.periodOfReport === periodOfReport ? latestForm : undefined;
     const ranked = topFund?.periodOfReport === periodOfReport ? topFund?.reportedValue : undefined;
+    const isReportedPerformance = options.source === "performance" && !!ranked;
     return {
       id: `${options.source}:${fund.cik}`,
       cik: fund.cik,
       name: fund.name,
       periodOfReport,
-      filedAsOfDate: ranked?.filed || form?.filedAsOfDate,
-      tableValueTotal: ranked ? ranked.value : browserReportTotal(form, report, "tableValueTotal"),
-      tableEntryTotal: ranked ? ranked.entries : browserReportTotal(form, report, "tableEntryTotal"),
+      filedAsOfDate: isReportedPerformance ? (ranked.filed || form?.filedAsOfDate) : (form?.filedAsOfDate || ranked?.filed),
+      tableValueTotal: isReportedPerformance ? ranked.value : (browserReportTotal(form, report, "tableValueTotal") ?? ranked?.value),
+      tableEntryTotal: isReportedPerformance ? ranked.entries : (browserReportTotal(form, report, "tableEntryTotal") ?? ranked?.entries),
       estQuarterReturn: topFund && topFund.periodOfReport === periodOfReport ? topFund.pnl : null,
-      ...(ranked ? { rankedByReportedValue: true } : {}),
+      ...(isReportedPerformance ? {
+        rankedByReportedValue: true,
+        ...(ranked.rank != null ? { reportedValueRank: ranked.rank } : {}),
+      } : {}),
       source: options.source,
     };
   });
@@ -993,6 +1002,10 @@ export function sortBrowserRows(
       preference.direction,
     );
     if (comparison !== 0) return comparison;
+    if (preference.columnId === "value" && left.reportedValueRank != null && right.reportedValueRank != null) {
+      const rankComparison = left.reportedValueRank - right.reportedValueRank;
+      if (rankComparison !== 0) return preference.direction === "desc" ? rankComparison : -rankComparison;
+    }
     return left.name.localeCompare(right.name);
   });
 }
@@ -1039,11 +1052,15 @@ export function sortTimelineRows(
 }
 
 /** The name column takes the room the figures leave; the table lays it out. */
-export function buildBrowserColumns(withEstimate = true): FundBrowserColumn[] {
+export function buildBrowserColumns(
+  options: boolean | { withEstimate?: boolean; rankedByReportedValue?: boolean } = true,
+): FundBrowserColumn[] {
+  const withEstimate = typeof options === "boolean" ? options : (options.withEstimate ?? true);
+  const rankedByReportedValue = typeof options === "boolean" ? false : (options.rankedByReportedValue ?? false);
   const cikWidth = 12;
   const periodWidth = 11;
   const filedWidth = 11;
-  const valueWidth = 11;
+  const valueWidth = rankedByReportedValue ? 16 : 11;
   const rowsWidth = 6;
   const retWidth = withEstimate ? 9 : 0;
   return [
@@ -1051,7 +1068,7 @@ export function buildBrowserColumns(withEstimate = true): FundBrowserColumn[] {
     { id: "cik", label: "CIK", width: cikWidth, align: "left" },
     { id: "period", label: "PERIOD", width: periodWidth, align: "left" },
     ...(retWidth > 0 ? [{ id: "estQuarterReturn" as const, label: "EST 13F", width: retWidth, align: "right" as const }] : []),
-    { id: "value", label: "VALUE", width: valueWidth, align: "right" },
+    { id: "value", label: rankedByReportedValue ? "REPORTED VALUE" : "VALUE", width: valueWidth, align: "right" },
     { id: "rows", label: "ROWS", width: rowsWidth, align: "right" },
     { id: "filed", label: "FILED", width: filedWidth, align: "left" },
   ];

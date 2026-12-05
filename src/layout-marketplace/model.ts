@@ -12,7 +12,7 @@ import { fuzzyFilter } from "../utils/fuzzy-search";
 import type { TeamAccentColor, TeamSummary } from "../api-client";
 import type { CloudLayoutEntry } from "./cloud";
 import { linkedLayoutStatus, type LinkedLayoutStatus } from "./linked";
-import type { LayoutMarketplaceEntry } from "../shares/portable-layout";
+import type { LayoutMarketplaceEntry, PublishableLayoutContext } from "../shares/portable-layout";
 import { paneImagery, type PaneImagery } from "./pane-imagery";
 import { logFailure } from "../utils/log-failure";
 
@@ -174,12 +174,13 @@ export function buildOwnedEntries(
     panes?: ReadonlyMap<string, PaneDef>;
     teams?: readonly TeamSummary[];
     remoteRevisions?: ReadonlyMap<string, number>;
+    config?: PublishableLayoutContext["config"];
   } = {},
 ): GalleryEntry[] {
   return layouts.map((saved, index) => {
     const team = saved.origin ? options.teams?.find((entry) => entry.id === saved.origin?.teamId) : undefined;
     const linked = saved.origin && options.panes
-      ? linkedLayoutStatus(saved, options.panes, options.remoteRevisions?.get(saved.origin.layoutId))
+      ? linkedLayoutStatus(saved, options.panes, options.remoteRevisions?.get(saved.origin.layoutId), options.config)
       : null;
     return {
       id: `owned:${index}`,

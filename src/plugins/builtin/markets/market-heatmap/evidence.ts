@@ -29,7 +29,8 @@ interface MarketHeatmapEvidence {
 interface HeatmapEvidenceInput {
   tab: HeatmapTabId;
   sizedBy: HeatmapSizedBy;
-  tiles: readonly { item: { id: string; data: Pick<HeatmapBoardAsset, "sector"> } }[];
+  /** A sector's tile, on a pane too small for single names, stands for its `members`. */
+  tiles: readonly { item: { id: string; data: Pick<HeatmapBoardAsset, "sector"> }; members?: readonly { id: string }[] }[];
   /** The assets the tiles are colored by. */
   assets: readonly HeatmapBoardAsset[];
   /** Whether the tiles are grouped into sectors, rather than laid out flat. */
@@ -41,11 +42,12 @@ interface HeatmapEvidenceInput {
 }
 
 function marketHeatmapEvidence({ tab, sizedBy, tiles, assets, grouped, loading, retained }: HeatmapEvidenceInput): MarketHeatmapEvidence {
-  const drawn = new Set(tiles.map((tile) => tile.item.id));
   const sectors = grouped
     ? new Set(tiles.flatMap((tile) => (tile.item.data.sector ? [tile.item.data.sector] : []))).size
     : 0;
-  const moved = assets.filter((asset) => drawn.has(asset.symbol) && heatmapMove(asset) != null).length;
+  // A tile is coloured by a move when any name it draws has one.
+  const movedSymbols = new Set(assets.filter((asset) => heatmapMove(asset) != null).map((asset) => asset.symbol));
+  const moved = tiles.filter((tile) => (tile.members ?? [tile.item]).some((name) => movedSymbols.has(name.id))).length;
   return {
     kind: "market-heatmap",
     version: 1,

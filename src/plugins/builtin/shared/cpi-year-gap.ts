@@ -42,10 +42,10 @@ export function cpiYearGapNote(period: string, label: string, latest: { period: 
  * latest month's name: ECST's CPI y/y reads September 2026 after October's
  * CPI is out, as October has no y/y. Null when the next month has its change.
  */
-export function cpiNextYearGap(latest: string): { reason: string; latestMonth: string } | null {
+export function cpiNextYearGap(latest: string): { reason: string; latestMonth: string; missingMonth: string } | null {
   const month = latest.slice(0, 7);
   const reason = cpiYearGapReason(shiftMonth(month, 1));
-  return reason ? { reason, latestMonth: monthName(month) } : null;
+  return reason ? { reason, latestMonth: monthName(month), missingMonth: monthName(shiftMonth(month, 1)) } : null;
 }
 
 /** The US CPI changes over twelve months the economic calendar lists, all items and core, under the ids it gives them. */

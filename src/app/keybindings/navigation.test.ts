@@ -1,10 +1,13 @@
 import { expect, test } from "bun:test";
 import { matchesNavigationKey } from "./navigation";
 import { coreActionOnChord, matchKeybinding, resolveKeybindings } from "./resolve";
-import { parseKeyChord } from "./chord";
+import { advertisedChord } from "./labels";
+import { legacyTerminalSends } from "./terminal-keys";
+import { parseKeyChord, serializeKeyChord } from "./chord";
 import { applyKeybindingCliSet } from "../../cli/commands/keybindings";
 import { createDefaultConfig } from "../../types/config";
 import { listCursorMove } from "../../components/ui/list-view";
+import { pageCursorTarget } from "../../components/ui/page-cursor";
 import { directionFromWindowEditKey } from "../../components/layout/window-edit/mode";
 import { positionsEscape, positionsSkipKey } from "../../components/onboarding/onboarding-keyboard";
 
@@ -34,6 +37,24 @@ test("list navigation honours non-US letters and leaves text and editing in a fi
   const defaults = resolveKeybindings(undefined);
   expect(listCursorMove({ name: "down", targetEditable: true }, 2, defaults)?.(rows, 0)).toBe(2);
   expect(matchesNavigationKey(defaults, "left", { name: "left", targetEditable: true })).toBe(false);
+});
+
+test("a page moves by the rows the screen shows, headers and disabled rows among them, and never past one it did not show", () => {
+  const header = { disabled: true };
+  // A header every third row: a page of 4 screen rows is 4 rows, not 4 selectable ones.
+  const rows = [header, {}, {}, header, {}, {}, header, {}, {}, header, {}, {}];
+  const defaults = resolveKeybindings(undefined);
+  const pageDown = listCursorMove({ name: "pagedown" }, 4, defaults)!;
+  const pageUp = listCursorMove({ name: "pageup" }, 4, defaults)!;
+  expect(pageDown(rows, 1)).toBe(5);
+  expect(pageDown(rows, 5)).toBe(8);
+  expect(pageDown(rows, 8)).toBe(11);
+  expect(pageDown(rows, 11)).toBe(11);
+  expect(pageUp(rows, 11)).toBe(7);
+  expect(pageUp(rows, 2)).toBe(1);
+  // Where every row a page reaches is a header, the next selectable row past it.
+  expect(pageCursorTarget((index) => index === 0 || index === 9, 10, 0, 1, 3)).toBe(9);
+  expect(pageCursorTarget(() => false, 10, 4, -1, 3)).toBe(4);
 });
 
 test("window mode keeps arrows and acceleration over an editable target without taking letters", () => {
@@ -68,6 +89,34 @@ test("only an explicit layout binding accepts shifted Bépo digits decoded from 
   expect(matchKeybinding(defaults, toKeyEventLike(alt))).toBeNull();
   expect(matchKeybinding(shifted, toKeyEventLike(alt))).toMatchObject({ id: "switch-layout", digit: 1 });
   expect(matchKeybinding(defaults, { name: "1", meta: true, shift: true })).toBeNull();
+});
+
+test("a terminal that sends Control+Shift as Control alone (tmux) is told, and takes, each Ctrl+Shift action's Alt letter", () => {
+  const terminal = resolveKeybindings(undefined, { host: "terminal" });
+  for (const [id, letter] of [["tidy-windows", "g"], ["pane-fullscreen", "f"], ["window-move-mode", "m"], ["layout-redo", "z"]] as const) {
+    expect(advertisedChord(terminal, id, "terminal")).toMatchObject({ key: letter, shift: true, primary: true });
+    const sendable = advertisedChord(terminal, id, "terminal", { legacyTerminal: true })!;
+    expect(sendable).toMatchObject({ key: letter, alt: true, shift: false, ctrl: false, primary: false });
+    expect(legacyTerminalSends(sendable)).toBe(true);
+    expect(matchKeybinding(terminal, { name: letter, alt: true })).toMatchObject({ id });
+  }
+  // A key the user bound keeps it: a command or another action's own keys win the terminal's Alt letter, unreported,
+  // the action keeps its Ctrl+Shift chord, and a command may be captured on one.
+  const bound = resolveKeybindings({ commands: { "Alt+G": "ECO US" }, actions: { "pane-close": ["Alt+F"] } }, { host: "terminal" });
+  expect(matchKeybinding(bound, { name: "g", alt: true })).toMatchObject({ kind: "command" });
+  expect(matchKeybinding(bound, { name: "f", alt: true })).toMatchObject({ id: "pane-close" });
+  expect(bound.issues.filter((issue) => issue.kind === "conflict")).toEqual([]);
+  expect(bound.actionsById.get("tidy-windows")!.chords.map(serializeKeyChord)).toEqual(["CmdOrCtrl+Shift+G"]);
+  expect(matchKeybinding(bound, { name: "m", alt: true })).toMatchObject({ id: "window-move-mode" });
+  expect(coreActionOnChord(terminal, parseKeyChord("Alt+M")!, undefined, { command: true })).toBeNull();
+  expect(legacyTerminalSends(parseKeyChord("CmdOrCtrl+Shift+G")!)).toBe(false);
+  expect(legacyTerminalSends(parseKeyChord("Ctrl+PageDown")!)).toBe(true);
+  // Every terminal action on a Control+Shift chord has one a legacy terminal sends.
+  for (const action of terminal.actionsById.values()) {
+    if (action.chords.some((chord) => chord.shift && (chord.ctrl || chord.primary) && /^[a-z]$/.test(chord.key))) {
+      expect(action.chords.some((chord) => legacyTerminalSends(chord)), action.id).toBe(true);
+    }
+  }
 });
 
 // The first run's portfolio step showed Esc on Skip while Esc, with a ticker typed, only left the Ticker field.

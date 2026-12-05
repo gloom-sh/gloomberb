@@ -55,6 +55,8 @@ export interface MetricTreemapSceneOptions {
   headerMin: readonly [BoxSize, BoxSize];
   /** Smaller tiles fold into Other. */
   minTile: BoxSize;
+  /** A group's shorter name, for its tile where the board shows groups as tiles (`groupTileScene`). */
+  groupShortLabel?: (group: string) => string | null;
 }
 
 interface SubgroupNode<T> {
@@ -360,6 +362,65 @@ function tooSmall(tile: { width: number; height: number }, minTile: BoxSize): bo
   return tile.width < minTile.width || tile.height < minTile.height;
 }
 
+/** The id of the tile a group's names share where the board shows groups as tiles; the group itself after it. */
+export const GROUP_TILE_PREFIX = "group:";
+
+/** The most of a grouped board's weight Other may hold before the board shows its groups as tiles instead. */
+const MAX_OTHER_SHARE = 0.25;
+/** The most of a grouped board's drawn tiles that may sit in a block whose header did not fit. */
+const MAX_UNLABELLED_SHARE = 0.1;
+
+/**
+ * Whether a grouped board reads as one: Other holds at most a quarter of its weight, and next to every name's
+ * tile is its group's header (bar a few in blocks too small for one). A board too small for that (HM at 80x24
+ * drew one sector's header over 57 names of six sectors beside an Other of 443) shows its groups as tiles instead.
+ */
+function readsAsGroups<T>(scene: MetricTreemapScene<T>, total: number): boolean {
+  if (!scene.tiles.some((tile) => tile.item.group != null)) return true;
+  const otherWeight = scene.other?.items.reduce((sum, item) => sum + itemWeight(item), 0) ?? 0;
+  if (otherWeight > total * MAX_OTHER_SHARE) return false;
+  const labelled = new Set(scene.headers.flatMap((header) => header.level === 0 && !header.other ? [header.label] : []));
+  const unlabelled = scene.tiles.filter((tile) => tile.item.group != null && !labelled.has(tile.item.group)).length;
+  return unlabelled <= scene.tiles.length * MAX_UNLABELLED_SHARE;
+}
+
+/**
+ * The board as one tile per group, sized by the group's weight and labelled with its name, the names it stands
+ * for in `members`; names without a group share one tile, Other, laid out last.
+ */
+function groupTileScene<T>(
+  weighted: readonly MetricTreemapItem<T>[],
+  width: number,
+  height: number,
+  options: MetricTreemapSceneOptions,
+  ranks: SceneRanks | null,
+): MetricTreemapScene<T> {
+  const groups = new Map<string | null, { key: string | null; weight: number; members: MetricTreemapItem<T>[] }>();
+  for (const item of weighted) {
+    const key = item.group ?? null;
+    const group = groups.get(key) ?? { key, weight: 0, members: [] };
+    group.weight += itemWeight(item);
+    group.members.push(item);
+    groups.set(key, group);
+  }
+  const classified = stickySort([...groups.values()].filter((group) => group.key != null), (group) => groupRankKey(group.key), ranks);
+  const ordered = [...classified, ...groups.has(null) ? [groups.get(null)!] : []];
+  const rects = squarifyRects(ordered.map((group) => group.weight), { x: 0, y: 0, width, height }, options.aspect, options.snap);
+  const tiles = ordered.map((group, index): FloatMetricTreemapTile<T> => {
+    const members = [...group.members].sort((left, right) => itemWeight(right) - itemWeight(left));
+    const box = rects[index] ?? EMPTY_RECT;
+    const label = group.key ?? "Other";
+    return {
+      // A group's tile carries its largest name's data, for a caller that reads one; `members` are all of them.
+      item: { id: `${GROUP_TILE_PREFIX}${group.key ?? ""}`, label, shortLabel: group.key ? options.groupShortLabel?.(group.key) ?? null : null,
+        weight: group.weight, group: group.key, data: members[0]!.data },
+      x: box.x, y: box.y, width: box.width, height: box.height, members,
+    };
+  });
+  // A group too small for a cell of its own (one unclassified name) has no tile.
+  return { width, height, tiles: tiles.filter((tile) => tile.width > 0 && tile.height > 0), headers: [], other: null };
+}
+
 /**
  * Lays out `items` with their optional `group` / `subgroup` keys. A name whose
  * tile would be smaller than `minTile` folds into Other, which is laid out
@@ -393,6 +454,20 @@ export function buildMetricTreemapScene<T>(
     folded.delete(largest.id);
   }
 
+  const scene = nameTileScene(weighted, folded, width, height, options, ranks);
+  // Too small to read as groups of names: one tile per group.
+  return readsAsGroups(scene, total) ? scene : groupTileScene(weighted, width, height, options, ranks);
+}
+
+/** The board as a tile per name, folding into Other each that would be smaller than `minTile`. */
+function nameTileScene<T>(
+  weighted: readonly MetricTreemapItem<T>[],
+  folded: Set<string>,
+  width: number,
+  height: number,
+  options: MetricTreemapSceneOptions,
+  ranks: SceneRanks | null,
+): MetricTreemapScene<T> {
   let scene: MetricTreemapScene<T> | null = null;
   for (let pass = 0; pass < MAX_LAYOUT_PASSES; pass += 1) {
     const visible = weighted.filter((item) => !folded.has(item.id));

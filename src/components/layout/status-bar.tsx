@@ -130,6 +130,7 @@ export function StatusBar() {
   const dispatch = useAppDispatch();
   const { width: termWidth } = useViewport();
   const layouts = useAppSelector((state) => state.config.layouts);
+  const pluginConfig = useAppSelector((state) => state.config.pluginConfig);
   const activeLayoutIdx = useAppSelector((state) => state.config.activeLayoutIndex);
   const statusBarVisible = useAppChromeShown().statusBar;
   const layout = useAppSelector((state) => state.config.layout);
@@ -139,12 +140,13 @@ export function StatusBar() {
   const [hoveredControl, setHoveredControl] = useState<string | null>(null);
   const keybindings = useKeybindings();
   const shortcutMode = getShortcutDisplayMode(useUiHost().kind);
+  // Keys as this terminal can send them: Alt+G for Tidy Windows where Ctrl+Shift+G arrives as Ctrl+G (tmux).
+  const legacyTerminal = useTerminalReportsControlKeys() === false;
   const actionKey = (actionId: string): string => {
-    const chord = advertisedChord(keybindings, actionId, shortcutMode);
+    const chord = advertisedChord(keybindings, actionId, shortcutMode, { legacyTerminal });
     return chord ? compactChordLabel(chord, shortcutMode) : "";
   };
   // Tabs name the digit that switches to them, as bound on this host.
-  const legacyTerminal = useTerminalReportsControlKeys() === false;
   const switchChord = advertisedChord(keybindings, "switch-layout", shortcutMode, { legacyTerminal });
   const tabKey = (index: number): string => {
     if (index >= 9) return "";
@@ -175,7 +177,7 @@ export function StatusBar() {
   // Linked tabs show `*` when edited locally and `↓` when the team is ahead: read once a render, whatever the
   // passes below try.
   const layoutMarkers = layouts.map((layout) => (layout.origin && registry
-    ? linkedLayoutMarker(linkedLayoutStatus(layout, registry.panes, remoteRevisions.get(layout.origin.layoutId)))
+    ? linkedLayoutMarker(linkedLayoutStatus(layout, registry.panes, remoteRevisions.get(layout.origin.layoutId), { pluginConfig }))
     : ""));
   const layoutTab = (index: number, nameWidth: number, activeCut?: ActiveTabCut) => {
     const layout = layouts[index]!;

@@ -34,9 +34,10 @@ import { colors } from "../../../../theme/colors";
 import { Box, Text } from "../../../../ui";
 import { MISSING_VALUE, displayWidth } from "../../../../utils/format";
 import { useOpenTickerChoice } from "../../shared/ticker-choice";
+import { cpiCalendarYearGapReason } from "../../shared/cpi-year-gap";
 import { resolveFredMapping, projectFredHistory, fredHistoryUnits } from "./fred-series-map";
 import { actualColor, CALENDAR_TIME_ZONE_LABEL, econEventName, figureGap, figureGapText, timeLabel } from "./calendar-model";
-import { figureWithCurrency } from "./figures";
+import { figureWithCurrency, priorWithPeriod } from "./figures";
 import { hasNoStatedTime, isAllDayEvent, type EconEvent } from "./types";
 import { errorMessage } from "../../../../utils/errors";
 
@@ -134,7 +135,7 @@ export function EconDetailView({ event, calendar, width, height, focused }: Econ
   // Null follows the latest period.
   const [selectedDate, setSelectedDate] = useState<string | null>(null);
 
-  const mapping = useMemo(() => resolveFredMapping(event.event, event.country), [event.event, event.country]);
+  const mapping = useMemo(() => resolveFredMapping(event.event, event.country, event.indicatorId), [event.event, event.country, event.indicatorId]);
   const request = useMemo<FredSeriesRequest | null>(() => {
     if (!mapping) return null;
     const fiveYearsAgo = new Date();
@@ -231,13 +232,17 @@ export function EconDetailView({ event, calendar, width, height, focused }: Econ
   // The stack bar names the event; the detail opens on the release figures,
   // the outcome first so a short detail keeps it.
   const gap = event.actual ? null : figureGap(event, Date.now(), calendar);
+  // A US CPI y/y BLS could not publish (no index a year before it) says so, and why.
+  const unpublished = cpiCalendarYearGapReason(event);
   const releaseItems: StatItem[] = [
     // An amount with its currency beside it (-556.5B JPY), where the server says it.
     ...(event.actual ? [{ id: "actual", label: "Actual", value: figureWithCurrency(event.actual, event.currency)!, color: actualColor(event.actual, event.forecast) }]
+      : unpublished ? [{ id: "actual", label: "Actual", value: "Not published", detail: unpublished, color: colors.textMuted }]
       // Past its time with no figure in yet: when it was due, or that the source has none.
       : gap ? [{ id: "actual", label: "Actual", value: figureGapText(event, gap), color: colors.warning }] : []),
     ...(event.forecast ? [{ id: "forecast", label: "Forecast", value: figureWithCurrency(event.forecast, event.currency)! }] : []),
-    ...(event.prior ? [{ id: "prior", label: "Prior", value: figureWithCurrency(event.prior, event.currency)! }] : []),
+    // A prior for a period other than the one before (a month never published between them) names its period.
+    ...(event.prior ? [{ id: "prior", label: "Prior", value: priorWithPeriod({ ...event, prior: figureWithCurrency(event.prior, event.currency) })! }] : []),
     // The date the prior rate was observed, labelled as Central Bank Rates labels it.
     ...(event.prior && event.priorAsOf ? [{ id: "priorAsOf", label: "As of", value: event.priorAsOf }] : []),
     // A bank that states no time has none here, and says so; a publisher's own clock sits under the time.

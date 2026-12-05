@@ -21,6 +21,7 @@ import { useThemeColors } from "../../../../theme/theme-context";
 import { Box, Span, Text, TextAttributes, useUiCapabilities, type BoxRenderable } from "../../../../ui";
 import { useMeasuredCells } from "../../../../ui/measured-cells";
 import { displayWidth } from "../../../../utils/format";
+import { ANSWER_BLOCK_INSET_CELLS, AnswerBlock, AnswerKpiTiles } from "./answer-block";
 import type { ASKGTurnArtifacts } from "./model";
 import type { ASKGAnswerSegment } from "./placed-blocks";
 import { artifactUrlDestination } from "./artifacts";
@@ -128,8 +129,39 @@ function drawableSeries(chart: ASKGArtifactChart) {
     .filter((series) => series.points.length > 0);
 }
 
-function chartHeading(chart: ASKGArtifactChart): string {
-  return chart.subtitle || chart.unit ? `${chart.title} (${chart.subtitle ?? chart.unit})` : chart.title;
+/**
+ * What a chart or a table is drawn in. The desktop and the web set it in the
+ * frame of a pane, under a pane's header (answer-block.tsx); the terminal
+ * draws it under a heading.
+ */
+function BlockShell({
+  title,
+  meta,
+  role,
+  width,
+  children,
+}: {
+  title: string;
+  /** What the block is counted in: on the desktop at the header's right end, in the terminal after the title. */
+  meta?: string | null;
+  role: string;
+  width: number;
+  children: ReactNode;
+}) {
+  const { nativePaneChrome } = useUiCapabilities();
+  if (nativePaneChrome) return <AnswerBlock title={title} meta={meta} role={role} width={width}>{children}</AnswerBlock>;
+  return (
+    <Box flexDirection="column" paddingTop={1} gap={0} data-gloom-role={role}>
+      <SectionHeading title={meta ? `${title} (${meta})` : title} />
+      {children}
+    </Box>
+  );
+}
+
+/** The cells a block's own drawing has inside its shell. */
+function useShellWidth(width: number): number {
+  const { nativePaneChrome } = useUiCapabilities();
+  return nativePaneChrome ? Math.max(1, width - ANSWER_BLOCK_INSET_CELLS) : width;
 }
 
 const LABEL_AXIS_TICKS = 5;
@@ -149,6 +181,7 @@ function axisLabels(labels: readonly string[]): string[] {
 function ArtifactLineChart({ chart, width }: { chart: ASKGArtifactChart; width: number }) {
   const colors = useThemeColors();
   const { nativePaneChrome } = useUiCapabilities();
+  const inner = useShellWidth(width);
   const palette = useMemo(() => resolveChartPalette(colors, "positive"), [colors]);
   const overlayColors = useMemo(
     () => [colors.borderFocused, colors.warning, colors.negative, colors.textBright],
@@ -217,12 +250,11 @@ function ArtifactLineChart({ chart, width }: { chart: ASKGArtifactChart; width: 
   }, [chart, overlayColors, palette.lineColor]);
 
   if (!built) return null;
-  // The desktop gives the column it measured; the terminal's is the pane's, less its inset.
-  const chartWidth = nativePaneChrome ? Math.max(24, width) : Math.max(36, width - 2);
+  // The desktop gives the column it measured, less the frame; the terminal's is the pane's, less its inset.
+  const chartWidth = nativePaneChrome ? Math.max(24, inner) : Math.max(36, width - 2);
 
   return (
-    <Box flexDirection="column" paddingTop={1} gap={0} data-gloom-role="askg-artifact-chart">
-      <SectionHeading title={chartHeading(chart)} />
+    <BlockShell title={chart.title} meta={chart.subtitle ?? chart.unit} role="askg-artifact-chart" width={width}>
       <Box flexDirection="row" flexWrap="wrap" gap={2} paddingBottom={0}>
         {built.legend.map((item, idx) => (
           <Box key={idx} flexDirection="row" gap={1}>
@@ -244,7 +276,7 @@ function ArtifactLineChart({ chart, width }: { chart: ASKGArtifactChart; width: 
         yAxisLabel={chart.unit ?? undefined}
         formatYAxisValue={(val) => formatCompact(val)}
       />
-    </Box>
+    </BlockShell>
   );
 }
 
@@ -260,6 +292,7 @@ const BAR_GAP = 2;
  */
 function ArtifactBarChart({ chart, width }: { chart: ASKGArtifactChart; width: number }) {
   const colors = useThemeColors();
+  const inner = useShellWidth(width);
   const seriesColors = useMemo(
     () => [colors.borderFocused, colors.warning, colors.textBright, colors.positive],
     [colors],
@@ -283,11 +316,10 @@ function ArtifactBarChart({ chart, width }: { chart: ASKGArtifactChart; width: n
   const several = built.series.length > 1;
   const labelWidth = Math.min(BAR_LABEL_MAX, Math.max(4, ...built.labels.map((label) => label.length)));
   // The bar takes what the label, the value and the two gaps between them leave.
-  const barWidth = Math.max(8, Math.min(48, width - labelWidth - BAR_VALUE_WIDTH - 2 * BAR_GAP));
+  const barWidth = Math.max(8, Math.min(48, inner - labelWidth - BAR_VALUE_WIDTH - 2 * BAR_GAP));
 
   return (
-    <Box flexDirection="column" paddingTop={1} gap={0} data-gloom-role="askg-artifact-bars">
-      <SectionHeading title={chartHeading(chart)} />
+    <BlockShell title={chart.title} meta={chart.subtitle ?? chart.unit} role="askg-artifact-bars" width={width}>
       {several ? (
         <Box flexDirection="row" flexWrap="wrap" gap={2}>
           {built.series.map((entry, index) => (
@@ -315,7 +347,7 @@ function ArtifactBarChart({ chart, width }: { chart: ASKGArtifactChart; width: n
         );
       }))}
       {built.more > 0 ? <Text fg={colors.textDim}>{`${built.more} more not shown`}</Text> : null}
-    </Box>
+    </BlockShell>
   );
 }
 
@@ -362,6 +394,8 @@ function ArtifactTableCard({
   openTicker: (symbol: string) => void;
 }) {
   const colors = useThemeColors();
+  const { nativePaneChrome } = useUiCapabilities();
+  const inner = useShellWidth(width);
   const [expanded, setExpanded] = useState(false);
 
   const visibleRows = expanded ? table.rows : table.rows.slice(0, COLLAPSED_TABLE_ROWS);
@@ -376,7 +410,7 @@ function ArtifactTableCard({
 
   const colCount = Math.min(table.columns.length, 6);
   const shownCols = useMemo(() => table.columns.slice(0, colCount), [table.columns, colCount]);
-  const gridWidth = Math.max(24, width);
+  const gridWidth = Math.max(24, inner);
 
   const cells = useMemo(() => visibleRows.map((row) => shownCols.map((col) => {
     const raw = row[col.key];
@@ -427,8 +461,13 @@ function ArtifactTableCard({
   if (table.rows.length === 0 || shownCols.length === 0) return null;
 
   return (
-    <Box flexDirection="column" paddingTop={1} data-gloom-role="askg-artifact-table">
-      <SectionHeading title={table.title} />
+    <BlockShell
+      title={table.title}
+      // A count of rows says how much there is to read; the terminal's heading stays the title alone.
+      meta={nativePaneChrome ? `${table.rows.length} ${table.rows.length === 1 ? "row" : "rows"}` : null}
+      role="askg-artifact-table"
+      width={width}
+    >
       <ColumnGrid
         columns={gridColumns}
         rows={gridRows}
@@ -446,7 +485,7 @@ function ArtifactTableCard({
           />
         </Box>
       ) : null}
-    </Box>
+    </BlockShell>
   );
 }
 
@@ -539,6 +578,17 @@ function kpiStatItems(kpis: readonly ASKGArtifactKpi[]): StatItem[] {
   }));
 }
 
+/** The headline figures: tiles on the desktop and the web, the terminal's sheet of aligned figures. */
+function KpiStrip({ kpis, width, flush }: { kpis: readonly ASKGArtifactKpi[]; width: number; /** Whatever holds it sets the space above. */ flush?: boolean }) {
+  const { nativePaneChrome } = useUiCapabilities();
+  if (nativePaneChrome) return <AnswerKpiTiles kpis={kpis} width={width} flush={flush} />;
+  return (
+    <Box paddingTop={flush ? 0 : 1} data-gloom-role="askg-placed-kpis">
+      <StatGrid items={kpiStatItems(kpis)} width={Math.max(36, width)} />
+    </Box>
+  );
+}
+
 /**
  * One block where the answer placed it (placed-blocks.ts): a strip of
  * figures, a chart or several set together, a table, or quoted passages.
@@ -549,18 +599,12 @@ export function PlacedBlock({
   width,
   openTicker,
 }: {
-  segment: Exclude<ASKGAnswerSegment, { kind: "text" }>;
+  segment: Exclude<ASKGAnswerSegment, { kind: "text" | "pane" }>;
   /** The cells the block has to draw in (`useBlockColumn`). */
   width: number;
   openTicker: (symbol: string) => void;
 }) {
-  if (segment.kind === "kpis") {
-    return (
-      <Box paddingTop={1} data-gloom-role="askg-placed-kpis">
-        <StatGrid items={kpiStatItems(segment.kpis)} width={Math.max(36, width)} />
-      </Box>
-    );
-  }
+  if (segment.kind === "kpis") return <KpiStrip kpis={segment.kpis} width={width} />;
   if (segment.kind === "charts") {
     return (
       <Box flexDirection="column" data-gloom-role="askg-placed-charts">
@@ -589,8 +633,6 @@ export function AnswerArtifacts({
   width: number;
   openTicker: (symbol: string) => void;
 }) {
-  const kpiItems: StatItem[] = useMemo(() => kpiStatItems(artifacts.kpis), [artifacts.kpis]);
-
   const charts = artifacts.charts.slice(0, MAX_CHARTS);
   const tables = artifacts.tables.slice(0, MAX_TABLES);
   const excerptItems = useMemo(
@@ -598,15 +640,13 @@ export function AnswerArtifacts({
     [artifacts.excerpts],
   );
 
-  if (kpiItems.length === 0 && charts.length === 0 && tables.length === 0 && excerptItems.length === 0) {
+  if (artifacts.kpis.length === 0 && charts.length === 0 && tables.length === 0 && excerptItems.length === 0) {
     return null;
   }
 
   return (
     <Box flexDirection="column" paddingTop={1} gap={1} data-gloom-role="askg-artifacts">
-      {kpiItems.length > 0 ? (
-        <StatGrid items={kpiItems} width={Math.max(36, width)} />
-      ) : null}
+      {artifacts.kpis.length > 0 ? <KpiStrip kpis={artifacts.kpis} width={width} flush /> : null}
       {charts.map((chart) => (
         <ArtifactChartCard key={chart.id} chart={chart} width={width} />
       ))}

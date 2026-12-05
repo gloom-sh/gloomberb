@@ -1,5 +1,6 @@
 import type { HistoryRetention } from "../sources/history-retention";
 import type { PriceHistoryResult } from "../types/price-history";
+import { FormingPeriodCache } from "./forming-period-cache";
 import { LiveBarAccumulator } from "./live-bars";
 import type { ChartBarSize, ChartResolutionSupport, ManualChartResolution } from "./resolution";
 import type { DataProvider, MarketDataRequestContext } from "../types/data-provider";
@@ -103,6 +104,8 @@ export class ChartResolveCache {
   readonly capabilitySeriesByRequest = new Map<string, Promise<ResolvedSeries>>();
   /** Forming bars per accumulated history, kept across live re-resolves. */
   readonly liveBars = new Map<string, LiveBarAccumulator>();
+  /** Daily bars for the current forming week/month, cached per day across live resolves. */
+  readonly formingPeriodDaily = new FormingPeriodCache();
   /** The loaded history each accumulated history last merged, so an unchanged load is not merged again. */
   readonly accumulatedFrom = new Map<string, LoadedPriceHistory>();
   /** Histories plotted by the latest resolve that follow the present. */

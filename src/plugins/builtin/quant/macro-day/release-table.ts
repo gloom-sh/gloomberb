@@ -5,9 +5,9 @@ export const MACRO_RELEASE_TABLE: {
   coveredThrough: string;
   days: Record<"cpi" | "jobs" | "fomc", Record<number, readonly string[]>>;
 } = {
-  checkedAt: "2026-11-20",
+  checkedAt: "2026-12-05",
   /** The last day the lists are complete for: later sessions are left out, release day or not. */
-  coveredThrough: "2026-11-19",
+  coveredThrough: "2026-12-04",
   days: {
     // BLS Consumer Price Index, 8:30 ET.
     cpi: {
@@ -25,7 +25,7 @@ export const MACRO_RELEASE_TABLE: {
       2023: ["01-06", "02-03", "03-10", "04-07", "05-05", "06-02", "07-07", "08-04", "09-01", "10-06", "11-03", "12-08"],
       2024: ["01-05", "02-02", "03-08", "04-05", "05-03", "06-07", "07-05", "08-02", "09-06", "10-04", "11-01", "12-06"],
       2025: ["01-10", "02-07", "03-07", "04-04", "05-02", "06-06", "07-03", "08-01", "09-05", "11-20", "12-16"],
-      2026: ["01-09", "02-11", "03-06", "04-03", "05-08", "06-05", "07-02", "08-07", "09-04", "10-02", "11-06"],
+      2026: ["01-09", "02-11", "03-06", "04-03", "05-08", "06-05", "07-02", "08-07", "09-04", "10-02", "11-06", "12-04"],
     },
     // FOMC statement days (the meeting's last day), 14:00 ET. The August 2025 notation vote is not a meeting.
     fomc: {

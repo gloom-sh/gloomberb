@@ -116,6 +116,19 @@ export function InputSearchBar({
     phase: "before",
   });
 
+  // A filter typed and left in place is the first thing Esc takes back: one Esc clears it, the next closes the
+  // pane as one would have, and the list keeps its scroll meanwhile. After the pane's own keys (a menu open in
+  // it closes first), before a floating window takes a lone Esc as its own.
+  useShortcut((event) => {
+    if (event.name !== "escape" && event.name !== "esc") return;
+    stopSearchFocusNavigation(event);
+    setDraft("");
+    onQueryChange("");
+  }, {
+    enabled: focused && !active && value.trim() !== "",
+    phase: "after",
+  });
+
   useEffect(() => {
     setDraft(value);
   }, [value]);

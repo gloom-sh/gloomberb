@@ -5,6 +5,7 @@ import {
   CALENDAR_TIME_ZONE_LABEL,
   figuresBesideNames,
   keptFigureColumns,
+  labelledPriorWidth,
   longestEventName,
   valueColumnWidth,
   type CountryFilter,
@@ -51,6 +52,8 @@ export function econCalendarColumns({ width, events, countryFilter, impactFilter
   const forecastWidth = tableColumnWidth({ width: valueColumnWidth(events, "forecast", compact ? 3 : 10), label: forecastLabel });
   const priorWidth = tableColumnWidth({ width: valueColumnWidth(events, "prior", compact ? 5 : 9), label: "PRIOR" });
   const minEventWidth = tableColumnWidth({ width: compact ? 5 : 12, label: "EVENT" });
+  // A prior that names its period stays whole where PRIOR narrows for the names.
+  const priorNote = labelledPriorWidth(events);
   // The reader's clock, with the weekday on rows where it is another day than the UTC one they are listed under.
   const readerLabel = readerZone ? timeZoneCity(readerZone).toUpperCase() : null;
   const readerWidth = !readerZone || !readerLabel ? 0 : tableColumnWidth({ label: readerLabel,
@@ -72,15 +75,13 @@ export function econCalendarColumns({ width, events, countryFilter, impactFilter
 
   // The columns before the figures, and the figures kept, beside figure columns as wide as `figureColumns` and names
   // of up to `longestName` cells, with `note` the word ACTUAL keeps whole.
-  const layout = (figureColumns: readonly EconCalendarColumn[], longestName: number, note: number) => {
-    // The reader's column only where the event names keep room to read beside it, under the short headers.
-    const withReader = readerWidth > 0 && underShortHeaders(roomBeside(figureColumns, 2, timeWidth + readerWidth)) >= minEventWidth;
+  const layout = (figureColumns: readonly EconCalendarColumn[], longestName: number, note: number, withReader: boolean) => {
     const times = withReader ? 2 : 1;
     const timesWidth = withReader ? timeWidth + readerWidth : timeWidth;
     // The names come first, as in every narrow table: where three figure columns leave "GDP Growt…", PRIOR goes, and
     // in a narrower pane still the forecast; the table says which it left out. The event's detail has all three.
     const kept = keptFigureColumns(figureColumns, (columns) => underShortHeaders(roomBeside(columns, times, timesWidth)), longestName, minEventWidth,
-      note);
+      note, priorNote);
     // IMPACT and COUNTRY in words while event names keep room to read; the
     // short labels otherwise, with the word on hover where there is one.
     const spelled = roomBeside(kept, times, timesWidth)(spelledImpactWidth, spelledCountryWidth) >= SPELLED_HEADER_MIN_EVENT_WIDTH;
@@ -103,17 +104,31 @@ export function econCalendarColumns({ width, events, countryFilter, impactFilter
     ];
     return { kept, eventRoom, leading };
   };
+  // The reader's column only where the event names keep room to read beside it, under the short headers, and where
+  // it leaves every figure as it is without it: at 80 columns the figures come before a second clock.
+  const arrange = (figureColumns: readonly EconCalendarColumn[], longestName: number, note: number) => {
+    const plain = layout(figureColumns, longestName, note, false);
+    // Then the names have what a long figure weeks out took, up to the longest of them: the figure is cut, not every name.
+    const figuresOf = (shown: typeof plain) => figuresBesideNames(shown.kept, shown.eventRoom, longestName, minEventWidth, note, priorNote);
+    const plainFigures = figuresOf(plain);
+    if (!(readerWidth > 0 && underShortHeaders(roomBeside(figureColumns, 2, timeWidth + readerWidth)) >= minEventWidth)) {
+      return { shown: plain, figures: plainFigures };
+    }
+    const clocked = layout(figureColumns, longestName, note, true);
+    const clockedFigures = figuresOf(clocked);
+    const same = clockedFigures.length === plainFigures.length
+      && clockedFigures.every((column, index) => column.id === plainFigures[index]!.id && column.width === plainFigures[index]!.width);
+    return same ? { shown: clocked, figures: clockedFigures } : { shown: plain, figures: plainFigures };
+  };
 
   const figureColumns = figureColumnsFor(actualNote);
   const longestName = longestEventName(events, showCountry);
-  const shown = layout(figureColumns, longestName, actualNote);
-  // Then the names have what a long figure weeks out took, up to the longest of them: the figure is cut, not every name.
-  const figures = figuresBesideNames(shown.kept, shown.eventRoom, longestName, minEventWidth, actualNote);
+  const { shown, figures } = arrange(figureColumns, longestName, actualNote);
   const leading = shown.leading(Math.max(minEventWidth, shown.eventRoom(figures)));
   // Export CSV writes the columns it always did, decided at the figures' own widths and the names as the source
   // writes them: a row awaiting its figure, which widens ACT in the table, never takes the reader's clock from the file.
   const filedFigures = figureColumnsFor(0);
-  const filed = layout(filedFigures, longestEventName(events), 0);
+  const { shown: filed } = arrange(filedFigures, longestEventName(events), 0);
   return {
     columns: markHiddenTableColumns([...leading, ...figureColumns], [...leading, ...figures]),
     exportColumns: [...filed.leading(Math.max(minEventWidth, filed.eventRoom(filed.kept))), ...filedFigures],

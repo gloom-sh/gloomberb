@@ -134,7 +134,7 @@ export interface ASKGTransport {
   /** Null when the conversation is gone, which a stale sidebar row can be. */
   loadConversation(
     id: string,
-    options?: { signal?: AbortSignal },
+    options?: { signal?: AbortSignal; panes?: boolean },
   ): Promise<ASKGConversationDetail | null>;
   renameConversation(
     id: string,
@@ -626,12 +626,13 @@ export class CloudASKGApi implements ASKGTransport {
 
   loadConversation(
     id: string,
-    options: { signal?: AbortSignal } = {},
+    options: { signal?: AbortSignal; panes?: boolean } = {},
   ): Promise<ASKGConversationDetail | null> {
     return nullOnNotFound(
       // `placement=1`: this build draws the blocks an answer places, so the
-      // transcript comes with its tags and the blocks they name.
-      this.options.request<ASKGConversationDetail>(`/askg/conversations/${encodeURIComponent(id)}?placement=1`, { signal: options.signal }),
+      // transcript comes with its tags and the blocks they name. `panes=1`:
+      // the client also draws the panes an answer holds, so those tags stay too.
+      this.options.request<ASKGConversationDetail>(`/askg/conversations/${encodeURIComponent(id)}?placement=1${options.panes ? "&panes=1" : ""}`, { signal: options.signal }),
       classifyASKGRequestError,
     );
   }

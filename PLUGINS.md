@@ -109,6 +109,7 @@ Everything exposed under `"exports"` in Gloom's `package.json` is public plugin 
 
 - Set `"minGloom"` in `gloom.json` to the earliest Gloom version whose exports your plugin requires.
 - Host APIs follow additive evolution: existing exports are deprecated with `@deprecated` before removal, and `src/public/public-api.test.ts` plus `bun run plugins:registry:check` verify compatibility across official registry plugins on every change.
+- What the host hands a report (`ctx.apiClient` and the rest of its context) is API too. `bun run plugins:registry:check` runs every function code of the official plugins that left the app as `gloom fn <CODE>`, offline, at the commits Gloom installs, and fails when one calls something the host no longer has. A plugin's own endpoints belong in its own client (`cloudRequest` from `gloomberb/cloud`), not on `ctx.apiClient`.
 
 ## Plugin translations
 
@@ -127,4 +128,4 @@ Several official plugins live in separate GitHub repositories under `gloom-sh/*`
 - `gloom-sh/gloom-twitter` (`TWIT`)
 - Broker plugins: `gloom-sh/gloom-ibkr`, `gloom-sh/gloom-ibkr-gateway`, `gloom-sh/gloom-public`, `gloom-sh/gloom-robinhood`, `gloom-sh/gloom-simplefin`
 
-If `git` is not installed on the machine, Gloom starts normally without them and `gloom doctor` lists which official plugins could not be seeded. Install any plugin manually later with `gloom install gloom-sh/<repo>`.
+Automatic installs require an exact reviewed commit: a full registry pin or a commit shipped with Gloom for an official repository that has not published version tags yet. If Git or the registry is unavailable, or a listing has no usable pin, Gloom starts normally and retries the failed installs at the next launch. Run `gloom doctor` to see which official plugins could not be seeded, or install one manually later with `gloom install gloom-sh/<repo>`.

@@ -5,7 +5,7 @@ import {
   type UsageCountsPayload,
   type UsageCountsSurface,
 } from "../api-client";
-import { isOfficialPluginRepo } from "../plugins/auto-update";
+import { isOfficialPluginRepo } from "../plugins/reviewed-pins";
 import { listExternalPlugins } from "../plugins/external-runtime";
 import type { PluginRegistry } from "../plugins/registry";
 import { TICKER_RESEARCH_PANE_ID, type TelemetryConfig } from "../types/config";

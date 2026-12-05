@@ -1,10 +1,15 @@
-import { describe, expect, spyOn, test } from "bun:test";
+import { describe, expect, setSystemTime, spyOn, test } from "bun:test";
+import { AppPersistence } from "../data/app-persistence";
+import { AssetDataRouter } from "../sources/provider-router";
+import type { DataProvider } from "../types/data-provider";
 import type { PricePoint, Quote } from "../types/financials";
+import { isPublishedEquityHoliday, isTimestampStaleForExchangeSession } from "../market-data/market/freshness";
 import { createIdleEntry } from "../market-data/result-types";
 import { createTestDataProvider } from "../test-support/data-provider";
 import type { HistorySession } from "../types/price-history";
-import { LiveBarAccumulator } from "./live-bars";
-import { appendLiveQuotePoint } from "./chart-data";
+import { LiveBarAccumulator, type LiveBarOptions } from "./live-bars";
+import { appendLiveQuotePoint, keepsMultiSessionVolume } from "./chart-data";
+import { aggregatePriceBars, withFormingCalendarPeriodBar } from "./bar-aggregation";
 import { emptyFinancials, mergeHistory } from "./base-series";
 import { chartBellPairOf, chartQuoteOverrideKeyForSource, observeLiveChartQuotes } from "./live-quotes";
 import { resolveChartSpecData } from "./resolve";
@@ -302,6 +307,17 @@ describe("LiveBarAccumulator", () => {
     const options = (next: Quote, resolution: "1wk" | "1mo") => ({ now: next.lastUpdated, resolution, exchange: "NASDAQ" });
     const day = (date: string, time: string, price: number, overrides: Partial<Quote>): Quote =>
       ({ ...quote("00:00:00", price, 30_000_000, overrides), lastUpdated: Date.parse(`${date}T${time}Z`) });
+
+    test("observed prices keep their extremes without acting as session volume evidence", () => {
+      const history = [dated("2026-09-14", 98, 101, 96, 99, 150_000_000)];
+      const watched = new LiveBarAccumulator();
+      const monday = day("2026-09-21", "15:00:00", 105, { open: 100, high: 107, low: 98 });
+      const wed = day("2026-09-23", "15:00:00", 103, {});
+      watched.apply(history, monday, options(monday, "1wk"));
+      const latest = watched.apply(history, wed, options(wed, "1wk")).at(-1);
+      expect(latest).toMatchObject({ open: 100, high: 107, low: 98, close: 103 });
+      expect(latest?.volume).toBeUndefined();
+    });
 
     test("history holding earlier days of the period: the open stays, the range widens", () => {
       // Thursday's session over the week's bar from Monday.
@@ -699,5 +715,1471 @@ describe("reconcileChartTail", () => {
     ]);
     expect(settled).toEqual([true, true]);
     expect(detailCalls).toBe(1);
+  });
+});
+
+describe("forming weekly and monthly bar volume coverage", () => {
+  const fridayQuote: Quote = {
+    symbol: "TLT",
+    price: 0.255,
+    open: 0.25,
+    high: 0.26,
+    low: 0.245,
+    volume: 83_152,
+    currency: "CAD",
+    change: 0.005,
+    changePercent: 2.0,
+    lastUpdated: Date.parse("2026-12-04T21:00:00Z"),
+    listingExchangeName: "TSXV",
+    marketState: "CLOSED",
+    regularClose: 0.255,
+    regularCloseSessionDate: "2026-12-04",
+  };
+  const priorFridayQuote: Quote = {
+    ...fridayQuote,
+    price: 0.26,
+    open: 0.255,
+    high: 0.27,
+    low: 0.25,
+    regularClose: 0.26,
+    volume: 200_000,
+    lastUpdated: Date.parse("2026-11-27T21:00:00Z"),
+    regularCloseSessionDate: "2026-11-27",
+    changeSessionDate: "2026-11-27",
+  };
+  const mondayQuote: Quote = {
+    ...fridayQuote,
+    price: 0.27,
+    open: 0.26,
+    high: 0.275,
+    low: 0.255,
+    regularClose: 0.27,
+    volume: 159_000,
+    lastUpdated: Date.parse("2026-11-30T21:00:00Z"),
+    regularCloseSessionDate: "2026-11-30",
+    changeSessionDate: "2026-11-30",
+  };
+  const tuesdayQuote: Quote = {
+    ...fridayQuote,
+    price: 0.26,
+    open: 0.27,
+    high: 0.27,
+    low: 0.25,
+    regularClose: 0.26,
+    volume: 43_800,
+    lastUpdated: Date.parse("2026-12-01T21:00:00Z"),
+    regularCloseSessionDate: "2026-12-01",
+    changeSessionDate: "2026-12-01",
+  };
+  const wednesdayQuote: Quote = {
+    ...fridayQuote,
+    price: 0.25,
+    open: 0.255,
+    high: 0.26,
+    low: 0.245,
+    regularClose: 0.25,
+    volume: 168_000,
+    lastUpdated: Date.parse("2026-12-02T21:00:00Z"),
+    regularCloseSessionDate: "2026-12-02",
+    changeSessionDate: "2026-12-02",
+  };
+  const weeklyHistory = [
+    dated("2026-11-16", 0.28, 0.29, 0.26, 0.27, 500_000),
+    dated("2026-11-23", 0.27, 0.28, 0.25, 0.26, 650_000),
+  ];
+  const monthlyHistory = [
+    dated("2026-10-01", 0.29, 0.31, 0.27, 0.28, 1_800_000),
+    dated("2026-11-01", 0.28, 0.30, 0.25, 0.27, 2_000_000),
+  ];
+  const weekDaily = [
+    dated("2026-11-30", 0.26, 0.275, 0.255, 0.27, 159_000),
+    dated("2026-12-01", 0.27, 0.27, 0.25, 0.26, 43_800),
+    dated("2026-12-02", 0.26, 0.265, 0.245, 0.25, 168_000),
+    dated("2026-12-03", 0.25, 0.26, 0.24, 0.25, 348_443),
+    dated("2026-12-04", 0.25, 0.255, 0.245, 0.255, 52_000),
+  ];
+  const priceSource = { kind: "security" as const, instrument: { symbol: "TLT", exchange: "TSXV" }, fieldId: "market.ohlcv" };
+  const volSource = { kind: "security" as const, instrument: { symbol: "TLT", exchange: "TSXV" }, fieldId: "market.volume" };
+  const chartSpec = (resolution: "1wk" | "1mo"): ChartSpec => ({
+    version: CHART_SPEC_VERSION,
+    viewport: { range: "5Y", resolution },
+    panels: [{ id: "price", weight: 1 }, { id: "volume", weight: 0.3 }],
+    series: [
+      { id: "price", source: priceSource, style: "candles", transform: "raw", axis: "left", panelId: "price", interpolation: "none" },
+      { id: "vol", source: volSource, style: "bars", transform: "raw", axis: "left", panelId: "volume", interpolation: "none" },
+    ],
+    studies: [],
+  });
+
+  const paths = ["accumulator", "stateless"] as const;
+  function projector(path: typeof paths[number]) {
+    const bars = path === "accumulator" ? new LiveBarAccumulator() : undefined;
+    return { apply(history: PricePoint[], quote: Quote | undefined, options: Omit<LiveBarOptions, "session"> & { session?: HistorySession }) {
+      return mergeHistory(null, history, quote, options.now, options.resolution, options.exchange, true, undefined,
+        { bars, volumeCoverage: options.volumeCoverage, session: options.session }).priceHistory;
+    } };
+  }
+
+  function weeklyProvider(history: PricePoint[], daily: () => PricePoint[], ranged = daily) {
+    return createTestDataProvider({
+      getTickerFinancials: async () => ({ annualStatements: [], quarterlyStatements: [], priceHistory: [] }),
+      getPriceHistoryForResolution: async (_symbol, _venue, _range, resolution) => resolution === "1d" ? ranged() : history,
+      getDetailedPriceHistory: async (_symbol, _venue, _start, _end, interval) => interval === "1d" ? daily() : history,
+    });
+  }
+
+  function weeklyVolumeResolver(provider: DataProvider) {
+    return async (quote: Quote, cache: ChartResolveCache, elapsed = 0) => {
+      const chart = await resolveChartSpecData(chartSpec("1wk"), {
+        dataProvider: provider, now: new Date(quote.lastUpdated + elapsed),
+        loadFredSeries: async () => { throw new Error("unused"); },
+        quoteOverrides: new Map([[chartQuoteOverrideKeyForSource(priceSource), quote]]),
+      }, cache);
+      return chart.series.find(series => series.id === "vol")?.points.at(-1)?.value;
+    };
+  }
+
+  test.each(["detail", "range"])("first-session resolver reconciles %s daily history even when the quote has volume", async (source) => {
+    const coarse = [...weeklyHistory, { ...weekDaily[0]!, volume: 50_000 }];
+    const daily = [{ ...weekDaily[0]!, volume: 180_000 }];
+    const resolveVolume = weeklyVolumeResolver(weeklyProvider(coarse, () => source === "detail" ? daily : [], () => daily));
+    const cache = new ChartResolveCache();
+    const quote = { ...mondayQuote, volume: 150_000 };
+    expect(await resolveVolume(quote, cache)).toBe(180_000);
+    expect(await resolveVolume(quote, cache, 5_000)).toBe(180_000);
+  });
+
+  test("warm and cold resolvers reconcile the same revised Wednesday daily count", async () => {
+    let dailyCalls = 0;
+    let volume = 150_000;
+    const resolveVolume = weeklyVolumeResolver(weeklyProvider(weeklyHistory, () => {
+      dailyCalls++;
+      return [...weekDaily.slice(0, 2), { ...weekDaily[2]!, volume, partial: true }];
+    }));
+    const cache = new ChartResolveCache();
+    expect(await resolveVolume(wednesdayQuote, cache)).toBe(370_800);
+    expect(await resolveVolume(wednesdayQuote, cache, 5_000)).toBe(370_800);
+    expect(dailyCalls).toBe(1);
+    volume = 180_000;
+    const later = { ...wednesdayQuote, lastUpdated: wednesdayQuote.lastUpdated + 125_000 };
+    expect(await Promise.all([resolveVolume(later, cache), resolveVolume(later, cache)])).toEqual([382_800, 382_800]);
+    expect(dailyCalls).toBe(2);
+    expect(await resolveVolume(later, new ChartResolveCache())).toBe(382_800);
+  });
+
+  const wednesdayMidday = Date.parse("2026-12-02T18:00:00Z");
+  const regularQuote = (): Quote => ({ ...wednesdayQuote, marketState: "REGULAR", lastUpdated: Date.now(), regularCloseSessionDate: undefined });
+
+  test.each(["detail", "range"])("paced chart refresh revalidates the router's cached %s daily count once for overlapping resolves", async (source) => {
+    const persistence = new AppPersistence(":memory:");
+    let volume = 150_000;
+    const calls = { detail: 0, range: 0 };
+    const rows = () => [...weekDaily.slice(0, 2), { ...weekDaily[2]!, volume, partial: true }];
+    const provider = weeklyProvider(weeklyHistory, () => {
+      calls.detail++;
+      return source === "detail" ? rows() : [weekDaily[0]!, { ...weekDaily[2]!, volume: undefined }];
+    }, () => { calls.range++; return rows(); });
+    const router = new AssetDataRouter(provider, [], persistence.resources);
+    const resolveVolume = weeklyVolumeResolver(router);
+    const cache = new ChartResolveCache();
+    const rangesPerLoad = source === "range" ? 1 : 0;
+    try {
+      setSystemTime(new Date(wednesdayMidday));
+      expect(await resolveVolume(regularQuote(), cache)).toBe(370_800);
+      volume = 180_000;
+      setSystemTime(new Date(wednesdayMidday + 60_000));
+      expect(await resolveVolume(regularQuote(), cache)).toBe(370_800);
+
+      setSystemTime(new Date(wednesdayMidday + 125_000));
+      const cached = source === "range" ? await router.getPriceHistoryForResolution("TLT", "TSXV", "1W", "1d")
+        : await router.getDetailedPriceHistory("TLT", "TSXV", new Date("2026-11-30"), new Date("2026-12-02T23:59:59.999Z"), "1d");
+      expect(cached.at(-1)?.volume).toBe(150_000);
+      expect(calls).toEqual({ detail: 1, range: rangesPerLoad });
+      const quote = regularQuote();
+      expect(await Promise.all([resolveVolume(quote, cache), resolveVolume(quote, cache)])).toEqual([382_800, 382_800]);
+      expect(calls).toEqual({ detail: 2, range: rangesPerLoad * 2 });
+      expect(await weeklyVolumeResolver(new AssetDataRouter(provider, []))(quote, new ChartResolveCache())).toBe(382_800);
+    } finally {
+      setSystemTime();
+      persistence.close();
+    }
+  });
+
+  test("router-backed daily gaps revalidate both history routes with backoff and stop after four attempts", async () => {
+    const persistence = new AppPersistence(":memory:");
+    const calls = { detail: 0, range: 0 };
+    const missingTuesday = [weekDaily[0]!, weekDaily[2]!];
+    const router = new AssetDataRouter(weeklyProvider(weeklyHistory,
+      () => { calls.detail++; return missingTuesday; }, () => { calls.range++; return missingTuesday; }), [], persistence.resources);
+    const resolveVolume = weeklyVolumeResolver(router);
+    const cache = new ChartResolveCache();
+    try {
+      for (const [seconds, attempts] of [[0, 1], [20, 1], [31, 2], [80, 2], [92, 3], [200, 3], [213, 4], [500, 4]] as const) {
+        setSystemTime(new Date(wednesdayMidday + seconds * 1000));
+        const quote = regularQuote();
+        expect(await Promise.all([resolveVolume(quote, cache), resolveVolume({ ...quote, volume: undefined }, cache)])).toEqual([null, null]);
+        expect(calls).toEqual({ detail: attempts, range: attempts });
+      }
+    } finally {
+      setSystemTime();
+      persistence.close();
+    }
+  });
+
+  test.each(paths)("%s: Saturday quotes cannot certify an unfinished month or change a completed week", (path) => {
+    for (const [resolution, start, saturday, volume] of [
+      ["1mo", "2026-12-01", "2026-12-05", 83_152], ["1wk", "2026-07-27", "2026-08-01", 2_500_000],
+    ] as const) {
+      const bar = dated(start, 205, 212, 204, 210, volume);
+      const now = Date.parse(`${saturday}T16:00:00Z`);
+      const options = { resolution, exchange: "NASDAQ", now };
+      const quote: Quote = { symbol: "AAPL", price: 220, currency: "USD", change: 10, changePercent: 4.76, volume: 50_000, lastUpdated: now };
+      const { volume: _volume, ...prices } = bar;
+      const expected = [resolution === "1wk" ? bar : prices];
+      const warm = projector(path);
+      const friday = now - 86_400_000;
+      warm.apply([bar], { ...quote, lastUpdated: friday }, { ...options, now: friday });
+      for (const chart of [warm, projector(path)]) {
+        expect(chart.apply([bar], undefined, options)).toEqual(expected);
+        expect(chart.apply([bar], quote, options)).toEqual(expected);
+      }
+    }
+  });
+
+  test.each(paths)("%s: session counts are totals; absent or partial sessions are not evidence", (path) => {
+    const project = projector(path);
+    const options = { now: mondayQuote.lastUpdated, resolution: "1wk" as const, exchange: "TSXV" };
+    const monday = [...weeklyHistory, { ...weekDaily[0]!, volume: 50_000 }];
+    expect(project.apply(monday, { ...mondayQuote, volume: 150_000 }, options).at(-1)?.volume).toBe(150_000);
+    const wed = { ...options, now: wednesdayQuote.lastUpdated };
+    for (const daily of [[weekDaily[0]!], [weekDaily[0]!, { ...weekDaily[1]!, partial: true }],
+      [weekDaily[0]!, { ...weekDaily[1]!, volume: undefined }]]) {
+      const built = withFormingCalendarPeriodBar(monday, daily, wednesdayQuote, "1wk", wed);
+      for (const chart of [project, projector(path)]) {
+        expect(chart.apply(built.points, wednesdayQuote, { ...wed, volumeCoverage: built.volumeCoverage }).at(-1)?.volume).toBeUndefined();
+      }
+    }
+    const noCount = { ...wednesdayQuote, volume: undefined };
+    const missing = withFormingCalendarPeriodBar(monday, weekDaily.slice(0, 2), noCount, "1wk", wed);
+    expect(project.apply(missing.points, noCount, { ...wed, volumeCoverage: missing.volumeCoverage }).at(-1)?.volume).toBeUndefined();
+    const wrongUnits = { ...wednesdayQuote, price: 25.50, regularClose: 25.50 };
+    const prior = [{ ...weeklyHistory[1]!, close: 0.255 }];
+    const guarded = withFormingCalendarPeriodBar(prior, weekDaily, wrongUnits, "1wk", wed);
+    expect(project.apply(guarded.points, wrongUnits, wed)).toEqual(prior);
+  });
+
+  test.each(paths)("%s: only scheduled sessions can contribute to the daily sum", (path) => {
+    const dates = ["2026-06-29", "2026-06-30", "2026-07-01", "2026-07-02", "2026-07-03", "2026-07-04", "2026-07-05"];
+    const daily = dates.map(day => dated(day, 10, 11, 9, 10, 100));
+    const prior = [dated("2026-06-01", 10, 11, 9, 10, 1000)];
+    for (const [exchange, resolution, session, rows, expected] of [
+      ["TSXV", "1wk", "2026-07-02", daily, 350],
+      ["CSE", "1wk", "2026-07-02", daily.filter(bar => +bar.date !== Date.parse("2026-07-01")), undefined],
+      ["TSXV", "1mo", "2026-07-06", daily, 350],
+    ] as const) {
+      const quote: Quote = { ...mondayQuote, listingExchangeName: exchange, marketState: "REGULAR", price: 10, volume: 150,
+        regularClose: undefined, changeSessionDate: session, regularCloseSessionDate: session, lastUpdated: Date.parse(`${session}T16:00:00Z`) };
+      const options = { now: quote.lastUpdated, resolution, exchange };
+      const built = withFormingCalendarPeriodBar(prior, rows, quote, resolution, options);
+      expect(projector(path).apply(built.points, quote, { ...options, volumeCoverage: built.volumeCoverage }).at(-1)?.volume).toBe(expected);
+    }
+  });
+
+  test.each(paths)("%s: custom buckets preserve single-venue totals but not subtotals across reported gaps", (path) => {
+    const weekly = weeklyHistory.map((bar, index) => ({ ...bar, volume: undefined, venueVolume: { venue: "TSXV", volume: (index + 1) * 100 } }));
+    const sameBucket = weekly.map((bar, index) => ({ ...bar, date: new Date(index ? "2026-11-30" : "2026-11-23") }));
+    const settled = { ...mondayQuote, lastUpdated: Date.parse("2026-12-07T16:00:00Z"), changeSessionDate: "2026-12-07", regularCloseSessionDate: "2026-12-07" };
+    const bucket = (rows: PricePoint[]) => aggregatePriceBars(projector(path).apply(rows, settled, {
+      now: settled.lastUpdated, exchange: "TSXV", resolution: "1wk",
+    }), "2wk", { resolution: "1wk", exchange: "TSXV" })[0];
+    expect(bucket(sameBucket)?.venueVolume).toEqual({ venue: "TSXV", volume: 300 });
+    const gap = bucket([sameBucket[0]!, { ...sameBucket[1]!, close: NaN }]);
+    expect(gap?.close).toBe(sameBucket[0]!.close);
+    expect(gap?.volume).toBeUndefined();
+    expect(gap?.venueVolume).toBeUndefined();
+    const gapInLivePeriod = projector(path).apply([sameBucket[0]!, { ...sameBucket[1]!, close: NaN }], mondayQuote, {
+      now: mondayQuote.lastUpdated, exchange: "TSXV", resolution: "1wk",
+    });
+    const [forming] = aggregatePriceBars(gapInLivePeriod, "2wk", { resolution: "1wk", exchange: "TSXV" });
+    expect(forming?.close).toBe(sameBucket[0]!.close);
+    expect(forming?.venueVolume).toBeUndefined();
+  });
+
+  test("fetch time (session.observedAt) is kept apart from coverage evidence and never verifies mid-period volume", async () => {
+    // Anchor holds only Monday's 159K, even though history was fetched on Wednesday.
+    const anchorHistory = [...weeklyHistory, dated("2026-11-30", 0.26, 0.275, 0.255, 0.27, 159_000)];
+    const wedFetchSession: HistorySession = {
+      version: 1,
+      kind: "regular",
+      calendar: "us-equity",
+      timeZone: "America/New_York",
+      symbol: "TLT",
+      exchange: "NASDAQ",
+      interval: "1h",
+      source: "gloom",
+      timestampConvention: "bar-open",
+      barAlignment: "session-open",
+      observedAt: Date.parse("2026-12-02T20:00:00Z"),
+    };
+    const now = Date.parse("2026-12-02T21:30:00Z");
+
+    // Fetch time alone never proves multi-session volume coverage (LiveBarAccumulator and appendLiveQuotePoint via mergeHistory).
+    const cold = new LiveBarAccumulator().apply(anchorHistory, wednesdayQuote, {
+      now, resolution: "1wk", exchange: "TSXV", session: wedFetchSession,
+    });
+    expect(cold[1]?.volume).toBe(650_000);
+    expect(cold.at(-1)?.close).toBe(0.25);
+    expect(cold.at(-1)?.volume).toBeUndefined();
+
+    const viaMergeNoBars = mergeHistory(
+      { ...emptyFinancials(), quote: wednesdayQuote }, anchorHistory, undefined, now, "1wk", "TSXV", true, undefined,
+      { session: wedFetchSession },
+    );
+    expect(viaMergeNoBars.priceHistory.at(-1)?.volume).toBeUndefined();
+    const historyOnly = mergeHistory(null, anchorHistory, wednesdayQuote, now, "1wk", "TSXV", false);
+    expect(historyOnly.priceHistory.at(-1)).toMatchObject({ close: 0.27 });
+    expect(historyOnly.priceHistory.at(-1)?.volume).toBeUndefined();
+
+    // Explicit coverage evidence works even when fetch time is from an earlier day (Monday).
+    const monFetchSession: HistorySession = { ...wedFetchSession, observedAt: Date.parse("2026-11-30T20:00:00Z") };
+    const verifiedHistory = [...weeklyHistory, dated("2026-11-30", 0.26, 0.275, 0.245, 0.25, 370_800)];
+    const wedCoverage = { periodStart: "2026-11-30", coveredThrough: "2026-12-02", priorSessionsVolume: 202_800, includedSessionVolume: 168_000 };
+    const withCoverage = mergeHistory(
+      { ...emptyFinancials(), quote: wednesdayQuote }, verifiedHistory, undefined, now, "1wk", "TSXV", true, undefined,
+      { bars: new LiveBarAccumulator(), session: monFetchSession, volumeCoverage: wedCoverage },
+    );
+    expect(withCoverage.priceHistory.at(-1)?.volume).toBe(370_800);
+
+    // End-to-end: resolving verified forming volume does not fabricate or mutate priceHistorySession.observedAt.
+    let capturedSession: HistorySession | undefined;
+    const provider = createTestDataProvider({
+      getTickerFinancials: async () => ({ annualStatements: [], quarterlyStatements: [], priceHistory: [], quote: fridayQuote }),
+      getPriceHistoryForResolution: async (_s, _e, _r, resolution) => resolution === "1wk" ? weeklyHistory : weekDaily,
+      getDetailedPriceHistory: async (_s, _e, _start, _end, interval) => interval === "1d" ? weekDaily : weeklyHistory,
+    });
+    const resolved = await resolveChartSpecData(chartSpec("1wk"), {
+      dataProvider: provider,
+      now: new Date("2026-12-05T00:30:00Z"),
+      loadFredSeries: async () => { throw new Error("unused"); },
+      quoteOverrides: new Map([[chartQuoteOverrideKeyForSource(priceSource), fridayQuote]]),
+      onSecurityData: (series, data) => {
+        if (series.id === "price") capturedSession = data.priceHistorySession;
+      },
+    }, new ChartResolveCache());
+    expect(resolved.series.find((s) => s.id === "vol")?.points.at(-1)?.value).toBe(802_395);
+    expect(capturedSession).toBeUndefined();
+  });
+
+  test("warmed and cold accumulators, cold charts, and keepsMultiSessionVolume all withhold volume after a mid-period gap", async () => {
+    // 1. Warmed accumulator forming a new weekly bar on Mon (159K), skipping Tue, then receiving Wed quote.
+    const warmedForming = new LiveBarAccumulator();
+    expect(warmedForming.apply(weeklyHistory, mondayQuote, {
+      now: Date.parse("2026-11-30T21:30:00Z"),
+      resolution: "1wk",
+      exchange: "TSXV",
+    }).at(-1)?.volume).toBe(159_000);
+    const afterFormingGap = warmedForming.apply(weeklyHistory, wednesdayQuote, {
+      now: Date.parse("2026-12-02T21:30:00Z"),
+      resolution: "1wk",
+      exchange: "TSXV",
+    });
+    expect(afterFormingGap[1]?.volume).toBe(650_000);
+    expect(afterFormingGap.at(-1)).toMatchObject({ date: new Date("2026-11-30T00:00:00Z"), close: 0.25 });
+    expect(afterFormingGap.at(-1)?.volume).toBeUndefined();
+
+    // 2. Warmed accumulator with Monday's anchor (159K), skipping Tue, then receiving Wed quote without Wed coverage.
+    const anchorHistory = [...weeklyHistory, dated("2026-11-30", 0.26, 0.275, 0.255, 0.27, 159_000)];
+    const warmedAnchor = new LiveBarAccumulator();
+    expect(warmedAnchor.apply(anchorHistory, mondayQuote, {
+      now: Date.parse("2026-11-30T21:30:00Z"),
+      resolution: "1wk",
+      exchange: "TSXV",
+    }).at(-1)?.volume).toBe(159_000);
+    const afterAnchorGap = warmedAnchor.apply(anchorHistory, wednesdayQuote, {
+      now: Date.parse("2026-12-02T21:30:00Z"),
+      resolution: "1wk",
+      exchange: "TSXV",
+    });
+    expect(afterAnchorGap[1]?.volume).toBe(650_000);
+    expect(afterAnchorGap.at(-1)?.close).toBe(0.25);
+    expect(afterAnchorGap.at(-1)?.volume).toBeUndefined();
+
+    // 3. Cold accumulator, appendLiveQuotePoint, and keepsMultiSessionVolume all agree.
+    expect(new LiveBarAccumulator().apply(anchorHistory, wednesdayQuote, {
+      now: Date.parse("2026-12-02T21:30:00Z"),
+      resolution: "1wk",
+      exchange: "TSXV",
+    }).at(-1)?.volume).toBeUndefined();
+    expect(new LiveBarAccumulator().apply(weeklyHistory, fridayQuote, {
+      now: Date.parse("2026-12-05T00:30:00Z"),
+      resolution: "1wk",
+      exchange: "TSXV",
+    }).at(-1)?.volume).toBeUndefined();
+    expect(keepsMultiSessionVolume(wednesdayQuote, wednesdayQuote.lastUpdated, "1wk", "TSXV", undefined, "2026-11-30")).toBe(false);
+    expect(appendLiveQuotePoint(anchorHistory, wednesdayQuote, {
+      now: Date.parse("2026-12-02T21:30:00Z"),
+      mode: "ohlc",
+      resolution: "1wk",
+      exchange: "TSXV",
+    }).at(-1)?.volume).toBeUndefined();
+
+    // 4. Cold chart resolution with missing Tuesday daily bar shows Wed price with null volume.
+    const gapProvider = createTestDataProvider({
+      getTickerFinancials: async () => ({ annualStatements: [], quarterlyStatements: [], priceHistory: [], quote: wednesdayQuote }),
+      getPriceHistoryForResolution: async (_s, _e, _r, resolution) => resolution === "1wk" ? anchorHistory : [weekDaily[0]!, weekDaily[2]!],
+      getDetailedPriceHistory: async (_s, _e, _start, _end, interval) => interval === "1d" ? [weekDaily[0]!, weekDaily[2]!] : anchorHistory,
+    });
+    const coldResolved = await resolveChartSpecData(chartSpec("1wk"), {
+      dataProvider: gapProvider,
+      now: new Date("2026-12-02T21:30:00Z"),
+      loadFredSeries: async () => { throw new Error("unused"); },
+      quoteOverrides: new Map([[chartQuoteOverrideKeyForSource(priceSource), wednesdayQuote]]),
+    }, new ChartResolveCache());
+    expect(coldResolved.series.find((s) => s.id === "price")?.points.at(-1)?.value).toBe(0.25);
+    expect(coldResolved.series.find((s) => s.id === "vol")?.points.at(-1)?.value).toBeNull();
+    expect(coldResolved.series.find((s) => s.id === "vol")?.points.at(-2)?.value).toBe(650_000);
+  });
+
+  test.each(paths)("%s: verified anchor arriving with the first Wednesday quote keeps its full volume for both weekly and monthly bars", async (path) => {
+    // Weekly: warmed on Monday (159K), skipped Tuesday; verified Wednesday anchor (370,800) arrives with the FIRST Wed quote.
+    const weeklyBars = projector(path);
+    const mondayAnchor = [...weeklyHistory, dated("2026-11-30", 0.26, 0.275, 0.255, 0.27, 159_000)];
+    expect(weeklyBars.apply(mondayAnchor, mondayQuote, {
+      now: Date.parse("2026-11-30T21:30:00Z"),
+      resolution: "1wk",
+      exchange: "TSXV",
+    }).at(-1)?.volume).toBe(159_000);
+
+    const verifiedWedWeekly = [...weeklyHistory, dated("2026-11-30", 0.26, 0.275, 0.245, 0.25, 370_800)];
+    const wedWeeklyCoverage = {
+      periodStart: "2026-11-30",
+      coveredThrough: "2026-12-02",
+      priorSessionsVolume: 202_800,
+      includedSessionVolume: 168_000,
+    };
+    const firstWedWeekly = weeklyBars.apply(verifiedWedWeekly, wednesdayQuote, {
+      now: Date.parse("2026-12-02T21:30:00Z"),
+      resolution: "1wk",
+      exchange: "TSXV",
+      volumeCoverage: wedWeeklyCoverage,
+    });
+    expect(firstWedWeekly[1]?.volume).toBe(650_000);
+    expect(firstWedWeekly.at(-1)?.volume).toBe(370_800);
+
+    // Subsequent Wednesday quote adds only its incremental volume (no double-counting).
+    const laterWedQuote: Quote = { ...wednesdayQuote, volume: 173_000, lastUpdated: Date.parse("2026-12-02T21:05:00Z") };
+    expect(weeklyBars.apply(verifiedWedWeekly, laterWedQuote, {
+      now: Date.parse("2026-12-02T21:30:00Z"),
+      resolution: "1wk",
+      exchange: "TSXV",
+      volumeCoverage: wedWeeklyCoverage,
+    }).at(-1)?.volume).toBe(375_800);
+
+    // Monthly: warmed on Tuesday Dec 1 (first trading day of Dec, 43,800); verified Dec anchor (211,800) arrives with the FIRST Wed quote.
+    const monthlyBars = projector(path);
+    expect(monthlyBars.apply(monthlyHistory, tuesdayQuote, {
+      now: Date.parse("2026-12-01T21:30:00Z"),
+      resolution: "1mo",
+      exchange: "TSXV",
+    }).at(-1)?.volume).toBe(43_800);
+
+    const verifiedWedMonthly = [...monthlyHistory, dated("2026-12-01", 0.27, 0.27, 0.245, 0.25, 211_800)];
+    const wedMonthlyCoverage = {
+      periodStart: "2026-12-01",
+      coveredThrough: "2026-12-02",
+      priorSessionsVolume: 43_800,
+      includedSessionVolume: 168_000,
+    };
+    const firstWedMonthly = monthlyBars.apply(verifiedWedMonthly, wednesdayQuote, {
+      now: Date.parse("2026-12-02T21:30:00Z"),
+      resolution: "1mo",
+      exchange: "TSXV",
+      volumeCoverage: wedMonthlyCoverage,
+    });
+    expect(firstWedMonthly[1]?.volume).toBe(2_000_000);
+    expect(firstWedMonthly.at(-1)?.volume).toBe(211_800);
+
+    // End-to-end resolver for both weekly and monthly on a warmed cache (first resolve Mon/Tue, next resolve Wed).
+    const monToWedDaily = weekDaily.slice(0, 3);
+    for (const { resolution, baseHistory, warmQuote, warmNow, expectedWedVolume } of [
+      { resolution: "1wk" as const, baseHistory: weeklyHistory, warmQuote: mondayQuote, warmNow: "2026-11-30T21:30:00Z", expectedWedVolume: 370_800 },
+      { resolution: "1mo" as const, baseHistory: monthlyHistory, warmQuote: tuesdayQuote, warmNow: "2026-12-01T21:30:00Z", expectedWedVolume: 211_800 },
+    ]) {
+      let currentQuote = warmQuote;
+      const provider = createTestDataProvider({
+        getTickerFinancials: async () => ({ annualStatements: [], quarterlyStatements: [], priceHistory: [], quote: currentQuote }),
+        getPriceHistoryForResolution: async (_s, _e, _r, res) => res === resolution ? baseHistory : monToWedDaily,
+        getDetailedPriceHistory: async (_s, _e, _start, _end, interval) => interval === "1d" ? monToWedDaily : baseHistory,
+      });
+      const cache = new ChartResolveCache();
+      await resolveChartSpecData(chartSpec(resolution), {
+        dataProvider: provider,
+        now: new Date(warmNow),
+        loadFredSeries: async () => { throw new Error("unused"); },
+        quoteOverrides: new Map([[chartQuoteOverrideKeyForSource(priceSource), currentQuote]]),
+      }, cache);
+      currentQuote = wednesdayQuote;
+      const wedResolved = await resolveChartSpecData(chartSpec(resolution), {
+        dataProvider: provider,
+        now: new Date("2026-12-02T21:30:00Z"),
+        loadFredSeries: async () => { throw new Error("unused"); },
+        quoteOverrides: new Map([[chartQuoteOverrideKeyForSource(priceSource), wednesdayQuote]]),
+      }, cache);
+      expect(wedResolved.series.find((s) => s.id === "vol")?.points.at(-1)?.value).toBe(expectedWedVolume);
+    }
+  });
+
+  test("incomplete daily results are retried under the per-day key so filling the gap restores volume without reopening the chart", async () => {
+    let availableDaily: PricePoint[] = [weekDaily[0]!, weekDaily[2]!]; // Missing Tuesday initially.
+    let dailyDetailCalls = 0;
+    const provider = createTestDataProvider({
+      getTickerFinancials: async () => ({ annualStatements: [], quarterlyStatements: [], priceHistory: [], quote: wednesdayQuote }),
+      getPriceHistoryForResolution: async (_s, _e, _r, resolution) => resolution === "1wk" ? weeklyHistory : availableDaily,
+      getDetailedPriceHistory: async (_s, _e, _start, _end, interval) => {
+        if (interval === "1d") {
+          dailyDetailCalls += 1;
+          return availableDaily;
+        }
+        return weeklyHistory;
+      },
+    });
+    const cache = new ChartResolveCache();
+    const resolve = (nowIso: string, q: Quote = wednesdayQuote) => resolveChartSpecData(chartSpec("1wk"), {
+      dataProvider: provider,
+      now: new Date(nowIso),
+      loadFredSeries: async () => { throw new Error("unused"); },
+      quoteOverrides: new Map([[chartQuoteOverrideKeyForSource(priceSource), q]]),
+    }, cache);
+
+    // Pass 1: incomplete daily response withholds volume and holds off retries during backoff.
+    const first = await resolve("2026-12-02T21:30:00Z");
+    expect(dailyDetailCalls).toBe(1);
+    expect(first.series.find((s) => s.id === "vol")?.points.at(-1)?.value).toBeNull();
+
+    // Gap fills later: after the retry window elapses, Pass 2 on the same cache retries and restores verified volume (370,800).
+    availableDaily = weekDaily.slice(0, 3);
+    const second = await resolve("2026-12-02T21:31:00Z");
+    expect(dailyDetailCalls).toBe(2);
+    expect(second.series.find((s) => s.id === "vol")?.points.at(-1)).toMatchObject({
+      date: new Date("2026-11-30T00:00:00.000Z"),
+      value: 370_800,
+    });
+
+    // Pass 3 reuses the now-complete cached daily bars with no extra daily fetch.
+    const third = await resolve("2026-12-02T21:32:00Z", { ...wednesdayQuote, volume: 175_000, lastUpdated: Date.parse("2026-12-02T21:05:00Z") });
+    expect(dailyDetailCalls).toBe(2);
+    expect(third.series.find((s) => s.id === "vol")?.points.at(-1)?.value).toBe(377_800);
+  });
+
+  test("replacing a partial Tuesday daily row with a settled row restores the full weekly total", async () => {
+    let availableDaily: PricePoint[] = [
+      weekDaily[0]!,
+      { ...weekDaily[1]!, volume: 20_000, partial: true },
+      weekDaily[2]!,
+    ];
+    let dailyDetailCalls = 0;
+    const provider = createTestDataProvider({
+      getTickerFinancials: async () => ({ annualStatements: [], quarterlyStatements: [], priceHistory: [], quote: wednesdayQuote }),
+      getPriceHistoryForResolution: async (_s, _e, _r, resolution) => resolution === "1wk" ? weeklyHistory : availableDaily,
+      getDetailedPriceHistory: async (_s, _e, _start, _end, interval) => {
+        if (interval === "1d") {
+          dailyDetailCalls += 1;
+          return availableDaily;
+        }
+        return weeklyHistory;
+      },
+    });
+    const cache = new ChartResolveCache();
+    const resolve = (nowIso: string) => resolveChartSpecData(chartSpec("1wk"), {
+      dataProvider: provider,
+      now: new Date(nowIso),
+      loadFredSeries: async () => { throw new Error("unused"); },
+      quoteOverrides: new Map([[chartQuoteOverrideKeyForSource(priceSource), wednesdayQuote]]),
+    }, cache);
+
+    // Partial Tuesday snapshot must not verify Wednesday's subtotal or block a retry.
+    const whilePartial = await resolve("2026-12-02T21:30:00Z");
+    expect(dailyDetailCalls).toBe(1);
+    expect(whilePartial.series.find((s) => s.id === "vol")?.points.at(-1)?.value).toBeNull();
+
+    // Once Tuesday settles (43,800, partial unset), the next retry restores the full 370,800 total.
+    availableDaily = weekDaily.slice(0, 3);
+    const afterSettled = await resolve("2026-12-02T21:31:00Z");
+    expect(dailyDetailCalls).toBe(2);
+    expect(afterSettled.series.find((s) => s.id === "vol")?.points.at(-1)?.value).toBe(370_800);
+  });
+
+  test.each(paths)("%s: live anchor baseline binds to the count actually used (daily count vs quote count) and never certifies a larger coarse total", (path) => {
+    const now = Date.parse("2026-12-02T21:30:00Z");
+
+    // Branch 1 (daily count used): Wed daily 180K > quote 168K -> anchor verifies 382,800 bound to 180K.
+    // Reusing that anchor with 173K (or an out-of-order 160K -> 173K) stays at 382,800 until quote exceeds 180K.
+    const dailyLarger = [weekDaily[0]!, weekDaily[1]!, { ...weekDaily[2]!, volume: 180_000 }];
+    const builtDaily = withFormingCalendarPeriodBar(weeklyHistory, dailyLarger, wednesdayQuote, "1wk", {
+      symbol: "TLT", exchange: "TSXV", now,
+    });
+    expect(builtDaily.points.at(-1)?.volume).toBe(382_800);
+    expect(builtDaily.volumeCoverage?.includedSessionVolume).toBe(180_000);
+    const dailyAcc = projector(path);
+    expect(dailyAcc.apply(builtDaily.points, wednesdayQuote, {
+      now, resolution: "1wk", exchange: "TSXV", volumeCoverage: builtDaily.volumeCoverage,
+    }).at(-1)?.volume).toBe(382_800);
+    const wed173 = { ...wednesdayQuote, volume: 173_000, lastUpdated: Date.parse("2026-12-02T21:05:00Z") };
+    expect(dailyAcc.apply(builtDaily.points, wed173, {
+      now, resolution: "1wk", exchange: "TSXV", volumeCoverage: builtDaily.volumeCoverage,
+    }).at(-1)?.volume).toBe(382_800);
+    const wed160 = { ...wednesdayQuote, volume: 160_000, lastUpdated: Date.parse("2026-12-02T21:06:00Z") };
+    expect(dailyAcc.apply(builtDaily.points, wed160, {
+      now, resolution: "1wk", exchange: "TSXV", volumeCoverage: builtDaily.volumeCoverage,
+    }).at(-1)?.volume).toBe(382_800);
+    const wed174 = { ...wednesdayQuote, volume: 174_000, lastUpdated: Date.parse("2026-12-02T21:07:00Z") };
+    expect(dailyAcc.apply(builtDaily.points, wed174, {
+      now, resolution: "1wk", exchange: "TSXV", volumeCoverage: builtDaily.volumeCoverage,
+    }).at(-1)?.volume).toBe(382_800);
+    const wed185 = { ...wednesdayQuote, volume: 185_000, lastUpdated: Date.parse("2026-12-02T21:08:00Z") };
+    const verifiedOptions = { now, resolution: "1wk" as const, exchange: "TSXV", volumeCoverage: builtDaily.volumeCoverage };
+    const increased = dailyAcc.apply(builtDaily.points, wed185, verifiedOptions);
+    expect(increased.at(-1)?.volume).toBe(387_800);
+    expect(dailyAcc.apply(increased, wed185, verifiedOptions).at(-1)?.volume).toBe(387_800);
+
+    // Branch 2 (quote count used): Wed daily 150K < quote 168K -> anchor verifies 370,800 bound to 168K.
+    // Reusing that anchor with 173K adds only the 5,000 above 168K (375,800).
+    const dailySmaller = [weekDaily[0]!, weekDaily[1]!, { ...weekDaily[2]!, volume: 150_000 }];
+    const builtQuote = withFormingCalendarPeriodBar(weeklyHistory, dailySmaller, wednesdayQuote, "1wk", {
+      symbol: "TLT", exchange: "TSXV", now,
+    });
+    expect(builtQuote.points.at(-1)?.volume).toBe(370_800);
+    expect(builtQuote.volumeCoverage?.includedSessionVolume).toBe(168_000);
+    const quoteAcc = projector(path);
+    expect(quoteAcc.apply(builtQuote.points, wednesdayQuote, {
+      now, resolution: "1wk", exchange: "TSXV", volumeCoverage: builtQuote.volumeCoverage,
+    }).at(-1)?.volume).toBe(370_800);
+    expect(quoteAcc.apply(builtQuote.points, wed173, {
+      now, resolution: "1wk", exchange: "TSXV", volumeCoverage: builtQuote.volumeCoverage,
+    }).at(-1)?.volume).toBe(375_800);
+
+    // Coarse weekly bar carrying a larger unverified total (950K) is replaced by verified 382,800, not certified at 950K.
+    const inflatedHistory = [...weeklyHistory, dated("2026-11-30", 0.26, 0.275, 0.245, 0.25, 950_000)];
+    const builtFromInflated = withFormingCalendarPeriodBar(inflatedHistory, dailyLarger, wednesdayQuote, "1wk", {
+      symbol: "TLT", exchange: "TSXV", now,
+    });
+    expect(builtFromInflated.points.at(-1)?.volume).toBe(382_800);
+    expect(projector(path).apply(builtFromInflated.points, wed173, {
+      now, resolution: "1wk", exchange: "TSXV", volumeCoverage: builtFromInflated.volumeCoverage,
+    }).at(-1)?.volume).toBe(382_800);
+  });
+
+  test("confirmed non-US closure keeps volume while unknown-calendar gaps withhold volume, bound retries, and leave quote freshness unchanged", async () => {
+    // 1. TSXV Canada Day (Wed 2026-07-01): Jul 2 quote with Mon Jun 29 + Tue Jun 30 keeps volume (370,800)
+    // with 1 detail call and 0 ranged retries, and excludes a stray 2026-07-01 closure row.
+    const canadaPrior = [dated("2026-06-22", 0.25, 0.26, 0.24, 0.25, 500_000)];
+    const canadaDaily = [
+      dated("2026-06-29", 0.25, 0.27, 0.24, 0.26, 159_000),
+      dated("2026-06-30", 0.26, 0.27, 0.25, 0.26, 43_800),
+      dated("2026-07-01", 0.26, 0.26, 0.26, 0.26, 50_000),
+    ];
+    const july2Quote: Quote = {
+      ...wednesdayQuote,
+      price: 0.27,
+      regularClose: 0.27,
+      volume: 168_000,
+      lastUpdated: Date.parse("2026-07-02T19:00:00Z"),
+      regularCloseSessionDate: "2026-07-02",
+      changeSessionDate: "2026-07-02",
+    };
+    let canadaDetailCalls = 0;
+    let canadaRangedCalls = 0;
+    const canadaProvider = createTestDataProvider({
+      getTickerFinancials: async () => ({ annualStatements: [], quarterlyStatements: [], priceHistory: [], quote: july2Quote }),
+      getPriceHistoryForResolution: async (_s, _e, _r, resolution) => {
+        if (resolution === "1d") {
+          canadaRangedCalls += 1;
+          return canadaDaily;
+        }
+        return canadaPrior;
+      },
+      getDetailedPriceHistory: async (_s, _e, _start, _end, interval) => {
+        if (interval === "1d") {
+          canadaDetailCalls += 1;
+          return canadaDaily;
+        }
+        return canadaPrior;
+      },
+    });
+    const canadaCache = new ChartResolveCache();
+    for (const offsetSec of [0, 10, 60]) {
+      const resolved = await resolveChartSpecData(chartSpec("1wk"), {
+        dataProvider: canadaProvider,
+        now: new Date(Date.parse("2026-07-02T19:30:00Z") + offsetSec * 1000),
+        loadFredSeries: async () => { throw new Error("unused"); },
+        quoteOverrides: new Map([[chartQuoteOverrideKeyForSource(priceSource), july2Quote]]),
+      }, canadaCache);
+      expect(resolved.series.find((s) => s.id === "vol")?.points.at(-1)?.value).toBe(370_800);
+    }
+    expect(canadaDetailCalls).toBe(1);
+    expect(canadaRangedCalls).toBe(0);
+
+    // 2. TMX closures stay scoped to chart volume coverage: quote freshness outside charts is unchanged on Canada Day.
+    const tueRegularPrint = Date.parse("2026-06-30T19:30:00Z"); // Tue 15:30 EDT
+    const canadaDayAfterOpen = Date.parse("2026-07-01T14:30:00Z"); // Wed 10:30 EDT
+    expect(isPublishedEquityHoliday("TSXV", canadaDayAfterOpen)).toBe(false);
+    expect(isTimestampStaleForExchangeSession(tueRegularPrint, "TSXV", canadaDayAfterOpen, "REGULAR")).toBe(true);
+
+    // 3. Unknown-calendar venue (EPA) with a missing Tuesday withholds volume (never emits 200,000),
+    // keeps retries bounded during backoff, and restores 260,000 once Tuesday arrives.
+    const epaPriceSource = {
+      kind: "security" as const,
+      instrument: { symbol: "MC", exchange: "EPA" },
+      fieldId: "market.ohlcv",
+    };
+    const epaSpec: ChartSpec = {
+      version: CHART_SPEC_VERSION,
+      viewport: { range: "5Y", resolution: "1wk" },
+      panels: [{ id: "price", weight: 1 }, { id: "volume", weight: 0.3 }],
+      series: [
+        { id: "price", source: epaPriceSource, style: "candles", transform: "raw", axis: "left", panelId: "price", interpolation: "none" },
+        { id: "vol", source: { ...epaPriceSource, fieldId: "market.volume" }, style: "bars", transform: "raw", axis: "left", panelId: "volume", interpolation: "none" },
+      ],
+      studies: [],
+    };
+    const epaPrior = [dated("2026-07-06", 100, 102, 98, 101, 900_000)];
+    const epaMon = dated("2026-07-13", 101, 103, 100, 102, 120_000);
+    const epaTue = dated("2026-07-14", 102, 103, 101, 102.5, 60_000);
+    const epaWedQuote: Quote = {
+      symbol: "MC",
+      price: 103,
+      open: 102,
+      high: 104,
+      low: 101.5,
+      volume: 80_000,
+      currency: "EUR",
+      change: 1,
+      changePercent: 0.98,
+      lastUpdated: Date.parse("2026-07-15T15:00:00Z"),
+      listingExchangeName: "EPA",
+      marketState: "REGULAR",
+      changeSessionDate: "2026-07-15",
+    };
+    let epaDailyRows = [epaMon];
+    let epaDetailCalls = 0;
+    let epaRangedCalls = 0;
+    const epaProvider = createTestDataProvider({
+      getTickerFinancials: async () => ({ annualStatements: [], quarterlyStatements: [], priceHistory: [], quote: epaWedQuote }),
+      getPriceHistoryForResolution: async (_s, _e, _r, resolution) => {
+        if (resolution === "1d") {
+          epaRangedCalls += 1;
+          return epaDailyRows;
+        }
+        return epaPrior;
+      },
+      getDetailedPriceHistory: async (_s, _e, _start, _end, interval) => {
+        if (interval === "1d") {
+          epaDetailCalls += 1;
+          return epaDailyRows;
+        }
+        return epaPrior;
+      },
+    });
+    const epaCache = new ChartResolveCache();
+    const epaBaseNow = Date.parse("2026-07-15T15:05:00Z");
+    for (const seconds of [0, 10, 20]) {
+      const resolved = await resolveChartSpecData(epaSpec, {
+        dataProvider: epaProvider,
+        now: new Date(epaBaseNow + seconds * 1000),
+        loadFredSeries: async () => { throw new Error("unused"); },
+        quoteOverrides: new Map([[chartQuoteOverrideKeyForSource(epaPriceSource), epaWedQuote]]),
+      }, epaCache);
+      expect(resolved.series.find((s) => s.id === "vol")?.points.at(-1)?.value).toBeNull();
+    }
+    expect(epaDetailCalls).toBe(1);
+    expect(epaRangedCalls).toBe(1);
+    // Once Tuesday's settled row arrives after backoff, a retry restores the full week total (260,000).
+    epaDailyRows = [epaMon, epaTue];
+    const epaRestored = await resolveChartSpecData(epaSpec, {
+      dataProvider: epaProvider,
+      now: new Date(epaBaseNow + 31_000),
+      loadFredSeries: async () => { throw new Error("unused"); },
+      quoteOverrides: new Map([[chartQuoteOverrideKeyForSource(epaPriceSource), epaWedQuote]]),
+    }, epaCache);
+    expect(epaRestored.series.find((s) => s.id === "vol")?.points.at(-1)?.value).toBe(260_000);
+    expect(epaDetailCalls).toBe(2);
+    expect(epaRangedCalls).toBe(1);
+
+    // 4. Persistent gap across rapid ticks and long-running resolve loop keeps request counts strictly bounded.
+    let gapDetailCalls = 0;
+    let gapRangedCalls = 0;
+    const persistentGapProvider = createTestDataProvider({
+      getTickerFinancials: async () => ({ annualStatements: [], quarterlyStatements: [], priceHistory: [], quote: wednesdayQuote }),
+      getPriceHistoryForResolution: async (_s, _e, _r, resolution) => {
+        if (resolution === "1d") {
+          gapRangedCalls += 1;
+          return [weekDaily[0]!, weekDaily[2]!];
+        }
+        return weeklyHistory;
+      },
+      getDetailedPriceHistory: async (_s, _e, _start, _end, interval) => {
+        if (interval === "1d") {
+          gapDetailCalls += 1;
+          return [weekDaily[0]!, weekDaily[2]!];
+        }
+        return weeklyHistory;
+      },
+    });
+    const gapCache = new ChartResolveCache();
+    const baseNow = Date.parse("2026-12-02T21:30:00Z");
+    // Rapid 5-second ticks inside initial backoff must not refetch on every tick.
+    for (const seconds of [0, 5, 10, 15, 20, 25]) {
+      const resolved = await resolveChartSpecData(chartSpec("1wk"), {
+        dataProvider: persistentGapProvider,
+        now: new Date(baseNow + seconds * 1000),
+        loadFredSeries: async () => { throw new Error("unused"); },
+        quoteOverrides: new Map([[chartQuoteOverrideKeyForSource(priceSource), wednesdayQuote]]),
+      }, gapCache);
+      expect(resolved.series.find((s) => s.id === "vol")?.points.at(-1)?.value).toBeNull();
+    }
+    expect(gapDetailCalls).toBe(1);
+    expect(gapRangedCalls).toBe(1);
+
+    // Even across many later ticks spanning hours, retries hit the attempt ceiling and stop refetching.
+    for (const minutes of [1, 3, 8, 20, 40, 60, 90, 120]) {
+      const resolved = await resolveChartSpecData(chartSpec("1wk"), {
+        dataProvider: persistentGapProvider,
+        now: new Date(baseNow + minutes * 60_000),
+        loadFredSeries: async () => { throw new Error("unused"); },
+        quoteOverrides: new Map([[chartQuoteOverrideKeyForSource(priceSource), wednesdayQuote]]),
+      }, gapCache);
+      expect(resolved.series.find((s) => s.id === "vol")?.points.at(-1)?.value).toBeNull();
+    }
+    expect(gapDetailCalls).toBeLessThanOrEqual(4);
+    expect(gapRangedCalls).toBeLessThanOrEqual(4);
+  });
+
+  test("overlapping resolves sharing a cache honor backoff and attempt ceiling on deferred incomplete daily responses", async () => {
+    const incompleteDaily = [weekDaily[0]!, weekDaily[2]!];
+    const deferredDetailResolvers: Array<() => void> = [];
+    const deferredRangedResolvers: Array<() => void> = [];
+    let detailCalls = 0;
+    let rangedCalls = 0;
+    const provider = createTestDataProvider({
+      getTickerFinancials: async () => ({ annualStatements: [], quarterlyStatements: [], priceHistory: [], quote: wednesdayQuote }),
+      getPriceHistoryForResolution: async (_s, _e, _r, resolution) => {
+        if (resolution === "1d") {
+          rangedCalls += 1;
+          await new Promise<void>((resolve) => { deferredRangedResolvers.push(resolve); });
+          return incompleteDaily;
+        }
+        return weeklyHistory;
+      },
+      getDetailedPriceHistory: async (_s, _e, _start, _end, interval) => {
+        if (interval === "1d") {
+          detailCalls += 1;
+          await new Promise<void>((resolve) => { deferredDetailResolvers.push(resolve); });
+          return incompleteDaily;
+        }
+        return weeklyHistory;
+      },
+    });
+    const cache = new ChartResolveCache();
+    const baseNow = Date.parse("2026-12-02T21:30:00Z");
+    const runWave = async (offsetMs: number, count: number) => {
+      let settled = false;
+      const promises = Promise.all(Array.from({ length: count }, () => resolveChartSpecData(chartSpec("1wk"), {
+        dataProvider: provider,
+        now: new Date(baseNow + offsetMs),
+        loadFredSeries: async () => { throw new Error("unused"); },
+        quoteOverrides: new Map([[chartQuoteOverrideKeyForSource(priceSource), wednesdayQuote]]),
+      }, cache))).finally(() => { settled = true; });
+      // Yield a macrotask before each release so every overlapping resolve parks on the shared cache entry first.
+      while (!settled) {
+        await new Promise<void>((resolve) => setTimeout(resolve, 5));
+        if (deferredDetailResolvers.length > 0) {
+          while (deferredDetailResolvers.length > 0) deferredDetailResolvers.shift()!();
+          continue;
+        }
+        if (deferredRangedResolvers.length > 0) {
+          while (deferredRangedResolvers.length > 0) deferredRangedResolvers.shift()!();
+        }
+      }
+      return promises;
+    };
+
+    // Wave 1 (t = 0): 5 overlapping resolves must trigger only 1 detail + 1 ranged fetch and record attempt 1.
+    const wave1 = await runWave(0, 5);
+    expect(wave1.map((result) => result.series.find((s) => s.id === "vol")?.points.at(-1)?.value)).toEqual([null, null, null, null, null]);
+    expect(detailCalls).toBe(1);
+    expect(rangedCalls).toBe(1);
+
+    // Wave 2 (t = +10s, inside 30s backoff): 5 overlapping resolves make 0 new requests.
+    const wave2 = await runWave(10_000, 5);
+    expect(wave2.every((result) => result.series.find((s) => s.id === "vol")?.points.at(-1)?.value === null)).toBe(true);
+    expect(detailCalls).toBe(1);
+    expect(rangedCalls).toBe(1);
+
+    // Wave 3 (t = +31s, after 30s backoff): 5 overlapping resolves coalesce onto 1 replacement retry (not 5).
+    const wave3 = await runWave(31_000, 5);
+    expect(wave3.every((result) => result.series.find((s) => s.id === "vol")?.points.at(-1)?.value === null)).toBe(true);
+    expect(detailCalls).toBe(2);
+    expect(rangedCalls).toBe(2);
+
+    // Waves 4-6 (spanning past remaining backoffs and the 4-attempt ceiling): strictly capped at 4 detail + 4 ranged fetches.
+    for (const minutes of [3, 10, 30, 60]) {
+      const wave = await runWave(minutes * 60_000, 5);
+      expect(wave.every((result) => result.series.find((s) => s.id === "vol")?.points.at(-1)?.value === null)).toBe(true);
+    }
+    expect(detailCalls).toBe(4);
+    expect(rangedCalls).toBe(4);
+
+    // Mixed-quote overlap: a joining caller whose quote supplies quoteDay volume must not clear retry
+    // state for volume-less callers that still need quoteDay's daily row, nor may refreshHistory bypass it.
+    const priorOnlyDaily = [weekDaily[0]!, weekDaily[1]!];
+    const mixedBaseNow = Date.parse("2026-12-02T16:00:00Z");
+    const wedRegularAt = (offsetMs: number, volume?: number): Quote => ({
+      ...wednesdayQuote,
+      marketState: "REGULAR",
+      regularClose: undefined,
+      regularCloseSessionDate: undefined,
+      lastUpdated: mixedBaseNow + offsetMs,
+      volume,
+    });
+    const mixedDetailResolvers: Array<() => void> = [];
+    const mixedRangedResolvers: Array<() => void> = [];
+    let mixedDetailCalls = 0;
+    let mixedRangedCalls = 0;
+    const mixedProvider = createTestDataProvider({
+      getTickerFinancials: async () => ({ annualStatements: [], quarterlyStatements: [], priceHistory: [], quote: wedRegularAt(0, undefined) }),
+      getPriceHistoryForResolution: async (_s, _e, _r, resolution) => {
+        if (resolution === "1d") {
+          mixedRangedCalls += 1;
+          await new Promise<void>((resolve) => { mixedRangedResolvers.push(resolve); });
+          return priorOnlyDaily;
+        }
+        return weeklyHistory;
+      },
+      getDetailedPriceHistory: async (_s, _e, _start, _end, interval) => {
+        if (interval === "1d") {
+          mixedDetailCalls += 1;
+          await new Promise<void>((resolve) => { mixedDetailResolvers.push(resolve); });
+          return priorOnlyDaily;
+        }
+        return weeklyHistory;
+      },
+    });
+    const mixedCache = new ChartResolveCache();
+    const resolveMixed = (offsetMs: number, quote: Quote, refreshHistory = false) =>
+      resolveChartSpecData(chartSpec("1wk"), {
+        dataProvider: mixedProvider,
+        now: new Date(mixedBaseNow + offsetMs + 2_000),
+        loadFredSeries: async () => { throw new Error("unused"); },
+        quoteOverrides: new Map([[chartQuoteOverrideKeyForSource(priceSource), quote]]),
+      }, mixedCache, refreshHistory ? { refreshHistory: true } : {});
+    const drainMixed = async <T>(promise: Promise<T>): Promise<T> => {
+      let settled = false;
+      const tracked = promise.finally(() => { settled = true; });
+      while (!settled) {
+        await new Promise<void>((resolve) => setTimeout(resolve, 5));
+        if (mixedDetailResolvers.length > 0) {
+          while (mixedDetailResolvers.length > 0) mixedDetailResolvers.shift()!();
+          continue;
+        }
+        if (mixedRangedResolvers.length > 0) {
+          while (mixedRangedResolvers.length > 0) mixedRangedResolvers.shift()!();
+        }
+      }
+      return tracked;
+    };
+    const runMixedOverlap = async (offsetMs: number) => {
+      // Start volume-less caller first so its deferred fetch is in-flight, then join with quote-volume caller.
+      const noVolPromise = resolveMixed(offsetMs, wedRegularAt(offsetMs, undefined));
+      await new Promise<void>((resolve) => setTimeout(resolve, 5));
+      const withVolPromise = resolveMixed(offsetMs + 500, wedRegularAt(offsetMs + 500, 168_000));
+      return drainMixed(Promise.all([noVolPromise, withVolPromise]));
+    };
+
+    // Wave 1 (t = 0): volume-less caller starts deferred fetch, quote-volume caller joins.
+    const mixedWave1 = await runMixedOverlap(0);
+    expect(mixedWave1[0].series.find((s) => s.id === "vol")?.points.at(-1)).toMatchObject({
+      date: new Date("2026-11-30T00:00:00.000Z"),
+      value: null,
+    });
+    expect(mixedWave1[1].series.find((s) => s.id === "vol")?.points.at(-1)).toMatchObject({
+      date: new Date("2026-11-30T00:00:00.000Z"),
+      value: 370_800,
+    });
+    expect(mixedDetailCalls).toBe(1);
+    expect(mixedRangedCalls).toBe(1);
+
+    // Inside 30s backoff (t = +5s normal and t = +10s with refreshHistory: true): volume-less caller must NOT refetch.
+    const insideBackoff = await drainMixed(resolveMixed(5_000, wedRegularAt(5_000, undefined)));
+    expect(insideBackoff.series.find((s) => s.id === "vol")?.points.at(-1)).toMatchObject({
+      date: new Date("2026-11-30T00:00:00.000Z"),
+      value: null,
+    });
+    const insideBackoffRefresh = await drainMixed(resolveMixed(10_000, wedRegularAt(10_000, undefined), true));
+    expect(insideBackoffRefresh.series.find((s) => s.id === "vol")?.points.at(-1)).toMatchObject({
+      date: new Date("2026-11-30T00:00:00.000Z"),
+      value: null,
+    });
+    expect(mixedDetailCalls).toBe(1);
+    expect(mixedRangedCalls).toBe(1);
+
+    // Repeating mixed overlap across later windows hits the 4-attempt ceiling and stops refetching.
+    for (const offsetMs of [35_000, 3 * 60_000, 10 * 60_000, 30 * 60_000, 60 * 60_000]) {
+      const wave = await runMixedOverlap(offsetMs);
+      expect(wave[0].series.find((s) => s.id === "vol")?.points.at(-1)).toMatchObject({
+        date: new Date("2026-11-30T00:00:00.000Z"),
+        value: null,
+      });
+      expect(wave[1].series.find((s) => s.id === "vol")?.points.at(-1)).toMatchObject({
+        date: new Date("2026-11-30T00:00:00.000Z"),
+        value: 370_800,
+      });
+    }
+    expect(mixedDetailCalls).toBe(4);
+    expect(mixedRangedCalls).toBe(4);
+  });
+
+  test.each(paths)("%s: warmed weekly and monthly period rollovers preserve settled completed-period volume while applying forming rules to the new period", (path) => {
+    // 1. Weekly rollover: verified Nov 30 anchor on Fri Dec 4 (802,395) -> settled Nov 30 + Mon Dec 7 quote (no coverage).
+    const verifiedNov30 = withFormingCalendarPeriodBar(weeklyHistory, weekDaily, fridayQuote, "1wk", {
+      symbol: "TLT", exchange: "TSXV", now: Date.parse("2026-12-05T00:30:00Z"),
+    });
+    expect(verifiedNov30.points.at(-1)?.volume).toBe(802_395);
+    const weeklyAcc = projector(path);
+    expect(weeklyAcc.apply(verifiedNov30.points, fridayQuote, {
+      now: Date.parse("2026-12-05T00:30:00Z"),
+      resolution: "1wk",
+      exchange: "TSXV",
+      volumeCoverage: verifiedNov30.volumeCoverage,
+    }).at(-1)?.volume).toBe(802_395);
+
+    const settledNov30History = [
+      ...weeklyHistory,
+      dated("2026-11-30", 0.26, 0.275, 0.24, 0.255, 802_395),
+    ];
+    const monDec7Quote: Quote = {
+      ...fridayQuote,
+      price: 0.26,
+      open: 0.255,
+      high: 0.265,
+      low: 0.25,
+      volume: 120_000,
+      marketState: "REGULAR",
+      regularClose: undefined,
+      regularCloseSessionDate: undefined,
+      lastUpdated: Date.parse("2026-12-07T16:00:00Z"),
+      changeSessionDate: "2026-12-07",
+    };
+    const afterMonRollover = weeklyAcc.apply(settledNov30History, monDec7Quote, {
+      now: Date.parse("2026-12-07T16:05:00Z"),
+      resolution: "1wk",
+      exchange: "TSXV",
+    });
+    expect(afterMonRollover).toHaveLength(4);
+    expect(afterMonRollover[2]).toMatchObject({ date: new Date("2026-11-30T00:00:00Z"), volume: 802_395 });
+    expect(afterMonRollover[3]).toMatchObject({ date: new Date("2026-12-07T00:00:00Z"), volume: 120_000 });
+
+    // Moving into Tue Dec 8 without coverage withholds the new week's volume while completed Nov 30 keeps 802,395.
+    const tueDec8Quote: Quote = {
+      ...monDec7Quote,
+      price: 0.265,
+      volume: 50_000,
+      lastUpdated: Date.parse("2026-12-08T16:00:00Z"),
+      changeSessionDate: "2026-12-08",
+    };
+    const afterTue = weeklyAcc.apply(settledNov30History, tueDec8Quote, {
+      now: Date.parse("2026-12-08T16:05:00Z"),
+      resolution: "1wk",
+      exchange: "TSXV",
+    });
+    expect(afterTue[2]).toMatchObject({ date: new Date("2026-11-30T00:00:00Z"), volume: 802_395 });
+    expect(afterTue[3]?.date).toEqual(new Date("2026-12-07T00:00:00Z"));
+    expect(afterTue[3]?.volume).toBeUndefined();
+
+    // Rolling directly from verified Fri Dec 4 to a mid-week Tue Dec 8 quote (skipping Mon) keeps Nov 30 and withholds Dec 7.
+    const skipMonAcc = projector(path);
+    skipMonAcc.apply(verifiedNov30.points, fridayQuote, {
+      now: Date.parse("2026-12-05T00:30:00Z"),
+      resolution: "1wk",
+      exchange: "TSXV",
+      volumeCoverage: verifiedNov30.volumeCoverage,
+    });
+    const afterSkipMon = skipMonAcc.apply(settledNov30History, tueDec8Quote, {
+      now: Date.parse("2026-12-08T16:05:00Z"),
+      resolution: "1wk",
+      exchange: "TSXV",
+    });
+    expect(afterSkipMon[2]).toMatchObject({ date: new Date("2026-11-30T00:00:00Z"), volume: 802_395 });
+    expect(afterSkipMon[3]?.date).toEqual(new Date("2026-12-07T00:00:00Z"));
+    expect(afterSkipMon[3]?.volume).toBeUndefined();
+
+    // An unverified partial Friday snapshot stays withheld on rollover until settled history arrives,
+    // both when Nov 30 is still the latest row AND when a newer Dec 7 bar is appended to history.
+    const unverifiedPartialNov30 = [
+      ...weeklyHistory,
+      { ...dated("2026-11-30", 0.25, 0.26, 0.245, 0.255, 83_152), partial: true },
+    ];
+    const withheldLatestAcc = projector(path);
+    expect(withheldLatestAcc.apply(unverifiedPartialNov30, fridayQuote, {
+      now: Date.parse("2026-12-05T00:30:00Z"),
+      resolution: "1wk",
+      exchange: "TSXV",
+    }).at(-1)?.volume).toBeUndefined();
+    const stillPartialOnMon = withheldLatestAcc.apply(unverifiedPartialNov30, monDec7Quote, {
+      now: Date.parse("2026-12-07T16:05:00Z"),
+      resolution: "1wk",
+      exchange: "TSXV",
+    });
+    expect(stillPartialOnMon[2]?.volume).toBeUndefined();
+    expect(stillPartialOnMon[3]).toMatchObject({ date: new Date("2026-12-07T00:00:00Z"), volume: 120_000 });
+    const settledAfterMon = withheldLatestAcc.apply(settledNov30History, monDec7Quote, {
+      now: Date.parse("2026-12-07T16:06:00Z"),
+      resolution: "1wk",
+      exchange: "TSXV",
+    });
+    expect(settledAfterMon[2]).toMatchObject({ date: new Date("2026-11-30T00:00:00Z"), volume: 802_395 });
+    expect(settledAfterMon[3]).toMatchObject({ date: new Date("2026-12-07T00:00:00Z"), volume: 120_000 });
+
+    // Newer Dec 7 bar appended in incoming history (provider bar or resolver-synthesized bar) while Nov 30 is still partial:
+    // period-scoped withholding keeps Nov 30 stripped until settled Nov 30 replaces it.
+    const withheldAppendedAcc = projector(path);
+    expect(withheldAppendedAcc.apply(unverifiedPartialNov30, fridayQuote, {
+      now: Date.parse("2026-12-05T00:30:00Z"),
+      resolution: "1wk",
+      exchange: "TSXV",
+    }).at(-1)?.volume).toBeUndefined();
+    const dec7ProviderBar = { ...dated("2026-12-07", 0.255, 0.265, 0.25, 0.26, 120_000), partial: true };
+    const appendedWhilePartial = withheldAppendedAcc.apply([...unverifiedPartialNov30, dec7ProviderBar], monDec7Quote, {
+      now: Date.parse("2026-12-07T16:05:00Z"),
+      resolution: "1wk",
+      exchange: "TSXV",
+    });
+    expect(projector(path).apply([...unverifiedPartialNov30, dec7ProviderBar], monDec7Quote, {
+      now: monDec7Quote.lastUpdated, resolution: "1wk", exchange: "TSXV",
+    })[2]?.volume).toBeUndefined();
+    expect(appendedWhilePartial).toHaveLength(4);
+    expect(appendedWhilePartial[2]?.date).toEqual(new Date("2026-11-30T00:00:00Z"));
+    expect(appendedWhilePartial[2]?.volume).toBeUndefined();
+    expect(appendedWhilePartial[3]).toMatchObject({ date: new Date("2026-12-07T00:00:00Z"), volume: 120_000 });
+    // Also holds when the resolver appends a verified new-period bar with volumeCoverage.
+    const tueDec8Coverage = { periodStart: "2026-12-07", coveredThrough: "2026-12-08", priorSessionsVolume: 120_000, includedSessionVolume: 50_000 };
+    const verifiedDec7Bar = { ...dated("2026-12-07", 0.255, 0.27, 0.25, 0.265, 170_000), partial: true };
+    const appendedVerifiedWhilePartial = withheldAppendedAcc.apply([...unverifiedPartialNov30, verifiedDec7Bar], tueDec8Quote, {
+      now: Date.parse("2026-12-08T16:05:00Z"),
+      resolution: "1wk",
+      exchange: "TSXV",
+      volumeCoverage: tueDec8Coverage,
+    });
+    expect(appendedVerifiedWhilePartial[2]?.volume).toBeUndefined();
+    expect(appendedVerifiedWhilePartial[3]).toMatchObject({ date: new Date("2026-12-07T00:00:00Z"), volume: 170_000 });
+    // Once settled Nov 30 replaces the partial bar alongside Dec 7, Nov 30 restores 802,395.
+    const appendedSettled = withheldAppendedAcc.apply([...settledNov30History, verifiedDec7Bar], tueDec8Quote, {
+      now: Date.parse("2026-12-08T16:06:00Z"),
+      resolution: "1wk",
+      exchange: "TSXV",
+      volumeCoverage: tueDec8Coverage,
+    });
+    expect(appendedSettled[2]).toMatchObject({ date: new Date("2026-11-30T00:00:00Z"), volume: 802_395 });
+    expect(appendedSettled[3]).toMatchObject({ date: new Date("2026-12-07T00:00:00Z"), volume: 170_000 });
+
+    // 2. Monthly rollover: verified Nov 1 anchor on Mon Nov 30 (2,000,000) -> settled Nov 1 + Tue Dec 1 quote (no coverage).
+    const novVerifiedHistory = [
+      monthlyHistory[0]!,
+      { ...dated("2026-11-01", 0.28, 0.30, 0.25, 0.27, 2_000_000), partial: true },
+    ];
+    const settledNovMonthlyHistory = [
+      monthlyHistory[0]!,
+      dated("2026-11-01", 0.28, 0.30, 0.25, 0.27, 2_000_000),
+    ];
+    const monthlyAcc = projector(path);
+    expect(monthlyAcc.apply(novVerifiedHistory, mondayQuote, {
+      now: Date.parse("2026-11-30T21:30:00Z"),
+      resolution: "1mo",
+      exchange: "TSXV",
+      volumeCoverage: { periodStart: "2026-11-01", coveredThrough: "2026-11-30", priorSessionsVolume: 1_841_000, includedSessionVolume: 159_000 },
+    }).at(-1)?.volume).toBe(2_000_000);
+
+    const dec1Quote: Quote = {
+      ...tuesdayQuote,
+      marketState: "REGULAR",
+      regularClose: undefined,
+      regularCloseSessionDate: undefined,
+      lastUpdated: Date.parse("2026-12-01T16:00:00Z"),
+      changeSessionDate: "2026-12-01",
+    };
+    const afterDec1Rollover = monthlyAcc.apply(settledNovMonthlyHistory, dec1Quote, {
+      now: Date.parse("2026-12-01T16:05:00Z"),
+      resolution: "1mo",
+      exchange: "TSXV",
+    });
+    expect(afterDec1Rollover).toHaveLength(3);
+    expect(afterDec1Rollover[1]).toMatchObject({ date: new Date("2026-11-01T00:00:00Z"), volume: 2_000_000 });
+    expect(afterDec1Rollover[2]).toMatchObject({ date: new Date("2026-12-01T00:00:00Z"), volume: 43_800 });
+
+    // Moving into Wed Dec 2 without coverage withholds Dec volume while completed Nov keeps 2,000,000.
+    const dec2Quote: Quote = {
+      ...wednesdayQuote,
+      marketState: "REGULAR",
+      regularClose: undefined,
+      regularCloseSessionDate: undefined,
+      lastUpdated: Date.parse("2026-12-02T16:00:00Z"),
+      changeSessionDate: "2026-12-02",
+    };
+    const afterDec2 = monthlyAcc.apply(settledNovMonthlyHistory, dec2Quote, {
+      now: Date.parse("2026-12-02T16:05:00Z"),
+      resolution: "1mo",
+      exchange: "TSXV",
+    });
+    expect(afterDec2[1]).toMatchObject({ date: new Date("2026-11-01T00:00:00Z"), volume: 2_000_000 });
+    expect(afterDec2[2]?.date).toEqual(new Date("2026-12-01T00:00:00Z"));
+    expect(afterDec2[2]?.volume).toBeUndefined();
+
+    // Rolling directly from verified Nov 1 (on Nov 30) to mid-month Wed Dec 2 (skipping Dec 1) keeps Nov and withholds Dec.
+    const skipDec1Acc = projector(path);
+    skipDec1Acc.apply(novVerifiedHistory, mondayQuote, {
+      now: Date.parse("2026-11-30T21:30:00Z"),
+      resolution: "1mo",
+      exchange: "TSXV",
+      volumeCoverage: { periodStart: "2026-11-01", coveredThrough: "2026-11-30", priorSessionsVolume: 1_841_000, includedSessionVolume: 159_000 },
+    });
+    const afterSkipDec1 = skipDec1Acc.apply(settledNovMonthlyHistory, dec2Quote, {
+      now: Date.parse("2026-12-02T16:05:00Z"),
+      resolution: "1mo",
+      exchange: "TSXV",
+    });
+    expect(afterSkipDec1[1]).toMatchObject({ date: new Date("2026-11-01T00:00:00Z"), volume: 2_000_000 });
+    expect(afterSkipDec1[2]?.date).toEqual(new Date("2026-12-01T00:00:00Z"));
+    expect(afterSkipDec1[2]?.volume).toBeUndefined();
+
+    // 3. Closed-day Saturday-to-Monday rollover (NASDAQ, Sat Aug 1 -> Mon Aug 3, 2026) for both monthly and weekly:
+    // A fresh same-day Nasdaq quote stamped Sat Aug 1 with no session date or marketState must NOT open August
+    // or plot bogus volume, and Monday Aug 3 (first real trading session) keeps its full volume.
+    const friJul31Nasdaq: Quote = {
+      symbol: "AAPL",
+      price: 210,
+      open: 208,
+      high: 212,
+      low: 207,
+      volume: 500_000,
+      currency: "USD",
+      change: 2,
+      changePercent: 0.96,
+      lastUpdated: Date.parse("2026-07-31T20:00:00Z"),
+      listingExchangeName: "NASDAQ",
+      marketState: "CLOSED",
+      regularClose: 210,
+      regularCloseSessionDate: "2026-07-31",
+      changeSessionDate: "2026-07-31",
+    };
+    const satAug1BareQuote: Quote = {
+      symbol: "AAPL",
+      price: 211,
+      volume: 50_000,
+      currency: "USD",
+      change: 1,
+      changePercent: 0.48,
+      lastUpdated: Date.parse("2026-08-01T16:00:00Z"),
+      listingExchangeName: "NASDAQ",
+    };
+    const monAug3Nasdaq: Quote = {
+      symbol: "AAPL",
+      price: 213,
+      open: 211,
+      high: 214,
+      low: 210,
+      volume: 300_000,
+      currency: "USD",
+      change: 3,
+      changePercent: 1.43,
+      lastUpdated: Date.parse("2026-08-03T15:00:00Z"),
+      listingExchangeName: "NASDAQ",
+      marketState: "REGULAR",
+      changeSessionDate: "2026-08-03",
+    };
+
+    // Monthly Sat Aug 1 -> Mon Aug 3:
+    const julVerifiedMonthly = [
+      dated("2026-06-01", 195, 205, 190, 200, 10_000_000),
+      { ...dated("2026-07-01", 200, 212, 198, 210, 12_000_000), partial: true },
+    ];
+    const julSettledMonthly = [
+      dated("2026-06-01", 195, 205, 190, 200, 10_000_000),
+      dated("2026-07-01", 200, 212, 198, 210, 12_000_000),
+    ];
+    const satMonthlyAcc = projector(path);
+    expect(satMonthlyAcc.apply(julVerifiedMonthly, friJul31Nasdaq, {
+      now: Date.parse("2026-07-31T20:30:00Z"),
+      resolution: "1mo",
+      exchange: "NASDAQ",
+      volumeCoverage: { periodStart: "2026-07-01", coveredThrough: "2026-07-31", priorSessionsVolume: 11_500_000, includedSessionVolume: 500_000 },
+    }).at(-1)?.volume).toBe(12_000_000);
+    const onSatMonthly = satMonthlyAcc.apply(julSettledMonthly, satAug1BareQuote, {
+      now: Date.parse("2026-08-01T16:05:00Z"),
+      resolution: "1mo",
+      exchange: "NASDAQ",
+    });
+    expect(onSatMonthly).toEqual(julSettledMonthly);
+    expect(onSatMonthly[1]).toMatchObject({ date: new Date("2026-07-01T00:00:00Z"), volume: 12_000_000 });
+    const onMonMonthly = satMonthlyAcc.apply(julSettledMonthly, monAug3Nasdaq, {
+      now: Date.parse("2026-08-03T15:05:00Z"),
+      resolution: "1mo",
+      exchange: "NASDAQ",
+    });
+    expect(onMonMonthly).toHaveLength(3);
+    expect(onMonMonthly[1]).toMatchObject({ date: new Date("2026-07-01T00:00:00Z"), volume: 12_000_000 });
+    expect(onMonMonthly[2]).toMatchObject({ date: new Date("2026-08-01T00:00:00Z"), volume: 300_000 });
+
+    // Weekly Sat Aug 1 -> Mon Aug 3:
+    const jul27VerifiedWeekly = [
+      dated("2026-07-20", 200, 206, 198, 205, 2_000_000),
+      { ...dated("2026-07-27", 205, 212, 204, 210, 2_500_000), partial: true },
+    ];
+    const jul27SettledWeekly = [
+      dated("2026-07-20", 200, 206, 198, 205, 2_000_000),
+      dated("2026-07-27", 205, 212, 204, 210, 2_500_000),
+    ];
+    const satWeeklyAcc = projector(path);
+    expect(satWeeklyAcc.apply(jul27VerifiedWeekly, friJul31Nasdaq, {
+      now: Date.parse("2026-07-31T20:30:00Z"),
+      resolution: "1wk",
+      exchange: "NASDAQ",
+      volumeCoverage: { periodStart: "2026-07-27", coveredThrough: "2026-07-31", priorSessionsVolume: 2_000_000, includedSessionVolume: 500_000 },
+    }).at(-1)?.volume).toBe(2_500_000);
+    const onSatWeekly = satWeeklyAcc.apply(jul27SettledWeekly, satAug1BareQuote, {
+      now: Date.parse("2026-08-01T16:05:00Z"),
+      resolution: "1wk",
+      exchange: "NASDAQ",
+    });
+    expect(onSatWeekly).toEqual(jul27SettledWeekly);
+    expect(onSatWeekly[1]).toMatchObject({ date: new Date("2026-07-27T00:00:00Z"), volume: 2_500_000 });
+    const onMonWeekly = satWeeklyAcc.apply(jul27SettledWeekly, monAug3Nasdaq, {
+      now: Date.parse("2026-08-03T15:05:00Z"),
+      resolution: "1wk",
+      exchange: "NASDAQ",
+    });
+    expect(onMonWeekly).toHaveLength(3);
+    expect(onMonWeekly[1]).toMatchObject({ date: new Date("2026-07-27T00:00:00Z"), volume: 2_500_000 });
+    expect(onMonWeekly[2]).toMatchObject({ date: new Date("2026-08-03T00:00:00Z"), volume: 300_000 });
+  });
+
+  test("session rollovers, missing-volume fallbacks, unit-mismatch guard, and daily/intraday volume preservation", async () => {
+    // Warmed accumulator rolling from Friday (100K) to Monday (159K >= 100K) resets at session open instead of subtracting Friday.
+    const mondayAfterLowerFriday = new LiveBarAccumulator();
+    mondayAfterLowerFriday.apply(weeklyHistory, { ...priorFridayQuote, volume: 100_000 }, {
+      now: Date.parse("2026-11-27T21:30:00Z"),
+      resolution: "1wk",
+      exchange: "TSXV",
+    });
+    expect(mondayAfterLowerFriday.apply(weeklyHistory, mondayQuote, {
+      now: Date.parse("2026-11-30T21:30:00Z"),
+      resolution: "1wk",
+      exchange: "TSXV",
+    }).at(-1)?.volume).toBe(159_000);
+
+    // Warmed accumulator with a volume-less first Monday quote never leaks prior Friday's count and captures Monday once volume arrives.
+    const mondayNoVolFirst = new LiveBarAccumulator();
+    mondayNoVolFirst.apply(weeklyHistory, priorFridayQuote, {
+      now: Date.parse("2026-11-27T21:30:00Z"),
+      resolution: "1wk",
+      exchange: "TSXV",
+    });
+    expect(mondayNoVolFirst.apply(weeklyHistory, {
+      ...mondayQuote,
+      lastUpdated: Date.parse("2026-11-30T15:00:00Z"),
+      marketState: "REGULAR",
+      volume: undefined,
+    }, {
+      now: Date.parse("2026-11-30T15:05:00Z"),
+      resolution: "1wk",
+      exchange: "TSXV",
+    }).at(-1)?.volume).toBeUndefined();
+    expect(mondayNoVolFirst.apply(weeklyHistory, {
+      ...mondayQuote,
+      lastUpdated: Date.parse("2026-11-30T16:00:00Z"),
+      marketState: "REGULAR",
+      volume: 250_000,
+    }, {
+      now: Date.parse("2026-11-30T16:05:00Z"),
+      resolution: "1wk",
+      exchange: "TSXV",
+    }).at(-1)?.volume).toBe(250_000);
+
+    // Daily rollover to a higher-volume next session keeps full daily volume (no subtraction of prior day).
+    const dailyBars = new LiveBarAccumulator();
+    const dailyHistory = [dated("2026-11-30", 0.26, 0.275, 0.255, 0.27, 159_000)];
+    dailyBars.apply(dailyHistory, { ...mondayQuote, volume: 159_000 }, {
+      now: Date.parse("2026-11-30T21:30:00Z"),
+      resolution: "1d",
+      exchange: "TSXV",
+    });
+    const nextDay = dailyBars.apply(dailyHistory, { ...tuesdayQuote, volume: 220_000 }, {
+      now: Date.parse("2026-12-01T21:30:00Z"),
+      resolution: "1d",
+      exchange: "TSXV",
+    });
+    expect(nextDay[0]?.volume).toBe(159_000);
+    expect(nextDay[1]?.volume).toBe(220_000);
+
+    // Detail daily rows with missing Wednesday volume trigger ranged fallback to recover full weekly total (802,395).
+    const missingWedVolDaily = weekDaily.map((bar, index) =>
+      index === 2 ? { date: bar.date, open: bar.open, high: bar.high, low: bar.low, close: bar.close } : bar,
+    );
+    let rangedFallbackCalls = 0;
+    const fallbackProvider = createTestDataProvider({
+      getTickerFinancials: async () => ({ annualStatements: [], quarterlyStatements: [], priceHistory: [], quote: fridayQuote }),
+      getPriceHistoryForResolution: async (_s, _e, _r, resolution) => {
+        if (resolution === "1d") {
+          rangedFallbackCalls += 1;
+          return weekDaily;
+        }
+        return weeklyHistory;
+      },
+      getDetailedPriceHistory: async (_s, _e, _start, _end, interval) => interval === "1d" ? missingWedVolDaily : weeklyHistory,
+    });
+    const resolvedFallback = await resolveChartSpecData(chartSpec("1wk"), {
+      dataProvider: fallbackProvider,
+      now: new Date("2026-12-05T00:30:00Z"),
+      loadFredSeries: async () => { throw new Error("unused"); },
+      quoteOverrides: new Map([[chartQuoteOverrideKeyForSource(priceSource), fridayQuote]]),
+    }, new ChartResolveCache());
+    expect(rangedFallbackCalls).toBe(1);
+    expect(resolvedFallback.series.find((s) => s.id === "vol")?.points.at(-1)).toMatchObject({
+      date: new Date("2026-11-30T00:00:00.000Z"),
+      value: 802_395,
+    });
+
+    // When both detail and ranged lack Wednesday volume (or Friday lacks volume on both row and quote), volume is omitted.
+    const missingBothProvider = createTestDataProvider({
+      getTickerFinancials: async () => ({ annualStatements: [], quarterlyStatements: [], priceHistory: [], quote: fridayQuote }),
+      getPriceHistoryForResolution: async (_s, _e, _r, resolution) => resolution === "1wk" ? weeklyHistory : missingWedVolDaily,
+      getDetailedPriceHistory: async (_s, _e, _start, _end, interval) => interval === "1d" ? missingWedVolDaily : weeklyHistory,
+    });
+    expect((await resolveChartSpecData(chartSpec("1wk"), {
+      dataProvider: missingBothProvider,
+      now: new Date("2026-12-05T00:30:00Z"),
+      loadFredSeries: async () => { throw new Error("unused"); },
+      quoteOverrides: new Map([[chartQuoteOverrideKeyForSource(priceSource), fridayQuote]]),
+    }, new ChartResolveCache())).series.find((s) => s.id === "vol")?.points.at(-1)?.value).toBeNull();
+
+    // Unit-mismatch guard runs before synthesis: CAD 0.255 closes against a 25.50 quote produces no out-of-scale candle.
+    let misScaledDailyCalls = 0;
+    const misScaledProvider = createTestDataProvider({
+      getTickerFinancials: async () => ({ annualStatements: [], quarterlyStatements: [], priceHistory: [], quote: fridayQuote }),
+      getPriceHistoryForResolution: async (_s, _e, _r, resolution) => resolution === "1wk" ? weeklyHistory : weekDaily,
+      getDetailedPriceHistory: async (_s, _e, _start, _end, interval) => {
+        if (interval === "1d") misScaledDailyCalls += 1;
+        return interval === "1d" ? weekDaily : weeklyHistory;
+      },
+    });
+    const misScaledQuote: Quote = { ...fridayQuote, price: 25.5, open: 25.0, high: 26.0, low: 24.5, regularClose: 25.5 };
+    const resolvedMisScaled = await resolveChartSpecData(chartSpec("1wk"), {
+      dataProvider: misScaledProvider,
+      now: new Date("2026-12-05T00:30:00Z"),
+      loadFredSeries: async () => { throw new Error("unused"); },
+      quoteOverrides: new Map([[chartQuoteOverrideKeyForSource(priceSource), misScaledQuote]]),
+    }, new ChartResolveCache());
+    expect(misScaledDailyCalls).toBe(0);
+    const pricePoints = resolvedMisScaled.series.find((s) => s.id === "price")?.points ?? [];
+    expect(pricePoints.at(-1)?.date.toISOString()).toBe("2026-11-23T00:00:00.000Z");
+    expect(pricePoints.every((point) => (point.value ?? 0) < 1)).toBe(true);
   });
 });

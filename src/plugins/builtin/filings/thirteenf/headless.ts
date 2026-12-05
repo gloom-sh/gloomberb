@@ -67,6 +67,7 @@ import {
   comparedWithText,
   hasComparable13FQuarter,
   isCikQuery,
+  isRankedByReportedValue,
   isTickerShapedQuery,
   newestDueQuarter,
   nextThirteenFDue,
@@ -286,10 +287,13 @@ function thirteenFTitle(args: HeadlessPaneLoadArgs, metadata: Record<string, unk
   const query = typeof args.argument === "string" ? args.argument.trim() : "";
   const view = String(metadata?.view ?? args.options.view);
   const text = (value: unknown) => (typeof value === "string" && value ? value : "");
+  const baseTitle = view === "performance" && metadata?.rankingBasis === "reported_value"
+    ? "13F Funds by Reported Value"
+    : VIEW_TITLES[view] ?? "13F Funds";
   const subject = view === "overlap" && metadata?.firstFund && metadata.secondFund
     ? `${text(metadata.firstFund)} vs ${text(metadata.secondFund)}`
     : text(metadata?.ticker) || text(metadata?.fund) || (view === "latest" || view === "performance" ? "" : query);
-  return [VIEW_TITLES[view] ?? "13F Funds", subject].filter(Boolean).join(" | ");
+  return [baseTitle, subject].filter(Boolean).join(" | ");
 }
 
 /** The browser's columns: the performance list's prior quarters in place of Rows and Filed when it has them, and Est 13F on it alone. */
@@ -298,7 +302,12 @@ function browserColumns(tab: ThirteenFBrowserTab, rows: readonly { priorReturns?
   if (history.length) {
     return [...BROWSER_COLUMNS.filter(column => !["filedAsOfDate", "tableEntryTotal"].includes(column.key)), ...history.map((point, index) => ({ key: `return${index + 1}`, header: point.quarter, align: "right" as const, format: (value: unknown) => formatRawPercentMaybe(typeof value === "number" ? value : null) }))];
   }
-  return tab === "performance" && !rows[0]?.rankedByReportedValue ? BROWSER_COLUMNS : BROWSER_COLUMNS.filter(column => column.key !== "estQuarterReturn");
+  if (tab === "performance" && isRankedByReportedValue(rows)) {
+    return BROWSER_COLUMNS
+      .filter(column => column.key !== "estQuarterReturn")
+      .map(column => column.key === "tableValueTotal" ? { ...column, header: "Reported value (USD)" } : column);
+  }
+  return tab === "performance" ? BROWSER_COLUMNS : BROWSER_COLUMNS.filter(column => column.key !== "estQuarterReturn");
 }
 
 /** `2026-03-31 and 2026-06-30`: the two quarter ends a fund's own estimate compares. */
@@ -535,8 +544,8 @@ function thirteenFShotState(args: HeadlessPaneLoadArgs, metadata: Record<string,
   }
 }
 
-function createThirteenFHeadless(
-  overrides: ThirteenFHeadlessDependencies = defaultDependencies,
+export function createThirteenFHeadless(
+  overrides: Partial<ThirteenFHeadlessDependencies> = {},
 ): HeadlessPaneDefinition<"rows"> {
   const dependencies: Required<ThirteenFHeadlessDependencies> = { ...defaultDependencies, ...overrides };
   return {
@@ -920,9 +929,19 @@ function createThirteenFHeadless(
         await result.reportsLoaded;
       }
       const more = result.hasMore || result.rows.length > rowLimit;
-      const rankedByReportedValue = !!result.rows[0]?.rankedByReportedValue;
+      const rankedByReportedValue = tab === "performance" && isRankedByReportedValue(result.rows);
       const browserRows = sortBrowserRows(result.rows, browserSortFor(DEFAULT_BROWSER_SORT, tab, rankedByReportedValue)).slice(0, rowLimit);
-      const warning = [tickerFailure, result.warning].filter(Boolean).join(" ") || undefined;
+      const reportedValue = rankedByReportedValue ? result.reportedValue : undefined;
+      const incompleteWarning = reportedValue && !reportedValue.complete
+        ? "SEC filing index still updating; reported-value ranking may be incomplete."
+        : undefined;
+      const warning = [tickerFailure, result.warning, incompleteWarning].filter(Boolean).join(" ") || undefined;
+      const rankingNotice = rankedByReportedValue
+        ? [
+          "Ranked by reported 13F value (estimated returns unavailable)",
+          reportedValue?.through ? `filings through ${filingDayText(reportedValue.through)}` : "",
+        ].filter(Boolean).join(" | ")
+        : null;
       // A search finds managers behind on their filings. EDGAR says whether one filed a 13F-NT, whose holdings another manager reported.
       const lagging = tab === "funds" ? browserRows.filter((row) => filingGapFor(row.periodOfReport, null)) : [];
       const behind = lagging.slice(0, FILING_GAP_LOOKUPS);
@@ -965,6 +984,12 @@ function createThirteenFHeadless(
           query: query || null,
           period: result.period ?? null,
           quarter: result.quarter ?? null,
+          ...(tab === "performance" ? { rankingBasis: rankedByReportedValue ? "reported_value" : "estimated_return" } : {}),
+          ...(reportedValue ? {
+            filingsThrough: reportedValue.through || null,
+            rankingComplete: reportedValue.complete,
+            ...(reportedValue.sourceAsOf ? { sourceAsOf: reportedValue.sourceAsOf } : {}),
+          } : {}),
           hasMore: result.hasMore ?? false,
           shown: Math.min(result.rows.length, rowLimit),
           truncated: more,
@@ -972,6 +997,7 @@ function createThirteenFHeadless(
           ...(gaps.some(Boolean) ? { filingGaps: gaps.flatMap((entry) => entry ? [{ cik: entry.row.cik, fund: entry.row.name, ...entry.gap }] : []) } : {}),
           notices: [
             ...flagNotices,
+            ...(rankingNotice ? [rankingNotice] : []),
             // An uppercase word was meant as a ticker; a lowercase one may be a fund name all along.
             ...(tickerMiss && tab === "funds" && browserRows.length && query === query.toUpperCase() ? [`No 13F holders found for the ticker ${query.replace(/^\$/, "")}; funds named like it`] : []),
             ...(more || limit > viewMax ? [[

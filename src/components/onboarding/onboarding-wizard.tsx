@@ -774,7 +774,7 @@ export function OnboardingWizard({ pluginRegistry, importBrokerPositions, onComp
 
   if (stage === "plugins") {
     if (!canOfferPlugins) return null;
-    const pluginsCardHeight = 12 + ONBOARDING_RECOMMENDED_PLUGINS.length;
+    const pluginsCardHeight = 13 + ONBOARDING_RECOMMENDED_PLUGINS.length;
     const pluginsColumns = terminalCardSize({ width: viewportWidth, height: viewportHeight }, DESKS_CARD_WIDTH, pluginsCardHeight).width - TERMINAL_CARD_INSET.columns;
     const errorRows = persistenceError ? wrapTextLines(persistenceError, Math.max(8, pluginsColumns)).length : 0;
     return renderCard({

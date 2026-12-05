@@ -664,17 +664,22 @@ describe("serializeCliResult", () => {
     // A warning holds its place: it takes its shorter forms, each a whole statement, and one with none ends after a
     // whole word behind an ellipsis in the terminal, where the row cut it mid-sentence (DES Ownership at 100
     // columns: `30 Sep holders not`).
-    const quarter = quarterFallbackFooter({ period: "2026-06-30", fallbackFromPeriod: "2026-09-30" });
+    const now = new Date("2026-12-05T00:00:00Z");
+    const quarter = quarterFallbackFooter({ period: "2026-06-30" }, now);
     const asOf = { id: "as-of", parts: [{ text: "as of 30 Jun", tone: "muted" as const }] };
     const ownership = (width: number, info = [...quarter, asOf]) => text(fitPaneFooterInfo(info, width, { terminal: true }));
-    expect(ownership(81)).toBe("30 Sep holders not indexed yet (13Fs due 16 Nov); showing 30 Jun as of 30 Jun");
-    expect(ownership(50, quarter)).toBe("30 Sep holders not indexed yet; showing 30 Jun");
-    expect(ownership(40)).toBe("30 Sep not indexed yet as of 30 Jun");
-    expect(ownership(34, quarter)).toBe("30 Sep not indexed; showing 30 Jun");
-    expect(ownership(25)).toBe("30 Sep not indexed yet");
+    expect(ownership(81)).toBe("30 Sep holders still being indexed; showing 30 Jun as of 30 Jun");
+    expect(ownership(49, quarter)).toBe("30 Sep still indexing; showing 30 Jun");
+    expect(ownership(34, quarter)).toBe("30 Sep indexing; showing 30 Jun");
+    expect(ownership(25, quarter)).toBe("30 Sep indexing; 30 Jun");
+    expect(ownership(25)).toBe("30 Sep indexing 30 Jun");
+    expect(ownership(18, quarter)).toBe("30 Sep indexing");
+    const before = quarterFallbackFooter({ period: "2026-06-30", fallbackFromPeriod: "2026-09-30" }, new Date("2026-11-17T04:59:59Z"));
+    expect(ownership(81, before)).toContain("13Fs due 16 Nov");
+    expect(quarterFallbackFooter({ period: "2026-09-30" }, now)).toEqual([]);
     const plain = fitPaneFooterInfo([{ ...quarter[0]!, variants: undefined }, asOf], 25, { terminal: true });
-    expect(text(plain)).toBe("30 Sep holders…");
-    expect(plain[0]!.title).toBe("30 Sep holders not indexed yet (13Fs due 16 Nov); showing 30 Jun");
+    expect(text(plain)).toBe("30 Sep holders still…");
+    expect(plain[0]!.title).toBe("30 Sep holders still being indexed; showing 30 Jun");
     expect(statusLineWithin(["3 not shown"], 4)).toBe("3 not shown");
   });
 
