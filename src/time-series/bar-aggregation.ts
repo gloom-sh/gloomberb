@@ -13,6 +13,7 @@ import { isFiniteNumber } from "../utils/guards";
 import {
   calendarBarStart,
   hasQuoteSessionVolume,
+  isChartCalendarTradingDay,
   liveQuoteObservation,
   quoteSessionRange,
   withoutBarVolume,
@@ -282,24 +283,6 @@ function greatestCommonDivisor(left: number, right: number): number {
 
 const MAX_FORMING_PERIOD_DAYS = 35;
 
-// Published TMX (TSX, TSXV) full-day closures (weekend dates omitted), scoped strictly
-// to forming-period chart volume coverage so quote freshness rules stay unchanged.
-// Source: https://www.tsx.com/trading/calendars-and-trading-hours/calendar
-const PUBLISHED_TMX_CLOSURES: Readonly<Record<number, readonly string[]>> = {
-  2026: ["01-01", "02-16", "04-03", "05-18", "07-01", "08-03", "09-07", "10-12", "12-25", "12-28"],
-  2027: ["01-01", "02-15", "03-26", "05-24", "07-01", "08-02", "09-06", "10-11", "12-27", "12-28"],
-};
-
-function isPublishedTmxClosure(venue: string, day: string): boolean {
-  if (venue !== "TSX" && venue !== "TSXV") return false;
-  return PUBLISHED_TMX_CLOSURES[Number(day.slice(0, 4))]?.includes(day.slice(5)) ?? false;
-}
-
-/** True when `day` is a scheduled trading session for forming-period volume coverage. */
-function isFormingPeriodTradingDay(venue: string, day: string): boolean {
-  return isVenueTradingDay(venue, day) && !isPublishedTmxClosure(venue, day);
-}
-
 function hasValidBarVolume(bar: Pick<PricePoint, "volume">): boolean {
   return isFiniteNumber(bar.volume) && bar.volume >= 0;
 }
@@ -318,14 +301,12 @@ function expectedPeriodDaysBefore(
   const startMs = Date.parse(`${periodStart}T00:00:00Z`);
   const endMs = Date.parse(`${quoteDay}T00:00:00Z`);
   if (!Number.isFinite(startMs) || !Number.isFinite(endMs) || startMs >= endMs) return [];
-  const everyDay = isRoundTheClockCoin(listing.symbol, listing.exchange) || isAlwaysOpenExchange(listing.exchange);
-  const venue = calendarVenue(listing);
   const days: string[] = [];
   for (let offset = 0; offset < MAX_FORMING_PERIOD_DAYS; offset += 1) {
     const time = startMs + offset * DAY_MS;
     if (time >= endMs) break;
     const day = new Date(time).toISOString().slice(0, 10);
-    if (everyDay || isFormingPeriodTradingDay(venue, day)) days.push(day);
+    if (isChartCalendarTradingDay(listing.exchange, day, listing.symbol)) days.push(day);
   }
   return days;
 }
@@ -344,9 +325,7 @@ export function hasFormingPeriodDailyCoverage(
   listing: BarAggregationListing,
   options?: { quoteHasVolume?: boolean },
 ): boolean {
-  const everyDay = isRoundTheClockCoin(listing.symbol, listing.exchange) || isAlwaysOpenExchange(listing.exchange);
-  const calVenue = calendarVenue(listing);
-  if (!everyDay && !isFormingPeriodTradingDay(calVenue, quoteDay)) return false;
+  if (!isChartCalendarTradingDay(listing.exchange, quoteDay, listing.symbol)) return false;
   const venue = listing.exchange;
   const expected = expectedPeriodDaysBefore(periodStart, quoteDay, listing);
   const expectedSet = new Set(expected);
@@ -399,9 +378,7 @@ export function withFormingCalendarPeriodBar(
   const periodStart = calendarBarStart(Date.parse(`${quoteDay}T00:00:00Z`), resolution, venue);
 
   const listing: BarAggregationListing = { symbol: options.symbol, exchange: venue, resolution: "1d" };
-  const everyDay = isRoundTheClockCoin(listing.symbol, listing.exchange) || isAlwaysOpenExchange(listing.exchange);
-  const calVenue = calendarVenue(listing);
-  if (!everyDay && !isFormingPeriodTradingDay(calVenue, quoteDay)) return { points: history as PricePoint[] };
+  if (!isChartCalendarTradingDay(venue, quoteDay, options.symbol)) return { points: history as PricePoint[] };
   const expectedBefore = expectedPeriodDaysBefore(periodStart, quoteDay, listing);
   const expectedSet = new Set(expectedBefore);
 

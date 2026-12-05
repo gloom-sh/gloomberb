@@ -2,11 +2,13 @@ import type { PricePoint, Quote } from "../types/financials";
 import { pricePointIntegrity, pricePointOpenWithheld } from "../utils/price-history-integrity";
 import { isQuoteStaleForCurrentSession } from "../market-data/quotes/freshness";
 import { getRegularSessionBarClose } from "../market-data/market/status";
-import { activeUsMarketSession, latestRegularSessionClose, regularSessionCloseOn, sessionCalendarTimeZone } from "../market-data/market/freshness";
+import { activeUsMarketSession, isAlwaysOpenExchange, isVenueTradingDay, latestRegularSessionClose, regularSessionCloseOn, sessionCalendarTimeZone } from "../market-data/market/freshness";
 import { quoteTradingDay } from "../market-data/quotes/day-range";
 import { quoteFutureToleranceMs } from "../market-data/quotes/clock";
+import { isRoundTheClockCoin } from "../utils/crypto-pair";
 import { hasLikelyQuoteUnitMismatch } from "../utils/currency-units";
-import { isUsListingExchange, resolveExchangeTimeZone } from "../utils/exchanges";
+import { canonicalExchange, isUsListingExchange, resolveExchangeTimeZone } from "../utils/exchanges";
+import { futuresListingVenue } from "../utils/futures-generic";
 import { zonedDateKey, zonedWallClockToUtcMs } from "../utils/zoned-date-time";
 import { classifyInstrumentType } from "../tickers/instrument-kind";
 import {
@@ -145,12 +147,57 @@ export function withoutBarVolume(point: PricePoint): PricePoint {
   return rest;
 }
 
+// Published TMX (TSX, TSXV) full-day closures (weekend dates omitted), scoped strictly
+// to chart period volume coverage so quote freshness rules stay unchanged.
+// Source: https://www.tsx.com/trading/calendars-and-trading-hours/calendar
+const PUBLISHED_TMX_CLOSURES: Readonly<Record<number, readonly string[]>> = {
+  2026: ["01-01", "02-16", "04-03", "05-18", "07-01", "08-03", "09-07", "10-12", "12-25", "12-28"],
+  2027: ["01-01", "02-15", "03-26", "05-24", "07-01", "08-02", "09-06", "10-11", "12-27", "12-28"],
+};
+
+function isPublishedTmxClosure(venue: string, day: string): boolean {
+  if (venue !== "TSX" && venue !== "TSXV") return false;
+  return PUBLISHED_TMX_CLOSURES[Number(day.slice(0, 4))]?.includes(day.slice(5)) ?? false;
+}
+
+/** True when `day` (`YYYY-MM-DD`) is a scheduled trading session for chart period coverage. */
+export function isChartCalendarTradingDay(
+  venue: string | undefined,
+  day: string,
+  symbol?: string,
+): boolean {
+  if (isRoundTheClockCoin(symbol, venue) || isAlwaysOpenExchange(venue)) return true;
+  const calVenue = futuresListingVenue(symbol ?? "", venue)?.venue ?? canonicalExchange(venue ?? "");
+  return isVenueTradingDay(calVenue, day) && !isPublishedTmxClosure(calVenue, day);
+}
+
+function validIsoDate(value: string | undefined): string | null {
+  if (typeof value !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return null;
+  const ms = Date.parse(`${value}T00:00:00Z`);
+  return Number.isFinite(ms) && new Date(ms).toISOString().slice(0, 10) === value ? value : null;
+}
+
+/**
+ * The real trading-session day (`YYYY-MM-DD`) a quote describes for weekly/monthly
+ * period rollovers and volume coverage, or null when the quote falls on a closed day.
+ */
+export function quoteCalendarSessionDay(
+  quote: Pick<Quote, "symbol" | "changeSessionDate" | "regularCloseSessionDate">,
+  observationTime: number,
+  venue: string | undefined,
+): string | null {
+  const observationDay = calendarBarStart(observationTime, "1d", venue, false);
+  const explicitDay = validIsoDate(quote.changeSessionDate) ?? validIsoDate(quote.regularCloseSessionDate);
+  const day = explicitDay ?? observationDay;
+  return isChartCalendarTradingDay(venue, day, quote.symbol) ? day : null;
+}
+
 /**
  * Whether updating a bar with `quote` at `quoteTime` may retain multi-session
  * volume. Daily and intraday bars always keep volume. Weekly and monthly bars
- * keep volume only when explicit daily coverage verifies the bar's period
- * through the quote's session day, or when that session is the first trading
- * day of the period (so no earlier sessions exist to miss).
+ * keep volume only when the session is a real trading day and either explicit
+ * daily coverage verifies the bar's period through that session or it is the
+ * first trading day of the period (so no earlier sessions exist to miss).
  */
 export function keepsMultiSessionVolume(
   quote: Quote,
@@ -165,12 +212,13 @@ export function keepsMultiSessionVolume(
   const observationDay = sessionDayOverride ?? calendarBarStart(quoteTime, "1d", venue, false);
   const declaredDay = sessionDayOverride ? null : quoteTradingDay(quote);
   if (declaredDay && declaredDay !== observationDay) return false;
+  if (!isChartCalendarTradingDay(venue, observationDay, quote.symbol)) return false;
   const periodStart = calendarBarStart(Date.parse(`${observationDay}T00:00:00Z`), resolution, venue);
   if (anchorPeriodStart && anchorPeriodStart !== periodStart) return false;
   if (volumeCoverage && volumeCoverage.periodStart === periodStart && volumeCoverage.coveredThrough === observationDay) {
     return true;
   }
-  return startsCalendarPeriod(observationDay, resolution, venue);
+  return startsCalendarPeriod(observationDay, resolution, venue, quote.symbol);
 }
 
 function mergeQuoteIntoLatestBar(latest: PricePoint, quotePrice: number, range?: QuoteSessionRange | null): PricePoint {
@@ -289,14 +337,31 @@ function positiveWithin(quote: Quote, price: number, value: number | undefined):
     ? value : undefined;
 }
 
-/** True when the session on `day` (venue-local date) is the first of its week or month at the venue. */
-export function startsCalendarPeriod(day: string, resolution: "1wk" | "1mo", venue: string | undefined): boolean {
+/** True when `day` (venue-local date) is a trading session and the first of its week or month at the venue. */
+export function startsCalendarPeriod(
+  day: string,
+  resolution: "1wk" | "1mo",
+  venue: string | undefined,
+  symbol?: string,
+): boolean {
+  if (!isChartCalendarTradingDay(venue, day, symbol)) return false;
   const zone = sessionCalendarTimeZone(venue);
   if (!zone) return false;
+  const label = (date: string) => calendarBarStart(Date.parse(`${date}T00:00:00Z`), resolution, venue);
+  const dayPeriod = label(day);
+  const calVenue = futuresListingVenue(symbol ?? "", venue)?.venue ?? canonicalExchange(venue ?? "");
+  if (calVenue === "TSX" || calVenue === "TSXV") {
+    const startMs = Date.parse(`${day}T00:00:00Z`);
+    if (!Number.isFinite(startMs)) return false;
+    for (let offset = 1; offset <= 14; offset += 1) {
+      const prior = new Date(startMs - offset * DAY_MS).toISOString().slice(0, 10);
+      if (isChartCalendarTradingDay(calVenue, prior, symbol)) return label(prior) !== dayPeriod;
+    }
+    return false;
+  }
   const before = latestRegularSessionClose(venue,
     zonedWallClockToUtcMs(zone, Number(day.slice(0, 4)), Number(day.slice(5, 7)), Number(day.slice(8, 10)), 0, 0, 0));
-  const label = (date: string) => calendarBarStart(Date.parse(`${date}T00:00:00Z`), resolution, venue);
-  return !!before && label(before.date) !== label(day);
+  return !!before && label(before.date) !== dayPeriod;
 }
 
 /**
@@ -327,7 +392,7 @@ export function quoteSessionRange(
   let low = positiveWithin(quote, price, quote.low);
   if (high !== undefined && low !== undefined && high < low) { high = undefined; low = undefined; }
   const reported = positiveWithin(quote, price, quote.open);
-  const open = reported !== undefined && (resolution === "1d" || startsCalendarPeriod(day, resolution, venue))
+  const open = reported !== undefined && (resolution === "1d" || startsCalendarPeriod(day, resolution, venue, quote.symbol))
     ? reported : undefined;
   if (open === undefined && high === undefined && low === undefined) return null;
   return {

@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { resetServerClockForTests, setForwardedServerClockOffset } from "../market-data/quotes/clock";
-import { appendLiveQuotePoint, keepsMultiSessionVolume } from "./chart-data";
+import { appendLiveQuotePoint, keepsMultiSessionVolume, startsCalendarPeriod } from "./chart-data";
 import type { PricePoint, Quote } from "../types/financials";
 
 function quoteFixture(overrides: Partial<Quote> = {}): Quote {
@@ -153,8 +153,16 @@ describe("appendLiveQuotePoint", () => {
     expect(keepsMultiSessionVolume(wedQuote, wedQuote.lastUpdated, "1mo", "NASDAQ", {
       periodStart: "2026-10-01", coveredThrough: "2026-10-14",
     }, "2026-10-01")).toBe(true);
-    expect(keepsMultiSessionVolume(wedQuote, wedQuote.lastUpdated, "1d", "NASDAQ")).toBe(true);
-    expect(keepsMultiSessionVolume(wedQuote, wedQuote.lastUpdated, "5m", "NASDAQ")).toBe(true);
+    // Closed days (weekend or exchange holiday) never start a calendar period or pass multi-session volume checks.
+    const satAug1 = quoteFixture({
+      symbol: "AAPL", price: 350, volume: 50_000, marketState: undefined,
+      lastUpdated: Date.parse("2026-08-01T16:00:00Z"),
+    });
+    expect(startsCalendarPeriod("2026-08-01", "1mo", "NASDAQ", "AAPL")).toBe(false);
+    expect(startsCalendarPeriod("2026-08-03", "1mo", "NASDAQ", "AAPL")).toBe(true);
+    expect(keepsMultiSessionVolume(satAug1, satAug1.lastUpdated, "1mo", "NASDAQ", undefined, "2026-08-01")).toBe(false);
+    expect(startsCalendarPeriod("2026-01-19", "1wk", "NASDAQ", "AAPL")).toBe(false);
+    expect(startsCalendarPeriod("2026-01-20", "1wk", "NASDAQ", "AAPL")).toBe(true);
   });
 
   test("merges a quote into a London-dated FX bar that opened at 23:00 UTC", () => {

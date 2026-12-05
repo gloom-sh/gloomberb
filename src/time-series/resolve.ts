@@ -34,6 +34,7 @@ import {
 import {
   calendarBarStart,
   hasQuoteSessionVolume,
+  isChartCalendarTradingDay,
   liveQuoteObservation,
   startsCalendarPeriod,
   type CalendarPeriodVolumeCoverage,
@@ -1194,10 +1195,10 @@ async function resolveChartSpecPass(
               { currency: merged.quote.currency, price: latestBar.close },
               { currency: merged.quote.currency, price: observation.price },
             );
-            if (quoteDay && !unitMismatch) {
+            if (quoteDay && !unitMismatch && isChartCalendarTradingDay(venue, quoteDay, resolvedSource.instrument.symbol)) {
               const periodStart = calendarBarStart(Date.parse(`${quoteDay}T00:00:00Z`), liveBarResolution, venue);
               const latestPeriod = latestBar ? calendarBarStart(getPricePointTimestamp(latestBar), liveBarResolution, venue) : null;
-              if (!startsCalendarPeriod(quoteDay, liveBarResolution, venue) && (!latestPeriod || latestPeriod <= periodStart)) {
+              if (!startsCalendarPeriod(quoteDay, liveBarResolution, venue, resolvedSource.instrument.symbol) && (!latestPeriod || latestPeriod <= periodStart)) {
                 const dailyPoints = await loadFormingPeriodDaily(
                   resolvedSource,
                   liveBarResolution,

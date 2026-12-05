@@ -1598,31 +1598,71 @@ describe("forming weekly and monthly bar volume coverage", () => {
     expect(afterSkipMon[3]?.date).toEqual(new Date("2026-12-07T00:00:00Z"));
     expect(afterSkipMon[3]?.volume).toBeUndefined();
 
-    // An unverified partial Friday snapshot stays withheld on rollover until settled history arrives.
+    // An unverified partial Friday snapshot stays withheld on rollover until settled history arrives,
+    // both when Nov 30 is still the latest row AND when a newer Dec 7 bar is appended to history.
     const unverifiedPartialNov30 = [
       ...weeklyHistory,
       { ...dated("2026-11-30", 0.25, 0.26, 0.245, 0.255, 83_152), partial: true },
     ];
-    const withheldAcc = new LiveBarAccumulator();
-    expect(withheldAcc.apply(unverifiedPartialNov30, fridayQuote, {
+    const withheldLatestAcc = new LiveBarAccumulator();
+    expect(withheldLatestAcc.apply(unverifiedPartialNov30, fridayQuote, {
       now: Date.parse("2026-12-05T00:30:00Z"),
       resolution: "1wk",
       exchange: "TSXV",
     }).at(-1)?.volume).toBeUndefined();
-    const stillPartialOnMon = withheldAcc.apply(unverifiedPartialNov30, monDec7Quote, {
+    const stillPartialOnMon = withheldLatestAcc.apply(unverifiedPartialNov30, monDec7Quote, {
       now: Date.parse("2026-12-07T16:05:00Z"),
       resolution: "1wk",
       exchange: "TSXV",
     });
     expect(stillPartialOnMon[2]?.volume).toBeUndefined();
     expect(stillPartialOnMon[3]).toMatchObject({ date: new Date("2026-12-07T00:00:00Z"), volume: 120_000 });
-    const settledAfterMon = withheldAcc.apply(settledNov30History, monDec7Quote, {
+    const settledAfterMon = withheldLatestAcc.apply(settledNov30History, monDec7Quote, {
       now: Date.parse("2026-12-07T16:06:00Z"),
       resolution: "1wk",
       exchange: "TSXV",
     });
     expect(settledAfterMon[2]).toMatchObject({ date: new Date("2026-11-30T00:00:00Z"), volume: 802_395 });
     expect(settledAfterMon[3]).toMatchObject({ date: new Date("2026-12-07T00:00:00Z"), volume: 120_000 });
+
+    // Newer Dec 7 bar appended in incoming history (provider bar or resolver-synthesized bar) while Nov 30 is still partial:
+    // period-scoped withholding keeps Nov 30 stripped until settled Nov 30 replaces it.
+    const withheldAppendedAcc = new LiveBarAccumulator();
+    expect(withheldAppendedAcc.apply(unverifiedPartialNov30, fridayQuote, {
+      now: Date.parse("2026-12-05T00:30:00Z"),
+      resolution: "1wk",
+      exchange: "TSXV",
+    }).at(-1)?.volume).toBeUndefined();
+    const dec7ProviderBar = { ...dated("2026-12-07", 0.255, 0.265, 0.25, 0.26, 120_000), partial: true };
+    const appendedWhilePartial = withheldAppendedAcc.apply([...unverifiedPartialNov30, dec7ProviderBar], monDec7Quote, {
+      now: Date.parse("2026-12-07T16:05:00Z"),
+      resolution: "1wk",
+      exchange: "TSXV",
+    });
+    expect(appendedWhilePartial).toHaveLength(4);
+    expect(appendedWhilePartial[2]?.date).toEqual(new Date("2026-11-30T00:00:00Z"));
+    expect(appendedWhilePartial[2]?.volume).toBeUndefined();
+    expect(appendedWhilePartial[3]).toMatchObject({ date: new Date("2026-12-07T00:00:00Z"), volume: 120_000 });
+    // Also holds when the resolver appends a verified new-period bar with volumeCoverage.
+    const tueDec8Coverage = { periodStart: "2026-12-07", coveredThrough: "2026-12-08", includedSessionVolume: 50_000 };
+    const verifiedDec7Bar = { ...dated("2026-12-07", 0.255, 0.27, 0.25, 0.265, 170_000), partial: true };
+    const appendedVerifiedWhilePartial = withheldAppendedAcc.apply([...unverifiedPartialNov30, verifiedDec7Bar], tueDec8Quote, {
+      now: Date.parse("2026-12-08T16:05:00Z"),
+      resolution: "1wk",
+      exchange: "TSXV",
+      volumeCoverage: tueDec8Coverage,
+    });
+    expect(appendedVerifiedWhilePartial[2]?.volume).toBeUndefined();
+    expect(appendedVerifiedWhilePartial[3]).toMatchObject({ date: new Date("2026-12-07T00:00:00Z"), volume: 170_000 });
+    // Once settled Nov 30 replaces the partial bar alongside Dec 7, Nov 30 restores 802,395.
+    const appendedSettled = withheldAppendedAcc.apply([...settledNov30History, verifiedDec7Bar], tueDec8Quote, {
+      now: Date.parse("2026-12-08T16:06:00Z"),
+      resolution: "1wk",
+      exchange: "TSXV",
+      volumeCoverage: tueDec8Coverage,
+    });
+    expect(appendedSettled[2]).toMatchObject({ date: new Date("2026-11-30T00:00:00Z"), volume: 802_395 });
+    expect(appendedSettled[3]).toMatchObject({ date: new Date("2026-12-07T00:00:00Z"), volume: 170_000 });
 
     // 2. Monthly rollover: verified Nov 1 anchor on Mon Nov 30 (2,000,000) -> settled Nov 1 + Tue Dec 1 quote (no coverage).
     const novVerifiedHistory = [
@@ -1692,6 +1732,116 @@ describe("forming weekly and monthly bar volume coverage", () => {
     expect(afterSkipDec1[1]).toMatchObject({ date: new Date("2026-11-01T00:00:00Z"), volume: 2_000_000 });
     expect(afterSkipDec1[2]?.date).toEqual(new Date("2026-12-01T00:00:00Z"));
     expect(afterSkipDec1[2]?.volume).toBeUndefined();
+
+    // 3. Closed-day Saturday-to-Monday rollover (NASDAQ, Sat Aug 1 -> Mon Aug 3, 2026) for both monthly and weekly:
+    // A fresh same-day Nasdaq quote stamped Sat Aug 1 with no session date or marketState must NOT open August
+    // or plot bogus volume, and Monday Aug 3 (first real trading session) keeps its full volume.
+    const friJul31Nasdaq: Quote = {
+      symbol: "AAPL",
+      price: 210,
+      open: 208,
+      high: 212,
+      low: 207,
+      volume: 500_000,
+      currency: "USD",
+      change: 2,
+      changePercent: 0.96,
+      lastUpdated: Date.parse("2026-07-31T20:00:00Z"),
+      listingExchangeName: "NASDAQ",
+      marketState: "CLOSED",
+      regularClose: 210,
+      regularCloseSessionDate: "2026-07-31",
+      changeSessionDate: "2026-07-31",
+    };
+    const satAug1BareQuote: Quote = {
+      symbol: "AAPL",
+      price: 211,
+      volume: 50_000,
+      currency: "USD",
+      change: 1,
+      changePercent: 0.48,
+      lastUpdated: Date.parse("2026-08-01T16:00:00Z"),
+      listingExchangeName: "NASDAQ",
+    };
+    const monAug3Nasdaq: Quote = {
+      symbol: "AAPL",
+      price: 213,
+      open: 211,
+      high: 214,
+      low: 210,
+      volume: 300_000,
+      currency: "USD",
+      change: 3,
+      changePercent: 1.43,
+      lastUpdated: Date.parse("2026-08-03T15:00:00Z"),
+      listingExchangeName: "NASDAQ",
+      marketState: "REGULAR",
+      changeSessionDate: "2026-08-03",
+    };
+
+    // Monthly Sat Aug 1 -> Mon Aug 3:
+    const julVerifiedMonthly = [
+      dated("2026-06-01", 195, 205, 190, 200, 10_000_000),
+      { ...dated("2026-07-01", 200, 212, 198, 210, 12_000_000), partial: true },
+    ];
+    const julSettledMonthly = [
+      dated("2026-06-01", 195, 205, 190, 200, 10_000_000),
+      dated("2026-07-01", 200, 212, 198, 210, 12_000_000),
+    ];
+    const satMonthlyAcc = new LiveBarAccumulator();
+    expect(satMonthlyAcc.apply(julVerifiedMonthly, friJul31Nasdaq, {
+      now: Date.parse("2026-07-31T20:30:00Z"),
+      resolution: "1mo",
+      exchange: "NASDAQ",
+      volumeCoverage: { periodStart: "2026-07-01", coveredThrough: "2026-07-31", includedSessionVolume: 500_000 },
+    }).at(-1)?.volume).toBe(12_000_000);
+    const onSatMonthly = satMonthlyAcc.apply(julSettledMonthly, satAug1BareQuote, {
+      now: Date.parse("2026-08-01T16:05:00Z"),
+      resolution: "1mo",
+      exchange: "NASDAQ",
+    });
+    expect(onSatMonthly).toHaveLength(2);
+    expect(onSatMonthly[1]).toMatchObject({ date: new Date("2026-07-01T00:00:00Z"), volume: 12_000_000 });
+    const onMonMonthly = satMonthlyAcc.apply(julSettledMonthly, monAug3Nasdaq, {
+      now: Date.parse("2026-08-03T15:05:00Z"),
+      resolution: "1mo",
+      exchange: "NASDAQ",
+    });
+    expect(onMonMonthly).toHaveLength(3);
+    expect(onMonMonthly[1]).toMatchObject({ date: new Date("2026-07-01T00:00:00Z"), volume: 12_000_000 });
+    expect(onMonMonthly[2]).toMatchObject({ date: new Date("2026-08-01T00:00:00Z"), volume: 300_000 });
+
+    // Weekly Sat Aug 1 -> Mon Aug 3:
+    const jul27VerifiedWeekly = [
+      dated("2026-07-20", 200, 206, 198, 205, 2_000_000),
+      { ...dated("2026-07-27", 205, 212, 204, 210, 2_500_000), partial: true },
+    ];
+    const jul27SettledWeekly = [
+      dated("2026-07-20", 200, 206, 198, 205, 2_000_000),
+      dated("2026-07-27", 205, 212, 204, 210, 2_500_000),
+    ];
+    const satWeeklyAcc = new LiveBarAccumulator();
+    expect(satWeeklyAcc.apply(jul27VerifiedWeekly, friJul31Nasdaq, {
+      now: Date.parse("2026-07-31T20:30:00Z"),
+      resolution: "1wk",
+      exchange: "NASDAQ",
+      volumeCoverage: { periodStart: "2026-07-27", coveredThrough: "2026-07-31", includedSessionVolume: 500_000 },
+    }).at(-1)?.volume).toBe(2_500_000);
+    const onSatWeekly = satWeeklyAcc.apply(jul27SettledWeekly, satAug1BareQuote, {
+      now: Date.parse("2026-08-01T16:05:00Z"),
+      resolution: "1wk",
+      exchange: "NASDAQ",
+    });
+    expect(onSatWeekly).toHaveLength(2);
+    expect(onSatWeekly[1]).toMatchObject({ date: new Date("2026-07-27T00:00:00Z"), volume: 2_500_000 });
+    const onMonWeekly = satWeeklyAcc.apply(jul27SettledWeekly, monAug3Nasdaq, {
+      now: Date.parse("2026-08-03T15:05:00Z"),
+      resolution: "1wk",
+      exchange: "NASDAQ",
+    });
+    expect(onMonWeekly).toHaveLength(3);
+    expect(onMonWeekly[1]).toMatchObject({ date: new Date("2026-07-27T00:00:00Z"), volume: 2_500_000 });
+    expect(onMonWeekly[2]).toMatchObject({ date: new Date("2026-08-03T00:00:00Z"), volume: 300_000 });
   });
 
   test("session rollovers, missing-volume fallbacks, unit-mismatch guard, and daily/intraday volume preservation", async () => {
