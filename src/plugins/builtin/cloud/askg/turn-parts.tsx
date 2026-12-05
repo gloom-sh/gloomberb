@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { Spinner, Prose } from "../../../../components";
 import { quoteBlockStyle, terminalAccentTint } from "../../../../components/ui/quote";
 import { useThemeColors } from "../../../../theme/theme-context";
-import { Box, Text, useUiCapabilities } from "../../../../ui";
+import { Box, Text, TextAttributes, useUiCapabilities } from "../../../../ui";
 import type { ASKGTurn } from "./model";
 
 /**
@@ -46,17 +46,33 @@ function useSecondsSince(since: number): number {
   return Math.max(0, Math.floor((now - since) / 1_000));
 }
 
-/** The line under an answer still coming in: the spinner, what Gloom is doing and how long it has been at it. */
-export function TurnProgress({ turn }: { turn: ASKGTurn }) {
+/**
+ * An answer still coming in: what Gloom said it is checking and what it has
+ * found so far, then the spinner with what it is doing now and how long it
+ * has been at it. Once the answer is being written its own lines are enough,
+ * so only the spinner stays.
+ */
+export function TurnProgress({ turn, width }: { turn: ASKGTurn; width: number }) {
   const colors = useThemeColors();
   const seconds = useSecondsSince(turn.startedAt);
   if (turn.status !== "streaming") return null;
   if (turn.tools.some((row) => row.status === "awaiting-confirmation")) return null;
-  const label = turn.answer.trim() ? "Gloom is writing…" : "Gloom is thinking…";
+  const writing = turn.answer.trim().length > 0;
+  const notes = writing ? [] : turn.progress?.notes ?? [];
+  // What the model is turning over says more than "thinking"; without it, the plain word.
+  const label = writing ? "Gloom is writing…" : turn.progress?.thinking ?? "Gloom is thinking…";
   return (
-    <Box flexDirection="row" paddingTop={1} gap={2} data-gloom-role="askg-progress">
-      <Spinner label={label} emphasized />
-      {seconds > 0 ? <Text fg={colors.textDim}>{`${seconds} s`}</Text> : null}
+    <Box flexDirection="column" paddingTop={1} gap={1} data-gloom-role="askg-progress">
+      {notes.map((note) => (
+        <Box key={note.id} flexDirection="column" data-gloom-role="askg-progress-note">
+          {note.headline ? <Text fg={colors.textBright} attributes={TextAttributes.BOLD}>{note.headline}</Text> : null}
+          <Prose text={note.body} width={width} color={note.stage === "opening" ? colors.textDim : colors.text} figures={note.stage === "finding"} />
+        </Box>
+      ))}
+      <Box flexDirection="row" gap={2}>
+        <Spinner label={label} emphasized />
+        {seconds > 0 ? <Text fg={colors.textDim}>{`${seconds} s`}</Text> : null}
+      </Box>
     </Box>
   );
 }

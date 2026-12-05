@@ -41,10 +41,33 @@ export interface ASKGCapabilities {
    * citations).
    */
   artifacts?: 1;
+  /**
+   * 1: the turn says what it is doing while it works, as `progress` frames:
+   * what the model is thinking about, one line on what it is checking, and
+   * what it has found when it needs another round of reads.
+   */
+  progress?: 1;
+  /**
+   * 1: the answer places its own blocks (needs `artifacts`). Every chart,
+   * table, figure and quote group in an `artifact` frame has a short ref for
+   * an id (`chart_1`), and the answer names the ones to draw in a tag alone
+   * on a line where each belongs: `[[chart:chart_1]]`. A block no tag names
+   * is not drawn. A reopened conversation carries the placed blocks on the
+   * read that produced them (`tools[].blocks`).
+   */
+  placement?: 1;
 }
 
 /** What this build offers at session start. */
-export const ASKG_CLIENT_CAPABILITIES: ASKGCapabilities = { scripts: 1, feedback: 1, sources: 1, followUps: 1, artifacts: 1 };
+export const ASKG_CLIENT_CAPABILITIES: ASKGCapabilities = {
+  scripts: 1,
+  feedback: 1,
+  sources: 1,
+  followUps: 1,
+  artifacts: 1,
+  progress: 1,
+  placement: 1,
+};
 
 /** A thumbs up or down on one answer. */
 export type ASKGFeedbackRating = "up" | "down";
@@ -364,6 +387,28 @@ interface ASKGArtifactEvent extends ASKGEventBase {
   citation?: ASKGArtifactCitation;
 }
 
+/** Which kind of line a `progress` frame is. */
+export type ASKGProgressStage = "thinking" | "opening" | "finding";
+
+/**
+ * What the turn is doing, for a reader waiting on it; only with `progress`,
+ * never stored, always before the answer's text.
+ * - `thinking`: what the model is turning over, a few words; each replaces
+ *   the one before.
+ * - `opening`: what the turn is checking, with its first reads.
+ * - `finding`: what the reads so far showed, when more are needed.
+ */
+interface ASKGProgressEvent extends ASKGEventBase {
+  type: "progress";
+  turnId: string;
+  /** Unique in the turn, in the order sent. */
+  id: string;
+  stage: ASKGProgressStage;
+  headline?: string;
+  body: string;
+  elapsedMs: number;
+}
+
 /** Confirms that one client tool result was accepted by the turn loop. */
 interface ASKGToolResultAckEvent extends ASKGEventBase {
   type: "tool-result-ack";
@@ -427,6 +472,7 @@ export type ASKGSseEvent =
   | ASKGToolCallEvent
   | ASKGToolExecutedEvent
   | ASKGArtifactEvent
+  | ASKGProgressEvent
   | ASKGToolResultAckEvent
   | ASKGErrorEvent
   | ASKGUsageEvent

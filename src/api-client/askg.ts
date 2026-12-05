@@ -82,6 +82,12 @@ export interface ASKGConversationTool {
   note?: string;
   /** The number the answer cites this read by. */
   ref?: number;
+  /**
+   * What the answer drew from this read: the charts, tables, figures and
+   * quotes its text places, in the shape of an `artifact` frame. Read like
+   * one, so nothing here is trusted as typed.
+   */
+  blocks?: unknown;
 }
 
 interface ASKGConversationMessage {
@@ -623,7 +629,9 @@ export class CloudASKGApi implements ASKGTransport {
     options: { signal?: AbortSignal } = {},
   ): Promise<ASKGConversationDetail | null> {
     return nullOnNotFound(
-      this.options.request<ASKGConversationDetail>(`/askg/conversations/${encodeURIComponent(id)}`, { signal: options.signal }),
+      // `placement=1`: this build draws the blocks an answer places, so the
+      // transcript comes with its tags and the blocks they name.
+      this.options.request<ASKGConversationDetail>(`/askg/conversations/${encodeURIComponent(id)}?placement=1`, { signal: options.signal }),
       classifyASKGRequestError,
     );
   }
