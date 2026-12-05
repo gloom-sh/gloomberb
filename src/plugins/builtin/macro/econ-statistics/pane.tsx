@@ -190,12 +190,18 @@ export function EconStatisticsPane({ focused, width, height }: PaneProps) {
     // A CPI y/y a month short by design says which month has none, and why, rather than calling its latest stale.
     if (selected.yearGap) {
       const month = selected.yearGap.missingMonth;
-      // Short of room, the reading gives up its release day before the gap is cut.
+      // Short of room, the reading gives up its release day, then its words, and the gap shortens with it
+      // (`Sep 2026 · no Oct y/y`) rather than being cut.
+      const reading = `${formatDaysInText(selected.reading)}${cutoff}`;
       const asOf = info.find((segment) => segment.id === "as-of")!;
-      asOf.variants = [[{ text: `reading for ${formatDaysInText(selected.reading)}${cutoff}`, tone: "muted" }]];
-      info.push({ id: "year-gap", title: `${selected.yearGap.reason}.`,
+      asOf.variants = [[{ text: `reading for ${reading}`, tone: "muted" }], [{ text: reading, tone: "muted" }]];
+      // It says why the latest is a month old, so a narrow row drops the segments around it first.
+      info.push({ id: "year-gap", title: `${selected.yearGap.reason}.`, holdsPlace: true,
         parts: [{ text: `${month} y/y not published`, tone: "muted" }],
-        variants: [[{ text: `${month.slice(0, 3)} ${month.slice(-4)} y/y not published`, tone: "muted" }]] });
+        variants: [
+          [{ text: `${month.slice(0, 3)} ${month.slice(-4)} y/y not published`, tone: "muted" }],
+          [{ text: `no ${month.slice(0, 3)} y/y`, tone: "muted" }],
+        ] });
     }
     const lag = laggingSeriesNote(selected.stat.seriesId);
     if (lag) info.push({ id: "publication-lag", parts: [{ text: lag, tone: "warning" }] });
