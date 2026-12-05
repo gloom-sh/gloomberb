@@ -20,7 +20,8 @@
  * `mode=float`; a floating pane takes most of the window at a size that is not
  * a whole number of cells.
  */
-import { useRef, useState } from "react";
+import { useMemo, useRef, useState } from "react";
+import { useAppDispatch, useAppStateRef } from "../../src/state/app/context";
 import { SeriesListDetail, useSeriesList } from "../../src/plugins/builtin/shared/series-list-detail";
 import { DetailScrollBody } from "../../src/components/ui/detail-scroll-body";
 import { BulletList, Prose } from "../../src/components/ui/prose";
@@ -640,8 +641,18 @@ function CallsFixturePane(props: PaneProps) {
 }
 
 function AskgFixturePane(props: PaneProps) {
+  const dispatch = useAppDispatch();
+  const stateRef = useAppStateRef();
+  // A setting the pane saves (what Gloom knows about the person) lands in the app's config, where the app's own runtime puts it.
+  const runtime = useMemo(() => ({
+    ...RUNTIME,
+    setConfigState: async (pluginId: string, key: string, value: unknown) => {
+      const config = stateRef.current.config;
+      dispatch({ type: "SET_CONFIG", config: { ...config, pluginConfig: { ...config.pluginConfig, [pluginId]: { ...config.pluginConfig[pluginId], [key]: value } } } });
+    },
+  }), [dispatch, stateRef]);
   return (
-    <PluginRenderProvider pluginId="gloomberb-cloud" runtime={RUNTIME}>
+    <PluginRenderProvider pluginId="gloomberb-cloud" runtime={runtime}>
       <ASKGPane {...props} />
     </PluginRenderProvider>
   );

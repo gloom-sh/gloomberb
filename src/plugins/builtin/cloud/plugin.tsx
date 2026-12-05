@@ -6,7 +6,7 @@ import { chatModule } from "./chat";
 import { composeBuiltinPlugin, type PluginModule } from "../plugin-module";
 import { askgConversationListStore } from "./askg/conversation-store";
 import { ASKG_PANE_ID, ASKGPane } from "./askg/pane";
-import { askGloomQuestion, requestASKGPaneAttachment } from "./askg/pending-question";
+import { askGloomQuestion, requestASKGPaneAttachment, requestASKGProfileEdit } from "./askg/pending-question";
 import { openAskFullView, registerAskFullView } from "./askg/full-view";
 import { registerAskGloomPaneHandler } from "../../../ask-gloom/pane-request";
 import { registerCloudAuthCommands } from "./auth-commands";
@@ -93,6 +93,18 @@ const askgModule: PluginModule = {
     });
     removeAskFullView?.();
     removeAskFullView = registerAskFullView(ctx, ASKG_PANE_ID);
+    ctx.registerCommand({
+      id: "askg-profile",
+      label: "Tell Gloom About You",
+      description: "The markets you follow, how you invest, your horizon: Ask Gloom reads it with every question",
+      keywords: ["ask", "gloom", "about", "you", "profile", "personal", "markets", "style", "horizon", "assistant", "ai"],
+      category: "config",
+      execute: () => {
+        // Ask Gloom asks once it is open: on its tab where that is on, else in its window.
+        requestASKGProfileEdit();
+        ctx.createPaneFromTemplate(ASKG_TEMPLATE_ID);
+      },
+    });
   },
   dispose() {
     removeAskGloomPaneHandler?.();

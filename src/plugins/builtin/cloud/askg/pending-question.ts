@@ -19,3 +19,12 @@ const panes = createPaneRequestChannel<AskGloomPaneAttachment>();
 
 export const requestASKGPaneAttachment = panes.request;
 export const subscribeASKGPaneAttachments = panes.subscribe;
+
+/** Hand-off for the command that edits what Gloom knows about the person: the pane asks, once it is open. */
+const profileEdits = createPaneRequestChannel<true>();
+
+export function requestASKGProfileEdit(): void {
+  profileEdits.request(true);
+}
+
+export const subscribeASKGProfileEdits = profileEdits.subscribe;

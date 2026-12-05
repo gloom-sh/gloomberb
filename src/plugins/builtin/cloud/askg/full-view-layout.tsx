@@ -73,6 +73,15 @@ const RAIL_ROW_STYLE = {
 } as const;
 const RAIL_LABEL_STYLE = { ...NATIVE_CLIP_STYLE, flex: "1 1 auto" } as const;
 const RAIL_HEADING_STYLE = { padding: "var(--gloom-space-sm) var(--gloom-space-sm) var(--gloom-space-xs)" } as const;
+/** The rail's foot: what Gloom knows about the person, under a rule of its own. */
+const RAIL_FOOT_STYLE = {
+  ...RAIL_ROW_STYLE,
+  borderTop: "1px solid var(--gloom-hairline)",
+  borderRadius: 0,
+  paddingTop: "var(--gloom-space-sm)",
+  gap: 0,
+} as const;
+const RAIL_FOOT_DETAIL_STYLE = { ...NATIVE_CLIP_STYLE, width: "100%" } as const;
 
 const DAY_MS = 86_400_000;
 
@@ -95,6 +104,8 @@ export function AskRail({
   openId,
   cursorId,
   note,
+  profile,
+  onEditProfile,
   onNew,
   onOpen,
   onDelete,
@@ -105,6 +116,9 @@ export function AskRail({
   cursorId: string | null;
   /** The list could not be read, or is being read for the first time. */
   note: string | null;
+  /** What the person wrote about how they invest; empty when nothing. */
+  profile: string;
+  onEditProfile: () => void;
   onNew: () => void;
   onOpen: (conversationId: string) => void;
   onDelete: (conversationId: string) => void;
@@ -174,6 +188,20 @@ export function AskRail({
           </Box>
         ) : null}
       </ScrollBox>
+      <Box
+        flexDirection="column"
+        flexShrink={0}
+        data-gloom-role="askg-rail-profile"
+        data-gloom-interactive="true"
+        hoverBackgroundColor="var(--gloom-hover-fill)"
+        style={RAIL_FOOT_STYLE}
+        onMouseDown={onEditProfile}
+      >
+        <Text fg={colors.text} selectable={false}>About you</Text>
+        <Text fg={colors.textMuted} selectable={false} style={RAIL_FOOT_DETAIL_STYLE}>
+          {profile || "Markets, style, horizon"}
+        </Text>
+      </Box>
     </Box>
   );
 }

@@ -95,7 +95,7 @@ import { PriceSparkline } from "../../src/components/price-sparkline/view";
 import { registerAskGloomPaneHandler } from "../../src/ask-gloom/pane-request";
 import { bindFullViewHost } from "../../src/full-views/registry";
 import { openAskFullView, registerAskFullView } from "../../src/plugins/builtin/cloud/askg/full-view";
-import { askGloomQuestion } from "../../src/plugins/builtin/cloud/askg/pending-question";
+import { askGloomQuestion, requestASKGProfileEdit } from "../../src/plugins/builtin/cloud/askg/pending-question";
 import { setCurrentPluginTarget } from "../../src/plugins/current-target";
 import type { CommandDef, GloomPluginContext } from "../../src/types/plugin";
 import { PANE_HEADER_ASK_MIN_WIDTH } from "../../src/components/layout/pane/header";
@@ -1557,7 +1557,7 @@ function ChatNavigationShortcuts() {
 const fullViewFixture = scenario === "layout" ? params.get("fullView") : null;
 declare global {
   interface Window {
-    __askTab?: { run(commandId: string): void; offered(commandId: string): boolean; ask(question: string): boolean };
+    __askTab?: { run(commandId: string): void; offered(commandId: string): boolean; ask(question: string): boolean; about(): boolean };
   }
 }
 function FullViewFixtureHost() {
@@ -1586,6 +1586,11 @@ function FullViewFixtureHost() {
       // A question from the command bar, as the Ask Gloom function hands it over.
       ask: (question) => {
         askGloomQuestion(question);
+        return openAskFullView();
+      },
+      // The command that edits what Gloom knows about the person, as the plugin runs it.
+      about: () => {
+        requestASKGProfileEdit();
         return openAskFullView();
       },
     };
