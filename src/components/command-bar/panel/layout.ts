@@ -12,6 +12,8 @@ const BODY_HEIGHT_SHARE = 0.55;
 /** Rows of the app that stay visible under the sheet on the terminal. */
 const TERMINAL_BOTTOM_CLEARANCE = 6;
 const DESKTOP_BOTTOM_CLEARANCE = 4;
+/** Below this many columns the terminal's sheet spans the window (see `barWidth`). */
+const TERMINAL_FULL_SHEET_COLUMNS = 100;
 /** One padding row above the list and one below. */
 const SHEET_PADDING_ROWS = 2;
 /** The chrome row plus the blank line that separates it from the first heading. */
@@ -78,10 +80,13 @@ export function resolveCommandBarPanelLayout({
     windowFullscreen,
   });
   // The sheet is the prompt grown downward, so it takes the prompt's width:
-  // the geometry's, or less where the desktop squeezed the open prompt.
-  const barWidth = nativePaneChrome && laidOutPromptWidth != null && laidOutPromptWidth < prompt.width - 0.01
-    ? laidOutPromptWidth
-    : prompt.width;
+  // the geometry's, or less where the desktop squeezed the open prompt. A
+  // narrow terminal's sheet spans the window: the header's market cluster
+  // squeezes the prompt, nothing squeezes the rows under it, and a pane beside
+  // the sheet would show a few cells while its names were cut.
+  const barWidth = nativePaneChrome
+    ? laidOutPromptWidth != null && laidOutPromptWidth < prompt.width - 0.01 ? laidOutPromptWidth : prompt.width
+    : termWidth < TERMINAL_FULL_SHEET_COLUMNS ? Math.max(prompt.width, termWidth - prompt.left - 1) : prompt.width;
   const contentPadding = nativePaneChrome ? 1 : 3;
   const nativePanelPaddingColumns = nativePaneChrome
     ? Math.ceil((NATIVE_COMMAND_SURFACE.paddingXPx * 2) / Math.max(1, cellWidthPx))

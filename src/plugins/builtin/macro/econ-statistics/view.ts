@@ -9,6 +9,7 @@ import type { FredProvenance } from "../../../../sources/gloomberb-cloud/fred-at
 import { fredCitation, fredPublisher } from "../../../../sources/gloomberb-cloud/fred-publisher";
 import type { StatBuild } from "./client";
 import type { StatDef } from "./defs";
+import { cpiNextYearGap } from "../../shared/cpi-year-gap";
 
 export type StatRangeId = "5Y" | "20Y" | "ALL";
 
@@ -61,11 +62,20 @@ export interface StatViewModel {
   /** A daily rate's 1D and 1W moves into its latest reading, each ranked against the whole loaded history whatever the range. */
   moves: MoveRank[];
   observationStale: boolean;
+  /**
+   * A CPI change over twelve months whose next month has none, as BLS published no index a year before it: why,
+   * and the months. Its latest stays current until the month after the missing one is due.
+   */
+  yearGap: { reason: string; latestMonth: string; missingMonth: string } | null;
   fetchedAt: number | null;
   cacheStale: boolean | null;
   cacheSource: NonNullable<StatBuild["cache"]>["source"] | null;
   refreshError: string | null;
 }
+
+/** The CPI indexes the changes over twelve months are read from: all items and core, not seasonally adjusted. */
+const CPI_INDEXES: ReadonlySet<string> = new Set(["CPIAUCNS", "CPILFENS"]);
+const MONTH_MS = 31 * 24 * 60 * 60 * 1000;
 
 // Ranking reads the whole history; a range change keeps the same points, so it does not rank again.
 const rankedMoves = new WeakMap<readonly StatPoint[], MoveRank[]>();
@@ -154,6 +164,7 @@ function projectStat(
   const high = extreme(visible, "high");
   const low = extreme(visible, "low");
   const releasedOn = build.releasedOn ?? null;
+  const yearGap = CPI_INDEXES.has(stat.seriesId) && stat.transform === "yoy" ? cpiNextYearGap(latest.date) : null;
 
   return {
     stat,
@@ -183,7 +194,9 @@ function projectStat(
     visible,
     span: historySpan(points[0]!.date, visible, STAT_RANGE_WINDOWS_MS[range]),
     moves: stat.rankMoves ? statMoves(points) : [],
-    observationStale: nowMs - Date.parse(latest.date) > stat.staleAfterMs,
+    // A month short by design is not late: the month it skips gives it one month more.
+    observationStale: nowMs - Date.parse(latest.date) > stat.staleAfterMs + (yearGap ? MONTH_MS : 0),
+    yearGap,
     fetchedAt: build.cache?.fetchedAt ?? null,
     cacheStale: build.cache?.stale ?? null,
     cacheSource: build.cache?.source ?? null,

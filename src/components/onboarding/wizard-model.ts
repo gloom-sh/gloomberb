@@ -4,6 +4,7 @@ import type { SignedInBroker } from "../../brokers/signed-in/client";
 import type { BrokerAdapter, BrokerPosition } from "../../types/broker";
 import type { AppConfig, OnboardingProgress, OnboardingStage } from "../../types/config";
 import type { Quote } from "../../types/financials";
+import { getActiveQuoteDisplay } from "../../market-data/market/status";
 import type { TickerRecord } from "../../types/ticker";
 import { getManualPortfolioPosition } from "../../portfolio/mutations";
 import { resolveCurrencyUnit } from "../../utils/currency-units";
@@ -159,7 +160,9 @@ export function listOnboardingPositions(
     if (!ticker.metadata.portfolios.includes(portfolioId)) continue;
     const position = getManualPortfolioPosition(ticker, portfolioId);
     const quote = quotes(ticker.metadata.ticker);
-    const price = typeof quote?.price === "number" && Number.isFinite(quote.price) ? quote.price : null;
+    // The latest print, as the portfolio values the row (an after-hours one included).
+    const latest = getActiveQuoteDisplay(quote)?.price;
+    const price = typeof latest === "number" && Number.isFinite(latest) ? latest : null;
     const shares = position?.shares ?? null;
     const avgCost = position?.avgCost ?? null;
     const costCurrency = position?.currency || ticker.metadata.currency || "USD";

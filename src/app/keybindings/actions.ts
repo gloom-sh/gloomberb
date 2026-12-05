@@ -52,7 +52,11 @@ export interface KeybindingActionDef {
   defaults: readonly string[];
   /** A direct saved-layout binding; zero based, independent of the key pressed. */
   layoutIndex?: number;
-  /** Default chords the terminal adds after `defaults`, for keys only a terminal needs. */
+  /**
+   * Default chords the terminal adds after `defaults`, for keys only a terminal needs: each Control+Shift
+   * letter has its Alt letter, since a terminal without the kitty protocol, tmux among them, sends
+   * Ctrl+Shift+G as Ctrl+G (`legacyTerminalSends`), as Ask has Alt+A.
+   */
   terminalDefaults?: readonly string[];
   /** Only the desktop app has this action; the terminal hides the row. */
   desktopOnly?: boolean;
@@ -228,6 +232,7 @@ export const KEYBINDING_ACTIONS: readonly KeybindingActionDef[] = [
     category: "Pane Management",
     description: "Fill the window with the focused pane, or restore it.",
     defaults: ["CmdOrCtrl+Shift+F"],
+    terminalDefaults: ["Alt+F"],
   },
   {
     id: "pane-new-layout",
@@ -236,12 +241,14 @@ export const KEYBINDING_ACTIONS: readonly KeybindingActionDef[] = [
     // N for new, and no app chord had it. Browsers keep Ctrl/Cmd+Shift+N for a
     // private window, so on the web the pane menu and command bar carry it.
     defaults: ["CmdOrCtrl+Shift+N"],
+    terminalDefaults: ["Alt+N"],
   },
   {
     id: "pane-float",
     category: "Pane Management",
     description: "Float the focused pane, or return it to the layout.",
     defaults: ["CmdOrCtrl+Shift+D"],
+    terminalDefaults: ["Alt+D"],
   },
   {
     id: "pane-pop-out",
@@ -262,12 +269,14 @@ export const KEYBINDING_ACTIONS: readonly KeybindingActionDef[] = [
     category: "Pane Management",
     description: "Export the focused pane's table as CSV.",
     defaults: ["CmdOrCtrl+Shift+E"],
+    terminalDefaults: ["Alt+E"],
   },
   {
     id: "pane-share",
     category: "Pane Management",
     description: "Share the focused pane: copy a link to it.",
     defaults: ["CmdOrCtrl+Shift+S"],
+    terminalDefaults: ["Alt+S"],
   },
   {
     id: "pane-ask",
@@ -281,6 +290,7 @@ export const KEYBINDING_ACTIONS: readonly KeybindingActionDef[] = [
     category: "Pane Management",
     description: "Open layout actions.",
     defaults: ["CmdOrCtrl+Shift+L"],
+    terminalDefaults: ["Alt+L"],
   },
   {
     id: "layout-undo",
@@ -293,24 +303,28 @@ export const KEYBINDING_ACTIONS: readonly KeybindingActionDef[] = [
     category: "Pane Management",
     description: "Redo the last undone layout change.",
     defaults: ["CmdOrCtrl+Shift+Z"],
+    terminalDefaults: ["Alt+Z"],
   },
   {
     id: "tidy-windows",
     category: "Pane Management",
     description: "Tidy Windows",
     defaults: ["CmdOrCtrl+Shift+G"],
+    terminalDefaults: ["Alt+G"],
   },
   {
     id: "window-move-mode",
     category: "Pane Management",
     description: "Enter window move mode.",
     defaults: ["CmdOrCtrl+Shift+M"],
+    terminalDefaults: ["Alt+M"],
   },
   {
     id: "window-resize-mode",
     category: "Pane Management",
     description: "Enter window resize mode.",
     defaults: ["CmdOrCtrl+Shift+R"],
+    terminalDefaults: ["Alt+R"],
   },
   ...Array.from({ length: 9 }, (_, index): KeybindingActionDef => ({
     id: `switch-layout-${index + 1}` as CoreKeybindingActionId,

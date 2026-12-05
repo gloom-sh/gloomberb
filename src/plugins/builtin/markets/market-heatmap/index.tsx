@@ -8,6 +8,7 @@ import {
   HeatTreemapSurface,
   settleTreemapLayoutItems,
   useHeatTreemapScene,
+  type HeatTreemapGroupSummary,
 } from "../../../../components/metric-treemap";
 import { useMetricTreemapNavigation } from "../../../../components/metric-treemap/navigation";
 import {
@@ -287,6 +288,38 @@ function buildPaintItems(assets: readonly HeatmapBoardAsset[]): Array<MetricTree
   return assets.map(paintItem);
 }
 
+/** A sector's name where its tile is too narrow for the whole of it. */
+const SECTOR_SHORT_LABELS: Readonly<Record<string, string>> = {
+  "Technology": "Tech",
+  "Financial Services": "Financials",
+  "Communication Services": "Comm Svcs",
+  "Healthcare": "Health",
+  "Consumer Cyclical": "Cons Cyc",
+  "Consumer Defensive": "Cons Def",
+  "Industrials": "Industr",
+  "Basic Materials": "Matls",
+  "Utilities": "Utils",
+  "Real Estate": "Real Est",
+};
+const HEATMAP_GROUP_LABELS = { groupShortLabel: (sector: string) => SECTOR_SHORT_LABELS[sector] ?? null };
+
+/**
+ * A sector's tile, where the pane is too small for its names to have their own (80x24): the sector's move,
+ * weighted by their size as the footer's is, and how many names it holds.
+ */
+function sectorTileSummary(members: readonly MetricTreemapItem<HeatmapBoardAsset>[]): HeatTreemapGroupSummary {
+  const move = sizeWeightedMove(members.map((member) => member.data));
+  const sector = members[0]?.data.sector ?? t("Other");
+  return {
+    colorValue: move,
+    primaryText: formatHeatTileMove(move),
+    tooltip: [
+      [sector, ...(move != null ? [`${formatPercentRaw(move)} ${t("cap-weighted")}`] : [])].join(" · "),
+      tf("{count} names", { count: members.length }),
+    ],
+  };
+}
+
 function otherSummary(items: readonly MetricTreemapItem<HeatmapBoardAsset>[]): string {
   return tf("{count} names", { count: items.length });
 }
@@ -488,7 +521,7 @@ function MarketHeatmapPane({ focused, width, height }: PaneProps) {
   );
   // The board on screen seeds the next layout's order, so a refresh nudges
   // tiles instead of reshuffling them; a resize lays it out once it settles.
-  const { scene, resizing } = useHeatTreemapScene(layoutItems, width, chartHeight, activeUniverse);
+  const { scene, resizing } = useHeatTreemapScene(layoutItems, width, chartHeight, activeUniverse, HEATMAP_GROUP_LABELS);
   // The terminal repaints whole cells: colours there move at most four times a second.
   const paintAssets = useThrottledMemo(
     () => resolvedAssets,
@@ -510,6 +543,8 @@ function MarketHeatmapPane({ focused, width, height }: PaneProps) {
   const selectedTileIndex = selectedSymbol ? visibleTiles.findIndex((tile) => tile.item.id === selectedSymbol) : -1;
   const activeIdx = selectedTileIndex >= 0 ? selectedTileIndex : (visibleTiles.length > 0 ? 0 : -1);
   const activeSymbol = activeIdx >= 0 ? visibleTiles[activeIdx]!.item.id : null;
+  // On a pane too small for single names the tiles are sectors: the one selected, with the names it holds.
+  const selectedSector = activeIdx >= 0 ? visibleTiles[activeIdx]!.members ?? null : null;
   const selectedAsset = activeSymbol
     ? resolvedAssets.find((asset) => asset.symbol === activeSymbol) ?? null
     : null;
@@ -638,6 +673,12 @@ function MarketHeatmapPane({ focused, width, height }: PaneProps) {
     focused,
   });
 
+  // A selected sector's tile reads its names' live moves, as the tile does.
+  const sectorAssets = useMemo(() => {
+    if (!selectedSector) return null;
+    const live = new Map(paintAssets.map((asset) => [asset.symbol, asset]));
+    return selectedSector.map((member) => live.get(member.id) ?? member.data);
+  }, [paintAssets, selectedSector]);
   usePaneFooter("market-heatmap", () => {
     const printTime = selectedAsset ? heatmapExtendedPrintTime(selectedAsset) : null;
     const delayed = selectedAsset ? heatmapDelayedQuote(selectedAsset) : null;
@@ -675,7 +716,14 @@ function MarketHeatmapPane({ focused, width, height }: PaneProps) {
           ? [{ text: `Vol ${formatCompact(selectedAsset.volume)}`, tone: "muted" as const }]
           : []),
       ],
-    }] : [];
+    }] : sectorAssets && sectorAssets.length > 0 ? [((move) => ({
+      id: "selected",
+      parts: [
+        { text: sectorAssets[0]!.sector ?? t("Other"), tone: "label" as const },
+        { text: move == null ? MISSING_VALUE : formatPercentRaw(move), tone: "value" as const, color: move == null ? undefined : priceColor(move), bold: true },
+        { text: tf("{count} names", { count: sectorAssets.length }), tone: "muted" as const },
+      ],
+    }))(sizeWeightedMove(sectorAssets))] : [];
     // Without a board the body carries the failure.
     const failed: PaneFooterSegment[] = !portfolioTab && loadError && hasBoard
       ? [{ id: "error", parts: [{ text: "refresh failed", tone: "warning" as const }] }]
@@ -704,7 +752,7 @@ function MarketHeatmapPane({ focused, width, height }: PaneProps) {
         ...(quoteDelay ? [quoteDelay] : []),
       ],
     };
-  }, [feedStatus, hasBoard, loadError, loading, portfolioTab, quoteDelay, selectedAsset, shownBoard, width]);
+  }, [feedStatus, hasBoard, loadError, loading, portfolioTab, quoteDelay, sectorAssets, selectedAsset, shownBoard, width]);
 
   return (
     <Box flexDirection="column" width={width} height={height}>
@@ -750,6 +798,7 @@ function MarketHeatmapPane({ focused, width, height }: PaneProps) {
           emptyStateTitle={portfolioTab ? EMPTY_PORTFOLIO_TITLE : EMPTY_TITLE}
           otherTooltip={otherTooltip}
           otherSummary={otherSummary}
+          groupSummary={sectorTileSummary}
         />
       </PaneStatusBody>
     </Box>

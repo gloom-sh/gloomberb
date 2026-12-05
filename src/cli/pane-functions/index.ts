@@ -1,10 +1,10 @@
 import { logFailure } from "../../utils/log-failure";
 import { extname, isAbsolute, relative, resolve } from "path";
 import type { CliCommandContext, GloomPlugin, HeadlessArgumentExpansion } from "../../types/plugin";
-import type { MarketContext } from "../types";
+import type { ConfigContext, MarketContext } from "../types";
 import { withConfigData, withMarketData } from "../context";
 import { buildForFile, cliPlainEnabled, cliStyles, renderCliText, renderForFile, renderStats, type CliStatEntry } from "../../utils/cli-output";
-import { correctCatalogQuery, filterPaneCatalogEntries, findFunctionCode, nearFunctionCodes, renderFunctionHelp, renderPaneCatalogReport, selectPaneCatalogMatches, suggestPaneFunctions, type PaneFunctionCatalog, buildPaneCatalogEntries, exampleListName, type PaneCatalogEntry } from "./catalog";
+import { correctCatalogQuery, filterPaneCatalogEntries, findFunctionCode, nearFunctionCodes, renderFunctionHelp, renderPaneCatalogReport, renderUninstalledFunctions, selectPaneCatalogMatches, suggestPaneFunctions, type PaneFunctionCatalog, buildPaneCatalogEntries, exampleListName, type PaneCatalogEntry } from "./catalog";
 import { createPaneCatalog } from "./discovery";
 import { getHeadlessPaneDefinition } from "./capabilities";
 import { catalogFredSeriesIds, findCatalogSeries, findSeriesFacts, type SeriesMatch } from "../series-search";
@@ -21,6 +21,7 @@ import {
 import { idleCliPlugins, installedPluginCount } from "../registry";
 import { pluginSupportsTarget } from "../../plugins/plugin-export";
 import type { RegistryPlugin } from "../../plugins/marketplace/model";
+import type { PluginCodeSources, UninstalledFunction } from "./plugin-code";
 import type { AppResourceStorePort } from "../../core/app-service-ports";
 import { buildFunctionReport, resolvePaneFunctionReportSource } from "./report";
 import { expandResolvedArgument } from "./headless";
@@ -154,20 +155,31 @@ const PLUGIN_REGISTRY_WAIT_MS = 2_500;
 const PLUGIN_REGISTRY_CACHE = { namespace: "plugin-registry", kind: "feed", entityKey: "plugins.gloom.sh" };
 const PLUGIN_REGISTRY_CACHE_POLICY = { staleMs: 24 * 60 * 60_000, expireMs: 7 * 24 * 60 * 60_000 };
 
+/** When the registry last could not be read, so offline a search waits on it once in a while, not every time. */
+const PLUGIN_REGISTRY_MISS = { namespace: "plugin-registry", kind: "unreachable", entityKey: "plugins.gloom.sh" };
+const PLUGIN_REGISTRY_MISS_POLICY = { staleMs: 10 * 60_000, expireMs: 10 * 60_000 };
+
 /**
- * The registry for a code no function answers to: the profile's copy from the last day, else one short
- * request that nothing waits on once it is cut off, else the copy from the last week.
+ * The registry for a code no function answers to, or a catalog search: the profile's copy from the last day,
+ * else one short request that nothing waits on once it is cut off, else the copy from the last week. A
+ * request that failed is not made again for ten minutes, so offline only the first search waits on it.
  */
 async function readCodeRegistry(resources: AppResourceStorePort | undefined): Promise<readonly RegistryPlugin[]> {
   const cached = resources?.get<RegistryPlugin[]>(PLUGIN_REGISTRY_CACHE);
   const kept = Array.isArray(cached?.value) ? cached.value : null;
   if (kept && !cached!.stale) return kept;
+  const missed = resources?.get<number>(PLUGIN_REGISTRY_MISS);
+  if (missed && !missed.stale) {
+    if (kept) return kept;
+    throw new Error("The plugin registry could not be read a few minutes ago.");
+  }
   try {
     const { readRegistryOnce } = await import("../../plugins/marketplace/feed");
     const plugins = await readRegistryOnce(PLUGIN_REGISTRY_WAIT_MS);
     resources?.set(PLUGIN_REGISTRY_CACHE, plugins, { cachePolicy: PLUGIN_REGISTRY_CACHE_POLICY });
     return plugins;
   } catch (error) {
+    resources?.set(PLUGIN_REGISTRY_MISS, Date.now(), { cachePolicy: PLUGIN_REGISTRY_MISS_POLICY });
     if (kept) return kept;
     throw error;
   }
@@ -828,7 +840,8 @@ export async function runPaneCatalog(args: string[], ctx: CliCommandContext) {
     await withPaneCatalog(ctx, async (registry, context) => {
       // The UI audits picture every pane the app opens, those the command line has nothing to show for too.
       const entries = await buildPaneCatalogEntries(registry, context, { appPanes: process.env[CATALOG_APP_PANES_ENV] === "1" });
-      printCatalog(ctx, parsed, effectiveParsed, entries, findCatalogSeries(ctx.plugins, parsed.query));
+      const uninstalled = await uninstalledFor(ctx, context, parsed, entries);
+      printCatalog(ctx, parsed, effectiveParsed, entries, findCatalogSeries(ctx.plugins, parsed.query), uninstalled);
     });
   });
 }
@@ -847,9 +860,36 @@ async function listFromSnapshot(
   if (!snapshot || process.env[CATALOG_APP_PANES_ENV] === "1" || await installedPluginCount(ctx) > 0) return false;
   return withConfigData(ctx, async (context) => {
     if ((context.config.disabledPlugins ?? []).length > 0) return false;
-    printCatalog(ctx, parsed, effectiveParsed, snapshotEntries(snapshot, await exampleListName(context)), findSeriesFacts(snapshot.series, parsed.query));
+    const entries = snapshotEntries(snapshot, await exampleListName(context));
+    // Nothing is installed here and only built-in plugins run, which the registry never offers: no plugin is loaded to tell.
+    const uninstalled = await uninstalledFor(ctx, context, parsed, entries, { idle: [], running: [] });
+    printCatalog(ctx, parsed, effectiveParsed, entries, findSeriesFacts(snapshot.series, parsed.query), uninstalled);
     return true;
   });
+}
+
+/**
+ * The functions of plugins Gloom publishes, not installed here, that a catalog query names (`uninstalledFunctions`):
+ * none for the whole list or for a function's own code, so neither waits on the registry. `plugins` are the installed
+ * plugins that do not run and the ones that do, where the caller knows them without loading any.
+ */
+async function uninstalledFor(
+  ctx: CliCommandContext,
+  context: ConfigContext,
+  { query, botSafeOnly }: ReturnType<typeof parsePaneCatalogArgs>,
+  entries: readonly PaneCatalogEntry[],
+  plugins?: Pick<PluginCodeSources, "idle" | "running">,
+): Promise<UninstalledFunction[]> {
+  const asked = query.trim().toUpperCase();
+  const known = new Set(entries.flatMap((entry) => [entry.token, ...entry.aliases].map((code) => code.toUpperCase())));
+  if (!asked || botSafeOnly || known.has(asked)) return [];
+  const { uninstalledFunctions } = await import("./plugin-code");
+  return uninstalledFunctions(query, {
+    // Read only once a published function matches, so a query that names none loads no plugin to tell.
+    get idle() { return plugins?.idle ?? idleCliPlugins(ctx); },
+    get running() { return plugins?.running ?? ctx.plugins.map((plugin) => plugin.id); },
+    loadRegistry: () => readCodeRegistry(context.persistence?.resources),
+  }, known);
 }
 
 /** The report of the functions and series a `catalog` query finds. */
@@ -859,6 +899,8 @@ function printCatalog(
   effectiveParsed: ReturnType<typeof parsePaneCatalogArgs>,
   entries: PaneCatalogEntry[],
   series: SeriesMatch[],
+  /** The functions a plugin not installed here adds, listed apart with the command that installs each. */
+  notInstalled: readonly UninstalledFunction[] = [],
 ): void {
   const botSafeEntries = effectiveParsed.botSafeOnly
     ? entries.filter((entry) => entry.capability.botSafe)
@@ -887,13 +929,23 @@ function printCatalog(
     ? pointer.codes.flatMap((code) => entries.filter((entry) => entry.token === code))
     : selectPaneCatalogMatches(filtered, query, effectiveParsed.limit).shown;
   const readNote = readAs ? `No functions match "${parsed.query}"; showing "${readAs}".` : null;
+  const metadata = {
+    ...series.length ? { series } : {},
+    ...readAs ? { query: readAs } : {},
+    ...notInstalled.length ? { notInstalled } : {},
+  };
   ctx.printResult({
     data: listed,
-    ...series.length || readAs ? { metadata: { ...series.length ? { series } : {}, ...readAs ? { query: readAs } : {} } } : {},
+    ...Object.keys(metadata).length ? { metadata } : {},
     ...(gap || setting) && ctx.cliOptions.format !== "text" ? { warnings: [gap, setting].filter((note): note is string => !!note) } : {},
   }, {
-    text: () => [readNote ? cliStyles.muted(readNote) : "", renderPaneCatalogReport(filtered, { ...effectiveParsed, query }, glossary, gap, series, setting, settingLeads)]
-      .filter(Boolean).join("\n\n"),
+    text: () => {
+      const report = renderPaneCatalogReport(filtered, { ...effectiveParsed, query }, glossary, gap, series, setting, settingLeads);
+      const plugins = renderUninstalledFunctions(notInstalled);
+      // A query that is one of their codes (`catalog MAP`) is answered by it first.
+      const named = notInstalled.some((entry) => entry.code === parsed.query.trim().toUpperCase());
+      return [readNote ? cliStyles.muted(readNote) : "", ...named ? [plugins, report] : [report, plugins]].filter(Boolean).join("\n\n");
+    },
   });
 }
 

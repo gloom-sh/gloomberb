@@ -40,6 +40,7 @@ import {
   quoteHeadlineTime,
   quoteSessionStateLabel,
   type ActiveQuoteDisplay,
+  type ExtendedSession,
   type SessionPriceDisplay,
 } from "../market-data/market/status";
 import { formatOptionTicker } from "../utils/options";
@@ -602,7 +603,11 @@ export function getColumnValue(
   ticker: TickerRecord,
   financials: TickerFinancials | undefined,
   ctx: ColumnContext,
-): { text: string; note?: string; color?: string; value?: number | string | null; valueUnit?: string; pnlBasis?: PortfolioPositionPnl["basis"] } {
+): {
+  text: string; note?: string; color?: string; value?: number | string | null; valueUnit?: string; pnlBasis?: PortfolioPositionPnl["basis"];
+  /** LAST's: the extended session of the print the row is at (`AH`), which a view without LAST names beside the move. */
+  session?: ExtendedSession;
+} {
   const sent = financials?.quote;
 
   const fundamentals = financials?.fundamentals;
@@ -673,7 +678,7 @@ export function getColumnValue(
       // An extended-hours print says which session it is from, before it so the digits stay aligned: AH 158.78.
       // The table widens the column to fit; an export keeps the price.
       const session = headlineQuote?.session;
-      return session ? { ...cell, text: `${EXTENDED_SESSION_MARKS[session]} ${cell.text}`, value: headlineQuote.price } : cell;
+      return session ? { ...cell, text: `${EXTENDED_SESSION_MARKS[session]} ${cell.text}`, value: headlineQuote.price, session } : cell;
     }
     case "change":
       if (!headlineQuote) return { text: MISSING_VALUE };

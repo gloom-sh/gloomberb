@@ -1,5 +1,5 @@
 import { useCallback, type Dispatch } from "react";
-import { formatAdvertisedChord, type ResolvedKeybindings } from "../../../../app/keybindings";
+import { formatAdvertisedChord, terminalReportsControlKeys, type ResolvedKeybindings } from "../../../../app/keybindings";
 import { tf } from "../../../../i18n";
 import {
   createSavedLayoutId,
@@ -73,7 +73,8 @@ export function useShellPaneLayoutMoves({
     dispatch({ type: "MOVE_PANE_TO_NEW_LAYOUT", paneId, name, sourceLayoutId: createSavedLayoutId() });
     if (!moveBackHintShown) {
       moveBackHintShown = true;
-      const shortcut = formatAdvertisedChord(keybindings, "pane-new-layout", shortcutDisplayMode);
+      const shortcut = formatAdvertisedChord(keybindings, "pane-new-layout", shortcutDisplayMode, undefined,
+        { legacyTerminal: terminalReportsControlKeys() === false });
       pluginRegistry.notify({
         body: shortcut
           ? tf("Moved to a layout of its own. {shortcut} moves it back.", { shortcut })

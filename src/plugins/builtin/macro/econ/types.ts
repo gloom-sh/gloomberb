@@ -21,6 +21,8 @@ export interface EconEvent {
   priorAsOf?: string | null;
   /** The period a release covers, as its publisher names it. */
   referencePeriod?: string | null;
+  /** The period the prior is for, where it is not the one before `referencePeriod` (a release that was skipped). */
+  priorReferencePeriod?: string | null;
   /**
    * The currency the row's amounts are in (`JPY` for Japan's current account, `USD` for its reserves), shown beside
    * them (`figureWithCurrency`); the figures never name it. Absent from an older server, which shows them bare.

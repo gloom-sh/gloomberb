@@ -107,8 +107,9 @@ export function formatAdvertisedChord(
   actionId: string,
   mode: ShortcutDisplayMode,
   platform: ShortcutPlatform = detectShortcutPlatform(),
+  options: { legacyTerminal?: boolean } = {},
 ): string {
-  const chord = advertisedChord(resolved, actionId, mode);
+  const chord = advertisedChord(resolved, actionId, mode, options);
   return chord ? formatChordForHost(chord, mode, platform) : "";
 }
 

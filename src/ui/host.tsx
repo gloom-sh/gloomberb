@@ -2,7 +2,7 @@ import { createContext, useCallback, useContext, type ComponentType, type ReactN
 import type { ContextMenuItem } from "../types/context-menu";
 import type { AppNotificationRequest } from "../types/plugin";
 import { getShortcutDisplayMode } from "../utils/shortcut-labels";
-import { formatAdvertisedChord, formatShortcutForHost, useKeybindings } from "../app/keybindings";
+import { formatAdvertisedChord, formatShortcutForHost, useKeybindings, useTerminalReportsControlKeys } from "../app/keybindings";
 import type { AsciiFontName } from "./ascii-font";
 
 export const TextAttributes = {
@@ -819,7 +819,9 @@ export function useActionShortcut(actionId: string): string {
   // Display only, so a surface rendered outside the host (a toast in a test)
   // still gets a label rather than an error.
   const kind = useContext(UiHostContext)?.ui.kind;
-  return formatAdvertisedChord(keybindings, actionId, getShortcutDisplayMode(kind));
+  // A terminal that sends no Control+Shift chord (tmux) is told the one it can.
+  const legacyTerminal = useTerminalReportsControlKeys() === false;
+  return formatAdvertisedChord(keybindings, actionId, getShortcutDisplayMode(kind), undefined, { legacyTerminal });
 }
 
 /**

@@ -16,6 +16,7 @@ import { DataTable, PaneStatusBody, RowNote, type DataTableColumn, type DataTabl
 import { useDataTableSortMenu } from "./sort-menu";
 import { useDataTableColumnMenuItems } from "./column-menu";
 import { drawnTableColumns, tableFreezesFirstColumn, tableRevealLeft, tableScrollStep } from "../ui/table-layout";
+import { pageCursorTarget } from "../ui/page-cursor";
 import { useDataTableColumnOrder } from "../ui/data-table/use-column-order";
 import {
   TableViewFrame,
@@ -662,7 +663,21 @@ export function DataTableView<
     }
     if (name !== "pageup" && name !== "pagedown") return false;
     const page = Math.max(1, Math.floor(effectiveScrollRef.current?.viewport?.height ?? 10) - 1);
-    selectByOffset(name === "pageup" ? -page : page);
+    if (!navigableIndices) {
+      selectByOffset(name === "pageup" ? -page : page);
+      return true;
+    }
+    // A page is the rows the screen shows, group headers among them, not that many selectable rows: counting
+    // only those ran past rows a header pushed off the screen without ever showing them.
+    const current = effectiveSelectedIndexRef.current;
+    if (!navigableIndices.includes(current)) {
+      updateCursorIndex(navigableIndices[0]!, { commit: "deferred" });
+      return true;
+    }
+    const navigable = new Set(navigableIndices);
+    const next = pageCursorTarget((index) => navigable.has(index), tableProps.items.length, current,
+      name === "pageup" ? -1 : 1, page);
+    updateCursorIndex(next, { commit: "deferred" });
     return true;
   }, [effectiveScrollRef, navigableIndices, selectByOffset, tableProps.items.length, updateCursorIndex]);
 

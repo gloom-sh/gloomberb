@@ -1,6 +1,6 @@
 import type { LayoutConfig } from "../../types/config";
 import { getDockLeafLayouts, type LayoutBounds } from "./dock-tree";
-import { clampFloatingRect, MIN_FLOAT_HEIGHT, MIN_FLOAT_WIDTH, NARROW_FLOAT_AREA_WIDTH, type FloatingRect } from "./floating";
+import { clampFloatingRect, MIN_FLOAT_HEIGHT, MIN_FLOAT_WIDTH, NARROW_FLOAT_AREA_WIDTH, READABLE_FLOAT_SIZE, type FloatingRect } from "./floating";
 
 /** What a new floating pane keeps clear of beyond the other floating panes. */
 export interface FloatingPlacementOptions {
@@ -83,8 +83,10 @@ export function placeFloatingRect(
 
 /** The free rect that holds the most of a `width` by `height` window, with the window centred in it; null when none holds enough. */
 function bestFreeSpot(area: LayoutBounds, obstacles: readonly LayoutBounds[], width: number, height: number): FloatingRect | null {
-  const minWidth = Math.max(Math.min(MIN_FLOAT_WIDTH, width), Math.ceil(width * MIN_FREE_SHARE));
-  const minHeight = Math.max(Math.min(MIN_FLOAT_HEIGHT, height), Math.ceil(height * MIN_FREE_SHARE));
+  // Never below the size a pane reads in (READABLE_FLOAT_SIZE): beside an 80-column terminal's focused pane, a
+  // ticker's description shrank to 46 by 12 cells, its name and tabs cut.
+  const minWidth = Math.max(Math.min(MIN_FLOAT_WIDTH, width), Math.ceil(width * MIN_FREE_SHARE), Math.min(width, READABLE_FLOAT_SIZE.width));
+  const minHeight = Math.max(Math.min(MIN_FLOAT_HEIGHT, height), Math.ceil(height * MIN_FREE_SHARE), Math.min(height, READABLE_FLOAT_SIZE.height));
   const found: { best: { rect: LayoutBounds; fit: number } | null } = { best: null };
   forEachFreeRect(area, obstacles, (rect) => {
     const fitWidth = Math.min(width, rect.width);

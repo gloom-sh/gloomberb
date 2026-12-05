@@ -1140,6 +1140,21 @@ function renderMatchesTable(shown: readonly PaneCatalogEntry[], withCodes = fals
   );
 }
 
+/**
+ * The functions a catalog query names that come with a plugin this profile has not installed, after the ones it
+ * has: the code, its name and the command that installs it. Empty text when there are none.
+ */
+export function renderUninstalledFunctions(functions: readonly { code: string; name: string; install: string }[]): string {
+  if (functions.length === 0) return "";
+  return [
+    `${renderSection("Not installed")} ${cliStyles.muted(`(${functions.length})`)}`,
+    renderTable(
+      [{ header: "Function", shrink: false }, { header: "Name", shrink: true, minWidth: 8 }, { header: "Install", shrink: false }],
+      functions.map((entry) => [cliStyles.command(entry.code), entry.name, entry.install]),
+    ),
+  ].join("\n");
+}
+
 /** The most other functions an exact code's page names. */
 const ALSO_MATCHES_LIMIT = 5;
 

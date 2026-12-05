@@ -1,5 +1,7 @@
 import { CATALYST_POLL_STATUS } from "./catalysts";
 import { useTableSort } from "../../../../components/data-table/table-pane";
+import { getTableWidth } from "../../../../components/ui/table-layout";
+import { displayWidth } from "../../../../utils/format";
 import type { SortDirection } from "../../../../utils/sort-values";
 import { useCallback, useMemo, useState } from "react";
 import {
@@ -33,7 +35,8 @@ import { checksProRules, proRuleStatus } from "./pro-rules";
 import { relativeTime } from "./format";
 import { alertKindLabel, fetchAlertHistory, ruleStateText } from "./history";
 import { isResearchAlertKind } from "./research-rules";
-import { useAppConfig, useAsyncResource } from "../../../../public/react";
+import { useAsyncResource } from "../../../../public/react";
+import { useReaderClockZone } from "../../../../components/use-reader-clock-zone";
 import { readerTimeZone } from "../../../../utils/utc-time";
 import { usePlanAccess } from "../../../../api-client/plan-access";
 import { apiClient } from "../../../../api-client";
@@ -63,7 +66,8 @@ const columnsFor = (width: number, lastCheck: boolean, waiting: RuleState | null
 
 export function EventAlertsPane({ focused, width, height }: PaneProps) {
   // A release's print time is on the reader's clock too, as ECO shows it.
-  const readerZone = readerTimeZone(useAppConfig().timezone);
+  // The reader's clock beside UTC: the timezone setting, else the system's, as news and footers read their times.
+  const readerZone = readerTimeZone(useReaderClockZone());
   const [catalystStatus] = usePluginConfigState<string>(CATALYST_POLL_STATUS, "Catalyst alerts check every five minutes while the app is open");
   const [json, setJson] = usePluginConfigState<string>(EVENT_ALERTS_KEY, "[]");
   // IV levels, calendar events, IPOs and disclosures are kept in their own lists, which released versions never read.
@@ -160,6 +164,21 @@ export function EventAlertsPane({ focused, width, height }: PaneProps) {
   );
   // An IV level is read by this app, so its last reading needs no session.
   const columns = columnsFor(width, (hasResearch && !!history.data) || rules.some((rule) => rule.kind === "iv_level"), waiting);
+  // The reader's clock after a release's UTC time only where every row it fits without it still fits with it: in a
+  // narrow pane what each alert follows comes first, as ECO keeps its figures before that column. Its room is at
+  // least what the other columns leave as set, and at most what they leave narrowed to their headers and the kinds
+  // shown, as the terminal table narrows them to their text: a row that may fit without the clock keeps it out
+  // unless it surely fits with it.
+  const others = columns.filter((column) => column.id !== "target");
+  const followingRoom = (set: readonly DataTableColumn[]) => width - 1 - getTableWidth(set) - 1;
+  const kindWidth = Math.max(1, ...rules.map((rule) => displayWidth(alertKindLabel(rule.kind))));
+  const leastRoom = followingRoom(others);
+  const mostRoom = followingRoom(others.map((column) => ({ ...column, width: column.id === "kind" ? Math.min(column.width, kindWidth) : 1 })));
+  const clockZone = readerZone && rules.every((rule) => {
+    const plain = ruleTarget(rule, null);
+    const clocked = ruleTarget(rule, readerZone);
+    return clocked === plain || displayWidth(plain) > mostRoom || displayWidth(clocked) <= leastRoom;
+  }) ? readerZone : null;
   const add = useCallback(
     () => openPluginCommandWorkflow("set-event-alert"),
     [openPluginCommandWorkflow],
@@ -286,7 +305,7 @@ export function EventAlertsPane({ focused, width, height }: PaneProps) {
                     ? ruleStateText(states.get(rule.id))
                     : ""
                 : column.id === "target"
-                ? ruleTarget(rule, readerZone)
+                ? ruleTarget(rule, clockZone)
                 : column.id === "status"
                   ? unread ? "No data" : state
                   : new Date(rule.createdAt).toISOString().slice(0, 10),
