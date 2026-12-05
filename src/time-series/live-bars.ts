@@ -7,13 +7,19 @@ import {
   calendarBarStart,
   intradayQuoteMembership,
   isCalendarResolution,
+  isChartCalendarTradingDay,
   isUsCashListing,
+  keepsMultiSessionVolume,
   liveQuoteObservation,
   MIN_LIVE_QUOTE_TAIL_GAP_MS,
   onSameVenueDay,
   quoteBelongsToLatestBar,
+  quoteCalendarSessionDay,
   quoteSessionRange,
+  startsCalendarPeriod,
   usAfterHoursSessionBell,
+  withoutBarVolume,
+  type CalendarPeriodVolumeCoverage,
 } from "./chart-data";
 import { CHART_RESOLUTION_STEP_MS, type ManualChartResolution } from "./resolution";
 import { isFiniteNumber } from "../utils/guards";
@@ -32,6 +38,8 @@ export interface LiveBarOptions {
   liveSince?: number;
   /** The history's declared bar contract and acquisition time, when its source provides one. */
   session?: Pick<HistorySession, "timestampConvention" | "observedAt">;
+  /** Explicit daily coverage verified for the newest weekly/monthly bar, kept apart from fetch time. */
+  volumeCoverage?: CalendarPeriodVolumeCoverage;
   /** The history includes pre-market and after-hours bars, so quotes then form bars too. */
   extendedHours?: boolean;
 }
@@ -61,10 +69,14 @@ interface HistoryAnchor {
   high: number | null;
   low: number | null;
   close: number | null;
-  /** Cumulative volume when this version of the bar was loaded. */
+  /** Cumulative volume when this version of the bar was loaded (or verified session baseline). */
   volumeBase: number | null;
+  /** Verified `coveredThrough` session volume already inside the anchor, when bound by coverage. */
+  includedSessionVolume: number | null;
   /** Cumulative volume when the next bar opened. */
   volumeEnd: number | null;
+  /** True when a weekly/monthly anchor was live-updated without verified volume coverage through that session. */
+  volumeWithheld: boolean;
   point: { source: PricePoint; version: number; value: PricePoint } | null;
 }
 
@@ -73,8 +85,13 @@ function pointTime(point: Pick<PricePoint, "date">): number {
   return date instanceof Date ? date.getTime() : new Date(date).getTime();
 }
 
-function anchorKey(point: PricePoint, time: number): string {
-  return `${time}|${point.open}|${point.high}|${point.low}|${point.close}|${point.volume}`;
+function anchorKey(
+  point: PricePoint,
+  time: number,
+  observedAt?: number,
+  volumeCoverage?: CalendarPeriodVolumeCoverage,
+): string {
+  return `${time}|${point.open}|${point.high}|${point.low}|${point.close}|${point.volume}|${observedAt ?? ""}|${volumeCoverage?.periodStart ?? ""}|${volumeCoverage?.coveredThrough ?? ""}|${volumeCoverage?.includedSessionVolume ?? ""}`;
 }
 
 function foldIntoBar(bar: PricePoint, observation: PricePoint): PricePoint {
@@ -150,12 +167,17 @@ export class LiveBarAccumulator {
   private bars: FormedBar[] = [];
   private lastQuote: Quote | undefined;
   private lastTime = Number.NEGATIVE_INFINITY;
+  private lastSessionDay: string | null = null;
+  private lastVolumeTime = Number.NEGATIVE_INFINITY;
+  private lastVolumeSessionDay: string | null = null;
   private lastMembershipTime = Number.NEGATIVE_INFINITY;
   private lastReplayedBell = Number.NEGATIVE_INFINITY;
   private lastPrice = Number.NaN;
   /** The last observation was a pre-market quote, whose count is still the previous session's. */
   private lastPreMarket = false;
   private cumulative: number | null = null;
+  /** Weekly/monthly periods whose unverified partial volume is withheld until settled history or verified coverage arrives. */
+  private withheldPeriods = new Set<string>();
   private version = 0;
   private gapPending = false;
   private folded: { source: PricePoint[]; key: string; value: PricePoint[] } | null = null;
@@ -170,7 +192,7 @@ export class LiveBarAccumulator {
     if (!latest) return bars;
     const latestTime = pointTime(latest);
     if (!Number.isFinite(latestTime)) return bars;
-    this.syncAnchor(latest, latestTime, options, exchange);
+    this.syncAnchor(latest, latestTime, options, exchange, quote);
     if (bellPair && extendedCashVenue && !quote?.stale && !isCalendarResolution(options.resolution)
       && bellPair[0].lastUpdated > this.lastReplayedBell
       && bellPair[0].lastUpdated === usAfterHoursSessionBell(options.now, extendedCashVenue)) {
@@ -178,7 +200,7 @@ export class LiveBarAccumulator {
       for (const print of bellPair) this.observe(latest, print, options, exchange);
     }
     if (quote) this.observe(latest, quote, options, exchange);
-    return this.project(bars, latest);
+    return this.project(bars, latest, options, exchange);
   }
 
   /** The history with any trailing observation folded into its bar, computed once per loaded history. */
@@ -216,17 +238,112 @@ export class LiveBarAccumulator {
       && (bar.afterHoursStart === undefined || anchorTime >= bar.afterHoursStart);
   }
 
-  private syncAnchor(latest: PricePoint, latestTime: number, options: LiveBarOptions, exchange?: string): void {
+  private periodKey(resolution: "1wk" | "1mo", periodStart: string): string {
+    return `${resolution}|${periodStart}`;
+  }
+
+  private isPeriodTradingEnded(
+    anchorPeriod: string,
+    resolution: "1wk" | "1mo",
+    now: number,
+    exchange: string | undefined,
+    symbol?: string,
+  ): boolean {
+    const nowDay = calendarBarStart(now, "1d", exchange, false);
+    const nowPeriod = calendarBarStart(Date.parse(`${nowDay}T00:00:00Z`), resolution, exchange);
+    if (nowPeriod > anchorPeriod) return true;
+    if (nowPeriod < anchorPeriod) return false;
+    const startMs = Date.parse(`${nowDay}T00:00:00Z`);
+    if (!Number.isFinite(startMs)) return false;
+    for (let offset = 0; offset < 31; offset += 1) {
+      const day = new Date(startMs + offset * DAY_MS).toISOString().slice(0, 10);
+      if (calendarBarStart(Date.parse(`${day}T00:00:00Z`), resolution, exchange) !== anchorPeriod) return true;
+      if (isChartCalendarTradingDay(exchange, day, symbol)) return false;
+    }
+    return false;
+  }
+
+  private quoteOpensLaterPeriod(
+    latest: PricePoint,
+    latestTime: number,
+    quote: Quote | null | undefined,
+    options: LiveBarOptions,
+    exchange?: string,
+  ): boolean {
+    if (!quote) return false;
     const { resolution } = options;
-    const key = anchorKey(latest, latestTime);
-    if (this.anchor?.key === key) return;
+    if (resolution !== "1wk" && resolution !== "1mo") return false;
+    const observation = liveQuoteObservation(quote, options.now, options.assetCategory, "regular");
+    if (!observation) return false;
+    const { time, price } = observation;
+    if (time < this.lastTime) return false;
+    // Only a quote dated on a real trading session may roll over into a new period.
+    const sessionDay = quoteCalendarSessionDay(quote, time, exchange);
+    if (!sessionDay) return false;
+    const latestClose = this.anchor?.time === latestTime ? (this.anchor.close ?? latest.close) : latest.close;
+    if (hasLikelyQuoteUnitMismatch({ currency: quote.currency, price: latestClose }, { currency: quote.currency, price })) {
+      return false;
+    }
+    const anchorPeriod = calendarBarStart(latestTime, resolution, exchange);
+    const quotePeriod = calendarBarStart(Date.parse(`${sessionDay}T00:00:00Z`), resolution, exchange);
+    return quotePeriod > anchorPeriod;
+  }
+
+  private syncAnchor(
+    latest: PricePoint,
+    latestTime: number,
+    options: LiveBarOptions,
+    exchange?: string,
+    quote?: Quote | null,
+  ): void {
+    const { resolution } = options;
+    const observedAt = options.session?.observedAt;
+    const key = anchorKey(latest, latestTime, observedAt, options.volumeCoverage);
+    const multiSession = resolution === "1wk" || resolution === "1mo";
+    const calendar = isCalendarResolution(resolution);
+    const anchorPeriod = calendar ? calendarBarStart(latestTime, resolution, exchange) : "";
+    const anchorPeriodKey = multiSession ? this.periodKey(resolution, anchorPeriod) : "";
+    const quoteInLaterPeriod = multiSession && this.quoteOpensLaterPeriod(latest, latestTime, quote, options, exchange);
+    const periodEnded = multiSession && this.isPeriodTradingEnded(anchorPeriod, resolution, options.now, exchange, quote?.symbol);
+    const completedAnchor = quoteInLaterPeriod || periodEnded;
+    if (this.anchor?.key === key && !(completedAnchor && this.anchor.volumeWithheld && !latest.partial)) return;
     const previous = this.anchor?.time === latestTime ? this.anchor : null;
     const formed = this.bars.find((bar) => this.sameBar(bar, latestTime, resolution, exchange));
     const later = this.bars.filter((bar) => bar.time > latestTime && !this.sameBar(bar, latestTime, resolution, exchange));
     // A newest bar that is still forming keeps what was watched live; a
-    // completed one is the provider's final version.
-    const forming = later.length === 0;
+    // completed one (whose period has ended or whose incoming quote has already
+    // rolled into a later weekly/monthly period) is the provider's final version.
+    const forming = later.length === 0 && !completedAnchor;
     const carried = forming ? previous ?? formed : null;
+    const coverage = multiSession && options.volumeCoverage?.periodStart === anchorPeriod
+      ? options.volumeCoverage : undefined;
+    const includedSessionVolume = coverage && isFiniteNumber(coverage.includedSessionVolume) && coverage.includedSessionVolume >= 0
+      ? coverage.includedSessionVolume : null;
+    const anchorSessionDay = !calendar ? null
+      : resolution === "1d" ? anchorPeriod
+      : coverage ? coverage.coveredThrough
+      : calendarBarStart(latestTime, "1d", exchange);
+    const lastVolDay = this.lastVolumeSessionDay
+      ?? (Number.isFinite(this.lastVolumeTime) ? calendarBarStart(this.lastVolumeTime, "1d", exchange, false) : null);
+    const sameVolumeSession = !calendar || (lastVolDay !== null && lastVolDay === anchorSessionDay);
+    // Period-scoped withholding: while forming, withhold when live observations exceed verified
+    // coverage or the period is already marked withheld without coverage; once rolled past the
+    // period, keep withholding any still-partial snapshot and clear once settled history arrives.
+    let volumeWithheld = multiSession && latest.partial === true && !coverage && this.withheldPeriods.has(anchorPeriodKey);
+    if (multiSession && carried?.close != null && Number.isFinite(this.lastTime)) {
+      const carriedDay = this.lastSessionDay ?? calendarBarStart(this.lastTime, "1d", exchange, false);
+      const carriedPeriod = calendarBarStart(Date.parse(`${carriedDay}T00:00:00Z`), resolution, exchange);
+      if (carriedPeriod === anchorPeriod) {
+        const covered = coverage
+          ? carriedDay <= coverage.coveredThrough
+          : startsCalendarPeriod(carriedDay, resolution, exchange, quote?.symbol);
+        volumeWithheld = !covered;
+      }
+    }
+    if (multiSession) {
+      if (volumeWithheld) this.withheldPeriods.add(anchorPeriodKey);
+      else if (coverage || latest.partial !== true) this.withheldPeriods.delete(anchorPeriodKey);
+    }
     this.anchor = {
       key,
       time: latestTime,
@@ -234,10 +351,15 @@ export class LiveBarAccumulator {
       high: carried?.high ?? null,
       low: carried?.low ?? null,
       close: carried?.close ?? null,
-      // The provider's volume counts trades until it was loaded; later trades
-      // add to it. A count observed before the load is older than that bar.
-      volumeBase: this.observedSince(options.session?.observedAt, this.lastTime) ? this.cumulative : null,
-      volumeEnd: forming ? null : this.cumulative,
+      // When verified coverage binds the exact `coveredThrough` count already in the anchor,
+      // pin the baseline to that count once the accumulator is on that session. Otherwise,
+      // use the cumulative count observed since load time on the same session.
+      volumeBase: !forming || volumeWithheld || !sameVolumeSession ? null
+        : includedSessionVolume !== null ? includedSessionVolume
+        : this.observedSince(observedAt, this.lastVolumeTime) ? this.cumulative : null,
+      includedSessionVolume: !forming || volumeWithheld ? null : includedSessionVolume,
+      volumeEnd: forming && !volumeWithheld ? null : this.cumulative,
+      volumeWithheld,
       point: null,
     };
     this.bars = later;
@@ -248,14 +370,18 @@ export class LiveBarAccumulator {
     return observedAt === undefined || time >= observedAt;
   }
 
-  private shiftVolumes(shift: number): void {
+  private shiftVolumes(shift: number, restarted = false): void {
     const shifted = (value: number | null) => value === null ? null : value - shift;
     for (const bar of this.bars) {
       bar.volumeStart = shifted(bar.volumeStart);
       bar.volumeEnd = shifted(bar.volumeEnd);
     }
     const anchor = this.anchor!;
-    anchor.volumeBase = shifted(anchor.volumeBase);
+    // An explicit verified session count is an absolute floor for its session; a same-day
+    // out-of-order quote drop must not shift it below what is already included in the anchor.
+    if (restarted || anchor.includedSessionVolume === null) {
+      anchor.volumeBase = shifted(anchor.volumeBase);
+    }
     anchor.volumeEnd = shifted(anchor.volumeEnd);
   }
 
@@ -328,38 +454,93 @@ export class LiveBarAccumulator {
     )) return;
 
     // A daily or longer bar also takes the session's own range from the quote: what traded before this watch began.
+    const multiSession = resolution === "1wk" || resolution === "1mo";
+    const sessionDay = multiSession
+      ? quoteCalendarSessionDay(quote, time, exchange)
+      : calendar ? calendarBarStart(time, "1d", exchange, false) : "";
+    // Reject closed-day observations on weekly/monthly charts before mutating anchor, bars, or volume state.
+    if (multiSession && !sessionDay) return;
     const range = calendar ? quoteSessionRange(quote, observation, resolution, exchange) : null;
     const preMarket = !!quote.marketState && PRE_MARKET_STATES.has(quote.marketState);
     const previousTime = this.lastTime;
     const cashArrivedFirst = previousTime === time && this.lastMembershipTime === time - 1;
+    const crossesBell = afterHoursStart !== undefined && latestBarTime < afterHoursStart && onSameVenueDay(latestBarTime, afterHoursStart, exchange);
+    const previousDay = multiSession
+      ? (this.lastSessionDay ?? (Number.isFinite(previousTime) ? calendarBarStart(previousTime, "1d", exchange, false) : null))
+      : calendar && Number.isFinite(previousTime) ? calendarBarStart(previousTime, "1d", exchange, false) : null;
+    const newDay = calendar && previousDay !== null && sessionDay !== previousDay;
+    const previousVolumeDay = multiSession
+      ? (this.lastVolumeSessionDay ?? (Number.isFinite(this.lastVolumeTime) ? calendarBarStart(this.lastVolumeTime, "1d", exchange, false) : null))
+      : calendar && Number.isFinite(this.lastVolumeTime) ? calendarBarStart(this.lastVolumeTime, "1d", exchange, false) : null;
+    const newVolumeDay = calendar && previousVolumeDay !== null && sessionDay !== previousVolumeDay;
+    const observedAt = options.session?.observedAt;
     const beforeVolume = this.cumulative;
     let previous = beforeVolume;
-    if (volume !== null && previous !== null && volume < previous) {
-      // A new session's count starts from zero and all of it belongs to the
-      // calendar bar it falls in. Any other drop re-anchors the count lower;
-      // volume already attributed to bars stays and only later trades are added.
-      const restarted = calendar && ((this.lastPreMarket && !preMarket)
-        || calendarBarStart(time, "1d", exchange, false) !== calendarBarStart(previousTime, "1d", exchange, false));
+    const quotePeriod = multiSession ? calendarBarStart(Date.parse(`${sessionDay}T00:00:00Z`), resolution, exchange) : "";
+    const formingPeriod = multiSession && forming ? calendarBarStart(forming.time, resolution, exchange) : "";
+    const anchorPeriod = multiSession ? calendarBarStart(anchor.time, resolution, exchange) : "";
+    const updatingForming = !!forming && (
+      multiSession ? quotePeriod === formingPeriod : (!crossesBell && this.inBar(membershipTime, forming.time, options, exchange))
+    );
+    const updatingAnchor = !forming && (
+      multiSession ? quotePeriod === anchorPeriod : (!crossesBell && this.inBar(membershipTime, anchor.time, options, exchange))
+    );
+    if (multiSession) {
+      if (updatingForming && newDay) {
+        // Across trading days inside a forming weekly/monthly bar, single-session quotes
+        // cannot prove prior sessions' closing totals or detect skipped days.
+        forming.volumeStart = null;
+        forming.point = null;
+        this.withheldPeriods.add(this.periodKey(resolution, formingPeriod));
+      } else if (updatingAnchor) {
+        // Once no trading day remains in the anchor's period on a settled bar,
+        // do not let a belated prior-period quote mutate or withhold completed history.
+        if (!latest.partial && this.isPeriodTradingEnded(anchorPeriod, resolution, options.now, exchange, quote.symbol)) {
+          return;
+        }
+        if (!keepsMultiSessionVolume(quote, time, resolution, exchange, options.volumeCoverage, anchorPeriod)) {
+          anchor.volumeWithheld = true;
+          anchor.includedSessionVolume = null;
+          anchor.volumeEnd ??= previous;
+          this.withheldPeriods.add(this.periodKey(resolution, anchorPeriod));
+        }
+      } else if (!updatingForming && quotePeriod <= (forming ? formingPeriod : anchorPeriod)) {
+        return;
+      }
+    }
+    const restarted = calendar && !preMarket && previous !== null
+      && (this.lastPreMarket || newVolumeDay);
+    if (volume !== null && previous !== null && (restarted || volume < previous)) {
+      // A new regular session's count starts from zero even when its first observed
+      // volume exceeds the prior session's last print. Any other drop re-anchors the
+      // count lower; volume already attributed to bars stays and only later trades are added.
       const base = restarted ? 0 : volume;
-      this.shiftVolumes(previous - base);
+      this.shiftVolumes(previous - base, restarted);
       previous = base;
     }
     if (volume !== null) {
-      const observedAt = options.session?.observedAt;
-      if (anchor.volumeBase === null && this.observedSince(observedAt, time)) {
-        anchor.volumeBase = previous !== null && this.observedSince(observedAt, previousTime) ? previous : volume;
+      if (updatingAnchor && anchor.volumeBase === null && !anchor.volumeWithheld && anchor.volumeEnd === null) {
+        if (anchor.includedSessionVolume !== null) {
+          anchor.volumeBase = anchor.includedSessionVolume;
+        } else if (this.observedSince(observedAt, time)) {
+          const previousSameDay = !calendar || (previousDay !== null && previousDay === sessionDay);
+          anchor.volumeBase = previous !== null && previousSameDay && !restarted && this.observedSince(observedAt, previousTime)
+            ? previous : volume;
+        }
       }
       if (forming && forming.volumeEnd === null && volume !== this.cumulative) forming.point = null;
       this.cumulative = volume;
+      this.lastVolumeTime = time;
+      if (calendar) this.lastVolumeSessionDay = sessionDay;
     }
     this.lastTime = time;
+    if (calendar) this.lastSessionDay = sessionDay;
     this.lastMembershipTime = membershipTime;
     this.lastPrice = price;
     this.lastPreMarket = preMarket;
     this.version += 1;
 
-    const crossesBell = afterHoursStart !== undefined && latestBarTime < afterHoursStart && onSameVenueDay(latestBarTime, afterHoursStart, exchange);
-    if (forming && !crossesBell && this.inBar(membershipTime, forming.time, options, exchange)) {
+    if (updatingForming) {
       if (forming.bellBoundary && time === forming.time && volume !== null) forming.bellBoundary.extendedVolumeKnown = true;
       forming.high = Math.max(forming.high, price, range?.high ?? price);
       forming.low = Math.min(forming.low, price, range?.low ?? price);
@@ -367,7 +548,7 @@ export class LiveBarAccumulator {
       forming.point = null;
       return;
     }
-    if (!forming && !crossesBell && this.inBar(membershipTime, anchor.time, options, exchange)) {
+    if (updatingAnchor) {
       if (range?.open !== undefined) anchor.open = range.open;
       anchor.high = Math.max(anchor.high ?? price, price, range?.high ?? price);
       anchor.low = Math.min(anchor.low ?? price, price, range?.low ?? price);
@@ -380,7 +561,8 @@ export class LiveBarAccumulator {
     if (calendar) {
       if (anchor.time % DAY_MS === 0) {
         // Keep the history's date labels so a new session lines up with its neighbours.
-        barTime = Date.parse(`${calendarBarStart(time, resolution, exchange, false)}T00:00:00Z`);
+        const nextPeriodStart = multiSession ? quotePeriod : calendarBarStart(time, resolution, exchange, false);
+        barTime = Date.parse(`${nextPeriodStart}T00:00:00Z`);
         if (!(barTime > latestBarTime)) return;
       }
     } else {
@@ -402,16 +584,31 @@ export class LiveBarAccumulator {
 
     this.closeFormingVolume(previous);
     if (this.bars.length >= MAX_FORMED_BARS) this.bars.splice(0, this.bars.length - MAX_FORMED_BARS + 1);
-    // A calendar bar's first quote reports its session's whole count so far,
-    // unless it is a pre-market quote still carrying the previous session's.
-    const sessionCount = calendar && previous === null && !preMarket;
+    // A calendar bar's first quote reports its session's whole count so far
+    // only when that session starts the bar's period (always for 1d; first
+    // trading session of the week/month for 1wk/1mo) and is not pre-market.
+    // Mid-week or mid-month without prior days' bars, leave volume unset so a
+    // single day's count is never shown as the period's total.
+    const startsPeriod = !calendar || resolution === "1d"
+      || startsCalendarPeriod(sessionDay!, resolution, exchange, quote.symbol);
+    if (multiSession && !startsPeriod) {
+      this.withheldPeriods.add(this.periodKey(resolution, quotePeriod));
+    }
+    const sessionCount = calendar && previous === null && !preMarket && startsPeriod;
+    const volumeStart = calendar && !startsPeriod
+      ? null
+      : calendar && preMarket
+        ? volume
+        : sessionCount
+          ? 0
+          : previous ?? volume;
     this.bars.push({
       time: barTime,
       open: range?.open ?? price,
       high: range?.high ?? price,
       low: range?.low ?? price,
       close: price,
-      volumeStart: sessionCount ? 0 : previous ?? volume,
+      volumeStart,
       volumeEnd: null,
       ...(afterHoursStart !== undefined ? { afterHoursStart } : {}),
       ...(!cashArrivedFirst && afterHoursStart === time && barTime === time ? {
@@ -434,12 +631,14 @@ export class LiveBarAccumulator {
       if (anchor.open !== null && anchor.close !== null) {
         const close = anchor.close;
         value = { ...latest, open: anchor.open, high: Math.max(anchor.high ?? close, anchor.open, close),
-          low: Math.min(anchor.low ?? close, anchor.open, close), close, ...this.cumulative !== null ? { volume: this.cumulative } : {} };
+          low: Math.min(anchor.low ?? close, anchor.open, close), close,
+          ...this.cumulative !== null && anchor.volumeEnd === null && !anchor.volumeWithheld && anchor.includedSessionVolume === null
+            ? { volume: this.cumulative } : {} };
       }
     } else {
       let volume = latest.volume;
       const end = anchor.volumeEnd ?? this.cumulative;
-      if (isFiniteNumber(volume) && end !== null && anchor.volumeBase !== null) {
+      if (!anchor.volumeWithheld && isFiniteNumber(volume) && end !== null && anchor.volumeBase !== null) {
         volume += Math.max(0, end - anchor.volumeBase);
       }
       if (anchor.close !== null && latest.partial && (latest.open == null || latest.high == null || latest.low == null)) {
@@ -462,6 +661,9 @@ export class LiveBarAccumulator {
         value = { ...latest, volume };
       }
     }
+    if (anchor.volumeWithheld) {
+      value = withoutBarVolume(value);
+    }
     anchor.point = { source: latest, version: this.version, value };
     return value;
   }
@@ -482,10 +684,30 @@ export class LiveBarAccumulator {
     return bar.point;
   }
 
-  private project(history: PricePoint[], latest: PricePoint): PricePoint[] {
+  private project(history: PricePoint[], latest: PricePoint, options: LiveBarOptions, exchange?: string): PricePoint[] {
     const merged = this.anchorPoint(latest);
-    if (merged === latest && this.bars.length === 0) return history;
-    const projected = history.slice();
+    const { resolution } = options;
+    const multiSession = resolution === "1wk" || resolution === "1mo";
+    let projected: PricePoint[] | null = null;
+    // Period-scoped withholding applies to prior rows too when a newer bar was appended
+    // before the withheld period's settled replacement arrived.
+    if (multiSession && this.withheldPeriods.size > 0 && history.length > 1) {
+      for (let index = history.length - 2; index >= 0; index -= 1) {
+        const point = history[index]!;
+        const time = pointTime(point);
+        if (!Number.isFinite(time)) continue;
+        const pKey = this.periodKey(resolution, calendarBarStart(time, resolution, exchange));
+        if (!this.withheldPeriods.has(pKey)) continue;
+        if (point.partial === true) {
+          projected ??= history.slice();
+          projected[index] = withoutBarVolume(point);
+        } else {
+          this.withheldPeriods.delete(pKey);
+        }
+      }
+    }
+    if (!projected && merged === latest && this.bars.length === 0) return history;
+    projected ??= history.slice();
     projected[projected.length - 1] = merged;
     const volumeKnown = isFiniteNumber(latest.volume) || this.reportsVolume(history);
     const sourceHasPriceStatus = !!(latest.priceVenue || latest.priceDelayMinutes);
