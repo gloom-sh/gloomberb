@@ -11,6 +11,7 @@ import { ActionRow } from "../components/ui/action-row";
 import { Button } from "../components/ui/button";
 import { Badge } from "../components/ui/display";
 import { Spinner } from "../components/ui/loading";
+import { pageCursorTarget } from "../components/ui/page-cursor";
 import { QueryBar } from "../components/ui/query-bar";
 import { EmptyState } from "../components/ui/status";
 import { useShortcut } from "../react/input";
@@ -32,7 +33,6 @@ import {
 const PREVIEW = { width: 640, height: 320 };
 const ELLIPSIS = { overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" } as const;
 /** Rows PageUp and PageDown skip. */
-const PAGE_STEP = 10;
 
 type ScrollableRow = { matches?(selector: string): boolean; scrollIntoView?(options: { block: "nearest" }): void };
 type RowKeyEvent = { key?: string; preventDefault?: () => void; stopPropagation?: () => void };
@@ -363,6 +363,20 @@ export function LayoutGalleryDesktop({
     ...(collapsed.has("discover") ? [] : controller.community),
   ], [collapsed, controller.community, controller.owned, controller.teamSections]);
 
+  // The sidebar's rows as drawn, a section's heading and its note when empty among them (null), so a page is the
+  // rows it shows, as in every list (`pageCursorTarget`). A note takes about three rows.
+  const drawnRows = useMemo(() => {
+    const drawn: Array<GalleryEntry | null> = [];
+    const add = (id: string, entries: readonly GalleryEntry[]) => {
+      drawn.push(null);
+      if (!collapsed.has(id)) drawn.push(...entries.length > 0 ? entries : [null, null, null]);
+    };
+    add("owned", controller.owned);
+    for (const { team, entries } of controller.teamSections) add(`team:${team.id}`, entries);
+    add("discover", controller.community);
+    return drawn;
+  }, [collapsed, controller.community, controller.owned, controller.teamSections]);
+
   const focusSearch = search?.focus ?? (() => setLocalSearchActive(true));
   const bindings = useKeybindings();
   const isSearchUp = useSearchFocusUp();
@@ -373,12 +387,18 @@ export function LayoutGalleryDesktop({
     if (event.targetEditable || searchActive || visibleEntries.length === 0) return;
     const index = visibleEntries.findIndex((entry) => entry.id === selected?.id);
     const step = (delta: number) => (index < 0 ? 0 : index + delta);
+    const page = (direction: -1 | 1) => {
+      const at = drawnRows.findIndex((row) => row?.id === selected?.id);
+      if (at < 0) return 0;
+      const row = drawnRows[pageCursorTarget((index) => drawnRows[index] != null, drawnRows.length, at, direction, Math.max(1, height - 3))];
+      return row ? visibleEntries.indexOf(row) : index;
+    };
     const target = matchesNavigationKey(bindings, "down", event) ? step(1)
       : matchesNavigationKey(bindings, "up", event) ? step(-1)
       : isPlainKey(event, "home") ? 0
       : isPlainKey(event, "end") ? visibleEntries.length - 1
-      : isPlainKey(event, "pageup") ? step(-PAGE_STEP)
-      : isPlainKey(event, "pagedown") ? step(PAGE_STEP)
+      : isPlainKey(event, "pageup") ? page(-1)
+      : isPlainKey(event, "pagedown") ? page(1)
       : null;
     if (target === null) return;
     event.preventDefault();

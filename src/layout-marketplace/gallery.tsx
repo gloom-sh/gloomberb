@@ -525,6 +525,8 @@ export function LayoutMarketplaceGallery({
       changeQuery("");
       search.blur();
     } else if (detailId) setDetailId(null);
+    // A search left in place is the next thing Esc takes back, as in every list pane.
+    else if (query.trim()) changeQuery("");
     else close();
   }, { enabled: focused && !dialogOpen, phase: "before", allowEditable: true });
 
