@@ -5,7 +5,8 @@
 export function readReaderLines(root: HTMLElement): string[] {
   const view = root.ownerDocument.defaultView!;
   const chrome = [
-    "button", '[role="tablist"]', '[data-gloom-role="tab-list"]', '[data-gloom-role="pane-header"]',
+    // A list of links to read on (a docs entry's guides and lesson) is part of the page, though each is a button.
+    'button:not([data-gloom-role="reader-links"] button)', '[role="tablist"]', '[data-gloom-role="tab-list"]', '[data-gloom-role="pane-header"]',
     '[data-gloom-role="pane-footer"]', '[data-gloom-role="pane-footer-notes"]', '[aria-hidden="true"]',
     "svg", "canvas", "img", "video", "input", "textarea", "select",
   ].join(", ");

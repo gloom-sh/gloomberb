@@ -159,16 +159,16 @@ export function signedFixed(value: number, decimals: number): string {
   return `${value > 0 ? "+" : "-"}${fixed}`;
 }
 
-/** Format a number as percentage (e.g., +1.23%) */
-export function formatPercent(value: number | undefined): string {
+/** Format a number as percentage (e.g., +1.23%); one that rounds to zero is 0.00%, never -0.00%. */
+export function formatPercent(value: number | null | undefined, decimals = 2): string {
   if (value == null || !Number.isFinite(value)) return MISSING_VALUE;
-  return `${signedFixed(value * 100, 2)}%`;
+  return `${signedFixed(value * 100, decimals)}%`;
 }
 
 /** Format a level such as a yield or margin (0.0123 -> 1.23%). Levels are not changes, so they carry no sign. */
-export function formatLevelPercent(value: number | undefined): string {
+export function formatLevelPercent(value: number | null | undefined, decimals = 2): string {
   if (value == null || !Number.isFinite(value)) return MISSING_VALUE;
-  const fixed = (value * 100).toFixed(2);
+  const fixed = (value * 100).toFixed(decimals);
   return `${/[1-9]/.test(fixed) ? fixed : fixed.replace("-", "")}%`;
 }
 

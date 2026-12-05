@@ -9,7 +9,7 @@ export const peBandModule: PluginModule = {
     defaultPosition: "right", shareItem: { ticker: true }, tickerFollower: true, instruments: ["equity"], defaultMode: "floating", defaultFloatingSize: { width: 90, height: 30 },
     tableExport: true,
     settings: { title: "P/E Band Settings", fields: [
-      { key: "lookbackYears", label: "Lookback", type: "select", options: LOOKBACK_OPTIONS },
+      { key: "lookbackYears", label: "Lookback", type: "select", options: LOOKBACK_OPTIONS, defaultValue: "10" },
     ] },
   }],
   paneTemplates: [{ ...createTickerSurfacePaneTemplate({

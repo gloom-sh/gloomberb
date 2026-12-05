@@ -114,8 +114,6 @@ export function isQuoteStaleForCurrentSession(quote: Quote | null | undefined, n
   );
 }
 
-/** How recent the source's own CLOSED answer for a print must be to confirm it (`closedQuote.fetchedAt`). */
-const CLOSED_CONFIRMATION_MAX_AGE_MS = 20 * 60_000;
 /** How far before its index's close a print may be and still be that close: the last minute's bar can precede it. */
 const INDEX_CLOSE_TOLERANCE_MS = 5 * 60_000;
 /** The longest an index's own day runs past its venue's bell on a full session (^VIX: 15 minutes). */
@@ -157,23 +155,29 @@ function indexCloseLagMs(windows: ReadonlyArray<{ start: number; end: number }>,
 
 /**
  * Whether an index quote's print is the verified close of the latest session
- * its venue's published US calendar required by `now`, whatever the session
- * times its source gave. On Sat 28 Nov 2026 ^VIX's 23.81 at 18:15 UTC was
- * Friday's close, Cboe's 12:15 Chicago early close, while its source still
- * gave Friday's session the full day's 15:15 end, so the service could not
- * place the print at a close and served it stale. Verified when all hold:
- * - the source answered CLOSED, explicitly, for this very print within the
- *   last 20 minutes (the service's `closedQuote`);
+ * its venue's calendar required by `now`, whatever the session times its
+ * source gave. On Sat 28 Nov 2026 ^VIX's 23.81 at 18:15 UTC was Friday's
+ * close, Cboe's 12:15 Chicago early close, while its source still gave
+ * Friday's session the full day's 15:15 end, so the service could not place
+ * the print at a close and served it stale. On Sat 5 Dec 2026 it served
+ * ^IXIC's Friday close stale too, its CLOSED answer read hours before, and
+ * HSTECH's 16:08 Hong Kong close, which it carries no sessions for. Verified
+ * when all hold:
+ * - the source answered CLOSED, explicitly, for this very print, after the
+ *   index closed (the service's `closedQuote`): no session has run since, so
+ *   the answer stands until the next one. A quote that carries no sessions
+ *   of the index at all, on a venue outside the US, has its own explicit
+ *   CLOSED for that answer; a US index's must come from its sessions;
  * - the print is from the venue's latest session to close (Cboe's calendar
- *   for its indices, NYSE's for the S&P's), at or after the time its index
- *   closes then: the bell (18:00 UTC that Friday), plus how long its own day
- *   runs past the bell on a full session (`indexCloseLagMs`), less five
- *   minutes for the last minute's bar;
+ *   for its indices, NYSE's for the S&P's, HKEX's own hours for the Hang
+ *   Seng's), at or after the time its index closes then: the bell (18:00 UTC
+ *   that Friday), plus how long its own day runs past the bell on a full
+ *   session (`indexCloseLagMs`), less five minutes for the last minute's bar;
  * - no session runs now, by that calendar or by the sessions the quote carries.
  * A print before the close, a stalled feed, a source that has not said
- * CLOSED, a yield index (on the bond market's days) and any venue without a
- * published US calendar are never verified; the move and its previous close
- * are untouched.
+ * CLOSED, a yield index (on the bond market's days) and any venue without
+ * known hours are never verified; the move and its previous close are
+ * untouched.
  */
 function isVerifiedIndexSessionClose(quote: Quote, now = Date.now()): boolean {
   return verifiedIndexCloseTime(quote, now) != null;
@@ -185,15 +189,20 @@ function verifiedIndexCloseTime(quote: Quote, now: number): number | null {
   if (quote.marketState !== "CLOSED" || quote.sessionConfidence !== "explicit" || !hasValidQuoteObservationTime(quote, now)) return null;
   const printed = quote.lastUpdated;
   const closed = readClosedQuote(quote.indexSession);
-  if (!closed || closed.asOf !== printed || closed.fetchedAt > now + quoteFutureToleranceMs()
-    || now - closed.fetchedAt > CLOSED_CONFIRMATION_MAX_AGE_MS) return null;
+  if (closed && (closed.asOf !== printed || closed.fetchedAt > now + quoteFutureToleranceMs())) return null;
   const venue = calendarVenue(quote);
-  if (!getPublishedUsEquityCalendarYears(venue) || isRegularSessionTime(venue, now) !== false) return null;
+  const usCalendar = !!getPublishedUsEquityCalendarYears(venue);
+  // Sessions without a CLOSED answer confirm nothing; nor, for a US index, does a quote without sessions.
+  if (!closed && (quote.indexSession != null || usCalendar)) return null;
+  if (!usCalendar && (isUsListingExchange(venue) || !hasRegularCloseHour(venue))) return null;
+  if (isRegularSessionTime(venue, now) !== false) return null;
   const latest = latestRegularSessionClose(venue, now);
   if (!latest || zonedDateKey(printed, latest.timeZone) !== latest.date || printed > now) return null;
   const windows = readWindows(quote.indexSession);
   if (windows.some((window) => window.start <= now && now < window.end)) return null;
   const closes = latest.close + indexCloseLagMs(windows, venue, latest.timeZone);
+  // An answer read before the index closed is a session's, not its close's.
+  if (closed && closed.fetchedAt < closes) return null;
   return printed >= closes - INDEX_CLOSE_TOLERANCE_MS ? closes : null;
 }
 

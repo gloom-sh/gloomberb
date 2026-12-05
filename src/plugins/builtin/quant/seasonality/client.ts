@@ -9,7 +9,7 @@ import type { PricePoint } from "../../../../types/financials";
 import { abortable, abortError } from "../../../../utils/async-deadline";
 import { errorMessage } from "../../../../utils/errors";
 import { logFailure } from "../../../../utils/log-failure";
-import { settledClose, type SettledClose } from "./model";
+import { settledClose, withEarlierMonthsFromDaily, type SettledClose } from "./model";
 
 export interface SeasonalityHistory {
   history: PricePoint[];
@@ -85,6 +85,16 @@ function seasonalitySeries(
   return { history: [...months.values()], ...note, lastClose: settledClose(adjusted.points, { symbol, exchange: instrument.exchange, fetchedAt }) };
 }
 
+/**
+ * Monthly bars fewer than the years of daily sessions served would make: the months before the first one may
+ * be missing from the source's monthly series though its daily bars hold them (withEarlierMonthsFromDaily).
+ */
+const MONTHS_DAILY_BARS_COVER = 61;
+
+function monthlyCutShort(instrument: InstrumentRef, cadence: SeasonalityCadence, bars: readonly PricePoint[]): boolean {
+  return cadence === "monthly" && !isContinuousFuture(instrument.symbol) && bars.length < MONTHS_DAILY_BARS_COVER;
+}
+
 /** The settled close in daily bars read beside the monthly ones; null when they could not be read. */
 function lastCloseOf(entry: { fetchedAt?: number | null } | null, bars: readonly PricePoint[] | null | undefined, instrument: InstrumentRef, now: number) {
   return entry && bars?.length ? settledClose(bars, { symbol: instrument.symbol, exchange: instrument.exchange, fetchedAt: entry.fetchedAt ?? now }) : null;
@@ -97,7 +107,11 @@ export function cachedSeasonalityHistory(
   if (!coordinator) return null;
   const cadence = request.cadence ?? "monthly";
   const entry = coordinator.getChartEntry(seasonalityRequest(request.instrument, cadence));
-  const served = resolveEntryValue(entry);
+  const bars = resolveEntryValue(entry);
+  // The daily bars Weekdays reads, which fill months a short monthly series leaves out.
+  const sessions = bars && monthlyCutShort(request.instrument, cadence, bars)
+    ? resolveEntryValue(coordinator.getChartEntry(seasonalityRequest(request.instrument, "daily"))) : null;
+  const served = bars && sessions?.length ? withEarlierMonthsFromDaily(bars, sessions, request.instrument) : bars;
   if (!served?.length) return null;
   const now = Date.now();
   const series = seasonalitySeries(served, request.instrument, cadence, entry.fetchedAt ?? now);
@@ -140,7 +154,16 @@ export async function loadSeasonalityHistory(
       dated ? abortable(coordinator.loadChart(lastCloseRequest(request.instrument), { forceRefresh: request.forceRefresh }), request.signal, CANCELLED)
         .catch(logFailure("seasonality.client", "Load the daily closes that date the running month failed", null)) : null,
     ]);
-    const series = seasonalitySeries(resolveEntryValue(entry) ?? [], request.instrument, cadence, entry.fetchedAt ?? now);
+    const bars = resolveEntryValue(entry) ?? [];
+    // A monthly series cut short is filled from the daily bars Weekdays reads (withEarlierMonthsFromDaily); without them it stays as served.
+    const sessions = monthlyCutShort(request.instrument, cadence, bars)
+      ? await abortable(coordinator.loadChart(seasonalityRequest(request.instrument, "daily"), { forceRefresh: request.forceRefresh }), request.signal, CANCELLED)
+        .then((daily) => resolveEntryValue(daily) ?? [])
+        .catch(logFailure("seasonality.client", "Load the daily closes that fill a short monthly series failed", null))
+      : null;
+    if (request.signal?.aborted) throw abortError(CANCELLED);
+    const months = sessions?.length ? withEarlierMonthsFromDaily(bars, sessions, request.instrument) : bars;
+    const series = seasonalitySeries(months, request.instrument, cadence, entry.fetchedAt ?? now);
     const history = series.history;
     const dailyBars = daily ? resolveEntryValue(daily) ?? [] : [];
     const data = { ...series,

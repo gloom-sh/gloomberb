@@ -142,7 +142,8 @@ function FunctionEntry({ fn, feed, width, onOpenTopic, onOpenLink }: {
       </Box>
       <MarkdownText text={fn.detail} lineWidth={width} onOpenLink={onOpenLink} />
       {(pages.length > 0 || lesson) && (
-        <Box flexDirection="column">
+        // Links to read on, part of the entry: a report of it lists them, though they are buttons.
+        <Box flexDirection="column" data-gloom-role="reader-links">
           {pages.map((page) => (
             <RelatedRow key={page.slug} label={page.title} topic={{ kind: "page", slug: page.slug }} onOpenTopic={onOpenTopic} width={width} />
           ))}
@@ -289,6 +290,13 @@ export function DocsPane({ focused, width, height }: PaneProps) {
     const code = topic.kind === "home" && topic.query ? findDocsFunction(feed, topic.query.trim()) ?? findDocsFunction(feed, topic.query.trim().split(/\s+/)[0] ?? "") : null;
     if (code) {
       openTopic({ kind: "function", code: code.code });
+      return;
+    }
+    // A lesson asked for by its title (`DOCS "Seasonality (SEAS)"`) opens, as a function's code does.
+    const title = topic.kind === "home" ? topic.query?.trim().toLowerCase() : undefined;
+    const lesson = title ? feed.lessons.find((entry) => entry.title.trim().toLowerCase() === title) : undefined;
+    if (lesson) {
+      openTopic({ kind: "lesson", url: lesson.url });
       return;
     }
     if (topic.kind === "home") setShow("all");

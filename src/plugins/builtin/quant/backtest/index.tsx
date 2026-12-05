@@ -16,7 +16,7 @@ export const backtestModule: PluginModule = {
         options: [...BACKTEST_PRESETS.map((preset) => ({ value: preset.id, label: preset.label })), { value: "custom", label: "Custom rules" }] },
       { key: "entry", label: "Custom entry rule", type: "text", placeholder: "close > sma(200)" },
       { key: "exit", label: "Custom exit rule", type: "text", placeholder: "close < sma(200)" },
-      { key: "lookback", label: "Lookback", type: "select", options: LOOKBACK_OPTIONS },
+      { key: "lookback", label: "Lookback", type: "select", options: LOOKBACK_OPTIONS, defaultValue: "10" },
       { key: "cost", label: "Cost per side (bp)", type: "text", placeholder: "5" },
     ] },
   }],

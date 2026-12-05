@@ -41,6 +41,8 @@ export interface SeasonalityModel {
   paths: { year: number; points: SeasonalityPathPoint[] }[];
   /** Mean of the completed years' paths at each month-end every one of them reached. */
   averagePath: SeasonalityPathPoint[];
+  /** The completed years `averagePath` is the mean of, newest first: the running year is left out. */
+  averageYears: number[];
   asOf: Date | null;
   /**
    * The session whose close the newest month runs to, "YYYY-MM-DD", when the model was given one
@@ -99,7 +101,8 @@ export function projectSeasonality(
   const points = lastClose ? [...served.filter((point) => monthKeyOf(point.date) < monthKeyOf(lastClose.date)), lastClose] : served;
   const last = points.at(-1);
   if (!last) {
-    return { symbol: options.symbol, years: [], months: [], paths: [], averagePath: [], asOf: null, closeDay: null, runningMonth: null, historyStart: null };
+    return { symbol: options.symbol, years: [], months: [], paths: [], averagePath: [], averageYears: [], asOf: null, closeDay: null,
+      runningMonth: null, historyStart: null };
   }
 
   const monthEnd = new Map<number, number>();
@@ -121,6 +124,7 @@ export function projectSeasonality(
   const paths: SeasonalityModel["paths"] = [];
   /** Per completed year, return since the prior year-end at each month-end. */
   const completedCumulative: (number | null)[][] = [];
+  const averageYears: number[] = [];
   for (let year = lastYear; year >= firstYear; year--) {
     const closes = MONTH_LABELS.map((_, month) => monthEnd.get(monthKey(year, month)) ?? null);
     const months = closes.map((close, month) => {
@@ -136,8 +140,14 @@ export function projectSeasonality(
       ...cumulative.flatMap((value, month) => value == null ? [] : [{ value, date: monthKey(year, month) === runningMonthKey
         ? new Date(Math.min(overlayMonthEnd(month).getTime(), Date.UTC(OVERLAY_YEAR, month, last.date.getUTCDate()))) : overlayMonthEnd(month) }])] });
     // The running year is drawn but left out of the average.
-    if (year !== lastYear || !yearRunning) completedCumulative.push(cumulative);
+    if (year !== lastYear || !yearRunning) {
+      completedCumulative.push(cumulative);
+      averageYears.push(year);
+    }
   }
+
+  // A first year with no month's return (history starting in its December) is a row of dashes: left out.
+  while (years.length > 1 && years.at(-1)!.months.every((value) => value == null)) years.pop();
 
   const months = MONTH_LABELS.map((_, month): SeasonalityMonthStat => {
     const values = years.flatMap((row) => monthKey(row.year, month) === runningMonthKey || row.months[month] == null ? [] : [row.months[month]!]);
@@ -151,11 +161,49 @@ export function projectSeasonality(
     return values.every((value) => value != null) ? [{ date: overlayMonthEnd(month), value: mean(values as number[])! }] : [];
   })] : [];
 
-  return { symbol: options.symbol, years, months, paths, averagePath, asOf: last.date, closeDay: lastClose?.day ?? null,
+  return { symbol: options.symbol, years, months, paths, averagePath, averageYears, asOf: last.date, closeDay: lastClose?.day ?? null,
     runningMonth: runningMonthKey == null ? null : last.date.getUTCMonth(), historyStart };
 }
 
 const monthKeyOf = (date: Date) => monthKey(date.getUTCFullYear(), date.getUTCMonth());
+
+/**
+ * What the overlay's average is the mean of, as its legend and the report name it: `Average 2017-2025` under
+ * a 10-year lookback in December 2026, whose running year is drawn but not averaged.
+ */
+export function averagePathLabel(model: Pick<SeasonalityModel, "averageYears">): string {
+  const newest = model.averageYears[0];
+  const oldest = model.averageYears.at(-1);
+  return newest == null || oldest == null ? "Average" : newest === oldest ? `Average ${newest}` : `Average ${oldest}-${newest}`;
+}
+
+/**
+ * Monthly bars with the months before the first one taken from daily bars, where those reach further back: a
+ * source can serve a listing's daily sessions for years and cut its monthly series to one bar (HSTECH's two
+ * years of sessions beside a single December 2026 bar). A month taken from daily bars is its last session's
+ * close, filed under the session's date at the venue and dated by the month's first day, as a monthly bar is.
+ * The monthly bars as they are when the daily ones start no earlier.
+ */
+export function withEarlierMonthsFromDaily(
+  monthly: readonly PricePoint[],
+  daily: readonly PricePoint[],
+  options: { symbol: string; exchange?: string },
+): PricePoint[] {
+  const venue = sessionVenue(options.symbol, options.exchange);
+  const served = monthly.map((point) => new Date(point.date)).filter((date) => Number.isFinite(date.getTime()));
+  const first = served.length ? Math.min(...served.map(monthKeyOf)) : Number.POSITIVE_INFINITY;
+  const months = new Map<number, PricePoint>();
+  for (const point of daily
+    .map((entry) => ({ time: new Date(entry.date).getTime(), close: entry.close }))
+    .filter((entry) => Number.isFinite(entry.time) && Number.isFinite(entry.close) && entry.close > 0)
+    .sort((left, right) => left.time - right.time)) {
+    const day = calendarBarStart(point.time, "1d", venue);
+    const date = new Date(`${day.slice(0, 7)}-01T00:00:00Z`);
+    const key = monthKeyOf(date);
+    if (key < first) months.set(key, { date, close: point.close });
+  }
+  return months.size ? [...months.values(), ...monthly] : [...monthly];
+}
 
 /** The settled close as a point of the series, when its month is the bars' newest or the one before it. */
 function usableLastClose(points: readonly { date: Date }[], lastClose: SettledClose | null | undefined) {

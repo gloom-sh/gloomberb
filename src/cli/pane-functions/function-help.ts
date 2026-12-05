@@ -69,6 +69,8 @@ const NEWS: FunctionFreshness = { free: "12 hours delayed", pro: REAL_TIME };
 const US_SCANNER: FunctionFreshness = { free: DELAYED, pro: REAL_TIME };
 const AS_FILED = same("As filed with the SEC");
 const DAILY_CLOSES = same("Daily closes");
+/** SEAS: month-end closes for Returns and Overlay, five years of sessions for Weekdays. */
+const SEASONALITY_CLOSES = same("Month-end closes; Weekdays five years of daily closes");
 const ON_RELEASE = same("On release");
 /** Report days: dates daily, implied moves from live option quotes. */
 const EARNINGS_DAYS: FunctionFreshness = { free: "Daily, implied moves 15 minutes delayed", pro: "Daily, implied moves real-time" };
@@ -342,9 +344,9 @@ export const FUNCTION_HELP: Readonly<Record<string, FunctionHelp>> = defineFunct
     docs: "HVT",
   },
   SEAS: {
-    summary: "Does this name have a calendar? Monthly returns for each year, every month's average, median and share of up years, each year's path laid over one January-to-December axis, and each weekday's and the turn of the month's average session over five years of daily closes.",
+    summary: "Does this name have a calendar? Monthly returns for each year, every month's average, median and share of up years, each year's path laid over one January-to-December axis, and each weekday's and the turn of the month's average session over five years of daily closes. Closes in the listing's currency: dividends are left out, and the running month is marked * and left out of the averages.",
     usage: ["SEAS AAPL"],
-    data: DAILY_CLOSES,
+    data: SEASONALITY_CLOSES,
     bloomberg: true,
   },
   RIPL: {
