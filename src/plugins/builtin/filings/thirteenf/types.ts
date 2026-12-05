@@ -21,6 +21,8 @@ export interface ThirteenFTopFund {
     filed: string;
     through: string;
     complete: boolean;
+    rank?: number | null;
+    sourceAsOf?: string;
   };
 }
 
@@ -82,6 +84,7 @@ export interface FundBrowserRow {
   tableEntryTotal?: number | null;
   estQuarterReturn?: number | null;
   rankedByReportedValue?: boolean;
+  reportedValueRank?: number | null;
   priorReturns?: Array<{ quarter: string; value: number | null }>;
   source: "funds" | "performance" | "ticker" | "latest";
 }
