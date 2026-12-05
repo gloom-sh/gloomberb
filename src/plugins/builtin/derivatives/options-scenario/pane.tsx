@@ -28,14 +28,15 @@ import { buildOptionQuoteKey, freshOptionQuote, OPTIONS_QUOTE_EXCHANGE } from ".
 import { liveScenarioPosition, scenarioLegContractSymbol } from "./live";
 import { ScenarioPayoffChart } from "./charts";
 import { ScenarioLegEditor, ScenarioSaveForm, ScenarioInputsForm } from "./editor";
-import { loadScenarioMarket, optionQuoteTime, scenarioControlsFromSettings, scenarioPositionFromSettings, scenarioSpotBasis, scenarioSpotStamp, scenarioSpotStampVariants, suppliedScenarioInputs,
+import { alignedOptionQuoteTime, loadScenarioMarket, scenarioControlsFromSettings, scenarioPositionFromSettings, scenarioSpotBasis, scenarioSpotStamp, scenarioSpotStampVariants, suppliedScenarioInputs,
   type ScenarioMarketSnapshot } from "./client";
 import { earlierOptionSession, scenarioFreshness, scenarioQuoteTime } from "./freshness";
 import { loadScenarioFx, scenarioMoneyTotals, scenarioNeedsFx } from "./base-totals";
 import { baseConversionLabel } from "../../../../cli/base-conversion-label";
 import { cashSecuredPut, cspStatItems, loadNextEarningsDate } from "./csp";
 import { collarStatItems, scenarioCollar } from "./collar";
-import { extendedSession, formatSpotTime, latestOptionSpot, optionModelSpot } from "../options/model-spot";
+import { isUsOptionsClosed } from "../../shared/volatility/live-session";
+import { extendedSession, formatSpotTime, latestOptionSpot } from "../options/model-spot";
 import { useRemoteUiNode } from "../../../../remote/semantic-tree";
 import { buildScenario, currencyLabel, EMPTY_POSITION_TITLE, scenarioCurrency, scenarioDateLabels, scenarioDayText, scenarioValueUnit, UNKNOWN_CURRENCY, type ScenarioLeg, type ScenarioPosition,
   type ScenarioControls, validatePosition } from "./model";
@@ -141,8 +142,7 @@ export function OptionsScenarioPane({ width, height, focused }: PaneProps) {
       quotes.set(id, { bid: quote!.bid!, ask: quote!.ask! });
       delayed ||= quote!.dataSource !== "live";
     }
-    const closedModel = market?.chain ? optionModelSpot(spotQuote, market.chain, freshness.now, exchange) : null;
-    if (closedModel?.basis === "close") return null;
+    if (isUsOptionsClosed(freshness.now, exchange, market?.chain?.venue)) return null;
     const spot = latestOptionSpot(spotQuote);
     return { position: liveScenarioPosition(storedPosition, spot.price, Date.now(), mids), quotes,
       observedAt: spotQuote.lastUpdated, basis: delayed ? "delayed" : "real-time", session: spot.session };
@@ -493,7 +493,7 @@ export function OptionsScenarioPane({ width, height, focused }: PaneProps) {
         onActivate={(row) => edit({ id: crypto.randomUUID(), side: row.side, quantity: 1, strike: row.strike,
           expiration: row.expiration, price: optionMid(row) ?? (row.lastPrice > 0 ? row.lastPrice : 0),
           volatility: Number.isFinite(row.impliedVolatility) && row.impliedVolatility >= 0 ? row.impliedVolatility : 0, multiplier: 100 },
-          optionQuoteTime(market?.chain))}
+          alignedOptionQuoteTime(market?.chain, market?.modelSpot))}
         renderCell={(row, column) => ({ text: column.id === "side" ? row.side : column.id === "iv" ? (row.impliedVolatility > 0 ? (row.impliedVolatility * 100).toFixed(2) : MISSING_VALUE)
           : column.id === "oi" ? String(row.openInterest ?? MISSING_VALUE) : money(row[column.id as "strike" | "bid" | "ask"]) })} />
     </PaneStatusBody>

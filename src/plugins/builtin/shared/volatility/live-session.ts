@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { venueMarketLine } from "../../../../cli/pane-functions/freshness";
+import { isAlwaysOpenExchange } from "../../../../market-data/market/freshness";
 import { getPublishedUsEquitySession } from "../../../../market-data/published-us-sessions";
 import { usePaneVisible } from "../../../../state/app/activity";
 import { zonedWallClockToUtcMs } from "../../../../utils/zoned-date-time";
@@ -50,6 +51,33 @@ function usOptionsSession(now: number): OptionsSessionState {
     if (next && next.open > now) return { open: false, nextChangeAt: next.open };
   }
   return { open: false, nextChangeAt: null };
+}
+
+/** Whether the US listed options regular session (09:30 to 16:00 ET, or published early close) is currently open. */
+export function isUsOptionsSessionOpen(now: number): boolean {
+  return usOptionsSession(now).open;
+}
+
+/** Most recent completed US regular options session whose close is at or before `now`. */
+export function latestClosedUsOptionsSession(now: number): { date: string; open: number; close: number } | null {
+  if (!Number.isFinite(now)) return null;
+  const date = newYorkDate(now);
+  const midnight = Date.parse(`${date}T00:00:00Z`);
+  for (let offset = 0; offset <= 10; offset += 1) {
+    const candidate = new Date(midnight - offset * DAY_MS).toISOString().slice(0, 10);
+    const session = regularSession(candidate);
+    if (session && session.close <= now) return { date: candidate, ...session };
+  }
+  return null;
+}
+
+/**
+ * Whether US listed options are currently closed at `now` for the given exchange/venue.
+ * Always-open 24/7 venues (such as crypto option exchanges) return false.
+ */
+export function isUsOptionsClosed(now: number, exchange?: string, venue?: string): boolean {
+  if (venue || (exchange && isAlwaysOpenExchange(exchange))) return false;
+  return !isUsOptionsSessionOpen(now);
 }
 
 /**

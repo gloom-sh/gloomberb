@@ -1,11 +1,12 @@
 import type { FuturesCurvePayload } from "../../../../api-client/futures-curve";
 import { getExtendedSessionDisplay, type ExtendedSession } from "../../../../market-data/market/status";
-import { activeUsMarketSession } from "../../../../market-data/market/freshness";
+import { activeUsMarketSession, isAlwaysOpenExchange } from "../../../../market-data/market/freshness";
 import { getPublishedUsEquitySession } from "../../../../market-data/published-us-sessions";
 import type { OptionsChain, Quote } from "../../../../types/financials";
 import { expiryIsoDate } from "../../../../utils/option-expiry";
 import { zonedWallClockToUtcMs } from "../../../../utils/zoned-date-time";
 import { localTimeSuffix } from "../../../../utils/utc-time";
+import { isUsOptionsSessionOpen, latestClosedUsOptionsSession } from "../../shared/volatility/live-session";
 import { optionQuoteValuationTime } from "../vol-surface/model";
 
 /** The underlying price and instant a chain's IV and Greeks are valued at (docs/research-data.md#greeks-spot-and-time). */
@@ -109,19 +110,39 @@ export function latestOptionSpot(quote: Quote) {
     : { price: quote.price, session: null };
 }
 
+const INDEX_OPTIONS_CLOSE_GRACE_MS = 15 * 60_000;
+
 /** The spot the chain is valued at; null without a current underlying price. */
 export function optionModelSpot(
   quote: Quote | null | undefined,
-  chain: Pick<OptionsChain, "asOf"> | null | undefined,
+  chain: Pick<OptionsChain, "asOf" | "venue"> | null | undefined,
   now: number,
   exchange?: string,
 ): OptionModelSpot | null {
   if (!quote || quote.stale === true || !positive(quote.price)) return null;
+  const alwaysOpen = Boolean(chain?.venue) || (Boolean(exchange) && isAlwaysOpenExchange(exchange!));
   const chainTime = chain?.asOf ? Date.parse(chain.asOf) : Number.NaN;
   const chainDate = Number.isFinite(chainTime) ? newYorkDate.format(chainTime) : null;
-  if (chainDate && positive(quote.regularClose) && quote.regularCloseSessionDate === chainDate && chainTime <= now) {
-    return { price: quote.regularClose, observedAt: regularCloseTime(exchange, chainDate), valuationTime: chainTime,
-      basis: "close", session: null };
+  if (!alwaysOpen && !isUsOptionsSessionOpen(now)) {
+    const closedSession = latestClosedUsOptionsSession(now);
+    const closeDate = quote.regularCloseSessionDate;
+    const matchesClosingSession = Boolean(
+      closeDate && positive(quote.regularClose) && (
+        (chainDate === closeDate && chainTime <= now)
+        || (closedSession != null && closeDate === closedSession.date
+          && (!Number.isFinite(chainTime) || (chainTime >= closedSession.open && chainTime <= now)))
+      ),
+    );
+    if (matchesClosingSession && closeDate && positive(quote.regularClose)) {
+      const observedAt = regularCloseTime(exchange, closeDate);
+      // A snapshot stamped during or within the 15m ETF/index options closing window keeps its exact
+      // timestamp; a weekend or later re-stamp aligns back to the closing session's close.
+      const valuationTime = Number.isFinite(chainTime) && chainDate === closeDate
+        && chainTime <= observedAt + INDEX_OPTIONS_CLOSE_GRACE_MS
+        ? chainTime
+        : observedAt;
+      return { price: quote.regularClose, observedAt, valuationTime, basis: "close", session: null };
+    }
   }
   return { ...latestOptionSpot(quote), observedAt: positive(quote.lastUpdated) ? quote.lastUpdated : now,
     valuationTime: optionQuoteValuationTime(chain ?? {}, now), basis: "last" };

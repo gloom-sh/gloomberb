@@ -208,7 +208,10 @@ function requireScreenInputs(market: ScenarioMarketSnapshot): ScenarioMarketSnap
   if (!market.chain || market.warnings.includes("Options chain is stale")) {
     throw unreadChainError(market) ?? new ScreenNameError(market.missingExpiry ?? market.chainUnavailable ?? "No current options chain", "no chain");
   }
-  if (market.spot == null) throw new ScreenNameError("No current price for the underlying", "no price");
+  if (market.spot == null) {
+    const closedWarning = market.warnings.find((warning) => warning.includes("extended-hours print not substituted"));
+    throw new ScreenNameError(closedWarning ?? "No current price for the underlying", "no price");
+  }
   if (market.rate == null) throw new ScreenNameError("No Treasury rate to value its options at", "no rate");
   if (market.dividendYield == null) throw new ScreenNameError("No dividend yield to value its options at", "no yield");
   return market;

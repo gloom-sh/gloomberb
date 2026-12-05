@@ -1,6 +1,6 @@
 import type { HeadlessPaneFreshness } from "../../../../types/plugin";
 import { quoteObservation } from "../../shared/report-freshness";
-import { optionQuoteTime, type ScenarioMarketSnapshot } from "./client";
+import { alignedOptionQuoteTime, type ScenarioMarketSnapshot } from "./client";
 import { extendedSession, formatSpotTime } from "../options/model-spot";
 
 /**
@@ -8,14 +8,14 @@ import { extendedSession, formatSpotTime } from "../options/model-spot";
  * (`report-freshness`), so `fn OSA` and a capture of it date the position alike.
  */
 export function scenarioFreshness(
-  market: Pick<ScenarioMarketSnapshot, "asOf" | "chain" | "underlyingQuote" | "modelSpot"> | null,
+  market: Pick<ScenarioMarketSnapshot, "asOf" | "chain" | "underlyingQuote" | "modelSpot" | "optionsClosed"> | null,
   inputsOnly: boolean,
   now = Date.now(),
 ): HeadlessPaneFreshness {
   if (inputsOnly) return { source: "Your inputs", status: "not-a-feed", basis: "scenario" };
   if (!market) return {};
   const { chain, underlyingQuote, modelSpot } = market;
-  const chainTime = optionQuoteTime(chain);
+  const chainTime = alignedOptionQuoteTime(chain, modelSpot);
   const closedBasis = modelSpot?.basis === "close";
   const observations = [
     ...(underlyingQuote ? [{
@@ -58,7 +58,7 @@ export interface ScenarioQuoteTimes {
 }
 
 export function scenarioQuoteTimes(market: ScenarioMarketSnapshot): ScenarioQuoteTimes {
-  const options = optionQuoteTime(market.chain);
+  const options = alignedOptionQuoteTime(market.chain, market.modelSpot);
   const closedBasis = market.modelSpot?.basis === "close";
   const underlying = closedBasis ? market.modelSpot!.observedAt : (market.underlyingQuote?.lastUpdated ?? null);
   return { options, underlying, earlierSession: earlierOptionSession(options, market.underlyingQuote, market.modelSpot) };
