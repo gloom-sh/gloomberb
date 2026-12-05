@@ -31,7 +31,7 @@ import { paneHeaderRows } from "../pane/sizing";
 import type { PaneHeaderQuickSetting } from "../pane/header";
 import { getPaneFooter } from "../pane/footer";
 import { getShortcutDisplayMode } from "../../../utils/shortcut-labels";
-import { formatAdvertisedChord, matchesNavigationKey, useKeybindings } from "../../../app/keybindings";
+import { formatAdvertisedChord, matchesNavigationKey, useKeybindings, useTerminalReportsControlKeys } from "../../../app/keybindings";
 import { modalSurfaceOwnsKey, paneManagementAccelerators } from "./shortcuts";
 import {
   actionMenuWidth,
@@ -144,9 +144,10 @@ export function Shell({
   const openCommandBar = useCallback(() => {
     dispatch({ type: "SET_COMMAND_BAR", open: true, query: "" });
   }, [dispatch]);
+  const legacyTerminal = useTerminalReportsControlKeys() === false;
   const paneAccelerators = useMemo(
-    () => paneManagementAccelerators(keybindings, shortcutDisplayMode),
-    [keybindings, shortcutDisplayMode],
+    () => paneManagementAccelerators(keybindings, shortcutDisplayMode, { legacyTerminal }),
+    [keybindings, legacyTerminal, shortcutDisplayMode],
   );
   const { nativePaneChrome = false, nativeContextMenu, precisePointer, titleBarOverlay, cellWidthPx, cellHeightPx } = useUiCapabilities();
   const { showContextMenu } = useContextMenu();

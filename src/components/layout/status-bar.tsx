@@ -140,12 +140,13 @@ export function StatusBar() {
   const [hoveredControl, setHoveredControl] = useState<string | null>(null);
   const keybindings = useKeybindings();
   const shortcutMode = getShortcutDisplayMode(useUiHost().kind);
+  // Keys as this terminal can send them: Alt+G for Tidy Windows where Ctrl+Shift+G arrives as Ctrl+G (tmux).
+  const legacyTerminal = useTerminalReportsControlKeys() === false;
   const actionKey = (actionId: string): string => {
-    const chord = advertisedChord(keybindings, actionId, shortcutMode);
+    const chord = advertisedChord(keybindings, actionId, shortcutMode, { legacyTerminal });
     return chord ? compactChordLabel(chord, shortcutMode) : "";
   };
   // Tabs name the digit that switches to them, as bound on this host.
-  const legacyTerminal = useTerminalReportsControlKeys() === false;
   const switchChord = advertisedChord(keybindings, "switch-layout", shortcutMode, { legacyTerminal });
   const tabKey = (index: number): string => {
     if (index >= 9) return "";
