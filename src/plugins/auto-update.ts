@@ -3,13 +3,12 @@ import { requiredGloomberb } from "../utils/semver";
 import { VERSION } from "../version";
 import { findAbsorbedPlugin } from "./absorbed";
 import { applicationPluginMeta } from "./builtin/builtin-plugin-meta";
-import { hasUpdate, type RegistryPlugin } from "./marketplace/model";
+import type { RegistryPlugin } from "./marketplace/model";
 import type { PluginOperationResult, PluginPin } from "./marketplace/store";
 import { errorMessage } from "../utils/errors";
+import { officialRegistryRows, reviewedPluginPin } from "./reviewed-pins";
 
 /** Keeps official plugins current without their users having to. */
-
-const OFFICIAL_PLUGIN_OWNER = "gloom-sh";
 
 /** The Plugins pane setting, kept in the config of the built-in plugin that owns the pane. */
 export const PLUGIN_AUTO_UPDATE_SETTING = { pluginId: applicationPluginMeta.id, key: "autoUpdateOfficialPlugins" } as const;
@@ -17,10 +16,6 @@ export const PLUGIN_AUTO_UPDATE_SETTING = { pluginId: applicationPluginMeta.id, 
 export function pluginAutoUpdateEnabled(config: Pick<AppConfig, "pluginConfig"> | null | undefined): boolean {
   const { pluginId, key } = PLUGIN_AUTO_UPDATE_SETTING;
   return config?.pluginConfig?.[pluginId]?.[key] !== false;
-}
-
-export function isOfficialPluginRepo(repo: string | null | undefined): boolean {
-  return repo?.split("/")[0]?.toLowerCase() === OFFICIAL_PLUGIN_OWNER;
 }
 
 /** An installed plugin folder, as it is on disk. */
@@ -31,8 +26,6 @@ export interface PluginCheckout {
   /** `owner/repo` of its origin remote; null for anything that is not a GitHub clone. */
   repo: string | null;
   commit: string | null;
-  /** package.json `version`. */
-  version: string | null;
   linked: boolean;
   /** The Gloomberb the checkout declares it needs, when this one is older. */
   needsGloomberb: string | null;
@@ -46,12 +39,10 @@ export interface PluginAutoUpdateDeps {
   checkouts(): Promise<PluginCheckout[]>;
   /** The registry's plugins, or null when it could not be read. */
   registry(): Promise<readonly RegistryPlugin[] | null>;
-  /** Where the checkout's remote default branch is, for a plugin the registry does not pin. */
-  remoteHead(directory: string): Promise<string | null>;
   hasLocalChanges(directory: string): Promise<boolean>;
   /** Whether `bun` is there to install a plugin's dependencies. */
   hasBun(): boolean;
-  update(directory: string, pin: PluginPin | undefined): Promise<PluginOperationResult>;
+  update(directory: string, pin: PluginPin): Promise<PluginOperationResult>;
   log(message: string): void;
   hostVersion?: string;
 }
@@ -59,13 +50,13 @@ export interface PluginAutoUpdateDeps {
 export interface PluginAutoUpdateResult {
   /** False when the registry could not be read, so nothing was decided. */
   checked: boolean;
-  /** Folders whose checkout moved to a newer commit. */
+  /** Folders whose checkout moved to the reviewed commit. */
   updated: string[];
 }
 
 interface Candidate {
   checkout: PluginCheckout;
-  pin: PluginPin | undefined;
+  pin: PluginPin;
 }
 
 /** Peers before the plugins that declare them, so a dependent never lands ahead of the peer version it needs. */
@@ -86,7 +77,7 @@ function peersFirst(candidates: readonly Candidate[]): Candidate[] {
   return ordered;
 }
 
-/** Updates every official plugin that has a newer compatible version, or only the folders in `only`. */
+/** Updates official checkouts to their reviewed commits, or only the folders in `only`. */
 export async function runPluginAutoUpdate(
   deps: PluginAutoUpdateDeps,
   only?: readonly string[],
@@ -96,9 +87,7 @@ export async function runPluginAutoUpdate(
     deps.log("Skipped the plugin update check: the plugin registry is unreachable.");
     return { checked: false, updated: [] };
   }
-  const listings = new Map(
-    registry.filter((plugin) => plugin.repo).map((plugin) => [plugin.repo!.toLowerCase(), plugin]),
-  );
+  const listings = officialRegistryRows(registry);
   const hostVersion = deps.hostVersion ?? VERSION;
   const candidates: Candidate[] = [];
   // Had a newer version and did not get it, so a plugin built on it waits too.
@@ -118,7 +107,7 @@ export async function runPluginAutoUpdate(
     }
     const listing = checkout.repo ? listings.get(checkout.repo.toLowerCase()) : undefined;
     // Third-party and unlisted plugins are their users' to update.
-    if (!listing || !isOfficialPluginRepo(listing.repo)) continue;
+    if (!listing) continue;
     if (checkout.linked) {
       deps.log(`Not updating ${directory}: it is linked to a local checkout.`);
       continue;
@@ -128,21 +117,12 @@ export async function runPluginAutoUpdate(
       deps.log(`Not updating ${directory}: it needs Gloom ${required}, this is ${hostVersion}.`);
       continue;
     }
-    const pin: PluginPin | undefined = listing.ref || listing.commit
-      ? { ...(listing.ref ? { ref: listing.ref } : {}), ...(listing.commit ? { commit: listing.commit } : {}) }
-      : undefined;
-    // The same test the Plugins pane uses for its `update` status.
-    const newer = hasUpdate({
-      installed: true,
-      bundled: false,
-      linked: false,
-      installedVersion: checkout.version ?? undefined,
-      installedCommit: checkout.commit ?? undefined,
-      availableVersion: listing.ref,
-      availableCommit: listing.commit,
-      remoteCommit: pin ? undefined : (await deps.remoteHead(directory)) ?? undefined,
-    });
-    if (!newer) continue;
+    const pin = reviewedPluginPin(listing);
+    if (!pin) {
+      skip(directory, "no reviewed commit is available");
+      continue;
+    }
+    if (pin.commit.toLowerCase() === checkout.commit?.toLowerCase()) continue;
     if (await deps.hasLocalChanges(directory)) {
       skip(directory, "it has local changes");
       continue;

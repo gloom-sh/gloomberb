@@ -1,11 +1,11 @@
 import { logFailure } from "../utils/log-failure";
 import {
   publishableMarketplacePane,
+  type PublishableLayoutContext,
 } from "./portable-layout";
 import type { PluginRegistry } from "../plugins/registry";
 import type { PaneInstanceConfig } from "../types/config";
 import type { PaneDef, PaneTemplateDef } from "../types/plugin";
-import type { TickerRecord } from "../types/ticker";
 import type { ShareItem } from "./item";
 import { parseSharePayload, type PaneShareData, type SharePayload } from "./payload";
 
@@ -14,8 +14,7 @@ export function buildPaneSharePayload(
   pane: PaneInstanceConfig,
   paneState: Record<string, unknown> = {},
   resolvedTicker?: string | null,
-  tickers?: ReadonlyMap<string, TickerRecord>,
-  pinnedTime?: number | null,
+  context?: PublishableLayoutContext,
   /** What the pane is on (pane-item.ts), kept beside its settings. */
   item?: ShareItem | null,
 ): Extract<SharePayload, { kind: "pane" }> | null {
@@ -27,7 +26,7 @@ export function buildPaneSharePayload(
       paneState,
       pluginRegistry.panes,
       resolvedTicker,
-      { tickers, pinnedTime },
+      context,
     );
     const instance = layout.layout.instances[0]!;
     const description = [...pluginRegistry.paneTemplates.values()]

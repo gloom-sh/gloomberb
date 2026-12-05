@@ -23,3 +23,21 @@ export const EXTRACTED_PLUGINS = [
 ] as const;
 
 export type ExtractedPlugin = (typeof EXTRACTED_PLUGINS)[number];
+
+/** Reviewed defaults for official repositories that do not publish version tags yet. */
+export const EXTRACTED_PLUGIN_COMMITS: Readonly<Record<string, string>> = {
+  "gloom-sh/gloom-tv": "edfb4cdd2c4ca116c76a10718581cc63b013d755",
+  "gloom-sh/gloom-public": "55742681dc429a9edba2c533af840c2f1d0fe768",
+  "gloom-sh/gloom-robinhood": "7530862b1281dd5fed45d871a57b06c7964eb058",
+  "gloom-sh/gloom-simplefin": "18e46d82d7ca444345b533ee3e05c55bc66caba8",
+  "gloom-sh/gloom-polls": "90a780e7576e9794227bfc2322c9299c0aa5ec60",
+  "gloom-sh/gloom-prediction-markets": "ec548ee9498303a3fa4ba4fba07dc6be118bf978",
+  "gloom-sh/gloom-byok-ai": "cf5882442901ae445b3a2789242532f075fb06dd",
+  "gloom-sh/gloom-buildout": "dee7f3062769ca7f1fa2c210313c7b4f890597d6",
+  "gloom-sh/gloom-twitter": "ae1d251b404c1eca9ed989d0c24577690cb7866c",
+  "gloom-sh/gloom-map": "20fbfda6b01f8286fe01f39daa04ef7ea3dfcb68",
+  "gloom-sh/gloom-bio": "b70db4ee6aafecba93167401add3a78459c9502c",
+  "gloom-sh/gloom-gov": "0de012d670489e28dbc1145d3fafe5ff12372a77",
+  "gloom-sh/gloom-alt-data": "c7e8a012574723e51884c2483971d53e5f3c6bcf",
+  "gloom-sh/gloom-power": "8eccd37a53e1e3b25e5cf462f91ef354d79c093e",
+};

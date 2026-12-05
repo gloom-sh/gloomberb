@@ -13,6 +13,11 @@ export interface PluginSeedNotice {
 
 export type PluginSeedRecord = Pick<AppConfig, "seededPlugins" | "pluginSeedFailure">;
 
+/** What a seed's result leaves to record: the plugins it could not install, sorted, or nothing. */
+export function pluginSeedFailure(failedIds: readonly string[], gitMissing: boolean): PluginSeedFailure | undefined {
+  return failedIds.length > 0 ? { plugins: [...new Set(failedIds)].sort(), gitMissing } : undefined;
+}
+
 export interface PluginSeedEntry {
   id: string;
   name: string;

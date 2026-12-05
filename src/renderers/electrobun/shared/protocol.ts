@@ -204,7 +204,7 @@ interface DesktopBackendRequestMap {
   "pluginState.setMany": { request: { entries: DesktopPluginStateSetEntry[] }; response: null };
   "pluginState.delete": { request: { pluginId: string; key: string }; response: null };
   "plugins.listExternal": { request: null; response: DesktopExternalPluginBundle[] };
-  "plugins.install": { request: { ref: string; pin?: PluginPin }; response: PluginOperationResult };
+  "plugins.install": { request: { ref: string; pin?: PluginPin; reviewed?: boolean }; response: PluginOperationResult };
   "plugins.update": { request: { directory: string; pin?: PluginPin }; response: PluginOperationResult };
   "plugins.remove": { request: { directory: string }; response: PluginOperationResult };
   /** Remote default-branch heads by folder, for plugins the registry does not pin. */

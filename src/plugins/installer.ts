@@ -20,6 +20,7 @@ import {
 import { pluginDirectoryNames } from "./plugin-names";
 import { gitInstallAdvice } from "./extracted-plugins";
 import { pluginFromModule } from "./plugin-export";
+import { isFullPluginCommit, isOfficialPluginRepo, officialRegistryRows, reviewedPluginPin } from "./reviewed-pins";
 import { INSTALL_TIMED_OUT, trackInstallCommand } from "./running-installs";
 import type { GloomPlugin } from "../types/plugin";
 import { cliStyles } from "../utils/cli-output";
@@ -42,11 +43,6 @@ function ensurePluginsDir() {
 
 const GITHUB_SEGMENT_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._-]*(?![\s\S])/;
 /**
- * A whole commit id. A registry pin names its commit in full: a prefix would
- * let a different commit made to share it pass for the one reviewed.
- */
-const COMMIT_PATTERN = /^[0-9a-f]{40}$/i;
-/**
  * A tag or branch name as git spells one: never starting with a dash, which git would read as an
  * option, and without `..`, `//`, `@{`, a trailing slash or dot, or `.lock` at the end.
  */
@@ -60,7 +56,7 @@ export function validatePinRef(ref: string): string {
 
 /** The registry pin's commit, refused unless it is a whole one. */
 export function validatePinCommit(commit: string): string {
-  if (!COMMIT_PATTERN.test(commit)) throw new Error(`Invalid commit in registry pin: ${JSON.stringify(commit)}.`);
+  if (!isFullPluginCommit(commit)) throw new Error(`Invalid commit in registry pin: ${JSON.stringify(commit)}.`);
   return commit;
 }
 
@@ -109,6 +105,8 @@ export interface PluginInstallOptions {
    */
   quiet?: boolean;
   pin?: PluginPin;
+  /** Resolve a full official pin from the registry; never follow the remote's default branch. */
+  reviewed?: boolean;
   /**
    * How long each git command, and the dependency install, may run before it
    * is stopped and the install fails with the code `INSTALL_TIMED_OUT`. No
@@ -461,17 +459,21 @@ export async function installPlugin(ref: string, options: PluginInstallOptions =
   const pin = options.pin ?? {};
   try {
     if (pin.commit) validatePinCommit(pin.commit);
-    const cloneArgs = ["clone", "--depth", "1"];
-    if (pin.ref) cloneArgs.push(`--branch=${validatePinRef(pin.ref)}`);
-    cloneArgs.push("--", url, stagingDir);
-    await git(cloneArgs, PLUGINS_DIR, quiet, `Failed to clone ${url}`, timeoutMs);
-    if (pin.ref) {
-      const commit = readPluginCommit(stagingDir);
-      if (!pinMatches(commit, pin.commit)) {
-        throw new Error(`${pin.ref} now points at ${commit?.slice(0, 7) ?? "?"}, the registry reviewed ${pin.commit!.slice(0, 7)}.`);
-      }
-    } else if (pin.commit) {
+    if (pin.commit && !pin.ref) {
+      await git(["init", "--", stagingDir], PLUGINS_DIR, quiet, `Failed to initialize ${name}`, timeoutMs);
+      await git(["remote", "add", "origin", url], stagingDir, quiet, `Failed to set the remote for ${name}`, timeoutMs);
       await checkoutPin(stagingDir, pin, quiet, timeoutMs);
+    } else {
+      const cloneArgs = ["clone", "--depth", "1"];
+      if (pin.ref) cloneArgs.push(`--branch=${validatePinRef(pin.ref)}`);
+      cloneArgs.push("--", url, stagingDir);
+      await git(cloneArgs, PLUGINS_DIR, quiet, `Failed to clone ${url}`, timeoutMs);
+      if (pin.commit) {
+        const commit = readPluginCommit(stagingDir);
+        if (!pinMatches(commit, pin.commit)) {
+          throw new Error(`${pin.ref} now points at ${commit?.slice(0, 7) ?? "?"}, the registry reviewed ${pin.commit.slice(0, 7)}.`);
+        }
+      }
     }
     // A fork under another name says what it is in its gloom.json.
     refuseAbsorbed(findAbsorbedCheckout(stagingDir));
@@ -647,7 +649,7 @@ export async function readPluginRemoteAsync(pluginDir: string): Promise<string |
 /** The sha from `git ls-remote origin HEAD`; null when the answer is not one. */
 export function parseRemoteHead(output: string): string | null {
   const sha = output.trim().split(/\s+/)[0] ?? "";
-  return COMMIT_PATTERN.test(sha) ? sha : null;
+  return isFullPluginCommit(sha) ? sha : null;
 }
 
 /** A slow remote is a missing answer, not a hung pane. */
@@ -723,12 +725,22 @@ export async function updatePlugin(name: string, options: PluginInstallOptions =
   const before = readPluginCommit(targetDir);
   if (!quiet) console.log(cliStyles.accent(`Updating ${name}...`));
 
-  const pin = options.pin;
+  const remote = (await readPluginRemoteAsync(targetDir))?.toLowerCase();
+  const official = isOfficialPluginRepo(remote);
+  let pin = options.pin;
+  if (official && remote) {
+    const listing = (await loadRegistryListings({ reviewed: true })).get(remote);
+    pin = listing?.pin ?? undefined;
+    if (!pin) fail(`No reviewed commit available for ${remote}.`);
+    const required = requiredGloomberb(listing?.minGloomberb);
+    if (required) fail(`${remote} needs Gloom ${required}, this is ${VERSION}.`, "Update Gloom first.");
+    if (!pinMatches(before, pin.commit) && await hasLocalChanges(targetDir)) {
+      fail(`"${name}" has local changes. Commit or stash them before updating.`);
+    }
+  }
   if (pin?.ref || pin?.commit) {
     const commit = await fetchPin(targetDir, pin, quiet);
-    // Updates only move forward: a checkout installed from the default
-    // branch can be ahead of the tag the registry reviewed.
-    const kept = before ? await describeOlderCommit(targetDir, before, commit, pin.ref ?? commit.slice(0, 7)) : null;
+    const kept = !official && before ? await describeOlderCommit(targetDir, before, commit, pin.ref ?? commit.slice(0, 7)) : null;
     if (kept) {
       if (!quiet) console.log(cliStyles.muted(`Kept ${name}: ${kept}.`));
       return { ...describe(targetDir, name, null), before, changed: false, kept };
@@ -773,16 +785,24 @@ export interface RegistryListing {
 /**
  * Looks each installed plugin up in the registry so an update lands on the
  * reviewed commit, and is not taken at all on a Gloomberb too old to run it.
- * The registry is best effort: offline, everything falls back to following
- * the remote.
+ * Manual installs can use a cached listing or follow an unlisted remote. Default
+ * installs and official updates ask only for reviewed listings from a healthy feed.
  */
-export async function loadRegistryListings(): Promise<Map<string, RegistryListing>> {
+export async function loadRegistryListings(options: { reviewed?: boolean } = {}): Promise<Map<string, RegistryListing>> {
   const listings = new Map<string, RegistryListing>();
   try {
     const { loadRegistry } = await import("./marketplace/feed");
     const feed = await loadRegistry();
+    if (options.reviewed) {
+      if (feed.error) throw new Error(feed.error);
+      for (const [repo, row] of officialRegistryRows(feed.plugins)) {
+        const pin = reviewedPluginPin(row);
+        if (pin) listings.set(repo, { pin, minGloomberb: row.minGloomberb });
+      }
+      return listings;
+    }
     for (const plugin of feed.plugins) {
-      if (!plugin.repo) continue;
+      if (typeof plugin.repo !== "string") continue;
       listings.set(plugin.repo.toLowerCase(), {
         pin: plugin.ref || plugin.commit
           ? { ...(plugin.ref ? { ref: plugin.ref } : {}), ...(plugin.commit ? { commit: plugin.commit } : {}) }
@@ -792,7 +812,6 @@ export async function loadRegistryListings(): Promise<Map<string, RegistryListin
     }
   } catch (error) {
     logFailure("plugin-installer", "Plugin registry listing load failed")(error);
-    // Offline or the feed is down: update from the remote instead.
   }
   return listings;
 }
@@ -811,11 +830,14 @@ export async function installListedPlugin(
 ): Promise<PluginDirectoryInfo> {
   const { pin, ...shared } = options;
   const repo = parseGitHubRef(ref).repo.toLowerCase();
-  const known = listings ?? await loadRegistryListings();
+  const known = listings ?? await loadRegistryListings({ reviewed: shared.reviewed });
   const listing = known.get(repo);
   const required = requiredGloomberb(listing?.minGloomberb);
   if (required) fail(`${ref} needs Gloom ${required}, this is ${VERSION}.`, "Update Gloom first.");
-  const reviewed = pin ?? listing?.pin;
+  const reviewed = shared.reviewed ? listing?.pin : pin ?? listing?.pin;
+  if (shared.reviewed && (!isOfficialPluginRepo(repo) || !isFullPluginCommit(reviewed?.commit))) {
+    fail(`No reviewed commit available for ${repo}.`);
+  }
   const installed = await installPlugin(ref, { ...shared, ...(reviewed ? { pin: reviewed } : {}) });
   const missing = missingPeerPlugins(installed.path);
   if (missing.length === 0) return installed;
@@ -824,8 +846,9 @@ export async function installListedPlugin(
   // Brokers) brings it along, from the same registry. One that cannot be
   // installed leaves the plugin waiting for it, never imported.
   const peers: string[] = [];
+  const owner = repo.split("/")[0];
   for (const peer of missing) {
-    const peerRepo = [...known.keys()].find((candidate) => pluginDirectoryNames(peer).includes(candidate.split("/")[1] ?? ""));
+    const peerRepo = pluginDirectoryNames(peer.toLowerCase()).map((name) => `${owner}/${name}`).find((candidate) => known.has(candidate));
     if (!peerRepo) continue;
     try {
       const added = await installListedPlugin(peerRepo, shared, known);

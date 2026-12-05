@@ -5,6 +5,7 @@ import { publicTickerBindingSymbol } from "../tickers/selection";
 import { pinFollowingPane } from "../layout/pane-follow";
 import {
   CURRENT_CONFIG_VERSION,
+  type AppConfig,
   type DockLayoutNode,
   type LayoutConfig,
   type PaneBinding,
@@ -564,21 +565,43 @@ export interface PublishableLayoutContext {
   tickers?: ReadonlyMap<string, TickerRecord>;
   /** The moment the shared pane's layout tab has its crosshair pinned at. */
   pinnedTime?: number | null;
+  config?: Pick<AppConfig, "pluginConfig">;
 }
 
 const NO_TICKERS: ReadonlyMap<string, TickerRecord> = new Map();
 
+export function withoutMapHomeArea(
+  pane: PaneInstanceConfig,
+  config: PublishableLayoutContext["config"],
+): PaneInstanceConfig {
+  if (pane.paneId !== "world-venue-map") return pane;
+  const homeArea = config?.pluginConfig["market-overview"]?.mapHomeArea;
+  if (typeof homeArea !== "string" || !homeArea.trim()) return pane;
+
+  const home = homeArea.trim().toLowerCase();
+  const suffix = ` · ${home}`;
+  const title = pane.title?.trim();
+  const shortened = title?.toLowerCase().endsWith(suffix) ? title.slice(0, -suffix.length) : pane.title;
+  const place = pane.settings?.place;
+  if (typeof place !== "string" || place.trim().toLowerCase() !== home) {
+    return shortened === pane.title ? pane : { ...pane, title: shortened };
+  }
+  const { place: _place, ...settings } = pane.settings!;
+  return { ...pane, settings, ...(shortened === undefined ? {} : { title: shortened }) };
+}
+
 /**
  * A pane's setup as it leaves the device, in a share and in what Ask Gloom is told about the pane:
- * rewritten by the pane's `prepare` (the venue map drops the person's home area).
+ * rewritten by the host and then by the pane's `prepare`, when available.
  */
 export function portablePaneInstance(
   def: Pick<PaneDef, "portableShare"> | undefined,
   instance: PaneInstanceConfig,
   context: PublishableLayoutContext = {},
 ): PaneInstanceConfig {
-  if (!def?.portableShare?.prepare) return instance;
-  return def.portableShare.prepare(instance, {
+  const portable = withoutMapHomeArea(instance, context.config);
+  if (!def?.portableShare?.prepare) return portable;
+  return def.portableShare.prepare(portable, {
     tickers: context.tickers ?? NO_TICKERS,
     ...(context.pinnedTime != null ? { pinnedTime: context.pinnedTime } : {}),
   });

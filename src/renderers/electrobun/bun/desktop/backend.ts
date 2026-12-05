@@ -871,7 +871,7 @@ export class DesktopBackend {
         // launch of its own: that is `init`'s.
         return joinDesktopBackendLaunch(this).then(takeExternalPluginBundles);
       case "plugins.install":
-        return desktopPluginManager.install(request.payload.ref, request.payload.pin);
+        return desktopPluginManager.install(request.payload.ref, request.payload.pin, { reviewed: request.payload.reviewed });
       case "plugins.update":
         return desktopPluginManager.update(request.payload.directory, request.payload.pin);
       case "plugins.remove":

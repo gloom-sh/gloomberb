@@ -3,6 +3,8 @@ import { execFileSync } from "child_process";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "fs";
 import { homedir, tmpdir } from "os";
 import { delimiter, join } from "path";
+import { EXTRACTED_PLUGINS } from "./extracted-plugin-catalog";
+import { createDefaultConfig } from "../types/config";
 
 import { describeOlderCommit, hasLocalChanges, installPlugin, linkPlugin, parseGitHubRef, parseRemoteHead, pinMatches, readPluginRemoteAsync, validatePinCommit, validatePinRef, validatePluginDirectoryName } from "./installer";
 
@@ -91,11 +93,14 @@ test("the update check reads a clone's GitHub repo, and none from a repository w
  * answers the registry with `registry` and fails anything else. Returns what
  * `body` returns.
  */
-async function runIsolated(root: string, body: string, env: Record<string, string>, registry: unknown = { plugins: [] }): Promise<any> {
+async function runIsolated(root: string, body: string, env: Record<string, string>, registry: unknown = { plugins: [] }, registryError?: "offline" | "server" | "json"): Promise<any> {
+  const registryReply = registryError === "offline" ? `Promise.reject(new Error("offline"))`
+    : registryError === "server" ? `new Response(null, { status: 503 })`
+    : registryError === "json" ? `new Response("not json")` : `Response.json(${JSON.stringify(registry)})`;
   const script = join(root, "run.ts");
   writeFileSync(script, `
     globalThis.fetch = async (url) => String(url).endsWith("/registry.json")
-      ? Response.json(${JSON.stringify(registry)})
+      ? ${registryReply}
       : Promise.reject(new Error("offline"));
     const installer = await import(${JSON.stringify(join(import.meta.dir, "installer.ts"))});
     const loader = await import(${JSON.stringify(join(import.meta.dir, "loader.ts"))});
@@ -113,6 +118,74 @@ async function runIsolated(root: string, body: string, env: Record<string, strin
   expect({ status, stderr: status === 0 ? "" : stderr }).toEqual({ status: 0, stderr: "" });
   return JSON.parse(stdout.trim().split("\n").pop()!);
 }
+
+describe("default plugin installs", () => {
+  const repo = "gloom-sh/gloom-map";
+  const row = { id: "world-map", name: "World Map", repo, tier: "official", ref: "v1" };
+
+  for (const failure of ["offline", "server", "json", "tag-only"] as const) {
+    test(`restore records a retry when the registry is ${failure}`, async () => {
+      const root = mkdtempSync(join(tmpdir(), "gloom-restore-"));
+      scratch.push(root);
+      const origin = remote(["1.0.0", "1.1.0"]);
+      const seededPlugins = EXTRACTED_PLUGINS.map((entry) => entry.id).filter((id) => id !== row.id);
+      writeFileSync(join(root, "config.json"), JSON.stringify({ ...createDefaultConfig(root), seededPlugins }));
+      const result = await runIsolated(root, `
+        const { restoreExtractedPlugins } = await import(${JSON.stringify(join(import.meta.dir, "../cli/restore-plugins.ts"))});
+        const { getPluginSeedProgress } = await import(${JSON.stringify(join(import.meta.dir, "seed-progress.ts"))});
+        const record = await restoreExtractedPlugins();
+        const config = await Bun.file(${JSON.stringify(join(root, "config.json"))}).json();
+        const onboarding = await createNodePluginManager("cli").install(${JSON.stringify(repo)}, undefined, { reviewed: true });
+        return { record, recordedFailure: config.pluginSeedFailure, progress: getPluginSeedProgress()?.plugins,
+          directories: installer.installedPluginDirectories(), onboarding };
+      `, {
+        GLOOMBERB_HOME: root,
+        GIT_CONFIG_COUNT: "1",
+        GIT_CONFIG_KEY_0: `url.file://${origin}.insteadOf`,
+        GIT_CONFIG_VALUE_0: `https://github.com/${repo}.git`,
+      }, { plugins: [row] }, failure === "tag-only" ? undefined : failure);
+
+      const expectedFailure = { plugins: [row.id], gitMissing: false };
+      expect(result.record).toEqual({ seededPlugins: seededPlugins.sort(), pluginSeedFailure: expectedFailure });
+      expect(result.recordedFailure).toEqual(expectedFailure);
+      expect(result.progress).toEqual([{ id: row.id, name: row.name, state: "failed" }]);
+      expect(result.directories).toEqual([]);
+      expect(result.onboarding).toEqual({ ok: false, error: `No reviewed commit available for ${repo}.` });
+    }, 20_000);
+  }
+
+  test("onboarding ignores another repo's duplicate id and official updates return to the reviewed commit", async () => {
+    const root = mkdtempSync(join(tmpdir(), "gloom-reviewed-"));
+    scratch.push(root);
+    const origin = remote(["1.0.0", "1.1.0"]);
+    const commit = git(origin, ["rev-parse", "v1"]);
+    const head = git(origin, ["rev-parse", "HEAD"]);
+    const result = await runIsolated(root, `
+      const manager = createNodePluginManager("cli");
+      const { readPluginCommit, getPluginsDir } = loader;
+      const path = getPluginsDir() + "/gloom-map";
+      const installed = await manager.install(${JSON.stringify(repo)}, { commit: ${JSON.stringify(head)} }, { reviewed: true });
+      const installedCommit = readPluginCommit(path);
+      await manager.remove("gloom-map");
+      const unpinned = await installer.installPlugin(${JSON.stringify(repo)}, { quiet: true });
+      const updated = await manager.update("gloom-map");
+      return { installed, installedCommit, before: unpinned.commit, updated, after: readPluginCommit(path) };
+    `, {
+      GLOOMBERB_HOME: root,
+      GIT_CONFIG_COUNT: "1",
+      GIT_CONFIG_KEY_0: `url.file://${origin}.insteadOf`,
+      GIT_CONFIG_VALUE_0: `https://github.com/${repo}.git`,
+    }, { plugins: [
+      { ...row, ref: undefined, commit },
+      { ...row, repo: "other/gloom-map", commit: head },
+      { ...row, tier: "community", commit: head },
+    ] });
+    expect(result).toEqual({
+      installed: { ok: true, directory: "gloom-map" }, installedCommit: commit, before: head,
+      updated: { ok: true, directory: "gloom-map", changed: true }, after: commit,
+    });
+  }, 20_000);
+});
 
 /**
  * A launch installs the plugins that moved out of Gloom in the background,
@@ -296,7 +369,7 @@ describe("plugins that import a sibling plugin", () => {
     git(dir, ["tag", "v1"]);
   }
 
-  function setup() {
+  function setup(peerOwner = "fixture") {
     const smoke = join(homedir(), ".cache", "gloom-smoke");
     mkdirSync(smoke, { recursive: true });
     const root = mkdtempSync(join(smoke, "plugin-peers-"));
@@ -321,14 +394,16 @@ describe("plugins that import a sibling plugin", () => {
     const registry = {
       plugins: [
         { id: "fixture-gateway", name: "Fixture Gateway", repo: "fixture/gloom-fixture-gateway", ref: "v1" },
-        { id: "fixture-peer", name: "Fixture Peer", repo: "fixture/gloom-fixture-peer", ref: "v1" },
+        { id: "fixture-peer", name: "Fixture Peer", repo: `${peerOwner}/gloom-fixture-peer`, ref: "v1" },
       ],
     };
     const run = (body: string) => runIsolated(root, body, {
       GLOOMBERB_HOME: home,
-      GIT_CONFIG_COUNT: "1",
+      GIT_CONFIG_COUNT: "2",
       GIT_CONFIG_KEY_0: `url.file://${remotes}/.insteadOf`,
       GIT_CONFIG_VALUE_0: "https://github.com/fixture/",
+      GIT_CONFIG_KEY_1: `url.file://${remotes}/.insteadOf`,
+      GIT_CONFIG_VALUE_1: "https://github.com/other/",
     }, registry);
     return { root, home, run };
   }
@@ -369,6 +444,21 @@ describe("plugins that import a sibling plugin", () => {
         { name: "Fixture Peer", error: null },
         { name: "Fixture Gateway", error: null },
       ]);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  }, 30_000);
+
+  test.concurrent("an install does not bring along a matching sibling from another owner", async () => {
+    const { root, run } = setup("other");
+    try {
+      const result = await run(`
+        const installed = await createNodePluginManager("cli").install("fixture/gloom-fixture-gateway");
+        return { installed, directories: installer.installedPluginDirectories() };
+      `);
+      expect(result).toEqual({
+        installed: { ok: true, directory: "gloom-fixture-gateway" }, directories: ["gloom-fixture-gateway"],
+      });
     } finally {
       rmSync(root, { recursive: true, force: true });
     }

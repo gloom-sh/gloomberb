@@ -130,6 +130,7 @@ export function StatusBar() {
   const dispatch = useAppDispatch();
   const { width: termWidth } = useViewport();
   const layouts = useAppSelector((state) => state.config.layouts);
+  const pluginConfig = useAppSelector((state) => state.config.pluginConfig);
   const activeLayoutIdx = useAppSelector((state) => state.config.activeLayoutIndex);
   const statusBarVisible = useAppChromeShown().statusBar;
   const layout = useAppSelector((state) => state.config.layout);
@@ -175,7 +176,7 @@ export function StatusBar() {
   // Linked tabs show `*` when edited locally and `↓` when the team is ahead: read once a render, whatever the
   // passes below try.
   const layoutMarkers = layouts.map((layout) => (layout.origin && registry
-    ? linkedLayoutMarker(linkedLayoutStatus(layout, registry.panes, remoteRevisions.get(layout.origin.layoutId)))
+    ? linkedLayoutMarker(linkedLayoutStatus(layout, registry.panes, remoteRevisions.get(layout.origin.layoutId), { pluginConfig }))
     : ""));
   const layoutTab = (index: number, nameWidth: number, activeCut?: ActiveTabCut) => {
     const layout = layouts[index]!;

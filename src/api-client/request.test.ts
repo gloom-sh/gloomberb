@@ -12,6 +12,13 @@ import {
 import { DataServiceUnreachableError, isNetworkFailure } from "../utils/network-failure";
 import { OperationTimeoutError } from "../utils/async-deadline";
 import { debugLog } from "../utils/debug-log";
+import { cloudRequest } from "../public/cloud";
+
+test("plugin Cloud requests reject paths that do not stay on the API origin", async () => {
+  for (const path of ["api/data", "https://example.com/data", "//example.com/data", "/\\example.com/data"]) {
+    await expect(cloudRequest(path)).rejects.toThrow(/Gloom Cloud/);
+  }
+});
 
 function responseWithBody(body: () => Promise<string>): Response {
   return {

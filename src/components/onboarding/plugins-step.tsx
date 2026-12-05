@@ -1,11 +1,11 @@
-import { Box, useUiCapabilities } from "../../ui";
-import { t } from "../../i18n";
+import { Box, Text, useUiCapabilities } from "../../ui";
+import { t, tf } from "../../i18n";
 import { EXTRACTED_PLUGINS, type ExtractedPlugin } from "../../plugins/extracted-plugin-catalog";
 import { activateInstall } from "../../plugins/marketplace/activation";
-import { loadRegistry } from "../../plugins/marketplace/feed";
-import { registryPin } from "../../plugins/marketplace/model";
-import { getMarketplaceHost, getPluginManager, type MarketplaceHost, type PluginManager, type PluginPin } from "../../plugins/marketplace/store";
+import { PLUGIN_PERMISSIONS } from "../../plugins/marketplace/model";
+import { getMarketplaceHost, getPluginManager, type MarketplaceHost, type PluginManager } from "../../plugins/marketplace/store";
 import type { PluginRegistry } from "../../plugins/registry";
+import { useThemeColors } from "../../theme/theme-context";
 import { debugLog } from "../../utils/debug-log";
 import { errorMessage } from "../../utils/errors";
 import { ToggleList } from "../toggle-list";
@@ -101,17 +101,7 @@ export interface OnboardingPluginInstallSummary {
 interface OnboardingPluginInstallDeps {
   manager?: PluginManager | null;
   host?: MarketplaceHost | null;
-  loadPins?: () => Promise<Map<string, PluginPin>>;
-}
-
-async function loadRegistryPins(): Promise<Map<string, PluginPin>> {
-  const pins = new Map<string, PluginPin>();
-  const feed = await loadRegistry();
-  for (const plugin of feed.plugins) {
-    const pin = registryPin({ availableVersion: plugin.ref, availableCommit: plugin.commit });
-    if (pin) pins.set(plugin.id, pin);
-  }
-  return pins;
+  recordInstallFailures?: (ids: readonly string[]) => void;
 }
 
 /**
@@ -140,27 +130,24 @@ export async function installOnboardingPlugins(
   const startLabel = queue.length === 1 ? queue[0]!.name : `${queue.length} plugins`;
   host.notify({ type: "info", body: `Installing ${startLabel} in the background...` });
 
-  let pins = new Map<string, PluginPin>();
-  try {
-    pins = await (deps.loadPins ?? loadRegistryPins)();
-  } catch (error) {
-    log.warn("Could not load plugin registry pins for onboarding install", { error: errorMessage(error) });
-  }
-
   const installed: string[] = [];
   const failed: string[] = [];
+  const installFailures: string[] = [];
   let restart = false;
 
   try {
     for (const entry of queue) {
       try {
-        const result = await manager.install(entry.repo, pins.get(entry.id));
+        const result = await manager.install(entry.repo, undefined, { reviewed: true });
         if (!result.ok) {
           log.warn("Onboarding plugin install failed", { id: entry.id, error: result.error });
+          installFailures.push(entry.id);
           failed.push(entry.name);
           continue;
         }
-        const activated = await activateInstall(result, host, manager);
+        const activated = await activateInstall(result, host, manager).catch((error: unknown) => ({
+          ok: false as const, error: errorMessage(error),
+        }));
         if (!activated.ok) {
           log.warn("Onboarding plugin activation failed", { id: entry.id, error: activated.error });
           failed.push(entry.name);
@@ -170,6 +157,7 @@ export async function installOnboardingPlugins(
         if (activated.restart) restart = true;
       } catch (error) {
         log.warn("Onboarding plugin install threw", { id: entry.id, error: errorMessage(error) });
+        installFailures.push(entry.id);
         failed.push(entry.name);
       } finally {
         installingPluginIds.delete(entry.id);
@@ -178,6 +166,7 @@ export async function installOnboardingPlugins(
   } finally {
     for (const entry of queue) installingPluginIds.delete(entry.id);
   }
+  if (installFailures.length > 0) deps.recordInstallFailures?.(installFailures);
 
   const installedLabel = installed.length === 1 ? installed[0]! : `${installed.length} plugins`;
   if (failed.length === 0 && installed.length > 0) {
@@ -218,6 +207,7 @@ export function PluginsStep({
   width?: number;
 }) {
   const desktop = useUiCapabilities().nativePaneChrome === true;
+  const colors = useThemeColors();
   return (
     <Box flexDirection="column" flexShrink={0} paddingX={desktop ? 0 : TERMINAL_PADDING_X} style={desktop ? { marginTop: 14 } : undefined}>
       <ToggleList
@@ -241,6 +231,7 @@ export function PluginsStep({
         remoteLabel="Plugins"
         width={desktop || width == null ? undefined : width - 2 * TERMINAL_PADDING_X}
       />
+      <Text fg={colors.textMuted} wrapText>{tf("Plugins from gloom-sh run {permissions}.", { permissions: t(PLUGIN_PERMISSIONS) })}</Text>
       {desktop ? null : <Box height={1} />}
     </Box>
   );

@@ -2,7 +2,7 @@ import { logFailure } from "../utils/log-failure";
 import type { ResolvedPane } from "../layout/pane-manager";
 import type { PluginRegistry } from "../plugins/registry";
 import { panePersonalData } from "../shares/personal-pane";
-import { portablePaneInstance, portablePaneState } from "../shares/portable-layout";
+import { portablePaneInstance, portablePaneState, withoutMapHomeArea } from "../shares/portable-layout";
 import { resolveTickerForPane, type AppState } from "../state/app/context";
 import type { LayoutConfig } from "../types/config";
 import type { PaneSharePrivateFields } from "../types/plugin";
@@ -107,7 +107,7 @@ export function buildAskGloomPaneAttachment({
   const { instance } = pane;
   const symbol = resolveTickerForPane(state, instance.instanceId);
   const setup = prepared(
-    () => portablePaneInstance(pane.def, instance, { tickers: state.tickers }),
+    () => portablePaneInstance(pane.def, instance, { tickers: state.tickers, config: state.config }),
     "Preparing the pane's setup for Ask Gloom failed",
   );
   const paneState = prepared(
@@ -127,11 +127,12 @@ export function buildAskGloomPaneAttachment({
     if (key in args || value === symbol) continue;
     args[key] = value;
   }
+  const portableTitle = withoutMapHomeArea({ ...instance, title }, state.config).title ?? "";
   return {
     paneId: instance.instanceId,
     paneType: instance.paneId,
-    title,
-    code: functionCode(registry, instance.paneId, title),
+    title: portableTitle,
+    code: functionCode(registry, instance.paneId, portableTitle),
     symbol,
     args,
     visibleText,

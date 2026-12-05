@@ -112,7 +112,7 @@ async function sourceShare(
     ...optionPaneState(resolved.options),
     ...(Object.keys(pluginState).length > 0 ? { pluginState } : {}),
   };
-  const share = buildPaneSharePayload(catalog, resolved.instance, paneState);
+  const share = buildPaneSharePayload(catalog, resolved.instance, paneState, undefined, { config: context.config });
   if (!share) throw new Error("This pane has no view to open.");
   const titled = parseSharePayload({ ...share, data: { ...share.data, title: formatSourceCommand(source) } });
   return titled?.kind === "pane" ? titled : share;

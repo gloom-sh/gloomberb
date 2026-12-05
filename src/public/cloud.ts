@@ -58,7 +58,7 @@ export { explainRefusal } from "../plugins/builtin/shared/cloud-denied";
 
 /** Calls a Gloom Cloud API path using the active session and renderer transport. */
 export function cloudRequest<T>(path: string, init?: RequestInit): Promise<T> {
-  return apiClient.requestJson<T>(path, init);
+  return apiClient.requestJson<T>(path, { ...init, redirect: "error" });
 }
 
 /** Whether a Gloom Cloud session credential is currently active. */
