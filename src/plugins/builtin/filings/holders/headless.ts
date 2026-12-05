@@ -42,6 +42,7 @@ import { hkCcassCode, type HkCcassStockPayload } from "../../../../api-client/hk
 import { companyDataNotes } from "../../../../types/company-from";
 import { quarterFallbackText } from "../thirteenf/signals";
 import {
+  displayedHolderQuarter,
   HOLDER_ROWS_MAX,
   indexedHoldersPartialNote,
   indexedHolderUnits,
@@ -281,7 +282,7 @@ function createHoldersHeadless(
       const { notices, valueBasis, positionsBasis, changeReported } = holderReportNotices({
         data, requested: symbol, shown: rows, reported: sorted.length, total, sort, indexed,
       });
-      const fallback = quarterFallbackText(indexed ? list : null);
+      const fallback = quarterFallbackText(displayedHolderQuarter(indexed ? list : null, indexTicker, data));
       return {
         // A change column that is empty on every row says nothing; the notices explain it once.
         columns: holderReportColumns(rows, valueCurrency),
