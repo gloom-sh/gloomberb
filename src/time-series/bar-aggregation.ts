@@ -1,5 +1,5 @@
 import type { PricePoint, Quote } from "../types/financials";
-import { hasPublishedSessionCalendar, isAlwaysOpenExchange, isVenueTradingDay } from "../market-data/market/freshness";
+import { isAlwaysOpenExchange, isVenueTradingDay } from "../market-data/market/freshness";
 import { quoteTradingDay } from "../market-data/quotes/day-range";
 import { futuresSessionOpenMinute, latestSessionStart, listingTimeZone } from "../market-data/market/trading-sessions";
 import { isRoundTheClockCoin } from "../utils/crypto-pair";
@@ -270,6 +270,24 @@ function greatestCommonDivisor(left: number, right: number): number {
 
 const MAX_FORMING_PERIOD_DAYS = 35;
 
+// Published TMX (TSX, TSXV) full-day closures (weekend dates omitted), scoped strictly
+// to forming-period chart volume coverage so quote freshness rules stay unchanged.
+// Source: https://www.tsx.com/trading/calendars-and-trading-hours/calendar
+const PUBLISHED_TMX_CLOSURES: Readonly<Record<number, readonly string[]>> = {
+  2026: ["01-01", "02-16", "04-03", "05-18", "07-01", "08-03", "09-07", "10-12", "12-25", "12-28"],
+  2027: ["01-01", "02-15", "03-26", "05-24", "07-01", "08-02", "09-06", "10-11", "12-27", "12-28"],
+};
+
+function isPublishedTmxClosure(venue: string, day: string): boolean {
+  if (venue !== "TSX" && venue !== "TSXV") return false;
+  return PUBLISHED_TMX_CLOSURES[Number(day.slice(0, 4))]?.includes(day.slice(5)) ?? false;
+}
+
+/** True when `day` is a scheduled trading session for forming-period volume coverage. */
+function isFormingPeriodTradingDay(venue: string, day: string): boolean {
+  return isVenueTradingDay(venue, day) && !isPublishedTmxClosure(venue, day);
+}
+
 function hasValidBarVolume(bar: Pick<PricePoint, "volume">): boolean {
   return isFiniteNumber(bar.volume) && bar.volume >= 0;
 }
@@ -277,19 +295,6 @@ function hasValidBarVolume(bar: Pick<PricePoint, "volume">): boolean {
 /** Prior sessions strictly before `quoteDay` must be settled (not `partial: true`) with non-negative volume. */
 function isSettledSessionBar(bar: Pick<PricePoint, "partial" | "volume">): boolean {
   return bar.partial !== true && hasValidBarVolume(bar);
-}
-
-/**
- * True when the venue has a known full-day holiday calendar for every day in `days`
- * (or trades every calendar day), so any missing expected day is a real data gap
- * rather than an unpublished local holiday.
- */
-function hasKnownSessionCalendar(days: readonly string[], listing: BarAggregationListing): boolean {
-  if (isRoundTheClockCoin(listing.symbol, listing.exchange) || isAlwaysOpenExchange(listing.exchange)) {
-    return true;
-  }
-  const venue = calendarVenue(listing);
-  return days.length > 0 && days.every((day) => hasPublishedSessionCalendar(venue, day));
 }
 
 /** Expected venue trading days in `[periodStart, quoteDay)` (strictly before `quoteDay`). */
@@ -308,7 +313,7 @@ function expectedPeriodDaysBefore(
     const time = startMs + offset * DAY_MS;
     if (time >= endMs) break;
     const day = new Date(time).toISOString().slice(0, 10);
-    if (everyDay || isVenueTradingDay(venue, day)) days.push(day);
+    if (everyDay || isFormingPeriodTradingDay(venue, day)) days.push(day);
   }
   return days;
 }
@@ -316,53 +321,40 @@ function expectedPeriodDaysBefore(
 /**
  * Whether `daily` contains settled non-negative volume for every expected prior
  * trading session in `[periodStart, quoteDay)` (and valid volume for `quoteDay`
- * when `quoteHasVolume` is false) so summing the period's sessions never labels
- * a subtotal or partial prior snapshot as the week or month total.
- *
- * For exchanges without a published holiday calendar, prefers the settled prior
- * sessions actually present over a raw weekday count unless `strictCalendar` is
- * set (used to decide whether to try a ranged fallback first).
+ * when `quoteHasVolume` is false). A skipped weekday only passes when a known
+ * exchange closure confirms the venue was shut; daily rows dated on weekends or
+ * known closures are ignored.
  */
 export function hasFormingPeriodDailyCoverage(
   daily: readonly PricePoint[],
   periodStart: string,
   quoteDay: string,
   listing: BarAggregationListing,
-  options?: { quoteHasVolume?: boolean; strictCalendar?: boolean },
+  options?: { quoteHasVolume?: boolean },
 ): boolean {
+  const everyDay = isRoundTheClockCoin(listing.symbol, listing.exchange) || isAlwaysOpenExchange(listing.exchange);
+  const calVenue = calendarVenue(listing);
+  if (!everyDay && !isFormingPeriodTradingDay(calVenue, quoteDay)) return false;
   const venue = listing.exchange;
   const expected = expectedPeriodDaysBefore(periodStart, quoteDay, listing);
+  const expectedSet = new Set(expected);
   const requireQuoteDay = options?.quoteHasVolume === false;
   if (expected.length === 0 && !requireQuoteDay) return true;
-  const priorSeen = new Set<string>();
   const priorSettled = new Set<string>();
   let quoteDayCovered = false;
-  let hasBarBeforePeriod = false;
   for (const bar of daily) {
     const time = getPricePointTimestamp(bar);
     if (!Number.isFinite(time) || !isFiniteNumber(bar.close) || bar.close <= 0) continue;
     const day = calendarBarStart(time, "1d", venue);
-    if (day < periodStart) {
-      hasBarBeforePeriod = true;
-      continue;
-    }
-    if (day > quoteDay) continue;
     if (day === quoteDay) {
       if (hasValidBarVolume(bar)) quoteDayCovered = true;
       continue;
     }
-    priorSeen.add(day);
-    if (isSettledSessionBar(bar)) priorSettled.add(day);
+    if (expectedSet.has(day) && isSettledSessionBar(bar)) {
+      priorSettled.add(day);
+    }
   }
-  for (const day of priorSeen) {
-    if (!priorSettled.has(day)) return false;
-  }
-  if (requireQuoteDay && !quoteDayCovered) return false;
-  if (expected.length === 0) return true;
-  if (options?.strictCalendar === true || hasKnownSessionCalendar(expected, listing)) {
-    return expected.every((day) => priorSettled.has(day));
-  }
-  return priorSettled.size > 0 || hasBarBeforePeriod;
+  return expected.every((day) => priorSettled.has(day)) && (!requireQuoteDay || quoteDayCovered);
 }
 
 export interface FormingCalendarPeriodResult {
@@ -373,9 +365,10 @@ export interface FormingCalendarPeriodResult {
 
 /**
  * Builds or updates the forming weekly/monthly bar from the period's daily bars
- * plus the current regular-session quote, deduplicating rows per trading day,
- * rejecting unit-mismatched quotes before synthesis, requiring settled prior
- * sessions, and binding coverage to the exact `quoteDay` volume included.
+ * plus the current regular-session quote, excluding rows dated on known
+ * closures, deduplicating rows per trading day, rejecting unit-mismatched
+ * quotes before synthesis, requiring settled prior sessions, and binding
+ * coverage to the exact `quoteDay` volume included.
  */
 export function withFormingCalendarPeriodBar(
   history: readonly PricePoint[],
@@ -393,41 +386,45 @@ export function withFormingCalendarPeriodBar(
   const quoteDay = declaredDay ?? observationDay;
   const periodStart = calendarBarStart(Date.parse(`${quoteDay}T00:00:00Z`), resolution, venue);
 
+  const listing: BarAggregationListing = { symbol: options.symbol, exchange: venue, resolution: "1d" };
+  const everyDay = isRoundTheClockCoin(listing.symbol, listing.exchange) || isAlwaysOpenExchange(listing.exchange);
+  const calVenue = calendarVenue(listing);
+  if (!everyDay && !isFormingPeriodTradingDay(calVenue, quoteDay)) return { points: history as PricePoint[] };
+  const expectedBefore = expectedPeriodDaysBefore(periodStart, quoteDay, listing);
+  const expectedSet = new Set(expectedBefore);
+
+  // Exclude daily rows dated on weekends or known exchange closures so they never enter bySession.
   const inPeriod: Array<{ bar: PricePoint; time: number; sessionDay: string }> = [];
-  let latestBeforePeriod: { bar: PricePoint; time: number } | undefined;
   for (const bar of daily) {
     const time = getPricePointTimestamp(bar);
     if (!Number.isFinite(time) || !isFiniteNumber(bar.close) || bar.close <= 0) continue;
+    if (calendarBarStart(time, resolution, venue) !== periodStart) continue;
     const sessionDay = calendarBarStart(time, "1d", venue);
-    if (sessionDay < periodStart) {
-      if (!latestBeforePeriod || time > latestBeforePeriod.time) latestBeforePeriod = { bar, time };
-      continue;
-    }
-    if (calendarBarStart(time, resolution, venue) === periodStart && sessionDay <= quoteDay) {
+    if (sessionDay === quoteDay || expectedSet.has(sessionDay)) {
       inPeriod.push({ bar, time, sessionDay });
     }
   }
   inPeriod.sort((left, right) => left.time - right.time);
-  const hasBarBeforePeriod = latestBeforePeriod !== undefined;
-  if (inPeriod.length === 0 && !hasBarBeforePeriod) return { points: history as PricePoint[] };
+  if (inPeriod.length === 0 && expectedBefore.length > 0) return { points: history as PricePoint[] };
 
   // Guard unit scale against both the daily closes and the coarse history before synthesizing.
-  const referenceClose = (inPeriod.at(-1) ?? latestBeforePeriod)!.bar.close;
+  const referenceClose = inPeriod.at(-1)?.bar.close;
   const historyClose = history.at(-1)?.close;
+  if (referenceClose === undefined && !isFiniteNumber(historyClose)) return { points: history as PricePoint[] };
   if (
-    hasLikelyQuoteUnitMismatch(
+    (referenceClose !== undefined && hasLikelyQuoteUnitMismatch(
       { currency: quote.currency, price: referenceClose },
       { currency: quote.currency, price: observation.price },
-    )
+    ))
     || (isFiniteNumber(historyClose) && (
       hasLikelyQuoteUnitMismatch(
         { currency: quote.currency, price: historyClose },
         { currency: quote.currency, price: observation.price },
       )
-      || hasLikelyQuoteUnitMismatch(
+      || (referenceClose !== undefined && hasLikelyQuoteUnitMismatch(
         { currency: quote.currency, price: historyClose },
         { currency: quote.currency, price: referenceClose },
-      )
+      ))
     ))
   ) {
     return { points: history as PricePoint[] };
@@ -437,11 +434,9 @@ export function withFormingCalendarPeriodBar(
   // for one session never double-count that session's cumulative volume. Prior
   // sessions strictly before `quoteDay` accept settled rows only.
   const bySession = new Map<string, PricePoint>();
-  const priorSeen = new Set<string>();
   const priorSettled = new Set<string>();
   for (const { bar, sessionDay } of inPeriod) {
     if (sessionDay < quoteDay) {
-      priorSeen.add(sessionDay);
       if (!isSettledSessionBar(bar)) continue;
       priorSettled.add(sessionDay);
     }
@@ -517,17 +512,8 @@ export function withFormingCalendarPeriodBar(
     });
   }
 
-  const listing: BarAggregationListing = { symbol: options.symbol, exchange: venue, resolution: "1d" };
-  const expectedBefore = expectedPeriodDaysBefore(periodStart, quoteDay, listing);
-  const priorComplete = [...priorSeen].every((day) => priorSettled.has(day)) && (
-    expectedBefore.length === 0
-      ? true
-      : hasKnownSessionCalendar(expectedBefore, listing)
-        ? expectedBefore.every((day) => priorSettled.has(day))
-        : (priorSettled.size > 0 || hasBarBeforePeriod)
-  );
   if (
-    !priorComplete
+    !expectedBefore.every((day) => priorSettled.has(day))
     || quoteDayVolume === undefined
     || ![...bySession.values()].every(hasValidBarVolume)
   ) {

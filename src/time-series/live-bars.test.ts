@@ -1,5 +1,6 @@
 import { describe, expect, spyOn, test } from "bun:test";
 import type { PricePoint, Quote } from "../types/financials";
+import { isPublishedEquityHoliday, isTimestampStaleForExchangeSession } from "../market-data/market/freshness";
 import { createIdleEntry } from "../market-data/result-types";
 import { createTestDataProvider } from "../test-support/data-provider";
 import type { HistorySession } from "../types/price-history";
@@ -1154,12 +1155,14 @@ describe("forming weekly and monthly bar volume coverage", () => {
     }).at(-1)?.volume).toBe(382_800);
   });
 
-  test("non-US holiday week keeps weekly volume and a persistent gap bounds resolver retries", async () => {
-    // 1. TSXV Canada Day (Wed 2026-07-01): Jul 2 quote with Mon Jun 29 + Tue Jun 30 keeps volume with 1 detail call and 0 ranged retries.
+  test("confirmed non-US closure keeps volume while unknown-calendar gaps withhold volume, bound retries, and leave quote freshness unchanged", async () => {
+    // 1. TSXV Canada Day (Wed 2026-07-01): Jul 2 quote with Mon Jun 29 + Tue Jun 30 keeps volume (370,800)
+    // with 1 detail call and 0 ranged retries, and excludes a stray 2026-07-01 closure row.
     const canadaPrior = [dated("2026-06-22", 0.25, 0.26, 0.24, 0.25, 500_000)];
     const canadaDaily = [
       dated("2026-06-29", 0.25, 0.27, 0.24, 0.26, 159_000),
       dated("2026-06-30", 0.26, 0.27, 0.25, 0.26, 43_800),
+      dated("2026-07-01", 0.26, 0.26, 0.26, 0.26, 50_000),
     ];
     const july2Quote: Quote = {
       ...wednesdayQuote,
@@ -1202,7 +1205,93 @@ describe("forming weekly and monthly bar volume coverage", () => {
     expect(canadaDetailCalls).toBe(1);
     expect(canadaRangedCalls).toBe(0);
 
-    // 2. Persistent gap across rapid ticks and long-running resolve loop keeps request counts strictly bounded.
+    // 2. TMX closures stay scoped to chart volume coverage: quote freshness outside charts is unchanged on Canada Day.
+    const tueRegularPrint = Date.parse("2026-06-30T19:30:00Z"); // Tue 15:30 EDT
+    const canadaDayAfterOpen = Date.parse("2026-07-01T14:30:00Z"); // Wed 10:30 EDT
+    expect(isPublishedEquityHoliday("TSXV", canadaDayAfterOpen)).toBe(false);
+    expect(isTimestampStaleForExchangeSession(tueRegularPrint, "TSXV", canadaDayAfterOpen, "REGULAR")).toBe(true);
+
+    // 3. Unknown-calendar venue (EPA) with a missing Tuesday withholds volume (never emits 200,000),
+    // keeps retries bounded during backoff, and restores 260,000 once Tuesday arrives.
+    const epaPriceSource = {
+      kind: "security" as const,
+      instrument: { symbol: "MC", exchange: "EPA" },
+      fieldId: "market.ohlcv",
+    };
+    const epaSpec: ChartSpec = {
+      version: CHART_SPEC_VERSION,
+      viewport: { range: "5Y", resolution: "1wk" },
+      panels: [{ id: "price", weight: 1 }, { id: "volume", weight: 0.3 }],
+      series: [
+        { id: "price", source: epaPriceSource, style: "candles", transform: "raw", axis: "left", panelId: "price", interpolation: "none" },
+        { id: "vol", source: { ...epaPriceSource, fieldId: "market.volume" }, style: "bars", transform: "raw", axis: "left", panelId: "volume", interpolation: "none" },
+      ],
+      studies: [],
+    };
+    const epaPrior = [dated("2026-07-06", 100, 102, 98, 101, 900_000)];
+    const epaMon = dated("2026-07-13", 101, 103, 100, 102, 120_000);
+    const epaTue = dated("2026-07-14", 102, 103, 101, 102.5, 60_000);
+    const epaWedQuote: Quote = {
+      symbol: "MC",
+      price: 103,
+      open: 102,
+      high: 104,
+      low: 101.5,
+      volume: 80_000,
+      currency: "EUR",
+      change: 1,
+      changePercent: 0.98,
+      lastUpdated: Date.parse("2026-07-15T15:00:00Z"),
+      listingExchangeName: "EPA",
+      marketState: "REGULAR",
+      changeSessionDate: "2026-07-15",
+    };
+    let epaDailyRows = [epaMon];
+    let epaDetailCalls = 0;
+    let epaRangedCalls = 0;
+    const epaProvider = createTestDataProvider({
+      getTickerFinancials: async () => ({ annualStatements: [], quarterlyStatements: [], priceHistory: [], quote: epaWedQuote }),
+      getPriceHistoryForResolution: async (_s, _e, _r, resolution) => {
+        if (resolution === "1d") {
+          epaRangedCalls += 1;
+          return epaDailyRows;
+        }
+        return epaPrior;
+      },
+      getDetailedPriceHistory: async (_s, _e, _start, _end, interval) => {
+        if (interval === "1d") {
+          epaDetailCalls += 1;
+          return epaDailyRows;
+        }
+        return epaPrior;
+      },
+    });
+    const epaCache = new ChartResolveCache();
+    const epaBaseNow = Date.parse("2026-07-15T15:05:00Z");
+    for (const seconds of [0, 10, 20]) {
+      const resolved = await resolveChartSpecData(epaSpec, {
+        dataProvider: epaProvider,
+        now: new Date(epaBaseNow + seconds * 1000),
+        loadFredSeries: async () => { throw new Error("unused"); },
+        quoteOverrides: new Map([[chartQuoteOverrideKeyForSource(epaPriceSource), epaWedQuote]]),
+      }, epaCache);
+      expect(resolved.series.find((s) => s.id === "vol")?.points.at(-1)?.value).toBeNull();
+    }
+    expect(epaDetailCalls).toBe(1);
+    expect(epaRangedCalls).toBe(1);
+    // Once Tuesday's settled row arrives after backoff, a retry restores the full week total (260,000).
+    epaDailyRows = [epaMon, epaTue];
+    const epaRestored = await resolveChartSpecData(epaSpec, {
+      dataProvider: epaProvider,
+      now: new Date(epaBaseNow + 31_000),
+      loadFredSeries: async () => { throw new Error("unused"); },
+      quoteOverrides: new Map([[chartQuoteOverrideKeyForSource(epaPriceSource), epaWedQuote]]),
+    }, epaCache);
+    expect(epaRestored.series.find((s) => s.id === "vol")?.points.at(-1)?.value).toBe(260_000);
+    expect(epaDetailCalls).toBe(2);
+    expect(epaRangedCalls).toBe(1);
+
+    // 4. Persistent gap across rapid ticks and long-running resolve loop keeps request counts strictly bounded.
     let gapDetailCalls = 0;
     let gapRangedCalls = 0;
     const persistentGapProvider = createTestDataProvider({

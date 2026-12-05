@@ -1,7 +1,6 @@
 import type { MarketState, Quote, QuoteIndexSession } from "../../types/financials";
 import { canonicalExchange, EXCHANGE_TIME_ZONES, isUsListingExchange, isUsOtcVenue } from "../../utils/exchanges";
 import { hasPublishedApacCalendar, isPublishedApacClosure, publishedApacEarlyClose } from "../published-apac-sessions";
-import { hasPublishedCaCalendar, isPublishedCaClosure, publishedCaEarlyClose } from "../published-ca-sessions";
 import { hasPublishedCnCalendar, isPublishedCnClosure } from "../published-cn-sessions";
 import { hasPublishedFuturesCalendar, isPublishedFuturesClosure, isPublishedFuturesVenue } from "../published-futures-sessions";
 import { hasPublishedJpxCalendar, isPublishedJpxClosure } from "../published-jpx-sessions";
@@ -255,7 +254,6 @@ function isoLocalDateToUtcDay(date: string): number | null {
 }
 
 function isPublishedClosure(exchange: string, date: string): boolean {
-  if (exchange === "TSX" || exchange === "TSXV" || exchange === "CSE") return isPublishedCaClosure(date);
   if (exchange === "JPX") return isPublishedJpxClosure(date);
   if (exchange === "NSE" || exchange === "BSE") return isPublishedNseClosure(date);
   if (exchange === "SSE" || exchange === "SZSE") return isPublishedCnClosure(date);
@@ -334,8 +332,7 @@ function localWeekday(date: string): number | null {
 function regularCloseMinutes(exchange: string, date: string): number | undefined {
   const special = publishedSpecialSession(exchange, date);
   if (special) return special.close;
-  const early = publishedApacEarlyClose(exchange, date)
-    ?? (exchange === "TSX" || exchange === "TSXV" || exchange === "CSE" ? publishedCaEarlyClose(date) : undefined);
+  const early = publishedApacEarlyClose(exchange, date);
   if (early !== undefined) return early;
   const weekday = localWeekday(date);
   return (weekday == null ? undefined : WEEKDAY_CLOSE_MINUTES[exchange]?.[weekday]) ?? REGULAR_CLOSE_MINUTES[exchange];
@@ -465,7 +462,6 @@ export function hasPublishedSessionCalendar(exchange: string | undefined, date: 
   const canonical = canonicalExchange(exchange);
   if (isPublishedFuturesVenue(canonical)) return hasPublishedFuturesCalendar(canonical, date);
   const year = Number(date.slice(0, 4));
-  if (canonical === "TSX" || canonical === "TSXV" || canonical === "CSE") return hasPublishedCaCalendar(year);
   if (canonical === "JPX") return hasPublishedJpxCalendar(year);
   if (canonical === "NSE" || canonical === "BSE") return hasPublishedNseCalendar(year);
   if (canonical === "SSE" || canonical === "SZSE") return hasPublishedCnCalendar(year);

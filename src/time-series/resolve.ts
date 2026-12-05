@@ -914,8 +914,6 @@ async function resolveChartSpecPass(
     const listing = { symbol: source.instrument.symbol, exchange: venue };
     const covers = (points: readonly PricePoint[]) =>
       hasFormingPeriodDailyCoverage(points, periodStart, quoteDay, listing, { quoteHasVolume });
-    const strictCovers = (points: readonly PricePoint[]) =>
-      hasFormingPeriodDailyCoverage(points, periodStart, quoteDay, listing, { quoteHasVolume, strictCalendar: true });
     const pending = (async (): Promise<PricePoint[]> => {
       const cached = cache.formingPeriodDailyByKey.get(dailyKey);
       const retry = cache.formingPeriodDailyRetryByKey.get(dailyKey);
@@ -951,7 +949,7 @@ async function resolveChartSpecPass(
           context,
         ).catch(() => null);
         const detailPoints = detail?.points ?? [];
-        if (strictCovers(detailPoints)) return detailPoints;
+        if (covers(detailPoints)) return detailPoints;
         const ranged = await fetchHistoryResult(
           sources.dataProvider!,
           target.symbol,
@@ -1160,16 +1158,14 @@ async function resolveChartSpecPass(
                   hasQuoteSessionVolume(merged.quote),
                   observationNow,
                 );
-                if (dailyPoints.length > 0) {
-                  const built = withFormingCalendarPeriodBar(comparisonHistory, dailyPoints, merged.quote, liveBarResolution, {
-                    symbol: resolvedSource.instrument.symbol,
-                    exchange: venue,
-                    now: observationNow,
-                    assetCategory: resolvedSource.instrument.instrument?.secType,
-                  });
-                  basePoints = built.points;
-                  volumeCoverage = built.volumeCoverage;
-                }
+                const built = withFormingCalendarPeriodBar(comparisonHistory, dailyPoints, merged.quote, liveBarResolution, {
+                  symbol: resolvedSource.instrument.symbol,
+                  exchange: venue,
+                  now: observationNow,
+                  assetCategory: resolvedSource.instrument.instrument?.secType,
+                });
+                basePoints = built.points;
+                volumeCoverage = built.volumeCoverage;
               }
             }
           }
