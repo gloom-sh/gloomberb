@@ -65,7 +65,7 @@ function majorTokyoCodes(): Promise<ReadonlySet<string>> {
  * compared in, read and folded once, the first time a name in Japanese is.
  */
 function japaneseNames(): Promise<readonly ListedName[]> {
-  names ??= import("./japanese-names.json").then((snapshot) => (snapshot.default.names as unknown as ReadonlyArray<readonly [string, string]>)
+  names ??= import("./japanese-names.chunk.js").then(({ JAPANESE_NAMES }) => JAPANESE_NAMES
     .map(([code, name]) => ({ key: `${code}:JPX`, name, folded: nameKey(name) })));
   return names;
 }
