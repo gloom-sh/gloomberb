@@ -382,16 +382,26 @@ const DomHeatTile = memo(function DomHeatTile({
     letterSpacing: 0,
     color: foreground,
   };
+  const inlineMark = text.vertical && text.tier === "ticker" && /[\u25b2\u25bc]$/.test(text.ticker)
+    ? text.ticker.slice(-1)
+    : "";
+  const inlineBase = inlineMark ? text.ticker.slice(0, -1) : text.ticker;
   const lines = (
     <>
       {(text.tier === "full" || text.tier === "ticker" || text.tier === "ticker-mark") && (
-        <Text style={{ ...lineStyle, fontSize: text.tickerPx, fontWeight: 700, lineHeight: 1.12 }}>{text.ticker}</Text>
+        <Text style={{ ...lineStyle, fontSize: text.tickerPx, fontWeight: 700, lineHeight: 1.12 }}>
+          {inlineBase}
+          {inlineMark && (
+            // Cancel VERTICAL_LABEL_STYLE's 180deg flip so ▲ stays up and ▼ stays down on tall tiles.
+            <Text style={{ display: "inline-block", lineHeight: 1, transform: "rotate(180deg)", color: foreground }}>{inlineMark}</Text>
+          )}
+        </Text>
       )}
       {text.tier === "full" && shownValue && (
         <Text style={{ ...lineStyle, fontSize: text.valuePx, fontWeight: 500, lineHeight: 1.12 }}>{shownValue}</Text>
       )}
       {text.tier === "ticker-mark" && text.mark && (
-        <Text style={{ ...lineStyle, fontSize: text.markPx, fontWeight: 700, lineHeight: 1.12 }}>{text.mark}</Text>
+        <Text style={{ ...lineStyle, fontSize: text.markPx, fontWeight: 700, lineHeight: 1.12, ...(text.vertical ? { transform: "rotate(180deg)" } : {}) }}>{text.mark}</Text>
       )}
       {text.tier === "mark" && text.mark && (
         <Text style={{ ...lineStyle, fontSize: text.markPx, fontWeight: 700, lineHeight: 1 }}>{text.mark}</Text>

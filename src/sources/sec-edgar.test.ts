@@ -918,55 +918,67 @@ test("ownership XML support preserves PDF fallback and readable HTML filing cont
   expect(await client.getFilingContent({ form: "4/A", filingUrl: html, primaryDocumentUrl: html })).toBe("Ownership filing disclosure.");
 });
 
-test("secFourthQuarters requires positive same-presentation evidence and leaves unlinked restatements blank", () => {
-  // Ordinary un-restated sequence derives Q4 cleanly.
+test("secFourthQuarters derives Q4 only for same filing or clean un-restated sequences and leaves all restatements blank", () => {
+  // Ordinary un-restated sequence derives Q4 cleanly, dated by the latest filing used.
   const ordinary = secFourthQuarters(["totalRevenue"], [
-    { concept: "Revenues", start: "2025-01-01", end: "2025-09-30", val: 750e6, form: "10-Q", filed: "2025-11-10", accn: "o1" },
-    { concept: "Revenues", start: "2025-01-01", end: "2025-12-31", val: 1_000e6, form: "10-K", filed: "2026-02-18", accn: "o2" },
+    { concept: "Revenues", unit: "USD", start: "2025-01-01", end: "2025-09-30", val: 750e6, form: "10-Q", filed: "2025-11-10", accn: "o1" },
+    { concept: "Revenues", unit: "USD", start: "2025-01-01", end: "2025-12-31", val: 1_000e6, form: "10-K", filed: "2026-02-18", accn: "o2" },
   ]);
-  expect(ordinary.find((entry) => entry.date === "2025-12-31")?.fourthQuarter).toBe(250e6);
+  expect(ordinary.find((entry) => entry.date === "2025-12-31")).toMatchObject({ fourthQuarter: 250e6, filed: "2026-02-18" });
 
-  const oxyBase = [
+  // Un-restated comparative 9M filed after the 10-K uses the latest filing date used (the comparative 10-Q).
+  const laterCleanNine = secFourthQuarters(["totalRevenue"], [
+    { concept: "Revenues", unit: "USD", start: "2025-01-01", end: "2025-12-31", val: 1_000e6, form: "10-K", filed: "2026-02-18", accn: "l1" },
+    { concept: "Revenues", unit: "USD", start: "2025-01-01", end: "2025-09-30", val: 750e6, form: "10-Q", filed: "2026-11-09", accn: "l2" },
+  ]);
+  expect(laterCleanNine.find((entry) => entry.date === "2025-12-31")).toMatchObject({ fourthQuarter: 250e6, filed: "2026-11-09" });
+
+  // Mismatched units never subtract.
+  const crossUnit = secFourthQuarters(["totalRevenue"], [
+    { concept: "Revenues", unit: "EUR", start: "2025-01-01", end: "2025-09-30", val: 750e6, form: "10-Q", filed: "2025-11-10", accn: "u1" },
+    { concept: "Revenues", unit: "USD", start: "2025-01-01", end: "2025-12-31", val: 1_000e6, form: "10-K", filed: "2026-02-18", accn: "u2" },
+  ]);
+  expect(crossUnit.find((entry) => entry.date === "2025-12-31")).toBeUndefined();
+
+  // Same filing carrying both FY and 9M derives Q4 directly.
+  const sameFiling = secFourthQuarters(["totalRevenue"], [
+    { concept: "Revenues", unit: "USD", start: "2025-01-01", end: "2025-09-30", val: 750e6, form: "10-K", filed: "2026-02-18", accn: "s1" },
+    { concept: "Revenues", unit: "USD", start: "2025-01-01", end: "2025-12-31", val: 1_000e6, form: "10-K", filed: "2026-02-18", accn: "s1" },
+  ]);
+  expect(sameFiling.find((entry) => entry.date === "2025-12-31")).toMatchObject({ fourthQuarter: 250e6, filed: "2026-02-18" });
+
+  // Restating FY2025 10-K leaves Q4 blank even when 2026 10-Qs add up and FY2026 10-K repeats FY2025 unchanged.
+  const oxyWithFollowupTenK = secFourthQuarters(["totalRevenue"], [
     { concept: "Revenues", start: "2024-01-01", end: "2024-09-30", val: 19_968e6, form: "10-Q", filed: "2024-11-12", accn: "k-q3-24" },
     { concept: "Revenues", start: "2024-01-01", end: "2024-12-31", val: 26_728e6, form: "10-K", filed: "2025-02-18", accn: "k-fy-24" },
     { concept: "Revenues", start: "2025-01-01", end: "2025-09-30", val: 19_841e6, form: "10-Q", filed: "2025-11-10", accn: "k-q3-25" },
-    // Restating 10-K revises FY2024 and reports FY2025 ex-discontinued ops.
     { concept: "Revenues", start: "2024-01-01", end: "2024-12-31", val: 22_019e6, form: "10-K", filed: "2026-02-18", accn: "k-fy-25" },
     { concept: "Revenues", start: "2025-01-01", end: "2025-12-31", val: 21_593e6, form: "10-K", filed: "2026-02-18", accn: "k-fy-25" },
-    // Post-10-K 2026 comparative 10-Qs add up internally, but carry no FY2025 figure proving they share FY2025 10-K's basis.
     { concept: "Revenues", start: "2025-01-01", end: "2025-03-31", val: 5_704e6, form: "10-Q", filed: "2026-05-05", accn: "k-q1-26" },
     { concept: "Revenues", start: "2025-01-01", end: "2025-06-30", val: 10_962e6, form: "10-Q", filed: "2026-08-05", accn: "k-q2-26" },
     { concept: "Revenues", start: "2025-04-01", end: "2025-06-30", val: 5_258e6, form: "10-Q", filed: "2026-08-05", accn: "k-q2-26" },
     { concept: "Revenues", start: "2025-01-01", end: "2025-09-30", val: 16_481e6, form: "10-Q", filed: "2026-11-09", accn: "k-q3-26" },
     { concept: "Revenues", start: "2025-07-01", end: "2025-09-30", val: 5_519e6, form: "10-Q", filed: "2026-11-09", accn: "k-q3-26" },
-  ];
-  const unconfirmedChecks = secFourthQuarters(["totalRevenue"], oxyBase);
-  // Before a confirming 10-K repeats FY2025 unchanged after Q3 2026, both FY2024 and FY2025 Q4 stay blank (never $1.752B).
-  expect(unconfirmedChecks.find((entry) => entry.date === "2024-12-31")?.fourthQuarter).toBeUndefined();
-  expect(unconfirmedChecks.find((entry) => entry.date === "2025-12-31")?.fourthQuarter).toBeUndefined();
-
-  // Once the un-restated FY2026 10-K repeats FY2025 ($21.593B) unchanged past Q3 2026, Q4 FY2025 = $5.112B is positively linked.
-  const confirmedChecks = secFourthQuarters(["totalRevenue"], [
-    ...oxyBase,
     { concept: "Revenues", start: "2024-01-01", end: "2024-12-31", val: 22_019e6, form: "10-K", filed: "2027-02-18", accn: "k-fy-26" },
     { concept: "Revenues", start: "2025-01-01", end: "2025-12-31", val: 21_593e6, form: "10-K", filed: "2027-02-18", accn: "k-fy-26" },
     { concept: "Revenues", start: "2026-01-01", end: "2026-12-31", val: 23_000e6, form: "10-K", filed: "2027-02-18", accn: "k-fy-26" },
   ]);
-  expect(confirmedChecks.find((entry) => entry.date === "2024-12-31")?.fourthQuarter).toBeUndefined();
-  expect(confirmedChecks.find((entry) => entry.date === "2025-12-31")?.fourthQuarter).toBe(5_112e6);
+  expect(oxyWithFollowupTenK.find((entry) => entry.date === "2024-12-31")?.fourthQuarter).toBeUndefined();
+  expect(oxyWithFollowupTenK.find((entry) => entry.date === "2025-12-31")?.fourthQuarter).toBeUndefined();
 
-  // Bare post-10-K 9M revision with no confirming 10-K stays blank.
-  const bareChanged = secFourthQuarters(["totalRevenue"], [
-    { concept: "Revenues", start: "2024-01-01", end: "2024-12-31", val: 1_000e6, form: "10-K", filed: "2025-02-18", accn: "a1" },
-    { concept: "Revenues", start: "2025-01-01", end: "2025-09-30", val: 750e6, form: "10-Q", filed: "2025-11-10", accn: "a2" },
-    { concept: "Revenues", start: "2024-01-01", end: "2024-12-31", val: 900e6, form: "10-K", filed: "2026-02-18", accn: "a3" },
-    { concept: "Revenues", start: "2025-01-01", end: "2025-12-31", val: 960e6, form: "10-K", filed: "2026-02-18", accn: "a3" },
-    { concept: "Revenues", start: "2025-01-01", end: "2025-09-30", val: 600e6, form: "10-Q", filed: "2026-11-09", accn: "a4" },
+  // Regression: original FY2025 9M (720M) + FY2025 10-K (960M) that restates FY2024, no later 9M comparatives,
+  // plus an un-restated FY2026 10-K repeating FY2025's 960M unchanged -> must stay blank (never 960M - 720M = 240M).
+  const repeatedAfterRestatingOriginalTenK = secFourthQuarters(["totalRevenue"], [
+    { concept: "Revenues", start: "2024-01-01", end: "2024-12-31", val: 1_050e6, form: "10-K", filed: "2025-02-18", accn: "r1" },
+    { concept: "Revenues", start: "2025-01-01", end: "2025-09-30", val: 720e6, form: "10-Q", filed: "2025-11-10", accn: "r2" },
+    { concept: "Revenues", start: "2024-01-01", end: "2024-12-31", val: 940e6, form: "10-K", filed: "2026-02-18", accn: "r3" },
+    { concept: "Revenues", start: "2025-01-01", end: "2025-12-31", val: 960e6, form: "10-K", filed: "2026-02-18", accn: "r3" },
+    { concept: "Revenues", start: "2024-01-01", end: "2024-12-31", val: 940e6, form: "10-K", filed: "2027-02-18", accn: "r4" },
+    { concept: "Revenues", start: "2025-01-01", end: "2025-12-31", val: 960e6, form: "10-K", filed: "2027-02-18", accn: "r4" },
   ]);
-  expect(bareChanged.find((entry) => entry.date === "2025-12-31")?.fourthQuarter).toBeUndefined();
+  expect(repeatedAfterRestatingOriginalTenK.find((entry) => entry.date === "2025-12-31")?.fourthQuarter).toBeUndefined();
 
-  // Successive restatements: FY2025 10-K on basis A (960), Q1-Q3 2026 internally consistent on basis B (200/400/600),
-  // both with and without a 710M FY2024 comparative in c2 -> Q4 stays blank (never 960 - 600 = 360 or 960 - 720 = 240).
+  // Successive restatements (with and without 710M FY2024 comparative in c2) and two unrelated restatements stay blank.
   const successiveCommon = [
     { concept: "Revenues", start: "2024-01-01", end: "2024-09-30", val: 800e6, form: "10-Q", filed: "2024-11-10", accn: "c0" },
     { concept: "Revenues", start: "2024-01-01", end: "2024-12-31", val: 1_050e6, form: "10-K", filed: "2025-02-18", accn: "c1" },
@@ -979,25 +991,11 @@ test("secFourthQuarters requires positive same-presentation evidence and leaves 
     { concept: "Revenues", start: "2025-01-01", end: "2025-09-30", val: 600e6, form: "10-Q", filed: "2026-11-09", accn: "c6" },
     { concept: "Revenues", start: "2025-07-01", end: "2025-09-30", val: 200e6, form: "10-Q", filed: "2026-11-09", accn: "c6" },
   ];
-  const successiveWithoutC2Comparative = secFourthQuarters(["totalRevenue"], successiveCommon);
-  expect(successiveWithoutC2Comparative.find((entry) => entry.date === "2025-12-31")?.fourthQuarter).toBeUndefined();
-
-  const successiveWithC2Comparative = secFourthQuarters(["totalRevenue"], [
+  expect(secFourthQuarters(["totalRevenue"], successiveCommon).find((entry) => entry.date === "2025-12-31")?.fourthQuarter).toBeUndefined();
+  expect(secFourthQuarters(["totalRevenue"], [
     ...successiveCommon,
     { concept: "Revenues", start: "2024-01-01", end: "2024-09-30", val: 710e6, form: "10-Q", filed: "2025-11-10", accn: "c2" },
-  ]);
-  expect(successiveWithC2Comparative.find((entry) => entry.date === "2025-12-31")?.fourthQuarter).toBeUndefined();
-
-  // Two unrelated restatements both marked restating (Q3 2025 restates 9M 2024; FY2025 10-K restates FY2024) stay blank.
-  const twoUnrelatedRestatements = secFourthQuarters(["totalRevenue"], [
-    { concept: "Revenues", start: "2024-01-01", end: "2024-09-30", val: 800e6, form: "10-Q", filed: "2024-11-10", accn: "d0" },
-    { concept: "Revenues", start: "2024-01-01", end: "2024-12-31", val: 1_050e6, form: "10-K", filed: "2025-02-18", accn: "d1" },
-    { concept: "Revenues", start: "2024-01-01", end: "2024-09-30", val: 710e6, form: "10-Q", filed: "2025-11-10", accn: "d2" },
-    { concept: "Revenues", start: "2025-01-01", end: "2025-09-30", val: 720e6, form: "10-Q", filed: "2025-11-10", accn: "d2" },
-    { concept: "Revenues", start: "2024-01-01", end: "2024-12-31", val: 900e6, form: "10-K", filed: "2026-02-18", accn: "d3" },
-    { concept: "Revenues", start: "2025-01-01", end: "2025-12-31", val: 920e6, form: "10-K", filed: "2026-02-18", accn: "d3" },
-  ]);
-  expect(twoUnrelatedRestatements.find((entry) => entry.date === "2025-12-31")?.fourthQuarter).toBeUndefined();
+  ]).find((entry) => entry.date === "2025-12-31")?.fourthQuarter).toBeUndefined();
 });
 
 test("form4TradeText uses securityTitle for derivative-table share classes and formats prices with commas", () => {

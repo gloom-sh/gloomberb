@@ -166,7 +166,10 @@ export function domHeatTileLayout(
   }
   if (text.tier === "ticker") {
     const inline = heatTileLabelPx(width, height, `${label}${mark}`, null);
-    if (inline.tier !== "none") {
+    // An upright ▲/▼ inside a vertical-rl label occupies ~1em along the tile's height (wider than 0.62em).
+    const verticalMarkFits = !inline.vertical
+      || (label.length * MONO_CHAR_EM + 1.0) * inline.tickerPx <= height - MIN_TILE_PAD_X_PX * 2;
+    if (inline.tier !== "none" && verticalMarkFits) {
       return {
         tier: "ticker",
         ticker: `${label}${mark}`,

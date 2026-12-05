@@ -12,7 +12,7 @@ import {
 } from "./sec-edgar/content";
 import { parseSecAcceptanceTime } from "./sec-edgar/acceptance-time";
 import { DEFAULT_SEC_FROM, DEFAULT_SEC_USER_AGENT } from "./sec-edgar/identity";
-import { secFourthQuarters, withGuardedFourthQuarters, type SecFourthQuarter } from "./sec-edgar/fourth-quarter";
+import { restatingFilingDates, secFourthQuarters, withGuardedFourthQuarters, type SecFourthQuarter } from "./sec-edgar/fourth-quarter";
 
 export { extractFilingContent } from "./sec-edgar/content";
 
@@ -29,6 +29,7 @@ type LookupEntry = {
 
 type CompanyFactsEntry = {
   concept?: string;
+  unit?: string;
   tagPriority?: number;
   accn?: string;
   start?: string;
@@ -377,6 +378,7 @@ function companyFactsEntries(payload: unknown, tag: string, units: string[]): Co
       .map((entry) => recordOrNull(entry))
       .filter((entry): entry is Record<string, unknown> => !!entry)
       .map((entry) => ({
+        unit,
         accn: typeof entry.accn === "string" ? entry.accn : undefined,
         start: typeof entry.start === "string" ? entry.start : undefined,
         end: typeof entry.end === "string" ? entry.end : undefined,
@@ -724,9 +726,18 @@ export function parseCompanyFactsFinancialStatements(payload: unknown): SecCompa
     fillCompanyFactsStatementRows(quarterlyRows, quarterlySelectedFacts, entries, field, "quarterly", annualPeriodEnds, repeats);
   }
 
-  const fourthQuarters = FOURTH_QUARTER_LINES.flatMap(({ fields, source }) => secFourthQuarters(fields, typeof source === "string"
-    ? fieldEntries.find(({ field }) => field.field === source)?.entries ?? []
-    : source.flatMap((tag, tagPriority) => companyFactsEntries(payload, tag, ["USD"]).map((entry) => ({ ...entry, tagPriority, concept: tag })))));
+  const fourthQuarterInputs = FOURTH_QUARTER_LINES.map(({ fields, source }) => ({
+    fields,
+    observations: typeof source === "string"
+      ? fieldEntries.find(({ field }) => field.field === source)?.entries ?? []
+      : source.flatMap((tag, tagPriority) => companyFactsEntries(payload, tag, ["USD"]).map((entry) => ({ ...entry, tagPriority, concept: tag }))),
+  }));
+  const payloadRestatingDates = restatingFilingDates([
+    ...fieldEntries.flatMap(({ field, entries }) => field.units.includes("USD") ? entries : []),
+    ...fourthQuarterInputs.flatMap(({ observations }) => observations),
+  ]);
+  const fourthQuarters = fourthQuarterInputs.flatMap(({ fields, observations }) =>
+    secFourthQuarters(fields, observations, payloadRestatingDates));
   return {
     annualStatements: finalizeCompanyFactsStatements(annualRows, annualSelectedFacts, resolveEps),
     quarterlyStatements: withGuardedFourthQuarters(finalizeCompanyFactsStatements(quarterlyRows, quarterlySelectedFacts, resolveEps), fourthQuarters),

@@ -233,6 +233,7 @@ describe("theme accessibility contrast across all derived surfaces", () => {
       { id: "meta", label: "META", weight: 60, colorValue: -3.1, primaryText: "-3.1%", data: "META" },
       { id: "brk", label: "BRK", weight: 50, colorValue: 0, primaryText: "0.0%", data: "BRK" },
       { id: "aapl", label: "AAPL", weight: 200, colorValue: 1.9, primaryText: "+1.9%", data: "AAPL" },
+      { id: "tall", label: "N78", weight: 70, colorValue: 2.1, primaryText: "+2.1%", data: "N78" },
     ];
     // Narrow desktop canvas (400px < 600px => gap = 0.5px, so 26x26 px tile has 25x25 px inner box).
     const scene: MetricTreemapScene<string> = {
@@ -251,6 +252,8 @@ describe("theme accessibility contrast across all derived surfaces", () => {
         { item: items[3]!, x: 97, y: 0, width: 26, height: 26 },
         // 120x80 px full tile: renders AAPL + +1.9%.
         { item: items[4]!, x: 123, y: 0, width: 120, height: 80 },
+        // 18x32 px tall positive tile: renders vertical N78 with upright counter-rotated ▲.
+        { item: items[5]!, x: 243, y: 0, width: 18, height: 32 },
       ],
     };
     try {
@@ -276,9 +279,9 @@ describe("theme accessibility contrast across all derived surfaces", () => {
       const doc = new Window().document;
       doc.body.innerHTML = html;
       const tiles = Array.from(doc.querySelectorAll('[data-gloom-role="heat-tile"]'));
-      expect(tiles).toHaveLength(5);
+      expect(tiles).toHaveLength(6);
       const tileTexts = tiles.map((tile) =>
-        Array.from(tile.querySelectorAll("span"), (span) => span.textContent?.trim() ?? "").filter(Boolean),
+        Array.from(tile.querySelectorAll(":scope > span, :scope > div > span"), (span) => span.textContent?.trim() ?? "").filter(Boolean),
       );
       expect(tileTexts).toEqual([
         ["NVDA", "\u25b2"],
@@ -286,7 +289,12 @@ describe("theme accessibility contrast across all derived surfaces", () => {
         ["\u25bc"],
         ["BRK"],
         ["AAPL", "+1.9%"],
+        ["N78\u25b2"],
       ]);
+      // Tall tile counter-rotates its arrow so ▲ points up inside the 180deg-flipped vertical label.
+      const tallMark = tiles[5]?.querySelector("span span");
+      expect(tallMark?.textContent?.trim()).toBe("\u25b2");
+      expect(tallMark?.getAttribute("style") ?? "").toContain("rotate(180deg)");
     } finally {
       syncTheme(previousTheme);
     }
