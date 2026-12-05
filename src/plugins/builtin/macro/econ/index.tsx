@@ -14,7 +14,8 @@ import {
   type PaneFooterSegment,
 } from "../../../../components";
 import { usePluginPaneState } from "../../../runtime";
-import { useAppConfig, usePaneSettingValue } from "../../../../public/react";
+import { usePaneSettingValue } from "../../../../public/react";
+import { useReaderClockZone } from "../../../../components/use-reader-clock-zone";
 import { readerTimeZone, zonedClock } from "../../../../utils/utc-time";
 import { usePaneInstance } from "../../../../state/app/context";
 import { commandRequestParams } from "../../shared/command-tab";
@@ -369,7 +370,8 @@ function EconCalendarPane({ focused, width, height }: PaneProps) {
   // The desktop and the web lead each country's code with its flag.
   const flagged = useUiCapabilities().nativePaneChrome === true;
   // A reader who set a time zone (`config set timezone`) gets their clock in a column beside UTC.
-  const readerZone = readerTimeZone(useAppConfig().timezone);
+  // The reader's clock beside UTC: the timezone setting, else the system's, as news and footers read their times.
+  const readerZone = readerTimeZone(useReaderClockZone());
   // `awaiting` under Actual on a release past its time: the column keeps the word whole.
   const actualNote = useMemo(() => actualNoteWidth(filtered, now, events), [events, filtered, now]);
   const { columns, exportColumns, exportInReaderOrder } = useMemo(

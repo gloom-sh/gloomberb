@@ -33,7 +33,8 @@ import { checksProRules, proRuleStatus } from "./pro-rules";
 import { relativeTime } from "./format";
 import { alertKindLabel, fetchAlertHistory, ruleStateText } from "./history";
 import { isResearchAlertKind } from "./research-rules";
-import { useAppConfig, useAsyncResource } from "../../../../public/react";
+import { useAsyncResource } from "../../../../public/react";
+import { useReaderClockZone } from "../../../../components/use-reader-clock-zone";
 import { readerTimeZone } from "../../../../utils/utc-time";
 import { usePlanAccess } from "../../../../api-client/plan-access";
 import { apiClient } from "../../../../api-client";
@@ -63,7 +64,8 @@ const columnsFor = (width: number, lastCheck: boolean, waiting: RuleState | null
 
 export function EventAlertsPane({ focused, width, height }: PaneProps) {
   // A release's print time is on the reader's clock too, as ECO shows it.
-  const readerZone = readerTimeZone(useAppConfig().timezone);
+  // The reader's clock beside UTC: the timezone setting, else the system's, as news and footers read their times.
+  const readerZone = readerTimeZone(useReaderClockZone());
   const [catalystStatus] = usePluginConfigState<string>(CATALYST_POLL_STATUS, "Catalyst alerts check every five minutes while the app is open");
   const [json, setJson] = usePluginConfigState<string>(EVENT_ALERTS_KEY, "[]");
   // IV levels, calendar events, IPOs and disclosures are kept in their own lists, which released versions never read.
