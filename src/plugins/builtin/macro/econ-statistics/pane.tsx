@@ -190,6 +190,9 @@ export function EconStatisticsPane({ focused, width, height }: PaneProps) {
     // A CPI y/y a month short by design says which month has none, and why, rather than calling its latest stale.
     if (selected.yearGap) {
       const month = selected.yearGap.missingMonth;
+      // Short of room, the reading gives up its release day before the gap is cut.
+      const asOf = info.find((segment) => segment.id === "as-of")!;
+      asOf.variants = [[{ text: `reading for ${formatDaysInText(selected.reading)}${cutoff}`, tone: "muted" }]];
       info.push({ id: "year-gap", title: `${selected.yearGap.reason}.`,
         parts: [{ text: `${month} y/y not published`, tone: "muted" }],
         variants: [[{ text: `${month.slice(0, 3)} ${month.slice(-4)} y/y not published`, tone: "muted" }]] });
