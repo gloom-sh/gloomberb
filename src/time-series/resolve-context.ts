@@ -3,7 +3,7 @@ import type { PriceHistoryResult } from "../types/price-history";
 import { LiveBarAccumulator } from "./live-bars";
 import type { ChartBarSize, ChartResolutionSupport, ManualChartResolution } from "./resolution";
 import type { DataProvider, MarketDataRequestContext } from "../types/data-provider";
-import type { CorporateActionsData, EarningsAction, Quote, QuoteMetadata, TickerFinancials } from "../types/financials";
+import type { CorporateActionsData, EarningsAction, PricePoint, Quote, QuoteMetadata, TickerFinancials } from "../types/financials";
 import type { EarningsHistoryPayload } from "../api-client/earnings";
 import type { FredSeriesLoadResult, FredSeriesRequest } from "../sources/gloomberb-cloud/fred-series";
 import type { LoadFxCloses } from "./currency-conversion";
@@ -103,6 +103,8 @@ export class ChartResolveCache {
   readonly capabilitySeriesByRequest = new Map<string, Promise<ResolvedSeries>>();
   /** Forming bars per accumulated history, kept across live re-resolves. */
   readonly liveBars = new Map<string, LiveBarAccumulator>();
+  /** Complete daily bars for the current forming week/month, cached per day across live resolves. */
+  readonly formingPeriodDailyByKey = new Map<string, Promise<PricePoint[]>>();
   /** The loaded history each accumulated history last merged, so an unchanged load is not merged again. */
   readonly accumulatedFrom = new Map<string, LoadedPriceHistory>();
   /** Histories plotted by the latest resolve that follow the present. */

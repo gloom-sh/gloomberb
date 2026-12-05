@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { resetServerClockForTests, setForwardedServerClockOffset } from "../market-data/quotes/clock";
-import { appendLiveQuotePoint } from "./chart-data";
+import { appendLiveQuotePoint, keepsMultiSessionVolume } from "./chart-data";
 import type { PricePoint, Quote } from "../types/financials";
 
 function quoteFixture(overrides: Partial<Quote> = {}): Quote {
@@ -116,11 +116,45 @@ describe("appendLiveQuotePoint", () => {
       .toMatchObject({ open: 345, high: 345, low: 345, close: 345 });
   });
 
-  test("a weekly bar already holding days of its week keeps its open and widens to the session's range", () => {
-    const weekly: PricePoint[] = [{ date: new Date("2026-10-12T00:00:00Z"), open: 340, high: 348, low: 338, close: 342 }];
-    const quote = quoteFixture({ symbol: "AAPL", price: 349, open: 345, high: 350, low: 344, lastUpdated: Date.parse("2026-10-16T17:00:00Z") });
-    expect(appendLiveQuotePoint(weekly, quote, { now: quote.lastUpdated, mode: "ohlc", resolution: "1wk", exchange: "NASDAQ" }).at(-1))
-      .toMatchObject({ open: 340, high: 350, low: 338, close: 349 });
+  test("a weekly bar already holding days of its week keeps its open, widens to the session's range, and gates volume on explicit coverage", () => {
+    const weekly: PricePoint[] = [
+      { date: new Date("2026-10-05T00:00:00Z"), open: 335, high: 342, low: 333, close: 340, volume: 650_000 },
+      { date: new Date("2026-10-12T00:00:00Z"), open: 340, high: 348, low: 338, close: 342, volume: 159_000 },
+    ];
+    const mondayQuote = quoteFixture({ symbol: "AAPL", price: 345, open: 340, high: 346, low: 339, lastUpdated: Date.parse("2026-10-12T17:00:00Z") });
+    const wedQuote = quoteFixture({ symbol: "AAPL", price: 347, open: 344, high: 348, low: 343, lastUpdated: Date.parse("2026-10-14T17:00:00Z") });
+    const friQuote = quoteFixture({ symbol: "AAPL", price: 349, open: 345, high: 350, low: 344, lastUpdated: Date.parse("2026-10-16T17:00:00Z") });
+
+    // Monday is the first trading session of the week, so no earlier session can be missing.
+    expect(keepsMultiSessionVolume(mondayQuote, mondayQuote.lastUpdated, "1wk", "NASDAQ", undefined, "2026-10-12")).toBe(true);
+    expect(appendLiveQuotePoint(weekly, mondayQuote, { now: mondayQuote.lastUpdated, mode: "ohlc", resolution: "1wk", exchange: "NASDAQ" }).at(-1)?.volume)
+      .toBe(159_000);
+
+    // Mid-week without explicit coverage (or with stale Monday coverage) withholds volume while completed history stays intact.
+    expect(keepsMultiSessionVolume(wedQuote, wedQuote.lastUpdated, "1wk", "NASDAQ", undefined, "2026-10-12")).toBe(false);
+    expect(keepsMultiSessionVolume(wedQuote, wedQuote.lastUpdated, "1wk", "NASDAQ", {
+      periodStart: "2026-10-12", coveredThrough: "2026-10-12",
+    }, "2026-10-12")).toBe(false);
+    const unverified = appendLiveQuotePoint(weekly, friQuote, { now: friQuote.lastUpdated, mode: "ohlc", resolution: "1wk", exchange: "NASDAQ" });
+    expect(unverified[0]?.volume).toBe(650_000);
+    expect(unverified.at(-1)).toMatchObject({ open: 340, high: 350, low: 338, close: 349 });
+    expect(unverified.at(-1)?.volume).toBeUndefined();
+
+    // Explicit daily coverage through the quote's session keeps multi-session volume (weekly and monthly).
+    const verifiedCoverage = { periodStart: "2026-10-12", coveredThrough: "2026-10-16" };
+    expect(keepsMultiSessionVolume(friQuote, friQuote.lastUpdated, "1wk", "NASDAQ", verifiedCoverage, "2026-10-12")).toBe(true);
+    const verified = appendLiveQuotePoint(weekly, friQuote, {
+      now: friQuote.lastUpdated, mode: "ohlc", resolution: "1wk", exchange: "NASDAQ", volumeCoverage: verifiedCoverage,
+    });
+    expect(verified.at(-1)?.volume).toBe(159_000);
+
+    // Monthly mid-period follows the same rule, while daily and intraday always keep volume.
+    expect(keepsMultiSessionVolume(wedQuote, wedQuote.lastUpdated, "1mo", "NASDAQ", undefined, "2026-10-01")).toBe(false);
+    expect(keepsMultiSessionVolume(wedQuote, wedQuote.lastUpdated, "1mo", "NASDAQ", {
+      periodStart: "2026-10-01", coveredThrough: "2026-10-14",
+    }, "2026-10-01")).toBe(true);
+    expect(keepsMultiSessionVolume(wedQuote, wedQuote.lastUpdated, "1d", "NASDAQ")).toBe(true);
+    expect(keepsMultiSessionVolume(wedQuote, wedQuote.lastUpdated, "5m", "NASDAQ")).toBe(true);
   });
 
   test("merges a quote into a London-dated FX bar that opened at 23:00 UTC", () => {

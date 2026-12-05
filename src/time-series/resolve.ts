@@ -24,10 +24,28 @@ import {
   type ChartResolutionSupport,
   type ManualChartResolution,
 } from "./resolution";
-import { aggregatePriceBars, futuresOpenMinuteOf, withBuiltBarSize } from "./bar-aggregation";
+import {
+  aggregatePriceBars,
+  futuresOpenMinuteOf,
+  hasFormingPeriodDailyCoverage,
+  withBuiltBarSize,
+  withFormingCalendarPeriodBar,
+} from "./bar-aggregation";
+import {
+  calendarBarStart,
+  hasQuoteSessionVolume,
+  liveQuoteObservation,
+  startsCalendarPeriod,
+  type CalendarPeriodVolumeCoverage,
+} from "./chart-data";
+import { quoteTradingDay } from "../market-data/quotes/day-range";
+import { fetchHistoryResult } from "../sources/history-result";
+import { publicListingTarget } from "../sources/listing-target";
+import { hasLikelyQuoteUnitMismatch } from "../utils/currency-units";
+import { getPricePointTimestamp } from "../utils/price-history";
 import { TIME_RANGES, type TimeRange } from "./range";
 import type { DataProvider } from "../types/data-provider";
-import type { CorporateActionsData, EarningsAction, Quote, TickerFinancials } from "../types/financials";
+import type { CorporateActionsData, EarningsAction, PricePoint, Quote, TickerFinancials } from "../types/financials";
 import { mergeQuoteMetadata, quoteMetadataFromQuote, quoteMetadataMatchesTarget } from "../market-data/quotes/metadata";
 import { getSharedMarketDataCoordinator } from "../market-data/coordinator";
 import { resolveEntryData } from "../market-data/selectors";
@@ -873,6 +891,69 @@ async function resolveChartSpecPass(
     .flatMap((study) => study.inputSeriesIds));
   const historicalPriceSeries = new Map<string, ResolvedSeries>();
   const nativeComparisonSeries = new Map<string, ResolvedSeries>();
+  // Coalesce forming-period daily loads across series within one pass, while evicting
+  // incomplete results from the persistent per-day cache so later resolves can retry.
+  const passFormingPeriodDaily = new Map<string, Promise<PricePoint[]>>();
+  const loadFormingPeriodDaily = (
+    source: Extract<ChartSeriesSpec["source"], { kind: "security" }>,
+    resolution: "1wk" | "1mo",
+    periodStart: string,
+    quoteDay: string,
+    venue: string | undefined,
+    quoteHasVolume: boolean,
+  ): Promise<PricePoint[]> => {
+    const dailyKey = `${instrumentKey(source)}|${resolution}|${periodStart}|${quoteDay}`;
+    const passKey = `${dailyKey}|${quoteHasVolume ? 1 : 0}`;
+    const inPass = passFormingPeriodDaily.get(passKey);
+    if (inPass) return inPass;
+    const listing = { symbol: source.instrument.symbol, exchange: venue };
+    const covers = (points: readonly PricePoint[]) =>
+      hasFormingPeriodDailyCoverage(points, periodStart, quoteDay, listing, { quoteHasVolume });
+    const pending = (async (): Promise<PricePoint[]> => {
+      const cached = cache.formingPeriodDailyByKey.get(dailyKey);
+      if (cached) {
+        const cachedPoints = await cached;
+        if (covers(cachedPoints)) return cachedPoints;
+        if (cache.formingPeriodDailyByKey.get(dailyKey) === cached) {
+          cache.formingPeriodDailyByKey.delete(dailyKey);
+        }
+      }
+      const target = publicListingTarget(source.instrument.symbol, source.instrument.exchange);
+      const context = requestContext(source);
+      const fetchPromise = (async (): Promise<PricePoint[]> => {
+        const detail = await fetchHistoryResult(
+          sources.dataProvider!,
+          target.symbol,
+          target.exchange ?? "",
+          {
+            kind: "detail",
+            start: new Date(`${periodStart}T00:00:00Z`),
+            end: new Date(`${quoteDay}T23:59:59.999Z`),
+            interval: "1d",
+          },
+          context,
+        ).catch(() => null);
+        const detailPoints = detail?.points ?? [];
+        if (covers(detailPoints)) return detailPoints;
+        const ranged = await fetchHistoryResult(
+          sources.dataProvider!,
+          target.symbol,
+          target.exchange ?? "",
+          { kind: "resolution", range: resolution === "1wk" ? "1W" : "1M", resolution: "1d" },
+          context,
+        ).catch(() => null);
+        return [...(ranged?.points ?? []), ...detailPoints];
+      })();
+      cache.formingPeriodDailyByKey.set(dailyKey, fetchPromise);
+      const dailyPoints = await fetchPromise;
+      if (!covers(dailyPoints) && cache.formingPeriodDailyByKey.get(dailyKey) === fetchPromise) {
+        cache.formingPeriodDailyByKey.delete(dailyKey);
+      }
+      return dailyPoints;
+    })();
+    passFormingPeriodDaily.set(passKey, pending);
+    return pending;
+  };
   const loaded = await Promise.all(spec.series.map(async (seriesSpec, index) => {
     if (!calculationSeriesIds.has(seriesSpec.id)) return null;
     const { warnings, errors, priorityWarnings, coverageNotices } = quietSeriesIds.has(seriesSpec.id)
@@ -1018,11 +1099,64 @@ async function resolveChartSpecPass(
           ? reconcileUsDailyClose(history.points, merged.quote, { now: observationNow,
             venue: resolvedSource.instrument.exchange, assetCategory: quoteMetadata?.instrumentType })
           : history.points;
-        merged = { ...mergeHistory(merged, comparisonHistory, undefined, observationNow,
+        let basePoints = comparisonHistory;
+        let volumeCoverage: CalendarPeriodVolumeCoverage | undefined;
+        // For weekly/monthly charts mid-period, fetch the forming period's daily bars so
+        // volume equals the verified sum of every session rather than one day's or a subtotal.
+        if (
+          (liveBarResolution === "1wk" || liveBarResolution === "1mo")
+          && marketField
+          && !comparedSeriesIds.has(seriesSpec.id)
+          && merged.quote
+          && sources.dataProvider
+        ) {
+          const observation = liveQuoteObservation(
+            merged.quote,
+            observationNow,
+            resolvedSource.instrument.instrument?.secType,
+            "regular",
+          );
+          if (observation) {
+            const venue = resolvedSource.instrument.exchange || merged.quote.listingExchangeName || merged.quote.exchangeName;
+            const observationDay = calendarBarStart(observation.time, "1d", venue, false);
+            const declaredDay = quoteTradingDay(merged.quote);
+            const quoteDay = !declaredDay || declaredDay === observationDay ? (declaredDay ?? observationDay) : null;
+            const latestBar = comparisonHistory.at(-1);
+            const unitMismatch = !!latestBar && hasLikelyQuoteUnitMismatch(
+              { currency: merged.quote.currency, price: latestBar.close },
+              { currency: merged.quote.currency, price: observation.price },
+            );
+            if (quoteDay && !unitMismatch) {
+              const periodStart = calendarBarStart(Date.parse(`${quoteDay}T00:00:00Z`), liveBarResolution, venue);
+              const latestPeriod = latestBar ? calendarBarStart(getPricePointTimestamp(latestBar), liveBarResolution, venue) : null;
+              if (!startsCalendarPeriod(quoteDay, liveBarResolution, venue) && (!latestPeriod || latestPeriod <= periodStart)) {
+                const dailyPoints = await loadFormingPeriodDaily(
+                  resolvedSource,
+                  liveBarResolution,
+                  periodStart,
+                  quoteDay,
+                  venue,
+                  hasQuoteSessionVolume(merged.quote),
+                );
+                if (dailyPoints.length > 0) {
+                  const built = withFormingCalendarPeriodBar(comparisonHistory, dailyPoints, merged.quote, liveBarResolution, {
+                    symbol: resolvedSource.instrument.symbol,
+                    exchange: venue,
+                    now: observationNow,
+                    assetCategory: resolvedSource.instrument.instrument?.secType,
+                  });
+                  basePoints = built.points;
+                  volumeCoverage = built.volumeCoverage;
+                }
+              }
+            }
+          }
+        }
+        merged = { ...mergeHistory(merged, basePoints, undefined, observationNow,
           liveBarResolution ?? undefined, resolvedSource.instrument.exchange,
           liveBarResolution != null && !comparedSeriesIds.has(seriesSpec.id), resolvedSource.instrument.instrument?.secType,
           { bars: marketField && history.accumulationKey ? cache.liveBarsFor(history.accumulationKey) : undefined,
-            since: sources.liveSince, session: history.session, extendedHours: history.extendedHours === true,
+            since: sources.liveSince, session: history.session, volumeCoverage, extendedHours: history.extendedHours === true,
             bellPair: marketField ? chartBellPairOf(quoteOverride) : undefined }),
           priceHistoryResolution: history.resolution, priceHistoryRequestKey: history.requestKey,
           priceHistorySession: history.session, priceHistorySourceKey: history.sourceKey };
