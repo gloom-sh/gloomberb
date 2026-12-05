@@ -72,7 +72,7 @@ function regularSession(date: string): { open: number; close: number } | null {
 }
 
 /** The instrument's own US listed options regular session (16:00 ET for equities; 16:15 ET for ETF/index options). */
-export function regularUsOptionsSession(
+function regularUsOptionsSession(
   date: string,
   instrument?: OptionsSessionInstrument | null,
 ): { open: number; close: number } | null {
