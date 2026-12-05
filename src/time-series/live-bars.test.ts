@@ -856,6 +856,82 @@ describe("reconcileChartTail", () => {
     expect(afterGap.at(-1)?.date.toISOString()).toBe("2026-11-30T00:00:00.000Z");
     expect(afterGap.at(-1)?.volume).toBeUndefined();
 
+    // Warmed accumulator rolling from Friday (100K) to Monday (159K >= 100K) resets at session open instead of subtracting Friday.
+    const mondayAfterLowerFriday = new LiveBarAccumulator();
+    mondayAfterLowerFriday.apply(weeklyHistory, { ...priorFridayQuote, volume: 100_000 }, {
+      now: Date.parse("2026-11-27T21:30:00Z"),
+      resolution: "1wk",
+      exchange: "TSXV",
+    });
+    const mondayHigher = mondayAfterLowerFriday.apply(weeklyHistory, {
+      ...mondayQuote,
+      changeSessionDate: "2026-11-30",
+      volume: 159_000,
+    }, {
+      now: Date.parse("2026-11-30T21:30:00Z"),
+      resolution: "1wk",
+      exchange: "TSXV",
+    });
+    expect(mondayHigher.at(-1)?.volume).toBe(159_000);
+
+    // Once a forming weekly bar rolls from Monday into a later trading day without daily history, withhold weekly volume.
+    const rolledToWed = mondayAfterLowerFriday.apply(weeklyHistory, wednesdayQuote, {
+      now: Date.parse("2026-12-02T21:30:00Z"),
+      resolution: "1wk",
+      exchange: "TSXV",
+    });
+    expect(rolledToWed.at(-1)?.date.toISOString()).toBe("2026-11-30T00:00:00.000Z");
+    expect(rolledToWed.at(-1)?.volume).toBeUndefined();
+
+    // Warmed accumulator with a volume-less first Monday quote never leaks Friday's count and captures Monday's count once volume arrives.
+    const mondayNoVolFirst = new LiveBarAccumulator();
+    mondayNoVolFirst.apply(weeklyHistory, priorFridayQuote, {
+      now: Date.parse("2026-11-27T21:30:00Z"),
+      resolution: "1wk",
+      exchange: "TSXV",
+    });
+    const mondayWithoutVol = mondayNoVolFirst.apply(weeklyHistory, {
+      ...mondayQuote,
+      changeSessionDate: "2026-11-30",
+      lastUpdated: Date.parse("2026-11-30T15:00:00Z"),
+      marketState: "REGULAR",
+      volume: undefined,
+    }, {
+      now: Date.parse("2026-11-30T15:05:00Z"),
+      resolution: "1wk",
+      exchange: "TSXV",
+    });
+    expect(mondayWithoutVol.at(-1)?.volume).toBeUndefined();
+    const mondayLaterVol = mondayNoVolFirst.apply(weeklyHistory, {
+      ...mondayQuote,
+      changeSessionDate: "2026-11-30",
+      lastUpdated: Date.parse("2026-11-30T16:00:00Z"),
+      marketState: "REGULAR",
+      volume: 250_000,
+    }, {
+      now: Date.parse("2026-11-30T16:05:00Z"),
+      resolution: "1wk",
+      exchange: "TSXV",
+    });
+    expect(mondayLaterVol.at(-1)?.volume).toBe(250_000);
+
+    // Existing weekly anchor bar does not absorb Wednesday's session volume after an unwatched Tuesday gap.
+    const anchorHistory = [...weeklyHistory, dated("2026-11-30", 0.26, 0.275, 0.255, 0.27, 159_000)];
+    const anchorGap = new LiveBarAccumulator();
+    anchorGap.apply(anchorHistory, { ...mondayQuote, changeSessionDate: "2026-11-30", volume: 159_000 }, {
+      now: Date.parse("2026-11-30T21:30:00Z"),
+      resolution: "1wk",
+      exchange: "TSXV",
+      session: { observedAt: Date.parse("2026-11-30T21:00:00Z") },
+    });
+    const anchorAfterGap = anchorGap.apply(anchorHistory, { ...wednesdayQuote, volume: 100_000 }, {
+      now: Date.parse("2026-12-02T21:30:00Z"),
+      resolution: "1wk",
+      exchange: "TSXV",
+      session: { observedAt: Date.parse("2026-11-30T21:00:00Z") },
+    });
+    expect(anchorAfterGap.at(-1)?.volume).toBe(159_000);
+
     // Detail daily rows with a missing-volume Wednesday still trigger the ranged fallback to recover full weekly volume.
     const missingWedVolDaily = weekDaily.map((bar, index) =>
       index === 2 ? { date: bar.date, open: bar.open, high: bar.high, low: bar.low, close: bar.close } : bar,

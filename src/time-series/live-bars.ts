@@ -152,6 +152,7 @@ export class LiveBarAccumulator {
   private bars: FormedBar[] = [];
   private lastQuote: Quote | undefined;
   private lastTime = Number.NEGATIVE_INFINITY;
+  private lastVolumeTime = Number.NEGATIVE_INFINITY;
   private lastMembershipTime = Number.NEGATIVE_INFINITY;
   private lastReplayedBell = Number.NEGATIVE_INFINITY;
   private lastPrice = Number.NaN;
@@ -334,25 +335,45 @@ export class LiveBarAccumulator {
     const preMarket = !!quote.marketState && PRE_MARKET_STATES.has(quote.marketState);
     const previousTime = this.lastTime;
     const cashArrivedFirst = previousTime === time && this.lastMembershipTime === time - 1;
+    const crossesBell = afterHoursStart !== undefined && latestBarTime < afterHoursStart && onSameVenueDay(latestBarTime, afterHoursStart, exchange);
+    const multiSession = resolution === "1wk" || resolution === "1mo";
+    const newDay = calendar && Number.isFinite(previousTime)
+      && calendarBarStart(time, "1d", exchange, false) !== calendarBarStart(previousTime, "1d", exchange, false);
+    const newVolumeDay = calendar && Number.isFinite(this.lastVolumeTime)
+      && calendarBarStart(time, "1d", exchange, false) !== calendarBarStart(this.lastVolumeTime, "1d", exchange, false);
     const beforeVolume = this.cumulative;
     let previous = beforeVolume;
-    if (volume !== null && previous !== null && volume < previous) {
-      // A new session's count starts from zero and all of it belongs to the
-      // calendar bar it falls in. Any other drop re-anchors the count lower;
-      // volume already attributed to bars stays and only later trades are added.
-      const restarted = calendar && ((this.lastPreMarket && !preMarket)
-        || calendarBarStart(time, "1d", exchange, false) !== calendarBarStart(previousTime, "1d", exchange, false));
+    if (multiSession && newDay) {
+      // Across trading days inside a weekly/monthly bar, single-session quotes cannot prove
+      // prior sessions' closing totals or detect skipped days: withhold forming-bar volume
+      // and freeze any existing anchor delta before the new session's count shifts.
+      if (forming && !crossesBell && this.inBar(membershipTime, forming.time, options, exchange)) {
+        forming.volumeStart = null;
+        forming.point = null;
+      } else if (!forming && !crossesBell && this.inBar(membershipTime, anchor.time, options, exchange)) {
+        anchor.volumeEnd ??= previous;
+      }
+    }
+    const restarted = calendar && !preMarket && previous !== null
+      && (this.lastPreMarket || newVolumeDay);
+    if (volume !== null && previous !== null && (restarted || volume < previous)) {
+      // A new regular session's count starts from zero even when its first observed
+      // volume exceeds the prior session's last print. Any other drop re-anchors the
+      // count lower; volume already attributed to bars stays and only later trades are added.
       const base = restarted ? 0 : volume;
       this.shiftVolumes(previous - base);
       previous = base;
     }
     if (volume !== null) {
       const observedAt = options.session?.observedAt;
-      if (anchor.volumeBase === null && this.observedSince(observedAt, time)) {
-        anchor.volumeBase = previous !== null && this.observedSince(observedAt, previousTime) ? previous : volume;
+      const sameObservedDay = !multiSession || observedAt === undefined
+        || calendarBarStart(time, "1d", exchange, false) === calendarBarStart(observedAt, "1d", exchange, false);
+      if (anchor.volumeBase === null && this.observedSince(observedAt, time) && sameObservedDay) {
+        anchor.volumeBase = previous !== null && this.observedSince(observedAt, previousTime) && !restarted ? previous : volume;
       }
       if (forming && forming.volumeEnd === null && volume !== this.cumulative) forming.point = null;
       this.cumulative = volume;
+      this.lastVolumeTime = time;
     }
     this.lastTime = time;
     this.lastMembershipTime = membershipTime;
@@ -360,7 +381,6 @@ export class LiveBarAccumulator {
     this.lastPreMarket = preMarket;
     this.version += 1;
 
-    const crossesBell = afterHoursStart !== undefined && latestBarTime < afterHoursStart && onSameVenueDay(latestBarTime, afterHoursStart, exchange);
     if (forming && !crossesBell && this.inBar(membershipTime, forming.time, options, exchange)) {
       if (forming.bellBoundary && time === forming.time && volume !== null) forming.bellBoundary.extendedVolumeKnown = true;
       forming.high = Math.max(forming.high, price, range?.high ?? price);
@@ -410,10 +430,18 @@ export class LiveBarAccumulator {
     // Mid-week or mid-month without prior days' bars, leave volume unset so a
     // single day's count is never shown as the period's total.
     const quoteDay = quoteTradingDay(quote) ?? calendarBarStart(time, "1d", exchange, false);
+    const quoteDayInBar = !multiSession
+      || calendarBarStart(Date.parse(`${quoteDay}T00:00:00Z`), resolution, exchange) === calendarBarStart(barTime, resolution, exchange);
     const startsPeriod = !calendar || resolution === "1d"
-      || startsCalendarPeriod(quoteDay, resolution as "1wk" | "1mo", exchange);
+      || (quoteDayInBar && startsCalendarPeriod(quoteDay, resolution as "1wk" | "1mo", exchange));
     const sessionCount = calendar && previous === null && !preMarket && startsPeriod;
-    const volumeStart = calendar && !startsPeriod ? null : sessionCount ? 0 : previous ?? volume;
+    const volumeStart = calendar && !startsPeriod
+      ? null
+      : calendar && preMarket
+        ? volume
+        : sessionCount
+          ? 0
+          : previous ?? volume;
     this.bars.push({
       time: barTime,
       open: range?.open ?? price,
@@ -443,7 +471,8 @@ export class LiveBarAccumulator {
       if (anchor.open !== null && anchor.close !== null) {
         const close = anchor.close;
         value = { ...latest, open: anchor.open, high: Math.max(anchor.high ?? close, anchor.open, close),
-          low: Math.min(anchor.low ?? close, anchor.open, close), close, ...this.cumulative !== null ? { volume: this.cumulative } : {} };
+          low: Math.min(anchor.low ?? close, anchor.open, close), close,
+          ...this.cumulative !== null && anchor.volumeEnd === null ? { volume: this.cumulative } : {} };
       }
     } else {
       let volume = latest.volume;
