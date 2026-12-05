@@ -1,6 +1,8 @@
+import type { InstrumentSearchResult } from "../../types/instrument";
 import { canonicalExchange, isUsListingExchange } from "../../utils/exchanges";
 import { companyLines, companyNameExtraWords, companyNameMatch, namedByService, otherLegalFormCompany, runTogether, type CompanyLineFacts } from "../company-name";
-import { answersOnlyByKeyword, classifyInstrumentKind, getIssuerGroupKey, isPlaceholderLine, isQualifiedTickerQuery, normalizeTickerSymbol, readsAsUsTicker } from "./ranking";
+import { majorListings } from "./major-listings";
+import { answersOnlyByKeyword, classifyInstrumentKind, getIssuerGroupKey, isPlaceholderLine, isQualifiedTickerQuery, normalizeSearchText, normalizeTickerSymbol, readsAsUsTicker } from "./ranking";
 import type { TickerSearchCandidate } from "./types";
 
 /** Venues that only quote shares listed elsewhere: the OTC tiers, Frankfurt's open market and Germany's regional exchanges. */
@@ -165,6 +167,82 @@ function isListedEquity(candidate: TickerSearchCandidate): boolean {
     && (candidate.instrumentClass === "equity" || candidate.instrumentClass === "other");
 }
 
+function nameHoldsQueryWords(query: string, name: string | null | undefined): boolean {
+  const asked = normalizeSearchText(query).split(" ").filter(Boolean);
+  if (asked.length === 0) return false;
+  const words = normalizeSearchText(name ?? "").split(" ").filter(Boolean);
+  const held = new Set(words);
+  return asked.every((word, index) =>
+    held.has(word) || (index === asked.length - 1 && words.some((part) => part.startsWith(word))));
+}
+
+function baseFundSymbol(symbol: string): string {
+  return normalizeTickerSymbol(symbol).replace(/\.[A-Z]{2,3}$/, "");
+}
+
+/**
+ * When a name search returns foreign lines of a US fund (such as SPY on ASX/CXA
+ * for "SPDR S&P 500") without the US home listing, supplement the US home ETF
+ * from the shipped major-listings directory so CLI and TUI rank the primary US
+ * listing first even on a fresh profile.
+ */
+export async function supplementUsFundHomeListings(
+  query: string,
+  results: readonly InstrumentSearchResult[],
+): Promise<InstrumentSearchResult[]> {
+  const trimmed = query.trim();
+  if (!trimmed || isQualifiedTickerQuery(trimmed)) return [...results];
+  const letters = (trimmed.match(/\p{L}/gu) ?? []).length;
+  if (letters < 3 || (/\d/.test(trimmed) && !/\s/.test(trimmed))) return [...results];
+  const presentUs = new Set(
+    results
+      .filter((row) => classifyInstrumentKind(row.type) === "fund" && isUsListingExchange(canonicalExchange(row.exchange)))
+      .map((row) => baseFundSymbol(row.symbol)),
+  );
+  const missingSymbols: string[] = [];
+  for (const row of results) {
+    if (classifyInstrumentKind(row.type) !== "fund") continue;
+    if (isUsListingExchange(canonicalExchange(row.exchange))) continue;
+    if (/\bUCITS\b/i.test(row.name ?? "")) continue;
+    if (!nameHoldsQueryWords(trimmed, row.name)) continue;
+    const sym = baseFundSymbol(row.symbol);
+    if (!/^[A-Z]{1,5}$/.test(sym) || presentUs.has(sym) || missingSymbols.includes(sym)) continue;
+    missingSymbols.push(sym);
+    if (missingSymbols.length >= 3) break;
+  }
+  if (missingSymbols.length === 0) return [...results];
+  const missingSet = new Set(missingSymbols);
+  const directory = await majorListings();
+  const added: InstrumentSearchResult[] = [];
+  const seen = new Set<string>();
+  for (const [symbol, name, exchange, type, currency, primaryExchange, _home, popularity, more] of directory) {
+    const sym = baseFundSymbol(symbol);
+    if (!missingSet.has(sym) || seen.has(sym)) continue;
+    if (classifyInstrumentKind(type) !== "fund") continue;
+    if (!isUsListingExchange(canonicalExchange(exchange))) continue;
+    if (!nameHoldsQueryWords(trimmed, name)) continue;
+    seen.add(sym);
+    const existingAliases = more?.searchAliases ?? [];
+    const searchAliases = existingAliases.some((alias) => normalizeSearchText(alias) === normalizeSearchText(trimmed))
+      ? existingAliases
+      : [...existingAliases, trimmed];
+    added.push({
+      ...more,
+      providerId: more?.providerId ?? "gloomberb-cloud",
+      symbol,
+      name,
+      exchange,
+      type,
+      ...(currency ? { currency } : {}),
+      ...(primaryExchange ? { primaryExchange } : {}),
+      homeListing: true,
+      ...(popularity != null ? { popularity } : {}),
+      searchAliases,
+    });
+  }
+  return added.length > 0 ? [...added, ...results] : [...results];
+}
+
 /**
  * The company search lists first is listed under its home line, its common stock on its home exchange,
  * ahead of its depositary receipts: "Sony" and "LVMH" match receipts' tickers (SONY in New York, LVMH in Toronto), and a provider can file Toyota's NYSE receipt before Tokyo's 7203.
@@ -174,6 +252,15 @@ export function withHomeListingLead<T extends TickerSearchCandidate>(items: T[],
   const namedHome = items.find((item) => item.result?.preferredNameMatch === true && item.homeListing === true
     && item.instrumentClass === "equity" && isListedEquity(item) && item.result && namedByService(query, item.result));
   if (namedHome && items[0] && !items[0].saved) return namedHome === items[0] ? items : moveAhead(items, namedHome, items[0]);
+  // A US home fund listing marked as home or matching a leading foreign copy of the same symbol leads its copies.
+  const firstUnsaved = items.find((item) => !item.saved && item.kind === "search");
+  if (firstUnsaved && firstUnsaved.instrumentClass === "fund" && !isUsListingExchange(candidateExchange(firstUnsaved))) {
+    const usFundHome = items.find((item) => !item.saved && item.kind === "search" && item.instrumentClass === "fund"
+      && isUsListingExchange(candidateExchange(item))
+      && (item.homeListing === true || baseFundSymbol(item.symbol) === baseFundSymbol(firstUnsaved.symbol))
+      && nameHoldsQueryWords(query, candidateName(item)));
+    if (usFundHome) return moveAhead(items, usFundHome, firstUnsaved);
+  }
   const lead = items.find((item) => item.instrumentClass !== "fund" && item.instrumentClass !== "derivative"
     && !answersOnlyByKeyword(item, query));
   if (!lead || !isListedEquity(lead)) return items;

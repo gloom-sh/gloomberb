@@ -1,5 +1,6 @@
 import { apiClient } from "../../api-client";
 import { majorListings } from "../../tickers/search/major-listings";
+import { classifyInstrumentKind } from "../../tickers/search/ranking";
 import type { InstrumentSearchResult } from "../../types/instrument";
 import { settleWithin } from "../../utils/async-deadline";
 import { CENTRAL_BANKS, centralBankNames } from "../../utils/central-banks";
@@ -48,12 +49,26 @@ const NOT_TICKERS = new Set([
 const BANK_WORDS = new Set(CENTRAL_BANKS.flatMap((bank) => centralBankNames(bank))
   .filter((name) => /^[A-Za-z]+$/.test(name)).map((name) => name.toUpperCase()));
 
-let majorUsSymbols: Promise<ReadonlyMap<string, string>> | null = null;
+type TickerQuestionKind = "equity" | "fund" | "index" | "other";
+
+interface KnownUsListing {
+  exchange: string;
+  kind: TickerQuestionKind;
+}
+
+function tickerKindOf(type?: string | null): TickerQuestionKind {
+  const kind = classifyInstrumentKind(type ?? "");
+  if (kind === "equity" || kind === "fund" || kind === "index") return kind;
+  return "other";
+}
+
+let majorUsSymbols: Promise<ReadonlyMap<string, KnownUsListing>> | null = null;
 
 /** The US listings shipped with the app, read the first time a question names a symbol, so a launch never loads them. */
-function knownUsSymbols(): Promise<ReadonlyMap<string, string>> {
+function knownUsSymbols(): Promise<ReadonlyMap<string, KnownUsListing>> {
   majorUsSymbols ??= majorListings().then((listings) => new Map(listings
-    .filter(([, , exchange]) => isUsListingExchange(exchange)).map(([symbol, , exchange]) => [symbol.toUpperCase(), exchange])));
+    .filter(([, , exchange]) => isUsListingExchange(exchange))
+    .map(([symbol, , exchange, type]) => [symbol.toUpperCase(), { exchange, kind: tickerKindOf(type) }])));
   return majorUsSymbols;
 }
 
@@ -61,8 +76,13 @@ const TICKER_WORD = /(?<![\p{L}\p{N}&/.$:\-])(\$)?([A-Za-z0-9]+(?:[.\-][A-Za-z0-
 const QUESTION_LISTING_WAIT_MS = 2_000;
 const MAX_QUESTION_LOOKUPS = 12;
 
+interface ResolvedQuestionTicker {
+  input: string;
+  kind: TickerQuestionKind;
+}
+
 /** A qualified listing is one token. Bare words still follow the CLI's US-first convention. */
-async function questionTickers(question: string, functionCodes: ReadonlySet<string> = new Set()): Promise<string[]> {
+async function questionTickers(question: string, functionCodes: ReadonlySet<string> = new Set()): Promise<ResolvedQuestionTicker[]> {
   const mixedCase = /\p{Ll}/u.test(question);
   const macro = asksAboutRatesOrMacro(question);
   const candidates = new Map<string, { symbol: string; venue?: string; cashtag?: boolean }>();
@@ -85,28 +105,32 @@ async function questionTickers(question: string, functionCodes: ReadonlySet<stri
   const results = asked.length ? await settleWithin(
     apiClient.searchInstrumentsBatch(asked, 40, { signal: AbortSignal.timeout(QUESTION_LISTING_WAIT_MS) })
       .catch(logFailure("cli.ticker-question", "Checking question listings failed", null)), QUESTION_LISTING_WAIT_MS) : null;
-  const found = new Map<string, string>();
+  const found = new Map<string, ResolvedQuestionTicker>();
   for (const [token, { symbol, venue }] of candidates) {
     const venues = exchangeCodeVenues(venue);
     const rows = venue ? venues.flatMap((exchange) => results?.get(publicTickerKey(symbol, exchange)) ?? []) : results?.get(token) ?? [];
     const listing = questionListing(symbol, venues, rows, venue ? undefined : known.get(symbol));
-    if (listing && (!found.has(listing.key) || venue)) found.set(listing.key, listing.input);
+    if (listing && (!found.has(listing.key) || venue)) found.set(listing.key, { input: listing.input, kind: listing.kind });
   }
   return [...found.values()];
 }
 
-function questionListing(symbol: string, venues: readonly string[], rows: readonly InstrumentSearchResult[], knownUs?: string) {
-  const matching = new Set(rows.flatMap((row) => {
+function questionListing(symbol: string, venues: readonly string[], rows: readonly InstrumentSearchResult[], knownUs?: KnownUsListing) {
+  const matching = new Map<string, TickerQuestionKind>();
+  for (const row of rows) {
     const parsed = parsePublicTickerKey(row.symbol);
     const exchange = parsed.exchange ?? (row.exchange === "SMART" ? row.primaryExchange : row.exchange || row.primaryExchange);
     const [canonical] = exchangeCodeVenues(exchange);
-    return parsed.symbol === symbol && canonical && (!venues.length || venues.includes(canonical)) ? [canonical] : [];
-  }));
-  const us = !venues.length && (knownUs ?? [...matching].find(isUsListingExchange));
-  if (us) return { key: publicTickerKey(symbol, us), input: symbol };
+    if (parsed.symbol === symbol && canonical && (!venues.length || venues.includes(canonical)) && !matching.has(canonical)) {
+      matching.set(canonical, tickerKindOf(row.type));
+    }
+  }
+  const us = !venues.length && (knownUs?.exchange ?? [...matching.keys()].find(isUsListingExchange));
+  if (us) return { key: publicTickerKey(symbol, us), input: symbol, kind: knownUs?.kind ?? matching.get(us) ?? "other" };
   if (matching.size !== 1) return null;
-  const key = publicTickerKey(symbol, [...matching][0]!);
-  return { key, input: canonicalTickerKey(key) };
+  const [[onlyVenue, onlyKind]] = [...matching.entries()];
+  const key = publicTickerKey(symbol, onlyVenue!);
+  return { key, input: canonicalTickerKey(key), kind: onlyKind! };
 }
 
 const MONTHS = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"];
@@ -216,11 +240,18 @@ const IMPLIED_GROWTH = /\b(?:implied|priced[- ]in|price implies|market[- ]implie
 const VALUATION = /\b(?:valuations?|valued|valuing|cheap(?:er|est)?|expensive|over-?valued|under-?valued|multiples?|p\/e|pe ratios?|fcf yields?|free cash flow yields?|ev\/s(?:ales)?)\b/;
 /** A ranking of the tickers that names no price move or window: RV's columns rank them. */
 const RANKING = /\brank(?:s|ed|ing)?\b/;
+/** Options, skew, IV, and hedging asks for a named ticker. */
+const HEDGE_SCENARIO = /\b(?:tail\s+hedg\w*|put\s+hedg\w*|protective\s+put|collar|option\s+scenario|payoff|hedg\w*[^.?!]*\b(?:puts?|options?)|(?:puts?|options?)[^.?!]*\bhedg\w*)\b/;
+const VOL_SKEW = /\b(?:implied\s+vol\w*|vol(?:atility)?\s+surface|put\s+skew|vol(?:atility)?\s+skew|skew)\b/;
+const IV_HISTORY = /\b(?:iv\s+(?:rank|percentile|pctl|history)|implied\s+vol\w*\s+(?:rank|percentile|history)|vol\s+comp\w*)\b/;
+const OPTIONS_CHAIN = /\b(?:options?\s+chain|put\s+cost|option\s+cost|puts?|calls?|strikes?|expir(?:y|ies|ation))\b/;
+/** Company-only functions that error on ETFs, funds, and indices. */
+const COMPANY_ONLY_CODES = new Set<TickerQuestionFunction["code"]>(["CN", "ANR", "GUIDE", "RDCF"]);
 
 /** A function a ticker question is answered with, and how to run it for the tickers named. */
 interface TickerQuestionFunction {
   /** The function's code, as `gloom fn` and the command bar take it. */
-  code: "CMP" | "HP" | "QQ" | "CN" | "ANR" | "GUIDE" | "HDS" | "DES" | "RDCF" | "RV";
+  code: "CMP" | "HP" | "QQ" | "CN" | "ANR" | "GUIDE" | "HDS" | "DES" | "RDCF" | "RV" | "OMON" | "OVDV" | "OSA" | "VCA";
   /** As `gloom fn` takes it after the code (`DAL,UAL,AAL --from 2026-11-09 --to 2026-11-13`). */
   argument: string;
   /** As the command bar takes it after the code (`DAL,UAL,AAL`). */
@@ -232,6 +263,8 @@ export interface TickerQuestion {
   tickers: string[];
   /** The first verified listing, used by functions that take one. */
   primary: string;
+  /** Detected asset class of the primary listing so ETFs and indices skip company-only functions. */
+  primaryKind: TickerQuestionKind;
   functions: TickerQuestionFunction[];
 }
 
@@ -263,10 +296,19 @@ export async function tickerQuestion(
   question: string,
   { now = new Date(), functionCodes }: { now?: Date; functionCodes?: ReadonlySet<string> } = {},
 ): Promise<TickerQuestion | null> {
-  const tickers = await questionTickers(question, functionCodes);
-  if (tickers.length === 0) return null;
+  const resolved = await questionTickers(question, functionCodes);
+  if (resolved.length === 0) return null;
+  const tickers = resolved.map((entry) => entry.input);
+  const kinds = new Map(resolved.map((entry) => [entry.input, entry.kind]));
   const text = question.toLowerCase();
   const primary = tickers[0]!;
+  const primaryKind = resolved[0]!.kind;
+  const allowsCompany = (ticker = primary) => {
+    const kind = kinds.get(ticker) ?? "other";
+    return kind !== "fund" && kind !== "index";
+  };
+  const keepCompatible = (fns: TickerQuestionFunction[], targetFor = (fn: TickerQuestionFunction) => fn.input.split(",")[0] ?? primary) =>
+    fns.filter((fn) => !COMPANY_ONLY_CODES.has(fn.code) || allowsCompany(targetFor(fn)));
   const window = questionWindow(question, now) ?? questionYear(question, now);
   const span = questionSpan(text);
   const one = (code: TickerQuestionFunction["code"], ticker = primary): TickerQuestionFunction => ({ code, argument: ticker, input: ticker });
@@ -275,18 +317,44 @@ export async function tickerQuestion(
   const list = tickers.join(",");
   const relative = { code: "RV" as const, argument: list, input: list };
   if (IMPLIED_GROWTH.test(text)) {
-    return { tickers, primary, functions: [one("RDCF"), ...(tickers.length > 1 ? [relative] : []), ...tickers.slice(1).map((ticker) => one("RDCF", ticker))] };
+    return {
+      tickers, primary, primaryKind,
+      functions: keepCompatible([one("RDCF"), ...(tickers.length > 1 ? [relative] : []), ...tickers.slice(1).map((ticker) => one("RDCF", ticker))]),
+    };
   }
-  if (VALUATION.test(text)) return { tickers, primary, functions: [relative, ...tickers.map((ticker) => one("RDCF", ticker))] };
+  if (VALUATION.test(text)) {
+    return { tickers, primary, primaryKind, functions: keepCompatible([relative, ...tickers.map((ticker) => one("RDCF", ticker))]) };
+  }
+  const optionFns: TickerQuestionFunction[] = [
+    ...(HEDGE_SCENARIO.test(text) ? [one("OSA")] : []),
+    ...(IV_HISTORY.test(text) ? [one("VCA")] : []),
+    ...(VOL_SKEW.test(text) ? [one("OVDV")] : []),
+    ...(OPTIONS_CHAIN.test(text) ? [one("OMON")] : []),
+  ];
+  if (optionFns.length > 0) {
+    const asksPrice = /\b(?:current\s+price|prices?,)\b/.test(text);
+    const functions = asksPrice ? [one("DES"), ...optionFns] : optionFns;
+    return { tickers, primary, primaryKind, functions };
+  }
+  // A single-ETF yield/duration comparison against Treasuries needs DES + GC, not HP/CN/ANR.
+  const bondCompareOnly = tickers.length === 1 && primaryKind === "fund" && asksAboutRatesOrMacro(question)
+    && !window && !span && /\b(?:yield|duration)\b/.test(text);
+  if (bondCompareOnly) {
+    return { tickers, primary, primaryKind, functions: [one("DES")] };
+  }
   if (window || span || PRICE_MOVE.test(text)) {
-    return { tickers, primary, functions: [priceFunction(tickers, window, span, now), one("CN"), one("ANR")] };
+    const price = priceFunction(tickers, window, span, now);
+    const follow = allowsCompany() ? [one("CN"), one("ANR")] : [one("DES")];
+    return { tickers, primary, primaryKind, functions: [price, ...follow] };
   }
-  if (RANKING.test(text)) return { tickers, primary, functions: [relative, ...tickers.map((ticker) => one("RDCF", ticker))] };
-  const asked: TickerQuestionFunction[] = [
+  if (RANKING.test(text)) {
+    return { tickers, primary, primaryKind, functions: keepCompatible([relative, ...tickers.map((ticker) => one("RDCF", ticker))]) };
+  }
+  const asked: TickerQuestionFunction[] = keepCompatible([
     ...(GUIDANCE.test(text) ? [one("GUIDE")] : []),
     ...(HOLDERS.test(text) ? [one("HDS")] : []),
     ...(ANALYSTS.test(text) ? [one("ANR")] : []),
     ...(NEWS.test(text) ? [one("CN")] : []),
-  ];
-  return { tickers, primary, functions: asked };
+  ]);
+  return { tickers, primary, primaryKind, functions: asked };
 }

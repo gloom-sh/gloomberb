@@ -38,14 +38,16 @@ const RATES = /\b(?:policy rates?|rate decisions?|central banks?|interest rates?
  * cut?"): "Did UAL raise or cut its guidance?" is a company's.
  */
 const RATE_MOVES = /\b(?:hike[sd]?|hiking|cuts?|easing|tightening)\b/;
-/** A dividend or earnings yield is a stock's, not a bond's. */
-const CURVE = /(?<!(?:dividend|earnings|fcf) )\b(?:yields?|curves?|bonds?|govvies|2s10s|5s30s|\d+-?(?:y|yr|year)s?|tenors?|steepen\w*|flatten\w*|invert\w*|inversion)\b/;
+/** A dividend, earnings, FCF, or futures roll yield is not a government bond curve. */
+const CURVE = /(?<!(?:dividend|earnings|fcf|roll) )\b(?:yields?|curves?|bonds?|govvies|2s10s|5s30s|\d+-?(?:y|yr|year)s?|tenors?|steepen\w*|flatten\w*|invert\w*|inversion)\b/;
 /** The macro calendar by what it lists: "this week" alone is any question's week ("Why did airline stocks fall this week?"). */
 const CALENDAR = /\b(?:calendar|releases?|cpi|inflation|gdp|payrolls?|nfp|pmis?|meetings?|economic data|macro data)\b/;
 /** Macro figures by name; not "release" or "meeting", which a company has too. */
 const MACRO = /\b(?:cpi|ppi|pce|inflation|gdp|payrolls?|nfp|pmis?|unemployment|jobless|recession|economy|economic data|macro data)\b/;
-/** A bond's yield or a curve: a dividend or earnings yield is a stock's, and a tenor alone ("over 5 years") any question's. */
-const BONDS = /(?<!(?:dividend|earnings|fcf) )\b(?:yields?|curves?|bonds?|govvies|2s10s|5s30s)\b/;
+/** A bond's yield or a curve: a dividend, earnings, FCF, or futures roll yield is not a bond's, and a tenor alone ("over 5 years") any question's. */
+const BONDS = /(?<!(?:dividend|earnings|fcf|roll) )\b(?:yields?|curves?|bonds?|govvies|2s10s|5s30s)\b/;
+/** Volatility, futures, and options questions that should not route to government bond curves without an explicit bond/rate ask. */
+const VOL_OR_DERIVATIVES = /\b(?:vix|vx|futures?|options?|puts?|calls?|implied\s+vol\w*|vol(?:atility)?\s+(?:surface|skew|term\s+structure))\b/;
 
 /** Where `name` first stands as a whole word or phrase in `text`; -1 when it does not. */
 function wordAt(text: string, name: string): number {
@@ -105,8 +107,10 @@ export function ratesQuestionFunctions(question: string): RatesQuestionFunction[
   const text = question.toLowerCase();
   const markets = questionMarkets(question);
   const rates = asksAboutRates(question, text);
-  const curve = CURVE.test(text) || BOND_WORDS.some(([word]) => wordAt(text, word) >= 0);
+  const hasExplicitBond = BOND_WORDS.some(([word]) => wordAt(text, word) >= 0) || /\b(?:bonds?|govvies|2s10s|5s30s|sovereign)\b/.test(text);
   const calendar = CALENDAR.test(text);
+  if (VOL_OR_DERIVATIVES.test(text) && !rates && !hasExplicitBond && !calendar) return [];
+  const curve = CURVE.test(text) || BOND_WORDS.some(([word]) => wordAt(text, word) >= 0);
   const asked = RATES_FUNCTIONS.filter((code) => code === "CBR" ? rates : code === "GC" ? curve : calendar);
   if (asked.length === 0) return [];
   const codes = rates || curve ? [...asked, ...RATES_FUNCTIONS.filter((code) => !asked.includes(code))] : asked;
