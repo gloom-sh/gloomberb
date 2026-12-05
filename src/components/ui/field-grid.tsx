@@ -5,6 +5,7 @@ import { formatNumber } from "../../utils/format";
 import { isPlainKey } from "../../utils/keyboard";
 import { useShortcut } from "../../react/input";
 import { Button } from "./button";
+import { NATIVE_CLIP_STYLE } from "./clip-style";
 import { NumberField, TextField } from "./fields";
 
 /** One cell of a FieldGrid: an input a calculator or sizer reads its answer from. */
@@ -119,6 +120,7 @@ export function FieldGrid({
             <GridFieldView
               key={field.id}
               labelWidth={Math.min(labelChars + 1, Math.max(7, Math.floor(fieldWidth * 0.5)))}
+              labelChars={labelChars}
               field={field}
               active={activeId === field.id}
               focused={focused}
@@ -146,6 +148,9 @@ function formatInputNumber(value: number, percent = false): string {
   return formatNumber(scaled, decimals).replace(/,/g, "");
 }
 
+/** The desktop's label column outside a grid, in characters: the stylesheet's `--field-label-w` fallback. */
+const STANDALONE_LABEL_CHARS = 9;
+
 function truncate(value: string, maxWidth: number): string {
   if (maxWidth <= 0) return "";
   if (value.length <= maxWidth) return value;
@@ -162,6 +167,7 @@ export function GridFieldView({
   onFocus,
   onDone,
   labelWidth: labelWidthProp,
+  labelChars = STANDALONE_LABEL_CHARS,
 }: {
   field: GridField;
   active: boolean;
@@ -171,6 +177,8 @@ export function GridFieldView({
   onDone?: () => void;
   /** Terminal label column; a grid passes one width so values line up. */
   labelWidth?: number;
+  /** Desktop label column, in characters: the grid's `--field-label-w`. */
+  labelChars?: number;
 }) {
   const colors = useThemeColors();
   const { nativePaneChrome } = useUiCapabilities();
@@ -325,8 +333,14 @@ export function GridFieldView({
     fieldRef.current.onPress?.();
   }, { enabled: actionCell && active && focused });
 
+  // A desktop label longer than its column ends in a `…` there, as StatGrid's does: a text box draws past its width
+  // by default, and the label ran on under the value.
   const labelNode = (
-    <Text fg={active && !nativePaneChrome ? colors.selectedText : colors.textDim} data-gloom-role="field-grid-label">
+    <Text
+      fg={active && !nativePaneChrome ? colors.selectedText : colors.textDim}
+      data-gloom-role="field-grid-label"
+      style={nativePaneChrome && field.label.length > labelChars ? NATIVE_CLIP_STYLE : undefined}
+    >
       {nativePaneChrome ? field.label : truncate(field.label, labelWidth - 1).padEnd(labelWidth)}
     </Text>
   );
