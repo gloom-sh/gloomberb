@@ -84,7 +84,7 @@ import {
   type ASKGSourceTarget,
 } from "./sources";
 import { AnswerSources, answerSourceLabel } from "./answer-sources";
-import { AnswerArtifacts, PlacedBlock } from "./answer-artifacts";
+import { AnswerArtifacts, PlacedBlock, useBlockColumn } from "./answer-artifacts";
 import { answerSegments, withoutBlockTags } from "./placed-blocks";
 import { AnswerFollowUps, followUpKey } from "./answer-follow-ups";
 import { openSharedPane } from "../../../../shares/open";
@@ -563,8 +563,11 @@ function TurnView({
   // table is laid out in characters, so it is fitted to that column's measure.
   const { nativePaneChrome } = useUiCapabilities();
   const answerWidth = nativePaneChrome ? Math.min(width, READER_MEASURE_CHARACTERS) : width;
+  // A chart or a table is laid out in cells, so it takes the cells that column has.
+  const blockColumn = useBlockColumn(answerWidth);
   return (
     <Box flexDirection="column" paddingTop={1}>
+      {blockColumn.rule}
       <TurnQuestion text={turn.prompt} width={width} />
       {tools}
       {segments ? segments.map((segment, index) => (segment.kind === "text" ? (
@@ -582,7 +585,7 @@ function TurnView({
           />
         </Box>
       ) : (
-        <PlacedBlock key={index} segment={segment} width={answerWidth} openTicker={openTicker} />
+        <PlacedBlock key={index} segment={segment} width={blockColumn.width} openTicker={openTicker} />
       ))) : answerText ? (
         <Box paddingTop={1}>
           <MarkdownText
@@ -601,7 +604,7 @@ function TurnView({
       {!segments && turn.artifacts ? (
         <AnswerArtifacts
           artifacts={turn.artifacts}
-          width={answerWidth}
+          width={blockColumn.width}
           openTicker={openTicker}
         />
       ) : null}
