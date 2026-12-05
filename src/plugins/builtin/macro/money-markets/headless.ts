@@ -6,7 +6,7 @@ import { savedCopyMark, unansweredRefreshError } from "../../../../data/saved-co
 import { loadHongKongMoneyMarkets, loadMoneyMarkets } from "./client";
 import { isHongKongTab, MONEY_MARKET_TABS, moneyMarketChange, moneyMarketRowErrors, moneyMarketRows, moneyMarketValue } from "./model";
 
-const MONEY_MARKET_FRESHNESS = { source: "US money markets", status: "not-a-feed", basis: "published daily and weekly data" } as const;
+const MONEY_MARKET_FRESHNESS = { source: "US money markets", status: "not-a-feed", basis: "published daily and weekly data", oldestAnyDay: true, citeOldest: true } as const;
 const HONG_KONG_FRESHNESS = { ...MONEY_MARKET_FRESHNESS, source: "HKMA", basis: "published Exchange Fund Bill closing yields" } as const;
 
 const TREASURY_BILL_FRESHNESS = { ...MONEY_MARKET_FRESHNESS, source: "U.S. Treasury", basis: "published daily bill rates" } as const;

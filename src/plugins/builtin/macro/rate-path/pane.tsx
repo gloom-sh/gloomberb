@@ -16,7 +16,7 @@ import { usePaneResource } from "../../shared/pane-resource";
 import { futuresSessionRefreshInterval } from "../../shared/futures-session";
 import { useResearchCloudSession } from "../../shared/research-cloud-session";
 import { getCachedRatePath, loadRatePath } from "./client";
-import { meetingLabel, meetingMoves, meetingProbability, moveOddsText, movesPriced, movesText, percentileText, probabilityTargets, rateChangeText, ratePathCurves, rateText, slopeShown } from "./model";
+import { meetingLabel, meetingMoves, meetingProbability, moveOddsText, movesPriced, movesText, percentileText, probabilityTargets, rateChangeText, ratePathCurves, ratePathDateRange, ratePathMixedDatesNotice, rateText, slopeShown } from "./model";
 import { observationFooterSegment } from "../../../../components/layout/pane/footer/freshness";
 
 const TABS = [{ value: "path", label: "Path" }, { value: "probabilities", label: "Probabilities" }, { value: "contracts", label: "Contracts" }, { value: "projections", label: "Projections" }];
@@ -130,17 +130,22 @@ export function RatePathPane({ width, height, focused }: PaneProps) {
   const selectedMeeting = data?.meetings.find((meeting) => meeting.date === selectedId);
   useChartTableSelection({ rows: meetings, getId: meetingKey, getDate: meetingDate, selectedId, onSelect: setSelected,
     focused, enabled: tab === "path" });
-  // The footer carries the snapshot time, so a figure from the same day does
-  // not repeat it; older dates (EFFR's lag, the slope's quote) stay.
-  const footerDay = data?.asOf?.slice(0, 10) ?? null;
+  // Use the newest futures/meeting observation so the header aligns with the
+  // footer; any figure from an earlier date (including the next meeting's
+  // estimate or EFFR's lag) prints its own date explicitly.
+  const dateRange = useMemo(() => data ? ratePathDateRange(data) : { newest: null, oldest: null, mixed: false }, [data]);
+  const mixedNotice = useMemo(() => data ? ratePathMixedDatesNotice(data) : null, [data]);
+  const viewAsOf = dateRange.newest ?? data?.asOf ?? null;
+  const footerDay = viewAsOf?.slice(0, 10) ?? null;
   const ownDate = (value: string | null | undefined) => value && value.slice(0, 10) !== footerDay ? stampText(value) : null;
   // The next meeting's odds lead: what the market prices first.
   const byDate = data?.meetings.toSorted((a, b) => a.date.localeCompare(b.date)) ?? [];
   const next = byDate[0], last = byDate.at(-1);
   const nextMove = next ? moves.get(next.date) ?? null : null;
+  const nextEstimateDate = next?.asOf && (next.asOf.slice(0, 10) !== footerDay || dateRange.mixed) ? `as of ${stampText(next.asOf)}` : null;
   const statItems: StatItem[] = data ? [
     ...(next ? [{ id: "next", label: "Next FOMC", value: moveOddsText(nextMove), color: nextMove == null ? undefined : signColor(nextMove, 2),
-      detail: meetingWhen(next.date) }] : []),
+      detail: [meetingWhen(next.date), nextEstimateDate].filter(Boolean).join(" · ") }] : []),
     { id: "effr", label: "EFFR", value: rateText(data.current.effr.value),
       detail: [percentileText(data.current.effr.percentile), ownDate(data.current.effr.asOf)].filter(Boolean).join(" · ") },
     { id: "target", label: "Target range", value: `${rateText(data.current.targetLower.value)} to ${rateText(data.current.targetUpper.value)}`,
@@ -149,7 +154,7 @@ export function RatePathPane({ width, height, focused }: PaneProps) {
     ...(tab === "path" && next && last && next !== last && slopeShown(data.slope) ? [{ id: "slope", label: `${meetingLabel(next.date)} to ${meetingLabel(last.date)}`,
       value: bpText(data.slope.valueBps),
       detail: [data.slope.percentile == null ? null : percentileText(data.slope.percentile),
-        ownDate(data.slope.asOf) && timestamp(data.slope.asOf)].filter(Boolean).join(" · ") }] : []),
+        ownDate(data.slope.asOf)].filter(Boolean).join(" · ") }] : []),
   ] : [];
   const bodyHeight = Math.max(1, height - tabRows);
   // A rank or quote time every meeting shares says nothing per row; the
@@ -174,10 +179,10 @@ export function RatePathPane({ width, height, focused }: PaneProps) {
       chart={chart} />;
   };
   usePaneNoticeFooter({ registrationId: "rate-path:notices", focused, notices: [
-    ...(data?.gaps ?? []), ...(selectedMeeting?.reason ? [selectedMeeting.reason] : []),
+    ...(mixedNotice ? [mixedNotice] : []), ...(data?.gaps ?? []), ...(selectedMeeting?.reason ? [selectedMeeting.reason] : []),
   ] });
   usePaneStatusFooter({ registrationId: "rate-path", loading: resource.loading, error: resource.error,
-    info: [observationFooterSegment(data?.asOf)].filter((segment) => segment !== null),
+    info: [observationFooterSegment(viewAsOf)].filter((segment) => segment !== null),
     stale: data?.stale,
   });
   const selection = { kind: "id" as const, selectedId, getId: meetingKey, onChange: setSelected };

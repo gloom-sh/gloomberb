@@ -1,5 +1,5 @@
 import { apiClient } from "../api-client";
-import type { FundBondFacts, FundFactsPayload } from "../api-client/fund-facts";
+import type { BondYieldMeasure, FundBondFacts, FundFactsPayload } from "../api-client/fund-facts";
 import { tf } from "../i18n";
 
 /**
@@ -24,13 +24,31 @@ function formatDurationYears(value: number): string {
  */
 export const NOT_SEC_YIELD = "not SEC yield";
 
-/** The sponsor's duration measure as a label: effective (option-adjusted), or Vanguard's month-end average. */
+/** Label for the portfolio yield measure when specified; neutral "Yield" when untagged. */
+export function bondYieldLabel(bond: Pick<FundBondFacts, "yieldToWorst">, short = false): string {
+  const measure = bond.yieldToWorst?.measure;
+  if (measure === "ytm") return short ? "Avg YTM" : "Average yield to maturity";
+  if (measure === "real-yield") return short ? "Real Yield" : "Real yield";
+  if (measure === "ytw") return short ? "Yld to Worst" : "Yield to worst";
+  return "Yield";
+}
+
+/** Title-cased metric label for CLI fundamentals reports, neutral "Yield" when untagged. */
+export function bondYieldMetricLabel(bond: Pick<FundBondFacts, "yieldToWorst">): string {
+  const measure = bond.yieldToWorst?.measure;
+  if (measure === "ytm") return "Average Yield to Maturity";
+  if (measure === "real-yield") return "Real Yield";
+  if (measure === "ytw") return "Yield to Worst";
+  return "Yield";
+}
+
+/** The sponsor's duration measure as a label: effective (option-adjusted), or a fund's month-end average. */
 function bondDurationLabel(bond: FundBondFacts, short = false): string {
   const average = bond.duration?.measure === "average";
   return short ? (average ? "Avg Duration" : "Eff Duration") : average ? "Average duration" : "Effective duration";
 }
 
-/** The date beside a bond figure: Vanguard's average duration is a month end's, as its net assets are. */
+/** The date beside a bond figure: an average duration is a month end's, as its net assets are. */
 function bondFigureDate(bond: FundBondFacts, key: "secYield" | "yieldToWorst" | "duration"): string | undefined {
   const asOf = bond[key]?.asOf;
   if (!asOf) return undefined;
@@ -44,15 +62,17 @@ export interface BondFigure {
   text: string;
   date?: string;
   source: string;
+  measure?: BondYieldMeasure;
 }
 
-/** A bond fund's sponsor figures in order: SEC yield, yield to worst, duration, each with its date. */
+/** A bond fund's sponsor figures in order: SEC yield, portfolio yield (YTM/YTW/real), duration, each with its date. */
 export function bondFigures(bond: FundBondFacts): BondFigure[] {
   const figures: BondFigure[] = [];
   if (bond.secYield) figures.push({ key: "secYield", label: "SEC yield", value: bond.secYield.value, text: formatFundYield(bond.secYield.value),
     date: bondFigureDate(bond, "secYield"), source: bond.secYield.source });
-  if (bond.yieldToWorst) figures.push({ key: "yieldToWorst", label: "Yield to worst", value: bond.yieldToWorst.value,
-    text: formatFundYield(bond.yieldToWorst.value), date: bondFigureDate(bond, "yieldToWorst"), source: bond.yieldToWorst.source });
+  if (bond.yieldToWorst) figures.push({ key: "yieldToWorst", label: bondYieldLabel(bond), value: bond.yieldToWorst.value,
+    text: formatFundYield(bond.yieldToWorst.value), date: bondFigureDate(bond, "yieldToWorst"), source: bond.yieldToWorst.source,
+    ...(bond.yieldToWorst.measure ? { measure: bond.yieldToWorst.measure } : {}) });
   if (bond.duration) figures.push({ key: "duration", label: bondDurationLabel(bond), value: bond.duration.value,
     text: formatDurationYears(bond.duration.value), date: bondFigureDate(bond, "duration"), source: bond.duration.source });
   return figures;

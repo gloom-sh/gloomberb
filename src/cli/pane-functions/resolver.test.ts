@@ -23,6 +23,9 @@ import { volSurfaceModule } from "../../plugins/builtin/derivatives/vol-surface"
 import { earningsCallsHeadless } from "../../plugins/builtin/equities/earnings-calls/headless";
 import { ipoCalendarPlugin } from "../../plugins/builtin/markets/ipo-calendar";
 import { ratePathModule } from "../../plugins/builtin/macro/rate-path";
+import { ratePathHeadless } from "../../plugins/builtin/macro/rate-path/headless";
+import { ratePathDateRange, ratePathMixedDatesNotice } from "../../plugins/builtin/macro/rate-path/model";
+import { assessPaneScreenshot, chartNodePlottedCount } from "./screenshot-assessment";
 import { themesHeadless } from "../../plugins/builtin/markets/themes/headless";
 import { marketMoversModule } from "../../plugins/builtin/markets/market-movers";
 import { buildSessionMoverColumns, renderSessionMoverCell } from "../../plugins/builtin/markets/market-movers/session-table";
@@ -918,4 +921,139 @@ test("FA quarterly CSV drops heading-only section rows while text keeps them, an
     "", 0, 0,
   );
   expect(stockCopy).toEqual({ title: "No news for VOW3:XETRA", hint: "Stories appear as sources publish them." });
+});
+
+test("WIRP surfaces mixed estimate dates in headline range, notes, freshness, and meeting table priority", async () => {
+  const payload = {
+    asOf: "2026-12-03",
+    fetchedAt: "2026-12-05T01:06:31.505Z",
+    stale: false,
+    status: "available" as const,
+    probabilityAssumption: "Conditional two-outcome",
+    current: {
+      effr: { value: 3.89, asOf: "2026-12-03", percentile: 98, samples: 251, source: "policy", stale: false },
+      targetLower: { value: 3.75, asOf: "2026-12-04", percentile: 88, samples: 366, source: "policy", stale: false },
+      targetUpper: { value: 4.0, asOf: "2026-12-04", percentile: 88, samples: 366, source: "policy", stale: false },
+    },
+    meetings: [
+      { date: "2026-12-09", impliedRate: 4.14, targetMidpoint: 4.125, changeBps: 25, percentile: 95, samples: 251, asOf: "2026-12-03", probabilities: [], method: "ff", reason: null },
+      { date: "2027-01-27", impliedRate: 4.14, targetMidpoint: 4.125, changeBps: 25, percentile: 95, samples: 251, asOf: "2026-12-04T22:00:00.000Z", probabilities: [], method: "ff", reason: null },
+    ],
+    fedFunds: [
+      { symbol: "ZQZ26", month: "2026-12", price: 95.86, impliedRate: 4.14, percentile: 95, samples: 251, asOf: "2026-12-04T22:00:00.000Z", status: "available" as const, stale: false },
+    ],
+    sofr: [],
+    slope: { valueBps: 0, percentile: 50, asOf: "2026-12-04" },
+    dotPlot: { asOf: "2026-09-16", points: [] },
+    schedule: { source: "fomc", meetings: ["2026-12-09", "2027-01-27"] },
+    ghosts: [],
+    gaps: [],
+  };
+
+  expect(ratePathDateRange(payload)).toEqual({
+    newest: "2026-12-04T22:00:00.000Z",
+    oldest: "2026-12-03",
+    mixed: true,
+  });
+  expect(ratePathMixedDatesNotice(payload)).toContain("09 Dec 2026");
+  expect(ratePathMixedDatesNotice(payload)).toContain("03 Dec 2026");
+  expect(ratePathMixedDatesNotice(payload)).toContain("rest as of 04 Dec 2026 22:00");
+
+  // When a contract also lags (Dec 2 contract, Dec 3 next meeting, Dec 4 later meetings),
+  // report the full date range rather than misdating the Dec 2 contract as Dec 4.
+  const laggingContractNotice = ratePathMixedDatesNotice({
+    ...payload,
+    fedFunds: [
+      { symbol: "ZQF27", month: "2027-01", price: 95.86, impliedRate: 4.14, percentile: 95, samples: 251, asOf: "2026-12-02", status: "available" as const, stale: false },
+      ...payload.fedFunds,
+    ],
+  });
+  expect(laggingContractNotice).toBe("Mixed estimate dates: estimates span 02 Dec 2026 to 04 Dec 2026 22:00.");
+  expect(laggingContractNotice).not.toContain("rest as of");
+
+  // When remaining same-day observations disagree at displayed timestamp precision (18:00 vs 22:00),
+  // report the range instead of attributing the 18:00 observation to 22:00.
+  const mixedSameDayTimesNotice = ratePathMixedDatesNotice({
+    ...payload,
+    meetings: [
+      payload.meetings[0]!,
+      { ...payload.meetings[1]!, asOf: "2026-12-04T18:00:00.000Z" },
+      { ...payload.meetings[1]!, date: "2027-03-17", asOf: "2026-12-04T22:00:00.000Z" },
+    ],
+  });
+  expect(mixedSameDayTimesNotice).toBe("Mixed estimate dates: estimates span 03 Dec 2026 to 04 Dec 2026 22:00.");
+  expect(mixedSameDayTimesNotice).not.toContain("rest as of");
+
+  const loaded = await ratePathHeadless.load(
+    { argument: "", options: {} },
+    {
+      refresh: true,
+      apiClient: { getCloudRatePath: async () => payload } as never,
+    } as never,
+  );
+  expect(loaded.notes?.some((note) => note.includes("03 Dec 2026"))).toBe(true);
+  expect(loaded.freshness?.observations?.some((obs) => obs.asOf === "2026-12-03")).toBe(true);
+  const meetingsSection = loaded.sections.find((section) => section.title === "FOMC meetings");
+  const asOfCol = meetingsSection?.columns.find((col) => col.key === "asOf");
+  expect(asOfCol?.stackPriority).toBe(1);
+  expect(asOfCol?.stackRows).toBeUndefined();
+});
+
+test("strict screenshot assessment recognises chart-composer projectedPointCount and still flags empty charts", () => {
+  expect(chartNodePlottedCount({
+    role: "chart-data",
+    label: "Chart",
+    metadata: { kind: "chart-composer", ready: true, projectedPointCount: 261 },
+  } as never)).toBe(261);
+  expect(chartNodePlottedCount({
+    role: "chart-data",
+    label: "Chart",
+    metadata: { kind: "chart-composer", ready: true, projectedPointCount: 0 },
+  } as never)).toBe(0);
+  expect(chartNodePlottedCount({
+    role: "chart-data",
+    label: "Chart",
+    metadata: { baseSeries: [{ pointCount: 120 }] },
+  } as never)).toBe(120);
+
+  const resolved = {
+    token: "DES",
+    pane: { id: "new-ticker-detail-pane", name: "Ticker Detail" },
+    template: { id: "new-ticker-detail-pane", paneId: "new-ticker-detail-pane", label: "Ticker Detail" },
+    capability: { id: "new-ticker-detail-pane", screenshotReadiness: "live-dom" },
+    options: { tab: "chart" },
+  } as never;
+  const payload = { financials: [], options: { tab: "chart" } } as never;
+  const baseRender = {
+    rows: [],
+    visibleKeyValues: [],
+    visibleText: "TLT:TSXV 5Y",
+    loadingStateDetected: false,
+    errorStateDetected: false,
+    emptyStateDetected: false,
+    accessGate: null,
+    partnerLock: null,
+    surfaces: [],
+  };
+  const populated = assessPaneScreenshot(
+    resolved,
+    payload,
+    { ...baseRender, semanticUi: [{ role: "chart-data", label: "Chart", metadata: { kind: "chart-composer", ready: true, projectedPointCount: 261 } }] } as never,
+    "TLT:TSXV",
+    "/tmp/out.png",
+  );
+  expect(populated.rowCount).toBe(261);
+  expect(populated.empty).toBe(false);
+  expect(populated.usable).toBe(true);
+
+  const empty = assessPaneScreenshot(
+    resolved,
+    payload,
+    { ...baseRender, semanticUi: [{ role: "chart-data", label: "Chart", metadata: { kind: "chart-composer", ready: true, projectedPointCount: 0 } }] } as never,
+    "TLT:TSXV",
+    "/tmp/out.png",
+  );
+  expect(empty.rowCount).toBe(0);
+  expect(empty.empty).toBe(true);
+  expect(empty.usable).toBe(false);
 });

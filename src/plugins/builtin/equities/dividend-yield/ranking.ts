@@ -128,6 +128,7 @@ function taxFields(entry: DividendRankingEntry, tax: RankingTaxOptions) {
   const analysis = rankingTaxAnalysis(entry, tax);
   return {
     yieldToWorst: bond?.yieldToWorst ? roundedRatio(bond.yieldToWorst.value / 100) : null,
+    yieldToWorstMeasure: bond?.yieldToWorst?.measure ?? null,
     yieldToWorstAsOf: bond?.yieldToWorst?.asOf ?? null,
     duration: bond?.duration?.value ?? null,
     durationUnit: "years",
@@ -246,8 +247,15 @@ const years = (value: unknown) => typeof value === "number" && Number.isFinite(v
 
 /** Shown after the SEC yield with `--tax-rate`: the rest of a bond fund's sponsor figures, then what the tax rate makes of its yield. */
 const TAX_COLUMNS: HeadlessPaneColumn[] = [
-  { key: "yieldToWorst", header: "YTW", align: "right", format: ratio,
-    description: "A bond fund's yield to worst as its sponsor publishes it (yieldToWorstAsOf dates it)." },
+  { key: "yieldToWorst", header: "Yield", align: "right", format: ratio,
+    textFormat: (value, row) => {
+      const formatted = ratio(value);
+      if (formatted === MISSING_VALUE) return formatted;
+      if (row.yieldToWorstMeasure === "real-yield") return `${formatted} real`;
+      if (row.yieldToWorstMeasure === "ytm") return `${formatted} YTM`;
+      return formatted;
+    },
+    description: "A bond fund's portfolio yield as published (yieldToWorstAsOf dates it)." },
   { key: "duration", header: "Duration", align: "right", unitKey: "durationUnit", unitColumn: false, format: years, textFormat: years,
     description: "A bond fund's duration in years as its sponsor publishes it (durationAsOf dates it)." },
   { key: "taxEquivalentYield", header: "TEY", align: "right", format: ratio,

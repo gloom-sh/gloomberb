@@ -200,7 +200,7 @@ function createYieldCurveHeadless(
         const rows = board.rows;
         const missing = worldMissingNote(board, requestedDate);
         return {
-          freshness: { source: "Government bond publishers", status: "not-a-feed",
+          freshness: { source: "Government bond publishers", status: "not-a-feed", oldestAnyDay: true, citeOldest: true,
             ...(requestedDate ? { basis: "historical curves" } : { basis: "daily curves" }) },
           columns: WORLD_COLUMNS,
           ...(missing ? { notes: [missing] } : {}),
@@ -255,7 +255,7 @@ function createYieldCurveHeadless(
       return {
         // A stored curve cites its publisher. FRED's fallback cites info.source, not that publisher.
         // A Treasury curve names when in the day it was taken, beside its date.
-        freshness: { source: seriesSource, status: "not-a-feed", tradingDayMarket: CURVE_MARKETS[curve],
+        freshness: { source: seriesSource, status: "not-a-feed", tradingDayMarket: CURVE_MARKETS[curve], oldestAnyDay: true,
           ...(cutoff ? { schedule: cutoff } : {}),
           ...(requestedDate ? { basis: "historical curve" } : { basis: "daily curve", cadence: "daily" }) },
         ...(comparePoints ? { columns: compareColumns(compareAsOf) } : ranked ? { columns: RANKED_COLUMNS } : {}),

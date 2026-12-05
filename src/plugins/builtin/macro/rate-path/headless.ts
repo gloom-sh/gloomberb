@@ -3,7 +3,7 @@ import { MISSING_VALUE } from "../../../../utils/format";
 import type { RateMeeting, RatePathPayload } from "../../../../api-client/rates";
 import type { HeadlessPaneColumn, HeadlessPaneDefinition } from "../../../../types/plugin";
 import { loadRatePath } from "./client";
-import { meetingMoves, moveOddsText, movesPriced, movesText, rateText } from "./model";
+import { meetingMoves, moveOddsText, movesPriced, movesText, ratePathMixedDatesNotice, rateText } from "./model";
 import { finiteOrNull } from "../../../../utils/guards";
 
 const rate = (value: unknown) => rateText(finiteOrNull(value));
@@ -65,23 +65,29 @@ export const ratePathHeadless: HeadlessPaneDefinition<"bundle"> = {
   discovery: { aliases: ["WIRP", "FFIP"], dataRequirements: ["Gloom Cloud rate-path endpoint"],
     limitations: ["Conditional two-outcome probabilities.", "SR3 history from hourly trades.", "Maintained FOMC schedule and SEP snapshot."] },
   shape: "bundle", argument: { kind: "none" }, options: [], describe: "US rate path",
-  // Delayed CME futures quotes.
-  freshness: { source: "CME futures", status: "delayed", delayMinutes: CME_FUTURES_DELAY_MINUTES },
+  // Delayed futures quotes; meetings may carry earlier estimate dates so cite the oldest day too.
+  freshness: { source: "CME futures", status: "delayed", delayMinutes: CME_FUTURES_DELAY_MINUTES, oldestAnyDay: true, citeOldest: true },
   async load(_args, ctx) {
     const data = await loadRatePath(ctx.refresh, ctx.apiClient);
     const moves = meetingMoves(data.meetings);
-    // The line cites CME futures, so the contracts alone date it and count its stale rows. The policy rates
-    // (FRED) keep their own date and stale flag in their table, and the meetings are read from the contracts.
-    const contracts = [...data.fedFunds, ...data.sofr].filter((contract) => contract.status !== "unavailable")
-      .map(({ asOf, stale }) => ({ asOf, stale }));
+    // Count both futures contracts and priced meeting estimates so mixed meeting estimate dates surface in freshness.
+    const observations = [
+      ...[...data.fedFunds, ...data.sofr].filter((contract) => contract.status !== "unavailable")
+        .map(({ asOf, stale }) => ({ asOf, stale })),
+      ...data.meetings.filter((meeting) => meeting.impliedRate != null && meeting.asOf)
+        .map(({ asOf }) => ({ asOf, stale: false })),
+    ];
+    const meetingDatesVary = new Set(data.meetings.map((meeting) => meeting.asOf).filter(Boolean)).size > 1;
     const policyColumns: HeadlessPaneColumn[] = [
       { key: "name", header: "Name", minWidth: 18, format: policyLabel }, { key: "value", header: "Value", align: "right", format: rate },
       { key: "asOf", header: "As of", shrink: false }, { key: "percentile", header: "Pctl 1Y", align: "right", stackPriority: 1, format: pctl },
       { key: "samples", header: "Samples", align: "right", stackPriority: 2, stackRows: 0 }, { key: "stale", header: "Data stale", format: yesNo },
     ];
     const stale = staleNote(data);
+    const mixed = ratePathMixedDatesNotice(data);
+    const notes = [mixed, stale].filter((note): note is string => note !== null);
     return {
-      freshness: { observedKey: "asOf", observations: contracts },
+      freshness: { observedKey: "asOf", observations },
       sections: [
         { title: "Current policy", columns: policyColumns, textColumns: textColumns(policyColumns),
           rows: Object.entries(data.current).map(([name, metric]) => ({ name, ...metric })) },
@@ -96,14 +102,14 @@ export const ratePathHeadless: HeadlessPaneDefinition<"bundle"> = {
           { key: "changeBps", header: "Change", align: "right", format: bps },
           { key: "percentile", header: "Pctl 1Y", align: "right", stackPriority: 7, stackRows: 0, format: pctl },
           { key: "samples", header: "Samples", align: "right", stackPriority: 8, stackRows: 0 },
-          { key: "asOf", header: "As of UTC", shrink: false, stackPriority: 5, stackRows: 0, format: timestamp, textFormat: stampText },
+          { key: "asOf", header: "As of UTC", shrink: false, ...(meetingDatesVary ? { stackPriority: 1 } : { stackPriority: 5, stackRows: 0 }), format: timestamp, textFormat: stampText },
           { key: "probabilities", header: "Probabilities", shrink: false, stackPriority: 4, stackRows: 2, format: probabilities },
           { key: "method", header: "Method", stackPriority: 9, stackRows: 0 }, { key: "reason", header: "Reason", stackPriority: 10 },
         ], rows: data.meetings.map((meeting) => ({ ...meeting, moves: movesPriced(meeting), moveOdds: moves.get(meeting.date) ?? null })) },
         { title: "Fed funds contracts", columns: contractColumns, textColumns: textColumns(contractColumns), rows: data.fedFunds.map((contract) => ({ ...contract })) },
         { title: "SOFR contracts", columns: contractColumns, textColumns: textColumns(contractColumns), rows: data.sofr.map((contract) => ({ ...contract })) },
       ],
-      ...(stale ? { notes: [stale] } : {}),
+      ...(notes.length ? { notes } : {}),
       errors: data.gaps,
       metadata: { ...data, probabilityBasis: data.probabilityAssumption, units: "percent", complete: data.status === "available" },
     };

@@ -9,6 +9,9 @@ import {
   runCli,
   searchCandidatesForCli,
 } from "./cli/index";
+import { searchCandidateRows } from "./cli/commands/search";
+import { loadListingQuoteAnswer } from "./cli/listing-arg/parse";
+import { resolveCliListing } from "./cli/listing-arg/resolve";
 import { createDefaultConfig } from "./types/config";
 import { TickerRepository } from "./data/ticker-repository";
 import type { TickerRecord } from "./types/ticker";
@@ -616,5 +619,112 @@ describe("CLI search helpers", () => {
     const report = buildSearchReport({ query: "rolling correlation", candidates: [] });
 
     expect(report).toContain('Try: gloom catalog "rolling correlation"');
+  });
+
+  test("exchange-qualified search queries return round-trippable exchange-qualified symbols for non-US listings", async () => {
+    const tsxv = {
+      providerId: "test",
+      symbol: "TLT",
+      name: "Theralase Technologies Inc.",
+      exchange: "TSXV",
+      type: "Common Stock",
+      currency: "CAD",
+    };
+    const tsxvWarrant = {
+      providerId: "test",
+      symbol: "TLT.WT",
+      name: "Theralase Technologies Inc. Warrant",
+      exchange: "TSXV",
+      type: "Warrant",
+      currency: "CAD",
+    };
+    const usEtf = {
+      providerId: "test",
+      symbol: "TLT",
+      name: "20+ Year Treasury Bond ETF",
+      exchange: "NASDAQ",
+      type: "ETF",
+      currency: "USD",
+    };
+
+    const dotV = await searchCandidatesForCli({
+      query: "TLT.V",
+      tickers: [],
+      dataProvider: createTestDataProvider({ search: async () => [tsxv] }),
+    });
+    expect(searchCandidateRows(dotV, { exchangeQualified: true }).map((row) => row.symbol)).toEqual(["TLT:TSXV"]);
+    expect(buildSearchReport({ query: "TLT.V", candidates: dotV })).toContain("TLT:TSXV");
+
+    const colonTsxv = await searchCandidatesForCli({
+      query: "TLT:TSXV",
+      tickers: [],
+      dataProvider: createTestDataProvider({ search: async () => [tsxv, tsxvWarrant] }),
+    });
+    expect(searchCandidateRows(colonTsxv, { exchangeQualified: true }).map((row) => row.symbol)).toEqual(
+      colonTsxv.map((candidate) => `${candidate.label}:TSXV`),
+    );
+    expect(searchCandidateRows(colonTsxv, { exchangeQualified: true })[0]?.symbol).toBe("TLT:TSXV");
+    expect(buildSearchReport({ query: "TLT:TSXV", candidates: colonTsxv })).toContain("TLT:TSXV");
+
+    // Multi-row TSXV results (e.g. common + warrant returned for TLT:TSXV) qualify every non-US symbol.
+    const multiRows = searchCandidateRows(
+      [
+        { ...dotV[0]!, label: "TLT", symbol: "TLT", result: tsxv },
+        { ...dotV[0]!, label: "TLT.WT", symbol: "TLT.WT", category: "Other Listings", result: tsxvWarrant },
+      ],
+      { exchangeQualified: true },
+    );
+    expect(multiRows.map((row) => row.symbol)).toEqual(["TLT:TSXV", "TLT.WT:TSXV"]);
+
+    // Bare query with US + non-US listings keeps US bare and qualifies non-US.
+    const bare = await searchCandidatesForCli({
+      query: "TLT",
+      tickers: [],
+      dataProvider: createTestDataProvider({ search: async () => [usEtf, tsxv] }),
+    });
+    expect(searchCandidateRows(bare).map((row) => row.symbol)).toEqual(["TLT", "TLT:TSXV"]);
+
+    // US exchange-qualified query stays bare since bare symbols resolve to the US listing.
+    const usQualified = await searchCandidatesForCli({
+      query: "TLT:NASDAQ",
+      tickers: [],
+      dataProvider: createTestDataProvider({ search: async () => [usEtf] }),
+    });
+    expect(searchCandidateRows(usQualified, { exchangeQualified: true }).map((row) => row.symbol)).toEqual(["TLT"]);
+
+    // Round-trip: feeding the emitted TLT:TSXV search symbol back into quote resolution resolves the Canadian listing.
+    const emittedSymbol = searchCandidateRows(dotV, { exchangeQualified: true })[0]!.symbol;
+    expect(emittedSymbol).toBe("TLT:TSXV");
+    const quoteCalls: Array<{ symbol: string; exchange: string }> = [];
+    const quoteProvider = createTestDataProvider({
+      getQuote: async (symbol, exchange) => {
+        quoteCalls.push({ symbol, exchange });
+        if ((symbol === "TLT:TSXV" || symbol === "TLT") && exchange === "TSXV") {
+          return {
+            symbol: "TLT", name: "Theralase Technologies Inc.", price: 0.255, currency: "CAD",
+            change: 0, changePercent: 0, lastUpdated: Date.parse("2026-12-04T21:00:00Z"),
+            exchangeName: "TSXV", listingExchangeName: "TSXV",
+          };
+        }
+        return {
+          symbol: "TLT", name: "20+ Year Treasury Bond ETF", price: 87.9, currency: "USD",
+          change: 0, changePercent: 0, lastUpdated: Date.parse("2026-12-04T21:00:00Z"),
+          exchangeName: "NASDAQ", listingExchangeName: "NASDAQ",
+        };
+      },
+    });
+    const emptyStore = { loadTicker: async () => null, loadAllTickers: async () => [] };
+    const resolvedCanadian = await resolveCliListing(emittedSymbol, null, { store: emptyStore, dataProvider: quoteProvider });
+    expect(resolvedCanadian.symbol).toBe("TLT");
+    expect(resolvedCanadian.exchange).toBe("TSXV");
+    const canadianQuote = await loadListingQuoteAnswer(quoteProvider, resolvedCanadian);
+    expect(canadianQuote.quote?.currency).toBe("CAD");
+    expect(canadianQuote.quote?.listingExchangeName).toBe("TSXV");
+    expect(quoteCalls[0]).toEqual({ symbol: "TLT:TSXV", exchange: "TSXV" });
+
+    const resolvedUs = await resolveCliListing("TLT", null, { store: emptyStore, dataProvider: quoteProvider });
+    const usQuote = await loadListingQuoteAnswer(quoteProvider, resolvedUs);
+    expect(usQuote.quote?.currency).toBe("USD");
+    expect(usQuote.quote?.listingExchangeName).toBe("NASDAQ");
   });
 });

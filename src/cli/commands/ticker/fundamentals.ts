@@ -33,7 +33,7 @@ import { type StatementFilingsReport, statementPeriodText, resultsReleaseText } 
 import type { BankFiguresPayload } from "../../../api-client/bank-figures";
 import { bankSection } from "../../bank-section";
 import type { FundBondFacts, FundFactsPayload } from "../../../api-client/fund-facts";
-import { NOT_SEC_YIELD, durationDv01PerShare, bondFigures, formatDv01PerShare } from "../../../market-data/bond-funds";
+import { NOT_SEC_YIELD, durationDv01PerShare, bondFigures, bondYieldMetricLabel, formatDv01PerShare } from "../../../market-data/bond-funds";
 import { readFundFacts } from "../../../market-data/fund-facts";
 import { type TaxEquivalentAnalysis, taxEquivalentLines } from "../../../market-data/tax-equivalent";
 import { isRoundTheClockCoin } from "../../../utils/crypto-pair";
@@ -252,7 +252,7 @@ function dividendYieldLabel(basis: string | undefined, bond: FundBondFacts | nul
 }
 
 /** The labels a bond fund's sponsor figures print under, after its distribution yield. */
-const BOND_METRIC_LABELS = { secYield: "30-Day SEC Yield", yieldToWorst: "Yield to Worst" } as const;
+const BOND_METRIC_LABELS = { secYield: "30-Day SEC Yield" } as const;
 
 /**
  * A bond fund's 30-day SEC yield, yield to worst and duration as its sponsor publishes them, each
@@ -263,7 +263,11 @@ function bondFundMetrics(bond: FundBondFacts | null, price: number | null): Fund
   const dv01 = durationDv01PerShare(price, bond);
   return [
     ...bondFigures(bond).map((figure) => ({
-      label: figure.key === "duration" ? figure.label : BOND_METRIC_LABELS[figure.key],
+      label: figure.key === "duration"
+        ? figure.label
+        : figure.key === "yieldToWorst"
+          ? bondYieldMetricLabel(bond)
+          : BOND_METRIC_LABELS[figure.key],
       text: `${figure.text}${figure.date ? ` (as of ${figure.date})` : ""}`,
       value: figure.value,
       unit: figure.key === "duration" ? "years" : "%",

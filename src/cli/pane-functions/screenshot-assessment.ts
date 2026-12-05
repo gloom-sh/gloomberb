@@ -429,16 +429,36 @@ function stateSaid(lines: readonly string[] | undefined): string {
 }
 
 /**
+ * Count of plotted values or points reported by a `chart-data` evidence node.
+ * Recognises `plottedValueCount`, `projectedPointCount`, and `series` /
+ * `baseSeries` / `resolvedSeries` point counts (matching `plotsData`).
+ */
+export function chartNodePlottedCount(node: RemoteUiNodeSnapshot): number {
+  if (node.role !== "chart-data" || !isRecord(node.metadata)) return 0;
+  const metadata = node.metadata;
+  if (typeof metadata.plottedValueCount === "number") return Math.max(0, metadata.plottedValueCount);
+  if (typeof metadata.projectedPointCount === "number") return Math.max(0, metadata.projectedPointCount);
+  const lists = [metadata.series, metadata.baseSeries, metadata.resolvedSeries].filter(Array.isArray);
+  let best = 0;
+  for (const list of lists) {
+    let total = 0;
+    for (const series of list) {
+      if (isRecord(series) && typeof series.pointCount === "number") total += Math.max(0, series.pointCount);
+    }
+    if (total > best) best = total;
+  }
+  return best;
+}
+
+/**
  * What a live pane shows, counted: its table's rows; else the values its
  * chart plotted, as a chart pane counts them (RETURN's chart view, whose
- * figures above the bars are not its rows); else, for a pane without a table
- * such as a ticker overview, its labeled values.
+ * figures above the bars are not its rows, and ChartComposer's projected
+ * points); else, for a pane without a table such as a ticker overview, its
+ * labeled values.
  */
 function liveDomRowCount(render: Pick<DesktopPaneShotRenderResult, "rows" | "visibleKeyValues" | "semanticUi">): number {
-  const plotted = (render.semanticUi ?? []).reduce((count, node) => (
-    node.role === "chart-data" && isRecord(node.metadata) && typeof node.metadata.plottedValueCount === "number"
-      ? count + Math.max(0, node.metadata.plottedValueCount) : count
-  ), 0);
+  const plotted = (render.semanticUi ?? []).reduce((count, node) => count + chartNodePlottedCount(node), 0);
   return render.rows.length || plotted || filledKeyValueCount(render.visibleKeyValues);
 }
 
