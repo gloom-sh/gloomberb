@@ -1,4 +1,5 @@
 import { expect, test } from "bun:test";
+import { displayWidth } from "../../utils/format";
 import { statCellLine } from "../ui/stat-grid";
 import { hiddenTableColumnText } from "../ui/table-layout";
 import { chartTableLayout, fitChartTableColumns } from "./layout";
@@ -59,4 +60,26 @@ test("a stat cell never cuts a figure short: its value stays whole and its detai
   expect(wide).toMatchObject({ value: "12.34B HKD", labelYields: true, labelWidth: 4 });
   expect(statCellLine({ label: "Enterprise value", value: "12.34B HKD" }, 14, { labels: 16, widestValue: 10, nativePaneChrome: true }))
     .toMatchObject({ value: "12.34B HKD", labelYields: true });
+});
+
+// A label longer than the grid's label column ends in an ellipsis there on either renderer: a 62-character KPI name
+// ran on under its own value and date on the desktop.
+test("a stat cell's label never runs under its value: one longer than the label column is cut behind an ellipsis", () => {
+  const cell = { label: "China A-Share monthly restricted share lock-up expiration events", value: "126", detail: "2026-11-30" };
+  const grid = { labels: 18, widestValue: 30 };
+  for (let width = 40; width <= 90; width += 10) {
+    const terminal = statCellLine(cell, width, grid);
+    expect(terminal).toMatchObject({ labelCut: true, value: "126", detail: "2026-11-30" });
+    // The label keeps to its column, one cell short of it for the gap, and says it was cut.
+    expect(terminal.label.trimEnd()).toBe("China A-Share mon…");
+    expect(displayWidth(terminal.label)).toBe(terminal.labelWidth);
+    expect(displayWidth(`${terminal.label}${terminal.value}  ${terminal.detail}`)).toBeLessThanOrEqual(width);
+    // The desktop draws the whole text in a column CSS cuts, so the value and the date still start after it.
+    expect(statCellLine(cell, width, { ...grid, nativePaneChrome: true }))
+      .toMatchObject({ label: cell.label, labelCut: true, labelYields: false, value: "126", detail: "2026-11-30" });
+  }
+  // A label that fits its column is left as it is.
+  for (const nativePaneChrome of [false, true]) {
+    expect(statCellLine({ ...cell, label: "Latest" }, 40, { labels: 8, widestValue: 30, nativePaneChrome })).toMatchObject({ labelCut: false });
+  }
 });
