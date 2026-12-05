@@ -173,6 +173,8 @@ export interface ASKGSessionContext {
   layout?: JsonValue;
   /** Optional: a server that does not know it ignores it. */
   userData?: ASKGUserData;
+  /** What the person wrote about how they invest (profile.ts). Optional: a server that does not know it ignores it. */
+  profile?: string;
 }
 
 /** Request used to negotiate tools and limits for an ASKG session. */

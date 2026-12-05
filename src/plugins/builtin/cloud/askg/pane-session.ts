@@ -7,6 +7,7 @@ import { ASKGSessionController, type ASKGControllerManifest, type ASKGController
 import { createASKGRendererToolExecutor, loadASKGClientManifest } from "./host";
 import { isTurnRunning } from "./model";
 import { attachedPaneContext, type ASKGAttachedPane } from "./pane-attachment";
+import { askProfile } from "./profile";
 import { ASKGUndoManager } from "./undo";
 import { buildASKGUserData } from "./user-data";
 
@@ -85,14 +86,17 @@ export function createASKGPaneSession(
         brokerAccounts: state.brokerAccounts,
         tickers: state.tickers.values(),
       });
+      const profile = askProfile(state.config);
+      // Who is asking goes with every question, whatever it is about.
+      const person = { ...(userData ? { userData } : {}), ...(profile ? { profile } : {}) };
       const pane = attached.current;
       // An attached pane is what the question is about: its function, its
       // symbol and, once that may go, what it shows.
-      if (pane) return { ...attachedPaneContext(pane), ...(userData ? { userData } : {}) };
+      if (pane) return { ...attachedPaneContext(pane), ...person };
       return {
         ...(bindings.context.symbol ? { symbol: bindings.context.symbol } : {}),
         paneId: bindings.context.paneId,
-        ...(userData ? { userData } : {}),
+        ...person,
       };
     },
     ...controllerOptions,

@@ -35,7 +35,7 @@ import {
   usePaneFooter,
   type PaneHint,
 } from "../../../../components";
-import { choiceDialog } from "../../../../components/ui";
+import { choiceDialog, textPromptDialog } from "../../../../components/ui";
 import { MarkdownText } from "../../../../components/markdown-text";
 import { READER_MEASURE_CHARACTERS, ReaderMeasure } from "../../../../components/reader/reader-text";
 import { useShortcut } from "../../../../react/input";
@@ -54,13 +54,15 @@ import { ASKG_PROMPT_SCOPE } from "../terminal-relay/policy";
 import { useThemeColors } from "../../../../theme/theme-context";
 import type { PaneProps, PanePersonalData } from "../../../../types/plugin";
 import type { ContextMenuItem } from "../../../../types/context-menu";
-import type { AppConfig } from "../../../../types/config";
-import type { TickerRecord } from "../../../../types/ticker";
 import { collectUniqueTickerSymbols } from "../../../../tickers/tokenizer";
 import { countEscapeTowardClose } from "../../../../utils/double-escape-close";
 import { isPlainKey } from "../../../../utils/keyboard";
 import { truncateWithEllipsis, wrapTextLines } from "../../../../utils/text-wrap";
 import { usePluginAppActions, usePluginTickerActions } from "../../../runtime";
+import { usePluginRenderContext } from "../../../runtime/context";
+import { getSharedMarketDataCoordinator } from "../../../../market-data/coordinator";
+import { instrumentFromTicker } from "../../../../market-data/request-types";
+import { resolveEntryData } from "../../../../market-data/selectors";
 import { usePlanAccess } from "../../../../api-client/plan-access";
 import { afterLayout, revealInScrollBox } from "../../../../components/ui/reveal-in-scroll-box";
 import { describePortfolioTab } from "../../portfolio/analytics/portfolio-selection";
@@ -98,7 +100,7 @@ import {
 } from "./conversation-store";
 import { confirmDialog } from "../../../../components/ui/confirm-dialog";
 import { useDialog } from "../../../../ui/dialog";
-import { subscribeASKGPaneAttachments, subscribeASKGQuestions } from "./pending-question";
+import { subscribeASKGPaneAttachments, subscribeASKGProfileEdits, subscribeASKGQuestions } from "./pending-question";
 import type { AskGloomPaneAttachment } from "../../../../ask-gloom/pane-request";
 import { moveComposerCursorToOffset } from "../chat/content/composer-cursor";
 import {
@@ -114,6 +116,8 @@ import {
 } from "./attached-pane";
 import { ASKGConversationSidebar } from "./sidebar";
 import { ASKG_FULL_VIEW_PANE_ID, askFullViewOffered, setAskFullViewAttention } from "./full-view";
+import { ASK_PROFILE_CLOUD_PLUGIN_ID, ASK_PROFILE_SETTING, askProfile, cleanAskProfile } from "./profile";
+import { askgStarterQuestions } from "./starters";
 import {
   ASK_COLUMN_CELLS,
   ASK_CONVERSATION_COLUMN_STYLE,
@@ -222,38 +226,6 @@ const UPGRADE_KEY = CLOUD_PLAN_KEY;
 /** A daily cap on the standard tier, which Pro's higher limit lifts. */
 function upgradeLiftsCap(error: ASKGErrorState): boolean {
   return error.code === "daily_turn_cap" && error.tier === "standard";
-}
-
-/**
- * Three questions a first look can send with one click, worded for what the
- * profile holds: a portfolio, a ticker on screen, a watchlist.
- */
-function askgExampleQuestions({
-  config,
-  tickers,
-  activeSymbol,
-}: {
-  config: Pick<AppConfig, "watchlists">;
-  tickers: Iterable<TickerRecord>;
-  activeSymbol: string | null;
-}): string[] {
-  let holding: string | null = null;
-  let watched = false;
-  for (const ticker of tickers) {
-    if (!holding && ticker.metadata.positions.some((position) => position.shares !== 0)) holding = ticker.metadata.ticker;
-    if (ticker.metadata.watchlists.length > 0) watched = true;
-  }
-  const symbol = activeSymbol ?? holding ?? "NVDA";
-  // Short enough to read whole in a phone-wide pane.
-  return [
-    holding ? "How is my portfolio doing today?" : "What moved the market today?",
-    `What moved ${symbol} today?`,
-    holding
-      ? "Which holdings report earnings this week?"
-      : watched && config.watchlists.length > 0
-        ? "Which watchlist names report this week?"
-        : "What is on this week's economic calendar?",
-  ];
 }
 
 const NO_EXAMPLES: string[] = [];
@@ -859,12 +831,21 @@ export function ASKGPane({ paneId, focused, width, height }: PaneProps) {
     return turn?.status === "complete" && turn.followUps ? turn.followUps : NO_FOLLOW_UPS;
   }, [state]);
 
+  // Worded once for what the profile holds and the prices on hand, not again with every tick.
   const profileExamples = useMemo(() => {
     const appState = getAppState();
-    return askgExampleQuestions({
+    const coordinator = getSharedMarketDataCoordinator();
+    return askgStarterQuestions({
       config: appState.config,
       tickers: appState.tickers.values(),
       activeSymbol,
+      quoteOf: (ticker) => {
+        const stored = appState.financials.get(ticker.metadata.ticker)?.quote;
+        if (stored) return stored;
+        const instrument = instrumentFromTicker(ticker);
+        return instrument && coordinator ? resolveEntryData(coordinator.getQuoteEntry(instrument)) : null;
+      },
+      now: Date.now(),
     });
   }, [activeSymbol, config.portfolios, config.watchlists]);
   // With a pane attached, the question in the field is about it; the examples are not.
@@ -1286,6 +1267,42 @@ export function ASKGPane({ paneId, focused, width, height }: PaneProps) {
     // The list opens on the conversation on screen, else on the newest one.
     setSidebarCursorId(state.conversationId ?? conversations.conversations[0]?.id ?? null);
   }, [blurInput, conversations.conversations, inputFocused, listRoom, setRailOpen, state.conversationId]);
+
+  // What the person wrote about how they invest: read with every question, theirs to change or clear.
+  const { runtime: pluginRuntime } = usePluginRenderContext();
+  const profile = askProfile(config);
+  const editProfile = useCallback(() => {
+    textPromptDialog(dialog, {
+      title: "About you",
+      body: [
+        "Gloom reads this with every question: the markets you follow, how you invest, your horizon, how much to explain.",
+        "It is kept with your settings. Clear it and nothing is sent.",
+      ],
+      initialValue: profile,
+      placeholder: "Long only, Asia tech and semis, 6 to 12 months. Skip the basics.",
+      multiline: true,
+      rows: 5,
+      allowEmpty: true,
+      footer: "Enter save · Shift+Enter newline · Esc cancel",
+      logSource: "cloud.askg.profile",
+      logMessage: "Edit what Gloom knows about the person failed",
+    }).then((written) => {
+      if (written === undefined) return;
+      const next = cleanAskProfile(written);
+      if (next === profile) return;
+      // The Gloom Cloud plugin's own setting, whichever pane of it is asking.
+      return pluginRuntime.setConfigState(ASK_PROFILE_CLOUD_PLUGIN_ID, ASK_PROFILE_SETTING, next);
+    }).catch(logFailure("cloud.askg.profile", "Save what Gloom knows about the person failed"));
+  }, [dialog, pluginRuntime, profile]);
+
+  // The command that edits it, run from the bar: the pane that answers hand-offs asks, once the account is known.
+  const [profileEditAsked, setProfileEditAsked] = useState(false);
+  useEffect(() => (takesRequests ? subscribeASKGProfileEdits(() => setProfileEditAsked(true)) : undefined), [takesRequests]);
+  useEffect(() => {
+    if (!profileEditAsked || !planAccess.emailVerified) return;
+    setProfileEditAsked(false);
+    editProfile();
+  }, [editProfile, planAccess.emailVerified, profileEditAsked]);
 
   const toggleRail = useCallback(() => {
     leaveSidebar();
@@ -1826,24 +1843,27 @@ export function ASKGPane({ paneId, focused, width, height }: PaneProps) {
     hints,
     menu: !planAccess.emailVerified
       ? []
-      : state.turns.length === 0
-        ? examples.map((question, index): ContextMenuItem => ({
-          id: `example-${index}`,
-          label: `Ask: ${question}`,
-          onSelect: () => askAndCompose(question),
-        }))
-        // The terminal cannot press a citation inside a line: the menu opens each.
-        : [
-          ...openableSources.map((source, index): ContextMenuItem => ({
-            id: `source-${index}`,
-            label: `Open ${answerSourceLabel(source, displayContext)}`,
-            onSelect: () => openSource(source),
-          })),
-          ...(openableSources.length > 0
-            ? [{ id: "copy-answer-sources", label: "Copy Answer with Source Links", onSelect: () => copyAnswerRef.current() }]
-            : []),
-        ],
-  }), [askAndCompose, confirmation, displayContext, examples, hints, openSource, openableSources, planAccess.emailVerified, quota, running, state]);
+      : [
+        ...(state.turns.length === 0
+          ? examples.map((question, index): ContextMenuItem => ({
+            id: `example-${index}`,
+            label: `Ask: ${question}`,
+            onSelect: () => askAndCompose(question),
+          }))
+          // The terminal cannot press a citation inside a line: the menu opens each.
+          : [
+            ...openableSources.map((source, index): ContextMenuItem => ({
+              id: `source-${index}`,
+              label: `Open ${answerSourceLabel(source, displayContext)}`,
+              onSelect: () => openSource(source),
+            })),
+            ...(openableSources.length > 0
+              ? [{ id: "copy-answer-sources", label: "Copy Answer with Source Links", onSelect: () => copyAnswerRef.current() }]
+              : []),
+          ]),
+        { id: "about-you", label: profile ? "Edit What Gloom Knows About You" : "Tell Gloom About You", onSelect: editProfile },
+      ],
+  }), [askAndCompose, confirmation, displayContext, editProfile, examples, hints, openSource, openableSources, planAccess.emailVerified, profile, quota, running, state]);
 
   if (!planAccess.emailVerified) {
     return (
@@ -2019,6 +2039,8 @@ export function ASKGPane({ paneId, focused, width, height }: PaneProps) {
               : conversations.conversations.length > 0
                 ? null
                 : conversations.loaded ? "No conversations yet" : "Loading"}
+            profile={profile}
+            onEditProfile={editProfile}
             onNew={() => {
               leaveSidebar();
               newConversation();
