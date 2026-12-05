@@ -82,7 +82,7 @@ Ranks `CSP` candidates across a ticker list or watchlist by annualized yield, do
 
 ## VIX curve and cross-asset volatility board
 
-`VIX` displays spot VIX, VIX futures term structure (front through eighth month), contango/backwardation roll yield between consecutive contracts (`(F_{n+1} - F_n) / F_n`), and cross-asset volatility indexes (rates MOVE, equity VXN/RVX, FX/commodity vol where available).
+`VIX` displays the cash Cboe VIX tenor curve (`^VIX9D`, `^VIX`, `^VIX3M`, `^VIX6M`, `^VIX1Y` from 9D through 1Y), contango/backwardation state from the `3M/30D` ratio and spread in volatility points, historical `3M/30D` term ratio, and a cross-asset volatility board (ICE Data Indices `^MOVE`, Hang Seng Indexes `^VHSI`, and Cboe equity/commodity/dispersion indices `^VXN`, `^RVX`, `^VVIX`, `^SKEW`, `^OVX`, `^GVZ`). For VIX futures term structure and annualized roll yield across VX contract months, use `CTM VX`.
 
 ## Reverse DCF
 

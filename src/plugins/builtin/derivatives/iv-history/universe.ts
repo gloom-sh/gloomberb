@@ -8,12 +8,22 @@ const US_VENUES = new Set(["NASDAQ", "NYSE", "AMEX", "ARCA", "BATS", "CBOE", "NY
 const SYMBOL = /^[A-Z][A-Z0-9.]{0,9}$/;
 const PRESET_LABELS: Record<VcaPreset, string> = { etfs: "Index and sector ETFs", megacaps: "US mega caps" };
 
-export interface VcaUniverse { label: string; instruments: InstrumentRef[]; error: string | null }
+interface DroppedVcaSymbol { symbol: string; reason: string }
+export interface VcaUniverse { label: string; instruments: InstrumentRef[]; dropped: DroppedVcaSymbol[]; error: string | null }
 
 /** Stored IV covers US-listed option underlyings; other listings are left out rather than queued. */
 function usListed(ticker: Pick<TickerRecord, "metadata">): boolean {
   const exchange = canonicalExchange(ticker.metadata.exchange);
   return US_VENUES.has(exchange) || (!exchange && ticker.metadata.currency === "USD");
+}
+
+function droppedCustomReason(instrument: InstrumentRef): string {
+  const fx = fxVolatilityNote(instrument.symbol, instrument.exchange);
+  if (fx) return fx;
+  if (instrument.symbol.startsWith("^")) {
+    return `${instrument.symbol} is an index: VCA covers US equity and ETF option underlyings (use VIX, OMON ${instrument.symbol}, or OVDV ${instrument.symbol}).`;
+  }
+  return `${instrument.symbol} is not a supported US equity or ETF option underlying.`;
 }
 
 export function vcaUniverse(scope: string, symbolsText: string, collectionId: string | null | undefined,
@@ -32,13 +42,22 @@ export function vcaUniverse(scope: string, symbolsText: string, collectionId: st
     label = PRESET_LABELS[preset];
     instruments = VCA_PRESETS[preset].map((symbol) => ({ symbol, exchange: "" }));
   }
-  const valid = [...new Map(instruments.filter((instrument) => SYMBOL.test(instrument.symbol)).map((instrument) =>
-    [publicTickerKey(instrument.symbol, instrument.exchange), instrument])).values()];
-  // An FX pair or currency future typed in a list is left out with what stands in for it, not as a symbol that does not parse.
-  const fx = scope === "custom" ? instruments.flatMap((instrument) => fxVolatilityNote(instrument.symbol, instrument.exchange) ?? []) : [];
-  const error = !valid.length ? fx[0] ?? (scope === "collection" ? "Link a watchlist or portfolio with US-listed symbols in pane settings." : "Add symbols in pane settings.")
-    : fx.length ? fx[0]!
-    : valid.length > VCA_LIMIT ? `Only the first ${VCA_LIMIT} symbols are screened.`
-      : skipped ? `${skipped} non-US listing${skipped === 1 ? "" : "s"} left out: stored implied volatility covers US option underlyings.` : null;
-  return { label, instruments: valid.slice(0, VCA_LIMIT), error };
+  const droppedMap = new Map<string, DroppedVcaSymbol>();
+  const validMap = new Map<string, InstrumentRef>();
+  for (const instrument of instruments) {
+    if (SYMBOL.test(instrument.symbol)) {
+      validMap.set(publicTickerKey(instrument.symbol, instrument.exchange), instrument);
+    } else if (scope === "custom") {
+      const key = instrument.symbol.toUpperCase();
+      if (key && !droppedMap.has(key)) droppedMap.set(key, { symbol: key, reason: droppedCustomReason(instrument) });
+    }
+  }
+  const valid = [...validMap.values()];
+  const dropped = [...droppedMap.values()];
+  const error = !valid.length
+    ? dropped.map((entry) => entry.reason).join(" ") || (scope === "collection" ? "Link a watchlist or portfolio with US-listed symbols in pane settings." : "Add symbols in pane settings.")
+    : dropped.length ? dropped.map((entry) => entry.reason).join(" ")
+      : valid.length > VCA_LIMIT ? `Only the first ${VCA_LIMIT} symbols are screened.`
+        : skipped ? `${skipped} non-US listing${skipped === 1 ? "" : "s"} left out: stored implied volatility covers US option underlyings.` : null;
+  return { label, instruments: valid.slice(0, VCA_LIMIT), dropped, error };
 }

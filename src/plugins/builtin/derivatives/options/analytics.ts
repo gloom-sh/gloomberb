@@ -57,6 +57,10 @@ function sum(contracts: readonly OptionContract[], field: "volume" | "openIntere
 export interface ChainVolatilities {
   /** Valuation instant the volatilities were solved at, reused for the Greeks. */
   valuationTime: number;
+  /** Discount rate used to solve `byStrike`, reused for the Greeks so solve and Greeks never drift apart. */
+  rate?: number;
+  /** True when `spot` is already the pricing forward (futures-style q = r, Black-76). */
+  spotIsForward?: boolean;
   byStrike: ReadonlyMap<number, number>;
   /**
    * Strikes in `byStrike` whose volatility was not solved: with no two-sided out-of-the-money quote to
@@ -64,10 +68,15 @@ export interface ChainVolatilities {
    */
   filled: ReadonlySet<number>;
   /**
-   * The forward each expiry's IVs were solved against (by expiration, Unix seconds): its quotes'
-   * put-call parity forward, else spot carried at the rate and dividend yield.
+   * The forward each expiry's IVs were solved against (by expiration, Unix seconds): the supplied
+   * futures forward when `spotIsForward`, else its quotes' put-call parity forward or carry forward.
    */
   forwards: ReadonlyMap<number, { forward: number; parity: boolean }>;
+}
+
+export interface SolveChainVolatilitiesOptions {
+  /** Treat `spot` directly as the expiry's forward (Black-76, q = r) instead of inferring a parity forward. */
+  useSpotAsForward?: boolean;
 }
 
 /**
@@ -110,8 +119,11 @@ export function solveChainVolatilities(
   spot: number | undefined,
   dividendYield: number | undefined,
   now: number = Date.now(),
+  options?: SolveChainVolatilitiesOptions,
 ): ChainVolatilities {
   const valuationTime = optionQuoteValuationTime(chain, now);
+  const rate = optionChainRate(chain);
+  const spotIsForward = options?.useSpotAsForward === true;
   const byStrike = new Map<number, number>();
   const filled = new Set<number>();
   const forwards = new Map<number, { forward: number; parity: boolean }>();
@@ -125,12 +137,11 @@ export function solveChainVolatilities(
         if (outOfTheMoney || !byStrike.has(contract.strike)) byStrike.set(contract.strike, mark.iv);
       }
     }
-    return { valuationTime, byStrike, filled, forwards };
+    return { valuationTime, rate, spotIsForward, byStrike, filled, forwards };
   }
-  if (!positive(spot)) return { valuationTime, byStrike, filled, forwards };
+  if (!positive(spot)) return { valuationTime, rate, spotIsForward, byStrike, filled, forwards };
   // A quote under intrinsic is no market: no midpoint, forward or IV is read from it.
   chain = withQuotesUnderIntrinsicMarked(chain, spot);
-  const rate = optionChainRate(chain);
   const carry = Number.isFinite(dividendYield) ? dividendYield! : 0;
   const expirations = new Set([...chain.calls, ...chain.puts].map((contract) => contract.expiration));
   for (const expiration of expirations) {
@@ -138,8 +149,10 @@ export function solveChainVolatilities(
     if (!(years > 0)) continue;
     const calls = tightestQuotes(chain.calls, expiration);
     const puts = tightestQuotes(chain.puts, expiration);
-    const parity = extractImpliedForward([...calls.values()], [...puts.values()], spot, years, rate, chain.underlyingSymbol).forward;
-    const forward = parity ?? forwardFromCarry(spot, years, rate, carry);
+    const parity = spotIsForward
+      ? null
+      : extractImpliedForward([...calls.values()], [...puts.values()], spot, years, rate, chain.underlyingSymbol).forward;
+    const forward = spotIsForward ? spot : (parity ?? forwardFromCarry(spot, years, rate, carry));
     if (forward == null) continue;
     forwards.set(expiration, { forward, parity: parity != null });
     // q=r turns the shared spot pricer into discounted forward pricing.
@@ -176,7 +189,7 @@ export function solveChainVolatilities(
       }
     });
   }
-  return { valuationTime, byStrike, filled, forwards };
+  return { valuationTime, rate, spotIsForward, byStrike, filled, forwards };
 }
 
 function atmImpliedVolatility(volatilities: ChainVolatilities, spot: number | undefined): number | null {
@@ -247,7 +260,7 @@ export function calculateOptionsSummary(
 }
 
 /** The rate a chain's premiums are valued at: the venue's own when it states one (Deribit's zero), else the model rate. */
-function optionChainRate(chain: Pick<OptionsChain, "rate">): number {
+export function optionChainRate(chain: Pick<OptionsChain, "rate">): number {
   return Number.isFinite(chain.rate) ? chain.rate! : DEFAULT_OPTION_CALC_DRAFT.rate;
 }
 
@@ -272,13 +285,17 @@ export function calculateOptionGreeks(
     || volatility == null || !(volatility >= 0)) {
     return undefined;
   }
+  const rate = Number.isFinite(volatilities.rate) ? volatilities.rate! : DEFAULT_OPTION_CALC_DRAFT.rate;
+  const effectiveDividendYield = volatilities.spotIsForward
+    ? rate
+    : (Number.isFinite(dividendYield) ? dividendYield! : 0);
   return valueOption({
     side,
     spot,
     strike: contract.strike,
     daysToExpiry: daysToExpiryFrom(contract.expiration, volatilities.valuationTime),
-    rate: DEFAULT_OPTION_CALC_DRAFT.rate,
+    rate,
     volatility,
-    dividendYield: Number.isFinite(dividendYield) ? dividendYield! : 0,
+    dividendYield: effectiveDividendYield,
   });
 }

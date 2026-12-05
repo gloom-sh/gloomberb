@@ -891,7 +891,7 @@ export function curveReportFreshness(data: Pick<FuturesCurvePayload, "source" | 
   // A past curve is dated by the session it shows, Friday's for a Sunday asked for (curveSessionNote says so).
   if (date) return { status: "not-a-feed", basis: "settlement archive", asOf: data.asOf ?? date };
   const quoted = data.contracts.map((row) => row.asOf);
-  return { ...(data.source === "cboe" ? { source: "Cboe", status: "not-a-feed", basis: "daily settlement", cadence: "daily" } as const : {}),
+  return { ...(data.source === "cboe" ? { source: "Cboe", publisher: "Cboe", status: "not-a-feed", basis: "daily settlement", cadence: "daily" } as const : {}),
     asOf: newestReportTime(quoted), oldest: oldestReportTime(quoted) };
 }
 

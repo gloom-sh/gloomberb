@@ -28,7 +28,7 @@ import { expandResolvedArgument } from "./headless";
 import { defaultScreenshotPath, shotSizeWarnings } from "./screenshot-payload";
 import { renderDesktopShot } from "./screenshot-render";
 import { shotLeftReadsBehind } from "../desktop-pane-shot";
-import { shotCutColumnsWarning, shotStatusIssues } from "./screenshot-assessment";
+import { shotCutColumnsWarning, shotExitCode, shotStatusIssues } from "./screenshot-assessment";
 import { PANE_SWEEP_EVIDENCE_PATH } from "./screenshot-types";
 import { readCatalogSnapshot, snapshotEntries } from "./catalog-snapshot";
 import { loadBuiltinPlugin } from "../../plugins/catalog-lazy";
@@ -762,9 +762,9 @@ async function capturePaneScreenshot(args: string[], ctx: CliCommandContext, onS
           return [data.saved ? `Saved ${displayPath(data.outputPath)}` : "No image saved.", renderStats(stats)].join("\n");
         },
       });
-      // A pane that drew nothing but its empty state ("No ticker selected.") fails either way, as `fn` does for an empty report.
-      if (parsed.strict && !result.usable) process.exitCode = CLI_EXIT_CODES.unusableShot;
-      else if (!result.usable && result.render.emptyStateDetected && result.rowCount === 0) process.exitCode = CLI_EXIT_CODES.error;
+      // A pane that drew nothing but its empty state ("No ticker selected.", empty chart) fails either way, as `fn` does for an empty report.
+      const exitCode = shotExitCode(result, Boolean(parsed.strict));
+      if (exitCode !== CLI_EXIT_CODES.ok) process.exitCode = exitCode;
     }, { command: "shot" });
   });
 }

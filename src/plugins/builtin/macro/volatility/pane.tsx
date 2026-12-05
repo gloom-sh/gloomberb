@@ -1,6 +1,6 @@
 import { formatDay } from "../../../../components/ui/day-cell";
 import { useCallback, useMemo, useRef, useState } from "react";
-import { ChartTableHeader, CurveSurface, curveGhostColors, DataTableView, formatPercentAxis, PaneStatusBody, useChartTableSelection,
+import { ChartTableHeader, CurveSurface, curveGhostColors, DataTableView, PaneStatusBody, useChartTableSelection,
   usePaneFooter, usePaneNoticeFooter, usePaneTabs, type DataTableColumn, type StatItem } from "../../../../components";
 import { curveStrip, curveSurfaceMinRows } from "../../../../components/chart/curve";
 import { savedCopyFooterInfo } from "../../../../components/layout/pane/footer";
@@ -58,7 +58,7 @@ const CURVE_COLUMNS: DataTableColumn[] = [
   { id: "change1w", label: "1W chg", width: 8, align: "right" },
   { id: "change1m", label: "1M chg", width: 8, align: "right" },
 ];
-const CURVE_CAPTION = "IV % by tenor";
+const CURVE_CAPTION = "Volatility points by tenor";
 const curveRowKey = (row: VolatilityCurveRow) => row.id;
 // Left and Right step along the tenors, the way the curve reads.
 const curveRowPosition = (row: VolatilityCurveRow) => new Date(row.days * 86_400_000);
@@ -72,7 +72,7 @@ export function VolatilityPane({ focused, width, height }: PaneProps) {
   // By the sign the two-decimal text shows, so a move that rounds to zero stays neutral.
   const signColor = (value: number) => shownPriceColor(value, 2, colors);
   const [tab, setTab] = useSeededPaneState("initialTab", "activeTabId", "curve");
-  const [selectedId, setSelectedId] = usePluginPaneState<string | null>("selectedIndexId", "vix");
+  const [selectedId, setSelectedId] = usePluginPaneState<string | null>("selectedIndexId", null);
   const { sort, setSort, sortProps } = useTableSort<SortPreference<string>>({ columnId: null, direction: "asc" }, { resetTo: { columnId: null, direction: "asc" } });
   const [partial, setPartial] = useState<VolatilityLoadResult | null>(null);
   const request = useCallback(async (force: boolean, signal: AbortSignal) => (
@@ -105,7 +105,7 @@ export function VolatilityPane({ focused, width, height }: PaneProps) {
     await coordinator.loadQuotesBatch(quiet.map((target) => ({ symbol: target.symbol, exchange: "" })), { forceRefresh: true });
   }, [liveTargets]);
   // With streaming off the quote layer already polls every minute.
-  const levelRefresh = useLiveSessionRefresh(refreshIndexLevels, INDEX_LEVEL_REFRESH_MS, liveStreaming && liveTargets.length > 0);
+  const levelRefresh = useLiveSessionRefresh(refreshIndexLevels, INDEX_LEVEL_REFRESH_MS, liveStreaming && liveTargets.length > 0, undefined, { instrumentType: "INDEX" });
   const liveLevels = useThrottledValue(useMemo(() => {
     const levels = new Map<VolatilityIndexId, VolatilityLiveLevel>();
     for (const definition of VOLATILITY_INDICES) {
@@ -163,17 +163,28 @@ export function VolatilityPane({ focused, width, height }: PaneProps) {
     : sparse ? selected.history.at(-1)?.observedAt : null;
   const observationBasis = intraday ? "intraday" : sparse ? "observation" : settled ? "close" : DAY_SO_FAR_TEXT;
   const stamp = asOf ? footerStamp(observationTime ?? asOf) : null;
+  const sourceLabel = tab === "curve"
+    ? (data?.curve.source === "fred" ? "FRED" : "Cboe")
+    : tab === "history"
+      ? (data?.term.publisher ?? "Cboe")
+      : "Cboe, ICE Data Indices, Hang Seng Indexes and FRED";
+  const shortSourceLabel = tab === "board" ? "Cboe, ICE, HSI, FRED" : sourceLabel;
   usePaneFooter("volatility", () => ({ info: [
     ...(resource.loading ? [{ id: "loading", progress: true, parts: [{ text: "loading volatility", tone: "muted" as const }] }] : []),
     // A saved copy answering a failed refresh says when it was saved; other stale closes say only that.
     ...savedCopyFooterInfo([result?.savedAt]),
     ...(result?.stale && result.savedAt == null ? [STALE_SEGMENT] : []),
+    ...(data ? [{
+      id: "source",
+      parts: [{ text: sourceLabel, tone: "muted" as const }],
+      variants: shortSourceLabel !== sourceLabel ? [[{ text: shortSourceLabel, tone: "muted" as const }]] : [],
+    }] : []),
     // One fact, "close 25 Sep 2026": the basis and its date read as one segment, the date only when it is not today's.
     ...(data || stamp ? [{ id: "basis", parts: [
       ...(data ? [{ text: observationBasis, tone: "muted" as const }] : []),
       ...(stamp ? [{ text: stamp.full, tone: "muted" as const }] : []),
     ], variants: stamp && stamp.full !== stamp.day ? [[...(data ? [{ text: observationBasis, tone: "muted" as const }] : []), { text: stamp.day, tone: "muted" as const }]] : [] }] : []),
-  ], hints: [{ id: "view", key: "v", label: "iew", onPress: cycleTab }] }), [resource.loading, result?.stale, result?.savedAt, data, stamp?.full, stamp?.day, observationBasis, cycleTab]);
+  ], hints: [{ id: "view", key: "v", label: "iew", onPress: cycleTab }] }), [resource.loading, result?.stale, result?.savedAt, data, sourceLabel, shortSourceLabel, stamp?.full, stamp?.day, observationBasis, cycleTab]);
   const { strip: tabStrip, rows: tabRows } = usePaneTabs({ tabs: TABS, activeValue: tab, onSelect: setTab, focused, dense: true });
   const contentHeight = Math.max(5, height - tabRows);
   const boardColumns = useMemo(() => fitBoardColumns(width), [width]);
@@ -192,7 +203,7 @@ export function VolatilityPane({ focused, width, height }: PaneProps) {
   const curveHeight = Math.max(1, height - tabRows);
   // The strip's label shares its row with the curve's shape and the point. A
   // curve with fewer than two closes has neither, so the tenors take the band.
-  const curveBandStrip = curveStrip(curveSeries, formatIv, { caption: "IV %", selectedPointId: curveSelectedId });
+  const curveBandStrip = curveStrip(curveSeries, formatIv, { caption: "VIX", selectedPointId: curveSelectedId });
   const curveStats: StatItem[] = curve ? [
     { id: "structure", label: "Structure", value: termStateLabel(curve.termState) ?? MISSING_VALUE,
       tone: curve.termState === "backwardation" ? "warning" : curve.termState === "contango" ? "positive" : "neutral" },
@@ -214,7 +225,7 @@ export function VolatilityPane({ focused, width, height }: PaneProps) {
           return notes.length ? `${row.label}: ${notes.join("; ")}.` : null;
         }}
         sortColumnId={null} sortDirection="asc"
-        getExportMetadata={() => [["as of", data.curve.date], ["source", data.curve.source === "fred" ? "FRED" : "Cboe"], ["units", "IV percent"], ["warnings", ...notices]]}
+        getExportMetadata={() => [["as of", data.curve.date], ["source", data.curve.source === "fred" ? "FRED" : "Cboe"], ["units", "volatility points"], ["warnings", ...notices]]}
         renderCell={(row, column) => {
           if (column.id === "tenor") return { text: row.tenor, color: row.value == null ? colors.textMuted : colors.text };
           if (column.id === "value") return { text: number(row.value), color: row.value == null ? colors.textMuted : colors.warning };
@@ -224,7 +235,7 @@ export function VolatilityPane({ focused, width, height }: PaneProps) {
         }}
         rootBefore={<ChartTableHeader width={width} height={curveHeight} tableRows={curveRows.length} figures={curveStats} chart={curveBandStrip ? {
           render: (size) => <CurveSurface series={curveSeries} width={size.width} height={size.height} display="chart"
-            caption={CURVE_CAPTION} xScale="log" formatValue={formatIv} formatAxisValue={formatPercentAxis}
+            caption={CURVE_CAPTION} xScale="log" formatValue={formatIv} formatAxisValue={formatIv}
             selectedPointId={curveSelectedId} selectionPicked={curveSelectedId === selectedId}
             onSelectedPointChange={(id) => setSelectedId(id)} />,
           minRows: curveSurfaceMinRows({ series: curveSeries, width, caption: CURVE_CAPTION }),

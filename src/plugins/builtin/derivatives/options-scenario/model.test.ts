@@ -12,9 +12,13 @@ import type { DataProvider } from "../../../../types/data-provider";
 import type { OptionsChain, Quote, TickerFinancials } from "../../../../types/financials";
 import { DATA_SERVICE_UNREACHABLE_MESSAGE } from "../../../../utils/network-failure";
 import type { ImpliedVolatilityApi } from "../iv-history/client";
-import type { ScenarioLoaderDependencies } from "./client";
+import { vcaUniverse } from "../iv-history/universe";
+import { screenRiskReversalNote, type RichCheapRow } from "../iv-history/model";
+import { formatPoints } from "../iv-history/format";
+import { loadScenarioMarket, scenarioPositionFromSettings, scenarioSpotBasis, type ScenarioLoaderDependencies } from "./client";
+import { scenarioHedgeBudget } from "./hedge";
 import { CSP_SCREEN_DEFAULTS, cspEarningsCell, cspEarningsText, loadCspScreen, type CspScreenCriteria } from "./csp-screen";
-import { scenarioQuoteTimesLabel } from "./freshness";
+import { scenarioFreshness, scenarioQuoteTimes, scenarioQuoteTimesLabel } from "./freshness";
 import { localSpanSuffix, setDisplayTimeZone } from "../../../../utils/utc-time";
 import { apiClient } from "../../../../api-client";
 import { buildFunctionReport } from "../../../../cli/pane-functions/report";
@@ -441,17 +445,323 @@ describe("cash-secured put screen chain freshness", () => {
 
   test("report text puts a reader's clock beside each UTC time, and keeps UTC alone without one", () => {
     const times = { options: Date.UTC(2026, 10, 27, 18, 15), underlying: Date.UTC(2026, 10, 30, 10, 6), earlierSession: true };
-    expect(scenarioQuoteTimesLabel(times)).toBe("Option quotes Fri 27 Nov 18:15 UTC (earlier session) · Underlying Mon 30 Nov 10:06 UTC");
+    expect(scenarioQuoteTimesLabel(times)).toBe("Option quotes Fri 27 Nov 2026 18:15 UTC (earlier session) · Underlying Mon 30 Nov 2026 10:06 UTC");
     expect(localSpanSuffix(Date.UTC(2026, 10, 27, 17, 59), Date.UTC(2026, 10, 27, 18))).toBe("");
     setDisplayTimeZone("Asia/Hong_Kong");
     try {
-      expect(scenarioQuoteTimesLabel(times)).toBe("Option quotes Fri 27 Nov 18:15 UTC (Sat 28 Nov 02:15 Asia/Hong_Kong) (earlier session)"
-        + " · Underlying Mon 30 Nov 10:06 UTC (Mon 30 Nov 18:06 Asia/Hong_Kong)");
+      expect(scenarioQuoteTimesLabel(times)).toBe("Option quotes Fri 27 Nov 2026 18:15 UTC (Sat 28 Nov 02:15 Asia/Hong_Kong) (earlier session)"
+        + " · Underlying Mon 30 Nov 2026 10:06 UTC (Mon 30 Nov 18:06 Asia/Hong_Kong)");
       // A bar across the reader's midnight names the day its close falls on.
       expect(localSpanSuffix(Date.UTC(2026, 10, 27, 15, 59), Date.UTC(2026, 10, 27, 16), ", 1-minute bar close"))
         .toBe(" (Fri 27 Nov 23:59–Sat 28 Nov 00:00 Asia/Hong_Kong, 1-minute bar close)");
     } finally {
       setDisplayTimeZone(null);
     }
+  });
+
+  test("closed-market OSA and CSP keep one regular-close spot basis instead of per-expiry parity or after-hours prints", async () => {
+    const fridayCloseMs = Date.parse("2026-12-04T21:00:00.000Z");
+    const fridayChainMs = Date.parse("2026-12-04T21:14:58.000Z");
+    const satAfterHoursMs = Date.parse("2026-12-05T00:59:59.000Z");
+    const saturdayNow = Date.parse("2026-12-05T16:15:00.000Z");
+    const spyQuote = createTestQuote({
+      symbol: "SPY",
+      price: 728.08,
+      regularClose: 728.08,
+      regularCloseSessionDate: "2026-12-04",
+      postMarketPrice: 723.3,
+      marketState: "CLOSED",
+      lastUpdated: satAfterHoursMs,
+    });
+    const exp1 = Date.parse("2027-01-15T00:00:00Z") / 1000;
+    const exp2 = Date.parse("2027-03-19T00:00:00Z") / 1000;
+    const chainFor = (exp: number, offset: number): OptionsChain => ({
+      underlyingSymbol: "SPY",
+      expirationDates: [exp1, exp2],
+      asOf: new Date(fridayChainMs).toISOString(),
+      dataSource: "delayed",
+      delayMinutes: 15,
+      providerId: "test",
+      calls: [{ contractSymbol: `SPY_${exp}_C728`, strike: 728, currency: "USD", bid: 22 + offset, ask: 22.4 + offset, lastPrice: 22.2 + offset, change: 0, percentChange: 0, volume: 100, openInterest: 500, impliedVolatility: 0.18, inTheMoney: false, expiration: exp, lastTradeDate: Math.floor(fridayCloseMs / 1000) }],
+      puts: [
+        { contractSymbol: `SPY_${exp}_P728`, strike: 728, currency: "USD", bid: 20.1, ask: 20.5, lastPrice: 20.3, change: 0, percentChange: 0, volume: 100, openInterest: 500, impliedVolatility: 0.18, inTheMoney: false, expiration: exp, lastTradeDate: Math.floor(fridayCloseMs / 1000) },
+        { contractSymbol: `SPY_${exp}_P655`, strike: 655, currency: "USD", bid: 7.0, ask: 7.1, lastPrice: 7.05, change: 0, percentChange: 0, volume: 200, openInterest: 1000, impliedVolatility: 0.22, inTheMoney: false, expiration: exp, lastTradeDate: Math.floor(fridayCloseMs / 1000) },
+      ],
+    });
+    const entry = <T,>(data: T) => ({ data, lastGoodData: data, error: null, staleAt: saturdayNow + 60_000, source: "network" as const, phase: "ready" as const, attempts: [], fetchedAt: saturdayNow });
+    const deps: ScenarioLoaderDependencies = {
+      loadQuote: async () => entry(spyQuote),
+      loadSnapshot: async () => entry(createTestFinancials({ quote: spyQuote, fundamentals: { dividendYield: 0.012 } } as Partial<TickerFinancials>)),
+      loadOptions: async ({ expirationDate }) => entry(chainFor(expirationDate ?? exp1, expirationDate === exp2 ? 3 : 0)),
+      loadYieldCurve: async () => [{ maturity: "3M", maturityYears: 0.25, yield: 4.2, asOf: "2026-12-04" }] as Awaited<ReturnType<typeof apiClient.getCloudYieldCurve>>,
+      now: () => saturdayNow,
+    };
+    const m1 = await loadScenarioMarket({ instrument: { symbol: "SPY", exchange: "ARCA" }, expiration: exp1 }, deps);
+    const m2 = await loadScenarioMarket({ instrument: { symbol: "SPY", exchange: "ARCA" }, expiration: exp2 }, deps);
+    const pos1 = scenarioPositionFromSettings({ symbol: "SPY", strategy: "put", strike: "655" }, m1)!;
+    const pos2 = scenarioPositionFromSettings({ symbol: "SPY", strategy: "put", strike: "655" }, m2)!;
+    expect(pos1.spot).toBe(728.08);
+    expect(pos2.spot).toBe(728.08);
+    expect(pos1.asOf).toBe(fridayChainMs);
+    expect(scenarioSpotBasis({ strategy: "put" }, pos1, m1)).toBe("regular close");
+    expect(buildScenario(pos1, {}).valuation.pnl).toBeCloseTo(0, 2);
+    const hedge = scenarioHedgeBudget({ nav: "100m", budgetBps: "50", sleeve: "60m" }, pos1, m1)!;
+    expect(hedge.spot).toBe(728.08);
+    expect(hedge.notional).toBeCloseTo(hedge.contracts * 100 * 728.08, 2);
+    const freshness = scenarioFreshness(m1, false, saturdayNow);
+    expect(freshness.observations?.every((obs) => (typeof obs.updatedAt === "number" ? obs.updatedAt : 0) <= fridayChainMs)).toBe(true);
+  });
+
+  test("OSA and CSP gate closed-session pricing on live US options hours: weekend-stamped snapshots align to Friday close, extended-hours prints are never substituted, and open-session prior chains stay open", async () => {
+    const fridayCloseMs = Date.parse("2026-12-04T21:00:00.000Z");
+    const fridayChainMs = Date.parse("2026-12-04T21:14:58.000Z");
+    const satAfterHoursMs = Date.parse("2026-12-05T00:59:59.000Z");
+    const satStampedChainMs = Date.parse("2026-12-05T15:00:00.000Z");
+    const saturdayNow = Date.parse("2026-12-05T16:15:00.000Z");
+    const mondayOpenNow = Date.parse("2026-12-07T15:00:00.000Z"); // Monday 10:00 ET (regular US options session open)
+    const exp1 = Date.parse("2027-01-15T00:00:00Z") / 1000;
+    const exp2 = Date.parse("2027-03-19T00:00:00Z") / 1000;
+    const strikes = [660, 680, 700, 720, 728, 735, 745];
+    const chainPricedAt = (exp: number, anchorSpot: number, asOfMs: number): OptionsChain => {
+      const days = daysToExpiryFrom(exp, asOfMs);
+      const make = (side: "call" | "put", strike: number) => {
+        const mid = valueOption({ side, spot: anchorSpot, strike, daysToExpiry: days, rate: 0.042, dividendYield: 0.012, volatility: 0.20 }).price;
+        return {
+          contractSymbol: `SPY_${exp}_${side[0]}${strike}`, strike, currency: "USD",
+          bid: Math.max(0.05, Number((mid - 0.1).toFixed(2))), ask: Number((mid + 0.1).toFixed(2)), lastPrice: Number(mid.toFixed(2)),
+          change: 0, percentChange: 0, volume: 200, openInterest: 1000, impliedVolatility: 0.20, inTheMoney: false, expiration: exp,
+          lastTradeDate: Math.floor(fridayCloseMs / 1000),
+        };
+      };
+      return {
+        underlyingSymbol: "SPY", expirationDates: [exp1, exp2], asOf: new Date(asOfMs).toISOString(),
+        dataSource: "delayed", delayMinutes: 15, providerId: "test",
+        calls: strikes.map((strike) => make("call", strike)),
+        puts: strikes.map((strike) => make("put", strike)),
+      };
+    };
+    const makeDeps = (quote: Quote, anchorSpot: number, chainAsOfMs: number, nowMs: number): ScenarioLoaderDependencies => {
+      const entry = <T,>(data: T) => ({ data, lastGoodData: data, error: null, staleAt: nowMs + 60_000, source: "network" as const, phase: "ready" as const, attempts: [], fetchedAt: nowMs });
+      return {
+        loadQuote: async () => entry(quote),
+        loadSnapshot: async () => entry(createTestFinancials({ quote, fundamentals: { dividendYield: 0.012 } } as Partial<TickerFinancials>)),
+        loadOptions: async ({ expirationDate }) => entry(chainPricedAt(expirationDate ?? exp1, anchorSpot, chainAsOfMs)),
+        loadYieldCurve: async () => [{ maturity: "3M", maturityYears: 0.25, yield: 4.2, asOf: "2026-12-04" }] as Awaited<ReturnType<typeof apiClient.getCloudYieldCurve>>,
+        now: () => nowMs,
+      };
+    };
+    const ivApi = { impliedVolatility: async () => ({ rows: [] }) } as unknown as ImpliedVolatilityApi;
+
+    // 1. Saturday-stamped snapshot of Friday's chain: OSA and CSP both align to Friday's regular close (728.08),
+    // never falling through to the after-hours print (723.30) or dating option quotes on Saturday.
+    const weekendQuote = createTestQuote({
+      symbol: "SPY", price: 728.08, regularClose: 728.08, regularCloseSessionDate: "2026-12-04",
+      postMarketPrice: 723.30, marketState: "CLOSED", lastUpdated: satAfterHoursMs,
+    });
+    const satDeps = makeDeps(weekendQuote, 728.08, satStampedChainMs, saturdayNow);
+    const satM1 = await loadScenarioMarket({ instrument: { symbol: "SPY", exchange: "ARCA" }, expiration: exp1 }, satDeps);
+    const satM2 = await loadScenarioMarket({ instrument: { symbol: "SPY", exchange: "ARCA" }, expiration: exp2 }, satDeps);
+    const satPos1 = scenarioPositionFromSettings({ symbol: "SPY", strategy: "put", strike: "700" }, satM1)!;
+    const satPos2 = scenarioPositionFromSettings({ symbol: "SPY", strategy: "put", strike: "700" }, satM2)!;
+    expect(satM1.optionsClosed).toBe(true);
+    expect(satM1.modelSpot?.basis).toBe("close");
+    expect(satPos1.spot).toBe(728.08);
+    expect(satPos2.spot).toBe(728.08);
+    expect(satPos1.asOf).toBe(fridayCloseMs);
+    expect(satPos1.optionQuotesAt).toBe(fridayCloseMs);
+    expect(scenarioSpotBasis({ strategy: "put" }, satPos1, satM1)).toBe("regular close");
+    expect(scenarioFreshness(satM1, false, saturdayNow).observations?.every((obs) => (typeof obs.updatedAt === "number" ? obs.updatedAt : 0) <= fridayCloseMs)).toBe(true);
+
+    const [satCspRow] = (await loadCspScreen([{ symbol: "SPY", exchange: "ARCA" }], { ...CSP_SCREEN_DEFAULTS, expiration: exp1 }, { scenario: satDeps, earnings: null, ivApi })).rows;
+    expect(satCspRow!.rank).toBe(1);
+    expect(satCspRow!.csp?.spot).toBe(728.08);
+    expect(satCspRow!.csp?.spotBasis).toBe("regular close");
+    expect(satCspRow!.csp?.valuationDate).toBe("2026-12-04");
+    expect(satCspRow!.quoteTimes).toEqual({ options: fridayCloseMs, underlying: fridayCloseMs, earlierSession: false });
+
+    // 2. Closed US options with ONLY an extended-hours print (no regularClose): never silently substitute after-hours.
+    const extOnlyQuote = createTestQuote({
+      symbol: "SPY", price: 723.30, postMarketPrice: 723.30, regularClose: undefined, regularCloseSessionDate: undefined,
+      marketState: "POST", lastUpdated: satAfterHoursMs,
+    });
+    const extOnlyDeps = makeDeps(extOnlyQuote, 728.08, satStampedChainMs, saturdayNow);
+    const extMarket = await loadScenarioMarket({ instrument: { symbol: "SPY", exchange: "ARCA" }, expiration: exp1 }, extOnlyDeps);
+    expect(extMarket.optionsClosed).toBe(true);
+    expect(extMarket.spot).toBeNull();
+    expect(extMarket.warnings.some((warning) => warning.includes("extended-hours print not substituted"))).toBe(true);
+    expect(() => scenarioPositionFromSettings({ symbol: "SPY", strategy: "put", strike: "700" }, extMarket)).toThrow(/underlying price/i);
+
+    const [extCspRow] = (await loadCspScreen([{ symbol: "SPY", exchange: "ARCA" }], { ...CSP_SCREEN_DEFAULTS, expiration: exp1 }, { scenario: extOnlyDeps, earnings: null, ivApi })).rows;
+    expect(extCspRow!.csp).toBeNull();
+    expect(extCspRow!.state).toBe("no price");
+    expect(extCspRow!.note).toContain("extended-hours print not substituted");
+
+    // 3. Prior-session (Friday) chain read after Monday's regular open: US options are OPEN, so neither OSA nor CSP
+    // may take the closed regular-close branch.
+    const mondayQuote = createTestQuote({
+      symbol: "SPY", price: 735.00, regularClose: 728.08, regularCloseSessionDate: "2026-12-04",
+      marketState: "REGULAR", lastUpdated: mondayOpenNow,
+    });
+    const openPriorDeps = makeDeps(mondayQuote, 728.08, fridayChainMs, mondayOpenNow);
+    const openMarket = await loadScenarioMarket({ instrument: { symbol: "SPY", exchange: "ARCA" }, expiration: exp1 }, openPriorDeps);
+    const openPos = scenarioPositionFromSettings({ symbol: "SPY", strategy: "put", strike: "700" }, openMarket)!;
+    expect(openMarket.optionsClosed).toBe(false);
+    expect(openMarket.modelSpot?.basis).toBe("last");
+    expect(openMarket.spot).toBe(735.00);
+    expect(scenarioSpotBasis({ strategy: "put" }, openPos, openMarket)).toBe("implied by option quotes");
+    expect(openPos.asOf).toBe(mondayOpenNow);
+
+    const [openCspRow] = (await loadCspScreen([{ symbol: "SPY", exchange: "ARCA" }], { ...CSP_SCREEN_DEFAULTS, expiration: exp1 }, { scenario: openPriorDeps, earnings: null, ivApi })).rows;
+    expect(openCspRow!.rank).toBe(1);
+    expect(openCspRow!.csp?.spotBasis).toBe("implied by option quotes");
+    expect(openCspRow!.csp?.valuationDate).toBe("2026-12-07");
+    expect(openCspRow!.quoteTimes).toEqual({ options: fridayChainMs, underlying: mondayOpenNow, earlierSession: true });
+
+    // 4. Open-session current chain: both OSA and CSP price at the live regular session spot ("last price").
+    const mondayChainMs = Date.parse("2026-12-07T14:55:00.000Z");
+    const openLiveDeps = makeDeps(mondayQuote, 735.00, mondayChainMs, mondayOpenNow);
+    const liveMarket = await loadScenarioMarket({ instrument: { symbol: "SPY", exchange: "ARCA" }, expiration: exp1 }, openLiveDeps);
+    const livePos = scenarioPositionFromSettings({ symbol: "SPY", strategy: "put", strike: "700" }, liveMarket)!;
+    expect(liveMarket.optionsClosed).toBe(false);
+    expect(livePos.spot).toBeCloseTo(735.00, 1);
+    expect(scenarioSpotBasis({ strategy: "put" }, livePos, liveMarket)).toBe("last price");
+
+    const [liveCspRow] = (await loadCspScreen([{ symbol: "SPY", exchange: "ARCA" }], { ...CSP_SCREEN_DEFAULTS, expiration: exp1 }, { scenario: openLiveDeps, earnings: null, ivApi })).rows;
+    expect(liveCspRow!.rank).toBe(1);
+    expect(liveCspRow!.csp?.spot).toBeCloseTo(735.00, 1);
+    expect(liveCspRow!.csp?.spotBasis).toBe("last price");
+    expect(liveCspRow!.quoteTimes).toEqual({ options: mondayChainMs, underlying: mondayOpenNow, earlierSession: false });
+  });
+
+  test("OSA and CSP use each instrument's own options close: SPY (ETF) stays open at 16:10 ET and closes by 16:20 ET while AAPL (equity) closes at 16:00 ET", async () => {
+    const fridayEqCloseMs = Date.parse("2026-12-04T21:00:00.000Z"); // 16:00 ET
+    const friday1610Ms = Date.parse("2026-12-04T21:10:00.000Z");    // 16:10 ET (before 16:15 ETF close, after 16:00 equity close)
+    const friday160950Ms = Date.parse("2026-12-04T21:09:50.000Z");  // 16:09:50 ET live SPY options quote
+    const friday161458Ms = Date.parse("2026-12-04T21:14:58.000Z");  // 16:14:58 ET closing SPY options quote
+    const friday1620Ms = Date.parse("2026-12-04T21:20:00.000Z");    // 16:20 ET (after 16:15 ETF close)
+    const friday155950Ms = Date.parse("2026-12-04T20:59:50.000Z");  // 15:59:50 ET closing AAPL options quote
+    const exp1 = Date.parse("2027-01-15T00:00:00Z") / 1000;
+    const makeChain = (symbol: string, strikes: number[], anchorSpot: number, asOfMs: number): OptionsChain => {
+      const days = daysToExpiryFrom(exp1, asOfMs);
+      const make = (side: "call" | "put", strike: number) => {
+        const mid = valueOption({ side, spot: anchorSpot, strike, daysToExpiry: days, rate: 0.042, dividendYield: 0.012, volatility: 0.20 }).price;
+        return {
+          contractSymbol: `${symbol}_${exp1}_${side[0]}${strike}`, strike, currency: "USD",
+          bid: Math.max(0.05, Number((mid - 0.1).toFixed(2))), ask: Number((mid + 0.1).toFixed(2)), lastPrice: Number(mid.toFixed(2)),
+          change: 0, percentChange: 0, volume: 200, openInterest: 1000, impliedVolatility: 0.20, inTheMoney: false, expiration: exp1,
+          lastTradeDate: Math.floor(asOfMs / 1000),
+        };
+      };
+      return {
+        underlyingSymbol: symbol, expirationDates: [exp1], asOf: new Date(asOfMs).toISOString(),
+        dataSource: "live", delayMinutes: 0, providerId: "test",
+        calls: strikes.map((strike) => make("call", strike)),
+        puts: strikes.map((strike) => make("put", strike)),
+      };
+    };
+    const makeDeps = (quote: Quote, strikes: number[], anchorSpot: number, chainAsOfMs: number, nowMs: number): ScenarioLoaderDependencies => {
+      const entry = <T,>(data: T) => ({ data, lastGoodData: data, error: null, staleAt: nowMs + 60_000, source: "network" as const, phase: "ready" as const, attempts: [], fetchedAt: nowMs });
+      return {
+        loadQuote: async () => entry(quote),
+        loadSnapshot: async () => entry(createTestFinancials({ quote, fundamentals: { dividendYield: 0.012 } } as Partial<TickerFinancials>)),
+        loadOptions: async () => entry(makeChain(quote.symbol, strikes, anchorSpot, chainAsOfMs)),
+        loadYieldCurve: async () => [{ maturity: "3M", maturityYears: 0.25, yield: 4.2, asOf: "2026-12-04" }] as Awaited<ReturnType<typeof apiClient.getCloudYieldCurve>>,
+        now: () => nowMs,
+      };
+    };
+    const ivApi = { impliedVolatility: async () => ({ rows: [] }) } as unknown as ImpliedVolatilityApi;
+    const spyStrikes = [660, 680, 700, 720, 728, 730, 735, 745];
+    const aaplStrikes = [215, 225, 235, 240, 245, 255];
+
+    // 1. Friday 16:10 ET: SPY (ETF) options are STILL OPEN until 16:15 ET.
+    // Both OSA and CSP stay on the open-session path (live 730.25 print, NOT locked to 728.08 regular close).
+    const spy1610Quote = createTestQuote({
+      symbol: "SPY", instrumentType: "ETF", exchangeName: "ARCA",
+      price: 728.08, regularClose: 728.08, regularCloseSessionDate: "2026-12-04",
+      postMarketPrice: 730.25, marketState: "POST", lastUpdated: friday1610Ms,
+    });
+    const spy1610Deps = makeDeps(spy1610Quote, spyStrikes, 730.25, friday160950Ms, friday1610Ms);
+    const spy1610Market = await loadScenarioMarket({ instrument: { symbol: "SPY", exchange: "ARCA" }, expiration: exp1 }, spy1610Deps);
+    const spy1610Pos = scenarioPositionFromSettings({ symbol: "SPY", strategy: "put", strike: "700" }, spy1610Market)!;
+    expect(spy1610Market.optionsClosed).toBe(false);
+    expect(spy1610Market.modelSpot?.basis).toBe("last");
+    expect(spy1610Pos.spot).toBeCloseTo(730.25, 1);
+    expect(spy1610Pos.asOf).toBe(friday1610Ms);
+    expect(scenarioSpotBasis({ strategy: "put" }, spy1610Pos, spy1610Market)).toBe("after hours");
+    expect(scenarioQuoteTimes(spy1610Market)).toEqual({ options: friday160950Ms, underlying: friday1610Ms, earlierSession: false });
+
+    const [spy1610Csp] = (await loadCspScreen([{ symbol: "SPY", exchange: "ARCA" }], { ...CSP_SCREEN_DEFAULTS, expiration: exp1 }, { scenario: spy1610Deps, earnings: null, ivApi })).rows;
+    expect(spy1610Csp!.rank).toBe(1);
+    expect(spy1610Csp!.csp?.spot).toBeCloseTo(730.25, 1);
+    expect(spy1610Csp!.csp?.spotBasis).toBe("after hours");
+    expect(spy1610Csp!.quoteTimes).toEqual({ options: friday160950Ms, underlying: friday1610Ms, earlierSession: false });
+
+    // 2. Friday 16:10 ET (exact same timestamp): AAPL (single-stock equity) options ALREADY CLOSED at 16:00 ET.
+    // Both OSA and CSP lock to AAPL's 240.00 regular close, ignoring its 243.50 after-hours print.
+    const aapl1610Quote = createTestQuote({
+      symbol: "AAPL", instrumentType: "EQUITY", exchangeName: "NASDAQ",
+      price: 240.00, regularClose: 240.00, regularCloseSessionDate: "2026-12-04",
+      postMarketPrice: 243.50, marketState: "POST", lastUpdated: friday1610Ms,
+    });
+    const aapl1610Deps = makeDeps(aapl1610Quote, aaplStrikes, 240.00, friday155950Ms, friday1610Ms);
+    const aapl1610Market = await loadScenarioMarket({ instrument: { symbol: "AAPL", exchange: "NASDAQ" }, expiration: exp1 }, aapl1610Deps);
+    const aapl1610Pos = scenarioPositionFromSettings({ symbol: "AAPL", strategy: "put", strike: "225" }, aapl1610Market)!;
+    expect(aapl1610Market.optionsClosed).toBe(true);
+    expect(aapl1610Market.modelSpot?.basis).toBe("close");
+    expect(aapl1610Pos.spot).toBe(240.00);
+    expect(aapl1610Pos.asOf).toBe(friday155950Ms);
+    expect(scenarioSpotBasis({ strategy: "put" }, aapl1610Pos, aapl1610Market)).toBe("regular close");
+
+    const [aapl1610Csp] = (await loadCspScreen([{ symbol: "AAPL", exchange: "NASDAQ" }], { ...CSP_SCREEN_DEFAULTS, expiration: exp1 }, { scenario: aapl1610Deps, earnings: null, ivApi })).rows;
+    expect(aapl1610Csp!.rank).toBe(1);
+    expect(aapl1610Csp!.csp?.spot).toBe(240.00);
+    expect(aapl1610Csp!.csp?.spotBasis).toBe("regular close");
+    expect(aapl1610Csp!.quoteTimes).toEqual({ options: friday155950Ms, underlying: fridayEqCloseMs, earlierSession: false });
+
+    // 3. Friday 16:20 ET: SPY (ETF) options are now CLOSED (past 16:15 ET).
+    // Both OSA and CSP lock to Friday's 728.08 regular close and preserve the 16:14:58 ET closing quote timestamp.
+    const spy1620Quote = createTestQuote({
+      symbol: "SPY", instrumentType: "ETF", exchangeName: "ARCA",
+      price: 728.08, regularClose: 728.08, regularCloseSessionDate: "2026-12-04",
+      postMarketPrice: 730.25, marketState: "POST", lastUpdated: friday1620Ms,
+    });
+    const spy1620Deps = makeDeps(spy1620Quote, spyStrikes, 728.08, friday161458Ms, friday1620Ms);
+    const spy1620Market = await loadScenarioMarket({ instrument: { symbol: "SPY", exchange: "ARCA" }, expiration: exp1 }, spy1620Deps);
+    const spy1620Pos = scenarioPositionFromSettings({ symbol: "SPY", strategy: "put", strike: "700" }, spy1620Market)!;
+    expect(spy1620Market.optionsClosed).toBe(true);
+    expect(spy1620Market.modelSpot?.basis).toBe("close");
+    expect(spy1620Pos.spot).toBe(728.08);
+    expect(spy1620Pos.asOf).toBe(friday161458Ms);
+    expect(scenarioSpotBasis({ strategy: "put" }, spy1620Pos, spy1620Market)).toBe("regular close");
+
+    const [spy1620Csp] = (await loadCspScreen([{ symbol: "SPY", exchange: "ARCA" }], { ...CSP_SCREEN_DEFAULTS, expiration: exp1 }, { scenario: spy1620Deps, earnings: null, ivApi })).rows;
+    expect(spy1620Csp!.rank).toBe(1);
+    expect(spy1620Csp!.csp?.spot).toBe(728.08);
+    expect(spy1620Csp!.csp?.spotBasis).toBe("regular close");
+    expect(spy1620Csp!.quoteTimes).toEqual({ options: friday161458Ms, underlying: fridayEqCloseMs, earlierSession: false });
+  });
+
+  test("VCA records dropped index symbols with reason, names short-history subset symbols, and prints no signed zero", () => {
+    const u = vcaUniverse("custom", "SPY,^VIX", null, []);
+    expect(u.instruments.map((i) => i.symbol)).toEqual(["SPY"]);
+    expect(u.dropped).toHaveLength(1);
+    expect(u.dropped[0]!.symbol).toBe("^VIX");
+    expect(u.dropped[0]!.reason).toContain("index");
+    expect(u.error).toContain("^VIX");
+
+    const row = (symbol: string, full: boolean, samples: number, since: string): RichCheapRow => ({
+      symbol, status: "ready", date: "2026-12-04", method: "trade-close", basis: null, stale: false,
+      warning: null, sessionsBehind: 0, rankDate: "2026-12-04", skewMethod: "trade-close",
+      spot: 100, iv30: 0.2, iv1y: 0.22, iv1yPercentile: 50, rank: 50, percentile: 50,
+      verdict: "fair", termSlope: -0.01, riskReversal: -0.03, riskReversalPercentile: 40,
+      riskReversalSamples: samples, riskReversalSince: since, riskReversalFullYear: full,
+      skewDate: "2026-12-04", hv: 0.18, hvDate: "2026-12-04", ivHv: 1.11, queuedAt: null, backfilledThrough: null,
+    });
+    expect(screenRiskReversalNote([row("SPY", true, 252, "2025-12-04"), row("IEF", false, 60, "2025-12-16")]))
+      .toBe("25D RR pctl for IEF rests on 60 sessions from 2025-12-16; a year is about 250.");
+    expect(formatPoints(-0.000136)).toBe("0.0");
+    expect(formatPoints(0)).toBe("0.0");
+    expect(formatPoints(-0.015)).toBe("-1.5");
+    expect(formatPoints(0.023)).toBe("+2.3");
   });
 });

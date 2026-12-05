@@ -67,7 +67,7 @@ export const optionsScenarioHeadless: HeadlessPaneDefinition<"bundle"> = {
         + "or collar, one long put and one short call on the same expiry with the shares they cover" },
     { key: "strike", type: "string", description: "The --strategy strike: the put, the vertical's long call or the straddle. Nearest the money when omitted" },
     { key: "delta", type: "string", placeholder: "0.30", example: "AAPL --strategy csp --delta 0.30", exampleWithoutArgument: true,
-      description: "The --strategy csp or put put by its delta instead of --strike: the one whose delta is nearest this, as a put's delta reads without its sign" },
+      description: "The --strategy csp or put picked by its delta instead of --strike: the one whose delta is nearest this, as a put's delta reads without its sign" },
     { key: "putStrike", aliases: ["put-strike"], type: "string",
       description: "The --strategy collar put bought. The quoted strike nearest 10% below spot when omitted" },
     { key: "callStrike", aliases: ["call-strike"], type: "string",
@@ -147,7 +147,9 @@ export const optionsScenarioHeadless: HeadlessPaneDefinition<"bundle"> = {
     const collar = position && (settings.strategy === "collar" || position.underlying) ? scenarioCollar(position, spotBasis!) : null;
     const lastSession = market.underlyingQuote && spotBasis === "implied by option quotes"
       ? scenarioSpotBasis({}, { spot: market.spot!, legs: [] }, market) : null;
-    const earlierSession = spotBasis === "implied by option quotes" && earlierOptionSession(position?.optionQuotesAt, market.underlyingQuote);
+    const earlierSession = spotBasis === "implied by option quotes" && earlierOptionSession(position?.optionQuotesAt, market.underlyingQuote, market.modelSpot);
+    const spotObservedAt = market.modelSpot?.basis === "close" ? market.modelSpot.observedAt : (position?.asOf ?? market.asOf);
+    const underlyingQuoteAt = market.modelSpot?.basis === "close" ? market.modelSpot.observedAt : (market.underlyingQuote?.lastUpdated ?? null);
     const currency = position ? currencyLabel(position.currency) : null;
     const dividendNote = supplied(settings.dividendYield) ? null
       : modelDividendYieldNote({ basis: market.dividendYieldBasis ?? "stated", lastPaid: market.dividendLastPaid, historyEnds: market.dividendHistoryEnds });
@@ -172,13 +174,13 @@ export const optionsScenarioHeadless: HeadlessPaneDefinition<"bundle"> = {
         { title: "Inputs", entries: [
           { key: "spot", label: lastPrint != null ? "Spot implied by option quotes" : "Spot", value: position!.spot, unit: perShare,
             formatted: `${money(position!.spot)} ${PRICE_UNIT}${earlierSession ? " (earlier option session)"
-              : lastPrint == null && spotBasis !== "last price" ? ` (${scenarioSpotStamp(spotBasis!, position!.asOf)})` : ""}` },
+              : lastPrint == null && spotBasis ? ` (${scenarioSpotStamp(spotBasis, spotObservedAt)})` : ""}` },
           ...(lastPrint != null ? [{ key: "last", label: "Last price", value: lastPrint, unit: perShare,
             formatted: `${money(lastPrint)} ${PRICE_UNIT}${lastSession && lastSession !== "last price" ? ` (${scenarioSpotStamp(lastSession, market.underlyingQuote?.lastUpdated ?? market.asOf)})` : ""}` }] : []),
           ...(position!.optionQuotesAt !== undefined ? [
             { key: "optionQuotesAt", label: "Option quotes", value: position!.optionQuotesAt == null ? null : new Date(position!.optionQuotesAt).toISOString(), formatted: scenarioQuoteTime(position!.optionQuotesAt) },
-            { key: "underlyingQuoteAt", label: "Underlying quote", value: market.underlyingQuote?.lastUpdated ? new Date(market.underlyingQuote.lastUpdated).toISOString() : null,
-              formatted: scenarioQuoteTime(market.underlyingQuote?.lastUpdated) },
+            { key: "underlyingQuoteAt", label: "Underlying quote", value: underlyingQuoteAt ? new Date(underlyingQuoteAt).toISOString() : null,
+              formatted: scenarioQuoteTime(underlyingQuoteAt) },
           ] : []),
           ...(position!.underlying ? [{ key: "shares", label: "Shares held", value: position!.underlying.quantity, unit: "shares",
             formatted: `${position!.underlying.quantity.toLocaleString("en-US")} at ${money(position!.underlying.price)} ${PRICE_UNIT}` }] : []),

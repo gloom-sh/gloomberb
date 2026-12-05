@@ -46,10 +46,19 @@ function quoteFeedWord(quote: Quote): string | null {
  * 08:09 UTC` before it: when a card's price, or an extended print, was observed.
  * CLI text puts the reader's clock beside it when they set a zone (localTimeSuffix).
  */
-export function asOfClock(time: number, now = Date.now()): string {
+function asOfClock(time: number, now = Date.now()): string {
   const iso = new Date(time).toISOString();
   if (iso.slice(0, 10) === new Date(now).toISOString().slice(0, 10)) return `${iso.slice(11, 16)} UTC${localTimeSuffix(time)}`;
   return `${now - time < WEEK_MS ? formatUtcWeekdayTime(time) : formatUtcDayTime({ time, dateOnly: false }, now)} UTC${localTimeSuffix(time)}`;
+}
+
+/**
+ * `Sat 5 Dec 2026 00:48 UTC`, with the reader's clock beside it when set:
+ * always carries the calendar date and 4-digit year so an extended print
+ * or closed-session timestamp never omits the date.
+ */
+export function formatDatedUtcClock(time: number): string {
+  return `${formatUtcDayTime({ time, dateOnly: false }, 0)} UTC${localTimeSuffix(time)}`;
 }
 
 export function formatQuoteObservationClock(time: unknown, now = Date.now()): string | null {
@@ -96,18 +105,33 @@ function readQuoteBook(quote: Quote | null | undefined, now: number): QuoteBookR
   const bookSource = quote.provenance?.fields?.bid ?? quote.provenance?.fields?.ask;
   const dataSource = bookSource ? bookSource.dataSource : quote.dataSource;
   const at = quote.bidAskTime;
+  const venue = [quote.listingExchangeName, quote.exchangeName].find((exchange) => resolveExchangeTimeZone(exchange));
+  const nowPhase = venueSessionNow(venue, now)?.phase;
   if (at == null || !Number.isFinite(at) || at <= 0) {
-    return { dataSource, time: null, current: false, session: stateBookSession(quote), sessionWords: quoteBookSessionLabel(quote) };
+    const rawSession = stateBookSession(quote);
+    const closedOutsideExtended = (rawSession === "pre-market" || rawSession === "after-hours")
+      && nowPhase != null && nowPhase !== rawSession;
+    return {
+      dataSource,
+      time: null,
+      current: false,
+      session: closedOutsideExtended ? "closed" : rawSession,
+      sessionWords: closedOutsideExtended ? "last quote" : quoteBookSessionLabel(quote),
+    };
   }
   const time = Math.min(at, now);
-  const venue = [quote.listingExchangeName, quote.exchangeName].find((exchange) => resolveExchangeTimeZone(exchange));
   const zone = resolveExchangeTimeZone(venue) ?? "UTC";
   const phase = venueSessionNow(venue, time)?.phase;
   const regular = phase ? phase === "open" : isRegularSessionTime(venue, time) ?? quote.marketState === "REGULAR";
   if (regular) {
     return { dataSource, time, current: zonedDateKey(time, zone) === zonedDateKey(now, zone), session: "regular", sessionWords: "regular session" };
   }
-  if (phase === "pre-market" || phase === "after-hours") return { dataSource, time, current: false, session: phase, sessionWords: phase };
+  if (phase === "pre-market" || phase === "after-hours") {
+    const inExtendedSession = nowPhase === phase && zonedDateKey(time, zone) === zonedDateKey(now, zone);
+    return inExtendedSession
+      ? { dataSource, time, current: false, session: phase, sessionWords: phase }
+      : { dataSource, time, current: false, session: "closed", sessionWords: "last quote" };
+  }
   if (phase === "lunch") return { dataSource, time, current: false, session: "lunch", sessionWords: "midday break" };
   if (phase) return { dataSource, time, current: false, session: "closed", sessionWords: "last quote" };
   return { dataSource, time, current: false, session: stateBookSession(quote), sessionWords: quoteBookSessionLabel(quote) ?? "session unknown" };
@@ -117,8 +141,8 @@ function readQuoteBook(quote: Quote | null | undefined, now: number): QuoteBookR
  * Date the book on its own clock, never the trade's. Only today's regular
  * session can omit the date and session. Missing time is explicit.
  *
- * `weekday: false` dates it as a table does (`26 Nov 00:59 UTC`, bookStamp),
- * for a place too narrow for `Thu 26 Nov 00:59 UTC`: the date stays, the
+ * `weekday: false` dates it as a table does (`26 Nov 2026 00:59 UTC`, bookStamp),
+ * for a place too narrow for `Thu 26 Nov 2026 00:59 UTC`: the date stays, the
  * weekday that repeats it goes.
  */
 export function quoteBookTimeParts(
@@ -131,7 +155,7 @@ export function quoteBookTimeParts(
   const feed = book.dataSource === "live" ? "real-time" : book.dataSource === "snapshot" ? "snapshot" : book.dataSource === "delayed" ? "delayed" : null;
   if (book.time == null) return [QUOTE_BOOK_UNDATED, book.sessionWords, feed].filter((part): part is string => part != null);
   if (book.current) return [asOfClock(book.time, now), ...(feed ? [feed] : [])];
-  const dated = weekday ? formatUtcDayTime({ time: book.time, dateOnly: false }, now) : bookStamp(book.time, now);
+  const dated = weekday ? formatUtcDayTime({ time: book.time, dateOnly: false }, 0) : bookStamp(book.time, 0);
   return [`${dated} UTC${localTimeSuffix(book.time)}`, book.sessionWords!, ...(feed ? [feed] : [])];
 }
 
@@ -202,24 +226,25 @@ export function formatQuoteBookCell(quote: Quote | null | undefined, now = Date.
  */
 export function formatExtendedPrintAsOf(quote: Quote | null | undefined, now = Date.now()): string | null {
   const time = extendedPrintTime(quote);
-  return time == null ? null : asOfClock(Math.min(time, now), now);
+  return time == null ? null : formatDatedUtcClock(Math.min(time, now));
 }
 
 /**
  * What a quote card's price is as of: CLOSED while its market is, else how
  * current its feed is, and when the price was observed (quoteHeadlineTime,
  * as an export's as_of dates it): `CLOSED · 08:09 UTC` for Hong Kong's close
- * beside `CLOSED · Fri 21:00 UTC` for New York's, whose after-hours print
+ * beside `CLOSED · Fri 4 Dec 2026 21:00 UTC` for New York's, whose after-hours print
  * says its own time (formatExtendedPrintAsOf). Null for a fund priced by its
  * NAV (formatQuoteNavAsOf dates it), a listing that no longer trades and a
  * quote stale for its session, whose own status says so.
  */
 export function formatQuoteSessionAsOf(quote: Quote | null | undefined, now = Date.now()): string | null {
   if (!quote || quote.delisting || !(quote.lastUpdated > 0) || dailyNavDate(quote, now)) return null;
-  const clock = asOfClock(Math.min(quoteHeadlineTime(quote), now), now);
-  if (savedCopyAt(quote) != null) return clock;
+  const headlineAt = Math.min(quoteHeadlineTime(quote), now);
+  if (savedCopyAt(quote) != null) return asOfClock(headlineAt, now);
   if (isQuoteStaleForCurrentSession(quote, now)) return null;
   const session = quoteSessionStateLabel(quote, now);
+  const clock = session === "CLOSED" ? formatDatedUtcClock(headlineAt) : asOfClock(headlineAt, now);
   const state = session === "CLOSED" ? session : quoteFeedWord(quote) ?? session;
   return state ? `${state} · ${clock}` : clock;
 }

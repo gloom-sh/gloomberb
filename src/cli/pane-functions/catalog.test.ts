@@ -229,6 +229,22 @@ test("the morning's European words lead to the index board, a question asked sig
     // "time" asks about nothing alone, but "time and sales" is the function's name.
     expect((await ask("time and sales"))[0]).toEqual(["gloom fn TAS <ticker>", null]);
     expect((await ask("Show me time & sales for AAPL"))[0]).toEqual(["gloom fn TAS AAPL", "TAS AAPL"]);
+    // Signed-out catalog fallback respects ETF asset class and volatility/futures/options intents.
+    const spySkew = (await ask("What is SPY's current price, implied volatility, and put skew?")).map(([cmd]) => cmd);
+    expect(spySkew).toEqual(["gloom fn DES SPY", "gloom fn OVDV SPY", "gloom fn OMON SPY"]);
+    const vixCurve = (await ask("Show VIX futures term structure and roll yield")).map(([cmd]) => cmd);
+    expect(vixCurve).toEqual(["gloom fn CTM VX", "gloom fn VIX"]);
+    const tltTreasury = (await ask("How does TLT's current yield and duration compare to the 10-year US Treasury?")).map(([cmd]) => cmd);
+    expect(tltTreasury[0]).toBe("gloom fn DES TLT");
+    expect(tltTreasury).toContain("gloom fn GC ust");
+    expect(tltTreasury.some((cmd) => /\b(?:CN|ANR)\b/.test(cmd!))).toBe(false);
+    const panic = (await ask("Is the market panicking right now? Show VIX, VIX futures, SPY put cost, and Fear & Greed")).map(([cmd]) => cmd);
+    expect(panic.some((cmd) => /\b(?:CN|ANR)\b/.test(cmd!))).toBe(false);
+    expect(panic).toEqual(["gloom fn FNG", "gloom fn VIX", "gloom fn OMON SPY"]);
+    const panicFour = (await functionsForQuestion(registry, "Is the market panicking right now? Show VIX, VIX futures, SPY put cost, and Fear & Greed", 4)).map((entry) => entry.command);
+    expect(panicFour).toContain("gloom fn CTM VX");
+    // OPTIONS resolves to OMON rather than CAT's keyword.
+    expect(findFunctionCode(registry, "OPTIONS")?.argument).toBe("<ticker>");
     // VIEW's example is a spec that runs as typed, not only `<spec JSON or empty>`.
     const [example] = entries.find((entry) => entry.token === "VIEW")?.argExamples ?? [];
     expect(parseViewSpec(example!.replace(/^'|'$/g, ""))?.source).toEqual({ kind: "inline", pane: "WEI" });

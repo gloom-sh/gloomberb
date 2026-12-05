@@ -5,7 +5,7 @@ import type { InstrumentSearchResult } from "../types/instrument";
 import { canonicalExchange, isUsEquityExchange, isUsListingExchange, parsePublicTickerKey } from "../utils/exchanges";
 import { companyLines, companyNameExtraWords, companyNameMatch, foldNameLetters, namedByService, otherLegalFormCompany, runTogether, sameCompany, shortCompanyName } from "./company-name";
 import { LISTING_SEARCH_LIMIT } from "./search";
-import { isFundReceipt, lineDistance, primaryCompanyLine } from "./search/home-listing";
+import { isFundReceipt, lineDistance, primaryCompanyLine, supplementUsFundHomeListings } from "./search/home-listing";
 import { classifyInstrumentKind, isCryptoInstrumentType } from "./search/ranking";
 import { isProviderBusy, type ProviderBusyError } from "../sources/provider-errors";
 import { readTerminalListingCode, type TerminalListing, type TerminalListingCode } from "./terminal-codes";
@@ -94,7 +94,7 @@ export async function findListingOfCompanyName(
   const queries = companyNameQueries(name);
   const answers = await Promise.all(queries.map((query) => searchListings(dataProvider, query)));
   const busy = answers.find(isProviderBusy);
-  let results = answers.flatMap((answer) => Array.isArray(answer) ? answer : []);
+  let results = await supplementUsFundHomeListings(name, answers.flatMap((answer) => Array.isArray(answer) ? answer : []));
   let listed = rankCompanyLines(name, results, options);
   // A company the answers list only abroad or by receipts (Türk Hava Yolları on Frankfurt and OTC) is searched again
   // under its later words, which can list its home line: THYAO in Istanbul. A line of tickers (`V MCO CPRT`) that

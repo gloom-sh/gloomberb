@@ -1039,6 +1039,7 @@ function ThemedCompositeChart({
             cursor={interactive && navigable && navigationFrame ? "grab" : undefined}
             data-gloom-interactive={interactive && navigable && navigationFrame ? "true" : undefined}
             data-gloom-role="composite-chart-empty"
+            data-gloom-status={/loading/i.test(emptyMessage) ? "loading" : "empty"}
             data-gloom-label={emptyMessage}
           >
             {emptyDetail ? (

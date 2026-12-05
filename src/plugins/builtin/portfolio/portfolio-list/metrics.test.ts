@@ -743,15 +743,18 @@ describe("watchlist and portfolio LAST, CHG and CHG% around the close", () => {
   });
 
   test("BOOK UTC shortens the book's time and keeps the instant whole for an export and the sort, and an undated book has neither", () => {
-    const context: ColumnContext = { ...defaultColumnContext, now: Date.parse("2026-10-09T01:00:00Z") };
+    const duringAfterHours: ColumnContext = { ...defaultColumnContext, now: Date.parse("2026-10-08T23:55:00Z") };
+    const afterClose: ColumnContext = { ...defaultColumnContext, now: Date.parse("2026-10-09T01:00:00Z") };
     const bookAt = Date.parse("2026-10-08T23:40:10.250Z");
     const dated = createFinancials({ quote: { ...afterHours, bid: 165.3, ask: 165.5, bidAskTime: bookAt, dataSource: "delayed" } });
-    expect(getColumnValue(column("book_time"), ticker, dated, context)).toEqual({ text: "◷AH 08 Oct 23:40", value: "2026-10-08T23:40:10.250Z" });
-    expect(getSortValue(column("book_time"), ticker, dated, context)).toBe(bookAt);
+    expect(getColumnValue(column("book_time"), ticker, dated, duringAfterHours)).toEqual({ text: "◷AH 08 Oct 23:40", value: "2026-10-08T23:40:10.250Z" });
+    expect(getColumnValue(column("book_time"), ticker, dated, afterClose)).toEqual({ text: "◷closed 08 Oct 23:40", value: "2026-10-08T23:40:10.250Z" });
+    expect(getSortValue(column("book_time"), ticker, dated, afterClose)).toBe(bookAt);
     const undated = createFinancials({ quote: { ...afterHours, bid: 165.3, ask: 165.5, dataSource: "delayed" } });
-    expect(getColumnValue(column("book_time"), ticker, undated, context)).toEqual({ text: "◷AH not dated", color: colors.textDim });
-    expect(getSortValue(column("book_time"), ticker, undated, context)).toBeNull();
-    expect(getColumnValue(column("book_time"), ticker, createFinancials({ quote: afterHours }), context).text).toBe("—");
+    expect(getColumnValue(column("book_time"), ticker, undated, duringAfterHours)).toEqual({ text: "◷AH not dated", color: colors.textDim });
+    expect(getColumnValue(column("book_time"), ticker, undated, afterClose)).toEqual({ text: "◷closed not dated", color: colors.textDim });
+    expect(getSortValue(column("book_time"), ticker, undated, afterClose)).toBeNull();
+    expect(getColumnValue(column("book_time"), ticker, createFinancials({ quote: afterHours }), afterClose).text).toBe("—");
   });
 
   test("valued at the latest print, LAST is that print marked by its session, so LAST, CHG, MKT VAL and DAY agree and the header names the print", () => {

@@ -333,7 +333,8 @@ export const volSurfaceHeadless: HeadlessPaneDefinition<"bundle"> = {
     // close, and promises no surface at the open. A coin's options trade around the clock.
     const coverage = !date && !coin && !available && snapshot.expiries.length > 0 ? surfaceQuoteCoverage(snapshot) : null;
     const unclean = coverage?.expiries ? `${uncleanSurfaceTitle(coverage)}. ${uncleanSurfaceDetail(coverage)}` : null;
-    const reopen = !date && !coin && !available && snapshot.catalogue.length > 0 ? usOptionsReopen(Date.now()) : null;
+    const sessionInstrument = { symbol: instrument.symbol, exchange: instrument.exchange };
+    const reopen = !date && !coin && !available && snapshot.catalogue.length > 0 ? usOptionsReopen(Date.now(), sessionInstrument) : null;
     // The pane shows the latest stored close surface then; the report names the command that prints it.
     // Undefined when the stored dates could not be read: the report then says nothing of a stored close.
     const [lastIv30, storedClose] = reopen ? await Promise.all([

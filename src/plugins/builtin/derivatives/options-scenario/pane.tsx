@@ -28,13 +28,14 @@ import { buildOptionQuoteKey, freshOptionQuote, OPTIONS_QUOTE_EXCHANGE } from ".
 import { liveScenarioPosition, scenarioLegContractSymbol } from "./live";
 import { ScenarioPayoffChart } from "./charts";
 import { ScenarioLegEditor, ScenarioSaveForm, ScenarioInputsForm } from "./editor";
-import { loadScenarioMarket, optionQuoteTime, scenarioControlsFromSettings, scenarioPositionFromSettings, scenarioSpotBasis, scenarioSpotStamp, scenarioSpotStampVariants, suppliedScenarioInputs,
+import { alignedOptionQuoteTime, loadScenarioMarket, scenarioControlsFromSettings, scenarioPositionFromSettings, scenarioSpotBasis, scenarioSpotStamp, scenarioSpotStampVariants, suppliedScenarioInputs,
   type ScenarioMarketSnapshot } from "./client";
 import { earlierOptionSession, scenarioFreshness, scenarioQuoteTime } from "./freshness";
 import { loadScenarioFx, scenarioMoneyTotals, scenarioNeedsFx } from "./base-totals";
 import { baseConversionLabel } from "../../../../cli/base-conversion-label";
 import { cashSecuredPut, cspStatItems, loadNextEarningsDate } from "./csp";
 import { collarStatItems, scenarioCollar } from "./collar";
+import { isUsOptionsClosed } from "../../shared/volatility/live-session";
 import { extendedSession, formatSpotTime, latestOptionSpot } from "../options/model-spot";
 import { useRemoteUiNode } from "../../../../remote/semantic-tree";
 import { buildScenario, currencyLabel, EMPTY_POSITION_TITLE, scenarioCurrency, scenarioDateLabels, scenarioDayText, scenarioValueUnit, UNKNOWN_CURRENCY, type ScenarioLeg, type ScenarioPosition,
@@ -141,10 +142,16 @@ export function OptionsScenarioPane({ width, height, focused }: PaneProps) {
       quotes.set(id, { bid: quote!.bid!, ask: quote!.ask! });
       delayed ||= quote!.dataSource !== "live";
     }
+    const sessionInstrument = {
+      symbol: underlying,
+      exchange,
+      instrumentType: spotQuote.instrumentType ?? market?.underlyingQuote?.instrumentType,
+    };
+    if (isUsOptionsClosed(freshness.now, exchange, market?.chain?.venue, sessionInstrument)) return null;
     const spot = latestOptionSpot(spotQuote);
     return { position: liveScenarioPosition(storedPosition, spot.price, Date.now(), mids), quotes,
       observedAt: spotQuote.lastUpdated, basis: delayed ? "delayed" : "real-time", session: spot.session };
-  }, [follow, storedPosition, liveEntries, underlying, exchange, legSymbols, freshnessNow, subscriptionStartedAt]);
+  }, [follow, storedPosition, liveEntries, underlying, exchange, legSymbols, freshnessNow, subscriptionStartedAt, market?.chain?.venue, market?.underlyingQuote?.instrumentType]);
   const position = live?.position ?? storedPosition;
   const [controlState, setControls] = usePluginPaneState<ScenarioControls | null>("controls", null);
   const baseControls = useMemo(() => {
@@ -195,17 +202,18 @@ export function OptionsScenarioPane({ width, height, focused }: PaneProps) {
   const quoteFx = frozen ? settings.scenarioFx as Awaited<ReturnType<typeof loadScenarioFx>> : fxResource.data;
   const fx = needsFx && quoteFx?.currency === seedCurrency && quoteFx?.base === baseCurrency ? quoteFx : null;
   const quoteTime = scenario?.position.optionQuotesAt;
-  const earlierSession = earlierOptionSession(quoteTime, market?.underlyingQuote ?? null);
+  const earlierSession = earlierOptionSession(quoteTime, market?.underlyingQuote ?? null, market?.modelSpot);
   const impliedEntry = earlierSession && live && storedPosition && scenarioSpotBasis(settings, storedPosition, market) === "implied by option quotes"
     ? storedPosition.spot : null;
   // A report or capture of the pane is dated as `fn OSA` dates the same position: by the underlying's quote, its delay and where its market stands.
   const inputsOnly = suppliedScenarioInputs(settings);
   useRemoteUiNode(scenario && (market || inputsOnly) ? { role: "report-freshness", label: "Scenario freshness",
     getMetadata: () => ({ ...scenarioFreshness(market, inputsOnly) }) } : null);
-  // The session the position is valued in, when it is not the regular one: its spot is the market's print (not a typed what-if or a saved position's).
+  // The session the position is valued in, when it is not the regular one: never "after hours" when valued at the regular close.
   const valuedSession = live ? live.session
-    : market?.underlyingQuote && scenario?.position.asOf === market.underlyingQuote.lastUpdated && spotBasis !== "typed"
-      ? extendedSession(market.underlyingQuote) : null;
+    : market?.modelSpot?.basis === "close" ? null
+      : market?.underlyingQuote && scenario?.position.asOf === market.underlyingQuote.lastUpdated && spotBasis !== "typed"
+        ? extendedSession(market.underlyingQuote) : null;
   // The report's Hedge budget, from the same position and quotes; a live position sizes at its live quotes and spot.
   const hedge = useMemo(() => {
     if (!scenario) return { value: null, error: null };
@@ -328,7 +336,8 @@ export function OptionsScenarioPane({ width, height, focused }: PaneProps) {
     : ` · IV from quote mid on ${midLegs} of ${position!.legs.length} legs`) + lastPrint;
   // The spot every figure is valued at, and when: the live print, the spot the quote mids imply, a typed what-if or the last price.
   // An extended-session print carries its own time in the stamp.
-  const spotStamp = position && spotBasis && spotBasis !== "last price" ? scenarioSpotStamp(spotBasis, position.asOf) : null;
+  const spotObservedAt = market?.modelSpot?.basis === "close" ? market.modelSpot.observedAt : (position?.asOf ?? Date.now());
+  const spotStamp = position && spotBasis && spotBasis !== "last price" ? scenarioSpotStamp(spotBasis, spotObservedAt) : null;
   const spotText = position ? `spot ${money(position.spot)}${spotStamp ? ` ${spotStamp}` : ""}` : "";
   const spotTimed = !!spotStamp && spotStamp !== spotBasis;
   // A narrow row keeps the spot and its time before the rest.
@@ -372,10 +381,9 @@ export function OptionsScenarioPane({ width, height, focused }: PaneProps) {
     // A spot other than the last price says what it is: the one the quote mids imply, or a typed what-if.
     { id: "spot", label: "Spot", value: money(scenario.position.spot),
       detail: spotBasis === "implied by option quotes" ? earlierSession ? "implied · earlier option session" : "per share, implied" : spotBasis === "typed" ? "per share, typed"
-        : spotTimed ? `per share, ${spotStamp}` : "per share",
-      // The band keeps its columns: the stamp's day, its time, then the stamp give way first.
-      ...(spotTimed ? { detailVariants: [...scenarioSpotStampVariants(spotBasis!, scenario.position.asOf)
-        .map((form) => `per share, ${form}`), "per share"] } : {}) },
+        : spotTimed ? spotStamp : "per share",
+      // The band keeps its columns: the stamp's day, its time, then the basis give way first.
+      ...(spotTimed ? { detailVariants: [...scenarioSpotStampVariants(spotBasis!, spotObservedAt), spotBasis!] } : {}) },
     { id: "value", label: "Value", value: money(scenario.valuation.price), detail: valueUnit },
     { id: "max-profit", label: "Max profit", value: risk?.unlimitedProfit ? "Unlimited" : money(risk?.maxProfit ?? null) },
     { id: "max-loss", label: "Max loss", value: risk?.unlimitedLoss ? "Unlimited" : money(risk?.maxLoss ?? null) },
@@ -391,7 +399,7 @@ export function OptionsScenarioPane({ width, height, focused }: PaneProps) {
   const collarItems = collar ? collarStatItems(collar) : [];
   const quoteItems: StatItem[] = quoteTime === undefined ? [] : [
     { id: "option-quotes", label: "Option quotes", value: scenarioQuoteTime(quoteTime) },
-    { id: "underlying-quote", label: "Underlying quote", value: scenarioQuoteTime(live?.observedAt ?? market?.underlyingQuote?.lastUpdated) },
+    { id: "underlying-quote", label: "Underlying quote", value: scenarioQuoteTime(market?.modelSpot?.basis === "close" ? market.modelSpot.observedAt : (live?.observedAt ?? market?.underlyingQuote?.lastUpdated)) },
     ...(impliedEntry != null ? [{ id: "implied-entry", label: "Implied entry spot", value: money(impliedEntry), detail: "earlier option session" }] : []),
     ...(scenario?.position.unhedgedShares ? [{ id: "odd-lot", label: "Unhedged odd lot", value: `${scenario.position.unhedgedShares} shares` }] : []),
   ];
@@ -490,7 +498,7 @@ export function OptionsScenarioPane({ width, height, focused }: PaneProps) {
         onActivate={(row) => edit({ id: crypto.randomUUID(), side: row.side, quantity: 1, strike: row.strike,
           expiration: row.expiration, price: optionMid(row) ?? (row.lastPrice > 0 ? row.lastPrice : 0),
           volatility: Number.isFinite(row.impliedVolatility) && row.impliedVolatility >= 0 ? row.impliedVolatility : 0, multiplier: 100 },
-          optionQuoteTime(market?.chain))}
+          alignedOptionQuoteTime(market?.chain, market?.modelSpot))}
         renderCell={(row, column) => ({ text: column.id === "side" ? row.side : column.id === "iv" ? (row.impliedVolatility > 0 ? (row.impliedVolatility * 100).toFixed(2) : MISSING_VALUE)
           : column.id === "oi" ? String(row.openInterest ?? MISSING_VALUE) : money(row[column.id as "strike" | "bid" | "ask"]) })} />
     </PaneStatusBody>

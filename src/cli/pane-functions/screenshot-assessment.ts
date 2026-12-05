@@ -1,4 +1,5 @@
 import { SHOT_REQUEST_REFUSED, SHOT_UNAVAILABLE } from "../../api-client/errors";
+import { CLI_EXIT_CODES } from "../exit-codes";
 import { CHART_COMPOSER_PANE_ID } from "../../types/config";
 import { isRecord } from "../../utils/guards";
 import { parsePublicTickerKey } from "../../utils/exchanges";
@@ -113,6 +114,19 @@ function cutTableRows(render: Pick<DesktopPaneShotRenderResult, "rows" | "tableR
     shown += render.rows.filter((row) => row.tableIndex === tableIndex).length;
   }
   return total > shown ? { shown, total } : null;
+}
+
+/**
+ * CLI exit code for `shot`: strict mode fails any unusable shot; default mode fails empty unusable views
+ * (such as an empty chart showing "Add a series to start the chart") while leaving populated views at 0.
+ */
+export function shotExitCode(
+  result: Pick<PaneScreenshotResult, "usable" | "rowCount" | "render">,
+  strict: boolean,
+): number {
+  if (strict && !result.usable) return CLI_EXIT_CODES.unusableShot;
+  if (!result.usable && result.render.emptyStateDetected && result.rowCount === 0) return CLI_EXIT_CODES.error;
+  return CLI_EXIT_CODES.ok;
 }
 
 /** What a rendered capture shows, and whether it is fit to use. */

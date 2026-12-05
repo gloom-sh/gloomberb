@@ -339,6 +339,7 @@ export function mapPricePoint(
     ...(typeof point.contract === "string" && FUTURES_CONTRACT_CODE.test(point.contract) ? { contract: point.contract } : {}),
     ...(point.closeRebuilt === true ? { closeRebuilt: true } : {}),
     ...(point.closeCopied === true ? { closeCopied: true } : {}),
+    ...(point.regularSessionFinal === true ? { regularSessionFinal: true } : {}),
   };
 }
 

@@ -188,6 +188,15 @@ export const ivScreenHeadless: HeadlessPaneDefinition<"bundle"> = {
   async load(args, ctx) {
     const universe = args.symbols.length ? vcaUniverse("custom", args.symbols.join(","), null, [])
       : vcaUniverse(String(args.options.preset) === "megacaps" ? "megacaps" : "etfs", "", null, []);
+    if (universe.instruments.length === 0) {
+      return {
+        sections: [],
+        complete: false,
+        unavailableSymbols: universe.dropped.map((entry) => entry.symbol),
+        errors: universe.dropped.length ? universe.dropped.map((entry) => entry.reason) : universe.error ? [universe.error] : [],
+        metadata: { presets: VCA_PRESETS, methodology: METHODOLOGY, droppedSymbols: universe.dropped },
+      };
+    }
     const screen = loadIvScreen(universe.instruments.map((instrument) => instrument.symbol), { signal: ctx.signal }, ctx.apiClient);
     // A row with no reading says what became of its symbol, as `quote` reads it: TWTR stopped trading, FB is a fund now,
     // and HFC, which became DINO, has no HV of its own.
@@ -199,7 +208,15 @@ export const ivScreenHeadless: HeadlessPaneDefinition<"bundle"> = {
     const [only] = universe.instruments;
     const movedOnly = universe.instruments.length === 1 ? fates.get(only!.symbol)?.moved : null;
     if (movedOnly) throw new MovedSymbolError(movedOnly);
-    const rows = projectRichCheap(payload.rows, hv).sort((a, b) => (b.percentile ?? -1) - (a.percentile ?? -1));
+    const noNegZero = (value: number | null) => value == null ? null : (Object.is(value, -0) || Math.abs(value) < 1e-12 ? 0 : value);
+    const rows = projectRichCheap(payload.rows, hv)
+      .map((row) => ({
+        ...row,
+        termSlope: noNegZero(row.termSlope),
+        riskReversal: noNegZero(row.riskReversal),
+        ivHv: noNegZero(row.ivHv),
+      }))
+      .sort((a, b) => (b.percentile ?? -1) - (a.percentile ?? -1));
     const noted = new Map(rows.flatMap((row) => {
       const fate = fates.get(row.symbol);
       const note = fate ? listingFateNotes(fate, { served: row.hv != null })[0] : undefined;
@@ -212,6 +229,9 @@ export const ivScreenHeadless: HeadlessPaneDefinition<"bundle"> = {
     const hasSkewRank = rows.some((row) => row.riskReversalPercentile != null);
     const hasIv1y = rows.some((row) => row.iv1y != null), hasIv1yRank = rows.some((row) => row.iv1yPercentile != null);
     const dated = (value: unknown) => typeof value === "string" ? value : MISSING_VALUE;
+    const droppedReasons = universe.dropped.map((entry) => entry.reason);
+    const unavailableSymbols = [...new Set([...coverage.missing, ...universe.dropped.map((entry) => entry.symbol)])];
+    const errors = droppedReasons.length ? droppedReasons : [universe.error].filter((value): value is string => !!value);
     return {
       sections: [{ title: ["Rich/cheap", universe.label, ...sharedDates(dates, false, true)].join(" · "),
         textTitle: ["Rich/cheap", universe.label, ...sharedDates(dates)].join(" · "), columns: [
@@ -237,18 +257,19 @@ export const ivScreenHeadless: HeadlessPaneDefinition<"bundle"> = {
         { key: "hv", header: "HV20", format: percent },
         // Said only where an HV is not the one of its IV's date: a stale reading's, or one a few sessions off.
         ...(dates.hvApart ? [{ key: "hvDate", header: "HV as of", format: dated }] : []),
-        { key: "ivHv", header: "IV/HV", format: (value: unknown) => typeof value === "number" ? value.toFixed(2) : MISSING_VALUE },
+        { key: "ivHv", header: "IV/HV", format: (value: unknown) => typeof value === "number" ? (Math.abs(value) < 0.005 ? 0 : value).toFixed(2) : MISSING_VALUE },
         ...(noted.size > 0 ? [{ key: "note", header: "Note", underRow: true }] : []),
       ], rows: rows.map((row) => ({ ...row, ...noted.has(row.symbol) ? { note: noted.get(row.symbol)!.note } : {} })),
       // Each exported row names its ticker and its own reading's date; the figures are daily, and Spot, the only money, is in USD
       // (US listings only), the volatilities in the percent and points their headers say.
       rowSymbolKey: "symbol", rowAsOfKey: "date", interval: "daily", unit: "USD" }],
-      // A symbol with no options history is final; only history still to come leaves the screen incomplete.
-      complete: !coverage.pending.length && !universe.error, unavailableSymbols: coverage.missing,
-      errors: [universe.error].filter((value): value is string => !!value),
+      // A symbol with no options history is final; dropped/unsupported symbols or pending backfills leave the screen incomplete.
+      complete: !coverage.pending.length && !universe.error && universe.dropped.length === 0,
+      unavailableSymbols,
+      errors,
       notes: [...coverage.notes, ...[screenStaleNote(rows), screenRiskReversalNote(rows)].filter((note): note is string => !!note),
         ...vcaDefinitions({ skew: hasSkew })],
-      metadata: { presets: VCA_PRESETS, methodology: METHODOLOGY },
+      metadata: { presets: VCA_PRESETS, methodology: METHODOLOGY, ...(universe.dropped.length ? { droppedSymbols: universe.dropped } : {}) },
     };
   },
 };

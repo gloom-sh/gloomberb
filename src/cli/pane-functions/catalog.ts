@@ -159,7 +159,6 @@ export function buildPaneFunctionLookup(registry: PaneFunctionCatalog): Map<stri
   for (const template of registry.paneTemplates.values()) {
     registerResolverToken(lookup, template.id, template);
     registerResolverToken(lookup, template.label, template);
-    for (const keyword of template.keywords ?? []) registerResolverToken(lookup, keyword, template);
   }
 
   for (const pane of registry.panes.values()) {
@@ -173,6 +172,12 @@ export function buildPaneFunctionLookup(registry: PaneFunctionCatalog): Map<stri
     const discovery = getHeadlessPaneDefinition(template, pane)?.discovery;
     registerResolverToken(lookup, discovery?.id, template);
     for (const alias of discovery?.aliases ?? []) registerResolverToken(lookup, alias, template);
+  }
+
+  // Keywords come last so a template's exact label or pane id (e.g. "Options" -> OMON)
+  // is never shadowed by another template listing the same word as a keyword.
+  for (const template of registry.paneTemplates.values()) {
+    for (const keyword of template.keywords ?? []) registerResolverToken(lookup, keyword, template);
   }
 
   return lookup;
@@ -898,30 +903,69 @@ export async function functionsForQuestion(registry: PaneFunctionCatalog, questi
     return entry ? [{ code, label: entry.label, command: `gloom fn ${code}${argument ? ` ${argument}` : ""}`, ...(input ? { input: `${code} ${input}` } : {}) }] : [];
   };
   const forTickers = (asked?.functions ?? []).flatMap(({ code, argument, input }) => run(code, argument, input));
-  // What a question asks of the tickers it names is the answer: "Who holds the most AAL stock?" is HDS, not MOST.
-  if (forTickers.length > 0) return forTickers.slice(0, limit);
+  const marketIntents = marketDomainQuestionFunctions(question).flatMap(({ code, argument, input }) => run(code, argument, input));
   const stats = entries.find(({ token }) => token === "ECST");
   const nowcast = stats && /\b(?:gdp\s*now|nowcasts?|nowcasting)\b/i.test(question)
     ? [{ code: stats.token, label: "Atlanta Fed GDPNow", command: "gloom fn ECST gdpnow", input: "ECST gdpnow" }]
     : [];
   const rates = ratesQuestionFunctions(question).flatMap(({ code, argument, input }) => run(code, argument, input));
+  const dedupeFunctions = (list: FunctionForQuestion[]): FunctionForQuestion[] => {
+    const seen = new Set<string>();
+    return list.filter((entry) => !seen.has(entry.command) && !!seen.add(entry.command));
+  };
+  // What a question asks of the tickers it names is the answer ("Who holds the most AAL stock?" is HDS, not MOST),
+  // combined with any explicit volatility/futures/sentiment or Treasury curve asks in the same question.
+  if (forTickers.length > 0) {
+    const combined = marketIntents.length > 0
+      ? dedupeFunctions([...marketIntents.slice(0, 2), ...forTickers, ...marketIntents.slice(2)])
+      : asked?.primaryKind === "fund" && rates.length > 0
+        ? dedupeFunctions([...forTickers, ...rates])
+        : forTickers;
+    return combined.slice(0, limit);
+  }
   const calendar = rates.find(({ code }) => code === "ECO");
   if (calendar && nowcast.length && /\bpmis?\b/i.test(question)) {
     return [{ ...calendar, command: `${calendar.command} --impact all --search PMI` }, ...nowcast].slice(0, limit);
   }
   const preferred = rates[0]?.code === "ECO"
-    ? [rates[0], ...nowcast, ...rates.slice(1)]
-    : [...nowcast, ...rates];
+    ? dedupeFunctions([...marketIntents, rates[0], ...nowcast, ...rates.slice(1)])
+    : dedupeFunctions([...marketIntents, ...nowcast, ...rates]);
+  // Dedicated market-domain intents (VIX, VIX futures, Fear & Greed) answer the question directly
+  // without tacking on loose keyword noise such as DVD from "roll yield".
+  if (marketIntents.length > 0) return preferred.slice(0, limit);
   const found = (topic ? confidentQuestionMatches(entries, topic) : [])
-    .filter((entry) => !preferred.some((named) => named.code === entry.token || entry.aliases.includes(named.code))).map((entry) => {
+    .filter((entry) => !preferred.some((named) => named.code === entry.token || entry.aliases.includes(named.code)))
+    .filter((entry) => !(asked && (asked.primaryKind === "fund" || asked.primaryKind === "index")
+      && (entry.token === "CN" || entry.token === "ANR" || entry.token === "GUIDE" || entry.token === "RDCF")))
+    .map((entry) => {
       const named = tickerArgument(entry, asked);
       const argument = named ?? argumentHint(entry);
       return { code: entry.token, label: entry.label, command: `gloom fn ${entry.token}${argument ? ` ${argument}` : ""}`, ...(named ? { input: `${entry.token} ${named}` } : {}) };
     });
   const answers = [...preferred, ...found];
-  // A question that names tickers and asks nothing a function answers ("Tell me about DAL") is their description, news and analysts.
-  if (answers.length === 0 && asked) return ["DES", "CN", "ANR"].flatMap((code) => run(code, asked.primary, asked.primary)).slice(0, limit);
+  // A question that names tickers and asks nothing a function answers ("Tell me about DAL") is their description, news and analysts
+  // for companies, or description, history and options for ETFs/indices where CN and ANR do not apply.
+  if (answers.length === 0 && asked) {
+    const defaults = asked.primaryKind === "fund" || asked.primaryKind === "index" ? ["DES", "HP", "OMON"] : ["DES", "CN", "ANR"];
+    return defaults.flatMap((code) => run(code, asked.primary, asked.primary)).slice(0, limit);
+  }
   return answers.slice(0, limit);
+}
+
+/** Market-level volatility, VIX futures, and sentiment intents matched before loose catalog keyword lookup. */
+function marketDomainQuestionFunctions(question: string): Array<{ code: string; argument: string; input: string }> {
+  const hits: Array<{ at: number; code: string; argument: string; input: string }> = [];
+  const vixFutures = /\b(?:vix\s+futures?|vx\s+futures?|vx\s+curve|vix[^.?!]*term\s+structure|vix[^.?!]*roll\s+yield|roll\s+yield[^.?!]*vix)\b/i.exec(question);
+  const cashVix = /\b(?:vix|vvix|vxn|cboe\s+vol\w*|move\s+index)\b/i.exec(question);
+  const fearGreed = /\b(?:fear\s*(?:&|and)\s*greed|market\s+sentiment|panic(?:king)?)\b/i.exec(question);
+  if (vixFutures) hits.push({ at: vixFutures.index, code: "CTM", argument: "VX", input: "VX" });
+  if (cashVix) {
+    // If "VIX futures" was the sole VIX phrase, CTM VX leads and cash VIX follows.
+    const at = vixFutures && cashVix.index === vixFutures.index ? vixFutures.index + 1 : cashVix.index;
+    hits.push({ at, code: "VIX", argument: "", input: "" });
+  }
+  if (fearGreed) hits.push({ at: fearGreed.index, code: "FNG", argument: "", input: "" });
+  return hits.sort((left, right) => left.at - right.at).map(({ code, argument, input }) => ({ code, argument, input }));
 }
 
 const CATALOG_TEXT_WIDTH = 100;

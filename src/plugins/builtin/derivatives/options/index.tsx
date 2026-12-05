@@ -136,6 +136,7 @@ export const optionsModule: PluginModule = {
       // Where a put seller picks the strike; CSP and OSA own the exact put-selling phrases and rank first on them.
       keywords: ["options", "chain", "calls", "puts", "omon", "cash-secured puts", "selling puts", "short-put strikes", "csp strikes", "wheel strikes"],
       shortcut: "OMON",
+      shortcutAliases: ["OPTIONS"],
       settings: (_symbol, _context, options) => {
         const expiration = readOptionExpiration(options?.values?.expiration);
         return expiration == null ? {} : { expiration, expirationTargetKey: null };

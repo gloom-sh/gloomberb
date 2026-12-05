@@ -65,7 +65,7 @@ export function fearGreedReport(result: FearGreedLoadResult): HeadlessBundleResu
     ...projectFearGreedHeadless(result.data),
     ...(result.refreshError && !savedCopy ? { errors: [result.refreshError] } : {}),
     // A cached index the refresh could not replace is stale; otherwise CNN's published reading.
-    freshness: { source: "CNN", status: result.stale ? "stale" : "not-a-feed", basis: "published index" },
+    freshness: { source: "CNN", publisher: "CNN", status: result.stale ? "stale" : "not-a-feed", basis: "published index" },
     metadata: savedCopy ? servedFromSavedCopy(metadata, result.fetchedAt) : metadata,
   };
 }

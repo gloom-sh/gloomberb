@@ -91,6 +91,7 @@ export interface OptionCalcSeed {
   strike?: number | null;
   /** Unix seconds, as options chains report it. */
   expiration?: number | null;
+  rate?: number | null;
   volatility?: number | null;
   dividendYield?: number | null;
   marketPrice?: number | null;
@@ -118,7 +119,10 @@ export function buildOptionCalcParams(
   if (seed.expiration != null) params.days = String(daysToExpiryFrom(seed.expiration, now));
   if (volatility != null) params.volatility = String(volatility);
   if (marketPrice != null) params.marketPrice = String(marketPrice);
-  if (seed.dividendYield != null && Number.isFinite(seed.dividendYield) && seed.dividendYield > 0) {
+  if (seed.rate != null && Number.isFinite(seed.rate)) {
+    params.rate = String(seed.rate);
+  }
+  if (seed.dividendYield != null && Number.isFinite(seed.dividendYield) && (seed.dividendYield !== 0 || seed.rate === 0)) {
     params.dividendYield = String(seed.dividendYield);
   }
   if (seed.valuation && Number.isFinite(seed.valuation.at)) params.valuation = JSON.stringify(seed.valuation);

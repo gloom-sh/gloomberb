@@ -3,10 +3,11 @@ import { rowsFreshness } from "../../../../cli/freshness";
 import { humanizeCliKey } from "../../../../cli/result";
 import type { CliCommandDef } from "../../../../types/plugin";
 import { loadFearGreed } from "./cache";
+import { formatScore } from "./format";
 
 const SCORE_KEYS = new Set(["score", "previousClose", "previousWeek", "previousMonth", "previousYear"]);
-/** A score to a tenth of a point (17.9); a missing one leaves its cell empty, as before. */
-const scoreTenths = (value: unknown) => typeof value === "number" && Number.isFinite(value) ? value.toFixed(1) : "";
+/** Whole-number gauge score matching `fn FNG`; missing values stay empty. */
+const wholeScore = (value: unknown) => typeof value === "number" && Number.isFinite(value) ? formatScore(value) : "";
 
 // Without the pane cache attached, this fetches a fresh reading for the command.
 export const fearGreedCliCommand: CliCommandDef = {
@@ -26,8 +27,7 @@ export const fearGreedCliCommand: CliCommandDef = {
     }];
     ctx.printResult({
       data: rows,
-      // Exports cite CNN's reading as `fn FNG` does; the text stays the row alone.
-      exportFreshness: rowsFreshness(rows, { source: "CNN", status: stale ? "stale" : "not-a-feed", basis: "published index" }),
+      freshness: rowsFreshness(rows, { source: "CNN", publisher: "CNN", status: stale ? "stale" : "not-a-feed", basis: "published index" }),
       metadata: {
         indicators: data.indicators.map((indicator) => ({
           id: indicator.definition.id,
@@ -36,9 +36,9 @@ export const fearGreedCliCommand: CliCommandDef = {
         })),
       },
     }, {
-      // Scores read to a tenth of a point on the text table; exports keep every digit.
+      // Whole scores in the text table match `fn FNG`; exports keep full numeric precision.
       textColumns: Object.keys(rows[0]!).map((key) => ({ key, header: humanizeCliKey(key),
-        ...(SCORE_KEYS.has(key) ? { align: "right" as const, format: scoreTenths } : {}) })),
+        ...(SCORE_KEYS.has(key) ? { align: "right" as const, format: wholeScore } : {}) })),
     });
   },
 };

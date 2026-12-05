@@ -3,7 +3,9 @@ import type { OptionContract, OptionsChain, PricePoint } from "../../../../types
 import { valueOption } from "../../shared/volatility";
 import { getExtendedSessionDisplay } from "../../../../market-data/market/status";
 import { createTestQuote } from "../../../../test-support/data-provider";
-import { latestOptionSpot } from "./model-spot";
+import { draftFromParams } from "../options-calculator/model";
+import { buildChainCalcParams } from "./calc-seed";
+import { latestOptionSpot, modelSpotStamp, optionChainValuationTime, optionModelSpot, vixOptionModelSpot } from "./model-spot";
 import { isStaleOptionLast } from "./market-reference";
 import {
   calculateOptionGreeks,
@@ -291,4 +293,299 @@ test("HV30 rejects weekly and intraday bars instead of applying daily annualizat
     expect(summary.impliedHistoricalRatio).toBeNull();
     expect(summary.historicalVolatilityUnavailableReason).toContain(step > 86_400_000 ? "weekly" : "intraday");
   }
+});
+
+test("OMON ^VIX values off expiry-matched VX future only with verified expiry and matching non-future timestamp", () => {
+  const base = { price: 21.67, observedAt: Date.parse("2026-12-04T21:15:00Z"), valuationTime: Date.parse("2026-12-04T21:14:58Z"), basis: "close" as const, session: null };
+  const vxCurve = {
+    asOf: "2026-12-05T02:10:00Z",
+    settlementDate: "2026-12-04",
+    contracts: [
+      { symbol: "VX/Z6", expiration: "2026-12-16", lastTrade: "2026-12-15", price: 21.80, settlement: 21.21, asOf: "2026-12-05T02:10:00Z" } as never,
+      { symbol: "VX/F7", expiration: "", lastTrade: "2027-01-20", price: 21.9, settlement: 21.85, asOf: "2026-12-04T21:10:00Z" } as never,
+    ],
+  };
+  const dec16 = Date.parse("2026-12-16T00:00:00Z") / 1000;
+  const dec15 = Date.parse("2026-12-15T00:00:00Z") / 1000;
+  const dec09 = Date.parse("2026-12-09T00:00:00Z") / 1000;
+  const jan20 = Date.parse("2027-01-20T00:00:00Z") / 1000;
+
+  // Chosen settlement dates from settlementDate (EST 16:00 -> 21:00Z), not the later overnight trade asOf.
+  const matchedClose = vixOptionModelSpot(base, dec16, vxCurve, base.valuationTime);
+  expect(matchedClose).toMatchObject({
+    price: 21.21,
+    basis: "future",
+    futureSymbol: "VX/Z6",
+    futureExpiry: "2026-12-16",
+    observedAt: Date.parse("2026-12-04T21:00:00Z"),
+  });
+
+  // Never value an earlier chain (21:14:58Z) with a later VX trade (02:10Z next day):
+  // with a valid earlier settlement, falls back to the settlement; without settlement, falls back to spot.
+  const liveBase = { ...base, basis: "last" as const };
+  expect(vixOptionModelSpot(liveBase, dec16, vxCurve, liveBase.valuationTime)).toMatchObject({
+    price: 21.21,
+    basis: "future",
+    futureSymbol: "VX/Z6",
+    observedAt: Date.parse("2026-12-04T21:00:00Z"),
+  });
+  expect(vixOptionModelSpot(liveBase, dec16, {
+    ...vxCurve,
+    settlementDate: null,
+    contracts: [{ symbol: "VX/Z6", expiration: "2026-12-16", lastTrade: "2026-12-15", price: 21.80, settlement: null, asOf: "2026-12-05T02:10:00Z" } as never],
+  }, liveBase.valuationTime)).toMatchObject({
+    price: 21.67,
+    basis: "last",
+    vixSpotFallback: true,
+    futureExpiry: "2026-12-16",
+  });
+
+  // A trade at or before the chain's valuationTime is accepted and dated from its own matched.asOf.
+  const sameSessionTrade = vixOptionModelSpot(liveBase, dec16, {
+    asOf: "2026-12-05T02:10:00Z",
+    settlementDate: "2026-12-04",
+    contracts: [{ symbol: "VX/Z6", expiration: "2026-12-16", lastTrade: "2026-12-15", price: 21.55, settlement: 21.21, asOf: "2026-12-04T21:14:00Z" } as never],
+  }, liveBase.valuationTime);
+  expect(sameSessionTrade).toMatchObject({
+    price: 21.55,
+    basis: "future",
+    futureSymbol: "VX/Z6",
+    observedAt: Date.parse("2026-12-04T21:14:00Z"),
+  });
+
+  // Never value a midday chain (14:00 ET / 19:00Z) with a later 16:00 ET settlement.
+  const middayBase = { ...base, basis: "last" as const, observedAt: Date.parse("2026-12-04T19:00:00Z"), valuationTime: Date.parse("2026-12-04T19:00:00Z") };
+  expect(vixOptionModelSpot(middayBase, dec16, {
+    asOf: "2026-12-04T21:10:00Z",
+    settlementDate: "2026-12-04",
+    contracts: [{ symbol: "VX/Z6", expiration: "2026-12-16", lastTrade: "2026-12-15", price: null, settlement: 21.21, asOf: null } as never],
+  }, middayBase.valuationTime)).toMatchObject({
+    price: 21.67,
+    vixSpotFallback: true,
+    futureExpiry: "2026-12-16",
+  });
+
+  // Never date a trade from vxCurve.asOf, settlementDate, base.observedAt, or Date.now() when matched.asOf is missing.
+  expect(vixOptionModelSpot(liveBase, dec16, {
+    asOf: "2026-12-04T21:10:00Z",
+    settlementDate: "2026-12-04",
+    contracts: [{ symbol: "VX/Z6", expiration: "2026-12-16", lastTrade: "2026-12-15", price: 21.55, settlement: null, asOf: null } as never],
+  }, liveBase.valuationTime)).toMatchObject({
+    price: 21.67,
+    vixSpotFallback: true,
+    futureExpiry: "2026-12-16",
+  });
+
+  // Never date a settlement from matched.asOf, vxCurve.asOf, base.observedAt, or Date.now() when settlementDate is missing.
+  expect(vixOptionModelSpot(base, dec16, {
+    asOf: "2026-12-04T21:10:00Z",
+    settlementDate: null,
+    contracts: [{ symbol: "VX/Z6", expiration: "2026-12-16", lastTrade: "2026-12-15", price: null, settlement: 21.21, asOf: "2026-12-04T21:10:00Z" } as never],
+  }, base.valuationTime)).toMatchObject({
+    price: 21.67,
+    vixSpotFallback: true,
+    futureExpiry: "2026-12-16",
+  });
+
+  // Explicit expiration disagreeing with targetExpiry must not match through lastTrade.
+  expect(vixOptionModelSpot(base, dec15, vxCurve, base.valuationTime)).toMatchObject({
+    price: 21.67,
+    basis: "close",
+    vixSpotFallback: true,
+    futureExpiry: "2026-12-15",
+  });
+
+  // Without a verified explicit expiration, lastTrade alone must not match.
+  expect(vixOptionModelSpot(base, jan20, vxCurve, base.valuationTime)).toMatchObject({
+    price: 21.67,
+    basis: "close",
+    vixSpotFallback: true,
+    futureExpiry: "2027-01-20",
+  });
+
+  // Unmatched weekly expiry falls back to spot with vixSpotFallback.
+  expect(vixOptionModelSpot(base, dec09, vxCurve, base.valuationTime)).toMatchObject({
+    price: 21.67,
+    basis: "close",
+    vixSpotFallback: true,
+    futureExpiry: "2026-12-09",
+  });
+
+  // Daylight-saving date-only settlement uses the 16:00 EDT close (20:00Z), not fixed 21:00Z.
+  const dstValuationTime = Date.parse("2026-07-15T20:14:00Z");
+  const dstMatched = vixOptionModelSpot(
+    { ...base, observedAt: Date.parse("2026-07-15T20:15:00Z"), valuationTime: dstValuationTime },
+    Date.parse("2026-08-19T00:00:00Z") / 1000,
+    {
+      asOf: "2026-07-15T22:00:00Z",
+      settlementDate: "2026-07-15",
+      contracts: [{ symbol: "VX/Q6", expiration: "2026-08-19", lastTrade: "2026-08-19", price: 18.4, settlement: 18.1, asOf: "2026-07-15T22:00:00Z" } as never],
+    },
+    dstValuationTime,
+  );
+  expect(dstMatched?.observedAt).toBe(Date.parse("2026-07-15T20:00:00Z"));
+
+  // Null/stale cash VIX quote with a valid Friday close chain: pass the chain valuation time
+  // independently so a later overnight VX trade is rejected, an earlier VX settle is used,
+  // and missing chain valuation time rejects all VX candidates.
+  const saturdayNow = Date.parse("2026-12-05T16:00:00Z");
+  const fridayVixChain = { underlyingSymbol: "^VIX", asOf: "2026-12-04T21:14:58.000Z" };
+  const vixInstrument = { symbol: "^VIX", exchange: "CBOE", instrumentType: "INDEX" };
+  const nullCashBase = optionModelSpot(null, fridayVixChain, saturdayNow, "CBOE", vixInstrument);
+  expect(nullCashBase).toBeNull();
+  const independentChainTime = optionChainValuationTime(fridayVixChain, saturdayNow, "CBOE", vixInstrument);
+  expect(independentChainTime).toBe(Date.parse("2026-12-04T21:14:58.000Z"));
+
+  // Later VX trade only (no valid earlier settle) with null cash quote must be rejected.
+  expect(vixOptionModelSpot(nullCashBase, dec16, {
+    asOf: "2026-12-05T02:10:00Z",
+    settlementDate: null,
+    contracts: [{ symbol: "VX/Z6", expiration: "2026-12-16", lastTrade: "2026-12-15", price: 21.80, settlement: null, asOf: "2026-12-05T02:10:00Z" } as never],
+  }, independentChainTime)).toBeNull();
+
+  // Later VX trade alongside an earlier Friday VX settle with null cash quote: rejects the
+  // later trade and uses the preceding settle, preserving the chain's valuationTime.
+  expect(vixOptionModelSpot(nullCashBase, dec16, vxCurve, independentChainTime)).toMatchObject({
+    price: 21.21,
+    basis: "future",
+    futureSymbol: "VX/Z6",
+    futureExpiry: "2026-12-16",
+    observedAt: Date.parse("2026-12-04T21:00:00Z"),
+    valuationTime: Date.parse("2026-12-04T21:14:58.000Z"),
+  });
+
+  // Without any chain valuation timestamp (null base + missing chain asOf), reject VX candidates.
+  expect(optionChainValuationTime({ underlyingSymbol: "^VIX" }, saturdayNow, "CBOE", vixInstrument)).toBeNull();
+  expect(vixOptionModelSpot(null, dec16, vxCurve, null)).toBeNull();
+
+  // Valid cash VIX quote with missing or invalid chain asOf: optionModelSpot falls back to the cash
+  // close (or now), while optionChainValuationTime returns null. vixOptionModelSpot must NOT fall back
+  // to base.valuationTime and must select cash spot rather than any VX trade or settlement.
+  const validCashQuote = createTestQuote({
+    symbol: "^VIX",
+    price: 21.67,
+    regularClose: 21.67,
+    regularCloseSessionDate: "2026-12-04",
+    lastUpdated: Date.parse("2026-12-04T21:15:00Z"),
+    listingExchangeName: "CBOE INDICES",
+    instrumentType: "INDEX",
+    marketState: "CLOSED",
+  });
+  const undatedChain = { underlyingSymbol: "^VIX" };
+  const closedCashBase = optionModelSpot(validCashQuote, undatedChain, saturdayNow, "CBOE", vixInstrument);
+  expect(closedCashBase).toMatchObject({ price: 21.67, basis: "close", valuationTime: Date.parse("2026-12-04T21:00:00Z") });
+  const missingClosedChainTime = optionChainValuationTime(undatedChain, saturdayNow, "CBOE", vixInstrument);
+  expect(missingClosedChainTime).toBeNull();
+  expect(vixOptionModelSpot(closedCashBase, dec16, {
+    asOf: "2026-12-04T21:00:00Z",
+    settlementDate: "2026-12-04",
+    contracts: [{ symbol: "VX/Z6", expiration: "2026-12-16", lastTrade: "2026-12-15", price: 21.55, settlement: 21.21, asOf: "2026-12-04T20:55:00Z" } as never],
+  }, missingClosedChainTime)).toMatchObject({
+    price: 21.67,
+    basis: "close",
+    vixSpotFallback: true,
+    futureExpiry: "2026-12-16",
+  });
+
+  // Same in an open session when optionModelSpot supplies `now` for an undated/invalid-asOf chain.
+  const fridayMidday = Date.parse("2026-12-04T19:00:00Z");
+  const invalidAsOfChain = { underlyingSymbol: "^VIX", asOf: "not-a-timestamp" };
+  const openCashBase = optionModelSpot(validCashQuote, invalidAsOfChain, fridayMidday, "CBOE", vixInstrument);
+  expect(openCashBase).toMatchObject({ price: 21.67, basis: "last", valuationTime: fridayMidday });
+  const missingOpenChainTime = optionChainValuationTime(invalidAsOfChain, fridayMidday, "CBOE", vixInstrument);
+  expect(missingOpenChainTime).toBeNull();
+  expect(vixOptionModelSpot(openCashBase, dec16, {
+    asOf: "2026-12-04T18:55:00Z",
+    settlementDate: "2026-12-03",
+    contracts: [{ symbol: "VX/Z6", expiration: "2026-12-16", lastTrade: "2026-12-15", price: 21.40, settlement: 21.10, asOf: "2026-12-04T18:55:00Z" } as never],
+  }, missingOpenChainTime)).toMatchObject({
+    price: 21.67,
+    basis: "last",
+    vixSpotFallback: true,
+    futureExpiry: "2026-12-16",
+  });
+});
+
+test("OMON ^VIX forward-mode IV, Greeks, and calculator handoff carry the matched VX forward and non-default chain rate consistently (q = r)", () => {
+  const expiration = Date.UTC(2027, 2, 17) / 1000;
+  const now = Date.UTC(2026, 11, 4, 21, 0);
+  const days = (Date.UTC(2027, 2, 17, 20, 0) - now) / 86_400_000;
+  const rate = 0.085; // deliberately non-default discount rate
+  const vxForward = 21.2;
+  const parityForward = 24.5; // deliberately different put-call parity forward embedded in option quotes
+  const trueVolAtParity = 0.72;
+  const quoteAt = (side: "call" | "put", strike: number): OptionContract => {
+    const mid = valueOption({ side, spot: parityForward, strike, daysToExpiry: days, rate, volatility: trueVolAtParity, dividendYield: rate }).price;
+    return { ...contract(strike, 0, 100, 500), expiration, bid: Math.max(0.05, mid - 0.05), ask: mid + 0.05, lastPrice: mid };
+  };
+  const strikes = [18, 20, 21, 22, 24, 26];
+  const chain: OptionsChain = {
+    underlyingSymbol: "^VIX",
+    expirationDates: [expiration],
+    asOf: new Date(now).toISOString(),
+    rate,
+    calls: strikes.map((strike) => quoteAt("call", strike)),
+    puts: strikes.map((strike) => quoteAt("put", strike)),
+  };
+
+  // Without useSpotAsForward, parity forward (~24.5) dominates; with useSpotAsForward, the matched VX forward (21.2) is used.
+  const parityVols = solveChainVolatilities(chain, vxForward, rate, now);
+  expect(parityVols.forwards.get(expiration)?.parity).toBe(true);
+  expect(parityVols.forwards.get(expiration)!.forward).toBeCloseTo(parityForward, 1);
+
+  const vxVols = solveChainVolatilities(chain, vxForward, rate, now, { useSpotAsForward: true });
+  expect(vxVols.rate).toBe(rate);
+  expect(vxVols.spotIsForward).toBe(true);
+  expect(vxVols.forwards.get(expiration)).toEqual({ forward: vxForward, parity: false });
+
+  // Solved OTM call IV at strike 24 must reprice the 24 call mid at (F = vxForward, r = 0.085, q = 0.085),
+  // not at the parity forward (where IV was 0.72).
+  const iv24 = vxVols.byStrike.get(24)!;
+  expect(Math.abs(iv24 - trueVolAtParity)).toBeGreaterThan(0.05);
+  const call24 = chain.calls.find((c) => c.strike === 24)!;
+  const put24 = chain.puts.find((p) => p.strike === 24)!;
+  const call24Greeks = calculateOptionGreeks(call24, "call", vxForward, rate, vxVols)!;
+  const put24Greeks = calculateOptionGreeks(put24, "put", vxForward, rate, vxVols)!;
+  expect(call24Greeks.price).toBeCloseTo((call24.bid + call24.ask) / 2, 4);
+
+  // Black-76 futures put-call delta parity at the non-default chain rate: delta_call - delta_put = exp(-r * T).
+  const expectedDiscount = Math.exp(-rate * (days / 365));
+  expect(call24Greeks.delta - put24Greeks.delta).toBeCloseTo(expectedDiscount, 6);
+  // Distinct from default 4% discount rate so a hardcoded default rate fails this check.
+  expect(Math.abs((call24Greeks.delta - put24Greeks.delta) - Math.exp(-0.04 * (days / 365)))).toBeGreaterThan(0.005);
+
+  // Calculator handoff carries BOTH rate and dividendYield (q = r) at the non-default chain rate, never falling back to 4%.
+  const row24 = {
+    strike: 24,
+    call: call24,
+    put: put24,
+    impliedVolatility: iv24,
+    impliedVolatilityFilled: false,
+    isPositionStrike: false,
+  };
+  const spotLabel = modelSpotStamp({ basis: "future", session: null, observedAt: now, futureSymbol: "VX/H7" });
+  const valuation = { time: vxVols.valuationTime, spotLabel, forward: vxVols.forwards.get(expiration) ?? null };
+  const callCalcParams = buildChainCalcParams({
+    symbol: "^VIX", row: row24, side: "call", spot: vxForward, rate: vxVols.rate, dividendYield: vxVols.rate, valuation,
+  })!;
+  const putCalcParams = buildChainCalcParams({
+    symbol: "^VIX", row: row24, side: "put", spot: vxForward, rate: vxVols.rate, dividendYield: vxVols.rate, valuation,
+  })!;
+  expect(callCalcParams.rate).toBe(String(rate));
+  expect(callCalcParams.dividendYield).toBe(String(rate));
+  const callDraft = draftFromParams(callCalcParams);
+  const putDraft = draftFromParams(putCalcParams);
+  expect(callDraft.rate).toBe(rate);
+  expect(callDraft.dividendYield).toBe(rate);
+  const calcCallVal = valueOption(callDraft);
+  const calcPutVal = valueOption(putDraft);
+  expect(calcCallVal.price).toBeCloseTo(call24Greeks.price, 6);
+  expect(calcCallVal.delta).toBeCloseTo(call24Greeks.delta, 6);
+  expect(calcCallVal.delta - calcPutVal.delta).toBeCloseTo(expectedDiscount, 6);
+
+  // Zero discount rate (e.g. Deribit) also carries through rather than defaulting to 4%.
+  const zeroParams = buildChainCalcParams({
+    symbol: "BTC-USD", row: row24, side: "call", spot: vxForward, rate: 0, dividendYield: 0, valuation,
+  })!;
+  expect(draftFromParams(zeroParams)).toMatchObject({ rate: 0, dividendYield: 0 });
 });

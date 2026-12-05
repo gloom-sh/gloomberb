@@ -1,6 +1,6 @@
 import type { HeadlessPaneColumn, HeadlessPaneRow } from "../../../types/headless";
 import { EXTENDED_SESSION_LABELS, type ExtendedSession } from "../../../market-data/market/status";
-import { asOfClock } from "../../../market-data/quotes/time";
+import { formatDatedUtcClock } from "../../../market-data/quotes/time";
 import { MISSING_VALUE } from "../../../utils/format";
 
 /**
@@ -9,7 +9,7 @@ import { MISSING_VALUE } from "../../../utils/format";
  */
 function extendedPrintTimeText(row: HeadlessPaneRow): string {
   const time = row.extendedUpdatedAt;
-  return typeof time === "number" && Number.isFinite(time) && time > 0 ? asOfClock(Math.min(time, Date.now())) : "";
+  return typeof time === "number" && Number.isFinite(time) && time > 0 ? formatDatedUtcClock(Math.min(time, Date.now())) : "";
 }
 
 /** An extended print column's text with its time after the figures (`$70.60 +1.35% Sat 00:34 UTC`), as `quote` prints it. */

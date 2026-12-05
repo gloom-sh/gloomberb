@@ -1,5 +1,5 @@
 import type { OptionsChain } from "../../../../types/financials";
-import { calculateOptionGreeks, solveChainVolatilities } from "./analytics";
+import { calculateOptionGreeks, solveChainVolatilities, type SolveChainVolatilitiesOptions } from "./analytics";
 import { formatStrikeLabel } from "../../../../utils/options";
 import { findNearestStrikeIndex } from "./table";
 
@@ -99,10 +99,11 @@ export function chainDeltasByStrike(
   spot: number | undefined,
   dividendYield: number | undefined,
   now: number = Date.now(),
+  options?: SolveChainVolatilitiesOptions,
 ): StrikeDeltas {
   const deltas = new Map<number, { call?: number; put?: number }>();
   if (spot == null) return deltas;
-  const volatilities = solveChainVolatilities(chain, spot, dividendYield, now);
+  const volatilities = solveChainVolatilities(chain, spot, dividendYield, now, options);
   for (const [side, contracts] of [["call", chain.calls], ["put", chain.puts]] as const) {
     for (const contract of contracts) {
       const delta = calculateOptionGreeks(contract, side, spot, dividendYield, volatilities)?.delta;

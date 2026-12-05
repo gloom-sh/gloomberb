@@ -1115,6 +1115,8 @@ const ERROR_STATE_PATTERNS = [
 ];
 
 const EMPTY_STATE_PATTERNS = [
+  /\bAdd a series to start the chart\b/gi,
+  /\bNo observations in this range\b/gi,
   /\bNo chart data\b/gi,
   /\bNo graph data\b/gi,
   /\bNo historical prices\b/gi,
@@ -1317,6 +1319,14 @@ export async function readRenderedPaneState(session: CdpPage, captureStatus?: st
             });
           });
       }
+      const isEmptyChart = (el) => el.getAttribute("data-gloom-role") === "composite-chart-empty";
+      const hasPopulatedChart = [...root.querySelectorAll('[data-gloom-role="composite-chart-panel"]')].some(isVisible);
+      // A secondary empty chart sitting beside populated table rows or another plotted chart does not
+      // make a mixed-content pane empty; a standalone empty chart with no rows or plotted panels does.
+      const ignoreSecondaryEmptyChart = rows.length > 0 || hasPopulatedChart;
+      const secondaryEmptyChartText = ignoreSecondaryEmptyChart
+        ? [...root.querySelectorAll('[data-gloom-role="composite-chart-empty"]')].filter(isVisible).map((el) => normalize(el.innerText)).filter(Boolean)
+        : [];
       return {
         visibleText: root.innerText || "",
         // What the visible text fields hold, which innerText leaves out: OVME's Underlying is one.
@@ -1331,6 +1341,7 @@ export async function readRenderedPaneState(session: CdpPage, captureStatus?: st
         footerNotes: [...root.querySelectorAll('[data-gloom-role="pane-footer-notes"]')]
           .map((note) => normalize(note.innerText))
           .filter(Boolean),
+        secondaryEmptyChartText,
         visibleKeyValues: (${readVisibleKeyValues.toString()})(root),
         readerLines: (${readReaderLines.toString()})(root),
         surfaces: [...root.querySelectorAll('[data-gloom-surface-renderer]')].filter(isVisible).map((element) => ({
@@ -1341,8 +1352,9 @@ export async function readRenderedPaneState(session: CdpPage, captureStatus?: st
         loadingStateDetected: root.querySelector('[data-gloom-status="loading"]') !== null,
         errorStateDetected: root.querySelector('[data-gloom-status="error"]') !== null,
         // An empty sub-section off screen, such as a ticker's news list below
-        // the fold, does not make the captured view empty.
-        emptyStateDetected: [...root.querySelectorAll('[data-gloom-status="empty"]')].some(isVisible),
+        // the fold, or a secondary empty chart beside populated rows, does not make the captured view empty.
+        emptyStateDetected: [...root.querySelectorAll('[data-gloom-status="empty"]')].some((el) =>
+          isVisible(el) && (!ignoreSecondaryEmptyChart || !isEmptyChart(el))),
         // A body that shows one empty or failed state and only its chrome
         // beside it reads as the state's words, not as its filters' labels.
         emptyStateText: (() => {
@@ -1365,7 +1377,9 @@ export async function readRenderedPaneState(session: CdpPage, captureStatus?: st
         stateText: (() => {
           const said = (status) => [...new Set([...root.querySelectorAll('[data-gloom-status="' + status + '"]')]
             // The innermost: a pane's status body holds the state it draws.
-            .filter((state) => isVisible(state) && !state.querySelector('[data-gloom-status="' + status + '"]'))
+            .filter((state) => isVisible(state)
+              && (status !== "empty" || !ignoreSecondaryEmptyChart || !isEmptyChart(state))
+              && !state.querySelector('[data-gloom-status="' + status + '"]'))
             .map((state) => {
               const parts = state.children.length > 0 ? [...state.children] : [state];
               return parts
@@ -1413,6 +1427,7 @@ export async function readRenderedPaneState(session: CdpPage, captureStatus?: st
         fieldValues?: unknown;
         footerText?: string;
         footerNotes?: unknown;
+        secondaryEmptyChartText?: unknown;
         visibleKeyValues?: Array<{ label: string; text: string; value?: string; detail?: string }>;
         readerLines?: unknown;
         surfaces?: DesktopPaneShotSurface[];
@@ -1442,7 +1457,11 @@ export async function readRenderedPaneState(session: CdpPage, captureStatus?: st
   if (value?.error) throw new Error(value.error);
   const visibleText = (value?.visibleText ?? "").replace(/\s+/g, " ").trim();
   const footerNotes = Array.isArray(value?.footerNotes) ? value.footerNotes.filter((note): note is string => typeof note === "string") : [];
-  const markers = paneStateMarkers(visibleText, captureStatus ? [...footerNotes, captureStatus] : footerNotes);
+  const secondaryEmptyChartText = Array.isArray(value?.secondaryEmptyChartText)
+    ? value.secondaryEmptyChartText.filter((text): text is string => typeof text === "string")
+    : [];
+  const ignoredMarkerText = [...footerNotes, ...secondaryEmptyChartText, ...(captureStatus ? [captureStatus] : [])];
+  const markers = paneStateMarkers(visibleText, ignoredMarkerText);
   const loadingStateMarkers = markers.loading;
   const errorStateMarkers = markers.error;
   const emptyStateMarkers = markers.empty;

@@ -126,13 +126,11 @@ export function seededLegQuotes(
 }
 
 /**
- * The underlying price notional is read at: the last price when the scenario
- * starts at a spot the option quotes imply (a seeded strategy) and no spot was
- * typed, otherwise the scenario's own spot.
+ * The underlying price notional is read at: always the scenario's own spot
+ * so Notional protected matches the single spot basis of the report.
  */
-function hedgeSpot(position: ScenarioPosition, marketSpot: number | null | undefined, spotTyped: boolean): number {
-  const quoteImplied = position.legs.some((leg) => leg.volatilitySource === "mid");
-  return quoteImplied && !spotTyped && marketSpot != null && Number.isFinite(marketSpot) && marketSpot > 0 ? marketSpot : position.spot;
+function hedgeSpot(position: ScenarioPosition, _marketSpot: number | null | undefined, _spotTyped: boolean): number {
+  return position.spot;
 }
 
 const money = (value: number) => value.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });

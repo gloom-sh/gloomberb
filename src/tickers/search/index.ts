@@ -42,7 +42,7 @@ import { endsInLegalForm, readNearMissListing, readVenueFirstListing, readTermin
 import { isProviderBusy, ProviderBusyError, SEARCH_BUSY_MESSAGE } from "../../sources/provider-errors";
 import { settleWithin } from "../../utils/async-deadline";
 import { companyNameExtraWords } from "../company-name";
-import { candidateExchange, withFundReceiptsAsFunds, withHomeListingLead, withHomeVenueLead, withNamedCompanyAfterUsLead, withoutOtherLegalFormMarks } from "./home-listing";
+import { candidateExchange, supplementUsFundHomeListings, withFundReceiptsAsFunds, withHomeListingLead, withHomeVenueLead, withNamedCompanyAfterUsLead, withoutOtherLegalFormMarks } from "./home-listing";
 import { answeredInFull, rememberSearchAnswer, withKnownListings } from "./listing-index";
 import { savedAbroadForBareSymbol, savedUsListingOf } from "./bare-symbol";
 import { delistingLabel, parseListingWithdrawal, withdrawalLabel } from "../../market-data/quotes/delisting";
@@ -318,13 +318,14 @@ export async function searchTickerCandidates({
     renamed ? renamedListingRow(dataProvider, renamed, searchContext) : null,
   ]);
   const { busy, unreachable } = searched;
-  const results = renamedRow ? withRenamedListingRow(searched.results, renamedRow) : searched.results;
+  const withRenamed = renamedRow ? withRenamedListingRow(searched.results, renamedRow) : searched.results;
+  const brokerScoped = !!searchContext?.brokerId || !!searchContext?.brokerInstanceId;
+  const results = brokerScoped ? withRenamed : await supplementUsFundHomeListings(query, withRenamed);
   // The symbol's lines are named at once the next time it is typed. An answer that may have
   // been cut short and found none of the lines leaves the ones search named before standing,
   // as the bar showed them, unless the search was a broker account's own.
   const complete = answeredInFull(results, !!busy || !!unreachable);
   rememberSearchAnswer(query, results, complete);
-  const brokerScoped = !!searchContext?.brokerId || !!searchContext?.brokerInstanceId;
   const candidates = assemble(!complete && !brokerScoped ? withKnownListings(query, results) : results, !busy && !unreachable);
   // Saved tickers or another source's rows still answer. Nothing at all, because the data service
   // could not be reached or a source was busy, is no answer: not a name nothing lists.

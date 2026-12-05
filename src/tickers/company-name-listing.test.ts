@@ -3,7 +3,7 @@ import type { InstrumentSearchResult } from "../types/instrument";
 import type { Quote } from "../types/financials";
 import { ProviderBusyError } from "../sources/provider-errors";
 import { findListingOfCompanyName, serviceMarkedOtherListing } from "./company-name-listing";
-import { buildTickerSearchCandidates, resolveTickerSearch } from "./search";
+import { buildTickerSearchCandidates, resolveTickerSearch, searchTickerCandidates } from "./search";
 import { search } from "../cli/commands/search";
 import { createTestDataProvider } from "../test-support/data-provider";
 import type { PrintedCliResult } from "../test-support/cli-context";
@@ -443,4 +443,37 @@ test("a US fund's old name is its US line when the service marks that line with 
   for (const options of [{}, { meant: true }]) {
     expect(await findListingOfCompanyName(service, "vanguard total stock", options)).toMatchObject({ symbol: "VTI", exchange: "ARCA" });
   }
+});
+
+test("SPDR S&P 500 resolves to US SPY:ARCA in CLI name lookup and unified ticker search even when upstream omits US SPY", async () => {
+  const foreignOnly = [
+    row("SPY5 | SPDR S&P 500 UCITS ETF (Dist) | LSE | ETF"),
+    row("SPY | SPDR S&P 500 ETF Trust | ASX | ETF"),
+    row("SPY | SPDR S&P 500 ETF Trust | CXA | ETF"),
+    row("SPPE | SPDR S&P 500 EUR Hdg UCITS ETF (Acc) | XETRA | ETF"),
+  ];
+  const provider = { search: async () => foreignOnly };
+  expect(await findListingOfCompanyName(provider, "SPDR S&P 500")).toMatchObject({ symbol: "SPY", exchange: "ARCA" });
+  const candidates = await searchTickerCandidates({
+    query: "SPDR S&P 500",
+    tickers: new Map(),
+    dataProvider: provider as never,
+    totalLimit: 10,
+  });
+  expect(candidates[0]?.symbol).toBe("SPY");
+  expect(candidates[0]?.result?.exchange).toBe("ARCA");
+
+  // Even when SPY:ARCA arrives late from a fallback query without homeListing:true behind SPY5:LSE and SPY:ASX, it still ranks #1.
+  const withLateUsSpy = [
+    ...foreignOnly,
+    row("SPY | State Street SPDR S&P 500 ETF Trust | ARCA | ETF"),
+  ];
+  const rankedLate = buildTickerSearchCandidates({
+    query: "SPDR S&P 500",
+    tickers: new Map(),
+    providerResults: withLateUsSpy,
+    totalLimit: 30,
+  });
+  expect(rankedLate[0]?.symbol).toBe("SPY");
+  expect(rankedLate[0]?.result?.exchange).toBe("ARCA");
 });
