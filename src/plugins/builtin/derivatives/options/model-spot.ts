@@ -92,31 +92,30 @@ export function optionChainValuationTime(
 
 /**
  * Resolves the valuation reference for ^VIX options: uses the expiry-matched Cboe VX future
- * only when its verified explicit expiration matches the option expiry, a finite chain
- * valuation timestamp is known (from `chainValuationTime` or `base.valuationTime`), and the
- * selected price carries its own timestamp at or before that valuation instant. Otherwise
- * falls back to cash spot ^VIX with `vixSpotFallback: true` (or null when no cash quote is
- * available) so a later VX print can never price an earlier chain.
+ * only when its verified explicit expiration matches the option expiry, a finite independent
+ * `chainValuationTime` is known for the chain itself, and the selected price carries its own
+ * timestamp at or before that valuation instant. When the chain's own valuation timestamp is
+ * unknown (null or non-finite), never falls back to `base.valuationTime` (which may come from
+ * `now` or the cash close): returns cash spot ^VIX with `vixSpotFallback: true` (or null
+ * when no cash quote is available).
  */
 export function vixOptionModelSpot(
   base: OptionModelSpot | null,
   selectedExpiration: number | null,
   vxCurve: Pick<FuturesCurvePayload, "contracts" | "asOf" | "settlementDate"> | null | undefined,
-  chainValuationTime?: number | null,
+  chainValuationTime: number | null,
 ): OptionModelSpot | null {
   const targetExpiry = selectedExpiration != null ? expiryIsoDate(selectedExpiration) : undefined;
-  if (targetExpiry && vxCurve?.contracts?.length) {
+  const independentTime = chainValuationTime != null && Number.isFinite(chainValuationTime) ? chainValuationTime : null;
+  if (targetExpiry && independentTime != null && vxCurve?.contracts?.length) {
     // Only match on a verified explicit ISO expiration date; never infer expiry from lastTrade.
     const matched = vxCurve.contracts.find((contract) => {
       const explicitExpiry = contract.expiration?.trim();
       return Boolean(explicitExpiry && ISO_DATE.test(explicitExpiry) && explicitExpiry === targetExpiry);
     });
     const baseTime = base && Number.isFinite(base.valuationTime) ? base.valuationTime : null;
-    const independentTime = chainValuationTime != null && Number.isFinite(chainValuationTime) ? chainValuationTime : null;
-    const valuationTime = baseTime != null && independentTime != null
-      ? Math.min(baseTime, independentTime)
-      : (independentTime ?? baseTime);
-    if (matched && valuationTime != null) {
+    const valuationTime = baseTime != null ? Math.min(baseTime, independentTime) : independentTime;
+    if (matched) {
       const settlementAt = parseSettlementDate(vxCurve.settlementDate);
       const settlementCandidate = positive(matched.settlement) && Number.isFinite(settlementAt)
         && settlementAt <= valuationTime

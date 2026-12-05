@@ -311,7 +311,7 @@ test("OMON ^VIX values off expiry-matched VX future only with verified expiry an
   const jan20 = Date.parse("2027-01-20T00:00:00Z") / 1000;
 
   // Chosen settlement dates from settlementDate (EST 16:00 -> 21:00Z), not the later overnight trade asOf.
-  const matchedClose = vixOptionModelSpot(base, dec16, vxCurve);
+  const matchedClose = vixOptionModelSpot(base, dec16, vxCurve, base.valuationTime);
   expect(matchedClose).toMatchObject({
     price: 21.21,
     basis: "future",
@@ -323,7 +323,7 @@ test("OMON ^VIX values off expiry-matched VX future only with verified expiry an
   // Never value an earlier chain (21:14:58Z) with a later VX trade (02:10Z next day):
   // with a valid earlier settlement, falls back to the settlement; without settlement, falls back to spot.
   const liveBase = { ...base, basis: "last" as const };
-  expect(vixOptionModelSpot(liveBase, dec16, vxCurve)).toMatchObject({
+  expect(vixOptionModelSpot(liveBase, dec16, vxCurve, liveBase.valuationTime)).toMatchObject({
     price: 21.21,
     basis: "future",
     futureSymbol: "VX/Z6",
@@ -333,7 +333,7 @@ test("OMON ^VIX values off expiry-matched VX future only with verified expiry an
     ...vxCurve,
     settlementDate: null,
     contracts: [{ symbol: "VX/Z6", expiration: "2026-12-16", lastTrade: "2026-12-15", price: 21.80, settlement: null, asOf: "2026-12-05T02:10:00Z" } as never],
-  })).toMatchObject({
+  }, liveBase.valuationTime)).toMatchObject({
     price: 21.67,
     basis: "last",
     vixSpotFallback: true,
@@ -345,7 +345,7 @@ test("OMON ^VIX values off expiry-matched VX future only with verified expiry an
     asOf: "2026-12-05T02:10:00Z",
     settlementDate: "2026-12-04",
     contracts: [{ symbol: "VX/Z6", expiration: "2026-12-16", lastTrade: "2026-12-15", price: 21.55, settlement: 21.21, asOf: "2026-12-04T21:14:00Z" } as never],
-  });
+  }, liveBase.valuationTime);
   expect(sameSessionTrade).toMatchObject({
     price: 21.55,
     basis: "future",
@@ -359,7 +359,7 @@ test("OMON ^VIX values off expiry-matched VX future only with verified expiry an
     asOf: "2026-12-04T21:10:00Z",
     settlementDate: "2026-12-04",
     contracts: [{ symbol: "VX/Z6", expiration: "2026-12-16", lastTrade: "2026-12-15", price: null, settlement: 21.21, asOf: null } as never],
-  })).toMatchObject({
+  }, middayBase.valuationTime)).toMatchObject({
     price: 21.67,
     vixSpotFallback: true,
     futureExpiry: "2026-12-16",
@@ -370,7 +370,7 @@ test("OMON ^VIX values off expiry-matched VX future only with verified expiry an
     asOf: "2026-12-04T21:10:00Z",
     settlementDate: "2026-12-04",
     contracts: [{ symbol: "VX/Z6", expiration: "2026-12-16", lastTrade: "2026-12-15", price: 21.55, settlement: null, asOf: null } as never],
-  })).toMatchObject({
+  }, liveBase.valuationTime)).toMatchObject({
     price: 21.67,
     vixSpotFallback: true,
     futureExpiry: "2026-12-16",
@@ -381,14 +381,14 @@ test("OMON ^VIX values off expiry-matched VX future only with verified expiry an
     asOf: "2026-12-04T21:10:00Z",
     settlementDate: null,
     contracts: [{ symbol: "VX/Z6", expiration: "2026-12-16", lastTrade: "2026-12-15", price: null, settlement: 21.21, asOf: "2026-12-04T21:10:00Z" } as never],
-  })).toMatchObject({
+  }, base.valuationTime)).toMatchObject({
     price: 21.67,
     vixSpotFallback: true,
     futureExpiry: "2026-12-16",
   });
 
   // Explicit expiration disagreeing with targetExpiry must not match through lastTrade.
-  expect(vixOptionModelSpot(base, dec15, vxCurve)).toMatchObject({
+  expect(vixOptionModelSpot(base, dec15, vxCurve, base.valuationTime)).toMatchObject({
     price: 21.67,
     basis: "close",
     vixSpotFallback: true,
@@ -396,7 +396,7 @@ test("OMON ^VIX values off expiry-matched VX future only with verified expiry an
   });
 
   // Without a verified explicit expiration, lastTrade alone must not match.
-  expect(vixOptionModelSpot(base, jan20, vxCurve)).toMatchObject({
+  expect(vixOptionModelSpot(base, jan20, vxCurve, base.valuationTime)).toMatchObject({
     price: 21.67,
     basis: "close",
     vixSpotFallback: true,
@@ -404,7 +404,7 @@ test("OMON ^VIX values off expiry-matched VX future only with verified expiry an
   });
 
   // Unmatched weekly expiry falls back to spot with vixSpotFallback.
-  expect(vixOptionModelSpot(base, dec09, vxCurve)).toMatchObject({
+  expect(vixOptionModelSpot(base, dec09, vxCurve, base.valuationTime)).toMatchObject({
     price: 21.67,
     basis: "close",
     vixSpotFallback: true,
@@ -412,14 +412,16 @@ test("OMON ^VIX values off expiry-matched VX future only with verified expiry an
   });
 
   // Daylight-saving date-only settlement uses the 16:00 EDT close (20:00Z), not fixed 21:00Z.
+  const dstValuationTime = Date.parse("2026-07-15T20:14:00Z");
   const dstMatched = vixOptionModelSpot(
-    { ...base, observedAt: Date.parse("2026-07-15T20:15:00Z"), valuationTime: Date.parse("2026-07-15T20:14:00Z") },
+    { ...base, observedAt: Date.parse("2026-07-15T20:15:00Z"), valuationTime: dstValuationTime },
     Date.parse("2026-08-19T00:00:00Z") / 1000,
     {
       asOf: "2026-07-15T22:00:00Z",
       settlementDate: "2026-07-15",
       contracts: [{ symbol: "VX/Q6", expiration: "2026-08-19", lastTrade: "2026-08-19", price: 18.4, settlement: 18.1, asOf: "2026-07-15T22:00:00Z" } as never],
     },
+    dstValuationTime,
   );
   expect(dstMatched?.observedAt).toBe(Date.parse("2026-07-15T20:00:00Z"));
 
@@ -455,7 +457,53 @@ test("OMON ^VIX values off expiry-matched VX future only with verified expiry an
   // Without any chain valuation timestamp (null base + missing chain asOf), reject VX candidates.
   expect(optionChainValuationTime({ underlyingSymbol: "^VIX" }, saturdayNow, "CBOE", vixInstrument)).toBeNull();
   expect(vixOptionModelSpot(null, dec16, vxCurve, null)).toBeNull();
-  expect(vixOptionModelSpot(null, dec16, vxCurve)).toBeNull();
+
+  // Valid cash VIX quote with missing or invalid chain asOf: optionModelSpot falls back to the cash
+  // close (or now), while optionChainValuationTime returns null. vixOptionModelSpot must NOT fall back
+  // to base.valuationTime and must select cash spot rather than any VX trade or settlement.
+  const validCashQuote = createTestQuote({
+    symbol: "^VIX",
+    price: 21.67,
+    regularClose: 21.67,
+    regularCloseSessionDate: "2026-12-04",
+    lastUpdated: Date.parse("2026-12-04T21:15:00Z"),
+    listingExchangeName: "CBOE INDICES",
+    instrumentType: "INDEX",
+    marketState: "CLOSED",
+  });
+  const undatedChain = { underlyingSymbol: "^VIX" };
+  const closedCashBase = optionModelSpot(validCashQuote, undatedChain, saturdayNow, "CBOE", vixInstrument);
+  expect(closedCashBase).toMatchObject({ price: 21.67, basis: "close", valuationTime: Date.parse("2026-12-04T21:00:00Z") });
+  const missingClosedChainTime = optionChainValuationTime(undatedChain, saturdayNow, "CBOE", vixInstrument);
+  expect(missingClosedChainTime).toBeNull();
+  expect(vixOptionModelSpot(closedCashBase, dec16, {
+    asOf: "2026-12-04T21:00:00Z",
+    settlementDate: "2026-12-04",
+    contracts: [{ symbol: "VX/Z6", expiration: "2026-12-16", lastTrade: "2026-12-15", price: 21.55, settlement: 21.21, asOf: "2026-12-04T20:55:00Z" } as never],
+  }, missingClosedChainTime)).toMatchObject({
+    price: 21.67,
+    basis: "close",
+    vixSpotFallback: true,
+    futureExpiry: "2026-12-16",
+  });
+
+  // Same in an open session when optionModelSpot supplies `now` for an undated/invalid-asOf chain.
+  const fridayMidday = Date.parse("2026-12-04T19:00:00Z");
+  const invalidAsOfChain = { underlyingSymbol: "^VIX", asOf: "not-a-timestamp" };
+  const openCashBase = optionModelSpot(validCashQuote, invalidAsOfChain, fridayMidday, "CBOE", vixInstrument);
+  expect(openCashBase).toMatchObject({ price: 21.67, basis: "last", valuationTime: fridayMidday });
+  const missingOpenChainTime = optionChainValuationTime(invalidAsOfChain, fridayMidday, "CBOE", vixInstrument);
+  expect(missingOpenChainTime).toBeNull();
+  expect(vixOptionModelSpot(openCashBase, dec16, {
+    asOf: "2026-12-04T18:55:00Z",
+    settlementDate: "2026-12-03",
+    contracts: [{ symbol: "VX/Z6", expiration: "2026-12-16", lastTrade: "2026-12-15", price: 21.40, settlement: 21.10, asOf: "2026-12-04T18:55:00Z" } as never],
+  }, missingOpenChainTime)).toMatchObject({
+    price: 21.67,
+    basis: "last",
+    vixSpotFallback: true,
+    futureExpiry: "2026-12-16",
+  });
 });
 
 test("OMON ^VIX forward-mode IV, Greeks, and calculator handoff carry the matched VX forward and non-default chain rate consistently (q = r)", () => {
