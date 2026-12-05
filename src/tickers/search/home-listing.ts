@@ -252,12 +252,18 @@ export function withHomeListingLead<T extends TickerSearchCandidate>(items: T[],
   const namedHome = items.find((item) => item.result?.preferredNameMatch === true && item.homeListing === true
     && item.instrumentClass === "equity" && isListedEquity(item) && item.result && namedByService(query, item.result));
   if (namedHome && items[0] && !items[0].saved) return namedHome === items[0] ? items : moveAhead(items, namedHome, items[0]);
-  // A US home fund listing marked as home or matching a leading foreign copy of the same symbol leads its copies.
+  // A US primary fund listing leads foreign copies and UCITS variants matching the same fund name.
   const firstUnsaved = items.find((item) => !item.saved && item.kind === "search");
   if (firstUnsaved && firstUnsaved.instrumentClass === "fund" && !isUsListingExchange(candidateExchange(firstUnsaved))) {
+    const foreignFundSymbols = new Set(
+      items
+        .filter((item) => !item.saved && item.kind === "search" && item.instrumentClass === "fund"
+          && !isUsListingExchange(candidateExchange(item)) && nameHoldsQueryWords(query, candidateName(item)))
+        .map((item) => baseFundSymbol(item.symbol)),
+    );
     const usFundHome = items.find((item) => !item.saved && item.kind === "search" && item.instrumentClass === "fund"
       && isUsListingExchange(candidateExchange(item))
-      && (item.homeListing === true || baseFundSymbol(item.symbol) === baseFundSymbol(firstUnsaved.symbol))
+      && (item.homeListing === true || item.result?.homeListing === true || foreignFundSymbols.has(baseFundSymbol(item.symbol)))
       && nameHoldsQueryWords(query, candidateName(item)));
     if (usFundHome) return moveAhead(items, usFundHome, firstUnsaved);
   }

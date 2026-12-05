@@ -447,6 +447,7 @@ test("a US fund's old name is its US line when the service marks that line with 
 
 test("SPDR S&P 500 resolves to US SPY:ARCA in CLI name lookup and unified ticker search even when upstream omits US SPY", async () => {
   const foreignOnly = [
+    row("SPY5 | SPDR S&P 500 UCITS ETF (Dist) | LSE | ETF"),
     row("SPY | SPDR S&P 500 ETF Trust | ASX | ETF"),
     row("SPY | SPDR S&P 500 ETF Trust | CXA | ETF"),
     row("SPPE | SPDR S&P 500 EUR Hdg UCITS ETF (Acc) | XETRA | ETF"),
@@ -461,4 +462,18 @@ test("SPDR S&P 500 resolves to US SPY:ARCA in CLI name lookup and unified ticker
   });
   expect(candidates[0]?.symbol).toBe("SPY");
   expect(candidates[0]?.result?.exchange).toBe("ARCA");
+
+  // Even when SPY:ARCA arrives late from a fallback query without homeListing:true behind SPY5:LSE and SPY:ASX, it still ranks #1.
+  const withLateUsSpy = [
+    ...foreignOnly,
+    row("SPY | State Street SPDR S&P 500 ETF Trust | ARCA | ETF"),
+  ];
+  const rankedLate = buildTickerSearchCandidates({
+    query: "SPDR S&P 500",
+    tickers: new Map(),
+    providerResults: withLateUsSpy,
+    totalLimit: 30,
+  });
+  expect(rankedLate[0]?.symbol).toBe("SPY");
+  expect(rankedLate[0]?.result?.exchange).toBe("ARCA");
 });
