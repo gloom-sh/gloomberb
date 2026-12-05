@@ -150,10 +150,7 @@ export async function runCloudUpgrade(context: CloudUpgradeActionContext, option
       else await openCloudUpgrade(rendererHost, page, resolved);
     }).catch(() => (
       openCloudUpgradePage("cloud", async () => {
-        const url = await apiClient.createBrowserHandoff()
-          .then((handoff) => handoff.url)
-          .catch(logFailure("cloud.upgrade", "Create Cloud page handoff failed", cloudUpgradeUrl(resolved.plan ?? "pro")));
-        await rendererHost.openExternal(url);
+        await rendererHost.openExternal(cloudUpgradeUrl(resolved.plan ?? "pro"));
       })
     )).catch(logFailure("cloud.upgrade", "Open Cloud upgrade page failed"));
   };

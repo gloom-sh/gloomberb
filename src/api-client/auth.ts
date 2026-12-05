@@ -6,7 +6,6 @@ import type {
   AuthUser,
   CalendarFeed,
   CloudAccountPlan,
-  CloudBrowserHandoffResponse,
   CloudPricing,
   CloudVerificationResponse,
   CreatedMcpKey,
@@ -190,17 +189,6 @@ export class CloudAuthApi {
           returnTo:
             getCurrentPluginTarget() === "web" ? location.href : undefined,
         }),
-      },
-    );
-  }
-
-  /** Creates a short-lived browser handoff for the captured native session. */
-  async createBrowserHandoff(): Promise<CloudBrowserHandoffResponse> {
-    return this.options.request<CloudBrowserHandoffResponse>(
-      "/cloud/auth/browser-handoff",
-      {
-        method: "POST",
-        body: JSON.stringify({}),
       },
     );
   }
