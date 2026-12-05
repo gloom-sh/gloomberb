@@ -1,4 +1,4 @@
-import { describe, expect, setSystemTime, test } from "bun:test";
+import { beforeEach, describe, expect, setSystemTime, test } from "bun:test";
 import { createTestDataProvider } from "../test-support/data-provider";
 import type { CorporateActionsData, PricePoint, Quote } from "../types/financials";
 import { chartQuoteOverrideKeyForSource } from "./live-quotes";
@@ -9,6 +9,10 @@ import { seedChartResolutionResult } from "./chart-seed";
 import { summarizeResolvedSeries } from "./reporting";
 import { CHART_SPEC_VERSION, type ChartSpec } from "./types";
 import { buildCompositeChartScene } from "../components/chart/composite/scene";
+import { setReaderClockZone } from "../utils/utc-time";
+
+// The expected times are UTC's: every test reads them there, whatever the host's zone.
+beforeEach(() => setReaderClockZone("UTC"));
 
 const date = (day: string) => new Date(day);
 const rows = (values: [string, number][]): PricePoint[] => values.map(([day, close]) => ({ date: date(day), close }));

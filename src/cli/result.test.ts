@@ -1,4 +1,4 @@
-import { describe, expect, test } from "bun:test";
+import { beforeEach, describe, expect, test } from "bun:test";
 import { printCliResult, serializeCliError, serializeCliResult, type CliResultRenderOptions } from "./result";
 import { windowTextRows } from "./row-window";
 import { printCliError } from "./errors";
@@ -74,6 +74,9 @@ import { themesHeadless } from "../plugins/builtin/markets/themes/headless";
 import { exportRowsTable } from "./report-tables";
 import { serializeHeadlessPaneResult } from "./pane-functions/headless";
 import { THEME_PERIODS, type ThemeSummary } from "../api-client/themes";
+
+// The expected times are UTC's: every test reads them there, whatever the host's zone.
+beforeEach(() => setReaderClockZone("UTC"));
 
 test("the enterprise value note reconciles to the same yen cap as the grid", () => {
   const cap = { value: 13.42e12, currency: "JPY", provenance: { kind: "quote" as const } };

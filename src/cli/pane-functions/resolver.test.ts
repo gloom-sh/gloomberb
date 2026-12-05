@@ -1,4 +1,4 @@
-import { expect, mock, setSystemTime, spyOn, test } from "bun:test";
+import { beforeEach, expect, mock, setSystemTime, spyOn, test } from "bun:test";
 import { apiClient } from "../../api-client";
 import type { CatalystEvent, CatalystResponse } from "../../api-client/catalysts";
 import type { EarningsHistoryPayload } from "../../api-client/earnings";
@@ -73,6 +73,10 @@ import type { HkCcassStockPayload } from "../../api-client/hk-ccass";
 import { shortStoryId, storyIdMatches } from "../../news/story-id";
 import { storyPageExtras } from "../../plugins/builtin/markets/news/wire/news/story-evidence";
 import type { SeriesSource } from "../series-search";
+import { setReaderClockZone } from "../../utils/utc-time";
+
+// The expected times are UTC's: every test reads them there, whatever the host's zone.
+beforeEach(() => setReaderClockZone("UTC"));
 
 test("FXC converts large amounts at the rate in its text and structured reports", async () => {
   const report = await fxMatrixHeadless.load({ argument: "2500000 EUR/USD", options: { currencies: "EUR,USD" } } as Parameters<typeof fxMatrixHeadless.load>[0], {

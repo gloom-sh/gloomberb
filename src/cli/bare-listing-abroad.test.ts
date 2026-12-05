@@ -1,4 +1,4 @@
-import { afterEach, expect, spyOn, test } from "bun:test";
+import { afterEach, beforeEach, expect, spyOn, test } from "bun:test";
 import { apiClient } from "../api-client";
 import type { ExchangeAnnouncementsPayload } from "../api-client/exchange-announcements";
 import { AppPersistence } from "../data/app-persistence";
@@ -26,6 +26,10 @@ import { runPaneFunction } from "./pane-functions";
 import { DEFAULT_CLI_OPTIONS } from "./options";
 import { serializeCliResult } from "./result";
 import type { MarketContext } from "./types";
+import { setReaderClockZone } from "../utils/utc-time";
+
+// The expected times are UTC's: every test reads them there, whatever the host's zone.
+beforeEach(() => setReaderClockZone("UTC"));
 
 /**
  * O8A is Pelican Aqua Holding, listed in Frankfurt alone: the data service answers "Not a ticker" for the bare code,

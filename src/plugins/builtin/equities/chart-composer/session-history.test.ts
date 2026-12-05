@@ -1,4 +1,4 @@
-import { expect, setSystemTime, test } from "bun:test";
+import { beforeEach, expect, setSystemTime, test } from "bun:test";
 import { buildFunctionReport } from "../../../../cli/pane-functions/report";
 import { parsePaneFunctionArgs } from "../../../../cli/pane-functions/options";
 import { resolvePaneFunction } from "../../../../cli/pane-functions/resolver";
@@ -16,6 +16,10 @@ import type { ChartPaneModel } from "./headless";
 import { buildIntradayPriceChartPreset } from "./presets";
 import { parseChartSpec } from "./chart-spec";
 import { sessionRangeReport } from "./session-range";
+import { setReaderClockZone } from "../../../../utils/utc-time";
+
+// The expected times are UTC's: every test reads them there, whatever the host's zone.
+beforeEach(() => setReaderClockZone("UTC"));
 
 const day = "2026-10-30";
 const point = (time: string, close: number, fields?: Partial<PricePoint>): PricePoint => ({ date: new Date(`${day}T${time}:00Z`), close, ...fields });

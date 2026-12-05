@@ -6,6 +6,7 @@ import { resetCrashReporterForTests } from "../telemetry/crash-reports";
 import { resetCloudPromptsForTests } from "../plugins/cloud-prompts";
 import { resetCloudPromptUiForTests } from "../plugins/cloud-ui";
 import { setCliAsciiLocaleOverride, setCliColorEnabledOverride, setCliPlainOverride, setCliWidthOverride } from "../utils/cli-output";
+import { setReaderClockZone } from "../utils/utc-time";
 
 /** `bun test` runs every file in one process, so module state outlives the file that set it. */
 beforeEach(() => {
@@ -19,4 +20,6 @@ beforeEach(() => {
   setCliColorEnabledOverride(null);
   setCliPlainOverride(null);
   setCliWidthOverride(null);
+  // A test that set the timezone setting leaves it on: every test starts on the host's zone.
+  setReaderClockZone(null);
 });

@@ -1,9 +1,13 @@
-import { describe, expect, test } from "bun:test";
+import { beforeEach, describe, expect, test } from "bun:test";
 import type { PricePoint } from "../../../../types/financials";
 import { formingBarsStep } from "../../shared/forming-bars";
 import { realizedVolatility, REALIZED_VOLATILITY_WINDOWS } from "../../shared/volatility";
 import { DEFAULT_SURFACE_SETTINGS, pendingSurfaceExpiry, type SurfaceExpiry, type SurfaceSnapshot } from "../vol-surface/model";
 import { atmIvObservedLabel, projectCurrentAtmIv, projectRealizedVolatility, realizedVolatilityCloseFooter } from "./model";
+import { setReaderClockZone } from "../../../../utils/utc-time";
+
+// The expected times are UTC's: every test reads them there, whatever the host's zone.
+beforeEach(() => setReaderClockZone("UTC"));
 
 function history(length = 1400, end = Date.UTC(2026, 8, 22)): PricePoint[] {
   return Array.from({ length }, (_, index) => {
