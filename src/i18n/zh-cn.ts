@@ -543,8 +543,8 @@ export const zhCN: Record<string, string> = {
   "Pin Ticker": "固定股票",
 
   // ── Help pane ────────────────────────────────────────────────
-  "Not sure of a code? Press {key}, or click the search bar at the top, and type what you want in plain words, like \"top news\". The Functions tab lists everything.": "不知道代码？按 {key}，或点击顶部的搜索栏，用日常语言输入你想要的，比如 \"top news\"。“功能”标签列出了全部功能。",
-  "Not sure of a code? Click the search bar at the top and type what you want in plain words, like \"top news\". The Functions tab lists everything.": "不知道代码？点击顶部的搜索栏，用日常语言输入你想要的，比如 \"top news\"。“功能”标签列出了全部功能。",
+  "Click a row to open it, or press {key} and type what you want, like \"top news\".": "点击任意一行即可打开，或按 {key} 输入你想要的，比如 \"top news\"。",
+  "Click a row to open it, or click the search bar and type what you want, like \"top news\".": "点击任意一行即可打开，或点击搜索栏输入你想要的，比如 \"top news\"。",
   "Open Help": "打开帮助",
   "Command Prefixes": "命令前缀",
   "Window Templates": "窗口模板",

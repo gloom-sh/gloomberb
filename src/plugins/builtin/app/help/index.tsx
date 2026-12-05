@@ -59,6 +59,11 @@ const TRY_THESE = [
   { query: "EE TSLA", description: "What analysts expect from Tesla" },
 ] as const;
 
+/** A description up to its first stop or comma, in any of the app's languages: a menu line short enough to keep its code. */
+function firstClause(text: string): string {
+  return text.split(/[.,。，、]/u)[0]!.trim() || text;
+}
+
 /** The most of a table its key column takes, however many chips a row carries. */
 const KEY_COLUMN_MAX_SHARE = 0.4;
 /** The widest the key column grows for a row's chips side by side; past it the terminal sets them on the lines under it. */
@@ -213,19 +218,33 @@ function HelpPane({ focused, width, height }: PaneProps) {
 
   // What to do first, by task rather than by key: new people leave when they
   // do not know any code or what the data is for. DES leads Try These and the
-  // command bar list below, so it is not repeated here.
-  const startSections = useMemo<Array<TableSection<ShortcutTableEntry>>>(() => [{
-    label: "Start Here",
-    items: [
-      entry("start-ap", ["AP"], "Add what you own. Alerts and emails then follow your portfolio."),
-      entry("start-pf", ["PF"], "Your portfolio and watchlists."),
-      entry("start-most", ["MOST"], "Today's biggest movers, with pre-market, after-hours and gap lists."),
-      entry("start-top", ["TOP"], "The top market stories, ranked."),
-      entry("start-ern", ["ERN"], "Upcoming earnings, with the move options imply."),
-      entry("start-eco", ["ECO"], "The economic calendar."),
-      entry("start-askg", ["ASKG", "<question>"], "Ask Gloom: answers that cite filings, calls and news."),
-    ].filter((item) => hasCode(item.badges[0]!)),
-  }], [hasCode]);
+  // command bar list below, so it is not repeated here. One click each, as
+  // Try These is: a row that names a code and does nothing when pressed reads
+  // as broken to someone who has not typed one yet.
+  const startRows = useMemo(() => [
+    entry("start-ap", ["AP"], "Add what you own. Alerts and emails then follow your portfolio."),
+    entry("start-pf", ["PF"], "Your portfolio and watchlists."),
+    entry("start-most", ["MOST"], "Today's biggest movers, with pre-market, after-hours and gap lists."),
+    entry("start-top", ["TOP"], "The top market stories, ranked."),
+    entry("start-ern", ["ERN"], "Upcoming earnings, with the move options imply."),
+    entry("start-eco", ["ECO"], "The economic calendar."),
+    entry("start-askg", ["ASKG", "<question>"], "Ask Gloom: answers that cite filings, calls and news."),
+  ].filter((item) => hasCode(item.badges[0]!)).map((item) => {
+    const code = item.badges[0]!;
+    // A code that takes words opens the bar with the code typed, ready for them.
+    return { ...item, run: item.badges.length > 1 ? () => openCommandBar(`${code} `) : () => runQuery(code) };
+  }), [hasCode, openCommandBar, runQuery]);
+  const startSections = useMemo<Array<TableSection<ShortcutTableEntry>>>(
+    () => startRows.length > 0 ? [{ label: "Start Here", items: startRows }] : [],
+    [startRows],
+  );
+  usePaneMenuItems("help:start-here", () => activeTabId === "basics"
+    ? startRows.map((row) => ({
+      id: row.id,
+      label: `${firstClause(t(row.description))} (${row.badges[0]})`,
+      onSelect: row.run,
+    }))
+    : null, [activeTabId, startRows]);
 
   // The app's version and, in the browser, the installed app: kept out of the
   // status bar, which holds only what a new visitor needs.
@@ -389,13 +408,23 @@ function HelpPane({ focused, width, height }: PaneProps) {
     },
   ], [askBadges, commandBarBadges, copyBadges, functionHelpBadges, keyLabel, openLayoutActions, pasteBadges, tickerSearchBadges, trialDays, windowMoveBadges, windowResizeBadges, keybindings]);
 
-  // One key column for every key table in Help, wide enough for the longest group of chips, so the descriptions
-  // line up from table to table. A narrow pane caps it, and a row past the cap shows the chips that fit whole.
+  // A tab's key column is as wide as its own longest group of chips: Basics names codes (CMP AAPL MSFT), Reference
+  // names chords twice as long, and a column sized for those left Basics half empty with its descriptions cut.
+  // A narrow pane caps it, and a row past the cap sets its chips on the lines under it.
   const terminal = useUiCapabilities().nativePaneChrome !== true;
-  const keyColumnWidth = useMemo(() => badgeColumnWidth(
-    [...trySections, ...startSections, ...referenceSections].flatMap((section) => section.items.map((item) => item.badges)),
-    { min: 8, max: Math.max(8, Math.min(terminal ? KEY_COLUMN_MAX : Infinity, Math.floor(width * KEY_COLUMN_MAX_SHARE))) },
-  ), [referenceSections, startSections, terminal, trySections, width]);
+  const keyColumnMax = Math.max(8, Math.min(terminal ? KEY_COLUMN_MAX : Infinity, Math.floor(width * KEY_COLUMN_MAX_SHARE)));
+  const basicsSections = useMemo(
+    () => [...trySections, ...startSections, ...aboutSections],
+    [aboutSections, startSections, trySections],
+  );
+  const basicsKeyWidth = useMemo(() => badgeColumnWidth(
+    basicsSections.flatMap((section) => section.items.map((item) => item.badges)),
+    { min: 8, max: keyColumnMax },
+  ), [basicsSections, keyColumnMax]);
+  const referenceKeyWidth = useMemo(() => badgeColumnWidth(
+    referenceSections.flatMap((section) => section.items.map((item) => item.badges)),
+    { min: 8, max: keyColumnMax },
+  ), [keyColumnMax, referenceSections]);
 
   const renderContent = () => {
     switch (activeTabId) {
@@ -412,22 +441,15 @@ function HelpPane({ focused, width, height }: PaneProps) {
       default:
         return (
           <>
-            {trySections.length > 0 && (
-              <Box marginBottom={1}>
-                <ShortcutTable sections={trySections} width={bodyWidth} keyWidth={keyColumnWidth} keyLabel="TYPE" descriptionLabel="OPENS" />
-              </Box>
-            )}
-
-            <Text fg={colors.textDim} wrapText>
-              {commandBarBadges[0]
-                ? tf("Not sure of a code? Press {key}, or click the search bar at the top, and type what you want in plain words, like \"top news\". The Functions tab lists everything.", { key: commandBarBadges[0] })
-                : t("Not sure of a code? Click the search bar at the top and type what you want in plain words, like \"top news\". The Functions tab lists everything.")}
-            </Text>
-
-            {/* Function codes too, typed in the same bar as Try These: one pair of headings for both tables. */}
-            <Box marginTop={1}>
-              <ShortcutTable sections={[...startSections, ...aboutSections]} width={bodyWidth} keyWidth={keyColumnWidth} keyLabel="TYPE" descriptionLabel="OPENS" />
+            {/* One line on how any of it is reached, then one table: every row opens what it names. */}
+            <Box marginBottom={1}>
+              <Text fg={colors.textDim} wrapText>
+                {commandBarBadges[0]
+                  ? tf("Click a row to open it, or press {key} and type what you want, like \"top news\".", { key: commandBarBadges[0] })
+                  : t("Click a row to open it, or click the search bar and type what you want, like \"top news\".")}
+              </Text>
             </Box>
+            <ShortcutTable sections={basicsSections} width={bodyWidth} keyWidth={basicsKeyWidth} keyLabel="TYPE" descriptionLabel="OPENS" />
           </>
         );
     }
@@ -453,7 +475,7 @@ function HelpPane({ focused, width, height }: PaneProps) {
         <ShortcutTable
           sections={referenceSections}
           width={width}
-          keyWidth={keyColumnWidth}
+          keyWidth={referenceKeyWidth}
           height={contentHeight}
           after={(
             <Box paddingX={1} flexShrink={0}>
