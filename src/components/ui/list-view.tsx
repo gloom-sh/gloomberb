@@ -9,6 +9,7 @@ import { useRemoteUiNode, useRemoteUiScope } from "../../remote/semantic-tree";
 import { resolveRemoteListIndex } from "../../remote/semantic-helpers";
 import { observeScrollBoxContentSize, observeScrollBoxViewportSize } from "../../renderers/opentui/scrollbox-layout";
 import { isPlainKey, type KeyboardModifierEventLike } from "../../utils/keyboard";
+import { pageCursorTarget } from "./page-cursor";
 
 export interface ListViewItem {
   id: string;
@@ -122,8 +123,12 @@ export function listCursorMove(event: KeyboardModifierEventLike & { targetEditab
   );
   if (matchesNavigationKey(bindings, "up", event, { allowEditable: true })) return move(-1, 1);
   if (matchesNavigationKey(bindings, "down", event, { allowEditable: true })) return move(1, 1);
-  if (isPlainKey(event, "pageup")) return move(-1, page);
-  if (isPlainKey(event, "pagedown")) return move(1, page);
+  // A page is the rows the list shows, disabled ones among them.
+  const pageMove = (direction: -1 | 1): ListCursorMove => (items, index) => (
+    pageCursorTarget((row) => !isDisabledRow(items[row]), items.length, index, direction, page)
+  );
+  if (isPlainKey(event, "pageup")) return pageMove(-1);
+  if (isPlainKey(event, "pagedown")) return pageMove(1);
   if (isPlainKey(event, "home")) return move(-1);
   if (isPlainKey(event, "end")) return move(1);
   return null;
