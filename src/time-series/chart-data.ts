@@ -2,12 +2,14 @@ import type { PricePoint, Quote } from "../types/financials";
 import { pricePointIntegrity, pricePointOpenWithheld } from "../utils/price-history-integrity";
 import { isQuoteStaleForCurrentSession } from "../market-data/quotes/freshness";
 import { getRegularSessionBarClose } from "../market-data/market/status";
-import { activeUsMarketSession, latestRegularSessionClose, regularSessionCloseOn, sessionCalendarTimeZone } from "../market-data/market/freshness";
+import { activeUsMarketSession, isAlwaysOpenExchange, isVenueTradingDay, latestRegularSessionClose, regularSessionCloseOn } from "../market-data/market/freshness";
 import { quoteTradingDay } from "../market-data/quotes/day-range";
 import { quoteFutureToleranceMs } from "../market-data/quotes/clock";
+import { isRoundTheClockCoin } from "../utils/crypto-pair";
 import { hasLikelyQuoteUnitMismatch } from "../utils/currency-units";
-import { isUsListingExchange, resolveExchangeTimeZone } from "../utils/exchanges";
-import { zonedDateKey, zonedWallClockToUtcMs } from "../utils/zoned-date-time";
+import { canonicalExchange, isUsListingExchange, resolveExchangeTimeZone } from "../utils/exchanges";
+import { futuresListingVenue } from "../utils/futures-generic";
+import { zonedDateKey } from "../utils/zoned-date-time";
 import { classifyInstrumentType } from "../tickers/instrument-kind";
 import {
   CHART_RESOLUTION_STEP_MS,
@@ -21,6 +23,22 @@ export const MIN_LIVE_QUOTE_TAIL_GAP_MS = 5 * 60_000;
 const DAY_MS = 24 * 60 * 60_000;
 // Closer daily points than this are intraday data, not calendar bars.
 const MIN_CALENDAR_BAR_INTERVAL_MS = 20 * 60 * 60_000;
+const PRE_MARKET_STATES = new Set(["PRE", "PREPRE"]);
+
+/**
+ * Explicit proof that the newest weekly or monthly bar's volume already sums
+ * every expected trading session of `periodStart` through `coveredThrough`
+ * (venue-local `YYYY-MM-DD`). Kept separate from `HistorySession.observedAt`,
+ * which records fetch time rather than session coverage.
+ */
+export interface CalendarPeriodVolumeCoverage {
+  /** Period start (`YYYY-MM-DD`) of the weekly or monthly bar this coverage verifies. */
+  periodStart: string;
+  /** Latest venue-local session (`YYYY-MM-DD`) whose volume is included in the bar. */
+  coveredThrough: string;
+  priorSessionsVolume: number;
+  includedSessionVolume: number;
+}
 
 export type AppendLiveQuotePointOptions = { assetCategory?: string } & (
   | {
@@ -33,6 +51,8 @@ export type AppendLiveQuotePointOptions = { assetCategory?: string } & (
     resolution: ManualChartResolution;
     exchange?: string;
     extendedHours?: boolean;
+    /** Explicit daily coverage verified for the newest weekly/monthly bar, separate from fetch time. */
+    volumeCoverage?: CalendarPeriodVolumeCoverage;
   });
 
 /** PricePoint history has no declared bond price convention. A quote cannot
@@ -109,6 +129,72 @@ export function quoteBelongsToLatestBar(
 
 function finiteOrFallback(value: number | undefined, fallback: number): number {
   return typeof value === "number" && Number.isFinite(value) ? value : fallback;
+}
+
+/** True when `quote` reports a positive regular-session volume count (not pre-market or missing). */
+export function hasQuoteSessionVolume(quote: Pick<Quote, "marketState" | "volume">): boolean {
+  return !PRE_MARKET_STATES.has((quote.marketState ?? "").toUpperCase())
+    && typeof quote.volume === "number"
+    && Number.isFinite(quote.volume)
+    && quote.volume > 0;
+}
+
+export function withoutBarVolume(point: PricePoint): PricePoint {
+  const { volume: _v, volumeBasis: _vb, venueVolume: _vv, ...rest } = point;
+  return rest;
+}
+
+// Published TMX (TSX, TSXV) full-day closures (weekend dates omitted), scoped strictly
+// to chart period volume coverage so quote freshness rules stay unchanged.
+// Source: https://www.tsx.com/trading/calendars-and-trading-hours/calendar
+const PUBLISHED_TMX_CLOSURES: Readonly<Record<number, readonly string[]>> = {
+  2026: ["01-01", "02-16", "04-03", "05-18", "07-01", "08-03", "09-07", "10-12", "12-25", "12-28"],
+  2027: ["01-01", "02-15", "03-26", "05-24", "07-01", "08-02", "09-06", "10-11", "12-27", "12-28"],
+};
+
+function isPublishedTmxClosure(venue: string, day: string): boolean {
+  if (venue !== "TSX" && venue !== "TSXV") return false;
+  return PUBLISHED_TMX_CLOSURES[Number(day.slice(0, 4))]?.includes(day.slice(5)) ?? false;
+}
+
+/** True when `day` (`YYYY-MM-DD`) is a scheduled trading session for chart period coverage. */
+export function isChartCalendarTradingDay(
+  venue: string | undefined,
+  day: string,
+  symbol?: string,
+): boolean {
+  if (isRoundTheClockCoin(symbol, venue) || isAlwaysOpenExchange(venue)) return true;
+  const calVenue = futuresListingVenue(symbol ?? "", venue)?.venue ?? canonicalExchange(venue ?? "");
+  return isVenueTradingDay(calVenue, day) && !isPublishedTmxClosure(calVenue, day);
+}
+
+/**
+ * Whether updating a bar with `quote` at `quoteTime` may retain multi-session
+ * volume. Daily and intraday bars always keep volume. Weekly and monthly bars
+ * keep volume only when the session is a real trading day and either explicit
+ * daily coverage verifies the bar's period through that session or it is the
+ * first trading day of the period (so no earlier sessions exist to miss).
+ */
+export function keepsMultiSessionVolume(
+  quote: Quote,
+  quoteTime: number,
+  resolution: ManualChartResolution,
+  venue: string | undefined,
+  volumeCoverage?: CalendarPeriodVolumeCoverage,
+  anchorPeriodStart?: string,
+  sessionDayOverride?: string,
+): boolean {
+  if (resolution !== "1wk" && resolution !== "1mo") return true;
+  const observationDay = sessionDayOverride ?? calendarBarStart(quoteTime, "1d", venue, false);
+  const declaredDay = sessionDayOverride ? null : quoteTradingDay(quote);
+  if (declaredDay && declaredDay !== observationDay) return false;
+  if (!isChartCalendarTradingDay(venue, observationDay, quote.symbol)) return false;
+  const periodStart = calendarBarStart(Date.parse(`${observationDay}T00:00:00Z`), resolution, venue);
+  if (anchorPeriodStart && anchorPeriodStart !== periodStart) return false;
+  if (volumeCoverage && volumeCoverage.periodStart === periodStart && volumeCoverage.coveredThrough === observationDay) {
+    return true;
+  }
+  return startsCalendarPeriod(observationDay, resolution, venue, quote.symbol);
 }
 
 function mergeQuoteIntoLatestBar(latest: PricePoint, quotePrice: number, range?: QuoteSessionRange | null): PricePoint {
@@ -227,14 +313,20 @@ function positiveWithin(quote: Quote, price: number, value: number | undefined):
     ? value : undefined;
 }
 
-/** True when the session on `day` (venue-local date) is the first of its week or month at the venue. */
-function startsCalendarPeriod(day: string, resolution: "1wk" | "1mo", venue: string | undefined): boolean {
-  const zone = sessionCalendarTimeZone(venue);
-  if (!zone) return false;
-  const before = latestRegularSessionClose(venue,
-    zonedWallClockToUtcMs(zone, Number(day.slice(0, 4)), Number(day.slice(5, 7)), Number(day.slice(8, 10)), 0, 0, 0));
-  const label = (date: string) => calendarBarStart(Date.parse(`${date}T00:00:00Z`), resolution, venue);
-  return !!before && label(before.date) !== label(day);
+/** True when `day` (venue-local date) is a trading session and the first of its week or month at the venue. */
+export function startsCalendarPeriod(
+  day: string,
+  resolution: "1wk" | "1mo",
+  venue: string | undefined,
+  symbol?: string,
+): boolean {
+  if (!isChartCalendarTradingDay(venue, day, symbol)) return false;
+  const time = Date.parse(`${day}T00:00:00Z`);
+  const start = calendarBarStart(time, resolution, venue);
+  for (let prior = time - DAY_MS; prior >= Date.parse(start); prior -= DAY_MS) {
+    if (isChartCalendarTradingDay(venue, new Date(prior).toISOString().slice(0, 10), symbol)) return false;
+  }
+  return true;
 }
 
 /**
@@ -265,7 +357,7 @@ export function quoteSessionRange(
   let low = positiveWithin(quote, price, quote.low);
   if (high !== undefined && low !== undefined && high < low) { high = undefined; low = undefined; }
   const reported = positiveWithin(quote, price, quote.open);
-  const open = reported !== undefined && (resolution === "1d" || startsCalendarPeriod(day, resolution, venue))
+  const open = reported !== undefined && (resolution === "1d" || startsCalendarPeriod(day, resolution, venue, quote.symbol))
     ? reported : undefined;
   if (open === undefined && high === undefined && low === undefined) return null;
   return {
@@ -309,11 +401,95 @@ export function liveQuoteObservation(
  * nothing traded on): that session's close, at its bell, though its last trade
  * was days before. Null for any other quote, and before that bell.
  */
-function nominalSessionClose(quote: Quote, venue: string | undefined, now: number): { time: number; sessionStart: number; price: number } | null {
+function nominalSessionClose(quote: Quote, venue: string | undefined, now: number): { time: number; session: string; sessionStart: number; price: number } | null {
   const session = quote.nominalPrice?.session;
   if (!session || !Number.isFinite(quote.price) || quote.price <= 0) return null;
   const time = regularSessionCloseOn(venue, session);
-  return time != null && time <= now ? { time, sessionStart: Date.parse(`${session}T00:00:00Z`), price: quote.price } : null;
+  return time != null && time <= now ? { time, session, sessionStart: Date.parse(`${session}T00:00:00Z`), price: quote.price } : null;
+}
+
+export function formingPeriodObservation(
+  latest: PricePoint | undefined, quote: Quote, resolution: "1wk" | "1mo", venue: string | undefined,
+  now: number, assetCategory?: string,
+) {
+  const nominal = nominalSessionClose(quote, venue, now);
+  const observation = nominal ?? liveQuoteObservation(quote, now, assetCategory, "regular");
+  if (!observation) return null;
+  const day = nominal?.session ?? calendarBarStart(observation.time, "1d", venue, false);
+  const declared = nominal?.session ?? quoteTradingDay(quote);
+  if ((declared && declared !== day) || !isChartCalendarTradingDay(venue, day, quote.symbol)) return null;
+  const periodStart = calendarBarStart(Date.parse(day), resolution, venue);
+  if (latest) {
+    const time = getPointTime(latest);
+    if (!Number.isFinite(time) || (nominal && time >= nominal.sessionStart)
+      || (observation.time < time && !(time > now && time - observation.time < DAY_MS))
+      || hasLikelyQuoteUnitMismatch({ currency: quote.currency, price: latest.close }, { currency: quote.currency, price: observation.price })) return null;
+    const latestPeriod = calendarBarStart(time, resolution, venue);
+    if (periodStart < latestPeriod) return null;
+    if (!latest.partial && latestPeriod === periodStart
+      && !periodStillTrading(periodStart, resolution, venue, now, quote.symbol)) return null;
+  }
+  return { ...observation, nominal: !!nominal, day, periodStart };
+}
+
+function periodStillTrading(period: string, resolution: "1wk" | "1mo", venue: string | undefined, now: number, symbol?: string): boolean {
+  const today = calendarBarStart(now, "1d", venue, false);
+  for (let time = Date.parse(today); calendarBarStart(time, resolution, venue) === period; time += DAY_MS) {
+    if (isChartCalendarTradingDay(venue, new Date(time).toISOString().slice(0, 10), symbol)) return true;
+  }
+  return false;
+}
+
+export function projectPeriod(
+  history: PricePoint[], quote: Quote | null | undefined, resolution: "1wk" | "1mo", exchange: string | undefined,
+  now: number, assetCategory?: string, coverage?: CalendarPeriodVolumeCoverage,
+  observePrice?: (period: string, time: number, price: number, range: QuoteSessionRange | null) => QuoteSessionRange & { close: number },
+): PricePoint[] {
+  const latest = history.at(-1);
+  if (!latest) return history;
+  const venue = exchange || quote?.listingExchangeName || quote?.exchangeName;
+  const observation = quote && formingPeriodObservation(latest, quote, resolution, venue, now, assetCategory);
+  const latestTime = getPointTime(latest);
+  const latestPeriod = Number.isFinite(latestTime) ? calendarBarStart(latestTime, resolution, venue) : undefined;
+  let points = history;
+  for (const [index, bar] of history.entries()) {
+    if (!bar.partial || (bar.volume === undefined && !bar.venueVolume && !bar.volumeBasis)) continue;
+    if (points === history) points = history.slice();
+    points[index] = withoutBarVolume(bar);
+  }
+  if (!quote || !observation || !latestPeriod) {
+    if (!latest.partial && latestPeriod && periodStillTrading(latestPeriod, resolution, venue, now, quote?.symbol)
+      && (latest.volume !== undefined || latest.venueVolume)) {
+      return [...points.slice(0, -1), withoutBarVolume(latest)];
+    }
+    return points;
+  }
+  const { day, periodStart, nominal } = observation;
+  const same = latestPeriod === periodStart;
+  if (same && !Number.isFinite(latest.close)) return points;
+  const sessionRange = nominal ? null : quoteSessionRange(quote, observation, resolution, venue);
+  const watched = nominal ? undefined : observePrice?.(periodStart, observation.time, observation.price, sessionRange);
+  const range = watched ?? sessionRange;
+  const price = watched?.close ?? observation.price;
+  const bar: PricePoint = same ? mergeQuoteIntoLatestBar(latest, price, range && { ...range, open: sessionRange?.open })
+    : nominal ? { date: new Date(observation.time), close: price, sessionClose: true }
+    : { date: new Date(periodStart), open: range?.open ?? price, high: range?.high ?? price, low: range?.low ?? price, close: price, partial: true };
+  const current = !nominal && hasQuoteSessionVolume(quote) ? quote.volume : undefined;
+  const reported = same && latest.volume !== undefined && Number.isFinite(latest.volume) && latest.volume >= 0 ? latest.volume : undefined;
+  let volume: number | undefined;
+  const verified = same && coverage?.periodStart === periodStart && coverage.coveredThrough === day ? coverage : undefined;
+  const covered = keepsMultiSessionVolume(quote, observation.time, resolution, venue, verified, periodStart, day);
+  if (covered) {
+    if (verified) {
+      volume = verified.priorSessionsVolume + Math.max(verified.includedSessionVolume, current ?? 0);
+    } else if (!verified && (reported !== undefined || current !== undefined)) {
+      volume = Math.max(reported ?? 0, current ?? 0);
+    }
+  }
+  const venueOnly = same && bar.venueVolume && volume === undefined && !verified && covered;
+  const point = volume === undefined ? (venueOnly ? bar : withoutBarVolume(bar))
+    : { ...(bar.venueVolume ? withoutBarVolume(bar) : bar), volume };
+  return [...(same ? points.slice(0, -1) : points), { ...point, partial: true }];
 }
 
 export function appendLiveQuotePoint(
@@ -322,6 +498,9 @@ export function appendLiveQuotePoint(
   options: AppendLiveQuotePointOptions = {},
 ): PricePoint[] {
   const now = options.now ?? Date.now();
+  if (options.mode === "ohlc" && (options.resolution === "1wk" || options.resolution === "1mo")) {
+    return projectPeriod(points, quote, options.resolution, options.exchange, now, options.assetCategory, options.volumeCoverage);
+  }
   const latest = points.at(-1);
   if (!quote || !latest) return points;
 

@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
-import type { PricePoint } from "../types/financials";
-import { aggregatePriceBars } from "./bar-aggregation";
+import type { PricePoint, Quote } from "../types/financials";
+import { aggregatePriceBars, hasFormingPeriodDailyCoverage, withFormingCalendarPeriodBar } from "./bar-aggregation";
 import { chartBarSizeSource, parseChartBarSize } from "./resolution";
 import { DEFAULT_CHART_SPEC, normalizeChartSpec } from "./spec";
 
@@ -166,5 +166,520 @@ describe("bar sizes", () => {
     expect(chartBarSizeSource("2wk")).toBe("1wk");
     // A future whose session opens at 04:15 needs bars that start on its open.
     expect(chartBarSizeSource("2h", [], 4 * 60 + 15)).toBe("15m");
+  });
+
+  test("forming weekly and monthly bars sum verified sessions, reject gaps/missing volume/unit mismatches, and emit explicit coverage", () => {
+    const priorWeek: PricePoint[] = [
+      { date: new Date("2026-11-23T00:00:00Z"), open: 0.27, high: 0.28, low: 0.25, close: 0.26, volume: 650_000 },
+    ];
+    const weekDaily: PricePoint[] = [
+      { date: new Date("2026-11-30T00:00:00Z"), open: 0.26, high: 0.275, low: 0.255, close: 0.27, volume: 159_000 },
+      { date: new Date("2026-12-01T00:00:00Z"), open: 0.27, high: 0.27, low: 0.25, close: 0.26, volume: 43_800 },
+      { date: new Date("2026-12-02T00:00:00Z"), open: 0.26, high: 0.265, low: 0.245, close: 0.25, volume: 168_000 },
+      { date: new Date("2026-12-03T00:00:00Z"), open: 0.25, high: 0.26, low: 0.24, close: 0.25, volume: 348_443 },
+      { date: new Date("2026-12-04T00:00:00Z"), open: 0.25, high: 0.255, low: 0.245, close: 0.255, volume: 52_000 },
+    ];
+    const fridayQuote: Quote = {
+      symbol: "TLT",
+      price: 0.255,
+      open: 0.25,
+      high: 0.26,
+      low: 0.245,
+      volume: 83_152,
+      currency: "CAD",
+      change: 0.005,
+      changePercent: 2.0,
+      lastUpdated: Date.parse("2026-12-04T21:00:00Z"),
+      listingExchangeName: "TSXV",
+      marketState: "CLOSED",
+      regularClose: 0.255,
+      regularCloseSessionDate: "2026-12-04",
+    };
+    const now = Date.parse("2026-12-05T00:30:00Z");
+
+    const weekly = withFormingCalendarPeriodBar(priorWeek, weekDaily, fridayQuote, "1wk", {
+      symbol: "TLT", exchange: "TSXV", now,
+    });
+    expect(weekly.points).toHaveLength(2);
+    expect(weekly.points[1]).toMatchObject({
+      date: new Date("2026-11-30T00:00:00Z"),
+      open: 0.26,
+      high: 0.275,
+      low: 0.24,
+      close: 0.255,
+      volume: 802_395,
+      partial: true,
+    });
+    expect(weekly.volumeCoverage).toEqual({
+      periodStart: "2026-11-30",
+      coveredThrough: "2026-12-04",
+      priorSessionsVolume: 719_243,
+      includedSessionVolume: 83_152,
+    });
+
+    // Monthly bucket sums only December days (Dec 1-4), reconciling Friday's quote volume.
+    const priorMonth: PricePoint[] = [
+      { date: new Date("2026-11-01T00:00:00Z"), open: 0.28, high: 0.30, low: 0.25, close: 0.27, volume: 2_000_000 },
+    ];
+    const monthly = withFormingCalendarPeriodBar(priorMonth, weekDaily, fridayQuote, "1mo", {
+      symbol: "TLT", exchange: "TSXV", now,
+    });
+    expect(monthly.points).toHaveLength(2);
+    expect(monthly.points[1]).toMatchObject({
+      date: new Date("2026-12-01T00:00:00Z"),
+      open: 0.27,
+      high: 0.27,
+      low: 0.24,
+      close: 0.255,
+      volume: 643_395,
+      partial: true,
+    });
+    expect(monthly.volumeCoverage).toEqual({
+      periodStart: "2026-12-01",
+      coveredThrough: "2026-12-04",
+      priorSessionsVolume: 560_243,
+      includedSessionVolume: 83_152,
+    });
+
+    // Partial daily subsets (Friday only or missing Wednesday) do not emit a subtotal or coverage proof.
+    const fridayOnly = withFormingCalendarPeriodBar(priorWeek, [weekDaily[4]!], fridayQuote, "1wk", {
+      symbol: "TLT", exchange: "TSXV", now,
+    });
+    expect(fridayOnly.points).toEqual(priorWeek);
+    expect(fridayOnly.volumeCoverage).toBeUndefined();
+
+    const missingWed = withFormingCalendarPeriodBar(
+      priorWeek, [weekDaily[0]!, weekDaily[1]!, weekDaily[3]!, weekDaily[4]!], fridayQuote, "1wk",
+      { symbol: "TLT", exchange: "TSXV", now },
+    );
+    expect(missingWed.points).toEqual(priorWeek);
+    expect(missingWed.volumeCoverage).toBeUndefined();
+
+    // Duplicate timestamps for one session reconcile without double-counting.
+    const duplicatedDaily: PricePoint[] = [
+      ...weekDaily,
+      { date: new Date("2026-12-01T20:05:00Z"), open: 0.27, high: 0.272, low: 0.249, close: 0.26, volume: 43_800 },
+      { date: new Date("2026-12-04T20:05:00Z"), open: 0.25, high: 0.256, low: 0.245, close: 0.255, volume: 70_000 },
+    ];
+    const deduped = withFormingCalendarPeriodBar(priorWeek, duplicatedDaily, fridayQuote, "1wk", {
+      symbol: "TLT", exchange: "TSXV", now,
+    });
+    expect(deduped.points[1]).toMatchObject({ volume: 802_395, partial: true });
+
+    // Daily rows with no volume do not count as covered.
+    const missingWedVolume: PricePoint[] = weekDaily.map((bar, index) =>
+      index === 2 ? { date: bar.date, open: bar.open, high: bar.high, low: bar.low, close: bar.close } : bar,
+    );
+    expect(hasFormingPeriodDailyCoverage(missingWedVolume, "2026-11-30", "2026-12-04", {
+      symbol: "TLT", exchange: "TSXV",
+    })).toBe(false);
+    expect(withFormingCalendarPeriodBar(priorWeek, missingWedVolume, fridayQuote, "1wk", {
+      symbol: "TLT", exchange: "TSXV", now,
+    })).toEqual({ points: priorWeek });
+
+    // Quotes with no volume (undefined or 0) do not cover the current session when its daily row also lacks volume.
+    const missingFriVolume: PricePoint[] = weekDaily.map((bar, index) =>
+      index === 4 ? { date: bar.date, open: bar.open, high: bar.high, low: bar.low, close: bar.close } : bar,
+    );
+    for (const noVolumeQuote of [{ ...fridayQuote, volume: undefined }, { ...fridayQuote, volume: 0 }]) {
+      expect(hasFormingPeriodDailyCoverage(missingFriVolume, "2026-11-30", "2026-12-04", {
+        symbol: "TLT", exchange: "TSXV",
+      }, { quoteHasVolume: false })).toBe(false);
+      expect(withFormingCalendarPeriodBar(priorWeek, missingFriVolume, noVolumeQuote, "1wk", {
+        symbol: "TLT", exchange: "TSXV", now,
+      })).toEqual({ points: priorWeek });
+    }
+
+    // Unit-mismatch guard runs before synthesis (CAD 0.255 closes against a 25.50 quote).
+    const misScaledQuote: Quote = {
+      ...fridayQuote,
+      price: 25.5,
+      open: 25.0,
+      high: 26.0,
+      low: 24.5,
+      regularClose: 25.5,
+    };
+    expect(withFormingCalendarPeriodBar(priorWeek, weekDaily, misScaledQuote, "1wk", {
+      symbol: "TLT", exchange: "TSXV", now,
+    })).toEqual({ points: priorWeek });
+
+    // When existing weekly history already matches the verified full-week total, explicit coverage is returned so live merges keep it.
+    const fullExisting: PricePoint[] = [
+      ...priorWeek,
+      { date: new Date("2026-11-30T00:00:00Z"), open: 0.26, high: 0.275, low: 0.24, close: 0.255, volume: 802_395 },
+    ];
+    const verifiedExisting = withFormingCalendarPeriodBar(fullExisting, weekDaily, fridayQuote, "1wk", {
+      symbol: "TLT", exchange: "TSXV", now,
+    });
+    expect(verifiedExisting.volumeCoverage).toEqual({
+      periodStart: "2026-11-30",
+      coveredThrough: "2026-12-04",
+      priorSessionsVolume: 719_243,
+      includedSessionVolume: 83_152,
+    });
+    expect(verifiedExisting.points.at(-1)?.volume).toBe(802_395);
+
+    // A larger, unverified coarse weekly total is replaced by the verified daily sum rather than certified as-is.
+    const inflatedCoarse: PricePoint[] = [
+      ...priorWeek,
+      { date: new Date("2026-11-30T00:00:00Z"), open: 0.26, high: 0.275, low: 0.24, close: 0.255, volume: 950_000 },
+    ];
+    const replacedCoarse = withFormingCalendarPeriodBar(inflatedCoarse, weekDaily, fridayQuote, "1wk", {
+      symbol: "TLT", exchange: "TSXV", now,
+    });
+    expect(replacedCoarse.points.at(-1)?.volume).toBe(802_395);
+    expect(replacedCoarse.volumeCoverage).toEqual({
+      periodStart: "2026-11-30",
+      coveredThrough: "2026-12-04",
+      priorSessionsVolume: 719_243,
+      includedSessionVolume: 83_152,
+    });
+
+    // Prior session marked partial: true is rejected by both coverage check and synthesis; replacing with settled row restores the total.
+    const wedQuote: Quote = {
+      ...fridayQuote,
+      price: 0.25,
+      open: 0.255,
+      high: 0.26,
+      low: 0.245,
+      regularClose: 0.25,
+      volume: 168_000,
+      lastUpdated: Date.parse("2026-12-02T21:00:00Z"),
+      regularCloseSessionDate: "2026-12-02",
+      changeSessionDate: "2026-12-02",
+    };
+    const partialTueDaily: PricePoint[] = [
+      weekDaily[0]!,
+      { ...weekDaily[1]!, volume: 20_000, partial: true },
+      weekDaily[2]!,
+    ];
+    expect(hasFormingPeriodDailyCoverage(partialTueDaily, "2026-11-30", "2026-12-02", {
+      symbol: "TLT", exchange: "TSXV",
+    })).toBe(false);
+    expect(withFormingCalendarPeriodBar(priorWeek, partialTueDaily, wedQuote, "1wk", {
+      symbol: "TLT", exchange: "TSXV", now: Date.parse("2026-12-02T21:30:00Z"),
+    })).toEqual({ points: priorWeek });
+    const settledTueDaily = weekDaily.slice(0, 3);
+    expect(hasFormingPeriodDailyCoverage(settledTueDaily, "2026-11-30", "2026-12-02", {
+      symbol: "TLT", exchange: "TSXV",
+    })).toBe(true);
+    const restoredWed = withFormingCalendarPeriodBar(priorWeek, settledTueDaily, wedQuote, "1wk", {
+      symbol: "TLT", exchange: "TSXV", now: Date.parse("2026-12-02T21:30:00Z"),
+    });
+    expect(restoredWed.points.at(-1)?.volume).toBe(370_800);
+    expect(restoredWed.volumeCoverage).toEqual({
+      periodStart: "2026-11-30",
+      coveredThrough: "2026-12-02",
+      priorSessionsVolume: 202_800,
+      includedSessionVolume: 168_000,
+    });
+
+    // Coverage binds includedSessionVolume to the count actually used: larger daily row (180K) vs larger quote (168K).
+    const dailyLargerWed = [weekDaily[0]!, weekDaily[1]!, { ...weekDaily[2]!, volume: 180_000 }];
+    const withDailyCount = withFormingCalendarPeriodBar(priorWeek, dailyLargerWed, wedQuote, "1wk", {
+      symbol: "TLT", exchange: "TSXV", now: Date.parse("2026-12-02T21:30:00Z"),
+    });
+    expect(withDailyCount.points.at(-1)?.volume).toBe(382_800);
+    expect(withDailyCount.volumeCoverage).toEqual({
+      periodStart: "2026-11-30",
+      coveredThrough: "2026-12-02",
+      priorSessionsVolume: 202_800,
+      includedSessionVolume: 180_000,
+    });
+    const dailySmallerWed = [weekDaily[0]!, weekDaily[1]!, { ...weekDaily[2]!, volume: 150_000 }];
+    const withQuoteCount = withFormingCalendarPeriodBar(priorWeek, dailySmallerWed, wedQuote, "1wk", {
+      symbol: "TLT", exchange: "TSXV", now: Date.parse("2026-12-02T21:30:00Z"),
+    });
+    expect(withQuoteCount.points.at(-1)?.volume).toBe(370_800);
+    expect(withQuoteCount.volumeCoverage).toEqual({
+      periodStart: "2026-11-30",
+      coveredThrough: "2026-12-02",
+      priorSessionsVolume: 202_800,
+      includedSessionVolume: 168_000,
+    });
+
+    // Confirmed closures keep volume: TSXV Canada Day (2026-07-01), TSXV Family Day Monday (2026-02-16), and HKEX HKSAR Day (2026-07-01).
+    const canadaDayPrior: PricePoint[] = [
+      { date: new Date("2026-06-22T00:00:00Z"), open: 0.25, high: 0.26, low: 0.24, close: 0.25, volume: 500_000 },
+    ];
+    const canadaDayDaily: PricePoint[] = [
+      { date: new Date("2026-06-29T00:00:00Z"), open: 0.25, high: 0.27, low: 0.24, close: 0.26, volume: 159_000 },
+      { date: new Date("2026-06-30T00:00:00Z"), open: 0.26, high: 0.27, low: 0.25, close: 0.26, volume: 43_800 },
+    ];
+    const july2Quote: Quote = {
+      ...fridayQuote,
+      price: 0.27,
+      open: 0.26,
+      high: 0.275,
+      low: 0.255,
+      regularClose: 0.27,
+      volume: 168_000,
+      lastUpdated: Date.parse("2026-07-02T19:00:00Z"),
+      regularCloseSessionDate: "2026-07-02",
+      changeSessionDate: "2026-07-02",
+    };
+    expect(hasFormingPeriodDailyCoverage(canadaDayDaily, "2026-06-29", "2026-07-02", {
+      symbol: "TLT", exchange: "TSXV",
+    })).toBe(true);
+    const canadaDayWeek = withFormingCalendarPeriodBar(canadaDayPrior, canadaDayDaily, july2Quote, "1wk", {
+      symbol: "TLT", exchange: "TSXV", now: Date.parse("2026-07-02T19:30:00Z"),
+    });
+    expect(canadaDayWeek.points.at(-1)?.volume).toBe(370_800);
+    expect(canadaDayWeek.volumeCoverage).toEqual({
+      periodStart: "2026-06-29",
+      coveredThrough: "2026-07-02",
+      priorSessionsVolume: 202_800,
+      includedSessionVolume: 168_000,
+    });
+
+    // Daily rows dated on a known closure (Canada Day 2026-07-01) are excluded rather than summed into bySession,
+    // and cannot cover a missing trading day (Tue 2026-06-30).
+    const strayHolidayRow: PricePoint = {
+      date: new Date("2026-07-01T00:00:00Z"), open: 0.26, high: 0.26, low: 0.26, close: 0.26, volume: 50_000,
+    };
+    const canadaDayWithStrayRow = withFormingCalendarPeriodBar(
+      canadaDayPrior,
+      [...canadaDayDaily, strayHolidayRow],
+      july2Quote,
+      "1wk",
+      { symbol: "TLT", exchange: "TSXV", now: Date.parse("2026-07-02T19:30:00Z") },
+    );
+    expect(canadaDayWithStrayRow.points.at(-1)?.volume).toBe(370_800);
+    expect(canadaDayWithStrayRow.volumeCoverage).toEqual({
+      periodStart: "2026-06-29",
+      coveredThrough: "2026-07-02",
+      priorSessionsVolume: 202_800,
+      includedSessionVolume: 168_000,
+    });
+    expect(hasFormingPeriodDailyCoverage([canadaDayDaily[0]!, strayHolidayRow], "2026-06-29", "2026-07-02", {
+      symbol: "TLT", exchange: "TSXV",
+    })).toBe(false);
+    expect(withFormingCalendarPeriodBar(
+      canadaDayPrior,
+      [canadaDayDaily[0]!, strayHolidayRow],
+      july2Quote,
+      "1wk",
+      { symbol: "TLT", exchange: "TSXV", now: Date.parse("2026-07-02T19:30:00Z") },
+    )).toEqual({ points: canadaDayPrior });
+
+    // A Tuesday quote after a Monday TMX closure (Family Day 2026-02-16) has no prior trading days and keeps its volume.
+    const familyDayPrior: PricePoint[] = [
+      { date: new Date("2026-02-09T00:00:00Z"), open: 0.25, high: 0.26, low: 0.24, close: 0.25, volume: 400_000 },
+    ];
+    const feb17Quote: Quote = {
+      ...fridayQuote,
+      price: 0.26,
+      open: 0.255,
+      high: 0.265,
+      low: 0.25,
+      regularClose: 0.26,
+      volume: 90_000,
+      lastUpdated: Date.parse("2026-02-17T19:00:00Z"),
+      regularCloseSessionDate: "2026-02-17",
+      changeSessionDate: "2026-02-17",
+    };
+    expect(hasFormingPeriodDailyCoverage([], "2026-02-16", "2026-02-17", {
+      symbol: "TLT", exchange: "TSXV",
+    })).toBe(true);
+    const familyDayWeek = withFormingCalendarPeriodBar(familyDayPrior, [], feb17Quote, "1wk", {
+      symbol: "TLT", exchange: "TSXV", now: Date.parse("2026-02-17T19:30:00Z"),
+    });
+    expect(familyDayWeek.points.at(-1)?.volume).toBe(90_000);
+    expect(familyDayWeek.volumeCoverage).toEqual({
+      periodStart: "2026-02-16",
+      coveredThrough: "2026-02-17",
+      priorSessionsVolume: 0,
+      includedSessionVolume: 90_000,
+    });
+
+    // HKEX published closure (HKSAR Day 2026-07-01) keeps weekly volume and excludes a stray 2026-07-01 row.
+    const hkPrior: PricePoint[] = [
+      { date: new Date("2026-06-22T00:00:00Z"), open: 400, high: 410, low: 395, close: 405, volume: 5_000_000 },
+    ];
+    const hkDaily: PricePoint[] = [
+      { date: new Date("2026-06-29T00:00:00Z"), open: 405, high: 412, low: 402, close: 410, volume: 100_000 },
+      { date: new Date("2026-06-30T00:00:00Z"), open: 410, high: 415, low: 408, close: 412, volume: 50_000 },
+      { date: new Date("2026-07-01T00:00:00Z"), open: 412, high: 412, low: 412, close: 412, volume: 25_000 },
+    ];
+    const hkJuly2Quote: Quote = {
+      symbol: "0700",
+      price: 415,
+      open: 412,
+      high: 416,
+      low: 411,
+      volume: 75_000,
+      currency: "HKD",
+      change: 3,
+      changePercent: 0.73,
+      lastUpdated: Date.parse("2026-07-02T07:00:00Z"),
+      listingExchangeName: "HKEX",
+      marketState: "REGULAR",
+      changeSessionDate: "2026-07-02",
+    };
+    const hkWeek = withFormingCalendarPeriodBar(hkPrior, hkDaily, hkJuly2Quote, "1wk", {
+      symbol: "0700", exchange: "HKEX", now: Date.parse("2026-07-02T07:05:00Z"),
+    });
+    expect(hkWeek.points.at(-1)?.volume).toBe(225_000);
+    expect(hkWeek.volumeCoverage).toEqual({
+      periodStart: "2026-06-29",
+      coveredThrough: "2026-07-02",
+      priorSessionsVolume: 150_000,
+      includedSessionVolume: 75_000,
+    });
+
+    // Missing trading day on a venue with no known holiday calendar (EPA) withholds volume instead of assuming Tue was closed.
+    const epaPrior: PricePoint[] = [
+      { date: new Date("2026-07-06T00:00:00Z"), open: 100, high: 102, low: 98, close: 101, volume: 900_000 },
+    ];
+    const epaMon: PricePoint = { date: new Date("2026-07-13T00:00:00Z"), open: 101, high: 103, low: 100, close: 102, volume: 120_000 };
+    const epaTue: PricePoint = { date: new Date("2026-07-14T00:00:00Z"), open: 102, high: 103, low: 101, close: 102.5, volume: 60_000 };
+    const epaWedQuote: Quote = {
+      symbol: "MC",
+      price: 103,
+      open: 102,
+      high: 104,
+      low: 101.5,
+      volume: 80_000,
+      currency: "EUR",
+      change: 1,
+      changePercent: 0.98,
+      lastUpdated: Date.parse("2026-07-15T15:00:00Z"),
+      listingExchangeName: "EPA",
+      marketState: "REGULAR",
+      changeSessionDate: "2026-07-15",
+    };
+    expect(hasFormingPeriodDailyCoverage([epaMon], "2026-07-13", "2026-07-15", {
+      symbol: "MC", exchange: "EPA",
+    })).toBe(false);
+    expect(withFormingCalendarPeriodBar(epaPrior, [epaMon], epaWedQuote, "1wk", {
+      symbol: "MC", exchange: "EPA", now: Date.parse("2026-07-15T15:05:00Z"),
+    })).toEqual({ points: epaPrior });
+    // Once every weekday session is present and settled, EPA emits the full total.
+    expect(hasFormingPeriodDailyCoverage([epaMon, epaTue], "2026-07-13", "2026-07-15", {
+      symbol: "MC", exchange: "EPA",
+    })).toBe(true);
+    const epaFullWeek = withFormingCalendarPeriodBar(epaPrior, [epaMon, epaTue], epaWedQuote, "1wk", {
+      symbol: "MC", exchange: "EPA", now: Date.parse("2026-07-15T15:05:00Z"),
+    });
+    expect(epaFullWeek.points.at(-1)?.volume).toBe(260_000);
+    expect(epaFullWeek.volumeCoverage).toEqual({
+      periodStart: "2026-07-13",
+      coveredThrough: "2026-07-15",
+      priorSessionsVolume: 180_000,
+      includedSessionVolume: 80_000,
+    });
+
+    // CSE is not sourced by TMX's holiday table, so an omitted July 1 session withholds volume rather than assuming TMX's closure.
+    const cseQuote: Quote = { ...july2Quote, listingExchangeName: "CSE" };
+    expect(hasFormingPeriodDailyCoverage(canadaDayDaily, "2026-06-29", "2026-07-02", {
+      symbol: "TLT", exchange: "CSE",
+    })).toBe(false);
+    expect(withFormingCalendarPeriodBar(canadaDayPrior, canadaDayDaily, cseQuote, "1wk", {
+      symbol: "TLT", exchange: "CSE", now: Date.parse("2026-07-02T19:30:00Z"),
+    })).toEqual({ points: canadaDayPrior });
+
+    // Calendar aggregation into 2wk omits consolidated volume when a constituent week lacks it,
+    // while gating single-venue volume separately so complete same-venue series are preserved
+    // and incomplete or mismatched single-venue series emit no subtotal.
+    const twoWeek = aggregatePriceBars(
+      [
+        { date: new Date("2026-11-23T00:00:00Z"), open: 0.27, high: 0.28, low: 0.25, close: 0.26, volume: 650_000 },
+        { date: new Date("2026-11-30T00:00:00Z"), open: 0.26, high: 0.275, low: 0.245, close: 0.25 },
+      ],
+      "2wk",
+      { symbol: "TLT", exchange: "TSXV", resolution: "1wk" },
+    );
+    expect(twoWeek).toHaveLength(1);
+    expect(twoWeek[0]?.close).toBe(0.25);
+    expect(twoWeek[0]?.volume).toBeUndefined();
+    expect(twoWeek[0]?.venueVolume).toBeUndefined();
+
+    const completeVenueTwoWeek = aggregatePriceBars(
+      [
+        { date: new Date("2026-11-23T00:00:00Z"), open: 10, high: 11, low: 9, close: 10.5, venueVolume: { venue: "XNAS", volume: 100 } },
+        { date: new Date("2026-11-30T00:00:00Z"), open: 10.5, high: 12, low: 10, close: 11.5, venueVolume: { venue: "XNAS", volume: 200 } },
+      ],
+      "2wk",
+      { symbol: "TEST", exchange: "NASDAQ", resolution: "1wk" },
+    );
+    expect(completeVenueTwoWeek).toHaveLength(1);
+    expect(completeVenueTwoWeek[0]?.volume).toBeUndefined();
+    expect(completeVenueTwoWeek[0]?.venueVolume).toEqual({ venue: "XNAS", volume: 300 });
+
+    const incompleteVenueTwoWeek = aggregatePriceBars(
+      [
+        { date: new Date("2026-11-23T00:00:00Z"), open: 10, high: 11, low: 9, close: 10.5, venueVolume: { venue: "XNAS", volume: 100 } },
+        { date: new Date("2026-11-30T00:00:00Z"), open: 10.5, high: 12, low: 10, close: 11.5 },
+      ],
+      "2wk",
+      { symbol: "TEST", exchange: "NASDAQ", resolution: "1wk" },
+    );
+    expect(incompleteVenueTwoWeek).toHaveLength(1);
+    expect(incompleteVenueTwoWeek[0]?.volume).toBeUndefined();
+    expect(incompleteVenueTwoWeek[0]?.venueVolume).toBeUndefined();
+
+    const mismatchedVenueTwoWeek = aggregatePriceBars(
+      [
+        { date: new Date("2026-11-23T00:00:00Z"), open: 10, high: 11, low: 9, close: 10.5, venueVolume: { venue: "XNAS", volume: 100 } },
+        { date: new Date("2026-11-30T00:00:00Z"), open: 10.5, high: 12, low: 10, close: 11.5, venueVolume: { venue: "XNYS", volume: 200 } },
+      ],
+      "2wk",
+      { symbol: "TEST", exchange: "NASDAQ", resolution: "1wk" },
+    );
+    expect(mismatchedVenueTwoWeek).toHaveLength(1);
+    expect(mismatchedVenueTwoWeek[0]?.volume).toBeUndefined();
+    expect(mismatchedVenueTwoWeek[0]?.venueVolume).toBeUndefined();
+
+    const mixedIncompleteTwoWeek = aggregatePriceBars(
+      [
+        { date: new Date("2026-11-23T00:00:00Z"), open: 10, high: 11, low: 9, close: 10.5, volume: 650_000 },
+        { date: new Date("2026-11-30T00:00:00Z"), open: 10.5, high: 12, low: 10, close: 11.5, venueVolume: { venue: "XNAS", volume: 200 } },
+      ],
+      "2wk",
+      { symbol: "TEST", exchange: "NASDAQ", resolution: "1wk" },
+    );
+    expect(mixedIncompleteTwoWeek).toHaveLength(1);
+    expect(mixedIncompleteTwoWeek[0]?.volume).toBeUndefined();
+    expect(mixedIncompleteTwoWeek[0]?.venueVolume).toBeUndefined();
+
+    // Reported constituent gaps (close: NaN) preserve available OHLC but withhold both consolidated and single-venue totals.
+    const consolidatedWithGap = aggregatePriceBars(
+      [
+        { date: new Date("2026-11-23T00:00:00Z"), open: 0.27, high: 0.28, low: 0.25, close: 0.26, volume: 650_000 },
+        { date: new Date("2026-11-30T00:00:00Z"), close: Number.NaN },
+      ],
+      "2wk",
+      { symbol: "TLT", exchange: "TSXV", resolution: "1wk" },
+    );
+    expect(consolidatedWithGap).toHaveLength(1);
+    expect(consolidatedWithGap[0]).toMatchObject({ open: 0.27, high: 0.28, low: 0.25, close: 0.26 });
+    expect(consolidatedWithGap[0]?.volume).toBeUndefined();
+    expect(consolidatedWithGap[0]?.venueVolume).toBeUndefined();
+
+    const venueOnlyWithGap = aggregatePriceBars(
+      [
+        { date: new Date("2026-11-23T00:00:00Z"), open: 10, high: 11, low: 9, close: 10.5, venueVolume: { venue: "XNAS", volume: 100 } },
+        { date: new Date("2026-11-30T00:00:00Z"), close: Number.NaN },
+      ],
+      "2wk",
+      { symbol: "TEST", exchange: "NASDAQ", resolution: "1wk" },
+    );
+    expect(venueOnlyWithGap).toHaveLength(1);
+    expect(venueOnlyWithGap[0]).toMatchObject({ open: 10, high: 11, low: 9, close: 10.5 });
+    expect(venueOnlyWithGap[0]?.volume).toBeUndefined();
+    expect(venueOnlyWithGap[0]?.venueVolume).toBeUndefined();
+
+    const leadingGapWithVenue = aggregatePriceBars(
+      [
+        { date: new Date("2026-11-23T00:00:00Z"), close: Number.NaN },
+        { date: new Date("2026-11-30T00:00:00Z"), open: 10.5, high: 12, low: 10, close: 11.5, venueVolume: { venue: "XNAS", volume: 200 } },
+      ],
+      "2wk",
+      { symbol: "TEST", exchange: "NASDAQ", resolution: "1wk" },
+    );
+    expect(leadingGapWithVenue).toHaveLength(1);
+    expect(leadingGapWithVenue[0]).toMatchObject({ open: 10.5, high: 12, low: 10, close: 11.5 });
+    expect(leadingGapWithVenue[0]?.volume).toBeUndefined();
+    expect(leadingGapWithVenue[0]?.venueVolume).toBeUndefined();
   });
 });

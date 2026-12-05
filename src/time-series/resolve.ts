@@ -24,10 +24,23 @@ import {
   type ChartResolutionSupport,
   type ManualChartResolution,
 } from "./resolution";
-import { aggregatePriceBars, futuresOpenMinuteOf, withBuiltBarSize } from "./bar-aggregation";
+import {
+  aggregatePriceBars,
+  futuresOpenMinuteOf,
+  hasFormingPeriodDailyCoverage,
+  withBuiltBarSize,
+  withFormingCalendarPeriodBar,
+} from "./bar-aggregation";
+import {
+  formingPeriodObservation,
+  hasQuoteSessionVolume,
+  type CalendarPeriodVolumeCoverage,
+} from "./chart-data";
+import { fetchHistoryResult, type HistoryResultRequest } from "../sources/history-result";
+import { publicListingTarget } from "../sources/listing-target";
 import { TIME_RANGES, type TimeRange } from "./range";
 import type { DataProvider } from "../types/data-provider";
-import type { CorporateActionsData, EarningsAction, Quote, TickerFinancials } from "../types/financials";
+import type { CorporateActionsData, EarningsAction, PricePoint, Quote, TickerFinancials } from "../types/financials";
 import { mergeQuoteMetadata, quoteMetadataFromQuote, quoteMetadataMatchesTarget } from "../market-data/quotes/metadata";
 import { getSharedMarketDataCoordinator } from "../market-data/coordinator";
 import { resolveEntryData } from "../market-data/selectors";
@@ -193,7 +206,6 @@ function tradesUsExtendedHours(exchange: string | undefined, contract: BrokerCon
 
 /** Fewer bars than this make a line or two, not a chart. */
 const SHORT_HISTORY_MAX_BARS = 20;
-
 /**
  * Auto on a preset range of market series alone, at no authored period and untouched by pan or zoom:
  * the chart that can fall back to the range a young listing has traded.
@@ -873,6 +885,26 @@ async function resolveChartSpecPass(
     .flatMap((study) => study.inputSeriesIds));
   const historicalPriceSeries = new Map<string, ResolvedSeries>();
   const nativeComparisonSeries = new Map<string, ResolvedSeries>();
+  const loadFormingPeriodDaily = (
+    source: Extract<ChartSeriesSpec["source"], { kind: "security" }>,
+    resolution: "1wk" | "1mo",
+    periodStart: string,
+    quoteDay: string,
+    venue: string | undefined,
+    quoteHasVolume: boolean,
+  ): Promise<PricePoint[]> => {
+    const dailyKey = `${instrumentKey(source)}|${resolution}|${periodStart}|${quoteDay}`;
+    const listing = { symbol: source.instrument.symbol, exchange: venue };
+    const target = publicListingTarget(source.instrument.symbol, source.instrument.exchange);
+    const context = { ...requestContext(source), cacheMode: "refresh" as const };
+    const fetch = async (request: HistoryResultRequest) =>
+      (await fetchHistoryResult(sources.dataProvider!, target.symbol, target.exchange ?? "", request, context).catch(() => null))?.points ?? [];
+    return cache.formingPeriodDaily.load(dailyKey, !quoteHasVolume,
+      () => referenceNow.getTime() + Math.max(0, Date.now() - resolutionStartedAt),
+      (points, needToday) => hasFormingPeriodDailyCoverage(points, periodStart, quoteDay, listing, { quoteHasVolume: !needToday }),
+      () => fetch({ kind: "detail", start: new Date(periodStart), end: new Date(`${quoteDay}T23:59:59.999Z`), interval: "1d" }),
+      () => fetch({ kind: "resolution", range: resolution === "1wk" ? "1W" : "1M", resolution: "1d" }));
+  };
   const loaded = await Promise.all(spec.series.map(async (seriesSpec, index) => {
     if (!calculationSeriesIds.has(seriesSpec.id)) return null;
     const { warnings, errors, priorityWarnings, coverageNotices } = quietSeriesIds.has(seriesSpec.id)
@@ -1018,11 +1050,37 @@ async function resolveChartSpecPass(
           ? reconcileUsDailyClose(history.points, merged.quote, { now: observationNow,
             venue: resolvedSource.instrument.exchange, assetCategory: quoteMetadata?.instrumentType })
           : history.points;
-        merged = { ...mergeHistory(merged, comparisonHistory, undefined, observationNow,
+        let basePoints = comparisonHistory;
+        let volumeCoverage: CalendarPeriodVolumeCoverage | undefined;
+        // For weekly/monthly charts, fetch the forming period's daily bars so
+        // volume equals the verified sum of every session rather than one day's or a subtotal.
+        if (
+          (liveBarResolution === "1wk" || liveBarResolution === "1mo")
+          && marketField
+          && !comparedSeriesIds.has(seriesSpec.id)
+          && merged.quote
+          && sources.dataProvider
+        ) {
+          const instrument = resolvedSource.instrument;
+          const venue = instrument.exchange || merged.quote.listingExchangeName || merged.quote.exchangeName;
+          const latest = comparisonHistory.at(-1);
+          const observation = formingPeriodObservation(latest, merged.quote, liveBarResolution, venue, observationNow, instrument.instrument?.secType);
+          if (observation && !observation.nominal) {
+            const { periodStart, day } = observation;
+            const quoteHasVolume = hasQuoteSessionVolume(merged.quote);
+            const daily = await loadFormingPeriodDaily(resolvedSource, liveBarResolution, periodStart, day, venue, quoteHasVolume);
+            const built = withFormingCalendarPeriodBar(comparisonHistory, daily, merged.quote, liveBarResolution, {
+              symbol: instrument.symbol, exchange: venue, now: observationNow, assetCategory: instrument.instrument?.secType,
+            });
+            basePoints = built.points;
+            volumeCoverage = built.volumeCoverage;
+          }
+        }
+        merged = { ...mergeHistory(merged, basePoints, undefined, observationNow,
           liveBarResolution ?? undefined, resolvedSource.instrument.exchange,
           liveBarResolution != null && !comparedSeriesIds.has(seriesSpec.id), resolvedSource.instrument.instrument?.secType,
           { bars: marketField && history.accumulationKey ? cache.liveBarsFor(history.accumulationKey) : undefined,
-            since: sources.liveSince, session: history.session, extendedHours: history.extendedHours === true,
+            since: sources.liveSince, session: history.session, volumeCoverage, extendedHours: history.extendedHours === true,
             bellPair: marketField ? chartBellPairOf(quoteOverride) : undefined }),
           priceHistoryResolution: history.resolution, priceHistoryRequestKey: history.requestKey,
           priceHistorySession: history.session, priceHistorySourceKey: history.sourceKey };
