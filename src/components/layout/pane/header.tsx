@@ -117,6 +117,7 @@ export function terminalStackTabSpans(
       more = { index: left.find((index) => index > activeIndex) ?? left[0]!, text: count };
     }
   }
+  texts = distinctTabTexts(titles, texts);
   let start = 0;
   const spans: StackTabSpan[] = [];
   texts.forEach((text, index) => {
@@ -129,6 +130,36 @@ export function terminalStackTabSpans(
     spans.push({ index: more.index, start: last ? last.start + displayWidth(last.text) + STACK_TAB_MORE_GAP.length : 0, text: more.text, more: true });
   }
   return spans;
+}
+
+/**
+ * Tabs whose cut titles read the same (Economic Calendar and Economic Statistics both `Eco…`) name what tells them
+ * apart in the same cells: past the words their titles share (`Cal…`, `Sta…`), and a second pane of one title its
+ * number (`Eco…`, `Ec…2`).
+ */
+function distinctTabTexts(titles: readonly string[], texts: ReadonlyArray<string | null>): Array<string | null> {
+  const groups = new Map<string, number[]>();
+  texts.forEach((text, index) => {
+    if (text !== null) groups.set(text, [...(groups.get(text) ?? []), index]);
+  });
+  const distinct = [...texts];
+  for (const indices of groups.values()) {
+    if (indices.length < 2) continue;
+    const words = indices.map((index) => titles[index]!.trim().split(/\s+/));
+    const sameTitle = indices.every((index) => titles[index] === titles[indices[0]!]);
+    let shared = 0;
+    while (!sameTitle && words.every((title) => title.length > shared + 1 && title[shared] === words[0]![shared])) shared += 1;
+    const seen = new Map<string, number>();
+    indices.forEach((index, member) => {
+      const width = displayWidth(texts[index]!);
+      const count = (seen.get(titles[index]!) ?? 0) + 1;
+      seen.set(titles[index]!, count);
+      const number = count > 1 ? String(count) : "";
+      const name = sameTitle ? titles[index]! : words[member]!.slice(shared).join(" ");
+      distinct[index] = `${truncateToDisplayWidth(name, Math.max(1, width - number.length))}${number}`;
+    });
+  }
+  return distinct;
 }
 
 /** Terminal: the cells before a header's title: the grip, after the corner a focused or floating pane draws. */

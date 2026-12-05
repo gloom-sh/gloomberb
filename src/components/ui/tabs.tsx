@@ -427,18 +427,34 @@ function OpenTuiTabs({
     totalWidth,
     activeIndex: tabs.findIndex((tab) => tab.value === activeValue),
   };
-  // Which edges of an overflowing strip hide tabs: each shows a marker, so a cut strip says there is more.
-  const [edges, setEdges] = useState<{ left: boolean; right: boolean }>({ left: false, right: false });
+  // Which edges of an overflowing strip hide tabs, in the cells each marker covers: a cut strip says there is
+  // more, and a tab its edge cuts is hidden whole behind the marker, never shown as part of its label (`Alt›` of
+  // `Alt+4 FX & Macro`). The tab revealed stays, cut, when it is wider than the strip.
+  const [edges, setEdges] = useState<{ left: number; right: number }>({ left: 0, right: 0 });
   // What the markers show, read before setting them: an unchanged strip schedules no render.
   const edgesRef = useRef(edges);
   const updateEdges = useCallback(() => {
     const scrollBox = scrollRef.current;
     const viewportWidth = scrollBox?.viewport?.width || scrollBox?.width || 0;
-    const { totalWidth: stripWidth } = revealRef.current;
+    const { totalWidth: stripWidth, tabWidths: widths, activeIndex } = revealRef.current;
     const left = scrollBox?.scrollLeft ?? 0;
-    const next = viewportWidth > 0
-      ? { left: left > 0, right: left + viewportWidth < stripWidth }
-      : { left: false, right: false };
+    const right = left + viewportWidth;
+    let next = { left: 0, right: 0 };
+    if (viewportWidth > 0) {
+      next = { left: left > 0 ? 1 : 0, right: right < stripWidth ? 1 : 0 };
+      // The tabs, then the add button after them.
+      const spans = [...widths, stripWidth - widths.reduce((sum, width) => sum + width, 0)];
+      let start = 0;
+      spans.forEach((width, index) => {
+        const end = start + width;
+        if (index !== activeIndex) {
+          if (start < left && end > left) next.left = Math.max(next.left, end - left);
+          if (start < right && end > right) next.right = Math.max(next.right, right - start);
+        }
+        start = end;
+      });
+      if (next.left + next.right >= viewportWidth) next = { left: Math.min(next.left, 1), right: Math.min(next.right, 1) };
+    }
     if (edgesRef.current.left === next.left && edgesRef.current.right === next.right) return;
     edgesRef.current = next;
     setEdges(next);
@@ -680,12 +696,12 @@ function OpenTuiTabs({
 
   // Drawn over the strip's end cells, so showing one never narrows the strip and moves what it reveals,
   // on the surface the strip sits on (`background`), so it reads as the strip's edge and not a tab's cell.
-  const edgeMarker = (direction: -1 | 1) => (
+  const edgeMarker = (direction: -1 | 1, width: number) => (
     <Box
       position="absolute"
       top={0}
       {...direction < 0 ? { left: 0 } : { right: 0 }}
-      width={1}
+      width={width}
       height={1}
       zIndex={1}
       backgroundColor={palette.bg}
@@ -696,7 +712,7 @@ function OpenTuiTabs({
         scrollToward(direction);
       }}
     >
-      <Text fg={palette.addFg}>{direction < 0 ? "‹" : "›"}</Text>
+      <Text fg={palette.addFg}>{direction < 0 ? "‹".padEnd(width) : "›".padStart(width)}</Text>
     </Box>
   );
 
@@ -714,8 +730,8 @@ function OpenTuiTabs({
       >
         {tabRow}
       </ScrollBox>
-      {edges.left ? edgeMarker(-1) : null}
-      {edges.right ? edgeMarker(1) : null}
+      {edges.left > 0 ? edgeMarker(-1, edges.left) : null}
+      {edges.right > 0 ? edgeMarker(1, edges.right) : null}
     </Box>
   );
 }
