@@ -115,7 +115,12 @@ export function mergeHistory(
   const base = financials ?? emptyFinancials();
   const quote = latestQuote(base.quote, quoteOverride);
   const unknownHistoryBasis = hasUnknownBondHistoryBasis(quote, assetCategory, base.quoteMetadata?.instrumentType);
-  if (!appendQuote || unknownHistoryBasis) return { ...base, quote, priceHistory: history };
+  if (!appendQuote || unknownHistoryBasis) {
+    const priceHistory = liveBarResolution === "1wk" || liveBarResolution === "1mo"
+      ? appendLiveQuotePoint(history, undefined, { now, mode: "ohlc", resolution: liveBarResolution,
+        exchange: exchange || quote?.listingExchangeName || quote?.exchangeName }) : history;
+    return { ...base, quote, priceHistory };
+  }
   // Market bars fold every observed quote into the forming bar; other series
   // price their latest point from the current quote alone.
   const priceHistory = live?.bars && liveBarResolution

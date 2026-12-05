@@ -213,6 +213,7 @@ describe("bar sizes", () => {
     expect(weekly.volumeCoverage).toEqual({
       periodStart: "2026-11-30",
       coveredThrough: "2026-12-04",
+      priorSessionsVolume: 719_243,
       includedSessionVolume: 83_152,
     });
 
@@ -236,6 +237,7 @@ describe("bar sizes", () => {
     expect(monthly.volumeCoverage).toEqual({
       periodStart: "2026-12-01",
       coveredThrough: "2026-12-04",
+      priorSessionsVolume: 560_243,
       includedSessionVolume: 83_152,
     });
 
@@ -312,6 +314,7 @@ describe("bar sizes", () => {
     expect(verifiedExisting.volumeCoverage).toEqual({
       periodStart: "2026-11-30",
       coveredThrough: "2026-12-04",
+      priorSessionsVolume: 719_243,
       includedSessionVolume: 83_152,
     });
     expect(verifiedExisting.points.at(-1)?.volume).toBe(802_395);
@@ -328,6 +331,7 @@ describe("bar sizes", () => {
     expect(replacedCoarse.volumeCoverage).toEqual({
       periodStart: "2026-11-30",
       coveredThrough: "2026-12-04",
+      priorSessionsVolume: 719_243,
       includedSessionVolume: 83_152,
     });
 
@@ -366,6 +370,7 @@ describe("bar sizes", () => {
     expect(restoredWed.volumeCoverage).toEqual({
       periodStart: "2026-11-30",
       coveredThrough: "2026-12-02",
+      priorSessionsVolume: 202_800,
       includedSessionVolume: 168_000,
     });
 
@@ -378,6 +383,7 @@ describe("bar sizes", () => {
     expect(withDailyCount.volumeCoverage).toEqual({
       periodStart: "2026-11-30",
       coveredThrough: "2026-12-02",
+      priorSessionsVolume: 202_800,
       includedSessionVolume: 180_000,
     });
     const dailySmallerWed = [weekDaily[0]!, weekDaily[1]!, { ...weekDaily[2]!, volume: 150_000 }];
@@ -388,6 +394,7 @@ describe("bar sizes", () => {
     expect(withQuoteCount.volumeCoverage).toEqual({
       periodStart: "2026-11-30",
       coveredThrough: "2026-12-02",
+      priorSessionsVolume: 202_800,
       includedSessionVolume: 168_000,
     });
 
@@ -421,6 +428,7 @@ describe("bar sizes", () => {
     expect(canadaDayWeek.volumeCoverage).toEqual({
       periodStart: "2026-06-29",
       coveredThrough: "2026-07-02",
+      priorSessionsVolume: 202_800,
       includedSessionVolume: 168_000,
     });
 
@@ -440,6 +448,7 @@ describe("bar sizes", () => {
     expect(canadaDayWithStrayRow.volumeCoverage).toEqual({
       periodStart: "2026-06-29",
       coveredThrough: "2026-07-02",
+      priorSessionsVolume: 202_800,
       includedSessionVolume: 168_000,
     });
     expect(hasFormingPeriodDailyCoverage([canadaDayDaily[0]!, strayHolidayRow], "2026-06-29", "2026-07-02", {
@@ -479,6 +488,7 @@ describe("bar sizes", () => {
     expect(familyDayWeek.volumeCoverage).toEqual({
       periodStart: "2026-02-16",
       coveredThrough: "2026-02-17",
+      priorSessionsVolume: 0,
       includedSessionVolume: 90_000,
     });
 
@@ -513,6 +523,7 @@ describe("bar sizes", () => {
     expect(hkWeek.volumeCoverage).toEqual({
       periodStart: "2026-06-29",
       coveredThrough: "2026-07-02",
+      priorSessionsVolume: 150_000,
       includedSessionVolume: 75_000,
     });
 
@@ -554,6 +565,7 @@ describe("bar sizes", () => {
     expect(epaFullWeek.volumeCoverage).toEqual({
       periodStart: "2026-07-13",
       coveredThrough: "2026-07-15",
+      priorSessionsVolume: 180_000,
       includedSessionVolume: 80_000,
     });
 

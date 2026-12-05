@@ -907,11 +907,14 @@ describe("forming weekly and monthly bar volume coverage", () => {
       { session: wedFetchSession },
     );
     expect(viaMergeNoBars.priceHistory.at(-1)?.volume).toBeUndefined();
+    const historyOnly = mergeHistory(null, anchorHistory, wednesdayQuote, now, "1wk", "TSXV", false);
+    expect(historyOnly.priceHistory.at(-1)).toMatchObject({ close: 0.27 });
+    expect(historyOnly.priceHistory.at(-1)?.volume).toBeUndefined();
 
     // Explicit coverage evidence works even when fetch time is from an earlier day (Monday).
     const monFetchSession: HistorySession = { ...wedFetchSession, observedAt: Date.parse("2026-11-30T20:00:00Z") };
     const verifiedHistory = [...weeklyHistory, dated("2026-11-30", 0.26, 0.275, 0.245, 0.25, 370_800)];
-    const wedCoverage = { periodStart: "2026-11-30", coveredThrough: "2026-12-02", includedSessionVolume: wednesdayQuote.volume };
+    const wedCoverage = { periodStart: "2026-11-30", coveredThrough: "2026-12-02", priorSessionsVolume: 202_800, includedSessionVolume: 168_000 };
     const withCoverage = mergeHistory(
       { ...emptyFinancials(), quote: wednesdayQuote }, verifiedHistory, undefined, now, "1wk", "TSXV", true, undefined,
       { bars: new LiveBarAccumulator(), session: monFetchSession, volumeCoverage: wedCoverage },
@@ -1022,7 +1025,8 @@ describe("forming weekly and monthly bar volume coverage", () => {
     const wedWeeklyCoverage = {
       periodStart: "2026-11-30",
       coveredThrough: "2026-12-02",
-      includedSessionVolume: wednesdayQuote.volume,
+      priorSessionsVolume: 202_800,
+      includedSessionVolume: 168_000,
     };
     const firstWedWeekly = weeklyBars.apply(verifiedWedWeekly, wednesdayQuote, {
       now: Date.parse("2026-12-02T21:30:00Z"),
@@ -1054,7 +1058,8 @@ describe("forming weekly and monthly bar volume coverage", () => {
     const wedMonthlyCoverage = {
       periodStart: "2026-12-01",
       coveredThrough: "2026-12-02",
-      includedSessionVolume: wednesdayQuote.volume,
+      priorSessionsVolume: 43_800,
+      includedSessionVolume: 168_000,
     };
     const firstWedMonthly = monthlyBars.apply(verifiedWedMonthly, wednesdayQuote, {
       now: Date.parse("2026-12-02T21:30:00Z"),
@@ -1203,9 +1208,10 @@ describe("forming weekly and monthly bar volume coverage", () => {
       now, resolution: "1wk", exchange: "TSXV", volumeCoverage: builtDaily.volumeCoverage,
     }).at(-1)?.volume).toBe(382_800);
     const wed185 = { ...wednesdayQuote, volume: 185_000, lastUpdated: Date.parse("2026-12-02T21:08:00Z") };
-    expect(dailyAcc.apply(builtDaily.points, wed185, {
-      now, resolution: "1wk", exchange: "TSXV", volumeCoverage: builtDaily.volumeCoverage,
-    }).at(-1)?.volume).toBe(387_800);
+    const verifiedOptions = { now, resolution: "1wk" as const, exchange: "TSXV", volumeCoverage: builtDaily.volumeCoverage };
+    const increased = dailyAcc.apply(builtDaily.points, wed185, verifiedOptions);
+    expect(increased.at(-1)?.volume).toBe(387_800);
+    expect(dailyAcc.apply(increased, wed185, verifiedOptions).at(-1)?.volume).toBe(387_800);
 
     // Branch 2 (quote count used): Wed daily 150K < quote 168K -> anchor verifies 370,800 bound to 168K.
     // Reusing that anchor with 173K adds only the 5,000 above 168K (375,800).
@@ -1726,7 +1732,7 @@ describe("forming weekly and monthly bar volume coverage", () => {
     expect(appendedWhilePartial[2]?.volume).toBeUndefined();
     expect(appendedWhilePartial[3]).toMatchObject({ date: new Date("2026-12-07T00:00:00Z"), volume: 120_000 });
     // Also holds when the resolver appends a verified new-period bar with volumeCoverage.
-    const tueDec8Coverage = { periodStart: "2026-12-07", coveredThrough: "2026-12-08", includedSessionVolume: 50_000 };
+    const tueDec8Coverage = { periodStart: "2026-12-07", coveredThrough: "2026-12-08", priorSessionsVolume: 120_000, includedSessionVolume: 50_000 };
     const verifiedDec7Bar = { ...dated("2026-12-07", 0.255, 0.27, 0.25, 0.265, 170_000), partial: true };
     const appendedVerifiedWhilePartial = withheldAppendedAcc.apply([...unverifiedPartialNov30, verifiedDec7Bar], tueDec8Quote, {
       now: Date.parse("2026-12-08T16:05:00Z"),
@@ -1760,7 +1766,7 @@ describe("forming weekly and monthly bar volume coverage", () => {
       now: Date.parse("2026-11-30T21:30:00Z"),
       resolution: "1mo",
       exchange: "TSXV",
-      volumeCoverage: { periodStart: "2026-11-01", coveredThrough: "2026-11-30", includedSessionVolume: 159_000 },
+      volumeCoverage: { periodStart: "2026-11-01", coveredThrough: "2026-11-30", priorSessionsVolume: 1_841_000, includedSessionVolume: 159_000 },
     }).at(-1)?.volume).toBe(2_000_000);
 
     const dec1Quote: Quote = {
@@ -1804,7 +1810,7 @@ describe("forming weekly and monthly bar volume coverage", () => {
       now: Date.parse("2026-11-30T21:30:00Z"),
       resolution: "1mo",
       exchange: "TSXV",
-      volumeCoverage: { periodStart: "2026-11-01", coveredThrough: "2026-11-30", includedSessionVolume: 159_000 },
+      volumeCoverage: { periodStart: "2026-11-01", coveredThrough: "2026-11-30", priorSessionsVolume: 1_841_000, includedSessionVolume: 159_000 },
     });
     const afterSkipDec1 = skipDec1Acc.apply(settledNovMonthlyHistory, dec2Quote, {
       now: Date.parse("2026-12-02T16:05:00Z"),
@@ -1875,7 +1881,7 @@ describe("forming weekly and monthly bar volume coverage", () => {
       now: Date.parse("2026-07-31T20:30:00Z"),
       resolution: "1mo",
       exchange: "NASDAQ",
-      volumeCoverage: { periodStart: "2026-07-01", coveredThrough: "2026-07-31", includedSessionVolume: 500_000 },
+      volumeCoverage: { periodStart: "2026-07-01", coveredThrough: "2026-07-31", priorSessionsVolume: 11_500_000, includedSessionVolume: 500_000 },
     }).at(-1)?.volume).toBe(12_000_000);
     const onSatMonthly = satMonthlyAcc.apply(julSettledMonthly, satAug1BareQuote, {
       now: Date.parse("2026-08-01T16:05:00Z"),
@@ -1907,7 +1913,7 @@ describe("forming weekly and monthly bar volume coverage", () => {
       now: Date.parse("2026-07-31T20:30:00Z"),
       resolution: "1wk",
       exchange: "NASDAQ",
-      volumeCoverage: { periodStart: "2026-07-27", coveredThrough: "2026-07-31", includedSessionVolume: 500_000 },
+      volumeCoverage: { periodStart: "2026-07-27", coveredThrough: "2026-07-31", priorSessionsVolume: 2_000_000, includedSessionVolume: 500_000 },
     }).at(-1)?.volume).toBe(2_500_000);
     const onSatWeekly = satWeeklyAcc.apply(jul27SettledWeekly, satAug1BareQuote, {
       now: Date.parse("2026-08-01T16:05:00Z"),

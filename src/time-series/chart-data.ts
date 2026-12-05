@@ -36,11 +36,8 @@ export interface CalendarPeriodVolumeCoverage {
   periodStart: string;
   /** Latest venue-local session (`YYYY-MM-DD`) whose volume is included in the bar. */
   coveredThrough: string;
-  /**
-   * Cumulative session volume for `coveredThrough` already included in the bar.
-   * Live quotes on `coveredThrough` only add trades above this count.
-   */
-  includedSessionVolume?: number;
+  priorSessionsVolume: number;
+  includedSessionVolume: number;
 }
 
 export type AppendLiveQuotePointOptions = { assetCategory?: string } & (
@@ -485,9 +482,8 @@ export function projectPeriod(
   const verified = same && coverage?.periodStart === periodStart && coverage.coveredThrough === day ? coverage : undefined;
   const covered = keepsMultiSessionVolume(quote, observation.time, resolution, venue, verified, periodStart, day);
   if (covered) {
-    if (verified && reported !== undefined) {
-      volume = reported + (current !== undefined && verified.includedSessionVolume !== undefined
-        ? Math.max(0, current - verified.includedSessionVolume) : 0);
+    if (verified) {
+      volume = verified.priorSessionsVolume + Math.max(verified.includedSessionVolume, current ?? 0);
     } else if (!verified && (reported !== undefined || current !== undefined)) {
       volume = Math.max(reported ?? 0, current ?? 0);
     }

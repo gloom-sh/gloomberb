@@ -133,7 +133,7 @@ describe("appendLiveQuotePoint", () => {
     // Mid-week without explicit coverage (or with stale Monday coverage) withholds volume while completed history stays intact.
     expect(keepsMultiSessionVolume(wedQuote, wedQuote.lastUpdated, "1wk", "NASDAQ", undefined, "2026-10-12")).toBe(false);
     expect(keepsMultiSessionVolume(wedQuote, wedQuote.lastUpdated, "1wk", "NASDAQ", {
-      periodStart: "2026-10-12", coveredThrough: "2026-10-12",
+      periodStart: "2026-10-12", coveredThrough: "2026-10-12", priorSessionsVolume: 0, includedSessionVolume: 159_000,
     }, "2026-10-12")).toBe(false);
     const unverified = appendLiveQuotePoint(weekly, friQuote, { now: friQuote.lastUpdated, mode: "ohlc", resolution: "1wk", exchange: "NASDAQ" });
     expect(unverified[0]?.volume).toBe(650_000);
@@ -141,7 +141,7 @@ describe("appendLiveQuotePoint", () => {
     expect(unverified.at(-1)?.volume).toBeUndefined();
 
     // Explicit daily coverage through the quote's session keeps multi-session volume (weekly and monthly).
-    const verifiedCoverage = { periodStart: "2026-10-12", coveredThrough: "2026-10-16" };
+    const verifiedCoverage = { periodStart: "2026-10-12", coveredThrough: "2026-10-16", priorSessionsVolume: 120_000, includedSessionVolume: 39_000 };
     expect(keepsMultiSessionVolume(friQuote, friQuote.lastUpdated, "1wk", "NASDAQ", verifiedCoverage, "2026-10-12")).toBe(true);
     const verified = appendLiveQuotePoint(weekly, friQuote, {
       now: friQuote.lastUpdated, mode: "ohlc", resolution: "1wk", exchange: "NASDAQ", volumeCoverage: verifiedCoverage,
@@ -151,7 +151,7 @@ describe("appendLiveQuotePoint", () => {
     // Monthly mid-period follows the same rule, while daily and intraday always keep volume.
     expect(keepsMultiSessionVolume(wedQuote, wedQuote.lastUpdated, "1mo", "NASDAQ", undefined, "2026-10-01")).toBe(false);
     expect(keepsMultiSessionVolume(wedQuote, wedQuote.lastUpdated, "1mo", "NASDAQ", {
-      periodStart: "2026-10-01", coveredThrough: "2026-10-14",
+      periodStart: "2026-10-01", coveredThrough: "2026-10-14", priorSessionsVolume: 120_000, includedSessionVolume: 39_000,
     }, "2026-10-01")).toBe(true);
     // Closed days (weekend or exchange holiday) never start a calendar period or pass multi-session volume checks.
     const satAug1 = quoteFixture({

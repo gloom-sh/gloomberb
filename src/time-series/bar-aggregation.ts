@@ -357,10 +357,16 @@ export function withFormingCalendarPeriodBar(
   const listing: BarAggregationListing = { symbol: options.symbol ?? quote.symbol, exchange: venue, resolution: "1d" };
   const sessions = periodSessions(daily, periodStart, quoteDay, listing);
   if (!sessions.has(quoteDay)) return unchanged;
+  let priorSessionsVolume = 0;
   for (const [day, bar] of sessions) {
-    if ((!bar && day !== quoteDay) || (bar && hasLikelyQuoteUnitMismatch(
+    if (day !== quoteDay) {
+      const count = sessionVolume(bar);
+      if (count === undefined) return unchanged;
+      priorSessionsVolume += count;
+    }
+    if (bar && hasLikelyQuoteUnitMismatch(
       { currency: quote.currency, price: bar.close }, { currency: quote.currency, price },
-    ))) return unchanged;
+    )) return unchanged;
   }
   const quoteRange = quoteSessionRange(quote, observation, "1d", venue);
   const quoteBar = { date: new Date(quoteDay), ...quoteRange, close: price,
@@ -385,6 +391,7 @@ export function withFormingCalendarPeriodBar(
   const volumeCoverage: CalendarPeriodVolumeCoverage = {
     periodStart,
     coveredThrough: quoteDay,
+    priorSessionsVolume,
     includedSessionVolume: quoteDayVolume,
   };
   if (!latestPeriod || latestPeriod < periodStart) {
