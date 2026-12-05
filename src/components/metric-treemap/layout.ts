@@ -1,6 +1,8 @@
 export interface MetricTreemapItem<T = unknown> {
   id: string;
   label: string;
+  /** A shorter label for a tile too narrow for `label` (a sector's tile: `Comm Svcs` for Communication Services). */
+  shortLabel?: string | null;
   weight: number | null | undefined;
   colorValue?: number | null;
   primaryText?: string | null;
@@ -33,6 +35,11 @@ export interface FloatMetricTreemapTile<T = unknown> {
   y: number;
   width: number;
   height: number;
+  /**
+   * The names a group's tile stands for, largest first, where the board is too small for them to have tiles of
+   * their own (`buildMetricTreemapScene`): its colour and figure are theirs together.
+   */
+  members?: readonly MetricTreemapItem<T>[];
 }
 
 export type MetricTreemapDirection = "left" | "right" | "up" | "down";

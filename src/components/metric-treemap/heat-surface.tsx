@@ -23,6 +23,7 @@ import {
   type TreemapRect,
 } from "./scene";
 import {
+  formatHeatTileMove,
   HeatPulseTracker,
   heatTileLabelCells,
   heatTileLabelPx,
@@ -83,12 +84,18 @@ export function heatTreemapCanvas(
   };
 }
 
+/** What a heat map's caller adds to the layout: a group's shorter name, for its tile on a board too small for its names. */
+export interface HeatTreemapGroupLabels {
+  groupShortLabel?: (group: string) => string | null;
+}
+
 export function buildHeatTreemapScene<T>(
   items: readonly MetricTreemapItem<T>[],
   canvas: HeatTreemapCanvas,
   previous?: MetricTreemapScene<T> | null,
+  labels: HeatTreemapGroupLabels = {},
 ): MetricTreemapScene<T> {
-  return buildMetricTreemapScene(items, canvas.width, canvas.height, canvas.options, previous);
+  return buildMetricTreemapScene(items, canvas.width, canvas.height, { ...canvas.options, ...labels }, previous);
 }
 
 export interface HeatTreemapLayout<T> {
@@ -110,6 +117,7 @@ export function useHeatTreemapScene<T>(
   width: number,
   height: number,
   key = "",
+  labels: HeatTreemapGroupLabels = {},
 ): HeatTreemapLayout<T> {
   const { nativePaneChrome, cellWidthPx, cellHeightPx } = useUiCapabilities();
   const layout = useSettledLayoutSize(width, height, { enabled: nativePaneChrome === true });
@@ -118,12 +126,15 @@ export function useHeatTreemapScene<T>(
     [cellHeightPx, cellWidthPx, layout.height, layout.width, nativePaneChrome],
   );
   const shownRef = useRef<ShownScene<T> | null>(null);
+  // Read at layout time: a caller's inline function never lays the board out again by itself.
+  const labelsRef = useRef(labels);
+  labelsRef.current = labels;
   const scene = useMemo(() => {
     const shown = shownRef.current?.key === key ? shownRef.current : null;
     // While the box resizes, the scene on screen holds until it is laid out
     // again, a refresh's new sizes with it: the board relays out once.
     if (shown && shown.canvas === canvas && (layout.resizing || shown.items === items)) return shown.scene;
-    const next = buildHeatTreemapScene(items, canvas, shown?.scene);
+    const next = buildHeatTreemapScene(items, canvas, shown?.scene, labelsRef.current);
     shownRef.current = { key, canvas, items, scene: next };
     return next;
   }, [canvas, items, key, layout.resizing]);
@@ -147,6 +158,32 @@ export interface HeatTreemapSurfaceProps<T> {
   otherTooltip?: (items: readonly MetricTreemapItem<T>[]) => readonly string[];
   /** One short line under the Other label, where there is room for it. */
   otherSummary?: (items: readonly MetricTreemapItem<T>[]) => string;
+  /**
+   * A group's tile on a board too small for its names (`FloatMetricTreemapTile.members`), from their current
+   * items: its colour, its figure and its hover lines. By default the members' weighted mean move.
+   */
+  groupSummary?: (members: readonly MetricTreemapItem<T>[]) => HeatTreemapGroupSummary;
+}
+
+export interface HeatTreemapGroupSummary {
+  colorValue: number | null;
+  primaryText: string | null;
+  tooltip?: MetricTreemapItem["tooltip"];
+}
+
+/** A group's move weighted by its names' tile weights, over those that have one. */
+function weightedGroupSummary<T>(members: readonly MetricTreemapItem<T>[]): HeatTreemapGroupSummary {
+  let weight = 0;
+  let sum = 0;
+  for (const member of members) {
+    const value = member.colorValue;
+    const size = member.weight ?? 0;
+    if (value == null || !Number.isFinite(value) || !(size > 0)) continue;
+    weight += size;
+    sum += value * size;
+  }
+  const move = weight > 0 ? sum / weight : null;
+  return { colorValue: move, primaryText: formatHeatTileMove(move) };
 }
 
 interface SurfaceEvents {
@@ -237,13 +274,28 @@ function pct(value: number, total: number): string {
   return `${total > 0 ? value / total * 100 : 0}%`;
 }
 
-function useItemsById<T>(scene: MetricTreemapScene<T>, items: readonly MetricTreemapItem<T>[]) {
+function useItemsById<T>(
+  scene: MetricTreemapScene<T>,
+  items: readonly MetricTreemapItem<T>[],
+  groupSummary: (members: readonly MetricTreemapItem<T>[]) => HeatTreemapGroupSummary = weightedGroupSummary,
+) {
   return useMemo(() => {
     const byId = new Map<string, MetricTreemapItem<T>>();
     for (const tile of scene.tiles) byId.set(tile.item.id, tile.item);
     for (const item of items) byId.set(item.id, item);
+    // A group's tile reads its names as they are now; their weights stay the layout's.
+    for (const tile of scene.tiles) {
+      if (!tile.members) continue;
+      const members = tile.members.map((member) => ({ ...byId.get(member.id) ?? member, weight: member.weight }));
+      byId.set(tile.item.id, { ...tile.item, ...tile.item.group == null ? { label: t("Other") } : {}, ...groupSummary(members) });
+    }
     return byId;
-  }, [items, scene]);
+  }, [groupSummary, items, scene]);
+}
+
+/** The label a tile shows: its own, else its shorter one where only that fits. */
+function fittingLabel(item: Pick<MetricTreemapItem, "label" | "shortLabel">, fits: (label: string) => boolean): string {
+  return !fits(item.label) && item.shortLabel && fits(item.shortLabel) ? item.shortLabel : item.label;
 }
 
 // ---------------------------------------------------------------------------
@@ -542,11 +594,11 @@ function DomTooltip<T>({ state, itemsById, otherLines }: {
 const EMPTY_PULSES: ReadonlyMap<string, number> = new Map();
 
 function DomHeatTreemap<T>({
-  scene, resizing, items, width, height, selectedId, onSelect, onActivate, otherTooltip, otherSummary: summarizeOther,
+  scene, resizing, items, width, height, selectedId, onSelect, onActivate, otherTooltip, otherSummary: summarizeOther, groupSummary,
 }: HeatTreemapSurfaceProps<T>) {
   const reducedMotion = usePrefersReducedMotion();
   const colors = useThemeColors();
-  const itemsById = useItemsById(scene, items);
+  const itemsById = useItemsById(scene, items, groupSummary);
   const chartRef = useRef<{ getBoundingClientRect?: () => { x: number; y: number; width: number; height: number } } | null>(null);
   const [tooltip, setTooltip] = useState<TooltipState | null>(null);
   const onHover = useMemo(() => (id: string | null, event: PointerEvent | undefined) => {
@@ -640,6 +692,7 @@ function DomHeatTreemap<T>({
         {scene.tiles.map((tile) => {
           const item = itemsById.get(tile.item.id) ?? tile.item;
           const tileColors = resolveHeatmapTileColors(item.colorValue, colors);
+          const label = fittingLabel(item, (text) => heatTileLabelPx(tile.width - gap * 2, tile.height - gap * 2, text, null).tier !== "none");
           return (
             <DomHeatTile
               key={tile.item.id}
@@ -648,7 +701,7 @@ function DomHeatTreemap<T>({
               canvasWidth={scene.width}
               canvasHeight={scene.height}
               gap={gap}
-              label={item.label}
+              label={label}
               value={item.primaryText ?? null}
               valueSuffix={item.primaryTextSuffix ?? null}
               background={tileColors.background}
@@ -741,10 +794,10 @@ const TerminalHeatTile = memo(function TerminalHeatTile({
 });
 
 function TerminalHeatTreemap<T>({
-  scene, items, width, height, selectedId, onSelect, onActivate, otherSummary: summarizeOther,
+  scene, items, width, height, selectedId, onSelect, onActivate, otherSummary: summarizeOther, groupSummary,
 }: HeatTreemapSurfaceProps<T>) {
   const colors = useThemeColors();
-  const itemsById = useItemsById(scene, items);
+  const itemsById = useItemsById(scene, items, groupSummary);
   const events = useSurfaceEvents(itemsById, onSelect, onActivate);
   const other = scene.other;
   const otherSummary = other ? summarizeOther?.(other.items) ?? null : null;
@@ -781,6 +834,8 @@ function TerminalHeatTreemap<T>({
         )}
         {scene.tiles.map((tile) => {
           const item = itemsById.get(tile.item.id) ?? tile.item;
+          // The cells the tile draws in, its gutter taken off, as TerminalHeatTile reckons them.
+          const cells = { width: Math.max(1, tile.width - (tile.width >= 3 ? 1 : 0)), height: Math.max(1, tile.height - (tile.height >= 2 ? 1 : 0)) };
           return (
             <TerminalHeatTile
               key={tile.item.id}
@@ -789,7 +844,7 @@ function TerminalHeatTreemap<T>({
               y={tile.y}
               width={tile.width}
               height={tile.height}
-              label={item.label}
+              label={fittingLabel(item, (text) => heatTileLabelCells(cells.width, cells.height, text, null) !== "none")}
               value={item.primaryText ?? null}
               valueSuffix={item.primaryTextSuffix ?? null}
               colorValue={item.colorValue ?? null}

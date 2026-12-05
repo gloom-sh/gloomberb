@@ -20,7 +20,8 @@ export {
   type MetricTreemapDirection,
   type MetricTreemapItem,
 } from "./layout";
-export { HeatTreemapSurface, useHeatTreemapScene } from "./heat-surface";
+export { HeatTreemapSurface, useHeatTreemapScene, type HeatTreemapGroupSummary } from "./heat-surface";
+export { GROUP_TILE_PREFIX } from "./scene";
 export { formatHeatTileMove, settleTreemapLayoutItems } from "./heat-tiles";
 
 type PreventableMouseEvent = { preventDefault(): void };
