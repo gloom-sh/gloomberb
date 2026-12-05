@@ -1,10 +1,11 @@
-import { formatPercent, MISSING_VALUE } from "../../../../utils/format";
-import { useCallback, useMemo, useRef } from "react";
+import { formatPercentTo, MISSING_VALUE } from "../../../../utils/format";
+import { useCallback, useMemo } from "react";
 import { CompositeChart, DataTableView, EmptyState, PaneStatusBody, QueryBar, StatGrid, statGridRows, usePaneFooter,
-  usePaneNoticeFooter, usePaneTabs, usePaneTicker, type DataTableCell, type DataTableColumn, type SelectControl, type StatItem } from "../../../../components";
+  usePaneNoticeFooter, usePaneTabs, usePaneTicker, type DataTableCell, type DataTableColumn, type StatItem } from "../../../../components";
 import { resolveChartPalette } from "../../../../components/chart/core/palette";
 import { staticSeries } from "../../../../components/chart/static/series";
 import { usePaneResource } from "../../shared/pane-resource";
+import { useLookbackKey } from "../../shared/lookback-key";
 import { instrumentFromTicker } from "../../../../market-data/request-types";
 import { usePaneSettingValue, usePluginPaneState } from "../../../../public/react";
 import { useCloudDisplayScope } from "../../../../api-client/plan-access";
@@ -24,7 +25,7 @@ export const LOOKBACK_OPTIONS = [{ value: "5", label: "5Y" }, { value: "10", lab
 /** The move that tints a cell at full strength: a month of ±10%, a year of ±30%, an average session of ±0.5%. */
 const MONTH_SCALE = 0.1, YEAR_SCALE = 0.3, SESSION_SCALE = 0.005;
 /** A return, signed; one that rounds to zero reads 0.0%, never -0.0%. */
-const pct = (value: number | null | undefined, digits = 1) => formatPercent(value, digits);
+const pct = (value: number | null | undefined, digits = 1) => formatPercentTo(value, digits);
 
 interface Row { id: string; label: string; cells: (number | null)[]; total: number | null; kind: "stat" | "hit" | "year"; partial?: boolean }
 
@@ -146,7 +147,7 @@ export function SeasonalityPane({ width, height, focused }: PaneProps) {
   const [view, setView] = usePluginPaneState("activeTabId", "returns");
   const [lookback, setLookback] = usePaneSettingValue("lookbackYears", "10");
   const [selectedRow, setSelectedRow] = usePluginPaneState<string | null>("selectedRow", null);
-  const lookbackControl = useRef<SelectControl>(null);
+  const lookbackKey = useLookbackKey({ value: String(lookback), options: LOOKBACK_OPTIONS, onChange: setLookback });
   const instrument = instrumentFromTicker(ticker, symbol);
   const instrumentKey = JSON.stringify(instrument);
   const exchange = instrument?.exchange;
@@ -188,8 +189,8 @@ export function SeasonalityPane({ width, height, focused }: PaneProps) {
     ...(history.data?.stale ? [{ id: "stale", parts: [{ text: "stale history", tone: "warning" as const }] }] : []),
     // Kept in captures: the span the figures cover, which the capture's own date does not say.
     ...(closes ? [{ id: "date", capture: true, parts: [{ text: closes, tone: "muted" as const }] }] : []),
-  ], hints: cadence === "monthly" ? [{ id: "lookback", key: "y", label: "ears", title: "Lookback", onPress: () => lookbackControl.current?.open() }] : [] }),
-  [history.loading, history.data?.stale, closes, cadence]);
+  ], hints: cadence === "monthly" ? [lookbackKey.hint] : [] }),
+  [history.loading, history.data?.stale, closes, cadence, lookbackKey.hint]);
 
   const stats = useMemo((): StatItem[] => weekdayModel?.start ? weekdayStats(weekdayModel) : model ? monthStats(model) : [],
     [model, weekdayModel]);
@@ -201,7 +202,7 @@ export function SeasonalityPane({ width, height, focused }: PaneProps) {
 
   return <Box width={width} height={height} flexDirection="column" overflow="hidden">
     {strip}
-    {queryRows ? <QueryBar width={width} filters={[{ id: "lookback", label: "Lookback", controlRef: lookbackControl, value: String(lookback),
+    {queryRows ? <QueryBar width={width} filters={[{ id: "lookback", label: "Lookback", controlRef: lookbackKey.controlRef, value: String(lookback),
       options: LOOKBACK_OPTIONS, onChange: setLookback }]} /> : null}
     {!symbol ? <EmptyState title="Select a ticker." /> : <PaneStatusBody subject="seasonality" loading={history.loading && !model && !weekdayModel}
       error={!model && !weekdayModel ? history.error ?? identityError ?? null : null}

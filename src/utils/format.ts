@@ -159,17 +159,30 @@ export function signedFixed(value: number, decimals: number): string {
   return `${value > 0 ? "+" : "-"}${fixed}`;
 }
 
-/** Format a number as percentage (e.g., +1.23%); one that rounds to zero is 0.00%, never -0.00%. */
-export function formatPercent(value: number | null | undefined, decimals = 2): string {
+/** A change as a percentage to `decimals` places (0.0123 -> +1.23%); one that rounds to zero is 0.00%, never -0.00%. */
+export function formatPercentTo(value: number | null | undefined, decimals: number): string {
   if (value == null || !Number.isFinite(value)) return MISSING_VALUE;
   return `${signedFixed(value * 100, decimals)}%`;
 }
 
-/** Format a level such as a yield or margin (0.0123 -> 1.23%). Levels are not changes, so they carry no sign. */
-export function formatLevelPercent(value: number | null | undefined, decimals = 2): string {
+/**
+ * Format a number as percentage (e.g., +1.23%); one that rounds to zero is 0.00%, never -0.00%. One argument
+ * only, so it can be handed to `map` or a column's `format(value, row)`: other places go through formatPercentTo.
+ */
+export function formatPercent(value: number | null | undefined): string {
+  return formatPercentTo(value, 2);
+}
+
+/** A level such as a yield or margin as a percentage to `decimals` places (0.0123 -> 1.23%), with no sign. */
+export function formatLevelPercentTo(value: number | null | undefined, decimals: number): string {
   if (value == null || !Number.isFinite(value)) return MISSING_VALUE;
   const fixed = (value * 100).toFixed(decimals);
   return `${/[1-9]/.test(fixed) ? fixed : fixed.replace("-", "")}%`;
+}
+
+/** Format a level such as a yield or margin (0.0123 -> 1.23%). Levels are not changes, so they carry no sign. One argument only. */
+export function formatLevelPercent(value: number | null | undefined): string {
+  return formatLevelPercentTo(value, 2);
 }
 
 /** Format a percentage that's already in percent form (e.g., 1.23 -> +1.23%) */

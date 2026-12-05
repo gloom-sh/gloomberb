@@ -1,4 +1,4 @@
-import { formatLevelPercent, formatPercent, MISSING_VALUE } from "../../../../utils/format";
+import { formatLevelPercentTo, formatPercentTo, MISSING_VALUE } from "../../../../utils/format";
 import type { HeadlessPaneColumn, HeadlessPaneDefinition, HeadlessPaneRow } from "../../../../types/plugin";
 import { resolveHeadlessInstrument } from "../../shared/headless-market-data";
 import { loadSeasonalityHistory } from "./client";
@@ -9,9 +9,9 @@ import type { DataProvider } from "../../../../types/data-provider";
 import { formatWeekdayDay } from "../../../../utils/datetime-format";
 
 /** A return: signed, and one that rounds to zero reads 0.0%, never -0.0%. */
-const percent = (digits: number) => (value: unknown) => typeof value === "number" ? formatPercent(value, digits) : MISSING_VALUE;
+const percent = (digits: number) => (value: unknown) => typeof value === "number" ? formatPercentTo(value, digits) : MISSING_VALUE;
 /** A share of years or sessions. */
-const share = (value: unknown) => typeof value === "number" ? formatLevelPercent(value, 1) : MISSING_VALUE;
+const share = (value: unknown) => typeof value === "number" ? formatLevelPercentTo(value, 1) : MISSING_VALUE;
 const statColumns = (digits: number, countHeader: string): HeadlessPaneColumn[] => [{ key: "mean", header: "Avg", format: percent(digits) },
   { key: "median", header: "Median", format: percent(digits) }, { key: "hitRate", header: "Up", format: share }, { key: "count", header: countHeader }];
 /** The default lookback, which a Weekdays report does not warn about. */
