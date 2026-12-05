@@ -67,6 +67,8 @@ interface Forms13FRequestOptions extends Forms13FReadOptions {
   signal?: AbortSignal;
   /** Gloom Cloud only: a path the public 13F source does not serve. */
   cloudOnly?: boolean;
+  /** Query parameters sent to Gloom Cloud (and included in cache keys), omitted on direct fallback reads. */
+  cloudParams?: Record<string, string | number | undefined>;
   /** When the service's stored copy of the part a reader is shown was read (ms); the oldest of every row by default. */
   shownCopyTime?: (value: unknown) => number | null;
 }
@@ -328,10 +330,18 @@ async function fetchForms13F<T>(
   params: Record<string, string | number | undefined>,
   options: Forms13FRequestOptions = {},
 ): Promise<T> {
+  const cloudRequestParams = options.cloudParams ? { ...params, ...options.cloudParams } : params;
   const searchParams = new URLSearchParams();
-  for (const [key, value] of Object.entries(params)) {
+  for (const [key, value] of Object.entries(cloudRequestParams)) {
     if (value === undefined) continue;
     searchParams.set(key, String(value));
+  }
+  const directParams = options.cloudParams ? new URLSearchParams() : searchParams;
+  if (options.cloudParams) {
+    for (const [key, value] of Object.entries(params)) {
+      if (value === undefined) continue;
+      directParams.set(key, String(value));
+    }
   }
 
   const { binding } = options;
@@ -375,12 +385,12 @@ async function fetchForms13F<T>(
       if (!bound()) throw new SignInChangedError();
       let value: T;
       try {
-        value = await apiClient.getCloudSec13F(path, params, { signal: options.signal }) as T;
+        value = await apiClient.getCloudSec13F(path, cloudRequestParams, { signal: options.signal }) as T;
       } catch (cloudError) {
         options.signal?.throwIfAborted();
         const error = thirteenFReadError(cloudError);
         if (options.cloudOnly) throw thirteenFSourceError(error);
-        const url = `${FORMS_13F_BASE_URL}${path}?${searchParams.toString()}`;
+        const url = `${FORMS_13F_BASE_URL}${path}?${directParams.toString()}`;
         // A service that answered says what failed (its limit and when to ask again, its source being
         // down); a direct read that cannot connect as well says less: the source is down, not this
         // computer's connection.
@@ -508,17 +518,22 @@ function mapTopFund(raw: any): ThirteenFTopFund | null {
   const name = stringOrEmpty(raw.name).trim();
   const periodOfReport = stringOrEmpty(raw.period_of_report);
   if (!cik || !name || !periodOfReport) return null;
+  const isReportedValue = raw.ranking_basis === "reported_value";
+  const rank = finiteOrNull(raw.rank);
+  const sourceAsOf = stringOrEmpty(raw.source_as_of);
   return {
     cik,
     name,
     periodOfReport,
-    pnl: raw.ranking_basis === "reported_value" ? null : finiteOrNull(raw.pnl),
-    ...(raw.ranking_basis === "reported_value" ? { reportedValue: {
+    pnl: isReportedValue ? null : finiteOrNull(raw.pnl),
+    ...(isReportedValue ? { reportedValue: {
       value: finiteOrNull(raw.table_value_total),
       entries: finiteOrNull(raw.table_entry_total),
       filed: stringOrEmpty(raw.filed_as_of_date),
       through: stringOrEmpty(raw.filings_through),
       complete: raw.ranking_complete === true,
+      ...(rank != null ? { rank } : {}),
+      ...(sourceAsOf ? { sourceAsOf } : {}),
     } } : {}),
   };
 }
@@ -561,7 +576,12 @@ export async function listTopThirteenFFunds(
     quarter,
     limit: Math.min(limit, TOP_FUNDS_MAX_LIMIT),
     offset: options.offset ?? 0,
-  }, { ...options, signal });
+  }, {
+    ...options,
+    signal,
+    // Opt in to reported-value ranking when returns are unavailable instead of forcing a dated returns copy.
+    cloudParams: { ranking_basis: "reported_value" },
+  });
   return arrayResponse(raw).map(mapTopFund).filter((fund): fund is ThirteenFTopFund => !!fund);
 }
 
