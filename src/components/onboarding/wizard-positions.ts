@@ -17,6 +17,7 @@ import { useAppDispatch, useAppSelector, useAppStateRef } from "../../state/app/
 import { saveConfigImmediately } from "../../state/config-save-scheduler";
 import { resolveTickerSearch, upsertTickerFromSearchResult, type ResolvedTickerSearch } from "../../tickers/search";
 import type { Quote } from "../../types/financials";
+import { getActiveQuoteDisplay } from "../../market-data/market/status";
 import type { TickerRecord } from "../../types/ticker";
 import { t } from "../../i18n";
 import { isProviderBusy } from "../../sources/provider-errors";
@@ -301,7 +302,9 @@ export function useOnboardingPositions({
           setError(lots);
           return false;
         }
-        const costBasis = avgCost ?? result.quote?.price;
+        // A blank cost is the latest print, the price the portfolio values the position at (an after-hours one
+        // included), which the preview names beside the close.
+        const costBasis = avgCost ?? getActiveQuoteDisplay(result.quote)?.price ?? result.quote?.price;
         if (costBasis === undefined || costBasis === null || !Number.isFinite(costBasis)) {
           setFieldIdx(2);
           setError(t("No price yet. Enter the average cost."));
