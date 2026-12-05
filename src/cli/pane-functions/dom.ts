@@ -1,5 +1,5 @@
 import type { DesktopPaneShotRenderedRow } from "../desktop-pane-shot";
-import { cliStyles, cliTerminalWidth, renderCliText, renderSection, renderTable, wrapText } from "../../utils/cli-output";
+import { cliPlainText, cliStyles, cliTerminalWidth, renderCliText, renderSection, renderTable, wrapText } from "../../utils/cli-output";
 import { withoutControlCharacters } from "../../utils/untrusted-text";
 import { formatUtcTime, parseReportTime } from "../../utils/utc-time";
 import type { MarketContext } from "../types";
@@ -101,7 +101,7 @@ function proseLines(render: PaneScreenshotResult["render"], title: string): stri
     if (marker !== undefined && LIST_MARKER.test(marker)) body[body.length - 1] = `${marker.trim()} ${line}`;
     else body.push(line);
   }
-  return body.flatMap((line) => wrapText(line, width));
+  return body.flatMap((line) => wrapText(cliPlainText(line), width));
 }
 
 /** Tickers a heading names; a view of more (a watchlist, a screen) is named by its title alone. */

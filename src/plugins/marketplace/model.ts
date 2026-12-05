@@ -452,7 +452,8 @@ export function statusOf(entry: MarketplaceEntry): MarketplaceStatus {
   if (unsupported) return { kind: "unsupported", text: unsupported.toLowerCase() };
   const required = requiredGloomberb(entry.minGloomberb);
   const needsGloomberb: MarketplaceStatus | null = required ? { kind: "needs-gloomberb", text: `needs ${required}` } : null;
-  if (!entry.installed) return needsGloomberb ?? { kind: "none", text: "" };
+  // Said in words, not left blank: a screen reader reads the row's status column too.
+  if (!entry.installed) return needsGloomberb ?? { kind: "none", text: "available" };
   if (!entry.enabled) return { kind: "disabled", text: "off" };
   if (entry.id === CORE_PLUGIN_ID && entry.bundled) return { kind: "enabled", text: "core" };
   if (entry.needsSetup) return { kind: "needs-setup", text: "needs setup" };

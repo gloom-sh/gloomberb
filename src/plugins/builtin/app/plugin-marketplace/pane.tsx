@@ -89,8 +89,11 @@ function categoryLabel(category: string): string {
 
 /**
  * A row reads as a name, a short line and three chips: how many panes, the codes that open them, and
- * how many of its functions Pro unlocks.
+ * how many of its functions Pro unlocks. A narrow pane leaves PRO, then FUNCTIONS, past its edge
+ * (COLUMN_DROP_ORDER), which says so and scrolls to them on Shift+Right.
  */
+const COLUMN_DROP_ORDER = ["pro", "functions"] as const;
+
 function buildColumns(width: number, fit: { functions: number; status: number }): Column[] {
   const nameWidth = Math.min(23, Math.max(14, Math.floor(width * 0.2)));
   // The description takes what the other columns leave; the chips take what they need.
@@ -98,8 +101,8 @@ function buildColumns(width: number, fit: { functions: number; status: number })
     { id: "name", label: "PLUGIN", width: nameWidth, align: "left" },
     { id: "tagline", label: "DESCRIPTION", width: 16, align: "left", flexGrow: 1 },
     { id: "panes", label: "PANES", width: 5, align: "right" },
-    ...(width >= 80 ? [{ id: "functions" as const, label: "FUNCTIONS", width: fit.functions, align: "left" as const }] : []),
-    ...(width >= 96 ? [{ id: "pro" as const, label: "PRO", width: 3, align: "right" as const }] : []),
+    { id: "functions", label: "FUNCTIONS", width: fit.functions, align: "left" },
+    { id: "pro", label: "PRO", width: 3, align: "right" },
     { id: "status", label: "STATUS", width: fit.status, align: "left" },
   ];
 }
@@ -920,7 +923,8 @@ export function PluginMarketplacePane({ focused, width, height }: PaneProps) {
   if (canOpen) hints.push({ id: "open-pane", key: "p", label: "ane", onPress: openSelected });
   if (canLog) hints.push({ id: "log", key: "d", label: "ebug log", onPress: openLog });
   if (canRemove) hints.push({ id: "remove", key: "x", label: " remove", onPress: () => { void removeSelected(); } });
-  if (host) hints.push({ id: "packs", key: "a", label: "pply pack", title: "Apply a starter pack", onPress: () => { void choosePack(); } });
+  // A starter pack is the list's, not one plugin's: its detail does not offer it.
+  if (host && !detailOpen) hints.push({ id: "packs", key: "a", label: "pply pack", title: "Apply a starter pack", onPress: () => { void choosePack(); } });
   // A built-in has no repository; its page on gloom.sh shows it at work.
   const seeItUrl = selected?.bundled ? registryPluginUrl(selected.id) : null;
   if (seeItUrl) hints.push({ id: "see-it", key: "o", label: " see it", title: "See it on gloom.sh", onPress: () => openUrl(seeItUrl) });
@@ -1028,6 +1032,7 @@ export function PluginMarketplacePane({ focused, width, height }: PaneProps) {
         rootWidth={width}
         rootHeight={height}
         columns={columns}
+        columnDropOrder={COLUMN_DROP_ORDER}
         items={rows}
         getItemKey={rowKey}
         sortColumnId={null}
