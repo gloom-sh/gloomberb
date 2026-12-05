@@ -181,18 +181,28 @@ export function verifiedUsDailyClose(
 
 /**
  * Reconcile a US daily cash row with its verified regular close.
- * A finalized non-partial bar whose close already matches the verified close
- * and whose OHLC values pass integrity checks keeps its full OHLCV fields;
- * partial, mismatched, or inconsistent rows keep only the verified close.
+ * Only a bar carrying positive server provenance that it is a final regular-session
+ * OHLCV row (`regularSessionFinal: true`, not partial/unsettled/synthetic), whose
+ * close matches the verified close within tolerance and whose reconciled OHLC values
+ * pass integrity checks after substituting the verified close, keeps its full OHLCV
+ * fields. Any unverified, partial, mismatched, or inconsistent row keeps only the
+ * verified close.
  */
 export function reconcileUsDailyClose(points: PricePoint[], quote: Quote | null | undefined, options: SessionBarOptions): PricePoint[] {
   const last = points.at(-1);
   const observation = verifiedUsDailyClose(last, quote, options);
   if (!last || !observation) return points;
   const { close } = observation;
+  if (!last.partial && last.close === close && last.open == null && last.high == null && last.low == null
+    && last.volume == null && last.venueVolume == null && last.volumeBasis == null) return points;
+  const positiveRegularSession = last.regularSessionFinal === true
+    && !last.partial && !last.unsettled && !last.filled && !last.quoteOnly && !last.quoteDerived;
   const closeTolerance = Math.max(1e-7, Math.abs(close) * 1e-6);
-  if (!last.partial && Math.abs(last.close - close) <= closeTolerance && !pricePointIntegrity(last)) {
-    return last.close === close ? points : [...points.slice(0, -1), { ...last, close }];
+  if (positiveRegularSession && Math.abs(last.close - close) <= closeTolerance) {
+    const reconciled = last.close === close ? last : { ...last, close };
+    if (!pricePointIntegrity(reconciled)) {
+      return reconciled === last ? points : [...points.slice(0, -1), reconciled];
+    }
   }
   return [...points.slice(0, -1), { date: last.date, close }];
 }

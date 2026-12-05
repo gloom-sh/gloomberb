@@ -1185,6 +1185,8 @@ export interface PricePoint {
   closeRebuilt?: boolean;
   /** FX daily bar whose source repeated open as close with no valid replacement; excluded from returns (`pricePointCloseCopied`). */
   closeCopied?: boolean;
+  /** US daily cash bar positively verified by the server as a finalized regular-session OHLCV bar. */
+  regularSessionFinal?: boolean;
 }
 
 export interface StatementHistoryAttempt {

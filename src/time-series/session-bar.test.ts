@@ -13,7 +13,7 @@ const apple: Quote = {
 };
 const options = { now: saturday, barSize: "1d" as const };
 
-test("history and completed-close consumers keep finalized OHLCV when close matches regular close, and strip suspect or partial rows to the verified close", () => {
+test("history and completed-close consumers require positive regular-session finality provenance and post-reconcile OHLC validity before keeping OHLCV", () => {
   const prior = { date: new Date("2026-11-25"), open: 353.48, high: 356.75, low: 345.13, close: 355.58, volume: 54_285_300 };
   for (const { quote, row } of [
     { quote: apple, row: { date: day, open: 358.21, high: 359.5, low: 355.64, close: 359.25, volume: 22_825_593 } },
@@ -21,20 +21,35 @@ test("history and completed-close consumers keep finalized OHLCV when close matc
       row: { date: day, open: 725.86, high: 731.3, low: 719.61, close: 731.3, volume: 40_502_032 } },
   ]) {
     const stripped = [prior, { date: day, close: quote.regularClose }];
-    // Mismatched close, partial rows, or OHLC integrity violations keep only the verified close.
+    // Unflagged same-close contaminated extended-hours row (missing regularSessionFinal, extended-hours H/L/V
+    // whose close traded back to regularClose), mismatched close, partial/unsettled rows, or bad OHLC all strip to close only.
     for (const latest of [
       row,
-      { ...row, partial: true },
+      { ...row, close: quote.regularClose!, high: row.high + 4.5, low: row.low - 3.2, volume: row.volume + 8_000_000 },
+      { ...row, partial: true, regularSessionFinal: true },
+      { ...row, unsettled: true, close: quote.regularClose!, regularSessionFinal: true },
       { date: day, close: quote.regularClose!, partial: true },
-      { ...row, high: quote.regularClose! - 5, close: quote.regularClose! },
+      { ...row, high: quote.regularClose! - 5, close: quote.regularClose!, regularSessionFinal: true },
     ]) {
       expect(withSessionBar([prior, latest], quote, options)).toEqual(stripped);
       expect(finalDailyBars([prior, latest], options, quote)).toEqual(stripped);
     }
-    // A finalized non-partial bar whose close already matches regularClose and passes OHLC integrity keeps full OHLCV.
-    const finalized = { ...row, close: quote.regularClose! };
+    // Tolerance-boundary integrity: substituting the verified close must never leave close > high or close < low.
+    const aboveHigh: PricePoint = {
+      ...row, high: quote.regularClose! - 0.0002, close: quote.regularClose! - 0.0002, regularSessionFinal: true,
+    };
+    const belowLow: PricePoint = {
+      ...row, low: quote.regularClose! + 0.0002, close: quote.regularClose! + 0.0002, regularSessionFinal: true,
+    };
+    expect(withSessionBar([prior, aboveHigh], quote, options)).toEqual(stripped);
+    expect(withSessionBar([prior, belowLow], quote, options)).toEqual(stripped);
+
+    // Positively flagged regular-session final bar matching regularClose (exact or valid in-range tolerance) keeps full OHLCV.
+    const finalized: PricePoint = { ...row, close: quote.regularClose!, regularSessionFinal: true };
     expect(withSessionBar([prior, finalized], quote, options)).toEqual([prior, finalized]);
     expect(finalDailyBars([prior, finalized], options, quote)).toEqual([prior, finalized]);
+    const withinTol: PricePoint = { ...row, close: quote.regularClose! - 0.0001, regularSessionFinal: true };
+    expect(withSessionBar([prior, withinTol], quote, options)).toEqual([prior, finalized]);
   }
 });
 

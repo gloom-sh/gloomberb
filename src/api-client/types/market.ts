@@ -42,6 +42,8 @@ export interface CloudPricePointPayload {
    * (none, or one over 5% away): the close is no day's close.
    */
   closeCopied?: boolean;
+  /** True when the server verified this daily bar as a finalized regular-session OHLCV row. */
+  regularSessionFinal?: boolean;
 }
 
 type CloudMarketStatus =
