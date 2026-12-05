@@ -1,6 +1,9 @@
 import { describe, expect, test } from "bun:test";
 import { existsSync } from "fs";
+import { mkdtemp, rm } from "fs/promises";
+import { tmpdir } from "os";
 import { dirname, join, relative, resolve } from "path";
+import { buildViewBundle, electrobunViewPath } from "../renderers/dom/build-assets";
 
 const SOURCE_ROOT = process.cwd();
 /** Matches across lines, so a multi-line `import { … } from` is not missed. Group 1 marks `import type`. */
@@ -95,5 +98,26 @@ describe("browser entry import graph", () => {
 
       expect(violations).toEqual([]);
     });
+  }
+});
+
+test("the desktop build ships on-demand listing data outside its startup script", async () => {
+  const outdir = await mkdtemp(join(tmpdir(), "gloom-view-build-"));
+  try {
+    const { script } = await buildViewBundle({
+      entrypoint: electrobunViewPath("main.tsx"),
+      outdir,
+      sourcemap: "external",
+      define: { __GLOOMBERB_API_URL__: JSON.stringify("") },
+      failureMessage: "Desktop view build failed",
+      missingEntryMessage: "Desktop view build did not emit an entry",
+    });
+    const { sources }: { sources: string[] } = await Bun.file(`${script}.map`).json();
+    for (const [chunk, data] of [["major-listings", "major-listings.chunk.ts"], ["japanese-names", "japanese-names.json"]]) {
+      expect(sources.some((source) => source.endsWith(`/tickers/search/${data}`)), data).toBe(false);
+      expect(await Bun.file(join(outdir, `${chunk}.chunk.js`)).exists(), chunk).toBe(true);
+    }
+  } finally {
+    await rm(outdir, { recursive: true, force: true });
   }
 });
