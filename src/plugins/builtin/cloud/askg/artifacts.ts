@@ -10,10 +10,19 @@ import type {
   ASKGArtifactTable,
 } from "./protocol";
 
-const MAX_KPIS = 6;
-const MAX_CHARTS = 4;
-const MAX_TABLES = 3;
-const MAX_EXCERPTS = 6;
+/**
+ * Most of each kind a turn keeps. An answer that places its blocks may name
+ * any its reads produced, so these are generous; a view that stacks them
+ * under the answer shows its own few (answer-artifacts.tsx).
+ */
+const MAX_KPIS = 32;
+const MAX_CHARTS = 16;
+const MAX_TABLES = 16;
+const MAX_EXCERPTS = 12;
+/** Rows kept of one table: what a script may draw (the platform's ASKG_DRAWN_BLOCK_LIMITS). */
+const MAX_TABLE_ROWS = 60;
+/** Quotes kept from one group. */
+const MAX_EXCERPT_ITEMS = 6;
 const MAX_CITATIONS = 64;
 
 function record(value: unknown): Record<string, unknown> | null {
@@ -55,7 +64,10 @@ function chart(value: unknown): ASKGArtifactChart | null {
   const raw = record(value);
   const id = line(raw?.id, 96);
   const title = line(raw?.title);
-  if (!raw || !id || !title || (raw.kind !== "line" && raw.kind !== "bar")) return null;
+  // The platform names the drawing `chartType`, with `multi_line` for several lines in one frame.
+  const drawing = raw?.kind ?? raw?.chartType;
+  const kind = drawing === "bar" ? "bar" : drawing === "line" || drawing === "multi_line" ? "line" : null;
+  if (!raw || !id || !title || !kind) return null;
   const series = items(raw.series, 6, (value) => {
     const item = record(value);
     const label = line(item?.label);
@@ -68,7 +80,7 @@ function chart(value: unknown): ASKGArtifactChart | null {
     });
     return points.some((point) => point.y !== null) ? { label, unit: line(item.unit), points } : null;
   });
-  return series.length ? { id, title, kind: raw.kind, subtitle: line(raw.subtitle), unit: line(raw.unit), source: line(raw.source), series } : null;
+  return series.length ? { id, title, kind, subtitle: line(raw.subtitle), unit: line(raw.unit), source: line(raw.source), series } : null;
 }
 
 function table(value: unknown): ASKGArtifactTable | null {
@@ -86,7 +98,7 @@ function table(value: unknown): ASKGArtifactTable | null {
     keys.add(key);
     return { key, label, align: column.align === "left" || column.align === "right" ? column.align : undefined };
   });
-  const rows = items<ASKGArtifactTable["rows"][number]>(raw.rows, 25, (value) => {
+  const rows = items<ASKGArtifactTable["rows"][number]>(raw.rows, MAX_TABLE_ROWS, (value) => {
     const row = record(value);
     if (!row) return null;
     return Object.fromEntries(columns.map(({ key }) => {
@@ -111,7 +123,7 @@ function excerpt(value: unknown): ASKGArtifactExcerpt | null {
   const id = line(raw?.id, 96);
   const title = line(raw?.title);
   if (!raw || !id || !title) return null;
-  const excerpts = items(raw.items, MAX_EXCERPTS, excerptItem);
+  const excerpts = items(raw.items, MAX_EXCERPT_ITEMS, excerptItem);
   return excerpts.length ? { id, title, source: line(raw.source), items: excerpts } : null;
 }
 

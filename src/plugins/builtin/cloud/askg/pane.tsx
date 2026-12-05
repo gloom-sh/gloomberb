@@ -84,7 +84,8 @@ import {
   type ASKGSourceTarget,
 } from "./sources";
 import { AnswerSources, answerSourceLabel } from "./answer-sources";
-import { AnswerArtifacts } from "./answer-artifacts";
+import { AnswerArtifacts, PlacedBlock, useBlockColumn } from "./answer-artifacts";
+import { answerSegments, withoutBlockTags } from "./placed-blocks";
 import { AnswerFollowUps, followUpKey } from "./answer-follow-ups";
 import { openSharedPane } from "../../../../shares/open";
 import { createShare, openLiveShareUrl } from "../../../../shares/api";
@@ -540,8 +541,18 @@ function TurnView({
   const colors = useThemeColors();
   // The server holds back the questions to ask next and leaves the blank lines before them, which would open a gap under the answer.
   const answerText = turn.answer.replace(/^(?:[ \t]*\r?\n)+/, "").trimEnd();
+  // An answer that places its blocks reads as text and blocks in the order written; any other is its text, with its blocks under it.
+  const streaming = turn.status === "streaming";
+  const segments = useMemo(
+    () => (turn.placed ? answerSegments(answerText, turn.artifacts, streaming) : null),
+    [answerText, streaming, turn.artifacts, turn.placed],
+  );
   // A citation opens its source and shows its chip's number; one that opens nothing stays text.
   const answer = useMemo(() => linkCitations(answerText, sources), [answerText, sources]);
+  const segmentTexts = useMemo(
+    () => segments?.map((segment) => (segment.kind === "text" ? linkCitations(segment.text, sources) : "")) ?? null,
+    [segments, sources],
+  );
   const openLink = useCallback((href: string) => {
     const ref = sourceRefFromHref(href);
     const source = ref === null ? undefined : sources.find((entry) => entry.ref === ref);
@@ -552,11 +563,30 @@ function TurnView({
   // table is laid out in characters, so it is fitted to that column's measure.
   const { nativePaneChrome } = useUiCapabilities();
   const answerWidth = nativePaneChrome ? Math.min(width, READER_MEASURE_CHARACTERS) : width;
+  // A chart or a table is laid out in cells, so it takes the cells that column has.
+  const blockColumn = useBlockColumn(answerWidth);
   return (
     <Box flexDirection="column" paddingTop={1}>
+      {blockColumn.rule}
       <TurnQuestion text={turn.prompt} width={width} />
       {tools}
-      {answerText ? (
+      {segments ? segments.map((segment, index) => (segment.kind === "text" ? (
+        <Box key={index} paddingTop={1}>
+          <MarkdownText
+            text={segmentTexts?.[index] ?? segment.text}
+            lineWidth={answerWidth}
+            catalog={catalog}
+            textColor={colors.text}
+            openTicker={openTicker}
+            onOpenLink={openLink}
+            readsLink={isSourceLink}
+            linkChips
+            badgeLogos
+          />
+        </Box>
+      ) : (
+        <PlacedBlock key={index} segment={segment} width={blockColumn.width} openTicker={openTicker} />
+      ))) : answerText ? (
         <Box paddingTop={1}>
           <MarkdownText
             text={answer}
@@ -571,14 +601,14 @@ function TurnView({
           />
         </Box>
       ) : null}
-      {turn.artifacts ? (
+      {!segments && turn.artifacts ? (
         <AnswerArtifacts
           artifacts={turn.artifacts}
-          width={answerWidth}
+          width={blockColumn.width}
           openTicker={openTicker}
         />
       ) : null}
-      {turn.status === "streaming" ? <TurnProgress turn={turn} /> : null}
+      {turn.status === "streaming" ? <TurnProgress turn={turn} width={width} /> : null}
       {finished ? (
         <AnswerSources
           sources={sources}
@@ -1372,7 +1402,7 @@ export function ASKGPane({ paneId, focused, width, height }: PaneProps) {
       const linkOf = (source: ASKGAnswerSource) => (
         source.target.kind === "pane" ? links.get(formatSourceCommand(source.target.command)) ?? null : null
       );
-      const text = answerWithSourceLinks(turn.answer, sources, (source) => ({
+      const text = answerWithSourceLinks(withoutBlockTags(turn.answer), sources, (source) => ({
         label: answerSourceLabel(source, displayContext),
         url: linkOf(source),
       }));

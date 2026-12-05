@@ -378,9 +378,15 @@ function signInOnPro(answer: (path: string, url: URL) => Response): void {
 
 const FIXTURE_AT = "2026-08-07T14:00:00.000Z";
 const ASKG_QUESTION = "How did Lumen Instrument Works' margins move over the last four quarters, and what drove the change?";
-/** An invented answer in the shapes Ask Gloom writes: a heading, paragraphs, a table, a list, citations. */
+/**
+ * An invented answer in the shapes Ask Gloom writes: a heading, paragraphs, a
+ * table, a list, citations, and the blocks it places where they belong (a
+ * strip of figures, bars by quarter, a line through the quarters, a table).
+ */
 const ASKG_ANSWER = [
   "## Margins over the last four quarters",
+  "",
+  "[[kpi:kpi_1,kpi_2,kpi_3]]",
   "",
   "Gross margin rose from 44.1% to 46.2% over the year [1], mostly from better yields on the new lens line in the river studio. Operating margin moved less, because the company added service staff in two regions and paid for moving its classroom kit assembly [2].",
   "",
@@ -390,6 +396,9 @@ const ASKG_ANSWER = [
   "| Q4 2025 | $139.5M | 44.8% | 12.9% |",
   "| Q1 2026 | $142.2M | 45.3% | 13.1% |",
   "| Q2 2026 | $148.0M | 46.2% | 13.6% |",
+  "",
+  "[[chart:chart_1]]",
+  "[[chart:chart_2]]",
   "",
   "What moved it:",
   "",
@@ -406,7 +415,35 @@ const ASKG_ANSWER = [
   "| Observatory work | $31.4M | $34.3M | $35.0M | $35.9M | +14.3% |",
   "",
   "The company expects a gross margin of about 46% for the full year [2], so the second half should look like this quarter rather than better.",
+  "",
+  "[[table:table_1]]",
 ].join("\n");
+
+const ASKG_QUARTERS = ["Q3 2025", "Q4 2025", "Q1 2026", "Q2 2026"];
+const askgPoints = (values: number[]) => values.map((y, index) => ({ x: ASKG_QUARTERS[index]!, y }));
+/** The blocks the invented answer places, as a transcript keeps them on the reads that produced them. */
+const ASKG_READ_BLOCKS = {
+  kpis: [
+    { id: "kpi_1", label: "Revenue, Q2 2026", value: "$148.0M", delta: "+13.0% on the year", tone: "pos" },
+    { id: "kpi_2", label: "Gross margin", value: "46.2%", delta: "+2.1 pts", tone: "pos" },
+    { id: "kpi_3", label: "Operating margin", value: "13.6%", delta: "+1.2 pts", tone: "neutral" },
+  ],
+};
+const ASKG_DRAWN_BLOCKS = {
+  charts: [
+    { id: "chart_1", title: "Revenue by quarter", unit: "$M", chartType: "bar", series: [{ label: "Revenue", points: askgPoints([131.0, 139.5, 142.2, 148.0]) }] },
+    {
+      id: "chart_2", title: "Margins by quarter", unit: "%", chartType: "multi_line",
+      series: [{ label: "Gross margin", points: askgPoints([44.1, 44.8, 45.3, 46.2]) }, { label: "Operating margin", points: askgPoints([12.4, 12.9, 13.1, 13.6]) }],
+    },
+  ],
+  tables: [{
+    id: "table_1",
+    title: "Service staff by region",
+    columns: [{ key: "region", label: "Region" }, { key: "staff", label: "Staff", align: "right" }, { key: "added", label: "Added this year", align: "right" }],
+    rows: [{ region: "River valley", staff: 212, added: 31 }, { region: "North coast", staff: 148, added: 22 }, { region: "Highlands", staff: 96, added: 0 }],
+  }],
+};
 
 /** Two functions a cited read opens, so the answer's citations are chips that open them. */
 function askgSourceRegistry(): PluginRegistry {
@@ -435,7 +472,11 @@ function installAskgFetches(): void {
           { seq: 1, role: "user", text: ASKG_QUESTION, tools: [], turnId: "turn-fixture", createdAt: FIXTURE_AT },
           {
             seq: 2, role: "assistant", text: ASKG_ANSWER, turnId: "turn-fixture", createdAt: FIXTURE_AT, feedback: null,
-            tools: [tool(1, "company.financials", { symbol: "LUMN" }), tool(2, "company.profile", { symbol: "LUMN" })],
+            tools: [
+              { ...tool(1, "company.financials", { symbol: "LUMN" }), blocks: ASKG_READ_BLOCKS },
+              tool(2, "company.profile", { symbol: "LUMN" }),
+              { toolCallId: "call-script", name: "run_script", origin: "server", status: "ok", rowCount: 2, blocks: ASKG_DRAWN_BLOCKS },
+            ],
           },
         ],
       });

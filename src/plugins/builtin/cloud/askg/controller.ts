@@ -117,6 +117,8 @@ function turnCapabilities(session: ASKGSessionStartResponse): ASKGCapabilities |
     ...(session.capabilities?.sources === 1 ? { sources: 1 as const } : {}),
     ...(session.capabilities?.followUps === 1 ? { followUps: 1 as const } : {}),
     ...(session.capabilities?.artifacts === 1 ? { artifacts: 1 as const } : {}),
+    ...(session.capabilities?.progress === 1 ? { progress: 1 as const } : {}),
+    ...(session.capabilities?.placement === 1 ? { placement: 1 as const } : {}),
   };
   return Object.keys(capabilities).length > 0 ? capabilities : null;
 }

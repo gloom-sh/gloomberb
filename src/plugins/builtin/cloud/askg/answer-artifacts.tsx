@@ -1,9 +1,10 @@
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState, type ReactNode } from "react";
 import {
   Badge,
   Button,
   ColumnGrid,
   openUrl,
+  RatioBar,
   resolveChartPalette,
   SectionHeading,
   StatGrid,
@@ -17,12 +18,16 @@ import {
 import { CompanyBadge, normalizeBadgeSymbol } from "../../../../components/company-badge";
 import { quoteBlockStyle, terminalAccentTint } from "../../../../components/ui/quote";
 import { useThemeColors } from "../../../../theme/theme-context";
-import { Box, Span, Text, TextAttributes, useUiCapabilities } from "../../../../ui";
+import { Box, Span, Text, TextAttributes, useUiCapabilities, type BoxRenderable } from "../../../../ui";
+import { useMeasuredCells } from "../../../../ui/measured-cells";
+import { displayWidth } from "../../../../utils/format";
 import type { ASKGTurnArtifacts } from "./model";
+import type { ASKGAnswerSegment } from "./placed-blocks";
 import { artifactUrlDestination } from "./artifacts";
 import type {
   ASKGArtifactChart,
   ASKGArtifactExcerptItem,
+  ASKGArtifactKpi,
   ASKGArtifactTable,
 } from "./protocol";
 
@@ -58,6 +63,18 @@ function formatCompact(value: number): string {
   return value.toLocaleString("en-US", { maximumFractionDigits: 2 });
 }
 
+const CURRENCY_UNIT_RE = /^([$€£¥])\s*(.*)$/;
+
+/** A value with its unit the way it is read: `$131M`, `46.2%`, `1.2M shares`. */
+function withUnit(value: number, unit: string): string {
+  const text = formatCompact(value);
+  if (!unit) return text;
+  if (unit === "%") return `${text}%`;
+  const currency = CURRENCY_UNIT_RE.exec(unit);
+  if (currency) return `${value < 0 ? "-" : ""}${currency[1]}${formatCompact(Math.abs(value))}${currency[2]}`;
+  return `${text} ${unit}`;
+}
+
 function stripTags(raw: string): string {
   return raw.replace(/<[^>]+>/g, "");
 }
@@ -81,14 +98,57 @@ function renderHighlightedSegments(raw: string, highlightColor: string) {
   });
 }
 
-function ArtifactChartCard({
-  chart,
-  width,
-}: {
-  chart: ASKGArtifactChart;
-  width: number;
-}) {
+/**
+ * The cells an answer's blocks have to draw in. The terminal lays a block out
+ * in the columns it is given. The desktop's reading column is counted in
+ * characters of its type, which are narrower than a cell, so the column
+ * itself is measured, on a rule that holds no height, and a chart or a table
+ * drawn for a count of cells ends where the text beside it does.
+ */
+export function useBlockColumn(width: number): { rule: ReactNode; width: number } {
+  const { nativePaneChrome } = useUiCapabilities();
+  const ruleRef = useRef<BoxRenderable | null>(null);
+  const measured = useMeasuredCells(ruleRef, { width, height: 0 });
+  return {
+    rule: nativePaneChrome ? <Box ref={ruleRef} height={0} flexShrink={0} /> : null,
+    width: nativePaneChrome ? Math.max(1, Math.floor(Math.min(width, measured.width))) : width,
+  };
+}
+
+/** A chart's series with the points that can be drawn, in the order sent. */
+function drawableSeries(chart: ASKGArtifactChart) {
+  return chart.series
+    .map((series) => ({
+      label: series.label,
+      unit: series.unit ?? chart.unit ?? "",
+      points: series.points.filter((point): point is { x: string; y: number } => (
+        point.y !== null && Number.isFinite(point.y)
+      )),
+    }))
+    .filter((series) => series.points.length > 0);
+}
+
+function chartHeading(chart: ASKGArtifactChart): string {
+  return chart.subtitle || chart.unit ? `${chart.title} (${chart.subtitle ?? chart.unit})` : chart.title;
+}
+
+const LABEL_AXIS_TICKS = 5;
+
+/** Up to five of a line's labels, the first and the last among them, for the axis under it. */
+function axisLabels(labels: readonly string[]): string[] {
+  if (labels.length <= LABEL_AXIS_TICKS) return [...labels];
+  return Array.from({ length: LABEL_AXIS_TICKS }, (_, tick) => (
+    labels[Math.round((tick * (labels.length - 1)) / (LABEL_AXIS_TICKS - 1))]!
+  ));
+}
+
+/**
+ * A line chart: over time when every x is a date, and otherwise through its
+ * labels in the order sent (quarters, fiscal years), evenly spaced.
+ */
+function ArtifactLineChart({ chart, width }: { chart: ASKGArtifactChart; width: number }) {
   const colors = useThemeColors();
+  const { nativePaneChrome } = useUiCapabilities();
   const palette = useMemo(() => resolveChartPalette(colors, "positive"), [colors]);
   const overlayColors = useMemo(
     () => [colors.borderFocused, colors.warning, colors.negative, colors.textBright],
@@ -96,21 +156,22 @@ function ArtifactChartCard({
   );
 
   const built = useMemo(() => {
-    const validSeries = chart.series
-      .map((s) => ({
-        label: s.label,
-        unit: s.unit ?? chart.unit ?? "",
-        points: s.points
-          .map((p) => {
-            const date = parseArtifactDate(p.x);
-            return date && p.y !== null && Number.isFinite(p.y)
-              ? { x: p.x, date, y: p.y }
-              : null;
-          })
-          .filter((p): p is { x: string; date: Date; y: number } => p !== null)
-          .sort((a, b) => a.date.getTime() - b.date.getTime()),
+    const all = drawableSeries(chart);
+    const dated = all.length > 0 && all.every((series) => series.points.every((point) => ISO_DAY_RE.test(point.x) || ISO_MONTH_RE.test(point.x)));
+    const validSeries = all
+      .map((series) => ({
+        ...series,
+        points: dated
+          ? series.points
+            .flatMap((point) => {
+              const date = parseArtifactDate(point.x);
+              return date ? [{ ...point, date }] : [];
+            })
+            .sort((a, b) => a.date.getTime() - b.date.getTime())
+          // A label has no date: each takes the next day, which only orders the points.
+          : series.points.map((point, index) => ({ ...point, date: new Date(Date.UTC(2000, 0, 1 + index)) })),
       }))
-      .filter((s) => s.points.length >= 2);
+      .filter((series) => series.points.length >= 2);
 
     const primary = validSeries[0];
     if (!primary) return null;
@@ -125,15 +186,13 @@ function ArtifactChartCard({
       volume: 0,
     }));
 
-    const indexByDate = new Map<string, number>();
-    for (let i = 0; i < primary.points.length; i += 1) {
-      indexByDate.set(primary.points[i]!.date.toISOString().slice(0, 10), i);
-    }
+    // Other series join the first where they share its x: the same day, or the same label.
+    const keyOf = (point: { x: string; date: Date }) => (dated ? point.date.toISOString().slice(0, 10) : point.x);
+    const indexByKey = new Map(primary.points.map((point, index) => [keyOf(point), index]));
 
     const overlays: StaticChartOverlay[] = validSeries.slice(1, 5).flatMap((series, idx) => {
       const mapped = series.points.flatMap((pt) => {
-        const key = pt.date.toISOString().slice(0, 10);
-        const aligned = indexByDate.get(key);
+        const aligned = indexByKey.get(keyOf(pt));
         return aligned !== undefined ? [{ index: aligned, value: pt.y }] : [];
       });
       if (mapped.length < 2) return [];
@@ -150,23 +209,20 @@ function ArtifactChartCard({
       return {
         label: series.label,
         color: idx === 0 ? palette.lineColor : overlayColors[(idx - 1) % overlayColors.length]!,
-        latestText: `${formatCompact(latest.y)}${series.unit ? ` ${series.unit}` : ""}`,
+        latestText: withUnit(latest.y, series.unit),
       };
     });
 
-    return { points, overlays, legend };
+    return { points, overlays, legend, labels: dated ? null : axisLabels(primary.points.map((point) => point.x)) };
   }, [chart, overlayColors, palette.lineColor]);
 
   if (!built) return null;
-  const chartWidth = Math.max(36, width - 2);
-
-  const chartHeading = chart.subtitle || chart.unit
-    ? `${chart.title} (${chart.subtitle ?? chart.unit})`
-    : chart.title;
+  // The desktop gives the column it measured; the terminal's is the pane's, less its inset.
+  const chartWidth = nativePaneChrome ? Math.max(24, width) : Math.max(36, width - 2);
 
   return (
     <Box flexDirection="column" paddingTop={1} gap={0} data-gloom-role="askg-artifact-chart">
-      <SectionHeading title={chartHeading} />
+      <SectionHeading title={chartHeading(chart)} />
       <Box flexDirection="row" flexWrap="wrap" gap={2} paddingBottom={0}>
         {built.legend.map((item, idx) => (
           <Box key={idx} flexDirection="row" gap={1}>
@@ -183,7 +239,8 @@ function ArtifactChartCard({
         height={10}
         mode="line"
         colors={palette}
-        showTimeAxis
+        showTimeAxis={built.labels === null}
+        xAxisLabels={built.labels ?? undefined}
         yAxisLabel={chart.unit ?? undefined}
         formatYAxisValue={(val) => formatCompact(val)}
       />
@@ -191,7 +248,109 @@ function ArtifactChartCard({
   );
 }
 
+const MAX_BAR_ROWS = 24;
+const BAR_LABEL_MAX = 22;
+const BAR_VALUE_WIDTH = 10;
+const BAR_GAP = 2;
+
+/**
+ * A bar chart: one row per label with a bar as long as its value against the
+ * largest, and the value beside it. Several series give each label a row per
+ * series, in the series' colour; a value below zero takes the negative colour.
+ */
+function ArtifactBarChart({ chart, width }: { chart: ASKGArtifactChart; width: number }) {
+  const colors = useThemeColors();
+  const seriesColors = useMemo(
+    () => [colors.borderFocused, colors.warning, colors.textBright, colors.positive],
+    [colors],
+  );
+  const built = useMemo(() => {
+    const series = drawableSeries(chart).slice(0, 4);
+    if (series.length === 0) return null;
+    const labels: string[] = [];
+    for (const entry of series) {
+      for (const point of entry.points) {
+        if (!labels.includes(point.x)) labels.push(point.x);
+      }
+    }
+    const shown = labels.slice(0, MAX_BAR_ROWS);
+    const values = series.map((entry) => new Map(entry.points.map((point) => [point.x, point.y])));
+    const largest = Math.max(...series.flatMap((entry) => entry.points.map((point) => Math.abs(point.y))), 0);
+    return { series, labels: shown, values, largest, more: labels.length - shown.length };
+  }, [chart]);
+
+  if (!built) return null;
+  const several = built.series.length > 1;
+  const labelWidth = Math.min(BAR_LABEL_MAX, Math.max(4, ...built.labels.map((label) => label.length)));
+  // The bar takes what the label, the value and the two gaps between them leave.
+  const barWidth = Math.max(8, Math.min(48, width - labelWidth - BAR_VALUE_WIDTH - 2 * BAR_GAP));
+
+  return (
+    <Box flexDirection="column" paddingTop={1} gap={0} data-gloom-role="askg-artifact-bars">
+      <SectionHeading title={chartHeading(chart)} />
+      {several ? (
+        <Box flexDirection="row" flexWrap="wrap" gap={2}>
+          {built.series.map((entry, index) => (
+            <Box key={index} flexDirection="row" gap={1}>
+              <Text fg={seriesColors[index % seriesColors.length]!} attributes={TextAttributes.BOLD}>●</Text>
+              <Text fg={colors.textDim}>{entry.label}</Text>
+            </Box>
+          ))}
+        </Box>
+      ) : null}
+      {built.labels.map((label) => built.series.map((entry, index) => {
+        const value = built.values[index]!.get(label);
+        if (value === undefined) return null;
+        const color = value < 0 ? colors.negative : several ? seriesColors[index % seriesColors.length]! : colors.borderFocused;
+        return (
+          <Box key={`${label}:${index}`} flexDirection="row" gap={BAR_GAP} height={1}>
+            <Box width={labelWidth} flexShrink={0}>
+              <Text fg={index === 0 ? colors.text : colors.textDim} wrapMode="none" truncate>{index === 0 ? label : ""}</Text>
+            </Box>
+            <RatioBar ratio={built.largest > 0 ? Math.abs(value) / built.largest : 0} width={barWidth} color={color} resolution="eighth" track />
+            <Box width={BAR_VALUE_WIDTH} flexShrink={0}>
+              <Text fg={colors.textBright} wrapMode="none" truncate>{withUnit(value, entry.unit)}</Text>
+            </Box>
+          </Box>
+        );
+      }))}
+      {built.more > 0 ? <Text fg={colors.textDim}>{`${built.more} more not shown`}</Text> : null}
+    </Box>
+  );
+}
+
+function ArtifactChartCard({ chart, width }: { chart: ASKGArtifactChart; width: number }) {
+  return chart.kind === "bar"
+    ? <ArtifactBarChart chart={chart} width={width} />
+    : <ArtifactLineChart chart={chart} width={width} />;
+}
+
 const TICKER_COLUMN_RE = /^(ticker|symbol|code|stock|company)$/i;
+const TABLE_COLUMN_GAP = 2;
+const TABLE_COLUMN_MIN = 6;
+/** Room a company's badge takes beside its text. */
+const BADGE_CHROME_WIDTH = 3;
+
+/**
+ * The columns of a table, each as wide as the longest text it holds. Where
+ * they are together too wide for the room, the widest gives way first, a
+ * character at a time, and none below its floor: a column of figures keeps
+ * every digit, so its header is cut before a value is.
+ */
+function tableColumnWidths(columns: ReadonlyArray<{ natural: number; floor: number }>, width: number): number[] {
+  const widths = columns.map((column) => Math.max(column.floor, column.natural));
+  let over = widths.reduce((sum, cellsWide) => sum + cellsWide, 0) + Math.max(0, widths.length - 1) * TABLE_COLUMN_GAP - width;
+  while (over > 0) {
+    let widest = -1;
+    for (let index = 0; index < widths.length; index++) {
+      if (widths[index]! > columns[index]!.floor && (widest < 0 || widths[index]! > widths[widest]!)) widest = index;
+    }
+    if (widest < 0) break;
+    widths[widest] = widths[widest]! - 1;
+    over -= 1;
+  }
+  return widths;
+}
 
 function ArtifactTableCard({
   table,
@@ -217,16 +376,39 @@ function ArtifactTableCard({
 
   const colCount = Math.min(table.columns.length, 6);
   const shownCols = useMemo(() => table.columns.slice(0, colCount), [table.columns, colCount]);
-  const gridWidth = Math.max(36, width);
+  const gridWidth = Math.max(24, width);
+
+  const cells = useMemo(() => visibleRows.map((row) => shownCols.map((col) => {
+    const raw = row[col.key];
+    const text = raw === null || raw === undefined ? "-" : typeof raw === "number" ? formatCompact(raw) : String(raw);
+    if (TICKER_COLUMN_RE.test(col.key)) {
+      const rawTicker = tickerKey ? row[tickerKey] : col.key === "ticker" || col.key === "symbol" ? raw : null;
+      const symbol = typeof rawTicker === "string" ? normalizeBadgeSymbol(rawTicker) : null;
+      if (symbol) return { text, symbol, name: col.key === nameKey && typeof raw === "string" ? raw : undefined };
+    }
+    return { text };
+  })), [nameKey, shownCols, tickerKey, visibleRows]);
+
   const gridColumns: ColumnGridColumn[] = useMemo(() => {
-    const perCol = Math.max(10, Math.floor((gridWidth - Math.max(0, shownCols.length - 1) * 2) / Math.max(1, shownCols.length)));
-    return shownCols.map((col, idx) => ({
-      width: idx === 0 ? Math.max(14, perCol) : perCol,
-      growFrom: idx === 0 ? 12 : undefined,
+    const widths = tableColumnWidths(
+      shownCols.map((col, index) => {
+        const widest = Math.max(0, ...cells.map((row) => displayWidth(row[index]!.text) + ("symbol" in row[index]! ? BADGE_CHROME_WIDTH : 0)));
+        return {
+          natural: Math.max(displayWidth(col.label), widest),
+          floor: col.align === "right" ? Math.max(TABLE_COLUMN_MIN, widest) : TABLE_COLUMN_MIN,
+        };
+      }),
+      gridWidth,
+    );
+    const rest = widths.slice(1).reduce((sum, cellsWide) => sum + cellsWide + TABLE_COLUMN_GAP, 0);
+    return shownCols.map((col, index) => ({
+      // The first column takes what the others leave.
+      width: index === 0 ? Math.max(widths[0]!, gridWidth - rest) : widths[index]!,
+      growFrom: index === 0 ? widths[0]! : undefined,
       align: col.align ?? "left",
-      gapBefore: idx === 0 ? 0 : 2,
+      gapBefore: index === 0 ? 0 : TABLE_COLUMN_GAP,
     }));
-  }, [gridWidth, shownCols]);
+  }, [cells, gridWidth, shownCols]);
 
   const gridRows: ColumnGridCell[][] = useMemo(() => {
     const headerRow: ColumnGridCell[] = shownCols.map((col) => ({
@@ -234,23 +416,13 @@ function ArtifactTableCard({
       color: colors.textMuted,
       attributes: TextAttributes.BOLD,
     }));
-    const dataRows: ColumnGridCell[][] = visibleRows.map((row) => shownCols.map((col) => {
-      const raw = row[col.key];
-      const text = raw === null || raw === undefined ? "-" : typeof raw === "number" ? formatCompact(raw) : String(raw);
-      if (TICKER_COLUMN_RE.test(col.key)) {
-        const rawTicker = tickerKey ? row[tickerKey] : col.key === "ticker" || col.key === "symbol" ? raw : null;
-        const sym = typeof rawTicker === "string" ? normalizeBadgeSymbol(rawTicker) : null;
-        const companyName = col.key === nameKey && typeof raw === "string" ? raw : undefined;
-        if (sym) {
-          return {
-            content: <CompanyBadge symbol={sym} name={companyName} onOpen={openTicker} />,
-          };
-        }
-      }
-      return { text, color: colors.text };
-    }));
+    const dataRows: ColumnGridCell[][] = cells.map((row) => row.map((cell) => (
+      "symbol" in cell && cell.symbol
+        ? { content: <CompanyBadge symbol={cell.symbol} name={cell.name} onOpen={openTicker} /> }
+        : { text: cell.text, color: colors.text }
+    )));
     return [headerRow, ...dataRows];
-  }, [colors.text, colors.textMuted, nameKey, openTicker, shownCols, tickerKey, visibleRows]);
+  }, [cells, colors.text, colors.textMuted, openTicker, shownCols]);
 
   if (table.rows.length === 0 || shownCols.length === 0) return null;
 
@@ -357,6 +529,57 @@ function ArtifactExcerptCard({
   );
 }
 
+function kpiStatItems(kpis: readonly ASKGArtifactKpi[]): StatItem[] {
+  return kpis.slice(0, 6).map((kpi) => ({
+    id: kpi.id,
+    label: kpi.label,
+    value: kpi.value,
+    detail: kpi.delta ?? undefined,
+    tone: kpi.tone === "pos" ? "positive" : kpi.tone === "neg" ? "negative" : "neutral",
+  }));
+}
+
+/**
+ * One block where the answer placed it (placed-blocks.ts): a strip of
+ * figures, a chart or several set together, a table, or quoted passages.
+ * Drawn with the same parts as the blocks stacked under an older answer.
+ */
+export function PlacedBlock({
+  segment,
+  width,
+  openTicker,
+}: {
+  segment: Exclude<ASKGAnswerSegment, { kind: "text" }>;
+  /** The cells the block has to draw in (`useBlockColumn`). */
+  width: number;
+  openTicker: (symbol: string) => void;
+}) {
+  if (segment.kind === "kpis") {
+    return (
+      <Box paddingTop={1} data-gloom-role="askg-placed-kpis">
+        <StatGrid items={kpiStatItems(segment.kpis)} width={Math.max(36, width)} />
+      </Box>
+    );
+  }
+  if (segment.kind === "charts") {
+    return (
+      <Box flexDirection="column" data-gloom-role="askg-placed-charts">
+        {segment.charts.map((chart) => <ArtifactChartCard key={chart.id} chart={chart} width={width} />)}
+      </Box>
+    );
+  }
+  if (segment.kind === "table") {
+    return <ArtifactTableCard table={segment.table} width={width} openTicker={openTicker} />;
+  }
+  return (
+    <Box flexDirection="column" gap={1} paddingTop={1} data-gloom-role="askg-placed-excerpts">
+      {segment.excerpts.flatMap((group) => group.items).map((item) => (
+        <ArtifactExcerptCard key={item.id} item={item} width={width} openTicker={openTicker} />
+      ))}
+    </Box>
+  );
+}
+
 export function AnswerArtifacts({
   artifacts,
   width,
@@ -366,16 +589,7 @@ export function AnswerArtifacts({
   width: number;
   openTicker: (symbol: string) => void;
 }) {
-  const kpiItems: StatItem[] = useMemo(
-    () => artifacts.kpis.slice(0, 6).map((kpi) => ({
-      id: kpi.id,
-      label: kpi.label,
-      value: kpi.value,
-      detail: kpi.delta ?? undefined,
-      tone: kpi.tone === "pos" ? "positive" : kpi.tone === "neg" ? "negative" : "neutral",
-    })),
-    [artifacts.kpis],
-  );
+  const kpiItems: StatItem[] = useMemo(() => kpiStatItems(artifacts.kpis), [artifacts.kpis]);
 
   const charts = artifacts.charts.slice(0, MAX_CHARTS);
   const tables = artifacts.tables.slice(0, MAX_TABLES);

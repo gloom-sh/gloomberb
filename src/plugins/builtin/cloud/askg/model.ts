@@ -1,4 +1,5 @@
 import { MISSING_VALUE } from "../../../../utils/format";
+import { plainUntrustedLine, sliceWholeCharacters } from "../../../../utils/untrusted-text";
 import type {
   ASKGClientErrorCode,
   ASKGConversationDetail,
@@ -12,6 +13,7 @@ import type {
   ASKGArtifactTable,
   ASKGFeedback,
   ASKGLimits,
+  ASKGProgressStage,
   ASKGSseEvent,
   ASKGToolCallEvent,
   JsonValue,
@@ -22,6 +24,7 @@ import type {
 } from "./protocol";
 import { capToolNote } from "./notes";
 import { ingestArtifacts } from "./artifacts";
+import { hasBlockTags } from "./placed-blocks";
 
 /** What a call that waited too long for approval says, in the timeline and to Gloom. */
 export const NOT_APPROVED_IN_TIME_NOTE = "Not approved in time, so nothing was changed.";
@@ -102,6 +105,24 @@ export interface ASKGTurnArtifacts {
   citations: ASKGArtifactCitation[];
 }
 
+/** One line the turn sent about its own work: what it is checking, or what it has found so far. */
+interface ASKGProgressNote {
+  id: string;
+  stage: Exclude<ASKGProgressStage, "thinking">;
+  headline?: string;
+  body: string;
+}
+
+/** What a turn said it was doing while it worked. Never stored: a reopened answer has none. */
+interface ASKGTurnProgress {
+  /** What the model is turning over now; each replaces the one before. */
+  thinking?: string;
+  notes: ASKGProgressNote[];
+}
+
+/** Most notes a turn keeps; the server sends at most four. */
+const MAX_PROGRESS_NOTES = 6;
+
 export interface ASKGTurn {
   id: string;
   /** Server turn id, known once the stream announces itself. */
@@ -120,10 +141,27 @@ export interface ASKGTurn {
   followUps?: string[];
   /** Structured charts, tables, KPIs, highlighted excerpts, and citations emitted by server tools. */
   artifacts?: ASKGTurnArtifacts;
+  /**
+   * The answer places its own blocks (`[[chart:chart_1]]`, placed-blocks.ts):
+   * the server said so for this turn, or a stored answer holds a tag. Only
+   * the blocks it places are drawn, where it places them.
+   */
+  placed?: true;
+  /** What the turn said it was doing, while it works and until the app closes. */
+  progress?: ASKGTurnProgress;
 }
 
-/** What a server adds to the prompt version of a turn whose reads it numbered. */
-const SOURCES_PROMPT_VERSION_SUFFIX = "+sources";
+/**
+ * What a server adds to a turn's prompt version for each optional section it
+ * was sent, after a `+`: `askg-v18-scripts+blocks1+sources`.
+ */
+function promptVersionMarks(promptVersion: unknown): string[] {
+  return typeof promptVersion === "string" ? promptVersion.split("+").slice(1) : [];
+}
+/** The server numbered the turn's reads for the answer to cite. */
+const SOURCES_PROMPT_MARK = "sources";
+/** The answer places its own blocks; the digits are the section's revision. */
+const PLACEMENT_PROMPT_MARK = /^blocks\d+$/;
 
 export interface ASKGConversationState {
   sessionId: string | null;
@@ -326,11 +364,37 @@ function applyEvent(
         null,
         (current) => {
           const named = current.remoteTurnId ? current : { ...current, remoteTurnId: event.turnId };
-          return event.promptVersion?.endsWith(SOURCES_PROMPT_VERSION_SUFFIX) && !named.numbered
-            ? { ...named, numbered: true }
+          const marks = promptVersionMarks(event.promptVersion);
+          const numbered = marks.includes(SOURCES_PROMPT_MARK) && !named.numbered;
+          const placed = marks.some((mark) => PLACEMENT_PROMPT_MARK.test(mark)) && !named.placed;
+          return numbered || placed
+            ? { ...named, ...(numbered ? { numbered: true as const } : {}), ...(placed ? { placed: true as const } : {}) }
             : named;
         },
       );
+    }
+    case "progress": {
+      const body = typeof event.body === "string" ? plainUntrustedLine(sliceWholeCharacters(event.body, 500)) : "";
+      if (!body || typeof event.turnId !== "string") return next;
+      const headline = typeof event.headline === "string"
+        ? plainUntrustedLine(sliceWholeCharacters(event.headline, 140)) || undefined
+        : undefined;
+      return patchTurn(next, event.turnId, (turn) => {
+        // Once the answer is being written, the answer is the progress.
+        if (turn.status !== "streaming" || turn.answer.trim()) return turn;
+        const progress = turn.progress ?? { notes: [] };
+        if (event.stage === "thinking") return { ...turn, progress: { ...progress, thinking: body } };
+        if (event.stage !== "opening" && event.stage !== "finding") return turn;
+        const id = typeof event.id === "string" && event.id ? event.id : `p${progress.notes.length + 1}`;
+        if (progress.notes.some((note) => note.id === id) || progress.notes.length >= MAX_PROGRESS_NOTES) return turn;
+        return {
+          ...turn,
+          progress: {
+            ...progress,
+            notes: [...progress.notes, { id, stage: event.stage, ...(headline ? { headline } : {}), body }],
+          },
+        };
+      });
     }
     case "text-delta":
       return patchTurn(next, event.turnId, (turn) => ({
@@ -654,6 +718,15 @@ function turnsFromConversation(
     const turn = turns[turns.length - 1];
     const tools = message.tools.map(rowFromStoredTool);
     const feedback = storedFeedback(message.feedback);
+    // The blocks the answer placed came back on the reads that produced them.
+    const artifacts = message.tools.reduce<ASKGTurnArtifacts | undefined>(
+      (found, tool) => ingestArtifacts(found, tool.blocks),
+      undefined,
+    );
+    const drawn = {
+      ...(artifacts ? { artifacts } : {}),
+      ...(hasBlockTags(message.text) ? { placed: true as const } : {}),
+    };
     if (!turn || turn.answer) {
       turns.push({
         id: `stored:${conversation.id}:${message.seq}`,
@@ -665,6 +738,7 @@ function turnsFromConversation(
         error: null,
         startedAt,
         ...(feedback ? { feedback } : {}),
+        ...drawn,
       });
       continue;
     }
@@ -675,6 +749,7 @@ function turnsFromConversation(
       answer: message.text,
       tools,
       ...(feedback ? { feedback } : {}),
+      ...drawn,
     };
   }
   return turns;

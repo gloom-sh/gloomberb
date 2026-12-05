@@ -3,6 +3,7 @@ import type { HeadlessPaneDefinition } from "../../../../types/headless";
 import { marketValuationHeadless } from "../../macro/market-valuation/headless";
 import { artifactUrlDestination } from "./artifacts";
 import { askgReducer, EMPTY_ASKG_CONVERSATION } from "./model";
+import { answerSegments, withoutBlockTags } from "./placed-blocks";
 import {
   ASKG_PROTOCOL_VERSION,
   TOOL_NAME_PATTERN,
@@ -24,18 +25,59 @@ test("optional artifacts are bounded and do not interrupt a turn when some conte
     tables: [null, { id: "table", title: "Summary", columns: [{ key: "amount", label: "Amount" }], rows: [{ amount: { value: 10 } }] }],
     citation: { index: 1, title: "Report", source: "Sample publisher", url: "https://DATA.example:8443/report" },
   } as unknown as ASKGSseEvent });
-  for (let seq = 2; seq <= 10; seq++) {
+  for (let seq = 2; seq <= 40; seq++) {
     state = askgReducer(state, { type: "event", event: { ...artifact, seq, kpis: [{ id: `item-${seq}`, label: "Revenue", value: "1".repeat(500) }] } });
   }
-  state = askgReducer(state, { type: "event", event: { type: "text-delta", turnId: "sample", seq: 11, delta: "Summary ready." } });
+  state = askgReducer(state, { type: "event", event: { type: "text-delta", turnId: "sample", seq: 41, delta: "Summary ready." } });
   const turn = state.turns[0]!;
   expect(turn.answer).toBe("Summary ready.");
   expect(turn.artifacts?.charts[0]?.series[0]?.points).toEqual([{ x: "2026-01-01", y: 1 }]);
   expect(turn.artifacts?.tables[0]?.rows).toEqual([{ amount: null }]);
   expect(turn.artifacts?.excerpts).toEqual([]);
-  expect(turn.artifacts?.kpis).toHaveLength(6);
+  expect(turn.artifacts?.kpis).toHaveLength(32);
   expect(turn.artifacts?.kpis[0]?.value).toHaveLength(256);
   expect(artifactUrlDestination(turn.artifacts?.citations[0]?.url)?.hostname).toBe("data.example");
+});
+
+test("an answer that places its blocks reads as text and blocks in the order written", () => {
+  const send = (state: typeof EMPTY_ASKG_CONVERSATION, event: unknown) => (
+    askgReducer(state, { type: "event", event: event as ASKGSseEvent })
+  );
+  let state = askgReducer(EMPTY_ASKG_CONVERSATION, { type: "prompt", turnId: "sample", prompt: "Revenue?", at: 0 });
+  state = send(state, { type: "session", seq: 1, sessionId: "s", turnId: "sample", model: "m", promptVersion: "askg-v18-scripts+progress1+blocks1+sources" });
+  state = send(state, { type: "progress", seq: 2, turnId: "sample", id: "t1", stage: "thinking", body: "Weighing the segments", elapsedMs: 1 });
+  state = send(state, { type: "progress", seq: 3, turnId: "sample", id: "t2", stage: "thinking", body: "Reading the filing", elapsedMs: 2 });
+  state = send(state, { type: "progress", seq: 4, turnId: "sample", id: "p1", stage: "opening", headline: "Revenue by segment", body: "Checking the last eight quarters.", elapsedMs: 3 });
+  state = send(state, { type: "progress", seq: 5, turnId: "sample", id: "p1", stage: "opening", body: "Sent twice.", elapsedMs: 4 });
+  state = send(state, {
+    type: "artifact",
+    seq: 6,
+    turnId: "sample",
+    toolCallId: "read",
+    name: "Revenue",
+    // The server names a chart's drawing `chartType`.
+    charts: [{ id: "chart_1", title: "Revenue", chartType: "multi_line", series: [{ label: "Revenue", points: [{ x: "2026-01-01", y: 1 }] }] }],
+    tables: [{ id: "table_1", title: "Segments", columns: [{ key: "segment", label: "Segment" }], rows: [{ segment: "Cloud" }] }],
+  });
+  expect(state.turns[0]).toMatchObject({ numbered: true, placed: true });
+  expect(state.turns[0]?.progress).toEqual({
+    thinking: "Reading the filing",
+    notes: [{ id: "p1", stage: "opening", headline: "Revenue by segment", body: "Checking the last eight quarters." }],
+  });
+
+  const answer = "Revenue grew [1].\n[[chart:chart_1]]\n\nBy segment:\n[[table:table_1, table_9]]\nAgain [[chart:chart_1]] and [[kpi:kpi_1]] done.";
+  state = send(state, { type: "text-delta", seq: 7, turnId: "sample", delta: `${answer}\n[[chart:cha` });
+  // Once the answer is being written, a late note is dropped.
+  state = send(state, { type: "progress", seq: 8, turnId: "sample", id: "p2", stage: "finding", body: "Late.", elapsedMs: 5 });
+  const turn = state.turns[0]!;
+  expect(turn.progress?.notes).toHaveLength(1);
+  expect(turn.artifacts?.charts[0]?.kind).toBe("line");
+
+  // A ref no read returned, a block placed twice and a tag still arriving draw nothing.
+  expect(answerSegments(turn.answer, turn.artifacts, true).map((segment) => (
+    segment.kind === "text" ? segment.text : segment.kind
+  ))).toEqual(["Revenue grew [1].", "charts", "By segment:", "table", "Again and done."]);
+  expect(withoutBlockTags(answer)).toBe("Revenue grew [1].\n\nBy segment:\nAgain and done.");
 });
 
 function jsonRoundTrip<T>(value: T): T {
