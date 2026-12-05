@@ -124,6 +124,12 @@ export function withPercentUnits<T extends EconRowText>(events: readonly T[]): T
 
 const PERIOD_MONTHS = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"];
 
+/** A month's place counted from year 0 (`Sep 2026` and `Oct 2026` one apart), or null for a quarter or a period with no year. */
+function monthIndex(period: { name: string; year: string | null }): number | null {
+  const month = PERIOD_MONTHS.indexOf(period.name.toLowerCase());
+  return month < 0 || !period.year ? null : Number(period.year) * 12 + month;
+}
+
 /** `Sep 2026` from `Sep. 2026`, `September 2026` or `2026-09`; `Q3 2026` as it is; null for no period. */
 function periodWords(period: string | null | undefined): { name: string; year: string | null } | null {
   const text = (period ?? "").trim();
@@ -148,6 +154,8 @@ export function priorWithPeriod(row: { prior: string | null; referencePeriod?: s
   const prior = periodWords(row.priorReferencePeriod);
   if (row.prior == null || !prior) return row.prior;
   const own = periodWords(row.referencePeriod);
+  // A prior for the month right before the release's own is what a prior always is: nothing to name.
+  if (own && monthIndex(prior) != null && monthIndex(own) != null && monthIndex(own)! - monthIndex(prior)! === 1) return row.prior;
   return `${row.prior.trim()} (${prior.name}${prior.year && own?.year && prior.year !== own.year ? ` ${prior.year}` : ""})`;
 }
 

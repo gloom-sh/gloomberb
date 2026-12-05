@@ -193,6 +193,8 @@ describe("economic calendar figures", () => {
     expect(priorWithPeriod({ ...row, priorReferencePeriod: "Sep 2026" })).toBe("3.7% (Sep)");
     expect(priorWithPeriod({ ...row, priorReferencePeriod: "2025-12" })).toBe("3.7% (Dec 2025)");
     expect(priorWithPeriod(row)).toBe("3.7%");
+    // The month right before is what any prior is for, and is not named.
+    expect(priorWithPeriod({ ...row, priorReferencePeriod: "Oct. 2026" })).toBe("3.7%");
     // The Fed's decision in one form: a range is its upper bound.
     const fed = { country: "US", event: "Fed Interest Rate Decision", actual: null, forecast: "4.25%", prior: "3.75-4.00%" };
     expect(withFedUpperBound([fed])[0]).toMatchObject({ forecast: "4.25%", prior: "4.00%" });
