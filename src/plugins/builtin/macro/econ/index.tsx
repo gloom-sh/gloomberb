@@ -737,7 +737,7 @@ export const economicCalendarModule: PluginModule = {
     shortcut: {
       prefix: "ECO",
       argKind: "text", argOnlySelects: true,
-      argPlaceholder: "[countries] [date]",
+      argPlaceholder: "countries, date",
       argOptional: true,
       openWithoutArg: true,
       argOptions: () => [
