@@ -27,15 +27,26 @@ export interface OptionModelSpot {
   vixSpotFallback?: boolean;
 }
 
-/** True for Cboe VIX index options, which settle on matching VX futures rather than cash spot ^VIX. */
+/**
+ * True for Cboe VIX index options. Standard VIX options and VX futures cash-settle to the
+ * VIX special opening quotation (SOQ), so the expiry-matched VX future is the pricing reference
+ * rather than cash spot ^VIX.
+ */
 export function isVixOptionUnderlying(symbol: string | null | undefined): boolean {
   return symbol?.trim().toUpperCase() === "^VIX";
 }
 
+function parseObservationTime(value: string | null | undefined): number {
+  if (!value) return Number.NaN;
+  const trimmed = value.trim();
+  if (!trimmed) return Number.NaN;
+  return /^\d{4}-\d{2}-\d{2}$/.test(trimmed) ? regularCloseTime("NYSE", trimmed) : Date.parse(trimmed);
+}
+
 /**
- * Resolves the valuation anchor for ^VIX options: uses the expiry-matched Cboe VX future
+ * Resolves the valuation reference for ^VIX options: uses the expiry-matched Cboe VX future
  * when available, or falls back to cash spot ^VIX with `vixSpotFallback: true` so the pane
- * and report explicitly state that spot is used instead of the settling VX future.
+ * and report explicitly state that spot is used in place of the pricing-reference VX future.
  */
 export function vixOptionModelSpot(
   base: OptionModelSpot | null,
@@ -44,20 +55,26 @@ export function vixOptionModelSpot(
 ): OptionModelSpot | null {
   const targetExpiry = selectedExpiration != null ? expiryIsoDate(selectedExpiration) : undefined;
   if (targetExpiry && vxCurve?.contracts?.length) {
-    const matched = vxCurve.contracts.find((contract) =>
-      contract.expiration === targetExpiry || contract.lastTrade === targetExpiry);
-    const futurePrice = matched
-      ? (base?.basis === "close" ? (matched.settlement ?? matched.price) : (matched.price ?? matched.settlement))
-      : null;
-    if (matched && positive(futurePrice)) {
-      const parsedDate = (value: string | null | undefined) => {
-        if (!value) return Number.NaN;
-        return /^\d{4}-\d{2}-\d{2}$/.test(value) ? Date.parse(`${value}T21:00:00Z`) : Date.parse(value);
-      };
-      const parsedObserved = parsedDate(matched.asOf) || parsedDate(vxCurve.settlementDate) || parsedDate(vxCurve.asOf);
-      const observedAt = Number.isFinite(parsedObserved) ? parsedObserved : (base?.observedAt ?? Date.now());
+    const matched = vxCurve.contracts.find((contract) => {
+      const explicitExpiry = contract.expiration?.trim();
+      if (explicitExpiry) return explicitExpiry === targetExpiry;
+      return contract.lastTrade?.trim() === targetExpiry;
+    });
+    const preferSettlement = base?.basis === "close";
+    const chosen = !matched ? null
+      : preferSettlement
+        ? positive(matched.settlement) ? { price: matched.settlement, kind: "settlement" as const }
+          : positive(matched.price) ? { price: matched.price, kind: "trade" as const } : null
+        : positive(matched.price) ? { price: matched.price, kind: "trade" as const }
+          : positive(matched.settlement) ? { price: matched.settlement, kind: "settlement" as const } : null;
+    if (matched && chosen) {
+      const timestampCandidates = chosen.kind === "settlement"
+        ? [vxCurve.settlementDate, matched.asOf, vxCurve.asOf]
+        : [matched.asOf, vxCurve.asOf, vxCurve.settlementDate];
+      const parsedObserved = timestampCandidates.map(parseObservationTime).find(Number.isFinite);
+      const observedAt = parsedObserved ?? base?.observedAt ?? Date.now();
       return {
-        price: futurePrice,
+        price: chosen.price,
         observedAt,
         valuationTime: base?.valuationTime ?? observedAt,
         basis: "future",

@@ -296,17 +296,120 @@ test("HV30 rejects weekly and intraday bars instead of applying daily annualizat
 test("OMON ^VIX values off expiry-matched VX future or flags spot fallback when unmatched", () => {
   const base = { price: 21.67, observedAt: Date.parse("2026-12-04T21:15:00Z"), valuationTime: Date.parse("2026-12-04T21:14:58Z"), basis: "close" as const, session: null };
   const vxCurve = {
-    asOf: "2026-12-04T21:15:00Z",
+    asOf: "2026-12-05T02:10:00Z",
     settlementDate: "2026-12-04",
     contracts: [
-      { symbol: "VX/Z6", expiration: "2026-12-16", lastTrade: "2026-12-16", price: 21.25, settlement: 21.21, asOf: "2026-12-04T21:15:00Z" } as never,
-      { symbol: "VX/F7", expiration: "2027-01-20", lastTrade: "2027-01-20", price: 21.9, settlement: 21.85, asOf: "2026-12-04T21:15:00Z" } as never,
+      { symbol: "VX/Z6", expiration: "2026-12-16", lastTrade: "2026-12-15", price: 21.80, settlement: 21.21, asOf: "2026-12-05T02:10:00Z" } as never,
+      { symbol: "VX/F7", expiration: "", lastTrade: "2027-01-20", price: 21.9, settlement: 21.85, asOf: "2026-12-05T02:10:00Z" } as never,
     ],
   };
   const dec16 = Date.parse("2026-12-16T00:00:00Z") / 1000;
+  const dec15 = Date.parse("2026-12-15T00:00:00Z") / 1000;
   const dec09 = Date.parse("2026-12-09T00:00:00Z") / 1000;
-  const matched = vixOptionModelSpot(base, dec16, vxCurve);
-  expect(matched).toMatchObject({ price: 21.21, basis: "future", futureSymbol: "VX/Z6", futureExpiry: "2026-12-16" });
-  const fallback = vixOptionModelSpot(base, dec09, vxCurve);
-  expect(fallback).toMatchObject({ price: 21.67, basis: "close", vixSpotFallback: true, futureExpiry: "2026-12-09" });
+  const jan20 = Date.parse("2027-01-20T00:00:00Z") / 1000;
+
+  // Chosen settlement dates from settlementDate (EST 16:00 -> 21:00Z), not the later overnight trade asOf.
+  const matchedClose = vixOptionModelSpot(base, dec16, vxCurve);
+  expect(matchedClose).toMatchObject({
+    price: 21.21,
+    basis: "future",
+    futureSymbol: "VX/Z6",
+    futureExpiry: "2026-12-16",
+    observedAt: Date.parse("2026-12-04T21:00:00Z"),
+  });
+
+  // Live trade price dates from matched.asOf first, not settlementDate.
+  const liveBase = { ...base, basis: "last" as const };
+  const matchedLive = vixOptionModelSpot(liveBase, dec16, vxCurve);
+  expect(matchedLive).toMatchObject({
+    price: 21.80,
+    basis: "future",
+    futureSymbol: "VX/Z6",
+    observedAt: Date.parse("2026-12-05T02:10:00Z"),
+  });
+
+  // Explicit expiration disagreeing with targetExpiry must not match through lastTrade.
+  expect(vixOptionModelSpot(base, dec15, vxCurve)).toMatchObject({
+    price: 21.67,
+    basis: "close",
+    vixSpotFallback: true,
+    futureExpiry: "2026-12-15",
+  });
+
+  // Without an explicit expiration, lastTrade is still accepted.
+  expect(vixOptionModelSpot(base, jan20, vxCurve)).toMatchObject({
+    price: 21.85,
+    basis: "future",
+    futureSymbol: "VX/F7",
+    futureExpiry: "2027-01-20",
+  });
+
+  // Unmatched weekly expiry falls back to spot with vixSpotFallback.
+  expect(vixOptionModelSpot(base, dec09, vxCurve)).toMatchObject({
+    price: 21.67,
+    basis: "close",
+    vixSpotFallback: true,
+    futureExpiry: "2026-12-09",
+  });
+
+  // Daylight-saving date-only settlement uses the 16:00 EDT close (20:00Z), not fixed 21:00Z.
+  const dstMatched = vixOptionModelSpot(
+    { ...base, observedAt: Date.parse("2026-07-15T20:15:00Z"), valuationTime: Date.parse("2026-07-15T20:14:00Z") },
+    Date.parse("2026-08-19T00:00:00Z") / 1000,
+    {
+      asOf: "2026-07-15T22:00:00Z",
+      settlementDate: "2026-07-15",
+      contracts: [{ symbol: "VX/Q6", expiration: "2026-08-19", lastTrade: "2026-08-19", price: 18.4, settlement: 18.1, asOf: "2026-07-15T22:00:00Z" } as never],
+    },
+  );
+  expect(dstMatched?.observedAt).toBe(Date.parse("2026-07-15T20:00:00Z"));
+});
+
+test("OMON ^VIX forward-mode IV and Greeks use the matched VX forward and chain rate consistently (q = r)", () => {
+  const expiration = Date.UTC(2027, 2, 17) / 1000;
+  const now = Date.UTC(2026, 11, 4, 21, 0);
+  const days = (Date.UTC(2027, 2, 17, 20, 0) - now) / 86_400_000;
+  const rate = 0.085; // deliberately non-default discount rate
+  const vxForward = 21.2;
+  const parityForward = 24.5; // deliberately different put-call parity forward embedded in option quotes
+  const trueVolAtParity = 0.72;
+  const quoteAt = (side: "call" | "put", strike: number): OptionContract => {
+    const mid = valueOption({ side, spot: parityForward, strike, daysToExpiry: days, rate, volatility: trueVolAtParity, dividendYield: rate }).price;
+    return { ...contract(strike, 0, 100, 500), expiration, bid: Math.max(0.05, mid - 0.05), ask: mid + 0.05, lastPrice: mid };
+  };
+  const strikes = [18, 20, 21, 22, 24, 26];
+  const chain: OptionsChain = {
+    underlyingSymbol: "^VIX",
+    expirationDates: [expiration],
+    asOf: new Date(now).toISOString(),
+    rate,
+    calls: strikes.map((strike) => quoteAt("call", strike)),
+    puts: strikes.map((strike) => quoteAt("put", strike)),
+  };
+
+  // Without useSpotAsForward, parity forward (~24.5) dominates; with useSpotAsForward, the matched VX forward (21.2) is used.
+  const parityVols = solveChainVolatilities(chain, vxForward, rate, now);
+  expect(parityVols.forwards.get(expiration)?.parity).toBe(true);
+  expect(parityVols.forwards.get(expiration)!.forward).toBeCloseTo(parityForward, 1);
+
+  const vxVols = solveChainVolatilities(chain, vxForward, rate, now, { useSpotAsForward: true });
+  expect(vxVols.rate).toBe(rate);
+  expect(vxVols.spotIsForward).toBe(true);
+  expect(vxVols.forwards.get(expiration)).toEqual({ forward: vxForward, parity: false });
+
+  // Solved OTM call IV at strike 24 must reprice the 24 call mid at (F = vxForward, r = 0.085, q = 0.085),
+  // not at the parity forward (where IV was 0.72).
+  const iv24 = vxVols.byStrike.get(24)!;
+  expect(Math.abs(iv24 - trueVolAtParity)).toBeGreaterThan(0.05);
+  const call24 = chain.calls.find((c) => c.strike === 24)!;
+  const put24 = chain.puts.find((p) => p.strike === 24)!;
+  const call24Greeks = calculateOptionGreeks(call24, "call", vxForward, rate, vxVols)!;
+  const put24Greeks = calculateOptionGreeks(put24, "put", vxForward, rate, vxVols)!;
+  expect(call24Greeks.price).toBeCloseTo((call24.bid + call24.ask) / 2, 4);
+
+  // Black-76 futures put-call delta parity at the non-default chain rate: delta_call - delta_put = exp(-r * T).
+  const expectedDiscount = Math.exp(-rate * (days / 365));
+  expect(call24Greeks.delta - put24Greeks.delta).toBeCloseTo(expectedDiscount, 6);
+  // Distinct from default 4.5% discount rate so a hardcoded default rate fails this check.
+  expect(Math.abs((call24Greeks.delta - put24Greeks.delta) - Math.exp(-0.045 * (days / 365)))).toBeGreaterThan(0.005);
 });

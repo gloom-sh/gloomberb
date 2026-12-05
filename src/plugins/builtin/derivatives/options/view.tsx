@@ -47,11 +47,11 @@ import { quoteSubscriptionTargetFromTicker } from "../../../../market-data/reque
 import { usePluginAppActions, usePluginBrokerActions, usePluginTickerActions } from "../../../runtime";
 import { brokerCanTrade, openTradeTicket } from "../../broker/broker-trading/command";
 import type { OptionContract, TickerFinancials } from "../../../../types/financials";
-import { DEFAULT_OPTION_CALC_DRAFT, OPTIONS_CALCULATOR_TEMPLATE_ID } from "../options-calculator/model";
+import { OPTIONS_CALCULATOR_TEMPLATE_ID } from "../options-calculator/model";
 import { getCachedFuturesCurve, loadFuturesCurve } from "../../commodities/futures-curve/client";
 import { buildChainCalcParams, resolveCalcSide } from "./calc-seed";
 import { useOptionsCatalogue } from "./expiry-catalogue";
-import { calculateOptionGreeks, calculateOptionsSummary, IV_FILLED_DETAIL, IV_FILLED_NOTE, IV_FILLED_SHORT, IV_UNSOLVED_NOTE, IV_UNSOLVED_SHORT, solveChainVolatilities, type OptionsSummary } from "./analytics";
+import { calculateOptionGreeks, calculateOptionsSummary, IV_FILLED_DETAIL, IV_FILLED_NOTE, IV_FILLED_SHORT, IV_UNSOLVED_NOTE, IV_UNSOLVED_SHORT, optionChainRate, solveChainVolatilities, type OptionsSummary } from "./analytics";
 import {
   DEFAULT_OPTION_FIELD_IDS,
   OPTION_FIELD_DEFS,
@@ -480,6 +480,11 @@ export function OptionsView({ width, height, focused, nestedInTabs = false, ivRa
     userSelectedStrikeRef.current = false;
   }, [selectedExpiration, strikeWindowText]);
 
+  const isVixOptions = isVixOptionUnderlying(effectiveTicker);
+  const vxCurveLoader = useCallback((force: boolean) => loadFuturesCurve("VX", force), []);
+  const vxCurve = useAsyncResource(isVixOptions ? vxCurveLoader : null, {
+    initialData: () => isVixOptions ? getCachedFuturesCurve("VX") : null,
+  });
   const allStrikes = useMemo(() => strikeChain ? buildStrikeList(strikeChain) : [], [strikeChain]);
   // The window is read once per chain snapshot, and again when a price first
   // arrives, so streamed quotes never move strikes in or out under the cursor.
@@ -489,12 +494,16 @@ export function OptionsView({ width, height, focused, nestedInTabs = false, ivRa
     [strikeChain, parsed?.strike, underlyingPrice == null],
   );
   // The band reads deltas at the spot and instant the chain's Greeks are valued at, so a strike in it prints a delta in it.
-  const windowSpot = useMemo(() => optionModelSpot(underlyingStale ? null : underlying?.quote, strikeChain, Date.now(), effectiveExchange),
+  const rawWindowSpot = useMemo(() => optionModelSpot(underlyingStale ? null : underlying?.quote, strikeChain, Date.now(), effectiveExchange),
     [strikeChain, spot == null]);
+  const windowSpot = useMemo(() => isVixOptions ? vixOptionModelSpot(rawWindowSpot, selectedExpiration ?? null, vxCurve.data) : rawWindowSpot,
+    [isVixOptions, rawWindowSpot, selectedExpiration, vxCurve.data]);
+  const windowUseSpotAsForward = windowSpot?.basis === "future";
+  const windowDividendYield = windowUseSpotAsForward && strikeChain ? optionChainRate(strikeChain) : dividendYield;
   const windowDeltas = useMemo(
     () => strikeWindow.kind === "delta" && strikeChain
-      ? chainDeltasByStrike(strikeChain, windowSpot?.price, dividendYield, windowSpot?.valuationTime) : null,
-    [dividendYield, strikeChain, strikeWindow.kind, windowSpot],
+      ? chainDeltasByStrike(strikeChain, windowSpot?.price, windowDividendYield, windowSpot?.valuationTime, { useSpotAsForward: windowUseSpotAsForward }) : null,
+    [windowDividendYield, strikeChain, strikeWindow.kind, windowSpot, windowUseSpotAsForward],
   );
   const strikeWindowResult = useMemo(
     () => applyStrikeWindow(allStrikes, strikeWindow, { center: windowCenter, deltas: windowDeltas, keep: parsed?.strike ?? null }),
@@ -645,21 +654,15 @@ export function OptionsView({ width, height, focused, nestedInTabs = false, ivRa
   // names: the expiry-matched VX future for ^VIX options (or cash spot ^VIX
   // stated explicitly when unmatched), else the close a chain from the close
   // was quoted against, else the latest price (docs/research-data.md#greeks-spot-and-time).
-  const isVixOptions = isVixOptionUnderlying(effectiveTicker);
-  const vxCurveLoader = useCallback((force: boolean) => loadFuturesCurve("VX", force), []);
-  const vxCurve = useAsyncResource(isVixOptions ? vxCurveLoader : null, {
-    initialData: () => isVixOptions ? getCachedFuturesCurve("VX") : null,
-  });
   const underlyingQuote = underlyingStale ? null : underlying?.quote;
   const rawModelSpot = useMemo(() => liveChain ? optionModelSpot(underlyingQuote, liveChain, Date.now(), effectiveExchange) : null,
     [liveChain, underlyingQuote, effectiveExchange]);
   const modelSpot = useMemo(() => isVixOptions ? vixOptionModelSpot(rawModelSpot, selectedExpiration ?? null, vxCurve.data) : rawModelSpot,
     [isVixOptions, rawModelSpot, selectedExpiration, vxCurve.data]);
   const greeksSpot = modelSpot?.price;
-  // Futures-settled options (^VIX on VX futures) carry zero cost of carry (q = r, Black-76).
-  const greeksDividendYield = modelSpot?.basis === "future"
-    ? (Number.isFinite(liveChain?.rate) ? liveChain!.rate! : DEFAULT_OPTION_CALC_DRAFT.rate)
-    : dividendYield;
+  const useSpotAsForward = modelSpot?.basis === "future";
+  // Futures-referenced options (^VIX priced off the matched VX future) use q = r (Black-76) at the chain's own discount rate.
+  const greeksDividendYield = useSpotAsForward && liveChain ? optionChainRate(liveChain) : dividendYield;
   // A quote under intrinsic at that spot is shown stale, as the server marks one from before the session.
   const pricedChain = useMemo(() => liveChain ? withQuotesUnderIntrinsicMarked(liveChain, greeksSpot) : null, [greeksSpot, liveChain]);
   const callsByStrike = useMemo(
@@ -673,8 +676,8 @@ export function OptionsView({ width, height, focused, nestedInTabs = false, ivRa
   // One solve per applied batch: a streamed contract's IV comes from its live
   // midpoint, the rest from the snapshot, all against the same forward.
   const volatilities = useMemo(
-    () => liveChain ? solveChainVolatilities(liveChain, greeksSpot, greeksDividendYield, modelSpot?.valuationTime) : null,
-    [greeksDividendYield, greeksSpot, modelSpot?.valuationTime, liveChain],
+    () => liveChain ? solveChainVolatilities(liveChain, greeksSpot, greeksDividendYield, modelSpot?.valuationTime, { useSpotAsForward }) : null,
+    [greeksDividendYield, greeksSpot, modelSpot?.valuationTime, liveChain, useSpotAsForward],
   );
   const greekDays = selectedExpiration == null ? null : optionGreekClock(selectedExpiration, now, expiryVenue, modelSpot?.valuationTime);
   const marked = liveChain != null && isMarkedChain(liveChain);
@@ -718,7 +721,7 @@ export function OptionsView({ width, height, focused, nestedInTabs = false, ivRa
       const lead = modelSpot.basis === "future"
         ? `Greeks at ${modelSpot.futureSymbol ?? "VX"} future ${formatModelSpotPrice(modelSpot.price)} (${modelSpotLabel(modelSpot)}${modelSpot.futureExpiry ? `, matched to ${modelSpot.futureExpiry} expiry` : ""})`
         : modelSpot.vixSpotFallback
-          ? `Greeks at spot ^VIX ${formatModelSpotPrice(modelSpot.price)} (${modelSpotLabel(modelSpot)}; no expiry-matched VX future${modelSpot.futureExpiry ? ` for ${modelSpot.futureExpiry}` : ""}, VIX options settle on matching VX futures)`
+          ? `Greeks at spot ^VIX ${formatModelSpotPrice(modelSpot.price)} (${modelSpotLabel(modelSpot)}; no expiry-matched VX future${modelSpot.futureExpiry ? ` for ${modelSpot.futureExpiry}` : ""}; standard VIX options and VX futures cash-settle to the VIX special opening quotation, with the matching VX future as pricing reference)`
           : `Greeks at spot ${formatModelSpotPrice(modelSpot.price)} (${modelSpotLabel(modelSpot)})`;
       return {
         text: lead
@@ -899,9 +902,9 @@ export function OptionsView({ width, height, focused, nestedInTabs = false, ivRa
     // On an option ticker the pane quote is the contract's own price, so the
     // underlying's quote prices it rather than the option mark.
     spot: greeksSpot,
-    dividendYield,
+    dividendYield: greeksDividendYield,
     valuation: calcValuation,
-  }), [dividendYield, effectiveTicker, selectedSide, selectedRow, greeksSpot, calcValuation]);
+  }), [greeksDividendYield, effectiveTicker, selectedSide, selectedRow, greeksSpot, calcValuation]);
 
   const openCalculator = useCallback(() => {
     if (!calcParams) return;
