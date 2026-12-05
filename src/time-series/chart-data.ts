@@ -427,7 +427,9 @@ export function formingPeriodObservation(
     if (!Number.isFinite(time) || (nominal && time >= nominal.sessionStart)
       || (observation.time < time && !(time > now && time - observation.time < DAY_MS))
       || hasLikelyQuoteUnitMismatch({ currency: quote.currency, price: latest.close }, { currency: quote.currency, price: observation.price })) return null;
-    if (!latest.partial && calendarBarStart(time, resolution, venue) === periodStart
+    const latestPeriod = calendarBarStart(time, resolution, venue);
+    if (periodStart < latestPeriod) return null;
+    if (!latest.partial && latestPeriod === periodStart
       && !periodStillTrading(periodStart, resolution, venue, now, quote.symbol)) return null;
   }
   return { ...observation, nominal: !!nominal, day, periodStart };

@@ -305,6 +305,17 @@ describe("LiveBarAccumulator", () => {
     const day = (date: string, time: string, price: number, overrides: Partial<Quote>): Quote =>
       ({ ...quote("00:00:00", price, 30_000_000, overrides), lastUpdated: Date.parse(`${date}T${time}Z`) });
 
+    test("observed prices keep their extremes without acting as session volume evidence", () => {
+      const history = [dated("2026-09-14", 98, 101, 96, 99, 150_000_000)];
+      const watched = new LiveBarAccumulator();
+      const monday = day("2026-09-21", "15:00:00", 105, { open: 100, high: 107, low: 98 });
+      const wed = day("2026-09-23", "15:00:00", 103, {});
+      watched.apply(history, monday, options(monday, "1wk"));
+      const latest = watched.apply(history, wed, options(wed, "1wk")).at(-1);
+      expect(latest).toMatchObject({ open: 100, high: 107, low: 98, close: 103 });
+      expect(latest?.volume).toBeUndefined();
+    });
+
     test("history holding earlier days of the period: the open stays, the range widens", () => {
       // Thursday's session over the week's bar from Monday.
       const history = [dated("2026-09-14", 98, 101, 96, 99, 150_000_000), dated("2026-09-21", 100, 104, 98, 103, 90_000_000)];

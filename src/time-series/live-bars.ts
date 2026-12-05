@@ -244,7 +244,7 @@ export class LiveBarAccumulator {
     const forming = later.length === 0;
     const carried = forming ? previous ?? formed : null;
     const sameVolumeSession = resolution !== "1d" || (Number.isFinite(this.lastVolumeTime)
-      && onSameVenueDay(latestTime, this.lastVolumeTime, exchange));
+      && calendarBarStart(latestTime, "1d", exchange) === calendarBarStart(this.lastVolumeTime, "1d", exchange, false));
     this.anchor = {
       key,
       time: latestTime,
