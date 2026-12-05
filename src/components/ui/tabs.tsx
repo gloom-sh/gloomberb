@@ -712,7 +712,8 @@ function OpenTuiTabs({
         scrollToward(direction);
       }}
     >
-      <Text fg={palette.addFg}>{direction < 0 ? "‹".padEnd(width) : "›".padStart(width)}</Text>
+      {/* Beside the nearest whole tab, so a hidden cut tab reads as more past it and not as a gap before the edge. */}
+      <Text fg={palette.addFg}>{direction < 0 ? "‹".padStart(width) : "›".padEnd(width)}</Text>
     </Box>
   );
 

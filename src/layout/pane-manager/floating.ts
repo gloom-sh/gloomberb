@@ -60,7 +60,7 @@ export const NARROW_FLOAT_AREA_WIDTH = 60;
  * The least a new floating pane without its own default opens at, each way, where the area has it: 60% of an 80 by
  * 24 terminal (46 by 12) cut a ticker's name, its tabs and all but its price.
  */
-const READABLE_FLOAT_SIZE = { width: 72, height: 16 } as const;
+export const READABLE_FLOAT_SIZE = { width: 72, height: 16 } as const;
 
 /**
  * A new floating pane's size: its own default, or 60% of the area each way and no less than a pane reads in
