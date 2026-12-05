@@ -6,17 +6,75 @@ import { savedCopyMark, unansweredRefreshError } from "../../../../data/saved-co
 import { loadHongKongMoneyMarkets, loadMoneyMarkets } from "./client";
 import { isHongKongTab, MONEY_MARKET_TABS, moneyMarketChange, moneyMarketRowErrors, moneyMarketRows, moneyMarketValue } from "./model";
 
-const MONEY_MARKET_FRESHNESS = { source: "US money markets", status: "not-a-feed", basis: "published daily and weekly data", oldestAnyDay: true, citeOldest: true } as const;
-const HONG_KONG_FRESHNESS = { ...MONEY_MARKET_FRESHNESS, source: "HKMA", basis: "published Exchange Fund Bill closing yields" } as const;
+const MONEY_MARKET_FRESHNESS = {
+  source: "NY Fed and Federal Reserve Board via FRED",
+  publisher: "NY Fed and Federal Reserve Board",
+  status: "not-a-feed",
+  basis: "published daily and weekly data",
+  oldestAnyDay: true,
+  citeOldest: true,
+} as const;
+const HONG_KONG_FRESHNESS = {
+  ...MONEY_MARKET_FRESHNESS,
+  source: "HKMA",
+  publisher: "Hong Kong Monetary Authority",
+  basis: "published Exchange Fund Bill closing yields",
+} as const;
 
-const TREASURY_BILL_FRESHNESS = { ...MONEY_MARKET_FRESHNESS, source: "U.S. Treasury", basis: "published daily bill rates" } as const;
+const TREASURY_BILL_FRESHNESS = {
+  ...MONEY_MARKET_FRESHNESS,
+  source: "U.S. Treasury",
+  publisher: "U.S. Department of the Treasury",
+  basis: "published daily bill rates",
+} as const;
+
+const FRED_SERIES_PUBLISHERS: Record<string, string> = {
+  SOFR: "NY Fed",
+  EFFR: "NY Fed",
+  OBFR: "NY Fed",
+  RRPONTSYD: "NY Fed",
+  IORB: "Federal Reserve Board",
+  WRESBAL: "Federal Reserve Board",
+  WALCL: "Federal Reserve Board",
+  WDTGAL: "U.S. Treasury",
+};
+
+function joinNames(names: readonly string[]): string {
+  if (names.length <= 1) return names[0] ?? "";
+  return `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`;
+}
+
+function moneyMarketFreshnessFor(rows: readonly MoneyMarketRow[], hongKong: boolean): HeadlessPaneFreshness {
+  if (hongKong) return HONG_KONG_FRESHNESS;
+  if (rows.length > 0 && rows.every((row) => row.sourceName === "U.S. Treasury")) return TREASURY_BILL_FRESHNESS;
+  const publishers: string[] = [];
+  const add = (name: string | undefined) => {
+    const trimmed = name?.trim();
+    if (trimmed && !publishers.includes(trimmed)) publishers.push(trimmed);
+  };
+  for (const row of rows) {
+    if (row.sourceName) add(row.sourceName);
+    for (const seriesId of row.sourceSeriesIds) add(FRED_SERIES_PUBLISHERS[seriesId]);
+  }
+  const viaFred = rows.some((row) => row.sourceUrl?.includes("fred.stlouisfed.org"));
+  if (publishers.length === 0) {
+    return viaFred
+      ? { ...MONEY_MARKET_FRESHNESS, source: "FRED", publisher: "Federal Reserve Bank of St. Louis" }
+      : MONEY_MARKET_FRESHNESS;
+  }
+  const publisher = joinNames(publishers);
+  return {
+    ...MONEY_MARKET_FRESHNESS,
+    source: viaFred ? `${publisher} via FRED` : publisher,
+    publisher,
+  };
+}
 
 /** The rows a view reports, without their histories, and what the view declares about them beyond the definition. */
 export function moneyMarketReport(rows: readonly MoneyMarketRow[], hongKong: boolean) {
-  const treasury = rows.length > 0 && rows.every((row) => row.sourceName === "U.S. Treasury");
-  const freshness: HeadlessPaneFreshness | undefined = hongKong ? HONG_KONG_FRESHNESS : treasury ? TREASURY_BILL_FRESHNESS : undefined;
+  const freshness: HeadlessPaneFreshness = moneyMarketFreshnessFor(rows, hongKong);
   return {
-    ...freshness ? { freshness } : {},
+    freshness,
     rows: rows.map(({ history: _history, ...row }) => ({ ...row, percentileValue: row.percentile.value })),
   } as { freshness?: HeadlessPaneFreshness; rows: Array<Omit<MoneyMarketRow, "history"> & { percentileValue: number | null }> };
 }

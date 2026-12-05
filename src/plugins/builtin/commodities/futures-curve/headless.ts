@@ -48,7 +48,7 @@ function contractColumns(root: string, settlementDate: string | null, options: {
   const exported = !options.text;
   return [
     { key: "symbol", header: "Contract", shrink: false, format: (value) => curveContractCode(String(value)) },
-    { key: "lastTrade", header: "Last Trade", shrink: false, format: date },
+    { key: "lastTrade", header: "Expiry", shrink: false, format: date },
     // Cash-settled roots have no first notice day.
     ...options.notice || exported ? [{ key: "firstNotice", header: "1st Notice", shrink: false,
       format: (value: unknown, row: Record<string, unknown>) => typeof value === "string" ? `${formatDay(value)}${row.inDelivery ? " passed" : ""}` : MISSING_VALUE }] : [],

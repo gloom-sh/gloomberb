@@ -114,7 +114,7 @@ function shotFreshness(
       observed,
     }, now),
   });
-  return { ...line, variants: paneFooterLineVariants(line.freshness), ...(ownStatus ? { ownStatus: true } : {}) };
+  return { ...line, variants: paneFooterLineVariants(line.freshness, { includeDefaultSource: true }), ...(ownStatus ? { ownStatus: true } : {}) };
 }
 
 /**

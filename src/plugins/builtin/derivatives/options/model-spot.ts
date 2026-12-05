@@ -111,16 +111,16 @@ export function optionModelSpot(
 const WEEKDAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 
-/** `Fri 9 Oct` for a calendar date, YYYY-MM-DD. */
+/** `Fri 9 Oct 2026` for a calendar date, YYYY-MM-DD. */
 export function formatCalendarDay(date: string): string {
   const day = new Date(`${date}T00:00:00Z`);
-  return `${WEEKDAYS[day.getUTCDay()]} ${day.getUTCDate()} ${MONTHS[day.getUTCMonth()]}`;
+  return `${WEEKDAYS[day.getUTCDay()]} ${day.getUTCDate()} ${MONTHS[day.getUTCMonth()]} ${day.getUTCFullYear()}`;
 }
 
-/** `Mon 12 Oct 20:00 UTC`, with the reader's clock beside it in CLI text when they set a zone (localTimeSuffix). */
+/** `Mon 12 Oct 2026 20:00 UTC`, with the reader's clock beside it in CLI text when they set a zone (localTimeSuffix). */
 export function formatSpotTime(time: number): string {
   const date = new Date(time);
-  return `${WEEKDAYS[date.getUTCDay()]} ${date.getUTCDate()} ${MONTHS[date.getUTCMonth()]} ${date.toISOString().slice(11, 16)} UTC${localTimeSuffix(time)}`;
+  return `${WEEKDAYS[date.getUTCDay()]} ${date.getUTCDate()} ${MONTHS[date.getUTCMonth()]} ${date.getUTCFullYear()} ${date.toISOString().slice(11, 16)} UTC${localTimeSuffix(time)}`;
 }
 
 type SpotStampInput = Pick<OptionModelSpot, "basis" | "session" | "observedAt" | "futureSymbol">;

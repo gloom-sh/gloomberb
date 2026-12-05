@@ -1086,10 +1086,9 @@ function capitalize(text: string): string {
   return text ? `${text[0]!.toUpperCase()}${text.slice(1)}` : text;
 }
 
-/** `Sun 4 Oct`, with the year only when it is not the year of the capture, which the lag counts from. */
-function observedDayText(date: string, retrievedAt: string): string {
-  const text = dayText(date);
-  return date.slice(0, 4) === retrievedAt.slice(0, 4) ? text.replace(/ \d{4}$/, "") : text;
+/** `Sun 4 Oct 2026`, always carrying the 4-digit year so reports and capture footers stay unambiguous. */
+function observedDayText(date: string, _retrievedAt: string): string {
+  return dayText(date);
 }
 
 interface DatasetLineDetail {
@@ -1165,13 +1164,17 @@ export function paneFooterLine(freshness: ReportFreshness): string {
 }
 
 /**
- * Minimal pane footer variants (longest first): non-Gloom-Cloud source, non-today date, and issues
- * (saved copy, stale/nominal counts). Delay is shown via the clock icon; today's Gloom Cloud data returns `[]`.
+ * Minimal pane footer variants (longest first): source attribution, non-today date (with 4-digit year),
+ * and issues (saved copy, stale/nominal counts). Interactive pane footers strip default `Gloom Cloud`;
+ * standalone screenshots pass `includeDefaultSource: true` so every capture cites its source.
  */
-export function paneFooterLineVariants(freshness: ReportFreshness): string[] {
-  const shown = paneFooterFreshness(freshness);
+export function paneFooterLineVariants(
+  freshness: ReportFreshness,
+  { includeDefaultSource = false }: { includeDefaultSource?: boolean } = {},
+): string[] {
+  const shown = includeDefaultSource ? freshness : paneFooterFreshness(freshness);
   const source = shown.sources?.length
-    ? listText([...new Set(shown.sources.map(({ source: name }) => paneSourceName(name)).filter(Boolean))])
+    ? listText([...new Set(shown.sources.map(({ source: name }) => includeDefaultSource ? name : paneSourceName(name)).filter(Boolean))])
     : shown.source;
   const date = footerDateText(shown);
   const lines = [

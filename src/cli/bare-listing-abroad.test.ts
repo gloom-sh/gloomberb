@@ -20,6 +20,7 @@ import { marketDataCliCommands } from "./commands/market";
 import { ticker } from "./commands/ticker";
 import * as paneShot from "./desktop-pane-shot";
 import { resolveCliListing } from "./listing-arg";
+import { moneyMarketReport } from "../plugins/builtin/macro/money-markets/headless";
 import { runPaneFunction } from "./pane-functions";
 import { DEFAULT_CLI_OPTIONS } from "./options";
 import { serializeCliResult } from "./result";
@@ -366,4 +367,48 @@ test("quote exports a row for every repeated entry, naming the entry each repeat
   const rows = lines.filter((line) => /^[A-Z"]/.test(line)).map((line) => line.split(","));
   expect(rows.map((row) => [row[column("input")], row[column("duplicate_of")]]))
     .toEqual([["D05:SGX", ""], ["D05.SI", "D05:SGX"], ["AAPL", ""]]);
+});
+
+test("quote ^vix reports points instead of USD, SPY:NYSE rejects invalid US venue, and BTMM cites FRED publishers", async () => {
+  const VIX = createTestQuote({
+    symbol: "^VIX", name: "CBOE Volatility Index", price: 21.67, currency: "USD",
+    instrumentType: "INDEX", listingExchangeName: "CBOE INDICES", exchangeName: "CBOE INDICES",
+  });
+  const dataProvider = createTestDataProvider({
+    search: async (query) => query.toUpperCase() === "SPY"
+      ? [
+        { providerId: "test", symbol: "SPY", name: "SPDR S&P 500 ETF Trust", exchange: "ARCA", type: "ETF", currency: "USD" },
+        { providerId: "test", symbol: "SPY", name: "SPDR S&P 500 ETF Trust", exchange: "ASX", type: "ETF", currency: "AUD" },
+      ]
+      : [],
+    getQuotesBatch: async (targets) => targets.map((target) => ({ target, quote: target.symbol === "^VIX" ? VIX : null })),
+  });
+  const quoteCmd = marketDataCliCommands.find((command) => command.name === "quote")!;
+  const cli = createTestCliContext({ dataProvider }, { format: "text", color: false });
+  await quoteCmd.execute(["^vix"], cli.context);
+  const text = serializeCliResult(cli.printed[0]!.result, { ...DEFAULT_CLI_OPTIONS, format: "text", color: false }, cli.printed[0]!.options);
+  expect(text).toContain("pts");
+  expect(text).not.toContain("USD");
+
+  const deps = { dataProvider, store: { loadTicker: async () => null, listTickers: async () => [] } as never };
+  await expect(resolveCliListing("SPY:NYSE", "", deps)).rejects.toThrow(/SPY does not trade on NYSE/);
+
+  const btmm = moneyMarketReport([
+    {
+      id: "sofr", group: "rates", label: "SOFR", value: 4.35, unit: "percent", change: 1, changeUnit: "basis-points",
+      asOf: "2026-12-04", previousAsOf: "2026-12-03", status: "ok", frequency: "daily",
+      sourceSeriesIds: ["SOFR"], sourceUrl: "https://fred.stlouisfed.org/series/SOFR",
+      percentile: { value: 50, min: 4.1, max: 4.8 }, history: [],
+    },
+    {
+      id: "iorb", group: "rates", label: "IORB", value: 4.40, unit: "percent", change: 0, changeUnit: "basis-points",
+      asOf: "2026-12-04", previousAsOf: "2026-12-03", status: "ok", frequency: "daily",
+      sourceSeriesIds: ["IORB"], sourceUrl: "https://fred.stlouisfed.org/series/IORB",
+      percentile: { value: 50, min: 4.1, max: 4.8 }, history: [],
+    },
+  ] as never, false);
+  expect(btmm.freshness).toMatchObject({
+    source: "NY Fed and Federal Reserve Board via FRED",
+    publisher: "NY Fed and Federal Reserve Board",
+  });
 });

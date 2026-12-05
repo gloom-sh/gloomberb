@@ -141,9 +141,9 @@ function daysUntil(date: string, today: string): number {
   return Math.round((Date.parse(`${date}T00:00:00Z`) - Date.parse(`${today}T00:00:00Z`)) / 86_400_000);
 }
 
-/** "10 Sep", or "12 Dec '25" in another year. */
-function calendarDate(date: string, today: string): string {
-  return formatShortDate(`${date}T00:00:00Z`, { year: date.slice(0, 4) === today.slice(0, 4) ? false : "2-digit", utc: true });
+/** "10 Sep 2026" for a calendar date (YYYY-MM-DD), always carrying the 4-digit year. */
+function calendarDate(date: string, _today: string): string {
+  return formatShortDate(`${date}T00:00:00Z`, { year: "numeric", utc: true });
 }
 
 /** "in 49d", then "49d" for a narrow column. */

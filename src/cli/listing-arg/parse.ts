@@ -11,7 +11,8 @@ import { quotedListingName } from "../../tickers/listing-name";
 import { withdrawalLabel } from "../../market-data/quotes/delisting";
 import { cliStyles } from "../../utils/cli-output";
 import { companyLinesName } from "../../tickers/company-name";
-import { canonicalExchange, parsePublicTickerKey, typedExchangeCode, exchangeCodeVenues, isSharedExchangeCode, displayTickerKey, exchangeLabel, isKnownExchangeCode, typedExchangeVenue, usShareClassSpellings, publicTickerKey } from "../../utils/exchanges";
+import { canonicalExchange, parsePublicTickerKey, typedExchangeCode, exchangeCodeVenues, isSharedExchangeCode, displayTickerKey, exchangeLabel, isKnownExchangeCode, isUsListingExchange, typedExchangeVenue, usShareClassSpellings, publicTickerKey } from "../../utils/exchanges";
+import { majorListings } from "../../tickers/search/major-listings";
 import { stripStrayEdges } from "../symbol-args";
 import { isNoProviderMessage, isNoSourceAnswer } from "../../sources/provider-errors";
 import { exchangeLineCoinListing, isSpotCommodityOrCurrencyPair, dashedCoinPair } from "../../utils/crypto-pair";
@@ -259,7 +260,22 @@ export async function checkListingExchange(listing: ListingArg, deps: ListingDep
     const symbol = listing.symbol.slice(0, -1);
     throw new ListingArgError(`Choose an exchange for ${symbol}.${tradesOn(symbol, await listingVenues(symbol, deps))}`);
   }
-  if (!listing.exchange || isKnownExchangeCode(listing.exchange)) return listing;
+  if (!listing.exchange) return listing;
+  if (isKnownExchangeCode(listing.exchange)) {
+    // Reject explicit US listing exchange mismatches (e.g. SPY:NYSE when SPY lists on ARCA).
+    if (isUsListingExchange(listing.exchange) && !(await loadSavedListing(deps.store, listing))) {
+      const home = (await majorListings()).find((entry) => entry[0] === listing.symbol && isUsListingExchange(canonicalExchange(entry[2])));
+      const homeExchange = home ? canonicalExchange(home[2]) : "";
+      if (homeExchange && homeExchange !== listing.exchange) {
+        const venues = await listingVenues(listing.symbol, deps).catch(logFailure("cli.listing-arg", "Read listing venues failed", []));
+        if (!venues.some((venue) => venue.exchange === listing.exchange)) {
+          const choices = venues.length > 0 ? venues : [{ exchange: homeExchange, name: home![1], symbol: home![0] }];
+          throw new ListingArgError(await notTradedText(listing, choices, deps));
+        }
+      }
+    }
+    return listing;
+  }
   if (await loadSavedListing(deps.store, listing)) return listing;
   const typed = typedExchangeVenue(listing.exchange);
   if (typed) return typedVenueListing(listing, typed);

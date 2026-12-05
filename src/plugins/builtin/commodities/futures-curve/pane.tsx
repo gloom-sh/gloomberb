@@ -21,6 +21,7 @@ import { futuresSessionRefreshInterval } from "../../shared/futures-session";
 import { useResearchCloudSession } from "../../shared/research-cloud-session";
 import { useQuoteBoard } from "../../shared/use-quote-board";
 import { useRemoteUiNode } from "../../../../remote/semantic-tree";
+import { paneSourceName } from "../../../../cli/pane-functions/freshness";
 import { getCachedFuturesCurve, loadCurveSpotBars, loadCurveSpotCloses, loadFuturesCurve, loadFuturesCurveAsOf } from "./client";
 import { curveFreshnessObservations, curveReportFreshness, BASIS_CONVENTION, basisSpotSymbol, blankBasisNote, curveAsOfDate, curveAxisGrid, curveAxisPrice, curveBasisPercent, curveBasisRows, curveCache, curveChangeText, curveContractChanges, curveInterestDate, curveContractCode, curvePrice, curveRank, curveSessionNote, curveSettleBehind, curveSettleShown, curveSpot, curveSpotBars, curveSpotLabel, curveSpotPremium, curveSpotSource, curveSpreadBasis, curveSpreadLabel, curveStampText, curveTimestamp, curveStandIn, curveTitle, curveUnitLabel, DEFAULT_CURVE_HORIZON, futuresCurveSeries, newestQuote, noTradeChangeNote, normalizeCurveRoot, paneCurveRoot, settleBehindNote, shortDatedBasis, shortDatedBasisNote, skippedSpreadNotice, sortCurveContracts, spotIndexSymbol, thinSpreadNotice, unsupportedCurveRootMessage, type CurveContractChanges, type CurveSpot } from "./model";
 import { errorMessage } from "../../../../utils/errors";
@@ -203,7 +204,7 @@ function FuturesCurveView({ width, height, focused, root, ownsTitle, standInNote
       detail: [data.slope.state, spreadBasis, spreadRank, slopeDate].filter(Boolean).join(" · ") },
     ...spotPremium ? [
       { id: "spot", label: spotPremium.label, value: spotPremium.close == null ? MISSING_VALUE : spotPremium.close.toFixed(2),
-        detail: spotPremium.date ? `${formatDay(spotPremium.date, "no-year")} close` : undefined },
+        detail: spotPremium.date ? `${formatDay(spotPremium.date)} close` : undefined },
       { id: "premium", label: "Front premium", value: curveChangeText(spotPremium.premium, root),
         ...spotPremium.premium == null ? { tone: "warning" as const, detail: spotPremium.reason ? formatDaysInText(spotPremium.reason) : undefined }
           : { detail: spotPremium.frontSymbol ? `${curveContractCode(spotPremium.frontSymbol)} settle` : undefined } },
@@ -293,13 +294,14 @@ function FuturesCurveView({ width, height, focused, root, ownsTitle, standInNote
     label: "Curve freshness",
     getMetadata: () => ({ ...curveReportFreshness(data, requestedDate), ...requestedDate ? {} : { observations: curveFreshnessObservations(data.contracts) } }),
   } : null);
+  const curveSource = data ? paneSourceName(curveReportFreshness(data, requestedDate).source ?? "") : "";
   usePaneStatusFooter({ registrationId: "futures-curve", loading: resource.loading, error: resource.error,
     hints: [
       { id: "date", key: "d", label: "ate", onPress: () => { setDateActive(true); setDateFocusToken((token) => token + 1); } },
       ...requestedDate ? [{ id: "latest", key: "c", label: "urrent", title: "Current Curve", onPress: () => selectDate("") }] : [],
     ],
     info: data ? [
-      ...splitDelayedStatus({ id: "source", parts: [{ text: `${requestedDate ? "daily archive" : data.source === "cboe" ? "settlement" : delay > 0 ? `${delay}m delayed` : "dated quotes"} · ${unit ?? "units unavailable"} · ${curveTimestamp(newest)}${newest?.includes("T") ? " UTC" : ""}`, tone: "muted" }] }),
+      ...splitDelayedStatus({ id: "source", parts: [{ text: `${curveSource ? `${curveSource} · ` : ""}${requestedDate ? "daily archive" : data.source === "cboe" ? "settlement" : delay > 0 ? `${delay}m delayed` : "dated quotes"} · ${unit ?? "units unavailable"} · ${curveTimestamp(newest)}${newest?.includes("T") ? " UTC" : ""}`, tone: "muted" }] }),
       ...(staleCount ? [{ id: "stale", parts: [{ text: `${staleCount} of ${data.contracts.length} stale`, tone: "warning" as const }] }] : []),
       ...(footerSpot ? [spotSegment(footerSpot, root, clock)] : []),
     ] : [],

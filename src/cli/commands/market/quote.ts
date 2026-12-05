@@ -234,10 +234,22 @@ function extendedMidNotes(data: readonly QuoteCliRecord[]): string[] {
 /** The session prints of a narrow quote table move under their row after its other columns, before the name. */
 const EXTENDED_KEYS = new Set(["preMarket", "afterHours", "overnight"]);
 
+/** Volatility and dispersion indices quoted in dimensionless points, not a currency. */
+const VOLATILITY_POINTS_INDICES = new Set([
+  "^VIX", "^VIX1D", "^VIX9D", "^VIX3M", "^VIX6M", "^VIX1Y",
+  "^VVIX", "^SKEW", "^MOVE", "^VXN", "^RVX", "^OVX", "^GVZ",
+  "^VXD", "^VHSI", "^VSTOXX", "^V2TX",
+]);
+
+function isVolatilityPointsIndex(symbol: string): boolean {
+  const bare = symbol.split(":")[0]?.trim().toUpperCase() ?? "";
+  return VOLATILITY_POINTS_INDICES.has(bare);
+}
+
 function quoteColumns() {
   return [
     ...QUOTE_LEAD_COLUMNS.map((column) => EXTENDED_KEYS.has(column.key) ? { ...column, stackPriority: 1 } : column),
-    { key: "currency", header: "Cur", shrink: false, stackPriority: 3, format: currencyCell },
+    { key: "currency", header: "Cur", shrink: false, stackPriority: 3, format: (value: unknown, row: QuoteRow) => row.volatilityPoints ? "pts" : currencyCell(value) },
     ...FEED_COLUMNS,
     ...CHANGE_BASIS_EXPORT_COLUMNS,
     ...EXTENDED_CHANGE_EXPORT_COLUMNS,
@@ -264,7 +276,7 @@ const FEED_COLUMNS = [
     format: (value: unknown, row: QuoteRow) => {
       if (row.nominalLabel) return row.nominalLabel;
       const time = typeof value === "string" ? parseReportTime(value) : null;
-      return time ? formatUtcDayTime(time) + (time.dateOnly ? "" : ` UTC${localTimeSuffix(time.time)}`) : "";
+      return time ? formatUtcDayTime(time, 0) + (time.dateOnly ? "" : ` UTC${localTimeSuffix(time.time)}`) : "";
     } },
 ];
 
@@ -308,7 +320,7 @@ function compareColumns() {
         return value == null || !row.volumeUnit ? count : `${count} ${row.volumeUnit}`;
       },
     },
-    { key: "currency", header: "Cur", shrink: false, stackPriority: 3, format: currencyCell },
+    { key: "currency", header: "Cur", shrink: false, stackPriority: 3, format: (value: unknown, row: QuoteRow) => row.volatilityPoints ? "pts" : currencyCell(value) },
     ...CHANGE_BASIS_EXPORT_COLUMNS,
     ...EXTENDED_CHANGE_EXPORT_COLUMNS,
     ...DAY_RANGE_EXPORT_COLUMNS,
@@ -429,8 +441,9 @@ function quoteRows(results: QuoteCliRecord[], now = Date.now()) {
     const display = quoteSessionFields(quote);
     const extended = getExtendedSessionDisplay(quote);
     const yieldIndex = isYieldIndexSymbol(result.target.symbol);
+    const volatilityPoints = isVolatilityPointsIndex(result.target.symbol);
     // An index level is in points, not in the currency its members trade in.
-    const indexPoints = isIndexLevel(quote?.instrumentType);
+    const indexPoints = isIndexLevel(quote?.instrumentType) || volatilityPoints;
     // Pad to two decimals so a column lines up, but never past the currency's minor unit (JPY has none).
     // Points have no minor unit, so a yen-listed index still pads to two.
     const nearParDigits = nearParCoinPriceDigits(quote);
@@ -493,9 +506,9 @@ function quoteRows(results: QuoteCliRecord[], now = Date.now()) {
       // An index's 0 is volume nobody counts.
       volume: reportedQuoteVolume(quote),
       volumeUnit: quoteVolumeUnit(quote),
-      // The currency the service gives, an index's too (^MERV's ARS, ^N225's JPY), whether the row is current or
-      // stale: its level stays in points, and the export's currency_or_unit says so.
-      currency: quote?.currency ?? "",
+      // The currency the service gives, an equity index's too (^MERV's ARS, ^N225's JPY); volatility indices are points, not a currency.
+      currency: volatilityPoints ? "" : quote?.currency ?? "",
+      volatilityPoints,
       priceUnit: result.priceUnit,
       providerId: quote?.providerId ?? "",
       source: quote?.dataSource ?? quote?.providerId ?? "",

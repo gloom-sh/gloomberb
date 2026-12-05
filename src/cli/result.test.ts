@@ -178,8 +178,10 @@ test("capture footers keep the delay clock without reciting each exchange or nam
       { market: "JPX", date: "2026-12-02", close: true },
       { market: "LSE", date: "2026-12-02", close: true },
     ] };
-  expect(paneFooterLineVariants(freshness)).toEqual(["Wed 2 Dec"]);
+  expect(paneFooterLineVariants(freshness)).toEqual(["Wed 2 Dec 2026"]);
+  expect(paneFooterLineVariants(freshness, { includeDefaultSource: true })).toEqual(["Gloom Cloud · Wed 2 Dec 2026", "Wed 2 Dec 2026"]);
   expect(paneFooterLineVariants({ ...freshness, asOf: "2026-12-03T07:00:00Z" })).toEqual([]);
+  expect(paneFooterLineVariants({ ...freshness, asOf: "2026-12-03T07:00:00Z" }, { includeDefaultSource: true })).toEqual(["Gloom Cloud"]);
   expect(paneFooterDelay(freshness)?.delay).toBe("15m");
 });
 
@@ -436,17 +438,17 @@ describe("serializeCliResult", () => {
     const report = (source: string | undefined, date: string) => lines(reportFooterInfo({ shape: "rows", freshness: declared(source) }, { rows: [{ date }] }, { now })[0]);
     expect(report(undefined, "2026-11-12")).toEqual([]);
     expect(report("Gloom Cloud", "2026-11-12")).toEqual([]);
-    expect(report("Gloom Cloud", "2026-11-10")).toEqual(["Tue 10 Nov"]);
+    expect(report("Gloom Cloud", "2026-11-10")).toEqual(["Tue 10 Nov 2026"]);
     expect(report("Federal Reserve Board via FRED", "2026-11-12")).toEqual(["Federal Reserve Board via FRED"]);
-    expect(report("Federal Reserve Board via FRED", "2026-11-10")).toEqual(["Federal Reserve Board via FRED · Tue 10 Nov", "Tue 10 Nov"]);
-    expect(report("SEC EDGAR and Gloom Cloud", "2026-11-10")[0]).toBe("SEC EDGAR · Tue 10 Nov");
+    expect(report("Federal Reserve Board via FRED", "2026-11-10")).toEqual(["Federal Reserve Board via FRED · Tue 10 Nov 2026", "Tue 10 Nov 2026"]);
+    expect(report("SEC EDGAR and Gloom Cloud", "2026-11-10")[0]).toBe("SEC EDGAR · Tue 10 Nov 2026");
     expect(report(undefined, "2025-12-31")).toEqual(["Wed 31 Dec 2025"]);
     // A dataset names an outside source, ours not at all, and its date without the lag.
     const dataset = (source?: string) => lines(reportFooterInfo(
       { shape: "rows", freshness: { ...declared(source), dataset: true } }, { rows: [{ date: "2026-11-09" }] }, { now },
     )[0]);
-    expect(dataset("DTCC")).toEqual(["DTCC · Mon 9 Nov", "Mon 9 Nov"]);
-    expect(dataset()).toEqual(["Mon 9 Nov"]);
+    expect(dataset("DTCC")).toEqual(["DTCC · Mon 9 Nov 2026", "Mon 9 Nov 2026"]);
+    expect(dataset()).toEqual(["Mon 9 Nov 2026"]);
     const all = [...quoted([quote]), ...quoted([tuesday]), ...report(undefined, "2026-11-10"), ...report("DTCC", "2026-11-10"), ...dataset()];
     for (const line of all) expect(line).not.toMatch(/Gloom|^ ?· | · $|live|delayed|market|session opens|not a live feed|lag|ago/);
     // A delay the line leaves out is the footer's clock, which leads to Pro: a report read as delayed draws it, and only then.
