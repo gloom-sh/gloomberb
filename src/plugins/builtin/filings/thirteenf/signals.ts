@@ -2,9 +2,10 @@ import { apiClient } from "../../../../api-client";
 import type { PaneFooterSegment } from "../../../../components";
 import { formatShortDate } from "../../../../utils/datetime-format";
 import type { HoldingAction } from "./types";
-import { thirteenFDueDate } from "./model";
+import { newestDueQuarter, thirteenFDueDate } from "./model";
 import { movedListing, movedListingNote } from "../../../../tickers/listing-fate";
 import { logFailure } from "../../../../utils/log-failure";
+import { zonedDateKey } from "../../../../utils/zoned-date-time";
 
 export interface TickerHolderRow {
   id: string;
@@ -45,31 +46,44 @@ interface SignalsBase {
   asOf: string;
 }
 
-/** "30 Sep holders not indexed yet (13Fs due 16 Nov). */
-export function quarterFallbackText(data: Pick<SignalsBase, "period" | "fallbackFromPeriod"> | null | undefined): string | null {
-  return quarterFallbackForms(data)?.[0] ?? null;
+type QuarterFallback = Pick<SignalsBase, "period" | "fallbackFromPeriod"> | null | undefined;
+const quarterEnd = /^\d{4}-(03-31|06-30|09-30|12-31)$/;
+
+export function quarterFallbackText(data: QuarterFallback, now = new Date()): string | null {
+  return quarterFallbackForms(data, now)?.[0] ?? null;
 }
 
 /**
- * The note and its shorter forms, longest first, for a footer row with less room: without the
- * deadline, without "holders" and "yet", then the quarter not in alone.
+ * The note and its shorter forms, longest first, for a footer row with less room.
  */
-function quarterFallbackForms(data: Parameters<typeof quarterFallbackText>[0]): [string, ...string[]] | null {
-  if (!data?.fallbackFromPeriod || data.fallbackFromPeriod <= data.period) return null;
-  const year = data.fallbackFromPeriod.slice(0, 4) !== data.period.slice(0, 4) ? "numeric" : false;
+function quarterFallbackForms(data: QuarterFallback, now: Date): [string, ...string[]] | null {
+  if (!data || !quarterEnd.test(data.period)) return null;
+  const latest = newestDueQuarter(now).period;
+  const requested = data.fallbackFromPeriod ?? "";
+  const target = latest > data.period || !quarterEnd.test(requested) ? latest : requested;
+  if (target <= data.period) return null;
+  const year = target.slice(0, 4) !== data.period.slice(0, 4) ? "numeric" : false;
   const date = (period: string) => formatShortDate(period, { utc: true, year });
-  const newer = date(data.fallbackFromPeriod);
+  const newer = date(target);
   const shown = `showing ${date(data.period)}`;
+  const due = thirteenFDueDate(target);
+  if (due < zonedDateKey(now.getTime(), "America/New_York")) return [
+    `${newer} holders still being indexed; ${shown}`,
+    `${newer} still indexing; ${shown}`,
+    `${newer} indexing; ${shown}`,
+    `${newer} indexing; ${date(data.period)}`,
+    `${newer} indexing`,
+  ];
   return [
-    `${newer} holders not indexed yet (13Fs due ${date(thirteenFDueDate(data.fallbackFromPeriod))}); ${shown}`,
+    `${newer} holders not indexed yet (13Fs due ${date(due)}); ${shown}`,
     `${newer} holders not indexed yet; ${shown}`,
     `${newer} not indexed; ${shown}`,
     `${newer} not indexed yet`,
   ];
 }
 
-export function quarterFallbackFooter(data: Parameters<typeof quarterFallbackText>[0]): PaneFooterSegment[] {
-  const forms = quarterFallbackForms(data);
+export function quarterFallbackFooter(data: QuarterFallback, now = new Date()): PaneFooterSegment[] {
+  const forms = quarterFallbackForms(data, now);
   if (!forms) return [];
   const [text, ...shorter] = forms;
   return [{ id: "quarter-fallback", parts: [{ text, tone: "warning" }], variants: shorter.map((form) => [{ text: form, tone: "warning" as const }]) }];

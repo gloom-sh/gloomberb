@@ -3,7 +3,7 @@ import type { HolderData, HolderPercentBasis, HolderRecord, ShareBasis } from ".
 import type { TickerHoldings } from "../thirteenf/signals";
 import { logFailure } from "../../../../utils/log-failure";
 import { median } from "../../../../utils/math";
-import { nonUsHolderCaveat } from "./report-header";
+import { holderReportDate, nonUsHolderCaveat } from "./report-header";
 
 /**
  * A US listing's 13F holders from the SEC 13F holder index, the list `fn 13F` pages through: every
@@ -53,6 +53,18 @@ export function indexHolderTicker(
   if (nonUsHolderCaveat(typed || exchange, null) != null) return null;
   if (data && (data.valueBasis === "period_end_price" || nonUsHolderCaveat(data.exchange, data.currency ?? "USD") != null)) return null;
   return ticker;
+}
+
+export function displayedHolderQuarter(
+  indexed: IndexedHolderList | null | undefined,
+  ticker: string | null,
+  data: HolderData | null | undefined,
+): Pick<TickerHoldings, "period" | "fallbackFromPeriod"> | null {
+  if (indexed) return indexed;
+  if (!ticker || !data || data.companyFrom || nonUsHolderCaveat(data.exchange, data.currency ?? "USD") != null) return null;
+  const rows = data.holders.filter((row) => row.ownerType === "institution");
+  const period = holderReportDate(rows, data.valueBasis === "period_end_price" ? data.asOf : null);
+  return period ? { period } : null;
 }
 
 /** One page of the index's holders. */
