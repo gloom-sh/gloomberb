@@ -38,12 +38,15 @@ export function earlierOptionSession(
   optionTime: number | null | undefined,
   quote: ScenarioMarketSnapshot["underlyingQuote"],
   modelSpot?: ScenarioMarketSnapshot["modelSpot"],
+  optionsClosed?: boolean,
 ): boolean {
   if (modelSpot?.basis === "close") return false;
   const printTime = quote?.lastUpdated;
   if (optionTime == null || !quote || printTime == null || !(printTime > optionTime)) return false;
+  if (usDate.format(optionTime) !== usDate.format(printTime)) return true;
+  if (optionsClosed === false) return false;
   const session = extendedSession(quote);
-  return usDate.format(optionTime) !== usDate.format(printTime) || session === "after hours" || session === "overnight";
+  return session === "after hours" || session === "overnight";
 }
 
 export function scenarioQuoteTime(time: number | null | undefined): string {
@@ -61,7 +64,7 @@ export function scenarioQuoteTimes(market: ScenarioMarketSnapshot): ScenarioQuot
   const options = alignedOptionQuoteTime(market.chain, market.modelSpot);
   const closedBasis = market.modelSpot?.basis === "close";
   const underlying = closedBasis ? market.modelSpot!.observedAt : (market.underlyingQuote?.lastUpdated ?? null);
-  return { options, underlying, earlierSession: earlierOptionSession(options, market.underlyingQuote, market.modelSpot) };
+  return { options, underlying, earlierSession: earlierOptionSession(options, market.underlyingQuote, market.modelSpot, market.optionsClosed) };
 }
 
 export function scenarioQuoteTimesLabel(times: ScenarioQuoteTimes): string {

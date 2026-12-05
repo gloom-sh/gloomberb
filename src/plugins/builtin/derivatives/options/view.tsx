@@ -339,7 +339,12 @@ export function OptionsView({ width, height, focused, nestedInTabs = false, ivRa
   // In the regular session a real-time chain refetches its snapshot every 15
   // seconds while visible, bypassing the local chain cache; otherwise it keeps
   // the configured cadence. The refresh is gated on visibility by the query.
-  const optionsSessionOpen = useOptionsSessionOpen(liveStreaming);
+  const sessionInstrument = useMemo(() => ({
+    symbol: effectiveTicker,
+    exchange: effectiveExchange,
+    instrumentType: underlying?.quote?.instrumentType ?? underlying?.quoteMetadata?.instrumentType,
+  }), [effectiveTicker, effectiveExchange, underlying?.quote?.instrumentType, underlying?.quoteMetadata?.instrumentType]);
+  const optionsSessionOpen = useOptionsSessionOpen(liveStreaming, sessionInstrument);
   // The catalogue response carries the account's entitlement for every slice.
   const liveChainEligible = isRealtimeOptionsChain(initialChain);
   const expirationChainEntry = useOptionsQuery(
@@ -494,8 +499,8 @@ export function OptionsView({ width, height, focused, nestedInTabs = false, ivRa
     [strikeChain, parsed?.strike, underlyingPrice == null],
   );
   // The band reads deltas at the spot and instant the chain's Greeks are valued at, so a strike in it prints a delta in it.
-  const rawWindowSpot = useMemo(() => optionModelSpot(underlyingStale ? null : underlying?.quote, strikeChain, Date.now(), effectiveExchange),
-    [strikeChain, spot == null]);
+  const rawWindowSpot = useMemo(() => optionModelSpot(underlyingStale ? null : underlying?.quote, strikeChain, Date.now(), effectiveExchange, sessionInstrument),
+    [strikeChain, spot == null, sessionInstrument]);
   const windowSpot = useMemo(() => isVixOptions ? vixOptionModelSpot(rawWindowSpot, selectedExpiration ?? null, vxCurve.data) : rawWindowSpot,
     [isVixOptions, rawWindowSpot, selectedExpiration, vxCurve.data]);
   const windowUseSpotAsForward = windowSpot?.basis === "future";
@@ -655,8 +660,8 @@ export function OptionsView({ width, height, focused, nestedInTabs = false, ivRa
   // stated explicitly when unmatched), else the close a chain from the close
   // was quoted against, else the latest price (docs/research-data.md#greeks-spot-and-time).
   const underlyingQuote = underlyingStale ? null : underlying?.quote;
-  const rawModelSpot = useMemo(() => liveChain ? optionModelSpot(underlyingQuote, liveChain, Date.now(), effectiveExchange) : null,
-    [liveChain, underlyingQuote, effectiveExchange]);
+  const rawModelSpot = useMemo(() => liveChain ? optionModelSpot(underlyingQuote, liveChain, Date.now(), effectiveExchange, sessionInstrument) : null,
+    [liveChain, underlyingQuote, effectiveExchange, sessionInstrument]);
   const modelSpot = useMemo(() => isVixOptions ? vixOptionModelSpot(rawModelSpot, selectedExpiration ?? null, vxCurve.data) : rawModelSpot,
     [isVixOptions, rawModelSpot, selectedExpiration, vxCurve.data]);
   const greeksSpot = modelSpot?.price;
@@ -895,6 +900,7 @@ export function OptionsView({ width, height, focused, nestedInTabs = false, ivRa
     time: volatilities.valuationTime, spotLabel: modelSpotStamp(modelSpot),
     forward: selectedExpiry == null ? null : volatilities.forwards.get(selectedExpiry) ?? null,
   } : null, [modelSpot, volatilities, selectedExpiry]);
+  const greeksRate = volatilities?.rate ?? (liveChain ? optionChainRate(liveChain) : undefined);
   const calcParams = useMemo(() => buildChainCalcParams({
     symbol: effectiveTicker,
     row: selectedRow,
@@ -902,9 +908,10 @@ export function OptionsView({ width, height, focused, nestedInTabs = false, ivRa
     // On an option ticker the pane quote is the contract's own price, so the
     // underlying's quote prices it rather than the option mark.
     spot: greeksSpot,
+    rate: greeksRate,
     dividendYield: greeksDividendYield,
     valuation: calcValuation,
-  }), [greeksDividendYield, effectiveTicker, selectedSide, selectedRow, greeksSpot, calcValuation]);
+  }), [greeksRate, greeksDividendYield, effectiveTicker, selectedSide, selectedRow, greeksSpot, calcValuation]);
 
   const openCalculator = useCallback(() => {
     if (!calcParams) return;

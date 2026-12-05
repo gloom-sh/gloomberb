@@ -6,7 +6,13 @@ import type { OptionsChain, Quote } from "../../../../types/financials";
 import { expiryIsoDate } from "../../../../utils/option-expiry";
 import { zonedWallClockToUtcMs } from "../../../../utils/zoned-date-time";
 import { localTimeSuffix } from "../../../../utils/utc-time";
-import { isUsOptionsSessionOpen, latestClosedUsOptionsSession } from "../../shared/volatility/live-session";
+import {
+  EXTENDED_US_OPTIONS_CLOSE_MS,
+  hasExtendedUsOptionsClose,
+  isUsOptionsSessionOpen,
+  latestClosedUsOptionsSession,
+  type OptionsSessionInstrument,
+} from "../../shared/volatility/live-session";
 import { optionQuoteValuationTime } from "../vol-surface/model";
 
 /** The underlying price and instant a chain's IV and Greeks are valued at (docs/research-data.md#greeks-spot-and-time). */
@@ -37,17 +43,27 @@ export function isVixOptionUnderlying(symbol: string | null | undefined): boolea
   return symbol?.trim().toUpperCase() === "^VIX";
 }
 
-function parseObservationTime(value: string | null | undefined): number {
+const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
+
+function parseSettlementDate(value: string | null | undefined): number {
+  if (!value) return Number.NaN;
+  const trimmed = value.trim();
+  return ISO_DATE.test(trimmed) ? regularCloseTime("NYSE", trimmed) : Number.NaN;
+}
+
+function parseTradeTimestamp(value: string | null | undefined): number {
   if (!value) return Number.NaN;
   const trimmed = value.trim();
   if (!trimmed) return Number.NaN;
-  return /^\d{4}-\d{2}-\d{2}$/.test(trimmed) ? regularCloseTime("NYSE", trimmed) : Date.parse(trimmed);
+  return ISO_DATE.test(trimmed) ? regularCloseTime("NYSE", trimmed) : Date.parse(trimmed);
 }
 
 /**
  * Resolves the valuation reference for ^VIX options: uses the expiry-matched Cboe VX future
- * when available, or falls back to cash spot ^VIX with `vixSpotFallback: true` so the pane
- * and report explicitly state that spot is used in place of the pricing-reference VX future.
+ * only when its verified explicit expiration matches the option expiry and the selected price
+ * carries its own timestamp at or before the chain's valuation time. Otherwise falls back to
+ * cash spot ^VIX with `vixSpotFallback: true` so the pane and report explicitly state that
+ * spot is used in place of the pricing-reference VX future.
  */
 export function vixOptionModelSpot(
   base: OptionModelSpot | null,
@@ -56,33 +72,38 @@ export function vixOptionModelSpot(
 ): OptionModelSpot | null {
   const targetExpiry = selectedExpiration != null ? expiryIsoDate(selectedExpiration) : undefined;
   if (targetExpiry && vxCurve?.contracts?.length) {
+    // Only match on a verified explicit ISO expiration date; never infer expiry from lastTrade.
     const matched = vxCurve.contracts.find((contract) => {
       const explicitExpiry = contract.expiration?.trim();
-      if (explicitExpiry) return explicitExpiry === targetExpiry;
-      return contract.lastTrade?.trim() === targetExpiry;
+      return Boolean(explicitExpiry && ISO_DATE.test(explicitExpiry) && explicitExpiry === targetExpiry);
     });
-    const preferSettlement = base?.basis === "close";
-    const chosen = !matched ? null
-      : preferSettlement
-        ? positive(matched.settlement) ? { price: matched.settlement, kind: "settlement" as const }
-          : positive(matched.price) ? { price: matched.price, kind: "trade" as const } : null
-        : positive(matched.price) ? { price: matched.price, kind: "trade" as const }
-          : positive(matched.settlement) ? { price: matched.settlement, kind: "settlement" as const } : null;
-    if (matched && chosen) {
-      const timestampCandidates = chosen.kind === "settlement"
-        ? [vxCurve.settlementDate, matched.asOf, vxCurve.asOf]
-        : [matched.asOf, vxCurve.asOf, vxCurve.settlementDate];
-      const parsedObserved = timestampCandidates.map(parseObservationTime).find(Number.isFinite);
-      const observedAt = parsedObserved ?? base?.observedAt ?? Date.now();
-      return {
-        price: chosen.price,
-        observedAt,
-        valuationTime: base?.valuationTime ?? observedAt,
-        basis: "future",
-        session: null,
-        futureSymbol: matched.symbol,
-        futureExpiry: targetExpiry,
-      };
+    if (matched) {
+      const chainValuationTime = base && Number.isFinite(base.valuationTime) ? base.valuationTime : null;
+      const settlementAt = parseSettlementDate(vxCurve.settlementDate);
+      const settlementCandidate = positive(matched.settlement) && Number.isFinite(settlementAt)
+        && (chainValuationTime == null || settlementAt <= chainValuationTime)
+        ? { price: matched.settlement, observedAt: settlementAt }
+        : null;
+      const tradeAt = parseTradeTimestamp(matched.asOf);
+      const tradeCandidate = positive(matched.price) && Number.isFinite(tradeAt)
+        && (chainValuationTime == null || tradeAt <= chainValuationTime)
+        ? { price: matched.price, observedAt: tradeAt }
+        : null;
+      const preferSettlement = base?.basis === "close";
+      const chosen = preferSettlement
+        ? (settlementCandidate ?? tradeCandidate)
+        : (tradeCandidate ?? settlementCandidate);
+      if (chosen) {
+        return {
+          price: chosen.price,
+          observedAt: chosen.observedAt,
+          valuationTime: chainValuationTime ?? chosen.observedAt,
+          basis: "future",
+          session: null,
+          futureSymbol: matched.symbol,
+          futureExpiry: targetExpiry,
+        };
+      }
     }
   }
   return base ? { ...base, vixSpotFallback: true, ...(targetExpiry ? { futureExpiry: targetExpiry } : {}) } : null;
@@ -110,21 +131,25 @@ export function latestOptionSpot(quote: Quote) {
     : { price: quote.price, session: null };
 }
 
-const INDEX_OPTIONS_CLOSE_GRACE_MS = 15 * 60_000;
-
 /** The spot the chain is valued at; null without a current underlying price. */
 export function optionModelSpot(
   quote: Quote | null | undefined,
-  chain: Pick<OptionsChain, "asOf" | "venue"> | null | undefined,
+  chain: Pick<OptionsChain, "asOf" | "venue"> & { underlyingSymbol?: string } | null | undefined,
   now: number,
   exchange?: string,
+  instrument?: OptionsSessionInstrument | null,
 ): OptionModelSpot | null {
   if (!quote || quote.stale === true || !positive(quote.price)) return null;
   const alwaysOpen = Boolean(chain?.venue) || (Boolean(exchange) && isAlwaysOpenExchange(exchange!));
+  const sessionInstrument: OptionsSessionInstrument = {
+    symbol: instrument?.symbol ?? chain?.underlyingSymbol ?? quote.symbol,
+    exchange: instrument?.exchange ?? exchange ?? quote.listingExchangeName ?? quote.exchangeName,
+    instrumentType: instrument?.instrumentType ?? quote.instrumentType,
+  };
   const chainTime = chain?.asOf ? Date.parse(chain.asOf) : Number.NaN;
   const chainDate = Number.isFinite(chainTime) ? newYorkDate.format(chainTime) : null;
-  if (!alwaysOpen && !isUsOptionsSessionOpen(now)) {
-    const closedSession = latestClosedUsOptionsSession(now);
+  if (!alwaysOpen && !isUsOptionsSessionOpen(now, sessionInstrument)) {
+    const closedSession = latestClosedUsOptionsSession(now, sessionInstrument);
     const closeDate = quote.regularCloseSessionDate;
     const matchesClosingSession = Boolean(
       closeDate && positive(quote.regularClose) && (
@@ -135,10 +160,13 @@ export function optionModelSpot(
     );
     if (matchesClosingSession && closeDate && positive(quote.regularClose)) {
       const observedAt = regularCloseTime(exchange, closeDate);
-      // A snapshot stamped during or within the 15m ETF/index options closing window keeps its exact
-      // timestamp; a weekend or later re-stamp aligns back to the closing session's close.
+      const optionsCloseAt = closedSession?.date === closeDate
+        ? closedSession.close
+        : observedAt + (hasExtendedUsOptionsClose(sessionInstrument) ? EXTENDED_US_OPTIONS_CLOSE_MS : 0);
+      // A snapshot stamped during the instrument's own options session (16:00 ET equities, 16:15 ET ETF/index)
+      // keeps its exact timestamp; a weekend or post-close re-stamp aligns back to the closing session's close.
       const valuationTime = Number.isFinite(chainTime) && chainDate === closeDate
-        && chainTime <= observedAt + INDEX_OPTIONS_CLOSE_GRACE_MS
+        && chainTime <= optionsCloseAt
         ? chainTime
         : observedAt;
       return { price: quote.regularClose, observedAt, valuationTime, basis: "close", session: null };

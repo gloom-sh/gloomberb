@@ -254,7 +254,12 @@ export function VolSurfacePane({ focused, width, height }: PaneProps) {
   // Outside the US options session a chain with no expiry fitted says what its quotes did (VNDA's, FXE's before
   // the open, did not pass cleaning) and when options reopen, beside IV30 at the last close. A coin's options
   // trade around the clock.
-  const optionsOpen = useOptionsSessionOpen(!!symbol && !historyDate && !coin);
+  const sessionInstrument = useMemo(() => ({
+    symbol: underlying,
+    exchange: target?.effectiveExchange,
+    instrumentType: financials?.quote?.instrumentType ?? financials?.quoteMetadata?.instrumentType,
+  }), [underlying, target?.effectiveExchange, financials?.quote?.instrumentType, financials?.quoteMetadata?.instrumentType]);
+  const optionsOpen = useOptionsSessionOpen(!!symbol && !historyDate && !coin, sessionInstrument);
   const closedUnfitted = !coin && !optionsOpen && liveQuotes.settled && liveQuotes.expiries > 0 && !liveQuotes.fitted;
   const noLiveSurface = liveEmpty || closedUnfitted;
   // With no clean live quote, the latest stored close stands in until the chain reopens.
@@ -275,7 +280,7 @@ export function VolSurfacePane({ focused, width, height }: PaneProps) {
   const realtimeSurface = !!settledSnapshot?.expiries.some((entry) => entry.dataSource === "live" || entry.realtimeEligible === true);
   const liveRefresh = useLiveSessionRefresh(reloadLive, SURFACE_LIVE_RELOAD_MS,
     !!symbol && !coverageTitle && spotAvailable && !historyDate && !fallbackDate && liveStreaming && realtimeSurface && !resource.loading,
-    resource.updatedAt);
+    resource.updatedAt, sessionInstrument);
   const liveActive = liveRefresh.live;
   useAutoRefresh(resource.updatedAt, liveActive ? noRefresh : resource.load);
   const shownDate = historyDate ?? fallbackDate;
@@ -373,7 +378,7 @@ export function VolSurfacePane({ focused, width, height }: PaneProps) {
     const valuedAt = surfaceRowValuationTime(selectedRow);
     const params = buildOptionCalcParams({ symbol: snapshot.symbol, spot: snapshot.spot,
       strike: selectedCell.strike, volatility: selectedCell.volatility, side: selectedCell.point?.side ?? "call",
-      expiration: selectedRow.expiration, dividendYield: selectedRow.dividendYield,
+      expiration: selectedRow.expiration, rate: selectedRow.rate, dividendYield: selectedRow.dividendYield,
       marketPrice: selectedCell.point?.strike === selectedCell.strike ? selectedCell.point.price : undefined,
       ...(valuedAt != null ? { valuation: { at: valuedAt, spot: snapshot.spot, spotLabel: surfaceSpotBasisLabel(snapshot) } } : {}) });
     params.days = String(selectedRow.years * 365);
@@ -454,7 +459,7 @@ export function VolSurfacePane({ focused, width, height }: PaneProps) {
     ...(historyDate && !stored.loading && !stored.data && !stored.error ? [`No stored ${underlying} surface for ${formatDay(historyDate)}`] : []),
     // The stored close stands in for quotes that did not pass cleaning; outside the session, so does when options reopen.
     ...(fallbackDate ? [`${uncleanSurfaceTitle(liveQuotes)}; showing the ${formatDay(fallbackDate)} close.${closedUnfitted
-      ? ` ${optionsClosedText(usOptionsReopen(Date.now()) ?? { at: null })}` : ""}`] : []),
+      ? ` ${optionsClosedText(usOptionsReopen(Date.now(), sessionInstrument) ?? { at: null })}` : ""}`] : []),
     ...(pinned != null && snapshot && !resource.loading && !snapshot.catalogue.includes(pinned)
       && !snapshot.failures.some((failure) => failure.expiration === pinned)
       ? [`${expiryLabel(pinned)}: ${unlistedExpiryText(pinned, snapshot.catalogue)}`] : []),
@@ -558,7 +563,7 @@ export function VolSurfacePane({ focused, width, height }: PaneProps) {
     }} emptyStateTitle="No volatility observations." />;
   // With no clean quote and no stored close to stand in, the pane leads with the quotes: what failed the cleaning,
   // that this name has no stored close, then when options reopen. It promises no surface at the open.
-  const reopen = !shownDate && closedUnfitted ? usOptionsReopen(Date.now()) : null;
+  const reopen = !shownDate && closedUnfitted ? usOptionsReopen(Date.now(), sessionInstrument) : null;
   const noStoredClose = !dates.loading && !dates.error && dates.data?.length === 0;
   const content = !shownDate && noLiveSurface ? <EmptyState title={`${uncleanSurfaceTitle(liveQuotes)}.`}
     message={[uncleanSurfaceDetail(liveQuotes), noStoredClose ? `No stored close for ${underlying}.` : null,

@@ -62,6 +62,8 @@ export function buildChainCalcParams(options: {
   side: OptionSide | null;
   /** The spot the chain's Greeks are valued at, so the calculator starts where the chain does. */
   spot: number | null | undefined;
+  /** The discount rate the chain's IV and Greeks are valued at. */
+  rate?: number | null;
   dividendYield: number | null | undefined;
   /** The chain's valuation: days to expiry run from its time, not from now. */
   valuation?: ChainCalcValuation | null;
@@ -81,6 +83,7 @@ export function buildChainCalcParams(options: {
     expiration: contract.expiration,
     volatility: row?.impliedVolatility,
     marketPrice: market.price,
+    rate: options.rate,
     dividendYield: options.dividendYield,
     ...(valuedAt != null ? { valuation: { at: valuedAt, spot: options.spot, spotLabel: options.valuation!.spotLabel } } : {}),
   }, valuedAt ?? options.now);

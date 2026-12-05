@@ -206,8 +206,13 @@ export async function loadScenarioMarket(
   }
   if (!chain) warnings.push(coverageTitle ?? "Options chain unavailable");
   else if (chainEntry?.error || (chainEntry?.staleAt != null && chainEntry.staleAt <= now)) warnings.push("Options chain is stale");
-  const optionsClosed = isUsOptionsClosed(now, request.instrument.exchange, chain?.venue);
-  let modelSpot = quoteCurrent ? optionModelSpot(quote, chain, now, request.instrument.exchange) : null;
+  const sessionInstrument = {
+    symbol,
+    exchange: request.instrument.exchange ?? quote?.listingExchangeName ?? quote?.exchangeName,
+    instrumentType: quote?.instrumentType ?? financials?.quote?.instrumentType ?? financials?.quoteMetadata?.instrumentType,
+  };
+  const optionsClosed = isUsOptionsClosed(now, request.instrument.exchange, chain?.venue, sessionInstrument);
+  let modelSpot = quoteCurrent ? optionModelSpot(quote, chain, now, request.instrument.exchange, sessionInstrument) : null;
   let spot: number | null = modelSpot ? modelSpot.price : (quoteCurrent ? latestOptionSpot(quote!).price : null);
   // Outside the regular US options session, never silently substitute an extended-hours underlying print.
   if (optionsClosed && modelSpot?.basis !== "close" && (modelSpot?.session != null || (quoteCurrent && extendedSession(quote!) != null))) {

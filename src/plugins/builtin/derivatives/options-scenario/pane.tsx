@@ -142,11 +142,16 @@ export function OptionsScenarioPane({ width, height, focused }: PaneProps) {
       quotes.set(id, { bid: quote!.bid!, ask: quote!.ask! });
       delayed ||= quote!.dataSource !== "live";
     }
-    if (isUsOptionsClosed(freshness.now, exchange, market?.chain?.venue)) return null;
+    const sessionInstrument = {
+      symbol: underlying,
+      exchange,
+      instrumentType: spotQuote.instrumentType ?? market?.underlyingQuote?.instrumentType,
+    };
+    if (isUsOptionsClosed(freshness.now, exchange, market?.chain?.venue, sessionInstrument)) return null;
     const spot = latestOptionSpot(spotQuote);
     return { position: liveScenarioPosition(storedPosition, spot.price, Date.now(), mids), quotes,
       observedAt: spotQuote.lastUpdated, basis: delayed ? "delayed" : "real-time", session: spot.session };
-  }, [follow, storedPosition, liveEntries, underlying, exchange, legSymbols, freshnessNow, subscriptionStartedAt]);
+  }, [follow, storedPosition, liveEntries, underlying, exchange, legSymbols, freshnessNow, subscriptionStartedAt, market?.chain?.venue, market?.underlyingQuote?.instrumentType]);
   const position = live?.position ?? storedPosition;
   const [controlState, setControls] = usePluginPaneState<ScenarioControls | null>("controls", null);
   const baseControls = useMemo(() => {

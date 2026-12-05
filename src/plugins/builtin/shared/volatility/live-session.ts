@@ -3,12 +3,20 @@ import { venueMarketLine } from "../../../../cli/pane-functions/freshness";
 import { isAlwaysOpenExchange } from "../../../../market-data/market/freshness";
 import { getPublishedUsEquitySession } from "../../../../market-data/published-us-sessions";
 import { usePaneVisible } from "../../../../state/app/activity";
+import { classifyInstrumentType, kindFromListingSyntax } from "../../../../tickers/instrument-kind";
 import { zonedWallClockToUtcMs } from "../../../../utils/zoned-date-time";
 
 /**
- * Listed US options trade only the regular equity session: there is no extended-hours options market,
- * so a chain or surface can only move between the open and the close (13:00 on published early closes).
+ * Listed US options trade on the regular equity calendar: single-stock equity options close at
+ * 16:00 ET (13:00 on published early closes), while ETF/fund and broad-based index options trade
+ * 15 minutes past the equity close to 16:15 ET (13:15 on published early closes).
  */
+export interface OptionsSessionInstrument {
+  symbol?: string | null;
+  exchange?: string | null;
+  instrumentType?: string | null;
+}
+
 interface OptionsSessionState {
   open: boolean;
   /** The next open or close, used to re-evaluate exactly at the boundary. */
@@ -20,6 +28,31 @@ const DAY_MS = 86_400_000;
 const NEW_YORK_DATE = new Intl.DateTimeFormat("en-CA", { timeZone: NEW_YORK, year: "numeric", month: "2-digit", day: "2-digit" });
 /** Timers longer than this re-check instead of trusting a multi-day wait. */
 const MAX_BOUNDARY_WAIT_MS = 6 * 60 * 60_000;
+/** US ETF/fund and broad-based index options keep trading 15 minutes past the equity close. */
+export const EXTENDED_US_OPTIONS_CLOSE_MS = 15 * 60_000;
+
+/** Major US ETF/ETP option underlyings whose options trade until 16:15 ET when a quote omits `instrumentType`. */
+const EXTENDED_CLOSE_ETF_SYMBOLS = new Set([
+  "SPY", "QQQ", "IWM", "DIA", "VOO", "VTI", "IVV", "VEA", "VWO", "RSP", "MDY",
+  "TLT", "IEF", "SHY", "LQD", "HYG", "JNK", "AGG", "BND",
+  "GLD", "SLV", "IAU", "GDX", "GDXJ", "USO", "UNG",
+  "EEM", "EFA", "FXI", "EWJ", "EWZ", "KWEB",
+  "XLB", "XLC", "XLE", "XLF", "XLI", "XLK", "XLP", "XLRE", "XLU", "XLV", "XLY",
+  "SMH", "SOXX", "XBI", "IBB", "XRT", "XHB", "XOP", "XME", "KRE", "ARKK",
+  "TQQQ", "SQQQ", "UVXY", "SVXY", "VXX", "IBIT", "FBTC", "ETHA",
+]);
+
+/** Whether the US listed options for `instrument` trade 15 minutes past the equity close (16:15 ET / 13:15 ET early close). */
+export function hasExtendedUsOptionsClose(instrument?: OptionsSessionInstrument | null): boolean {
+  if (!instrument) return false;
+  const kind = classifyInstrumentType(instrument.instrumentType);
+  if (kind === "fund" || kind === "index") return true;
+  if (kind != null) return false;
+  const symbol = instrument.symbol?.trim().toUpperCase();
+  if (!symbol) return false;
+  if (kindFromListingSyntax(symbol, instrument.exchange ?? undefined) === "index") return true;
+  return EXTENDED_CLOSE_ETF_SYMBOLS.has(symbol);
+}
 
 function newYorkDate(time: number): string {
   return NEW_YORK_DATE.format(time);
@@ -38,46 +71,66 @@ function regularSession(date: string): { open: number; close: number } | null {
   };
 }
 
-function usOptionsSession(now: number): OptionsSessionState {
+/** The instrument's own US listed options regular session (16:00 ET for equities; 16:15 ET for ETF/index options). */
+export function regularUsOptionsSession(
+  date: string,
+  instrument?: OptionsSessionInstrument | null,
+): { open: number; close: number } | null {
+  const session = regularSession(date);
+  if (!session) return null;
+  return hasExtendedUsOptionsClose(instrument)
+    ? { open: session.open, close: session.close + EXTENDED_US_OPTIONS_CLOSE_MS }
+    : session;
+}
+
+function usOptionsSession(now: number, instrument?: OptionsSessionInstrument | null): OptionsSessionState {
   if (!Number.isFinite(now)) return { open: false, nextChangeAt: null };
   const date = newYorkDate(now);
-  const today = regularSession(date);
+  const today = regularUsOptionsSession(date, instrument);
   if (today && now >= today.open && now < today.close) return { open: true, nextChangeAt: today.close };
   if (today && now < today.open) return { open: false, nextChangeAt: today.open };
   // Calendar-date steps, so a daylight-saving day cannot skip or repeat a date.
   const midnight = Date.parse(`${date}T00:00:00Z`);
   for (let offset = 1; offset <= 10; offset += 1) {
-    const next = regularSession(new Date(midnight + offset * DAY_MS).toISOString().slice(0, 10));
+    const next = regularUsOptionsSession(new Date(midnight + offset * DAY_MS).toISOString().slice(0, 10), instrument);
     if (next && next.open > now) return { open: false, nextChangeAt: next.open };
   }
   return { open: false, nextChangeAt: null };
 }
 
-/** Whether the US listed options regular session (09:30 to 16:00 ET, or published early close) is currently open. */
-export function isUsOptionsSessionOpen(now: number): boolean {
-  return usOptionsSession(now).open;
+/** Whether the US listed options regular session for `instrument` is currently open (16:00 ET equities, 16:15 ET ETF/index). */
+export function isUsOptionsSessionOpen(now: number, instrument?: OptionsSessionInstrument | null): boolean {
+  return usOptionsSession(now, instrument).open;
 }
 
-/** Most recent completed US regular options session whose close is at or before `now`. */
-export function latestClosedUsOptionsSession(now: number): { date: string; open: number; close: number } | null {
+/** Most recent completed US regular options session for `instrument` whose close is at or before `now`. */
+export function latestClosedUsOptionsSession(
+  now: number,
+  instrument?: OptionsSessionInstrument | null,
+): { date: string; open: number; close: number } | null {
   if (!Number.isFinite(now)) return null;
   const date = newYorkDate(now);
   const midnight = Date.parse(`${date}T00:00:00Z`);
   for (let offset = 0; offset <= 10; offset += 1) {
     const candidate = new Date(midnight - offset * DAY_MS).toISOString().slice(0, 10);
-    const session = regularSession(candidate);
+    const session = regularUsOptionsSession(candidate, instrument);
     if (session && session.close <= now) return { date: candidate, ...session };
   }
   return null;
 }
 
 /**
- * Whether US listed options are currently closed at `now` for the given exchange/venue.
+ * Whether US listed options are currently closed at `now` for the given exchange/venue and instrument.
  * Always-open 24/7 venues (such as crypto option exchanges) return false.
  */
-export function isUsOptionsClosed(now: number, exchange?: string, venue?: string): boolean {
+export function isUsOptionsClosed(
+  now: number,
+  exchange?: string,
+  venue?: string,
+  instrument?: OptionsSessionInstrument | null,
+): boolean {
   if (venue || (exchange && isAlwaysOpenExchange(exchange))) return false;
-  return !isUsOptionsSessionOpen(now);
+  return !isUsOptionsSessionOpen(now, instrument);
 }
 
 /**
@@ -85,8 +138,11 @@ export function isUsOptionsClosed(now: number, exchange?: string, venue?: string
  * clocks: `Mon 14:30 UTC, 09:30 ET` for a sentence, `Mon 14:30 UTC` for a
  * cell, both null when no calendar places the open. Null while options trade.
  */
-export function usOptionsReopen(now: number): { at: string | null; short: string | null } | null {
-  if (usOptionsSession(now).open) return null;
+export function usOptionsReopen(
+  now: number,
+  instrument?: OptionsSessionInstrument | null,
+): { at: string | null; short: string | null } | null {
+  if (usOptionsSession(now, instrument).open) return null;
   const line = venueMarketLine("NYSE", now);
   return { at: line?.reopens ?? null, short: line?.reopensShort ?? null };
 }
@@ -130,16 +186,18 @@ export function useIndexCloseSettled(date: string | null | undefined): boolean {
   return settled;
 }
 
-/** Whether the US options market is in its regular session. */
-export function useOptionsSessionOpen(enabled = true): boolean {
+/** Whether the US options market for `instrument` is in its regular session. */
+export function useOptionsSessionOpen(enabled = true, instrument?: OptionsSessionInstrument | null): boolean {
   const visible = usePaneVisible();
-  const [state, setState] = useState(() => usOptionsSession(Date.now()));
+  const extended = hasExtendedUsOptionsClose(instrument);
+  const sessionArg = extended ? { instrumentType: "ETF" } : null;
+  const [state, setState] = useState(() => usOptionsSession(Date.now(), sessionArg));
   useEffect(() => {
     if (!enabled || !visible) return;
     let timer: ReturnType<typeof setTimeout> | undefined;
     const update = () => {
       const now = Date.now();
-      const next = usOptionsSession(now);
+      const next = usOptionsSession(now, sessionArg);
       setState((current) => current.open === next.open && current.nextChangeAt === next.nextChangeAt ? current : next);
       const wait = next.nextChangeAt == null ? MAX_BOUNDARY_WAIT_MS
         : Math.min(MAX_BOUNDARY_WAIT_MS, Math.max(1_000, next.nextChangeAt - now + 250));
@@ -147,9 +205,9 @@ export function useOptionsSessionOpen(enabled = true): boolean {
     };
     update();
     return () => { if (timer) clearTimeout(timer); };
-  }, [enabled, visible]);
+  }, [enabled, visible, extended]);
   // An answer from before its own boundary is recomputed rather than trusted.
-  return state.nextChangeAt != null && Date.now() >= state.nextChangeAt ? usOptionsSession(Date.now()).open : state.open;
+  return state.nextChangeAt != null && Date.now() >= state.nextChangeAt ? usOptionsSession(Date.now(), sessionArg).open : state.open;
 }
 
 export interface LiveSessionRefresh {
@@ -172,9 +230,10 @@ export function useLiveSessionRefresh(
   intervalMs: number,
   enabled: boolean,
   loadedAt?: number | null,
+  instrument?: OptionsSessionInstrument | null,
 ): LiveSessionRefresh {
   const visible = usePaneVisible();
-  const open = useOptionsSessionOpen(enabled);
+  const open = useOptionsSessionOpen(enabled, instrument);
   const active = enabled && visible && open;
   const [error, setError] = useState<string | null>(null);
   const refreshRef = useRef(refresh);
