@@ -5,7 +5,7 @@ import { printCliError } from "./errors";
 import { reportFailure } from "./pane-functions";
 import { portableCsv } from "./csv-export";
 import { captureConsole } from "../test-support/console";
-import { cliStyles, renderTable, setCliColorEnabledOverride, setCliPlainOverride, setCliWidthOverride } from "../utils/cli-output";
+import { cliPlainLabel, cliStyles, renderTable, setCliColorEnabledOverride, setCliPlainOverride, setCliWidthOverride } from "../utils/cli-output";
 import { withoutControlCharacters } from "../utils/untrusted-text";
 import { headingRows } from "./pane-functions/dom";
 import type { CliGlobalOptions } from "./options";
@@ -917,7 +917,7 @@ test("a printed CSV retains source and truncation notes in a rectangular export 
   expect(sections.stderr).toBe("note: two tables");
 });
 
-test("plain output words the arrows of its tables and nothing else: a note, an answer or an error prints as written", async () => {
+test("plain output words the arrows of its tables and the Greek notation of their headers, and nothing else: a note, an answer or an error prints as written", async () => {
   setCliPlainOverride(true);
   setCliColorEnabledOverride(false);
   try {
@@ -925,13 +925,16 @@ test("plain output words the arrows of its tables and nothing else: a note, an a
     const { stdout, stderr } = await captureConsole(() => {
       printCliResult({ data: { text: note }, warnings: ["Read as typed: a ↓ b"] }, baseOptions, { text: (data) => data.text });
       printCliResult({ data: [{ move: "+25bp ↑", text: "a → b" }] }, baseOptions);
-      printCliResult({ data: [{ "C Δ": "0.52", fit: "+1.2σ", band: "Δ .70-.90" }] }, baseOptions);
+      // A cell keeps its Greek letters, and so does a header naming a listing (`ΔΕΗ`): only a header's notation is worded.
+      printCliResult({ data: [{ "C Δ": "0.52", "1σ": "+1.2σ", band: "Δ .70-.90", "ΔΕΗ": "Δέλτα" }] }, baseOptions);
       printCliError(new Error("Not found: x → y"), baseOptions);
     });
     expect(stdout.split("\n")).toEqual([
       "margin ↑ → buy", "→ keep ←/→ in mind", "Move      Text", "+25bp up  a to b",
-      "C delta  Fit         Band", "0.52     +1.2 sigma  delta .70-.90",
+      "C delta  1 sigma  Band       ΔΕΗ", "0.52     +1.2σ    Δ .70-.90  Δέλτα",
     ]);
+    // A figure's label (OMON's `1σ fit`) is a header's kind of text; its value is not.
+    expect([cliPlainLabel("1σ fit"), cliPlainLabel("1W Δ"), cliPlainLabel("Net ΔΕΗ")]).toEqual(["1 sigma fit", "1W delta", "Net ΔΕΗ"]);
     expect(stderr).toBe("warning: Read as typed: a ↓ b\nerror: Not found: x → y");
   } finally {
     setCliPlainOverride(null);
