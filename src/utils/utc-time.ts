@@ -110,6 +110,14 @@ export function readerClockSetting(): string | null {
   return clockZone;
 }
 
+/**
+ * The clock a picture of a pane reads on (`shot`): the zone the reader set,
+ * else UTC, never the host's, so a picture is the same on every host.
+ */
+export function pictureClockZone(): string {
+  return clockZone ?? "UTC";
+}
+
 /** The zone a configured name shows a second clock in: null when unset, unknown or UTC all year. */
 export function readerTimeZone(zone: string | null | undefined): string | null {
   const canonical = zone ? canonicalTimeZone(zone) : null;

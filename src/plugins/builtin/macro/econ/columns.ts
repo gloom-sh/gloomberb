@@ -105,20 +105,22 @@ export function econCalendarColumns({ width, events, countryFilter, impactFilter
     return { kept, eventRoom, leading };
   };
   // The reader's column only where the event names keep room to read beside it, under the short headers, and where
-  // it leaves every figure as it is without it: at 80 columns the figures come before a second clock.
+  // every figure is whole without it and stays so with it: at 80 columns the figures come before a second clock, and
+  // a pane widened past where it first fits keeps it (it came and went between 91 and 105 columns).
   const arrange = (figureColumns: readonly EconCalendarColumn[], longestName: number, note: number) => {
     const plain = layout(figureColumns, longestName, note, false);
     // Then the names have what a long figure weeks out took, up to the longest of them: the figure is cut, not every name.
     const figuresOf = (shown: typeof plain) => figuresBesideNames(shown.kept, shown.eventRoom, longestName, minEventWidth, note, priorNote);
     const plainFigures = figuresOf(plain);
-    if (!(readerWidth > 0 && underShortHeaders(roomBeside(figureColumns, 2, timeWidth + readerWidth)) >= minEventWidth)) {
+    const sameFigures = (figures: readonly EconCalendarColumn[], other: readonly EconCalendarColumn[]) => figures.length === other.length
+      && figures.every((column, index) => column.id === other[index]!.id && column.width === other[index]!.width);
+    if (!(readerWidth > 0 && sameFigures(plainFigures, figureColumns)
+      && underShortHeaders(roomBeside(figureColumns, 2, timeWidth + readerWidth)) >= minEventWidth)) {
       return { shown: plain, figures: plainFigures };
     }
     const clocked = layout(figureColumns, longestName, note, true);
     const clockedFigures = figuresOf(clocked);
-    const same = clockedFigures.length === plainFigures.length
-      && clockedFigures.every((column, index) => column.id === plainFigures[index]!.id && column.width === plainFigures[index]!.width);
-    return same ? { shown: clocked, figures: clockedFigures } : { shown: plain, figures: plainFigures };
+    return sameFigures(clockedFigures, plainFigures) ? { shown: clocked, figures: clockedFigures } : { shown: plain, figures: plainFigures };
   };
 
   const figureColumns = figureColumnsFor(actualNote);

@@ -21,7 +21,7 @@ import type { HeadlessPaneContext } from "../types/plugin";
 import { createTestDataProvider, createTestQuote } from "../test-support/data-provider";
 import type { PaneFooterSegment } from "../components/layout/pane/footer";
 import { combinePaneFooterRegistrations, fitPaneFooterInfo, footerTimeText, hasPaneFooterContent, savedCopyFooterSegment } from "../components/layout/pane/footer/model";
-import { displayTimeZone, setDisplayTimeZone, setReaderClockZone, subscribeReaderClockZone } from "../utils/utc-time";
+import { displayTimeZone, pictureClockZone, setDisplayTimeZone, setReaderClockZone, subscribeReaderClockZone } from "../utils/utc-time";
 import { newsTimeCell, newsTimeZoneLabel } from "../plugins/builtin/markets/news/wire/news/row";
 import { quoteMonitorRow } from "../plugins/builtin/equities/ticker-detail/quote-monitor/rows";
 
@@ -538,6 +538,12 @@ describe("serializeCliResult", () => {
       expect(heard).toBe(1);
       setReaderClockZone("Europe/Istanbul");
       expect([...times(), newsTimeZoneLabel(now)]).toEqual(["Sat 22:01", "Sat 15:00", "Istanbul"]);
+      // A picture (`shot`) reads on the zone set, else UTC whatever the host's zone.
+      expect(pictureClockZone()).toBe("Europe/Istanbul");
+      setDisplayTimeZone("utc");
+      expect(pictureClockZone()).toBe("UTC");
+      setDisplayTimeZone(null);
+      expect(pictureClockZone()).toBe("UTC");
     } finally {
       setDisplayTimeZone(null);
     }

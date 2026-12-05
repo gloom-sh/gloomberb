@@ -20,9 +20,7 @@ import {
 } from "./resolver";
 import { idleCliPlugins, installedPluginCount } from "../registry";
 import { pluginSupportsTarget } from "../../plugins/plugin-export";
-import type { RegistryPlugin } from "../../plugins/marketplace/model";
 import type { PluginCodeSources, UninstalledFunction } from "./plugin-code";
-import type { AppResourceStorePort } from "../../core/app-service-ports";
 import { buildFunctionReport, resolvePaneFunctionReportSource } from "./report";
 import { expandResolvedArgument } from "./headless";
 import { defaultScreenshotPath, shotSizeWarnings } from "./screenshot-payload";
@@ -146,49 +144,10 @@ function terminalOnlyPlugin(resolved: ResolvedPaneFunction, ctx: CliCommandConte
   return owner && !pluginSupportsTarget(owner, "desktop") ? owner : null;
 }
 
-/**
- * How long a code no function answers to (most often a mistyped ticker) waits
- * for the plugin registry, to say which plugin it is: one request, cut off then.
- */
-const PLUGIN_REGISTRY_WAIT_MS = 2_500;
-/** The registry the command line read, kept in the profile's cache: a day before it is asked again, a week to fall back on. */
-const PLUGIN_REGISTRY_CACHE = { namespace: "plugin-registry", kind: "feed", entityKey: "plugins.gloom.sh" };
-const PLUGIN_REGISTRY_CACHE_POLICY = { staleMs: 24 * 60 * 60_000, expireMs: 7 * 24 * 60 * 60_000 };
-
-/** When the registry last could not be read, so offline a search waits on it once in a while, not every time. */
-const PLUGIN_REGISTRY_MISS = { namespace: "plugin-registry", kind: "unreachable", entityKey: "plugins.gloom.sh" };
-const PLUGIN_REGISTRY_MISS_POLICY = { staleMs: 10 * 60_000, expireMs: 10 * 60_000 };
-
-/**
- * The registry for a code no function answers to, or a catalog search: the profile's copy from the last day,
- * else one short request that nothing waits on once it is cut off, else the copy from the last week. A
- * request that failed is not made again for ten minutes, so offline only the first search waits on it.
- */
-async function readCodeRegistry(resources: AppResourceStorePort | undefined): Promise<readonly RegistryPlugin[]> {
-  const cached = resources?.get<RegistryPlugin[]>(PLUGIN_REGISTRY_CACHE);
-  const kept = Array.isArray(cached?.value) ? cached.value : null;
-  if (kept && !cached!.stale) return kept;
-  const missed = resources?.get<number>(PLUGIN_REGISTRY_MISS);
-  if (missed && !missed.stale) {
-    if (kept) return kept;
-    throw new Error("The plugin registry could not be read a few minutes ago.");
-  }
-  try {
-    const { readRegistryOnce } = await import("../../plugins/marketplace/feed");
-    const plugins = await readRegistryOnce(PLUGIN_REGISTRY_WAIT_MS);
-    resources?.set(PLUGIN_REGISTRY_CACHE, plugins, { cachePolicy: PLUGIN_REGISTRY_CACHE_POLICY });
-    return plugins;
-  } catch (error) {
-    resources?.set(PLUGIN_REGISTRY_MISS, Date.now(), { cachePolicy: PLUGIN_REGISTRY_MISS_POLICY });
-    if (kept) return kept;
-    throw error;
-  }
-}
-
 /** Why a code is a plugin's that does not run here (`pluginCodeStop`), read from the profile and the registry. */
 function pluginStopFor(ctx: CliCommandContext, context: MarketContext): PluginCodeStopFinder {
   return async (name, commands) => {
-    const { pluginCodeStop } = await import("./plugin-code");
+    const { pluginCodeStop, readCodeRegistry } = await import("./plugin-code");
     return pluginCodeStop(name, {
       idle: idleCliPlugins(ctx),
       running: ctx.plugins.map((plugin) => plugin.id),
@@ -883,7 +842,7 @@ async function uninstalledFor(
   const asked = query.trim().toUpperCase();
   const known = new Set(entries.flatMap((entry) => [entry.token, ...entry.aliases].map((code) => code.toUpperCase())));
   if (!asked || botSafeOnly || known.has(asked)) return [];
-  const { uninstalledFunctions } = await import("./plugin-code");
+  const { readCodeRegistry, uninstalledFunctions } = await import("./plugin-code");
   return uninstalledFunctions(query, {
     // Read only once a published function matches, so a query that names none loads no plugin to tell.
     get idle() { return plugins?.idle ?? idleCliPlugins(ctx); },

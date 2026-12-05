@@ -37,7 +37,7 @@ import { EXCHANGE_OPTION } from "./listing-arg";
 import { apiCliCommand } from "./commands/api";
 import { marketDataCliCommands } from "./commands/market";
 import { overviewCliCommands } from "./commands/overview";
-import { COUNTRY_FILTER_HINT, parseEcoArgument } from "../plugins/builtin/macro/econ/calendar-model";
+import { ecoFunctionCommand } from "../plugins/builtin/macro/econ/calendar-model";
 import { remoteCliCommand } from "./commands/remote";
 import { createSystemCliCommands } from "./commands/system";
 import { brokerCliCommand, ibkrCliCommand } from "./commands/broker";
@@ -432,24 +432,12 @@ export async function dispatchCli(args: string[], options: DispatchCliOptions = 
     if (!parsed.help && parsed.literalStart >= 2 && normalizeCliCommandToken(foldTypedText(parsed.args[0] ?? "")) === "fn"
       && foldTypedText(parsed.args[1] ?? "").toUpperCase() === "ECO") {
       parsed = parseCliGlobalArgs(args, { deferOutputCheck: true, ownsOutput: false });
-      const rest = parsed.args.slice(2);
       // The words before the first option are what the pane's command takes: countries and a day, in either order
-      // (`fn ECO US,G7 2026-11-10`), read as the command bar reads `ECO US,G7 2026-11-10`.
-      const literalAt = parsed.literalStart - 2;
-      const optionAt = rest.findIndex((arg, index) => index >= literalAt || arg.startsWith("-"));
-      const positional = rest.slice(0, optionAt < 0 ? rest.length : optionAt);
-      const typed = positional.length > 0 ? parseEcoArgument(positional.join(" ")) : null;
-      if (typed && "error" in typed) {
-        const hint = typed.error.endsWith(COUNTRY_FILTER_HINT) ? COUNTRY_FILTER_HINT : undefined;
-        fail(hint ? typed.error.slice(0, -hint.length).trim() : typed.error, hint);
-      }
-      const named = typed ? [...typed.country ? ["--country", typed.country] : [], ...typed.from ? ["--from", typed.from] : []] : [];
-      const options = rest.slice(positional.length);
-      // ECO opens on the high-impact releases, as the pane and `catalog ECO` say; `econ` lists all by default.
-      const impact = rest.some((arg) => arg === "--impact" || arg.startsWith("--impact=")) ? [] : ["--impact", "high"];
-      parsed.args = ["econ", ...named, ...options, ...impact];
-      // `fn ECO` and the words read became `econ` and their options: what came after them moved by the difference.
-      parsed.literalStart += 1 + named.length - 2 - positional.length;
+      // (`fn ECO US,G7 2026-11-10`). ECO opens on the high-impact releases, as the pane and `catalog ECO` say.
+      const command = ecoFunctionCommand(parsed.args.slice(2), parsed.literalStart - 2);
+      if ("error" in command) fail(command.error, command.hint);
+      parsed.args = command.args;
+      parsed.literalStart = command.literalStart;
     }
   } catch (error) {
     printCliError(asUsageError(error), inferCliErrorOptions(args));

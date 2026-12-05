@@ -1,4 +1,4 @@
-import { expect, spyOn, test } from "bun:test";
+import { expect, setSystemTime, spyOn, test } from "bun:test";
 import { apiClient } from "../../api-client";
 import { chatController } from "../../plugins/builtin/cloud/chat/controller";
 import { subscribeASKGQuestions } from "../../plugins/builtin/cloud/askg/pending-question";
@@ -22,6 +22,9 @@ import { parseViewSpec } from "../../plugins/builtin/app/custom-view/view-spec";
 import { findPaneFunction, parsePaneFunctionArgsFor } from "./resolver";
 import { getHeadlessPaneDefinition, normalizeCapabilityOptions } from "./capabilities";
 import { buildHeadlessPaneLoadArgs } from "./headless";
+import { readCodeRegistry } from "./plugin-code";
+import { AppPersistence } from "../../data/app-persistence";
+import { createTempDbPath, removeTempDbFiles } from "../../test-support/temp-db";
 
 test("catalog examples supply runnable arguments and use supported options across functions", async () => {
   const context = { config: createDefaultConfig("/synthetic/catalog-examples") } as MarketContext;
@@ -603,6 +606,36 @@ test("a search names the functions of a plugin Gloom publishes that is not insta
   expect(await codes("map", {}, new Set(["MAP"]))).toEqual([]);
   // With the registry unread, the plugins that left the app still answer from the list it ships.
   expect(await codes("world map", { loadRegistry: async () => { throw new Error("offline"); } })).toEqual(["MAP"]);
+});
+
+// Offline, every catalog search and mistyped code waited 2.5 s on the registry; a miss now holds for ten minutes.
+test("an unread plugin registry is asked again only ten minutes later, the profile's older copy answering meanwhile", async () => {
+  const persistence = new AppPersistence(createTempDbPath("plugin-registry-miss"));
+  let reads = 0;
+  const offline = async () => { reads += 1; throw new Error("offline"); };
+  try {
+    setSystemTime(new Date("2026-12-05T10:00:00Z"));
+    await expect(readCodeRegistry(persistence.resources, offline)).rejects.toThrow("offline");
+    setSystemTime(new Date("2026-12-05T10:09:59Z"));
+    await expect(readCodeRegistry(persistence.resources, offline)).rejects.toThrow("could not be read a few minutes ago");
+    expect(reads).toBe(1);
+    setSystemTime(new Date("2026-12-05T10:10:01Z"));
+    await expect(readCodeRegistry(persistence.resources, offline)).rejects.toThrow("offline");
+    expect(reads).toBe(2);
+    // A copy read a day ago or more answers when the registry cannot be read, and while that miss holds.
+    const copy = [{ id: "world-map" }] as unknown as import("../../plugins/marketplace/model").RegistryPlugin[];
+    setSystemTime(new Date("2026-12-05T10:20:02Z"));
+    expect(await readCodeRegistry(persistence.resources, async () => copy)).toBe(copy);
+    setSystemTime(new Date("2026-12-06T11:00:00Z"));
+    expect(await readCodeRegistry(persistence.resources, offline)).toEqual(copy);
+    expect(reads).toBe(3);
+    expect(await readCodeRegistry(persistence.resources, offline)).toEqual(copy);
+    expect(reads).toBe(3);
+  } finally {
+    setSystemTime();
+    persistence.close();
+    removeTempDbFiles();
+  }
 });
 
 type GloomPluginStub = import("../../types/plugin").GloomPlugin;

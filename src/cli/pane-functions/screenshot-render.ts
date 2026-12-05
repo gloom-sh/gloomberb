@@ -4,7 +4,7 @@ import { loadResolvedHeadlessPaneModel, reportCoverage, reportGaps, type LoadedH
 import { createOutputFolder, writeOutputFile } from "../output-file";
 import type { Quote } from "../../types/financials";
 import { isRecord } from "../../utils/guards";
-import { displayTimeZone, readerClockSetting } from "../../utils/utc-time";
+import { displayTimeZone, pictureClockZone } from "../../utils/utc-time";
 import { savedCopyAt, savedCopyShownAt } from "../../data/saved-copies";
 import {
   prepareDesktopPaneShotView,
@@ -333,9 +333,9 @@ export async function renderDesktopShot({
     // Its text puts the reader's clock beside each UTC time, as the CLI's does; a picture keeps UTC alone.
     const readerZone = captureImage ? null : displayTimeZone();
     if (readerZone) payload.readerTimeZone = readerZone;
-    // Its news and footer times read on the reader's clock, a picture's too (readerClockZone): the one set, else
-    // UTC, not the host's, so a picture is the same on every host and no second clock column joins a calendar there.
-    payload.readerClockZone = readerClockSetting() ?? "UTC";
+    // Its times read on the reader's clock, a picture's too (readerClockZone): the one set, else UTC, not the
+    // host's, so a picture is the same on every host and no second clock column joins a calendar there.
+    payload.readerClockZone = pictureClockZone();
     const fitRoles = [
       ...(fitRows && paneFitsRows(resolved) ? ["data-table-body-scroll"] : []),
       ...(fitReader && resolved.pane.shotFitsReader ? ["detail-scroll-body"] : []),
