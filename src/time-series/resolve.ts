@@ -24,7 +24,7 @@ import {
   type ChartResolutionSupport,
   type ManualChartResolution,
 } from "./resolution";
-import { aggregatePriceBars, futuresOpenMinuteOf, withBuiltBarSize, withFormingCalendarPeriodBar } from "./bar-aggregation";
+import { aggregatePriceBars, futuresOpenMinuteOf, hasFormingPeriodDailyCoverage, withBuiltBarSize, withFormingCalendarPeriodBar } from "./bar-aggregation";
 import { calendarBarStart, liveQuoteObservation, startsCalendarPeriod } from "./chart-data";
 import { quoteTradingDay } from "../market-data/quotes/day-range";
 import { fetchHistoryResult } from "../sources/history-result";
@@ -1067,7 +1067,11 @@ async function resolveChartSpecPass(
                     },
                     context,
                   ).catch(() => null);
-                  if (detail?.points.length) return detail.points;
+                  const detailPoints = detail?.points ?? [];
+                  if (hasFormingPeriodDailyCoverage(detailPoints, periodStart, quoteDay, {
+                    symbol: resolvedSource.instrument.symbol,
+                    exchange: venue,
+                  })) return detailPoints;
                   const ranged = await fetchHistoryResult(
                     sources.dataProvider!,
                     target.symbol,
@@ -1075,7 +1079,7 @@ async function resolveChartSpecPass(
                     { kind: "resolution", range: liveBarResolution === "1wk" ? "1W" : "1M", resolution: "1d" },
                     context,
                   ).catch(() => null);
-                  return ranged?.points ?? [];
+                  return [...(ranged?.points ?? []), ...detailPoints];
                 })();
                 cache.formingPeriodDailyByKey.set(dailyKey, dailyPromise);
               }

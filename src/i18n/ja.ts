@@ -1206,6 +1206,7 @@ export const ja: Record<string, string> = {
   "Sponsor Fee": "スポンサー手数料",
   "SEC yield": "SEC利回り",
   "Yield to worst": "最低利回り",
+  "Yield": "利回り",
   "Average yield to maturity": "平均最終利回り",
   "Real yield": "実質利回り",
   "Effective duration": "実効デュレーション",

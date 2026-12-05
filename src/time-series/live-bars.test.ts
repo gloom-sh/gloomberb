@@ -775,5 +775,46 @@ describe("reconcileChartTail", () => {
     }, new ChartResolveCache());
     const volSeries = resolved.series.find((s) => s.id === "vol");
     expect(volSeries?.points.at(-1)).toMatchObject({ date: new Date("2026-11-30T00:00:00.000Z"), value: 802_395 });
+
+    // Partial detail response (only Friday returned) falls back to ranged 1W daily history and still sums all 5 days.
+    let rangedFallbackCalls = 0;
+    const partialDetailProvider = createTestDataProvider({
+      getTickerFinancials: async () => ({ annualStatements: [], quarterlyStatements: [], priceHistory: [], quote: fridayQuote }),
+      getPriceHistoryForResolution: async (_s, _e, _r, resolution) => {
+        if (resolution === "1d") {
+          rangedFallbackCalls += 1;
+          return weekDaily;
+        }
+        return weeklyHistory;
+      },
+      getDetailedPriceHistory: async (_s, _e, _start, _end, interval) => interval === "1d" ? [weekDaily[4]!] : weeklyHistory,
+    });
+    const resolvedFallback = await resolveChartSpecData(weeklySpec, {
+      dataProvider: partialDetailProvider,
+      now: new Date("2026-12-05T00:30:00Z"),
+      loadFredSeries: async () => { throw new Error("unused"); },
+      quoteOverrides: new Map([[chartQuoteOverrideKeyForSource(priceSource), fridayQuote]]),
+    }, new ChartResolveCache());
+    expect(rangedFallbackCalls).toBe(1);
+    expect(resolvedFallback.series.find((s) => s.id === "vol")?.points.at(-1)).toMatchObject({
+      date: new Date("2026-11-30T00:00:00.000Z"),
+      value: 802_395,
+    });
+
+    // When both detail and ranged daily history only return Friday, the forming weekly bar omits volume rather than stamping Friday alone.
+    const fridayOnlyProvider = createTestDataProvider({
+      getTickerFinancials: async () => ({ annualStatements: [], quarterlyStatements: [], priceHistory: [], quote: fridayQuote }),
+      getPriceHistoryForResolution: async (_s, _e, _r, resolution) => resolution === "1wk" ? weeklyHistory : [weekDaily[4]!],
+      getDetailedPriceHistory: async (_s, _e, _start, _end, interval) => interval === "1d" ? [weekDaily[4]!] : weeklyHistory,
+    });
+    const resolvedIncomplete = await resolveChartSpecData(weeklySpec, {
+      dataProvider: fridayOnlyProvider,
+      now: new Date("2026-12-05T00:30:00Z"),
+      loadFredSeries: async () => { throw new Error("unused"); },
+      quoteOverrides: new Map([[chartQuoteOverrideKeyForSource(priceSource), fridayQuote]]),
+    }, new ChartResolveCache());
+    const incompleteVolPoint = resolvedIncomplete.series.find((s) => s.id === "vol")?.points.at(-1);
+    expect(incompleteVolPoint?.date.toISOString()).toBe("2026-11-30T00:00:00.000Z");
+    expect(incompleteVolPoint?.value).toBeNull();
   });
 });

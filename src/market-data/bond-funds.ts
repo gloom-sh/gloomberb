@@ -24,20 +24,22 @@ function formatDurationYears(value: number): string {
  */
 export const NOT_SEC_YIELD = "not SEC yield";
 
-/** Label for the sponsor's published portfolio yield measure (YTM, YTW, or TIPS real yield). */
+/** Label for the portfolio yield measure when specified; neutral "Yield" when untagged. */
 export function bondYieldLabel(bond: Pick<FundBondFacts, "yieldToWorst">, short = false): string {
   const measure = bond.yieldToWorst?.measure;
   if (measure === "ytm") return short ? "Avg YTM" : "Average yield to maturity";
   if (measure === "real-yield") return short ? "Real Yield" : "Real yield";
-  return short ? "Yld to Worst" : "Yield to worst";
+  if (measure === "ytw") return short ? "Yld to Worst" : "Yield to worst";
+  return "Yield";
 }
 
-/** Title-cased metric label for CLI fundamentals reports, matching the published yield measure. */
+/** Title-cased metric label for CLI fundamentals reports, neutral "Yield" when untagged. */
 export function bondYieldMetricLabel(bond: Pick<FundBondFacts, "yieldToWorst">): string {
   const measure = bond.yieldToWorst?.measure;
   if (measure === "ytm") return "Average Yield to Maturity";
   if (measure === "real-yield") return "Real Yield";
-  return "Yield to Worst";
+  if (measure === "ytw") return "Yield to Worst";
+  return "Yield";
 }
 
 /** The sponsor's duration measure as a label: effective (option-adjusted), or a fund's month-end average. */

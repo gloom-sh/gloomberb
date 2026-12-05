@@ -10,6 +10,8 @@ import {
   searchCandidatesForCli,
 } from "./cli/index";
 import { searchCandidateRows } from "./cli/commands/search";
+import { loadListingQuoteAnswer } from "./cli/listing-arg/parse";
+import { resolveCliListing } from "./cli/listing-arg/resolve";
 import { createDefaultConfig } from "./types/config";
 import { TickerRepository } from "./data/ticker-repository";
 import type { TickerRecord } from "./types/ticker";
@@ -689,5 +691,40 @@ describe("CLI search helpers", () => {
       dataProvider: createTestDataProvider({ search: async () => [usEtf] }),
     });
     expect(searchCandidateRows(usQualified, { exchangeQualified: true }).map((row) => row.symbol)).toEqual(["TLT"]);
+
+    // Round-trip: feeding the emitted TLT:TSXV search symbol back into quote resolution resolves the Canadian listing.
+    const emittedSymbol = searchCandidateRows(dotV, { exchangeQualified: true })[0]!.symbol;
+    expect(emittedSymbol).toBe("TLT:TSXV");
+    const quoteCalls: Array<{ symbol: string; exchange: string }> = [];
+    const quoteProvider = createTestDataProvider({
+      getQuote: async (symbol, exchange) => {
+        quoteCalls.push({ symbol, exchange });
+        if ((symbol === "TLT:TSXV" || symbol === "TLT") && exchange === "TSXV") {
+          return {
+            symbol: "TLT", name: "Theralase Technologies Inc.", price: 0.255, currency: "CAD",
+            change: 0, changePercent: 0, lastUpdated: Date.parse("2026-12-04T21:00:00Z"),
+            exchangeName: "TSXV", listingExchangeName: "TSXV",
+          };
+        }
+        return {
+          symbol: "TLT", name: "20+ Year Treasury Bond ETF", price: 87.9, currency: "USD",
+          change: 0, changePercent: 0, lastUpdated: Date.parse("2026-12-04T21:00:00Z"),
+          exchangeName: "NASDAQ", listingExchangeName: "NASDAQ",
+        };
+      },
+    });
+    const emptyStore = { loadTicker: async () => null, loadAllTickers: async () => [] };
+    const resolvedCanadian = await resolveCliListing(emittedSymbol, null, { store: emptyStore, dataProvider: quoteProvider });
+    expect(resolvedCanadian.symbol).toBe("TLT");
+    expect(resolvedCanadian.exchange).toBe("TSXV");
+    const canadianQuote = await loadListingQuoteAnswer(quoteProvider, resolvedCanadian);
+    expect(canadianQuote.quote?.currency).toBe("CAD");
+    expect(canadianQuote.quote?.listingExchangeName).toBe("TSXV");
+    expect(quoteCalls[0]).toEqual({ symbol: "TLT:TSXV", exchange: "TSXV" });
+
+    const resolvedUs = await resolveCliListing("TLT", null, { store: emptyStore, dataProvider: quoteProvider });
+    const usQuote = await loadListingQuoteAnswer(quoteProvider, resolvedUs);
+    expect(usQuote.quote?.currency).toBe("USD");
+    expect(usQuote.quote?.listingExchangeName).toBe("NASDAQ");
   });
 });

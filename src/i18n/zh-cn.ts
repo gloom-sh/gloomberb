@@ -1206,6 +1206,7 @@ export const zhCN: Record<string, string> = {
   "Sponsor Fee": "发起人费用",
   "SEC yield": "SEC收益率",
   "Yield to worst": "最差收益率",
+  "Yield": "收益率",
   "Average yield to maturity": "平均到期收益率",
   "Real yield": "实际收益率",
   "Effective duration": "有效久期",

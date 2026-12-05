@@ -1206,6 +1206,7 @@ export const zhTW: Record<string, string> = {
   "Sponsor Fee": "發起人費用",
   "SEC yield": "SEC殖利率",
   "Yield to worst": "最差殖利率",
+  "Yield": "殖利率",
   "Average yield to maturity": "平均到期殖利率",
   "Real yield": "實質殖利率",
   "Effective duration": "有效存續期間",

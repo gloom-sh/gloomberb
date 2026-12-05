@@ -252,7 +252,7 @@ function dividendYieldLabel(basis: string | undefined, bond: FundBondFacts | nul
 }
 
 /** The labels a bond fund's sponsor figures print under, after its distribution yield. */
-const BOND_METRIC_LABELS = { secYield: "30-Day SEC Yield", yieldToWorst: "Yield to Worst" } as const;
+const BOND_METRIC_LABELS = { secYield: "30-Day SEC Yield" } as const;
 
 /**
  * A bond fund's 30-day SEC yield, yield to worst and duration as its sponsor publishes them, each

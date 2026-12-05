@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import type { FundBondFacts } from "../api-client/fund-facts";
 import { bondFigures, bondYieldLabel, bondYieldMetricLabel } from "./bond-funds";
+import { projectDividendRanking } from "../plugins/builtin/equities/dividend-yield/ranking";
 import { buildOverviewStats } from "../plugins/builtin/equities/ticker-detail/overview/model";
 import {
   analyzeTaxEquivalent, distributionBasis, loadTreasuryTenors, nearestTenor, parseTaxRates, taxEquivalentJson, taxEquivalentLines,
@@ -165,8 +166,15 @@ test("JSON keeps the rates, the yield it was taken on, both results and the form
   expect(["7Y", "7 Yr", "1M", "30y", "2M"].map(treasurySeriesId)).toEqual(["DGS7", "DGS7", "DGS1MO", "DGS30", null]);
 });
 
-test("bond fund yield labels follow the published measure across YTM, YTW, and TIPS real yield", () => {
+test("bond fund yield labels default to neutral Yield when untagged and honor explicit measures", () => {
   const sponsor = { source: "Fund Sponsor" };
+  // Untagged payload shape served when no persisted yield measure is present.
+  const untagged: FundBondFacts = {
+    kind: "taxable", state: null,
+    secYield: { value: 4.10, asOf: "2026-12-03", ...sponsor },
+    yieldToWorst: { value: 4.13, asOf: "2026-12-03", ...sponsor },
+    duration: { value: 0.1, asOf: "2026-12-03", measure: "effective", ...sponsor },
+  };
   const sgov: FundBondFacts = {
     kind: "taxable", state: null,
     secYield: { value: 4.10, asOf: "2026-12-03", ...sponsor },
@@ -186,6 +194,13 @@ test("bond fund yield labels follow the published measure across YTM, YTW, and T
     duration: { value: 3.15, asOf: "2026-12-03", measure: "effective", ...sponsor },
   };
 
+  // Untagged payloads show neutral "Yield" everywhere, never "Yield to worst" or "Yld to Worst".
+  expect(bondYieldLabel(untagged)).toBe("Yield");
+  expect(bondYieldLabel(untagged, true)).toBe("Yield");
+  expect(bondYieldMetricLabel(untagged)).toBe("Yield");
+  expect(bondFigures(untagged).find((f) => f.key === "yieldToWorst")?.label).toBe("Yield");
+
+  // Explicit measures still render their published measure label.
   expect(bondYieldLabel(sgov)).toBe("Average yield to maturity");
   expect(bondYieldLabel(sgov, true)).toBe("Avg YTM");
   expect(bondYieldMetricLabel(sgov)).toBe("Average Yield to Maturity");
@@ -207,7 +222,47 @@ test("bond fund yield labels follow the published measure across YTM, YTW, and T
     fundamentals: undefined, coin: null, financialCurrency: undefined, statementFinancials: null,
     quoteCurrency: "USD", baseCurrency: "USD", today: "2026-12-04", bond,
   }).map((stat) => [stat.label, stat.value]);
+  expect(statsOf(untagged)).toContainEqual(["Yield", "4.13%"]);
+  expect(statsOf(untagged).some(([label]) => /worst/i.test(label ?? ""))).toBe(false);
   expect(statsOf(sgov)).toContainEqual(["Avg YTM", "4.13%"]);
   expect(statsOf(tip)).toContainEqual(["Real Yield", "3.00%"]);
   expect(statsOf(hyg)).toContainEqual(["Yld to Worst", "8.27%"]);
+
+  // Dividend-yield ranking column uses neutral "Yield" header for untagged payloads.
+  const ranking = projectDividendRanking(
+    [{
+      symbol: "SGOV",
+      data: {
+        symbol: "SGOV",
+        price: 100.41,
+        currency: "USD",
+        priceAsOf: "2026-12-04",
+        payments: [{ exDate: new Date("2026-12-01T00:00:00Z"), amount: 0.323116 }],
+        declared: [],
+        metrics: {
+          trailingRate: 3.88,
+          trailingYield: 0.0386,
+          forwardRate: 3.88,
+          forwardYield: 0.0386,
+          payoutRatio: null,
+          growth1Y: null,
+          growth3Y: null,
+          paymentFrequency: "monthly",
+          lastExDividendDate: new Date("2026-12-01T00:00:00Z"),
+          nextExDividendDate: null,
+          nextPayDate: null,
+          consecutiveYears: 5,
+        },
+        annualTotals: [],
+        hasHistory: true,
+        hasSummary: true,
+      } as never,
+      bond: untagged,
+    }],
+    new Date("2026-12-05T00:00:00Z"),
+    { rates: { federal: 37 }, treasury: CURVE },
+  );
+  const yieldColumn = ranking.sections[0]?.columns?.find((col) => col.key === "yieldToWorst");
+  expect(yieldColumn?.header).toBe("Yield");
+  expect(yieldColumn?.description).not.toMatch(/yield to worst/i);
 });

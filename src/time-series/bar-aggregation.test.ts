@@ -231,5 +231,41 @@ describe("bar sizes", () => {
       volume: 643_395,
       partial: true,
     });
+
+    // Partial daily response (e.g. Friday only, or missing mid-week session) must not report a subset as the period total.
+    const fridayOnly = withFormingCalendarPeriodBar(priorWeek, [weekDaily[4]!], fridayQuote, "1wk", {
+      symbol: "TLT",
+      exchange: "TSXV",
+      now: Date.parse("2026-12-05T00:30:00Z"),
+    });
+    expect(fridayOnly.points).toEqual(priorWeek);
+    expect(fridayOnly.observedAt).toBeUndefined();
+
+    const missingWed = withFormingCalendarPeriodBar(
+      priorWeek,
+      [weekDaily[0]!, weekDaily[1]!, weekDaily[3]!, weekDaily[4]!],
+      fridayQuote,
+      "1wk",
+      { symbol: "TLT", exchange: "TSXV", now: Date.parse("2026-12-05T00:30:00Z") },
+    );
+    expect(missingWed.points).toEqual(priorWeek);
+
+    // Duplicate timestamps for the same session (both mid-week and quote day) reconcile per session without double-counting.
+    const duplicatedDaily: PricePoint[] = [
+      ...weekDaily,
+      { date: new Date("2026-12-01T20:05:00Z"), open: 0.27, high: 0.272, low: 0.249, close: 0.26, volume: 43_800 },
+      { date: new Date("2026-12-04T20:05:00Z"), open: 0.25, high: 0.256, low: 0.245, close: 0.255, volume: 70_000 },
+    ];
+    const deduped = withFormingCalendarPeriodBar(priorWeek, duplicatedDaily, fridayQuote, "1wk", {
+      symbol: "TLT",
+      exchange: "TSXV",
+      now: Date.parse("2026-12-05T00:30:00Z"),
+    });
+    expect(deduped.points).toHaveLength(2);
+    expect(deduped.points[1]).toMatchObject({
+      date: new Date("2026-11-30T00:00:00Z"),
+      volume: 802_395,
+      partial: true,
+    });
   });
 });

@@ -957,6 +957,19 @@ test("WIRP surfaces mixed estimate dates in headline range, notes, freshness, an
   });
   expect(ratePathMixedDatesNotice(payload)).toContain("09 Dec 2026");
   expect(ratePathMixedDatesNotice(payload)).toContain("03 Dec 2026");
+  expect(ratePathMixedDatesNotice(payload)).toContain("rest as of 04 Dec 2026 22:00");
+
+  // When a contract also lags (Dec 2 contract, Dec 3 next meeting, Dec 4 later meetings),
+  // report the full date range rather than misdating the Dec 2 contract as Dec 4.
+  const laggingContractNotice = ratePathMixedDatesNotice({
+    ...payload,
+    fedFunds: [
+      { symbol: "ZQF27", month: "2027-01", price: 95.86, impliedRate: 4.14, percentile: 95, samples: 251, asOf: "2026-12-02", status: "available" as const, stale: false },
+      ...payload.fedFunds,
+    ],
+  });
+  expect(laggingContractNotice).toBe("Mixed estimate dates: estimates span 02 Dec 2026 to 04 Dec 2026 22:00.");
+  expect(laggingContractNotice).not.toContain("rest as of");
 
   const loaded = await ratePathHeadless.load(
     { argument: "", options: {} },

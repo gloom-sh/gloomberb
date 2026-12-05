@@ -1206,6 +1206,7 @@ export const ko: Record<string, string> = {
   "Sponsor Fee": "스폰서 보수",
   "SEC yield": "SEC 수익률",
   "Yield to worst": "최저 수익률",
+  "Yield": "수익률",
   "Average yield to maturity": "평균 만기 수익률",
   "Real yield": "실질 수익률",
   "Effective duration": "유효 듀레이션",

@@ -1191,6 +1191,7 @@ export const es: Record<string, string> = {
   "Sponsor Fee": "Comisión",
   "SEC yield": "Rendimiento SEC",
   "Yield to worst": "Rendimiento al peor",
+  "Yield": "Rendimiento",
   "Average yield to maturity": "Rendimiento medio al vencimiento",
   "Real yield": "Rendimiento real",
   "Effective duration": "Duración efectiva",
