@@ -552,6 +552,24 @@
    "lesson": "/academy/special-datasets/app-attention"
   },
   {
+   "code": "STORES",
+   "name": "Store footprints",
+   "description": "Store counts, openings and branches",
+   "detail": "Open store counts, 30-day openings and closures, average ratings and a branch directory by ticker or brand, filterable by market; without one it lists covered brands. Free previews 15 brands or branches; Pro shows the full lists.",
+   "category": "research",
+   "arg": "SBUX",
+   "access": "pro"
+  },
+  {
+   "code": "AKPI",
+   "name": "Operational KPIs",
+   "description": "Same-store sales and operating KPIs",
+   "detail": "High-frequency operational KPIs including monthly same-store sales, unit deliveries and sector demand series, with YoY and MoM changes, trend and charts, filterable by ticker and market. Free previews up to 6 series and 24 points each; Pro shows all series and full history.",
+   "category": "research",
+   "arg": "9983.T",
+   "access": "pro"
+  },
+  {
    "code": "JOBS",
    "name": "Hiring",
    "description": "Open roles, by function, over time",
@@ -621,7 +639,7 @@
    "code": "N",
    "name": "News feed",
    "description": "Chronological firehose",
-   "detail": "Every story as it arrives, newest first, with source, tickers, sentiment, and importance score; filter by sentiment or minimum score. Add News Feed adds your own RSS feed (desktop and terminal, not web).",
+   "detail": "Every story as it arrives, newest first, with source, tickers, sentiment, and importance score; filter by sentiment, minimum score, or Region for Asia-Pacific local press. Add News Feed adds your own RSS feed (desktop and terminal, not web).",
    "category": "news",
    "shot": "https://gloom.sh/screenshots/fn/N.png",
    "lesson": "/academy/macro-markets-and-news/news/news-feeds"
@@ -2946,7 +2964,7 @@
     "KPI",
     "earnings"
    ],
-   "updatedAt": "2026-11-24",
+   "updatedAt": "2026-12-05",
    "blocks": [
     {
      "type": "heading",
@@ -3000,7 +3018,7 @@
     },
     {
      "type": "paragraph",
-     "text": "Related: [GUID](/docs/functions#guid), [EM](/docs/functions#em)."
+     "text": "Related: [GUID](/docs/functions#guid), [EM](/docs/functions#em), [AKPI](/docs/functions#akpi)."
     }
    ]
   },
@@ -4106,7 +4124,7 @@
     "panes",
     "shortcuts"
    ],
-   "updatedAt": "2026-11-24",
+   "updatedAt": "2026-12-05",
    "blocks": [
     {
      "type": "paragraph",
