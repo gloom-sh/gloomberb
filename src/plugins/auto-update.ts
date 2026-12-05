@@ -6,7 +6,7 @@ import { applicationPluginMeta } from "./builtin/builtin-plugin-meta";
 import type { RegistryPlugin } from "./marketplace/model";
 import type { PluginOperationResult, PluginPin } from "./marketplace/store";
 import { errorMessage } from "../utils/errors";
-import { officialRegistryRows, reviewedPluginPin } from "./reviewed-pins";
+import { classifyOfficialRegistryRows, reviewedPluginPin } from "./reviewed-pins";
 
 /** Keeps official plugins current without their users having to. */
 
@@ -77,6 +77,18 @@ function peersFirst(candidates: readonly Candidate[]): Candidate[] {
   return ordered;
 }
 
+function findHeldPeer(checkout: PluginCheckout, checkouts: ReadonlyMap<string, PluginCheckout>, held: ReadonlySet<string>): string | undefined {
+  if (held.size === 0) return undefined;
+  const seen = new Set([checkout.directory]);
+  const isHeld = (directory: string): boolean => {
+    if (held.has(directory)) return true;
+    if (seen.has(directory)) return false;
+    seen.add(directory);
+    return checkouts.get(directory)?.peers.some(isHeld) ?? false;
+  };
+  return checkout.peers.find(isHeld);
+}
+
 /** Updates official checkouts to their reviewed commits, or only the folders in `only`. */
 export async function runPluginAutoUpdate(
   deps: PluginAutoUpdateDeps,
@@ -87,25 +99,32 @@ export async function runPluginAutoUpdate(
     deps.log("Skipped the plugin update check: the plugin registry is unreachable.");
     return { checked: false, updated: [] };
   }
-  const listings = officialRegistryRows(registry);
+  const { rows: listings, conflictingRepos } = classifyOfficialRegistryRows(registry);
+  const checkouts = await deps.checkouts();
+  const byDirectory = new Map(checkouts.map((checkout) => [checkout.directory, checkout]));
   const hostVersion = deps.hostVersion ?? VERSION;
   const candidates: Candidate[] = [];
-  // Had a newer version and did not get it, so a plugin built on it waits too.
+  // Could not move to a reviewed commit, so plugins built on it wait too.
   const held = new Set<string>();
   const skip = (directory: string, reason: string) => {
     held.add(directory);
     deps.log(`Not updating ${directory}: ${reason}.`);
   };
 
-  for (const checkout of await deps.checkouts()) {
+  for (const checkout of checkouts) {
     const { directory } = checkout;
+    const repo = checkout.repo?.toLowerCase();
+    if (repo && conflictingRepos.has(repo)) {
+      skip(directory, "its official listings conflict");
+      continue;
+    }
     if (only && !only.includes(directory)) continue;
     const absorbed = findAbsorbedPlugin(checkout);
     if (absorbed) {
       deps.log(`Not updating ${directory}: ${absorbed.name} is built into Gloom now.`);
       continue;
     }
-    const listing = checkout.repo ? listings.get(checkout.repo.toLowerCase()) : undefined;
+    const listing = repo ? listings.get(repo) : undefined;
     // Third-party and unlisted plugins are their users' to update.
     if (!listing) continue;
     if (checkout.linked) {
@@ -137,7 +156,7 @@ export async function runPluginAutoUpdate(
   const updated: string[] = [];
   for (const { checkout, pin } of peersFirst(candidates)) {
     const { directory } = checkout;
-    const heldPeer = checkout.peers.find((peer) => held.has(peer));
+    const heldPeer = findHeldPeer(checkout, byDirectory, held);
     if (heldPeer) {
       skip(directory, `its peer ${heldPeer} was not updated`);
       continue;

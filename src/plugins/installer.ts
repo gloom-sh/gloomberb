@@ -20,7 +20,7 @@ import {
 import { pluginDirectoryNames } from "./plugin-names";
 import { gitInstallAdvice } from "./extracted-plugins";
 import { pluginFromModule } from "./plugin-export";
-import { isFullPluginCommit, isOfficialPluginRepo, officialRegistryRows, reviewedPluginPin } from "./reviewed-pins";
+import { classifyOfficialRegistryRows, isFullPluginCommit, isOfficialPluginRepo, reviewedPluginPin } from "./reviewed-pins";
 import { INSTALL_TIMED_OUT, trackInstallCommand } from "./running-installs";
 import type { GloomPlugin } from "../types/plugin";
 import { cliStyles } from "../utils/cli-output";
@@ -799,7 +799,8 @@ export async function loadRegistryListings(options: { reviewed?: boolean } = {})
     const feed = await loadRegistry();
     if (options.reviewed) {
       if (feed.error) throw new Error(feed.error);
-      for (const [repo, row] of officialRegistryRows(feed.plugins)) {
+      const { rows } = classifyOfficialRegistryRows(feed.plugins);
+      for (const [repo, row] of rows) {
         const pin = reviewedPluginPin(row);
         if (pin) listings.set(repo, { pin, minGloomberb: row.minGloomberb });
       }
