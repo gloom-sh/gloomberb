@@ -1045,8 +1045,8 @@ async function resolveChartSpecPass(
           );
           if (observation) {
             const venue = resolvedSource.instrument.exchange || merged.quote.listingExchangeName || merged.quote.exchangeName;
-            const periodStart = calendarBarStart(observation.time, liveBarResolution, venue);
-            const quoteDay = quoteTradingDay(merged.quote) ?? calendarBarStart(observation.time, "1d", venue);
+            const quoteDay = quoteTradingDay(merged.quote) ?? calendarBarStart(observation.time, "1d", venue, false);
+            const periodStart = calendarBarStart(Date.parse(`${quoteDay}T00:00:00Z`), liveBarResolution, venue);
             const latestBar = comparisonHistory.at(-1);
             const latestPeriod = latestBar ? calendarBarStart(getPricePointTimestamp(latestBar), liveBarResolution, venue) : null;
             if (!startsCalendarPeriod(quoteDay, liveBarResolution, venue) && (!latestPeriod || latestPeriod <= periodStart)) {

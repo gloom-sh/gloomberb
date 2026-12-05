@@ -915,7 +915,8 @@ describe("reconcileChartTail", () => {
     });
     expect(mondayLaterVol.at(-1)?.volume).toBe(250_000);
 
-    // Existing weekly anchor bar does not absorb Wednesday's session volume after an unwatched Tuesday gap.
+    // Live-updated weekly anchor bar withholds unverified Monday volume when updated on Wednesday after skipping Tuesday,
+    // while keeping completed prior history intact and restoring verified volume once coverage is refreshed.
     const anchorHistory = [...weeklyHistory, dated("2026-11-30", 0.26, 0.275, 0.255, 0.27, 159_000)];
     const anchorGap = new LiveBarAccumulator();
     anchorGap.apply(anchorHistory, { ...mondayQuote, changeSessionDate: "2026-11-30", volume: 159_000 }, {
@@ -930,7 +931,66 @@ describe("reconcileChartTail", () => {
       exchange: "TSXV",
       session: { observedAt: Date.parse("2026-11-30T21:00:00Z") },
     });
-    expect(anchorAfterGap.at(-1)?.volume).toBe(159_000);
+    expect(anchorAfterGap[1]?.volume).toBe(650_000);
+    expect(anchorAfterGap.at(-1)).toMatchObject({
+      date: new Date("2026-11-30T00:00:00Z"),
+      close: 0.25,
+    });
+    expect(anchorAfterGap.at(-1)?.volume).toBeUndefined();
+
+    // Cold-start Wednesday quote over a Monday-observed weekly anchor also withholds stale Monday volume.
+    const coldAnchorAfterGap = new LiveBarAccumulator().apply(anchorHistory, { ...wednesdayQuote, volume: 100_000 }, {
+      now: Date.parse("2026-12-02T21:30:00Z"),
+      resolution: "1wk",
+      exchange: "TSXV",
+      session: { observedAt: Date.parse("2026-11-30T21:00:00Z") },
+    });
+    expect(coldAnchorAfterGap[1]?.volume).toBe(650_000);
+    expect(coldAnchorAfterGap.at(-1)?.close).toBe(0.25);
+    expect(coldAnchorAfterGap.at(-1)?.volume).toBeUndefined();
+
+    // Once refreshed with verified Wednesday coverage, anchor volume is restored and completed prior weeks remain intact.
+    const verifiedWedHistory = [...weeklyHistory, dated("2026-11-30", 0.26, 0.275, 0.245, 0.25, 370_800)];
+    const anchorRefreshed = anchorGap.apply(verifiedWedHistory, { ...wednesdayQuote, volume: 105_000, lastUpdated: Date.parse("2026-12-02T21:05:00Z") }, {
+      now: Date.parse("2026-12-02T21:30:00Z"),
+      resolution: "1wk",
+      exchange: "TSXV",
+      session: { observedAt: Date.parse("2026-12-02T21:00:00Z") },
+    });
+    expect(anchorRefreshed.at(-1)?.volume).toBe(375_800);
+
+    // End-to-end chart resolution: when 1wk history already holds Monday's 159K anchor and daily bars miss Tuesday,
+    // Wednesday's close is shown with withheld volume rather than pairing Wednesday's price with Monday's 159K.
+    const staleAnchorProvider = createTestDataProvider({
+      getTickerFinancials: async () => ({ annualStatements: [], quarterlyStatements: [], priceHistory: [], quote: wednesdayQuote }),
+      getPriceHistoryForResolution: async (_s, _e, _r, resolution) => resolution === "1wk" ? anchorHistory : [weekDaily[0]!, weekDaily[2]!],
+      getDetailedPriceHistory: async (_s, _e, _start, _end, interval) => interval === "1d" ? [weekDaily[0]!, weekDaily[2]!] : anchorHistory,
+    });
+    const resolvedStaleAnchor = await resolveChartSpecData(weeklySpec, {
+      dataProvider: staleAnchorProvider,
+      now: new Date("2026-12-02T21:30:00Z"),
+      loadFredSeries: async () => { throw new Error("unused"); },
+      quoteOverrides: new Map([[chartQuoteOverrideKeyForSource(priceSource), wednesdayQuote]]),
+    }, new ChartResolveCache());
+    expect(resolvedStaleAnchor.series.find((s) => s.id === "price")?.points.at(-1)?.value).toBe(0.25);
+    expect(resolvedStaleAnchor.series.find((s) => s.id === "vol")?.points.at(-1)?.value).toBeNull();
+    expect(resolvedStaleAnchor.series.find((s) => s.id === "vol")?.points.at(-2)?.value).toBe(650_000);
+
+    // When 1wk history already equals the verified full week total (802,395) and daily coverage confirms all sessions,
+    // observedAt is propagated so the verified 802,395 volume stays intact.
+    const fullAnchorHistory = [...weeklyHistory, dated("2026-11-30", 0.26, 0.275, 0.24, 0.255, 802_395)];
+    const verifiedAnchorProvider = createTestDataProvider({
+      getTickerFinancials: async () => ({ annualStatements: [], quarterlyStatements: [], priceHistory: [], quote: fridayQuote }),
+      getPriceHistoryForResolution: async (_s, _e, _r, resolution) => resolution === "1wk" ? fullAnchorHistory : weekDaily,
+      getDetailedPriceHistory: async (_s, _e, _start, _end, interval) => interval === "1d" ? weekDaily : fullAnchorHistory,
+    });
+    const resolvedVerifiedAnchor = await resolveChartSpecData(weeklySpec, {
+      dataProvider: verifiedAnchorProvider,
+      now: new Date("2026-12-05T00:30:00Z"),
+      loadFredSeries: async () => { throw new Error("unused"); },
+      quoteOverrides: new Map([[chartQuoteOverrideKeyForSource(priceSource), fridayQuote]]),
+    }, new ChartResolveCache());
+    expect(resolvedVerifiedAnchor.series.find((s) => s.id === "vol")?.points.at(-1)?.value).toBe(802_395);
 
     // Detail daily rows with a missing-volume Wednesday still trigger the ranged fallback to recover full weekly volume.
     const missingWedVolDaily = weekDaily.map((bar, index) =>

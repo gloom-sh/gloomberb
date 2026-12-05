@@ -115,7 +115,7 @@ export function mergeHistory(
     ? live.bars.apply(history, quote, { now, resolution: liveBarResolution, exchange, assetCategory, liveSince: live.since, session: live.session,
       extendedHours: live.extendedHours }, live.bellPair ?? chartBellPairOf(quoteOverride))
     : appendLiveQuotePoint(history, quote, liveBarResolution
-      ? { now, mode: "ohlc", resolution: liveBarResolution, exchange, extendedHours: live?.extendedHours, assetCategory }
+      ? { now, mode: "ohlc", resolution: liveBarResolution, exchange, extendedHours: live?.extendedHours, assetCategory, observedAt: live?.session?.observedAt }
       : { now });
   return { ...base, quote, priceHistory };
 }

@@ -204,6 +204,7 @@ function buildBar(bucket: Bucket, intraday: boolean): AggregatedPricePoint {
   let high = Number.NEGATIVE_INFINITY;
   let low = Number.POSITIVE_INFINITY;
   let volume: number | undefined;
+  let missingVolume = false;
   let venueVolume: PricePoint["venueVolume"] | null | undefined;
   // What the volume counts carries over while every bar counts the same way.
   let volumeBasis: string | null | undefined;
@@ -217,6 +218,8 @@ function buildBar(bucket: Bucket, intraday: boolean): AggregatedPricePoint {
     if (isFiniteNumber(bar.volume)) {
       volume = (volume ?? 0) + bar.volume;
       volumeBasis = volumeBasis === undefined || volumeBasis === bar.volumeBasis ? bar.volumeBasis ?? null : null;
+    } else {
+      missingVolume = true;
     }
     // One venue's trades add up only while every bar counts the same venue.
     if (bar.venueVolume && venueVolume !== null) {
@@ -227,6 +230,12 @@ function buildBar(bucket: Bucket, intraday: boolean): AggregatedPricePoint {
     filled ||= bar.filled === true;
     const flagged = (bar as AggregatedPricePoint).integrity ?? pricePointIntegrity(bar);
     if (flagged) integrity.push(flagged);
+  }
+  // On multi-day/week/month calendar buckets, never emit a subtotal when a constituent bar's volume is missing.
+  if (!intraday && missingVolume) {
+    volume = undefined;
+    volumeBasis = null;
+    venueVolume = null;
   }
   return {
     date,
@@ -325,8 +334,8 @@ export function withFormingCalendarPeriodBar(
   const observation = liveQuoteObservation(quote, options.now, options.assetCategory, "regular");
   if (!observation || !quote) return { points: history as PricePoint[] };
   const venue = options.exchange || quote.listingExchangeName || quote.exchangeName;
-  const periodStart = calendarBarStart(observation.time, resolution, venue);
-  const quoteDay = quoteTradingDay(quote) ?? calendarBarStart(observation.time, "1d", venue);
+  const quoteDay = quoteTradingDay(quote) ?? calendarBarStart(observation.time, "1d", venue, false);
+  const periodStart = calendarBarStart(Date.parse(`${quoteDay}T00:00:00Z`), resolution, venue);
   const inPeriod = daily
     .map((bar) => ({ bar, time: getPricePointTimestamp(bar) }))
     .filter(({ bar, time }) => Number.isFinite(time) && isFiniteNumber(bar.close) && bar.close > 0
@@ -462,8 +471,19 @@ export function withFormingCalendarPeriodBar(
   if (latestPeriod === periodStart) {
     const existingVolume = isFiniteNumber(latest!.volume) ? latest!.volume : null;
     const formedVolume = isFiniteNumber(formed.volume) ? formed.volume : null;
-    if (formedVolume !== null && (existingVolume === null || formedVolume > existingVolume)) {
-      return { points: [...history.slice(0, -1), { ...latest!, ...formed }], observedAt: observation.time };
+    if (formedVolume !== null) {
+      const formedHigh = isFiniteNumber(formed.high) ? formed.high : formed.close;
+      const formedLow = isFiniteNumber(formed.low) ? formed.low : formed.close;
+      const updated = existingVolume === null || formedVolume > existingVolume
+        ? { ...latest!, ...formed }
+        : {
+            ...latest!,
+            open: isFiniteNumber(latest!.open) ? latest!.open : formed.open,
+            high: Math.max(isFiniteNumber(latest!.high) ? latest!.high : formedHigh, formedHigh),
+            low: Math.min(isFiniteNumber(latest!.low) ? latest!.low : formedLow, formedLow),
+            close: formed.close,
+          };
+      return { points: [...history.slice(0, -1), updated], observedAt: observation.time };
     }
   }
   return { points: history as PricePoint[] };

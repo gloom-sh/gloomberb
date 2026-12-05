@@ -313,5 +313,31 @@ describe("bar sizes", () => {
     });
     expect(rejected.points).toEqual(priorWeek);
     expect(rejected.observedAt).toBeUndefined();
+
+    // When existing weekly history already matches the verified full-week total, observedAt is still returned so live merges keep it.
+    const fullExisting: PricePoint[] = [
+      ...priorWeek,
+      { date: new Date("2026-11-30T00:00:00Z"), open: 0.26, high: 0.275, low: 0.24, close: 0.255, volume: 802_395 },
+    ];
+    const verifiedExisting = withFormingCalendarPeriodBar(fullExisting, weekDaily, fridayQuote, "1wk", {
+      symbol: "TLT",
+      exchange: "TSXV",
+      now: Date.parse("2026-12-05T00:30:00Z"),
+    });
+    expect(verifiedExisting.observedAt).toBe(fridayQuote.lastUpdated);
+    expect(verifiedExisting.points.at(-1)?.volume).toBe(802_395);
+
+    // Calendar aggregation into 2wk omits volume when a constituent week's volume was withheld.
+    const twoWeek = aggregatePriceBars(
+      [
+        { date: new Date("2026-11-23T00:00:00Z"), open: 0.27, high: 0.28, low: 0.25, close: 0.26, volume: 650_000 },
+        { date: new Date("2026-11-30T00:00:00Z"), open: 0.26, high: 0.275, low: 0.245, close: 0.25 },
+      ],
+      "2wk",
+      { symbol: "TLT", exchange: "TSXV", resolution: "1wk" },
+    );
+    expect(twoWeek).toHaveLength(1);
+    expect(twoWeek[0]?.close).toBe(0.25);
+    expect(twoWeek[0]?.volume).toBeUndefined();
   });
 });
