@@ -224,13 +224,6 @@ export function domHeatTileLayout(
   return { tier: "none", ticker: "", tickerPx: 0, valuePx: 0, mark: "", markPx: 0, vertical: false };
 }
 
-/** The same tiers on a cell grid: whole words or nothing, never a clipped ticker. */
-function heatTileLabelCells(width: number, height: number, ticker: string, value: string | null): HeatTileLabelTier {
-  if (width < ticker.length || height < 1 || ticker.length === 0) return "none";
-  if (value && height >= 2 && width >= value.length) return "full";
-  return "ticker";
-}
-
 /** Single-glyph direction cue for tiles that cannot fit their full signed percent move. */
 function heatTileDirectionMark(colorValue: number | null | undefined): string {
   if (colorValue == null || !Number.isFinite(colorValue)) return "";
@@ -241,44 +234,65 @@ function heatTileDirectionMark(colorValue: number | null | undefined): string {
 }
 
 /**
- * Lines drawn inside a terminal heat tile so direction stays readable without colour:
- * - Stacked ticker + signed move when 2+ rows and width allow;
- * - Inline "TICKER +1.2%" on a single wide row when both fit;
- * - Ticker + direction arrow ("▲"/"▼") on a second line or beside the ticker when space is tighter;
+ * Fit quality rank of a candidate tile label (full or short) when rendered with
+ * its move/direction cue:
+ * 3 = label + signed move, 2 = label + direction arrow, 1 = bare label (flat/neutral only),
+ * 0 = arrow alone or empty.
+ */
+export type HeatTileLabelFitRank = 0 | 1 | 2 | 3;
+
+interface TerminalHeatTileLayout {
+  lines: string[];
+  rank: HeatTileLabelFitRank;
+}
+
+/**
+ * Single fitting function for terminal heat tiles, shared by label ranking and
+ * cell rendering so direction and numeric moves are never dropped while any
+ * form with them fits:
+ * - Stacked ticker + suffixed move, then ticker + bare numeric move (2+ rows);
+ * - Inline "TICKER +1.2% AH", then "TICKER +1.2%" on a single wide row;
+ * - Ticker + direction arrow ("▲"/"▼") on a second line or beside the ticker;
+ * - Bare ticker when no direction mark applies (flat or neutral/delayed);
  * - Single direction arrow on tiny unlabelled tiles.
  */
-export function terminalHeatTileLines(
+export function terminalHeatTileLayout(
   width: number,
   height: number,
   label: string,
   value: string | null,
   colorValue: number | null | undefined,
-): string[] {
-  if (width < 1 || height < 1) return [];
+  valueSuffix?: string | null,
+): TerminalHeatTileLayout {
+  if (width < 1 || height < 1) return { lines: [], rank: 0 };
   const mark = heatTileDirectionMark(colorValue);
-  const tier = heatTileLabelCells(width, height, label, value);
-  if (tier === "full" && value) return [label, value];
-  if (value && width >= label.length + 1 + value.length) return [`${label} ${value}`];
-  if (tier === "ticker") {
-    if (mark) {
-      if (height >= 2) return [label, mark];
-      if (width >= label.length + 2) return [`${label} ${mark}`];
-      if (width >= label.length + 1) return [`${label}${mark}`];
-      // Never drop direction on a 1-row tile when the bare label fills the width.
-      return [mark];
-    }
-    return [label];
-  }
-  return mark ? [mark] : [];
-}
+  if (label.length === 0) return { lines: mark ? [mark] : [], rank: 0 };
+  const valueCandidates = value
+    ? (valueSuffix ? [`${value} ${valueSuffix}`, value] : [value])
+    : [];
 
-/**
- * Fit quality rank of a candidate tile label (full or short) when rendered with
- * its move/direction cue:
- * 3 = label + signed move, 2 = label + direction arrow, 1 = bare label (flat only),
- * 0 = arrow alone or empty.
- */
-export type HeatTileLabelFitRank = 0 | 1 | 2 | 3;
+  if (width >= label.length) {
+    if (height >= 2) {
+      for (const candidate of valueCandidates) {
+        if (width >= candidate.length) return { lines: [label, candidate], rank: 3 };
+      }
+    }
+    for (const candidate of valueCandidates) {
+      if (width >= label.length + 1 + candidate.length) {
+        return { lines: [`${label} ${candidate}`], rank: 3 };
+      }
+    }
+    if (mark) {
+      if (height >= 2) return { lines: [label, mark], rank: 2 };
+      if (width >= label.length + 2) return { lines: [`${label} ${mark}`], rank: 2 };
+      if (width >= label.length + 1) return { lines: [`${label}${mark}`], rank: 2 };
+      // Never drop direction on a 1-row tile when the bare label fills the width.
+      return { lines: [mark], rank: 0 };
+    }
+    return { lines: [label], rank: 1 };
+  }
+  return { lines: mark ? [mark] : [], rank: 0 };
+}
 
 export function domHeatTileLabelFit(
   width: number,
@@ -292,22 +306,6 @@ export function domHeatTileLabelFit(
   if (layout.tier === "ticker" || layout.tier === "ticker-mark") {
     return heatTileDirectionMark(colorValue) ? 2 : 1;
   }
-  return 0;
-}
-
-export function terminalHeatTileLabelFit(
-  width: number,
-  height: number,
-  label: string,
-  value: string | null,
-  colorValue: number | null | undefined,
-): HeatTileLabelFitRank {
-  const lines = terminalHeatTileLines(width, height, label, value, colorValue);
-  if (lines.length === 0) return 0;
-  if (value && ((lines.length === 2 && lines[0] === label && lines[1] === value) || lines[0] === `${label} ${value}`)) return 3;
-  const mark = heatTileDirectionMark(colorValue);
-  if (mark && ((lines.length === 2 && lines[0] === label && lines[1] === mark) || lines[0] === `${label} ${mark}` || lines[0] === `${label}${mark}`)) return 2;
-  if (!mark && lines[0] === label) return 1;
   return 0;
 }
 

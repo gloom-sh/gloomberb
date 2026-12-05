@@ -30,8 +30,7 @@ import {
   HeatPulseTracker,
   heatTileMotion,
   heatTileValueWithSuffix,
-  terminalHeatTileLabelFit,
-  terminalHeatTileLines,
+  terminalHeatTileLayout,
   type HeatTileLabelFitRank,
 } from "./heat-tiles";
 
@@ -773,6 +772,13 @@ function tileRect(tile: FloatMetricTreemapTile<unknown>): TreemapRect {
 // ---------------------------------------------------------------------------
 // Terminal: whole cells, a one-cell gutter right of and under each tile.
 
+function terminalTileCells(width: number, height: number): { width: number; height: number } {
+  return {
+    width: Math.max(1, width - (width >= 3 ? 1 : 0)),
+    height: Math.max(1, height - (height >= 2 ? 1 : 0)),
+  };
+}
+
 const TerminalHeatTile = memo(function TerminalHeatTile({
   id, x, y, width, height, label, value, valueSuffix, colorValue, selected, events,
 }: {
@@ -793,10 +799,8 @@ const TerminalHeatTile = memo(function TerminalHeatTile({
   const { background, foreground } = selected
     ? resolveHeatmapSelectedTileColors(colorValue, colors)
     : resolveHeatmapTileColors(colorValue, colors);
-  const renderWidth = Math.max(1, width - (width >= 3 ? 1 : 0));
-  const renderHeight = Math.max(1, height - (height >= 2 ? 1 : 0));
-  const shownValue = heatTileValueWithSuffix(value, valueSuffix, { width: renderWidth });
-  const lines = terminalHeatTileLines(renderWidth, renderHeight, label, shownValue, colorValue);
+  const { width: renderWidth, height: renderHeight } = terminalTileCells(width, height);
+  const { lines } = terminalHeatTileLayout(renderWidth, renderHeight, label, value, colorValue, valueSuffix);
   const top = Math.max(0, Math.floor((renderHeight - lines.length) / 2));
   return (
     <Box
@@ -870,9 +874,7 @@ function TerminalHeatTreemap<T>({
         )}
         {scene.tiles.map((tile) => {
           const item = itemsById.get(tile.item.id) ?? tile.item;
-          // The cells the tile draws in, its gutter taken off, as TerminalHeatTile reckons them.
-          const cells = { width: Math.max(1, tile.width - (tile.width >= 3 ? 1 : 0)), height: Math.max(1, tile.height - (tile.height >= 2 ? 1 : 0)) };
-          const shownValue = heatTileValueWithSuffix(item.primaryText ?? null, item.primaryTextSuffix ?? null, { width: cells.width });
+          const cells = terminalTileCells(tile.width, tile.height);
           return (
             <TerminalHeatTile
               key={tile.item.id}
@@ -881,7 +883,8 @@ function TerminalHeatTreemap<T>({
               y={tile.y}
               width={tile.width}
               height={tile.height}
-              label={fittingLabel(item, (text) => terminalHeatTileLabelFit(cells.width, cells.height, text, shownValue, item.colorValue ?? null))}
+              label={fittingLabel(item, (text) =>
+                terminalHeatTileLayout(cells.width, cells.height, text, item.primaryText ?? null, item.colorValue ?? null, item.primaryTextSuffix ?? null).rank)}
               value={item.primaryText ?? null}
               valueSuffix={item.primaryTextSuffix ?? null}
               colorValue={item.colorValue ?? null}

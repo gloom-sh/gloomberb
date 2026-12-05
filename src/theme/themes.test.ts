@@ -43,7 +43,7 @@ import { getTickerBadgeText, tickerBadgeColors } from "../components/ticker/badg
 import { HeatTreemapSurface } from "../components/metric-treemap/heat-surface";
 import type { MetricTreemapItem } from "../components/metric-treemap/layout";
 import type { MetricTreemapScene } from "../components/metric-treemap/scene";
-import { domHeatTileLayout, terminalHeatTileLines } from "../components/metric-treemap/heat-tiles";
+import { domHeatTileLayout, terminalHeatTileLayout } from "../components/metric-treemap/heat-tiles";
 
 const AA_MIN = 4.5;
 
@@ -192,13 +192,13 @@ describe("theme accessibility contrast across all derived surfaces", () => {
   });
 
   test("heatmap tiles expose direction without relying on colour alone on both terminal and desktop", () => {
-    expect(terminalHeatTileLines(10, 3, "NVDA", "+2.4%", 2.4)).toEqual(["NVDA", "+2.4%"]);
-    expect(terminalHeatTileLines(11, 1, "NVDA", "+2.4%", 2.4)).toEqual(["NVDA +2.4%"]);
-    expect(terminalHeatTileLines(4, 2, "NVDA", "+12.4%", 12.4)).toEqual(["NVDA", "\u25b2"]);
-    expect(terminalHeatTileLines(5, 1, "OXY", "-1.8%", -1.8)).toEqual(["OXY \u25bc"]);
-    expect(terminalHeatTileLines(4, 1, "OXY", "-1.8%", -1.8)).toEqual(["OXY\u25bc"]);
-    expect(terminalHeatTileLines(4, 1, "NVDA", "+2.4%", 2.4)).toEqual(["\u25b2"]);
-    expect(terminalHeatTileLines(2, 1, "NVDA", "-1.8%", -1.8)).toEqual(["\u25bc"]);
+    expect(terminalHeatTileLayout(10, 3, "NVDA", "+2.4%", 2.4).lines).toEqual(["NVDA", "+2.4%"]);
+    expect(terminalHeatTileLayout(11, 1, "NVDA", "+2.4%", 2.4).lines).toEqual(["NVDA +2.4%"]);
+    expect(terminalHeatTileLayout(4, 2, "NVDA", "+12.4%", 12.4).lines).toEqual(["NVDA", "\u25b2"]);
+    expect(terminalHeatTileLayout(5, 1, "OXY", "-1.8%", -1.8).lines).toEqual(["OXY \u25bc"]);
+    expect(terminalHeatTileLayout(4, 1, "OXY", "-1.8%", -1.8).lines).toEqual(["OXY\u25bc"]);
+    expect(terminalHeatTileLayout(4, 1, "NVDA", "+2.4%", 2.4).lines).toEqual(["\u25b2"]);
+    expect(terminalHeatTileLayout(2, 1, "NVDA", "-1.8%", -1.8).lines).toEqual(["\u25bc"]);
 
     // Desktop 26x26 px (inner 25x25): NVDA fits horizontally, NVDA▲ does not, so stacked NVDA over ▲ renders.
     const square26 = domHeatTileLayout(25, 25, "NVDA", "+2.4%", 2.4);
@@ -469,6 +469,85 @@ describe("theme accessibility contrast across all derived surfaces", () => {
       expect(row0.slice(29, 35)).toBe("Tech \u25b2");
       expect(row0.slice(36, 41)).toBe("Tech\u25b2");
       expect(row0.slice(42, 46).trim()).toBe("\u25b2");
+    } finally {
+      syncTheme(previousTheme);
+    }
+  });
+
+  test("one-row terminal tiles try the bare numeric move before arrow or bare ticker for suffixed and delayed/null-colour quotes", async () => {
+    const previousTheme = getCurrentThemeId();
+    const makeTile = (
+      id: string,
+      x: number,
+      y: number,
+      width: number,
+      item: Omit<MetricTreemapItem<string>, "id" | "weight" | "data">,
+    ) => ({
+      item: {
+        id,
+        weight: 100,
+        data: id,
+        ...item,
+      },
+      x,
+      y,
+      width,
+      height: 1,
+    });
+    // TerminalHeatTile subtracts a 1-cell right gutter when width >= 3 (so outer width = inner width + 1).
+    const terminalScene: MetricTreemapScene<string> = {
+      width: 60,
+      height: 4,
+      headers: [],
+      other: null,
+      tiles: [
+        // Row 0: suffixed after-hours moves ("+2.4% AH").
+        // 11x1 outer (10x1 drawable): drops "AH" suffix and fits "AAPL +2.4%" instead of "AAPL ▲".
+        makeTile("ah-tight", 0, 0, 11, { label: "AAPL", primaryText: "+2.4%", primaryTextSuffix: "AH", colorValue: 2.4 }),
+        // 14x1 outer (13x1 drawable): keeps the suffix when "AAPL +2.4% AH" fits.
+        makeTile("ah-wide", 11, 0, 14, { label: "AAPL", primaryText: "+2.4%", primaryTextSuffix: "AH", colorValue: 2.4 }),
+        // 11x1 outer (10x1 drawable) grouped tile: ranks short label with bare move -> "Tech +2.4%".
+        makeTile("ah-group", 25, 0, 11, { label: "Technology", shortLabel: "Tech", primaryText: "+2.4%", primaryTextSuffix: "AH", colorValue: 2.4 }),
+        // 10x1 outer (9x1 drawable): neither suffixed nor bare numeric move fits -> falls back to "AAPL ▲".
+        makeTile("ah-arrow", 36, 0, 10, { label: "AAPL", primaryText: "+2.4%", primaryTextSuffix: "AH", colorValue: 2.4 }),
+        // Row 1: delayed quotes with null colour value ("+2.4% ◷", colorValue: null).
+        // 11x1 outer (10x1 drawable): drops "◷" suffix and renders "AAPL +2.4%" instead of bare "AAPL".
+        makeTile("delayed-tight", 0, 1, 11, { label: "AAPL", primaryText: "+2.4%", primaryTextSuffix: "\u25f7", colorValue: null }),
+        // 13x1 outer (12x1 drawable): keeps delayed mark when "AAPL +2.4% ◷" fits.
+        makeTile("delayed-wide", 11, 1, 13, { label: "AAPL", primaryText: "+2.4%", primaryTextSuffix: "\u25f7", colorValue: null }),
+        // 11x1 outer (10x1 drawable) grouped delayed tile: picks short label with move -> "Tech +2.4%", never bare "Technology".
+        makeTile("delayed-group", 24, 1, 11, { label: "Technology", shortLabel: "Tech", primaryText: "+2.4%", primaryTextSuffix: "\u25f7", colorValue: null }),
+      ],
+    };
+    try {
+      await tui.render(
+        createElement(
+          ThemeProvider,
+          { themeId: "colorblind-light" },
+          createElement(HeatTreemapSurface<string>, {
+            scene: terminalScene,
+            resizing: false,
+            items: terminalScene.tiles.map((tile) => tile.item),
+            width: 62,
+            height: 4,
+            selectedId: null,
+            onSelect: () => {},
+          }),
+        ),
+        { width: 62, height: 4 },
+      );
+      const frame = await tui.waitForFrameToContain("AAPL +2.4% AH");
+      // TerminalHeatTreemap adds paddingX={1}, so tile x=0 starts at column 1.
+      const lines = frame.split("\n");
+      const row0 = lines[0] ?? "";
+      const row1 = lines[1] ?? "";
+      expect(row0.slice(1, 11)).toBe("AAPL +2.4%");
+      expect(row0.slice(12, 25)).toBe("AAPL +2.4% AH");
+      expect(row0.slice(26, 36)).toBe("Tech +2.4%");
+      expect(row0.slice(37, 46).trim()).toBe("AAPL \u25b2");
+      expect(row1.slice(1, 11)).toBe("AAPL +2.4%");
+      expect(row1.slice(12, 24)).toBe("AAPL +2.4% \u25f7");
+      expect(row1.slice(25, 35)).toBe("Tech +2.4%");
     } finally {
       syncTheme(previousTheme);
     }
