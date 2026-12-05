@@ -245,7 +245,8 @@ async function loadBrowserPage(
     const periodOfReport = quarterToPeriod(quarter);
     try {
       const holders = await lookupThirteenFHoldersByCusip(cusip, periodOfReport, signal, apiOptions);
-      const fallback = quarterFallbackText({ period: holders.periodOfReport, fallbackFromPeriod: holders.fallbackFromPeriod });
+      const fallback = holders.periodOfReport < periodOfReport
+        ? quarterFallbackText({ period: holders.periodOfReport, fallbackFromPeriod: holders.fallbackFromPeriod ?? periodOfReport }) : null;
       const pageCiks = holders.ciks.slice(offset, offset + browserLimit);
       const funds = pageCiks.map((cik) => ({ cik, name: cik }));
       const rows = buildBrowserRows({ funds, source: "ticker" });

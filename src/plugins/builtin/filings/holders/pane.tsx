@@ -68,7 +68,7 @@ import { useCommandTab } from "../../shared/command-tab";
 import { useIssuerListing } from "../../shared/ticker-request";
 import type { HolderColumn, HolderRow, SortPreference, ViewMode } from "./types";
 import { loadHolder13FMatches, type Holder13FMatch } from "./thirteenf-match";
-import { indexedHolderUnits, indexHolderTicker, loadIndexedHolderPage, withIndexedHolders } from "./index-holders";
+import { displayedHolderQuarter, indexedHolderUnits, indexHolderTicker, loadIndexedHolderPage, withIndexedHolders } from "./index-holders";
 import { useSampledValue, useTickerQuoteStream } from "../../../../state/hooks/live-ticker-financials";
 import { timestampFooterSegment } from "../../../../components/layout/pane/footer/freshness";
 
@@ -231,8 +231,9 @@ export function HoldersView({ focused, width, height }: { focused: boolean; widt
   const periodsDiffer = useMemo(() => holderPeriodsDiffer(rows), [rows]);
   // The quarter the holders reported for dates the report, as the footer's `as of` does (the SEC index's 13F quarter,
   // with the newer quarter it is not yet indexed for), unless the rows are of different periods.
-  const quarterNote = quarterFallbackText(indexed ? index.pages[0] : null);
   const reportPeriod = useMemo(() => holderReportDate(rows, listData?.asOf), [rows, listData?.asOf]);
+  const quarterStatus = displayedHolderQuarter(indexed ? index.pages[0] : null, indexTicker, listData);
+  const quarterNote = quarterFallbackText(quarterStatus);
   const mixedPeriodNote = periodsDiffer ? "latest period per holder" : null;
   const reportNotes = [quarterNote, mixedPeriodNote, shortListShown ? INDEX_UNREAD : null, heldNote].filter((note): note is string => !!note);
   useRemoteUiNode((reportNotes.length > 0 || reportPeriod || periodsDiffer) && viewMode !== "13dg" && viewMode !== "disclosures" && viewMode !== "ccass" ? {
@@ -426,7 +427,7 @@ export function HoldersView({ focused, width, height }: { focused: boolean; widt
     if (viewMode === "13dg" || viewMode === "disclosures" || viewMode === "ccass") return null;
     return {
       info: [
-        ...quarterFallbackFooter(indexed ? index.pages[0] : null),
+        ...quarterFallbackFooter(quarterStatus),
         // One date only when every holder's row is of it; the PERIOD column dates each row.
         ...(periodsDiffer
           ? [{ id: "as-of", capture: true, parts: [{ text: "latest period per holder", tone: "muted" as const }] }]
