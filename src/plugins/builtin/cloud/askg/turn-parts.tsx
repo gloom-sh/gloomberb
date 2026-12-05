@@ -3,16 +3,28 @@ import { Spinner, Prose } from "../../../../components";
 import { quoteBlockStyle, terminalAccentTint } from "../../../../components/ui/quote";
 import { useThemeColors } from "../../../../theme/theme-context";
 import { Box, Text, TextAttributes, useUiCapabilities } from "../../../../ui";
+import { ASK_PROSE_STYLE, ASK_QUESTION_STYLE, useAskFullView } from "./full-view-layout";
 import type { ASKGTurn } from "./model";
 
 /**
  * The question as it was asked, set apart from the answer under it as a quote is: a rule down its left
- * edge in the accent and a faint band of it.
+ * edge in the accent and a faint band of it. The Ask tab sets it to the right on a surface of its own,
+ * as the reader's side of the conversation.
  */
 export function TurnQuestion({ text, width }: { text: string; width: number }) {
   const colors = useThemeColors();
   const { nativePaneChrome } = useUiCapabilities();
+  const fullView = useAskFullView();
   if (!text.trim()) return null;
+  if (fullView) {
+    return (
+      <Box flexDirection="row" justifyContent="flex-end" width="100%">
+        <Box data-gloom-role="askg-question" data-gloom-selectable="true" style={ASK_QUESTION_STYLE}>
+          <Prose text={text} width={width} color={colors.textBright} figures={false} />
+        </Box>
+      </Box>
+    );
+  }
   if (nativePaneChrome) {
     return (
       <Box data-gloom-role="askg-question" data-gloom-selectable="true" style={quoteBlockStyle()}>
@@ -54,6 +66,7 @@ function useSecondsSince(since: number): number {
  */
 export function TurnProgress({ turn, width }: { turn: ASKGTurn; width: number }) {
   const colors = useThemeColors();
+  const fullView = useAskFullView();
   const seconds = useSecondsSince(turn.startedAt);
   if (turn.status !== "streaming") return null;
   if (turn.tools.some((row) => row.status === "awaiting-confirmation")) return null;
@@ -64,7 +77,7 @@ export function TurnProgress({ turn, width }: { turn: ASKGTurn; width: number })
   return (
     <Box flexDirection="column" paddingTop={1} gap={1} data-gloom-role="askg-progress">
       {notes.map((note) => (
-        <Box key={note.id} flexDirection="column" data-gloom-role="askg-progress-note">
+        <Box key={note.id} flexDirection="column" data-gloom-role="askg-progress-note" style={fullView ? ASK_PROSE_STYLE : undefined}>
           {note.headline ? <Text fg={colors.textBright} attributes={TextAttributes.BOLD}>{note.headline}</Text> : null}
           <Prose text={note.body} width={width} color={note.stage === "opening" ? colors.textDim : colors.text} figures={note.stage === "finding"} />
         </Box>

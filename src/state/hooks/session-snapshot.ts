@@ -67,6 +67,7 @@ export function usePersistSessionSnapshot(
         paneState: currentState.paneState,
         focusedPaneId: currentState.focusedPaneId,
         statusBarVisible: currentState.statusBarVisible,
+        activeFullViewId: currentState.activeFullViewId,
         recentTickers: currentState.recentTickers,
         tickers: currentState.tickers,
       }) satisfies AppSessionSnapshot;
@@ -90,6 +91,7 @@ export function usePersistSessionSnapshot(
     state.paneState,
     state.focusedPaneId,
     state.statusBarVisible,
+    state.activeFullViewId,
     state.recentTickers,
   ]);
 

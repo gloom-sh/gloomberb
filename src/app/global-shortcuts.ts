@@ -36,6 +36,7 @@ import {
   type ResolvedKeybindings,
 } from "./keybindings";
 import { keyChordDigit } from "./keybindings/chord";
+import { activeFullView, availableFullViews } from "../full-views/registry";
 
 /** Long enough to read a few conflicts and choose Review. */
 const KEYBINDING_NOTICE_DURATION_MS = 15_000;
@@ -181,12 +182,28 @@ export function useAppGlobalShortcuts({
       const layouts = state.config.layouts ?? [];
       const typedThere = state.inputCaptured && textFieldTakesKey(event, uiKind === "opentui");
       if (directLayoutIndex !== undefined && (dialogOpen || typedThere)) return;
-      if (!dialogOpen && layoutIndex < layouts.length && layoutIndex !== state.config.activeLayoutIndex) {
+      // From a full view the key gives the window back to that layout, the one under it included.
+      const onScreen = layoutIndex === state.config.activeLayoutIndex && !state.activeFullViewId;
+      if (!dialogOpen && layoutIndex < layouts.length && !onScreen) {
         if (state.commandBarOpen) dispatch({ type: "SET_COMMAND_BAR", open: false });
         dispatch({ type: "SWITCH_LAYOUT", index: layoutIndex });
       }
       event.preventDefault();
       event.stopPropagation();
+      return;
+    }
+
+    // The full view's key (Ask) opens it and, from it, gives the window back
+    // to the layout. It works from a text field as the layout keys do, and
+    // is left alone where no full view is on offer.
+    if (!isDetachedWindow && action === "full-view") {
+      const view = availableFullViews(state.config)[0];
+      if (!view) return;
+      event.preventDefault();
+      event.stopPropagation();
+      if (dialogOpen || ranAlready(action)) return;
+      if (state.commandBarOpen) dispatch({ type: "SET_COMMAND_BAR", open: false });
+      dispatch(state.activeFullViewId === view.id ? { type: "CLOSE_FULL_VIEW" } : { type: "OPEN_FULL_VIEW", id: view.id });
       return;
     }
 
@@ -252,6 +269,8 @@ export function useAppGlobalShortcuts({
     if (state.commandBarOpen) return;
 
     if (action === "focus-next-pane" || action === "focus-prev-pane") {
+      // A full view has the window: the layout's panes are not on screen to take focus.
+      if (activeFullView(state)) return;
       const paneOrder = getVisiblePaneCycleOrder(
         state.config.layout,
         pluginRegistry,

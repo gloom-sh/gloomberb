@@ -396,6 +396,9 @@ export function WebTextField({
   );
 }
 
+/** A bare field's control: at the foot of the field, where the last line of a long question ends. */
+const BARE_ACCESSORY_STYLE: CSSProperties = { flex: "none", alignItems: "flex-end", padding: "var(--gloom-space-sm)" };
+
 export function WebMessageComposer({
   inputRef,
   initialValue = "",
@@ -410,6 +413,7 @@ export function WebMessageComposer({
   keyBindings,
   wrapText = false,
   accessory,
+  bare = false,
 }: MessageComposerProps) {
   const colors = useThemeColors();
   const borderColor = focused
@@ -429,11 +433,11 @@ export function WebMessageComposer({
       flexDirection="row"
       width={width}
       height={height}
-      backgroundColor={panelFill(colors)}
+      backgroundColor={bare ? undefined : panelFill(colors)}
       onMouseDown={requestFocus}
       data-gloom-role="desktop-message-composer"
       style={{
-        borderTop: `1px solid ${borderColor}`,
+        borderTop: bare ? undefined : `1px solid ${borderColor}`,
         overflow: "hidden",
       }}
     >
@@ -468,7 +472,7 @@ export function WebMessageComposer({
         <Box
           flexDirection="row"
           data-gloom-role="desktop-message-composer-accessory"
-          style={{ flex: "none", alignItems: "flex-start", padding: "4px 6px 0 0" }}
+          style={bare ? BARE_ACCESSORY_STYLE : { flex: "none", alignItems: "flex-start", padding: "4px 6px 0 0" }}
         >
           {accessory}
         </Box>

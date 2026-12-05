@@ -48,7 +48,7 @@ import { useCommandBarThemePreview } from "../../src/components/command-bar/them
 import { OverviewTab } from "../../src/plugins/builtin/equities/ticker-detail/overview-tab";
 import { createTestTicker } from "../../src/test-support/ticker";
 import { createTestFinancials, createTestQuote } from "../../src/test-support/data-provider";
-import { useAppDispatch, useAppSelector } from "../../src/state/app/context";
+import { useAppDispatch, useAppSelector, useAppStateRef } from "../../src/state/app/context";
 import { getThemeIds } from "../../src/theme/themes";
 import { matchThemeOptions } from "../../src/components/command-bar/theme-picker";
 import { Surface3DChart } from "../../src/components/chart/surface3d/chart";
@@ -93,6 +93,11 @@ import { loadFearGreed } from "../../src/plugins/builtin/markets/fear-greed/cach
 import type { FearGreedData } from "../../src/plugins/builtin/markets/fear-greed/data";
 import { PriceSparkline } from "../../src/components/price-sparkline/view";
 import { registerAskGloomPaneHandler } from "../../src/ask-gloom/pane-request";
+import { bindFullViewHost } from "../../src/full-views/registry";
+import { openAskFullView, registerAskFullView } from "../../src/plugins/builtin/cloud/askg/full-view";
+import { askGloomQuestion } from "../../src/plugins/builtin/cloud/askg/pending-question";
+import { setCurrentPluginTarget } from "../../src/plugins/current-target";
+import type { CommandDef, GloomPluginContext } from "../../src/types/plugin";
 import { PANE_HEADER_ASK_MIN_WIDTH } from "../../src/components/layout/pane/header";
 import { ChatFixturePane, chatLayout } from "./chat-fixture";
 import { AxisFixturePane } from "./axis-fixture";
@@ -1542,6 +1547,57 @@ function ChatNavigationShortcuts() {
     focusedTickerSymbol: null, refreshTicker() {}, restartToApplyUpdate() {}, startUpdate() {} });
   return null;
 }
+/**
+ * Ask as a full view over the layout (`scenario=layout&fullView=open`, or
+ * `=off` to start on the layout with the tab still to turn on): the window
+ * binds the host as the app does and offers the tab as the Gloom Cloud
+ * plugin does, with the status bar under the shell for the tab.
+ * `window.__askTab` runs the commands that turn it on and off.
+ */
+const fullViewFixture = scenario === "layout" ? params.get("fullView") : null;
+declare global {
+  interface Window {
+    __askTab?: { run(commandId: string): void; offered(commandId: string): boolean; ask(question: string): boolean };
+  }
+}
+function FullViewFixtureHost() {
+  const dispatch = useAppDispatch();
+  const stateRef = useAppStateRef();
+  useEffect(() => {
+    // The tab is the desktop app's.
+    setCurrentPluginTarget("desktop");
+    const unbind = bindFullViewHost({ getConfig: () => stateRef.current.config, open: (id) => dispatch({ type: "OPEN_FULL_VIEW", id }) });
+    const commands = new Map<string, CommandDef>();
+    const unregister = registerAskFullView({
+      registerCommand: (command: CommandDef) => { commands.set(command.id, command); },
+      getConfig: () => stateRef.current.config,
+      configState: {
+        // The app saves the profile before it answers, by which time the setting is in its state.
+        set: async (key: string, value: unknown) => {
+          const config = stateRef.current.config;
+          dispatch({ type: "SET_CONFIG", config: { ...config, pluginConfig: { ...config.pluginConfig, "gloomberb-cloud": { ...config.pluginConfig["gloomberb-cloud"], [key]: value } } } });
+          await new Promise((resolve) => setTimeout(resolve, 0));
+        },
+      },
+    } as unknown as GloomPluginContext, "askg");
+    window.__askTab = {
+      run: (id) => { void commands.get(id)?.execute(); },
+      offered: (id) => commands.get(id)?.hidden?.() !== true,
+      // A question from the command bar, as the Ask Gloom function hands it over.
+      ask: (question) => {
+        askGloomQuestion(question);
+        return openAskFullView();
+      },
+    };
+    if (fullViewFixture === "open") window.__askTab.run("askg-full-view-on");
+    return () => {
+      unregister();
+      unbind();
+    };
+  }, [dispatch, stateRef]);
+  return null;
+}
+
 const detachedBridge: DesktopWindowBridge & { kind: "detached"; paneId: string } = {
   kind: "detached",
   paneId: scenario === "theme-detached" ? "chart:theme" : scenario === "chat" ? "chat:a" : "tabs:a",
@@ -1622,6 +1678,12 @@ createRoot(root).render(
         : scenario === "kit" ? <KitPage family={params.get("family")} />
         : scenario === "query-bar" ? <QueryBarFixture />
         : scenario === "tab-sweep" ? <TabSweepFixture />
+        : fullViewFixture ? <Box flexDirection="column" width="100%" height="100%">
+          <FullViewFixtureHost />
+          <ChatNavigationShortcuts />
+          <Shell pluginRegistry={paneRegistry} />
+          <StatusBar />
+        </Box>
         : scenario === "theme" || params.get("layoutReturn") === "1" ? <Box flexDirection="column" width="100%" height="100%">
           {scenario === "theme" && <Box data-theme-chrome="header"><Header /></Box>}
           <Shell pluginRegistry={paneRegistry} />

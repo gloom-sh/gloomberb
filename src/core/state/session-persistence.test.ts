@@ -105,6 +105,14 @@ describe("session persistence", () => {
       },
     });
     expect(snapshot.paneState["ticker-detail:main"]).toEqual({ activeTabId: "financials" });
+
+    // The full view that had the window goes with the session, and only as an id.
+    const base = { config, paneState: {}, focusedPaneId: null, statusBarVisible: true, recentTickers: [], tickers };
+    expect("activeFullViewId" in buildAppSessionSnapshot(base)).toBe(false);
+    const withView = buildAppSessionSnapshot({ ...base, activeFullViewId: "ask" });
+    expect(withView.activeFullViewId).toBe("ask");
+    expect(reconcileAppSessionSnapshot(config, withView).activeFullViewId).toBe("ask");
+    expect("activeFullViewId" in reconcileAppSessionSnapshot(config, { ...withView, activeFullViewId: 7 as never })).toBe(false);
   });
 
   test("reconciles pane state and broker references against the current config", () => {

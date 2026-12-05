@@ -22,6 +22,8 @@ export interface MessageComposerProps {
   wrapText?: boolean;
   /** Desktop and web: a control at the end of the field, such as an attach button. */
   accessory?: ReactNode;
+  /** Desktop and web: no rule above the field and no fill of its own, for a field drawn on a surface the caller gives it. */
+  bare?: boolean;
 }
 
 export interface MessageComposerBlockHeightOptions {
@@ -59,6 +61,7 @@ export function MessageComposer({
   keyBindings,
   wrapText = false,
   accessory,
+  bare,
 }: MessageComposerProps) {
   useRemoteUiNode({
     role: "message-composer",
@@ -100,6 +103,7 @@ export function MessageComposer({
         keyBindings={keyBindings}
         wrapText={wrapText}
         accessory={accessory}
+        bare={bare}
       />
     );
   }

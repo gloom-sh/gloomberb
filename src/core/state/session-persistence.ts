@@ -34,6 +34,8 @@ export interface AppSessionSnapshot {
    * session; read live rates with `useFxRatesMap` from `gloomberb/react`.
    */
   exchangeCurrencies: string[];
+  /** The full view that had the window (`AppState.activeFullViewId`), so the app opens where it was closed. */
+  activeFullViewId?: string | null;
   savedAt: number;
 }
 
@@ -42,6 +44,7 @@ interface SessionStateInput {
   paneState: Record<string, Record<string, unknown>>;
   focusedPaneId: string | null;
   statusBarVisible: boolean;
+  activeFullViewId?: string | null;
   recentTickers: string[];
   tickers: Map<string, TickerRecord>;
 }
@@ -114,6 +117,7 @@ export function buildAppSessionSnapshot(state: SessionStateInput): AppSessionSna
     ],
     hydrationTargets,
     exchangeCurrencies: [],
+    ...(state.activeFullViewId ? { activeFullViewId: state.activeFullViewId } : {}),
     savedAt: Date.now(),
   };
 }
@@ -145,6 +149,7 @@ export function reconcileAppSessionSnapshot(
     openPaneIds,
     hydrationTargets,
     exchangeCurrencies: [],
+    ...(typeof snapshot.activeFullViewId === "string" && snapshot.activeFullViewId ? { activeFullViewId: snapshot.activeFullViewId } : {}),
     savedAt: typeof snapshot.savedAt === "number" ? snapshot.savedAt : Date.now(),
   };
 }

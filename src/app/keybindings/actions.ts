@@ -12,6 +12,7 @@ export type CoreKeybindingActionId =
   | "function-help"
   | "switch-layout"
   | `switch-layout-${1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9}`
+  | "full-view"
   | "focus-next-pane"
   | "focus-prev-pane"
   | "refresh-ticker"
@@ -122,6 +123,14 @@ export const KEYBINDING_ACTIONS: readonly KeybindingActionDef[] = [
     defaults: ["CmdOrCtrl+Digit"],
     // A terminal without the kitty protocol never sends Control with a digit (Ctrl+1 arrives as 1, Ctrl+3 as Esc), but it sends Alt+1.
     terminalDefaults: ["Alt+Digit"],
+  },
+  {
+    id: "full-view",
+    category: "Layouts",
+    description: "Open Ask, or go back to the layout.",
+    // The digit before the layouts' own, as its tab is before theirs.
+    defaults: ["CmdOrCtrl+0"],
+    desktopOnly: true,
   },
   {
     id: "focus-next-pane",

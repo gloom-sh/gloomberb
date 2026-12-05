@@ -120,6 +120,11 @@ export interface AppState {
   paneChoices?: Record<string, Readonly<Record<string, true>>>;
   /** Panes at work that a layout change must not cut off: an Ask Gloom answer still coming in, with the tool calls it runs. */
   busyPaneIds?: ReadonlySet<string>;
+  /**
+   * The full view that has the window in place of the active layout (`src/full-views/registry.ts`), which
+   * stays as it is behind it. Null or absent while a layout shows.
+   */
+  activeFullViewId?: string | null;
 }
 
 export type AppAction =
@@ -228,4 +233,8 @@ export type AppAction =
   | { type: "CHOOSE_PANE_STATE"; paneId: string; key: string }
   | { type: "UPDATE_PANE_STATE"; paneId: string; patch: Partial<PaneRuntimeState> }
   /** The pane started or finished work a layout change must not cut off (`AppState.busyPaneIds`). */
-  | { type: "SET_PANE_BUSY"; paneId: string; busy: boolean };
+  | { type: "SET_PANE_BUSY"; paneId: string; busy: boolean }
+  /** Gives the window to a full view (`AppState.activeFullViewId`). */
+  | { type: "OPEN_FULL_VIEW"; id: string }
+  /** Gives the window back to the active layout. */
+  | { type: "CLOSE_FULL_VIEW" };

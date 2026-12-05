@@ -601,6 +601,34 @@ describe("quote merging", () => {
   });
 });
 
+describe("full view", () => {
+  test("a full view has the window until a layout or one of its panes takes it back, and the session reopens it", () => {
+    const config = createDefaultConfig("/tmp/gloomberb-test");
+    const paneId = config.layout.instances[0]!.instanceId;
+    const open = (state: AppState) => appReducer(state, { type: "OPEN_FULL_VIEW", id: "ask" });
+    const base = createInitialState(config);
+    expect(base.activeFullViewId).toBeNull();
+
+    const opened = open(base);
+    expect(opened.activeFullViewId).toBe("ask");
+    // Opening it again, or closing it twice, changes nothing a view would redraw for.
+    expect(open(opened)).toBe(opened);
+    expect(appReducer(base, { type: "CLOSE_FULL_VIEW" })).toBe(base);
+    expect(appReducer(opened, { type: "CLOSE_FULL_VIEW" }).activeFullViewId).toBeNull();
+
+    // The layout under it is the one on screen already, and its key still leaves the full view.
+    expect(appReducer(opened, { type: "SWITCH_LAYOUT", index: config.activeLayoutIndex }).activeFullViewId).toBeNull();
+    expect(appReducer(opened, { type: "FOCUS_PANE", paneId }).activeFullViewId).toBeNull();
+    // Its own pane is in no layout: focusing it leaves the layout's focus alone.
+    expect(appReducer(opened, { type: "FOCUS_PANE", paneId: "askg:full-view" })).toBe(opened);
+    // Anything else leaves it where it is.
+    expect(appReducer(opened, { type: "SET_COMMAND_BAR", open: true, query: "" }).activeFullViewId).toBe("ask");
+
+    const snapshot = { activeFullViewId: "ask" } as AppSessionSnapshot;
+    expect(createInitialState(config, snapshot).activeFullViewId).toBe("ask");
+  });
+});
+
 describe("layout focus fallback", () => {
   test("switching to an old layout without focused metadata uses that layout's top floating pane", () => {
     const config = createDefaultConfig("/tmp/gloomberb-test");
