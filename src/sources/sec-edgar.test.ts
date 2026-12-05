@@ -926,6 +926,73 @@ test("secFourthQuarters derives Q4 only for same filing or clean un-restated seq
   ]);
   expect(ordinary.find((entry) => entry.date === "2025-12-31")).toMatchObject({ fourthQuarter: 250e6, filed: "2026-02-18" });
 
+  // Clean FY2026 10-K repeating FY2025 unchanged: operands are the selected FY2026 10-K and Q3 2025, so filed = FY2026 10-K date.
+  const cleanRepeatedTenK = secFourthQuarters(["totalRevenue"], [
+    { concept: "Revenues", unit: "USD", start: "2025-01-01", end: "2025-09-30", val: 750e6, form: "10-Q", filed: "2025-11-10", accn: "f1" },
+    { concept: "Revenues", unit: "USD", start: "2025-01-01", end: "2025-12-31", val: 1_000e6, form: "10-K", filed: "2026-02-18", accn: "f2" },
+    { concept: "Revenues", unit: "USD", start: "2025-01-01", end: "2025-12-31", val: 1_000e6, form: "10-K", filed: "2027-02-18", accn: "f3" },
+    { concept: "Revenues", unit: "USD", start: "2026-01-01", end: "2026-12-31", val: 1_120e6, form: "10-K", filed: "2027-02-18", accn: "f3" },
+  ]);
+  expect(cleanRepeatedTenK.find((entry) => entry.date === "2025-12-31")).toMatchObject({ fourthQuarter: 250e6, filed: "2027-02-18" });
+
+  // Parser regression: a comparative diluted-EPS restatement alone on FY2025 10-K blocks cross-filing revenue Q4.
+  const epsRestatedPayload = parseCompanyFactsFinancialStatements({
+    cik: 999101,
+    facts: {
+      "us-gaap": {
+        Revenues: {
+          units: {
+            USD: [
+              { start: "2025-01-01", end: "2025-09-30", val: 750e6, form: "10-Q", fp: "Q3", filed: "2025-11-10", accn: "0000999101-25-000030" },
+              { start: "2025-01-01", end: "2025-12-31", val: 1_000e6, form: "10-K", fp: "FY", filed: "2026-02-18", accn: "0000999101-26-000010" },
+            ],
+          },
+        },
+        EarningsPerShareDiluted: {
+          units: {
+            "USD/shares": [
+              { start: "2024-01-01", end: "2024-12-31", val: 4.20, form: "10-K", fp: "FY", filed: "2025-02-18", accn: "0000999101-25-000010" },
+              { start: "2024-01-01", end: "2024-12-31", val: 3.60, form: "10-K", fp: "FY", filed: "2026-02-18", accn: "0000999101-26-000010" },
+            ],
+          },
+        },
+      },
+    },
+  });
+  const epsBlockedRev = epsRestatedPayload.fourthQuarters?.find((entry) => entry.date === "2025-12-31" && entry.fields.includes("totalRevenue"));
+  expect(epsBlockedRev).toBeDefined();
+  expect(epsBlockedRev?.fourthQuarter).toBeUndefined();
+  expect(epsRestatedPayload.quarterlyStatements.find((row) => row.date === "2025-12-31")?.unavailableFields).toContain("totalRevenue");
+
+  // Parser regression: a restatement on any other non-statement tag in the payload also blocks cross-filing revenue Q4.
+  const otherTagRestatedPayload = parseCompanyFactsFinancialStatements({
+    cik: 999102,
+    facts: {
+      "us-gaap": {
+        Revenues: {
+          units: {
+            USD: [
+              { start: "2025-01-01", end: "2025-09-30", val: 750e6, form: "10-Q", fp: "Q3", filed: "2025-11-10", accn: "0000999102-25-000030" },
+              { start: "2025-01-01", end: "2025-12-31", val: 1_000e6, form: "10-K", fp: "FY", filed: "2026-02-18", accn: "0000999102-26-000010" },
+            ],
+          },
+        },
+        ResearchAndDevelopmentExpense: {
+          units: {
+            USD: [
+              { start: "2024-01-01", end: "2024-12-31", val: 120e6, form: "10-K", fp: "FY", filed: "2025-02-18", accn: "0000999102-25-000010" },
+              { start: "2024-01-01", end: "2024-12-31", val: 95e6, form: "10-K", fp: "FY", filed: "2026-02-18", accn: "0000999102-26-000010" },
+            ],
+          },
+        },
+      },
+    },
+  });
+  const otherTagBlockedRev = otherTagRestatedPayload.fourthQuarters?.find((entry) => entry.date === "2025-12-31" && entry.fields.includes("totalRevenue"));
+  expect(otherTagBlockedRev).toBeDefined();
+  expect(otherTagBlockedRev?.fourthQuarter).toBeUndefined();
+  expect(otherTagRestatedPayload.quarterlyStatements.find((row) => row.date === "2025-12-31")?.unavailableFields).toContain("totalRevenue");
+
   // Un-restated comparative 9M filed after the 10-K uses the latest filing date used (the comparative 10-Q).
   const laterCleanNine = secFourthQuarters(["totalRevenue"], [
     { concept: "Revenues", unit: "USD", start: "2025-01-01", end: "2025-12-31", val: 1_000e6, form: "10-K", filed: "2026-02-18", accn: "l1" },

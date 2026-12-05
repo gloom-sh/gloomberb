@@ -55,15 +55,25 @@ function byFiled(left: Fact, right: Fact): number {
   return left.filed.localeCompare(right.filed);
 }
 
-/** The coarsest reporting unit either amount shows, up to millions. */
-function roundingUnit(left: number, right: number): number {
-  let unit = 1;
+/**
+ * The coarsest reporting unit either amount shows:
+ * - per-share units (`.../shares`): $0.01 cent rounding;
+ * - integer currency/share amounts: power-of-10 unit up to millions (ignoring 0);
+ * - all other units or fractional values: 0.
+ */
+function roundingUnit(left: number, right: number, unit?: string): number {
+  const normalizedUnit = unit ?? "USD";
+  if (normalizedUnit.includes("/shares")) return 0.01;
+  if (!(/^[A-Z]{3}$/.test(normalizedUnit) || normalizedUnit === "shares")
+    || !Number.isInteger(left) || !Number.isInteger(right)) return 0;
+  let precision = 1;
   for (const value of [left, right]) {
+    if (value === 0) continue;
     let candidate = 1;
     while (candidate < 1_000_000 && value % (candidate * 10) === 0) candidate *= 10;
-    unit = Math.max(unit, candidate);
+    precision = Math.max(precision, candidate);
   }
-  return unit;
+  return precision;
 }
 
 /**
@@ -71,9 +81,12 @@ function roundingUnit(left: number, right: number): number {
  * reporting unit (a filer that moves from thousands to millions re-rounds
  * every comparative) and by more than 0.05%.
  */
-function isRevision(earlier: Fact, later: Fact): boolean {
+function isRevision(
+  earlier: Pick<Fact, "val" | "unit">,
+  later: Pick<Fact, "val" | "unit">,
+): boolean {
   const difference = Math.abs(later.val - earlier.val);
-  return difference > roundingUnit(earlier.val, later.val)
+  return difference > roundingUnit(earlier.val, later.val, later.unit ?? earlier.unit)
     && difference > 0.0005 * Math.max(Math.abs(earlier.val), Math.abs(later.val));
 }
 
@@ -82,7 +95,10 @@ function sameFiling(left: Pick<SecDurationFact, "accn" | "filed">, right: Pick<S
 }
 
 /** Filing dates on which any observation revised the latest prior report of any span. */
-export function restatingFilingDates(observations: readonly SecDurationFact[]): Set<string> {
+export function restatingFilingDates(
+  observations: readonly SecDurationFact[],
+  sameFigure?: (earlier: SecDurationFact, later: SecDurationFact) => boolean,
+): Set<string> {
   const dated = observations.filter((fact): fact is Required<Pick<SecDurationFact, "end" | "val" | "filed">> & SecDurationFact =>
     typeof fact.val === "number" && Number.isFinite(fact.val)
     && typeof fact.end === "string" && /^\d{4}-\d{2}-\d{2}$/.test(fact.end)
@@ -93,13 +109,15 @@ export function restatingFilingDates(observations: readonly SecDurationFact[]): 
     const key = `${fact.concept ?? ""}:${fact.unit ?? "USD"}:${fact.start ?? ""}:${fact.end}`;
     bySpan.set(key, [...bySpan.get(key) ?? [], fact]);
   }
+  const revised = (earlier: Required<Pick<SecDurationFact, "end" | "val" | "filed">> & SecDurationFact, later: Required<Pick<SecDurationFact, "end" | "val" | "filed">> & SecDurationFact) =>
+    !sameFigure?.(earlier, later) && isRevision(earlier, later);
   const dates = new Set<string>();
   for (const sameSpan of bySpan.values()) {
     for (const later of sameSpan) {
       const prior = sameSpan.filter((other) => other.filed < later.filed).sort((a, b) => a.filed.localeCompare(b.filed)).at(-1);
       const sameDayConflict = sameSpan.some((other) =>
-        other.filed === later.filed && !sameFiling(other, later) && isRevision(other as Fact, later as Fact));
-      if ((prior && isRevision(prior as Fact, later as Fact)) || sameDayConflict) {
+        other.filed === later.filed && !sameFiling(other, later) && revised(other, later));
+      if ((prior && revised(prior, later)) || sameDayConflict) {
         dates.add(later.filed);
       }
     }
@@ -181,7 +199,7 @@ export function secFourthQuarters(
         if (!hasRestatement) {
           const usedNine = nineMonthFacts.filter((fact) => fact.filed <= originalYear.filed).at(-1) ?? nineMonthFacts[0]!;
           matchedNine = usedNine;
-          derivedFiled = originalYear.filed >= usedNine.filed ? originalYear.filed : usedNine.filed;
+          derivedFiled = year.filed >= usedNine.filed ? year.filed : usedNine.filed;
         }
       }
     }
