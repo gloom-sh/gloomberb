@@ -1524,6 +1524,176 @@ describe("forming weekly and monthly bar volume coverage", () => {
     expect(mixedRangedCalls).toBe(4);
   });
 
+  test("warmed weekly and monthly period rollovers preserve settled completed-period volume while applying forming rules to the new period", () => {
+    // 1. Weekly rollover: verified Nov 30 anchor on Fri Dec 4 (802,395) -> settled Nov 30 + Mon Dec 7 quote (no coverage).
+    const verifiedNov30 = withFormingCalendarPeriodBar(weeklyHistory, weekDaily, fridayQuote, "1wk", {
+      symbol: "TLT", exchange: "TSXV", now: Date.parse("2026-12-05T00:30:00Z"),
+    });
+    expect(verifiedNov30.points.at(-1)?.volume).toBe(802_395);
+    const weeklyAcc = new LiveBarAccumulator();
+    expect(weeklyAcc.apply(verifiedNov30.points, fridayQuote, {
+      now: Date.parse("2026-12-05T00:30:00Z"),
+      resolution: "1wk",
+      exchange: "TSXV",
+      volumeCoverage: verifiedNov30.volumeCoverage,
+    }).at(-1)?.volume).toBe(802_395);
+
+    const settledNov30History = [
+      ...weeklyHistory,
+      dated("2026-11-30", 0.26, 0.275, 0.24, 0.255, 802_395),
+    ];
+    const monDec7Quote: Quote = {
+      ...fridayQuote,
+      price: 0.26,
+      open: 0.255,
+      high: 0.265,
+      low: 0.25,
+      volume: 120_000,
+      marketState: "REGULAR",
+      regularClose: undefined,
+      regularCloseSessionDate: undefined,
+      lastUpdated: Date.parse("2026-12-07T16:00:00Z"),
+      changeSessionDate: "2026-12-07",
+    };
+    const afterMonRollover = weeklyAcc.apply(settledNov30History, monDec7Quote, {
+      now: Date.parse("2026-12-07T16:05:00Z"),
+      resolution: "1wk",
+      exchange: "TSXV",
+    });
+    expect(afterMonRollover).toHaveLength(4);
+    expect(afterMonRollover[2]).toMatchObject({ date: new Date("2026-11-30T00:00:00Z"), volume: 802_395 });
+    expect(afterMonRollover[3]).toMatchObject({ date: new Date("2026-12-07T00:00:00Z"), volume: 120_000 });
+
+    // Moving into Tue Dec 8 without coverage withholds the new week's volume while completed Nov 30 keeps 802,395.
+    const tueDec8Quote: Quote = {
+      ...monDec7Quote,
+      price: 0.265,
+      volume: 50_000,
+      lastUpdated: Date.parse("2026-12-08T16:00:00Z"),
+      changeSessionDate: "2026-12-08",
+    };
+    const afterTue = weeklyAcc.apply(settledNov30History, tueDec8Quote, {
+      now: Date.parse("2026-12-08T16:05:00Z"),
+      resolution: "1wk",
+      exchange: "TSXV",
+    });
+    expect(afterTue[2]).toMatchObject({ date: new Date("2026-11-30T00:00:00Z"), volume: 802_395 });
+    expect(afterTue[3]?.date).toEqual(new Date("2026-12-07T00:00:00Z"));
+    expect(afterTue[3]?.volume).toBeUndefined();
+
+    // Rolling directly from verified Fri Dec 4 to a mid-week Tue Dec 8 quote (skipping Mon) keeps Nov 30 and withholds Dec 7.
+    const skipMonAcc = new LiveBarAccumulator();
+    skipMonAcc.apply(verifiedNov30.points, fridayQuote, {
+      now: Date.parse("2026-12-05T00:30:00Z"),
+      resolution: "1wk",
+      exchange: "TSXV",
+      volumeCoverage: verifiedNov30.volumeCoverage,
+    });
+    const afterSkipMon = skipMonAcc.apply(settledNov30History, tueDec8Quote, {
+      now: Date.parse("2026-12-08T16:05:00Z"),
+      resolution: "1wk",
+      exchange: "TSXV",
+    });
+    expect(afterSkipMon[2]).toMatchObject({ date: new Date("2026-11-30T00:00:00Z"), volume: 802_395 });
+    expect(afterSkipMon[3]?.date).toEqual(new Date("2026-12-07T00:00:00Z"));
+    expect(afterSkipMon[3]?.volume).toBeUndefined();
+
+    // An unverified partial Friday snapshot stays withheld on rollover until settled history arrives.
+    const unverifiedPartialNov30 = [
+      ...weeklyHistory,
+      { ...dated("2026-11-30", 0.25, 0.26, 0.245, 0.255, 83_152), partial: true },
+    ];
+    const withheldAcc = new LiveBarAccumulator();
+    expect(withheldAcc.apply(unverifiedPartialNov30, fridayQuote, {
+      now: Date.parse("2026-12-05T00:30:00Z"),
+      resolution: "1wk",
+      exchange: "TSXV",
+    }).at(-1)?.volume).toBeUndefined();
+    const stillPartialOnMon = withheldAcc.apply(unverifiedPartialNov30, monDec7Quote, {
+      now: Date.parse("2026-12-07T16:05:00Z"),
+      resolution: "1wk",
+      exchange: "TSXV",
+    });
+    expect(stillPartialOnMon[2]?.volume).toBeUndefined();
+    expect(stillPartialOnMon[3]).toMatchObject({ date: new Date("2026-12-07T00:00:00Z"), volume: 120_000 });
+    const settledAfterMon = withheldAcc.apply(settledNov30History, monDec7Quote, {
+      now: Date.parse("2026-12-07T16:06:00Z"),
+      resolution: "1wk",
+      exchange: "TSXV",
+    });
+    expect(settledAfterMon[2]).toMatchObject({ date: new Date("2026-11-30T00:00:00Z"), volume: 802_395 });
+    expect(settledAfterMon[3]).toMatchObject({ date: new Date("2026-12-07T00:00:00Z"), volume: 120_000 });
+
+    // 2. Monthly rollover: verified Nov 1 anchor on Mon Nov 30 (2,000,000) -> settled Nov 1 + Tue Dec 1 quote (no coverage).
+    const novVerifiedHistory = [
+      monthlyHistory[0]!,
+      { ...dated("2026-11-01", 0.28, 0.30, 0.25, 0.27, 2_000_000), partial: true },
+    ];
+    const settledNovMonthlyHistory = [
+      monthlyHistory[0]!,
+      dated("2026-11-01", 0.28, 0.30, 0.25, 0.27, 2_000_000),
+    ];
+    const monthlyAcc = new LiveBarAccumulator();
+    expect(monthlyAcc.apply(novVerifiedHistory, mondayQuote, {
+      now: Date.parse("2026-11-30T21:30:00Z"),
+      resolution: "1mo",
+      exchange: "TSXV",
+      volumeCoverage: { periodStart: "2026-11-01", coveredThrough: "2026-11-30", includedSessionVolume: 159_000 },
+    }).at(-1)?.volume).toBe(2_000_000);
+
+    const dec1Quote: Quote = {
+      ...tuesdayQuote,
+      marketState: "REGULAR",
+      regularClose: undefined,
+      regularCloseSessionDate: undefined,
+      lastUpdated: Date.parse("2026-12-01T16:00:00Z"),
+      changeSessionDate: "2026-12-01",
+    };
+    const afterDec1Rollover = monthlyAcc.apply(settledNovMonthlyHistory, dec1Quote, {
+      now: Date.parse("2026-12-01T16:05:00Z"),
+      resolution: "1mo",
+      exchange: "TSXV",
+    });
+    expect(afterDec1Rollover).toHaveLength(3);
+    expect(afterDec1Rollover[1]).toMatchObject({ date: new Date("2026-11-01T00:00:00Z"), volume: 2_000_000 });
+    expect(afterDec1Rollover[2]).toMatchObject({ date: new Date("2026-12-01T00:00:00Z"), volume: 43_800 });
+
+    // Moving into Wed Dec 2 without coverage withholds Dec volume while completed Nov keeps 2,000,000.
+    const dec2Quote: Quote = {
+      ...wednesdayQuote,
+      marketState: "REGULAR",
+      regularClose: undefined,
+      regularCloseSessionDate: undefined,
+      lastUpdated: Date.parse("2026-12-02T16:00:00Z"),
+      changeSessionDate: "2026-12-02",
+    };
+    const afterDec2 = monthlyAcc.apply(settledNovMonthlyHistory, dec2Quote, {
+      now: Date.parse("2026-12-02T16:05:00Z"),
+      resolution: "1mo",
+      exchange: "TSXV",
+    });
+    expect(afterDec2[1]).toMatchObject({ date: new Date("2026-11-01T00:00:00Z"), volume: 2_000_000 });
+    expect(afterDec2[2]?.date).toEqual(new Date("2026-12-01T00:00:00Z"));
+    expect(afterDec2[2]?.volume).toBeUndefined();
+
+    // Rolling directly from verified Nov 1 (on Nov 30) to mid-month Wed Dec 2 (skipping Dec 1) keeps Nov and withholds Dec.
+    const skipDec1Acc = new LiveBarAccumulator();
+    skipDec1Acc.apply(novVerifiedHistory, mondayQuote, {
+      now: Date.parse("2026-11-30T21:30:00Z"),
+      resolution: "1mo",
+      exchange: "TSXV",
+      volumeCoverage: { periodStart: "2026-11-01", coveredThrough: "2026-11-30", includedSessionVolume: 159_000 },
+    });
+    const afterSkipDec1 = skipDec1Acc.apply(settledNovMonthlyHistory, dec2Quote, {
+      now: Date.parse("2026-12-02T16:05:00Z"),
+      resolution: "1mo",
+      exchange: "TSXV",
+    });
+    expect(afterSkipDec1[1]).toMatchObject({ date: new Date("2026-11-01T00:00:00Z"), volume: 2_000_000 });
+    expect(afterSkipDec1[2]?.date).toEqual(new Date("2026-12-01T00:00:00Z"));
+    expect(afterSkipDec1[2]?.volume).toBeUndefined();
+  });
+
   test("session rollovers, missing-volume fallbacks, unit-mismatch guard, and daily/intraday volume preservation", async () => {
     // Warmed accumulator rolling from Friday (100K) to Monday (159K >= 100K) resets at session open instead of subtracting Friday.
     const mondayAfterLowerFriday = new LiveBarAccumulator();
