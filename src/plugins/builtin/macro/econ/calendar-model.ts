@@ -755,8 +755,23 @@ const ECON_FIGURE_DROP_ORDER: readonly { id: string; namesUnder: number }[] = [
 
 const PLAIN_FIGURE_WIDTH = 7;
 
-const plainFigureCells = (column: { id: string }, actualNote: number) =>
-  (column.id === "actual" ? Math.max(PLAIN_FIGURE_WIDTH, actualNote) : PLAIN_FIGURE_WIDTH);
+const plainFigureCells = (column: { id: string }, actualNote: number, priorNote = 0) =>
+  (column.id === "actual" ? Math.max(PLAIN_FIGURE_WIDTH, actualNote)
+    : column.id === "prior" ? Math.max(PLAIN_FIGURE_WIDTH, priorNote) : PLAIN_FIGURE_WIDTH);
+
+/**
+ * The widest prior that names its period (`3.7% (Sep)`), which PRIOR keeps whole where it narrows for the names:
+ * cut, it read `3.7% (…`. 0 when no prior names one.
+ */
+export function labelledPriorWidth(events: readonly EconEvent[]): number {
+  let width = 0;
+  for (const event of events) {
+    const figure = figureWithCurrency(event.prior, event.currency);
+    const labelled = priorWithPeriod({ ...event, prior: figure });
+    if (labelled && labelled !== figure) width = Math.max(width, Math.min(MAX_VALUE_WIDTH, displayWidth(labelled)));
+  }
+  return width;
+}
 
 export function longestEventName(events: readonly Pick<EconEvent, "country" | "event" | "actual" | "forecast" | "prior">[], countryShown = false): number {
   let longest = 0;
@@ -771,10 +786,11 @@ export function keptFigureColumns<C extends { id: string; width: number; label?:
   longestName: number,
   floor: number,
   actualNote = 0,
+  priorNote = 0,
 ): C[] {
   const names = (cells: number) => Math.max(floor, Math.min(cells, longestName));
   const fit = (kept: readonly C[]) => (kept.length < figures.length
-    ? narrowColumnsForName(kept, roomFor, names(READABLE_NAME_CELLS), (column) => plainFigureCells(column, actualNote))
+    ? narrowColumnsForName(kept, roomFor, names(READABLE_NAME_CELLS), (column) => plainFigureCells(column, actualNote, priorNote))
     : [...kept]);
   let kept = [...figures];
   for (const { id, namesUnder } of ECON_FIGURE_DROP_ORDER) {
@@ -792,8 +808,9 @@ export function figuresBesideNames<C extends { id: string; width: number; label?
   longestName: number,
   floor: number,
   actualNote = 0,
+  priorNote = 0,
 ): C[] {
-  return narrowColumnsForName(figures, roomFor, Math.max(floor, longestName), (column) => plainFigureCells(column, actualNote));
+  return narrowColumnsForName(figures, roomFor, Math.max(floor, longestName), (column) => plainFigureCells(column, actualNote, priorNote));
 }
 
 export function actualColor(actual: string | null, forecast: string | null): string {
