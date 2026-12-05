@@ -3,7 +3,7 @@ import { matchesNavigationKey } from "./navigation";
 import { coreActionOnChord, matchKeybinding, resolveKeybindings } from "./resolve";
 import { advertisedChord } from "./labels";
 import { legacyTerminalSends } from "./terminal-keys";
-import { parseKeyChord } from "./chord";
+import { parseKeyChord, serializeKeyChord } from "./chord";
 import { applyKeybindingCliSet } from "../../cli/commands/keybindings";
 import { createDefaultConfig } from "../../types/config";
 import { listCursorMove } from "../../components/ui/list-view";
@@ -100,6 +100,15 @@ test("a terminal that sends Control+Shift as Control alone (tmux) is told, and t
     expect(legacyTerminalSends(sendable)).toBe(true);
     expect(matchKeybinding(terminal, { name: letter, alt: true })).toMatchObject({ id });
   }
+  // A key the user bound keeps it: a command or another action's own keys win the terminal's Alt letter, unreported,
+  // the action keeps its Ctrl+Shift chord, and a command may be captured on one.
+  const bound = resolveKeybindings({ commands: { "Alt+G": "ECO US" }, actions: { "pane-close": ["Alt+F"] } }, { host: "terminal" });
+  expect(matchKeybinding(bound, { name: "g", alt: true })).toMatchObject({ kind: "command" });
+  expect(matchKeybinding(bound, { name: "f", alt: true })).toMatchObject({ id: "pane-close" });
+  expect(bound.issues.filter((issue) => issue.kind === "conflict")).toEqual([]);
+  expect(bound.actionsById.get("tidy-windows")!.chords.map(serializeKeyChord)).toEqual(["CmdOrCtrl+Shift+G"]);
+  expect(matchKeybinding(bound, { name: "m", alt: true })).toMatchObject({ id: "window-move-mode" });
+  expect(coreActionOnChord(terminal, parseKeyChord("Alt+M")!, undefined, { command: true })).toBeNull();
   expect(legacyTerminalSends(parseKeyChord("CmdOrCtrl+Shift+G")!)).toBe(false);
   expect(legacyTerminalSends(parseKeyChord("Ctrl+PageDown")!)).toBe(true);
   // Every terminal action on a Control+Shift chord has one a legacy terminal sends.
