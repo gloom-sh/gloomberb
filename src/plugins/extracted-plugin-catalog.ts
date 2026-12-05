@@ -38,6 +38,6 @@ export const EXTRACTED_PLUGIN_COMMITS: Readonly<Record<string, string>> = {
   "gloom-sh/gloom-map": "20fbfda6b01f8286fe01f39daa04ef7ea3dfcb68",
   "gloom-sh/gloom-bio": "b70db4ee6aafecba93167401add3a78459c9502c",
   "gloom-sh/gloom-gov": "977caa4be29152a50cfb85b22cb60c12679bcd6b",
-  "gloom-sh/gloom-alt-data": "159a9c4fa787b21e6ac3c77bb99dbaa7ea80f2c0",
+  "gloom-sh/gloom-alt-data": "3c861590544ae3f7012eb88209da1968256199de",
   "gloom-sh/gloom-power": "fde72af2e4936adf2a22510fc4d166fdbecfd9dc",
 };
