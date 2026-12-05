@@ -34,7 +34,6 @@ import {
 import {
   formingPeriodObservation,
   hasQuoteSessionVolume,
-  startsCalendarPeriod,
   type CalendarPeriodVolumeCoverage,
 } from "./chart-data";
 import { fetchHistoryResult, type HistoryResultRequest } from "../sources/history-result";
@@ -1053,7 +1052,7 @@ async function resolveChartSpecPass(
           : history.points;
         let basePoints = comparisonHistory;
         let volumeCoverage: CalendarPeriodVolumeCoverage | undefined;
-        // For weekly/monthly charts mid-period, fetch the forming period's daily bars so
+        // For weekly/monthly charts, fetch the forming period's daily bars so
         // volume equals the verified sum of every session rather than one day's or a subtotal.
         if (
           (liveBarResolution === "1wk" || liveBarResolution === "1mo")
@@ -1069,14 +1068,12 @@ async function resolveChartSpecPass(
           if (observation && !observation.nominal) {
             const { periodStart, day } = observation;
             const quoteHasVolume = hasQuoteSessionVolume(merged.quote);
-            if (!quoteHasVolume || !startsCalendarPeriod(day, liveBarResolution, venue, instrument.symbol)) {
-              const daily = await loadFormingPeriodDaily(resolvedSource, liveBarResolution, periodStart, day, venue, quoteHasVolume);
-              const built = withFormingCalendarPeriodBar(comparisonHistory, daily, merged.quote, liveBarResolution, {
-                symbol: instrument.symbol, exchange: venue, now: observationNow, assetCategory: instrument.instrument?.secType,
-              });
-              basePoints = built.points;
-              volumeCoverage = built.volumeCoverage;
-            }
+            const daily = await loadFormingPeriodDaily(resolvedSource, liveBarResolution, periodStart, day, venue, quoteHasVolume);
+            const built = withFormingCalendarPeriodBar(comparisonHistory, daily, merged.quote, liveBarResolution, {
+              symbol: instrument.symbol, exchange: venue, now: observationNow, assetCategory: instrument.instrument?.secType,
+            });
+            basePoints = built.points;
+            volumeCoverage = built.volumeCoverage;
           }
         }
         merged = { ...mergeHistory(merged, basePoints, undefined, observationNow,

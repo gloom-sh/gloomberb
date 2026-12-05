@@ -87,6 +87,27 @@ describe("resolveChartSpecData", () => {
     expect([details, ranges]).toEqual([1, 1]);
   });
 
+  test("successful daily refreshes do not spend the gap retry budget", async () => {
+    const cache = new FormingPeriodCache(1);
+    let now = 0;
+    let calls = 0;
+    const prior = [{ date: new Date("2026-11-30"), close: 1, volume: 100 }];
+    const load = (needToday: boolean) => cache.load("period", needToday, () => now,
+      (rows, full) => rows.length >= (full ? 2 : 1), async () => { calls++; return prior; }, async () => []);
+    for (let refresh = 0; refresh < 6; refresh++) {
+      now += 300_000;
+      await Promise.all([load(false), load(false)]);
+    }
+    expect(calls).toBe(6);
+    await load(true);
+    expect(calls).toBe(7);
+    for (let retry = 0; retry < 5; retry++) {
+      now += 300_000;
+      await Promise.all([load(false), load(true)]);
+    }
+    expect(calls).toBe(10);
+  });
+
   test("credit stress windows disclose source coverage without clipping buffers, the spread in bp and the effective yield in percent", async () => {
     const spec = buildCustomChartPreset("FRED:BAMLC0A0CM,FRED:BAMLC0A0CMEY");
     const requests: string[] = [];

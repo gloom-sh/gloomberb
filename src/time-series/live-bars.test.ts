@@ -811,11 +811,75 @@ describe("forming weekly and monthly bar volume coverage", () => {
   const paths = ["accumulator", "stateless"] as const;
   function projector(path: typeof paths[number]) {
     const bars = path === "accumulator" ? new LiveBarAccumulator() : undefined;
-    return { apply(history: PricePoint[], quote: Quote, options: Omit<LiveBarOptions, "session"> & { session?: HistorySession }) {
+    return { apply(history: PricePoint[], quote: Quote | undefined, options: Omit<LiveBarOptions, "session"> & { session?: HistorySession }) {
       return mergeHistory(null, history, quote, options.now, options.resolution, options.exchange, true, undefined,
         { bars, volumeCoverage: options.volumeCoverage, session: options.session }).priceHistory;
     } };
   }
+
+  function weeklyVolumeResolver(history: PricePoint[], daily: () => PricePoint[], ranged?: () => PricePoint[]) {
+    const provider = createTestDataProvider({
+      getTickerFinancials: async () => ({ annualStatements: [], quarterlyStatements: [], priceHistory: [] }),
+      getPriceHistoryForResolution: async (_symbol, _venue, _range, resolution) => resolution === "1d" ? (ranged ?? daily)() : history,
+      getDetailedPriceHistory: async (_symbol, _venue, _start, _end, interval) => interval === "1d" ? daily() : history,
+    });
+    return async (quote: Quote, cache: ChartResolveCache, elapsed = 0) => {
+      const chart = await resolveChartSpecData(chartSpec("1wk"), {
+        dataProvider: provider, now: new Date(quote.lastUpdated + elapsed),
+        loadFredSeries: async () => { throw new Error("unused"); },
+        quoteOverrides: new Map([[chartQuoteOverrideKeyForSource(priceSource), quote]]),
+      }, cache);
+      return chart.series.find(series => series.id === "vol")?.points.at(-1)?.value;
+    };
+  }
+
+  test.each(["detail", "range"])("first-session resolver reconciles %s daily history even when the quote has volume", async (source) => {
+    const coarse = [...weeklyHistory, { ...weekDaily[0]!, volume: 50_000 }];
+    const daily = [{ ...weekDaily[0]!, volume: 180_000 }];
+    const resolveVolume = weeklyVolumeResolver(coarse, () => source === "detail" ? daily : [], () => daily);
+    const cache = new ChartResolveCache();
+    const quote = { ...mondayQuote, volume: 150_000 };
+    expect(await resolveVolume(quote, cache)).toBe(180_000);
+    expect(await resolveVolume(quote, cache, 5_000)).toBe(180_000);
+  });
+
+  test("warm and cold resolvers reconcile the same revised Wednesday daily count", async () => {
+    let dailyCalls = 0;
+    let volume = 150_000;
+    const resolveVolume = weeklyVolumeResolver(weeklyHistory, () => {
+      dailyCalls++;
+      return [...weekDaily.slice(0, 2), { ...weekDaily[2]!, volume, partial: true }];
+    });
+    const cache = new ChartResolveCache();
+    expect(await resolveVolume(wednesdayQuote, cache)).toBe(370_800);
+    expect(await resolveVolume(wednesdayQuote, cache, 5_000)).toBe(370_800);
+    expect(dailyCalls).toBe(1);
+    volume = 180_000;
+    const later = { ...wednesdayQuote, lastUpdated: wednesdayQuote.lastUpdated + 125_000 };
+    expect(await Promise.all([resolveVolume(later, cache), resolveVolume(later, cache)])).toEqual([382_800, 382_800]);
+    expect(dailyCalls).toBe(2);
+    expect(await resolveVolume(later, new ChartResolveCache())).toBe(382_800);
+  });
+
+  test.each(paths)("%s: Saturday quotes cannot certify an unfinished month or change a completed week", (path) => {
+    for (const [resolution, start, saturday, volume] of [
+      ["1mo", "2026-12-01", "2026-12-05", 83_152], ["1wk", "2026-07-27", "2026-08-01", 2_500_000],
+    ] as const) {
+      const bar = dated(start, 205, 212, 204, 210, volume);
+      const now = Date.parse(`${saturday}T16:00:00Z`);
+      const options = { resolution, exchange: "NASDAQ", now };
+      const quote: Quote = { symbol: "AAPL", price: 220, currency: "USD", change: 10, changePercent: 4.76, volume: 50_000, lastUpdated: now };
+      const { volume: _volume, ...prices } = bar;
+      const expected = [resolution === "1wk" ? bar : prices];
+      const warm = projector(path);
+      const friday = now - 86_400_000;
+      warm.apply([bar], { ...quote, lastUpdated: friday }, { ...options, now: friday });
+      for (const chart of [warm, projector(path)]) {
+        expect(chart.apply([bar], undefined, options)).toEqual(expected);
+        expect(chart.apply([bar], quote, options)).toEqual(expected);
+      }
+    }
+  });
 
   test.each(paths)("%s: session counts are totals; absent or partial sessions are not evidence", (path) => {
     const project = projector(path);

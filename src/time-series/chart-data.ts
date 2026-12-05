@@ -458,9 +458,7 @@ export function projectPeriod(
     points[index] = withoutBarVolume(bar);
   }
   if (!quote || !observation || !latestPeriod) {
-    const closedQuote = quote && Number.isFinite(quote.lastUpdated)
-      && !isChartCalendarTradingDay(venue, calendarBarStart(quote.lastUpdated, "1d", venue, false), quote.symbol);
-    if (!closedQuote && !latest.partial && latestPeriod && periodStillTrading(latestPeriod, resolution, venue, now, quote?.symbol)
+    if (!latest.partial && latestPeriod && periodStillTrading(latestPeriod, resolution, venue, now, quote?.symbol)
       && (latest.volume !== undefined || latest.venueVolume)) {
       return [...points.slice(0, -1), withoutBarVolume(latest)];
     }

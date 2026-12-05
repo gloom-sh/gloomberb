@@ -1,10 +1,13 @@
 import type { PricePoint } from "../types/financials";
 
+const CURRENT_SESSION_REFRESH_MS = 2 * 60_000;
+const MAX_GAP_ATTEMPTS = 4;
+
 interface DailyEntry {
   points: PricePoint[];
   needToday: boolean;
-  attempts: number;
-  retryAfter: number;
+  gapAttempts: number;
+  nextLoadAt: number;
   pending?: Promise<PricePoint[]>;
 }
 
@@ -24,25 +27,29 @@ export class FormingPeriodCache {
         if (!oldest) return [];
         this.entries.delete(oldest[0]);
       }
-      entry = { points: [], needToday, attempts: 0, retryAfter: 0 };
+      entry = { points: [], needToday, gapAttempts: 0, nextLoadAt: -Infinity };
     }
     this.entries.delete(key);
     this.entries.set(key, entry);
+    const needsMoreCoverage = needToday && !entry.needToday;
     entry.needToday ||= needToday;
     if (entry.pending) return entry.pending;
-    if (covers(entry.points, needToday) || entry.attempts >= 4 || now() < entry.retryAfter) return entry.points;
-    entry.attempts++;
+    if (entry.gapAttempts >= MAX_GAP_ATTEMPTS) return entry.points;
+    if (now() < entry.nextLoadAt && (entry.gapAttempts > 0 || !needsMoreCoverage || covers(entry.points, true))) return entry.points;
     const fetch = async (target: DailyEntry) => {
+      let covered = false;
       try {
-        const points = await detail();
-        if (covers(points, target.needToday)) {
-          target.points = points;
-        } else {
-          target.points = [...await ranged(), ...points];
-          if (!covers(target.points, true)) target.retryAfter = now() + 30_000 * 2 ** (target.attempts - 1);
+        let points = await detail();
+        covered = points.length > 0 && covers(points, target.needToday);
+        if (!covered) {
+          points = [...await ranged(), ...points];
+          covered = covers(points, target.needToday);
         }
-        return target.points;
+        target.points = points;
+        return points;
       } finally {
+        target.gapAttempts = covered ? 0 : target.gapAttempts + 1;
+        target.nextLoadAt = now() + (covered ? CURRENT_SESSION_REFRESH_MS : 30_000 * 2 ** (target.gapAttempts - 1));
         target.pending = undefined;
       }
     };
