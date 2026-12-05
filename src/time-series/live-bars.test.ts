@@ -700,4 +700,80 @@ describe("reconcileChartTail", () => {
     expect(settled).toEqual([true, true]);
     expect(detailCalls).toBe(1);
   });
+
+  test("mid-week quote never sets single-day volume on a new weekly bar without daily history, and chart resolution sums the week's daily bars", async () => {
+    const fridayQuote: Quote = {
+      symbol: "TLT",
+      price: 0.255,
+      open: 0.25,
+      high: 0.26,
+      low: 0.245,
+      volume: 83_152,
+      currency: "CAD",
+      change: 0.005,
+      changePercent: 2.0,
+      lastUpdated: Date.parse("2026-12-04T21:00:00Z"),
+      listingExchangeName: "TSXV",
+      marketState: "CLOSED",
+      regularClose: 0.255,
+      regularCloseSessionDate: "2026-12-04",
+    };
+    const weeklyHistory = [dated("2026-11-16", 0.28, 0.29, 0.26, 0.27, 500_000), dated("2026-11-23", 0.27, 0.28, 0.25, 0.26, 650_000)];
+    // Without prior days of the week, LiveBarAccumulator must not label Friday's 83K as the week's volume.
+    const solo = new LiveBarAccumulator().apply(weeklyHistory, fridayQuote, {
+      now: Date.parse("2026-12-05T00:30:00Z"),
+      resolution: "1wk",
+      exchange: "TSXV",
+    });
+    expect(solo.at(-1)?.date.toISOString()).toBe("2026-11-30T00:00:00.000Z");
+    expect(solo.at(-1)?.volume).toBeUndefined();
+
+    // On Monday (first session of the week), Monday's cumulative session volume is the week's volume so far.
+    const mondayQuote: Quote = {
+      ...fridayQuote,
+      lastUpdated: Date.parse("2026-11-30T21:00:00Z"),
+      regularCloseSessionDate: "2026-11-30",
+      volume: 159_000,
+    };
+    const mondaySolo = new LiveBarAccumulator().apply(weeklyHistory, mondayQuote, {
+      now: Date.parse("2026-11-30T21:30:00Z"),
+      resolution: "1wk",
+      exchange: "TSXV",
+    });
+    expect(mondaySolo.at(-1)?.volume).toBe(159_000);
+
+    // End-to-end chart resolution fetches the forming week's daily bars and sums all 5 sessions (802,395).
+    const weekDaily = [
+      dated("2026-11-30", 0.26, 0.275, 0.255, 0.27, 159_000),
+      dated("2026-12-01", 0.27, 0.27, 0.25, 0.26, 43_800),
+      dated("2026-12-02", 0.26, 0.265, 0.245, 0.25, 168_000),
+      dated("2026-12-03", 0.25, 0.26, 0.24, 0.25, 348_443),
+      dated("2026-12-04", 0.25, 0.255, 0.245, 0.255, 52_000),
+    ];
+    const provider = createTestDataProvider({
+      getTickerFinancials: async () => ({ annualStatements: [], quarterlyStatements: [], priceHistory: [], quote: fridayQuote }),
+      getPriceHistoryForResolution: async (_s, _e, _r, resolution) => resolution === "1wk" ? weeklyHistory : weekDaily,
+      getDetailedPriceHistory: async (_s, _e, _start, _end, interval) => interval === "1d" ? weekDaily : weeklyHistory,
+    });
+    const priceSource = { kind: "security" as const, instrument: { symbol: "TLT", exchange: "TSXV" }, fieldId: "market.ohlcv" };
+    const volSource = { kind: "security" as const, instrument: { symbol: "TLT", exchange: "TSXV" }, fieldId: "market.volume" };
+    const weeklySpec: ChartSpec = {
+      version: CHART_SPEC_VERSION,
+      viewport: { range: "5Y", resolution: "1wk" },
+      panels: [{ id: "price", weight: 1 }, { id: "volume", weight: 0.3 }],
+      series: [
+        { id: "price", source: priceSource, style: "candles", transform: "raw", axis: "left", panelId: "price", interpolation: "none" },
+        { id: "vol", source: volSource, style: "bars", transform: "raw", axis: "left", panelId: "volume", interpolation: "none" },
+      ],
+      studies: [],
+    };
+    const resolved = await resolveChartSpecData(weeklySpec, {
+      dataProvider: provider,
+      now: new Date("2026-12-05T00:30:00Z"),
+      loadFredSeries: async () => { throw new Error("unused"); },
+      quoteOverrides: new Map([[chartQuoteOverrideKeyForSource(priceSource), fridayQuote]]),
+    }, new ChartResolveCache());
+    const volSeries = resolved.series.find((s) => s.id === "vol");
+    expect(volSeries?.points.at(-1)).toMatchObject({ date: new Date("2026-11-30T00:00:00.000Z"), value: 802_395 });
+  });
 });

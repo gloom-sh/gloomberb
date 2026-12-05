@@ -3,6 +3,7 @@ import type { HistorySession } from "../types/price-history";
 import { hasLikelyQuoteUnitMismatch } from "../utils/currency-units";
 import { pricePointIntegrity, pricePointOpenWithheld } from "../utils/price-history-integrity";
 import { latestRegularSessionClose } from "../market-data/market/freshness";
+import { quoteTradingDay } from "../market-data/quotes/day-range";
 import {
   calendarBarStart,
   intradayQuoteMembership,
@@ -13,6 +14,7 @@ import {
   onSameVenueDay,
   quoteBelongsToLatestBar,
   quoteSessionRange,
+  startsCalendarPeriod,
   usAfterHoursSessionBell,
 } from "./chart-data";
 import { CHART_RESOLUTION_STEP_MS, type ManualChartResolution } from "./resolution";
@@ -402,16 +404,23 @@ export class LiveBarAccumulator {
 
     this.closeFormingVolume(previous);
     if (this.bars.length >= MAX_FORMED_BARS) this.bars.splice(0, this.bars.length - MAX_FORMED_BARS + 1);
-    // A calendar bar's first quote reports its session's whole count so far,
-    // unless it is a pre-market quote still carrying the previous session's.
-    const sessionCount = calendar && previous === null && !preMarket;
+    // A calendar bar's first quote reports its session's whole count so far
+    // only when that session starts the bar's period (always for 1d; first
+    // trading session of the week/month for 1wk/1mo) and is not pre-market.
+    // Mid-week or mid-month without prior days' bars, leave volume unset so a
+    // single day's count is never shown as the period's total.
+    const quoteDay = quoteTradingDay(quote);
+    const startsPeriod = !calendar || resolution === "1d"
+      || (!!quoteDay && startsCalendarPeriod(quoteDay, resolution as "1wk" | "1mo", exchange));
+    const sessionCount = calendar && previous === null && !preMarket && startsPeriod;
+    const volumeStart = sessionCount ? 0 : calendar && !startsPeriod && previous === null ? null : previous ?? volume;
     this.bars.push({
       time: barTime,
       open: range?.open ?? price,
       high: range?.high ?? price,
       low: range?.low ?? price,
       close: price,
-      volumeStart: sessionCount ? 0 : previous ?? volume,
+      volumeStart,
       volumeEnd: null,
       ...(afterHoursStart !== undefined ? { afterHoursStart } : {}),
       ...(!cashArrivedFirst && afterHoursStart === time && barTime === time ? {

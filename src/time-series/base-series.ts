@@ -103,7 +103,7 @@ export function mergeHistory(
   exchange?: string,
   appendQuote = true,
   assetCategory?: string,
-  live?: { bars?: LiveBarAccumulator; since?: number; session?: HistorySession; extendedHours?: boolean; bellPair?: readonly [Quote, Quote] },
+  live?: { bars?: LiveBarAccumulator; since?: number; session?: Pick<HistorySession, "timestampConvention" | "observedAt">; extendedHours?: boolean; bellPair?: readonly [Quote, Quote] },
 ): TickerFinancials {
   const base = financials ?? emptyFinancials();
   const quote = latestQuote(base.quote, quoteOverride);

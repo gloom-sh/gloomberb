@@ -1,5 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import type { FundBondFacts } from "../api-client/fund-facts";
+import { bondFigures, bondYieldLabel, bondYieldMetricLabel } from "./bond-funds";
+import { buildOverviewStats } from "../plugins/builtin/equities/ticker-detail/overview/model";
 import {
   analyzeTaxEquivalent, distributionBasis, loadTreasuryTenors, nearestTenor, parseTaxRates, taxEquivalentJson, taxEquivalentLines,
   taxEquivalentYield, treasurySeriesId, type TreasuryTenor,
@@ -161,4 +163,51 @@ test("JSON keeps the rates, the yield it was taken on, both results and the form
   expect(json.formula).toContain("yield / (1 - (federal rate + state rate))");
   expect(json.ratioFormula).toContain("nearest the fund's duration");
   expect(["7Y", "7 Yr", "1M", "30y", "2M"].map(treasurySeriesId)).toEqual(["DGS7", "DGS7", "DGS1MO", "DGS30", null]);
+});
+
+test("bond fund yield labels follow the published measure across YTM, YTW, and TIPS real yield", () => {
+  const sponsor = { source: "Fund Sponsor" };
+  const sgov: FundBondFacts = {
+    kind: "taxable", state: null,
+    secYield: { value: 4.10, asOf: "2026-12-03", ...sponsor },
+    yieldToWorst: { value: 4.13, asOf: "2026-12-03", measure: "ytm", ...sponsor },
+    duration: { value: 0.1, asOf: "2026-12-03", measure: "effective", ...sponsor },
+  };
+  const tip: FundBondFacts = {
+    kind: "taxable", state: null,
+    secYield: { value: 10.12, asOf: "2026-12-03", ...sponsor },
+    yieldToWorst: { value: 3.00, asOf: "2026-12-03", measure: "real-yield", ...sponsor },
+    duration: { value: 6.21, asOf: "2026-12-03", measure: "effective", ...sponsor },
+  };
+  const hyg: FundBondFacts = {
+    kind: "taxable", state: null,
+    secYield: { value: 7.45, asOf: "2026-12-03", ...sponsor },
+    yieldToWorst: { value: 8.27, asOf: "2026-12-03", measure: "ytw", ...sponsor },
+    duration: { value: 3.15, asOf: "2026-12-03", measure: "effective", ...sponsor },
+  };
+
+  expect(bondYieldLabel(sgov)).toBe("Average yield to maturity");
+  expect(bondYieldLabel(sgov, true)).toBe("Avg YTM");
+  expect(bondYieldMetricLabel(sgov)).toBe("Average Yield to Maturity");
+
+  expect(bondYieldLabel(tip)).toBe("Real yield");
+  expect(bondYieldLabel(tip, true)).toBe("Real Yield");
+  expect(bondYieldMetricLabel(tip)).toBe("Real Yield");
+
+  expect(bondYieldLabel(hyg)).toBe("Yield to worst");
+  expect(bondYieldLabel(hyg, true)).toBe("Yld to Worst");
+  expect(bondYieldMetricLabel(hyg)).toBe("Yield to Worst");
+
+  expect(bondFigures(sgov).find((f) => f.key === "yieldToWorst")?.label).toBe("Average yield to maturity");
+  expect(bondFigures(tip).find((f) => f.key === "yieldToWorst")?.label).toBe("Real yield");
+  expect(bondFigures(hyg).find((f) => f.key === "yieldToWorst")?.label).toBe("Yield to worst");
+
+  const statsOf = (bond: FundBondFacts) => buildOverviewStats({
+    quote: { symbol: "TEST", price: 100, currency: "USD", change: 0, changePercent: 0, lastUpdated: Date.parse("2026-12-04T21:00:00Z") },
+    fundamentals: undefined, coin: null, financialCurrency: undefined, statementFinancials: null,
+    quoteCurrency: "USD", baseCurrency: "USD", today: "2026-12-04", bond,
+  }).map((stat) => [stat.label, stat.value]);
+  expect(statsOf(sgov)).toContainEqual(["Avg YTM", "4.13%"]);
+  expect(statsOf(tip)).toContainEqual(["Real Yield", "3.00%"]);
+  expect(statsOf(hyg)).toContainEqual(["Yld to Worst", "8.27%"]);
 });

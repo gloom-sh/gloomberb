@@ -228,7 +228,7 @@ function positiveWithin(quote: Quote, price: number, value: number | undefined):
 }
 
 /** True when the session on `day` (venue-local date) is the first of its week or month at the venue. */
-function startsCalendarPeriod(day: string, resolution: "1wk" | "1mo", venue: string | undefined): boolean {
+export function startsCalendarPeriod(day: string, resolution: "1wk" | "1mo", venue: string | undefined): boolean {
   const zone = sessionCalendarTimeZone(venue);
   if (!zone) return false;
   const before = latestRegularSessionClose(venue,

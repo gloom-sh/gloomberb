@@ -46,7 +46,7 @@ import { findCatalogSeries, renderSeriesMatches, type SeriesMatch } from "../ser
 import { centralBankAskedAbout, centralBankCiting, type CentralBank } from "../../utils/central-banks";
 import { createPaneCatalog } from "../pane-functions/discovery";
 import { buildPaneCatalogEntries, filterPaneCatalogEntries, selectPaneCatalogMatches } from "../pane-functions/catalog";
-import { answersToFutureCode, normalizeSearchText } from "../../tickers/search/ranking";
+import { answersToFutureCode, isExplicitMarketSymbol, isQualifiedTickerQuery, normalizeSearchText } from "../../tickers/search/ranking";
 import { hasNonLatinLetters } from "../../utils/typed-text";
 import { isKanjiOnlyName, japaneseNameReadAs, readExactJapaneseName, readJapaneseName, type JapaneseNameListing } from "../../tickers/search/japanese-names";
 
@@ -626,11 +626,15 @@ function renderStoppedListing(stopped: StoppedListing): string {
 function quotableSearchSymbol(
   candidate: Pick<TickerSearchCandidate, "label" | "result" | "ticker" | "right">,
   shared: ReadonlySet<string> = new Set(),
+  exchangeQualified = false,
 ): string {
+  if (candidate.label.includes(":") || isExplicitMarketSymbol(candidate.label)) return candidate.label;
   const exchange = candidateExchange(candidate as TickerSearchCandidate);
   if (/^\d+$/.test(candidate.label) && isKnownExchangeCode(exchange) && !isUsListingExchange(exchange)) return `${candidate.label}:${exchange}`;
-  // A venue Gloom Cloud quotes that the app has no code of (Santiago's BVS) still names the line; a US venue's is the bare symbol's.
-  return shared.has(candidate.label.toUpperCase()) && exchange && !isUsEquityExchange(exchange) ? `${candidate.label}:${exchange}` : candidate.label;
+  // Qualify non-US symbols when the query requested an exchange or when multiple rows share the bare symbol, so the returned symbol always round-trips.
+  return (exchangeQualified || shared.has(candidate.label.toUpperCase())) && exchange && !isUsEquityExchange(exchange)
+    ? `${candidate.label}:${exchange}`
+    : candidate.label;
 }
 
 /** The symbols more than one row lists, in capitals: IEF on NASDAQ, BMV and BVS. */
@@ -645,11 +649,15 @@ function sharedLabels(candidates: readonly Pick<TickerSearchCandidate, "label">[
   return shared;
 }
 
-function searchCandidateRows(candidates: TickerSearchCandidate[]) {
+export function searchCandidateRows(
+  candidates: TickerSearchCandidate[],
+  options: { exchangeQualified?: boolean } = {},
+) {
   const shared = sharedLabels(candidates);
+  const qualified = options.exchangeQualified === true;
   return candidates.map((candidate) => ({
     category: candidate.category,
-    symbol: quotableSearchSymbol(candidate, shared),
+    symbol: quotableSearchSymbol(candidate, shared, qualified),
     name: resolveSearchName(candidate),
     exchange: candidate.result?.exchange
       || candidate.result?.primaryExchange
@@ -766,6 +774,7 @@ export function buildSearchReport({
   fate = NO_SEARCH_FATE,
   pointToCatalog = false,
   readAs,
+  exchangeQualified,
 }: {
   query: string;
   candidates: TickerSearchCandidate[];
@@ -779,6 +788,8 @@ export function buildSearchReport({
   pointToCatalog?: boolean;
   /** What the query was searched as: "Read VIX.X as ^VIX (Cboe Volatility Index)." */
   readAs?: string;
+  /** True when the search query targeted an explicit exchange (e.g. `TLT.V`, `TLT:TSXV`). */
+  exchangeQualified?: boolean;
 }): string {
   // Every note is prose: it wraps to a narrow --width.
   const lines = [renderSection(`Search: ${query}`)];
@@ -814,6 +825,7 @@ export function buildSearchReport({
 
   const categories = Array.from(new Set(candidates.map((candidate) => candidate.category)));
   const shared = sharedLabels(candidates);
+  const qualified = exchangeQualified ?? isQualifiedTickerQuery(query);
   // Where a row came from, only when one is saved or from a broker.
   const showSource = candidates.some((candidate) => searchSourceLabel(candidate));
   for (const category of categories) {
@@ -829,7 +841,7 @@ export function buildSearchReport({
         ...(showSource ? [{ header: "Source" }] : []),
       ],
       categoryRows.map((candidate) => [
-        quotableSearchSymbol(candidate, shared),
+        quotableSearchSymbol(candidate, shared, qualified),
         resolveSearchName(candidate),
         candidate.result?.exchange
           || candidate.result?.primaryExchange
@@ -951,10 +963,11 @@ export async function search(query: string, dependencies: SearchCommandDependenc
     // A query that names no ticker may name what a function does.
     const functions = await searchedFunctions(trimmedQuery, candidates, fate, dependencies.plugins, context);
     if (!candidates.length && !fate.stopped && !series.length && !functions.length && !bank && !commandPointer(trimmedQuery)) process.exitCode = 1;
+    const exchangeQualified = isQualifiedTickerQuery(index?.symbol ?? trimmedQuery);
     if (dependencies.printResult) {
       const warnings = searchNotes(trimmedQuery, candidates, functions, fate);
       dependencies.printResult({
-        data: [...fate.stopped ? [stoppedListingRow(fate.stopped)] : [], ...searchCandidateRows(candidates)],
+        data: [...fate.stopped ? [stoppedListingRow(fate.stopped)] : [], ...searchCandidateRows(candidates, { exchangeQualified })],
         metadata: { query: trimmedQuery, ...(index ? { searched: index.symbol } : {}), ...(series.length ? { series } : {}), ...(functions.length ? { functions } : {}),
           ...(bank ? { centralBank: { id: bank.id, name: bank.name, place: bank.place, function: "CBR" } } : {}) },
         warnings: readAs || warnings.length ? [...readAs ? [readAs] : [], ...warnings] : undefined,
@@ -979,6 +992,7 @@ export async function search(query: string, dependencies: SearchCommandDependenc
       functions,
       fate,
       readAs,
+      exchangeQualified,
     }));
   });
 }

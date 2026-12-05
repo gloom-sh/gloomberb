@@ -1,7 +1,47 @@
+import { formatDay, formatDayTime } from "../../../../utils/day-format";
 import { formatMonthYear } from "../../../../utils/datetime-format";
 import { MISSING_VALUE } from "../../../../utils/format";
 import type { RateMeeting, RatePathPayload } from "../../../../api-client/rates";
 import type { CurveSeries } from "../../../../components/chart/curve/model";
+
+const formatStamp = (value: string) => value.includes("T") ? formatDayTime(value) : formatDay(value);
+
+/** Newest and oldest observation timestamps across priced meetings and available futures contracts. */
+export function ratePathDateRange(data: Pick<RatePathPayload, "asOf" | "meetings" | "fedFunds" | "sofr">): {
+  newest: string | null;
+  oldest: string | null;
+  mixed: boolean;
+} {
+  const stamps: string[] = [];
+  for (const contract of [...data.fedFunds, ...data.sofr]) {
+    if (contract.status !== "unavailable" && contract.asOf) stamps.push(contract.asOf);
+  }
+  for (const meeting of data.meetings) {
+    if (meeting.impliedRate != null && meeting.asOf) stamps.push(meeting.asOf);
+  }
+  if (stamps.length === 0) {
+    return { newest: data.asOf ?? null, oldest: data.asOf ?? null, mixed: false };
+  }
+  const sorted = [...stamps].sort((a, b) => a.localeCompare(b));
+  const oldest = sorted[0]!;
+  const newest = sorted.at(-1)!;
+  const days = new Set(sorted.map((stamp) => stamp.slice(0, 10)));
+  return { newest, oldest, mixed: days.size > 1 };
+}
+
+/** Notice explaining mixed observation dates across meetings/contracts; null when all share one day. */
+export function ratePathMixedDatesNotice(data: Pick<RatePathPayload, "asOf" | "meetings" | "fedFunds" | "sofr">): string | null {
+  const { newest, oldest, mixed } = ratePathDateRange(data);
+  if (!mixed || !newest || !oldest) return null;
+  const newestDay = newest.slice(0, 10);
+  const ordered = [...data.meetings].sort((a, b) => a.date.localeCompare(b.date));
+  const lagging = ordered.filter((meeting) => meeting.impliedRate != null && meeting.asOf && meeting.asOf.slice(0, 10) !== newestDay);
+  if (lagging.length === 1) {
+    const meeting = lagging[0]!;
+    return `Mixed estimate dates: ${formatDay(meeting.date)} meeting implied rate is as of ${formatStamp(meeting.asOf!)}; rest as of ${formatStamp(newest)}.`;
+  }
+  return `Mixed estimate dates: estimates span ${formatStamp(oldest)} to ${formatStamp(newest)}.`;
+}
 
 export function rateText(value: number | null): string {
   return value == null || !Number.isFinite(value) ? MISSING_VALUE : `${value.toFixed(2)}%`;

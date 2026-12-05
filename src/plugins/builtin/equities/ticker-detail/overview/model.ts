@@ -51,7 +51,7 @@ import { enterpriseValueCheck, enterpriseValueComputed, fundamentalsCurrency, fi
 import { formatShortDate } from "../../../../../utils/datetime-format";
 import { safeExternalUrl } from "../../../../../utils/external-url";
 import type { FundBondFacts } from "../../../../../api-client/fund-facts";
-import { bondFigures } from "../../../../../market-data/bond-funds";
+import { bondFigures, bondYieldLabel } from "../../../../../market-data/bond-funds";
 import { quoteStatsBasisText } from "../../../../../market-data/quotes/export-identity";
 import { burnsCash, formatRunwayMonths, type CashRunway, type RunwayEstimate } from "../../../../../utils/cash-runway";
 import { listingOwnsSeries } from "../../../../../utils/statement-scope";
@@ -438,7 +438,11 @@ export function buildOverviewStats({
   if (bond) {
     // Each dated, as the sponsor publishes it; the narrowest column drops the year.
     for (const figure of bondFigures(bond)) {
-      const label = figure.key === "duration" ? (bond.duration?.measure === "average" ? "Avg Duration" : "Eff Duration") : BOND_STAT_LABELS[figure.key];
+      const label = figure.key === "duration"
+        ? (bond.duration?.measure === "average" ? "Avg Duration" : "Eff Duration")
+        : figure.key === "yieldToWorst"
+          ? bondYieldLabel(bond, true)
+          : BOND_STAT_LABELS[figure.key];
       const forms = figure.date ? [...new Set([figure.date, figure.date.replace(/\b\d{4}-(\d{2}-\d{2})\b/, "$1")])] : undefined;
       stats.push({ label, value: figure.text, ...(forms ? { detail: forms } : {}), link: FUND_FACTS });
     }

@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
-import type { PricePoint } from "../types/financials";
-import { aggregatePriceBars } from "./bar-aggregation";
+import type { PricePoint, Quote } from "../types/financials";
+import { aggregatePriceBars, withFormingCalendarPeriodBar } from "./bar-aggregation";
 import { chartBarSizeSource, parseChartBarSize } from "./resolution";
 import { DEFAULT_CHART_SPEC, normalizeChartSpec } from "./spec";
 
@@ -166,5 +166,70 @@ describe("bar sizes", () => {
     expect(chartBarSizeSource("2wk")).toBe("1wk");
     // A future whose session opens at 04:15 needs bars that start on its open.
     expect(chartBarSizeSource("2h", [], 4 * 60 + 15)).toBe("15m");
+  });
+
+  test("forming weekly and monthly buckets sum every trading day's volume in the period", () => {
+    const priorWeek: PricePoint[] = [
+      { date: new Date("2026-11-23T00:00:00Z"), open: 0.27, high: 0.28, low: 0.25, close: 0.26, volume: 650_000 },
+    ];
+    const weekDaily: PricePoint[] = [
+      { date: new Date("2026-11-30T00:00:00Z"), open: 0.26, high: 0.275, low: 0.255, close: 0.27, volume: 159_000 },
+      { date: new Date("2026-12-01T00:00:00Z"), open: 0.27, high: 0.27, low: 0.25, close: 0.26, volume: 43_800 },
+      { date: new Date("2026-12-02T00:00:00Z"), open: 0.26, high: 0.265, low: 0.245, close: 0.25, volume: 168_000 },
+      { date: new Date("2026-12-03T00:00:00Z"), open: 0.25, high: 0.26, low: 0.24, close: 0.25, volume: 348_443 },
+      { date: new Date("2026-12-04T00:00:00Z"), open: 0.25, high: 0.255, low: 0.245, close: 0.255, volume: 52_000 },
+    ];
+    const fridayQuote: Quote = {
+      symbol: "TLT",
+      price: 0.255,
+      open: 0.25,
+      high: 0.26,
+      low: 0.245,
+      volume: 83_152,
+      currency: "CAD",
+      change: 0.005,
+      changePercent: 2.0,
+      lastUpdated: Date.parse("2026-12-04T21:00:00Z"),
+      listingExchangeName: "TSXV",
+      marketState: "CLOSED",
+      regularClose: 0.255,
+      regularCloseSessionDate: "2026-12-04",
+    };
+
+    const weekly = withFormingCalendarPeriodBar(priorWeek, weekDaily, fridayQuote, "1wk", {
+      symbol: "TLT",
+      exchange: "TSXV",
+      now: Date.parse("2026-12-05T00:30:00Z"),
+    });
+    expect(weekly.points).toHaveLength(2);
+    expect(weekly.points[1]).toMatchObject({
+      date: new Date("2026-11-30T00:00:00Z"),
+      open: 0.26,
+      high: 0.275,
+      low: 0.24,
+      close: 0.255,
+      volume: 802_395,
+      partial: true,
+    });
+
+    // Monthly bucket sums only December days (Dec 1-4), reconciling Friday's quote volume.
+    const priorMonth: PricePoint[] = [
+      { date: new Date("2026-11-01T00:00:00Z"), open: 0.28, high: 0.30, low: 0.25, close: 0.27, volume: 2_000_000 },
+    ];
+    const monthly = withFormingCalendarPeriodBar(priorMonth, weekDaily, fridayQuote, "1mo", {
+      symbol: "TLT",
+      exchange: "TSXV",
+      now: Date.parse("2026-12-05T00:30:00Z"),
+    });
+    expect(monthly.points).toHaveLength(2);
+    expect(monthly.points[1]).toMatchObject({
+      date: new Date("2026-12-01T00:00:00Z"),
+      open: 0.27,
+      high: 0.27,
+      low: 0.24,
+      close: 0.255,
+      volume: 643_395,
+      partial: true,
+    });
   });
 });

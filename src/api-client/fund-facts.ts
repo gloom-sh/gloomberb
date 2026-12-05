@@ -16,6 +16,9 @@ type ExpenseRatioKind = "net" | "gross" | "sponsor-fee" | "management-fee";
  */
 type BondFundClass = "municipal" | "taxable";
 
+/** Which portfolio yield measure the sponsor published: yield to worst, average yield to maturity, or real yield (TIPS). */
+export type BondYieldMeasure = "ytw" | "ytm" | "real-yield";
+
 /** What a bond fund's sponsor publishes about its yield and rate risk, each figure dated. */
 export interface FundBondFacts {
   kind: BondFundClass;
@@ -23,9 +26,9 @@ export interface FundBondFacts {
   state: string | null;
   /** Percent. */
   secYield: FundFact<number> | null;
-  /** Percent. */
-  yieldToWorst: FundFact<number> | null;
-  /** Years: `effective` (option-adjusted) duration, or Vanguard's month-end `average` duration. */
+  /** Percent, tagged by the measure published (`ytw`, `ytm`, or `real-yield`). */
+  yieldToWorst: (FundFact<number> & { measure?: BondYieldMeasure }) | null;
+  /** Years: `effective` (option-adjusted) duration, or a fund's month-end `average` duration. */
   duration: (FundFact<number> & { measure: "effective" | "average" }) | null;
 }
 
