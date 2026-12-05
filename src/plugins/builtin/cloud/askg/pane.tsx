@@ -831,7 +831,10 @@ export function ASKGPane({ paneId, focused, width, height }: PaneProps) {
     return turn?.status === "complete" && turn.followUps ? turn.followUps : NO_FOLLOW_UPS;
   }, [state]);
 
-  // Worded once for what the profile holds and the prices on hand, not again with every tick.
+  // Worded for what the profile holds and the prices on hand each time the first look comes up (a new
+  // conversation, the pane taking the keyboard again), not again with every tick: the Ask tab stays
+  // mounted for hours, and a move worded in the morning is not the afternoon's.
+  const firstLook = state.turns.length === 0;
   const profileExamples = useMemo(() => {
     const appState = getAppState();
     const coordinator = getSharedMarketDataCoordinator();
@@ -847,7 +850,7 @@ export function ASKGPane({ paneId, focused, width, height }: PaneProps) {
       },
       now: Date.now(),
     });
-  }, [activeSymbol, config.portfolios, config.watchlists]);
+  }, [activeSymbol, config.portfolios, config.watchlists, firstLook, focused]);
   // With a pane attached, the question in the field is about it; the examples are not.
   const examples = attached ? NO_EXAMPLES : profileExamples;
 
