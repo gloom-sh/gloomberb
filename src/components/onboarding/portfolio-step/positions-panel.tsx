@@ -69,7 +69,7 @@ function PreviewLine({ preview, error, width }: Pick<OnboardingPositionsState, "
   const price = headline?.price;
   const change = headline?.changePercent;
   // The listing's own decimals for both prices, so an after-hours 723.30 does not read 723.3 beside 728.08.
-  const priceOptions = { ...liveQuoteFormatOptions(preview.quote, preview.quote.currency), maxWidth: 12 };
+  const priceOptions = { ...liveQuoteFormatOptions(preview.quote, preview.quote?.currency), maxWidth: 12 };
   const priceText = price != null ? formatMarketPrice(price, priceOptions) : null;
   const changeText = change != null ? formatPercentRaw(change) : null;
   // A blank Avg cost saves the latest print, which the portfolio values at: an after-hours one is named beside
