@@ -23,6 +23,7 @@ import { isFuturesInstrument, loadFuturesPriceUnit } from "../../../../market-da
 import { instrumentFromTicker } from "../../../../market-data/request-types";
 import { useAsyncResource } from "../../../../react/async-resource";
 import { usePaneResource } from "../../shared/pane-resource";
+import { useLookbackKey } from "../../shared/lookback-key";
 import { usePaneInstanceId, usePaneSettingValue, usePluginAppActions, usePluginPaneState } from "../../../../public/react";
 import { useThemeColors } from "../../../../theme/theme-context";
 import type { PaneProps } from "../../../../types/plugin";
@@ -94,6 +95,8 @@ export function BacktestPane({ width, height, focused }: PaneProps) {
   const entryText = typedEntry ?? DEFAULT_PRESET.entry;
   const exitText = typedExit ?? DEFAULT_PRESET.exit;
   const [lookback, setLookback] = usePaneSettingValue("lookback", "10");
+  const lookbackValue = LOOKBACK_FILTER_OPTIONS.some((option) => option.value === String(lookback)) ? String(lookback) : "10";
+  const lookbackKey = useLookbackKey({ value: lookbackValue, options: LOOKBACK_FILTER_OPTIONS, onChange: (value: string) => setLookback(value) });
   const [costText] = usePaneSettingValue<string | number>("cost", "5");
   // Set by `shot BT --end` and `--include-partial`; the pane has no control for them.
   const [endText] = usePaneSettingValue<string>("end", "");
@@ -191,8 +194,9 @@ export function BacktestPane({ width, height, focused }: PaneProps) {
       { id: "edit", key: "e", label: "dit rules", onPress: edit },
       { id: "view", key: "v", label: "iew", onPress: cycleView },
       ...(symbol ? [{ id: "strategy", key: "s", label: "trategy", onPress: chooseStrategy }] : []),
+      lookbackKey.hint,
     ],
-  }), [history.loading, result, view, paneId, symbol]);
+  }), [history.loading, result, view, paneId, symbol, lookbackKey.hint]);
 
   const { strip: tabStrip, rows: tabRows } = usePaneTabs(symbol ? { tabs: TABS, activeValue: view, onSelect: setView, focused, dense: true } : null);
   const { nativePaneChrome } = useUiCapabilities();
@@ -255,7 +259,8 @@ export function BacktestPane({ width, height, focused }: PaneProps) {
           id: "lookback",
           label: "Lookback",
           inline: true,
-          value: LOOKBACK_FILTER_OPTIONS.some((option) => option.value === String(lookback)) ? String(lookback) : "10",
+          controlRef: lookbackKey.controlRef,
+          value: lookbackValue,
           options: LOOKBACK_FILTER_OPTIONS,
           onChange: (value: string) => setLookback(value),
         }]}

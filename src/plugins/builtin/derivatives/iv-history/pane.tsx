@@ -14,6 +14,7 @@ import { Box } from "../../../../ui";
 import { isPlainKey } from "../../../../utils/keyboard";
 import { usListingsOnlyNote } from "../../../../utils/sec";
 import { usePaneResource } from "../../shared/pane-resource";
+import { useLookbackKey } from "../../shared/lookback-key";
 import { loadRealizedVolatilityHistory } from "../realized-vol/client";
 import { IvHistoryChart } from "./charts";
 import { loadIvHistory } from "./client";
@@ -81,15 +82,14 @@ export function IvHistoryPane({ width, height, focused }: PaneProps) {
   const notices = [identityError, resource.error, resource.data?.prices.error, ...(model?.warnings ?? []), model?.staleNote, model?.offMarketNote]
     .filter((value): value is string => !!value);
   usePaneNoticeFooter({ registrationId: "iv-history-notices", notices: [...new Set(notices)], focused });
-  const cycleLookback = () => setLookback(lookback === "1Y" ? "2Y" : lookback === "2Y" ? "ALL" : "1Y");
+  const lookbackKey = useLookbackKey({ value: lookback, options: LOOKBACKS, onChange: setLookback });
   const toggleHv = () => setHvWindow(String(hvWindow === 20 ? 30 : 20));
   const openSurface = () => { if (symbol) createPaneFromTemplate("vol-surface-pane", { symbol, ticker, instrument: instrument?.instrument }); };
-  // These answer in every state, including while the history backfills and
+  // This answers in every state, including while the history backfills and
   // no table is on screen; the footer hints bind their own keys.
   useShortcut((event) => {
     if (event.defaultPrevented) return;
-    if (isPlainKey(event, "y")) cycleLookback();
-    else if (isPlainKey(event, "w")) toggleHv();
+    if (isPlainKey(event, "w")) toggleHv();
     else return;
     event.preventDefault(); event.stopPropagation();
   }, { enabled: focused });
@@ -106,9 +106,10 @@ export function IvHistoryPane({ width, height, focused }: PaneProps) {
     ...(model?.oneYearNote ? [{ id: "one-year", parts: [{ text: model.oneYearNote, tone: "muted" as const }] }] : []),
     ...(asOfDay ? [{ id: "date", parts: [{ text: asOfDay, tone: "muted" as const }] }] : []),
   ], hints: [
-    // Lookback (y) and realized window (w) keep their keys; the query bar shows them.
+    // The realized window (w) keeps its key; the query bar shows the window.
     ...(symbol ? [{ id: "surface", key: "s", label: "urface", onPress: openSurface }] : []),
-  ] }), [resource.loading, since, model?.oneYearNote, asOfDay, lookback, hvWindow, symbol]);
+    lookbackKey.hint,
+  ] }), [resource.loading, since, model?.oneYearNote, asOfDay, lookback, hvWindow, symbol, lookbackKey.hint]);
 
   const statsHeight = model ? model.stats.length + 1 : 0;
   const statSelection = statSelectionValue ?? model?.stats[0]?.id ?? "";
@@ -133,7 +134,7 @@ export function IvHistoryPane({ width, height, focused }: PaneProps) {
   };
   return <Box width={width} height={height} flexDirection="column" overflow="hidden">
     <QueryBar width={width} filters={[
-      { id: "lookback", label: "Lookback", value: lookback, options: LOOKBACKS, onChange: setLookback },
+      { id: "lookback", label: "Lookback", controlRef: lookbackKey.controlRef, value: lookback, options: LOOKBACKS, onChange: setLookback },
       { id: "realized", label: "Realized", value: String(hvWindow), options: HV_OPTIONS, onChange: setHvWindow },
     ]} />
     {!symbol ? <EmptyState title="Select a ticker." /> : coverageNote ? <PaneStatusBody empty emptyTitle={coverageNote} /> : <PaneStatusBody subject="implied volatility history" loading={resource.loading && !model}

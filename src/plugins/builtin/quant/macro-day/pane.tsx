@@ -3,6 +3,7 @@ import { useCallback, useMemo } from "react";
 import { DataTableView, EmptyState, PaneStatusBody, QueryBar, StatGrid, statGridRows, usePaneFooter, usePaneNoticeFooter,
   usePaneTicker, type DataTableCell, type DataTableColumn, type StatItem } from "../../../../components";
 import { usePaneResource } from "../../shared/pane-resource";
+import { useLookbackKey } from "../../shared/lookback-key";
 import { tableColumnWidth } from "../../../../components/ui/table-layout";
 import { MISSING_VALUE, displayWidth } from "../../../../utils/format";
 import { instrumentFromTicker } from "../../../../market-data/request-types";
@@ -123,7 +124,8 @@ function useMacroDayFilters() {
   const [lookback, setLookback] = usePaneSettingValue("lookbackYears", "5");
   const [release, setRelease] = usePluginPaneState("release", "all");
   const [surprise, setSurprise] = usePluginPaneState<MacroSurprise | "all">("surprise", "all");
-  return { lookback, setLookback, release, setRelease, surprise, setSurprise };
+  const lookbackKey = useLookbackKey({ value: String(lookback), options: LOOKBACK_OPTIONS, onChange: setLookback });
+  return { lookback, setLookback, release, setRelease, surprise, setSurprise, lookbackKey };
 }
 
 function MacroDayQuery({ width, filters }: { width: number; filters: ReturnType<typeof useMacroDayFilters> }) {
@@ -131,7 +133,7 @@ function MacroDayQuery({ width, filters }: { width: number; filters: ReturnType<
   return <QueryBar width={width} filters={[
     { id: "release", label: "Release", value: release, options: RELEASE_OPTIONS, onChange: setRelease, inline: true },
     { id: "surprise", label: "Surprise", value: surprise, options: SURPRISE_OPTIONS, onChange: (value) => setSurprise(value as MacroSurprise | "all") },
-    { id: "lookback", label: "Lookback", value: String(lookback), options: LOOKBACK_OPTIONS, onChange: setLookback },
+    { id: "lookback", label: "Lookback", controlRef: filters.lookbackKey.controlRef, value: String(lookback), options: LOOKBACK_OPTIONS, onChange: setLookback },
   ]} />;
 }
 
@@ -178,7 +180,7 @@ function MacroDayComparisonPane({ width, height, focused, list }: PaneProps & { 
   const stale = history.data?.targets.some((target) => target.stale);
   usePaneFooter("macro-day-comparison", () => ({ info: [
     ...(stale ? [{ id: "stale", parts: [{ text: "stale history", tone: "warning" as const }] }] : []),
-  ] }), [stale]);
+  ], hints: [filters.lookbackKey.hint] }), [stale, filters.lookbackKey.hint]);
   const renderCell = (event: MacroDayComparisonRow, column: DataTableColumn): DataTableCell => {
     if (column.id === "date") return dayCell(event.date);
     if (column.id === "release") return { text: macroDayEventLabel(event) };
@@ -245,7 +247,7 @@ function SingleMacroDayPane({ width, height, focused }: PaneProps) {
     ...(history.loading ? [{ id: "loading", progress: true, parts: [{ text: "loading history", tone: "muted" as const }] }] : []),
     ...(history.data?.stale || history.data?.earnings.stale ? [{ id: "stale", parts: [{ text: "stale history", tone: "warning" as const }] }] : []),
     ...(model?.asOf ? [{ id: "date", parts: [{ text: `daily closes ${footerDate(model.start)?.day ?? MISSING_VALUE} to ${footerDate(model.asOf)?.day ?? model.asOf}`, tone: "muted" as const }] }] : []),
-  ] }), [history.loading, history.data?.stale, history.data?.earnings.stale, model?.start, model?.asOf]);
+  ], hints: [filters.lookbackKey.hint] }), [history.loading, history.data?.stale, history.data?.earnings.stale, model?.start, model?.asOf, filters.lookbackKey.hint]);
 
   const renderCell = useCallback((event: MacroDayEvent, column: DataTableColumn): DataTableCell => {
     if (column.id === "date") return { text: event.session === event.date ? formatDay(event.date) : `${formatDay(event.date)} → ${formatDay(event.session, "no-year")}`, value: event.date };

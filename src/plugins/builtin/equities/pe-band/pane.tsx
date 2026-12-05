@@ -4,6 +4,7 @@ import { ChartTableHeader, DataTableView, EmptyState, PaneStatusBody, QueryBar, 
   useChartTableSelection, usePaneFooter, usePaneNoticeFooter, usePaneTicker, type DataTableCell, type DataTableColumn,
   type StatItem } from "../../../../components";
 import { usePaneResource } from "../../shared/pane-resource";
+import { useLookbackKey } from "../../shared/lookback-key";
 import { instrumentFromTicker } from "../../../../market-data/request-types";
 import { usePaneSettingValue, usePluginPaneState } from "../../../../public/react";
 import { useCloudDisplayScope } from "../../../../api-client/plan-access";
@@ -86,6 +87,7 @@ export function PeBandPane({ width, height, focused }: PaneProps) {
   const marketData = useAssetData();
   const { symbol, ticker, error: identityError } = usePaneTicker();
   const [lookback, setLookback] = usePaneSettingValue("lookbackYears", "10");
+  const lookbackKey = useLookbackKey({ value: String(lookback), options: LOOKBACK_OPTIONS, onChange: setLookback });
   const [selectedId, setSelectedId] = usePluginPaneState<string | null>("selectedRow", null);
   const instrument = instrumentFromTicker(ticker, symbol);
   const instrumentKey = JSON.stringify(instrument);
@@ -139,7 +141,7 @@ export function PeBandPane({ width, height, focused }: PaneProps) {
     ...(inputs.loading ? [{ id: "loading", progress: true, parts: [{ text: "loading statements", tone: "muted" as const }] }] : []),
     ...(inputs.data?.stale ? [{ id: "stale", parts: [{ text: "stale", tone: "warning" as const }] }] : []),
     ...(currency && model?.weeks.length ? [{ id: "units", parts: [{ text: `weekly closes, ${currency}`, tone: "muted" as const }] }] : []),
-  ] }), [inputs.loading, inputs.data?.stale, currency, model?.weeks.length]);
+  ], hints: [lookbackKey.hint] }), [inputs.loading, inputs.data?.stale, currency, model?.weeks.length, lookbackKey.hint]);
 
   const figures = useMemo((): StatItem[] => {
     if (!model?.current || model.error) return [];
@@ -162,7 +164,7 @@ export function PeBandPane({ width, height, focused }: PaneProps) {
 
   const formatPrice = useCallback((value: number) => formatCurrency(value, currency, perShareDigits(value)), [currency]);
   const formatAxis = useMemo(() => spanAxisFormatter((value, digits) => formatCurrency(value, currency, Math.max(2, digits)), 2), [currency]);
-  const query = <QueryBar width={width} filters={[{ id: "lookback", label: "Lookback", value: String(lookback), options: LOOKBACK_OPTIONS, onChange: setLookback }]} />;
+  const query = <QueryBar width={width} filters={[{ id: "lookback", label: "Lookback", controlRef: lookbackKey.controlRef, value: String(lookback), options: LOOKBACK_OPTIONS, onChange: setLookback }]} />;
 
   if (!symbol) return <EmptyState title="Choose a ticker." />;
   return <Box width={width} height={height} flexDirection="column" overflow="hidden">
