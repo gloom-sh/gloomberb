@@ -11,8 +11,10 @@ import { QUARTER_TEXT_COLUMNS, loadEventSources, quarterTextRows, supplementEven
 import { historyRows } from "../../plugins/builtin/equities/earnings/history-model";
 import { earningsCalendarHeadless } from "../../plugins/builtin/equities/earnings/headless";
 import { filedPeriodText, filingGapText } from "../../plugins/builtin/filings/thirteenf/report-notes";
-import { sliceLatestFilingsPage } from "../../plugins/builtin/filings/thirteenf/data";
+import { resetThirteenFApiPersistence } from "../../plugins/builtin/filings/thirteenf/api";
+import { loadBrowserRows, sliceLatestFilingsPage } from "../../plugins/builtin/filings/thirteenf/data";
 import { buildBrowserRows } from "../../plugins/builtin/filings/thirteenf/model";
+import type { ThirteenFFormSummary } from "../../plugins/builtin/filings/thirteenf/types";
 import { onboardingCoachRows } from "../../components/onboarding/onboarding-frame";
 import { historyColumns, renderHistoryCell } from "../../plugins/builtin/equities/earnings/history-table";
 import { fetchCatalysts } from "../../plugins/builtin/filings/catalysts/client";
@@ -1149,42 +1151,153 @@ test("13F period subtitles and 13F-NT banners always include the year, and onboa
   expect(onboardingCoachRows(14)).toBe(1);
 });
 
-test("13F Latest pagination advances only past consumed raw filings across consecutive pages", () => {
-  // 200 distinct managers across 440 raw filings (each manager has 2-3 back-dated filings in sequence).
-  const rawFilings = Array.from({ length: 200 }, (_, managerIdx) => {
+test("13F Latest pagination tracks raw offsets before filtering across consecutive loadBrowserRows calls", async () => {
+  // Strict helper fixture check: 200 distinct managers across 440 valid filings (with raw indexes).
+  const validForms: ThirteenFFormSummary[] = Array.from({ length: 200 }, (_, managerIdx) => {
     const cik = String(1_000_000 + managerIdx).padStart(10, "0");
     const count = managerIdx % 5 === 0 ? 3 : 2;
-    return Array.from({ length: count }, (__, filingIdx) => ({
+    return Array.from({ length: count }, (__, filingIdx): ThirteenFFormSummary => ({
+      url: `https://www.sec.gov/Archives/edgar/data/${1_000_000 + managerIdx}/${cik}-26-${String(filingIdx + 1).padStart(6, "0")}.txt`,
       accessionNumber: `${cik}-26-${String(filingIdx + 1).padStart(6, "0")}`,
+      submissionType: "13F-HR",
       cik,
       companyName: `Manager ${managerIdx}`,
-      formType: "13F-HR",
       periodOfReport: `2026-0${9 - filingIdx * 3}-30`,
       filedAsOfDate: "2026-12-04",
       isAmendment: false,
-      amendmentType: null,
+      amendmentType: undefined,
       tableValueTotal: 1_000_000 * (managerIdx + 1),
       tableEntryTotal: 10,
     }));
   }).flat();
-  expect(rawFilings.length).toBe(440);
+  expect(validForms.length).toBe(440);
 
-  // Page 1 asks for 120 distinct managers out of the fetched 440 raw rows.
-  const page1 = sliceLatestFilingsPage(rawFilings, 120);
-  const rows1 = buildBrowserRows({ latestFilings: page1.consumed, source: "latest" });
-  expect(rows1).toHaveLength(120);
-  expect(page1.hasRemaining).toBe(true);
-  expect(page1.consumedCount).toBeLessThan(rawFilings.length);
+  const indexed = validForms.map((form, rawIndex) => ({ rawIndex, form }));
+  const slice1 = sliceLatestFilingsPage(indexed, validForms.length, 120);
+  const sliceRows1 = buildBrowserRows({ latestFilings: slice1.consumed, source: "latest" });
+  expect(sliceRows1).toHaveLength(120);
+  expect(slice1.hasRemaining).toBe(true);
+  expect(slice1.consumedRawCount).toBeLessThan(validForms.length);
 
-  // Page 2 resumes from offset = page1.consumedCount and receives managers 121-200 with zero skipped.
-  const page2 = sliceLatestFilingsPage(rawFilings.slice(page1.consumedCount), 120);
-  const rows2 = buildBrowserRows({ latestFilings: page2.consumed, source: "latest" });
-  expect(rows2).toHaveLength(80);
-  expect(page2.hasRemaining).toBe(false);
-  expect(page1.consumedCount + page2.consumedCount).toBe(rawFilings.length);
+  const rest = validForms.slice(slice1.consumedRawCount).map((form, rawIndex) => ({ rawIndex, form }));
+  const slice2 = sliceLatestFilingsPage(rest, rest.length, 120);
+  const sliceRows2 = buildBrowserRows({ latestFilings: slice2.consumed, source: "latest" });
+  expect(sliceRows2).toHaveLength(80);
+  expect(slice2.hasRemaining).toBe(false);
+  expect(slice1.consumedRawCount + slice2.consumedRawCount).toBe(validForms.length);
+  expect(new Set([...sliceRows1, ...sliceRows2].map((row) => row.cik)).size).toBe(200);
 
-  const allCiks = new Set([...rows1, ...rows2].map((row) => row.cik));
-  expect(allCiks.size).toBe(200);
+  // Full end-to-end loadBrowserRows("latest") paging with dropped malformed rows in a full 200-row response.
+  const rawUpstream: Array<Record<string, unknown>> = [];
+  // First 200 raw rows: 1 malformed row (missing accession_number) + 99 managers with 2 rows each + 1 extra row = 200 raw rows (< 120 managers).
+  for (let m = 0; m < 99; m += 1) {
+    const cik = String(2_000_000 + m).padStart(10, "0");
+    rawUpstream.push({
+      url: `https://www.sec.gov/Archives/edgar/data/${2_000_000 + m}/${cik}-26-000001.txt`,
+      accession_number: `${cik}-26-000001`,
+      submission_type: "13F-HR",
+      cik,
+      company_name: `Early Manager ${m}`,
+      period_of_report: "2026-09-30",
+      filed_as_of_date: "2026-12-04",
+      is_amendment: false,
+      table_value_total: 100_000_000,
+      table_entry_total: 10,
+    });
+    rawUpstream.push({
+      url: `https://www.sec.gov/Archives/edgar/data/${2_000_000 + m}/${cik}-26-000002.txt`,
+      accession_number: `${cik}-26-000002`,
+      submission_type: "13F-HR",
+      cik,
+      company_name: `Early Manager ${m}`,
+      period_of_report: "2026-06-30",
+      filed_as_of_date: "2026-12-04",
+      is_amendment: false,
+      table_value_total: 95_000_000,
+      table_entry_total: 10,
+    });
+    if (m === 49) {
+      // Malformed row dropped by mapForm: must still count toward rawCount and nextOffset.
+      rawUpstream.push({
+        cik: "0002999999",
+        company_name: "Broken Filing Without Accession",
+        period_of_report: "2026-09-30",
+        filed_as_of_date: "2026-12-04",
+      });
+    }
+  }
+  // Row 199 (200th raw row): manager 99.
+  rawUpstream.push({
+    url: "https://www.sec.gov/Archives/edgar/data/2000099/0002000099-26-000001.txt",
+    accession_number: "0002000099-26-000001",
+    submission_type: "13F-HR",
+    cik: "0002000099",
+    company_name: "Early Manager 99",
+    period_of_report: "2026-09-30",
+    filed_as_of_date: "2026-12-04",
+    is_amendment: false,
+    table_value_total: 100_000_000,
+    table_entry_total: 10,
+  });
+  // Rows 200..215: 15 more managers (with a malformed row at raw index 205) on page 2.
+  for (let m = 100; m < 115; m += 1) {
+    if (m === 105) {
+      rawUpstream.push({ cik: "", accession_number: "0000000000-26-000001", period_of_report: "2026-09-30" });
+    }
+    const cik = String(2_000_000 + m).padStart(10, "0");
+    rawUpstream.push({
+      url: `https://www.sec.gov/Archives/edgar/data/${2_000_000 + m}/${cik}-26-000001.txt`,
+      accession_number: `${cik}-26-000001`,
+      submission_type: "13F-HR",
+      cik,
+      company_name: `Later Manager ${m}`,
+      period_of_report: "2026-09-30",
+      filed_as_of_date: "2026-12-04",
+      is_amendment: false,
+      table_value_total: 100_000_000,
+      table_entry_total: 10,
+    });
+  }
+
+  resetThirteenFApiPersistence();
+  const seenOffsets: number[] = [];
+  const spy = spyOn(apiClient, "getCloudSec13F").mockImplementation(async (path, params) => {
+    expect(path).toBe("/filings");
+    const offset = Number(params?.offset ?? 0);
+    const limit = Number(params?.limit ?? 200);
+    seenOffsets.push(offset);
+    return rawUpstream.slice(offset, offset + limit);
+  });
+  try {
+    // Page 1 asks for 120 distinct managers: gets full 200-row response with 1 dropped row and only 100 managers.
+    // Must stay hasMore: true and advance nextOffset to raw offset 200 (not 199).
+    const page1 = await loadBrowserRows("latest", "", undefined, { offset: 0, limit: 120, forceRefresh: true });
+    expect(page1.rows).toHaveLength(100);
+    expect(page1.hasMore).toBe(true);
+    expect(page1.nextOffset).toBe(200);
+
+    // Page 2 resumes at raw offset 200 and reaches all remaining 15 managers (skipping the dropped row cleanly).
+    const page2 = await loadBrowserRows("latest", "", undefined, { offset: page1.nextOffset, limit: 120, forceRefresh: true });
+    expect(page2.rows).toHaveLength(15);
+    expect(page2.hasMore).toBe(false);
+    expect(page2.nextOffset).toBe(rawUpstream.length);
+    expect(seenOffsets).toEqual([0, 200]);
+    expect(new Set([...page1.rows, ...page2.rows].map((row) => row.cik)).size).toBe(115);
+
+    // Smaller manager limit (10) across a raw window with a malformed row inside the consumed slice.
+    const smallPage1 = await loadBrowserRows("latest", "", undefined, { offset: 200, limit: 10, forceRefresh: true });
+    expect(smallPage1.rows).toHaveLength(10);
+    expect(smallPage1.hasMore).toBe(true);
+    // 10 valid managers + 1 dropped malformed row at index 205 => next unconsumed manager is at raw offset 211.
+    expect(smallPage1.nextOffset).toBe(211);
+    const smallPage2 = await loadBrowserRows("latest", "", undefined, { offset: smallPage1.nextOffset, limit: 10, forceRefresh: true });
+    expect(smallPage2.rows).toHaveLength(5);
+    expect(smallPage2.hasMore).toBe(false);
+    expect(new Set([...smallPage1.rows, ...smallPage2.rows].map((row) => row.cik)).size).toBe(15);
+  } finally {
+    spy.mockRestore();
+    resetThirteenFApiPersistence();
+  }
 });
 
 test("explicitly complete zero-row headless reports (such as 0% 13F overlap) exit 0 with their message", async () => {

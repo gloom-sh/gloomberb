@@ -565,20 +565,38 @@ export async function listTopThirteenFFunds(
   return arrayResponse(raw).map(mapTopFund).filter((fund): fund is ThirteenFTopFund => !!fund);
 }
 
-export async function listThirteenFFilings(
+interface IndexedThirteenFForm {
+  /** Zero-based offset in the raw upstream `/filings` response before invalid rows are dropped. */
+  rawIndex: number;
+  form: ThirteenFFormSummary;
+}
+
+interface ThirteenFFilingsPage {
+  /** Total raw rows returned by `/filings` before dropping rows missing CIK, accession, or period. */
+  rawCount: number;
+  items: IndexedThirteenFForm[];
+}
+
+export async function listThirteenFFilingsPage(
   from: string,
   to: string,
   limit = 100,
   signal?: AbortSignal,
   options: Forms13FReadOptions & { offset?: number } = {},
-): Promise<ThirteenFFormSummary[]> {
+): Promise<ThirteenFFilingsPage> {
   const raw = await fetchForms13F<unknown>("/filings", {
     from,
     to,
     limit,
     offset: options.offset ?? 0,
   }, { ...options, signal });
-  return arrayResponse(raw).map(mapForm).filter((form): form is ThirteenFFormSummary => !!form);
+  const rows = arrayResponse(raw);
+  const items: IndexedThirteenFForm[] = [];
+  for (let rawIndex = 0; rawIndex < rows.length; rawIndex += 1) {
+    const form = mapForm(rows[rawIndex]);
+    if (form) items.push({ rawIndex, form });
+  }
+  return { rawCount: rows.length, items };
 }
 
 export async function listThirteenFForms(

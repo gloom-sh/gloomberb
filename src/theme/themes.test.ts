@@ -1,4 +1,7 @@
 import { describe, expect, test } from "bun:test";
+import { Window } from "happy-dom";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
 import { contrastRatio } from "./color-utils";
 import {
   commandBarAccentText,
@@ -15,6 +18,7 @@ import {
   commandBarText,
   floatingPaneBg,
   floatingPaneTitleBg,
+  getCurrentThemeId,
   getThemeColors,
   hoverBg,
   inactiveSelectedBg,
@@ -23,12 +27,21 @@ import {
   paneTitleBg,
   paneTitleText,
   placeholderText,
+  syncTheme,
 } from "./colors";
 import { getThemeIds } from "./themes";
+import { ThemeProvider } from "./theme-context";
 import { filledButtonForeground, paneTitleTone } from "./tone-contrast";
 import { surfaceRaisedColour } from "./ui-tokens";
 import { buttonPalette } from "../renderers/dom/desktop/control-styles";
+import { WebBox } from "../renderers/dom/host/box";
+import { WebImageSurface } from "../renderers/dom/host/image-surface";
+import { WebText } from "../renderers/dom/host/text";
+import { UiHostProvider, type RendererHost, type UiHost } from "../ui/host";
 import { getTickerBadgeText, tickerBadgeColors } from "../components/ticker/badge/format";
+import { HeatTreemapSurface } from "../components/metric-treemap/heat-surface";
+import type { MetricTreemapItem } from "../components/metric-treemap/layout";
+import type { MetricTreemapScene } from "../components/metric-treemap/scene";
 import { domHeatTileLayout, terminalHeatTileLines } from "../components/metric-treemap/heat-tiles";
 
 const AA_MIN = 4.5;
@@ -203,6 +216,80 @@ describe("theme accessibility contrast across all derived surfaces", () => {
     expect(flat.tier).toBe("ticker");
     expect(flat.ticker).toBe("NVDA");
     expect(flat.mark).toBe("");
+  });
+
+  test("rendered desktop HeatTreemapSurface emits non-colour direction cues on small tiles", () => {
+    const previousTheme = getCurrentThemeId();
+    const ui = {
+      kind: "desktop-web",
+      capabilities: { nativePaneChrome: true },
+      Box: WebBox,
+      Text: WebText,
+      ImageSurface: WebImageSurface,
+    } as unknown as UiHost;
+    const items: MetricTreemapItem<string>[] = [
+      { id: "nvda", label: "NVDA", weight: 100, colorValue: 2.4, primaryText: "+2.4%", data: "NVDA" },
+      { id: "oxy", label: "OXY", weight: 80, colorValue: -1.8, primaryText: "-1.8%", data: "OXY" },
+      { id: "meta", label: "META", weight: 60, colorValue: -3.1, primaryText: "-3.1%", data: "META" },
+      { id: "brk", label: "BRK", weight: 50, colorValue: 0, primaryText: "0.0%", data: "BRK" },
+      { id: "aapl", label: "AAPL", weight: 200, colorValue: 1.9, primaryText: "+1.9%", data: "AAPL" },
+    ];
+    // Narrow desktop canvas (400px < 600px => gap = 0.5px, so 26x26 px tile has 25x25 px inner box).
+    const scene: MetricTreemapScene<string> = {
+      width: 400,
+      height: 200,
+      headers: [],
+      other: null,
+      tiles: [
+        // 26x26 px positive tile: renders stacked NVDA + ▲.
+        { item: items[0]!, x: 0, y: 0, width: 26, height: 26 },
+        // 45x17 px negative tile: renders inline OXY▼.
+        { item: items[1]!, x: 26, y: 0, width: 45, height: 17 },
+        // 26x16 px tight negative tile: renders standalone ▼.
+        { item: items[2]!, x: 71, y: 0, width: 26, height: 16 },
+        // 26x26 px flat tile: renders bare BRK with no arrow.
+        { item: items[3]!, x: 97, y: 0, width: 26, height: 26 },
+        // 120x80 px full tile: renders AAPL + +1.9%.
+        { item: items[4]!, x: 123, y: 0, width: 120, height: 80 },
+      ],
+    };
+    try {
+      const html = renderToStaticMarkup(
+        createElement(
+          UiHostProvider,
+          { ui, renderer: {} as RendererHost },
+          createElement(
+            ThemeProvider,
+            { themeId: "colorblind-light" },
+            createElement(HeatTreemapSurface<string>, {
+              scene,
+              resizing: false,
+              items,
+              width: 50,
+              height: 12,
+              selectedId: null,
+              onSelect: () => {},
+            }),
+          ),
+        ),
+      );
+      const doc = new Window().document;
+      doc.body.innerHTML = html;
+      const tiles = Array.from(doc.querySelectorAll('[data-gloom-role="heat-tile"]'));
+      expect(tiles).toHaveLength(5);
+      const tileTexts = tiles.map((tile) =>
+        Array.from(tile.querySelectorAll("span"), (span) => span.textContent?.trim() ?? "").filter(Boolean),
+      );
+      expect(tileTexts).toEqual([
+        ["NVDA", "\u25b2"],
+        ["OXY\u25bc"],
+        ["\u25bc"],
+        ["BRK"],
+        ["AAPL", "+1.9%"],
+      ]);
+    } finally {
+      syncTheme(previousTheme);
+    }
   });
 
   test("live ticker badges include a non-colour direction cue when narrow and stay bare when liveQuote is false", () => {
