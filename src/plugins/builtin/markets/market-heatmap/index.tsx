@@ -5,7 +5,6 @@ import { useAsyncResource } from "../../../../react/async-resource";
 import { Box, useUiCapabilities } from "../../../../ui";
 import {
   formatHeatTileMove,
-  GROUP_TILE_PREFIX,
   HeatTreemapSurface,
   settleTreemapLayoutItems,
   useHeatTreemapScene,
@@ -795,7 +794,7 @@ function MarketHeatmapPane({ focused, width, height }: PaneProps) {
           height={chartHeight}
           selectedId={activeSymbol}
           onSelect={(item) => setSelectedSymbol(item.id)}
-          onActivate={(item) => { if (!item.id.startsWith(GROUP_TILE_PREFIX)) openSymbol(item.id); }}
+          onActivate={(item) => openSymbol(item.id)}
           emptyStateTitle={portfolioTab ? EMPTY_PORTFOLIO_TITLE : EMPTY_TITLE}
           otherTooltip={otherTooltip}
           otherSummary={otherSummary}

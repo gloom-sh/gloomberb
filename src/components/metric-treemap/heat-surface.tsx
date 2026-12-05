@@ -17,6 +17,7 @@ import { readableError } from "../../utils/reason-codes";
 import type { FloatMetricTreemapTile, MetricTreemapItem } from "./layout";
 import {
   buildMetricTreemapScene,
+  GROUP_TILE_PREFIX,
   type MetricTreemapHeader,
   type MetricTreemapScene,
   type MetricTreemapSceneOptions,
@@ -254,6 +255,8 @@ function useSurfaceEvents<T>(
       if (item) latest.current.onSelect(item);
     },
     activate(id) {
+      // A group's tile, on a board too small for its names, stands for all of them: it opens none, for every caller.
+      if (id.startsWith(GROUP_TILE_PREFIX)) return;
       const item = latest.current.itemsById.get(id);
       if (item) latest.current.onActivate?.(item);
     },
