@@ -15,12 +15,17 @@ export function officialRegistryRows(plugins: readonly RegistryPlugin[]): Map<st
   const rows = new Map<string, RegistryPlugin>();
   const ambiguous = new Set<string>();
   const commitKey = (commit: unknown) => isFullPluginCommit(commit) ? commit.toLowerCase() : commit;
+  const refKey = ({ ref, commit }: RegistryPlugin) => isFullPluginCommit(commit) ? (ref || null) : (ref ?? null);
   for (const plugin of plugins) {
     if (plugin.tier !== "official" || typeof plugin.repo !== "string" || !isOfficialPluginRepo(plugin.repo)) continue;
     const repo = plugin.repo.toLowerCase();
     if (ambiguous.has(repo)) continue;
     const previous = rows.get(repo);
-    if (previous && commitKey(previous.commit) !== commitKey(plugin.commit)) {
+    if (previous && (
+      commitKey(previous.commit) !== commitKey(plugin.commit)
+      || refKey(previous) !== refKey(plugin)
+      || (previous.minGloomberb ?? null) !== (plugin.minGloomberb ?? null)
+    )) {
       rows.delete(repo);
       ambiguous.add(repo);
     } else if (!previous) {

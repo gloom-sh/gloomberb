@@ -932,6 +932,27 @@ describe("CloudApiRequestTransport shared reads", () => {
     await expect(second).rejects.toThrow("b left");
     expect(signal?.aborted).toBe(true);
   });
+
+  test("market GETs only share a response with the same redirect policy", async () => {
+    for (const policies of [[undefined, "error", "manual"], ["error", undefined, "manual"]] as const) {
+      const { promise: ready, resolve: answer } = Promise.withResolvers<void>();
+      const calls: Array<RequestRedirect | undefined> = [];
+      const transport = new CloudApiRequestTransport({
+        fetchTransport: async (_url, init) => {
+          calls.push(init?.redirect);
+          return responseWithBody(async () => {
+            await ready;
+            return JSON.stringify({ redirect: init?.redirect ?? "follow" });
+          });
+        },
+      });
+      const requested = [...policies, ...policies];
+      const pending = requested.map((redirect) => transport.request("/market/quote?symbol=NVDA", { redirect }));
+      answer();
+      expect(await Promise.all(pending)).toEqual(requested.map((redirect) => ({ redirect: redirect ?? "follow" })));
+      expect(calls).toEqual([...policies]);
+    }
+  });
 });
 
 describe("CloudApiRequestTransport shared reads after a change", () => {

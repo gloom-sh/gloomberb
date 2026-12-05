@@ -193,11 +193,13 @@ describe("default plugin installs", () => {
     });
   }, 20_000);
 
-  test("conflicting official commits for one repo refuse default installs in either order", async () => {
+  test.each(["commit", "ref", "minGloomberb"] as const)("refuses default installs when official rows disagree on %s in either order", async (field) => {
     const root = mkdtempSync(join(tmpdir(), "gloom-reviewed-"));
     scratch.push(root);
     const origin = remote(["1.0.0", "1.1.0"]);
-    const rows = ["v1", "HEAD"].map((ref) => ({ ...row, ref: undefined, commit: git(origin, ["rev-parse", ref]) }));
+    const reviewed = { ...row, ref: field === "commit" ? undefined : row.ref, commit: git(origin, ["rev-parse", "v1"]) };
+    const conflict = field === "commit" ? git(origin, ["rev-parse", "HEAD"]) : field === "ref" ? "not-published" : "999.0.0";
+    const rows = [reviewed, { ...reviewed, [field]: conflict }];
     for (const plugins of [rows, [...rows].reverse()]) {
       const result = await runIsolated(root, `
         const installed = await createNodePluginManager("cli").install(${JSON.stringify(repo)}, undefined, { reviewed: true });

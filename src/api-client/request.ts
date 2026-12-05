@@ -985,7 +985,7 @@ export class CloudApiRequestTransport {
     const answer = async () => {
       const shared = shareable && !send && method === "GET" && options?.body == null;
       const { response: res, text: body } = shared
-        ? await this.readShared(`${url}\n${headerLines(headers)}`, options?.signal, read)
+        ? await this.readShared(`${url}\n${options?.redirect ?? ""}\n${headerLines(headers)}`, options?.signal, read)
         : await read(options?.signal);
       throwIfRequestAborted(options?.signal);
       const ownsCredential = canApplySession() && this.sessionToken === sessionTokenAtRequestStart;
@@ -1035,7 +1035,7 @@ export class CloudApiRequestTransport {
     );
   }
 
-  /** Coalesces identical in-flight GETs (URL + headers); cancels upstream only when the last waiter aborts. */
+  /** Coalesces identical in-flight GETs; cancels upstream only when the last waiter aborts. */
   private readShared(
     key: string,
     signal: AbortSignal | null | undefined,
