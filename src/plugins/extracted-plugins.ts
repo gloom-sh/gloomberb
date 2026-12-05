@@ -130,11 +130,6 @@ function capitalize(text: string): string {
   return `${text[0]?.toUpperCase() ?? ""}${text.slice(1)}`;
 }
 
-/** What a seed's result leaves to record: the plugins it could not install, sorted, or nothing. */
-export function pluginSeedFailure(failedIds: readonly string[], gitMissing: boolean): PluginSeedFailure | undefined {
-  return failedIds.length > 0 ? { plugins: [...new Set(failedIds)].sort(), gitMissing } : undefined;
-}
-
 /**
  * The one notice a launch shows when its seed left official plugins
  * uninstalled. A missing git, the usual cause on Windows, is an error said at

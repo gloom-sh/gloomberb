@@ -65,7 +65,7 @@ export type PluginOperationResult =
  * desktop view has to ask its Bun process over RPC.
  */
 export interface PluginManager {
-  install(repo: string, pin?: PluginPin): Promise<PluginOperationResult>;
+  install(repo: string, pin?: PluginPin, options?: { reviewed?: boolean }): Promise<PluginOperationResult>;
   update(directory: string, pin?: PluginPin): Promise<PluginOperationResult>;
   remove(directory: string): Promise<PluginOperationResult>;
   /** Loads the plugin in `directory` into this renderer, fresh, so it can be activated without a restart. */

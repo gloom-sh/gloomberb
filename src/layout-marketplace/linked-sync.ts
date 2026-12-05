@@ -45,7 +45,7 @@ export function useLinkedLayoutSync(pluginRegistry: PluginRegistry): void {
           const liveIndex = layoutsRef.current.findIndex((entry) => entry.origin?.layoutId === origin.layoutId);
           if (liveIndex !== -1) dispatch({ type: "SET_LAYOUT_ORIGIN", index: liveIndex, origin: rehashed });
         }
-        const status = linkedLayoutStatus(rehashed ? { ...saved, origin: rehashed } : saved, panes, cloud.revision);
+        const status = linkedLayoutStatus(rehashed ? { ...saved, origin: rehashed } : saved, panes, cloud.revision, pluginRegistry.getConfig());
         const action = decideLinkedAction(status);
         if (action === "pull") {
           const nextOrigin = originFromEntry(cloud, panes);

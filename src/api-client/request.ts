@@ -650,6 +650,17 @@ export class CloudApiRequestTransport {
     }, canApplySession ?? (() => true), undefined, !canApplySession && isSharedRead(path, options), deadline.resendAfterMs));
   }
 
+  private requestUrl(path: string): string {
+    if (!path.startsWith("/") || /^\/[\t\n\r]*[/\\]/.test(path)) {
+      throw new Error("Expected a Gloom Cloud API path starting with one slash.");
+    }
+    const base = new URL(this.baseUrl);
+    const url = new URL(path, base);
+    if (url.origin !== base.origin) throw new Error("Gloom Cloud requests must stay on the API origin.");
+    url.pathname = `${base.pathname.replace(/\/$/, "")}${url.pathname}`;
+    return url.href;
+  }
+
   /** Computes answer deadline, total limit, and hedged-read delay for `path` + `method`. */
   private deadlineFor(path: string, method: string, limitMs?: number): RequestDeadline {
     this.forgetOtherTransport();
@@ -925,6 +936,7 @@ export class CloudApiRequestTransport {
     resendAfterMs: number | null = null,
   ): Promise<T> {
     throwIfRequestAborted(options?.signal);
+    const url = this.requestUrl(path);
     const method = (options?.method ?? "GET").toUpperCase();
     // A read asked during or after a write must not take an answer sent before it.
     const writes = changesReads(method, path);
@@ -942,7 +954,6 @@ export class CloudApiRequestTransport {
     headers.set("Origin", this.baseUrl);
 
     const operation = `${options?.method ?? "GET"} ${path.split("?")[0]}`;
-    const url = `${this.baseUrl}${path}`;
     const repeatable = !send && isRepeatableRead(method, path);
     const read = async (signal: AbortSignal | null | undefined): Promise<CloudApiAnswer> => {
       const sendTry: SendTry = (trySignal, fresh) => (send ?? this.fetchTransport ?? cloudApiFetchTransport)(url, {
@@ -974,7 +985,7 @@ export class CloudApiRequestTransport {
     const answer = async () => {
       const shared = shareable && !send && method === "GET" && options?.body == null;
       const { response: res, text: body } = shared
-        ? await this.readShared(`${url}\n${headerLines(headers)}`, options?.signal, read)
+        ? await this.readShared(`${url}\n${options?.redirect ?? ""}\n${headerLines(headers)}`, options?.signal, read)
         : await read(options?.signal);
       throwIfRequestAborted(options?.signal);
       const ownsCredential = canApplySession() && this.sessionToken === sessionTokenAtRequestStart;
@@ -1024,7 +1035,7 @@ export class CloudApiRequestTransport {
     );
   }
 
-  /** Coalesces identical in-flight GETs (URL + headers); cancels upstream only when the last waiter aborts. */
+  /** Coalesces identical in-flight GETs; cancels upstream only when the last waiter aborts. */
   private readShared(
     key: string,
     signal: AbortSignal | null | undefined,

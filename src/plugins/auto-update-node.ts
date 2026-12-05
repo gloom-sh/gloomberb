@@ -48,7 +48,6 @@ async function readCheckouts(): Promise<PluginCheckout[]> {
       id: readPluginManifest(dir).id,
       repo: existsSync(join(dir, ".git")) ? await readPluginRemoteAsync(dir) : null,
       commit: readPluginCommit(dir),
-      version: typeof pkg?.version === "string" ? pkg.version : null,
       linked: lstatSync(dir, { throwIfNoEntry: false })?.isSymbolicLink() === true,
       needsGloomberb: checkPluginCompatibility(dir)?.needsGloomberb ?? null,
       peers: installedPeerPlugins(dir, pluginsDir).map((peer) => peer.directory),
@@ -64,9 +63,8 @@ function createNodeAutoUpdateDeps(manager: PluginManager): PluginAutoUpdateDeps 
     registry: async () => {
       const { loadRegistry } = await import("./marketplace/feed");
       const feed = await loadRegistry();
-      return feed.error && feed.plugins.length === 0 ? null : feed.plugins;
+      return feed.error ? null : feed.plugins;
     },
-    remoteHead: async (directory) => (await installer()).readPluginRemoteHead(directory),
     hasLocalChanges: async (directory) => (await installer()).hasLocalChanges(join(getPluginsDir(), directory)),
     hasBun: () => bunCommand() !== null,
     update: (directory, pin) => manager.update(directory, pin),
