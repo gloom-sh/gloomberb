@@ -111,6 +111,7 @@ import type {
 import {
   type ChartResolveSources,
   type ChartResolveOptions,
+  type FormingPeriodDailyEntry,
   type LiveTailRequest,
   ChartResolveCache,
   type LoadedPriceHistory,
@@ -914,61 +915,86 @@ async function resolveChartSpecPass(
     const listing = { symbol: source.instrument.symbol, exchange: venue };
     const covers = (points: readonly PricePoint[]) =>
       hasFormingPeriodDailyCoverage(points, periodStart, quoteDay, listing, { quoteHasVolume });
-    const pending = (async (): Promise<PricePoint[]> => {
-      const cached = cache.formingPeriodDailyByKey.get(dailyKey);
+    const isRetryBlocked = (): boolean => {
+      if (options.refreshHistory) return false;
       const retry = cache.formingPeriodDailyRetryByKey.get(dailyKey);
-      const retryBlocked = !options.refreshHistory
-        && !!retry
-        && (retry.attempts >= FORMING_DAILY_MAX_ATTEMPTS || nowMs < retry.retryAfter);
-      if (cached) {
-        const cachedPoints = await cached;
-        if (covers(cachedPoints)) {
-          cache.formingPeriodDailyRetryByKey.delete(dailyKey);
-          return cachedPoints;
+      return !!retry && (retry.attempts >= FORMING_DAILY_MAX_ATTEMPTS || nowMs < retry.retryAfter);
+    };
+    const pending = (async (): Promise<PricePoint[]> => {
+      let joinedFreshFetch = false;
+      while (true) {
+        const cached = cache.formingPeriodDailyByKey.get(dailyKey);
+        if (cached) {
+          const wasPending = !cached.settled;
+          const cachedPoints = await cached.promise;
+          if (covers(cachedPoints)) {
+            cache.formingPeriodDailyRetryByKey.delete(dailyKey);
+            return cachedPoints;
+          }
+          const latest = cache.formingPeriodDailyByKey.get(dailyKey);
+          if (latest && latest !== cached) {
+            // Another waiter already replaced the stale cache entry with a fresh fetch; join it.
+            joinedFreshFetch = true;
+            continue;
+          }
+          if (wasPending || joinedFreshFetch || isRetryBlocked()) {
+            return cachedPoints;
+          }
+          if (latest === cached) {
+            cache.formingPeriodDailyByKey.delete(dailyKey);
+          }
+        } else if (isRetryBlocked()) {
+          return [];
         }
-        if (retryBlocked) return cachedPoints;
-        if (cache.formingPeriodDailyByKey.get(dailyKey) === cached) {
-          cache.formingPeriodDailyByKey.delete(dailyKey);
-        }
-      } else if (retryBlocked) {
-        return [];
+
+        const target = publicListingTarget(source.instrument.symbol, source.instrument.exchange);
+        const context = requestContext(source);
+        const entry: FormingPeriodDailyEntry = {
+          settled: false,
+          promise: Promise.resolve([]),
+        };
+        entry.promise = (async (): Promise<PricePoint[]> => {
+          try {
+            const detail = await fetchHistoryResult(
+              sources.dataProvider!,
+              target.symbol,
+              target.exchange ?? "",
+              {
+                kind: "detail",
+                start: new Date(`${periodStart}T00:00:00Z`),
+                end: new Date(`${quoteDay}T23:59:59.999Z`),
+                interval: "1d",
+              },
+              context,
+            ).catch(() => null);
+            const detailPoints = detail?.points ?? [];
+            let dailyPoints = detailPoints;
+            if (!covers(detailPoints)) {
+              const ranged = await fetchHistoryResult(
+                sources.dataProvider!,
+                target.symbol,
+                target.exchange ?? "",
+                { kind: "resolution", range: resolution === "1wk" ? "1W" : "1M", resolution: "1d" },
+                context,
+              ).catch(() => null);
+              dailyPoints = [...(ranged?.points ?? []), ...detailPoints];
+            }
+            if (covers(dailyPoints)) {
+              cache.formingPeriodDailyRetryByKey.delete(dailyKey);
+            } else if (cache.formingPeriodDailyByKey.get(dailyKey) === entry) {
+              const currentRetry = cache.formingPeriodDailyRetryByKey.get(dailyKey);
+              const attempts = options.refreshHistory ? 1 : (currentRetry?.attempts ?? 0) + 1;
+              const delayMs = Math.min(FORMING_DAILY_RETRY_MAX_MS, FORMING_DAILY_RETRY_BASE_MS * (2 ** (attempts - 1)));
+              cache.formingPeriodDailyRetryByKey.set(dailyKey, { attempts, retryAfter: nowMs + delayMs });
+            }
+            return dailyPoints;
+          } finally {
+            entry.settled = true;
+          }
+        })();
+        cache.formingPeriodDailyByKey.set(dailyKey, entry);
+        return await entry.promise;
       }
-      const target = publicListingTarget(source.instrument.symbol, source.instrument.exchange);
-      const context = requestContext(source);
-      const fetchPromise = (async (): Promise<PricePoint[]> => {
-        const detail = await fetchHistoryResult(
-          sources.dataProvider!,
-          target.symbol,
-          target.exchange ?? "",
-          {
-            kind: "detail",
-            start: new Date(`${periodStart}T00:00:00Z`),
-            end: new Date(`${quoteDay}T23:59:59.999Z`),
-            interval: "1d",
-          },
-          context,
-        ).catch(() => null);
-        const detailPoints = detail?.points ?? [];
-        if (covers(detailPoints)) return detailPoints;
-        const ranged = await fetchHistoryResult(
-          sources.dataProvider!,
-          target.symbol,
-          target.exchange ?? "",
-          { kind: "resolution", range: resolution === "1wk" ? "1W" : "1M", resolution: "1d" },
-          context,
-        ).catch(() => null);
-        return [...(ranged?.points ?? []), ...detailPoints];
-      })();
-      cache.formingPeriodDailyByKey.set(dailyKey, fetchPromise);
-      const dailyPoints = await fetchPromise;
-      if (covers(dailyPoints)) {
-        cache.formingPeriodDailyRetryByKey.delete(dailyKey);
-      } else if (cache.formingPeriodDailyByKey.get(dailyKey) === fetchPromise) {
-        const attempts = options.refreshHistory ? 1 : (retry?.attempts ?? 0) + 1;
-        const delayMs = Math.min(FORMING_DAILY_RETRY_MAX_MS, FORMING_DAILY_RETRY_BASE_MS * (2 ** (attempts - 1)));
-        cache.formingPeriodDailyRetryByKey.set(dailyKey, { attempts, retryAfter: nowMs + delayMs });
-      }
-      return dailyPoints;
     })();
     passFormingPeriodDaily.set(passKey, pending);
     return pending;

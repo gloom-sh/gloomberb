@@ -566,7 +566,9 @@ describe("bar sizes", () => {
       symbol: "TLT", exchange: "CSE", now: Date.parse("2026-07-02T19:30:00Z"),
     })).toEqual({ points: canadaDayPrior });
 
-    // Calendar aggregation into 2wk omits volume when a constituent week's volume was withheld.
+    // Calendar aggregation into 2wk omits consolidated volume when a constituent week lacks it,
+    // while gating single-venue volume separately so complete same-venue series are preserved
+    // and incomplete or mismatched single-venue series emit no subtotal.
     const twoWeek = aggregatePriceBars(
       [
         { date: new Date("2026-11-23T00:00:00Z"), open: 0.27, high: 0.28, low: 0.25, close: 0.26, volume: 650_000 },
@@ -578,5 +580,54 @@ describe("bar sizes", () => {
     expect(twoWeek).toHaveLength(1);
     expect(twoWeek[0]?.close).toBe(0.25);
     expect(twoWeek[0]?.volume).toBeUndefined();
+    expect(twoWeek[0]?.venueVolume).toBeUndefined();
+
+    const completeVenueTwoWeek = aggregatePriceBars(
+      [
+        { date: new Date("2026-11-23T00:00:00Z"), open: 10, high: 11, low: 9, close: 10.5, venueVolume: { venue: "XNAS", volume: 100 } },
+        { date: new Date("2026-11-30T00:00:00Z"), open: 10.5, high: 12, low: 10, close: 11.5, venueVolume: { venue: "XNAS", volume: 200 } },
+      ],
+      "2wk",
+      { symbol: "TEST", exchange: "NASDAQ", resolution: "1wk" },
+    );
+    expect(completeVenueTwoWeek).toHaveLength(1);
+    expect(completeVenueTwoWeek[0]?.volume).toBeUndefined();
+    expect(completeVenueTwoWeek[0]?.venueVolume).toEqual({ venue: "XNAS", volume: 300 });
+
+    const incompleteVenueTwoWeek = aggregatePriceBars(
+      [
+        { date: new Date("2026-11-23T00:00:00Z"), open: 10, high: 11, low: 9, close: 10.5, venueVolume: { venue: "XNAS", volume: 100 } },
+        { date: new Date("2026-11-30T00:00:00Z"), open: 10.5, high: 12, low: 10, close: 11.5 },
+      ],
+      "2wk",
+      { symbol: "TEST", exchange: "NASDAQ", resolution: "1wk" },
+    );
+    expect(incompleteVenueTwoWeek).toHaveLength(1);
+    expect(incompleteVenueTwoWeek[0]?.volume).toBeUndefined();
+    expect(incompleteVenueTwoWeek[0]?.venueVolume).toBeUndefined();
+
+    const mismatchedVenueTwoWeek = aggregatePriceBars(
+      [
+        { date: new Date("2026-11-23T00:00:00Z"), open: 10, high: 11, low: 9, close: 10.5, venueVolume: { venue: "XNAS", volume: 100 } },
+        { date: new Date("2026-11-30T00:00:00Z"), open: 10.5, high: 12, low: 10, close: 11.5, venueVolume: { venue: "XNYS", volume: 200 } },
+      ],
+      "2wk",
+      { symbol: "TEST", exchange: "NASDAQ", resolution: "1wk" },
+    );
+    expect(mismatchedVenueTwoWeek).toHaveLength(1);
+    expect(mismatchedVenueTwoWeek[0]?.volume).toBeUndefined();
+    expect(mismatchedVenueTwoWeek[0]?.venueVolume).toBeUndefined();
+
+    const mixedIncompleteTwoWeek = aggregatePriceBars(
+      [
+        { date: new Date("2026-11-23T00:00:00Z"), open: 10, high: 11, low: 9, close: 10.5, volume: 650_000 },
+        { date: new Date("2026-11-30T00:00:00Z"), open: 10.5, high: 12, low: 10, close: 11.5, venueVolume: { venue: "XNAS", volume: 200 } },
+      ],
+      "2wk",
+      { symbol: "TEST", exchange: "NASDAQ", resolution: "1wk" },
+    );
+    expect(mixedIncompleteTwoWeek).toHaveLength(1);
+    expect(mixedIncompleteTwoWeek[0]?.volume).toBeUndefined();
+    expect(mixedIncompleteTwoWeek[0]?.venueVolume).toBeUndefined();
   });
 });

@@ -1340,6 +1340,82 @@ describe("forming weekly and monthly bar volume coverage", () => {
     expect(gapRangedCalls).toBeLessThanOrEqual(4);
   });
 
+  test("overlapping resolves sharing a cache honor backoff and attempt ceiling on deferred incomplete daily responses", async () => {
+    const incompleteDaily = [weekDaily[0]!, weekDaily[2]!];
+    const deferredDetailResolvers: Array<() => void> = [];
+    const deferredRangedResolvers: Array<() => void> = [];
+    let detailCalls = 0;
+    let rangedCalls = 0;
+    const provider = createTestDataProvider({
+      getTickerFinancials: async () => ({ annualStatements: [], quarterlyStatements: [], priceHistory: [], quote: wednesdayQuote }),
+      getPriceHistoryForResolution: async (_s, _e, _r, resolution) => {
+        if (resolution === "1d") {
+          rangedCalls += 1;
+          await new Promise<void>((resolve) => { deferredRangedResolvers.push(resolve); });
+          return incompleteDaily;
+        }
+        return weeklyHistory;
+      },
+      getDetailedPriceHistory: async (_s, _e, _start, _end, interval) => {
+        if (interval === "1d") {
+          detailCalls += 1;
+          await new Promise<void>((resolve) => { deferredDetailResolvers.push(resolve); });
+          return incompleteDaily;
+        }
+        return weeklyHistory;
+      },
+    });
+    const cache = new ChartResolveCache();
+    const baseNow = Date.parse("2026-12-02T21:30:00Z");
+    const runWave = async (offsetMs: number, count: number) => {
+      let settled = false;
+      const promises = Promise.all(Array.from({ length: count }, () => resolveChartSpecData(chartSpec("1wk"), {
+        dataProvider: provider,
+        now: new Date(baseNow + offsetMs),
+        loadFredSeries: async () => { throw new Error("unused"); },
+        quoteOverrides: new Map([[chartQuoteOverrideKeyForSource(priceSource), wednesdayQuote]]),
+      }, cache))).finally(() => { settled = true; });
+      // Yield a macrotask before each release so every overlapping resolve parks on the shared cache entry first.
+      while (!settled) {
+        await new Promise<void>((resolve) => setTimeout(resolve, 5));
+        if (deferredDetailResolvers.length > 0) {
+          while (deferredDetailResolvers.length > 0) deferredDetailResolvers.shift()!();
+          continue;
+        }
+        if (deferredRangedResolvers.length > 0) {
+          while (deferredRangedResolvers.length > 0) deferredRangedResolvers.shift()!();
+        }
+      }
+      return promises;
+    };
+
+    // Wave 1 (t = 0): 5 overlapping resolves must trigger only 1 detail + 1 ranged fetch and record attempt 1.
+    const wave1 = await runWave(0, 5);
+    expect(wave1.map((result) => result.series.find((s) => s.id === "vol")?.points.at(-1)?.value)).toEqual([null, null, null, null, null]);
+    expect(detailCalls).toBe(1);
+    expect(rangedCalls).toBe(1);
+
+    // Wave 2 (t = +10s, inside 30s backoff): 5 overlapping resolves make 0 new requests.
+    const wave2 = await runWave(10_000, 5);
+    expect(wave2.every((result) => result.series.find((s) => s.id === "vol")?.points.at(-1)?.value === null)).toBe(true);
+    expect(detailCalls).toBe(1);
+    expect(rangedCalls).toBe(1);
+
+    // Wave 3 (t = +31s, after 30s backoff): 5 overlapping resolves coalesce onto 1 replacement retry (not 5).
+    const wave3 = await runWave(31_000, 5);
+    expect(wave3.every((result) => result.series.find((s) => s.id === "vol")?.points.at(-1)?.value === null)).toBe(true);
+    expect(detailCalls).toBe(2);
+    expect(rangedCalls).toBe(2);
+
+    // Waves 4-6 (spanning past remaining backoffs and the 4-attempt ceiling): strictly capped at 4 detail + 4 ranged fetches.
+    for (const minutes of [3, 10, 30, 60]) {
+      const wave = await runWave(minutes * 60_000, 5);
+      expect(wave.every((result) => result.series.find((s) => s.id === "vol")?.points.at(-1)?.value === null)).toBe(true);
+    }
+    expect(detailCalls).toBe(4);
+    expect(rangedCalls).toBe(4);
+  });
+
   test("session rollovers, missing-volume fallbacks, unit-mismatch guard, and daily/intraday volume preservation", async () => {
     // Warmed accumulator rolling from Friday (100K) to Monday (159K >= 100K) resets at session open instead of subtracting Friday.
     const mondayAfterLowerFriday = new LiveBarAccumulator();

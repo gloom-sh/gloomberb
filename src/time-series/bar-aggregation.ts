@@ -213,6 +213,7 @@ function buildBar(bucket: Bucket, intraday: boolean): AggregatedPricePoint {
   let volume: number | undefined;
   let missingVolume = false;
   let venueVolume: PricePoint["venueVolume"] | null | undefined;
+  let missingVenueVolume = false;
   // What the volume counts carries over while every bar counts the same way.
   let volumeBasis: string | null | undefined;
   let partial = false;
@@ -229,19 +230,26 @@ function buildBar(bucket: Bucket, intraday: boolean): AggregatedPricePoint {
       missingVolume = true;
     }
     // One venue's trades add up only while every bar counts the same venue.
-    if (bar.venueVolume && venueVolume !== null) {
-      venueVolume = venueVolume === undefined || venueVolume.venue === bar.venueVolume.venue
-        ? { venue: bar.venueVolume.venue, volume: (venueVolume?.volume ?? 0) + bar.venueVolume.volume } : null;
+    if (bar.venueVolume && isFiniteNumber(bar.venueVolume.volume) && bar.venueVolume.volume >= 0) {
+      if (venueVolume !== null) {
+        venueVolume = venueVolume === undefined || venueVolume.venue === bar.venueVolume.venue
+          ? { venue: bar.venueVolume.venue, volume: (venueVolume?.volume ?? 0) + bar.venueVolume.volume } : null;
+      }
+    } else {
+      missingVenueVolume = true;
     }
     partial ||= bar.partial === true;
     filled ||= bar.filled === true;
     const flagged = (bar as AggregatedPricePoint).integrity ?? pricePointIntegrity(bar);
     if (flagged) integrity.push(flagged);
   }
-  // On calendar buckets (multi-day, weekly, monthly), never emit a partial subtotal when a constituent bar lacks volume.
+  // On calendar buckets (multi-day, weekly, monthly), gate consolidated and single-venue totals
+  // separately so neither emits a partial subtotal when a constituent bar lacks that field.
   if (!intraday && missingVolume) {
     volume = undefined;
     volumeBasis = null;
+  }
+  if (!intraday && missingVenueVolume) {
     venueVolume = null;
   }
   return {
