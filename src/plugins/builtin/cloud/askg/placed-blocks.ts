@@ -19,6 +19,9 @@ import type {
  * written, so every renderer draws one thing after another and none parses
  * tags. A ref that names nothing is dropped without a trace: the text around
  * it still reads, and a block is never drawn twice.
+ *
+ * With the `panes` capability a tag can also name a pane of the app, in the
+ * words that open it (answer-panes.ts): `[[pane:GP NVDA --range 1Y]]`.
  */
 export type ASKGAnswerSegment =
   | { kind: "text"; text: string }
@@ -27,14 +30,16 @@ export type ASKGAnswerSegment =
   /** One chart, or several the answer set on one line to be read together. */
   | { kind: "charts"; charts: ASKGArtifactChart[] }
   | { kind: "table"; table: ASKGArtifactTable }
-  | { kind: "excerpts"; excerpts: ASKGArtifactExcerpt[] };
+  | { kind: "excerpts"; excerpts: ASKGArtifactExcerpt[] }
+  /** A pane of the app, by the words that open it; whoever draws it checks them. */
+  | { kind: "pane"; words: string };
 
 type BlockKind = "kpi" | "chart" | "table" | "excerpt";
 
-/** A block tag: `[[chart:chart_1,chart_2]]`. */
-const BLOCK_TAG_SOURCE = String.raw`\[\[(kpi|chart|table|excerpt):([a-zA-Z0-9_,\s-]{1,200})\]\]`;
-/** The start of a tag the stream has not finished: `[[`, `[[cha`, `[[chart:chart_1,ch`, `[[chart:chart_1]`. */
-const OPEN_TAG_AT_END = /\[(?:\[(?:[a-z]{0,7}(?::[a-zA-Z0-9_,\s-]{0,200}\]?)?)?)?$/;
+/** A block tag, `[[chart:chart_1,chart_2]]`, or a pane tag, `[[pane:GP NVDA --range 1Y]]`. */
+const BLOCK_TAG_SOURCE = String.raw`\[\[(?:(kpi|chart|table|excerpt):([a-zA-Z0-9_,\s-]{1,200})|pane:([^\[\]\n]{1,120}))\]\]`;
+/** The start of a tag the stream has not finished: `[[`, `[[cha`, `[[chart:chart_1,ch`, `[[chart:chart_1]`, `[[pane:GP NV`. */
+const OPEN_TAG_AT_END = /\[(?:\[(?:[a-z]{0,7}(?::[^\[\]\n]{0,200}\]?)?)?)?$/;
 
 /** Whether an answer places any block. */
 export function hasBlockTags(answer: string): boolean {
@@ -103,8 +108,15 @@ export function answerSegments(
     cursor = match.index + match[0].length;
     const kind = (match[1] ?? "").toLowerCase() as BlockKind;
     const list = match[2] ?? "";
+    const words = match[3]?.replace(/\s+/g, " ").trim();
     const blocks: ASKGAnswerSegment[] = [];
-    if (kind === "kpi") {
+    if (words !== undefined) {
+      const key = `pane:${words.toLowerCase()}`;
+      if (words && !drawn.has(key)) {
+        drawn.add(key);
+        blocks.push({ kind: "pane", words });
+      }
+    } else if (kind === "kpi") {
       const kpis = take(byId.kpi, kind, list);
       if (kpis.length > 0) blocks.push({ kind: "kpis", kpis });
     } else if (kind === "chart") {

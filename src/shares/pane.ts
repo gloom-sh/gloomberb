@@ -52,9 +52,10 @@ export function buildPaneSharePayload(
 export async function openPaneShare(
   pluginRegistry: PluginRegistry,
   share: PaneShareData,
+  placing: { placement?: "floating" | "docked" } = {},
 ): Promise<void> {
   if (share.version === 2) {
-    await pluginRegistry.openPortablePaneShareAsync(share.layout);
+    await pluginRegistry.openPortablePaneShareAsync(share.layout, placing);
     return;
   }
   const template = pluginRegistry.paneTemplates.get(share.templateId);

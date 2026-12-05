@@ -29,8 +29,12 @@ body {
   --gloom-hover-fill: color-mix(in srgb, var(--gloom-text-bright) 8%, transparent);
   --gloom-band: color-mix(in srgb, var(--gloom-text-bright) 3.5%, transparent);
   --gloom-elevation: 0 12px 32px color-mix(in srgb, var(--gloom-bg) 48%, transparent);
+  /* The app's type is monospace. A surface for reading (the Ask tab) sets its prose in
+     --gloom-font-reading and puts every figure, label and pane inside it back in --gloom-font-mono. */
+  --gloom-font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", monospace;
+  --gloom-font-reading: -apple-system, BlinkMacSystemFont, "Segoe UI", Inter, "Helvetica Neue", Arial, sans-serif;
   margin: 0;
-  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", monospace;
+  font-family: var(--gloom-font-mono);
   font-size: 12px;
   line-height: var(--cell-h);
   color: var(--gloom-text, #f2f2f2);

@@ -8,8 +8,7 @@ import type { ASKGTurn } from "./model";
 
 /**
  * The question as it was asked, set apart from the answer under it as a quote is: a rule down its left
- * edge in the accent and a faint band of it. The Ask tab sets it to the right on a surface of its own,
- * as the reader's side of the conversation.
+ * edge in the accent and a faint band of it. The Ask tab sets it as the title of what answers it.
  */
 export function TurnQuestion({ text, width }: { text: string; width: number }) {
   const colors = useThemeColors();
@@ -18,10 +17,8 @@ export function TurnQuestion({ text, width }: { text: string; width: number }) {
   if (!text.trim()) return null;
   if (fullView) {
     return (
-      <Box flexDirection="row" justifyContent="flex-end" width="100%">
-        <Box data-gloom-role="askg-question" data-gloom-selectable="true" style={ASK_QUESTION_STYLE}>
-          <Prose text={text} width={width} color={colors.textBright} figures={false} />
-        </Box>
+      <Box data-gloom-role="askg-question" data-gloom-selectable="true" style={ASK_QUESTION_STYLE}>
+        <Prose text={text} width={width} color={colors.textBright} figures={false} />
       </Box>
     );
   }

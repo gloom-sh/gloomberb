@@ -245,6 +245,11 @@ export interface PaneHeaderChromeProps {
   /** Pane fullscreen. The corner mark leaves fullscreen instead of closing. */
   fullscreen?: boolean;
   onRestoreMouseDown?: (event: any) => void;
+  /**
+   * Desktop and web: controls of whatever holds the pane, drawn at the header's
+   * right end in place of its own menu. A pane embedded in another has its host's here.
+   */
+  trailing?: ReactNode;
 }
 
 interface PaneHeaderProps extends PaneHeaderChromeProps {
@@ -478,6 +483,7 @@ export function PaneHeader({
   onCloseMouseDown,
   fullscreen = false,
   onRestoreMouseDown,
+  trailing,
 }: PaneHeaderProps) {
   const { nativePaneChrome, titleBarOverlay, nativeWindowChrome = titleBarOverlay } = useUiCapabilities();
   const rendererHost = useRendererHost();
@@ -723,17 +729,32 @@ export function PaneHeader({
             ) : <Box width={2} />}
           </Box>
         )}
-        <Box data-gloom-role="pane-action">
-          {showActions ? (
-            <IconButton
-              icon="more"
-              label="Pane actions"
-              shortcut={menuShortcut || undefined}
-              hasPopup="menu"
-              onPress={onActionMouseDown ? (event) => onActionMouseDown(event) : undefined}
-            />
-          ) : <Box width={2} />}
-        </Box>
+        {trailing ? (
+          <Box
+            data-gloom-role="pane-header-trailing"
+            flexDirection="row"
+            alignItems="center"
+            flexShrink={0}
+            onMouseDown={(event: any) => {
+              // Its controls act on a press; the header must not take it for a drag.
+              event.stopPropagation?.();
+            }}
+          >
+            {trailing}
+          </Box>
+        ) : (
+          <Box data-gloom-role="pane-action">
+            {showActions ? (
+              <IconButton
+                icon="more"
+                label="Pane actions"
+                shortcut={menuShortcut || undefined}
+                hasPopup="menu"
+                onPress={onActionMouseDown ? (event) => onActionMouseDown(event) : undefined}
+              />
+            ) : <Box width={2} />}
+          </Box>
+        )}
         {(fullscreen || (floating && !titleBar)) && (
           <Box data-gloom-role={fullscreen ? "pane-restore" : "pane-close"} marginLeft={1}>
             <IconButton
