@@ -30,6 +30,7 @@ import { quoteTradingDay } from "../market-data/quotes/day-range";
 import { fetchHistoryResult } from "../sources/history-result";
 import { publicListingTarget } from "../sources/listing-target";
 import { getPricePointTimestamp } from "../utils/price-history";
+import { isFiniteNumber } from "../utils/guards";
 import { TIME_RANGES, type TimeRange } from "./range";
 import type { DataProvider } from "../types/data-provider";
 import type { CorporateActionsData, EarningsAction, Quote, TickerFinancials } from "../types/financials";
@@ -1049,7 +1050,10 @@ async function resolveChartSpecPass(
             const latestBar = comparisonHistory.at(-1);
             const latestPeriod = latestBar ? calendarBarStart(getPricePointTimestamp(latestBar), liveBarResolution, venue) : null;
             if (!startsCalendarPeriod(quoteDay, liveBarResolution, venue) && (!latestPeriod || latestPeriod <= periodStart)) {
-              const dailyKey = `${instrumentKey(resolvedSource)}|${liveBarResolution}|${periodStart}|${quoteDay}`;
+              const marketState = (merged.quote.marketState ?? "").toUpperCase();
+              const quoteHasVolume = marketState !== "PRE" && marketState !== "PREPRE"
+                && isFiniteNumber(merged.quote.volume) && merged.quote.volume > 0;
+              const dailyKey = `${instrumentKey(resolvedSource)}|${liveBarResolution}|${periodStart}|${quoteDay}|${quoteHasVolume ? 1 : 0}`;
               let dailyPromise = cache.formingPeriodDailyByKey.get(dailyKey);
               if (!dailyPromise) {
                 const target = publicListingTarget(resolvedSource.instrument.symbol, resolvedSource.instrument.exchange);
@@ -1071,7 +1075,7 @@ async function resolveChartSpecPass(
                   if (hasFormingPeriodDailyCoverage(detailPoints, periodStart, quoteDay, {
                     symbol: resolvedSource.instrument.symbol,
                     exchange: venue,
-                  })) return detailPoints;
+                  }, { quoteHasVolume })) return detailPoints;
                   const ranged = await fetchHistoryResult(
                     sources.dataProvider!,
                     target.symbol,

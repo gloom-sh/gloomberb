@@ -409,11 +409,11 @@ export class LiveBarAccumulator {
     // trading session of the week/month for 1wk/1mo) and is not pre-market.
     // Mid-week or mid-month without prior days' bars, leave volume unset so a
     // single day's count is never shown as the period's total.
-    const quoteDay = quoteTradingDay(quote);
+    const quoteDay = quoteTradingDay(quote) ?? calendarBarStart(time, "1d", exchange, false);
     const startsPeriod = !calendar || resolution === "1d"
-      || (!!quoteDay && startsCalendarPeriod(quoteDay, resolution as "1wk" | "1mo", exchange));
+      || startsCalendarPeriod(quoteDay, resolution as "1wk" | "1mo", exchange);
     const sessionCount = calendar && previous === null && !preMarket && startsPeriod;
-    const volumeStart = sessionCount ? 0 : calendar && !startsPeriod && previous === null ? null : previous ?? volume;
+    const volumeStart = calendar && !startsPeriod ? null : sessionCount ? 0 : previous ?? volume;
     this.bars.push({
       time: barTime,
       open: range?.open ?? price,

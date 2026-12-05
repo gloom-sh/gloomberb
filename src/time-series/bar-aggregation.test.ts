@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import type { PricePoint, Quote } from "../types/financials";
-import { aggregatePriceBars, withFormingCalendarPeriodBar } from "./bar-aggregation";
+import { aggregatePriceBars, hasFormingPeriodDailyCoverage, withFormingCalendarPeriodBar } from "./bar-aggregation";
 import { chartBarSizeSource, parseChartBarSize } from "./resolution";
 import { DEFAULT_CHART_SPEC, normalizeChartSpec } from "./spec";
 
@@ -267,5 +267,51 @@ describe("bar sizes", () => {
       volume: 802_395,
       partial: true,
     });
+
+    // A daily row with a valid close but missing volume does not satisfy coverage and must not emit a subtotal.
+    const missingWedVolume: PricePoint[] = weekDaily.map((bar, index) =>
+      index === 2 ? { date: bar.date, open: bar.open, high: bar.high, low: bar.low, close: bar.close } : bar,
+    );
+    expect(hasFormingPeriodDailyCoverage(missingWedVolume, "2026-11-30", "2026-12-04", {
+      symbol: "TLT",
+      exchange: "TSXV",
+    })).toBe(false);
+    expect(withFormingCalendarPeriodBar(priorWeek, missingWedVolume, fridayQuote, "1wk", {
+      symbol: "TLT",
+      exchange: "TSXV",
+      now: Date.parse("2026-12-05T00:30:00Z"),
+    }).points).toEqual(priorWeek);
+
+    // When neither the current session's daily row nor the quote supplies volume, coverage fails and no subtotal is emitted.
+    const missingFriVolume: PricePoint[] = weekDaily.map((bar, index) =>
+      index === 4 ? { date: bar.date, open: bar.open, high: bar.high, low: bar.low, close: bar.close } : bar,
+    );
+    const noVolumeQuote: Quote = { ...fridayQuote, volume: undefined };
+    expect(hasFormingPeriodDailyCoverage(missingFriVolume, "2026-11-30", "2026-12-04", {
+      symbol: "TLT",
+      exchange: "TSXV",
+    }, { quoteHasVolume: false })).toBe(false);
+    expect(withFormingCalendarPeriodBar(priorWeek, missingFriVolume, noVolumeQuote, "1wk", {
+      symbol: "TLT",
+      exchange: "TSXV",
+      now: Date.parse("2026-12-05T00:30:00Z"),
+    }).points).toEqual(priorWeek);
+
+    // A mis-scaled quote (100x unit mismatch) is rejected before synthesizing the forming period candle.
+    const misScaledQuote: Quote = {
+      ...fridayQuote,
+      price: 25.5,
+      open: 25.0,
+      high: 26.0,
+      low: 24.5,
+      regularClose: 25.5,
+    };
+    const rejected = withFormingCalendarPeriodBar(priorWeek, weekDaily, misScaledQuote, "1wk", {
+      symbol: "TLT",
+      exchange: "TSXV",
+      now: Date.parse("2026-12-05T00:30:00Z"),
+    });
+    expect(rejected.points).toEqual(priorWeek);
+    expect(rejected.observedAt).toBeUndefined();
   });
 });

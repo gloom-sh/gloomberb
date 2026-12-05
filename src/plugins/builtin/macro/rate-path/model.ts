@@ -33,17 +33,19 @@ export function ratePathDateRange(data: Pick<RatePathPayload, "asOf" | "meetings
 export function ratePathMixedDatesNotice(data: Pick<RatePathPayload, "asOf" | "meetings" | "fedFunds" | "sofr">): string | null {
   const { newest, oldest, mixed } = ratePathDateRange(data);
   if (!mixed || !newest || !oldest) return null;
-  const newestDay = newest.slice(0, 10);
+  const newestStamp = formatStamp(newest);
   const ordered = [...data.meetings].sort((a, b) => a.date.localeCompare(b.date));
-  const laggingMeetings = ordered.filter((meeting) => meeting.impliedRate != null && meeting.asOf && meeting.asOf.slice(0, 10) !== newestDay);
+  const laggingMeetings = ordered.filter(
+    (meeting) => meeting.impliedRate != null && meeting.asOf && formatStamp(meeting.asOf) !== newestStamp,
+  );
   const laggingContracts = [...data.fedFunds, ...data.sofr].filter(
-    (contract) => contract.status !== "unavailable" && contract.asOf && contract.asOf.slice(0, 10) !== newestDay,
+    (contract) => contract.status !== "unavailable" && contract.asOf && formatStamp(contract.asOf) !== newestStamp,
   );
   if (laggingMeetings.length === 1 && laggingContracts.length === 0) {
     const meeting = laggingMeetings[0]!;
-    return `Mixed estimate dates: ${formatDay(meeting.date)} meeting implied rate is as of ${formatStamp(meeting.asOf!)}; rest as of ${formatStamp(newest)}.`;
+    return `Mixed estimate dates: ${formatDay(meeting.date)} meeting implied rate is as of ${formatStamp(meeting.asOf!)}; rest as of ${newestStamp}.`;
   }
-  return `Mixed estimate dates: estimates span ${formatStamp(oldest)} to ${formatStamp(newest)}.`;
+  return `Mixed estimate dates: estimates span ${formatStamp(oldest)} to ${newestStamp}.`;
 }
 
 export function rateText(value: number | null): string {

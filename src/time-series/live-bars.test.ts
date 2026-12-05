@@ -816,5 +816,105 @@ describe("reconcileChartTail", () => {
     const incompleteVolPoint = resolvedIncomplete.series.find((s) => s.id === "vol")?.points.at(-1);
     expect(incompleteVolPoint?.date.toISOString()).toBe("2026-11-30T00:00:00.000Z");
     expect(incompleteVolPoint?.value).toBeNull();
+
+    // Warmed accumulator after a session gap (Friday 200K -> no Mon/Tue -> Wednesday 168K) must withhold weekly volume.
+    const warmed = new LiveBarAccumulator();
+    const priorFridayQuote: Quote = {
+      ...fridayQuote,
+      price: 0.26,
+      open: 0.255,
+      high: 0.27,
+      low: 0.25,
+      regularClose: 0.26,
+      volume: 200_000,
+      lastUpdated: Date.parse("2026-11-27T21:00:00Z"),
+      regularCloseSessionDate: "2026-11-27",
+      changeSessionDate: "2026-11-27",
+    };
+    const wednesdayQuote: Quote = {
+      ...fridayQuote,
+      price: 0.25,
+      open: 0.255,
+      high: 0.26,
+      low: 0.245,
+      regularClose: 0.25,
+      volume: 168_000,
+      lastUpdated: Date.parse("2026-12-02T21:00:00Z"),
+      regularCloseSessionDate: "2026-12-02",
+      changeSessionDate: "2026-12-02",
+    };
+    warmed.apply(weeklyHistory, priorFridayQuote, {
+      now: Date.parse("2026-11-27T21:30:00Z"),
+      resolution: "1wk",
+      exchange: "TSXV",
+    });
+    const afterGap = warmed.apply(weeklyHistory, wednesdayQuote, {
+      now: Date.parse("2026-12-02T21:30:00Z"),
+      resolution: "1wk",
+      exchange: "TSXV",
+    });
+    expect(afterGap.at(-1)?.date.toISOString()).toBe("2026-11-30T00:00:00.000Z");
+    expect(afterGap.at(-1)?.volume).toBeUndefined();
+
+    // Detail daily rows with a missing-volume Wednesday still trigger the ranged fallback to recover full weekly volume.
+    const missingWedVolDaily = weekDaily.map((bar, index) =>
+      index === 2 ? { date: bar.date, open: bar.open, high: bar.high, low: bar.low, close: bar.close } : bar,
+    );
+    let missingVolFallbackCalls = 0;
+    const missingVolDetailProvider = createTestDataProvider({
+      getTickerFinancials: async () => ({ annualStatements: [], quarterlyStatements: [], priceHistory: [], quote: fridayQuote }),
+      getPriceHistoryForResolution: async (_s, _e, _r, resolution) => {
+        if (resolution === "1d") {
+          missingVolFallbackCalls += 1;
+          return weekDaily;
+        }
+        return weeklyHistory;
+      },
+      getDetailedPriceHistory: async (_s, _e, _start, _end, interval) => interval === "1d" ? missingWedVolDaily : weeklyHistory,
+    });
+    const resolvedMissingVolFallback = await resolveChartSpecData(weeklySpec, {
+      dataProvider: missingVolDetailProvider,
+      now: new Date("2026-12-05T00:30:00Z"),
+      loadFredSeries: async () => { throw new Error("unused"); },
+      quoteOverrides: new Map([[chartQuoteOverrideKeyForSource(priceSource), fridayQuote]]),
+    }, new ChartResolveCache());
+    expect(missingVolFallbackCalls).toBe(1);
+    expect(resolvedMissingVolFallback.series.find((s) => s.id === "vol")?.points.at(-1)).toMatchObject({
+      date: new Date("2026-11-30T00:00:00.000Z"),
+      value: 802_395,
+    });
+
+    // When Wednesday still lacks volume across both responses, weekly volume is omitted instead of reporting a subtotal.
+    const missingVolBothProvider = createTestDataProvider({
+      getTickerFinancials: async () => ({ annualStatements: [], quarterlyStatements: [], priceHistory: [], quote: fridayQuote }),
+      getPriceHistoryForResolution: async (_s, _e, _r, resolution) => resolution === "1wk" ? weeklyHistory : missingWedVolDaily,
+      getDetailedPriceHistory: async (_s, _e, _start, _end, interval) => interval === "1d" ? missingWedVolDaily : weeklyHistory,
+    });
+    const resolvedMissingVolBoth = await resolveChartSpecData(weeklySpec, {
+      dataProvider: missingVolBothProvider,
+      now: new Date("2026-12-05T00:30:00Z"),
+      loadFredSeries: async () => { throw new Error("unused"); },
+      quoteOverrides: new Map([[chartQuoteOverrideKeyForSource(priceSource), fridayQuote]]),
+    }, new ChartResolveCache());
+    expect(resolvedMissingVolBoth.series.find((s) => s.id === "vol")?.points.at(-1)?.value).toBeNull();
+
+    // A 100x mis-scaled quote does not synthesize an out-of-scale forming weekly candle.
+    const misScaledQuote: Quote = {
+      ...fridayQuote,
+      price: 25.5,
+      open: 25.0,
+      high: 26.0,
+      low: 24.5,
+      regularClose: 25.5,
+    };
+    const resolvedMisScaled = await resolveChartSpecData(weeklySpec, {
+      dataProvider: provider,
+      now: new Date("2026-12-05T00:30:00Z"),
+      loadFredSeries: async () => { throw new Error("unused"); },
+      quoteOverrides: new Map([[chartQuoteOverrideKeyForSource(priceSource), misScaledQuote]]),
+    }, new ChartResolveCache());
+    const pricePoints = resolvedMisScaled.series.find((s) => s.id === "price")?.points ?? [];
+    expect(pricePoints.at(-1)?.date.toISOString()).toBe("2026-11-23T00:00:00.000Z");
+    expect(pricePoints.every((point) => (point.value ?? 0) < 1)).toBe(true);
   });
 });
