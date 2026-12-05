@@ -44,6 +44,7 @@ import {
   columnsShownWhole,
   cutColumnText,
   fitColumnCellText,
+  CUT_FIGURE,
   resolveDataTableColumnClips,
   resolveDataTableVisibleWindow,
   resolveMoreColumnsHint,
@@ -329,10 +330,11 @@ function OpenTuiDataTableRowInner<
         const drawnColumn = made.contentWidth !== undefined && shownWidth > 0 && shownWidth < column.width
           ? { ...column, width: shownWidth } : column;
         const cell = made.content !== undefined && cellColumn !== drawnColumn ? renderCell(item, drawnColumn, index, rowState) : made;
-        // Cut text is fitted to what shows; a number the edge cuts stays blank in its own place, and its cell keeps its background and its press.
+        // Cut text is fitted to what shows; a number the edge cuts shows an ellipsis in its place (cutColumnText), and its cell keeps its background and its press.
         const fitted = fitColumnCellText(given > 0 ? cell.text.trimStart() : cell.text, clip ? column.width : shownWidth, column.align, clip, cell.note,
           cell.keepEnd);
-        const contentCut = shownWidth <= 0 || (clip !== null && column.align === "right" && fitted.text.trim() === "");
+        const cutText = fitted.text.trim();
+        const contentCut = shownWidth <= 0 || (clip !== null && column.align === "right" && (cutText === "" || cutText === CUT_FIGURE));
         return (
           <Box
             key={column.id}
@@ -959,7 +961,7 @@ export function OpenTuiDataTable<T, C extends DataTableColumn = DataTableColumn>
             const hasNextLabel = columnIndex < displayColumns.length - 1
               && tableColumnLeadGap(displayColumns, columnIndex + 1, columnGap) === 0;
             const label = column.label + indicator;
-            // A figure the right edge cuts is blank in every row (cutColumnText), so its label is too.
+            // A figure the right edge cuts shows only an ellipsis in every row (cutColumnText); its label, cut, says nothing, so it is blank.
             const figuresCut = clip !== null && column.align === "right" && clip.inset + clip.width < column.width;
             const labelText = figuresCut ? " ".repeat(inset + Math.max(0, clip.width)) : " ".repeat(inset) + (clip
               // Cut on the right, the label's last cell is the edge.

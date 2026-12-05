@@ -13,7 +13,7 @@ export const realizedVolModule: PluginModule = {
     settings: (context) => ({ title: "Realized Volatility Settings", values: { showIv: context.settings.showIv !== false }, fields: [
       { key: "estimator", label: "Estimator", type: "select", options: ESTIMATOR_OPTIONS },
       { key: "windows", label: "Graph windows", type: "multi-select", options: WINDOW_OPTIONS },
-      { key: "lookbackYears", label: "Lookback", type: "select", options: [{ value: "1", label: "1 year" }, { value: "2", label: "2 years" }] },
+      { key: "lookbackYears", label: "Lookback", type: "select", options: [{ value: "1", label: "1 year" }, { value: "2", label: "2 years" }], defaultValue: "1" },
       { key: "showIv", label: "Current ATM IV", type: "toggle" },
     ] }),
   }],

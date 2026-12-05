@@ -76,7 +76,7 @@ import { useShellPaneActions } from "./pane/actions";
 import { useShellPaneCapture } from "./pane/capture";
 import { canReportPaneBug } from "../../../shares/bug-report-flow";
 import { useShellPaneLayoutMoves } from "./pane/new-layout";
-import { resolvePaneFocusSourceLayout } from "./fullscreen";
+import { resolvePaneFocusSourceLayout, withLivePanes } from "./fullscreen";
 import { useTransientLayout } from "../transient-layout";
 import {
   resolveShellCursorOcclusionRects,
@@ -280,9 +280,11 @@ export function Shell({
     width,
   });
   const transientFocusActive = !fullView && !windowMode && transientFocusLayoutState?.active === true;
-  const activeLayout = transientFocusActive && transientFocusLayoutState
-    ? transientFocusLayoutState.layout
-    : windowModeLayout;
+  // Fullscreen keeps its snapshot's arrangement but draws each pane as the layout has it now, so a ticker or
+  // setting changed in place shows (withLivePanes).
+  const focusSnapshot = transientFocusActive ? transientFocusLayoutState?.layout ?? null : null;
+  const focusLayout = useMemo(() => focusSnapshot ? withLivePanes(focusSnapshot, visibleLayout) : null, [focusSnapshot, visibleLayout]);
+  const activeLayout = focusLayout ?? windowModeLayout;
   const transientFocusPaneId = transientFocusActive ? transientFocusLayoutState?.paneId ?? null : null;
   // The one pane on screen, when one has the whole of it: the fullscreen
   // pane, or a full view's, which is in no layout, so every pane of the

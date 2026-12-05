@@ -9,7 +9,8 @@ export const seasonalityModule: PluginModule = {
     defaultPosition: "right", shareItem: { ticker: true }, tickerFollower: true, defaultMode: "floating", defaultFloatingSize: { width: 112, height: 30 },
     tableExport: true,
     settings: { title: "Seasonality Settings", fields: [
-      { key: "lookbackYears", label: "Lookback", type: "select", options: LOOKBACK_OPTIONS },
+      // Unset reads as the 10Y the pane shows.
+      { key: "lookbackYears", label: "Lookback", type: "select", options: LOOKBACK_OPTIONS, defaultValue: "10" },
     ] },
   }],
   paneTemplates: [{ ...createTickerSurfacePaneTemplate({

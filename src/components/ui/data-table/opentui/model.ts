@@ -15,7 +15,16 @@ function clipCutsRight(clip: DataTableColumnClip, columnWidth: number): boolean 
   return clip.inset + clip.width < columnWidth;
 }
 
-/** What a cut column draws in the cells that show. */
+/** What a figure the viewport's edge cuts shows: that a value is there, and none of its digits. */
+export const CUT_FIGURE = "\u2026";
+/** A dash for no value, which a cut cell need not stand in for. */
+const NO_VALUE = /^[-\u2013\u2014]+$/;
+
+/**
+ * What a cut column draws in the cells that show. A right-aligned or centred figure the edge cuts is
+ * not cut down to its last digits (`1.3%` of `+11.3%`): an ellipsis stands where its visible part ends,
+ * or against the edge when none of it shows, so a cell that holds a value never reads as empty.
+ */
 export function cutColumnText(
   text: string,
   align: string | undefined,
@@ -30,7 +39,12 @@ export function cutColumnText(
   const start = placed.length - placed.trimStart().length;
   const end = start + displayWidth(body);
   const shownEnd = clip.inset + clip.width;
-  if (!body || start < clip.inset || end > shownEnd) return " ".repeat(clip.width);
+  if (!body || NO_VALUE.test(body)) return start >= clip.inset && end <= shownEnd && body
+    ? `${" ".repeat(start - clip.inset)}${body}${" ".repeat(shownEnd - end)}` : " ".repeat(clip.width);
+  if (start < clip.inset || end > shownEnd) {
+    const at = Math.max(clip.inset, Math.min(end, shownEnd) - 1) - clip.inset;
+    return `${" ".repeat(at)}${CUT_FIGURE}${" ".repeat(clip.width - at - 1)}`;
+  }
   return `${" ".repeat(start - clip.inset)}${body}${" ".repeat(shownEnd - end)}`;
 }
 

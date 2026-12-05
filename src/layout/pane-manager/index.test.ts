@@ -16,6 +16,8 @@ import {
   resizeFloatingPaneFromCorner,
   simulateDrop,
 } from "./index";
+import { resolvePaneFocusSourceLayout, withLivePanes } from "../../components/layout/shell/fullscreen";
+import { retargetTickerPane } from "../ticker-retarget";
 
 const BOUNDS = { x: 0, y: 0, width: 120, height: 40 };
 
@@ -381,5 +383,33 @@ describe("pane-manager split-tree drops", () => {
       { path: [1], axis: "vertical", leafBranch: 1 },
       { path: [], axis: "horizontal", leafBranch: 1 },
     ]);
+  });
+});
+
+// SEAS ^HSI made fullscreen, then moved to ^GSPC with the ticker search: the header kept `SEAS ^HSI` over the S&P's figures.
+describe("a fullscreen pane changed in place", () => {
+  const seas = createPaneInstance("seasonality", { instanceId: "seasonality:main", title: "SEAS ^HSI", binding: { kind: "fixed", symbol: "^HSI" } });
+  const other = createPaneInstance("quote-monitor", { instanceId: "quote-monitor:main", title: "QM" });
+  const layout: LayoutConfig = {
+    dockRoot: { kind: "split", axis: "horizontal", ratio: 0.5,
+      first: { kind: "pane", instanceId: seas.instanceId }, second: { kind: "pane", instanceId: other.instanceId } },
+    instances: [seas, other],
+    floating: [],
+    detached: [],
+  };
+
+  test("draws the pane's live ticker, title and settings over the arrangement it went fullscreen with", () => {
+    const snapshot = resolvePaneFocusSourceLayout(layout, seas.instanceId)!;
+    const retargeted = retargetTickerPane(layout, seas, "^GSPC", { previous: "^HSI" });
+    const live: LayoutConfig = { ...retargeted, instances: retargeted.instances.map((instance) => instance.instanceId === seas.instanceId
+      ? { ...instance, settings: { lookbackYears: "5" } } : instance) };
+    const drawn = withLivePanes(snapshot, live);
+    const pane = drawn.instances.find((instance) => instance.instanceId === seas.instanceId)!;
+    expect([pane.title, pane.binding, pane.settings]).toEqual(["SEAS ^GSPC", { kind: "fixed", symbol: "^GSPC" }, { lookbackYears: "5" }]);
+    // Fullscreen's own arrangement stays, and so does the other pane.
+    expect(drawn.dockRoot).toBe(snapshot.dockRoot);
+    expect(drawn.instances.map((instance) => instance.instanceId)).toEqual([seas.instanceId, other.instanceId]);
+    // Nothing changed: the snapshot itself, so nothing redraws.
+    expect(withLivePanes(snapshot, snapshot)).toBe(snapshot);
   });
 });

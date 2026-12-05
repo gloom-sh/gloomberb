@@ -193,6 +193,10 @@ test("an index's 0 open is none, a 52-week range that repeats its day's is none,
   } as CloudQuotePayload);
   // As served on Thu 12 Nov 2026: the day's range again, so no 52-week range at all.
   expect(statedYearRange(index({}))).toBeNull();
+  // HSTECH on Fri 4 Dec 2026: a year of one monthly bar, its low 3,435.06 where the day's read 3,435.14, is the day too.
+  expect(statedYearRange(index({ symbol: "HSTECH", listingExchangeName: "HKEX", low: 3435.14, high: 3587.02, low52w: 3435.06, high52w: 3587.02 }))).toBeNull();
+  expect(statedYearRange(index({ symbol: "HSTECH", listingExchangeName: "HKEX", low: 3435.14, high: 3587.02, low52w: 3367.15, high52w: 5908.26 })))
+    .toEqual({ low: 3367.15, high: 5908.26 });
   const fromBars = index({ low52w: 39537, high52w: 56931, yearRangeBasis: "daily-bars" });
   expect(statedYearRange(fromBars)).toEqual({ low: 39537, high: 56931 });
   expect(fromBars.yearRangeBasis).toBe("daily-bars");
