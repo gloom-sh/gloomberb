@@ -50,9 +50,11 @@ export function vixOptionModelSpot(
       ? (base?.basis === "close" ? (matched.settlement ?? matched.price) : (matched.price ?? matched.settlement))
       : null;
     if (matched && positive(futurePrice)) {
-      const parsedObserved = matched.asOf ? Date.parse(matched.asOf)
-        : vxCurve.settlementDate ? Date.parse(`${vxCurve.settlementDate}T21:00:00Z`)
-          : vxCurve.asOf ? Date.parse(vxCurve.asOf) : Number.NaN;
+      const parsedDate = (value: string | null | undefined) => {
+        if (!value) return Number.NaN;
+        return /^\d{4}-\d{2}-\d{2}$/.test(value) ? Date.parse(`${value}T21:00:00Z`) : Date.parse(value);
+      };
+      const parsedObserved = parsedDate(matched.asOf) || parsedDate(vxCurve.settlementDate) || parsedDate(vxCurve.asOf);
       const observedAt = Number.isFinite(parsedObserved) ? parsedObserved : (base?.observedAt ?? Date.now());
       return {
         price: futurePrice,
