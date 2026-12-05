@@ -19,6 +19,15 @@ test("the runtime exports of every public subpath are the reviewed ones", async 
   expect(exported).toMatchSnapshot();
 });
 
+test("a public formatter handed to map or to a column's format(value, row) reads its value alone", async () => {
+  const { formatPercent } = await import("./utils");
+  // map passes the index second, a column format the row: neither may set the decimals (an index of 101 threw).
+  const values = Array.from({ length: 120 }, (_, index) => (index % 3 === 0 ? 0.0123 : index % 3 === 1 ? -0.00001 : 0.5));
+  expect([...new Set(values.map(formatPercent))]).toEqual(["+1.23%", "0.00%", "+50.00%"]);
+  const format: (value: number, row: Record<string, unknown>) => string = formatPercent;
+  expect(format(0.0123, { indirectPercent: 0.0123 })).toBe("+1.23%");
+});
+
 test("a bundled external plugin uses the host's React and public hooks", async () => {
   const { mkdtemp, rm } = await import("node:fs/promises");
   const { tmpdir } = await import("node:os");

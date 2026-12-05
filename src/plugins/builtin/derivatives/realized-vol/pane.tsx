@@ -10,6 +10,7 @@ import { useAsyncResource } from "../../../../react/async-resource";
 import { useCloudDisplayScope } from "../../../../api-client/plan-access";
 import { usePaneRefreshKey } from "../../../../components/data-table/table-pane";
 import { useSeededPaneState } from "../../shared/pane-resource";
+import { useLookbackKey } from "../../shared/lookback-key";
 import { usePaneSettingValue, usePluginAppActions, usePluginPaneState } from "../../../../public/react";
 import { useThemeColors } from "../../../../theme/theme-context";
 import type { PaneProps } from "../../../../types/plugin";
@@ -37,6 +38,7 @@ import { dailyBarQuoteKey } from "../../../../time-series/daily-bar-state";
 /** In session, while visible, the current ATM IV reference re-reads its expiry this often. */
 const ATM_IV_REFRESH_MS = 60_000;
 const TABS = [{ value: "graph", label: "History" }, { value: "cone", label: "Cone" }];
+const LOOKBACK_OPTIONS = [{ value: "1", label: "1Y" }, { value: "2", label: "2Y" }];
 const percent = (value: number | null | undefined) => value == null ? MISSING_VALUE : `${(value * 100).toFixed(2)}%`;
 const points = (value: number) => `${value >= 0 ? "+" : ""}${(value * 100).toFixed(2)}`;
 const NO_CONE: VolatilityConeStatistics[] = [];
@@ -58,6 +60,7 @@ export function RealizedVolPane({ width, height, focused }: PaneProps) {
   const [estimatorValue, setEstimator] = usePaneSettingValue("estimator", "close-to-close");
   const [windowValue] = usePaneSettingValue<string[] | string>("windows", DEFAULT_WINDOWS);
   const [lookback, setLookback] = usePaneSettingValue("lookbackYears", "1");
+  const lookbackKey = useLookbackKey({ value: String(lookback), options: LOOKBACK_OPTIONS, onChange: setLookback });
   const [showIv, setShowIv] = usePaneSettingValue("showIv", true);
   const [selected, setSelected] = usePluginPaneState("selectedWindow", 30);
   const [sort, setSort] = useState<{ columnId: keyof VolatilityConeStatistics; direction: SortDirection }>({ columnId: "window", direction: "asc" });
@@ -175,7 +178,8 @@ export function RealizedVolPane({ width, height, focused }: PaneProps) {
     { id: "view", key: "v", label: "iew", onPress: cycleView },
     { id: "iv", key: "i", label: showIv ? "v off" : "v on", onPress: () => setShowIv(!showIv) },
     ...(symbol ? [{ id: "surface", key: "s", label: "urface", onPress: openSurface }] : []),
-  ] }), [history.loading, history.data, model?.asOf, model?.barsPerYear, model?.closeNote, iv.loading, proxy.loading, showIv, view, symbol, iv.data]);
+    lookbackKey.hint,
+  ] }), [history.loading, history.data, model?.asOf, model?.barsPerYear, model?.closeNote, iv.loading, proxy.loading, showIv, view, symbol, iv.data, lookbackKey.hint]);
   // The cone's legend reads the selected row, or the last one when that window has none.
   const legendWindow = view === "cone" && model?.cone.length
     ? (model.cone.find((row) => row.window === selected) ?? model.cone.at(-1)!).window : null;
@@ -232,7 +236,7 @@ export function RealizedVolPane({ width, height, focused }: PaneProps) {
     {tabStrip}
     <QueryBar width={width} filters={[
       { id: "estimator", label: "Estimator", value: estimator, options: ESTIMATOR_OPTIONS, onChange: (value: string) => setEstimator(value as RealizedVolatilityEstimator) },
-      { id: "lookback", label: "Lookback", value: String(lookback), options: [{ value: "1", label: "1Y" }, { value: "2", label: "2Y" }], onChange: setLookback },
+      { id: "lookback", label: "Lookback", controlRef: lookbackKey.controlRef, value: String(lookback), options: LOOKBACK_OPTIONS, onChange: setLookback },
     ]} meta={reference ? `ATM IV observed ${atmIvObservedLabel(reference.date)}` : proxyData ? fxProxyNote(proxyData) : "Annualized %"} />
     {!symbol ? <EmptyState title="Select a ticker." /> : <PaneStatusBody subject="realized volatility" loading={history.loading && !model}
       error={!model ? history.error ?? identityError ?? null : null} empty={!!model && !model.history.length}>

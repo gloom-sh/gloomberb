@@ -1,5 +1,5 @@
 import type { DesktopPaneShotRenderedRow } from "../desktop-pane-shot";
-import { cliPlainText, cliStyles, cliTerminalWidth, renderCliText, renderSection, renderTable, wrapText } from "../../utils/cli-output";
+import { cliPlainLabel, cliStyles, cliTerminalWidth, renderCliText, renderSection, renderTable, wrapText } from "../../utils/cli-output";
 import { withoutControlCharacters } from "../../utils/untrusted-text";
 import { formatUtcTime, parseReportTime } from "../../utils/utc-time";
 import type { MarketContext } from "../types";
@@ -101,7 +101,7 @@ function proseLines(render: PaneScreenshotResult["render"], title: string): stri
     if (marker !== undefined && LIST_MARKER.test(marker)) body[body.length - 1] = `${marker.trim()} ${line}`;
     else body.push(line);
   }
-  return body.flatMap((line) => wrapText(cliPlainText(line), width));
+  return body.flatMap((line) => wrapText(line, width));
 }
 
 /** Tickers a heading names; a view of more (a watchlist, a screen) is named by its title alone. */
@@ -474,7 +474,7 @@ export async function buildDomPaneReportFromRender(
   const headingSymbols = result.symbols.length || binding?.kind !== "fixed" ? result.symbols : [binding.symbol];
   // The figures beside a table say what it is read with (OMON's ATM IV, DES Ownership's Period): the report keeps them.
   const figures = hasStructuredRows ? renderedFigures(result.render, notices) : [];
-  const figureLines = figures.map((figure) => cliPlainText(`${figure.label}: ${figure.value}`));
+  const figureLines = figures.map((figure) => `${cliPlainLabel(figure.label)}: ${figure.value}`);
   // A wall in place of the whole pane: nothing was read, so the report says
   // what is locked and how to reach it, and cites no source.
   const gate = !hasStructuredRows ? result.render.accessGate ?? null : null;

@@ -132,9 +132,10 @@ export function setCliColorEnabledOverride(value: boolean | null): void {
 /**
  * Plain output, for a screen reader, very large text or a pipe: tables have
  * no rule under their header, keep every column they have with "—" in an
- * empty cell, and say their arrows and Greek symbols in words (`plainWords`), as do the
- * markers the CLI writes itself (`cliArrow`); a user's own text is never
- * rewritten. Colour is off unless `--color` asks for it. The CLI turns it on
+ * empty cell, and say their arrows in words (`plainWords`), as do the
+ * markers the CLI writes itself (`cliArrow`); a column header and a figure's
+ * label say their Greek notation in words too (`plainLabel`). A user's own
+ * text is never rewritten. Colour is off unless `--color` asks for it. The CLI turns it on
  * for NO_COLOR and output that is not a terminal (`plainByDefault`), and
  * `--plain` / `--no-plain` decide it either way; unset, it is off.
  */
@@ -184,29 +185,31 @@ export function cliArrow(arrow: "→" | "←" | "↑" | "↓"): string {
   return cliPlainEnabled() ? ARROW_WORDS[arrow]! : arrow;
 }
 
-// The Greek letters labels use as symbols, said as their names: a screen reader reads `Δ` as "capital Greek letter delta".
-const GREEK_WORDS: Record<string, string> = { "Δ": "delta", "Γ": "gamma", "Θ": "theta", "σ": "sigma", "β": "beta" };
-const GREEK = /[ΔΓΘσβ]/;
+// The Greek letters finance labels use as notation (`C Δ`, `1W Δ`, `1σ fit`, the options chain's `Γ` and `Θ`), said as
+// their names: a screen reader reads `Δ` as "capital Greek letter delta".
+const GREEK_NOTATION: Record<string, string> = { "Δ": "delta", "Γ": "gamma", "Θ": "theta", "σ": "sigma" };
+const GREEK_LETTER = /\p{Script=Greek}/u;
 
-/** Greek symbols as their names, a space kept from the number or word beside them: `1σ fit` is "1 sigma fit", `C Δ` "C delta". */
-function greekWords(text: string): string {
-  if (!GREEK.test(text)) return text;
-  return text.replace(/[ΔΓΘσβ]/g, (letter: string, offset: number, whole: string) => {
-    const before = whole[offset - 1];
-    const after = whole[offset + 1];
-    return `${before && /[\p{L}\p{N}.%]/u.test(before) ? " " : ""}${GREEK_WORDS[letter]}${after && /[\p{L}\p{N}]/u.test(after) ? " " : ""}`;
+/**
+ * A label's Greek notation as words, a space kept from the number or word beside it: `1σ fit` is "1 sigma fit",
+ * `C Δ` "C delta". A letter beside another Greek one is part of a word or a name (`ΔΕΗ`), which stays as written.
+ */
+function greekNotationWords(text: string): string {
+  return text.replace(/[ΔΓΘσ]/g, (letter: string, offset: number, whole: string) => {
+    const before = whole[offset - 1] ?? "";
+    const after = whole[offset + 1] ?? "";
+    if (GREEK_LETTER.test(before) || GREEK_LETTER.test(after)) return letter;
+    return `${/[\p{L}\p{N}.%]/u.test(before) ? " " : ""}${GREEK_NOTATION[letter]}${/[\p{L}\p{N}]/u.test(after) ? " " : ""}`;
   });
 }
 
 /**
- * Arrows and Greek symbols as the words they stand for, so a screen reader
- * says them: a range `2026-04-03 → 04-06` reads "2026-04-03 to 04-06",
- * `+25bp ↑` "+25bp up", the keys `←/→` "left/right", `C Δ` "C delta". Text
- * without either is returned as it is. For a plain table's cells and headers
- * and a prose report's lines (`cliPlainText`), never a whole output.
+ * Arrows as the words they stand for, so a screen reader says them: a range
+ * `2026-04-03 → 04-06` reads "2026-04-03 to 04-06", `+25bp ↑` "+25bp up",
+ * the keys `←/→` "left/right". Text without an arrow is returned as it is.
+ * For a plain table's cells and headers, never a whole output.
  */
 function plainWords(text: string): string {
-  text = greekWords(text);
   if (!ARROW.test(text)) return text;
   return text
     .replace(/←\s*\/\s*→/g, "left/right")
@@ -220,15 +223,23 @@ function plainWords(text: string): string {
     });
 }
 
-/** A line of a report's prose in plain output, its arrows and Greek symbols in words (`plainWords`); otherwise as it is. */
-export function cliPlainText(text: string): string {
-  return cliPlainEnabled() ? plainWords(text) : text;
+/** A label (a column's header, a figure's name) in plain output: its arrows and its Greek notation in words. */
+function plainLabel(text: string): string {
+  return plainWords(greekNotationWords(text));
+}
+
+/**
+ * A figure's label in plain output (`1σ fit` is "1 sigma fit"), otherwise as it is. Only labels: a figure's
+ * value, a cell or a line of prose keeps its Greek letters, which there are as likely a name's as notation.
+ */
+export function cliPlainLabel(text: string): string {
+  return cliPlainEnabled() ? plainLabel(text) : text;
 }
 
 /** A table header's sort mark in words: `MKT VAL ▼` is "MKT VAL (sorted descending)". */
 function plainHeader(header: string, ascii: boolean): string {
   const sorted = header.replace(/\s*([▲▼])\s*$/, (_match, mark: string) => ` (sorted ${mark === "▲" ? "ascending" : "descending"})`);
-  const worded = plainWords(sorted.trimStart());
+  const worded = plainLabel(sorted.trimStart());
   return ascii ? asciiText(worded) : worded;
 }
 

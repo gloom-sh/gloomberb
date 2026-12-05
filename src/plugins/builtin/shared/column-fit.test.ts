@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { createDataTableCsv } from "../../../components/data-table/export";
 import { getTableWidth, unfittedTableColumns, type TableWidthColumn } from "../../../components/ui/table-layout";
 import { orderColumns } from "../../../components/ui/data-table/column-order";
+import { CUT_FIGURE, fitColumnCellText } from "../../../components/ui/data-table/opentui/model";
 import type { DataTableColumn } from "../../../components/ui/data-table/types";
 import { QUOTE_EXPORT_IDENTITY_HEADERS, quoteExportIdentityCells } from "../../../market-data/quotes/export-identity";
 import { createTestQuote } from "../../../test-support/data-provider";
@@ -168,5 +169,30 @@ describe("MEMB columns", () => {
     }
     // US tickers: the table is what it always was.
     expect(memberColumns(187, false, tickerCells(["AAPL", "BRK.B"]))).toEqual(memberColumns(187));
+  });
+});
+
+describe("columns the viewport cuts", () => {
+  // Eight-cell columns scrolled part out of view: `inset` cells hidden on the left, `width` showing.
+  const cut = (text: string, align: string, inset: number, width: number) => fitColumnCellText(text, 8, align, { inset, width }).text;
+
+  test("a right-aligned figure the edge cuts shows the cut mark, never its last digits or a blank", () => {
+    // Cut on the right: the mark sits against the edge.
+    expect(cut("+11.3%", "right", 0, 5)).toBe(`    ${CUT_FIGURE}`);
+    // Cut on the left: the mark sits where the figure ends, not `1.3%`.
+    expect(cut("+11.3%", "right", 4, 4)).toBe(`   ${CUT_FIGURE}`);
+    // Not cut, though the column is: the figure shows whole.
+    expect(cut("+11.3%", "right", 1, 7)).toBe(" +11.3%");
+    // A dash for no value is cut like a figure; only an empty cell stays blank.
+    expect(cut("\u2014", "right", 0, 5)).toBe(`    ${CUT_FIGURE}`);
+    expect(cut("\u2014", "right", 1, 7)).toBe("      \u2014");
+    expect(cut("", "right", 0, 5)).toBe("     ");
+    expect(cut("+11.3%", "right", 0, 0)).toBe("");
+  });
+
+  test("left-aligned text the edge cuts ends in the cut mark", () => {
+    expect(cut("Hang Seng", "left", 0, 6)).toBe(`Hang${CUT_FIGURE} `);
+    expect(cut("Hang Seng", "left", 2, 6)).toBe(`Hang${CUT_FIGURE} `);
+    expect(cut("HSTECH", "left", 0, 6)).toBe("HSTECH");
   });
 });
