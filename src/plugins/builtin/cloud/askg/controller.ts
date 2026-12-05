@@ -71,6 +71,8 @@ export interface ASKGControllerOptions {
   /** Null when this runtime cannot run delegated tools. */
   getExecutor(manifest: ASKGControllerManifest): ASKGToolExecutor | null;
   client: ASKGClientDescriptor;
+  /** Features this client offers beyond the ones every client does (`ASKG_CLIENT_CAPABILITIES`). */
+  capabilities?: ASKGCapabilities;
   getContext?(): ASKGSessionContext;
   now?(): number;
   createId?(): string;
@@ -119,6 +121,7 @@ function turnCapabilities(session: ASKGSessionStartResponse): ASKGCapabilities |
     ...(session.capabilities?.artifacts === 1 ? { artifacts: 1 as const } : {}),
     ...(session.capabilities?.progress === 1 ? { progress: 1 as const } : {}),
     ...(session.capabilities?.placement === 1 ? { placement: 1 as const } : {}),
+    ...(session.capabilities?.panes === 1 ? { panes: 1 as const } : {}),
   };
   return Object.keys(capabilities).length > 0 ? capabilities : null;
 }
@@ -213,7 +216,7 @@ export class ASKGSessionController {
         context: this.options.getContext?.() ?? {},
         tools: manifest.tools,
         manifestHash: manifest.manifestHash,
-        capabilities: { ...ASKG_CLIENT_CAPABILITIES },
+        capabilities: { ...ASKG_CLIENT_CAPABILITIES, ...this.options.capabilities },
       }, { signal });
       this.session = session;
       this.dispatch({

@@ -73,8 +73,18 @@ function watchlistPhrase(name: string): string {
   return /^my\b/i.test(named) ? named : `my ${named}`;
 }
 
-/** Three questions, short enough to read whole in a phone-wide pane. */
-export function askgStarterQuestions({ config, tickers, activeSymbol, quoteOf, now }: StarterSource): string[] {
+/** A question to start from, with the word that says what it is about. */
+export interface ASKGStarter {
+  label: string;
+  question: string;
+}
+
+/**
+ * The questions to start from. A pane offers three, the first about the
+ * holding that moved most when one did. `cards` is the Ask tab's first look:
+ * four, and none about one ticker's move, which its signals say (signals.ts).
+ */
+export function askgStarters({ config, tickers, activeSymbol, quoteOf, now, cards = false }: StarterSource & { cards?: boolean }): ASKGStarter[] {
   let holding: string | null = null;
   let heldMove: Move | null = null;
   let watchedMove: Move | null = null;
@@ -85,30 +95,34 @@ export function askgStarterQuestions({ config, tickers, activeSymbol, quoteOf, n
     if (!held && !watched) continue;
     if (held && !holding) holding = ticker.metadata.ticker;
     for (const id of ticker.metadata.watchlists) watchlistCounts.set(id, (watchlistCounts.get(id) ?? 0) + 1);
-    const move = sessionMove(ticker, quoteOf(ticker), now);
+    const move = cards ? null : sessionMove(ticker, quoteOf(ticker), now);
     if (held) heldMove = larger(heldMove, move);
     else watchedMove = larger(watchedMove, move);
   }
   const watchlist = namedWatchlist(config, watchlistCounts);
   const move = heldMove ?? watchedMove;
-  const portfolio = "How is my portfolio doing today?";
+  const portfolio: ASKGStarter = { label: "Portfolio", question: "How is my portfolio doing today?" };
+  const market: ASKGStarter = { label: "Market", question: "What moved the market today?" };
   const symbol = activeSymbol && activeSymbol !== move?.symbol ? activeSymbol : null;
   // A ticker to ask about when nothing better is at hand, never the one the first question names.
-  const fallback = [holding, "NVDA", "SPY"].find((entry) => entry && entry !== move?.symbol);
+  const fallback = [holding, "NVDA", "SPY"].find((entry) => entry && entry !== move?.symbol)!;
 
-  const first = move ? moveQuestion(move) : holding ? portfolio : "What moved the market today?";
-  const second = move && holding
+  const first: ASKGStarter = move ? { label: move.symbol, question: moveQuestion(move) } : holding ? portfolio : market;
+  const second: ASKGStarter = move && holding
     ? portfolio
     : symbol
-      ? `What moved ${symbol} today?`
+      ? { label: symbol, question: `What moved ${symbol} today?` }
       : watchlist
-        ? `What moved in ${watchlistPhrase(watchlist)} today?`
-        : `What moved ${fallback} today?`;
-  const third = holding
-    ? "Which of my holdings report earnings this week?"
+        ? { label: "Watchlist", question: `What moved in ${watchlistPhrase(watchlist)} today?` }
+        : { label: fallback, question: `What moved ${fallback} today?` };
+  const calendar: ASKGStarter = { label: "Macro", question: "What is on this week's economic calendar?" };
+  const third: ASKGStarter = holding
+    ? { label: "Earnings", question: "Which of my holdings report earnings this week?" }
     : watchlist
-      ? `Which names in ${watchlistPhrase(watchlist)} report this week?`
-      : "What is on this week's economic calendar?";
+      ? { label: "Earnings", question: `Which names in ${watchlistPhrase(watchlist)} report this week?` }
+      : calendar;
+  const starters = cards ? [first, second, third, first === market ? calendar : market, calendar] : [first, second, third];
   // Two wordings of one question would be two buttons for one answer.
-  return [...new Set([first, second, third])];
+  const seen = new Set<string>();
+  return starters.filter((starter) => !seen.has(starter.question) && !!seen.add(starter.question)).slice(0, cards ? 4 : 3);
 }

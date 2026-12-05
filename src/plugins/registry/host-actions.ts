@@ -63,7 +63,8 @@ export interface PluginHostActions {
   showPane(paneId: string): void;
   createPaneFromTemplate(templateId: string, options?: PaneTemplateCreateOptions): void;
   createPaneFromTemplateAsync(templateId: string, options?: PaneTemplateCreateOptions): Promise<void>;
-  openPortablePaneShareAsync(layout: LayoutMarketplacePayload): Promise<void>;
+  /** `docked` puts the pane in the layout's grid; a share link's pane floats. */
+  openPortablePaneShareAsync(layout: LayoutMarketplacePayload, options?: { placement?: "floating" | "docked" }): Promise<void>;
   hidePane(paneId: string): void;
   focusPane(paneId: string, layout?: LayoutConfig): void;
   pinTicker(symbol: string, options?: PinTickerOptions): void;

@@ -56,6 +56,14 @@ export interface ASKGCapabilities {
    * read that produced them (`tools[].blocks`).
    */
   placement?: 1;
+  /**
+   * 1: the answer can hold panes of the app (needs `placement`). The client
+   * lists the functions it draws in `context.panes`, and the answer names
+   * one in a tag alone on a line, in the words `gloom fn` takes:
+   * `[[pane:GP NVDA --range 1Y]]`. A reopened conversation keeps these tags
+   * only for a read that asks with `panes=1`.
+   */
+  panes?: 1;
 }
 
 /** What this build offers at session start. */
@@ -165,6 +173,18 @@ export interface ASKGUserData {
   brokerAccounts?: Array<{ id: string; name: string; portfolioId?: string }>;
 }
 
+/** A function the client can draw as a pane inside an answer (answer-panes.ts). */
+export interface ASKGPlaceablePane {
+  /** The function's code: `GP`. */
+  code: string;
+  /** What it runs on: one ticker, several, free text, or nothing. */
+  arg: "ticker" | "tickers" | "text" | "none";
+  /** What the pane shows, in a few plain words. */
+  shows: string;
+  /** The options an answer may set, each with the values it takes. */
+  options?: Record<string, string[]>;
+}
+
 /** Terminal context supplied to the model at session start and with each turn. */
 export interface ASKGSessionContext {
   query?: string;
@@ -175,6 +195,8 @@ export interface ASKGSessionContext {
   userData?: ASKGUserData;
   /** What the person wrote about how they invest (profile.ts). Optional: a server that does not know it ignores it. */
   profile?: string;
+  /** The panes this client draws inside an answer, sent with the `panes` capability. Optional: a server that does not know it ignores it. */
+  panes?: ASKGPlaceablePane[];
 }
 
 /** Request used to negotiate tools and limits for an ASKG session. */

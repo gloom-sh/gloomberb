@@ -313,10 +313,10 @@ async function openShareInApp(
 async function openSharedPaneInApp(
   data: PaneShareData,
   pluginRegistry: PluginRegistry,
-  options: { retry: () => void; opened?: string },
+  options: { retry: () => void; opened?: string; placement?: "floating" | "docked" },
 ): Promise<void> {
   try {
-    await openPaneShare(pluginRegistry, data);
+    await openPaneShare(pluginRegistry, data, options.placement ? { placement: options.placement } : {});
     if (options.opened) notifySuccess(pluginRegistry, options.opened);
   } catch (error) {
     if (error instanceof PluginOffError) {
@@ -427,7 +427,10 @@ export function useDesktopDeepLinkRuntime({
         fallback,
         retry: () => openShareLink(id, fallback),
       }),
-      (share) => openSharedPaneInApp(share, pluginRegistry, { retry: () => openSharedPane(share) }),
+      (share, options) => openSharedPaneInApp(share, pluginRegistry, {
+        retry: () => openSharedPane(share, undefined, options),
+        ...(options?.placement ? { placement: options.placement } : {}),
+      }),
     );
   }, [initialized, pluginRegistry]);
 

@@ -8,6 +8,8 @@ import { addPaneFloating, layoutWindowCounts, removePane } from "../../../layout
 import { normalizeConfigForSave, normalizeLoadedConfig } from "../../../data/config/store/normalize";
 import { describeArrangement } from "../../../layout-marketplace/model";
 import type { AppConfig } from "../../../types/config";
+import { EMBEDDED_PANE_ID_PREFIX, withoutEmbeddedPanes } from "../../../layout/embedded-pane-id";
+import { createEmbeddedPaneStore } from "../../../state/app/embedded-pane-store";
 
 /** A config as the app reads it back from disk: written as JSON, then parsed and normalized. */
 const loadedConfig = (config: AppConfig): AppConfig => normalizeLoadedConfig(JSON.parse(JSON.stringify(config)), config.dataDir).config;
@@ -626,6 +628,55 @@ describe("full view", () => {
 
     const snapshot = { activeFullViewId: "ask" } as AppSessionSnapshot;
     expect(createInitialState(config, snapshot).activeFullViewId).toBe("ask");
+  });
+});
+
+describe("a pane drawn inside another", () => {
+  test("what it sets of itself stays with it: the app's state and every saved config are left without it", () => {
+    const config = createDefaultConfig("/tmp/gloomberb-test");
+    let state = createInitialState(config);
+    let dispatched = 0;
+    const outer = {
+      getState: () => state,
+      dispatch: (action: Parameters<typeof appReducer>[1]) => {
+        dispatched += 1;
+        state = appReducer(state, action);
+      },
+      subscribe: () => () => {},
+    };
+    const id = `${EMBEDDED_PANE_ID_PREFIX}ticker-detail:turn:1`;
+    const instance = createPaneInstance("ticker-detail", { instanceId: id, binding: { kind: "fixed", symbol: "NVDA" }, settings: { range: "1Y" } });
+    const store = createEmbeddedPaneStore(outer, "askg:main", instance, {});
+    expect(store.ephemeral).toBe(true);
+
+    // The pane finds itself in the layout it reads, as a pane in a layout does.
+    const seen = store.getState().config;
+    expect(findPaneInstance(seen.layout, id)).toBe(instance);
+    expect(findPaneInstance(state.config.layout, id)).toBeUndefined();
+
+    // A setting it changes, its place and its view state are its own.
+    const moved = { ...seen.layout, instances: seen.layout.instances.map((entry) => (entry.instanceId === id ? { ...entry, settings: { range: "3M" } } : entry)) };
+    store.dispatch({ type: "SET_CONFIG", config: { ...seen, layout: moved } });
+    store.dispatch({ type: "UPDATE_LAYOUT", layout: moved });
+    store.dispatch({ type: "UPDATE_PANE_STATE", paneId: id, patch: { activeTabId: "financials" } });
+    expect(store.getInstance().settings).toEqual({ range: "3M" });
+    expect(store.getPaneState()).toMatchObject({ activeTabId: "financials" });
+    expect(dispatched).toBe(0);
+    expect(state.paneState[id]).toBeUndefined();
+
+    // A press in it gives the keyboard to the pane that holds it; anything about another pane goes on to the app.
+    store.dispatch({ type: "FOCUS_PANE", paneId: id });
+    store.dispatch({ type: "UPDATE_PANE_STATE", paneId: "portfolio-list:main", patch: { cursorSymbol: "AAPL" } });
+    expect(dispatched).toBe(2);
+    expect(state.paneState["portfolio-list:main"]).toMatchObject({ cursorSymbol: "AAPL" });
+
+    // Whatever reads a config through it and saves it saves no trace of the pane.
+    const held = store.getState().config;
+    const withSaved = { ...held, layouts: held.layouts.map((saved) => ({ ...saved, layout: held.layout, paneState: { [id]: { activeTabId: "financials" } } })) };
+    const saved = withoutEmbeddedPanes(withSaved);
+    expect(JSON.stringify(saved)).not.toContain(EMBEDDED_PANE_ID_PREFIX);
+    expect(saved.layout.instances).toHaveLength(config.layout.instances.length);
+    expect(withoutEmbeddedPanes(config)).toBe(config);
   });
 });
 

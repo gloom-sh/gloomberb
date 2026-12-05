@@ -233,7 +233,7 @@ export function bindAppPanePluginRegistry({
         placePaneInstance,
       });
     },
-    openPortablePaneShareAsync: async (payload) => {
+    openPortablePaneShareAsync: async (payload, options) => {
       if (isDetachedWindow) throw new Error("Open shared panes in the main window.");
       const materialized = materializeMarketplaceLayout(payload);
       const sharedPane = materialized.layout.instances[0];
@@ -249,7 +249,7 @@ export function bindAppPanePluginRegistry({
         paneId: instance.instanceId,
         state: materialized.paneState[instance.instanceId] ?? {},
       });
-      placePaneInstance(instance, paneDef, { placement: "floating" });
+      placePaneInstance(instance, paneDef, { placement: options?.placement ?? "floating" });
     },
     createPaneFromTemplate: (templateId, options) => {
       if (isDetachedWindow) return;

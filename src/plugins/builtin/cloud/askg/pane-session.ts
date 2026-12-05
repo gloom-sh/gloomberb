@@ -3,6 +3,10 @@ import type { RemoteControlHandler } from "../../../../remote/app-host";
 import type { AppAction, AppState } from "../../../../state/app/context";
 import type { AppConfig } from "../../../../types/config";
 import { getCurrentPluginTarget } from "../../../current-target";
+import { getSharedRegistry } from "../../../registry";
+import type { PluginRegistry } from "../../../registry";
+import { placeablePanes } from "./answer-panes";
+import type { ASKGPlaceablePane } from "./protocol";
 import { ASKGSessionController, type ASKGControllerManifest, type ASKGControllerOptions } from "./controller";
 import { createASKGRendererToolExecutor, loadASKGClientManifest } from "./host";
 import { isTurnRunning } from "./model";
@@ -16,6 +20,21 @@ const CLIENT_VERSION = "1";
 function clientKind(): "tui" | "desktop" | "web" {
   const target = getCurrentPluginTarget();
   return target === "web" || target === "desktop" ? target : "tui";
+}
+
+/** Whether this client draws panes inside an answer (answer-panes.ts): the desktop app and the web terminal, not the terminal. */
+export function askgDrawsPanes(): boolean {
+  return clientKind() !== "tui";
+}
+
+let placeableCache: { registry: PluginRegistry; panes: ASKGPlaceablePane[] } | null = null;
+
+/** The functions this client draws in an answer, listed once per registry. */
+function drawablePanes(): ASKGPlaceablePane[] {
+  const registry = getSharedRegistry();
+  if (!registry || !askgDrawsPanes()) return [];
+  if (placeableCache?.registry !== registry) placeableCache = { registry, panes: placeablePanes(registry) };
+  return placeableCache.panes;
 }
 
 /** What the pane that is mounted now gives the session; the pane writes it on every render. */
@@ -79,6 +98,7 @@ export function createASKGPaneSession(
       });
     },
     client: { kind: clientKind(), version: CLIENT_VERSION },
+    ...(askgDrawsPanes() ? { capabilities: { panes: 1 as const } } : {}),
     getContext: () => {
       const state = bindings.getAppState();
       const userData = buildASKGUserData({
@@ -87,8 +107,13 @@ export function createASKGPaneSession(
         tickers: state.tickers.values(),
       });
       const profile = askProfile(state.config);
-      // Who is asking goes with every question, whatever it is about.
-      const person = { ...(userData ? { userData } : {}), ...(profile ? { profile } : {}) };
+      const panes = drawablePanes();
+      // Who is asking, and what this app draws in an answer, go with every question, whatever it is about.
+      const person = {
+        ...(userData ? { userData } : {}),
+        ...(profile ? { profile } : {}),
+        ...(panes.length > 0 ? { panes } : {}),
+      };
       const pane = attached.current;
       // An attached pane is what the question is about: its function, its
       // symbol and, once that may go, what it shows.

@@ -71,6 +71,12 @@ export interface AppContextStoreValue {
   dispatch: Dispatch<AppAction>;
   getState: () => AppState;
   subscribe: (listener: () => void) => () => void;
+  /**
+   * The store of a pane drawn inside another (`embedded-pane-store.ts`): what
+   * a pane writes of itself through it lasts as long as the pane, so nothing
+   * read from it is saved.
+   */
+  ephemeral?: true;
 }
 
 /**
@@ -424,19 +430,26 @@ function useScopedPaneId(paneId?: string): string {
 }
 
 function useUpdatePaneLayout(options: { saveDelayMs?: number } = {}) {
+  const context = useRequiredAppContext();
   const dispatch = useAppDispatch();
   const stateRef = useAppStateRef();
   const { saveDelayMs } = options;
+  const ephemeral = isAppStoreContextValue(context) && context.ephemeral === true;
   return useCallback((update: (layout: AppConfig["layout"]) => AppConfig["layout"]) => {
     const state = stateRef.current;
     const layout = update(state.config.layout);
     if (layout === state.config.layout) return;
+    if (ephemeral) {
+      // An embedded pane's settings are its own and last as long as it does.
+      dispatch({ type: "UPDATE_LAYOUT", layout });
+      return;
+    }
     const config = syncConfigActiveLayoutState(
       { ...state.config, layout }, state.paneState, state.focusedPaneId,
     );
     dispatch({ type: "SET_CONFIG", config });
     scheduleConfigSave(config, { delayMs: saveDelayMs });
-  }, [dispatch, saveDelayMs, stateRef]);
+  }, [dispatch, ephemeral, saveDelayMs, stateRef]);
 }
 
 /** Keep a content-derived pane title in its saved layout, without exposing config writes. Null leaves the title alone. */

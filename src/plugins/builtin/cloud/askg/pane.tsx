@@ -1,5 +1,6 @@
 import { CLOUD_PLAN_KEY, SignInWall } from "../../../cloud-ui";
 import {
+  Fragment,
   useCallback,
   useEffect,
   useLayoutEffect,
@@ -71,7 +72,7 @@ import {
   type ASKGSourceShare,
   resolveToolPaneTarget,
 } from "./host";
-import { createASKGPaneSession, disposeASKGPaneSession } from "./pane-session";
+import { askgDrawsPanes, createASKGPaneSession, disposeASKGPaneSession } from "./pane-session";
 import { getSharedRegistry } from "../../../registry";
 import {
   answerReadNothing,
@@ -87,7 +88,11 @@ import {
 } from "./sources";
 import { AnswerSources, answerSourceLabel } from "./answer-sources";
 import { AnswerArtifacts, PlacedBlock, useBlockColumn } from "./answer-artifacts";
+import { ANSWER_BLOCK_INSET_CELLS, ANSWER_LEAD_STYLE, ANSWER_TABLE_STYLE, answerLead } from "./answer-block";
 import { answerSegments, withoutBlockTags } from "./placed-blocks";
+import type { AppConfig } from "../../../../types/config";
+import { AnswerPane } from "./answer-pane";
+import { createAnswerPaneReader, type ASKGAnswerPane } from "./answer-panes";
 import { AnswerFollowUps, followUpKey } from "./answer-follow-ups";
 import { openSharedPane } from "../../../../shares/open";
 import { createShare, openLiveShareUrl } from "../../../../shares/api";
@@ -117,14 +122,17 @@ import {
 import { ASKGConversationSidebar } from "./sidebar";
 import { ASKG_FULL_VIEW_PANE_ID, askFullViewOffered, setAskFullViewAttention } from "./full-view";
 import { ASK_PROFILE_CLOUD_PLUGIN_ID, ASK_PROFILE_SETTING, askProfile, cleanAskProfile } from "./profile";
-import { askgStarterQuestions } from "./starters";
+import { askgStarters } from "./starters";
+import { askgNames, askgSignals, askgWatchedTickers, type ASKGSignal } from "./signals";
+import { AskFirstLook } from "./first-look";
+import type { TickerRecord } from "../../../../types/ticker";
 import {
   ASK_COLUMN_CELLS,
   ASK_CONVERSATION_COLUMN_STYLE,
+  ASK_HEADING_STYLE,
   ASK_PROSE_STYLE,
   ASK_RAIL_CELLS,
   ASK_RAIL_MIN_VIEW_CELLS,
-  ASK_READING_CHARACTERS_PER_CELL,
   AskFullViewFrame,
   AskRail,
   AskSendControl,
@@ -229,6 +237,30 @@ function upgradeLiftsCap(error: ASKGErrorState): boolean {
 }
 
 const NO_EXAMPLES: string[] = [];
+const NO_SIGNALS: ASKGSignal[] = [];
+const NO_NAMES: Array<{ symbol: string; name: string | null }> = [];
+
+/** How soon the first look reads the prices again after it comes up (the app is still fetching them at launch), and how often after. */
+const FIRST_LOOK_EARLY_MS = [2_000, 6_000, 15_000];
+const FIRST_LOOK_EVERY_MS = 60_000;
+/** How often the tab's first look reads the prices of the person's names again. */
+const FIRST_LOOK_PRICES_EVERY_MS = 5 * 60_000;
+
+/** A count that goes up when the first look should read what is on hand again; still while `active` is false. */
+function useFirstLookClock(active: boolean): number {
+  const [tick, setTick] = useState(0);
+  useEffect(() => {
+    if (!active) return;
+    const bump = () => setTick((value) => value + 1);
+    const early = FIRST_LOOK_EARLY_MS.map((delay) => setTimeout(bump, delay));
+    const every = setInterval(bump, FIRST_LOOK_EVERY_MS);
+    return () => {
+      for (const timer of early) clearTimeout(timer);
+      clearInterval(every);
+    };
+  }, [active]);
+  return tick;
+}
 const NO_SOURCES: readonly ASKGAnswerSource[] = [];
 const NO_FOLLOW_UPS: readonly string[] = [];
 
@@ -472,6 +504,27 @@ function ASKGWelcome({
   );
 }
 
+/** A pane the answer placed, where this client draws panes and the words name one it has; nothing otherwise. */
+function AnswerPaneBlock({
+  words,
+  blockId,
+  width,
+  readPane,
+  getConfig,
+  onNotice,
+}: {
+  words: string;
+  blockId: string;
+  width: number;
+  readPane: (words: string) => ASKGAnswerPane | null;
+  getConfig: () => AppConfig;
+  onNotice: (message: string) => void;
+}) {
+  const { nativePaneChrome } = useUiCapabilities();
+  const pane = nativePaneChrome ? readPane(words) : null;
+  return pane ? <AnswerPane pane={pane} blockId={blockId} width={width} getConfig={getConfig} onNotice={onNotice} /> : null;
+}
+
 function TurnView({
   turn,
   width,
@@ -494,6 +547,9 @@ function TurnView({
   onRate,
   onReason,
   onShare,
+  readPane,
+  getConfig,
+  onNotice,
 }: {
   turn: ASKGTurn;
   width: number;
@@ -522,6 +578,10 @@ function TurnView({
   onRate: (rating: ASKGFeedbackRating) => void;
   onReason: (reason: ASKGFeedbackReason) => void;
   onShare: () => void;
+  /** The pane a tag's words name, or null when this app draws none for them. */
+  readPane: (words: string) => ASKGAnswerPane | null;
+  getConfig: () => AppConfig;
+  onNotice: (message: string) => void;
 }) {
   const colors = useThemeColors();
   // The server holds back the questions to ask next and leaves the blank lines before them, which would open a gap under the answer.
@@ -552,43 +612,75 @@ function TurnView({
   const columnWidth = nativePaneChrome && !fullView ? Math.min(width, READER_MEASURE_CHARACTERS) : width;
   // A chart or a table is laid out in cells, so it takes the cells that column has.
   const blockColumn = useBlockColumn(columnWidth);
-  const answerWidth = fullView ? Math.max(24, Math.floor(blockColumn.width * ASK_READING_CHARACTERS_PER_CELL)) : columnWidth;
+  // A table typed into the answer is laid out in characters. The tab's prose is set in the reading face,
+  // so there the table takes the app's face in a frame of its own, and the cells that frame leaves it.
+  const answerWidth = fullView ? Math.max(24, blockColumn.width - ANSWER_BLOCK_INSET_CELLS) : columnWidth;
   const proseStyle = fullView ? ASK_PROSE_STYLE : undefined;
+  const tableStyle = fullView ? ANSWER_TABLE_STYLE : undefined;
+  // The Ask tab sets the sentence the answer opens on apart, as the answer.
+  const lead = useMemo(() => {
+    if (!fullView) return null;
+    const first = segments ? segments[0] : null;
+    if (segments && first?.kind !== "text") return null;
+    const text = segments ? segmentTexts?.[0] ?? "" : answer;
+    return answerLead(text, !!segments && segments.length > 1);
+  }, [answer, fullView, segmentTexts, segments]);
+  const prose = (text: string, key?: number) => (text ? (
+    <Box key={key} paddingTop={1} style={proseStyle}>
+      <MarkdownText
+        text={text}
+        lineWidth={answerWidth}
+        tableStyle={tableStyle}
+        headingStyle={fullView ? ASK_HEADING_STYLE : undefined}
+        catalog={catalog}
+        textColor={colors.text}
+        openTicker={openTicker}
+        onOpenLink={openLink}
+        readsLink={isSourceLink}
+        linkChips
+        badgeLogos
+      />
+    </Box>
+  ) : null);
+  const leadCard = lead ? (
+    <Box key="lead" paddingTop={1} flexShrink={0}>
+      <Box flexDirection="column" data-gloom-role="askg-lead" style={ANSWER_LEAD_STYLE}>
+        <MarkdownText
+          text={lead.lead}
+          catalog={catalog}
+          textColor={colors.textBright}
+          openTicker={openTicker}
+          onOpenLink={openLink}
+          readsLink={isSourceLink}
+          linkChips
+          badgeLogos
+        />
+      </Box>
+    </Box>
+  ) : null;
   return (
     <Box flexDirection="column" paddingTop={fullView ? 2 : 1}>
       {blockColumn.rule}
       <TurnQuestion text={turn.prompt} width={width} />
       {tools}
       {segments ? segments.map((segment, index) => (segment.kind === "text" ? (
-        <Box key={index} paddingTop={1} style={proseStyle}>
-          <MarkdownText
-            text={segmentTexts?.[index] ?? segment.text}
-            lineWidth={answerWidth}
-            catalog={catalog}
-            textColor={colors.text}
-            openTicker={openTicker}
-            onOpenLink={openLink}
-            readsLink={isSourceLink}
-            linkChips
-            badgeLogos
-          />
-        </Box>
+        index === 0 && lead
+          ? <Fragment key={index}>{leadCard}{prose(lead.rest)}</Fragment>
+          : prose(segmentTexts?.[index] ?? segment.text, index)
+      ) : segment.kind === "pane" ? (
+        <AnswerPaneBlock
+          key={`pane:${segment.words}`}
+          words={segment.words}
+          blockId={`${turn.id}:${index}`}
+          width={blockColumn.width}
+          readPane={readPane}
+          getConfig={getConfig}
+          onNotice={onNotice}
+        />
       ) : (
         <PlacedBlock key={index} segment={segment} width={blockColumn.width} openTicker={openTicker} />
       ))) : answerText ? (
-        <Box paddingTop={1} style={proseStyle}>
-          <MarkdownText
-            text={answer}
-            lineWidth={answerWidth}
-            catalog={catalog}
-            textColor={colors.text}
-            openTicker={openTicker}
-            onOpenLink={openLink}
-            readsLink={isSourceLink}
-            linkChips
-            badgeLogos
-          />
-        </Box>
+        lead ? <>{leadCard}{prose(lead.rest)}</> : prose(answer)
       ) : null}
       {!segments && turn.artifacts ? (
         <AnswerArtifacts
@@ -795,10 +887,10 @@ export function ASKGPane({ paneId, focused, width, height }: PaneProps) {
   // What j/k walk: each turn's tool rows (or their fold), then its answer's rating.
   const timelineIds = useMemo(
     () => state.turns.flatMap((turn) => [
-      ...turnTimelineIds(turn, openGroups),
+      ...turnTimelineIds(turn, openGroups, fullView),
       ...(canRateTurn(state, turn) ? [answerStopId(turn.id)] : []),
     ]),
-    [openGroups, state],
+    [fullView, openGroups, state],
   );
   const toolRows = useMemo(
     () => state.turns.flatMap((turn) => turn.tools),
@@ -835,22 +927,58 @@ export function ASKGPane({ paneId, focused, width, height }: PaneProps) {
   // conversation, the pane taking the keyboard again), not again with every tick: the Ask tab stays
   // mounted for hours, and a move worded in the morning is not the afternoon's.
   const firstLook = state.turns.length === 0;
-  const profileExamples = useMemo(() => {
+  // The tab's first look also says what is happening in the person's names, so it looks again while it is up.
+  const firstLookTick = useFirstLookClock(fullView && firstLook);
+  // It reads the prices of the person's names itself, in one batch as a watchlist's first load is, so what it finds does not
+  // wait on a pane that shows them; again every few minutes while it has the keyboard.
+  const profileTickers = useAppSelector((appState) => appState.tickers);
+  const [firstLookPrices, setFirstLookPrices] = useState(0);
+  const readsFirstLookPrices = fullView && firstLook && focused;
+  useEffect(() => {
+    if (!readsFirstLookPrices) return;
+    const coordinator = getSharedMarketDataCoordinator();
+    const instruments = askgWatchedTickers(profileTickers.values()).flatMap((ticker) => instrumentFromTicker(ticker) ?? []);
+    if (!coordinator || instruments.length === 0) return;
+    let live = true;
+    const read = () => {
+      coordinator.loadQuotesBatch(instruments).then(() => {
+        if (live) setFirstLookPrices((count) => count + 1);
+      }, logFailure("cloud.askg.first-look", "Reading the prices of the profile's names failed"));
+    };
+    read();
+    const timer = setInterval(read, FIRST_LOOK_PRICES_EVERY_MS);
+    return () => {
+      live = false;
+      clearInterval(timer);
+    };
+  }, [profileTickers, readsFirstLookPrices]);
+  const firstLookOffer = useMemo(() => {
     const appState = getAppState();
     const coordinator = getSharedMarketDataCoordinator();
-    return askgStarterQuestions({
-      config: appState.config,
-      tickers: appState.tickers.values(),
-      activeSymbol,
-      quoteOf: (ticker) => {
-        const stored = appState.financials.get(ticker.metadata.ticker)?.quote;
-        if (stored) return stored;
-        const instrument = instrumentFromTicker(ticker);
-        return instrument && coordinator ? resolveEntryData(coordinator.getQuoteEntry(instrument)) : null;
-      },
-      now: Date.now(),
-    });
-  }, [activeSymbol, config.portfolios, config.watchlists, firstLook, focused]);
+    const quoteOf = (ticker: TickerRecord) => {
+      const stored = appState.financials.get(ticker.metadata.ticker)?.quote;
+      if (stored) return stored;
+      const instrument = instrumentFromTicker(ticker);
+      return instrument && coordinator ? resolveEntryData(coordinator.getQuoteEntry(instrument)) : null;
+    };
+    const now = Date.now();
+    const tickers = [...appState.tickers.values()];
+    return {
+      starters: askgStarters({ config: appState.config, tickers, activeSymbol, quoteOf, now, cards: fullView }),
+      // Signals and names are the tab's: a pane's first look has no room for them.
+      signals: fullView
+        ? askgSignals({
+          config: appState.config,
+          tickers,
+          quoteOf,
+          nextEarningsOf: (ticker) => appState.financials.get(ticker.metadata.ticker)?.nextEarnings ?? null,
+          now,
+        })
+        : NO_SIGNALS,
+      names: fullView ? askgNames(tickers) : NO_NAMES,
+    };
+  }, [activeSymbol, config.portfolios, config.watchlists, firstLook, firstLookPrices, firstLookTick, focused, fullView]);
+  const profileExamples = useMemo(() => firstLookOffer.starters.map((starter) => starter.question), [firstLookOffer]);
   // With a pane attached, the question in the field is about it; the examples are not.
   const examples = attached ? NO_EXAMPLES : profileExamples;
 
@@ -918,7 +1046,7 @@ export function ASKGPane({ paneId, focused, width, height }: PaneProps) {
     const request = ++openRequestRef.current;
     let conversation: Awaited<ReturnType<typeof apiClient.askg.loadConversation>>;
     try {
-      conversation = await apiClient.askg.loadConversation(conversationId);
+      conversation = await apiClient.askg.loadConversation(conversationId, { panes: askgDrawsPanes() });
     } catch (error) {
       logFailure("cloud.askg.pane", "Load a conversation failed")(error);
       if (request !== openRequestRef.current) return;
@@ -1075,7 +1203,7 @@ export function ASKGPane({ paneId, focused, width, height }: PaneProps) {
     session.restored = true;
     const remembered = askgConversationListStore.rememberedOpen();
     if (!remembered || queuedQuestionRef.current || queuedPaneRef.current || controller.getState().turns.length > 0) return;
-    void apiClient.askg.loadConversation(remembered).then((conversation) => {
+    void apiClient.askg.loadConversation(remembered, { panes: askgDrawsPanes() }).then((conversation) => {
       const current = controller.getState();
       // A pane asked about meanwhile has the pane to itself.
       if (!conversation || current.turns.length > 0 || current.conversationId || attachedRef.current || queuedPaneRef.current) return;
@@ -1211,6 +1339,10 @@ export function ASKGPane({ paneId, focused, width, height }: PaneProps) {
   const registry = getSharedRegistry() ?? null;
   const functionCount = registry?.paneTemplates.size ?? 0;
   const sourceResolver = useMemo(() => createSourceResolver(registry), [registry, functionCount]);
+  // The panes an answer holds, read against the same functions.
+  const readAnswerPane = useMemo(() => createAnswerPaneReader(registry), [registry, functionCount]);
+  const getSessionConfig = useCallback(() => session.bindings.config, [session]);
+  const noticeError = useCallback((body: string) => notify({ body, type: "error" }), [notify]);
 
   // A source is the pane share of the view it was read from, built here, and
   // opens the way a share link does (chat's chips), in a pane of its own.
@@ -1531,7 +1663,9 @@ export function ASKGPane({ paneId, focused, width, height }: PaneProps) {
     const textWidth = Math.max(8, room - (nativePaneChrome ? 6 : 5));
     return Math.min(MAX_COMPOSER_LINES, Math.max(1, wrapTextLines(inputValue, textWidth).length));
   }, [fullView, inputValue, nativePaneChrome, sidebarWidth, width]);
-  const composerHeight = nativePaneChrome ? draftLines + 2 : draftLines;
+  // The tab's first look opens on a field with room to write a question out; a conversation's is one line until it is not.
+  const firstLookField = fullView && state.turns.length === 0;
+  const composerHeight = nativePaneChrome ? Math.max(draftLines, firstLookField ? 3 : 1) + (fullView && !firstLookField ? 1 : 2) : draftLines;
   const composerBlockHeight = nativePaneChrome ? composerHeight : composerHeight + 2;
   // The conversation keeps a readable slice no matter what else is open.
   const confirmationPreview = confirmation
@@ -1890,7 +2024,9 @@ export function ASKGPane({ paneId, focused, width, height }: PaneProps) {
     ? "Gloom is answering…"
     : state.turns.length > 0
       ? "Ask a follow-up…"
-      : "Ask Gloom a question…";
+      : fullView
+        ? "Ask about a holding, a ticker, a sector or the market…"
+        : "Ask Gloom a question…";
 
   const turns = state.turns.map((turn, index) => (
     <TurnView
@@ -1943,6 +2079,9 @@ export function ASKGPane({ paneId, focused, width, height }: PaneProps) {
         leaveSidebar();
         shareAnswer(turn);
       }}
+      readPane={readAnswerPane}
+      getConfig={getSessionConfig}
+      onNotice={noticeError}
     />
   ));
 
@@ -1999,6 +2138,9 @@ export function ASKGPane({ paneId, focused, width, height }: PaneProps) {
     </>
   );
 
+  const sendControl = (
+    <AskSendControl running={running} ready={inputValue.trim().length > 0} onSend={submitInput} onStop={() => controller.cancel()} />
+  );
   const composer = (
     <MessageComposer
       inputRef={inputRef}
@@ -2019,11 +2161,10 @@ export function ASKGPane({ paneId, focused, width, height }: PaneProps) {
       ]}
       onSubmit={submitInput}
       wrapText
-      // The Ask tab draws the field's surface, and ends it with the one control that sends or stops.
+      // The Ask tab draws the field's surface. Its one control, which sends or stops, ends the field in a
+      // conversation and sits in the field's foot on the first look.
       bare={fullView}
-      accessory={fullView ? (
-        <AskSendControl running={running} ready={inputValue.trim().length > 0} onSend={submitInput} onStop={() => controller.cancel()} />
-      ) : undefined}
+      accessory={fullView && state.turns.length > 0 ? sendControl : undefined}
     />
   );
 
@@ -2063,17 +2204,18 @@ export function ASKGPane({ paneId, focused, width, height }: PaneProps) {
         onToggleRail={toggleRail}
         onNew={newConversation}
         empty={state.turns.length === 0 && !openFailure}
-        title="Ask about your portfolio, a ticker or the market."
-        starters={examples.map((question, index) => (
-          <Button
-            key={question}
-            label={question}
-            variant="secondary"
-            height={1.5}
-            active={!inputFocused && exampleIndex === index}
-            onPress={() => askAndCompose(question)}
+        title="Ask Gloom."
+        line="Your portfolio, any ticker, the whole market. Answers come with live panes and the sources behind them."
+        firstLook={attached ? null : (
+          <AskFirstLook
+            names={firstLookOffer.names}
+            signals={firstLookOffer.signals}
+            starters={firstLookOffer.starters}
+            activeStarter={inputFocused ? null : exampleIndex}
+            onAsk={askAndCompose}
+            onAskAbout={(symbol) => askAndCompose(`What is happening with ${symbol}?`)}
           />
-        ))}
+        )}
         conversation={(
           <ScrollBox ref={scrollRef} flexGrow={1} minHeight={0} scrollY focusable={false} paddingX={2}>
             <Box flexDirection="column" style={ASK_CONVERSATION_COLUMN_STYLE}>
@@ -2084,11 +2226,11 @@ export function ASKGPane({ paneId, focused, width, height }: PaneProps) {
         prompts={prompts}
         field={composer}
         fieldFocused={inputFocused && focused}
+        fieldHint="Enter to ask · Shift+Enter for a new line"
+        send={sendControl}
         caption={lowQuota
           ? (quota === 0 ? "No questions left today" : `${quota} ${quota === 1 ? "question" : "questions"} left today`)
-          : state.turns.length === 0
-            ? "Gloom reads your panes and data to answer, and lists each source it used."
-            : null}
+          : null}
         captionTone={lowQuota && quota === 0 ? "warning" : "muted"}
         onPressColumn={leaveSidebar}
       />
