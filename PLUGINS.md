@@ -109,6 +109,7 @@ Everything exposed under `"exports"` in Gloom's `package.json` is public plugin 
 
 - Set `"minGloom"` in `gloom.json` to the earliest Gloom version whose exports your plugin requires.
 - Host APIs follow additive evolution: existing exports are deprecated with `@deprecated` before removal, and `src/public/public-api.test.ts` plus `bun run plugins:registry:check` verify compatibility across official registry plugins on every change.
+- What the host hands a report (`ctx.apiClient` and the rest of its context) is API too. `bun run plugins:registry:check` runs every function code of the official plugins that left the app as `gloom fn <CODE>`, offline, at the commits Gloom installs, and fails when one calls something the host no longer has. A plugin's own endpoints belong in its own client (`cloudRequest` from `gloomberb/cloud`), not on `ctx.apiClient`.
 
 ## Plugin translations
 

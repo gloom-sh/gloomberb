@@ -37,7 +37,7 @@ export const EXTRACTED_PLUGIN_COMMITS: Readonly<Record<string, string>> = {
   "gloom-sh/gloom-twitter": "ae1d251b404c1eca9ed989d0c24577690cb7866c",
   "gloom-sh/gloom-map": "20fbfda6b01f8286fe01f39daa04ef7ea3dfcb68",
   "gloom-sh/gloom-bio": "b70db4ee6aafecba93167401add3a78459c9502c",
-  "gloom-sh/gloom-gov": "0de012d670489e28dbc1145d3fafe5ff12372a77",
-  "gloom-sh/gloom-alt-data": "c7e8a012574723e51884c2483971d53e5f3c6bcf",
-  "gloom-sh/gloom-power": "8eccd37a53e1e3b25e5cf462f91ef354d79c093e",
+  "gloom-sh/gloom-gov": "977caa4be29152a50cfb85b22cb60c12679bcd6b",
+  "gloom-sh/gloom-alt-data": "159a9c4fa787b21e6ac3c77bb99dbaa7ea80f2c0",
+  "gloom-sh/gloom-power": "fde72af2e4936adf2a22510fc4d166fdbecfd9dc",
 };

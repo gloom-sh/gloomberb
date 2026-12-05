@@ -4,13 +4,15 @@ import { dirname, join, resolve } from "path";
 
 import { loadRegistry } from "../src/plugins/marketplace/feed";
 import type { RegistryPlugin } from "../src/plugins/marketplace/model";
+import { reviewedPluginPin } from "../src/plugins/reviewed-pins";
 
 /**
  * The registry's plugins as the two CI checks that read them see them
  * (check-registry-plugins.ts compiles them against this checkout,
  * check-packaged-registry-plugins.ts loads them in the terminal as it ships):
- * the same list, each plugin at the commit the registry reviewed, or at the
- * ref `gloomberb install` would land when the registry names no commit.
+ * the same list, each plugin at the commit users get: the one the registry
+ * reviewed, the one this checkout ships for an official repository the
+ * registry pins nothing for, or else the ref `gloomberb install` would land.
  *
  * Anything that goes wrong here (the registry or GitHub unreachable, a
  * dependency of a plugin's own that does not install) is a warning. These
@@ -121,6 +123,8 @@ export async function runWithConcurrency<T>(
 
 export interface RegistryPluginCheckout {
   id: string;
+  /** `owner/repo`, as the registry lists it. */
+  repo: string;
   dir: string;
   /** The folder `gloom install` puts it in, its repository's name. */
   installName: string;
@@ -152,6 +156,16 @@ export function linkInstallFolders(dir: string, checkouts: readonly RegistryPlug
 }
 
 /**
+ * Where a registry plugin is checked out: where onboarding, restore and
+ * auto-update put it. An official repository the registry pins nothing for
+ * lands on the commit this checkout ships for it (`EXTRACTED_PLUGIN_COMMITS`),
+ * so a change to that table is checked before it reaches anyone.
+ */
+export function registryCheckoutTarget(plugin: RegistryPlugin): Pick<RegistryPlugin, "ref" | "commit"> {
+  return reviewedPluginPin(plugin) ?? plugin;
+}
+
+/**
  * Clones every plugin the registry lists into `pluginsDir`, one folder each
  * by owner and repository, each linked under the name the installer gives it
  * (linkInstallFolders). The plugin's own dependencies are installed; the host
@@ -174,16 +188,17 @@ export async function cloneRegistryPlugins(
 
   await runWithConcurrency(listed.map((plugin, index) => ({ plugin, index })), concurrency, async ({ plugin, index }) => {
     const dir = join(pluginsDir, registryCheckoutFolder(plugin.repo!));
-    const checkout = { id: plugin.id, dir, installName: plugin.repo!.split("/")[1]! };
+    const checkout = { id: plugin.id, repo: plugin.repo!, dir, installName: plugin.repo!.split("/")[1]! };
     if (options.reuseExisting && existsSync(dir)) {
       clonedByIndex[index] = checkout;
       return;
     }
+    const target = registryCheckoutTarget(plugin);
     try {
-      await checkoutRegistryPluginAsync(plugin, `https://github.com/${plugin.repo}.git`, dir);
+      await checkoutRegistryPluginAsync(target, `https://github.com/${plugin.repo}.git`, dir);
       clonedByIndex[index] = checkout;
     } catch (error) {
-      const at = plugin.commit ?? plugin.ref;
+      const at = target.commit ?? target.ref;
       annotate("warning", `${plugin.id}: could not check out ${plugin.repo}${at ? ` at ${at}` : ""}: ${error}`);
       return;
     }
@@ -198,4 +213,36 @@ export async function cloneRegistryPlugins(
   const cloned = clonedByIndex.filter((entry): entry is RegistryPluginCheckout => entry !== undefined);
   linkInstallFolders(pluginsDir, cloned);
   return { cloned, listed: listed.length };
+}
+
+/**
+ * The error a call to something that is not there throws: a method the host's
+ * API client no longer has, a field read off undefined. Run offline, a report
+ * otherwise ends unreachable, locked or empty; one of these means its code
+ * broke on this host, as `gloom fn POWER` did on 0.20.27 with
+ * "client.getCloudPowerBoard is not a function".
+ */
+const CODE_FAULT = /\bis not a (?:function|constructor)\b|\bis not an object\b|\bCan't find variable\b|\bis not defined\b|\bCannot read propert(?:y|ies) of (?:undefined|null)\b/;
+
+function jsonObject(text: string): Record<string, unknown> | null {
+  const start = text.search(/^\{/m);
+  if (start < 0) return null;
+  try {
+    const value: unknown = JSON.parse(text.slice(start));
+    return value && typeof value === "object" ? value as Record<string, unknown> : null;
+  } catch {
+    return null;
+  }
+}
+
+/** What broke in one `gloom --json fn <CODE>` run, when its code did; null when it answered or failed for any other reason. */
+export function reportFault(run: { stdout: string; stderr: string }): string | null {
+  const bodies = [jsonObject(run.stdout), jsonObject(run.stderr)];
+  if (bodies.some((body) => body?.ok === true)) return null;
+  for (const body of bodies) {
+    const error = body?.error as { message?: unknown } | undefined;
+    if (typeof error?.message === "string") return CODE_FAULT.test(error.message) ? error.message : null;
+  }
+  // No error report at all: what an uncaught error printed.
+  return `${run.stderr}\n${run.stdout}`.split("\n").map((line) => line.trim()).find((line) => CODE_FAULT.test(line)) ?? null;
 }
