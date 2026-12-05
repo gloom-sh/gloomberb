@@ -11,7 +11,7 @@ import { Box, ScrollBox, Text, useUiCapabilities, type ScrollBoxRenderable } fro
 import { publicTickerKey } from "../../../../utils/exchanges";
 import { useOpenFilingLink } from "../../shared/open-filing";
 import { UpgradeLabel } from "../../../cloud-ui";
-import { CATALYST_DATE_WITHHELD, catalystAgency, catalystChangeText, catalystDateBasis, catalystDateText, catalystDateWithheld, catalystFacts, catalystLabel, catalystShownStatus } from "./model";
+import { CATALYST_DATE_WITHHELD, catalystAgency, catalystChangeText, catalystDateBasis, catalystDateCell, catalystDateText, catalystDateWithheld, catalystFacts, catalystLabel, catalystShownStatus } from "./model";
 import { humanLabel } from "../../shared/research-cells";
 import { usePaneRefreshKey } from "../../../../components/data-table/table-pane";
 import { loadCatalystDetail } from "./client";
@@ -94,8 +94,8 @@ export function CatalystEventDetail({ event, accessKey, snapshot, width, height,
       onActivate={(row) => { setRevisionId(row.revisionId); setTab("evidence"); }}
       renderCell={(row, column) => {
         const text = column.id === "revision" ? String(row.revision) : column.id === "observed" ? catalystDateText(row, "observed") : column.id === "status" ? humanLabel(row.status) : column.id === "enrollment" ? enrollmentValue(row) === null ? MISSING_VALUE : `${enrollmentValue(row)?.toLocaleString("en-US")} ${enrollmentBasis(row)}` : row.changes.map(catalystChangeText).join("; ") || "First observed";
-        // The days an observation and its changes draw first export as ISO.
-        return column.id === "observed" || column.id === "changes" ? daysInTextCell(text) : { text };
+        // An observation drawn on the reader's clock exports its instant; the days its changes draw first export as ISO.
+        return column.id === "observed" ? catalystDateCell(row, "observed") : column.id === "changes" ? daysInTextCell(text) : { text };
       }}
       bodyAfter={data?.access && data.access.lockedRows > 0 ? <UpgradeLabel text="Upgrade for complete event history" onPress={openUpgrade} role="catalyst-history-upgrade" /> : undefined}
       emptyStateTitle="History is collecting." /></PaneStatusBody>

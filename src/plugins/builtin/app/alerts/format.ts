@@ -118,6 +118,19 @@ export function formatQuoteChecked(alert: AlertRule): string {
 }
 
 /**
+ * What an export writes for the Quote cell where the cell is a date or time: a settled close's session
+ * date, or the quote's instant in UTC as the column's `Quote (UTC)` header says, its marks kept
+ * (◷2026-11-20T23:20:00Z close). Null where the cell is words, which export as drawn.
+ */
+export function quoteCheckedValue(alert: AlertRule): string | null {
+  const basis = alert.metric ? closeBasis(alert.metric) : null;
+  if (basis && alert.lastDailyClose && !alert.lastCheckError) return alert.lastDailyClose;
+  if (basis || alert.lastCheckError || !alert.lastQuoteUpdatedAt) return null;
+  const at = isoUtc(alert.lastQuoteUpdatedAt);
+  return at ? `${alert.lastQuoteSource === "delayed" ? "◷" : ""}${at}${alert.lastQuoteClosed ? " close" : ""}` : null;
+}
+
+/**
  * The detail's Quote line: the quote's own instant to the second with its feed
  * (2026-11-20T23:20:59Z · delayed), or the close a daily rule read
  * (2026-11-20 close); the row's cell otherwise.

@@ -40,6 +40,7 @@ import {
   formatQuoteChecked,
   isoUtc,
   quoteAsOfText,
+  quoteCheckedValue,
   listingWithCurrency,
   measureLabel,
   relativeTime,
@@ -503,13 +504,15 @@ function PriceAlertsPane({ focused, width, height }: PaneProps) {
         return { text: triggerLabel(alert) };
       case "session":
         return { text: alertSessionLabel(alert, true) };
-      case "quote":
+      case "quote": {
+        // A settled close exports as its session date, a quote's time as its UTC instant (the text is on the reader's clock).
+        const value = quoteCheckedValue(alert);
         return {
           text: formatQuoteChecked(alert),
-          // A settled close exports as its session date.
-          ...(alert.metric && closeBasis(alert.metric) && alert.lastDailyClose && !alert.lastCheckError ? { value: alert.lastDailyClose } : {}),
+          ...(value ? { value } : {}),
           color: alert.lastCheckError ? colors.negative : colors.textDim,
         };
+      }
       case "triggered":
         return {
           text: alert.triggeredAt ? relativeTime(alert.triggeredAt) : MISSING_VALUE,

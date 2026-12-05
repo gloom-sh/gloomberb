@@ -85,7 +85,6 @@ export async function readCodeRegistry(
   }
 }
 
-
 /** "the desktop app", "the terminal app": where a plugin that does not run on the command line does. */
 function whereItRuns(targets: readonly PluginTarget[] | undefined): string {
   const places = [

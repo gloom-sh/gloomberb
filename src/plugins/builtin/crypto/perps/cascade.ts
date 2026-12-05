@@ -90,7 +90,8 @@ export const printKey = (row: PerpLiquidationPrint) => `${row.marketId}:${row.ev
 
 export function printCellText(row: PerpLiquidationPrint, id: PrintColumnId): string {
   if (id === "eventAt") return stamp(row.eventAt, true);
-  if (id === "receivedAt") return row.receivedAt.slice(11, 19);
+  // To the second on the reader's clock, as its header (`Received SGT`) says; the cell exports the instant.
+  if (id === "receivedAt") return formatReaderClock(Date.parse(row.receivedAt), true) || MISSING_VALUE;
   if (id === "venue") return venueName(row.venue);
   if (id === "symbol") return row.symbol;
   if (id === "side") return row.side === "long" ? "Long" : "Short";
@@ -170,6 +171,14 @@ const DEPTH_COLUMNS: Record<DepthColumnId, DataTableColumn> = {
 export const DEPTH_COLUMN_IDS: DepthColumnId[] = ["venue", "symbol", "mid", "bid05", "ask05", "bid1", "ask1", "bid2", "ask2", "reach", "observedAt"];
 export const depthColumns = (width: number) => fit(DEPTH_COLUMNS, DEPTH_COLUMN_IDS, [["reach"], ["mid"], ["observedAt"], ["bid2", "ask2"], ["bid05", "ask05"]], width);
 export const depthColumnLabel = (id: DepthColumnId) => DEPTH_COLUMNS[id].label;
+/**
+ * A time column's name on the reader's clock (`Time`, headed `Time SGT` in the text as in the pane); undefined for
+ * any other column. Exports keep the UTC label and the instant.
+ */
+export const cascadeClockLabel = (id: LiquidationColumnId | PrintColumnId | DepthColumnId): string | undefined =>
+  id === "lastEventAt" ? LIQUIDATION_COLUMNS[id].clockLabel
+    : id === "eventAt" || id === "receivedAt" ? printColumnsFor("")[id].clockLabel
+      : id === "observedAt" ? DEPTH_COLUMNS[id].clockLabel : undefined;
 
 /** A band wider than the book the venue returned holds at least what the book shows: `≥57.58M`. */
 const bandFraction = (id: string) => DEPTH_BANDS.find((band) => id.endsWith(band.key))!.fraction;

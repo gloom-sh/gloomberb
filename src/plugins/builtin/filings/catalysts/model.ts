@@ -1,11 +1,12 @@
 import { MISSING_VALUE } from "../../../../utils/format";
-import { formatDay, formatDayTime } from "../../../../components/ui/day-cell";
+import { daysInTextCell, formatDay, formatDayTime } from "../../../../components/ui/day-cell";
 import { formatDaysInText } from "../../../../utils/day-format";
 import type { CatalystEvent, CatalystFilters, CatalystResponse, CatalystType } from "../../../../api-client/catalysts";
-import type { DataTableColumn, TableSection } from "../../../../components";
+import type { DataTableCell, DataTableColumn, TableSection } from "../../../../components";
 import { markHiddenTableColumns } from "../../../../components/ui/table-layout";
 import { publicTickerKey } from "../../../../utils/exchanges";
 import { humanLabel, type StateTone } from "../../shared/research-cells";
+import { readerDate } from "../../../../utils/utc-time";
 
 export const CATALYST_TABS = [{ value: "calendar", label: "Calendar" }, { value: "changes", label: "Changes" }] as const;
 export type CatalystTab = typeof CATALYST_TABS[number]["value"];
@@ -93,6 +94,16 @@ export const catalystDateText = (event: CatalystEvent, read: CatalystDateRead = 
   if (catalystListedField(event, read) === "observed") return formatDayTime(event.observedAt);
   const date = catalystDate(event, read);
   return /^\d{4}-\d{2}-\d{2}$/.test(date) ? formatDay(date) : date;
+};
+/**
+ * A catalyst's date as a table cell: its text (catalystDateText) and what an
+ * export writes. An observation's text is on the reader's clock, so it exports
+ * the instant itself (`2026-12-04T20:00:00Z` under `Observed (UTC)`), never a
+ * time read back from the text; a day exports as its ISO day.
+ */
+export const catalystDateCell = (event: CatalystEvent, read: CatalystDateRead = "any"): Pick<DataTableCell, "text" | "value"> => {
+  const text = catalystDateText(event, read);
+  return catalystListedField(event, read) === "observed" ? { text, value: event.observedAt } : daysInTextCell(text);
 };
 export type FitColumn = DataTableColumn & { min?: number };
 
@@ -271,9 +282,12 @@ export function catalystSections(rows: readonly CatalystEvent[], read: CatalystD
   return sections;
 }
 
-/** The calendar groups by the month of the date it shows; the change feed by the day a change was observed. */
+/**
+ * The calendar groups by the month of the date it shows; the change feed by
+ * the reader's day a change was observed, as its rows' times read.
+ */
 function catalystSection(event: CatalystEvent, read: CatalystDateRead, changes: boolean): string {
-  if (changes) return formatDay(event.observedAt);
+  if (changes) return formatDay(readerDate(Date.parse(event.observedAt)));
   const field = catalystListedField(event, read);
   if (catalystDateWithheld(event, field)) return CATALYST_DATE_WITHHELD;
   const date = catalystDate(event, field);

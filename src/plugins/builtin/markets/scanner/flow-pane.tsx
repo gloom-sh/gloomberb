@@ -155,7 +155,8 @@ function renderCell(
   const rightColor = event.right === "C" ? colors.positive : colors.negative;
   switch (column.id) {
     case "time":
-      return { text: formatFlowTime(event.at), color: colors.textDim };
+      // Drawn on the reader's clock; an export writes the instant under `TIME UTC`.
+      return { text: formatFlowTime(event.at), value: new Date(event.at).toISOString(), color: colors.textDim };
     case "ticker":
       return {
         text: event.underlying,

@@ -2,7 +2,7 @@ import { MISSING_VALUE } from "../../../../utils/format";
 import type { PerpBoardPayload, PerpBoardRow, PerpDepthRow, PerpLiquidationMarket, PerpLiquidationPrint, PerpLiquidationsPayload } from "../../../../api-client/perps";
 import type { HeadlessBundleResult, HeadlessBundleSection, HeadlessPaneColumn, HeadlessPaneContext, HeadlessPaneLoadArgs, HeadlessPaneRow } from "../../../../types/headless";
 import type { HeadlessPaneDefinition } from "../../../../types/plugin";
-import { DEPTH_COLUMN_IDS, depthBandTotals, depthBookReach, depthCellText, depthColumnLabel, depthFloorBands, depthFreshness, depthStaleNote, downStreams, LIQUIDATION_COLUMN_IDS, liquidationCellText, liquidationColumnLabel, liquidationFreshness,
+import { cascadeClockLabel, DEPTH_COLUMN_IDS, depthBandTotals, depthBookReach, depthCellText, depthColumnLabel, depthFloorBands, depthFreshness, depthStaleNote, downStreams, LIQUIDATION_COLUMN_IDS, liquidationCellText, liquidationColumnLabel, liquidationFreshness,
   PRINT_COLUMN_IDS, printCellText, printColumnLabel, type DepthColumnId, type LiquidationColumnId, type PrintColumnId } from "./cascade";
 import { boardSearchText, fetchPerpSelection, fetchPerpsBoard, fetchPerpsCompare, fetchPerpsDepth, fetchPerpsHistory, fetchPerpsLiquidations, fetchPerpsRankings, marketQuery, nearestPerpMarkets } from "./client";
 import { perpFreshness } from "./freshness";
@@ -84,8 +84,11 @@ const REVISION_COLUMNS: HeadlessPaneColumn[] = [
 
 // Liquidations and depth print what their tabs' cells show, through the same formatters.
 const LIQUIDATION_RIGHT = new Set<string>(["long24h", "short24h", "long7d", "short7d", "count24h", "notionalUsd", "price", "quantity", "mid", "bid05", "ask05", "bid1", "ask1", "bid2", "ask2", "reach"]);
-const cascadeColumn = <Id extends string>(id: Id, header: string, format: (row: HeadlessPaneRow) => string): HeadlessPaneColumn =>
-  ({ key: id === "reach" ? "bidReach" : id, header, ...(LIQUIDATION_RIGHT.has(id) ? { align: "right" as const } : {}), format: (_, row) => format(row) });
+// A time column's text is on the reader's clock and its header names that zone; its export keeps the UTC header and instant.
+const cascadeColumn = <Id extends LiquidationColumnId | PrintColumnId | DepthColumnId>(id: Id, header: string, format: (row: HeadlessPaneRow) => string): HeadlessPaneColumn => {
+  const clock = cascadeClockLabel(id);
+  return { key: id === "reach" ? "bidReach" : id, header, ...(clock ? { clockHeader: clock } : {}), ...(LIQUIDATION_RIGHT.has(id) ? { align: "right" as const } : {}), format: (_, row) => format(row) };
+};
 const LIQUIDATION_TEXT_COLUMNS = LIQUIDATION_COLUMN_IDS.map((id: LiquidationColumnId) => cascadeColumn(id, liquidationColumnLabel(id), (row) => liquidationCellText(row as unknown as PerpLiquidationMarket, id)));
 const printTextColumns = (base: string) => PRINT_COLUMN_IDS.map((id: PrintColumnId) => cascadeColumn(id, printColumnLabel(id, base), (row) => printCellText(row as unknown as PerpLiquidationPrint, id)));
 const DEPTH_TEXT_COLUMNS = DEPTH_COLUMN_IDS.map((id: DepthColumnId) => cascadeColumn(id, depthColumnLabel(id), (row) => depthCellText(row as unknown as PerpDepthRow, id)));

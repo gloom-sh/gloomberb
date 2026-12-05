@@ -29,6 +29,8 @@ const COLUMNS: DataTableColumn[] = [
 ];
 
 function renderCell(row: AdrPairInputRow, column: DataTableColumn): DataTableCell {
+  // The time draws on the reader's clock; an export writes its UTC instant under `As of (UTC)`.
+  if (column.id === "asOf") return { text: row.asOf, ...(row.asOfAt ? { value: row.asOfAt } : {}) };
   return { text: String(row[column.id as keyof AdrPairInputRow] ?? "") };
 }
 

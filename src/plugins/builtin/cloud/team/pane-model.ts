@@ -15,6 +15,7 @@ import {
 } from "../../../../team/model";
 import type { TeamPaneSection } from "../../../../team/pane-request";
 import { formatWeekdayDay } from "../../../../utils/datetime-format";
+import { readerDate } from "../../../../utils/utc-time";
 
 /** In the order the number keys pick them: 1 is the feed, where the pane opens. */
 export const TEAM_PANE_SECTIONS: readonly { value: TeamPaneSection; label: string }[] = [
@@ -58,15 +59,12 @@ export function teamActivityTarget(teamId: string, item: TeamActivityItem): Team
 export function feedDayLabel(at: string, now = Date.now()): string {
   const time = new Date(at).getTime();
   if (!Number.isFinite(time)) return "Earlier";
-  const midnight = (value: number) => {
-    const date = new Date(value);
-    return new Date(date.getFullYear(), date.getMonth(), date.getDate()).getTime();
-  };
-  // Rounded, since a day with a DST change is 23 or 25 hours long.
-  const daysAgo = Math.round((midnight(now) - midnight(time)) / 86_400_000);
+  // The reader's days, as the lines' times read (formatClockTime), whatever the host's zone.
+  const day = readerDate(time), today = readerDate(now);
+  const daysAgo = Math.round((Date.parse(today) - Date.parse(day)) / 86_400_000);
   if (daysAgo <= 0) return "Today";
   if (daysAgo === 1) return "Yesterday";
-  return formatWeekdayDay(at, { year: new Date(time).getFullYear() !== new Date(now).getFullYear() });
+  return formatWeekdayDay(at, { year: day.slice(0, 4) !== today.slice(0, 4) });
 }
 
 /** The feed line a control of the ring belongs to: one id per line, by its place. */

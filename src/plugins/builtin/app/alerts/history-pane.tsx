@@ -90,7 +90,10 @@ function alertHistoryCell(item: HistoryRow, column: Pick<DataTableColumn, "id">,
       ...(item.owesFigure ? {} : { mayBeBlank: true }),
     };
   }
+  // Times draw on the reader's clock; an export writes their instants under the `(UTC)` headers.
+  const instant = column.id === "time" ? item.time : column.id === "quote" ? item.quoteAt : null;
   return {
+    ...(instant ? { value: instant } : {}),
     text:
       column.id === "time" ? stamp(item.time)
         : column.id === "kind" ? alertKindLabel(item.kind)

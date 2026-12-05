@@ -1,4 +1,4 @@
-import type { HeadlessPaneDefinition } from "../../../../../types/headless";
+import type { HeadlessPaneDefinition, HeadlessPaneRow } from "../../../../../types/headless";
 import type { Quote } from "../../../../../types/financials";
 import { dollarPairLabel, issuerDepositaryPair, listingDepositaryPair, spotFromUsdValue, spotRateKind, pairPriceInput } from "../../../../../market-data/depositary-pair";
 import { loadHeadlessFinancials, resolveHeadlessInstrument } from "../../../shared/headless-market-data";
@@ -11,6 +11,7 @@ import { logFailure } from "../../../../../utils/log-failure";
 import {
   adrPairComparison, adrPairFigures, adrPairInputRows, adrPairLegs,
   ahPairFigures, ahPairInputRows, dShareFigures, dShareInputRows, ADR_PAIR_TEMPLATE_ID,
+  type AdrPairInputRow,
 } from "./model";
 import {
   ahPairOf, ahPairSide, compareAhPair, compareDSharePair,
@@ -18,6 +19,8 @@ import {
 } from "../../../../../market-data/ah-pair";
 import { mayBeAhLine } from "./ah";
 import { errorMessage } from "../../../../../utils/errors";
+import { formatReaderDayTime } from "../../../../../utils/utc-time";
+import { MISSING_VALUE } from "../../../../../utils/format";
 
 /** Words that ask for this report's figures without being its code: `fn CCL` answers with ADR. */
 export const ADR_PAIR_KEYWORDS = [
@@ -146,9 +149,21 @@ const INPUT_COLUMNS = [
   { key: "listing", header: "Listing" },
   { key: "role", header: "Role" },
   { key: "price", header: "Price", align: "right" as const },
-  { key: "asOf", header: "As of (UTC)", clockHeader: "As of" },
+  // The text reads the time on the reader's clock, as the tab draws it; exports keep the UTC instant.
+  { key: "asOf", header: "As of (UTC)", clockHeader: "As of", textFormat: inputTimeText },
   { key: "session", header: "Session" },
 ];
+
+/** An input's time as the tab draws it (its `asOf`), from the instant the row exports. */
+function inputTimeText(value: unknown): string {
+  const time = typeof value === "string" ? Date.parse(value) : Number.NaN;
+  return Number.isFinite(time) ? formatReaderDayTime({ time, dateOnly: false }) : MISSING_VALUE;
+}
+
+/** Input rows as a report table's rows: `asOf` is the instant in ISO UTC, so an export writes UTC under `As of (UTC)`. */
+function inputTableRows(rows: readonly AdrPairInputRow[]): HeadlessPaneRow[] {
+  return rows.map(({ opens: _opens, asOf: _shown, asOfAt, ...row }) => ({ ...row, asOf: asOfAt }));
+}
 
 /** The A+H and/or D-share figures and inputs as report sections, omitting listings already in `listed`. */
 function ahSections(read: AhRead, listed: readonly string[] = []) {
@@ -205,7 +220,7 @@ function ahSections(read: AhRead, listed: readonly string[] = []) {
     sections.push({
       title: read.dComparison ? "Share-class inputs" : "A+H inputs",
       columns: INPUT_COLUMNS,
-      rows: inputRows.map(({ opens: _opens, ...row }) => row),
+      rows: inputTableRows(inputRows),
     });
   }
   return sections;
@@ -330,7 +345,7 @@ export const adrPairHeadless: HeadlessPaneDefinition<"bundle"> = {
         {
           title: "Inputs",
           columns: INPUT_COLUMNS,
-          rows: rows.map(({ opens: _opens, ...row }) => row),
+          rows: inputTableRows(rows),
         },
         ...hasComparison(ah) ? ahSections(ah, rows.map((row) => row.listing)) : [],
       ],

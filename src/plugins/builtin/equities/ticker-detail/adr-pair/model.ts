@@ -124,10 +124,19 @@ export interface AdrPairInputRow {
   listing: string;
   role: string;
   price: string;
+  /** When the row's price was set, on the reader's clock. */
   asOf: string;
+  /** That instant in ISO, as an export writes it; null when the price has no time. */
+  asOfAt: string | null;
   session: string;
   /** The listing a row opens, none for the spot rate. */
   opens: string | null;
+}
+
+/** A leg's time: `asOf` on the reader's clock for the tab and the text report, `asOfAt` the instant an export writes. */
+function legStamp(value: number | null, now: number): Pick<AdrPairInputRow, "asOf" | "asOfAt"> {
+  return value == null || !Number.isFinite(value) ? { asOf: MISSING_VALUE, asOfAt: null }
+    : { asOf: formatReaderDayTime({ time: value, dateOnly: false }, now), asOfAt: new Date(value).toISOString() };
 }
 
 function sessionText(input: PairPriceInput): string {
@@ -156,22 +165,21 @@ export function adrPairInputRows(
   now = Date.now(),
 ): AdrPairInputRow[] {
   const { home, receipt, spot, ratio } = comparison;
-  const time = (value: number | null) => value == null ? MISSING_VALUE : formatReaderDayTime({ time: value, dateOnly: false }, now);
   const kind = spotRateKind(home.currency);
   return [
     {
       id: "home", listing: home.symbol, role: `Home, ${ratioCount(ratio)} per ADR`,
       price: formatMarketPriceWithCurrency(home.price, home.currency, { ...legPriceOptions(home, quotes.home), currencyCode: true }),
-      asOf: time(home.observedAt), session: sessionText(home), opens: home.symbol,
+      ...legStamp(home.observedAt, now), session: sessionText(home), opens: home.symbol,
     },
     {
       id: "receipt", listing: receipt.symbol, role: "ADR",
-      price: formatMarketPriceWithCurrency(receipt.price, receipt.currency, legPriceOptions(receipt, quotes.receipt)), asOf: time(receipt.observedAt),
+      price: formatMarketPriceWithCurrency(receipt.price, receipt.currency, legPriceOptions(receipt, quotes.receipt)), ...legStamp(receipt.observedAt, now),
       session: sessionText(receipt), opens: receipt.symbol,
     },
     ...spot ? [{
       id: "spot" as const, listing: dollarPairLabel(home.currency), role: kind ? `Spot, ${kind}` : "Spot",
-      price: formatPairRate(spot.rate), asOf: time(spot.observedAt), session: "", opens: null,
+      price: formatPairRate(spot.rate), ...legStamp(spot.observedAt, now), session: "", opens: null,
     }] : [],
   ];
 }
@@ -212,16 +220,15 @@ export function ahPairInputRows(
   now = Date.now(),
 ): AdrPairInputRow[] {
   const { h, a, spot } = comparison;
-  const time = (value: number | null) => value == null ? MISSING_VALUE : formatReaderDayTime({ time: value, dateOnly: false }, now);
   const leg = (id: "h-share" | "a-share", role: string, input: PairPriceInput, quote: Quote | null | undefined): AdrPairInputRow => ({
     id, listing: input.symbol, role,
     price: formatMarketPriceWithCurrency(input.price, input.currency, { ...legPriceOptions(input, quote), currencyCode: true }),
-    asOf: time(input.observedAt), session: sessionText(input), opens: input.symbol,
+    ...legStamp(input.observedAt, now), session: sessionText(input), opens: input.symbol,
   });
   return [
     ...listed.some((key) => ahListingKey(key) === h.symbol) ? [] : [leg("h-share", "H share", h, quotes.h)],
     ...listed.some((key) => ahListingKey(key) === a.symbol) ? [] : [leg("a-share", "A share", a, quotes.a)],
-    ...spot ? [{ id: "ah-spot" as const, listing: AH_SPOT_LABEL, role: "Spot", price: formatPairRate(spot.rate), asOf: time(spot.observedAt), session: "", opens: null }] : [],
+    ...spot ? [{ id: "ah-spot" as const, listing: AH_SPOT_LABEL, role: "Spot", price: formatPairRate(spot.rate), ...legStamp(spot.observedAt, now), session: "", opens: null }] : [],
   ];
 }
 
@@ -261,17 +268,16 @@ export function dShareInputRows(
 ): AdrPairInputRow[] {
   const { d, a, h, eurCny, eurHkd } = comparison;
   const hasListed = (symbol: string) => listed.some((key) => ahListingKey(key) === symbol);
-  const time = (value: number | null) => value == null ? MISSING_VALUE : formatReaderDayTime({ time: value, dateOnly: false }, now);
   const leg = (id: "d-share" | "a-share" | "h-share", role: string, input: PairPriceInput, quote: Quote | null | undefined): AdrPairInputRow => ({
     id, listing: input.symbol, role,
     price: formatMarketPriceWithCurrency(input.price, input.currency, { ...legPriceOptions(input, quote), currencyCode: true }),
-    asOf: time(input.observedAt), session: sessionText(input), opens: input.symbol,
+    ...legStamp(input.observedAt, now), session: sessionText(input), opens: input.symbol,
   });
   return [
     ...hasListed(d.symbol) ? [] : [leg("d-share", "D share", d, quotes.d)],
     ...h && !hasListed(h.symbol) ? [leg("h-share", "H share", h, quotes.h)] : [],
     ...hasListed(a.symbol) ? [] : [leg("a-share", "A share", a, quotes.a)],
-    ...eurCny ? [{ id: "d-a-spot" as const, listing: D_A_SPOT_LABEL, role: "Spot", price: formatPairRate(eurCny.rate), asOf: time(eurCny.observedAt), session: "", opens: null }] : [],
-    ...eurHkd ? [{ id: "d-h-spot" as const, listing: D_H_SPOT_LABEL, role: "Spot", price: formatPairRate(eurHkd.rate), asOf: time(eurHkd.observedAt), session: "", opens: null }] : [],
+    ...eurCny ? [{ id: "d-a-spot" as const, listing: D_A_SPOT_LABEL, role: "Spot", price: formatPairRate(eurCny.rate), ...legStamp(eurCny.observedAt, now), session: "", opens: null }] : [],
+    ...eurHkd ? [{ id: "d-h-spot" as const, listing: D_H_SPOT_LABEL, role: "Spot", price: formatPairRate(eurHkd.rate), ...legStamp(eurHkd.observedAt, now), session: "", opens: null }] : [],
   ];
 }

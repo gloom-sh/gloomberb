@@ -275,14 +275,25 @@ export function gpuAxisLabels(low: number, high: number, cells: number, room: { 
 export const gpuEventDate = (event: Pick<GpuEvent, "origin" | "effectiveAt" | "observedAt">) =>
   event.origin === "published" ? event.effectiveAt ?? event.observedAt : event.observedAt;
 
-/** Price changes as a timeline: one section per UTC day, newest first, keeping the server's order within a day. */
+/**
+ * The day a change is listed under: a published notice's effective date as written, an observed change's
+ * day on the reader's clock, as its row's time reads (`Observed 04:00 SGT`).
+ */
+function gpuEventDay(event: Pick<GpuEvent, "origin" | "effectiveAt" | "observedAt">): string {
+  const at = gpuEventDate(event);
+  const instant = event.origin === "published" ? Number.NaN : Date.parse(at);
+  return Number.isFinite(instant) ? readerDate(instant) : at.slice(0, 10);
+}
+
+/** Price changes as a timeline: one section per day (gpuEventDay), newest first, keeping the server's order within a day. */
 export function gpuEventSections(events: readonly GpuEvent[]): { label: string; items: GpuEvent[] }[] {
   const days = new Map<string, GpuEvent[]>();
   for (const event of [...events].sort((a, b) => gpuEventDate(b).localeCompare(gpuEventDate(a)))) {
-    const day = gpuEventDate(event).slice(0, 10);
+    const day = gpuEventDay(event);
     days.set(day, [...(days.get(day) ?? []), event]);
   }
-  return [...days].map(([day, items]) => ({ label: formatWeekdayDay(`${day}T00:00:00Z`, { timeZone: "UTC", year: true }), items }));
+  return [...days].sort(([a], [b]) => b.localeCompare(a))
+    .map(([day, items]) => ({ label: formatWeekdayDay(`${day}T00:00:00Z`, { timeZone: "UTC", year: true }), items }));
 }
 
 export interface GpuAvailability { label: string; tone: "positive" | "warning" | "muted" }
