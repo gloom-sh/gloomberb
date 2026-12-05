@@ -29,6 +29,15 @@ function declaredShortcuts(plugin: RegistryPlugin): RegistryPluginShortcut[] {
   ));
 }
 
+/** Every code an offerable plugin declares, with its plugin, in the feed's order. */
+export function offeredShortcuts(
+  registry: readonly RegistryPlugin[],
+): { plugin: RegistryPlugin; shortcut: RegistryPluginShortcut }[] {
+  return registry.flatMap((plugin) => (
+    isOfferablePlugin(plugin) ? declaredShortcuts(plugin).map((shortcut) => ({ plugin, shortcut })) : []
+  ));
+}
+
 /** The offerable plugin that declares `code` (any case), with its shortcut, or null. */
 export function findOfferedShortcut(
   registry: readonly RegistryPlugin[],
@@ -36,12 +45,7 @@ export function findOfferedShortcut(
 ): { plugin: RegistryPlugin; shortcut: RegistryPluginShortcut } | null {
   const wanted = code.trim().toUpperCase();
   if (!wanted) return null;
-  for (const plugin of registry) {
-    if (!isOfferablePlugin(plugin)) continue;
-    const shortcut = declaredShortcuts(plugin).find((entry) => entry.code.trim().toUpperCase() === wanted);
-    if (shortcut) return { plugin, shortcut };
-  }
-  return null;
+  return offeredShortcuts(registry).find(({ shortcut }) => shortcut.code.trim().toUpperCase() === wanted) ?? null;
 }
 
 /** Installed means loaded, listed under its id, or checked out under its repository's folder. */
