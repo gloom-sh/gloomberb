@@ -33,7 +33,6 @@ export type AppendLiveQuotePointOptions = { assetCategory?: string } & (
     resolution: ManualChartResolution;
     exchange?: string;
     extendedHours?: boolean;
-    observedAt?: number;
   });
 
 /** PricePoint history has no declared bond price convention. A quote cannot
@@ -110,28 +109,6 @@ export function quoteBelongsToLatestBar(
 
 function finiteOrFallback(value: number | undefined, fallback: number): number {
   return typeof value === "number" && Number.isFinite(value) ? value : fallback;
-}
-
-function withoutBarVolume(point: PricePoint): PricePoint {
-  const { volume: _v, volumeBasis: _vb, venueVolume: _vv, ...rest } = point;
-  return rest;
-}
-
-function keepsMultiSessionVolume(
-  quote: Quote,
-  quoteTime: number,
-  resolution: ManualChartResolution,
-  venue: string | undefined,
-  observedAt: number | undefined,
-): boolean {
-  if (resolution !== "1wk" && resolution !== "1mo") return true;
-  const observationDay = calendarBarStart(quoteTime, "1d", venue, false);
-  if (observedAt !== undefined) {
-    return calendarBarStart(observedAt, "1d", venue, false) === observationDay;
-  }
-  const declaredDay = quoteTradingDay(quote);
-  return (!declaredDay || declaredDay === observationDay)
-    && startsCalendarPeriod(observationDay, resolution, venue);
 }
 
 function mergeQuoteIntoLatestBar(latest: PricePoint, quotePrice: number, range?: QuoteSessionRange | null): PricePoint {
@@ -251,7 +228,7 @@ function positiveWithin(quote: Quote, price: number, value: number | undefined):
 }
 
 /** True when the session on `day` (venue-local date) is the first of its week or month at the venue. */
-export function startsCalendarPeriod(day: string, resolution: "1wk" | "1mo", venue: string | undefined): boolean {
+function startsCalendarPeriod(day: string, resolution: "1wk" | "1mo", venue: string | undefined): boolean {
   const zone = sessionCalendarTimeZone(venue);
   if (!zone) return false;
   const before = latestRegularSessionClose(venue,
@@ -365,10 +342,7 @@ export function appendLiveQuotePoint(
     if (hasLikelyQuoteUnitMismatch({ currency: quote.currency, price: latest.close }, { currency: quote.currency, price: nominal.price })) return points;
     // A candle of the week or month the session is in closes on it; any other chart takes it as a point of its own.
     if (options.mode === "ohlc" && quoteBelongsToLatestBar(latestTime, nominal.time, options.resolution, venue)) {
-      const merged = mergeQuoteIntoLatestBar(latest, nominal.price);
-      const point = keepsMultiSessionVolume(quote, nominal.time, options.resolution, venue, options.observedAt)
-        ? merged : withoutBarVolume(merged);
-      return [...points.slice(0, -1), point];
+      return [...points.slice(0, -1), mergeQuoteIntoLatestBar(latest, nominal.price)];
     }
     return [...points, { date: new Date(nominal.time), close: nominal.price, sessionClose: true }];
   }
@@ -412,18 +386,14 @@ export function appendLiveQuotePoint(
     const merged = options.mode === "ohlc" || latest.high != null || latest.low != null
       ? mergeQuoteIntoLatestBar(latest, quotePrice)
       : { ...latest, close: quotePrice };
-    const point = options.mode === "ohlc" && !keepsMultiSessionVolume(quote, quoteTime, options.resolution, venue, options.observedAt)
-      ? withoutBarVolume(merged) : merged;
-    return [...points.slice(0, -1), point];
+    return [...points.slice(0, -1), merged];
   }
 
   if (options.mode === "ohlc") {
     if ((afterHoursStart === undefined || latestTime >= afterHoursStart)
       && quoteBelongsToLatestBar(latestTime, quoteTime, options.resolution, venue)) {
       const merged = mergeQuoteIntoLatestBar(latest, quotePrice, range);
-      const point = keepsMultiSessionVolume(quote, quoteTime, options.resolution, venue, options.observedAt)
-        ? merged : withoutBarVolume(merged);
-      return [...points.slice(0, -1), point];
+      return [...points.slice(0, -1), merged];
     }
     if (closingPrint) return onSameVenueDay(latestTime, quoteTime, venue)
       ? [...points, { date: new Date(observation.time), close: quotePrice, sessionClose: true }] : points;

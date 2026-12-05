@@ -117,21 +117,10 @@ describe("appendLiveQuotePoint", () => {
   });
 
   test("a weekly bar already holding days of its week keeps its open and widens to the session's range", () => {
-    const weekly: PricePoint[] = [
-      { date: new Date("2026-10-05T00:00:00Z"), open: 335, high: 342, low: 333, close: 340, volume: 650_000 },
-      { date: new Date("2026-10-12T00:00:00Z"), open: 340, high: 348, low: 338, close: 342, volume: 159_000 },
-    ];
+    const weekly: PricePoint[] = [{ date: new Date("2026-10-12T00:00:00Z"), open: 340, high: 348, low: 338, close: 342 }];
     const quote = quoteFixture({ symbol: "AAPL", price: 349, open: 345, high: 350, low: 344, lastUpdated: Date.parse("2026-10-16T17:00:00Z") });
-    const unverified = appendLiveQuotePoint(weekly, quote, { now: quote.lastUpdated, mode: "ohlc", resolution: "1wk", exchange: "NASDAQ" });
-    expect(unverified[0]?.volume).toBe(650_000);
-    expect(unverified.at(-1)).toMatchObject({ open: 340, high: 350, low: 338, close: 349 });
-    expect(unverified.at(-1)?.volume).toBeUndefined();
-
-    // When observedAt verifies coverage on the quote's own trading day, the weekly volume stays intact.
-    const verified = appendLiveQuotePoint(weekly, quote, {
-      now: quote.lastUpdated, mode: "ohlc", resolution: "1wk", exchange: "NASDAQ", observedAt: quote.lastUpdated,
-    });
-    expect(verified.at(-1)?.volume).toBe(159_000);
+    expect(appendLiveQuotePoint(weekly, quote, { now: quote.lastUpdated, mode: "ohlc", resolution: "1wk", exchange: "NASDAQ" }).at(-1))
+      .toMatchObject({ open: 340, high: 350, low: 338, close: 349 });
   });
 
   test("merges a quote into a London-dated FX bar that opened at 23:00 UTC", () => {
