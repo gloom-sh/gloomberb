@@ -3,7 +3,7 @@ import { Box, Text, TextAttributes, useUiCapabilities, type InputRenderable } fr
 import { useThemeColors } from "../../../theme/theme-context";
 import { shownPriceColor } from "../../../theme/colors";
 import { t, tf } from "../../../i18n";
-import { formatMarketPrice } from "../../../market-data/market/format";
+import { formatMarketPrice, liveQuoteFormatOptions } from "../../../market-data/market/format";
 import { EXTENDED_SESSION_MARKS, getLatestPrintDisplay, getRegularSessionDisplay } from "../../../market-data/market/status";
 import { regularSessionValuationTime } from "../../../market-data/quotes/regular-session-valuation";
 import { formatUtcTime } from "../../../utils/utc-time";
@@ -68,13 +68,15 @@ function PreviewLine({ preview, error, width }: Pick<OnboardingPositionsState, "
   const headline = getRegularSessionDisplay(preview.quote);
   const price = headline?.price;
   const change = headline?.changePercent;
-  const priceText = price != null ? formatMarketPrice(price, { maxWidth: 12 }) : null;
+  // The listing's own decimals for both prices, so an after-hours 723.30 does not read 723.3 beside 728.08.
+  const priceOptions = { ...liveQuoteFormatOptions(preview.quote, preview.quote.currency), maxWidth: 12 };
+  const priceText = price != null ? formatMarketPrice(price, priceOptions) : null;
   const changeText = change != null ? formatPercentRaw(change) : null;
   // A blank Avg cost saves the latest print, which the portfolio values at: an after-hours one is named beside
   // the close, as LAST marks it (AH 723.30).
   const latest = getLatestPrintDisplay(preview.quote);
   const extendedText = price != null && latest?.session && latest.price !== price
-    ? `${EXTENDED_SESSION_MARKS[latest.session]} ${formatMarketPrice(latest.price, { maxWidth: 12 })}` : null;
+    ? `${EXTENDED_SESSION_MARKS[latest.session]} ${formatMarketPrice(latest.price, priceOptions)}` : null;
   const duplicateText = preview.duplicate ? t("  already added") : null;
   // Only the name gives way to a narrow row, cut on its right behind an ellipsis: the symbol, price and move keep
   // every cell. The terminal cuts it to the cells the rest leaves; the desktop clips it at its box's edge.
