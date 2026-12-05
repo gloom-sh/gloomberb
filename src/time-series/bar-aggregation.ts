@@ -205,15 +205,19 @@ function buildBar(bucket: Bucket, intraday: boolean): AggregatedPricePoint {
   const first = bucket.bars[0];
   // Day and longer bars keep the first source bar's own label: sources date a session at midnight or at its open.
   const date = new Date(intraday || !first ? bucket.time : getPricePointTimestamp(first));
-  if (!first) return { ...bucket.gaps[0]!, date };
+  if (!first) {
+    const gap = bucket.gaps[0]!;
+    return { ...(intraday ? gap : withoutBarVolume(gap)), date };
+  }
   const last = bucket.bars.at(-1)!;
   const lastSource = intraday ? bucket.bars.findLast((bar) => !bar.quoteOnly && !bar.quoteDerived) : undefined;
   let high = Number.NEGATIVE_INFINITY;
   let low = Number.POSITIVE_INFINITY;
+  const hasGap = bucket.gaps.length > 0;
   let volume: number | undefined;
-  let missingVolume = false;
+  let missingVolume = !intraday && hasGap;
   let venueVolume: PricePoint["venueVolume"] | null | undefined;
-  let missingVenueVolume = false;
+  let missingVenueVolume = !intraday && hasGap;
   // What the volume counts carries over while every bar counts the same way.
   let volumeBasis: string | null | undefined;
   let partial = false;

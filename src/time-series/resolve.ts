@@ -913,11 +913,31 @@ async function resolveChartSpecPass(
     const inPass = passFormingPeriodDaily.get(passKey);
     if (inPass) return inPass;
     const listing = { symbol: source.instrument.symbol, exchange: venue };
-    const covers = (points: readonly PricePoint[]) =>
-      hasFormingPeriodDailyCoverage(points, periodStart, quoteDay, listing, { quoteHasVolume });
+    const coversPrior = (points: readonly PricePoint[]) =>
+      hasFormingPeriodDailyCoverage(points, periodStart, quoteDay, listing, { quoteHasVolume: true });
+    const coversFull = (points: readonly PricePoint[]) =>
+      hasFormingPeriodDailyCoverage(points, periodStart, quoteDay, listing, { quoteHasVolume: false });
+    const covers = quoteHasVolume ? coversPrior : coversFull;
+    // Key retry state by what a fetch actually covered so a caller whose live quote supplies
+    // quoteDay volume never erases backoff or attempt counts for callers that need the daily row.
+    const priorRetryKey = `${dailyKey}|prior`;
+    const fullRetryKey = `${dailyKey}|full`;
+    const retryKey = quoteHasVolume ? priorRetryKey : fullRetryKey;
+    const recordMiss = (key: string) => {
+      const currentRetry = cache.formingPeriodDailyRetryByKey.get(key);
+      const attempts = (currentRetry?.attempts ?? 0) + 1;
+      const delayMs = Math.min(FORMING_DAILY_RETRY_MAX_MS, FORMING_DAILY_RETRY_BASE_MS * (2 ** (attempts - 1)));
+      cache.formingPeriodDailyRetryByKey.set(key, {
+        attempts,
+        retryAfter: Math.max(currentRetry?.retryAfter ?? 0, nowMs + delayMs),
+      });
+    };
+    const clearCoveredRetries = (points: readonly PricePoint[]) => {
+      if (coversPrior(points)) cache.formingPeriodDailyRetryByKey.delete(priorRetryKey);
+      if (coversFull(points)) cache.formingPeriodDailyRetryByKey.delete(fullRetryKey);
+    };
     const isRetryBlocked = (): boolean => {
-      if (options.refreshHistory) return false;
-      const retry = cache.formingPeriodDailyRetryByKey.get(dailyKey);
+      const retry = cache.formingPeriodDailyRetryByKey.get(retryKey);
       return !!retry && (retry.attempts >= FORMING_DAILY_MAX_ATTEMPTS || nowMs < retry.retryAfter);
     };
     const pending = (async (): Promise<PricePoint[]> => {
@@ -927,8 +947,8 @@ async function resolveChartSpecPass(
         if (cached) {
           const wasPending = !cached.settled;
           const cachedPoints = await cached.promise;
+          clearCoveredRetries(cachedPoints);
           if (covers(cachedPoints)) {
-            cache.formingPeriodDailyRetryByKey.delete(dailyKey);
             return cachedPoints;
           }
           const latest = cache.formingPeriodDailyByKey.get(dailyKey);
@@ -937,7 +957,8 @@ async function resolveChartSpecPass(
             joinedFreshFetch = true;
             continue;
           }
-          if (wasPending || joinedFreshFetch || isRetryBlocked()) {
+          const satisfiedByInFlight = (wasPending || joinedFreshFetch) && (quoteHasVolume || cached.triedRanged);
+          if (satisfiedByInFlight || isRetryBlocked()) {
             return cachedPoints;
           }
           if (latest === cached) {
@@ -951,6 +972,7 @@ async function resolveChartSpecPass(
         const context = requestContext(source);
         const entry: FormingPeriodDailyEntry = {
           settled: false,
+          triedRanged: false,
           promise: Promise.resolve([]),
         };
         entry.promise = (async (): Promise<PricePoint[]> => {
@@ -970,6 +992,7 @@ async function resolveChartSpecPass(
             const detailPoints = detail?.points ?? [];
             let dailyPoints = detailPoints;
             if (!covers(detailPoints)) {
+              entry.triedRanged = true;
               const ranged = await fetchHistoryResult(
                 sources.dataProvider!,
                 target.symbol,
@@ -979,13 +1002,13 @@ async function resolveChartSpecPass(
               ).catch(() => null);
               dailyPoints = [...(ranged?.points ?? []), ...detailPoints];
             }
-            if (covers(dailyPoints)) {
-              cache.formingPeriodDailyRetryByKey.delete(dailyKey);
-            } else if (cache.formingPeriodDailyByKey.get(dailyKey) === entry) {
-              const currentRetry = cache.formingPeriodDailyRetryByKey.get(dailyKey);
-              const attempts = options.refreshHistory ? 1 : (currentRetry?.attempts ?? 0) + 1;
-              const delayMs = Math.min(FORMING_DAILY_RETRY_MAX_MS, FORMING_DAILY_RETRY_BASE_MS * (2 ** (attempts - 1)));
-              cache.formingPeriodDailyRetryByKey.set(dailyKey, { attempts, retryAfter: nowMs + delayMs });
+            const hasPrior = coversPrior(dailyPoints);
+            const hasFull = coversFull(dailyPoints);
+            if (hasPrior) cache.formingPeriodDailyRetryByKey.delete(priorRetryKey);
+            if (hasFull) cache.formingPeriodDailyRetryByKey.delete(fullRetryKey);
+            if (cache.formingPeriodDailyByKey.get(dailyKey) === entry) {
+              if (!hasPrior) recordMiss(priorRetryKey);
+              if (entry.triedRanged && !hasFull) recordMiss(fullRetryKey);
             }
             return dailyPoints;
           } finally {

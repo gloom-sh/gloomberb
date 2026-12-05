@@ -629,5 +629,45 @@ describe("bar sizes", () => {
     expect(mixedIncompleteTwoWeek).toHaveLength(1);
     expect(mixedIncompleteTwoWeek[0]?.volume).toBeUndefined();
     expect(mixedIncompleteTwoWeek[0]?.venueVolume).toBeUndefined();
+
+    // Reported constituent gaps (close: NaN) preserve available OHLC but withhold both consolidated and single-venue totals.
+    const consolidatedWithGap = aggregatePriceBars(
+      [
+        { date: new Date("2026-11-23T00:00:00Z"), open: 0.27, high: 0.28, low: 0.25, close: 0.26, volume: 650_000 },
+        { date: new Date("2026-11-30T00:00:00Z"), close: Number.NaN },
+      ],
+      "2wk",
+      { symbol: "TLT", exchange: "TSXV", resolution: "1wk" },
+    );
+    expect(consolidatedWithGap).toHaveLength(1);
+    expect(consolidatedWithGap[0]).toMatchObject({ open: 0.27, high: 0.28, low: 0.25, close: 0.26 });
+    expect(consolidatedWithGap[0]?.volume).toBeUndefined();
+    expect(consolidatedWithGap[0]?.venueVolume).toBeUndefined();
+
+    const venueOnlyWithGap = aggregatePriceBars(
+      [
+        { date: new Date("2026-11-23T00:00:00Z"), open: 10, high: 11, low: 9, close: 10.5, venueVolume: { venue: "XNAS", volume: 100 } },
+        { date: new Date("2026-11-30T00:00:00Z"), close: Number.NaN },
+      ],
+      "2wk",
+      { symbol: "TEST", exchange: "NASDAQ", resolution: "1wk" },
+    );
+    expect(venueOnlyWithGap).toHaveLength(1);
+    expect(venueOnlyWithGap[0]).toMatchObject({ open: 10, high: 11, low: 9, close: 10.5 });
+    expect(venueOnlyWithGap[0]?.volume).toBeUndefined();
+    expect(venueOnlyWithGap[0]?.venueVolume).toBeUndefined();
+
+    const leadingGapWithVenue = aggregatePriceBars(
+      [
+        { date: new Date("2026-11-23T00:00:00Z"), close: Number.NaN },
+        { date: new Date("2026-11-30T00:00:00Z"), open: 10.5, high: 12, low: 10, close: 11.5, venueVolume: { venue: "XNAS", volume: 200 } },
+      ],
+      "2wk",
+      { symbol: "TEST", exchange: "NASDAQ", resolution: "1wk" },
+    );
+    expect(leadingGapWithVenue).toHaveLength(1);
+    expect(leadingGapWithVenue[0]).toMatchObject({ open: 10.5, high: 12, low: 10, close: 11.5 });
+    expect(leadingGapWithVenue[0]?.volume).toBeUndefined();
+    expect(leadingGapWithVenue[0]?.venueVolume).toBeUndefined();
   });
 });

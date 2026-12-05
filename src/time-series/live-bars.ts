@@ -540,7 +540,8 @@ export class LiveBarAccumulator {
         const close = anchor.close;
         value = { ...latest, open: anchor.open, high: Math.max(anchor.high ?? close, anchor.open, close),
           low: Math.min(anchor.low ?? close, anchor.open, close), close,
-          ...this.cumulative !== null && anchor.volumeEnd === null && !anchor.volumeWithheld ? { volume: this.cumulative } : {} };
+          ...this.cumulative !== null && anchor.volumeEnd === null && !anchor.volumeWithheld && anchor.includedSessionVolume === null
+            ? { volume: this.cumulative } : {} };
       }
     } else {
       let volume = latest.volume;

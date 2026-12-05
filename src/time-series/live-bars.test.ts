@@ -1414,6 +1414,114 @@ describe("forming weekly and monthly bar volume coverage", () => {
     }
     expect(detailCalls).toBe(4);
     expect(rangedCalls).toBe(4);
+
+    // Mixed-quote overlap: a joining caller whose quote supplies quoteDay volume must not clear retry
+    // state for volume-less callers that still need quoteDay's daily row, nor may refreshHistory bypass it.
+    const priorOnlyDaily = [weekDaily[0]!, weekDaily[1]!];
+    const mixedBaseNow = Date.parse("2026-12-02T16:00:00Z");
+    const wedRegularAt = (offsetMs: number, volume?: number): Quote => ({
+      ...wednesdayQuote,
+      marketState: "REGULAR",
+      regularClose: undefined,
+      regularCloseSessionDate: undefined,
+      lastUpdated: mixedBaseNow + offsetMs,
+      volume,
+    });
+    const mixedDetailResolvers: Array<() => void> = [];
+    const mixedRangedResolvers: Array<() => void> = [];
+    let mixedDetailCalls = 0;
+    let mixedRangedCalls = 0;
+    const mixedProvider = createTestDataProvider({
+      getTickerFinancials: async () => ({ annualStatements: [], quarterlyStatements: [], priceHistory: [], quote: wedRegularAt(0, undefined) }),
+      getPriceHistoryForResolution: async (_s, _e, _r, resolution) => {
+        if (resolution === "1d") {
+          mixedRangedCalls += 1;
+          await new Promise<void>((resolve) => { mixedRangedResolvers.push(resolve); });
+          return priorOnlyDaily;
+        }
+        return weeklyHistory;
+      },
+      getDetailedPriceHistory: async (_s, _e, _start, _end, interval) => {
+        if (interval === "1d") {
+          mixedDetailCalls += 1;
+          await new Promise<void>((resolve) => { mixedDetailResolvers.push(resolve); });
+          return priorOnlyDaily;
+        }
+        return weeklyHistory;
+      },
+    });
+    const mixedCache = new ChartResolveCache();
+    const resolveMixed = (offsetMs: number, quote: Quote, refreshHistory = false) =>
+      resolveChartSpecData(chartSpec("1wk"), {
+        dataProvider: mixedProvider,
+        now: new Date(mixedBaseNow + offsetMs + 2_000),
+        loadFredSeries: async () => { throw new Error("unused"); },
+        quoteOverrides: new Map([[chartQuoteOverrideKeyForSource(priceSource), quote]]),
+      }, mixedCache, refreshHistory ? { refreshHistory: true } : {});
+    const drainMixed = async <T>(promise: Promise<T>): Promise<T> => {
+      let settled = false;
+      const tracked = promise.finally(() => { settled = true; });
+      while (!settled) {
+        await new Promise<void>((resolve) => setTimeout(resolve, 5));
+        if (mixedDetailResolvers.length > 0) {
+          while (mixedDetailResolvers.length > 0) mixedDetailResolvers.shift()!();
+          continue;
+        }
+        if (mixedRangedResolvers.length > 0) {
+          while (mixedRangedResolvers.length > 0) mixedRangedResolvers.shift()!();
+        }
+      }
+      return tracked;
+    };
+    const runMixedOverlap = async (offsetMs: number) => {
+      // Start volume-less caller first so its deferred fetch is in-flight, then join with quote-volume caller.
+      const noVolPromise = resolveMixed(offsetMs, wedRegularAt(offsetMs, undefined));
+      await new Promise<void>((resolve) => setTimeout(resolve, 5));
+      const withVolPromise = resolveMixed(offsetMs + 500, wedRegularAt(offsetMs + 500, 168_000));
+      return drainMixed(Promise.all([noVolPromise, withVolPromise]));
+    };
+
+    // Wave 1 (t = 0): volume-less caller starts deferred fetch, quote-volume caller joins.
+    const mixedWave1 = await runMixedOverlap(0);
+    expect(mixedWave1[0].series.find((s) => s.id === "vol")?.points.at(-1)).toMatchObject({
+      date: new Date("2026-11-30T00:00:00.000Z"),
+      value: null,
+    });
+    expect(mixedWave1[1].series.find((s) => s.id === "vol")?.points.at(-1)).toMatchObject({
+      date: new Date("2026-11-30T00:00:00.000Z"),
+      value: 370_800,
+    });
+    expect(mixedDetailCalls).toBe(1);
+    expect(mixedRangedCalls).toBe(1);
+
+    // Inside 30s backoff (t = +5s normal and t = +10s with refreshHistory: true): volume-less caller must NOT refetch.
+    const insideBackoff = await drainMixed(resolveMixed(5_000, wedRegularAt(5_000, undefined)));
+    expect(insideBackoff.series.find((s) => s.id === "vol")?.points.at(-1)).toMatchObject({
+      date: new Date("2026-11-30T00:00:00.000Z"),
+      value: null,
+    });
+    const insideBackoffRefresh = await drainMixed(resolveMixed(10_000, wedRegularAt(10_000, undefined), true));
+    expect(insideBackoffRefresh.series.find((s) => s.id === "vol")?.points.at(-1)).toMatchObject({
+      date: new Date("2026-11-30T00:00:00.000Z"),
+      value: null,
+    });
+    expect(mixedDetailCalls).toBe(1);
+    expect(mixedRangedCalls).toBe(1);
+
+    // Repeating mixed overlap across later windows hits the 4-attempt ceiling and stops refetching.
+    for (const offsetMs of [35_000, 3 * 60_000, 10 * 60_000, 30 * 60_000, 60 * 60_000]) {
+      const wave = await runMixedOverlap(offsetMs);
+      expect(wave[0].series.find((s) => s.id === "vol")?.points.at(-1)).toMatchObject({
+        date: new Date("2026-11-30T00:00:00.000Z"),
+        value: null,
+      });
+      expect(wave[1].series.find((s) => s.id === "vol")?.points.at(-1)).toMatchObject({
+        date: new Date("2026-11-30T00:00:00.000Z"),
+        value: 370_800,
+      });
+    }
+    expect(mixedDetailCalls).toBe(4);
+    expect(mixedRangedCalls).toBe(4);
   });
 
   test("session rollovers, missing-volume fallbacks, unit-mismatch guard, and daily/intraday volume preservation", async () => {

@@ -86,6 +86,8 @@ export interface LiveTailRequest {
 export interface FormingPeriodDailyEntry {
   promise: Promise<PricePoint[]>;
   settled: boolean;
+  /** True when this load queried both detail and ranged daily endpoints. */
+  triedRanged: boolean;
 }
 
 export interface FormingPeriodDailyRetryState {
