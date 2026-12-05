@@ -57,8 +57,9 @@ interface KnownUsListing {
 }
 
 function tickerKindOf(type?: string | null): TickerQuestionKind {
+  if (/index/i.test(type ?? "")) return "index";
   const kind = classifyInstrumentKind(type ?? "");
-  if (kind === "equity" || kind === "fund" || kind === "index") return kind;
+  if (kind === "equity" || kind === "fund") return kind;
   return "other";
 }
 
@@ -128,9 +129,9 @@ function questionListing(symbol: string, venues: readonly string[], rows: readon
   const us = !venues.length && (knownUs?.exchange ?? [...matching.keys()].find(isUsListingExchange));
   if (us) return { key: publicTickerKey(symbol, us), input: symbol, kind: knownUs?.kind ?? matching.get(us) ?? "other" };
   if (matching.size !== 1) return null;
-  const [[onlyVenue, onlyKind]] = [...matching.entries()];
-  const key = publicTickerKey(symbol, onlyVenue!);
-  return { key, input: canonicalTickerKey(key), kind: onlyKind! };
+  const [onlyVenue, onlyKind] = [...matching.entries()][0]!;
+  const key = publicTickerKey(symbol, onlyVenue);
+  return { key, input: canonicalTickerKey(key), kind: onlyKind };
 }
 
 const MONTHS = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"];

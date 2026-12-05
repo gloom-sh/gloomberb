@@ -227,7 +227,7 @@ export async function loadVolatilitySurface(
     if (modelSpot) {
       spot = modelSpot.price;
       spotAsOf = modelSpot.observedAt;
-      spotBasis = { basis: modelSpot.basis, session: modelSpot.session,
+      spotBasis = { basis: modelSpot.basis === "close" ? "close" : "last", session: modelSpot.session,
         sessionDate: modelSpot.basis === "close" ? request.quote!.regularCloseSessionDate ?? null : null };
     }
     const initialContracts = chain ? [...chain.calls, ...chain.puts] : [];

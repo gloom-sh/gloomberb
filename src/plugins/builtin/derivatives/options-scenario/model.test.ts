@@ -470,7 +470,6 @@ describe("cash-secured put screen chain freshness", () => {
       regularClose: 728.08,
       regularCloseSessionDate: "2026-12-04",
       postMarketPrice: 723.3,
-      postMarketTime: satAfterHoursMs,
       marketState: "CLOSED",
       lastUpdated: satAfterHoursMs,
     });
@@ -483,22 +482,17 @@ describe("cash-secured put screen chain freshness", () => {
       dataSource: "delayed",
       delayMinutes: 15,
       providerId: "test",
-      calls: [{ contractSymbol: `SPY_${exp}_C728`, strike: 728, currency: "USD", bid: 22 + offset, ask: 22.4 + offset, lastPrice: 22.2 + offset, change: 0, percentChange: 0, volume: 100, openInterest: 500, impliedVolatility: 0.18, expiration: exp, lastTradeDate: Math.floor(fridayCloseMs / 1000) }],
+      calls: [{ contractSymbol: `SPY_${exp}_C728`, strike: 728, currency: "USD", bid: 22 + offset, ask: 22.4 + offset, lastPrice: 22.2 + offset, change: 0, percentChange: 0, volume: 100, openInterest: 500, impliedVolatility: 0.18, inTheMoney: false, expiration: exp, lastTradeDate: Math.floor(fridayCloseMs / 1000) }],
       puts: [
-        { contractSymbol: `SPY_${exp}_P728`, strike: 728, currency: "USD", bid: 20.1, ask: 20.5, lastPrice: 20.3, change: 0, percentChange: 0, volume: 100, openInterest: 500, impliedVolatility: 0.18, expiration: exp, lastTradeDate: Math.floor(fridayCloseMs / 1000) },
-        { contractSymbol: `SPY_${exp}_P655`, strike: 655, currency: "USD", bid: 7.0, ask: 7.1, lastPrice: 7.05, change: 0, percentChange: 0, volume: 200, openInterest: 1000, impliedVolatility: 0.22, expiration: exp, lastTradeDate: Math.floor(fridayCloseMs / 1000) },
+        { contractSymbol: `SPY_${exp}_P728`, strike: 728, currency: "USD", bid: 20.1, ask: 20.5, lastPrice: 20.3, change: 0, percentChange: 0, volume: 100, openInterest: 500, impliedVolatility: 0.18, inTheMoney: false, expiration: exp, lastTradeDate: Math.floor(fridayCloseMs / 1000) },
+        { contractSymbol: `SPY_${exp}_P655`, strike: 655, currency: "USD", bid: 7.0, ask: 7.1, lastPrice: 7.05, change: 0, percentChange: 0, volume: 200, openInterest: 1000, impliedVolatility: 0.22, inTheMoney: false, expiration: exp, lastTradeDate: Math.floor(fridayCloseMs / 1000) },
       ],
     });
+    const entry = <T,>(data: T) => ({ data, lastGoodData: data, error: null, staleAt: saturdayNow + 60_000, source: "network" as const, phase: "ready" as const, attempts: [], fetchedAt: saturdayNow });
     const deps: ScenarioLoaderDependencies = {
-      loadQuote: async () => ({ data: spyQuote, error: null, staleAt: saturdayNow + 60_000, source: "gloomberb-cloud", status: "ready", fetchedAt: saturdayNow }),
-      loadSnapshot: async () => ({ data: createTestFinancials({ quote: spyQuote, fundamentals: { dividendYield: 0.012 } } as Partial<TickerFinancials>), error: null, staleAt: saturdayNow + 60_000, status: "ready", fetchedAt: saturdayNow }),
-      loadOptions: async ({ expirationDate }) => ({
-        data: chainFor(expirationDate ?? exp1, expirationDate === exp2 ? 3 : 0),
-        error: null,
-        staleAt: saturdayNow + 60_000,
-        status: "ready",
-        fetchedAt: saturdayNow,
-      }),
+      loadQuote: async () => entry(spyQuote),
+      loadSnapshot: async () => entry(createTestFinancials({ quote: spyQuote, fundamentals: { dividendYield: 0.012 } } as Partial<TickerFinancials>)),
+      loadOptions: async ({ expirationDate }) => entry(chainFor(expirationDate ?? exp1, expirationDate === exp2 ? 3 : 0)),
       loadYieldCurve: async () => [{ maturity: "3M", maturityYears: 0.25, yield: 4.2, asOf: "2026-12-04" }] as Awaited<ReturnType<typeof apiClient.getCloudYieldCurve>>,
       now: () => saturdayNow,
     };
@@ -515,7 +509,7 @@ describe("cash-secured put screen chain freshness", () => {
     expect(hedge.spot).toBe(728.08);
     expect(hedge.notional).toBeCloseTo(hedge.contracts * 100 * 728.08, 2);
     const freshness = scenarioFreshness(m1, false, saturdayNow);
-    expect(freshness.observations?.every((obs) => (obs.updatedAt ?? 0) <= fridayChainMs)).toBe(true);
+    expect(freshness.observations?.every((obs) => (typeof obs.updatedAt === "number" ? obs.updatedAt : 0) <= fridayChainMs)).toBe(true);
   });
 
   test("VCA records dropped index symbols with reason, names short-history subset symbols, and prints no signed zero", () => {
@@ -528,7 +522,8 @@ describe("cash-secured put screen chain freshness", () => {
 
     const row = (symbol: string, full: boolean, samples: number, since: string): RichCheapRow => ({
       symbol, status: "ready", date: "2026-12-04", method: "trade-close", basis: null, stale: false,
-      spot: 100, iv30: 0.2, iv90: 0.21, iv1y: 0.22, iv1yPercentile: 50, rank: 50, percentile: 50,
+      warning: null, sessionsBehind: 0, rankDate: "2026-12-04", skewMethod: "trade-close",
+      spot: 100, iv30: 0.2, iv1y: 0.22, iv1yPercentile: 50, rank: 50, percentile: 50,
       verdict: "fair", termSlope: -0.01, riskReversal: -0.03, riskReversalPercentile: 40,
       riskReversalSamples: samples, riskReversalSince: since, riskReversalFullYear: full,
       skewDate: "2026-12-04", hv: 0.18, hvDate: "2026-12-04", ivHv: 1.11, queuedAt: null, backfilledThrough: null,

@@ -653,7 +653,7 @@ export function OptionsView({ width, height, focused, nestedInTabs = false, ivRa
   const underlyingQuote = underlyingStale ? null : underlying?.quote;
   const rawModelSpot = useMemo(() => liveChain ? optionModelSpot(underlyingQuote, liveChain, Date.now(), effectiveExchange) : null,
     [liveChain, underlyingQuote, effectiveExchange]);
-  const modelSpot = useMemo(() => isVixOptions ? vixOptionModelSpot(rawModelSpot, selectedExpiration, vxCurve.data) : rawModelSpot,
+  const modelSpot = useMemo(() => isVixOptions ? vixOptionModelSpot(rawModelSpot, selectedExpiration ?? null, vxCurve.data) : rawModelSpot,
     [isVixOptions, rawModelSpot, selectedExpiration, vxCurve.data]);
   const greeksSpot = modelSpot?.price;
   // Futures-settled options (^VIX on VX futures) carry zero cost of carry (q = r, Black-76).
