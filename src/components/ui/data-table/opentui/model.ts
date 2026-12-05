@@ -17,13 +17,13 @@ function clipCutsRight(clip: DataTableColumnClip, columnWidth: number): boolean 
 
 /** What a figure the viewport's edge cuts shows: that a value is there, and none of its digits. */
 export const CUT_FIGURE = "\u2026";
-/** A dash for no value, which a cut cell need not stand in for. */
-const NO_VALUE = /^[-\u2013\u2014]+$/;
 
 /**
  * What a cut column draws in the cells that show. A right-aligned or centred figure the edge cuts is
  * not cut down to its last digits (`1.3%` of `+11.3%`): an ellipsis stands where its visible part ends,
- * or against the edge when none of it shows, so a cell that holds a value never reads as empty.
+ * or against the edge when none of it shows, so a cell that holds something never reads as empty. A
+ * cut dash (no value) shows the same mark, as a blank would say the cell is empty; only an empty cell
+ * stays blank. Left-aligned text is cut by `fit`, ending in an ellipsis where the edge cuts it.
  */
 export function cutColumnText(
   text: string,
@@ -39,8 +39,7 @@ export function cutColumnText(
   const start = placed.length - placed.trimStart().length;
   const end = start + displayWidth(body);
   const shownEnd = clip.inset + clip.width;
-  if (!body || NO_VALUE.test(body)) return start >= clip.inset && end <= shownEnd && body
-    ? `${" ".repeat(start - clip.inset)}${body}${" ".repeat(shownEnd - end)}` : " ".repeat(clip.width);
+  if (!body) return " ".repeat(clip.width);
   if (start < clip.inset || end > shownEnd) {
     const at = Math.max(clip.inset, Math.min(end, shownEnd) - 1) - clip.inset;
     return `${" ".repeat(at)}${CUT_FIGURE}${" ".repeat(clip.width - at - 1)}`;
@@ -127,9 +126,10 @@ interface HintColumn {
 
 /**
  * Whether a column is out of view past the body's right edge at this scroll.
- * A column the edge cuts counts when it shows nothing to read: figures cut on
- * the right are blank (`cutColumnText`), and text shows less than its label.
- * Text cut after its label ends in an ellipsis instead.
+ * A column the edge cuts counts when it shows nothing to read: figures (and
+ * dashes) cut on the right show only the cut mark (`cutColumnText`), and text
+ * shows less than its label. Text cut after its label ends in an ellipsis
+ * instead.
  */
 function hasColumnsPastRightEdge(columns: readonly HintColumn[], starts: readonly number[], right: number): boolean {
   return columns.some((column, index) => {
