@@ -165,10 +165,20 @@ export function EventAlertsPane({ focused, width, height }: PaneProps) {
   // An IV level is read by this app, so its last reading needs no session.
   const columns = columnsFor(width, (hasResearch && !!history.data) || rules.some((rule) => rule.kind === "iv_level"), waiting);
   // The reader's clock after a release's UTC time only where every row it fits without it still fits with it: in a
-  // narrow pane what each alert follows comes first, as ECO keeps its figures before that column.
-  const followingRoom = width - 1 - getTableWidth(columns.filter((column) => column.id !== "target")) - 1;
-  const clockZone = readerZone && rules.every((rule) => displayWidth(ruleTarget(rule, null)) > followingRoom
-    || displayWidth(ruleTarget(rule, readerZone)) <= followingRoom) ? readerZone : null;
+  // narrow pane what each alert follows comes first, as ECO keeps its figures before that column. Its room is at
+  // least what the other columns leave as set, and at most what they leave narrowed to their headers and the kinds
+  // shown, as the terminal table narrows them to their text: a row that may fit without the clock keeps it out
+  // unless it surely fits with it.
+  const others = columns.filter((column) => column.id !== "target");
+  const followingRoom = (set: readonly DataTableColumn[]) => width - 1 - getTableWidth(set) - 1;
+  const kindWidth = Math.max(1, ...rules.map((rule) => displayWidth(alertKindLabel(rule.kind))));
+  const leastRoom = followingRoom(others);
+  const mostRoom = followingRoom(others.map((column) => ({ ...column, width: column.id === "kind" ? Math.min(column.width, kindWidth) : 1 })));
+  const clockZone = readerZone && rules.every((rule) => {
+    const plain = ruleTarget(rule, null);
+    const clocked = ruleTarget(rule, readerZone);
+    return clocked === plain || displayWidth(plain) > mostRoom || displayWidth(clocked) <= leastRoom;
+  }) ? readerZone : null;
   const add = useCallback(
     () => openPluginCommandWorkflow("set-event-alert"),
     [openPluginCommandWorkflow],
