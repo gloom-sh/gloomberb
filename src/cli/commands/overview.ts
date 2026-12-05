@@ -56,6 +56,7 @@ import {
   countriesNotInCalendar,
   noScheduledReleasesMessage,
   notInCalendarMessage,
+  NOT_PUBLISHED_CELL,
   parseCountryFilter,
   listingEnd,
   lowerImpactHidden,
@@ -66,7 +67,7 @@ import {
   type ImpactFilter,
 } from "../../plugins/builtin/macro/econ/calendar-model";
 import { hasNoReleaseTime, hasNoStatedTime, type EconEvent } from "../../plugins/builtin/macro/econ/types";
-import { econRowFigures, figureWithCurrency } from "../../plugins/builtin/macro/econ/figures";
+import { econRowFigures, figureWithCurrency, priorWithPeriod } from "../../plugins/builtin/macro/econ/figures";
 import { cpiCalendarYearGapReason } from "../../plugins/builtin/shared/cpi-year-gap";
 import { fredSeriesIdForName } from "../../plugins/builtin/macro/econ/fred-catalog";
 import { isoDate, rejectExtraArgs, requireArg, requireOneArg, takeFlag, takeFlagOption, takeOption } from "./command-utils";
@@ -117,7 +118,7 @@ import { commandWord } from "../../utils/shell-word";
 import { errorMessage } from "../../utils/errors";
 
 /** The Actual of a release its publisher could not compute; the notes say why. */
-const NOT_PUBLISHED_TEXT = "not published";
+const NOT_PUBLISHED_TEXT = NOT_PUBLISHED_CELL;
 
 // Batch quotes often omit names for indices and ETFs; these baskets are fixed, so name them here.
 const BASKET_NAMES = new Map<string, string>([
@@ -490,7 +491,12 @@ function econFigureColumns(text: boolean): CliResultColumn[] {
     // A release past its time with no figure says when it was due (`due 07:00 UTC, awaiting figure`), not a bare dash.
     ? [{ key: "actualText", header: "Actual", value: (row) => shown("actualText")(row) ?? (typeof row.actualStatus === "string" ? row.actualStatus : null) },
       { key: "forecastText", header: "Forecast", value: shown("forecastText") },
-      { key: "priorText", header: "Prior", value: shown("priorText") }]
+      // A prior for a period other than the one before the row's (a month never published between them) names it: `3.7% (Sep)`.
+      { key: "priorText", header: "Prior", value: (row) => priorWithPeriod({
+        prior: shown("priorText")(row),
+        referencePeriod: typeof row.referencePeriod === "string" ? row.referencePeriod : null,
+        priorReferencePeriod: typeof row.priorPeriod === "string" ? row.priorPeriod : null,
+      }) }]
     : [{ key: "actual", header: "Actual" }, { key: "forecast", header: "Forecast" }, { key: "prior", header: "Prior" }];
 }
 
@@ -512,6 +518,7 @@ const econExportColumns: CliResultColumn[] = [
   { key: "consensusFeed", header: "consensus_feed" },
   { key: "consensusReadAt", header: "consensus_read_at" },
   { key: "priorAsOf", header: "prior_as_of" },
+  { key: "priorPeriod", header: "prior_period" },
   // A release past its time whose figure is not in yet, said as the text says it.
   { key: "actualStatus", header: "actual_status" },
 ];
@@ -716,6 +723,8 @@ async function runEcon(args: string[], ctx: Parameters<CliCommandDef["execute"]>
           timeZone: releaseClock(event)?.timeZone ?? event.timeZone ?? null,
           timeNote: event.timeNote ?? null,
           priorAsOf: event.priorAsOf ?? null,
+          // The period the prior is for, where it is not the one before the row's.
+          priorPeriod: event.priorReferencePeriod ?? null,
           // Who publishes the figure (Freddie Mac for the 30-year mortgage rate), the period it covers and its page.
           publisher: event.source?.name ?? null,
           referencePeriod: event.referencePeriod ?? null,

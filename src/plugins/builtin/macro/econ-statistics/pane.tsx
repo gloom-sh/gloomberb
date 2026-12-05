@@ -187,6 +187,13 @@ export function EconStatisticsPane({ focused, width, height }: PaneProps) {
       ...publisher ? [{ id: "publisher", parts: [{ text: publisher, tone: "muted" as const }] }] : [],
       { id: "as-of", parts: [{ text: `reading for ${formatDaysInText(cutoff ? selected.reading : selected.readingReleased)}${cutoff}`, tone: "muted" }] },
     ];
+    // A CPI y/y a month short by design says which month has none, and why, rather than calling its latest stale.
+    if (selected.yearGap) {
+      const month = selected.yearGap.missingMonth;
+      info.push({ id: "year-gap", title: `${selected.yearGap.reason}.`,
+        parts: [{ text: `${month} y/y not published`, tone: "muted" }],
+        variants: [[{ text: `${month.slice(0, 3)} ${month.slice(-4)} y/y not published`, tone: "muted" }]] });
+    }
     const lag = laggingSeriesNote(selected.stat.seriesId);
     if (lag) info.push({ id: "publication-lag", parts: [{ text: lag, tone: "warning" }] });
     // The cached first paint is being replaced; its age only counts once that load fails, and then it is the

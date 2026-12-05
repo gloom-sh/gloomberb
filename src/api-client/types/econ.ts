@@ -19,6 +19,12 @@ export interface CloudEconEventPayload {
   timeNote?: string | null;
   priorAsOf?: string | null;
   referencePeriod?: string | null;
+  /**
+   * The period the prior is for, where that is not the period before this release's: the CPI y/y prior of a
+   * month whose year-before index was never published is the month before that's figure. Absent otherwise, and
+   * from an older server.
+   */
+  priorReferencePeriod?: string | null;
   /** The currency the row's amounts are in (`JPY`, `USD`), beside figures that never name it; absent from an older server. */
   currency?: string | null;
   /** Who publishes the release (Freddie Mac for the 30-year mortgage rate), and its page when one is named. */

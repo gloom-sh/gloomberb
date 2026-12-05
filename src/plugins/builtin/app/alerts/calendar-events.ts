@@ -8,6 +8,7 @@ import {
   dateKey, econEventName, eventCountry, eventSearchNames, eventSeriesId, matchesCountry, matchesEventSearch, type CountryFilter,
 } from "../../macro/econ/calendar-model";
 import { isAllDayEvent, hasNoReleaseTime, type EconEvent, type EconImpact } from "../../macro/econ/types";
+import { priorWithPeriod } from "../../macro/econ/figures";
 import { RENAMED_RELEASES } from "../../shared/macro-releases";
 import { MACRO_EVENT_NAMES } from "./research-builder";
 import type { MacroAlertEvent } from "./research-rules";
@@ -483,7 +484,8 @@ export function releaseReminderMessage(target: CalendarReleaseTarget, event: Eco
  */
 export function releasePrintMessage(target: CalendarReleaseTarget | MacroReleaseTarget, event: EconEvent): string {
   const label = target.kind === "macro" ? `${MACRO_EVENT_NAMES[target.event]}: ${event.event}` : calendarEventLabel(target);
-  return `${label} ${event.actual}${event.forecast ? ` vs ${event.forecast} expected` : ""}${event.prior ? `, prior ${event.prior}` : ""}`;
+  // A prior for a period other than the one before (a month never published between them) names it: `prior 3.7% (Sep)`.
+  return `${label} ${event.actual}${event.forecast ? ` vs ${event.forecast} expected` : ""}${event.prior ? `, prior ${priorWithPeriod(event)}` : ""}`;
 }
 
 /** A printed figure as a number and its unit (`3.1%` is 3.1 in %), for the log of fired alerts; null for any other text. */

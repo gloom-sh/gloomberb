@@ -1,9 +1,9 @@
 import { dayCell } from "../../../../components/ui/day-cell";
 import { MISSING_VALUE } from "../../../../utils/format";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   ChartTableHeader, CurveSurface, curveGhostColors, DataTableView, formatPercentAxis, Notice, PaneFooterScope,
-  PaneStatusBody, QueryBar, spanAxisFormatter, useChartTableSelection, usePaneNoticeFooter, usePaneTabs, type DataTableColumn, type QueryBarFilter,
+  PaneStatusBody, QueryBar, spanAxisFormatter, useChartTableSelection, usePaneNoticeFooter, usePaneTabs, type DataTableColumn,
   type StatItem,
 } from "../../../../components";
 import { curveStrip, curveSurfaceMinRows } from "../../../../components/chart/curve";
@@ -16,7 +16,7 @@ import { usePluginPaneState } from "../../../../public/react";
 import { priceColor } from "../../../../theme/colors";
 import { useThemeColors } from "../../../../theme/theme-context";
 import type { PaneProps } from "../../../../types/plugin";
-import { Box, type InputRenderable } from "../../../../ui";
+import { Box } from "../../../../ui";
 import type { PluginModule } from "../../plugin-module";
 import { GOVERNMENT_BOND_SERIES, TREASURY_SERIES } from "./series";
 import { useAutoRefresh } from "../../../../react/auto-refresh";
@@ -34,6 +34,7 @@ import {
   parseCompareInput, parseCurveArgument, type CurveId,
 } from "./curves";
 import { formatMoveRank, MOVE_HORIZONS } from "../../shared/move-rank";
+import { draftTextFilter, useDraftField } from "../../shared/draft-field";
 import { forwardCurve, type CurveBasis } from "./forward";
 import { loadYieldCurveLookbacks, yieldCurveDate } from "./history";
 import { curveAsOf, isYieldObservationDate, type YieldPoint, yieldCurveErrors } from "./treasury-data";
@@ -103,43 +104,6 @@ function curveAsOfLabel(asOf: string | null, requestedDate: string, cutoff: stri
 function curveSession(points: readonly YieldPoint[]): string | null {
   return curveAsOf(points) ?? points.flatMap((point) => isYieldObservationDate(point.asOf) && point.yield != null ? [point.asOf] : [])
     .sort().at(-1) ?? null;
-}
-
-/**
- * A query bar field that edits a draft and applies it on Enter; leaving it
- * without Enter puts back what the pane shows.
- */
-function useDraftField(applied: string) {
-  const [draft, setDraft] = useState(applied);
-  const [active, setActive] = useState(false);
-  const [focusToken, setFocusToken] = useState(0);
-  const inputRef = useRef<InputRenderable>(null);
-  useEffect(() => { if (!active) setDraft(applied); }, [active, applied]);
-  const focus = useCallback(() => {
-    setActive(true);
-    setFocusToken((token) => token + 1);
-  }, []);
-  // The field shows its value from the start once it is left (`InputSearchBar`).
-  const leave = useCallback(() => {
-    setActive(false);
-    inputRef.current?.blur?.();
-  }, []);
-  return { draft, setDraft, active, setActive, focusToken, focus, leave, inputRef };
-}
-
-/** A query bar field over a draft (`useDraftField`): typing edits the draft and Enter applies it. */
-function draftTextFilter(field: ReturnType<typeof useDraftField>, focused: boolean, id: string, label: string, placeholder: string,
-  apply: (value: string) => void, applied: string): QueryBarFilter {
-  return {
-    id, kind: "text", label, value: field.draft, placeholder, width: 10, debounceMs: 0, focused,
-    active: field.active, onActiveChange: field.setActive, focusToken: field.focusToken, inputRef: field.inputRef,
-    // Clearing the chip (outside the field) turns it back to its default.
-    onChange: (value: string) => {
-      field.setDraft(value);
-      if (!field.active && !value.trim() && applied) apply("");
-    },
-    onSubmit: apply,
-  };
 }
 
 function YieldCurvePane({ focused, width, height }: PaneProps) {

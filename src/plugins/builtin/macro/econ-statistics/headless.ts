@@ -17,7 +17,6 @@ import {
   unansweredErrors,
   type StatsBundle,
 } from "./client";
-import { cpiNextYearGap } from "../../shared/cpi-year-gap";
 import { historyStartNotice } from "../../shared/history-span";
 import { enumOption } from "../../shared/headless-options";
 import { numCol } from "../../shared/headless-columns";
@@ -270,9 +269,6 @@ function projectStatsHeadlessBundle(
   };
 }
 
-/** The CPI indexes the changes over twelve months are read from: all items and core, not seasonally adjusted. */
-const CPI_INDEXES: ReadonlySet<string> = new Set(["CPIAUCNS", "CPILFENS"]);
-
 /**
  * Why the CPI changes over twelve months stop a month short of the latest
  * release, and the latest they have, on one line: "BLS published no October
@@ -280,8 +276,8 @@ const CPI_INDEXES: ReadonlySet<string> = new Set(["CPIAUCNS", "CPILFENS"]);
  * September 2026." Null when they are not short for that reason.
  */
 function cpiYearGapNote(views: readonly StatViewModel[]): string | null {
-  const cpi = views.filter((view) => CPI_INDEXES.has(view.stat.seriesId) && view.stat.transform === "yoy");
-  const gap = cpi[0] ? cpiNextYearGap(cpi[0].latest.date) : null;
+  const cpi = views.filter((view) => view.yearGap);
+  const gap = cpi[0]?.yearGap;
   if (!gap) return null;
   const latest = cpi.filter((view) => view.latest.date === cpi[0]!.latest.date)
     .map((view) => `${view.stat.shortLabel} ${reportFormat(view.stat)(view.latest.value)}`);

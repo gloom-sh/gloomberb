@@ -121,3 +121,54 @@ export function withPercentUnits<T extends EconRowText>(events: readonly T[]): T
     return bare.length ? { ...event, ...Object.fromEntries(bare.map((field) => [field, `${event[field]!.trim()}%`])) } : event;
   });
 }
+
+const PERIOD_MONTHS = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"];
+
+/** `Sep 2026` from `Sep. 2026`, `September 2026` or `2026-09`; `Q3 2026` as it is; null for no period. */
+function periodWords(period: string | null | undefined): { name: string; year: string | null } | null {
+  const text = (period ?? "").trim();
+  if (!text) return null;
+  const iso = /^(\d{4})-(\d{2})/.exec(text);
+  if (iso) {
+    const month = PERIOD_MONTHS[Number(iso[2]) - 1];
+    return month ? { name: month.charAt(0).toUpperCase() + month.slice(1), year: iso[1]! } : null;
+  }
+  const [first = "", ...rest] = text.replace(/\./g, "").split(/\s+/);
+  const year = rest.find((word) => /^\d{4}$/.test(word)) ?? null;
+  const month = PERIOD_MONTHS.find((name) => first.toLowerCase().startsWith(name));
+  return { name: month ? month.charAt(0).toUpperCase() + month.slice(1) : first, year };
+}
+
+/**
+ * A prior with the period it is for, where that is not the period before the release's own (a month that was
+ * never published between them): `3.7% (Sep)`, `(Dec 2025)` when its year is not the release's. The prior as it
+ * is otherwise.
+ */
+export function priorWithPeriod(row: { prior: string | null; referencePeriod?: string | null; priorReferencePeriod?: string | null }): string | null {
+  const prior = periodWords(row.priorReferencePeriod);
+  if (row.prior == null || !prior) return row.prior;
+  const own = periodWords(row.referencePeriod);
+  return `${row.prior.trim()} (${prior.name}${prior.year && own?.year && prior.year !== own.year ? ` ${prior.year}` : ""})`;
+}
+
+/** The titles the Fed's rate decision is listed under. */
+export const FED_RATE_DECISION_NAMES: ReadonlySet<string> = new Set(["federal funds rate", "fed interest rate decision"]);
+
+/** A target range as a feed prints it: `3.75-4.00%`, `3.75%-4.00%`, `3.75 – 4.00`. */
+const RATE_RANGE = /^([+-]?\d+(?:\.\d+)?)\s*%?\s*[-\u2013]\s*([+-]?\d+(?:\.\d+)?)\s*%?$/;
+
+/**
+ * The calendar with the Fed's decision in one form: each figure the upper bound of the target range. The feeds
+ * print the range on some rows and its upper bound on others, so a forecast of `4.25%` stood beside a prior of
+ * `3.75-4.00%`; the row reads `4.25%` beside `4.00%`, under the name that says which bound it is.
+ */
+export function withFedUpperBound<T extends EconRowText>(events: readonly T[]): T[] {
+  return events.map((event) => {
+    if ((event.country !== "US" && event.country !== "USD") || !FED_RATE_DECISION_NAMES.has(event.event.trim().toLowerCase())) return event;
+    const upper = FIGURE_KEYS.flatMap((field) => {
+      const range = RATE_RANGE.exec(event[field]?.trim() ?? "");
+      return range ? [[field, `${range[2]}%`] as const] : [];
+    });
+    return upper.length ? { ...event, ...Object.fromEntries(upper) } : event;
+  });
+}

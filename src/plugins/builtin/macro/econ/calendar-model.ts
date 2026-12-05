@@ -3,10 +3,12 @@ import type { DataTableCell, DataTableColumn } from "../../../../components";
 import { narrowColumnsForName } from "../../../../components/ui/table-layout";
 import { colors } from "../../../../theme/colors";
 import { displayWidth, MISSING_VALUE } from "../../../../utils/format";
-import { fetchEconCalendar } from "./calendar-source";
-import { figureWithCurrency, parseEconFigure } from "./figures";
+import { fetchEconCalendar, fetchEconCalendarFrom, type EconCalendarFrom } from "./calendar-source";
+import { dateOptionError, dateOptionFormatsOr, dateOptionHint, isMonthName, readCalendarDate } from "../../../../utils/calendar-date";
+import { FED_RATE_DECISION_NAMES, figureWithCurrency, parseEconFigure, priorWithPeriod } from "./figures";
 import { resolveFredMapping } from "./fred-series-map";
 import { STATS } from "../econ-statistics/stats";
+import { cpiCalendarYearGapReason } from "../../shared/cpi-year-gap";
 import { hasNoReleaseTime, isAllDayEvent, type EconEvent, type EconImpact } from "./types";
 
 const CACHE_KIND = "calendar";
@@ -253,7 +255,6 @@ export function listedEventName(event: Pick<EconEvent, "country" | "event" | "ac
   return adjective && COUNTRY_ADJECTIVES[adjective[1]!] === eventCountry(event) ? name.slice(adjective[0].length) : name;
 }
 
-const FED_RATE_DECISION_NAMES = new Set(["federal funds rate", "fed interest rate decision"]);
 const RANGE_FIGURE = /\d\s*[-\u2013]\s*\d/;
 const FED_FUNDS_UPPER_BOUND = "Federal Funds Rate (upper bound)";
 
@@ -301,8 +302,8 @@ function statNamesOf(seriesId: string): readonly string[] {
 let statSeries: ReadonlyMap<string, string> | null = null;
 
 /** Resolves the FRED series ID for a calendar event via `resolveFredMapping` or US ECST labels/aliases. */
-export function eventSeriesId(event: Pick<EconEvent, "country" | "event">): string | null {
-  const mapped = resolveFredMapping(event.event, event.country)?.seriesId;
+export function eventSeriesId(event: Pick<EconEvent, "country" | "event"> & { indicatorId?: string | null }): string | null {
+  const mapped = resolveFredMapping(event.event, event.country, event.indicatorId)?.seriesId;
   if (mapped) return mapped;
   if (eventCountry(event) !== "US") return null;
   statSeries ??= new Map(STATS.flatMap((stat) => [stat.label, ...stat.aliases ?? []].map((name) => [compactName(name), stat.seriesId] as const)));
@@ -310,8 +311,8 @@ export function eventSeriesId(event: Pick<EconEvent, "country" | "event">): stri
 }
 
 /** Compacted searchable names for an event (raw, display, CPI/Inflation synonyms, ECST series, policy rate aliases). */
-export function eventSearchNames(event: Pick<EconEvent, "country" | "event" | "actual" | "forecast" | "prior">): string[] {
-  const series = resolveFredMapping(event.event, event.country)?.seriesId;
+export function eventSearchNames(event: Pick<EconEvent, "country" | "event" | "actual" | "forecast" | "prior"> & { indicatorId?: string | null }): string[] {
+  const series = resolveFredMapping(event.event, event.country, event.indicatorId)?.seriesId;
   const policy = POLICY_DECISION.test(event.event) ? policyRateNames(event.country) : [];
   const names = [event.event, econEventName(event)];
   if (eventCountry(event) === "CN") {
@@ -476,11 +477,17 @@ export function figureGapText(event: Pick<EconEvent, "date">, gap: "awaiting" | 
 
 const AWAITING_FIGURE_CELL = "awaiting";
 const NO_FIGURE_CELL = "no figure";
+/** A US CPI y/y BLS could not publish (no index a year before), as `econ` says it under Actual. */
+export const NOT_PUBLISHED_CELL = "not published";
 
 /** Max width of `awaiting`/`no figure` placeholder text in ACTUAL so narrow layouts keep it whole. */
 export function actualNoteWidth(events: readonly EconEvent[], now: number, calendar: readonly EconEvent[] = []): number {
   let widest = 0;
   for (const event of events) {
+    if (cpiCalendarYearGapReason(event)) {
+      widest = Math.max(widest, displayWidth(NOT_PUBLISHED_CELL));
+      continue;
+    }
     const gap = figureGap(event, now, calendar);
     if (gap) widest = Math.max(widest, displayWidth(gap === "none" ? NO_FIGURE_CELL : AWAITING_FIGURE_CELL));
   }
@@ -495,6 +502,8 @@ export function econFigureCell(
   calendar: readonly EconEvent[] = [],
 ): DataTableCell {
   if (field === "actual") {
+    // A US CPI y/y with no index a year before it is never published, and says so, as `econ` does; the footer says why.
+    if (cpiCalendarYearGapReason(event)) return { text: NOT_PUBLISHED_CELL, color: colors.textMuted, value: null };
     // A release past its time whose figure is not in yet says so, or that the source has none; the footer says it whole.
     const gap = figureGap(event, now, calendar);
     if (gap) return { text: gap === "none" ? NO_FIGURE_CELL : AWAITING_FIGURE_CELL, color: colors.warning, value: null };
@@ -505,9 +514,13 @@ export function econFigureCell(
     };
   }
   const mayBeBlank = field === "forecast" ? forecastMayBeBlank(event) : priorMayBeBlank(event);
+  const figure = figureWithCurrency(event[field], event.currency);
+  // A prior for a period other than the one before the release's (a month never published between them) names it.
+  const shown = field === "prior" ? priorWithPeriod({ ...event, prior: figure }) : figure;
   return {
-    text: figureWithCurrency(event[field], event.currency) ?? MISSING_VALUE,
+    text: shown ?? MISSING_VALUE,
     color: colors.textDim,
+    ...(shown !== figure ? { value: figure } : {}),
     ...(mayBeBlank ? { mayBeBlank: true } : {}),
   };
 }
@@ -565,6 +578,49 @@ export function parseCountryFilter(text: string): { filter: CountryFilter } | { 
   }
   if (parts.length === 0) return { error: "No country given." };
   return { filter: parts.includes("all") ? "all" : parts.join(",") };
+}
+
+/**
+ * The day the calendar lists from, as YYYY-MM-DD, typed in its Date field or after `--from`: any date
+ * `readCalendarDate` reads; empty (or "today") for the calendar as it opens, on the present.
+ */
+export function econCalendarDay(value: string, now = new Date(), option = ""): string {
+  const text = value.trim();
+  if (!text || text.toLowerCase() === "today") return "";
+  const day = readCalendarDate(text);
+  if (!day) throw new Error(dateOptionError(text, option, { now, subject: "a day to list from", formats: dateOptionFormatsOr("today") }));
+  return day;
+}
+
+/**
+ * What `ECO` is typed with: countries and regions (`US`, `MX,BR`), a day to list from (`2026-11-10`, `Nov 10
+ * 2026`), or both in either order (`ECO US 2026-11-10`). Null for what the argument does not name.
+ */
+export function parseEcoArgument(text: string, now = new Date()): { country: CountryFilter | null; from: string } | { error: string } {
+  const words = text.trim().split(/\s+/).filter(Boolean);
+  // The longest run of words that is a date (`Nov 10 2026` is three); the words left are the countries.
+  for (let length = Math.min(3, words.length); length > 0; length -= 1) {
+    for (let start = 0; start + length <= words.length; start += 1) {
+      const from = readCalendarDate(words.slice(start, start + length).join(" "));
+      if (!from) continue;
+      const rest = [...words.slice(0, start), ...words.slice(start + length)].join(" ");
+      if (!rest) return { country: null, from };
+      const parsed = parseCountryFilter(rest);
+      return "error" in parsed ? { error: `${parsed.error} ${COUNTRY_FILTER_HINT}` } : { country: parsed.filter, from };
+    }
+  }
+  // A word with a digit or a month's name was meant as a date: its error is the date's, not an unknown country's.
+  const dateWords = words.filter((word) => /\d/.test(word) || isMonthName(word));
+  if (dateWords.length > 0 && (dateWords.length === words.length || dateOptionHint(dateWords.join(" "), ""))) {
+    try {
+      econCalendarDay(dateWords.join(" "), now);
+    } catch (error) {
+      return { error: (error as Error).message };
+    }
+  }
+  if (words.length === 0) return { country: null, from: "" };
+  const parsed = parseCountryFilter(words.join(" "));
+  return "error" in parsed ? { error: `${parsed.error} ${COUNTRY_FILTER_HINT}` } : { country: parsed.filter, from: "" };
 }
 
 function filterCountries(filter: CountryFilter): string[] {
@@ -658,11 +714,34 @@ export function loadCalendar(
   return cache.load(CACHE_KEY, loader, { force });
 }
 
+/** The calendar from a day before today, as one read of it answered: kept a quarter of an hour, as the current calendar is. */
+const storedCalendars = new Map<string, { result: EconCalendarFrom; readAt: number }>();
+
+/**
+ * The calendar from a UTC day, with the releases the stored calendar holds since then and their figures: read
+ * once, then kept as long as the current calendar is before it is asked again.
+ */
+export async function loadCalendarFrom(
+  day: string,
+  loader: (day: string) => Promise<EconCalendarFrom> = fetchEconCalendarFrom,
+  now = Date.now(),
+): Promise<EconCalendarFrom> {
+  const kept = storedCalendars.get(day);
+  if (kept && now - kept.readAt < CACHE_POLICY.staleMs) return kept.result;
+  const result = await loader(day);
+  // A read that failed is asked again next time.
+  if (result.events) storedCalendars.set(day, { result, readAt: now });
+  return result;
+}
+
 const MAX_VALUE_WIDTH = 12;
 
 export function valueColumnWidth(events: readonly EconEvent[], key: "actual" | "forecast" | "prior", base: number): number {
   let width = base;
-  for (const event of events) width = Math.max(width, Math.min(MAX_VALUE_WIDTH, displayWidth(figureWithCurrency(event[key], event.currency) ?? "")));
+  for (const event of events) {
+    const figure = figureWithCurrency(event[key], event.currency);
+    width = Math.max(width, Math.min(MAX_VALUE_WIDTH, displayWidth((key === "prior" ? priorWithPeriod({ ...event, prior: figure }) : figure) ?? "")));
+  }
   return width;
 }
 
