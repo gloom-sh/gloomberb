@@ -29,8 +29,6 @@ import type { MarketContext } from "../../types";
 import { notUsTickerSentence, errorMessage } from "../../quote-answer";
 
 /** `08:00`: an instant's UTC clock. */
-export const utcClock = (time: number) => new Date(time).toISOString().slice(11, 16);
-
 export type QuoteCliRecord = Omit<QuoteBatchResult, "error"> & {
   error: string | null;
   /** The listing the row is, named from its saved ticker when the quote names nothing. */

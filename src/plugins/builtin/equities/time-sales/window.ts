@@ -1,7 +1,8 @@
 import type { TapeRange, TapeSnapshot } from "../../../../api-client/tape";
 import { isVenueTradingDay, regularSessionCloseOn } from "../../../../market-data/market/freshness";
-import { formatUtcDayTime } from "../../../../utils/utc-time";
+import { formatReaderClock, formatUtcDayTime, readerDate, readerZoneLabel } from "../../../../utils/utc-time";
 import { tapeTimeKey } from "./model";
+import { MISSING_VALUE } from "../../../../utils/format";
 
 /**
  * A time as `--from` and `--to` take it: a time of day, `10:30` or `10:30:15` on New York's clock, the
@@ -99,9 +100,10 @@ function newYorkClock(time: number): string {
   return `${pad(Math.floor(seconds / 3600))}:${pad(Math.floor(seconds / 60) % 60)}:${pad(seconds % 60)} ET`;
 }
 
-/** `14:30:00 UTC`. */
-function utcClock(time: number): string {
-  return `${new Date(time).toISOString().slice(11, 19)} UTC`;
+/** ` (22:30:00 SGT)`: the reader's clock beside the tape's, to the second; nothing where the reader's clock is New York's. */
+function readerClockAside(time: number, fraction = ""): string {
+  const label = readerZoneLabel(time);
+  return label === "ET" ? "" : ` (${formatReaderClock(time, true)}${fraction} ${label})`;
 }
 
 /** `Fri 16 Oct 2026`. */
@@ -110,16 +112,26 @@ export function sessionDay(date: string): string {
   return formatUtcDayTime({ time: Date.parse(`${date}T00:00:00Z`), dateOnly: true }, 0);
 }
 
-/** `10:30:00 ET (14:30:00 UTC)`. */
+/** `10:30:00 ET (22:30:00 SGT)`: the tape's clock, and the reader's beside it where that is another. */
 export function tapeMoment(time: number): string {
-  return `${newYorkClock(time)} (${utcClock(time)})`;
+  return `${newYorkClock(time)}${readerClockAside(time)}`;
 }
 
-/** `15:55:00.392451123 ET (20:55:00.392451123 UTC)`: a print's stamp to the nanosecond, as a page ends and the next starts. */
+/** `15:55:00.392451123 ET (04:55:00.392451123 SGT)`: a print's stamp to the nanosecond, as a page ends and the next starts. */
 export function exactTapeMoment(stamp: string): string {
   const key = tapeTimeKey(stamp);
   const fraction = key.slice(19, 29), time = Date.parse(`${key.slice(0, 19)}Z`);
-  return `${newYorkClock(time).replace(" ET", `${fraction} ET`)} (${utcClock(time).replace(" UTC", `${fraction} UTC`)})`;
+  return `${newYorkClock(time).replace(" ET", `${fraction} ET`)}${readerClockAside(time, fraction)}`;
+}
+
+/** `2026-10-17 02:30:00.392451123 SGT`: a SIP stamp on the reader's clock, its zone named, to the nanosecond it carries. */
+export function readerTapeStamp(stamp: string | null): string {
+  if (!stamp) return MISSING_VALUE;
+  const key = tapeTimeKey(stamp);
+  const time = Date.parse(`${key.slice(0, 19)}Z`);
+  if (!Number.isFinite(time)) return stamp;
+  const fraction = /^\.0+$/.test(key.slice(19, 29)) ? "" : key.slice(19, 29).replace(/0+$/, "");
+  return `${readerDate(time)} ${formatReaderClock(time, true)}${fraction} ${readerZoneLabel(time)}`;
 }
 
 /** The part of the session the tape serves now: its SIP day, up to the feed cutoff while it is still running. */

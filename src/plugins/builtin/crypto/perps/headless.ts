@@ -6,13 +6,14 @@ import { DEPTH_COLUMN_IDS, depthBandTotals, depthBookReach, depthCellText, depth
   PRINT_COLUMN_IDS, printCellText, printColumnLabel, type DepthColumnId, type LiquidationColumnId, type PrintColumnId } from "./cascade";
 import { boardSearchText, fetchPerpSelection, fetchPerpsBoard, fetchPerpsCompare, fetchPerpsDepth, fetchPerpsHistory, fetchPerpsLiquidations, fetchPerpsRankings, marketQuery, nearestPerpMarkets } from "./client";
 import { perpFreshness } from "./freshness";
-import { aprFootnote, ASSET_FILTERS, BOARD_COLUMNS, BOARD_SORTS, collectedVenueCount, COMPARE_COLUMNS, compact, fundingSpread, HISTORY_METRICS, label, marketLabel, observed, openInterestFields, openingTab, PERP_TABS, perpCellText,
+import { aprFootnote, ASSET_FILTERS, BOARD_COLUMNS, BOARD_SORTS, collectedVenueCount, COMPARE_COLUMNS, compact, exportTime, fundingSpread, HISTORY_METRICS, label, marketLabel, observed, openInterestFields, openingTab, PERP_TABS, perpCellText,
   perpColumnLabel, percent, perpHistoryProText, positioningFields, price, RANKING_COLUMNS, rankingRows, RANKINGS, ratioText, share, time, uncoveredVenueNote, VENUES, venueAprSummary, venueName, venuesOf, IDENTITY_VENUES,
   type PerpColumnId } from "./model";
 import { dayFirstEntries } from "../../shared/day-entries";
 import { freePreviewNote } from "../../shared/free-preview";
 import { argumentText, enumOption, limitOption } from "../../shared/headless-options";
 import { basisSpotSymbol } from "../../commodities/futures-curve/model";
+import { readerZoneLabel } from "../../../../utils/utc-time";
 
 // Text columns only: the text report shows these, JSON keeps every field of every row. Rates, premiums and
 // changes stay fractions in the rows; `percent` multiplies by 100 so the text agrees with the desktop pane.
@@ -21,7 +22,8 @@ const text = (value: unknown) => typeof value === "string" ? value : null;
 const pct = (digits: number): HeadlessPaneColumn["format"] => (value) => percent(num(value), digits);
 const rateOver = (rate: unknown, interval: string | null, digits = 5) => num(rate) === null ? MISSING_VALUE : `${percent(num(rate), digits)} /${interval ?? MISSING_VALUE}`;
 const hours = (value: unknown) => num(value) ? `${num(value)}h` : null;
-const timeColumn = (key: string, header: string): HeadlessPaneColumn => ({ key, header, format: (value) => time(text(value)) });
+/** The text on the reader's clock, an export in UTC as it has always been written. */
+const timeColumn = (key: string, header: string): HeadlessPaneColumn => ({ key, header, format: (value) => exportTime(text(value)), textFormat: (value) => time(text(value)) });
 const right = (key: string, header: string, format: HeadlessPaneColumn["format"]): HeadlessPaneColumn => ({ key, header, align: "right", format });
 const priceColumn = (key: string, header: string) => right(key, header, (value) => price(num(value)));
 const oiColumn = right("openInterestUsd", "OI USD", (value) => compact(num(value)));
@@ -75,7 +77,8 @@ const REVISION_COLUMNS: HeadlessPaneColumn[] = [
   { key: "kind", header: "Kind", format: (value) => text(value) ? label(text(value)!) : MISSING_VALUE },
   timeColumn("period_at", "Period"),
   timeColumn("received_at", "Received"),
-  { key: "superseded_at", header: "Status", format: (value) => text(value) ? `Superseded ${time(text(value))}` : "Current" },
+  { key: "superseded_at", header: "Status", format: (value) => text(value) ? `Superseded ${exportTime(text(value))}` : "Current",
+    textFormat: (value) => text(value) ? `Superseded ${time(text(value))}` : "Current" },
   { key: "fingerprint", header: "Fingerprint", format: (value) => text(value)?.slice(0, 8) || MISSING_VALUE },
 ];
 
@@ -144,15 +147,15 @@ function parityNote(rows: readonly PerpBoardRow[]): string | null {
 /** The hour a note names, as JSON and CSV have always written it (`11-26 00:00`); the text writes it day first (`observed`). */
 const exportedHour = (stamp: string) => `${stamp.slice(5, 10)} ${stamp.slice(11, 16)}`;
 /** When the Long % shares were counted: each venue's hourly bucket, which is not the row's Observed time. */
-function longShareNote(rows: readonly PerpBoardRow[], hour: (stamp: string) => string = exportedHour): string | null {
+function longShareNote(rows: readonly PerpBoardRow[], hour: (stamp: string) => string = exportedHour, zone = "UTC"): string | null {
   const buckets = new Map<string, Set<string>>();
   for (const row of rows) {
     const bucket = row.longShortRatio?.bucketAt;
     if (bucket) buckets.set(bucket.slice(0, 16), (buckets.get(bucket.slice(0, 16)) ?? new Set()).add(venueName(row.venue)));
   }
   if (!buckets.size) return null;
-  const when = buckets.size === 1 ? `from ${hour([...buckets.keys()][0]!)} UTC`
-    : `(${[...buckets].sort(([a], [b]) => a.localeCompare(b)).map(([bucket, venues]) => `${[...venues].sort().join(", ")} ${hour(bucket)}`).join("; ")} UTC)`;
+  const when = buckets.size === 1 ? `from ${hour([...buckets.keys()][0]!)} ${zone}`
+    : `(${[...buckets].sort(([a], [b]) => a.localeCompare(b)).map(([bucket, venues]) => `${[...venues].sort().join(", ")} ${hour(bucket)}`).join("; ")} ${zone})`;
   return `Long % is each venue's hourly account bucket ${when}, not its Observed time.`;
 }
 // The APR % column is the current rate carried forward a year at each market's own interval, so a table that shows it says how;
@@ -161,7 +164,7 @@ function longShareNote(rows: readonly PerpBoardRow[], hour: (stamp: string) => s
 const aprNote = (rows: readonly PerpBoardRow[], { apr = true, longShare = true, aprRows = rows }: { apr?: boolean; longShare?: boolean; aprRows?: readonly PerpBoardRow[] } = {}) => {
   const notes = [apr ? aprFootnote(aprRows) : null, parityNote(rows), longShare ? longShareNote(rows) : null].filter((note): note is string => !!note);
   // The text writes the Long % hour day first, as the pane does.
-  const textNotes = [apr ? aprFootnote(aprRows) : null, parityNote(rows), longShare ? longShareNote(rows, observed) : null].filter((note): note is string => !!note);
+  const textNotes = [apr ? aprFootnote(aprRows) : null, parityNote(rows), longShare ? longShareNote(rows, observed, readerZoneLabel()) : null].filter((note): note is string => !!note);
   return notes.length ? { notes, textNotes } : {};
 };
 

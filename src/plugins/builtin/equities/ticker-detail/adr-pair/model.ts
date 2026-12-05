@@ -7,13 +7,14 @@ import { formatMarketPriceWithCurrency, liveQuoteFormatOptions, type MarketForma
 import { heldCurrencyUnit } from "../../../../../utils/currency-units";
 import { adrRatioText } from "../../../../../utils/depositary-receipt";
 import {
-  compareDepositaryPair, dollarPairLabel, formatPairRate, isReceiptSide, issuerDepositaryPair, listingDepositaryPair, pairListingKey, pairPriceInput, pairTimeText,
+  compareDepositaryPair, dollarPairLabel, formatPairRate, isReceiptSide, issuerDepositaryPair, listingDepositaryPair, pairListingKey, pairPriceInput,
   premiumText, ratioCount, spotRateKind, type DepositaryPairComparison, type PairPriceInput, type PairSpotInput,
 } from "../../../../../market-data/depositary-pair";
 import {
   AH_SPOT_LABEL, D_A_SPOT_LABEL, D_H_SPOT_LABEL, ahListingKey,
   type AhComparison, type DShareComparison,
 } from "../../../../../market-data/ah-pair";
+import { formatReaderDayTime } from "../../../../../utils/utc-time";
 
 /** The DES tab a listing with a known receipt pair gets, and the function that opens DES on it. */
 export const ADR_PAIR_TAB_ID = "adr-vs-home";
@@ -155,7 +156,7 @@ export function adrPairInputRows(
   now = Date.now(),
 ): AdrPairInputRow[] {
   const { home, receipt, spot, ratio } = comparison;
-  const time = (value: number | null) => value == null ? MISSING_VALUE : pairTimeText(value, now).replace(/ UTC$/, "");
+  const time = (value: number | null) => value == null ? MISSING_VALUE : formatReaderDayTime({ time: value, dateOnly: false }, now);
   const kind = spotRateKind(home.currency);
   return [
     {
@@ -211,7 +212,7 @@ export function ahPairInputRows(
   now = Date.now(),
 ): AdrPairInputRow[] {
   const { h, a, spot } = comparison;
-  const time = (value: number | null) => value == null ? MISSING_VALUE : pairTimeText(value, now).replace(/ UTC$/, "");
+  const time = (value: number | null) => value == null ? MISSING_VALUE : formatReaderDayTime({ time: value, dateOnly: false }, now);
   const leg = (id: "h-share" | "a-share", role: string, input: PairPriceInput, quote: Quote | null | undefined): AdrPairInputRow => ({
     id, listing: input.symbol, role,
     price: formatMarketPriceWithCurrency(input.price, input.currency, { ...legPriceOptions(input, quote), currencyCode: true }),
@@ -260,7 +261,7 @@ export function dShareInputRows(
 ): AdrPairInputRow[] {
   const { d, a, h, eurCny, eurHkd } = comparison;
   const hasListed = (symbol: string) => listed.some((key) => ahListingKey(key) === symbol);
-  const time = (value: number | null) => value == null ? MISSING_VALUE : pairTimeText(value, now).replace(/ UTC$/, "");
+  const time = (value: number | null) => value == null ? MISSING_VALUE : formatReaderDayTime({ time: value, dateOnly: false }, now);
   const leg = (id: "d-share" | "a-share" | "h-share", role: string, input: PairPriceInput, quote: Quote | null | undefined): AdrPairInputRow => ({
     id, listing: input.symbol, role,
     price: formatMarketPriceWithCurrency(input.price, input.currency, { ...legPriceOptions(input, quote), currencyCode: true }),

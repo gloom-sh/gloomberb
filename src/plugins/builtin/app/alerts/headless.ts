@@ -14,7 +14,7 @@ import {
   alertBenchmarkListing,
   alertComparatorReadingText,
   alertListing,
-  alertMinuteUtc,
+  alertMinute,
   alertReadingCurrency,
   isoUtc,
   measureLabel,
@@ -87,9 +87,9 @@ const PRICE_COLUMNS: HeadlessPaneColumn[] = [
 /** The terminal table keeps the pane's columns: the Quote cell already says the quote's age and feed. */
 const PRICE_TEXT_COLUMNS: HeadlessPaneColumn[] = [
   ...PRICE_COLUMNS.filter((column) => !["quoteSource", "lastCheckedAt", "created", "listing", "currency", "reading", "comparatorReading", "benchmarkListing"]
-    .includes(column.key)).map((column) => column.key === "quoteAt" ? { ...column, header: "Quote (UTC)" } : column),
+    .includes(column.key)).map((column) => column.key === "quoteAt" ? { ...column, header: "Quote (UTC)", clockHeader: "Quote" } : column),
   // When it was made, to the minute, as the pane's Since says it.
-  { key: "createdAt", header: "Since (UTC)", textFormat: (value) => (typeof value === "number" ? alertMinuteUtc(value) : "") },
+  { key: "createdAt", header: "Since (UTC)", clockHeader: "Since", textFormat: (value) => (typeof value === "number" ? alertMinute(value) : "") },
 ];
 
 const EVENT_COLUMNS: HeadlessPaneColumn[] = [
@@ -103,6 +103,8 @@ const EVENT_COLUMNS: HeadlessPaneColumn[] = [
 ];
 
 const minute = (value: unknown) => text(value).slice(0, 16).replace("T", " ");
+/** `minute` on the reader's clock, for the text, whose header names the zone. */
+const readerMinute = (value: unknown) => text(value) ? alertMinute(Date.parse(text(value))) : "";
 const valueText = (value: unknown, row: HeadlessPaneRow) => formatAlertHistoryValue(
   typeof value === "number" ? value : null, text(row.kind), text(row.unit),
 ) ?? "";
@@ -112,12 +114,12 @@ const valueText = (value: unknown, row: HeadlessPaneRow) => formatAlertHistoryVa
  * sent it, the rule, the figure in its unit, and the quote behind it with its own time and feed.
  */
 const HISTORY_COLUMNS: HeadlessPaneColumn[] = [
-  { key: "time", header: "Time (UTC)", format: minute },
+  { key: "time", header: "Time (UTC)", clockHeader: "Time", format: minute, textFormat: readerMinute },
   { key: "via", header: "Via" },
   { key: "event", header: "Event" },
   { key: "alert", header: "Alert" },
   { key: "value", header: "Value", align: "right", unitKey: "unit", textFormat: valueText },
-  { key: "quoteAt", header: "Quote time (UTC)", format: minute },
+  { key: "quoteAt", header: "Quote time (UTC)", clockHeader: "Quote time", format: minute, textFormat: readerMinute },
   { key: "quoteSource", header: "Quote source" },
   { key: "detail", header: "Detail", shrink: true },
 ];

@@ -970,7 +970,7 @@ test("WIRP surfaces mixed estimate dates in headline range, notes, freshness, an
       ...payload.fedFunds,
     ],
   });
-  expect(laggingContractNotice).toBe("Mixed estimate dates: estimates span 02 Dec 2026 to 04 Dec 2026 22:00.");
+  expect(laggingContractNotice).toBe("Mixed estimate dates: estimates span 02 Dec 2026 to 04 Dec 2026 22:00 UTC.");
   expect(laggingContractNotice).not.toContain("rest as of");
 
   // When remaining same-day observations disagree at displayed timestamp precision (18:00 vs 22:00),
@@ -983,7 +983,7 @@ test("WIRP surfaces mixed estimate dates in headline range, notes, freshness, an
       { ...payload.meetings[1]!, date: "2027-03-17", asOf: "2026-12-04T22:00:00.000Z" },
     ],
   });
-  expect(mixedSameDayTimesNotice).toBe("Mixed estimate dates: estimates span 03 Dec 2026 to 04 Dec 2026 22:00.");
+  expect(mixedSameDayTimesNotice).toBe("Mixed estimate dates: estimates span 03 Dec 2026 to 04 Dec 2026 22:00 UTC.");
   expect(mixedSameDayTimesNotice).not.toContain("rest as of");
 
   const loaded = await ratePathHeadless.load(

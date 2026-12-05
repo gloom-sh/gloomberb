@@ -17,6 +17,7 @@ import type { MarketDataRequestContext, QuoteBatchResult, QuoteSubscriptionTarge
 import type { MarketState, Quote } from "../../../types/financials";
 import { MISSING_VALUE, formatPercentRaw } from "../../../utils/format";
 import { useAssetData } from "../../runtime";
+import { formatReaderClock, readerDate } from "../../../utils/utc-time";
 
 export interface BoardQuoteState {
   quote: Quote | null;
@@ -686,19 +687,15 @@ export function boardErrorMessage(quotes: BoardQuoteMap): string | null {
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 
 /**
- * 24-hour UTC, like the other panes' TIME UTC columns, so the cell stays 5 wide
- * and never clips. A quote from an earlier UTC day shows its date instead, so a
- * closed market's last print is not read as a time today.
+ * 24-hour, on the reader's clock, which the TIME column's header names, so the
+ * cell stays 5 wide and never clips. A quote from an earlier day there shows its
+ * date instead, so a closed market's last print is not read as a time today.
  */
 function formatQuoteTime(lastUpdated: number | undefined, now = Date.now()): string {
   if (!lastUpdated) return MISSING_VALUE;
-  const date = new Date(lastUpdated);
-  const today = new Date(now);
-  if (date.getUTCFullYear() !== today.getUTCFullYear() || date.getUTCMonth() !== today.getUTCMonth()
-    || date.getUTCDate() !== today.getUTCDate()) {
-    return `${date.getUTCDate()} ${MONTHS[date.getUTCMonth()]}`;
-  }
-  return `${String(date.getUTCHours()).padStart(2, "0")}:${String(date.getUTCMinutes()).padStart(2, "0")}`;
+  const day = readerDate(lastUpdated);
+  if (day !== readerDate(now)) return `${Number(day.slice(8, 10))} ${MONTHS[Number(day.slice(5, 7)) - 1]}`;
+  return formatReaderClock(lastUpdated);
 }
 
 /** The quote columns every board draws the same way. */

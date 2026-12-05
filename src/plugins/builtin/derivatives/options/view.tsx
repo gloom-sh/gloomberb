@@ -110,6 +110,7 @@ import {
 } from "./strike-window";
 import { logFailure } from "../../../../utils/log-failure";
 import { timestampFooterSegment } from "../../../../components/layout/pane/footer/freshness";
+import { formatReaderClockLabel } from "../../../../utils/utc-time";
 
 /** The summary strip and analytics recompute from live quotes at most this often. */
 const OPTIONS_SUMMARY_THROTTLE_MS = 1_000;
@@ -782,7 +783,7 @@ export function OptionsView({ width, height, focused, nestedInTabs = false, ivRa
   const shortBasisText = !footerSpot ? ""
     : footerSpot.basis === "future" ? `${footerSpot.futureSymbol ?? "VX"} ${formatModelSpotPrice(footerSpot.price)}`
       : footerSpot.vixSpotFallback ? `spot ^VIX ${formatModelSpotPrice(footerSpot.price)}`
-        : `${formatModelSpotPrice(footerSpot.price)} last ${new Date(footerSpot.observedAt).toISOString().slice(11, 16)} UTC`;
+        : `${formatModelSpotPrice(footerSpot.price)} last ${formatReaderClockLabel(footerSpot.observedAt)}`;
   // The open interest's date, which its counts cannot be read without: while the chain shows OI it shortens but
   // stays, before the spot and the contract under the cursor give way, and a picture of the pane keeps it.
   const openInterestShown = shownFieldIds.includes("openInterest");

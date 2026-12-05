@@ -5,6 +5,7 @@ import { loadPerpetualMarket } from "../sources/gloomberb-cloud/perpetuals";
 import { PERPETUAL_TYPE, perpetualListing } from "../tickers/perpetual-listing";
 import { MISSING_VALUE, formatCompact, signedFixed } from "../utils/format";
 import { openInterestSourceOf } from "../market-data/perpetual-open-interest";
+import { formatReaderTime } from "../utils/utc-time";
 
 /** What `quote` adds for a perpetual: the market PERP opens, its funding and open interest. Rates are fractions. */
 export interface PerpetualContractPayload {
@@ -51,8 +52,8 @@ export async function cliPerpetualContract(quote: Pick<Quote, "symbol" | "instru
   }
 }
 
-/** A read time as PERP's Evidence writes it: `2026-11-23 06:10 UTC`. */
-const readAt = (iso: string) => `${iso.slice(0, 10)} ${iso.slice(11, 16)} UTC`;
+/** A read time as PERP's Evidence writes it, on the reader's clock: `2026-11-23 14:10 SGT`. */
+const readAt = (iso: string) => formatReaderTime(Date.parse(iso)) || iso;
 const percent = (value: number, digits: number) => `${signedFixed(value * 100, digits)}%`;
 const FUNDING_KINDS: Record<PerpBoardRow["fundingKind"], string> = { current: "current estimate", "last-paid": "last paid", continuous: "accrues continuously" };
 

@@ -15,15 +15,14 @@ import type { DeclaredCash, DeclaredDividendAction, TickerFinancials } from "../
 import { logFailure } from "../../../../utils/log-failure";
 import { isCryptoInstrumentType } from "../../../../tickers/search/ranking";
 import { isCryptoPairSymbol } from "../../../../utils/crypto-pair";
+import { formatReaderTime } from "../../../../utils/utc-time";
 
 export const DIVIDENDS_CONNECTION_ID = "gloom-dividends";
 
-/** ` (last tried 2026-10-27 15:38 UTC)`, or nothing when the time is not known. */
+/** ` (last tried 2026-10-27 23:38 SGT)` on the reader's clock, or nothing when the time is not known. */
 function lastTried(at: string | undefined): string {
   const time = at ? Date.parse(at) : Number.NaN;
-  if (!Number.isFinite(time)) return "";
-  const iso = new Date(time).toISOString();
-  return ` (last tried ${iso.slice(0, 10)} ${iso.slice(11, 16)} UTC)`;
+  return Number.isFinite(time) ? ` (last tried ${formatReaderTime(time)})` : "";
 }
 
 /** A read with some cash rows, but not all of them usable. */

@@ -68,7 +68,7 @@ import {
   historyExportUnit, historyFlagNote, historyMissingPeriodsNote, historyPriceDecimals, historyUnit, quotedPriceDivisor,
   historyBarStatusNote, historyContractDrawdown, historyRollNote, historyRows, historyThinNote,
 } from "../../../../cli/history-rows";
-import { formatUtcTime } from "../../../../utils/utc-time";
+import { formatReaderClock, formatReaderTime, readerDate } from "../../../../utils/utc-time";
 import { closeMoves, maxDrawdownText, measuredUntil } from "../../../../utils/max-drawdown";
 import { isFuturesInstrument, loadFuturesContractTerms } from "../../../../market-data/futures-contract";
 import { isContinuousFuture } from "../../../../market-data/futures-roll-returns";
@@ -88,6 +88,12 @@ import {
   closedHistoryBarDay, formingHistoryBar, HISTORY_DEFAULT_RANGE, historyBarDate, historyBarSize, historyBarSizeWord, historyDateHeader, isDailyOrLongerBar,
   type HistoryBarSize,
 } from "./data-panes/history-bars";
+
+/** An intraday bar's ISO time to the minute on the reader's clock (`2026-10-23 21:30`), under a header that names the zone. */
+function readerMinuteText(value: unknown): string {
+  const at = Date.parse(String(value));
+  return Number.isFinite(at) ? `${readerDate(at)} ${formatReaderClock(at)}` : String(value);
+}
 
 const optionText = (value: unknown) => typeof value === "string" && value.trim() ? value : undefined;
 
@@ -848,9 +854,11 @@ function historyColumns(
   const date: HeadlessPaneColumn = {
     key: "date",
     header: daily ? historyDateHeader(size) ?? "Date" : "Time (UTC)",
+    // An intraday bar's time reads on the reader's clock in the text, which its header names; an export keeps UTC.
+    ...(daily || !text ? {} : { clockHeader: "Time" }),
     format: (value, row) => daily
       ? (text ? historyBarDate(String(value).slice(0, 10), size, row.partial === true) : String(value).slice(0, 10))
-      : text || !futures ? String(value).slice(0, 16).replace("T", " ") : String(value),
+      : text ? readerMinuteText(value) : !futures ? String(value).slice(0, 16).replace("T", " ") : String(value),
   };
   const marked: HeadlessPaneColumn[] = partial && !text
     ? [{ key: "partial", header: "Partial", format: (value) => value === true ? "true" : "" }]
@@ -1077,9 +1085,10 @@ export const returnsHeadless: HeadlessPaneDefinition<"rows"> = {
     const timeColumn = (text: boolean): HeadlessPaneColumn => ({
       key: "time",
       header: intraday ? "Time (UTC)" : "Date",
+      ...(intraday && text ? { clockHeader: "Time" } : {}),
       format: (value, row) => text && !intraday
         ? historyBarDate(String(value).slice(0, 10), series.resolution, row.partial === true)
-        : String(value).slice(0, 16).replace("T", " "),
+        : text ? readerMinuteText(value) : String(value).slice(0, 16).replace("T", " "),
     });
     const columns: HeadlessPaneColumn[] = [
       timeColumn(false),
@@ -1166,7 +1175,7 @@ function buildCloseMoveNotices(
 ) {
   const contractMove = futures ? historyContractDrawdown(closes, "return", attributedOnly) : null;
   const moves = (day: (value: string) => string) => {
-    const text = { basis, price, date: (value: string) => intraday ? formatUtcTime(value) : day(value.slice(0, 10)) };
+    const text = { basis, price, date: (value: string) => intraday ? formatReaderTime(value) : day(value.slice(0, 10)) };
     if (!futures) return closeMoves(closes, drawdownScaleOf(symbol), text, windowTo);
     const drawdown = contractMove ? measuredUntil(contractMove.drawdown, windowTo) : null;
     const contract = contractMove?.contract;

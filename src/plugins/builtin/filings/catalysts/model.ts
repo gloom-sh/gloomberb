@@ -86,7 +86,7 @@ export const catalystDate = (event: CatalystEvent, read: CatalystDateRead = "any
 };
 /**
  * A catalyst's date as its table and detail write it: a day first
- * (`02 Nov 2026`), an observation with its UTC time; a month or year stays
+ * (`02 Nov 2026`), an observation with its time on the reader's clock; a month or year stays
  * as the source dates it. `catalystDate` stays the ISO value exports keep.
  */
 export const catalystDateText = (event: CatalystEvent, read: CatalystDateRead = "any"): string => {
@@ -123,7 +123,7 @@ export const catalystBasisWidth = (events: readonly CatalystEvent[], read: Catal
 
 export function catalystColumns(width: number, changes: boolean, litigation: boolean, basisWidth = 10): DataTableColumn[] {
   return fitCatalystColumns([
-    { id: "date", label: changes ? "Observed (UTC)" : "Date", width: changes ? 17 : 11, align: "left" },
+    { id: "date", label: changes ? "Observed (UTC)" : "Date", ...(changes ? { clockLabel: "Observed" } : {}), width: changes ? 17 : 11, align: "left" },
     ...(!changes ? [{ id: "basis", label: "Date basis", width: basisWidth, min: 10, align: "left" as const }] : []),
     ...(!litigation ? [{ id: "ticker", label: "Ticker", width: width < 110 ? 12 : 14, min: 10, align: "left" as const }] : []),
     // The entity the event is about, which the title alone buries.

@@ -2,7 +2,7 @@ import type { HeadlessPaneColumn, HeadlessPaneDefinition, HeadlessRowsResult } f
 import { combinedChangeBasisLabel } from "../../../../market-data/market/change-basis";
 import { resolveEntryData } from "../../../../market-data/selectors";
 import { formatPercentRaw } from "../../../../utils/format";
-import { formatUtcTime } from "../../../../utils/utc-time";
+import { formatReaderTime } from "../../../../utils/utc-time";
 import { servedFromSavedCopy } from "../../../../data/saved-copies";
 import { fxPairObservation, fxRateObservations } from "../../shared/fx-rate-freshness";
 import { loadFxBoard, type FxLegReading } from "./client";
@@ -19,7 +19,7 @@ const CROSS_COLUMNS: HeadlessPaneColumn[] = [
   { key: "rate", header: "Rate", align: "right", format: (value, row) => typeof value === "number" ? formatRate(value, String(row.quote)) : "—" },
   MOVE_COLUMN,
   // A time and status every cross shares are no columns; one stale or late cross brings them back.
-  { key: "asOf", header: "As of", shrink: false, omitWhenSame: true, format: (value) => typeof value === "string" ? formatUtcTime(value) : "—" },
+  { key: "asOf", header: "As of", shrink: false, omitWhenSame: true, format: (value) => typeof value === "string" ? formatReaderTime(value) : "—" },
   { key: "stale", header: "Status", omitWhenSame: true, format: (value, row) => (
     row.rate == null ? "unavailable" : value ? "stale" : row.asOf == null ? "time unknown" : "current"
   ) },

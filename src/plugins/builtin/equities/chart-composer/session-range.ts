@@ -3,7 +3,7 @@ import type { PricePoint, Quote } from "../../../../types/financials";
 import { cleanFloat32Price } from "../../../../cli/history-rows";
 import { exportNumber } from "../../../../cli/report-tables";
 import { isUsListingExchange, publicTickerKey } from "../../../../utils/exchanges";
-import { formatUtcTime } from "../../../../utils/utc-time";
+import { formatReaderTime } from "../../../../utils/utc-time";
 import { pricePointWicks } from "../../../../utils/price-history-integrity";
 import { futuresSessionOpenMinute } from "../../../../market-data/market/trading-sessions";
 import { futuresListingVenue } from "../../../../utils/futures-generic";
@@ -157,15 +157,15 @@ export function sessionRangeReport(windows: readonly SessionRangeWindow[]): Sess
     const highAt = high === clean(range.high.price) ? range.high.at : null;
     const entry = (side: "low" | "high", price: number, at: Date | null): HeadlessPaneEntry => ({
       key: side === "low" ? "sessionLow" : "sessionHigh",
-      label: `${listing} ${span}${side}${observed && at ? ` (bar ${formatUtcTime(at)})` : ""}`,
+      label: `${listing} ${span}${side}${observed && at ? ` (bar ${formatReaderTime(at)})` : ""}`,
       value: price,
-      formatted: observed ? String(price) : at ? `${price} at ${formatUtcTime(at)}` : `${price} (settled daily range; no matching intraday bar)`,
+      formatted: observed ? String(price) : at ? `${price} at ${formatReaderTime(at)}` : `${price} (settled daily range; no matching intraday bar)`,
       ...currency ? { unit: currency } : {},
     });
     const bounds = observed ? bars.reduce(({ first, last }, { date }) => ({ first: date < first ? date : first, last: date > last ? date : last }),
       { first: range.low.at, last: range.low.at }) : null;
     if (bounds) report.entries.push({ key: "observedBars", label: `${listing} observed bar window`,
-      value: `${formatUtcTime(bounds.first)} to ${formatUtcTime(bounds.last)} (bar starts; not a full-session range)` });
+      value: `${formatReaderTime(bounds.first)} to ${formatReaderTime(bounds.last)} (bar starts; not a full-session range)` });
     report.entries.push(entry("low", low, lowAt), entry("high", high, highAt));
     report.ranges.push({
       symbol: window.symbol,

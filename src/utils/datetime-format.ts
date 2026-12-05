@@ -1,6 +1,8 @@
 import { MISSING_VALUE } from "./format";
 import { toTimestampMillis } from "./timestamp";
-import { readerClockSetting } from "./utc-time";
+import { readerClockZone } from "./utc-time";
+
+export { readerClockZone };
 import { timeZoneLabel, zonedDateTimeParts } from "./zoned-date-time";
 
 export type DisplayDateValue = Date | string | number | null | undefined;
@@ -93,19 +95,20 @@ export function dayFirstParts(formatter: Intl.DateTimeFormat, date: Date): strin
   return `${parts.weekday ? `${parts.weekday} ` : ""}${parts.day} ${parts.month}${year}`;
 }
 
-/** A day-first month-name date such as "5 Jan 2026", in local time unless `utc` is set. */
+/** A day-first month-name date such as "5 Jan 2026", on the reader's clock (readerClockZone) unless `utc` is set. */
 export function formatShortDate(value: DisplayDateValue, options: ShortDateOptions = {}): string {
   const date = parseDisplayDate(value);
   if (!date) return options.fallback ?? MISSING_VALUE;
   const { year = "numeric", day = "numeric", utc = false } = options;
-  const key = `${year}:${day}:${utc}`;
+  const timeZone = utc ? "UTC" : readerClockZone();
+  const key = `${year}:${day}:${timeZone}`;
   let formatter = shortDateFormatters.get(key);
   if (!formatter) {
     formatter = new Intl.DateTimeFormat("en-US", {
       month: "short",
       day,
       year: year || undefined,
-      timeZone: utc ? "UTC" : undefined,
+      timeZone,
     });
     shortDateFormatters.set(key, formatter);
   }
@@ -128,11 +131,11 @@ export function formatMonthYear(value: string | null | undefined, fallback = MIS
 
 const weekdayDayFormatters = new Map<string, Intl.DateTimeFormat>();
 
-/** A weekday and day-first date ("Fri 16 Oct"), with a year only when asked for. */
-export function formatWeekdayDay(value: DisplayDateValue, { timeZone, year = false }: { timeZone?: string; year?: boolean } = {}): string {
+/** A weekday and day-first date ("Fri 16 Oct"), on the reader's clock unless `timeZone` names another, with a year only when asked for. */
+export function formatWeekdayDay(value: DisplayDateValue, { timeZone = readerClockZone(), year = false }: { timeZone?: string; year?: boolean } = {}): string {
   const date = parseDisplayDate(value);
   if (!date) return MISSING_VALUE;
-  const key = `${timeZone ?? ""}:${year}`;
+  const key = `${timeZone}:${year}`;
   let formatter = weekdayDayFormatters.get(key);
   if (!formatter) {
     formatter = new Intl.DateTimeFormat("en-US", { weekday: "short", day: "numeric", month: "short", year: year ? "numeric" : undefined, timeZone });
@@ -152,18 +155,6 @@ export function formatFilingDate(value: DisplayDateValue, fallback = "\u2014"): 
   return formatShortDate(value, { day: "2-digit", utc: true, fallback });
 }
 
-const clockFormatter = new Intl.DateTimeFormat("en-US", {
-  hour: "2-digit",
-  minute: "2-digit",
-  hourCycle: "h23",
-});
-const weekdayClockFormatter = new Intl.DateTimeFormat("en-US", {
-  weekday: "short",
-  hour: "2-digit",
-  minute: "2-digit",
-  hourCycle: "h23",
-});
-
 const utcClockFormatter = new Intl.DateTimeFormat("en-US", {
   hour: "2-digit",
   minute: "2-digit",
@@ -178,10 +169,6 @@ const utcWeekdayClockFormatter = new Intl.DateTimeFormat("en-US", {
   timeZone: "UTC",
 });
 
-function localMidnight(date: Date): number {
-  return new Date(date.getFullYear(), date.getMonth(), date.getDate()).getTime();
-}
-
 function utcMidnight(date: Date): number {
   return Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), date.getUTCDate());
 }
@@ -190,7 +177,7 @@ function utcMidnight(date: Date): number {
 const FEED_WEEKDAY_DAYS = 6;
 
 /**
- * When a feed item was published, in local time, as a newswire prints it:
+ * When a feed item was published, on the reader's clock, as a newswire prints it:
  * the time today ("14:32"), the weekday and time over the five days before
  * ("Mon 09:10"), and the date for anything older ("18 Sep", or "18 Sep '25"
  * in another year). A weekday never names a day six or more days back. With
@@ -205,21 +192,18 @@ export function formatFeedTime(
     utc?: boolean;
     /** Today's time carries its weekday too ("Sat 00:47"), for a column whose other rows name theirs ("Fri 21:00"). */
     dayToday?: boolean;
-    /** An IANA zone to read the time in (readerClockZone for news) instead of the host's. */
+    /** An IANA zone to read the time in instead of the reader's (readerClockZone). */
     timeZone?: string;
   } = {},
 ): string {
   const date = parseDisplayDate(value);
   if (!date) return fallback;
-  if (timeZone && !utc) return formatZonedFeedTime(date, now, timeZone, dayToday);
+  if (!utc) return formatZonedFeedTime(date, now, timeZone ?? readerClockZone(), dayToday);
   const today = new Date(now);
-  const midnight = utc ? utcMidnight : localMidnight;
-  // Rounded, since a day with a DST change is 23 or 25 hours long.
-  const daysAgo = Math.round((midnight(today) - midnight(date)) / 86_400_000);
-  if (daysAgo === 0 && !dayToday) return (utc ? utcClockFormatter : clockFormatter).format(date);
-  if (daysAgo >= 0 && daysAgo < FEED_WEEKDAY_DAYS) return (utc ? utcWeekdayClockFormatter : weekdayClockFormatter).format(date).replace(",", "");
-  const sameYear = utc ? date.getUTCFullYear() === today.getUTCFullYear() : date.getFullYear() === today.getFullYear();
-  return formatShortDate(date, { year: sameYear ? false : "2-digit", utc });
+  const daysAgo = Math.round((utcMidnight(today) - utcMidnight(date)) / 86_400_000);
+  if (daysAgo === 0 && !dayToday) return utcClockFormatter.format(date);
+  if (daysAgo >= 0 && daysAgo < FEED_WEEKDAY_DAYS) return utcWeekdayClockFormatter.format(date).replace(",", "");
+  return formatShortDate(date, { year: date.getUTCFullYear() === today.getUTCFullYear() ? false : "2-digit", utc });
 }
 
 const zonedWeekdayClockFormatters = new Map<string, Intl.DateTimeFormat>();
@@ -246,11 +230,12 @@ function formatZonedFeedTime(date: Date, now: number, timeZone: string, dayToday
 }
 
 /**
- * A date and time in the host's zone, with the zone named: "7 Oct 2026,
- * 23:38 CET", "... 17:38 ET", "... 21:38 UTC". Without the zone a
- * time read beside a list in UTC looks two hours off.
+ * A date and time on the reader's clock (readerClockZone) unless `timeZone`
+ * names another, with the zone named: "7 Oct 2026, 23:38 CET", "... 17:38
+ * ET", "... 21:38 UTC". Without the zone a time read beside a list in UTC
+ * looks two hours off.
  */
-export function formatDetailDate(value: DisplayDateValue, fallback = MISSING_VALUE, timeZone?: string): string {
+export function formatDetailDate(value: DisplayDateValue, fallback = MISSING_VALUE, timeZone = readerClockZone()): string {
   const date = parseDisplayDate(value);
   if (!date) return fallback;
 
@@ -264,28 +249,26 @@ export function formatDetailDate(value: DisplayDateValue, fallback = MISSING_VAL
 }
 
 /**
- * The host's zone as a time beside it names it, for a column header over times
+ * The reader's zone (or `timeZone`) as a time beside it names it, for a column header over times
  * in that zone ("TIME CET"), as `formatDetailTime` names it after one time:
  * the name the charts and session lines give it at that time ("UTC", "ET",
  * "CET" or "CEST", "JST", else the city). News read "TIME GMT+1" over a
  * chart's "CET" (review, 12 Nov 2026).
  */
-export function localTimeZoneShortName(now: DisplayDateValue = Date.now(), timeZone?: string): string {
-  const zone = timeZone ?? new Intl.DateTimeFormat().resolvedOptions().timeZone ?? "UTC";
-  return timeZoneLabel(zone, (parseDisplayDate(now) ?? new Date()).getTime());
+export function localTimeZoneShortName(now: DisplayDateValue = Date.now(), timeZone = readerClockZone()): string {
+  return timeZoneLabel(timeZone, (parseDisplayDate(now) ?? new Date()).getTime());
 }
 
 const zonedClockFormatters = new Map<string, Intl.DateTimeFormat>();
 
 /**
- * A time of day on the 24-hour clock every pane reads ("09:05", "23:38"), in
- * the host's zone unless `timeZone` is given. Never AM/PM: one footer read
+ * A time of day on the 24-hour clock every pane reads ("09:05", "23:38"), on
+ * the reader's clock (readerClockZone) unless `timeZone` is given. Never AM/PM: one footer read
  * "8:30 AM" beside another's "14:32" (review, 12 Nov 2026).
  */
-export function formatClockTime(value: DisplayDateValue, fallback = MISSING_VALUE, timeZone?: string): string {
+export function formatClockTime(value: DisplayDateValue, fallback = MISSING_VALUE, timeZone = readerClockZone()): string {
   const date = parseDisplayDate(value);
   if (!date) return fallback;
-  if (!timeZone) return clockFormatter.format(date);
   let formatter = zonedClockFormatters.get(timeZone);
   if (!formatter) {
     formatter = new Intl.DateTimeFormat("en-US", { hour: "2-digit", minute: "2-digit", hourCycle: "h23", timeZone });
@@ -295,7 +278,7 @@ export function formatClockTime(value: DisplayDateValue, fallback = MISSING_VALU
 }
 
 /** The time of `formatDetailDate` alone, its zone named: "23:38 CET", for a day stated beside it. */
-export function formatDetailTime(value: DisplayDateValue, fallback = MISSING_VALUE, timeZone?: string): string {
+export function formatDetailTime(value: DisplayDateValue, fallback = MISSING_VALUE, timeZone = readerClockZone()): string {
   const date = parseDisplayDate(value);
   if (!date) return fallback;
   return `${formatClockTime(date, fallback, timeZone)} ${localTimeZoneShortName(date, timeZone)}`;
@@ -304,15 +287,15 @@ export function formatDetailTime(value: DisplayDateValue, fallback = MISSING_VAL
 const zonedDayFormatters = new Map<string, Intl.DateTimeFormat>();
 
 /**
- * An instant on the host's clock (or `timeZone`'s) with its day and zone
+ * An instant on the reader's clock (or `timeZone`'s) with its day and zone
  * named, the year only when it is not this one: "20 Nov 14:30 HKT", "3 Mar
  * 2025 09:31 ET". For one moment several panes name on the same clock, such
  * as the tab's pinned crosshair, whatever clock their own rows read on.
  */
-export function formatZonedMoment(value: DisplayDateValue, now = Date.now(), timeZone?: string): string {
+export function formatZonedMoment(value: DisplayDateValue, now = Date.now(), timeZone = readerClockZone()): string {
   const date = parseDisplayDate(value);
   if (!date) return MISSING_VALUE;
-  const zone = timeZone ?? new Intl.DateTimeFormat().resolvedOptions().timeZone ?? "UTC";
+  const zone = timeZone;
   const withYear = zonedDateTimeParts(date.getTime(), zone).year !== zonedDateTimeParts(now, zone).year;
   const key = `${zone}:${withYear}`;
   let formatter = zonedDayFormatters.get(key);
@@ -321,16 +304,6 @@ export function formatZonedMoment(value: DisplayDateValue, now = Date.now(), tim
     zonedDayFormatters.set(key, formatter);
   }
   return `${dayFirstParts(formatter, date)} ${formatDetailTime(date, MISSING_VALUE, zone)}`;
-}
-
-/**
- * The zone the reader's clock reads in: the one `config set timezone` names
- * (readerClockSetting, UTC included), else the host's. Footers' saved and
- * synced times and every news surface's times read on it, each naming it
- * where times of another zone sit beside them.
- */
-export function readerClockZone(): string {
-  return readerClockSetting() ?? new Intl.DateTimeFormat().resolvedOptions().timeZone ?? "UTC";
 }
 
 /**

@@ -6,7 +6,7 @@ import { t, tf } from "../../../i18n";
 import { formatMarketPrice, liveQuoteFormatOptions } from "../../../market-data/market/format";
 import { EXTENDED_SESSION_MARKS, getLatestPrintDisplay, getRegularSessionDisplay } from "../../../market-data/market/status";
 import { regularSessionValuationTime } from "../../../market-data/quotes/regular-session-valuation";
-import { formatUtcTime } from "../../../utils/utc-time";
+import { formatReaderTime } from "../../../utils/utc-time";
 import { displayWidth, formatPercentRaw, truncateToDisplayWidth } from "../../../utils/format";
 import { Button, NumberField, Prose, TextField } from "../../ui";
 import { DelayedMark, delayedMarkWidth } from "../../ui/delayed-mark";
@@ -106,7 +106,7 @@ function PreviewLine({ preview, error, width }: Pick<OnboardingPositionsState, "
 function previewTime(preview: OnboardingPositionsState["preview"]): string {
   if (preview.status !== "ready") return "";
   const time = regularSessionValuationTime(preview.quote);
-  return time ? `As of ${formatUtcTime(time)}` : "Price time unavailable";
+  return time ? `As of ${formatReaderTime(time)}` : "Price time unavailable";
 }
 
 const wholeCurrencyFormatters = new Map<string, Intl.NumberFormat>();

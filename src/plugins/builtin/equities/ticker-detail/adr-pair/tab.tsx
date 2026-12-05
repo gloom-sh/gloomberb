@@ -23,7 +23,7 @@ import { useAhPair, useDirectoryDepositaryPair } from "./ah";
 const COLUMNS: DataTableColumn[] = [
   { id: "listing", label: "Listing", width: 9, align: "left" },
   { id: "price", label: "Price", width: 13, align: "right" },
-  { id: "asOf", label: "As of (UTC)", width: 16, align: "left" },
+  { id: "asOf", label: "As of (UTC)", clockLabel: "As of", width: 16, align: "left" },
   { id: "session", label: "Session", width: 7, align: "left" },
   { id: "role", label: "Role", width: 24, align: "left" },
 ];

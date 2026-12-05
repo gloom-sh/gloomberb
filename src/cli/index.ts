@@ -27,7 +27,7 @@ import { foldTypedText } from "../utils/typed-text";
 import { CLI_EXIT_CODES } from "./exit-codes";
 import { asUsageError, fail, inferCliErrorOptions, printCliError } from "./errors";
 import { cliStyles, setCliColorEnabledOverride, setCliPlainOverride, setCliWidthOverride } from "../utils/cli-output";
-import { setDisplayTimeZone } from "../utils/utc-time";
+import { setReaderClockZone } from "../utils/utc-time";
 import { setCsvDecimal } from "../utils/csv";
 import { collectSavedCopies } from "../data/saved-copies";
 import { search, searchCandidatesForCli, buildSearchReport } from "./commands/search";
@@ -404,7 +404,7 @@ function listedCommands(registry: CliCommandRegistry) {
 async function createRegistry(options: DispatchCliOptions = {}): Promise<CliCommandRegistry> {
   const config = await loadCliConfigIfAvailable();
   // Every time a command prints follows the reader's zone from here on.
-  setDisplayTimeZone(config?.timezone);
+  setReaderClockZone(config?.timezone);
   // Every CSV is written with the reader's decimal mark from here on; --decimal decides for one run.
   setCsvDecimal(config?.csvDecimal);
   let registry: CliCommandRegistry | null = null;

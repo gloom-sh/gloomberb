@@ -8,7 +8,7 @@ import type { Quote } from "../../../../types/financials";
 import { isRoundTheClockCoin } from "../../../../utils/crypto-pair";
 import { formatCurrencyCode, formatNumber } from "../../../../utils/format";
 import { logFailure } from "../../../../utils/log-failure";
-import { formatUtcTime } from "../../../../utils/utc-time";
+import { formatReaderTime } from "../../../../utils/utc-time";
 
 /** What a Kelly position is counted in: shares of a stock or fund, units of a coin, contracts of a future. */
 export type KellyCount = "shares" | "units" | "contracts";
@@ -35,7 +35,7 @@ export function kellySizingPrice(quote: Quote | null | undefined, count: KellyCo
 
 export function formatKellySizingPrice(price: NonNullable<ReturnType<typeof kellySizingPrice>>) {
   const amount = price.currency ? formatCurrencyCode(price.value, price.currency) : formatNumber(price.value, 4);
-  return [amount, price.session, price.asOf == null ? null : formatUtcTime(price.asOf)].filter(Boolean).join(" · ");
+  return [amount, price.session, price.asOf == null ? null : formatReaderTime(price.asOf)].filter(Boolean).join(" · ");
 }
 
 export function kellyFxRate(currency: string | null | undefined, base: string, rate: number | null) {

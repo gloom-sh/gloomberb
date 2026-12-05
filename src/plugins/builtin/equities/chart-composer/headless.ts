@@ -61,6 +61,7 @@ import { LATEST_INTRADAY_TEXT, periodDayText } from "../../../../market-data/mar
 import { CLOSING_PRINT_PENDING_TEXT, newestClosedSession, newestSessionClose, withOfficialCloses } from "../../../../time-series/official-close";
 import { isUsCashListing } from "../../../../time-series/chart-data";
 import { errorMessage } from "../../../../utils/errors";
+import { formatReaderClockLabel } from "../../../../utils/utc-time";
 
 export interface ChartPaneModel extends HeadlessSeriesResult {
   /** The renderer consumes the full model; generic reports project series and metadata. */
@@ -397,8 +398,8 @@ function seriesAttribution(series: readonly HeadlessSeries[]): Pick<HeadlessPane
 /**
  * When a valuation series' newest point is priced: a multiple of reported figures runs to today at the listing's
  * quote, not at a period end or a daily close, so the footer names that price's time and feed apart from the
- * periods (`price 2026-12-01 14:48 UTC, 15 min delayed`). Several listings priced at different times name the
- * span (`prices 2026-12-01 14:48 to 14:50 UTC, 15 min delayed`). Null when no series ends at its quote.
+ * periods (`price 2026-12-01 22:48 SGT, 15 min delayed`, on the reader's clock). Several listings priced at different
+ * times name the span (`prices 2026-12-01 22:48 to 22:50 SGT, 15 min delayed`). Null when no series ends at its quote.
  */
 function valuationQuoteNote(series: readonly HeadlessSeries[], spec: ChartSpec, quotes: ReadonlyMap<string, Quote>): string | null {
   const stamps = series.flatMap((entry) => {
@@ -417,7 +418,8 @@ function valuationQuoteNote(series: readonly HeadlessSeries[], spec: ChartSpec, 
   const sameDay = first.stamp.at.slice(0, 10) === last.stamp.at.slice(0, 10);
   const end = sameDay ? last.stamp.at.slice(11) : last.stamp.at;
   const kind = stamps.every(({ stamp }) => stamp.close) ? "closes" : "prices";
-  return `${kind} ${first.stamp.at.replace(/ UTC.*$/, "")} to ${end}${feeds.length === 1 && feeds[0] ? `, ${feeds[0]}` : ""}`;
+  // The first time without its zone, which the end names (`2026-12-01 22:48`).
+  return `${kind} ${first.stamp.at.slice(0, 16)} to ${end}${feeds.length === 1 && feeds[0] ? `, ${feeds[0]}` : ""}`;
 }
 
 /** What a chart of one past session's intraday bars is, said after its date. */
@@ -1138,7 +1140,7 @@ export function chartHeadless(template: keyof typeof paneSchemas): HeadlessPaneD
         model.freshness = { status: "not-a-feed", basis: PAST_SESSION_TEXT, asOf: asOf ?? pastSession, oldest: null };
       }
       if (historicalCloses.size) {
-        const time = (at: number) => `${new Date(at).toISOString().slice(11, 16)} UTC`;
+        const time = (at: number) => formatReaderClockLabel(at);
         const short = [...historicalCloses].map(([symbol, { at, lastAt }]) => (historicalCloses.size > 1 ? `${symbol} ` : "") + (at === undefined
           ? `${lastAt === undefined ? "" : `last regular print ${time(lastAt)}; `}official close unavailable` : `official close ${time(at)}`));
         const declared = [...historicalCloses.values()].some(({ at }) => at !== undefined);

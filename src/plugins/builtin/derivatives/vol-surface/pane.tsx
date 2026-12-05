@@ -58,6 +58,7 @@ import {
   COIN_OPTIONS_HINT, fxVolatilityNote, isCoinWithoutOptions, optionsListingCoverageTitle, optionsUnavailableHint, optionsUnavailableTitle,
 } from "../../../../market-data/options-alternatives";
 import { parsePublicTickerKey } from "../../../../utils/exchanges";
+import { formatReaderClockLabel } from "../../../../utils/utc-time";
 
 /** DVOL moves with the book; Gloom Cloud reads it once a minute. */
 const DVOL_REFRESH_MS = 5 * 60_000;
@@ -75,8 +76,8 @@ function dvolStats(dvol: DvolPayload | null | undefined, atm: number | null): St
   const gap = dvolGap(latest.value, atmPoints);
   const signed = (value: number) => `${value > 0 ? "+" : ""}${value.toFixed(2)}`;
   return [
-    { id: "dvol", label: "DVOL", value: latest.value.toFixed(2), detail: `${latest.at.slice(11, 16)} UTC`,
-      detailVariants: [`${latest.at.slice(11, 16)} UTC`, ""] },
+    { id: "dvol", label: "DVOL", value: latest.value.toFixed(2), detail: formatReaderClockLabel(Date.parse(latest.at)),
+      detailVariants: [formatReaderClockLabel(Date.parse(latest.at)), ""] },
     { id: "dvol-change", label: "DVOL 1D", value: change == null ? MISSING_VALUE : signed(change), detail: "vol pts" },
     { id: "atm30", label: "30D ATM", value: atmPoints == null ? MISSING_VALUE : atmPoints.toFixed(2),
       ...(gap == null ? {} : { detail: `${signed(gap)} vs DVOL`, detailVariants: [`${signed(gap)} vs DVOL`, ""] }) },

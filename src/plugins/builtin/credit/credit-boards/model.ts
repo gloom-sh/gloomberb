@@ -11,6 +11,7 @@ import type { MarketBoardRow } from "../../../../components/market-board";
 import type { PricePoint } from "../../../../types/financials";
 import type { HeadlessPaneColumn } from "../../../../types/plugin";
 import { MISSING_VALUE, formatPercentileRank } from "../../../../utils/format";
+import { formatReaderClockLabel } from "../../../../utils/utc-time";
 
 const YEAR_DAYS = 365;
 /** A level older than this is not the current market. */
@@ -90,10 +91,10 @@ export function cdxDay(index: CdxBoardIndex, now = Date.now()): CdxDay {
   };
 }
 
-/** `08:09`: a print's time of day in UTC. */
-function utcClock(instant: string): string | null {
+/** `16:09 SGT`: a print's time of day on the reader's clock, its zone named. */
+function printClock(instant: string): string | null {
   const time = Date.parse(instant);
-  return Number.isFinite(time) ? new Date(time).toISOString().slice(11, 16) : null;
+  return Number.isFinite(time) ? formatReaderClockLabel(time) : null;
 }
 
 /**
@@ -124,13 +125,13 @@ export function levelKinds<T>(items: readonly T[], kindOf: (item: T) => CreditLe
 }
 
 /**
- * What a day still trading rests on: `so far, 38 prints, last 08:09 UTC`.
+ * What a day still trading rests on: `so far, 38 prints, last 16:09 SGT`.
  * The print time is left out when the server does not say it.
  */
 export function partialDayText(prints: number | null, lastPrintAt: string | null): string {
-  const clock = lastPrintAt ? utcClock(lastPrintAt) : null;
+  const clock = lastPrintAt ? printClock(lastPrintAt) : null;
   return ["so far", ...(prints == null ? [] : [`${prints} ${prints === 1 ? "print" : "prints"}`]),
-    ...(clock ? [`last ${clock} UTC`] : [])].join(", ");
+    ...(clock ? [`last ${clock}`] : [])].join(", ");
 }
 
 /** Spreads in bp with a decimal; prices as quoted, to the cent. */

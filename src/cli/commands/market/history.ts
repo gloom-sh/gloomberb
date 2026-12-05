@@ -20,7 +20,7 @@ import { isCliFailure } from "../../errors";
 import { createConcurrencyLimiter, mapWithConcurrency } from "../../../utils/concurrency";
 import { MISSING_VOLUME_TEXT, CLOSE_COPIED_FLAG } from "../../../utils/price-history-integrity";
 import { tickDecimals, futuresBoardContract } from "../../../market-data/futures-board";
-import { formatUtcTime } from "../../../utils/utc-time";
+import { formatReaderTime } from "../../../utils/utc-time";
 import { rowsFreshness } from "../../freshness";
 import { barHistoryFreshness } from "../../../plugins/builtin/shared/report-freshness";
 import { requireCliListing, isNoProviderError, listingHeading, MAX_CHOICE_LOOKUPS, resolveCliListing, joinCompanyNameWords, resolveNamedListing } from "../../listing-arg";
@@ -38,7 +38,7 @@ import { LIST_INPUT_EXPORT_COLUMNS, type ListRow, currencyCell, dateWindowOption
 function historyTextColumns(intraday: boolean, price: (value: unknown, row: Record<string, unknown>) => string): CliResultColumn[] {
   return [
     intraday
-      ? { key: "date", header: "Time", format: (value) => typeof value === "string" ? formatUtcTime(value) : "" }
+      ? { key: "date", header: "Time", format: (value) => typeof value === "string" ? formatReaderTime(value) : "" }
       : { key: "date", header: "Date" },
     { key: "open", header: "Open", align: "right", format: price },
     { key: "high", header: "High", align: "right", format: price },
@@ -184,7 +184,7 @@ export async function runHistory(rawArgs: string[], ctx: Parameters<CliCommandDe
     const continuousBasis = contractDrawdown && !contractDrawdown.contract && isContinuousFuture(history.listing.symbol) && data.some((row) => !row.contract)
       ? ", continuous, rolls not marked" : "";
     const moveText = interval ? { basis: `${BAR_INTERVAL_LABELS[interval]} closes${stitched ? `, back-adjust window from ${stitched.from}` : contractDrawdown?.contract ? `, ${contractDrawdown.contract}` : continuousBasis}${across}`, price,
-      date: (text: string) => intraday ? formatUtcTime(text) : text.slice(0, 10) } : null;
+      date: (text: string) => intraday ? formatReaderTime(text) : text.slice(0, 10) } : null;
     ctx.printResult({
       data,
       metadata: {

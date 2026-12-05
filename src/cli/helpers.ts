@@ -15,7 +15,7 @@ import { cliStyles, colorBySign } from "../utils/cli-output";
 import type { AppConfig } from "../types/config";
 import type { Watchlist, TickerRecord } from "../types/ticker";
 import { isFiniteNumber } from "../utils/guards";
-import { formatUtcTime } from "../utils/utc-time";
+import { formatReaderTime } from "../utils/utc-time";
 import { findNamedCollection } from "../portfolio/collection-name";
 import { formatBasisPoints } from "../utils/basis-points";
 
@@ -128,7 +128,7 @@ export function formatPriceRange(
 /** A timestamp in CLI text: UTC with the zone named, the same on every machine. */
 export function formatTimestamp(timestamp: number | undefined): string {
   if (!timestamp || !Number.isFinite(timestamp)) return "—";
-  return formatUtcTime(new Date(timestamp)) || "—";
+  return formatReaderTime(new Date(timestamp)) || "—";
 }
 
 export function formatBidAsk(

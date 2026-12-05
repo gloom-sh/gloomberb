@@ -9,7 +9,7 @@ import { regularSessionValuationPrice, regularSessionValuationTime } from "../..
 import { getCompletedRegularSessionDisplay } from "../../../../market-data/market/status";
 import { quoteFeedDelayMinutes } from "../../../../market-data/market/freshness";
 import { CLOUD_QUOTE_DELAY_MINUTES } from "../../../../api-client/plan-rules";
-import { formatUtcDayTime, parseReportTime, type ReportTime } from "../../../../utils/utc-time";
+import { formatReaderMoment, formatUtcDayTime, parseReportTime, type ReportTime } from "../../../../utils/utc-time";
 
 function compactPeriod(period: string): string {
   return period
@@ -100,7 +100,7 @@ export function analystReferenceMetadata(reference: AnalystReferencePrice) {
 
 /** When a reference price is from, in the words a change line uses: "Thu 22 Oct close" or a print's time. */
 function analystReferenceWhen(reference: AnalystReferencePrice, now: number): string {
-  const at = (time: ReportTime) => formatUtcDayTime(time, now) + (time.dateOnly ? "" : " UTC");
+  const at = (time: ReportTime) => time.dateOnly ? formatUtcDayTime(time, now) : formatReaderMoment(time.time, now);
   if (reference.live && reference.close) {
     const day = reference.sessionDate ? { time: Date.parse(`${reference.sessionDate}T00:00:00Z`), dateOnly: true }
       : reference.time ? { ...reference.time, dateOnly: true } : null;

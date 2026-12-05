@@ -76,7 +76,7 @@ import { companyLegendLabels } from "./legend-names";
 import { seriesMessageName, studyMessageName } from "../../../../time-series/series-name";
 import { CHART_COMPOSER_PANE_ID } from "../../../../types/config";
 import { useRemoteUiNode } from "../../../../remote/semantic-tree";
-import { formatUtcDayTime } from "../../../../utils/utc-time";
+import { formatReaderMoment, formatUtcDayTime } from "../../../../utils/utc-time";
 import { SeriesEditorDialog } from "./editor";
 import { chartComposerSemanticMetadata } from "./semantic";
 import { comparedFundTickers, LEVERAGE_FACTS_PANE_TIMEOUT_MS, loadDailyObjectives, withLeverageOverlay } from "./leverage-overlay";
@@ -271,7 +271,7 @@ function chartBarsNotice(
     return `${range} of ${name} bars; the newest is the ${period} of ${day(start)}${forming ? ", to date" : ""}${volume ? `, its volume that ${period}'s so far` : ""}.`;
   }
   if (size === "1d") return `${range} of daily bars; the newest is ${day(start)}.`;
-  return `${range} of ${name} bars; the newest starts ${formatUtcDayTime({ time: start, dateOnly: false }, 0)} UTC.`;
+  return `${range} of ${name} bars; the newest starts ${formatReaderMoment(start, 0)}.`;
 }
 
 const QUICK_ADD_CAPTURE = "quick-add";

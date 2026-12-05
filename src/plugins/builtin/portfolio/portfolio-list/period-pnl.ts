@@ -5,7 +5,7 @@ import { periodCurrency, periodPnl, type PeriodClose, type PeriodCurrencyPnl, ty
 import { getPortfolioPositionMetrics } from "../../../../portfolio/position-metrics";
 import { barSessionDay, periodDayText } from "../../../../market-data/market/period-return";
 import { quoteHeadlineTime } from "../../../../market-data/market/status";
-import { formatUtcDayTime } from "../../../../utils/utc-time";
+import { formatReaderMoment } from "../../../../utils/utc-time";
 import { cleanFloat32Price } from "../../../../cli/history-rows";
 import { createBaseConverter, type BaseConversion } from "../../../../cli/base-converter";
 import { baseConversionLabel } from "../../../../cli/base-conversion-label";
@@ -200,7 +200,7 @@ export function periodBasisText(result: LoadedPeriodPnl, { futuresHeld, now = Da
   const partial = result.rows.some((row) => row.partialEnd);
   const start = startDay ? `the close of ${periodDayText(startDay, year)}` : "each holding's last close before the start";
   const end = partial
-    ? `the latest price${result.latestPriceAt != null ? ` (${formatUtcDayTime({ time: result.latestPriceAt, dateOnly: false }, now)} UTC)` : ""}`
+    ? `the latest price${result.latestPriceAt != null ? ` (${formatReaderMoment(result.latestPriceAt, now)})` : ""}`
     : endDay ? `the close of ${periodDayText(endDay, year)}` : "each holding's last close in the window";
   // A future runs from its settlement; to a settlement too unless the window ends on its latest price.
   const futures = !futuresHeld ? "" : partial ? ", futures from their settlements" : ", futures at their settlements";

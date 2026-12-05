@@ -6,14 +6,14 @@ import { usePaneResource } from "../../shared/pane-resource";
 import { usePluginPaneState } from "../../../../public/react";
 import { useThemeColors } from "../../../../theme/theme-context";
 import { Box } from "../../../../ui";
-import { formatDay } from "../../../../utils/day-format";
 import { SignInWall, useCloudUpgradeAction, UpgradeLabel } from "../../../cloud-ui";
 import { isCloudSessionRequired, useResearchCloudSession } from "../../shared/research-cloud-session";
 import { depthCell, depthColumns, depthFigures, depthFreshness, depthHistoryCount, depthSeries, depthStaleNote, LIQUIDATION_VIEWS, liquidationCell, liquidationColumns, liquidationFigures,
   liquidationFreshness, liquidationSeries, printCell, printColumns, printHour, printKey, type DepthColumnId, type LiquidationColumnId, type LiquidationView, type PrintColumnId } from "./cascade";
 import { cachedPerpsDepth, cachedPerpsLiquidations, loadPerpsDepth, loadPerpsLiquidations } from "./client";
-import { compact } from "./model";
+import { compact, readerStamp } from "./model";
 import { useFreshnessStatusLine } from "./status-line";
+import { readerZoneLabel } from "../../../../utils/utc-time";
 
 export interface CascadeTabProps {
   /** The base asset the tab shows, shared with Compare. */
@@ -27,7 +27,7 @@ export interface CascadeTabProps {
   onOpenMarket: (marketId: string) => void;
 }
 
-const stamp = (s: string | null | undefined) => s ? `${formatDay(s, "no-year")} ${s.slice(11, 16)} UTC` : "";
+const stamp = (s: string | null | undefined) => s ? `${readerStamp(s)} ${readerZoneLabel(Date.parse(s))}` : "";
 const magnitude = (n: number) => compact(Math.abs(n));
 const HOUR = 3_600_000;
 

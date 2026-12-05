@@ -1,7 +1,7 @@
 import type { DesktopPaneShotRenderedRow } from "../desktop-pane-shot";
 import { cliPlainLabel, cliStyles, cliTerminalWidth, renderCliText, renderSection, renderTable, wrapText } from "../../utils/cli-output";
 import { withoutControlCharacters } from "../../utils/untrusted-text";
-import { formatUtcTime, parseReportTime } from "../../utils/utc-time";
+import { formatReaderTime, parseReportTime, readerZoneLabel } from "../../utils/utc-time";
 import type { MarketContext } from "../types";
 import type { PaneFunctionReport } from "./report";
 import type { ResolvedPaneFunction } from "./resolver";
@@ -170,25 +170,24 @@ const DRAWN_CLOCK = /\d{1,2}:\d{2}|\b\d{1,2}\s?[ap]m\b/i;
 function cellText(cell: DesktopPaneShotRenderedRow["cells"][number]): string {
   if (!cell.instant) return cell.text;
   const time = parseReportTime(cell.instant);
-  if (time && !time.dateOnly && time.time % DAY_MS === 0 && !DRAWN_CLOCK.test(cell.text)) return formatUtcTime({ ...time, dateOnly: true });
-  return formatUtcTime(cell.instant) || cell.text;
+  if (time && !time.dateOnly && time.time % DAY_MS === 0 && !DRAWN_CLOCK.test(cell.text)) return formatReaderTime({ ...time, dateOnly: true });
+  return formatReaderTime(cell.instant) || cell.text;
 }
 
 /** A zone named at the end of a column header: `TIME HKT`, `TIME GMT+8`, `DATE ET`, `TIME UTC`. */
 const HEADER_ZONE = /^(.*\S)\s+(?:UTC|GMT(?:[+-]\d{1,2}(?::?\d{2})?)?|[A-Z]{1,4}T)$/;
 
 /**
- * A column the report prints from the instants behind its cells (cellText:
- * UTC, the reader's zone beside it when set; the CSV and JSON the instant
- * itself) is headed in UTC. The pane's header names the clock it drew the
- * times on, the host's (`TIME HKT` over Top News); over the report's UTC
- * times it named the wrong zone. Any other header stays as the pane drew it.
+ * A column the report prints from the instants behind its cells (cellText: on
+ * the reader's clock; the CSV and JSON the instant itself) is headed in the
+ * reader's zone, whatever clock the pane drew its times on (`TIME UTC` over a
+ * board that lists in UTC). Any other header stays as the pane drew it.
  */
 function reportedHeader(header: string, cells: ReadonlyArray<DesktopPaneShotRenderedRow["cells"][number] | undefined>): string {
   const filled = cells.filter((cell) => cell !== undefined);
   if (filled.length === 0 || !filled.every((cell) => cell.instant)) return header;
   const zoned = HEADER_ZONE.exec(header);
-  return zoned ? `${zoned[1]} UTC` : header;
+  return zoned ? `${zoned[1]} ${readerZoneLabel()}` : header;
 }
 
 interface DomTable {

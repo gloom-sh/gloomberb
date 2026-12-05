@@ -35,7 +35,7 @@ import {
   conditionLabel,
   formatAlertDistance,
   formatAlertTargetPrice,
-  alertMinuteUtc,
+  alertMinute,
   formatCurrentPrice,
   formatQuoteChecked,
   isoUtc,
@@ -87,12 +87,12 @@ const ALERT_COLUMNS: AlertColumn[] = [
   { id: "away", label: "Away", width: 8, align: "right" },
   { id: "condition", label: "Trigger", width: 12, align: "left" },
   { id: "session", label: "Session", width: 12, align: "left" },
-  // The quote's own time to the minute, as History writes its times (◷2026-11-20 23:20 for a delayed feed), or a
+  // The quote's own time to the minute on the reader's clock, as History writes its times (◷2026-11-21 07:20 for a delayed feed), or a
   // settled close by its session; wide enough to say "not checked yet" for an alert no check has read.
-  { id: "quote", label: "Quote (UTC)", width: 23, align: "left" },
+  { id: "quote", label: "Quote (UTC)", clockLabel: "Quote", width: 23, align: "left" },
   { id: "triggered", label: "Alerted", width: 8, align: "left" },
   // When the alert was made, to the minute; the detail gives the second.
-  { id: "created", label: "Since (UTC)", width: 16, align: "left" },
+  { id: "created", label: "Since (UTC)", clockLabel: "Since", width: 16, align: "left" },
 ];
 
 /**
@@ -517,7 +517,7 @@ function PriceAlertsPane({ focused, width, height }: PaneProps) {
           color: colors.textDim,
         };
       case "created":
-        return { text: alertMinuteUtc(alert.createdAt), value: isoUtc(alert.createdAt), color: colors.textDim };
+        return { text: alertMinute(alert.createdAt), value: isoUtc(alert.createdAt), color: colors.textDim };
     }
   }, []);
 

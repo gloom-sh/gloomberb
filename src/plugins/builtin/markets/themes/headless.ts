@@ -4,7 +4,7 @@ import { extendedPriceColumn } from "../../shared/extended-print";
 import { argumentText } from "../../shared/headless-options";
 import type { HeadlessPaneColumn, HeadlessPaneDefinition, HeadlessPaneFreshness } from "../../../../types/plugin";
 import { formatRelativeAge } from "../../../../utils/datetime-format";
-import { formatUtcDayTime, newestReportTime, parseReportTime } from "../../../../utils/utc-time";
+import { formatReaderMoment, formatReaderStamp, newestReportTime, parseReportTime, readerDate } from "../../../../utils/utc-time";
 import { fetchThemeMembers, fetchThemes } from "./client";
 import {
   aggregateText, boardClose, boardYtdBase, DEFAULT_SORT, matchTheme, memberExtended, memberExtendedSessions, memberPrice, percent, periodLabel,
@@ -79,10 +79,9 @@ function memberObservation(payload: ThemeMembersPayload, observation: ReturnType
   if (!newest || !assembled) return observation.freshness;
   const { asOfLabel: _label, ...freshness } = observation.freshness;
   // The footer's date is the newest quote's: the snapshot's time says only the clock on that day, the day too on another.
-  const utcDay = (time: number) => new Date(time).toISOString().slice(0, 10);
-  const sameDay = utcDay(Date.parse(newest)) === utcDay(assembled.time);
-  const time = sameDay ? new Date(assembled.time).toISOString().slice(11, 16) : formatUtcDayTime(assembled);
-  return { ...freshness, observedKey: "priceAsOf", citeOldest: true, note: `snapshot assembled ${time} UTC` };
+  const sameDay = readerDate(Date.parse(newest)) === readerDate(assembled.time);
+  const time = sameDay ? formatReaderStamp(assembled.time, assembled.time) : formatReaderMoment(assembled.time);
+  return { ...freshness, observedKey: "priceAsOf", citeOldest: true, note: `snapshot assembled ${time}` };
 }
 
 /**

@@ -15,6 +15,7 @@ import { CATALYST_DATE_WITHHELD, catalystAgency, catalystChangeText, catalystDat
 import { humanLabel } from "../../shared/research-cells";
 import { usePaneRefreshKey } from "../../../../components/data-table/table-pane";
 import { loadCatalystDetail } from "./client";
+import { readerZoneLabel } from "../../../../utils/utc-time";
 
 /** The listing an SEC filing behind the event is read under: its one listed party; none when several are. */
 function filerListing(event: Pick<CatalystEvent, "parties">): string | null {
@@ -35,7 +36,7 @@ function Evidence({ event, width, height }: { event: CatalystEvent; width: numbe
     {event.effectiveDate ? <KeyValueRow label={catalystDateBasis(event, "effective")} value={catalystDateText(event, "effective")} labelWidth={18} /> : null}
     {event.deadlineDate ? <KeyValueRow label={catalystDateBasis(event, "deadline")} value={catalystDateText(event, "deadline")} labelWidth={18} />
       : catalystDateWithheld(event) ? <KeyValueRow label={catalystLabel("deadline")} value={CATALYST_DATE_WITHHELD} labelWidth={18} /> : null}
-    <KeyValueRow label="Observed (UTC)" value={catalystDateText(event, "observed")} labelWidth={18} />
+    <KeyValueRow label="Observed" value={`${catalystDateText(event, "observed")} ${readerZoneLabel(Date.parse(event.observedAt))}`} labelWidth={18} />
     <KeyValueRow label="Confidence" value={`${Math.round(event.confidence * 100)}%`} labelWidth={18} />
     {facts.map((fact) => <KeyValueRow key={fact.label} label={fact.label} value={fact.value} labelWidth={18} />)}
     {event.summary && event.summary !== event.title && event.summary !== event.quote ? <Box paddingY={1}><Text fg={colors.text} wrapText width="100%">{event.summary}</Text></Box> : null}
@@ -76,7 +77,7 @@ export function CatalystEventDetail({ event, accessKey, snapshot, width, height,
   usePaneRefreshKey(resource.reload, { focused });
   const revision = rows.find((row) => row.revisionId === revisionId) ?? data?.event ?? event;
   const series = useMemo(() => enrollmentSeries(rows, colors), [rows, colors]);
-  const columns = useMemo<DataTableColumn[]>(() => [{ id: "revision", label: "Rev", width: 4, align: "right" }, { id: "observed", label: "Observed (UTC)", width: 17, align: "left" },
+  const columns = useMemo<DataTableColumn[]>(() => [{ id: "revision", label: "Rev", width: 4, align: "right" }, { id: "observed", label: "Observed (UTC)", clockLabel: "Observed", width: 17, align: "left" },
     { id: "status", label: "Status", width: width < 100 ? 15 : 20, align: "left" }, ...(event.type === "clinical" ? [{ id: "enrollment", label: "Participants", width: width < 100 ? 18 : 22, align: "right" as const }] : []),
     { id: "changes", label: "Changes", width: width < 100 ? 18 : 24, flexGrow: 1, align: "left" }], [width, event.type]);
   const link = useChartTableSelection({ rows, getId: (row) => row.revisionId, getDate: (row) => enrollmentValue(row) === null ? null : new Date(row.observedAt), selectedId: revision.revisionId, onSelect: setRevisionId, focused: focused && tab === "history", enabled: series.length > 0 });

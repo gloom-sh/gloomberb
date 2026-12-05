@@ -4,6 +4,7 @@ import { MarketDataCoordinator, resolveEntryValue } from "../../../../market-dat
 import { fxLegForCurrency } from "../../../../market-data/coordinator/fx-legs";
 import { resolveCurrencyUnit } from "../../../../utils/currency-units";
 import { errorMessage } from "../../../../utils/errors";
+import { formatReaderTime } from "../../../../utils/utc-time";
 
 /** One currency's US dollar rate, as the app's FX rates serve it: USD per unit, and when it was observed. */
 export interface UsdRate {
@@ -142,11 +143,11 @@ export function conversionPairText({ from, to, rate }: Pick<CapConversion, "from
   return perDollar ? `USD/${other} ${figure(1 / usdPerOther)}` : `${other}/USD ${figure(usdPerOther)}`;
 }
 
-/** `2026-10-13 21:00 UTC`, or `2026-10-13` for a date. */
+/** `2026-10-14 05:00 SGT` on the reader's clock, or `2026-10-13` for a date. */
 function rateTimeText(asOf: string): string {
   const time = Date.parse(asOf);
   if (!Number.isFinite(time)) return asOf;
-  return /^\d{4}-\d{2}-\d{2}$/.test(asOf) ? asOf : `${new Date(time).toISOString().slice(0, 16).replace("T", " ")} UTC`;
+  return /^\d{4}-\d{2}-\d{2}$/.test(asOf) ? asOf : formatReaderTime(time);
 }
 
 /**

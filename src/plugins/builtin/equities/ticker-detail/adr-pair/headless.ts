@@ -146,7 +146,7 @@ const INPUT_COLUMNS = [
   { key: "listing", header: "Listing" },
   { key: "role", header: "Role" },
   { key: "price", header: "Price", align: "right" as const },
-  { key: "asOf", header: "As of (UTC)" },
+  { key: "asOf", header: "As of (UTC)", clockHeader: "As of" },
   { key: "session", header: "Session" },
 ];
 

@@ -1,20 +1,22 @@
-import { parseReportTime } from "./utc-time";
+import { formatReaderClockLabel, parseReportTime, readerDate } from "./utc-time";
 
 const WEEKDAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"] as const;
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"] as const;
 
 /**
  * When a statistic was released, said after the period it covers: `released Tue 20 Oct`, with the year
- * when it is not the year of the period (`released Fri 15 Jan 2027` for December 2026's figure), and the time in UTC for a release known to the minute (`released Wed 14 Oct 12:30 UTC`).
+ * when it is not the year of the period (`released Fri 15 Jan 2027` for December 2026's figure), and for a release known to the minute its day
+ * and time on the reader's clock (`released Wed 14 Oct 20:30 SGT`).
  */
 export function releasedText(released: unknown, periodStart?: string | null): string | null {
   const time = parseReportTime(released);
   if (!time) return null;
-  const day = new Date(time.time);
+  // A day is the day it names; an instant the reader's day of it.
+  const day = new Date(time.dateOnly ? time.time : Date.parse(`${readerDate(time.time)}T00:00:00Z`));
   const periodYear = periodStart ? Number(periodStart.slice(0, 4)) : Number.NaN;
   const year = day.getUTCFullYear() === periodYear ? "" : ` ${day.getUTCFullYear()}`;
   const date = `${WEEKDAYS[day.getUTCDay()]} ${day.getUTCDate()} ${MONTHS[day.getUTCMonth()]}${year}`;
-  return `released ${date}${time.dateOnly ? "" : ` ${day.toISOString().slice(11, 16)} UTC`}`;
+  return `released ${date}${time.dateOnly ? "" : ` ${formatReaderClockLabel(time.time)}`}`;
 }
 
 /**

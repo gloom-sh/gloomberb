@@ -3,7 +3,7 @@ import type { IssuerListings } from "../types/issuer-listings";
 import { canonicalExchange, displayTickerKey, isUsListingExchange, isUsOtcVenue, parsePublicTickerKey } from "../utils/exchanges";
 import { listingSuffixCandidate } from "../sources/listing-symbols";
 import { formatNumber } from "../utils/format";
-import { formatUtcDayTime } from "../utils/utc-time";
+import { formatReaderMoment } from "../utils/utc-time";
 import { heldCurrencyUnit } from "../utils/currency-units";
 import { adrRatioText } from "../utils/depositary-receipt";
 import { regularSessionCloseOn } from "./market/freshness";
@@ -182,9 +182,9 @@ function gapText(ms: number): string {
   return [hours ? `${hours} h` : "", rest || !hours ? `${rest} min` : ""].filter(Boolean).join(" ");
 }
 
-/** `Fri 23 Oct 20:00 UTC`. */
+/** `Sat 24 Oct 04:00 SGT`: on the reader's clock, its zone named. */
 export function pairTimeText(time: number, now = Date.now()): string {
-  return `${formatUtcDayTime({ time, dateOnly: false }, now)} UTC`;
+  return formatReaderMoment(time, now);
 }
 
 /**

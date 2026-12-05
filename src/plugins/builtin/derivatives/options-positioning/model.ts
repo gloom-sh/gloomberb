@@ -1,6 +1,6 @@
 import { MISSING_VALUE, formatCompact, formatCompactAmount } from "../../../../utils/format";
 import { formatExpDate, formatStrikeLabel } from "../../../../utils/options";
-import { formatUtcTime } from "../../../../utils/utc-time";
+import { formatReaderClock, formatReaderClockLabel, formatReaderTime, formatReaderWeekdayTime, readerDate, readerZoneLabel } from "../../../../utils/utc-time";
 import {
   formatModelSpotPrice,
   formatSpotTime,
@@ -87,11 +87,11 @@ const dateSeconds = (date: string) => Date.parse(`${date}T00:00:00Z`) / 1000;
 /** Oct 16 '26, as OMON names its expiries. */
 export const expiryLabel = (date: string) => formatExpDate(dateSeconds(date));
 
-/** `08:00 UTC`: the time an expiry settles, when the venue states one apart from its day (Deribit); null otherwise. */
+/** `16:00 SGT`: the time an expiry settles on the reader's clock, when the venue states one apart from its day (Deribit); null otherwise. */
 export function settlementTime(expiresAt: string | null | undefined): string | null {
   const at = expiresAt ? Date.parse(expiresAt) : Number.NaN;
   if (!Number.isFinite(at) || at % 86_400_000 === 0) return null;
-  return `${new Date(at).toISOString().slice(11, 16)} UTC`;
+  return formatReaderClockLabel(at);
 }
 
 /** `Oct 30 '26 08:00 UTC` for an expiry with a settlement time, `Oct 30 '26` for one without. */
@@ -161,7 +161,7 @@ export function positioningSpotDetail(spot: number | null | undefined, spotAsOf:
   if (spot == null || !Number.isFinite(at)) return {};
   // A coin trades around the clock: its spot is the venue's index at a time, with no session.
   if (venue) {
-    const time = `${new Date(at).toISOString().slice(11, 16)} UTC`;
+    const time = formatReaderClockLabel(at);
     return { detail: `index ${time}`, detailVariants: [`index ${time}`, time, ""] };
   }
   const observed = positioningModelSpot(spot, at, basis);
@@ -173,7 +173,7 @@ export function positioningSpotDetail(spot: number | null | undefined, spotAsOf:
 export function formatPositioningSpot(spot: number | null | undefined, spotAsOf: string | null | undefined, venue?: string, basis?: "close"): string {
   const at = spotAsOf ? Date.parse(spotAsOf) : Number.NaN;
   if (spot == null || !Number.isFinite(spot)) return MISSING_VALUE;
-  if (venue) return Number.isFinite(at) ? `${formatLevel(spot)} ${venue} index ${formatUtcTime(new Date(at).toISOString())}` : formatLevel(spot);
+  if (venue) return Number.isFinite(at) ? `${formatLevel(spot)} ${venue} index ${formatReaderTime(new Date(at).toISOString())}` : formatLevel(spot);
   return Number.isFinite(at) ? `${formatLevel(spot)} ${modelSpotLabel(positioningModelSpot(spot, at, basis))}` : formatLevel(spot);
 }
 
@@ -181,10 +181,10 @@ const instant = (value: string | null | undefined) => {
   const at = value ? Date.parse(value) : Number.NaN;
   return Number.isFinite(at) ? at : null;
 };
-/** `Wed 08:34 UTC`. */
-const dayAndTime = (at: number) => formatSpotTime(at).replace(/^(\w{3}) \d{1,2} \w{3} /, "$1 ");
-/** `08:34 UTC`. */
-const timeOnly = (at: number) => `${new Date(at).toISOString().slice(11, 16)} UTC`;
+/** `Wed 16:34 SGT`, on the reader's clock. */
+const dayAndTime = (at: number) => `${formatReaderWeekdayTime(at)} ${readerZoneLabel(at)}`;
+/** `16:34 SGT`. */
+const timeOnly = (at: number) => formatReaderClockLabel(at);
 
 /**
  * When dealer gamma is evaluated and when the quotes behind its volatilities
@@ -201,8 +201,8 @@ export function formatGammaTimes(gammaAsOf: string | null | undefined, quotesAsO
 }
 
 /**
- * The same as a GEX figure: `Gamma at Wed 08:34 UTC`, detail `vols from Tue
- * 20:14 UTC` (the day left out when it is the gamma's), with shorter forms
+ * The same as a GEX figure: `Gamma at Wed 16:34 SGT`, detail `vols from Wed
+ * 04:14 SGT` on the reader's clock (the day left out when it is the gamma's), with shorter forms
  * that keep the quote time. An older server's answer, with no gamma time,
  * dates its quotes alone. Null with neither.
  */
@@ -212,13 +212,13 @@ export function gammaTimesFigure(gammaAsOf: string | null | undefined, quotesAsO
   const quotes = instant(quotesAsOf);
   if (gamma == null) return quotes == null ? null : { label: "Quotes as of", value: dayAndTime(quotes) };
   if (quotes == null) return { label: "Gamma at", value: dayAndTime(gamma) };
-  const sameDay = new Date(gamma).toISOString().slice(0, 10) === new Date(quotes).toISOString().slice(0, 10);
+  const sameDay = readerDate(gamma) === readerDate(quotes);
   const quoted = sameDay ? timeOnly(quotes) : dayAndTime(quotes);
   return {
     label: "Gamma at",
     value: dayAndTime(gamma),
     detail: `vols from ${quoted}`,
-    detailVariants: [`vols from ${quoted}`, `vols ${quoted}`, `vols ${quoted.replace(/ UTC$/, "")}`],
+    detailVariants: [`vols from ${quoted}`, `vols ${quoted}`, `vols ${sameDay ? formatReaderClock(quotes) : formatReaderWeekdayTime(quotes)}`],
   };
 }
 

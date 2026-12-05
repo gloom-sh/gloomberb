@@ -20,7 +20,7 @@ import {
 import { serializeCsv } from "../utils/csv";
 import { portableCsv } from "./csv-export";
 import { logFailure } from "../utils/log-failure";
-import { formatUtcTime, isEpochMilliseconds, isZonedIsoDateTime } from "../utils/utc-time";
+import { formatReaderTime, isEpochMilliseconds, isZonedIsoDateTime } from "../utils/utc-time";
 import { formatFreshnessLine, withSavedCopy, type ReportFreshness } from "./pane-functions/freshness";
 import { savedCopyShownAt } from "../data/saved-copies";
 import { dataServiceUnreachable } from "../api-client/request";
@@ -271,12 +271,12 @@ function formatTextValue(
   const missing = context === "record" ? cliPlainEnabled() ? MISSING_VALUE : cliStyles.muted(MISSING_VALUE) : "";
   if (value == null || value === "") return missing;
   // Times print in UTC with the zone named, never in the host's zone; JSON and CSV keep the raw value.
-  if (value instanceof Date) return formatUtcTime(value);
+  if (value instanceof Date) return formatReaderTime(value);
   if (typeof value === "boolean") return value ? "yes" : "no";
-  if (typeof value === "number") return isTimeValue(key, value) ? formatUtcTime(value) : formatTextNumber(value);
+  if (typeof value === "number") return isTimeValue(key, value) ? formatReaderTime(value) : formatTextNumber(value);
   if (typeof value === "string") {
     // A date and time without a zone stays as the source wrote it: its zone is unknown.
-    return isZonedIsoDateTime(value) ? formatUtcTime(value) : withoutControlCharacters(value);
+    return isZonedIsoDateTime(value) ? formatReaderTime(value) : withoutControlCharacters(value);
   }
   if (Array.isArray(value)) {
     if (value.length === 0) return context === "record" ? cliStyles.muted("none") : "";

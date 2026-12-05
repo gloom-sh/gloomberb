@@ -19,6 +19,7 @@ import { reportFooterInfo } from "../../shared/source-footer";
 import { formatDay } from "../../../../components/ui/day-cell";
 import { exactQuantity, sortedVolumeHistory, VOLUME_COLUMNS, volumeChange, volumeHistoryPoints, volumePercent, volumePointStatus, volumeQuantity, volumeRowStatus, type VolumeColumn, type VolumeSort } from "./model";
 import { usePaneTickerIdentity } from "../../../../state/hooks/pane-ticker";
+import { formatReaderSeconds } from "../../../../utils/utc-time";
 
 const DETAIL_LABEL_WIDTH = 26;
 const rowDate = (row: ShortVolumeObservation) => row.ratioPercent == null ? null : new Date(row.date);
@@ -38,7 +39,7 @@ function VolumeDetail({ row, width, height }: { row: ShortVolumeObservation; wid
     <KeyValueRow labelWidth={DETAIL_LABEL_WIDTH} label="Total shares" value={exactQuantity(row.totalVolume)} />
     <KeyValueRow labelWidth={DETAIL_LABEL_WIDTH} label="Reporting facilities" value={row.markets.join(", ") || MISSING_VALUE} />
     <KeyValueRow labelWidth={DETAIL_LABEL_WIDTH} label="Observation" value={volumePointStatus(row)} />
-    <KeyValueRow labelWidth={DETAIL_LABEL_WIDTH} label="Retrieved" value={row.fetchedAt?.replace("T", " ").replace(/\.\d+Z$/, " UTC") ?? MISSING_VALUE} />
+    <KeyValueRow labelWidth={DETAIL_LABEL_WIDTH} label="Retrieved" value={row.fetchedAt ? formatReaderSeconds(row.fetchedAt) || row.fetchedAt : MISSING_VALUE} />
   </ScrollBox>;
 }
 export function ShortVolumePane({ width, height, focused }: Pick<PaneProps, "width" | "height" | "focused">) {

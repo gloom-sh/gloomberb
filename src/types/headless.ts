@@ -143,6 +143,11 @@ export interface HeadlessPaneColumn {
   literalHeader?: boolean;
   /** Header used in text reports (printed verbatim) while CSV keeps `header`. */
   textHeader?: string;
+  /**
+   * A column of times on the reader's clock: text reports head it with this and the reader's zone (`Low SGT`), its
+   * `textFormat` printing the times there; CSV and NDJSON keep `header` and the UTC instants of `format`.
+   */
+  clockHeader?: string;
   align?: "left" | "right" | "center";
   width?: number;
   /** Narrow text tables wrap by default; `false` keeps one line, `true` truncates down to `minWidth`. */

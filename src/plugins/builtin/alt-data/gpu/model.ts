@@ -5,6 +5,7 @@ import { staticSeries } from "../../../../components/chart/static/series";
 import { SERIES_COLORS } from "../../../../theme/series-colors";
 import type { ResolvedSeries } from "../../../../time-series/types";
 import type { PricePoint } from "../../../../types/financials";
+import { formatReaderClock, readerDate, readerZoneLabel } from "../../../../utils/utc-time";
 
 export const GPU_TABS = [{ value: "board", label: "Board" }, { value: "history", label: "History" },
   { value: "changes", label: "Changes" }, { value: "equities", label: "Equities" }] as const;
@@ -84,12 +85,19 @@ export function gpuSource(row: Pick<GpuObservation, "source" | "provider" | "sku
 export const gpuShortSource = (row: Pick<GpuObservation, "source" | "provider" | "skuKey">) =>
   gpuSource(row).replace(/ list index$/, " index").replace(/ ask median$/, " median");
 
+/** `9 Oct 16:00` on the reader's clock (`compact`, under a header that names the zone), else `9 Oct 2026 16:00 SGT`. */
 export function gpuTime(value: string | null | undefined, compact = false): string {
-  if (!value) return MISSING_VALUE;
-  const date = new Date(value);
-  const day = formatShortDate(date, { year: false, utc: true });
-  const time = date.toISOString().slice(11, 16);
-  return compact ? `${day} ${time}` : `${day} ${date.getUTCFullYear()} ${time} UTC`;
+  const at = value ? Date.parse(value) : Number.NaN;
+  if (!Number.isFinite(at)) return MISSING_VALUE;
+  const day = formatShortDate(at, { year: false });
+  const time = formatReaderClock(at);
+  return compact ? `${day} ${time}` : `${day} ${readerDate(at).slice(0, 4)} ${time} ${readerZoneLabel(at)}`;
+}
+
+/** Whether an ISO instant falls on the reader's day `asOf` names: its time alone then says when. */
+export function gpuSameDay(value: string, asOf: string | null | undefined): boolean {
+  const at = Date.parse(value), day = asOf ? Date.parse(asOf) : Number.NaN;
+  return Number.isFinite(at) && Number.isFinite(day) && readerDate(at) === readerDate(day);
 }
 
 export function gpuRows<T extends GpuBoardRow>(rows: readonly T[], model = "", basis = "all"): T[] {

@@ -24,7 +24,7 @@ import { buildChartKey } from "../../../../market-data/selectors";
 import { useLiveTickerFinancials, useLiveTickerFinancialsMap } from "../../../../state/hooks/live-ticker-financials";
 import { buildPortfolioFinancialsMap } from "../../../../market-data/portfolio-financials";
 import { convertCurrency } from "../../../../utils/format";
-import { formatUtcTime } from "../../../../utils/utc-time";
+import { formatReaderTime } from "../../../../utils/utc-time";
 import {
   useAppDispatch,
   getFocusedCollectionId,
@@ -653,7 +653,7 @@ export function KellySizerPane({ focused, width, height }: PaneProps) {
         <Box flexDirection="column" paddingX={1} flexShrink={0}>
           <KeyValueRow label="Price" value={splitPriceLine ? formatKellySizingPrice({ ...sizingPrice, asOf: null }) : priceLine}
             labelWidth={6} width={width - 2} emphasis={false} />
-          {splitPriceLine && sizingPrice.asOf != null && <KeyValueRow label="As of" value={formatUtcTime(sizingPrice.asOf)}
+          {splitPriceLine && sizingPrice.asOf != null && <KeyValueRow label="As of" value={formatReaderTime(sizingPrice.asOf)}
             labelWidth={6} width={width - 2} emphasis={false} />}
           {fx && <KeyValueRow label="FX rate" value={fx.text} labelWidth={7} width={width - 2} emphasis={false} />}
         </Box>

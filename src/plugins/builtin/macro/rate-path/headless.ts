@@ -38,7 +38,7 @@ const contractColumns: HeadlessPaneColumn[] = [
   { key: "impliedRate", header: "Implied rate", align: "right", format: rate },
   { key: "percentile", header: "Pctl 1Y", align: "right", stackPriority: 4, stackRows: 0, format: pctl },
   { key: "samples", header: "Samples", align: "right", stackPriority: 6, stackRows: 0 },
-  { key: "asOf", header: "As of UTC", shrink: false, stackPriority: 3, stackRows: 0, format: timestamp, textFormat: stampText },
+  { key: "asOf", header: "As of UTC", clockHeader: "As of", shrink: false, stackPriority: 3, stackRows: 0, format: timestamp, textFormat: stampText },
   { key: "status", header: "Status", stackPriority: 5, stackRows: 0 }, STALE_COLUMN,
 ];
 /** The text says once which rows are stale, under the tables (`staleNote`), not "no" on every row; JSON keeps the column. */
@@ -102,7 +102,7 @@ export const ratePathHeadless: HeadlessPaneDefinition<"bundle"> = {
           { key: "changeBps", header: "Change", align: "right", format: bps },
           { key: "percentile", header: "Pctl 1Y", align: "right", stackPriority: 7, stackRows: 0, format: pctl },
           { key: "samples", header: "Samples", align: "right", stackPriority: 8, stackRows: 0 },
-          { key: "asOf", header: "As of UTC", shrink: false, ...(meetingDatesVary ? { stackPriority: 1 } : { stackPriority: 5, stackRows: 0 }), format: timestamp, textFormat: stampText },
+          { key: "asOf", header: "As of UTC", clockHeader: "As of", shrink: false, ...(meetingDatesVary ? { stackPriority: 1 } : { stackPriority: 5, stackRows: 0 }), format: timestamp, textFormat: stampText },
           { key: "probabilities", header: "Probabilities", shrink: false, stackPriority: 4, stackRows: 2, format: probabilities },
           { key: "method", header: "Method", stackPriority: 9, stackRows: 0 }, { key: "reason", header: "Reason", stackPriority: 10 },
         ], rows: data.meetings.map((meeting) => ({ ...meeting, moves: movesPriced(meeting), moveOdds: moves.get(meeting.date) ?? null })) },

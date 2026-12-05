@@ -5,7 +5,8 @@ import { getPublishedUsEquitySession } from "../../../../market-data/published-u
 import type { OptionsChain, Quote } from "../../../../types/financials";
 import { expiryIsoDate } from "../../../../utils/option-expiry";
 import { zonedWallClockToUtcMs } from "../../../../utils/zoned-date-time";
-import { localTimeSuffix } from "../../../../utils/utc-time";
+import { formatReaderDayTime, readerClockZone, readerZoneLabel } from "../../../../utils/utc-time";
+import { formatClockTime } from "../../../../utils/datetime-format";
 import {
   EXTENDED_US_OPTIONS_CLOSE_MS,
   hasExtendedUsOptionsClose,
@@ -222,10 +223,9 @@ export function formatCalendarDay(date: string): string {
   return `${WEEKDAYS[day.getUTCDay()]} ${day.getUTCDate()} ${MONTHS[day.getUTCMonth()]} ${day.getUTCFullYear()}`;
 }
 
-/** `Mon 12 Oct 2026 20:00 UTC`, with the reader's clock beside it in CLI text when they set a zone (localTimeSuffix). */
+/** `Mon 12 Oct 2026 20:00 UTC`: when a spot was observed, on the reader's clock with its date, year and zone. */
 export function formatSpotTime(time: number): string {
-  const date = new Date(time);
-  return `${WEEKDAYS[date.getUTCDay()]} ${date.getUTCDate()} ${MONTHS[date.getUTCMonth()]} ${date.getUTCFullYear()} ${date.toISOString().slice(11, 16)} UTC${localTimeSuffix(time)}`;
+  return `${formatReaderDayTime({ time, dateOnly: false }, 0)} ${readerZoneLabel(time)}`;
 }
 
 type SpotStampInput = Pick<OptionModelSpot, "basis" | "session" | "observedAt" | "futureSymbol">;
@@ -234,8 +234,8 @@ type SpotStampInput = Pick<OptionModelSpot, "basis" | "session" | "observedAt" |
  * The stamp every options pane puts beside the spot it priced a chain with
  * (docs/research-data.md#greeks-spot-and-time): `close Tue 20 Oct` for the
  * official close of the session the chain was quoted in, `VX/Z6 future Fri 4 Dec`
- * for an expiry-matched VIX future, `pre-market Wed 21 Oct 09:35 UTC`
- * (`after hours`, `overnight`) for an extended-session print.
+ * for an expiry-matched VIX future, `pre-market Wed 21 Oct 2026 09:35 UTC`
+ * on the reader's clock (`after hours`, `overnight`) for an extended-session print.
  * Null for the regular session's latest price, which the pane's live or
  * delayed status already dates.
  */
@@ -258,7 +258,7 @@ export function modelSpotStampVariants(spot: SpotStampInput): string[] {
   if (!modelSpotStamp(spot)) return [];
   if (spot.basis === "future") return [`${spot.futureSymbol ?? "VX"} future`, "future"];
   if (spot.basis === "close") return ["close"];
-  return [`${spot.session} ${new Date(spot.observedAt).toISOString().slice(11, 16)} UTC`, spot.session!];
+  return [`${spot.session} ${formatClockTime(spot.observedAt, "", readerClockZone())} ${readerZoneLabel(spot.observedAt)}`, spot.session!];
 }
 
 /** The stamp where a report or footer always dates the spot: `last Wed 21 Oct 14:05 UTC` for the regular session's price. */

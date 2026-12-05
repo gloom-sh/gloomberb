@@ -8,7 +8,7 @@ export function tapeTimeKey(value: string): string {
   const match = /^(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2})(?:\.(\d{1,9}))?Z$/.exec(value);
   return match ? `${match[1]}.${(match[2] ?? "").padEnd(9, "0")}Z` : value;
 }
-export const tapeTime = (value: string | null) => value ? value.replace("T", " ").replace(/Z$/, "") : MISSING_VALUE;
+const tapeTime = (value: string | null) => value ? value.replace("T", " ").replace(/Z$/, "") : MISSING_VALUE;
 /** Footer and session stamps read to the second; row detail keeps the exact SIP nanoseconds. */
 const tapeTimeSeconds = (value: string | null) => tapeTime(value).replace(/\.\d+$/, "");
 const tapeClock = (value: string) => value.slice(11).replace(/Z$/, "");

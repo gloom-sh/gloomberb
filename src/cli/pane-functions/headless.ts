@@ -47,7 +47,7 @@ import type { ResolvedPaneFunction } from "./resolver";
 import { isRecord } from "../../utils/guards";
 import { displayTickerKey } from "../../utils/exchanges";
 import { splitSymbolWords } from "../symbol-args";
-import { formatUtcTime, localSpanSuffix, localTimeSuffix } from "../../utils/utc-time";
+import { formatReaderClock, formatReaderSpan, formatReaderTime, readerDate, readerZoneLabel } from "../../utils/utc-time";
 import { formatDay } from "../../utils/day-format";
 import { MISSING_VALUE, formatCompact, formatSignificant } from "../../utils/format";
 import { deriveHeadlessFreshness, formatFreshnessLine, staleRowsText, withSavedCopy, type ReportFreshness } from "./freshness";
@@ -439,16 +439,17 @@ const ISO_DAY_ONLY = /^\d{4}-\d{2}-\d{2}$/;
 const ISO_INSTANT = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:?\d{2})$/;
 
 /**
- * Providers hand some instants over as ISO strings; print them in UTC like Date
- * values, keeping seconds and milliseconds only when the source carries them
- * (tape prints), never SIP nanoseconds.
+ * Providers hand some instants over as ISO strings; print them on the reader's
+ * clock like Date values, keeping seconds and milliseconds only when the source
+ * carries them (tape prints), never SIP nanoseconds.
  */
 function displayInstant(value: string): string {
   const time = Date.parse(value);
   if (!Number.isFinite(time)) return value;
   const iso = new Date(time).toISOString();
   if (iso.slice(17, 23) === "00.000") return displayTime(time);
-  return `${iso.slice(0, iso.endsWith(".000Z") ? 19 : 23).replace("T", " ")} UTC${localTimeSuffix(time)}`;
+  const fraction = iso.endsWith(".000Z") ? "" : iso.slice(19, 23);
+  return `${readerDate(time)} ${formatReaderClock(time, true)}${fraction} ${readerZoneLabel(time)}`;
 }
 
 /** Drops binary floating-point noise (4.019999999999996) without rounding real digits. */
@@ -459,7 +460,7 @@ function displayNumber(value: number): string {
 
 function displayTime(time: number): string {
   if (!Number.isFinite(time)) return MISSING_VALUE;
-  return formatUtcTime(new Date(time));
+  return formatReaderTime(new Date(time));
 }
 
 const CALENDAR_RESOLUTIONS = new Set(["1d", "1wk", "1mo"]);
@@ -499,7 +500,7 @@ function seriesPointDate(series: HeadlessSeries, date: SeriesPointDate): string 
   const time = seriesPointTime(date);
   if (!Number.isFinite(time)) return typeof date === "string" ? date : MISSING_VALUE;
   const calendar = calendarSeries(series);
-  return calendar ? observationDate(time, calendar) : formatUtcTime({ time, dateOnly: isDateOnly(date) || observesDays(series) });
+  return calendar ? observationDate(time, calendar) : formatReaderTime({ time, dateOnly: isDateOnly(date) || observesDays(series) });
 }
 
 /**
@@ -522,11 +523,7 @@ function seriesLatestReading(series: HeadlessSeries, point: HeadlessSeriesPoint)
   if (point.barStart != null && point.availableAt != null && chartBarSizeParts(series.interval)) {
     const startTime = seriesPointTime(point.barStart), endTime = seriesPointTime(point.availableAt);
     if (Number.isFinite(startTime) && Number.isFinite(endTime)) {
-      const start = new Date(startTime).toISOString().slice(0, 16), end = new Date(endTime).toISOString().slice(0, 16);
-      const endClock = start.slice(0, 10) === end.slice(0, 10) ? end.slice(11) : end.replace("T", " ");
-      const note = `${chartBarSizeName(series.interval as ChartBarSize)} bar close`;
-      // The reader's clock shares the brackets with what the span is, when they set a zone.
-      return `${start.replace("T", " ")}–${endClock} UTC${localSpanSuffix(startTime, endTime, `, ${note}`) || ` (${note})`}`;
+      return `${formatReaderSpan(startTime, endTime)} (${chartBarSizeName(series.interval as ChartBarSize)} bar close)`;
     }
   }
   return seriesLatestDate(series, point.date);
@@ -614,7 +611,7 @@ function renderRows(
   const under = all.filter((column) => column.underRow);
   return renderTable(
     columns.map((column) => ({
-      header: column.textHeader ?? displayedHeader(column),
+      header: column.clockHeader ? `${column.clockHeader} ${readerZoneLabel()}` : column.textHeader ?? displayedHeader(column),
       align: column.align,
       width: column.width,
       shrink: column.shrink,

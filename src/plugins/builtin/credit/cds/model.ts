@@ -652,7 +652,7 @@ export function formatEventTime(eventAt: number): string {
   return new Date(eventAt).toISOString().slice(0, 16).replace("T", " ");
 }
 
-/** A print's time as the tables write it, day first in UTC: `25 Nov 2026 16:16`. */
+/** A print's time as the tables write it, day first on the reader's clock, which the header names: `26 Nov 2026 00:16`. */
 export function formatEventStamp(eventAt: number): string {
   return Number.isFinite(eventAt) ? formatDayTime(eventAt) : MISSING_VALUE;
 }
@@ -691,7 +691,7 @@ export function buildIssuerColumns(): IssuerColumn[] {
   return [
     { id: "issuer", label: "ISSUER", width: 16, align: "left", flexGrow: 1 },
     { id: "trades", label: "TRADES", width: 7, align: "right" },
-    { id: "last", label: "LAST UTC", width: 17, align: "left" },
+    { id: "last", label: "LAST UTC", clockLabel: "LAST", width: 17, align: "left" },
     { id: "spread", label: "5Y", width: 10, align: "right" },
     { id: "1w", label: "1W", width: 10, align: "right" },
     { id: "1m", label: "1M", width: 10, align: "right" },
@@ -766,7 +766,7 @@ export function buildTradeColumns(width: number, points = false, upfrontCurrency
   const upfrontLabel = upfrontCurrency ? `ABS UPFRONT ${upfrontCurrency}` : "ABS UPFRONT";
   const maturityWidth = Math.max(11, Math.min(12, width - 59 - (points ? 9 : 0)));
   return [
-    { id: "time", label: "TIME UTC", width: 17, align: "left" },
+    { id: "time", label: "TIME UTC", clockLabel: "TIME", width: 17, align: "left" },
     { id: "maturity", label: "MATURITY", width: maturityWidth, align: "left" },
     { id: "notional", label: "NOTIONAL", width: 11, align: "right" },
     // A currency every print shares is the upfront's own, and a shared coupon goes above the table (sharedTradeCoupon).
