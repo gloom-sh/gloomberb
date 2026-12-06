@@ -532,6 +532,8 @@ export interface HeadlessPaneDefinition<Shape extends HeadlessPaneShape = Headle
       options?: Readonly<Record<string, string>>;
       /** Named view preferred on exact match; words are not loose search keywords. */
       label?: string;
+      /** Only match when the caller also supplied a ticker/argument (`fn cash MLYS`, leaving bare `fn cash` untouched). */
+      requiresArg?: boolean;
     }>;
     intents?: string[];
     dataRequirements?: string[];

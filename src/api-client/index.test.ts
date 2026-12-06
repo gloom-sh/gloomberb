@@ -11,6 +11,9 @@ import { installTestWebSocket, verifiedUser } from "../test-support/cloud-api";
 import type { AssistCommandDescriptor } from "./types";
 import { SyncRevisionConflictError } from "../sync/types";
 import { getLanguage, setLanguage } from "../i18n";
+import type { DebtMaturitiesPayload, DebtQuarter } from "./debt-maturities";
+import { fetchDebtMaturities } from "../plugins/builtin/credit/debt-maturities/client";
+import { debtNewestAsOf, debtNewestForm, newerQuarter } from "../plugins/builtin/credit/debt-maturities/model";
 
 const originalFetch = globalThis.fetch;
 const originalWebSocket = globalThis.WebSocket;
@@ -1545,5 +1548,85 @@ describe("apiClient document search", () => {
     await expect(
       apiClient.updateCloudSavedSearch("saved-1", { alertEnabled: false }),
     ).rejects.toThrow("missing a record");
+  });
+
+  test("debt maturities ignores a 10-Q that is not newer than a debt-free 10-K while keeping a newer 10-Q", async () => {
+    const makeQuarter = (asOf: string, filed: string, accn: string): DebtQuarter => ({
+      asOf,
+      filed,
+      accession: accn,
+      form: "10-Q",
+      currency: "USD",
+      filingUrl: `https://www.sec.gov/Archives/edgar/data/1933414/${accn.replace(/-/g, "")}-index.htm`,
+      current: {
+        tag: "SecuredDebtCurrent",
+        unit: "USD",
+        start: null,
+        end: asOf,
+        value: 25_000_000,
+        filed,
+        accession: accn,
+        form: "10-Q",
+      },
+      noncurrent: {
+        tag: "SecuredLongTermDebt",
+        unit: "USD",
+        start: null,
+        end: asOf,
+        value: 73_273_000,
+        filed,
+        accession: accn,
+        form: "10-Q",
+      },
+    });
+    const baseDebtFree: DebtMaturitiesPayload = {
+      version: 3,
+      symbol: "MLYS",
+      cik: "0001933414",
+      entityName: "Mineralys Therapeutics, Inc.",
+      taxonomy: "us-gaap",
+      status: "unavailable",
+      fetchedAt: "2026-12-06T00:00:00Z",
+      asOf: null,
+      source: {
+        name: "SEC EDGAR company facts",
+        url: "https://www.sec.gov/Archives/edgar/data/1933414/000193341426000010/R2.htm",
+        cadence: "Annual 10-K / 20-F",
+      },
+      latest: null,
+      debtFree: true,
+      debtFreeEvidence: {
+        asOf: "2025-12-31",
+        filed: "2026-03-10",
+        accession: "0001933414-26-000010",
+        form: "10-K",
+        currency: "USD",
+        filingUrl: "https://www.sec.gov/Archives/edgar/data/1933414/000193341426000010-index.htm",
+      },
+      history: [],
+      warnings: [],
+    };
+    const olderQuarter = makeQuarter("2025-09-30", "2025-11-05", "0001933414-25-000101");
+    const newerQ = makeQuarter("2026-09-30", "2026-11-04", "0001933414-26-000144");
+
+    // Older 10-Q must NOT outrank a newer debt-free 10-K in either client validation or model selection.
+    const withOlder: DebtMaturitiesPayload = { ...baseDebtFree, latestQuarter: olderQuarter };
+    expect(newerQuarter(withOlder)).toBeNull();
+    expect(debtNewestAsOf(withOlder)).toBe("2025-12-31");
+    expect(debtNewestForm(withOlder)).toBe("10-K");
+    const validatedOlder = await fetchDebtMaturities("MLYS", {
+      getCloudDebtMaturities: async () => withOlder,
+    });
+    expect(validatedOlder.latestQuarter).toBeUndefined();
+
+    // Newer 10-Q (asOf > debtFreeEvidence.asOf) IS kept.
+    const withNewer: DebtMaturitiesPayload = { ...baseDebtFree, latestQuarter: newerQ };
+    expect(newerQuarter(withNewer)?.asOf).toBe("2026-09-30");
+    expect(debtNewestAsOf(withNewer)).toBe("2026-09-30");
+    expect(debtNewestForm(withNewer)).toBe("10-Q");
+    const validatedNewer = await fetchDebtMaturities("MLYS", {
+      getCloudDebtMaturities: async () => withNewer,
+    });
+    expect(validatedNewer.latestQuarter?.asOf).toBe("2026-09-30");
   });
 });

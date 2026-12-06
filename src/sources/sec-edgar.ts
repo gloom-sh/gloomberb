@@ -607,7 +607,11 @@ function fillCompanyFactsStatementRows(
   }
 }
 
-function finalizeCompanyFactsStatements(rows: Map<string, FinancialStatement>, selectedFacts: Map<string, CompanyFactsEntry>, resolveEps: ReturnType<typeof createSecEpsBasisResolver>): FinancialStatement[] {
+function finalizeCompanyFactsStatements(
+  rows: Map<string, FinancialStatement>,
+  selectedFacts: Map<string, CompanyFactsEntry>,
+  resolveEps: ReturnType<typeof createSecEpsBasisResolver>,
+): FinancialStatement[] {
   const statements = Array.from(rows.values()).sort((left, right) => left.date.localeCompare(right.date));
   for (const statement of statements) {
     const bases: Record<string, IncomeStatementSource["basis"]> = {

@@ -252,6 +252,13 @@ export async function resolveCliListing(
   // `BP.` is London's code for BP: its London line where London lists it, and `GE.` a US ticker with a stray dot.
   const dotted = terminal || named || exchangeOption?.trim() ? null : readLondonDottedSymbol(typed);
   let parsed = named ?? (dotted ? await londonDottedListing(dotted, deps) : parseListingArg(raw, exchangeOption, { ...options, terminalCode: terminal }));
+  if (!options.currentSnapshot && !renamed && !exchangeOption?.trim() && parsed.exchange) {
+    const terminalRenamed = renamedListingFor(parsed.key);
+    if (terminalRenamed) {
+      const now = await resolveCliListing(renamedListingSymbol(terminalRenamed), null, deps, options);
+      return { ...now, readAs: [renamedListingReadAs(typed, terminalRenamed), now.readAs].filter(Boolean).join(" "), readFromName: true };
+    }
+  }
   if (options.currentSnapshot) {
     if (parsed.exchange) {
       const own = snapshotListingKey(parsed);

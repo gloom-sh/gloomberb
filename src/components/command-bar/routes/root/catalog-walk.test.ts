@@ -312,6 +312,11 @@ describe("the catalog's functions in the command bar", () => {
     void rootRows("PDUFA", { functions: true, opened }).find((item) => item.shortcutQuery === "CATL")?.action();
     void rootRows("runway", { functions: true, opened }).find((item) => item.shortcutQuery === "FA")?.action();
     expect(opened).toEqual([{ code: "CATL", arg: "", preset: { type: "pdufa" } }, { code: "FA", arg: "", preset: { statement: "liquidity" } }]);
+    // Opening words followed by a ticker or company name carry the argument and preset into the pane.
+    opened.length = 0;
+    void rootRows("pdufa MLYS", { functions: true, opened }).find((item) => item.shortcutQuery === "CATL")?.action();
+    void rootRows("dividend roche", { functions: true, opened }).find((item) => item.shortcutQuery === "DVD")?.action();
+    expect(opened).toEqual([{ code: "CATL", arg: "MLYS", preset: { type: "pdufa" } }, { code: "DVD", arg: "roche" }]);
     // Other words that find it open it as it is.
     expect(rootRows("contango", { functions: true }).find((item) => item.shortcutQuery === "CTM")?.name).toBeUndefined();
   });

@@ -15,6 +15,7 @@ import type { ResultItem } from "../../list/model";
 import { ASSIST_CATEGORY } from "../../assist/model";
 import { currencyPairCode } from "../../../../utils/currency-pair";
 import { canonicalExchange, exchangeCodeVenues, isUsListingExchange, parsePublicTickerKey, publicExchange } from "../../../../utils/exchanges";
+import { renamedListingFor } from "../../../../tickers/renamed-listings";
 import { endsInLegalForm, readNearMissListing, readTerminalListingCode, unknownBloombergMarket } from "../../../../tickers/terminal-codes";
 import { listingSuffixExchange, tickerHasListingSuffix } from "../../../../sources/listing-symbols";
 import { answersToFutureName, answersToIndexCode, compactSearchText, getIssuerGroupKey, isExplicitMarketSymbol } from "../../../../tickers/search/ranking";
@@ -444,6 +445,16 @@ export function readRootTickerQuery(query: string): RootTickerReading | null {
   const trimmed = query.trim();
   if (endsInLegalForm(trimmed)) return null;
   const isInstrument = (item: ResultItem) => item.kind === "ticker" || item.kind === "search";
+  const renamed = renamedListingFor(trimmed);
+  if (renamed) {
+    const targetSymbol = renamed.to.toUpperCase().replace(/[-/]/g, ".");
+    const targetExchange = canonicalExchange(renamed.exchange);
+    const names = (item: ResultItem) => {
+      const row = rowListing(item);
+      return isInstrument(item) && row.symbol === targetSymbol && row.exchange === targetExchange;
+    };
+    return { search: trimmed, names, meant: names };
+  }
   const ofSymbol = (symbol: string) => {
     const wanted = symbol.toUpperCase().replace(/[-/]/g, ".");
     return (item: ResultItem) => isInstrument(item) && rowListing(item).symbol === wanted;

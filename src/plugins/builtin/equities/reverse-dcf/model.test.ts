@@ -380,4 +380,45 @@ describe("the periods behind the past growth and the trailing base", () => {
     expect(ttmBaseNote(model(143, []))).toBeNull();
     expect(ttmBaseNote({ ...model(143, flows), error: "EV unavailable." })).toBeNull();
   });
+
+  test("sums reported quarterly FCF, keeps missing CapEx/FCF unknown, and uses fiscal-year FCF margin for half-yearly reporters with FY revenue", () => {
+    const reportedQuarters = [
+      { date: "2025-12-31", currency: "USD", operatingCashFlow: -37_888_000, capitalExpenditure: -15_000, freeCashFlow: -37_903_000 },
+      { date: "2026-03-31", currency: "USD", operatingCashFlow: -39_471_000, capitalExpenditure: 0, freeCashFlow: -39_471_000 },
+      { date: "2026-06-30", currency: "USD", operatingCashFlow: -32_556_000, capitalExpenditure: 0, freeCashFlow: -32_556_000 },
+      { date: "2026-09-30", currency: "USD", operatingCashFlow: -43_096_000, capitalExpenditure: 0, freeCashFlow: -43_096_000 },
+    ] as FinancialStatement[];
+    const reported = projectReverseDcf(
+      { ...financials({ enterpriseValue: 779_000_000, financialCurrency: "USD", marketCapCurrency: "USD" }), quarterlyStatements: reportedQuarters },
+      { symbol: "MLYS", discountRate: 0.09 },
+    );
+    expect(reported.missing).toEqual([]);
+    expect(reported.freeCashFlow).toBe(-153_026_000);
+    expect(reported.error).toContain("negative");
+
+    const missingCapex = projectReverseDcf(
+      {
+        ...financials({ enterpriseValue: 779_000_000, financialCurrency: "USD", marketCapCurrency: "USD" }),
+        quarterlyStatements: reportedQuarters.map(({ capitalExpenditure: _c, freeCashFlow: _f, ...rest }) => rest) as FinancialStatement[],
+      },
+      { symbol: "MLYS", discountRate: 0.09 },
+    );
+    expect(missingCapex.freeCashFlow).toBeNull();
+    expect(missingCapex.missing.map((gap) => gap.input)).toContain("freeCashFlow");
+
+    const roche = projectReverseDcf(
+      {
+        ...financials({ enterpriseValue: 265e9, financialCurrency: "CHF", marketCapCurrency: "CHF" }, [
+          { date: "2024-12-31", currency: "CHF", freeCashFlow: 12.1e9, totalRevenue: 60.5e9 },
+          { date: "2025-12-31", currency: "CHF", freeCashFlow: 13.07e9, totalRevenue: 63.36e9 },
+        ]),
+        quarterlyStatements: [{ date: "2025-06-30", currency: "CHF" }, { date: "2026-06-30", currency: "CHF" }] as FinancialStatement[],
+      },
+      { symbol: "ROP:SWX", discountRate: 0.09 },
+    );
+    expect(roche.freeCashFlow).toBe(13.07e9);
+    expect(roche.fcfMargin).toBeCloseTo(13.07 / 63.36, 4);
+    expect(roche.fcfMarginBasis).toMatchObject({ source: "company", periodLabel: "FY2025" });
+    expect(describeFcfMargin(roche.fcfMargin, roche.fcfMarginBasis)).toBe("20.6% FCF margin (company FY2025)");
+  });
 });

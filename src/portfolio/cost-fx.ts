@@ -176,6 +176,20 @@ export async function loadPurchaseDateCostFx(
   return new Map(readings.filter((entry): entry is readonly [string, CostFxReading] => entry[1] != null));
 }
 
+/** The historical FX close reading that applies to a lot when it has no saved cost-basis rate of its own. */
+export function purchaseDateCostFxReading(
+  ticker: TickerRecord,
+  position: TickerPosition,
+  rates: PurchaseDateCostFx | undefined,
+  into: string,
+  portfolioId?: string,
+): CostFxReading | null {
+  if (!rates || rates.size === 0) return null;
+  const currency = lotCurrency(ticker, position);
+  if (!convertsAtPurchaseDate(position, currency, into, portfolioId)) return null;
+  return rates.get(purchaseDateKey(currency, position.dateAcquired!)) ?? null;
+}
+
 /**
  * The tickers with each lot that converts at its purchase date's FX close
  * given that rate into `into`, so its cost and P&L carry the currency's move
@@ -188,9 +202,7 @@ export function withPurchaseDateCostFx(tickers: readonly TickerRecord[], rates: 
   const dated = tickers.map((ticker) => {
     let touched = false;
     const positions = ticker.metadata.positions.map((position) => {
-      const currency = lotCurrency(ticker, position);
-      const reading = convertsAtPurchaseDate(position, currency, into, portfolioId)
-        ? rates.get(purchaseDateKey(currency, position.dateAcquired!)) : undefined;
+      const reading = purchaseDateCostFxReading(ticker, position, rates, into, portfolioId);
       if (!reading) return position;
       touched = true;
       return { ...position, costFxRate: reading.rate, costFxCurrency: into.trim() };

@@ -903,7 +903,7 @@ export async function functionsForQuestion(registry: PaneFunctionCatalog, questi
     return entry ? [{ code, label: entry.label, command: `gloom fn ${code}${argument ? ` ${argument}` : ""}`, ...(input ? { input: `${code} ${input}` } : {}) }] : [];
   };
   const forTickers = (asked?.functions ?? []).flatMap(({ code, argument, input }) => run(code, argument, input));
-  const marketIntents = marketDomainQuestionFunctions(question).flatMap(({ code, argument, input }) => run(code, argument, input));
+  const marketIntents = marketDomainQuestionFunctions(question, tickers.length === 0).flatMap(({ code, argument, input }) => run(code, argument, input));
   const stats = entries.find(({ token }) => token === "ECST");
   const nowcast = stats && /\b(?:gdp\s*now|nowcasts?|nowcasting)\b/i.test(question)
     ? [{ code: stats.token, label: "Atlanta Fed GDPNow", command: "gloom fn ECST gdpnow", input: "ECST gdpnow" }]
@@ -952,8 +952,8 @@ export async function functionsForQuestion(registry: PaneFunctionCatalog, questi
   return answers.slice(0, limit);
 }
 
-/** Market-level volatility, VIX futures, and sentiment intents matched before loose catalog keyword lookup. */
-function marketDomainQuestionFunctions(question: string): Array<{ code: string; argument: string; input: string }> {
+/** Market-level volatility, VIX futures, sentiment, and tickerless biotech/catalyst intents matched before loose catalog keyword lookup. */
+function marketDomainQuestionFunctions(question: string, tickerless = true): Array<{ code: string; argument: string; input: string }> {
   const hits: Array<{ at: number; code: string; argument: string; input: string }> = [];
   const vixFutures = /\b(?:vix\s+futures?|vx\s+futures?|vx\s+curve|vix[^.?!]*term\s+structure|vix[^.?!]*roll\s+yield|roll\s+yield[^.?!]*vix)\b/i.exec(question);
   const cashVix = /\b(?:vix|vvix|vxn|cboe\s+vol\w*|move\s+index)\b/i.exec(question);
@@ -965,6 +965,18 @@ function marketDomainQuestionFunctions(question: string): Array<{ code: string; 
     hits.push({ at, code: "VIX", argument: "", input: "" });
   }
   if (fearGreed) hits.push({ at: fearGreed.index, code: "FNG", argument: "", input: "" });
+  if (tickerless) {
+    const pdufa = /\b(?:pdufa|fda\s+(?:action|target|decision)\s+dates?|drug\s+decision\s+dates?)\b/i.exec(question);
+    const advisory = /\b(?:advisory\s+committees?|adcoms?)\b/i.exec(question);
+    const runway = /\b(?:cash\s+runway|runway|cash\s+burn|burn\s+rate|months\s+of\s+cash)\b/i.exec(question);
+    const risk = /\b(?:risk\s+factors?|item\s+1a|10-?k\s+risks?)\b/i.exec(question);
+    const dividend = /\b(?:dividends?|payout\s+ratios?|ex-?dates?)\b/i.exec(question);
+    if (pdufa) hits.push({ at: pdufa.index, code: "CATL", argument: "--type pdufa", input: "" });
+    if (advisory) hits.push({ at: advisory.index, code: "CATL", argument: "--type advisory", input: "" });
+    if (runway) hits.push({ at: runway.index, code: "FA", argument: "<ticker> --statement liquidity", input: "" });
+    if (risk) hits.push({ at: risk.index, code: "RISK", argument: "<ticker>", input: "" });
+    if (dividend) hits.push({ at: dividend.index, code: "DVD", argument: "<tickers>", input: "" });
+  }
   return hits.sort((left, right) => left.at - right.at).map(({ code, argument, input }) => ({ code, argument, input }));
 }
 

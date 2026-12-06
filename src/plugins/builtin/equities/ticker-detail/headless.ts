@@ -1007,10 +1007,12 @@ export const historicalPricesHeadless: HeadlessPaneDefinition<"rows"> = {
   },
 };
 
-/** A percent with its sign, two decimals: `+0.63%`; a dash for a gap. */
+/** A percent with its sign, two decimals: `+0.63%`, unsigned `0.00%` for zero; a dash for a gap. */
 function signedPercentCell(value: unknown): string {
   if (typeof value !== "number" || !Number.isFinite(value)) return MISSING_VALUE;
-  return `${value >= 0 ? "+" : ""}${value.toFixed(2)}%`;
+  const fixed = value.toFixed(2);
+  if (fixed === "0.00" || fixed === "-0.00") return "0.00%";
+  return `${value > 0 ? "+" : ""}${fixed}%`;
 }
 
 export const returnsHeadless: HeadlessPaneDefinition<"rows"> = {

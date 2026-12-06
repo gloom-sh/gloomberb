@@ -1112,3 +1112,30 @@ test("form4TradeText uses securityTitle for derivative-table share classes and f
     },
   })).toBe("COOK TIMOTHY D: Sold 120k shares at $231.50");
 });
+
+test("publishes operating cash flow while keeping CapEx and FCF unknown when companyfacts reports no CapEx tag", () => {
+  const noCapexTag = parseCompanyFactsFinancialStatements({
+    cik: 1933414,
+    facts: {
+      "us-gaap": {
+        NetCashProvidedByUsedInOperatingActivities: {
+          units: {
+            USD: [
+              { start: "2026-01-01", end: "2026-03-31", val: -39_471_000, form: "10-Q", fp: "Q1", filed: "2026-05-06", accn: "0001933414-26-000084" },
+            ],
+          },
+        },
+        NetCashProvidedByUsedInInvestingActivities: {
+          units: {
+            USD: [
+              { start: "2026-01-01", end: "2026-03-31", val: -44_943_000, form: "10-Q", fp: "Q1", filed: "2026-05-06", accn: "0001933414-26-000084" },
+            ],
+          },
+        },
+      },
+    },
+  });
+  expect(noCapexTag.quarterlyStatements[0]?.operatingCashFlow).toBe(-39_471_000);
+  expect(noCapexTag.quarterlyStatements[0]?.capitalExpenditure).toBeUndefined();
+  expect(noCapexTag.quarterlyStatements[0]?.freeCashFlow).toBeUndefined();
+});

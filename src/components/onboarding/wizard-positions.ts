@@ -32,7 +32,7 @@ import { logFailure } from "../../utils/log-failure";
 
 const onboardingLog = debugLog.createLogger("onboarding");
 const PREVIEW_DEBOUNCE_MS = 300;
-const SYMBOL_QUERY = /^[A-Z0-9][A-Z0-9.\-^=/\s]*$/;
+const SYMBOL_QUERY = /^[A-Z0-9][A-Z0-9.\-^=/:\s]*$/;
 
 export type PositionFieldId = "ticker" | "shares" | "avgCost" | "currency";
 export const POSITION_FIELDS: readonly PositionFieldId[] = ["ticker", "shares", "avgCost", "currency"];

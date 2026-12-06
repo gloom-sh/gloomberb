@@ -8,7 +8,7 @@ import type {
 import { glossaryNamesFunction } from "../../../cli/glossary";
 import { fuzzyFilter } from "../../../utils/fuzzy-search";
 import { matchesFunctionSearch, paneTemplateSearchFields } from "../../../utils/function-search";
-import { discoveryOpening } from "../../../utils/lookup-token";
+import { discoveryOpening, discoveryOpeningWithArg } from "../../../utils/lookup-token";
 import { summarizeError } from "../helpers";
 import type { ResultItem } from "../list/model";
 import { tickerFirstQuery } from "../routes/root/ticker-first";
@@ -304,17 +304,26 @@ export function buildPaneShortcutItems(options: {
     .filter((template) => template.shortcut && (query || template.shortcut.showInBrowse !== false) && template.listed !== false)
     .map((template) => {
       // A query naming one of the function's cases opens it on that case, as `fn` runs it: `vix futures` is CTM VIX.
-      const opening = query && options.registry ? discoveryOpening(paneTemplateDiscovery(template, options.registry), query) : null;
+      const discovery = query && options.registry ? paneTemplateDiscovery(template, options.registry) : null;
+      const exactOpening = discovery ? discoveryOpening(discovery, query) : null;
+      const takesTicker = template.shortcut?.argKind === "ticker" || template.shortcut?.argKind === "ticker-list"
+        || template.shortcut?.argPlaceholder === "ticker" || template.shortcut?.argPlaceholder === "tickers";
+      const withArg = !exactOpening && discovery && takesTicker ? discoveryOpeningWithArg(discovery, query) : null;
+      const opening = exactOpening ?? withArg?.opening ?? null;
+      const openingArg = withArg ? withArg.arg : opening?.argument ?? "";
       const item = options.createItem(template, {
         category: "Panes",
-        // Its preset options too, as `fn` applies them: `PDUFA` is CATL on PDUFA dates, not every catalyst.
+        // Its preset options too, as `fn` applies them: `PDUFA` is CATL on PDUFA dates, `pdufa MLYS` on MLYS.
         createOptions: opening
-          ? { ...options.createOptions, arg: opening.argument, ...(opening.options ? { preset: opening.options } : {}) }
+          ? { ...options.createOptions, arg: openingArg, ...(opening.options ? { preset: opening.options } : {}) }
           : options.createOptions,
         showShortcut: true,
       });
-      const name = opening?.label || opening?.argument;
-      const named = name && !item.disabled ? { ...item, name, ...(opening?.label ? { exactViewMatch: true } : {}) } : item;
+      const name = withArg
+        ? (opening?.label ? `${opening.label} ${withArg.arg}` : withArg.arg)
+        : (opening?.label || opening?.argument);
+      const exactMatch = Boolean(opening?.label || withArg);
+      const named = name && !item.disabled ? { ...item, name, ...(exactMatch ? { exactViewMatch: true } : {}) } : item;
       return query ? withShownTerm(named, template, query) : named;
     });
 

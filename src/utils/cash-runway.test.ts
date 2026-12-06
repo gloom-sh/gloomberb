@@ -154,3 +154,23 @@ test("malformed offering rows are discarded at the server boundary before normal
   const loaded = await fetchOfferingFilings(client, "VKTX");
   expect(offeringsAfter(loaded, "2026-06-30")).toEqual([{ form: "424B5", filed: "2026-06-30", accessionNumber: "valid" }]);
 });
+
+test("computes runway with verified zero CapEx and keeps FCF unknown when CapEx is missing", () => {
+  const mlysQuarters: FinancialStatement[] = [
+    { date: "2025-12-31", currency: "USD", operatingCashFlow: -37_888_000, capitalExpenditure: -15_000 },
+    { date: "2026-03-31", currency: "USD", operatingCashFlow: -39_471_000, capitalExpenditure: 0 },
+    { date: "2026-06-30", currency: "USD", operatingCashFlow: -32_556_000, capitalExpenditure: 0 },
+    { date: "2026-09-30", currency: "USD", operatingCashFlow: -43_096_000, capitalExpenditure: 0, cashCashEquivalentsAndShortTermInvestments: 624_672_000 },
+  ];
+  const runway = cashRunway({ quarterlyStatements: mlysQuarters, annualStatements: [] })!;
+  expect(runway.quarter?.kind === "months" && runway.quarter.months).toBeCloseTo(43.48, 1);
+  expect(runway.trailing?.kind === "months" && runway.trailing.months).toBeCloseTo(48.99, 1);
+
+  const missingCapex = cashRunway({
+    quarterlyStatements: [
+      { date: "2026-09-30", currency: "USD", operatingCashFlow: -43_096_000, cashCashEquivalentsAndShortTermInvestments: 624_672_000 },
+    ],
+    annualStatements: [],
+  });
+  expect(missingCapex).toBeNull();
+});

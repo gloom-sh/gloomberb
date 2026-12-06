@@ -28,6 +28,7 @@ import { handleRefreshKey, useClampSelectedIndex } from "../../../../components/
 import { SignInWall } from "../../../cloud-ui";
 import { isCloudSessionRequired, useResearchCloudSession } from "../../shared/research-cloud-session";
 import { useBoundTicker as useSymbolBinding, useTickerRequest } from "../../shared/ticker-request";
+import { useRemoteUiNode } from "../../../../remote/semantic-tree";
 import { hasAnalystCoverage, loadAnalystResearch, noAnalystActionsText, noAnalystCoverageText } from "./client";
 import {
   DEFAULT_RATING_SORT,
@@ -281,6 +282,12 @@ export function AnalystResearchView({ focused, width, height }: { focused: boole
   }, []);
 
   const selectedRow = rows.length > 0 ? rows[selectedIdx] : undefined;
+  const actionsEmptyTitle = loading ? "Loading analyst data..." : error ?? (data && symbol ? noAnalystActionsText(symbol, exchange) : "No analyst data");
+  // Consensus target and ratings rendered while the lower actions table is empty (e.g. non-North-American listings).
+  const hasCoverageWithoutActions = !!symbol && !authWall && !loading && !error && !noCoverage && hasAnalystCoverage(data) && rows.length === 0;
+  useRemoteUiNode(hasCoverageWithoutActions
+    ? { role: "report-empty-answer", label: "Analyst actions", getMetadata: () => ({ text: actionsEmptyTitle }) }
+    : null);
   const footer = (
     <AnalystFooter
       data={authWall || noCoverage ? null : data}
@@ -339,7 +346,7 @@ export function AnalystResearchView({ focused, width, height }: { focused: boole
         selectedTextOverridesCellColor
         status={noCoverage ? { empty: true, emptyTitle: noAnalystCoverageText(symbol ?? data?.symbol ?? "") }
           : failedEmpty && error ? { error, subject: "Analyst research" } : undefined}
-        emptyStateTitle={loading ? "Loading analyst data..." : error ?? (data && symbol ? noAnalystActionsText(symbol, exchange) : "No analyst data")}
+        emptyStateTitle={actionsEmptyTitle}
       />
     </>
   );

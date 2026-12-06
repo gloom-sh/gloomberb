@@ -32,6 +32,8 @@ import {
   valuePortfolioAllocation,
   valuePortfolioPositions,
   costAtTodaysRateNotes,
+  costBasisFxLabel,
+  costBasisFxNotes,
   unpricedCashNote,
   totalWeight,
   type CollectionMatch,
@@ -435,12 +437,14 @@ async function portfolioHoldings(
     || exposure(finite(right.row.marketValue)) - exposure(finite(left.row.marketValue))
   ));
   const rows = ordered
-    .map(({ ticker, headline, extended, row, valuation: priced, futures: contract, position }) => {
+    .map((entry) => {
+      const { ticker, headline, extended, row, valuation: priced, futures: contract, position } = entry;
       const marketValue = finite(row.marketValue);
       // A ticker held in several lots carries its allocation, the whole position's, on its first row.
       const figures = seen.has(ticker.metadata.ticker) ? undefined : allocationBySymbol.get(ticker.metadata.ticker);
       seen.add(ticker.metadata.ticker);
       const lots = lotCounts.get(ticker.metadata.ticker) ?? 0;
+      const costFxMark = costBasisFxLabel(entry);
       return {
         ...quoteFreshnessFields(quotes.get(ticker.metadata.ticker)),
         // When the price shown was observed, as `quote` dates it (quoteHeadlineTime).
@@ -472,6 +476,7 @@ async function portfolioHoldings(
         ...(lots > 1 ? { lots, lotWeight: lotWeight(marketValue, allocation.weightBase) } : {}),
         // Only on a future: `shares` counts contracts, each `contractMultiplier` units of the price, as the exchange sizes it.
         ...(contract && position ? { contractMultiplier: position.multiplier ?? null, contractSize: contract.size?.size ?? null } : {}),
+        ...(costFxMark ? { costFxMark } : {}),
       };
     });
   const shown: HeadlessPaneRow[] = rows.slice(0, limit);
@@ -553,6 +558,20 @@ async function portfolioHoldings(
   const lotted = withPositionLines(shown, columns, allocationBySymbol, allocation.cash, totalLine);
   const printTimeColumns = extendedSessions.map(extendedPrintTimeColumn);
 
+  const labels = new Map(tickers.map((ticker) => [ticker.metadata.ticker, listingLabel(ticker)]));
+  const named = (symbols: Iterable<string>) => [...symbols].map((symbol) => labels.get(symbol) ?? symbol).join(", ");
+  const costFxNotes = costBasisFxNotes(valuation, named);
+  const hasMarketFx = shown.some((row) => row.fxMark);
+  const hasCostFx = shown.some((row) => row.costFxMark);
+  const exportFxColumns: HeadlessPaneColumn[] = [
+    ...(hasMarketFx ? [{ key: "fxMark", header: "Market-value FX" }] : []),
+    ...(hasCostFx ? [{ key: "costFxMark", header: "Cost-basis FX" }] : []),
+  ];
+  const footerNotes = [
+    ...(fxMarks.length ? [`Market-value FX: ${[...fxByCurrency.values()].join("; ")}`] : []),
+    ...costFxNotes,
+  ];
+
   return {
     // Dated by the prices the value uses, and the oldest of them in exports, with the basis in the closing line.
     freshness: {
@@ -562,9 +581,9 @@ async function portfolioHoldings(
       note: `priced at ${valuationBasisText(basis, holdsFutures(valuation), marketsStillTrading(valuation))}`,
     },
     // When each extended print was observed ends an export's row; the text report says it beside the print.
-    columns: [...shown.some((row) => row.fxMark) ? [...columns, { key: "fxMark", header: "Market-value FX" }] : columns, ...printTimeColumns],
-    notes: fxMarks.length ? [`Market-value FX: ${[...fxByCurrency.values()].join("; ")}`] : undefined,
-    ...(!lotted && (shown.some((row) => row.fxMark) || printTimeColumns.length > 0) ? { textColumns: columns } : {}),
+    columns: [...columns, ...exportFxColumns, ...printTimeColumns],
+    notes: footerNotes.length ? footerNotes : undefined,
+    ...(!lotted && (exportFxColumns.length > 0 || printTimeColumns.length > 0) ? { textColumns: columns } : {}),
     rows: shown,
     // Each exported row is dated by the price its value uses, as the closing lines date the newest and oldest.
     rowAsOfKey: "valuationAsOf",

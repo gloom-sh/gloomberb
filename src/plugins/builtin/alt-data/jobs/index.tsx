@@ -51,7 +51,7 @@ export const jobsModule: PluginModule = {
       paneId: JOBS_PANE_ID,
       label: "Hiring",
       description,
-      keywords: ["jobs", "hiring", "headcount", "careers", "openings", "roles", "recruiting", "layoffs", "workforce", "hire"],
+      keywords: ["jobs", "hiring", "headcount", "careers", "openings", "roles", "recruiting", "layoffs", "workforce"],
       shortcut: "JOBS",
       instancePrefix: "jobs",
       emptyInstance: { instanceId: "jobs:home", title: "Hiring", placement: "floating" },

@@ -144,7 +144,7 @@ export const researchModule: PluginModule = {
       paneId: "corporate-actions",
       label: "Corporate Actions",
       description: "What is next, reported earnings against estimates by quarter, and dividends, splits and spin-off adjustments by year.",
-      keywords: ["events", "corporate", "actions", "dividend", "split", "spin-off", "spinoff", "demerger", "earnings", "estimate", "revenue", "evt"],
+      keywords: ["events", "corporate", "actions", "split", "spin-off", "spinoff", "demerger", "earnings", "estimate", "revenue", "evt"],
       shortcut: "EVT",
       publicShare: true,
     }),

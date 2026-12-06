@@ -192,10 +192,15 @@ export async function proLockNote(lock: PaneLock, pane: ProLock): Promise<string
   const { free, uncovered } = await lockOffer(pane, symbol, lock.context);
   const bare = pane.argument === "none" || (pane.argument === "optional" && !symbol);
   const command = bare ? `gloom fn ${token}` : `gloom fn ${token} ${ticker}`;
+  if (uncovered && pane.noneFor) {
+    return [
+      pane.noneFor(ticker),
+      `${token} ${what}: ${pane.does}.`,
+    ].join("\n");
+  }
   return [
     `${token} ${what}: ${pane.does}. ${without} it shows none of ${pane.shows}.`,
     ...free ? [`Free, with no sign-in: ${free.text(ticker, symbol ?? "the company")}`] : [],
-    ...uncovered ? [pane.noneFor!(ticker)] : [],
-    ...uncovered ? [] : [`${unlock}; ${command} then reads with that session.`],
+    `${unlock}; ${command} then reads with that session.`,
   ].join("\n");
 }

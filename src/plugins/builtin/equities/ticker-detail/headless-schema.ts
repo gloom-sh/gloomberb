@@ -78,6 +78,7 @@ export const paneSchemas = {
           options: { statement: tab.key },
         })),
         { words: ["runway", "cash runway", "burn", "cash burn", "months of cash"], argument: "", options: { statement: "liquidity" } },
+        { words: ["cash", "cash balance", "cash position"], argument: "", options: { statement: "liquidity" }, requiresArg: true },
         { words: ["capex", "capital expenditure", "capital expenditures", "reinvestment rate"], argument: "", options: { statement: "cashflow" } },
       ],
       limitations: [

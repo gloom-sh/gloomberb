@@ -44,11 +44,11 @@ test("a Pro wall names the free route its fn note names, and gives way where no 
     expect(await note("AAPL", gate)).toContain("Free, with no sign-in: gloom.sh/stocks/aapl/risk-factors has AAPL's risk factors");
     expect(await note("AAPL", gate)).toContain("To read it in RISK, ");
 
-    // A listing whose company files no 10-K or 20-F: no route and nothing to sign up for or buy, on either plan.
+    // A listing whose company files no 10-K or 20-F: leads with the coverage fact, with nothing to sign up for or buy.
     const none = "ALL:ASX's company files no 10-K or 20-F with the SEC, so RISK has no risk factors for it.";
     expect(await wall("ALL:ASX", gate)).toEqual({ none });
-    expect(await note("ALL:ASX", gate)).toContain(none);
-    expect(await note("ALL:ASX", gate)).not.toMatch(/To read it in RISK|upgrade|sign up|Free, with no sign-in/);
+    expect(await note("ALL:ASX", gate)).toStartWith(none);
+    expect(await note("ALL:ASX", gate)).not.toMatch(/To read it in RISK|upgrade|sign up|Free, with no sign-in|Signed out it shows none/);
 
     // A foreign issuer with no page yet has its 20-Fs, the second route down.
     expect(await wall("ASML", gate)).toEqual({ free: "Free: SEC lists the 20-Fs, whose Item 3.D holds the risk factors." });

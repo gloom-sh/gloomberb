@@ -19,6 +19,8 @@ test.each([
   ["wfc.n", "WFC:NYSE"],
   ["AAPL.O", "AAPL:NASDAQ"],
   ["AAPL.OQ", "AAPL:NASDAQ"],
+  ["ROG.VX", "ROG:SWX"],
+  ["NESN.VX", "NESN:SWX"],
   ["BRKb.N", "BRK.B:NYSE"],
   ["JPM US Equity", "JPM"],
   ["jpm  us  equity", "JPM"],

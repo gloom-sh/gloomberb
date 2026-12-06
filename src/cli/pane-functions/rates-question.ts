@@ -108,7 +108,8 @@ export function ratesQuestionFunctions(question: string): RatesQuestionFunction[
   const markets = questionMarkets(question);
   const rates = asksAboutRates(question, text);
   const hasExplicitBond = BOND_WORDS.some(([word]) => wordAt(text, word) >= 0) || /\b(?:bonds?|govvies|2s10s|5s30s|sovereign)\b/.test(text);
-  const calendar = CALENDAR.test(text);
+  // FDA / PDUFA advisory committee meetings are regulatory drug catalysts (CATL), not macro calendar events (ECO).
+  const calendar = CALENDAR.test(text) && !/\b(?:fda|pdufa|adcom|advisory\s+committee)\b/.test(text);
   if (VOL_OR_DERIVATIVES.test(text) && !rates && !hasExplicitBond && !calendar) return [];
   const curve = CURVE.test(text) || BOND_WORDS.some(([word]) => wordAt(text, word) >= 0);
   const asked = RATES_FUNCTIONS.filter((code) => code === "CBR" ? rates : code === "GC" ? curve : calendar);

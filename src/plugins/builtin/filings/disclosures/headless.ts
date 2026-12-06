@@ -23,7 +23,7 @@ export const disclosuresHeadless: HeadlessPaneDefinition<"rows"> = {
   shape: "rows",
   freshness: {
     source: "Pan-Asia & US exchange disclosure feeds",
-    status: "live",
+    status: "not-a-feed",
     basis: "exchange releases",
   },
   argument: {

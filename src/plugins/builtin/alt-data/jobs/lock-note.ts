@@ -7,10 +7,14 @@ interface HiringPreviewCheck {
   functions?: unknown[];
 }
 
+const ALT_DATA_PLUGIN_DIR = "gloom-alt-data";
+const ALT_DATA_INSTALL_CMD = "gloom install gloom-sh/gloom-alt-data";
+
 /** HIRE's preview, for a company whose careers system it reads. */
 const HIRE_ROUTE: FreeRoute = {
-  text: (ticker, company) => `gloom fn HIRE ${ticker} previews ${company}'s hiring with its latest roles, without the full history.`,
-  wall: () => "HIRE previews hiring with the latest roles",
+  text: (ticker, company) =>
+    `${ALT_DATA_INSTALL_CMD} adds HIRE, which previews ${company}'s hiring with its latest roles, without the full history (then run gloom fn HIRE ${ticker}).`,
+  wall: () => `install ${ALT_DATA_PLUGIN_DIR} for HIRE, which previews hiring with the latest roles`,
   answers: async (symbol, context) => {
     const data = await context.apiClient.requestJson<HiringPreviewCheck>(
       `/cloud/hiring/${encodeURIComponent(symbol)}`,
