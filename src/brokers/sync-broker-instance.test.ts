@@ -1203,4 +1203,105 @@ describe("BrokerSyncCoordinator", () => {
     expect(coordinator.hasScheduledRetry("snap-1")).toBe(false);
     coordinator.dispose();
   });
+
+  test("queues a fresh sync when account exclusions change mid-flight instead of returning stale holdings", async () => {
+    const coordinator = new BrokerSyncCoordinator({ jitterMs: () => 0 });
+    let markFirstStarted!: () => void;
+    const firstStarted = new Promise<void>((resolve) => { markFirstStarted = resolve; });
+    let releaseFirst!: () => void;
+    const firstGate = new Promise<void>((resolve) => { releaseFirst = resolve; });
+    let started = 0;
+
+    const multiAdapter: BrokerAdapter = {
+      id: "demo",
+      name: "Demo Broker",
+      configSchema: [{ key: "apiKey", label: "API Key", type: "text", required: true }],
+      validate: async () => true,
+      importPortfolioSnapshot: async (instance) => {
+        started += 1;
+        const call = started;
+        if (call === 1) {
+          markFirstStarted();
+          await firstGate;
+        }
+        const excluded = new Set((instance.excludedAccounts ?? []).map((entry) => entry.accountId));
+        const accounts: BrokerAccount[] = [
+          { accountId: "ACC-1", name: "Primary", currency: "USD" },
+          { accountId: "ACC-2", name: "Secondary", currency: "USD" },
+        ].filter((account) => !excluded.has(account.accountId));
+        const positions = [
+          { ticker: "AAPL", exchange: "NASDAQ", shares: 10, avgCost: 180, currency: "USD", accountId: "ACC-1" },
+          { ticker: "MSFT", exchange: "NASDAQ", shares: 5, avgCost: 300, currency: "USD", accountId: "ACC-2" },
+        ].filter((position) => !excluded.has(position.accountId));
+        return { accounts, positions };
+      },
+    };
+
+    const brokers = new Map([["demo", multiAdapter]]);
+    const repo = new JsonTickerRepository();
+    let liveConfig: AppConfig = {
+      ...createDefaultConfig("/tmp/gloomberb-sync-overlap-exclusions"),
+      portfolios: [],
+      brokerInstances: [createBrokerInstance()],
+    };
+    const inputKeyFor = (config: AppConfig) => JSON.stringify(
+      (config.brokerInstances[0]?.excludedAccounts ?? []).map((entry) => entry.accountId).sort(),
+    );
+
+    const runOne = () => {
+      const snapshotConfig = liveConfig;
+      return syncBrokerInstance({
+        config: snapshotConfig,
+        instanceId: "demo-broker",
+        brokers,
+        tickerRepository: repo,
+      });
+    };
+
+    // Sync 1 starts with no exclusions and stays in flight inside importPortfolioSnapshot.
+    const firstSync = coordinator.run("demo-broker", runOne, { inputKey: inputKeyFor(liveConfig) });
+    await firstStarted;
+    expect(started).toBe(1);
+
+    // User excludes ACC-2 while Sync 1 is still in flight and triggers a post-edit sync.
+    liveConfig = {
+      ...liveConfig,
+      brokerInstances: [{
+        ...liveConfig.brokerInstances[0]!,
+        excludedAccounts: [{ accountId: "ACC-2", name: "Secondary" }],
+      }],
+    };
+    let secondSettled = false;
+    const secondSync = coordinator.run("demo-broker", runOne, { inputKey: inputKeyFor(liveConfig) })
+      .then((result) => { secondSettled = true; return result; });
+
+    // Still strictly one sync in flight; the post-edit sync is queued, not skipped.
+    expect(started).toBe(1);
+    expect(secondSettled).toBe(false);
+
+    releaseFirst();
+    const firstResult = await firstSync;
+    const secondResult = await secondSync;
+
+    expect(started).toBe(2);
+    expect(firstResult.brokerAccounts.map((account) => account.accountId)).toEqual(["ACC-1", "ACC-2"]);
+    expect(secondResult.brokerAccounts.map((account) => account.accountId)).toEqual(["ACC-1"]);
+    expect(secondResult.positions.map((position) => position.ticker)).toEqual(["AAPL"]);
+    expect(secondResult.portfolioIds).toEqual(["broker:demo-broker:ACC-1"]);
+
+    // Even if the in-flight sync fails, a queued sync with updated inputs still runs next.
+    let failFirst = true;
+    let releaseFailing!: () => void;
+    const failingGate = new Promise<void>((resolve) => { releaseFailing = resolve; });
+    const failing = coordinator.run("demo-broker", async () => {
+      await failingGate;
+      if (failFirst) throw new Error("transient failure");
+      return "unexpected";
+    }, { inputKey: "old" });
+    const afterFailure = coordinator.run("demo-broker", async () => "updated", { inputKey: "new" });
+    releaseFailing();
+    await expect(failing).rejects.toThrow("transient failure");
+    expect(await afterFailure).toBe("updated");
+    coordinator.dispose();
+  });
 });

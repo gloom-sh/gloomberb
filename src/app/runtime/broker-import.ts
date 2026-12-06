@@ -46,6 +46,19 @@ function rateLimitSyncMessage(error: unknown, retrying: boolean): string {
   return `${base} Retrying automatically.`;
 }
 
+function brokerSyncInputKey(config: AppConfig, instanceId: string, callerOwnsConfig: boolean): string {
+  const instance = getBrokerInstance(config.brokerInstances, instanceId);
+  if (!instance) return callerOwnsConfig ? "draft:missing" : "live:missing";
+  return JSON.stringify({
+    callerOwnsConfig,
+    brokerType: instance.brokerType,
+    connectionMode: instance.connectionMode,
+    enabled: instance.enabled !== false,
+    config: instance.config,
+    excludedAccounts: (instance.excludedAccounts ?? []).map((entry) => entry.accountId).sort(),
+  });
+}
+
 export function useBrokerImportRuntime({
   dispatch,
   pluginRegistry,
@@ -127,6 +140,7 @@ export function useBrokerImportRuntime({
     };
     try {
       const baseConfig = options?.config ?? stateRef.current.config;
+      const startInputKey = brokerSyncInputKey(baseConfig, instanceId, options?.config !== undefined);
       const result = await syncBrokerInstance({
         config: baseConfig,
         instanceId,
@@ -138,8 +152,12 @@ export function useBrokerImportRuntime({
         deferPersistence: true,
       });
 
-      // A profile removed while its broker was answering stays removed, positions included.
-      if (!options?.config && !getBrokerInstance(stateRef.current.config.brokerInstances, instanceId)) return result;
+      // A profile removed or reconfigured (e.g. account exclusions edited) while its broker
+      // was answering must not commit stale holdings; any queued sync commits the new state.
+      if (!options?.config) {
+        if (!getBrokerInstance(stateRef.current.config.brokerInstances, instanceId)) return result;
+        if (brokerSyncInputKey(stateRef.current.config, instanceId, false) !== startInputKey) return result;
+      }
       let commitStarted = false;
       try {
         throwIfBrokerImportCancelled(options?.signal);
@@ -174,6 +192,7 @@ export function useBrokerImportRuntime({
   ): Promise<SyncBrokerInstanceResult> => {
     const coordinator = coordinatorRef.current!;
     const liveProfile = options?.config === undefined;
+    const inputKey = brokerSyncInputKey(options?.config ?? stateRef.current.config, instanceId, !liveProfile);
     const canRetry = () => {
       const instance = getBrokerInstance(stateRef.current.config.brokerInstances, instanceId);
       return !!instance && instance.enabled !== false;
@@ -183,7 +202,9 @@ export function useBrokerImportRuntime({
       () => executeBrokerImport(instanceId, tickerMap, options),
       {
         signal: options?.signal,
+        inputKey,
         ...(liveProfile ? {
+          getInputKey: () => brokerSyncInputKey(stateRef.current.config, instanceId, false),
           canRetry,
           autoRetry: () => executeBrokerImport(instanceId, undefined, {
             refreshImportedTickers: options?.refreshImportedTickers,

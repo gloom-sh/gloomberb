@@ -254,6 +254,8 @@ export function createSignedInBrokerAdapter(overrides: Partial<SignedInBrokerAda
   const inFlightReads = new Map<string, Promise<unknown>>();
   /** Short-TTL completed read cache keyed by profile + path, cleared on order writes. */
   const sharedReads = new Map<string, CachedReadEntry>();
+  /** Monotonic generation per profile bumped on order writes so stale in-flight reads cannot repopulate caches. */
+  const readGenerations = new Map<string, number>();
 
   const brokerName = (instance: BrokerInstanceConfig) =>
     deps.findBroker(signedInBrokerId(instance))?.name ?? instance.label;
@@ -261,9 +263,13 @@ export function createSignedInBrokerAdapter(overrides: Partial<SignedInBrokerAda
   const readCacheKey = (instance: BrokerInstanceConfig, path: string) => `${instance.id}\u0000${path}`;
 
   const forgetInstanceReads = (instanceId: string) => {
+    readGenerations.set(instanceId, (readGenerations.get(instanceId) ?? 0) + 1);
     const prefix = `${instanceId}\u0000`;
     for (const key of sharedReads.keys()) {
       if (key.startsWith(prefix)) sharedReads.delete(key);
+    }
+    for (const key of inFlightReads.keys()) {
+      if (key.startsWith(prefix)) inFlightReads.delete(key);
     }
   };
 
@@ -368,8 +374,9 @@ export function createSignedInBrokerAdapter(overrides: Partial<SignedInBrokerAda
     } catch (error) {
       return Promise.reject(error);
     }
+    const generation = readGenerations.get(instance.id) ?? 0;
     const promise = load().then((result) => {
-      if (ttlMs > 0 || options.writeCache) {
+      if ((readGenerations.get(instance.id) ?? 0) === generation && (ttlMs > 0 || options.writeCache)) {
         sharedReads.set(key, { fetchedAt: deps.now(), value: result });
       }
       return result;
@@ -609,21 +616,28 @@ export function createSignedInBrokerAdapter(overrides: Partial<SignedInBrokerAda
         if (!preview || preview.order !== canonical(orderBody(request)) || !(preview.expiresAt > deps.now())) {
           throw refused("Review this order again before placing it.");
         }
-        const placed = await orderAction(instance, () => deps.request<PlacedOrder>(
+        try {
+          const placed = await orderAction(instance, () => deps.request<PlacedOrder>(
+            signedInBrokerId(instance),
+            "/orders",
+            { method: "POST", body: { ...orderBody(request), previewId: preview.previewId } },
+          ));
+          previews.delete(instance.id);
+          return ownOrder(instance, placed.order);
+        } finally {
+          forgetInstanceReads(instance.id);
+        }
+      }
+      let placed: { status: string; id: string; reviewUrl: string };
+      try {
+        placed = await track(instance, () => deps.request<{ status: string; id: string; reviewUrl: string }>(
           signedInBrokerId(instance),
           "/orders",
-          { method: "POST", body: { ...orderBody(request), previewId: preview.previewId } },
+          { method: "POST", body: request },
         ));
-        previews.delete(instance.id);
+      } finally {
         forgetInstanceReads(instance.id);
-        return ownOrder(instance, placed.order);
       }
-      const placed = await track(instance, () => deps.request<{ status: string; id: string; reviewUrl: string }>(
-        signedInBrokerId(instance),
-        "/orders",
-        { method: "POST", body: request },
-      ));
-      forgetInstanceReads(instance.id);
       if (placed.reviewUrl) deps.openUrl(placed.reviewUrl);
       return {
         orderId: 0,
@@ -649,25 +663,31 @@ export function createSignedInBrokerAdapter(overrides: Partial<SignedInBrokerAda
       const { name, mode } = await checkOrder(instance, request);
       if (mode !== "direct") throw refused(`Orders sent to ${name} are managed in ${name}.`);
       const handle = await brokerOrderHandle(instance, orderId);
-      const changed = await orderAction(instance, () => deps.request<PlacedOrder>(
-        signedInBrokerId(instance),
-        `/orders/${encodeURIComponent(handle.brokerOrderId)}`,
-        { method: "PUT", body: { ...orderBody(request), accountId: handle.accountId } },
-      ));
-      forgetInstanceReads(instance.id);
-      return ownOrder(instance, changed.order);
+      try {
+        const changed = await orderAction(instance, () => deps.request<PlacedOrder>(
+          signedInBrokerId(instance),
+          `/orders/${encodeURIComponent(handle.brokerOrderId)}`,
+          { method: "PUT", body: { ...orderBody(request), accountId: handle.accountId } },
+        ));
+        return ownOrder(instance, changed.order);
+      } finally {
+        forgetInstanceReads(instance.id);
+      }
     },
 
     async cancelOrder(instance, orderId) {
       const name = brokerName(instance);
       if (!directOrders(instance)) throw refused(`Orders sent to ${name} are managed in ${name}.`);
       const handle = await brokerOrderHandle(instance, orderId);
-      await orderAction(instance, () => deps.request<{ cancelled: boolean }>(
-        signedInBrokerId(instance),
-        `/orders/${encodeURIComponent(handle.brokerOrderId)}?accountId=${encodeURIComponent(handle.accountId)}`,
-        { method: "DELETE" },
-      ));
-      forgetInstanceReads(instance.id);
+      try {
+        await orderAction(instance, () => deps.request<{ cancelled: boolean }>(
+          signedInBrokerId(instance),
+          `/orders/${encodeURIComponent(handle.brokerOrderId)}?accountId=${encodeURIComponent(handle.accountId)}`,
+          { method: "DELETE" },
+        ));
+      } finally {
+        forgetInstanceReads(instance.id);
+      }
     },
 
     /**

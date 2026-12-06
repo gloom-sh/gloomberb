@@ -521,4 +521,103 @@ describe("signedInBrokerAdapter, direct orders (SnapTrade)", () => {
     expect(calls.filter((call) => call.path === "/snapshot")).toHaveLength(2);
     expect(calls.filter((call) => call.path.startsWith("/executions"))).toHaveLength(2);
   });
+
+  test("order writes invalidate in-flight reads and stop stale pre-write completions from repopulating caches", async () => {
+    let clock = 1_000;
+    let releasePreSnap!: () => void;
+    let releasePreExec!: () => void;
+    let releaseCancelSnap!: () => void;
+    const preSnapGate = new Promise<void>((resolve) => { releasePreSnap = resolve; });
+    const preExecGate = new Promise<void>((resolve) => { releasePreExec = resolve; });
+    const cancelSnapGate = new Promise<void>((resolve) => { releaseCancelSnap = resolve; });
+
+    let snapCalls = 0;
+    let execCalls = 0;
+    let postCalls = 0;
+    const adapter = createSignedInBrokerAdapter({
+      request: async <T,>(_broker: string, path: string, options: { method?: string } = {}) => {
+        const method = options.method ?? "GET";
+        if (path === "") return connection(true) as T;
+        if (path === "/snapshot") {
+          snapCalls += 1;
+          if (snapCalls === 1) {
+            await preSnapGate;
+            return { accounts: [{ accountId: "acct-1", name: "Pre-write", currency: "USD", totalCashValue: 1000 }], positions: [] } as T;
+          }
+          if (snapCalls === 2) {
+            return { accounts: [{ accountId: "acct-1", name: "Post-place", currency: "USD", totalCashValue: 305 }], positions: [] } as T;
+          }
+          if (snapCalls === 3) {
+            await cancelSnapGate;
+            return { accounts: [{ accountId: "acct-1", name: "Stale-before-cancel", currency: "USD", totalCashValue: 305 }], positions: [] } as T;
+          }
+          return { accounts: [{ accountId: "acct-1", name: "Post-cancel", currency: "USD", totalCashValue: 1000 }], positions: [] } as T;
+        }
+        if (path.startsWith("/executions")) {
+          execCalls += 1;
+          if (execCalls === 1) {
+            await preExecGate;
+            return [{ execId: "pre-1", orderId: 1, accountId: "acct-1", side: "BUY", shares: 1, price: 200, time: clock, contract: { brokerId: "snaptrade", symbol: "AAPL" } }] as T;
+          }
+          return [{ execId: "post-2", orderId: 7, accountId: "acct-1", side: "BUY", shares: 3, price: 231.5, time: clock, contract: { brokerId: "snaptrade", symbol: "AAPL" } }] as T;
+        }
+        if (method === "POST" && path === "/orders") {
+          postCalls += 1;
+          return (postCalls === 1
+            ? { status: "preview", previewId: "p-write", expiresAt: new Date(240_000).toISOString(), impact: { source: "broker", sourceLabel: "SnapTrade", disclosure: "d" } }
+            : { status: "placed", order: placed }) as T;
+        }
+        if (method === "DELETE") return { cancelled: true } as T;
+        return [] as T;
+      },
+      findBroker: (id) => (id === "snaptrade" ? SNAPTRADE : null),
+      refreshBrokers: async () => {},
+      now: () => clock,
+    });
+
+    await adapter.connect!(profile);
+    await adapter.previewOrder!(profile, order);
+
+    // Hold pre-write snapshot and executions reads open across a successful placeOrder.
+    const staleAccountsPromise = adapter.listAccounts!(profile);
+    const staleExecsPromise = adapter.listExecutions!(profile);
+    expect(snapCalls).toBe(1);
+    expect(execCalls).toBe(1);
+
+    await adapter.placeOrder!(profile, order);
+
+    // Post-write reads issued while pre-write reads are still open must NOT join the stale
+    // in-flight promises and must fetch fresh post-write data.
+    const freshAccounts = await adapter.listAccounts!(profile);
+    const freshExecs = await adapter.listExecutions!(profile);
+    expect(snapCalls).toBe(2);
+    expect(execCalls).toBe(2);
+    expect(freshAccounts[0]!.name).toBe("Post-place");
+    expect(freshExecs.map((entry) => entry.execId)).toEqual(["post-2"]);
+
+    // When the stale pre-write reads finally resolve, they must NOT overwrite the cache.
+    releasePreSnap();
+    releasePreExec();
+    expect((await staleAccountsPromise)[0]!.name).toBe("Pre-write");
+    expect((await staleExecsPromise).map((entry) => entry.execId)).toEqual(["pre-1"]);
+
+    clock += 1_000;
+    expect((await adapter.listAccounts!(profile))[0]!.name).toBe("Post-place");
+    expect((await adapter.listExecutions!(profile)).map((entry) => entry.execId)).toEqual(["post-2"]);
+    expect(snapCalls).toBe(2);
+    expect(execCalls).toBe(2);
+
+    // Reverse completion order: stale pre-write read settles AFTER cancelOrder completes,
+    // before any post-write read; the cache must stay empty so the next read fetches fresh data.
+    clock += 20_000;
+    const staleBeforeCancel = adapter.listAccounts!(profile);
+    expect(snapCalls).toBe(3);
+    await adapter.cancelOrder!(profile, 7);
+    releaseCancelSnap();
+    expect((await staleBeforeCancel)[0]!.name).toBe("Stale-before-cancel");
+
+    const afterCancel = await adapter.listAccounts!(profile);
+    expect(snapCalls).toBe(4);
+    expect(afterCancel[0]!.name).toBe("Post-cancel");
+  });
 });
