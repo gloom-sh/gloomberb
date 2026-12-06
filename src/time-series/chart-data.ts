@@ -260,6 +260,8 @@ export function intradayQuoteMembership(
   quote: Quote, exchange: string | undefined, extendedHours: boolean,
 ): { time: number; afterHoursStart?: number } | null {
   const time = quote.lastUpdated;
+  // A future's settlement is set by the exchange, hours before its session's last trade: no intraday bar traded at it.
+  if (quote.futuresPriceKind === "settlement") return null;
   if (!isUsCashListing(exchange, quote.instrumentType) || quote.symbol.startsWith("^")) return { time };
   if (quote.marketState === "PREPRE" || quote.marketState === "POSTPOST" || quote.overnightPrice != null) return null;
   const session = activeUsMarketSession(time, exchange);
@@ -525,8 +527,8 @@ export function appendLiveQuotePoint(
     }
     return [...points, { date: new Date(nominal.time), close: nominal.price, sessionClose: true }];
   }
-  const membership = !calendarBars && options.mode === "ohlc"
-    ? intradayQuoteMembership(quote, venue, options.extendedHours === true) : { time: quote.lastUpdated };
+  const membership = !calendarBars && (options.mode === "ohlc" || quote.futuresPriceKind === "settlement")
+    ? intradayQuoteMembership(quote, venue, options.mode === "ohlc" && options.extendedHours === true) : { time: quote.lastUpdated };
   if (!membership) return points;
   const { time: quoteTime, afterHoursStart } = membership;
   const observation = liveQuoteObservation(quote, now, options.assetCategory, calendarBars ? "regular" : "latest", quoteTime);

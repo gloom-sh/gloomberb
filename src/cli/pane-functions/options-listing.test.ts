@@ -148,7 +148,7 @@ test("an index keeps its Options tab where the options path lists a chain and lo
     },
   }));
   const offer = async (symbol: string) => {
-    const target = index(symbol, symbol === "^DJI" ? "DJI" : "NASDAQ GIDS");
+    const target = index(symbol, symbol === "^DJI" ? "DJI" : symbol === "DX-Y.NYB" ? "NYB" : "NASDAQ GIDS");
     expect(asksIndexChain(target.effectiveTicker), symbol).toBe(true);
     expect(optionsListingAbroad(target, null), symbol).toBeNull();
     const request = defaultOptionsChainRequest(target);
@@ -160,6 +160,8 @@ test("an index keeps its Options tab where the options path lists a chain and lo
   expect(await offer("^SOX")).toEqual(["pending", false]);
   expect(await offer("^DJI")).toEqual(["pending", false]);
   expect(await offer("^OSX")).toEqual(["pending", false]);
+  // The US Dollar Index trades under its ICE code, no caret before it: asked like any index, none listed.
+  expect(await offer("DX-Y.NYB")).toEqual(["pending", false]);
   // A source that could not answer says nothing of the chain: the tab stays, and says so when opened.
   expect(await offer("^MXEF")).toEqual(["pending", true]);
   expect(optionsTabOffer(index("^XAU"), { abroad: false, answer: "pending" })).toBe("pending");
@@ -170,7 +172,7 @@ test("an index keeps its Options tab where the options path lists a chain and lo
   const foreignStock = resolveOptionsTarget(createTestTicker("9999", "Example", { exchange: "JPX" }));
   expect(optionsListingAbroad(foreignStock)).toBe("JPX");
   expect(optionsTabOffer(foreignStock, { abroad: true, answer: "unknown" })).toBe(false);
-  expect(asked).toEqual(["^XAU", "^SOX", "^DJI", "^OSX", "^MXEF"]);
+  expect(asked).toEqual(["^XAU", "^SOX", "^DJI", "^OSX", "DX-Y.NYB", "^MXEF"]);
 });
 
 test("only supported crypto pairs offer the Options tab", () => {

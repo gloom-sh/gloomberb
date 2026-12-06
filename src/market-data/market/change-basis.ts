@@ -269,7 +269,10 @@ export function quoteChangeBasis(
   if (isFuturesInstrument(quote.symbol, quote.instrumentType)) {
     const basis = futuresChangeBasis(terms ?? { settlement: null }, futuresMove(quote, display, sessionDate), quoteVenue(quote));
     // A move to measure again (futuresQuoteFromSettle does), or one nothing dates, names no session.
-    return basis && basis.from == null ? { kind: basis.kind, date: basis.session } : { kind: "previous close" };
+    if (!basis || basis.from != null) return { kind: "previous close" };
+    // A settlement Gloom Cloud quotes moves from the session before's settlement, as the terms say where they are read.
+    const settled = !terms && basis.kind === "close" && quote.futuresPriceKind === "settlement" && display.price === quote.price;
+    return { kind: settled ? "settle" : basis.kind, date: basis.session };
   }
   if (!sessionDate || !ISO_DATE.test(sessionDate)) return { kind: "previous close" };
   const previous = previousSession(quote, sessionDate);

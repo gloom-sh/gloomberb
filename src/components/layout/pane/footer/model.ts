@@ -2,7 +2,8 @@ import type { ContextMenuItem } from "../../../../types/context-menu";
 import { t, tf } from "../../../../i18n";
 import { type CompanyFrom, companyFromLabel } from "../../../../types/company-from";
 import { displayWidth } from "../../../../utils/format";
-import { readerStampParts } from "../../../../utils/datetime-format";
+import { readerClockZone, readerStampParts } from "../../../../utils/datetime-format";
+import { timeZoneLabel } from "../../../../utils/zoned-date-time";
 import { readableStatus } from "../../../../utils/reason-codes";
 import { statusLineShortenings, wordCuts } from "../../../../utils/status-line-fit";
 import { getShortcutHintWidth } from "../../../ui/shortcut-hint";
@@ -79,10 +80,14 @@ export function delayedFooterSegment({
   };
 }
 
-/** Formats a footer timestamp in the user's zone (`14:37` today, `20 Nov 14:37` other days). */
-export function footerTimeText(at: number, now = Date.now()): string {
+/**
+ * Formats a footer timestamp in the user's zone (`14:37` today, `20 Nov 14:37` other days); with `zone`, the
+ * zone named after it (`5 Dec 06:16 HKT`), for a time beside tables that read in another (TIME UTC).
+ */
+export function footerTimeText(at: number, now = Date.now(), { zone = false }: { zone?: boolean } = {}): string {
   const { day, time } = readerStampParts(at, now);
-  return day ? `${day} ${time}` : time;
+  const stamp = day ? `${day} ${time}` : time;
+  return zone ? `${stamp} ${timeZoneLabel(readerClockZone(), at)}` : stamp;
 }
 
 /** Warning segment for offline/fallback cached data (`saved copy from 14:37`). */

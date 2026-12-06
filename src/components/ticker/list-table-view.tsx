@@ -29,7 +29,9 @@ import { sectionHeaderText } from "../data-table/sections";
 import type { QuoteFlashDirection } from "../quote-flash";
 import type { DataTableColumnReorder } from "../ui";
 import { objectVersion } from "../../utils/object-version";
-import { getCompletedRegularSessionDisplay } from "../../market-data/market/status";
+import { exchangeShortName, getCompletedRegularSessionDisplay, getQuoteSessionFields } from "../../market-data/market/status";
+import { isYieldIndexSymbol } from "../../tickers/index-roots";
+import { toBasisPoints } from "../../utils/basis-points";
 import { QUOTE_EXPORT_IDENTITY_HEADERS, quoteExportIdentityCells } from "../../market-data/quotes/export-identity";
 import { exportedListingKey } from "../../portfolio/listed-symbol";
 import { usePaneFooter } from "../layout/pane/footer";
@@ -443,23 +445,37 @@ export function TickerListTableView({
     : null, [groups]);
   // An export ends each row as `quote --csv` does: its session and feed, its listing with the venue, its unit,
   // its source and the ISO time its price was observed. A summary line is no listing.
+  // Its exchange, where the table does not show that column (a bare ^HSI or CL=F names none), and a yield's move in
+  // basis points beside CHG%, as QQ's export has them.
+  const exportsExchange = !columns.some((column) => column.id === "exchange");
+  const exportsYieldMove = tickers.some((ticker) => isYieldIndexSymbol(ticker.metadata.ticker));
   const exportIdentity = useMemo(() => {
-    const identity = (ticker: TickerRecord) => quoteExportIdentityCells(exportedListingKey(ticker), financialsRef.current.get(ticker.metadata.ticker)?.quote,
-      Date.now(),
-      // A broker's quote names the broker as its source.
-      (providerId) => getSharedRegistry()?.getBrokerAdapter(providerId)?.name,
-      // Dated as the row's LAST is, where the list says (a book valued at the latest print).
-      exportAsOfRef.current?.(ticker));
+    const identity = (ticker: TickerRecord) => {
+      const quote = financialsRef.current.get(ticker.metadata.ticker)?.quote;
+      const cells = quoteExportIdentityCells(exportedListingKey(ticker), quote,
+        Date.now(),
+        // A broker's quote names the broker as its source.
+        (providerId) => getSharedRegistry()?.getBrokerAdapter(providerId)?.name,
+        // Dated as the row's LAST is, where the list says (a book valued at the latest print).
+        exportAsOfRef.current?.(ticker));
+      const move = quote ? getQuoteSessionFields(quote).change : null;
+      return [
+        ...exportsExchange ? [exchangeShortName(quote?.tradingExchangeName || quote?.exchangeName, quote?.fullExchangeName) || ticker.metadata.exchange || ""] : [],
+        ...exportsYieldMove ? [isYieldIndexSymbol(ticker.metadata.ticker) && move != null && Number.isFinite(move) ? String(toBasisPoints(move, 1)) : ""] : [],
+        ...cells,
+      ];
+    };
+    const headers = [...exportsExchange ? ["Exchange"] : [], ...exportsYieldMove ? ["Chg bp"] : [], ...QUOTE_EXPORT_IDENTITY_HEADERS];
     return groupLabels
       ? {
-        headers: ["Group", ...QUOTE_EXPORT_IDENTITY_HEADERS],
+        headers: ["Group", ...headers],
         cells: (ticker: TickerRecord) => isTickerRow(ticker) ? [groupLabels.get(ticker.metadata.ticker) ?? "", ...identity(ticker)] : null,
       }
       : {
-        headers: QUOTE_EXPORT_IDENTITY_HEADERS,
+        headers,
         cells: (ticker: TickerRecord) => isTickerRow(ticker) ? identity(ticker) : null,
       };
-  }, [groupLabels]);
+  }, [exportsExchange, exportsYieldMove, groupLabels]);
 
   const selection = useMemo<DataTableSelection<TickerRecord>>(() => ({
     kind: "id",

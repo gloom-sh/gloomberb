@@ -6,6 +6,7 @@ import { colors } from "../../theme/colors";
 import {
   DialogHostProvider,
   type AlertContext,
+  type DialogAnchor,
   type DialogApi,
   type DialogOptions,
   type DialogStyle,
@@ -27,6 +28,29 @@ interface DialogRecord {
   style?: DialogStyle;
   closeOnEscape?: boolean;
   closeOnClickOutside?: DialogOptions["closeOnClickOutside"];
+  anchor?: DialogAnchor;
+}
+
+/** Rows an anchored dialog needs on its side of the control, else it opens in the middle as any other. */
+const ANCHORED_MIN_ROWS = 10;
+
+/**
+ * Where a dialog opened from a control at `anchor` sits: under the control, or above it when the rows under it
+ * are fewer than above, its left edge at the control's as far as the screen allows. Null without an anchor or
+ * room on either side.
+ */
+export function anchoredDialogPlacement(
+  anchor: DialogAnchor | undefined,
+  dimensions: { width: number; height: number },
+  width: number,
+): { left: number; top?: number; bottom?: number; maxHeight: number } | null {
+  if (!anchor) return null;
+  const below = dimensions.height - anchor.y - 2;
+  const above = anchor.y - 1;
+  const left = Math.max(0, Math.min(Math.round(anchor.x), dimensions.width - width));
+  if (below >= ANCHORED_MIN_ROWS && below >= above) return { left, top: anchor.y + 1, maxHeight: below };
+  if (above >= ANCHORED_MIN_ROWS) return { left, bottom: dimensions.height - anchor.y, maxHeight: above };
+  return null;
 }
 
 function renderDialogContent(content: unknown, context: AlertContext | PromptContext<unknown>): ReactNode {
@@ -83,6 +107,7 @@ function DialogLayer({
     : viewportHeight;
   const closeOnEscape = dialog.closeOnEscape ?? true;
   const zIndex = 9_998 + index * 2;
+  const placed = anchoredDialogPlacement(dialog.anchor, dimensions, width);
 
   useKeyboard((event) => {
     if (!isTopmost || !closeOnEscape || event.name !== "escape") return;
@@ -120,8 +145,12 @@ function DialogLayer({
         width={dimensions.width}
         height={dimensions.height}
         zIndex={zIndex + 1}
-        alignItems="center"
-        justifyContent="center"
+        // Beside the control that opened it, where it says (anchoredDialogPlacement); else in the middle.
+        alignItems={placed ? "flex-start" : "center"}
+        justifyContent={placed ? placed.top != null ? "flex-start" : "flex-end" : "center"}
+        paddingLeft={placed?.left ?? 0}
+        paddingTop={placed?.top ?? 0}
+        paddingBottom={placed?.bottom ?? 0}
         onMouseDown={() => {
           if (isTopmost && closesOnClickOutside(dialog.closeOnClickOutside)) close(dialog.id);
         }}
@@ -130,7 +159,7 @@ function DialogLayer({
           {...style as any}
           width={width}
           maxWidth={maxWidth}
-          maxHeight={maxHeight}
+          maxHeight={placed ? Math.min(maxHeight, placed.maxHeight) : maxHeight}
           border={style.border ?? true}
           borderStyle={style.borderStyle ?? "single"}
           borderColor={style.borderColor ?? colors.borderFocused}
@@ -178,6 +207,7 @@ export function OpenTuiDialogHostProvider({ children }: { children: ReactNode })
         style: options.style,
         closeOnEscape: options.closeOnEscape,
         closeOnClickOutside: options.closeOnClickOutside,
+        ...options.anchor ? { anchor: options.anchor } : {},
       };
     },
     onClosed: (_dialog, remaining) => {

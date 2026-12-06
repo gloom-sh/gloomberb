@@ -71,6 +71,10 @@ import { listedMarketCapitalization, selectMarketCapitalization } from "../../..
 import { chunked, LIST_FINANCIALS_CONCURRENCY, mapWithConcurrency } from "../../../../../utils/concurrency";
 import { liveMarketCapitalization } from "../../../../../market-data/quotes/live-valuation";
 import { delistingLabel } from "../../../../../market-data/quotes/delisting";
+import { quoteExportUnit } from "../../../../../market-data/quotes/export-identity";
+import { reportedQuoteVolume } from "../../../../../market-data/market/index-level";
+import { isYieldIndexSymbol } from "../../../../../tickers/index-roots";
+import { formatBasisPoints, toBasisPoints } from "../../../../../utils/basis-points";
 import { formatExtendedPrintAsOf, formatQuoteObservationClock, formatQuoteSessionAsOf } from "../../../../../market-data/quotes/time";
 import { instrumentFromTicker } from "../../../../../market-data/request-types";
 import { toMarketDataContext } from "../../../../../market-data/selectors";
@@ -601,7 +605,7 @@ export async function valuePortfolioPositions({
           priceBasis: position.priceBasis ?? null, quantityUnit: metrics.priceBasis === "percent-of-par" ? "face" : null, quotePriceBasis: quote?.priceBasis ?? null,
           // Last as shown, the regular close after it; market value and P&L are at `valuationPrice`.
           quotePrice: known(headline?.price), ...quoteMoveColumns(headline), ...extendedQuoteFields(extended), quoteCurrency,
-          volume: known(quote?.volume), quoteAsOf: quote ? quoteHeadlineTime(quote) : null,
+          volume: reportedQuoteVolume(quote), quoteAsOf: isoTime(quote ? quoteHeadlineTime(quote) : null),
           costBasis: known(direction * costBasisBase), marketValue,
           unrealizedPnl: known(pnl), baseCurrency: currency, dateAcquired: position.dateAcquired ?? null,
           pnlBasis: selectedPnl.basis, brokerUnrealizedPnl: known(position.unrealizedPnl), brokerPnlCurrency: positionCurrency, brokerPnlAsOf: null,
@@ -868,8 +872,13 @@ function extendedCells(
  */
 const EXTENDED_TIME_APPENDED_KEYS = ["extendedUpdatedAt"] as const;
 
-function extendedTimeField(extended: ExtendedSessionDisplay | null, quote: CollectionQuote | undefined): { extendedUpdatedAt: number | null } {
-  return { extendedUpdatedAt: extended && quote ? extendedPrintTime(quote) : null };
+function extendedTimeField(extended: ExtendedSessionDisplay | null, quote: CollectionQuote | undefined): { extendedUpdatedAt: string | null } {
+  return { extendedUpdatedAt: isoTime(extended && quote ? extendedPrintTime(quote) : null) };
+}
+
+/** An epoch-ms time as the ISO instant every export writes; null without one. */
+function isoTime(time: number | null | undefined): string | null {
+  return time != null && Number.isFinite(time) && time > 0 ? new Date(time).toISOString() : null;
 }
 
 /**
@@ -878,12 +887,13 @@ function extendedTimeField(extended: ExtendedSessionDisplay | null, quote: Colle
  * Tencent's close at 08:08 UTC is no observation of New York's 21:00 UTC. A
  * row without one (cash, the total) keeps the closing lines' date.
  */
-function bookRowIdentity(asOfKey: string) {
+function bookRowIdentity(asOfKey: string, unitOf?: (row: Record<string, unknown>) => string | null | undefined) {
   return (row: Record<string, unknown>): ExportIdentity => {
     const text = (value: unknown) => typeof value === "string" && value.trim() ? value : null;
     const value = row[asOfKey];
     const asOf = typeof value === "number" && Number.isFinite(value) && value > 0 ? new Date(value).toISOString() : text(value);
-    return { symbolOrSeries: text(row.symbol), currencyOrUnit: text(row.currency), ...asOf ? { asOf } : {} };
+    const unit = unitOf ? unitOf(row) ?? null : text(row.currency);
+    return { symbolOrSeries: text(row.symbol), currencyOrUnit: unit, ...asOf ? { asOf } : {} };
   };
 }
 
@@ -984,8 +994,9 @@ export function marketsStillTrading(valuation: Pick<PortfolioValuation, "positio
 export type PortfolioValuationPriceKind = "settle" | "nominal";
 
 /** `quotePriceKind: "nominal"` for a quote at its venue's nominal price (Quote.nominalPrice); nothing for any other. */
-function quotePriceKindField(quote: Quote | null | undefined): { quotePriceKind?: "nominal" } {
-  return quote?.nominalPrice ? { quotePriceKind: "nominal" } : {};
+function quotePriceKindField(quote: Quote | null | undefined): { quotePriceKind?: "nominal" | "settle" } {
+  // A future's settlement is no trade either: `quoteAsOf` is its settlement time.
+  return quote?.nominalPrice ? { quotePriceKind: "nominal" } : quote?.futuresPriceKind === "settlement" ? { quotePriceKind: "settle" } : {};
 }
 
 /**
@@ -1552,11 +1563,14 @@ async function showCollectionWithMarketData(
     const valued = await valueWatchlistRows({ tickers: sections ? sections.flatMap((section) => section.items) : filtered, quotes, dataProvider, currency, toBase });
     const watched = sections ? valued.map((entry) => ({ ...entry, row: { ...entry.row, group: groupOf.get(entry.ticker.metadata.ticker) ?? null } })) : valued;
     if (structured) {
+      // Each row's unit as `quote --csv` and QQ name it: index points, pct for a yield, JPY per USD for a pair.
+      const units = new Map(valued.map((entry) => [entry.row.symbol, quoteExportUnit(entry.ticker.metadata.ticker, entry.quote ?? null)
+        ?? (typeof entry.row.currency === "string" ? entry.row.currency : null)] as const));
       ctx.printResult({
         data: watched.map((entry) => entry.row),
         metadata: { watchlistId: id, watchlistName: displayName, baseCurrency: currency, ...(explain ? { glossary: [] } : {}) },
         freshness,
-      }, { exportAppendedKeys: EXTENDED_TIME_APPENDED_KEYS, exportIdentity: bookRowIdentity("quoteAsOf") });
+      }, { exportAppendedKeys: EXTENDED_TIME_APPENDED_KEYS, exportIdentity: bookRowIdentity("quoteAsOf", (row) => units.get(row.symbol)) });
       return;
     }
     // `--limit` and `--tail` keep rows of the table as every list keeps them, and the line under it says of how many.
@@ -1572,7 +1586,10 @@ async function showCollectionWithMarketData(
         ? colorBySign(formatListPrice(headline.price, quote, ticker.metadata.assetCategory), headline.change)
         : "—";
       // A listing that no longer trades has no day's move: its last session's is years old.
-      const changeText = quote?.delisting ? "—" : headline ? colorBySign(formatPercentRaw(headline.changePercent), headline.change) : "—";
+      // A yield moves in basis points (-5.4bp), as `quote` and QQ give it, not a percent of a percent.
+      const yieldMove = isYieldIndexSymbol(ticker.metadata.ticker) && headline?.change != null && Number.isFinite(headline.change);
+      const changeText = quote?.delisting ? "—" : !headline ? "—"
+        : colorBySign(yieldMove ? formatBasisPoints(headline.change!, 1) : formatPercentRaw(headline.changePercent), headline.change);
       const staleText = quote?.delisting ? delistingLabel(quote.delisting) : lastTrade ? `STALE ${lastTrade}` : "STALE";
       const clock = formatQuoteObservationClock(quote ? quoteHeadlineTime(quote) : null);
       const updated = rowStale ? cliStyles.warning(clock && !quote?.delisting ? `STALE · ${clock}` : staleText)
@@ -1637,16 +1654,22 @@ interface WatchlistRowValue {
 const FINANCIALS_BATCH_SIZE = 64;
 
 /**
- * The financials of the listings whose quote carries no market cap, through
- * the same batched request the watchlist pane makes. A lightweight quote, as
- * US listings are served, leaves the capitalization to the fundamentals.
+ * The financials of the listings whose quote carries no market cap, and of
+ * every share, through the same batched request the watchlist pane makes. A
+ * lightweight quote, as US listings are served, leaves the capitalization to
+ * the fundamentals, and a share's share count prices it at its quote.
  */
 async function loadMarketCapFinancials(
   tickers: readonly TickerRecord[],
   quotes: ReadonlyMap<string, CollectionQuote>,
   dataProvider: Pick<DataProvider, "getTickerFinancials" | "getTickerFinancialsBatch">,
 ): Promise<Map<string, TickerFinancials>> {
-  const needed = tickers.filter((ticker) => !selectMarketCapitalization(quotes.get(ticker.metadata.ticker), undefined));
+  // A share's cap comes at the price beside it (liveMarketCapitalization), on the share count `ticker` shows: the
+  // cap a quote carries was measured at another price (BA:LSE's 60.77B GBP beside the 60.96B its close makes).
+  const needed = tickers.filter((ticker) => {
+    const quote = quotes.get(ticker.metadata.ticker);
+    return !selectMarketCapitalization(quote, undefined) || quote?.instrumentType === "EQUITY";
+  });
   const financials = new Map<string, TickerFinancials>();
   if (needed.length === 0) return financials;
   const targets = needed.map((ticker) => ({ symbol: ticker.metadata.ticker, exchange: ticker.metadata.exchange }));
@@ -1711,6 +1734,7 @@ async function valueWatchlistRows({
   const known = (value: number | null | undefined): number | null => value != null && Number.isFinite(value) ? value : null;
   // The export carries funding on the table's terms: only for a list that holds perpetual markets.
   const hasPerpetuals = perpetualFunding.size > 0;
+  const hasYields = tickers.some((ticker) => isYieldIndexSymbol(ticker.metadata.ticker));
   const caps = tickers.map((ticker) => {
     const quote = quotes.get(ticker.metadata.ticker);
     const snapshot = financials.get(ticker.metadata.ticker);
@@ -1730,6 +1754,7 @@ async function valueWatchlistRows({
     const funding = perpetualFunding.get(symbol);
     const stale = quoteFreshnessFields(quote).stale === true;
     const lastTrade = quote ? lastTradeDate(quote) : null;
+    const yieldIndex = isYieldIndexSymbol(symbol);
     values.push({
       ticker, quote, headline, extended, kind, venue, marketCap, funding, stale, lastTrade,
       row: {
@@ -1742,13 +1767,16 @@ async function valueWatchlistRows({
         price: known(headline?.price),
         change: known(headline?.change),
         changePercent: known(headline?.changePercent),
+        // A yield moves in basis points, as `quote` and QQ give it: a column a list earns by holding one.
+        ...hasYields ? { changeBasisPoints: yieldIndex && known(headline?.change) != null ? toBasisPoints(headline!.change!, 1) : null } : {},
         ...extendedQuoteFields(extended),
-        volume: known(quote?.volume),
+        // An index's or a pair's 0 is volume nobody counts: blank, as `quote` leaves it.
+        volume: reportedQuoteVolume(quote),
         ...hasPerpetuals ? { fundingRate8h: known(funding) } : {},
         marketCap,
-        marketCapCurrency: currency,
-        // When the price shown was observed, as `quote` dates it.
-        quoteAsOf: quote ? known(quoteHeadlineTime(quote)) : null,
+        marketCapCurrency: marketCap == null ? null : currency,
+        // When the price shown was observed, as `quote` dates it, in ISO as every export's time is.
+        quoteAsOf: isoTime(quote ? quoteHeadlineTime(quote) : null),
         // A stale quote (as the source line counts it) and the exchange-local date it last traded.
         stale,
         lastTradeDate: lastTrade,

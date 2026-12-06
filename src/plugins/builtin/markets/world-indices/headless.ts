@@ -89,7 +89,7 @@ function staleRowSession(quote: Quote | null | undefined, now = Date.now()): Mar
   }) ?? PHASE_STATES[session.phase];
 }
 
-function projectWorldIndicesHeadless(
+export function projectWorldIndicesHeadless(
   entries: readonly IndexEntry[],
   loaded: WorldIndexQuoteResult,
 ): HeadlessBundleResult {
@@ -124,7 +124,8 @@ function projectWorldIndicesHeadless(
           ...(isGapEntry(entry) ? { unavailable: true } : {}),
         };
       });
-      return [{ title: REGION_LABELS[region], columns: sectionColumns(rows), rows }];
+      // Each row is its own index, in points, as of its own price's time, as `fn QQ` dates a row.
+      return [{ title: REGION_LABELS[region], columns: sectionColumns(rows), rows, rowSymbolKey: "symbol", rowUnitKey: "unit", rowAsOfKey: "lastUpdated" }];
     }),
     errors: loaded.errors,
     // A symbol the feed lacks is a gap in the data, not a failure: its row says so, and the report is not whole.

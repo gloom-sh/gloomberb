@@ -32,6 +32,7 @@ import { t, tf } from "../../../../i18n";
 import { priceColor } from "../../../../theme/colors";
 import { useThemeColors } from "../../../../theme/theme-context";
 import { MISSING_VALUE, displayWidth, formatCompact, formatCurrency, formatPercentRaw } from "../../../../utils/format";
+import { formatBasisPoints } from "../../../../utils/basis-points";
 import { isPlainKey } from "../../../../utils/keyboard";
 import { useAppSelector, usePaneAppConfig, usePaneSettingValue, usePaneStateValue } from "../../../../state/app/context";
 import { usePluginTickerActions } from "../../../runtime";
@@ -184,8 +185,18 @@ function sessionMark(asset: HeatmapBoardAsset): string | null {
 
 function formatMove(asset: HeatmapBoardAsset, change: number | null): string {
   const mark = sessionMark(asset);
-  return change == null ? MISSING_VALUE : mark ? `${formatPercentRaw(change)} ${mark}` : formatPercentRaw(change);
+  const text = yieldMoveText(asset, change) ?? (change == null ? null : formatPercentRaw(change));
+  return text == null ? MISSING_VALUE : mark ? `${text} ${mark}` : text;
 }
+
+/** A yield's move in basis points (-5.4bp), as `quote` and the list pane give it; null for any other tile or no move. */
+function yieldMoveText(asset: HeatmapBoardAsset, change: number | null): string | null {
+  const points = asset.change;
+  return asset.yieldIndex && change != null && points != null && Number.isFinite(points) ? formatBasisPoints(points, 1) : null;
+}
+
+/** The name a tile shows: the list's listing (BA:LSE), else the board's symbol. */
+const tileLabel = (asset: HeatmapBoardAsset) => asset.label ?? asset.symbol;
 
 /**
  * The size transform applies to each name before groups sum them, so a
@@ -204,7 +215,7 @@ function buildLayoutItems(
     const current = live[index] ?? asset;
     return {
       id: asset.symbol,
-      label: asset.symbol,
+      label: tileLabel(asset),
       weight: asset.weight != null
         ? liveHeatmapWeight(asset, current)
         : heatmapSizeWeight(sizeBy, { marketCap: liveHeatmapWeight(asset, current), move: heatmapMove(current) }),
@@ -237,13 +248,13 @@ function delayedPaintItem(asset: HeatmapBoardAsset, delayed: MarketHeatmapDelaye
   const move = `${delayed.changePercent == null ? MISSING_VALUE : formatPercentRaw(delayed.changePercent)} ${DELAYED_TILE_MARK} ${heatmapDelayedPrintTime(delayed, Date.now())}`;
   return {
     id: asset.symbol,
-    label: asset.symbol,
+    label: tileLabel(asset),
     weight: asset.weight ?? asset.size ?? 0,
     colorValue: null,
     primaryText: formatHeatTileMove(delayed.changePercent),
     primaryTextSuffix: DELAYED_TILE_MARK,
     tooltip: [
-      name ? { text: [asset.symbol, name, move].join(" · "), keepEnd: ` · ${move}` } : [asset.symbol, move].join(" · "),
+      name ? { text: [tileLabel(asset), name, move].join(" · "), keepEnd: ` · ${move}` } : [tileLabel(asset), move].join(" · "),
       ...(details.length > 0 ? [details.join(" · ")] : []),
     ],
     data: asset,
@@ -270,13 +281,13 @@ function paintItem(asset: HeatmapBoardAsset): MetricTreemapItem<HeatmapBoardAsse
   const move = formatMove(asset, change);
   const item: MetricTreemapItem<HeatmapBoardAsset> = {
     id: asset.symbol,
-    label: asset.symbol,
+    label: tileLabel(asset),
     weight: asset.weight ?? asset.size ?? 0,
     colorValue: change,
-    primaryText: formatHeatTileMove(change),
+    primaryText: yieldMoveText(asset, change) ?? formatHeatTileMove(change),
     primaryTextSuffix: sessionMark(asset),
     tooltip: [
-      name ? { text: [asset.symbol, name, move].join(" · "), keepEnd: ` · ${move}` } : [asset.symbol, move].join(" · "),
+      name ? { text: [tileLabel(asset), name, move].join(" · "), keepEnd: ` · ${move}` } : [tileLabel(asset), move].join(" · "),
       ...(details.length > 0 ? [details.join(" · ")] : []),
     ],
     data: asset,
@@ -688,7 +699,7 @@ function MarketHeatmapPane({ focused, width, height }: PaneProps) {
     const selected: PaneFooterSegment[] = selectedAsset && delayed ? [{
       id: "selected",
       parts: [
-        { text: selectedAsset.symbol, tone: "label" as const },
+        { text: tileLabel(selectedAsset), tone: "label" as const },
         { text: delayed.changePercent == null ? MISSING_VALUE : formatPercentRaw(delayed.changePercent), tone: "muted" as const, bold: true },
         { text: `${DELAYED_TILE_MARK} ${heatmapDelayedPrintTime(delayed, Date.now())}`, tone: "warning" as const },
         ...(typeof delayed.price === "number" && delayed.price > 0
@@ -702,9 +713,10 @@ function MarketHeatmapPane({ focused, width, height }: PaneProps) {
     }] : selectedAsset ? [{
       id: "selected",
       parts: [
-        { text: selectedAsset.symbol, tone: "label" as const },
+        { text: tileLabel(selectedAsset), tone: "label" as const },
         {
-          text: heatmapMove(selectedAsset) == null ? MISSING_VALUE : formatPercentRaw(heatmapMove(selectedAsset)!),
+          text: yieldMoveText(selectedAsset, heatmapMove(selectedAsset))
+            ?? (heatmapMove(selectedAsset) == null ? MISSING_VALUE : formatPercentRaw(heatmapMove(selectedAsset)!)),
           tone: "value" as const,
           color: heatmapMove(selectedAsset) == null ? undefined : priceColor(heatmapMove(selectedAsset)!),
           bold: true,

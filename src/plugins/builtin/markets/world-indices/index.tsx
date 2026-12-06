@@ -12,6 +12,7 @@ import { WORLD_INDICES, REGION_LABELS, getIndicesByRegion, resolveIndexEntries }
 import { useWorldIndicesFooter } from "./footer";
 import { createPublicPaneShare } from "../../shared/public-pane";
 import { worldIndicesHeadless } from "./headless";
+import { worldIndicesCsv } from "./export";
 import {
   buildFlatRows,
   DEFAULT_SORT_PREFERENCE,
@@ -137,6 +138,8 @@ function WorldIndicesPane({ focused, width, height }: PaneProps) {
       renderSectionHeader={renderRegionHeader}
       renderCell={renderCell}
       rowNote={(row) => worldIndexRowNote(row, quotes)}
+      // Export CSV writes the board as `fn WEI --csv` does: each row its own as-of, the session column named.
+      exportCsv={() => worldIndicesCsv(entries, boardQuotes)}
       selectedTextOverridesCellColor
       emptyStateTitle="No market data provider connected."
     />

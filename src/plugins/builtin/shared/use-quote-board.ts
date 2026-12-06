@@ -630,7 +630,8 @@ export function quoteBoardFooterInfo(status: QuoteBoardStatus): PaneFooterSegmen
     info.push(savedCopyFooterSegment("saved-copy", status.savedAt));
   } else if (status.latestTs > 0 && new Date(status.latestTs).toISOString().slice(0, 10) !== new Date().toISOString().slice(0, 10)) {
     // The newest quote's time when it is not from today, the UTC day a report's footer also counts by: today's board is not dated.
-    info.push({ id: "fresh", quoteStatus: true, parts: [{ text: footerTimeText(status.latestTs), tone: "muted" }] });
+    // Its zone is named: the board's own times read in UTC.
+    info.push({ id: "fresh", quoteStatus: true, parts: [{ text: footerTimeText(status.latestTs, Date.now(), { zone: true }), tone: "muted" }] });
   }
   return info;
 }

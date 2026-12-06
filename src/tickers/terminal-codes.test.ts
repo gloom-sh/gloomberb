@@ -364,7 +364,7 @@ test("a Bloomberg code nothing here reads is one entry, refused with what has it
   expect(refusals).toEqual([
     "GTJPY10Y Govt is Bloomberg's code for a government bond, which is not quoted here. Japan's 10-year government yield: gloom fn G CAP:bond-yield:jp-10y.",
     "USDJPY BGN Curncy is not quoted here: Bloomberg's USD/JPY forwards, option volatilities, risk reversals and pricing sources are not carried. USD/JPY spot: gloom quote USDJPY=X.",
-    "XAU Curncy: Spot gold is not quoted; GC=F is the front-month future.",
+    "XAU Curncy: Spot gold is not quoted; GC=F is the continuous future.",
     "USGG2YR Index is Bloomberg's US 2-year Treasury yield, which has no quote here. Try `gloom fred DGS2` or `gloom yield-curve` for the US 2-year Treasury yield.",
     "VXJ Index is a Bloomberg index code no symbol here is read from. Try gloom search VXJ.",
   ]);

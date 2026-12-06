@@ -28,9 +28,11 @@ function cellValueUnit(cell: DataTableCell | undefined): string | undefined {
  * the unit into the header.
  */
 function exportColumn(column: DataTableColumn, cells: readonly DataTableCell[]): { label: string; values: unknown[] } {
+  // A column drawn without a heading (a session dot in a narrow pane) still names its cells in a file: its tooltip, else its id.
+  const named = column.label.trim() || column.title?.trim() || column.id;
   // Values in a unit their text leaves out (a market cap in the base currency) name it in the header, when they share one.
   const valueUnits = new Set(cells.flatMap((cell) => cell.value != null && cellValueUnit(cell) ? [cellValueUnit(cell)!] : []));
-  const label = valueUnits.size === 1 ? labelWithUnit(column.label.trim(), [...valueUnits][0]!) : column.label.trim();
+  const label = valueUnits.size === 1 ? labelWithUnit(named, [...valueUnits][0]!) : named;
   // A day drawn day first (`21 Aug 2026`) with no value of its own still exports as ISO, as `report --csv` writes it.
   const shown = (cell: DataTableCell) => cell.value !== undefined
     ? rawExportValue(cell.value)

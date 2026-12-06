@@ -100,14 +100,18 @@ export function optionsChainSymbol(symbol: string): string {
   return INDEX_OPTION_CHAIN_ALIASES[symbol.trim().toUpperCase()] ?? symbol;
 }
 
+/** An ICE US index level under its own code (the US Dollar Index, DX-Y.NYB), no `^` before it. */
+const ICE_INDEX_CODE = /^[A-Z]{2}-Y\.[A-Z]+$/;
+
 /**
  * Whether a view asks the options path before it offers Options for `symbol`:
- * an index (^SOX, ^XAU, ^DJI) whose chain is not one Gloom serves for certain
- * (INDEX_OPTION_CHAINS). A share, a fund or one of those indices offers it at once.
+ * an index (^SOX, ^XAU, ^DJI, DX-Y.NYB) whose chain is not one Gloom serves
+ * for certain (INDEX_OPTION_CHAINS). A share, a fund or one of those indices
+ * offers it at once.
  */
 export function asksIndexChain(symbol: string): boolean {
   const index = symbol.trim().toUpperCase();
-  return index.startsWith("^") && !INDEX_OPTION_CHAINS.has(optionsChainSymbol(index).toUpperCase());
+  return (index.startsWith("^") || ICE_INDEX_CODE.test(index)) && !INDEX_OPTION_CHAINS.has(optionsChainSymbol(index).toUpperCase());
 }
 
 export interface ResolvedOptionsTarget {

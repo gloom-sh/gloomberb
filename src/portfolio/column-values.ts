@@ -84,6 +84,8 @@ import {
 } from "./valuation-basis";
 import { futuresQuantityText, futuresSettlementDisplay, type PortfolioFuturesTerms } from "./futures-positions";
 import { isFiniteNumber } from "../utils/guards";
+import { formatBasisPoints } from "../utils/basis-points";
+import { isYieldIndexSymbol } from "../tickers/index-roots";
 import { currencyCodeLabel } from "../utils/currency-units";
 import {
   allocationFigures,
@@ -400,6 +402,16 @@ function rowHeadlineDisplay(
   if (ctx.valuationBasis !== "latest-print" || !traded) return headlineQuoteDisplay(traded, quote);
   const session = extendedPrintSession(quote, traded.price);
   return session ? { ...traded, session } : traded;
+}
+
+/**
+ * The quote an AGE cell measures: a completed session's price is as old as its close, the time the row's as_of
+ * gives (quoteHeadlineTime), not its latest after-hours print or the moment it was received.
+ */
+function agedQuote<Q extends Quote | null | undefined>(quote: Q): Q {
+  if (!quote) return quote;
+  const headlineAt = quoteHeadlineTime(quote);
+  return Number.isFinite(headlineAt) && headlineAt < quote.lastUpdated ? { ...quote, receivedAt: undefined, lastUpdated: headlineAt } : quote;
 }
 
 /**
@@ -720,9 +732,16 @@ export function getColumnValue(
     case "change_pct": {
       if (quote?.delisting) return { text: delistingStateLabel(quote.delisting), color: colors.warning };
       const changePercent = headlineChangePercent(headlineQuote, quote);
-      return quote
-        ? { text: formatPercentRaw(changePercent), color: marketChangeColor(changePercent, quote.marketState) }
-        : { text: MISSING_VALUE };
+      if (!quote) return { text: MISSING_VALUE };
+      // A yield moves in basis points (-5.4bp), as `quote` and QQ give it, not a percent of a percent. An export keeps
+      // the percent to the cell's two decimals, as QQ's Change % does beside its Chg bp.
+      const move = headlineQuote?.change;
+      const yieldMove = isYieldIndexSymbol(ticker.metadata.ticker) && isFiniteNumber(move) ? move : null;
+      return {
+        text: yieldMove != null ? formatBasisPoints(yieldMove, 1) : formatPercentRaw(changePercent),
+        color: marketChangeColor(changePercent, quote.marketState),
+        ...(isFiniteNumber(changePercent) ? { value: Math.round(changePercent * 100) / 100 } : {}),
+      };
     }
     case "volume": {
       const volume = reportedQuoteVolume(quote);
@@ -882,8 +901,13 @@ export function getColumnValue(
         color: perp.data?.stale ? colors.textDim : priceColor(perp.value),
       };
     }
-    case "latency":
-      return { text: formatQuoteAgeWithSource(quote, ctx.now, { seconds: true }) };
+    case "latency": {
+      const aged = agedQuote(quote);
+      const at = resolveQuoteAgeTimestamp(aged, ctx.now);
+      // An export writes the age in seconds, the delayed mark (◷) being the cell's alone.
+      return { text: formatQuoteAgeWithSource(aged, ctx.now, { seconds: true }),
+        ...(at != null ? { value: Math.max(0, Math.floor((ctx.now - at) / 1000)), valueUnit: "s" } : {}) };
+    }
     case "as_of": {
       const time = rowAsOfTime(quote, ctx, positionMetrics, futures?.settlement);
       if (!time) return { text: MISSING_VALUE };
@@ -1083,7 +1107,7 @@ export function getSortValue(
     case "perp_funding":
       return perpetualValue(col.id, ticker.metadata.ticker, ctx, quote).value;
     case "latency":
-      return quote ? ctx.now - (resolveQuoteAgeTimestamp(quote, ctx.now) ?? ctx.now) : null;
+      return quote ? ctx.now - (resolveQuoteAgeTimestamp(agedQuote(quote), ctx.now) ?? ctx.now) : null;
     case "as_of":
       return rowAsOfTime(quote, ctx, positionMetrics, futures?.settlement)?.time ?? null;
     case PRICE_SPARKLINE_COLUMN_ID: {

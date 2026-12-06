@@ -32,12 +32,12 @@ export interface FxQuoteRate {
   quotes: ({ symbol: string; quote: Quote } & FxQuotedFigure)[];
   /** Crossed through the dollar: the pair has no quote of its own. */
   viaUsd: boolean;
-  /** A metal with no spot quote, priced from its front-month future instead: the future's listing (GC=F). */
+  /** A metal with no spot quote, priced from its continuous future instead: the future's listing (GC=F). */
   derivedFrom?: string;
 }
 
 /**
- * The front-month future a metal with no spot quote is priced from, in USD per
+ * The continuous future a metal with no spot quote is priced from, in USD per
  * troy ounce: COMEX gold and silver, NYMEX platinum and palladium.
  */
 export const METAL_FRONT_MONTH: Readonly<Record<string, string>> = { XAU: "GC=F", XAG: "SI=F", XPT: "PL=F", XPD: "PA=F" };
@@ -122,7 +122,7 @@ export async function readFxQuoteRate(
 }
 
 /**
- * A metal with no spot quote (gold in lira), priced from its front-month
+ * A metal with no spot quote (gold in lira), priced from its continuous
  * future in dollars and, for another currency, the dollar pair already read:
  * derived, and said to be. Null when neither side is a metal or a price is missing.
  */
