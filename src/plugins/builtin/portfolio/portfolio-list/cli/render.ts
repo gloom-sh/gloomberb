@@ -611,7 +611,7 @@ export async function valuePortfolioPositions({
           priceBasis: position.priceBasis ?? null, quantityUnit: metrics.priceBasis === "percent-of-par" ? "face" : null, quotePriceBasis: quote?.priceBasis ?? null,
           // Last as shown, the regular close after it; market value and P&L are at `valuationPrice`.
           quotePrice: known(headline?.price), ...quoteMoveColumns(headline), ...extendedQuoteFields(extended), quoteCurrency,
-          volume: reportedQuoteVolume(quote), quoteAsOf: isoTime(quote ? quoteHeadlineTime(quote) : null),
+          volume: reportedQuoteVolume(quote), quoteAsOf: quote ? quoteHeadlineTime(quote) : null,
           costBasis: known(direction * costBasisBase), marketValue,
           unrealizedPnl: known(pnl), baseCurrency: currency, dateAcquired: position.dateAcquired ?? null,
           pnlBasis: selectedPnl.basis, brokerUnrealizedPnl: known(position.unrealizedPnl), brokerPnlCurrency: positionCurrency, brokerPnlAsOf: null,
@@ -878,13 +878,8 @@ function extendedCells(
  */
 const EXTENDED_TIME_APPENDED_KEYS = ["extendedUpdatedAt"] as const;
 
-function extendedTimeField(extended: ExtendedSessionDisplay | null, quote: CollectionQuote | undefined): { extendedUpdatedAt: string | null } {
-  return { extendedUpdatedAt: isoTime(extended && quote ? extendedPrintTime(quote) : null) };
-}
-
-/** An epoch-ms time as the ISO instant every export writes; null without one. */
-function isoTime(time: number | null | undefined): string | null {
-  return time != null && Number.isFinite(time) && time > 0 ? new Date(time).toISOString() : null;
+function extendedTimeField(extended: ExtendedSessionDisplay | null, quote: CollectionQuote | undefined): { extendedUpdatedAt: number | null } {
+  return { extendedUpdatedAt: extended && quote ? extendedPrintTime(quote) : null };
 }
 
 /**
@@ -1783,8 +1778,8 @@ async function valueWatchlistRows({
         ...hasPerpetuals ? { fundingRate8h: known(funding) } : {},
         marketCap,
         marketCapCurrency: marketCap == null ? null : currency,
-        // When the price shown was observed, as `quote` dates it, in ISO as every export's time is.
-        quoteAsOf: isoTime(quote ? quoteHeadlineTime(quote) : null),
+        // When the price shown was observed, as `quote` dates it, in epoch ms; an export's as_of gives it in ISO.
+        quoteAsOf: quote ? known(quoteHeadlineTime(quote)) : null,
         // A stale quote (as the source line counts it) and the exchange-local date it last traded.
         stale,
         lastTradeDate: lastTrade,
