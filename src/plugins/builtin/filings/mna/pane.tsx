@@ -55,6 +55,7 @@ import {
   MISSING,
   MNA_TERMS_VIEWS,
   mnaTermsView,
+  needsRatioQuote,
   partyCell,
   spreadBasisLabel,
   stageLabel,
@@ -62,7 +63,7 @@ import {
   type DealSpread,
   type MnaTermsView,
 } from "./model";
-import { formatFeedTime } from "../../../../utils/datetime-format";
+import { formatReaderStamp } from "../../../../utils/utc-time";
 import { createDataTableCsv } from "../../../../components/data-table/export";
 import { logFailure } from "../../../../utils/log-failure";
 
@@ -95,8 +96,8 @@ const COLUMNS: Record<ColumnId, DataTableColumn> = {
   price: { id: "price", label: "PRICE", width: 9, align: "right" },
   spread: { id: "spread", label: "SPREAD", width: 7, align: "right" },
   annualized: { id: "annualized", label: "ANN.", width: 7, align: "right" },
-  // What the spread's prices are: a session's closes (`Mon close`), or trades and when (`15:42`, `8h apart`).
-  basis: { id: "basis", label: "AS OF", width: 12, align: "left" },
+  // What the spread's prices are: a session's closes (`Fri close`), or zoned trades (`AH 16:04 UTC`, `8h apart`).
+  basis: { id: "basis", label: "AS OF", width: 15, align: "left" },
   close: { id: "close", label: "CLOSE", width: 7, align: "left" },
   stage: { id: "stage", label: "STAGE", width: 16, align: "left" },
 };
@@ -156,7 +157,7 @@ function mnaDealCell(
       const text = termsLabel(deal.terms);
       return { text, color: text === MISSING ? muted : base, mayBeBlank: !agreed };
     }
-    case "value": return { text: formatDealValue(deal.value, deal.valueCurrency), color: base, mayBeBlank: !agreed };
+    case "value": return { text: formatDealValue(deal.value, deal.valueCurrency, deal.valueUsd), color: base, mayBeBlank: !agreed };
     case "price":
       return { text: spread ? formatPrice(spread.price) : MISSING, color: spread ? base : muted, mayBeBlank: !expectsSpread };
     case "spread": {
@@ -174,7 +175,7 @@ function mnaDealCell(
       if (!spread) return { text: MISSING, color: muted, mayBeBlank: !expectsSpread };
       // Trades too far apart to be one moment's take the warning tone every stale mark has.
       const apart = legsApart(spread.basis);
-      return { text: spreadBasisLabel(spread.basis, (at) => formatFeedTime(at), now, { timed: false }), color: apart && !selected ? colors.warning : muted };
+      return { text: spreadBasisLabel(spread.basis, (at) => formatReaderStamp(at, now), now, { timed: false }), color: apart && !selected ? colors.warning : muted };
     }
     case "close": {
       const ended = deal.status === "completed" || deal.status === "terminated";
@@ -358,7 +359,7 @@ function MnaDealsView({ focused, width, height, symbol }: {
     for (const deal of deals) {
       if (deal.status !== "pending" || !deal.target.symbol) continue;
       set.add(deal.target.symbol);
-      if (deal.terms.exchangeRatio != null && deal.terms.ratioSymbol) set.add(deal.terms.ratioSymbol);
+      if (needsRatioQuote(deal.terms) && deal.terms.ratioSymbol) set.add(deal.terms.ratioSymbol);
     }
     return [...set];
   }, [deals]);

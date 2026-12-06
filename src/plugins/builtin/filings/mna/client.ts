@@ -81,7 +81,7 @@ function validateMnaDeal(data: MnaDealPayload): MnaDealPayload {
 const mnaDealsEndpoint = createCloudEndpoint<{ params: MnaDealsParams; pro?: boolean }, MnaDealsPayload, Pick<HeadlessPaneApiClient, "getCloudMnaDeals">>({
   kind: "mna-deals", schemaVersion: 2, policy: { staleMs: 5 * 60_000, expireMs: 7 * 86_400_000 },
   key: ({ params, pro }) => JSON.stringify([params.status ?? "pending", params.target ?? "all", params.region ?? "all",
-    params.symbol?.toUpperCase() ?? "", params.query?.trim().toLowerCase() ?? "", params.offset ?? 0, pro ? "full" : "delayed"]),
+    params.symbol?.toUpperCase() ?? "", params.query?.trim().toLowerCase() ?? "", params.from ?? "", params.to ?? "", params.offset ?? 0, pro ? "full" : "delayed"]),
   defaultClient: apiClient, fetch: ({ params }, client, signal) => client.getCloudMnaDeals(params, { signal }),
   validate: validateMnaDeals, unavailableMessage: UNAVAILABLE,
 });

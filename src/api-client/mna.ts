@@ -14,6 +14,19 @@ export interface MnaParty {
   country: string | null;
 }
 
+interface MnaCollarTerms {
+  lowPrice: number;
+  highPrice: number;
+  lowRatio: number;
+  highRatio: number;
+  stockValue: number;
+}
+
+interface MnaElectionMix {
+  cashPerShare: number;
+  exchangeRatio: number;
+}
+
 export interface MnaTerms {
   consideration: MnaConsideration;
   /** Cash per target share, in `currency`. */
@@ -29,6 +42,16 @@ export interface MnaTerms {
   cvr: boolean;
   /** The offer is for part of the shares, so the spread applies to a prorated slice. */
   partial: boolean;
+  /** Collared exchange ratio parameters, when the stock leg uses a collar. */
+  collar?: MnaCollarTerms | null;
+  /** Fixed dollar value per target share of a floating/NAV stock leg. */
+  stockValuePerShare?: number | null;
+  /** Mixed-election option in a 3-way Cash / Stock / Mixed election. */
+  electionMix?: MnaElectionMix | null;
+  /** Quoted unit for per-share figures ("ADS" when stated per ADS). */
+  unit?: "share" | "ADS" | null;
+  /** Ordinary shares represented by 1 ADS, when applicable. */
+  adsRatio?: number | null;
 }
 
 export interface MnaDeal {
@@ -87,6 +110,10 @@ export interface MnaDealsParams {
   /** Deals where this symbol is the target or the buyer. */
   symbol?: string;
   query?: string;
+  /** Inclusive YYYY-MM-DD lower bound (on closed for completed/terminated, else announced). */
+  from?: string;
+  /** Inclusive YYYY-MM-DD upper bound (on closed for completed/terminated, else announced). */
+  to?: string;
   offset?: number;
   limit?: number;
 }

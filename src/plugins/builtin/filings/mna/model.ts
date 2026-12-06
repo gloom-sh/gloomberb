@@ -30,10 +30,14 @@ export function formatPerShare(amount: number, currency: string | null, maxDigit
 }
 
 /** A headline amount: "$1.8B", "€420M", "GBP 1.2B"; "$1.80B" in a table column. */
-export function formatDealValue(value: number | null, currency: string | null): string {
-  if (value == null || !Number.isFinite(value) || value <= 0) return MISSING;
-  const compact = formatCompact(value);
-  const code = currency?.trim().toUpperCase() ?? "";
+export function formatDealValue(value: number | null, currency: string | null, valueUsd?: number | null): string {
+  const hasValue = value != null && Number.isFinite(value) && value > 0;
+  const hasUsd = valueUsd != null && Number.isFinite(valueUsd) && valueUsd > 0;
+  if (!hasValue && !hasUsd) return MISSING;
+  if (!hasValue) return `$${formatCompact(valueUsd!)}`;
+  const compact = formatCompact(value!);
+  const inferredUsd = !currency && hasUsd && Math.abs(value! - valueUsd!) / valueUsd! < 0.01;
+  const code = (currency?.trim() || (inferredUsd ? "USD" : "")).toUpperCase();
   if (!code) return compact;
   const sign = CURRENCY_SIGNS[code];
   return sign ? `${sign}${compact}` : `${code} ${compact}`;
@@ -66,15 +70,52 @@ export function isElection(terms: MnaTerms): boolean {
   return terms.election === true && terms.cashPerShare != null && terms.exchangeRatio != null;
 }
 
+/** Whether the stock leg uses a collar or a fixed-dollar floating value instead of a single fixed ratio. */
+function hasStockLeg(terms: MnaTerms): boolean {
+  return terms.exchangeRatio != null || terms.collar != null || terms.stockValuePerShare != null;
+}
+
+/** Whether a mixed deal is missing one of its legs and therefore cannot be valued as cash-only or stock-only. */
+function isIncompleteMixed(terms: MnaTerms): boolean {
+  if (terms.consideration !== "mixed" || isElection(terms)) return false;
+  const hasCash = terms.cashPerShare != null;
+  const hasStock = hasStockLeg(terms);
+  return (hasCash && !hasStock) || (!hasCash && hasStock);
+}
+
+/** Whether a deal needs the ratio/acquirer listing quote to compute its offer value. */
+export function needsRatioQuote(terms: MnaTerms): boolean {
+  return (terms.exchangeRatio != null || terms.collar != null) && !!terms.ratioSymbol;
+}
+
 /** What one target share gets, in as few characters as the terms allow. */
 export function termsLabel(terms: MnaTerms): string {
   const parts: string[] = [];
+  const unitSuffix = terms.unit === "ADS" ? "/ADS" : "";
+  const stockPresent = hasStockLeg(terms);
+  const mixedWithoutStock = terms.consideration === "mixed" && terms.cashPerShare != null && !stockPresent;
+  const mixedWithoutCash = terms.consideration === "mixed" && terms.cashPerShare == null && stockPresent;
+
   if (terms.cashPerShare != null) {
-    parts.push(terms.exchangeRatio == null
-      ? `${formatPerShare(terms.cashPerShare, terms.currency)} cash`
-      : formatPerShare(terms.cashPerShare, terms.currency));
+    const formattedCash = `${formatPerShare(terms.cashPerShare, terms.currency)}${unitSuffix}`;
+    parts.push(!stockPresent && !mixedWithoutStock ? `${formattedCash} cash` : formattedCash);
+  } else if (mixedWithoutCash) {
+    parts.push("cash");
   }
-  if (terms.exchangeRatio != null) parts.push(ratioLabel(terms.exchangeRatio, terms.ratioSymbol));
+
+  if (terms.collar) {
+    const low = terms.collar.highRatio.toLocaleString("en-US", { maximumFractionDigits: 4 });
+    const high = terms.collar.lowRatio.toLocaleString("en-US", { maximumFractionDigits: 4 });
+    parts.push(terms.ratioSymbol ? `${low}-${high} ${terms.ratioSymbol}` : `${low}-${high} sh collar`);
+  } else if (terms.stockValuePerShare != null) {
+    const val = formatPerShare(terms.stockValuePerShare, terms.currency);
+    parts.push(terms.ratioSymbol ? `${val} ${terms.ratioSymbol}` : `${val} stock`);
+  } else if (terms.exchangeRatio != null) {
+    parts.push(ratioLabel(terms.exchangeRatio, terms.ratioSymbol));
+  } else if (mixedWithoutStock) {
+    parts.push("stock");
+  }
+
   if (parts.length === 0) {
     parts.push(terms.consideration === "cash" ? "Cash"
       : terms.consideration === "stock" ? "Stock"
@@ -85,6 +126,25 @@ export function termsLabel(terms: MnaTerms): string {
   if (terms.cvr) label += " + CVR";
   if (terms.partial) label += ", partial";
   return label;
+}
+
+/** Expanded description of structured terms (collar range, 3-way election options, ADS ratio) for detail views. */
+export function termsDetailLabel(terms: MnaTerms): string {
+  const base = termsLabel(terms);
+  const extras: string[] = [];
+  if (terms.collar) {
+    const c = terms.collar;
+    extras.push(`collar ${formatPerShare(c.lowPrice, terms.currency, 2)}-${formatPerShare(c.highPrice, terms.currency, 2)}`);
+  }
+  if (isElection(terms)) {
+    extras.push(terms.electionMix
+      ? `election; mix ${formatPerShare(terms.electionMix.cashPerShare, terms.currency, 2)} + ${ratioLabel(terms.electionMix.exchangeRatio, terms.ratioSymbol)}`
+      : "election");
+  }
+  if (terms.unit === "ADS" && terms.adsRatio && terms.adsRatio > 1) {
+    extras.push(`1 ADS = ${terms.adsRatio} ord`);
+  }
+  return extras.length ? `${base} (${extras.join("; ")})` : base;
 }
 
 /**
@@ -106,7 +166,7 @@ export function isMnaTermsView(value: unknown): value is MnaTermsView {
 
 /** Cash or shares per target share: what a spread prices. */
 function hasPerShareTerms(terms: MnaTerms): boolean {
-  return terms.cashPerShare != null || terms.exchangeRatio != null;
+  return terms.cashPerShare != null || hasStockLeg(terms);
 }
 
 export function mnaTermsView(deal: Pick<MnaDeal, "terms">): MnaTermsView {
@@ -145,7 +205,25 @@ function cashLeg(terms: MnaTerms, targetQuote: Quote | null): number | null {
   return terms.cashPerShare == null ? null : inQuoteCurrency(terms.cashPerShare, terms.currency, targetQuote?.currency);
 }
 
+function collarStockLeg(terms: MnaTerms, targetQuote: Quote | null, ratioQuote: Quote | null, price = ratioQuote?.price): number | null {
+  const collar = terms.collar;
+  if (!collar || !terms.ratioSymbol || price == null || !Number.isFinite(price) || price <= 0) return null;
+  const legPrice = inQuoteCurrency(price, ratioQuote?.currency ?? null, targetQuote?.currency);
+  if (legPrice == null) return null;
+  const lowPrice = inQuoteCurrency(collar.lowPrice, terms.currency, targetQuote?.currency);
+  const highPrice = inQuoteCurrency(collar.highPrice, terms.currency, targetQuote?.currency);
+  const fixedValue = inQuoteCurrency(collar.stockValue, terms.currency, targetQuote?.currency);
+  if (lowPrice == null || highPrice == null || fixedValue == null) return null;
+  if (legPrice <= lowPrice) return collar.lowRatio * legPrice;
+  if (legPrice >= highPrice) return collar.highRatio * legPrice;
+  return fixedValue;
+}
+
 function stockLeg(terms: MnaTerms, targetQuote: Quote | null, ratioQuote: Quote | null, price = ratioQuote?.price): number | null {
+  if (terms.collar) return collarStockLeg(terms, targetQuote, ratioQuote, price);
+  if (terms.stockValuePerShare != null) {
+    return inQuoteCurrency(terms.stockValuePerShare, terms.currency, targetQuote?.currency);
+  }
   if (terms.exchangeRatio == null || !terms.ratioSymbol || price == null || !Number.isFinite(price) || price <= 0) return null;
   const leg = inQuoteCurrency(price, ratioQuote?.currency ?? null, targetQuote?.currency);
   return leg == null ? null : terms.exchangeRatio * leg;
@@ -159,30 +237,116 @@ export function electionLeg(terms: MnaTerms, targetQuote: Quote | null): "cash" 
 /** What the terms pay per target share at the latest prices, in the target quote's currency. */
 function offerValue(deal: MnaDeal, targetQuote: Quote | null, ratioQuote: Quote | null, ratioPrice = ratioQuote?.price): number | null {
   const { terms } = deal;
-  if (terms.cashPerShare == null && terms.exchangeRatio == null) return null;
+  if (!hasPerShareTerms(terms) || isIncompleteMixed(terms)) return null;
   let total: number | null;
   if (isElection(terms)) {
-    total = electionLeg(terms, targetQuote) === "cash"
-      ? cashLeg(terms, targetQuote)
-      : stockLeg(terms, targetQuote, ratioQuote, ratioPrice);
+    if (terms.electionMix && terms.ratioSymbol) {
+      const mixCash = inQuoteCurrency(terms.electionMix.cashPerShare, terms.currency, targetQuote?.currency);
+      const legPrice = ratioPrice != null && Number.isFinite(ratioPrice) && ratioPrice > 0
+        ? inQuoteCurrency(ratioPrice, ratioQuote?.currency ?? null, targetQuote?.currency)
+        : null;
+      if (mixCash != null && legPrice != null) {
+        total = mixCash + terms.electionMix.exchangeRatio * legPrice;
+      } else {
+        total = electionLeg(terms, targetQuote) === "cash"
+          ? cashLeg(terms, targetQuote)
+          : stockLeg(terms, targetQuote, ratioQuote, ratioPrice);
+      }
+    } else {
+      total = electionLeg(terms, targetQuote) === "cash"
+        ? cashLeg(terms, targetQuote)
+        : stockLeg(terms, targetQuote, ratioQuote, ratioPrice);
+    }
   } else {
     const cash = terms.cashPerShare == null ? 0 : cashLeg(terms, targetQuote);
-    const stock = terms.exchangeRatio == null ? 0 : stockLeg(terms, targetQuote, ratioQuote, ratioPrice);
+    const stock = !hasStockLeg(terms) ? 0 : stockLeg(terms, targetQuote, ratioQuote, ratioPrice);
     total = cash == null || stock == null ? null : cash + stock;
   }
-  return total != null && total > 0 ? total : null;
+  if (total == null || !(total > 0)) return null;
+  // Normalize known ordinary-share terms onto the quoted ADS unit when ratio is known.
+  if (terms.unit === "share" && targetQuote?.isDepositaryReceipt === true) {
+    const ratio = terms.adsRatio ?? targetQuote.adrRatio;
+    if (typeof ratio !== "number" || !Number.isFinite(ratio) || ratio <= 0) return null;
+    total *= ratio;
+  }
+  return total > 0 ? total : null;
 }
 
 /** Whether the offer moves with the paying listing's price: a share leg it is priced at. */
 function pricedByRatio(deal: MnaDeal, targetQuote: Quote | null): boolean {
   const { terms } = deal;
-  if (terms.exchangeRatio == null || !terms.ratioSymbol) return false;
+  if (!terms.ratioSymbol) return false;
+  if (terms.collar) return true;
+  if (terms.exchangeRatio == null) return false;
+  if (isElection(terms) && terms.electionMix) return true;
   return !isElection(terms) || electionLeg(terms, targetQuote) === "stock";
+}
+
+/** Sane arbitrage spread bounds: spreads outside [-50%, +100%] are withheld with an explicit reason instead of printed. */
+const SPREAD_BOUNDS = { min: -0.5, max: 1.0 } as const;
+
+function structuralWithheldReason(deal: MnaDeal, targetQuote: Quote | null): string | null {
+  if (deal.status !== "pending" || !deal.target.symbol || !hasPerShareTerms(deal.terms)) return null;
+  const { terms } = deal;
+  if (isIncompleteMixed(terms)) {
+    return terms.cashPerShare != null
+      ? "incomplete mixed terms (stock leg missing)"
+      : "incomplete mixed terms (cash leg missing)";
+  }
+  if ((terms.exchangeRatio != null || terms.collar != null) && !terms.ratioSymbol && (!isElection(terms) || electionLeg(terms, targetQuote) === "stock")) {
+    return "unlisted stock leg";
+  }
+  if (terms.unit === "share" && targetQuote?.isDepositaryReceipt === true) {
+    const ratio = terms.adsRatio ?? targetQuote.adrRatio;
+    if (typeof ratio !== "number" || !Number.isFinite(ratio) || ratio <= 0) {
+      return "ordinary-share terms on ADS (ratio unknown)";
+    }
+  }
+  return null;
+}
+
+/**
+ * Checks unit consistency (unestablished terms unit against a known ADS quote)
+ * BEFORE testing spread bounds so untagged terms never print an in-bounds wrong spread.
+ */
+function priceSpreadWithheldReason(
+  deal: MnaDeal,
+  targetQuote: Quote,
+  offer: number,
+  price: number,
+): string | null {
+  const { terms } = deal;
+  if (targetQuote.isDepositaryReceipt === true && terms.unit !== "ADS" && terms.unit !== "share") {
+    const ratio = terms.adsRatio ?? targetQuote.adrRatio;
+    if (ratio !== 1) {
+      return typeof ratio === "number" && Number.isFinite(ratio) && ratio > 0
+        ? `unverified share unit on ${ratio}:1 ADS`
+        : "unverified share unit on ADS";
+    }
+  }
+  const spread = offer / price - 1;
+  if (spread < SPREAD_BOUNDS.min || spread > SPREAD_BOUNDS.max) {
+    return `spread ${formatPercentShort(spread)} outside bounds (offer ${formatPerShare(offer, targetQuote.currency ?? terms.currency, 2)} vs ${formatPrice(price)})`;
+  }
+  return null;
+}
+
+/**
+ * Why a pending public deal with per-share terms has its primary spread withheld instead of printed.
+ * Null when the primary spread (close basis when out-of-session with matched closes, else latest) is
+ * valid or when the deal is unpriced / has no target quote.
+ */
+export function spreadWithheldReason(
+  deal: MnaDeal,
+  targetQuote: Quote | null,
+  ratioQuote: Quote | null,
+): string | null {
+  return evaluateDealSpread(deal, targetQuote, ratioQuote).withheldReason;
 }
 
 /**
  * What the terms were worth each day since the announcement: flat for cash, the ratio times the paying
- * listing's close for stock.
+ * listing's close for stock, or evaluated through the collar / election mix when present.
  */
 export function offerSeries(
   deal: MnaDeal,
@@ -191,15 +355,41 @@ export function offerSeries(
   leg: "cash" | "stock" | null,
   toQuote: (close: number) => number | null = (close) => close,
 ): Array<{ day: string; value: number }> {
-  const { cashPerShare, exchangeRatio, currency } = deal.terms;
-  if (cashPerShare == null && exchangeRatio == null) return [];
+  const { cashPerShare, exchangeRatio, currency, collar, stockValuePerShare, electionMix } = deal.terms;
+  if (!hasPerShareTerms(deal.terms) || isIncompleteMixed(deal.terms)) return [];
   const pence = currency === "GBp" || currency === "GBX";
-  const cash = cashPerShare == null || leg === "stock" ? 0 : pence ? cashPerShare / 100 : cashPerShare;
+  const scaleCash = (v: number) => (pence ? v / 100 : v);
+  const cash = cashPerShare == null || leg === "stock" ? 0 : scaleCash(cashPerShare);
   const ratioByDay = new Map(ratioCloses.map((point) => [point.date.toISOString().slice(0, 10), point.close]));
   const out: Array<{ day: string; value: number }> = [];
   let lastRatio: number | null = null;
   for (const day of days) {
     if (day < deal.announced) continue;
+    if (stockValuePerShare != null) {
+      out.push({ day, value: cash + scaleCash(stockValuePerShare) });
+      continue;
+    }
+    if (collar) {
+      const close = ratioByDay.get(day);
+      lastRatio = close == null ? lastRatio : toQuote(close) ?? lastRatio;
+      if (lastRatio != null) {
+        const stockVal = lastRatio <= collar.lowPrice
+          ? collar.lowRatio * lastRatio
+          : lastRatio >= collar.highPrice
+            ? collar.highRatio * lastRatio
+            : scaleCash(collar.stockValue);
+        out.push({ day, value: cash + stockVal });
+      }
+      continue;
+    }
+    if (isElection(deal.terms) && electionMix && ratioCloses.length > 0) {
+      const close = ratioByDay.get(day);
+      lastRatio = close == null ? lastRatio : toQuote(close) ?? lastRatio;
+      if (lastRatio != null) {
+        out.push({ day, value: scaleCash(electionMix.cashPerShare) + electionMix.exchangeRatio * lastRatio });
+      }
+      continue;
+    }
     if (exchangeRatio == null || leg === "cash") {
       out.push({ day, value: cash });
       continue;
@@ -249,6 +439,8 @@ export interface DealSpread {
    * (pre-market, after hours): its own basis says when they traded and how far apart.
    */
   latest: { offer: number; price: number; spread: number; basis: Extract<SpreadBasis, { kind: "last" }> } | null;
+  /** When the close basis is valid but post-close trades are withheld (e.g. thin outlier print), the reason. */
+  latestWithheldReason?: string | null;
   /** Each leg's latest print, the target first. */
   legs: SpreadLeg[];
 }
@@ -287,7 +479,12 @@ function printSession(quote: Pick<Quote, "listingExchangeName" | "exchangeName">
   const eveOfSession = us && minutes >= 20 * 60 && isVenueTradingDay(exchange, nextDay(date));
   if (!isVenueTradingDay(exchange, date)) return eveOfSession ? "overnight" : "closed";
   const close = regularSessionCloseOn(exchange, date);
-  if (close != null && at >= close) return eveOfSession ? "overnight" : us && minutes >= 20 * 60 ? "closed" : "after-hours";
+  if (close != null && at >= close) {
+    // Exact closing-bell prints belong to the regular close; any later US trade is after-hours.
+    if (at === close) return "regular";
+    if (!us) return "closed";
+    return eveOfSession ? "overnight" : minutes >= 20 * 60 ? "closed" : "after-hours";
+  }
   return us && minutes < 4 * 60 ? "overnight" : "pre-market";
 }
 
@@ -311,7 +508,31 @@ function lastBasis(legs: readonly SpreadLeg[]): Extract<SpreadBasis, { kind: "la
 function sessionClose(quote: Quote): { price: number; session: string } | null {
   const price = quote.regularClose;
   const session = quote.regularCloseSessionDate;
-  return price != null && Number.isFinite(price) && price > 0 && session ? { price, session } : null;
+  if (price != null && Number.isFinite(price) && price > 0 && session) {
+    return { price, session };
+  }
+  if (quote.marketState !== "CLOSED" || !Number.isFinite(quote.price) || quote.price <= 0) {
+    return null;
+  }
+  // Require price-specific trade timing rather than dayRangeSessionDate or lastUpdated,
+  // so a stale trade from an earlier day is never attributed to a newer session.
+  const at = typeof quote.lastTradeTime === "number" && Number.isFinite(quote.lastTradeTime) && quote.lastTradeTime > 0
+    ? quote.lastTradeTime
+    : null;
+  if (at == null) return null;
+  const exchange = quote.listingExchangeName || quote.exchangeName;
+  const latest = latestRegularSessionClose(exchange, at);
+  if (!latest) return null;
+  const local = zonedDateTimeParts(at, latest.timeZone);
+  const tradeDate = `${local.year}-${String(local.month).padStart(2, "0")}-${String(local.day).padStart(2, "0")}`;
+  if (!isVenueTradingDay(exchange, tradeDate)) return null;
+  if (printSession(quote, at) !== "regular") return null;
+  if (quote.changeSessionDate && quote.changeSessionDate !== tradeDate) return null;
+  const close = regularSessionCloseOn(exchange, tradeDate);
+  if (close != null && at === close) {
+    return { price: quote.price, session: tradeDate };
+  }
+  return null;
 }
 
 /** Last day of a "Q1 2027", "H2 2026" or "2026" close; a full date passes through. */
@@ -347,6 +568,87 @@ export function formatExpectedClose(value: string | null, now = new Date()): str
   return text;
 }
 
+function evaluateDealSpread(
+  deal: MnaDeal,
+  targetQuote: Quote | null,
+  ratioQuote: Quote | null,
+  now = Date.now(),
+): { spread: DealSpread | null; withheldReason: string | null } {
+  const structural = structuralWithheldReason(deal, targetQuote);
+  if (structural) return { spread: null, withheldReason: structural };
+  if (deal.status !== "pending" || !deal.target.symbol || !targetQuote) {
+    return { spread: null, withheldReason: null };
+  }
+  const target = leg(targetQuote);
+  if (!target) return { spread: null, withheldReason: null };
+  const needsRatio = pricedByRatio(deal, targetQuote);
+  const ratio = needsRatio ? (ratioQuote ? leg(ratioQuote) : null) : null;
+  if (needsRatio && !ratio) return { spread: null, withheldReason: null };
+  const legs = ratio ? [target, ratio] : [target];
+  const quotes = ratio ? [targetQuote, ratioQuote!] : [targetQuote];
+
+  // Out of the regular session, evaluate the legs' matched closes BEFORE checking latest
+  // extended-hours prints, so an outlier after-hours print never suppresses a valid close spread.
+  const outOfSession = quotes.some((quote) => quote.marketState != null && quote.marketState !== "REGULAR");
+  const closes = quotes.map(sessionClose);
+  const matched = outOfSession && closes.every((close) => close && close.session === closes[0]!.session);
+
+  const evaluateLatest = (): {
+    entry: { offer: number; price: number; spread: number; basis: Extract<SpreadBasis, { kind: "last" }> } | null;
+    reason: string | null;
+  } => {
+    const latestOffer = offerValue(deal, targetQuote, ratioQuote);
+    if (latestOffer == null) return { entry: null, reason: null };
+    const latestReason = priceSpreadWithheldReason(deal, targetQuote, latestOffer, target.price);
+    if (latestReason) return { entry: null, reason: latestReason };
+    return {
+      entry: { offer: latestOffer, price: target.price, spread: latestOffer / target.price - 1, basis: lastBasis(legs) },
+      reason: null,
+    };
+  };
+
+  let priced: Pick<DealSpread, "offer" | "price" | "spread" | "basis" | "latest" | "latestWithheldReason"> | null = null;
+  let withheldReason: string | null = null;
+  if (matched) {
+    const closeOffer = offerValue(deal, targetQuote, ratioQuote, ratio ? closes[1]!.price : undefined);
+    const closePrice = closes[0]!.price;
+    const closeReason = closeOffer == null ? null : priceSpreadWithheldReason(deal, targetQuote, closeOffer, closePrice);
+    const traded = legs.some((entry, index) => entry.price !== closes[index]!.price);
+    if (closeOffer != null && !closeReason) {
+      const latestEval = traded ? evaluateLatest() : { entry: null, reason: null };
+      priced = {
+        offer: closeOffer,
+        price: closePrice,
+        spread: closeOffer / closePrice - 1,
+        basis: { kind: "close", session: closes[0]!.session },
+        latest: latestEval.entry,
+        ...(latestEval.reason ? { latestWithheldReason: latestEval.reason } : {}),
+      };
+    } else {
+      // Close basis was unavailable or withheld; validate latest prints on last-trade basis.
+      const latestEval = evaluateLatest();
+      if (latestEval.entry) {
+        priced = { ...latestEval.entry, latest: null };
+      } else {
+        withheldReason = closeReason ?? latestEval.reason;
+      }
+    }
+  } else {
+    const latestEval = evaluateLatest();
+    if (latestEval.entry) {
+      priced = { ...latestEval.entry, latest: null };
+    } else {
+      withheldReason = latestEval.reason;
+    }
+  }
+  if (!priced) return { spread: null, withheldReason };
+  const days = daysToExpectedClose(deal, now);
+  const annualized = !deal.terms.partial && priced.spread > 0 && days != null && days >= MIN_ANNUALIZED_DAYS
+    ? priced.spread * 365 / days
+    : null;
+  return { spread: { ...priced, annualized, legs }, withheldReason: null };
+}
+
 /**
  * The arbitrage spread of a pending deal at the latest prices. A partial
  * offer's spread applies only to the prorated slice, so it has no
@@ -359,37 +661,7 @@ export function dealSpread(
   ratioQuote: Quote | null,
   now = Date.now(),
 ): DealSpread | null {
-  if (deal.status !== "pending" || !deal.target.symbol || !targetQuote) return null;
-  const target = leg(targetQuote);
-  if (!target) return null;
-  const ratio = pricedByRatio(deal, targetQuote) ? (ratioQuote ? leg(ratioQuote) : null) : null;
-  const latestOffer = offerValue(deal, targetQuote, ratioQuote);
-  if (latestOffer == null) return null;
-  const legs = ratio ? [target, ratio] : [target];
-  const quotes = ratio ? [targetQuote, ratioQuote!] : [targetQuote];
-  const latest = { offer: latestOffer, price: target.price, spread: latestOffer / target.price - 1, basis: lastBasis(legs) };
-
-  // Out of the regular session, the legs' closes of one session: the latest
-  // prints of a pre-market or an evening are hours apart and thinly traded.
-  const outOfSession = quotes.some((quote) => quote.marketState != null && quote.marketState !== "REGULAR");
-  const closes = quotes.map(sessionClose);
-  const matched = outOfSession && closes.every((close) => close && close.session === closes[0]!.session);
-  let priced: Pick<DealSpread, "offer" | "price" | "spread" | "basis" | "latest">;
-  if (matched) {
-    const offer = offerValue(deal, targetQuote, ratioQuote, ratio ? closes[1]!.price : undefined);
-    if (offer == null) return null;
-    const price = closes[0]!.price;
-    // The latest prints are worth showing beside the close once a leg has traded since it.
-    const traded = legs.some((entry, index) => entry.price !== closes[index]!.price);
-    priced = { offer, price, spread: offer / price - 1, basis: { kind: "close", session: closes[0]!.session }, latest: traded ? latest : null };
-  } else {
-    priced = { ...latest, latest: null };
-  }
-  const days = daysToExpectedClose(deal, now);
-  const annualized = !deal.terms.partial && priced.spread > 0 && days != null && days >= MIN_ANNUALIZED_DAYS
-    ? priced.spread * 365 / days
-    : null;
-  return { ...priced, annualized, legs };
+  return evaluateDealSpread(deal, targetQuote, ratioQuote, now).spread;
 }
 
 /** A close nearer than this, or past, has no annual rate to state: the spread is all that is left of the return. */
@@ -471,12 +743,26 @@ export function printWhen(at: number, session: PrintSession | null, clock: (at: 
  * outside the regular session is its session alone (`pre-market`): the
  * detail times it. MISSING when the trades are not timed.
  */
+/** Short tag for compact table cells so extended-hours prints always carry their zoned time. */
+function compactSessionTag(session: PrintSession | null): string {
+  switch (session) {
+    case "after-hours": return "AH";
+    case "pre-market": return "PM";
+    case "overnight": return "ON";
+    case "closed": return "closed";
+    default: return "";
+  }
+}
+
 export function spreadBasisLabel(basis: SpreadBasis, clock: (at: number) => string, now = Date.now(), { timed = true }: { timed?: boolean } = {}): string {
   if (basis.kind === "close") return closeBasisLabel(basis.session, now);
   if (legsApart(basis)) return `${apartText(basis.apartMs!)} apart`;
   if (basis.at == null) return MISSING;
-  const word = extendedSessionWord(basis.session);
-  return word && !timed ? word : printWhen(basis.at, basis.session, clock);
+  if (!timed) {
+    const tag = compactSessionTag(basis.session);
+    return tag ? `${tag} ${clock(basis.at)}` : clock(basis.at);
+  }
+  return printWhen(basis.at, basis.session, clock);
 }
 
 /** Target name for a table cell: the symbol when listed, else the name. */

@@ -1,7 +1,7 @@
 import type { MnaDeal, MnaDealsParams, MnaDealsPayload, MnaOutsideDate, MnaRegionFilter, MnaStatusFilter, MnaTargetFilter } from "../../../../api-client/mna";
 import type { HeadlessPaneColumn, HeadlessPaneContext, HeadlessPaneDefinition } from "../../../../types/plugin";
 import type { Quote } from "../../../../types/financials";
-import { appendMnaDeals, fetchMnaDeals } from "./client";
+import { fetchMnaDeals } from "./client";
 import { companyDataNotes } from "../../../../types/company-from";
 import {
   apartText,
@@ -14,8 +14,10 @@ import {
   isMnaTermsView,
   legsApart,
   mnaTermsView,
+  needsRatioQuote,
   outsideDateParts,
   printWhen,
+  spreadWithheldReason,
   stageLabel,
   termsLabel,
   type DealSpread,
@@ -89,17 +91,73 @@ const TERMS_PAGES = 5;
 
 /**
  * The deals `--terms` keeps, read page after page until `limit` of them are
- * in or the list ends; without it, the one page asked for.
+ * in or the list ends; without it, the one page asked for. Sets `nextOffset`
+ * immediately after the last returned match so consecutive filtered pages
+ * never skip rows inside a fetched 100-row batch.
  */
-async function loadDeals(params: MnaDealsParams, terms: MnaTermsView | null, ctx: HeadlessPaneContext): Promise<MnaDealsPayload> {
+export async function loadDeals(
+  params: MnaDealsParams,
+  terms: MnaTermsView | null,
+  ctx: Pick<HeadlessPaneContext, "apiClient">,
+): Promise<MnaDealsPayload> {
   if (!terms) return fetchMnaDeals(params, ctx.apiClient);
   const limit = params.limit ?? 50;
-  let payload = await fetchMnaDeals({ ...params, limit: 100 }, ctx.apiClient);
-  for (let page = 1; page < TERMS_PAGES && payload.hasMore && payload.deals.filter((deal) => mnaTermsView(deal) === terms).length < limit; page += 1) {
-    payload = appendMnaDeals(payload, await fetchMnaDeals({ ...params, limit: 100, offset: payload.nextOffset }, ctx.apiClient));
+  const matched: MnaDeal[] = [];
+  let cursor = params.offset ?? 0;
+  let meta: MnaDealsPayload | null = null;
+  let nextOffset = cursor;
+  let hasMore = false;
+
+  for (let page = 0; page < TERMS_PAGES; page += 1) {
+    const batch = await fetchMnaDeals({ ...params, limit: 100, offset: cursor }, ctx.apiClient);
+    meta = !meta
+      ? batch
+      : {
+          ...batch,
+          lockedDeals: Math.max(meta.lockedDeals, batch.lockedDeals),
+          companyFrom: meta.companyFrom ?? batch.companyFrom,
+        };
+    let filledAtIndex = -1;
+    for (let i = 0; i < batch.deals.length; i += 1) {
+      const deal = batch.deals[i]!;
+      if (mnaTermsView(deal) !== terms) continue;
+      matched.push(deal);
+      if (matched.length === limit) {
+        filledAtIndex = i;
+        break;
+      }
+    }
+    if (filledAtIndex >= 0) {
+      const moreInBatch = batch.deals.slice(filledAtIndex + 1).some((deal) => mnaTermsView(deal) === terms);
+      if (moreInBatch) {
+        hasMore = true;
+        nextOffset = cursor + filledAtIndex + 1;
+      } else {
+        hasMore = batch.hasMore;
+        nextOffset = batch.nextOffset;
+      }
+      break;
+    }
+    nextOffset = batch.nextOffset;
+    hasMore = batch.hasMore;
+    if (!batch.hasMore || batch.deals.length === 0 || batch.nextOffset <= cursor) break;
+    cursor = batch.nextOffset;
   }
-  const kept = payload.deals.filter((deal) => mnaTermsView(deal) === terms);
-  return { ...payload, deals: kept.slice(0, limit), hasMore: payload.hasMore || kept.length > limit };
+
+  return {
+    ...(meta ?? {
+      deals: [],
+      hasMore: false,
+      nextOffset: cursor,
+      access: "full",
+      delayDays: 0,
+      lockedDeals: 0,
+      asOf: new Date().toISOString(),
+    }),
+    deals: matched,
+    hasMore,
+    nextOffset,
+  };
 }
 
 /** The quotes of the listings pending deals' spreads are priced at, by symbol; none when the batch fails or is not offered. */
@@ -108,7 +166,7 @@ async function legQuotes(deals: readonly MnaDeal[], ctx: HeadlessPaneContext): P
   for (const deal of deals) {
     if (deal.status !== "pending" || !deal.target.symbol) continue;
     symbols.add(deal.target.symbol);
-    if (deal.terms.exchangeRatio != null && deal.terms.ratioSymbol) symbols.add(deal.terms.ratioSymbol);
+    if (needsRatioQuote(deal.terms) && deal.terms.ratioSymbol) symbols.add(deal.terms.ratioSymbol);
   }
   const provider = ctx.marketData;
   if (!provider?.getQuotesBatch || symbols.size === 0) return new Map();
@@ -122,8 +180,17 @@ async function legQuotes(deals: readonly MnaDeal[], ctx: HeadlessPaneContext): P
 }
 
 /** A row's spread fields: the spread and its basis, the latest trades' beside a close, and each leg's print. */
-function spreadFields(spread: DealSpread | null): Record<string, unknown> {
-  if (!spread) return { spread: null, spreadAsOf: null, latestSpread: null, latestAsOf: null, legs: [] };
+function spreadFields(spread: DealSpread | null, withheldReason: string | null = null): Record<string, unknown> {
+  if (!spread) {
+    return {
+      spread: null,
+      spreadAsOf: withheldReason ? `withheld: ${withheldReason}` : null,
+      ...(withheldReason ? { spreadWithheldReason: withheldReason } : {}),
+      latestSpread: null,
+      latestAsOf: null,
+      legs: [],
+    };
+  }
   return {
     spread: spread.spread,
     spreadAsOf: reportBasisText(spread.basis),
@@ -131,6 +198,7 @@ function spreadFields(spread: DealSpread | null): Record<string, unknown> {
     offerValue: spread.offer,
     latestSpread: spread.latest?.spread ?? null,
     latestAsOf: spread.latest ? reportBasisText(spread.latest.basis) : null,
+    ...(spread.latestWithheldReason ? { latestWithheldReason: spread.latestWithheldReason } : {}),
     legs: spread.legs.map((entry) => ({ symbol: entry.symbol, price: entry.price, at: entry.at == null ? null : new Date(entry.at).toISOString(), session: entry.session })),
   };
 }
@@ -174,6 +242,9 @@ export const mnaHeadless: HeadlessPaneDefinition<"rows"> = {
       values: [{ value: "priced" }, { value: "unpriced", aliases: ["none", "no-terms"] }],
     },
     { key: "query", shot: { reportOnly: "searches the text report, and the pane opens without a search" }, description: "Company name or ticker.", type: "string" },
+    { key: "from", shot: REPORT_ROWS, description: "Start date (YYYY-MM-DD, on closed for completed/terminated, else announced).", type: "string" },
+    { key: "to", shot: REPORT_ROWS, description: "End date (YYYY-MM-DD, on closed for completed/terminated, else announced).", type: "string" },
+    { key: "offset", shot: REPORT_ROWS, description: "Row offset for paging further into the archive.", type: "integer", defaultValue: 0, minimum: 0, maximum: 10000 },
     { key: "limit", shot: REPORT_ROWS, aliases: ["count", "rows"], description: "Maximum rows.", type: "integer", defaultValue: 50, minimum: 1, maximum: 100 },
   ],
   describe: (args) => `M&A${args.symbols[0] ? ` | ${args.symbols[0]}` : ""} | ${text(args.options.status) || "pending"}${
@@ -199,17 +270,31 @@ export const mnaHeadless: HeadlessPaneDefinition<"rows"> = {
       region: symbol ? undefined : (args.options.region as MnaRegionFilter | undefined),
       symbol: filed || undefined,
       query: text(args.options.query) || undefined,
+      from: text(args.options.from) || undefined,
+      to: text(args.options.to) || undefined,
+      offset: Number(args.options.offset ?? 0) || undefined,
       limit: Number(args.options.limit ?? 50),
     };
     const terms = isMnaTermsView(args.options.terms) ? args.options.terms : null;
     const payload = await loadDeals(params, terms, ctx);
     const quotes = await legQuotes(payload.deals, ctx);
+    const targetQuoteOf = (deal: MnaDeal) => (deal.target.symbol ? quotes.get(deal.target.symbol) ?? null : null);
+    const ratioQuoteOf = (deal: MnaDeal) => (deal.terms.ratioSymbol ? quotes.get(deal.terms.ratioSymbol) ?? null : null);
     const spreadOf = (deal: MnaDeal) => quotes.size === 0 || !deal.target.symbol ? null
-      : dealSpread(deal, quotes.get(deal.target.symbol) ?? null, deal.terms.ratioSymbol ? quotes.get(deal.terms.ratioSymbol) ?? null : null);
+      : dealSpread(deal, targetQuoteOf(deal), ratioQuoteOf(deal));
+    const withheldOf = (deal: MnaDeal) => quotes.size === 0 || !deal.target.symbol ? null
+      : spreadWithheldReason(deal, targetQuoteOf(deal), ratioQuoteOf(deal));
     // No deal involving a company is the list's answer for it, as the pane says, never a company MA does not cover.
     const none = payload.deals.length === 0 && symbol
       ? { empty: emptyDealsText(filed || symbol, params), unavailableSymbols: [] }
       : {};
+    const notes: string[] = [...(payload.companyFrom ? companyDataNotes(payload.companyFrom) : [])];
+    if (payload.hasMore && payload.deals.length > 0) {
+      const ended = params.status === "completed" || params.status === "terminated";
+      const dates = payload.deals.map((deal) => (ended ? deal.closed ?? deal.announced : deal.announced)).filter(Boolean).sort();
+      const span = dates.length >= 2 && dates[0] !== dates.at(-1) ? ` (${dates[0]} to ${dates.at(-1)})` : dates[0] ? ` (${dates[0]})` : "";
+      notes.push(`Showing ${payload.deals.length} deals${span}; more exist. Pass --offset ${payload.nextOffset} or --from / --to YYYY-MM-DD for older deals.`);
+    }
     return {
       ...none,
       columns: terms === "unpriced" ? withoutSpread(COLUMNS) : COLUMNS,
@@ -230,18 +315,18 @@ export const mnaHeadless: HeadlessPaneDefinition<"rows"> = {
         ratioSymbol: deal.terms.ratioSymbol,
         election: deal.terms.election === true,
         currency: deal.terms.currency,
-        value: formatDealValue(deal.value, deal.valueCurrency),
+        value: formatDealValue(deal.value, deal.valueCurrency, deal.valueUsd),
         valueUsd: deal.valueUsd,
         expectedClose: deal.expectedClose,
         outsideDate: deal.outsideDate ?? null,
         closed: deal.closed,
         headline: deal.headline,
-        ...spreadFields(spreadOf(deal)),
+        ...spreadFields(spreadOf(deal), withheldOf(deal)),
       })),
       errors: payload.lockedDeals > 0 ? [`${payload.lockedDeals} deals from the last ${payload.delayDays} days need Gloom Pro`] : [],
-      ...(payload.companyFrom ? { notes: companyDataNotes(payload.companyFrom) } : {}),
+      ...(notes.length > 0 ? { notes } : {}),
       metadata: {
-        asOf: payload.asOf, access: payload.access, delayDays: payload.delayDays, hasMore: payload.hasMore,
+        asOf: payload.asOf, access: payload.access, delayDays: payload.delayDays, hasMore: payload.hasMore, nextOffset: payload.nextOffset,
       },
     };
   },
