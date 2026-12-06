@@ -19,7 +19,9 @@ import {
 } from "../../../../types/config";
 import type { DesktopSharedStateSnapshot } from "../../../../types/desktop-window";
 import type { ASKGToolExecutor } from "./executor";
+import { askRailGroup } from "./full-view-layout";
 import { createASKGPaneSession, disposeASKGPaneSession, type ASKGPaneSession } from "./pane-session";
+import { setReaderClockZone } from "../../../../utils/utc-time";
 import type { ASKGSessionStartResponse, ASKGSseEvent, ClientToolManifest, ToolResultPayload } from "./protocol";
 
 /**
@@ -635,5 +637,31 @@ describe("an Ask Gloom answer on the desktop", () => {
     expect(tabsHolding(idle.workspace, ASKG)).toEqual(["Main"]);
     expect(idle.popOut.session).toBeNull();
     expect(released()).toBe(true);
+  });
+
+  test("askRailGroup buckets conversations by the reader's configured zone across day boundaries", () => {
+    // 2026-12-06T02:00Z is Sat 21:00 in America/New_York and Sun 10:00 in Asia/Singapore.
+    const now = Date.parse("2026-12-06T02:00:00Z");
+    const conv = (updatedAt: string) => ({ updatedAt, lastMessageAt: updatedAt });
+    try {
+      // 2026-12-05T15:00Z is Sat 10:00 NY (Today) and Sat 23:00 SGT (Yesterday).
+      // 2026-12-05T20:00Z is Sat 15:00 NY (Today) and Sun 04:00 SGT (Today).
+      // 2026-12-04T20:00Z is Fri 15:00 NY (Yesterday) and Sat 04:00 SGT (Yesterday).
+      // 2026-12-04T06:00Z is Fri 01:00 NY (Yesterday) and Fri 14:00 SGT (This week).
+      setReaderClockZone("America/New_York");
+      expect(askRailGroup(conv("2026-12-05T15:00:00Z"), now)).toBe("Today");
+      expect(askRailGroup(conv("2026-12-05T20:00:00Z"), now)).toBe("Today");
+      expect(askRailGroup(conv("2026-12-04T06:00:00Z"), now)).toBe("Yesterday");
+      expect(askRailGroup(conv("2026-11-29T06:00:00Z"), now)).toBe("This week");
+      expect(askRailGroup(conv("2026-11-27T06:00:00Z"), now)).toBe("Earlier");
+
+      setReaderClockZone("Asia/Singapore");
+      expect(askRailGroup(conv("2026-12-05T20:00:00Z"), now)).toBe("Today");
+      expect(askRailGroup(conv("2026-12-05T15:00:00Z"), now)).toBe("Yesterday");
+      expect(askRailGroup(conv("2026-12-04T06:00:00Z"), now)).toBe("This week");
+      expect(askRailGroup(conv("2026-11-28T06:00:00Z"), now)).toBe("Earlier");
+    } finally {
+      setReaderClockZone(null);
+    }
   });
 });

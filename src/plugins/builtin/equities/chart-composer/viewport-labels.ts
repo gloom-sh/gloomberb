@@ -29,13 +29,30 @@ export function describeChartResolution(resolution: ChartResolution): string {
   return `Use ${chartBarSizeName(resolution)} observations.`;
 }
 
+const viewportDateFormatters = new Map<string, Intl.DateTimeFormat | null>();
+
+function viewportDateFormatter(timeZone: string): Intl.DateTimeFormat | null {
+  let formatter = viewportDateFormatters.get(timeZone);
+  if (formatter === undefined) {
+    try {
+      formatter = new Intl.DateTimeFormat("en-US", {
+        timeZone,
+        year: "numeric",
+        month: "short",
+        day: "numeric",
+      });
+    } catch {
+      // Intentional ignore: unsupported exchange time zones fall back to UTC.
+      formatter = null;
+    }
+    viewportDateFormatters.set(timeZone, formatter);
+  }
+  return formatter;
+}
+
 function calendarParts(date: Date, timeZone: string): { key: string; year: number; label: string } {
-  const parts = new Intl.DateTimeFormat("en-US", {
-    timeZone,
-    year: "numeric",
-    month: "short",
-    day: "numeric",
-  }).formatToParts(date);
+  const formatter = viewportDateFormatter(timeZone) ?? viewportDateFormatter("UTC")!;
+  const parts = formatter.formatToParts(date);
   const part = (type: string) => parts.find((entry) => entry.type === type)?.value ?? "";
   const year = Number(part("year"));
   return { key: `${part("year")}-${part("month")}-${part("day")}`, year, label: `${part("month")} ${part("day")}` };
@@ -57,13 +74,8 @@ export function formatChartDateWindow(
   if (!Number.isFinite(start.getTime()) || !Number.isFinite(end.getTime())) return undefined;
   // A window of calendar days (2025-12-31 to 2026-10-20) names those days, not UTC midnight in the exchange's zone.
   const calendarDays = [window.start, window.end].every((value) => /^\d{4}-\d{2}-\d{2}$/.test(value));
-  let zone = calendarDays ? "UTC" : timeZone;
-  try {
-    new Intl.DateTimeFormat("en-US", { timeZone: zone });
-  } catch {
-    // Intentional ignore: unsupported exchange time zones use UTC so the date label remains readable.
-    zone = "UTC";
-  }
+  const requestedZone = calendarDays ? "UTC" : timeZone;
+  const zone = viewportDateFormatter(requestedZone) ? requestedZone : "UTC";
   const first = calendarParts(start, zone);
   const last = calendarParts(end, zone);
   const currentYear = calendarParts(now, zone).year;

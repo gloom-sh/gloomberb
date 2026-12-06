@@ -14,7 +14,8 @@ import { createDataTableCsv } from "../../data-table/export";
 import { headerCase } from "../header-case";
 import { tPlugin } from "../../../i18n";
 import { useTranslationRevision } from "../../../i18n/react";
-import { readerZoneLabel } from "../../../utils/utc-time";
+import { assertUtcHeaderReadsUtc, hasClockText, isClockHeaderCheckEnabled, parseCellInstant, readerColumnZoneLabel, readerZoneLabel, withCellZoneLabel } from "../../../utils/utc-time";
+import { timeZoneHasSeasonLabels } from "../../../utils/zoned-date-time";
 import { useReaderClockZone } from "../../use-reader-clock-zone";
 import { figureColumnCells } from "./render-cell";
 import { mutedRowCells } from "./muted-row";
@@ -34,6 +35,89 @@ export type {
   DataTableSectionHeader,
   DataTableVisibleRange,
 } from "./types";
+
+/**
+ * Resolves table column headers for display: applies plugin translations, labels `clockLabel`
+ * columns from their cells' instants, and switches mixed-season DST columns (e.g. CET + CEST)
+ * to per-cell zone suffixes with widened column budgets.
+ */
+export function resolveDataTableClockColumns<T, C extends DataTableColumn = DataTableColumn>(
+  columns: readonly C[],
+  items: readonly T[],
+  renderCell: DataTableProps<T, C>["renderCell"],
+  renderSectionHeader: DataTableProps<T, C>["renderSectionHeader"],
+  clockZone: string,
+): { headerColumns: C[]; mixedClockIds: Set<string> } {
+  const seasonal = timeZoneHasSeasonLabels(clockZone);
+  const mixedClockIds = new Set<string>();
+  const headerColumns = columns.map((column) => {
+    const translation = column.labelTranslation;
+    let rawLabel: string;
+    let extraWidth = 0;
+    if (column.clockLabel) {
+      if (!seasonal || items.length === 0) {
+        rawLabel = `${column.clockLabel} ${readerZoneLabel()}`;
+      } else {
+        const instants: number[] = [];
+        for (let index = 0; index < items.length; index += 1) {
+          const item = items[index]!;
+          if (renderSectionHeader?.(item, index)) continue;
+          const cell = renderCell(item, column, index, { selected: false });
+          if (!hasClockText(cell.text)) continue;
+          const at = parseCellInstant(cell.value);
+          if (Number.isFinite(at)) instants.push(at);
+        }
+        const columnZone = readerColumnZoneLabel(instants);
+        if (columnZone.kind === "single") {
+          rawLabel = `${column.clockLabel} ${columnZone.label}`;
+        } else {
+          mixedClockIds.add(column.id);
+          rawLabel = column.clockLabel;
+          let maxZone = 0;
+          for (const at of instants) maxZone = Math.max(maxZone, readerZoneLabel(at).length);
+          extraWidth = maxZone > 0 ? maxZone + 1 : 0;
+        }
+      }
+    } else {
+      rawLabel = translation ? tPlugin(translation.pluginId, translation.key, column.label) : column.label;
+    }
+    const label = headerCase(rawLabel);
+    if (label === column.label && extraWidth === 0) return column;
+    return { ...column, label, ...(extraWidth > 0 ? { width: column.width + extraWidth } : {}) };
+  });
+  return { headerColumns, mixedClockIds };
+}
+
+/**
+ * Test-only guard: asserts that any DataTable column whose header names UTC renders UTC cells
+ * (invariant across reader zones) rather than reader-clock times.
+ */
+export function checkDataTableUtcHeaders<T, C extends DataTableColumn = DataTableColumn>(
+  columns: readonly C[],
+  items: readonly T[],
+  renderCell: DataTableProps<T, C>["renderCell"],
+  renderSectionHeader?: DataTableProps<T, C>["renderSectionHeader"],
+): void {
+  if (!isClockHeaderCheckEnabled() || items.length === 0) return;
+  const sample: Array<{ item: T; index: number }> = [];
+  for (let index = 0; index < items.length && sample.length < 50; index += 1) {
+    const item = items[index]!;
+    if (!renderSectionHeader?.(item, index)) sample.push({ item, index });
+  }
+  if (sample.length === 0) return;
+  for (const column of columns) {
+    const translation = column.labelTranslation;
+    const headerFor = () => headerCase(
+      column.clockLabel
+        ? `${column.clockLabel} ${readerZoneLabel()}`
+        : translation ? tPlugin(translation.pluginId, translation.key, column.label) : column.label,
+    );
+    assertUtcHeaderReadsUtc(
+      headerFor,
+      () => sample.map(({ item, index }) => renderCell(item, column, index, { selected: false }).text),
+    );
+  }
+}
 
 export function DataTable<T, C extends DataTableColumn = DataTableColumn>(
   ownProps: DataTableProps<T, C>,
@@ -82,13 +166,14 @@ export function DataTable<T, C extends DataTableColumn = DataTableColumn>(
   // The columns as their headers read: translated where a column opted in, in the table's one case. A header wider
   // than its column widens it, so the fit below measures these and not the raw labels.
   // A column of times names the reader's zone, read again when the zone setting changes.
+  // Across a DST boundary (e.g. CET/CEST), mixed-season columns drop the single header zone and label each cell by its own instant.
   const clockZone = useReaderClockZone();
-  const headerColumns = useMemo(() => shownColumns.map((column) => {
-    const translation = column.labelTranslation;
-    const label = headerCase(column.clockLabel ? `${column.clockLabel} ${readerZoneLabel()}`
-      : translation ? tPlugin(translation.pluginId, translation.key, column.label) : column.label);
-    return label === column.label ? column : { ...column, label };
-  }), [shownColumns, translationRevision, clockZone]);
+  const { headerColumns, mixedClockIds } = useMemo(
+    () => resolveDataTableClockColumns(shownColumns, props.items, props.renderCell, props.renderSectionHeader, clockZone),
+    [shownColumns, translationRevision, clockZone, props.items, props.renderCell, props.renderSectionHeader],
+  );
+  // Test-only guard: a DataTable column headed in UTC must print UTC, not the reader's clock.
+  checkDataTableUtcHeaders(shownColumns, props.items, props.renderCell, props.renderSectionHeader);
   // The fit narrows a column into a copy of it and the header's label is one too: from here on a column is known
   // by its id, never by being the same object.
   const shownIds = useMemo(() => new Set(shownColumns.map((column) => column.id)), [shownColumns]);
@@ -216,12 +301,21 @@ export function DataTable<T, C extends DataTableColumn = DataTableColumn>(
       at: props.columns.slice(0, props.columns.indexOf(column)).filter((before) => drawnIds.has(before.id)).length,
     }));
   }, [props.columns, props.items, props.renderCell, props.renderSectionHeader, props.isSelected, shownColumns, columns]);
+  const displayCell = useMemo((): DataTableProps<T, C>["renderCell"] => {
+    if (mixedClockIds.size === 0) return drawnCell;
+    return (item, column, index, state) => {
+      const cell = drawnCell(item, column, index, state);
+      if (!mixedClockIds.has(column.id) || cell.content != null) return cell;
+      const next = withCellZoneLabel(cell.text, parseCellInstant(cell.value));
+      return next === cell.text ? cell : { ...cell, text: next };
+    };
+  }, [drawnCell, mixedClockIds]);
   const HostDataTable = useUiHost().DataTable as
     | ComponentType<DataTableProps<T, C>>
     | undefined;
   const displayProps = {
     ...props,
-    renderCell: drawnCell,
+    renderCell: displayCell,
     columns,
     anchoredColumns: props.anchoredColumns == null ? undefined
       : props.columns.slice(0, props.anchoredColumns).filter((column) => displayIds.has(column.id)).length,

@@ -40,7 +40,10 @@ export const compact = (n: number | null | undefined) => n == null ? MISSING_VAL
 /** An instant on the reader's clock, day first, its zone named: `09 Oct 2026 21:21 SGT`. */
 export const time = (s: string | null | undefined) => s ? `${formatDayTime(s)} ${readerZoneLabel(parseInstant(s))}` : MISSING_VALUE;
 /** `time` in UTC, as an export has always written it: `09 Oct 2026 13:21 UTC`. */
-export const exportTime = (s: string | null | undefined) => s ? `${formatDay(s)} ${s.slice(11, 16)} UTC` : MISSING_VALUE;
+export const exportTime = (s: string | null | undefined): string => {
+  const at = s ? parseInstant(s) : Number.NaN;
+  return Number.isFinite(at) ? `${formatDayTime(at, "UTC")} UTC` : MISSING_VALUE;
+};
 /** An instant month to minute (or second) on the reader's clock, for a cell whose header names the zone: `26 Oct 14:52`. */
 export const readerStamp = (s: string | null | undefined, seconds = false) => {
   const at = s ? parseInstant(s) : Number.NaN;

@@ -42,6 +42,8 @@ export function extendedPriceColumn(
     literalHeader?: boolean;
     /** A text column whose print times read on the reader's clock: its header names that zone (`After hours SGT`). */
     clockHeader?: string;
+    /** Row value holding the instant behind `clockHeader` when `row[key]` is not the timestamp. */
+    clockInstant?: (row: HeadlessPaneRow) => unknown;
   },
 ): HeadlessPaneColumn {
   const emptyText = (row: HeadlessPaneRow) => (options?.empty ? options.empty(row) : MISSING_VALUE);
@@ -55,6 +57,7 @@ export function extendedPriceColumn(
     header: options?.header ?? EXTENDED_SESSION_LABELS[session],
     ...(options?.literalHeader ? { literalHeader: true } : {}),
     ...(options?.clockHeader ? { clockHeader: options.clockHeader } : {}),
+    ...(options?.clockInstant ? { clockInstant: options.clockInstant } : {}),
     align: "right",
     format: (value, row) => render(value, row, false),
     ...(options?.withTimeInText ? { textFormat: (value, row) => render(value, row, true) } : {}),

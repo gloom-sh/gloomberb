@@ -182,13 +182,20 @@ const RELEASE_CLOCKS: Readonly<Record<string, string>> = {
   NZ: "Pacific/Auckland",
 };
 
+const releaseClockFormatters = new Map<string, Intl.DateTimeFormat>();
+
 /** Release time in the publisher's local timezone (explicit on event or via `RELEASE_CLOCKS`), or null if untimed. */
 export function releaseClock(event: Pick<EconEvent, "date" | "time" | "timeNote" | "country" | "localTime" | "timeZone">): { localTime: string; timeZone: string } | null {
   if (event.localTime && event.timeZone) return { localTime: event.localTime, timeZone: event.timeZone };
   const zone = RELEASE_CLOCKS[event.country];
   const time = event.date.getTime();
   if (!zone || hasNoReleaseTime(event) || !Number.isFinite(time)) return null;
-  const parts = new Intl.DateTimeFormat("en-GB", { timeZone: zone, hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).formatToParts(time);
+  let formatter = releaseClockFormatters.get(zone);
+  if (!formatter) {
+    formatter = new Intl.DateTimeFormat("en-GB", { timeZone: zone, hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
+    releaseClockFormatters.set(zone, formatter);
+  }
+  const parts = formatter.formatToParts(time);
   const part = (type: string) => parts.find((entry) => entry.type === type)?.value ?? "00";
   return { localTime: `${part("hour")}:${part("minute")}`, timeZone: zone };
 }

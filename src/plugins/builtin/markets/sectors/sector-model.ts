@@ -444,6 +444,10 @@ const validSessionDate = (value: string | undefined): string | null =>
  * these collections is a US-listed ETF, so an undeclared session is the New
  * York date of the quote.
  */
+const SECTOR_NY_DATE = new Intl.DateTimeFormat("en-CA", {
+  timeZone: "America/New_York", year: "numeric", month: "2-digit", day: "2-digit",
+});
+
 export function sectorQuoteSessionDate(quote: Quote): string | null {
   if (quote.marketState === "PRE" && getCompletedRegularSessionDisplay(quote)) {
     return validSessionDate(quote.regularCloseSessionDate);
@@ -453,9 +457,7 @@ export function sectorQuoteSessionDate(quote: Quote): string | null {
   if (declaredDate) return declaredDate;
   if (declared != null) return null;
   if (!Number.isFinite(quote.lastUpdated) || quote.lastUpdated <= 0) return null;
-  return new Intl.DateTimeFormat("en-CA", {
-    timeZone: "America/New_York", year: "numeric", month: "2-digit", day: "2-digit",
-  }).format(new Date(quote.lastUpdated));
+  return SECTOR_NY_DATE.format(new Date(quote.lastUpdated));
 }
 
 /**

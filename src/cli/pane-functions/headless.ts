@@ -47,7 +47,7 @@ import type { ResolvedPaneFunction } from "./resolver";
 import { isRecord } from "../../utils/guards";
 import { displayTickerKey } from "../../utils/exchanges";
 import { splitSymbolWords } from "../symbol-args";
-import { assertUtcHeaderReadsUtc, formatReaderClock, formatReaderSpan, formatReaderTime, parseInstant, readerDate, readerZoneLabel } from "../../utils/utc-time";
+import { assertUtcHeaderReadsUtc, formatReaderClock, formatReaderSpan, formatReaderTime, hasClockText, parseCellInstant, parseInstant, readerColumnZoneLabel, readerDate, readerZoneLabel, withCellZoneLabel } from "../../utils/utc-time";
 import { formatDay } from "../../utils/day-format";
 import { MISSING_VALUE, formatCompact, formatSignificant } from "../../utils/format";
 import { deriveHeadlessFreshness, formatFreshnessLine, staleRowsText, withSavedCopy, type ReportFreshness } from "./freshness";
@@ -609,9 +609,25 @@ function renderRows(
   const all = withoutFillerColumns(rows, columnsFor(rows, ownColumns, fallbackColumns), cell);
   const columns = all.filter((column) => !column.underRow);
   const under = all.filter((column) => column.underRow);
-  const header = (column: HeadlessPaneColumn) => column.clockHeader ? `${column.clockHeader} ${readerZoneLabel()}` : column.textHeader ?? displayedHeader(column);
+  const columnInstant = (row: HeadlessPaneRow, column: HeadlessPaneColumn) => parseCellInstant(column.clockInstant ? column.clockInstant(row) : row[column.key]);
+  const columnZone = (column: HeadlessPaneColumn) => column.clockHeader
+    ? readerColumnZoneLabel(rows.flatMap((row) => hasClockText(cell(row, column)) ? [columnInstant(row, column)] : []))
+    : null;
+  const header = (column: HeadlessPaneColumn) => {
+    const zone = columnZone(column);
+    if (!zone) return column.textHeader ?? displayedHeader(column);
+    return zone.kind === "single" ? `${column.clockHeader} ${zone.label}` : column.clockHeader!;
+  };
+  const displayCell = (row: HeadlessPaneRow, column: HeadlessPaneColumn, zone: ReturnType<typeof columnZone>) => {
+    const text = cell(row, column);
+    return zone?.kind === "mixed" ? withCellZoneLabel(text, columnInstant(row, column)) : text;
+  };
   // A header that names UTC prints UTC; a column on the reader's clock names that zone (`clockHeader`).
-  for (const column of all) assertUtcHeaderReadsUtc(() => header(column), () => rows.map((row) => cell(row, column)));
+  for (const column of all) assertUtcHeaderReadsUtc(() => header(column), () => {
+    const zone = columnZone(column);
+    return rows.map((row) => displayCell(row, column, zone));
+  });
+  const columnZones = new Map(all.map((column) => [column, columnZone(column)] as const));
   return renderTable(
     columns.map((column) => ({
       header: header(column),
@@ -625,7 +641,7 @@ function renderRows(
       optional: column.optional,
       dropPriority: column.dropPriority,
     })),
-    rows.map((row) => columns.map((column) => cell(row, column))),
+    rows.map((row) => columns.map((column) => displayCell(row, column, columnZones.get(column) ?? null))),
     {
       // A value the text leaves out (a summary that only repeats the headline) takes no line.
       below: under.length === 0 ? undefined : rows.map((row) => under.flatMap((column) => {
@@ -1122,7 +1138,7 @@ function renderMessages(label: string, messages: readonly string[]): string[] {
  * as-of and status line, so no pane can leave it out; a pane can only make it
  * more accurate through its `freshness` declaration.
  */
-function renderHeadlessPaneText(
+export function renderHeadlessPaneText(
   definition: HeadlessPaneDefinition,
   result: HeadlessPaneResult,
   args: HeadlessPaneLoadArgs,

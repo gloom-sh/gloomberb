@@ -21,7 +21,7 @@ import {
 import { isRoundTheClockCoin } from "../../../../../utils/crypto-pair";
 import { currentFxClosureStart, isCurrencyPairListing } from "../../../../../utils/fx-market-hours";
 import { pricePointValues } from "../../../../../utils/price-history-integrity";
-import { formatReaderTime, readerClockZone, readerZoneLabel, timeZoneCity, zonedClock } from "../../../../../utils/utc-time";
+import { formatReaderTime, readerClockZone, readerZoneLabel, timeZoneCity, zoneColumnLabel, zonedClock } from "../../../../../utils/utc-time";
 import { zonedDateKey } from "../../../../../utils/zoned-date-time";
 import { historyDateHeader } from "./history-bars";
 import { historyRollNote } from "../../../../../cli/history-rows";
@@ -455,10 +455,15 @@ export function returnTimeText(timestamp: number, resolution: ManualChartResolut
  * as TAS heads it, the venue's city for another zone, the reader's zone for one
  * the reader's clock dates), or what a daily or longer bar is dated by.
  */
-export function returnTimeHeader(resolution: ManualChartResolution, venue: string | undefined): string {
+export function returnTimeHeader(resolution: ManualChartResolution, venue: string | undefined, instants?: Iterable<number>): string {
   if (!isIntradayResolution(resolution)) return historyDateHeader(resolution)?.toUpperCase() ?? "DATE";
   const zone = returnClockZone(venue);
-  return `TIME ${zone === "America/New_York" ? "ET" : zone === readerClockZone() ? readerZoneLabel() : timeZoneCity(zone).toUpperCase()}`;
+  if (zone === "America/New_York") return "TIME ET";
+  if (zone === readerClockZone()) {
+    const resolved = instants ? zoneColumnLabel(zone, instants) : { kind: "single" as const, label: readerZoneLabel() };
+    return resolved.kind === "single" ? `TIME ${resolved.label}` : "TIME";
+  }
+  return `TIME ${timeZoneCity(zone).toUpperCase()}`;
 }
 
 /** The figures a window's rows add up to: its total, and the bars that moved most each way. */

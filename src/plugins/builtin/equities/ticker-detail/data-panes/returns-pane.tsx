@@ -19,6 +19,8 @@ import {
   type StatItem,
 } from "../../../../../components";
 import { usePaneRefreshKey } from "../../../../../components/data-table/table-pane";
+import { useReaderClockZone } from "../../../../../components/use-reader-clock-zone";
+import { readerClockZone } from "../../../../../utils/utc-time";
 import { FILL_REST } from "../../../../../components/ui/fill";
 import { CHART_MIN_ROWS } from "../../../../../components/chart-table/layout";
 import { CHART_RESOLUTIONS } from "../../../../../time-series/range";
@@ -197,12 +199,16 @@ export function ReturnsPane({ focused, width, height }: PaneProps) {
     () => data ? buildReturnRows(data.points, data.visibleFrom, data.visibleTo, returnListing) : [],
     [data, returnListing],
   );
-  // The times are dated on the venue's own clock, which the column's header names.
-  const timeHeader = returnTimeHeader(barSize, venue);
+  // The times are dated on the venue's own clock, which the column's header names; reader-clock bars use `clockLabel` so DST seasons stay accurate.
+  const clockZone = useReaderClockZone();
+  const usesReaderClock = isIntradayResolution(barSize) && returnClockZone(venue) === readerClockZone();
+  const timeHeader = returnTimeHeader(barSize, venue, returnRows.map((row) => row.timestamp));
   const { financials } = usePaneTicker();
   const currency = financials?.quote?.currency || financials?.quoteMetadata?.currency || ticker?.metadata.currency;
-  const columns = useMemo(() => COLUMNS.map((column) => column.id === "time" ? { ...column, label: timeHeader }
-    : currency && (column.id === "intervalChange" || column.id === "cumulativeChange") ? { ...column, label: `${column.label} ${currency}` } : column), [currency, timeHeader]);
+  const columns = useMemo(() => COLUMNS.map((column) => column.id === "time"
+    ? usesReaderClock ? { ...column, label: "TIME UTC", clockLabel: "TIME" } : { ...column, label: timeHeader }
+    : currency && (column.id === "intervalChange" || column.id === "cumulativeChange") ? { ...column, label: `${column.label} ${currency}` } : column),
+  [clockZone, currency, timeHeader, usesReaderClock]);
   const table = useMemo(() => {
     // The chart draws every bar of the window; only the table narrows by a search.
     const searchable = !chartView && returnRows.length >= SEARCH_MIN_ROWS;

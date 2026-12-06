@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test";
 import type { FuturesCurveAsOfPayload } from "../../../../api-client/futures-curve";
-import { archivedFuturesCurve, curveContractChanges, curveNoTradeSince, curvePrice, curveRootForTicker, curveSettleBehind, curveSettleShown, futuresCurvePrices, futuresCurveSeries, normalizeCurveRoot } from "./model";
+import { archivedFuturesCurve, curveContractChanges, curveNoTradeSince, curvePrice, curveRootForTicker, curveSettleBehind, curveSettleShown, curveSlopeDate, curveSpreadBasis, futuresCurvePrices, futuresCurveSeries, normalizeCurveRoot } from "./model";
+import { setReaderClockZone } from "../../../../utils/utc-time";
 
 test("a dated trade retains its own timestamp beside the settlement", () => {
   const curve = { source: "gloom" as const, settlementDate: "2026-12-03" };
@@ -84,4 +85,28 @@ test("a Change dates the settlement it runs from when sessions since are missing
   expect(curveSettleBehind(curve("2026-11-25", "2026-11-27T15:00:00.000Z"))).toBeNull();
   expect(curveSettleBehind(curve("2026-11-27", "2026-11-29T23:30:00.000Z"))).toBeNull();
   expect(curveSettleBehind(curve("2026-11-25", "2026-11-29T23:30:00.000Z"))).toBe("2026-11-25");
+});
+
+test("spread basis and slope date read on the reader's clock with their zone across day boundaries", () => {
+  const slope = { basis: "last" as const, asOf: "2026-12-05T20:59:00Z" };
+  try {
+    // 20:59 UTC is Sat 15:59 ET in New York and Sun 04:59 SGT in Singapore; newest 2026-12-06T02:00Z is Sat 21:00 ET (same day) and Sun 10:00 SGT (same day).
+    setReaderClockZone("America/New_York");
+    expect(curveSpreadBasis(slope, "2026-12-06T02:00:00Z")).toBe("last 15:59 ET");
+    expect(curveSpreadBasis(slope, "2026-12-06T12:00:00Z")).toBe("last 05 Dec 15:59 ET");
+    expect(curveSlopeDate({ asOf: "2026-12-05T20:59:00Z" }, "2026-12-06T12:00:00Z")).toBe("05 Dec 2026 15:59 ET");
+
+    setReaderClockZone("Asia/Singapore");
+    expect(curveSpreadBasis(slope, "2026-12-06T02:00:00Z")).toBe("last 04:59 SGT");
+    // Newest 2026-12-05T15:30Z is Sat 23:30 SGT, whereas 20:59Z is Sun 04:59 SGT (next day on reader's clock).
+    expect(curveSpreadBasis(slope, "2026-12-05T15:30:00Z")).toBe("last 06 Dec 04:59 SGT");
+    expect(curveSlopeDate({ asOf: "2026-12-05T20:59:00Z" }, "2026-12-05T15:30:00Z")).toBe("06 Dec 2026 04:59 SGT");
+
+    // Date-only observations keep their calendar day without inventing a clock time or zone.
+    expect(curveSpreadBasis({ basis: "settle", asOf: "2026-12-05" }, "2026-12-06")).toBe("settle 05 Dec");
+    expect(curveSlopeDate({ asOf: "2026-12-05" }, "2026-12-06")).toBe("05 Dec 2026");
+    expect(curveSlopeDate({ asOf: "2026-12-05T20:59:00Z" }, "2026-12-05T20:59:00Z")).toBeNull();
+  } finally {
+    setReaderClockZone(null);
+  }
 });

@@ -21,11 +21,16 @@ import type { HeadlessPaneContext } from "../types/plugin";
 import { createTestDataProvider, createTestQuote } from "../test-support/data-provider";
 import type { PaneFooterSegment } from "../components/layout/pane/footer";
 import { combinePaneFooterRegistrations, fitPaneFooterInfo, footerTimeText, hasPaneFooterContent, savedCopyFooterSegment } from "../components/layout/pane/footer/model";
-import { formatReaderTime, parseInstant, pictureClockZone, readerClockZone, setReaderClockZone, subscribeReaderClockZone } from "../utils/utc-time";
+import { formatReaderSpan, formatReaderTime, parseInstant, pictureClockZone, readerClockZone, readerColumnZoneLabel, setReaderClockZone, subscribeReaderClockZone, withCellZoneLabel } from "../utils/utc-time";
 import { formatClockTime, formatDetailDate, formatShortDate } from "../utils/datetime-format";
 import { formatDayTime } from "../utils/day-format";
 import { newsTimeCell, newsTimeZoneLabel } from "../plugins/builtin/markets/news/wire/news/row";
 import { quoteMonitorRow } from "../plugins/builtin/equities/ticker-detail/quote-monitor/rows";
+import { gpuSameDay, gpuTime } from "../plugins/builtin/alt-data/gpu/model";
+import { formatUpdatedAt } from "../plugins/builtin/markets/fear-greed/format";
+import { returnTimeHeader } from "../plugins/builtin/equities/ticker-detail/data-panes/returns-model";
+import { checkDataTableUtcHeaders, resolveDataTableClockColumns } from "../components/ui/data-table";
+import { renderHeadlessPaneText } from "./pane-functions/headless";
 
 test("mixed quotes name the venue for each calendar reopen, including the first to reopen", () => {
   const fixtures = [["CL=F", "NYM"], ["GC=F", "CMX"], ["LMT", "NYSE"], ["TLT", "NASDAQ"], ["0883", "HKEX"]] as const;
@@ -1190,4 +1195,130 @@ test("fn PF's CSV and NDJSON keep every column an earlier export had in its plac
     const [first] = await exported("ndjson", aapl);
     expect(Object.keys(JSON.parse(first!))).toEqual(expected);
   }
+});
+
+test("GPU board daily midnight observations stay on their calendar day across reader zones", () => {
+  try {
+    for (const zone of ["America/New_York", "Asia/Singapore", "UTC"]) {
+      setReaderClockZone(zone);
+      // Published daily observations at UTC midnight never shift a day back in New York or invent a clock time.
+      expect(gpuTime("2025-06-01T00:00:00Z")).toBe("1 Jun 2025");
+      expect(gpuTime("2025-06-01T00:00:00.000Z", true)).toBe("1 Jun 2025");
+      expect(gpuTime("2025-06-01")).toBe("1 Jun 2025");
+      expect(gpuSameDay("2025-06-01T00:00:00Z", "2025-06-01T14:00:00Z")).toBe(false);
+    }
+    // Non-midnight intraday observations still render on the reader's clock with their zone.
+    setReaderClockZone("America/New_York");
+    expect(gpuTime("2025-06-01T14:30:00Z")).toBe("1 Jun 2025 10:30 ET");
+    expect(gpuSameDay("2025-06-01T14:30:00Z", "2025-06-01T20:00:00Z")).toBe(true);
+    setReaderClockZone("Asia/Singapore");
+    expect(gpuTime("2025-06-01T14:30:00Z")).toBe("1 Jun 2025 22:30 SGT");
+    expect(gpuTime("2025-06-01T18:30:00Z")).toBe("2 Jun 2025 02:30 SGT");
+  } finally {
+    setReaderClockZone(null);
+  }
+});
+
+test("CET/CEST columns label single-season cells by their instant and switch mixed-season columns to per-cell zones", () => {
+  const summer = "2026-07-15T12:00:00Z";
+  const winter = "2026-12-05T12:00:00Z";
+  const dailySummer = "2026-07-15T00:00:00Z";
+  try {
+    setReaderClockZone("Europe/Paris");
+    expect(readerColumnZoneLabel([Date.parse(summer)])).toEqual({ kind: "single", label: "CEST" });
+    expect(readerColumnZoneLabel([Date.parse(winter)])).toEqual({ kind: "single", label: "CET" });
+    expect(readerColumnZoneLabel([Date.parse(summer), Date.parse(winter)])).toEqual({ kind: "mixed" });
+
+    // Spans crossing the October DST change name each endpoint's season.
+    expect(formatReaderSpan(Date.parse("2026-10-25T00:30:00Z"), Date.parse("2026-10-25T01:30:00Z")))
+      .toBe("2026-10-25 02:30 CEST–02:30 CET");
+    expect(returnTimeHeader("1h", "Europe/Paris", [Date.parse(summer)])).toBe("TIME CEST");
+    expect(returnTimeHeader("1h", "Europe/Paris", [Date.parse(summer), Date.parse(winter)])).toBe("TIME");
+
+    // DataTable clockLabel: single summer column viewed from winter heads CEST; mixed drops season & widens; daily rows do not force mixed.
+    const col = [{ id: "at", label: "Updated (UTC)", clockLabel: "Updated", width: 12, align: "left" as const }];
+    const renderCell = (row: { at: string; text: string }) => ({ text: row.text, value: row.at });
+
+    const summerOnly = resolveDataTableClockColumns(col, [{ at: summer, text: "15 Jul 14:00" }], renderCell, undefined, "Europe/Paris");
+    expect(summerOnly.headerColumns[0]!.label).toBe("UPDATED CEST");
+    expect(summerOnly.mixedClockIds.size).toBe(0);
+
+    const winterWithDailySummer = resolveDataTableClockColumns(
+      col,
+      [{ at: winter, text: "5 Dec 13:00" }, { at: dailySummer, text: "15 Jul 2026" }],
+      renderCell,
+      undefined,
+      "Europe/Paris",
+    );
+    expect(winterWithDailySummer.headerColumns[0]!.label).toBe("UPDATED CET");
+    expect(winterWithDailySummer.mixedClockIds.size).toBe(0);
+
+    const mixed = resolveDataTableClockColumns(
+      col,
+      [{ at: summer, text: "15 Jul 14:00" }, { at: winter, text: "5 Dec 13:00" }],
+      renderCell,
+      undefined,
+      "Europe/Paris",
+    );
+    expect(mixed.headerColumns[0]!.label).toBe("UPDATED");
+    expect(mixed.headerColumns[0]!.width).toBe(17);
+    expect(mixed.mixedClockIds.has("at")).toBe(true);
+    expect(withCellZoneLabel("15 Jul 14:00", Date.parse(summer))).toBe("15 Jul 14:00 CEST");
+    expect(withCellZoneLabel("5 Dec 13:00", Date.parse(winter))).toBe("5 Dec 13:00 CET");
+    expect(withCellZoneLabel("15 Jul 2026", Date.parse(dailySummer))).toBe("15 Jul 2026");
+
+    // Headless text table: single summer row heads CEST; mixed summer+winter drops header zone and suffixes each clock cell.
+    const renderHeadless = (rows: Array<{ at: string }>) => renderHeadlessPaneText(
+      { shape: "rows", load: async () => ({ rows }) } as never,
+      { rows, columns: [{ key: "at", header: "Updated (UTC)", clockHeader: "Updated", format: (v) => formatDayTime(String(v)) }] } as never,
+      { rawArgument: "", argument: null, symbols: [], options: {} },
+      "Clock",
+    ).replace(/\u001b\[[0-9;]*m/g, "");
+    expect(renderHeadless([{ at: summer }])).toContain("Updated CEST");
+    const mixedText = renderHeadless([{ at: summer }, { at: winter }]);
+    expect(mixedText).not.toContain("Updated CET");
+    expect(mixedText).not.toContain("Updated CEST");
+    expect(mixedText).toContain("15 Jul 2026 14:00 CEST");
+    expect(mixedText).toContain("05 Dec 2026 13:00 CET");
+  } finally {
+    setReaderClockZone(null);
+  }
+});
+
+test("cached per-zone formatUpdatedAt switches cleanly across reader zones", () => {
+  const sample = new Date("2026-12-05T20:30:00Z");
+  try {
+    setReaderClockZone("America/New_York");
+    expect(formatUpdatedAt(sample)).toBe("Last updated 5 Dec at 15:30 ET");
+    setReaderClockZone("Asia/Singapore");
+    expect(formatUpdatedAt(sample)).toBe("Last updated 6 Dec at 04:30 SGT");
+    setReaderClockZone("Europe/Paris");
+    expect(formatUpdatedAt(new Date("2026-07-15T12:30:00Z"))).toBe("Last updated 15 Jul at 14:30 CEST");
+    expect(formatUpdatedAt(sample)).toBe("Last updated 5 Dec at 21:30 CET");
+  } finally {
+    setReaderClockZone(null);
+  }
+});
+
+test("DataTable UTC-header guard rejects reader-clock cells under a UTC header and allows clockLabel or UTC cells", () => {
+  const rows = [{ at: "2026-12-05T20:30:00Z" }];
+  const readerRender = (row: { at: string }) => ({ text: formatDayTime(row.at), value: row.at });
+  const utcRender = (row: { at: string }) => ({ text: `${row.at.slice(0, 10)} ${row.at.slice(11, 16)}`, value: row.at });
+  // A column headed "Time UTC" without clockLabel that draws the reader's clock fails the guard.
+  expect(() => checkDataTableUtcHeaders(
+    [{ id: "at", label: "Time UTC", width: 18, align: "left" }],
+    rows,
+    readerRender,
+  )).toThrow(/Column "TIME UTC" names UTC/);
+  // Adding clockLabel or rendering UTC cells passes.
+  expect(() => checkDataTableUtcHeaders(
+    [{ id: "at", label: "Time UTC", clockLabel: "Time", width: 18, align: "left" }],
+    rows,
+    readerRender,
+  )).not.toThrow();
+  expect(() => checkDataTableUtcHeaders(
+    [{ id: "at", label: "Time UTC", width: 18, align: "left" }],
+    rows,
+    utcRender,
+  )).not.toThrow();
 });

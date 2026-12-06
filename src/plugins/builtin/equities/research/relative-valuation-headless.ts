@@ -37,7 +37,7 @@ const extendedColumn = (session: ExtendedSession): HeadlessPaneColumn => extende
   session,
   (value, row) => [`${price(value, row)}${row.extendedMark ? " mid" : ""} ${percent(row.extendedChangePercent)}`,
     typeof row.extendedUpdatedAt === "number" ? formatReaderWeekdayTime(row.extendedUpdatedAt) : ""].filter(Boolean).join(" "),
-  { clockHeader: EXTENDED_SESSION_LABELS[session], literalHeader: true },
+  { clockHeader: EXTENDED_SESSION_LABELS[session], clockInstant: (row) => row.extendedUpdatedAt, literalHeader: true },
 );
 
 /**

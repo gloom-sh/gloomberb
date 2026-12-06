@@ -15,6 +15,8 @@ import { useNewsReadState } from "./wire/read-state";
 import { openNewsStoryPane } from "./wire/news/pop-out";
 import { newsFeedRealtime } from "./wire/news/footer";
 import { CLOUD_NEWS_DELAY_HOURS } from "../../../../api-client/plan-access";
+import { useReaderClockZone } from "../../../../components/use-reader-clock-zone";
+import { readerColumnZoneLabel, readerZoneLabel, withCellZoneLabel } from "../../../../utils/utc-time";
 import {
   MIN_HEADLINE_WIDTH,
   NEWS_SOURCE_WIDTH,
@@ -22,7 +24,6 @@ import {
   newsHeadlineCell,
   newsSourceCell,
   newsTimeCell,
-  newsTimeZoneLabel,
   type NewsRowCell,
 } from "./wire/news/row";
 import { tickerNewsQuery, tickerNewsStateKeys } from "./ticker-news";
@@ -56,6 +57,7 @@ function gridCell(cell: NewsRowCell, width: number, desktop: boolean): { text: s
  * source and the headline, as the news tables show a story, under a heading that names the zone of the times (`News · HKT`).
  */
 function TickerNewsHeadlinesView({ ticker, width, openNewsView, children }: TickerNewsHeadlinesProps) {
+  useReaderClockZone();
   const desktop = useUiCapabilities().nativePaneChrome === true;
   const newsOff = useAppSelector((state) => state.config.disabledPlugins.includes(newsPluginMeta.id));
   const query = useMemo(() => tickerNewsQuery(ticker), [ticker]);
@@ -84,28 +86,40 @@ function TickerNewsHeadlinesView({ ticker, width, openNewsView, children }: Tick
   if (latest.length === 0) return null;
   const delayed = newsFeedRealtime(feed.access ?? null) === false;
 
+  const instants = latest.map((article) => article.publishedAt.getTime());
+  const zoneLabel = readerColumnZoneLabel(instants);
+  const timeWidth = zoneLabel.kind === "mixed"
+    ? NEWS_TIME_WIDTH + 1 + instants.reduce((max, at) => Math.max(max, readerZoneLabel(at).length), 0)
+    : NEWS_TIME_WIDTH;
+
   // A narrow pane gives the headline the source's room, as the news tables do.
-  const showSource = width - NEWS_TIME_WIDTH - NEWS_SOURCE_WIDTH - COLUMN_GAP * 2 >= MIN_HEADLINE_WIDTH;
-  const headlineWidth = Math.max(1, width - NEWS_TIME_WIDTH - COLUMN_GAP - (showSource ? NEWS_SOURCE_WIDTH + COLUMN_GAP : 0));
+  const showSource = width - timeWidth - NEWS_SOURCE_WIDTH - COLUMN_GAP * 2 >= MIN_HEADLINE_WIDTH;
+  const headlineWidth = Math.max(1, width - timeWidth - COLUMN_GAP - (showSource ? NEWS_SOURCE_WIDTH + COLUMN_GAP : 0));
   const columns: ColumnGridColumn[] = [
-    { width: NEWS_TIME_WIDTH },
+    { width: timeWidth },
     ...(showSource ? [{ width: NEWS_SOURCE_WIDTH, gapBefore: COLUMN_GAP }] : []),
     { width: headlineWidth, growFrom: Math.min(headlineWidth, HEADLINE_MIN_TRACK), gapBefore: COLUMN_GAP },
   ];
-  const rows = latest.map((article): ColumnGridCell[] => [
-    gridCell(newsTimeCell(article), NEWS_TIME_WIDTH, desktop),
-    ...(showSource ? [gridCell(newsSourceCell(article), NEWS_SOURCE_WIDTH, desktop)] : []),
-    {
-      ...gridCell(newsHeadlineCell(article, { read: readArticleIds.has(article.id) }), headlineWidth, desktop),
-      link: { label: tf("Open {label}", { label: article.title }), onOpen: () => openStory(article) },
-    },
-  ]);
+  const rows = latest.map((article): ColumnGridCell[] => {
+    const timeCell = newsTimeCell(article);
+    const labeledTime = zoneLabel.kind === "mixed"
+      ? { ...timeCell, text: withCellZoneLabel(timeCell.text, article.publishedAt.getTime()) }
+      : timeCell;
+    return [
+      gridCell(labeledTime, timeWidth, desktop),
+      ...(showSource ? [gridCell(newsSourceCell(article), NEWS_SOURCE_WIDTH, desktop)] : []),
+      {
+        ...gridCell(newsHeadlineCell(article, { read: readArticleIds.has(article.id) }), headlineWidth, desktop),
+        link: { label: tf("Open {label}", { label: article.title }), onOpen: () => openStory(article) },
+      },
+    ];
+  });
 
   return (
     <Box flexDirection="column" data-gloom-role="overview-news">
-      {/* The times are on the reader's clock, which the heading names: the quote rows above them are in UTC. Stories
-          held back for an account without real-time news say so, as the news tables' footer does. */}
-      <SectionHeading title={[t("News"), newsTimeZoneLabel(), ...delayed ? [tf("{count}h delayed", { count: CLOUD_NEWS_DELAY_HOURS })] : []].join(" · ")} />
+      {/* The times are on the reader's clock, which the heading names when they share one season (or each cell names
+          when they span a DST change). Stories held back for an account without real-time news say so, as the news tables' footer does. */}
+      <SectionHeading title={[t("News"), ...(zoneLabel.kind === "single" ? [zoneLabel.label] : []), ...delayed ? [tf("{count}h delayed", { count: CLOUD_NEWS_DELAY_HOURS })] : []].join(" · ")} />
       <ColumnGrid columns={columns} rows={rows} width={width} role="news-headlines" />
       {children}
     </Box>

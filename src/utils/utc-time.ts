@@ -1,5 +1,5 @@
 import { createListenerSet } from "./listeners";
-import { timeZoneLabel, zonedDateTimeParts } from "./zoned-date-time";
+import { timeZoneHasSeasonLabels, timeZoneLabel, zonedDateTimeParts } from "./zoned-date-time";
 
 /**
  * Every time the app shows, in panes and in CLI text alike, reads on one clock: the zone the reader set
@@ -129,6 +129,11 @@ export function setClockHeaderCheckForTests(on: boolean): void {
   clockHeaderCheck = on;
 }
 
+/** Whether the test-only UTC header guard is active. */
+export function isClockHeaderCheckEnabled(): boolean {
+  return clockHeaderCheck;
+}
+
 /**
  * With the check on, throws where a text table's column is headed in UTC (`Observed UTC`) but draws the reader's
  * clock. `header` and `draw` give its header and cells, both drawn again on a probe zone: a column in UTC draws the
@@ -157,6 +162,53 @@ export function assertUtcHeaderReadsUtc(header: () => string, draw: () => readon
 /** The reader's zone as a time beside it names it at `at`: `SGT`, `ET`, `CET` or `CEST`, `UTC`, else its city. */
 export function readerZoneLabel(at: number = Date.now()): string {
   return timeZoneLabel(readerClockZone(), Number.isFinite(at) ? at : Date.now());
+}
+
+/** Epoch milliseconds for a cell value naming an instant (Date, epoch ms, or timed ISO text), NaN for date-only or other values. */
+export function parseCellInstant(value: unknown): number {
+  if (value instanceof Date) return value.getTime();
+  if (typeof value === "number") return isEpochMilliseconds(value) ? value : Number.NaN;
+  if (typeof value !== "string") return Number.NaN;
+  const trimmed = value.trim();
+  if (!trimmed || DATE_ONLY.test(trimmed)) return Number.NaN;
+  return parseInstant(trimmed);
+}
+
+export type ColumnZoneLabel = { kind: "single"; label: string } | { kind: "mixed" };
+
+/**
+ * The zone label for a column of instants on `zone`: a single label when every instant shares one
+ * (or `zone` does not rename across DST), or `mixed` when instants span seasons (e.g. CET and CEST).
+ */
+export function zoneColumnLabel(zone: string, instants: Iterable<number>): ColumnZoneLabel {
+  if (!timeZoneHasSeasonLabels(zone)) return { kind: "single", label: timeZoneLabel(zone) };
+  let found: string | null = null;
+  for (const at of instants) {
+    if (!Number.isFinite(at)) continue;
+    const label = timeZoneLabel(zone, at);
+    if (found === null) found = label;
+    else if (found !== label) return { kind: "mixed" };
+  }
+  return { kind: "single", label: found ?? timeZoneLabel(zone) };
+}
+
+/** `zoneColumnLabel` on the reader's clock (`readerClockZone`). */
+export function readerColumnZoneLabel(instants: Iterable<number>): ColumnZoneLabel {
+  return zoneColumnLabel(readerClockZone(), instants);
+}
+
+const CLOCK_TEXT = /\d{1,2}:\d{2}/;
+
+/** Whether `text` renders a clock time (`HH:MM`) that carries a timezone. */
+export function hasClockText(text: string): boolean {
+  return CLOCK_TEXT.test(text);
+}
+
+/** Appends the zone label for `instant` when `text` draws a clock time and does not already name it. */
+export function withCellZoneLabel(text: string, instant: number, zone = readerClockZone()): string {
+  if (!text || !Number.isFinite(instant) || !hasClockText(text)) return text;
+  const label = timeZoneLabel(zone, instant);
+  return text.endsWith(` ${label}`) ? text : `${text} ${label}`;
 }
 
 /**
@@ -314,7 +366,9 @@ export function formatReaderAt(time: number, now = Date.now()): string {
 /** `2026-11-28 01:59–02:00 SGT`: a span on the reader's clock (a bar's start to its close), the end's date only when another. */
 export function formatReaderSpan(start: number, end: number, seconds = false): string {
   const from = readerParts(start, seconds), to = readerParts(end, seconds);
-  return `${from.date} ${from.clock}–${to.date === from.date ? "" : `${to.date} `}${to.clock} ${readerZoneLabel(end)}`;
+  const startZone = readerZoneLabel(start), endZone = readerZoneLabel(end);
+  const startStamp = startZone === endZone ? `${from.date} ${from.clock}` : `${from.date} ${from.clock} ${startZone}`;
+  return `${startStamp}–${to.date === from.date ? "" : `${to.date} `}${to.clock} ${endZone}`;
 }
 
 /** The newest of some report times, as given, so a loader can declare its as-of from the rows it means. */

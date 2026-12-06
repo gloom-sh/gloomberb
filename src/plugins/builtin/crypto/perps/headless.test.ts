@@ -1,10 +1,11 @@
 import { expect, test } from "bun:test";
-import type { PerpDepthPayload, PerpLiquidationsPayload } from "../../../../api-client/perps";
+import type { PerpBoardPayload, PerpBoardRow, PerpDepthPayload, PerpLiquidationsPayload } from "../../../../api-client/perps";
 import type { HeadlessPaneContext } from "../../../../types/headless";
 import { createTestDataProvider } from "../../../../test-support/data-provider";
 import { exportRowsTable } from "../../../../cli/report-tables";
+import { setReaderClockZone } from "../../../../utils/utc-time";
 import { perpsHeadless } from "./headless";
-import { historyChange, percent, stockPerpPremiumText } from "./model";
+import { exportTime, historyChange, percent, stockPerpPremiumText } from "./model";
 
 const book = (venue: string, symbol: string, observedAt: string, reach: number) => ({
   marketId: `${venue}:${symbol}`, venue, symbol, dex: "", quoteCurrency: "USDT", stale: false, bucket: "2026-12-01T20:00:00.000Z", observedAt, sourceAsOf: observedAt,
@@ -54,4 +55,55 @@ test("a premium or change that rounds to zero prints unsigned, never -0.00%", ()
   expect(stockPerpPremiumText(row, -0.0066)).toBe("-0.66% vs META 627.51 USD close");
   expect([percent(-0.000001), percent(0.000001, 2), percent(0.0005, 2)]).toEqual(["0.000%", "0.00%", "+0.05%"]);
   expect(historyChange(-0.0000001, "funding")).toBe("0.0000pp");
+});
+
+test("exportTime converts non-Z offsets to UTC from the parsed instant", () => {
+  expect(exportTime("2026-12-05T02:30:00+08:00")).toBe("04 Dec 2026 18:30 UTC");
+  expect(exportTime("2026-12-05T21:15:00-04:00")).toBe("06 Dec 2026 01:15 UTC");
+  expect(exportTime("2026-12-05T18:30:00.000Z")).toBe("05 Dec 2026 18:30 UTC");
+  expect(exportTime(null)).toBe("—");
+});
+
+test("longShareNote labels each bucket by its own instant's season across a CET/CEST boundary", async () => {
+  const row = (venue: string, bucketAt: string): PerpBoardRow => ({
+    marketId: `${venue}:BTCUSDT`, venue, symbol: "BTCUSDT", displayName: "BTC", baseAsset: "BTC", quoteCurrency: "USDT", marginCurrency: "USDT", assetClass: "crypto",
+    markPrice: 90_000, oraclePrice: 90_000, fundingRate: 0.0001, fundingIntervalHours: 8, fundingRate8h: 0.0001, fundingApr: 0.1095,
+    predictedFundingRate: null, predictedFundingIntervalHours: null, openInterestBase: 10_000, openInterestUsd: 1e9, volume24hUsd: 2e9,
+    premium: 0, oiChange24h: 0.01, closedMarketPremium: null, observedAt: bucketAt, sourceUrl: "https://example.test", qualityFlags: [], stale: false,
+    longShortRatio: {
+      venue, longShare: 0.55, shortShare: 0.45, ratio: 1.22, derived: false, definition: "accounts",
+      definitionText: "accounts", observedAt: bucketAt, bucketAt, stale: false,
+    },
+    longShortRatioReason: null,
+  } as unknown as PerpBoardRow);
+  const loadBoard = async (rows: PerpBoardRow[]) => {
+    const board: PerpBoardPayload = {
+      status: "ok", asOf: rows[0]!.observedAt, access: "pro", locked: 0, rows,
+    } as unknown as PerpBoardPayload;
+    const result = await perpsHeadless.load({ rawArgument: "", argument: null, symbols: [], options: { tab: "board" } }, {
+      signal: new AbortController().signal,
+      config: {} as HeadlessPaneContext["config"],
+      marketData: createTestDataProvider(),
+      apiClient: { getCloudPerpsBoard: async () => board } as unknown as HeadlessPaneContext["apiClient"],
+    });
+    return result.textNotes ?? [];
+  };
+  try {
+    setReaderClockZone("Europe/Paris");
+    // Single summer bucket read in any season names CEST, never the current winter season's CET.
+    const summerOnly = await loadBoard([row("binance", "2026-07-15T12:00:00Z")]);
+    expect(summerOnly.find((note) => note.startsWith("Long %"))).toBe(
+      "Long % is each venue's hourly account bucket from 15 Jul 14:00 CEST, not its Observed time.",
+    );
+    // Buckets spanning the October DST fall-back name each bucket's own season.
+    const spanning = await loadBoard([
+      row("binance", "2026-10-24T12:00:00Z"),
+      row("bybit", "2026-10-26T12:00:00Z"),
+    ]);
+    expect(spanning.find((note) => note.startsWith("Long %"))).toBe(
+      "Long % is each venue's hourly account bucket (Binance 24 Oct 14:00 CEST; Bybit 26 Oct 13:00 CET), not its Observed time.",
+    );
+  } finally {
+    setReaderClockZone(null);
+  }
 });

@@ -230,6 +230,8 @@ function formatZonedFeedTime(date: Date, now: number, timeZone: string, dayToday
   return formatShortDate(stamp.midnight, { year: stamp.year === today.year ? false : "2-digit", utc: true });
 }
 
+const detailDateFormatters = new Map<string, Intl.DateTimeFormat>();
+
 /**
  * A date and time on the reader's clock (readerClockZone) unless `timeZone`
  * names another, with the zone named: "7 Oct 2026, 23:38 CET", "... 17:38
@@ -240,12 +242,17 @@ export function formatDetailDate(value: DisplayDateValue, fallback = MISSING_VAL
   const date = parseDisplayDate(value);
   if (!date) return fallback;
 
-  const datePart = dayFirstParts(new Intl.DateTimeFormat("en-US", {
-    month: "short",
-    day: "numeric",
-    year: "numeric",
-    timeZone,
-  }), date);
+  let formatter = detailDateFormatters.get(timeZone);
+  if (!formatter) {
+    formatter = new Intl.DateTimeFormat("en-US", {
+      month: "short",
+      day: "numeric",
+      year: "numeric",
+      timeZone,
+    });
+    detailDateFormatters.set(timeZone, formatter);
+  }
+  const datePart = dayFirstParts(formatter, date);
   return `${datePart}, ${formatDetailTime(date, fallback, timeZone)}`;
 }
 

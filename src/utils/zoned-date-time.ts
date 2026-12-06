@@ -166,6 +166,11 @@ function knownTimeZoneLabel(timeZone: string, at: number = Date.now()): string |
   return names[Number.isFinite(at) && onSummerTime(timeZone, at) ? 1 : 0];
 }
 
+/** Whether a zone's short label changes across DST (`CET`/`CEST`, `GMT`/`BST`). */
+export function timeZoneHasSeasonLabels(timeZone: string): boolean {
+  return Array.isArray(TIME_ZONE_LABELS[timeZone]);
+}
+
 /** A zone's short name at `at` (`knownTimeZoneLabel`), else its city: every chart, session line and time column names a zone so. */
 export function timeZoneLabel(timeZone: string, at: number = Date.now()): string {
   return knownTimeZoneLabel(timeZone, at) ?? timeZone.split("/").at(-1)!.replaceAll("_", " ");

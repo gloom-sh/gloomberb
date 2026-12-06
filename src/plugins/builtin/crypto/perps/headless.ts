@@ -157,15 +157,25 @@ const bucketHour = (bucketAt: string) => {
   return Number.isFinite(at) ? `${new Date(at).toISOString().slice(0, 16)}:00Z` : null;
 };
 /** When the Long % shares were counted: each venue's hourly bucket, which is not the row's Observed time. */
-function longShareNote(rows: readonly PerpBoardRow[], hour: (stamp: string) => string = exportedHour, zone = "UTC"): string | null {
+function longShareNote(rows: readonly PerpBoardRow[], hour: (stamp: string) => string = exportedHour, zone: string | ((at: number) => string) = "UTC"): string | null {
   const buckets = new Map<string, Set<string>>();
   for (const row of rows) {
     const bucket = row.longShortRatio?.bucketAt ? bucketHour(row.longShortRatio.bucketAt) : null;
     if (bucket) buckets.set(bucket, (buckets.get(bucket) ?? new Set()).add(venueName(row.venue)));
   }
   if (!buckets.size) return null;
-  const when = buckets.size === 1 ? `from ${hour([...buckets.keys()][0]!)} ${zone}`
-    : `(${[...buckets].sort(([a], [b]) => a.localeCompare(b)).map(([bucket, venues]) => `${[...venues].sort().join(", ")} ${hour(bucket)}`).join("; ")} ${zone})`;
+  const labelFor = (bucket: string) => typeof zone === "function" ? zone(parseInstant(bucket)) : zone;
+  let when: string;
+  if (buckets.size === 1) {
+    const bucket = [...buckets.keys()][0]!;
+    when = `from ${hour(bucket)} ${labelFor(bucket)}`;
+  } else {
+    const entries = [...buckets].sort(([a], [b]) => a.localeCompare(b));
+    const labels = new Set(entries.map(([bucket]) => labelFor(bucket)));
+    when = labels.size === 1
+      ? `(${entries.map(([bucket, venues]) => `${[...venues].sort().join(", ")} ${hour(bucket)}`).join("; ")} ${[...labels][0]})`
+      : `(${entries.map(([bucket, venues]) => `${[...venues].sort().join(", ")} ${hour(bucket)} ${labelFor(bucket)}`).join("; ")})`;
+  }
   return `Long % is each venue's hourly account bucket ${when}, not its Observed time.`;
 }
 // The APR % column is the current rate carried forward a year at each market's own interval, so a table that shows it says how;
@@ -173,8 +183,8 @@ function longShareNote(rows: readonly PerpBoardRow[], hour: (stamp: string) => s
 // `aprRows` are every row an APR is shown for, where a line beside the table annualises more markets than it lists.
 const aprNote = (rows: readonly PerpBoardRow[], { apr = true, longShare = true, aprRows = rows }: { apr?: boolean; longShare?: boolean; aprRows?: readonly PerpBoardRow[] } = {}) => {
   const notes = [apr ? aprFootnote(aprRows) : null, parityNote(rows), longShare ? longShareNote(rows) : null].filter((note): note is string => !!note);
-  // The text writes the Long % hour day first, as the pane does.
-  const textNotes = [apr ? aprFootnote(aprRows) : null, parityNote(rows), longShare ? longShareNote(rows, observed, readerZoneLabel()) : null].filter((note): note is string => !!note);
+  // The text writes the Long % hour day first, as the pane does, labelling each bucket by its own instant's zone.
+  const textNotes = [apr ? aprFootnote(aprRows) : null, parityNote(rows), longShare ? longShareNote(rows, observed, readerZoneLabel) : null].filter((note): note is string => !!note);
   return notes.length ? { notes, textNotes } : {};
 };
 
