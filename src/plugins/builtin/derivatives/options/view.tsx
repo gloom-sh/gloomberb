@@ -109,8 +109,9 @@ import {
   strikeWindowValue,
 } from "./strike-window";
 import { logFailure } from "../../../../utils/log-failure";
-import { timestampFooterSegment } from "../../../../components/layout/pane/footer/freshness";
-import { formatReaderClockLabel, parseInstant } from "../../../../utils/utc-time";
+import { timestampFooterSegment, footerDate } from "../../../../components/layout/pane/footer/freshness";
+import { formatReaderClockLabel, parseInstant, readerDate } from "../../../../utils/utc-time";
+import { optionSessionExchange } from "../../shared/volatility/option-snapshot";
 
 /** The summary strip and analytics recompute from live quotes at most this often. */
 const OPTIONS_SUMMARY_THROTTLE_MS = 1_000;
@@ -202,6 +203,15 @@ function optionsSummaryItems({ spot, summary, enrichment, currency, ivRank }: {
   const putCallVolumeBlank = summary && summary.putCallVolumeRatio == null && summary.expirationVolume != null ? { detail: "no call volume" } : {};
   const putCallOpenInterestBlank = !summary || summary.putCallOpenInterestRatio != null ? {}
     : summary.uncounted.openInterest ? uncounted(summary.uncounted.openInterest, "an OI count", "OI") : { detail: "no call OI" };
+  const straddleStrike = enrichment?.expectedMove.strike ?? null;
+  const straddleMatchesUniqueAtm = straddleStrike != null && summary?.atmStrike != null
+    && Math.abs(straddleStrike - summary.atmStrike) <= 1e-6;
+  const straddleItem = (() => {
+    const base = move(enrichment?.expectedMove.straddle, enrichment?.expectedMove.straddlePercent);
+    if (!base.detail || straddleStrike == null || straddleMatchesUniqueAtm) return base;
+    const strikeTag = `K ${formatStrikeLabel(straddleStrike)}`;
+    return { ...base, detail: `${base.detail} · ${strikeTag}`, detailVariants: [`${base.detail} ${strikeTag}`, strikeTag] };
+  })();
   return [
     spot,
     { id: "atm-iv", label: "ATM IV", value: iv(summary?.atmImpliedVolatility) },
@@ -211,7 +221,7 @@ function optionsSummaryItems({ spot, summary, enrichment, currency, ivRank }: {
       id: "ivr", label: "IVR", value: whole(rank?.rank),
       detail: rank ? `pctl ${whole(rank.percentile)} · ${formatShortDate(rank.date, { year: false, utc: true })}` : undefined,
     }] : []),
-    { id: "straddle", label: "Straddle", ...move(enrichment?.expectedMove.straddle, enrichment?.expectedMove.straddlePercent) },
+    { id: "straddle", label: "Straddle", ...straddleItem },
     { id: "sigma", label: "1σ fit", ...move(enrichment?.expectedMove.sigma, enrichment?.expectedMove.sigmaPercent) },
     // Their signs read only with the detail (put less call; to the later expiry): see readableFigures.
     { id: "skew", label: "Skew", value: skew == null ? MISSING_VALUE : `${skew} pp`, detail: "25d P-C", detailVariants: ["P-C"] },
@@ -638,16 +648,21 @@ export function OptionsView({ width, height, focused, nestedInTabs = false, ivRa
   );
   const { status: quoteStatus, oldestLiveAt, liveCount, totalCount } = optionQuoteCoverage;
   const fullLive = quoteStatus === "live" && oldestLiveAt != null;
-  useRemoteUiNode(snapshot ? {
+  const snapshotSessionExchange = optionSessionExchange(asOfChain, effectiveExchange || undefined);
+  const snapshotWithSession = snapshot ? {
+    ...snapshot,
+    ...(snapshotSessionExchange ? { observations: [{ ...(snapshot.asOf ? { asOf: snapshot.asOf } : {}), sessionExchange: snapshotSessionExchange, ...(snapshot.status === "stale" ? { stale: true } : {}) }] } : {}),
+  } : null;
+  useRemoteUiNode(snapshotWithSession ? {
     role: "report-freshness",
     label: "Option quotes",
     getMetadata: () => fullLive ? {
       status: "live",
       asOf: new Date(oldestLiveAt).toISOString(),
       asOfLabel: "Visible bids/asks",
-      observations: [{ updatedAt: oldestLiveAt, dataSource: "live", stale: false }],
+      observations: [{ updatedAt: oldestLiveAt, dataSource: "live", stale: false, ...(snapshotSessionExchange ? { sessionExchange: snapshotSessionExchange } : {}) }],
     }
-      : quoteStatus === "mixed" ? { ...snapshot, asOfLabel: "Stored snapshot" } : snapshot,
+      : quoteStatus === "mixed" ? { ...snapshotWithSession, asOfLabel: "Stored snapshot" } : snapshotWithSession,
   } : null);
   useRemoteUiNode(snapshot && liveCount > 0 ? {
     role: "report-notice",
@@ -783,7 +798,9 @@ export function OptionsView({ width, height, focused, nestedInTabs = false, ivRa
   const shortBasisText = !footerSpot ? ""
     : footerSpot.basis === "future" ? `${footerSpot.futureSymbol ?? "VX"} ${formatModelSpotPrice(footerSpot.price)}`
       : footerSpot.vixSpotFallback ? `spot ^VIX ${formatModelSpotPrice(footerSpot.price)}`
-        : `${formatModelSpotPrice(footerSpot.price)} last ${formatReaderClockLabel(footerSpot.observedAt)}`;
+        : `${formatModelSpotPrice(footerSpot.price)} last ${readerDate(footerSpot.observedAt) === readerDate(Date.now())
+          ? formatReaderClockLabel(footerSpot.observedAt)
+          : footerDate(footerSpot.observedAt)?.full ?? formatReaderClockLabel(footerSpot.observedAt)}`;
   // The open interest's date, which its counts cannot be read without: while the chain shows OI it shortens but
   // stays, before the spot and the contract under the cursor give way, and a picture of the pane keeps it.
   const openInterestShown = shownFieldIds.includes("openInterest");
@@ -1069,6 +1086,7 @@ export function OptionsView({ width, height, focused, nestedInTabs = false, ivRa
   useOptionsAccessFooter({
     broker: !!optionQuoteBroker,
     chain,
+    closed: !optionsSessionOpen && !asOfChain?.venue,
     snapshot,
     unserved,
     error: unserved ? null : [error, underlyingStale ? "Underlying quote stale: Greeks and calculator unavailable" : null,

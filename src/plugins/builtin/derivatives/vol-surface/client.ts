@@ -14,6 +14,7 @@ import {
 } from "./model";
 import { abortable, abortError } from "../../../../utils/async-deadline";
 import { errorMessage } from "../../../../utils/errors";
+import { isOptionsChainEntryStale } from "../../shared/volatility/option-snapshot";
 import { expiredExpiryText, findListedExpiry, isLiveOptionExpiry, liveOptionExpiries, optionExpiryVenue, unlistedExpiryText } from "../../../../utils/option-expiry";
 import { optionModelSpot } from "../options/model-spot";
 import { logFailure } from "../../../../utils/log-failure";
@@ -177,8 +178,13 @@ export async function loadVolatilitySurface(
       const cached = models.get(expiration);
       if (cached?.entry === entry && cached.curve === curve) return cached.value;
       const rated = venueRated && !Number.isFinite(chain.rate) ? { ...chain, rate: 0 } : chain;
+      const stale = isOptionsChainEntryStale(entry, rated, now, request.instrument.exchange, {
+        symbol: request.instrument.symbol,
+        exchange: request.instrument.exchange,
+        instrumentType: request.quote?.instrumentType,
+      });
       const value = buildSurfaceExpiry({ chain: rated, expiration, spot, curve, settings, now,
-        source: entry.source, stale: !!entry.error || (entry.staleAt != null && entry.staleAt <= now), error });
+        source: entry.source, stale, error });
       models.set(expiration, { entry, curve, value });
       return value;
     });

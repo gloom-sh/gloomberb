@@ -1,5 +1,6 @@
 import type { HeadlessPaneFreshness } from "../../../../types/plugin";
 import { quoteObservation } from "../../shared/report-freshness";
+import { optionSessionExchange } from "../../shared/volatility/option-snapshot";
 import { alignedOptionQuoteTime, type ScenarioMarketSnapshot } from "./client";
 import { extendedSession, formatSpotTime } from "../options/model-spot";
 
@@ -23,7 +24,9 @@ export function scenarioFreshness(
       series: "Underlying quote",
     }] : []),
     ...(chainTime == null ? [] : [{ updatedAt: chainTime, series: "Option quotes", dataSource: chain?.dataSource,
-      delayMinutes: chain?.delayMinutes }]),
+      delayMinutes: chain?.delayMinutes,
+      ...(optionSessionExchange(chain, underlyingQuote?.exchangeName)
+        ? { sessionExchange: optionSessionExchange(chain, underlyingQuote?.exchangeName) } : {}) }]),
   ];
   return {
     ...(chain?.dataSource === "live" || chain?.dataSource === "delayed" ? { status: chain.dataSource } : {}),

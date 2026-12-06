@@ -591,7 +591,7 @@ function blankTimeNotes(rows: ReadonlyArray<{ event: string; country: string; ti
     if (!events.includes(named)) events.push(named);
     byNote.set(row.timeNote, events);
   }
-  return [...byNote].map(([note, events]) => `No time for ${events.join(", ")}: ${note.charAt(0).toLowerCase()}${note.slice(1)}.`);
+  return [...byNote].map(([note, events]) => `No time for ${events.join(", ")}: ${note.charAt(0).toLowerCase()}${note.slice(1).replace(/\.+$/, "")}.`);
 }
 
 /**

@@ -646,7 +646,7 @@ export function screenCoverage(
   }
   if (final.length) notes.push(`No options history: ${final.map((row) => row.symbol).join(", ")}.`);
   // Said plainly, whatever an older server words it as: no time is promised for a name whose history is not collected.
-  if (uncovered.length) notes.push(`Not collected, coverage for requested names is full: ${uncovered.map((row) => row.symbol).join(", ")}.`);
+  if (uncovered.length) notes.push(`Not collected (on-demand IV slots are full): ${uncovered.map((row) => row.symbol).join(", ")}.`);
   const pending = [...queued, ...backfilling, ...uncovered];
   return { notes, pending: pending.map((row) => row.symbol),
     missing: pending.filter((row) => row.iv30 == null && row.date == null).map((row) => row.symbol) };

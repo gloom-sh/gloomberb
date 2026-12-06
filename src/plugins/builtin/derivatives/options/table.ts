@@ -374,6 +374,20 @@ function formatOptionContractCell(
   }
 }
 
+/** The text drawn in one option-chain cell, without computing display colors (used by headless reports too). */
+export function formatOptionCellText(
+  row: OptionTableRow,
+  column: Pick<OptionColumn, "field" | "side" | "width">,
+): string {
+  if (column.field === "strike") return formatStrikeLabel(row.strike);
+  const contract = column.side === "call" ? row.call : row.put;
+  if (column.field === "iv") {
+    const iv = optionIvFields(contract, row.impliedVolatility, row.impliedVolatilityFilled);
+    return iv.ivSource === "stale quote" ? "stale" : formatIv(iv.iv ?? undefined, iv.ivSource === "filled");
+  }
+  return formatOptionContractCell(row, contract, column as OptionColumn);
+}
+
 export function renderOptionCell(
   row: OptionTableRow,
   column: OptionColumn,

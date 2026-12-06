@@ -1,11 +1,12 @@
-import type { PaneReportOptionDef, PaneSettingsDef, TickerResearchTabProps } from "../../../../types/plugin";
+import type { PaneSettingsDef, TickerResearchTabProps } from "../../../../types/plugin";
 import type { PluginModule } from "../../plugin-module";
 import { holdsActiveTicker } from "../../../../shares/pane-image";
 import { createTickerSurfacePaneTemplate } from "../../shared/ticker-surface";
 import type { OptionsViewProps } from "./types";
 import { OptionsView } from "./view";
 import { isKnownMutualFund } from "../../../../tickers/instrument-kind";
-import { expirationOptionSeconds, expiryIsoDate, OPTION_EXPIRATION_FORMAT, OPTION_EXPIRATION_PLACEHOLDER, readOptionExpiration } from "../../../../utils/option-expiry";
+import { readOptionExpiration } from "../../../../utils/option-expiry";
+import { OPTIONS_REPORT_OPTIONS, optionsHeadless } from "./headless";
 
 /** The registered chain shows IV rank; isolated view renders stay offline. */
 function OptionsPane(props: OptionsViewProps) {
@@ -20,11 +21,10 @@ import {
   LIVE_STREAMING_QUICK_SETTING,
   withLiveStreamingSetting,
 } from "../../../../state/hooks/live-streaming";
-import { OPTION_FIELD_DEFS, normalizeOptionColumnsOption, resolveOptionFieldIds } from "./table";
+import { OPTION_FIELD_DEFS, resolveOptionFieldIds } from "./table";
 import {
   STRIKE_WINDOW_PRESETS,
   STRIKE_WINDOW_SETTING,
-  normalizeStrikeWindowOption,
   resolveStrikeWindow,
   strikeWindowShortLabel,
   strikeWindowValue,
@@ -77,17 +77,6 @@ function optionsSettings(settings: Record<string, unknown>): PaneSettingsDef {
   };
 }
 
-/** `fn OMON AAPL --expiration 2028-01-21`: the expiry the chain opens at, as the pane setting a handoff sets. */
-const EXPIRATION_REPORT_OPTION: PaneReportOptionDef = {
-  key: "expiration",
-  aliases: ["expiry"],
-  type: "string",
-  placeholder: OPTION_EXPIRATION_PLACEHOLDER,
-  description: `The expiry to show, as ${OPTION_EXPIRATION_FORMAT}. Without it, the nearest one.`,
-  example: "--expiration 2028-01-21",
-  normalize: (value) => expiryIsoDate(expirationOptionSeconds(value)),
-};
-
 export const optionsModule: PluginModule = {
   panes: [
     {
@@ -95,6 +84,7 @@ export const optionsModule: PluginModule = {
       name: "Options",
       icon: "O",
       component: OptionsPane,
+      headless: optionsHeadless,
       defaultPosition: "right",
       shareItem: { ticker: true },
       tickerFollower: true,
@@ -105,25 +95,7 @@ export const optionsModule: PluginModule = {
       quickSettings: [LIVE_STREAMING_QUICK_SETTING],
       settings: (context) => withLiveStreamingSetting(optionsSettings(context.settings), context.settings),
       tableExport: true,
-      reportOptions: [EXPIRATION_REPORT_OPTION, {
-        key: STRIKE_WINDOW_SETTING,
-        aliases: ["delta"],
-        type: "string",
-        placeholder: "all|count|delta band",
-        description: "Strikes to list: all (the default), a count either side of the money such as 10, "
-          + "or a call or put delta band such as 0.70-0.90. --delta 0.70-0.90 reads the same",
-        example: "--strikes 0.70-0.90",
-        normalize: normalizeStrikeWindowOption,
-      }, {
-        key: "columns",
-        settingKey: "optionColumnIds",
-        type: "string",
-        placeholder: "fields",
-        description: `Fields mirrored around the strike, in order, as the Columns setting picks them: ${OPTION_FIELD_DEFS.map((field) => field.id).join(", ")}. `
-          + "costOfSpot (the put's midpoint as a percent of spot) shows on the put side only",
-        example: "--columns bid,ask,spread,delta,openInterest,extrinsicPerYear",
-        normalize: normalizeOptionColumnsOption,
-      }],
+      reportOptions: OPTIONS_REPORT_OPTIONS,
     },
   ],
 

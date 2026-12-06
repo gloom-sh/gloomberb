@@ -27,7 +27,7 @@ import { logFailure } from "../../../../utils/log-failure";
 import { CLOUD_QUOTE_DELAY_MINUTES } from "../../../../api-client/plan-rules";
 import { surfaceFeedFreshness } from "./live";
 import {
-  expiryFeedFields, expiryStamp, expiryStampText, formatIv, formatPrice, formatVolPoints, HIDDEN_SLOPE_TEXT, HIDDEN_YIELD_TEXT, selectSurfaceExpiry, surfaceForwardRow, surfaceSkewRow,
+  blankGridExpiryNotes, expiryFeedFields, expiryStamp, expiryStampText, formatIv, formatPrice, formatVolPoints, HIDDEN_SLOPE_TEXT, HIDDEN_YIELD_TEXT, selectSurfaceExpiry, surfaceForwardRow, surfaceSkewRow,
   surfaceExpiryGaps, surfaceSettlementTime, surfaceSmileRows, surfaceSpotBasisLabel, surfaceTermAtmLabel, surfaceTermRows, surfaceThirtyDayAtm, TERM_SLOPE_MIN_DAYS,
   type SurfaceForwardRow, type SurfaceSkewRow,
 } from "./tables";
@@ -67,32 +67,42 @@ const level = (value: unknown) => { const at = number(value); return at == null 
 const points = (value: unknown) => formatVolPoints(number(value));
 const days = (value: unknown) => typeof value === "number" ? value.toFixed(value < 10 ? 1 : 0) : MISSING_VALUE;
 
-function surfaceSections(snapshot: SurfaceSnapshot, axis: SurfaceAxis, tenors: "listed" | "fixed"): HeadlessBundleSection[] {
+function surfaceSections(snapshot: SurfaceSnapshot, axis: SurfaceAxis, tenors: "listed" | "fixed"): {
+  sections: HeadlessBundleSection[];
+  blankGridNotes: ReturnType<typeof blankGridExpiryNotes>;
+} {
   const grid = buildSurfaceGrid(snapshot, { axis, tenors });
-  return [
-    // One row per tenor, one IV column per coordinate, as the pane's Table tab lays it out.
-    { title: "Surface", columns: [
-      { key: "tenor", header: "Expiry / tenor" },
-      ...(grid.rows[0]?.cells.map((cell, index) => ({ key: String(index), header: surfaceCoordinateLabel(axis, cell.coordinate, index),
-        format: (value: unknown) => typeof value === "number" ? `${(value * 100).toFixed(1)}%` : MISSING_VALUE })) ?? []),
-    ], rows: grid.rows.map((row) => ({ tenor: `${row.label}${row.extrapolated ? " E" : row.interpolated ? " I" : ""}`,
-      ...Object.fromEntries(row.cells.map((cell, index) => [String(index), cell.volatility])) })) },
-    { title: "Expiries", columns: [
-      { key: "expiry", header: "Expiry", textFormat: expiryText }, { key: "state", header: "State" }, { key: "forward", header: "Forward", format: level },
-      { key: "rate", header: "Rate", format: (value) => typeof value === "number" ? `${(value * 100).toFixed(2)}%` : MISSING_VALUE }, { key: "fit", header: "Fit" }, { key: "asOf", header: "As of" },
-    ], rows: snapshot.expiries.map((expiry) => ({ ...expiry, expiry: expiryStamp(expiry.expiration), fit: expiry.fit?.method ?? null })) },
-  ];
+  const blankGridNotes = blankGridExpiryNotes(snapshot, grid, axis);
+  const offGrid = new Set(blankGridNotes.map((entry) => entry.expiration));
+  return {
+    blankGridNotes,
+    sections: [
+      // One row per tenor, one IV column per coordinate, as the pane's Table tab lays it out.
+      { title: "Surface", columns: [
+        { key: "tenor", header: "Expiry / tenor" },
+        ...(grid.rows[0]?.cells.map((cell, index) => ({ key: String(index), header: surfaceCoordinateLabel(axis, cell.coordinate, index),
+          format: (value: unknown) => typeof value === "number" ? `${(value * 100).toFixed(1)}%` : MISSING_VALUE })) ?? []),
+      ], rows: grid.rows.map((row) => ({ tenor: `${row.label}${row.extrapolated ? " E" : row.interpolated ? " I" : ""}`,
+        ...Object.fromEntries(row.cells.map((cell, index) => [String(index), cell.volatility])) })) },
+      { title: "Expiries", columns: [
+        { key: "expiry", header: "Expiry", textFormat: expiryText },
+        { key: "state", header: "State", textFormat: (value, row) => value === "ready" && offGrid.has((row as { expiration?: number }).expiration ?? -1) ? "ready (off-grid)" : String(value ?? MISSING_VALUE) },
+        { key: "forward", header: "Forward", format: level },
+        { key: "rate", header: "Rate", format: (value) => typeof value === "number" ? `${(value * 100).toFixed(2)}%` : MISSING_VALUE }, { key: "fit", header: "Fit" }, { key: "asOf", header: "As of" },
+      ], rows: snapshot.expiries.map((expiry) => ({ ...expiry, expiry: expiryStamp(expiry.expiration), fit: expiry.fit?.method ?? null })) },
+    ],
+  };
 }
 
 /** The selected expiry's clean quotes against its fitted smile. */
-function smileSections(snapshot: SurfaceSnapshot, requested: number | null): {
+function smileSections(snapshot: SurfaceSnapshot, requested: number | null, sessionExchange?: string): {
   sections: HeadlessBundleSection[]; errors: string[]; freshness?: HeadlessPaneFreshness;
 } {
   const expiry = selectSurfaceExpiry(snapshot, requested);
   // An unlisted request is already an error naming the listed dates.
   if (!expiry) return { sections: [], errors: requested == null ? ["No expiry loaded"] : [] };
   // The quotes are one chain's, so its observation dates the report, as the pane's smile is dated.
-  const freshness = surfaceFeedFreshness({ expiries: [expiry] }, CLOUD_QUOTE_DELAY_MINUTES) ?? undefined;
+  const freshness = surfaceFeedFreshness({ expiries: [expiry] }, CLOUD_QUOTE_DELAY_MINUTES, { sessionExchange }) ?? undefined;
   if (!expiry.fit || expiry.points.length < 2) {
     return { sections: [], freshness, errors: [`${expiryStamp(expiry.expiration)}: no clean quoted smile`] };
   }
@@ -314,12 +324,18 @@ export const volSurfaceHeadless: HeadlessPaneDefinition<"bundle"> = {
     // Calendar arbitrage compares expiries, so it belongs to the whole surface.
     const warnings = [...expiryWarnings, ...snapshot.warnings.filter((warning) => !perExpiry.has(warning))
       .map((warning) => ({ expiry: "All", warning }))];
-    const smile = tab === "smile" ? smileSections(snapshot, requested) : null;
+    const sessionExchange = coin ? undefined : (instrument.exchange?.trim() || "NYSE");
+    const smile = tab === "smile" ? smileSections(snapshot, requested, sessionExchange) : null;
+    const surfaceView = tab === "surface" || tab === "table" ? surfaceSections(snapshot, axis, args.options.tenors as "listed" | "fixed") : null;
     // The report prints the view it was asked for, as the pane opens on it.
     const view: HeadlessBundleSection[] = tab === "smile" ? smile!.sections
       : tab === "term" ? [termSection(snapshot, axis, readings), ...readings.length ? [scheduledReleasesSection(readings)] : []]
       : tab === "skew" ? [skewSection(snapshot)] : tab === "forwards" ? [forwardsSection(snapshot)]
-      : surfaceSections(snapshot, axis, args.options.tenors as "listed" | "fixed");
+      : surfaceView!.sections;
+    const allWarnings = [
+      ...warnings,
+      ...(surfaceView?.blankGridNotes.map(({ expiry, warning }) => ({ expiry, warning })) ?? []),
+    ];
     const dvolRead = dvolLoad ? await dvolLoad : null;
     const dvol = dvolRead instanceof Error ? dvolRead : dvolRead?.payload ?? null;
     // Chains and DVOL kept from an earlier load end the report with when the oldest was saved.
@@ -327,7 +343,7 @@ export const volSurfaceHeadless: HeadlessPaneDefinition<"bundle"> = {
       .filter((at): at is number => at != null);
     const savedCopy = <T>(value: T) => savedAts.length ? servedFromSavedCopy(value, Math.min(...savedAts)) : value;
     const settles = surfaceSettlementTime(snapshot);
-    const liveFeed = snapshot.stored ? null : surfaceFeedFreshness(snapshot, CLOUD_QUOTE_DELAY_MINUTES);
+    const liveFeed = snapshot.stored ? null : surfaceFeedFreshness(snapshot, CLOUD_QUOTE_DELAY_MINUTES, { sessionExchange });
     // A live chain with no expiry fitted leads with its quotes, as the pane does: what failed the cleaning. Outside
     // the US options session it adds whether a stored close stands in, when options reopen and IV30 at the last
     // close, and promises no surface at the open. A coin's options trade around the clock.
@@ -351,8 +367,8 @@ export const volSurfaceHeadless: HeadlessPaneDefinition<"bundle"> = {
         ...(dvol && !(dvol instanceof Error) ? [dvolSection(dvol, available ? snapshot : null)] : []),
         ...view,
         // The pane lists these (arbitrage, SVI fallback) beside the surface; here each names its expiry.
-        ...(warnings.length ? [{ title: "Warnings", columns: [{ key: "expiry", header: "Expiry", textFormat: expiryText }, { key: "warning", header: "Warning" }],
-          rows: warnings }] : []),
+        ...(allWarnings.length ? [{ title: "Warnings", columns: [{ key: "expiry", header: "Expiry", textFormat: expiryText }, { key: "warning", header: "Warning" }],
+          rows: allWarnings }] : []),
       ],
       complete: available && snapshot.failures.length === 0 && snapshot.expiries.every((expiry) => expiry.state === "ready"),
       unavailableSymbols: available ? [] : [symbol],

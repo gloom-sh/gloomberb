@@ -4,6 +4,11 @@ import { valueOption } from "../../shared/volatility";
 import { getExtendedSessionDisplay } from "../../../../market-data/market/status";
 import { createTestQuote } from "../../../../test-support/data-provider";
 import { draftFromParams } from "../options-calculator/model";
+import { optionsHeadless } from "./headless";
+import { createTestDataProvider } from "../../../../test-support/data-provider";
+import { createDefaultConfig } from "../../../../types/config";
+import type { HeadlessPaneContext, HeadlessPaneLoadArgs } from "../../../../types/headless";
+import { titleCase } from "../../../../components/ui/header-case";
 import { buildChainCalcParams } from "./calc-seed";
 import { latestOptionSpot, modelSpotStamp, optionChainValuationTime, optionModelSpot, vixOptionModelSpot } from "./model-spot";
 import { isStaleOptionLast } from "./market-reference";
@@ -588,4 +593,82 @@ test("OMON ^VIX forward-mode IV, Greeks, and calculator handoff carry the matche
     symbol: "BTC-USD", row: row24, side: "call", spot: vxForward, rate: 0, dividendYield: 0, valuation,
   })!;
   expect(draftFromParams(zeroParams)).toMatchObject({ rate: 0, dividendYield: 0 });
+});
+
+test("calculateOptionsSummary exposes atmStrike/atmStrikes and represents equally-near ATM ties accurately", async () => {
+  const expiration = Date.UTC(2027, 0, 15) / 1000;
+  const now = Date.UTC(2026, 11, 4, 21, 0);
+  const spot = 57.06;
+  const chain: OptionsChain = {
+    underlyingSymbol: "FXY",
+    expirationDates: [expiration],
+    asOf: new Date(now).toISOString(),
+    calls: [
+      { ...contract(57, 0.084, 50, 200), expiration, bid: 0.40, ask: 0.95, lastPrice: 0.80 },
+      { ...contract(58, 0.097, 80, 400), expiration, bid: 0.40, ask: 0.45, lastPrice: 0.46 },
+    ],
+    puts: [
+      { ...contract(57, 0.084, 5, 100), expiration, bid: 0.40, ask: 0.70, lastPrice: 0.50 },
+      { ...contract(58, 0.097, 5, 200), expiration, bid: 1.00, ask: 1.30, lastPrice: 1.10 },
+    ],
+  };
+  const vols = solveChainVolatilities(chain, spot, 0, now);
+  const summary = calculateOptionsSummary(chain, spot, [], vols);
+  expect(summary.atmStrike).toBe(57);
+  expect(summary.atmStrikes).toEqual([57]);
+  expect(summary.atmImpliedVolatility).toBeGreaterThan(0);
+
+  // When spot sits midway between two equally-near strikes (57 and 58), atmStrike is null and atmStrikes holds both.
+  const tiedSpot = 57.5;
+  const tiedChain: OptionsChain = {
+    underlyingSymbol: "FXY",
+    expirationDates: [expiration],
+    asOf: new Date(now).toISOString(),
+    calls: [
+      { ...contract(57, 0.10, 50, 500), expiration, bid: 1.10, ask: 1.20, lastPrice: 1.15 },
+      { ...contract(58, 0.12, 50, 500), expiration, bid: 0.60, ask: 0.70, lastPrice: 0.65 },
+    ],
+    puts: [
+      { ...contract(57, 0.10, 50, 500), expiration, bid: 0.55, ask: 0.65, lastPrice: 0.60 },
+      { ...contract(58, 0.12, 50, 500), expiration, bid: 1.05, ask: 1.15, lastPrice: 1.10 },
+    ],
+  };
+  const tiedVols = solveChainVolatilities(tiedChain, tiedSpot, 0, now);
+  const tiedSummary = calculateOptionsSummary(tiedChain, tiedSpot, [], tiedVols);
+  expect(tiedSummary.atmStrike).toBeNull();
+  expect(tiedSummary.atmStrikes).toEqual([57, 58]);
+  expect(tiedSummary.atmImpliedVolatility).toBeCloseTo((tiedVols.byStrike.get(57)! + tiedVols.byStrike.get(58)!) / 2, 10);
+
+  // Even when the straddle picks the first of the two tied strikes (57), OMON keeps K 57 visible in text and JSON.
+  const quote = createTestQuote({ symbol: "FXY", price: tiedSpot, regularClose: tiedSpot, marketState: "CLOSED", lastUpdated: now });
+  const args: HeadlessPaneLoadArgs = { rawArgument: "FXY", argument: "FXY", symbols: ["FXY"], options: { expiration: "2027-01-15" } };
+  const ctx: HeadlessPaneContext = {
+    marketData: createTestDataProvider({
+      getQuote: async () => quote,
+      getTickerFinancials: async () => ({ quote, annualStatements: [], quarterlyStatements: [], priceHistory: [] }),
+      getOptionsChain: async () => tiedChain,
+      getPriceHistoryForResolution: async () => [],
+      getCorporateActions: async () => ({ symbol: "FXY", dividends: [], splits: [], earnings: [], coverage: { dividends: "available", splits: "available" } }),
+    }),
+    apiClient: {
+      getCloudYieldCurve: async () => [{ maturity: "1M", maturityYears: 1 / 12, yield: 4, asOf: "2026-12-04" }],
+      impliedVolatility: async () => { throw new Error("not needed"); },
+      optionsPositioning: async () => { throw new Error("not needed"); },
+    } as unknown as HeadlessPaneContext["apiClient"],
+    config: createDefaultConfig("."),
+    signal: new AbortController().signal,
+  };
+  const report = await optionsHeadless.load(args, ctx);
+  const summarySection = report.sections.find((s) => s.title === "Summary");
+  const straddleEntry = summarySection && "entries" in summarySection
+    ? summarySection.entries?.find((entry) => entry.key === "straddle") : null;
+  expect(report.metadata?.atmStrike).toBeNull();
+  expect(report.metadata?.atmStrikes).toEqual([57, 58]);
+  expect(report.metadata?.straddleStrike).toBe(57);
+  expect(straddleEntry?.formatted).toContain("K 57");
+});
+
+test("titleCase preserves author-written casing inside parenthetical qualifiers", () => {
+  expect(titleCase("Price Return (continuous futures; includes rolls)")).toBe("Price Return (continuous futures; includes rolls)");
+  expect(titleCase("price return (continuous futures)")).toBe("Price Return (continuous futures)");
 });

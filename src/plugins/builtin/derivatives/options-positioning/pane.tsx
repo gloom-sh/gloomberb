@@ -93,7 +93,8 @@ import {
   strikeAxis,
   type PositioningTab,
 } from "./model";
-import { formatReaderClockLabel, parseInstant } from "../../../../utils/utc-time";
+import { footerDate } from "../../../../components/layout/pane/footer/freshness";
+import { formatReaderClockLabel, parseInstant, readerDate } from "../../../../utils/utc-time";
 
 const PANELS = [{ id: "main" }];
 const EXPIRY_PREVIOUS_KEY = "[";
@@ -348,8 +349,14 @@ function OptionsPositioningView({ width, height, focused, symbol }: PaneProps & 
     ...(savedAt != null ? [savedCopyFooterSegment("saved-copy", savedAt)] : []),
     ...(accessSegment ? [accessSegment] : []),
     ...(venue ? [{ id: "venue", parts: [{ text: venue, tone: "muted" as const }] }] : []),
-    // A venue that publishes open interest by the minute (Deribit) says when it was read.
-    ...(venue && data?.oiAsOf ? [{ id: "oi-date", parts: [{ text: `OI as of ${formatReaderClockLabel(parseInstant(data.oiAsOf))}`, tone: "muted" as const }] }]
+    // A venue that publishes open interest by the minute (Deribit) says when it was read (dated when not today).
+    ...(venue && data?.oiAsOf ? (() => {
+      const at = parseInstant(data.oiAsOf);
+      const stamp = Number.isFinite(at) && readerDate(at) !== readerDate(Date.now())
+        ? footerDate(at)?.full ?? formatReaderClockLabel(at)
+        : formatReaderClockLabel(at);
+      return [{ id: "oi-date", parts: [{ text: `OI as of ${stamp}`, tone: "muted" as const }] }];
+    })()
       : data?.oiDate ? [{ id: "oi-date", parts: [{ text: `OI as of ${shortDate(data.oiDate)}`, tone: "muted" as const }] }] : []),
     ...(changes && tab !== "gex" ? [{ id: "oi-change", parts: [{ text: `chg since ${shortDate(data!.previousOiDate!)}`, tone: "muted" as const }] }] : []),
   ], [accessSegment, changes, data?.oiAsOf, data?.oiDate, data?.previousOiDate, savedAt, tab, venue]);

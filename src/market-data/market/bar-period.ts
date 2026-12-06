@@ -1,6 +1,9 @@
 import { utcDay as utcDate } from "../../utils/day-format";
-import { isCurrencyPairListing, fxTradingDayAt } from "../../utils/fx-market-hours";
-import { zonedDateKey } from "../../utils/zoned-date-time";
+import { canonicalExchange } from "../../utils/exchanges";
+import { fxTradingDayAt, isCurrencyPairListing } from "../../utils/fx-market-hours";
+import { zonedDateKey, zonedWallClockToUtcMs } from "../../utils/zoned-date-time";
+import { isPublishedFuturesClosure, isPublishedFuturesVenue } from "../published-futures-sessions";
+import { futuresSessionCloseAt, futuresTradingDayAt, isFuturesWeekVenue } from "./futures-week";
 import {
   isAlwaysOpenExchange,
   isRegularSessionTime,
@@ -84,6 +87,37 @@ export function barLastSession(date: string, period: BarPeriod, venue: string | 
   return utcDate(day) >= start ? utcDate(day) : null;
 }
 
+/** The last weekday (Mon-Fri) in `[start, end)`, or null when none falls in the period. */
+function lastWeekdayInPeriod(start: string, end: string): string | null {
+  let day = Date.parse(`${end}T00:00:00Z`) - DAY_MS;
+  while ([0, 6].includes(new Date(day).getUTCDay())) day -= DAY_MS;
+  const iso = utcDate(day);
+  return iso >= start ? iso : null;
+}
+
+/** The last futures trading day in `[start, end)`, skipping weekends and published full futures holidays. */
+function lastFuturesSessionInPeriod(start: string, end: string, venue: string): string | null {
+  const canonical = canonicalExchange(venue);
+  const hasCalendar = isPublishedFuturesVenue(canonical);
+  let day = Date.parse(`${end}T00:00:00Z`) - DAY_MS;
+  while (utcDate(day) >= start) {
+    const weekday = new Date(day).getUTCDay();
+    const iso = utcDate(day);
+    if (weekday !== 0 && weekday !== 6 && (!hasCalendar || isPublishedFuturesClosure(canonical, iso) !== true)) {
+      return iso;
+    }
+    day -= DAY_MS;
+  }
+  return null;
+}
+
+/** The 17:00 America/New_York close instant for a given FX trading day (`YYYY-MM-DD`). */
+function fxSessionCloseAt(tradeDate: string): number | null {
+  const [year, month, day] = tradeDate.slice(0, 10).split("-").map(Number);
+  if (!year || !month || !day) return null;
+  return zonedWallClockToUtcMs("America/New_York", year, month, day, 17, 0, 0);
+}
+
 /**
  * Whether the weekly or monthly bar dated `date` (in its period, periodEnd)
  * was still forming at `now`, and through which day: October's monthly bar
@@ -91,8 +125,10 @@ export function barLastSession(date: string, period: BarPeriod, venue: string | 
  * venue trades a regular session in the period or has one still to come in
  * it, so October's bar is complete once the last session of October closes,
  * though the month runs on. A coin trades every day, so its bar forms until
- * the period's last UTC day ends. A venue whose sessions are unknown is read
- * by the calendar alone, with no day to name. Null for a complete bar.
+ * the period's last UTC day ends. FX (CCY), CME/ICE/CFE futures, and other
+ * weekday venues without a regular-session calendar are complete once their
+ * last trading session in the period closes (17:00 New York for FX, 16:00
+ * Central for covered futures). Null for a complete bar.
  */
 export function barPeriodToDate(date: string, period: BarPeriod, venue: string | undefined, now: number): BarPeriodToDate | null {
   const start = date.slice(0, 10);
@@ -102,8 +138,24 @@ export function barPeriodToDate(date: string, period: BarPeriod, venue: string |
   if (!timeZone) {
     const today = utcDate(now);
     if (today >= end) return null;
-    if (venue && isCurrencyPairListing(undefined, venue)) return { period, through: fxDayInPeriod(start, end, now) };
-    return { period, through: venue && isAlwaysOpenExchange(venue) && today >= start ? today : null };
+    if (venue && isAlwaysOpenExchange(venue)) return { period, through: today >= start ? today : null };
+    const lastWeekday = lastWeekdayInPeriod(start, end);
+    if (venue && isCurrencyPairListing(undefined, venue)) {
+      const lastCloseAt = lastWeekday ? fxSessionCloseAt(lastWeekday) : null;
+      if (lastCloseAt != null && now >= lastCloseAt) return null;
+      return { period, through: fxDayInPeriod(start, end, now) };
+    }
+    if (venue && isFuturesWeekVenue(venue)) {
+      const lastSession = lastFuturesSessionInPeriod(start, end, venue) ?? lastWeekday;
+      const lastCloseAt = lastSession ? futuresSessionCloseAt(venue, lastSession) : null;
+      if (lastCloseAt != null && now >= lastCloseAt) return null;
+      const tradeDay = futuresTradingDayAt(venue, now);
+      const through = tradeDay == null || tradeDay < start ? null
+        : tradeDay < end ? tradeDay : lastSession;
+      return { period, through };
+    }
+    if (lastWeekday != null && today > lastWeekday) return null;
+    return { period, through: null };
   }
   const today = zonedDateKey(now, timeZone);
   if (isRegularSessionTime(venue, now) && today >= start && today < end) return { period, through: today };

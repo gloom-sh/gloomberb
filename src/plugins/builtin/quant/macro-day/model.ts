@@ -1,5 +1,6 @@
 import { MISSING_VALUE } from "../../../../utils/format";
 import type { EarningsTiming } from "../../../../api-client/earnings";
+import { rollAdjustedHistory } from "../../../../market-data/futures-roll-returns";
 import type { PricePoint } from "../../../../types/financials";
 import { zonedDateTimeParts } from "../../../../utils/zoned-date-time";
 import { toBasisPoints } from "../../../../utils/basis-points";
@@ -237,10 +238,11 @@ export function projectMacroDays(history: readonly PricePoint[], options: {
 }): MacroDayModel {
   const { coveredThrough } = options;
   const basis = options.basis ?? macroDayMoveBasis(options.symbol);
+  const bars = basis === "return" ? rollAdjustedHistory(history, options.symbol).points : history;
   const byDate = new Map<string, number>();
   // A pair's sessions whose close the source copied from the open, which nothing rebuilt: no move into or out of them is a day's.
   const copied = new Set<string>();
-  for (const point of history) {
+  for (const point of bars) {
     const time = new Date(point.date).getTime();
     // A yield can sit at zero or below it; a price cannot.
     if (!Number.isFinite(time) || !Number.isFinite(point.close) || (basis === "return" && point.close <= 0)) continue;

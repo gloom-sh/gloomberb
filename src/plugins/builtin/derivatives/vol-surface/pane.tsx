@@ -51,14 +51,15 @@ import { VolatilitySurface } from "./surface";
 import { SmileChart, TermChart } from "./charts";
 import { loadSurfaceEvents, releaseSearchDay, surfaceEventReadings } from "./events";
 import { surfaceCoordinateLabel } from "./headless";
-import { expiryLabel, expiryStamp, formatIv, formatPrice, selectSurfaceExpiry, surfaceExpiryTable, surfaceSpotBasisLabel, surfaceTenorCell, surfaceThirtyDayAtm } from "./tables";
+import { blankGridExpiryNotes, expiryLabel, expiryStamp, formatIv, formatPrice, selectSurfaceExpiry, surfaceExpiryTable, surfaceSpotBasisLabel, surfaceTenorCell, surfaceThirtyDayAtm } from "./tables";
 import { findListedExpiry, unlistedExpiryText } from "../../../../utils/option-expiry";
 import { dvolCurrency, dvolGap, loadDvol, type DvolPayload } from "../../macro/volatility/dvol";
 import {
   COIN_OPTIONS_HINT, fxVolatilityNote, isCoinWithoutOptions, optionsListingCoverageTitle, optionsUnavailableHint, optionsUnavailableTitle,
 } from "../../../../market-data/options-alternatives";
 import { parsePublicTickerKey } from "../../../../utils/exchanges";
-import { formatReaderClockLabel, parseInstant } from "../../../../utils/utc-time";
+import { footerDate } from "../../../../components/layout/pane/footer/freshness";
+import { formatReaderClockLabel, parseInstant, readerDate } from "../../../../utils/utc-time";
 
 /** DVOL moves with the book; Gloom Cloud reads it once a minute. */
 const DVOL_REFRESH_MS = 5 * 60_000;
@@ -75,9 +76,13 @@ function dvolStats(dvol: DvolPayload | null | undefined, atm: number | null): St
   const atmPoints = atm == null ? null : atm * 100;
   const gap = dvolGap(latest.value, atmPoints);
   const signed = (value: number) => `${value > 0 ? "+" : ""}${value.toFixed(2)}`;
+  const dvolAt = parseInstant(latest.at);
+  const dvolStamp = readerDate(dvolAt) === readerDate(Date.now())
+    ? formatReaderClockLabel(dvolAt)
+    : footerDate(dvolAt)?.full ?? formatReaderClockLabel(dvolAt);
   return [
-    { id: "dvol", label: "DVOL", value: latest.value.toFixed(2), detail: formatReaderClockLabel(parseInstant(latest.at)),
-      detailVariants: [formatReaderClockLabel(parseInstant(latest.at)), ""] },
+    { id: "dvol", label: "DVOL", value: latest.value.toFixed(2), detail: dvolStamp,
+      detailVariants: [dvolStamp, ""] },
     { id: "dvol-change", label: "DVOL 1D", value: change == null ? MISSING_VALUE : signed(change), detail: "vol pts" },
     { id: "atm30", label: "30D ATM", value: atmPoints == null ? MISSING_VALUE : atmPoints.toFixed(2),
       ...(gap == null ? {} : { detail: `${signed(gap)} vs DVOL`, detailVariants: [`${signed(gap)} vs DVOL`, ""] }) },
@@ -452,7 +457,11 @@ export function VolSurfacePane({ focused, width, height }: PaneProps) {
   for (const entry of snapshot?.expiries ?? []) {
     for (const warning of entry.warnings) expiryWarnings.set(warning, [...expiryWarnings.get(warning) ?? [], entry.expiration]);
   }
+  const blankGridNotices = snapshot && grid && (activeTab === "surface" || activeTab === "table")
+    ? blankGridExpiryNotes(snapshot, grid, axis).map(({ expiration, warning }) => `${expiryLabel(expiration)}: ${warning}`)
+    : [];
   const notices = fateNote ? [] : [...(snapshot?.warnings ?? []).filter((warning) => !expiryWarnings.has(warning)), ...failures,
+    ...blankGridNotices,
     ...(activeTab === "surface" && sheet?.omitted.length ? [`3D sheet omits ${sheet.omitted.map((entry) => expiryLabel(entry.expiration)).join(", ")}: smile fit fell back to interpolation (shown in Table)`] : []),
     ...[...expiryWarnings].map(([warning, expirations]) => `${expirations.length > 1 && expirations.length === snapshot?.expiries.length
       ? "All expiries" : expirations.map(expiryLabel).join(", ")}: ${warning}`),
@@ -466,9 +475,11 @@ export function VolSurfacePane({ focused, width, height }: PaneProps) {
       ? [`${expiryLabel(pinned)}: ${unlistedExpiryText(pinned, snapshot.catalogue)}`] : []),
     ...(active.error ? [active.error] : []), ...(liveRefresh.error ? [liveRefresh.error] : [])];
   const spotBasis = snapshot && !snapshot.stored ? surfaceSpotBasisLabel(snapshot) : null;
+  const surfaceSessionExchange = coin ? undefined : (target?.effectiveExchange?.trim() || "NYSE");
+  const surfaceClosed = !coin && !optionsOpen;
   // What the quotes are and when they were observed; a reload moves the time.
   const freshness = !snapshot || snapshot.stored ? null
-    : active.savedAt == null ? surfaceFreshnessLabel(snapshot, CLOUD_QUOTE_DELAY_MINUTES) : null;
+    : active.savedAt == null ? surfaceFreshnessLabel(snapshot, CLOUD_QUOTE_DELAY_MINUTES, { closed: surfaceClosed }) : null;
   // A stored close, picked or standing in while the chain is closed, is dated by its session wherever the pane is read:
   // its footer, `fn OVDV --date` and a capture's status line all say it, never the live quote of the underlying.
   const storedDate = snapshot?.stored?.sessionDate ?? null;
@@ -476,7 +487,8 @@ export function VolSurfacePane({ focused, width, height }: PaneProps) {
   // A live chain is dated by the oldest quote the view shows, as its report is: the oldest loaded expiry's, the smile's
   // own expiry's.
   const liveFeed = snapshot && !snapshot.stored
-    ? surfaceFeedFreshness(activeTab === "smile" && selectedExpiry ? { expiries: [selectedExpiry] } : snapshot, CLOUD_QUOTE_DELAY_MINUTES) : null;
+    ? surfaceFeedFreshness(activeTab === "smile" && selectedExpiry ? { expiries: [selectedExpiry] } : snapshot,
+      CLOUD_QUOTE_DELAY_MINUTES, { sessionExchange: surfaceSessionExchange }) : null;
   useRemoteUiNode(liveFeed ? { role: "report-freshness", label: "Surface freshness", getMetadata: () => ({ ...liveFeed }) } : null);
   // The cell under the cursor on the views that have one: the quoted contract it came from, or the fitted value.
   const selectionStatus = !snapshot || !["surface", "table", "smile"].includes(activeTab) ? null
@@ -493,7 +505,13 @@ export function VolSurfacePane({ focused, width, height }: PaneProps) {
     info: [
       ...(active.loading ? [{ id: "loading", progress: true, parts: [{ text: snapshot && snapshot.loaded < snapshot.requested
         ? `loading ${snapshot.loaded}/${snapshot.requested} expiries` : "loading", tone: "muted" as const }] }] : []),
-      ...(storedSource ? [storedSource] : freshness ? splitDelayedStatus({ id: "source", parts: [{ text: freshness, tone: "muted" }] }) : []),
+      ...(storedSource ? [storedSource] : freshness ? splitDelayedStatus({
+        id: "source",
+        parts: [{ text: freshness, tone: "muted" }],
+        ...(surfaceClosed && freshness.includes("markets closed · ") ? {
+          variants: [[{ text: freshness.replace(/^[^·]*· /, "").replace(/, /, " ").replace("markets closed · as of ", "closed · "), tone: "muted" as const }]],
+        } : {}),
+      }) : []),
       // Chains (and a coin's DVOL) kept from an earlier load say when they were saved; anything else old says stale.
       ...(savedAt != null ? [savedCopyFooterSegment("saved-copy", savedAt)]
         : snapshot?.expiries.some((entry) => entry.stale) ? [{ id: "stale", parts: [{ text: "stale", tone: "warning" as const }] }] : []),
@@ -508,13 +526,13 @@ export function VolSurfacePane({ focused, width, height }: PaneProps) {
       ...(activeTab === "surface" && bitmapAvailable ? [
         { id: "axis", key: "d", label: deltaSurface ? "moneyness axis" : "delta axis", title: deltaSurface ? "Moneyness Axis" : "Delta Axis", onPress: () => setSurfaceAxis(deltaSurface ? "moneyness" : "delta") },
         { id: "reset", key: "0", label: "reset view", onPress: () => setCamera(DEFAULT_SURFACE3D_CAMERA) }] : []),
-      ...(storedDates.length ? [{ id: "history", key: "t", label: historyDate ? " live" : " stored dates", onPress: toggleHistory }] : []),
+      ...(storedDates.length ? [{ id: "history", key: "t", label: historyDate ? (surfaceClosed ? " last close" : " live") : " stored dates", onPress: toggleHistory }] : []),
       // Dates run newest first, so older is a step forward in the list.
       ...(historyDate ? [
         { id: "older", key: "<", label: "older", title: "Older Stored Date", onPress: () => stepHistory(1) },
         { id: "newer", key: ">", label: "newer", title: "Newer Stored Date", onPress: () => stepHistory(-1) }] : []),
     ],
-  }), [snapshot, freshness, storedSource, active.loading, historyDate, storedDates, selectedExpiry, activeTab, selectedCell, canLoadMore, camera, bitmapAvailable, selectionStatus, openChain, deltaSurface, savedAt]);
+  }), [snapshot, freshness, storedSource, active.loading, historyDate, storedDates, selectedExpiry, activeTab, selectedCell, canLoadMore, camera, bitmapAvailable, selectionStatus, openChain, deltaSurface, savedAt, surfaceClosed]);
   // Keys that move the selection without a footer hint of their own, listed in
   // the pane menu with their keys.
   const menuActions = useRef({ nextExpiry, stepSurfacePoint, zoomCamera });
@@ -598,7 +616,7 @@ export function VolSurfacePane({ focused, width, height }: PaneProps) {
             options: barSnapshot.catalogue.map((value) => ({ value: String(value), label: expiryLabel(value) })),
             onChange: (value: string) => setExpiration(Number(value)) },
           ...(storedDates.length ? [{ id: "date", label: "Date", value: shownDate ?? "", defaultValue: "",
-            options: [{ value: "", label: "Live" }, ...storedDates.map((date) => ({ value: date, label: formatDay(date) }))],
+            options: [{ value: "", label: surfaceClosed ? "Last close" : "Live" }, ...storedDates.map((date) => ({ value: date, label: formatDay(date) }))],
             onChange: (value: string) => setHistoryDate(value || null) }] : []),
         ]}
         meta={!snapshot ? undefined : snapshot.stored
@@ -609,7 +627,7 @@ export function VolSurfacePane({ focused, width, height }: PaneProps) {
           // A narrow terminal row keeps the spot whole and leaves out what follows it; the desktop clips in CSS.
           nativePaneChrome ? null : width - 2 - QUERY_BAR_GAP
             - ("Expiry ".length + expiryLabel(pinned ?? barExpiry?.expiration ?? 0).length + QUERY_BAR_GAP)
-            - (storedDates.length ? "Date ".length + (shownDate ? formatDay(shownDate) : "Live").length + QUERY_BAR_GAP : 0))} /> : null}
+            - (storedDates.length ? "Date ".length + (shownDate ? formatDay(shownDate) : (surfaceClosed ? "Last close" : "Live")).length + QUERY_BAR_GAP : 0))} /> : null}
       <PaneStatusBody loading={active.loading && !snapshot && !fateNote}
       error={!snapshot && !fateNote ? active.error : null} empty={!!fateNote || !snapshot && !active.loading}
       emptyTitle={fateNote ?? undefined} subject="volatility surface">

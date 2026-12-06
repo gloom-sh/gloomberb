@@ -47,7 +47,8 @@ import { isLiveOptionExpiry, readOptionExpiration } from "../../../../utils/opti
 import { parsePublicTickerKey } from "../../../../utils/exchanges";
 import { logFailure } from "../../../../utils/log-failure";
 import { errorMessage } from "../../../../utils/errors";
-import { formatReaderClockLabel } from "../../../../utils/utc-time";
+import { footerDate } from "../../../../components/layout/pane/footer/freshness";
+import { formatReaderClockLabel, readerDate } from "../../../../utils/utc-time";
 
 const EMPTY_ERRORS: string[] = [];
 const TABS = [{ value: "payoff", label: "Payoff" }, { value: "grid", label: "P&L grid" }, { value: "legs", label: "Legs" }];
@@ -343,11 +344,16 @@ export function OptionsScenarioPane({ width, height, focused }: PaneProps) {
   const spotTimed = !!spotStamp && spotStamp !== spotBasis;
   // A narrow row keeps the spot and its time before the rest.
   const shortSpotText = position ? `spot ${money(position.spot)} · ${formatSpotTime(live?.observedAt ?? position.asOf)}` : "";
+  const liveObservedStamp = live
+    ? (readerDate(live.observedAt) === readerDate(Date.now())
+      ? formatReaderClockLabel(live.observedAt, true)
+      : footerDate(live.observedAt)?.full ?? formatReaderClockLabel(live.observedAt, true))
+    : "";
   usePaneFooter("osa", () => ({ info: [
     ...(resource.loading ? [{ id: "loading", progress: true, parts: [{ text: "loading chain", tone: "muted" as const }] }] : []),
     ...(error ? [{ id: "error", parts: [{ text: error, tone: "warning" as const }] }] : []),
     ...(hedge.error ? [{ id: "hedge-error", parts: [{ text: hedge.error, tone: "warning" as const }] }] : []),
-    ...(live ? splitDelayedStatus({ id: "asof", parts: [{ text: `${live.basis} · ${spotText} · ${formatReaderClockLabel(live.observedAt, true)}`, tone: "muted" }],
+    ...(live ? splitDelayedStatus({ id: "asof", parts: [{ text: `${live.basis} · ${spotText} · ${liveObservedStamp}`, tone: "muted" }],
       variants: [[{ text: shortSpotText, tone: "muted" }]] })
       : position ? [{ id: "asof", parts: [{ text: `${spotText}${spotTimed ? "" : ` · ${formatSpotTime(position.asOf)}`} · ${market?.source ? "market" : "input assumptions"}${midVolatility}`, tone: "muted" as const }],
         variants: [[{ text: shortSpotText, tone: "muted" as const }]] }] : []),

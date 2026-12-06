@@ -1,6 +1,7 @@
 import type { HeadlessPaneFreshness } from "../../../../types/headless";
+import { footerDate } from "../../../../components/layout/pane/footer/freshness";
 import { surfaceSheetSnapshot, surfaceSheetTenors, type SurfaceExpiry, type SurfaceSnapshot } from "./model";
-import { formatReaderClockLabel, parseInstant } from "../../../../utils/utc-time";
+import { formatReaderClockLabel, parseInstant, readerDate } from "../../../../utils/utc-time";
 
 /** In session, while visible, a real-time surface reloads at this cadence. */
 export const SURFACE_LIVE_RELOAD_MS = 15_000;
@@ -49,15 +50,27 @@ export function stableSurfaceSheet<T extends SurfaceSnapshot>(snapshot: T, previ
  * What the surface's quotes are and when they were observed: the oldest
  * loaded expiry sets the as-of, so a slow slice is never passed off as fresh.
  * Real-time only when every loaded slice is; nothing here says "live".
+ * Timestamps from an earlier reader day carry their date (`footerDate`);
+ * closed US options sessions state `markets closed`.
  */
-export function surfaceFreshnessLabel(snapshot: SurfaceSnapshot, defaultDelayMinutes: number): string | null {
+export function surfaceFreshnessLabel(
+  snapshot: SurfaceSnapshot,
+  defaultDelayMinutes: number,
+  options: { closed?: boolean; now?: number } = {},
+): string | null {
   const loaded = snapshot.expiries.filter((entry) => entry.state !== "loading");
   if (!loaded.length) return null;
+  const now = options.now ?? Date.now();
   const realtime = loaded.filter((entry) => entry.dataSource === "live").length;
   const delay = Math.max(0, ...loaded.map((entry) => entry.dataSource === "live" ? 0 : entry.delayMinutes ?? 0)) || defaultDelayMinutes;
   const basis = realtime === loaded.length ? "real-time" : realtime > 0 ? "mixed real-time and delayed" : `${delay}m delayed`;
   const observed = loaded.map((entry) => entry.asOf ? parseInstant(entry.asOf) : Number.NaN).filter(Number.isFinite);
-  return observed.length ? `${basis} · as of ${formatReaderClockLabel(Math.min(...observed), true)}` : basis;
+  const earliest = observed.length ? Math.min(...observed) : null;
+  const stamp = earliest == null ? null
+    : readerDate(earliest) === readerDate(now)
+      ? formatReaderClockLabel(earliest, true)
+      : footerDate(earliest)?.full ?? formatReaderClockLabel(earliest, true);
+  return [basis, options.closed ? "markets closed" : null, stamp ? `as of ${stamp}` : null].filter(Boolean).join(" · ");
 }
 
 /**
@@ -65,15 +78,25 @@ export function surfaceFreshnessLabel(snapshot: SurfaceSnapshot, defaultDelayMin
  * oldest loaded expiry's quote time, real-time only when every slice is, else
  * delayed by the most any slice is, and stale when one is. A view of one
  * expiry (the smile) passes that expiry alone: every route dates a view by
- * the oldest quote it shows.
+ * the oldest quote it shows. When `sessionExchange` is set (US listed options),
+ * includes a session observation so closed-market reports state `markets closed`.
  */
-export function surfaceFeedFreshness(snapshot: Pick<SurfaceSnapshot, "expiries">, defaultDelayMinutes: number): Pick<HeadlessPaneFreshness, "asOf" | "status" | "delayMinutes"> | null {
+export function surfaceFeedFreshness(
+  snapshot: Pick<SurfaceSnapshot, "expiries">,
+  defaultDelayMinutes: number,
+  options: { sessionExchange?: string } = {},
+): Pick<HeadlessPaneFreshness, "asOf" | "status" | "delayMinutes" | "observations"> | null {
   const loaded = snapshot.expiries.filter((entry) => entry.state !== "loading");
   if (!loaded.length) return null;
   const observed = loaded.map((entry) => entry.asOf ? parseInstant(entry.asOf) : Number.NaN).filter(Number.isFinite);
-  const asOf = observed.length ? { asOf: new Date(Math.min(...observed)).toISOString() } : {};
-  if (loaded.some((entry) => entry.stale)) return { ...asOf, status: "stale" };
-  if (loaded.every((entry) => entry.dataSource === "live")) return { ...asOf, status: "live" };
+  const asOfIso = observed.length ? new Date(Math.min(...observed)).toISOString() : undefined;
+  const asOf = asOfIso ? { asOf: asOfIso } : {};
+  const stale = loaded.some((entry) => entry.stale);
+  const observations = options.sessionExchange
+    ? { observations: [{ ...(asOfIso ? { asOf: asOfIso } : {}), sessionExchange: options.sessionExchange, ...(stale ? { stale: true } : {}) }] }
+    : {};
+  if (stale) return { ...asOf, ...observations, status: "stale" };
+  if (loaded.every((entry) => entry.dataSource === "live")) return { ...asOf, ...observations, status: "live" };
   const delay = Math.max(0, ...loaded.map((entry) => entry.dataSource === "live" ? 0 : entry.delayMinutes ?? 0)) || defaultDelayMinutes;
-  return { ...asOf, status: "delayed", delayMinutes: delay };
+  return { ...asOf, ...observations, status: "delayed", delayMinutes: delay };
 }

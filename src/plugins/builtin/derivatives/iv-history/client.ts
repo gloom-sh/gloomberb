@@ -130,7 +130,7 @@ const IV_COVERAGE_REASONS: Partial<Record<IvCoverageStatus, string>> = {
 
 /** A name IV history does not collect, said plainly. */
 export function ivNotCollectedText(symbol: string, readings: boolean): string {
-  return `${symbol} IV history is ${readings ? "no longer" : "not"} collected: coverage for requested names is full.`;
+  return `${symbol} IV history is ${readings ? "no longer" : "not"} collected: on-demand IV slots are full.`;
 }
 
 /**
@@ -141,7 +141,7 @@ export function ivNotCollectedText(symbol: string, readings: boolean): string {
 export function ivRankReason(row: IvScreenRow | undefined): string | null {
   if (!row) return "no IV history";
   if (row.iv30?.rankNote) return row.iv30.rankNote;
-  if (row.warnings?.length) return `IV history ${row.latest ? "no longer" : "not"} collected, coverage full`;
+  if (row.warnings?.length) return `IV history ${row.latest ? "no longer" : "not"} collected; on-demand slots are full`;
   return IV_COVERAGE_REASONS[row.coverageStatus ?? row.status] ?? null;
 }
 export interface IvScreenPayload { version: 1; asOf: string; rows: IvScreenRow[] }

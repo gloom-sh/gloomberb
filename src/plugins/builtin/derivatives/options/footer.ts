@@ -78,6 +78,7 @@ function resolveOptionsDelayLabel(chain: OptionsChain | null | undefined): strin
 export function useOptionsAccessFooter({
   broker = false,
   chain,
+  closed = false,
   snapshot,
   error,
   focused,
@@ -92,6 +93,8 @@ export function useOptionsAccessFooter({
   /** The chain is a broker profile's, quoted by that broker: it has no Gloom Cloud delay to report or upgrade from. */
   broker?: boolean;
   chain: OptionsChain | null | undefined;
+  /** True when the underlying's options market is closed (never set for 24/7 coin options). */
+  closed?: boolean;
   snapshot: ReturnType<typeof optionSnapshotFreshness> | null;
   error?: string | null;
   focused: boolean;
@@ -146,7 +149,10 @@ export function useOptionsAccessFooter({
   // Rebuilt every render so the quote and trade ages keep counting with the stream.
   const info = [
     ...(savedAt != null ? [savedCopyFooterSegment("options-saved-copy", savedAt)] : []),
-    ...accessInfo, ...optionContractFooterSegments(reference, spreadColumnVisible),
+    ...accessInfo,
+    ...(closed && !unserved && snapshot?.status !== "stale"
+      ? [{ id: "options-market-closed", parts: [{ text: "markets closed", tone: "muted" as const }] }] : []),
+    ...optionContractFooterSegments(reference, spreadColumnVisible),
   ];
 
   usePaneStatusFooter({

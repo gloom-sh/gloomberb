@@ -32,21 +32,8 @@ export const EXCHANGE_OPTION = {
   description: "Listing exchange, for a symbol that trades in several places (same as SYMBOL:CODE)",
 };
 
-export interface ListingChoice {
-  key: string;
-  name: string | null;
-}
-
-export class ListingArgError extends Error {
-  constructor(
-    message: string,
-    readonly details?: string,
-    readonly choices?: readonly ListingChoice[],
-  ) {
-    super(message);
-    this.name = "ListingArgError";
-  }
-}
+import { ListingArgError, type ListingChoice } from "./error";
+export { ListingArgError, type ListingChoice };
 
 export interface ListingArg {
   symbol: string;

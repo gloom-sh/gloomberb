@@ -4,6 +4,8 @@ import { formingBarsStep } from "../../shared/forming-bars";
 import { realizedVolatility, REALIZED_VOLATILITY_WINDOWS } from "../../shared/volatility";
 import { DEFAULT_SURFACE_SETTINGS, pendingSurfaceExpiry, type SurfaceExpiry, type SurfaceSnapshot } from "../vol-surface/model";
 import { atmIvObservedLabel, projectCurrentAtmIv, projectRealizedVolatility, realizedVolatilityCloseFooter } from "./model";
+import { loadCurrentAtmIv } from "./client";
+import { fxProxyIvLessRv } from "./fx-proxy";
 import { setReaderClockZone } from "../../../../utils/utc-time";
 
 // The expected times are UTC's: every test reads them there, whatever the host's zone.
@@ -230,5 +232,110 @@ describe("current ATM IV reference", () => {
     expect(projectCurrentAtmIv(surface([expiry(30, { atmIV: NaN })])).reference).toBeNull();
     // With every short expiry withheld, a LEAPS was the nearest to 30 days.
     expect(projectCurrentAtmIv(surface([stale, expiry(451)])).reference).toBeNull();
+  });
+
+  test("continuous futures proxy basis and spread are driven from actual roll coverage, not the symbol alone", () => {
+    // Realistic served 6J=F shape: untagged historical bars before contract tagging begins,
+    // then tagged 6JZ26 bars covering the full 20-bar window and rolling to 6JH27 on the final bar.
+    const startMs = Date.UTC(2026, 7, 1);
+    const servedLikeBars: PricePoint[] = Array.from({ length: 80 }, (_, index) => {
+      const tagged = index >= 45;
+      const rolled = index === 79;
+      const base = 0.0064 * Math.exp(Math.sin(index * 0.7) * 0.004);
+      const open = rolled ? base * 1.025 : base;
+      const close = rolled ? base * 1.026 : base;
+      return {
+        date: new Date(startMs + index * 86_400_000),
+        open,
+        close,
+        ...(tagged ? { contract: rolled ? "6JH27" : "6JZ26" } : {}),
+      };
+    });
+    const lastDay = (servedLikeBars.at(-1)!.date as Date).toISOString().slice(0, 10);
+    const taggedStartDay = (servedLikeBars[45]!.date as Date).toISOString().slice(0, 10);
+    const proxy = {
+      pair: "USDJPY",
+      fund: "FXY",
+      iv30: { value: 0.0951, date: lastDay, method: "trade-close" as const, min: 0.06, max: 0.14, rank: 48, percentile: 61, count: 250, minDate: "2026-01-01", maxDate: "2026-06-01" },
+      expiries: null,
+      status: "ready" as const,
+      warnings: [],
+      error: null,
+    };
+
+    // Case 1: Served-like 6J=F window where tags start well before the 20-bar window -> roll-adjusted and spread shown.
+    const servedModel = projectRealizedVolatility(servedLikeBars, { symbol: "6J=F", windows: [20], estimator: "close-to-close" });
+    const cone20 = servedModel.cone.find((row) => row.window === 20)!.current!;
+    expect(servedModel.rollAdjustedFrom).toBe(taggedStartDay);
+    const adjusted = fxProxyIvLessRv(proxy, servedModel.returnHistory, {}, { symbol: servedModel.symbol, adjustedFrom: servedModel.rollAdjustedFrom });
+    const unadjustedRaw = fxProxyIvLessRv(proxy, servedLikeBars);
+    expect(adjusted.hvBasis).toBe("roll-adjusted");
+    expect(adjusted.hv20).toBeCloseTo(cone20, 10);
+    expect(adjusted.spread).toBeCloseTo(proxy.iv30.value - cone20, 10);
+    expect(adjusted.note).toBeNull();
+    expect(unadjustedRaw.hv20!).toBeGreaterThan(cone20 + 0.03);
+
+    // Case 2: Untagged 6J=F bars (no calendar rule for 6J and no contract tags) -> unadjusted, spread withheld.
+    const untaggedBars = servedLikeBars.map(({ contract: _c, ...bar }) => bar);
+    const untaggedModel = projectRealizedVolatility(untaggedBars, { symbol: "6J=F", windows: [20], estimator: "close-to-close" });
+    expect(untaggedModel.rollAdjustedFrom).toBeNull();
+    const untaggedReading = fxProxyIvLessRv(proxy, untaggedModel.returnHistory, {}, { symbol: untaggedModel.symbol, adjustedFrom: untaggedModel.rollAdjustedFrom });
+    expect(untaggedReading.hvBasis).toBe("unadjusted");
+    expect(untaggedReading.spread).toBeNull();
+    expect(untaggedReading.note).toContain("IV30 - HV20 withheld");
+
+    // Case 3: Partial tagging starting inside the 20-bar window -> unadjusted across window, spread withheld.
+    const lateTaggedBars = servedLikeBars.map(({ contract: _c, ...bar }, index) => (index >= 75 ? { ...bar, contract: "6JH27" } : bar));
+    const lateTaggedModel = projectRealizedVolatility(lateTaggedBars, { symbol: "6J=F", windows: [20], estimator: "close-to-close" });
+    const lateReading = fxProxyIvLessRv(proxy, lateTaggedModel.returnHistory, {}, { symbol: lateTaggedModel.symbol, adjustedFrom: lateTaggedModel.rollAdjustedFrom });
+    expect(lateReading.hvBasis).toBe("unadjusted");
+    expect(lateReading.spread).toBeNull();
+  });
+
+  test("loadCurrentAtmIv falls back to dated non-stale stored close IV30 when live quotes have no clean ATM IV", async () => {
+    const sunday = Date.parse("2026-12-06T15:00:00Z");
+    const emptyChainEntry = {
+      key: "FXY",
+      phase: "ready" as const,
+      data: { underlyingSymbol: "FXY", expirationDates: [Date.UTC(2026, 11, 18) / 1000], calls: [], puts: [], asOf: "2026-12-04T20:59:56Z" },
+      lastGoodData: null,
+      source: "test",
+      attempts: [],
+      staleAt: null,
+      fetchedAt: sunday,
+      error: null,
+    };
+    const deps = {
+      loadOptions: async () => emptyChainEntry,
+      loadYieldCurve: async () => [],
+      now: () => sunday,
+    };
+    const fallback = await loadCurrentAtmIv({
+      instrument: { symbol: "FXY", exchange: "ARCA" },
+      spot: 57.06,
+      ivApi: {
+        impliedVolatility: (async () => ({
+          version: 1,
+          symbol: "FXY",
+          status: "ready",
+          coverage: null,
+          asOf: "2026-12-04",
+          points: [{ sessionDate: "2026-12-04", method: "trade-close", capturedAt: "2026-12-04T21:30:00Z", spot: 57.06, iv7: null, iv30: 0.0951, iv60: null, iv90: null, iv180: null, iv365: null }],
+          latest: { sessionDate: "2026-12-04", method: "trade-close", capturedAt: "2026-12-04T21:30:00Z", spot: 57.06, iv7: null, iv30: 0.0951, iv60: null, iv90: null, iv180: null, iv365: null },
+          stats: { iv30: { value: 0.0951, date: "2026-12-04", method: "trade-close", min: 0.06, max: 0.14, rank: 48, percentile: 61, count: 250, minDate: "2026-01-01", maxDate: "2026-06-01" }, iv90: null },
+          warnings: [],
+        })) as never,
+      },
+    }, deps);
+    expect(fallback.error).toBeNull();
+    expect(fallback.reference).toMatchObject({
+      basis: "stored-close",
+      closeDate: "2026-12-04",
+      label: "IV30 (stored close)",
+      value: 0.0951,
+      daysToExpiry: 30,
+      stale: false,
+    });
+    expect(fallback.warnings[0]).toContain("stored close IV30 (2026-12-04)");
   });
 });

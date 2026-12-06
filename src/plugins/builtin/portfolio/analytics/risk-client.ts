@@ -16,6 +16,7 @@ import { resolveDatedReturns, type DatedReturn } from "../../../../portfolio/ret
 import { qualifySharpeCadence } from "./sharpe-cadence";
 import type { RiskEpisodeState } from "./risk-episodes";
 import { evidenceDay } from "./risk-evidence";
+import { rollAdjustedHistory } from "../../../../market-data/futures-roll-returns";
 import { regularSessionCloseOn } from "../../../../market-data/market/freshness";
 import { FX_LIVE_RATE_MAX_DEVIATION } from "../../../../market-data/coordinator/fx-legs";
 import {
@@ -269,18 +270,20 @@ function validateRiskHistory(
     ...point,
     date: new Date(point.date),
   }));
-  const local = resolveDatedReturns(prices);
+  // Continuous-futures returns stay within one contract across rolls while the newest contract keeps traded closes.
+  const returnPrices = rollAdjustedHistory(prices, instrument.symbol).points;
+  const local = resolveDatedReturns(returnPrices);
   if (local.integrity)
     throw new Error("Daily history has contradictory prices");
   // A converted series is on the NYSE calendar the basket and SPY share.
   const usd = conversion
     ? convertClosesToUsd(
-        points.map((point) => ({ date: new Date(point.date).toISOString().slice(0, 10), close: point.close })),
+        returnPrices.map((point) => ({ date: new Date(point.date).toISOString().slice(0, 10), close: point.close })),
         conversion.fx,
         conversion.divisor,
       )
     : null;
-  const series = usd ? usd.points : prices;
+  const series = usd ? usd.points : returnPrices;
   const returns = (conversion ? resolveDatedReturns(series).returns : local.returns)
     .filter((point) => !options.returnsSince || point.startDateKey >= options.returnsSince);
   const cadence = qualifySharpeCadence(returns, [

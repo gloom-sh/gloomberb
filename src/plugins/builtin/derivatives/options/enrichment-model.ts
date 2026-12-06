@@ -4,6 +4,7 @@ import { buildOptionsKey, resolveEntryData } from "../../../../market-data/selec
 import type { OptionsChain } from "../../../../types/financials";
 import { normalizeSymbol, parsePublicTickerKey } from "../../../../utils/exchanges";
 import { daysToExpiryFrom, volatilityTermSlope, type ExpectedMove } from "../../shared/volatility";
+import { isOptionsChainEntryStale } from "../../shared/volatility/option-snapshot";
 import { buildSurfaceExpiry, type SurfaceExpiry } from "../vol-surface/model";
 import type { YieldPoint } from "../../macro/yield-curve/treasury-data";
 
@@ -79,7 +80,9 @@ function chainIssue(entry: QueryEntry<OptionsChain> | null | undefined, instrume
     !== parsePublicTickerKey(normalizeSymbol(instrument.symbol)).symbol) {
     return `Options chain does not match underlying ${normalizeSymbol(instrument.symbol)}`;
   }
-  if (entry?.staleAt != null && entry.staleAt <= now) return "Options chain is stale";
+  if (isOptionsChainEntryStale(entry, chain, now, instrument.exchange, { symbol: instrument.symbol, exchange: instrument.exchange })) {
+    return "Options chain is stale";
+  }
   if ([...chain.calls, ...chain.puts].some((contract) => contract.expiration !== expiration)) {
     return "Options chain does not match the selected expiration";
   }

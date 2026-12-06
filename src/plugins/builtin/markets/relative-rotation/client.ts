@@ -7,6 +7,7 @@ import type {
 } from "../../../../api-client/types";
 import { createPluginCache } from "../../../../data/plugin-cache";
 import { isAccessDenied } from "../../../../api-client/errors";
+import { isContinuousFuture, rollAdjustedHistory } from "../../../../market-data/futures-roll-returns";
 import { quoteTradingExchange } from "../../../../market-data/quotes/metadata";
 import { cachedCloudResource, loadCloudResource } from "../../shared/cloud-resource";
 import {
@@ -147,10 +148,20 @@ export async function fetchRotation(
               rangeKey: "3Y",
             },
           );
+          const validated = validateRotationHistory(response, instrument, currency);
+          const points = isContinuousFuture(instrument.symbol)
+            ? rollAdjustedHistory(
+              validated.map((row) => ({ ...row, date: new Date(row.date) })),
+              instrument.symbol,
+            ).points.map((point) => ({
+              ...point,
+              date: point.date instanceof Date ? point.date.toISOString() : String(point.date),
+            }))
+            : validated;
           results.set(id, {
             instrument,
             currency,
-            points: validateRotationHistory(response, instrument, currency),
+            points,
             asOf: response.asOf ?? null,
             stale: response.stale === true,
             error: quoteError,

@@ -1172,8 +1172,15 @@ async function resolveChartSpecPass(
         quoteReferences.set(seriesSpec.id, { close: reference.previousClose, time: reference.lastUpdated });
       }
       if (realizedVolInputs.has(seriesSpec.id)) {
-        const historicalResult = baseSecuritySeries(resolvedSpec, historical, index, history?.resolution, quoteMetadata, contractUnit);
-        if (historicalResult) historicalPriceSeries.set(seriesSpec.id, historicalResult);
+        // Realized-volatility studies read roll-adjusted continuous-futures returns while the price series stays as traded.
+        const rvReturnHistory = history?.resolution === "1d"
+          ? rollAdjustedHistory(historical.priceHistory, resolvedSource.instrument.symbol) : null;
+        const rvInput = rvReturnHistory?.note ? { ...historical, priceHistory: rvReturnHistory.points } : historical;
+        const historicalResult = baseSecuritySeries(resolvedSpec, rvInput, index, history?.resolution, quoteMetadata, contractUnit);
+        if (historicalResult) {
+          if (rvReturnHistory?.note) historicalResult.returnRollNote = rvReturnHistory.note;
+          historicalPriceSeries.set(seriesSpec.id, historicalResult);
+        }
       }
       const reportedForwardPE = merged.fundamentals?.forwardPE;
       if (source.fieldId === "valuation.forwardPE" && merged.epsEstimates && !dailyValuation) {

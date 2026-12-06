@@ -1,6 +1,7 @@
 import { useMemo } from "react";
 import { StaticChartSurface, type StaticChartOverlay } from "../../../../components";
 import { Box, Text } from "../../../../ui";
+import { buildDistinctAxisTicks } from "../../../../components/chart/core/axis-ticks";
 import { resolveChartPalette } from "../../../../components/chart/core/palette";
 import { useThemeColors } from "../../../../theme/theme-context";
 import { displayWidth } from "../../../../utils/format";
@@ -24,7 +25,9 @@ export function ScenarioPayoffChart({ scenario, width, height, focused = false, 
       { id: "Breakeven", color: colors.textDim,
         points: [{ index: 0, value: 0 }, { index: points.length - 1, value: 0 }] },
     ];
-    const ticks = [0, .25, .5, .75, 1].map((ratio) => ({ ratio, label: (first + ratio * span).toFixed(2) }));
+    const ticks = buildDistinctAxisTicks(first, first + span, (value, decimals) => value.toFixed(decimals), {
+      minDecimals: 2, maxDecimals: 6,
+    });
     return { points, overlays, ticks, first, span };
   }, [scenario, colors]);
   const date = (value: number) => formatDay(value);

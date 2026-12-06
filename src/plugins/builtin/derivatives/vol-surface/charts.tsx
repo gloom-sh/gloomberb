@@ -1,4 +1,5 @@
 import { useMemo } from "react";
+import { buildDistinctAxisTicks } from "../../../../components/chart/core/axis-ticks";
 import { EmptyState, KeyValueRow, StaticChartSurface, type StaticChartOverlay, type StaticChartXMarker } from "../../../../components";
 import type { ProjectedChartPoint } from "../../../../components/chart/core/data";
 import { resolveChartPalette } from "../../../../components/chart/core/palette";
@@ -13,9 +14,10 @@ import { MACRO_EVENT_LABELS } from "../../quant/macro-day/releases";
 
 const calendarDaysBetween = (from: string, to: string) => (Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / 86_400_000;
 
-// A strike tick reads as OMON writes strikes; the moneyness and delta axes stay whole numbers.
-const tickLabel = (value: number, axis: string) => axis === "strike" ? formatStrikeLabel(Number(value.toFixed(2)))
-  : `${value.toFixed(0)}${axis === "spot" || axis === "forward" ? "%" : ""}`;
+// A strike tick reads as OMON writes strikes; moneyness and delta start as whole numbers and add decimals when narrow ranges collide.
+const tickLabel = (value: number, axis: string, decimals = 0) => axis === "strike"
+  ? (decimals <= 2 ? formatStrikeLabel(Number(value.toFixed(Math.max(2, decimals)))) : value.toFixed(decimals))
+  : `${value.toFixed(decimals)}${axis === "spot" || axis === "forward" ? "%" : ""}`;
 
 const point = (x: number, y: number): ProjectedChartPoint => ({ date: new Date(Math.round(x * 1_000_000)), open: y, high: y, low: y, close: y, volume: 0 });
 
@@ -66,7 +68,9 @@ export function SmileChart({ snapshot, expiry, overlay, axis, width, height, foc
     }
     const left = observations[0]?.x ?? 0, right = observations.at(-1)?.x ?? 1;
     return { points: observations.map((entry) => point(entry.x, entry.iv * 100)), overlays,
-      ticks: Array.from({ length: 5 }, (_, i) => ({ ratio: i / 4, label: tickLabel(left + (right - left) * i / 4, axis) })),
+      ticks: buildDistinctAxisTicks(left, right, (value, decimals) => tickLabel(value, axis, decimals), {
+        minDecimals: 0, maxDecimals: axis === "strike" ? 4 : 2,
+      }),
       left, right };
   }, [axis, colors, expiry, overlay, snapshot]);
   // An expiry left unfitted says why, as the Table's expiry list does.
@@ -104,10 +108,14 @@ export function TermChart({ snapshot, axis, width, height, focused = false, even
   // Log tenor spacing keeps daily front expiries readable next to LEAPS.
   const scale = (days: number) => Math.log(Math.max(days, 0.25));
   const first = scale(rows[0]!.days), last = scale(rows.at(-1)!.days);
-  const dayLabel = (ratio: number) => {
-    const days = Math.exp(first + (last - first) * ratio);
-    return days < 10 ? `${days.toFixed(1)}d` : `${Math.round(days)}d`;
+  const dayLabel = (days: number, decimals = 0) => {
+    const precision = decimals > 0 ? decimals : days < 10 ? 1 : 0;
+    return `${days.toFixed(precision)}d`;
   };
+  const cursorDayLabel = (ratio: number) => dayLabel(Math.exp(first + (last - first) * ratio));
+  const termTicks = buildDistinctAxisTicks(first, last, (days, decimals) => dayLabel(days, decimals), {
+    minDecimals: 0, maxDecimals: 2, valueAt: (ratio) => Math.exp(first + (last - first) * ratio),
+  });
   const points = rows.map((row) => point(scale(row.days), row.atm * 100));
   const overlays: StaticChartOverlay[] = [
     { id: "25d put", color: colors.warning, points: rows.flatMap((row, index) => row.put25 == null ? [] : [{ index, value: row.put25 * 100 }]) },
@@ -133,8 +141,8 @@ export function TermChart({ snapshot, axis, width, height, focused = false, even
     </Box>
     <StaticChartSurface points={points} overlays={overlays} calendarSpaced width={width} height={Math.max(3, height - moveHeight - 1)}
       colors={resolveChartPalette(colors)} formatYAxisValue={(value) => `${value.toFixed(1)}%`}
-      xAxisTicks={Array.from({ length: 5 }, (_, i) => ({ ratio: i / 4, label: dayLabel(i / 4) }))}
-      formatXAxisCursorValue={(ratio) => `${dayLabel(ratio)} to expiry`} xMarkers={xMarkers} focused={focused} />
+      xAxisTicks={termTicks}
+      formatXAxisCursorValue={(ratio) => `${cursorDayLabel(ratio)} to expiry`} xMarkers={xMarkers} focused={focused} />
     {/* Takes what the chart's whole rows leave, so the list ends at the pane's edge on the desktop. */}
     <ScrollBox flexDirection="column" paddingX={1} height={moveHeight} flexGrow={1} scrollY focusable={false}>
       {events.map((reading) => <KeyValueRow key={reading.events.map((event) => event.kind).join("+")} label={surfaceReadingShortLabel(reading)} labelWidth={12}

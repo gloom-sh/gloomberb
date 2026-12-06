@@ -1,6 +1,7 @@
 import { MISSING_VALUE } from "../../../../utils/format";
 import { apiClient } from "../../../../api-client";
 import type { BarsPerYearInstrument } from "../../../../market-data/bars-per-year";
+import { isContinuousFuture } from "../../../../market-data/futures-roll-returns";
 import { fxVolatilityPair, fxVolatilityProxyFund } from "../../../../market-data/options-alternatives";
 import type { PricePoint } from "../../../../types/financials";
 import { abortError } from "../../../../utils/async-deadline";
@@ -104,15 +105,26 @@ const barDay = (point: PricePoint) => new Date(point.date).toISOString().slice(0
 export interface FxProxyReading {
   /** The pair's close-to-close HV20 on the proxy's IV30 close; null when the IV30 is stale or missing. */
   hv20: number | null;
-  /** IV30 less that HV20; null as HV20 is. */
+  /** IV30 less that HV20; null when HV20 is unavailable or an unadjusted continuous-futures window withholds the spread. */
   spread: number | null;
   /**
    * The IV30 is over 5 of the fund's sessions behind the pair's last bar, as HIVG
    * counts a stale reading: FXB's IV30 of 18 May beside a November cone.
    */
   stale: boolean;
-  /** What a stale IV30 says: "FXB has no IV30 since 2026-05-18". */
+  /** What a stale IV30 or unadjusted continuous-futures window says. */
   note: string | null;
+  /**
+   * Basis of `hv20` on a continuous future: `"roll-adjusted"` when roll coverage spans
+   * the full 20-bar window, `"unadjusted"` when bars lack roll coverage across the window
+   * (so `spread` is withheld), or `null` for spot pairs.
+   */
+  hvBasis: "roll-adjusted" | "unadjusted" | null;
+}
+
+export interface FxProxyRollAdjustment {
+  symbol?: string;
+  adjustedFrom?: string | null;
 }
 
 /**
@@ -122,18 +134,45 @@ export interface FxProxyReading {
  * it, HIVG's IV30 - HV20 with the fund's IV against the pair's own moves.
  * Close to close, whatever the pane's estimator, as HIVG reads it, and over
  * the pair's year (`instrument`: 260 bars for USDJPY=X, 252 for 6J=F). A stale
- * IV30 is no reading of the pair now: IV30 - HV20 is left out.
+ * IV30 is no reading of the pair now: IV30 - HV20 is left out. On a continuous
+ * future, IV30 - HV20 is shown only when roll adjustment actually covers the
+ * full 20-bar return window.
  */
-export function fxProxyIvLessRv(proxy: FxVolProxy | null, history: readonly PricePoint[], instrument: BarsPerYearInstrument = {}): FxProxyReading {
-  if (!proxy?.iv30) return { hv20: null, spread: null, stale: false, note: null };
+export function fxProxyIvLessRv(
+  proxy: FxVolProxy | null,
+  history: readonly PricePoint[],
+  instrument: BarsPerYearInstrument = {},
+  rollAdjustment?: FxProxyRollAdjustment,
+): FxProxyReading {
+  const continuousSymbol = rollAdjustment?.symbol && isContinuousFuture(rollAdjustment.symbol)
+    ? rollAdjustment.symbol.trim().toUpperCase() : null;
+  if (!proxy?.iv30) return { hv20: null, spread: null, stale: false, note: null, hvBasis: null };
   const through = proxy.iv30.date;
   const lastBar = history.length ? history.map(barDay).sort().at(-1)! : null;
   if (staleness(through, lastBar).stale) {
-    return { hv20: null, spread: null, stale: true, note: `${proxy.fund} has no IV30 since ${through}` };
+    return { hv20: null, spread: null, stale: true, note: `${proxy.fund} has no IV30 since ${through}`, hvBasis: null };
   }
-  const upTo = history.filter((point) => barDay(point) <= through);
+  const upTo = history
+    .filter((point) => barDay(point) <= through)
+    .sort((left, right) => barDay(left).localeCompare(barDay(right)));
   const hv20 = upTo.length ? realizedVolatilityResult(upTo, 20, "close-to-close", instrument).value : null;
-  return { hv20, spread: hv20 == null ? null : proxy.iv30.value - hv20, stale: false, note: null };
+  if (!continuousSymbol) {
+    return { hv20, spread: hv20 == null ? null : proxy.iv30.value - hv20, stale: false, note: null, hvBasis: null };
+  }
+  // 20 daily log returns span 21 bars; every bar from windowStart through the latest must have roll coverage.
+  const windowStart = upTo.length >= 21 ? barDay(upTo[upTo.length - 21]!) : null;
+  const adjustedFrom = rollAdjustment?.adjustedFrom ?? null;
+  const windowAdjusted = hv20 != null && windowStart != null && adjustedFrom != null && adjustedFrom <= windowStart;
+  if (windowAdjusted) {
+    return { hv20, spread: proxy.iv30.value - hv20, stale: false, note: null, hvBasis: "roll-adjusted" };
+  }
+  return {
+    hv20,
+    spread: null,
+    stale: false,
+    note: hv20 != null ? `${continuousSymbol} HV20 is unadjusted across rolls (no contract coverage for the 20-bar window); IV30 - HV20 withheld` : null,
+    hvBasis: hv20 != null ? "unadjusted" : null,
+  };
 }
 
 /**
