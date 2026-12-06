@@ -165,7 +165,7 @@ export function GpuBoard({ rows, settles, models, asOf, model, setModel, selecte
         </Box> };
       }
       // The board's own day goes without saying; an older observation names its day.
-      case "asof": return { text: row.stale ? "stale" : gpuSameDay(row.observedAt, asOf) ? formatReaderClock(parseInstant(row.observedAt)) : gpuTime(row.observedAt, true), value: row.observedAt,
+      case "asof": return { text: row.stale ? "stale" : gpuSameDay(row.observedAt, asOf, row.provenance) ? formatReaderClock(parseInstant(row.observedAt)) : gpuTime(row.observedAt, true, row.provenance), value: row.observedAt,
         color: row.stale ? colors.warning : colors.textDim, keepColorWhenSelected: row.stale };
       default: return EMPTY_TABLE_CELL;
     }

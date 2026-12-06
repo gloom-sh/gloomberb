@@ -171,6 +171,13 @@ export function timeZoneHasSeasonLabels(timeZone: string): boolean {
   return Array.isArray(TIME_ZONE_LABELS[timeZone]);
 }
 
+/** Longest short label a zone can print across its seasons (`4` for `CET`/`CEST`, `3` for `GMT`/`BST`). */
+export function maxTimeZoneLabelLength(timeZone: string): number {
+  const names = TIME_ZONE_LABELS[timeZone];
+  if (Array.isArray(names)) return Math.max(names[0].length, names[1].length);
+  return timeZoneLabel(timeZone).length;
+}
+
 /** A zone's short name at `at` (`knownTimeZoneLabel`), else its city: every chart, session line and time column names a zone so. */
 export function timeZoneLabel(timeZone: string, at: number = Date.now()): string {
   return knownTimeZoneLabel(timeZone, at) ?? timeZone.split("/").at(-1)!.replaceAll("_", " ");
