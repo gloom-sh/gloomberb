@@ -24,8 +24,8 @@ export interface RenamedListing {
    * protecting an unrelated active US/global ticker that shares `from` (e.g. `ROG` on NYSE).
    */
   venueOnly?: boolean;
-  /** Custom sentence explaining a non-preferred conversion (used in `renamedListingReadAs`). */
-  conversionNote?: string;
+  /** When true, `renamedListingReadAs` uses the compact `Read X as Y (Name).` phrasing. */
+  compactReadAs?: boolean;
   /** Its name now. */
   name: string;
   /**
@@ -82,7 +82,7 @@ const ROCHE_GENUSSSCHEINE: RenamedListing = {
   formerLabel: "Roche Holding AG",
   convertedOn: "2026-03-17",
   venueOnly: true,
-  conversionNote: "SIX converted Roche's ROG non-voting equity securities (Genussscheine) 1:1 into ROP on 17 Mar 2026",
+  compactReadAs: true,
 };
 const RENAMED_LISTINGS: readonly RenamedListing[] = [
   { from: "ELET3", to: "AXIA3", suffix: ".SA", exchange: "B3", name: "AXIA Energia", formerNames: ELETROBRAS },
@@ -157,7 +157,7 @@ export function renamedListingReadAs(typed: string, listing: RenamedListing): st
   // A name is quoted, as every name read as a listing is; the CLI puts it back in the user's spelling.
   const shown = listing.formerNames.some((name) => normalizeSearchText(word) === normalizeSearchText(name)) ? `"${word}"` : word;
   const now = renamedListingSymbol(listing);
-  if (listing.conversionNote) return `Read ${shown} as ${now}: ${listing.conversionNote}.`;
+  if (listing.compactReadAs) return `Read ${shown} as ${now} (${listing.name}).`;
   if (listing.convertedOn) return `Read ${shown} as ${now}: those preferred shares were converted into ${listing.name}'s common shares on ${conversionDay(listing.convertedOn)}.`;
   // One line: the rename, and the company the old code is not.
   if (listing.renamedOn) {

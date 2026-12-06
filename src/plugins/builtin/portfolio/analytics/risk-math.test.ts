@@ -251,7 +251,7 @@ test("CHF portfolio return conversion labels apply to USD holdings and omit nati
         {
           instrument: { symbol: "ROP", exchange: "SWX" },
           currency: "USD",
-          converted: { currency: "CHF" },
+          converted: { currency: "CHF", fxAsOf: "2026-12-04" },
           quote: null,
           returns: series,
           asOf: "2026-12-04",

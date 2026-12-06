@@ -1,5 +1,5 @@
 export type DilutionRiskTier = "low" | "moderate" | "elevated" | "high" | "unindexed";
-export type DilutionShelfCoverage = "indexed" | "not_indexed" | "stale";
+type DilutionShelfCoverage = "indexed" | "not_indexed" | "stale";
 type ShelfStatus = "active" | "expired" | "superseded";
 export type OfferingType =
   | "atm"

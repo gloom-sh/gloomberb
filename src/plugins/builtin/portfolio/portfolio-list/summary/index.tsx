@@ -512,7 +512,7 @@ export function buildPortfolioFxFooterSegment({
 }: {
   conversionCurrencies: readonly string[];
   baseCurrency: string;
-  exchangeRates: ReadonlyMap<string, number>;
+  exchangeRates: Map<string, number>;
   readEntry: (currency: string) => QueryEntry<number> | null | undefined;
   now?: number;
 }): PaneFooterSegment | null {
