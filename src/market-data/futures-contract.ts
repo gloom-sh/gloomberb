@@ -13,6 +13,7 @@ import { globexPrintSession } from "./market/globex-day";
 import { minorUnitSign } from "../utils/currency-units";
 import { contractPriceUnit, currencyRateUnitText } from "../time-series/price-units";
 import { deliveryMonthLabel } from "../utils/contract-month";
+import { formatReaderTime } from "../utils/utc-time";
 
 /**
  * What a futures symbol trades, as `ticker`, `quote` and the Overview tab read it: one Settle value
@@ -394,8 +395,7 @@ export function futuresRollLines(
     const options = withCurrencyMinorDigits(quoteFormatOptions(frontQuote, "FUTURE"), frontQuote?.currency);
     const priced = price == null ? null
       : frontQuote?.currency ? formatMarketPriceWithCurrency(price, frontQuote.currency, options) : formatMarketPrice(price, options);
-    const at = frontQuote?.lastUpdated && Number.isFinite(frontQuote.lastUpdated)
-      ? `${new Date(frontQuote.lastUpdated).toISOString().slice(0, 16).replace("T", " ")} UTC` : null;
+    const at = frontQuote?.lastUpdated && Number.isFinite(frontQuote.lastUpdated) ? formatReaderTime(frontQuote.lastUpdated) : null;
     const value = priced ? `${contractWithMonth(terms.front)} ${priced}${at ? `, ${at}` : ""}`
       : `${contractWithMonth(terms.front)}${terms.front.lastTrade ? `, last trade ${terms.front.lastTrade}` : ""}`;
     lines.push({ key: "front", label: "Front", value });

@@ -1,14 +1,14 @@
 import { MISSING_VALUE } from "../../utils/format";
 import type { Quote, QuoteDataSource } from "../../types/financials";
 import { getLanguage, tf } from "../../i18n";
-import { formatUtcDayTime, formatUtcWeekdayTime, localTimeSuffix } from "../../utils/utc-time";
+import { formatReaderDayTime, formatReaderStamp, readerClockZone, readerZoneLabel } from "../../utils/utc-time";
 import { formatShortDate } from "../../utils/datetime-format";
 import { formatDay } from "../../utils/day-format";
 import { isRegularSessionTime, quoteFeedDelayMinutes } from "../market/freshness";
 import { EXTENDED_SESSION_MARKS, extendedPrintTime, quoteBookSessionLabel, quoteHeadlineTime, quoteSessionStateLabel } from "../market/status";
 import { venueSessionNow } from "../market/venue-session";
 import { resolveExchangeTimeZone } from "../../utils/exchanges";
-import { zonedDateKey } from "../../utils/zoned-date-time";
+import { zonedDateKey, zonedWallClockMs } from "../../utils/zoned-date-time";
 import { dailyNavDate, isQuoteStaleForCurrentSession } from "./freshness";
 import { savedCopyAt } from "../../data/saved-copies";
 
@@ -31,8 +31,6 @@ export function formatQuoteNavAsOf(quote: Quote | null | undefined, now = Date.n
   return tf("NAV · as of {date}", { date: dateText });
 }
 
-const WEEK_MS = 7 * 86_400_000;
-
 /** How current a quote's feed is: `15 min delayed` (Gloom Cloud knows each venue's lag), `delayed`, `real-time`. */
 function quoteFeedWord(quote: Quote): string | null {
   if (quote.dataSource === "live") return "real-time";
@@ -42,23 +40,20 @@ function quoteFeedWord(quote: Quote): string | null {
 }
 
 /**
- * `08:09 UTC` on today's UTC date, `Thu 08:09 UTC` within the week, `Thu 29 Oct
- * 08:09 UTC` before it: when a card's price, or an extended print, was observed.
- * CLI text puts the reader's clock beside it when they set a zone (localTimeSuffix).
+ * When a card's price, or an extended print, was observed, on the reader's clock (formatReaderStamp):
+ * `08:09 SGT` on the reader's today, `Thu 08:09 SGT` within the week, `Thu 29 Oct 08:09 SGT` before it.
  */
 function asOfClock(time: number, now = Date.now()): string {
-  const iso = new Date(time).toISOString();
-  if (iso.slice(0, 10) === new Date(now).toISOString().slice(0, 10)) return `${iso.slice(11, 16)} UTC${localTimeSuffix(time)}`;
-  return `${now - time < WEEK_MS ? formatUtcWeekdayTime(time) : formatUtcDayTime({ time, dateOnly: false }, now)} UTC${localTimeSuffix(time)}`;
+  return formatReaderStamp(time, now);
 }
 
 /**
- * `Sat 5 Dec 2026 00:48 UTC`, with the reader's clock beside it when set:
- * always carries the calendar date and 4-digit year so an extended print
- * or closed-session timestamp never omits the date.
+ * `Sat 5 Dec 2026 08:48 SGT` on the reader's clock: always carries the
+ * calendar date and 4-digit year so an extended print or closed-session
+ * timestamp never omits the date.
  */
-export function formatDatedUtcClock(time: number): string {
-  return `${formatUtcDayTime({ time, dateOnly: false }, 0)} UTC${localTimeSuffix(time)}`;
+export function formatDatedReaderClock(time: number): string {
+  return `${formatReaderDayTime({ time, dateOnly: false }, 0)} ${readerZoneLabel(time)}`;
 }
 
 export function formatQuoteObservationClock(time: unknown, now = Date.now()): string | null {
@@ -141,8 +136,8 @@ function readQuoteBook(quote: Quote | null | undefined, now: number): QuoteBookR
  * Date the book on its own clock, never the trade's. Only today's regular
  * session can omit the date and session. Missing time is explicit.
  *
- * `weekday: false` dates it as a table does (`26 Nov 2026 00:59 UTC`, bookStamp),
- * for a place too narrow for `Thu 26 Nov 2026 00:59 UTC`: the date stays, the
+ * `weekday: false` dates it as a table does (`26 Nov 2026 08:59 SGT`, bookStamp),
+ * for a place too narrow for `Thu 26 Nov 2026 08:59 SGT`: the date stays, the
  * weekday that repeats it goes.
  */
 export function quoteBookTimeParts(
@@ -155,8 +150,8 @@ export function quoteBookTimeParts(
   const feed = book.dataSource === "live" ? "real-time" : book.dataSource === "snapshot" ? "snapshot" : book.dataSource === "delayed" ? "delayed" : null;
   if (book.time == null) return [QUOTE_BOOK_UNDATED, book.sessionWords, feed].filter((part): part is string => part != null);
   if (book.current) return [asOfClock(book.time, now), ...(feed ? [feed] : [])];
-  const dated = weekday ? formatUtcDayTime({ time: book.time, dateOnly: false }, 0) : bookStamp(book.time, 0);
-  return [`${dated} UTC${localTimeSuffix(book.time)}`, book.sessionWords!, ...(feed ? [feed] : [])];
+  const dated = weekday ? formatReaderDayTime({ time: book.time, dateOnly: false }, 0) : bookStamp(book.time, 0);
+  return [`${dated} ${readerZoneLabel(book.time)}`, book.sessionWords!, ...(feed ? [feed] : [])];
 }
 
 export function formatQuoteBookTime(quote: Quote | null | undefined, now = Date.now()): string | null {
@@ -185,14 +180,15 @@ const BOOK_SESSION_MARKS: Record<QuoteBookSession, string | null> = {
 export const QUOTE_BOOK_CELL_MAX_WIDTH = 29;
 
 /**
- * A book's UTC day and clock as every table writes a time beside its day (a
- * perps row's `26 Oct 06:52`): the day first, without its year when it is
- * this one's, with it when not (`19 Sep 2025 00:30`).
+ * A book's day and clock on the reader's clock, as every table writes a time
+ * beside its day (a perps row's `26 Oct 06:52`): the day first, without its
+ * year when it is this one's, with it when not (`19 Sep 2025 00:30`).
  */
 function bookStamp(time: number, now: number): string {
-  const iso = new Date(time).toISOString();
-  const thisYear = iso.slice(0, 4) === new Date(now).toISOString().slice(0, 4);
-  return `${formatDay(iso, thisYear ? "no-year" : "full")} ${iso.slice(11, 16)}`;
+  const zone = readerClockZone();
+  const wall = new Date(zonedWallClockMs(time, zone)).toISOString();
+  const thisYear = wall.slice(0, 4) === new Date(zonedWallClockMs(now, zone)).toISOString().slice(0, 4);
+  return `${formatDay(wall, thisYear ? "no-year" : "full")} ${wall.slice(11, 16)}`;
 }
 
 /**
@@ -221,19 +217,19 @@ export function formatQuoteBookCell(quote: Quote | null | undefined, now = Date.
 
 /**
  * When a quote's pre-market, after-hours or overnight print was observed, as
- * a card dates a price (asOfClock): `Sat 00:34 UTC` beside the close it is
+ * a card dates a closed session's price: `Sat 5 Dec 2026 08:34 SGT` beside the close it is
  * measured from, which formatQuoteSessionAsOf dates. Null without such a print.
  */
 export function formatExtendedPrintAsOf(quote: Quote | null | undefined, now = Date.now()): string | null {
   const time = extendedPrintTime(quote);
-  return time == null ? null : formatDatedUtcClock(Math.min(time, now));
+  return time == null ? null : formatDatedReaderClock(Math.min(time, now));
 }
 
 /**
  * What a quote card's price is as of: CLOSED while its market is, else how
  * current its feed is, and when the price was observed (quoteHeadlineTime,
- * as an export's as_of dates it): `CLOSED · 08:09 UTC` for Hong Kong's close
- * beside `CLOSED · Fri 4 Dec 2026 21:00 UTC` for New York's, whose after-hours print
+ * as an export's as_of dates it), on the reader's clock: `CLOSED · 16:09 SGT` for Hong Kong's close
+ * beside `CLOSED · Sat 5 Dec 2026 05:00 SGT` for New York's, whose after-hours print
  * says its own time (formatExtendedPrintAsOf). Null for a fund priced by its
  * NAV (formatQuoteNavAsOf dates it), a listing that no longer trades and a
  * quote stale for its session, whose own status says so.
@@ -244,7 +240,7 @@ export function formatQuoteSessionAsOf(quote: Quote | null | undefined, now = Da
   if (savedCopyAt(quote) != null) return asOfClock(headlineAt, now);
   if (isQuoteStaleForCurrentSession(quote, now)) return null;
   const session = quoteSessionStateLabel(quote, now);
-  const clock = session === "CLOSED" ? formatDatedUtcClock(headlineAt) : asOfClock(headlineAt, now);
+  const clock = session === "CLOSED" ? formatDatedReaderClock(headlineAt) : asOfClock(headlineAt, now);
   const state = session === "CLOSED" ? session : quoteFeedWord(quote) ?? session;
   return state ? `${state} · ${clock}` : clock;
 }

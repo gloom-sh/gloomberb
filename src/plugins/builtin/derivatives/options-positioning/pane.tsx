@@ -93,6 +93,7 @@ import {
   strikeAxis,
   type PositioningTab,
 } from "./model";
+import { formatReaderClockLabel, parseInstant } from "../../../../utils/utc-time";
 
 const PANELS = [{ id: "main" }];
 const EXPIRY_PREVIOUS_KEY = "[";
@@ -348,7 +349,7 @@ function OptionsPositioningView({ width, height, focused, symbol }: PaneProps & 
     ...(accessSegment ? [accessSegment] : []),
     ...(venue ? [{ id: "venue", parts: [{ text: venue, tone: "muted" as const }] }] : []),
     // A venue that publishes open interest by the minute (Deribit) says when it was read.
-    ...(venue && data?.oiAsOf ? [{ id: "oi-date", parts: [{ text: `OI as of ${data.oiAsOf.slice(11, 16)} UTC`, tone: "muted" as const }] }]
+    ...(venue && data?.oiAsOf ? [{ id: "oi-date", parts: [{ text: `OI as of ${formatReaderClockLabel(parseInstant(data.oiAsOf))}`, tone: "muted" as const }] }]
       : data?.oiDate ? [{ id: "oi-date", parts: [{ text: `OI as of ${shortDate(data.oiDate)}`, tone: "muted" as const }] }] : []),
     ...(changes && tab !== "gex" ? [{ id: "oi-change", parts: [{ text: `chg since ${shortDate(data!.previousOiDate!)}`, tone: "muted" as const }] }] : []),
   ], [accessSegment, changes, data?.oiAsOf, data?.oiDate, data?.previousOiDate, savedAt, tab, venue]);

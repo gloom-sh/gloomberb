@@ -1,5 +1,6 @@
 import type { PaneDef, PanePersonalData, PanePersonalDataContext } from "../types/plugin";
 import type { NativePaneImage } from "../ui/host";
+import { formatReaderClockLabel, readerDate } from "../utils/utc-time";
 
 /** A picture of one pane as it looked when it was taken, ready to post. */
 export interface PaneImageCapture {
@@ -23,12 +24,14 @@ const WEEKDAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"] as const;
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"] as const;
 
 /**
- * The status line a pane's picture carries, `Sat 10 Oct 2026 14:52 UTC`: when
- * it was taken, in UTC like the panes' own footers, for readers anywhere.
+ * The status line a pane's picture carries, `Sat 10 Oct 2026 22:52 SGT`: when
+ * it was taken, on the clock the pane's own times read on, its zone named.
  */
 export function formatCaptureStamp(date: Date): string {
-  const clock = `${String(date.getUTCHours()).padStart(2, "0")}:${String(date.getUTCMinutes()).padStart(2, "0")}`;
-  return `${WEEKDAYS[date.getUTCDay()]} ${date.getUTCDate()} ${MONTHS[date.getUTCMonth()]} ${date.getUTCFullYear()} ${clock} UTC`;
+  const time = date.getTime();
+  const [year, month, day] = readerDate(time).split("-").map(Number) as [number, number, number];
+  const weekday = WEEKDAYS[new Date(Date.UTC(year, month - 1, day)).getUTCDay()];
+  return `${weekday} ${day} ${MONTHS[month - 1]} ${year} ${formatReaderClockLabel(time)}`;
 }
 
 /**

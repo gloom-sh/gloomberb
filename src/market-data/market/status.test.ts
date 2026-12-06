@@ -1,4 +1,4 @@
-import { describe, expect, setSystemTime, test } from "bun:test";
+import { beforeEach, describe, expect, setSystemTime, test } from "bun:test";
 import type { Quote } from "../../types/financials";
 import { sessionQuotes } from "../../test-support/test-fixture-session-quotes";
 import {
@@ -39,6 +39,10 @@ import { filterHalts, parseEtDateTime, resolveHaltStatus, type HaltRecord } from
 import { flattenMoverQuote, moverRegularSession } from "../../plugins/builtin/markets/market-movers/model";
 import { resolveMarketSummaryFit } from "../../components/layout/market-summary";
 import { resolveHeaderPromptGeometry } from "../../components/layout/shell/chrome";
+import { setReaderClockZone } from "../../utils/utc-time";
+
+// The expected times are UTC's: every test reads them there, whatever the host's zone.
+beforeEach(() => setReaderClockZone("UTC"));
 
 test("an exchange deletion stays terminal even if the feed has elapsed resume timestamps", () => {
   const haltedAt = parseEtDateTime("11/30/2026", "19:50:00")!;

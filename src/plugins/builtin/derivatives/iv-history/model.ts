@@ -5,6 +5,7 @@ import { formingBarsStep } from "../../shared/forming-bars";
 import type { DailyBarListing } from "../../../../time-series/daily-bar-state";
 import { ivNotCollectedText, type IvCloseBasis, type IvCoverageStatus, type IvHistoryPayload, type IvMethod, type IvPoint, type IvRiskReversalStats,
   type IvScreenRow, type IvStats, type ScreenHv } from "./client";
+import { formatReaderAt } from "../../../../utils/utc-time";
 
 /** A history's warnings in words for the reader. */
 export function ivHistoryWarnings(payload: Pick<IvHistoryPayload, "status" | "symbol" | "warnings" | "latest" | "series">): string[] {
@@ -211,12 +212,8 @@ const MIN_RANK_SAMPLES = 120;
 const FIRST_BACKFILL_MINUTES = 10;
 const FIRST_BACKFILL_TEXT = `a first backfill usually takes under ${FIRST_BACKFILL_MINUTES} minutes`;
 
-/** "06:41 UTC" today, with the date on another day: "2026-10-09 06:41 UTC". */
-function utcClock(time: number, now: number): string {
-  const iso = new Date(time).toISOString();
-  return iso.slice(0, 10) === new Date(now).toISOString().slice(0, 10)
-    ? `${iso.slice(11, 16)} UTC` : `${iso.slice(0, 16).replace("T", " ")} UTC`;
-}
+/** "14:41 SGT" today on the reader's clock, with the date on another day: "2026-10-09 14:41 SGT". */
+const clockText = (time: number, now: number) => formatReaderAt(time, now);
 
 /** When a symbol was queued, or null when the answer does not say (older servers) or says a time still to come. */
 function queuedTime(queuedAt: string | null | undefined, now: number): number | null {
@@ -234,13 +231,13 @@ function queuedTime(queuedAt: string | null | undefined, now: number): number | 
 function firstBackfillText(from: number, now: number, retry: boolean): string {
   const retryAt = from + FIRST_BACKFILL_MINUTES * 60_000;
   if (retryAt <= now) return `longer than the usual ${FIRST_BACKFILL_MINUTES} minutes${retry ? ", try again shortly" : ""}`;
-  return retry ? `${FIRST_BACKFILL_TEXT}, try again after ${utcClock(retryAt, now)}` : FIRST_BACKFILL_TEXT;
+  return retry ? `${FIRST_BACKFILL_TEXT}, try again after ${clockText(retryAt, now)}` : FIRST_BACKFILL_TEXT;
 }
 
 /** "queued for backfill since 06:31 UTC; a first backfill usually takes under 10 minutes, try again after 06:41 UTC" */
 function queuedText(queuedAt: string | null | undefined, now: number): string {
   const queued = queuedTime(queuedAt, now);
-  return `queued for backfill${queued == null ? "" : ` since ${utcClock(queued, now)}`}; ${firstBackfillText(queued ?? now, now, true)}`;
+  return `queued for backfill${queued == null ? "" : ` since ${clockText(queued, now)}`}; ${firstBackfillText(queued ?? now, now, true)}`;
 }
 export interface IvHistoryModel {
   symbol: string;
@@ -640,7 +637,7 @@ export function screenCoverage(
   const notes: string[] = [];
   if (queued.length) {
     const times = queued.map((row) => queuedTime(row.queuedAt, now));
-    const listed = queued.map((row, index) => times[index] == null ? row.symbol : `${row.symbol} since ${utcClock(times[index]!, now)}`);
+    const listed = queued.map((row, index) => times[index] == null ? row.symbol : `${row.symbol} since ${clockText(times[index]!, now)}`);
     const newest = Math.max(...times.map((time) => time ?? now));
     notes.push(`Queued for backfill: ${listed.join(", ")}; ${firstBackfillText(newest, now, options.retry ?? true)}.`);
   }

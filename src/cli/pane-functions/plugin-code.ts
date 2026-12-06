@@ -7,6 +7,7 @@ import type { PluginTarget } from "../../types/plugin";
 import { plainUntrustedLine } from "../../utils/untrusted-text";
 import { matchesFunctionSearch } from "../../utils/function-search";
 import type { IdleCliPlugin } from "../registry";
+import type { AppResourceStorePort } from "../../core/app-service-ports";
 
 /**
  * Why a code the command line does not know is a plugin's: one that is installed but does not run
@@ -37,6 +38,52 @@ export interface PluginCodeCommands {
  * reads: no escape sequence, control character or line break of its own.
  */
 const printable = (value: string | undefined, fallback: string): string => plainUntrustedLine(value ?? "") || fallback;
+
+/**
+ * How long a code no function answers to (most often a mistyped ticker) waits
+ * for the plugin registry, to say which plugin it is: one request, cut off then.
+ */
+const PLUGIN_REGISTRY_WAIT_MS = 2_500;
+/** The registry the command line read, kept in the profile's cache: a day before it is asked again, a week to fall back on. */
+const PLUGIN_REGISTRY_CACHE = { namespace: "plugin-registry", kind: "feed", entityKey: "plugins.gloom.sh" };
+const PLUGIN_REGISTRY_CACHE_POLICY = { staleMs: 24 * 60 * 60_000, expireMs: 7 * 24 * 60 * 60_000 };
+
+/** When the registry last could not be read, so offline a search waits on it once in a while, not every time. */
+const PLUGIN_REGISTRY_MISS = { namespace: "plugin-registry", kind: "unreachable", entityKey: "plugins.gloom.sh" };
+const PLUGIN_REGISTRY_MISS_POLICY = { staleMs: 10 * 60_000, expireMs: 10 * 60_000 };
+
+async function readRegistry(waitMs: number): Promise<RegistryPlugin[]> {
+  const { readRegistryOnce } = await import("../../plugins/marketplace/feed");
+  return readRegistryOnce(waitMs);
+}
+
+/**
+ * The registry for a code no function answers to, or a catalog search: the profile's copy from the last day,
+ * else one short request that nothing waits on once it is cut off, else the copy from the last week. A
+ * request that failed is not made again for ten minutes, so offline only the first search waits on it.
+ */
+export async function readCodeRegistry(
+  resources: AppResourceStorePort | undefined,
+  read: (waitMs: number) => Promise<RegistryPlugin[]> = readRegistry,
+): Promise<readonly RegistryPlugin[]> {
+  const cached = resources?.get<RegistryPlugin[]>(PLUGIN_REGISTRY_CACHE);
+  const kept = Array.isArray(cached?.value) ? cached.value : null;
+  if (kept && !cached!.stale) return kept;
+  const missed = resources?.get<number>(PLUGIN_REGISTRY_MISS);
+  if (missed && !missed.stale) {
+    if (kept) return kept;
+    throw new Error("The plugin registry could not be read a few minutes ago.");
+  }
+  try {
+    const plugins = await read(PLUGIN_REGISTRY_WAIT_MS);
+    resources?.set(PLUGIN_REGISTRY_CACHE, plugins, { cachePolicy: PLUGIN_REGISTRY_CACHE_POLICY });
+    return plugins;
+  } catch (error) {
+    resources?.set(PLUGIN_REGISTRY_MISS, Date.now(), { cachePolicy: PLUGIN_REGISTRY_MISS_POLICY });
+    if (kept) return kept;
+    throw error;
+  }
+}
 
 /** "the desktop app", "the terminal app": where a plugin that does not run on the command line does. */
 function whereItRuns(targets: readonly PluginTarget[] | undefined): string {

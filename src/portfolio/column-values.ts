@@ -721,7 +721,7 @@ export function getColumnValue(
       return { text: `${formatTradeSize(quote?.bidSize, { compact: true })}/${formatTradeSize(quote?.askSize, { compact: true })}` };
     }
     case "book_time": {
-      // In UTC, as the header says, behind its session and feed marks (◷AH 24 Nov 23:40); the words are the ticket's and DES's.
+      // On the reader's clock, as the header says, behind its session and feed marks (◷AH 24 Nov 23:40); the words are the ticket's and DES's.
       const book = formatQuoteBookCell(quote, ctx.now);
       if (!book) return { text: MISSING_VALUE };
       // A book the source sent without its time says so, never borrows the trade's, and exports no time.
@@ -911,12 +911,12 @@ export function getColumnValue(
     case "as_of": {
       const time = rowAsOfTime(quote, ctx, positionMetrics, futures?.settlement);
       if (!time) return { text: MISSING_VALUE };
-      // In UTC, as the header says; a close the venue's calendar gives no hour for is dated by its day.
+      // On the reader's clock, as the header says; a close the venue's calendar gives no hour for is dated by its day.
       // An export writes the date with it, as ISO: 16:49 alone says nothing of which day.
       const iso = new Date(time.time).toISOString();
       // A price nothing traded at says so; its export keeps the day of the session it is the venue's price for.
       if (valuesAtNominalPrice(quote, positionMetrics, ctx.valuationBasis)) return { text: "nominal", color: colors.warning, value: iso.slice(0, 10) };
-      const clock = time.dateOnly ? formatShortDate(time.time, MONTH_DAY) : formatFeedTime(time.time, ctx.now, MISSING_VALUE, { utc: true, dayToday: true });
+      const clock = time.dateOnly ? formatShortDate(time.time, MONTH_DAY) : formatFeedTime(time.time, ctx.now, MISSING_VALUE, { dayToday: true });
       const stale = ctx.valuationBasis == null && isQuoteStaleForDisplay(quote, ctx.now);
       const closed = ctx.valuationBasis == null && (headlineCloseDate(quote) != null || quoteSessionStateLabel(quote, ctx.now) === "CLOSED");
       // A future's price after its session is the exchange's settlement, dated at its minute (quoteHeadlineTime).

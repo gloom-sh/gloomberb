@@ -21,14 +21,16 @@ import { useResearchCloudSession } from "../../shared/research-cloud-session";
 import { FIRED_LOG_KEY, readFiredAlerts } from "./fired-log";
 import { alertKindLabel, fetchAlertHistory, type AlertHistoryItem } from "./history";
 import { mergeAlertHistory, owesAlertFigure, type AlertHistoryRow, type AlertHistoryVia } from "./history-rows";
-import { formatAlertHistoryValue, relativeTime } from "./format";
+import { alertMinute, formatAlertHistoryValue, relativeTime } from "./format";
 import { alertTarget, alertViewHints, deliveredAlertSubject, useOpenAlertTarget, type AlertSubject } from "./targets";
+import { parseInstant } from "../../../../utils/utc-time";
 
-const stamp = (value: string) => value.slice(0, 16).replace("T", " ");
+/** An ISO instant to the minute on the reader's clock, under a header that names the zone. */
+const stamp = (value: string) => alertMinute(parseInstant(value));
 const itemId = (item: AlertHistoryItem) => item.id;
 const historyRowId = (row: HistoryRow) => row.id;
 const historyRowMoment = (row: HistoryRow) => {
-  const at = Date.parse(row.time);
+  const at = parseInstant(row.time);
   return Number.isFinite(at) ? at : null;
 };
 /** Where a line comes from, in the Via column's few cells. */
@@ -66,13 +68,13 @@ function alertHistoryLine(row: AlertHistoryRow): HistoryRow {
 /** History's columns at a pane width. */
 function alertHistoryColumns(width: number): DataTableColumn[] {
   return [
-    { id: "time", label: "Time (UTC)", width: 16, align: "left" },
+    { id: "time", label: "Time (UTC)", clockLabel: "Time", width: 16, align: "left" },
     { id: "kind", label: "Event", width: 15, align: "left" },
     { id: "alert", label: "Alert", width: 20, flexGrow: 1, align: "left" },
     ...(width >= 70 ? [{ id: "value", label: "Value", width: 16, align: "left" as const }] : []),
     ...(width >= 115
       ? [
-          { id: "quote", label: "Quote (UTC)", width: 16, align: "left" as const },
+          { id: "quote", label: "Quote (UTC)", clockLabel: "Quote", width: 16, align: "left" as const },
           { id: "source", label: "Source", width: 14, align: "left" as const },
           { id: "via", label: "Via", width: 10, align: "left" as const },
         ]
@@ -89,7 +91,10 @@ function alertHistoryCell(item: HistoryRow, column: Pick<DataTableColumn, "id">,
       ...(item.owesFigure ? {} : { mayBeBlank: true }),
     };
   }
+  // Times draw on the reader's clock; an export writes their instants under the `(UTC)` headers.
+  const instant = column.id === "time" ? item.time : column.id === "quote" ? item.quoteAt : null;
   return {
+    ...(instant ? { value: instant } : {}),
     text:
       column.id === "time" ? stamp(item.time)
         : column.id === "kind" ? alertKindLabel(item.kind)

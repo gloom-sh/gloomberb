@@ -19,7 +19,7 @@ import { loadScenarioMarket, scenarioPositionFromSettings, scenarioSpotBasis, ty
 import { scenarioHedgeBudget } from "./hedge";
 import { CSP_SCREEN_DEFAULTS, cspEarningsCell, cspEarningsText, loadCspScreen, type CspScreenCriteria } from "./csp-screen";
 import { scenarioFreshness, scenarioQuoteTimes, scenarioQuoteTimesLabel } from "./freshness";
-import { localSpanSuffix, setDisplayTimeZone } from "../../../../utils/utc-time";
+import { formatReaderSpan, setReaderClockZone } from "../../../../utils/utc-time";
 import { apiClient } from "../../../../api-client";
 import { buildFunctionReport } from "../../../../cli/pane-functions/report";
 import { parsePaneFunctionArgs } from "../../../../cli/pane-functions/options";
@@ -443,19 +443,17 @@ describe("cash-secured put screen chain freshness", () => {
     }
   });
 
-  test("report text puts a reader's clock beside each UTC time, and keeps UTC alone without one", () => {
+  test("report text reads each time on the reader's clock, its zone named", () => {
     const times = { options: Date.UTC(2026, 10, 27, 18, 15), underlying: Date.UTC(2026, 10, 30, 10, 6), earlierSession: true };
-    expect(scenarioQuoteTimesLabel(times)).toBe("Option quotes Fri 27 Nov 2026 18:15 UTC (earlier session) · Underlying Mon 30 Nov 2026 10:06 UTC");
-    expect(localSpanSuffix(Date.UTC(2026, 10, 27, 17, 59), Date.UTC(2026, 10, 27, 18))).toBe("");
-    setDisplayTimeZone("Asia/Hong_Kong");
+    setReaderClockZone("UTC");
     try {
-      expect(scenarioQuoteTimesLabel(times)).toBe("Option quotes Fri 27 Nov 2026 18:15 UTC (Sat 28 Nov 02:15 Asia/Hong_Kong) (earlier session)"
-        + " · Underlying Mon 30 Nov 2026 10:06 UTC (Mon 30 Nov 18:06 Asia/Hong_Kong)");
+      expect(scenarioQuoteTimesLabel(times)).toBe("Option quotes Fri 27 Nov 2026 18:15 UTC (earlier session) · Underlying Mon 30 Nov 2026 10:06 UTC");
+      setReaderClockZone("Asia/Hong_Kong");
+      expect(scenarioQuoteTimesLabel(times)).toBe("Option quotes Sat 28 Nov 2026 02:15 HKT (earlier session) · Underlying Mon 30 Nov 2026 18:06 HKT");
       // A bar across the reader's midnight names the day its close falls on.
-      expect(localSpanSuffix(Date.UTC(2026, 10, 27, 15, 59), Date.UTC(2026, 10, 27, 16), ", 1-minute bar close"))
-        .toBe(" (Fri 27 Nov 23:59–Sat 28 Nov 00:00 Asia/Hong_Kong, 1-minute bar close)");
+      expect(formatReaderSpan(Date.UTC(2026, 10, 27, 15, 59), Date.UTC(2026, 10, 27, 16))).toBe("2026-11-27 23:59–2026-11-28 00:00 HKT");
     } finally {
-      setDisplayTimeZone(null);
+      setReaderClockZone(null);
     }
   });
 

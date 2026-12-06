@@ -1,5 +1,6 @@
 import type { HeadlessPaneFreshness } from "../../../../types/headless";
 import { surfaceSheetSnapshot, surfaceSheetTenors, type SurfaceExpiry, type SurfaceSnapshot } from "./model";
+import { formatReaderClockLabel, parseInstant } from "../../../../utils/utc-time";
 
 /** In session, while visible, a real-time surface reloads at this cadence. */
 export const SURFACE_LIVE_RELOAD_MS = 15_000;
@@ -43,7 +44,6 @@ export function stableSurfaceSheet<T extends SurfaceSnapshot>(snapshot: T, previ
   return { ...sheet, tenors, axes: held ?? (settled ? { identity, tenors } : null) };
 }
 
-const UTC_TIME = new Intl.DateTimeFormat("en-GB", { timeZone: "UTC", hour: "2-digit", minute: "2-digit", second: "2-digit", hourCycle: "h23" });
 
 /**
  * What the surface's quotes are and when they were observed: the oldest
@@ -56,8 +56,8 @@ export function surfaceFreshnessLabel(snapshot: SurfaceSnapshot, defaultDelayMin
   const realtime = loaded.filter((entry) => entry.dataSource === "live").length;
   const delay = Math.max(0, ...loaded.map((entry) => entry.dataSource === "live" ? 0 : entry.delayMinutes ?? 0)) || defaultDelayMinutes;
   const basis = realtime === loaded.length ? "real-time" : realtime > 0 ? "mixed real-time and delayed" : `${delay}m delayed`;
-  const observed = loaded.map((entry) => entry.asOf ? Date.parse(entry.asOf) : Number.NaN).filter(Number.isFinite);
-  return observed.length ? `${basis} · as of ${UTC_TIME.format(Math.min(...observed))} UTC` : basis;
+  const observed = loaded.map((entry) => entry.asOf ? parseInstant(entry.asOf) : Number.NaN).filter(Number.isFinite);
+  return observed.length ? `${basis} · as of ${formatReaderClockLabel(Math.min(...observed), true)}` : basis;
 }
 
 /**
@@ -70,7 +70,7 @@ export function surfaceFreshnessLabel(snapshot: SurfaceSnapshot, defaultDelayMin
 export function surfaceFeedFreshness(snapshot: Pick<SurfaceSnapshot, "expiries">, defaultDelayMinutes: number): Pick<HeadlessPaneFreshness, "asOf" | "status" | "delayMinutes"> | null {
   const loaded = snapshot.expiries.filter((entry) => entry.state !== "loading");
   if (!loaded.length) return null;
-  const observed = loaded.map((entry) => entry.asOf ? Date.parse(entry.asOf) : Number.NaN).filter(Number.isFinite);
+  const observed = loaded.map((entry) => entry.asOf ? parseInstant(entry.asOf) : Number.NaN).filter(Number.isFinite);
   const asOf = observed.length ? { asOf: new Date(Math.min(...observed)).toISOString() } : {};
   if (loaded.some((entry) => entry.stale)) return { ...asOf, status: "stale" };
   if (loaded.every((entry) => entry.dataSource === "live")) return { ...asOf, status: "live" };

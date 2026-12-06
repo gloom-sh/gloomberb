@@ -2,7 +2,7 @@ import { MISSING_VALUE } from "../../../../utils/format";
 import type { HeadlessPaneDefinition, HeadlessPaneEntry } from "../../../../types/plugin";
 import { formatStrikeLabel } from "../../../../utils/options";
 import { expirationOptionSeconds, expiryIsoDate, OPTION_EXPIRATION_FORMAT, OPTION_EXPIRATION_PLACEHOLDER } from "../../../../utils/option-expiry";
-import { formatUtcTime } from "../../../../utils/utc-time";
+import { formatReaderTime } from "../../../../utils/utc-time";
 import { servedFromSavedCopy } from "../../../../data/saved-copies";
 import { loadGamma, loadOpenInterest, positioningSymbol, type GammaPayload, type OpenInterestPayload } from "./client";
 import { listingFateReport, loadListingFate } from "../../../../tickers/listing-fate";
@@ -41,7 +41,7 @@ const coinCount = (value: unknown) => formatContracts(typeof value === "number" 
 const change = (value: unknown) => formatCountChange(typeof value === "number" ? value : null);
 const gamma = (value: unknown) => formatGamma(typeof value === "number" ? value : null);
 const failure = (error: unknown) => error instanceof Error ? error : new Error(String(error));
-const time = (value: string | null) => value ? formatUtcTime(value) : MISSING_VALUE;
+const time = (value: string | null) => value ? formatReaderTime(value) : MISSING_VALUE;
 const level = (value: number | null, spot: number | null, none = MISSING_VALUE) =>
   value == null ? none : `${formatLevel(value)}, ${formatDistance(value, spot)} vs spot`;
 const wall = (value: number | null, spot: number | null) =>

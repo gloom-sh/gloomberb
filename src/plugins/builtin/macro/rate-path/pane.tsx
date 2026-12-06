@@ -28,7 +28,7 @@ const MEETING_COLUMNS: DataTableColumn[] = [
   { id: "change", label: "VS NOW", width: 9, align: "right" },
   { id: "rate", label: "EFFR", width: 9, align: "right" },
   { id: "percentile", label: "PCTL 1Y", width: 10, align: "right" },
-  { id: "asOf", label: "AS OF UTC", width: 20, align: "left" },
+  { id: "asOf", label: "AS OF UTC", clockLabel: "AS OF", width: 20, align: "left" },
 ];
 const PROJECTION_COLUMNS: DataTableColumn[] = [
   { id: "year", label: "YEAR END", width: 14, align: "left" },
@@ -40,7 +40,7 @@ const CONTRACT_COLUMNS: DataTableColumn[] = [
   { id: "price", label: "PRICE", width: 10, align: "right" },
   { id: "rate", label: "IMPLIED", width: 10, align: "right" },
   { id: "percentile", label: "PCTL 1Y", width: 10, align: "right" },
-  { id: "asOf", label: "AS OF UTC", width: 20, align: "left" },
+  { id: "asOf", label: "AS OF UTC", clockLabel: "AS OF", width: 20, align: "left" },
 ];
 
 const CAPTION = "Implied EFFR % by FOMC meeting";

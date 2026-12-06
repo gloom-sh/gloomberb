@@ -5,6 +5,7 @@ import type { CompositeAxisDomain, CompositePanelScene } from "./types";
 import { utcDay as utcDate } from "../../../utils/day-format";
 import { displayWidth, formatNumber, formatPercentRaw, formatSignificant } from "../../../utils/format";
 import { timeZoneLabel, zonedWallClockMs } from "../../../utils/zoned-date-time";
+import { formatReaderTime } from "../../../utils/utc-time";
 
 const CURRENCY_SYMBOLS: Record<string, string> = {
   USD: "$",
@@ -814,7 +815,7 @@ function validUtcTimestamp(date: Date | undefined): string | null {
       && date.getUTCSeconds() === 0
       && date.getUTCMilliseconds() === 0
     ? utcDate(date)
-    : `${utcDate(date)} ${utcTime(date)} UTC`;
+    : formatReaderTime(date.getTime());
 }
 
 /**

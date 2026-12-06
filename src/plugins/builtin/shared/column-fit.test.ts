@@ -6,7 +6,10 @@ import { CUT_FIGURE, fitColumnCellText } from "../../../components/ui/data-table
 import type { DataTableColumn } from "../../../components/ui/data-table/types";
 import { QUOTE_EXPORT_IDENTITY_HEADERS, quoteExportIdentityCells } from "../../../market-data/quotes/export-identity";
 import { createTestQuote } from "../../../test-support/data-provider";
-import { catalystColumns } from "../filings/catalysts/model";
+import type { CatalystEvent } from "../../../api-client/catalysts";
+import type { PerpLiquidationPrint } from "../../../api-client/perps";
+import { setReaderClockZone } from "../../../utils/utc-time";
+import { catalystColumns, catalystDateCell } from "../filings/catalysts/model";
 import { letterColumns as secLetterColumns } from "../filings/comment-letters/pane";
 import { companyColumns, fitCompanyColumns } from "../equities/company-kpis/model";
 import { covenantColumns } from "../credit/credit-documents/model";
@@ -19,7 +22,7 @@ import { resultColumns } from "../markets/equity-screener/pane";
 import { buildIpoColumns } from "../markets/ipo-calendar/model";
 import { changeColumns, memberColumns, stockFundColumns } from "../markets/members/model";
 import { fitPutColumns } from "../derivatives/options-scenario/csp-screen-pane";
-import { depthColumns, liquidationColumns, printColumns } from "../crypto/perps/cascade";
+import { depthColumns, liquidationColumns, printCell, printColumns } from "../crypto/perps/cascade";
 import { boardColumns, compareColumns, rankingColumns } from "../crypto/perps/model";
 import { eligiblePortfolioColumns, fitPortfolioColumns } from "../portfolio/portfolio-list/table";
 import { liveScanColumns } from "../markets/scanner/live-pane";
@@ -117,6 +120,21 @@ describe("CSV from pane-fitted tables", () => {
     const wide = csv(fitPortfolioColumns(settled, 320));
     expect(wide).toBe(`\uFEFFTicker,Cost,Market cap,Value,${headers.join(",")}\n${[...saved, ...identity].join(",")}`);
     expect(csv(fitPortfolioColumns(pending, 32))).toBe(wide);
+  });
+
+  test("times drawn on a Singapore reader's clock export as the UTC instants their headers name", () => {
+    setReaderClockZone("Asia/Singapore");
+    const observed = catalystDateCell({ observedAt: "2026-12-04T20:00:00Z" } as CatalystEvent, "observed");
+    const print = { marketId: "binance:BTCUSDT", venue: "binance", symbol: "BTCUSDT", dex: "", side: "long", priceKind: "fill", price: 85_900,
+      quantity: 3, notionalUsd: 257_700, eventAt: "2026-12-04T20:00:00.000Z", receivedAt: "2026-12-04T20:00:01.000Z" } as PerpLiquidationPrint;
+    const received = printCell(print, "receivedAt", { positive: "", negative: "", text: "", textBright: "", textMuted: "", textDim: "" });
+    expect([observed.text, received.text]).toEqual(["05 Dec 2026 04:00", "04:00:01"]);
+    const columns: DataTableColumn[] = [
+      { id: "observed", label: "Observed (UTC)", clockLabel: "Observed", width: 17, align: "left" },
+      { id: "received", label: "Received UTC", clockLabel: "Received", width: 12, align: "left" },
+    ];
+    const csv = createDataTableCsv({ columns, items: [1], renderCell: (_, column) => column.id === "observed" ? observed : received });
+    expect(csv).toBe("\uFEFFObserved (UTC),Received UTC\n2026-12-04T20:00:00Z,2026-12-04T20:00:01.000Z");
   });
 });
 

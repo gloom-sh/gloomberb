@@ -42,7 +42,7 @@ function definition(litigation: boolean): HeadlessPaneDefinition<"bundle"> {
         const data = await fetchCatalystDetail(args.options.event, ctx.apiClient, undefined, { offset, limit });
         const lockedHistory = data.access?.pro === false && data.historyTruncated === true;
         return { ...(lockedHistory ? { complete: false, errors: ["Older revisions need Gloom Pro"] } : {}), sections: [{ title: "Event evidence", entries: Object.entries(data.event).map(([label, value]) => ({ label, value: typeof value === "object" ? JSON.stringify(value) : String(value ?? "") })) },
-          { title: "Revision history", columns: [{ key: "revision", header: "Revision" }, { key: "observedAt", header: "Observed (UTC)" }, { key: "status", header: "Status" }, { key: "changeSummary", header: "Changes", textFormat: changeText }], rows: data.history.map((event) => ({ ...event, changeSummary: event.changes.map(catalystChangeText).join("; ") || "First observed" })) }],
+          { title: "Revision history", columns: [{ key: "revision", header: "Revision" }, { key: "observedAt", header: "Observed (UTC)", textHeader: "Observed" }, { key: "status", header: "Status" }, { key: "changeSummary", header: "Changes", textFormat: changeText }], rows: data.history.map((event) => ({ ...event, changeSummary: event.changes.map(catalystChangeText).join("; ") || "First observed" })) }],
           metadata: { asOf: data.asOf, access: data.access, historyTotal: data.historyTotal, historyOffset: data.historyOffset, historyHasMore: data.historyHasMore, historyTruncated: data.historyTruncated, complete: data.access?.pro !== false && !data.historyTruncated } };
       }
       const symbol = Array.isArray(args.argument) ? args.argument[0] : args.argument;
@@ -89,7 +89,7 @@ function definition(litigation: boolean): HeadlessPaneDefinition<"bundle"> {
       // As LITI's pane: a ticker, date basis, type, agency or country every case shares prints once, not on each row.
       const shared = litigation ? { omitWhenSame: true } : {};
       return { ...(locked ? { complete: false, errors: [`${locked} ${data.access?.lockedRows === 1 ? "needs" : "need"} Gloom Pro`] } : {}), sections: [{ title: litigation ? "Company dockets" : "Catalyst events", columns: [
-        { key: "date", header: changes ? "Observed (UTC)" : "Date", textFormat: cell("date") }, ...(!changes ? [{ key: "basis", header: "Date basis", ...shared }] : []),
+        { key: "date", header: changes ? "Observed (UTC)" : "Date", ...(changes ? { clockHeader: "Observed" } : {}), textFormat: cell("date") }, ...(!changes ? [{ key: "basis", header: "Date basis", ...shared }] : []),
         { key: "tickers", header: "Tickers", ...shared }, { key: "parties", header: "Parties", format: (_value, row) => catalystParties(row as unknown as CatalystEvent) }, { key: "title", header: litigation ? "Case / docket" : "Event", textFormat: cell("title") },
         { key: "type", header: "Type", textFormat: cell("type"), ...shared },
         ...(changes ? [{ key: "changeSummary", header: "Changes", textFormat: changeText }] : [{ key: "status", header: "Status", textFormat: cell("status") }]),

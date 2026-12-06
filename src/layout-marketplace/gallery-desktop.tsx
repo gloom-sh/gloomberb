@@ -32,7 +32,6 @@ import {
 
 const PREVIEW = { width: 640, height: 320 };
 const ELLIPSIS = { overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" } as const;
-/** Rows PageUp and PageDown skip. */
 
 type ScrollableRow = { matches?(selector: string): boolean; scrollIntoView?(options: { block: "nearest" }): void };
 type RowKeyEvent = { key?: string; preventDefault?: () => void; stopPropagation?: () => void };

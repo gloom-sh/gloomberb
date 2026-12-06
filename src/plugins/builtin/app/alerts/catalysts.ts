@@ -3,6 +3,7 @@ import type { CatalystEvent } from "../../../../api-client/catalysts";
 import type { GloomPluginContext } from "../../../../types/plugin";
 import { publicTickerKey, parsePublicTickerKey } from "../../../../utils/exchanges";
 import { EVENT_ALERTS_KEY, readEventAlerts, type EventAlertRule } from "./events";
+import { formatReaderClockLabel } from "../../../../utils/utc-time";
 
 export const CATALYST_POLL_STATUS = "catalystPollStatus";
 interface Cursor { since: string; cursor?: string; delivered: Record<string, string>; }
@@ -62,7 +63,7 @@ export function startCatalystAlerts(ctx: GloomPluginContext): () => void {
       ctx.resume.setState(key, state);
       if (!feed.hasMore) break;
     }
-    await ctx.configState.set(CATALYST_POLL_STATUS, catchingUp ? "Catching up on catalyst changes" : `Catalysts checked ${new Date().toISOString().slice(11, 16)} UTC`);
+    await ctx.configState.set(CATALYST_POLL_STATUS, catchingUp ? "Catching up on catalyst changes" : `Catalysts checked ${formatReaderClockLabel(Date.now())}`);
   };
   const run = async () => {
     try { await poll(); }

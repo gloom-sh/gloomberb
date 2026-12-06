@@ -17,7 +17,7 @@ import { DEFAULT_OPTION_CALC_DRAFT } from "../../plugins/builtin/derivatives/opt
 import { isMarkedChain, optionChainAsOf, optionIvFields } from "../../plugins/builtin/shared/volatility/option-export";
 import { expiryIsoDate, OPTION_EXPIRATION_PLACEHOLDER, parseOptionExpiration, settlementStampTime } from "../../utils/option-expiry";
 import { loadModelDividendYield } from "../../market-data/model-dividend-yield";
-import { formatUtcTime } from "../../utils/utc-time";
+import { formatReaderTime, parseInstant } from "../../utils/utc-time";
 import { takeOption } from "./command-utils";
 
 export const OPTIONS_USAGE = `options <symbol> [--expiration <${OPTION_EXPIRATION_PLACEHOLDER}>]`;
@@ -269,8 +269,8 @@ export function optionsBasisFootnote(basis: OptionsChainBasis, chain?: OptionsCh
     // Its expiries settle at a stated time (08:00 UTC), which the expiration stamps carry.
     const settles = [...chain.calls, ...chain.puts].map((contract) => settlementStampTime(contract.expiration)).find(Boolean);
     if (settles) parts.push(`expiries settle ${settles}`);
-    const asOf = chain.asOf ? Date.parse(chain.asOf) : Number.NaN;
-    parts.push(Number.isFinite(asOf) ? `OI as of ${formatUtcTime(new Date(asOf).toISOString())}` : openInterestAsOfLabel(basis.openInterest));
+    const asOf = chain.asOf ? parseInstant(chain.asOf) : Number.NaN;
+    parts.push(Number.isFinite(asOf) ? `OI as of ${formatReaderTime(new Date(asOf).toISOString())}` : openInterestAsOfLabel(basis.openInterest));
     return parts.join(" · ");
   }
   // An adjusted contract delivers something other than 100 shares: the fund's price values none of it.

@@ -26,6 +26,7 @@ import { loadEarningsCalendar } from "./data/cache";
 import { chartAxis, chartPoints, chartRows, historyFigures, historyRows, type HistoryRow } from "./history-model";
 import { historyColumns, renderHistoryCell, type HistoryColumn, type LiveMove } from "./history-table";
 import { loadNoEarningsText } from "./no-earnings";
+import { useReaderClockZone } from "../../../../components/use-reader-clock-zone";
 
 const barDate = (row: HistoryRow) => (row.implied != null || row.move != null ? new Date(`${row.date}T00:00:00Z`) : null);
 
@@ -99,7 +100,10 @@ export function EarningsHistoryView({ symbol, width, height, focused, registrati
   const link = useChartTableSelection({
     rows, getId: (row) => row.key, getDate: barDate, selectedId: selected?.key ?? null, onSelect: setSelectedId, focused,
   });
-  const figures = useMemo(() => historyFigures(rows, today, selected), [rows, today, selected]);
+  const clockZone = useReaderClockZone();
+  const releaseAt = upcoming.data?.releaseAt ?? null;
+  // The next report's time on the reader's clock, again when they change it.
+  const figures = useMemo(() => historyFigures(rows, today, selected, releaseAt), [rows, today, selected, releaseAt, clockZone]);
   // The upcoming report has no bar until it is priced; the legend then reads the latest report's.
   const latestBar = bars.at(-1);
   const cursorDate = link.cursorDate ?? (latestBar ? barDate(latestBar) : null);

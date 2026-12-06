@@ -36,6 +36,8 @@ export interface BrokerExcludedAccount {
 export interface ColumnConfig {
   id: string;
   label: string;
+  /** A column of times on the reader's clock: the drawn header is this and the reader's zone (`AS OF SGT`); `label` stays the export header. */
+  clockLabel?: string;
   width: number;
   align: "left" | "right";
   format?: "currency" | "percent" | "number" | "compact";

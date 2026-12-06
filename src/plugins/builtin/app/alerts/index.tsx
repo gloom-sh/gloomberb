@@ -83,6 +83,7 @@ import { MOVE_REARM, moveNowText, planMoveAlerts } from "./cli-move";
 import { alertListing, formatMetricReading, readingSessionWords } from "./format";
 import type { AlertRule } from "./types";
 import { errorMessage } from "../../../../utils/errors";
+import { formatReaderClockLabel } from "../../../../utils/utc-time";
 
 let catalystAlertsStop: (() => void) | null = null;
 let scheduledAlertsStop: (() => void) | null = null;
@@ -407,7 +408,7 @@ export const alertsPlugin: GloomPlugin = {
           const now = Date.now();
           if (isDailyMetric(metric)) {
             const check = firstDailyCheck(alert.exchange, now, metric.kind === "rrg");
-            if (check) firstCheck = `first checked on the ${check.day} ${closeBasis(metric) === "weekly close" ? "weekly close" : "close"}, from ${new Date(check.at).toISOString().slice(11, 16)} UTC`;
+            if (check) firstCheck = `first checked on the ${check.day} ${closeBasis(metric) === "weekly close" ? "weekly close" : "close"}, from ${formatReaderClockLabel(check.at)}`;
           }
           try {
             const reading = await metricReadings(ctx.marketData, now)(alert);

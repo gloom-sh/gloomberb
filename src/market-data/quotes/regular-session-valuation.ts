@@ -1,7 +1,7 @@
 import type { EnterpriseValueCheck, Fundamentals, Quote, TickerFinancials } from "../../types/financials";
 import { enterpriseValueComputed, priceEarningsEps } from "../../utils/fundamentals";
 import { priceScopedEarnings } from "../../utils/statement-scope";
-import { formatUtcTime, type ReportTime } from "../../utils/utc-time";
+import { formatReaderTime, type ReportTime } from "../../utils/utc-time";
 import { latestRegularSessionClose, quoteFeedDelayMinutes } from "../market/freshness";
 import { getCompletedRegularSessionDisplay, getRegularSessionDisplay } from "../market/status";
 import { quoteTradingDay } from "./day-range";
@@ -68,9 +68,9 @@ export interface ValuationPriceStamp {
 export function regularSessionValuationStamp(quote: Quote | null | undefined): ValuationPriceStamp | null {
   const time = regularSessionValuationTime(quote);
   if (!quote || !time) return null;
-  if (getCompletedRegularSessionDisplay(quote)) return { at: formatUtcTime(time), close: true, feed: null };
+  if (getCompletedRegularSessionDisplay(quote)) return { at: formatReaderTime(time), close: true, feed: null };
   const delay = quoteFeedDelayMinutes(quote);
-  return { at: formatUtcTime(time), close: false, feed: delay != null ? `${delay} min delayed` : quote.dataSource === "live" ? "real-time" : null };
+  return { at: formatReaderTime(time), close: false, feed: delay != null ? `${delay} min delayed` : quote.dataSource === "live" ? "real-time" : null };
 }
 
 /** "the 2026-12-01 19:45 UTC price (15 min delayed)", "the 2026-11-30 21:00 UTC close". */

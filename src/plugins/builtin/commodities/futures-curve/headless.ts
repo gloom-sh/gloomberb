@@ -64,7 +64,7 @@ function contractColumns(root: string, settlementDate: string | null, options: {
       { key: "vsSpotPct", header: "Vs Spot", align: "right" as const, format: (value: unknown) => curveBasisPercent(typeof value === "number" ? value : null, 2) },
       { key: "daysToExpiry", header: "Days to Expiry", textHeader: "Days", align: "right" as const, format: (value: unknown) => typeof value === "number" ? value.toFixed(1) : MISSING_VALUE },
       { key: "annualisedBasisPct", header: "Ann Basis", align: "right" as const, format: (value: unknown) => curveBasisPercent(typeof value === "number" ? value : null, 1) }] : [],
-    { key: "asOf", header: "As Of UTC", shrink: false,
+    { key: "asOf", header: "As Of UTC", clockHeader: "As Of", shrink: false,
       format: (value, row) => typeof row.settleShown === "string" ? MISSING_VALUE : typeof value === "string" ? curveTimestamp(value) : MISSING_VALUE,
       textFormat: (value, row) => typeof row.settleShown === "string" ? `settle ${formatDay(row.settleShown)}` : typeof value === "string" ? curveStampText(value) : MISSING_VALUE },
     { key: "openInterest", header: "Open Int", align: "right", format: (value) => typeof value === "number" ? value.toLocaleString("en-US") : MISSING_VALUE },

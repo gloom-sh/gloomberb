@@ -14,7 +14,7 @@ import { alertQuoteListingFields, quoteAlertFields, alertCurrencyMismatch, asser
 import { createEventAlert, MAX_EVENT_ALERTS, eventAlertTarget, toggleEventAlert, writeEventAlertStores, type EventAlertRule } from "./events";
 import { isResearchAlertKind, readResearchRule, IV_LEVEL_RANGES, MAX_LEAD_DAYS, type IvLevelMetric, type MacroAlertEvent } from "./research-rules";
 import { withConfigData, withMarketData } from "../../../../cli/scoped-context";
-import { localTimeSuffix } from "../../../../utils/utc-time";
+import { formatReaderClockLabel, readerClockBeside } from "../../../../utils/utc-time";
 import { resolvePersistedCloudSessionToken } from "../../../../cli/pane-functions/cloud-session";
 import type { ConfigContext } from "../../../../cli/types";
 import { checkedWhenSignedIn, NEEDS_SIGN_IN, needsSignInNote } from "./event-rows";
@@ -759,8 +759,8 @@ const weekday = new Intl.DateTimeFormat("en-US", { weekday: "short", timeZone: "
 function releaseWhen(event: EconEvent): string {
   const day = `on ${weekday.format(event.date)} ${dateKey(event.date)}`;
   if (isAllDayEvent(event)) return `${day}, all day`;
-  // The print time in UTC, and on the reader's clock beside it when they set a zone.
-  return event.timeNote ? day : `${day} ${event.date.toISOString().slice(11, 16)} UTC${localTimeSuffix(event.date.getTime())}`;
+  // The print time in UTC, as the calendar lists it, and on the reader's clock beside it where that is not UTC.
+  return event.timeNote ? day : `${day} ${event.date.toISOString().slice(11, 16)} UTC${readerClockBeside(event.date.getTime())}`;
 }
 
 /** The release an alert was added for, as `--json` gives it. */
@@ -1404,7 +1404,7 @@ export const alertsCliCommand: CliCommandDef = {
         const notes = [
           alert.metric ? unread ? `Not read yet: ${unread.replace(/\.$/, "")}.` : `${metricReadingNote(alert)}${met}.`
             : checkedPrice != null ? `Last price ${alertPriceWithCurrency(alert, checkedPrice)}${readingSessionWords(alert)} · ${alertQuoteTime(alert.lastQuoteUpdatedAt)}${met}.` : alert.regularHoursOnly ? "Waiting for a regular-hours quote." : null,
-          firstCheck ? `First checked on the ${firstCheck.day} ${weekly ? "weekly close" : "close"}, from ${isoUtc(firstCheck.at).slice(11, 16)} UTC.${goesOffThen}`
+          firstCheck ? `First checked on the ${firstCheck.day} ${weekly ? "weekly close" : "close"}, from ${formatReaderClockLabel(firstCheck.at)}.${goesOffThen}`
             : goesOffThen ? `It goes off on the first close it is checked on if it is still ${alert.condition}.` : null,
         ].filter(Boolean).join(" ");
         ctx.printResult({ data: { changed: !ctx.cliOptions.dryRun, dryRun: ctx.cliOptions.dryRun, alert,
@@ -1464,7 +1464,7 @@ export const alertsCliCommand: CliCommandDef = {
         const when = !eventDate ? null : newRelease?.next ? releaseWhen(newRelease.next) : `on ${eventDate}`;
         const reminder = !eventDate
           ? scheduled.target.kind === "earnings" ? "waiting for the next earnings date to be published" : "the app alerts once the calendar lists its next date, about two weeks ahead"
-          : macroOutAt != null ? `it came out today at ${new Date(macroOutAt).toISOString().slice(11, 16)} UTC, so the app alerts before the next one`
+          : macroOutAt != null ? `it came out today at ${formatReaderClockLabel(macroOutAt)}, so the app alerts before the next one`
           : due ? "already reached, so the app alerts at its next check" : `the app alerts on ${leadStartDate(eventDate, scheduled.leadDays)}`;
         ctx.printResult({ data: { changed: !ctx.cliOptions.dryRun, dryRun: ctx.cliOptions.dryRun, alert: rule,
           ...newRelease ? { release: releaseData(newRelease) } : {} }, ...(read.length > 0 ? { warnings: read } : {}) }, {

@@ -23,6 +23,7 @@ import { quoteFreshnessFields } from "../../shared/report-freshness";
 import { worldIndexRowQuote } from "./model";
 import { DOLLAR_INDEX_SYMBOL, dollarIndexQuoteStatus } from "./dollar-index";
 import { numCol, textCol } from "../../shared/headless-columns";
+import { formatReaderTime } from "../../../../utils/utc-time";
 
 /** A row for an index the feed does not carry has no figures to print; its last column says why. */
 const isGap = (row: Record<string, unknown>) => row.unavailable === true;
@@ -47,7 +48,11 @@ const COLUMNS = [
   textCol("lastUpdated", "Updated", (value, row) => {
     const time = value == null ? Number.NaN : Number(value);
     return Number.isFinite(time) ? `${new Date(time).toISOString().slice(0, 16).replace("T", " ")} UTC` : isGap(row) ? NOT_IN_FEED : MISSING_VALUE;
-  }, { shrink: false }),
+  }, { shrink: false, textFormat: (value, row) => {
+    // The text on the reader's clock; an export keeps UTC.
+    const time = value == null ? Number.NaN : Number(value);
+    return Number.isFinite(time) ? formatReaderTime(time) : isGap(row) ? NOT_IN_FEED : MISSING_VALUE;
+  } }),
 ];
 
 /** A pre-market or after-hours print and its move from the regular close, for a row that has one. */

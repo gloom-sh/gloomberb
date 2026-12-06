@@ -41,6 +41,7 @@ import { enumOption } from "../../shared/headless-options";
 import { captureScannerEvent, SCANNER_SNAPSHOT_TIMEOUT_MS, usScannerSessionClosed } from "../../shared/scanner-capture";
 import { flowLockNote } from "./lock-note";
 import { buildHiloBarRows, filterHiloRows, formatHiloPrice, type HiloMinPrice, type HiloSort } from "./hilo-model";
+import { formatReaderSeconds } from "../../../../utils/utc-time";
 
 /**
  * How long a report waits for a scanner that is starting: an idle one can take most of the 30 s a
@@ -175,7 +176,7 @@ function createHiloHeadless(
       { key: "symbol", header: "Symbol" },
       { key: "price", header: "Price", align: "right", format: (value: unknown) => typeof value === "number" ? formatHiloPrice(value) : "" },
       { key: "count", header: "Count", align: "right" },
-      { key: "at", header: "Observed at", format: utcTime },
+      { key: "at", header: "Observed at", format: utcTime, textFormat: readerTime },
     ],
     describe: "New Highs / Lows",
     async load(args, ctx) {
@@ -236,12 +237,17 @@ function utcTime(value: unknown): string {
   const time = Number(value);
   return Number.isFinite(time) ? `${new Date(time).toISOString().slice(0, 19).replace("T", " ")} UTC` : MISSING_VALUE;
 }
+/** `utcTime` on the reader's clock, for the text; an export keeps UTC. */
+function readerTime(value: unknown): string {
+  const time = Number(value);
+  return Number.isFinite(time) ? formatReaderSeconds(time) : MISSING_VALUE;
+}
 const signedPremium = (value: unknown) => typeof value === "number" ? formatSignedFlowPremium(value) : "";
 /** A side's premium in the text view: `$2.1M`, blank where none traded. */
 const premium = (value: unknown) => typeof value === "number" && value > 0 ? formatFlowPremium(value) : "";
 
 const PRINT_COLUMNS: HeadlessPaneColumn[] = [
-  { key: "at", header: "Time", format: utcTime },
+  { key: "at", header: "Time", format: utcTime, textFormat: readerTime },
   { key: "underlying", header: "Ticker" },
   { key: "right", header: "Right" },
   { key: "kind", header: "Kind" },
@@ -254,7 +260,7 @@ const PRINT_COLUMNS: HeadlessPaneColumn[] = [
 ];
 
 const TIDE_COLUMNS: HeadlessPaneColumn[] = [
-  { key: "at", header: "Time", format: utcTime },
+  { key: "at", header: "Time", format: utcTime, textFormat: readerTime },
   { key: "callAsk", header: "Call ask", align: "right", description: "Call premium bought at the ask in the bucket." },
   { key: "callBid", header: "Call bid", align: "right", description: "Call premium sold at the bid in the bucket." },
   { key: "putAsk", header: "Put ask", align: "right", description: "Put premium bought at the ask in the bucket." },

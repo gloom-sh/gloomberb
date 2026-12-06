@@ -50,7 +50,7 @@ const PORTFOLIO_COLUMN_DEFS: ColumnConfig[] = [
   { id: "bid_ask_size", label: "B/A SZ", width: 9, align: "right", format: "compact" },
   // When the bid and ask were quoted, which is not when the last trade was: its day and clock (24 Nov 23:40). The table
   // widens it for a row's session and feed marks (◷AH 24 Nov 23:40), up to QUOTE_BOOK_CELL_MAX_WIDTH.
-  { id: "book_time", label: "BOOK UTC", width: 12, align: "right" },
+  { id: "book_time", label: "BOOK UTC", clockLabel: "BOOK", width: 12, align: "right" },
   { id: "change", label: "CHG", width: 9, align: "right", format: "currency" },
   { id: "ext_hours", label: "EXT%", width: 8, align: "right", format: "percent" },
   { id: "dividend_yield", label: "DIV%", width: 7, align: "right", format: "percent" },
@@ -80,7 +80,7 @@ const PORTFOLIO_COLUMN_DEFS: ColumnConfig[] = [
   { id: "acq_date", label: "ACQ", width: 7, align: "right" },
   { id: "held", label: "HELD", width: 6, align: "right" },
   // When the price a row is valued at is from: its print, or the regular close.
-  { id: "as_of", label: "AS OF UTC", width: 10, align: "right" },
+  { id: "as_of", label: "AS OF UTC", clockLabel: "AS OF", width: 10, align: "right" },
 ];
 
 const PORTFOLIO_COLUMNS_BY_ID = new Map(PORTFOLIO_COLUMN_DEFS.map((column) => [column.id, column]));

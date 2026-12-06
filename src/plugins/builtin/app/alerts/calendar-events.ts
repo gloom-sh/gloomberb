@@ -12,6 +12,7 @@ import { priorWithPeriod } from "../../macro/econ/figures";
 import { RENAMED_RELEASES } from "../../shared/macro-releases";
 import { MACRO_EVENT_NAMES } from "./research-builder";
 import type { MacroAlertEvent } from "./research-rules";
+import { formatReaderClockLabel, readerClockZone } from "../../../../utils/utc-time";
 
 const DAY_MS = 86_400_000;
 const HOUR_MS = 3_600_000;
@@ -456,8 +457,8 @@ export function releaseInstant(event: EconEvent): number | null {
 }
 
 /**
- * The reminder: "NBS Manufacturing PMI (CN) in 21 hours, Sat 31 Oct, 01:30
- * UTC", "Communist Party Fifth Plenum (CN) tomorrow, Mon 26 Oct, all day".
+ * The reminder: "NBS Manufacturing PMI (CN) in 21 hours, Sat 31 Oct, 09:30
+ * SGT" on the reader's clock, "Communist Party Fifth Plenum (CN) tomorrow, Mon 26 Oct, all day".
  * A timed release counts in hours its last two days, an all-day one in days.
  */
 export function releaseReminderMessage(target: CalendarReleaseTarget, event: EconEvent, now: number): string {
@@ -474,7 +475,7 @@ export function releaseReminderMessage(target: CalendarReleaseTarget, event: Eco
     : left < 2 * DAY_MS
       ? `in ${Math.round(left / HOUR_MS)} hours`
       : `in ${Math.floor(left / DAY_MS)} days`;
-  return `${calendarEventLabel(target)} ${when}, ${day}, ${event.date.toISOString().slice(11, 16)} UTC`;
+  return `${calendarEventLabel(target)} ${when}, ${formatWeekdayDay(at, { timeZone: readerClockZone() })}, ${formatReaderClockLabel(at)}`;
 }
 
 /**

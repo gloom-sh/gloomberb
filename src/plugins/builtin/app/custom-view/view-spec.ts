@@ -6,6 +6,7 @@
 import { formatCompact, formatCompactAmount } from "../../../../utils/format";
 import { isRecord } from "../../../../utils/guards";
 import { errorMessage } from "../../../../utils/errors";
+import { formatReaderTime } from "../../../../utils/utc-time";
 
 const VIEW_SPEC_VERSION = 1;
 const MAX_VIEW_COLUMNS = 24;
@@ -399,7 +400,8 @@ const ISO_TIMESTAMP = /^(\d{4}-\d{2}-\d{2})T(\d{2}):(\d{2})(?::(\d{2})(?:\.(\d+)
 
 /**
  * Headless sources hand dates over as ISO timestamps. A midnight stamp is a
- * date, so it reads as YYYY-MM-DD; a real time keeps hours and minutes.
+ * date, so it reads as YYYY-MM-DD; a real time reads on the reader's clock,
+ * its zone named (`2026-10-09 08:08 SGT`), and a stamp with no zone as given.
  */
 function formatViewString(value: string): string {
   const match = ISO_TIMESTAMP.exec(value);
@@ -407,7 +409,7 @@ function formatViewString(value: string): string {
   const [, date, hours, minutes, seconds = "00", fraction = "", zone] = match;
   const utcOrLocal = !zone || zone === "Z" || /^[+-]00:?00$/.test(zone);
   if (utcOrLocal && hours === "00" && minutes === "00" && seconds === "00" && !/[1-9]/.test(fraction)) return date!;
-  return `${date} ${hours}:${minutes}${zone === "Z" ? " UTC" : zone ? ` ${zone}` : ""}`;
+  return zone ? formatReaderTime(value) : `${date} ${hours}:${minutes}`;
 }
 
 function naturalDecimals(value: number): number {

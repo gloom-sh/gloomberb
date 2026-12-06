@@ -15,6 +15,7 @@ import { cachedPublication, loadPublication, type PublicationKind } from "./publ
 import { publicationHeadless } from "./publications-headless";
 import { reportFooterInfo } from "../../shared/source-footer";
 import { publicationAxisValue, publicationCell, publicationChartSeries, publicationChartValue, publicationColumns, publicationRows, sharedFailIdentity, type PublicationColumn, type PublicationRow } from "./publications-model";
+import { formatReaderSeconds } from "../../../../utils/utc-time";
 
 function renderCell(row: PublicationRow, column: PublicationColumn, _index: number, state: { selected: boolean }): DataTableCell {
   const value = row[column.id] ?? null;
@@ -85,7 +86,7 @@ export function ShortSidePublicationPane({ kind, width, height, focused }: Pick<
           value: openRow[column.id] == null ? "Not published" : typeof openRow[column.id] === "number" && column.id !== "atsSharePercent" && column.id !== "price"
             ? Number(openRow[column.id]).toLocaleString("en-US", { maximumFractionDigits: 6 }) : publicationCell(column, openRow[column.id] ?? null) })),
         { label: "Published through", value: data.sourceAsOf ?? MISSING_VALUE },
-        { label: "Retrieved", value: data.loadedAt?.replace("T", " ").replace(/\.\d+Z$/, " UTC") ?? MISSING_VALUE },
+        { label: "Retrieved", value: data.loadedAt ? formatReaderSeconds(data.loadedAt) || data.loadedAt : MISSING_VALUE },
       ]} /> : null}
     /> : null}
   </PaneStatusBody>;

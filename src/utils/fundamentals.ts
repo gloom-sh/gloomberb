@@ -4,7 +4,7 @@ import { quotedFxPair } from "./currency-pair";
 import { resolveCurrencyUnit } from "./currency-units";
 import { isUsListingExchange } from "./exchanges";
 import { formatCompact } from "./format";
-import { formatUtcTime } from "./utc-time";
+import { formatReaderTime, parseInstant } from "./utc-time";
 
 export const RETRACTABLE_VALUATION_FIELDS = ["enterpriseValue", "enterpriseToRevenue"] as const;
 /** Every field a source can retract: the valuation fields, and a receipt's market cap (`marketCapUnavailable`). */
@@ -525,8 +525,8 @@ export function ttmAtAppRate<T extends Fundamentals>(fundamentals: T, rate: AppF
 function conversionTime(asOf: string | undefined): string | undefined {
   if (!asOf) return undefined;
   if (ISO_DAY.test(asOf)) return asOf;
-  const time = Date.parse(asOf);
-  return Number.isFinite(time) ? formatUtcTime(new Date(time)) || undefined : undefined;
+  const time = parseInstant(asOf);
+  return Number.isFinite(time) ? formatReaderTime(new Date(time)) || undefined : undefined;
 }
 
 /**
@@ -580,7 +580,7 @@ export function baseCurrencyFiguresNote(
   const cross = appCrossRate(from, into, (code) => rates.get(code));
   if (!cross) return undefined;
   const quoted = quotedFxPair(from, into, cross.rate);
-  const time = cross.asOf == null ? "" : formatUtcTime(new Date(cross.asOf));
+  const time = cross.asOf == null ? "" : formatReaderTime(new Date(cross.asOf));
   return `${into} figures at ${quoted.pair} ${formatFxRate(quoted.rate)}${time ? `, as of ${time}` : ""}.`;
 }
 

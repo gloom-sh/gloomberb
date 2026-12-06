@@ -6,7 +6,7 @@ import { layoutWindowCounts } from "../../layout/pane-manager/transient";
 import { builtinPluginGroupMembers } from "../../plugins/ownership";
 import { lazyBuiltinPlugins } from "../../plugins/catalog-lazy";
 import type { AppConfig, TelemetryConfig } from "../../types/config";
-import { canonicalTimeZone } from "../../utils/utc-time";
+import { canonicalTimeZone, readerClockZone } from "../../utils/utc-time";
 import type { CsvDecimal } from "../../utils/csv";
 import { parseCsvDecimal } from "../options";
 import { readBaseCurrency } from "../../utils/base-currency";
@@ -54,9 +54,9 @@ const TELEMETRY_CONFIG_KEYS = {
 type TelemetryConfigKey = keyof typeof TELEMETRY_CONFIG_KEYS;
 /** The one-time GitHub star line in the terminal's status bar. */
 const STAR_PROMPT_CONFIG_KEY = "starPrompt.enabled";
-/** The zone CLI text shows local times in, beside UTC. */
+/** The zone every time prints in; unset, the system's zone. */
 const TIMEZONE_CONFIG_KEY = "timezone";
-/** What `config set timezone` takes to go back to UTC alone. */
+/** What `config set timezone` takes to go back to the system's zone. */
 const NO_TIMEZONE = "none";
 /** Stable releases, or nightly builds as well. */
 const UPDATE_CHANNEL_CONFIG_KEY = "updates.channel";
@@ -87,7 +87,7 @@ function parseTimezoneSetting(value: string): string | null {
   if (value.trim().toLowerCase() === NO_TIMEZONE) return null;
   return canonicalTimeZone(value) ?? fail(
     `"${value.trim()}" is not a time zone name.`,
-    `Use an IANA zone name, Region/City, such as Asia/Tokyo, or ${NO_TIMEZONE} for UTC alone.`,
+    `Use an IANA zone name, Region/City, such as Asia/Tokyo, or ${NO_TIMEZONE} for the system's zone.`,
   );
 }
 
@@ -118,7 +118,7 @@ function describeBaseCurrency(value: unknown): string {
 }
 
 function describeTimezone(value: unknown): string {
-  return typeof value === "string" && value ? value : "not set, times print in UTC alone";
+  return typeof value === "string" && value ? value : `not set, times print on the system's zone (${readerClockZone()})`;
 }
 
 function describeConfigValue(value: unknown): string {
@@ -281,7 +281,7 @@ export function createSystemCliCommands(): CliCommandDef[] {
       }, {
         title: "Time zone",
         lines: [
-          "Times print in UTC. timezone takes an IANA zone name such as Asia/Tokyo or America/New_York, and CLI text and function reports then show your local time beside every UTC time. Trading days keep their market's date. none goes back to UTC alone. JSON and CSV keep the raw values.",
+          "Times print on one clock everywhere: timezone when it is set, else the system's zone, and each names its zone (SGT, ET, UTC). timezone takes an IANA zone name such as Asia/Tokyo or America/New_York; none goes back to the system's zone. Trading days keep their market's date, and a day defined in UTC (a 00:00 UTC bar) says so. Pictures (shot) read on timezone, else UTC. JSON and CSV keep the raw UTC values.",
         ],
       }, {
         title: "CSV numbers",
@@ -461,7 +461,7 @@ export function createSystemCliCommands(): CliCommandDef[] {
             },
           }, {
             text: (data) => key === TIMEZONE_CONFIG_KEY && data.value == null
-              ? `Cleared timezone: times print in UTC alone.${dryRunNote(data.dryRun)}`
+              ? `Cleared timezone: times print on the system's zone (${readerClockZone()}).${dryRunNote(data.dryRun)}`
               : `Set ${key} to ${key === "theme" ? describeThemeId(String(data.value)) : describeConfigValue(data.value)}.${dryRunNote(data.dryRun)}`,
           });
           return;

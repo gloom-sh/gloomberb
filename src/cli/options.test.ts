@@ -6,9 +6,11 @@ import { parseCliGlobalArgs } from "./options";
 import { inferCliErrorOptions } from "./errors";
 import { cliPlainEnabled, plainByDefault, setCliColorEnabledOverride, setCliPlainOverride, setCliWidthOverride } from "../utils/cli-output";
 import { dateOptionError, isoDateOption, readCalendarDate } from "../utils/calendar-date";
-import { parseEcoArgument } from "../plugins/builtin/macro/econ/calendar-model";
+import { COUNTRY_FILTER_HINT, ecoFunctionCommand, parseEcoArgument } from "../plugins/builtin/macro/econ/calendar-model";
 import { priorWithPeriod, withFedUpperBound } from "../plugins/builtin/macro/econ/figures";
 import { resolveFredMapping } from "../plugins/builtin/macro/econ/fred-series-map";
+import { econCalendarColumns } from "../plugins/builtin/macro/econ/columns";
+import type { EconEvent } from "../plugins/builtin/macro/econ/types";
 
 describe("--decimal", () => {
   test("names a CSV's decimal mark for one run, and is refused without --csv", () => {
@@ -182,6 +184,27 @@ describe("date options", () => {
     expect(parseEcoArgument("Nov 10 2026 G7")).toEqual({ country: "G7", from: "2026-11-10" });
     expect(parseEcoArgument("G7 2026-11-31")).toMatchObject({ error: expect.stringContaining("a day to list from") });
   });
+
+  test("`fn ECO` runs `econ` with the words before its options as --country and --from, high impact unless asked", () => {
+    const run = (line: string) => {
+      const parsed = parseCliGlobalArgs(line.split(" "));
+      const command = ecoFunctionCommand(parsed.args.slice(2), parsed.literalStart - 2);
+      return "error" in command ? command : { args: command.args, literalStart: command.literalStart };
+    };
+    expect(run("fn ECO US 2026-11-10")).toEqual({
+      args: ["econ", "--country", "US", "--from", "2026-11-10", "--impact", "high"], literalStart: 7,
+    });
+    expect(run("fn ECO 2026-11-10 G7 --impact medium").args).toEqual(["econ", "--country", "G7", "--from", "2026-11-10", "--impact", "medium"]);
+    expect(run("fn ECO --country JP").args).toEqual(["econ", "--country", "JP", "--impact", "high"]);
+    expect(run("fn ECO").args).toEqual(["econ", "--impact", "high"]);
+    // Words after `--` are the literal part, never countries, a day or options, and stay last.
+    expect(run("fn ECO US -- 2026-11-10 --impact")).toEqual({
+      args: ["econ", "--country", "US", "--impact", "high", "2026-11-10", "--impact"], literalStart: 5,
+    });
+    expect(run("fn ECO XX")).toEqual({ error: 'Unknown country "XX".', hint: COUNTRY_FILTER_HINT });
+    expect(run("fn ECO 2026-11-31")).toMatchObject({ error: expect.stringContaining("a day to list from") });
+    expect(run("fn ECO 2026-11-31")).not.toHaveProperty("hint");
+  });
 });
 
 describe("economic calendar figures", () => {
@@ -206,5 +229,44 @@ describe("economic calendar figures", () => {
     const fed = { country: "US", event: "Fed Interest Rate Decision", actual: null, forecast: "4.25%", prior: "3.75-4.00%" };
     expect(withFedUpperBound([fed])[0]).toMatchObject({ forecast: "4.25%", prior: "4.00%" });
     expect(withFedUpperBound([{ ...fed, country: "GB" }])[0]!.prior).toBe("3.75-4.00%");
+  });
+
+  // The reader's clock column took the room a figure needed at 80 columns; it shows only where every figure stays.
+  test("the calendar shows the reader's clock only where the figures and their widths stay as they are without it", () => {
+    const at = (time: string, event: string, actual: string | null, forecast: string | null, prior: string | null): EconEvent => ({
+      id: `${time}-${event}`, date: new Date(`2026-12-10T${time}:00Z`), time, country: "US", event, actual, forecast, prior, impact: "high",
+      referencePeriod: "Nov. 2026", ...(event.includes("YoY") ? { priorReferencePeriod: "Sep 2026" } : {}),
+    });
+    const events = [
+      at("13:30", "Core Inflation Rate YoY", null, "2.9%", "2.6%"),
+      at("13:30", "Inflation Rate YoY", null, "3.7%", "3.7%"),
+      at("13:30", "Inflation Rate MoM", null, "-0.1%", "0.4%"),
+      at("19:00", "Fed Interest Rate Decision", null, "3.75%", "4.00%"),
+      at("23:50", "BSI Large Manufacturing QoQ", null, null, "-1.0"),
+    ];
+    const figures = (columns: readonly { id: string; width: number }[]) =>
+      columns.filter((column) => ["actual", "forecast", "prior"].includes(column.id)).map(({ id, width }) => `${id}:${width}`);
+    const shownFrom = (impactFilter: "all" | "high") => {
+      const shownAt: number[] = [];
+      for (let width = 80; width <= 130; width += 1) {
+        const base = { width, events, countryFilter: "ALL", impactFilter, flagged: false } as const;
+        const plain = econCalendarColumns({ ...base, readerZone: null }).columns;
+        const clocked = econCalendarColumns({ ...base, readerZone: "Asia/Singapore" }).columns;
+        const label = `${impactFilter} at ${width}`;
+        if (!clocked.some((column) => column.id === "readerTime")) {
+          expect(clocked.map((column) => column.id), label).toEqual(plain.map((column) => column.id));
+          continue;
+        }
+        shownAt.push(width);
+        expect(figures(clocked), label).toEqual(figures(plain));
+        expect(clocked.find((column) => column.id === "event")!.width, label).toBeGreaterThanOrEqual(12);
+      }
+      // From the first width it fits at, at every width past it.
+      expect(shownAt, impactFilter).toEqual(Array.from({ length: 131 - shownAt[0]! }, (_, index) => shownAt[0]! + index));
+      return shownAt[0];
+    };
+    // At 80 columns the figures come first; with an IMPACT column the clock waits for a wider pane than without one.
+    expect(shownFrom("all")).toBeGreaterThan(80);
+    expect(shownFrom("all")).toBeGreaterThan(shownFrom("high")!);
   });
 });

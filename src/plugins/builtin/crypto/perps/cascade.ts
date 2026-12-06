@@ -1,4 +1,3 @@
-import { formatDay } from "../../../../utils/day-format";
 import { MISSING_VALUE } from "../../../../utils/format";
 import type { PerpDepthPayload, PerpDepthRow, PerpDepthSnapshot, PerpLiquidationMarket, PerpLiquidationPrint, PerpLiquidationsPayload } from "../../../../api-client/perps";
 import type { DataTableCell, DataTableColumn, StatItem } from "../../../../components";
@@ -6,14 +5,15 @@ import { scalarPoint, staticSeries } from "../../../../components/chart/static/s
 import { getTableWidth, markHiddenTableColumns } from "../../../../components/ui/table-layout";
 import type { HeadlessPaneFreshness } from "../../../../types/headless";
 import type { ThemeColors } from "../../../../theme/colors";
-import { compact, price, venueName } from "./model";
+import { compact, price, readerStamp, venueName } from "./model";
+import { formatReaderClock, parseInstant, readerDate, readerZoneLabel } from "../../../../utils/utc-time";
 
 // Liquidations and order book depth of one base asset across the venues: the Liquidations and Depth tabs, their
 // text report and their charts read these, so the pane and `fn PERP` always agree.
 
 type Colors = Pick<ThemeColors, "positive" | "negative" | "text" | "textBright" | "textMuted" | "textDim">;
-/** Month to second, or to minute: the header names UTC. */
-const stamp = (s: string | null | undefined, seconds = false) => s ? `${formatDay(s, "no-year")} ${s.slice(11, seconds ? 19 : 16)}` : MISSING_VALUE;
+/** Month to second, or to minute, on the reader's clock: the header names the zone. */
+const stamp = (s: string | null | undefined, seconds = false) => readerStamp(s, seconds);
 const venueOrder = (venue: string) => { const at = ["binance", "bybit", "okx", "hyperliquid"].indexOf(venue); return at < 0 ? 9 : at; };
 /** The venues behind some rows, in the order the tabs list them. */
 const venuesIn = (rows: readonly { venue: string }[]) => [...new Set(rows.map((row) => row.venue))].sort((a, b) => venueOrder(a) - venueOrder(b));
@@ -47,7 +47,7 @@ const LIQUIDATION_COLUMNS: Record<LiquidationColumnId, DataTableColumn> = {
   long7d: { id: "long7d", label: "Longs 7d USD", width: 12, align: "right" },
   short7d: { id: "short7d", label: "Shorts 7d USD", width: 13, align: "right" },
   count24h: { id: "count24h", label: "Events 24h", width: 10, align: "right" },
-  lastEventAt: { id: "lastEventAt", label: "Last UTC", width: 12, align: "left" },
+  lastEventAt: { id: "lastEventAt", label: "Last UTC", clockLabel: "Last", width: 12, align: "left" },
 };
 export const LIQUIDATION_COLUMN_IDS: LiquidationColumnId[] = ["venue", "symbol", "long24h", "short24h", "long7d", "short7d", "count24h", "lastEventAt"];
 export const liquidationColumns = (width: number) => fit(LIQUIDATION_COLUMNS, LIQUIDATION_COLUMN_IDS, [["lastEventAt"], ["count24h"], ["long7d", "short7d"]], width);
@@ -73,7 +73,7 @@ export function liquidationCell(row: PerpLiquidationMarket, id: LiquidationColum
 
 export type PrintColumnId = "eventAt" | "venue" | "symbol" | "side" | "price" | "priceKind" | "quantity" | "notionalUsd" | "receivedAt";
 const printColumnsFor = (base: string): Record<PrintColumnId, DataTableColumn> => ({
-  eventAt: { id: "eventAt", label: "Time UTC", width: 15, align: "left" },
+  eventAt: { id: "eventAt", label: "Time UTC", clockLabel: "Time", width: 15, align: "left" },
   venue: { id: "venue", label: "Venue", width: 11, align: "left" },
   symbol: { id: "symbol", label: "Contract", width: 14, align: "left" },
   side: { id: "side", label: "Side", width: 5, align: "left" },
@@ -81,7 +81,7 @@ const printColumnsFor = (base: string): Record<PrintColumnId, DataTableColumn> =
   priceKind: { id: "priceKind", label: "Price basis", width: 11, align: "left" },
   quantity: { id: "quantity", label: `Size ${base}`.slice(0, 14), width: Math.max(8, Math.min(14, base.length + 5)), align: "right" },
   notionalUsd: { id: "notionalUsd", label: "Notional USD", width: 12, align: "right" },
-  receivedAt: { id: "receivedAt", label: "Received UTC", width: 12, align: "left" },
+  receivedAt: { id: "receivedAt", label: "Received UTC", clockLabel: "Received", width: 12, align: "left" },
 });
 export const PRINT_COLUMN_IDS: PrintColumnId[] = ["eventAt", "venue", "symbol", "side", "notionalUsd", "price", "priceKind", "quantity", "receivedAt"];
 export const printColumns = (width: number, base: string) => fit(printColumnsFor(base), PRINT_COLUMN_IDS, [["receivedAt"], ["quantity"], ["priceKind"], ["price"]], width);
@@ -90,7 +90,8 @@ export const printKey = (row: PerpLiquidationPrint) => `${row.marketId}:${row.ev
 
 export function printCellText(row: PerpLiquidationPrint, id: PrintColumnId): string {
   if (id === "eventAt") return stamp(row.eventAt, true);
-  if (id === "receivedAt") return row.receivedAt.slice(11, 19);
+  // To the second on the reader's clock, as its header (`Received SGT`) says; the cell exports the instant.
+  if (id === "receivedAt") return formatReaderClock(parseInstant(row.receivedAt), true) || MISSING_VALUE;
   if (id === "venue") return venueName(row.venue);
   if (id === "symbol") return row.symbol;
   if (id === "side") return row.side === "long" ? "Long" : "Short";
@@ -115,9 +116,10 @@ export function printCell(row: PerpLiquidationPrint, id: PrintColumnId, colors: 
 const isRecent = (since: string | null, from: string) => !!since && Date.parse(since) > Date.parse(from);
 /** The four totals; a window that reaches back before collection started says when it starts. */
 export function liquidationFigures(data: PerpLiquidationsPayload, colors: Colors): StatItem[] {
-  // The date only when collection started on another UTC day, so the detail fits beside every figure.
-  const started = data.collectingSince?.slice(0, 10) === data.asOf.slice(0, 10) ? data.collectingSince.slice(11, 16) : stamp(data.collectingSince);
-  const since = isRecent(data.collectingSince, data.from) ? `since ${started} UTC` : undefined;
+  // The date only when collection started on another of the reader's days, so the detail fits beside every figure.
+  const begun = data.collectingSince ? parseInstant(data.collectingSince) : Number.NaN;
+  const started = Number.isFinite(begun) && readerDate(begun) === readerDate(parseInstant(data.asOf)) ? formatReaderClock(begun) : stamp(data.collectingSince);
+  const since = isRecent(data.collectingSince, data.from) ? `since ${started} ${readerZoneLabel(begun)}` : undefined;
   const day = isRecent(data.collectingSince, new Date(Date.parse(data.asOf) - 86_400_000).toISOString()) ? since : undefined;
   // The tab and the chart's legend say these are liquidated positions; the label names the side and the window.
   const figure = (id: "long24h" | "short24h" | "long7d" | "short7d", label: string, detail?: string): StatItem =>
@@ -136,10 +138,10 @@ export function liquidationSeries(data: PerpLiquidationsPayload | null | undefin
 /** The hour a print falls in, where the chart's column for it stands. */
 export const printHour = (row: PerpLiquidationPrint) => new Date(Math.floor(Date.parse(row.eventAt) / 3_600_000) * 3_600_000);
 
-/** The streams that are down, with when each last reported: `Bybit stream down since 10-26 06:52 UTC`. Empty while every one is live. */
+/** The streams that are down, with when each last reported: `Bybit stream down since 26 Oct 14:52 SGT`. Empty while every one is live. */
 export function downStreams(data: Pick<PerpLiquidationsPayload, "streams">): string[] {
   return [...data.streams].sort((a, b) => venueOrder(a.venue) - venueOrder(b.venue)).filter((stream) => stream.state !== "live")
-    .map((stream) => `${venueName(stream.venue)} stream down${stream.lastOkAt ? ` since ${stamp(stream.lastOkAt)} UTC` : ""}`);
+    .map((stream) => `${venueName(stream.venue)} stream down${stream.lastOkAt ? ` since ${stamp(stream.lastOkAt)} ${readerZoneLabel(parseInstant(stream.lastOkAt))}` : ""}`);
 }
 /** Who the figures come from and when they were counted: the venues' streams, tallied up to the server's time. */
 export function liquidationFreshness(data: PerpLiquidationsPayload): HeadlessPaneFreshness {
@@ -164,11 +166,19 @@ const DEPTH_COLUMNS: Record<DepthColumnId, DataTableColumn> = {
   bid2: { id: "bid2", label: "Bid 2% USD", width: 10, align: "right" },
   ask2: { id: "ask2", label: "Ask 2% USD", width: 10, align: "right" },
   reach: { id: "reach", label: "Book reach %", width: 12, align: "right" },
-  observedAt: { id: "observedAt", label: "Observed UTC", width: 17, align: "left" },
+  observedAt: { id: "observedAt", label: "Observed UTC", clockLabel: "Observed", width: 17, align: "left" },
 };
 export const DEPTH_COLUMN_IDS: DepthColumnId[] = ["venue", "symbol", "mid", "bid05", "ask05", "bid1", "ask1", "bid2", "ask2", "reach", "observedAt"];
 export const depthColumns = (width: number) => fit(DEPTH_COLUMNS, DEPTH_COLUMN_IDS, [["reach"], ["mid"], ["observedAt"], ["bid2", "ask2"], ["bid05", "ask05"]], width);
 export const depthColumnLabel = (id: DepthColumnId) => DEPTH_COLUMNS[id].label;
+/**
+ * A time column's name on the reader's clock (`Time`, headed `Time SGT` in the text as in the pane); undefined for
+ * any other column. Exports keep the UTC label and the instant.
+ */
+export const cascadeClockLabel = (id: LiquidationColumnId | PrintColumnId | DepthColumnId): string | undefined =>
+  id === "lastEventAt" ? LIQUIDATION_COLUMNS[id].clockLabel
+    : id === "eventAt" || id === "receivedAt" ? printColumnsFor("")[id].clockLabel
+      : id === "observedAt" ? DEPTH_COLUMNS[id].clockLabel : undefined;
 
 /** A band wider than the book the venue returned holds at least what the book shows: `≥57.58M`. */
 const bandFraction = (id: string) => DEPTH_BANDS.find((band) => id.endsWith(band.key))!.fraction;

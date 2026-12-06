@@ -8,6 +8,7 @@ import { MISSING_VALUE, formatCompact, signedFixed } from "../../../../utils/for
 import { isUsListingExchange, publicTickerKey } from "../../../../utils/exchanges";
 import { isRecord } from "../../../../utils/guards";
 import type { ThemeColors } from "../../../../theme/colors";
+import { formatReaderAt, formatReaderClock, parseInstant, readerDate, readerZoneLabel } from "../../../../utils/utc-time";
 export const PERP_TABS = ["board", "rankings", "compare", "liquidations", "depth", "history", "evidence"] as const;
 export type PerpTab = typeof PERP_TABS[number];
 /** One market's tabs; the others list many markets. */
@@ -36,9 +37,17 @@ export const label = (s: string) => s === "fx" ? "FX" : s.charAt(0).toUpperCase(
 export const percent = (n: number | null | undefined, digits = 3) => n == null ? MISSING_VALUE : `${signedFixed(n * 100, digits)}%`;
 export const price = (n: number | null | undefined) => n == null ? MISSING_VALUE : n.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: n < 1 ? 6 : 2 });
 export const compact = (n: number | null | undefined) => n == null ? MISSING_VALUE : formatCompact(n, { fixedDecimals: true });
-export const time = (s: string | null | undefined) => s ? `${formatDay(s)} ${s.slice(11, 16)} UTC` : MISSING_VALUE;
-/** A list row's observation, month to minute: the header names UTC and the footer the full as-of. */
-export const observed = (s: string | null | undefined) => s ? `${formatDay(s, "no-year")} ${s.slice(11, 16)}` : MISSING_VALUE;
+/** An instant on the reader's clock, day first, its zone named: `09 Oct 2026 21:21 SGT`. */
+export const time = (s: string | null | undefined) => s ? `${formatDayTime(s)} ${readerZoneLabel(parseInstant(s))}` : MISSING_VALUE;
+/** `time` in UTC, as an export has always written it: `09 Oct 2026 13:21 UTC`. */
+export const exportTime = (s: string | null | undefined) => s ? `${formatDay(s)} ${s.slice(11, 16)} UTC` : MISSING_VALUE;
+/** An instant month to minute (or second) on the reader's clock, for a cell whose header names the zone: `26 Oct 14:52`. */
+export const readerStamp = (s: string | null | undefined, seconds = false) => {
+  const at = s ? parseInstant(s) : Number.NaN;
+  return Number.isFinite(at) ? `${formatDay(readerDate(at), "no-year")} ${formatReaderClock(at, seconds)}` : MISSING_VALUE;
+};
+/** A list row's observation, month to minute: the header names the reader's zone and the footer the full as-of. */
+export const observed = (s: string | null | undefined) => readerStamp(s);
 /**
  * The listed security a market tracks, as DES, FA and G take it: a US listing by its symbol, the key a stock is
  * saved and opened under, and a listing abroad with its venue (`NET:XLON`), so they open the security the premium
@@ -89,12 +98,10 @@ export function separatedPairBase(input: string): string | null {
 /** What the contract is, in plain words: perpetual futures never expire and trade around the clock. */
 export const perpDescription = (row: Pick<PerpBoardRow, "venue">) =>
   `Perpetual futures (24/7 ${row.venue === "hyperliquid" || row.venue === "dydx" ? "on-chain" : venueName(row.venue)} market)`;
-/** When the venue's figures were read, in UTC: the time alone for today, with the date for an older reading. */
+/** When the venue's figures were read, on the reader's clock: the time alone for today, with the date for an older reading. */
 export function readingTime(observedAt: string | null | undefined, now = Date.now()): string | null {
-  const read = observedAt ? Date.parse(observedAt) : Number.NaN;
-  if (!Number.isFinite(read)) return null;
-  const iso = new Date(read).toISOString();
-  return `${iso.slice(0, 10) === new Date(now).toISOString().slice(0, 10) ? "" : `${iso.slice(0, 10)} `}${iso.slice(11, 16)} UTC`;
+  const read = observedAt ? parseInstant(observedAt) : Number.NaN;
+  return Number.isFinite(read) ? formatReaderAt(read, now) : null;
 }
 /** Payments a day at a funding interval: 24 at 1h, 3 at 8h. */
 const paymentsPerDay = (hours: number) => {
@@ -321,7 +328,7 @@ const PERP_COLUMNS: Record<PerpColumnId, DataTableColumn> = {
   oiChange24h: { id: "oiChange24h", label: "OI 24h %", width: 8, align: "right" },
   longShare: { id: "longShare", label: "Long %", width: 6, align: "right" },
   priceChange24h: { id: "priceChange24h", label: "24h %", width: 7, align: "right" },
-  observedAt: { id: "observedAt", label: "Observed UTC", width: 12, align: "left" },
+  observedAt: { id: "observedAt", label: "Observed UTC", clockLabel: "Observed", width: 12, align: "left" },
   value: { id: "value", label: "Value %", width: 10, align: "right" },
 };
 // Columns in reading order, then the order a narrow pane gives them up in.
@@ -355,6 +362,8 @@ export const boardColumns = (width: number) => fitPerpColumns(BOARD_COLUMNS, BOA
 export const compareColumns = (width: number) => fitPerpColumns(COMPARE_COLUMNS, COMPARE_DROPS, width);
 export const rankingColumns = (width: number) => fitPerpColumns(RANKING_COLUMNS, ["openInterestUsd", "venue"], width);
 export const perpColumnLabel = (id: PerpColumnId) => PERP_COLUMNS[id].label;
+/** A time column's name on the reader's clock (`Observed`, headed `Observed SGT`); undefined for any other column. */
+export const perpColumnClock = (id: PerpColumnId) => PERP_COLUMNS[id].clockLabel;
 
 const SIGNED: Partial<Record<PerpColumnId, number>> = { fundingRate8h: 4, fundingApr: 2, premium: 3, oiChange24h: 2, priceChange24h: 2 };
 /** A board or comparison cell: the text the report prints, the number CSV exports, and the sign's tone. */
@@ -418,7 +427,7 @@ export function fundingSpread(rows: readonly PerpBoardRow[]) {
 export const inPoints = (metric: HistoryMetric) => metric === "funding" || metric === "premium" || metric === "long-short";
 export function historyColumns(metric: HistoryMetric, currency: string, hasCandles = true): DataTableColumn[] {
   return [
-    { id: "time", label: "Time (UTC)", width: 19, flexGrow: 1, align: "left" },
+    { id: "time", label: "Time (UTC)", clockLabel: "Time", width: 19, flexGrow: 1, align: "left" },
     { id: "value", label: metric === "funding" ? "Funding 8h %" : metric === "premium" ? "Oracle premium %" : metric === "oi" ? "OI USD" : metric === "long-short" ? "Long %" : `${hasCandles ? "Close" : "Mark"} ${currency}`, width: 17, align: "right" },
     { id: "change", label: inPoints(metric) ? "Change pp" : `Change ${metric === "oi" ? "USD" : currency}`, width: 17, align: "right" },
     ...(metric === "long-short" ? [{ id: "short", label: "Short %", width: 9, align: "right" as const }, { id: "ratio", label: "Ratio", width: 7, align: "right" as const }] : []),
@@ -437,7 +446,7 @@ export function historyCaption(data: PerpHistoryPayload | null | undefined, metr
 }
 
 export function historyCell(row: HistoryRow, column: string, metric: HistoryMetric, colors?: Pick<ThemeColors, "positive" | "negative" | "text" | "textMuted" | "textDim" | "textBright">): DataTableCell {
-  // The header says UTC; each row only needs the day and the hour.
+  // The header names the reader's zone; each row only needs the day and the hour.
   if (column === "time") return { text: formatDayTime(row.time), value: row.time };
   if (column === "basis") return { text: row.basis, color: colors?.textDim };
   if (column === "short") return { text: share(row.shortShare, 2), value: row.shortShare == null ? null : row.shortShare * 100, color: colors?.text };

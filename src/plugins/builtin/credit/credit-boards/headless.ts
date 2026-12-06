@@ -52,7 +52,7 @@ const spreadColumn: HeadlessPaneColumn = {
 /** A day still trading says what it rests on; a complete day says nothing. */
 const dayColumn: HeadlessPaneColumn = {
   key: "session", header: "Day",
-  description: "Blank for a complete day. For today's New York trade date, still trading: so far, the prints behind its level and the last one's time (UTC).",
+  description: "Blank for a complete day. For today's New York trade date, still trading: so far, the prints behind its level and the last one's time.",
   format: (value) => typeof value === "string" ? value : "",
 };
 

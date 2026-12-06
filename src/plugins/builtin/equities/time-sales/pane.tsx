@@ -12,10 +12,10 @@ import { canonicalExchange } from "../../../../utils/exchanges";
 import { listingIdentity } from "../../shared/ticker-request";
 import { SignInWall } from "../../../cloud-ui";
 import { isCloudSessionRequired, useResearchCloudSession } from "../../shared/research-cloud-session";
-import { newestFirst, quoteKey, quoteSpread, stickyTapePriceDigits, tapeClockNewYork, tapeConditionWords, tapePrice, tapeQuantity, tapeStampNewYork, tapeStatistics, tapeTicks, tapeTime, tapeAfterMoment, tapeMoment, tapeTimeOrder, tapeVenue, tradeKey, type TapeDigits } from "./model";
+import { newestFirst, quoteKey, quoteSpread, stickyTapePriceDigits, tapeClockNewYork, tapeConditionWords, tapePrice, tapeQuantity, tapeStampNewYork, tapeStatistics, tapeTicks, tapeAfterMoment, tapeMoment, tapeTimeOrder, tapeVenue, tradeKey, type TapeDigits } from "./model";
 import { usePinnedList } from "../../../../components/use-pinned-moment";
 import { useTape } from "./use-tape";
-import { lastSessionDay } from "./window";
+import { lastSessionDay, readerTapeStamp } from "./window";
 
 const TABS = [{ value: "trades", label: "Trades" }, { value: "quotes", label: "NBBO" }];
 const TRADES: DataTableColumn[] = [
@@ -182,7 +182,7 @@ function TimeSalesView({ width, height, focused, symbol, exchange }: PaneProps &
 function TapeDetail({ row, data, width }: { row: TapeRow; data: TapeSnapshot; width: number }) {
   const trade = row.trade, quote = row.quote;
   return <Box width={width} flexDirection="column" paddingX={1}>
-    <KeyValueRow label="As of UTC" value={tapeTime((trade ?? quote)!.timestamp)} />
+    <KeyValueRow label="As of" value={readerTapeStamp((trade ?? quote)!.timestamp)} />
     {trade ? <>
       <KeyValueRow label="Price" value={tapePrice(trade.price)} />
       <KeyValueRow label="Shares" value={tapeQuantity(trade.size)} detail={trade.size >= 10_000 ? "large print" : undefined} />
@@ -195,6 +195,6 @@ function TapeDetail({ row, data, width }: { row: TapeRow; data: TapeSnapshot; wi
     <KeyValueRow label="Conditions" value={trade
       ? `${tapeConditionWords(trade.conditions) || "regular sale"}${trade.conditions.length ? ` (${trade.conditions.join(" ")})` : ""}`
       : quote!.conditions.join(" ") || MISSING_VALUE} />
-    <KeyValueRow label="Window UTC" value={tapeTime(data.observedFrom)} detail={`${data.corrections} corrections · ${data.cancels} cancels`} />
+    <KeyValueRow label="Window" value={readerTapeStamp(data.observedFrom)} detail={`${data.corrections} corrections · ${data.cancels} cancels`} />
   </Box>;
 }

@@ -17,7 +17,7 @@ import { buildSurfaceGrid, TERM_SLOPE_MIN_GAP_DAYS, type SurfaceGridOptions, typ
 import { atCapturePrecision, formatCaptureTime, loadDatedSurface, storedSurfaceDate, storedSurfaceFreshness, type DatedSurfaceSnapshot } from "./stored";
 import { listingFateEmpty, loadListingFate } from "../../../../tickers/listing-fate";
 import { coinOptionsAlias, coinWithoutOptionsRefusal, fxVolatilityRefusal, listedCoinOptions } from "../../../../market-data/options-alternatives";
-import { formatUtcTime } from "../../../../utils/utc-time";
+import { formatReaderTime } from "../../../../utils/utc-time";
 import { dvolCurrency, dvolGap, dvolSeriesId, loadDvol, type DvolPayload } from "../../macro/volatility/dvol";
 import { servedFromSavedCopy } from "../../../../data/saved-copies";
 import { optionsClosedText, usOptionsReopen } from "../../shared/volatility/live-session";
@@ -191,7 +191,7 @@ function dvolSection(dvol: DvolPayload, snapshot: SurfaceSnapshot | null): Headl
   const change = latest && previous != null ? Number((latest.value - previous).toFixed(2)) : null;
   const signed = (value: number | null) => value == null ? MISSING_VALUE : `${value > 0 ? "+" : ""}${value.toFixed(2)}`;
   return { title: `DVOL · ${dvol.currency} · ${dvol.venue}`, entries: [
-    { key: "dvol", label: "DVOL", value: latest?.value ?? null, formatted: latest ? `${latest.value.toFixed(2)} at ${formatUtcTime(latest.at)}` : MISSING_VALUE },
+    { key: "dvol", label: "DVOL", value: latest?.value ?? null, formatted: latest ? `${latest.value.toFixed(2)} at ${formatReaderTime(latest.at)}` : MISSING_VALUE },
     { key: "dvolChange", label: "Change on the day", value: change, formatted: previous == null ? MISSING_VALUE : `${signed(change)} vol pts from ${previous.toFixed(2)}` },
     ...(year.length ? [{ key: "dvolRange", label: "1Y range", value: { low: Math.min(...year), high: Math.max(...year) },
       formatted: `${Math.min(...year).toFixed(2)} to ${Math.max(...year).toFixed(2)}` }] : []),

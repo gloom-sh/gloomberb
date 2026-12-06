@@ -5,6 +5,7 @@ import type {
   FearGreedRating,
   FearGreedValueFormat,
 } from "./data";
+import { readerClockZone, readerZoneLabel } from "../../../../utils/utc-time";
 
 export const fearGreedGaugeSegments = (colors: ThemeColors): SpeedometerSegment[] => [
   { from: 0, to: 24.999, label: "EXTREME FEAR", color: colors.negative },
@@ -72,10 +73,11 @@ export function formatAxisValue(format: FearGreedValueFormat): (value: number) =
   return (value) => formatIndicatorValue(value, format);
 }
 
+/** `Last updated 5 Dec at 07:59 SGT`: when the index was published, on the reader's clock. */
 export function formatUpdatedAt(date: Date | null): string {
-  if (!date) return `Last updated ${MISSING_VALUE}`;
+  if (!date || !Number.isFinite(date.getTime())) return `Last updated ${MISSING_VALUE}`;
   const parts = new Intl.DateTimeFormat("en-US", {
-    timeZone: "America/New_York",
+    timeZone: readerClockZone(),
     month: "short",
     day: "numeric",
     hour: "2-digit",
@@ -83,5 +85,5 @@ export function formatUpdatedAt(date: Date | null): string {
     hourCycle: "h23",
   }).formatToParts(date);
   const part = (type: Intl.DateTimeFormatPartTypes) => parts.find((entry) => entry.type === type)?.value ?? "";
-  return `Last updated ${part("day")} ${part("month")} at ${part("hour")}:${part("minute")} ET`;
+  return `Last updated ${part("day")} ${part("month")} at ${part("hour")}:${part("minute")} ${readerZoneLabel(date.getTime())}`;
 }

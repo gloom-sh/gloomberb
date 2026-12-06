@@ -14,6 +14,7 @@ import { priceBasisBreaks, priceBasisFactor } from "../market-data/market/split-
 import {
   barCloseDay, isIntradayDailyBar, isReturnPeriod, LATEST_INTRADAY_TEXT, periodBaseDay, periodBaseIndex, periodDayText,
 } from "../market-data/market/period-return";
+import { formatReaderClockLabel, formatReaderSeconds } from "../utils/utc-time";
 
 const PRICE_COMPARISON_BASIS = "Price returns in each listing's currency; cash distributions and FX conversion excluded.";
 const TOTAL_COMPARISON_BASIS = "Total returns in each listing's currency; cash distributions reinvested at the ex-date close, FX conversion excluded.";
@@ -145,9 +146,10 @@ export function priceComparisonBoundsForSeries(series: ResolvedSeries, compariso
   return comparison?.sourceBounds?.[series.id] ?? comparison;
 }
 
+/** A day as its date, an instant on the reader's clock to the second, its zone named. */
 function displayDate(time: number): string {
   const iso = new Date(time).toISOString();
-  return iso.endsWith("T00:00:00.000Z") ? iso.slice(0, 10) : iso.replace("T", " ").replace(".000Z", " UTC");
+  return iso.endsWith("T00:00:00.000Z") ? iso.slice(0, 10) : formatReaderSeconds(time);
 }
 
 /** "Mon 21 Sep close (EWJ Fri 18 Sep close)": the text most legs share, then the others by symbol. */
@@ -430,7 +432,7 @@ export function resolvePriceComparison(
       if (at === null) return [];
       const reason = leg?.window.includes(closed.date) ? "daily comparison unavailable"
         : rejected.get(id)?.has(closed.date) ? "daily close incomplete" : "daily close unavailable";
-      return [`${label} ${closed.date} ${new Date(at).toISOString().slice(11, 16)} UTC: ${reason}.`];
+      return [`${label} ${closed.date} ${formatReaderClockLabel(at)}: ${reason}.`];
     }) : [];
   const incompleteSessions = requestedClose.length ? `${requestedClose.join(" ")} Try 1h bars (--chart-resolution 1h).` : undefined;
   // Authored dates (`--from 2026-10-19`) measure from the close before the first date, as RETURN does: the last
