@@ -10,7 +10,7 @@ import { type FxCloseReading, dailyFxLeg, fxCloseOnDate } from "../../../market-
 import { zonedDateTimeParts } from "../../../utils/zoned-date-time";
 import type { CliResultColumn } from "../../result";
 import { fxInterventionLatestNote } from "../../../market-data/fx-interventions";
-import { formatReaderClockLabel, formatReaderMoment, parseInstant, readerZoneLabel } from "../../../utils/utc-time";
+import { formatReaderClockLabel, formatReaderMoment, formatUtcDayTime, parseInstant, readerZoneLabel } from "../../../utils/utc-time";
 import { rowsFreshness } from "../../freshness";
 import { readFxQuoteRate, fxPairListing, fxQuoteRateObservation, fxQuoteRateMove, METAL_NAMES } from "../../fx-quote-rate";
 import { quoteBarNotes } from "../../../market-data/quotes/intraday-bar";
