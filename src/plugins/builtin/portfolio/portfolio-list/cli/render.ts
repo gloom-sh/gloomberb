@@ -1084,8 +1084,8 @@ async function showCollectionWithMarketData(
 
   const futuresHeld = filtered.filter((ticker) => isFuturesTicker(ticker)
     && ticker.metadata.positions.some((position) => position.portfolio === id && position.shares !== 0));
-  // A book says what its day's move is from on either basis, so its quotes' previous closes are dated.
-  const quotesRead = loadCollectionQuotes(filtered, collection, dataProvider, { datesChangeBasis: isPortfolio });
+  // A book says what its day's move is from on either basis, and a list's export in its changeBasis column, so their quotes' previous closes are dated.
+  const quotesRead = loadCollectionQuotes(filtered, collection, dataProvider, { datesChangeBasis: isPortfolio || structured });
   // What each holding pays a year is read beside its quote, under one deadline from here.
   const dividendsRead = matchedPortfolio && !period
     ? loadHoldingDividends(filtered.filter((ticker) => ticker.metadata.positions.some((position) => position.portfolio === id && position.shares !== 0)),
