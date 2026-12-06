@@ -397,7 +397,8 @@ function groupTileScene<T>(
 ): MetricTreemapScene<T> {
   const groups = new Map<string | null, { key: string | null; weight: number; members: MetricTreemapItem<T>[] }>();
   for (const item of weighted) {
-    const key = item.group ?? null;
+    // A blank group names none: its names join Other, whose tile id (`group:`) a group of its own would share.
+    const key = item.group?.trim() ? item.group : null;
     const group = groups.get(key) ?? { key, weight: 0, members: [] };
     group.weight += itemWeight(item);
     group.members.push(item);

@@ -2,40 +2,39 @@ import type { PerpBoardRow } from "../../../../api-client/perps";
 import type { HeadlessPaneFreshness } from "../../../../types/headless";
 import { readAsOne, rowReadAt, type PerpOpenInterest } from "../../../../market-data/perpetual-open-interest";
 import { venueName, venuesOf } from "./model";
+import { formatReaderClock, formatReaderWeekdayTime, parseInstant, readerDate, readerZoneLabel } from "../../../../utils/utc-time";
 
 type Dated = Pick<PerpBoardRow, "venue" | "observedAt" | "stale"> & PerpOpenInterest;
 type Funded = Pick<PerpBoardRow, "venue" | "fundingRate" | "fundingRate8h" | "fundingKind" | "nextFundingAt">;
 
-const WEEKDAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"] as const;
 const KINDS: Array<[PerpBoardRow["fundingKind"], string]> = [["current", "current estimate"], ["last-paid", "last paid"], ["continuous", "accrues continuously"]];
 
-/** `08:00` on the UTC day of `now`, else with its weekday: `Mon 00:00`. */
+/** `16:00` on the reader's day of `now`, else with its weekday: `Mon 08:00`. */
 function payTime(at: number, now: number): string {
-  const iso = new Date(at).toISOString();
-  return iso.slice(0, 10) === new Date(now).toISOString().slice(0, 10) ? iso.slice(11, 16) : `${WEEKDAYS[new Date(at).getUTCDay()]} ${iso.slice(11, 16)}`;
+  return readerDate(at) === readerDate(now) ? formatReaderClock(at) : formatReaderWeekdayTime(at);
 }
 
 /**
  * When current estimates pay: the next funding time when every contract shown pays then, else each time with the
- * venues that report it (`08:00 UTC (Binance, Bybit)`). A venue that reports no next time is not given one.
+ * venues that report it (`16:00 SGT (Binance, Bybit)`), on the reader's clock. A venue that reports no next time is not given one.
  */
 function paysText(rows: readonly Funded[], now: number): string | null {
   const venuesAt = new Map<number, Funded[]>();
   let unknown = false;
   for (const row of rows) {
-    const at = row.nextFundingAt ? Date.parse(row.nextFundingAt) : Number.NaN;
+    const at = row.nextFundingAt ? parseInstant(row.nextFundingAt) : Number.NaN;
     if (!Number.isFinite(at) || at < now) unknown = true;
     else venuesAt.set(at, [...venuesAt.get(at) ?? [], row]);
   }
   const times = [...venuesAt].sort(([a], [b]) => a - b);
   if (!times.length) return null;
-  if (times.length === 1 && !unknown) return `${payTime(times[0]![0], now)} UTC`;
-  return times.map(([at, group]) => `${payTime(at, now)} UTC (${venuesOf(group).map(venueName).join(", ")})`).join(", ");
+  if (times.length === 1 && !unknown) return `${payTime(times[0]![0], now)} ${readerZoneLabel(times[0]![0])}`;
+  return times.map(([at, group]) => `${payTime(at, now)} ${readerZoneLabel(at)} (${venuesOf(group).map(venueName).join(", ")})`).join(", ");
 }
 
 /**
  * What a view's funding figures are, so a reader does not take a venue's current estimate for a settled rate:
- * `funding = current estimate, pays 08:00 UTC`. With several bases each names its venues. Null when no row shows funding.
+ * `funding = current estimate, pays 16:00 SGT`. With several bases each names its venues. Null when no row shows funding.
  */
 function fundingNote(rows: readonly Funded[], now = Date.now()): string | null {
   const funded = rows.filter((row) => row.fundingRate != null || row.fundingRate8h != null);

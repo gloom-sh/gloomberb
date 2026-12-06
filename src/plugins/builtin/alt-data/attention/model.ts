@@ -3,6 +3,7 @@ import { rankTickerMatches } from "../../../../utils/ticker-match-order";
 import type { AttentionPayload, AttentionPoint, AttentionRow, AttentionWindow } from "../../../../api-client/attention";
 import type { DataTableColumn } from "../../../../components";
 import { countOf, freePreviewNote, previewCantFilter } from "../../shared/free-preview";
+import { formatReaderClock, formatReaderTime, parseInstant, readerDate } from "../../../../utils/utc-time";
 export const ATTENTION_TABS = [{ value: "ranking", label: "Ranking" }, { value: "abnormal", label: "Abnormal" },
   { value: "sectors", label: "Sectors" }, { value: "countries", label: "Countries" }, { value: "history", label: "History" }, { value: "evidence", label: "Evidence" }] as const;
 export type AttentionTab = typeof ATTENTION_TABS[number]["value"];
@@ -16,9 +17,13 @@ export const signed = (value: number | null | undefined, suffix = "", digits = 2
   if (!/[1-9]/.test(body)) return `${body}${suffix}`;
   return `${value > 0 ? "+" : "-"}${body}${suffix}`;
 };
-export const date = (value: string | null | undefined) => value ? value.slice(0, 16).replace("T", " ") + " UTC" : MISSING_VALUE;
-/** A time in a column whose header already says UTC. */
-export const hour = (value: string) => value.slice(0, 16).replace("T", " ");
+/** An instant on the reader's clock, its zone named: `2026-10-09 16:00 SGT`. */
+export const date = (value: string | null | undefined) => value ? formatReaderTime(parseInstant(value)) || value : MISSING_VALUE;
+/** An instant on the reader's clock in a column whose header names the zone: `2026-10-09 16:00`. */
+export const hour = (value: string) => {
+  const at = parseInstant(value);
+  return Number.isFinite(at) ? `${readerDate(at)} ${formatReaderClock(at)}` : value;
+};
 export const COLUMNS: DataTableColumn[] = [
   { id: "rank", label: "Rank", width: 5, align: "right" }, { id: "symbol", label: "Ticker", width: 15, align: "left" },
   { id: "name", label: "Name", width: 23, flexGrow: 1, align: "left" }, { id: "researchUnits", label: "Research hrs", width: 12, align: "right" },
@@ -29,7 +34,7 @@ export const COLUMNS: DataTableColumn[] = [
 export const GROUP_COLUMNS: DataTableColumn[] = [{ id: "name", label: "Group", width: 25, flexGrow: 1, align: "left" },
   { id: "researchUnits", label: "Research hrs", width: 13, align: "right" }, { id: "sharePct", label: "Share %", width: 30, align: "right" },
   { id: "tickers", label: "Tickers", width: 9, align: "right" }];
-export const HISTORY_COLUMNS: DataTableColumn[] = [{ id: "bucketStart", label: "Hour (UTC)", width: 22, flexGrow: 1, align: "left" },
+export const HISTORY_COLUMNS: DataTableColumn[] = [{ id: "bucketStart", label: "Hour (UTC)", clockLabel: "Hour", width: 22, flexGrow: 1, align: "left" },
   { id: "researchUnits", label: "Research hrs", width: 14, align: "right" }, { id: "change", label: "Change", width: 11, align: "right" }];
 export function attentionRows(rows: readonly AttentionRow[], tab: AttentionTab, query: string, column: string, direction: "asc" | "desc") {
   const needle = query.trim().toLowerCase();

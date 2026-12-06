@@ -16,6 +16,7 @@ import {
   ipoTickerKey,
   isLockupStory,
 } from "./model";
+import { formatReaderTime } from "../../../../utils/utc-time";
 
 /** How far back a listing's IPO is looked for: the calendar keeps a year, and a lock-up runs about half of one. */
 const IPO_LOOKBACK_DAYS = 400;
@@ -126,8 +127,7 @@ export function ipoPriceNow(quote: Quote | null | undefined): IpoPriceNow | null
   const close = headlineCloseDate(quote);
   if (close) return { price, at: `at the ${close} close` };
   const observed = quoteHeadlineTime(quote);
-  const time = Number.isFinite(observed) && observed > 0 ? new Date(observed).toISOString() : null;
-  return { price, at: time ? `as of ${time.slice(0, 10)} ${time.slice(11, 16)} UTC` : null };
+  return { price, at: Number.isFinite(observed) && observed > 0 ? `as of ${formatReaderTime(observed)}` : null };
 }
 
 /**

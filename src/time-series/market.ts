@@ -15,6 +15,7 @@ import { isAlwaysOpenExchange, regularSessionCloseOn } from "../market-data/mark
 import { zonedDateKey } from "../utils/zoned-date-time";
 import { calendarBarStart, isUsCashListing } from "./chart-data";
 import { isRoundTheClockCoin } from "../utils/crypto-pair";
+import { formatReaderClockLabel, readerDate } from "../utils/utc-time";
 
 type DailyReadingSeries = Partial<Pick<ResolvedSeries, "historyResolution" | "listing" | "timeBasis">> & {
   points: readonly { date: Date | string | number; partial?: boolean }[];
@@ -36,13 +37,13 @@ export function mixedDailyReadings(series: readonly DailyReadingSeries[], now = 
     if (!Number.isFinite(time)) return [];
     const day = calendarBarStart(time, "1d", venue);
     const end = cash ? regularSessionCloseOn(venue, day) : Date.parse(`${day}T00:00:00Z`) + 86_400_000;
-    const cutoff = end === null ? null : new Date(end).toISOString();
     const forming = end !== null && end > now;
-    const state = forming ? "forming" : point.partial || !cutoff ? "incomplete" : "close";
+    const state = forming ? "forming" : point.partial || end === null ? "incomplete" : "close";
     const session = cash ? "US session" : "UTC day";
-    const ends = !forming && cutoff ? ` · ${cash ? "" : `${cutoff.slice(5, 10)} `}${cutoff.slice(11, 16)} UTC` : "";
+    // When the bar ended, on the reader's clock: the day too where that is another than the bar's.
+    const ends = !forming && end !== null ? ` · ${readerDate(end) === day ? "" : `${readerDate(end).slice(5)} `}${formatReaderClockLabel(end)}` : "";
     return [{ text: `${symbol} ${day} ${session}${ends} ${state}`,
-      short: `${symbol} ${day.slice(5)}${cash && !forming && cutoff ? ` ${cutoff.slice(11, 16)}Z` : ""} ${state}` }];
+      short: `${symbol} ${day.slice(5)}${cash && !forming && end !== null ? ` ${formatReaderClockLabel(end)}` : ""} ${state}` }];
   });
 }
 

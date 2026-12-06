@@ -10,6 +10,7 @@ import { parsePublicTickerKey } from "../../../../utils/exchanges";
 import { isRoundTheClockCoin } from "../../../../utils/crypto-pair";
 import type { AlertCondition, AlertRule } from "./types";
 import { quoteSourceWords } from "./fired-log";
+import { formatReaderClock, readerDate } from "../../../../utils/utc-time";
 
 /** What a list says of an alert no check has read yet. */
 export const NOT_CHECKED_YET = "not checked yet";
@@ -89,17 +90,16 @@ export function formatAlertDistance(alert: AlertRule): string {
 }
 
 /**
- * An instant in a cell, to the minute in UTC as the History tab writes its
- * times under a "(UTC)" heading: `2026-11-20 23:20`.
+ * An instant in a cell, to the minute on the reader's clock, as the History tab
+ * writes its times under a heading that names the zone: `2026-11-21 07:20`.
  */
-export function alertMinuteUtc(time: number | null | undefined): string {
-  const iso = isoUtc(time);
-  return iso ? iso.slice(0, 16).replace("T", " ") : MISSING_VALUE;
+export function alertMinute(time: number | null | undefined): string {
+  return time != null && Number.isFinite(time) && time > 0 ? `${readerDate(time)} ${formatReaderClock(time)}` : MISSING_VALUE;
 }
 
 /**
- * The Quote cell: when the quote it was checked on is from, to the minute in
- * UTC and marked ◷ when the feed was delayed (◷2026-11-20 23:20), a settled
+ * The Quote cell: when the quote it was checked on is from, to the minute on
+ * the reader's clock and marked ◷ when the feed was delayed (◷2026-11-21 07:20), a settled
  * close by its session, or, on the row of an alert that got none, why (a
  * stale quote, or none).
  */
@@ -112,9 +112,22 @@ export function formatQuoteChecked(alert: AlertRule): string {
   if (basis) return `on ${basis}`;
   if (alert.lastCheckError) return /\bstale\b/i.test(alert.lastCheckError) ? "Stale" : "No quote";
   // The quote's own time, never its age: a compliance record reads the instant the level was judged on.
-  if (alert.lastQuoteUpdatedAt) return `${alert.lastQuoteSource === "delayed" ? "◷" : ""}${alertMinuteUtc(alert.lastQuoteUpdatedAt)}${alert.lastQuoteClosed ? " close" : ""}`;
+  if (alert.lastQuoteUpdatedAt) return `${alert.lastQuoteSource === "delayed" ? "◷" : ""}${alertMinute(alert.lastQuoteUpdatedAt)}${alert.lastQuoteClosed ? " close" : ""}`;
   if (alert.lastCheckedAt) return `Checked ${relativeTime(alert.lastCheckedAt)}`;
   return NOT_CHECKED_YET;
+}
+
+/**
+ * What an export writes for the Quote cell where the cell is a date or time: a settled close's session
+ * date, or the quote's instant in UTC as the column's `Quote (UTC)` header says, its marks kept
+ * (◷2026-11-20T23:20:00Z close). Null where the cell is words, which export as drawn.
+ */
+export function quoteCheckedValue(alert: AlertRule): string | null {
+  const basis = alert.metric ? closeBasis(alert.metric) : null;
+  if (basis && alert.lastDailyClose && !alert.lastCheckError) return alert.lastDailyClose;
+  if (basis || alert.lastCheckError || !alert.lastQuoteUpdatedAt) return null;
+  const at = isoUtc(alert.lastQuoteUpdatedAt);
+  return at ? `${alert.lastQuoteSource === "delayed" ? "◷" : ""}${at}${alert.lastQuoteClosed ? " close" : ""}` : null;
 }
 
 /**

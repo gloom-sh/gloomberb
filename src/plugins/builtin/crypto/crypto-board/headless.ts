@@ -20,15 +20,16 @@ import {
 import { stackedSupply, supplyByCode, supplyFailure, supplyHistoryRows, supplySummaryLine } from "./supply";
 import { argumentText, enumOption, limitOption } from "../../shared/headless-options";
 import { compactCell, fixedCell, numCell } from "../../shared/headless-columns";
+import { formatReaderTime, parseInstant } from "../../../../utils/utc-time";
 
 const NO_QUOTES = new Map();
 const number = (value: unknown) => (typeof value === "number" ? value : null);
 const percent = (value: unknown) => formatCryptoPercent(number(value));
 const compact = compactCell({ fixedDecimals: true });
 const text = (key: string) => (_value: unknown, row: Record<string, unknown>) => String(row[key] ?? "—");
-/** Exports keep the date; the text table reads `Sat 11:30`, the weekday enough inside 24 hours. */
+/** Exports keep the UTC date and time; the text table reads `Sat 11:30` on the reader's clock, the weekday enough inside 24 hours. */
 const isoMinute = (value: unknown) => typeof value === "string" ? `${value.slice(0, 16).replace("T", " ")} UTC` : "";
-const dayTime = (value: unknown) => formatDayRangeTime(typeof value === "string" ? Date.parse(value) : null);
+const dayTime = (value: unknown) => formatDayRangeTime(typeof value === "string" ? parseInstant(value) : null);
 const signedCompact = numCell((value) => formatCompactAmount(value, { signed: true }));
 const share = fixedCell(2, { suffix: "%" });
 
@@ -60,11 +61,11 @@ const STABLECOIN_COLUMNS: HeadlessPaneColumn[] = [
   { key: "peg", header: "Peg", literalHeader: true, format: text("pegText") },
   { key: "offPegBp", header: "Off peg", literalHeader: true, align: "right", format: (value) => formatOffPeg(number(value)) },
   { key: "low24h", header: "24h low", literalHeader: true, align: "right", format: text("low24hText") },
-  { key: "low24hAt", header: "Low UTC", literalHeader: true, shrink: false, format: isoMinute, textFormat: dayTime },
+  { key: "low24hAt", header: "Low UTC", clockHeader: "Low", literalHeader: true, shrink: false, format: isoMinute, textFormat: dayTime },
   // The one exchange that alone reached the low or high, or how many did: one exchange's wick is not the market's.
   { key: "low24hVenue", header: "Low venue", literalHeader: true },
   { key: "high24h", header: "24h high", literalHeader: true, align: "right", format: text("high24hText") },
-  { key: "high24hAt", header: "High UTC", literalHeader: true, shrink: false, format: isoMinute, textFormat: dayTime },
+  { key: "high24hAt", header: "High UTC", clockHeader: "High", literalHeader: true, shrink: false, format: isoMinute, textFormat: dayTime },
   { key: "high24hVenue", header: "High venue", literalHeader: true },
   ...COIN_COLUMNS.slice(5).map((column, index) => column.key === "marketCap"
     ? column
@@ -190,7 +191,7 @@ const defiColumns = (list: DefiList, income: boolean) =>
  */
 function protocolsNote(payload: DefiTvlPayload): string {
   if (defiProtocolsAtClose(payload)) return "Protocols are read at the day's close; their versions are counted together.";
-  return `Protocols as of ${isoMinute(payload.protocolsAsOf)}, the source's latest; their versions are counted together.`;
+  return `Protocols as of ${formatReaderTime(payload.protocolsAsOf ?? "")}, the source's latest; their versions are counted together.`;
 }
 
 /**

@@ -30,7 +30,7 @@ export function createWorldIndexColumns(width: number): WorldIndexColumn[] {
   const priceWidth = 15;
   const changeWidth = 12;
   const changePercentWidth = 9;
-  // An 8-char TIME UTC header over a 5-char time (or a 6-char "Sep 18" date): the shared table's floating-pane
+  // An 8-char TIME SGT header over a 5-char time (or a 6-char "Sep 18" date): the shared table's floating-pane
   // width accounting runs a few cells long, and the slack keeps the header intact.
   const timeWidth = 11;
   const showChange = width >= CHANGE_MIN_WIDTH;
@@ -45,7 +45,7 @@ export function createWorldIndexColumns(width: number): WorldIndexColumn[] {
     // Left-aligned on purpose: the shared table trims a few cells off the right
     // edge of a floating pane, and a right-aligned value would lose digits.
     ...(showTime
-      ? [{ id: "time" as const, label: "TIME UTC", width: timeWidth, align: "left" as const }]
+      ? [{ id: "time" as const, label: "TIME UTC", clockLabel: "TIME", width: timeWidth, align: "left" as const }]
       : []),
   ];
 

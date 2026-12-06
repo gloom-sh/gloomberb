@@ -1,5 +1,6 @@
 import type { Quote, QuoteIntradayBar } from "../../types/financials";
 import { isQuoteStaleForCurrentSession } from "./freshness";
+import { formatReaderClock, formatReaderClockLabel } from "../../utils/utc-time";
 
 /**
  * A price Gloom Cloud took from a currency pair's own intraday bar, the pair's
@@ -18,10 +19,9 @@ export function readStaleReason(value: unknown): string | undefined {
   return typeof value === "string" && value.trim() ? value.trim() : undefined;
 }
 
-/** `06:30–06:35 UTC bar close, quotes paused`: what a price taken from a bar is, and why. */
+/** `14:30–14:35 SGT bar close, quotes paused`, on the reader's clock: what a price taken from a bar is, and why. */
 function intradayBarText(bar: QuoteIntradayBar): string {
-  const clock = (time: number) => new Date(time).toISOString().slice(11, 16);
-  return `${clock(bar.start)}–${clock(bar.start + bar.minutes * 60_000)} UTC bar close, quotes paused`;
+  return `${formatReaderClock(bar.start)}–${formatReaderClockLabel(bar.start + bar.minutes * 60_000)} bar close, quotes paused`;
 }
 
 /**

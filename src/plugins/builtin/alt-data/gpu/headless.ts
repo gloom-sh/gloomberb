@@ -1,7 +1,7 @@
 import { MISSING_VALUE } from "../../../../utils/format";
 import type { GpuObservation } from "../../../../api-client/gpu";
 import type { HeadlessPaneDefinition, HeadlessPaneRow } from "../../../../types/plugin";
-import { formatUtcTime, parseReportTime } from "../../../../utils/utc-time";
+import { formatReaderTime, parseReportTime } from "../../../../utils/utc-time";
 import { fetchGpuBoard, fetchGpuEvents, fetchGpuHistory, fetchGpuModelPreviews, gpuPreviewModels, loadGpuEquityHistory } from "./client";
 import {
   GPU_TABS, gpuBasisLabel, gpuChange, gpuChangesLocked, gpuEquityGap, gpuEquityModels, gpuEquityRows, gpuEventDate, gpuFamilies, gpuFamily,
@@ -25,7 +25,7 @@ const DAY_MS = 86_400_000;
 const minute = (value: unknown) => {
   if (typeof value !== "string") return MISSING_VALUE;
   const time = parseReportTime(value);
-  return time && !time.dateOnly && time.time % DAY_MS === 0 ? formatUtcTime({ ...time, dateOnly: true }) : formatUtcTime(value);
+  return time && !time.dateOnly && time.time % DAY_MS === 0 ? formatReaderTime({ ...time, dateOnly: true }) : formatReaderTime(value);
 };
 /** A move the free preview leaves to Pro says so, instead of reading as missing. */
 const change = (value: unknown, row: HeadlessPaneRow) => row.changesLocked === true ? "Pro" : percent(value);

@@ -9,7 +9,7 @@ import type {
   HeadlessSnapshotResult,
 } from "../../types/plugin";
 import { joinEnglishList as listText } from "../../utils/format";
-import { formatUtcTime, localTimeSuffix, parseReportTime, type ReportTime } from "../../utils/utc-time";
+import { formatReaderClock, formatReaderClockLabel, formatReaderTime, parseInstant, parseReportTime, readerDate, readerZoneLabel, type ReportTime } from "../../utils/utc-time";
 import { timeZoneLabel, zonedDateKey, zonedDateTimeParts } from "../../utils/zoned-date-time";
 import { isRecord } from "../../utils/guards";
 import { latestRegularSessionClose, readIndexSession, regularSessionCloseOn, sessionCalendarTimeZone } from "../../market-data/market/freshness";
@@ -93,12 +93,12 @@ export interface ReportFreshness {
   ageOnly?: true;
   /** Prefix printed before the as-of timestamp (`newest story ...`). */
   asOfLabel?: string;
-  /** Bar length in minutes when `asOf` is the bar open (`last bar 15:00–16:00 UTC`). */
+  /** Bar length in minutes when `asOf` is the bar open (`last bar 15:00–16:00 SGT`, on the reader's clock). */
   barMinutes?: number;
   barCloseBoundary?: { at: string; session: "regular" | "extended" | "unreported" };
   /** Regular close ISO instant when a regular-session bar is stamped at/after close (`barMinutes` omitted). */
   barStampedAfterClose?: string;
-  /** Append retrieval timestamp after `asOf` (`retrieved Wed 28 Oct 2026 19:07 UTC`). */
+  /** Append retrieval timestamp after `asOf` (`retrieved Wed 28 Oct 2026 19:07 SGT`). */
   retrievedToo?: true;
   /** Contextual note appended after status (e.g. `funding = current estimate, pays 08:00 UTC`). */
   note?: string;
@@ -515,7 +515,7 @@ function resolveReadFreshness({ declared, signals, observations, now }: Freshnes
   const market = listed?.market ?? rowsSession.market;
   const lastPrint = !listed && rowsSession.lastPrint;
   const venueSessions = declared.datesEachVenue && !declaredAsOf ? reportVenueSessionDates(signals.sessions, now) : [];
-  // Each market's own state and open, when they are not all one: `LSE opens 08:00 UTC · US 13:30 UTC`.
+  // Each market's own state and open, when they are not all one: `LSE opens 16:00 SGT · US 22:30 SGT`.
   const venueMarkets = declared.datesEachVenue ? reportVenueMarkets(signals.sessions, now) : [];
   const markets = venueMarkets.length > 0 && !sameMarketText(venueMarkets, now) ? venueMarkets : [];
   // The close wording dates the newest observation, so only when that is what `asOf` is.
@@ -727,13 +727,12 @@ export function periodicityOf(frequency: string | null | undefined): ReportFresh
   return word.startsWith("monthly") ? "monthly" : word.startsWith("quarterly") ? "quarterly" : word.startsWith("annual") ? "annual" : null;
 }
 
-/** Formats UTC instant or date; appends local time suffix when `local` is true. */
-function timeText(value: string, local: boolean): string {
+/** `Fri 9 Oct 2026 08:08 SGT`: an instant on the reader's clock, its zone named; a date is the day it names. */
+function timeText(value: string): string {
   const time = parseReportTime(value);
   if (!time) return value;
-  const iso = new Date(time.time).toISOString();
-  if (time.dateOnly) return dayText(iso);
-  return `${dayText(iso)} ${iso.slice(11, 16)} UTC${local ? localTimeSuffix(time.time) : ""}`;
+  if (time.dateOnly) return dayText(new Date(time.time).toISOString());
+  return `${dayText(readerDate(time.time))} ${formatReaderClockLabel(time.time)}`;
 }
 
 /** Formats delay in minutes, hours, or whole days (keeps non-whole hours under 2h in minutes). */
@@ -816,16 +815,21 @@ function feedStatusText(freshness: ReportFreshness, short: boolean): string {
   }
 }
 
-/** Whether an ISO instant falls on the UTC day the report was built. */
-function onRetrievalDay(iso: string, retrievedAt: string): boolean {
-  return iso.slice(0, 10) === retrievedAt.slice(0, 10);
+/** Whether an instant falls on the reader's day the report was built. */
+function onRetrievalDay(time: number, retrievedAt: string): boolean {
+  return onRetrievalDate(readerDate(time), retrievedAt);
 }
 
-function savedCopyText(savedAt: string, retrievedAt: string, local: boolean): string {
-  const at = Date.parse(savedAt);
+/** Whether a calendar date (`2026-10-09`, a session's) is the reader's day the report was built. */
+function onRetrievalDate(date: string, retrievedAt: string): boolean {
+  const built = parseInstant(retrievedAt);
+  return Number.isFinite(built) && date.slice(0, 10) === readerDate(built);
+}
+
+function savedCopyText(savedAt: string, retrievedAt: string): string {
+  const at = parseInstant(savedAt);
   if (!Number.isFinite(at)) return "couldn't refresh";
-  const iso = new Date(at).toISOString();
-  const time = onRetrievalDay(iso, retrievedAt) ? `${iso.slice(11, 16)} UTC${local ? localTimeSuffix(at) : ""}` : timeText(iso, local);
+  const time = onRetrievalDay(at, retrievedAt) ? formatReaderClockLabel(at) : timeText(new Date(at).toISOString());
   return `couldn't refresh; saved copy from ${time}`;
 }
 
@@ -864,17 +868,17 @@ function asOfAsDay(freshness: ReportFreshness, time: ReportTime | null): ReportT
 }
 
 /** Formats the dated as-of segment; `undated` omits today's date, `compact`/`tight` drop labels/weekdays. */
-function asOfText(freshness: ReportFreshness, short: boolean, local: boolean, undated = false, compact?: "compact" | "tight"): string {
+function asOfText(freshness: ReportFreshness, short: boolean, undated = false, compact?: "compact" | "tight"): string {
   // A compact line keeps the date and leaves out what names it (`HKEX trading day`, the markets of each session, the
   // time a list was read); a tight one the weekday too: `Mon 30 Nov 2026 close`, `30 Nov 2026 close`.
   const day = compact === "tight" ? bareDayText : dayText;
-  if (!freshness.asOf) return `retrieved ${compact ? day(freshness.retrievedAt) : timeText(freshness.retrievedAt, local)}`;
+  if (!freshness.asOf) return `retrieved ${compact ? day(readerDateOf(freshness.retrievedAt)) : timeText(freshness.retrievedAt)}`;
   if (freshness.venueSessions?.length) {
     return compact ? venueSessionDatesText(freshness.venueSessions, day) : venueSessionsText(freshness.venueSessions);
   }
   const market = freshness.tradingDayMarket;
   const sessionDay = (date: string) => compact ? day(date) : tradingDayText(date, market);
-  const instant = (value: string) => compact === "tight" ? timeText(value, local).replace(/^[A-Z][a-z]{2} /, "") : timeText(value, local);
+  const instant = (value: string) => compact === "tight" ? timeText(value).replace(/^[A-Z][a-z]{2} /, "") : timeText(value);
   const period = freshness.periodicity;
   const time = asOfAsDay(freshness, parseReportTime(freshness.asOf));
   const reference = freshness.referencePeriod;
@@ -886,15 +890,15 @@ function asOfText(freshness: ReportFreshness, short: boolean, local: boolean, un
     : freshness.asOfClose
       ? `${sessionDay(freshness.asOfClose)} ${freshness.asOfSessionPart ?? "close"}`
       : freshness.asOfLastPrint && time && !time.dateOnly
-        ? `last print ${undated && onRetrievalDay(new Date(time.time).toISOString(), freshness.retrievedAt)
-          ? `${new Date(time.time).toISOString().slice(11, 16)} UTC` : instant(freshness.asOf)}`
+        ? `last print ${undated && onRetrievalDay(time.time, freshness.retrievedAt)
+          ? formatReaderClockLabel(time.time) : instant(freshness.asOf)}`
       : freshness.barStampedAfterClose && time && !time.dateOnly
-        ? barStampText(time.time, freshness.barStampedAfterClose, undated && onRetrievalDay(new Date(time.time).toISOString(), freshness.retrievedAt))
+        ? barStampText(time.time, freshness.barStampedAfterClose, undated && onRetrievalDay(time.time, freshness.retrievedAt))
       : freshness.barMinutes && time && !time.dateOnly
-        ? barSpanText(time.time, freshness.barMinutes, undated && onRetrievalDay(new Date(time.time).toISOString(), freshness.retrievedAt), freshness.barCloseBoundary)
+        ? barSpanText(time.time, freshness.barMinutes, undated && onRetrievalDay(time.time, freshness.retrievedAt), freshness.barCloseBoundary)
       : time?.dateOnly ? sessionDay(freshness.asOf)
-        : undated && time && onRetrievalDay(new Date(time.time).toISOString(), freshness.retrievedAt)
-          ? `${new Date(time.time).toISOString().slice(11, 16)} UTC` : instant(freshness.asOf);
+        : undated && time && onRetrievalDay(time.time, freshness.retrievedAt)
+          ? formatReaderClockLabel(time.time) : instant(freshness.asOf);
   const oldestPeriod = freshness.oldestPeriodicity !== undefined ? freshness.oldestPeriodicity : period;
   const oldest = freshness.oldest && (oldestPeriod ? periodText(freshness.oldest, oldestPeriod) : dayText(freshness.oldest));
   // A list dated by its newest entry names it, so the time is not read as when the list was read.
@@ -918,59 +922,66 @@ function regularCloseAtOrBefore(stamp: number, venue: string | undefined): strin
   return close != null && close <= stamp ? new Date(close).toISOString() : null;
 }
 
-/** `Fri 27 Nov 2026, last bar stamped 18:00 UTC (regular close 18:00 UTC)`: a row observed at or after the close, no span; `undated` leaves the day off. */
+/** `Fri 27 Nov 2026, last bar stamped 13:00 ET (regular close 13:00 ET)`: a row observed at or after the close, no span; `undated` leaves the day off. */
 function barStampText(stamp: number, close: string, undated: boolean): string {
-  const at = new Date(stamp).toISOString();
-  const span = `last bar stamped ${at.slice(11, 16)} UTC (regular close ${close.slice(11, 16)} UTC)`;
-  return undated ? span : `${dayText(at)}, ${span}`;
+  const span = `last bar stamped ${formatReaderClockLabel(stamp)} (regular close ${formatReaderClockLabel(parseInstant(close))})`;
+  return undated ? span : `${dayText(readerDate(stamp))}, ${span}`;
 }
 
-/** `Fri 30 Oct 2026, last bar 15:00–16:00 UTC`: the newest bar's span; `undated` leaves the day off. */
+/** `Fri 30 Oct 2026, last bar 15:00–16:00 SGT`: the newest bar's span on the reader's clock; `undated` leaves the day off. */
 function barSpanText(open: number, minutes: number, undated: boolean, boundary?: ReportFreshness["barCloseBoundary"]): string {
-  const start = new Date(open).toISOString();
-  const end = boundary?.session === "regular" ? boundary.at : new Date(open + minutes * 60_000).toISOString();
-  const range = `${start.slice(11, 16)}–${end.slice(11, 16)} UTC`;
-  const span = boundary?.session === "unreported" ? `last bar starts ${start.slice(11, 16)} UTC (regular close ${boundary.at.slice(11, 16)} UTC; bar session not reported)`
+  const end = boundary?.session === "regular" ? parseInstant(boundary.at) : open + minutes * 60_000;
+  const range = `${formatReaderClock(open)}–${formatReaderClockLabel(end)}`;
+  const span = boundary?.session === "unreported"
+    ? `last bar starts ${formatReaderClockLabel(open)} (regular close ${formatReaderClockLabel(parseInstant(boundary.at))}; bar session not reported)`
     : `last bar ${range}${boundary?.session === "regular" ? " (ends at regular close)" : boundary ? " (includes after-hours)" : ""}`;
-  return undated ? span : `${dayText(start)}, ${span}`;
+  return undated ? span : `${dayText(readerDate(open))}, ${span}`;
 }
 
-/** Formats multi-source timestamps with a shared trailing `UTC` (`Sun 11 Oct 2026 · Binance 02:15 · Bybit 02:24 UTC`). */
+/** The reader's day of an ISO instant, `2026-10-11`, or the text as given when it is no time. */
+function readerDateOf(value: string): string {
+  const at = parseInstant(value);
+  return Number.isFinite(at) ? readerDate(at) : value;
+}
+
+/** Multi-source times on the reader's clock with one zone at the end (`Sun 11 Oct 2026 · Binance 10:15 · Bybit 10:24 SGT`). */
 function sourcesAsOfParts(freshness: ReportFreshness, sources: readonly ReportSourceAsOf[], undated: boolean): string[] {
-  const times = sources.map(({ source, asOf }) => ({ source, iso: new Date(Date.parse(asOf)).toISOString() }));
-  const day = times.reduce((latest, { iso }) => (iso > latest ? iso : latest), "").slice(0, 10);
-  const parts = times.map(({ source, iso }) => {
-    const date = iso.slice(0, 10) === day ? "" : `${dayText(iso).replace(/ \d{4}$/, "")} `;
-    return `${source} ${date}${iso.slice(11, 16)}`;
+  const times = sources.map(({ source, asOf }) => ({ source, at: parseInstant(asOf) }));
+  const newest = times.reduce((latest, { at }) => (at > latest ? at : latest), Number.NEGATIVE_INFINITY);
+  const day = readerDate(newest);
+  const parts = times.map(({ source, at }) => {
+    const date = readerDate(at) === day ? "" : `${dayText(readerDate(at)).replace(/ \d{4}$/, "")} `;
+    return `${source} ${date}${formatReaderClock(at)}`;
   });
-  parts[parts.length - 1] += " UTC";
-  return undated && onRetrievalDay(day, freshness.retrievedAt) ? parts : [dayText(day), ...parts];
+  parts[parts.length - 1] += ` ${readerZoneLabel(newest)}`;
+  return undated && onRetrievalDate(day, freshness.retrievedAt) ? parts : [dayText(day), ...parts];
 }
 
 const twoDigits = (value: number) => String(value).padStart(2, "0");
 
-/** Formats next reopen in UTC plus venue local clock (omits venue clock when `short` or UTC). */
-function reopenText(market: ReportMarket, now: number, local: boolean, short: boolean): string | null {
+/**
+ * The next open on the reader's clock, then on the venue's where that is another (`Mon 22:30 SGT, 09:30 ET`);
+ * `short` keeps the reader's alone.
+ */
+function reopenText(market: ReportMarket, now: number, short: boolean): string | null {
   if (!market.reopensAt || !market.reopensOn) return null;
-  const at = Date.parse(market.reopensAt);
+  const at = parseInstant(market.reopensAt);
   if (!Number.isFinite(at)) return null;
-  const iso = new Date(at).toISOString();
-  const day = iso.slice(0, 10) === new Date(now).toISOString().slice(0, 10) ? ""
-    : at - now > WEEKDAY_ONLY_MS ? `${dayText(iso)} ` : `${WEEKDAYS[new Date(at).getUTCDay()]} `;
-  const utc = `${day}${iso.slice(11, 16)} UTC`;
-  const reader = local ? localTimeSuffix(at) : "";
+  const date = readerDate(at);
+  const day = date === readerDate(now) ? "" : at - now > WEEKDAY_ONLY_MS ? `${dayText(date)} ` : `${dayText(date).slice(0, 4)}`;
+  const reader = `${day}${formatReaderClockLabel(at)}`;
   const zone = market.reopensTimeZone;
   const label = zone ? timeZoneLabel(zone, at) : null;
-  if (short || !zone || label === "UTC") return `${utc}${reader}`;
+  if (short || !zone || !label || label === readerZoneLabel(at)) return reader;
   const venue = zonedDateTimeParts(at, zone);
   const venueDay = `${venue.year}-${twoDigits(venue.month)}-${twoDigits(venue.day)}`;
-  const weekday = venueDay === iso.slice(0, 10) ? "" : `${WEEKDAYS[new Date(`${venueDay}T00:00:00Z`).getUTCDay()]} `;
-  return `${utc}, ${weekday}${twoDigits(venue.hour)}:${twoDigits(venue.minute)} ${label}${reader}`;
+  const weekday = venueDay === date ? "" : `${WEEKDAYS[new Date(`${venueDay}T00:00:00Z`).getUTCDay()]} `;
+  return `${reader}, ${weekday}${twoDigits(venue.hour)}:${twoDigits(venue.minute)} ${label}`;
 }
 
 /** Formats market state and regular-session open (or futures `reopens` for Sunday first trade). */
-function marketText(market: ReportMarket, now: number, short: boolean, local: boolean): string {
-  const reopen = reopenText(market, now, local, short);
+function marketText(market: ReportMarket, now: number, short: boolean): string {
+  const reopen = reopenText(market, now, short);
   const owner = market.reopeningMarket ? `${market.reopeningMarket} ` : "";
   switch (market.state) {
     case "open":
@@ -998,29 +1009,29 @@ export function venueMarketLine(exchange: string, now: number): {
   state: ReportMarket["state"]; text: string; reopens: string | null; reopensShort: string | null;
 } | null {
   const { market } = reportMarketSession([{ exchange, time: null }], now);
-  return market ? { state: market.state, text: marketText(market, now, false, false), reopens: reopenText(market, now, false, false),
-    reopensShort: reopenText(market, now, false, true) } : null;
+  return market ? { state: market.state, text: marketText(market, now, false), reopens: reopenText(market, now, false),
+    reopensShort: reopenText(market, now, true) } : null;
 }
 
 function sameMarketText(markets: readonly VenueMarket[], now: number): boolean {
-  return new Set(markets.map((market) => marketText(market, now, false, false))).size === 1;
+  return new Set(markets.map((market) => marketText(market, now, false))).size === 1;
 }
 
 /** Formats mixed-market states ordered open -> extended -> closed (earliest reopen first). */
-function marketsText(markets: readonly VenueMarket[], now: number, short: boolean, local: boolean): string {
+function marketsText(markets: readonly VenueMarket[], now: number, short: boolean): string {
   const opensAt = (market: VenueMarket) => market.reopensAt ? Date.parse(market.reopensAt) : Number.POSITIVE_INFINITY;
   const rank = (market: VenueMarket) => market.state === "open" ? 0 : market.state === "closed" ? 2 : 1;
   const ordered = [...markets].sort((left, right) => rank(left) - rank(right) || opensAt(left) - opensAt(right));
   if (short && ordered.length > 3 && ordered.every((market) => market.state === "closed")) {
     const earliest = ordered[0]!;
-    const reopen = reopenText(earliest, now, local, short);
+    const reopen = reopenText(earliest, now, short);
     if (reopen) return `${earliest.market} ${earliest.firstTrade ? "reopens" : "opens"} ${reopen}`;
   }
-  // `LSE opens 08:00 UTC, 08:00 GMT · US 13:30 UTC, 09:30 ET`: a verb is said once for the opens that follow
-  // each other with it; a week's first trade after a session's open says its own (`reopens 22:00 UTC`).
+  // `LSE opens 16:00 SGT, 08:00 GMT · US 22:30 SGT, 09:30 ET`: a verb is said once for the opens that follow
+  // each other with it; a week's first trade after a session's open says its own (`reopens 06:00 SGT`).
   let previousVerb: string | null = null;
   const parts = ordered.map((market) => {
-    const reopen = reopenText(market, now, local, short);
+    const reopen = reopenText(market, now, short);
     const verb = market.state === "closed" && reopen ? market.firstTrade ? "reopens" : "opens" : null;
     const said = (() => {
       switch (market.state) {
@@ -1049,7 +1060,6 @@ interface StatusLineDetail {
   asOf?: "short" | "compact" | "tight";
   status?: "short";
   market?: "short" | "none";
-  local?: "none";
   date?: "none";
   note?: "none" | number;
   schedule?: "none" | number;
@@ -1060,24 +1070,23 @@ interface StatusLineDetail {
 
 function statusLineParts(freshness: ReportFreshness, detail: StatusLineDetail = {}): string[] {
   const now = Date.parse(freshness.retrievedAt);
-  const local = detail.local !== "none";
   const undated = detail.date === "none";
   return [
     ...(freshness.sources?.length ? sourcesAsOfParts(freshness, freshness.sources, undated)
       // Undated, a saved copy is not "retrieved" now: its own part says when it was saved.
       : (freshness.unreached || freshness.savedAt) && !freshness.asOf ? []
-      : [asOfText(freshness, !!detail.asOf, local, undated, detail.asOf === "compact" || detail.asOf === "tight" ? detail.asOf : undefined)]),
+      : [asOfText(freshness, !!detail.asOf, undated, detail.asOf === "compact" || detail.asOf === "tight" ? detail.asOf : undefined)]),
     // A list dated by its newest filing says when it was read as well.
-    ...(freshness.retrievedToo && freshness.asOf && !freshness.savedAt && detail.retrieved !== "none" ? [`retrieved ${timeText(freshness.retrievedAt, local)}`] : []),
+    ...(freshness.retrievedToo && freshness.asOf && !freshness.savedAt && detail.retrieved !== "none" ? [`retrieved ${timeText(freshness.retrievedAt)}`] : []),
     ...(freshness.schedule && detail.schedule !== "none"
       ? [typeof detail.schedule === "number" ? freshness.scheduleVariants?.[detail.schedule] ?? freshness.schedule : freshness.schedule] : []),
     ...(freshness.oldestAgeMinutes != null ? [`oldest ${ageText(freshness.oldestAgeMinutes)}`] : []),
-    ...(freshness.savedAt ? [savedCopyText(freshness.savedAt, freshness.retrievedAt, local)]
+    ...(freshness.savedAt ? [savedCopyText(freshness.savedAt, freshness.retrievedAt)]
       : detail.feed === "none" && freshness.status !== "stale" ? []
       : [statusText(detail.basis === "none" ? { ...freshness, basis: undefined } : freshness, detail.status === "short")].filter(Boolean)),
     ...(detail.market === "none" ? []
-      : freshness.markets?.length ? [marketsText(freshness.markets, now, detail.market === "short", local)]
-      : freshness.market ? [marketText(freshness.market, now, detail.market === "short", local)] : []),
+      : freshness.markets?.length ? [marketsText(freshness.markets, now, detail.market === "short")]
+      : freshness.market ? [marketText(freshness.market, now, detail.market === "short")] : []),
     ...(freshness.note && detail.note !== "none" ? [typeof detail.note === "number" ? freshness.noteVariants?.[detail.note] ?? freshness.note : freshness.note] : []),
   ];
 }
@@ -1108,13 +1117,17 @@ function datasetLineParts(freshness: ReportFreshness & { asOf: string }, detail:
   const source = detail.source === "none" || !freshness.source ? [] : [detail.source === "bare" ? freshness.source : `Source: ${freshness.source}`];
   const lag = observationAgeMinutes != null ? `${ageText(observationAgeMinutes)} old`
     : freshness.observation ? lagText(lagDays!) : `lag ${lagDays}d`;
-  const timestamp = observationAgeMinutes != null ? ` ${asOf.slice(11, 16)} UTC` : "";
+  // An observation dated to the minute reads on the reader's clock, its day too; a day stays the day it names.
+  const at = parseInstant(asOf);
+  const timed = observationAgeMinutes != null && Number.isFinite(at);
+  const observedOn = timed ? readerDate(at) : asOf.slice(0, 10);
+  const timestamp = timed ? ` ${formatReaderClockLabel(at)}` : "";
   if (freshness.observation) {
     return [
       ...source,
-      `${freshness.observation} ${asOf.slice(0, 10)}${timestamp}`,
+      `${freshness.observation} ${observedOn}${timestamp}`,
       ...(detail.lag === "none" ? [] : [lag]),
-      ...(freshness.savedAt ? [savedCopyText(freshness.savedAt, freshness.retrievedAt, false)]
+      ...(freshness.savedAt ? [savedCopyText(freshness.savedAt, freshness.retrievedAt)]
         : freshness.status === "stale" ? ["stale"] : []),
     ];
   }
@@ -1124,9 +1137,9 @@ function datasetLineParts(freshness: ReportFreshness & { asOf: string }, detail:
   const stale = freshness.status !== "stale" ? null : staleRowsText(freshness, detail.status === "short") ?? "stale";
   return [
     ...source,
-    `observed ${dated(asOf)}${timestamp}${period ? ` (${period})` : ""}${oldest}`,
+    `observed ${dated(observedOn)}${timestamp}${period ? ` (${period})` : ""}${oldest}`,
     ...(detail.lag === "none" ? [] : [lag]),
-    ...(freshness.savedAt ? [savedCopyText(freshness.savedAt, freshness.retrievedAt, false)] : stale ? [stale] : []),
+    ...(freshness.savedAt ? [savedCopyText(freshness.savedAt, freshness.retrievedAt)] : stale ? [stale] : []),
   ];
 }
 
@@ -1185,14 +1198,14 @@ export function paneFooterLineVariants(
   return [...new Set(lines)].filter(Boolean);
 }
 
-/** In-body pane status line variants (longest first), omitting local time and today's date. */
+/** In-body pane status line variants (longest first), omitting today's date. */
 export function paneStatusLineVariants(freshness: ReportFreshness): string[] {
   if (datesObservation(freshness)) return statusLineVariants(freshness);
   return [...new Set(paneStatusLineDetails(freshness).map((detail) => capitalize(statusLineParts(freshness, detail).join(" · "))))];
 }
 
 function paneStatusLineDetails(freshness: ReportFreshness): StatusLineDetail[] {
-  const pane: StatusLineDetail = { local: "none", date: "none" };
+  const pane: StatusLineDetail = { date: "none" };
   const shortest: StatusLineDetail = { ...pane, market: "short", status: "short", note: "none" };
   return [pane, { ...pane, market: "short" }, { ...pane, market: "short", status: "short" }, shortest,
     ...shorterSchedules(freshness, shortest), { ...shortest, schedule: "none" },
@@ -1206,38 +1219,34 @@ export function footerDateText(freshness: ReportFreshness): string | null {
   const period = freshness.periodicity;
   if (period && !freshness.referencePeriod && !freshness.periodToDate) return periodText(asOf, period);
   if (freshness.sources?.length) {
-    const day = freshness.sources.reduce((latest, { asOf: at }) => {
-      const parsed = Date.parse(at);
-      const iso = Number.isFinite(parsed) ? new Date(parsed).toISOString() : "";
-      return iso > latest ? iso : latest;
-    }, "").slice(0, 10);
-    return !day || onRetrievalDay(day, retrievedAt) ? null : observedDayText(day, retrievedAt);
+    const newest = Math.max(...freshness.sources.map(({ asOf: at }) => parseInstant(at)).filter(Number.isFinite));
+    const day = Number.isFinite(newest) ? readerDate(newest) : "";
+    return !day || onRetrievalDate(day, retrievedAt) ? null : observedDayText(day, retrievedAt);
   }
   const time = asOfAsDay(freshness, parseReportTime(asOf));
   if (!time) return null;
   const iso = new Date(time.time).toISOString();
-  const day = (freshness.asOfClose ?? iso).slice(0, 10);
-  if (onRetrievalDay(day, retrievedAt)) return null;
+  const day = freshness.asOfClose ?? (time.dateOnly ? iso.slice(0, 10) : readerDate(time.time));
+  if (onRetrievalDate(day, retrievedAt)) return null;
   if (datesObservation(freshness) && freshness.observation) return `${freshness.observation} ${asOf.slice(0, 10)}`;
   if (freshness.venueSessions?.length) {
     return freshness.venueSessions.every((session) => session.date === day) ? observedDayText(day, retrievedAt) : null;
   }
   const rarer = freshness.referencePeriod || freshness.periodToDate || freshness.asOfLastPrint
     || freshness.barStampedAfterClose || freshness.barMinutes || freshness.asOfTradeDate;
-  if (rarer) return asOfText(freshness, true, false, true);
+  if (rarer) return asOfText(freshness, true, true);
   const label = freshness.asOfLabel ? `${freshness.asOfLabel} ` : "";
   if (freshness.asOfClose) return `${label}${observedDayText(freshness.asOfClose, retrievedAt)} ${freshness.asOfSessionPart ?? "close"}`;
   if (time.dateOnly) return `${label}${observedDayText(iso, retrievedAt)}`;
-  return `${label}${observedDayText(iso, retrievedAt)} ${iso.slice(11, 16)} UTC`;
+  return `${label}${observedDayText(day, retrievedAt)} ${formatReaderClockLabel(time.time)}`;
 }
 
 function footerStateParts(freshness: ReportFreshness, dated: boolean, short: boolean): string[] {
   if (freshness.savedAt) {
-    const at = Date.parse(freshness.savedAt);
+    const at = parseInstant(freshness.savedAt);
     if (!Number.isFinite(at)) return ["saved copy"];
-    const iso = new Date(at).toISOString();
-    const day = onRetrievalDay(iso, freshness.retrievedAt) ? "" : `${observedDayText(iso, freshness.retrievedAt)} `;
-    return [`saved copy from ${day}${iso.slice(11, 16)} UTC`];
+    const day = onRetrievalDay(at, freshness.retrievedAt) ? "" : `${observedDayText(readerDate(at), freshness.retrievedAt)} `;
+    return [`saved copy from ${day}${formatReaderClockLabel(at)}`];
   }
   const age = freshness.ageMinutes;
   const stale = freshness.status !== "stale" ? null
@@ -1245,7 +1254,7 @@ function footerStateParts(freshness: ReportFreshness, dated: boolean, short: boo
   return [stale, nominalRowsText(freshness, short)].filter((part): part is string => !!part);
 }
 
-/** Status line variants from longest to shortest, dropping market/local/oldest/source details progressively. */
+/** Status line variants from longest to shortest, dropping market/oldest/source details progressively. */
 function statusLineVariants(freshness: ReportFreshness, { source = false }: { source?: boolean } = {}): string[] {
   if (datesObservation(freshness)) {
     // The lag, relative to the reading, goes before the source and the date; the source before the date.
@@ -1262,10 +1271,9 @@ function statusLineVariants(freshness: ReportFreshness, { source = false }: { so
   const details: StatusLineDetail[] = [
     {},
     { market: "short" },
-    { market: "short", local: "none" },
-    { asOf: "short", market: "short", local: "none" },
-    { asOf: "short", status: "short", market: "short", local: "none" },
-    { asOf: "short", status: "short", market: "none", local: "none" },
+    { asOf: "short", market: "short" },
+    { asOf: "short", status: "short", market: "short" },
+    { asOf: "short", status: "short", market: "none" },
   ];
   // A line that dates each source keeps every source's time and their age to
   // the last: its day goes first, then what the figures are.
@@ -1302,7 +1310,7 @@ function statusLineVariants(freshness: ReportFreshness, { source = false }: { so
 
 function narrowestAsOf(freshness: ReportFreshness, asOf: string): string {
   const time = asOfAsDay(freshness, parseReportTime(asOf));
-  const text = formatUtcTime(time ?? asOf);
+  const text = formatReaderTime(time ?? asOf);
   return freshness.asOfLabel ? capitalize(`${freshness.asOfLabel} ${text}`) : text;
 }
 

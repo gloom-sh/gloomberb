@@ -14,6 +14,8 @@ import { createDataTableCsv } from "../../data-table/export";
 import { headerCase } from "../header-case";
 import { tPlugin } from "../../../i18n";
 import { useTranslationRevision } from "../../../i18n/react";
+import { readerZoneLabel } from "../../../utils/utc-time";
+import { useReaderClockZone } from "../../use-reader-clock-zone";
 import { figureColumnCells } from "./render-cell";
 import { mutedRowCells } from "./muted-row";
 import { useDataTableColumnOrder } from "./use-column-order";
@@ -79,11 +81,14 @@ export function DataTable<T, C extends DataTableColumn = DataTableColumn>(
   const translationRevision = useTranslationRevision(shownColumns.some((column) => column.labelTranslation));
   // The columns as their headers read: translated where a column opted in, in the table's one case. A header wider
   // than its column widens it, so the fit below measures these and not the raw labels.
+  // A column of times names the reader's zone, read again when the zone setting changes.
+  const clockZone = useReaderClockZone();
   const headerColumns = useMemo(() => shownColumns.map((column) => {
     const translation = column.labelTranslation;
-    const label = headerCase(translation ? tPlugin(translation.pluginId, translation.key, column.label) : column.label);
+    const label = headerCase(column.clockLabel ? `${column.clockLabel} ${readerZoneLabel()}`
+      : translation ? tPlugin(translation.pluginId, translation.key, column.label) : column.label);
     return label === column.label ? column : { ...column, label };
-  }), [shownColumns, translationRevision]);
+  }), [shownColumns, translationRevision, clockZone]);
   // The fit narrows a column into a copy of it and the header's label is one too: from here on a column is known
   // by its id, never by being the same object.
   const shownIds = useMemo(() => new Set(shownColumns.map((column) => column.id)), [shownColumns]);

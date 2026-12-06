@@ -10,6 +10,7 @@ import { resolveReportRows, type ReportRowAdapter } from "../../shared/earnings-
 import { addDays, MIN_AVERAGE_REPORTS } from "./board-model";
 import { fiscalQuarterOf, fiscalPeriodText, placedPeriod, type FiscalQuarter } from "./fiscal-quarter";
 import { datedYear, epsText, fiscalMonth, impliedText, moveSize, shortDate, surprise, TIMING_LABEL, type Surprise } from "./format";
+import { readerReportWhen } from "../../../../utils/report-timing";
 
 export interface HistoryRow extends FilingEpsDetails {
   key: string;
@@ -292,8 +293,13 @@ function daysUntil(date: string, today: string): string {
   return days <= 0 ? "today" : days === 1 ? "tomorrow" : `in ${days} days`;
 }
 
-/** Most important first: the chart-table layout drops figures from the end. */
-export function historyFigures(rows: readonly HistoryRow[], today: string, selected?: HistoryRow | null): StatItem[] {
+/**
+ * Most important first: the chart-table layout drops figures from the end.
+ * The next report's time follows on the reader's clock where it is not New
+ * York's (`about 05:05 SGT Thu 18 Feb` under `17 Feb AMC`), the company's own
+ * time (`releaseAt`) when it announced one.
+ */
+export function historyFigures(rows: readonly HistoryRow[], today: string, selected?: HistoryRow | null, releaseAt?: string | null): StatItem[] {
   if (selected?.streetEps || selected?.gaapEps != null) {
     return [
       { id: "filed", label: "Company EPS", value: epsText(selected.epsActual), detail: selected.epsBasis === "gaap" ? "GAAP diluted" : "non-GAAP diluted" },
@@ -312,12 +318,14 @@ export function historyFigures(rows: readonly HistoryRow[], today: string, selec
   const figures: StatItem[] = [];
   if (next) {
     const estimate = next.epsEstimate == null ? null : `EPS est ${epsText(next.epsEstimate)}${next.currency ? ` ${next.currency}` : ""} (${estimateEarningsEpsBasis(next)})`;
+    const when = readerReportWhen(next.date, next.timing, releaseAt);
+    const variants = [[when, estimate].filter(Boolean).join(", "), ...(when && estimate ? [when] : [])].filter(Boolean);
     figures.push({
       id: "next",
       label: "Next report",
       value: `${shortDate(next.date)}${next.timing ? ` ${TIMING_LABEL[next.timing]}` : ""}`,
-      detail: [estimate, next.dateStatus === "reported" ? null : next.dateStatus, daysUntil(next.date, today)].filter(Boolean).join(", "),
-      ...(estimate ? { detailVariants: [estimate] } : {}),
+      detail: [when, estimate, next.dateStatus === "reported" ? null : next.dateStatus, daysUntil(next.date, today)].filter(Boolean).join(", "),
+      ...(variants.length ? { detailVariants: variants } : {}),
     });
     if (next.implied != null) {
       figures.push({

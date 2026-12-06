@@ -9,7 +9,7 @@ import { type FxCloseReading, dailyFxLeg, fxCloseOnDate } from "../../../market-
 import { zonedDateTimeParts } from "../../../utils/zoned-date-time";
 import type { CliResultColumn } from "../../result";
 import { fxInterventionLatestNote } from "../../../market-data/fx-interventions";
-import { formatUtcDayTime } from "../../../utils/utc-time";
+import { formatReaderClockLabel, formatReaderMoment, parseInstant, readerZoneLabel } from "../../../utils/utc-time";
 import { rowsFreshness } from "../../freshness";
 import { readFxQuoteRate, fxPairListing, fxQuoteRateObservation, fxQuoteRateMove, METAL_NAMES } from "../../fx-quote-rate";
 import { quoteBarNotes } from "../../../market-data/quotes/intraday-bar";
@@ -54,7 +54,7 @@ function readFxDate(value: string, ctx: Parameters<CliCommandDef["execute"]>[1])
 
 /**
  * What the source line says of a day's FX closes: when they were taken, on
- * the UTC clock and New York's (`daily FX close at 21:00 UTC, 17:00 ET`),
+ * the reader's clock and New York's (`daily FX close at 05:00 SGT, 17:00 ET`),
  * when the service says, as for the days it sums from hourly bars. An older
  * day is its source's own day bar, whose cutoff the source does not state
  * and which moves with it (21:00 UTC one season, 20:00 UTC another), so the
@@ -64,10 +64,12 @@ function fxCloseBasis(closedAt: ReadonlyArray<string | undefined>): string {
   if (closedAt.length === 0) return "daily FX close";
   if (closedAt.some((at) => !at)) return "daily FX close: the source's day bar, no cutoff time published";
   const clock = (at: string) => {
-    const time = Date.parse(at);
+    const time = parseInstant(at);
     const newYork = zonedDateTimeParts(time, "America/New_York");
     const pad = (value: number) => String(value).padStart(2, "0");
-    return `${new Date(time).toISOString().slice(11, 16)} UTC, ${pad(newYork.hour)}:${pad(newYork.minute)} ET`;
+    // On the reader's clock, and New York's beside it, where the close is cut, unless that is the reader's.
+    const reader = formatReaderClockLabel(time);
+    return readerZoneLabel(time) === "ET" ? reader : `${reader}, ${pad(newYork.hour)}:${pad(newYork.minute)} ET`;
   };
   return `daily FX close at ${[...new Set(closedAt.map((at) => clock(at!)))].join(" and ")}`;
 }
@@ -318,7 +320,7 @@ export async function runFx(rawArgs: string[], ctx: Parameters<CliCommandDef["ex
     const rateNotes = (quoted?.quotes ?? []).flatMap(({ symbol, quote }) => [
       ...quoteBarNotes(symbol, quote, now),
       ...ctx.cliOptions.refresh && !quote.staleReason && isQuoteStaleForCurrentSession(quote, now)
-        ? [`${symbol}: --refresh found no newer quote than ${formatUtcDayTime({ time: quote.lastUpdated, dateOnly: false }, now)} UTC.`] : [],
+        ? [`${symbol}: --refresh found no newer quote than ${formatReaderMoment(quote.lastUpdated, now)}.`] : [],
     ]);
     if (tenor && shortRates && !("error" in tenor)) {
       const read = await shortRates;

@@ -13,7 +13,7 @@ import {
 } from "../../../../sources/gloomberb-cloud/news";
 import { parsePublicTickerKey } from "../../../../utils/exchanges";
 import { companyDataNotes, readCompanyFrom } from "../../../../types/company-from";
-import { formatUtcSeconds } from "../../../../utils/utc-time";
+import { formatReaderSeconds } from "../../../../utils/utc-time";
 import { listedRowHeadline, newsSummaryLine, routineNoticeFields } from "../../../../news/news-model";
 import { shortStoryId } from "../../../../news/story-id";
 import { cloudNewsFreshness, cloudRealtimeAccess } from "../../shared/report-freshness";
@@ -21,7 +21,7 @@ import { enumOption, intOption, limitOption, REPORT_FILTER } from "../../shared/
 
 // Stories carry their time to the second, so a story published on a whole minute prints its seconds too.
 const NEWS_COLUMNS = [
-  { key: "publishedAt", header: "Published", textFormat: formatUtcSeconds },
+  { key: "publishedAt", header: "Published", textFormat: formatReaderSeconds },
   { key: "source", header: "Source" },
   // A row standing for a company's routine notices (a buy-back's daily ones) says how many; exports keep the
   // headline as the story's and the count in its own fields.

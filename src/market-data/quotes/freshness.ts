@@ -2,7 +2,7 @@ import type { Quote, QuoteIndexSession } from "../../types/financials";
 import { savedCopyAt } from "../../data/saved-copies";
 import { canonicalExchange, isUsListingExchange } from "../../utils/exchanges";
 import { zonedDateKey } from "../../utils/zoned-date-time";
-import { formatUtcDayTime } from "../../utils/utc-time";
+import { formatReaderMoment, formatUtcDayTime } from "../../utils/utc-time";
 import { getPublishedUsEquityCalendarYears, getPublishedUsEquitySession } from "../published-us-sessions";
 import { quoteFutureToleranceMs } from "./clock";
 import {
@@ -357,13 +357,11 @@ export function isQuoteStaleForDisplay(quote: Quote | null | undefined, now = Da
   return session ? !session.waiting : isQuoteStaleForCurrentSession(quote, now);
 }
 
-/** `no prints today since Thu 22 Oct 05:30 UTC (20h 50m old)`, or null as noPrintsTodaySince. */
+/** `no prints today since Thu 22 Oct 13:30 SGT (20h 50m old)` on the reader's clock, or null as noPrintsTodaySince. */
 export function noPrintsTodayText(quote: Quote | null | undefined, now = Date.now()): string | null {
   const since = noPrintsTodaySince(quote, now);
   if (since == null) return null;
-  const at = new Date(since);
-  const time = `${PRINT_WEEKDAYS[at.getUTCDay()]} ${at.getUTCDate()} ${PRINT_MONTHS[at.getUTCMonth()]} ${at.toISOString().slice(11, 16)} UTC`;
-  return `no prints today since ${time} (${quoteAgeText(since, now)})`;
+  return `no prints today since ${formatReaderMoment(since, now)} (${quoteAgeText(since, now)})`;
 }
 
 function parseUtcSessionDay(day: string | null | undefined): Date | null {

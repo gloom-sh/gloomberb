@@ -1,4 +1,5 @@
 import type { QueryEntry } from "../market-data/result-types";
+import { formatReaderTime } from "./utc-time";
 
 export interface FxRateStatus {
   loading: number;
@@ -64,7 +65,7 @@ export function fxStatusLabel(status: FxRateStatus): string {
   if (status.stale) parts.push(`${pairsText(status.stale, status.stalePairs)} stale`);
   if (status.unknownTime) parts.push(`${status.unknownTime} rate ${status.unknownTime === 1 ? "time" : "times"} unknown`);
   if (status.oldestAsOf != null) {
-    parts.push(`oldest rate ${status.oldestPair ? `${status.oldestPair} ` : ""}${new Date(status.oldestAsOf).toISOString().slice(0, 16).replace("T", " ")} UTC`);
+    parts.push(`oldest rate ${status.oldestPair ? `${status.oldestPair} ` : ""}${formatReaderTime(status.oldestAsOf)}`);
   }
   return parts.join(" · ");
 }

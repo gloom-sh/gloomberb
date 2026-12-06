@@ -370,7 +370,8 @@ export const GLOSSARY: readonly GlossaryEntry[] = [
     term: "24h low/high", aliases: ["24h low", "24h high", "24-hour low", "24-hour high", "24h range", "low utc", "high utc"], functions: ["CRYP"],
     shown: ["24h low", "24h high", "Low UTC", "High UTC"],
     definition: "A stablecoin's lowest and highest trade over the rolling 24 hours to the board's time, not since midnight, "
-      + "with when each traded in UTC (Low UTC, High UTC). A newer price outside them becomes the low or the high.",
+      + "with when each traded on your clock (Low and High, headed by your zone; Low UTC and High UTC in an export). "
+      + "A newer price outside them becomes the low or the high.",
   },
   {
     term: "Supply", aliases: ["stablecoin supply", "total supply", "supply 7d", "supply 30d", "supply change"], functions: ["CRYP"],
@@ -673,7 +674,7 @@ export const GLOSSARY: readonly GlossaryEntry[] = [
   {
     term: "Complete day", aliases: ["so far", "partial day", "day so far", "today so far"], functions: ["CDX"], shown: ["1D", "Day"],
     definition: "A day of index prints is complete once New York's trade date has turned. Until then today's level and prints are so far: Day says how many prints "
-      + "and the last one's time (UTC), and 1D, 1W and 1M compare complete days, 1D the last complete day against the one before, on one contract across a roll.",
+      + "and the last one's time on your clock, and 1D, 1W and 1M compare complete days, 1D the last complete day against the one before, on one contract across a roll.",
   },
   {
     term: "Spread equivalent", short: "Spread eq", aliases: ["spread-equivalent", "conventional spread", "quoted spread", "price to spread"], functions: ["CDX"],
@@ -942,7 +943,7 @@ export const GLOSSARY: readonly GlossaryEntry[] = [
       + "Its 5-minute low or high can be one exchange's brief wick: CRYP reads Coinbase's, Kraken's and Bitstamp's own candles "
       + "around it and says Coinbase only when one alone reached it, other exchange when none of them did. "
       + "An exchange's price outside the composite's 24-hour range widens it, and the extreme says so (+ Kraken). "
-      + "A price named after an exchange (Coinbase · 15:55 UTC) is that exchange's own price at that time, not the composite. "
+      + "A price named after an exchange (Coinbase · 15:55 ET, on your clock) is that exchange's own price at that time, not the composite. "
       + "An intraday bar's volume counts the spot venues the bar names (1 spot venue), not every exchange. "
       + "CTM reads CME crypto futures against the composite, while the futures settle to CME's own reference rate, so a small gap at expiry is expected.",
   },

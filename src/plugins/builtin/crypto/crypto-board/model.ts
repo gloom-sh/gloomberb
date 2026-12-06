@@ -12,7 +12,7 @@ import type { HeadlessPaneFreshness } from "../../../../types/headless";
 import { compareSortValues, nextHeaderSort, type SortDirection } from "../../../../utils/sort-values";
 import { isFiniteNumber } from "../../../../utils/guards";
 import { formatBasisPoints, toBasisPoints } from "../../../../utils/basis-points";
-import { formatUtcWeekdayTime } from "../../../../utils/utc-time";
+import { formatReaderWeekdayTime } from "../../../../utils/utc-time";
 
 const DAY_MS = 86_400_000;
 
@@ -337,9 +337,9 @@ function dayRange(asset: CryptoMarketAsset, price: number, updatedAt: number | n
   };
 }
 
-/** `Sat 11:30` UTC; a dash when unknown. */
+/** `Sat 11:30` on the reader's clock, which the column's header names; a dash when unknown. */
 export function formatDayRangeTime(ms: number | null): string {
-  return ms == null ? MISSING_VALUE : formatUtcWeekdayTime(ms) || MISSING_VALUE;
+  return ms == null ? MISSING_VALUE : formatReaderWeekdayTime(ms) || MISSING_VALUE;
 }
 
 const rowsByAsset = new WeakMap<CryptoMarketAsset, { quote: Quote | null; day: number; row: CryptoRow }>();
@@ -558,10 +558,10 @@ const STABLECOIN_COLUMN_SPECS: CryptoColumnSpec[] = [
   { id: "pegText", label: "PEG", width: 10, align: "left" },
   { id: "offPegBp", label: "OFF PEG", width: 8, align: "right" },
   { id: "low24h", label: "24H LOW", width: 8, align: "right" },
-  { id: "low24hAt", label: "LOW UTC", width: 9, align: "left" },
+  { id: "low24hAt", label: "LOW UTC", clockLabel: "LOW", width: 9, align: "left" },
   { id: "low24hVenueText", label: "LOW VENUE", title: "Where the low traded; a dash means the venue is unavailable", width: 14, align: "left", optional: 0.6 },
   { id: "high24h", label: "24H HIGH", width: 8, align: "right", optional: 1 },
-  { id: "high24hAt", label: "HIGH UTC", width: 9, align: "left", optional: 2 },
+  { id: "high24hAt", label: "HIGH UTC", clockLabel: "HIGH", width: 9, align: "left", optional: 2 },
   { id: "high24hVenueText", label: "HIGH VENUE", title: "Where the high traded; a dash means the venue is unavailable", width: 14, align: "left", optional: 2.5 },
   { id: "changePercent", label: "CHG% UTC", title: "Change since 00:00 UTC", width: 8, align: "right", optional: 5 },
   { id: "return7d", label: "7D%", width: 8, align: "right", optional: 6 },

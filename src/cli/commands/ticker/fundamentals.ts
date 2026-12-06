@@ -10,7 +10,7 @@ import { formatPercent, formatCompact, formatNumber, formatPercentRaw, MISSING_V
 import { type MarketFormatOptions, nearParCoinPriceDigits, withCurrencyMinorDigits, quoteFormatOptions, formatMarketPriceWithCurrency } from "../../../market-data/market/format";
 import { colorBySign, cliStyles, renderSection, wrapToTerminal } from "../../../utils/cli-output";
 import { getRegularSessionDisplay, getExtendedSessionDisplay, EXTENDED_SESSION_LABELS, headlineCloseDate, extendedPrintTime } from "../../../market-data/market/status";
-import { formatDatedUtcClock } from "../../../market-data/quotes/time";
+import { formatDatedReaderClock } from "../../../market-data/quotes/time";
 import { closeDayLabel } from "../../../market-data/market/change-basis";
 import type { TickerFinancials, Quote, DeclaredDividendAction } from "../../../types/financials";
 import { listingEnterpriseValue, enterpriseValueBridgeNote } from "../../../market-data/quotes/listing-enterprise-value";
@@ -612,7 +612,7 @@ function valuationPriceMetrics(financials: FundamentalsReportData): Fundamentals
         label: extendedLabel,
         // "mid" when the overnight price is the session's bid and ask midpoint, as `quote` marks it.
         text: colorBySign(`${price(extended.price)}${extended.mark ? " mid" : ""}${extended.changePercent != null ? ` (${formatPercentRaw(extended.changePercent)})` : ""}`, extended.change)
-          + (printedAt == null ? "" : cliStyles.muted(` (${formatDatedUtcClock(Math.min(printedAt, Date.now()))})`)),
+          + (printedAt == null ? "" : cliStyles.muted(` (${formatDatedReaderClock(Math.min(printedAt, Date.now()))})`)),
         value: extended.price,
         unit: quote.currency,
       },

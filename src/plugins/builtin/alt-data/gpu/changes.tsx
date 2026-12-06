@@ -13,6 +13,8 @@ import { GpuModelQuery, GpuVariantChips } from "./board";
 import { getCachedGpuEvents, loadGpuEvents } from "./client";
 import { isAccessDenied } from "../../../../api-client/errors";
 import { gpuBasisLabel, gpuChange, gpuEventDate, gpuEventSections, gpuPrice, gpuShortSource, gpuVariant } from "./model";
+import { formatReaderClockLabel, parseInstant } from "../../../../utils/utc-time";
+import { useReaderClockZone } from "../../../../components/use-reader-clock-zone";
 
 type ChangeRow = SectionedRow<GpuEvent>;
 const rowKey = (row: ChangeRow) => row.key;
@@ -47,7 +49,9 @@ export function GpuChanges({ models, model, setModel, reloadBoard, width, height
   usePaneStatusFooter({ registrationId: "gpu:changes", loading: resource.loading, error: resource.error, stale: resource.data?.stale });
   usePaneNoticeFooter({ registrationId: "gpu:change-notices", focused, notices: resource.data?.refreshError ? [resource.data.refreshError] : [] });
   const events = resource.data?.payload.events;
-  const items = useMemo(() => buildSectionedRows(gpuEventSections(events ?? []), (event) => event.id), [events]);
+  // Observed changes list under the reader's day, so a change of zone regroups them.
+  const clockZone = useReaderClockZone();
+  const items = useMemo(() => buildSectionedRows(gpuEventSections(events ?? []), (event) => event.id), [events, clockZone]);
   const firstId = items.find(isSectionedItemRow)?.key ?? null;
   const wide = width >= 140, medium = width >= 100;
   const availabilityWidth = (events ?? []).reduce((size, event) => event.kind === "availability" ? Math.max(size, availabilityMove(event).length) : size, 0);
@@ -80,7 +84,7 @@ export function GpuChanges({ models, model, setModel, reloadBoard, width, height
       case "kind": {
         const at = gpuEventDate(event);
         const text = membership ? `Basket ${event.oldMembers?.length ?? 0} → ${event.newMembers?.length ?? 0}`
-          : availability ? "Availability" : event.provenance === "archive" ? "Archived" : event.provenance === "official-history" ? "Published history" : event.origin === "published" ? medium ? "Published rate" : "Published" : `Observed ${event.observedAt.slice(11, 16)}`;
+          : availability ? "Availability" : event.provenance === "archive" ? "Archived" : event.provenance === "official-history" ? "Published history" : event.origin === "published" ? medium ? "Published rate" : "Published" : `Observed ${formatReaderClockLabel(parseInstant(event.observedAt))}`;
         return { text, value: at, color: colors.textDim };
       }
       default: return EMPTY_TABLE_CELL;

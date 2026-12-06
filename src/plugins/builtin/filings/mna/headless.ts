@@ -23,7 +23,7 @@ import {
   type SpreadBasis,
 } from "./model";
 import { REPORT_ROWS } from "../../shared/headless-options";
-import { formatUtcTime } from "../../../../utils/utc-time";
+import { formatReaderTime } from "../../../../utils/utc-time";
 import { MISSING_VALUE } from "../../../../utils/format";
 
 const text = (value: unknown) => (typeof value === "string" ? value : "");
@@ -37,7 +37,7 @@ const percent = (value: unknown) => (typeof value === "number" ? formatPercentSh
 function reportBasisText(basis: SpreadBasis): string {
   if (basis.kind === "close") return closeBasisLabel(basis.session, Date.now(), { dated: true });
   if (legsApart(basis)) return `trades ${apartText(basis.apartMs!)} apart`;
-  return basis.at == null ? MISSING_VALUE : printWhen(basis.at, basis.session, formatUtcTime);
+  return basis.at == null ? MISSING_VALUE : printWhen(basis.at, basis.session, formatReaderTime);
 }
 
 const ANNOUNCED: HeadlessPaneColumn = { key: "announced", header: "Announced" };

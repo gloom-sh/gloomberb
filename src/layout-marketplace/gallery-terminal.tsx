@@ -20,7 +20,6 @@ import {
 import { linkedLayoutMarker } from "./linked";
 
 const DETAILS_WIDTH = 42;
-/** Rows PageUp and PageDown skip. */
 
 interface GalleryRow extends ListViewItem {
   entry: GalleryEntry | null;

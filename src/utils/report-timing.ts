@@ -1,5 +1,6 @@
 import type { EarningsTiming } from "../api-client/earnings";
 import { timeZoneLabel, zonedDateTimeParts, zonedWallClockToUtcMs } from "./zoned-date-time";
+import { readerClockZone } from "./utc-time";
 
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"] as const;
 const WEEKDAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"] as const;
@@ -23,15 +24,14 @@ const dayText = (time: number, zone: string) => {
 };
 
 /**
- * When a report comes out, on the reader's clock.
+ * When a report comes out, on the reader's clock (readerClockZone).
  *
  * A time the company announced (`releaseAt`, Berkshire's Saturday 13:00Z) is
- * that time: "at 21:00 SGT Sat 7 Nov" in Singapore, and in UTC for a reader
- * with no zone set. Otherwise, for a reader who set a timezone, the session
- * timing on their clock: in Singapore an after-close report on Monday 9 Nov
- * is out "after close, about 05:05 SGT Tue 10 Nov", which "AMC" alone does
- * not say. A weekend date has no session to place it by, so without an
- * announced time it says nothing more than its label.
+ * that time: "at 21:00 SGT Sat 7 Nov" in Singapore, in UTC with no zone.
+ * Otherwise the session timing on the zone's clock: in Singapore an
+ * after-close report on Monday 9 Nov is out "after close, about 05:05 SGT Tue
+ * 10 Nov", which "AMC" alone does not say. A weekend date has no session to
+ * place it by, so without an announced time it says nothing more than its label.
  *
  * Null without either, or for a zone that keeps New York's clock.
  */
@@ -41,10 +41,28 @@ export function localReportTiming(
   zone: string | null | undefined,
   releaseAt?: string | null,
 ): string | null {
+  const parts = reportTimingParts(date, timing, zone, releaseAt);
+  return parts && (parts.words ? `${parts.words}, ${parts.when}` : parts.when);
+}
+
+/**
+ * `about 05:05 SGT Tue 10 Nov`: localReportTiming on the reader's clock without
+ * the session's words, for a line that already says AMC, BMO or DMH.
+ */
+export function readerReportWhen(date: string, timing: EarningsTiming | null | undefined, releaseAt?: string | null): string | null {
+  return reportTimingParts(date, timing, readerClockZone(), releaseAt)?.when ?? null;
+}
+
+function reportTimingParts(
+  date: string,
+  timing: EarningsTiming | null | undefined,
+  zone: string | null | undefined,
+  releaseAt?: string | null,
+): { words: string | null; when: string } | null {
   const announced = releaseAt ? Date.parse(releaseAt) : NaN;
   if (Number.isFinite(announced)) {
     const shown = zone ?? "UTC";
-    return `at ${clockText(announced, shown)} ${timeZoneLabel(shown, announced)} ${dayText(announced, shown)}`;
+    return { words: null, when: `at ${clockText(announced, shown)} ${timeZoneLabel(shown, announced)} ${dayText(announced, shown)}` };
   }
   if (!timing || !zone || !/^\d{4}-\d{2}-\d{2}$/.test(date)) return null;
   const [year, month, day] = date.split("-").map(Number) as [number, number, number];
@@ -56,7 +74,7 @@ export function localReportTiming(
   const label = timeZoneLabel(zone, at);
   if (times.until) {
     const until = zonedWallClockToUtcMs("America/New_York", year, month, day, times.until[0], times.until[1], 0);
-    return `${times.words}, ${clockText(at, zone)} to ${clockText(until, zone)} ${label} ${dayText(at, zone)}`;
+    return { words: times.words, when: `${clockText(at, zone)} to ${clockText(until, zone)} ${label} ${dayText(at, zone)}` };
   }
-  return `${times.words}, ${timing === "bmo" ? "by" : "about"} ${clockText(at, zone)} ${label} ${dayText(at, zone)}`;
+  return { words: times.words, when: `${timing === "bmo" ? "by" : "about"} ${clockText(at, zone)} ${label} ${dayText(at, zone)}` };
 }

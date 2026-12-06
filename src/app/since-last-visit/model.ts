@@ -11,6 +11,7 @@ import { formatClockTime, formatShortDate } from "../../utils/datetime-format";
 import { canonicalExchange, canonicalTickerKey } from "../../utils/exchanges";
 import { instrumentIdentityKey } from "../../utils/instrument-identity";
 import { isRecord } from "../../utils/guards";
+import { formatReaderWeekdayTime, readerDate } from "../../utils/utc-time";
 
 /** What happened in the user's own tickers since their last visit. */
 
@@ -323,26 +324,21 @@ export function reportsSince(
     .slice(0, Math.max(0, limit));
 }
 
-const WEEKDAY = new Intl.DateTimeFormat("en-US", { weekday: "short" });
-
-function localDayStart(time: number): number {
-  const date = new Date(time);
-  return new Date(date.getFullYear(), date.getMonth(), date.getDate()).getTime();
-}
-
 /**
- * When the last visit was, as the strip dates its moves, in local time on
- * the 24-hour clock: `09:30` earlier today, `yesterday 16:05`, `Wed 16:05`
- * within the week, then the day (`4 Nov`, `4 Nov 2025` in another year).
+ * When the last visit was, as the strip dates its moves, on the reader's clock
+ * (24-hour), its days counted on that clock too: `09:30` earlier today,
+ * `yesterday 16:05`, `Wed 16:05` within the week, then the day (`4 Nov`,
+ * `4 Nov 2025` in another year).
  */
 export function formatVisitTime(seenAt: number, now: number): string {
-  const days = Math.round((localDayStart(now) - localDayStart(seenAt)) / DAY_MS);
+  const seenDay = readerDate(seenAt), today = readerDate(now);
+  const days = dayNumber(today) - dayNumber(seenDay);
   const clock = formatClockTime(seenAt);
   if (days <= 0) return clock;
   if (days === 1) return `yesterday ${clock}`;
-  if (days < 7) return `${WEEKDAY.format(new Date(seenAt))} ${clock}`;
-  const sameYear = new Date(seenAt).getFullYear() === new Date(now).getFullYear();
-  return formatShortDate(seenAt, { year: sameYear ? false : "numeric" });
+  if (days < 7) return formatReaderWeekdayTime(seenAt);
+  // The reader's day itself, written as a calendar day, so no clock but the reader's can move it.
+  return formatShortDate(seenDay, { year: seenDay.slice(0, 4) === today.slice(0, 4) ? false : "numeric", utc: true });
 }
 
 /** The most observations a stored baseline is read with, whatever it holds. */

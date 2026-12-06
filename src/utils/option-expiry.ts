@@ -7,6 +7,7 @@ import { dateOptionHint, readCalendarDate } from "./calendar-date";
 import { isRoundTheClockCoin } from "./crypto-pair";
 import { canonicalExchange, isUsListingExchange } from "./exchanges";
 import { zonedWallClockToUtcMs } from "./zoned-date-time";
+import { formatReaderClockLabel } from "./utc-time";
 
 // 9999-12-31 in Unix seconds; a longer number is milliseconds or a typo.
 const MAX_UNIX_SECONDS = 253_402_300_799;
@@ -29,9 +30,9 @@ export function isSettlementStamp(seconds: number): boolean {
   return Number.isFinite(seconds) && ((seconds % 86_400) + 86_400) % 86_400 === UTC_SETTLEMENT_SECONDS;
 }
 
-/** `08:00 UTC` for a settlement stamp (`isSettlementStamp`); null for a dated one. */
+/** `16:00 SGT`, the 08:00 UTC settlement on the reader's clock, for a settlement stamp (`isSettlementStamp`); null for a dated one. */
 export function settlementStampTime(seconds: number): string | null {
-  return isSettlementStamp(seconds) ? `${new Date(seconds * 1000).toISOString().slice(11, 16)} UTC` : null;
+  return isSettlementStamp(seconds) ? formatReaderClockLabel(seconds * 1000) : null;
 }
 
 /** The expiry's calendar date, `2028-01-21`; empty for a stamp that is not a time. */

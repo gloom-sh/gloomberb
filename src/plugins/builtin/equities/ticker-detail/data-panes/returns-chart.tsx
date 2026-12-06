@@ -38,8 +38,8 @@ export function ReturnsChart({ bars, resolution, venue, width, height, focused, 
   const colors = useThemeColors();
   const series = useMemo<ResolvedSeries[]>(() => {
     if (!bars.latest) return NO_SERIES;
-    // Intraday bars read on the venue's clock, as the table's times do; dates stay in UTC.
-    const timeZone = (isIntradayResolution(resolution) ? returnClockZone(venue) : null) ?? "UTC";
+    // Intraday bars read on the venue's clock (else the reader's), as the table's times do; dates stay in UTC.
+    const timeZone = isIntradayResolution(resolution) ? returnClockZone(venue) : "UTC";
     return [{
       ...staticSeries(bars.bars.map((bar) => {
         const date = new Date(bar.time);

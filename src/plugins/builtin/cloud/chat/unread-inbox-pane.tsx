@@ -51,7 +51,7 @@ const COLUMNS: DataTableColumn[] = [
   { id: "from", label: "From", width: 18, align: "left" },
   { id: "unread", label: "Unread", width: 6, align: "right" },
   { id: "message", label: "Message", width: 24, align: "left", flexGrow: 1 },
-  { id: "time", label: "Time UTC", width: 10, align: "right" },
+  { id: "time", label: "Time UTC", clockLabel: "Time", width: 10, align: "right" },
 ];
 
 const NOTICE_LABELS: Record<MissedNoticeKind, string> = {
@@ -79,7 +79,7 @@ function chatCell(
         : { text: String(item.unreadCount), value: item.unreadCount };
     case "time":
       return item.preview
-        ? { text: formatFeedTime(item.preview.createdAt, now, "", { utc: true }), value: item.preview.createdAt, color: colors.textDim }
+        ? { text: formatFeedTime(item.preview.createdAt, now, ""), value: item.preview.createdAt, color: colors.textDim }
         : { text: "" };
     default: {
       const preview = item.preview;
@@ -123,7 +123,7 @@ function noticeCell(notice: NotificationLogEntry, column: DataTableColumn, now: 
     case "unread":
       return notice.read ? { text: "", value: 0 } : { text: "1", value: 1 };
     case "time":
-      return { text: formatFeedTime(notice.at, now, "", { utc: true }), value: new Date(notice.at).toISOString(), color: colors.textDim };
+      return { text: formatFeedTime(notice.at, now, ""), value: new Date(notice.at).toISOString(), color: colors.textDim };
     default:
       return { text: notice.body.replace(/\s+/g, " ").trim(), color: tone };
   }
