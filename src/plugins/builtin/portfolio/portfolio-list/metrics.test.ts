@@ -45,11 +45,14 @@ describe("portfolio-metrics", () => {
   test("a list's heat map names each tile as the list does, a listing abroad with its venue", () => {
     const tickers = [createTestTicker("BA", "BAE Systems", { exchange: "LSE", currency: "GBP" }), createTestTicker("LMT", "Lockheed Martin", { exchange: "NYSE" }),
       createTestTicker("^TNX", "CBOE Interest Rate 10 Year T Note", { assetCategory: "INDEX" })];
-    const { assets } = buildPortfolioHeatmapAssets({ tickers, financials: new Map(), collectionId: "shock", kind: "watchlist", currency: "USD", exchangeRates: new Map() });
+    // Its footer read "^TNX -5.4bp $5.02 Vol 0": a yield is no dollar price, and an index's 0 is no volume.
+    const financials = new Map([["^TNX", createFinancials({ quote: { symbol: "^TNX", price: 5.022, change: -0.054, changePercent: -1.0638,
+      previousClose: 5.076, volume: 0, instrumentType: "INDEX", currency: "USD", marketState: "CLOSED" } })]]);
+    const { assets } = buildPortfolioHeatmapAssets({ tickers, financials, collectionId: "shock", kind: "watchlist", currency: "USD", exchangeRates: new Map() });
     const bySymbol = new Map(assets.map((asset) => [asset.symbol, asset]));
     expect(bySymbol.get("BA")?.label).toBe("BA:LSE");
     expect(bySymbol.get("LMT")?.label).toBeUndefined();
-    expect(bySymbol.get("^TNX")?.yieldIndex).toBe(true);
+    expect(bySymbol.get("^TNX")).toMatchObject({ yieldIndex: true, indexLevel: true, volume: null });
   });
 
   // The watchlist showed ^TNX at -1.06% where `quote` said -5.4bp, and its CSV wrote AGE as "◷1d" beside an ISO as_of.
@@ -232,11 +235,13 @@ describe("portfolio-metrics", () => {
     expect(getColumnValue(changePctColumn, ticker, financials, defaultColumnContext)).toEqual({
       text: "+4.35%",
       color: mutedPositive,
+      value: 4.35,
     });
     const unchanged = createFinancials({ quote: { change: 0, changePercent: 0, previousClose: 120, marketState: "CLOSED" } });
     expect(getColumnValue(changePctColumn, ticker, unchanged, defaultColumnContext)).toEqual({
       text: "0.00%",
       color: colors.neutral,
+      value: 0,
     });
 
     const open = createFinancials({ quote: { marketState: "REGULAR" } });
@@ -428,6 +433,8 @@ describe("portfolio-metrics", () => {
     expect(getSortValue(pnlColumn, ticker, financials, defaultColumnContext)).toBe(200);
     expect(getColumnValue(latencyColumn, ticker, financials, defaultColumnContext)).toEqual({
       text: "10s",
+      value: 10,
+      valueUnit: "s",
     });
   });
 

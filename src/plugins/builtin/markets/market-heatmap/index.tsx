@@ -40,6 +40,7 @@ import { useLiveQuoteEntries } from "../../../../state/hooks/quote-streaming";
 import { useFxRatesMap, useTickerFinancialsMap } from "../../../../market-data/hooks";
 import { getSharedMarketDataCoordinator } from "../../../../market-data/coordinator";
 import { EXTENDED_SESSION_MARKS } from "../../../../market-data/market/status";
+import { formatMarketPrice } from "../../../../market-data/market/format";
 import { instrumentFromTicker, type InstrumentRef } from "../../../../market-data/request-types";
 import {
   buildTrackedCurrencies,
@@ -195,6 +196,12 @@ function yieldMoveText(asset: HeatmapBoardAsset, change: number | null): string 
   return asset.yieldIndex && change != null && points != null && Number.isFinite(points) ? formatBasisPoints(points, 1) : null;
 }
 
+/** A tile's price as `quote` gives it: a yield in percent (5.02%), an index in points, any other in its currency. */
+function tilePriceText(asset: HeatmapBoardAsset, price: number): string {
+  if (asset.yieldIndex) return formatMarketPrice(price, { yieldIndex: true });
+  return asset.indexLevel ? formatMarketPrice(price) : formatCurrency(price, asset.currency);
+}
+
 /** The name a tile shows: the list's listing (BA:LSE), else the board's symbol. */
 const tileLabel = (asset: HeatmapBoardAsset) => asset.label ?? asset.symbol;
 
@@ -240,7 +247,7 @@ const paintItemCache = new WeakMap<HeatmapBoardAsset, MetricTreemapItem<HeatmapB
  */
 function delayedPaintItem(asset: HeatmapBoardAsset, delayed: MarketHeatmapDelayedQuote): MetricTreemapItem<HeatmapBoardAsset> {
   const details = [
-    typeof delayed.price === "number" && delayed.price > 0 ? formatCurrency(delayed.price, asset.currency) : null,
+    typeof delayed.price === "number" && delayed.price > 0 ? tilePriceText(asset, delayed.price) : null,
     sizeLabel(asset),
     delayed.volume != null ? `Vol ${formatCompact(delayed.volume)}` : null,
   ].filter((part): part is string => !!part);
@@ -272,7 +279,7 @@ function paintItem(asset: HeatmapBoardAsset): MetricTreemapItem<HeatmapBoardAsse
   }
   const change = heatmapMove(asset);
   const details = [
-    asset.price > 0 ? formatCurrency(asset.price, asset.currency) : null,
+    asset.price > 0 ? tilePriceText(asset, asset.price) : null,
     sizeLabel(asset),
     asset.volume != null ? `Vol ${formatCompact(asset.volume)}` : null,
   ].filter((part): part is string => !!part);
@@ -703,7 +710,7 @@ function MarketHeatmapPane({ focused, width, height }: PaneProps) {
         { text: delayed.changePercent == null ? MISSING_VALUE : formatPercentRaw(delayed.changePercent), tone: "muted" as const, bold: true },
         { text: `${DELAYED_TILE_MARK} ${heatmapDelayedPrintTime(delayed, Date.now())}`, tone: "warning" as const },
         ...(typeof delayed.price === "number" && delayed.price > 0
-          ? [{ text: formatCurrency(delayed.price, selectedAsset.currency), tone: "muted" as const }]
+          ? [{ text: tilePriceText(selectedAsset, delayed.price), tone: "muted" as const }]
           : []),
         ...(sizeLabel(selectedAsset) ? [{ text: sizeLabel(selectedAsset)!, tone: "muted" as const }] : []),
         ...(delayed.volume != null
@@ -723,7 +730,7 @@ function MarketHeatmapPane({ focused, width, height }: PaneProps) {
         },
         ...(printTime ? [{ text: `${sessionMark(selectedAsset)} · ${printTime}`, tone: "muted" as const }] : []),
         ...(selectedAsset.price > 0
-          ? [{ text: formatCurrency(selectedAsset.price, selectedAsset.currency), tone: "value" as const }]
+          ? [{ text: tilePriceText(selectedAsset, selectedAsset.price), tone: "value" as const }]
           : []),
         ...(sizeLabel(selectedAsset) ? [{ text: sizeLabel(selectedAsset)!, tone: "muted" as const }] : []),
         ...(selectedAsset.volume != null

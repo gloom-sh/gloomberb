@@ -8,7 +8,7 @@ import { StyledText } from "../../ui/host";
 import { loadRenderLibWith, RenderLibUnavailableError, type RenderLibLoadOptions } from "./render-lib";
 import { mapTextContent, plainTextChildren } from "./text-content";
 import { anchoredDialogPlacement } from "./dialog-host";
-import { dialogAnchorOf } from "../../ui/dialog";
+import { dialogAnchorOf } from "../../ui/dialog-anchor";
 
 const scratch: string[] = [];
 

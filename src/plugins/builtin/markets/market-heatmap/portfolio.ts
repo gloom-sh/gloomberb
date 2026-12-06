@@ -14,6 +14,7 @@ import { getSortValue, type ColumnContext } from "../../portfolio/portfolio-list
 import { listedSymbol, listHomeMarket } from "../../../../portfolio/listed-symbol";
 import { tickerDisplayName } from "../../../../portfolio/column-values";
 import { isYieldIndexSymbol } from "../../../../tickers/index-roots";
+import { isIndexLevel, reportedQuoteVolume } from "../../../../market-data/market/index-level";
 import { collectionKindNote } from "../../shared/collection-options";
 
 export const PORTFOLIO_HEATMAP_TAB = "portfolio";
@@ -77,6 +78,8 @@ export interface HeatmapBoardAsset extends MarketHeatmapAsset {
   label?: string;
   /** A Treasury yield index: its move is in basis points, as `quote` and the list pane give it. */
   yieldIndex?: boolean;
+  /** An index level: in points, not a price in its currency. */
+  indexLevel?: boolean;
 }
 
 interface HeatmapPortfolioPane {
@@ -313,6 +316,7 @@ export function buildPortfolioHeatmapAssets({
       symbol,
       ...label !== symbol ? { label } : {},
       ...isYieldIndexSymbol(symbol) ? { yieldIndex: true } : {},
+      ...isIndexLevel(quote?.instrumentType) ? { indexLevel: true } : {},
       name: quote?.name?.trim() || ticker.metadata.name || symbol,
       price: price ?? 0,
       change: display?.change != null && Number.isFinite(display.change) ? display.change : 0,
@@ -327,7 +331,8 @@ export function buildPortfolioHeatmapAssets({
       sizeCaption: kind === "portfolio" ? "Value" : undefined,
       sizeCurrency: currency,
       showSize: size != null,
-      volume: typeof quote?.volume === "number" && Number.isFinite(quote.volume) ? quote.volume : null,
+      // An index's or a currency pair's 0 is no volume: none, as `quote` gives it.
+      volume: reportedQuoteVolume(quote),
       currency: quote?.currency || ticker.metadata.currency || currency,
       exchange: ticker.metadata.exchange || "",
       sector: ticker.metadata.sector ?? null,
