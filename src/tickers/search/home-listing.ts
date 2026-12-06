@@ -139,7 +139,7 @@ export function withoutOtherLegalFormMarks<T extends TickerSearchCandidate>(item
 
 /** The rows of `lead`'s company among `items` (`companyLines`): never a line of another business its name is in (Siemens Energy for Siemens). */
 function companyRows<T extends TickerSearchCandidate>(lead: T, items: readonly T[]): T[] {
-  return companyLines(lead, items.filter((item) => item === lead || isListedEquity(item)), lineFacts);
+  return companyLines(lead, items.filter((item) => item === lead || isEquityListing(item)), lineFacts);
 }
 
 /** `primaryCompanyLine` among `items` of `start`'s company, for the command bar's rows. */
@@ -164,6 +164,12 @@ function nameGap(left: string, right: string): number {
 
 function isListedEquity(candidate: TickerSearchCandidate): boolean {
   return candidate.kind === "search" && !candidate.saved
+    && (candidate.instrumentClass === "equity" || candidate.instrumentClass === "other");
+}
+
+/** An equity listing candidate, whether unsaved from search or already saved locally, so saving a home listing never hides it from primary-listing promotion. */
+function isEquityListing(candidate: TickerSearchCandidate): boolean {
+  return (candidate.kind === "search" || candidate.kind === "ticker")
     && (candidate.instrumentClass === "equity" || candidate.instrumentClass === "other");
 }
 
@@ -250,7 +256,7 @@ export async function supplementUsFundHomeListings(
 export function withHomeListingLead<T extends TickerSearchCandidate>(items: T[], query: string): T[] {
   if (isQualifiedTickerQuery(query)) return items;
   const namedHome = items.find((item) => item.result?.preferredNameMatch === true && item.homeListing === true
-    && item.instrumentClass === "equity" && isListedEquity(item) && item.result && namedByService(query, item.result));
+    && item.instrumentClass === "equity" && isEquityListing(item) && item.result && namedByService(query, item.result));
   if (namedHome && items[0] && !items[0].saved) return namedHome === items[0] ? items : moveAhead(items, namedHome, items[0]);
   // A US primary fund listing leads foreign copies and UCITS variants matching the same fund name.
   const firstUnsaved = items.find((item) => !item.saved && item.kind === "search");
@@ -278,7 +284,7 @@ export function withHomeListingLead<T extends TickerSearchCandidate>(items: T[],
   // typed in its name, is that company: "Panasonic" is Panasonic Holdings on JPX, not a Frankfurt line under the
   // name it had before, nor the Malaysian subsidiary that line's company would lead to.
   const served = typedSymbol ? undefined : items.find((item) => item.providerRank === 0);
-  if (served && served !== lead && isListedEquity(served) && served.instrumentClass === "equity" && served.result?.homeListing === true
+  if (served && served !== lead && isEquityListing(served) && served.instrumentClass === "equity" && served.result?.homeListing === true
     && lead.result?.homeListing !== true
     && !items.some((item) => item.symbol.toUpperCase() === query.trim().toUpperCase() || (!!item.result && namedByService(query, item.result)))
     && companyNameMatch(query, candidateName(served))?.abbreviated === 0) {
@@ -286,7 +292,7 @@ export function withHomeListingLead<T extends TickerSearchCandidate>(items: T[],
   }
   const meant = typedSymbol && !isUsListingExchange(candidateExchange(lead)) && !(lead.result && namedByService(query, lead.result))
     // A company's shares under another symbol: an index the code also names (SPX) or the word's own line elsewhere (SAP) is not it.
-    ? items.find((item) => item !== lead && isListedEquity(item) && item.instrumentClass === "equity" && !!item.result
+    ? items.find((item) => item !== lead && isEquityListing(item) && item.instrumentClass === "equity" && !!item.result
       && item.symbol.toUpperCase() !== lead.symbol.toUpperCase() && namedByService(query, item.result))
     : undefined;
   if (meant) return moveAhead(items, meant, lead);
@@ -295,7 +301,7 @@ export function withHomeListingLead<T extends TickerSearchCandidate>(items: T[],
   // A code with digits led by such a line or a receipt is the first line on an exchange of its own, as a bare
   // symbol resolves: 5E2 is Seatrium on SGX, not Energy Recovery's Frankfurt line.
   const abroadLead = typedSymbol && lead.result?.homeListing !== true && !isUsListingExchange(candidateExchange(lead));
-  const sameSymbol = (item: T) => item !== lead && isListedEquity(item) && item.symbol.toUpperCase() === lead.symbol.toUpperCase();
+  const sameSymbol = (item: T) => item !== lead && isEquityListing(item) && item.symbol.toUpperCase() === lead.symbol.toUpperCase();
   const homeOfSymbol = !abroadLead ? undefined
     : listingDistance(lead) === 1 && items.find((item) => sameSymbol(item) && item.result?.homeListing === true)
       || /\d/.test(query) && listingDistance(lead) >= 1

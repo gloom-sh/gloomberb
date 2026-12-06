@@ -7,6 +7,7 @@ import { periodDayText } from "../../../../../market-data/market/period-return";
 import { formatAllocationMoney } from "../../../../../portfolio/allocation";
 import type { CostFxHistoryClient } from "../../../../../portfolio/cost-fx";
 import { futuresQuantityText, isFuturesTicker, type PortfolioFuturesTerms } from "../../../../../portfolio/futures-positions";
+import { isOptionTicker, optionContractSizeLabel, positionContractMultiplier } from "../../../../../portfolio/position-metrics";
 import type { PeriodPnlRow } from "../../../../../portfolio/period-pnl";
 import type { DataProvider } from "../../../../../types/data-provider";
 import type { Quote } from "../../../../../types/financials";
@@ -83,6 +84,7 @@ export async function showPeriodPnl({ ctx, portfolio, name, tickers, currency, w
   const startDay = periodSharedDay(result.rows, "start");
   const endDay = periodSharedDay(result.rows, "end");
   const futuresHeld = result.rows.some((row) => { const ticker = bySymbol.get(row.symbol); return !!ticker && isFuturesTicker(ticker); });
+  const optionsHeld = result.rows.some((row) => { const ticker = bySymbol.get(row.symbol); return !!ticker && isOptionTicker(ticker); });
   const basisText = periodBasisText(result, { futuresHeld });
   const asOf = result.rows.reduce<string | null>((latest, row) => row.end && (!latest || row.end.day > latest) ? row.end.day : latest, null);
   const freshness: ReportFreshness = { source, asOf, status: "not-a-feed", basis: `daily closes, ${window.from} to ${window.to}`, retrievedAt: new Date().toISOString() };
@@ -105,7 +107,12 @@ export async function showPeriodPnl({ ctx, portfolio, name, tickers, currency, w
       const counted = row.pnl != null && Number.isFinite(row.pnl) && row.fx != null && Number.isFinite(row.fx);
       return {
         symbol: row.symbol, listing: label(row.symbol), shares: shares(row.symbol), priceUnits: Number.isFinite(row.priceUnits) ? row.priceUnits : null,
-        ...(ticker && isFuturesTicker(ticker) ? { contractSize: futures.get(row.symbol)?.size?.size ?? null } : {}),
+        ...(ticker && isFuturesTicker(ticker) ? { contractSize: futures.get(row.symbol)?.size?.size ?? null }
+          : ticker && isOptionTicker(ticker) ? (() => {
+            const lot = ticker.metadata.positions.find((position) => position.portfolio === portfolio.id && position.shares !== 0);
+            const multiplier = lot ? positionContractMultiplier(ticker, lot) : null;
+            return multiplier && multiplier > 1 ? { contractMultiplier: multiplier, contractSize: optionContractSizeLabel(multiplier) } : {};
+          })() : {}),
         currency: row.currency, startDay: row.start?.day ?? null, startPrice: row.start?.price ?? null,
         endDay: row.end?.day ?? null, endPrice: row.end?.price ?? null, endPartial: row.partialEnd,
         changePercent: row.changePercent, startValue: row.startValue, pnl: row.pnl, fx: row.fx,
@@ -161,7 +168,13 @@ export async function showPeriodPnl({ ctx, portfolio, name, tickers, currency, w
   const quantity = (symbol: string) => {
     const ticker = bySymbol.get(symbol);
     const units = formatMarketQuantity(shares(symbol), { assetCategory: ticker?.metadata.assetCategory });
-    return ticker && isFuturesTicker(ticker) ? futuresQuantityText(units, futures.get(symbol)?.size ?? null) : units;
+    if (ticker && isFuturesTicker(ticker)) return futuresQuantityText(units, futures.get(symbol)?.size ?? null);
+    if (ticker && isOptionTicker(ticker)) {
+      const lot = ticker.metadata.positions.find((position) => position.portfolio === portfolio.id && position.shares !== 0);
+      const multiplier = lot ? positionContractMultiplier(ticker, lot) : null;
+      return multiplier && multiplier > 1 ? futuresQuantityText(units, { size: optionContractSizeLabel(multiplier) }) : units;
+    }
+    return units;
   };
   const dated = !startDay || !endDay;
   // `--limit` and `--tail` keep holdings as the export keeps them; the FX lines and TOTAL are the whole book's.
@@ -185,7 +198,7 @@ export async function showPeriodPnl({ ctx, portfolio, name, tickers, currency, w
   console.log("");
   console.log(renderTable([
     { header: "Ticker" },
-    { header: futuresHeld ? "Qty" : "Shares", align: "right" },
+    { header: futuresHeld || optionsHeld ? "Qty" : "Shares", align: "right" },
     ...dated ? [{ header: "From", optional: true, dropPriority: 1 }] : [],
     { header: "Start", align: "right", optional: true, dropPriority: 2 },
     ...dated ? [{ header: "To", optional: true, dropPriority: 1 }] : [],

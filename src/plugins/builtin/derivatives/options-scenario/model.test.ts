@@ -16,6 +16,7 @@ import { vcaUniverse } from "../iv-history/universe";
 import { screenRiskReversalNote, type RichCheapRow } from "../iv-history/model";
 import { formatPoints } from "../iv-history/format";
 import { loadScenarioMarket, scenarioPositionFromSettings, scenarioSpotBasis, type ScenarioLoaderDependencies } from "./client";
+import { formatScenarioFieldNumber } from "./editor";
 import { scenarioHedgeBudget } from "./hedge";
 import { CSP_SCREEN_DEFAULTS, cspEarningsCell, cspEarningsText, loadCspScreen, type CspScreenCriteria } from "./csp-screen";
 import { scenarioFreshness, scenarioQuoteTimes, scenarioQuoteTimesLabel } from "./freshness";
@@ -761,5 +762,42 @@ describe("cash-secured put screen chain freshness", () => {
     expect(formatPoints(0)).toBe("0.0");
     expect(formatPoints(-0.015)).toBe("-1.5");
     expect(formatPoints(0.023)).toBe("+2.3");
+  });
+
+  test("OSA seeds dividendYield on the regular close when options are closed, and rounds editor floats cleanly", async () => {
+    const saturday = Date.parse("2026-12-05T15:00:00Z");
+    const fridayClose = Date.parse("2026-12-04T21:00:00Z");
+    const expiration = Date.UTC(2027, 2, 19) / 1000;
+    const ready = <T>(data: T) => ({ phase: "ready" as const, data, lastGoodData: data, source: "test", fetchedAt: saturday, staleAt: null, error: null, attempts: [] });
+    const quote = createTestQuote({
+      symbol: "AVGO", instrumentType: "EQUITY", exchangeName: "NASDAQ", listingExchangeName: "NASDAQ",
+      price: 312.2, regularClose: 317.18, regularCloseSessionDate: "2026-12-04",
+      postMarketPrice: 312.2, marketState: "CLOSED", lastUpdated: fridayClose,
+    });
+    const market = await loadScenarioMarket(
+      { instrument: { symbol: "AVGO", exchange: "NASDAQ" }, expiration },
+      {
+        loadQuote: async () => ready(quote),
+        loadSnapshot: async () => ready(createTestFinancials({
+          quote,
+          fundamentals: { dividendRate: 2.6, dividendYield: 2.6 / 312.2 },
+        })),
+        loadOptions: async () => ready({
+          underlyingSymbol: "AVGO", expirationDates: [expiration], asOf: new Date(fridayClose).toISOString(), dataSource: "delayed" as const,
+          calls: [{ contractSymbol: "AVGO270319C00350000", strike: 350, currency: "USD", lastPrice: 24.62, change: 0, percentChange: 0, bid: 24.4, ask: 24.8, impliedVolatility: 0.54, inTheMoney: false, expiration, lastTradeDate: fridayClose / 1000 }],
+          puts: [{ contractSymbol: "AVGO270319P00290000", strike: 290, currency: "USD", lastPrice: 22.0, change: 0, percentChange: 0, bid: 21.8, ask: 22.2, impliedVolatility: 0.55, inTheMoney: false, expiration, lastTradeDate: fridayClose / 1000 }],
+        }),
+        loadYieldCurve: async () => [{ maturity: "1Y", maturityYears: 1, yield: 4.365538812785388, asOf: "2026-12-04" }],
+        now: () => saturday,
+      },
+    );
+    expect(market.spot).toBe(317.18);
+    expect(market.dividendYield).toBeCloseTo(2.6 / 317.18, 6);
+    expect(market.dividendYield).not.toBeCloseTo(2.6 / 312.2, 4);
+
+    expect(formatScenarioFieldNumber(4.365538812785388, 2)).toBe("4.37");
+    expect(formatScenarioFieldNumber(0.8197238161296425, 2)).toBe("0.82");
+    expect(formatScenarioFieldNumber(54.8421679, 2)).toBe("54.84");
+    expect(formatScenarioFieldNumber(-0.0001, 2)).toBe("0");
   });
 });

@@ -1,4 +1,5 @@
 import type { Portfolio, TickerRecord } from "../../../../types/ticker";
+import { positionContractMultiplier } from "../../../../portfolio/position-metrics";
 import { riskInstrumentId, riskInstrumentOf, type RiskMarketSnapshot } from "./risk-client";
 import { evidenceDay } from "./risk-evidence";
 import { bridgedFxClose } from "./risk-fx";
@@ -18,7 +19,7 @@ export function manualPortfolioValue(
     .map((position) => ({
       symbol: ticker.metadata.ticker,
       start: position.dateAcquired,
-      quantity: (position.side === "short" ? -Math.abs(position.shares) : position.shares) * (position.multiplier ?? 1),
+      quantity: (position.side === "short" ? -Math.abs(position.shares) : position.shares) * (positionContractMultiplier(ticker, position) ?? 1),
       history: histories.get(riskInstrumentId(riskInstrumentOf(ticker))),
     })));
   if (!lots.length && !cash) return null;

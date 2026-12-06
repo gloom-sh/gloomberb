@@ -2,7 +2,7 @@ import { isNoDataAnswer } from "../../../../sources/provider-errors";
 import { hasAnalystResearchValue } from "../../../../sources/provider-router/financials";
 import type { DataProvider, MarketDataRequestContext } from "../../../../types/data-provider";
 import type { AnalystResearchData } from "../../../../types/financials";
-import { isUsEquityExchange, typedExchangeCode } from "../../../../utils/exchanges";
+import { displayTickerKey, isUsEquityExchange, typedExchangeCode } from "../../../../utils/exchanges";
 
 /** The listing's analyst research. */
 export async function loadAnalystResearch(
@@ -27,7 +27,7 @@ export function hasAnalystCoverage(data: AnalystResearchData | null | undefined)
 
 /** What a pane or a report says for a listing no analyst covers. */
 export function noAnalystCoverageText(symbol: string): string {
-  return `No analyst coverage for ${symbol}.`;
+  return `No analyst coverage for ${displayTickerKey(symbol)}.`;
 }
 
 /**
@@ -38,7 +38,8 @@ export function noAnalystCoverageText(symbol: string): string {
  */
 export function noAnalystActionsText(symbol: string, exchange = ""): string {
   const venue = typedExchangeCode(symbol) || exchange;
+  const shown = displayTickerKey(symbol);
   return venue && !isUsEquityExchange(venue)
-    ? `No upgrades, downgrades or target changes for ${symbol}: the source lists them mainly for North American listings.`
-    : `No upgrades, downgrades or target changes on record for ${symbol}.`;
+    ? `No upgrades, downgrades or target changes for ${shown}: the source lists them mainly for North American listings.`
+    : `No upgrades, downgrades or target changes on record for ${shown}.`;
 }

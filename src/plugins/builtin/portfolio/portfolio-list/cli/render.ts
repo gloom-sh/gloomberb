@@ -20,7 +20,7 @@ import { formatCompact, formatPercentRaw } from "../../../../../utils/format";
 import { currencyPriceMinDigits, formatMarketCostWithCurrency, formatMarketPrice, formatMarketPriceWithCurrency, formatMarketQuantity, quoteFormatOptions } from "../../../../../market-data/market/format";
 import { resolvePriceBasis } from "../../../../../market-data/market/price-basis";
 import { changeBasisLabel, dayMoveBasisLabel, futuresQuoteFromSettle, quoteChangeBasis, type QuoteChangeBasis } from "../../../../../market-data/market/change-basis";
-import { getPortfolioPositionMetrics, lotCostAtTodaysRate, lotCostFxRate, resolvePortfolioMarketValue, resolvePortfolioPositionPnl } from "../../../../../portfolio/position-metrics";
+import { getPortfolioPositionMetrics, isOptionTicker, lotCostAtTodaysRate, lotCostFxRate, optionContractSizeLabel, positionContractMultiplier, resolvePortfolioMarketValue, resolvePortfolioPositionPnl } from "../../../../../portfolio/position-metrics";
 import {
   getPortfolioValuationDisplay,
   getPortfolioValuationTime,
@@ -658,7 +658,8 @@ export async function valuePortfolioPositions({
       const marketValue = currentValueBase == null ? null : known(direction * currentValueBase);
       holding.marketValue = holding.marketValue == null || marketValue == null ? null : holding.marketValue + marketValue;
       holding.units += metrics.totalShares;
-      holding.unitPrice ??= valuationQuote ? known(await toBase(valuationQuote.price, quoteCurrency)) : null;
+      const contractScale = (metrics.isOption || metrics.isFuture) && metrics.multiplierHint > 1 ? metrics.multiplierHint : 1;
+      holding.unitPrice ??= valuationQuote ? known(await toBase(valuationQuote.price * contractScale, quoteCurrency)) : null;
       // A listing that no longer trades does not move, as the pane's Day counts it: its last session's change is not today's.
       const change = quote?.delisting ? 0 : valuationQuote?.change;
       const dayMove = valuationQuote && change != null && Number.isFinite(change)
@@ -1272,11 +1273,14 @@ async function showCollectionWithMarketData(
         incomeYield: lotIncome[index]?.yield ?? null,
         // Only the rows of a ticker held in several lots: `lots` says the allocation on its first row is the whole position's, `lotWeight` is this lot's own share.
         ...(lots > 1 ? { lots, lotWeight: lotWeight(typeof entry.row.marketValue === "number" ? entry.row.marketValue : null, allocation.weightBase) } : {}),
-        // Only on a future: `shares` counts contracts, each `contractMultiplier` units of the price, as the exchange sizes it.
+        // Futures and listed options count contracts, each `contractMultiplier` units of the price.
         ...(entry.futures && entry.position ? {
           contractMultiplier: entry.position.multiplier ?? null,
           contractSize: entry.futures.size?.size ?? null,
-        } : {}),
+        } : entry.metrics?.isOption && entry.position ? (() => {
+          const multiplier = positionContractMultiplier(entry.ticker, entry.position);
+          return { contractMultiplier: multiplier, contractSize: multiplier && multiplier > 1 ? optionContractSizeLabel(multiplier) : null };
+        })() : {}),
         // Only on a lot held in another currency: the rate its cost converted at when bought, null when at today's.
         ...(entry.costFx !== undefined ? { costFxRate: entry.costFx?.rate ?? null, costFxCurrency: entry.costFx?.currency ?? null } : {}),
       };
@@ -1469,11 +1473,14 @@ async function showCollectionWithMarketData(
       const marketValue = row.marketValue as number | null;
       const unpriced = marketValue == null;
       const quantityOptions = { assetCategory: ticker.metadata.assetCategory, multiplier: position.multiplier, priceBasis: metrics.priceBasis, quantityCurrency: positionCurrency };
-      // A future counts contracts, each the size its terms give: 1,000 × 100 oz.
+      // Futures and listed options count contracts and say what each one is: 1,000 × 100 oz, 100 × 100 sh.
+      const optionMultiplier = metrics.isOption ? positionContractMultiplier(ticker, position) : null;
       const quantity = (units: number) => contract
         ? futuresQuantityText(formatMarketQuantity(units, quantityOptions), contract.size
           ?? (position.multiplier ? { size: formatMarketQuantity(position.multiplier) } : null))
-        : formatMarketQuantity(units, quantityOptions);
+        : metrics.isOption && optionMultiplier && optionMultiplier > 1
+          ? futuresQuantityText(formatMarketQuantity(units, quantityOptions), { size: optionContractSizeLabel(optionMultiplier) })
+          : formatMarketQuantity(units, quantityOptions);
       const lotRow = [
         listingLabel(ticker),
         ...quoteCells,
@@ -1517,8 +1524,9 @@ async function showCollectionWithMarketData(
       "",
     ]);
 
-    // Face amounts and contracts are not shares.
-    const quantityHeader = filtered.some(ticker => ticker.metadata.assetCategory?.toUpperCase() === "BOND") || positionsExport.some(row => row.quantityUnit === "face")
+    // Face amounts and contracts (futures and options) are not shares.
+    const quantityHeader = filtered.some(ticker => ticker.metadata.assetCategory?.toUpperCase() === "BOND" || isOptionTicker(ticker))
+      || positionsExport.some(row => row.quantityUnit === "face")
       || holdsFutures(valuation) ? "Qty" : "Shares";
     // A narrow terminal drops the cost, then the quote, then P&L, before any of the allocation.
     console.log(renderTable(

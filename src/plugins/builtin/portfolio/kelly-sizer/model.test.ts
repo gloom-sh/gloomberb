@@ -11,12 +11,18 @@ import type {
   PredictionMarketKellyAssumptions,
   ScenarioKellyAssumptions,
 } from "./types";
-import { kellyFxRate } from "./units";
+import { kellyCount, kellyCountMultiplier, kellyFxRate } from "./units";
 
 test("Kelly describes conversion in base currency per quote currency unit", () => {
   expect(kellyFxRate("USD", "SGD", 1.296)).toEqual({ pair: "USD/SGD", rate: 1.296, text: "USD/SGD 1.296000" });
   expect(kellyFxRate("USD", "USD", 1)).toBeNull();
   expect(kellyFxRate("USD", "SGD", null)).toBeNull();
+});
+
+test("Kelly labels OCC options as contracts and scales by 100 for standard roots", async () => {
+  expect(kellyCount("AVGO270319P00290000", "OPR", "OPTION")).toBe("contracts");
+  expect(await kellyCountMultiplier("AVGO270319P00290000", "contracts", async () => null)).toBe(100);
+  expect(await kellyCountMultiplier("AVGO1270319P00290000", "contracts", async () => null)).toBeNull();
 });
 
 function expectClose(actual: number, expected: number, precision = 4) {

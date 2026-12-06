@@ -3,6 +3,7 @@ import { servedFromSavedCopy } from "../../../../data/saved-copies";
 import { MarketDataCoordinator, resolveEntryValue, savedCopyEntryAt } from "../../../../market-data/coordinator";
 import { formatMarketPrice, formatSignedMarketPrice, liveQuoteFormatOptions } from "../../../../market-data/market/format";
 import { loadModelDividendYield } from "../../../../market-data/model-dividend-yield";
+import { atRegularSessionPrice } from "../../../../market-data/quotes/regular-session-valuation";
 import {
   coinOptionsAlias,
   coinOptionsAlternativesText,
@@ -407,14 +408,17 @@ export const optionsHeadless: HeadlessPaneDefinition<"bundle"> = {
       : Promise.resolve(null);
     const dividendPromise = isVixOptions
       ? Promise.resolve<number | undefined>(undefined)
-      : financialsPromise.then((fin) => loadModelDividendYield(
-        fin?.fundamentals,
-        effectiveTicker,
-        ctx.marketData.getCorporateActions
-          ? () => ctx.marketData.getCorporateActions!(effectiveTicker, venue)
-          : null,
-        { now: Date.now(), signal: ctx.signal },
-      ).then((dividend) => dividend?.value ?? fin?.fundamentals?.dividendYield, () => fin?.fundamentals?.dividendYield));
+      : financialsPromise.then((fin) => {
+        const priced = fin ? atRegularSessionPrice(fin) : null;
+        return loadModelDividendYield(
+          priced?.fundamentals,
+          effectiveTicker,
+          ctx.marketData.getCorporateActions
+            ? () => ctx.marketData.getCorporateActions!(effectiveTicker, venue)
+            : null,
+          { now: Date.now(), signal: ctx.signal },
+        ).then((dividend) => dividend?.value ?? priced?.fundamentals?.dividendYield, () => priced?.fundamentals?.dividendYield);
+      });
     void dividendPromise.catch(() => {});
 
     const [firstEntry, directQuote, financials] = await Promise.all([initialChainPromise, quotePromise, financialsPromise]);

@@ -9,6 +9,7 @@ import {
   deleteWatchlist,
   hasOpenPortfolioPositions,
   LotCostFxMergeError,
+  positionQuantityLabel,
   removeTickerFromPortfolio,
   resolveManualPositionCurrency,
   setManualPortfolioPosition,
@@ -16,6 +17,15 @@ import {
   type SetManualPortfolioPositionInput,
   hundredthsCostSlip,
 } from "./mutations";
+import {
+  defaultOptionContractMultiplier,
+  getPortfolioPositionMetrics,
+  hasUnknownOptionMultiplier,
+  isOptionTicker,
+  positionContractMultiplier,
+  resolvePortfolioMarketValue,
+} from "./position-metrics";
+import { getColumnValue, getSortValue } from "./column-values";
 import { portfolioCashBalances } from "./cash-balances";
 import { createTestTicker } from "../test-support/ticker";
 import { resolvePortfolioTotalsCurrency } from "./totals-currency";
@@ -336,5 +346,58 @@ describe("portfolio-list mutations", () => {
     expect(all.removed.map((balance) => balance.currency)).toEqual(["TRY", "USD"]);
     expect(all.config.portfolios[0]).toEqual({ id: "ist", name: "Istanbul", currency: "USD" });
     expect(clearPortfolioCash(all.config, "ist").removed).toEqual([]);
+  });
+
+  test("standard OCC option legs count contracts with a 100x multiplier everywhere, while adjusted roots do not guess", () => {
+    const put = createTestTicker("AVGO270319P00290000", "AVGO Mar 19 2027 290 Put", {
+      portfolios: ["main"],
+      positions: [{ portfolio: "main", shares: 100, avgCost: 22, currency: "USD", broker: "manual" }],
+    });
+    const shortCall = createTestTicker("AVGO270319C00350000", "AVGO Mar 19 2027 350 Call", {
+      portfolios: ["main"],
+      positions: [{ portfolio: "main", shares: -100, avgCost: 24.62, currency: "USD", broker: "manual" }],
+    });
+    const adjusted = createTestTicker("AVGO1270319P00290000", "AVGO1 Adjusted Put", {
+      portfolios: ["main"],
+      positions: [{ portfolio: "main", shares: 10, avgCost: 5, currency: "USD", broker: "manual" }],
+    });
+
+    expect(isOptionTicker(put)).toBe(true);
+    expect(positionQuantityLabel(put)).toBe("Contracts");
+    expect(defaultOptionContractMultiplier(put)).toBe(100);
+    expect(positionContractMultiplier(put, put.metadata.positions[0]!)).toBe(100);
+    expect(hasUnknownOptionMultiplier(put, "main")).toBe(false);
+    expect(() => setManualPortfolioPosition(put, "main", { shares: 0, avgCost: 22, currency: "USD" }))
+      .toThrow("Contracts cannot be 0. Enter a negative number for a short.");
+
+    // Adjusted OCC roots (digit suffix) must not assume 100 shares per contract.
+    expect(isOptionTicker(adjusted)).toBe(true);
+    expect(defaultOptionContractMultiplier(adjusted)).toBeNull();
+    expect(positionContractMultiplier(adjusted, adjusted.metadata.positions[0]!)).toBe(1);
+    expect(hasUnknownOptionMultiplier(adjusted, "main")).toBe(true);
+
+    // +100 contracts @ $22.00 cost / $24.50 mark (+$1.25 day move) values at $220,000 cost, $245,000 MV, +$12,500 day move.
+    const putQuote = { symbol: "AVGO270319P00290000", price: 24.5, change: 1.25, changePercent: 5.38, currency: "USD", lastUpdated: 1 };
+    const putMetrics = getPortfolioPositionMetrics(put, "main", "USD", undefined, putQuote);
+    expect(putMetrics.isOption).toBe(true);
+    expect(putMetrics.multiplierHint).toBe(100);
+    expect(putMetrics.totalCost).toBeCloseTo(220_000, 6);
+    expect(resolvePortfolioMarketValue(putMetrics, putQuote.price)?.net).toBeCloseTo(245_000, 6);
+    const colCtx = { activeTab: "main", baseCurrency: "USD", exchangeRates: {} };
+    const putFin = { quote: putQuote, annualStatements: [], quarterlyStatements: [], priceHistory: [] };
+    expect(getColumnValue({ id: "shares", label: "QTY", visible: true }, put, putFin, colCtx).text).toBe("100 × 100 sh");
+    expect(getSortValue({ id: "cost_basis", label: "COST", visible: true }, put, putFin, colCtx)).toBeCloseTo(220_000, 6);
+    expect(getSortValue({ id: "mkt_value", label: "MV", visible: true }, put, putFin, colCtx)).toBeCloseTo(245_000, 6);
+    expect(getSortValue({ id: "pnl", label: "P&L", visible: true }, put, putFin, colCtx)).toBeCloseTo(25_000, 6);
+    expect(getSortValue({ id: "day_pnl", label: "DAY", visible: true }, put, putFin, colCtx)).toBeCloseTo(12_500, 6);
+
+    const callQuote = { symbol: "AVGO270319C00350000", price: 24.62, change: -0.5, changePercent: -1.99, currency: "USD", lastUpdated: 1 };
+    const callMetrics = getPortfolioPositionMetrics(shortCall, "main", "USD", undefined, callQuote);
+    expect(callMetrics.totalCost).toBeCloseTo(246_200, 6);
+    expect(resolvePortfolioMarketValue(callMetrics, callQuote.price)?.net).toBeCloseTo(-246_200, 6);
+    const callFin = { quote: callQuote, annualStatements: [], quarterlyStatements: [], priceHistory: [] };
+    expect(getColumnValue({ id: "shares", label: "QTY", visible: true }, shortCall, callFin, colCtx).text).toBe("-100 × 100 sh");
+    expect(getSortValue({ id: "mkt_value", label: "MV", visible: true }, shortCall, callFin, colCtx)).toBeCloseTo(-246_200, 6);
+    expect(getSortValue({ id: "day_pnl", label: "DAY", visible: true }, shortCall, callFin, colCtx)).toBeCloseTo(5_000, 6);
   });
 });

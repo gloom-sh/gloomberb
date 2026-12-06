@@ -23,6 +23,7 @@ import type { ResolvedSeries } from "../../../../../time-series/types";
 import type { PaneProps, PaneTemplateDef } from "../../../../../types/plugin";
 import { Box, useUiCapabilities } from "../../../../../ui";
 import { formatNumber } from "../../../../../utils/format";
+import { resolveCurrencyUnit } from "../../../../../utils/currency-units";
 import { isPlainKey } from "../../../../../utils/keyboard";
 import { usePluginPaneState } from "../../../../runtime";
 import { useBoundTicker } from "../../../shared/ticker-request";
@@ -155,6 +156,13 @@ export function RelationshipGraphPane({ focused, width, height }: PaneProps) {
   const toggleRegression = useCallback(() => setShowRegression((current) => !current), [setShowRegression]);
   const leftSymbol = pair?.[0] ?? left?.symbol ?? "";
   const rightSymbol = pair?.[1] ?? right?.symbol ?? "";
+  const leftCurrency = resolveCurrencyUnit(left?.currency).currency;
+  const rightCurrency = resolveCurrencyUnit(right?.currency).currency;
+  const ratioCurrency = leftCurrency && rightCurrency && leftCurrency !== rightCurrency
+    ? `${leftCurrency}/${rightCurrency}` : null;
+  const mixedCurrencyNotice = ratioCurrency
+    ? `${leftSymbol}/${rightSymbol} price ratio mixes ${leftCurrency} and ${rightCurrency} (unconverted local closes); regression returns are in each listing's own currency.`
+    : null;
   const stats = analysis?.stats ?? null;
   const statItems = useMemo(() => buildRelationshipStatItems(stats, range, rightSymbol), [stats, range, rightSymbol]);
   const statRows = statItems.length > 0 ? statGridRows(statItems, width) : 0;
@@ -175,13 +183,13 @@ export function RelationshipGraphPane({ focused, width, height }: PaneProps) {
     return [
       ...panelSeries(buildIndexedPriceSeries(analysis.aligned, leftSymbol, rightSymbol), "price"),
       ...(layout.ratio
-        ? panelSeries(buildRelationshipRatioSeries(analysis.aligned, leftSymbol, rightSymbol, RATIO_COLOR), "ratio")
+        ? panelSeries(buildRelationshipRatioSeries(analysis.aligned, leftSymbol, rightSymbol, RATIO_COLOR, ratioCurrency), "ratio")
         : []),
       ...(layout.correlation
         ? panelSeries(buildRelationshipCorrelationSeries(analysis.aligned, analysis.correlationPoints), "correlation")
         : []),
     ];
-  }, [analysis, layout.correlation, layout.ratio, leftSymbol, rightSymbol]);
+  }, [analysis, layout.correlation, layout.ratio, leftSymbol, ratioCurrency, rightSymbol]);
   const panels = useMemo(() => [
     { id: "price", height: 0.4 },
     ...(layout.ratio ? [{ id: "ratio", height: 0.3 }] : []),
@@ -241,6 +249,7 @@ export function RelationshipGraphPane({ focused, width, height }: PaneProps) {
     notices: [
       ...(error ? [error] : []),
       ...(analysis?.correlationUnavailableReason ? [analysis.correlationUnavailableReason] : []),
+      ...(mixedCurrencyNotice ? [mixedCurrencyNotice] : []),
     ],
   });
 

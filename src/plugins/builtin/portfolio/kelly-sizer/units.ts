@@ -4,17 +4,21 @@ import { resolveAssetDisplayKind } from "../../../../market-data/market/format";
 import { getCompletedRegularSessionDisplay, getExtendedSessionDisplay } from "../../../../market-data/market/status";
 import { regularSessionValuationPrice, regularSessionValuationTime } from "../../../../market-data/quotes/regular-session-valuation";
 import { futuresContractSize } from "../../../../portfolio/futures-positions";
+import { defaultOptionContractMultiplier, isOptionTicker } from "../../../../portfolio/position-metrics";
 import type { Quote } from "../../../../types/financials";
 import { isRoundTheClockCoin } from "../../../../utils/crypto-pair";
 import { formatCurrencyCode, formatNumber } from "../../../../utils/format";
 import { logFailure } from "../../../../utils/log-failure";
 import { formatReaderTime } from "../../../../utils/utc-time";
 
-/** What a Kelly position is counted in: shares of a stock or fund, units of a coin, contracts of a future. */
+/** What a Kelly position is counted in: shares of a stock or fund, units of a coin, contracts of a future or option. */
 export type KellyCount = "shares" | "units" | "contracts";
 
 export function kellyCount(symbol: string, exchange: string, instrumentType: string | null | undefined): KellyCount {
-  if (isFuturesInstrument(symbol, instrumentType)) return "contracts";
+  if (isFuturesInstrument(symbol, instrumentType)
+    || isOptionTicker({ metadata: { ticker: symbol, exchange, assetCategory: instrumentType ?? undefined } })) {
+    return "contracts";
+  }
   return isRoundTheClockCoin(symbol, exchange) ? "units" : "shares";
 }
 
@@ -55,6 +59,8 @@ export async function kellyCountMultiplier(
   load: (symbol: string) => Promise<FuturesContractTermsPayload | null> = loadFuturesContractTermsCached,
 ): Promise<number | null> {
   if (count !== "contracts") return 1;
+  const optionMultiplier = defaultOptionContractMultiplier({ metadata: { ticker: symbol, assetCategory: undefined } });
+  if (optionMultiplier != null) return optionMultiplier;
   const terms = await load(symbol).catch(logFailure("kelly-sizer.units", "Read futures contract terms failed", null));
   return futuresContractSize(terms?.spec)?.multiplier ?? null;
 }

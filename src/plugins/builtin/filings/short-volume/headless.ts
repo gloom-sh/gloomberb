@@ -8,7 +8,7 @@ export const shortVolumeHeadless: HeadlessPaneDefinition<"bundle"> = {
   usListingsOnly: "FINRA short volume",
   additionalListingVenues: ["SGX"],
   freshness: { source: "FINRA", status: "not-a-feed", basis: "daily short volume", cadence: "daily", observedKey: "date", oldest: null },
-  discovery: { aliases: ["SIV"], dataRequirements: ["FINRA or SGX daily short sale reports"],
+  discovery: { aliases: ["SIV"], dataRequirements: ["FINRA daily short sale reports (US)", "Gloom Cloud sign-in for SGX daily short sale reports"],
     limitations: ["Regular-session off-exchange volume, not short interest.", "Short volume includes exempt volume.", "One-year history depends on source discovery and ingestion."] },
   options: [
     { key: "scope", type: "enum", description: "FINRA reporting scope.", values: [{ value: "nms" }, { value: "otc" }], defaultValue: "nms", settingKey: "shortVolumeScope" },

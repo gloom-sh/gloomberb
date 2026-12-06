@@ -29,6 +29,7 @@ const REGULAR_OPEN_MINUTES: Record<string, number> = {
   ARCA: 9 * 60 + 30,
   AMEX: 9 * 60 + 30,
   BATS: 9 * 60 + 30,
+  OPTIONS: 9 * 60 + 30,
   TSX: 9 * 60 + 30,
   TSXV: 9 * 60 + 30,
   CSE: 9 * 60 + 30,
@@ -88,7 +89,7 @@ const REGULAR_OPEN_MINUTES: Record<string, number> = {
 // Local regular close with the closing auction, rounded up. A close taken too
 // early would let a copy fetched during the auction pass as final.
 const REGULAR_CLOSE_MINUTES: Record<string, number> = {
-  NASDAQ: 16 * 60, NYSE: 16 * 60, ARCA: 16 * 60, AMEX: 16 * 60, BATS: 16 * 60,
+  NASDAQ: 16 * 60, NYSE: 16 * 60, ARCA: 16 * 60, AMEX: 16 * 60, BATS: 16 * 60, OPTIONS: 16 * 60,
   TSX: 16 * 60, TSXV: 16 * 60, CSE: 16 * 60,
   FWB: 22 * 60, FWB2: 22 * 60, XETRA: 17 * 60 + 40, SWX: 17 * 60 + 40, VIE: 17 * 60 + 40,
   LSE: 16 * 60 + 40, EPA: 17 * 60 + 40, AMS: 17 * 60 + 40, BRU: 17 * 60 + 40, LIS: 17 * 60 + 40,
@@ -213,14 +214,16 @@ function getExchangeLocalTimeFormatter(timeZone: string): Intl.DateTimeFormat {
 }
 
 function exchangeLocalDate(exchange: string, timestampMs: number): string | null {
-  const timeZone = isUsOtcVenue(exchange) ? "America/New_York" : EXCHANGE_TIME_ZONES[canonicalExchange(exchange)];
+  const canonical = canonicalExchange(exchange);
+  const timeZone = isUsOtcVenue(exchange) || canonical === "OPTIONS" ? "America/New_York" : EXCHANGE_TIME_ZONES[canonical];
   if (!timeZone) return null;
   const minute = Math.floor(timestampMs / 60_000);
   return perMinute(localDateCache, `${timeZone}:${minute}`, () => zonedDateKey(minute * 60_000, timeZone));
 }
 
 function exchangeLocalMinuteOfDay(exchange: string, timestampMs: number): number | null {
-  const timeZone = EXCHANGE_TIME_ZONES[canonicalExchange(exchange)];
+  const canonical = canonicalExchange(exchange);
+  const timeZone = canonical === "OPTIONS" ? "America/New_York" : EXCHANGE_TIME_ZONES[canonical];
   if (!timeZone) return null;
   const minute = Math.floor(timestampMs / 60_000);
   return perMinute(localMinuteCache, `${timeZone}:${minute}`, () => formatExchangeLocalMinuteOfDay(timeZone, minute * 60_000));
@@ -258,7 +261,7 @@ function isPublishedClosure(exchange: string, date: string): boolean {
   if (exchange === "NSE" || exchange === "BSE") return isPublishedNseClosure(date);
   if (exchange === "SSE" || exchange === "SZSE") return isPublishedCnClosure(date);
   if (isPublishedApacClosure(exchange, date) || isPublishedFuturesClosure(exchange, date)) return true;
-  return getPublishedUsEquityCalendarDay(exchange, date) === "closed";
+  return getPublishedUsEquityCalendarDay(exchange === "OPTIONS" ? "NYSE" : exchange, date) === "closed";
 }
 
 /** A published special session on a day the venue is otherwise shut (NSE's and BSE's Sunday Muhurat session), with its local hours. */
@@ -346,6 +349,7 @@ export function hasRegularCloseHour(exchange: string | undefined): boolean {
 /** The zone a venue's session dates are read in, or null when unknown. */
 export function sessionCalendarTimeZone(exchange: string | undefined): string | null {
   const canonical = canonicalExchange(exchange);
+  if (canonical === "OPTIONS") return "America/New_York";
   return EXCHANGE_TIME_ZONES[canonical]
     ?? (getPublishedUsEquityCalendarYears(canonical) ? "America/New_York" : null);
 }
@@ -363,7 +367,7 @@ function findRegularSessionBoundary(
   const today = Date.UTC(year, month - 1, day) / MS_PER_DAY;
   for (let offset = 0; offset <= SESSION_LOOKBACK_DAYS; offset++) {
     const date = new Date((today + offset * options.direction) * MS_PER_DAY).toISOString().slice(0, 10);
-    const published = getPublishedUsEquitySession(canonical, date);
+    const published = getPublishedUsEquitySession(canonical === "OPTIONS" ? "NYSE" : canonical, date);
     let timestamp: number | null = null;
     if (published) {
       if (published.kind === "session") timestamp = options.boundary === "open" ? published.open : published.close;
@@ -466,7 +470,7 @@ export function hasPublishedSessionCalendar(exchange: string | undefined, date: 
   if (canonical === "NSE" || canonical === "BSE") return hasPublishedNseCalendar(year);
   if (canonical === "SSE" || canonical === "SZSE") return hasPublishedCnCalendar(year);
   if (hasPublishedApacCalendar(canonical, year)) return true;
-  return !!getPublishedUsEquityCalendarYears(canonical)?.includes(year);
+  return !!getPublishedUsEquityCalendarYears(canonical === "OPTIONS" ? "NYSE" : canonical)?.includes(year);
 }
 
 /**

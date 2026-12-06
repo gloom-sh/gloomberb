@@ -4,7 +4,12 @@ import type { PriceBasis } from "../types/instrument";
 import { resolvePriceBasis } from "../market-data/market/price-basis";
 import { getActiveQuoteDisplay, type ActiveQuoteDisplay } from "../market-data/market/status";
 import { heldCurrencyUnit, resolveCurrencyUnit } from "../utils/currency-units";
+import { parsePublicTickerKey } from "../utils/exchanges";
+import { parseOptionTicker } from "../utils/options";
 import { isFuturesTicker } from "./futures-positions";
+
+/** Standard US equity/ETF/index OCC listed option contract multiplier (100 shares per contract). */
+const OPTION_STANDARD_MULTIPLIER = 100;
 
 export interface PortfolioPositionMetrics {
   positionCurrency: string;
@@ -24,6 +29,8 @@ export interface PortfolioPositionMetrics {
   multiplierHint: number;
   /** Listed option contracts are valued at the two-sided midpoint when one is quoted. */
   valuesAtMark: boolean;
+  /** A listed option contract: valued per contract with its deliverable multiplier (100 for standard OCC contracts). */
+  isOption: boolean;
   /** A futures contract: valued per contract, at its settlement on the regular-close basis. */
   isFuture: boolean;
   /**
@@ -43,8 +50,35 @@ export interface PortfolioPositionMetrics {
 /** Listed option categories, including options on futures, valued at their mark. */
 const OPTION_CATEGORIES = new Set(["OPT", "OPTION", "OPTIONS", "FOP"]);
 
+type OptionIdentityTicker = {
+  metadata: Pick<TickerRecord["metadata"], "ticker" | "assetCategory"> & Partial<Pick<TickerRecord["metadata"], "exchange">>;
+};
+
+/** Whether a ticker record represents a listed option contract (by category, OPTIONS venue, or OCC/broker option symbol). */
+export function isOptionTicker(ticker: OptionIdentityTicker): boolean {
+  if (OPTION_CATEGORIES.has(ticker.metadata.assetCategory?.trim().toUpperCase() ?? "")) return true;
+  if (ticker.metadata.exchange?.trim().toUpperCase() === "OPTIONS") return true;
+  return parseOptionTicker(parsePublicTickerKey(ticker.metadata.ticker).symbol) !== null;
+}
+
+/**
+ * Default contract multiplier for standard OCC listed equity/ETF/index options (100 shares/contract).
+ * Adjusted/mini roots ending in a digit (such as AAPL7 or AVGO1) and non-OCC contracts return null so
+ * they are never silently scaled to 100 without an explicit multiplier.
+ */
+export function defaultOptionContractMultiplier(ticker: OptionIdentityTicker): number | null {
+  const parsed = parseOptionTicker(parsePublicTickerKey(ticker.metadata.ticker).symbol);
+  if (!parsed || /\d$/.test(parsed.underlying)) return null;
+  return OPTION_STANDARD_MULTIPLIER;
+}
+
+/** Short deliverable label beside an option contract count, e.g. "100 sh". */
+export function optionContractSizeLabel(multiplier: number): string {
+  return `${multiplier.toLocaleString("en-US")} sh`;
+}
+
 function isListedOption(ticker: TickerRecord): boolean {
-  return OPTION_CATEGORIES.has(ticker.metadata.assetCategory?.trim().toUpperCase() ?? "");
+  return isOptionTicker(ticker);
 }
 
 function hasContractMultiplier(multiplier: number | undefined): multiplier is number {
@@ -52,15 +86,17 @@ function hasContractMultiplier(multiplier: number | undefined): multiplier is nu
 }
 
 /**
- * What one unit of a lot is worth in prices: its contract multiplier, 1 for a share or a unit that
- * states none, and null for a future that states none, which counts contracts of an unknown size and so is never valued at 1x.
+ * What one unit of a lot is worth in prices: its contract multiplier, 100 for a standard OCC option
+ * contract without an explicit multiplier, 1 for a share or a unit that states none, and null for a
+ * future that states none, which counts contracts of an unknown size and so is never valued at 1x.
  */
 export function positionContractMultiplier(
-  ticker: { metadata: Pick<TickerRecord["metadata"], "ticker" | "assetCategory"> },
+  ticker: OptionIdentityTicker,
   position: Pick<TickerPosition, "multiplier">,
 ): number | null {
   if (hasContractMultiplier(position.multiplier)) return position.multiplier;
-  return isFuturesTicker(ticker) ? null : 1;
+  if (isFuturesTicker(ticker)) return null;
+  return defaultOptionContractMultiplier(ticker) ?? 1;
 }
 
 /**
@@ -72,10 +108,10 @@ export function hasUnknownFuturesContractSize(ticker: TickerRecord, activeTab: s
     && positionContractMultiplier(ticker, position) === null && !Number.isFinite(position.marketValue));
 }
 
-/** An option lot without a contract multiplier (a manual entry) is valued per
- * unit. The multiplier is not guessed, so the pane flags the row instead. */
+/** An option lot without a contract multiplier whose deliverable cannot be inferred from a standard
+ * OCC symbol (such as an adjusted contract or option on futures) is valued per unit and flagged. */
 export function hasUnknownOptionMultiplier(ticker: TickerRecord, activeTab: string | undefined): boolean {
-  return isListedOption(ticker) && ticker.metadata.positions.some((position) =>
+  return isListedOption(ticker) && defaultOptionContractMultiplier(ticker) === null && ticker.metadata.positions.some((position) =>
     (!activeTab || position.portfolio === activeTab) && position.shares !== 0
     && !hasContractMultiplier(position.multiplier));
 }
@@ -153,6 +189,7 @@ export function getPortfolioPositionMetrics(
   const bases = new Set(positions.map(position => resolvePriceBasis(position.priceBasis, ticker.metadata.assetCategory)));
   const priceBasis = bases.size === 0 ? resolvePriceBasis(undefined, ticker.metadata.assetCategory) : bases.size === 1 ? [...bases][0]! : null;
   const positionCurrency = valuation?.currency ?? (currencies.size > 1 ? "Mixed" : [...currencies][0] ?? fallbackCurrency);
+  const isOption = isListedOption(ticker);
   const isFuture = isFuturesTicker(ticker);
   const convert = (value: number, position: typeof positions[number]) => {
     const currency = currencyFor(position);
@@ -168,7 +205,8 @@ export function getPortfolioPositionMetrics(
     positionCurrency, positionCount: positions.length, hasShorts: false,
     totalShares: 0, totalCost: 0, hasCostBasis: positions.length > 0, priceBasis, signedCost: 0, totalCostUnits: 0,
     totalPriceUnits: 0, grossPriceUnits: 0, multiplierHint: 1,
-    valuesAtMark: isListedOption(ticker),
+    valuesAtMark: isOption,
+    isOption,
     isFuture,
     unknownContractSize: false,
     brokerMktValue: 0, brokerNetMktValue: 0, hasBrokerMktValue: positions.length > 0,

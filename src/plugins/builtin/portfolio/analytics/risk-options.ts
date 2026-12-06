@@ -8,10 +8,13 @@ import {
 } from "../../derivatives/options-scenario/client";
 import { optionModelSpot } from "../../derivatives/options/model-spot";
 import { createGloomberbCloudProvider } from "../../../../sources/gloomberb-cloud";
-import { canonicalExchange } from "../../../../utils/exchanges";
+import { canonicalExchange, parsePublicTickerKey } from "../../../../utils/exchanges";
+import { parseOptionTicker } from "../../../../utils/options";
+import { expiryIsoDate } from "../../../../utils/option-expiry";
+import { defaultOptionContractMultiplier, isOptionTicker } from "../../../../portfolio/position-metrics";
 
 export interface PortfolioOptionBook {
-  scope: "imported" | "broker-matched";
+  scope: "imported" | "broker-matched" | "listed";
   positions: ScenarioPosition[];
   warnings: string[];
   complete: boolean;
@@ -22,7 +25,7 @@ const cloudDependencies = () =>
     createGloomberbCloudProvider(),
   ));
 const contractKey = (symbol: string) => symbol.replace(/\s/g, "").toUpperCase();
-/** Match the exact broker option identity. No adjusted multiplier or underlying is guessed. */
+/** Match exact broker or listed OCC option contracts. No adjusted multiplier or underlying is guessed. */
 export async function loadPortfolioOptionBook(
   tickers: readonly TickerRecord[],
   portfolio: Portfolio,
@@ -35,7 +38,7 @@ export async function loadPortfolioOptionBook(
       .filter((row) => row.portfolio === portfolio.id && row.shares !== 0)
       .filter(
         (row) =>
-          ["OPT", "OPTION", "OPTIONS", "FOP"].includes(ticker.metadata.assetCategory?.toUpperCase() ?? "") ||
+          isOptionTicker(ticker) ||
           (ticker.metadata.broker_contracts ?? []).some(
             (contract) =>
               contract.secType === "OPT" &&
@@ -48,9 +51,10 @@ export async function loadPortfolioOptionBook(
     return {
       scope: "broker-matched",
       positions,
-      warnings: ["Option Greeks support at most 32 broker lots"],
+      warnings: ["Option Greeks support at most 32 option lots"],
       complete: false,
     };
+  let hasManual = false;
   const cache = new Map<string, ReturnType<typeof loadScenarioMarket>>();
   for (const { ticker, lot } of requests) {
     const label = ticker.metadata.ticker;
@@ -63,44 +67,81 @@ export async function loadPortfolioOptionBook(
           (!lot.brokerInstanceId ||
             contract.brokerInstanceId === lot.brokerInstanceId),
       );
-      if (contracts.length !== 1)
+      let underlyingSymbol: string;
+      let matchSymbol: string;
+      let displaySymbol: string;
+      let right: "C" | "P";
+      let strike: number;
+      let expiration: number;
+      let multiplier: number;
+      let exchange: string | undefined;
+      let legId: string;
+      if (contracts.length === 1) {
+        const contract = contracts[0]!,
+          expiry = contract.lastTradeDateOrContractMonth;
+        multiplier = Number(contract.multiplier);
+        if (
+          !contract.localSymbol ||
+          !contract.symbol ||
+          !expiry ||
+          !/^\d{8}$/.test(expiry) ||
+          !["C", "P"].includes(contract.right ?? "") ||
+          !Number.isFinite(contract.strike) ||
+          contract.strike! <= 0 ||
+          !Number.isFinite(multiplier) ||
+          multiplier <= 0 ||
+          contract.currency !== portfolio.currency ||
+          (lot.multiplier != null && lot.multiplier !== multiplier)
+        )
+          throw new Error(
+            "Complete expiry, strike, side, multiplier and currency are required",
+          );
+        underlyingSymbol = contract.symbol;
+        matchSymbol = contract.localSymbol;
+        displaySymbol = contract.symbol;
+        right = contract.right as "C" | "P";
+        strike = contract.strike!;
+        expiration =
+          Date.parse(
+            `${expiry.slice(0, 4)}-${expiry.slice(4, 6)}-${expiry.slice(6)}T00:00:00Z`,
+          ) / 1000;
+        exchange = contract.primaryExchange
+          ? canonicalExchange(contract.primaryExchange)
+          : undefined;
+        legId = String(contract.conId);
+      } else if (contracts.length > 1) {
         throw new Error("Exact broker contract identity is unavailable");
-      const contract = contracts[0]!,
-        expiry = contract.lastTradeDateOrContractMonth;
-      const multiplier = Number(contract.multiplier);
-      if (
-        !contract.localSymbol ||
-        !contract.symbol ||
-        !expiry ||
-        !/^\d{8}$/.test(expiry) ||
-        !["C", "P"].includes(contract.right ?? "") ||
-        !Number.isFinite(contract.strike) ||
-        contract.strike! <= 0 ||
-        !Number.isFinite(multiplier) ||
-        multiplier <= 0 ||
-        contract.currency !== portfolio.currency ||
-        (lot.multiplier != null && lot.multiplier !== multiplier)
-      )
-        throw new Error(
-          "Complete expiry, strike, side, multiplier and currency are required",
-        );
-      const expiration =
-        Date.parse(
-          `${expiry.slice(0, 4)}-${expiry.slice(4, 6)}-${expiry.slice(6)}T00:00:00Z`,
-        ) / 1000;
-      const exchange = contract.primaryExchange
-        ? canonicalExchange(contract.primaryExchange)
-        : undefined;
-      const key = `${contract.symbol}:${exchange ?? ""}:${expiration}`;
+      } else {
+        const occRaw = parsePublicTickerKey(ticker.metadata.ticker).symbol;
+        const parsed = parseOptionTicker(occRaw);
+        if (!parsed) throw new Error("Exact contract identity is unavailable");
+        const inferred = lot.multiplier ?? defaultOptionContractMultiplier(ticker);
+        if (inferred == null || !Number.isFinite(inferred) || inferred <= 0)
+          throw new Error("Contract multiplier is unavailable");
+        const lotCurrency = lot.currency || ticker.metadata.currency;
+        if (lotCurrency && lotCurrency !== portfolio.currency)
+          throw new Error("Option currency differs");
+        hasManual = true;
+        underlyingSymbol = parsed.underlying;
+        matchSymbol = contractKey(occRaw);
+        displaySymbol = matchSymbol;
+        right = parsed.side;
+        strike = parsed.strike;
+        expiration = parsed.expTs;
+        multiplier = inferred;
+        legId = matchSymbol;
+      }
+      const key = `${underlyingSymbol}:${exchange ?? ""}:${expiration}`;
       if (!cache.has(key))
         cache.set(
           key,
           loadScenarioMarket(
-            { instrument: { symbol: contract.symbol, exchange }, expiration },
+            { instrument: { symbol: underlyingSymbol, exchange }, expiration },
             dependencies,
           ),
         );
       const market = await cache.get(key)!;
+      const now = dependencies.now?.() ?? Date.now();
       if (
         market.spot == null ||
         market.rate == null ||
@@ -109,33 +150,29 @@ export async function loadPortfolioOptionBook(
         !market.chain ||
         market.warnings.includes("Options chain is stale") ||
         !market.underlyingQuote?.lastUpdated ||
-        Math.abs(
-          (dependencies.now?.() ?? Date.now()) -
-            market.underlyingQuote.lastUpdated,
-        ) >
-          4 * 86_400_000
+        Math.abs(now - market.underlyingQuote.lastUpdated) > 4 * 86_400_000
       )
         throw new Error(
           "Fresh matching Cloud spot, chain, rate and dividend inputs are required",
         );
       const candidates = (
-        contract.right === "C" ? market.chain.calls : market.chain.puts
+        right === "C" ? market.chain.calls : market.chain.puts
       ).filter(
         (option) =>
-          contractKey(option.contractSymbol) ===
-            contractKey(contract.localSymbol!) &&
-          option.expiration === expiration &&
-          option.strike === contract.strike,
+          contractKey(option.contractSymbol) === contractKey(matchSymbol) &&
+          expiryIsoDate(option.expiration) === expiryIsoDate(expiration) &&
+          Math.abs(option.strike - strike) < 1e-6,
       );
       if (candidates.length !== 1)
-        throw new Error("Broker option does not match one Cloud contract");
+        throw new Error("Option does not match one Cloud contract");
       const option = candidates[0]!;
       const chainAt = Date.parse(market.chain.asOf ?? "");
+      const optionCurrency = option.currency || market.currency;
       if (
-        option.currency !== portfolio.currency ||
+        optionCurrency !== portfolio.currency ||
         !Number.isFinite(chainAt) ||
-        chainAt > (dependencies.now?.() ?? Date.now()) + 300_000 ||
-        (dependencies.now?.() ?? Date.now()) - chainAt > 4 * 86_400_000
+        chainAt > now + 300_000 ||
+        now - chainAt > 4 * 86_400_000
       )
         throw new Error("Option currency or source timestamp is unverified");
       if (
@@ -150,16 +187,16 @@ export async function loadPortfolioOptionBook(
       const valuation = optionModelSpot(
         market.underlyingQuote,
         market.chain,
-        dependencies.now?.() ?? Date.now(),
-        exchange,
+        now,
+        exchange ?? market.exchange,
       );
       if (!valuation)
         throw new Error(
           "Fresh matching Cloud spot, chain, rate and dividend inputs are required",
         );
       const position: ScenarioPosition = {
-        symbol: market.symbol,
-        exchange,
+        symbol: displaySymbol,
+        exchange: exchange ?? market.exchange,
         currency: market.currency,
         spot: valuation.price,
         rate: market.rate,
@@ -167,12 +204,12 @@ export async function loadPortfolioOptionBook(
         asOf: valuation.valuationTime,
         legs: [
           {
-            id: String(contract.conId),
-            side: contract.right === "C" ? "call" : "put",
+            id: legId,
+            side: right === "C" ? "call" : "put",
             quantity: lot.side === "short" ? -Math.abs(lot.shares) : lot.shares,
             multiplier,
             strike: option.strike,
-            expiration,
+            expiration: option.expiration,
             price: 0,
             volatility: option.impliedVolatility,
           },
@@ -188,7 +225,7 @@ export async function loadPortfolioOptionBook(
     }
   }
   return {
-    scope: "broker-matched",
+    scope: hasManual ? "listed" : "broker-matched",
     positions,
     warnings,
     complete: positions.length === requests.length,

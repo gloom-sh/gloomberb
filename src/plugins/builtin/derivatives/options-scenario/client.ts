@@ -15,6 +15,7 @@ import { daysToExpiryFrom, extractImpliedForward, optionDelta, optionMid, solveI
 import type { YieldPoint } from "../../macro/yield-curve/treasury-data";
 import { optionExpirationClose, parseLegs, scenarioCurrency, validatePosition, type ScenarioControls, type ScenarioLeg, type ScenarioPosition } from "./model";
 import { loadModelDividendYield, type ModelDividendYield } from "../../../../market-data/model-dividend-yield";
+import { atRegularSessionPrice } from "../../../../market-data/quotes/regular-session-valuation";
 import { abortable, abortError } from "../../../../utils/async-deadline";
 import { extendedSession, latestOptionSpot, modelSpotStamp, modelSpotStampVariants, optionModelSpot, type OptionModelSpot } from "../options/model-spot";
 import { isOptionsChainEntryStale } from "../../shared/volatility/option-snapshot";
@@ -145,9 +146,13 @@ export async function loadScenarioMarket(
   const financials = financialsEntry ? resolveEntryValue(financialsEntry) : null;
   const financialsSymbol = financials?.quote?.symbol ?? financials?.quoteMetadata?.symbol;
   const fundamentals = financials?.fundamentals;
-  // Only a current yield stated for this symbol; else, as the options chain, 0 for a history with no dividend paid. Either way 0 for one that stopped.
-  const stated = symbolMatches(financialsSymbol, symbol) && !fundamentals?.stale && !financialsEntry?.error
+  // Only a current yield stated for this symbol; reprice to the regular-session close when quoting outside
+  // regular hours so dividend yield uses the same price basis as spot (DES, DVD, OMON).
+  const rawStated = symbolMatches(financialsSymbol, symbol) && !fundamentals?.stale && !financialsEntry?.error
     ? fundamentals : null;
+  const stated = rawStated
+    ? atRegularSessionPrice({ quote: (quoteCurrent ? quote : financials?.quote) ?? undefined, fundamentals: rawStated }).fundamentals
+    : null;
   const dividend = await loadModelDividendYield(stated, symbol,
     dependencies.loadCorporateActions ? () => dependencies.loadCorporateActions!(request.instrument) : null,
     { now, signal: request.signal }).catch((error: unknown) => {

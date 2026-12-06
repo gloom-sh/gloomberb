@@ -72,9 +72,68 @@ function statedRateSummary(stated: StatedForwardRate): QuoteSummaryDividendField
   };
 }
 
+/** The trailing diluted EPS fundamentals state from filed quarters (matching DES/FA). */
+export interface TrailingEpsBasis {
+  eps: number;
+  currency: string;
+  periodEnd?: string;
+}
+
+/**
+ * Filed trailing diluted EPS as DES and FA display it (withFiledTrailingEps),
+ * in its currency; null when fundamentals do not carry a filed-quarters EPS.
+ */
+export function filedTrailingEpsBasis(
+  financials: Pick<TickerFinancials, "fundamentals" | "quote" | "financialCurrency"> | null | undefined,
+): TrailingEpsBasis | null {
+  const fundamentals = financials?.fundamentals;
+  if (!fundamentals || fundamentals.trailingEpsSource !== "filed-quarters" || fundamentals.notMeaningful?.eps) return null;
+  const eps = fundamentals.eps;
+  if (typeof eps !== "number" || !Number.isFinite(eps)) return null;
+  const currency = resolveCurrencyUnit(
+    fundamentals.epsCurrency || financials?.quote?.currency || financials?.financialCurrency,
+  ).currency;
+  if (!currency) return null;
+  const periodEnd = fundamentals.trailingEpsPeriodEnd;
+  return {
+    eps,
+    currency,
+    ...(periodEnd && /^\d{4}-\d{2}-\d{2}$/.test(periodEnd) ? { periodEnd } : {}),
+  };
+}
+
+/**
+ * Reconcile dividend payout ratio against the same filed TTM diluted EPS shown in DES and FA,
+ * when both trailing cash dividends and EPS are in the same currency.
+ */
+export function reconcileDividendPayout(
+  metrics: DividendMetrics,
+  trailingEps: TrailingEpsBasis | null | undefined,
+  dividendCurrency: string | undefined,
+): DividendMetrics {
+  if (!trailingEps || !dividendCurrency || trailingEps.currency !== dividendCurrency) return metrics;
+  if (trailingEps.eps <= 0) {
+    return {
+      ...metrics,
+      payoutRatio: null,
+      payoutNotMeaningful: true,
+      ...(trailingEps.periodEnd ? { payoutPeriodEnd: trailingEps.periodEnd } : {}),
+    };
+  }
+  if (metrics.trailingRate == null || !Number.isFinite(metrics.trailingRate) || metrics.trailingRate < 0) return metrics;
+  return {
+    ...metrics,
+    payoutRatio: metrics.trailingRate / trailingEps.eps,
+    payoutNotMeaningful: false,
+    ...(trailingEps.periodEnd ? { payoutPeriodEnd: trailingEps.periodEnd } : {}),
+  };
+}
+
 interface DividendReadOptions {
   /** The forward rate fundamentals state (statedForwardRate), asked only when the summary is missing. */
   loadStatedForwardRate?: () => Promise<StatedForwardRate | null> | StatedForwardRate | null;
+  /** Filed trailing diluted EPS as DES/FA show it (filedTrailingEpsBasis), used to align payout ratio. */
+  loadTrailingEps?: () => Promise<TrailingEpsBasis | null> | TrailingEpsBasis | null;
   /** The history already asked for (requestDividendHistory), so it need not wait for the quote the price comes from. */
   history?: Promise<DividendHistoryResponse>;
 }
@@ -289,6 +348,10 @@ export async function fetchDividendData(
   let metrics = token && payments.length === 0
     ? { ...built, trailingRate: null, forwardRate: null, trailingYield: null, forwardYield: null, forwardRateAsOf: null }
     : built;
+  const trailingEps = !token && options.loadTrailingEps
+    ? await Promise.resolve().then(options.loadTrailingEps).catch(logFailure("dividend-yield.client", "Read filed trailing EPS failed", null))
+    : null;
+  metrics = reconcileDividendPayout(metrics, trailingEps, currency || undefined);
   const annualCount = { monthly: 12, quarterly: 4, "semi-annual": 2, annual: 1, irregular: 0 }[metrics.paymentFrequency ?? "irregular"];
   const announcedCash = declared.find((row) => row.exDate === announced?.exDate);
   const announcedAmount = announced?.paidAmount ?? announcedCash?.amount;

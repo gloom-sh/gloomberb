@@ -837,7 +837,7 @@ export function buildPortfolioRisk(
       marketValue:
         value != null
           ? Math.abs(value)
-          : outsideValue(ticker, portfolio, quote ?? history?.listing ?? null, rates),
+          : outsideValue(ticker, portfolio, quote ?? close ?? history?.listing ?? null, rates),
       priceAsOf: priceDate,
       markSource: close ? "close" : regularClose ? "regular-close" : quote ? "quote" : null,
       ...(value != null && resolveCurrencyUnit(convertedFrom ?? listingCurrency).currency !== portfolio.currency
@@ -941,7 +941,7 @@ export function buildPortfolioRisk(
     // Daily closes pair by date, so a market that closes before or after the US session is not synchronous with it.
     ...(converted
       ? [
-          "Converted holdings are matched to the US close of the same date; where their market closes at another time, correlations and betas to US holdings read lower than they are.",
+          "Non-US holdings are matched to the US close of the same date; where their market closes at another time, correlations and betas to US holdings read lower than they are.",
         ]
       : []),
     // The factors are US ETFs: holdings listed elsewhere are measured against them, there being no local factor model.

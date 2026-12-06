@@ -24,10 +24,16 @@ export function useRelationshipHistories(pair: [string, string] | null, range: R
   const request = useCallback(async (forceRefresh = false) => {
     const results = await Promise.allSettled([leftSymbol!, rightSymbol!].map(async (symbol) => {
       const exchange = symbol === leftSymbol ? leftExchange : rightExchange;
+      const savedCurrency = tickers.get(symbol)?.metadata.currency || undefined;
+      const requestContext = forceRefresh ? { cacheMode: "refresh" as const } : undefined;
+      const [points, quote] = await Promise.all([
+        loadCorrelationHistory(dataProvider!, symbol, exchange, range, requestContext),
+        savedCurrency ? Promise.resolve(null) : dataProvider!.getQuote(symbol, exchange, requestContext).catch(() => null),
+      ]);
       return {
         symbol,
-        points: await loadCorrelationHistory(dataProvider!, symbol, exchange, range,
-          forceRefresh ? { cacheMode: "refresh" } : undefined),
+        currency: savedCurrency || quote?.currency || undefined,
+        points,
       };
     }));
     // A fast transient failure cannot mask a later authoritative denial on the peer.

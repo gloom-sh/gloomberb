@@ -2054,4 +2054,35 @@ describe("ticker-search utilities", () => {
       }),
     ]);
   });
+
+  test("saving D05:SGX never demotes the Singapore home listing or promotes DBSDF OTC to Primary Listing", async () => {
+    const providerResults = [
+      makeSearchResult("D05", "DBS Group Holdings Ltd", { exchange: "SGX", currency: "SGD", type: "Common Stock" }),
+      makeSearchResult("DBSDF", "DBS Group Holdings Ltd", { exchange: "OTC", currency: "USD", type: "Common Stock" }),
+      makeSearchResult("DBSDY", "DBS Group Holdings Ltd", { exchange: "OTC", currency: "USD", type: "ADR" }),
+    ];
+    // Unsaved baseline: D05:SGX is Primary Listing at index 0.
+    const unsaved = buildTickerSearchCandidates({ query: "DBS Group", tickers: new Map(), providerResults, totalLimit: 12 });
+    expect(unsaved[0]).toMatchObject({ symbol: "D05", exchangeLabel: "SGX", category: "Primary Listing" });
+
+    // Once D05:SGX is saved (whether stored under D05 or D05:SGX), it stays first and DBSDF never becomes Primary Listing.
+    for (const savedKey of ["D05", "D05:SGX"]) {
+      const saved = createTestTicker(savedKey, "DBS Group Holdings Ltd", { exchange: "SGX", currency: "SGD", assetCategory: "Common Stock" });
+      const tickers = new Map([[savedKey, saved]]);
+      for (const order of [providerResults, [providerResults[1]!, providerResults[0]!, providerResults[2]!]]) {
+        const candidates = buildTickerSearchCandidates({ query: "DBS Group", tickers, providerResults: order, totalLimit: 12 });
+        expect(candidates[0], savedKey).toMatchObject({ kind: "ticker", symbol: savedKey, exchangeLabel: "SGX" });
+        const dbsdf = candidates.find((candidate) => candidate.symbol === "DBSDF");
+        expect(dbsdf?.category, savedKey).not.toBe("Primary Listing");
+      }
+      const resolved = await resolveTickerSearch({
+        query: "D05",
+        activeTicker: null,
+        tickers,
+        dataProvider: makeDataProvider(providerResults),
+      });
+      expect(resolved?.symbol, savedKey).toBe(savedKey === "D05" ? "D05" : "D05");
+      expect(resolved?.kind === "local" ? resolved.ticker.metadata.exchange : resolved?.result.exchange, savedKey).toBe("SGX");
+    }
+  });
 });

@@ -15,7 +15,10 @@ import { fetchPortfolioRiskMarket, RISK_FACTOR_INSTRUMENTS } from "./risk-client
 import { isVenueTradingDay } from "../../../../market-data/market/freshness";
 import { accountFxPair, riskConversion } from "./risk-fx";
 import { buildPortfolioRisk } from "./risk-model";
+import { loadPortfolioOptionBook, portfolioOptionGreeks } from "./risk-options";
 import { comparePortfolioSectors } from "./risk-sectors";
+import type { ScenarioLoaderDependencies } from "../../derivatives/options-scenario/client";
+import type { TickerFinancials } from "../../../../types/financials";
 import type { Portfolio, TickerRecord } from "../../../../types/ticker";
 
 test("a majority-unclassified benchmark cannot imply active sector weights", () => {
@@ -281,4 +284,69 @@ test("CHF portfolio return conversion labels apply to USD holdings and omit nati
   expect(rop?.detail).toContain("Returns to ");
   expect(rop?.detail).not.toContain("at daily USD/CHF closes");
   expect(mlys?.detail).toContain("Returns at daily USD/CHF closes to ");
+  expect(model.notes.some((note) => note.startsWith("Non-US holdings are matched to the US close"))).toBe(true);
+  expect(model.notes.some((note) => note.startsWith("Converted holdings are matched to the US close"))).toBe(false);
+});
+
+test("PORT and MARS value manual OCC option legs at 100x and compute portfolio option Greeks", async () => {
+  const now = Date.parse("2026-12-05T15:00:00Z"); // Saturday after Fri 4 Dec close
+  const fridayClose = Date.parse("2026-12-04T21:00:00Z");
+  const expiration = Date.UTC(2027, 2, 19) / 1000;
+  const portfolio = { id: "collar", name: "Collar", currency: "USD" } as Portfolio;
+  const stock: TickerRecord = { metadata: {
+    ticker: "AVGO", exchange: "NASDAQ", currency: "USD", name: "Broadcom", portfolios: ["collar"], watchlists: [], custom: {}, tags: [],
+    positions: [{ portfolio: "collar", shares: 10_000, avgCost: 317.18, currency: "USD", broker: "manual" }],
+  } };
+  const put: TickerRecord = { metadata: {
+    ticker: "AVGO270319P00290000", exchange: "OPR", currency: "USD", name: "AVGO 290P", portfolios: ["collar"], watchlists: [], custom: {}, tags: [],
+    positions: [{ portfolio: "collar", shares: 100, avgCost: 22, currency: "USD", broker: "manual", multiplier: 100 }],
+  } };
+  const call: TickerRecord = { metadata: {
+    ticker: "AVGO270319C00350000", exchange: "OPR", currency: "USD", name: "AVGO 350C", portfolios: ["collar"], watchlists: [], custom: {}, tags: [],
+    positions: [{ portfolio: "collar", shares: -100, avgCost: 24.62, currency: "USD", broker: "manual", multiplier: 100 }],
+  } };
+
+  // 1. Option legs excluded from linear return history still carry 100x market value in PORT.
+  const model = buildPortfolioRisk(portfolio, [stock, put, call], {
+    histories: [
+      { instrument: { symbol: "AVGO", exchange: "NASDAQ" }, currency: "USD", quote: null, returns: returns(), asOf: "2026-12-04",
+        closeMark: { price: 317.18, date: "2026-12-04", currency: "USD" }, error: null },
+      { instrument: { symbol: "AVGO270319P00290000", exchange: "OPR" }, currency: "USD", quote: null, returns: [], asOf: "2026-12-04",
+        closeMark: { price: 22, date: "2026-12-04", currency: "USD" }, error: "No daily price history" },
+      { instrument: { symbol: "AVGO270319C00350000", exchange: "OPR" }, currency: "USD", quote: null, returns: [], asOf: "2026-12-04",
+        closeMark: { price: 24.62, date: "2026-12-04", currency: "USD" }, error: "No daily price history" },
+    ],
+    yields: null, volatility: null, fetchedAt: new Date(now).toISOString(), warnings: [],
+  });
+  const putRow = model.coverage.leftOut.find((row) => row.symbol === "AVGO270319P00290000");
+  const callRow = model.coverage.leftOut.find((row) => row.symbol === "AVGO270319C00350000");
+  expect(putRow?.value).toBeCloseTo(220_000, 2);
+  expect(callRow?.value).toBeCloseTo(246_200, 2);
+
+  // 2. loadPortfolioOptionBook discovers manual OCC legs and portfolioOptionGreeks computes collar Greeks at 100x.
+  const ready = <T>(data: T) => ({ phase: "ready" as const, data, lastGoodData: data, source: "test", fetchedAt: now, staleAt: null, error: null, attempts: [] });
+  const deps: ScenarioLoaderDependencies = {
+    loadQuote: async () => ready({
+      symbol: "AVGO", price: 312.2, regularClose: 317.18, regularCloseSessionDate: "2026-12-04",
+      currency: "USD", change: 0, changePercent: 0, listingExchangeName: "NASDAQ", exchangeName: "NASDAQ",
+      instrumentType: "EQUITY", marketState: "CLOSED", lastUpdated: fridayClose,
+    }),
+    loadSnapshot: async () => ready({ quote: { symbol: "AVGO", price: 312.2, regularClose: 317.18, currency: "USD" }, fundamentals: { dividendRate: 2.6, dividendYield: 2.6 / 312.2 } } as unknown as TickerFinancials),
+    loadOptions: async () => ready({
+      underlyingSymbol: "AVGO", expirationDates: [expiration], asOf: new Date(fridayClose).toISOString(), dataSource: "delayed" as const,
+      calls: [{ contractSymbol: "AVGO270319C00350000", strike: 350, currency: "USD", lastPrice: 24.62, change: 0, percentChange: 0, bid: 24.4, ask: 24.8, impliedVolatility: 0.54, inTheMoney: false, expiration, lastTradeDate: fridayClose / 1000 }],
+      puts: [{ contractSymbol: "AVGO270319P00290000", strike: 290, currency: "USD", lastPrice: 22, change: 0, percentChange: 0, bid: 21.8, ask: 22.2, impliedVolatility: 0.55, inTheMoney: false, expiration, lastTradeDate: fridayClose / 1000 }],
+    }),
+    loadYieldCurve: async () => [{ maturity: "3M", maturityYears: 0.25, yield: 4.35, asOf: "2026-12-04" }, { maturity: "1Y", maturityYears: 1, yield: 4.2, asOf: "2026-12-04" }],
+    now: () => now,
+  };
+  const book = await loadPortfolioOptionBook([stock, put, call], portfolio, deps);
+  expect(book.scope).toBe("listed");
+  expect(book.complete).toBe(true);
+  expect(book.positions).toHaveLength(2);
+  const greeks = portfolioOptionGreeks(book, "USD", now);
+  expect(greeks.complete).toBe(true);
+  // Long 100 puts + short 100 calls both have negative delta on 10,000 shares (around -$2M to -$3M delta dollars).
+  expect(greeks.total!.deltaDollars).toBeLessThan(-1_000_000);
+  expect(Math.abs(greeks.total!.vega)).toBeGreaterThan(100);
 });

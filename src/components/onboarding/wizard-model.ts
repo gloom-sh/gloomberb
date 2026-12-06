@@ -7,6 +7,7 @@ import type { Quote } from "../../types/financials";
 import { getActiveQuoteDisplay } from "../../market-data/market/status";
 import type { TickerRecord } from "../../types/ticker";
 import { getManualPortfolioPosition } from "../../portfolio/mutations";
+import { positionContractMultiplier } from "../../portfolio/position-metrics";
 import { resolveCurrencyUnit } from "../../utils/currency-units";
 import { convertCurrency } from "../../utils/format";
 import { canonicalExchange, canonicalTickerKey, displayTickerKey, isUsListingExchange } from "../../utils/exchanges";
@@ -165,6 +166,7 @@ export function listOnboardingPositions(
     const price = typeof latest === "number" && Number.isFinite(latest) ? latest : null;
     const shares = position?.shares ?? null;
     const avgCost = position?.avgCost ?? null;
+    const multiplier = position ? positionContractMultiplier(ticker, position) : 1;
     const costCurrency = position?.currency || ticker.metadata.currency || "USD";
     // Priced, the row is worth the quote in the listing's own currency (pence
     // in pounds), whatever currency the cost was entered in.
@@ -178,9 +180,9 @@ export function listOnboardingPositions(
       shares,
       avgCost,
       price,
-      value: shares === null ? null
-        : price !== null ? shares * price / quoteUnit!.divisor
-        : avgCost !== null ? shares * avgCost
+      value: shares === null || multiplier === null ? null
+        : price !== null ? shares * multiplier * price / quoteUnit!.divisor
+        : avgCost !== null ? shares * multiplier * avgCost
         : null,
     });
   }

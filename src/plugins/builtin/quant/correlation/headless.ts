@@ -1,6 +1,7 @@
 import type { HeadlessPaneDefinition, HeadlessPaneContext } from "../../../../types/headless";
 import type { TimeRange } from "../../../../time-series/range";
 import { MISSING_VALUE, formatNumber, formatSignificant } from "../../../../utils/format";
+import { resolveCurrencyUnit } from "../../../../utils/currency-units";
 import { logFailure } from "../../../../utils/log-failure";
 import { mixedSessionCloseNote } from "../../../../market-data/market/session-close-note";
 import { resolveHeadlessInstrument, loadHeadlessSymbols } from "../../shared/headless-market-data";
@@ -134,6 +135,14 @@ export const relationshipHeadless: HeadlessPaneDefinition<"series"> = {
       [symbols[0]!, symbols[1]!]);
     const [left, right] = symbols.map((symbol) => ({ symbol, ...listings.get(symbol) }));
     const sessionNote = listings.size === 2 ? mixedSessionCloseNote(left!, right!, analysis.aligned.at(-1)?.dateKey) : null;
+    const leftCurrency = resolveCurrencyUnit(left?.quote?.currency).currency;
+    const rightCurrency = resolveCurrencyUnit(right?.quote?.currency).currency;
+    const ratioCurrency = leftCurrency && rightCurrency && leftCurrency !== rightCurrency
+      ? `${leftCurrency}/${rightCurrency}` : null;
+    const currencyNote = ratioCurrency
+      ? `${symbols[0]}/${symbols[1]} price ratio mixes ${leftCurrency} and ${rightCurrency} (unconverted local closes); regression returns are in each listing's own currency.`
+      : null;
+    const notices = [sessionNote, currencyNote].filter((note): note is string => !!note);
     const unavailableSymbols = symbols.filter((symbol) => (histories.get(symbol) ?? []).filter((point) => (
       Number.isFinite(point.close) && point.close > 0 && Number.isFinite(new Date(point.date).getTime())
     )).length < 2);
@@ -146,11 +155,16 @@ export const relationshipHeadless: HeadlessPaneDefinition<"series"> = {
       symbols,
       series: [
         // The latest ratio reads as Statistics reads it, to four significant digits (1.123, 0.8904), not every float digit.
-        { id: "ratio", label: `${symbols[0]}/${symbols[1]}`, ...pair, unit: "ratio", points: analysis.ratioPoints.map(({ date, close }) => ({ date: date.toISOString(), value: close })) },
+        { id: "ratio", label: ratioCurrency ? `${symbols[0]}/${symbols[1]} (${ratioCurrency})` : `${symbols[0]}/${symbols[1]}`, ...pair,
+          unit: ratioCurrency ? `${ratioCurrency} ratio` : "ratio",
+          points: analysis.ratioPoints.map(({ date, close }) => ({ date: date.toISOString(), value: close })) },
         { id: "correlation", label: `Rolling correlation (${correlationWindow})`, ...pair, unit: "correlation", textDecimals: 3, points: analysis.returns.slice(correlationWindow - 1).map(({ date }) => ({ date: date.toISOString(), value: correlations.get(date.getTime()) ?? null })) },
       ],
       stats: [
-        { key: "latestRatio", label: "Latest ratio", value: analysis.latestRatio, formatted: formatSignificant(analysis.latestRatio ?? undefined) },
+        { key: "latestRatio", label: ratioCurrency ? `Latest ratio (${ratioCurrency})` : "Latest ratio", value: analysis.latestRatio,
+          formatted: analysis.latestRatio != null
+            ? `${formatSignificant(analysis.latestRatio)}${ratioCurrency ? ` ${ratioCurrency}` : ""}`
+            : MISSING_VALUE },
         { key: "latestCorrelation", label: `Rolling correlation (${correlationWindow})`, value: analysis.latestCorrelation, formatted: formatNumber(analysis.latestCorrelation ?? undefined, 3) },
         ...(["beta", "alpha", "rSquared"] as const).map((key) => ({
           // The first ticker's daily returns are regressed on the second's, so a beta says which way round it reads.
@@ -168,8 +182,10 @@ export const relationshipHeadless: HeadlessPaneDefinition<"series"> = {
       ...(analysis.rollNotes.length ? { notes: analysis.rollNotes } : {}),
       metadata: {
         left: symbols[0], right: symbols[1], range, correlationWindow,
+        ...(leftCurrency ? { leftCurrency } : {}),
+        ...(rightCurrency ? { rightCurrency } : {}),
         returnAlignment: CORRELATION_RETURN_BASIS,
-        ...(sessionNote ? { notices: [sessionNote] } : {}),
+        ...(notices.length ? { notices } : {}),
         firstDate: analysis.aligned.at(0)?.dateKey ?? null,
         lastDate: analysis.aligned.at(-1)?.dateKey ?? null,
         ...(analysis.integrity ? { integrity: analysis.integrity } : {}),

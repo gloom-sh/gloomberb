@@ -42,8 +42,24 @@ export function parseFxBoardAmount(text: string): FxBoardAmountRequest | { error
   let from: string;
   let to: string | null = null;
   if (amountFirst) {
+    if (ordered.length > 3) {
+      const codes = ordered.slice(1).map((token) => token.toUpperCase());
+      const currencies = codes.every((code) => isFxCurrency(code)) ? [...new Set(codes)].join(",") : null;
+      const example = `${ordered[0]} ${isFxCurrency(codes[0] ?? "") ? codes[0] : "USD"}`;
+      return {
+        error: currencies
+          ? `FXC takes an amount and one currency (for example "${example}"); pass --currencies ${currencies} to choose the board currencies.`
+          : `FXC takes an amount and one currency (for example "${example}"); use --currencies to choose board currencies.`,
+      };
+    }
     const parsed = parseFxArgs(ordered, "USD");
-    if ("error" in parsed) return { error: parsed.error.replace(/\bfx (?=\d)/g, "") };
+    if ("error" in parsed) {
+      return {
+        error: parsed.error
+          .replace(/^fx takes\b/i, "FXC takes")
+          .replace(/\bfx (?=\d)/g, ""),
+      };
+    }
     // The board lists currencies: an amount in a minor unit (100 ZAc) is its major currency's (R1.00).
     amount = (parsed.amount ?? 1) / (parsed.request.units?.currency?.divisor ?? 1);
     from = parsed.request.currency;
