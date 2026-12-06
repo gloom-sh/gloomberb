@@ -176,6 +176,12 @@ export function parseCellInstant(value: unknown): number {
 
 export type ColumnZoneLabel = { kind: "single"; label: string } | { kind: "mixed" };
 
+/** Tables up to this size scan every row; larger seasonal tables use bounded edge, boundary, viewport, and stride probes. */
+export const CLOCK_COLUMN_SAMPLE_LIMIT = 64;
+const CLOCK_COLUMN_EDGE_SCAN = 8;
+const CLOCK_COLUMN_STRIDE_PROBES = 16;
+const CLOCK_COLUMN_VISIBLE_CAP = 32;
+
 /**
  * The zone label for a column of instants on `zone`: a single label when every instant shares one
  * (or `zone` does not rename across DST), or `mixed` when instants span seasons (e.g. CET and CEST).
@@ -189,6 +195,94 @@ export function zoneColumnLabel(zone: string, instants: Iterable<number>): Colum
     if (found === null) found = label;
     else if (found !== label) return { kind: "mixed" };
   }
+  return { kind: "single", label: found ?? timeZoneLabel(zone) };
+}
+
+/**
+ * Bounded version of `zoneColumnLabel` for indexed tables (`0..count-1`):
+ * - Non-seasonal zones return in O(1) without calling `instantAt`.
+ * - Tables up to `CLOCK_COLUMN_SAMPLE_LIMIT` scan all rows, exiting on the first season change.
+ * - Larger tables probe the first/last clock rows (with binary search for the clock-prefix boundary when trailing rows are date-only),
+ *   any visible viewport rows, and evenly spaced interior probes, exiting on the first season change.
+ */
+export function zoneColumnLabelBounded(
+  zone: string,
+  count: number,
+  instantAt: (index: number) => number,
+  visibleRange?: { start: number; end: number } | null,
+): ColumnZoneLabel {
+  if (!timeZoneHasSeasonLabels(zone) || count <= 0) {
+    return { kind: "single", label: timeZoneLabel(zone) };
+  }
+  let found: string | null = null;
+  const seen = new Set<number>();
+  const probe = (index: number): "none" | "same" | "mixed" => {
+    if (index < 0 || index >= count || seen.has(index)) return "none";
+    seen.add(index);
+    const at = instantAt(index);
+    if (!Number.isFinite(at)) return "none";
+    const label = timeZoneLabel(zone, at);
+    if (found === null) {
+      found = label;
+      return "same";
+    }
+    return found === label ? "same" : "mixed";
+  };
+
+  if (count <= CLOCK_COLUMN_SAMPLE_LIMIT) {
+    for (let index = 0; index < count; index += 1) {
+      if (probe(index) === "mixed") return { kind: "mixed" };
+    }
+    return { kind: "single", label: found ?? timeZoneLabel(zone) };
+  }
+
+  // 1. First and last clock rows (skipping a few leading/trailing section headers or date-only rows).
+  let headHit = -1;
+  for (let index = 0; index < CLOCK_COLUMN_EDGE_SCAN && index < count; index += 1) {
+    const hit = probe(index);
+    if (hit === "mixed") return { kind: "mixed" };
+    if (hit === "same") { headHit = index; break; }
+  }
+  let tailHit = -1;
+  for (let offset = 0; offset < CLOCK_COLUMN_EDGE_SCAN && count - 1 - offset > headHit; offset += 1) {
+    const index = count - 1 - offset;
+    const hit = probe(index);
+    if (hit === "mixed") return { kind: "mixed" };
+    if (hit === "same") { tailHit = index; break; }
+  }
+
+  // 2. When leading rows carry clock times and trailing rows are date-only (e.g. a long news archive where
+  //    only recent stories render HH:MM), binary-search for the oldest clock-timed row so a DST boundary inside
+  //    the recent window is never missed.
+  if (headHit >= 0 && tailHit < 0) {
+    let lo = headHit;
+    let hi = count - 1;
+    while (lo + 1 < hi) {
+      const mid = (lo + hi) >> 1;
+      const hit = probe(mid);
+      if (hit === "mixed") return { kind: "mixed" };
+      if (hit === "same") lo = mid;
+      else hi = mid;
+    }
+  }
+
+  // 3. Visible viewport rows when supplied (bounded so a wide virtual range stays fast).
+  if (visibleRange && visibleRange.end > visibleRange.start) {
+    const start = Math.max(0, visibleRange.start);
+    const end = Math.min(count, visibleRange.end);
+    const span = end - start;
+    const step = span <= CLOCK_COLUMN_VISIBLE_CAP ? 1 : Math.ceil(span / CLOCK_COLUMN_VISIBLE_CAP);
+    for (let index = start; index < end; index += step) {
+      if (probe(index) === "mixed") return { kind: "mixed" };
+    }
+  }
+
+  // 4. Evenly spaced interior probes (catches winter->summer->winter spans and non-chronological sorts).
+  for (let i = 1; i <= CLOCK_COLUMN_STRIDE_PROBES; i += 1) {
+    const index = Math.floor((i * count) / (CLOCK_COLUMN_STRIDE_PROBES + 1));
+    if (probe(index) === "mixed") return { kind: "mixed" };
+  }
+
   return { kind: "single", label: found ?? timeZoneLabel(zone) };
 }
 

@@ -27,6 +27,9 @@ import { formatDayTime } from "../utils/day-format";
 import { newsTimeCell, newsTimeZoneLabel } from "../plugins/builtin/markets/news/wire/news/row";
 import { quoteMonitorRow } from "../plugins/builtin/equities/ticker-detail/quote-monitor/rows";
 import { gpuSameDay, gpuTime } from "../plugins/builtin/alt-data/gpu/model";
+import { gpuHeadless } from "../plugins/builtin/alt-data/gpu/headless";
+import { buildNewsColumns } from "../plugins/builtin/markets/news/wire/news/table";
+import { getTableWidth } from "../components/ui/table-layout";
 import { formatUpdatedAt } from "../plugins/builtin/markets/fear-greed/format";
 import { returnTimeHeader } from "../plugins/builtin/equities/ticker-detail/data-panes/returns-model";
 import { returnTableColumns, returnTimeCell } from "../plugins/builtin/equities/ticker-detail/data-panes/returns-pane";
@@ -1199,23 +1202,63 @@ test("fn PF's CSV and NDJSON keep every column an earlier export had in its plac
   }
 });
 
-test("GPU board daily midnight observations stay on their calendar day across reader zones", () => {
+test("GPU board daily observations follow date-only text and daily provenance while live 00:00Z keeps its clock time", async () => {
   try {
     for (const zone of ["America/New_York", "Asia/Singapore", "UTC"]) {
       setReaderClockZone(zone);
-      // Published daily observations at UTC midnight never shift a day back in New York or invent a clock time.
-      expect(gpuTime("2025-06-01T00:00:00Z")).toBe("1 Jun 2025");
-      expect(gpuTime("2025-06-01T00:00:00.000Z", true)).toBe("1 Jun 2025");
+      // Date-only values and daily provenances stay on their calendar day across every reader zone.
       expect(gpuTime("2025-06-01")).toBe("1 Jun 2025");
-      expect(gpuSameDay("2025-06-01T00:00:00Z", "2025-06-01T14:00:00Z")).toBe(false);
+      for (const provenance of ["reference", "archive", "official-history"] as const) {
+        expect(gpuTime("2025-06-01T00:00:00Z", false, provenance)).toBe("1 Jun 2025");
+        expect(gpuTime("2025-06-01T00:00:00.000Z", true, provenance)).toBe("1 Jun 2025");
+        expect(gpuSameDay("2025-06-01T00:00:00Z", "2025-06-01T14:00:00Z", provenance)).toBe(false);
+      }
     }
-    // Non-midnight intraday observations still render on the reader's clock with their zone.
+    // A live collector observation stamped at 00:00Z keeps its clock time on the reader's clock (never mistaken for a UTC day).
     setReaderClockZone("America/New_York");
-    expect(gpuTime("2025-06-01T14:30:00Z")).toBe("1 Jun 2025 10:30 ET");
-    expect(gpuSameDay("2025-06-01T14:30:00Z", "2025-06-01T20:00:00Z")).toBe(true);
+    expect(gpuTime("2025-06-01T00:00:00Z", false, "live")).toBe("31 May 2025 20:00 ET");
+    expect(gpuTime("2025-06-01T00:00:00Z", true, "live")).toBe("31 May 20:00");
+    expect(gpuTime("2025-06-01T00:00:00Z")).toBe("31 May 2025 20:00 ET");
+    expect(gpuSameDay("2025-06-01T00:00:00Z", "2025-05-31T14:00:00Z", "live")).toBe(true);
+    expect(gpuTime("2025-06-01T14:30:00Z", false, "live")).toBe("1 Jun 2025 10:30 ET");
+    expect(gpuSameDay("2025-06-01T14:30:00Z", "2025-06-01T20:00:00Z", "live")).toBe(true);
+
     setReaderClockZone("Asia/Singapore");
-    expect(gpuTime("2025-06-01T14:30:00Z")).toBe("1 Jun 2025 22:30 SGT");
-    expect(gpuTime("2025-06-01T18:30:00Z")).toBe("2 Jun 2025 02:30 SGT");
+    expect(gpuTime("2025-06-01T00:00:00Z", false, "live")).toBe("1 Jun 2025 08:00 SGT");
+    expect(gpuTime("2025-06-01T14:30:00Z", false, "live")).toBe("1 Jun 2025 22:30 SGT");
+    expect(gpuTime("2025-06-01T18:30:00Z", false, "live")).toBe("2 Jun 2025 02:30 SGT");
+
+    // Headless GPU history applies the same provenance rule: live 00:00Z prints clock time; reference 00:00Z prints date only.
+    setReaderClockZone("America/New_York");
+    const makeObs = (source: string, provenance: "live" | "reference") => ({
+      source, skuKey: "h100-sxm", provider: provenance === "reference" ? "Reference index A, H100" : "Lambda",
+      providerClass: provenance === "reference" ? "aggregate" as const : "neocloud" as const,
+      region: "us", gpuModel: "H100", gpuCount: 8, formFactor: "SXM", memoryGb: 80,
+      basis: provenance === "reference" ? "reference" as const : "list" as const,
+      pricePerGpuHr: 3.1, priceNodeHr: 24.8, currency: "USD" as const, availability: null,
+      observedAt: "2025-06-01T00:00:00.000Z", effectiveAt: null, provenance,
+    });
+    const boardRow = {
+      ...makeObs("lambda", "live"),
+      id: "lambda:h100-sxm", label: "H100 SXM", sourceLabel: "Lambda",
+      change1d: null, change7d: null, change30d: null, stale: false, lastError: null,
+    };
+    const report = await gpuHeadless.load(
+      { rawArgument: "", argument: null, symbols: [], options: { tab: "history" } },
+      {
+        signal: new AbortController().signal,
+        config: {} as HeadlessPaneContext["config"],
+        marketData: createTestDataProvider(),
+        apiClient: {
+          getCloudGpuBoard: async () => ({ generatedAt: "2025-06-01T00:00:00.000Z", status: "available", asOf: "2025-06-01T00:00:00.000Z", stale: false, gaps: [], rows: [boardRow] }),
+          getCloudGpuHistory: async () => ({ generatedAt: "2025-06-01T00:00:00.000Z", points: [makeObs("lambda", "live"), makeObs("ref-a", "reference")], effectivePoints: [] }),
+        } as unknown as HeadlessPaneContext["apiClient"],
+      },
+    );
+    const section = report.sections[0]!;
+    const asOfCol = section.columns!.find((col) => col.key === "observedAt")!;
+    expect(asOfCol.format!(section.rows![0]!.observedAt, section.rows![0]!)).toBe("2025-05-31 20:00 ET");
+    expect(asOfCol.format!(section.rows![1]!.observedAt, section.rows![1]!)).toBe("2025-06-01");
   } finally {
     setReaderClockZone(null);
   }
@@ -1413,6 +1456,153 @@ test("1h crypto RETURN read through the report path under a non-UTC reader zone 
         isSelected: () => false,
       } as never);
       expect(daily[0]!.cells[0]!.instant).toBeUndefined();
+    }
+  } finally {
+    setReaderClockZone(null);
+  }
+});
+
+test("resolveDataTableClockColumns bounds cell renders on large seasonal lists without changing the picked header", () => {
+  const cols = [{ id: "time", label: "TIME UTC", clockLabel: "TIME", width: 10, align: "left" as const }];
+  const makeArticles = (now: number, count: number, spanDays: number): MarketNewsItem[] =>
+    Array.from({ length: count }, (_, index) => ({
+      id: `n-${index}`,
+      title: `Headline ${index}`,
+      source: "Wire",
+      publishedAt: new Date(now - Math.round((index / Math.max(1, count - 1)) * spanDays * 86_400_000)),
+      tickers: [],
+      categories: [],
+      importance: 50,
+    } as unknown as MarketNewsItem));
+
+  try {
+    setReaderClockZone("Europe/Berlin");
+    // 1. Large single-season list (2000 rows, winter CET): bounded probes, picks "TIME CET".
+    const winterNow = Date.parse("2026-12-06T09:00:00Z");
+    const winterItems = makeArticles(winterNow, 2000, 5);
+    let winterCalls = 0;
+    const winterRes = resolveDataTableClockColumns(
+      cols,
+      winterItems,
+      (item) => { winterCalls += 1; return { ...newsTimeCell(item, winterNow), value: item.publishedAt }; },
+      undefined,
+      "Europe/Berlin",
+    );
+    expect(winterRes.headerColumns[0]!.label).toBe("TIME CET");
+    expect(winterRes.headerColumns[0]!.width).toBe(10);
+    expect(winterCalls).toBeLessThanOrEqual(32);
+
+    // 2. Large mixed-season list crossing Oct DST (2000 rows, 5d): exits on first+last (2 probes), picks "TIME" + width 15.
+    const dstNow = Date.parse("2026-10-27T09:00:00Z");
+    const dstItems = makeArticles(dstNow, 2000, 5);
+    let dstCalls = 0;
+    const dstRes = resolveDataTableClockColumns(
+      cols,
+      dstItems,
+      (item) => { dstCalls += 1; return { ...newsTimeCell(item, dstNow), value: item.publishedAt }; },
+      undefined,
+      "Europe/Berlin",
+    );
+    expect(dstRes.headerColumns[0]!.label).toBe("TIME");
+    expect(dstRes.headerColumns[0]!.width).toBe(15);
+    expect(dstRes.mixedClockIds.has("time")).toBe(true);
+    expect(dstCalls).toBe(2);
+
+    // 3. Large archive where only the newest ~27 rows draw clock times across Oct DST (trailing rows are date-only):
+    // binary search finds the clock-prefix boundary in O(log N) probes and still picks "TIME" + width 15.
+    const archiveItems = makeArticles(dstNow, 2000, 365);
+    let archiveCalls = 0;
+    const archiveRes = resolveDataTableClockColumns(
+      cols,
+      archiveItems,
+      (item) => { archiveCalls += 1; return { ...newsTimeCell(item, dstNow), value: item.publishedAt }; },
+      undefined,
+      "Europe/Berlin",
+    );
+    expect(archiveRes.headerColumns[0]!.label).toBe("TIME");
+    expect(archiveRes.headerColumns[0]!.width).toBe(15);
+    expect(archiveCalls).toBeLessThanOrEqual(32);
+
+    // 4. Non-chronological list with a lone summer row scrolled into the visible viewport: detected via visibleRange.
+    const sortedByImportance = makeArticles(dstNow, 500, 1); // all CET (Oct 26-27)
+    sortedByImportance[250] = {
+      ...sortedByImportance[250]!,
+      publishedAt: new Date("2026-10-23T12:00:00Z"), // CEST within 7d
+    };
+    let visibleCalls = 0;
+    const visibleRes = resolveDataTableClockColumns(
+      cols,
+      sortedByImportance,
+      (item) => { visibleCalls += 1; return { ...newsTimeCell(item, dstNow), value: item.publishedAt }; },
+      undefined,
+      "Europe/Berlin",
+      { start: 240, end: 265 },
+    );
+    expect(visibleRes.headerColumns[0]!.label).toBe("TIME");
+    expect(visibleRes.headerColumns[0]!.width).toBe(15);
+    expect(visibleCalls).toBeLessThanOrEqual(48);
+  } finally {
+    setReaderClockZone(null);
+  }
+});
+
+test("buildNewsColumns reserves mixed-season time width so narrow news panes never clip the last column", () => {
+  const dstNow = Date.parse("2026-10-27T09:00:00Z");
+  const makeStory = (id: string, at: string): MarketNewsItem => ({
+    id,
+    title: "Market headline",
+    source: "Wire",
+    publishedAt: new Date(at),
+    tickers: ["AAPL"],
+    categories: ["Markets"],
+    importance: 75,
+  } as unknown as MarketNewsItem);
+  const mixedArticles = [
+    makeStory("cet", "2026-10-27T08:00:00Z"),
+    makeStory("cest", "2026-10-23T12:00:00Z"),
+  ];
+  const singleArticles = [
+    makeStory("cet-1", "2026-10-27T08:00:00Z"),
+    makeStory("cet-2", "2026-10-26T12:00:00Z"),
+  ];
+  const requested: Parameters<typeof buildNewsColumns>[1] = ["rank", "time", "source", "title", "tickers"];
+
+  try {
+    setReaderClockZone("Europe/Berlin");
+    for (const width of [72, 80, 96]) {
+      const builtMixed = buildNewsColumns(width, requested, "Europe/Berlin", mixedArticles, dstNow);
+      const resolvedMixed = resolveDataTableClockColumns(
+        builtMixed,
+        mixedArticles,
+        (item, col) => col.id === "time"
+          ? { ...newsTimeCell(item, dstNow), value: item.publishedAt }
+          : { text: item.title },
+        undefined,
+        "Europe/Berlin",
+      );
+      expect(resolvedMixed.headerColumns.find((col) => col.id === "time")).toMatchObject({ label: "TIME", width: 15 });
+      expect(getTableWidth(resolvedMixed.headerColumns)).toBeLessThanOrEqual(width);
+
+      // Single-season columns do not waste the 5 mixed-season cells.
+      const builtSingle = buildNewsColumns(width, requested, "Europe/Berlin", singleArticles, dstNow);
+      const resolvedSingle = resolveDataTableClockColumns(
+        builtSingle,
+        singleArticles,
+        (item, col) => col.id === "time"
+          ? { ...newsTimeCell(item, dstNow), value: item.publishedAt }
+          : { text: item.title },
+        undefined,
+        "Europe/Berlin",
+      );
+      expect(resolvedSingle.headerColumns.find((col) => col.id === "time")).toMatchObject({ label: "TIME CET", width: 10 });
+      expect(getTableWidth(resolvedSingle.headerColumns)).toBeLessThanOrEqual(width);
+      // When both keep identical non-time/non-title column budgets, mixed trims headline by the 5 extra time cells.
+      const nonTitleBudget = (cols: typeof builtMixed) => cols.filter((col) => col.id !== "time" && col.id !== "title").map((col) => `${col.id}:${col.width}`).join(",");
+      if (nonTitleBudget(builtMixed) === nonTitleBudget(builtSingle)) {
+        const mixedTitle = builtMixed.find((col) => col.id === "title")!.width;
+        const singleTitle = builtSingle.find((col) => col.id === "title")!.width;
+        expect(singleTitle - mixedTitle).toBe(5);
+      }
     }
   } finally {
     setReaderClockZone(null);

@@ -115,17 +115,6 @@ jobs:
             bun run test:ci
           fi
 
-      - name: Test under TZ=America/New_York
-        env:
-          EVENT: ${{ github.event_name }}
-          TZ: America/New_York
-        run: |
-          if [ "$EVENT" = pull_request ]; then
-            bun run scripts/test-parallel.ts --changed-from FETCH_HEAD
-          else
-            bun run test:ci
-          fi
-
       - name: Build Electrobun view
         run: bun run desktop:view:build
 
@@ -150,6 +139,34 @@ jobs:
       - name: Test global upgrade from 0.5.0
         if: steps.scope.outputs.core_binaries == 'true'
         run: bun run test:global-upgrade
+
+  # Runs in parallel with build-and-test so west-of-UTC day-shift coverage
+  # adds zero wall-clock time before deploy-web on pushes to main.
+  test-west-tz:
+    name: Test (TZ=America/New_York)
+    if: github.event_name != 'schedule' && github.event.action != 'closed'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+
+      - uses: ./.github/actions/setup-bun
+        with:
+          desktop: "true"
+
+      - name: Test under TZ=America/New_York
+        env:
+          EVENT: ${{ github.event_name }}
+          BASE_REF: ${{ github.base_ref }}
+          TZ: America/New_York
+        run: |
+          if [ "$EVENT" = pull_request ]; then
+            git fetch --depth=1 origin "$BASE_REF"
+            bun run scripts/test-parallel.ts --changed-from FETCH_HEAD
+          else
+            bun run test:ci
+          fi
 
   # Fails when a plugin the registry lists, at the commit the registry
   # reviewed or the ref it would install, imports a host export this change
@@ -231,6 +248,7 @@ jobs:
     needs:
       - typecheck
       - build-and-test
+      - test-west-tz
     runs-on: ubuntu-latest
 
     steps:

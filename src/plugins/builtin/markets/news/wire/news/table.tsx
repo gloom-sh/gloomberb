@@ -17,12 +17,13 @@ import { collectNewsDisplayTickers } from "../../../../../../news/ticker-symbols
 import { useLoadNewsStory } from "../../../../../../news/hooks";
 import { logFailure } from "../../../../../../utils/log-failure";
 import { nextHeaderSort } from "../../../../../../utils/sort-values";
-import { localTimeZoneShortName } from "../../../../../../utils/datetime-format";
+import { hasClockText, readerClockZone, zoneColumnLabelBounded, type ColumnZoneLabel } from "../../../../../../utils/utc-time";
+import { maxTimeZoneLabelLength, timeZoneLabel } from "../../../../../../utils/zoned-date-time";
 import { formatNewsCategoryForColumn } from "../categories";
 import { useOpenTickerChoice } from "../../../../shared/ticker-choice";
 import { usePinnedList } from "../../../../../../components/use-pinned-moment";
 import { useReaderClockZone } from "../../../../../../components/use-reader-clock-zone";
-import { MIN_HEADLINE_WIDTH, NEWS_SOURCE_WIDTH, NEWS_TIME_WIDTH, newsHeadlineCell, newsSourceCell, newsTimeCell, newsTimeZoneLabel } from "./row";
+import { MIN_HEADLINE_WIDTH, NEWS_SOURCE_WIDTH, NEWS_TIME_WIDTH, newsHeadlineCell, newsSourceCell, newsTimeCell } from "./row";
 
 export type NewsColumnId =
   | "rank"
@@ -143,10 +144,10 @@ const COLUMN_LABELS: Record<Exclude<NewsColumnId, "time">, string> = {
 const COLUMN_TITLES: Partial<Record<NewsColumnId, string>> = {
   sentiment: "Sentiment",
 };
-/** A column's header. */
-function columnLabel(id: NewsColumnId, timeZone?: string): string {
+/** A column's measured header label (matching what DataTable will draw). */
+function columnLabel(id: NewsColumnId, timeZone: string, timeZoneState: ColumnZoneLabel): string {
   if (id !== "time") return COLUMN_LABELS[id];
-  return `TIME ${timeZone ? localTimeZoneShortName(Date.now(), timeZone) : newsTimeZoneLabel()}`;
+  return timeZoneState.kind === "mixed" ? "TIME" : `TIME ${timeZoneState.label || timeZoneLabel(timeZone)}`;
 }
 
 const SPELLED_SENTIMENT = "SENTIMENT";
@@ -171,10 +172,31 @@ const NARROW_STEPS: { id: Exclude<NewsColumnId, "title">; width?: number }[] = [
   { id: "importance" },
 ];
 
-/** `timeZone` is the reader's clock unless named, as the times are. */
-function buildColumns(width: number, requestedIds: NewsColumnId[], timeZone?: string): NewsTableColumn[] {
+/**
+ * Measures and lays out news table columns for `width`, reserving the extra cells
+ * a mixed-season time column (e.g. CET + CEST) adds in DataTable so narrow panes
+ * drop optional columns or trim the headline instead of clipping the last column.
+ */
+export function buildNewsColumns(
+  width: number,
+  requestedIds: NewsColumnId[],
+  timeZone: string = readerClockZone(),
+  articles: readonly MarketNewsItem[] = [],
+  now?: number,
+): NewsTableColumn[] {
   const widths = { ...FIXED_COLUMN_WIDTHS };
   let columnIds = requestedIds;
+  const timeZoneState = zoneColumnLabelBounded(
+    timeZone,
+    articles.length,
+    (index) => {
+      const article = articles[index]!;
+      return hasClockText(newsTimeCell(article, now).text) ? article.publishedAt.getTime() : Number.NaN;
+    },
+  );
+  // DataTable adds `maxTimeZoneLabelLength(timeZone) + 1` to `clockLabel` columns when mixed;
+  // budget that final width here before NARROW_STEPS and headlineWidth run.
+  const mixedTimeExtra = timeZoneState.kind === "mixed" ? maxTimeZoneLabelLength(timeZone) + 1 : 0;
 
   // Measured the way the table lays columns out (header floors, gaps, padding,
   // the extra gutter after a right-aligned column), with a one-cell headline.
@@ -183,7 +205,11 @@ function buildColumns(width: number, requestedIds: NewsColumnId[], timeZone?: st
   const headlineWidth = () => width + 1 - getTableWidth(columnIds.map((id) => (
     id === "title"
       ? { width: 1, align: columnAlign(id) }
-      : { width: widths[id], label: columnLabel(id, timeZone), align: columnAlign(id) }
+      : {
+        width: id === "time" ? widths.time + mixedTimeExtra : widths[id],
+        label: columnLabel(id, timeZone, timeZoneState),
+        align: columnAlign(id),
+      }
   )));
 
   if (columnIds.includes("title")) {
@@ -212,7 +238,7 @@ function buildColumns(width: number, requestedIds: NewsColumnId[], timeZone?: st
 
   return columnIds.map((id) => ({
     id,
-    label: id === "sentiment" && sentimentSpelled ? SPELLED_SENTIMENT : id === "time" ? "TIME UTC" : columnLabel(id, timeZone),
+    label: id === "sentiment" && sentimentSpelled ? SPELLED_SENTIMENT : id === "time" ? "TIME UTC" : columnLabel(id, timeZone, timeZoneState),
     ...(id === "time" ? { clockLabel: "TIME" } : {}),
     ...(COLUMN_TITLES[id] && !(id === "sentiment" && sentimentSpelled) ? { title: COLUMN_TITLES[id] } : {}),
     width: id === "title" ? titleWidth : widths[id],
@@ -281,8 +307,8 @@ export function NewsArticleStackView({
   const selectedIdx = sortedArticles.findIndex((article) => article.id === selectedArticleId);
   // The TIME header names the zone the rows' times are on, which `config set timezone` can change while the pane is open.
   const clockZone = useReaderClockZone();
-  const columns = useMemo(() => buildColumns(width, columnIds, clockZone).map((column) => impliedCategory && column.id === "categories"
-    ? { ...column, omitWhenEmpty: true } : column), [clockZone, columnIds, impliedCategory, width]);
+  const columns = useMemo(() => buildNewsColumns(width, columnIds, clockZone, sortedArticles).map((column) => impliedCategory && column.id === "categories"
+    ? { ...column, omitWhenEmpty: true } : column), [clockZone, columnIds, impliedCategory, sortedArticles, width]);
 
   const openArticle = useCallback((article: MarketNewsItem) => {
     onArticleRead?.(article.id);

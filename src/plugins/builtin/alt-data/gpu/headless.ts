@@ -5,7 +5,7 @@ import { formatReaderTime, parseReportTime } from "../../../../utils/utc-time";
 import { fetchGpuBoard, fetchGpuEvents, fetchGpuHistory, fetchGpuModelPreviews, gpuPreviewModels, loadGpuEquityHistory } from "./client";
 import {
   GPU_TABS, gpuBasisLabel, gpuChange, gpuChangesLocked, gpuEquityGap, gpuEquityModels, gpuEquityRows, gpuEventDate, gpuFamilies, gpuFamily,
-  gpuLabel, gpuNoMatch, gpuPrice, gpuProvenanceLabel, gpuRows, gpuSettleRows, gpuSource, gpuTab, GPU_SETTLE_SECTION,
+  gpuLabel, gpuNoMatch, gpuPrice, gpuProvenanceLabel, gpuRows, gpuSettleRows, gpuSource, gpuTab, GPU_SETTLE_SECTION, isGpuDailyStamp,
 } from "./model";
 import { quoteFreshnessFields } from "../../shared/report-freshness";
 import { countOf, freePreviewNote } from "../../shared/free-preview";
@@ -20,12 +20,12 @@ const observationRow = (row: GpuObservation) => ({ gpu: gpuLabel(row), source: g
 const percent = (value: unknown) => gpuChange(typeof value === "number" ? value : null);
 /** Prices to the cent and times to the minute, as the pane draws them; exports keep the full value. */
 const price = numCell(gpuPrice);
-const DAY_MS = 86_400_000;
-/** A reference index's daily figure is stamped at 00:00 UTC: that is a day, not a time to the minute. */
-const minute = (value: unknown) => {
+/** Published daily observations (reference/archive/official-history) and date-only values print as calendar days; live observations keep their clock time. */
+const minute = (value: unknown, row?: HeadlessPaneRow) => {
   if (typeof value !== "string") return MISSING_VALUE;
+  const provenance = typeof row?.provenance === "string" ? row.provenance as GpuObservation["provenance"] : undefined;
   const time = parseReportTime(value);
-  return time && !time.dateOnly && time.time % DAY_MS === 0 ? formatReaderTime({ ...time, dateOnly: true }) : formatReaderTime(value);
+  return time && isGpuDailyStamp(value, provenance) ? formatReaderTime({ ...time, dateOnly: true }) : formatReaderTime(value);
 };
 /** A move the free preview leaves to Pro says so, instead of reading as missing. */
 const change = (value: unknown, row: HeadlessPaneRow) => row.changesLocked === true ? "Pro" : percent(value);
