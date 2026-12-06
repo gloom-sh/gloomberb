@@ -192,7 +192,6 @@ export function useBrokerImportRuntime({
   ): Promise<SyncBrokerInstanceResult> => {
     const coordinator = coordinatorRef.current!;
     const liveProfile = options?.config === undefined;
-    const inputKey = brokerSyncInputKey(options?.config ?? stateRef.current.config, instanceId, !liveProfile);
     const canRetry = () => {
       const instance = getBrokerInstance(stateRef.current.config.brokerInstances, instanceId);
       return !!instance && instance.enabled !== false;
@@ -202,9 +201,7 @@ export function useBrokerImportRuntime({
       () => executeBrokerImport(instanceId, tickerMap, options),
       {
         signal: options?.signal,
-        inputKey,
         ...(liveProfile ? {
-          getInputKey: () => brokerSyncInputKey(stateRef.current.config, instanceId, false),
           canRetry,
           autoRetry: () => executeBrokerImport(instanceId, undefined, {
             refreshImportedTickers: options?.refreshImportedTickers,

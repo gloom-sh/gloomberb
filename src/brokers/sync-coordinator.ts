@@ -15,10 +15,6 @@ export interface BrokerSyncCoordinatorDeps {
 
 export interface BrokerSyncRunOptions {
   signal?: AbortSignal;
-  /** Fingerprint of the sync's inputs (e.g. profile config and excluded accounts); a change queues a fresh sync behind any in-flight run. */
-  inputKey?: string;
-  /** Reads the current live input fingerprint when a scheduled auto-retry begins. */
-  getInputKey?: () => string;
   /** Runs when an automatic backed-off retry fires after a rate-limited failure. */
   autoRetry?: () => Promise<unknown>;
   /** Checked before scheduling or firing an automatic retry (e.g. profile still enabled). */
@@ -27,15 +23,13 @@ export interface BrokerSyncRunOptions {
   onRateLimitScheduled?: (delayMs: number, error: unknown) => void;
 }
 
-interface InFlightSync {
-  promise: Promise<unknown>;
-  inputKey: string | undefined;
+interface QueuedCaller {
+  execute: () => Promise<unknown>;
+  options: BrokerSyncRunOptions;
 }
 
 interface QueuedSync {
-  execute: () => Promise<unknown>;
-  options: BrokerSyncRunOptions;
-  inputKey: string | undefined;
+  callers: QueuedCaller[];
   promise: Promise<unknown>;
   resolve: (value: unknown) => void;
   reject: (error: unknown) => void;
@@ -66,13 +60,14 @@ function awaitWithSignal<T>(work: Promise<T>, signal?: AbortSignal): Promise<T> 
 
 /**
  * Coordinates broker portfolio syncs per profile: keeps at most one sync in
- * flight for each `instanceId`, queues a fresh follow-up sync when inputs
- * change mid-flight (such as saving updated account exclusions), and
- * automatically schedules a single backed-off retry when a sync fails with
- * `rate_limited`, recovering once the broker answers.
+ * flight for each `instanceId`, queues one trailing fresh sync whenever a sync
+ * is requested mid-flight (coalescing further requests into that single
+ * trailing run so fills or account edits never inherit a stale in-flight
+ * snapshot), and automatically schedules a single backed-off retry when a sync
+ * fails with `rate_limited`, recovering once the broker answers.
  */
 export class BrokerSyncCoordinator {
-  private readonly inFlight = new Map<string, InFlightSync>();
+  private readonly inFlight = new Map<string, Promise<unknown>>();
   private readonly queued = new Map<string, QueuedSync>();
   private readonly timers = new Map<string, ReturnType<typeof setTimeout>>();
   private readonly attempts = new Map<string, number>();
@@ -115,7 +110,10 @@ export class BrokerSyncCoordinator {
     for (const timer of this.timers.values()) this.cancelTimer(timer);
     this.timers.clear();
     this.attempts.clear();
-    for (const pending of this.queued.values()) pending.reject(cancelledError());
+    for (const pending of this.queued.values()) {
+      pending.callers.length = 0;
+      pending.reject(cancelledError());
+    }
     this.queued.clear();
   }
 
@@ -125,39 +123,38 @@ export class BrokerSyncCoordinator {
     options: BrokerSyncRunOptions = {},
   ): Promise<T> {
     if (options.signal?.aborted) return Promise.reject(cancelledError());
-    const active = this.inFlight.get(instanceId);
-    if (active) {
-      const pending = this.queued.get(instanceId);
-      if (!pending && options.inputKey === active.inputKey) {
-        return awaitWithSignal(active.promise as Promise<T>, options.signal);
-      }
-      if (pending && options.inputKey === pending.inputKey) {
-        return awaitWithSignal(pending.promise as Promise<T>, options.signal);
-      }
-      // Inputs changed while a sync is in flight: keep one sync in flight and queue a fresh follow-up.
+    if (this.inFlight.has(instanceId)) {
+      // Never join an in-flight sync: it may hold a pre-fill or pre-edit snapshot.
+      // Queue one trailing fresh sync and coalesce further requests into it.
       this.cancelRetry(instanceId);
-      if (pending) {
-        pending.execute = execute;
-        pending.options = options;
-        pending.inputKey = options.inputKey;
-        return awaitWithSignal(pending.promise as Promise<T>, options.signal);
+      let pending = this.queued.get(instanceId);
+      if (!pending) {
+        let resolve!: (value: unknown) => void;
+        let reject!: (error: unknown) => void;
+        const promise = new Promise<unknown>((res, rej) => {
+          resolve = res;
+          reject = rej;
+        });
+        promise.catch(() => {});
+        pending = { callers: [], promise, resolve, reject };
+        this.queued.set(instanceId, pending);
       }
-      let resolve!: (value: unknown) => void;
-      let reject!: (error: unknown) => void;
-      const promise = new Promise<unknown>((res, rej) => {
-        resolve = res;
-        reject = rej;
-      });
-      promise.catch(() => {});
-      this.queued.set(instanceId, {
-        execute,
-        options,
-        inputKey: options.inputKey,
-        promise,
-        resolve,
-        reject,
-      });
-      return awaitWithSignal(promise as Promise<T>, options.signal);
+      const caller: QueuedCaller = { execute, options };
+      pending.callers.push(caller);
+      if (options.signal) {
+        const queuedEntry = pending;
+        const onAbort = () => {
+          const index = queuedEntry.callers.indexOf(caller);
+          if (index !== -1) queuedEntry.callers.splice(index, 1);
+          if (queuedEntry.callers.length === 0 && this.queued.get(instanceId) === queuedEntry) {
+            this.queued.delete(instanceId);
+          }
+        };
+        options.signal.addEventListener("abort", onAbort, { once: true });
+        const cleanup = () => { options.signal?.removeEventListener("abort", onAbort); };
+        void queuedEntry.promise.then(cleanup, cleanup);
+      }
+      return awaitWithSignal(pending.promise as Promise<T>, options.signal);
     }
 
     return awaitWithSignal(this.start(instanceId, execute, options), options.signal);
@@ -181,30 +178,25 @@ export class BrokerSyncCoordinator {
     } catch (error) {
       started = Promise.reject(error);
     }
-    const entry: InFlightSync = {
-      promise: Promise.resolve(undefined),
-      inputKey: options.inputKey,
-    };
-    const work = started.then(
+    const work: Promise<T> = started.then(
       (result) => {
-        if (this.inFlight.get(instanceId) === entry) this.inFlight.delete(instanceId);
+        if (this.inFlight.get(instanceId) === work) this.inFlight.delete(instanceId);
         if (!this.drainQueued(instanceId)) {
           this.cancelRetry(instanceId);
         }
         return result;
       },
       (error: unknown) => {
-        if (this.inFlight.get(instanceId) === entry) this.inFlight.delete(instanceId);
+        if (this.inFlight.get(instanceId) === work) this.inFlight.delete(instanceId);
         if (!this.drainQueued(instanceId)) {
           this.handleFailure(instanceId, error, options);
         }
         throw error;
       },
     );
-    entry.promise = work;
     // Avoid unhandled rejection warnings when a caller's AbortSignal rejects first.
     work.catch(() => {});
-    this.inFlight.set(instanceId, entry);
+    this.inFlight.set(instanceId, work);
     return work;
   }
 
@@ -213,10 +205,13 @@ export class BrokerSyncCoordinator {
     if (!next) return false;
     this.queued.delete(instanceId);
     if (this.disposed) {
+      next.callers.length = 0;
       next.reject(cancelledError());
       return true;
     }
-    this.start(instanceId, next.execute, next.options).then(next.resolve, next.reject);
+    const chosen = next.callers[next.callers.length - 1];
+    if (!chosen) return false;
+    this.start(instanceId, chosen.execute, chosen.options).then(next.resolve, next.reject);
     return true;
   }
 
@@ -246,8 +241,6 @@ export class BrokerSyncCoordinator {
         return;
       }
       void this.run(instanceId, options.autoRetry!, {
-        inputKey: options.getInputKey?.() ?? options.inputKey,
-        getInputKey: options.getInputKey,
         autoRetry: options.autoRetry,
         canRetry: options.canRetry,
         onRateLimitScheduled: options.onRateLimitScheduled,

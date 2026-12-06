@@ -1107,19 +1107,20 @@ describe("removing one of an account's profiles", () => {
 });
 
 describe("BrokerSyncCoordinator", () => {
-  test("keeps one sync in flight per profile and isolates per-caller aborts", async () => {
+  test("keeps one sync in flight per profile, coalesces trailing requests, and isolates per-caller aborts", async () => {
     const coordinator = new BrokerSyncCoordinator({ jitterMs: () => 0 });
     let started = 0;
-    let resolveSync!: (value: string) => void;
+    const resolvers: Array<(value: string) => void> = [];
     const execute = () => {
       started += 1;
-      return new Promise<string>((resolve) => { resolveSync = resolve; });
+      return new Promise<string>((resolve) => { resolvers.push(resolve); });
     };
 
     const first = coordinator.run("snap-1", execute);
     const abort = new AbortController();
     const abortedCaller = coordinator.run("snap-1", execute, { signal: abort.signal });
     const third = coordinator.run("snap-1", execute);
+    const fourth = coordinator.run("snap-1", execute);
 
     expect(started).toBe(1);
     expect(coordinator.isInFlight("snap-1")).toBe(true);
@@ -1127,9 +1128,28 @@ describe("BrokerSyncCoordinator", () => {
     abort.abort();
     await expect(abortedCaller).rejects.toThrow("Broker import was cancelled.");
 
-    resolveSync("ok");
-    expect(await first).toBe("ok");
-    expect(await third).toBe("ok");
+    // Settling run 1 starts exactly one trailing run shared by the remaining queued callers.
+    resolvers[0]!("run-1");
+    expect(await first).toBe("run-1");
+    expect(started).toBe(2);
+    expect(coordinator.isInFlight("snap-1")).toBe(true);
+
+    resolvers[1]!("run-2");
+    expect(await third).toBe("run-2");
+    expect(await fourth).toBe("run-2");
+    expect(started).toBe(2);
+    expect(coordinator.isInFlight("snap-1")).toBe(false);
+
+    // If every queued caller aborts before the in-flight run settles, no orphaned trailing run starts.
+    const active = coordinator.run("snap-1", execute);
+    const abortQueued = new AbortController();
+    const cancelledQueued = coordinator.run("snap-1", execute, { signal: abortQueued.signal });
+    expect(started).toBe(3);
+    abortQueued.abort();
+    await expect(cancelledQueued).rejects.toThrow("Broker import was cancelled.");
+    resolvers[2]!("run-3");
+    expect(await active).toBe("run-3");
+    expect(started).toBe(3);
     expect(coordinator.isInFlight("snap-1")).toBe(false);
     coordinator.dispose();
   });
@@ -1204,7 +1224,99 @@ describe("BrokerSyncCoordinator", () => {
     coordinator.dispose();
   });
 
-  test("queues a fresh sync when account exclusions change mid-flight instead of returning stale holdings", async () => {
+  test("queues a trailing fresh sync when a fill lands mid-flight and commits post-fill holdings", async () => {
+    const coordinator = new BrokerSyncCoordinator({ jitterMs: () => 0 });
+    const profile: BrokerInstanceConfig = {
+      id: "snaptrade",
+      brokerType: "signed-in",
+      label: "SnapTrade",
+      connectionMode: "snaptrade",
+      config: {},
+      enabled: true,
+    };
+    let markFirstStarted!: () => void;
+    const firstStarted = new Promise<void>((resolve) => { markFirstStarted = resolve; });
+    let releaseFirst!: () => void;
+    const firstGate = new Promise<void>((resolve) => { releaseFirst = resolve; });
+    let snapshotCalls = 0;
+    let brokerShares = 10;
+
+    const adapter = createSignedInBrokerAdapter({
+      request: async <T,>(_broker: string, path: string) => {
+        if (path === "/snapshot") {
+          snapshotCalls += 1;
+          const capturedShares = brokerShares;
+          if (snapshotCalls === 1) {
+            markFirstStarted();
+            await firstGate;
+          }
+          return {
+            accounts: [{ accountId: "ACC-1", name: "Primary", currency: "USD", source: "cloud" }],
+            positions: [{
+              ticker: "AAPL",
+              exchange: "NASDAQ",
+              shares: capturedShares,
+              avgCost: 180,
+              currency: "USD",
+              accountId: "ACC-1",
+            }],
+          } as T;
+        }
+        return [] as T;
+      },
+      findBroker: () => null,
+    });
+
+    const brokers = new Map<string, BrokerAdapter>([["signed-in", adapter]]);
+    const repo = new JsonTickerRepository();
+    let liveConfig: AppConfig = {
+      ...createDefaultConfig("/tmp/gloomberb-sync-overlap-fill"),
+      portfolios: [],
+      brokerInstances: [profile],
+    };
+    const syncNow = async () => {
+      const result = await syncBrokerInstance({
+        config: liveConfig,
+        instanceId: profile.id,
+        brokers,
+        tickerRepository: repo,
+      });
+      liveConfig = result.config;
+      return result;
+    };
+
+    // Hold Sync 1 open with pre-fill holdings (10 shares).
+    const preFillSync = coordinator.run(profile.id, syncNow);
+    await firstStarted;
+    expect(snapshotCalls).toBe(1);
+
+    // Deliver a fill (+5 shares -> 15 total) while Sync 1 is still in flight;
+    // multiple sync requests coalesce into a single trailing read.
+    brokerShares = 15;
+    let postFillSettled = false;
+    const postFillSync = coordinator.run(profile.id, syncNow).then((result) => {
+      postFillSettled = true;
+      return result;
+    });
+    const coalescedSync = coordinator.run(profile.id, syncNow);
+
+    expect(snapshotCalls).toBe(1);
+    expect(postFillSettled).toBe(false);
+
+    // Release the old snapshot: Sync 1 finishes, then one trailing fresh read commits 15 shares.
+    releaseFirst();
+    const firstResult = await preFillSync;
+    const [secondResult, thirdResult] = await Promise.all([postFillSync, coalescedSync]);
+
+    expect(snapshotCalls).toBe(2);
+    expect(firstResult.positions[0]?.shares).toBe(10);
+    expect(secondResult.positions[0]?.shares).toBe(15);
+    expect(thirdResult.positions[0]?.shares).toBe(15);
+    expect((await repo.loadTicker("AAPL"))?.metadata.positions[0]?.shares).toBe(15);
+    coordinator.dispose();
+  });
+
+  test("queues a fresh trailing sync when account exclusions change mid-flight instead of returning stale holdings", async () => {
     const coordinator = new BrokerSyncCoordinator({ jitterMs: () => 0 });
     let markFirstStarted!: () => void;
     const firstStarted = new Promise<void>((resolve) => { markFirstStarted = resolve; });
@@ -1244,9 +1356,6 @@ describe("BrokerSyncCoordinator", () => {
       portfolios: [],
       brokerInstances: [createBrokerInstance()],
     };
-    const inputKeyFor = (config: AppConfig) => JSON.stringify(
-      (config.brokerInstances[0]?.excludedAccounts ?? []).map((entry) => entry.accountId).sort(),
-    );
 
     const runOne = () => {
       const snapshotConfig = liveConfig;
@@ -1259,7 +1368,7 @@ describe("BrokerSyncCoordinator", () => {
     };
 
     // Sync 1 starts with no exclusions and stays in flight inside importPortfolioSnapshot.
-    const firstSync = coordinator.run("demo-broker", runOne, { inputKey: inputKeyFor(liveConfig) });
+    const firstSync = coordinator.run("demo-broker", runOne);
     await firstStarted;
     expect(started).toBe(1);
 
@@ -1272,7 +1381,7 @@ describe("BrokerSyncCoordinator", () => {
       }],
     };
     let secondSettled = false;
-    const secondSync = coordinator.run("demo-broker", runOne, { inputKey: inputKeyFor(liveConfig) })
+    const secondSync = coordinator.run("demo-broker", runOne)
       .then((result) => { secondSettled = true; return result; });
 
     // Still strictly one sync in flight; the post-edit sync is queued, not skipped.
@@ -1289,7 +1398,7 @@ describe("BrokerSyncCoordinator", () => {
     expect(secondResult.positions.map((position) => position.ticker)).toEqual(["AAPL"]);
     expect(secondResult.portfolioIds).toEqual(["broker:demo-broker:ACC-1"]);
 
-    // Even if the in-flight sync fails, a queued sync with updated inputs still runs next.
+    // Even if the in-flight sync fails, a queued trailing sync still runs next.
     let failFirst = true;
     let releaseFailing!: () => void;
     const failingGate = new Promise<void>((resolve) => { releaseFailing = resolve; });
@@ -1297,8 +1406,8 @@ describe("BrokerSyncCoordinator", () => {
       await failingGate;
       if (failFirst) throw new Error("transient failure");
       return "unexpected";
-    }, { inputKey: "old" });
-    const afterFailure = coordinator.run("demo-broker", async () => "updated", { inputKey: "new" });
+    });
+    const afterFailure = coordinator.run("demo-broker", async () => "updated");
     releaseFailing();
     await expect(failing).rejects.toThrow("transient failure");
     expect(await afterFailure).toBe("updated");

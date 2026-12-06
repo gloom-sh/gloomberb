@@ -619,5 +619,36 @@ describe("signedInBrokerAdapter, direct orders (SnapTrade)", () => {
     const afterCancel = await adapter.listAccounts!(profile);
     expect(snapCalls).toBe(4);
     expect(afterCancel[0]!.name).toBe("Post-cancel");
+
+    // An explicit portfolio sync (`importPortfolioSnapshot`) fetches fresh instead of joining an
+    // older in-flight `listAccounts` read, and that older read cannot overwrite the fresher cache.
+    clock += 20_000;
+    let releaseOldList!: () => void;
+    const oldListGate = new Promise<void>((resolve) => { releaseOldList = resolve; });
+    let freshSnapCalls = 0;
+    const freshAdapter = createSignedInBrokerAdapter({
+      request: async <T,>(_broker: string, path: string) => {
+        if (path === "/snapshot") {
+          freshSnapCalls += 1;
+          if (freshSnapCalls === 1) {
+            await oldListGate;
+            return { accounts: [{ accountId: "acct-1", name: "Pre-fill", currency: "USD" }], positions: [] } as T;
+          }
+          return { accounts: [{ accountId: "acct-1", name: "Post-fill", currency: "USD" }], positions: [] } as T;
+        }
+        return [] as T;
+      },
+      findBroker: (id) => (id === "snaptrade" ? SNAPTRADE : null),
+      refreshBrokers: async () => {},
+      now: () => clock,
+    });
+    const staleList = freshAdapter.listAccounts!(profile);
+    const freshSnap = await freshAdapter.importPortfolioSnapshot!(profile);
+    expect(freshSnapCalls).toBe(2);
+    expect(freshSnap.accounts[0]!.name).toBe("Post-fill");
+    releaseOldList();
+    expect((await staleList)[0]!.name).toBe("Pre-fill");
+    expect((await freshAdapter.listAccounts!(profile))[0]!.name).toBe("Post-fill");
+    expect(freshSnapCalls).toBe(2);
   });
 });

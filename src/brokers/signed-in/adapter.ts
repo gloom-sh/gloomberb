@@ -256,6 +256,8 @@ export function createSignedInBrokerAdapter(overrides: Partial<SignedInBrokerAda
   const sharedReads = new Map<string, CachedReadEntry>();
   /** Monotonic generation per profile bumped on order writes so stale in-flight reads cannot repopulate caches. */
   const readGenerations = new Map<string, number>();
+  /** Monotonic sequence per cache key so an older in-flight read cannot overwrite a fresher read's cached value. */
+  const readKeySeqs = new Map<string, number>();
 
   const brokerName = (instance: BrokerInstanceConfig) =>
     deps.findBroker(signedInBrokerId(instance))?.name ?? instance.label;
@@ -357,7 +359,7 @@ export function createSignedInBrokerAdapter(overrides: Partial<SignedInBrokerAda
     instance: BrokerInstanceConfig,
     path: string,
     load: () => Promise<T>,
-    options: { ttlMs?: number; writeCache?: boolean } = {},
+    options: { ttlMs?: number; writeCache?: boolean; joinInFlight?: boolean } = {},
   ): Promise<T> => {
     const key = readCacheKey(instance, path);
     const ttlMs = options.ttlMs ?? 0;
@@ -367,16 +369,24 @@ export function createSignedInBrokerAdapter(overrides: Partial<SignedInBrokerAda
         return Promise.resolve(cached.value as T);
       }
     }
-    const existing = inFlightReads.get(key);
-    if (existing) return existing as Promise<T>;
+    if (options.joinInFlight !== false) {
+      const existing = inFlightReads.get(key);
+      if (existing) return existing as Promise<T>;
+    }
     try {
       guardCooldown(instance);
     } catch (error) {
       return Promise.reject(error);
     }
     const generation = readGenerations.get(instance.id) ?? 0;
+    const seq = (readKeySeqs.get(key) ?? 0) + 1;
+    readKeySeqs.set(key, seq);
     const promise = load().then((result) => {
-      if ((readGenerations.get(instance.id) ?? 0) === generation && (ttlMs > 0 || options.writeCache)) {
+      if (
+        (readGenerations.get(instance.id) ?? 0) === generation
+        && readKeySeqs.get(key) === seq
+        && (ttlMs > 0 || options.writeCache)
+      ) {
         sharedReads.set(key, { fetchedAt: deps.now(), value: result });
       }
       return result;
@@ -403,7 +413,7 @@ export function createSignedInBrokerAdapter(overrides: Partial<SignedInBrokerAda
       { ttlMs },
     );
 
-  const snapshot = (instance: BrokerInstanceConfig, ttlMs = 0) => {
+  const snapshot = (instance: BrokerInstanceConfig, ttlMs = 0, joinInFlight = true) => {
     const path = withAccountChoice(instance, "/snapshot");
     return sharedRead(
       instance,
@@ -417,7 +427,7 @@ export function createSignedInBrokerAdapter(overrides: Partial<SignedInBrokerAda
         },
         { upstreamRead: true },
       ),
-      { ttlMs, writeCache: true },
+      { ttlMs, writeCache: true, joinInFlight },
     );
   };
 
@@ -550,7 +560,7 @@ export function createSignedInBrokerAdapter(overrides: Partial<SignedInBrokerAda
     },
 
     async importPortfolioSnapshot(instance) {
-      const { accounts, positions } = await snapshot(instance);
+      const { accounts, positions } = await snapshot(instance, 0, false);
       return { accounts, positions };
     },
 
