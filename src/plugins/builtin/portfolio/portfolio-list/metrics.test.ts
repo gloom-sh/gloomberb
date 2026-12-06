@@ -17,6 +17,9 @@ import {
 } from "./metrics";
 import { createTestTicker } from "../../../../test-support/ticker";
 import { buildPortfolioHeatmapAssets } from "../../markets/market-heatmap/portfolio";
+import { overlayScreenerQuoteEntries } from "../../../../market-data/quotes/screener-live-quotes";
+import { buildQuoteKey } from "../../../../market-data/selectors";
+import type { QueryEntry } from "../../../../market-data/result-types";
 import { createTestFinancials, createTestQuote } from "../../../../test-support/data-provider";
 
 const createTicker = (overrides: Partial<TickerRecord["metadata"]> = {}) => createTestTicker("AAPL", "Apple Inc.", overrides);
@@ -53,6 +56,12 @@ describe("portfolio-metrics", () => {
     expect(bySymbol.get("BA")?.label).toBe("BA:LSE");
     expect(bySymbol.get("LMT")?.label).toBeUndefined();
     expect(bySymbol.get("^TNX")).toMatchObject({ yieldIndex: true, indexLevel: true, volume: null });
+    // A streamed quote keeps it so, as on every screener board.
+    const tnx = bySymbol.get("^TNX")!;
+    const streamed = createTestQuote({ symbol: "^TNX", price: 5.03, volume: 0, instrumentType: "INDEX", lastUpdated: Date.now() });
+    const entries = new Map<string, QueryEntry<Quote>>([[buildQuoteKey(tnx), { phase: "ready", data: streamed, lastGoodData: streamed,
+      source: "test", fetchedAt: Date.now(), staleAt: null, error: null, attempts: [] }]]);
+    expect(overlayScreenerQuoteEntries([tnx], entries)[0]).toMatchObject({ price: 5.03, volume: null });
   });
 
   // The watchlist showed ^TNX at -1.06% where `quote` said -5.4bp, and its CSV wrote AGE as "◷1d" beside an ISO as_of.
