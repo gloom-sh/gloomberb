@@ -378,3 +378,24 @@ test.each(["mops", "nse"] as const)("TTM skips a mix of %s and vendor quarters w
   };
   expect(computeTTM(quarters)).toBeNull();
 });
+
+test("TTM FCF stays unknown when any quarter lacks reported FCF or CapEx instead of treating missing CapEx as zero", () => {
+  const partialCapex: FinancialStatement[] = [
+    { date: "2025-12-31", currency: "USD", operatingCashFlow: 100, capitalExpenditure: -40, freeCashFlow: 60 },
+    { date: "2026-03-31", currency: "USD", operatingCashFlow: 100 },
+    { date: "2026-06-30", currency: "USD", operatingCashFlow: 100 },
+    { date: "2026-09-30", currency: "USD", operatingCashFlow: 100 },
+  ];
+  const ttmPartial = computeTTM(partialCapex);
+  expect(ttmPartial?.operatingCashFlow).toBe(400);
+  expect(ttmPartial?.capitalExpenditure).toBeUndefined();
+  expect(ttmPartial?.freeCashFlow).toBeUndefined();
+
+  const reported: FinancialStatement[] = dates.map((date) => ({
+    date, currency: "USD", operatingCashFlow: 100, capitalExpenditure: -10, freeCashFlow: 90,
+  }));
+  const ttmReported = computeTTM(reported);
+  expect(ttmReported?.operatingCashFlow).toBe(400);
+  expect(ttmReported?.capitalExpenditure).toBe(-40);
+  expect(ttmReported?.freeCashFlow).toBe(360);
+});

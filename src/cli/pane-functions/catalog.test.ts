@@ -190,6 +190,7 @@ test("the morning's European words lead to the index board, a question asked sig
       ["AF", "XPAR", "Common Stock"],
       ["MLYS", "XNAS", "Common Stock"],
       ["ROP", "XSWX", "Common Stock"],
+      ["ROG", "XNYS", "Common Stock"],
       ["XBI", "ARCX", "ETF"],
     ];
     return new Map(queries.map((query) => [query, listings
@@ -287,6 +288,9 @@ test("the morning's European words lead to the index board, a question asked sig
       "gloom fn RISK ROP:SWX",
       "gloom fn DVD ROP:SWX,XBI",
     ]);
+    expect((await ask("Compare ROG.VX vs XBI in CHF"))[0]?.[0]).toBe("gloom fn CMP ROP:SWX,XBI --currency CHF");
+    expect((await ask("Compare ROG:CH vs XBI in CHF"))[0]?.[0]).toBe("gloom fn CMP ROP:SWX,XBI --currency CHF");
+    expect((await ask("Compare ROG vs XBI"))[0]?.[0]).toBe("gloom fn CMP ROG,XBI");
     expect((await ask("Compare MLYS, ROP:SWX, and XBI in CHF"))[0]?.[0]).toBe("gloom fn CMP MLYS,ROP:SWX,XBI --currency CHF");
     // `catalog pdufa` only advertises CATL, never LITI --type pdufa.
     expect(codes("pdufa")).toContain("CATL");

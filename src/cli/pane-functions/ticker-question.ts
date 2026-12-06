@@ -95,6 +95,8 @@ async function questionTickers(question: string, functionCodes: ReadonlySet<stri
     const symbol = word!.toUpperCase();
     if (venue) {
       if (!venue.includes(":")) candidates.set(`${symbol}:${venue.toUpperCase()}`, { symbol, venue });
+    } else if (symbol.includes(".") && renamedListingFor(symbol)) {
+      candidates.set(symbol, { symbol });
     } else if (cashtag || (mixedCase && word === symbol && /^[A-Z]{2,5}(?:\.[A-Z])?$/.test(symbol)
       && !NOT_TICKERS.has(symbol) && !BANK_WORDS.has(symbol))) {
       candidates.set(symbol, { symbol, cashtag: !!cashtag || candidates.get(symbol)?.cashtag });

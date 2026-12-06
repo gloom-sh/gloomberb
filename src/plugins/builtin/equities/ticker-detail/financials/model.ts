@@ -115,21 +115,7 @@ function statementMetricValue(
 
 /** The figure a row shows for a period: a group's summary line, or the row's own. */
 function financialCellValue(row: FinancialTableRow, statement: FinancialStatement): number | undefined {
-  if (row.kind === "group") {
-    if (!row.summaryKey) return undefined;
-    const direct = statement[row.summaryKey] as number | undefined;
-    if (typeof direct === "number" && Number.isFinite(direct)) return direct;
-    if (
-      row.summaryKey === "freeCashFlow"
-      && typeof statement.operatingCashFlow === "number"
-      && Number.isFinite(statement.operatingCashFlow)
-      && typeof statement.capitalExpenditure === "number"
-      && Number.isFinite(statement.capitalExpenditure)
-    ) {
-      return statement.operatingCashFlow - Math.abs(statement.capitalExpenditure);
-    }
-    return undefined;
-  }
+  if (row.kind === "group") return row.summaryKey ? statement[row.summaryKey] as number | undefined : undefined;
   return statementMetricValue(row, statement);
 }
 
@@ -1020,8 +1006,8 @@ export function financialStatementPeriods(
 function hasLeadLine(lead: FinancialRowDef, statement: FinancialStatement): boolean {
   if (hasFinancialRowValue(lead, [statement])) return true;
   const key = isFinancialGroup(lead) ? lead.summaryKey : lead.key;
-  // A cash-flow statement with both operating cash flow and CapEx (including verified 0) is on file.
-  if (key === "freeCashFlow" && Number.isFinite(statement.operatingCashFlow) && Number.isFinite(statement.capitalExpenditure)) return true;
+  // A cash-flow statement with operating cash flow on file shows its OCF column even when CapEx/FCF are not reported.
+  if (key === "freeCashFlow" && Number.isFinite(statement.operatingCashFlow)) return true;
   const fill = statement.filledFrom;
   if (!key || fill?.source !== "results") return false;
   if (fill.omitted?.some((field) => field === key)) return true;

@@ -381,25 +381,25 @@ describe("the periods behind the past growth and the trailing base", () => {
     expect(ttmBaseNote({ ...model(143, flows), error: "EV unavailable." })).toBeNull();
   });
 
-  test("derives trailing FCF from verified zero CapEx, keeps missing CapEx unknown, and uses fiscal-year FCF margin for half-yearly reporters with FY revenue", () => {
-    const mlysQuarters = [
-      { date: "2025-12-31", currency: "USD", operatingCashFlow: -37_888_000, capitalExpenditure: -15_000 },
-      { date: "2026-03-31", currency: "USD", operatingCashFlow: -39_471_000, capitalExpenditure: 0 },
-      { date: "2026-06-30", currency: "USD", operatingCashFlow: -32_556_000, capitalExpenditure: 0 },
-      { date: "2026-09-30", currency: "USD", operatingCashFlow: -43_096_000, capitalExpenditure: 0 },
+  test("sums reported quarterly FCF, keeps missing CapEx/FCF unknown, and uses fiscal-year FCF margin for half-yearly reporters with FY revenue", () => {
+    const reportedQuarters = [
+      { date: "2025-12-31", currency: "USD", operatingCashFlow: -37_888_000, capitalExpenditure: -15_000, freeCashFlow: -37_903_000 },
+      { date: "2026-03-31", currency: "USD", operatingCashFlow: -39_471_000, capitalExpenditure: 0, freeCashFlow: -39_471_000 },
+      { date: "2026-06-30", currency: "USD", operatingCashFlow: -32_556_000, capitalExpenditure: 0, freeCashFlow: -32_556_000 },
+      { date: "2026-09-30", currency: "USD", operatingCashFlow: -43_096_000, capitalExpenditure: 0, freeCashFlow: -43_096_000 },
     ] as FinancialStatement[];
-    const mlys = projectReverseDcf(
-      { ...financials({ enterpriseValue: 779_000_000, financialCurrency: "USD", marketCapCurrency: "USD" }), quarterlyStatements: mlysQuarters },
+    const reported = projectReverseDcf(
+      { ...financials({ enterpriseValue: 779_000_000, financialCurrency: "USD", marketCapCurrency: "USD" }), quarterlyStatements: reportedQuarters },
       { symbol: "MLYS", discountRate: 0.09 },
     );
-    expect(mlys.missing).toEqual([]);
-    expect(mlys.freeCashFlow).toBe(-153_026_000);
-    expect(mlys.error).toContain("negative");
+    expect(reported.missing).toEqual([]);
+    expect(reported.freeCashFlow).toBe(-153_026_000);
+    expect(reported.error).toContain("negative");
 
     const missingCapex = projectReverseDcf(
       {
         ...financials({ enterpriseValue: 779_000_000, financialCurrency: "USD", marketCapCurrency: "USD" }),
-        quarterlyStatements: mlysQuarters.map(({ capitalExpenditure: _c, ...rest }) => rest) as FinancialStatement[],
+        quarterlyStatements: reportedQuarters.map(({ capitalExpenditure: _c, freeCashFlow: _f, ...rest }) => rest) as FinancialStatement[],
       },
       { symbol: "MLYS", discountRate: 0.09 },
     );

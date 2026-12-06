@@ -117,11 +117,13 @@ function validMetric(
   );
 }
 
-/** A 10-Q newer than the schedule (or standing alone after a debt-free 10-K), whose amounts are facts of that filing on its own balance-sheet date. */
+/** A 10-Q newer than the annual schedule or debt-free 10-K, whose amounts are facts of that filing on its own balance-sheet date. */
 function validQuarter(
   quarter: DebtQuarter,
   latest: DebtMaturitiesPayload["latest"],
+  debtFree: DebtFreeEvidence | null = null,
 ): boolean {
+  const anchor = latest ?? debtFree;
   const fact = (value: DebtFact | null) =>
     value === null ||
     (!!value &&
@@ -139,10 +141,10 @@ function validQuarter(
     isCalendarDay(quarter.asOf) &&
     isCalendarDay(quarter.filed) &&
     quarter.asOf <= quarter.filed &&
-    (!latest || quarter.asOf > latest.asOf) &&
+    (!anchor || quarter.asOf > anchor.asOf) &&
     accession(quarter.accession) &&
     /^10-Q(\/A)?$/.test(quarter.form) &&
-    (latest ? quarter.currency === latest.currency : isCurrencyCode(quarter.currency)) &&
+    (anchor ? quarter.currency === anchor.currency : isCurrencyCode(quarter.currency)) &&
     sourceUrl(quarter.filingUrl) &&
     fact(quarter.current) &&
     fact(quarter.noncurrent) &&
@@ -160,7 +162,8 @@ function validateDebtMaturities(
   if (!data || typeof data !== "object" || !("latestQuarter" in data)) return validateSchedule(data, symbol);
   const { latestQuarter, ...schedule } = data;
   const valid = validateSchedule(schedule, symbol);
-  return latestQuarter != null && validQuarter(latestQuarter, valid.latest) ? data : valid;
+  const debtFree = valid.debtFree === true && !valid.latest ? valid.debtFreeEvidence ?? null : null;
+  return latestQuarter != null && validQuarter(latestQuarter, valid.latest, debtFree) ? data : valid;
 }
 
 function validDebtFree(evidence: DebtFreeEvidence | null | undefined): evidence is DebtFreeEvidence {

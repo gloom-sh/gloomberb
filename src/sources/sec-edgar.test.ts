@@ -1113,8 +1113,8 @@ test("form4TradeText uses securityTitle for derivative-table share classes and f
   })).toBe("COOK TIMOTHY D: Sold 120k shares at $231.50");
 });
 
-test("treats missing CapEx as zero only when the filing cash-flow statement reports no CapEx line on that basis", () => {
-  const verifiedZero = parseCompanyFactsFinancialStatements({
+test("publishes operating cash flow while keeping CapEx and FCF unknown when companyfacts reports no CapEx tag", () => {
+  const noCapexTag = parseCompanyFactsFinancialStatements({
     cik: 1933414,
     facts: {
       "us-gaap": {
@@ -1135,39 +1135,7 @@ test("treats missing CapEx as zero only when the filing cash-flow statement repo
       },
     },
   });
-  expect(verifiedZero.quarterlyStatements[0]?.capitalExpenditure).toBe(0);
-  expect(verifiedZero.quarterlyStatements[0]?.freeCashFlow).toBe(-39_471_000);
-
-  // Comparative CapEx in the same filing or missing cash-flow statement must keep FCF unknown.
-  const partialOrNoCf = parseCompanyFactsFinancialStatements({
-    cik: 1234567,
-    facts: {
-      "us-gaap": {
-        NetCashProvidedByUsedInOperatingActivities: {
-          units: {
-            USD: [
-              { start: "2026-01-01", end: "2026-03-31", val: 50e6, form: "10-Q", fp: "Q1", filed: "2026-05-05", accn: "0001234567-26-000010" },
-              { start: "2027-01-01", end: "2027-03-31", val: 60e6, form: "10-Q", fp: "Q1", filed: "2027-05-05", accn: "0001234567-27-000010" },
-            ],
-          },
-        },
-        NetCashProvidedByUsedInInvestingActivities: {
-          units: {
-            USD: [
-              { start: "2026-01-01", end: "2026-03-31", val: -10e6, form: "10-Q", fp: "Q1", filed: "2026-05-05", accn: "0001234567-26-000010" },
-            ],
-          },
-        },
-        PaymentsToAcquirePropertyPlantAndEquipment: {
-          units: {
-            USD: [
-              { start: "2025-01-01", end: "2025-03-31", val: 12e6, form: "10-Q", fp: "Q1", filed: "2026-05-05", accn: "0001234567-26-000010" },
-            ],
-          },
-        },
-      },
-    },
-  });
-  expect(partialOrNoCf.quarterlyStatements.find((r) => r.date === "2026-03-31")?.freeCashFlow).toBeUndefined();
-  expect(partialOrNoCf.quarterlyStatements.find((r) => r.date === "2027-03-31")?.freeCashFlow).toBeUndefined();
+  expect(noCapexTag.quarterlyStatements[0]?.operatingCashFlow).toBe(-39_471_000);
+  expect(noCapexTag.quarterlyStatements[0]?.capitalExpenditure).toBeUndefined();
+  expect(noCapexTag.quarterlyStatements[0]?.freeCashFlow).toBeUndefined();
 });

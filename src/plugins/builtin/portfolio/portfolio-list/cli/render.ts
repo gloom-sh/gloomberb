@@ -38,7 +38,7 @@ import {
   type PortfolioFuturesTerms,
 } from "../../../../../portfolio/futures-positions";
 import { dailyFuturesHistory, loadPortfolioFuturesTerms, type PortfolioFuturesSources } from "../../../../../portfolio/futures-terms";
-import { loadPurchaseDateCostFx, withPurchaseDateCostFx, type CostFxHistoryClient, type PurchaseDateCostFx } from "../../../../../portfolio/cost-fx";
+import { loadPurchaseDateCostFx, purchaseDateCostFxReading, withPurchaseDateCostFx, type CostFxHistoryClient, type PurchaseDateCostFx } from "../../../../../portfolio/cost-fx";
 import { apiClient } from "../../../../../api-client";
 import { canonicalExchange, isUsListingExchange } from "../../../../../utils/exchanges";
 import { formatReaderDayTime, formatReaderMoment, formatUtcDayTime, parseCellInstant, parseReportTime, readerColumnZoneLabel, withCellZoneLabel } from "../../../../../utils/utc-time";
@@ -391,9 +391,11 @@ interface PortfolioPositionValue {
   /**
    * Only on a lot held in another currency than the portfolio's: the rate its
    * cost converted at (one unit of its currency in the portfolio's, when
-   * bought), or null when it converted at today's rate.
+   * bought), with provenance (`close` + actual close observation date when read
+   * from purchase-date FX history, `saved` when stored on the lot), or null
+   * when it converted at today's rate.
    */
-  costFx?: { rate: number; currency: string } | null;
+  costFx?: { rate: number; currency: string; source?: "close" | "saved"; date?: string } | null;
 }
 
 /** What a row's value is priced at: exported after every other field, so existing columns keep their places. */
@@ -474,8 +476,8 @@ export function costAtTodaysRateNotes(valuation: Pick<PortfolioValuation, "costF
 
 /**
  * Formats a foreign lot's cost-basis FX rate (quoted in standard market convention)
- * with its purchase-date close or entered marker; null for lots in the portfolio's
- * own currency or lots whose cost converts at today's rate.
+ * with its observed FX close date when sourced from daily close history, or a
+ * recorded marker when stored on the lot; null for same-currency or today's-rate lots.
  */
 const COST_FX_DATE_FORMAT = new Intl.DateTimeFormat("en-GB", {
   day: "numeric",
@@ -484,7 +486,7 @@ const COST_FX_DATE_FORMAT = new Intl.DateTimeFormat("en-GB", {
   timeZone: "UTC",
 });
 
-export function costBasisFxLabel(entry: Pick<PortfolioPositionValue, "costFx" | "metrics" | "position">): string | null {
+export function costBasisFxLabel(entry: Pick<PortfolioPositionValue, "costFx" | "metrics">): string | null {
   if (!entry.costFx || !entry.metrics?.positionCurrency) return null;
   const fromUnit = heldCurrencyUnit(entry.metrics.positionCurrency);
   const intoUnit = heldCurrencyUnit(entry.costFx.currency);
@@ -492,11 +494,13 @@ export function costBasisFxLabel(entry: Pick<PortfolioPositionValue, "costFx" | 
   const majorRate = entry.costFx.rate * (fromUnit.divisor / intoUnit.divisor);
   if (!Number.isFinite(majorRate) || majorRate <= 0) return null;
   const quoted = quotedFxPair(fromUnit.currency, intoUnit.currency, majorRate);
-  const dateText = entry.position?.dateAcquired?.trim();
-  const parsed = dateText ? Date.parse(`${dateText}T00:00:00Z`) : Number.NaN;
+  const closeDate = entry.costFx.source === "close" ? entry.costFx.date?.trim() : undefined;
+  const parsed = closeDate && /^\d{4}-\d{2}-\d{2}$/.test(closeDate)
+    ? Date.parse(`${closeDate}T00:00:00Z`)
+    : Number.NaN;
   const qualifier = Number.isFinite(parsed)
     ? ` · ${COST_FX_DATE_FORMAT.format(parsed)} close`
-    : " (entered)";
+    : " (recorded)";
   return `${quoted.pair} ${formatFxRate(quoted.rate)}${qualifier}`;
 }
 
@@ -575,10 +579,14 @@ export async function valuePortfolioPositions({
   const holdings: AllocationHolding[] = [];
   const known = (value: number | null | undefined): number | null => value != null && Number.isFinite(value) ? value : null;
 
-  for (const ticker of purchaseDateFx ? withPurchaseDateCostFx(tickers, purchaseDateFx, currency, id) : tickers) {
-    const futuresTerms = isFuturesTicker(ticker) ? futures?.get(ticker.metadata.ticker) ?? { size: null, settlement: null } : null;
+  for (const rawTicker of tickers) {
+    const futuresTerms = isFuturesTicker(rawTicker) ? futures?.get(rawTicker.metadata.ticker) ?? { size: null, settlement: null } : null;
     // A future's move as FUT and `quote` measure it with its terms.
-    const quote = futuresQuoteFromSettle(quotes.get(ticker.metadata.ticker), futuresTerms);
+    const quote = futuresQuoteFromSettle(quotes.get(rawTicker.metadata.ticker), futuresTerms);
+    // Keep pre-overlay positions so saved --cost-fx rates stay distinct from purchase-date FX closes.
+    const rawSized = withFuturesContractSize(rawTicker, futuresTerms?.size);
+    const rawPositions = rawSized.metadata.positions.filter((position) => position.portfolio === id && position.shares !== 0);
+    const ticker = purchaseDateFx ? withPurchaseDateCostFx([rawTicker], purchaseDateFx, currency, id)[0]! : rawTicker;
     // A lot entered without its contract size takes the one the terms state; the entries keep the saved record.
     const sized = withFuturesContractSize(ticker, futuresTerms?.size);
     const positions = sized.metadata.positions.filter((position) => position.portfolio === id && position.shares !== 0);
@@ -606,7 +614,9 @@ export async function valuePortfolioPositions({
 
     const holding: AllocationHolding = { symbol: ticker.metadata.ticker, held: true, marketValue: 0, units: 0, unitPrice: null };
     holdings.push(holding);
-    for (const position of positions) {
+    for (let positionIndex = 0; positionIndex < positions.length; positionIndex += 1) {
+      const position = positions[positionIndex]!;
+      const rawPosition = rawPositions[positionIndex]!;
       const quoteCurrency = quote?.currency || ticker.metadata.currency || baseCurrency;
       const metrics = getPortfolioPositionMetrics({ ...ticker, metadata: { ...ticker.metadata, positions: [position] } }, id, quoteCurrency, undefined, quote);
       const settlement = futuresTerms?.settlement ?? null;
@@ -626,7 +636,12 @@ export async function valuePortfolioPositions({
         costAtTodaysRate.add(ticker.metadata.ticker);
         (purchaseDateFx && position.dateAcquired ? costFxUnread : costFxUndated).add(ticker.metadata.ticker);
       }
-      const costFx = boughtRate !== null ? { rate: boughtRate, currency } : atTodaysRate ? null : undefined;
+      const closeReading = purchaseDateCostFxReading(rawTicker, rawPosition, purchaseDateFx, currency, id);
+      const costFx = boughtRate !== null
+        ? closeReading
+          ? { rate: boughtRate, currency, source: "close" as const, date: closeReading.date }
+          : { rate: boughtRate, currency, source: "saved" as const }
+        : atTodaysRate ? null : undefined;
       const currentValueBase = resolvePortfolioMarketValue(baseMetrics,
         valuationQuote ? await toBase(valuationQuote.price, quoteCurrency) : null)?.gross ?? null;
       const selectedPnl = resolvePortfolioPositionPnl(baseMetrics,
