@@ -341,11 +341,6 @@ function DividendTickerPane({ focused, width, height, loadData = fetchDividendDa
     () => data?.historyAvailable === false ? [] : buildTrailingCashChartPoints(payments),
     [data?.historyAvailable, payments],
   );
-  // A step through the kit, so an annual raise reads as a stair in the legend's units.
-  const series = useMemo(() => [staticSeries(
-    chartPoints.map((point) => scalarPoint(point.date, point.close)),
-    { id: "ttm-dividend", label: "TTM dividend", color: colors.positive, style: "step", calendarSpaced: true },
-  )], [chartPoints]);
   const formatCash = useCallback((value: number) => formatDistributionAmount(value, currency), [currency]);
   const formatCashAxis = useMemo(
     () => spanAxisFormatter((value, digits) => formatCurrency(value, currency, Math.max(2, digits)), 2),
@@ -367,6 +362,13 @@ function DividendTickerPane({ focused, width, height, loadData = fetchDividendDa
   const link = useChartTableSelection({
     rows: sortedRows, getId: rowKey, getDate: rowDate, selectedId, onSelect: setSelectedKey, focused,
   });
+  // When the chart cursor is pinned to a selected ex-date, date the legend so it never contradicts current TTM/share above.
+  const legendDate = link.cursorDate ? formatDay(link.cursorDate.toISOString().slice(0, 10)) : null;
+  // A step through the kit, so an annual raise reads as a stair in the legend's units.
+  const series = useMemo(() => [staticSeries(
+    chartPoints.map((point) => scalarPoint(point.date, point.close)),
+    { id: "ttm-dividend", label: legendDate ? `TTM dividend (${legendDate})` : "TTM dividend", color: colors.positive, style: "step", calendarSpaced: true },
+  )], [chartPoints, legendDate]);
   // The header row, plus the scrollbar row once the columns overflow the pane.
   const tableChromeRows = chartTableChromeRows(columns, width);
   // One precision down each amount column, in each unit it writes.

@@ -536,6 +536,12 @@ type FundamentalsReportData = TickerFinancials & {
   bankNote?: string | null;
   /** A base currency other than USD: every amount reads with its code (`writesCurrencyCodes`). */
   currencyCodes?: boolean;
+  /** Optional base-currency equivalents for Market Cap / Enterprise Value when `config.baseCurrency` differs from the listing's currency. */
+  baseCurrencyDisplay?: {
+    marketCap?: string;
+    enterpriseValue?: string;
+    fxNotes?: readonly string[];
+  };
 };
 
 /** "Latest quarter 2026-06-30, 10-Q filed 2026-08-06." and the newer quarter's results release, for the lines under a report's figures. */
@@ -594,7 +600,7 @@ function valuationPriceMetrics(financials: FundamentalsReportData): Fundamentals
   const price = (value: number) => formatMarketPriceWithCurrency(value, quote.currency, options);
   const extended = getExtendedSessionDisplay(quote);
   const extendedLabel = extended ? EXTENDED_SESSION_LABELS[extended.session] : "";
-  const closeDate = extended ? headlineCloseDate(quote) : null;
+  const closeDate = headlineCloseDate(quote);
   const printedAt = extendedPrintTime(quote);
   return [
     { label: "Last", text: `${price(session.price)}${closeDate ? cliStyles.muted(` (${closeDayLabel(closeDate)})`) : ""}`, value: session.price, unit: quote.currency },
@@ -634,11 +640,23 @@ function fundamentalsReportMetrics(snapshot: FundamentalsReportData, view: "fund
   const quote = financials.quote;
   const fundamentals = financials.fundamentals;
   const capitalization = viewMarketCapitalization(quote, fundamentals, regularSessionValuationPrice(quote));
+  const marketCapBase = snapshot.baseCurrencyDisplay?.marketCap;
   const marketCap: MetricFigure = capitalization
-    ? { text: `${formatCompact(capitalization.value)} ${capitalization.currency}`, value: capitalization.value, unit: capitalization.currency }
+    ? { text: `${formatCompact(capitalization.value)} ${capitalization.currency}${marketCapBase ? ` (${marketCapBase})` : ""}`, value: capitalization.value, unit: capitalization.currency }
     : { text: "—" };
+  const listingEv = listingEnterpriseView(snapshot);
+  const evBase = snapshot.baseCurrencyDisplay?.enterpriseValue;
+  const evFigure = listingEv.figure
+    ? { ...listingEv.figure, text: `${listingEv.figure.text}${evBase ? ` (${evBase})` : ""}` }
+    : evBase
+      ? (() => {
+        const currency = enterpriseValueCurrency(quote, fundamentals);
+        const reported = reportedEnterpriseValue(fundamentals, currency);
+        return reported != null ? { text: `${formatReportedMoney(reported, currency)} (${evBase})`, value: reported, unit: currency } : undefined;
+      })()
+      : undefined;
   const metrics = withoutStockRows(fundamentalsMetrics(quote, fundamentals, financials.profile, marketCap, computeTickerPriceReturns(financials),
-    fundamentalsCurrency(financials), listingEnterpriseView(snapshot).figure, snapshot.distributions ?? null, snapshot.bondFund ?? null, snapshot.currencyCodes === true,
+    fundamentalsCurrency(financials), evFigure, snapshot.distributions ?? null, snapshot.bondFund ?? null, snapshot.currencyCodes === true,
     trailingEpsFiscalYear(financials), halfYearGrowthPeriod(financials), servedRatesNotMeaningful(fundamentals, financials)),
   resolveTickerInstrumentKind(null, financials) === "fund");
   if (view === "fundamentals") {
@@ -663,7 +681,10 @@ function prepareFundamentalsView(financials: FundamentalsReportData, view: "fund
   const metrics = fundamentalsReportMetrics(financials, view);
   const fund = fundFactsNote(symbol, financials.exchange || quote?.exchangeName, financials, null, financials.fundFacts);
   const bank = view === "fundamentals" && financials.bank ? bankSection(financials.bank, symbol, bankSectionContext(financials)) : null;
-  const notes = fundamentalsNotes(atLivePriceEarnings(financials), metrics, quote?.currency, listingEnterpriseView(financials).note);
+  const notes = [
+    ...fundamentalsNotes(atLivePriceEarnings(financials), metrics, quote?.currency, listingEnterpriseView(financials).note),
+    ...(financials.baseCurrencyDisplay?.fxNotes ?? []),
+  ];
   return { quote, profile, symbol, sectionTitle, metrics, fund, bank, notes };
 }
 

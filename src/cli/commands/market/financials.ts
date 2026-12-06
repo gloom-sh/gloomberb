@@ -9,7 +9,11 @@ import { stalePeriodNote, filledPeriodsNote, financialStatementBasisNote, statem
 import { hasEarlierGfRevenue } from "../../../time-series/fundamentals/history-link";
 import { formatPerShareNumber } from "../../../utils/reported-money";
 import { atReportTtmRate, loadDividendDistributions, loadReportFundFacts, writesCurrencyCodes, exportedDividendFundamentals, renderFundamentalsReport, fundamentalsReportTables } from "../ticker";
+import { enterpriseValueCurrency, listingEnterpriseView } from "../ticker/fundamentals";
 import { createBaseConverter } from "../../base-converter";
+import { baseConversionLabel } from "../../base-conversion-label";
+import { heldCurrencyUnit } from "../../../utils/currency-units";
+import { reportedEnterpriseValue } from "../../../utils/fundamentals";
 import { loadStatementFilings } from "../../statement-filings";
 import { loadBankFigures } from "../../bank-section";
 import { latestFinancialPeriod } from "../../../utils/latest-financial-period";
@@ -147,7 +151,10 @@ export async function runFinancials(rawArgs: string[], ctx: Parameters<CliComman
     const venues = loadBareVenues(listing, market);
     // The statements carry the listing's quote: what says whether the line can have moved, with no read of its own.
     const read = market.dataProvider.getTickerFinancials(
-      listing.request.symbol, listing.request.exchange, { cacheMode: ctx.cliOptions.refresh ? "refresh" : "default" },
+      listing.request.symbol, listing.request.exchange, {
+        cacheMode: ctx.cliOptions.refresh ? "refresh" : "default",
+        ...(view === "valuation" ? { datesChangeBasis: true } : {}),
+      },
     );
     const loaded = await loadForListing(listing, market, ctx, () => read, undefined,
       { command: commandName, noun: commandName === "valuation" ? "valuation data" : commandName, quote: read.then((found) => found.quote ?? null, () => {
@@ -201,9 +208,39 @@ export async function runFinancials(rawArgs: string[], ctx: Parameters<CliComman
         noBondFigures: financials.quote ? noBondFigures(resolveTickerInstrumentKind(listing.saved, financials), fundVenue) : null,
         distribution: distributionBasis(priced.fundamentals?.dividendYield, priced.fundamentals?.dividendYieldBasis === "trailing" ? "trailing" : "forward"),
       }) : null;
+      // When baseCurrency differs from the listing's currency (e.g. baseCurrency=CHF on USD MLYS), show base equivalents on Market Cap and EV.
+      let baseCurrencyDisplay: { marketCap?: string; enterpriseValue?: string; fxNotes?: string[] } | undefined;
+      const baseCurrency = market.config?.baseCurrency?.trim().toUpperCase();
+      if (baseCurrency) {
+        const toUserBase = createBaseConverter(market.dataProvider, baseCurrency);
+        const convertMoney = async (value: number | null | undefined, currency: string | undefined): Promise<string | undefined> => {
+          if (value == null || !Number.isFinite(value) || !currency) return undefined;
+          const unit = heldCurrencyUnit(currency);
+          if (!unit.currency || (unit.currency === baseCurrency && unit.divisor === 1)) return undefined;
+          const major = value / unit.divisor;
+          const converted = unit.currency === baseCurrency ? major : await toUserBase(major, unit.currency);
+          return Number.isFinite(converted) ? `${formatCompact(converted)} ${baseCurrency}` : undefined;
+        };
+        const listingEv = listingEnterpriseView(financials);
+        const evCurrency = listingEv.currency ?? enterpriseValueCurrency(priced.quote, priced.fundamentals);
+        const evValue = listingEv.value ?? reportedEnterpriseValue(priced.fundamentals, evCurrency);
+        const [marketCapBase, enterpriseValueBase] = await Promise.all([
+          convertMoney(capitalization?.value, capitalization?.currency),
+          convertMoney(evValue, evCurrency),
+        ]);
+        const fxMarks = toUserBase.conversions().filter((entry) => entry.currency !== entry.baseCurrency);
+        if (marketCapBase || enterpriseValueBase) {
+          baseCurrencyDisplay = {
+            ...(marketCapBase ? { marketCap: marketCapBase } : {}),
+            ...(enterpriseValueBase ? { enterpriseValue: enterpriseValueBase } : {}),
+            ...(fxMarks.length ? { fxNotes: [`FX: ${fxMarks.map((mark) => baseConversionLabel(mark)).join("; ")}`] } : {}),
+          };
+        }
+      }
       const report = { ...data, distributions: await distributions, statementFilings, bank: bank.bank, bankNote: bank.note, bondFund: bond, fundFacts: facts, taxEquivalent,
         // A base currency other than USD reads every amount with its code, as `ticker` does.
-        currencyCodes: writesCurrencyCodes(market.config) };
+        currencyCodes: writesCurrencyCodes(market.config),
+        ...(baseCurrencyDisplay ? { baseCurrencyDisplay } : {}) };
       ctx.printResult({
         // JSON reads a multiple over a loss as null with its reason, never as a number.
         data: {
