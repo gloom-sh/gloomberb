@@ -5,7 +5,7 @@ import { keepUnfittedTableColumns, unfittedTableColumns } from "../../../compone
 import { blendHex } from "../../../theme/colors";
 import type { ThemeColors } from "../../../theme/colors";
 import { Box, Text, TextAttributes } from "../../../ui";
-import { MISSING_VALUE, displayWidth } from "../../../utils/format";
+import { MISSING_VALUE, displayWidth, formatNumber } from "../../../utils/format";
 
 /**
  * Cells the research data panes share, so attention, hiring, awards, power and the rest read the same
@@ -17,11 +17,11 @@ export const NO_VALUE = MISSING_VALUE;
 
 export const missingCell = (colors: ThemeColors): DataTableCell => ({ text: NO_VALUE, value: null, color: colors.textMuted });
 
-/** A move or a change: green up, red down, quiet at zero. Pass `decimals` so values rounding to zero stay quiet. */
+/** A move or a change: green up, red down, quiet at zero. Pass `decimals` so values formatting as zero stay quiet. */
 export function signedColor(value: number | null | undefined, colors: ThemeColors, decimals?: number): string {
   if (value == null || !Number.isFinite(value)) return colors.textMuted;
-  const rounded = decimals == null ? value : Number(value.toFixed(decimals));
-  return rounded === 0 ? colors.textMuted : rounded > 0 ? colors.positive : colors.negative;
+  if (decimals != null && !/[1-9]/.test(formatNumber(Math.abs(value), decimals))) return colors.textMuted;
+  return value === 0 ? colors.textMuted : value > 0 ? colors.positive : colors.negative;
 }
 
 /** `6758:JPX` reads as the symbol, with the venue after it in a quieter colour. */

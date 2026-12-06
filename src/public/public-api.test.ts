@@ -37,6 +37,9 @@ test("public number formatters and signedColor round before picking sign and ton
   expect(formatNumber(-0.004, 2)).toBe("0.00");
   expect(formatNumber(-0.005, 2)).toBe("-0.01");
   expect(formatNumber(0.004, 2)).toBe("0.00");
+  expect(formatNumber(0.015, 2)).toBe("0.02");
+  expect(formatNumber(-0.015, 2)).toBe("-0.02");
+  expect(formatNumber(1.15, 1)).toBe("1.2");
   expect(formatNumber(0, 0)).toBe("0");
   expect(formatNumber(-0.004, 0)).toBe("0");
   expect(formatNumber(-0, 2)).toBe("0.00");
@@ -55,6 +58,8 @@ test("public number formatters and signedColor round before picking sign and ton
   expect(signedColor(-0.005, colors, 2)).toBe("red");
   expect(signedColor(0.004, colors, 2)).toBe("neutral");
   expect(signedColor(0.005, colors, 2)).toBe("green");
+  expect(signedColor(0.015, colors, 2)).toBe("green");
+  expect(signedColor(-0.015, colors, 2)).toBe("red");
   expect(signedColor(0, colors, 0)).toBe("neutral");
   expect(signedColor(-0.4, colors, 0)).toBe("neutral");
   expect(signedColor(-0.5, colors, 0)).toBe("red");
@@ -65,6 +70,8 @@ test("public number formatters and signedColor round before picking sign and ton
   expect(attentionSigned(-0.004)).toBe("0.00");
   expect(attentionSigned(-0.005)).toBe("-0.01");
   expect(attentionSigned(0.004)).toBe("0.00");
+  expect(attentionSigned(0.015)).toBe("+0.02");
+  expect(attentionSigned(-0.015)).toBe("-0.02");
   expect(attentionSigned(0, "", 0)).toBe("0");
 });
 

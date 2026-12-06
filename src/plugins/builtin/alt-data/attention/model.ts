@@ -12,9 +12,9 @@ export const WINDOWS = [{ value: "now", label: "Now" }, { value: "today", label:
 export const number = (value: number | null | undefined, digits = 0) => value == null ? MISSING_VALUE : formatNumber(value, digits);
 export const signed = (value: number | null | undefined, suffix = "", digits = 2) => {
   if (value == null || !Number.isFinite(value)) return MISSING_VALUE;
-  const rounded = Number(value.toFixed(digits));
-  const normalized = rounded === 0 ? 0 : rounded;
-  return `${normalized > 0 ? "+" : ""}${formatNumber(normalized, digits)}${suffix}`;
+  const body = formatNumber(Math.abs(value), digits);
+  if (!/[1-9]/.test(body)) return `${body}${suffix}`;
+  return `${value > 0 ? "+" : "-"}${body}${suffix}`;
 };
 export const date = (value: string | null | undefined) => value ? value.slice(0, 16).replace("T", " ") + " UTC" : MISSING_VALUE;
 /** A time in a column whose header already says UTC. */
