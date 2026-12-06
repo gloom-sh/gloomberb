@@ -15,6 +15,8 @@ import { baseConversionLabel } from "../../../../cli/base-conversion-label";
 import { loadScenarioFx, netPremiumTotal, scenarioMoneyTotals, scenarioNeedsFx } from "./base-totals";
 import { cashSecuredPut, cspReportEntries, loadNextEarningsDate } from "./csp";
 import { formatSpotTime } from "../options/model-spot";
+import { formatDay } from "../../../../components/ui/day-cell";
+import { readerDate } from "../../../../utils/utc-time";
 import { amountUnit, buildScenario, currencyLabel, exportPercent, parseLegs, scenarioDateLabels, scenarioDayText, scenarioValueUnit } from "./model";
 import { hedgeInputsFromSettings, hedgeReportEntries, scenarioHedgeBudget, seededLegQuotes } from "./hedge";
 import { collarReportEntries, scenarioCollar } from "./collar";
@@ -32,6 +34,12 @@ const premium = (value: unknown) => typeof value === "number"
   ? value.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 4, useGrouping: false }) : MISSING_VALUE;
 /** Entry prices and spot are quoted per share of the underlying. */
 const PRICE_UNIT = "per share";
+/** Formats a valuation timestamp on the reader's clock, adding its UTC day when local and UTC dates differ (so it aligns with the UTC scenario grid). */
+const formatValuedTime = (time: number): string => {
+  const local = formatSpotTime(time);
+  const utcDay = new Date(time).toISOString().slice(0, 10);
+  return readerDate(time) !== utcDay ? `${local} (${formatDay(utcDay)} UTC)` : local;
+};
 /** The Valuation entries, in model order, with the unit each is in. */
 const VALUATION_LABELS: Record<string, (currency: string) => string> = {
   price: () => "Value", pnl: () => "P&L", delta: () => "Delta (shares)", gamma: () => "Gamma (shares per 1.00 move)",
@@ -187,9 +195,9 @@ export const optionsScenarioHeadless: HeadlessPaneDefinition<"bundle"> = {
           ...(position!.unhedgedShares ? [{ key: "unhedgedShares", label: "Unhedged odd lot", value: position!.unhedgedShares, unit: "shares" }] : []),
           // The figures are valued at the scenario date; its spot, IVs and rate are as of the position's own time.
           ...(scenario.controls.date !== position!.asOf ? [
-            { key: "asOf", label: "As of", value: new Date(position!.asOf).toISOString(), formatted: formatSpotTime(position!.asOf) },
-            { key: "valuedAt", label: "Valued at", value: new Date(scenario.controls.date).toISOString(), formatted: formatSpotTime(scenario.controls.date) },
-          ] : [{ key: "asOf", label: "Valued at", value: new Date(position!.asOf).toISOString(), formatted: formatSpotTime(position!.asOf) }]),
+            { key: "asOf", label: "As of", value: new Date(position!.asOf).toISOString(), formatted: formatValuedTime(position!.asOf) },
+            { key: "valuedAt", label: "Valued at", value: new Date(scenario.controls.date).toISOString(), formatted: formatValuedTime(scenario.controls.date) },
+          ] : [{ key: "asOf", label: "Valued at", value: new Date(position!.asOf).toISOString(), formatted: formatValuedTime(position!.asOf) }]),
           { key: "rate", label: "Rate", value: exportPercent(position!.rate), unit: "%", formatted: percent(position!.rate) },
           // A yield read as 0 because no dividend was paid, or the dividend stopped, says so; a stated or typed one is the figure alone.
           { key: "dividendYield", label: "Dividend yield", value: exportPercent(position!.dividendYield), unit: "%", formatted: percent(position!.dividendYield)
@@ -211,7 +219,7 @@ export const optionsScenarioHeadless: HeadlessPaneDefinition<"bundle"> = {
           { key: "maxLoss", label: "Max loss", value: scenario.expiryRisk.maxLoss, unit: exportPer, formatted: scenario.expiryRisk.unlimitedLoss ? "Unlimited" : money(scenario.expiryRisk.maxLoss) },
           ...(scenario.expiryRisk.reason ? [{ key: "limitation", label: "Limitation", value: scenario.expiryRisk.reason }] : []),
         ] },
-        { title: `Scenario grid (P&L, ${per})`, columns: [
+        { title: `Scenario grid (P&L, ${per} · UTC dates)`, columns: [
           { key: "spot", header: "Spot/share", format: money },
           { key: "move", header: "Move", format: (value) => typeof value === "number" && Number.isFinite(value) ? `${(value * 100).toFixed(1)}%` : MISSING_VALUE },
           ...scenarioDateLabels(scenario.dates).map((label, index) => ({ key: `date${index}`, header: label, textHeader: scenarioDayText(label), format: money })),
@@ -222,7 +230,7 @@ export const optionsScenarioHeadless: HeadlessPaneDefinition<"bundle"> = {
           ...(fx ? scenarioMoneyTotals(scenario).map(({ key, label, value, unlimited }) => ({ key, label,
             value: value == null ? null : value * fx.factor, unit: base, formatted: unlimited ? "Unlimited" : money(value == null ? null : value * fx.factor) })) : []),
         ] }] : []),
-        ...(fx ? [{ title: `Scenario grid (P&L, ${base})`, columns: [
+        ...(fx ? [{ title: `Scenario grid (P&L, ${base} · UTC dates)`, columns: [
           { key: "spot", header: `Spot/share (${exportCurrency})`, format: money },
           ...scenarioDateLabels(scenario.dates).map((label, index) => ({ key: `date${index}`, header: label, textHeader: scenarioDayText(label), format: money })),
         ], rows: scenario.grid.map((row) => ({ spot: row.spot,

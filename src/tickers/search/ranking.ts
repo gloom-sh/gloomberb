@@ -502,12 +502,11 @@ export function rankTickerSearchItems<T extends Pick<TickerSearchRankableItem, "
     ) {
       // Letters mixed with digits (4NVDA, NVDC34, 0R1I) mark a leveraged
       // product, a depositary receipt or a secondary venue's code filed under
-      // the issuer's name, never its primary listing. All-digit symbols are
-      // Tokyo, Shanghai and Hong Kong primaries and must not be touched.
-      // Provider order is trusted for real listings of one issuer, but it put
-      // a Milan 4x product above NVDA, so mixed codes yield first.
-      const aSynthetic = isMixedCode(a.item.label);
-      const bSynthetic = isMixedCode(b.item.label);
+      // the issuer's name, never its primary listing. All-digit symbols (Tokyo,
+      // Shanghai, Hong Kong), SGX primary codes (D05, 5E2) and B3 primary codes
+      // (PETR3, PETR4) are primary listings and must not be penalized.
+      const aSynthetic = isMixedCode(a.item);
+      const bSynthetic = isMixedCode(b.item);
       if (aSynthetic !== bSynthetic) return aSynthetic ? 1 : -1;
       // A company searched by name leads with its home listing when the
       // provider types the other line as a receipt. An exact ticker search
@@ -1035,8 +1034,15 @@ function byProviderRank(a: { item: Partial<TickerSearchRankableItem>; index: num
   return (a.item.providerRank ?? Number.POSITIVE_INFINITY) - (b.item.providerRank ?? Number.POSITIVE_INFINITY) || a.index - b.index;
 }
 
-function isMixedCode(label: string): boolean {
-  const symbol = label.split(".")[0] ?? label;
+/** B3's primary equity/ETF codes: four letters plus class digits (PETR3, PETR4, BOVA11). */
+const B3_PRIMARY_CODE = /^[A-Z]{4}\d{1,2}$/i;
+
+function isMixedCode(item: Pick<TickerSearchRankableItem, "label"> & Partial<TickerSearchRankableItem>): boolean {
+  const exchange = canonicalExchange(item.exchangeLabel || item.right || item.primaryExchangeLabel);
+  if (exchange === "SGX") return false;
+  const raw = parsePublicTickerKey(item.symbol || item.label).symbol;
+  const symbol = raw.split(".")[0] ?? raw;
+  if (exchange === "B3" && B3_PRIMARY_CODE.test(symbol)) return false;
   return /\d/.test(symbol) && /[A-Za-z]/.test(symbol);
 }
 

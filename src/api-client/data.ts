@@ -888,11 +888,23 @@ export class CloudDataApi {
   }
 
   async #marketShortReport<T>(path: string, symbol: string, fallbackMessage: string, exchange?: string, asOf?: string): Promise<T> {
-    const response = await this.request<CloudMarketResponse<T>>(
-      queryPath(`/market/${path}`, { symbol, exchange, asOf: asOf || undefined }),
-    );
-    if (!response.data) throw new Error(response.message || fallbackMessage);
-    return response.data;
+    try {
+      const response = await this.request<CloudMarketResponse<T>>(
+        queryPath(`/market/${path}`, { symbol, exchange, asOf: asOf || undefined }),
+      );
+      if (!response.data) throw new Error(response.message || fallbackMessage);
+      return response.data;
+    } catch (error) {
+      if (error instanceof ApiRequestError && error.status === 401) {
+        const subject = fallbackMessage.replace(/ unavailable\.?$/, "");
+        throw new ApiRequestError(
+          `${subject} requires a free Gloom Cloud sign-in: open the app (gloom) and log in or sign up free from the command bar (Ctrl+P, Log In or Sign Up).`,
+          401,
+          error.retryAfterMs,
+        );
+      }
+      throw error;
+    }
   }
 
   getJpxShortPositions(symbol: string, asOf?: string): Promise<JpxShortPositions> {

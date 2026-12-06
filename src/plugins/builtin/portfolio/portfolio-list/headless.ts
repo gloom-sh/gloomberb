@@ -41,6 +41,7 @@ import {
 } from "./cli/render";
 import type { PortfolioValuationBasis } from "../../../../portfolio/valuation-basis";
 import { futuresQuantityText, isFuturesTicker } from "../../../../portfolio/futures-positions";
+import { isOptionTicker, optionContractSizeLabel, positionContractMultiplier } from "../../../../portfolio/position-metrics";
 import { dailyFuturesHistory, loadPortfolioFuturesTerms } from "../../../../portfolio/futures-terms";
 import { loadPurchaseDateCostFx } from "../../../../portfolio/cost-fx";
 import {
@@ -474,8 +475,12 @@ async function portfolioHoldings(
         ...priced,
         // Only on a ticker held in several lots: `lots` says the allocation on its first row is the whole position's, `lotWeight` is this lot's own share.
         ...(lots > 1 ? { lots, lotWeight: lotWeight(marketValue, allocation.weightBase) } : {}),
-        // Only on a future: `shares` counts contracts, each `contractMultiplier` units of the price, as the exchange sizes it.
-        ...(contract && position ? { contractMultiplier: position.multiplier ?? null, contractSize: contract.size?.size ?? null } : {}),
+        // Futures and listed options count contracts, each `contractMultiplier` units of the price.
+        ...(contract && position ? { contractMultiplier: position.multiplier ?? null, contractSize: contract.size?.size ?? null }
+          : entry.metrics?.isOption && position ? (() => {
+            const multiplier = positionContractMultiplier(ticker, position);
+            return { contractMultiplier: multiplier, contractSize: multiplier && multiplier > 1 ? optionContractSizeLabel(multiplier) : null };
+          })() : {}),
         ...(costFxMark ? { costFxMark } : {}),
       };
     });
@@ -670,7 +675,12 @@ async function portfolioPeriodHoldings(
       exchange: ticker?.metadata.exchange || null,
       assetCategory: ticker?.metadata.assetCategory ?? null,
       shares,
-      ...(ticker && isFuturesTicker(ticker) ? { contractSize: futures.get(row.symbol)?.size?.size ?? null } : {}),
+      ...(ticker && isFuturesTicker(ticker) ? { contractSize: futures.get(row.symbol)?.size?.size ?? null }
+        : ticker && isOptionTicker(ticker) ? (() => {
+          const lot = ticker.metadata.positions.find((position) => position.portfolio === target.id && position.shares !== 0);
+          const multiplier = lot ? positionContractMultiplier(ticker, lot) : null;
+          return multiplier && multiplier > 1 ? { contractMultiplier: multiplier, contractSize: optionContractSizeLabel(multiplier) } : {};
+        })() : {}),
       priceCurrency: row.currency,
       startDay: row.start?.day ?? null,
       startPrice: row.start?.price ?? null,

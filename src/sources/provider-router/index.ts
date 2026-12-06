@@ -60,7 +60,7 @@ import { collectCapabilityRouteSources, mergeRouteSourcesById, normalizeRouteSou
 import type { ProviderRouterCoreDeps } from "./route-types";
 import { withProviderConnectionHealth } from "./connection-health";
 import { secFilingsPageFromList } from "./sec-filings-page";
-import { withFiledTrailingEps } from "../../time-series/filed-trailing-eps";
+import { withFiledTrailingEps, withFiledTrailingIncome } from "../../time-series/filed-trailing-eps";
 import { withShareMultiples } from "../../utils/share-multiples";
 import { mayPredateSplit, withStatementsOnTradingBasis } from "../../market-data/statement-split-basis";
 import { settleWithin } from "../../utils/async-deadline";
@@ -82,7 +82,7 @@ const SEC_FILINGS_LIST_LIMIT = 20_000;
  * (withFiledTrailingEps), and none where the price over it is no multiple of the share (withShareMultiples).
  */
 const withTrailingMultiples = <T extends Parameters<typeof withFiledTrailingEps>[0] & Parameters<typeof withShareMultiples>[0]>(financials: T): T =>
-  withShareMultiples(withFiledTrailingEps(financials));
+  withShareMultiples(withFiledTrailingIncome(withFiledTrailingEps(financials)));
 
 const providerLog = debugLog.createLogger("asset-data-router");
 

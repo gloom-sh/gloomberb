@@ -17,6 +17,7 @@ import { DEFAULT_OPTION_CALC_DRAFT } from "../../plugins/builtin/derivatives/opt
 import { isMarkedChain, optionChainAsOf, optionIvFields } from "../../plugins/builtin/shared/volatility/option-export";
 import { expiryIsoDate, OPTION_EXPIRATION_PLACEHOLDER, parseOptionExpiration, settlementStampTime } from "../../utils/option-expiry";
 import { loadModelDividendYield } from "../../market-data/model-dividend-yield";
+import { atRegularSessionPrice } from "../../market-data/quotes/regular-session-valuation";
 import { formatReaderTime, parseInstant } from "../../utils/utc-time";
 import { takeOption } from "./command-utils";
 
@@ -183,7 +184,8 @@ export async function loadOptionModelInputs(
   const current = [await quote, financials?.quote]
     .find((candidate) => candidate && candidate.stale !== true && isFiniteNumber(candidate.price) && candidate.price > 0);
   const { symbol, exchange } = listing.request;
-  const dividend = await loadModelDividendYield(financials?.fundamentals, symbol,
+  const priced = financials ? atRegularSessionPrice({ quote: current ?? financials.quote, fundamentals: financials.fundamentals }) : null;
+  const dividend = await loadModelDividendYield(priced?.fundamentals, symbol,
     dataProvider.getCorporateActions ? () => dataProvider.getCorporateActions!(symbol, exchange) : null);
   return {
     ...(current ? { spot: current.price, quote: current } : {}),

@@ -3,6 +3,7 @@ import { resolveCurrencyUnit } from "../utils/currency-units";
 import { dateScopedEarnings, listingOwnsSeries, priceScopedEarnings } from "../utils/statement-scope";
 import { areNearbyFinancialPeriodEnds, financialAvailabilityTime, statementFieldAvailability } from "../utils/financial-statements";
 import { extractFundamentalSeries, knownWhenFiled } from "./fundamentals";
+import { sourceStatements } from "./fundamentals/source-statements";
 import type { SecuritySeriesSource, TimeSeriesPoint } from "./types";
 import { statementsMovedAcross } from "../market-data/statement-split-basis";
 
@@ -194,4 +195,49 @@ export function withFiledTrailingEps<T extends TrailingEpsInputs>(financials: T,
     trailingEpsPeriodEnd: filed.periodEnd,
   };
   return { ...financials, fundamentals: next };
+}
+
+/** Maximum days between the latest quarterly statement and the latest 4-quarter TTM statement. */
+const FILED_INCOME_MAX_LAG_DAYS = 100;
+
+/**
+ * Reconciles undated (or older-dated) headline trailing revenue, net income and profit margin
+ * with the same four filed quarters FA sums into TTM, dating `trailingPeriodEnd` to that quarter.
+ * Only applies when statements are in the same reporting currency, the latest 4-quarter TTM is
+ * current, and any served positive revenue is within `SERVED_EPS_RATIO_LIMIT` of the filed sum.
+ */
+export function withFiledTrailingIncome<T extends TrailingEpsInputs>(financials: T, now = Date.now()): T {
+  const fundamentals = financials.fundamentals;
+  if (!fundamentals || financials.statementScope || !listingOwnsSeries(financials) || isReceipt(financials)) return financials;
+  const latestQ = financials.quarterlyStatements
+    .map((row) => Date.parse(row.date))
+    .filter(Number.isFinite)
+    .reduce((max, time) => Math.max(max, time), -Infinity);
+  if (!Number.isFinite(latestQ)) return financials;
+  const trailing = sourceStatements(financials, "ttm").statements;
+  const statement = trailing.findLast((row) =>
+    finite(row.totalRevenue) && row.totalRevenue > 0 && finite(row.netIncome),
+  );
+  if (!statement) return financials;
+  const periodEnd = statement.date.slice(0, 10);
+  const periodMs = Date.parse(periodEnd);
+  if (!Number.isFinite(periodMs) || now - periodMs > STALE_TRAILING_EPS_MS
+    || latestQ - periodMs > FILED_INCOME_MAX_LAG_DAYS * DAY_MS) return financials;
+  const existingEnd = fundamentals.trailingPeriodEnd?.slice(0, 10);
+  if (existingEnd && /^\d{4}-\d{2}-\d{2}$/.test(existingEnd) && existingEnd >= periodEnd) return financials;
+  const stmtCurrency = resolveCurrencyUnit(statement.currency ?? financials.financialCurrency);
+  const blockCurrency = resolveCurrencyUnit(fundamentals.financialCurrency || financials.quote?.currency);
+  if (!stmtCurrency.currency || stmtCurrency.divisor !== 1 || stmtCurrency.currency !== blockCurrency.currency) return financials;
+  if (positive(fundamentals.revenue) && !withinServedRatio(statement.totalRevenue!, fundamentals.revenue)) return financials;
+  const { netIncomeBasis: _basis, ...rest } = fundamentals;
+  return {
+    ...financials,
+    fundamentals: {
+      ...rest,
+      revenue: statement.totalRevenue!,
+      netIncome: statement.netIncome!,
+      profitMargin: statement.netIncome! / statement.totalRevenue!,
+      trailingPeriodEnd: periodEnd,
+    },
+  };
 }

@@ -6,6 +6,7 @@ import { useLiveTickerFinancialsMap } from "../../../../state/hooks/live-ticker-
 import type { TickerRecord } from "../../../../types/ticker";
 import { getPortfolioPositionValue } from "../../../../portfolio/position-value";
 import { isFuturesTicker } from "../../../../portfolio/futures-positions";
+import { isOptionTicker, positionContractMultiplier } from "../../../../portfolio/position-metrics";
 import { calculatePortfolioSummaryTotals } from "../../portfolio/portfolio-list/metrics";
 import { buildTrackedCurrencies, getCollectionTickersFromConfig } from "../../portfolio/portfolio-list/pane/data";
 import type { SymbolExposure } from "./model";
@@ -13,7 +14,7 @@ import type { SymbolExposure } from "./model";
 const NO_INSTRUMENT_OPTIONS = {};
 
 function holdsOptions(ticker: TickerRecord): boolean {
-  if (ticker.metadata.assetCategory === "OPT") return true;
+  if (isOptionTicker(ticker)) return true;
   if (ticker.metadata.broker_contracts?.some((contract) => contract.secType === "OPT")) return true;
   // A future's multiplier is its contract size, not an option's: its value carries no premium.
   if (isFuturesTicker(ticker)) return false;
@@ -105,7 +106,7 @@ export function useBookExposure(collectionId: string | null): BookExposure {
       const optionNotional = options && spot
         ? ticker.metadata.positions
           .filter((position) => !portfolioId || position.portfolio === portfolioId)
-          .reduce((total, position) => total + Math.abs(position.shares) * (position.multiplier ?? 1) * spot, 0)
+          .reduce((total, position) => total + Math.abs(position.shares) * (positionContractMultiplier(ticker, position) ?? 1) * spot, 0)
         : 0;
       bySymbol.set(symbol, { symbol, value, optionNotional, hasOptions: options });
     }

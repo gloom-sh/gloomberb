@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { createDefaultConfig } from "../types/config";
+import { createDefaultConfig, type ColumnConfig } from "../types/config";
 import type { TickerPosition, TickerRecord } from "../types/ticker";
 import {
   adoptFirstPositionCurrency,
@@ -9,6 +9,7 @@ import {
   deleteWatchlist,
   hasOpenPortfolioPositions,
   LotCostFxMergeError,
+  positionQuantityLabel,
   removeTickerFromPortfolio,
   resolveManualPositionCurrency,
   setManualPortfolioPosition,
@@ -16,6 +17,16 @@ import {
   type SetManualPortfolioPositionInput,
   hundredthsCostSlip,
 } from "./mutations";
+import {
+  defaultOptionContractMultiplier,
+  getPortfolioPositionMetrics,
+  hasUnknownOptionMultiplier,
+  isOptionTicker,
+  positionContractMultiplier,
+  resolvePortfolioMarketValue,
+  resolvePortfolioPositionPnl,
+} from "./position-metrics";
+import { getColumnValue, getSortValue, type ColumnContext } from "./column-values";
 import { portfolioCashBalances } from "./cash-balances";
 import { createTestTicker } from "../test-support/ticker";
 import { resolvePortfolioTotalsCurrency } from "./totals-currency";
@@ -336,5 +347,132 @@ describe("portfolio-list mutations", () => {
     expect(all.removed.map((balance) => balance.currency)).toEqual(["TRY", "USD"]);
     expect(all.config.portfolios[0]).toEqual({ id: "ist", name: "Istanbul", currency: "USD" });
     expect(clearPortfolioCash(all.config, "ist").removed).toEqual([]);
+  });
+
+  test("standard OCC option legs count contracts with a 100x multiplier everywhere, while adjusted roots do not guess", () => {
+    const put = createTestTicker("AVGO270319P00290000", "AVGO Mar 19 2027 290 Put", {
+      portfolios: ["main"],
+      positions: [{ portfolio: "main", shares: 100, avgCost: 22, currency: "USD", broker: "manual" }],
+    });
+    const shortCall = createTestTicker("AVGO270319C00350000", "AVGO Mar 19 2027 350 Call", {
+      portfolios: ["main"],
+      positions: [{ portfolio: "main", shares: -100, avgCost: 24.62, currency: "USD", broker: "manual" }],
+    });
+    const adjusted = createTestTicker("AVGO1270319P00290000", "AVGO1 Adjusted Put", {
+      portfolios: ["main"],
+      positions: [{ portfolio: "main", shares: 10, avgCost: 5, currency: "USD", broker: "manual" }],
+    });
+
+    expect(isOptionTicker(put)).toBe(true);
+    expect(positionQuantityLabel(put)).toBe("Contracts");
+    expect(defaultOptionContractMultiplier(put)).toBe(100);
+    expect(positionContractMultiplier(put, put.metadata.positions[0]!)).toBe(100);
+    expect(hasUnknownOptionMultiplier(put, "main")).toBe(false);
+    expect(() => setManualPortfolioPosition(put, "main", { shares: 0, avgCost: 22, currency: "USD" }))
+      .toThrow("Contracts cannot be 0. Enter a negative number for a short.");
+
+    // Adjusted OCC roots (digit suffix) must not assume 100 shares per contract.
+    expect(isOptionTicker(adjusted)).toBe(true);
+    expect(defaultOptionContractMultiplier(adjusted)).toBeNull();
+    expect(positionContractMultiplier(adjusted, adjusted.metadata.positions[0]!)).toBe(1);
+    expect(hasUnknownOptionMultiplier(adjusted, "main")).toBe(true);
+
+    // +100 contracts @ $22.00 cost / $24.50 mark (+$1.25 day move) values at $220,000 cost, $245,000 MV, +$12,500 day move.
+    const putQuote = { symbol: "AVGO270319P00290000", price: 24.5, change: 1.25, changePercent: 5.38, currency: "USD", lastUpdated: 1 };
+    const putMetrics = getPortfolioPositionMetrics(put, "main", "USD", undefined, putQuote);
+    expect(putMetrics.isOption).toBe(true);
+    expect(putMetrics.multiplierHint).toBe(100);
+    expect(putMetrics.totalCost).toBeCloseTo(220_000, 6);
+    expect(resolvePortfolioMarketValue(putMetrics, putQuote.price)?.net).toBeCloseTo(245_000, 6);
+    const colCtx: ColumnContext = { activeTab: "main", baseCurrency: "USD", exchangeRates: new Map(), now: Date.parse("2026-12-05T15:00:00Z") };
+    const putFin = { quote: putQuote, annualStatements: [], quarterlyStatements: [], priceHistory: [] };
+    const col = (id: string, label: string): ColumnConfig => ({ id, label, width: 12, align: "right" });
+    expect(getColumnValue(col("shares", "QTY"), put, putFin, colCtx).text).toBe("100 × 100 sh");
+    expect(getSortValue(col("cost_basis", "COST"), put, putFin, colCtx)).toBeCloseTo(220_000, 6);
+    expect(getSortValue(col("mkt_value", "MV"), put, putFin, colCtx)).toBeCloseTo(245_000, 6);
+    expect(getSortValue(col("pnl", "P&L"), put, putFin, colCtx)).toBeCloseTo(25_000, 6);
+    expect(getSortValue(col("day_pnl", "DAY"), put, putFin, colCtx)).toBeCloseTo(12_500, 6);
+
+    const callQuote = { symbol: "AVGO270319C00350000", price: 24.62, change: -0.5, changePercent: -1.99, currency: "USD", lastUpdated: 1 };
+    const callMetrics = getPortfolioPositionMetrics(shortCall, "main", "USD", undefined, callQuote);
+    expect(callMetrics.totalCost).toBeCloseTo(246_200, 6);
+    expect(resolvePortfolioMarketValue(callMetrics, callQuote.price)?.net).toBeCloseTo(-246_200, 6);
+    const callFin = { quote: callQuote, annualStatements: [], quarterlyStatements: [], priceHistory: [] };
+    expect(getColumnValue(col("shares", "QTY"), shortCall, callFin, colCtx).text).toBe("-100 × 100 sh");
+    expect(getSortValue(col("mkt_value", "MV"), shortCall, callFin, colCtx)).toBeCloseTo(-246_200, 6);
+    expect(getSortValue(col("day_pnl", "DAY"), shortCall, callFin, colCtx)).toBeCloseTo(5_000, 6);
+  });
+
+  test("FOP and non-US/non-USD OCC-shaped lots do not default to 100x, broker cost semantics stay intact, and explicit multiplier takes precedence", () => {
+    // 1. Options on futures (FOP) and non-US/non-USD contracts must never infer a 100x equity-option multiplier.
+    const fop = createTestTicker("AVGO270319P00290000", "Futures Option", {
+      assetCategory: "FOP",
+      exchange: "CME",
+      portfolios: ["main"],
+      positions: [{ portfolio: "main", shares: 2, avgCost: 15, currency: "USD", broker: "manual" }],
+    });
+    const fopNoExchange = createTestTicker("AVGO270319P00290000", "FOP Without Venue", {
+      assetCategory: "FOP",
+      exchange: "",
+      portfolios: ["main"],
+      positions: [{ portfolio: "main", shares: 2, avgCost: 15, currency: "USD", broker: "manual" }],
+    });
+    const foreignOpt = createTestTicker("AVGO270319P00290000", "Eurex Option", {
+      assetCategory: "OPT",
+      exchange: "XETRA",
+      currency: "EUR",
+      portfolios: ["main"],
+      positions: [{ portfolio: "main", shares: 2, avgCost: 15, currency: "EUR", broker: "manual" }],
+    });
+    for (const nonStandard of [fop, fopNoExchange, foreignOpt]) {
+      expect(isOptionTicker(nonStandard)).toBe(true);
+      expect(defaultOptionContractMultiplier(nonStandard)).toBeNull();
+      expect(positionContractMultiplier(nonStandard, nonStandard.metadata.positions[0]!)).toBe(1);
+      expect(hasUnknownOptionMultiplier(nonStandard, "main")).toBe(true);
+    }
+
+    // 2. Broker option lot with per-contract avgCost (400), broker marketValue (500), and no unrealizedPnl or multiplier
+    // must keep cost at $400 and market value at $500 (never inflate cost to $40,000).
+    for (const brokerPos of [
+      { portfolio: "ibkr", shares: 1, avgCost: 400, marketValue: 500, currency: "USD", broker: "ibkr" },
+      { portfolio: "ibkr", shares: 1, avgCost: 400, marketValue: 500, currency: "USD", broker: "" },
+    ] satisfies TickerPosition[]) {
+      const brokerOpt = createTestTicker("AVGO270319P00290000", "AVGO Put", {
+        assetCategory: "OPT",
+        exchange: "OPTIONS",
+        portfolios: ["ibkr"],
+        positions: [brokerPos],
+      });
+      expect(positionContractMultiplier(brokerOpt, brokerPos)).toBe(1);
+      expect(hasUnknownOptionMultiplier(brokerOpt, "ibkr")).toBe(true);
+      const metrics = getPortfolioPositionMetrics(brokerOpt, "ibkr", "USD");
+      expect(metrics.totalCost).toBeCloseTo(400, 6);
+      expect(metrics.brokerMktValue).toBeCloseTo(500, 6);
+      expect(metrics.brokerPnl).toBeCloseTo(100, 6);
+      // Even with a live $5 per-share quote, a broker option omitting its multiplier keeps its $500 broker snapshot.
+      expect(resolvePortfolioMarketValue(metrics, 5)?.gross).toBeCloseTo(500, 6);
+      expect(resolvePortfolioPositionPnl(metrics, 5)).toEqual({ value: 100, basis: "broker-snapshot" });
+    }
+
+    // 3. Explicit multiplier always takes precedence over the 100x default and over unknown defaults (adjusted/FOP/broker).
+    const miniOcc = createTestTicker("AVGO270319P00290000", "AVGO Mini", {
+      assetCategory: "OPT",
+      exchange: "OPTIONS",
+      portfolios: ["main"],
+      positions: [{ portfolio: "main", shares: 2, avgCost: 22, currency: "USD", broker: "manual", multiplier: 10 }],
+    });
+    expect(positionContractMultiplier(miniOcc, miniOcc.metadata.positions[0]!)).toBe(10);
+    expect(hasUnknownOptionMultiplier(miniOcc, "main")).toBe(false);
+    expect(getPortfolioPositionMetrics(miniOcc, "main", "USD").totalCost).toBeCloseTo(440, 6);
+
+    const sizedFop = createTestTicker("AVGO270319P00290000", "Sized FOP", {
+      assetCategory: "FOP",
+      exchange: "CME",
+      portfolios: ["main"],
+      positions: [{ portfolio: "main", shares: 2, avgCost: 15, currency: "USD", broker: "manual", multiplier: 50 }],
+    });
+    expect(positionContractMultiplier(sizedFop, sizedFop.metadata.positions[0]!)).toBe(50);
+    expect(hasUnknownOptionMultiplier(sizedFop, "main")).toBe(false);
+    expect(getPortfolioPositionMetrics(sizedFop, "main", "USD").totalCost).toBeCloseTo(1_500, 6);
   });
 });

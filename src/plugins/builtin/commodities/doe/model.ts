@@ -43,10 +43,21 @@ export const DOE_SERIES_OPTIONS: ReadonlyArray<{ value: string; label: string; t
 
 const squash = (value: string) => value.toLowerCase().replace(/[^a-z0-9]/g, "");
 
-/** A typed series: its id, its label, or a gas region without the prefix ("east", "south central"). */
+const DOE_SERIES_ALIASES: Readonly<Record<string, string>> = {
+  crude: "crude-commercial",
+  commercialcrude: "crude-commercial",
+  distillates: "distillate",
+  jetfuel: "jet",
+  refinery: "refinery-utilization",
+  utilization: "refinery-utilization",
+};
+
+/** A typed series: its id, its label, a shorthand alias ("crude"), or a gas region without the prefix ("east", "south central"). */
 export function doeSeriesOption(input: string | undefined) {
   const typed = squash(input ?? "");
   if (!typed) return null;
+  const aliased = DOE_SERIES_ALIASES[typed];
+  if (aliased) return DOE_SERIES_OPTIONS.find((option) => option.value === aliased) ?? null;
   return DOE_SERIES_OPTIONS.find((option) => [option.value, option.label, option.value.replace(/^gas-/, "")]
     .some((name) => squash(name) === typed)) ?? null;
 }

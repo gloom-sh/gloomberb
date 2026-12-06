@@ -34,7 +34,7 @@ import { handleRefreshKey, loadingErrorFooterInfo } from "../../../../components
 import { SignInWall } from "../../../cloud-ui";
 import { useOpenFilingLink } from "../../shared/open-filing";
 import { isCloudSessionRequired, useResearchCloudSession } from "../../shared/research-cloud-session";
-import { fetchDividendData, repriceDividendMetrics, statedForwardRate, type DividendData } from "./client";
+import { fetchDividendData, filedTrailingEpsBasis, reconcileDividendPayout, repriceDividendMetrics, statedForwardRate, type DividendData } from "./client";
 import { dividendReferencePrice } from "../../../../utils/trailing-dividend";
 import { useTickerQuoteStream } from "../../../../state/hooks/live-ticker-financials";
 import { buildTrailingCashChartPoints, convertedFromText, dividendAmountDigits, dividendRowStatus, formatConvertedAmount, formatDividendRowAmount, formatDividendYield, forwardEstimateText, growthPaymentsDetail, PAYOUT_BASIS, PAYOUT_NOT_MEANINGFUL, staleHistoryText, toDividendRows, trailingPaymentsText, trailingSpecialText, type DividendAmountDigits, type DividendRow } from "./view";
@@ -311,7 +311,10 @@ function DividendTickerPane({ focused, width, height, loadData = fetchDividendDa
     focused,
     enabled: !authWall,
   });
-  const metrics = data?.metrics ? repriceDividendMetrics(data.metrics, currentPrice) : undefined;
+  const trailingEps = filedTrailingEpsBasis(financials);
+  const metrics = data?.metrics
+    ? reconcileDividendPayout(repriceDividendMetrics(data.metrics, currentPrice), trailingEps, currency || undefined)
+    : undefined;
   const nextPayDate = metrics?.nextPayDate?.toISOString().slice(0, 10);
   const rows = useMemo(() => {
     // The pay date a history record carries dates its status here; a report states it as the row's `paymentDate`.

@@ -11,11 +11,13 @@ import { createTestFinancials, createTestQuote } from "../../test-support/data-p
 import { createDailyNavQuote } from "../../test-support/daily-nav";
 import { isQuoteStaleForCurrentSession } from "../../market-data/quotes/freshness";
 import { mapCloudFinancials } from "../gloomberb-cloud/normalizers";
-import { withFiledTrailingEps } from "../../time-series/filed-trailing-eps";
+import { withFiledTrailingEps, withFiledTrailingIncome } from "../../time-series/filed-trailing-eps";
 import { createValuationCurrencyContext } from "../../time-series/valuation-currency";
 import { mayPredateSplit, statementTradingBasisNote, withStatementsOnTradingBasis } from "../../market-data/statement-split-basis";
 import { withShareMultiples } from "../../utils/share-multiples";
 import { exportedFundamentals } from "../../utils/price-earnings";
+import { filedTrailingEpsBasis, reconcileDividendPayout } from "../../plugins/builtin/equities/dividend-yield/client";
+import { noAnalystActionsText, noAnalystCoverageText } from "../../plugins/builtin/equities/research/client";
 
 test("a filed predecessor series survives cloud normalization and cache merges without becoming the listed share's earnings", () => {
   const statementScope = { registrant: "0002128626", basis: "predecessor" as const, label: "Corteva consolidated (accounting predecessor)" };
@@ -562,4 +564,65 @@ test("withShareMultiples withdraws bad EPS alongside trailingPE when EPS is >10x
   expect(exported?.eps).toBeNull();
   expect(exported?.trailingPE).toBeNull();
   expect(exported?.notMeaningful?.eps).toContain("more than 10 times off");
+});
+
+test("DVD payout reconciles to DES/FA filed-quarters TTM diluted EPS", () => {
+  const avgo = createTestFinancials({
+    quote: createTestQuote({ symbol: "AVGO", currency: "USD", price: 317.18 }),
+    financialCurrency: "USD",
+    fundamentals: {
+      eps: 7.83,
+      epsCurrency: "USD",
+      trailingEpsSource: "filed-quarters",
+      trailingEpsPeriodEnd: "2026-08-02",
+    },
+  });
+  const basis = filedTrailingEpsBasis(avgo);
+  expect(basis).toEqual({ eps: 7.83, currency: "USD", periodEnd: "2026-08-02" });
+  const metrics = {
+    trailingRate: 2.6,
+    payoutRatio: 0.3152,
+    payoutPeriodEnd: "2026-07-31",
+    payoutNotMeaningful: false,
+  } as Parameters<typeof reconcileDividendPayout>[0];
+  const reconciled = reconcileDividendPayout(metrics, basis, "USD");
+  expect(reconciled.payoutRatio).toBeCloseTo(2.6 / 7.83, 6);
+  expect(reconciled.payoutPeriodEnd).toBe("2026-08-02");
+  expect(reconciled.payoutNotMeaningful).toBe(false);
+
+  // Negative trailing EPS makes payout not meaningful instead of a negative ratio.
+  const loss = reconcileDividendPayout(metrics, { eps: -1.5, currency: "USD", periodEnd: "2026-08-02" }, "USD");
+  expect(loss.payoutRatio).toBeNull();
+  expect(loss.payoutNotMeaningful).toBe(true);
+});
+
+test("withFiledTrailingIncome aligns undated headline revenue and profit margin with fresh 4-quarter filed TTM", () => {
+  const now = Date.parse("2026-12-05T12:00:00Z");
+  const dbs = createTestFinancials({
+    quote: createTestQuote({ symbol: "D05", listingExchangeName: "SGX", currency: "SGD", price: 54.68 }),
+    financialCurrency: "SGD",
+    fundamentals: {
+      revenue: 22.53e9,
+      netIncome: 11.044e9,
+      profitMargin: 0.4902,
+      financialCurrency: "SGD",
+    },
+    quarterlyStatements: [
+      { date: "2026-09-30", currency: "SGD", totalRevenue: 5.93e9, netIncome: 2.95e9 },
+      { date: "2026-06-30", currency: "SGD", totalRevenue: 5.73e9, netIncome: 2.82e9 },
+      { date: "2026-03-31", currency: "SGD", totalRevenue: 5.91e9, netIncome: 2.90e9 },
+      { date: "2025-12-31", currency: "SGD", totalRevenue: 5.65e9, netIncome: 2.41e9 },
+    ],
+  });
+  const aligned = withFiledTrailingIncome(dbs, now);
+  expect(aligned.fundamentals?.revenue).toBeCloseTo(23.22e9, -6);
+  expect(aligned.fundamentals?.netIncome).toBeCloseTo(11.08e9, -6);
+  expect(aligned.fundamentals?.profitMargin).toBeCloseTo(11.08 / 23.22, 4);
+  expect(aligned.fundamentals?.trailingPeriodEnd).toBe("2026-09-30");
+
+  // Analyst empty-state text displays the public listing exchange (SGX), never the raw MIC (XSES).
+  expect(noAnalystCoverageText("D05:XSES")).toContain("D05:SGX");
+  expect(noAnalystCoverageText("D05:XSES")).not.toContain("XSES");
+  expect(noAnalystActionsText("D05:XSES", "SGX")).toContain("D05:SGX");
+  expect(noAnalystActionsText("D05:XSES", "SGX")).not.toContain("XSES");
 });

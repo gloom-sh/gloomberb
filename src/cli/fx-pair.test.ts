@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
 import { parseFxArgs, parseFxRequest } from "./fx-pair";
+import { parseFxBoardAmount } from "../plugins/builtin/markets/fx-matrix/amount";
 
 test("a pair is read in every spelling quote takes, and only when both halves are currencies", () => {
   const eurUsd = { currency: "EUR", baseCurrency: "USD" };
@@ -100,5 +101,13 @@ test("words pasted as one argument read as typed apart", () => {
   expect(parseFxArgs(["1234.5 eur/usd "], "GBP")).toEqual({ request: eurUsd, amount: 1234.5 });
   expect(parseFxArgs(["1234.5 EUR / USD"], "GBP")).toEqual({ request: eurUsd, amount: 1234.5 });
   expect(parseFxArgs(["959.81 M", "USD/EUR"], "GBP")).toEqual({ request: { currency: "USD", baseCurrency: "EUR" }, amount: 959_810_000 });
+});
+
+test("FXC with extra currencies points to --currencies rather than fx syntax", () => {
+  const result = parseFxBoardAmount("1000000 USD SGD JPY HKD");
+  expect(result).toEqual({
+    error: 'FXC takes an amount and one currency (for example "1000000 USD"); pass --currencies USD,SGD,JPY,HKD to choose the board currencies.',
+  });
+  expect(JSON.stringify(result)).not.toContain("fx takes");
 });
 

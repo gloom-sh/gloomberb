@@ -23,6 +23,7 @@ import type { CliCommandContext } from "../../../types/plugin";
 import { getPortfolioPositionMetrics, getPortfolioQuoteDisplay, lotCostFxRate, resolvePortfolioMarketValue, resolvePortfolioPositionPnl } from "../../../portfolio/position-metrics";
 import { resolvePortfolioTotalsCurrency } from "../../../portfolio/totals-currency";
 import { isFuturesTicker } from "../../../portfolio/futures-positions";
+import { isOptionTicker, positionContractMultiplier } from "../../../portfolio/position-metrics";
 import type { BaseConverter } from "../../base-converter";
 import { formatFxRate } from "../../fx-pair";
 import type { MarketContext } from "../../types";
@@ -399,7 +400,8 @@ export async function appendTickerPositions(lines: string[], tickerFile: TickerR
       conversions.set(currency, valuation);
       const { convert, currencies: converted } = valuation;
       // A future counts contracts whether or not its lot states their size.
-      const contracts = isFuturesTicker(tickerFile) || (position.multiplier ?? 1) > 1;
+      const effectiveMultiplier = positionContractMultiplier(tickerFile, position);
+      const contracts = isFuturesTicker(tickerFile) || isOptionTicker(tickerFile) || (effectiveMultiplier ?? 1) > 1;
       const metrics = getPortfolioPositionMetrics({ ...tickerFile, metadata: { ...tickerFile.metadata, positions: [position] } }, undefined, quoteCurrency, undefined, quote);
       const positionCurrency = metrics.positionCurrency;
       const currentPrice = getPortfolioQuoteDisplay(metrics, quote)?.price ?? null;

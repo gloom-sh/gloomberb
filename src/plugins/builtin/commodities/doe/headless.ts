@@ -4,6 +4,7 @@ import { textCell } from "../../shared/headless-columns";
 import { argumentText, enumOption } from "../../shared/headless-options";
 import { loadDoeBoard } from "./client";
 import {
+  DOE_SERIES_OPTIONS,
   DOE_TABS,
   DOE_UNIT_LABEL,
   doeComparisonBasis,
@@ -59,13 +60,25 @@ export function doeGasWord(argument: string): boolean {
   return GAS_WORDS.has(argument.toLowerCase().replace(/[^a-z]/g, ""));
 }
 
+/** Series tokens accepted as the optional positional argument, matching the tab scope. */
+function doeSeriesTokens(defaultTab: DoeTab | "all"): string[] {
+  return defaultTab === "gas"
+    ? DOE_SERIES_OPTIONS.filter((option) => option.tab === "gas").map((option) => option.value.replace(/^gas-/, ""))
+    : ["crude", ...DOE_SERIES_OPTIONS.map((option) => option.value.replace(/^gas-/, ""))];
+}
+
+function doeSeriesListText(defaultTab: DoeTab | "all"): string {
+  return `Optional series (${doeSeriesTokens(defaultTab).join(", ")}); omit for the tables.`;
+}
+
 /** `DOE` reads every tab unless one is named; `NGS` starts on gas storage; a series argument adds its year. */
 export function doeHeadless(defaultTab: DoeTab | "all"): HeadlessPaneDefinition<"bundle"> {
   return {
     shape: "bundle",
-    argument: { kind: "free-text", optional: true, placeholder: "series", description: "A series such as cushing, gasoline or east; omit for the tables." },
+    argument: { kind: "free-text", optional: true, placeholder: "series", description: doeSeriesListText(defaultTab) },
     options: [enumOption("tab", ["all", ...DOE_TABS], { defaultValue: defaultTab, description: "Crude, products, gas storage, or all three." })],
     discovery: { aliases: ["DOE", "NGS"], dataRequirements: ["Gloom Cloud EIA weekly history"],
+      reference: [{ title: "Series", items: doeSeriesTokens(defaultTab) }],
       limitations: ["Weekly data, published Wednesday (petroleum) and Thursday (gas) at 10:30 ET, moved by holidays.",
         "Five-year ranges read earlier years on the same calendar day.", "A range holds fewer than five years where a series is younger."] },
     describe: "EIA weekly petroleum and natural gas storage",
@@ -90,7 +103,7 @@ export function doeHeadless(defaultTab: DoeTab | "all"): HeadlessPaneDefinition<
       if (argument && !gasWord) {
         const option = doeSeriesOption(argument);
         const row = option ? data.series.find((entry) => entry.id === option.value) : null;
-        if (!row) throw new Error(`Use a series such as cushing, gasoline, distillate or east${ngs ? "" : "; for gas storage, gloom fn NGS"}`);
+        if (!row) throw new Error(`Use a series such as crude, cushing, gasoline, distillate or east${ngs ? "" : "; for gas storage, gloom fn NGS"}`);
         return {
           sections: [
             { title: doeHeaderLine(doeReport(data, row.tab)) ?? row.label, columns: SUMMARY_COLUMNS, rows: [reportRow(row)] },

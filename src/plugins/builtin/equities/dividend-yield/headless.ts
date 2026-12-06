@@ -4,7 +4,7 @@ import type {
   HeadlessPaneDefinition,
   HeadlessPaneLoadArgs,
 } from "../../../../types/plugin";
-import { fetchDividendData, requestDividendHistory, statedForwardRate, TOKEN_YIELD_NOTE, type DividendData } from "./client";
+import { fetchDividendData, filedTrailingEpsBasis, requestDividendHistory, statedForwardRate, TOKEN_YIELD_NOTE, type DividendData } from "./client";
 import { dividendReferencePrice } from "../../../../utils/trailing-dividend";
 import type { DividendPayment, GrowthPayments } from "./types";
 import {
@@ -91,8 +91,10 @@ const defaultDependencies: DividendYieldHeadlessDependencies = {
     const instrument = await context.resolveInstrument?.(symbol);
     const listingSymbol = instrument?.symbol ?? symbol;
     const exchange = instrument?.exchange ?? "";
-    // The history is asked for beside the quote, not after it: only its yields need the price.
+    // The history and financials are asked for beside the quote, not after it.
     const history = requestDividendHistory(listingSymbol, exchange);
+    const financialsPromise = context.marketData.getTickerFinancials(listingSymbol, exchange)
+      .catch(logFailure("dividend-yield.headless", "Read dividend financials failed", null));
     try {
       const quote = await context.marketData.getQuote(listingSymbol, exchange);
       // The regular session's price: after the close, the close rather than an after-hours print.
@@ -106,7 +108,8 @@ const defaultDependencies: DividendYieldHeadlessDependencies = {
     const data = await fetchDividendData(listingSymbol, currentPrice, exchange, currentPriceCurrency, {
       history,
       // Read only when the summary is missing: the forward rate fundamentals state, as `fundamentals` shows it.
-      loadStatedForwardRate: async () => statedForwardRate(await context.marketData.getTickerFinancials(listingSymbol, exchange)),
+      loadStatedForwardRate: async () => statedForwardRate(await financialsPromise),
+      loadTrailingEps: async () => filedTrailingEpsBasis(await financialsPromise),
     });
     if (referenceQuote && dividendReferencePrice(currentPrice, currentPriceCurrency, data.currency ?? "") != null) {
       Object.assign(data, dividendQuotePriceMetadata(referenceQuote));

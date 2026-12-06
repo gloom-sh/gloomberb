@@ -6,6 +6,9 @@ import { ChartTableHeader, DataTableView, PaneStatusBody, useChartTableSelection
 import { usePaneResource } from "../../shared/pane-resource";
 import { useThemeColors } from "../../../../theme/theme-context";
 import type { PaneProps } from "../../../../types/plugin";
+import { isAccessDenied } from "../../../../api-client/errors";
+import { SignInWall } from "../../../cloud-ui";
+import { useResearchCloudSession } from "../../shared/research-cloud-session";
 import { sfcColumns, sfcEmpty, sfcValue } from "./sfc";
 import { balanceColumns, balanceEmpty, readExchangeBalances } from "./exchange-balances";
 import { exchangeAxisValue, exchangeChartSeries, exchangeChartValue, exchangeRowDate, type ExchangeReportRow, type ExchangeReportVenue } from "./exchange-chart";
@@ -32,8 +35,9 @@ async function loadReport(symbol: string, venue: ExchangeReportVenue) {
 
 export function ExchangePositionsPane({ symbol, venue, focused, width, height }: Pick<PaneProps, "focused" | "width" | "height"> & {symbol: string; venue: ExchangeReportVenue}) {
   const colors = useThemeColors();
-  const read = useCallback(() => loadReport(symbol, venue), [symbol, venue]);
-  const resource = usePaneResource(read, { focused, autoRefresh: false });
+  const session = useResearchCloudSession();
+  const read = useCallback(() => loadReport(symbol, venue), [symbol, venue, session.requestKey]);
+  const resource = usePaneResource(read, { focused, autoRefresh: false, clearOnError: isAccessDenied });
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const data = resource.data;
   const rows: ExchangeReportRow[] = data?.rows ?? NO_ROWS;
@@ -53,6 +57,9 @@ export function ExchangePositionsPane({ symbol, venue, focused, width, height }:
   } : null, [link, series]);
   usePaneStatusLinkFooter({ registrationId: "exchange-short-positions", focused, loading: resource.loading, error: resource.error,
     label: hk ? "weekly report" : "daily report", source: data?.source, url: current?.sourceUrl ?? data?.page, showOpenHint: !!(current || data?.page) });
+  if (!data && resource.error && /\bsign-in\b/i.test(resource.error)) {
+    return <SignInWall placement="exchange-short-signin" action={`view ${venue} short sale reports`} needsVerification={session.needsVerification} />;
+  }
   return <PaneStatusBody loading={resource.loading && !data} error={data ? null : resource.error} subject={venue === "SGX" ? "SGX executed short sales" : hk ? "SFC reportable short positions" : venue === "JPX" ? "JPX short seller disclosures" : "Short sale balances"}
     empty={!!data && !rows.length} emptyTitle={data?.empty}>
     <DataTableView focused={focused} rootWidth={width} rootHeight={height} freezeFirstColumn columns={columns} items={rows}

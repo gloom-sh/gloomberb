@@ -757,3 +757,34 @@ test("a share's latest close on a venue the service states no session for reads 
   expect(stale({ ...served, listingExchangeName: "ZSE", exchangeName: "ZSE" })).toBe(true);
   expect(stale({ ...served, marketState: "REGULAR" })).toBe(true);
 });
+
+test("a Friday regular-session US option close reads CLOSED, never stale, across the weekend and before Monday open", () => {
+  // Fri 4 Dec 2026 regular session is 09:30-16:00 EST (14:30-21:00 UTC). Options traded at 15:57 and 15:09 ET.
+  const putClose = quote({
+    symbol: "AVGO270319P00290000", price: 22.0, currency: "USD", instrumentType: "OPTION",
+    exchangeName: "OPR", listingExchangeName: "OPR", marketState: "CLOSED",
+    lastUpdated: Date.parse("2026-12-04T20:57:00Z"), stale: true,
+  });
+  const callClose = quote({
+    symbol: "AVGO270319C00350000", price: 24.62, currency: "USD", instrumentType: "OPTION",
+    exchangeName: "OPR", listingExchangeName: "OPR", marketState: "CLOSED",
+    lastUpdated: Date.parse("2026-12-04T20:09:00Z"), stale: true,
+  });
+  for (const nowIso of ["2026-12-04T21:15:00Z", "2026-12-05T15:00:00Z", "2026-12-06T23:00:00Z", "2026-12-07T14:29:00Z"]) {
+    const now = Date.parse(nowIso);
+    for (const option of [putClose, callClose]) {
+      const verified = withVerifiedIndexClose(option, now);
+      expect([verified.stale, isQuoteStaleForCurrentSession(verified, now), isQuoteStaleForDisplay(verified, now), quoteSessionLabel(verified, now)], `${option.symbol}@${nowIso}`)
+        .toEqual([undefined, false, false, "CLOSED"]);
+    }
+  }
+  // Once Monday's options session opens (09:30 EST = 14:30 UTC), Friday's close is stale again.
+  const mondayOpen = Date.parse("2026-12-07T15:00:00Z");
+  expect(withVerifiedIndexClose(putClose, mondayOpen).stale).toBe(true);
+  expect(isQuoteStaleForCurrentSession(putClose, mondayOpen)).toBe(true);
+  // A Thursday trade on Saturday, or an offline saved copy, stays stale.
+  const saturday = Date.parse("2026-12-05T15:00:00Z");
+  const thursday = { ...putClose, lastUpdated: Date.parse("2026-12-03T20:57:00Z") };
+  expect(withVerifiedIndexClose(thursday, saturday).stale).toBe(true);
+  expect(isQuoteStaleForCurrentSession(quoteServedFromSavedCopy({ ...putClose, stale: true }, saturday - 60_000), saturday)).toBe(true);
+});

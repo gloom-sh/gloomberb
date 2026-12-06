@@ -67,6 +67,7 @@ import {
 import {
   getPortfolioPositionMetrics,
   getPortfolioQuoteDisplay,
+  optionContractSizeLabel,
   resolvePortfolioMarketValue,
   resolvePortfolioPositionPnl,
   portfolioPnlPercent,
@@ -474,9 +475,11 @@ function rowAllocation(
   const held = baseMetrics.positionCount > 0;
   const unitPrice = activeQuote ? toBaseQuote(activeQuote.price) : null;
   const marketValue = held ? resolvePortfolioMarketValue(baseMetrics, unitPrice)?.net ?? null : 0;
+  const contractPrice = unitPrice != null && (baseMetrics.isOption || baseMetrics.isFuture) && baseMetrics.multiplierHint > 1
+    ? unitPrice * baseMetrics.multiplierHint : unitPrice;
   return {
     ...allocationFigures(
-      { held, marketValue, units: baseMetrics.totalShares, unitPrice },
+      { held, marketValue, units: baseMetrics.totalShares, unitPrice: contractPrice },
       ctx.portfolioWeightBase,
       holdingTarget(ctx.portfolioTargets, ticker.metadata.ticker),
     ),
@@ -782,10 +785,12 @@ export function getColumnValue(
       return { text: positionSideLabel(ticker, ctx.activeTab) ?? MISSING_VALUE };
     case "shares":
       if (positionMetrics.positionCount === 0) return { text: MISSING_VALUE };
-      // A future counts contracts and says what one is: -1,000 × 100 oz. The table widens the column to fit.
+      // Futures and listed options count contracts and say what each one is: -1,000 × 100 oz, -100 × 100 sh.
       return positionMetrics.isFuture
         ? { text: futuresQuantityText(formatMarketQuantity(totalShares, formatOptions), futuresContractSizeLabel(futures, multiplierHint, positionMetrics)) }
-        : { text: formatMarketQuantity(totalShares, { ...formatOptions, maxWidth: col.width }) };
+        : positionMetrics.isOption && multiplierHint > 1
+          ? { text: futuresQuantityText(formatMarketQuantity(totalShares, formatOptions), { size: optionContractSizeLabel(multiplierHint) }) }
+          : { text: formatMarketQuantity(totalShares, { ...formatOptions, maxWidth: col.width }) };
     case "avg_cost":
       if (totalCostUnits === 0 || !Number.isFinite(totalCost)) return { text: MISSING_VALUE };
       // A money cost keeps its currency's minor unit, as `portfolio show` prints it: 45.50, not 45.5.

@@ -13,6 +13,7 @@ import { CLI_COMMAND_GROUPS, suggestCliCommand } from "../../../../../cli/help";
 import { formatMarketCostWithCurrency, formatMarketPriceWithCurrency, formatMarketQuantity } from "../../../../../market-data/market/format";
 import type { FuturesContractTermsPayload } from "../../../../../api-client/futures-curve";
 import { futuresQuantityText, isFuturesTicker } from "../../../../../portfolio/futures-positions";
+import { defaultOptionContractMultiplier, isOptionTicker, optionContractSizeLabel } from "../../../../../portfolio/position-metrics";
 import { loadFuturesEntrySize } from "../../../../../portfolio/futures-terms";
 import type { AppConfig } from "../../../../../types/config";
 import type { CliCommandContext, CliCommandDef } from "../../../../../types/plugin";
@@ -379,9 +380,10 @@ async function setPositionCommand(
       // `1.250` and `1.000` ask which was meant, as `1,250` did above: a dot before three digits is as often thousands.
       const lots = ambiguousQuantityProblem(sharesValue, ticker, { listing: savedListingName(ticker).key });
       if (lots) throw new PortfolioCliError(lots);
-      // A future is held in contracts of the size its terms give, as `quote` states it, and a cost typed as
-      // corn is quoted counts cents.
+      // Futures and listed options are held in contracts: a future uses its exchange terms, a standard OCC option 100 shares.
       const future = isFuturesTicker(ticker);
+      const option = !future && isOptionTicker(ticker);
+      const optionMultiplier = option ? defaultOptionContractMultiplier(ticker) : null;
       const size = await loadFuturesEntrySize(ticker, futuresTerms);
       const currency = resolveManualPositionCurrency(rawCurrency, ticker, portfolio, config.baseCurrency, size?.currency);
       // A cost about a hundred times the last price of a line quoted in pence is pence typed with no unit: asked, never stored.
@@ -457,7 +459,10 @@ async function setPositionCommand(
       ctx.printResult({
         data: {
           changed: true, ...listingFields(saved), portfolio: portfolio.name, shares, avgCost, currency,
-          ...(future ? { contractMultiplier: multiplier ?? null, contractSize: size?.size ?? null } : {}),
+          ...(future ? { contractMultiplier: multiplier ?? null, contractSize: size?.size ?? null }
+            : option ? { contractMultiplier: multiplier ?? optionMultiplier ?? null,
+              contractSize: (multiplier ?? optionMultiplier) != null ? optionContractSizeLabel((multiplier ?? optionMultiplier)!) : null }
+            : {}),
           ...(purchaseDate ? { dateAcquired: purchaseDate } : {}),
           ...(foreign ? { costFxRate: boughtRate, costFxCurrency: portfolioCurrency, costFxDate: rateDate } : {}),
           ...(currencyNote ? { totalsCurrency: portfolioCurrency } : {}),
@@ -469,7 +474,9 @@ async function setPositionCommand(
           renderStats([
             future
               ? ["Contracts", futuresQuantityText(quantity, size ?? (multiplier ? { size: formatMarketQuantity(multiplier) } : null))]
-              : ["Shares", quantity],
+              : option
+                ? ["Contracts", futuresQuantityText(quantity, (multiplier ?? optionMultiplier) ? { size: optionContractSizeLabel((multiplier ?? optionMultiplier)!) } : null)]
+                : ["Shares", quantity],
             ["Average Cost", formatMarketCostWithCurrency(avgCost, currency, { assetCategory: result.ticker.metadata.assetCategory })],
             ["Currency", currency],
             ...(purchaseDate ? [["Purchase Date", purchaseDate] as [string, string]] : []),

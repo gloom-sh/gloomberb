@@ -22,6 +22,7 @@ import { parsePaneCatalogArgs } from "./options";
 import { parseCliGlobalArgs } from "../options";
 import { parseViewSpec } from "../../plugins/builtin/app/custom-view/view-spec";
 import { findPaneFunction, parsePaneFunctionArgsFor } from "./resolver";
+import { doeSeriesOption } from "../../plugins/builtin/commodities/doe/model";
 import { getHeadlessPaneDefinition, normalizeCapabilityOptions } from "./capabilities";
 import { buildHeadlessPaneLoadArgs } from "./headless";
 import { readCodeRegistry } from "./plugin-code";
@@ -419,6 +420,15 @@ test("a perp venue's name finds PERP first, and a function only Pro opens is mar
     expect(plain(["earnings"])).toMatch(/\nCALLS +Earnings Calls +<ticker> +ready · Pro +Pro earnings/);
     // A free preview is no lock: PERP reads ready.
     expect(plain(["PERP"])).toContain("Report       ready\n");
+    // SIV carries SGX short sales behind Gloom Cloud sign-in: the catalog marks Sign-in alongside its Requires line.
+    expect(plain(["SIV"])).toContain("Report       ready · Sign-in\n");
+    expect(plain(["SIV"])).toContain("Requires     Gloom Cloud sign-in for SGX daily short sale reports");
+    // DOE lists valid series names (including crude) and accepts "crude" as shorthand for crude-commercial.
+    expect(plain(["DOE"])).toContain("crude");
+    expect(plain(["DOE"])).toContain("cushing");
+    expect(plain(["DOE"])).toContain("gasoline");
+    expect(doeSeriesOption("crude")?.value).toBe("crude-commercial");
+    expect(doeSeriesOption("commercial crude")?.value).toBe("crude-commercial");
   } finally {
     registry.destroy();
     channels.mockRestore();

@@ -130,7 +130,12 @@ export const kellyHeadless: HeadlessPaneDefinition<"bundle"> = {
     const sizingPrice = kellySizingPrice(quote, count);
     const price = sizingPrice?.value ?? null;
     const [multiplier, basePrice] = bankroll == null || price == null ? [null, null] : await Promise.all([
-      kellyCountMultiplier(symbol, count, (key) => loadFuturesContractTerms(key, ctx.apiClient)),
+      kellyCountMultiplier(
+        symbol,
+        count,
+        { exchange, instrumentType: quote?.instrumentType, currency: quote?.currency },
+        (key) => loadFuturesContractTerms(key, ctx.apiClient),
+      ),
       // The price in the bankroll's currency, at the rate the portfolio values holdings at; null without one.
       priceInBase(price, quote?.currency, baseCurrency, coordinator),
     ]);

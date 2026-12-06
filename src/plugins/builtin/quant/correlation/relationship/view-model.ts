@@ -61,10 +61,11 @@ export function buildRelationshipRatioSeries(
   leftSymbol: string,
   rightSymbol: string,
   color: string,
+  ratioCurrency?: string | null,
 ): MultiLineChartSeries[] {
   return [{
     id: "ratio",
-    label: `${leftSymbol}/${rightSymbol}`,
+    label: ratioCurrency ? `${leftSymbol}/${rightSymbol} (${ratioCurrency})` : `${leftSymbol}/${rightSymbol}`,
     color,
     points: aligned.map((entry) => ({ date: entry.date, value: entry.ratio })),
   }];

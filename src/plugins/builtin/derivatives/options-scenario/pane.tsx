@@ -435,7 +435,12 @@ export function OptionsScenarioPane({ width, height, focused }: PaneProps) {
       emptyStateTitle="No scenario values." getItemKey={(row) => `${row.landmark ?? "step"}:${row.spot}`}
       columns={[{ id: "spot", label: `Spot ${position?.currency ?? ""}`, width: 14, align: "right" }, { id: "move", label: "Move %", width: 10, align: "right" },
         { id: "mark", label: "", width: 10, align: "left" },
-        ...scenarioDateLabels(scenario.dates).map((label, i) => ({ id: String(i), label: scenarioDayText(label, "no-year"), width: 13, align: "right" as const }))]}
+        ...scenarioDateLabels(scenario.dates).map((label, i) => ({
+          id: String(i),
+          label: label.includes(" ") ? scenarioDayText(label, "no-year") : `${scenarioDayText(label, "no-year")} UTC`,
+          width: 13,
+          align: "right" as const,
+        }))]}
       renderCell={(row, column) => {
         const atSpot = row.move != null && Math.abs(row.move) < 1e-9;
         if (column.id === "spot") return { text: money(row.spot), color: row.landmark ? colors.warning : atSpot ? colors.textBright : colors.text };
@@ -462,7 +467,7 @@ export function OptionsScenarioPane({ width, height, focused }: PaneProps) {
       <QueryBar
         width={width}
         filters={[
-          { id: "date", label: "Scenario date", controlRef: dateControl, value: String(scenario.controls.date),
+          { id: "date", label: "Scenario date (UTC)", controlRef: dateControl, value: String(scenario.controls.date),
             options: scenario.dates.map((date) => ({ value: String(date), label: `${formatDay(date)} +${((date - scenario.position.asOf) / 86_400_000).toFixed(1)}d` })),
             onChange: (value: string) => setControls({ ...scenario.controls, date: Number(value) }) },
           // No shift reads as the "0" placeholder, so the field offers its reset only once there is a shift.

@@ -23,7 +23,7 @@ import { displayWidth } from "../../../../utils/format";
 import { QUOTE_BOOK_CELL_MAX_WIDTH } from "../../../../market-data/quotes/time";
 import { dropColumnsToFit, keepUnfittedTableColumns, markHiddenTableColumns } from "../../../../components/ui/table-layout";
 import { sinceLastSeenTint, type SinceLastSeenRecap } from "./since-last-seen";
-import { portfolioPnlLabel } from "../../../../portfolio/position-metrics";
+import { isOptionTicker, portfolioPnlLabel } from "../../../../portfolio/position-metrics";
 import { PORTFOLIO_ROW_MENU_KEYS } from "./row-actions";
 import { isFuturesTicker } from "../../../../portfolio/futures-positions";
 
@@ -289,16 +289,16 @@ export function PortfolioTickerTable({
   // Reads the same cached P&L cells the rows show; only changed rows recompute. A period's P&L is one basis: the closes.
   const pnlLabel = pnlColumn && !period ? portfolioPnlLabel(sortedTickers.map((ticker) =>
     resolveCell(pnlColumn.id === "pnl" ? pnlColumn : { ...pnlColumn, id: "pnl" }, ticker, tableFinancialsMap.get(ticker.metadata.ticker)).pnlBasis ?? "unavailable")) : "P&L";
-  // Face amounts and futures contracts are not shares.
-  const heldFutures = useMemo(() => sortedTickers.filter((ticker) => isFuturesTicker(ticker) && ticker.metadata.positions.some((position) =>
+  // Face amounts, futures contracts, and option contracts are not shares.
+  const heldContracts = useMemo(() => sortedTickers.filter((ticker) => (isFuturesTicker(ticker) || isOptionTicker(ticker)) && ticker.metadata.positions.some((position) =>
     (!columnContext.activeTab || position.portfolio === columnContext.activeTab) && position.shares !== 0)),
   [columnContext.activeTab, sortedTickers]);
-  const hasNonShareQuantity = useMemo(() => heldFutures.length > 0 || sortedTickers.some(ticker => ticker.metadata.positions.some(position =>
+  const hasNonShareQuantity = useMemo(() => heldContracts.length > 0 || sortedTickers.some(ticker => ticker.metadata.positions.some(position =>
     (!columnContext.activeTab || position.portfolio === columnContext.activeTab) && position.shares !== 0 && (position.priceBasis === "percent-of-par" || ticker.metadata.assetCategory?.toUpperCase() === "BOND"))),
-  [columnContext.activeTab, heldFutures, sortedTickers]);
-  // A future's quantity says what a contract is (-1,000 × 100 oz), so the column grows to the longest.
+  [columnContext.activeTab, heldContracts, sortedTickers]);
+  // Contract quantities say what a contract is (-1,000 × 100 oz, -100 × 100 sh), so the column grows to the longest.
   const sharesColumn = columns.find((column) => column.id === "shares");
-  const sharesWidth = sharesColumn ? Math.min(MAX_QUANTITY_COLUMN_WIDTH, heldFutures.reduce(
+  const sharesWidth = sharesColumn ? Math.min(MAX_QUANTITY_COLUMN_WIDTH, heldContracts.reduce(
     (widest, ticker) => Math.max(widest, displayWidth(resolveCell(sharesColumn, ticker, tableFinancialsMap.get(ticker.metadata.ticker)).text)),
     sharesColumn.width,
   )) : 0;

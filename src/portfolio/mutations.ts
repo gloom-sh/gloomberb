@@ -6,6 +6,7 @@ import { slugifyName } from "../utils/slugify";
 import { parseCollectionRef } from "../team/collections";
 import { findNamedCollection } from "./collection-name";
 import { isFuturesTicker } from "./futures-positions";
+import { isOptionTicker } from "./position-metrics";
 import { manualPortfolioLots, mergeLotCostTerms, type LotCostFxConflict } from "./manual-lots";
 import { portfolioCashBalances, withPortfolioCashBalances } from "./cash-balances";
 
@@ -67,11 +68,11 @@ function lotCostFxMergeMessage(lotCount: number, conflict: LotCostFxConflict, ra
 /** What a position's size counts, as its field and messages name it. */
 export type PositionQuantityLabel = "Contracts" | "Shares";
 
-/** A future is held in contracts, everything else in shares. */
+/** Futures and listed options are held in contracts, everything else in shares. */
 export function positionQuantityLabel(
-  ticker: { metadata: Pick<TickerRecord["metadata"], "ticker" | "assetCategory"> } | null | undefined,
+  ticker: { metadata: Pick<TickerRecord["metadata"], "ticker" | "assetCategory"> & Partial<Pick<TickerRecord["metadata"], "exchange">> } | null | undefined,
 ): PositionQuantityLabel {
-  return ticker && isFuturesTicker(ticker) ? "Contracts" : "Shares";
+  return ticker && (isFuturesTicker(ticker) || isOptionTicker(ticker)) ? "Contracts" : "Shares";
 }
 
 /** A signed size as every manual entry takes it: a finite number, negative for a short, never zero, which is no position. */

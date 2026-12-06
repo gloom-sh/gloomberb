@@ -259,3 +259,22 @@ test("GR on Saturday dates SPY's cash close with a pair's Friday bar as not fina
   const stats = report.stats as Array<{ key: string; value: number }>;
   expect(stats.find(({ key }) => key === "latestRatio")?.value).toBeCloseTo(spyBars.at(-1)!.close / fxBars.at(-1)!.close, 10);
 });
+
+test("BETA/GR labels mixed-currency price ratios with their currency pair and emits a currency-mismatch note", async () => {
+  setSystemTime(new Date(saturdayRead));
+  const dbsBars = history(dates("2026-08-03", day, weekdays), 0.9, false);
+  const mixedContext = {
+    ...context(),
+    marketData: createTestDataProvider({
+      getPriceHistory: async (symbol) => symbol === "D05" ? dbsBars : listings[symbol]!.bars,
+      getQuote: async (symbol) => symbol === "D05"
+        ? quote("D05", dbsBars.at(-1)!.close, Date.parse(`${day}T09:16:00Z`), { listingExchangeName: "SGX", currency: "SGD" })
+        : listings[symbol]!.quote,
+    }),
+  } satisfies HeadlessPaneContext;
+  const report = await relationshipHeadless.load(args(["D05", "SPY"], { range: "1Y" }), mixedContext);
+  const ratioStat = (report.stats as Array<{ key: string; label: string }>).find(({ key }) => key === "latestRatio");
+  expect(ratioStat?.label).toBe("Latest ratio (SGD/USD)");
+  const notices = (report.metadata as { notices?: string[] } | undefined)?.notices ?? [];
+  expect(notices.some((note) => note.includes("SGD") && note.includes("USD") && note.includes("unconverted"))).toBe(true);
+});

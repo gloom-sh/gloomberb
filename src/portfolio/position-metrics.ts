@@ -4,7 +4,12 @@ import type { PriceBasis } from "../types/instrument";
 import { resolvePriceBasis } from "../market-data/market/price-basis";
 import { getActiveQuoteDisplay, type ActiveQuoteDisplay } from "../market-data/market/status";
 import { heldCurrencyUnit, resolveCurrencyUnit } from "../utils/currency-units";
+import { canonicalExchange, parsePublicTickerKey } from "../utils/exchanges";
+import { parseOptionTicker } from "../utils/options";
 import { isFuturesTicker } from "./futures-positions";
+
+/** Standard US equity/ETF/index OCC listed option contract multiplier (100 shares per contract). */
+const OPTION_STANDARD_MULTIPLIER = 100;
 
 export interface PortfolioPositionMetrics {
   positionCurrency: string;
@@ -24,6 +29,8 @@ export interface PortfolioPositionMetrics {
   multiplierHint: number;
   /** Listed option contracts are valued at the two-sided midpoint when one is quoted. */
   valuesAtMark: boolean;
+  /** A listed option contract: valued per contract with its deliverable multiplier (100 for standard OCC contracts). */
+  isOption: boolean;
   /** A futures contract: valued per contract, at its settlement on the regular-close basis. */
   isFuture: boolean;
   /**
@@ -43,8 +50,78 @@ export interface PortfolioPositionMetrics {
 /** Listed option categories, including options on futures, valued at their mark. */
 const OPTION_CATEGORIES = new Set(["OPT", "OPTION", "OPTIONS", "FOP"]);
 
+/** Equity/ETF/index option categories eligible for the standard 100-share OCC deliverable default (excludes FOP). */
+const STANDARD_OCC_OPTION_CATEGORIES = new Set(["OPT", "OPTION", "OPTIONS"]);
+
+/** Venues on which standard US OCC listed equity/ETF/index options trade (empty when unattributed). */
+const STANDARD_OCC_OPTION_VENUES = new Set([
+  "OPTIONS", "OPR", "OPRA", "OCC", "SMART", "CBOE", "CBOE2", "PHLX", "ISE", "BOX", "MIAX", "EDGX", "MEMX",
+  "NASDAQ", "NYSE", "AMEX", "ARCA", "BATS", "PSE", "US",
+]);
+
+type OptionIdentityTicker = {
+  metadata: Pick<TickerRecord["metadata"], "ticker" | "assetCategory">
+    & Partial<Pick<TickerRecord["metadata"], "exchange" | "currency">>;
+};
+
+type MultiplierPosition = Pick<
+  TickerPosition,
+  "multiplier" | "broker" | "brokerContractId" | "brokerInstanceId" | "brokerAccountId" | "marketValue" | "markPrice" | "unrealizedPnl"
+>;
+
+/** Whether a lot carries broker identity or broker snapshot fields whose cost/value convention must not be silently rescaled. */
+function isBrokerSourcedPosition(position: MultiplierPosition): boolean {
+  return Boolean(
+    (position.broker && position.broker !== "manual")
+    || position.brokerContractId != null
+    || position.brokerInstanceId
+    || position.brokerAccountId
+    || Number.isFinite(position.marketValue)
+    || Number.isFinite(position.markPrice)
+    || Number.isFinite(position.unrealizedPnl),
+  );
+}
+
+/** Whether a ticker record represents a listed option contract (by category, OPTIONS/OPRA venue, or uncategorized OCC symbol). */
+export function isOptionTicker(ticker: OptionIdentityTicker): boolean {
+  const category = ticker.metadata.assetCategory?.trim().toUpperCase() ?? "";
+  if (category) return OPTION_CATEGORIES.has(category);
+  const { symbol, exchange: keyExchange } = parsePublicTickerKey(ticker.metadata.ticker);
+  const exchange = canonicalExchange(ticker.metadata.exchange || keyExchange);
+  if (exchange === "OPTIONS" || exchange === "OPR" || exchange === "OPRA") return true;
+  return parseOptionTicker(symbol) !== null;
+}
+
+/**
+ * Default contract multiplier for standard US OCC listed equity/ETF/index options (100 shares/contract).
+ * Options on futures (FOP), non-option categories, futures/non-US venues, non-USD contracts,
+ * adjusted/mini roots ending in a digit (such as AAPL7 or AVGO1), and non-OCC contracts return null
+ * so they are never silently scaled to 100 without an explicit multiplier.
+ */
+export function defaultOptionContractMultiplier(ticker: OptionIdentityTicker): number | null {
+  const category = ticker.metadata.assetCategory?.trim().toUpperCase() ?? "";
+  if (category && !STANDARD_OCC_OPTION_CATEGORIES.has(category)) return null;
+  if (isFuturesTicker(ticker)) return null;
+  const { symbol, exchange: keyExchange } = parsePublicTickerKey(ticker.metadata.ticker);
+  const rawExchange = ticker.metadata.exchange?.trim() || keyExchange;
+  if (rawExchange) {
+    const venue = canonicalExchange(rawExchange);
+    if (venue && !STANDARD_OCC_OPTION_VENUES.has(venue)) return null;
+  }
+  const currency = ticker.metadata.currency?.trim().toUpperCase();
+  if (currency && currency !== "USD") return null;
+  const parsed = parseOptionTicker(symbol);
+  if (!parsed || /\d$/.test(parsed.underlying)) return null;
+  return OPTION_STANDARD_MULTIPLIER;
+}
+
+/** Short deliverable label beside an option contract count, e.g. "100 sh". */
+export function optionContractSizeLabel(multiplier: number): string {
+  return `${multiplier.toLocaleString("en-US")} sh`;
+}
+
 function isListedOption(ticker: TickerRecord): boolean {
-  return OPTION_CATEGORIES.has(ticker.metadata.assetCategory?.trim().toUpperCase() ?? "");
+  return isOptionTicker(ticker);
 }
 
 function hasContractMultiplier(multiplier: number | undefined): multiplier is number {
@@ -52,15 +129,20 @@ function hasContractMultiplier(multiplier: number | undefined): multiplier is nu
 }
 
 /**
- * What one unit of a lot is worth in prices: its contract multiplier, 1 for a share or a unit that
- * states none, and null for a future that states none, which counts contracts of an unknown size and so is never valued at 1x.
+ * What one unit of a lot is worth in prices: its explicit contract multiplier first; 100 for a
+ * manual standard US OCC equity/ETF/index option without an explicit multiplier; 1 for a share,
+ * a broker-sourced option without an explicit multiplier (preserving broker per-contract cost
+ * semantics), or a non-standard option; and null for a future that states none, which counts
+ * contracts of an unknown size and so is never valued at 1x.
  */
 export function positionContractMultiplier(
-  ticker: { metadata: Pick<TickerRecord["metadata"], "ticker" | "assetCategory"> },
-  position: Pick<TickerPosition, "multiplier">,
+  ticker: OptionIdentityTicker,
+  position: MultiplierPosition,
 ): number | null {
   if (hasContractMultiplier(position.multiplier)) return position.multiplier;
-  return isFuturesTicker(ticker) ? null : 1;
+  if (isFuturesTicker(ticker)) return null;
+  if (isBrokerSourcedPosition(position)) return 1;
+  return defaultOptionContractMultiplier(ticker) ?? 1;
 }
 
 /**
@@ -72,12 +154,31 @@ export function hasUnknownFuturesContractSize(ticker: TickerRecord, activeTab: s
     && positionContractMultiplier(ticker, position) === null && !Number.isFinite(position.marketValue));
 }
 
-/** An option lot without a contract multiplier (a manual entry) is valued per
- * unit. The multiplier is not guessed, so the pane flags the row instead. */
+/** An option lot without a contract multiplier whose deliverable cannot be inferred from a manual
+ * standard US OCC equity/ETF/index contract (such as an adjusted contract, an option on futures,
+ * or a broker-sourced lot omitting multiplier) is valued per unit and flagged. */
 export function hasUnknownOptionMultiplier(ticker: TickerRecord, activeTab: string | undefined): boolean {
   return isListedOption(ticker) && ticker.metadata.positions.some((position) =>
     (!activeTab || position.portfolio === activeTab) && position.shares !== 0
-    && !hasContractMultiplier(position.multiplier));
+    && !hasContractMultiplier(position.multiplier)
+    && (isBrokerSourcedPosition(position) || defaultOptionContractMultiplier(ticker) === null));
+}
+
+/**
+ * Whether every held lot is a manual option lot whose contract multiplier is explicit or safely
+ * inferred (standard US OCC equity/ETF/index). Broker-sourced lots and options with unknown
+ * multipliers return false so fallback close pricing never overrides a broker snapshot or values
+ * an unknown contract at 1x.
+ */
+export function hasManualOptionClosePricing(
+  ticker: OptionIdentityTicker,
+  lots: readonly MultiplierPosition[],
+): boolean {
+  if (!isOptionTicker(ticker) || lots.length === 0) return false;
+  const inferred = defaultOptionContractMultiplier(ticker);
+  return lots.every(
+    (lot) => !isBrokerSourcedPosition(lot) && (hasContractMultiplier(lot.multiplier) || inferred !== null),
+  );
 }
 
 export function signedPositionDirection(position: { shares: number; side?: "long" | "short" }): 1 | -1 {
@@ -153,6 +254,7 @@ export function getPortfolioPositionMetrics(
   const bases = new Set(positions.map(position => resolvePriceBasis(position.priceBasis, ticker.metadata.assetCategory)));
   const priceBasis = bases.size === 0 ? resolvePriceBasis(undefined, ticker.metadata.assetCategory) : bases.size === 1 ? [...bases][0]! : null;
   const positionCurrency = valuation?.currency ?? (currencies.size > 1 ? "Mixed" : [...currencies][0] ?? fallbackCurrency);
+  const isOption = isListedOption(ticker);
   const isFuture = isFuturesTicker(ticker);
   const convert = (value: number, position: typeof positions[number]) => {
     const currency = currencyFor(position);
@@ -168,7 +270,8 @@ export function getPortfolioPositionMetrics(
     positionCurrency, positionCount: positions.length, hasShorts: false,
     totalShares: 0, totalCost: 0, hasCostBasis: positions.length > 0, priceBasis, signedCost: 0, totalCostUnits: 0,
     totalPriceUnits: 0, grossPriceUnits: 0, multiplierHint: 1,
-    valuesAtMark: isListedOption(ticker),
+    valuesAtMark: isOption,
+    isOption,
     isFuture,
     unknownContractSize: false,
     brokerMktValue: 0, brokerNetMktValue: 0, hasBrokerMktValue: positions.length > 0,
@@ -195,7 +298,11 @@ export function getPortfolioPositionMetrics(
     const compatiblePar = !quote || quoteBasis !== "percent-of-par"
       || basis === "percent-of-par" && !!nominalCurrency.currency
         && nominalCurrency.currency === quoteCurrency.currency && nominalCurrency.divisor === quoteCurrency.divisor;
-    const quoteMultiplier = basis === null || quoteBasis === null || !compatiblePar ? Number.NaN
+    // A broker option lot without an explicit multiplier carries contract-scaled broker totals;
+    // keep its broker snapshot instead of rescaling a per-share quote at 1x.
+    const brokerOptionWithoutMultiplier =
+      isOption && isBrokerSourcedPosition(position) && !hasContractMultiplier(position.multiplier);
+    const quoteMultiplier = basis === null || quoteBasis === null || !compatiblePar || brokerOptionWithoutMultiplier ? Number.NaN
       : quoteBasis === "percent-of-par" ? .01 : basis === "percent-of-par" ? 1 : contractMultiplier;
     const hasCost = basis !== null && !!currencyFor(position) && typeof position.avgCost === "number" && Number.isFinite(position.avgCost)
       && Number.isFinite(costMultiplier);
