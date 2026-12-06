@@ -24,6 +24,7 @@ import {
   isOptionTicker,
   positionContractMultiplier,
   resolvePortfolioMarketValue,
+  resolvePortfolioPositionPnl,
 } from "./position-metrics";
 import { getColumnValue, getSortValue, type ColumnContext } from "./column-values";
 import { portfolioCashBalances } from "./cash-balances";
@@ -448,6 +449,9 @@ describe("portfolio-list mutations", () => {
       expect(metrics.totalCost).toBeCloseTo(400, 6);
       expect(metrics.brokerMktValue).toBeCloseTo(500, 6);
       expect(metrics.brokerPnl).toBeCloseTo(100, 6);
+      // Even with a live $5 per-share quote, a broker option omitting its multiplier keeps its $500 broker snapshot.
+      expect(resolvePortfolioMarketValue(metrics, 5)?.gross).toBeCloseTo(500, 6);
+      expect(resolvePortfolioPositionPnl(metrics, 5)).toEqual({ value: 100, basis: "broker-snapshot" });
     }
 
     // 3. Explicit multiplier always takes precedence over the 100x default and over unknown defaults (adjusted/FOP/broker).

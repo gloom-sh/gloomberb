@@ -298,7 +298,11 @@ export function getPortfolioPositionMetrics(
     const compatiblePar = !quote || quoteBasis !== "percent-of-par"
       || basis === "percent-of-par" && !!nominalCurrency.currency
         && nominalCurrency.currency === quoteCurrency.currency && nominalCurrency.divisor === quoteCurrency.divisor;
-    const quoteMultiplier = basis === null || quoteBasis === null || !compatiblePar ? Number.NaN
+    // A broker option lot without an explicit multiplier carries contract-scaled broker totals;
+    // keep its broker snapshot instead of rescaling a per-share quote at 1x.
+    const brokerOptionWithoutMultiplier =
+      isOption && isBrokerSourcedPosition(position) && !hasContractMultiplier(position.multiplier);
+    const quoteMultiplier = basis === null || quoteBasis === null || !compatiblePar || brokerOptionWithoutMultiplier ? Number.NaN
       : quoteBasis === "percent-of-par" ? .01 : basis === "percent-of-par" ? 1 : contractMultiplier;
     const hasCost = basis !== null && !!currencyFor(position) && typeof position.avgCost === "number" && Number.isFinite(position.avgCost)
       && Number.isFinite(costMultiplier);

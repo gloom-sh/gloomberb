@@ -541,4 +541,38 @@ test("PORT keeps broker option snapshot value when no batch quote arrives and ne
   };
   const guarded = buildPortfolioRisk(portfolio, [stock, brokerPut], withInjectedClose);
   expect(guarded.coverage.leftOut.find((row) => row.symbol === "AVGO270319P00290000")?.value).toBeCloseTo(500, 6);
+
+  // Valid $5 OPR quote returned for the OPTIONS batch item: broker lot without an explicit multiplier still keeps $500.
+  const oprClient = {
+    ...client,
+    getCloudQuotesBatch: async (targets: ReadonlyArray<{ symbol: string; exchange?: string }>) => ({
+      data: {
+        items: targets.map((target) => {
+          if (target.symbol === "AVGO1270319P00290000") {
+            return { symbol: target.symbol, exchange: target.exchange ?? "", status: "error", data: null };
+          }
+          if (target.symbol === "AVGO270319P00290000") {
+            return {
+              symbol: target.symbol,
+              exchange: target.exchange ?? "",
+              status: "success",
+              data: { symbol: target.symbol, currency: "USD", price: 5, lastUpdated: fridayClose, listingExchangeName: "OPR" },
+            };
+          }
+          const price = target.symbol === "AVGO" ? 317.18 : 100;
+          return {
+            symbol: target.symbol,
+            exchange: target.exchange ?? "",
+            status: "success",
+            data: { symbol: target.symbol, currency: "USD", price, lastUpdated: fridayClose, listingExchangeName: target.exchange || "NASDAQ" },
+          };
+        }),
+      },
+    }),
+  } as unknown as Parameters<typeof fetchPortfolioRiskMarket>[1];
+  const oprMarket = await fetchPortfolioRiskMarket(requests, oprClient, new Date(now));
+  expect(oprMarket.histories.find((entry) => entry.instrument.symbol === "AVGO270319P00290000")?.quote?.price).toBe(5);
+  const oprModel = buildPortfolioRisk(portfolio, [stock, brokerPut, adjustedPut], oprMarket);
+  expect(oprModel.coverage.leftOut.find((row) => row.symbol === "AVGO270319P00290000")?.value).toBeCloseTo(500, 6);
+  expect(oprModel.coverage.holdingsValue).toBeCloseTo(31_718 + 500, 6);
 });
