@@ -43,12 +43,12 @@ function History({ row, width, height, focused, preview }: { row: DetailRow; wid
     rootBefore={<ChartTableHeader width={width} height={height} tableRows={points.length} tableColumns={HISTORY_COLUMNS}
       figures={[{ id: "research", label: "Research hours", value: number(row.researchUnits) },
         { id: "z", label: "Latest-hour Z", value: signed(row.zScore), ...(row.zScore != null && row.zScore >= 2 ? { tone: "warning" as const } : {}) },
-        ...(row.priceChangePct != null ? [{ id: "price", label: "Price move", value: signed(row.priceChangePct, "%"), color: signedColor(row.priceChangePct, colors), detail: row.marketAsOf ? `${row.marketAsOf.slice(11, 16)} UTC` : undefined }] : [])]}
+        ...(row.priceChangePct != null ? [{ id: "price", label: "Price move", value: signed(row.priceChangePct, "%"), color: signedColor(row.priceChangePct, colors, 2), detail: row.marketAsOf ? `${row.marketAsOf.slice(11, 16)} UTC` : undefined }] : [])]}
       chart={{ series: points.length >= 3 ? series : [], viewport: points.length >= 3 ? { start: new Date(points.at(-1)!.bucketStart), end: new Date(Date.parse(points[0]!.bucketStart) + 3_600_000) } : undefined, formatValue: (value) => number(value), remoteKind: "attention-history", ...link,
         empty: preview ? "Pro unlocks published history." : "No hourly history published yet." }} />}
     renderCell={(point, column) => column.id === "bucketStart" ? { text: hour(point.bucketStart), value: point.bucketStart }
       : column.id === "researchUnits" ? { text: number(point.researchUnits), value: point.researchUnits, color: colors.textBright }
-      : point.change == null ? { text: "", value: null } : { text: point.change ? `${point.change > 0 ? "+" : ""}${number(point.change)}` : "0", value: point.change, color: signedColor(point.change, colors) }}
+      : point.change == null ? { text: "", value: null } : { text: signed(point.change, "", 0), value: point.change, color: signedColor(point.change, colors, 0) }}
     emptyStateTitle="No published hours for this ticker." />;
 }
 function Evidence({ row, data, width, height }: { row: DetailRow; data: AttentionPayload; width: number; height: number }) {
@@ -172,7 +172,7 @@ export function AttentionPane({ width, height, focused }: PaneProps) {
         case "researchUnits": return { text: rowCell(row, column.id), value: numeric, color: colors.textBright };
         case "zScore": return row.zScore == null ? missingCell(colors) : { text: rowCell(row, column.id), value: row.zScore,
           color: row.zScore >= 2 ? colors.warning : row.zScore < 0 ? colors.textDim : colors.text, attributes: row.zScore >= 2 ? TextAttributes.BOLD : 0, keepColorWhenSelected: row.zScore >= 2 };
-        case "priceChangePct": return row.priceChangePct == null ? missingCell(colors) : { text: rowCell(row, column.id), value: row.priceChangePct, color: signedColor(row.priceChangePct, colors) };
+        case "priceChangePct": return row.priceChangePct == null ? missingCell(colors) : { text: rowCell(row, column.id), value: row.priceChangePct, color: signedColor(row.priceChangePct, colors, 2) };
         case "relativeVolume": return row.relativeVolume == null ? missingCell(colors) : { text: rowCell(row, column.id), value: row.relativeVolume, color: row.relativeVolume >= 2 ? colors.textBright : colors.text };
         case "sector": return { text: rowCell(row, column.id), color: colors.textDim };
         // The column has room for the flag beside a code.
