@@ -348,7 +348,7 @@ function resolveTableIndex<T, C extends DataTableColumn>(
 }
 
 /** Every row as a report reads it: the key, whether it is selected and each column's text, the same text the cells draw. */
-function reportedRows<T, C extends DataTableColumn>(props: DataTableProps<T, C>) {
+export function reportedRows<T, C extends DataTableColumn>(props: DataTableProps<T, C>) {
   const normalize = (text: string) => text.replace(/\s+/g, " ").trim();
   const first = props.columns[0];
   return props.items.map((item, index) => {

@@ -7,7 +7,7 @@ import { portableCsv } from "./csv-export";
 import { captureConsole } from "../test-support/console";
 import { cliPlainLabel, cliStyles, renderTable, setCliColorEnabledOverride, setCliPlainOverride, setCliWidthOverride } from "../utils/cli-output";
 import { withoutControlCharacters } from "../utils/untrusted-text";
-import { headingRows } from "./pane-functions/dom";
+import { buildDomPaneReportFromRender, headingRows } from "./pane-functions/dom";
 import type { CliGlobalOptions } from "./options";
 import { captureStatusLine, formatFreshnessLine, paneFooterDelay, paneFooterLineVariants, type ReportFreshness } from "./pane-functions/freshness";
 import { fitStatusLine, statusLineCuts, statusLineWithin } from "../utils/status-line-fit";
@@ -29,7 +29,9 @@ import { quoteMonitorRow } from "../plugins/builtin/equities/ticker-detail/quote
 import { gpuSameDay, gpuTime } from "../plugins/builtin/alt-data/gpu/model";
 import { formatUpdatedAt } from "../plugins/builtin/markets/fear-greed/format";
 import { returnTimeHeader } from "../plugins/builtin/equities/ticker-detail/data-panes/returns-model";
-import { checkDataTableUtcHeaders, resolveDataTableClockColumns } from "../components/ui/data-table";
+import { returnTableColumns, returnTimeCell } from "../plugins/builtin/equities/ticker-detail/data-panes/returns-pane";
+import { checkDataTableUtcHeaders, reportedRows, resolveDataTableClockColumns } from "../components/ui/data-table";
+import { createDataTableCsv } from "../components/data-table/export";
 import { renderHeadlessPaneText } from "./pane-functions/headless";
 
 test("mixed quotes name the venue for each calendar reopen, including the first to reopen", () => {
@@ -1321,4 +1323,87 @@ test("DataTable UTC-header guard rejects reader-clock cells under a UTC header a
     rows,
     utcRender,
   )).not.toThrow();
+});
+
+test("1h crypto RETURN read through the report path under a non-UTC reader zone heads the column in that zone and keeps ISO UTC in CSV", async () => {
+  const barIso = "2026-12-05T15:00:00.000Z";
+  const rows = [{
+    key: barIso,
+    timestamp: Date.parse(barIso),
+    price: 92_500,
+    intervalChange: 500,
+    intervalPercent: 0.0054,
+    cumulativeChange: 500,
+    cumulativePercent: 0.0054,
+    roll: false,
+    inconsistent: false,
+  }];
+  const renderCell = (row: (typeof rows)[number], column: { id: string }) =>
+    column.id === "time"
+      ? returnTimeCell(row, "1h", undefined)
+      : { text: "92,500", value: row.price };
+
+  try {
+    for (const [zone, zoneLabel, expectedText] of [
+      ["Asia/Singapore", "SGT", "2026-12-05 23:00 SGT"],
+      ["America/New_York", "ET", "2026-12-05 10:00 ET"],
+    ] as const) {
+      setReaderClockZone(zone);
+      const columns = returnTableColumns("1h", undefined, rows, "USD").slice(0, 2);
+      // Drawn header resolves clockLabel to the reader's zone.
+      const drawn = resolveDataTableClockColumns(columns, rows, renderCell, undefined, zone);
+      expect(drawn.headerColumns[0]!.label).toBe(`TIME ${zoneLabel}`);
+
+      // Pane CSV keeps ISO UTC from the Date cell value.
+      const paneCsv = createDataTableCsv({
+        columns,
+        items: rows,
+        renderCell,
+        getItemKey: (row) => row.key,
+        isSelected: () => false,
+      } as never);
+      expect(paneCsv).toContain(barIso);
+
+      // Rendered-view fn report path: reportedRows emits `instant`, dom.ts rewrites "TIME UTC" -> "TIME <zone>",
+      // prints reader-clock times in text, and keeps ISO UTC in CSV tables.
+      const snapshotRows = reportedRows({
+        columns,
+        items: rows,
+        renderCell,
+        getItemKey: (row) => row.key,
+        isSelected: () => false,
+      } as never);
+      expect(snapshotRows[0]!.cells[0]!.instant).toBe(barIso);
+
+      const report = await buildDomPaneReportFromRender(
+        {
+          token: "RETURN",
+          label: "Returns",
+          capability: { id: "returns" },
+          options: {},
+          pane: {},
+          instance: { settings: {} },
+        } as never,
+        {
+          symbols: ["BTC-USD"],
+          render: {
+            rows: snapshotRows.map((row) => ({ ...row, tableIndex: 0 })),
+            reportRows: snapshotRows.map((row) => ({ ...row, tableIndex: 0 })),
+            truncationReasons: [],
+            truncated: false,
+            visibleText: "",
+          },
+        } as never,
+      );
+      const plain = report.text.replace(/\u001b\[[0-9;]*m/g, "");
+      expect(plain).toContain(`TIME ${zoneLabel}`);
+      expect(plain).not.toContain("TIME UTC");
+      expect(plain).toContain(expectedText);
+      const csvTable = report.tables!.tables[0]!;
+      expect(csvTable.columns[0]).toBe(`TIME ${zoneLabel}`);
+      expect(csvTable.rows[0]![0]).toBe(barIso);
+    }
+  } finally {
+    setReaderClockZone(null);
+  }
 });
