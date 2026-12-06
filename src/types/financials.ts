@@ -344,8 +344,8 @@ export interface Fundamentals extends DepositaryReceiptFacts {
   trailingEpsSource?: "filed-quarters" | "served";
   trailingEpsPeriodEnd?: string;
   scopedEarnings?: { eps: number; currency: string; periodEnd: string; epsAvailableAt: string; priced: boolean } | null;
-  /** Reasons withdrawn valuation multiples render as N/M (`utils/share-multiples`). */
-  notMeaningful?: Partial<Record<"trailingPE" | "forwardPE" | "pegRatio", string>>;
+  /** Reasons withdrawn valuation multiples (and bad trailing EPS) render as N/M (`utils/share-multiples`). */
+  notMeaningful?: Partial<Record<"trailingPE" | "forwardPE" | "pegRatio" | "eps", string>>;
   operatingMargin?: number;
   profitMargin?: number;
   revenueGrowth?: number;

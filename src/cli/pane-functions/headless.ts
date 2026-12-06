@@ -1322,18 +1322,19 @@ export async function buildHeadlessFunctionReport(
     loaded.result,
     { rowCount, unavailableSymbols, symbols },
   );
+  const answeredEmpty = loaded.result.complete === true && complete && rowCount === 0 && Boolean("empty" in loaded.result && loaded.result.empty);
   return {
     data: {
+      ...serialized,
       kind: loaded.definition.shape,
       target: resolved.token,
       capabilityId: resolved.capability.id,
       symbols,
       options: { ...resolved.options, ...loaded.result.appliedOptions },
       rowCount,
-      empty: rowCount === 0,
+      empty: rowCount === 0 && !answeredEmpty,
       complete,
       unavailableSymbols,
-      ...serialized,
       freshness,
     },
     text: renderCliText(() => renderHeadlessPaneText(

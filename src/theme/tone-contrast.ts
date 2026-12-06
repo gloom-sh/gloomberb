@@ -1,4 +1,4 @@
-import { blendForContrast, higherContrast } from "./color-utils";
+import { blendForContrast, contrastRatio, higherContrast } from "./color-utils";
 import { colors, floatingPaneTitleBg, paneTitleBg } from "./colors";
 import type { ThemeColors } from "./colors";
 
@@ -48,7 +48,18 @@ export function selectedRowCellColor(
  * contrast on the bar in a theme that reads its tones so (Theme.readableTones), since the bar sits darker than the page its tokens are checked on; as it is in any other theme.
  */
 export function paneTitleTone(tone: string, focused: boolean, floating = false, palette: ThemeColors = colors): string {
-  if (!readsAtBodyContrast(palette)) return tone;
   const bar = floating ? floatingPaneTitleBg(focused, palette) : paneTitleBg(focused, palette);
   return blendForContrast(tone, bar, higherContrast("#000000", "#ffffff", bar), 4.5);
+}
+
+/**
+ * Readable label colour on a filled button: `palette.bg` when it clears 4.5:1
+ * against `fill`, else pushed toward white or black until it does.
+ */
+export function filledButtonForeground(fill: string, palette: ThemeColors = colors): string {
+  const extreme = higherContrast("#ffffff", "#000000", fill);
+  const start = contrastRatio(palette.bg, fill) >= contrastRatio(palette.textBright, fill)
+    ? palette.bg
+    : palette.textBright;
+  return blendForContrast(start, fill, extreme, 4.5);
 }

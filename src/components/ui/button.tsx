@@ -1,6 +1,7 @@
 import { Box, Span, Text, useUiHost, TextAttributes } from "../../ui";
 import { Children, cloneElement, isValidElement, type ComponentType, type ReactNode } from "react";
 import type { ThemeColors } from "../../theme/colors";
+import { filledButtonForeground } from "../../theme/tone-contrast";
 import { useThemeColors } from "../../theme/theme-context";
 import { t } from "../../i18n";
 import { displayWidth } from "../../utils/format";
@@ -73,16 +74,16 @@ function resolveButtonColors(variant: ButtonVariant, active: boolean, disabled: 
   if (disabled) {
     return { bg: colors.panel, fg: colors.textMuted };
   }
-  if (tone && variant === "primary") return { bg: colors[tone], fg: colors.bg };
+  if (tone && variant === "primary") return { bg: colors[tone], fg: filledButtonForeground(colors[tone], colors) };
   if (active && !isFilledVariant(variant)) {
     return { bg: colors.selected, fg: colors.selectedText };
   }
 
   switch (variant) {
     case "primary":
-      return { bg: colors.borderFocused, fg: colors.bg };
+      return { bg: colors.borderFocused, fg: filledButtonForeground(colors.borderFocused, colors) };
     case "danger":
-      return { bg: colors.negative, fg: colors.bg };
+      return { bg: colors.negative, fg: filledButtonForeground(colors.negative, colors) };
     case "ghost":
       return { bg: colors.bg, fg: colors.textDim };
     case "secondary":

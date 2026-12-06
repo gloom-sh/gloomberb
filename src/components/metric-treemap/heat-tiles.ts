@@ -4,9 +4,9 @@ import type { MetricTreemapItem } from "./layout";
  * A heat map tile says as much as its size allows and no more: a big tile its
  * ticker over the move, a small one the ticker, a tiny one only its colour.
  */
-export type HeatTileLabelTier = "full" | "ticker" | "none";
+type HeatTileLabelTier = "full" | "ticker" | "none";
 
-export interface HeatTileLabel {
+interface HeatTileLabel {
   tier: HeatTileLabelTier;
   /** Font sizes in px, for the desktop and the web. */
   tickerPx: number;
@@ -73,12 +73,15 @@ function fitLabel(width: number, height: number, ticker: string, value: string |
 
 /**
  * The label is laid across the tile where it fits that way, and otherwise up a tall tile, so a tile
- * the layout stood on end is labelled as it would be lying down: a tall tile narrower than its ticker still carries it.
+ * the layout stood on end is labelled as it would be lying down: a tall tile narrower than its ticker
+ * still carries it, and a tall tile that can fit the full numeric move rotated never drops to an arrow.
  */
-export function heatTileLabelPx(width: number, height: number, ticker: string, value: string | null): HeatTileLabel {
+function heatTileLabelPx(width: number, height: number, ticker: string, value: string | null): HeatTileLabel {
   const across = fitLabel(width, height, ticker, value);
-  if (across.tier !== "none" || height <= width) return across;
+  if (across.tier === "full" || height <= width) return across;
   const along = fitLabel(height, width, ticker, value);
+  if (along.tier === "full") return { ...along, vertical: true };
+  if (across.tier !== "none") return across;
   return along.tier === "none" ? NO_LABEL : { ...along, vertical: true };
 }
 
@@ -99,11 +102,211 @@ export function heatTileValueWithSuffix(
   return width <= room.width ? withSuffix : value;
 }
 
-/** The same tiers on a cell grid: whole words or nothing, never a clipped ticker. */
-export function heatTileLabelCells(width: number, height: number, ticker: string, value: string | null): HeatTileLabelTier {
-  if (width < ticker.length || height < 1 || ticker.length === 0) return "none";
-  if (value && height >= 2 && width >= value.length) return "full";
-  return "ticker";
+const MIN_MARK_PX = 7;
+
+interface DomHeatTileLayout {
+  tier: "full" | "ticker" | "ticker-mark" | "mark" | "none";
+  ticker: string;
+  tickerPx: number;
+  valuePx: number;
+  mark: string;
+  markPx: number;
+  vertical: boolean;
+}
+
+/**
+ * Fits stacked `ticker` + `mark` across a `width` by `height` box when inline
+ * `ticker+mark` is too wide (e.g. a 26x26 px desktop tile where `NVDA` fits
+ * horizontally but `NVDA▲` does not).
+ */
+function fitStackedMark(width: number, height: number, ticker: string, mark: string): { tickerPx: number; markPx: number } | null {
+  const roomWidth = width - MIN_TILE_PAD_X_PX * 2;
+  const innerHeight = height - TILE_PAD_Y_PX * 2;
+  if (roomWidth <= 0 || innerHeight <= 0 || !ticker || !mark) return null;
+  const lines = innerHeight / LINE_HEIGHT;
+  if (lines < MIN_TICKER_PX + MIN_MARK_PX) return null;
+  const byArea = Math.max(MIN_FULL_TICKER_PX, Math.sqrt(width * height) / AREA_FONT_DIVISOR);
+  const tickerPx = Math.min(
+    MAX_TICKER_PX,
+    byArea,
+    sizeAcross(width, ticker.length * MONO_CHAR_EM, MIN_TICKER_PX),
+    lines - MIN_MARK_PX,
+  );
+  if (tickerPx < MIN_TICKER_PX) return null;
+  const markPx = Math.min(
+    tickerPx * 0.85,
+    sizeAcross(width, mark.length * MONO_CHAR_EM, MIN_MARK_PX),
+    lines - tickerPx,
+  );
+  if (markPx < MIN_MARK_PX) return null;
+  return { tickerPx, markPx };
+}
+
+/**
+ * Desktop/web heat tile label layout guaranteeing non-colour direction cues
+ * whenever a tile carries a nonzero move:
+ * - full: ticker over signed % move;
+ * - ticker: ticker+mark inline when it fits (or bare ticker when flat);
+ * - ticker-mark: ticker over a second-line direction arrow (`▲`/`▼`) when inline is too wide (e.g. 26x26 px);
+ * - mark: standalone direction arrow when the tile is too small for both ticker and arrow.
+ */
+export function domHeatTileLayout(
+  width: number,
+  height: number,
+  label: string,
+  value: string | null,
+  colorValue: number | null | undefined,
+): DomHeatTileLayout {
+  const mark = heatTileDirectionMark(colorValue);
+  const text = heatTileLabelPx(width, height, label, value);
+  if (text.tier === "full" && value) {
+    return { tier: "full", ticker: label, tickerPx: text.tickerPx, valuePx: text.valuePx, mark: "", markPx: 0, vertical: text.vertical };
+  }
+  if (!mark) {
+    return text.tier === "ticker"
+      ? { tier: "ticker", ticker: label, tickerPx: text.tickerPx, valuePx: 0, mark: "", markPx: 0, vertical: text.vertical }
+      : { tier: "none", ticker: "", tickerPx: 0, valuePx: 0, mark: "", markPx: 0, vertical: false };
+  }
+  if (text.tier === "ticker") {
+    const inline = heatTileLabelPx(width, height, `${label}${mark}`, null);
+    // An upright ▲/▼ inside a vertical-rl label occupies ~1em along the tile's height (wider than 0.62em).
+    const verticalMarkFits = !inline.vertical
+      || (label.length * MONO_CHAR_EM + 1.0) * inline.tickerPx <= height - MIN_TILE_PAD_X_PX * 2;
+    if (inline.tier !== "none" && verticalMarkFits) {
+      return {
+        tier: "ticker",
+        ticker: `${label}${mark}`,
+        tickerPx: inline.tickerPx,
+        valuePx: 0,
+        mark: "",
+        markPx: 0,
+        vertical: inline.vertical,
+      };
+    }
+    const across = fitStackedMark(width, height, label, mark);
+    if (across) {
+      return {
+        tier: "ticker-mark",
+        ticker: label,
+        tickerPx: across.tickerPx,
+        valuePx: 0,
+        mark,
+        markPx: across.markPx,
+        vertical: false,
+      };
+    }
+    if (height > width) {
+      const along = fitStackedMark(height, width, label, mark);
+      if (along) {
+        return {
+          tier: "ticker-mark",
+          ticker: label,
+          tickerPx: along.tickerPx,
+          valuePx: 0,
+          mark,
+          markPx: along.markPx,
+          vertical: true,
+        };
+      }
+    }
+  }
+  if (width >= 9 && height >= 9) {
+    return {
+      tier: "mark",
+      ticker: "",
+      tickerPx: 0,
+      valuePx: 0,
+      mark,
+      markPx: Math.min(11, Math.max(8, Math.floor(Math.min(width, height) * 0.65))),
+      vertical: false,
+    };
+  }
+  return { tier: "none", ticker: "", tickerPx: 0, valuePx: 0, mark: "", markPx: 0, vertical: false };
+}
+
+/** Single-glyph direction cue for tiles that cannot fit their full signed percent move. */
+function heatTileDirectionMark(colorValue: number | null | undefined): string {
+  if (colorValue == null || !Number.isFinite(colorValue)) return "";
+  const rounded = Number(colorValue.toFixed(1));
+  if (rounded > 0) return "\u25b2";
+  if (rounded < 0) return "\u25bc";
+  return "";
+}
+
+/**
+ * Fit quality rank of a candidate tile label (full or short) when rendered with
+ * its move/direction cue:
+ * 3 = label + signed move, 2 = label + direction arrow, 1 = bare label (flat/neutral only),
+ * 0 = arrow alone or empty.
+ */
+export type HeatTileLabelFitRank = 0 | 1 | 2 | 3;
+
+interface TerminalHeatTileLayout {
+  lines: string[];
+  rank: HeatTileLabelFitRank;
+}
+
+/**
+ * Single fitting function for terminal heat tiles, shared by label ranking and
+ * cell rendering so direction and numeric moves are never dropped while any
+ * form with them fits:
+ * - Stacked ticker + suffixed move, then ticker + bare numeric move (2+ rows);
+ * - Inline "TICKER +1.2% AH", then "TICKER +1.2%" on a single wide row;
+ * - Ticker + direction arrow ("▲"/"▼") on a second line or beside the ticker;
+ * - Bare ticker when no direction mark applies (flat or neutral/delayed);
+ * - Single direction arrow on tiny unlabelled tiles.
+ */
+export function terminalHeatTileLayout(
+  width: number,
+  height: number,
+  label: string,
+  value: string | null,
+  colorValue: number | null | undefined,
+  valueSuffix?: string | null,
+): TerminalHeatTileLayout {
+  if (width < 1 || height < 1) return { lines: [], rank: 0 };
+  const mark = heatTileDirectionMark(colorValue);
+  if (label.length === 0) return { lines: mark ? [mark] : [], rank: 0 };
+  const valueCandidates = value
+    ? (valueSuffix ? [`${value} ${valueSuffix}`, value] : [value])
+    : [];
+
+  if (width >= label.length) {
+    if (height >= 2) {
+      for (const candidate of valueCandidates) {
+        if (width >= candidate.length) return { lines: [label, candidate], rank: 3 };
+      }
+    }
+    for (const candidate of valueCandidates) {
+      if (width >= label.length + 1 + candidate.length) {
+        return { lines: [`${label} ${candidate}`], rank: 3 };
+      }
+    }
+    if (mark) {
+      if (height >= 2) return { lines: [label, mark], rank: 2 };
+      if (width >= label.length + 2) return { lines: [`${label} ${mark}`], rank: 2 };
+      if (width >= label.length + 1) return { lines: [`${label}${mark}`], rank: 2 };
+      // Never drop direction on a 1-row tile when the bare label fills the width.
+      return { lines: [mark], rank: 0 };
+    }
+    return { lines: [label], rank: 1 };
+  }
+  return { lines: mark ? [mark] : [], rank: 0 };
+}
+
+export function domHeatTileLabelFit(
+  width: number,
+  height: number,
+  label: string,
+  value: string | null,
+  colorValue: number | null | undefined,
+): HeatTileLabelFitRank {
+  const layout = domHeatTileLayout(width, height, label, value, colorValue);
+  if (layout.tier === "full") return 3;
+  if (layout.tier === "ticker" || layout.tier === "ticker-mark") {
+    return heatTileDirectionMark(colorValue) ? 2 : 1;
+  }
+  return 0;
 }
 
 /** "+2.7%": one decimal on the tile; the footer and the tooltip carry two. */

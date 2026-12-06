@@ -79,6 +79,7 @@ function renderPositionCell(
           content: createElement(TickerBadgeList, {
             symbols: [row.ticker],
             width,
+            listed: true,
             fallbackColor: selected ? colors.selectedText : colors.textBright,
           }),
           color: colors.textBright,
