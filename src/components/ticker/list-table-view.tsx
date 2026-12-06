@@ -33,6 +33,7 @@ import { exchangeShortName, getCompletedRegularSessionDisplay, getQuoteSessionFi
 import { isYieldIndexSymbol } from "../../tickers/index-roots";
 import { toBasisPoints } from "../../utils/basis-points";
 import { QUOTE_EXPORT_IDENTITY_HEADERS, quoteExportIdentityCells } from "../../market-data/quotes/export-identity";
+import { changeBasisLabel, quoteChangeBasis } from "../../market-data/market/change-basis";
 import { exportedListingKey } from "../../portfolio/listed-symbol";
 import { usePaneFooter } from "../layout/pane/footer";
 
@@ -459,13 +460,16 @@ export function TickerListTableView({
         // Dated as the row's LAST is, where the list says (a book valued at the latest print).
         exportAsOfRef.current?.(ticker));
       const move = quote ? getQuoteSessionFields(quote).change : null;
+      const basis = quoteChangeBasis(quote);
       return [
         ...exportsExchange ? [exchangeShortName(quote?.tradingExchangeName || quote?.exchangeName, quote?.fullExchangeName) || ticker.metadata.exchange || ""] : [],
         ...exportsYieldMove ? [isYieldIndexSymbol(ticker.metadata.ticker) && move != null && Number.isFinite(move) ? String(toBasisPoints(move, 1)) : ""] : [],
+        // What CHG% is measured from, as `quote` and QQ say it: a close, a settle, a coin's 00:00 UTC.
+        basis ? changeBasisLabel(basis) : "",
         ...cells,
       ];
     };
-    const headers = [...exportsExchange ? ["Exchange"] : [], ...exportsYieldMove ? ["Chg bp"] : [], ...QUOTE_EXPORT_IDENTITY_HEADERS];
+    const headers = [...exportsExchange ? ["Exchange"] : [], ...exportsYieldMove ? ["Chg bp"] : [], "Chg Basis", ...QUOTE_EXPORT_IDENTITY_HEADERS];
     return groupLabels
       ? {
         headers: ["Group", ...headers],

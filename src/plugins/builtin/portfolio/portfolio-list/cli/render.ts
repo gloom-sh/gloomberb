@@ -18,7 +18,7 @@ import {
 import { formatCompact, formatPercentRaw } from "../../../../../utils/format";
 import { currencyPriceMinDigits, formatMarketCostWithCurrency, formatMarketPrice, formatMarketPriceWithCurrency, formatMarketQuantity, quoteFormatOptions } from "../../../../../market-data/market/format";
 import { resolvePriceBasis } from "../../../../../market-data/market/price-basis";
-import { dayMoveBasisLabel, futuresQuoteFromSettle, quoteChangeBasis, type QuoteChangeBasis } from "../../../../../market-data/market/change-basis";
+import { changeBasisLabel, dayMoveBasisLabel, futuresQuoteFromSettle, quoteChangeBasis, type QuoteChangeBasis } from "../../../../../market-data/market/change-basis";
 import { getPortfolioPositionMetrics, lotCostAtTodaysRate, lotCostFxRate, resolvePortfolioMarketValue, resolvePortfolioPositionPnl } from "../../../../../portfolio/position-metrics";
 import {
   getPortfolioValuationDisplay,
@@ -138,6 +138,12 @@ export function collectionQuoteHeadline(quote: CollectionQuote | undefined): {
   const headline = traded && Number.isFinite(traded.price) ? headlineQuoteDisplay(traded, quote) : null;
   const extended = headline ? getExtendedSessionDisplay(quote) : null;
   return { headline, extended: extended && Number.isFinite(extended.price) ? extended : null };
+}
+
+/** The words a row's move ends with, as `quote` says them; null for a quote with no move. */
+function changeBasisText(quote: CollectionQuote | undefined): string | null {
+  const basis = quoteChangeBasis(quote);
+  return basis ? changeBasisLabel(basis) : null;
 }
 
 /** The extended print as export fields: all null without one. */
@@ -1767,6 +1773,8 @@ async function valueWatchlistRows({
         price: known(headline?.price),
         change: known(headline?.change),
         changePercent: known(headline?.changePercent),
+        // What the move is measured from, as `quote` and QQ say it (`vs Thu 3 Dec close`, `since 00:00 UTC`).
+        changeBasis: headline ? changeBasisText(quote) : null,
         // A yield moves in basis points, as `quote` and QQ give it: a column a list earns by holding one.
         ...hasYields ? { changeBasisPoints: yieldIndex && known(headline?.change) != null ? toBasisPoints(headline!.change!, 1) : null } : {},
         ...extendedQuoteFields(extended),

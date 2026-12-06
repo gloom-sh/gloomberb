@@ -2,11 +2,13 @@ import { expect, spyOn, test } from "bun:test";
 import { apiClient } from "../../api-client";
 import { chatController } from "../../plugins/builtin/cloud/chat/controller";
 import { subscribeASKGQuestions } from "../../plugins/builtin/cloud/askg/pending-question";
+import { askgLockNote } from "../../plugins/builtin/cloud/askg/lock-note";
+import { asksForExport } from "../known-gaps";
 import { subscribeRequestedThesis } from "../../plugins/builtin/cloud/thesis/pane-request";
 import { getLoadablePlugins } from "../../plugins/catalog";
 import { createDefaultConfig } from "../../types/config";
 import type { MarketContext } from "../types";
-import type { PaneTemplateDef } from "../../types/plugin";
+import type { PaneLock, PaneTemplateDef } from "../../types/plugin";
 import {
   buildPaneCatalogEntries, buildTemplateContext, catalogExampleCommands, correctCatalogQuery, filterPaneCatalogEntries, findFunctionCode, functionsForQuestion, limitationSentence,
   paneFunctionCode, renderPaneCatalogReport, suggestedFunctionCodes, type PaneFunctionCatalog,
@@ -157,6 +159,21 @@ test("building the catalog sends no request to an open pane and leaves none for 
     channels.mockRestore();
     geo.mockRestore();
   }
+});
+
+// Signed out, "export my oil gold yen franc treasuries and Asian index view to a spreadsheet" was offered GC, CBR and ECO
+// and nothing on exporting. A question that asks for a file is told how to write one; a trade question is not.
+test("a question asked signed out that wants a file is told how to write one", async () => {
+  const functionsFor = async () => [{ code: "GC", label: "Yield Curve", command: "gloom fn GC ust" }];
+  const note = (argument: string) => askgLockNote({ argument, functionsFor } as PaneLock);
+  const exporting = await note("export my oil gold yen franc treasuries and Asian index view to a spreadsheet with each row's timestamp");
+  expect(exporting).toContain("gloom fn GC ust --csv --output view.csv");
+  expect(exporting).toContain("gloom watchlist show <name> --csv");
+  for (const question of ["How do I export the yield curve?", "yields as csv", "put it in Excel"]) expect(asksForExport(question), question).toBe(true);
+  for (const question of ["China export growth and the yuan", "what did the DAX do yesterday?", "top exporters of LNG"]) {
+    expect(asksForExport(question), question).toBe(false);
+  }
+  expect(await note("what did the DAX do yesterday?")).not.toContain("--csv");
 });
 
 // `catalog dax` found nothing, and signed out ASKG pointed at `gloom catalog <topic>` without running it.

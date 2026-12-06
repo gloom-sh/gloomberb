@@ -10,6 +10,7 @@ import type { DemergerAction, PricePoint, CorporateActionsData, Quote, SplitActi
 import { quoteFormatOptions } from "../../../market-data/market/format";
 import { isIndexLevel, indexBarVolume } from "../../../market-data/market/index-level";
 import { calendarVenue } from "../../../market-data/market/change-basis";
+import { futuresSettlementTime } from "../../../market-data/market/session-close-note";
 import { takeOption } from "../command-utils";
 import { priceBasisBreaks, priceBasisDrawdownNotice } from "../../../market-data/market/split-price-basis";
 import { isCurrencyPairListing } from "../../../utils/fx-market-hours";
@@ -669,6 +670,7 @@ export async function loadListingHistory(
     ...basisBreak ? [priceBasisDrawdownNotice(listing.symbol, basisBreak)] : [],
     historyAdjustmentNote(listing.symbol, adjusted.adjustments) ?? [],
     historyBarStatusNote(forming ? served : data, { tradingDay: venueTradingDay(venue, Date.now()) }) ?? [],
+    (intraday ? historySettleNote(listing.symbol, quote, venue, historyPrice(decimals)) : null) ?? [],
     await interventionWindowNote(interventions, interventionPair, data) ?? [],
   ].flat();
   return {
@@ -782,6 +784,20 @@ export function emptyHistoryNote(symbol: string, { range, window }: HistoryAsk, 
   if (!window) return `No bars for ${symbol} in ${range}.`;
   const starts = firstDay && firstDay > window.to ? `; ${symbol}'s daily bars start ${firstDay}` : "";
   return `No bars for ${symbol} from ${priceWindowText(window)}${starts}.`;
+}
+
+/**
+ * A future's settlement beside its intraday bars, which carry trades only: the
+ * exchange sets it from the trades around its settlement minute, and no bar
+ * printed it. `Settle 3783.30 for 2026-12-04, set 18:30 UTC: the exchange's settlement, not a traded bar.` Null for
+ * anything else, and for a quote that is no settlement.
+ */
+export function historySettleNote(symbol: string, quote: Quote | null | undefined, venue: string | undefined, price: (value: unknown) => string): string | null {
+  if (quote?.futuresPriceKind !== "settlement" || !(quote.price > 0)) return null;
+  const session = quote.changeSessionDate ?? null;
+  const settledAt = futuresSettlementTime(symbol, venue, session);
+  const set = settledAt != null ? `, set ${new Date(settledAt).toISOString().slice(11, 16)} UTC` : "";
+  return `Settle ${price(quote.price)}${session ? ` for ${session}` : ""}${set}: the exchange's settlement, not a traded bar.`;
 }
 
 /** A bar's prices to the decimals its history prints them to. */
