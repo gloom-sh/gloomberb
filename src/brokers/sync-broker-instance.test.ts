@@ -19,6 +19,8 @@ import type { PluginRegistry } from "../plugins/registry";
 import { appReducer, createInitialState, type AppAction, type AppState } from "../state/app/context";
 import { loadPersistedBrokerAccounts, persistBrokerAccounts } from "./account-cache";
 import { createSignedInBrokerAdapter } from "./signed-in/adapter";
+import { ApiRequestError } from "../api-client/errors";
+import { BrokerSyncCoordinator } from "./sync-coordinator";
 import {
   restoreBrokerPortfoliosFromTickerPositions,
   syncBrokerInstance,
@@ -1101,5 +1103,104 @@ describe("removing one of an account's profiles", () => {
     expect(state.tickers.has("AAPL")).toBe(false);
     expect(state.tickers.get("MSFT")?.metadata.portfolios).toEqual([]);
     expect(synced).toEqual([]);
+  });
+});
+
+describe("BrokerSyncCoordinator", () => {
+  test("keeps one sync in flight per profile and isolates per-caller aborts", async () => {
+    const coordinator = new BrokerSyncCoordinator({ jitterMs: () => 0 });
+    let started = 0;
+    let resolveSync!: (value: string) => void;
+    const execute = () => {
+      started += 1;
+      return new Promise<string>((resolve) => { resolveSync = resolve; });
+    };
+
+    const first = coordinator.run("snap-1", execute);
+    const abort = new AbortController();
+    const abortedCaller = coordinator.run("snap-1", execute, { signal: abort.signal });
+    const third = coordinator.run("snap-1", execute);
+
+    expect(started).toBe(1);
+    expect(coordinator.isInFlight("snap-1")).toBe(true);
+
+    abort.abort();
+    await expect(abortedCaller).rejects.toThrow("Broker import was cancelled.");
+
+    resolveSync("ok");
+    expect(await first).toBe("ok");
+    expect(await third).toBe("ok");
+    expect(coordinator.isInFlight("snap-1")).toBe(false);
+    coordinator.dispose();
+  });
+
+  test("backs off on rate_limited and recovers automatically once the broker answers", async () => {
+    const scheduled: Array<{ delay: number; fn: () => void; cleared: boolean }> = [];
+    const coordinator = new BrokerSyncCoordinator({
+      jitterMs: () => 0,
+      retryBufferMs: 500,
+      setTimeout: ((fn: () => void, delay: number) => {
+        const entry = { delay, fn, cleared: false };
+        scheduled.push(entry);
+        return entry as unknown as ReturnType<typeof setTimeout>;
+      }) as unknown as typeof setTimeout,
+      clearTimeout: ((handle: ReturnType<typeof setTimeout>) => {
+        (handle as unknown as { cleared: boolean }).cleared = true;
+      }) as typeof clearTimeout,
+    });
+
+    let calls = 0;
+    const synced: number[] = [];
+    const runSync = async () => {
+      calls += 1;
+      if (calls === 1) throw new ApiRequestError("SnapTrade is busy with this account.", 503, 25_000, "rate_limited");
+      if (calls === 2) throw new ApiRequestError("SnapTrade is busy with this account.", 503, undefined, "rate_limited");
+      synced.push(calls);
+      return calls;
+    };
+
+    const scheduledDelays: number[] = [];
+    await expect(coordinator.run("snap-1", runSync, {
+      autoRetry: runSync,
+      onRateLimitScheduled: (delayMs) => scheduledDelays.push(delayMs),
+    })).rejects.toMatchObject({ code: "rate_limited" });
+
+    // First failure honored server Retry-After (25_000 + 500ms buffer).
+    expect(calls).toBe(1);
+    expect(coordinator.hasScheduledRetry("snap-1")).toBe(true);
+    expect(scheduledDelays).toEqual([25_500]);
+
+    // Fire retry 1: gets rate_limited without Retry-After -> exponential backoff (attempt 2 => 30_000 + 500ms).
+    scheduled[0]!.fn();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(calls).toBe(2);
+    expect(scheduledDelays).toEqual([25_500, 30_500]);
+
+    // Fire retry 2: broker answers -> recovers cleanly and clears scheduled retries.
+    scheduled[1]!.fn();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(calls).toBe(3);
+    expect(synced).toEqual([3]);
+    expect(coordinator.hasScheduledRetry("snap-1")).toBe(false);
+
+    // Non-rate-limit errors never schedule automatic retries, and disabled profiles stop retrying.
+    let enabled = false;
+    await expect(coordinator.run("snap-1", async () => {
+      throw new ApiRequestError("SnapTrade is busy.", 503, 10_000, "rate_limited");
+    }, {
+      autoRetry: runSync,
+      canRetry: () => enabled,
+    })).rejects.toThrow();
+    expect(coordinator.hasScheduledRetry("snap-1")).toBe(false);
+
+    enabled = true;
+    await expect(coordinator.run("snap-1", async () => {
+      throw new Error("Sign in again.");
+    }, {
+      autoRetry: runSync,
+      canRetry: () => enabled,
+    })).rejects.toThrow();
+    expect(coordinator.hasScheduledRetry("snap-1")).toBe(false);
+    coordinator.dispose();
   });
 });

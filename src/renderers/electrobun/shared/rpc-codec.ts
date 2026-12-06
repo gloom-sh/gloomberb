@@ -22,7 +22,12 @@ export async function encodeRpcResponse(load: () => unknown | Promise<unknown>):
     return {
       [RESPONSE_MARKER]: 1,
       ok: false,
-      error: { message: error.message, status: error.status, retryAfterMs: error.retryAfterMs },
+      error: {
+        message: error.message,
+        status: error.status,
+        retryAfterMs: error.retryAfterMs,
+        ...(error.code ? { code: error.code } : {}),
+      },
     };
   }
 }
@@ -47,10 +52,16 @@ export function decodeRpcResponse<T = unknown>(value: unknown): T {
     || (error.kind !== undefined && error.kind !== "api")
     || typeof error.message !== "string"
     || (error.status !== undefined && (!Number.isInteger(error.status) || Number(error.status) < 100 || Number(error.status) > 599))
-    || (error.retryAfterMs !== undefined && (typeof error.retryAfterMs !== "number" || !Number.isFinite(error.retryAfterMs) || error.retryAfterMs < 0))) {
+    || (error.retryAfterMs !== undefined && (typeof error.retryAfterMs !== "number" || !Number.isFinite(error.retryAfterMs) || error.retryAfterMs < 0))
+    || (error.code !== undefined && (typeof error.code !== "string" || error.code.length === 0))) {
     throw new Error("Invalid desktop response");
   }
-  throw new ApiRequestError(error.message, error.status as number | undefined, error.retryAfterMs as number | undefined);
+  throw new ApiRequestError(
+    error.message,
+    error.status as number | undefined,
+    error.retryAfterMs as number | undefined,
+    error.code as string | undefined,
+  );
 }
 
 export function encodeRpcValue(value: unknown): unknown {

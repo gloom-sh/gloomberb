@@ -398,4 +398,127 @@ describe("signedInBrokerAdapter, direct orders (SnapTrade)", () => {
       SNAPTRADE.capabilities = { ...SNAPTRADE.capabilities, orders: originalOrders };
     }
   });
+
+  test("holds off reads for Retry-After on rate_limited, backs off exponentially without it, and recovers", async () => {
+    let clock = 10_000;
+    let rateLimited = true;
+    let retryAfterMs: number | undefined = 30_000;
+    const { adapter, calls } = snaptrade((_method, path) => {
+      if (path === "") return connection(true);
+      if (rateLimited) {
+        return new ApiRequestError(
+          "SnapTrade is busy with this account. Try again in a minute.",
+          503,
+          retryAfterMs,
+          "rate_limited",
+        );
+      }
+      if (path === "/snapshot") return { accounts: [{ accountId: "acct-1", name: "Main", currency: "USD" }], positions: [] };
+      if (path.startsWith("/quote")) return { symbol: "AAPL", price: 230, lastUpdated: clock, dataSource: "live" };
+      return [];
+    }, () => clock);
+
+    // First sync before connected: records error state and holds off for 30s.
+    const firstErr = await adapter.importPortfolioSnapshot!(profile).catch((error: unknown) => error);
+    expect(firstErr).toBeInstanceOf(ApiRequestError);
+    expect(firstErr).toMatchObject({ status: 503, code: "rate_limited", retryAfterMs: 30_000 });
+    expect(adapter.getStatus!(profile)).toMatchObject({ state: "error" });
+    expect(adapter.getStatus!(profile).needsSignIn).toBeUndefined();
+    expect(calls).toHaveLength(1);
+
+    // Every read during cooldown fails fast locally with zero additional network requests.
+    clock += 10_000;
+    for (const read of [
+      () => adapter.importPortfolioSnapshot!(profile),
+      () => adapter.listAccounts!(profile),
+      () => adapter.listOpenOrders!(profile),
+      () => adapter.listExecutions!(profile),
+      () => adapter.getQuote!("AAPL", profile),
+    ]) {
+      const err = await read().catch((error: unknown) => error);
+      expect(err).toBeInstanceOf(ApiRequestError);
+      expect(err).toMatchObject({ status: 503, code: "rate_limited", retryAfterMs: 20_000 });
+    }
+    expect(calls).toHaveLength(1);
+
+    // Once cooldown expires and the broker answers, reads recover and mark connected.
+    clock += 20_000;
+    rateLimited = false;
+    const snap = await adapter.importPortfolioSnapshot!(profile);
+    expect(snap.accounts).toHaveLength(1);
+    expect(adapter.getStatus!(profile).state).toBe("connected");
+    expect(calls).toHaveLength(2);
+
+    // A transient rate_limited after already connected does not flap status to error,
+    // and escalates exponentially (15s -> 30s) when Retry-After is omitted.
+    clock += 20_000;
+    rateLimited = true;
+    retryAfterMs = undefined;
+    const secondErr = await adapter.listOpenOrders!(profile).catch((error: unknown) => error);
+    expect(secondErr).toMatchObject({ code: "rate_limited", retryAfterMs: 15_000 });
+    expect(adapter.getStatus!(profile).state).toBe("connected");
+
+    clock += 15_000;
+    const thirdErr = await adapter.listOpenOrders!(profile).catch((error: unknown) => error);
+    expect(thirdErr).toMatchObject({ code: "rate_limited", retryAfterMs: 30_000 });
+    expect(adapter.getStatus!(profile).state).toBe("connected");
+  });
+
+  test("shares in-flight and recent snapshots and executions, and invalidates on order writes", async () => {
+    let clock = 1_000;
+    let releaseSnapshot!: () => void;
+    const snapshotGate = new Promise<void>((resolve) => { releaseSnapshot = resolve; });
+    const calls: Array<{ method: string; path: string }> = [];
+    const adapter = createSignedInBrokerAdapter({
+      request: async <T,>(_broker: string, path: string, options: { method?: string } = {}) => {
+        const method = options.method ?? "GET";
+        calls.push({ method, path });
+        if (path === "") return connection(true) as T;
+        if (path === "/snapshot") {
+          if (calls.filter((call) => call.path === "/snapshot").length === 1) await snapshotGate;
+          return { accounts: [{ accountId: "acct-1", name: "Main", currency: "USD" }], positions: [] } as T;
+        }
+        if (path.startsWith("/executions")) return [] as T;
+        if (method === "POST" && path === "/orders") {
+          return (calls.filter((call) => call.method === "POST").length === 1
+            ? { status: "preview", previewId: "p-1", expiresAt: new Date(240_000).toISOString(), impact: { source: "broker", sourceLabel: "SnapTrade", disclosure: "d" } }
+            : { status: "placed", order: placed }) as T;
+        }
+        return [] as T;
+      },
+      findBroker: (id) => (id === "snaptrade" ? SNAPTRADE : null),
+      refreshBrokers: async () => {},
+      now: () => clock,
+    });
+
+    // Concurrent snapshot callers share one in-flight request.
+    const pending = Promise.all([
+      adapter.importPortfolioSnapshot!(profile),
+      adapter.listAccounts!(profile),
+      adapter.importPositions(profile),
+    ]);
+    releaseSnapshot();
+    const [snap, accounts, positions] = await pending;
+    expect(snap.accounts).toEqual(accounts);
+    expect(snap.positions).toEqual(positions);
+    expect(calls.filter((call) => call.path === "/snapshot")).toHaveLength(1);
+
+    // Secondary reads within the short sharing window reuse the cached snapshot & executions.
+    clock += 5_000;
+    await adapter.listAccounts!(profile);
+    await adapter.importPositions(profile);
+    await adapter.listExecutions!(profile);
+    await adapter.listExecutions!(profile);
+    expect(calls.filter((call) => call.path === "/snapshot")).toHaveLength(1);
+    expect(calls.filter((call) => call.path.startsWith("/executions"))).toHaveLength(1);
+
+    // An order write clears cached reads so the next read fetches fresh state.
+    await adapter.connect!(profile);
+    await adapter.previewOrder!(profile, order);
+    await adapter.placeOrder!(profile, order);
+    await adapter.listAccounts!(profile);
+    await adapter.listExecutions!(profile);
+    expect(calls.filter((call) => call.path === "/snapshot")).toHaveLength(2);
+    expect(calls.filter((call) => call.path.startsWith("/executions"))).toHaveLength(2);
+  });
 });

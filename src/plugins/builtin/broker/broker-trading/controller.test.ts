@@ -1,6 +1,8 @@
 import { describe, expect, test } from "bun:test";
 import type { BrokerAccount, BrokerOrderPreview, BrokerOrderRequest } from "../../../../types/trading";
+import { ApiRequestError } from "../../../../api-client/errors";
 import { BrokerTradingController, type BrokerOrderOutcome, type BrokerTradingContext } from "./controller";
+import { brokerOrderFeed } from "./order-feed";
 import { createDemoBroker, DEMO_LIVE_ACCOUNT, DEMO_SIM_ACCOUNT, type DemoBrokerOptions } from "./test-fixture";
 
 function setup(options: DemoBrokerOptions = {}) {
@@ -890,5 +892,71 @@ describe("brackets, OCO pairs and trailing stops", () => {
     const entry = listed.find((order) => order.linkGroup === pending.linkGroup && order.linkRole === "entry")!;
     expect(f.controller.applyOrderUpdate(entry)).toMatchObject({ orderId: entry.orderId, brokerOrderId: entry.brokerOrderId, status: "WORKING" });
     expect(f.controller.getSnapshot().resultQuantities).toBe("confirmed");
+  });
+
+  test("order feed backs off for Retry-After on rate_limited without tight-looping on refresh, then recovers", async () => {
+    const timers: Array<{ delay: number; fn: () => void; cleared: boolean }> = [];
+    const origSetTimeout = globalThis.setTimeout;
+    const origClearTimeout = globalThis.clearTimeout;
+    const origNow = Date.now;
+    let now = 100_000;
+    Date.now = () => now;
+    (globalThis as any).setTimeout = (fn: () => void, delay = 0) => {
+      const entry = { delay, fn, cleared: false };
+      timers.push(entry);
+      return entry;
+    };
+    (globalThis as any).clearTimeout = (entry: any) => {
+      if (entry && typeof entry === "object") entry.cleared = true;
+    };
+    brokerOrderFeed.clear();
+    try {
+      const demo = createDemoBroker();
+      let calls = 0;
+      let rateLimited = true;
+      let releaseFirst!: () => void;
+      const firstGate = new Promise<void>((resolve) => { releaseFirst = resolve; });
+      demo.adapter.listOpenOrders = async () => {
+        calls += 1;
+        if (calls === 1) await firstGate;
+        if (rateLimited) throw new ApiRequestError("SnapTrade is busy.", 503, 45_000, "rate_limited");
+        return [];
+      };
+      const release = brokerOrderFeed.hold(demo.adapter, demo.instance);
+      try {
+        // Trigger a concurrent refresh while the first read is in flight (sets rereadAfter).
+        brokerOrderFeed.refresh(demo.instance.id);
+        releaseFirst();
+        for (let i = 0; i < 6; i += 1) await Promise.resolve();
+
+        // Must NOT immediately re-read on rate_limited, and must schedule >= 45_500ms away.
+        expect(calls).toBe(1);
+        expect(brokerOrderFeed.snapshot(demo.instance.id).failed).toBe(true);
+        const activeTimer = timers.filter((entry) => !entry.cleared).at(-1);
+        expect(activeTimer).toBeDefined();
+        expect(activeTimer!.delay).toBeGreaterThanOrEqual(45_500);
+
+        // Calling refresh() while inside the cooldown does not fire a network call.
+        now += 10_000;
+        brokerOrderFeed.refresh(demo.instance.id);
+        for (let i = 0; i < 4; i += 1) await Promise.resolve();
+        expect(calls).toBe(1);
+
+        // Once the backoff timer fires and the broker answers, the feed recovers.
+        now += 36_000;
+        rateLimited = false;
+        activeTimer!.fn();
+        for (let i = 0; i < 6; i += 1) await Promise.resolve();
+        expect(calls).toBe(2);
+        expect(brokerOrderFeed.snapshot(demo.instance.id).failed).toBe(false);
+      } finally {
+        release();
+        brokerOrderFeed.clear();
+      }
+    } finally {
+      Date.now = origNow;
+      globalThis.setTimeout = origSetTimeout;
+      globalThis.clearTimeout = origClearTimeout;
+    }
   });
 });

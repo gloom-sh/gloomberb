@@ -1,0 +1,173 @@
+import { brokerRateLimitBackoffMs, isBrokerRateLimitedError } from "./rate-limit";
+
+const DEFAULT_MAX_AUTO_RETRIES = 6;
+/** Cushion past the server's Retry-After so clock skew does not re-hit the cooldown. */
+const DEFAULT_RETRY_BUFFER_MS = 500;
+const DEFAULT_JITTER_MAX_MS = 1_000;
+
+export interface BrokerSyncCoordinatorDeps {
+  setTimeout?: typeof setTimeout;
+  clearTimeout?: typeof clearTimeout;
+  jitterMs?: () => number;
+  maxAutoRetries?: number;
+  retryBufferMs?: number;
+}
+
+export interface BrokerSyncRunOptions {
+  signal?: AbortSignal;
+  /** Runs when an automatic backed-off retry fires after a rate-limited failure. */
+  autoRetry?: () => Promise<unknown>;
+  /** Checked before scheduling or firing an automatic retry (e.g. profile still enabled). */
+  canRetry?: () => boolean;
+  /** Called right after an automatic retry is scheduled for a rate-limited sync. */
+  onRateLimitScheduled?: (delayMs: number, error: unknown) => void;
+}
+
+function cancelledError(): Error {
+  return new Error("Broker import was cancelled.");
+}
+
+function awaitWithSignal<T>(work: Promise<T>, signal?: AbortSignal): Promise<T> {
+  if (!signal) return work;
+  if (signal.aborted) return Promise.reject(cancelledError());
+  return new Promise<T>((resolve, reject) => {
+    const onAbort = () => reject(cancelledError());
+    signal.addEventListener("abort", onAbort, { once: true });
+    work.then(
+      (value) => {
+        signal.removeEventListener("abort", onAbort);
+        resolve(value);
+      },
+      (error) => {
+        signal.removeEventListener("abort", onAbort);
+        reject(error);
+      },
+    );
+  });
+}
+
+/**
+ * Coordinates broker portfolio syncs per profile: keeps at most one sync in
+ * flight for each `instanceId` and automatically schedules a single backed-off
+ * retry when a sync fails with `rate_limited`, recovering once the broker answers.
+ */
+export class BrokerSyncCoordinator {
+  private readonly inFlight = new Map<string, Promise<unknown>>();
+  private readonly timers = new Map<string, ReturnType<typeof setTimeout>>();
+  private readonly attempts = new Map<string, number>();
+  private readonly scheduleTimer: typeof setTimeout;
+  private readonly cancelTimer: typeof clearTimeout;
+  private readonly jitterMs: () => number;
+  private readonly maxAutoRetries: number;
+  private readonly retryBufferMs: number;
+  private disposed = false;
+
+  constructor(deps: BrokerSyncCoordinatorDeps = {}) {
+    this.scheduleTimer = deps.setTimeout ?? setTimeout;
+    this.cancelTimer = deps.clearTimeout ?? clearTimeout;
+    this.jitterMs = deps.jitterMs ?? (() => Math.floor(Math.random() * DEFAULT_JITTER_MAX_MS));
+    this.maxAutoRetries = deps.maxAutoRetries ?? DEFAULT_MAX_AUTO_RETRIES;
+    this.retryBufferMs = deps.retryBufferMs ?? DEFAULT_RETRY_BUFFER_MS;
+  }
+
+  isInFlight(instanceId: string): boolean {
+    return this.inFlight.has(instanceId);
+  }
+
+  hasScheduledRetry(instanceId: string): boolean {
+    return this.timers.has(instanceId);
+  }
+
+  /** Cancels any pending automatic retry for `instanceId`. */
+  cancelRetry(instanceId: string): void {
+    const timer = this.timers.get(instanceId);
+    if (timer !== undefined) {
+      this.cancelTimer(timer);
+      this.timers.delete(instanceId);
+    }
+    this.attempts.delete(instanceId);
+  }
+
+  /** Stops all pending automatic retries (e.g. on unmount). */
+  dispose(): void {
+    this.disposed = true;
+    for (const timer of this.timers.values()) this.cancelTimer(timer);
+    this.timers.clear();
+    this.attempts.clear();
+  }
+
+  run<T>(
+    instanceId: string,
+    execute: () => Promise<T>,
+    options: BrokerSyncRunOptions = {},
+  ): Promise<T> {
+    if (options.signal?.aborted) return Promise.reject(cancelledError());
+    const existing = this.inFlight.get(instanceId);
+    if (existing) return awaitWithSignal(existing as Promise<T>, options.signal);
+
+    // Starting a sync now replaces any pending retry timer for this profile.
+    const pendingTimer = this.timers.get(instanceId);
+    if (pendingTimer !== undefined) {
+      this.cancelTimer(pendingTimer);
+      this.timers.delete(instanceId);
+    }
+
+    let started: Promise<T>;
+    try {
+      started = Promise.resolve(execute());
+    } catch (error) {
+      started = Promise.reject(error);
+    }
+    const work = started.then(
+      (result) => {
+        if (this.inFlight.get(instanceId) === work) this.inFlight.delete(instanceId);
+        this.cancelRetry(instanceId);
+        return result;
+      },
+      (error: unknown) => {
+        if (this.inFlight.get(instanceId) === work) this.inFlight.delete(instanceId);
+        this.handleFailure(instanceId, error, options);
+        throw error;
+      },
+    );
+    // Avoid unhandled rejection warnings when a caller's AbortSignal rejects first.
+    work.catch(() => {});
+    this.inFlight.set(instanceId, work);
+    return awaitWithSignal(work, options.signal);
+  }
+
+  private handleFailure(instanceId: string, error: unknown, options: BrokerSyncRunOptions): void {
+    if (this.disposed || options.signal?.aborted || !isBrokerRateLimitedError(error)) {
+      this.cancelRetry(instanceId);
+      return;
+    }
+    if (!options.autoRetry || (options.canRetry && !options.canRetry())) {
+      this.cancelRetry(instanceId);
+      return;
+    }
+    const attempt = (this.attempts.get(instanceId) ?? 0) + 1;
+    if (attempt > this.maxAutoRetries) {
+      this.cancelRetry(instanceId);
+      return;
+    }
+    this.attempts.set(instanceId, attempt);
+    const delayMs = brokerRateLimitBackoffMs(attempt, error) + this.retryBufferMs + Math.max(0, this.jitterMs());
+    const existingTimer = this.timers.get(instanceId);
+    if (existingTimer !== undefined) this.cancelTimer(existingTimer);
+    const timer = this.scheduleTimer(() => {
+      if (this.timers.get(instanceId) === timer) this.timers.delete(instanceId);
+      if (this.disposed || this.inFlight.has(instanceId)) return;
+      if (options.canRetry && !options.canRetry()) {
+        this.attempts.delete(instanceId);
+        return;
+      }
+      void this.run(instanceId, options.autoRetry!, {
+        autoRetry: options.autoRetry,
+        canRetry: options.canRetry,
+        onRateLimitScheduled: options.onRateLimitScheduled,
+      }).catch(() => {});
+    }, delayMs);
+    this.timers.set(instanceId, timer);
+    options.onRateLimitScheduled?.(delayMs, error);
+  }
+}

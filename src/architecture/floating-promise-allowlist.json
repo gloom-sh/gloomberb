@@ -94,7 +94,7 @@
   "src/plugins/builtin/broker/broker-manager/pane-actions.tsx": ["void:function()"],
   "src/plugins/builtin/broker/broker-trading/order-feed.ts": ["void:this.read()","void:this.read()","void:this.read()","void:this.read()","void:this.read()"],
   "src/plugins/builtin/broker/broker-trading/orders.tsx": ["void:cancel()","void:cancel()","void:cancelOrder()","void:cancelOrder()","void:confirmInline()","void:confirmInline()","void:confirmInline()"],
-  "src/plugins/builtin/broker/broker-trading/pane.tsx": ["void:Promise.allSettled().then().finally()","void:confirmDialog().then()","void:function()","void:quote()","void:quote()","void:quote()"],
+  "src/plugins/builtin/broker/broker-trading/pane.tsx": ["void:Promise.allSettled().then().finally()","void:confirmDialog().then()","void:function()","void:quote()"],
   "src/plugins/builtin/cloud/account-management/calendar-tab.tsx": ["void:copyLink()","void:copyLink()","void:regenerateLink()"],
   "src/plugins/builtin/cloud/account-management/footer.ts": ["void:saveProfile()"],
   "src/plugins/builtin/cloud/account-management/keyboard.ts": ["void:deleteAccount()","void:endTrial()","void:openPortfolioDialog()","void:saveProfile()","void:turnOffEmailAlerts()"],

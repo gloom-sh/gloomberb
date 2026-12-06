@@ -16,11 +16,31 @@ import type {
   BrokerTradingCapabilities,
 } from "../../types/trading";
 import { excludedAccountIds } from "../account-choice";
+import {
+  BROKER_RATE_LIMIT_MIN_MS,
+  brokerRateLimitBackoffMs,
+  isBrokerRateLimitedError,
+} from "../rate-limit";
 import { findSignedInBroker, refreshSignedInBrokersAndWait } from "./catalog";
 import type { SignedInBroker, SignedInBrokerConnection } from "./client";
 import { SIGNED_IN_BROKER_TYPE, signedInBrokerId } from "./profile";
 
 const METHOD = "Sign in";
+/** Short client sharing for secondary snapshot reads (`listAccounts`, `importPositions`) after a snapshot lands. */
+const SNAPSHOT_SHARE_MS = 10_000;
+/** Short client sharing for executions across panes so Overview and Orders share one read. */
+const EXECUTIONS_SHARE_MS = 15_000;
+
+interface BrokerCooldown {
+  until: number;
+  message: string;
+  streak: number;
+}
+
+interface CachedReadEntry {
+  fetchedAt: number;
+  value: unknown;
+}
 
 /** The message Gloom wrote for the client. */
 function writtenMessage(error: ApiRequestError): string | null {
@@ -104,6 +124,20 @@ function signInLost(error: unknown): boolean {
 
 function refused(message: string): Error {
   return Object.assign(new Error(message), { refused: true });
+}
+
+function rateLimitedError(
+  message: string,
+  retryAfterMs: number,
+  options: { status?: number; refused?: boolean } = {},
+): ApiRequestError {
+  const error = new ApiRequestError(
+    message,
+    options.status ?? 503,
+    Math.max(BROKER_RATE_LIMIT_MIN_MS, Math.ceil(retryAfterMs)),
+    "rate_limited",
+  );
+  return options.refused ? Object.assign(error, { refused: true }) : error;
 }
 
 /** The broker does not offer this. A broker tool that failed is also a 422, but a failure. */
@@ -214,9 +248,57 @@ export function createSignedInBrokerAdapter(overrides: Partial<SignedInBrokerAda
   const handles = new Map<string, Map<number, { accountId: string; brokerOrderId: string }>>();
   /** The brackets and OCO pairs each account's own brokerage runs, per profile, as its last snapshot named them. */
   const accountClasses = new Map<string, Map<string, BrokerOrderClass[]>>();
+  /** Per-broker rate-limit cooldown so concurrent or repeated reads hold off instead of hammering the broker. */
+  const cooldowns = new Map<string, BrokerCooldown>();
+  /** In-flight GET reads keyed by profile + path so concurrent panes share one request. */
+  const inFlightReads = new Map<string, Promise<unknown>>();
+  /** Short-TTL completed read cache keyed by profile + path, cleared on order writes. */
+  const sharedReads = new Map<string, CachedReadEntry>();
 
   const brokerName = (instance: BrokerInstanceConfig) =>
     deps.findBroker(signedInBrokerId(instance))?.name ?? instance.label;
+
+  const readCacheKey = (instance: BrokerInstanceConfig, path: string) => `${instance.id}\u0000${path}`;
+
+  const forgetInstanceReads = (instanceId: string) => {
+    const prefix = `${instanceId}\u0000`;
+    for (const key of sharedReads.keys()) {
+      if (key.startsWith(prefix)) sharedReads.delete(key);
+    }
+  };
+
+  const activeCooldown = (instance: BrokerInstanceConfig): { remainingMs: number; message: string } | null => {
+    const brokerId = signedInBrokerId(instance);
+    const entry = cooldowns.get(brokerId);
+    if (!entry) return null;
+    const remainingMs = entry.until - deps.now();
+    return remainingMs > 0 ? { remainingMs, message: entry.message } : null;
+  };
+
+  const clearCooldown = (instance: BrokerInstanceConfig) => {
+    cooldowns.delete(signedInBrokerId(instance));
+  };
+
+  const recordCooldown = (instance: BrokerInstanceConfig, error: unknown, message: string): number => {
+    const brokerId = signedInBrokerId(instance);
+    const now = deps.now();
+    const previous = cooldowns.get(brokerId);
+    const streak = previous && previous.until > now
+      ? previous.streak
+      : previous && now - previous.until <= 5 * 60_000
+        ? previous.streak + 1
+        : 1;
+    const waitMs = brokerRateLimitBackoffMs(streak, error);
+    const until = Math.max(previous?.until ?? 0, now + waitMs);
+    cooldowns.set(brokerId, { until, message, streak });
+    return Math.max(BROKER_RATE_LIMIT_MIN_MS, until - now);
+  };
+
+  /** Rejects immediately without a network call when this broker is in a rate-limit cooldown. */
+  const guardCooldown = (instance: BrokerInstanceConfig, options: { refused?: boolean } = {}) => {
+    const active = activeCooldown(instance);
+    if (active) throw rateLimitedError(active.message, active.remainingMs, options);
+  };
 
   /** The broker's direct-mode orders, or null for one that keeps orders for review or takes none. */
   const directOrders = (instance: BrokerInstanceConfig) => {
@@ -235,13 +317,28 @@ export function createSignedInBrokerAdapter(overrides: Partial<SignedInBrokerAda
   };
 
   /** Runs one call and records how it went, so the Brokers pane shows the last result. */
-  const track = async <T>(instance: BrokerInstanceConfig, run: () => Promise<T>): Promise<T> => {
+  const track = async <T>(
+    instance: BrokerInstanceConfig,
+    run: () => Promise<T>,
+    options: { upstreamRead?: boolean } = {},
+  ): Promise<T> => {
     try {
       const result = await run();
+      if (options.upstreamRead) clearCooldown(instance);
       setStatus(instance, "connected");
       return result;
     } catch (error) {
       const { message, needsSignIn } = describeSignedInBrokerError(error, brokerName(instance));
+      if (isBrokerRateLimitedError(error)) {
+        const remainingMs = recordCooldown(instance, error, message);
+        // Keep an already-connected profile connected during transient throttling so panes do not tear down and re-storm.
+        if (statuses.get(instance.id)?.state !== "connected") {
+          setStatus(instance, "error", message, false);
+        }
+        throw rateLimitedError(message, remainingMs, {
+          status: error instanceof ApiRequestError ? error.status : 503,
+        });
+      }
       setStatus(instance, "error", message, needsSignIn);
       throw new Error(message);
     }
@@ -250,19 +347,72 @@ export function createSignedInBrokerAdapter(overrides: Partial<SignedInBrokerAda
   const get = <T>(instance: BrokerInstanceConfig, path: string) =>
     deps.request<T>(signedInBrokerId(instance), path);
 
-  /** A route the broker does not offer is an empty answer, not a failure. */
-  const getOptional = <T>(instance: BrokerInstanceConfig, path: string, fallback: T) =>
-    track(instance, () => get<T>(instance, path).catch((error) => {
-      if (isUnsupported(error)) return fallback;
-      throw error;
-    }));
-
-  const snapshot = (instance: BrokerInstanceConfig) =>
-    track(instance, async () => {
-      const read = await get<PortfolioSnapshot>(instance, withAccountChoice(instance, "/snapshot"));
-      accountClasses.set(instance.id, new Map(read.accounts.map((account) => [account.accountId, account.orderClasses ?? []])));
-      return read;
+  const sharedRead = <T>(
+    instance: BrokerInstanceConfig,
+    path: string,
+    load: () => Promise<T>,
+    options: { ttlMs?: number; writeCache?: boolean } = {},
+  ): Promise<T> => {
+    const key = readCacheKey(instance, path);
+    const ttlMs = options.ttlMs ?? 0;
+    if (ttlMs > 0) {
+      const cached = sharedReads.get(key);
+      if (cached && deps.now() - cached.fetchedAt < ttlMs) {
+        return Promise.resolve(cached.value as T);
+      }
+    }
+    const existing = inFlightReads.get(key);
+    if (existing) return existing as Promise<T>;
+    try {
+      guardCooldown(instance);
+    } catch (error) {
+      return Promise.reject(error);
+    }
+    const promise = load().then((result) => {
+      if (ttlMs > 0 || options.writeCache) {
+        sharedReads.set(key, { fetchedAt: deps.now(), value: result });
+      }
+      return result;
+    }).finally(() => {
+      if (inFlightReads.get(key) === promise) inFlightReads.delete(key);
     });
+    inFlightReads.set(key, promise);
+    return promise;
+  };
+
+  /** A route the broker does not offer is an empty answer, not a failure. */
+  const getOptional = <T>(instance: BrokerInstanceConfig, path: string, fallback: T, ttlMs = 0) =>
+    sharedRead(
+      instance,
+      path,
+      () => track(
+        instance,
+        () => get<T>(instance, path).catch((error) => {
+          if (isUnsupported(error)) return fallback;
+          throw error;
+        }),
+        { upstreamRead: true },
+      ),
+      { ttlMs },
+    );
+
+  const snapshot = (instance: BrokerInstanceConfig, ttlMs = 0) => {
+    const path = withAccountChoice(instance, "/snapshot");
+    return sharedRead(
+      instance,
+      path,
+      () => track(
+        instance,
+        async () => {
+          const read = await get<PortfolioSnapshot>(instance, path);
+          accountClasses.set(instance.id, new Map(read.accounts.map((account) => [account.accountId, account.orderClasses ?? []])));
+          return read;
+        },
+        { upstreamRead: true },
+      ),
+      { ttlMs, writeCache: true },
+    );
+  };
 
   /**
    * Whether an account's own brokerage runs this bracket or OCO pair (an aggregator's accounts sit at different
@@ -296,14 +446,26 @@ export function createSignedInBrokerAdapter(overrides: Partial<SignedInBrokerAda
    * broker is fine; the order is not) and is marked refused; a sign-in that
    * ended shows on the profile as any failed call does.
    */
-  const orderAction = async <T>(instance: BrokerInstanceConfig, run: () => Promise<T>): Promise<T> => {
+  const orderAction = async <T>(
+    instance: BrokerInstanceConfig,
+    run: () => Promise<T>,
+    options: { upstreamRead?: boolean } = {},
+  ): Promise<T> => {
     try {
       const result = await run();
+      if (options.upstreamRead) clearCooldown(instance);
       setStatus(instance, "connected");
       return result;
     } catch (error) {
       const { message, needsSignIn } = describeSignedInBrokerError(error, brokerName(instance));
       if (signInLost(error)) setStatus(instance, "error", message, needsSignIn);
+      if (isBrokerRateLimitedError(error)) {
+        const remainingMs = recordCooldown(instance, error, message);
+        throw rateLimitedError(message, remainingMs, {
+          status: error instanceof ApiRequestError ? error.status : 503,
+          refused: true,
+        });
+      }
       throw refusedOrderAction(error) ? refused(message) : new Error(message);
     }
   };
@@ -313,8 +475,17 @@ export function createSignedInBrokerAdapter(overrides: Partial<SignedInBrokerAda
     const known = handles.get(instance.id)?.get(orderId);
     if (known) return known;
     try {
+      guardCooldown(instance, { refused: true });
       for (const order of await get<BrokerOrder[]>(instance, withAccountChoice(instance, "/orders"))) ownOrder(instance, order);
     } catch (error) {
+      if (isBrokerRateLimitedError(error)) {
+        const { message } = describeSignedInBrokerError(error, brokerName(instance));
+        const remainingMs = recordCooldown(instance, error, message);
+        throw rateLimitedError(message, remainingMs, {
+          status: error instanceof ApiRequestError ? error.status : 503,
+          refused: true,
+        });
+      }
       throw refused(describeSignedInBrokerError(error, brokerName(instance)).message);
     }
     const found = handles.get(instance.id)?.get(orderId);
@@ -377,11 +548,11 @@ export function createSignedInBrokerAdapter(overrides: Partial<SignedInBrokerAda
     },
 
     async importPositions(instance) {
-      return (await snapshot(instance)).positions;
+      return (await snapshot(instance, SNAPSHOT_SHARE_MS)).positions;
     },
 
     async listAccounts(instance) {
-      return (await snapshot(instance)).accounts;
+      return (await snapshot(instance, SNAPSHOT_SHARE_MS)).accounts;
     },
 
     getPortfolioPerformance(instance, accountId) {
@@ -393,7 +564,12 @@ export function createSignedInBrokerAdapter(overrides: Partial<SignedInBrokerAda
     },
 
     listExecutions(instance) {
-      return getOptional<BrokerExecution[]>(instance, withAccountChoice(instance, "/executions?period=DAYS_90"), []);
+      return getOptional<BrokerExecution[]>(
+        instance,
+        withAccountChoice(instance, "/executions?period=DAYS_90"),
+        [],
+        EXECUTIONS_SHARE_MS,
+      );
     },
 
     async listOpenOrders(instance) {
@@ -439,6 +615,7 @@ export function createSignedInBrokerAdapter(overrides: Partial<SignedInBrokerAda
           { method: "POST", body: { ...orderBody(request), previewId: preview.previewId } },
         ));
         previews.delete(instance.id);
+        forgetInstanceReads(instance.id);
         return ownOrder(instance, placed.order);
       }
       const placed = await track(instance, () => deps.request<{ status: string; id: string; reviewUrl: string }>(
@@ -446,6 +623,7 @@ export function createSignedInBrokerAdapter(overrides: Partial<SignedInBrokerAda
         "/orders",
         { method: "POST", body: request },
       ));
+      forgetInstanceReads(instance.id);
       if (placed.reviewUrl) deps.openUrl(placed.reviewUrl);
       return {
         orderId: 0,
@@ -476,6 +654,7 @@ export function createSignedInBrokerAdapter(overrides: Partial<SignedInBrokerAda
         `/orders/${encodeURIComponent(handle.brokerOrderId)}`,
         { method: "PUT", body: { ...orderBody(request), accountId: handle.accountId } },
       ));
+      forgetInstanceReads(instance.id);
       return ownOrder(instance, changed.order);
     },
 
@@ -488,6 +667,7 @@ export function createSignedInBrokerAdapter(overrides: Partial<SignedInBrokerAda
         `/orders/${encodeURIComponent(handle.brokerOrderId)}?accountId=${encodeURIComponent(handle.accountId)}`,
         { method: "DELETE" },
       ));
+      forgetInstanceReads(instance.id);
     },
 
     /**
@@ -532,10 +712,11 @@ export function createSignedInBrokerAdapter(overrides: Partial<SignedInBrokerAda
     async getQuote(ticker, instance) {
       const id = signedInBrokerId(instance);
       if (!directOrders(instance)) throw new Error(`${brokerName(instance)} gives no quotes to the ticket.`);
+      guardCooldown(instance, { refused: true });
       const answer = await orderAction(instance, () => deps.request<SignedInBrokerQuote>(
         id,
         withAccountChoice(instance, `/quote?symbol=${encodeURIComponent(ticker.trim().toUpperCase())}`),
-      ));
+      ), { upstreamRead: true });
       const quote: Quote = {
         symbol: answer.symbol,
         name: answer.name,
