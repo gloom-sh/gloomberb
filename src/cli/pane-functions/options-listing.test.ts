@@ -3,6 +3,7 @@ import { ivHistoryModule } from "../../plugins/builtin/derivatives/iv-history";
 import { optionsModule } from "../../plugins/builtin/derivatives/options";
 import { optionsPositioningModule } from "../../plugins/builtin/derivatives/options-positioning";
 import { optionsPositioningHeadless } from "../../plugins/builtin/derivatives/options-positioning/headless";
+import { cbbcReferenceSpot, cbbcSpotDetail, cbbcUnderlyingInstrument, cbbcZonesFromSpot } from "../../plugins/builtin/derivatives/options-positioning/cbbc-model";
 import { optionsScenarioModule } from "../../plugins/builtin/derivatives/options-scenario";
 import { realizedVolModule } from "../../plugins/builtin/derivatives/realized-vol";
 import { realizedVolHeadless } from "../../plugins/builtin/derivatives/realized-vol/headless";
@@ -12,6 +13,7 @@ import { buildVisibleTickerResearchTabs } from "../../plugins/builtin/equities/t
 import { createTestDataProvider, createTestQuote } from "../../test-support/data-provider";
 import { createTestTicker } from "../../test-support/ticker";
 import { createDefaultConfig } from "../../types/config";
+import type { Quote } from "../../types/financials";
 import type { HeadlessPaneContext, HeadlessPaneLoadArgs } from "../../types/headless";
 import type { GloomPluginContext, TickerResearchTabDef } from "../../types/plugin";
 import { ListingArgError } from "../listing-arg";
@@ -173,6 +175,37 @@ test("an index keeps its Options tab where the options path lists a chain and lo
   expect(optionsListingAbroad(foreignStock)).toBe("JPX");
   expect(optionsTabOffer(foreignStock, { abroad: true, answer: "unknown" })).toBe(false);
   expect(asked).toEqual(["^XAU", "^SOX", "^DJI", "^OSX", "DX-Y.NYB", "^MXEF"]);
+});
+
+// The CBBC map measured each call zone from a level read between the nearest bull and bear call levels (22,471 for the
+// HSI on a day it closed at 22,272.52), undated. Zones are measured from the close on the inventory's day, or say they are not.
+test("a CBBC map measures its zones from the underlying's close on the inventory's day, or names its estimate", () => {
+  expect(cbbcUnderlyingInstrument("HSI")).toEqual({ symbol: "^HSI" });
+  expect(cbbcUnderlyingInstrument("00700")).toEqual({ symbol: "0700", exchange: "HKEX" });
+  expect(cbbcUnderlyingInstrument("ZZZ")).toBeNull();
+  const summary = { atDate: "2026-12-04", spotLevel: 22_470.5 };
+  const bar = (day: string, close: number, partial?: boolean) => ({ date: new Date(`${day}T00:00:00Z`), close, ...(partial ? { partial } : {}) });
+  const bars = [bar("2026-12-03", 22_536.62), bar("2026-12-04", 22_272.52)];
+  expect(cbbcReferenceSpot(summary, { dailyBars: bars })).toEqual({ level: 22_272.52, basis: "close", date: "2026-12-04" });
+  // Bars that crossed a JSON boundary carry text dates; weekly bars name no day of the inventory.
+  const revived = JSON.parse(JSON.stringify(bars)) as typeof bars;
+  expect(cbbcReferenceSpot(summary, { dailyBars: revived }).level).toBe(22_272.52);
+  expect(cbbcReferenceSpot(summary, { dailyBars: [bar("2026-11-30", 22_272.52)] }).basis).toBe("estimate");
+  // Without the bar, the quote's close dated that day, and a shut session's price once it is that day's.
+  const quote = (overrides: Partial<Quote>) => createTestQuote({ symbol: "^HSI", exchangeName: "HKEX", price: 22_300, ...overrides });
+  expect(cbbcReferenceSpot(summary, { quote: quote({ regularClose: 22_272.52, regularCloseSessionDate: "2026-12-04" }) }).level).toBe(22_272.52);
+  expect(cbbcReferenceSpot(summary, { quote: quote({ marketState: "REGULAR", previousClose: 22_272.52, previousCloseDate: "2026-12-04",
+    changeSessionDate: "2026-12-07" }) }).level).toBe(22_272.52);
+  expect(cbbcReferenceSpot(summary, { quote: quote({ marketState: "CLOSED", price: 22_272.52, changeSessionDate: "2026-12-04" }) }).level).toBe(22_272.52);
+  expect(cbbcReferenceSpot(summary, { quote: quote({ marketState: "REGULAR", changeSessionDate: "2026-12-04" }) }).basis).toBe("estimate");
+  const estimate = cbbcReferenceSpot(summary, { dailyBars: [bar("2026-12-04", 22_272.52, true)] });
+  expect(estimate).toEqual({ level: 22_470.5, basis: "estimate", date: "2026-12-04" });
+  expect(cbbcSpotDetail(estimate)).toBe("est. from call levels");
+  expect(cbbcSpotDetail(cbbcReferenceSpot(summary, { dailyBars: bars }))).toContain("Dec 2026 close");
+  // A zone's distance is from its midpoint, to two places; the estimate keeps the service's.
+  const zones = [{ zoneLow: 22_700, zoneHigh: 22_800, distancePct: 1.22 }];
+  expect(cbbcZonesFromSpot(zones, cbbcReferenceSpot(summary, { dailyBars: bars }))[0]!.distancePct).toBe(2.14);
+  expect(cbbcZonesFromSpot(zones, estimate)[0]!.distancePct).toBe(1.22);
 });
 
 test("only supported crypto pairs offer the Options tab", () => {

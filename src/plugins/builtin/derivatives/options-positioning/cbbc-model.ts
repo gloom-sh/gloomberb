@@ -3,7 +3,11 @@ import type {
   HkCbbcZoneBucket,
 } from "../../../../api-client/hk-cbbc";
 import { scalarPoint, staticSeries, type DataTableColumn } from "../../../../components";
+import { barSessionDay } from "../../../../market-data/market/period-return";
+import { quoteTradingDay } from "../../../../market-data/quotes/day-range";
+import type { PricePoint, Quote } from "../../../../types/financials";
 import type { ResolvedSeries } from "../../../../time-series/types";
+import { formatDay } from "../../../../utils/day-format";
 import { MISSING_VALUE, formatNumber } from "../../../../utils/format";
 
 export type CbbcViewTab = "zones" | "contracts" | "overview";
@@ -26,6 +30,71 @@ export const CBBC_QUICK_UNDERLYINGS: readonly { value: string; label: string }[]
   { value: "00005", label: "0005 HSBC" },
   { value: "00981", label: "0981 SMIC" },
 ];
+
+const CBBC_INDEX_SYMBOLS: Record<string, string> = { HSI: "^HSI", HSTEC: "HSTECH.HK", HSCEI: "^HSCE" };
+
+/** The listing a CBBC underlying code prices on: its index (`HSI` is ^HSI) or its HKEX share (`00700` is 0700). */
+export function cbbcUnderlyingInstrument(code: string): { symbol: string; exchange?: string } | null {
+  const index = CBBC_INDEX_SYMBOLS[code.trim().toUpperCase()];
+  if (index) return { symbol: index };
+  const share = /^0*(\d{1,5})$/.exec(code.trim());
+  return share && Number(share[1]) > 0 ? { symbol: share[1]!.padStart(4, "0"), exchange: "HKEX" } : null;
+}
+
+/** The spot a CBBC map measures its call zones from, and what it is (`cbbcReferenceSpot`). */
+export interface CbbcSpot {
+  level: number | null;
+  basis: "close" | "estimate";
+  /** The inventory's day, `YYYY-MM-DD`. */
+  date: string;
+}
+
+/**
+ * The underlying's official close on the day the street inventory is of, or,
+ * without that close, the level the service reads between the nearest live
+ * bull and bear call levels, which is an estimate and says so. The close is
+ * that day's finished daily bar, else the quote's close dated that day: its
+ * regular close, its previous close, or its price once that session is shut.
+ */
+export function cbbcReferenceSpot(
+  summary: Pick<HkCbbcSummary, "atDate" | "spotLevel">,
+  sources: { dailyBars?: readonly PricePoint[] | null; quote?: Quote | null },
+): CbbcSpot {
+  const date = summary.atDate.slice(0, 10);
+  const close = dailyCloseOn(sources.dailyBars, date) ?? quoteCloseOn(sources.quote, date);
+  return close != null ? { level: close, basis: "close", date } : { level: summary.spotLevel, basis: "estimate", date };
+}
+
+const positive = (value: number | null | undefined): value is number => value != null && Number.isFinite(value) && value > 0;
+
+function dailyCloseOn(points: readonly PricePoint[] | null | undefined, date: string): number | null {
+  const bar = points?.find((point) => !point.partial && positive(point.close)
+    // A bar that crossed a JSON boundary (a shot, the web build) carries its date as text.
+    && barSessionDay((point.date instanceof Date ? point.date : new Date(point.date)).getTime(), "HKEX") === date);
+  return bar?.close ?? null;
+}
+
+function quoteCloseOn(quote: Quote | null | undefined, date: string): number | null {
+  if (!quote) return null;
+  if (positive(quote.regularClose) && quote.regularCloseSessionDate === date) return quote.regularClose;
+  if (positive(quote.previousClose) && quote.previousCloseDate === date) return quote.previousClose;
+  return quote.marketState !== "REGULAR" && positive(quote.price) && quoteTradingDay(quote) === date ? quote.price : null;
+}
+
+/** The spot figure's words: `4 Dec 2026 close`, or the estimate named as one. */
+export function cbbcSpotDetail(spot: CbbcSpot): string {
+  return spot.basis === "close" ? `${formatDay(spot.date)} close` : "est. from call levels";
+}
+
+/** Each zone's distance from its midpoint to `spot`, in percent to two places, as the service measures it. */
+export function cbbcZonesFromSpot<T extends Pick<HkCbbcZoneBucket, "zoneLow" | "zoneHigh" | "distancePct">>(
+  zones: readonly T[],
+  spot: CbbcSpot,
+): T[] {
+  const level = spot.level;
+  if (spot.basis !== "close" || level == null || level <= 0) return [...zones];
+  return zones.map((zone) => ({ ...zone, distancePct: Number(((((zone.zoneLow + zone.zoneHigh) / 2 - level) / level) * 100).toFixed(2)) }));
+}
 
 export function fmtCbbcLevel(val: number | null | undefined, isIndex = true): string {
   if (val == null || !Number.isFinite(val)) return MISSING_VALUE;
@@ -148,7 +217,8 @@ export function cbbcOverviewColumns(width: number): DataTableColumn[] {
   const cols: DataTableColumn[] = [
     { id: "symbol", label: "Underlying", width: 10, align: "left" },
     { id: "name", label: "Name", width: width >= 96 ? 22 : 14, align: "left" },
-    { id: "spot", label: "Spot", width: 9, align: "right" },
+    // The service's read between the nearest live call levels, not a price: each row's own close is not loaded.
+    { id: "spot", label: "Est. Spot", width: 9, align: "right" },
     { id: "bullPct", label: "Bull %", width: 8, align: "right" },
     { id: "heavyBull", label: "Heavy Bull", width: 12, align: "right" },
     { id: "heavyBear", label: "Heavy Bear", width: 12, align: "right" },
