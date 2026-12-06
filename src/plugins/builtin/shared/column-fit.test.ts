@@ -93,7 +93,8 @@ describe("CSV from pane-fitted tables", () => {
   // WEI's session dot column has no label on screen: its CSV heading was blank over "CLOSED". It exports under its title.
   test("a column drawn without a label exports under its title, else its id", () => {
     const csv = createDataTableCsv({
-      columns: [{ id: "symbol", label: "Index", width: 8 }, { id: "status", label: "", title: "Session", width: 2 }, { id: "flag", label: " ", width: 2 }],
+      columns: [{ id: "symbol", label: "Index", width: 8, align: "left" }, { id: "status", label: "", title: "Session", width: 2, align: "left" },
+        { id: "flag", label: " ", width: 2, align: "left" }],
       items: [1], renderCell: (_row, column) => ({ text: column.id === "status" ? "●" : "x", ...(column.id === "status" ? { value: "CLOSED" } : {}) }),
     });
     expect(csv.replace(/^\uFEFF/, "").split(/\r?\n/)).toEqual(["Index,Session,flag", "x,CLOSED,x"]);

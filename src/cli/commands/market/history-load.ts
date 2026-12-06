@@ -792,7 +792,7 @@ export function emptyHistoryNote(symbol: string, { range, window }: HistoryAsk, 
  * printed it. `Settle 3783.30 for 2026-12-04, set 18:30 UTC: the exchange's settlement, not a traded bar.` Null for
  * anything else, and for a quote that is no settlement.
  */
-export function historySettleNote(symbol: string, quote: Quote | null | undefined, venue: string | undefined, price: (value: unknown) => string): string | null {
+function historySettleNote(symbol: string, quote: Quote | null | undefined, venue: string | undefined, price: (value: unknown) => string): string | null {
   if (quote?.futuresPriceKind !== "settlement" || !(quote.price > 0)) return null;
   const session = quote.changeSessionDate ?? null;
   const settledAt = futuresSettlementTime(symbol, venue, session);

@@ -216,7 +216,8 @@ export function QuoteMonitorCard({
   const missingChange = quoteMonitorMissingChangeLabel(quote);
   // A listing that no longer trades shows its last close alone: no move, not even a dash for one.
   // A Treasury yield moves in basis points, as `quote`, QQ's export and the lists give it: -5.4bp, not -1.06% -0.05.
-  const yieldMove = isYieldIndexSymbol(symbol) && display && Number.isFinite(display.change) ? formatBasisPoints(display.change, 1) : null;
+  const move = display?.change;
+  const yieldMove = isYieldIndexSymbol(symbol) && move != null && Number.isFinite(move) ? formatBasisPoints(move, 1) : null;
   const changePercentText = display && !quote?.delisting && !missingChange && !yieldMove ? formatPercentRaw(display.changePercent) : "";
   const changeValueText = display && !quote?.delisting ? missingChange ?? yieldMove ?? formatSignedMarketPrice(display.change, priceOptions) : "";
   const priceColumnWidth = Math.max(priceText.length, changePercentText.length + changeValueText.length + 1);
