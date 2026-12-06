@@ -87,9 +87,12 @@ function tickerBadgeTextCandidates({
 }: TickerBadgeTextOptions): string[] {
   const candidates: string[] = [];
   if (liveQuote) {
+    // Suppress undated day-change pills once a venue is CLOSED so weekend/after-close
+    // news lists do not attach stale change badges to some markets while leaving others bare.
+    const closedUndated = move == null && quote?.marketState === "CLOSED";
     const activeMove = status === "ready" && move != null && Number.isFinite(move)
       ? move
-      : status === "ready" && quote && Number.isFinite(quote.changePercent)
+      : !closedUndated && status === "ready" && quote && Number.isFinite(quote.changePercent)
         ? quote.changePercent
         : null;
     if (activeMove != null) {

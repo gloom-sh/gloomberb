@@ -63,7 +63,7 @@ export function TickerBadge({
     financials,
     onOpen,
   });
-  const quoteForDisplay = liveQuote ? quote : null;
+  const quoteForDisplay = liveQuote && (move != null || quote?.marketState !== "CLOSED") ? quote : null;
   const shownMove = liveQuote && move != null && Number.isFinite(move) ? move : null;
   // A badge in a muted table row reads as the row does: muted, plain, no tone of its move.
   const muted = useDataTableRowMuted();

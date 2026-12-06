@@ -1231,7 +1231,9 @@ export function footerDateText(freshness: ReportFreshness): string | null {
   if (!time) return null;
   const iso = new Date(time.time).toISOString();
   const day = freshness.asOfClose ?? (time.dateOnly ? iso.slice(0, 10) : readerDate(time.time));
-  if (onRetrievalDate(day, retrievedAt)) return null;
+  if (onRetrievalDate(day, retrievedAt)) {
+    return freshness.asOfLabel ? `${freshness.asOfLabel} ${formatReaderClockLabel(time.time)}` : null;
+  }
   if (datesObservation(freshness) && freshness.observation) return `${freshness.observation} ${asOf.slice(0, 10)}`;
   if (freshness.venueSessions?.length) {
     return freshness.venueSessions.every((session) => session.date === day) ? observedDayText(day, retrievedAt) : null;

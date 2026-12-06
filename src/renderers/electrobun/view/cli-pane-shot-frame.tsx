@@ -173,7 +173,9 @@ export function PaneShotFrame({ paneId, title, width, height, preserveStatus = f
       && (preserveStatus || ownStatus || segment.capture)
       && !(datesPaneData(segment) && (datesData || crowded))
       && !(segment.quoteStatus && statusLine && (dates !== null || (delay && segment.icon === "clock"))));
-    if (delay && !info.some((segment) => segment.icon === "clock")) info.push(delayedFooterSegment({ id: "shot-delay", ...delay }));
+    if (delay && !info.some((segment) => segment.icon === "clock" || segment.id === "shot-delay")) {
+      info.push(delayedFooterSegment({ id: "shot-delay", ...delay, showLabel: true }));
+    }
     shownAsOf.current = info.some(datesPaneData);
     // The note box's inset takes a cell each side.
     const noteWidth = Math.max(8, width - 2);

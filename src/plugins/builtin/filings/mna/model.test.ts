@@ -2,7 +2,7 @@ import { MISSING_VALUE } from "../../../../utils/format";
 import { expect, test } from "bun:test";
 import type { MnaDeal } from "../../../../api-client/mna";
 import type { Quote } from "../../../../types/financials";
-import { annualizedMayBeBlank, dealSpread, dealsSymbol, electionLeg, expectedCloseDate, formatDealValue, formatPercentShort, inQuoteCurrency, legsApart, offerSeries, spreadBasisLabel, spreadWithheldReason, stageLabel, termsDetailLabel, termsLabel } from "./model";
+import { annualizedMayBeBlank, dealSpread, dealsSymbol, electionLeg, expectedCloseDate, formatDealValue, formatListDate, formatPercentShort, inQuoteCurrency, legsApart, offerSeries, spreadBasisLabel, spreadWithheldReason, stageLabel, termsDetailLabel, termsLabel } from "./model";
 
 const NOW = Date.parse("2026-09-27T12:00:00Z");
 
@@ -410,6 +410,41 @@ test("non-US closed quotes use session close basis and exact closing-bell prints
 test("formatDealValue infers USD currency when valueCurrency is null and value matches valueUsd", () => {
   expect(formatDealValue(73_662_000, null, 73_662_000)).toBe("$73.66M");
   expect(formatDealValue(73_662_000, null, 95_000_000)).toBe("73.66M");
+});
+
+test("close-basis spreads expose closeLegs alongside extended-hours latest prints and support full dated labels", () => {
+  const weekendNow = Date.parse("2026-12-06T11:00:00Z");
+  const stockDeal = deal(
+    { target: { name: "Lumentum", symbol: "LITE", country: "US" }, expectedClose: "2027-12-31" },
+    { consideration: "stock", exchangeRatio: 4.5, ratioSymbol: "MRVL" },
+  );
+  const targetQuote = {
+    symbol: "LITE",
+    price: 561,
+    regularClose: 577.87,
+    regularCloseSessionDate: "2026-12-04",
+    currency: "USD",
+    exchangeName: "NASDAQ",
+    marketState: "CLOSED",
+    lastTradeTime: Date.parse("2026-12-05T00:59:00Z"),
+  } as Quote;
+  const ratioQuote = {
+    symbol: "MRVL",
+    price: 147.14,
+    regularClose: 151.91,
+    regularCloseSessionDate: "2026-12-04",
+    currency: "USD",
+    exchangeName: "NASDAQ",
+    marketState: "CLOSED",
+    lastTradeTime: Date.parse("2026-12-05T00:59:00Z"),
+  } as Quote;
+  const spread = dealSpread(stockDeal, targetQuote, ratioQuote, weekendNow)!;
+  expect(spread.basis).toEqual({ kind: "close", session: "2026-12-04" });
+  expect(spread.closeLegs?.map((entry) => [entry.symbol, entry.price])).toEqual([["LITE", 577.87], ["MRVL", 151.91]]);
+  expect(spread.legs.map((entry) => [entry.symbol, entry.price])).toEqual([["LITE", 561], ["MRVL", 147.14]]);
+  expect(spread.latest?.price).toBe(561);
+  expect(spreadBasisLabel(spread.basis, () => "", weekendNow, { timed: false, dated: true })).toBe("Fri 4 Dec close");
+  expect(formatListDate("2026-10-28", new Date(weekendNow), { year: true })).toBe("28 Oct 2026");
 });
 
 

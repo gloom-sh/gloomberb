@@ -200,9 +200,30 @@ export function DataTable<T, C extends DataTableColumn = DataTableColumn>(
     return fitted ? shownColumns.filter((column) => fitted.ids.has(column.id)) : shownColumns;
   }, [columnFit.fitted, shownColumns]);
   const displayIds = useMemo(() => new Set(displayColumns.map((column) => column.id)), [displayColumns]);
+  const headerLabelById = useMemo(
+    () => new Map(headerColumns.map((column) => [column.id, column.label])),
+    [headerColumns],
+  );
+  const reportedColumns = useMemo(
+    () => displayColumns.map((column) => {
+      const label = headerLabelById.get(column.id);
+      return label && label !== column.label ? { ...column, label } : column;
+    }),
+    [displayColumns, headerLabelById],
+  );
+  const displayCell = useMemo((): DataTableProps<T, C>["renderCell"] => {
+    if (mixedClockIds.size === 0) return drawnCell;
+    return (item, column, index, state) => {
+      const cell = drawnCell(item, column, index, state);
+      if (!mixedClockIds.has(column.id) || cell.content != null) return cell;
+      const next = withCellZoneLabel(cell.text, parseCellInstant(cell.value));
+      return next === cell.text ? cell : { ...cell, text: next };
+    };
+  }, [drawnCell, mixedClockIds]);
   const reportProps = {
     ...props,
-    columns: displayColumns,
+    renderCell: displayCell,
+    columns: reportedColumns,
     // Every column not on screen, once: a report reads each id in one cell a row.
     reportColumns: useMemo(() => [
       ...props.unfittedColumns.filter((column) => !displayIds.has(column.id)),
@@ -278,7 +299,7 @@ export function DataTable<T, C extends DataTableColumn = DataTableColumn>(
       paneInstanceId: paneId,
       sortColumnId: props.sortColumnId,
       sortDirection: props.sortDirection,
-      columns: displayColumns.map((column) => ({ id: column.id, label: column.label, ...(column.mayBeBlank ? { mayBeBlank: true } : {}) })),
+      columns: reportedColumns.map((column) => ({ id: column.id, label: column.label, ...(column.mayBeBlank ? { mayBeBlank: true } : {}) })),
       rowCount: props.items.length,
       selectedId: firstSelectedId(props),
       ...(props.reportEveryRow ? { rows: ownProps.rowSource ? reportedRows(reportProps) : cachedReportedRows(reportProps, reportedRowsRef) } : {}),
@@ -305,15 +326,6 @@ export function DataTable<T, C extends DataTableColumn = DataTableColumn>(
       at: props.columns.slice(0, props.columns.indexOf(column)).filter((before) => drawnIds.has(before.id)).length,
     }));
   }, [props.columns, props.items, props.renderCell, props.renderSectionHeader, props.isSelected, shownColumns, columns]);
-  const displayCell = useMemo((): DataTableProps<T, C>["renderCell"] => {
-    if (mixedClockIds.size === 0) return drawnCell;
-    return (item, column, index, state) => {
-      const cell = drawnCell(item, column, index, state);
-      if (!mixedClockIds.has(column.id) || cell.content != null) return cell;
-      const next = withCellZoneLabel(cell.text, parseCellInstant(cell.value));
-      return next === cell.text ? cell : { ...cell, text: next };
-    };
-  }, [drawnCell, mixedClockIds]);
   const HostDataTable = useUiHost().DataTable as
     | ComponentType<DataTableProps<T, C>>
     | undefined;

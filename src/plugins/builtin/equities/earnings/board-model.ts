@@ -1,4 +1,4 @@
-import type { EarningsCalendarReport, EarningsTiming } from "../../../../api-client/earnings";
+import type { EarningsCalendarReport, EarningsHistoryPayload, EarningsTiming } from "../../../../api-client/earnings";
 import { getExtendedSessionDisplay, getRegularSessionMoveDisplay } from "../../../../market-data/market/status";
 import { getPublishedUsEquityCalendarDay } from "../../../../market-data/published-us-sessions";
 import type { DataProvider, EarningsEvent } from "../../../../types/data-provider";
@@ -277,23 +277,68 @@ export function fallbackReport(event: EarningsEvent, owned: ReadonlyMap<string, 
   };
 }
 
-export async function withFallbackMarketCaps(reports: readonly BoardReport[], provider: Pick<DataProvider, "getQuote" | "getExchangeRate"> | null): Promise<BoardReport[]> {
+export async function withFallbackMarketCaps(
+  reports: readonly BoardReport[],
+  provider: Pick<DataProvider, "getQuote" | "getExchangeRate"> & Partial<Pick<DataProvider, "getTickerFinancials">> | null,
+): Promise<BoardReport[]> {
   if (!provider) return [...reports];
   const rates = new Map<string, Promise<number>>();
+  const toUsd = async (value: number, currency: string): Promise<number | null> => {
+    const unit = heldCurrencyUnit(currency);
+    if (unit.currency === "USD") return value / unit.divisor;
+    const usdRate = rates.get(unit.currency) ?? provider.getExchangeRate(unit.currency);
+    rates.set(unit.currency, usdRate);
+    const rate = await usdRate;
+    return Number.isFinite(rate) && rate > 0 ? value * rate / unit.divisor : null;
+  };
   return mapWithConcurrency(reports, 4, async (report) => {
     if (report.marketCap != null || report.dateStatus === "reported") return report;
     const { symbol, exchange } = parsePublicTickerKey(report.symbol);
     const amount = await provider.getQuote(symbol, exchange).then(async (quote) => {
-      const cap = regularSessionMarketCapitalization({ quote });
-      if (!cap?.currency) return null;
-      const unit = heldCurrencyUnit(cap.currency);
-      if (unit.currency === "USD") return cap.value / unit.divisor;
-      const usdRate = rates.get(unit.currency) ?? provider.getExchangeRate(unit.currency);
-      rates.set(unit.currency, usdRate);
-      const rate = await usdRate;
-      return Number.isFinite(rate) && rate > 0 ? cap.value * rate / unit.divisor : null;
+      let cap = regularSessionMarketCapitalization({ quote });
+      if (!cap?.currency && typeof provider.getTickerFinancials === "function") {
+        const financials = await provider.getTickerFinancials(symbol, exchange).catch(() => null);
+        if (financials) {
+          cap = regularSessionMarketCapitalization({ quote: financials.quote ?? quote, fundamentals: financials.fundamentals });
+        }
+      }
+      return cap?.currency ? toUsd(cap.value, cap.currency) : null;
     }).catch(logFailure("earnings.board", "Could not value a fallback report's issuer", null));
     return amount == null ? report : { ...report, marketCap: amount };
+  });
+}
+
+/**
+ * Enrich uncovered fallback board rows with historical average move (last 8 settled quarters,
+ * at least MIN_AVERAGE_REPORTS) and upcoming implied move from per-ticker earnings history.
+ */
+export async function withFallbackHistoryMoves(
+  reports: readonly BoardReport[],
+  loadHistory: (symbol: string) => Promise<EarningsHistoryPayload | null>,
+  today: string,
+): Promise<BoardReport[]> {
+  if (reports.length === 0) return [];
+  return mapWithConcurrency(reports, 4, async (report) => {
+    if (report.averageMove != null && report.impliedMove != null) return report;
+    if (listingAbroadVenue(boardKey(report.symbol))) return report;
+    const payload = await loadHistory(report.symbol).catch(() => null);
+    if (!payload?.reports?.length) return report;
+    const settledMoves = payload.reports
+      .filter((entry) => entry.date < today && entry.realized?.move != null && Number.isFinite(entry.realized.move))
+      .sort((left, right) => right.date.localeCompare(left.date))
+      .slice(0, 8)
+      .map((entry) => Math.abs(entry.realized!.move));
+    const averageMove = report.averageMove ?? (
+      settledMoves.length >= MIN_AVERAGE_REPORTS
+        ? settledMoves.reduce((sum, value) => sum + value, 0) / settledMoves.length
+        : null
+    );
+    const upcomingMatch = payload.reports.find((entry) => entry.date === report.date && entry.implied?.move != null)
+      ?? payload.reports.find((entry) => entry.date >= today && entry.implied?.move != null);
+    const impliedMove = report.impliedMove ?? (upcomingMatch?.implied?.move ?? null);
+    const marketCap = report.marketCap ?? (payload.reports.find((entry) => entry.marketCap != null)?.marketCap ?? null);
+    if (averageMove === report.averageMove && impliedMove === report.impliedMove && marketCap === report.marketCap) return report;
+    return { ...report, averageMove, impliedMove, marketCap };
   });
 }
 

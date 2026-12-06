@@ -418,6 +418,8 @@ export interface DealSpread {
   latest: { offer: number; price: number; spread: number; basis: Extract<SpreadBasis, { kind: "last" }> } | null;
   /** Each leg's latest print, the target first. */
   legs: SpreadLeg[];
+  /** Each leg's regular-session close when `basis.kind === "close"`, target first. */
+  closeLegs?: SpreadLeg[];
 }
 
 /** When a quote's price traded: its last trade, else its last update. */
@@ -568,7 +570,7 @@ export function dealSpread(
   const outOfSession = quotes.some((quote) => quote.marketState != null && quote.marketState !== "REGULAR");
   const closes = quotes.map(sessionClose);
   const matched = outOfSession && closes.every((close) => close && close.session === closes[0]!.session);
-  let priced: Pick<DealSpread, "offer" | "price" | "spread" | "basis" | "latest">;
+  let priced: Pick<DealSpread, "offer" | "price" | "spread" | "basis" | "latest" | "closeLegs">;
   if (matched) {
     const offer = offerValue(deal, targetQuote, ratioQuote, ratio ? closes[1]!.price : undefined);
     if (offer == null) return null;
@@ -577,7 +579,13 @@ export function dealSpread(
     if (closeSpread < SPREAD_BOUNDS.min || closeSpread > SPREAD_BOUNDS.max) return null;
     // The latest prints are worth showing beside the close once a leg has traded since it.
     const traded = legs.some((entry, index) => entry.price !== closes[index]!.price);
-    priced = { offer, price, spread: closeSpread, basis: { kind: "close", session: closes[0]!.session }, latest: traded ? latest : null };
+    const closeLegs: SpreadLeg[] = legs.map((entry, index) => ({
+      symbol: entry.symbol,
+      price: closes[index]!.price,
+      at: null,
+      session: "regular",
+    }));
+    priced = { offer, price, spread: closeSpread, basis: { kind: "close", session: closes[0]!.session }, latest: traded ? latest : null, closeLegs };
   } else {
     if (latest.spread < SPREAD_BOUNDS.min || latest.spread > SPREAD_BOUNDS.max) return null;
     priced = { ...latest, latest: null };
@@ -679,8 +687,13 @@ function compactSessionTag(session: PrintSession | null): string {
   }
 }
 
-export function spreadBasisLabel(basis: SpreadBasis, clock: (at: number) => string, now = Date.now(), { timed = true }: { timed?: boolean } = {}): string {
-  if (basis.kind === "close") return closeBasisLabel(basis.session, now);
+export function spreadBasisLabel(
+  basis: SpreadBasis,
+  clock: (at: number) => string,
+  now = Date.now(),
+  { timed = true, dated = false }: { timed?: boolean; dated?: boolean } = {},
+): string {
+  if (basis.kind === "close") return closeBasisLabel(basis.session, now, { dated });
   if (legsApart(basis)) return `${apartText(basis.apartMs!)} apart`;
   if (basis.at == null) return MISSING;
   if (!timed) {
@@ -696,11 +709,12 @@ export function partyCell(party: { name: string; symbol: string | null } | null,
   return preferSymbol && party.symbol ? party.symbol : party.name;
 }
 
-/** "Sep 10" this year, "Dec 2025" before it. */
-export function formatListDate(value: string, now = new Date()): string {
+/** "Sep 10" this year, "Dec 2025" before it; with `year: true`, always "28 Oct 2026". */
+export function formatListDate(value: string, now = new Date(), { year = false }: { year?: boolean } = {}): string {
   const date = new Date(`${value}T00:00:00Z`);
   if (!Number.isFinite(date.getTime())) return MISSING;
   const month = date.toLocaleString("en-US", { month: "short", timeZone: "UTC" });
+  if (year) return `${date.getUTCDate()} ${month} ${date.getUTCFullYear()}`;
   return date.getUTCFullYear() === now.getUTCFullYear() ? `${date.getUTCDate()} ${month}` : `${month} ${date.getUTCFullYear()}`;
 }
 

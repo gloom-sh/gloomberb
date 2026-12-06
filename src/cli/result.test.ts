@@ -9,7 +9,8 @@ import { cliPlainLabel, cliStyles, renderTable, setCliColorEnabledOverride, setC
 import { withoutControlCharacters } from "../utils/untrusted-text";
 import { buildDomPaneReportFromRender, headingRows } from "./pane-functions/dom";
 import type { CliGlobalOptions } from "./options";
-import { captureStatusLine, formatFreshnessLine, paneFooterDelay, paneFooterLineVariants, type ReportFreshness } from "./pane-functions/freshness";
+import { captureStatusLine, footerDateText, formatFreshnessLine, paneFooterDelay, paneFooterLineVariants, type ReportFreshness } from "./pane-functions/freshness";
+import { inferCadence, trailingPayments } from "../utils/trailing-dividend";
 import { fitStatusLine, statusLineCuts, statusLineWithin } from "../utils/status-line-fit";
 import { quotesFreshness, rowsFreshness } from "./freshness";
 import { quoteSourceFooterSegment, reportFooterInfo } from "../plugins/builtin/shared/source-footer";
@@ -198,6 +199,35 @@ test("capture footers keep the delay clock without reciting each exchange or nam
   expect(paneFooterLineVariants({ ...freshness, asOf: "2026-12-03T07:00:00Z" })).toEqual([]);
   expect(paneFooterLineVariants({ ...freshness, asOf: "2026-12-03T07:00:00Z" }, { includeDefaultSource: true })).toEqual(["Gloom Cloud"]);
   expect(paneFooterDelay(freshness)?.delay).toBe("15m");
+  // A labelled timestamp (newest story) stays visible on the retrieval date too.
+  const newsFreshness: ReportFreshness = {
+    source: "Gloom Cloud",
+    status: "delayed",
+    delayMinutes: 720,
+    asOfLabel: "newest story",
+    asOf: "2026-12-03T01:30:00Z",
+    retrievedAt: "2026-12-03T08:00:00Z",
+  };
+  expect(footerDateText(newsFreshness)).toContain("newest story");
+  expect(paneFooterDelay(newsFreshness)?.detail).toBe("12 h delayed");
+});
+
+test("an extra payment weeks after an annual dividend does not misclassify the payer as semi-annual", () => {
+  const payments = [
+    { exDate: new Date("2021-05-03T00:00:00Z"), amount: 1.946 },
+    { exDate: new Date("2022-05-04T00:00:00Z"), amount: 1.747 },
+    { exDate: new Date("2022-05-26T00:00:00Z"), amount: 0.297 },
+    { exDate: new Date("2023-05-30T00:00:00Z"), amount: 1.903 },
+    { exDate: new Date("2024-05-07T00:00:00Z"), amount: 2.037 },
+    { exDate: new Date("2025-05-05T00:00:00Z"), amount: 2.212 },
+    { exDate: new Date("2026-05-04T00:00:00Z"), amount: 2.422 },
+  ];
+  const asOf2023 = new Date("2023-12-06T00:00:00Z");
+  expect(inferCadence(payments, asOf2023)).toBe("annual");
+  const trailing = trailingPayments(payments, asOf2023);
+  expect(trailing.cadence).toBe("annual");
+  expect(trailing.perYear).toBe(1);
+  expect(trailing.counted).toHaveLength(1);
 });
 
 const baseOptions: CliGlobalOptions = {

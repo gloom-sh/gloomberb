@@ -7,7 +7,7 @@ import {
   statementPeriodMonths,
 } from "../../../../../utils/financial-statements";
 import { hasStatementGap } from "../../../../../utils/statement-gaps";
-import { trailingEpsAcrossFiscalYearEnd } from "../../../../../utils/trailing-eps";
+import { trailingEpsAcrossFiscalYearEnd, trailingFlowAcrossFiscalYearEnd } from "../../../../../utils/trailing-eps";
 import { carryPerShareEstimate } from "../../../../../utils/estimated-per-share";
 
 export type FinancialPeriod = "annual" | "quarterly";
@@ -249,6 +249,11 @@ function aggregateQuarterlyStatements(
       aggregate[key] = acrossYearEnd.value;
       retainAvailability(key, acrossYearEnd.inputs);
       perShareInputs.set(key, acrossYearEnd.inputs);
+    } else {
+      const acrossYearEnd = trailingFlowAcrossFiscalYearEnd(statements, onFile.quarterly, onFile.annual, key);
+      if (!acrossYearEnd) continue;
+      (aggregate as unknown as Record<string, unknown>)[key] = acrossYearEnd.value;
+      retainAvailability(key, acrossYearEnd.inputs);
     }
   }
 

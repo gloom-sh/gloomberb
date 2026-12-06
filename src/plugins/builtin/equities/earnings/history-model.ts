@@ -47,6 +47,8 @@ export interface HistoryRow extends FilingEpsDetails {
   /** N/M against a loss or zero estimate. */
   epsSurprise: Surprise;
   revenueEstimate: number | null;
+  /** ISO currency of `revenueEstimate` when a US listing's consensus revenue is in a foreign currency (e.g. EUR for SNY). */
+  revenueEstimateCurrency: string | null;
   revenueActual: number | null;
   /**
    * ISO currency of `revenueActual` when a US listing reports its revenue in another currency (yuan for
@@ -152,6 +154,9 @@ const historyAdapter = (today: string, abroad: boolean): ReportRowAdapter<Histor
     const move = row?.move ?? null;
     const dateStatus = report.dateStatus;
     const revenueEstimate = quarter && (!abroad || (report.revenueCurrency != null && report.revenueCurrency === currency)) ? report.revenueEstimate : null;
+    const revenueEstimateCurrency = abroad
+      ? null
+      : (report.revenueCurrency && report.revenueCurrency !== "USD" ? report.revenueCurrency : row?.revenueEstimateCurrency ?? null);
     return {
       key: report.date,
       date: report.date,
@@ -177,6 +182,7 @@ const historyAdapter = (today: string, abroad: boolean): ReportRowAdapter<Histor
       epsDilution: calendarActual == null ? row?.epsDilution ?? null : null,
       epsSurprise: calendarActual == null && !estimate ? row?.epsSurprise ?? null : null,
       revenueEstimate: revenueEstimate ?? row?.revenueEstimate ?? null,
+      revenueEstimateCurrency: revenueEstimate != null ? revenueEstimateCurrency : row?.revenueEstimateCurrency ?? null,
       revenueActual: row?.revenueActual ?? null,
       revenueCurrency: row?.revenueCurrency ?? null,
       revenueProvisional: row?.revenueProvisional ?? false,
@@ -247,6 +253,7 @@ export function historyRows(
       epsDilution: abroad && report.epsDilution === "basic" ? "basic" : null,
       epsSurprise: reportedEpsComparison(report)?.surprise ?? null,
       revenueEstimate: report.revenueEstimate,
+      revenueEstimateCurrency: null,
       revenueActual: revenue?.amount ?? null,
       revenueCurrency: revenue?.currency ?? null,
       revenueProvisional: revenue?.provisional ?? false,

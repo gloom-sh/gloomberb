@@ -107,6 +107,7 @@ export function appendMnaDeals(current: MnaDealsPayload, page: MnaDealsPayload):
   const seen = new Set(current.deals.map((deal) => deal.id));
   return {
     ...page,
+    lockedDeals: Math.max(current.lockedDeals, page.lockedDeals),
     deals: [...current.deals, ...page.deals.filter((deal) => !seen.has(deal.id))],
   };
 }
