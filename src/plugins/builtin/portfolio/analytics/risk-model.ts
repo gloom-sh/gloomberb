@@ -8,6 +8,7 @@ import { resolveCurrencyUnit } from "../../../../utils/currency-units";
 import { canonicalExchange, displayTickerKey, isUsEquityExchange } from "../../../../utils/exchanges";
 import {
   getPortfolioPositionMetrics,
+  hasManualOptionClosePricing,
   isOptionTicker,
   resolvePortfolioMarketValue,
 } from "../../../../portfolio/position-metrics";
@@ -416,7 +417,7 @@ export function portfolioRiskRequests(
     return {
       ...riskInstrumentOf(ticker),
       ...(estimate ? { estimate: true, estimateStart: lots.map((lot) => lot.dateAcquired).filter((date): date is string => !!date).sort()[0] } : {}),
-      ...(isOptionTicker(ticker) ? { option: true } : {}),
+      ...(hasManualOptionClosePricing(ticker, lots) ? { option: true } : {}),
       quantity: signedQuantity(lots),
       currency,
       snapshotValue: snapshot,
@@ -839,7 +840,16 @@ export function buildPortfolioRisk(
       marketValue:
         value != null
           ? Math.abs(value)
-          : outsideValue(ticker, portfolio, (quote && !quote.stale ? quote : null) ?? close ?? quote ?? history?.listing ?? null, rates),
+          : outsideValue(
+              ticker,
+              portfolio,
+              (quote && !quote.stale ? quote : null)
+                ?? (!isOptionTicker(ticker) || hasManualOptionClosePricing(ticker, lots) ? close : null)
+                ?? quote
+                ?? history?.listing
+                ?? null,
+              rates,
+            ),
       priceAsOf: priceDate,
       markSource: close ? "close" : regularClose ? "regular-close" : quote ? "quote" : null,
       ...(value != null && resolveCurrencyUnit(convertedFrom ?? listingCurrency).currency !== portfolio.currency

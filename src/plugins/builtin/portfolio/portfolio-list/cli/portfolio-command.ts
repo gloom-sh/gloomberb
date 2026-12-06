@@ -427,7 +427,7 @@ async function setPositionCommand(
         shares,
         avgCost,
         currency,
-        ...(size ? { multiplier: size.multiplier } : optionMultiplier != null ? { multiplier: optionMultiplier } : {}),
+        ...(size ? { multiplier: size.multiplier } : {}),
         ...(cost.date ? { dateAcquired: cost.date } : {}),
         ...(costFx ? { costFx: costFx.costFx } : {}),
       }, `${portfolioCurrency} per ${currency}`);

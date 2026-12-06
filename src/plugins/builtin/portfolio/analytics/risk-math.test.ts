@@ -450,3 +450,95 @@ test("PORT and MARS price manual OCC option legs via fetchPortfolioRiskMarket wi
   expect(fopBook.positions).toHaveLength(0);
   expect(fopBook.warnings[0]).toContain("Only standard listed equity/ETF/index options are supported");
 });
+
+test("PORT keeps broker option snapshot value when no batch quote arrives and never overrides it with a per-unit fallback close", async () => {
+  const now = Date.parse("2026-12-05T15:00:00Z");
+  const fridayClose = Date.parse("2026-12-04T21:00:00Z");
+  const portfolio = { id: "broker:ibkr", name: "IBKR", currency: "USD", brokerId: "ibkr" } as Portfolio;
+  const stock: TickerRecord = { metadata: {
+    ticker: "AVGO", exchange: "NASDAQ", currency: "USD", name: "Broadcom", portfolios: ["broker:ibkr"], watchlists: [], custom: {}, tags: [],
+    positions: [{ portfolio: "broker:ibkr", shares: 100, avgCost: 300, marketValue: 31_718, currency: "USD", broker: "ibkr" }],
+  } };
+  // Broker option: 1 contract, no explicit multiplier, broker marketValue $500, daily close $5/unit, no batch quote.
+  const brokerPut: TickerRecord = { metadata: {
+    ticker: "AVGO270319P00290000", exchange: "OPTIONS", currency: "USD", name: "AVGO 290P", assetCategory: "OPT",
+    portfolios: ["broker:ibkr"], watchlists: [], custom: {}, tags: [],
+    positions: [{ portfolio: "broker:ibkr", shares: 1, avgCost: 400, marketValue: 500, currency: "USD", broker: "ibkr" }],
+  } };
+  // Manual adjusted option (unknown multiplier): must also skip fallback close pricing.
+  const adjustedPut: TickerRecord = { metadata: {
+    ticker: "AVGO1270319P00290000", exchange: "OPTIONS", currency: "USD", name: "AVGO1 290P", assetCategory: "OPT",
+    portfolios: ["broker:ibkr"], watchlists: [], custom: {}, tags: [],
+    positions: [{ portfolio: "broker:ibkr", shares: 1, avgCost: 5, currency: "USD", broker: "manual" }],
+  } };
+
+  const tradingDays: string[] = [];
+  for (let time = Date.parse("2025-06-02"); time <= Date.parse("2026-12-04"); time += 86_400_000) {
+    const day = new Date(time).toISOString().slice(0, 10);
+    if (isVenueTradingDay("NYSE", day)) tradingDays.push(day);
+  }
+  const equityCloses = tradingDays.map((day, index) => ({
+    date: `${day}T00:00:00.000Z`,
+    close: day === "2026-12-04" ? 317.18 : 280 + Math.sin(index) * 15,
+  }));
+  const proxyCloses = tradingDays.map((day, index) => ({
+    date: `${day}T00:00:00.000Z`,
+    close: 100 + Math.sin(index) * 2,
+  }));
+  const askedHistories: string[] = [];
+  const client = {
+    getCloudQuotesBatch: async (targets: ReadonlyArray<{ symbol: string; exchange?: string }>) => ({
+      data: {
+        items: targets.map((target) => {
+          if (target.symbol === "AVGO270319P00290000" || target.symbol === "AVGO1270319P00290000") {
+            return { symbol: target.symbol, exchange: target.exchange ?? "", status: "error", data: null };
+          }
+          const price = target.symbol === "AVGO" ? 317.18 : 100;
+          return {
+            symbol: target.symbol,
+            exchange: target.exchange ?? "",
+            status: "success",
+            data: { symbol: target.symbol, currency: "USD", price, lastUpdated: fridayClose, listingExchangeName: target.exchange || "NASDAQ" },
+          };
+        }),
+      },
+    }),
+    getCloudHistory: async (symbol: string) => {
+      askedHistories.push(symbol);
+      if (symbol === "AVGO270319P00290000" || symbol === "AVGO1270319P00290000") {
+        return {
+          status: "success",
+          currency: "USD",
+          data: [{ date: "2026-12-04T00:00:00.000Z", close: 5 }],
+        };
+      }
+      return { status: "success", currency: "USD", data: symbol === "AVGO" ? equityCloses : proxyCloses };
+    },
+    getCloudFredSeries: async () => { throw new Error("not needed"); },
+    getCloudExchangeRate: async () => { throw new Error("not needed"); },
+  } as unknown as Parameters<typeof fetchPortfolioRiskMarket>[1];
+
+  const requests = portfolioRiskRequests([stock, brokerPut, adjustedPut], portfolio.id);
+  expect(requests.find((row) => row.symbol === "AVGO270319P00290000")?.option).toBeUndefined();
+  expect(requests.find((row) => row.symbol === "AVGO1270319P00290000")?.option).toBeUndefined();
+
+  const market = await fetchPortfolioRiskMarket(requests, client, new Date(now));
+  expect(askedHistories).not.toContain("AVGO270319P00290000");
+  expect(askedHistories).not.toContain("AVGO1270319P00290000");
+
+  const model = buildPortfolioRisk(portfolio, [stock, brokerPut, adjustedPut], market);
+  expect(model.coverage.leftOut.find((row) => row.symbol === "AVGO270319P00290000")?.value).toBeCloseTo(500, 6);
+  expect(model.coverage.leftOut.find((row) => row.symbol === "AVGO1270319P00290000")?.value).toBeNull();
+
+  // Defense in depth: even if a snapshot carries a per-unit $5 closeMark for the broker lot, broker snapshot $500 stands.
+  const withInjectedClose = {
+    ...market,
+    histories: market.histories.map((entry) =>
+      entry.instrument.symbol === "AVGO270319P00290000"
+        ? { ...entry, closeMark: { price: 5, date: "2026-12-04", currency: "USD" } }
+        : entry,
+    ),
+  };
+  const guarded = buildPortfolioRisk(portfolio, [stock, brokerPut], withInjectedClose);
+  expect(guarded.coverage.leftOut.find((row) => row.symbol === "AVGO270319P00290000")?.value).toBeCloseTo(500, 6);
+});

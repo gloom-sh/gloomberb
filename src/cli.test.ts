@@ -377,6 +377,54 @@ describe("CLI portfolio commands", () => {
     }]);
   });
 
+  test("CLI position set never stores an inferred OCC option multiplier and preserves an explicit stored multiplier on edits", async () => {
+    const standardPut = createTestTicker("AVGO270319P00290000", "AVGO 290 Put", {
+      exchange: "OPTIONS",
+      currency: "USD",
+      assetCategory: "OPT",
+    });
+    const explicitMiniPut = createTestTicker("SPY270319P00500000", "SPY Mini Put", {
+      exchange: "OPTIONS",
+      currency: "USD",
+      assetCategory: "OPT",
+      portfolios: ["collar"],
+      positions: [{
+        portfolio: "collar",
+        shares: 10,
+        avgCost: 12,
+        currency: "USD",
+        broker: "manual",
+        multiplier: 10,
+      }],
+    });
+    const { dataDir } = await createCliFixture({
+      portfolios: [{ id: "collar", name: "Collar", currency: "USD" }],
+      watchlists: [],
+      tickers: [standardPut, explicitMiniPut],
+      baseCurrency: "USD",
+    });
+
+    // 1. Fresh standard OCC option displays 100 sh at valuation/output time without persisting multiplier: 100.
+    const added = await captureConsole(() => runCli(["portfolio", "position", "set", "Collar", "AVGO270319P00290000", "100", "22", "USD"]));
+    expect(added.exitCode).toBe(0);
+    expect(added.stdout).toContain("Contracts");
+    expect(added.stdout).toContain("100 × 100 sh");
+
+    // 2. Quantity-only edit on an explicit 10x lot keeps stored multiplier: 10 instead of overwriting with 100.
+    const edited = await captureConsole(() => runCli(["portfolio", "position", "set", "Collar", "SPY270319P00500000", "20", "12", "USD"]));
+    expect(edited.exitCode).toBe(0);
+    expect(edited.stdout).toContain("20 × 10 sh");
+
+    const persistence = new AppPersistence(join(dataDir, ".gloomberb-cache.db"));
+    const store = new TickerRepository(persistence.tickers);
+    const savedStandard = await store.loadTicker("AVGO270319P00290000");
+    const savedMini = await store.loadTicker("SPY270319P00500000");
+    persistence.close();
+
+    expect(savedStandard?.metadata.positions[0]?.multiplier).toBeUndefined();
+    expect(savedMini?.metadata.positions[0]).toMatchObject({ shares: 20, avgCost: 12, multiplier: 10 });
+  });
+
   test("a size of 1.250 or 1.000 asks which was meant, as 1,250 does, on a US listing as on one held in whole lots", async () => {
     const { dataDir } = await createCliFixture({
       portfolios: [{ id: "lira", name: "Lira", currency: "TRY" }],

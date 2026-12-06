@@ -164,6 +164,23 @@ export function hasUnknownOptionMultiplier(ticker: TickerRecord, activeTab: stri
     && (isBrokerSourcedPosition(position) || defaultOptionContractMultiplier(ticker) === null));
 }
 
+/**
+ * Whether every held lot is a manual option lot whose contract multiplier is explicit or safely
+ * inferred (standard US OCC equity/ETF/index). Broker-sourced lots and options with unknown
+ * multipliers return false so fallback close pricing never overrides a broker snapshot or values
+ * an unknown contract at 1x.
+ */
+export function hasManualOptionClosePricing(
+  ticker: OptionIdentityTicker,
+  lots: readonly MultiplierPosition[],
+): boolean {
+  if (!isOptionTicker(ticker) || lots.length === 0) return false;
+  const inferred = defaultOptionContractMultiplier(ticker);
+  return lots.every(
+    (lot) => !isBrokerSourcedPosition(lot) && (hasContractMultiplier(lot.multiplier) || inferred !== null),
+  );
+}
+
 export function signedPositionDirection(position: { shares: number; side?: "long" | "short" }): 1 | -1 {
   if (position.side === "short") return -1;
   if (position.side === "long") return 1;
