@@ -14,8 +14,10 @@ import {
   isMnaTermsView,
   legsApart,
   mnaTermsView,
+  needsRatioQuote,
   outsideDateParts,
   printWhen,
+  spreadWithheldReason,
   stageLabel,
   termsLabel,
   type DealSpread,
@@ -108,7 +110,7 @@ async function legQuotes(deals: readonly MnaDeal[], ctx: HeadlessPaneContext): P
   for (const deal of deals) {
     if (deal.status !== "pending" || !deal.target.symbol) continue;
     symbols.add(deal.target.symbol);
-    if (deal.terms.exchangeRatio != null && deal.terms.ratioSymbol) symbols.add(deal.terms.ratioSymbol);
+    if (needsRatioQuote(deal.terms) && deal.terms.ratioSymbol) symbols.add(deal.terms.ratioSymbol);
   }
   const provider = ctx.marketData;
   if (!provider?.getQuotesBatch || symbols.size === 0) return new Map();
@@ -122,8 +124,17 @@ async function legQuotes(deals: readonly MnaDeal[], ctx: HeadlessPaneContext): P
 }
 
 /** A row's spread fields: the spread and its basis, the latest trades' beside a close, and each leg's print. */
-function spreadFields(spread: DealSpread | null): Record<string, unknown> {
-  if (!spread) return { spread: null, spreadAsOf: null, latestSpread: null, latestAsOf: null, legs: [] };
+function spreadFields(spread: DealSpread | null, withheldReason: string | null = null): Record<string, unknown> {
+  if (!spread) {
+    return {
+      spread: null,
+      spreadAsOf: withheldReason ? `withheld: ${withheldReason}` : null,
+      ...(withheldReason ? { spreadWithheldReason: withheldReason } : {}),
+      latestSpread: null,
+      latestAsOf: null,
+      legs: [],
+    };
+  }
   return {
     spread: spread.spread,
     spreadAsOf: reportBasisText(spread.basis),
@@ -174,6 +185,9 @@ export const mnaHeadless: HeadlessPaneDefinition<"rows"> = {
       values: [{ value: "priced" }, { value: "unpriced", aliases: ["none", "no-terms"] }],
     },
     { key: "query", shot: { reportOnly: "searches the text report, and the pane opens without a search" }, description: "Company name or ticker.", type: "string" },
+    { key: "from", shot: REPORT_ROWS, description: "Start date (YYYY-MM-DD, on closed for completed/terminated, else announced).", type: "string" },
+    { key: "to", shot: REPORT_ROWS, description: "End date (YYYY-MM-DD, on closed for completed/terminated, else announced).", type: "string" },
+    { key: "offset", shot: REPORT_ROWS, description: "Row offset for paging further into the archive.", type: "integer", defaultValue: 0, minimum: 0, maximum: 10000 },
     { key: "limit", shot: REPORT_ROWS, aliases: ["count", "rows"], description: "Maximum rows.", type: "integer", defaultValue: 50, minimum: 1, maximum: 100 },
   ],
   describe: (args) => `M&A${args.symbols[0] ? ` | ${args.symbols[0]}` : ""} | ${text(args.options.status) || "pending"}${
@@ -199,17 +213,31 @@ export const mnaHeadless: HeadlessPaneDefinition<"rows"> = {
       region: symbol ? undefined : (args.options.region as MnaRegionFilter | undefined),
       symbol: filed || undefined,
       query: text(args.options.query) || undefined,
+      from: text(args.options.from) || undefined,
+      to: text(args.options.to) || undefined,
+      offset: Number(args.options.offset ?? 0) || undefined,
       limit: Number(args.options.limit ?? 50),
     };
     const terms = isMnaTermsView(args.options.terms) ? args.options.terms : null;
     const payload = await loadDeals(params, terms, ctx);
     const quotes = await legQuotes(payload.deals, ctx);
+    const targetQuoteOf = (deal: MnaDeal) => (deal.target.symbol ? quotes.get(deal.target.symbol) ?? null : null);
+    const ratioQuoteOf = (deal: MnaDeal) => (deal.terms.ratioSymbol ? quotes.get(deal.terms.ratioSymbol) ?? null : null);
     const spreadOf = (deal: MnaDeal) => quotes.size === 0 || !deal.target.symbol ? null
-      : dealSpread(deal, quotes.get(deal.target.symbol) ?? null, deal.terms.ratioSymbol ? quotes.get(deal.terms.ratioSymbol) ?? null : null);
+      : dealSpread(deal, targetQuoteOf(deal), ratioQuoteOf(deal));
+    const withheldOf = (deal: MnaDeal) => quotes.size === 0 || !deal.target.symbol ? null
+      : spreadWithheldReason(deal, targetQuoteOf(deal), ratioQuoteOf(deal));
     // No deal involving a company is the list's answer for it, as the pane says, never a company MA does not cover.
     const none = payload.deals.length === 0 && symbol
       ? { empty: emptyDealsText(filed || symbol, params), unavailableSymbols: [] }
       : {};
+    const notes: string[] = [...(payload.companyFrom ? companyDataNotes(payload.companyFrom) : [])];
+    if (payload.hasMore && payload.deals.length > 0) {
+      const ended = params.status === "completed" || params.status === "terminated";
+      const dates = payload.deals.map((deal) => (ended ? deal.closed ?? deal.announced : deal.announced)).filter(Boolean).sort();
+      const span = dates.length >= 2 && dates[0] !== dates.at(-1) ? ` (${dates[0]} to ${dates.at(-1)})` : dates[0] ? ` (${dates[0]})` : "";
+      notes.push(`Showing ${payload.deals.length} deals${span}; more exist. Pass --offset ${payload.nextOffset} or --from / --to YYYY-MM-DD for older deals.`);
+    }
     return {
       ...none,
       columns: terms === "unpriced" ? withoutSpread(COLUMNS) : COLUMNS,
@@ -230,18 +258,18 @@ export const mnaHeadless: HeadlessPaneDefinition<"rows"> = {
         ratioSymbol: deal.terms.ratioSymbol,
         election: deal.terms.election === true,
         currency: deal.terms.currency,
-        value: formatDealValue(deal.value, deal.valueCurrency),
+        value: formatDealValue(deal.value, deal.valueCurrency, deal.valueUsd),
         valueUsd: deal.valueUsd,
         expectedClose: deal.expectedClose,
         outsideDate: deal.outsideDate ?? null,
         closed: deal.closed,
         headline: deal.headline,
-        ...spreadFields(spreadOf(deal)),
+        ...spreadFields(spreadOf(deal), withheldOf(deal)),
       })),
       errors: payload.lockedDeals > 0 ? [`${payload.lockedDeals} deals from the last ${payload.delayDays} days need Gloom Pro`] : [],
-      ...(payload.companyFrom ? { notes: companyDataNotes(payload.companyFrom) } : {}),
+      ...(notes.length > 0 ? { notes } : {}),
       metadata: {
-        asOf: payload.asOf, access: payload.access, delayDays: payload.delayDays, hasMore: payload.hasMore,
+        asOf: payload.asOf, access: payload.access, delayDays: payload.delayDays, hasMore: payload.hasMore, nextOffset: payload.nextOffset,
       },
     };
   },

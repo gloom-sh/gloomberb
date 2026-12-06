@@ -291,6 +291,7 @@ export async function loadChartPaneModel(
       ...(valuationPriceIssues.length ? { valuationPriceIssues } : {}),
       ...(periodCoverage.length ? { periodCoverage } : {}),
       notices: [...chart.coverageNotices ?? [], ...chart.returnBasisNotice ? [chart.returnBasisNotice] : [],
+        ...longHistoryNotices(spec, chart.series),
         ...(!chart.priceComparison ? mixedDailyReadings(chart.series).map(({ text }) => text) : []),
         ...chart.warnings.filter((warning) => warning === FINANCIAL_VINTAGE_NOTICE || warning === SEC_EPS_BASIS_NOTICE || warning === chart.priceComparison?.notice
         || warning === chart.splitNotice || chart.delistings?.some((delisting) => delisting.notice === warning)), ...integrityNotices,
@@ -308,6 +309,60 @@ export async function loadChartPaneModel(
 }
 
 const DAY_MS = 24 * 60 * 60_000;
+
+/**
+ * Surfaces start date, interior period gaps, and partial period-to-date volume
+ * on long-horizon (`ALL` or multi-year weekly/monthly) price charts so gaps or
+ * late coverage starts are never silent.
+ */
+function longHistoryNotices(spec: ChartSpec, series: readonly ResolvedSeries[]): string[] {
+  const notices: string[] = [];
+  const isAll = spec.viewport.range === "ALL";
+  let partialVolumeKind: "month" | "week" | null = null;
+  for (const entry of series) {
+    if (entry.profile) continue;
+    const resolution = entry.historyResolution;
+    if (resolution !== "1mo" && resolution !== "1wk") continue;
+    const valid = entry.points.filter((point) => (point.close ?? point.value) != null);
+    if (valid.length < 2) continue;
+    const firstDay = valid[0]!.date.toISOString().slice(0, 10);
+    const lastDay = valid.at(-1)!.date.toISOString().slice(0, 10);
+    const isVolume = entry.unitGroup.startsWith("volume:") || entry.label.toLowerCase() === "volume";
+    if (isVolume) {
+      const venue = entry.timeBasis?.exchange || entry.listing?.exchange || undefined;
+      if (formingHistoryBar(resolution, lastDay, venue, Date.now())) {
+        partialVolumeKind = resolution === "1mo" ? "month" : "week";
+      }
+      continue;
+    }
+    if (isAll) {
+      const barWord = resolution === "1mo" ? "monthly" : "weekly";
+      notices.push(`${entry.label}: history starts ${firstDay} (${valid.length} ${barWord} bars through ${lastDay}).`);
+    }
+    const maxGapDays = resolution === "1mo" ? 45 : 14;
+    const gaps: Array<{ from: string; to: string }> = [];
+    for (let i = 1; i < valid.length; i += 1) {
+      const prev = valid[i - 1]!.date;
+      const curr = valid[i]!.date;
+      const diffDays = (curr.getTime() - prev.getTime()) / DAY_MS;
+      if (diffDays > maxGapDays) {
+        gaps.push({ from: prev.toISOString().slice(0, 10), to: curr.toISOString().slice(0, 10) });
+      }
+    }
+    if (gaps.length > 0) {
+      const periodWord = resolution === "1mo" ? "month" : "week";
+      const sample = gaps.length === 1
+        ? `${gaps[0]!.from} to ${gaps[0]!.to}`
+        : `${gaps[0]!.from} through ${gaps.at(-1)!.to}`;
+      notices.push(`${entry.label}: ${gaps.length} missing ${periodWord} ${gaps.length === 1 ? "gap" : "gaps"} (${sample}).`);
+    }
+  }
+  if (partialVolumeKind) {
+    notices.push(`Latest volume bar is partial ${partialVolumeKind}-to-date.`);
+  }
+  return notices;
+}
+
 const PERIOD_MONTHS = { monthly: 1, quarterly: 3, annual: 12 } as const;
 type Periodicity = keyof typeof PERIOD_MONTHS;
 

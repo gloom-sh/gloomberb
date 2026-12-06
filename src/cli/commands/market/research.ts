@@ -565,6 +565,50 @@ export async function runAnalyst(rawArgs: string[], ctx: Parameters<CliCommandDe
   });
 }
 
+const EARNINGS_GAP_MIN_DAYS = 400;
+const EARNINGS_LATE_START_DAYS = 730;
+const MS_PER_DAY = 86_400_000;
+
+/**
+ * Surfaces multi-year gaps in reported earnings history (e.g. an 8-year hole)
+ * and cases where earnings coverage begins much later than dividend history.
+ */
+function eventsCoverageNotes(data: CorporateActionsData): string[] {
+  const notes: string[] = [];
+  const reportedEarnings = data.earnings
+    .filter((event) => event.dateStatus !== "projected" && event.dateStatus !== "confirmed")
+    .map((event) => event.date.slice(0, 10))
+    .filter((date) => /^\d{4}-\d{2}-\d{2}$/.test(date))
+    .sort();
+  const uniqueEarnings = [...new Set(reportedEarnings)];
+  for (let i = 1; i < uniqueEarnings.length; i += 1) {
+    const prev = uniqueEarnings[i - 1]!;
+    const curr = uniqueEarnings[i]!;
+    const gapDays = (Date.parse(`${curr}T00:00:00Z`) - Date.parse(`${prev}T00:00:00Z`)) / MS_PER_DAY;
+    if (gapDays > EARNINGS_GAP_MIN_DAYS) {
+      const years = (gapDays / 365.25).toFixed(1);
+      notes.push(`Earnings history gap: no earnings records between ${prev} and ${curr} (${years} years).`);
+    }
+  }
+  const allEarnings = data.earnings
+    .map((event) => event.date.slice(0, 10))
+    .filter((date) => /^\d{4}-\d{2}-\d{2}$/.test(date))
+    .sort();
+  const dividendDates = data.dividends
+    .map((event) => event.exDate.slice(0, 10))
+    .filter((date) => /^\d{4}-\d{2}-\d{2}$/.test(date))
+    .sort();
+  if (allEarnings.length > 0 && dividendDates.length > 0) {
+    const firstEarnings = allEarnings[0]!;
+    const firstDividend = dividendDates[0]!;
+    const lagDays = (Date.parse(`${firstEarnings}T00:00:00Z`) - Date.parse(`${firstDividend}T00:00:00Z`)) / MS_PER_DAY;
+    if (lagDays > EARNINGS_LATE_START_DAYS) {
+      notes.push(`Earnings history starts ${firstEarnings} (dividend history goes back to ${firstDividend}).`);
+    }
+  }
+  return notes;
+}
+
 export async function runEvents(rawArgs: string[], ctx: Parameters<CliCommandDef["execute"]>[1]) {
   const args = [...rawArgs];
   const exchangeOption = takeOption(args, "--exchange");
@@ -593,13 +637,14 @@ export async function runEvents(rawArgs: string[], ctx: Parameters<CliCommandDef
       : withResolvedEarnings(recorded, calendarEventOf(events, listing.key), newYorkDay());
     const identity = listingIdentity(listing, quote);
     const choice = await listingChoiceNotes(listing, market, quote, venues);
+    const coverageNotes = fund ? [] : eventsCoverageNotes(data);
     ctx.printResult({
       data: withPriceAdjustmentKinds({ ...data, earnings: data.earnings.map(earningsActionForReport) }),
       metadata: listingMetadata(identity),
       // Dated by when it was read, as EE and fn EVT date the same events: a row's
       // date is when the event happens, and the newest past one is no as-of.
       freshness: rowsFreshness([], { ...REPORTED_DATA, basis: "corporate actions", oldest: null }),
-      warnings: [...choice, ...(data.coverage?.dividends === "unavailable" ? [INCOMPLETE_DISTRIBUTIONS] : [])],
+      warnings: [...choice, ...coverageNotes, ...(data.coverage?.dividends === "unavailable" ? [INCOMPLETE_DISTRIBUTIONS] : [])],
     }, {
       heading: listingHeading(identity),
       rows: () => corporateActionRows(data),
@@ -608,6 +653,7 @@ export async function runEvents(rawArgs: string[], ctx: Parameters<CliCommandDef
         { key: "type", header: "Type" },
         { key: "detail", header: "Detail" },
       ],
+      ...(coverageNotes.length > 0 ? { footnote: coverageNotes.join("\n") } : {}),
     });
   });
 }

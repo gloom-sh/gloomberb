@@ -263,8 +263,18 @@ export function projectDividendYieldHeadless(
   const priceStatusText = !priceStatus ? null : priceStatus === "stale"
     ? "Stale reference price; cash yield may be out of date."
     : "Reference price time unavailable; cash yield may be out of date.";
+  const truncated = rows.length < matching.length;
+  const oldestPayment = matching.at(-1)?.exDate.toISOString().slice(0, 10) ?? null;
+  const notes: string[] = [];
+  if (truncated) {
+    const suggestedLimit = Math.min(matching.length, 200);
+    notes.push(
+      `Showing latest ${rows.length} of ${matching.length} payments${oldestPayment ? ` (history back to ${oldestPayment})` : ""}; pass --limit ${suggestedLimit} for more.`,
+    );
+  }
   return {
     ...(errors.length > 0 ? { complete: false, errors } : {}),
+    ...(notes.length > 0 ? { notes } : {}),
     sections: [
       {
         title: "Dividend metrics",
