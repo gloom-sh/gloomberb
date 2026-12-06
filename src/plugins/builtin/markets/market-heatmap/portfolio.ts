@@ -319,7 +319,8 @@ export function buildPortfolioHeatmapAssets({
       ...isIndexLevel(quote?.instrumentType) ? { indexLevel: true } : {},
       name: quote?.name?.trim() || ticker.metadata.name || symbol,
       price: price ?? 0,
-      change: display?.change != null && Number.isFinite(display.change) ? display.change : 0,
+      // A missing point move stays missing: a yield reads it in basis points, where 0 would be a real 0.0bp.
+      change: display?.change != null && Number.isFinite(display.change) ? display.change : null,
       changePercent: hasChange ? display.changePercent! : 0,
       hasChange,
       ...(display?.session ? { extendedSession: display.session, lastUpdated: quote?.lastUpdated } : {}),

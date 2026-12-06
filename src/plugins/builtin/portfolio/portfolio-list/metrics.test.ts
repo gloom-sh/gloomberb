@@ -55,7 +55,14 @@ describe("portfolio-metrics", () => {
     const bySymbol = new Map(assets.map((asset) => [asset.symbol, asset]));
     expect(bySymbol.get("BA")?.label).toBe("BA:LSE");
     expect(bySymbol.get("LMT")?.label).toBeUndefined();
-    expect(bySymbol.get("^TNX")).toMatchObject({ yieldIndex: true, indexLevel: true, volume: null });
+    expect(bySymbol.get("^TNX")).toMatchObject({ yieldIndex: true, indexLevel: true, volume: null, change: -0.054, hasChange: true });
+    // A yield's tile reads its point move in bp: a move the quote does not give stays missing, never a 0.0bp it did not
+    // make, while a real zero is kept.
+    const tnxMove = (quote: Partial<Quote>) => buildPortfolioHeatmapAssets({ tickers: [tickers[2]!], kind: "watchlist", collectionId: "shock",
+      currency: "USD", exchangeRates: new Map(), financials: new Map([["^TNX", createFinancials({ quote: { symbol: "^TNX", price: 5.022,
+        instrumentType: "INDEX", currency: "USD", marketState: "CLOSED", ...quote } })]]) }).assets[0]!;
+    expect(tnxMove({ change: undefined, changePercent: -1.0638, previousClose: undefined })).toMatchObject({ change: null, changePercent: -1.0638, hasChange: true });
+    expect(tnxMove({ change: 0, changePercent: 0, previousClose: 5.022 })).toMatchObject({ change: 0, hasChange: true });
     // A streamed quote keeps it so, as on every screener board.
     const tnx = bySymbol.get("^TNX")!;
     const streamed = createTestQuote({ symbol: "^TNX", price: 5.03, volume: 0, instrumentType: "INDEX", lastUpdated: Date.now() });
