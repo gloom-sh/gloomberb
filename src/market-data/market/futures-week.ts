@@ -37,6 +37,42 @@ export interface FuturesWeekendClosure {
   reopensOn?: string;
 }
 
+/** Whether `exchange` is a futures venue covered by the Globex / ICE US / CFE session week. */
+export function isFuturesWeekVenue(exchange: string | undefined): boolean {
+  return WEEK_VENUES[canonicalExchange(exchange)] != null;
+}
+
+/**
+ * The UTC instant when `tradeDate` (`YYYY-MM-DD`) closes at 16:00 Central
+ * (17:00 New York) on a covered futures venue, or null for any other venue.
+ */
+export function futuresSessionCloseAt(exchange: string | undefined, tradeDate: string): number | null {
+  if (!isFuturesWeekVenue(exchange)) return null;
+  const [year, month, day] = tradeDate.slice(0, 10).split("-").map(Number);
+  if (!year || !month || !day) return null;
+  return zonedWallClockToUtcMs(WEEK_ZONE, year, month, day, Math.floor(WEEK_CLOSE_MINUTES / 60), WEEK_CLOSE_MINUTES % 60, 0);
+}
+
+/**
+ * The futures trading date (`YYYY-MM-DD`) active at `time` on a covered futures venue:
+ * - during the Friday 16:00 CT -> Sunday 17:00 CT weekend closure, the Friday that closed;
+ * - on Sun-Thu at or after 17:00 CT, the next calendar day (whose Globex session has opened);
+ * - on Mon-Fri before 17:00 CT (including the 16:00-17:00 CT daily break), that local day.
+ */
+export function futuresTradingDayAt(exchange: string | undefined, time: number): string | null {
+  if (!isFuturesWeekVenue(exchange) || !Number.isFinite(time)) return null;
+  const weekend = futuresWeekendClosure(exchange, time);
+  if (weekend) {
+    const closed = zonedDateTimeParts(weekend.closedAt, WEEK_ZONE);
+    return `${closed.year}-${String(closed.month).padStart(2, "0")}-${String(closed.day).padStart(2, "0")}`;
+  }
+  const { year, month, day, hour, minute } = zonedDateTimeParts(time, WEEK_ZONE);
+  const localDay = Date.UTC(year, month - 1, day);
+  const minutes = hour * 60 + minute;
+  const shifted = minutes >= WEEK_OPEN_MINUTES ? localDay + MS_PER_DAY : localDay;
+  return new Date(shifted).toISOString().slice(0, 10);
+}
+
 /** The weekend gap of a futures venue's week that `time` falls in, from the Friday close to the Sunday open. */
 export function futuresWeekendClosure(exchange: string | undefined, time: number): FuturesWeekendClosure | null {
   const venue = WEEK_VENUES[canonicalExchange(exchange)];

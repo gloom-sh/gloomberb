@@ -15,7 +15,6 @@ import type { HeadlessBundleSection } from "../../../../types/headless";
 import type { Quote } from "../../../../types/financials";
 import { logFailure } from "../../../../utils/log-failure";
 import { isFormingBar } from "../../shared/forming-bars";
-import { isContinuousFuture } from "../../../../market-data/futures-roll-returns";
 import { errorMessage } from "../../../../utils/errors";
 
 const percent = (value: number | null | undefined) => value == null ? MISSING_VALUE : `${(value * 100).toFixed(2)}%`;
@@ -27,8 +26,10 @@ const percent = (value: number | null | undefined) => value == null ? MISSING_VA
  * on that close. There is no ATM IV of the pair's own to show.
  */
 function fxProxySection(proxy: FxVolProxy, reading: FxProxyReading, symbol: string): HeadlessBundleSection {
-  const { hv20, spread, stale } = reading;
-  const hvLabel = isContinuousFuture(symbol) ? `${symbol} HV20 (roll-adj)` : "Pair HV20";
+  const { hv20, spread, stale, hvBasis } = reading;
+  const hvLabel = hvBasis === "roll-adjusted" ? `${symbol} HV20 (roll-adj)`
+    : hvBasis === "unadjusted" ? `${symbol} HV20 (as traded)`
+      : "Pair HV20";
   return { title: "FX vol proxy", entries: [
     { label: "Proxy", value: proxy.fund, formatted: fxProxyNote(proxy) },
     { label: fxProxyLabel(proxy), value: proxy.iv30?.value ?? null, formatted: percent(proxy.iv30?.value) },
@@ -124,7 +125,12 @@ export function realizedVolHeadless(initialView: "graph" | "cone"): HeadlessPane
         windows, ...(asked ? { coneWindows: windows } : {}), lookbackYears: Number(args.options.lookbackYears) === 2 ? 2 : 1 });
       const errors = [history.error, iv?.error].filter((value): value is string => !!value);
       // Use the same forming-bar-filtered, roll-adjusted series as the cone above so continuous futures never distort HV20 across rolls.
-      const proxyReading = proxy ? fxProxyIvLessRv(proxy, model.returnHistory, currencyPairInstrument(instrument.symbol, instrument.exchange)) : null;
+      const proxyReading = proxy ? fxProxyIvLessRv(
+        proxy,
+        model.returnHistory,
+        currencyPairInstrument(instrument.symbol, instrument.exchange),
+        { symbol: model.symbol, adjustedFrom: model.rollAdjustedFrom },
+      ) : null;
       // The cone rows are as of the last daily bar, not of when the report ran.
       const lastBar = model.asOf && Number.isFinite(model.asOf.getTime()) ? model.asOf.toISOString().slice(0, 10) : null;
       return {

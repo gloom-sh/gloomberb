@@ -36,6 +36,11 @@ export interface RollAdjustedHistory {
    * have the root ("rolls back-adjusted from 2026-09-08"); "rolls left as traded" when neither says where a roll is.
    */
   note: string | null;
+  /**
+   * Earliest session date (`YYYY-MM-DD`) from which every bar through the end of the series has known
+   * contract coverage (by calendar rule or contract tags), or null when rolls are left as traded or not a continuous future.
+   */
+  adjustedFrom: string | null;
 }
 
 const MONTH_CODES = "FGHJKMNQUVXZ";
@@ -184,7 +189,7 @@ const positive = (value: number | undefined): value is number => typeof value ==
  * charts and `history` keep the prices as traded.
  */
 export function rollAdjustedHistory(points: readonly PricePoint[], symbol: string): RollAdjustedHistory {
-  const asServed = (): RollAdjustedHistory => ({ points: [...points], rolls: [], note: null });
+  const asServed = (): RollAdjustedHistory => ({ points: [...points], rolls: [], note: null, adjustedFrom: null });
   const root = continuousRoot(symbol);
   if (!root) return asServed();
   let timed = points.map((point) => ({ point, time: getPricePointTimestamp(point) }));
@@ -252,7 +257,16 @@ export function rollAdjustedHistory(points: readonly PricePoint[], symbol: strin
     adjusted[index] = scale === 1 ? point
       : { ...point, open: move(point.open), high: move(point.high), low: move(point.low), close: point.close * scale };
   }
+  let lastUnnamed = -1;
+  for (let index = sorted.length - 1; index >= 0; index--) {
+    if (!sorted[index]!.contract) {
+      lastUnnamed = index;
+      break;
+    }
+  }
+  const adjustedFrom = rule ? (days[0] ?? null)
+    : lastUnnamed + 1 < sorted.length ? (days[lastUnnamed + 1] ?? null) : null;
   const note = rule || firstNamed === 0 ? ROLLS_BACK_ADJUSTED
     : firstNamed > 0 ? `${ROLLS_BACK_ADJUSTED} from ${days[firstNamed]}` : ROLLS_LEFT_AS_TRADED;
-  return { points: adjusted, rolls, note: omittedExpiry ? `${note}; expiry settlements omitted` : note };
+  return { points: adjusted, rolls, note: omittedExpiry ? `${note}; expiry settlements omitted` : note, adjustedFrom };
 }

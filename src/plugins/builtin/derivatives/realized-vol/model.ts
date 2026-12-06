@@ -49,6 +49,8 @@ export interface RealizedVolatilityModel {
   closeNote: string | null;
   /** A continuous future's estimates read within one contract at each roll: "rolls back-adjusted" (rollAdjustedHistory). Null for anything else. */
   rollNote: string | null;
+  /** Earliest date from which every subsequent bar has continuous roll coverage; null when unadjusted or not a continuous future. */
+  rollAdjustedFrom: string | null;
 }
 
 export function realizedVolatilityCloseFooter(model: Pick<RealizedVolatilityModel, "closeNote"> | null): PaneFooterSegment[] {
@@ -161,7 +163,9 @@ export function projectRealizedVolatility(
   return { symbol: options.symbol.trim().toUpperCase(), estimator, lookbackYears, windows,
     returnHistory: returns.points,
     history: visible, series: visibleSeries, cone, asOf, barsPerYear: barsPerYear(history.map((point) => point.date), instrument),
-    warnings: [...new Set(warnings)], shortWindows, historyNote, formingNote, closeNote, rollNote: cadenceIssue ? null : returns.note };
+    warnings: [...new Set(warnings)], shortWindows, historyNote, formingNote, closeNote,
+    rollNote: cadenceIssue ? null : returns.note,
+    rollAdjustedFrom: cadenceIssue ? null : returns.adjustedFrom };
 }
 
 interface CurrentAtmIvReference {

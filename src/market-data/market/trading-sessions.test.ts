@@ -101,10 +101,25 @@ describe("weekend weekly and monthly bar finality (barPeriodToDate)", () => {
   });
 
   test("CME futures weekly bar completes after Friday close and stays complete through Sunday", () => {
-    expect(barPeriodToDate("2026-11-30", "week", "CME", Date.parse("2026-12-04T21:55:00Z"))).toEqual({ period: "week", through: null });
+    expect(barPeriodToDate("2026-11-30", "week", "CME", Date.parse("2026-12-04T21:55:00Z"))).toEqual({ period: "week", through: "2026-12-04" });
     expect(barPeriodToDate("2026-11-30", "week", "CME", Date.parse("2026-12-04T22:05:00Z"))).toBeNull();
     expect(barPeriodToDate("2026-11-30", "week", "CME", Date.parse("2026-12-06T15:00:00Z"))).toBeNull();
-    expect(barPeriodToDate("2026-12-07", "week", "CME", Date.parse("2026-12-07T15:00:00Z"))).toEqual({ period: "week", through: null });
+    expect(barPeriodToDate("2026-11-30", "week", "CME", Date.parse("2026-12-06T23:05:00Z"))).toBeNull();
+    expect(barPeriodToDate("2026-12-07", "week", "CME", Date.parse("2026-12-07T15:00:00Z"))).toEqual({ period: "week", through: "2026-12-07" });
+  });
+
+  test("Monday month-end completes at session close and stays complete after reopen for CME and FX", () => {
+    // Nov 2026 ends Monday 30 Nov (CST = UTC-6, EST = UTC-5 -> close 22:00 UTC, CME reopen 23:00 UTC).
+    // CME: before 16:00 CT close -> forming; after 16:00 CT close -> complete; after 17:00 CT reopen (Dec trading) -> complete.
+    expect(barPeriodToDate("2026-11-01", "month", "CME", Date.parse("2026-11-29T23:05:00Z"))).toEqual({ period: "month", through: "2026-11-30" });
+    expect(barPeriodToDate("2026-11-01", "month", "CME", Date.parse("2026-11-30T21:55:00Z"))).toEqual({ period: "month", through: "2026-11-30" });
+    expect(barPeriodToDate("2026-11-01", "month", "CME", Date.parse("2026-11-30T22:05:00Z"))).toBeNull();
+    expect(barPeriodToDate("2026-11-01", "month", "CME", Date.parse("2026-11-30T23:05:00Z"))).toBeNull();
+    // FX (CCY): before 17:00 NY close -> forming; at/after 17:00 NY close and after Dec trading starts -> complete.
+    expect(barPeriodToDate("2026-11-01", "month", "CCY", Date.parse("2026-11-30T21:55:00Z"))).toEqual({ period: "month", through: "2026-11-30" });
+    expect(barPeriodToDate("2026-11-01", "month", "CCY", Date.parse("2026-11-30T22:00:00Z"))).toBeNull();
+    expect(barPeriodToDate("2026-11-01", "month", "CCY", Date.parse("2026-11-30T22:05:00Z"))).toBeNull();
+    expect(barPeriodToDate("2026-11-01", "month", "CCY", Date.parse("2026-11-30T23:05:00Z"))).toBeNull();
   });
 
   test("monthly bars complete on weekend month-ends after Friday close, but mid-month weekends stay forming", () => {

@@ -33,7 +33,6 @@ import { quoteFormatOptions } from "../../../../market-data/market/format";
 import { currentIvCoverageNote, fxVolatilityPair } from "../../../../market-data/options-alternatives";
 import { fxProxyChain, fxProxyChainLabel, fxProxyIvLessRv, fxProxyLabel, fxProxyNote, loadFxVolProxy } from "./fx-proxy";
 import { timestampFooterSegment } from "../../../../components/layout/pane/footer/freshness";
-import { isContinuousFuture } from "../../../../market-data/futures-roll-returns";
 import { dailyBarQuoteKey } from "../../../../time-series/daily-bar-state";
 
 /** In session, while visible, the current ATM IV reference re-reads its expiry this often. */
@@ -142,8 +141,12 @@ export function RealizedVolPane({ width, height, focused }: PaneProps) {
     quote: quoteRef.current, now: Date.now(),
   }) : null, [history.data, estimator, windows, lookback, barQuoteKey]);
   // Use the same forming-bar-filtered, roll-adjusted daily history as the cone above.
-  const proxySpread = useMemo(() => fxProxyIvLessRv(proxyData, model?.returnHistory ?? [],
-    currencyPairInstrument(instrument?.symbol, instrument?.exchange)), [proxyData, model?.returnHistory, instrumentKey]);
+  const proxySpread = useMemo(() => fxProxyIvLessRv(
+    proxyData,
+    model?.returnHistory ?? [],
+    currencyPairInstrument(instrument?.symbol, instrument?.exchange),
+    model ? { symbol: model.symbol, adjustedFrom: model.rollAdjustedFrom } : undefined,
+  ), [proxyData, model?.returnHistory, model?.symbol, model?.rollAdjustedFrom, instrumentKey]);
   const priceListingTickTable = quoteFormatOptions(quote).listingTickTable;
   const chartInput = useMemo(() => model ? { history: model.history, rolling: model.series, windows: model.windows,
     priceUnit: priceSeriesUnit(quote?.currency ?? "", quote?.instrumentType, quote?.priceBasis), priceListingTickTable,
@@ -233,7 +236,10 @@ export function RealizedVolPane({ width, height, focused }: PaneProps) {
         { id: "proxy-iv", label: fxProxyLabel(proxyData), value: percent(proxyData.iv30?.value),
           detail: proxyData.iv30 ? `${formatDay(proxyData.iv30.date, "no-year")} close` : undefined, tone: proxySpread.stale ? "warning" : undefined },
         { id: "proxy-spread", label: "IV30 - HV20", value: proxySpread.spread == null ? MISSING_VALUE : points(proxySpread.spread),
-          detail: isContinuousFuture(model.symbol) ? `pts (${model.symbol} roll-adj)` : "pts", detailVariants: ["pts"] },
+          detail: proxySpread.hvBasis === "roll-adjusted" ? `pts (${model.symbol} roll-adj)`
+            : proxySpread.hvBasis === "unadjusted" ? "unadjusted"
+              : "pts",
+          detailVariants: proxySpread.hvBasis === "unadjusted" ? ["unadjusted"] : ["pts"] },
         { id: "proxy-chain", label: fxProxyChainLabel(proxyData), ...(!proxyChain ? { value: MISSING_VALUE }
           : proxyChain.reopen ? { value: proxyChain.count, detail: proxyChain.reopen.short ? `closed until ${proxyChain.reopen.short}` : "closed",
             detailVariants: ["closed"] }

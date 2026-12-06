@@ -22,8 +22,10 @@ const HISTORICAL_VOLATILITY_SESSIONS = 30;
 
 export interface OptionsSummary {
   atmImpliedVolatility: number | null;
-  /** The nearest listed strike `atmImpliedVolatility` was read from; null when unavailable. */
+  /** Single nearest listed strike `atmImpliedVolatility` came from; null when unavailable or tied across two strikes (see `atmStrikes`). */
   atmStrike: number | null;
+  /** The nearest listed strike(s) averaged for `atmImpliedVolatility` (1 strike normally, 2 when spot sits midway between two strikes). */
+  atmStrikes: number[];
   historicalVolatility30d: number | null;
   historicalVolatilityUnavailableReason?: string;
   historicalVolatilityIntegrity?: PriceHistoryIntegrity;
@@ -194,15 +196,15 @@ export function solveChainVolatilities(
   return { valuationTime, rate, spotIsForward, byStrike, filled, forwards };
 }
 
-function atmImpliedVolatility(volatilities: ChainVolatilities, spot: number | undefined): { value: number | null; strike: number | null } {
-  if (!positive(spot)) return { value: null, strike: null };
+function atmImpliedVolatility(volatilities: ChainVolatilities, spot: number | undefined): { value: number | null; strike: number | null; strikes: number[] } {
+  if (!positive(spot)) return { value: null, strike: null, strikes: [] };
   const strikes = [...volatilities.byStrike].filter(([, volatility]) => volatility > 0);
-  if (strikes.length === 0) return { value: null, strike: null };
+  if (strikes.length === 0) return { value: null, strike: null, strikes: [] };
   const distance = Math.min(...strikes.map(([strike]) => Math.abs(strike - spot)));
   const atTheMoney = strikes.filter(([strike]) => Math.abs(Math.abs(strike - spot) - distance) < 1e-8);
   const value = atTheMoney.reduce((total, [, volatility]) => total + volatility, 0) / atTheMoney.length;
-  const strike = atTheMoney.length === 1 ? atTheMoney[0]![0] : atTheMoney[0]![0];
-  return { value, strike };
+  const atmStrikes = atTheMoney.map(([strike]) => strike).sort((a, b) => a - b);
+  return { value, strike: atmStrikes.length === 1 ? atmStrikes[0]! : null, strikes: atmStrikes };
 }
 
 interface HistoricalVolatilityResult {
@@ -247,6 +249,7 @@ export function calculateOptionsSummary(
   return {
     atmImpliedVolatility: atmIv,
     atmStrike: atm.strike,
+    atmStrikes: atm.strikes,
     historicalVolatility30d: historicalVolatility,
     ...(historical.unavailableReason ? { historicalVolatilityUnavailableReason: historical.unavailableReason } : {}),
     ...(historical.integrity ? { historicalVolatilityIntegrity: historical.integrity } : {}),

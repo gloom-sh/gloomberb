@@ -234,23 +234,25 @@ describe("current ATM IV reference", () => {
     expect(projectCurrentAtmIv(surface([stale, expiry(451)])).reference).toBeNull();
   });
 
-  test("continuous futures returnHistory is roll-adjusted so fxProxyIvLessRv matches the 20-bar cone", () => {
-    const bars: PricePoint[] = Array.from({ length: 60 }, (_, index) => {
-      const rolled = index === 59;
+  test("continuous futures proxy basis and spread are driven from actual roll coverage, not the symbol alone", () => {
+    // Realistic served 6J=F shape: untagged historical bars before contract tagging begins,
+    // then tagged 6JZ26 bars covering the full 20-bar window and rolling to 6JH27 on the final bar.
+    const startMs = Date.UTC(2026, 7, 1);
+    const servedLikeBars: PricePoint[] = Array.from({ length: 80 }, (_, index) => {
+      const tagged = index >= 45;
+      const rolled = index === 79;
       const base = 0.0064 * Math.exp(Math.sin(index * 0.7) * 0.004);
-      // Simulate a +2.5% contract roll gap on the final bar (e.g. 6JZ26 -> 6JH27).
-      const close = rolled ? base * 1.025 : base;
+      const open = rolled ? base * 1.025 : base;
+      const close = rolled ? base * 1.026 : base;
       return {
-        date: new Date(Date.UTC(2026, 8, 1) + index * 86_400_000),
+        date: new Date(startMs + index * 86_400_000),
+        open,
         close,
-        contract: rolled ? "6JH27" : "6JZ26",
+        ...(tagged ? { contract: rolled ? "6JH27" : "6JZ26" } : {}),
       };
     });
-    const model = projectRealizedVolatility(bars, { symbol: "6J=F", windows: [20], estimator: "close-to-close" });
-    const cone20 = model.cone.find((row) => row.window === 20)!.current!;
-    const lastDay = bars.at(-1)!.date instanceof Date
-      ? (bars.at(-1)!.date as Date).toISOString().slice(0, 10)
-      : String(bars.at(-1)!.date).slice(0, 10);
+    const lastDay = (servedLikeBars.at(-1)!.date as Date).toISOString().slice(0, 10);
+    const taggedStartDay = (servedLikeBars[45]!.date as Date).toISOString().slice(0, 10);
     const proxy = {
       pair: "USDJPY",
       fund: "FXY",
@@ -260,12 +262,34 @@ describe("current ATM IV reference", () => {
       warnings: [],
       error: null,
     };
-    const adjusted = fxProxyIvLessRv(proxy, model.returnHistory);
-    const unadjusted = fxProxyIvLessRv(proxy, bars);
+
+    // Case 1: Served-like 6J=F window where tags start well before the 20-bar window -> roll-adjusted and spread shown.
+    const servedModel = projectRealizedVolatility(servedLikeBars, { symbol: "6J=F", windows: [20], estimator: "close-to-close" });
+    const cone20 = servedModel.cone.find((row) => row.window === 20)!.current!;
+    expect(servedModel.rollAdjustedFrom).toBe(taggedStartDay);
+    const adjusted = fxProxyIvLessRv(proxy, servedModel.returnHistory, {}, { symbol: servedModel.symbol, adjustedFrom: servedModel.rollAdjustedFrom });
+    const unadjustedRaw = fxProxyIvLessRv(proxy, servedLikeBars);
+    expect(adjusted.hvBasis).toBe("roll-adjusted");
     expect(adjusted.hv20).toBeCloseTo(cone20, 10);
     expect(adjusted.spread).toBeCloseTo(proxy.iv30.value - cone20, 10);
-    // Unadjusted raw continuous futures bars would be inflated by the roll jump.
-    expect(unadjusted.hv20!).toBeGreaterThan(cone20 + 0.03);
+    expect(adjusted.note).toBeNull();
+    expect(unadjustedRaw.hv20!).toBeGreaterThan(cone20 + 0.03);
+
+    // Case 2: Untagged 6J=F bars (no calendar rule for 6J and no contract tags) -> unadjusted, spread withheld.
+    const untaggedBars = servedLikeBars.map(({ contract: _c, ...bar }) => bar);
+    const untaggedModel = projectRealizedVolatility(untaggedBars, { symbol: "6J=F", windows: [20], estimator: "close-to-close" });
+    expect(untaggedModel.rollAdjustedFrom).toBeNull();
+    const untaggedReading = fxProxyIvLessRv(proxy, untaggedModel.returnHistory, {}, { symbol: untaggedModel.symbol, adjustedFrom: untaggedModel.rollAdjustedFrom });
+    expect(untaggedReading.hvBasis).toBe("unadjusted");
+    expect(untaggedReading.spread).toBeNull();
+    expect(untaggedReading.note).toContain("IV30 - HV20 withheld");
+
+    // Case 3: Partial tagging starting inside the 20-bar window -> unadjusted across window, spread withheld.
+    const lateTaggedBars = servedLikeBars.map(({ contract: _c, ...bar }, index) => (index >= 75 ? { ...bar, contract: "6JH27" } : bar));
+    const lateTaggedModel = projectRealizedVolatility(lateTaggedBars, { symbol: "6J=F", windows: [20], estimator: "close-to-close" });
+    const lateReading = fxProxyIvLessRv(proxy, lateTaggedModel.returnHistory, {}, { symbol: lateTaggedModel.symbol, adjustedFrom: lateTaggedModel.rollAdjustedFrom });
+    expect(lateReading.hvBasis).toBe("unadjusted");
+    expect(lateReading.spread).toBeNull();
   });
 
   test("loadCurrentAtmIv falls back to dated non-stale stored close IV30 when live quotes have no clean ATM IV", async () => {

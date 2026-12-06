@@ -233,13 +233,13 @@ function summaryEntries({
     : summary.uncounted.openInterest ? uncountedDetail(summary.uncounted.openInterest, "an OI count") : "no call OI";
 
   const straddleStrike = enrichment?.expectedMove.strike ?? null;
-  const straddleDiffersFromAtm = straddleStrike != null && summary?.atmStrike != null
-    && Math.abs(straddleStrike - summary.atmStrike) > 1e-6;
+  const straddleMatchesUniqueAtm = straddleStrike != null && summary?.atmStrike != null
+    && Math.abs(straddleStrike - summary.atmStrike) <= 1e-6;
   const straddleFormatted = (() => {
     const amount = enrichment?.expectedMove.straddle;
     const pct = enrichment?.expectedMove.straddlePercent;
     if (amount == null || pct == null) return MISSING_VALUE;
-    const strikeTag = straddleDiffersFromAtm && straddleStrike != null ? ` · K ${formatStrikeLabel(straddleStrike)}` : "";
+    const strikeTag = straddleStrike != null && !straddleMatchesUniqueAtm ? ` · K ${formatStrikeLabel(straddleStrike)}` : "";
     return `${amount.toFixed(2)} ${currency}`.trim() + ` · ${pct.toFixed(2)}%${strikeTag}`;
   })();
 
@@ -754,7 +754,8 @@ export const optionsHeadless: HeadlessPaneDefinition<"bundle"> = {
       } : {}),
       ...(volumeSession ? { volumeSession } : {}),
       openInterestAsOf: openInterestAsOf?.date ?? null,
-      ...(summary.atmStrike != null ? { atmStrike: summary.atmStrike } : {}),
+      atmStrike: summary.atmStrike,
+      atmStrikes: summary.atmStrikes,
       ...(enrichment?.expectedMove.strike != null ? { straddleStrike: enrichment.expectedMove.strike } : {}),
       ...(ivFilledShown ? { ivFilled: true } : {}),
       ...(ivUnsolvedShown ? { ivUnsolved: true } : {}),

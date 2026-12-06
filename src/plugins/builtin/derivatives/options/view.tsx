@@ -204,12 +204,13 @@ function optionsSummaryItems({ spot, summary, enrichment, currency, ivRank }: {
   const putCallOpenInterestBlank = !summary || summary.putCallOpenInterestRatio != null ? {}
     : summary.uncounted.openInterest ? uncounted(summary.uncounted.openInterest, "an OI count", "OI") : { detail: "no call OI" };
   const straddleStrike = enrichment?.expectedMove.strike ?? null;
-  const straddleDiffersFromAtm = straddleStrike != null && summary?.atmStrike != null
-    && Math.abs(straddleStrike - summary.atmStrike) > 1e-6;
+  const straddleMatchesUniqueAtm = straddleStrike != null && summary?.atmStrike != null
+    && Math.abs(straddleStrike - summary.atmStrike) <= 1e-6;
   const straddleItem = (() => {
     const base = move(enrichment?.expectedMove.straddle, enrichment?.expectedMove.straddlePercent);
-    if (!base.detail || !straddleDiffersFromAtm || straddleStrike == null) return base;
-    return { ...base, detail: `${base.detail} · K ${formatStrikeLabel(straddleStrike)}`, detailVariants: [base.detail] };
+    if (!base.detail || straddleStrike == null || straddleMatchesUniqueAtm) return base;
+    const strikeTag = `K ${formatStrikeLabel(straddleStrike)}`;
+    return { ...base, detail: `${base.detail} · ${strikeTag}`, detailVariants: [`${base.detail} ${strikeTag}`, strikeTag] };
   })();
   return [
     spot,
