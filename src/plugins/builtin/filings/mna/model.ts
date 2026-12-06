@@ -31,13 +31,12 @@ export function formatPerShare(amount: number, currency: string | null, maxDigit
 
 /** A headline amount: "$1.8B", "€420M", "GBP 1.2B"; "$1.80B" in a table column. */
 export function formatDealValue(value: number | null, currency: string | null, valueUsd?: number | null): string {
-  const amount = value != null && Number.isFinite(value) && value > 0
-    ? value
-    : valueUsd != null && Number.isFinite(valueUsd) && valueUsd > 0 ? valueUsd : null;
-  if (amount == null) return MISSING;
-  const compact = formatCompact(amount);
-  const inferredUsd = !currency && valueUsd != null && Number.isFinite(valueUsd) && valueUsd > 0
-    && (value == null || Math.abs(value - valueUsd) / valueUsd < 0.01);
+  const hasValue = value != null && Number.isFinite(value) && value > 0;
+  const hasUsd = valueUsd != null && Number.isFinite(valueUsd) && valueUsd > 0;
+  if (!hasValue && !hasUsd) return MISSING;
+  if (!hasValue) return `$${formatCompact(valueUsd!)}`;
+  const compact = formatCompact(value!);
+  const inferredUsd = !currency && hasUsd && Math.abs(value! - valueUsd!) / valueUsd! < 0.01;
   const code = (currency?.trim() || (inferredUsd ? "USD" : "")).toUpperCase();
   if (!code) return compact;
   const sign = CURRENCY_SIGNS[code];
@@ -307,9 +306,8 @@ function structuralWithheldReason(deal: MnaDeal, targetQuote: Quote | null): str
 }
 
 /**
- * Checks unit consistency (ordinary-share terms against a non-1:1 ADS quote) BEFORE
- * testing spread bounds so an in-bounds mismatch (e.g. $10/share vs $19.90 2:1 ADS
- * giving -49.75%) is withheld rather than printed.
+ * Checks unit consistency (unestablished terms unit against a known ADS quote)
+ * BEFORE testing spread bounds so untagged terms never print an in-bounds wrong spread.
  */
 function priceSpreadWithheldReason(
   deal: MnaDeal,
@@ -320,20 +318,10 @@ function priceSpreadWithheldReason(
   const { terms } = deal;
   if (targetQuote.isDepositaryReceipt === true && terms.unit !== "ADS" && terms.unit !== "share") {
     const ratio = terms.adsRatio ?? targetQuote.adrRatio;
-    if (typeof ratio === "number" && Number.isFinite(ratio) && ratio > 0 && ratio !== 1) {
-      const rawErr = Math.max(offer / price, price / offer);
-      const scaledOffer = offer * ratio;
-      const scaledSpread = scaledOffer / price - 1;
-      const scaledErr = Math.max(scaledOffer / price, price / scaledOffer);
-      if (
-        rawErr >= 1.35 &&
-        scaledSpread >= SPREAD_BOUNDS.min &&
-        scaledSpread <= SPREAD_BOUNDS.max &&
-        scaledErr <= 1.35 &&
-        scaledErr * 1.35 < rawErr
-      ) {
-        return `ordinary-share terms on ${ratio}:1 ADS`;
-      }
+    if (ratio !== 1) {
+      return typeof ratio === "number" && Number.isFinite(ratio) && ratio > 0
+        ? `unverified share unit on ${ratio}:1 ADS`
+        : "unverified share unit on ADS";
     }
   }
   const spread = offer / price - 1;
@@ -541,12 +529,10 @@ function sessionClose(quote: Quote): { price: number; session: string } | null {
   if (printSession(quote, at) !== "regular") return null;
   if (quote.changeSessionDate && quote.changeSessionDate !== tradeDate) return null;
   const close = regularSessionCloseOn(exchange, tradeDate);
-  const us = isUsListingExchange(canonicalExchange(exchange));
   if (close != null && at === close) {
     return { price: quote.price, session: tradeDate };
   }
-  if (us) return null;
-  return quote.changeSessionDate === tradeDate ? { price: quote.price, session: tradeDate } : null;
+  return null;
 }
 
 /** Last day of a "Q1 2027", "H2 2026" or "2026" close; a full date passes through. */
@@ -607,49 +593,55 @@ function evaluateDealSpread(
   const closes = quotes.map(sessionClose);
   const matched = outOfSession && closes.every((close) => close && close.session === closes[0]!.session);
 
-  let priced: Pick<DealSpread, "offer" | "price" | "spread" | "basis" | "latest" | "latestWithheldReason">;
+  const evaluateLatest = (): {
+    entry: { offer: number; price: number; spread: number; basis: Extract<SpreadBasis, { kind: "last" }> } | null;
+    reason: string | null;
+  } => {
+    const latestOffer = offerValue(deal, targetQuote, ratioQuote);
+    if (latestOffer == null) return { entry: null, reason: null };
+    const latestReason = priceSpreadWithheldReason(deal, targetQuote, latestOffer, target.price);
+    if (latestReason) return { entry: null, reason: latestReason };
+    return {
+      entry: { offer: latestOffer, price: target.price, spread: latestOffer / target.price - 1, basis: lastBasis(legs) },
+      reason: null,
+    };
+  };
+
+  let priced: Pick<DealSpread, "offer" | "price" | "spread" | "basis" | "latest" | "latestWithheldReason"> | null = null;
+  let withheldReason: string | null = null;
   if (matched) {
     const closeOffer = offerValue(deal, targetQuote, ratioQuote, ratio ? closes[1]!.price : undefined);
-    if (closeOffer == null) return { spread: null, withheldReason: null };
     const closePrice = closes[0]!.price;
-    const closeReason = priceSpreadWithheldReason(deal, targetQuote, closeOffer, closePrice);
-    if (closeReason) return { spread: null, withheldReason: closeReason };
-    const closeSpread = closeOffer / closePrice - 1;
+    const closeReason = closeOffer == null ? null : priceSpreadWithheldReason(deal, targetQuote, closeOffer, closePrice);
     const traded = legs.some((entry, index) => entry.price !== closes[index]!.price);
-    let latest: DealSpread["latest"] = null;
-    let latestWithheldReason: string | null = null;
-    if (traded) {
-      const latestOffer = offerValue(deal, targetQuote, ratioQuote);
-      if (latestOffer != null) {
-        const latestReason = priceSpreadWithheldReason(deal, targetQuote, latestOffer, target.price);
-        if (latestReason) {
-          latestWithheldReason = latestReason;
-        } else {
-          latest = { offer: latestOffer, price: target.price, spread: latestOffer / target.price - 1, basis: lastBasis(legs) };
-        }
+    if (closeOffer != null && !closeReason) {
+      const latestEval = traded ? evaluateLatest() : { entry: null, reason: null };
+      priced = {
+        offer: closeOffer,
+        price: closePrice,
+        spread: closeOffer / closePrice - 1,
+        basis: { kind: "close", session: closes[0]!.session },
+        latest: latestEval.entry,
+        ...(latestEval.reason ? { latestWithheldReason: latestEval.reason } : {}),
+      };
+    } else {
+      // Close basis was unavailable or withheld; validate latest prints on last-trade basis.
+      const latestEval = evaluateLatest();
+      if (latestEval.entry) {
+        priced = { ...latestEval.entry, latest: null };
+      } else {
+        withheldReason = closeReason ?? latestEval.reason;
       }
     }
-    priced = {
-      offer: closeOffer,
-      price: closePrice,
-      spread: closeSpread,
-      basis: { kind: "close", session: closes[0]!.session },
-      latest,
-      ...(latestWithheldReason ? { latestWithheldReason } : {}),
-    };
   } else {
-    const latestOffer = offerValue(deal, targetQuote, ratioQuote);
-    if (latestOffer == null) return { spread: null, withheldReason: null };
-    const latestReason = priceSpreadWithheldReason(deal, targetQuote, latestOffer, target.price);
-    if (latestReason) return { spread: null, withheldReason: latestReason };
-    priced = {
-      offer: latestOffer,
-      price: target.price,
-      spread: latestOffer / target.price - 1,
-      basis: lastBasis(legs),
-      latest: null,
-    };
+    const latestEval = evaluateLatest();
+    if (latestEval.entry) {
+      priced = { ...latestEval.entry, latest: null };
+    } else {
+      withheldReason = latestEval.reason;
+    }
   }
+  if (!priced) return { spread: null, withheldReason };
   const days = daysToExpectedClose(deal, now);
   const annualized = !deal.terms.partial && priced.spread > 0 && days != null && days >= MIN_ANNUALIZED_DAYS
     ? priced.spread * 365 / days
