@@ -34,6 +34,23 @@ describe("appendLiveQuotePoint", () => {
     }
   });
 
+  // GC=F's 5-minute chart ended on a 21:55 bar whose low and close were the 3783.30 settlement, set at 13:30 New York
+  // and stamped 22:00: no trade printed it. A settlement is no intraday point; a last trade still is.
+  test("a future's settlement is never appended to its intraday bars", () => {
+    const now = Date.parse("2026-12-05T01:00:00Z");
+    const history: PricePoint[] = [
+      { date: new Date("2026-12-04T21:50:00Z"), open: 3815.8, high: 3820.9, low: 3815.7, close: 3820.4 },
+      { date: new Date("2026-12-04T21:55:00Z"), open: 3819.6, high: 3821.8, low: 3819.0, close: 3820.0 },
+    ];
+    const settled = quoteFixture({ symbol: "GC=F", price: 3783.3, instrumentType: "FUTURE", listingExchangeName: "CMX", exchangeName: "CMX",
+      marketState: "CLOSED", futuresPriceKind: "settlement", changeSessionDate: "2026-12-04", lastUpdated: Date.parse("2026-12-04T22:00:00Z") });
+    for (const mode of ["ohlc", undefined] as const) {
+      expect(appendLiveQuotePoint(history, settled, { now, mode, resolution: "5m" }), String(mode)).toBe(history);
+    }
+    const traded = { ...settled, futuresPriceKind: "last-trade" as const, price: 3819.9, lastUpdated: Date.parse("2026-12-04T21:59:00Z") };
+    expect(appendLiveQuotePoint(history, traded, { now }).at(-1)?.close).toBe(3819.9);
+  });
+
   test("merges daily quote updates by session for date labels and opening timestamps", () => {
     const now = Date.parse("2026-09-10T18:44:00Z");
     const quote = quoteFixture({ price: 39.75, lastUpdated: now });

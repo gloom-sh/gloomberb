@@ -7,6 +7,8 @@ import { join } from "path";
 import { StyledText } from "../../ui/host";
 import { loadRenderLibWith, RenderLibUnavailableError, type RenderLibLoadOptions } from "./render-lib";
 import { mapTextContent, plainTextChildren } from "./text-content";
+import { anchoredDialogPlacement } from "./dialog-host";
+import { dialogAnchorOf } from "../../ui/dialog";
 
 const scratch: string[] = [];
 
@@ -169,5 +171,21 @@ describe("terminal globals", () => {
       renderer.destroy();
       if (had) global.window = kept;
     }
+  });
+});
+
+// The heat map's List selector opened its choices in a dialog at the foot of the screen, away from the control
+// clicked, and a second click on the control closed it. A select opened by a click opens beside that click.
+describe("terminal dialogs opened from a control", () => {
+  test("sit under the click, above it near the screen's foot, and centred where neither side has room", () => {
+    const screen = { width: 120, height: 40 };
+    expect(anchoredDialogPlacement({ x: 30, y: 5 }, screen, 40)).toEqual({ left: 30, top: 6, maxHeight: 33 });
+    expect(anchoredDialogPlacement({ x: 100, y: 34 }, screen, 40)).toEqual({ left: 80, bottom: 6, maxHeight: 33 });
+    expect(anchoredDialogPlacement({ x: 10, y: 5 }, { width: 120, height: 12 }, 40)).toBeNull();
+    expect(anchoredDialogPlacement(undefined, screen, 40)).toBeNull();
+    // A key press names no cell: its dialog stays centred.
+    expect(dialogAnchorOf({ x: 12, y: 3, button: 0 })).toEqual({ x: 12, y: 3 });
+    expect(dialogAnchorOf({ name: "return" })).toBeNull();
+    expect(dialogAnchorOf(undefined)).toBeNull();
   });
 });

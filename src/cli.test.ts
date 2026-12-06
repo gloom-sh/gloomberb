@@ -188,6 +188,8 @@ describe("CLI collection lists", () => {
     const [header, ...rows] = shown.stdout.split("\n");
     expect(header!.split(",").slice(0, 5)).toEqual(["symbol", "listing", "name", "exchange", "kind"]);
     expect(rows.map((row) => row.split(",")[1])).toEqual(["XOM:NYSE"]);
+    // Each move says what it is measured from, as `quote --csv` does, beside the time its price was observed.
+    expect(header!.split(",")).toEqual(expect.arrayContaining(["changePercent", "changeBasis", "quoteAsOf"]));
   });
 
   test("portfolio add and remove take many symbols, and an unquoted name with spaces still names the portfolio", async () => {

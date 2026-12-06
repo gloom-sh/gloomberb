@@ -494,6 +494,9 @@ describe("serializeCliResult", () => {
       setDisplayTimeZone("Asia/Tokyo");
       expect(footerTimeText(Date.parse("2026-11-29T15:16:00Z"), now)).toBe("00:16");
       expect(footerTimeText(Date.parse("2025-11-29T15:16:00Z"), now)).toBe("30 Nov 2025 00:16");
+      // Beside a table whose times read in another zone (WEI's TIME UTC), the footer names its own.
+      setDisplayTimeZone("Asia/Hong_Kong");
+      expect(footerTimeText(Date.parse("2026-12-04T22:16:00Z"), Date.parse("2026-12-06T00:13:00Z"), { zone: true })).toBe("5 Dec 06:16 HKT");
     } finally {
       setDisplayTimeZone(null);
     }

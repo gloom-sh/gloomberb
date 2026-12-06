@@ -16,6 +16,7 @@ import {
   type ColumnContext,
 } from "./metrics";
 import { createTestTicker } from "../../../../test-support/ticker";
+import { buildPortfolioHeatmapAssets } from "../../markets/market-heatmap/portfolio";
 import { createTestFinancials, createTestQuote } from "../../../../test-support/data-provider";
 
 const createTicker = (overrides: Partial<TickerRecord["metadata"]> = {}) => createTestTicker("AAPL", "Apple Inc.", overrides);
@@ -40,6 +41,32 @@ const defaultColumnContext: ColumnContext = {
 };
 
 describe("portfolio-metrics", () => {
+  // HM > My Lists labelled BAE Systems' London line "BA", Boeing's ticker, only the footer's pound sign telling them apart.
+  test("a list's heat map names each tile as the list does, a listing abroad with its venue", () => {
+    const tickers = [createTestTicker("BA", "BAE Systems", { exchange: "LSE", currency: "GBP" }), createTestTicker("LMT", "Lockheed Martin", { exchange: "NYSE" }),
+      createTestTicker("^TNX", "CBOE Interest Rate 10 Year T Note", { assetCategory: "INDEX" })];
+    const { assets } = buildPortfolioHeatmapAssets({ tickers, financials: new Map(), collectionId: "shock", kind: "watchlist", currency: "USD", exchangeRates: new Map() });
+    const bySymbol = new Map(assets.map((asset) => [asset.symbol, asset]));
+    expect(bySymbol.get("BA")?.label).toBe("BA:LSE");
+    expect(bySymbol.get("LMT")?.label).toBeUndefined();
+    expect(bySymbol.get("^TNX")?.yieldIndex).toBe(true);
+  });
+
+  // The watchlist showed ^TNX at -1.06% where `quote` said -5.4bp, and its CSV wrote AGE as "◷1d" beside an ISO as_of.
+  test("a yield moves in basis points, and AGE exports the seconds since the price the row's as_of dates", () => {
+    const now = Date.parse("2026-12-06T00:13:00Z");
+    const context = { ...defaultColumnContext, now };
+    const change: ColumnConfig = { id: "change_pct", label: "CHG%", width: 8, align: "right" };
+    const tnx = createTestTicker("^TNX", "CBOE Interest Rate 10 Year T Note", { assetCategory: "INDEX" });
+    const yieldFinancials = createFinancials({ quote: { symbol: "^TNX", price: 5.022, change: -0.054, changePercent: -1.0638,
+      previousClose: 5.076, marketState: "CLOSED", lastUpdated: Date.parse("2026-12-04T19:59:00Z") } });
+    expect(getColumnValue(change, tnx, yieldFinancials, context)).toMatchObject({ text: "-5.4bp", value: -1.06 });
+    expect(getColumnValue(change, createTicker(), createFinancials(), context).text).toBe("+4.35%");
+    const age: ColumnConfig = { id: "latency", label: "AGE", width: 6, align: "right" };
+    const cell = getColumnValue(age, tnx, yieldFinancials, context);
+    expect(cell).toMatchObject({ value: (now - Date.parse("2026-12-04T19:59:00Z")) / 1000, valueUnit: "s" });
+  });
+
   test("withholds future holding age without changing the source date or same-day holdings", () => {
     const context = { ...defaultColumnContext, now: Date.UTC(2026, 8, 12, 12) };
     const column: ColumnConfig = { id: "held", label: "HELD", width: 8, align: "right" };
