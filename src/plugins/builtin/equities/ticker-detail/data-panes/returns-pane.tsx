@@ -105,7 +105,11 @@ export function returnTableColumns(
     : currency && (column.id === "intervalChange" || column.id === "cumulativeChange") ? { ...column, label: `${column.label} ${currency}` } : column);
 }
 
-/** The returns table's time cell: Date value so DOM snapshots and reports carry `instant` while CSV exports ISO UTC. */
+/**
+ * The returns table's time cell. An intraday bar's value is a Date, so DOM snapshots and reports carry its `instant`
+ * and print it on the reader's clock; a daily or longer bar is a date and keeps its ISO text, so a report prints the
+ * date the pane draws. The CSV writes ISO UTC either way.
+ */
 export function returnTimeCell(
   row: Pick<ReturnRow, "key" | "timestamp" | "roll">,
   barSize: ManualChartResolution,
@@ -117,7 +121,7 @@ export function returnTimeCell(
   // A daily or longer bar is a date; a month's reads as the month, and one still running says so.
   return {
     text: row.roll ? `↻ ${label}` : label,
-    value: new Date(row.timestamp),
+    value: isIntradayResolution(barSize) ? new Date(row.timestamp) : new Date(row.timestamp).toISOString(),
     color: colors.textDim,
   };
 }

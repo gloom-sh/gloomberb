@@ -1402,6 +1402,17 @@ test("1h crypto RETURN read through the report path under a non-UTC reader zone 
       const csvTable = report.tables!.tables[0]!;
       expect(csvTable.columns[0]).toBe(`TIME ${zoneLabel}`);
       expect(csvTable.rows[0]![0]).toBe(barIso);
+
+      // A daily bar is a date: no instant, so a report prints the date the pane draws, never a reader-clock time.
+      const daily = reportedRows({
+        columns: returnTableColumns("1d", undefined, rows, "USD").slice(0, 2),
+        items: rows,
+        renderCell: (row: (typeof rows)[number], column: { id: string }) =>
+          column.id === "time" ? returnTimeCell(row, "1d", undefined) : { text: "92,500", value: row.price },
+        getItemKey: (row: (typeof rows)[number]) => row.key,
+        isSelected: () => false,
+      } as never);
+      expect(daily[0]!.cells[0]!.instant).toBeUndefined();
     }
   } finally {
     setReaderClockZone(null);
