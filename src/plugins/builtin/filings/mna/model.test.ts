@@ -412,9 +412,11 @@ test("non-US closed quotes use session close basis and exact closing-bell prints
   expect(spreadBasisLabel(ahBasis, () => "Fri 22:04 UTC", weekendNow, { timed: false })).toBe("AH Fri 22:04 UTC");
 });
 
-test("formatDealValue infers USD currency when valueCurrency is null and value matches valueUsd", () => {
+test("formatDealValue labels valueUsd fallback as USD even when valueCurrency is non-USD", () => {
   expect(formatDealValue(73_662_000, null, 73_662_000)).toBe("$73.66M");
   expect(formatDealValue(73_662_000, null, 95_000_000)).toBe("73.66M");
+  expect(formatDealValue(null, "CAD", 500_000_000)).toBe("$500M");
+  expect(formatDealValue(0, "GBP", 1_250_000_000)).toBe("$1.25B");
 });
 
 test("close-basis spreads expose closeLegs alongside extended-hours latest prints and support full dated labels", () => {
@@ -476,6 +478,20 @@ test("out-of-session close spread stays priced when only the after-hours print i
   expect(spread.latest).toBeNull();
   expect(spread.latestWithheldReason).toContain("outside bounds");
   expect(spreadWithheldReason(cashDeal, outlierAhQuote, null)).toBeNull();
+
+  // Conversely, when the regular close is outside bounds ($40 -> +150%) while latest ($95 -> +5.3%) is valid,
+  // evaluateDealSpread still validates latest and serves it on last-trade basis.
+  const badCloseGoodLatest = {
+    ...outlierAhQuote,
+    regularClose: 40,
+    price: 95,
+  } as Quote;
+  const fallbackLatest = dealSpread(cashDeal, badCloseGoodLatest, null, Date.parse("2026-12-06T11:00:00Z"))!;
+  expect(fallbackLatest).not.toBeNull();
+  expect(fallbackLatest.basis.kind).toBe("last");
+  expect(fallbackLatest.price).toBe(95);
+  expect(fallbackLatest.spread).toBeCloseTo(100 / 95 - 1, 5);
+  expect(spreadWithheldReason(cashDeal, badCloseGoodLatest, null)).toBeNull();
 });
 
 test("sessionClose requires price-specific close evidence and never uses dayRangeSessionDate or US post-close grace", () => {
@@ -497,6 +513,20 @@ test("sessionClose requires price-specific close evidence and never uses dayRang
   } as Quote;
   const staleSpread = dealSpread(jpDeal, staleRangeQuote, null, weekendNow)!;
   expect(staleSpread.basis.kind).toBe("last");
+
+  // A non-US CLOSED quote with a midday trade (11:00 JST, not the 15:30 JST close) must NOT pass as official close.
+  const middayJpQuote = {
+    symbol: "3920.T",
+    price: 1485,
+    currency: "JPY",
+    exchangeName: "JPX",
+    marketState: "CLOSED",
+    changeSessionDate: "2026-12-04",
+    lastTradeTime: Date.parse("2026-12-04T02:00:00Z"), // 11:00 JST midday
+    lastUpdated: Date.parse("2026-12-04T06:30:00Z"),
+  } as Quote;
+  const middaySpread = dealSpread(jpDeal, middayJpQuote, null, weekendNow)!;
+  expect(middaySpread.basis.kind).toBe("last");
 
   // Genuine US 16:04 ET after-hours trade stays after-hours (no 5-minute regular grace).
   const usDeal = deal(
@@ -537,13 +567,28 @@ test("ordinary-share terms on a 2:1 ADS normalize known units and withhold untag
   expect(formatPercentShort(normalized.spread)).toBe("0.50%");
   expect(spreadWithheldReason(knownOrdinary, adsQuote2to1, null)).toBeNull();
 
-  // Untagged $10 vs $19.90 2:1 ADS (-49.75% is inside [-50%, +100%]) must be withheld BEFORE spread bounds.
+  // Untagged $10 or $15 vs $19.90 2:1 ADS (both inside [-50%, +100%]) must be withheld BEFORE spread bounds.
   const untaggedOrdinary = deal(
     { target: { name: "Two-to-One ADR", symbol: "ADS2", country: "GB" } },
     { consideration: "cash", cashPerShare: 10, currency: "USD" },
   );
   expect(dealSpread(untaggedOrdinary, adsQuote2to1, null, NOW)).toBeNull();
   expect(spreadWithheldReason(untaggedOrdinary, adsQuote2to1, null)).toContain("2:1 ADS");
+
+  const untaggedInBoundsWrong = deal(
+    { target: { name: "Two-to-One ADR", symbol: "ADS2", country: "GB" } },
+    { consideration: "cash", cashPerShare: 15, currency: "USD" },
+  );
+  expect(dealSpread(untaggedInBoundsWrong, adsQuote2to1, null, NOW)).toBeNull();
+  expect(spreadWithheldReason(untaggedInBoundsWrong, adsQuote2to1, null)).toContain("2:1 ADS");
+
+  // A 1:1 ADR has no unit discrepancy between ordinary share and ADS.
+  const adsQuote1to1 = { symbol: "ADS1", price: 19.5, currency: "USD", isDepositaryReceipt: true, adrRatio: 1 } as Quote;
+  const oneToOneDeal = deal(
+    { target: { name: "One-to-One ADR", symbol: "ADS1", country: "GB" } },
+    { consideration: "cash", cashPerShare: 20, currency: "USD" },
+  );
+  expect(dealSpread(oneToOneDeal, adsQuote1to1, null, NOW)!.spread).toBeCloseTo(20 / 19.5 - 1, 5);
 });
 
 test("loadDeals with --terms priced continues after the last returned match across consecutive pages", async () => {
