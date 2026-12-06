@@ -21,7 +21,7 @@ import {
 import { isRoundTheClockCoin } from "../../../../../utils/crypto-pair";
 import { currentFxClosureStart, isCurrencyPairListing } from "../../../../../utils/fx-market-hours";
 import { pricePointValues } from "../../../../../utils/price-history-integrity";
-import { timeZoneCity, zonedClock } from "../../../../../utils/utc-time";
+import { formatReaderTime, readerClockZone, readerZoneLabel, timeZoneCity, zonedClock } from "../../../../../utils/utc-time";
 import { zonedDateKey } from "../../../../../utils/zoned-date-time";
 import { historyDateHeader } from "./history-bars";
 import { historyRollNote } from "../../../../../cli/history-rows";
@@ -421,17 +421,17 @@ export function returnTotalsBasis(
   const bars = toBars(points);
   const first = bars.findIndex((bar) => bar.timestamp > visibleFrom);
   const base = first < 0 ? undefined : returnBaseBar(bars, first);
-  return base ? `from the close of the ${new Date(base.timestamp).toISOString().slice(0, 16).replace("T", " ")} UTC bar` : null;
+  return base ? `from the close of the ${formatReaderTime(base.timestamp)} bar` : null;
 }
 
 /**
  * The clock an intraday bar's time is shown on: its venue's own, where the app
- * knows its sessions, so the open reads 09:30 and not 13:30; null for UTC, which
- * is where a coin, a currency pair or a venue with no known zone keeps its bars.
+ * knows its sessions, so the open reads 09:30 and not 13:30; else the reader's,
+ * for a coin, a currency pair or a venue with no known zone, which no session dates.
  */
-export function returnClockZone(venue: string | undefined): string | null {
-  if (!venue || isAlwaysOpenExchange(venue)) return null;
-  return sessionCalendarTimeZone(venue);
+export function returnClockZone(venue: string | undefined): string {
+  if (!venue || isAlwaysOpenExchange(venue)) return readerClockZone();
+  return sessionCalendarTimeZone(venue) ?? readerClockZone();
 }
 
 /** An intraday return's time as the table writes it, its day first: `25 Nov 2026 11:30`, `25 Nov 11:30` short. */
@@ -446,21 +446,19 @@ export function returnTimeLabel(text: string, short = false): string {
  */
 export function returnTimeText(timestamp: number, resolution: ManualChartResolution, venue: string | undefined): string {
   if (!isIntradayResolution(resolution)) return barSessionDay(timestamp, venue);
-  const zone = returnClockZone(venue);
-  if (!zone) return new Date(timestamp).toISOString().slice(0, 16).replace("T", " ");
-  const clock = zonedClock(timestamp, zone);
+  const clock = zonedClock(timestamp, returnClockZone(venue));
   return `${clock.date} ${clock.time}`;
 }
 
 /**
  * What the time column is headed: the clock its times are on (`ET` for New York,
- * as TAS heads it, the venue's city for another zone, else `UTC`), or what a
- * daily or longer bar is dated by.
+ * as TAS heads it, the venue's city for another zone, the reader's zone for one
+ * the reader's clock dates), or what a daily or longer bar is dated by.
  */
 export function returnTimeHeader(resolution: ManualChartResolution, venue: string | undefined): string {
   if (!isIntradayResolution(resolution)) return historyDateHeader(resolution)?.toUpperCase() ?? "DATE";
   const zone = returnClockZone(venue);
-  return `TIME ${!zone ? "UTC" : zone === "America/New_York" ? "ET" : timeZoneCity(zone).toUpperCase()}`;
+  return `TIME ${zone === "America/New_York" ? "ET" : zone === readerClockZone() ? readerZoneLabel() : timeZoneCity(zone).toUpperCase()}`;
 }
 
 /** The figures a window's rows add up to: its total, and the bars that moved most each way. */

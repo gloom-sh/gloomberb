@@ -6,6 +6,7 @@ import {
 import { signalWithTimeout } from "../../../../utils/async-deadline";
 import { formatWeekdayDay } from "../../../../utils/datetime-format";
 import { formatFlowPremium } from "./flow-model";
+import { formatReaderClock } from "../../../../utils/utc-time";
 
 /**
  * The session's recorded prints summed by the server under the pane's filters: the net-premium tide
@@ -122,10 +123,9 @@ export function formatSignedFlowPremium(value: number): string {
   return `${value > 0 ? "+" : "-"}${formatFlowPremium(Math.abs(value))}`;
 }
 
-/** A bucket's start in UTC, `14:35`, as the prints' TIME UTC column reads. */
+/** A bucket's start on the reader's clock, `22:35`, as the prints' TIME column reads. */
 export function formatTideTime(at: number): string {
-  const date = new Date(at);
-  return `${String(date.getUTCHours()).padStart(2, "0")}:${String(date.getUTCMinutes()).padStart(2, "0")}`;
+  return formatReaderClock(at);
 }
 
 /** The session's date as the chart's legend names it: `Mon 26 Oct`. */

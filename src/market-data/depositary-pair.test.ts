@@ -1,7 +1,11 @@
-import { expect, test } from "bun:test";
+import { beforeEach, expect, test } from "bun:test";
 import type { Quote } from "../types/financials";
 import { cedearRatioText, compareDepositaryPair, depositaryPairText, issuerDepositaryPair, listingCedearRatio, listingDepositaryPair, pairPriceInput, pesoImpliedRates, premiumText, type PairPriceInput } from "./depositary-pair";
 import { ahPairOf, ahPairSide, ahSpotFromUsdValues, compareAhPair, compareDSharePair } from "./ah-pair";
+import { setReaderClockZone } from "../utils/utc-time";
+
+// The expected times are UTC's: every test reads them there, whatever the host's zone.
+beforeEach(() => setReaderClockZone("UTC"));
 
 const FRI_CLOSE = Date.UTC(2026, 9, 23, 20, 0);
 

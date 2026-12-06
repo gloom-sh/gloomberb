@@ -6,6 +6,11 @@ export type DataTableColumn = Pick<
   ColumnConfig,
   "id" | "label" | "width" | "align"
 > & {
+  /**
+   * A column of times on the reader's clock: the drawn header is this followed by the reader's zone (`TIME SGT`,
+   * `TIME ET`), kept current when the zone setting changes. `label` stays the export and report header.
+   */
+  clockLabel?: string;
   /** Opts the drawn header into a plugin translation. The raw `label` remains the fallback and export/report label. */
   labelTranslation?: { pluginId: string; key: string };
   headerColor?: string;

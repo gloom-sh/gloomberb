@@ -1,5 +1,5 @@
 import { eventAlertTarget, releaseTimeOn, type EventAlertRule } from "./events";
-import { timeZoneCity, zonedClock } from "../../../../utils/utc-time";
+import { parseInstant, timeZoneCity, zonedClock } from "../../../../utils/utc-time";
 import { readScheduledRule, scheduledAlertStatus, scheduledToday } from "./scheduled";
 import { checkedOnlyWithPro } from "./pro-rules";
 
@@ -17,7 +17,7 @@ export function ruleTarget(rule: EventAlertRule, zone: string | null = null): st
 export function eventWhen(rule: Pick<EventAlertRule, "eventDate" | "eventTime">, zone: string | null = null): string {
   if (!rule.eventDate) return "";
   if (!releaseTimeOn(rule.eventTime, rule.eventDate)) return rule.eventDate;
-  const at = Date.parse(rule.eventTime);
+  const at = parseInstant(rule.eventTime);
   const local = zone ? zonedClock(at, zone) : null;
   return `${rule.eventDate} ${rule.eventTime.slice(11, 16)} UTC${local ? `, ${local.label} ${timeZoneCity(zone!)}` : ""}`;
 }

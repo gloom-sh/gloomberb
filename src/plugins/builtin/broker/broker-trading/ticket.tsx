@@ -16,6 +16,7 @@ import { BrokerAccountPicker, type BrokerAccountChoice } from "./account-picker"
 import { TicketExits, TicketLegs, TicketSection, TicketOrderHeadline, TicketOrderSummary, TicketReceiptRow, TicketStatus, ticketImpactMoney, ticketImpactSource, ticketMoney as money, ticketNumber as number, ticketTifName, ticketTypeName as typeName } from "./ticket-parts";
 import { brokerOrderDone, orderEstimatePrice, ticketEditingPriceStep } from "./orders-data";
 import { linkedFeature, trailingText, trailingUnit, type LinkedFeature } from "./linked-orders";
+import { formatReaderClockLabel } from "../../../../utils/utc-time";
 
 export type TicketAction = "enable" | "review" | "submit" | "back" | "confirm" | "refresh" | "orders" | "new" | "cancel" | "all" | "quantity25" | "quantity50" | "priceBid" | "priceMid" | "priceAsk" | "priceLast" | "priceChart";
 export type TicketField = "action" | "orderType" | "quantity" | "limitPrice" | "stopPrice" | "tif" | "outsideRth" | "typedConfirmation" | "confirmOrders"
@@ -436,7 +437,7 @@ export function BrokerTicketView({ model: m, width, height, focused, onEdit, onA
   const quotePrice = (value: number | undefined) => value === undefined ? "Unavailable" : value.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: tickDecimals(value) });
   const change = quoteChange(m.quote, tickDecimals(m.quote?.price));
   const sourceAt = m.quote?.lastTradeTime ?? m.quote?.lastUpdated;
-  const updated = sourceAt && Number.isFinite(sourceAt) ? `${new Date(sourceAt).toISOString().slice(11, 19)} UTC` : "unknown";
+  const updated = sourceAt && Number.isFinite(sourceAt) ? formatReaderClockLabel(sourceAt, true) : "unknown";
   // The book is dated apart from the trade: its own time, or that its source sent none.
   const bookTime = formatQuoteBookTime(m.quote);
   const delayed = m.quoteData !== "realtime" || m.quote?.dataSource !== "live";

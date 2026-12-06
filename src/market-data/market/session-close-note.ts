@@ -4,6 +4,7 @@ import { regularSessionCloseUtcMinute } from "./freshness";
 import { PERPETUAL_EXCHANGES } from "../../tickers/perpetual-listing";
 import { futuresContractByCode } from "../futures-board";
 import { zonedWallClockToUtcMs } from "../../utils/zoned-date-time";
+import { formatReaderClockLabel } from "../../utils/utc-time";
 
 interface SessionLeg {
   symbol: string;
@@ -54,7 +55,7 @@ function futuresSettlementMinute(root: string | null): number | null {
 
 /**
  * Where a daily bar of the listing falls on its date. A venue with a listed
- * regular close closes at that UTC time, and a future at its settlement.
+ * regular close closes at that UTC time (said on the reader's clock), and a future at its settlement.
  * Crypto, FX and a future whose settlement time is not listed carry a bar
  * dated 00:00 UTC, which closes when the next UTC day starts. A venue with
  * neither is unknown.
@@ -62,7 +63,8 @@ function futuresSettlementMinute(root: string | null): number | null {
 function dailyBarClose(leg: SessionLeg, time: number): { minute: number; text: string } | null {
   const label = leg.label ?? leg.symbol;
   const minute = regularSessionCloseUtcMinute(leg.exchange, time);
-  if (minute !== null) return { minute, text: `${label} closes ${clock(minute)} UTC` };
+  const dayStart = Math.floor(time / 86_400_000) * 86_400_000;
+  if (minute !== null) return { minute, text: `${label} closes ${formatReaderClockLabel(dayStart + minute * 60_000)}` };
   const exchange = canonicalExchange(leg.exchange);
   if (!exchange) return null;
   const future = futuresListingVenue(leg.symbol, exchange);
@@ -71,7 +73,7 @@ function dailyBarClose(leg: SessionLeg, time: number): { minute: number; text: s
     const day = new Date(time).toISOString().slice(0, 10).split("-").map(Number);
     const at = zonedWallClockToUtcMs("America/New_York", day[0]!, day[1]!, day[2]!, Math.floor(settles / 60), settles % 60, 0);
     const utc = Math.floor(at / 60_000) % MINUTES_PER_DAY;
-    return { minute: utc, text: `${label} settles ${clock(utc)} UTC` };
+    return { minute: utc, text: `${label} settles ${formatReaderClockLabel(at)}` };
   }
   return future || ALWAYS_OPEN_EXCHANGES.has(exchange) ? { minute: MINUTES_PER_DAY, text: `${label} bar is ${clock(0)} UTC` } : null;
 }

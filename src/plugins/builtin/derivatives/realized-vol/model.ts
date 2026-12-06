@@ -9,6 +9,7 @@ import { formingBarsState, formingBarsStep } from "../../shared/forming-bars";
 import { VERIFIED_CLOSE_TEXT } from "../../../../time-series/daily-bar-state";
 import { rollAdjustedHistory } from "../../../../market-data/futures-roll-returns";
 import type { PaneFooterSegment } from "../../../../components/layout/pane/footer/model";
+import { formatReaderTime } from "../../../../utils/utc-time";
 
 export interface RealizedVolatilityModel {
   symbol: string;
@@ -180,9 +181,9 @@ export interface CurrentAtmIvSnapshot {
   noOptionChain?: boolean;
 }
 
-/** When an IV was observed, to the minute in UTC (`2026-10-27 20:14 UTC`), in the pane and the report alike. */
+/** When an IV was observed, to the minute on the reader's clock (`2026-10-28 04:14 SGT`), in the pane and the report alike. */
 export function atmIvObservedLabel(date: Date): string {
-  return `${date.toISOString().slice(0, 16).replace("T", " ")} UTC`;
+  return formatReaderTime(date.getTime());
 }
 
 /** A LEAPS ATM IV is not comparable with a 10 to 260 session realized cone. */

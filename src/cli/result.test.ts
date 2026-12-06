@@ -1,4 +1,4 @@
-import { describe, expect, test } from "bun:test";
+import { beforeEach, describe, expect, test } from "bun:test";
 import { printCliResult, serializeCliError, serializeCliResult, type CliResultRenderOptions } from "./result";
 import { windowTextRows } from "./row-window";
 import { printCliError } from "./errors";
@@ -21,7 +21,9 @@ import type { HeadlessPaneContext } from "../types/plugin";
 import { createTestDataProvider, createTestQuote } from "../test-support/data-provider";
 import type { PaneFooterSegment } from "../components/layout/pane/footer";
 import { combinePaneFooterRegistrations, fitPaneFooterInfo, footerTimeText, hasPaneFooterContent, savedCopyFooterSegment } from "../components/layout/pane/footer/model";
-import { displayTimeZone, setDisplayTimeZone, setReaderClockZone, subscribeReaderClockZone } from "../utils/utc-time";
+import { formatReaderTime, parseInstant, pictureClockZone, readerClockZone, setReaderClockZone, subscribeReaderClockZone } from "../utils/utc-time";
+import { formatClockTime, formatDetailDate, formatShortDate } from "../utils/datetime-format";
+import { formatDayTime } from "../utils/day-format";
 import { newsTimeCell, newsTimeZoneLabel } from "../plugins/builtin/markets/news/wire/news/row";
 import { quoteMonitorRow } from "../plugins/builtin/equities/ticker-detail/quote-monitor/rows";
 
@@ -74,6 +76,9 @@ import { themesHeadless } from "../plugins/builtin/markets/themes/headless";
 import { exportRowsTable } from "./report-tables";
 import { serializeHeadlessPaneResult } from "./pane-functions/headless";
 import { THEME_PERIODS, type ThemeSummary } from "../api-client/themes";
+
+// The expected times are UTC's: every test reads them there, whatever the host's zone.
+beforeEach(() => setReaderClockZone("UTC"));
 
 test("the enterprise value note reconciles to the same yen cap as the grid", () => {
   const cap = { value: 13.42e12, currency: "JPY", provenance: { kind: "quote" as const } };
@@ -468,7 +473,7 @@ describe("serializeCliResult", () => {
     const loading = { id: "loading", progress: true, parts: [{ text: "refreshing" }] };
     expect(hasPaneFooterContent(combinePaneFooterRegistrations(new Map([["pane", { info: [loading] }]])))).toBe(false);
     expect(hasPaneFooterContent(combinePaneFooterRegistrations(new Map([["pane", { info: [loading, ...footer.info] }]])))).toBe(true);
-    // A stamp is today's by the UTC day, as a report's date is, and says the UTC time it compared.
+    // A stamp is today's by the reader's day (UTC here) and says the time it compared on their clock, its zone named.
     const stamp = (at: string) => observationFooterSegment(at, now)?.parts[0]?.text ?? null;
     expect(stamp("2026-11-12T00:30:00Z")).toBeNull();
     expect(stamp("2026-11-11T23:30:00Z")).toBe("as of 11 Nov 2026, 23:30 UTC");
@@ -487,15 +492,15 @@ describe("serializeCliResult", () => {
     const now = Date.parse("2026-11-29T15:40:00Z");
     try {
       // A host eight hours ahead printed "saved copy from 23:16" to a reader who set Los Angeles.
-      setDisplayTimeZone("America/Los_Angeles");
-      expect(savedCopyFooterSegment("saved", Date.parse("2026-11-29T15:16:00Z"), now).parts[0]?.text).toBe("saved copy from 07:16");
-      expect(footerTimeText(Date.parse("2026-11-29T07:00:00Z"), now)).toBe("28 Nov 23:00");
+      setReaderClockZone("America/Los_Angeles");
+      expect(savedCopyFooterSegment("saved", Date.parse("2026-11-29T15:16:00Z"), now).parts[0]?.text).toBe("saved copy from 07:16 PT");
+      expect(footerTimeText(Date.parse("2026-11-29T07:00:00Z"), now)).toBe("28 Nov 23:00 PT");
       // In Tokyo both are already the 30th: one day, no date.
-      setDisplayTimeZone("Asia/Tokyo");
-      expect(footerTimeText(Date.parse("2026-11-29T15:16:00Z"), now)).toBe("00:16");
-      expect(footerTimeText(Date.parse("2025-11-29T15:16:00Z"), now)).toBe("30 Nov 2025 00:16");
+      setReaderClockZone("Asia/Tokyo");
+      expect(footerTimeText(Date.parse("2026-11-29T15:16:00Z"), now)).toBe("00:16 JST");
+      expect(footerTimeText(Date.parse("2025-11-29T15:16:00Z"), now)).toBe("30 Nov 2025 00:16 JST");
     } finally {
-      setDisplayTimeZone(null);
+      setReaderClockZone(null);
     }
   });
 
@@ -506,11 +511,11 @@ describe("serializeCliResult", () => {
     const times = () => ["2026-11-28T19:01:00Z", "2026-11-28T12:00:00Z"].map((at) => newsTimeCell(story(at), now).text);
     try {
       // A Hong Kong host's DES overview printed these with no zone, under quote rows in UTC; now under "News · HKT".
-      setDisplayTimeZone("Asia/Hong_Kong");
+      setReaderClockZone("Asia/Hong_Kong");
       expect(times()).toEqual(["Sun 03:01", "Sat 20:00"]);
       expect(newsTimeZoneLabel(now)).toBe("HKT");
       // A reader who set Los Angeles reads them on that clock, whatever the host's.
-      setDisplayTimeZone("America/Los_Angeles");
+      setReaderClockZone("America/Los_Angeles");
       expect(times()).toEqual(["Sat 11:01", "Sat 04:00"]);
       expect(newsTimeZoneLabel(now)).toBe("PT");
       // Its days are counted there too: today's time alone, the weekday within the week, the date before it.
@@ -518,15 +523,12 @@ describe("serializeCliResult", () => {
       expect(newsTimeCell(story("2026-11-30T07:00:00Z"), now).text).toBe("Sun 23:00");
       expect(newsTimeCell(story("2026-11-20T12:00:00Z"), now).text).toBe("20 Nov");
       expect(newsTimeCell(story("2025-11-20T12:00:00Z"), now).text).toBe("20 Nov '25");
-      // A reader who set UTC reads UTC, though no second clock follows UTC times.
-      setDisplayTimeZone("UTC");
-      expect(displayTimeZone()).toBeNull();
+      // A reader who set UTC reads UTC.
+      setReaderClockZone("UTC");
       expect([...times(), newsTimeZoneLabel(now)]).toEqual(["Sat 19:01", "Sat 12:00", "UTC"]);
-      // A picture keeps UTC times alone, yet its news reads on the reader's clock.
-      setDisplayTimeZone(null);
-      setReaderClockZone("America/Los_Angeles");
-      expect(displayTimeZone()).toBeNull();
-      expect([...times(), newsTimeZoneLabel(now)]).toEqual(["Sat 11:01", "Sat 04:00", "PT"]);
+      // With no zone set, the host's is the reader's (UTC under test).
+      setReaderClockZone(null);
+      expect(readerClockZone()).toBe(new Intl.DateTimeFormat().resolvedOptions().timeZone);
       // A Hong Kong host's TUI headed Top News "TIME HKT" for a reader who set Istanbul: an open list hears the
       // setting change (the app applies it, and `config set timezone` run beside it), once for each new zone.
       let heard = 0;
@@ -538,8 +540,41 @@ describe("serializeCliResult", () => {
       expect(heard).toBe(1);
       setReaderClockZone("Europe/Istanbul");
       expect([...times(), newsTimeZoneLabel(now)]).toEqual(["Sat 22:01", "Sat 15:00", "Istanbul"]);
+      // A picture (`shot`) reads on the zone set, else UTC whatever the host's zone.
+      expect(pictureClockZone()).toBe("Europe/Istanbul");
+      setReaderClockZone("utc");
+      expect(pictureClockZone()).toBe("UTC");
+      setReaderClockZone(null);
+      expect(pictureClockZone()).toBe("UTC");
     } finally {
-      setDisplayTimeZone(null);
+      setReaderClockZone(null);
+    }
+  });
+
+  test("a date and time that names no zone is UTC on the reader's clock, never the host's, or is printed as it is", () => {
+    // fn PERP's Long % note cut its bucket to `2026-12-04T20:00` and read it on the host's clock: "04 Dec 20:00 SGT" on a Singapore host.
+    const hostZone = new Intl.DateTimeFormat().resolvedOptions().timeZone;
+    const instant = Date.parse("2026-12-04T20:00:00Z");
+    process.env.TZ = "America/Los_Angeles";
+    try {
+      setReaderClockZone("Asia/Singapore");
+      for (const text of ["2026-12-04T20:00", "2026-12-04T20:00:00", "2026-12-04 20:00:00.000", " 2026-12-04T20:00 "]) {
+        expect(parseInstant(text)).toBe(instant);
+        expect(formatDayTime(text)).toBe("05 Dec 2026 04:00");
+        expect(formatClockTime(text)).toBe("04:00");
+        expect(formatShortDate(text, { year: false })).toBe("5 Dec");
+        expect(formatDetailDate(text)).toBe("5 Dec 2026, 04:00 SGT");
+        // The report formatters, which also tell a time from other text, leave it as written rather than guess its clock.
+        expect(formatReaderTime(text)).toBe(text);
+      }
+      // A zone or offset it names is kept, and a date alone is that day's UTC midnight, as before.
+      expect(parseInstant("2026-12-05T04:00:00+08:00")).toBe(instant);
+      expect(parseInstant("2026-12-04T20:00:00.000Z")).toBe(instant);
+      expect(parseInstant("2026-12-04")).toBe(Date.parse("2026-12-04T00:00:00Z"));
+      expect(parseInstant("not a time")).toBeNaN();
+    } finally {
+      process.env.TZ = hostZone;
+      setReaderClockZone(null);
     }
   });
 

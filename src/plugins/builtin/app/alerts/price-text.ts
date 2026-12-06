@@ -6,7 +6,7 @@ import { currencyMinorDigits, formatMarketPrice, type MarketFormatOptions } from
 import { isCurrencyPairListing } from "../../../../utils/fx-market-hours";
 import { resolvedListingKey } from "../../../../sources/listing-symbols";
 import type { AlertRule } from "./types";
-import { formatUtcDayTime, localTimeSuffix } from "../../../../utils/utc-time";
+import { formatReaderMoment } from "../../../../utils/utc-time";
 
 /** The fields of an alert its prices are written from. */
 export type AlertPriceSubject = Pick<AlertRule, "symbol" | "exchange" | "lastQuoteExchange" | "lastQuoteCurrency" | "lastQuotePence">;
@@ -51,7 +51,7 @@ export function alertPriceWithCurrency(alert: AlertPriceSubject, value: number):
 }
 
 export function alertQuoteTime(time: number | undefined): string {
-  return time != null && Number.isFinite(time) && time > 0 ? `${formatUtcDayTime({ time, dateOnly: false })} UTC${localTimeSuffix(time)}` : "time unavailable";
+  return time != null && Number.isFinite(time) && time > 0 ? formatReaderMoment(time) : "time unavailable";
 }
 
 /**

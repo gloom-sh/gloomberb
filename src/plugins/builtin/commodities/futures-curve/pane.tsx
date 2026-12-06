@@ -25,6 +25,7 @@ import { paneSourceName } from "../../../../cli/pane-functions/freshness";
 import { getCachedFuturesCurve, loadCurveSpotBars, loadCurveSpotCloses, loadFuturesCurve, loadFuturesCurveAsOf } from "./client";
 import { curveFreshnessObservations, curveReportFreshness, BASIS_CONVENTION, basisSpotSymbol, blankBasisNote, curveAsOfDate, curveAxisGrid, curveAxisPrice, curveBasisPercent, curveBasisRows, curveCache, curveChangeText, curveContractChanges, curveInterestDate, curveContractCode, curvePrice, curveRank, curveSessionNote, curveSettleBehind, curveSettleShown, curveSpot, curveSpotBars, curveSpotLabel, curveSpotPremium, curveSpotSource, curveSpreadBasis, curveSpreadLabel, curveStampText, curveTimestamp, curveStandIn, curveTitle, curveUnitLabel, DEFAULT_CURVE_HORIZON, futuresCurveSeries, newestQuote, noTradeChangeNote, normalizeCurveRoot, paneCurveRoot, settleBehindNote, shortDatedBasis, shortDatedBasisNote, skippedSpreadNotice, sortCurveContracts, spotIndexSymbol, thinSpreadNotice, unsupportedCurveRootMessage, type CurveContractChanges, type CurveSpot } from "./model";
 import { errorMessage } from "../../../../utils/errors";
+import { formatReaderTime } from "../../../../utils/utc-time";
 
 const TABS = [{ value: "curve", label: "Curve" }, { value: "contracts", label: "Contracts" }];
 // One column order for every root. SETTLE is the exchange settlement for the
@@ -44,7 +45,7 @@ const COLUMNS: DataTableColumn[] = [
   // The session the open interest counts, a day or so before the last trade: its day and month say which.
   { id: "oiDate", label: "OI DATE", width: 7, align: "left" },
   { id: "volume", label: "VOLUME", width: 10, align: "right" },
-  { id: "asOf", label: "AS OF UTC", width: 17, align: "left" },
+  { id: "asOf", label: "AS OF UTC", clockLabel: "AS OF", width: 17, align: "left" },
 ];
 // Open interest and the session it counts go together.
 const INTEREST: readonly string[] = ["oi", "oiDate"];
@@ -301,7 +302,7 @@ function FuturesCurveView({ width, height, focused, root, ownsTitle, standInNote
       ...requestedDate ? [{ id: "latest", key: "c", label: "urrent", title: "Current Curve", onPress: () => selectDate("") }] : [],
     ],
     info: data ? [
-      ...splitDelayedStatus({ id: "source", parts: [{ text: `${curveSource ? `${curveSource} · ` : ""}${requestedDate ? "daily archive" : data.source === "cboe" ? "settlement" : delay > 0 ? `${delay}m delayed` : "dated quotes"} · ${unit ?? "units unavailable"} · ${curveTimestamp(newest)}${newest?.includes("T") ? " UTC" : ""}`, tone: "muted" }] }),
+      ...splitDelayedStatus({ id: "source", parts: [{ text: `${curveSource ? `${curveSource} · ` : ""}${requestedDate ? "daily archive" : data.source === "cboe" ? "settlement" : delay > 0 ? `${delay}m delayed` : "dated quotes"} · ${unit ?? "units unavailable"} · ${newest?.includes("T") ? formatReaderTime(newest) : curveTimestamp(newest)}`, tone: "muted" }] }),
       ...(staleCount ? [{ id: "stale", parts: [{ text: `${staleCount} of ${data.contracts.length} stale`, tone: "warning" as const }] }] : []),
       ...(footerSpot ? [spotSegment(footerSpot, root, clock)] : []),
     ] : [],

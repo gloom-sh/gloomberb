@@ -27,7 +27,7 @@ const listColumns = (width: number): DataTableColumn[] => [
   { id: "price", label: "$/GPU-hr", width: 9, align: "right" },
 ];
 const PERIOD_COLUMNS: DataTableColumn[] = [
-  { id: "from", label: "From (UTC)", width: 14, align: "left" }, { id: "to", label: "To", width: 14, flexGrow: 1, align: "left" },
+  { id: "from", label: "From (UTC)", clockLabel: "From", width: 14, align: "left" }, { id: "to", label: "To", width: 14, flexGrow: 1, align: "left" },
   { id: "price", label: "$/GPU-hr", width: 10, align: "right" }, { id: "change", label: "Change", width: 9, align: "right" },
   { id: "provenance", label: "Record", width: 10, align: "left" },
 ];
@@ -57,7 +57,7 @@ function HistoryDetail({ row, peers, width, height, refreshVersion }: {
   const periods = useMemo(() => gpuPricePeriods(own), [own]);
   const refreshErrors = resource.data?.histories.map((history) => history.refreshError) ?? [];
   usePaneStatusFooter({ registrationId: "gpu:history", loading: resource.loading, stale: resource.data?.histories.some((history) => history.stale),
-    error: resource.error, info: own.length ? [{ id: "start", parts: [{ text: `history since ${gpuTime(own[0]!.observedAt, true)} UTC`, tone: "muted" }] }] : [] });
+    error: resource.error, info: own.length ? [{ id: "start", parts: [{ text: `history since ${gpuTime(own[0]!.observedAt)}`, tone: "muted" }] }] : [] });
   usePaneNoticeFooter({ registrationId: "gpu:history-notice", focused: true, notices: refreshErrors.filter((value): value is string => !!value) });
   const first = own[0], last = own.at(-1);
   const longHistory = first && last && Date.parse(last.observedAt) - Date.parse(first.observedAt) >= 365 * 86_400_000;
@@ -87,7 +87,7 @@ function HistoryDetail({ row, peers, width, height, refreshVersion }: {
             legendAccessory: <Text fg={colors.textDim}>Reference index (third party), anonymised</Text>, legendAccessoryWidth: 41,
           } : {}), formatValue: (value) => `$${gpuPrice(value)}`, remoteKind: "gpu-rental-history",
           loading: resource.loading && !resource.data,
-          empty: resource.data?.histories.some((history) => history.payload.access?.locked) ? "Full history is available with Pro." : chart.length ? undefined : first ? `Collecting history since ${gpuTime(first.observedAt, true)} UTC` : "Collecting history" }} />}
+          empty: resource.data?.histories.some((history) => history.payload.access?.locked) ? "Full history is available with Pro." : chart.length ? undefined : first ? `Collecting history since ${gpuTime(first.observedAt)}` : "Collecting history" }} />}
       selection={{ kind: "none" }} getItemKey={(period) => period.from} sortColumnId={null} sortDirection="desc"
       renderCell={renderCell} emptyStateTitle="No observations for this series yet." />
   </PaneStatusBody>;

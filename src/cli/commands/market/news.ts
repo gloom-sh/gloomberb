@@ -13,7 +13,7 @@ import { commodityNamedIn, commoditySearchName } from "../../../market-data/comm
 import { newsEmptyMessage } from "../news-hints";
 import { centralBankInNews, centralBankShortNamed } from "../../../utils/central-banks";
 import { commodityNewsRoute, closestStoriesReason, newsSearchHeading, noStoriesMessage, type MetalNewsRoute, searchNewsStories, metalNewsHeading, noMetalStoriesMessage, newsSearchText, newsSearchTextProblem, searchCentralBankStories, centralBankNewsReason, searchClosestNewsStories, metalNewsRoute, newestFirst, newsFallbackText, isTypedNewsWord, metalCodeNewsRoute, commonWordCandidate, wordMeansMore, quotedSearchCommand } from "../news-search";
-import { formatUtcTime } from "../../../utils/utc-time";
+import { formatReaderTime } from "../../../utils/utc-time";
 import { rowsFreshness } from "../../freshness";
 import { cloudNewsFreshness, cloudRealtimeAccess } from "../../../plugins/builtin/shared/report-freshness";
 import { resolveCliListing, loadListingQuote, listingIdentity, requireCliListing, loadForListing, listingTitle, listingHeading, listingReadNotes, coinListingNotes } from "../../listing-arg";
@@ -56,7 +56,7 @@ const NEWS_COLUMNS = [
   {
     key: "publishedAt",
     header: "Published",
-    format: (value: unknown) => typeof value === "string" ? formatUtcTime(value) : "",
+    format: (value: unknown) => typeof value === "string" ? formatReaderTime(value) : "",
   },
   { key: "source", header: "Source" },
   // "Transaction in own shares (8 notices since 30 Oct)" for a folded row; exports keep the title and the count apart.

@@ -81,7 +81,7 @@ import { formatChangePercentCell, formatCompactCell, roundedPercent } from "../h
 import { WORLD_INDICES } from "../../plugins/builtin/markets/world-indices/indices";
 import { getSectorCollection, SECTOR_COLLECTIONS } from "../../plugins/builtin/markets/sectors/sector-data";
 import { DAILY_CLOSES } from "../../plugins/builtin/shared/report-freshness";
-import { canonicalTimeZone, localTimeSuffix, timeZoneCity, zonedClock } from "../../utils/utc-time";
+import { canonicalTimeZone, readerClockBeside, timeZoneCity, zonedClock } from "../../utils/utc-time";
 import { zonedDayStart } from "../../utils/zoned-date-time";
 import { quotesFreshness, rowsFreshness } from "../freshness";
 import type { Quote } from "../../types/financials";
@@ -367,14 +367,14 @@ async function runQuoteBasket(symbols: string[], ctx: Parameters<CliCommandDef["
 }
 
 /**
- * The UTC date, or the UTC time with its zone named, of an event's timestamp;
- * with `readerClock`, the reader's configured clock beside it.
+ * The UTC date, or the UTC time with its zone named, of an event's timestamp, as the calendar lists it;
+ * with `readerClock`, the reader's clock beside it where that is not UTC (readerClockBeside).
  */
 function utcDateTimePart(value: unknown, part: "date" | "time", readerClock = true): string {
   const date = new Date(String(value));
   if (Number.isNaN(date.getTime())) return "";
   const iso = date.toISOString();
-  return part === "date" ? iso.slice(0, 10) : `${iso.slice(11, 16)} UTC${readerClock ? localTimeSuffix(date.getTime()) : ""}`;
+  return part === "date" ? iso.slice(0, 10) : `${iso.slice(11, 16)} UTC${readerClock ? readerClockBeside(date.getTime()) : ""}`;
 }
 
 const ECON_USAGE = "econ [--country <regions or countries>] [--impact <level>] [--search <words>] [--from <date>] [--tz <zone>]";

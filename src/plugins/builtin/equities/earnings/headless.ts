@@ -31,6 +31,8 @@ import { parsePublicTickerKey } from "../../../../utils/exchanges";
 import { REPORT_ROWS } from "../../shared/headless-options";
 import { DATE_OPTION_EXAMPLES, isoDateOption } from "../../../../utils/calendar-date";
 import type { HeadlessBundleSection, HeadlessPaneOptionDef } from "../../../../types/headless";
+import { readerClockZone } from "../../../../utils/utc-time";
+import { localReportTiming } from "../../../../utils/report-timing";
 
 const right = "right" as const;
 const num = (value: unknown) => (typeof value === "number" && Number.isFinite(value) ? value : null);
@@ -146,6 +148,13 @@ const HISTORY_COLUMNS: HeadlessPaneColumn[] = [
   { key: "impliedFrom", header: "Implied from" },
   { key: "move", header: "Move", align: right, format: (value) => signedPercent(num(value)) },
 ];
+
+/**
+ * The text report's line under the next report: when it is out on the reader's
+ * clock where that is not New York's, as `earnings` prints it ("Out after
+ * close, about 05:05 SGT Thu 18 Feb"). Exports keep the session label alone.
+ */
+const LOCAL_TIMING_COLUMN: HeadlessPaneColumn = { key: "localTiming", header: "Out", underRow: "line", textFormat: (value) => `Out ${String(value)}` };
 
 /** A Hong Kong, Singapore or China A listing's report: what its figures cover, their currency and its results announcement; no options or moves are read for it. */
 const LISTING_HISTORY_COLUMNS: HeadlessPaneColumn[] = [
@@ -365,11 +374,14 @@ async function historyReport(
   const notice = abroad
     ? await abroadHistoryNotice(symbol, next?.name ?? await context.marketData.getQuote(symbol, "").then((quote) => quote.name ?? null, logFailure("earnings.headless", "Load earnings company name failed", null)), !!next, context)
     : null;
-  const rows = historyRows(payload, newYorkToday(), next, { abroad: ownAbroad }).map((row) => ({
+  const resolved = historyRows(payload, newYorkToday(), next, { abroad: ownAbroad });
+  const nextRow = resolved.find((row) => row.upcoming);
+  const rows = resolved.map((row) => ({
     date: row.date,
     upcoming: row.upcoming,
     dateStatus: row.dateStatus,
     timing: row.timing ? TIMING_LABEL[row.timing] : null,
+    ...(row === nextRow ? { localTiming: localReportTiming(row.date, row.timing, readerClockZone(), next?.releaseAt) } : {}),
     timingExpected: row.expectedTiming,
     fiscalPeriod: row.fiscalPeriod,
     fiscalQuarter: fiscalQuarterText(row.fiscalQuarter),
@@ -411,8 +423,11 @@ async function historyReport(
   // and it says when it last reported. A calendar that failed to answer says nothing of it.
   const empty = noEarnings ?? (rows.length === 0 && payload ? `No earnings reports on record for ${symbol}.` : null)
     ?? (rows.length === 0 && abroad && upcoming.status === "fulfilled" && !next ? await noNextReportAbroad(symbol, context) : null);
+  const columns = ownAbroad ? LISTING_HISTORY_COLUMNS : HISTORY_COLUMNS;
   return {
-    columns: ownAbroad ? LISTING_HISTORY_COLUMNS : HISTORY_COLUMNS,
+    columns,
+    // The reader's-clock column only when a row --limit keeps has a release time to show in it.
+    ...(shown.some((row) => row.localTiming) ? { textColumns: [...columns, LOCAL_TIMING_COLUMN] } : {}),
     rows: shown,
     ...(noEarnings ? { empty: noEarnings, complete: true, unavailableSymbols: [] } : empty ? { empty } : {}),
     errors: history.status === "rejected" && !noEarnings ? [String(history.reason instanceof Error ? history.reason.message : history.reason)] : undefined,

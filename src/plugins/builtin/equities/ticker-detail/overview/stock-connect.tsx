@@ -9,6 +9,7 @@ import { Box } from "../../../../../ui";
 import { parsePublicTickerKey } from "../../../../../utils/exchanges";
 import { FundamentalsGrid } from "./components";
 import type { StatField } from "./types";
+import { formatReaderTime } from "../../../../../utils/utc-time";
 
 const statusText = {
   "buy-sell": "Buy and sell", "sell-only": "Sell only", "not-listed": "Off both lists",
@@ -35,7 +36,7 @@ function stockConnectDetail(route: StockConnectReport["routes"][number], north: 
   }
   if (!route.checkedAt) return undefined;
   const day = route.checkedAt.slice(0, 10);
-  return [`Checked ${route.checkedAt.slice(0, 16).replace("T", " ")} UTC`, `checked ${day}`, day];
+  return [`Checked ${formatReaderTime(route.checkedAt)}`, `checked ${day}`, day];
 }
 
 export function StockConnectSection({ symbol, exchange, width }: { symbol: string; exchange: StockConnectVenue; width: number }) {

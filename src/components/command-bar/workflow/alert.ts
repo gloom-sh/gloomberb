@@ -5,7 +5,7 @@ import { extendedSessionLineLabel, getLatestPrintDisplay, type SessionPriceDispl
 import type { ListingDeps } from "../../../tickers/listing-venues";
 import type { Quote } from "../../../types/financials";
 import { isPenceQuotedLine, isSharePriceQuote } from "../../../market-data/market/format";
-import { formatUtcDayTime } from "../../../utils/utc-time";
+import { formatReaderMoment } from "../../../utils/utc-time";
 import { isRegularSessionPrint } from "../../../market-data/quotes/tick-range";
 import { coerceFieldString } from "../helpers";
 import type {
@@ -38,7 +38,7 @@ function formatAlertWorkflowCurrentPrice(print: SessionPriceDisplay, quote: Quot
     : [formatAlertWorkflowPrice(print.price), quote.currency].filter(Boolean).join(" ");
   const session = print.session;
   const time = Number.isFinite(quote.lastUpdated) && quote.lastUpdated > 0
-    ? `${formatUtcDayTime({ time: quote.lastUpdated, dateOnly: false })} UTC` : "time unavailable";
+    ? formatReaderMoment(quote.lastUpdated) : "time unavailable";
   return [price, session ? extendedSessionLineLabel({ ...print, session }, t) : "",
     `· ${time}`].filter(Boolean).join(" ");
 }

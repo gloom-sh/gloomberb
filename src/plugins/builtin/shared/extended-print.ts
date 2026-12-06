@@ -1,18 +1,18 @@
 import type { HeadlessPaneColumn, HeadlessPaneRow } from "../../../types/headless";
 import { EXTENDED_SESSION_LABELS, type ExtendedSession } from "../../../market-data/market/status";
-import { formatDatedUtcClock } from "../../../market-data/quotes/time";
+import { formatDatedReaderClock } from "../../../market-data/quotes/time";
 import { MISSING_VALUE } from "../../../utils/format";
 
 /**
  * When a report row's pre-market, after-hours or overnight print was observed (`extendedUpdatedAt`,
- * epoch ms), as a card dates it: `Sat 00:34 UTC`.
+ * epoch ms), as a card dates it on the reader's clock: `Sat 5 Dec 2026 08:34 SGT`.
  */
 function extendedPrintTimeText(row: HeadlessPaneRow): string {
   const time = row.extendedUpdatedAt;
-  return typeof time === "number" && Number.isFinite(time) && time > 0 ? formatDatedUtcClock(Math.min(time, Date.now())) : "";
+  return typeof time === "number" && Number.isFinite(time) && time > 0 ? formatDatedReaderClock(Math.min(time, Date.now())) : "";
 }
 
-/** An extended print column's text with its time after the figures (`$70.60 +1.35% Sat 00:34 UTC`), as `quote` prints it. */
+/** An extended print column's text with its time after the figures (`$70.60 +1.35% Sat 5 Dec 2026 08:34 SGT`), as `quote` prints it. */
 export function withExtendedPrintTime(figures: string, row: HeadlessPaneRow): string {
   return [figures, extendedPrintTimeText(row)].filter(Boolean).join(" ");
 }
@@ -40,6 +40,8 @@ export function extendedPriceColumn(
     withTimeInText?: boolean;
     header?: string;
     literalHeader?: boolean;
+    /** A text column whose print times read on the reader's clock: its header names that zone (`After hours SGT`). */
+    clockHeader?: string;
   },
 ): HeadlessPaneColumn {
   const emptyText = (row: HeadlessPaneRow) => (options?.empty ? options.empty(row) : MISSING_VALUE);
@@ -52,6 +54,7 @@ export function extendedPriceColumn(
     key: "extendedPrice",
     header: options?.header ?? EXTENDED_SESSION_LABELS[session],
     ...(options?.literalHeader ? { literalHeader: true } : {}),
+    ...(options?.clockHeader ? { clockHeader: options.clockHeader } : {}),
     align: "right",
     format: (value, row) => render(value, row, false),
     ...(options?.withTimeInText ? { textFormat: (value, row) => render(value, row, true) } : {}),

@@ -20,7 +20,7 @@ import {
 import { serializeCsv } from "../utils/csv";
 import { portableCsv } from "./csv-export";
 import { logFailure } from "../utils/log-failure";
-import { formatUtcTime, isEpochMilliseconds, isZonedIsoDateTime } from "../utils/utc-time";
+import { assertUtcHeaderReadsUtc, formatReaderTime, isEpochMilliseconds, isZonedIsoDateTime } from "../utils/utc-time";
 import { formatFreshnessLine, withSavedCopy, type ReportFreshness } from "./pane-functions/freshness";
 import { savedCopyShownAt } from "../data/saved-copies";
 import { dataServiceUnreachable } from "../api-client/request";
@@ -271,12 +271,12 @@ function formatTextValue(
   const missing = context === "record" ? cliPlainEnabled() ? MISSING_VALUE : cliStyles.muted(MISSING_VALUE) : "";
   if (value == null || value === "") return missing;
   // Times print in UTC with the zone named, never in the host's zone; JSON and CSV keep the raw value.
-  if (value instanceof Date) return formatUtcTime(value);
+  if (value instanceof Date) return formatReaderTime(value);
   if (typeof value === "boolean") return value ? "yes" : "no";
-  if (typeof value === "number") return isTimeValue(key, value) ? formatUtcTime(value) : formatTextNumber(value);
+  if (typeof value === "number") return isTimeValue(key, value) ? formatReaderTime(value) : formatTextNumber(value);
   if (typeof value === "string") {
     // A date and time without a zone stays as the source wrote it: its zone is unknown.
-    return isZonedIsoDateTime(value) ? formatUtcTime(value) : withoutControlCharacters(value);
+    return isZonedIsoDateTime(value) ? formatReaderTime(value) : withoutControlCharacters(value);
   }
   if (Array.isArray(value)) {
     if (value.length === 0) return context === "record" ? cliStyles.muted("none") : "";
@@ -480,6 +480,8 @@ function renderTextTable<Row extends Record<string, unknown>>(
 ): string {
   const resolvedColumns = textColumns(rows, columns);
   const cells = rows.map((row) => resolvedColumns.map((column) => formatTextCell(column, row, "table")));
+  // A header that names UTC prints UTC, never the reader's clock.
+  for (const column of resolvedColumns) assertUtcHeaderReadsUtc(() => column.header, () => rows.map((row) => formatTextCell(column, row, "table")));
   // A column no row fills is noise in a table; exports keep it, and so does plain output, whose
   // tables keep one shape from query to query with "—" in the empty cells.
   const filled = resolvedColumns
@@ -509,6 +511,7 @@ function renderTextRecords<Row extends Record<string, unknown>>(
   columns?: CliResultColumn<Row>[],
 ): string {
   const resolvedColumns = textColumns(rows, columns);
+  for (const column of resolvedColumns) assertUtcHeaderReadsUtc(() => column.header, () => rows.map((row) => formatTextCell(column, row, "record")));
   const valueWidth = statValueWidth(resolvedColumns.map((column) => [column.header, ""] as const));
   return rows
     .map((row) => renderStats(resolvedColumns.map((column): CliStatEntry => [

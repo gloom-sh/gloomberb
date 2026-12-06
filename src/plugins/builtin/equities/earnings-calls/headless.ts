@@ -51,6 +51,7 @@ import {
 import { enumOption, limitOption, offsetOption, REPORT_FILTER } from "../../shared/headless-options";
 import { companyDataNotes } from "../../../../types/company-from";
 import { savedCopyMark, unansweredRefreshError } from "../../../../data/saved-copies";
+import { formatReaderTime, parseInstant, readerClockZone } from "../../../../utils/utc-time";
 
 const optionalErrors = (error: string | null) => error ? [error] : undefined;
 
@@ -126,12 +127,11 @@ function explainDenied(ticker: string | null, context: HeadlessPaneContext) {
   return async (error: unknown): Promise<never> => { throw await explainRefusal(error, callsLockNote, { symbol: ticker, context }); };
 }
 
-/** "2026-10-27 07:45 UTC" for a call whose start is known, "2026-09-10" for one known by its day. */
+/** "2026-10-27 15:45 SGT" on the reader's clock for a call whose start is known, "2026-09-10" for one known by its day. */
 function callDateText(value: unknown, timeKnown: boolean): string {
-  const at = typeof value === "string" ? Date.parse(value) : Number.NaN;
+  const at = typeof value === "string" ? parseInstant(value) : Number.NaN;
   if (!Number.isFinite(at)) return "—";
-  const iso = new Date(at).toISOString();
-  return timeKnown ? `${iso.slice(0, 16).replace("T", " ")} UTC` : iso.slice(0, 10);
+  return timeKnown ? formatReaderTime(at) : new Date(at).toISOString().slice(0, 10);
 }
 
 function callRow(call: CloudEarningsCallPayload, now: number) {
@@ -337,7 +337,7 @@ function projectCalendar(
       from: days[0]?.from ?? null,
       to: days.at(-1)?.to ?? null,
       days: days.map((day) => ({ label: day.label, from: day.from, to: day.to })),
-      timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+      timeZone: readerClockZone(),
       availability,
       total: all.length,
       returned: rows.length,

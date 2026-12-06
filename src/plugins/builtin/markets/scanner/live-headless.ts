@@ -18,6 +18,7 @@ import {
 } from "./live-model";
 import { LIVE_SCAN_INDEXES } from "../../../../api-client/live-scan";
 import { formatHiloPrice } from "./hilo-model";
+import { formatReaderTime } from "../../../../utils/utc-time";
 
 /** `all`, an index (`sp500`) or a sector (`Energy`), as `--universe` takes it. */
 function parseHeadlessUniverse(value: string): LiveScan["universe"] {
@@ -56,8 +57,8 @@ function emptyText(payload: LiveScanPayload): string {
 
 const number = (value: unknown) => (typeof value === "number" ? value : undefined);
 
-/** `2026-10-27 19:59 UTC`: when the scan last ran, to the minute. */
-const utcMinute = (at: number) => `${new Date(at).toISOString().slice(0, 16).replace("T", " ")} UTC`;
+/** `2026-10-28 03:59 SGT`: when the scan last ran, to the minute on the reader's clock. */
+const utcMinute = (at: number) => formatReaderTime(at);
 
 /**
  * What the report says above the matches: outside the session that the

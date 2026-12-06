@@ -3,6 +3,7 @@ import { t, tf } from "../../../../i18n";
 import { type CompanyFrom, companyFromLabel } from "../../../../types/company-from";
 import { displayWidth } from "../../../../utils/format";
 import { readerStampParts } from "../../../../utils/datetime-format";
+import { readerZoneLabel } from "../../../../utils/utc-time";
 import { readableStatus } from "../../../../utils/reason-codes";
 import { statusLineShortenings, wordCuts } from "../../../../utils/status-line-fit";
 import { getShortcutHintWidth } from "../../../ui/shortcut-hint";
@@ -79,13 +80,13 @@ export function delayedFooterSegment({
   };
 }
 
-/** Formats a footer timestamp in the user's zone (`14:37` today, `20 Nov 14:37` other days). */
+/** A footer timestamp on the reader's clock, its zone named (`14:37 SGT` today, `20 Nov 14:37 SGT` other days). */
 export function footerTimeText(at: number, now = Date.now()): string {
   const { day, time } = readerStampParts(at, now);
-  return day ? `${day} ${time}` : time;
+  return `${day ? `${day} ${time}` : time} ${readerZoneLabel(at)}`;
 }
 
-/** Warning segment for offline/fallback cached data (`saved copy from 14:37`). */
+/** Warning segment for offline/fallback cached data (`saved copy from 14:37 SGT`). */
 export function savedCopyFooterSegment(id: string, savedAt: number, now = Date.now(), refreshing = false): PaneFooterSegment {
   const text = `${t("saved copy from")} ${footerTimeText(savedAt, now)}`;
   return {

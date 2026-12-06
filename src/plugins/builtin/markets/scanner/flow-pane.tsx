@@ -76,6 +76,7 @@ import {
   type FlowStrikeSort,
   type FlowTideRow,
 } from "./flow-session";
+import { readerClockZone } from "../../../../utils/utc-time";
 
 type FlowTab = "prints" | "tide" | "strikes";
 
@@ -96,7 +97,7 @@ function buildColumns(width: number, dated: boolean, ticker: boolean): DataTable
   // right-aligned EXP meets left-aligned SIDE, two cells of padding, and the scrollbar.
   const slack = Math.max(0, width - total - (ticker ? 9 : 8) - 1 - 2 - 1);
   return [
-    { id: "time", label: "TIME UTC", width: fixed.time, align: "left" },
+    { id: "time", label: "TIME UTC", clockLabel: "TIME", width: fixed.time, align: "left" },
     ...(ticker ? [{ id: "ticker", label: "TICKER", width: fixed.ticker + Math.min(4, slack), align: "left" as const }] : []),
     { id: "type", label: "TYPE", width: fixed.type + (ticker ? 0 : Math.min(4, slack)), align: "left" },
     { id: "strike", label: "STRIKE", width: fixed.strike, align: "right" },
@@ -109,7 +110,7 @@ function buildColumns(width: number, dated: boolean, ticker: boolean): DataTable
 }
 
 const TIDE_COLUMNS: DataTableColumn[] = [
-  { id: "time", label: "TIME UTC", width: 8, align: "left" },
+  { id: "time", label: "TIME UTC", clockLabel: "TIME", width: 8, align: "left" },
   { id: "netCalls", label: "NET CALLS", width: 10, align: "right" },
   { id: "netPuts", label: "NET PUTS", width: 10, align: "right" },
   { id: "net", label: "NET PREM", width: 10, align: "right" },
@@ -154,7 +155,8 @@ function renderCell(
   const rightColor = event.right === "C" ? colors.positive : colors.negative;
   switch (column.id) {
     case "time":
-      return { text: formatFlowTime(event.at), color: colors.textDim };
+      // Drawn on the reader's clock; an export writes the instant under `TIME UTC`.
+      return { text: formatFlowTime(event.at), value: new Date(event.at).toISOString(), color: colors.textDim };
     case "ticker":
       return {
         text: event.underlying,
@@ -228,8 +230,8 @@ function tideSeries(rows: readonly FlowTideRow[], bucketMs: number): ResolvedSer
   const points = flowTidePoints(rows, bucketMs);
   const line = (id: string, label: string, color: string, value: (point: (typeof points)[number]) => number): ResolvedSeries => ({
     ...staticSeries(points.map((point) => scalarPoint(new Date(point.at), value(point))), { id, label, color }),
-    // In UTC, as the TIME UTC columns read.
-    timeBasis: { kind: "market", timeZone: "UTC", cadenceMs: bucketMs },
+    // On the reader's clock, as the TIME columns read.
+    timeBasis: { kind: "market", timeZone: readerClockZone(), cadenceMs: bucketMs },
     observationKind: "market",
   });
   // Named as the table's columns are; the net line is the tide itself.

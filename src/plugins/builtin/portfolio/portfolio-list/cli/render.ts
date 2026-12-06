@@ -40,7 +40,7 @@ import { dailyFuturesHistory, loadPortfolioFuturesTerms, type PortfolioFuturesSo
 import { loadPurchaseDateCostFx, withPurchaseDateCostFx, type CostFxHistoryClient, type PurchaseDateCostFx } from "../../../../../portfolio/cost-fx";
 import { apiClient } from "../../../../../api-client";
 import { canonicalExchange, isUsListingExchange } from "../../../../../utils/exchanges";
-import { formatUtcDayTime, parseReportTime } from "../../../../../utils/utc-time";
+import { formatReaderDayTime, formatReaderMoment, formatUtcDayTime, parseReportTime, readerZoneLabel } from "../../../../../utils/utc-time";
 import { bookSource, quoteFreshnessFields } from "../../../shared/report-freshness";
 import { resolvePortfolioTotalsCurrency } from "../summary/totals";
 import {
@@ -742,7 +742,7 @@ function fxRatesLine(
   if (rates.length === 0) return null;
   return `FX: ${rates.map((conversion) => {
     const quoted = quotedFxPair(conversion.currency, conversion.baseCurrency, conversion.rate);
-    const dated = conversion.asOf == null ? "" : `, as of ${formatUtcDayTime({ time: conversion.asOf, dateOnly: false }, now)} UTC`;
+    const dated = conversion.asOf == null ? "" : `, as of ${formatReaderMoment(conversion.asOf, now)}`;
     const text = `${quoted.pair} ${formatFxRate(quoted.rate)}${dated}`;
     return conversion.stale ? warning(`${text} (stale${conversion.asOf == null ? "" : `, ${rateAge(conversion.asOf, now)}`})`) : text;
   }).join("; ")}`;
@@ -990,14 +990,14 @@ function quotePriceKindField(quote: Quote | null | undefined): { quotePriceKind?
 
 /**
  * An As of cell: when the price a row's value uses is from (`valuationAsOf`),
- * in UTC as its header says; a close dated only by its day says so, a
+ * on the reader's clock as its header says; a close dated only by its day says so, a
  * future's settlement names its session, and a nominal price the session it
  * is the venue's price for (`Fri 6 Nov nominal`).
  */
 export function valuationTimeText(value: unknown, now = Date.now(), kind?: PortfolioValuationPriceKind): string {
   const time = parseReportTime(value);
   if (!time) return "—";
-  return time.dateOnly ? `${formatUtcDayTime(time, now)} ${kind ?? "close"}` : formatUtcDayTime(time, now);
+  return time.dateOnly ? `${formatUtcDayTime(time, now)} ${kind ?? "close"}` : formatReaderDayTime(time, now);
 }
 
 /** A yield in percent with two decimals, as DVD shows one: 2.31%. */
@@ -1456,7 +1456,7 @@ async function showCollectionWithMarketData(
         ] : []),
         { header: `P&L (${currency})`, align: "right", optional: true },
         // When each row's price is from, so a Friday close never hides behind a newer row.
-        { header: "As of (UTC)" },
+        { header: `As of (${readerZoneLabel()})` },
       ],
       rows,
     ));

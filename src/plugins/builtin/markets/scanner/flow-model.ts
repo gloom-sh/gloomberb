@@ -1,7 +1,7 @@
-import { utcDay } from "../../../../utils/day-format";
 import { MISSING_VALUE } from "../../../../utils/format";
 import { formatExpDate } from "../../../../utils/options";
 import type { ScannerFlowEvent, ScannerFlowHistoryQuery, ScannerStatus } from "../../../../api-client";
+import { formatReaderClock, readerDate } from "../../../../utils/utc-time";
 
 export type FlowMinPremium = "50000" | "250000" | "1000000";
 export type FlowSide = "calls" | "puts" | "both";
@@ -194,16 +194,13 @@ export function formatFlowExpiry(expiry: string, now = Date.now()): string {
 }
 
 /**
- * A print's time in UTC, as the TIME UTC header says (formatFeedTime's
- * `utc`): today's to the second, an earlier day's with its date.
+ * A print's time on the reader's clock, as the TIME header names it: today's
+ * to the second, an earlier day's with its date.
  */
 export function formatFlowTime(at: number, now = Date.now()): string {
-  const date = new Date(at);
-  const pad = (value: number) => String(value).padStart(2, "0");
-  if (utcDay(at) !== utcDay(now)) {
-    return `${pad(date.getUTCMonth() + 1)}/${pad(date.getUTCDate())} ${pad(date.getUTCHours())}:${pad(date.getUTCMinutes())}`;
-  }
-  return `${pad(date.getUTCHours())}:${pad(date.getUTCMinutes())}:${pad(date.getUTCSeconds())}`;
+  const day = readerDate(at);
+  if (day !== readerDate(now)) return `${day.slice(5, 7)}/${day.slice(8, 10)} ${formatReaderClock(at)}`;
+  return formatReaderClock(at, true);
 }
 
 /** Rows per page of recorded prints below the live tape. */
@@ -287,10 +284,10 @@ export function flowSessionSearch(filters: FlowFilters, scope: FlowScope): strin
   return params.toString();
 }
 
-/** True when any row is from an earlier day in UTC, so the time column needs its date. */
+/** True when any row is from an earlier day on the reader's clock, so the time column needs its date. */
 export function flowRowsSpanDays(events: readonly ScannerFlowEvent[], now = Date.now()): boolean {
-  const today = utcDay(now);
-  return events.some((event) => utcDay(event.at) !== today);
+  const today = readerDate(now);
+  return events.some((event) => readerDate(event.at) !== today);
 }
 
 /** The recorded-print query as the Cloud route reads it. */

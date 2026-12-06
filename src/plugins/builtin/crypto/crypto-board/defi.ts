@@ -3,7 +3,7 @@ import type { DataTableColumn } from "../../../../components";
 import { getTableWidth, markHiddenTableColumns } from "../../../../components/ui/table-layout";
 import { MISSING_VALUE, formatCompact, formatCompactAmount } from "../../../../utils/format";
 import { compareSortValues, nextHeaderSort, type SortDirection } from "../../../../utils/sort-values";
-import { formatUtcTime } from "../../../../utils/utc-time";
+import { formatReaderTime } from "../../../../utils/utc-time";
 import { formatCryptoPercent, utcCloseAsOfText } from "./model";
 import { SUPPLY_RANGES, type SupplyRangeId } from "./supply";
 
@@ -114,7 +114,7 @@ export function defiProtocolsAtClose(payload: DefiTvlPayload): boolean {
  */
 export function defiListAsOf(payload: DefiTvlPayload | null | undefined, list: DefiList): string | null {
   if (!payload?.protocolsAsOf || list === "chain" || defiProtocolsAtClose(payload)) return null;
-  return formatUtcTime(payload.protocolsAsOf);
+  return formatReaderTime(payload.protocolsAsOf);
 }
 
 /** The first day the total's history has a value, the day `All` reaches back to. */

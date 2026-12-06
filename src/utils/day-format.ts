@@ -1,5 +1,6 @@
 import { formatFilingDate, formatShortDate, parseDisplayDate, type DisplayDateValue } from "./datetime-format";
 import { MISSING_VALUE } from "./format";
+import { readerClockZone } from "./utc-time";
 
 const ISO_DAY = /^(\d{4}-\d{2}-\d{2})(?:$|[T ])/;
 
@@ -85,11 +86,12 @@ export function isoFromDayText(text: string): string | null {
 const dayTimeFormatters = new Map<string, Intl.DateTimeFormat>();
 
 /**
- * An instant as a table writes it beside its day: `09 Oct 2026 13:21`, the day
- * first as every table's dates, in UTC unless a zone is given; the column's
- * header names the zone (`LAST UTC`). The dash when there is none.
+ * An instant as a table writes it beside its day: `09 Oct 2026 21:21`, the day
+ * first as every table's dates, on the reader's clock unless a zone is given;
+ * the column's header names the zone (`LAST SGT`, a column's `clockLabel`).
+ * The dash when there is none.
  */
-export function formatDayTime(value: DisplayDateValue, timeZone = "UTC"): string {
+export function formatDayTime(value: DisplayDateValue, timeZone = readerClockZone()): string {
   const date = parseDisplayDate(value);
   if (!date) return MISSING_VALUE;
   let formatter = dayTimeFormatters.get(timeZone);

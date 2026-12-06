@@ -33,7 +33,7 @@ const MARKET_VALUE_COLUMN: ColumnConfig = { id: "mkt_value", label: "Mkt Value",
 const CHANGE_PCT_COLUMN: ColumnConfig = { id: "change_pct", label: "Change", width: 8, align: "right" };
 const DAY_PNL_COLUMN: ColumnConfig = { id: "day_pnl", label: "Day P&L", width: 10, align: "right" };
 const VOLUME_COLUMN: ColumnConfig = { id: "volume", label: "Volume", width: 9, align: "right" };
-const AS_OF_COLUMN: ColumnConfig = { id: "as_of", label: "As of (UTC)", width: 16, align: "right" };
+const AS_OF_COLUMN: ColumnConfig = { id: "as_of", label: "As of (UTC)", clockLabel: "As of", width: 16, align: "right" };
 const WEIGHT_COLUMN: ColumnConfig = { id: "weight", label: "Weight", width: 8, align: "right" };
 
 function numericValue(value: number | string | null): number | null {

@@ -1,4 +1,4 @@
-import { describe, expect, setSystemTime, test } from "bun:test";
+import { beforeEach, describe, expect, setSystemTime, test } from "bun:test";
 import type { CollectionSortPreference } from "../../../../state/app/context";
 import { createDefaultConfig, type ColumnConfig } from "../../../../types/config";
 import type { Quote, TickerFinancials } from "../../../../types/financials";
@@ -17,6 +17,10 @@ import {
 } from "./metrics";
 import { createTestTicker } from "../../../../test-support/ticker";
 import { createTestFinancials, createTestQuote } from "../../../../test-support/data-provider";
+import { setReaderClockZone } from "../../../../utils/utc-time";
+
+// The expected times are UTC's: every test reads them there, whatever the host's zone.
+beforeEach(() => setReaderClockZone("UTC"));
 
 const createTicker = (overrides: Partial<TickerRecord["metadata"]> = {}) => createTestTicker("AAPL", "Apple Inc.", overrides);
 

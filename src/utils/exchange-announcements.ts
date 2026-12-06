@@ -2,6 +2,7 @@ import { listingSuffixExchange } from "../sources/listing-symbols";
 import { formatDay, formatDayTime } from "./day-format";
 import { canonicalExchange, parsePublicTickerKey, typedExchangeVenue } from "./exchanges";
 import { nonUsSecListingVenue } from "./sec";
+import { parseInstant, readerZoneLabel } from "./utc-time";
 
 /** Where a listing's company announcements are published: the venue's page for the company, or its disclosure search. */
 export interface ExchangeAnnouncementsPage {
@@ -17,7 +18,7 @@ const IDX_ALIASES = new Set(["IDX", "XIDX", "JKT"]);
 
 export function formatExchangeReleaseDate(value: unknown): string {
   if (typeof value !== "string") return "";
-  return value.includes("T") ? `${formatDayTime(value)} UTC` : formatDay(value);
+  return value.includes("T") ? `${formatDayTime(value)} ${readerZoneLabel(parseInstant(value))}` : formatDay(value);
 }
 
 export function exchangeAnnouncementsVenue(exchange?: string | null): string {

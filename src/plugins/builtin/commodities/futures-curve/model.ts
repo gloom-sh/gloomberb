@@ -10,7 +10,7 @@ import { MISSING_VALUE, formatPercentileRank } from "../../../../utils/format";
 import { formatDay, formatDayTime } from "../../../../components/ui/day-cell";
 import { formatThirtySeconds } from "../../../../market-data/market/format";
 import { cryptoPairCoin, isFuturesSymbol } from "../../shared/crypto-pair";
-import { formatUtcDayTime, newestReportTime, oldestReportTime, parseReportTime } from "../../../../utils/utc-time";
+import { formatReaderAt, formatReaderClock, formatReaderClockLabel, formatReaderTime, formatUtcDayTime, newestReportTime, oldestReportTime, parseInstant, parseReportTime, readerDate } from "../../../../utils/utc-time";
 import type { HeadlessPaneFreshness } from "../../../../types/plugin";
 import { zonedDateKey, zonedDateTimeParts, zonedWallClockToUtcMs } from "../../../../utils/zoned-date-time";
 import { isPublishedFuturesClosure } from "../../../../market-data/published-futures-sessions";
@@ -544,13 +544,12 @@ export function curveBasisPercent(value: number | null, decimals: number): strin
   return /[1-9]/.test(text) ? `${value > 0 ? "+" : "-"}${text}%` : `${text}%`;
 }
 
-/** The footer's spot: `spot BTC-USD 67,250.10 · 07:25 UTC`, with the date when the quote is not from today. */
+/** The footer's spot: `spot BTC-USD 67,250.10 · 15:25 SGT` on the reader's clock, with the date when the quote is not from today. */
 export function curveSpotLabel(spot: CurveSpot, root: string, now: number): string {
   const decimals = curvePriceDecimals(root);
   const price = spot.price == null ? MISSING_VALUE : spot.price.toLocaleString("en-US", { minimumFractionDigits: decimals, maximumFractionDigits: decimals });
-  const stamp = curveTimestamp(spot.asOf);
-  const today = new Date(now).toISOString().slice(0, 10);
-  return `spot ${spot.symbol} ${price} · ${spot.asOf?.startsWith(today) ? stamp.slice(11) : stamp} UTC`;
+  const at = spot.asOf ? parseInstant(spot.asOf) : Number.NaN;
+  return `spot ${spot.symbol} ${price} · ${Number.isFinite(at) ? formatReaderAt(at, now) : MISSING_VALUE}`;
 }
 
 /** The basis columns' sort values, which live beside the contract rather than on it. */
@@ -586,11 +585,10 @@ function gapText(minutes: number): string {
   return hours < 48 ? `${hours} h` : `${Math.floor(hours / 24)} days`;
 }
 
-/** The UTC minutes a blank names, the date only when the two fall on different days. */
+/** The minutes a blank names, on the reader's clock, the date only when the two fall on different days. */
 function pairTimes(print: number, spot: number): string {
-  const [printDate, printTime] = curveTimestamp(new Date(print).toISOString()).split(" ");
-  const [spotDate, spotTime] = curveTimestamp(new Date(spot).toISOString()).split(" ");
-  return printDate === spotDate ? `print ${printTime}, nearest spot ${spotTime} UTC` : `print ${printDate} ${printTime}, nearest spot ${spotDate} ${spotTime} UTC`;
+  return readerDate(print) === readerDate(spot) ? `print ${formatReaderClock(print)}, nearest spot ${formatReaderClockLabel(spot)}`
+    : `print ${readerDate(print)} ${formatReaderClock(print)}, nearest spot ${formatReaderTime(spot)}`;
 }
 
 /**
@@ -607,13 +605,11 @@ export function curveCache(data: Pick<FuturesCurvePayload, "cached" | "fetchedAt
   return data.cached === true && Number.isFinite(Date.parse(data.fetchedAt)) ? { fetchedAt: data.fetchedAt, now } : null;
 }
 
-/** `cached curve read 21:55 UTC, 9 h old`, with the date when the copy is not from the clock's day. */
+/** `cached curve read 05:55 SGT, 9 h old` on the reader's clock, with the date when the copy is not from the clock's day. */
 function cachedCurveReason(cache: CurveCache): string {
-  const read = Date.parse(cache.fetchedAt);
-  const stamp = curveTimestamp(new Date(read).toISOString());
-  const today = new Date(cache.now).toISOString().slice(0, 10);
+  const read = parseInstant(cache.fetchedAt);
   const minutes = Math.max(0, Math.floor((cache.now - read) / MINUTE_MS));
-  return `cached curve read ${stamp.startsWith(today) ? stamp.slice(11) : stamp} UTC, ${gapText(minutes)} old`;
+  return `cached curve read ${formatReaderAt(read, cache.now)}, ${gapText(minutes)} old`;
 }
 
 /** Why one priced-or-not contract has no basis against known spot bars, in the order `contractBasis` decides it. */

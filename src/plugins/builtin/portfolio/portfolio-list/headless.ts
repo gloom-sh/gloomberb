@@ -148,7 +148,8 @@ const GROSS_WEIGHT_DESCRIPTION = "Percent of gross exposure, longs plus shorts a
 const VALUATION_TIME_COLUMN: HeadlessPaneColumn = {
   key: "valuationAsOf",
   header: "As of (UTC)",
-  // Exports keep the ISO time.
+  clockHeader: "As of",
+  // Exports keep the ISO time; the text reads on the reader's clock.
   textFormat: (value, row) => valuationTimeText(value, undefined,
     row.valuationPriceKind === "settle" || row.valuationPriceKind === "nominal" ? row.valuationPriceKind : undefined),
   shrink: false,

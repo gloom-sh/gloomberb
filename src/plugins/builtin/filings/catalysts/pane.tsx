@@ -22,9 +22,10 @@ import { logFailure } from "../../../../utils/log-failure";
 import { isCloudSessionRequired, useResearchCloudSession } from "../../shared/research-cloud-session";
 import { loadCatalystDetail, loadCatalysts, validateCatalysts } from "./client";
 import { CatalystEventDetail } from "./detail";
-import { catalystAgency, catalystBasisWidth, catalystCell, catalystColumns, catalystDateWithheld, catalystEmptyTitle, catalystLabel, catalystLockedText, catalystQuery, catalystSections, catalystShownStatus, catalystStatusTone, catalystSymbol, catalystTab, catalystTypeTone, CATALYST_TABS } from "./model";
+import { catalystAgency, catalystBasisWidth, catalystCell, catalystDateCell, catalystColumns, catalystDateWithheld, catalystEmptyTitle, catalystLabel, catalystLockedText, catalystQuery, catalystSections, catalystShownStatus, catalystStatusTone, catalystSymbol, catalystTab, catalystTypeTone, CATALYST_TABS } from "./model";
 import { CATALYST_KINDS, catalystKindCell, catalystKindColumns, catalystKindFold, catalystKindNoun, catalystKindOf, catalystKindTypes, catalystKindWidths, catalystOpeningKind, catalystSelf, catalystStreamLimit, catalystWith, createCatalystKindLoader, isCatalystKind, type CatalystKind, type CatalystKindPage } from "./kinds";
 import { footerStamp, observationFooterSegment } from "../../../../components/layout/pane/footer/freshness";
+import { useReaderClockZone } from "../../../../components/use-reader-clock-zone";
 
 type Row = SectionedRow<CatalystEvent> | { kind: "locked"; key: string };
 const rowKey = (row: Row) => row.key;
@@ -110,12 +111,13 @@ export function CatalystView({ width, height, focused, symbol, litigation = fals
   const rows = denied ? [] : resource.rows;
   const selected = rows.find((event) => event.id === selectedId) ?? rows[0] ?? null;
   const lockedRows = Math.min(3, data?.access?.lockedRows ?? 0);
-  // Grouped by month on the calendar and by day in the change feed, in the order the server sends them.
-  // A month of one or two events reads from their dates, without a heading of its own.
+  // Grouped by month on the calendar and by the reader's day in the change feed, in the order the server sends them.
+  // A month of one or two events reads from their dates, without a heading of its own. A change of zone regroups the feed.
+  const clockZone = useReaderClockZone();
   const items = useMemo<Row[]>(() => {
     return [...buildSectionedRows(catalystSections(rows, query, tab === "changes"), (event) => event.id, { minItemsForHeader: tab === "calendar" ? 3 : 0 }),
       ...Array.from({ length: lockedRows }, (_, index): Row => ({ kind: "locked", key: `locked:${index}` }))];
-  }, [rows, query, tab, lockedRows]);
+  }, [rows, query, tab, lockedRows, clockZone]);
   // "Upgrade for 16 more events (2 upcoming)": what the preview holds back, and how much of it is still ahead.
   const locked = catalystLockedText(data?.access, litigation ? "case" : "event");
   const upgradeText = locked ? `Upgrade for ${locked}` : "Upgrade for every catalyst and its history";
@@ -217,8 +219,9 @@ export function CatalystView({ width, height, focused, symbol, litigation = fals
     if (column.id === "status") return { ...daysInTextCell(text), color: tab === "changes" ? colors.text : toneColor(catalystStatusTone(catalystShownStatus(event)), colors) };
     // A withheld date says so, quieter than a day.
     if (column.id === "date" && catalystDateWithheld(event, query.dateField)) return { text, color: colors.textMuted };
-    // A date drawn day first exports as its ISO day, an observation with its UTC time.
-    return { ...column.id === "date" ? daysInTextCell(text) : { text }, color: column.id === "title" || column.id === "date" || column.id === "phase" ? colors.text : colors.textDim };
+    // A date drawn day first exports as its ISO day; an observation (Changes) drawn on the reader's clock exports its instant.
+    const shown = column.id !== "date" ? { text } : kindView ? daysInTextCell(text) : catalystDateCell(event, tab === "changes" ? "observed" : query);
+    return { ...shown, color: column.id === "title" || column.id === "date" || column.id === "phase" ? colors.text : colors.textDim };
   };
   if (isCloudSessionRequired(error?.message)) return <SignInWall placement="catalysts-signin" action="view catalysts" needsVerification={session.needsVerification} />;
   return <Box width={width} height={height} flexDirection="column">

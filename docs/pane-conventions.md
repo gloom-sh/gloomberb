@@ -34,7 +34,7 @@ The pane footer is the pane's most valuable row. Show ONLY what the reader needs
 
 - **State:** loading/refreshing (mark progress-only segments with `progress: true` so desktop doesn't jump-insert a footer row during refreshes), errors, stale/cached indicator, or auth prompt.
 - **Source attribution:** only when the data is NOT from Gloom Cloud (e.g. a connected broker, exchange, or outside publisher). Never display `"Gloom Cloud"` or internal provider ids (`provider:*`, raw feed slugs).
-- **Data date:** only when the data is NOT from today (UTC day).
+- **Data date:** only when the data is NOT from the reader's today (on their clock, see Times).
 - **Plan / delay:** delay clock (`◷15m`), Pro preview/lock note, limits, and the upgrade shortcut (`CLOUD_PLAN_KEY`) when relevant.
 - **Pane actions:** preserve concise pane-specific shortcuts (`hints`) in the footer instead of body button bars.
 
@@ -46,6 +46,19 @@ The pane footer is the pane's most valuable row. Show ONLY what the reader needs
 - **Chart over table:** use `ChartTableHeader` + `useChartTableSelection` so selecting a row highlights the chart point and vice versa.
 - **Tabs:** use `usePaneTabs` (`dense: true` when compact). Keep tab state in `usePluginPaneState`.
 - **Forms:** use `FieldRow`, `Input`, `Select`, `Button`, and `openFormModal` / `choiceDialog` / `textPromptDialog`. Never intercept printable keys while an input is focused (`useAppInputCapture`).
+
+## Times
+
+One clock everywhere: the `timezone` setting, else the system's zone (`readerClockZone()` in `src/utils/utc-time.ts`). Never print a bare UTC time or the host's clock unnamed.
+
+- **Table columns:** set `clockLabel` (DataTable `ColumnConfig`) or `clockHeader` (headless text), and the header names the zone (`TIME SGT`); cells stay short (`formatReaderDayTime`, `formatReaderWeekdayTime`). Keep `label` / `header` as `X UTC` for exports.
+- **A time standing alone** names its zone: `formatReaderClockLabel`, `formatReaderMoment`, `formatReaderStamp`, `formatReaderAt`, footer stamps (`footerStamp`).
+- **Exports** (CSV, NDJSON, JSON) keep ISO UTC values.
+- **Day definitions** stay in UTC and say so (`since 00:00 UTC`, a `00:00 UTC` bar, a UTC day), as do inputs that take UTC.
+- **Venue clocks** stay where the venue's time is the point (a tape in exchange time, intraday chart axes); a 24-hour market's chart reads UTC, its day.
+- **A calendar of scheduled releases** lists UTC with the reader's clock beside it (`readerClockBeside`).
+- **Pictures** (`shot`) read on the setting, else UTC (`pictureClockZone()`), so a picture is the same on every host.
+- Panes that format at render subscribe with `useReaderClockZone()` so a change of setting redraws them.
 
 ## Stack
 

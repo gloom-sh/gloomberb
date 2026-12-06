@@ -2,6 +2,7 @@ import { MISSING_VALUE } from "../../../../utils/format";
 import type { OptionContract } from "../../../../types/financials";
 import { formatMarketPrice, stablePriceFractionDigits } from "../../../../market-data/market/format";
 import { formatExpDate } from "../../../../utils/options";
+import { formatReaderSeconds } from "../../../../utils/utc-time";
 
 /** A saved contract observation, never a claim that its prices are executable. */
 export type OptionMarketReference = Pick<OptionContract,
@@ -41,7 +42,7 @@ export function parseOptionMarketReference(value: string | undefined): OptionMar
 function timestamp(milliseconds: number | undefined): string | null {
   if (!milliseconds || !Number.isFinite(milliseconds)) return null;
   const date = new Date(milliseconds);
-  return Number.isFinite(date.getTime()) ? date.toISOString().replace("T", " ").replace(/\.\d{3}Z$/, " UTC") : null;
+  return Number.isFinite(date.getTime()) ? formatReaderSeconds(date.getTime()) : null;
 }
 
 const OPTION_PRICE_DIGITS = stablePriceFractionDigits({ assetCategory: "OPT" });

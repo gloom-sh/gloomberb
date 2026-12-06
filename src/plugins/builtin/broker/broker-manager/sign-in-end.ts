@@ -11,6 +11,7 @@ import { tf } from "../../../../i18n";
 import { useAsyncResource } from "../../../../react/async-resource";
 import type { BrokerInstanceConfig } from "../../../../types/config";
 import { formatDetailDate, formatShortDate } from "../../../../utils/datetime-format";
+import { parseInstant } from "../../../../utils/utc-time";
 
 /** Some brokers end a sign-in on their own clock, however often it was refreshed (IBKR: seven days after consent). */
 export interface SignInEnd {
@@ -31,7 +32,7 @@ export type SignInReads = ReadonlyMap<string, SignInRead>;
 /** When the broker ends the live sign-in, and whether Gloom says to renew it now. */
 function signInEndOf(connection: Pick<SignedInBrokerConnection, "expiresAt" | "expiresSoon">): SignInEnd | null {
   if (!connection.expiresAt) return null;
-  const endsAt = Date.parse(connection.expiresAt);
+  const endsAt = parseInstant(connection.expiresAt);
   return Number.isFinite(endsAt) ? { endsAt, soon: connection.expiresSoon === true } : null;
 }
 

@@ -20,7 +20,7 @@ import {
   CLOSE_COPIED_FLAG, CLOSE_REBUILT_FLAG, closeOnlyCount, isWickFlag, missingVolumeNotice, OPEN_WITHHELD_FLAG, priceOnlyPoint,
   pricePointIntegrityFlags, pricePointOpenWithheld, pricePointValues, pricePointWickFlags,
 } from "../utils/price-history-integrity";
-import { formatUtcTime } from "../utils/utc-time";
+import { formatReaderTime } from "../utils/utc-time";
 import { maxDrawdown, type DrawdownScale, type MaxDrawdown } from "../utils/max-drawdown";
 import { historyCoverageNotice } from "../sources/history-coverage";
 import { barLastSession, barPeriodToDate, type BarPeriodToDate } from "../market-data/market/bar-period";
@@ -776,7 +776,7 @@ export function historyExportUnit(unit: HistoryUnit): string | null {
 }
 
 function historyDate(value: string): string {
-  return value.length > 10 ? formatUtcTime(value) : value;
+  return value.length > 10 ? formatReaderTime(value) : value;
 }
 
 /** The first bar after the series' last gap or jump, which reads on without a break; null when it has none. */
@@ -916,7 +916,7 @@ export function historyMissingPeriodsNote(times: readonly number[], interval: Ma
 /** A bar's date as a history table shows it: the month of a monthly bar, the day of a daily or weekly one, else the UTC time. */
 function holeBarDate(time: number, interval: ManualChartResolution): string {
   const iso = new Date(time).toISOString();
-  return interval === "1mo" ? iso.slice(0, 7) : isIntradayResolution(interval) ? formatUtcTime(iso) : iso.slice(0, 10);
+  return interval === "1mo" ? iso.slice(0, 7) : isIntradayResolution(interval) ? formatReaderTime(iso) : iso.slice(0, 10);
 }
 
 /**

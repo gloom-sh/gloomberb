@@ -1,4 +1,4 @@
-import { expect, mock, setSystemTime, spyOn, test } from "bun:test";
+import { beforeEach, expect, mock, setSystemTime, spyOn, test } from "bun:test";
 import { apiClient } from "../../api-client";
 import type { CatalystEvent, CatalystResponse } from "../../api-client/catalysts";
 import type { EarningsHistoryPayload } from "../../api-client/earnings";
@@ -47,6 +47,8 @@ import { createTestCliContext } from "../../test-support/cli-context";
 import { createTestDataProvider, createTestFinancials, createTestQuote } from "../../test-support/data-provider";
 import type { CorporateActionsData } from "../../types/financials";
 import type { HeadlessPaneDefinition, PaneDef, PaneTemplateDef } from "../../types/plugin";
+import type { PerpBoardPayload, PerpBoardRow } from "../../api-client/perps";
+import { perpsHeadless } from "../../plugins/builtin/crypto/perps/headless";
 import type { MarketContext } from "../types";
 import { buildPaneCatalogEntries, findFunctionCode, type PaneFunctionCatalog } from "./catalog";
 import { createPaneCatalog } from "./discovery";
@@ -80,6 +82,10 @@ import type { HkCcassStockPayload } from "../../api-client/hk-ccass";
 import { shortStoryId, storyIdMatches } from "../../news/story-id";
 import { storyPageExtras } from "../../plugins/builtin/markets/news/wire/news/story-evidence";
 import type { SeriesSource } from "../series-search";
+import { setReaderClockZone } from "../../utils/utc-time";
+
+// The expected times are UTC's: every test reads them there, whatever the host's zone.
+beforeEach(() => setReaderClockZone("UTC"));
 
 test("FXC converts large amounts at the rate in its text and structured reports", async () => {
   const report = await fxMatrixHeadless.load({ argument: "2500000 EUR/USD", options: { currencies: "EUR,USD" } } as Parameters<typeof fxMatrixHeadless.load>[0], {
@@ -341,6 +347,46 @@ test("--section picks a report table, unless the function has a section option o
   await expect(fn(["CALLS", "NVDA", "--section", "bogus"])).rejects.toThrow("Invalid --section value");
   // Screenshots have no tables to pick from.
   await expect(fn(["WEI", "--section", "Europe"], false)).rejects.toThrow("WEI does not support --section");
+});
+
+test("fn PERP's board and comparison head Observed with the reader's zone over its times, and export the UTC instant", async () => {
+  // Long % is counted in an hourly bucket the note names on the reader's clock, whatever the host's zone.
+  const longShortRatio = { venue: "binance", definition: "accounts_all", definitionText: "All accounts", period: "1h", longShare: 0.6, shortShare: 0.4,
+    ratio: 1.5, derived: false, bucketAt: "2026-12-04T20:00:00.000Z", observedAt: "2026-12-04T20:00:30.000Z", stale: false };
+  const row = {
+    marketId: "binance:BTCUSDT", venue: "binance", dex: "", symbol: "BTCUSDT", baseAsset: "BTC", displayName: "BTC-USDT", assetClass: "crypto",
+    underlyingSymbol: null, underlyingCurrency: null, quoteCurrency: "USDT", marginCurrency: "USDT", contractType: "linear", priceMultiplier: 1,
+    markPrice: 86_000, oraclePrice: 86_010, lastPrice: 86_000, previousDayPrice: 85_000, priceChange24h: 0.0118, premium: -0.0001, venuePremium: null,
+    fundingRate: 0.0001, fundingIntervalHours: 8, fundingKind: "current", fundingRate8h: 0.0001, fundingApr: 0.1095, predictedFundingRate: null,
+    predictedFundingIntervalHours: null, nextFundingAt: null, openInterestBase: 90_000, openInterestUsd: 7.7e9, volume24hUsd: 2e10, maxLeverage: 125,
+    isolatedOnly: false, delisted: false, observedAt: "2026-12-04T20:00:00.000Z", sourceAsOf: "2026-12-04T20:00:00.000Z",
+    sourceUrl: "https://www.binance.com/en/futures/BTCUSDT", confidence: "high", qualityFlags: [], stale: false, oiChange1h: null, oiChange24h: 0.02,
+    oiUsdChange1h: null, oiUsdChange24h: null, underlying: null, underlyingPremium: null, closedMarketPremium: null, longShortRatio,
+  } as unknown as PerpBoardRow;
+  const payload: PerpBoardPayload = { status: "ok", asOf: "2026-12-04T20:00:30.000Z", rows: [row], total: 1, locked: 0, access: "pro" };
+  const perps: HeadlessPaneDefinition = { ...perpsHeadless, load: (args, ctx) => perpsHeadless.load(args, { ...ctx,
+    apiClient: { getCloudPerpsBoard: async () => payload, getCloudPerpsCompare: async () => payload } as unknown as typeof ctx.apiClient }) };
+  const catalog: PaneFunctionCatalog = { ...registry, panes: new Map([["perps", pane("perps")]]),
+    paneTemplates: new Map([["perps-pane", template("PRP", "perps", perps)]]) };
+  setReaderClockZone("Asia/Singapore");
+  // A host off UTC, where a time read without its zone moves by the host's offset (the note read "from 04 Dec 20:00 SGT").
+  const hostZone = new Intl.DateTimeFormat().resolvedOptions().timeZone;
+  process.env.TZ = "America/Los_Angeles";
+  try {
+    for (const args of [["PRP"], ["PRP", "BTC", "--tab", "compare"]]) {
+      const report = await buildFunctionReport(await resolvePaneFunction(catalog, context, parsePaneFunctionArgs(args), { strictHeadlessOptions: true }), context, "");
+      // The text reads the observation on the reader's clock and its header says so (it said "Observed UTC" over SGT times).
+      expect(report.text).toContain("Observed SGT");
+      expect(report.text).not.toContain("Observed UTC");
+      expect(report.text).toContain("05 Dec 04:00");
+      expect(report.text).toContain("hourly account bucket from 05 Dec 04:00 SGT");
+      // The export keeps the UTC header and the instant.
+      const table = report.tables.tables[0]!;
+      expect(table.rows[0]![table.columns.indexOf("Observed UTC")]).toBe("2026-12-04T20:00:00Z");
+    }
+  } finally {
+    process.env.TZ = hostZone;
+  }
 });
 
 test("--limit and --tail pick the report's rows of a function with no such option, and stay refused by shot", async () => {
@@ -977,7 +1023,7 @@ test("WIRP surfaces mixed estimate dates in headline range, notes, freshness, an
       ...payload.fedFunds,
     ],
   });
-  expect(laggingContractNotice).toBe("Mixed estimate dates: estimates span 02 Dec 2026 to 04 Dec 2026 22:00.");
+  expect(laggingContractNotice).toBe("Mixed estimate dates: estimates span 02 Dec 2026 to 04 Dec 2026 22:00 UTC.");
   expect(laggingContractNotice).not.toContain("rest as of");
 
   // When remaining same-day observations disagree at displayed timestamp precision (18:00 vs 22:00),
@@ -990,7 +1036,7 @@ test("WIRP surfaces mixed estimate dates in headline range, notes, freshness, an
       { ...payload.meetings[1]!, date: "2027-03-17", asOf: "2026-12-04T22:00:00.000Z" },
     ],
   });
-  expect(mixedSameDayTimesNotice).toBe("Mixed estimate dates: estimates span 03 Dec 2026 to 04 Dec 2026 22:00.");
+  expect(mixedSameDayTimesNotice).toBe("Mixed estimate dates: estimates span 03 Dec 2026 to 04 Dec 2026 22:00 UTC.");
   expect(mixedSameDayTimesNotice).not.toContain("rest as of");
 
   const loaded = await ratePathHeadless.load(

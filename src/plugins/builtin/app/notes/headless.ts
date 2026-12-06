@@ -8,7 +8,7 @@ import type { HeadlessPaneContext, HeadlessPaneDefinition, HeadlessPaneFreshness
 import type { PluginPersistence } from "../../../../types/plugin";
 import { mapWithConcurrency } from "../../../../utils/concurrency";
 import { errorMessage } from "../../../../utils/errors";
-import { formatUtcTime } from "../../../../utils/utc-time";
+import { formatReaderTime } from "../../../../utils/utc-time";
 import { NotesFiles } from "./files";
 import { CLOUD_NOTES_CACHE_SCHEMA_VERSION, CloudNotesStore, cloudNotesCacheKey, type NotesStore } from "./store";
 
@@ -62,7 +62,7 @@ export const notesHeadless = {
   options: [],
   columns: [
     { key: "title", header: "Note" },
-    { key: "updated", header: "Updated", textFormat: (value) => (typeof value === "string" ? formatUtcTime(value) : MISSING_VALUE) },
+    { key: "updated", header: "Updated", textFormat: (value) => (typeof value === "string" ? formatReaderTime(value) : MISSING_VALUE) },
     { key: "text", header: "Text", textHeader: "First line", shrink: true, textFormat: (value) => firstLine(typeof value === "string" ? value : "") },
   ],
   discovery: { screenshotReadiness: "ready" },
@@ -88,7 +88,7 @@ export const notesHeadless = {
       empty: "No quick notes yet. Open NOTE in the app to write one.",
       freshness: savedAt ? { ...NOTES_FRESHNESS, asOf: savedAt } : NOTES_FRESHNESS,
       ...(offline ? {
-        warnings: [`Gloom Cloud could not be reached (${offline.reason}): these are your notes as this device saved them at ${formatUtcTime(savedAt!)}.`],
+        warnings: [`Gloom Cloud could not be reached (${offline.reason}): these are your notes as this device saved them at ${formatReaderTime(savedAt!)}.`],
       } : {}),
     };
   },

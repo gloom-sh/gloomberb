@@ -34,7 +34,7 @@ export const FUTURES_COLUMN_DEFS: readonly FuturesColumnDef[] = [
   { id: "returnYtd", label: "YTD", description: "Front contract's return since the end of last year." },
   { id: "volume", label: "Volume", description: "Contracts traded on the session." },
   { id: "prevClose", label: "Prev close", description: "Previous session close." },
-  { id: "time", label: "Time", description: "UTC time of the last quote." },
+  { id: "time", label: "Time", description: "Time of the last quote, on your clock." },
 ];
 
 export const DEFAULT_FUTURES_COLUMN_IDS = FUTURES_COLUMN_DEFS.map((column) => column.id);
@@ -70,7 +70,7 @@ const COLUMN_WIDTHS: Record<Exclude<DrawnColumnId, "name">, number> = {
   returnYtd: 8,
   volume: 9,
   prevClose: 12,
-  // An 8-char TIME UTC header over a 5-char time: the shared table's floating-pane
+  // An 8-char TIME SGT header over a 5-char time: the shared table's floating-pane
   // width accounting runs a few cells long, and the slack keeps the header intact.
   time: 11,
 };
@@ -109,6 +109,8 @@ export function createFuturesColumns(width: number, visibleIds?: readonly string
       // cells off the right edge of a floating pane, and a right-aligned value
       // there would lose digits.
       align: id === "code" || id === "status" || id === "unit" || id === "time" ? "left" : "right",
+      // Its times are on the reader's clock, which the header names.
+      ...(id === "time" ? { clockLabel: "TIME" } : {}),
     };
   });
 }

@@ -16,8 +16,9 @@ import { getCachedGpuHistoryGroup, loadGpuHistoryGroup } from "./client";
 import { GpuPriceLadder } from "./ladder";
 import {
   GPU_SETTLE_SECTION, gpuAvailability, gpuBoardSections, gpuChange, gpuChangeColor, gpuChangesLocked, gpuChangeWindows, gpuHeadline, gpuPrice, gpuPriceLadder,
-  gpuSettleRows, gpuShortSource, gpuSparklineSeries, gpuTime, gpuVariant, isGpuSettleRow, type GpuBoardItem, type GpuChangeKey,
+  gpuSettleRows, gpuShortSource, gpuSameDay, gpuSparklineSeries, gpuTime, gpuVariant, isGpuSettleRow, type GpuBoardItem, type GpuChangeKey,
 } from "./model";
+import { formatReaderClock, parseInstant } from "../../../../utils/utc-time";
 
 type BoardRow = SectionedRow<GpuBoardItem>;
 const rowKey = (row: BoardRow) => row.key;
@@ -77,7 +78,7 @@ function boardColumns(width: number, options: { windows: GpuChangeKey[]; trend: 
     ...(options.trend && medium ? [{ id: "trend", label: "Trend", width: wide ? 14 : 10, align: "left" as const }] : []),
     // On a wide pane the spare width opens before the time, not between the name and its price.
     ...(options.availability ? [{ id: "availability", label: medium ? "Availability" : "Avail", width: medium ? 14 : 9, flexGrow: medium ? 1 : 0, align: "left" as const }] : []),
-    ...(medium ? [{ id: "asof", label: "Updated (UTC)", width: 13, flexGrow: options.availability ? 0 : 1, align: "right" as const }] : []),
+    ...(medium ? [{ id: "asof", label: "Updated (UTC)", clockLabel: "Updated", width: 13, flexGrow: options.availability ? 0 : 1, align: "right" as const }] : []),
   ];
 }
 
@@ -112,7 +113,6 @@ export function GpuBoard({ rows, settles, models, asOf, model, setModel, selecte
   const settleNameCells = Math.max(0, ...settleRows.map((row) => displayWidth(`${row.settle.gpuModel} ${settleNote(row.settle)}`)));
   const selected = selectedSettle ? null : visible.find((row) => row.id === selectedId) ?? visible[0] ?? null;
   const medium = width >= 100;
-  const asOfDay = asOf?.slice(0, 10) ?? null;
   const columns = boardColumns(width, { windows, trend, range: visible.some((row) => row.stats), availability: visible.some((row) => row.availability) });
   // A free preview row's moves are Pro's; the cell says so, and the footer's upgrade hint unlocks them.
   const lockedCell: DataTableCell = { text: "Pro", value: null, color: colors.textDim };
@@ -165,7 +165,7 @@ export function GpuBoard({ rows, settles, models, asOf, model, setModel, selecte
         </Box> };
       }
       // The board's own day goes without saying; an older observation names its day.
-      case "asof": return { text: row.stale ? "stale" : asOfDay && row.observedAt.startsWith(asOfDay) ? row.observedAt.slice(11, 16) : gpuTime(row.observedAt, true), value: row.observedAt,
+      case "asof": return { text: row.stale ? "stale" : gpuSameDay(row.observedAt, asOf) ? formatReaderClock(parseInstant(row.observedAt)) : gpuTime(row.observedAt, true), value: row.observedAt,
         color: row.stale ? colors.warning : colors.textDim, keepColorWhenSelected: row.stale };
       default: return EMPTY_TABLE_CELL;
     }
@@ -199,7 +199,7 @@ export function GpuBoard({ rows, settles, models, asOf, model, setModel, selecte
         const value = settle[column.id];
         return value == null ? { text: MISSING_VALUE, value: null, color: colors.textMuted } : { text: gpuChange(value), value, color: gpuChangeColor(value, colors) };
       }
-      case "asof": return { text: asOfDay && settle.settleAt.startsWith(asOfDay) ? settle.settleAt.slice(11, 16) : gpuTime(settle.settleAt, true),
+      case "asof": return { text: gpuSameDay(settle.settleAt, asOf) ? formatReaderClock(parseInstant(settle.settleAt)) : gpuTime(settle.settleAt, true),
         value: settle.settleAt, color: colors.textDim };
       default: return EMPTY_TABLE_CELL;
     }

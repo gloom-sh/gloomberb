@@ -631,6 +631,32 @@ export function parseEcoArgument(text: string, now = new Date()): { country: Cou
   return "error" in parsed ? { error: `${parsed.error} ${COUNTRY_FILTER_HINT}` } : { country: parsed.filter, from: "" };
 }
 
+/**
+ * `fn ECO` run as the `econ` command: the words after it, before the first option or the literal part from
+ * `literalAt` (after `--`), are read as the command bar reads `ECO US,G7 2026-11-10` and become `--country`
+ * and `--from`; the high-impact releases the pane opens on unless `--impact` is given. The literal part
+ * stays last, `literalStart` where it now starts. The argument's error and its hint when it is a country's.
+ */
+export function ecoFunctionCommand(
+  rest: readonly string[],
+  literalAt: number,
+  now = new Date(),
+): { args: string[]; literalStart: number } | { error: string; hint?: string } {
+  const optionAt = rest.findIndex((arg, index) => index >= literalAt || arg.startsWith("-"));
+  const positional = rest.slice(0, optionAt < 0 ? rest.length : optionAt);
+  const typed = positional.length > 0 ? parseEcoArgument(positional.join(" "), now) : null;
+  if (typed && "error" in typed) {
+    return typed.error.endsWith(COUNTRY_FILTER_HINT)
+      ? { error: typed.error.slice(0, -COUNTRY_FILTER_HINT.length).trim(), hint: COUNTRY_FILTER_HINT }
+      : { error: typed.error };
+  }
+  const named = typed ? [...typed.country ? ["--country", typed.country] : [], ...typed.from ? ["--from", typed.from] : []] : [];
+  const options = rest.slice(positional.length, Math.max(positional.length, literalAt));
+  const impact = options.some((arg) => arg === "--impact" || arg.startsWith("--impact=")) ? [] : ["--impact", "high"];
+  const head = ["econ", ...named, ...options, ...impact];
+  return { args: [...head, ...rest.slice(Math.max(positional.length, literalAt))], literalStart: head.length };
+}
+
 function filterCountries(filter: CountryFilter): string[] {
   return filter.split(",").filter((part) => !(COUNTRY_CYCLE as readonly string[]).includes(part));
 }

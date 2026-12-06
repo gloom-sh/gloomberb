@@ -23,12 +23,14 @@ import { useAhPair, useDirectoryDepositaryPair } from "./ah";
 const COLUMNS: DataTableColumn[] = [
   { id: "listing", label: "Listing", width: 9, align: "left" },
   { id: "price", label: "Price", width: 13, align: "right" },
-  { id: "asOf", label: "As of (UTC)", width: 16, align: "left" },
+  { id: "asOf", label: "As of (UTC)", clockLabel: "As of", width: 16, align: "left" },
   { id: "session", label: "Session", width: 7, align: "left" },
   { id: "role", label: "Role", width: 24, align: "left" },
 ];
 
 function renderCell(row: AdrPairInputRow, column: DataTableColumn): DataTableCell {
+  // The time draws on the reader's clock; an export writes its UTC instant under `As of (UTC)`.
+  if (column.id === "asOf") return { text: row.asOf, ...(row.asOfAt ? { value: row.asOfAt } : {}) };
   return { text: String(row[column.id as keyof AdrPairInputRow] ?? "") };
 }
 

@@ -6,7 +6,7 @@ import type { Quote } from "../../../types/financials";
 import { nearParCoinPriceDigits, quoteFormatOptions, currencyPriceMinDigits, formatMarketPrice, formatMarketPriceWithCurrency, penceFigure, withCurrencyMinorDigits } from "../../../market-data/market/format";
 import { quoteVolumeCurrency, isIndexLevel, reportedQuoteVolume, YIELD_INDEX_EXPORT_UNIT, INDEX_POINTS_EXPORT_UNIT } from "../../../market-data/market/index-level";
 import { quoteChangeBasis, changeBasisLabel, changeBasisNote, quotePreviousCloseDate, printPredatesChangeBasis, closeDayLabel, futuresQuoteFromSettle, changeBasisJson, quoteSettleText } from "../../../market-data/market/change-basis";
-import { formatDatedUtcClock } from "../../../market-data/quotes/time";
+import { formatDatedReaderClock } from "../../../market-data/quotes/time";
 import { type ExtendedSession, EXTENDED_SESSION_LABELS, getExtendedSessionDisplay, getQuoteSessionFields, headlineCloseDate, extendedPrintTime, quoteSessionStateLabel, quoteSessionLabel, quoteHeadlineTime, getRegularSessionDisplay } from "../../../market-data/market/status";
 import { withMarketData } from "../../context";
 import { takeOption, takeFlagOption } from "../command-utils";
@@ -23,7 +23,7 @@ import { historyUnit } from "../../history-rows";
 import { quoteNotes } from "../crypto-hints";
 import { futuresContractByCode, futuresBoardContract } from "../../../market-data/futures-board";
 import { futuresListingVenue } from "../../../utils/futures-generic";
-import { parseReportTime, formatUtcDayTime, localTimeSuffix } from "../../../utils/utc-time";
+import { formatReaderClockLabel, formatReaderMoment, formatUtcDayTime, parseReportTime } from "../../../utils/utc-time";
 import { quotesFreshness } from "../../freshness";
 import { quoteBarNotes } from "../../../market-data/quotes/intraday-bar";
 import { listingCedearRatio, cedearRatioText, listingDepositaryPair, isReceiptSide, depositaryPairText } from "../../../market-data/depositary-pair";
@@ -56,7 +56,7 @@ import type { MarketContext } from "../../types";
 import { indexFormRead, type QuoteAnswer, answerQuote, withJoinedCompanyNames, errorMessage } from "../../quote-answer";
 import { QUOTE_PROGRESS_MIN_SYMBOLS, quotesWithRetries } from "../../quote-list-reads";
 import { listProgressNotice } from "../../list-progress";
-import { LIST_INPUT_EXPORT_COLUMNS, type QuoteCliRecord, currencyCell, listRows, listingMetadata, listingRepeats, normalizeSymbols, notUsTickerLine, quoteChangeLine, readListedSymbols, refusedLine, refusedList, repeatsLine, searchedDelisting, typedRepeats, uniqueEntries, unlistedLineStatus, unreadLine, utcClock } from "./shared";
+import { LIST_INPUT_EXPORT_COLUMNS, type QuoteCliRecord, currencyCell, listRows, listingMetadata, listingRepeats, normalizeSymbols, notUsTickerLine, quoteChangeLine, readListedSymbols, refusedLine, refusedList, repeatsLine, searchedDelisting, typedRepeats, uniqueEntries, unlistedLineStatus, unreadLine } from "./shared";
 
 /** What `quote --csv` and `compare --csv` write, for `help quote` and `help compare`. */
 export const QUOTE_CSV_SECTION = {
@@ -276,7 +276,7 @@ const FEED_COLUMNS = [
     format: (value: unknown, row: QuoteRow) => {
       if (row.nominalLabel) return row.nominalLabel;
       const time = typeof value === "string" ? parseReportTime(value) : null;
-      return time ? formatUtcDayTime(time, 0) + (time.dateOnly ? "" : ` UTC${localTimeSuffix(time.time)}`) : "";
+      return time ? (time.dateOnly ? formatUtcDayTime(time, 0) : formatReaderMoment(time.time, 0)) : "";
     } },
 ];
 
@@ -531,7 +531,7 @@ function quoteRows(results: QuoteCliRecord[], now = Date.now()) {
       ...quote?.dailyClose ? { nominalLabel: dailyCloseSessionLabel(quote) ?? undefined } : {},
       // Last as a completed session's close beside an extended print: Updated names the close's day (Tue 17 Nov
       // close), the print its own time, so neither price reads as the other's. JSON keeps updatedAt as it was.
-      ...closeBesidePrint ? { nominalLabel: closeDayLabel(closeBesidePrint.date, now), extendedAt: formatDatedUtcClock(Math.min(closeBesidePrint.printedAt, now)) } : {},
+      ...closeBesidePrint ? { nominalLabel: closeDayLabel(closeBesidePrint.date, now), extendedAt: formatDatedReaderClock(Math.min(closeBesidePrint.printedAt, now)) } : {},
     };
   });
 }
@@ -780,7 +780,7 @@ export async function runQuote(rawArgs: string[], ctx: Parameters<CliCommandDef[
         const awaiting = ended ? null : awaitingFirstDelayedPrint(row.quote, now);
         const quiet = ended || awaiting ? null : nominalPriceText(row.quote) ?? dailyCloseText(row.quote) ?? noPrintsTodayText(row.quote, now);
         const waiting = awaiting && row.quote
-          ? `${label}: open since ${utcClock(awaiting.open)} UTC; Last is the previous close until the first delayed print, about ${utcClock(awaiting.expected)} UTC`
+          ? `${label}: open since ${formatReaderClockLabel(awaiting.open)}; Last is the previous close until the first delayed print, about ${formatReaderClockLabel(awaiting.expected)}`
           : null;
         return [ended ?? (quiet ? `${label}: ${quiet}` : waiting ?? []), quoteBarNotes(label, row.quote, now)].flat();
       }),
