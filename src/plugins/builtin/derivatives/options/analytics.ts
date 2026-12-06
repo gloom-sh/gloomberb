@@ -22,6 +22,8 @@ const HISTORICAL_VOLATILITY_SESSIONS = 30;
 
 export interface OptionsSummary {
   atmImpliedVolatility: number | null;
+  /** The nearest listed strike `atmImpliedVolatility` was read from; null when unavailable. */
+  atmStrike: number | null;
   historicalVolatility30d: number | null;
   historicalVolatilityUnavailableReason?: string;
   historicalVolatilityIntegrity?: PriceHistoryIntegrity;
@@ -192,15 +194,15 @@ export function solveChainVolatilities(
   return { valuationTime, rate, spotIsForward, byStrike, filled, forwards };
 }
 
-function atmImpliedVolatility(volatilities: ChainVolatilities, spot: number | undefined): number | null {
-  if (!positive(spot)) return null;
+function atmImpliedVolatility(volatilities: ChainVolatilities, spot: number | undefined): { value: number | null; strike: number | null } {
+  if (!positive(spot)) return { value: null, strike: null };
   const strikes = [...volatilities.byStrike].filter(([, volatility]) => volatility > 0);
-  if (strikes.length === 0) return null;
+  if (strikes.length === 0) return { value: null, strike: null };
   const distance = Math.min(...strikes.map(([strike]) => Math.abs(strike - spot)));
-  const atTheMoney = strikes
-    .filter(([strike]) => Math.abs(Math.abs(strike - spot) - distance) < 1e-8)
-    .map(([, volatility]) => volatility);
-  return atTheMoney.reduce((total, value) => total + value, 0) / atTheMoney.length;
+  const atTheMoney = strikes.filter(([strike]) => Math.abs(Math.abs(strike - spot) - distance) < 1e-8);
+  const value = atTheMoney.reduce((total, [, volatility]) => total + volatility, 0) / atTheMoney.length;
+  const strike = atTheMoney.length === 1 ? atTheMoney[0]![0] : atTheMoney[0]![0];
+  return { value, strike };
 }
 
 interface HistoricalVolatilityResult {
@@ -233,7 +235,8 @@ export function calculateOptionsSummary(
   priceHistory: readonly PricePoint[],
   volatilities: ChainVolatilities,
 ): OptionsSummary {
-  const atmIv = atmImpliedVolatility(volatilities, spot);
+  const atm = atmImpliedVolatility(volatilities, spot);
+  const atmIv = atm.value;
   const historical = historicalVolatilityResult(priceHistory);
   const historicalVolatility = historical.value;
   const callVolume = sum(chain.calls, "volume");
@@ -243,6 +246,7 @@ export function calculateOptionsSummary(
 
   return {
     atmImpliedVolatility: atmIv,
+    atmStrike: atm.strike,
     historicalVolatility30d: historicalVolatility,
     ...(historical.unavailableReason ? { historicalVolatilityUnavailableReason: historical.unavailableReason } : {}),
     ...(historical.integrity ? { historicalVolatilityIntegrity: historical.integrity } : {}),

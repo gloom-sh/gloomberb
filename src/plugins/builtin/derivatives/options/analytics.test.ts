@@ -4,6 +4,7 @@ import { valueOption } from "../../shared/volatility";
 import { getExtendedSessionDisplay } from "../../../../market-data/market/status";
 import { createTestQuote } from "../../../../test-support/data-provider";
 import { draftFromParams } from "../options-calculator/model";
+import { titleCase } from "../../../../components/ui/header-case";
 import { buildChainCalcParams } from "./calc-seed";
 import { latestOptionSpot, modelSpotStamp, optionChainValuationTime, optionModelSpot, vixOptionModelSpot } from "./model-spot";
 import { isStaleOptionLast } from "./market-reference";
@@ -588,4 +589,32 @@ test("OMON ^VIX forward-mode IV, Greeks, and calculator handoff carry the matche
     symbol: "BTC-USD", row: row24, side: "call", spot: vxForward, rate: 0, dividendYield: 0, valuation,
   })!;
   expect(draftFromParams(zeroParams)).toMatchObject({ rate: 0, dividendYield: 0 });
+});
+
+test("calculateOptionsSummary exposes atmStrike so straddle strike mismatches are detected", () => {
+  const expiration = Date.UTC(2027, 0, 15) / 1000;
+  const now = Date.UTC(2026, 11, 4, 21, 0);
+  const spot = 57.06;
+  const chain: OptionsChain = {
+    underlyingSymbol: "FXY",
+    expirationDates: [expiration],
+    asOf: new Date(now).toISOString(),
+    calls: [
+      { ...contract(57, 0.084, 50, 200), expiration, bid: 0.40, ask: 0.95, lastPrice: 0.80 },
+      { ...contract(58, 0.097, 80, 400), expiration, bid: 0.40, ask: 0.45, lastPrice: 0.46 },
+    ],
+    puts: [
+      { ...contract(57, 0.084, 5, 100), expiration, bid: 0.40, ask: 0.70, lastPrice: 0.50 },
+      { ...contract(58, 0.097, 5, 200), expiration, bid: 1.00, ask: 1.30, lastPrice: 1.10 },
+    ],
+  };
+  const vols = solveChainVolatilities(chain, spot, 0, now);
+  const summary = calculateOptionsSummary(chain, spot, [], vols);
+  expect(summary.atmStrike).toBe(57);
+  expect(summary.atmImpliedVolatility).toBeGreaterThan(0);
+});
+
+test("titleCase preserves author-written casing inside parenthetical qualifiers", () => {
+  expect(titleCase("Price Return (continuous futures; includes rolls)")).toBe("Price Return (continuous futures; includes rolls)");
+  expect(titleCase("price return (continuous futures)")).toBe("Price Return (continuous futures)");
 });

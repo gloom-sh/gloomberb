@@ -8,8 +8,11 @@ import {
   withSurfaceTermSlopes,
   type SurfaceExpiry, type SurfacePoint, type SurfaceSnapshot,
 } from "./model";
-import { skewGap, surfaceSkewRow } from "./tables";
-import { surfaceFeedFreshness } from "./live";
+import { blankGridExpiryNotes, skewGap, surfaceSkewRow } from "./tables";
+import { surfaceFeedFreshness, surfaceFreshnessLabel } from "./live";
+import { isOptionsChainEntryStale } from "../../shared/volatility/option-snapshot";
+import { buildDistinctAxisTicks } from "../../../../components/chart/core/axis-ticks";
+import { setReaderClockZone } from "../../../../utils/utc-time";
 
 const now = Date.UTC(2026, 8, 22, 14);
 const expiration = Date.UTC(2026, 11, 18) / 1000;
@@ -424,4 +427,84 @@ test("every route dates a live surface by its oldest loaded expiry, and a smile 
   const expiries = [expiry("2026-12-01T18:51:00.000Z"), expiry("2026-12-01T18:23:19.000Z"), expiry("2026-12-01T17:00:00.000Z", "loading")];
   expect(surfaceFeedFreshness({ expiries }, 15)).toEqual({ asOf: "2026-12-01T18:23:19.000Z", status: "delayed", delayMinutes: 15 });
   expect(surfaceFeedFreshness({ expiries: [expiries[0]!] }, 15)).toEqual({ asOf: "2026-12-01T18:51:00.000Z", status: "delayed", delayMinutes: 15 });
+  expect(surfaceFeedFreshness({ expiries }, 15, { sessionExchange: "NYSE" })).toMatchObject({
+    asOf: "2026-12-01T18:23:19.000Z",
+    status: "delayed",
+    delayMinutes: 15,
+    observations: [{ asOf: "2026-12-01T18:23:19.000Z", sessionExchange: "NYSE" }],
+  });
+});
+
+test("closed-market options snapshot is dated, labeled markets closed, and never marked stale after in-session TTL", () => {
+  setReaderClockZone("UTC");
+  const sunday = Date.parse("2026-12-06T15:00:00Z");
+  const fridayCloseChain: OptionsChain = {
+    underlyingSymbol: "FXY",
+    expirationDates: [Date.UTC(2026, 11, 18) / 1000],
+    calls: [],
+    puts: [],
+    dataSource: "delayed",
+    delayMinutes: 15,
+    asOf: "2026-12-04T20:59:56Z",
+  };
+  const expiredTtlEntry = { staleAt: sunday - 60_000 };
+  // Weekend last-session close is NOT stale when the 5-minute in-session cache TTL expires.
+  expect(isOptionsChainEntryStale(expiredTtlEntry, fridayCloseChain, sunday, "NYSE")).toBe(false);
+  // A chain from an earlier session (Thursday) IS stale even on Sunday.
+  expect(isOptionsChainEntryStale(expiredTtlEntry, { ...fridayCloseChain, asOf: "2026-12-03T20:59:56Z" }, sunday, "NYSE")).toBe(true);
+  // During Monday's regular US options session, an expired cache TTL IS stale.
+  const mondayOpen = Date.parse("2026-12-07T16:00:00Z");
+  expect(isOptionsChainEntryStale({ staleAt: mondayOpen - 60_000 }, fridayCloseChain, mondayOpen, "NYSE")).toBe(true);
+
+  const expiry = { state: "ready", asOf: "2026-12-04T20:59:56Z", dataSource: "delayed", delayMinutes: 15, stale: false } as unknown as SurfaceExpiry;
+  const label = surfaceFreshnessLabel({ expiries: [expiry] } as unknown as SurfaceSnapshot, 15, { closed: true, now: sunday });
+  expect(label).toContain("markets closed");
+  expect(label).toContain("4 Dec");
+  expect(label).not.toContain("stale");
+});
+
+test("blankGridExpiryNotes explains ready expiries whose narrow strikes fall between displayed moneyness columns", () => {
+  const jan2027 = Date.UTC(2027, 0, 15) / 1000;
+  const narrow = {
+    ...pendingSurfaceExpiry(jan2027, now),
+    state: "ready" as const,
+    years: 40 / 365,
+    forward: 30.1,
+    rate: 0.04,
+    dividendYield: 0,
+    fit: { method: "monotone-cubic" as const, years: 40 / 365, residual: 0, points: [], droppedPoints: 0, slopes: [], fallbackReason: null, parameters: null },
+    points: [29, 30].map((strike) => ({ strike, side: "call", moneyness: strike / 30.02, forwardMoneyness: strike / 30.1, volatility: 0.08 }) as unknown as SurfacePoint),
+  };
+  const snap: SurfaceSnapshot = {
+    symbol: "UUP",
+    spot: 30.02,
+    spotAsOf: "2026-12-04T20:59:56Z",
+    phase: "ready",
+    settings: DEFAULT_SURFACE_SETTINGS,
+    catalogue: [jan2027],
+    requested: 1,
+    loaded: 1,
+    failed: 0,
+    expiries: [narrow],
+    failures: [],
+    warnings: [],
+    rateAsOf: "2026-12-04",
+    fetchedAt: now,
+  };
+  const grid = buildSurfaceGrid(snap, { axis: "spot", tenors: "listed" });
+  const notes = blankGridExpiryNotes(snap, grid, "spot");
+  expect(notes).toHaveLength(1);
+  expect(notes[0]!.warning).toContain("strikes 29-30");
+  expect(notes[0]!.warning).toContain("--axis strike");
+  expect(notes[0]!.warning).toContain("--tab smile");
+});
+
+test("buildDistinctAxisTicks never emits duplicate labels on tight smile domains", () => {
+  const ticks = buildDistinctAxisTicks(1.015, 1.045, (value, decimals) => `${(value * 100).toFixed(decimals)}%`, { count: 5 });
+  const labels = ticks.map((tick) => tick.label);
+  expect(new Set(labels).size).toBe(labels.length);
+  expect(labels.length).toBeGreaterThanOrEqual(2);
+  // Extra precision fallback keeps distinct labels even on sub-1% spans.
+  const ultraTight = buildDistinctAxisTicks(0.996, 1.004, (value, decimals) => `${(value * 100).toFixed(decimals)}%`, { count: 4 });
+  expect(new Set(ultraTight.map((tick) => tick.label)).size).toBe(ultraTight.length);
 });

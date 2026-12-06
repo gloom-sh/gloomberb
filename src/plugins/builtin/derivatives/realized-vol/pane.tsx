@@ -33,6 +33,7 @@ import { quoteFormatOptions } from "../../../../market-data/market/format";
 import { currentIvCoverageNote, fxVolatilityPair } from "../../../../market-data/options-alternatives";
 import { fxProxyChain, fxProxyChainLabel, fxProxyIvLessRv, fxProxyLabel, fxProxyNote, loadFxVolProxy } from "./fx-proxy";
 import { timestampFooterSegment } from "../../../../components/layout/pane/footer/freshness";
+import { isContinuousFuture } from "../../../../market-data/futures-roll-returns";
 import { dailyBarQuoteKey } from "../../../../time-series/daily-bar-state";
 
 /** In session, while visible, the current ATM IV reference re-reads its expiry this often. */
@@ -126,14 +127,13 @@ export function RealizedVolPane({ width, height, focused }: PaneProps) {
   const refreshedCurrent = refreshedIv?.owner === ivLoader && refreshedIv.at > (loadedIv.updatedAt ?? 0) ? refreshedIv.data : null;
   const iv = { ...loadedIv, data: ivCoverage ? null : refreshedCurrent ?? loadedIv.data };
   ivDataRef.current = iv.data;
-  const ivRefresh = useLiveSessionRefresh(refreshIv, ATM_IV_REFRESH_MS, showIv && spotAvailable && !fxPair && !ivCoverage && !!iv.data?.reference && !loadedIv.loading,
+  const ivRefresh = useLiveSessionRefresh(refreshIv, ATM_IV_REFRESH_MS,
+    showIv && spotAvailable && !fxPair && !ivCoverage && !!iv.data?.reference && iv.data.reference.basis !== "stored-close" && !loadedIv.loading,
     loadedIv.updatedAt);
   const proxyData = showIv && fxPair ? proxy.data ?? null : null;
   // The proxy's IV30 is a dated close: drawn on its session, as the ATM IV is on its observation.
   const proxyPoint = proxyData?.iv30
     ? { value: proxyData.iv30.value, date: new Date(`${proxyData.iv30.date}T00:00:00Z`), label: fxProxyLabel(proxyData) } : null;
-  const proxySpread = useMemo(() => fxProxyIvLessRv(proxyData, history.data?.history ?? [],
-    currencyPairInstrument(instrument?.symbol, instrument?.exchange)), [proxyData, history.data, instrumentKey]);
   // The quote places a bar flagged partial on its venue's clock and can verify a US cash close at the bell; only
   // what decides that is a dependency, not every price tick.
   const barQuoteKey = dailyBarQuoteKey(quote);
@@ -141,6 +141,9 @@ export function RealizedVolPane({ width, height, focused }: PaneProps) {
     symbol: history.data.symbol, exchange: instrument?.exchange, estimator, windows, lookbackYears: Number(lookback) === 2 ? 2 : 1,
     quote: quoteRef.current, now: Date.now(),
   }) : null, [history.data, estimator, windows, lookback, barQuoteKey]);
+  // Use the same forming-bar-filtered, roll-adjusted daily history as the cone above.
+  const proxySpread = useMemo(() => fxProxyIvLessRv(proxyData, model?.returnHistory ?? [],
+    currencyPairInstrument(instrument?.symbol, instrument?.exchange)), [proxyData, model?.returnHistory, instrumentKey]);
   const priceListingTickTable = quoteFormatOptions(quote).listingTickTable;
   const chartInput = useMemo(() => model ? { history: model.history, rolling: model.series, windows: model.windows,
     priceUnit: priceSeriesUnit(quote?.currency ?? "", quote?.instrumentType, quote?.priceBasis), priceListingTickTable,
@@ -156,7 +159,7 @@ export function RealizedVolPane({ width, height, focused }: PaneProps) {
   const openSurface = () => { if (symbol) createPaneFromTemplate("vol-surface-pane", { symbol, ticker, instrument: instrument?.instrument,
     ...(ticker ? { listing: { name: ticker.metadata.name, exchange: ticker.metadata.exchange,
       currency: ticker.metadata.currency, type: ticker.metadata.assetCategory ?? "STK" } } : {}),
-    values: iv.data?.reference ? { expiration: String(iv.data.reference.expiration) } : {} }); };
+    values: iv.data?.reference && iv.data.reference.expiration > 0 ? { expiration: String(iv.data.reference.expiration) } : {} }); };
   // The footer hints bind v, i and s in every view and state; only the reload
   // is the pane's own key.
   usePaneRefreshKey(() => {
@@ -215,12 +218,22 @@ export function RealizedVolPane({ width, height, focused }: PaneProps) {
   // the proxy fund's IV30 at its close (as OVDV dates it), how many of the fund's expiries price at the money,
   // and IV30 less the pair's HV20.
   const coneStats: StatItem[] = view !== "cone" || !model ? []
-    : reference ? [{ id: "atm-iv", label: "ATM IV", value: percent(reference.value), detail: `${Math.round(reference.daysToExpiry)}d` }]
+    : reference ? [{
+      id: "atm-iv",
+      label: reference.basis === "stored-close" ? "IV30" : "ATM IV",
+      value: percent(reference.value),
+      detail: reference.basis === "stored-close" && reference.closeDate
+        ? `${formatDay(reference.closeDate, "no-year")} stored close`
+        : `${Math.round(reference.daysToExpiry)}d`,
+      ...(reference.basis === "stored-close" && reference.closeDate
+        ? { detailVariants: [`${formatDay(reference.closeDate, "no-year")} close`] } : {}),
+    }]
       : proxyData ? [
         // A stale IV30 is marked here and said in the footer ("FXB has no IV30 since 2026-05-18").
         { id: "proxy-iv", label: fxProxyLabel(proxyData), value: percent(proxyData.iv30?.value),
           detail: proxyData.iv30 ? `${formatDay(proxyData.iv30.date, "no-year")} close` : undefined, tone: proxySpread.stale ? "warning" : undefined },
-        { id: "proxy-spread", label: "IV30 - HV20", value: proxySpread.spread == null ? MISSING_VALUE : points(proxySpread.spread), detail: "pts" },
+        { id: "proxy-spread", label: "IV30 - HV20", value: proxySpread.spread == null ? MISSING_VALUE : points(proxySpread.spread),
+          detail: isContinuousFuture(model.symbol) ? `pts (${model.symbol} roll-adj)` : "pts", detailVariants: ["pts"] },
         { id: "proxy-chain", label: fxProxyChainLabel(proxyData), ...(!proxyChain ? { value: MISSING_VALUE }
           : proxyChain.reopen ? { value: proxyChain.count, detail: proxyChain.reopen.short ? `closed until ${proxyChain.reopen.short}` : "closed",
             detailVariants: ["closed"] }
@@ -237,7 +250,11 @@ export function RealizedVolPane({ width, height, focused }: PaneProps) {
     <QueryBar width={width} filters={[
       { id: "estimator", label: "Estimator", value: estimator, options: ESTIMATOR_OPTIONS, onChange: (value: string) => setEstimator(value as RealizedVolatilityEstimator) },
       { id: "lookback", label: "Lookback", controlRef: lookbackKey.controlRef, value: String(lookback), options: LOOKBACK_OPTIONS, onChange: setLookback },
-    ]} meta={reference ? `ATM IV observed ${atmIvObservedLabel(reference.date)}` : proxyData ? fxProxyNote(proxyData) : "Annualized %"} />
+    ]} meta={reference
+      ? (reference.basis === "stored-close" && reference.closeDate
+        ? `Stored close IV30 · ${formatDay(reference.closeDate)} (no clean ATM quotes)`
+        : `ATM IV observed ${atmIvObservedLabel(reference.date)}`)
+      : proxyData ? fxProxyNote(proxyData) : "Annualized %"} />
     {!symbol ? <EmptyState title="Select a ticker." /> : <PaneStatusBody subject="realized volatility" loading={history.loading && !model}
       error={!model ? history.error ?? identityError ?? null : null} empty={!!model && !model.history.length}>
       {model && view === "cone" ? <>

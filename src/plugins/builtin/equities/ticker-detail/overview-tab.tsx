@@ -35,7 +35,7 @@ import { formatExtendedPrintAsOf } from "../../../../market-data/quotes/time";
 import { useRemoteUiNode } from "../../../../remote/semantic-tree";
 import { quoteObservation } from "../../shared/report-freshness";
 import {
-  fitFuturesContractLines, futuresContractLines, isFuturesInstrument, futuresPricePer, usdPerMmbtu, usdPerMmbtuText,
+  fitFuturesContractLines, futuresContractLines, futuresRollLines, futuresTickOption, isFuturesInstrument, futuresPricePer, usdPerMmbtu, usdPerMmbtuText,
   type FuturesContractLine,
 } from "../../../../market-data/futures-contract";
 import { useViewport } from "../../../../react/input";
@@ -397,7 +397,11 @@ function ResolvedOverviewTab({
   const quoteBookWidth = quoteBookInline ? Math.min(32, Math.max(24, Math.floor(contentWidth * 0.3))) : Math.min(contentWidth, 32);
   const quoteSummaryWidth = quoteBookInline ? Math.max(20, contentWidth - quoteBookWidth - 2) : contentWidth;
   // Price, change and ranges keep the instrument's decimals on every streamed tick.
-  const moneyOptions = { ...liveQuoteFormatOptions(quote, quote?.currency, ticker.metadata.assetCategory, financials?.quoteMetadata?.instrumentType), yieldIndex };
+  const moneyOptions = {
+    ...liveQuoteFormatOptions(quote, quote?.currency, ticker.metadata.assetCategory, financials?.quoteMetadata?.instrumentType),
+    ...futuresTickOption(contractTerms),
+    yieldIndex,
+  };
   // The headline is the regular session, which stops at the close; extended trading is the line below it.
   // A future's move that nothing confirms is measured from its last confirmed settlement, as `quote` reads it.
   const movedQuote = futuresQuoteFromSettle(quote, contractTerms);
@@ -534,7 +538,12 @@ function ResolvedOverviewTab({
   const rangeEndpoints = rangeEndpointStyle(rangeWidth, rangeShortLabelWidth, rangePriceCells);
   const rangeEndpointCells = rangeEndpoints === "price" ? rangePriceCells
     : rangeEndpointWidth(rangeValues, quoteCurrency, moneyOptions, rangeEndpoints);
-  const contractLines = contractTerms ? futuresContractLines(contractTerms, futuresSymbol) : [];
+  const baseContractLines = contractTerms ? futuresContractLines(contractTerms, futuresSymbol) : [];
+  const rollLines = contractTerms ? futuresRollLines(contractTerms) : [];
+  const rollInsertAt = baseContractLines[0]?.key === "contract" ? 1 : 0;
+  const contractLines = rollLines.length
+    ? [...baseContractLines.slice(0, rollInsertAt), ...rollLines, ...baseContractLines.slice(rollInsertAt)]
+    : baseContractLines;
   // Columns that keep every term whole; a narrow pane stacks them in one.
   const contractColumns = textGridColumns(contractLines.map(contractField), contentWidth);
   const futuresFields = fitFuturesContractLines(contractLines, contractColumns * contractRowBudget(height)).map(contractField);

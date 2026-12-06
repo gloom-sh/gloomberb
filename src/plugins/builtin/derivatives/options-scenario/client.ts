@@ -17,6 +17,7 @@ import { optionExpirationClose, parseLegs, scenarioCurrency, validatePosition, t
 import { loadModelDividendYield, type ModelDividendYield } from "../../../../market-data/model-dividend-yield";
 import { abortable, abortError } from "../../../../utils/async-deadline";
 import { extendedSession, latestOptionSpot, modelSpotStamp, modelSpotStampVariants, optionModelSpot, type OptionModelSpot } from "../options/model-spot";
+import { isOptionsChainEntryStale } from "../../shared/volatility/option-snapshot";
 import { isUsOptionsClosed } from "../../shared/volatility/live-session";
 import { errorMessage } from "../../../../utils/errors";
 import { optionsListingCoverageTitle } from "../../../../market-data/options-alternatives";
@@ -204,13 +205,13 @@ export async function loadScenarioMarket(
     for (let index = warnings.length - 1; index >= 0; index -= 1) if (warnings[index]!.startsWith("Options chain: ")) warnings.splice(index, 1);
     warnings.push(chainUnavailable);
   }
-  if (!chain) warnings.push(coverageTitle ?? "Options chain unavailable");
-  else if (chainEntry?.error || (chainEntry?.staleAt != null && chainEntry.staleAt <= now)) warnings.push("Options chain is stale");
   const sessionInstrument = {
     symbol,
     exchange: request.instrument.exchange ?? quote?.listingExchangeName ?? quote?.exchangeName,
     instrumentType: quote?.instrumentType ?? financials?.quote?.instrumentType ?? financials?.quoteMetadata?.instrumentType,
   };
+  if (!chain) warnings.push(coverageTitle ?? "Options chain unavailable");
+  else if (isOptionsChainEntryStale(chainEntry, chain, now, request.instrument.exchange, sessionInstrument)) warnings.push("Options chain is stale");
   const optionsClosed = isUsOptionsClosed(now, request.instrument.exchange, chain?.venue, sessionInstrument);
   let modelSpot = quoteCurrent ? optionModelSpot(quote, chain, now, request.instrument.exchange, sessionInstrument) : null;
   let spot: number | null = modelSpot ? modelSpot.price : (quoteCurrent ? latestOptionSpot(quote!).price : null);

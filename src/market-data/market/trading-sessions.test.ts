@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { latestSessionStart, latestTradingSessionOpen, priorSessionClose } from "./trading-sessions";
+import { barPeriodToDate } from "./bar-period";
 
 const open = (symbol: string, exchange: string, iso: string) => {
   const value = latestTradingSessionOpen(symbol, exchange, Date.parse(iso));
@@ -85,5 +86,40 @@ describe("a one-day chart's session", () => {
     // Futures take the last bar before their open, whatever its hour.
     expect(priorSessionClose(bars, Date.parse("2026-10-01T22:00:00Z"), "ES=F", "CME")).toBe(330.31);
     expect(priorSessionClose(bars, Date.parse("2026-10-01T12:00:00Z"), "AAPL", "NASDAQ")).toBeNull();
+  });
+});
+
+describe("weekend weekly and monthly bar finality (barPeriodToDate)", () => {
+  test("FX (CCY) weekly bar is forming before Friday 17:00 NY close and complete over the weekend", () => {
+    // Week Mon 30 Nov - Sun 6 Dec 2026 (EST = UTC-5, so 17:00 NY = 22:00 UTC).
+    expect(barPeriodToDate("2026-11-30", "week", "CCY", Date.parse("2026-12-04T21:55:00Z"))).toEqual({ period: "week", through: "2026-12-04" });
+    expect(barPeriodToDate("2026-11-30", "week", "CCY", Date.parse("2026-12-04T22:05:00Z"))).toBeNull();
+    expect(barPeriodToDate("2026-11-30", "week", "CCY", Date.parse("2026-12-05T12:00:00Z"))).toBeNull();
+    expect(barPeriodToDate("2026-11-30", "week", "CCY", Date.parse("2026-12-06T15:00:00Z"))).toBeNull();
+    // Sunday evening reopen starts the next trading week; the finished Nov 30-Dec 4 week stays complete.
+    expect(barPeriodToDate("2026-11-30", "week", "CCY", Date.parse("2026-12-06T22:30:00Z"))).toBeNull();
+  });
+
+  test("CME futures weekly bar completes after Friday close and stays complete through Sunday", () => {
+    expect(barPeriodToDate("2026-11-30", "week", "CME", Date.parse("2026-12-04T21:55:00Z"))).toEqual({ period: "week", through: null });
+    expect(barPeriodToDate("2026-11-30", "week", "CME", Date.parse("2026-12-04T22:05:00Z"))).toBeNull();
+    expect(barPeriodToDate("2026-11-30", "week", "CME", Date.parse("2026-12-06T15:00:00Z"))).toBeNull();
+    expect(barPeriodToDate("2026-12-07", "week", "CME", Date.parse("2026-12-07T15:00:00Z"))).toEqual({ period: "week", through: null });
+  });
+
+  test("monthly bars complete on weekend month-ends after Friday close, but mid-month weekends stay forming", () => {
+    // Oct 2026 ends Saturday 31 Oct -> last weekday is Friday 30 Oct (EDT = UTC-4, 17:00 NY = 21:00 UTC).
+    expect(barPeriodToDate("2026-10-01", "month", "CCY", Date.parse("2026-10-30T20:30:00Z"))).toEqual({ period: "month", through: "2026-10-30" });
+    expect(barPeriodToDate("2026-10-01", "month", "CCY", Date.parse("2026-10-30T21:05:00Z"))).toBeNull();
+    expect(barPeriodToDate("2026-10-01", "month", "CME", Date.parse("2026-10-31T15:00:00Z"))).toBeNull();
+    expect(barPeriodToDate("2026-10-01", "month", "UNKNOWN_EXCH", Date.parse("2026-10-31T15:00:00Z"))).toBeNull();
+    // Nov 2026 ends Monday 30 Nov -> Saturday 28 Nov still has Monday left to trade.
+    expect(barPeriodToDate("2026-11-01", "month", "CCY", Date.parse("2026-11-28T15:00:00Z"))).toEqual({ period: "month", through: "2026-11-27" });
+    expect(barPeriodToDate("2026-11-01", "month", "CME", Date.parse("2026-11-28T15:00:00Z"))).toEqual({ period: "month", through: "2026-11-27" });
+  });
+
+  test("24/7 crypto venues remain week-to-date through Sunday", () => {
+    expect(barPeriodToDate("2026-11-30", "week", "CCC", Date.parse("2026-12-06T15:00:00Z"))).toEqual({ period: "week", through: "2026-12-06" });
+    expect(barPeriodToDate("2026-11-30", "week", "HYPERLIQUID", Date.parse("2026-12-06T15:00:00Z"))).toEqual({ period: "week", through: "2026-12-06" });
   });
 });

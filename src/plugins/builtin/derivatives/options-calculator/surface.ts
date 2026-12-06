@@ -7,6 +7,7 @@ import type { QueryEntry } from "../../../../market-data/result-types";
 import type { OptionsChain, Quote } from "../../../../types/financials";
 import type { DataProvider } from "../../../../types/data-provider";
 import { canonicalExchange, parsePublicTickerKey } from "../../../../utils/exchanges";
+import { isOptionsChainEntryStale } from "../../shared/volatility/option-snapshot";
 import { loadVolatilitySurface, type SurfaceLoaderDependencies } from "../vol-surface/client";
 import { evaluateSurfaceSmile, surfaceCalendarWarnings, type SurfaceExpiry, type SurfaceSnapshot } from "../vol-surface/model";
 import { daysToExpiryFrom, interpolateTotalVariance, logForwardMoneyness } from "../../shared/volatility";
@@ -177,7 +178,7 @@ export async function loadCalculatorSurfaceVol(
     if (quoteTarget.symbol !== target.symbol || (quoteTarget.exchange && exchange
       && canonicalExchange(quoteTarget.exchange) !== canonicalExchange(exchange))) return empty("Underlying quote identity does not match the requested ticker");
     const chain = resolveEntryValue(initial);
-    if (!chain || initial.error || (initial.staleAt != null && initial.staleAt <= now)) {
+    if (!chain || isOptionsChainEntryStale(initial, chain, now, exchange, { symbol: target.symbol, exchange, instrumentType: quote.instrumentType })) {
       return empty(initial.error?.message ?? "Current option expiry catalogue unavailable");
     }
     const requiredExpiries = bracketingExpiries(chain.expirationDates, request.daysToExpiry / 365, now);

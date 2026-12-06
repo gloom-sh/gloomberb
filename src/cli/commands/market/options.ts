@@ -6,7 +6,7 @@ import { withMarketData } from "../../context";
 import { takeOption, takeFlag, requireOneArg } from "../command-utils";
 import { formatCountCell } from "../../helpers";
 import { cliStyles } from "../../../utils/cli-output";
-import { optionSnapshotFreshness, optionExpiryFacts } from "../../../plugins/builtin/shared/volatility/option-snapshot";
+import { optionSnapshotFreshness, optionExpiryFacts, optionSessionExchange } from "../../../plugins/builtin/shared/volatility/option-snapshot";
 import { optionsListingCoverageTitle, optionsUnavailableDetails, isOptionsUnavailableError, isCoinWithoutOptions, optionsUnavailableTitle, coinOptionsAlternativesText } from "../../../market-data/options-alternatives";
 import { takeExpirationOption, OPTIONS_USAGE, parseOptionExpiration, loadOptionModelInputs, chainHasExpiry, valueChainAtModelSpot, type OptionsChainBasis, loadOptionsChainOpenInterest, chainHasFilledIv, chainHasSolvedIv, optionsBasisFields, isMarkedChain, chainCoinCurrency, optionsChainExport, MARKED_OPTION_FIELDS, OPTION_VOLATILITY_FIELDS, OPTION_MODEL_RATE, optionRows, formatExpiryList, optionsBasisFootnote, formatCoinPremiumCell, formatOptionDollarCell, formatOptionIvCell, formatOptionDeltaCell, formatOptionGammaCell, formatOptionLastCell, formatOptionQuoteCell } from "../options-chain";
 import { optionExpiryClock } from "../../../plugins/builtin/shared/volatility/option-export";
@@ -156,7 +156,11 @@ export async function runOptions(rawArgs: string[], ctx: Parameters<CliCommandDe
       ...[refreshWarning, modelWarning].filter((warning): warning is string => warning != null),
     ];
     // Dated by the chain's last trade; a chain that failed to refresh is the stored one, stale.
-    const freshness = rowsFreshness([], snapshot);
+    const sessionExchange = optionSessionExchange(chain, identity.exchange || undefined);
+    const freshness = rowsFreshness([], {
+      ...snapshot,
+      ...(sessionExchange ? { observations: [{ ...(snapshot.asOf ? { asOf: snapshot.asOf } : {}), sessionExchange, ...(snapshot.status === "stale" ? { stale: true } : {}) }] } : {}),
+    });
     const contractCount = chain.calls.length + chain.puts.length;
     const contractExpiries = new Set([...chain.calls, ...chain.puts].map((contract) => contract.expiration));
     const expiry = expirationDate ?? (contractExpiries.size === 1 ? contractExpiries.values().next().value : undefined);

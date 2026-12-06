@@ -1,7 +1,8 @@
 import { MISSING_VALUE } from "../../../../utils/format";
 import { formatDay } from "../../../../utils/day-format";
 import { findListedExpiry, settlementStampTime } from "../../../../utils/option-expiry";
-import { buildSurfaceGrid, evaluateSurfaceSmile, type SurfaceExpiry, type SurfaceGridOptions, type SurfaceGridRow, type SurfaceSnapshot } from "./model";
+import { formatStrikeLabel } from "../../../../utils/options";
+import { buildSurfaceGrid, evaluateSurfaceSmile, type SurfaceExpiry, type SurfaceGrid, type SurfaceGridOptions, type SurfaceGridRow, type SurfaceSnapshot } from "./model";
 import { formatModelSpotPrice, modelSpotStamp } from "../options/model-spot";
 
 export const formatIv = (value: number | null | undefined) => value == null || !Number.isFinite(value) ? MISSING_VALUE : `${(value * 100).toFixed(2)}%`;
@@ -59,6 +60,46 @@ export function surfaceExpiryGaps(
   // Expiries asked for that never came back as entries are counted, not named.
   const unread = total - expiries.length;
   return [`${ready} of ${total} expiries ready`, ...named, ...unread > 0 ? [`${unread} not loaded`] : []].join("; ");
+}
+
+/**
+ * Fitted (`ready`) expiries whose clean quotes fall entirely between the displayed
+ * grid columns (leaving every cell blank on that row), with the strike span and
+ * alternate view hints explaining why.
+ */
+export function blankGridExpiryNotes(
+  snapshot: Pick<SurfaceSnapshot, "expiries" | "spot">,
+  grid: Pick<SurfaceGrid, "rows">,
+  axis: SurfaceAxis,
+): Array<{ expiration: number; expiry: string; warning: string }> {
+  const notes: Array<{ expiration: number; expiry: string; warning: string }> = [];
+  for (const row of grid.rows) {
+    if (row.expiration == null || row.cells.some((cell) => cell.volatility != null)) continue;
+    const expiry = snapshot.expiries.find((entry) => entry.expiration === row.expiration);
+    if (!expiry || expiry.state !== "ready" || expiry.points.length === 0) continue;
+    const strikes = expiry.points.map((point) => point.strike).sort((a, b) => a - b);
+    const min = strikes[0]!;
+    const max = strikes.at(-1)!;
+    const span = min === max ? formatStrikeLabel(min) : `${formatStrikeLabel(min)}-${formatStrikeLabel(max)}`;
+    const pct = snapshot.spot > 0
+      ? ` (${(min / snapshot.spot * 100).toFixed(1)}%-${(max / snapshot.spot * 100).toFixed(1)}% of spot)`
+      : "";
+    const forwardInside = expiry.forward != null && expiry.forward >= min && expiry.forward <= max && axis !== "forward";
+    const hintList = [
+      axis === "strike" ? null : "--axis strike",
+      forwardInside ? "--axis forward" : null,
+      "--tab smile",
+    ].filter((value): value is string => value != null);
+    const hints = hintList.length > 2
+      ? `${hintList.slice(0, -1).join(", ")} or ${hintList.at(-1)}`
+      : hintList.join(" or ");
+    notes.push({
+      expiration: expiry.expiration,
+      expiry: expiryStamp(expiry.expiration),
+      warning: `Clean quotes span strikes ${span}${pct}, between the displayed ${axis} grid columns; use ${hints}`,
+    });
+  }
+  return notes;
 }
 
 /** When a surface's expiries settle at a stated time (08:00 UTC), that time, as one note can say it for every expiry. */

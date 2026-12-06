@@ -15,6 +15,7 @@ import type { HeadlessBundleSection } from "../../../../types/headless";
 import type { Quote } from "../../../../types/financials";
 import { logFailure } from "../../../../utils/log-failure";
 import { isFormingBar } from "../../shared/forming-bars";
+import { isContinuousFuture } from "../../../../market-data/futures-roll-returns";
 import { errorMessage } from "../../../../utils/errors";
 
 const percent = (value: number | null | undefined) => value == null ? MISSING_VALUE : `${(value * 100).toFixed(2)}%`;
@@ -25,15 +26,16 @@ const percent = (value: number | null | undefined) => value == null ? MISSING_VA
  * session with none, when options reopen), and IV30 less the pair's HV20
  * on that close. There is no ATM IV of the pair's own to show.
  */
-function fxProxySection(proxy: FxVolProxy, reading: FxProxyReading): HeadlessBundleSection {
+function fxProxySection(proxy: FxVolProxy, reading: FxProxyReading, symbol: string): HeadlessBundleSection {
   const { hv20, spread, stale } = reading;
+  const hvLabel = isContinuousFuture(symbol) ? `${symbol} HV20 (roll-adj)` : "Pair HV20";
   return { title: "FX vol proxy", entries: [
     { label: "Proxy", value: proxy.fund, formatted: fxProxyNote(proxy) },
     { label: fxProxyLabel(proxy), value: proxy.iv30?.value ?? null, formatted: percent(proxy.iv30?.value) },
     { label: "Close", value: proxy.iv30?.date ?? null,
       formatted: proxy.iv30 ? `${proxy.iv30.date}${proxy.iv30.method === "quote-mid" ? " (quote mid)" : ""}${stale ? ", stale" : ""}` : MISSING_VALUE },
     { label: fxProxyChainLabel(proxy), value: proxy.expiries?.usable ?? null, formatted: fxProxyChainText(proxy, Date.now()) },
-    { label: "Pair HV20", value: hv20, formatted: percent(hv20) },
+    { label: hvLabel, value: hv20, formatted: percent(hv20) },
     // In points of volatility, which the label names, so an export writes the bare number.
     { label: "IV30 - HV20 (pts)", value: spread, formatted: spread == null ? MISSING_VALUE : `${spread >= 0 ? "+" : ""}${(spread * 100).toFixed(2)}` },
   ] };
@@ -98,7 +100,7 @@ export function realizedVolHeadless(initialView: "graph" | "cone"): HeadlessPane
         try {
           const quote = await listingQuote();
           if (quote.stale || !(quote.price > 0) || !Number.isFinite(quote.price)) throw new Error("Underlying quote is missing or stale");
-          return await loadCurrentAtmIv({ instrument, spot: quote.price, spotAsOf: quote.lastUpdated, signal: ctx.signal },
+          return await loadCurrentAtmIv({ instrument, spot: quote.price, spotAsOf: quote.lastUpdated, signal: ctx.signal, ivApi: ctx.apiClient },
             createSurfaceDependencies(ctx.marketData, ctx.apiClient));
         } catch (error) {
           ctx.signal.throwIfAborted();
@@ -121,7 +123,8 @@ export function realizedVolHeadless(initialView: "graph" | "cone"): HeadlessPane
         // The windows asked for are the whole report: its rows, whether it is complete, and what it warns of.
         windows, ...(asked ? { coneWindows: windows } : {}), lookbackYears: Number(args.options.lookbackYears) === 2 ? 2 : 1 });
       const errors = [history.error, iv?.error].filter((value): value is string => !!value);
-      const proxyReading = proxy ? fxProxyIvLessRv(proxy, history.history, currencyPairInstrument(instrument.symbol, instrument.exchange)) : null;
+      // Use the same forming-bar-filtered, roll-adjusted series as the cone above so continuous futures never distort HV20 across rolls.
+      const proxyReading = proxy ? fxProxyIvLessRv(proxy, model.returnHistory, currencyPairInstrument(instrument.symbol, instrument.exchange)) : null;
       // The cone rows are as of the last daily bar, not of when the report ran.
       const lastBar = model.asOf && Number.isFinite(model.asOf.getTime()) ? model.asOf.toISOString().slice(0, 10) : null;
       return {
@@ -138,7 +141,12 @@ export function realizedVolHeadless(initialView: "graph" | "cone"): HeadlessPane
             { key: "sampleSize", header: "Samples" },
           ], rows: model.cone.map((row) => ({ ...row })) },
           ...model.series.length > 0 ? [historySection(model)] : [],
-          ...proxy && proxyReading ? [fxProxySection(proxy, proxyReading)] : fx || !args.options.showIv ? [] : [{ title: "Current IV", entries: [
+          ...proxy && proxyReading ? [fxProxySection(proxy, proxyReading, model.symbol)] : fx || !args.options.showIv ? [] : [{ title: "Current IV", entries: iv?.reference?.basis === "stored-close" ? [
+            { label: "IV30 (stored close)", value: iv.reference.value, formatted: `${(iv.reference.value * 100).toFixed(2)}%` },
+            { label: "Close", value: iv.reference.closeDate ?? null,
+              formatted: iv.reference.closeDate ? `${iv.reference.closeDate}${iv.reference.method === "quote-mid" ? " (quote mid)" : ""}` : MISSING_VALUE },
+            { label: "Basis", value: "stored-close", formatted: "Stored close IV30 (live option quotes had no clean ATM IV)" },
+          ] : [
             { label: "ATM IV", value: iv?.reference?.value ?? null, formatted: iv?.reference ? `${(iv.reference.value * 100).toFixed(2)}%` : MISSING_VALUE },
             { label: "Expiry", value: iv?.reference?.expiration ?? null,
               formatted: iv?.reference ? new Date(iv.reference.expiration * 1000).toISOString().slice(0, 10) : MISSING_VALUE },
@@ -158,6 +166,7 @@ export function realizedVolHeadless(initialView: "graph" | "cone"): HeadlessPane
         unavailableSymbols: model.history.length ? [] : [instrument.symbol], errors,
         // A proxy that could not be read leaves the pair's own volatility whole: said, not failed.
         notes: [barsPerYearLabel(model.barsPerYear), ...model.rollNote ? [model.rollNote] : [], ...model.historyNote ? [model.historyNote] : [],
+          ...iv?.reference?.basis === "stored-close" ? iv.warnings : [],
           ...proxy?.error ? [proxy.error] : [],
           ...proxyReading?.note ? [proxyReading.note] : []],
         metadata: { unit: "decimal annualized volatility", annualization: model.barsPerYear, model, currentIv: iv,

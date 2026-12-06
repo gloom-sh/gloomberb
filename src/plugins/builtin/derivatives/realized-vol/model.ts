@@ -4,6 +4,7 @@ import {
   REALIZED_VOLATILITY_WINDOWS, realizedVolatilityCadenceIssue, realizedVolatilityResult, rollingRealizedVolatility, volatilityCone,
   type RealizedVolatilityEstimator, type RollingRealizedVolatilityPoint, type VolatilityConeStatistics,
 } from "../../shared/volatility";
+import type { IvMethod } from "../iv-history/client";
 import type { SurfaceExpiry, SurfaceSnapshot } from "../vol-surface/model";
 import { formingBarsState, formingBarsStep } from "../../shared/forming-bars";
 import { VERIFIED_CLOSE_TEXT } from "../../../../time-series/daily-bar-state";
@@ -16,6 +17,8 @@ export interface RealizedVolatilityModel {
   estimator: RealizedVolatilityEstimator;
   lookbackYears: 1 | 2;
   windows: number[];
+  /** The forming-bar-filtered, roll-adjusted daily history used by the volatility estimates. */
+  returnHistory: PricePoint[];
   history: PricePoint[];
   series: RollingRealizedVolatilityPoint[];
   /** The cone's rows: `coneWindows`, every standard window unless asked, independent of chart selection. */
@@ -156,6 +159,7 @@ export function projectRealizedVolatility(
       ? `${windowsText(shortWindows)} need${shortWindows.length === 1 ? "s" : ""} more`
       : "the long windows' cone covers part of the lookback"}`;
   return { symbol: options.symbol.trim().toUpperCase(), estimator, lookbackYears, windows,
+    returnHistory: returns.points,
     history: visible, series: visibleSeries, cone, asOf, barsPerYear: barsPerYear(history.map((point) => point.date), instrument),
     warnings: [...new Set(warnings)], shortWindows, historyNote, formingNote, closeNote, rollNote: cadenceIssue ? null : returns.note };
 }
@@ -171,6 +175,12 @@ interface CurrentAtmIvReference {
   ivSource: "provider" | "recomputed";
   spot: number;
   spotAsOf: string | number | null;
+  /** `"stored-close"` when live quotes had no clean ATM IV and stored EOD IV30 stands in. */
+  basis?: "quotes" | "stored-close";
+  /** Session date (`YYYY-MM-DD`) of the stored close IV30 fallback, when `basis === "stored-close"`. */
+  closeDate?: string;
+  /** How the stored close IV30 was solved (`trade-close` or `quote-mid`). */
+  method?: IvMethod;
 }
 
 export interface CurrentAtmIvSnapshot {
