@@ -9,7 +9,7 @@ import type {
   HeadlessSnapshotResult,
 } from "../../types/plugin";
 import { joinEnglishList as listText } from "../../utils/format";
-import { formatReaderClock, formatReaderClockLabel, formatReaderTime, parseInstant, parseReportTime, readerDate, readerZoneLabel, type ReportTime } from "../../utils/utc-time";
+import { formatReaderClock, formatReaderClockLabel, formatReaderTime, parseInstant, parseReportTime, readerColumnZoneLabel, readerDate, readerZoneLabel, type ReportTime } from "../../utils/utc-time";
 import { timeZoneLabel, zonedDateKey, zonedDateTimeParts } from "../../utils/zoned-date-time";
 import { isRecord } from "../../utils/guards";
 import { latestRegularSessionClose, readIndexSession, regularSessionCloseOn, sessionCalendarTimeZone } from "../../market-data/market/freshness";
@@ -931,7 +931,10 @@ function barStampText(stamp: number, close: string, undated: boolean): string {
 /** `Fri 30 Oct 2026, last bar 15:00–16:00 SGT`: the newest bar's span on the reader's clock; `undated` leaves the day off. */
 function barSpanText(open: number, minutes: number, undated: boolean, boundary?: ReportFreshness["barCloseBoundary"]): string {
   const end = boundary?.session === "regular" ? parseInstant(boundary.at) : open + minutes * 60_000;
-  const range = `${formatReaderClock(open)}–${formatReaderClockLabel(end)}`;
+  const openZone = readerZoneLabel(open), endZone = readerZoneLabel(end);
+  const range = openZone === endZone
+    ? `${formatReaderClock(open)}–${formatReaderClockLabel(end)}`
+    : `${formatReaderClock(open)} ${openZone}–${formatReaderClockLabel(end)}`;
   const span = boundary?.session === "unreported"
     ? `last bar starts ${formatReaderClockLabel(open)} (regular close ${formatReaderClockLabel(parseInstant(boundary.at))}; bar session not reported)`
     : `last bar ${range}${boundary?.session === "regular" ? " (ends at regular close)" : boundary ? " (includes after-hours)" : ""}`;
@@ -949,11 +952,12 @@ function sourcesAsOfParts(freshness: ReportFreshness, sources: readonly ReportSo
   const times = sources.map(({ source, asOf }) => ({ source, at: parseInstant(asOf) }));
   const newest = times.reduce((latest, { at }) => (at > latest ? at : latest), Number.NEGATIVE_INFINITY);
   const day = readerDate(newest);
+  const zone = readerColumnZoneLabel(times.map(({ at }) => at));
   const parts = times.map(({ source, at }) => {
     const date = readerDate(at) === day ? "" : `${dayText(readerDate(at)).replace(/ \d{4}$/, "")} `;
-    return `${source} ${date}${formatReaderClock(at)}`;
+    return `${source} ${date}${formatReaderClock(at)}${zone.kind === "mixed" ? ` ${readerZoneLabel(at)}` : ""}`;
   });
-  parts[parts.length - 1] += ` ${readerZoneLabel(newest)}`;
+  if (zone.kind === "single") parts[parts.length - 1] += ` ${zone.label}`;
   return undated && onRetrievalDate(day, freshness.retrievedAt) ? parts : [dayText(day), ...parts];
 }
 

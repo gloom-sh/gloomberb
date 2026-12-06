@@ -212,7 +212,8 @@ function buildColumns(width: number, requestedIds: NewsColumnId[], timeZone?: st
 
   return columnIds.map((id) => ({
     id,
-    label: id === "sentiment" && sentimentSpelled ? SPELLED_SENTIMENT : columnLabel(id, timeZone),
+    label: id === "sentiment" && sentimentSpelled ? SPELLED_SENTIMENT : id === "time" ? "TIME UTC" : columnLabel(id, timeZone),
+    ...(id === "time" ? { clockLabel: "TIME" } : {}),
     ...(COLUMN_TITLES[id] && !(id === "sentiment" && sentimentSpelled) ? { title: COLUMN_TITLES[id] } : {}),
     width: id === "title" ? titleWidth : widths[id],
     align: columnAlign(id),

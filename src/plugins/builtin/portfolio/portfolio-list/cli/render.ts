@@ -40,7 +40,7 @@ import { dailyFuturesHistory, loadPortfolioFuturesTerms, type PortfolioFuturesSo
 import { loadPurchaseDateCostFx, withPurchaseDateCostFx, type CostFxHistoryClient, type PurchaseDateCostFx } from "../../../../../portfolio/cost-fx";
 import { apiClient } from "../../../../../api-client";
 import { canonicalExchange, isUsListingExchange } from "../../../../../utils/exchanges";
-import { formatReaderDayTime, formatReaderMoment, formatUtcDayTime, parseReportTime, readerZoneLabel } from "../../../../../utils/utc-time";
+import { formatReaderDayTime, formatReaderMoment, formatUtcDayTime, parseCellInstant, parseReportTime, readerColumnZoneLabel, withCellZoneLabel } from "../../../../../utils/utc-time";
 import { bookSource, quoteFreshnessFields } from "../../../shared/report-freshness";
 import { resolvePortfolioTotalsCurrency } from "../summary/totals";
 import {
@@ -1367,12 +1367,14 @@ async function showCollectionWithMarketData(
       showIncome ? [money(income), formatIncomeYield(yieldPercent)] : [];
     const extendedSessions = extendedSessionsOf(valued.map(({ extended }) => extended?.session));
     const now = Date.now();
+    const asOfZone = readerColumnZoneLabel(valued.map(({ valuation }) => parseCellInstant(valuation.valuationAsOf)));
     // Where each ticker's lots end, to put its position line there.
     const lastLot = new Map<string, number>();
     valued.forEach((entry, index) => { if (entry.position) lastLot.set(entry.ticker.metadata.ticker, index); });
     // Each lot's line, and a position's line under its last lot.
     const lines = valued.map(({ ticker, quote, headline, extended, position, metrics, pnl, row, valuation: priced, futures: contract }, index): string[][] => {
-      const asOf = valuationTimeText(priced.valuationAsOf, now, priced.valuationPriceKind);
+      const rawAsOf = valuationTimeText(priced.valuationAsOf, now, priced.valuationPriceKind);
+      const asOf = asOfZone.kind === "mixed" ? withCellZoneLabel(rawAsOf, parseCellInstant(priced.valuationAsOf)) : rawAsOf;
       const priceText = quote && headline
         ? colorBySign(formatListPrice(headline.price, quote, ticker.metadata.assetCategory), headline.change)
         : "—";
@@ -1468,7 +1470,7 @@ async function showCollectionWithMarketData(
         ] : []),
         { header: `P&L (${currency})`, align: "right", optional: true },
         // When each row's price is from, so a Friday close never hides behind a newer row.
-        { header: `As of (${readerZoneLabel()})` },
+        { header: asOfZone.kind === "single" ? `As of (${asOfZone.label})` : "As of" },
       ],
       rows,
     ));

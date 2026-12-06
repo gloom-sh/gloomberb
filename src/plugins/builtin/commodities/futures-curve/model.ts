@@ -161,13 +161,29 @@ export function curveSpreadLabel(slope: Pick<FuturesCurvePayload["slope"], "fron
 
 const THIN_SPREAD_LOTS = 20;
 
-/** Formats spread basis (`settle 22 Oct` or `last 20:59`), or null when unspecified. */
+/** Formats spread basis (`settle 22 Oct` or `last 15:59 ET` / `last 23 Oct 04:59 SGT`), or null when unspecified. */
 export function curveSpreadBasis(slope: Pick<FuturesCurvePayload["slope"], "basis" | "asOf">, newest: string | null): string | null {
   if (!slope.basis || !slope.asOf) return null;
   if (slope.basis === "settle" || !slope.asOf.includes("T")) return `${slope.basis} ${formatDay(slope.asOf.slice(0, 10), "no-year")}`;
-  const stamp = curveTimestamp(slope.asOf);
-  const sameDay = newest?.includes("T") && curveTimestamp(newest).slice(0, 10) === stamp.slice(0, 10);
-  return `last ${sameDay ? stamp.slice(11) : `${formatDay(stamp.slice(0, 10), "no-year")} ${stamp.slice(11)}`}`;
+  const at = parseInstant(slope.asOf);
+  if (!Number.isFinite(at)) return null;
+  const newestAt = newest?.includes("T") ? parseInstant(newest) : Number.NaN;
+  const sameDay = Number.isFinite(newestAt) && readerDate(newestAt) === readerDate(at);
+  return `last ${sameDay ? formatReaderClockLabel(at) : `${formatDay(readerDate(at), "no-year")} ${formatReaderClockLabel(at)}`}`;
+}
+
+/** Dates the slope when `slope.basis` is unspecified and `slope.asOf` differs from `newest`, on the reader's clock with its zone. */
+export function curveSlopeDate(slope: Pick<FuturesCurvePayload["slope"], "basis" | "asOf">, newest: string | null): string | null {
+  if (curveSpreadBasis(slope, newest) || !slope.asOf) return null;
+  const at = slope.asOf.includes("T") ? parseInstant(slope.asOf) : Number.NaN;
+  const newestAt = newest?.includes("T") ? parseInstant(newest) : Number.NaN;
+  if (Number.isFinite(at) && Number.isFinite(newestAt)) {
+    if (Math.floor(at / 60_000) === Math.floor(newestAt / 60_000)) return null;
+  } else if (curveTimestamp(slope.asOf) === curveTimestamp(newest)) {
+    return null;
+  }
+  if (!slope.asOf.includes("T")) return formatDay(slope.asOf.slice(0, 10));
+  return Number.isFinite(at) ? `${formatDay(readerDate(at))} ${formatReaderClockLabel(at)}` : curveTimestamp(slope.asOf);
 }
 
 function thinSpreadReason(data: Pick<FuturesCurvePayload, "slope" | "contracts">): string | null {

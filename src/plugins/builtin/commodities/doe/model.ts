@@ -151,12 +151,14 @@ function doeDay(date: string): string {
   return `${day} ${MONTHS[month - 1]}`;
 }
 
+const EIA_RELEASE_CLOCK = new Intl.DateTimeFormat("en-US", {
+  timeZone: "America/New_York", weekday: "short", month: "short", day: "numeric",
+  hour: "2-digit", minute: "2-digit", hourCycle: "h23",
+});
+
 /** A release instant on the EIA's own clock: "Wed 30 Sep 10:30 ET". */
 function doeReleaseTime(iso: string): string {
-  const parts = Object.fromEntries(new Intl.DateTimeFormat("en-US", {
-    timeZone: "America/New_York", weekday: "short", month: "short", day: "numeric",
-    hour: "2-digit", minute: "2-digit", hourCycle: "h23",
-  }).formatToParts(new Date(iso)).map((part) => [part.type, part.value]));
+  const parts = Object.fromEntries(EIA_RELEASE_CLOCK.formatToParts(new Date(iso)).map((part) => [part.type, part.value]));
   return `${parts.weekday} ${parts.day} ${parts.month} ${parts.hour}:${parts.minute} ET`;
 }
 

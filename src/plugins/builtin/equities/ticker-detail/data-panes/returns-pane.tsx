@@ -19,6 +19,8 @@ import {
   type StatItem,
 } from "../../../../../components";
 import { usePaneRefreshKey } from "../../../../../components/data-table/table-pane";
+import { useReaderClockZone } from "../../../../../components/use-reader-clock-zone";
+import { readerClockZone } from "../../../../../utils/utc-time";
 import { FILL_REST } from "../../../../../components/ui/fill";
 import { CHART_MIN_ROWS } from "../../../../../components/chart-table/layout";
 import { CHART_RESOLUTIONS } from "../../../../../time-series/range";
@@ -88,6 +90,41 @@ const COLUMNS: ReturnColumn[] = [
   { id: "cumulativeChange", label: "TOTAL", width: 10, align: "right", flexGrow: 1 },
   { id: "cumulativePercent", label: "TOTAL %", width: 9, align: "right", flexGrow: 1 },
 ];
+
+/** The returns table's columns for `barSize` and `venue`; reader-clock intraday bars carry `clockLabel`. */
+export function returnTableColumns(
+  barSize: ManualChartResolution,
+  venue: string | undefined,
+  returnRows: readonly Pick<ReturnRow, "timestamp">[],
+  currency?: string,
+): ReturnColumn[] {
+  const usesReaderClock = isIntradayResolution(barSize) && returnClockZone(venue) === readerClockZone();
+  const timeHeader = returnTimeHeader(barSize, venue, returnRows.map((row) => row.timestamp));
+  return COLUMNS.map((column) => column.id === "time"
+    ? usesReaderClock ? { ...column, label: "TIME UTC", clockLabel: "TIME" } : { ...column, label: timeHeader }
+    : currency && (column.id === "intervalChange" || column.id === "cumulativeChange") ? { ...column, label: `${column.label} ${currency}` } : column);
+}
+
+/**
+ * The returns table's time cell. An intraday bar's value is a Date, so DOM snapshots and reports carry its `instant`
+ * and print it on the reader's clock; a daily or longer bar is a date and keeps its ISO text, so a report prints the
+ * date the pane draws. The CSV writes ISO UTC either way.
+ */
+export function returnTimeCell(
+  row: Pick<ReturnRow, "key" | "timestamp" | "roll">,
+  barSize: ManualChartResolution,
+  venue: string | undefined,
+  formingKey?: string,
+): DataTableCell {
+  const shown = returnTimeText(row.timestamp, barSize, venue);
+  const label = isIntradayResolution(barSize) ? returnTimeLabel(shown) : historyBarDate(shown, barSize, row.key === formingKey);
+  // A daily or longer bar is a date; a month's reads as the month, and one still running says so.
+  return {
+    text: row.roll ? `↻ ${label}` : label,
+    value: isIntradayResolution(barSize) ? new Date(row.timestamp) : new Date(row.timestamp).toISOString(),
+    color: colors.textDim,
+  };
+}
 
 /** Every price and dollar change at one decimal count, so the columns line up. */
 function returnPriceDecimals(rows: readonly ReturnRow[], assetCategory?: string): number {
@@ -197,12 +234,14 @@ export function ReturnsPane({ focused, width, height }: PaneProps) {
     () => data ? buildReturnRows(data.points, data.visibleFrom, data.visibleTo, returnListing) : [],
     [data, returnListing],
   );
-  // The times are dated on the venue's own clock, which the column's header names.
-  const timeHeader = returnTimeHeader(barSize, venue);
+  // The times are dated on the venue's own clock, which the column's header names; reader-clock bars use `clockLabel` so DST seasons stay accurate.
+  const clockZone = useReaderClockZone();
   const { financials } = usePaneTicker();
   const currency = financials?.quote?.currency || financials?.quoteMetadata?.currency || ticker?.metadata.currency;
-  const columns = useMemo(() => COLUMNS.map((column) => column.id === "time" ? { ...column, label: timeHeader }
-    : currency && (column.id === "intervalChange" || column.id === "cumulativeChange") ? { ...column, label: `${column.label} ${currency}` } : column), [currency, timeHeader]);
+  const columns = useMemo(
+    () => returnTableColumns(barSize, venue, returnRows, currency),
+    [barSize, clockZone, currency, returnRows, venue],
+  );
   const table = useMemo(() => {
     // The chart draws every bar of the window; only the table narrows by a search.
     const searchable = !chartView && returnRows.length >= SEARCH_MIN_ROWS;
@@ -309,16 +348,8 @@ export function ReturnsPane({ focused, width, height }: PaneProps) {
 
   const renderCell = useCallback((row: ReturnRow, column: ReturnColumn): DataTableCell => {
     switch (column.id) {
-      case "time": {
-        const shown = returnTimeText(row.timestamp, barSize, venue);
-        const label = isIntradayResolution(barSize) ? returnTimeLabel(shown) : historyBarDate(shown, barSize, row.key === formingKey);
-        // A daily or longer bar is a date; a month's reads as the month, and one still running says so.
-        return {
-          text: row.roll ? `↻ ${label}` : label,
-          value: new Date(row.timestamp).toISOString(),
-          color: colors.textDim,
-        };
-      }
+      case "time":
+        return returnTimeCell(row, barSize, venue, formingKey);
       case "price":
         return { text: formatMaybePrice(row.price, priceDecimals, column.width), value: exportPrice(row.price, priceDecimals), color: colors.textBright, attributes: TextAttributes.BOLD };
       case "intervalChange":

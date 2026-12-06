@@ -12,6 +12,23 @@ import { zonedDateKey, zonedWallClockMs } from "../../utils/zoned-date-time";
 import { dailyNavDate, isQuoteStaleForCurrentSession } from "./freshness";
 import { savedCopyAt } from "../../data/saved-copies";
 
+const navDateFormatters = new Map<string, Intl.DateTimeFormat>();
+
+function navDateFormatter(language: string, otherYear: boolean): Intl.DateTimeFormat {
+  const key = `${language}:${otherYear ? 1 : 0}`;
+  let formatter = navDateFormatters.get(key);
+  if (!formatter) {
+    formatter = new Intl.DateTimeFormat(language, {
+      timeZone: "UTC",
+      month: "short",
+      day: "numeric",
+      ...(otherYear ? { year: "numeric" as const } : {}),
+    });
+    navDateFormatters.set(key, formatter);
+  }
+  return formatter;
+}
+
 /** The published NAV session date, independent of local time and receipt time. */
 export function formatQuoteNavAsOf(quote: Quote | null | undefined, now = Date.now()): string | null {
   const date = quote && dailyNavDate(quote, now);
@@ -22,12 +39,7 @@ export function formatQuoteNavAsOf(quote: Quote | null | undefined, now = Date.n
   const language = getLanguage();
   const dateText = language === "en"
     ? formatShortDate(sourceDate, { utc: true, year: otherYear ? "numeric" : false })
-    : new Intl.DateTimeFormat(language, {
-      timeZone: "UTC",
-      month: "short",
-      day: "numeric",
-      ...(otherYear ? { year: "numeric" as const } : {}),
-    }).format(sourceDate);
+    : navDateFormatter(language, otherYear).format(sourceDate);
   return tf("NAV · as of {date}", { date: dateText });
 }
 

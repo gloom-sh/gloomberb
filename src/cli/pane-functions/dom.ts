@@ -1,7 +1,7 @@
 import type { DesktopPaneShotRenderedRow } from "../desktop-pane-shot";
 import { cliPlainLabel, cliStyles, cliTerminalWidth, renderCliText, renderSection, renderTable, wrapText } from "../../utils/cli-output";
 import { withoutControlCharacters } from "../../utils/untrusted-text";
-import { formatReaderTime, parseReportTime, readerZoneLabel } from "../../utils/utc-time";
+import { formatReaderTime, parseCellInstant, parseReportTime, readerColumnZoneLabel } from "../../utils/utc-time";
 import type { MarketContext } from "../types";
 import type { PaneFunctionReport } from "./report";
 import type { ResolvedPaneFunction } from "./resolver";
@@ -187,7 +187,9 @@ function reportedHeader(header: string, cells: ReadonlyArray<DesktopPaneShotRend
   const filled = cells.filter((cell) => cell !== undefined);
   if (filled.length === 0 || !filled.every((cell) => cell.instant)) return header;
   const zoned = HEADER_ZONE.exec(header);
-  return zoned ? `${zoned[1]} ${readerZoneLabel()}` : header;
+  if (!zoned) return header;
+  const zone = readerColumnZoneLabel(filled.map((cell) => parseCellInstant(cell.instant)));
+  return zone.kind === "single" ? `${zoned[1]} ${zone.label}` : zoned[1]!;
 }
 
 interface DomTable {

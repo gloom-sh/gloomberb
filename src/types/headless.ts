@@ -148,6 +148,8 @@ export interface HeadlessPaneColumn {
    * `textFormat` printing the times there; CSV and NDJSON keep `header` and the UTC instants of `format`.
    */
   clockHeader?: string;
+  /** Row value holding the instant behind a `clockHeader` column when `row[key]` is not the timestamp (e.g. price + print time). */
+  clockInstant?: (row: HeadlessPaneRow) => unknown;
   align?: "left" | "right" | "center";
   width?: number;
   /** Narrow text tables wrap by default; `false` keeps one line, `true` truncates down to `minWidth`. */

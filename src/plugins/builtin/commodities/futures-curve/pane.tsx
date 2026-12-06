@@ -23,9 +23,10 @@ import { useQuoteBoard } from "../../shared/use-quote-board";
 import { useRemoteUiNode } from "../../../../remote/semantic-tree";
 import { paneSourceName } from "../../../../cli/pane-functions/freshness";
 import { getCachedFuturesCurve, loadCurveSpotBars, loadCurveSpotCloses, loadFuturesCurve, loadFuturesCurveAsOf } from "./client";
-import { curveFreshnessObservations, curveReportFreshness, BASIS_CONVENTION, basisSpotSymbol, blankBasisNote, curveAsOfDate, curveAxisGrid, curveAxisPrice, curveBasisPercent, curveBasisRows, curveCache, curveChangeText, curveContractChanges, curveInterestDate, curveContractCode, curvePrice, curveRank, curveSessionNote, curveSettleBehind, curveSettleShown, curveSpot, curveSpotBars, curveSpotLabel, curveSpotPremium, curveSpotSource, curveSpreadBasis, curveSpreadLabel, curveStampText, curveTimestamp, curveStandIn, curveTitle, curveUnitLabel, DEFAULT_CURVE_HORIZON, futuresCurveSeries, newestQuote, noTradeChangeNote, normalizeCurveRoot, paneCurveRoot, settleBehindNote, shortDatedBasis, shortDatedBasisNote, skippedSpreadNotice, sortCurveContracts, spotIndexSymbol, thinSpreadNotice, unsupportedCurveRootMessage, type CurveContractChanges, type CurveSpot } from "./model";
+import { curveFreshnessObservations, curveReportFreshness, BASIS_CONVENTION, basisSpotSymbol, blankBasisNote, curveAsOfDate, curveAxisGrid, curveAxisPrice, curveBasisPercent, curveBasisRows, curveCache, curveChangeText, curveContractChanges, curveInterestDate, curveContractCode, curvePrice, curveRank, curveSessionNote, curveSettleBehind, curveSettleShown, curveSlopeDate, curveSpot, curveSpotBars, curveSpotLabel, curveSpotPremium, curveSpotSource, curveSpreadBasis, curveSpreadLabel, curveStampText, curveTimestamp, curveStandIn, curveTitle, curveUnitLabel, DEFAULT_CURVE_HORIZON, futuresCurveSeries, newestQuote, noTradeChangeNote, normalizeCurveRoot, paneCurveRoot, settleBehindNote, shortDatedBasis, shortDatedBasisNote, skippedSpreadNotice, sortCurveContracts, spotIndexSymbol, thinSpreadNotice, unsupportedCurveRootMessage, type CurveContractChanges, type CurveSpot } from "./model";
 import { errorMessage } from "../../../../utils/errors";
 import { formatReaderTime } from "../../../../utils/utc-time";
+import { useReaderClockZone } from "../../../../components/use-reader-clock-zone";
 
 const TABS = [{ value: "curve", label: "Curve" }, { value: "contracts", label: "Contracts" }];
 // One column order for every root. SETTLE is the exchange settlement for the
@@ -104,6 +105,7 @@ export function FuturesCurvePane(props: PaneProps) {
 
 function FuturesCurveView({ width, height, focused, root, ownsTitle, standInNote }: PaneProps & { root: string; ownsTitle: boolean; standInNote: string | null }) {
   const colors = useThemeColors();
+  useReaderClockZone();
   const session = useResearchCloudSession();
   // A past date shows the curve as the settlement archive held it that day.
   const [requestedDate, setRequestedDate] = usePaneSettingValue<string>("asOfDate", "");
@@ -187,7 +189,7 @@ function FuturesCurveView({ width, height, focused, root, ownsTitle, standInNote
   // The highlighted row carries the selected contract's price and rank.
   // The spread says which prices it subtracts (settlements or two last trades made together); a server that does not say is dated.
   const spreadBasis = data ? curveSpreadBasis(data.slope, newest) : null;
-  const slopeDate = !spreadBasis && data?.slope.asOf && curveTimestamp(data.slope.asOf) !== curveTimestamp(newest) ? curveTimestamp(data.slope.asOf) : null;
+  const slopeDate = data ? curveSlopeDate(data.slope, newest) : null;
   // A thin spread makes no curve call: it and the roll yield read from it take the warning tone and give no rank.
   const thin = data?.slope.state === "thin";
   const spreadRank = data && !thin ? curveRank(data.slope.percentile, data.slope.samples) : null;

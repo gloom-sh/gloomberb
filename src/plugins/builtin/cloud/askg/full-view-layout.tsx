@@ -5,6 +5,8 @@ import { NATIVE_CLIP_STYLE } from "../../../../components/ui/clip-style";
 import { DESKTOP_LINE_HEIGHT, READER_COLUMN_FONT } from "../../../../components/reader/reader-text";
 import { useThemeColors } from "../../../../theme/theme-context";
 import { Box, ScrollBox, Text, TextAttributes } from "../../../../ui";
+import { useReaderClockZone } from "../../../../components/use-reader-clock-zone";
+import { parseInstant, readerDate } from "../../../../utils/utc-time";
 import { askgConversationLabel } from "./conversation-store";
 
 /**
@@ -113,12 +115,19 @@ const RAIL_FOOT_DETAIL_STYLE = { ...NATIVE_CLIP_STYLE, width: "100%" } as const;
 
 const DAY_MS = 86_400_000;
 
-/** When a conversation was last used, as the rail groups it. */
-function railGroup(conversation: ASKGConversationSummary, startOfToday: number): string {
-  const at = Date.parse(conversation.lastMessageAt ?? conversation.updatedAt);
-  if (!Number.isFinite(at) || at >= startOfToday) return "Today";
-  if (at >= startOfToday - DAY_MS) return "Yesterday";
-  if (at >= startOfToday - 7 * DAY_MS) return "This week";
+/** When a conversation was last used, on the reader's clock, as the rail groups it. */
+export function askRailGroup(
+  conversation: Pick<ASKGConversationSummary, "lastMessageAt" | "updatedAt">,
+  now = Date.now(),
+): string {
+  const raw = conversation.lastMessageAt ?? conversation.updatedAt;
+  const at = raw ? parseInstant(raw) : Number.NaN;
+  if (!Number.isFinite(at)) return "Today";
+  const day = readerDate(at), today = readerDate(now);
+  const daysAgo = Math.round((Date.parse(today) - Date.parse(day)) / DAY_MS);
+  if (daysAgo <= 0) return "Today";
+  if (daysAgo === 1) return "Yesterday";
+  if (daysAgo <= 7) return "This week";
   return "Earlier";
 }
 
@@ -154,8 +163,8 @@ export function AskRail({
   onPress: () => void;
 }) {
   const colors = useThemeColors();
-  const today = new Date();
-  const startOfToday = new Date(today.getFullYear(), today.getMonth(), today.getDate()).getTime();
+  useReaderClockZone();
+  const now = Date.now();
   let lastGroup: string | null = null;
   return (
     <Box
@@ -170,7 +179,7 @@ export function AskRail({
       <Button label="New conversation" variant="secondary" height={1.5} onPress={onNew} />
       <ScrollBox flexGrow={1} minHeight={0} scrollY focusable={false}>
         {conversations.map((conversation) => {
-          const group = railGroup(conversation, startOfToday);
+          const group = askRailGroup(conversation, now);
           const heading = group === lastGroup ? null : group;
           lastGroup = group;
           const open = conversation.id === openId;

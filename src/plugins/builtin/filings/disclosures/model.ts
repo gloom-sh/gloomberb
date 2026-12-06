@@ -151,9 +151,20 @@ export function disclosureCategoryTone(
   }
 }
 
+const disclosureFormatters = new Map<string, Intl.DateTimeFormat>();
+
+function cachedFormatter(key: string, locale: string, options: Intl.DateTimeFormatOptions): Intl.DateTimeFormat {
+  let formatter = disclosureFormatters.get(key);
+  if (!formatter) {
+    formatter = new Intl.DateTimeFormat(locale, options);
+    disclosureFormatters.set(key, formatter);
+  }
+  return formatter;
+}
+
 function localDayKey(date: Date, timeZone: string): string {
   try {
-    return new Intl.DateTimeFormat("en-CA", {
+    return cachedFormatter(`dayKey:${timeZone}`, "en-CA", {
       timeZone,
       year: "numeric",
       month: "2-digit",
@@ -182,7 +193,7 @@ export function formatDisclosureLocalTime(
 
   if (item.datePrecision === "day") {
     try {
-      return new Intl.DateTimeFormat("en-GB", {
+      return cachedFormatter(`day:${tz}`, "en-GB", {
         timeZone: tz,
         day: "2-digit",
         month: "short",
@@ -195,25 +206,19 @@ export function formatDisclosureLocalTime(
 
   const sameLocalDay = localDayKey(date, tz) === localDayKey(now, tz);
   try {
-    if (sameLocalDay) {
-      const hhmm = new Intl.DateTimeFormat("en-GB", {
-        timeZone: tz,
-        hour: "2-digit",
-        minute: "2-digit",
-        hourCycle: "h23",
-      }).format(date);
-      return abbr ? `${hhmm} ${abbr}` : hhmm;
-    }
-    const dayMonth = new Intl.DateTimeFormat("en-GB", {
-      timeZone: tz,
-      day: "2-digit",
-      month: "short",
-    }).format(date);
-    const hhmm = new Intl.DateTimeFormat("en-GB", {
+    const hhmm = cachedFormatter(`hhmm:${tz}`, "en-GB", {
       timeZone: tz,
       hour: "2-digit",
       minute: "2-digit",
       hourCycle: "h23",
+    }).format(date);
+    if (sameLocalDay) {
+      return abbr ? `${hhmm} ${abbr}` : hhmm;
+    }
+    const dayMonth = cachedFormatter(`dayMonth:${tz}`, "en-GB", {
+      timeZone: tz,
+      day: "2-digit",
+      month: "short",
     }).format(date);
     return `${dayMonth} ${hhmm}`;
   } catch {
@@ -233,14 +238,14 @@ export function formatDisclosureFullLocalTime(
   const abbr = TZ_ABBR_BY_COUNTRY[item.country] ?? tz;
   try {
     if (item.datePrecision === "day") {
-      return new Intl.DateTimeFormat("en-GB", {
+      return cachedFormatter(`day:${tz}`, "en-GB", {
         timeZone: tz,
         day: "2-digit",
         month: "short",
         year: "numeric",
       }).format(date);
     }
-    const formatted = new Intl.DateTimeFormat("en-GB", {
+    const formatted = cachedFormatter(`full:${tz}`, "en-GB", {
       timeZone: tz,
       day: "2-digit",
       month: "short",

@@ -73,17 +73,28 @@ export function formatAxisValue(format: FearGreedValueFormat): (value: number) =
   return (value) => formatIndicatorValue(value, format);
 }
 
+const updatedAtFormatters = new Map<string, Intl.DateTimeFormat>();
+
+function updatedAtFormatter(timeZone: string): Intl.DateTimeFormat {
+  let formatter = updatedAtFormatters.get(timeZone);
+  if (!formatter) {
+    formatter = new Intl.DateTimeFormat("en-US", {
+      timeZone,
+      month: "short",
+      day: "numeric",
+      hour: "2-digit",
+      minute: "2-digit",
+      hourCycle: "h23",
+    });
+    updatedAtFormatters.set(timeZone, formatter);
+  }
+  return formatter;
+}
+
 /** `Last updated 5 Dec at 07:59 SGT`: when the index was published, on the reader's clock. */
 export function formatUpdatedAt(date: Date | null): string {
   if (!date || !Number.isFinite(date.getTime())) return `Last updated ${MISSING_VALUE}`;
-  const parts = new Intl.DateTimeFormat("en-US", {
-    timeZone: readerClockZone(),
-    month: "short",
-    day: "numeric",
-    hour: "2-digit",
-    minute: "2-digit",
-    hourCycle: "h23",
-  }).formatToParts(date);
+  const parts = updatedAtFormatter(readerClockZone()).formatToParts(date);
   const part = (type: Intl.DateTimeFormatPartTypes) => parts.find((entry) => entry.type === type)?.value ?? "";
   return `Last updated ${part("day")} ${part("month")} at ${part("hour")}:${part("minute")} ${readerZoneLabel(date.getTime())}`;
 }

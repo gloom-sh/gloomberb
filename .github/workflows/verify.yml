@@ -115,6 +115,17 @@ jobs:
             bun run test:ci
           fi
 
+      - name: Test under TZ=America/New_York
+        env:
+          EVENT: ${{ github.event_name }}
+          TZ: America/New_York
+        run: |
+          if [ "$EVENT" = pull_request ]; then
+            bun run scripts/test-parallel.ts --changed-from FETCH_HEAD
+          else
+            bun run test:ci
+          fi
+
       - name: Build Electrobun view
         run: bun run desktop:view:build
 
