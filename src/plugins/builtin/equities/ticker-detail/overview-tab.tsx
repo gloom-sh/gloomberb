@@ -466,11 +466,11 @@ function ResolvedOverviewTab({
   const inUsdRoom = Math.max(1, quoteTextWidth - displayWidth(inUsdLabel) - 1);
   // The extended session's line keeps its label and price whole on a narrow pane: the move gives
   // way to its percent, then takes the line below, rather than wrapping a figure across two lines ("(+0." / "08%)").
-  // The extended print says when it was observed (After-Hours 00:10 UTC), as the close above says its day.
+  // When the print was observed comes after its figures, as `quote` prints it and as the close above is dated
+  // under its price: a full date before the price (After-Hours Sat 5 Dec 2026 08:59 HKT: $133.62) pushed the
+  // price out of a pane the width of the starter workspace's.
   const extendedTime = extendedQuote ? formatExtendedPrintAsOf(quote) : null;
-  const extendedLabelText = extendedQuote
-    ? `${extendedSessionLineLabel(extendedQuote, t)}${extendedTime ? ` ${extendedTime}` : ""}:`
-    : "";
+  const extendedLabelText = extendedQuote ? extendedSessionLineLabel(extendedQuote, t) : "";
   const extendedPriceText = extendedQuote ? formatMarketPriceWithCurrency(extendedQuote.price, quote?.currency, moneyOptions) : "";
   const extendedMoves = extendedQuote
     ? [
@@ -484,6 +484,9 @@ function ResolvedOverviewTab({
   const extendedMoveText = inlineExtendedMove
     ?? extendedMoves.find((move) => displayWidth(move) <= quoteTextWidth) ?? extendedMoves.at(-1) ?? "";
   const extendedMoveWrapped = !inlineExtendedMove && !!extendedMoveText;
+  // The time follows the figures on their line where there is room, and takes the line under them where there is not.
+  const extendedTimeInline = !!extendedTime && !!inlineExtendedMove
+    && extendedLineCells + 2 + displayWidth(inlineExtendedMove) + 2 + displayWidth(extendedTime) <= quoteTextWidth;
   const quoteChangeCells = delisted ? 0 : figureCells(quoteChangeText, "sub") + (quotePercentText ? 1 + figureCells(quotePercentText, "sub") : 0);
   const stackQuoteChange = quoteChangeCells > quoteTextWidth;
   const stackQuoteSummary = figureCells(quotePriceText) + 2 + quoteChangeCells > quoteTextWidth;
@@ -713,6 +716,7 @@ function ResolvedOverviewTab({
                 <Text flexShrink={0} fg={colors.textDim}>{extendedLabelText}</Text>
                 <Text flexShrink={0} fg={priceColor(extendedQuote.change ?? 0)}>{extendedPriceText}</Text>
                 {extendedMoveText && !extendedMoveWrapped ? <Text flexShrink={0} fg={priceColor(extendedQuote.change ?? 0)}>{extendedMoveText}</Text> : null}
+                {extendedTime && extendedTimeInline ? <Text flexShrink={0} fg={colors.textDim}>{extendedTime}</Text> : null}
               </Box>
             )}
             {extendedQuote && extendedMoveWrapped && (
@@ -720,6 +724,11 @@ function ResolvedOverviewTab({
                 <Text flexShrink={0} fg={priceColor(extendedQuote.change ?? 0)}>{extendedMoveText}</Text>
               </Box>
             )}
+            {extendedQuote && extendedTime && !extendedTimeInline ? (
+              <Box minWidth={0} overflow="hidden">
+                <ClippedText fg={colors.textDim} text={extendedTime} width={quoteTextWidth} />
+              </Box>
+            ) : null}
             {settleText && (
               <Box flexDirection="row" gap={1} minWidth={0} overflow="hidden">
                 <Text flexShrink={0} fg={colors.textDim}>{settleLabel}</Text>
