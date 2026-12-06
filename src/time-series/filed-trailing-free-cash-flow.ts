@@ -8,8 +8,8 @@ const finiteNumber = (value: number | null | undefined): value is number => valu
 
 const effectiveFreeCashFlow = (row: { freeCashFlow?: number; operatingCashFlow?: number; capitalExpenditure?: number }): number | null => {
   if (finiteNumber(row.freeCashFlow)) return row.freeCashFlow;
-  if (!finiteNumber(row.operatingCashFlow)) return null;
-  return finiteNumber(row.capitalExpenditure) ? row.operatingCashFlow + row.capitalExpenditure : row.operatingCashFlow;
+  if (!finiteNumber(row.operatingCashFlow) || !finiteNumber(row.capitalExpenditure)) return null;
+  return row.operatingCashFlow - Math.abs(row.capitalExpenditure);
 };
 
 /**

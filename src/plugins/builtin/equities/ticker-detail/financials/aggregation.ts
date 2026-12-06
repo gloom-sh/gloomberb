@@ -251,17 +251,20 @@ function aggregateQuarterlyStatements(
       perShareInputs.set(key, acrossYearEnd.inputs);
     }
   }
-  // Treat absent CapEx as zero when all four quarters report operating cash flow.
+  // Derive trailing FCF only when all four quarters report both operating cash flow and CapEx
+  // (including verified zero CapEx from a cash-flow statement with no PP&E line); never treat missing CapEx as zero.
   if (
     aggregate.freeCashFlow === undefined
     && !withheld.has("freeCashFlow")
     && typeof aggregate.operatingCashFlow === "number"
     && Number.isFinite(aggregate.operatingCashFlow)
+    && typeof aggregate.capitalExpenditure === "number"
+    && Number.isFinite(aggregate.capitalExpenditure)
   ) {
-    const capex = typeof aggregate.capitalExpenditure === "number" && Number.isFinite(aggregate.capitalExpenditure)
-      ? aggregate.capitalExpenditure : 0;
-    aggregate.freeCashFlow = aggregate.operatingCashFlow + capex;
-    retainAvailability("freeCashFlow", statements);
+    aggregate.freeCashFlow = aggregate.operatingCashFlow + aggregate.capitalExpenditure;
+    includedFields.push("freeCashFlow");
+    const derivedAt = completeAvailability([availability.operatingCashFlow, availability.capitalExpenditure]);
+    if (derivedAt) availability.freeCashFlow = derivedAt;
   }
 
   const latest = statements[statements.length - 1]!;

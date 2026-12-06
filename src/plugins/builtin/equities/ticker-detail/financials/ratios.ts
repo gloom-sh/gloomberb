@@ -229,9 +229,8 @@ const freeCashFlow: BalanceLine = (statement) => {
   const reportedFlow = finite(statement.freeCashFlow);
   if (reportedFlow !== undefined) return reportedFlow;
   const operating = finite(statement.operatingCashFlow);
-  if (operating === undefined) return undefined;
   const capex = finite(statement.capitalExpenditure);
-  return capex !== undefined ? operating + capex : operating;
+  return operating !== undefined && capex !== undefined ? operating + capex : undefined;
 };
 
 const periodDays = (period: RatioPeriod) => (period.quarterly ? DAYS_PER_YEAR / QUARTERS_PER_YEAR : DAYS_PER_YEAR);

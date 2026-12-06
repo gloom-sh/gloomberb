@@ -77,8 +77,7 @@ export function monthlyOperatingBurn(operatingCashFlow: number | undefined, mont
 export function cashFlowAfterCapex(statement: FinancialStatement): number | undefined {
   const { operatingCashFlow, capitalExpenditure, freeCashFlow } = statement;
   if (finite(operatingCashFlow) && finite(capitalExpenditure)) return operatingCashFlow - Math.abs(capitalExpenditure);
-  if (finite(freeCashFlow)) return freeCashFlow;
-  return finite(operatingCashFlow) ? operatingCashFlow : undefined;
+  return finite(freeCashFlow) ? freeCashFlow : undefined;
 }
 
 /** Months the cash lasts at a monthly burn above zero; none left is zero months. */

@@ -381,20 +381,30 @@ describe("the periods behind the past growth and the trailing base", () => {
     expect(ttmBaseNote({ ...model(143, flows), error: "EV unavailable." })).toBeNull();
   });
 
-  test("derives trailing FCF with absent CapEx as zero and uses fiscal-year FCF margin for half-yearly reporters with FY revenue", () => {
+  test("derives trailing FCF from verified zero CapEx, keeps missing CapEx unknown, and uses fiscal-year FCF margin for half-yearly reporters with FY revenue", () => {
     const mlysQuarters = [
-      { date: "2025-12-31", currency: "USD", operatingCashFlow: -37_888_000 },
-      { date: "2026-03-31", currency: "USD", operatingCashFlow: -37_000_000 },
-      { date: "2026-06-30", currency: "USD", operatingCashFlow: -35_027_000 },
-      { date: "2026-09-30", currency: "USD", operatingCashFlow: -43_096_000 },
+      { date: "2025-12-31", currency: "USD", operatingCashFlow: -37_888_000, capitalExpenditure: -15_000 },
+      { date: "2026-03-31", currency: "USD", operatingCashFlow: -39_471_000, capitalExpenditure: 0 },
+      { date: "2026-06-30", currency: "USD", operatingCashFlow: -32_556_000, capitalExpenditure: 0 },
+      { date: "2026-09-30", currency: "USD", operatingCashFlow: -43_096_000, capitalExpenditure: 0 },
     ] as FinancialStatement[];
     const mlys = projectReverseDcf(
       { ...financials({ enterpriseValue: 779_000_000, financialCurrency: "USD", marketCapCurrency: "USD" }), quarterlyStatements: mlysQuarters },
       { symbol: "MLYS", discountRate: 0.09 },
     );
     expect(mlys.missing).toEqual([]);
-    expect(mlys.freeCashFlow).toBe(-153_011_000);
+    expect(mlys.freeCashFlow).toBe(-153_026_000);
     expect(mlys.error).toContain("negative");
+
+    const missingCapex = projectReverseDcf(
+      {
+        ...financials({ enterpriseValue: 779_000_000, financialCurrency: "USD", marketCapCurrency: "USD" }),
+        quarterlyStatements: mlysQuarters.map(({ capitalExpenditure: _c, ...rest }) => rest) as FinancialStatement[],
+      },
+      { symbol: "MLYS", discountRate: 0.09 },
+    );
+    expect(missingCapex.freeCashFlow).toBeNull();
+    expect(missingCapex.missing.map((gap) => gap.input)).toContain("freeCashFlow");
 
     const roche = projectReverseDcf(
       {

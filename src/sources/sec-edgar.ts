@@ -607,7 +607,86 @@ function fillCompanyFactsStatementRows(
   }
 }
 
-function finalizeCompanyFactsStatements(rows: Map<string, FinancialStatement>, selectedFacts: Map<string, CompanyFactsEntry>, resolveEps: ReturnType<typeof createSecEpsBasisResolver>): FinancialStatement[] {
+const CASH_FLOW_INVESTING_TAGS = [
+  "NetCashProvidedByUsedInInvestingActivities",
+  "NetCashProvidedByUsedInInvestingActivitiesContinuingOperations",
+] as const;
+
+const CASH_FLOW_FINANCING_TAGS = [
+  "NetCashProvidedByUsedInFinancingActivities",
+  "NetCashProvidedByUsedInFinancingActivitiesContinuingOperations",
+] as const;
+
+const CASH_FLOW_CHANGE_TAGS = [
+  "CashCashEquivalentsRestrictedCashAndRestrictedCashEquivalentsPeriodIncreaseDecreaseIncludingExchangeRateEffect",
+  "CashCashEquivalentsRestrictedCashAndRestrictedCashEquivalentsPeriodIncreaseDecreaseExcludingExchangeRateEffect",
+  "CashAndCashEquivalentsPeriodIncreaseDecrease",
+] as const;
+
+const CAPEX_PRESENCE_TAGS = [
+  "PaymentsToAcquirePropertyPlantAndEquipment",
+  "PaymentsToAcquireProductiveAssets",
+  "PaymentsForConstructionInProcess",
+  "PaymentsToAcquireOtherPropertyPlantAndEquipment",
+  "PaymentsForProceedsFromNuclearFuel",
+  "PaymentsForNuclearFuel",
+  "PaymentsToAcquireOilAndGasPropertyAndEquipment",
+  "PaymentsToAcquireOilAndGasProperty",
+  "PaymentsToExploreAndDevelopOilAndGasProperties",
+  "PaymentsForCapitalImprovements",
+  "PaymentsToDevelopRealEstateAssets",
+  "PaymentsToAcquireRealEstate",
+  "PaymentsToAcquireAndDevelopRealEstate",
+  "PaymentsToAcquireMiningAssets",
+  "PaymentsToAcquireIntangibleAssets",
+  "PaymentsToDevelopSoftware",
+  "PaymentsForSoftware",
+  "PaymentsToAcquireTimberlands",
+  "PublicUtilitiesAllowanceForFundsUsedDuringConstructionCapitalizedCostOfEquity",
+  "PublicUtilitiesAllowanceForFundsUsedDuringConstructionCapitalizedInterest",
+] as const;
+
+interface CashFlowCapexContext {
+  hasVerifiedNoCapex: (fact: CompanyFactsEntry | undefined) => boolean;
+}
+
+function readCashFlowCapexContext(payload: unknown): CashFlowCapexContext {
+  const periodic = (tag: string) => companyFactsEntries(payload, tag, ["USD"]).filter(
+    (entry) => entry.accn && entry.start && entry.end && typeof entry.val === "number"
+      && /^(10-K|10-Q)(\/A)?$/.test(normalize(entry.form)),
+  );
+  const spanKey = (entry: CompanyFactsEntry) => `${entry.accn}:${entry.start}:${entry.end}`;
+  const investingSpans = new Set(CASH_FLOW_INVESTING_TAGS.flatMap((tag) => periodic(tag).map(spanKey)));
+  const financingSpans = new Set(CASH_FLOW_FINANCING_TAGS.flatMap((tag) => periodic(tag).map(spanKey)));
+  const cashChangeSpans = new Set(CASH_FLOW_CHANGE_TAGS.flatMap((tag) => periodic(tag).map(spanKey)));
+  const capexAccessions = new Set<string>();
+  const capexFiscalStarts = new Set<string>();
+  for (const tag of CAPEX_PRESENCE_TAGS) {
+    for (const entry of companyFactsEntries(payload, tag, ["USD"])) {
+      if (typeof entry.val !== "number" || !/^(10-K|10-Q)(\/A)?$/.test(normalize(entry.form))) continue;
+      if (entry.accn) capexAccessions.add(entry.accn);
+      if (entry.start && entry.end) capexFiscalStarts.add(entry.start);
+    }
+  }
+  return {
+    hasVerifiedNoCapex(fact) {
+      if (!fact?.accn || !fact.start || !fact.end) return false;
+      const key = spanKey(fact);
+      const hasCashFlowStatement = investingSpans.has(key) || (financingSpans.has(key) && cashChangeSpans.has(key));
+      if (!hasCashFlowStatement) return false;
+      if (capexAccessions.has(fact.accn)) return false;
+      if (capexFiscalStarts.has(fact.start)) return false;
+      return true;
+    },
+  };
+}
+
+function finalizeCompanyFactsStatements(
+  rows: Map<string, FinancialStatement>,
+  selectedFacts: Map<string, CompanyFactsEntry>,
+  resolveEps: ReturnType<typeof createSecEpsBasisResolver>,
+  cashFlowCapex: CashFlowCapexContext,
+): FinancialStatement[] {
   const statements = Array.from(rows.values()).sort((left, right) => left.date.localeCompare(right.date));
   for (const statement of statements) {
     const bases: Record<string, IncomeStatementSource["basis"]> = {
@@ -660,19 +739,29 @@ function finalizeCompanyFactsStatements(rows: Map<string, FinancialStatement>, s
       .sort((left, right) => left.filed!.localeCompare(right.filed!) || left.accn!.localeCompare(right.accn!))[0];
     if (anchor) statement.dateEvidence = { accessionNumber: anchor.accn!, filed: anchor.filed!, startDate: anchor.start! };
     if (
+      typeof statement.capitalExpenditure !== "number"
+      && typeof statement.operatingCashFlow === "number"
+      && cashFlowCapex.hasVerifiedNoCapex(selectedFacts.get(`${statement.date}:operatingCashFlow`))
+    ) {
+      statement.capitalExpenditure = 0;
+      const ocfAvailableAt = statement.fieldAvailability?.operatingCashFlow;
+      if (ocfAvailableAt) {
+        statement.fieldAvailability = {
+          ...(statement.fieldAvailability ?? {}),
+          capitalExpenditure: ocfAvailableAt,
+        };
+      }
+    }
+    if (
       typeof statement.freeCashFlow !== "number"
       && typeof statement.operatingCashFlow === "number"
+      && typeof statement.capitalExpenditure === "number"
     ) {
-      const hasCapex = typeof statement.capitalExpenditure === "number";
-      statement.freeCashFlow = hasCapex
-        ? statement.operatingCashFlow + statement.capitalExpenditure!
-        : statement.operatingCashFlow;
+      statement.freeCashFlow = statement.operatingCashFlow + statement.capitalExpenditure;
       const operatingCashFlowAvailableAt = statement.fieldAvailability?.operatingCashFlow;
       const capitalExpenditureAvailableAt = statement.fieldAvailability?.capitalExpenditure;
-      const derivedAvailableAt = hasCapex
-        ? (operatingCashFlowAvailableAt && capitalExpenditureAvailableAt
-          ? [operatingCashFlowAvailableAt, capitalExpenditureAvailableAt].sort().at(-1) : undefined)
-        : operatingCashFlowAvailableAt;
+      const derivedAvailableAt = operatingCashFlowAvailableAt && capitalExpenditureAvailableAt
+        ? [operatingCashFlowAvailableAt, capitalExpenditureAvailableAt].sort().at(-1) : undefined;
       if (derivedAvailableAt) {
         statement.fieldAvailability = {
           ...(statement.fieldAvailability ?? {}),
@@ -789,9 +878,10 @@ export function parseCompanyFactsFinancialStatements(payload: unknown): SecCompa
   const payloadRestatingDates = restatingFilingDates(allPayloadCompanyFacts(payload), samePayloadFigure);
   const fourthQuarters = fourthQuarterInputs.flatMap(({ fields, observations }) =>
     secFourthQuarters(fields, observations, payloadRestatingDates));
+  const cashFlowCapex = readCashFlowCapexContext(payload);
   return {
-    annualStatements: finalizeCompanyFactsStatements(annualRows, annualSelectedFacts, resolveEps),
-    quarterlyStatements: withGuardedFourthQuarters(finalizeCompanyFactsStatements(quarterlyRows, quarterlySelectedFacts, resolveEps), fourthQuarters),
+    annualStatements: finalizeCompanyFactsStatements(annualRows, annualSelectedFacts, resolveEps, cashFlowCapex),
+    quarterlyStatements: withGuardedFourthQuarters(finalizeCompanyFactsStatements(quarterlyRows, quarterlySelectedFacts, resolveEps, cashFlowCapex), fourthQuarters),
     fourthQuarters,
   };
 }
