@@ -20,7 +20,7 @@ import {
 import { serializeCsv } from "../utils/csv";
 import { portableCsv } from "./csv-export";
 import { logFailure } from "../utils/log-failure";
-import { formatReaderTime, isEpochMilliseconds, isZonedIsoDateTime } from "../utils/utc-time";
+import { assertUtcHeaderReadsUtc, formatReaderTime, isEpochMilliseconds, isZonedIsoDateTime } from "../utils/utc-time";
 import { formatFreshnessLine, withSavedCopy, type ReportFreshness } from "./pane-functions/freshness";
 import { savedCopyShownAt } from "../data/saved-copies";
 import { dataServiceUnreachable } from "../api-client/request";
@@ -480,6 +480,8 @@ function renderTextTable<Row extends Record<string, unknown>>(
 ): string {
   const resolvedColumns = textColumns(rows, columns);
   const cells = rows.map((row) => resolvedColumns.map((column) => formatTextCell(column, row, "table")));
+  // A header that names UTC prints UTC, never the reader's clock.
+  for (const column of resolvedColumns) assertUtcHeaderReadsUtc(() => column.header, () => rows.map((row) => formatTextCell(column, row, "table")));
   // A column no row fills is noise in a table; exports keep it, and so does plain output, whose
   // tables keep one shape from query to query with "—" in the empty cells.
   const filled = resolvedColumns
@@ -509,6 +511,7 @@ function renderTextRecords<Row extends Record<string, unknown>>(
   columns?: CliResultColumn<Row>[],
 ): string {
   const resolvedColumns = textColumns(rows, columns);
+  for (const column of resolvedColumns) assertUtcHeaderReadsUtc(() => column.header, () => rows.map((row) => formatTextCell(column, row, "record")));
   const valueWidth = statValueWidth(resolvedColumns.map((column) => [column.header, ""] as const));
   return rows
     .map((row) => renderStats(resolvedColumns.map((column): CliStatEntry => [

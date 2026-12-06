@@ -6,7 +6,10 @@ import { resetCrashReporterForTests } from "../telemetry/crash-reports";
 import { resetCloudPromptsForTests } from "../plugins/cloud-prompts";
 import { resetCloudPromptUiForTests } from "../plugins/cloud-ui";
 import { setCliAsciiLocaleOverride, setCliColorEnabledOverride, setCliPlainOverride, setCliWidthOverride } from "../utils/cli-output";
-import { setReaderClockZone } from "../utils/utc-time";
+import { setClockHeaderCheckForTests, setReaderClockZone } from "../utils/utc-time";
+
+// Every text table a test draws checks that a column headed in UTC prints UTC, not the reader's clock.
+setClockHeaderCheckForTests(true);
 
 /** `bun test` runs every file in one process, so module state outlives the file that set it. */
 beforeEach(() => {

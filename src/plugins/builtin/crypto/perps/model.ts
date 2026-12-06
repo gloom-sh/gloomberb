@@ -362,6 +362,8 @@ export const boardColumns = (width: number) => fitPerpColumns(BOARD_COLUMNS, BOA
 export const compareColumns = (width: number) => fitPerpColumns(COMPARE_COLUMNS, COMPARE_DROPS, width);
 export const rankingColumns = (width: number) => fitPerpColumns(RANKING_COLUMNS, ["openInterestUsd", "venue"], width);
 export const perpColumnLabel = (id: PerpColumnId) => PERP_COLUMNS[id].label;
+/** A time column's name on the reader's clock (`Observed`, headed `Observed SGT`); undefined for any other column. */
+export const perpColumnClock = (id: PerpColumnId) => PERP_COLUMNS[id].clockLabel;
 
 const SIGNED: Partial<Record<PerpColumnId, number>> = { fundingRate8h: 4, fundingApr: 2, premium: 3, oiChange24h: 2, priceChange24h: 2 };
 /** A board or comparison cell: the text the report prints, the number CSV exports, and the sign's tone. */

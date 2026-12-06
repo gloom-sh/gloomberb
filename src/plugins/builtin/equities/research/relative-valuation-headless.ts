@@ -8,7 +8,7 @@ import { MISSING_VALUE, formatCompact, formatCurrency, formatLevelPercent, forma
 import { loadHeadlessFinancials, loadHeadlessSymbols } from "../../shared/headless-market-data";
 import { quoteFreshnessFields } from "../../shared/report-freshness";
 import { extendedPriceColumn, extendedPrintTimeColumn } from "../../shared/extended-print";
-import { formatReaderWeekdayTime, readerZoneLabel } from "../../../../utils/utc-time";
+import { formatReaderWeekdayTime } from "../../../../utils/utc-time";
 import {
   RELATIVE_VALUATION_STALE_FUNDAMENTALS_NOTICE, RELATIVE_VALUATION_STALE_QUOTE_NOTICE, relativeValuationValues, type RelativeValuationGapKey,
 } from "./relative-valuation-model";
@@ -37,7 +37,7 @@ const extendedColumn = (session: ExtendedSession): HeadlessPaneColumn => extende
   session,
   (value, row) => [`${price(value, row)}${row.extendedMark ? " mid" : ""} ${percent(row.extendedChangePercent)}`,
     typeof row.extendedUpdatedAt === "number" ? formatReaderWeekdayTime(row.extendedUpdatedAt) : ""].filter(Boolean).join(" "),
-  { header: `${EXTENDED_SESSION_LABELS[session]} ${readerZoneLabel()}`, literalHeader: true },
+  { clockHeader: EXTENDED_SESSION_LABELS[session], literalHeader: true },
 );
 
 /**

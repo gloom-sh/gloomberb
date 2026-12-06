@@ -94,7 +94,45 @@ let hostZone: string | undefined;
 /** The zone every time reads in: the one the reader set (readerClockSetting, UTC included), else the host's. */
 export function readerClockZone(): string {
   // The host's is read once: a table asks for it for every cell it draws.
-  return clockZone ?? (hostZone ??= new Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC");
+  return probeZone ?? clockZone ?? (hostZone ??= new Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC");
+}
+
+/** A zone the clock-header check draws a column in for a moment (`assertUtcHeaderReadsUtc`), telling no listener. */
+let probeZone: string | null = null;
+/** Whether text tables check their UTC headers (`setClockHeaderCheckForTests`); off outside tests. */
+let clockHeaderCheck = false;
+/** +05:45: no zone a test pins reads any time the same as it does. */
+const PROBE_ZONE = "Asia/Kathmandu";
+const UTC_HEADER = /\bUTC\b/;
+
+/** Turns on the check that a text column headed in UTC prints UTC (`assertUtcHeaderReadsUtc`); the test preload does. */
+export function setClockHeaderCheckForTests(on: boolean): void {
+  clockHeaderCheck = on;
+}
+
+/**
+ * With the check on, throws where a text table's column is headed in UTC (`Observed UTC`) but draws the reader's
+ * clock. `header` and `draw` give its header and cells, both drawn again on a probe zone: a column in UTC draws the
+ * same cells, and a header that named the reader's zone (UTC, as tests read) names the probe's instead. A
+ * reader-clock column names the reader's zone in its header (a headless column's `clockHeader`), drawn with it.
+ */
+export function assertUtcHeaderReadsUtc(header: () => string, draw: () => readonly string[]): void {
+  if (!clockHeaderCheck) return;
+  const shownHeader = header();
+  if (!UTC_HEADER.test(shownHeader)) return;
+  const shown = draw();
+  probeZone = PROBE_ZONE;
+  let probed: { header: string; cells: readonly string[] };
+  try {
+    probed = { header: header(), cells: draw() };
+  } finally {
+    probeZone = null;
+  }
+  if (!UTC_HEADER.test(probed.header)) return;
+  const at = shown.findIndex((text, index) => text !== probed.cells[index]);
+  if (at >= 0) {
+    throw new Error(`Column "${shownHeader}" names UTC but draws the reader's clock ("${shown[at]}", "${probed.cells[at]}" on ${PROBE_ZONE}): head it with the reader's zone.`);
+  }
 }
 
 /** The reader's zone as a time beside it names it at `at`: `SGT`, `ET`, `CET` or `CEST`, `UTC`, else its city. */

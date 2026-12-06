@@ -7,7 +7,7 @@ import { cascadeClockLabel, DEPTH_COLUMN_IDS, depthBandTotals, depthBookReach, d
 import { boardSearchText, fetchPerpSelection, fetchPerpsBoard, fetchPerpsCompare, fetchPerpsDepth, fetchPerpsHistory, fetchPerpsLiquidations, fetchPerpsRankings, marketQuery, nearestPerpMarkets } from "./client";
 import { perpFreshness } from "./freshness";
 import { aprFootnote, ASSET_FILTERS, BOARD_COLUMNS, BOARD_SORTS, collectedVenueCount, COMPARE_COLUMNS, compact, exportTime, fundingSpread, HISTORY_METRICS, label, marketLabel, observed, openInterestFields, openingTab, PERP_TABS, perpCellText,
-  perpColumnLabel, percent, perpHistoryProText, positioningFields, price, RANKING_COLUMNS, rankingRows, RANKINGS, ratioText, share, time, uncoveredVenueNote, VENUES, venueAprSummary, venueName, venuesOf, IDENTITY_VENUES,
+  perpColumnClock, perpColumnLabel, percent, perpHistoryProText, positioningFields, price, RANKING_COLUMNS, rankingRows, RANKINGS, ratioText, share, time, uncoveredVenueNote, VENUES, venueAprSummary, venueName, venuesOf, IDENTITY_VENUES,
   type PerpColumnId } from "./model";
 import { dayFirstEntries } from "../../shared/day-entries";
 import { freePreviewNote } from "../../shared/free-preview";
@@ -35,7 +35,9 @@ const KEYS: Partial<Record<PerpColumnId, string>> = { market: "baseAsset", longS
 const DESCRIPTIONS: Partial<Record<PerpColumnId, string>> = { longShare: "Share of accounts net long on the contract, by each venue's own definition and hourly bucket" };
 // A narrow table keeps APR % on the row: the raw rates it annualises move under the row first, the per-interval one before the 8h one.
 const STACK_FIRST: Partial<Record<PerpColumnId, number>> = { fundingRate: 2, fundingRate8h: 1 };
-const perpColumn = (id: PerpColumnId): HeadlessPaneColumn => ({ key: KEYS[id] ?? id, header: perpColumnLabel(id), ...(RIGHT.has(id) ? { align: "right" as const } : {}),
+// A time column (Observed) draws the reader's clock and its text header names that zone; its export keeps `Observed UTC` and the instant.
+const perpColumn = (id: PerpColumnId): HeadlessPaneColumn => ({ key: KEYS[id] ?? id, header: perpColumnLabel(id),
+  ...(perpColumnClock(id) ? { clockHeader: perpColumnClock(id) } : {}), ...(RIGHT.has(id) ? { align: "right" as const } : {}),
   ...(DESCRIPTIONS[id] ? { description: DESCRIPTIONS[id] } : {}), ...(STACK_FIRST[id] ? { stackPriority: STACK_FIRST[id] } : {}), format: (_, row) => perpCellText(asMarket(row), id) });
 // One market's row keeps its full observation time, as it always printed.
 const MARKET_COLUMNS: HeadlessPaneColumn[] = BOARD_COLUMNS.filter((id) => id !== "oiChange24h").map((id) => id === "observedAt" ? timeColumn("observedAt", "Observed") : perpColumn(id));

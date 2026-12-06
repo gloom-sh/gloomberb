@@ -47,7 +47,7 @@ import type { ResolvedPaneFunction } from "./resolver";
 import { isRecord } from "../../utils/guards";
 import { displayTickerKey } from "../../utils/exchanges";
 import { splitSymbolWords } from "../symbol-args";
-import { formatReaderClock, formatReaderSpan, formatReaderTime, readerDate, readerZoneLabel } from "../../utils/utc-time";
+import { assertUtcHeaderReadsUtc, formatReaderClock, formatReaderSpan, formatReaderTime, readerDate, readerZoneLabel } from "../../utils/utc-time";
 import { formatDay } from "../../utils/day-format";
 import { MISSING_VALUE, formatCompact, formatSignificant } from "../../utils/format";
 import { deriveHeadlessFreshness, formatFreshnessLine, staleRowsText, withSavedCopy, type ReportFreshness } from "./freshness";
@@ -609,9 +609,12 @@ function renderRows(
   const all = withoutFillerColumns(rows, columnsFor(rows, ownColumns, fallbackColumns), cell);
   const columns = all.filter((column) => !column.underRow);
   const under = all.filter((column) => column.underRow);
+  const header = (column: HeadlessPaneColumn) => column.clockHeader ? `${column.clockHeader} ${readerZoneLabel()}` : column.textHeader ?? displayedHeader(column);
+  // A header that names UTC prints UTC; a column on the reader's clock names that zone (`clockHeader`).
+  for (const column of all) assertUtcHeaderReadsUtc(() => header(column), () => rows.map((row) => cell(row, column)));
   return renderTable(
     columns.map((column) => ({
-      header: column.clockHeader ? `${column.clockHeader} ${readerZoneLabel()}` : column.textHeader ?? displayedHeader(column),
+      header: header(column),
       align: column.align,
       width: column.width,
       shrink: column.shrink,

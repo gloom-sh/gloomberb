@@ -337,7 +337,8 @@ export function formatVisitTime(seenAt: number, now: number): string {
   if (days <= 0) return clock;
   if (days === 1) return `yesterday ${clock}`;
   if (days < 7) return formatReaderWeekdayTime(seenAt);
-  return formatShortDate(seenAt, { year: seenDay.slice(0, 4) === today.slice(0, 4) ? false : "numeric" });
+  // The reader's day itself, written as a calendar day, so no clock but the reader's can move it.
+  return formatShortDate(seenDay, { year: seenDay.slice(0, 4) === today.slice(0, 4) ? false : "numeric", utc: true });
 }
 
 /** The most observations a stored baseline is read with, whatever it holds. */
