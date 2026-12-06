@@ -154,3 +154,15 @@ test("malformed offering rows are discarded at the server boundary before normal
   const loaded = await fetchOfferingFilings(client, "VKTX");
   expect(offeringsAfter(loaded, "2026-06-30")).toEqual([{ form: "424B5", filed: "2026-06-30", accessionNumber: "valid" }]);
 });
+
+test("treats absent CapEx as zero when operating cash flow is present", () => {
+  const mlysQuarters: FinancialStatement[] = [
+    { date: "2025-12-31", currency: "USD", operatingCashFlow: -37_888_000 },
+    { date: "2026-03-31", currency: "USD", operatingCashFlow: -37_000_000 },
+    { date: "2026-06-30", currency: "USD", operatingCashFlow: -35_027_000 },
+    { date: "2026-09-30", currency: "USD", operatingCashFlow: -43_096_000, cashCashEquivalentsAndShortTermInvestments: 624_672_000 },
+  ];
+  const runway = cashRunway({ quarterlyStatements: mlysQuarters, annualStatements: [] })!;
+  expect(runway.quarter?.kind === "months" && runway.quarter.months).toBeCloseTo(43.48, 1);
+  expect(runway.trailing?.kind === "months" && runway.trailing.months).toBeCloseTo(48.99, 1);
+});

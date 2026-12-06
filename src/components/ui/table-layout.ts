@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState, type RefObject } from "react";
 import type { ScrollBoxRenderable } from "../../ui";
 import { clipToDisplayWidth, displayWidth } from "../../utils/format";
+import { readerZoneLabel } from "../../utils/utc-time";
 
 export interface TableWidthColumn {
   width: number;
@@ -9,14 +10,20 @@ export interface TableWidthColumn {
   fitFloor?: number;
   align?: string;
   label?: string;
+  /** Base header label for clock columns (`AS OF`), paired with the reader's active timezone (`AS OF CET`). */
+  clockLabel?: string;
 }
 
 const TRAILING_COLUMN_GUTTER_WIDTH = 1;
 const HIDDEN_COLUMNS = Symbol("hidden table columns");
 const UNFITTED_COLUMNS = Symbol("unfitted table columns");
 /** `restorable`: the table's own fit left it out, so its More draws it again; a pane's own choice needs a wider pane. */
-type HiddenColumn = { id: string; label: string; restorable?: boolean };
+type HiddenColumn = { id: string; label: string; clockLabel?: string; restorable?: boolean };
 type WithHiddenColumns = { [HIDDEN_COLUMNS]?: readonly HiddenColumn[] };
+
+function columnHeaderLabel(column: Pick<TableWidthColumn, "label" | "clockLabel">): string | undefined {
+  return column.clockLabel ? `${column.clockLabel} ${readerZoneLabel()}` : column.label;
+}
 
 export function unfittedTableColumns<C extends TableWidthColumn>(columns: readonly C[]): readonly C[] {
   type WithUnfittedColumns = C & { [UNFITTED_COLUMNS]?: readonly C[] };
@@ -35,7 +42,7 @@ function hiddenColumnEntries(columns: readonly TableWidthColumn[]): HiddenColumn
 }
 
 export function hiddenTableColumns(columns: readonly TableWidthColumn[]): string[] {
-  return hiddenColumnEntries(columns).map(({ label }) => label);
+  return hiddenColumnEntries(columns).map((entry) => columnHeaderLabel(entry) ?? entry.label);
 }
 
 export function hiddenTableColumnRows(columns: readonly TableWidthColumn[], itemCount: number): number {
@@ -71,8 +78,8 @@ export function hiddenTableColumnText(columns: readonly TableWidthColumn[], widt
 export function hiddenTableColumnDisclosure(columns: readonly TableWidthColumn[]): { restorable: string | null; pane: string | null } | null {
   const entries = hiddenColumnEntries(columns);
   if (!entries.length) return null;
-  const restorable = entries.filter((entry) => entry.restorable).map(({ label }) => label);
-  const pane = entries.filter((entry) => !entry.restorable).map(({ label }) => label);
+  const restorable = entries.filter((entry) => entry.restorable).map((entry) => columnHeaderLabel(entry) ?? entry.label);
+  const pane = entries.filter((entry) => !entry.restorable).map((entry) => columnHeaderLabel(entry) ?? entry.label);
   const hidden = (labels: readonly string[]) => `${labels.length} hidden · ${hiddenColumnNames(labels)}`;
   return {
     restorable: restorable.length ? hidden(restorable) : null,
@@ -87,7 +94,7 @@ export function markHiddenTableColumns<C extends TableWidthColumn & { id: string
   { restorable = false }: { restorable?: boolean } = {},
 ): C[] {
   const hidden = [...hiddenColumnEntries(original), ...original.filter(({ id }) => !shown.some((column) => column.id === id))
-    .map(({ id, label }) => ({ id, label: label?.trim() || id, ...(restorable ? { restorable: true } : {}) }))];
+    .map(({ id, label, clockLabel }) => ({ id, label: label?.trim() || id, ...(clockLabel ? { clockLabel } : {}), ...(restorable ? { restorable: true } : {}) }))];
   if (!shown[0] || !hidden.length) return shown;
   const marked = [Object.assign({ ...shown[0] }, { [HIDDEN_COLUMNS]: hidden }), ...shown.slice(1)];
   return restorable ? marked : keepUnfittedTableColumns(marked, unfittedTableColumns(original));
@@ -115,8 +122,9 @@ export function tableColumnLeadGap(
 /** Effective column width: at least its header label plus `HEADER_RESERVED_WIDTH`. */
 export function tableColumnWidth(column: TableWidthColumn): number {
   const width = Math.max(1, Math.floor(column.width));
-  if (!column.label) return width;
-  return Math.max(width, displayWidth(column.label) + HEADER_RESERVED_WIDTH);
+  const label = columnHeaderLabel(column);
+  if (!label) return width;
+  return Math.max(width, displayWidth(label) + HEADER_RESERVED_WIDTH);
 }
 
 function normalizeTableColumns<C extends TableWidthColumn>(columns: readonly C[]): C[] {
@@ -219,13 +227,14 @@ const FIT_TEXT_FLOOR = 12;
 export function tableColumnFitFloor(column: TableWidthColumn): number {
   const width = tableColumnWidth(column);
   if (!((column.flexGrow ?? 0) > 0)) return width;
-  const header = column.label ? displayWidth(column.label) + HEADER_RESERVED_WIDTH : 0;
+  const label = columnHeaderLabel(column);
+  const header = label ? displayWidth(label) + HEADER_RESERVED_WIDTH : 0;
   return Math.min(width, Math.max(header, column.fitFloor ?? Math.max(FIT_TEXT_FLOOR, Math.ceil(width / 2))));
 }
 
 /** True for "As of" date columns, which `fitColumnsToWidth` drops after ordinary unlabeled columns. */
 export function isAsOfColumn(column: TableWidthColumn): boolean {
-  return /^as of\b/i.test(column.label?.trim() ?? "");
+  return /^as of\b/i.test((column.clockLabel ?? column.label)?.trim() ?? "");
 }
 
 /** Proportionally narrows `flexGrow` columns toward their fit floors until total width fits `width`. */

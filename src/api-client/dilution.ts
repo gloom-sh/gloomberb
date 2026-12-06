@@ -1,4 +1,5 @@
-export type DilutionRiskTier = "low" | "moderate" | "elevated" | "high";
+export type DilutionRiskTier = "low" | "moderate" | "elevated" | "high" | "unindexed";
+export type DilutionShelfCoverage = "indexed" | "not_indexed" | "stale";
 type ShelfStatus = "active" | "expired" | "superseded";
 export type OfferingType =
   | "atm"
@@ -124,7 +125,9 @@ export interface DilutionCompanyPayload {
   cik: string | null;
   companyName: string;
   market: "US" | "HK";
-  asOfDate: string;
+  asOfDate: string | null;
+  shelvesCoverage?: DilutionShelfCoverage;
+  shelvesIndexedAt?: string | null;
   metrics: DilutionMetrics;
   shelves: DilutionShelfRow[];
   offerings: DilutionOfferingRow[];

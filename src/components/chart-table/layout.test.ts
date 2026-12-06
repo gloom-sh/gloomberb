@@ -2,6 +2,7 @@ import { expect, test } from "bun:test";
 import { displayWidth } from "../../utils/format";
 import { statCellLine } from "../ui/stat-grid";
 import { hiddenTableColumnText } from "../ui/table-layout";
+import { setReaderClockZone } from "../../utils/utc-time";
 import { chartTableLayout, fitChartTableColumns } from "./layout";
 
 // An empty table still draws its header and a line saying why, a blank row either side; no table draws nothing.
@@ -33,6 +34,23 @@ test("a chart table that drops columns for width names them above its header, an
   const wide = fitChartTableColumns(columns, 60, [["oi", "oiDate"]]);
   expect(wide.map((column) => column.id)).toEqual(columns.map((column) => column.id));
   expect(hiddenTableColumnText(wide)).toBeNull();
+
+  // Hidden clock columns reflect the active reader timezone instead of a hardcoded UTC label.
+  setReaderClockZone("Europe/Zurich");
+  try {
+    const clocked = fitChartTableColumns(
+      [
+        { id: "ticker", label: "TICKER", width: 10 },
+        { id: "last", label: "LAST", width: 10 },
+        { id: "as_of", label: "AS OF UTC", clockLabel: "AS OF", width: 10 },
+      ],
+      22,
+      ["as_of"],
+    );
+    expect(hiddenTableColumnText(clocked)).toMatch(/^1 hidden · AS OF (CET|CEST|UTC[+-]\d+)$/);
+  } finally {
+    setReaderClockZone(undefined);
+  }
 });
 
 // A stat cell's figure shows whole or not at all, at any width and on either renderer: a 720px capture at 2x drew

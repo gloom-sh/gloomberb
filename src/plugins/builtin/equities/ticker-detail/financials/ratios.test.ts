@@ -11,6 +11,7 @@ import {
   RATIO_TABS,
   buildRatioTableModel,
   evaluateRatio,
+  latestRunwayPeriodEnd,
   periodEndClose,
   ratioCellText,
   ratioPeriodEnd,
@@ -381,7 +382,7 @@ describe("financial ratios", () => {
     // With no line the tab reads, the quarter is no column of it: a header over "not reported" alone.
     const bare = createTestFinancials({
       ...financials,
-      quarterlyStatements: [{ date: "2025-09-30", totalRevenue: 0, operatingCashFlow: -94, cashAndCashEquivalents: 38 }, ...financials.quarterlyStatements.slice(1)],
+      quarterlyStatements: [{ date: "2025-09-30", totalRevenue: 0, cashAndCashEquivalents: 38 }, ...financials.quarterlyStatements.slice(1)],
     });
     expect(ratioTableForFinancials(bare, liquidity, "quarterly").periods.map(({ statement }) => statement.date)).toEqual(["2026-06-30", "2026-03-31", "2025-12-31"]);
     // Years have no quarter to read: the annual view keeps the trailing runway alone.
@@ -507,5 +508,23 @@ describe("financial ratios", () => {
     expect(resolveFinancialSectionKey("ratios")).toBe("profitability");
     expect(resolveFinancialSectionKey("bs")).toBe("balance");
     expect(resolveFinancialSectionKey("unknown")).toBe("income");
+  });
+
+  test("liquidity runway treats absent CapEx as zero and compares offering notes against the newest column", () => {
+    const liquidity = RATIO_TABS.find((tab) => tab.key === "liquidity")!;
+    const quarterly: FinancialStatement[] = [
+      { date: "2025-12-31", currency: "USD", totalRevenue: 0, operatingCashFlow: -37_888_000, cashCashEquivalentsAndShortTermInvestments: 656_600_000, currentLiabilities: 30_000_000 },
+      { date: "2026-03-31", currency: "USD", totalRevenue: 0, operatingCashFlow: -37_000_000, cashCashEquivalentsAndShortTermInvestments: 620_000_000, currentLiabilities: 30_000_000 },
+      { date: "2026-06-30", currency: "USD", totalRevenue: 0, operatingCashFlow: -35_027_000, cashCashEquivalentsAndShortTermInvestments: 670_000_000, currentLiabilities: 35_000_000 },
+      { date: "2026-09-30", currency: "USD", totalRevenue: 0, operatingCashFlow: -43_096_000, cashCashEquivalentsAndShortTermInvestments: 624_672_000, currentLiabilities: 55_000_000 },
+    ];
+    const annual: FinancialStatement[] = [
+      { date: "2025-12-31", currency: "USD", totalRevenue: 0, operatingCashFlow: -160_000_000, capitalExpenditure: -200_000, cashCashEquivalentsAndShortTermInvestments: 656_600_000, currentLiabilities: 30_000_000 },
+    ];
+    const table = ratioTableForFinancials({ annualStatements: annual, quarterlyStatements: quarterly, financialsCurrency: "USD" } as never, liquidity, "annual", []);
+    const ttmRunway = table.cells.get("runway-ttm")![0]!.value;
+    expect(typeof ttmRunway).toBe("number");
+    expect(ttmRunway as number).toBeCloseTo(48.99, 1);
+    expect(latestRunwayPeriodEnd(table)).toBe("2026-09-30");
   });
 });

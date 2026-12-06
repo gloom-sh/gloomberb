@@ -662,13 +662,17 @@ function finalizeCompanyFactsStatements(rows: Map<string, FinancialStatement>, s
     if (
       typeof statement.freeCashFlow !== "number"
       && typeof statement.operatingCashFlow === "number"
-      && typeof statement.capitalExpenditure === "number"
     ) {
-      statement.freeCashFlow = statement.operatingCashFlow + statement.capitalExpenditure;
+      const hasCapex = typeof statement.capitalExpenditure === "number";
+      statement.freeCashFlow = hasCapex
+        ? statement.operatingCashFlow + statement.capitalExpenditure!
+        : statement.operatingCashFlow;
       const operatingCashFlowAvailableAt = statement.fieldAvailability?.operatingCashFlow;
       const capitalExpenditureAvailableAt = statement.fieldAvailability?.capitalExpenditure;
-      const derivedAvailableAt = operatingCashFlowAvailableAt && capitalExpenditureAvailableAt
-        ? [operatingCashFlowAvailableAt, capitalExpenditureAvailableAt].sort().at(-1) : undefined;
+      const derivedAvailableAt = hasCapex
+        ? (operatingCashFlowAvailableAt && capitalExpenditureAvailableAt
+          ? [operatingCashFlowAvailableAt, capitalExpenditureAvailableAt].sort().at(-1) : undefined)
+        : operatingCashFlowAvailableAt;
       if (derivedAvailableAt) {
         statement.fieldAvailability = {
           ...(statement.fieldAvailability ?? {}),

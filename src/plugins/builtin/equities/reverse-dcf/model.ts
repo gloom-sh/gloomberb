@@ -41,10 +41,12 @@ const MIN_GROWTH = -0.5, MAX_GROWTH = 1;
  */
 export interface FcfMarginBasis {
   source: "company" | "chosen" | "default";
-  /** Trailing free cash flow over trailing revenue, when that ratio is a margin. */
+  /** Trailing or fiscal-year free cash flow over revenue, when that ratio is a margin. */
   company: number | null;
   /** Why `company` is missing. */
   gap: string | null;
+  /** Period label when the company margin comes from a fiscal year (e.g. "FY2025") rather than TTM. */
+  periodLabel?: string;
 }
 
 /**
@@ -162,10 +164,13 @@ function latestFiscalYearFcf(
   financials: TickerFinancials,
   fundamentals: Pick<Fundamentals, "ttmConversion"> | undefined,
   currency: string | null,
-): (NonNullable<ReverseDcfModel["fiscalYearFcf"]> & { stated: number; from: string; rate: number | null }) | null {
+): (NonNullable<ReverseDcfModel["fiscalYearFcf"]> & { stated: number; from: string; rate: number | null; revenue: number | null }) | null {
   const last = annualFreeCashFlows(financials).at(-1);
   const converted = last ? statementInCurrency(last.freeCashFlow!, last.currency ?? financials.financialCurrency, fundamentals, currency) : null;
-  return last && converted ? { value: converted.value, stated: last.freeCashFlow!, from: converted.from, rate: converted.rate,
+  const revenue = last && finite(last.totalRevenue)
+    ? statementInCurrency(last.totalRevenue, last.currency ?? financials.financialCurrency, fundamentals, currency)?.value ?? null
+    : null;
+  return last && converted ? { value: converted.value, stated: last.freeCashFlow!, from: converted.from, rate: converted.rate, revenue,
     label: fiscalPeriodLabel(last.date, "annual", fiscalYearEndMonth(financials.annualStatements)) } : null;
 }
 
@@ -239,7 +244,7 @@ function fallbackFreeCashFlow(
   const year = latestFiscalYearFcf(financials, fundamentals, currency);
   const latestYear = financials.annualStatements.reduce<string>((max, row) => row.date > max ? row.date : max, "");
   if (!year || annualFreeCashFlows(financials).at(-1)?.date !== latestYear) return null;
-  return { value: year.value, basis: { kind: "fiscal-year", label: year.label,
+  return { value: year.value, ...(year.revenue != null ? { revenue: year.revenue } : {}), basis: { kind: "fiscal-year", label: year.label,
     note: `Free cash flow is ${year.label}'s, ${convertedText(year.stated, year.value, year.from, year.rate, currency)}:`
       + ` the company reports half-yearly and no trailing twelve months are served.` } };
 }
@@ -298,8 +303,9 @@ export function formatFcfMargin(margin: number): string {
 /** The margin behind the implied revenue and where it is from, as the pane and `fn RDCF` say it: `55.2% FCF margin (company TTM)`. */
 export function describeFcfMargin(margin: number, basis: FcfMarginBasis): string {
   const company = basis.company == null ? "" : formatFcfMargin(basis.company);
-  const source = basis.source === "company" ? "company TTM"
-    : basis.source === "chosen" ? `chosen${company ? `; company TTM ${company}` : ""}`
+  const companyPeriod = basis.periodLabel ?? "TTM";
+  const source = basis.source === "company" ? `company ${companyPeriod}`
+    : basis.source === "chosen" ? `chosen${company ? `; company ${companyPeriod} ${company}` : ""}`
     : `default; ${basis.gap ?? "company margin unavailable"}`;
   return `${formatFcfMargin(margin)} FCF margin (${source})`;
 }
@@ -339,12 +345,17 @@ export function projectReverseDcf(
   const currency = fundamentals?.financialCurrency ?? financials?.financialCurrency ?? null;
   const fallback = financials && !finite(fundamentals?.freeCashFlow) ? fallbackFreeCashFlow(financials, fundamentals, currency, options.symbol) : null;
   const freeCashFlow = fundamentals?.freeCashFlow ?? fallback?.value ?? null;
-  // A trailing figure from the year and the half is the company's TTM FCF; a fiscal year's is not, so its margin is not taken.
-  // Four filed quarters' free cash flow is over the same quarters' revenue, not a trailing block's newer one.
-  const company = trailingFcfMargin(fallback?.basis.kind === "trailing"
-    ? { ...fundamentals, freeCashFlow: fallback.value, ...fallback.revenue !== undefined ? { revenue: fallback.revenue ?? undefined } : {} } : fundamentals);
+  // A trailing figure from the year and the half is the company's TTM FCF; for a half-yearly reporter falling back to
+  // its latest fiscal year, use that same fiscal year's FCF over that fiscal year's revenue when both are on file.
+  const fyMargin = fallback?.basis.kind === "fiscal-year" && fallback.revenue != null;
+  const company = trailingFcfMargin(
+    fallback?.basis.kind === "trailing" || fyMargin
+      ? { ...fundamentals, freeCashFlow: fallback!.value, ...fallback!.revenue !== undefined ? { revenue: fallback!.revenue ?? undefined } : {} }
+      : fundamentals,
+  );
   const fcfMargin = options.fcfMargin ?? company.margin ?? DEFAULT_FCF_MARGIN;
   const fcfMarginBasis: FcfMarginBasis = { company: company.margin, gap: company.gap,
+    ...(fyMargin && company.margin != null ? { periodLabel: fallback!.basis.label } : {}),
     source: options.fcfMargin != null ? "chosen" : company.margin != null ? "company" : "default" };
   // The EV `fundamentals` and RV show (listingEnterpriseValue): the served one, or in place of a withdrawn one, market cap +
   // debt - cash on the latest balance sheet, labelled with its date and its inputs in a note.

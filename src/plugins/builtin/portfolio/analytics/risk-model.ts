@@ -1195,6 +1195,17 @@ export function buildPortfolioRisk(
       )
     : null;
   warnings.push(...(greeks?.warnings ?? []));
+  // Returns are stated in the portfolio currency: a holding native to that currency is not FX-converted,
+  // while one in another currency converts via USD into the portfolio currency (one leg when either is USD).
+  const returnFxPairs = (row: PortfolioRiskHolding): string | null => {
+    const native = resolveCurrencyUnit(row.convertedFrom ?? row.currency).currency;
+    if (native === portfolio.currency) return null;
+    const pairs = [
+      row.convertedFrom ? accountFxPair(native) : null,
+      account?.pair ?? (portfolio.currency !== "USD" ? accountFxPair(portfolio.currency) : null),
+    ].filter((pair): pair is string => !!pair);
+    return pairs.length ? pairs.join(" and ") : "FX";
+  };
   const rows: Record<RiskView, RiskDisplayRow[]> = {
     risk: metrics.map((row) => {
       // VaR and expected shortfall are a one-day loss on the covered basket's current value, in the portfolio currency:
@@ -1227,24 +1238,27 @@ export function buildPortfolioRisk(
     })),
     // Largest current value first, left-out holdings and each currency's cash in place; unvalued ones last.
     holdings: [
-      ...holdings.map((row) => ({
-        size: row.marketValue,
-        row: {
-          id: row.id,
-          label: row.symbol,
-          value: row.weight == null ? null : row.weight * 100,
-          unit: "% basket",
-          percentile: null,
-          asOf: row.priceAsOf,
-          detail: row.leftOut
-            ? row.leftOut
-            : [`${row.quantity} shares; ${formatNumber(row.value ?? undefined)} ${portfolio.currency}${row.markSource === "close" || row.markSource === "regular-close" ?
-              row.notionalFx?.length ? ` (stock close ${row.priceAsOf})` : ` at ${row.priceAsOf} close` : ""}`,
-              ...(row.notionalFx?.length ? [`Notional FX: ${row.notionalFx.join("; ")}`] : []),
-              `Returns${row.convertedFrom ? ` at daily ${accountFxPair(resolveCurrencyUnit(row.convertedFrom).currency) ?? "FX"} closes` : ""} to ${row.historyAsOf}`].join("; "),
-          ...(row.leftOut ? { leftOut: row.leftOut } : {}),
-        } as RiskDisplayRow,
-      })),
+      ...holdings.map((row) => {
+        const fxPairs = returnFxPairs(row);
+        return {
+          size: row.marketValue,
+          row: {
+            id: row.id,
+            label: row.symbol,
+            value: row.weight == null ? null : row.weight * 100,
+            unit: "% basket",
+            percentile: null,
+            asOf: row.priceAsOf,
+            detail: row.leftOut
+              ? row.leftOut
+              : [`${row.quantity} shares; ${formatNumber(row.value ?? undefined)} ${portfolio.currency}${row.markSource === "close" || row.markSource === "regular-close" ?
+                row.notionalFx?.length ? ` (stock close ${row.priceAsOf})` : ` at ${row.priceAsOf} close` : ""}`,
+                ...(row.notionalFx?.length ? [`Notional FX: ${row.notionalFx.join("; ")}`] : []),
+                `Returns${fxPairs ? ` at daily ${fxPairs} closes` : ""} to ${row.historyAsOf}`].join("; "),
+            ...(row.leftOut ? { leftOut: row.leftOut } : {}),
+          } as RiskDisplayRow,
+        };
+      }),
       ...cashHoldings.map((row) => {
         const amount = `${formatNumber(row.amount)} ${row.currency}`;
         const foreign = resolveCurrencyUnit(row.currency).currency !== portfolio.currency;

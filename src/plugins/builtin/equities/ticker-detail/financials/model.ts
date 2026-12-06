@@ -1006,6 +1006,8 @@ export function financialStatementPeriods(
 function hasLeadLine(lead: FinancialRowDef, statement: FinancialStatement): boolean {
   if (hasFinancialRowValue(lead, [statement])) return true;
   const key = isFinancialGroup(lead) ? lead.summaryKey : lead.key;
+  // A cash-flow statement with operating cash flow reported is on file even when CapEx is zero/omitted.
+  if (key === "freeCashFlow" && Number.isFinite(statement.operatingCashFlow)) return true;
   const fill = statement.filledFrom;
   if (!key || fill?.source !== "results") return false;
   if (fill.omitted?.some((field) => field === key)) return true;

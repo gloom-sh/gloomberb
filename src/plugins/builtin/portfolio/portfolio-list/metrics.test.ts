@@ -4,7 +4,8 @@ import { createDefaultConfig, type ColumnConfig } from "../../../../types/config
 import type { Quote, TickerFinancials } from "../../../../types/financials";
 import type { TickerRecord } from "../../../../types/ticker";
 import { blendHex, colors } from "../../../../theme/colors";
-import { buildPortfolioSummaryNotices, buildPortfolioSummarySegments, summaryRowCells } from "./summary";
+import { buildPortfolioFxFooterSegment, buildPortfolioSummaryNotices, buildPortfolioSummarySegments, summaryRowCells } from "./summary";
+import { costBasisFxLabel, costBasisFxNotes } from "./cli/render";
 import { adoptHeldPortfolioCurrencies } from "../../../../portfolio/mutations";
 import {
   calculatePortfolioSummaryTotals,
@@ -1018,4 +1019,60 @@ test("a lira book's day move holds the dollar's move on the day for a dollar hol
   expect(book.dailyPnl).toBeCloseTo(moved.dailyPnl + 50 * 10 * 50, 6);
   expect(getSortValue({ id: "day_pnl", label: "DAY", width: 10, align: "right" }, es, financials.get("ES=F"),
     { ...context, futuresTerms: terms, futuresTermsVersion: 1 })).toBeCloseTo(50 * 10 * 50, 6);
+});
+
+test("multi-currency CHF portfolio footer surfaces active FX rate and date, and cost-basis FX notes group purchase-date lots", () => {
+  const asOf = Date.UTC(2026, 11, 4, 21, 59, 0);
+  const now = Date.UTC(2026, 11, 6, 6, 0, 0);
+  const segment = buildPortfolioFxFooterSegment({
+    conversionCurrencies: ["CHF", "USD"],
+    baseCurrency: "CHF",
+    exchangeRates: new Map([["USD", 1], ["CHF", 1 / 0.85266]]),
+    readEntry: (currency) => currency === "CHF"
+      ? { data: 1 / 0.85266, asOf, fetchedAt: asOf, phase: "ready", staleAt: now + 60_000 } as QueryEntry<number>
+      : undefined,
+    now,
+  });
+  expect(segment?.id).toBe("fx-rates");
+  expect(segment?.parts[0]?.text).toContain("FX USD/CHF 0.85266");
+  expect(segment?.parts[0]?.text).toContain("Fri 4 Dec");
+  expect(segment?.variants?.[0]?.[0]?.text).toContain("FX USD/CHF 0.85266");
+
+  // Single-currency book emits no FX footer segment.
+  expect(buildPortfolioFxFooterSegment({
+    conversionCurrencies: ["CHF"],
+    baseCurrency: "CHF",
+    exchangeRates: new Map([["CHF", 1 / 0.85266]]),
+    readEntry: () => undefined,
+    now,
+  })).toBeNull();
+
+  const mlys = createTestTicker("MLYS", "Mineralys", { exchange: "NASDAQ", currency: "USD" });
+  const xbi = createTestTicker("XBI", "SPDR Biotech", { exchange: "ARCA", currency: "USD" });
+  const rop = createTestTicker("ROP", "Roche", { exchange: "SWX", currency: "CHF" });
+  const positions = [
+    {
+      ticker: mlys,
+      position: { portfolio: "chf", shares: 20_000, avgCost: 18.5, currency: "USD", broker: "manual" as const, dateAcquired: "2026-06-15" },
+      metrics: { positionCurrency: "USD" },
+      costFx: { rate: 0.79474, currency: "CHF" },
+    },
+    {
+      ticker: xbi,
+      position: { portfolio: "chf", shares: 3_000, avgCost: 140, currency: "USD", broker: "manual" as const, dateAcquired: "2026-06-15" },
+      metrics: { positionCurrency: "USD" },
+      costFx: { rate: 0.79474, currency: "CHF" },
+    },
+    {
+      ticker: rop,
+      position: { portfolio: "chf", shares: 1_000, avgCost: 350, currency: "CHF", broker: "manual" as const, dateAcquired: "2026-06-15" },
+      metrics: { positionCurrency: "CHF" },
+      costFx: undefined,
+    },
+  ] as Parameters<typeof costBasisFxNotes>[0]["positions"];
+  expect(costBasisFxLabel(positions[0]!)).toBe("USD/CHF 0.79474 · 15 Jun 2026 close");
+  expect(costBasisFxLabel(positions[2]!)).toBeNull();
+  expect(costBasisFxNotes({ positions }, (symbols) => [...symbols].join(", "))).toEqual([
+    "Cost-basis FX: USD/CHF 0.79474 · 15 Jun 2026 close (MLYS, XBI)",
+  ]);
 });

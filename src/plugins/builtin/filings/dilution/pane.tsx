@@ -16,6 +16,7 @@ import {
 import { dayCell } from "../../../../components/ui/day-cell";
 import { handleRefreshKey, loadingErrorFooterInfo } from "../../../../components/data-table/table-pane";
 import { useAsyncResource } from "../../../../react/async-resource";
+import { useRemoteUiNode } from "../../../../remote/semantic-tree";
 import { usePaneTickerIdentity } from "../../../../state/hooks/pane-ticker";
 import { useThemeColors } from "../../../../theme/theme-context";
 import type { PaneProps } from "../../../../types/plugin";
@@ -33,12 +34,14 @@ import {
   fmtShares,
   fmtUsd,
   form144Columns,
+  isShelvesUnindexed,
   offeringColumns,
   offeringTypeShort,
   riskTierLabel,
   scannerShelfColumns,
   shelfCapacitySummary,
   shelfColumns,
+  shelvesCoverageNote,
   type DilutionTab,
 } from "./model";
 
@@ -166,13 +169,49 @@ export function DilutionPane({ width, height, focused }: PaneProps) {
   );
 
   const overviewStats = useMemo<StatItem[]>(() => {
-    if (!metrics) return [];
-    const tierTone = metrics.riskTier === "high" ? "negative" : metrics.riskTier === "elevated" ? "warning" : metrics.riskTier === "low" ? "positive" : undefined;
+    if (!company || !metrics) return [];
+    const unindexed = isShelvesUnindexed(company);
+    const notIndexedDetail = company.shelvesIndexedAt ? `since ${company.shelvesIndexedAt}` : "SEC shelves";
+    const tierTone = unindexed
+      ? undefined
+      : metrics.riskTier === "high"
+        ? "negative"
+        : metrics.riskTier === "elevated"
+          ? "warning"
+          : metrics.riskTier === "low"
+            ? "positive"
+            : undefined;
     return [
-      { id: "overhang", essential: true, label: "Overhang", value: `${riskTierLabel(metrics.riskTier)}${metrics.overhangPctOfMarketCap != null ? ` (${fmtPct(metrics.overhangPctOfMarketCap, 1)})` : ""}`, tone: tierTone },
-      { id: "shelves", essential: true, label: "Shelves", value: `${metrics.activeShelfCount} active`, detail: metrics.hasWksiShelf ? "WKSI S-3ASR" : metrics.babyShelfRestricted ? "I.B.6 1/3 cap" : "S-3" },
-      { id: "atm", essential: true, label: "ATM Capacity", value: metrics.atmCapacityUsd > 0 ? fmtUsd(metrics.atmCapacityUsd) : "None", detail: `${metrics.activeAtmCount} prog.`, tone: metrics.activeAtmCount > 0 ? "warning" : undefined },
-      { id: "offerings-12m", label: "12m Offered", value: fmtUsd(metrics.offerings12mUsd), detail: `${metrics.offerings12mCount} filings` },
+      {
+        id: "overhang",
+        essential: true,
+        label: "Overhang",
+        value: unindexed
+          ? "NOT INDEXED"
+          : `${riskTierLabel(metrics.riskTier)}${metrics.overhangPctOfMarketCap != null ? ` (${fmtPct(metrics.overhangPctOfMarketCap, 1)})` : ""}`,
+        tone: tierTone,
+      },
+      {
+        id: "shelves",
+        essential: true,
+        label: "Shelves",
+        value: unindexed ? "Not indexed" : `${metrics.activeShelfCount} active`,
+        detail: unindexed ? notIndexedDetail : metrics.hasWksiShelf ? "WKSI S-3ASR" : metrics.babyShelfRestricted ? "I.B.6 1/3 cap" : "S-3",
+      },
+      {
+        id: "atm",
+        essential: true,
+        label: "ATM Capacity",
+        value: unindexed ? "Not indexed" : metrics.atmCapacityUsd > 0 ? fmtUsd(metrics.atmCapacityUsd) : "None",
+        detail: unindexed ? notIndexedDetail : `${metrics.activeAtmCount} prog.`,
+        tone: !unindexed && metrics.activeAtmCount > 0 ? "warning" : undefined,
+      },
+      {
+        id: "offerings-12m",
+        label: "12m Offered",
+        value: unindexed ? "Not indexed" : fmtUsd(metrics.offerings12mUsd),
+        detail: unindexed ? notIndexedDetail : `${metrics.offerings12mCount} filings`,
+      },
       { id: "form144-90d", essential: true, label: "Form 144 (90d)", value: fmtUsd(metrics.form144Value90dUsd), detail: `${metrics.form144Count90d} notices`, tone: metrics.form144Value90dUsd > 0 ? "negative" : undefined },
       ...(metrics.nextLockupExpiryDate
         ? [{ id: "lockup", label: "Next Lock-Up", value: metrics.nextLockupExpiryDate, detail: metrics.nextLockupDays != null ? `${metrics.nextLockupDays}d` : undefined, tone: (metrics.nextLockupDays ?? 999) <= 45 ? ("negative" as const) : undefined }]
@@ -180,7 +219,39 @@ export function DilutionPane({ width, height, focused }: PaneProps) {
           ? [{ id: "hk-deposits", label: "HK Deposits", value: `${metrics.hkDepositCount90d} (max +${fmtPct(metrics.hkDepositMaxPct, 2)})`, tone: "warning" as const }]
           : []),
     ];
-  }, [metrics]);
+  }, [company, metrics]);
+
+  const unindexedShelves = company ? isShelvesUnindexed(company) : false;
+  const emptyShelvesTitle = company
+    ? unindexedShelves
+      ? `${shelvesCoverageNote(company)} for ${company.symbol}.`
+      : "No SEC shelf registrations on record."
+    : "No SEC shelf registrations on record.";
+  const emptyOfferingsTitle = company
+    ? unindexedShelves
+      ? `${shelvesCoverageNote(company)} for ${company.symbol}.`
+      : `No 424B5/424B7 offerings recorded for ${company.symbol}.`
+    : "No 424B5/424B7 offerings recorded.";
+  // When company metrics/Form 144 notices render even though the active sub-table
+  // has no rows, the pane still answered with real company dilution data.
+  const hasCompanyAnswer = Boolean(
+    company && !companyRes.loading && !companyRes.error && (
+      company.form144.length > 0
+      || company.offerings.length > 0
+      || company.shelves.length > 0
+      || company.lockups.length > 0
+      || company.hkDeposits.length > 0
+      || !unindexedShelves
+    ),
+  );
+  const emptyTabAnswer = activeTab === "overview" && hasCompanyAnswer && (company?.shelves.length ?? 0) === 0
+    ? { label: "Shelf registrations", text: emptyShelvesTitle }
+    : activeTab === "offerings" && hasCompanyAnswer && (company?.offerings.length ?? 0) === 0
+      ? { label: "Offerings", text: emptyOfferingsTitle }
+      : activeTab === "form144" && hasCompanyAnswer && filteredCompany144.length === 0
+        ? { label: "Form 144 notices", text: `No Form 144 notices on record for ${company?.symbol ?? symbol}.` }
+        : null;
+  useRemoteUiNode(emptyTabAnswer ? { role: "report-empty-answer", label: emptyTabAnswer.label, getMetadata: () => ({ text: emptyTabAnswer.text }) } : null);
 
   const shelfCols = useMemo(() => shelfColumns(width), [width]);
   const offCols = useMemo(() => offeringColumns(width), [width]);
@@ -270,8 +341,8 @@ export function DilutionPane({ width, height, focused }: PaneProps) {
                 <Box flexDirection="column" flexGrow={1} minHeight={0}>
                   <StatGrid items={overviewStats} width={width} />
                   <Box flexDirection="row" paddingX={1} paddingY={0} gap={2}>
-                    <Text fg={colors.textDim}>{shelfCapacitySummary(metrics)}</Text>
-                    {capacityBar ? <Text fg={colors.warning}>{capacityBar}</Text> : null}
+                    <Text fg={colors.textDim}>{shelfCapacitySummary(metrics, company)}</Text>
+                    {!unindexedShelves && capacityBar ? <Text fg={colors.warning}>{capacityBar}</Text> : null}
                   </Box>
                   {metrics.signals.slice(0, 2).map((sig) => (
                     <Notice key={sig} tone={metrics.riskTier === "high" ? "warning" : "muted"}>{sig}</Notice>
@@ -281,7 +352,7 @@ export function DilutionPane({ width, height, focused }: PaneProps) {
                     columns={shelfCols}
                     items={company.shelves}
                     onActivate={openRowFiling}
-                    emptyStateTitle="No SEC shelf registrations on record."
+                    emptyStateTitle={emptyShelvesTitle}
                     renderCell={(row, col): DataTableCell => {
                       switch (col.id) {
                         case "form": return { text: row.isWksi ? `${row.form}*` : row.form, color: colors.textBright, attributes: TextAttributes.BOLD };
@@ -305,7 +376,7 @@ export function DilutionPane({ width, height, focused }: PaneProps) {
                   columns={offCols}
                   items={company.offerings}
                   onActivate={openRowFiling}
-                  emptyStateTitle={`No 424B5/424B7 offerings recorded for ${company.symbol}.`}
+                  emptyStateTitle={emptyOfferingsTitle}
                   renderCell={(row, col): DataTableCell => {
                     switch (col.id) {
                       case "filed": return dayCell(row.filingDate);

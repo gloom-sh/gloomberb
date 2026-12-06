@@ -7,8 +7,13 @@ import type { BrokerConnectionStatus } from "../../../../../types/broker";
 import type { TickerFinancials } from "../../../../../types/financials";
 import type { Portfolio, TickerRecord } from "../../../../../types/ticker";
 import type { BrokerAccount, BrokerCashBalance } from "../../../../../types/trading";
-import { formatClockTime, formatShortDate } from "../../../../../utils/datetime-format";
-import { displayWidth, formatPercentRaw } from "../../../../../utils/format";
+import { formatClockTime, formatShortDate, readerStampParts } from "../../../../../utils/datetime-format";
+import { convertCurrency, displayWidth, formatPercentRaw } from "../../../../../utils/format";
+import { baseConversionLabel } from "../../../../../cli/base-conversion-label";
+import { formatFxRate } from "../../../../../cli/fx-pair";
+import { quotedFxPair } from "../../../../../utils/currency-pair";
+import { heldCurrencyUnit } from "../../../../../utils/currency-units";
+import type { QueryEntry } from "../../../../../market-data/result-types";
 import { getBrokerInstance } from "../../../../../utils/broker-instances";
 import {
   resolvePortfolioAccountMetrics,
@@ -20,7 +25,7 @@ import {
 import { formatPortfolioAmount, type PortfolioSummaryTotals } from "./totals";
 import { formatAllocationDrift, formatAllocationWeight, type PortfolioCashLine } from "../../../../../portfolio/allocation";
 import { quoteSourceFooterSegment } from "../../../shared/source-footer";
-import { fxStatusLabel, type FxRateStatus } from "../../../../../utils/fx-status";
+import { fxStatusLabel, isFxRateStale, type FxRateStatus } from "../../../../../utils/fx-status";
 import { t } from "../../../../../i18n";
 import type { PortfolioValuationBasis } from "../../../../../portfolio/valuation-basis";
 
@@ -491,6 +496,65 @@ export function buildPortfolioFooterSegments({
   if (refreshingSize > 0) return [...accountStatus, { id: "refresh", progress: true, parts: [{ text: "Refreshing...", tone: "muted" }] }];
   const quoted = quoteSourceFooterSegment(quotes, { id: "refresh", dated: false });
   return quoted ? [...accountStatus, quoted] : accountStatus;
+}
+
+/**
+ * Active FX rate(s) converting holdings into a multi-currency portfolio's display
+ * currency, dated by the oldest leg observation so the TUI pane always states the
+ * rate and observation time behind its totals.
+ */
+export function buildPortfolioFxFooterSegment({
+  conversionCurrencies,
+  baseCurrency,
+  exchangeRates,
+  readEntry,
+  now = Date.now(),
+}: {
+  conversionCurrencies: readonly string[];
+  baseCurrency: string;
+  exchangeRates: ReadonlyMap<string, number>;
+  readEntry: (currency: string) => QueryEntry<number> | null | undefined;
+  now?: number;
+}): PaneFooterSegment | null {
+  const target = heldCurrencyUnit(baseCurrency).currency;
+  const sources = [...new Set(conversionCurrencies.map((code) => heldCurrencyUnit(code).currency))]
+    .filter((code) => code && code !== target)
+    .sort();
+  if (sources.length === 0) return null;
+
+  const full: string[] = [];
+  const compact: string[] = [];
+  const bare: string[] = [];
+  for (const from of sources) {
+    const rate = convertCurrency(1, from, target, exchangeRates);
+    if (!Number.isFinite(rate) || rate <= 0) continue;
+    const legs = [from, target].filter((code) => code !== "USD").map((code) => readEntry(code));
+    const times = legs.map((entry) => entry?.asOf).filter((asOf): asOf is number => typeof asOf === "number" && Number.isFinite(asOf));
+    const asOf = times.length === legs.length && times.length > 0 ? Math.min(...times) : null;
+    const stale = legs.some((entry) => isFxRateStale(entry, now));
+    const quoted = quotedFxPair(from, target, rate);
+    const rateText = `${quoted.pair} ${formatFxRate(quoted.rate)}`;
+    full.push(baseConversionLabel({ currency: from, baseCurrency: target, rate, asOf, stale }));
+    const stamp = asOf != null ? readerStampParts(asOf, now) : null;
+    const shortTime = stamp ? (stamp.day || stamp.time) : null;
+    compact.push(`${rateText}${shortTime ? ` · ${shortTime}` : ""}${stale ? " (stale)" : ""}`);
+    bare.push(`${rateText}${stale ? " (stale)" : ""}`);
+  }
+  if (full.length === 0) return null;
+
+  const shown = (items: readonly string[]) => items.length <= 2 ? items.join("; ") : `${items.slice(0, 2).join("; ")} +${items.length - 2}`;
+  const title = `FX ${full.join("; ")}`;
+  return {
+    id: "fx-rates",
+    title,
+    holdsPlace: true,
+    capture: true,
+    parts: [{ text: `FX ${shown(full)}`, tone: "muted" }],
+    variants: [
+      [{ text: `FX ${shown(compact)}`, tone: "muted" }],
+      [{ text: `FX ${shown(bare)}`, tone: "muted" }],
+    ],
+  };
 }
 
 const MAX_NOTICE_SYMBOLS = 12;

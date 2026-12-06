@@ -1,4 +1,5 @@
 import type {
+  DilutionCompanyPayload,
   DilutionMetrics,
   DilutionRiskTier,
   OfferingType,
@@ -61,11 +62,30 @@ export function riskTierLabel(tier: DilutionRiskTier): string {
     case "high": return "HIGH";
     case "elevated": return "ELEVATED";
     case "moderate": return "MODERATE";
+    case "unindexed": return "NOT INDEXED";
     default: return "LOW";
   }
 }
 
-export function shelfCapacitySummary(metrics: DilutionMetrics): string {
+export function isShelvesUnindexed(company: Pick<DilutionCompanyPayload, "market" | "shelvesCoverage" | "metrics">): boolean {
+  if (company.market !== "US") return false;
+  return company.shelvesCoverage === "not_indexed"
+    || company.shelvesCoverage === "stale"
+    || company.metrics.riskTier === "unindexed";
+}
+
+export function shelvesCoverageNote(company: Pick<DilutionCompanyPayload, "shelvesCoverage" | "shelvesIndexedAt">): string {
+  if (company.shelvesIndexedAt) return `Not indexed since ${company.shelvesIndexedAt}`;
+  return "Shelves & offerings not indexed yet";
+}
+
+export function shelfCapacitySummary(
+  metrics: DilutionMetrics,
+  coverage?: Pick<DilutionCompanyPayload, "market" | "shelvesCoverage" | "shelvesIndexedAt">,
+): string {
+  if (coverage && isShelvesUnindexed({ ...coverage, metrics })) {
+    return shelvesCoverageNote(coverage);
+  }
   if (metrics.babyShelfRestricted && metrics.babyShelfCapUsd != null) {
     return `I.B.6 1/3 cap ${fmtUsd(metrics.babyShelfCapUsd)} · rem ${fmtUsd(metrics.babyShelfRemainingUsd)}`;
   }

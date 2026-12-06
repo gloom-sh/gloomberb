@@ -251,6 +251,18 @@ function aggregateQuarterlyStatements(
       perShareInputs.set(key, acrossYearEnd.inputs);
     }
   }
+  // Treat absent CapEx as zero when all four quarters report operating cash flow.
+  if (
+    aggregate.freeCashFlow === undefined
+    && !withheld.has("freeCashFlow")
+    && typeof aggregate.operatingCashFlow === "number"
+    && Number.isFinite(aggregate.operatingCashFlow)
+  ) {
+    const capex = typeof aggregate.capitalExpenditure === "number" && Number.isFinite(aggregate.capitalExpenditure)
+      ? aggregate.capitalExpenditure : 0;
+    aggregate.freeCashFlow = aggregate.operatingCashFlow + capex;
+    retainAvailability("freeCashFlow", statements);
+  }
 
   const latest = statements[statements.length - 1]!;
   for (const key of BALANCE_KEYS) {

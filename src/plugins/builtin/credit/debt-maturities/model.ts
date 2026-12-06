@@ -371,7 +371,7 @@ export function debtNotices(data: DebtMaturitiesPayload): string[] {
  */
 export function newerQuarter(data: DebtMaturitiesPayload): DebtQuarter | null {
   const quarter = data.latestQuarter ?? null;
-  return quarter && data.latest && quarter.asOf > data.latest.asOf ? quarter : null;
+  return quarter && (!data.latest || quarter.asOf > data.latest.asOf) ? quarter : null;
 }
 /**
  * The 10-K that reports no debt when it is newer than every schedule: the issuer's state, zero principal as of it,

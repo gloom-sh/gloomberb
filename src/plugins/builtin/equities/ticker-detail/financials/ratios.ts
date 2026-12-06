@@ -229,8 +229,9 @@ const freeCashFlow: BalanceLine = (statement) => {
   const reportedFlow = finite(statement.freeCashFlow);
   if (reportedFlow !== undefined) return reportedFlow;
   const operating = finite(statement.operatingCashFlow);
+  if (operating === undefined) return undefined;
   const capex = finite(statement.capitalExpenditure);
-  return operating !== undefined && capex !== undefined ? operating + capex : undefined;
+  return capex !== undefined ? operating + capex : operating;
 };
 
 const periodDays = (period: RatioPeriod) => (period.quarterly ? DAYS_PER_YEAR / QUARTERS_PER_YEAR : DAYS_PER_YEAR);
@@ -879,13 +880,14 @@ export interface RatioTableModel {
 export function latestRunwayPeriodEnd(table: RatioTableModel | null | undefined): string | null {
   const runway = table?.ratios.filter((def) => def.format === "months");
   if (!table || !runway?.length) return null;
-  let latest: string | null = null;
+  let newestColumn: string | null = null;
+  let hasRunway = false;
   for (const [index, { statement }] of table.periods.entries()) {
-    if (!runway.some((def) => typeof table.cells.get(def.id)?.[index]?.value === "number")) continue;
     const date = ratioPeriodEnd(statement);
-    if (date !== "TTM" && (!latest || date > latest)) latest = date;
+    if (date !== "TTM" && (!newestColumn || date > newestColumn)) newestColumn = date;
+    if (runway.some((def) => typeof table.cells.get(def.id)?.[index]?.value === "number")) hasRunway = true;
   }
-  return latest;
+  return hasRunway ? newestColumn : null;
 }
 
 const UNIT_WORDS: Record<string, string> = { K: "k", M: "mn", B: "bn", T: "tn" };

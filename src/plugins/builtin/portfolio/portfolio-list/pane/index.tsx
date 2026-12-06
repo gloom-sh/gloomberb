@@ -56,6 +56,7 @@ import {
 } from "../header";
 import {
   buildPortfolioFooterSegments,
+  buildPortfolioFxFooterSegment,
   buildPortfolioSummaryNotices,
   buildPortfolioSummarySegments,
   layoutPortfolioSummaryHeader,
@@ -327,6 +328,17 @@ export function PortfolioListPane({ focused, width, height }: PaneProps) {
   const conversionCurrencies = trackedCurrencies.some((currency) => currency !== totalsCurrency) ? trackedCurrencies : [];
   const fxStatus = summarizeFxRates(conversionCurrencies, exchangeRates, (currency) => getSharedMarketDataCoordinator()?.getFxEntry(currency));
   const fxStatusText = fxStatusLabel(fxStatus);
+  const fxFooterSegment = useMemo(
+    () => isPortfolioTab && conversionCurrencies.length > 0
+      ? buildPortfolioFxFooterSegment({
+        conversionCurrencies,
+        baseCurrency: totalsCurrency,
+        exchangeRates,
+        readEntry: (currency) => getSharedMarketDataCoordinator()?.getFxEntry(currency),
+      })
+      : null,
+    [conversionCurrencies, exchangeRates, isPortfolioTab, totalsCurrency, fxStatus.oldestAsOf, fxStatus.stale],
+  );
   const activeSort = resolveCollectionSortPreference(activeCollectionId, isPortfolioTab, collectionSorts);
   const accountCurrency = accountState?.account.currency ?? "";
   const convertAccountValue = useCallback(
@@ -910,8 +922,9 @@ export function PortfolioListPane({ focused, width, height }: PaneProps) {
       ...offlineBrokerFooter.asOf,
       ...summaryFooterInfo,
       ...offlineBrokerFooter.status,
-      // The delay clock beside the quotes' source and date. Rates with nothing wrong are not said: a gap is a warning.
+      // The delay clock beside the quotes' source and date. Multi-currency portfolios also name their active FX rate and date.
       ...(quoteDelay ? [quoteDelay] : []),
+      ...(fxFooterSegment ? [fxFooterSegment] : []),
       ...(showsPerpetuals && perpetuals.stale ? [{ id: "perpetuals", parts: [{ text: "perpetuals stale", tone: "warning" as const }] }] : []),
     ],
     hints: [
@@ -947,6 +960,7 @@ export function PortfolioListPane({ focused, width, height }: PaneProps) {
     ],
   }), [
     cashDrawerExpanded,
+    fxFooterSegment,
     fxStatusText,
     fxWarning,
     isPortfolioTab,

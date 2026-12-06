@@ -230,3 +230,55 @@ test("a book read before the open is dated by the newest close it is valued at, 
   const dated = model.rows.holdings.filter((row) => ["top", "top-five", "hhi"].includes(row.id));
   expect(dated.map((row) => [row.id, row.asOf])).toEqual([["top", "2026-12-01"], ["top-five", "2026-12-01"], ["hhi", "2026-12-01"]]);
 });
+
+test("CHF portfolio return conversion labels apply to USD holdings and omit native CHF holdings", () => {
+  const series = returns();
+  const closes: Record<string, number> = {};
+  for (const point of series) {
+    closes[point.startDateKey] = 1.17;
+    closes[point.dateKey] = 1.17;
+  }
+  const holding = (symbol: string, exchange: string, currency: string, shares: number): TickerRecord => ({ metadata: {
+    ticker: symbol, exchange, currency, name: symbol, portfolios: ["chf"], watchlists: [], custom: {}, tags: [],
+    positions: [{ portfolio: "chf", shares, avgCost: 100, currency, broker: "manual" }],
+  } });
+  const portfolio = { id: "chf", name: "Zurich", currency: "CHF" } as Portfolio;
+  const model = buildPortfolioRisk(
+    portfolio,
+    [holding("ROP", "SWX", "CHF", 100), holding("MLYS", "NASDAQ", "USD", 500)],
+    {
+      histories: [
+        {
+          instrument: { symbol: "ROP", exchange: "SWX" },
+          currency: "USD",
+          converted: { currency: "CHF" },
+          quote: null,
+          returns: series,
+          asOf: "2026-12-04",
+          closeMark: { price: 480, date: "2026-12-04", currency: "USD" },
+          error: null,
+        },
+        {
+          instrument: { symbol: "MLYS", exchange: "NASDAQ" },
+          currency: "USD",
+          quote: null,
+          returns: series,
+          asOf: "2026-12-04",
+          closeMark: { price: 14.74, date: "2026-12-04", currency: "USD" },
+          error: null,
+        },
+      ],
+      accountFx: { currency: "CHF", pair: "USD/CHF", closes, first: series[0]!.startDateKey, asOf: "2026-12-04", error: null },
+      fxRates: { CHF: 1 / 0.85266 },
+      yields: null,
+      volatility: null,
+      fetchedAt: "2026-12-06T06:00:00.000Z",
+      warnings: [],
+    },
+  );
+  const rop = model.rows.holdings.find((row) => row.label === "ROP");
+  const mlys = model.rows.holdings.find((row) => row.label === "MLYS");
+  expect(rop?.detail).toContain("Returns to ");
+  expect(rop?.detail).not.toContain("at daily USD/CHF closes");
+  expect(mlys?.detail).toContain("Returns at daily USD/CHF closes to ");
+});

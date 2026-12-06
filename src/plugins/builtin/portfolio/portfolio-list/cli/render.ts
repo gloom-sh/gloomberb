@@ -2,6 +2,7 @@ import { logFailure } from "../../../../../utils/log-failure";
 import { createBaseConverter, type BaseConversion } from "../../../../../cli/base-converter";
 import { baseConversionLabel } from "../../../../../cli/base-conversion-label";
 import { quotedFxPair } from "../../../../../utils/currency-pair";
+import { heldCurrencyUnit } from "../../../../../utils/currency-units";
 import { commandWord } from "../../../../../utils/shell-word";
 import { formatFxRate } from "../../../../../cli/fx-pair";
 import { savedListingName } from "../../../../../cli/listing-arg";
@@ -469,6 +470,54 @@ export function costAtTodaysRateNotes(valuation: Pick<PortfolioValuation, "costF
     ...undated.size ? [`Cost converted at today's rate for ${named(undated)}; give portfolio position set a --date or --cost-fx to use the rate when bought.`] : [],
     ...valuation.costFxUnread.size ? [`Cost converted at today's rate for ${named(valuation.costFxUnread)}: the FX close of the purchase date could not be read.`] : [],
   ];
+}
+
+/**
+ * Formats a foreign lot's cost-basis FX rate (quoted in standard market convention)
+ * with its purchase-date close or entered marker; null for lots in the portfolio's
+ * own currency or lots whose cost converts at today's rate.
+ */
+const COST_FX_DATE_FORMAT = new Intl.DateTimeFormat("en-GB", {
+  day: "numeric",
+  month: "short",
+  year: "numeric",
+  timeZone: "UTC",
+});
+
+export function costBasisFxLabel(entry: Pick<PortfolioPositionValue, "costFx" | "metrics" | "position">): string | null {
+  if (!entry.costFx || !entry.metrics?.positionCurrency) return null;
+  const fromUnit = heldCurrencyUnit(entry.metrics.positionCurrency);
+  const intoUnit = heldCurrencyUnit(entry.costFx.currency);
+  if (fromUnit.currency === intoUnit.currency) return null;
+  const majorRate = entry.costFx.rate * (fromUnit.divisor / intoUnit.divisor);
+  if (!Number.isFinite(majorRate) || majorRate <= 0) return null;
+  const quoted = quotedFxPair(fromUnit.currency, intoUnit.currency, majorRate);
+  const dateText = entry.position?.dateAcquired?.trim();
+  const parsed = dateText ? Date.parse(`${dateText}T00:00:00Z`) : Number.NaN;
+  const qualifier = Number.isFinite(parsed)
+    ? ` · ${COST_FX_DATE_FORMAT.format(parsed)} close`
+    : " (entered)";
+  return `${quoted.pair} ${formatFxRate(quoted.rate)}${qualifier}`;
+}
+
+/**
+ * Notes stating the historical/entered cost-basis FX rate(s) applied to lots held in
+ * another currency, grouped by identical rate+date so P&L reconciles visibly against
+ * the current market-value FX rate.
+ */
+export function costBasisFxNotes(
+  valuation: Pick<PortfolioValuation, "positions">,
+  named: (symbols: Iterable<string>) => string,
+): string[] {
+  const byLabel = new Map<string, Set<string>>();
+  for (const entry of valuation.positions) {
+    const label = costBasisFxLabel(entry);
+    if (!label) continue;
+    const symbols = byLabel.get(label) ?? new Set<string>();
+    symbols.add(entry.ticker.metadata.ticker);
+    byLabel.set(label, symbols);
+  }
+  return [...byLabel].map(([label, symbols]) => `Cost-basis FX: ${label} (${named(symbols)})`);
 }
 
 /**
@@ -1305,6 +1354,9 @@ async function showCollectionWithMarketData(
           weight: totalWeight(allocation), targetWeight: allocation.targetSum, valuationBasis: basis,
           annualIncome: totalIncome, incomeYield: portfolioYield },
       ];
+      const structuredLabels = new Map(filtered.map((ticker) => [ticker.metadata.ticker, listingLabel(ticker)]));
+      const structuredNamed = (symbols: Iterable<string>) => [...symbols].map((symbol) => structuredLabels.get(symbol) ?? symbol).join(", ");
+      const structuredCostFxNotes = costBasisFxNotes(valuation, structuredNamed);
       ctx.printResult({ data: positionsExport, metadata: {
         portfolioId: id, portfolioName: displayName, baseCurrency: currency, currency,
         valuationBasis: basis,
@@ -1336,7 +1388,10 @@ async function showCollectionWithMarketData(
         ...(matchedPortfolio.importedFrom ? { importedFrom: matchedPortfolio.importedFrom } : {}),
         ...(explain ? { glossary: glossaryExport(explained) } : {}),
       }, freshness }, { rows: (data) => [...(data as Record<string, unknown>[]), ...extraRows],
-        exportNotes: fxMarks.length ? [`FX: ${fxMarks.map((mark) => baseConversionLabel(mark)).join("; ")}`] : [],
+        exportNotes: [
+          ...(fxMarks.length ? [`FX: ${fxMarks.map((mark) => baseConversionLabel(mark)).join("; ")}`] : []),
+          ...structuredCostFxNotes,
+        ],
         exportAppendedKeys: EXTENDED_TIME_APPENDED_KEYS, exportIdentity: bookRowIdentity("valuationAsOf") });
       return;
     }
@@ -1506,6 +1561,7 @@ async function showCollectionWithMarketData(
     const targetNote = describeTargetSum(allocation.targetSum, allocation.weightBasis);
     if (targetNote) notes.push(cliStyles.muted(targetNote));
     if (brokerPnlSymbols.size > 0) notes.push(cliStyles.muted(`P&L for ${named(brokerPnlSymbols)} is the broker's last snapshot.`));
+    notes.push(...costBasisFxNotes(valuation, named).map((note) => cliStyles.muted(note)));
     notes.push(...costAtTodaysRateNotes(valuation, named).map((note) => cliStyles.muted(note)));
     if (unknownContractSize.size > 0) {
       notes.push(cliStyles.warning(`No contract size for ${named(unknownContractSize)}, so ${unknownContractSize.size === 1 ? "its" : "their"} value, cost and P&L are not shown.`));
