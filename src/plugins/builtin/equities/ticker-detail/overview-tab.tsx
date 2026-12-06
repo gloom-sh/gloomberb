@@ -466,11 +466,11 @@ function ResolvedOverviewTab({
   const inUsdRoom = Math.max(1, quoteTextWidth - displayWidth(inUsdLabel) - 1);
   // The extended session's line keeps its label and price whole on a narrow pane: the move gives
   // way to its percent, then takes the line below, rather than wrapping a figure across two lines ("(+0." / "08%)").
-  // The extended print says when it was observed (After-Hours 00:10 UTC), as the close above says its day.
+  // When the print was observed comes after its figures, as `quote` prints it and as the close above is dated
+  // after its price: a full date before the price (After-Hours Sat 5 Dec 2026 08:59 HKT: $133.62) pushed the
+  // price out of a pane the width of the starter workspace's.
   const extendedTime = extendedQuote ? formatExtendedPrintAsOf(quote) : null;
-  const extendedLabelText = extendedQuote
-    ? `${extendedSessionLineLabel(extendedQuote, t)}${extendedTime ? ` ${extendedTime}` : ""}:`
-    : "";
+  const extendedLabelText = extendedQuote ? extendedSessionLineLabel(extendedQuote, t) : "";
   const extendedPriceText = extendedQuote ? formatMarketPriceWithCurrency(extendedQuote.price, quote?.currency, moneyOptions) : "";
   const extendedMoves = extendedQuote
     ? [
@@ -479,7 +479,13 @@ function ResolvedOverviewTab({
     ]
     : [];
   const extendedLineCells = displayWidth(extendedLabelText) + 2 + displayWidth(extendedPriceText);
-  const inlineExtendedMove = extendedMoves.find((move) => extendedLineCells + 2 + displayWidth(move) <= quoteTextWidth);
+  const extendedTimeCells = extendedTime ? 2 + displayWidth(extendedTime) : 0;
+  // One line while the label, the price, a move and the time all fit, the move giving way to its percent first.
+  const oneLineExtendedMove = extendedMoves.find((move) => extendedLineCells + 2 + displayWidth(move) + extendedTimeCells <= quoteTextWidth);
+  // Else the time takes the line under the figures, and the move stays beside its price while it fits there.
+  const extendedTimeInline = !!extendedTime && !!oneLineExtendedMove;
+  const inlineExtendedMove = oneLineExtendedMove
+    ?? extendedMoves.find((move) => extendedLineCells + 2 + displayWidth(move) <= quoteTextWidth);
   // Too narrow beside its price, the move is the next line's, whole if it fits there, else its percent.
   const extendedMoveText = inlineExtendedMove
     ?? extendedMoves.find((move) => displayWidth(move) <= quoteTextWidth) ?? extendedMoves.at(-1) ?? "";
@@ -713,6 +719,7 @@ function ResolvedOverviewTab({
                 <Text flexShrink={0} fg={colors.textDim}>{extendedLabelText}</Text>
                 <Text flexShrink={0} fg={priceColor(extendedQuote.change ?? 0)}>{extendedPriceText}</Text>
                 {extendedMoveText && !extendedMoveWrapped ? <Text flexShrink={0} fg={priceColor(extendedQuote.change ?? 0)}>{extendedMoveText}</Text> : null}
+                {extendedTime && extendedTimeInline ? <Text flexShrink={0} fg={colors.textDim}>{extendedTime}</Text> : null}
               </Box>
             )}
             {extendedQuote && extendedMoveWrapped && (
@@ -720,6 +727,11 @@ function ResolvedOverviewTab({
                 <Text flexShrink={0} fg={priceColor(extendedQuote.change ?? 0)}>{extendedMoveText}</Text>
               </Box>
             )}
+            {extendedQuote && extendedTime && !extendedTimeInline ? (
+              <Box minWidth={0} overflow="hidden">
+                <ClippedText fg={colors.textDim} text={extendedTime} width={quoteTextWidth} />
+              </Box>
+            ) : null}
             {settleText && (
               <Box flexDirection="row" gap={1} minWidth={0} overflow="hidden">
                 <Text flexShrink={0} fg={colors.textDim}>{settleLabel}</Text>
