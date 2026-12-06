@@ -973,7 +973,6 @@ export function ASKGPane({ paneId, focused, width, height }: PaneProps) {
       // Signals and names are the tab's: a pane's first look has no room for them.
       signals: fullView
         ? askgSignals({
-          config: appState.config,
           tickers,
           quoteOf,
           nextEarningsOf: (ticker) => appState.financials.get(ticker.metadata.ticker)?.nextEarnings ?? null,
@@ -983,7 +982,7 @@ export function ASKGPane({ paneId, focused, width, height }: PaneProps) {
       names: fullView ? askgNames(tickers) : NO_NAMES,
     };
   }, [activeSymbol, config.portfolios, config.watchlists, firstLook, firstLookPrices, firstLookTick, focused, fullView]);
-  const profileExamples = useMemo(() => firstLookOffer.starters.map((starter) => starter.question), [firstLookOffer]);
+  const profileExamples = firstLookOffer.starters;
   // With a pane attached, the question in the field is about it; the examples are not.
   const examples = attached ? NO_EXAMPLES : profileExamples;
 
@@ -2210,7 +2209,6 @@ export function ASKGPane({ paneId, focused, width, height }: PaneProps) {
         onNew={newConversation}
         empty={state.turns.length === 0 && !openFailure}
         title="Ask Gloom."
-        line="Your portfolio, any ticker, the whole market. Answers come with live panes and the sources behind them."
         firstLook={attached ? null : (
           <AskFirstLook
             names={firstLookOffer.names}
@@ -2231,7 +2229,6 @@ export function ASKGPane({ paneId, focused, width, height }: PaneProps) {
         prompts={prompts}
         field={composer}
         fieldFocused={inputFocused && focused}
-        fieldHint="Enter to ask · Shift+Enter for a new line"
         send={sendControl}
         caption={lowQuota
           ? (quota === 0 ? "No questions left today" : `${quota} ${quota === 1 ? "question" : "questions"} left today`)

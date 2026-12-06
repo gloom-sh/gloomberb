@@ -155,18 +155,17 @@ test("a signal in the person's names is one a ticker, from a price of the sessio
     SOON: quote(0.1),
   };
   const signals = askgSignals({
-    config: { watchlists: [{ id: "tech", name: "Tech" }] } as never,
     tickers: [ticker("LOW", false), ticker("QUIET", true), ticker("HELD", true), ticker("NOMINAL", true), ticker("OLD", true), ticker("OPTION", true, "OPT"), ticker("SOON", false)],
     quoteOf: (entry) => quotes[entry.metadata.ticker] ?? null,
     nextEarningsOf: (entry) => (entry.metadata.ticker === "SOON" || entry.metadata.ticker === "LOW" ? { date: "2026-12-09", timing: "amc" } as NextEarnings : null),
     now,
   });
-  expect(signals.map((signal) => [signal.symbol, signal.kind, signal.place, signal.line])).toEqual([
+  expect(signals.map((signal) => [signal.symbol, signal.kind, signal.line])).toEqual([
     // Friday's move read on a Saturday is said to be Friday's, and the holding comes first.
-    ["HELD", "move", "Portfolio", "Down 4.2% on Friday, at $100.00"],
+    ["HELD", "move", "Down 4.2% on Friday, at $100.00"],
     // At its low and reporting on Wednesday: one card, for the stronger of the two.
-    ["LOW", "low", "Tech", "At $50.10, down 6% on Friday"],
-    ["SOON", "earnings", "Tech", "Reports on Wednesday after the close"],
+    ["LOW", "low", "52-week low at $50.10, down 6% on Friday"],
+    ["SOON", "earnings", "Reports on Wednesday after the close"],
   ]);
   expect(signals[0]).toMatchObject({ name: "HELD Holdings", direction: "down", question: "Why did HELD fall 4.2% on Friday?" });
 });

@@ -1,6 +1,5 @@
 import { quoteTradingDay } from "../../../../market-data/quotes/day-range";
 import { hasValidQuoteObservationTime, isQuoteStaleForCurrentSession } from "../../../../market-data/quotes/freshness";
-import type { AppConfig } from "../../../../types/config";
 import type { NextEarnings, Quote } from "../../../../types/financials";
 import { shortCompanyName } from "../../../../tickers/company-name";
 import type { TickerRecord } from "../../../../types/ticker";
@@ -20,14 +19,10 @@ import { formatCurrency } from "../../../../utils/format";
 export interface ASKGSignal {
   id: string;
   kind: "earnings" | "high" | "low" | "move" | "extended";
-  /** What kind of thing it is, as the card's label: `52-week low`. */
-  label: string;
   symbol: string;
   /** The company's name, when the app has it. */
   name: string | null;
-  /** Where the person has it: `Portfolio`, or the watchlist's name. */
-  place: string;
-  /** One line of what was found, with its figures. */
+  /** One line of what was found, with its figures; it says what kind of thing it is, the card has no other label. */
   line: string;
   direction: "up" | "down" | "flat";
   /** The question the card asks. */
@@ -47,7 +42,6 @@ const OPTION_CATEGORIES = new Set(["OPT", "FOP"]);
 const WEEKDAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
 
 interface SignalSource {
-  config: Pick<AppConfig, "watchlists">;
   tickers: Iterable<TickerRecord>;
   /** The price on hand for a ticker, or null. */
   quoteOf: (ticker: TickerRecord) => Quote | null;
@@ -113,7 +107,7 @@ const REPORT_TIMING: Record<NonNullable<NextEarnings["timing"]>, string> = {
   amc: " after the close",
 };
 
-type Found = Omit<ASKGSignal, "id" | "symbol" | "name" | "place"> & { weight: number };
+type Found = Omit<ASKGSignal, "id" | "symbol" | "name"> & { weight: number };
 
 /** The one thing most worth saying about a ticker, or null. */
 function strongest(ticker: TickerRecord, quote: Quote | null, earnings: NextEarnings | null, now: number): Found | null {
@@ -128,7 +122,6 @@ function strongest(ticker: TickerRecord, quote: Quote | null, earnings: NextEarn
     const when = reportDay(earnings.date, days);
     return {
       kind: "earnings",
-      label: "Earnings",
       line: `Reports ${when}${earnings.timing ? REPORT_TIMING[earnings.timing] : ""}`,
       direction: "flat",
       question: `${symbol} reports ${when}. What should I watch for?`,
@@ -138,8 +131,7 @@ function strongest(ticker: TickerRecord, quote: Quote | null, earnings: NextEarn
   if (live && live.low52w && live.price <= live.low52w * (1 + EXTREME_BAND) && (moved ?? 0) < 0) {
     return {
       kind: "low",
-      label: "52-week low",
-      line: `At ${price(live.price, live.currency)}${moved !== null ? `, down ${percent(moved)} ${session.words}` : ""}`,
+      line: `52-week low at ${price(live.price, live.currency)}${moved !== null ? `, down ${percent(moved)} ${session.words}` : ""}`,
       direction: "down",
       question: `${symbol} is at a 52-week low. What went wrong, and is anything changing?`,
       weight: 80 + Math.abs(moved ?? 0),
@@ -148,8 +140,7 @@ function strongest(ticker: TickerRecord, quote: Quote | null, earnings: NextEarn
   if (live && live.high52w && live.price >= live.high52w * (1 - EXTREME_BAND) && (moved ?? 0) > 0) {
     return {
       kind: "high",
-      label: "52-week high",
-      line: `At ${price(live.price, live.currency)}${moved !== null ? `, up ${percent(moved)} ${session.words}` : ""}`,
+      line: `52-week high at ${price(live.price, live.currency)}${moved !== null ? `, up ${percent(moved)} ${session.words}` : ""}`,
       direction: "up",
       question: `${symbol} is at a 52-week high. What is driving it, and how stretched is it?`,
       weight: 70 + Math.abs(moved ?? 0),
@@ -159,7 +150,6 @@ function strongest(ticker: TickerRecord, quote: Quote | null, earnings: NextEarn
     const way = moved < 0 ? "down" : "up";
     return {
       kind: "move",
-      label: "Price move",
       line: `${moved < 0 ? "Down" : "Up"} ${percent(moved)} ${session.words}, at ${price(live.price, live.currency)}`,
       direction: way,
       question: session.past
@@ -169,15 +159,14 @@ function strongest(ticker: TickerRecord, quote: Quote | null, earnings: NextEarn
     };
   }
   const extended = live?.marketState === "POST" || live?.marketState === "POSTPOST"
-    ? { percent: live.postMarketChangePercent, price: live.postMarketPrice, label: "After hours", words: "after hours" }
+    ? { percent: live.postMarketChangePercent, price: live.postMarketPrice, words: "after hours" }
     : live?.marketState === "PRE" || live?.marketState === "PREPRE"
-      ? { percent: live.preMarketChangePercent, price: live.preMarketPrice, label: "Pre-market", words: "before the open" }
+      ? { percent: live.preMarketChangePercent, price: live.preMarketPrice, words: "before the open" }
       : null;
   if (live && extended && typeof extended.percent === "number" && Number.isFinite(extended.percent) && Math.abs(extended.percent) >= EXTENDED_MOVE_PERCENT) {
     const way = extended.percent < 0 ? "down" : "up";
     return {
       kind: "extended",
-      label: extended.label,
       line: `${extended.percent < 0 ? "Down" : "Up"} ${percent(extended.percent)} ${extended.words}${extended.price ? `, at ${price(extended.price, live.currency)}` : ""}`,
       direction: way,
       question: `Why is ${symbol} ${way} ${percent(extended.percent)} ${extended.words}?`,
@@ -188,7 +177,6 @@ function strongest(ticker: TickerRecord, quote: Quote | null, earnings: NextEarn
     const when = reportDay(earnings.date, days);
     return {
       kind: "earnings",
-      label: "Earnings",
       line: `Reports ${when}${earnings.timing ? REPORT_TIMING[earnings.timing] : ""}`,
       direction: "flat",
       question: `${symbol} reports ${when}. What should I watch for?`,
@@ -203,8 +191,7 @@ function strongest(ticker: TickerRecord, quote: Quote | null, earnings: NextEarn
  * names only watched; one a ticker, so a stock that fell to a low on its
  * report day is one card, not three.
  */
-export function askgSignals({ config, tickers, quoteOf, nextEarningsOf, now, limit = 6 }: SignalSource): ASKGSignal[] {
-  const watchlistNames = new Map(config.watchlists.map((watchlist) => [watchlist.id, watchlist.name.replace(/\s+/g, " ").trim()]));
+export function askgSignals({ tickers, quoteOf, nextEarningsOf, now, limit = 6 }: SignalSource): ASKGSignal[] {
   const found: Array<ASKGSignal & { weight: number; held: boolean }> = [];
   for (const ticker of tickers) {
     const held = ticker.metadata.positions.some((position) => position.shares !== 0);
@@ -215,13 +202,11 @@ export function askgSignals({ config, tickers, quoteOf, nextEarningsOf, now, lim
     const signal = strongest(ticker, quote, nextEarningsOf(ticker), now);
     if (!signal) continue;
     const { weight, ...rest } = signal;
-    const list = ticker.metadata.watchlists.map((id) => watchlistNames.get(id)).find((name) => !!name);
     found.push({
       ...rest,
       id: `${signal.kind}:${ticker.metadata.ticker}`,
       symbol: ticker.metadata.ticker,
       name: shortName(ticker.metadata.name) ?? shortName(quote?.name),
-      place: held ? "Portfolio" : list ?? "Watchlist",
       weight,
       held,
     });
