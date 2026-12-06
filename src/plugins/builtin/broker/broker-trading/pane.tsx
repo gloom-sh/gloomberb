@@ -16,6 +16,7 @@ import type { BrokerContractRef } from "../../../../types/instrument";
 import type { PaneProps, TickerResearchTabProps } from "../../../../types/plugin";
 import type { BrokerAccount, BrokerOrder, BrokerOrderRequest } from "../../../../types/trading";
 import { Box, useUiCapabilities } from "../../../../ui";
+import { brokerRateLimitBackoffMs, isBrokerRateLimitedError } from "../../../../brokers/rate-limit";
 import { accountsShownFor } from "../../../../brokers/broker-portfolio-sync";
 import { usePluginAppActions, usePluginBrokerActions } from "../../../runtime";
 import { BrokerTradingController, type BrokerOrderOutcome } from "./controller";
@@ -166,28 +167,62 @@ function ProfileTicket({ broker, instance, contract, width, height, focused, ord
     if (!visible || !connected) return;
     let active = true;
     let loading = false;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const schedule = (delayMs: number) => {
+      if (!active) return;
+      if (timer !== undefined) clearTimeout(timer);
+      timer = setTimeout(() => { timer = undefined; refresh(); }, delayMs);
+    };
     const refresh = () => {
       if (loading) return;
       loading = true;
-      void Promise.allSettled([broker.listAccounts?.(instance) ?? Promise.resolve([]), broker.importPositions(instance)]).then(([accountResult, positionResult]) => {
-      if (!active) return;
-      if (accountResult.status === "fulfilled") {
-        const nextAccounts = accountsShownFor(getState().config, instance, accountResult.value);
-        current.current.accounts = nextAccounts;
-        setAccounts(nextAccounts);
-        const previous = current.current.accountId;
-        selectAccount(allowAutoAccount ? chooseTicketAccount(nextAccounts, previous) : nextAccounts.some((account) => account.accountId === previous) ? previous : undefined);
-      } else setError("Broker accounts are unavailable. Reconnect in Brokers to try again.");
-      const nextPositions = positionResult.status === "fulfilled" ? { profile: instance, positions: positionResult.value, fetchedAt: Date.now() } : undefined;
-      current.current.positions = nextPositions;
-      setPositions(nextPositions);
-      if (positionResult.status === "rejected") setError("Current positions are unavailable. Check the account in your broker before ordering.");
-    }).catch((failure) => { if (active) reportError(failure); }).finally(() => { loading = false; });
+      let nextDelayMs = 30_000;
+      const load = broker.importPortfolioSnapshot
+        ? broker.importPortfolioSnapshot(instance).then((snapshot) => [
+          { status: "fulfilled" as const, value: snapshot.accounts },
+          { status: "fulfilled" as const, value: snapshot.positions },
+        ] as const, (reason: unknown) => [
+          { status: "rejected" as const, reason },
+          { status: "rejected" as const, reason },
+        ] as const)
+        : Promise.allSettled([broker.listAccounts?.(instance) ?? Promise.resolve([]), broker.importPositions(instance)]);
+      void load.then(([accountResult, positionResult]) => {
+        if (!active) return;
+        const rateLimitFailure = [accountResult, positionResult]
+          .find((result): result is PromiseRejectedResult => result.status === "rejected" && isBrokerRateLimitedError(result.reason));
+        if (rateLimitFailure) {
+          nextDelayMs = Math.max(30_000, brokerRateLimitBackoffMs(1, rateLimitFailure.reason) + 500);
+        }
+        if (accountResult.status === "fulfilled") {
+          const nextAccounts = accountsShownFor(getState().config, instance, accountResult.value);
+          current.current.accounts = nextAccounts;
+          setAccounts(nextAccounts);
+          const previous = current.current.accountId;
+          selectAccount(allowAutoAccount ? chooseTicketAccount(nextAccounts, previous) : nextAccounts.some((account) => account.accountId === previous) ? previous : undefined);
+        } else if (isBrokerRateLimitedError(accountResult.reason)) {
+          reportError(accountResult.reason);
+        } else {
+          setError("Broker accounts are unavailable. Reconnect in Brokers to try again.");
+        }
+        const nextPositions = positionResult.status === "fulfilled" ? { profile: instance, positions: positionResult.value, fetchedAt: Date.now() } : undefined;
+        current.current.positions = nextPositions;
+        setPositions(nextPositions);
+        if (positionResult.status === "rejected" && !isBrokerRateLimitedError(positionResult.reason)) {
+          setError("Current positions are unavailable. Check the account in your broker before ordering.");
+        }
+      }).catch((failure) => {
+        if (isBrokerRateLimitedError(failure)) {
+          nextDelayMs = Math.max(30_000, brokerRateLimitBackoffMs(1, failure) + 500);
+        }
+        if (active) reportError(failure);
+      }).finally(() => {
+        loading = false;
+        schedule(nextDelayMs);
+      });
     };
     refreshResources.current = refresh;
     refresh();
-    const timer = setInterval(refresh, 30_000);
-    return () => { active = false; clearInterval(timer); if (refreshResources.current === refresh) refreshResources.current = () => {}; };
+    return () => { active = false; if (timer !== undefined) clearTimeout(timer); if (refreshResources.current === refresh) refreshResources.current = () => {}; };
   }, [broker, instance, connected, visible, selectAccount, allowAutoAccount, statusVersion, getState]);
   // A new ticket's limit defaults to its side of the quote, from the first current quote that has a price,
   // asked for or streamed, until the trader sets one. A stop is the trader's: at the touch it would trigger at
@@ -211,26 +246,34 @@ function ProfileTicket({ broker, instance, contract, width, height, focused, ord
     }
   }, [controller]);
   useEffect(() => { prefillPrice(); }, [state.quote, prefillPrice]);
-  const quote = useCallback(async (prefill = false) => {
+  const quote = useCallback(async (prefill = false): Promise<number> => {
     if (prefill) pricePending.current = true;
     try {
       await controller.loadQuote();
       prefillPrice();
+      return 15_000;
     } catch (error) {
       logFailure("broker-trading.pane", "Load broker ticket quote failed")(error);
       /* The controller owns safe error state. */
+      return isBrokerRateLimitedError(error) ? Math.max(15_000, brokerRateLimitBackoffMs(1, error) + 500) : 15_000;
     }
   }, [controller, prefillPrice]);
   usePaneRefreshKey(() => { refreshResources.current(); if (accountId && ticketContract.symbol) void quote(); }, { focused, enabled: page === "ticket" && !busy });
   // The broker's own quote stream, where it has one, keeps the ticket's bid, ask and last current;
-  // a broker without one is asked every 15 seconds.
+  // a broker without one is asked every 15 seconds (backing off on rate limits).
   const streamsQuotes = connected && !!broker.subscribeQuotes && broker.canStreamQuotes?.(instance) !== false;
   useEffect(() => {
     if (!visible || !connected || page !== "ticket" || !accountId || !ticketContract.symbol || state.phase !== "editing") return;
-    void quote(true);
-    if (streamsQuotes) return;
-    const timer = setInterval(() => { void quote(); }, 15_000);
-    return () => clearInterval(timer);
+    let active = true;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const poll = (prefill: boolean) => {
+      void quote(prefill).then((nextDelayMs) => {
+        if (!active || streamsQuotes) return;
+        timer = setTimeout(() => { timer = undefined; poll(false); }, nextDelayMs);
+      }).catch(logFailure("broker-trading.pane", "Poll broker ticket quote failed"));
+    };
+    poll(true);
+    return () => { active = false; if (timer !== undefined) clearTimeout(timer); };
   }, [connected, visible, page, accountId, contractKey, draft?.orderType, state.phase, quote, instance.id, statusVersion, focusRevision, streamsQuotes]);
   useEffect(() => {
     const latestDraft = controller.getSnapshot().draft;
@@ -537,9 +580,11 @@ export function BrokerTradeTab({ width, height, focused, onCapture, docked, onCl
     if (!visible) return;
     let active = true;
     let pending = false;
+    let timer: ReturnType<typeof setTimeout> | undefined;
     const refresh = () => {
       if (pending) return;
       pending = true;
+      let nextDelayMs = 30_000;
       void Promise.allSettled(groupProfiles.map(async (profile) => {
         const adapter = getBrokerAdapter(profile.brokerType);
         const state = adapter?.getStatus?.(profile).state;
@@ -548,12 +593,19 @@ export function BrokerTradeTab({ width, height, focused, onCapture, docked, onCl
         lastAccounts.current.set(profile.id, accounts);
         return { profile, accounts };
       })).then((results) => {
+        for (const result of results) {
+          if (result.status === "rejected" && isBrokerRateLimitedError(result.reason)) {
+            nextDelayMs = Math.max(nextDelayMs, brokerRateLimitBackoffMs(1, result.reason) + 500);
+          }
+        }
         if (active) setAccountChoices(buildTicketAccountChoices(results.flatMap((result) => result.status === "fulfilled" ? [result.value] : [])));
-      }).finally(() => { pending = false; });
+      }).finally(() => {
+        pending = false;
+        if (active) timer = setTimeout(() => { timer = undefined; refresh(); }, nextDelayMs);
+      });
     };
     refresh();
-    const timer = setInterval(refresh, 30_000);
-    return () => { active = false; clearInterval(timer); };
+    return () => { active = false; if (timer !== undefined) clearTimeout(timer); };
   }, [groupProfiles, getBrokerAdapter, visible, statusVersion, getState]);
   const resolution = useMemo(() => broker && instance ? resolveTicketContract(identity, broker, instance) : {}, [identity, instance?.id, broker]);
   // A refreshed ticker record resolves the same contract again; only another contract starts a new draft.

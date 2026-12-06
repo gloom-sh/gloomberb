@@ -1,12 +1,13 @@
-import { useCallback, useRef, type Dispatch } from "react";
+import { useCallback, useEffect, useRef, type Dispatch } from "react";
+import { isBrokerRateLimitedError } from "../../brokers/rate-limit";
 import {
   rebaseBrokerSyncConfig,
   restoreBrokerPortfoliosFromTickerPositions,
   syncBrokerInstance,
-  syncBrokerInstances,
   throwIfBrokerImportCancelled,
 } from "../../brokers/sync-broker-instance";
 import type { SyncBrokerInstanceResult } from "../../brokers/sync-broker-instance";
+import { BrokerSyncCoordinator } from "../../brokers/sync-coordinator";
 import type { AppTickerRepositoryPort } from "../../core/app-service-ports";
 import type { PluginRegistry } from "../../plugins/registry";
 import { adoptHeldPortfolioCurrencies } from "../../portfolio/mutations";
@@ -15,6 +16,7 @@ import type { AppAction, AppState } from "../../state/app/context";
 import type { AppConfig } from "../../types/config";
 import type { TickerRecord } from "../../types/ticker";
 import { getBrokerInstance } from "../../utils/broker-instances";
+import { logFailure } from "../../utils/log-failure";
 
 export interface AppBrokerImportRuntime {
   importBrokerPositions: (
@@ -34,6 +36,29 @@ interface BrokerImportOptions {
   onCommitEnd?: () => void;
 }
 
+function rateLimitSyncMessage(error: unknown, retrying: boolean): string {
+  const raw = error instanceof Error && error.message.trim()
+    ? error.message.trim()
+    : "Broker is busy with this account.";
+  if (!retrying) return raw;
+  const trimmed = raw.replace(/\s*Try again in a minute\.?$/i, "").trim();
+  const base = trimmed.endsWith(".") ? trimmed : `${trimmed}.`;
+  return `${base} Retrying automatically.`;
+}
+
+function brokerSyncInputKey(config: AppConfig, instanceId: string, callerOwnsConfig: boolean): string {
+  const instance = getBrokerInstance(config.brokerInstances, instanceId);
+  if (!instance) return callerOwnsConfig ? "draft:missing" : "live:missing";
+  return JSON.stringify({
+    callerOwnsConfig,
+    brokerType: instance.brokerType,
+    connectionMode: instance.connectionMode,
+    enabled: instance.enabled !== false,
+    config: instance.config,
+    excludedAccounts: (instance.excludedAccounts ?? []).map((entry) => entry.accountId).sort(),
+  });
+}
+
 export function useBrokerImportRuntime({
   dispatch,
   pluginRegistry,
@@ -47,7 +72,13 @@ export function useBrokerImportRuntime({
   stateRef: { current: AppState };
   tickerRepository: AppTickerRepositoryPort;
 }): AppBrokerImportRuntime {
+  const coordinatorRef = useRef<BrokerSyncCoordinator | null>(null);
+  if (!coordinatorRef.current) coordinatorRef.current = new BrokerSyncCoordinator();
   const syncRequests = useRef(new Map<string, object>());
+
+  useEffect(() => () => {
+    coordinatorRef.current?.dispose();
+  }, []);
   /**
    * Commits a sync: carried onto the app as it is now (a pull or an edit while
    * the broker answered stays) and handed to the app before anything is
@@ -94,11 +125,11 @@ export function useBrokerImportRuntime({
     }
   }, [dispatch, pluginRegistry.events, refreshQuote, stateRef]);
 
-  const importBrokerPositions = useCallback(async (
+  const executeBrokerImport = useCallback(async (
     instanceId: string,
     tickerMap?: Map<string, TickerRecord>,
     options?: BrokerImportOptions,
-  ) => {
+  ): Promise<SyncBrokerInstanceResult> => {
     const request = {};
     syncRequests.current.set(instanceId, request);
     const report = (error: string | null) => {
@@ -109,6 +140,7 @@ export function useBrokerImportRuntime({
     };
     try {
       const baseConfig = options?.config ?? stateRef.current.config;
+      const startInputKey = brokerSyncInputKey(baseConfig, instanceId, options?.config !== undefined);
       const result = await syncBrokerInstance({
         config: baseConfig,
         instanceId,
@@ -120,8 +152,12 @@ export function useBrokerImportRuntime({
         deferPersistence: true,
       });
 
-      // A profile removed while its broker was answering stays removed, positions included.
-      if (!options?.config && !getBrokerInstance(stateRef.current.config.brokerInstances, instanceId)) return result;
+      // A profile removed or reconfigured (e.g. account exclusions edited) while its broker
+      // was answering must not commit stale holdings; any queued sync commits the new state.
+      if (!options?.config) {
+        if (!getBrokerInstance(stateRef.current.config.brokerInstances, instanceId)) return result;
+        if (brokerSyncInputKey(stateRef.current.config, instanceId, false) !== startInputKey) return result;
+      }
       let commitStarted = false;
       try {
         throwIfBrokerImportCancelled(options?.signal);
@@ -138,12 +174,51 @@ export function useBrokerImportRuntime({
         if (commitStarted) options?.onCommitEnd?.();
       }
     } catch (error) {
-      report("Positions could not be synced. Use Sync to retry.");
+      report(
+        isBrokerRateLimitedError(error)
+          ? rateLimitSyncMessage(error, false)
+          : "Positions could not be synced. Use Sync to retry.",
+      );
       throw error;
     } finally {
       if (syncRequests.current.get(instanceId) === request) syncRequests.current.delete(instanceId);
     }
   }, [applyBrokerImportResult, dispatch, pluginRegistry.brokers, pluginRegistry.persistence.resources, stateRef, tickerRepository]);
+
+  const importBrokerPositions = useCallback((
+    instanceId: string,
+    tickerMap?: Map<string, TickerRecord>,
+    options?: BrokerImportOptions,
+  ): Promise<SyncBrokerInstanceResult> => {
+    const coordinator = coordinatorRef.current!;
+    const liveProfile = options?.config === undefined;
+    const canRetry = () => {
+      const instance = getBrokerInstance(stateRef.current.config.brokerInstances, instanceId);
+      return !!instance && instance.enabled !== false;
+    };
+    return coordinator.run(
+      instanceId,
+      () => executeBrokerImport(instanceId, tickerMap, options),
+      {
+        signal: options?.signal,
+        ...(liveProfile ? {
+          canRetry,
+          autoRetry: () => executeBrokerImport(instanceId, undefined, {
+            refreshImportedTickers: options?.refreshImportedTickers,
+          }),
+          onRateLimitScheduled: (_delayMs, error) => {
+            if (canRetry()) {
+              dispatch({
+                type: "SET_BROKER_SYNC_ERROR",
+                instanceId,
+                error: rateLimitSyncMessage(error, true),
+              });
+            }
+          },
+        } : {}),
+      },
+    );
+  }, [dispatch, executeBrokerImport, stateRef]);
 
   const autoImportBrokerPositions = useCallback(async (tickerMap: Map<string, TickerRecord>) => {
     // Once per install, manual portfolios held in one other currency take it (see adoptHeldPortfolioCurrencies).
@@ -158,22 +233,18 @@ export function useBrokerImportRuntime({
       pluginRegistry.events.emit("config:changed", { config: restoredConfig });
     }
 
-    await syncBrokerInstances({
-      config: restoredConfig,
-      brokers: pluginRegistry.brokers,
-      tickerRepository,
-      existingTickers: tickerMap,
-      resources: pluginRegistry.persistence.resources,
-      deferPersistence: true,
-      onResult: async (result, instance, previousConfig) => {
-        if (!getBrokerInstance(stateRef.current.config.brokerInstances, instance.id)) return;
-        // Startup syncs run beside the first pull: each lands on what it left.
-        await applyBrokerImportResult(instance.id, result, previousConfig, {
+    for (const instance of restoredConfig.brokerInstances) {
+      if (instance.enabled === false) continue;
+      if (!getBrokerInstance(stateRef.current.config.brokerInstances, instance.id)) continue;
+      try {
+        await importBrokerPositions(instance.id, tickerMap, {
           refreshImportedTickers: false,
         });
-      },
-    });
-  }, [applyBrokerImportResult, dispatch, pluginRegistry.brokers, pluginRegistry.events, pluginRegistry.persistence.resources, stateRef, tickerRepository]);
+      } catch (error) {
+        logFailure("app.runtime.broker-import", "Startup broker positions import failed")(error);
+      }
+    }
+  }, [dispatch, importBrokerPositions, pluginRegistry.brokers, pluginRegistry.events, stateRef]);
 
   return {
     importBrokerPositions,

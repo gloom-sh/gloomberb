@@ -8,6 +8,7 @@ import type { BrokerOrder } from "../../../../types/trading";
 import { brokerOrderDone, brokerOrderStatus } from "./orders-data";
 import { orderInstrumentLabel } from "./strategy";
 import { linkRoleName, trailingText } from "./linked-orders";
+import { brokerRateLimitBackoffMs, isBrokerRateLimitedError } from "../../../../brokers/rate-limit";
 
 /** Reconcile with open orders this often while the broker pushes changes. */
 const LIVE_RECONCILE_MS = 60_000;
@@ -101,6 +102,7 @@ class ProfileOrderFeed {
   private baselined = false;
   private generation = 0;
   private failures = 0;
+  private rateLimitUntil = 0;
   private timer?: ReturnType<typeof setTimeout>;
   private stopStatus?: () => void;
   private stopStream?: () => void;
@@ -132,7 +134,14 @@ class ProfileOrderFeed {
     return true;
   }
 
-  refresh(): void { if (this.connected) void this.read(); }
+  refresh(): void {
+    if (!this.connected) return;
+    if (Date.now() < this.rateLimitUntil) {
+      if (this.timer === undefined && !this.reading) this.schedule();
+      return;
+    }
+    void this.read();
+  }
 
   /** Stops reading and listening, whoever still holds it. */
   stop(): void {
@@ -164,6 +173,7 @@ class ProfileOrderFeed {
     if (!connected) { this.disconnect(); this.publish(); return; }
     this.baselined = false;
     this.failures = 0;
+    this.rateLimitUntil = 0;
     if (this.broker.subscribeOrders) {
       try {
         this.stopStream = this.broker.subscribeOrders(this.instance, {
@@ -190,6 +200,7 @@ class ProfileOrderFeed {
     this.stopStream?.(); this.stopStream = undefined;
     this.connected = false;
     this.live = false;
+    this.rateLimitUntil = 0;
   }
 
   private schedule(): void {
@@ -200,7 +211,8 @@ class ProfileOrderFeed {
     const working = [...this.orders.values()].some((order) => !brokerOrderDone(order.status) && brokerOrderStatus(order.status) !== "UNKNOWN");
     const cadence = this.live ? LIVE_RECONCILE_MS : working ? WORKING_POLL_MS : IDLE_POLL_MS;
     const backoff = this.failures ? Math.min(FAILED_READ_MAX_MS, FAILED_READ_MS * 2 ** (this.failures - 1)) : 0;
-    this.timer = setTimeout(() => { this.timer = undefined; void this.read(); }, Math.max(cadence, backoff));
+    const rateLimitWait = Math.max(0, this.rateLimitUntil - Date.now());
+    this.timer = setTimeout(() => { this.timer = undefined; void this.read(); }, Math.max(cadence, backoff, rateLimitWait));
   }
 
   private tradingOn(): boolean {
@@ -227,29 +239,56 @@ class ProfileOrderFeed {
       // A working order missing from the list ended somehow; only the broker can say how.
       const missing = [...this.orders].filter(([key, order]) => !listed.has(key) && !brokerOrderDone(order.status));
       let failed = false;
+      let rateLimited = false;
       for (const [key, order] of missing) {
         // A broker with no status read says nothing beyond its open list.
         if (!this.broker.getOrderStatus) { this.orders.delete(key); continue; }
         const status = await this.broker.getOrderStatus(this.instance, order.orderId).catch((error) => {
           logFailure("broker-trading.order-feed", "Read missing broker order status failed")(error);
           failed = true;
+          if (isBrokerRateLimitedError(error)) {
+            rateLimited = true;
+            this.rateLimitUntil = Math.max(
+              this.rateLimitUntil,
+              Date.now() + brokerRateLimitBackoffMs(this.failures + 1, error) + 500,
+            );
+            this.rereadAfter = false;
+          }
         });
         if (generation !== this.generation) return;
+        if (rateLimited) break;
         if (status) this.apply(status, baseline ? "baseline" : "poll", false);
         // Null is the broker unable to confirm it, not an end: keep it, unconfirmed, at its last report's time,
         // so the next read that lists it or a status that answers replaces it.
         else if (status === null && brokerOrderStatus(order.status) !== "UNKNOWN") this.apply({ ...order, status: "UNKNOWN" }, baseline ? "baseline" : "poll", false);
       }
       this.failures = failed ? this.failures + 1 : 0;
+      if (!failed) this.rateLimitUntil = 0;
       this.baselined = true;
       this.prune();
       this.publish({ failed, loaded: true });
-    } catch {
-      if (generation === this.generation) { this.failures++; this.publish({ failed: true, loaded: true }); }
+    } catch (error) {
+      if (generation === this.generation) {
+        this.failures++;
+        if (isBrokerRateLimitedError(error)) {
+          this.rateLimitUntil = Math.max(
+            this.rateLimitUntil,
+            Date.now() + brokerRateLimitBackoffMs(this.failures, error) + 500,
+          );
+          this.rereadAfter = false;
+        }
+        this.publish({ failed: true, loaded: true });
+      }
     } finally {
       this.reading = false;
       if (generation === this.generation) {
-        if (this.rereadAfter) { this.rereadAfter = false; void this.read(); } else this.schedule();
+        if (this.rereadAfter && Date.now() >= this.rateLimitUntil) {
+          this.rereadAfter = false;
+          void this.read();
+        } else {
+          this.rereadAfter = false;
+          this.schedule();
+        }
       }
     }
   }
@@ -395,11 +434,19 @@ class BrokerOrderFeed {
     entry.timer = undefined;
     if (entry.running) { entry.again = true; return; }
     entry.running = true;
-    // A failed sync leaves the portfolio as it was; the next fill, a manual sync or the next launch reads it again.
-    void Promise.resolve().then(() => sync(instanceId)).catch(logFailure("broker-trading.order-feed", "Sync positions after broker fill failed")).finally(() => {
+    let rateLimited = false;
+    // A failed sync leaves the portfolio as it was; a rate-limited sync is retried on backoff by the sync coordinator.
+    void Promise.resolve().then(() => sync(instanceId)).catch((error) => {
+      if (isBrokerRateLimitedError(error)) rateLimited = true;
+      logFailure("broker-trading.order-feed", "Sync positions after broker fill failed")(error);
+    }).finally(() => {
       entry.running = false;
       if (this.fillSyncs.get(instanceId) !== entry) return;
-      if (entry.again) { entry.again = false; this.runFillSync(instanceId); } else if (entry.timer === undefined) this.fillSyncs.delete(instanceId);
+      if (entry.again && !rateLimited) { entry.again = false; this.runFillSync(instanceId); }
+      else {
+        entry.again = false;
+        if (entry.timer === undefined) this.fillSyncs.delete(instanceId);
+      }
     });
   }
 

@@ -398,4 +398,257 @@ describe("signedInBrokerAdapter, direct orders (SnapTrade)", () => {
       SNAPTRADE.capabilities = { ...SNAPTRADE.capabilities, orders: originalOrders };
     }
   });
+
+  test("holds off reads for Retry-After on rate_limited, backs off exponentially without it, and recovers", async () => {
+    let clock = 10_000;
+    let rateLimited = true;
+    let retryAfterMs: number | undefined = 30_000;
+    const { adapter, calls } = snaptrade((_method, path) => {
+      if (path === "") return connection(true);
+      if (rateLimited) {
+        return new ApiRequestError(
+          "SnapTrade is busy with this account. Try again in a minute.",
+          503,
+          retryAfterMs,
+          "rate_limited",
+        );
+      }
+      if (path === "/snapshot") return { accounts: [{ accountId: "acct-1", name: "Main", currency: "USD" }], positions: [] };
+      if (path.startsWith("/quote")) return { symbol: "AAPL", price: 230, lastUpdated: clock, dataSource: "live" };
+      return [];
+    }, () => clock);
+
+    // First sync before connected: records error state and holds off for 30s.
+    const firstErr = await adapter.importPortfolioSnapshot!(profile).catch((error: unknown) => error);
+    expect(firstErr).toBeInstanceOf(ApiRequestError);
+    expect(firstErr).toMatchObject({ status: 503, code: "rate_limited", retryAfterMs: 30_000 });
+    expect(adapter.getStatus!(profile)).toMatchObject({ state: "error" });
+    expect(adapter.getStatus!(profile).needsSignIn).toBeUndefined();
+    expect(calls).toHaveLength(1);
+
+    // Every read during cooldown fails fast locally with zero additional network requests.
+    clock += 10_000;
+    for (const read of [
+      () => adapter.importPortfolioSnapshot!(profile),
+      () => adapter.listAccounts!(profile),
+      () => adapter.listOpenOrders!(profile),
+      () => adapter.listExecutions!(profile),
+      () => adapter.getQuote!("AAPL", profile),
+    ]) {
+      const err = await read().catch((error: unknown) => error);
+      expect(err).toBeInstanceOf(ApiRequestError);
+      expect(err).toMatchObject({ status: 503, code: "rate_limited", retryAfterMs: 20_000 });
+    }
+    expect(calls).toHaveLength(1);
+
+    // Once cooldown expires and the broker answers, reads recover and mark connected.
+    clock += 20_000;
+    rateLimited = false;
+    const snap = await adapter.importPortfolioSnapshot!(profile);
+    expect(snap.accounts).toHaveLength(1);
+    expect(adapter.getStatus!(profile).state).toBe("connected");
+    expect(calls).toHaveLength(2);
+
+    // A transient rate_limited after already connected does not flap status to error,
+    // and escalates exponentially (15s -> 30s) when Retry-After is omitted.
+    clock += 20_000;
+    rateLimited = true;
+    retryAfterMs = undefined;
+    const secondErr = await adapter.listOpenOrders!(profile).catch((error: unknown) => error);
+    expect(secondErr).toMatchObject({ code: "rate_limited", retryAfterMs: 15_000 });
+    expect(adapter.getStatus!(profile).state).toBe("connected");
+
+    clock += 15_000;
+    const thirdErr = await adapter.listOpenOrders!(profile).catch((error: unknown) => error);
+    expect(thirdErr).toMatchObject({ code: "rate_limited", retryAfterMs: 30_000 });
+    expect(adapter.getStatus!(profile).state).toBe("connected");
+  });
+
+  test("shares in-flight and recent snapshots and executions, and invalidates on order writes", async () => {
+    let clock = 1_000;
+    let releaseSnapshot!: () => void;
+    const snapshotGate = new Promise<void>((resolve) => { releaseSnapshot = resolve; });
+    const calls: Array<{ method: string; path: string }> = [];
+    const adapter = createSignedInBrokerAdapter({
+      request: async <T,>(_broker: string, path: string, options: { method?: string } = {}) => {
+        const method = options.method ?? "GET";
+        calls.push({ method, path });
+        if (path === "") return connection(true) as T;
+        if (path === "/snapshot") {
+          if (calls.filter((call) => call.path === "/snapshot").length === 1) await snapshotGate;
+          return { accounts: [{ accountId: "acct-1", name: "Main", currency: "USD" }], positions: [] } as T;
+        }
+        if (path.startsWith("/executions")) return [] as T;
+        if (method === "POST" && path === "/orders") {
+          return (calls.filter((call) => call.method === "POST").length === 1
+            ? { status: "preview", previewId: "p-1", expiresAt: new Date(240_000).toISOString(), impact: { source: "broker", sourceLabel: "SnapTrade", disclosure: "d" } }
+            : { status: "placed", order: placed }) as T;
+        }
+        return [] as T;
+      },
+      findBroker: (id) => (id === "snaptrade" ? SNAPTRADE : null),
+      refreshBrokers: async () => {},
+      now: () => clock,
+    });
+
+    // Concurrent snapshot callers share one in-flight request.
+    const pending = Promise.all([
+      adapter.importPortfolioSnapshot!(profile),
+      adapter.listAccounts!(profile),
+      adapter.importPositions(profile),
+    ]);
+    releaseSnapshot();
+    const [snap, accounts, positions] = await pending;
+    expect(snap.accounts).toEqual(accounts);
+    expect(snap.positions).toEqual(positions);
+    expect(calls.filter((call) => call.path === "/snapshot")).toHaveLength(1);
+
+    // Secondary reads within the short sharing window reuse the cached snapshot & executions.
+    clock += 5_000;
+    await adapter.listAccounts!(profile);
+    await adapter.importPositions(profile);
+    await adapter.listExecutions!(profile);
+    await adapter.listExecutions!(profile);
+    expect(calls.filter((call) => call.path === "/snapshot")).toHaveLength(1);
+    expect(calls.filter((call) => call.path.startsWith("/executions"))).toHaveLength(1);
+
+    // An order write clears cached reads so the next read fetches fresh state.
+    await adapter.connect!(profile);
+    await adapter.previewOrder!(profile, order);
+    await adapter.placeOrder!(profile, order);
+    await adapter.listAccounts!(profile);
+    await adapter.listExecutions!(profile);
+    expect(calls.filter((call) => call.path === "/snapshot")).toHaveLength(2);
+    expect(calls.filter((call) => call.path.startsWith("/executions"))).toHaveLength(2);
+  });
+
+  test("order writes invalidate in-flight reads and stop stale pre-write completions from repopulating caches", async () => {
+    let clock = 1_000;
+    let releasePreSnap!: () => void;
+    let releasePreExec!: () => void;
+    let releaseCancelSnap!: () => void;
+    const preSnapGate = new Promise<void>((resolve) => { releasePreSnap = resolve; });
+    const preExecGate = new Promise<void>((resolve) => { releasePreExec = resolve; });
+    const cancelSnapGate = new Promise<void>((resolve) => { releaseCancelSnap = resolve; });
+
+    let snapCalls = 0;
+    let execCalls = 0;
+    let postCalls = 0;
+    const adapter = createSignedInBrokerAdapter({
+      request: async <T,>(_broker: string, path: string, options: { method?: string } = {}) => {
+        const method = options.method ?? "GET";
+        if (path === "") return connection(true) as T;
+        if (path === "/snapshot") {
+          snapCalls += 1;
+          if (snapCalls === 1) {
+            await preSnapGate;
+            return { accounts: [{ accountId: "acct-1", name: "Pre-write", currency: "USD", totalCashValue: 1000 }], positions: [] } as T;
+          }
+          if (snapCalls === 2) {
+            return { accounts: [{ accountId: "acct-1", name: "Post-place", currency: "USD", totalCashValue: 305 }], positions: [] } as T;
+          }
+          if (snapCalls === 3) {
+            await cancelSnapGate;
+            return { accounts: [{ accountId: "acct-1", name: "Stale-before-cancel", currency: "USD", totalCashValue: 305 }], positions: [] } as T;
+          }
+          return { accounts: [{ accountId: "acct-1", name: "Post-cancel", currency: "USD", totalCashValue: 1000 }], positions: [] } as T;
+        }
+        if (path.startsWith("/executions")) {
+          execCalls += 1;
+          if (execCalls === 1) {
+            await preExecGate;
+            return [{ execId: "pre-1", orderId: 1, accountId: "acct-1", side: "BUY", shares: 1, price: 200, time: clock, contract: { brokerId: "snaptrade", symbol: "AAPL" } }] as T;
+          }
+          return [{ execId: "post-2", orderId: 7, accountId: "acct-1", side: "BUY", shares: 3, price: 231.5, time: clock, contract: { brokerId: "snaptrade", symbol: "AAPL" } }] as T;
+        }
+        if (method === "POST" && path === "/orders") {
+          postCalls += 1;
+          return (postCalls === 1
+            ? { status: "preview", previewId: "p-write", expiresAt: new Date(240_000).toISOString(), impact: { source: "broker", sourceLabel: "SnapTrade", disclosure: "d" } }
+            : { status: "placed", order: placed }) as T;
+        }
+        if (method === "DELETE") return { cancelled: true } as T;
+        return [] as T;
+      },
+      findBroker: (id) => (id === "snaptrade" ? SNAPTRADE : null),
+      refreshBrokers: async () => {},
+      now: () => clock,
+    });
+
+    await adapter.connect!(profile);
+    await adapter.previewOrder!(profile, order);
+
+    // Hold pre-write snapshot and executions reads open across a successful placeOrder.
+    const staleAccountsPromise = adapter.listAccounts!(profile);
+    const staleExecsPromise = adapter.listExecutions!(profile);
+    expect(snapCalls).toBe(1);
+    expect(execCalls).toBe(1);
+
+    await adapter.placeOrder!(profile, order);
+
+    // Post-write reads issued while pre-write reads are still open must NOT join the stale
+    // in-flight promises and must fetch fresh post-write data.
+    const freshAccounts = await adapter.listAccounts!(profile);
+    const freshExecs = await adapter.listExecutions!(profile);
+    expect(snapCalls).toBe(2);
+    expect(execCalls).toBe(2);
+    expect(freshAccounts[0]!.name).toBe("Post-place");
+    expect(freshExecs.map((entry) => entry.execId)).toEqual(["post-2"]);
+
+    // When the stale pre-write reads finally resolve, they must NOT overwrite the cache.
+    releasePreSnap();
+    releasePreExec();
+    expect((await staleAccountsPromise)[0]!.name).toBe("Pre-write");
+    expect((await staleExecsPromise).map((entry) => entry.execId)).toEqual(["pre-1"]);
+
+    clock += 1_000;
+    expect((await adapter.listAccounts!(profile))[0]!.name).toBe("Post-place");
+    expect((await adapter.listExecutions!(profile)).map((entry) => entry.execId)).toEqual(["post-2"]);
+    expect(snapCalls).toBe(2);
+    expect(execCalls).toBe(2);
+
+    // Reverse completion order: stale pre-write read settles AFTER cancelOrder completes,
+    // before any post-write read; the cache must stay empty so the next read fetches fresh data.
+    clock += 20_000;
+    const staleBeforeCancel = adapter.listAccounts!(profile);
+    expect(snapCalls).toBe(3);
+    await adapter.cancelOrder!(profile, 7);
+    releaseCancelSnap();
+    expect((await staleBeforeCancel)[0]!.name).toBe("Stale-before-cancel");
+
+    const afterCancel = await adapter.listAccounts!(profile);
+    expect(snapCalls).toBe(4);
+    expect(afterCancel[0]!.name).toBe("Post-cancel");
+
+    // An explicit portfolio sync (`importPortfolioSnapshot`) fetches fresh instead of joining an
+    // older in-flight `listAccounts` read, and that older read cannot overwrite the fresher cache.
+    clock += 20_000;
+    let releaseOldList!: () => void;
+    const oldListGate = new Promise<void>((resolve) => { releaseOldList = resolve; });
+    let freshSnapCalls = 0;
+    const freshAdapter = createSignedInBrokerAdapter({
+      request: async <T,>(_broker: string, path: string) => {
+        if (path === "/snapshot") {
+          freshSnapCalls += 1;
+          if (freshSnapCalls === 1) {
+            await oldListGate;
+            return { accounts: [{ accountId: "acct-1", name: "Pre-fill", currency: "USD" }], positions: [] } as T;
+          }
+          return { accounts: [{ accountId: "acct-1", name: "Post-fill", currency: "USD" }], positions: [] } as T;
+        }
+        return [] as T;
+      },
+      findBroker: (id) => (id === "snaptrade" ? SNAPTRADE : null),
+      refreshBrokers: async () => {},
+      now: () => clock,
+    });
+    const staleList = freshAdapter.listAccounts!(profile);
+    const freshSnap = await freshAdapter.importPortfolioSnapshot!(profile);
+    expect(freshSnapCalls).toBe(2);
+    expect(freshSnap.accounts[0]!.name).toBe("Post-fill");
+    releaseOldList();
+    expect((await staleList)[0]!.name).toBe("Pre-fill");
+    expect((await freshAdapter.listAccounts!(profile))[0]!.name).toBe("Post-fill");
+    expect(freshSnapCalls).toBe(2);
+  });
 });

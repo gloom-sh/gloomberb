@@ -984,17 +984,51 @@ describe("CloudApiRequestTransport shared reads after a change", () => {
     expect(asked).toEqual(["GET /market/quote", "POST /brokers/alpaca/orders", "GET /market/quote", "POST /market/quotes/batch"]);
   });
 
-  test("only market reads are shared, and not when the caller wants a fresh copy", async () => {
+  test("market and broker reads are shared, and not when the caller wants a fresh copy", async () => {
     const { transport, asked, answerAll } = pendingReads();
     const reads = [
       transport.request("/market/history?symbol=NVDA"),
       transport.request("/market/history?symbol=NVDA", { cache: "no-cache" }),
+      transport.request("/brokers/snaptrade/snapshot"),
+      transport.request("/brokers/snaptrade/snapshot"),
       transport.request("/cloud/sec/13f/funds?name=Berkshire"),
       transport.request("/cloud/sec/13f/funds?name=Berkshire"),
     ];
     answerAll();
     await Promise.all(reads);
-    expect(asked).toEqual(["GET /market/history", "GET /market/history", "GET /cloud/sec/13f/funds", "GET /cloud/sec/13f/funds"]);
+    expect(asked).toEqual([
+      "GET /market/history",
+      "GET /market/history",
+      "GET /brokers/snaptrade/snapshot",
+      "GET /cloud/sec/13f/funds",
+      "GET /cloud/sec/13f/funds",
+    ]);
+  });
+
+  test("a slow broker read is not speculatively hedged after three seconds", async () => {
+    jest.useFakeTimers();
+    try {
+      const paths: string[] = [];
+      const transport = new CloudApiRequestTransport({
+        fetchTransport: async (url) => {
+          const pathname = new URL(url).pathname;
+          paths.push(pathname);
+          if (pathname === "/health") return Response.json({ ok: true });
+          return new Promise<Response>((resolve) =>
+            setTimeout(() => resolve(Response.json({ accounts: [], positions: [] })), 6_000),
+          );
+        },
+      });
+      const read = transport.request("/brokers/snaptrade/snapshot");
+      jest.advanceTimersByTime(3_500);
+      for (let i = 0; i < 10; i += 1) await Promise.resolve();
+      expect(paths.filter((pathname) => pathname === "/brokers/snaptrade/snapshot")).toHaveLength(1);
+      jest.advanceTimersByTime(3_000);
+      expect(await read).toEqual({ accounts: [], positions: [] });
+      expect(paths.filter((pathname) => pathname === "/brokers/snaptrade/snapshot")).toHaveLength(1);
+    } finally {
+      jest.useRealTimers();
+    }
   });
 
   test("a GET asked after signing in or out, or after the session changes, goes out again", async () => {

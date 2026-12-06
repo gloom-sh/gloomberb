@@ -191,9 +191,9 @@ type CloudApiStreamFetch = (
   init?: RequestInit,
 ) => Promise<Response>;
 type SessionCookieName = (typeof SESSION_COOKIE_NAMES)[number];
-/** Only deduplicate in-flight `/market/` GETs without explicit cache overrides (forced refreshes stay separate). */
+/** Only deduplicate in-flight `/market/` and `/brokers/` GETs without explicit cache overrides (forced refreshes stay separate). */
 function isSharedRead(path: string, options: RequestInit | undefined): boolean {
-  return path.startsWith("/market/") && options?.cache === undefined;
+  return (path.startsWith("/market/") || path.startsWith("/brokers/")) && options?.cache === undefined;
 }
 
 /** True for mutating requests that invalidate in-flight shared reads (batch POSTs under market/cloud/telemetry/activity do not). */
@@ -677,7 +677,8 @@ export class CloudApiRequestTransport {
       answerMs,
       limitMs: Math.max(limit, answerMs),
       read,
-      resendAfterMs: read && !this.unreachable && !UNRESENT_READ_PATHS.has(pathname)
+      // Broker reads hit external brokerages with tight per-account rate limits; never hedge them after 3s.
+      resendAfterMs: read && !this.unreachable && !UNRESENT_READ_PATHS.has(pathname) && !pathname.startsWith("/brokers/")
         ? Math.min(READ_RESEND_AFTER_MS, Math.floor(answerMs / 2))
         : null,
     };

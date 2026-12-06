@@ -11,11 +11,12 @@ function requestThroughRpc(load: () => unknown | Promise<unknown>): Promise<any>
 }
 
 test.each([401, 402, 403, 429, 503, undefined])("API error %s survives Electrobun's JSON transport", async (status) => {
-  const failure = await requestThroughRpc(() => { throw new ApiRequestError("Controlled provider failure", status, 2000); }).catch((error: unknown) => error);
+  const failure = await requestThroughRpc(() => { throw new ApiRequestError("Controlled provider failure", status, 2000, "rate_limited"); }).catch((error: unknown) => error);
   expect(failure).toBeInstanceOf(ApiRequestError);
   expect(failure.message).toBe("Controlled provider failure");
   expect(failure.status).toBe(status);
   expect(failure.retryAfterMs).toBe(2000);
+  expect(failure.code).toBe("rate_limited");
 });
 
 test("successful research preserves dates, maps, nulls and response-shaped payloads", async () => {
@@ -45,7 +46,7 @@ test("generic failures retain their message without inventing API status", async
 });
 
 test("malformed response metadata cannot become a trusted API rejection", () => {
-  for (const error of [null, {}, { message: 42 }, { message: "x", status: "403" }, { message: "x", status: 0 }, { message: "x", retryAfterMs: -1 }]) {
+  for (const error of [null, {}, { message: 42 }, { message: "x", status: "403" }, { message: "x", status: 0 }, { message: "x", retryAfterMs: -1 }, { message: "x", code: "" }, { message: "x", code: 42 }]) {
     try {
       decodeRpcResponse({ __gloomRpcResponse: 1, ok: false, error });
       throw new Error("Expected a malformed-response rejection");
