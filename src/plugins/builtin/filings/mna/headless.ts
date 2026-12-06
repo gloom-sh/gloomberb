@@ -1,7 +1,7 @@
 import type { MnaDeal, MnaDealsParams, MnaDealsPayload, MnaOutsideDate, MnaRegionFilter, MnaStatusFilter, MnaTargetFilter } from "../../../../api-client/mna";
 import type { HeadlessPaneColumn, HeadlessPaneContext, HeadlessPaneDefinition } from "../../../../types/plugin";
 import type { Quote } from "../../../../types/financials";
-import { appendMnaDeals, fetchMnaDeals } from "./client";
+import { fetchMnaDeals } from "./client";
 import { companyDataNotes } from "../../../../types/company-from";
 import {
   apartText,
@@ -95,17 +95,73 @@ const TERMS_PAGES = 5;
 
 /**
  * The deals `--terms` keeps, read page after page until `limit` of them are
- * in or the list ends; without it, the one page asked for.
+ * in or the list ends; without it, the one page asked for. Sets `nextOffset`
+ * immediately after the last returned match so consecutive filtered pages
+ * never skip rows inside a fetched 100-row batch.
  */
-async function loadDeals(params: MnaDealsParams, terms: MnaTermsView | null, ctx: HeadlessPaneContext): Promise<MnaDealsPayload> {
+export async function loadDeals(
+  params: MnaDealsParams,
+  terms: MnaTermsView | null,
+  ctx: Pick<HeadlessPaneContext, "apiClient">,
+): Promise<MnaDealsPayload> {
   if (!terms) return fetchMnaDeals(params, ctx.apiClient);
   const limit = params.limit ?? 50;
-  let payload = await fetchMnaDeals({ ...params, limit: 100 }, ctx.apiClient);
-  for (let page = 1; page < TERMS_PAGES && payload.hasMore && payload.deals.filter((deal) => mnaTermsView(deal) === terms).length < limit; page += 1) {
-    payload = appendMnaDeals(payload, await fetchMnaDeals({ ...params, limit: 100, offset: payload.nextOffset }, ctx.apiClient));
+  const matched: MnaDeal[] = [];
+  let cursor = params.offset ?? 0;
+  let meta: MnaDealsPayload | null = null;
+  let nextOffset = cursor;
+  let hasMore = false;
+
+  for (let page = 0; page < TERMS_PAGES; page += 1) {
+    const batch = await fetchMnaDeals({ ...params, limit: 100, offset: cursor }, ctx.apiClient);
+    meta = !meta
+      ? batch
+      : {
+          ...batch,
+          lockedDeals: Math.max(meta.lockedDeals, batch.lockedDeals),
+          companyFrom: meta.companyFrom ?? batch.companyFrom,
+        };
+    let filledAtIndex = -1;
+    for (let i = 0; i < batch.deals.length; i += 1) {
+      const deal = batch.deals[i]!;
+      if (mnaTermsView(deal) !== terms) continue;
+      matched.push(deal);
+      if (matched.length === limit) {
+        filledAtIndex = i;
+        break;
+      }
+    }
+    if (filledAtIndex >= 0) {
+      const moreInBatch = batch.deals.slice(filledAtIndex + 1).some((deal) => mnaTermsView(deal) === terms);
+      if (moreInBatch) {
+        hasMore = true;
+        nextOffset = cursor + filledAtIndex + 1;
+      } else {
+        hasMore = batch.hasMore;
+        nextOffset = batch.nextOffset;
+      }
+      break;
+    }
+    nextOffset = batch.nextOffset;
+    hasMore = batch.hasMore;
+    if (!batch.hasMore || batch.deals.length === 0 || batch.nextOffset <= cursor) break;
+    cursor = batch.nextOffset;
   }
-  const kept = payload.deals.filter((deal) => mnaTermsView(deal) === terms);
-  return { ...payload, deals: kept.slice(0, limit), hasMore: payload.hasMore || kept.length > limit };
+
+  return {
+    ...(meta ?? {
+      deals: [],
+      hasMore: false,
+      nextOffset: cursor,
+      access: "full",
+      delayDays: 0,
+      lockedDeals: 0,
+      asOf: new Date().toISOString(),
+    }),
+    deals: matched,
+    hasMore,
+    nextOffset,
+  };
 }
 
 /** The quotes of the listings pending deals' spreads are priced at, by symbol; none when the batch fails or is not offered. */
@@ -150,6 +206,7 @@ function spreadFields(spread: DealSpread | null, withheldReason: string | null =
     offerValue: spread.offer,
     latestSpread: spread.latest?.spread ?? null,
     latestAsOf: spread.latest ? reportBasisText(spread.latest.basis) : null,
+    ...(spread.latestWithheldReason ? { latestWithheldReason: spread.latestWithheldReason } : {}),
     legs: spread.legs.map((entry) => ({ symbol: entry.symbol, price: entry.price, at: entry.at == null ? null : new Date(entry.at).toISOString(), session: entry.session })),
   };
 }

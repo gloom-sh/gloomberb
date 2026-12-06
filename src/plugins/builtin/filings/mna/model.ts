@@ -263,7 +263,14 @@ function offerValue(deal: MnaDeal, targetQuote: Quote | null, ratioQuote: Quote 
     const stock = !hasStockLeg(terms) ? 0 : stockLeg(terms, targetQuote, ratioQuote, ratioPrice);
     total = cash == null || stock == null ? null : cash + stock;
   }
-  return total != null && total > 0 ? total : null;
+  if (total == null || !(total > 0)) return null;
+  // Normalize known ordinary-share terms onto the quoted ADS unit when ratio is known.
+  if (terms.unit === "share" && targetQuote?.isDepositaryReceipt === true) {
+    const ratio = terms.adsRatio ?? targetQuote.adrRatio;
+    if (typeof ratio !== "number" || !Number.isFinite(ratio) || ratio <= 0) return null;
+    total *= ratio;
+  }
+  return total > 0 ? total : null;
 }
 
 /** Whether the offer moves with the paying listing's price: a share leg it is priced at. */
@@ -279,15 +286,7 @@ function pricedByRatio(deal: MnaDeal, targetQuote: Quote | null): boolean {
 /** Sane arbitrage spread bounds: spreads outside [-50%, +100%] are withheld with an explicit reason instead of printed. */
 const SPREAD_BOUNDS = { min: -0.5, max: 1.0 } as const;
 
-/**
- * Why a pending public deal with per-share terms has its spread withheld instead of printed.
- * Null when the spread is valid or when the deal is unpriced / has no target quote.
- */
-export function spreadWithheldReason(
-  deal: MnaDeal,
-  targetQuote: Quote | null,
-  ratioQuote: Quote | null,
-): string | null {
+function structuralWithheldReason(deal: MnaDeal, targetQuote: Quote | null): string | null {
   if (deal.status !== "pending" || !deal.target.symbol || !hasPerShareTerms(deal.terms)) return null;
   const { terms } = deal;
   if (isIncompleteMixed(terms)) {
@@ -298,27 +297,63 @@ export function spreadWithheldReason(
   if ((terms.exchangeRatio != null || terms.collar != null) && !terms.ratioSymbol && (!isElection(terms) || electionLeg(terms, targetQuote) === "stock")) {
     return "unlisted stock leg";
   }
-  if (!targetQuote || !Number.isFinite(targetQuote.price) || targetQuote.price <= 0) return null;
-  const offer = offerValue(deal, targetQuote, ratioQuote);
-  if (offer == null) return null;
-  const rawSpread = offer / targetQuote.price - 1;
-  // Detect ordinary-share cash terms applied to an ADS quote whose ratio is known.
-  if (
-    targetQuote.isDepositaryReceipt === true &&
-    terms.unit !== "ADS" &&
-    typeof targetQuote.adrRatio === "number" &&
-    targetQuote.adrRatio > 1 &&
-    (rawSpread < SPREAD_BOUNDS.min || rawSpread > SPREAD_BOUNDS.max)
-  ) {
-    const scaledSpread = (offer * targetQuote.adrRatio) / targetQuote.price - 1;
-    if (scaledSpread >= SPREAD_BOUNDS.min && scaledSpread <= SPREAD_BOUNDS.max) {
-      return `ordinary-share terms on ${targetQuote.adrRatio}:1 ADS`;
+  if (terms.unit === "share" && targetQuote?.isDepositaryReceipt === true) {
+    const ratio = terms.adsRatio ?? targetQuote.adrRatio;
+    if (typeof ratio !== "number" || !Number.isFinite(ratio) || ratio <= 0) {
+      return "ordinary-share terms on ADS (ratio unknown)";
     }
   }
-  if (rawSpread < SPREAD_BOUNDS.min || rawSpread > SPREAD_BOUNDS.max) {
-    return `spread ${formatPercentShort(rawSpread)} outside bounds (offer ${formatPerShare(offer, targetQuote.currency ?? terms.currency, 2)} vs ${formatPrice(targetQuote.price)})`;
+  return null;
+}
+
+/**
+ * Checks unit consistency (ordinary-share terms against a non-1:1 ADS quote) BEFORE
+ * testing spread bounds so an in-bounds mismatch (e.g. $10/share vs $19.90 2:1 ADS
+ * giving -49.75%) is withheld rather than printed.
+ */
+function priceSpreadWithheldReason(
+  deal: MnaDeal,
+  targetQuote: Quote,
+  offer: number,
+  price: number,
+): string | null {
+  const { terms } = deal;
+  if (targetQuote.isDepositaryReceipt === true && terms.unit !== "ADS" && terms.unit !== "share") {
+    const ratio = terms.adsRatio ?? targetQuote.adrRatio;
+    if (typeof ratio === "number" && Number.isFinite(ratio) && ratio > 0 && ratio !== 1) {
+      const rawErr = Math.max(offer / price, price / offer);
+      const scaledOffer = offer * ratio;
+      const scaledSpread = scaledOffer / price - 1;
+      const scaledErr = Math.max(scaledOffer / price, price / scaledOffer);
+      if (
+        rawErr >= 1.35 &&
+        scaledSpread >= SPREAD_BOUNDS.min &&
+        scaledSpread <= SPREAD_BOUNDS.max &&
+        scaledErr <= 1.35 &&
+        scaledErr * 1.35 < rawErr
+      ) {
+        return `ordinary-share terms on ${ratio}:1 ADS`;
+      }
+    }
+  }
+  const spread = offer / price - 1;
+  if (spread < SPREAD_BOUNDS.min || spread > SPREAD_BOUNDS.max) {
+    return `spread ${formatPercentShort(spread)} outside bounds (offer ${formatPerShare(offer, targetQuote.currency ?? terms.currency, 2)} vs ${formatPrice(price)})`;
   }
   return null;
+}
+
+/**
+ * Why a pending public deal with per-share terms has its primary spread withheld instead of printed.
+ * Null when the primary spread (close basis when out-of-session with matched closes, else latest) is
+ * valid or when the deal is unpriced / has no target quote.
+ */
+export function spreadWithheldReason(
+  deal: MnaDeal,
+  targetQuote: Quote | null,
+  ratioQuote: Quote | null,
+): string | null {
+  return evaluateDealSpread(deal, targetQuote, ratioQuote).withheldReason;
 }
 
 /**
@@ -416,6 +451,8 @@ export interface DealSpread {
    * (pre-market, after hours): its own basis says when they traded and how far apart.
    */
   latest: { offer: number; price: number; spread: number; basis: Extract<SpreadBasis, { kind: "last" }> } | null;
+  /** When the close basis is valid but post-close trades are withheld (e.g. thin outlier print), the reason. */
+  latestWithheldReason?: string | null;
   /** Each leg's latest print, the target first. */
   legs: SpreadLeg[];
   /** Each leg's regular-session close when `basis.kind === "close"`, target first. */
@@ -442,10 +479,6 @@ function nextDay(date: string): string {
  * its own: `closed`, but for a US listing's overnight session from 20:00 on
  * the eve of a trading day (Sunday night). Null for a venue with unknown hours.
  */
-/** Closing cross / closing auction grace past the regular bell: exact bell prints are regular closes, not after-hours. */
-const US_CLOSE_CROSS_MS = 5 * 60_000;
-const NON_US_CLOSE_AUCTION_MS = 20 * 60_000;
-
 function printSession(quote: Pick<Quote, "listingExchangeName" | "exchangeName">, at: number): PrintSession | null {
   const exchange = quote.listingExchangeName || quote.exchangeName;
   const regular = isRegularSessionTime(exchange, at);
@@ -461,8 +494,8 @@ function printSession(quote: Pick<Quote, "listingExchangeName" | "exchangeName">
   if (!isVenueTradingDay(exchange, date)) return eveOfSession ? "overnight" : "closed";
   const close = regularSessionCloseOn(exchange, date);
   if (close != null && at >= close) {
-    const grace = us ? US_CLOSE_CROSS_MS : NON_US_CLOSE_AUCTION_MS;
-    if (at <= close + grace) return "regular";
+    // Exact closing-bell prints belong to the regular close; any later US trade is after-hours.
+    if (at === close) return "regular";
     if (!us) return "closed";
     return eveOfSession ? "overnight" : minutes >= 20 * 60 ? "closed" : "after-hours";
   }
@@ -492,21 +525,30 @@ function sessionClose(quote: Quote): { price: number; session: string } | null {
   if (price != null && Number.isFinite(price) && price > 0 && session) {
     return { price, session };
   }
-  // Non-US venues have no US after-hours session: once marketState is CLOSED, the
-  // quote price is the official regular session close, matching US deals' Fri close basis.
   if (quote.marketState !== "CLOSED" || !Number.isFinite(quote.price) || quote.price <= 0) {
     return null;
   }
+  // Require price-specific trade timing rather than dayRangeSessionDate or lastUpdated,
+  // so a stale trade from an earlier day is never attributed to a newer session.
+  const at = typeof quote.lastTradeTime === "number" && Number.isFinite(quote.lastTradeTime) && quote.lastTradeTime > 0
+    ? quote.lastTradeTime
+    : null;
+  if (at == null) return null;
   const exchange = quote.listingExchangeName || quote.exchangeName;
+  const latest = latestRegularSessionClose(exchange, at);
+  if (!latest) return null;
+  const local = zonedDateTimeParts(at, latest.timeZone);
+  const tradeDate = `${local.year}-${String(local.month).padStart(2, "0")}-${String(local.day).padStart(2, "0")}`;
+  if (!isVenueTradingDay(exchange, tradeDate)) return null;
+  if (printSession(quote, at) !== "regular") return null;
+  if (quote.changeSessionDate && quote.changeSessionDate !== tradeDate) return null;
+  const close = regularSessionCloseOn(exchange, tradeDate);
   const us = isUsListingExchange(canonicalExchange(exchange));
-  const at = printTime(quote);
-  const printInRegular = at != null && printSession(quote, at) === "regular";
-  if (us && !printInRegular) return null;
-  const fallbackSession =
-    quote.changeSessionDate ??
-    quote.dayRangeSessionDate ??
-    (at != null ? latestRegularSessionClose(exchange, at)?.date : undefined);
-  return fallbackSession ? { price: quote.price, session: fallbackSession } : null;
+  if (close != null && at === close) {
+    return { price: quote.price, session: tradeDate };
+  }
+  if (us) return null;
+  return quote.changeSessionDate === tradeDate ? { price: quote.price, session: tradeDate } : null;
 }
 
 /** Last day of a "Q1 2027", "H2 2026" or "2026" close; a full date passes through. */
@@ -542,6 +584,88 @@ export function formatExpectedClose(value: string | null, now = new Date()): str
   return text;
 }
 
+function evaluateDealSpread(
+  deal: MnaDeal,
+  targetQuote: Quote | null,
+  ratioQuote: Quote | null,
+  now = Date.now(),
+): { spread: DealSpread | null; withheldReason: string | null } {
+  const structural = structuralWithheldReason(deal, targetQuote);
+  if (structural) return { spread: null, withheldReason: structural };
+  if (deal.status !== "pending" || !deal.target.symbol || !targetQuote) {
+    return { spread: null, withheldReason: null };
+  }
+  const target = leg(targetQuote);
+  if (!target) return { spread: null, withheldReason: null };
+  const needsRatio = pricedByRatio(deal, targetQuote);
+  const ratio = needsRatio ? (ratioQuote ? leg(ratioQuote) : null) : null;
+  if (needsRatio && !ratio) return { spread: null, withheldReason: null };
+  const legs = ratio ? [target, ratio] : [target];
+  const quotes = ratio ? [targetQuote, ratioQuote!] : [targetQuote];
+
+  // Out of the regular session, evaluate the legs' matched closes BEFORE checking latest
+  // extended-hours prints, so an outlier after-hours print never suppresses a valid close spread.
+  const outOfSession = quotes.some((quote) => quote.marketState != null && quote.marketState !== "REGULAR");
+  const closes = quotes.map(sessionClose);
+  const matched = outOfSession && closes.every((close) => close && close.session === closes[0]!.session);
+
+  let priced: Pick<DealSpread, "offer" | "price" | "spread" | "basis" | "latest" | "latestWithheldReason" | "closeLegs">;
+  if (matched) {
+    const closeOffer = offerValue(deal, targetQuote, ratioQuote, ratio ? closes[1]!.price : undefined);
+    if (closeOffer == null) return { spread: null, withheldReason: null };
+    const closePrice = closes[0]!.price;
+    const closeReason = priceSpreadWithheldReason(deal, targetQuote, closeOffer, closePrice);
+    if (closeReason) return { spread: null, withheldReason: closeReason };
+    const closeSpread = closeOffer / closePrice - 1;
+    const traded = legs.some((entry, index) => entry.price !== closes[index]!.price);
+    const closeLegs: SpreadLeg[] = legs.map((entry, index) => ({
+      symbol: entry.symbol,
+      price: closes[index]!.price,
+      at: null,
+      session: "regular",
+    }));
+    let latest: DealSpread["latest"] = null;
+    let latestWithheldReason: string | null = null;
+    if (traded) {
+      const latestOffer = offerValue(deal, targetQuote, ratioQuote);
+      if (latestOffer != null) {
+        const latestReason = priceSpreadWithheldReason(deal, targetQuote, latestOffer, target.price);
+        if (latestReason) {
+          latestWithheldReason = latestReason;
+        } else {
+          latest = { offer: latestOffer, price: target.price, spread: latestOffer / target.price - 1, basis: lastBasis(legs) };
+        }
+      }
+    }
+    priced = {
+      offer: closeOffer,
+      price: closePrice,
+      spread: closeSpread,
+      basis: { kind: "close", session: closes[0]!.session },
+      latest,
+      closeLegs,
+      ...(latestWithheldReason ? { latestWithheldReason } : {}),
+    };
+  } else {
+    const latestOffer = offerValue(deal, targetQuote, ratioQuote);
+    if (latestOffer == null) return { spread: null, withheldReason: null };
+    const latestReason = priceSpreadWithheldReason(deal, targetQuote, latestOffer, target.price);
+    if (latestReason) return { spread: null, withheldReason: latestReason };
+    priced = {
+      offer: latestOffer,
+      price: target.price,
+      spread: latestOffer / target.price - 1,
+      basis: lastBasis(legs),
+      latest: null,
+    };
+  }
+  const days = daysToExpectedClose(deal, now);
+  const annualized = !deal.terms.partial && priced.spread > 0 && days != null && days >= MIN_ANNUALIZED_DAYS
+    ? priced.spread * 365 / days
+    : null;
+  return { spread: { ...priced, annualized, legs }, withheldReason: null };
+}
+
 /**
  * The arbitrage spread of a pending deal at the latest prices. A partial
  * offer's spread applies only to the prorated slice, so it has no
@@ -554,47 +678,7 @@ export function dealSpread(
   ratioQuote: Quote | null,
   now = Date.now(),
 ): DealSpread | null {
-  if (deal.status !== "pending" || !deal.target.symbol || !targetQuote) return null;
-  if (spreadWithheldReason(deal, targetQuote, ratioQuote)) return null;
-  const target = leg(targetQuote);
-  if (!target) return null;
-  const ratio = pricedByRatio(deal, targetQuote) ? (ratioQuote ? leg(ratioQuote) : null) : null;
-  const latestOffer = offerValue(deal, targetQuote, ratioQuote);
-  if (latestOffer == null) return null;
-  const legs = ratio ? [target, ratio] : [target];
-  const quotes = ratio ? [targetQuote, ratioQuote!] : [targetQuote];
-  const latest = { offer: latestOffer, price: target.price, spread: latestOffer / target.price - 1, basis: lastBasis(legs) };
-
-  // Out of the regular session, the legs' closes of one session: the latest
-  // prints of a pre-market or an evening are hours apart and thinly traded.
-  const outOfSession = quotes.some((quote) => quote.marketState != null && quote.marketState !== "REGULAR");
-  const closes = quotes.map(sessionClose);
-  const matched = outOfSession && closes.every((close) => close && close.session === closes[0]!.session);
-  let priced: Pick<DealSpread, "offer" | "price" | "spread" | "basis" | "latest" | "closeLegs">;
-  if (matched) {
-    const offer = offerValue(deal, targetQuote, ratioQuote, ratio ? closes[1]!.price : undefined);
-    if (offer == null) return null;
-    const price = closes[0]!.price;
-    const closeSpread = offer / price - 1;
-    if (closeSpread < SPREAD_BOUNDS.min || closeSpread > SPREAD_BOUNDS.max) return null;
-    // The latest prints are worth showing beside the close once a leg has traded since it.
-    const traded = legs.some((entry, index) => entry.price !== closes[index]!.price);
-    const closeLegs: SpreadLeg[] = legs.map((entry, index) => ({
-      symbol: entry.symbol,
-      price: closes[index]!.price,
-      at: null,
-      session: "regular",
-    }));
-    priced = { offer, price, spread: closeSpread, basis: { kind: "close", session: closes[0]!.session }, latest: traded ? latest : null, closeLegs };
-  } else {
-    if (latest.spread < SPREAD_BOUNDS.min || latest.spread > SPREAD_BOUNDS.max) return null;
-    priced = { ...latest, latest: null };
-  }
-  const days = daysToExpectedClose(deal, now);
-  const annualized = !deal.terms.partial && priced.spread > 0 && days != null && days >= MIN_ANNUALIZED_DAYS
-    ? priced.spread * 365 / days
-    : null;
-  return { ...priced, annualized, legs };
+  return evaluateDealSpread(deal, targetQuote, ratioQuote, now).spread;
 }
 
 /** A close nearer than this, or past, has no annual rate to state: the spread is all that is left of the return. */
