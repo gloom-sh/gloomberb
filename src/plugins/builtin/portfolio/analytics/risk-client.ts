@@ -9,6 +9,7 @@ import type {
 import { createPluginCache } from "../../../../data/plugin-cache";
 import { loadCloudResource } from "../../shared/cloud-resource";
 import { canonicalExchange, normalizeSymbol, storedKeyListing } from "../../../../utils/exchanges";
+import { parseOptionTicker } from "../../../../utils/options";
 import type { TickerRecord } from "../../../../types/ticker";
 import { resolveCurrencyUnit } from "../../../../utils/currency-units";
 import type { PricePoint } from "../../../../types/financials";
@@ -50,6 +51,8 @@ export interface RiskHoldingRequest extends RiskInstrument {
   snapshotValue?: number | null;
   /** Outside the basket model whatever its history says (a short, a derivative): quoted, never history-requested. */
   unsupported?: boolean;
+  /** Option leg: priced separately from basket eligibility when no current batch quote arrives (or when estimating daily value). */
+  option?: boolean;
 }
 interface RiskMarketHistory {
   instrument: RiskInstrument;
@@ -111,6 +114,10 @@ export const RISK_FACTOR_INSTRUMENTS: RiskInstrument[] = [
 ].map(([symbol, exchange]) => ({ symbol: symbol!, exchange: exchange! }));
 /** US equity venues quote only in USD, so the listing venue alone establishes currency. */
 const US_LISTING_VENUES = new Set(["NASDAQ", "NYSE", "AMEX", "ARCA", "BATS", "CBOE"]);
+/** US equity/ETF/index option venues quote in USD and map to one OPRA market. */
+const US_OPTION_VENUES = new Set(["OPTIONS", "OPR", "OPRA"]);
+const sameRiskExchange = (left: string, right: string) =>
+  left === right || (US_OPTION_VENUES.has(left) && US_OPTION_VENUES.has(right));
 /** A held row as the listing its history is read for: `ES3:XSES` is ES3 on SGX, never a symbol the service does not know. */
 export const riskInstrumentOf = (ticker: Pick<TickerRecord, "metadata">): RiskInstrument =>
   storedKeyListing(ticker.metadata.ticker, ticker.metadata.exchange);
@@ -146,7 +153,7 @@ function validateRiskQuote(
   if (
     !exchange ||
     (quote.listingExchangeName &&
-      canonicalExchange(quote.listingExchangeName) !== exchange)
+      !sameRiskExchange(canonicalExchange(quote.listingExchangeName), exchange))
   )
     throw new Error("Quote listing differs from the requested holding");
   if (
@@ -222,7 +229,7 @@ function validateRiskHistory(
     throw new Error("History symbol differs from the requested holding");
   if (
     meta?.normalizedExchange &&
-    canonicalExchange(meta.normalizedExchange) !== exchange
+    !sameRiskExchange(canonicalExchange(meta.normalizedExchange), exchange)
   )
     throw new Error("History listing differs from the requested holding");
   if (
@@ -308,6 +315,95 @@ function validateRiskHistory(
         ? null
         : { ...latestClose, currency: conversion ? "USD" : historyCurrency! },
     latestClose,
+  };
+}
+
+/**
+ * Validate a completed daily close for an option leg outside the equity return basket.
+ * Options are priced separately from basket eligibility so a missing or stale batch quote
+ * can still mark the leg by its latest completed daily close without requiring 60-day
+ * equity return cadence.
+ */
+function validateOptionCloseMark(
+  response: CloudMarketResponse<CloudPricePointPayload[]>,
+  instrument: RiskInstrument,
+  quote: CloudQuotePayload | null,
+  now = new Date(),
+  conversion?: { listingCurrency: string; divisor: number; fx: FxCloses },
+): {
+  closes: Array<{ date: string; close: number }>;
+  asOf: string;
+  closeMark: { price: number; date: string; currency: string; fxClose?: { date: string; rate: number } };
+} {
+  if (response.status !== "success" || !Array.isArray(response.data) || response.data.length < 1)
+    throw new Error(response.reasonCode ?? "Option close history unavailable");
+  if (response.stale || response.providerMeta?.stale)
+    throw new Error("Daily history is stale");
+  const exchange = canonicalExchange(instrument.exchange || quote?.listingExchangeName || "");
+  const isUsOption = US_OPTION_VENUES.has(exchange)
+    || (!exchange && parseOptionTicker(instrument.symbol) !== null);
+  const historyCurrency =
+    response.currency ??
+    response.providerMeta?.currency ??
+    quote?.currency ??
+    (isUsOption || US_LISTING_VENUES.has(exchange) ? "USD" : null);
+  const expectedCurrency = conversion?.listingCurrency ?? "USD";
+  if (historyCurrency !== expectedCurrency)
+    throw new Error(conversion ? "Current listing identity unavailable" : "Current USD listing identity unavailable");
+  const meta = response.providerMeta;
+  if (meta?.servedResolution && !["1d", "1day"].includes(meta.servedResolution))
+    throw new Error("Cloud returned non-daily history");
+  if (meta?.normalizedSymbol && normalizeSymbol(meta.normalizedSymbol) !== normalizeSymbol(instrument.symbol))
+    throw new Error("History symbol differs from the requested holding");
+  if (meta?.normalizedExchange && exchange && !sameRiskExchange(canonicalExchange(meta.normalizedExchange), exchange))
+    throw new Error("History listing differs from the requested holding");
+  if ([response.currency, meta?.currency].some((currency) => currency != null && currency !== historyCurrency))
+    throw new Error("History and quote currencies differ");
+  const today = now.toISOString().slice(0, 10);
+  const todayClosed = finalCloseToday(isUsOption ? "OPTIONS" : exchange, today, now);
+  const dated = new Map<string, CloudPricePointPayload>();
+  for (const row of response.data) {
+    if (
+      !row ||
+      typeof row.date !== "string" ||
+      !Number.isFinite(Date.parse(row.date)) ||
+      !evidenceDay(row.date.slice(0, 10)) ||
+      !Number.isFinite(row.close) ||
+      row.close <= 0
+    )
+      throw new Error("Cloud daily history contains invalid observations");
+    const date = new Date(row.date).toISOString().slice(0, 10);
+    if (date > today || (date === today && !todayClosed)) continue;
+    const previous = dated.get(date);
+    if (previous && (previous.date !== row.date || previous.close !== row.close))
+      throw new Error("Cloud history contains contradictory daily observations");
+    dated.set(date, row);
+  }
+  const points = [...dated.values()].sort((a, b) => a.date.localeCompare(b.date));
+  const last = points.at(-1)?.date.slice(0, 10);
+  if (!last || Date.parse(today) - Date.parse(last) > 7 * 86_400_000)
+    throw new Error("Daily history has no recent completed observation");
+  if (conversion) {
+    const usd = convertClosesToUsd(
+      points.map((point) => ({ date: new Date(point.date).toISOString().slice(0, 10), close: point.close })),
+      conversion.fx,
+      conversion.divisor,
+    );
+    const latest = usd.points.at(-1);
+    if (!latest) throw new Error("Daily history has no recent completed observation");
+    const latestDate = latest.date.toISOString().slice(0, 10);
+    const fxClose = bridgedFxClose((day) => conversion.fx.closes.get(day), latestDate);
+    return {
+      closes: usd.points.map((point) => ({ date: point.date.toISOString().slice(0, 10), close: point.close })),
+      asOf: latestDate,
+      closeMark: { price: latest.close, date: latestDate, currency: "USD", ...(fxClose ? { fxClose } : {}) },
+    };
+  }
+  const latest = points.at(-1)!;
+  return {
+    closes: points.map((point) => ({ date: new Date(point.date).toISOString().slice(0, 10), close: point.close })),
+    asOf: last,
+    closeMark: { price: latest.close, date: last, currency: historyCurrency },
   };
 }
 function validateFred(
@@ -619,8 +715,21 @@ export async function fetchPortfolioRiskMarket(
   const requestedIds = new Set([
     ...factors.keys(),
     ...candidates.filter((row) => !row.request.unsupported).slice(0, RISK_HISTORY_LIMIT).map((row) => row.id),
-    ...candidates.filter((row) => row.request.estimate).slice(0, RISK_HISTORY_LIMIT).map((row) => row.id),
+    ...candidates.filter((row) => row.request.estimate && !row.request.option).slice(0, RISK_HISTORY_LIMIT).map((row) => row.id),
   ]);
+  // Price option legs separately from basket eligibility: even when excluded from the equity return
+  // basket (unsupported), an option with no fresh batch quote (or needing daily closes for estimate)
+  // still fetches a completed close mark so it does not drop out of book value.
+  const optionMarkIds = new Set(
+    quoted
+      .filter((row) =>
+        row.request.option
+        && !requestedIds.has(row.id)
+        && (!quotes.has(row.id) || quotes.get(row.id)!.stale === true || row.request.estimate),
+      )
+      .slice(0, RISK_HISTORY_LIMIT)
+      .map((row) => row.id),
+  );
   const instruments = [
     ...new Map([...factors, ...[...entries.values()].map((row) => [row.id, row.instrument] as const)]).entries(),
   ];
@@ -690,7 +799,7 @@ export async function fetchPortfolioRiskMarket(
     }
   })();
   const pending = instruments.flatMap(([id], index) =>
-    requestedIds.has(id) ? [index] : [],
+    requestedIds.has(id) || optionMarkIds.has(id) ? [index] : [],
   );
   let next = 0;
   const historyWork = Promise.all(
@@ -698,11 +807,38 @@ export async function fetchPortfolioRiskMarket(
       while (next < pending.length) {
         signal?.throwIfAborted();
         const index = pending[next++]!,
+          id = instruments[index]![0],
           entry = histories[index]!,
-          conversion = conversions.get(instruments[index]![0]),
+          conversion = conversions.get(id),
           { instrument, quote } = entry;
+        if (optionMarkIds.has(id) && !requestedIds.has(id)) {
+          try {
+            const fxCloses = conversion ? await fxHistory(conversion) : null;
+            const response = await historyOf(instrument.symbol, instrument.exchange || quote?.listingExchangeName || "");
+            const resolved = validateOptionCloseMark(
+              response,
+              instrument,
+              quote,
+              now,
+              conversion && fxCloses
+                ? { listingCurrency: conversion.listingCurrency, divisor: conversion.divisor, fx: fxCloses }
+                : undefined,
+            );
+            const hasFreshQuote = Boolean(quote && !quote.stale);
+            histories[index] = {
+              ...entry,
+              currency: quote?.currency ?? resolved.closeMark.currency,
+              closes: resolved.closes,
+              asOf: resolved.asOf,
+              closeMark: hasFreshQuote ? null : resolved.closeMark,
+            };
+          } catch (error) {
+            if (isAccessDenied(error) || signal?.aborted) throw error;
+          }
+          continue;
+        }
         // A factor proxy keeps its id, which the model looks it up by, and is read on the venue its quote named.
-        const venue = factorVenues.get(instruments[index]![0]);
+        const venue = factorVenues.get(id);
         const listing = venue ? { ...instrument, exchange: venue } : instrument;
         // Whether its closes' request failed, which asked again may answer; an answer without them, or a pair's FX, is a reason.
         let requesting = false;
@@ -785,7 +921,7 @@ const cacheKey = (holdings: readonly RiskHoldingRequest[], accountCurrency: stri
   [
     ...new Set(
       holdings.map(
-        (row) => `${riskInstrumentId(row)}|${row.quantity ?? ""}|${row.currency ?? ""}|${row.unsupported ? 1 : 0}|${row.estimate ? 1 : 0}|${row.estimateStart ?? ""}`,
+        (row) => `${riskInstrumentId(row)}|${row.quantity ?? ""}|${row.currency ?? ""}|${row.unsupported ? 1 : 0}|${row.option ? 1 : 0}|${row.estimate ? 1 : 0}|${row.estimateStart ?? ""}`,
       ),
     ),
   ].sort().join(",") + (accountCurrency === "USD" ? "" : `@${accountCurrency}`)

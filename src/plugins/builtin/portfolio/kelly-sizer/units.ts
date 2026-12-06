@@ -56,10 +56,18 @@ export function kellyFxRate(currency: string | null | undefined, base: string, r
 export async function kellyCountMultiplier(
   symbol: string,
   count: KellyCount,
+  identity: { exchange?: string; instrumentType?: string | null; currency?: string | null } = {},
   load: (symbol: string) => Promise<FuturesContractTermsPayload | null> = loadFuturesContractTermsCached,
 ): Promise<number | null> {
   if (count !== "contracts") return 1;
-  const optionMultiplier = defaultOptionContractMultiplier({ metadata: { ticker: symbol, assetCategory: undefined } });
+  const optionMultiplier = defaultOptionContractMultiplier({
+    metadata: {
+      ticker: symbol,
+      exchange: identity.exchange,
+      assetCategory: identity.instrumentType ?? undefined,
+      currency: identity.currency ?? undefined,
+    },
+  });
   if (optionMultiplier != null) return optionMultiplier;
   const terms = await load(symbol).catch(logFailure("kelly-sizer.units", "Read futures contract terms failed", null));
   return futuresContractSize(terms?.spec)?.multiplier ?? null;

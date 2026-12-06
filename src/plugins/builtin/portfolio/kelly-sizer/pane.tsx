@@ -289,22 +289,24 @@ export function KellySizerPane({ focused, width, height }: PaneProps) {
   const bankroll = bankrollOverride ?? sourceBankroll;
   const currentValue = currentValueOverride ?? sourceCurrentValue;
   const priceCurrency = positionFinancials?.quote?.currency || ticker?.metadata.currency || config.baseCurrency;
-  // A future is counted in contracts, each worth its price times the contract's multiplier from its terms.
+  const instrumentType = positionFinancials?.quote?.instrumentType ?? ticker?.metadata.assetCategory;
+  // A future or option is counted in contracts, each worth its price times the contract's multiplier.
   const count = ticker
-    ? kellyCount(ticker.metadata.ticker, ticker.metadata.exchange ?? "", positionFinancials?.quote?.instrumentType ?? ticker.metadata.assetCategory)
+    ? kellyCount(ticker.metadata.ticker, ticker.metadata.exchange ?? "", instrumentType)
     : "shares";
-  const sizingPrice = kellySizingPrice(positionFinancials?.quote, count, positionFinancials?.quote?.instrumentType ?? ticker?.metadata.assetCategory);
+  const sizingPrice = kellySizingPrice(positionFinancials?.quote, count, instrumentType);
   const price = sizingPrice?.value ?? null;
   const [contractMultiplier, setContractMultiplier] = useState<{ symbol: string; value: number | null } | null>(null);
   const tickerSymbol = ticker?.metadata.ticker ?? null;
+  const tickerExchange = ticker?.metadata.exchange ?? "";
   useEffect(() => {
     if (count !== "contracts" || !tickerSymbol) return;
     let cancelled = false;
-    void kellyCountMultiplier(tickerSymbol, count).then((value) => {
+    void kellyCountMultiplier(tickerSymbol, count, { exchange: tickerExchange, instrumentType, currency: priceCurrency }).then((value) => {
       if (!cancelled) setContractMultiplier({ symbol: tickerSymbol, value });
     });
     return () => { cancelled = true; };
-  }, [count, tickerSymbol]);
+  }, [count, instrumentType, priceCurrency, tickerExchange, tickerSymbol]);
   const multiplier = count !== "contracts" ? 1 : contractMultiplier?.symbol === tickerSymbol ? contractMultiplier.value : null;
   // Counts divide a base-currency size by one count's value in that currency, at the rate the portfolio values holdings at.
   const rate = convertCurrency(1, priceCurrency, config.baseCurrency, exchangeRates);

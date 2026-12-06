@@ -67,6 +67,12 @@ export async function loadPortfolioOptionBook(
           (!lot.brokerInstanceId ||
             contract.brokerInstanceId === lot.brokerInstanceId),
       );
+      const isBrokerLot = Boolean(
+        (lot.broker && lot.broker !== "manual")
+        || lot.brokerContractId != null
+        || lot.brokerInstanceId
+        || lot.brokerAccountId,
+      );
       let underlyingSymbol: string;
       let matchSymbol: string;
       let displaySymbol: string;
@@ -109,9 +115,12 @@ export async function loadPortfolioOptionBook(
           ? canonicalExchange(contract.primaryExchange)
           : undefined;
         legId = String(contract.conId);
-      } else if (contracts.length > 1) {
+      } else if (contracts.length > 1 || isBrokerLot) {
         throw new Error("Exact broker contract identity is unavailable");
       } else {
+        const category = ticker.metadata.assetCategory?.trim().toUpperCase() ?? "";
+        if (category && !["OPT", "OPTION", "OPTIONS"].includes(category))
+          throw new Error("Only standard listed equity/ETF/index options are supported");
         const occRaw = parsePublicTickerKey(ticker.metadata.ticker).symbol;
         const parsed = parseOptionTicker(occRaw);
         if (!parsed) throw new Error("Exact contract identity is unavailable");

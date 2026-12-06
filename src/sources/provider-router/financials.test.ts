@@ -621,8 +621,8 @@ test("withFiledTrailingIncome aligns undated headline revenue and profit margin 
   expect(aligned.fundamentals?.trailingPeriodEnd).toBe("2026-09-30");
 
   // Analyst empty-state text displays the public listing exchange (SGX), never the raw MIC (XSES).
-  expect(noAnalystCoverageText("D05:XSES", "SGX")).toContain("D05:SGX");
-  expect(noAnalystCoverageText("D05:XSES", "SGX")).not.toContain("XSES");
+  expect(noAnalystCoverageText("D05:XSES")).toContain("D05:SGX");
+  expect(noAnalystCoverageText("D05:XSES")).not.toContain("XSES");
   expect(noAnalystActionsText("D05:XSES", "SGX")).toContain("D05:SGX");
   expect(noAnalystActionsText("D05:XSES", "SGX")).not.toContain("XSES");
 });
