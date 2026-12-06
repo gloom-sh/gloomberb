@@ -89,7 +89,7 @@ function staleRowSession(quote: Quote | null | undefined, now = Date.now()): Mar
   }) ?? PHASE_STATES[session.phase];
 }
 
-export function projectWorldIndicesHeadless(
+function projectWorldIndicesHeadless(
   entries: readonly IndexEntry[],
   loaded: WorldIndexQuoteResult,
 ): HeadlessBundleResult {

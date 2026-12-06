@@ -28,12 +28,13 @@ import { resolveCanonicalQuote, upsertQuoteContributionMap } from "../quotes/res
 import { PreviousCloseDates } from "./dated-previous-close";
 import { changeBasisLabel, quoteChangeBasis } from "./change-basis";
 import { colors } from "../../theme/colors";
-import { overlayStreamQuote, quoteBoardFooterInfo, quoteBoardStatus, renderQuoteBoardCell, type BoardQuoteState } from "../../plugins/builtin/shared/use-quote-board";
+import { overlayStreamQuote, quoteBoardFooterInfo, quoteBoardStatus, renderQuoteBoardCell, type BoardQuoteMap, type BoardQuoteState } from "../../plugins/builtin/shared/use-quote-board";
 import { worldIndicesHeadless } from "../../plugins/builtin/markets/world-indices/headless";
-import { worldIndicesCsv } from "../../plugins/builtin/markets/world-indices/export";
-import { WORLD_INDICES } from "../../plugins/builtin/markets/world-indices/indices";
+import { WORLD_INDICES, getIndicesByRegion } from "../../plugins/builtin/markets/world-indices/indices";
+import { createWorldIndexColumns, renderWorldIndexCell, usesSessionText, worldIndexExportIdentity, type WorldIndexColumn } from "../../plugins/builtin/markets/world-indices/table";
+import { createDataTableCsv } from "../../components/data-table/export";
 import { futuresSettlementTime } from "./session-close-note";
-import { worldIndexDisplayQuotes } from "../../plugins/builtin/markets/world-indices/model";
+import { buildFlatRows, worldIndexDisplayQuotes, type WorldIndexTableRow } from "../../plugins/builtin/markets/world-indices/model";
 import { filterHalts, parseEtDateTime, resolveHaltStatus, type HaltRecord } from "../../plugins/builtin/markets/market-halts/model";
 import { flattenMoverQuote, moverRegularSession } from "../../plugins/builtin/markets/market-movers/model";
 import { resolveMarketSummaryFit } from "../../components/layout/market-summary";
@@ -570,18 +571,34 @@ test("fn WEI dates each index row as the WEI pane's TIME column does", async () 
   const time = renderQuoteBoardCell("time", { quote: kospi, loading: false } as BoardQuoteState, { formatPrice: String, formatChange: String });
   expect(row.lastUpdated).toBe(quoteHeadlineTime(kospi));
   expect(time.value).toEqual(new Date(quoteHeadlineTime(kospi)));
-  // The pane's Export CSV is `fn WEI --csv`'s: each row its own index, unit and as_of, every column named (the session
-  // dot's too), where it had one as_of for the board and a blank heading over the session.
-  const csv = worldIndicesCsv(WORLD_INDICES, new Map([[kospi.symbol, { quote: kospi, loading: false, error: null }]]) as never,
-    Date.parse("2026-12-01T00:00:00Z"));
-  const [header, ...lines] = csv.replace(/^\uFEFF/, "").split("\n").filter(Boolean);
-  const columns = header!.split(",");
-  expect(columns.every((name) => name.trim() !== "")).toBe(true);
-  expect(columns).toEqual(expect.arrayContaining(["section", "Session", "symbol_or_series", "currency_or_unit", "as_of"]));
-  const line = lines.find((entry) => entry.includes(kospi.symbol))!.split(",");
-  expect(line[columns.indexOf("symbol_or_series")]).toBe(kospi.symbol);
-  expect(line[columns.indexOf("as_of")]).toBe(new Date(quoteHeadlineTime(kospi)).toISOString());
-  expect(line[columns.indexOf("currency_or_unit")]).toBe("index points");
+  // The pane's Export CSV keeps the board's columns in their order and its rows in the board's sort, then says which
+  // index each row is and when its price is from. It had one as_of for the board and a blank heading over the session dot.
+  const hsi = { ...kospi, symbol: "^HSI", price: 22_272.52, change: -264.1, changePercent: -1.17, previousClose: 22_536.62,
+    changeSessionDate: "2026-12-04", lastUpdated: Date.parse("2026-12-04T08:08:00Z"), exchangeName: "HKSE", listingExchangeName: "HKSE" } as Quote;
+  const board = new Map([kospi, hsi].map((quote) => [quote.symbol, { quote, loading: false, error: null }])) as unknown as BoardQuoteMap;
+  const csvOf = (width: number, direction: "asc" | "desc") => createDataTableCsv<WorldIndexTableRow, WorldIndexColumn>({
+    columns: createWorldIndexColumns(width),
+    items: buildFlatRows(getIndicesByRegion(WORLD_INDICES), { columnId: "changePercent", direction }, board),
+    renderCell: (item, column) => renderWorldIndexCell(item, column, board, { sessionText: usesSessionText(width) }),
+    renderSectionHeader: (item) => item.type === "header" ? { text: item.region } : null,
+    exportIdentity: worldIndexExportIdentity(board),
+  }).replace(/^\uFEFF/, "").split(/\r?\n/).filter(Boolean).map((line) => line.split(","));
+  const [header, ...lines] = csvOf(120, "desc");
+  const identity = ["Feed", "status", "symbol_or_series", "currency_or_unit", "interval", "source", "as_of"];
+  expect(header).toEqual([...createWorldIndexColumns(120).map((column) => column.label), ...identity]);
+  expect(header!.slice(0, 3)).toEqual(["SESSION", "INDEX", "NAME"]);
+  expect(header).toEqual(expect.arrayContaining(["LAST", "CHG%", "TIME UTC"]));
+  const at = (rows: string[][], symbol: string) => rows.findIndex((line) => line[header!.indexOf("symbol_or_series")] === symbol);
+  expect(at(lines, kospi.symbol)).toBeLessThan(at(lines, hsi.symbol));
+  const [, ...ascending] = csvOf(120, "asc");
+  expect(at(ascending, hsi.symbol)).toBeLessThan(at(ascending, kospi.symbol));
+  for (const quote of [kospi, hsi]) {
+    const line = lines[at(lines, quote.symbol)]!;
+    expect(line[header!.indexOf("as_of")]).toBe(new Date(quoteHeadlineTime(quote)).toISOString());
+    expect(line[header!.indexOf("currency_or_unit")]).toBe("index points");
+  }
+  // A pane too narrow to spell the session out still names its column.
+  expect(csvOf(60, "desc")[0]![0]).toBe("Session");
 });
 
 // The Nikkei's feed, flagged stale, still answered Monday's CLOSED an hour into JPX's Tuesday session, and its row

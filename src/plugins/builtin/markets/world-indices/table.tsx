@@ -1,4 +1,4 @@
-import type { DataTableCell, DataTableColumn } from "../../../../components";
+import type { DataTableCell, DataTableColumn, DataTableProps } from "../../../../components";
 import { colors } from "../../../../theme/colors";
 import type { Quote } from "../../../../types/financials";
 import { TextAttributes } from "../../../../ui";
@@ -7,7 +7,10 @@ import { renderQuoteBoardCell, type BoardQuoteMap, type BoardQuoteState } from "
 import { isFeedGap, NOT_IN_FEED } from "./client";
 import { dollarIndexQuoteStatus } from "./dollar-index";
 import { marketStateColor, marketStateDot, marketStateLabel } from "../../../../market-data/market/status";
+import { QUOTE_EXPORT_IDENTITY_HEADERS, quoteExportIdentityCells } from "../../../../market-data/quotes/export-identity";
+import { INDEX_POINTS_EXPORT_UNIT } from "../../../../market-data/market/index-level";
 import {
+  worldIndexRowQuote,
   worldIndexShowsObservation,
   type WorldIndexColumnId,
   type WorldIndexTableRow,
@@ -85,6 +88,25 @@ export function worldIndexRowNote(row: WorldIndexTableRow, quotes: BoardQuoteMap
   if (row.type !== "row") return null;
   const failure = quoteFailure(quotes.get(row.entry.symbol));
   return failure ? `${row.entry.shortName}: ${failure}` : null;
+}
+
+/**
+ * What each row of the board's Export CSV is, after the board's own columns in their order: its feed, why a figure
+ * is missing, the index, its unit, source and as_of, the time its row is dated by (worldIndexRowQuote), as `fn WEI
+ * --csv` dates it. The board's Session column already gives the session.
+ */
+export function worldIndexExportIdentity(quotes: BoardQuoteMap): NonNullable<DataTableProps<WorldIndexTableRow, WorldIndexColumn>["exportIdentity"]> {
+  return {
+    headers: QUOTE_EXPORT_IDENTITY_HEADERS.slice(1),
+    cells: (row) => {
+      if (row.type !== "row") return null;
+      const quote = quotes.get(row.entry.symbol)?.quote ?? null;
+      const dated = worldIndexRowQuote(row.entry.symbol, quote)?.lastUpdated;
+      const asOf = dated != null && Number.isFinite(dated) && dated > 0 ? new Date(dated).toISOString() : null;
+      const [, feed, status, listing, , interval, source, at] = quoteExportIdentityCells(row.entry.symbol, quote, Date.now(), undefined, asOf);
+      return [feed, status, listing, INDEX_POINTS_EXPORT_UNIT, interval, source, at];
+    },
+  };
 }
 
 export function renderWorldIndexCell(
