@@ -9,7 +9,7 @@ import { selectMarketCapitalization, viewMarketCapitalization, marketCapBasisNot
 import { formatPercent, formatCompact, formatNumber, formatPercentRaw, MISSING_VALUE } from "../../../utils/format";
 import { type MarketFormatOptions, nearParCoinPriceDigits, withCurrencyMinorDigits, quoteFormatOptions, formatMarketPriceWithCurrency } from "../../../market-data/market/format";
 import { colorBySign, cliStyles, renderSection, wrapToTerminal } from "../../../utils/cli-output";
-import { getRegularSessionDisplay, getExtendedSessionDisplay, EXTENDED_SESSION_LABELS, headlineCloseDate, extendedPrintTime } from "../../../market-data/market/status";
+import { getRegularSessionDisplay, getExtendedSessionDisplay, EXTENDED_SESSION_LABELS, headlineCloseDate, regularSessionDisplayDate, extendedPrintTime } from "../../../market-data/market/status";
 import { formatDatedReaderClock } from "../../../market-data/quotes/time";
 import { closeDayLabel } from "../../../market-data/market/change-basis";
 import type { TickerFinancials, Quote, DeclaredDividendAction } from "../../../types/financials";
@@ -600,7 +600,9 @@ function valuationPriceMetrics(financials: FundamentalsReportData): Fundamentals
   const price = (value: number) => formatMarketPriceWithCurrency(value, quote.currency, options);
   const extended = getExtendedSessionDisplay(quote);
   const extendedLabel = extended ? EXTENDED_SESSION_LABELS[extended.session] : "";
-  const closeDate = headlineCloseDate(quote);
+  const rawCloseDate = headlineCloseDate(quote)
+    ?? (!quote.delisting && quote.marketState === "CLOSED" ? regularSessionDisplayDate(quote) : null);
+  const closeDate = rawCloseDate && /^\d{4}-\d{2}-\d{2}$/.test(rawCloseDate) ? rawCloseDate : null;
   const printedAt = extendedPrintTime(quote);
   return [
     { label: "Last", text: `${price(session.price)}${closeDate ? cliStyles.muted(` (${closeDayLabel(closeDate)})`) : ""}`, value: session.price, unit: quote.currency },
