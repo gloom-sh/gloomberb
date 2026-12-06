@@ -47,7 +47,7 @@ export function forwardPEAsked(fundamentals: Pick<Fundamentals, "forwardEpsPerio
   return fundamentals?.forwardEpsPeriodEnd !== undefined && fundamentals.eps != null;
 }
 
-type PriceEarningsField = "trailingPE" | "forwardPE" | "pegRatio";
+type PriceEarningsField = "trailingPE" | "forwardPE" | "pegRatio" | "eps";
 
 /**
  * Why each earnings multiple of a fundamentals block is not meaningful, if it

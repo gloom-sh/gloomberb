@@ -4,6 +4,7 @@ import {
   liveQuoteFormatOptions,
 } from "../../../market-data/market/format";
 import { blendHex, colors, hoverText, toneTintBg, type ThemeColors } from "../../../theme/colors";
+import { blendForContrast, higherContrast } from "../../../theme/color-utils";
 import type { Quote } from "../../../types/financials";
 import { displayWidth } from "../../../utils/format";
 
@@ -22,11 +23,22 @@ export const TICKER_BADGE_CHROME_WIDTH = 3;
  */
 const MAX_FITTED_PRICE_ROUNDING = 0.01;
 
-/** A chip's fill and text. */
+/** A chip's fill and text, always meeting 4.5:1 contrast on its tinted pill surface. */
 export function tickerBadgeColors(tone: string, hovered: boolean, palette: ThemeColors = colors): { fg: string; bg: string } {
-  if (!hovered) return { fg: tone, bg: toneTintBg(tone, 1, palette) };
+  if (!hovered) {
+    const bg = toneTintBg(tone, 1, palette);
+    const fg = blendForContrast(tone, bg, higherContrast("#000000", "#ffffff", bg), 4.5);
+    return { fg, bg };
+  }
   const bg = blendHex(palette.bg, tone, 0.42);
   return { fg: hoverText(bg, palette), bg };
+}
+
+/** Single-glyph direction cue when a live chip has room for an arrow but not the full percent move. */
+function tickerBadgeDirectionMark(changePercent: number): string {
+  const body = Math.abs(changePercent).toFixed(1);
+  if (!/[1-9]/.test(body)) return "";
+  return changePercent > 0 ? "\u25b2" : "\u25bc";
 }
 
 /** One decimal on every tick, so a chip does not narrow when the move lands on a whole percent. */
@@ -75,10 +87,15 @@ function tickerBadgeTextCandidates({
 }: TickerBadgeTextOptions): string[] {
   const candidates: string[] = [];
   if (liveQuote) {
-    if (status === "ready" && move != null && Number.isFinite(move)) {
-      candidates.push(`${symbol} ${formatTickerBadgeChange(move)}`);
-    } else if (status === "ready" && quote && Number.isFinite(quote.changePercent)) {
-      candidates.push(`${symbol} ${formatTickerBadgeChange(quote.changePercent)}`);
+    const activeMove = status === "ready" && move != null && Number.isFinite(move)
+      ? move
+      : status === "ready" && quote && Number.isFinite(quote.changePercent)
+        ? quote.changePercent
+        : null;
+    if (activeMove != null) {
+      candidates.push(`${symbol} ${formatTickerBadgeChange(activeMove)}`);
+      const mark = tickerBadgeDirectionMark(activeMove);
+      if (mark) candidates.push(`${symbol}${mark}`);
     } else if (status === "loading") {
       candidates.push(`${symbol} \u2026`);
     }

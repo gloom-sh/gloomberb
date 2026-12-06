@@ -9,6 +9,13 @@ import { buildEventRows, nextCatalystOf, nextCatalystQuery } from "../../plugins
 import { earningsQuarters } from "../../plugins/builtin/equities/research/event-charts";
 import { QUARTER_TEXT_COLUMNS, loadEventSources, quarterTextRows, supplementEventEarnings } from "../../plugins/builtin/equities/research/event-sources";
 import { historyRows } from "../../plugins/builtin/equities/earnings/history-model";
+import { earningsCalendarHeadless } from "../../plugins/builtin/equities/earnings/headless";
+import { filedPeriodText, filingGapText } from "../../plugins/builtin/filings/thirteenf/report-notes";
+import { resetThirteenFApiPersistence } from "../../plugins/builtin/filings/thirteenf/api";
+import { loadBrowserRows, sliceLatestFilingsPage } from "../../plugins/builtin/filings/thirteenf/data";
+import { buildBrowserRows } from "../../plugins/builtin/filings/thirteenf/model";
+import type { ThirteenFFormSummary } from "../../plugins/builtin/filings/thirteenf/types";
+import { onboardingCoachRows } from "../../components/onboarding/onboarding-frame";
 import { historyColumns, renderHistoryCell } from "../../plugins/builtin/equities/earnings/history-table";
 import { fetchCatalysts } from "../../plugins/builtin/filings/catalysts/client";
 import { centralBankRatesModule } from "../../plugins/builtin/macro/central-bank-rates";
@@ -53,7 +60,7 @@ import { buildCreateOptions, parsePaneFunctionArgs } from "./options";
 import { deriveHeadlessFreshness } from "./freshness";
 import { cotHeadless } from "../../plugins/builtin/commodities/cot/headless";
 import type { CotContractPayload } from "../../api-client/cot";
-import { reportCoverage, reportGaps } from "./headless";
+import { buildHeadlessFunctionReport, reportCoverage, reportGaps } from "./headless";
 import { applyListingArgument, findPaneFunction, parsePaneFunctionArgsFor, resolvePaneFunction, UnknownPaneFunctionError, withRenamedTickers, withTickerList } from "./resolver";
 import { appCommandPointer } from "../known-gaps";
 import { createMovedSymbolsProvider } from "../../test-support/moved-symbols";
@@ -1134,4 +1141,270 @@ test("empty charts exit non-zero via shot and fn paths while populated standalon
   const mixedReport = await buildDomPaneReportFromRender(mixedResolved, mixedShot);
   expect(mixedReport.data.empty).toBe(false);
   expect(reportFailure(mixedReport.data, "fn VIX", { tables: mixedReport.tables })).toBeNull();
+});
+
+test("ERN history suppresses BMO/AMC on weekend releases and respects --limit", async () => {
+  const weekendRows = historyRows({
+    symbol: "BRK.B",
+    name: "Berkshire Hathaway Inc.",
+    asOf: "2026-12-05T12:00:00Z",
+    fiscalAnchor: null,
+    consensusBasis: null,
+    reports: [
+      {
+        date: "2026-11-07",
+        timing: "bmo",
+        timingSource: "company",
+        fiscalPeriod: "2026-09",
+        dateStatus: "reported",
+        epsEstimate: null,
+        epsAnalysts: null,
+        epsActual: 5.94,
+        epsBasis: "street",
+        revenueEstimate: null,
+        revenueActual: 117_590_000_000,
+        implied: null,
+        realized: { move: 0.008 },
+      },
+    ],
+  }, "2026-12-05", null);
+  expect(weekendRows[0]?.date).toBe("2026-11-07");
+  expect(weekendRows[0]?.timing).toBeNull();
+
+  const historyPayload: EarningsHistoryPayload = {
+    symbol: "OXY",
+    name: "Occidental Petroleum Corporation",
+    asOf: "2026-12-05T12:00:00Z",
+    fiscalAnchor: null,
+    consensusBasis: "adjusted",
+    reports: Array.from({ length: 8 }, (_, index) => ({
+      symbol: "OXY",
+      name: "Occidental Petroleum Corporation",
+      date: `202${6 - Math.floor(index / 4)}-${String(11 - (index % 4) * 3).padStart(2, "0")}-05`,
+      timing: "amc" as const,
+      timingSource: "company" as const,
+      fiscalPeriod: null,
+      dateStatus: "reported" as const,
+      marketCap: null,
+      epsEstimate: 1.0,
+      epsAnalysts: 10,
+      epsActual: 1.2,
+      epsBasis: "adjusted" as const,
+      revenueEstimate: 6e9,
+      revenueActual: 6.2e9,
+      implied: null,
+      realized: null,
+    })),
+  };
+  const result = await earningsCalendarHeadless.load(
+    { rawArgument: "OXY", argument: "OXY", options: { limit: 4 }, symbols: ["OXY"] },
+    {
+      config: context.config,
+      marketData: createTestDataProvider(),
+      signal: new AbortController().signal,
+      apiClient: { getCloudEarningsHistory: async () => historyPayload } as Parameters<typeof earningsCalendarHeadless.load>[1]["apiClient"],
+    },
+  );
+  expect(result.rows).toHaveLength(4);
+  expect(result.metadata).toMatchObject({ total: 8, returned: 4, truncated: true });
+});
+
+test("13F period subtitles and 13F-NT banners always include the year, and onboarding coach reserves top-band rows", () => {
+  expect(filedPeriodText("2026-09-30", "2026-11-16", "2026-06-30"))
+    .toBe("Period 30 Sep 2026 · filed 16 Nov 2026 (47 days after quarter end) | QoQ vs 30 Jun 2026");
+  expect(filingGapText({
+    period: "2026-09-30",
+    due: "2026-11-16",
+    checked: true,
+    filing: {
+      form: "13F-NT",
+      filed: "2026-11-16",
+      periodOfReport: "2026-09-30",
+      accessionNumber: "0001336528-26-000010",
+      otherManagers: [{ name: "PERSHING SQUARE INC.", cik: "0002026053" }],
+    },
+  }, { command: false })).toBe("13F-NT for Q3 2026, filed 16 Nov 2026; holdings reported by PERSHING SQUARE INC. (CIK 0002026053)");
+  expect(onboardingCoachRows(38)).toBe(2);
+  expect(onboardingCoachRows(24)).toBe(2);
+  expect(onboardingCoachRows(14)).toBe(1);
+});
+
+test("13F Latest pagination tracks raw offsets before filtering across consecutive loadBrowserRows calls", async () => {
+  // Strict helper fixture check: 200 distinct managers across 440 valid filings (with raw indexes).
+  const validForms: ThirteenFFormSummary[] = Array.from({ length: 200 }, (_, managerIdx) => {
+    const cik = String(1_000_000 + managerIdx).padStart(10, "0");
+    const count = managerIdx % 5 === 0 ? 3 : 2;
+    return Array.from({ length: count }, (__, filingIdx): ThirteenFFormSummary => ({
+      url: `https://www.sec.gov/Archives/edgar/data/${1_000_000 + managerIdx}/${cik}-26-${String(filingIdx + 1).padStart(6, "0")}.txt`,
+      accessionNumber: `${cik}-26-${String(filingIdx + 1).padStart(6, "0")}`,
+      submissionType: "13F-HR",
+      cik,
+      companyName: `Manager ${managerIdx}`,
+      periodOfReport: `2026-0${9 - filingIdx * 3}-30`,
+      filedAsOfDate: "2026-12-04",
+      isAmendment: false,
+      amendmentType: undefined,
+      tableValueTotal: 1_000_000 * (managerIdx + 1),
+      tableEntryTotal: 10,
+    }));
+  }).flat();
+  expect(validForms.length).toBe(440);
+
+  const indexed = validForms.map((form, rawIndex) => ({ rawIndex, form }));
+  const slice1 = sliceLatestFilingsPage(indexed, validForms.length, 120);
+  const sliceRows1 = buildBrowserRows({ latestFilings: slice1.consumed, source: "latest" });
+  expect(sliceRows1).toHaveLength(120);
+  expect(slice1.hasRemaining).toBe(true);
+  expect(slice1.consumedRawCount).toBeLessThan(validForms.length);
+
+  const rest = validForms.slice(slice1.consumedRawCount).map((form, rawIndex) => ({ rawIndex, form }));
+  const slice2 = sliceLatestFilingsPage(rest, rest.length, 120);
+  const sliceRows2 = buildBrowserRows({ latestFilings: slice2.consumed, source: "latest" });
+  expect(sliceRows2).toHaveLength(80);
+  expect(slice2.hasRemaining).toBe(false);
+  expect(slice1.consumedRawCount + slice2.consumedRawCount).toBe(validForms.length);
+  expect(new Set([...sliceRows1, ...sliceRows2].map((row) => row.cik)).size).toBe(200);
+
+  // Full end-to-end loadBrowserRows("latest") paging with dropped malformed rows in a full 200-row response.
+  const rawUpstream: Array<Record<string, unknown>> = [];
+  // First 200 raw rows: 1 malformed row (missing accession_number) + 99 managers with 2 rows each + 1 extra row = 200 raw rows (< 120 managers).
+  for (let m = 0; m < 99; m += 1) {
+    const cik = String(2_000_000 + m).padStart(10, "0");
+    rawUpstream.push({
+      url: `https://www.sec.gov/Archives/edgar/data/${2_000_000 + m}/${cik}-26-000001.txt`,
+      accession_number: `${cik}-26-000001`,
+      submission_type: "13F-HR",
+      cik,
+      company_name: `Early Manager ${m}`,
+      period_of_report: "2026-09-30",
+      filed_as_of_date: "2026-12-04",
+      is_amendment: false,
+      table_value_total: 100_000_000,
+      table_entry_total: 10,
+    });
+    rawUpstream.push({
+      url: `https://www.sec.gov/Archives/edgar/data/${2_000_000 + m}/${cik}-26-000002.txt`,
+      accession_number: `${cik}-26-000002`,
+      submission_type: "13F-HR",
+      cik,
+      company_name: `Early Manager ${m}`,
+      period_of_report: "2026-06-30",
+      filed_as_of_date: "2026-12-04",
+      is_amendment: false,
+      table_value_total: 95_000_000,
+      table_entry_total: 10,
+    });
+    if (m === 49) {
+      // Malformed row dropped by mapForm: must still count toward rawCount and nextOffset.
+      rawUpstream.push({
+        cik: "0002999999",
+        company_name: "Broken Filing Without Accession",
+        period_of_report: "2026-09-30",
+        filed_as_of_date: "2026-12-04",
+      });
+    }
+  }
+  // Row 199 (200th raw row): manager 99.
+  rawUpstream.push({
+    url: "https://www.sec.gov/Archives/edgar/data/2000099/0002000099-26-000001.txt",
+    accession_number: "0002000099-26-000001",
+    submission_type: "13F-HR",
+    cik: "0002000099",
+    company_name: "Early Manager 99",
+    period_of_report: "2026-09-30",
+    filed_as_of_date: "2026-12-04",
+    is_amendment: false,
+    table_value_total: 100_000_000,
+    table_entry_total: 10,
+  });
+  // Rows 200..215: 15 more managers (with a malformed row at raw index 205) on page 2.
+  for (let m = 100; m < 115; m += 1) {
+    if (m === 105) {
+      rawUpstream.push({ cik: "", accession_number: "0000000000-26-000001", period_of_report: "2026-09-30" });
+    }
+    const cik = String(2_000_000 + m).padStart(10, "0");
+    rawUpstream.push({
+      url: `https://www.sec.gov/Archives/edgar/data/${2_000_000 + m}/${cik}-26-000001.txt`,
+      accession_number: `${cik}-26-000001`,
+      submission_type: "13F-HR",
+      cik,
+      company_name: `Later Manager ${m}`,
+      period_of_report: "2026-09-30",
+      filed_as_of_date: "2026-12-04",
+      is_amendment: false,
+      table_value_total: 100_000_000,
+      table_entry_total: 10,
+    });
+  }
+
+  resetThirteenFApiPersistence();
+  const seenOffsets: number[] = [];
+  const spy = spyOn(apiClient, "getCloudSec13F").mockImplementation(async (path, params) => {
+    expect(path).toBe("/filings");
+    const offset = Number(params?.offset ?? 0);
+    const limit = Number(params?.limit ?? 200);
+    seenOffsets.push(offset);
+    return rawUpstream.slice(offset, offset + limit);
+  });
+  try {
+    // Page 1 asks for 120 distinct managers: gets full 200-row response with 1 dropped row and only 100 managers.
+    // Must stay hasMore: true and advance nextOffset to raw offset 200 (not 199).
+    const page1 = await loadBrowserRows("latest", "", undefined, { offset: 0, limit: 120, forceRefresh: true });
+    expect(page1.rows).toHaveLength(100);
+    expect(page1.hasMore).toBe(true);
+    expect(page1.nextOffset).toBe(200);
+
+    // Page 2 resumes at raw offset 200 and reaches all remaining 15 managers (skipping the dropped row cleanly).
+    const page2 = await loadBrowserRows("latest", "", undefined, { offset: page1.nextOffset, limit: 120, forceRefresh: true });
+    expect(page2.rows).toHaveLength(15);
+    expect(page2.hasMore).toBe(false);
+    expect(page2.nextOffset).toBe(rawUpstream.length);
+    expect(seenOffsets).toEqual([0, 200]);
+    expect(new Set([...page1.rows, ...page2.rows].map((row) => row.cik)).size).toBe(115);
+
+    // Smaller manager limit (10) across a raw window with a malformed row inside the consumed slice.
+    const smallPage1 = await loadBrowserRows("latest", "", undefined, { offset: 200, limit: 10, forceRefresh: true });
+    expect(smallPage1.rows).toHaveLength(10);
+    expect(smallPage1.hasMore).toBe(true);
+    // 10 valid managers + 1 dropped malformed row at index 205 => next unconsumed manager is at raw offset 211.
+    expect(smallPage1.nextOffset).toBe(211);
+    const smallPage2 = await loadBrowserRows("latest", "", undefined, { offset: smallPage1.nextOffset, limit: 10, forceRefresh: true });
+    expect(smallPage2.rows).toHaveLength(5);
+    expect(smallPage2.hasMore).toBe(false);
+    expect(new Set([...smallPage1.rows, ...smallPage2.rows].map((row) => row.cik)).size).toBe(15);
+  } finally {
+    spy.mockRestore();
+    resetThirteenFApiPersistence();
+  }
+});
+
+test("explicitly complete zero-row headless reports (such as 0% 13F overlap) exit 0 with their message", async () => {
+  const zeroOverlapDef: HeadlessPaneDefinition<"rows"> = {
+    shape: "rows",
+    argument: { kind: "free-text", placeholder: "cik", description: "CIK" },
+    describe: () => "13F Overlap",
+    freshness: { status: "not-a-feed", basis: "13F filings" },
+    columns: [{ key: "ticker", header: "Ticker" }],
+    load: async () => ({
+      columns: [{ key: "ticker", header: "Ticker" }],
+      rows: [],
+      empty: "Overlap 0.0%, 0 shared positions",
+      complete: true,
+      unavailableSymbols: [],
+      metadata: { overlap: 0 },
+    }),
+  };
+  const pane: PaneDef = { id: "overlap-test-pane", name: "Overlap Test", component: () => null, headless: zeroOverlapDef };
+  const template: PaneTemplateDef = { id: "overlap-test-pane", paneId: "overlap-test-pane", label: "Overlap Test", shortcut: { prefix: "OVL" } };
+  const catalog: PaneFunctionCatalog = {
+    panes: new Map([[pane.id, pane]]),
+    paneTemplates: new Map([[template.id, template]]),
+    destroy: () => {},
+  };
+  const resolved = await resolvePaneFunction(catalog, context, parsePaneFunctionArgs(["OVL", "0001067983"]));
+  const report = await buildHeadlessFunctionReport({ ...resolved, headless: zeroOverlapDef }, context, "0001067983");
+  expect(report.data.empty).toBe(false);
+  expect(report.data.complete).toBe(true);
+  expect(report.text).toContain("Overlap 0.0%, 0 shared positions");
+  expect(reportFailure(report.data, "fn OVL 0001067983", { tables: report.tables })).toBeNull();
 });

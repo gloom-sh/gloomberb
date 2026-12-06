@@ -274,6 +274,33 @@ export function isOtherIssuerForm4(filing: Pick<SecFilingItem, "cik" | "form4">)
   return !!issuer && issuer !== filing.cik.replace(/^0+/, "");
 }
 
+function formatForm4Price(price: number): string {
+  if (price >= 1) {
+    return `$${price.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+  }
+  return `$${price.toPrecision(3)}`;
+}
+
+/**
+ * The unit label for a Form 4 trade from its reported security title: common
+ * stock reads as "shares", a share class ("Class A Common Stock", including
+ * convertible classes reported on the derivative table) reads as "Class A shares",
+ * options read as "options", and any other derivative title keeps its own name.
+ */
+function form4SecurityUnit(trade: { derivative?: boolean; securityTitle?: string | null }): string {
+  const title = trade.securityTitle?.trim().replace(/\s+/g, " ");
+  if (title) {
+    if (/^(?:common|ordinary|capital)\s+(?:stock|shares?)$/i.test(title)) return "shares";
+    const classShare = /^(Class\s+[A-Z0-9]+)(?:\s+(?:common|ordinary|capital|voting|non-voting))*\s+(?:stock|shares?)$/i.exec(title)
+      ?? /^(?:common|ordinary|capital)\s+(?:stock|shares?),?\s+(Class\s+[A-Z0-9]+)$/i.exec(title)
+      ?? /^(Class\s+[A-Z0-9]+)$/i.exec(title);
+    if (classShare) return `${classShare[1]!} shares`;
+    if (/\boptions?\b/i.test(title)) return "options";
+    return title;
+  }
+  return trade.derivative ? "options" : "shares";
+}
+
 /**
  * A Form 4's row, from what Gloom Cloud read of it: "Sold 2.13M SIRI shares
  * at $21.48 (SIRIUS XM HOLDINGS INC.)" for one the company filed as an owner
@@ -285,9 +312,8 @@ export function form4TradeText(filing: Pick<SecFilingItem, "cik" | "form4">): st
   const trade = filing.form4;
   if (!trade) return null;
   const verb = FORM4_VERBS[trade.code] ?? (trade.side === "disposed" || trade.side === "sell" ? "Disposed of" : "Acquired");
-  const price = trade.price == null ? "" : ` at $${trade.price >= 1 ? trade.price.toFixed(2) : trade.price.toPrecision(3)}`;
-  // A form of options alone counts options, not shares.
-  const unit = trade.derivative ? "options" : "shares";
+  const price = trade.price == null ? "" : ` at ${formatForm4Price(trade.price)}`;
+  const unit = form4SecurityUnit(trade);
   if (isOtherIssuerForm4(filing)) {
     const subject = trade.issuerTicker ? `${trade.issuerTicker} ${unit}` : unit;
     return `${verb} ${formatCompact(trade.shares)} ${subject}${price} (${trade.issuerName})`;

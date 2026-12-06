@@ -352,13 +352,21 @@ export function withShareMultiples<T extends EpsInputs>(financials: T): T {
   const fundamentals = financials.fundamentals;
   if (!fundamentals) return financials;
   const share = notTheShare(financials);
-  const reason = share ?? (fundamentals.scopedEarnings === undefined ? noRateForEps(financials) ?? staleAnnualEps(financials) ?? epsAgainstIncome(financials) : undefined);
-  // A multiple an earlier pass withdrew is one the block had.
+  const noRate = !share && fundamentals.scopedEarnings === undefined ? noRateForEps(financials) : undefined;
+  // A multiple or EPS an earlier pass withdrew is one the block had; keep an
+  // EPS-validity withdrawal across repeated passes until a fresh EPS arrives.
   const had = fundamentals.notMeaningful ?? {};
+  const preservedBadEps = !finite(fundamentals.eps) ? had.eps : undefined;
+  const badEps = !share && !noRate && fundamentals.scopedEarnings === undefined
+    ? staleAnnualEps(financials) ?? epsAgainstIncome(financials) ?? preservedBadEps
+    : undefined;
+  const reason = share ?? noRate ?? badEps;
   const has: Record<keyof Withdrawn, boolean> = {
     trailingPE: finite(fundamentals.trailingPE) || finite(fundamentals.eps) || !!had.trailingPE,
     forwardPE: !!share && (finite(fundamentals.forwardPE) || !!had.forwardPE),
     pegRatio: finite(fundamentals.pegRatio) || !!had.pegRatio,
+    // Withdraw EPS itself when the EPS figure fails the company-earnings check (e.g. wrong share class EPS), not for warrants or FX-only gaps.
+    eps: !!badEps && (finite(fundamentals.eps) || !!had.eps),
   };
   const fields = reason ? (Object.keys(has) as Array<keyof Withdrawn>).filter((field) => has[field]) : [];
   const reasons: Withdrawn = Object.fromEntries(fields.map((field) => [field, reason]));

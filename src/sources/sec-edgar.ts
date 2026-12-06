@@ -12,7 +12,7 @@ import {
 } from "./sec-edgar/content";
 import { parseSecAcceptanceTime } from "./sec-edgar/acceptance-time";
 import { DEFAULT_SEC_FROM, DEFAULT_SEC_USER_AGENT } from "./sec-edgar/identity";
-import { secFourthQuarters, withGuardedFourthQuarters, type SecFourthQuarter } from "./sec-edgar/fourth-quarter";
+import { restatingFilingDates, secFourthQuarters, withGuardedFourthQuarters, type SecDurationFact, type SecFourthQuarter } from "./sec-edgar/fourth-quarter";
 
 export { extractFilingContent } from "./sec-edgar/content";
 
@@ -29,6 +29,7 @@ type LookupEntry = {
 
 type CompanyFactsEntry = {
   concept?: string;
+  unit?: string;
   tagPriority?: number;
   accn?: string;
   start?: string;
@@ -377,6 +378,7 @@ function companyFactsEntries(payload: unknown, tag: string, units: string[]): Co
       .map((entry) => recordOrNull(entry))
       .filter((entry): entry is Record<string, unknown> => !!entry)
       .map((entry) => ({
+        unit,
         accn: typeof entry.accn === "string" ? entry.accn : undefined,
         start: typeof entry.start === "string" ? entry.start : undefined,
         end: typeof entry.end === "string" ? entry.end : undefined,
@@ -696,6 +698,44 @@ function withoutDifferentMeasureFallback(field: CompanyFactsStatementField, entr
   return differs ? entries.filter((entry) => entry.concept !== fallback) : entries;
 }
 
+/** Every dated 10-K/10-Q fact across every taxonomy, tag, and unit in a companyfacts payload. */
+function allPayloadCompanyFacts(payload: unknown): SecDurationFact[] {
+  const taxonomies = recordOrNull(recordOrNull(payload)?.facts);
+  if (!taxonomies) return [];
+  const all: SecDurationFact[] = [];
+  for (const [taxonomy, rawTags] of Object.entries(taxonomies)) {
+    const tags = recordOrNull(rawTags);
+    if (!tags) continue;
+    for (const [tag, rawFact] of Object.entries(tags)) {
+      const unitRecord = recordOrNull(recordOrNull(rawFact)?.units);
+      if (!unitRecord) continue;
+      const concept = `${taxonomy}:${tag}`;
+      for (const [unit, entries] of Object.entries(unitRecord)) {
+        if (!Array.isArray(entries)) continue;
+        for (const raw of entries) {
+          const entry = recordOrNull(raw);
+          if (!entry || typeof entry.val !== "number" || !Number.isFinite(entry.val)) continue;
+          const form = typeof entry.form === "string" ? entry.form.trim() : undefined;
+          if (form !== undefined && !/^(10-K|10-Q)(\/A)?$/i.test(form)) continue;
+          if (typeof entry.end !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(entry.end)) continue;
+          if (typeof entry.filed !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(entry.filed)) continue;
+          all.push({
+            concept,
+            unit,
+            accn: typeof entry.accn === "string" ? entry.accn : undefined,
+            start: typeof entry.start === "string" ? entry.start : undefined,
+            end: entry.end,
+            val: entry.val,
+            form,
+            filed: entry.filed,
+          });
+        }
+      }
+    }
+  }
+  return all;
+}
+
 export function parseCompanyFactsFinancialStatements(payload: unknown): SecCompanyFactsStatements {
   const annualRows = new Map<string, FinancialStatement>();
   const quarterlyRows = new Map<string, FinancialStatement>();
@@ -724,9 +764,27 @@ export function parseCompanyFactsFinancialStatements(payload: unknown): SecCompa
     fillCompanyFactsStatementRows(quarterlyRows, quarterlySelectedFacts, entries, field, "quarterly", annualPeriodEnds, repeats);
   }
 
-  const fourthQuarters = FOURTH_QUARTER_LINES.flatMap(({ fields, source }) => secFourthQuarters(fields, typeof source === "string"
-    ? fieldEntries.find(({ field }) => field.field === source)?.entries ?? []
-    : source.flatMap((tag, tagPriority) => companyFactsEntries(payload, tag, ["USD"]).map((entry) => ({ ...entry, tagPriority, concept: tag })))));
+  const fourthQuarterInputs = FOURTH_QUARTER_LINES.map(({ fields, source }) => ({
+    fields,
+    observations: typeof source === "string"
+      ? fieldEntries.find(({ field }) => field.field === source)?.entries ?? []
+      : source.flatMap((tag, tagPriority) => companyFactsEntries(payload, tag, ["USD"]).map((entry) => ({ ...entry, tagPriority, concept: tag }))),
+  }));
+  const samePayloadFigure = (earlier: SecDurationFact, later: SecDurationFact): boolean => {
+    const unit = later.unit ?? earlier.unit ?? "";
+    if (unit.includes("/shares")) return sameEps(earlier, later);
+    if (unit === "shares" && typeof earlier.val === "number" && typeof later.val === "number") {
+      const [a, b] = [resolveEps(earlier), resolveEps(later)];
+      if (a.basis?.status === "split-adjusted" && b.basis?.status === "split-adjusted" && a.basis.factor !== b.basis.factor) {
+        const [scaledA, scaledB] = [earlier.val * a.basis.factor!, later.val * b.basis.factor!];
+        return Math.abs(scaledA - scaledB) <= 0.005 * Math.max(Math.abs(scaledA), Math.abs(scaledB));
+      }
+    }
+    return false;
+  };
+  const payloadRestatingDates = restatingFilingDates(allPayloadCompanyFacts(payload), samePayloadFigure);
+  const fourthQuarters = fourthQuarterInputs.flatMap(({ fields, observations }) =>
+    secFourthQuarters(fields, observations, payloadRestatingDates));
   return {
     annualStatements: finalizeCompanyFactsStatements(annualRows, annualSelectedFacts, resolveEps),
     quarterlyStatements: withGuardedFourthQuarters(finalizeCompanyFactsStatements(quarterlyRows, quarterlySelectedFacts, resolveEps), fourthQuarters),

@@ -354,7 +354,12 @@ export function fundamentalsMetrics(
     { label: "PEG", ...multipleFigure(withdrawn.pegRatio ? NOT_MEANINGFUL : fundamentals?.pegRatio) },
     // EPS (TTM) is the last four filed quarters' (filed-trailing-eps), so its twelve months can end before those of
     // the flows below, Gloom Cloud's trailing block; Gloom Cloud's EPS standing in is noted (trailingEpsSourceNote).
-    { label: epsYear ? `EPS ${epsYear}` : "EPS (TTM)", ...reportedMoney(fundamentals?.eps, fundamentals?.epsCurrency?.trim() || reportingCurrency, true, codes) },
+    {
+      label: epsYear ? `EPS ${epsYear}` : "EPS (TTM)",
+      ...(withdrawn.eps
+        ? { text: NOT_MEANINGFUL_TEXT, value: null }
+        : reportedMoney(fundamentals?.eps, fundamentals?.epsCurrency?.trim() || reportingCurrency, true, codes)),
+    },
     {
       label: dividendYieldLabel(fundamentals?.dividendYieldBasis, bond),
       ...forwardYieldFigure(fundamentals, distributions, bond),
@@ -498,7 +503,7 @@ function withdrawnMultiplesNote(fundamentals: TickerFinancials["fundamentals"], 
   if (!reasons) return undefined;
   const lines = metrics.filter((metric) => metric.text === "N/M" && !metric.exportOnly).flatMap((metric) => {
     const name = metricName(metric.label);
-    const field = name === "P/E (TTM)" ? "trailingPE" : name === "Forward P/E" ? "forwardPE" : name === "PEG" ? "pegRatio" : undefined;
+    const field = name === "P/E (TTM)" ? "trailingPE" : name === "Forward P/E" ? "forwardPE" : name === "PEG" ? "pegRatio" : name === "EPS (TTM)" ? "eps" : undefined;
     const reason = field && reasons[field];
     return reason ? [{ label: metric.label, reason }] : [];
   });

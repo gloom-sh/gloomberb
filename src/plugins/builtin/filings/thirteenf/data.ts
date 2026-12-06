@@ -7,7 +7,7 @@ import {
   listThirteenFFormHoldings,
   listThirteenFFormHoldingsPage,
   listThirteenFForms,
-  listThirteenFFilings,
+  listThirteenFFilingsPage,
   listTopThirteenFFunds,
   loadThirteenFFilerStatus,
   lookupThirteenFHoldersByCusip,
@@ -21,7 +21,7 @@ import { isoDateDaysAgo, isoDateToday, isoDateYearsAgo } from "../../../../utils
 import { abortable, OperationTimeoutError, withDeadline } from "../../../../utils/async-deadline";
 import { logFailure } from "../../../../utils/log-failure";
 import { quarterFallbackText } from "./signals";
-import { cappedReadText } from "./report-notes";
+import { cappedReadText, THIRTEENF_MAX_LIMIT } from "./report-notes";
 import {
   amendmentKind,
   buildBrowserRows,
@@ -165,6 +165,36 @@ function savedCopies(onSavedCopy?: (savedAt: number) => void) {
   return copies;
 }
 
+/**
+ * Slices raw newest-first 13F filings into one page of at most `limit` distinct
+ * managers and reports how many raw upstream rows were consumed (accounting for
+ * malformed rows dropped before slicing) so consecutive pages advance by exact
+ * raw offsets and never skip managers or misreport exhaustion.
+ */
+export function sliceLatestFilingsPage<T extends { cik: string }>(
+  items: readonly { rawIndex: number; form: T }[],
+  rawCount: number,
+  limit: number,
+): { consumed: T[]; consumedRawCount: number; hasRemaining: boolean } {
+  const target = Math.max(1, limit);
+  const seen = new Set<string>();
+  let stopItemIndex = items.length;
+  for (let index = 0; index < items.length; index += 1) {
+    const cik = items[index]!.form.cik;
+    if (seen.size < target) {
+      seen.add(cik);
+      continue;
+    }
+    if (seen.has(cik)) continue;
+    stopItemIndex = index;
+    break;
+  }
+  const consumed = items.slice(0, stopItemIndex).map((item) => item.form);
+  const hasRemaining = stopItemIndex < items.length;
+  const consumedRawCount = hasRemaining ? items[stopItemIndex]!.rawIndex : rawCount;
+  return { consumed, consumedRawCount, hasRemaining };
+}
+
 async function loadBrowserPage(
   tab: ThirteenFBrowserTab,
   query: string,
@@ -217,22 +247,35 @@ async function loadBrowserPage(
   }
 
   if (tab === "latest") {
-    const filings = await listThirteenFFilings(isoDateDaysAgo(21, now), to, latestLimit, signal, pageApiOptions);
+    const windowFrom = isoDateDaysAgo(21, now);
+    // One filer can submit many back-dated quarters in one day, so fetch extra raw filings before deduplicating per CIK.
+    let fetchLimit = Math.min(THIRTEENF_MAX_LIMIT, Math.max(latestLimit * 4, 60));
+    let rawPage = await listThirteenFFilingsPage(windowFrom, to, fetchLimit, signal, pageApiOptions);
+    let page = sliceLatestFilingsPage(rawPage.items, rawPage.rawCount, latestLimit);
+    let shownRows = buildBrowserRows({ latestFilings: page.consumed, source: "latest" });
+    while (shownRows.length < latestLimit && rawPage.rawCount >= fetchLimit && fetchLimit < THIRTEENF_MAX_LIMIT) {
+      fetchLimit = THIRTEENF_MAX_LIMIT;
+      rawPage = await listThirteenFFilingsPage(windowFrom, to, fetchLimit, signal, pageApiOptions);
+      page = sliceLatestFilingsPage(rawPage.items, rawPage.rawCount, latestLimit);
+      shownRows = buildBrowserRows({ latestFilings: page.consumed, source: "latest" });
+    }
+    const shownCiks = new Set(shownRows.map((row) => row.cik));
     // An original filing or a restatement is its period's whole report, and an
     // amendment of unknown kind shows no totals either way: only one that adds
     // NEW HOLDINGS needs the fund's earlier filing for its quarter's totals.
-    const selected = dedupeLatestForms(filings).filter((form) => amendmentKind(form) === "new-holdings");
-    const rows = buildBrowserRows({ latestFilings: filings, source: "latest" });
+    const selected = dedupeLatestForms(page.consumed).filter((form) => shownCiks.has(form.cik) && amendmentKind(form) === "new-holdings");
+    // Advance only past the raw rows actually consumed for this page so undisplayed rows stay reachable on the next page.
+    const hasMore = page.hasRemaining || rawPage.rawCount >= fetchLimit;
     const result: BrowserLoadResult = {
-      rows,
-      period: filings[0]?.periodOfReport,
-      hasMore: filings.length >= latestLimit,
-      nextOffset: offset + filings.length,
+      rows: shownRows,
+      period: page.consumed[0]?.periodOfReport ?? rawPage.items[0]?.form.periodOfReport,
+      hasMore,
+      nextOffset: offset + page.consumedRawCount,
     };
-    fillReports(result, rows, loadReportsForFunds(selected.map((form) => ({ cik: form.cik, name: form.companyName })), {
+    fillReports(result, shownRows, loadReportsForFunds(selected.map((form) => ({ cik: form.cik, name: form.companyName })), {
       from, to, signal, ...apiOptions,
       periods: new Map(selected.map((form) => [form.cik, form.periodOfReport])),
-    }), (reports) => buildBrowserRows({ latestFilings: filings, reports, source: "latest" }), signal);
+    }), (reports) => buildBrowserRows({ latestFilings: page.consumed, reports, source: "latest" }), signal);
     return result;
   }
 

@@ -168,25 +168,31 @@ export function commandBarHoverBg(palette: ThemeColors = colors): string {
 }
 
 export function commandBarText(palette: ThemeColors = colors): string {
-  const base = commandBarBg(palette);
-  const fallback = higherContrast(palette.textBright, "#f2f2f2", base);
-  return blendForContrast(palette.text, base, fallback, 5.4);
+  const surfaces = [
+    commandBarBg(palette),
+    commandBarPanelBg(palette),
+    commandBarInputBg(palette),
+    commandBarHoverBg(palette),
+  ] as const;
+  const fallback = higherContrast("#ffffff", "#000000", surfaces[0]);
+  return blendForContrastOnSurfaces(palette.text, surfaces, fallback, 5.4);
 }
 
 export function commandBarHeadingText(palette: ThemeColors = colors): string {
-  const base = commandBarBg(palette);
-  const fallback = higherContrast(
-    higherContrast(palette.textDim, palette.text, base),
-    higherContrast(palette.textBright, palette.selectedText, base),
-    base,
-  );
-  return blendForContrast(palette.textMuted, base, fallback, 3.6);
+  const surfaces = [commandBarBg(palette), commandBarPanelBg(palette)] as const;
+  const fallback = higherContrast("#ffffff", "#000000", surfaces[0]);
+  return blendForContrastOnSurfaces(palette.textMuted, surfaces, fallback, 4.5);
 }
 
 export function commandBarSubtleText(palette: ThemeColors = colors): string {
-  const base = commandBarBg(palette);
-  const fallback = higherContrast(commandBarText(palette), "#d8d8d8", base);
-  return blendForContrast(palette.textDim, base, fallback, 4.1);
+  const surfaces = [
+    commandBarBg(palette),
+    commandBarPanelBg(palette),
+    commandBarInputBg(palette),
+    commandBarHoverBg(palette),
+  ] as const;
+  const fallback = higherContrast("#ffffff", "#000000", surfaces[0]);
+  return blendForContrastOnSurfaces(palette.textDim, surfaces, fallback, 4.5);
 }
 
 /** Accent for the command bar's AI section. */
@@ -196,7 +202,7 @@ export function commandBarAccentText(palette: ThemeColors = colors): string {
     ASSIST_ACCENT,
     surfaces,
     higherContrast("#000000", "#ffffff", surfaces[0]),
-    3.6,
+    4.5,
   );
 }
 
@@ -205,13 +211,14 @@ export function commandBarMatchText(palette: ThemeColors = colors): string {
   const surfaces = [
     commandBarBg(palette),
     commandBarPanelBg(palette),
+    commandBarHoverBg(palette),
     commandBarSelectedBg(palette),
   ] as const;
   return blendForContrastOnSurfaces(
     palette.warning,
     surfaces,
     higherContrast("#ffffff", "#000000", surfaces[0]),
-    3.6,
+    4.5,
   );
 }
 
@@ -237,7 +244,7 @@ export function commandBarBadgeText(tone: CommandBarBadgeTone, palette: ThemeCol
     muted,
     surfaces,
     higherContrast("#ffffff", "#000000", surfaces[0]),
-    3.6,
+    4.5,
   );
 }
 

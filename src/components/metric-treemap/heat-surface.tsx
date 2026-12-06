@@ -24,12 +24,14 @@ import {
   type TreemapRect,
 } from "./scene";
 import {
+  domHeatTileLabelFit,
+  domHeatTileLayout,
   formatHeatTileMove,
   HeatPulseTracker,
-  heatTileLabelCells,
-  heatTileLabelPx,
   heatTileMotion,
   heatTileValueWithSuffix,
+  terminalHeatTileLayout,
+  type HeatTileLabelFitRank,
 } from "./heat-tiles";
 
 type PreventableMouseEvent = { preventDefault(): void };
@@ -296,9 +298,17 @@ function useItemsById<T>(
   }, [groupSummary, items, scene]);
 }
 
-/** The label a tile shows: its own, else its shorter one where only that fits. */
-function fittingLabel(item: Pick<MetricTreemapItem, "label" | "shortLabel">, fits: (label: string) => boolean): string {
-  return !fits(item.label) && item.shortLabel && fits(item.shortLabel) ? item.shortLabel : item.label;
+/**
+ * Picks the label a tile shows (full or short) so direction is never dropped
+ * while any form with it fits: full with move, short with move, full with
+ * arrow, short with arrow, bare label when flat, else arrow alone.
+ */
+function fittingLabel(
+  item: Pick<MetricTreemapItem, "label" | "shortLabel">,
+  fit: (label: string) => HeatTileLabelFitRank,
+): string {
+  if (!item.shortLabel) return item.label;
+  return fit(item.shortLabel) > fit(item.label) ? item.shortLabel : item.label;
 }
 
 // ---------------------------------------------------------------------------
@@ -318,7 +328,7 @@ const VERTICAL_LABEL_STYLE: CSSProperties = {
 };
 
 const DomHeatTile = memo(function DomHeatTile({
-  id, rect, canvasWidth, canvasHeight, gap, label, value, valueSuffix, background, foreground,
+  id, rect, canvasWidth, canvasHeight, gap, label, value, valueSuffix, colorValue, background, foreground,
   selected, reducedMotion, resizing, glide, pulseCount, events,
 }: {
   id: string;
@@ -329,6 +339,7 @@ const DomHeatTile = memo(function DomHeatTile({
   label: string;
   value: string | null;
   valueSuffix: string | null;
+  colorValue: number | null;
   background: string;
   foreground: string;
   selected: boolean;
@@ -339,11 +350,13 @@ const DomHeatTile = memo(function DomHeatTile({
   pulseCount: number;
   events: SurfaceEvents;
 }) {
-  const text = heatTileLabelPx(rect.width - gap * 2, rect.height - gap * 2, label, value);
-  const shownValue = heatTileValueWithSuffix(value, valueSuffix, {
-    width: (text.vertical ? rect.height : rect.width) - gap * 2,
-    valuePx: text.valuePx,
-  });
+  const text = domHeatTileLayout(rect.width - gap * 2, rect.height - gap * 2, label, value, colorValue);
+  const shownValue = text.tier === "full"
+    ? heatTileValueWithSuffix(value, valueSuffix, {
+      width: (text.vertical ? rect.height : rect.width) - gap * 2,
+      valuePx: text.valuePx,
+    })
+    : null;
   // Where this tile sat before the last relayout, kept to slide it from there.
   const placedRef = useRef(rect);
   const glideRef = useRef<{ dx: number; dy: number; count: number; playing: boolean }>({ dx: 0, dy: 0, count: 0, playing: false });
@@ -434,13 +447,29 @@ const DomHeatTile = memo(function DomHeatTile({
     letterSpacing: 0,
     color: foreground,
   };
+  const inlineMark = text.vertical && text.tier === "ticker" && /[\u25b2\u25bc]$/.test(text.ticker)
+    ? text.ticker.slice(-1)
+    : "";
+  const inlineBase = inlineMark ? text.ticker.slice(0, -1) : text.ticker;
   const lines = (
     <>
-      {text.tier !== "none" && (
-        <Text style={{ ...lineStyle, fontSize: text.tickerPx, fontWeight: 700, lineHeight: 1.12 }}>{label}</Text>
+      {(text.tier === "full" || text.tier === "ticker" || text.tier === "ticker-mark") && (
+        <Text style={{ ...lineStyle, fontSize: text.tickerPx, fontWeight: 700, lineHeight: 1.12 }}>
+          {inlineBase}
+          {inlineMark && (
+            // Cancel VERTICAL_LABEL_STYLE's 180deg flip so ▲ stays up and ▼ stays down on tall tiles.
+            <Text style={{ display: "inline-block", lineHeight: 1, transform: "rotate(180deg)", color: foreground }}>{inlineMark}</Text>
+          )}
+        </Text>
       )}
-      {text.tier === "full" && value && (
+      {text.tier === "full" && shownValue && (
         <Text style={{ ...lineStyle, fontSize: text.valuePx, fontWeight: 500, lineHeight: 1.12 }}>{shownValue}</Text>
+      )}
+      {text.tier === "ticker-mark" && text.mark && (
+        <Text style={{ ...lineStyle, fontSize: text.markPx, fontWeight: 700, lineHeight: 1.12, ...(text.vertical ? { transform: "rotate(180deg)" } : {}) }}>{text.mark}</Text>
+      )}
+      {text.tier === "mark" && text.mark && (
+        <Text style={{ ...lineStyle, fontSize: text.markPx, fontWeight: 700, lineHeight: 1 }}>{text.mark}</Text>
       )}
     </>
   );
@@ -695,7 +724,10 @@ function DomHeatTreemap<T>({
         {scene.tiles.map((tile) => {
           const item = itemsById.get(tile.item.id) ?? tile.item;
           const tileColors = resolveHeatmapTileColors(item.colorValue, colors);
-          const label = fittingLabel(item, (text) => heatTileLabelPx(tile.width - gap * 2, tile.height - gap * 2, text, null).tier !== "none");
+          const label = fittingLabel(
+            item,
+            (text) => domHeatTileLabelFit(tile.width - gap * 2, tile.height - gap * 2, text, item.primaryText ?? null, item.colorValue ?? null),
+          );
           return (
             <DomHeatTile
               key={tile.item.id}
@@ -707,6 +739,7 @@ function DomHeatTreemap<T>({
               label={label}
               value={item.primaryText ?? null}
               valueSuffix={item.primaryTextSuffix ?? null}
+              colorValue={item.colorValue ?? null}
               background={tileColors.background}
               foreground={tileColors.foreground}
               selected={tile.item.id === selectedId}
@@ -739,6 +772,13 @@ function tileRect(tile: FloatMetricTreemapTile<unknown>): TreemapRect {
 // ---------------------------------------------------------------------------
 // Terminal: whole cells, a one-cell gutter right of and under each tile.
 
+function terminalTileCells(width: number, height: number): { width: number; height: number } {
+  return {
+    width: Math.max(1, width - (width >= 3 ? 1 : 0)),
+    height: Math.max(1, height - (height >= 2 ? 1 : 0)),
+  };
+}
+
 const TerminalHeatTile = memo(function TerminalHeatTile({
   id, x, y, width, height, label, value, valueSuffix, colorValue, selected, events,
 }: {
@@ -759,11 +799,8 @@ const TerminalHeatTile = memo(function TerminalHeatTile({
   const { background, foreground } = selected
     ? resolveHeatmapSelectedTileColors(colorValue, colors)
     : resolveHeatmapTileColors(colorValue, colors);
-  const renderWidth = Math.max(1, width - (width >= 3 ? 1 : 0));
-  const renderHeight = Math.max(1, height - (height >= 2 ? 1 : 0));
-  const tier = heatTileLabelCells(renderWidth, renderHeight, label, value);
-  const shownValue = heatTileValueWithSuffix(value, valueSuffix, { width: renderWidth });
-  const lines = tier === "full" && shownValue ? [label, shownValue] : tier === "none" ? [] : [label];
+  const { width: renderWidth, height: renderHeight } = terminalTileCells(width, height);
+  const { lines } = terminalHeatTileLayout(renderWidth, renderHeight, label, value, colorValue, valueSuffix);
   const top = Math.max(0, Math.floor((renderHeight - lines.length) / 2));
   return (
     <Box
@@ -837,8 +874,7 @@ function TerminalHeatTreemap<T>({
         )}
         {scene.tiles.map((tile) => {
           const item = itemsById.get(tile.item.id) ?? tile.item;
-          // The cells the tile draws in, its gutter taken off, as TerminalHeatTile reckons them.
-          const cells = { width: Math.max(1, tile.width - (tile.width >= 3 ? 1 : 0)), height: Math.max(1, tile.height - (tile.height >= 2 ? 1 : 0)) };
+          const cells = terminalTileCells(tile.width, tile.height);
           return (
             <TerminalHeatTile
               key={tile.item.id}
@@ -847,7 +883,8 @@ function TerminalHeatTreemap<T>({
               y={tile.y}
               width={tile.width}
               height={tile.height}
-              label={fittingLabel(item, (text) => heatTileLabelCells(cells.width, cells.height, text, null) !== "none")}
+              label={fittingLabel(item, (text) =>
+                terminalHeatTileLayout(cells.width, cells.height, text, item.primaryText ?? null, item.colorValue ?? null, item.primaryTextSuffix ?? null).rank)}
               value={item.primaryText ?? null}
               valueSuffix={item.primaryTextSuffix ?? null}
               colorValue={item.colorValue ?? null}

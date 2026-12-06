@@ -14,6 +14,8 @@ import { mapCloudFinancials } from "../gloomberb-cloud/normalizers";
 import { withFiledTrailingEps } from "../../time-series/filed-trailing-eps";
 import { createValuationCurrencyContext } from "../../time-series/valuation-currency";
 import { mayPredateSplit, statementTradingBasisNote, withStatementsOnTradingBasis } from "../../market-data/statement-split-basis";
+import { withShareMultiples } from "../../utils/share-multiples";
+import { exportedFundamentals } from "../../utils/price-earnings";
 
 test("a filed predecessor series survives cloud normalization and cache merges without becoming the listed share's earnings", () => {
   const statementScope = { registrant: "0002128626", basis: "predecessor" as const, label: "Corteva consolidated (accounting predecessor)" };
@@ -524,4 +526,40 @@ test("a class counted apart on the balance sheet never withholds EPS, whether or
     const read = withStatementsOnTradingBasis(berkshire, splits, "2026-12-01").quarterlyStatements[0]!;
     expect(read).toMatchObject({ eps: 10.33, ordinarySharesNumber: 1_418_900 });
   }
+});
+
+test("withShareMultiples withdraws bad EPS alongside trailingPE when EPS is >10x off net income per share", () => {
+  const brkbBadEps = createTestFinancials({
+    quote: createTestQuote({ symbol: "BRK.B", price: 581.95, currency: "USD" }),
+    fundamentals: {
+      eps: 54326.6,
+      trailingPE: 0.01,
+      netIncome: 77_080_000_000,
+      sharesOutstanding: 2_090_000_000,
+      financialCurrency: "USD",
+    },
+  });
+  const checked = withShareMultiples(brkbBadEps);
+  expect(checked.fundamentals?.trailingPE).toBeUndefined();
+  expect(checked.fundamentals?.eps).toBeUndefined();
+  expect(checked.fundamentals?.notMeaningful?.trailingPE).toContain("more than 10 times off");
+  expect(checked.fundamentals?.notMeaningful?.eps).toBe(checked.fundamentals?.notMeaningful?.trailingPE);
+  // Applying withShareMultiples a second time must be idempotent and preserve both withdrawal reasons.
+  const checkedTwice = withShareMultiples(checked);
+  expect(checkedTwice.fundamentals?.trailingPE).toBeUndefined();
+  expect(checkedTwice.fundamentals?.eps).toBeUndefined();
+  expect(checkedTwice.fundamentals?.notMeaningful?.trailingPE).toBe(checked.fundamentals?.notMeaningful?.trailingPE);
+  expect(checkedTwice.fundamentals?.notMeaningful?.eps).toBe(checked.fundamentals?.notMeaningful?.eps);
+  // Once a valid replacement EPS arrives, the withdrawal clears and both EPS and trailingPE stand.
+  const replaced = withShareMultiples({
+    ...checkedTwice,
+    fundamentals: { ...checkedTwice.fundamentals, eps: 36.87, trailingPE: 15.78 },
+  });
+  expect(replaced.fundamentals?.eps).toBe(36.87);
+  expect(replaced.fundamentals?.trailingPE).toBe(15.78);
+  expect(replaced.fundamentals?.notMeaningful).toBeUndefined();
+  const exported = exportedFundamentals(checkedTwice.fundamentals);
+  expect(exported?.eps).toBeNull();
+  expect(exported?.trailingPE).toBeNull();
+  expect(exported?.notMeaningful?.eps).toContain("more than 10 times off");
 });
