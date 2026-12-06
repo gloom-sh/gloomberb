@@ -18,6 +18,20 @@ export function emptyDealsTitle(symbol: string | null, query: string, terms: "pr
   return query ? `No matching ${kind}.` : symbol ? `No ${kind} involving ${symbol}.` : `No ${kind}.`;
 }
 
+/** Notice text for delayed M&A deal lists, matching `hasLiveAccess` and the Plus footer action. */
+export function mnaLockedNotice(lockedDeals: number, delayDays: number): string | null {
+  return lockedDeals > 0
+    ? `Gloom Plus: ${lockedDeals} newer deal${lockedDeals === 1 ? "" : "s"} from the last ${delayDays || 7} days.`
+    : null;
+}
+
+/** Headless gate message for delayed M&A deal lists, matching `hasLiveAccess` and the Plus footer action. */
+export function mnaLockedError(lockedDeals: number, delayDays: number): string | null {
+  return lockedDeals > 0
+    ? `${lockedDeals} deal${lockedDeals === 1 ? "" : "s"} from the last ${delayDays || 7} days ${lockedDeals === 1 ? "needs" : "need"} Gloom Plus`
+    : null;
+}
+
 const CURRENCY_SIGNS: Record<string, string> = { USD: "$", EUR: "€", GBP: "£", JPY: "¥", CNY: "¥", INR: "₹", KRW: "₩" };
 
 /** "$10.50", "€4.20", "1,250p", "CHF 88.00". */
@@ -443,6 +457,8 @@ export interface DealSpread {
   latestWithheldReason?: string | null;
   /** Each leg's latest print, the target first. */
   legs: SpreadLeg[];
+  /** Each leg's regular-session close when `basis.kind === "close"`, target first. */
+  closeLegs?: SpreadLeg[];
 }
 
 /** When a quote's price traded: its last trade, else its last update. */
@@ -607,7 +623,7 @@ function evaluateDealSpread(
     };
   };
 
-  let priced: Pick<DealSpread, "offer" | "price" | "spread" | "basis" | "latest" | "latestWithheldReason"> | null = null;
+  let priced: Pick<DealSpread, "offer" | "price" | "spread" | "basis" | "latest" | "latestWithheldReason" | "closeLegs"> | null = null;
   let withheldReason: string | null = null;
   if (matched) {
     const closeOffer = offerValue(deal, targetQuote, ratioQuote, ratio ? closes[1]!.price : undefined);
@@ -615,6 +631,12 @@ function evaluateDealSpread(
     const closeReason = closeOffer == null ? null : priceSpreadWithheldReason(deal, targetQuote, closeOffer, closePrice);
     const traded = legs.some((entry, index) => entry.price !== closes[index]!.price);
     if (closeOffer != null && !closeReason) {
+      const closeLegs: SpreadLeg[] = legs.map((entry, index) => ({
+        symbol: entry.symbol,
+        price: closes[index]!.price,
+        at: null,
+        session: "regular",
+      }));
       const latestEval = traded ? evaluateLatest() : { entry: null, reason: null };
       priced = {
         offer: closeOffer,
@@ -622,6 +644,7 @@ function evaluateDealSpread(
         spread: closeOffer / closePrice - 1,
         basis: { kind: "close", session: closes[0]!.session },
         latest: latestEval.entry,
+        closeLegs,
         ...(latestEval.reason ? { latestWithheldReason: latestEval.reason } : {}),
       };
     } else {
@@ -754,8 +777,13 @@ function compactSessionTag(session: PrintSession | null): string {
   }
 }
 
-export function spreadBasisLabel(basis: SpreadBasis, clock: (at: number) => string, now = Date.now(), { timed = true }: { timed?: boolean } = {}): string {
-  if (basis.kind === "close") return closeBasisLabel(basis.session, now);
+export function spreadBasisLabel(
+  basis: SpreadBasis,
+  clock: (at: number) => string,
+  now = Date.now(),
+  { timed = true, dated = false }: { timed?: boolean; dated?: boolean } = {},
+): string {
+  if (basis.kind === "close") return closeBasisLabel(basis.session, now, { dated });
   if (legsApart(basis)) return `${apartText(basis.apartMs!)} apart`;
   if (basis.at == null) return MISSING;
   if (!timed) {
@@ -771,11 +799,12 @@ export function partyCell(party: { name: string; symbol: string | null } | null,
   return preferSymbol && party.symbol ? party.symbol : party.name;
 }
 
-/** "Sep 10" this year, "Dec 2025" before it. */
-export function formatListDate(value: string, now = new Date()): string {
+/** "Sep 10" this year, "Dec 2025" before it; with `year: true`, always "28 Oct 2026". */
+export function formatListDate(value: string, now = new Date(), { year = false }: { year?: boolean } = {}): string {
   const date = new Date(`${value}T00:00:00Z`);
   if (!Number.isFinite(date.getTime())) return MISSING;
   const month = date.toLocaleString("en-US", { month: "short", timeZone: "UTC" });
+  if (year) return `${date.getUTCDate()} ${month} ${date.getUTCFullYear()}`;
   return date.getUTCFullYear() === now.getUTCFullYear() ? `${date.getUTCDate()} ${month}` : `${month} ${date.getUTCFullYear()}`;
 }
 

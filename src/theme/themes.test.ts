@@ -559,5 +559,9 @@ describe("theme accessibility contrast across all derived surfaces", () => {
     expect(getTickerBadgeText({ symbol: "NVDA", status: "ready", quote, liveQuote: true, maxTextWidth: 12 })).toBe("NVDA -0.9%");
     expect(getTickerBadgeText({ symbol: "NVDA", status: "ready", quote, liveQuote: true, maxTextWidth: 5 })).toBe("NVDA\u25bc");
     expect(getTickerBadgeText({ symbol: "NVDA", status: "ready", quote, liveQuote: true, maxTextWidth: 4 })).toBe("NVDA");
+    // Closed venues do not attach undated weekend day-change pills, while explicit move spans still render.
+    const closedQuote = { symbol: "MBG:XETRA", price: 54.1, change: 0.38, changePercent: 0.7, marketState: "CLOSED" } as any;
+    expect(getTickerBadgeText({ symbol: "MBG:XETRA", status: "ready", quote: closedQuote, liveQuote: true, maxTextWidth: 20 })).toBe("MBG:XETRA");
+    expect(getTickerBadgeText({ symbol: "MBG:XETRA", status: "ready", quote: closedQuote, liveQuote: true, maxTextWidth: 20, move: 1.4 })).toBe("MBG:XETRA +1.4%");
   });
 });

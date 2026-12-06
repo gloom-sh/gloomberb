@@ -11,7 +11,7 @@ import type {
   HeadlessRowsResult,
 } from "../../../../types/plugin";
 import type { EarningsEvent } from "../../../../types/data-provider";
-import { addDays, boardKey, boardReport, boardReportKind, boardRowOf, fallbackReport, historyListing, MIN_AVERAGE_REPORTS, newYorkToday, withFallbackMarketCaps, type BoardKind, type BoardReport } from "./board-model";
+import { addDays, boardKey, boardReport, boardReportKind, boardRowOf, fallbackReport, historyListing, MIN_AVERAGE_REPORTS, newYorkToday, withFallbackHistoryMoves, withFallbackMarketCaps, type BoardKind, type BoardReport } from "./board-model";
 import { BOARD_WEEKS, boardRangeDays, boardRangeLabel, isBoardWeek, requestedBoardRange, type BoardRange } from "./calendar-model";
 import { fetchEarningsCalendar, fetchEarningsHistory, noHistoryAbroad, sameHistoryListing } from "./client";
 import { loadEarningsCalendar } from "./data/cache";
@@ -87,7 +87,10 @@ const BOARD_COLUMNS: HeadlessPaneColumn[] = [
   { key: "epsActual", header: "EPS act", align: right, format: (value, row) => actualPending({ date: typeof row.date === "string" ? row.date : null, epsActual: num(value), dateStatus: typeof row.dateStatus === "string" ? row.dateStatus : null }, pendingAbroad(row)) ? ACTUAL_PENDING : epsText(num(value)) },
   BASIS_COLUMN,
   surpriseColumn("epsSurprise", "EPS surp"),
-  { key: "revenueEstimate", header: "Sales est", align: right, format: (value) => moneyText(num(value)) },
+  { key: "revenueEstimate", header: "Sales est", align: right, format: (value, row) => {
+    const text = moneyText(num(value));
+    return typeof row.revenueEstimateCurrency === "string" && text !== MISSING_VALUE ? `${text} ${row.revenueEstimateCurrency}` : text;
+  } },
   { key: "impliedMove", header: "Implied", align: right, format: (value) => impliedText(num(value)) },
   { key: "averageMove", header: "Avg move", align: right, format: (value) => moveSize(num(value)) },
 ];
@@ -137,7 +140,10 @@ const HISTORY_COLUMNS: HeadlessPaneColumn[] = [
   { key: "epsActual", header: "EPS act", align: right, format: (value, row) => actualPending({ date: typeof row.date === "string" ? row.date : null, epsActual: num(value), dateStatus: typeof row.dateStatus === "string" ? row.dateStatus : null }, pendingAbroad(row)) ? ACTUAL_PENDING : epsText(num(value)) },
   BASIS_COLUMN,
   surpriseColumn("epsSurprise", "EPS surp"),
-  { key: "revenueEstimate", header: "Sales est", align: right, format: (value) => moneyText(num(value)) },
+  { key: "revenueEstimate", header: "Sales est", align: right, format: (value, row) => {
+    const text = moneyText(num(value));
+    return typeof row.revenueEstimateCurrency === "string" && text !== MISSING_VALUE ? `${text} ${row.revenueEstimateCurrency}` : text;
+  } },
   // A US listing that reports its revenue in another currency: the figure in that currency, labelled.
   { key: "revenueActual", header: "Sales act", align: right, format: (value, row) => {
     const text = moneyText(num(value));
@@ -266,7 +272,12 @@ async function boardRows(args: HeadlessPaneLoadArgs, context: HeadlessPaneContex
   const uncovered = fallback.status === "fulfilled" ? fallback.value.filter((event) => !covered.has(event.symbol)) : [];
   // The days ahead leave out a report just gone by, which the stored board has as the date board shows it.
   const stored = named.length && !range ? await storedPastReports(uncovered, today, context, deps) : new Map<EarningsEvent, BoardReport>();
-  const extra = await withFallbackMarketCaps(uncovered.map((event) => stored.get(event) ?? fallbackReport(event, NO_OWNERSHIP, today)), context.marketData);
+  const extraWithMoves = await withFallbackHistoryMoves(
+    uncovered.map((event) => stored.get(event) ?? fallbackReport(event, NO_OWNERSHIP, today)),
+    (symbol) => deps.history(symbol, context),
+    today,
+  );
+  const extra = await withFallbackMarketCaps(extraWithMoves, context.marketData);
   const limit = Number(args.options.limit ?? 200);
   const all = [...reports, ...extra].sort((left, right) => left.date.localeCompare(right.date) || (right.marketCap ?? 0) - (left.marketCap ?? 0));
   // `--kind` lists one of the pane's views alone, as `shot` opens on it: the reports to come, or those out.
@@ -402,6 +413,7 @@ async function historyReport(
     epsEstimateBasis: estimateEarningsEpsBasis(row) ?? null,
     ...surpriseFields("epsSurprise", row.epsSurprise),
     revenueEstimate: row.revenueEstimate,
+    ...(row.revenueEstimateCurrency ? { revenueEstimateCurrency: row.revenueEstimateCurrency } : {}),
     revenueActual: row.revenueActual,
     ...(row.revenueCurrency ? { revenueCurrency: row.revenueCurrency } : {}),
     revenueActualProvisional: row.revenueProvisional,

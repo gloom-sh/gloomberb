@@ -22,6 +22,7 @@ import { idleCliPlugins, installedPluginCount } from "../registry";
 import { pluginSupportsTarget } from "../../plugins/plugin-export";
 import type { PluginCodeSources, UninstalledFunction } from "./plugin-code";
 import { buildFunctionReport, resolvePaneFunctionReportSource } from "./report";
+import { paneFooterDelay } from "./freshness";
 import { expandResolvedArgument } from "./headless";
 import { defaultScreenshotPath, shotSizeWarnings } from "./screenshot-payload";
 import { renderDesktopShot } from "./screenshot-render";
@@ -708,7 +709,13 @@ async function capturePaneScreenshot(args: string[], ctx: CliCommandContext, onS
             ["Rows", data.tableRows ? shotRowsText(data.tableRows) : String(data.rowCount)],
             ["Status", issues.length > 0 ? cliStyles.warning(issues.join(", ")) : cliStyles.success("complete")],
           ];
-          if (data.render.statusLine) stats.push(["Status line", data.render.statusLine]);
+          const shotDelay = data.freshness ? paneFooterDelay(data.freshness)?.detail : null;
+          const statusLine = data.render.statusLine
+            ? (shotDelay && !data.render.statusLine.toLowerCase().includes("delayed")
+              ? `${shotDelay} · ${data.render.statusLine}`
+              : data.render.statusLine)
+            : shotDelay;
+          if (statusLine) stats.push(["Status line", statusLine]);
           if (data.unusableReason) stats.push(["Reason", data.unusableReason]);
           if (data.notices?.length) stats.push(["Notes", data.notices.join(" ")]);
           if (data.unavailableSymbols.length > 0) stats.push(["No data for", data.unavailableSymbols.join(", ")]);

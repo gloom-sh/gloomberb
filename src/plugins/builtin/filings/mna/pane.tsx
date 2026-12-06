@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   DataTableStackView,
   EmptyState,
+  Notice,
   PaneStatusBody,
   QueryBar,
   useTableLoadMore,
@@ -26,14 +27,13 @@ import { usePlanAccess } from "../../../../api-client/plan-access";
 import { usePaneSettingValue, usePluginPaneState, useShortcut } from "../../../../public/react";
 import { usePaneInstance } from "../../../../state/app/context";
 import { usePaneTickerIdentity } from "../../../../state/hooks/pane-ticker";
-import { blendHex, type ThemeColors } from "../../../../theme/colors";
 import { useThemeColors } from "../../../../theme/theme-context";
 import type { PaneProps, TickerResearchTabProps } from "../../../../types/plugin";
-import { Box, Text, useUiCapabilities, type InputRenderable, type ScrollBoxRenderable } from "../../../../ui";
+import { Box, type InputRenderable, type ScrollBoxRenderable } from "../../../../ui";
 import { useTableSort } from "../../../../components/data-table/table-pane";
 import { compareSortValues, type SortPreference } from "../../../../utils/sort-values";
 import { usePluginTickerActions } from "../../../runtime";
-import { useCloudAccessFooter, Blurred, UpgradeLabel } from "../../../cloud-ui";
+import { useCloudAccessFooter } from "../../../cloud-ui";
 import { useResearchCloudSession } from "../../shared/research-cloud-session";
 import { useQuoteBoard } from "../../shared/use-quote-board";
 import { appendMnaDeals, cachedMnaDeals, fetchMnaDeals, loadMnaDeals } from "./client";
@@ -54,8 +54,10 @@ import {
   legsApart,
   MISSING,
   MNA_TERMS_VIEWS,
+  mnaLockedNotice,
   mnaTermsView,
   needsRatioQuote,
+  outsideDateParts,
   partyCell,
   spreadBasisLabel,
   stageLabel,
@@ -63,6 +65,7 @@ import {
   type DealSpread,
   type MnaTermsView,
 } from "./model";
+import type { ThemeColors } from "../../../../theme/colors";
 import { formatReaderStamp } from "../../../../utils/utc-time";
 import { createDataTableCsv } from "../../../../components/data-table/export";
 import { logFailure } from "../../../../utils/log-failure";
@@ -85,20 +88,22 @@ const REGION_OPTIONS: { value: MnaRegionFilter; label: string }[] = [
   { value: "intl", label: "International" },
 ];
 
-type ColumnId = "date" | "target" | "acquirer" | "terms" | "value" | "price" | "spread" | "annualized" | "basis" | "close" | "stage";
+type ColumnId = "date" | "target" | "acquirer" | "terms" | "value" | "price" | "spread" | "annualized" | "latest" | "basis" | "close" | "outside" | "stage";
 
 const COLUMNS: Record<ColumnId, DataTableColumn> = {
-  date: { id: "date", label: "DATE", width: 8, align: "left" },
-  target: { id: "target", label: "TARGET", width: 16, align: "left", flexGrow: 1 },
-  acquirer: { id: "acquirer", label: "ACQUIRER", width: 16, align: "left", flexGrow: 1 },
+  date: { id: "date", label: "DATE", width: 11, align: "left" },
+  target: { id: "target", label: "TARGET", width: 14, align: "left", flexGrow: 1 },
+  acquirer: { id: "acquirer", label: "ACQUIRER", width: 14, align: "left", flexGrow: 1 },
   terms: { id: "terms", label: "TERMS", width: 18, align: "left" },
   value: { id: "value", label: "VALUE", width: 8, align: "right" },
   price: { id: "price", label: "PRICE", width: 9, align: "right" },
   spread: { id: "spread", label: "SPREAD", width: 7, align: "right" },
   annualized: { id: "annualized", label: "ANN.", width: 7, align: "right" },
-  // What the spread's prices are: a session's closes (`Fri close`), or zoned trades (`AH 16:04 UTC`, `8h apart`).
+  latest: { id: "latest", label: "LATEST", width: 7, align: "right" },
+  // What the spread's prices are: a dated session close (`Fri 4 Dec close`), or zoned trades (`AH 16:04 UTC`, `8h apart`).
   basis: { id: "basis", label: "AS OF", width: 15, align: "left" },
   close: { id: "close", label: "CLOSE", width: 7, align: "left" },
+  outside: { id: "outside", label: "OUTSIDE", width: 11, align: "left" },
   stage: { id: "stage", label: "STAGE", width: 16, align: "left" },
 };
 
@@ -106,17 +111,17 @@ const COLUMNS: Record<ColumnId, DataTableColumn> = {
 type ColumnSet = MnaStatusFilter | "unpriced";
 
 const COLUMNS_BY_STATUS: Record<ColumnSet, ColumnId[]> = {
-  pending: ["date", "target", "acquirer", "terms", "value", "price", "spread", "annualized", "basis", "close", "stage"],
+  pending: ["date", "target", "acquirer", "terms", "value", "price", "spread", "annualized", "latest", "basis", "close", "outside", "stage"],
   // What the deal pays in, when it says (cash, stock), stands where the terms would be.
-  unpriced: ["date", "target", "acquirer", "terms", "value", "close", "stage"],
+  unpriced: ["date", "target", "acquirer", "terms", "value", "close", "outside", "stage"],
   talks: ["date", "target", "acquirer", "value", "stage"],
   completed: ["date", "target", "acquirer", "terms", "value", "close"],
   terminated: ["date", "target", "acquirer", "terms", "value", "close"],
-  all: ["date", "target", "acquirer", "terms", "value", "spread", "basis", "stage"],
+  all: ["date", "target", "acquirer", "terms", "value", "price", "spread", "annualized", "latest", "basis", "close", "outside", "stage"],
 };
 
 /** What goes first when the pane is too narrow for every column. */
-const DROP_ORDER: ColumnId[] = ["price", "date", "close", "value", "annualized", "terms", "stage", "acquirer", "spread"];
+const DROP_ORDER: ColumnId[] = ["outside", "latest", "price", "date", "close", "value", "annualized", "terms", "stage", "acquirer", "spread"];
 
 /** Columns that fit `width`; `targetWidth` widens the target column, e.g. for the unlock prompt. */
 function mnaColumns(status: ColumnSet, width: number, targetWidth = COLUMNS.target.width): DataTableColumn[] {
@@ -150,7 +155,7 @@ function mnaDealCell(
   const base = selected ? colors.selectedText : colors.text;
   const muted = selected ? colors.selectedText : colors.textMuted;
   switch (column.id) {
-    case "date": return { text: formatListDate(deal.announced), color: muted };
+    case "date": return { text: formatListDate(deal.announced, new Date(now), { year: true }), color: muted };
     case "target": return { text: partyCell(deal.target, true), color: base };
     case "acquirer": return deal.acquirer ? { text: deal.acquirer.name, color: base } : { text: "Undisclosed", color: muted };
     case "terms": {
@@ -171,17 +176,27 @@ function mnaDealCell(
         ? { text: MISSING, color: muted, mayBeBlank: !expectsSpread || annualizedMayBeBlank(deal, spread, now) }
         : { text: formatPercentShort(annualized), color: base };
     }
+    case "latest": {
+      const latest = spread?.latest?.spread ?? null;
+      return latest == null
+        ? { text: MISSING, color: muted, mayBeBlank: true }
+        : { text: formatPercentShort(latest), color: latest < 0 && !selected ? colors.warning : muted };
+    }
     case "basis": {
       if (!spread) return { text: MISSING, color: muted, mayBeBlank: !expectsSpread };
       // Trades too far apart to be one moment's take the warning tone every stale mark has.
       const apart = legsApart(spread.basis);
-      return { text: spreadBasisLabel(spread.basis, (at) => formatReaderStamp(at, now), now, { timed: false }), color: apart && !selected ? colors.warning : muted };
+      return { text: spreadBasisLabel(spread.basis, (at) => formatReaderStamp(at, now), now, { timed: false, dated: true }), color: apart && !selected ? colors.warning : muted };
     }
     case "close": {
       const ended = deal.status === "completed" || deal.status === "terminated";
       return ended
-        ? { text: deal.closed ? formatListDate(deal.closed) : MISSING, color: muted }
+        ? { text: deal.closed ? formatListDate(deal.closed, new Date(now), { year: true }) : MISSING, color: muted }
         : { text: formatExpectedClose(deal.expectedClose), color: deal.expectedClose ? base : muted, mayBeBlank: !agreed };
+    }
+    case "outside": {
+      if (!deal.outsideDate) return { text: MISSING, color: muted, mayBeBlank: true };
+      return { text: outsideDateParts(deal.outsideDate).date, color: muted };
     }
     case "stage": {
       const tone = selected ? colors.selectedText
@@ -201,12 +216,9 @@ const SPLIT_FILL_DEALS = 300;
 
 const NO_DEALS: MnaDeal[] = [];
 
-/** Placeholder rows standing for the deals a delayed list withholds. */
-const MAX_LOCKED_ROWS = 2;
+type Item = { kind: "deal"; deal: MnaDeal };
 
-type Item = { kind: "deal"; deal: MnaDeal } | { kind: "locked"; index: number };
-
-const itemKey = (item: Item) => (item.kind === "deal" ? item.deal.id : `locked:${item.index}`);
+const itemKey = (item: Item) => item.deal.id;
 
 type MnaTab = "deals" | "distress";
 
@@ -222,8 +234,8 @@ export function MnaPane(props: PaneProps) {
   const fromSettings = typeof ticker === "string" ? ticker.trim().toUpperCase() : "";
   // Deals are filed under a listing's quote symbol (ATH.TO), not its bare symbol (ATH:TSX is not ATH).
   const symbol = dealsSymbol(bound, boundTicker?.metadata.exchange) || fromSettings;
-  // One company's deals have no market-wide distress tab beside them.
-  if (symbol) return <MnaDealsView key={symbol} focused={props.focused} width={props.width} height={props.height} symbol={symbol} />;
+  // One company's deals have no market-wide distress tab beside them; when a single deal matches, open its detail card directly.
+  if (symbol) return <MnaDealsView key={symbol} focused={props.focused} width={props.width} height={props.height} symbol={symbol} autoOpenSingle />;
   return <MnaBoard focused={props.focused} width={props.width} height={props.height} />;
 }
 
@@ -262,15 +274,16 @@ export function MnaTickerTab({ focused, width, height }: TickerResearchTabProps)
   return <MnaDealsView key={symbol} focused={focused} width={width} height={height} symbol={symbol} />;
 }
 
-function MnaDealsView({ focused, width, height, symbol }: {
+function MnaDealsView({ focused, width, height, symbol, autoOpenSingle = false }: {
   focused: boolean;
   width: number;
   height: number;
   /** Deals where this company is the target or the buyer. */
   symbol: string | null;
+  /** In standalone `MA <ticker>`, open the single matching deal's detail card directly instead of a 1-row table. */
+  autoOpenSingle?: boolean;
 }) {
   const colors = useThemeColors();
-  const isDesktopWeb = useUiCapabilities().nativePaneChrome === true;
   // Deals as they are announced: Plus and Pro. Free reads them late.
   const pro = usePlanAccess().hasLiveAccess;
   const session = useResearchCloudSession();
@@ -287,7 +300,7 @@ function MnaDealsView({ focused, width, height, symbol }: {
   const [selectedId, setSelectedId] = usePluginPaneState<string | null>(`${prefix}selected`, null);
   // A closed detail is stored as "": pane state reads null as unset.
   const [storedOpen, setOpen] = usePluginPaneState<string>(`${prefix}open`, "");
-  const openId = storedOpen || null;
+  const [dismissedSingle, setDismissedSingle] = useState(false);
   const [query, setQuery] = useState("");
   const [searching, setSearching] = useState(false);
   const [searchFocus, setSearchFocus] = useState(0);
@@ -320,11 +333,16 @@ function MnaDealsView({ focused, width, height, symbol }: {
     focused,
     initialData: () => cachedMnaDeals(params, pro),
     clearOnError: isAccessDenied,
-    refreshKey: { enabled: !openId },
+    refreshKey: { enabled: !storedOpen },
   });
   const first = resource.data?.payload ?? null;
   const [paged, setPaged] = useState<{ owner: MnaDealsPayload; payload: MnaDealsPayload } | null>(null);
   const data = paged && paged.owner === first ? paged.payload : first;
+  const allDeals = data?.deals ?? NO_DEALS;
+  const autoOpenId = autoOpenSingle && !storedOpen && !dismissedSingle && !query.trim() && allDeals.length === 1
+    ? allDeals[0]!.id
+    : null;
+  const openId = storedOpen || autoOpenId;
   const [loadingMore, setLoadingMore] = useState(false);
   const pageRequest = useRef<AbortController | null>(null);
 
@@ -347,7 +365,6 @@ function MnaDealsView({ focused, width, height, symbol }: {
   }, [data, first, loadingMore, openId, params]);
   const onScroll = useTableLoadMore(scrollRef, !!data?.hasMore && !loadingMore && !openId, loadMore);
 
-  const allDeals = data?.deals ?? NO_DEALS;
   const deals = useMemo(() => (split ? allDeals.filter((deal) => mnaTermsView(deal) === termsView) : allDeals), [allDeals, split, termsView]);
   // The server pages every pending deal, priced or not: a split list asks for more until its rows fill the pane.
   const shortOfRows = split && !!data?.hasMore && deals.length < height && allDeals.length < SPLIT_FILL_DEALS;
@@ -384,12 +401,14 @@ function MnaDealsView({ focused, width, height, symbol }: {
         case "price": return spreadOf(deal)?.price ?? null;
         case "spread": return spreadOf(deal)?.spread ?? null;
         case "annualized": return spreadOf(deal)?.annualized ?? null;
+        case "latest": return spreadOf(deal)?.latest?.spread ?? null;
         case "basis": {
           const basis = spreadOf(deal)?.basis;
           // As of when: a close at its New York evening, a trade at its time.
           return !basis ? null : basis.kind === "close" ? Date.parse(`${basis.session}T21:00:00Z`) : basis.at;
         }
         case "close": return deal.closed ?? expectedCloseDate(deal.expectedClose)?.toISOString().slice(0, 10) ?? null;
+        case "outside": return deal.outsideDate?.date ?? null;
         case "stage": return stageLabel(deal);
         default: return null;
       }
@@ -398,30 +417,26 @@ function MnaDealsView({ focused, width, height, symbol }: {
   }, [deals, sort, spreadOf]);
 
   const locked = data?.access === "delayed" ? data.lockedDeals : 0;
-  const lockedText = `Unlock ${locked} newer deal${locked === 1 ? "" : "s"}`;
-  // The prompt sits in the target column, which widens to hold it.
+  const delayDays = data?.delayDays || 7;
+  const lockedNotice = mnaLockedNotice(locked, delayDays);
   const columns = useMemo(
-    () => mnaColumns(split && termsView === "unpriced" ? "unpriced" : status, width, locked > 0 ? Math.min(lockedText.length + 3, Math.floor(width / 3)) : undefined),
-    [locked, lockedText, split, status, termsView, width],
+    () => mnaColumns(split && termsView === "unpriced" ? "unpriced" : status, width),
+    [split, status, termsView, width],
   );
   // Export CSV keeps the columns an earlier export had where they were: AS OF, drawn beside the spread, comes last.
   const exportColumns = useMemo(
     () => [...columns.filter((column) => column.id !== "basis"), ...columns.filter((column) => column.id === "basis")],
     [columns],
   );
-  const items = useMemo<Item[]>(() => [
-    ...Array.from({ length: Math.min(MAX_LOCKED_ROWS, locked) }, (_, index) => ({ kind: "locked" as const, index })),
-    ...sorted.map((deal) => ({ kind: "deal" as const, deal })),
-  ], [locked, sorted]);
+  const items = useMemo<Item[]>(() => sorted.map((deal) => ({ kind: "deal" as const, deal })), [sorted]);
 
   const access = useCloudAccessFooter({
-    delayLabel: `${data?.delayDays || 7}d`,
+    delayLabel: `${delayDays}d`,
     focused,
     shortcutScope: "mna",
     placement: "ma-footer",
     degraded: data?.access === "delayed",
   });
-  const openUpgrade = access.openUpgrade;
 
   const openSearch = useCallback(() => {
     setSearching(true);
@@ -455,46 +470,41 @@ function MnaDealsView({ focused, width, height, symbol }: {
   // A receipt's or foreign line's deals include its company's, read from the home line.
   useCompanyDataFooter(data?.companyFrom, !openId);
 
-  const placeholder = blendHex(colors.bg, colors.textMuted, 0.35);
   const renderCell = useCallback((item: Item, column: DataTableColumn, _index: number, state: { selected: boolean }): DataTableCell => {
-    if (item.kind === "locked") {
-      if (column.id === "target" && item.index === 0) {
-        return { text: lockedText, content: <UpgradeLabel text={lockedText} onPress={openUpgrade} role="mna-upgrade" />, onMouseDown: openUpgrade };
-      }
-      const size = Math.max(1, Math.min(column.width - 1, column.id === "target" || column.id === "acquirer" ? 9 + ((item.index * 5) % 6) : 5));
-      if (isDesktopWeb) {
-        const sample = column.id === "target" || column.id === "acquirer" ? "Hidden Company Inc".slice(0, size) : "$1.2B";
-        return { text: "", content: <Blurred><Text fg={colors.textDim}>{sample}</Text></Blurred>, onMouseDown: openUpgrade };
-      }
-      return { text: "░".repeat(size), color: placeholder, onMouseDown: openUpgrade };
-    }
     return mnaDealCell(item.deal, column, spreadOf(item.deal), colors, state.selected);
-  }, [colors, isDesktopWeb, lockedText, openUpgrade, placeholder, spreadOf]);
+  }, [colors, spreadOf]);
 
   const openDeal = allDeals.find((deal) => deal.id === openId) ?? null;
   const queryBar = (
-    <QueryBar
-      width={width}
-      search={{
-        value: query,
-        onChange: setQuery,
-        placeholder: symbol ? "company" : "company or ticker",
-        focused,
-        active: searching,
-        onActiveChange: setSearching,
-        focusToken: searchFocus,
-        inputRef: searchInput,
-        debounceMs: 250,
-      }}
-      filters={[
-        { id: "status", label: "Status", value: status, defaultValue: symbol ? "all" : "pending", options: STATUS_OPTIONS, onChange: setStatus, controlRef: statusControl },
-        ...(split ? [{ id: "terms", label: "Terms", inline: true, value: termsView, options: MNA_TERMS_VIEWS, onChange: setTerms }] : []),
-        ...(symbol ? [] : [
-          { id: "target", label: "Target", value: target, defaultValue: "public", options: TARGET_OPTIONS, onChange: setTarget },
-          { id: "region", label: "Region", value: region, defaultValue: "all", options: REGION_OPTIONS, onChange: setRegion },
-        ]),
-      ]}
-    />
+    <Box flexDirection="column" width={width}>
+      <QueryBar
+        width={width}
+        search={{
+          value: query,
+          onChange: setQuery,
+          placeholder: symbol ? "company" : "company or ticker",
+          focused,
+          active: searching,
+          onActiveChange: setSearching,
+          focusToken: searchFocus,
+          inputRef: searchInput,
+          debounceMs: 250,
+        }}
+        filters={[
+          { id: "status", label: "Status", value: status, defaultValue: symbol ? "all" : "pending", options: STATUS_OPTIONS, onChange: setStatus, controlRef: statusControl },
+          ...(split ? [{ id: "terms", label: "Terms", inline: true, value: termsView, options: MNA_TERMS_VIEWS, onChange: setTerms }] : []),
+          ...(symbol ? [] : [
+            { id: "target", label: "Target", value: target, defaultValue: "public", options: TARGET_OPTIONS, onChange: setTarget },
+            { id: "region", label: "Region", value: region, defaultValue: "all", options: REGION_OPTIONS, onChange: setRegion },
+          ]),
+        ]}
+      />
+      {lockedNotice ? (
+        <Box paddingX={1} flexShrink={0}>
+          <Notice tone="warning">{lockedNotice}</Notice>
+        </Box>
+      ) : null}
+    </Box>
   );
 
   if (!data && !openId) {
@@ -515,14 +525,14 @@ function MnaDealsView({ focused, width, height, symbol }: {
       columns={columns}
       items={items}
       getItemKey={itemKey}
-      isNavigable={(item) => item.kind === "deal"}
+      isNavigable={() => true}
       selection={{
         kind: "id",
         selectedId: selected?.id ?? null,
         getId: itemKey,
-        onChange: (id) => { if (!String(id).startsWith("locked:")) setSelectedId(id); },
+        onChange: (id) => setSelectedId(id),
       }}
-      onActivate={(item) => { if (item.kind === "deal") setOpen(item.deal.id); else openUpgrade(); }}
+      onActivate={(item) => setOpen(item.deal.id)}
       sortable
       {...sortProps}
       renderCell={renderCell}
@@ -530,9 +540,9 @@ function MnaDealsView({ focused, width, height, symbol }: {
       scrollRef={scrollRef}
       onBodyScrollActivity={onScroll}
       resetScrollKey={`${paramsKey}:${split ? termsView : ""}`}
-      emptyStateTitle={emptyDealsTitle(symbol, query, split ? termsView : null)}
+      emptyStateTitle={lockedNotice ? `No older deals involving ${symbol ?? "this filter"}.` : emptyDealsTitle(symbol, query, split ? termsView : null)}
       detailOpen={!!openId}
-      onBack={() => setOpen("")}
+      onBack={() => { setOpen(""); if (autoOpenId) setDismissedSingle(true); }}
       detailTitle={openDeal ? mnaDealTitle(openDeal) : undefined}
       detailContent={openId ? (
         <MnaDealDetail

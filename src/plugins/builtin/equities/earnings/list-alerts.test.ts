@@ -12,7 +12,8 @@ import { alertsPlugin } from "../../app/alerts";
 import { eventAlertWriter, type EventAlertAddResult } from "../../app/alerts/event-alert-writer";
 import { EVENT_ALERTS_KEY, readEventAlertStores, updateEventAlerts, type EventAlertRule } from "../../app/alerts/events";
 import { createResearchAlert, earningsResultsAlertValues } from "../../app/alerts/research-builder";
-import type { BoardReport } from "./board-model";
+import { withFallbackHistoryMoves, withFallbackMarketCaps, type BoardReport } from "./board-model";
+import { historyRows } from "./history-model";
 import { resetEarningsCalendarPersistence } from "./data/cache";
 import { noteReportedEarnings, reportedEarningsSnapshot, reportedFromBoard, reportedFromCalendar } from "./data/reported";
 import { reportsSince } from "../../../../app/since-last-visit/model";
@@ -299,4 +300,106 @@ test("a report is named since the last visit only where nothing read says it may
   ).map((report) => report.symbol);
   expect(forgetting("2026-11-29")).toEqual(["QDAY", "QDCI", "QFIL", "QTWO", "9911:HKEX"]);
   expect(forgetting("2026-11-30")).toEqual(["QDAY", "QDCI"]);
+});
+
+test("fallback multi-ticker board rows enrich averageMove, impliedMove, and marketCap from history and financials", async () => {
+  const base = {
+    ...report("MRVL", "2027-03-04", null),
+    dateStatus: "projected" as const,
+    averageMove: null,
+    impliedMove: null,
+  };
+  const enriched = await withFallbackHistoryMoves(
+    [base],
+    async () => ({
+      symbol: "MRVL",
+      name: "Marvell Technology",
+      asOf: "2026-12-06T00:00:00Z",
+      fiscalAnchor: null,
+      consensusBasis: null,
+      reports: [
+        { date: "2027-03-04", implied: { move: 0.11, method: "quote-mid", expiry: "2027-03-05" }, realized: null, marketCap: 136.5e9 } as any,
+        { date: "2026-12-01", realized: { move: -0.10 } } as any,
+        { date: "2026-08-28", realized: { move: 0.14 } } as any,
+        { date: "2026-05-29", realized: { move: -0.12 } } as any,
+        { date: "2026-03-05", realized: { move: 0.16 } } as any,
+      ],
+    }),
+    "2026-12-06",
+  );
+  expect(enriched[0]?.averageMove).toBeCloseTo(0.13, 6);
+  expect(enriched[0]?.impliedMove).toBeCloseTo(0.11, 6);
+  expect(enriched[0]?.marketCap).toBe(136.5e9);
+
+  // Reported or non-matching-date rows never borrow another future event's implied move.
+  const reportedRow = {
+    ...report("MRVL", "2026-12-01", null),
+    dateStatus: "reported" as const,
+    averageMove: null,
+    impliedMove: null,
+  };
+  const mismatchedUpcoming = {
+    ...report("MRVL", "2027-03-11", null),
+    dateStatus: "projected" as const,
+    averageMove: null,
+    impliedMove: null,
+  };
+  const noBorrow = await withFallbackHistoryMoves(
+    [reportedRow, mismatchedUpcoming],
+    async () => ({
+      symbol: "MRVL",
+      name: "Marvell Technology",
+      asOf: "2026-12-06T00:00:00Z",
+      fiscalAnchor: null,
+      consensusBasis: null,
+      reports: [
+        { date: "2027-03-04", implied: { move: 0.11, method: "quote-mid", expiry: "2027-03-05" }, realized: null, marketCap: 136.5e9 } as any,
+        { date: "2026-12-01", realized: { move: -0.10 } } as any,
+        { date: "2026-08-28", realized: { move: 0.14 } } as any,
+        { date: "2026-05-29", realized: { move: -0.12 } } as any,
+        { date: "2026-03-05", realized: { move: 0.16 } } as any,
+      ],
+    }),
+    "2026-12-06",
+  );
+  expect(noBorrow[0]?.impliedMove).toBeNull();
+  expect(noBorrow[0]?.averageMove).toBeCloseTo(0.13, 6);
+  expect(noBorrow[1]?.impliedMove).toBeNull();
+
+  // When quote lacks marketCap, withFallbackMarketCaps falls back to getTickerFinancials.
+  const withoutCap = { ...base, marketCap: null };
+  const capEnriched = await withFallbackMarketCaps([withoutCap], {
+    getQuote: async () => ({ symbol: "LITE", price: 577.87, currency: "USD" } as any),
+    getTickerFinancials: async () => ({
+      quote: { symbol: "LITE", price: 577.87, currency: "USD" },
+      fundamentals: { marketCap: 42e9, marketCapCurrency: "USD" },
+    } as any),
+    getExchangeRate: async () => 1,
+  });
+  expect(capEnriched[0]?.marketCap).toBe(42e9);
+});
+
+test("historyRows preserves non-USD revenueEstimateCurrency on US ADR upcoming rows", () => {
+  const upcoming: EarningsEvent = {
+    symbol: "SNY",
+    name: "Sanofi",
+    earningsDate: new Date("2027-01-28T13:30:00Z"),
+    isDateEstimate: true,
+    dateStatus: "projected",
+    epsEstimate: 0.86,
+    epsAnalysts: 2,
+    epsActual: null,
+    revenueEstimate: 13.08e9,
+    revenueAnalysts: 6,
+    revenueActual: null,
+    surprise: null,
+    timing: "BMO",
+    estimateBasis: {
+      epsEstimate: { source: "earningsTrend", sourceValue: 0.86, period: "0q", periodEndDate: "2026-12-31", currency: "USD", sourceCurrency: "USD" },
+      revenueEstimate: { source: "earningsTrend", sourceValue: 13.08e9, period: "0q", periodEndDate: "2026-12-31", currency: "EUR", sourceCurrency: "EUR" },
+    },
+  };
+  const rows = historyRows(null, "2026-12-06", upcoming);
+  expect(rows[0]?.revenueEstimate).toBe(13.08e9);
+  expect(rows[0]?.revenueEstimateCurrency).toBe("EUR");
 });

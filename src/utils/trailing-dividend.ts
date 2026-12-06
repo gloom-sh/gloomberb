@@ -65,6 +65,20 @@ function cadenceOf(times: readonly number[], asOf: Date): DistributionCadence | 
   // A single ex-date in two years: the one before it, if only days past them, says the cadence.
   if (dates.length === 1) dates = times.filter((time) => time > cutoff - CADENCE_GRACE_DAYS * DAY);
   if (dates.length < 2) return null;
+  // Two payments inside one annual slot (e.g. an extra or spin-off payment weeks after an annual dividend)
+  // must not average with an ~365d gap into a bogus semi-annual cadence.
+  if (dates.length >= 3) {
+    const gaps = dates.slice(1).map((time, index) => (time - dates[index]!) / DAY);
+    const minGap = Math.min(...gaps);
+    const maxGap = Math.max(...gaps);
+    if (minGap <= SAME_SLOT_DAYS && maxGap >= 365 - 73) {
+      const deduped: number[] = [dates[0]!];
+      for (const time of dates.slice(1)) {
+        if ((time - deduped.at(-1)!) / DAY > SAME_SLOT_DAYS) deduped.push(time);
+      }
+      if (deduped.length >= 2) dates = deduped;
+    }
+  }
   const avgGapDays = (dates.at(-1)! - dates[0]!) / (dates.length - 1) / DAY;
   if (Math.abs(avgGapDays - 30) < 8) return "monthly";
   if (Math.abs(avgGapDays - 91) < 18) return "quarterly";
@@ -90,7 +104,17 @@ function offCycleTimes(times: readonly number[], asOf: Date): Set<number> {
   }
   const hasLater = new Set<number>();
   const hasEarlier = new Set<number>();
-  for (const pair of pairs.sort((left, right) => left.distance - right.distance)) {
+  // Pair chronologically year-over-year, preferring to continue an existing recurring slot when two
+  // dates sit inside SAME_SLOT_DAYS of each other so a one-off extra never splits a single annual slot.
+  const remaining = [...pairs];
+  while (remaining.length > 0) {
+    remaining.sort((left, right) => {
+      const leftContinues = hasEarlier.has(left.earlier) ? 0 : 1;
+      const rightContinues = hasEarlier.has(right.earlier) ? 0 : 1;
+      if (leftContinues !== rightContinues) return leftContinues - rightContinues;
+      return left.distance - right.distance;
+    });
+    const pair = remaining.shift()!;
     if (hasLater.has(pair.earlier) || hasEarlier.has(pair.later)) continue;
     hasLater.add(pair.earlier);
     hasEarlier.add(pair.later);

@@ -122,12 +122,13 @@ const printClock = (at: number) => formatReaderStamp(at);
  * (`pre-market 04:24 · 2h 50m old`); in a narrow cell the session and time,
  * which are never dropped.
  */
-function legFigure(entry: SpreadLeg, now: number): StatItem {
-  if (entry.at == null) return { id: `leg:${entry.symbol}`, label: entry.symbol, value: formatPrice(entry.price) };
+function legFigure(entry: SpreadLeg, now: number, labelSuffix = ""): StatItem {
+  const label = labelSuffix ? `${entry.symbol} ${labelSuffix}` : entry.symbol;
+  if (entry.at == null) return { id: `leg:${entry.symbol}:${labelSuffix || "last"}`, label, value: formatPrice(entry.price) };
   const when = printWhen(entry.at, entry.session, printClock);
   return {
-    id: `leg:${entry.symbol}`,
-    label: entry.symbol,
+    id: `leg:${entry.symbol}:${labelSuffix || "last"}`,
+    label,
     value: formatPrice(entry.price),
     detail: `${when} · ${quoteAgeText(entry.at, now)}`,
     detailVariants: [when],
@@ -190,8 +191,8 @@ export function MnaDealDetail({ id, seed, focused, width, height }: {
       const stock = deal.terms.exchangeRatio != null || deal.terms.collar != null || deal.terms.stockValuePerShare != null;
       const currency = targetQuote?.currency ?? null;
       items.push({ id: "offer", label: "Offer", value: formatPerShare(spread.offer, currency, 2), detail: stock || fullTerms !== terms ? fullTerms : undefined });
-      // The spread says what its prices are: a session's closes, or two trades and when (or how far apart).
-      const basis = spreadBasisLabel(spread.basis, printClock);
+      // The spread says what its prices are: a dated session close, or two trades and when (or how far apart).
+      const basis = spreadBasisLabel(spread.basis, printClock, Date.now(), { dated: true });
       items.push({
         id: "spread",
         label: "Spread",
@@ -249,9 +250,23 @@ export function MnaDealDetail({ id, seed, focused, width, height }: {
       }
       if (spread) items.push({ id: "stage", label: "Stage", value: stageLabel(deal) });
     }
-    // Each leg's latest print: price, session and age.
+    // When the headline Offer/Spread is on a session close and extended-hours prints exist since then,
+    // show the session-close leg prices first (matching the headline Offer/Spread) before the labeled latest prints.
     const now = Date.now();
-    for (const entry of spread?.legs ?? []) items.push(legFigure(entry, now));
+    if (spread?.basis.kind === "close" && spread.latest && spread.closeLegs?.length) {
+      const closeLabel = spreadBasisLabel(spread.basis, printClock, now, { dated: true });
+      for (const entry of spread.closeLegs) {
+        items.push({
+          id: `close-leg:${entry.symbol}`,
+          label: entry.symbol,
+          value: formatPrice(entry.price),
+          detail: closeLabel,
+        });
+      }
+      for (const entry of spread.legs) items.push(legFigure(entry, now, "latest"));
+    } else {
+      for (const entry of spread?.legs ?? []) items.push(legFigure(entry, now));
+    }
     return items;
   }, [deal, leg, spread, targetQuote?.currency, unaffected, withheldReason]);
 

@@ -11,8 +11,10 @@ import {
   formatDealValue,
   formatExpectedClose,
   formatPercentShort,
+  formatPrice,
   isMnaTermsView,
   legsApart,
+  mnaLockedError,
   mnaTermsView,
   needsRatioQuote,
   outsideDateParts,
@@ -31,6 +33,7 @@ import { MISSING_VALUE } from "../../../../utils/format";
 const text = (value: unknown) => (typeof value === "string" ? value : "");
 
 const percent = (value: unknown) => (typeof value === "number" ? formatPercentShort(value) : MISSING_VALUE);
+const priceText = (value: unknown) => (typeof value === "number" ? formatPrice(value) : MISSING_VALUE);
 
 /**
  * What a spread's prices are, as the report says it: a session's closes dated in full (`Mon 16 Nov
@@ -51,8 +54,10 @@ const VALUE: HeadlessPaneColumn = { key: "value", header: "Value", align: "right
 const STAGE: HeadlessPaneColumn = { key: "stage", header: "Stage" };
 const CLOSE: HeadlessPaneColumn = { key: "expectedClose", header: "Close", format: (value) => formatExpectedClose(text(value) || null) };
 const CLOSED: HeadlessPaneColumn = { key: "closed", header: "Closed" };
-// A pending listed deal's spread, at the prices `spreadAsOf` names; the latest trades' beside a close.
+// A pending listed deal's price, spread and annualized return, at the prices `spreadAsOf` names; the latest trades' beside a close.
+const PRICE: HeadlessPaneColumn = { key: "price", header: "Price", align: "right", format: priceText, exportLast: true };
 const SPREAD: HeadlessPaneColumn = { key: "spread", header: "Spread", align: "right", format: percent, exportLast: true };
+const ANNUALIZED: HeadlessPaneColumn = { key: "annualized", header: "Ann.", align: "right", format: percent, exportLast: true };
 const SPREAD_AS_OF: HeadlessPaneColumn = { key: "spreadAsOf", header: "As of", exportLast: true };
 const LATEST: HeadlessPaneColumn = {
   key: "latestSpread", header: "Latest", align: "right", format: percent, exportLast: true,
@@ -75,15 +80,15 @@ const OUTSIDE: HeadlessPaneColumn = {
  */
 const COLUMNS: HeadlessPaneColumn[] = [
   ANNOUNCED, TARGET, SYMBOL, ACQUIRER, TERMS, VALUE, STAGE, CLOSE, CLOSED,
-  SPREAD, SPREAD_AS_OF, LATEST, LATEST_AS_OF, OUTSIDE,
+  PRICE, SPREAD, ANNUALIZED, SPREAD_AS_OF, LATEST, LATEST_AS_OF, OUTSIDE,
 ];
-/** The text report reads the spread beside the terms it prices, its latest trades' basis in its cell. */
+/** The text report reads the price, spread and annualized return beside the terms, its latest trades' basis in its cell. */
 const TEXT_COLUMNS: HeadlessPaneColumn[] = [
-  ANNOUNCED, TARGET, SYMBOL, ACQUIRER, TERMS, VALUE, SPREAD, SPREAD_AS_OF, LATEST, STAGE, CLOSE, OUTSIDE, CLOSED,
+  ANNOUNCED, TARGET, SYMBOL, ACQUIRER, TERMS, VALUE, PRICE, SPREAD, ANNUALIZED, SPREAD_AS_OF, LATEST, STAGE, CLOSE, OUTSIDE, CLOSED,
 ];
 
 /** A deal with no per-share terms has no spread: its rows end at the stage and the dates, as the pane's No terms list does. */
-const SPREAD_KEYS = new Set([SPREAD.key, SPREAD_AS_OF.key, LATEST.key, LATEST_AS_OF.key]);
+const SPREAD_KEYS = new Set([PRICE.key, SPREAD.key, ANNUALIZED.key, SPREAD_AS_OF.key, LATEST.key, LATEST_AS_OF.key]);
 const withoutSpread = (columns: HeadlessPaneColumn[]) => columns.filter((column) => !SPREAD_KEYS.has(column.key));
 
 /** Pages read to find `--terms` rows, which the server does not filter by: a page holds up to 100 deals. */
@@ -183,7 +188,9 @@ async function legQuotes(deals: readonly MnaDeal[], ctx: HeadlessPaneContext): P
 function spreadFields(spread: DealSpread | null, withheldReason: string | null = null): Record<string, unknown> {
   if (!spread) {
     return {
+      price: null,
       spread: null,
+      annualized: null,
       spreadAsOf: withheldReason ? `withheld: ${withheldReason}` : null,
       ...(withheldReason ? { spreadWithheldReason: withheldReason } : {}),
       latestSpread: null,
@@ -192,7 +199,9 @@ function spreadFields(spread: DealSpread | null, withheldReason: string | null =
     };
   }
   return {
+    price: spread.price,
     spread: spread.spread,
+    annualized: spread.annualized,
     spreadAsOf: reportBasisText(spread.basis),
     spreadBasis: spread.basis,
     offerValue: spread.offer,
@@ -295,6 +304,7 @@ export const mnaHeadless: HeadlessPaneDefinition<"rows"> = {
       const span = dates.length >= 2 && dates[0] !== dates.at(-1) ? ` (${dates[0]} to ${dates.at(-1)})` : dates[0] ? ` (${dates[0]})` : "";
       notes.push(`Showing ${payload.deals.length} deals${span}; more exist. Pass --offset ${payload.nextOffset} or --from / --to YYYY-MM-DD for older deals.`);
     }
+    const lockedError = mnaLockedError(payload.lockedDeals, payload.delayDays);
     return {
       ...none,
       columns: terms === "unpriced" ? withoutSpread(COLUMNS) : COLUMNS,
@@ -323,7 +333,7 @@ export const mnaHeadless: HeadlessPaneDefinition<"rows"> = {
         headline: deal.headline,
         ...spreadFields(spreadOf(deal), withheldOf(deal)),
       })),
-      errors: payload.lockedDeals > 0 ? [`${payload.lockedDeals} deals from the last ${payload.delayDays} days need Gloom Pro`] : [],
+      errors: lockedError ? [lockedError] : [],
       ...(notes.length > 0 ? { notes } : {}),
       metadata: {
         asOf: payload.asOf, access: payload.access, delayDays: payload.delayDays, hasMore: payload.hasMore, nextOffset: payload.nextOffset,

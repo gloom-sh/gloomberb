@@ -14,7 +14,7 @@ import { createDataTableCsv } from "../../data-table/export";
 import { headerCase } from "../header-case";
 import { tPlugin } from "../../../i18n";
 import { useTranslationRevision } from "../../../i18n/react";
-import { assertUtcHeaderReadsUtc, CLOCK_COLUMN_SAMPLE_LIMIT, hasClockText, isClockHeaderCheckEnabled, parseCellInstant, readerZoneLabel, withCellZoneLabel, zoneColumnLabelBounded } from "../../../utils/utc-time";
+import { assertUtcHeaderReadsUtc, CLOCK_COLUMN_SAMPLE_LIMIT, hasClockText, isClockHeaderCheckEnabled, parseCellInstant, readerZoneLabel, withCellZoneLabel, zoneColumnLabel, zoneColumnLabelBounded } from "../../../utils/utc-time";
 import { maxTimeZoneLabelLength, timeZoneHasSeasonLabels } from "../../../utils/zoned-date-time";
 import { useReaderClockZone } from "../../use-reader-clock-zone";
 import { figureColumnCells } from "./render-cell";
@@ -48,6 +48,7 @@ export function resolveDataTableClockColumns<T, C extends DataTableColumn = Data
   renderSectionHeader: DataTableProps<T, C>["renderSectionHeader"],
   clockZone: string,
   visibleRange?: DataTableVisibleRange | null,
+  options?: { scanAll?: boolean },
 ): { headerColumns: C[]; mixedClockIds: Set<string> } {
   const seasonal = timeZoneHasSeasonLabels(clockZone);
   const mixedClockIds = new Set<string>();
@@ -59,17 +60,17 @@ export function resolveDataTableClockColumns<T, C extends DataTableColumn = Data
       if (!seasonal || items.length === 0) {
         rawLabel = `${column.clockLabel} ${readerZoneLabel()}`;
       } else {
-        const columnZone = zoneColumnLabelBounded(
-          clockZone,
-          items.length,
-          (index) => {
-            const item = items[index]!;
-            if (renderSectionHeader?.(item, index)) return Number.NaN;
-            const cell = renderCell(item, column, index, { selected: false });
-            return hasClockText(cell.text) ? parseCellInstant(cell.value) : Number.NaN;
-          },
-          visibleRange,
-        );
+        const instantAt = (index: number) => {
+          const item = items[index]!;
+          if (renderSectionHeader?.(item, index)) return Number.NaN;
+          const cell = renderCell(item, column, index, { selected: false });
+          return hasClockText(cell.text) ? parseCellInstant(cell.value) : Number.NaN;
+        };
+        const columnZone = options?.scanAll
+          ? zoneColumnLabel(clockZone, (function* () {
+              for (let index = 0; index < items.length; index += 1) yield instantAt(index);
+            })())
+          : zoneColumnLabelBounded(clockZone, items.length, instantAt, visibleRange);
         if (columnZone.kind === "single") {
           rawLabel = `${column.clockLabel} ${columnZone.label}`;
         } else {
@@ -86,6 +87,88 @@ export function resolveDataTableClockColumns<T, C extends DataTableColumn = Data
     return { ...column, label, ...(extraWidth > 0 ? { width: column.width + extraWidth } : {}) };
   });
   return { headerColumns, mixedClockIds };
+}
+
+function withMixedClockCell<T, C extends DataTableColumn>(
+  renderCell: DataTableProps<T, C>["renderCell"],
+  mixedClockIds: ReadonlySet<string>,
+  clockZone: string,
+  includeContentText = false,
+): DataTableProps<T, C>["renderCell"] {
+  if (mixedClockIds.size === 0) return renderCell;
+  return (item, column, index, state) => {
+    const cell = renderCell(item, column, index, state);
+    if (!mixedClockIds.has(column.id)) return cell;
+    if (!includeContentText && cell.content != null) return cell;
+    const instant = parseCellInstant(cell.value);
+    const nextText = withCellZoneLabel(cell.text, instant, clockZone);
+    const nextReportText = cell.reportText != null ? withCellZoneLabel(cell.reportText, instant, clockZone) : undefined;
+    if (nextText === cell.text && nextReportText === cell.reportText) return cell;
+    return { ...cell, text: nextText, ...(nextReportText !== undefined ? { reportText: nextReportText } : {}) };
+  };
+}
+
+/**
+ * Resolves column headers and cell zone labels across ALL reported rows so a seasonal
+ * zone (e.g. CET/CEST) never publishes an off-screen DST row under the wrong header zone.
+ * Uses `props.renderCell` (which includes any `rowSource.read(item)` wrapper) and always
+ * recomputes clock columns when `props.rowSource` is active so live sourced updates never
+ * publish stale headers or cells.
+ */
+export function resolveDataTableReportedProps<T, C extends DataTableColumn = DataTableColumn>(
+  props: DataTableProps<T, C>,
+  displayColumns: readonly C[],
+  reportOnlyColumns: readonly C[],
+  headerColumns: readonly C[],
+  mixedClockIds: ReadonlySet<string>,
+  clockZone: string,
+): { columns: C[]; reportProps: DataTableProps<T, C> } {
+  const headerLabelById = new Map(headerColumns.map((column) => [column.id, column.label]));
+  const allReportCols = [...displayColumns, ...reportOnlyColumns];
+  const hasClockColumn = allReportCols.some((column) => Boolean(column.clockLabel));
+  const hasUnresolvedReportClock = allReportCols.some((column) => Boolean(column.clockLabel) && !headerLabelById.has(column.id));
+  const hasRowSource = Boolean(props.rowSource);
+  const needsFullClockScan =
+    hasUnresolvedReportClock
+    || (hasRowSource && hasClockColumn)
+    || (timeZoneHasSeasonLabels(clockZone)
+      && props.items.length > CLOCK_COLUMN_SAMPLE_LIMIT
+      && allReportCols.some((column) => Boolean(column.clockLabel) && !mixedClockIds.has(column.id)));
+
+  let resolvedLabelById = headerLabelById;
+  let resolvedMixedIds: ReadonlySet<string> = mixedClockIds;
+  if (needsFullClockScan) {
+    const full = resolveDataTableClockColumns(
+      allReportCols,
+      props.items,
+      props.renderCell,
+      props.renderSectionHeader,
+      clockZone,
+      null,
+      { scanAll: true },
+    );
+    resolvedLabelById = new Map(full.headerColumns.map((column) => [column.id, column.label]));
+    resolvedMixedIds = hasRowSource
+      ? full.mixedClockIds
+      : new Set([...mixedClockIds, ...full.mixedClockIds]);
+  }
+
+  const applyLabel = (column: C): C => {
+    const label = resolvedLabelById.get(column.id);
+    return label && label !== column.label ? { ...column, label } : column;
+  };
+  const columns = displayColumns.map(applyLabel);
+  const reportColumns = reportOnlyColumns.map(applyLabel);
+  const renderCell = withMixedClockCell(props.renderCell, resolvedMixedIds, clockZone, true);
+  return {
+    columns,
+    reportProps: {
+      ...props,
+      renderCell,
+      columns,
+      reportColumns,
+    },
+  };
 }
 
 /**
@@ -200,21 +283,64 @@ export function DataTable<T, C extends DataTableColumn = DataTableColumn>(
     return fitted ? shownColumns.filter((column) => fitted.ids.has(column.id)) : shownColumns;
   }, [columnFit.fitted, shownColumns]);
   const displayIds = useMemo(() => new Set(displayColumns.map((column) => column.id)), [displayColumns]);
-  const reportProps = {
-    ...props,
-    columns: displayColumns,
-    // Every column not on screen, once: a report reads each id in one cell a row.
-    reportColumns: useMemo(() => [
-      ...props.unfittedColumns.filter((column) => !displayIds.has(column.id)),
-      ...props.reportColumns ?? [],
-    ], [props.unfittedColumns, displayIds, props.reportColumns]),
-  };
+  const displayCell = useMemo(
+    () => withMixedClockCell(drawnCell, mixedClockIds, clockZone),
+    [drawnCell, mixedClockIds, clockZone],
+  );
+  // Every column not on screen, once: a report reads each id in one cell a row.
+  const reportOnlyColumns = useMemo(() => [
+    ...props.unfittedColumns.filter((column) => !displayIds.has(column.id)),
+    ...props.reportColumns ?? [],
+  ], [props.unfittedColumns, displayIds, props.reportColumns]);
   const paneId = useOptionalPaneInstanceId();
   const renderer = useRendererHost();
   const propsRef = useRef(props);
   propsRef.current = props;
-  // The semantic snapshot can be taken every frame; the rows are rebuilt only when what they are drawn from changes.
+  // The semantic snapshot can be taken every frame; both full-row clock headers and rows are cached until inputs change.
+  const reportedTableRef = useRef<{
+    source: readonly unknown[];
+    value: ReturnType<typeof resolveDataTableReportedProps<T, C>>;
+  } | null>(null);
   const reportedRowsRef = useRef<{ source: readonly unknown[]; rows: ReturnType<typeof reportedRows> } | null>(null);
+  const getReported = () => {
+    if (ownProps.rowSource) {
+      return resolveDataTableReportedProps(
+        props,
+        displayColumns,
+        reportOnlyColumns,
+        headerColumns,
+        mixedClockIds,
+        clockZone,
+      );
+    }
+    const source = [
+      props.items,
+      displayColumns,
+      reportOnlyColumns,
+      props.renderCell,
+      props.renderSectionHeader,
+      props.isSelected,
+      props.getItemKey,
+      headerColumns,
+      mixedClockIds,
+      clockZone,
+      translationRevision,
+    ];
+    const cached = reportedTableRef.current;
+    if (cached && cached.source.length === source.length && cached.source.every((value, index) => value === source[index])) {
+      return cached.value;
+    }
+    const value = resolveDataTableReportedProps(
+      props,
+      displayColumns,
+      reportOnlyColumns,
+      headerColumns,
+      mixedClockIds,
+      clockZone,
+    );
+    reportedTableRef.current = { source, value };
+    return value;
+  };
 
   useEffect(() => {
     if (!paneId || !renderer.saveTextFile || props.exportEnabled === false) return;
@@ -274,17 +400,23 @@ export function DataTable<T, C extends DataTableColumn = DataTableColumn>(
         props.onBodyScrollActivity();
       },
     },
-    getMetadata: () => ({
-      paneInstanceId: paneId,
-      sortColumnId: props.sortColumnId,
-      sortDirection: props.sortDirection,
-      columns: displayColumns.map((column) => ({ id: column.id, label: column.label, ...(column.mayBeBlank ? { mayBeBlank: true } : {}) })),
-      rowCount: props.items.length,
-      selectedId: firstSelectedId(props),
-      ...(props.reportEveryRow ? { rows: ownProps.rowSource ? reportedRows(reportProps) : cachedReportedRows(reportProps, reportedRowsRef) } : {}),
-    }),
+    getMetadata: () => {
+      const reported = getReported();
+      return {
+        paneInstanceId: paneId,
+        sortColumnId: props.sortColumnId,
+        sortDirection: props.sortDirection,
+        columns: reported.columns.map((column) => ({ id: column.id, label: column.label, ...(column.mayBeBlank ? { mayBeBlank: true } : {}) })),
+        rowCount: props.items.length,
+        selectedId: firstSelectedId(props),
+        ...(props.reportEveryRow ? { rows: ownProps.rowSource ? reportedRows(reported.reportProps) : cachedReportedRows(reported.reportProps, reportedRowsRef) } : {}),
+      };
+    },
     // Read for this table alone: a confirmation names the row a call would open.
-    getDetail: () => ({ rows: ownProps.rowSource ? reportedRows(reportProps) : cachedReportedRows(reportProps, reportedRowsRef) }),
+    getDetail: () => {
+      const reported = getReported();
+      return { rows: ownProps.rowSource ? reportedRows(reported.reportProps) : cachedReportedRows(reported.reportProps, reportedRowsRef) };
+    },
   });
   // What the renderer draws: the headers as they read, the fit's columns at the widths it narrowed them to, and the
   // ones it left out named above the header as their headers would read, for its More to draw again.
@@ -305,15 +437,6 @@ export function DataTable<T, C extends DataTableColumn = DataTableColumn>(
       at: props.columns.slice(0, props.columns.indexOf(column)).filter((before) => drawnIds.has(before.id)).length,
     }));
   }, [props.columns, props.items, props.renderCell, props.renderSectionHeader, props.isSelected, shownColumns, columns]);
-  const displayCell = useMemo((): DataTableProps<T, C>["renderCell"] => {
-    if (mixedClockIds.size === 0) return drawnCell;
-    return (item, column, index, state) => {
-      const cell = drawnCell(item, column, index, state);
-      if (!mixedClockIds.has(column.id) || cell.content != null) return cell;
-      const next = withCellZoneLabel(cell.text, parseCellInstant(cell.value));
-      return next === cell.text ? cell : { ...cell, text: next };
-    };
-  }, [drawnCell, mixedClockIds]);
   const HostDataTable = useUiHost().DataTable as
     | ComponentType<DataTableProps<T, C>>
     | undefined;

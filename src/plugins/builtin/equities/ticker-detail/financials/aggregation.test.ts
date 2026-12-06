@@ -399,3 +399,33 @@ test("TTM FCF stays unknown when any quarter lacks reported FCF or CapEx instead
   expect(ttmReported?.capitalExpenditure).toBe(-40);
   expect(ttmReported?.freeCashFlow).toBe(360);
 });
+
+test("TTM bridges missing fiscal Q4 income lines from annual plus interims less prior-year interims", () => {
+  const annual: FinancialStatement[] = [
+    {
+      date: "2026-01-31",
+      currency: "USD",
+      totalRevenue: 4_810e6,
+      costOfRevenue: 1_210e6,
+      grossProfit: 3_600e6,
+      operatingIncome: -120e6,
+      netIncome: -80e6,
+    },
+  ];
+  const quarterly: FinancialStatement[] = [
+    { date: "2025-04-30", currency: "USD", totalRevenue: 1_100e6, costOfRevenue: 280e6, grossProfit: 820e6, operatingIncome: -40e6, netIncome: -30e6 },
+    { date: "2025-07-31", currency: "USD", totalRevenue: 1_170e6, costOfRevenue: 300e6, grossProfit: 870e6, operatingIncome: -35e6, netIncome: -25e6 },
+    { date: "2025-10-31", currency: "USD", totalRevenue: 1_230e6, costOfRevenue: 310e6, grossProfit: 920e6, operatingIncome: -20e6, netIncome: -15e6 },
+    // Fiscal Q4 omits income lines other than revenue
+    { date: "2026-01-31", currency: "USD", totalRevenue: 1_310e6 },
+    { date: "2026-04-30", currency: "USD", totalRevenue: 1_350e6, costOfRevenue: 340e6, grossProfit: 1_010e6, operatingIncome: 10e6, netIncome: 20e6 },
+    { date: "2026-07-31", currency: "USD", totalRevenue: 1_420e6, costOfRevenue: 350e6, grossProfit: 1_070e6, operatingIncome: 30e6, netIncome: 35e6 },
+    { date: "2026-10-31", currency: "USD", totalRevenue: 1_580e6, costOfRevenue: 390e6, grossProfit: 1_190e6, operatingIncome: 45e6, netIncome: 25e6 },
+  ];
+  const ttm = computeTTM(quarterly, annual);
+  expect(ttm?.totalRevenue).toBe(5_660e6);
+  expect(ttm?.costOfRevenue).toBe((1_210 + 1_080 - 890) * 1e6);
+  expect(ttm?.grossProfit).toBe((3_600 + 3_270 - 2_610) * 1e6);
+  expect(ttm?.operatingIncome).toBe((-120 + 85 - -95) * 1e6);
+  expect(ttm?.netIncome).toBe((-80 + 80 - -70) * 1e6);
+});

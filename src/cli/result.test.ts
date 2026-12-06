@@ -9,7 +9,8 @@ import { cliPlainLabel, cliStyles, renderTable, setCliColorEnabledOverride, setC
 import { withoutControlCharacters } from "../utils/untrusted-text";
 import { buildDomPaneReportFromRender, headingRows } from "./pane-functions/dom";
 import type { CliGlobalOptions } from "./options";
-import { captureStatusLine, formatFreshnessLine, paneFooterDelay, paneFooterLineVariants, type ReportFreshness } from "./pane-functions/freshness";
+import { captureStatusLine, footerDateText, formatFreshnessLine, paneFooterDelay, paneFooterLineVariants, type ReportFreshness } from "./pane-functions/freshness";
+import { inferCadence, trailingPayments } from "../utils/trailing-dividend";
 import { fitStatusLine, statusLineCuts, statusLineWithin } from "../utils/status-line-fit";
 import { quotesFreshness, rowsFreshness } from "./freshness";
 import { quoteSourceFooterSegment, reportFooterInfo } from "../plugins/builtin/shared/source-footer";
@@ -33,7 +34,7 @@ import { getTableWidth } from "../components/ui/table-layout";
 import { formatUpdatedAt } from "../plugins/builtin/markets/fear-greed/format";
 import { returnTimeHeader } from "../plugins/builtin/equities/ticker-detail/data-panes/returns-model";
 import { returnTableColumns, returnTimeCell } from "../plugins/builtin/equities/ticker-detail/data-panes/returns-pane";
-import { checkDataTableUtcHeaders, reportedRows, resolveDataTableClockColumns } from "../components/ui/data-table";
+import { checkDataTableUtcHeaders, reportedRows, resolveDataTableClockColumns, resolveDataTableReportedProps } from "../components/ui/data-table";
 import { createDataTableCsv } from "../components/data-table/export";
 import { renderHeadlessPaneText } from "./pane-functions/headless";
 
@@ -198,6 +199,35 @@ test("capture footers keep the delay clock without reciting each exchange or nam
   expect(paneFooterLineVariants({ ...freshness, asOf: "2026-12-03T07:00:00Z" })).toEqual([]);
   expect(paneFooterLineVariants({ ...freshness, asOf: "2026-12-03T07:00:00Z" }, { includeDefaultSource: true })).toEqual(["Gloom Cloud"]);
   expect(paneFooterDelay(freshness)?.delay).toBe("15m");
+  // A labelled timestamp (newest story) stays visible on the retrieval date too.
+  const newsFreshness: ReportFreshness = {
+    source: "Gloom Cloud",
+    status: "delayed",
+    delayMinutes: 720,
+    asOfLabel: "newest story",
+    asOf: "2026-12-03T01:30:00Z",
+    retrievedAt: "2026-12-03T08:00:00Z",
+  };
+  expect(footerDateText(newsFreshness)).toContain("newest story");
+  expect(paneFooterDelay(newsFreshness)?.detail).toBe("12 h delayed");
+});
+
+test("an extra payment weeks after an annual dividend does not misclassify the payer as semi-annual", () => {
+  const payments = [
+    { exDate: new Date("2021-05-03T00:00:00Z"), amount: 1.946 },
+    { exDate: new Date("2022-05-04T00:00:00Z"), amount: 1.747 },
+    { exDate: new Date("2022-05-26T00:00:00Z"), amount: 0.297 },
+    { exDate: new Date("2023-05-30T00:00:00Z"), amount: 1.903 },
+    { exDate: new Date("2024-05-07T00:00:00Z"), amount: 2.037 },
+    { exDate: new Date("2025-05-05T00:00:00Z"), amount: 2.212 },
+    { exDate: new Date("2026-05-04T00:00:00Z"), amount: 2.422 },
+  ];
+  const asOf2023 = new Date("2023-12-06T00:00:00Z");
+  expect(inferCadence(payments, asOf2023)).toBe("annual");
+  const trailing = trailingPayments(payments, asOf2023);
+  expect(trailing.cadence).toBe("annual");
+  expect(trailing.perYear).toBe(1);
+  expect(trailing.counted).toHaveLength(1);
 });
 
 const baseOptions: CliGlobalOptions = {
@@ -1604,6 +1634,189 @@ test("buildNewsColumns reserves mixed-season time width so narrow news panes nev
         expect(singleTitle - mixedTitle).toBe(5);
       }
     }
+  } finally {
+    setReaderClockZone(null);
+  }
+});
+
+test("resolveDataTableReportedProps scans all rows for seasonal clock headers so an off-screen CEST row never publishes under CET", () => {
+  const cols = [
+    { id: "title", label: "HEADLINE", width: 20, align: "left" as const },
+    { id: "time", label: "TIME UTC", clockLabel: "TIME", width: 10, align: "left" as const },
+  ];
+  const dstNow = Date.parse("2026-10-27T09:00:00Z");
+  const makeItems = (cestAtIndex: number | null): MarketNewsItem[] =>
+    Array.from({ length: 120 }, (_, index) => ({
+      id: `n-${index}`,
+      title: `Story ${index}`,
+      source: "Wire",
+      publishedAt: new Date(index === cestAtIndex ? "2026-10-23T12:00:00Z" : "2026-10-27T08:00:00Z"),
+      tickers: [],
+      categories: [],
+      importance: 50,
+    } as unknown as MarketNewsItem));
+
+  const renderCell = (item: MarketNewsItem, col: (typeof cols)[number]) =>
+    col.id === "time"
+      ? { ...newsTimeCell(item, dstNow), value: item.publishedAt }
+      : { text: item.title };
+
+  try {
+    setReaderClockZone("Europe/Berlin");
+
+    // 1. Off-screen CEST row at index 37 (outside bounded sample of a 120-row CET table):
+    //    sampled display header picks "TIME CET", but reported columns & rows resolve across all 120 rows
+    //    so header drops CET to "TIME" and every instant cell carries its own zone (CET vs CEST).
+    const withOffscreenCest = makeItems(37);
+    const sampled = resolveDataTableClockColumns(cols, withOffscreenCest, renderCell, undefined, "Europe/Berlin", { start: 0, end: 20 });
+    expect(sampled.headerColumns[1]!.label).toBe("TIME CET");
+    expect(sampled.mixedClockIds.size).toBe(0);
+
+    const reportedMixed = resolveDataTableReportedProps(
+      {
+        columns: cols,
+        items: withOffscreenCest,
+        renderCell,
+        getItemKey: (item: MarketNewsItem) => item.id,
+        isSelected: () => false,
+      } as never,
+      cols,
+      [],
+      sampled.headerColumns,
+      sampled.mixedClockIds,
+      "Europe/Berlin",
+    );
+    expect(reportedMixed.columns.map((c) => c.label)).toEqual(["HEADLINE", "TIME"]);
+    const rowsMixed = reportedRows(reportedMixed.reportProps);
+    expect(rowsMixed[0]!.cells[1]).toEqual({
+      columnId: "time",
+      columnLabel: "TIME",
+      text: "09:00 CET",
+      instant: "2026-10-27T08:00:00.000Z",
+    });
+    expect(rowsMixed[37]!.cells[1]).toEqual({
+      columnId: "time",
+      columnLabel: "TIME",
+      text: "Fri 14:00 CEST",
+      instant: "2026-10-23T12:00:00.000Z",
+    });
+
+    // 2. Pure all-CET 120-row table keeps header "TIME CET" and clean per-cell times without redundant zone suffixes.
+    const allCet = makeItems(null);
+    const sampledCet = resolveDataTableClockColumns(cols, allCet, renderCell, undefined, "Europe/Berlin", { start: 0, end: 20 });
+    const reportedCet = resolveDataTableReportedProps(
+      {
+        columns: cols,
+        items: allCet,
+        renderCell,
+        getItemKey: (item: MarketNewsItem) => item.id,
+        isSelected: () => false,
+      } as never,
+      cols,
+      [],
+      sampledCet.headerColumns,
+      sampledCet.mixedClockIds,
+      "Europe/Berlin",
+    );
+    expect(reportedCet.columns.map((c) => c.label)).toEqual(["HEADLINE", "TIME CET"]);
+    const rowsCet = reportedRows(reportedCet.reportProps);
+    expect(rowsCet[0]!.cells[1]).toEqual({
+      columnId: "time",
+      columnLabel: "TIME CET",
+      text: "09:00",
+      instant: "2026-10-27T08:00:00.000Z",
+    });
+
+    // 3. Live rowSource updates (mutated without changing `items` identity) are read through
+    //    `props.renderCell` for both report cells and clock-header recomputation.
+    const baseItems = allCet.slice(0, 3);
+    const liveRows = new Map(baseItems.map((item) => [item.id, item]));
+    const rowSource = {
+      read: (item: MarketNewsItem) => liveRows.get(item.id) ?? item,
+      subscribe: () => () => {},
+    };
+    const sourcedRenderCell = (item: MarketNewsItem, col: (typeof cols)[number]) =>
+      renderCell(rowSource.read(item), col);
+    const initialSourcedSample = resolveDataTableClockColumns(cols, baseItems, sourcedRenderCell, undefined, "Europe/Berlin");
+    expect(initialSourcedSample.headerColumns[1]!.label).toBe("TIME CET");
+
+    // Mutate row 0's headline and row 1's timestamp to CEST in the rowSource without changing `baseItems`.
+    liveRows.set("n-0", { ...baseItems[0]!, title: "Updated Live Headline" });
+    liveRows.set("n-1", { ...baseItems[1]!, publishedAt: new Date("2026-10-23T12:00:00Z") });
+    const sourcedProps = {
+      columns: cols,
+      items: baseItems,
+      rowSource,
+      renderCell: sourcedRenderCell,
+      getItemKey: (item: MarketNewsItem) => item.id,
+      isSelected: () => false,
+    } as never;
+    const reportedAfterMutation = resolveDataTableReportedProps(
+      sourcedProps,
+      cols,
+      [],
+      initialSourcedSample.headerColumns,
+      initialSourcedSample.mixedClockIds,
+      "Europe/Berlin",
+    );
+    expect(reportedAfterMutation.columns.map((c) => c.label)).toEqual(["HEADLINE", "TIME"]);
+    const rowsAfterMutation = reportedRows(reportedAfterMutation.reportProps);
+    expect(rowsAfterMutation[0]!.cells[0]!.text).toBe("Updated Live Headline");
+    expect(rowsAfterMutation[0]!.cells[1]).toEqual({
+      columnId: "time",
+      columnLabel: "TIME",
+      text: "09:00 CET",
+      instant: "2026-10-27T08:00:00.000Z",
+    });
+    expect(rowsAfterMutation[1]!.cells[1]).toEqual({
+      columnId: "time",
+      columnLabel: "TIME",
+      text: "Fri 14:00 CEST",
+      instant: "2026-10-23T12:00:00.000Z",
+    });
+
+    // Mutate row 1 back to CET: header returns to "TIME CET" without retaining stale mixedClockIds.
+    liveRows.set("n-1", baseItems[1]!);
+    const reportedBackToCet = resolveDataTableReportedProps(
+      sourcedProps,
+      cols,
+      [],
+      reportedAfterMutation.columns,
+      new Set(["time"]),
+      "Europe/Berlin",
+    );
+    expect(reportedBackToCet.columns.map((c) => c.label)).toEqual(["HEADLINE", "TIME CET"]);
+    expect(reportedRows(reportedBackToCet.reportProps)[0]!.cells[1]).toEqual({
+      columnId: "time",
+      columnLabel: "TIME CET",
+      text: "09:00",
+      instant: "2026-10-27T08:00:00.000Z",
+    });
+
+    // 4. Non-seasonal zone (Asia/Hong_Kong) names "TIME HKT" in header and local time in cells.
+    setReaderClockZone("Asia/Hong_Kong");
+    const sampledHk = resolveDataTableClockColumns(cols, allCet.slice(0, 2), renderCell, undefined, "Asia/Hong_Kong");
+    const reportedHk = resolveDataTableReportedProps(
+      {
+        columns: cols,
+        items: allCet.slice(0, 2),
+        renderCell,
+        getItemKey: (item: MarketNewsItem) => item.id,
+        isSelected: () => false,
+      } as never,
+      cols,
+      [],
+      sampledHk.headerColumns,
+      sampledHk.mixedClockIds,
+      "Asia/Hong_Kong",
+    );
+    expect(reportedHk.columns.map((c) => c.label)).toEqual(["HEADLINE", "TIME HKT"]);
+    expect(reportedRows(reportedHk.reportProps)[0]!.cells[1]).toEqual({
+      columnId: "time",
+      columnLabel: "TIME HKT",
+      text: "16:00",
+      instant: "2026-10-27T08:00:00.000Z",
+    });
   } finally {
     setReaderClockZone(null);
   }
