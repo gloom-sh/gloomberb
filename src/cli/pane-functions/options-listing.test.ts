@@ -3,6 +3,8 @@ import { ivHistoryModule } from "../../plugins/builtin/derivatives/iv-history";
 import { optionsModule } from "../../plugins/builtin/derivatives/options";
 import { optionsPositioningModule } from "../../plugins/builtin/derivatives/options-positioning";
 import { optionsPositioningHeadless } from "../../plugins/builtin/derivatives/options-positioning/headless";
+import { buildCbbcChartModel, cbbcReferenceSpot, cbbcSpotDetail, cbbcUnderlyingInstrument, cbbcZonesFromSpot } from "../../plugins/builtin/derivatives/options-positioning/cbbc-model";
+import type { HkCbbcSummary } from "../../api-client/hk-cbbc";
 import { optionsScenarioModule } from "../../plugins/builtin/derivatives/options-scenario";
 import { realizedVolModule } from "../../plugins/builtin/derivatives/realized-vol";
 import { realizedVolHeadless } from "../../plugins/builtin/derivatives/realized-vol/headless";
@@ -12,6 +14,7 @@ import { buildVisibleTickerResearchTabs } from "../../plugins/builtin/equities/t
 import { createTestDataProvider, createTestQuote } from "../../test-support/data-provider";
 import { createTestTicker } from "../../test-support/ticker";
 import { createDefaultConfig } from "../../types/config";
+import type { Quote } from "../../types/financials";
 import type { HeadlessPaneContext, HeadlessPaneLoadArgs } from "../../types/headless";
 import type { GloomPluginContext, TickerResearchTabDef } from "../../types/plugin";
 import { ListingArgError } from "../listing-arg";
@@ -148,7 +151,7 @@ test("an index keeps its Options tab where the options path lists a chain and lo
     },
   }));
   const offer = async (symbol: string) => {
-    const target = index(symbol, symbol === "^DJI" ? "DJI" : "NASDAQ GIDS");
+    const target = index(symbol, symbol === "^DJI" ? "DJI" : symbol === "DX-Y.NYB" ? "NYB" : "NASDAQ GIDS");
     expect(asksIndexChain(target.effectiveTicker), symbol).toBe(true);
     expect(optionsListingAbroad(target, null), symbol).toBeNull();
     const request = defaultOptionsChainRequest(target);
@@ -160,6 +163,8 @@ test("an index keeps its Options tab where the options path lists a chain and lo
   expect(await offer("^SOX")).toEqual(["pending", false]);
   expect(await offer("^DJI")).toEqual(["pending", false]);
   expect(await offer("^OSX")).toEqual(["pending", false]);
+  // The US Dollar Index trades under its ICE code, no caret before it: asked like any index, none listed.
+  expect(await offer("DX-Y.NYB")).toEqual(["pending", false]);
   // A source that could not answer says nothing of the chain: the tab stays, and says so when opened.
   expect(await offer("^MXEF")).toEqual(["pending", true]);
   expect(optionsTabOffer(index("^XAU"), { abroad: false, answer: "pending" })).toBe("pending");
@@ -170,7 +175,48 @@ test("an index keeps its Options tab where the options path lists a chain and lo
   const foreignStock = resolveOptionsTarget(createTestTicker("9999", "Example", { exchange: "JPX" }));
   expect(optionsListingAbroad(foreignStock)).toBe("JPX");
   expect(optionsTabOffer(foreignStock, { abroad: true, answer: "unknown" })).toBe(false);
-  expect(asked).toEqual(["^XAU", "^SOX", "^DJI", "^OSX", "^MXEF"]);
+  expect(asked).toEqual(["^XAU", "^SOX", "^DJI", "^OSX", "DX-Y.NYB", "^MXEF"]);
+});
+
+// The CBBC map measured each call zone from a level read between the nearest bull and bear call levels (22,471 for the
+// HSI on a day it closed at 22,272.52), undated. Zones are measured from the close on the inventory's day, or say they are not.
+test("a CBBC map measures its zones from the underlying's close on the inventory's day, or names its estimate", () => {
+  expect(cbbcUnderlyingInstrument("HSI")).toEqual({ symbol: "^HSI" });
+  expect(cbbcUnderlyingInstrument("00700")).toEqual({ symbol: "0700", exchange: "HKEX" });
+  expect(cbbcUnderlyingInstrument("ZZZ")).toBeNull();
+  const summary = { atDate: "2026-12-04", spotLevel: 22_470.5 };
+  const bar = (day: string, close: number, partial?: boolean) => ({ date: new Date(`${day}T00:00:00Z`), close, ...(partial ? { partial } : {}) });
+  const bars = [bar("2026-12-03", 22_536.62), bar("2026-12-04", 22_272.52)];
+  expect(cbbcReferenceSpot(summary, { dailyBars: bars })).toEqual({ level: 22_272.52, basis: "close", date: "2026-12-04" });
+  // Bars that crossed a JSON boundary carry text dates; weekly bars name no day of the inventory.
+  const revived = JSON.parse(JSON.stringify(bars)) as typeof bars;
+  expect(cbbcReferenceSpot(summary, { dailyBars: revived }).level).toBe(22_272.52);
+  expect(cbbcReferenceSpot(summary, { dailyBars: [bar("2026-11-30", 22_272.52)] }).basis).toBe("estimate");
+  // Without the bar, the quote's close dated that day, and a shut session's price once it is that day's.
+  const quote = (overrides: Partial<Quote>) => createTestQuote({ symbol: "^HSI", exchangeName: "HKEX", price: 22_300, ...overrides });
+  expect(cbbcReferenceSpot(summary, { quote: quote({ regularClose: 22_272.52, regularCloseSessionDate: "2026-12-04" }) }).level).toBe(22_272.52);
+  expect(cbbcReferenceSpot(summary, { quote: quote({ marketState: "REGULAR", previousClose: 22_272.52, previousCloseDate: "2026-12-04",
+    changeSessionDate: "2026-12-07" }) }).level).toBe(22_272.52);
+  expect(cbbcReferenceSpot(summary, { quote: quote({ marketState: "CLOSED", price: 22_272.52, changeSessionDate: "2026-12-04" }) }).level).toBe(22_272.52);
+  expect(cbbcReferenceSpot(summary, { quote: quote({ marketState: "REGULAR", changeSessionDate: "2026-12-04" }) }).basis).toBe("estimate");
+  const estimate = cbbcReferenceSpot(summary, { dailyBars: [bar("2026-12-04", 22_272.52, true)] });
+  expect(estimate).toEqual({ level: 22_470.5, basis: "estimate", date: "2026-12-04" });
+  expect(cbbcSpotDetail(estimate)).toBe("est. from call levels");
+  expect(cbbcSpotDetail(cbbcReferenceSpot(summary, { dailyBars: bars }))).toContain("Dec 2026 close");
+  // A zone's distance is from its midpoint, to two places; the estimate keeps the service's.
+  const zones = [{ zoneLow: 22_700, zoneHigh: 22_800, distancePct: 1.22 }];
+  expect(cbbcZonesFromSpot(zones, cbbcReferenceSpot(summary, { dailyBars: bars }))[0]!.distancePct).toBe(2.14);
+  expect(cbbcZonesFromSpot(zones, estimate)[0]!.distancePct).toBe(1.22);
+  // The chart marks the spot where it falls among the zones, one slot each, low to high: the close inside the
+  // 22,200 bull zone, an estimate between the bulls and bears at their shared edge, and none off the axis.
+  const zone = (zoneLow: number, direction: "bull" | "bear") => ({ zoneLow, zoneHigh: zoneLow + 100, label: `${zoneLow}`, direction,
+    contractsCount: 1, streetUnits: 1, equivUnits: 1, equivFutures: 1, distancePct: null, turnoverHkd: 1, topIssuer: null, isHeavyZone: false });
+  const bulls = [zone(22_200, "bull"), zone(22_100, "bull"), zone(22_000, "bull")];
+  const bears = [zone(22_700, "bear"), zone(22_800, "bear")];
+  const markAt = (level: number | null) => buildCbbcChartModel({ isIndex: true } as HkCbbcSummary, bulls, bears, { bull: "g", bear: "r" }, level).spotRatio;
+  expect(markAt(22_272.52)).toBeCloseTo((2 - 0.5 + 0.7252) / 4, 6);
+  expect(markAt(22_470.5)).toBeCloseTo(2.5 / 4, 6);
+  for (const level of [21_000, 22_010, 23_500, null]) expect(markAt(level)).toBeNull();
 });
 
 test("only supported crypto pairs offer the Options tab", () => {

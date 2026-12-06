@@ -10,6 +10,7 @@ import { isOutsideFuturesProductHours } from "./futures-product-hours";
 import { futuresWeekendClosure } from "./futures-week";
 import { indexLevelMarketState } from "./index-level";
 import { indexSessionVenue } from "./index-session-venues";
+import { futuresSettlementTime } from "./session-close-note";
 
 const CLOSED_CHANGE_MUTING_RATIO = 0.55;
 
@@ -347,6 +348,12 @@ export function quoteHeadlineTime(quote: Quote): number {
   if (awaiting) return awaiting.closedAt;
   if (quote.delisting || !Number.isFinite(quote.lastUpdated)) return quote.lastUpdated;
   const exchange = quote.listingExchangeName || quote.exchangeName;
+  // A future's settlement was set at its settlement time (gold's at 13:30 New York), hours before the session's last
+  // trade the quote is stamped with.
+  if (quote.futuresPriceKind === "settlement") {
+    const settledAt = futuresSettlementTime(quote.symbol, exchange, quote.changeSessionDate);
+    if (settledAt != null && settledAt < quote.lastUpdated) return settledAt;
+  }
   const session = completedRegularSession(quote);
   const closeDay = session ? session.date ?? quoteSessionDay(quote) : null;
   const date = closeDay ?? (quote.marketState === "CLOSED" && !getExtendedSessionDisplay(quote) ? regularSessionDisplayDate(quote) : null);

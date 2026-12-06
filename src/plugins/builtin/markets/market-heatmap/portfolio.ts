@@ -11,6 +11,10 @@ import {
 } from "../../../../market-data/market/status";
 import type { TickerRecord } from "../../../../types/ticker";
 import { getSortValue, type ColumnContext } from "../../portfolio/portfolio-list/metrics";
+import { listedSymbol, listHomeMarket } from "../../../../portfolio/listed-symbol";
+import { tickerDisplayName } from "../../../../portfolio/column-values";
+import { isYieldIndexSymbol } from "../../../../tickers/index-roots";
+import { isIndexLevel, reportedQuoteVolume } from "../../../../market-data/market/index-level";
 import { collectionKindNote } from "../../shared/collection-options";
 
 export const PORTFOLIO_HEATMAP_TAB = "portfolio";
@@ -70,6 +74,12 @@ export interface HeatmapBoardAsset extends MarketHeatmapAsset {
   /** The price and move are this open pre-market or after-hours session's, from the regular close. */
   extendedSession?: ExtendedSession;
   lastUpdated?: number;
+  /** The listing as the list pane names it, with its venue where it trades outside the list's home market (BA:LSE, never Boeing's BA). */
+  label?: string;
+  /** A Treasury yield index: its move is in basis points, as `quote` and the list pane give it. */
+  yieldIndex?: boolean;
+  /** An index level: in points, not a price in its currency. */
+  indexLevel?: boolean;
 }
 
 interface HeatmapPortfolioPane {
@@ -286,8 +296,10 @@ export function buildPortfolioHeatmapAssets({
   };
   const sizeColumn = kind === "portfolio" ? MARKET_VALUE_COLUMN : MARKET_CAP_COLUMN;
   const byMove = kind === "watchlist" && sizeBy === "day-move";
+  const home = listHomeMarket(tickers);
   const measured: HeatmapBoardAsset[] = tickers.map((ticker) => {
     const symbol = ticker.metadata.ticker;
+    const label = listedSymbol(ticker, tickerDisplayName(ticker), home);
     const snapshot = financials.get(symbol);
     const quote = snapshot?.quote;
     // Colored like the market boards: an open extended session's move, else the regular session's.
@@ -302,9 +314,13 @@ export function buildPortfolioHeatmapAssets({
     const move = hasChange ? display!.changePercent : null;
     return {
       symbol,
+      ...label !== symbol ? { label } : {},
+      ...isYieldIndexSymbol(symbol) ? { yieldIndex: true } : {},
+      ...isIndexLevel(quote?.instrumentType) ? { indexLevel: true } : {},
       name: quote?.name?.trim() || ticker.metadata.name || symbol,
       price: price ?? 0,
-      change: display?.change != null && Number.isFinite(display.change) ? display.change : 0,
+      // A missing point move stays missing: a yield reads it in basis points, where 0 would be a real 0.0bp.
+      change: display?.change != null && Number.isFinite(display.change) ? display.change : null,
       changePercent: hasChange ? display.changePercent! : 0,
       hasChange,
       ...(display?.session ? { extendedSession: display.session, lastUpdated: quote?.lastUpdated } : {}),
@@ -316,7 +332,8 @@ export function buildPortfolioHeatmapAssets({
       sizeCaption: kind === "portfolio" ? "Value" : undefined,
       sizeCurrency: currency,
       showSize: size != null,
-      volume: typeof quote?.volume === "number" && Number.isFinite(quote.volume) ? quote.volume : null,
+      // An index's or a currency pair's 0 is no volume: none, as `quote` gives it.
+      volume: reportedQuoteVolume(quote),
       currency: quote?.currency || ticker.metadata.currency || currency,
       exchange: ticker.metadata.exchange || "",
       sector: ticker.metadata.sector ?? null,

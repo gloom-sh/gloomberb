@@ -15,7 +15,11 @@ import { resolveCliListing } from "./cli/listing-arg/resolve";
 import { createDefaultConfig } from "./types/config";
 import { TickerRepository } from "./data/ticker-repository";
 import type { TickerRecord } from "./types/ticker";
-import { createTestDataProvider } from "./test-support/data-provider";
+import { createTestDataProvider, createTestQuote } from "./test-support/data-provider";
+import { createTestCliContext } from "./test-support/cli-context";
+import { showCollection } from "./plugins/builtin/portfolio/portfolio-list/cli/render";
+import { serializeCliResult } from "./cli/result";
+import { DEFAULT_CLI_OPTIONS } from "./cli/options";
 import { createTestTicker } from "./test-support/ticker";
 import { captureConsole } from "./test-support/console";
 import { apiClient } from "./api-client";
@@ -188,6 +192,8 @@ describe("CLI collection lists", () => {
     const [header, ...rows] = shown.stdout.split("\n");
     expect(header!.split(",").slice(0, 5)).toEqual(["symbol", "listing", "name", "exchange", "kind"]);
     expect(rows.map((row) => row.split(",")[1])).toEqual(["XOM:NYSE"]);
+    // Each move says what it is measured from, as `quote --csv` does, beside the time its price was observed.
+    expect(header!.split(",")).toEqual(expect.arrayContaining(["changePercent", "changeBasis", "quoteAsOf"]));
   });
 
   test("portfolio add and remove take many symbols, and an unquoted name with spaces still names the portfolio", async () => {
@@ -210,6 +216,34 @@ describe("CLI collection lists", () => {
 
     const glued = await captureConsole(() => runCli(["portfolio", "add", "Books", "NVDA", "MSFT"]));
     expect(glued.stderr).toContain('Portfolio "Books" was not found.');
+  });
+
+  // A reader of these exports parses quoteAsOf and extendedUpdatedAt as epoch ms; the ISO instant is in as_of, beside them.
+  test("a book's and a list's exports keep quoteAsOf and extendedUpdatedAt in epoch ms, and date the row in ISO in as_of", async () => {
+    const lmt = createTestTicker("LMT", "Lockheed Martin", { exchange: "NYSE", portfolios: ["main"], watchlists: ["shock"],
+      positions: [{ portfolio: "main", shares: 10, avgCost: 500, currency: "USD", broker: "manual" }] });
+    const quote = createTestQuote({ symbol: "LMT", exchangeName: "NYSE", listingExchangeName: "NYSE", price: 627.11, change: 8.81, changePercent: 1.425,
+      previousClose: 618.3, marketState: "POST", postMarketPrice: 626.2, postMarketChange: -0.91, postMarketChangePercent: -0.145,
+      lastUpdated: Date.parse("2026-12-04T23:30:00Z") });
+    const config = { ...createDefaultConfig("/unused-collection-times"), portfolios: [{ id: "main", name: "Main", currency: "USD" }],
+      watchlists: [{ id: "shock", name: "Shock" }] };
+    for (const name of ["Main", "Shock"]) {
+      const cli = createTestCliContext({ config, store: { loadTicker: async () => lmt, loadAllTickers: async () => [lmt] },
+        dataProvider: createTestDataProvider({ getQuote: async () => quote }) }, { format: "json" });
+      await showCollection(name, cli.context);
+      const { result, options } = cli.printed[0]!;
+      const row = (result.data as Array<Record<string, unknown>>)[0]!;
+      expect(typeof row.quoteAsOf, name).toBe("number");
+      expect(row.extendedUpdatedAt, name).toBe(quote.lastUpdated);
+      const [header, line] = serializeCliResult(result, { ...DEFAULT_CLI_OPTIONS, format: "csv" }, options).replace(/^\uFEFF/, "").split("\n");
+      const columns = header!.split(",");
+      const cells = line!.split(",");
+      expect(cells[columns.indexOf("quoteAsOf")], name).toBe(String(row.quoteAsOf));
+      expect(cells[columns.indexOf("extendedUpdatedAt")], name).toBe(String(quote.lastUpdated));
+      // A list's as_of is its Last's time; a book's the time of the price it is valued at (here the after-hours print).
+      expect(cells[columns.indexOf("as_of")], name).toBe(name === "Main" ? row.valuationAsOf : new Date(row.quoteAsOf as number).toISOString());
+      if (name === "Main") expect(row.valuationAsOf).toBe(new Date(quote.lastUpdated).toISOString());
+    }
   });
 });
 

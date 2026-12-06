@@ -1,7 +1,7 @@
 import { useKeybindings } from "../../app/keybindings";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Box, Text, useUiHost, type InputRenderable } from "../../ui";
-import { type DialogApi, type PromptContext, useDialogKeyboard } from "../../ui/dialog";
+import { type DialogAnchor, type DialogApi, type PromptContext, useDialogKeyboard } from "../../ui/dialog";
 import { useThemeColors } from "../../theme/theme-context";
 import { logFailure } from "../../utils/log-failure";
 import { t } from "../../i18n";
@@ -201,6 +201,8 @@ export function ChoiceDialog({
 
 export type ChoiceDialogOptions = Omit<ChoiceDialogProps, keyof PromptContext<string>> & {
   closeOnClickOutside?: boolean;
+  /** The control's cell, which the terminal opens the list beside (DialogOptions.anchor). */
+  anchor?: DialogAnchor | null;
   /** Subsystem tag for failure logging when opening the dialog fails. */
   logSource?: string;
   logMessage?: string;
@@ -209,10 +211,11 @@ export type ChoiceDialogOptions = Omit<ChoiceDialogProps, keyof PromptContext<st
 /** Opens a ChoiceDialog and resolves the chosen id, or undefined when dismissed or cancelled. */
 export async function choiceDialog(
   dialog: DialogApi,
-  { closeOnClickOutside = true, logSource = "ui.choice-dialog", logMessage = "Open choice dialog failed", ...props }: ChoiceDialogOptions,
+  { closeOnClickOutside = true, anchor, logSource = "ui.choice-dialog", logMessage = "Open choice dialog failed", ...props }: ChoiceDialogOptions,
 ): Promise<string | undefined> {
   const value = await dialog.prompt<string>({
     closeOnClickOutside,
+    ...anchor ? { anchor } : {},
     content: (context: PromptContext<string>) => <ChoiceDialog {...context} {...props} />,
   }).catch(logFailure(logSource, logMessage));
   return value || undefined;

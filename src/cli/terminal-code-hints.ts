@@ -35,10 +35,13 @@ function yieldLine(code: string): string | null {
   return null;
 }
 
-/** "Spot gold is not quoted; GC=F is the front-month future.", for XAU, XAUUSD and XAUJPY. */
+/**
+ * "Spot gold is not quoted; GC=F is the continuous future.", for XAU, XAUUSD and XAUJPY: not "front month", as GC=F
+ * holds gold's most active month (February while December is still listed).
+ */
 function metalLine(code: string): string | null {
   const metal = Object.keys(METAL_FRONT_MONTH).find((symbol) => code === symbol || (code.startsWith(symbol) && /^[A-Z]{3}$/.test(code.slice(3))));
-  return metal ? `Spot ${METAL_NAMES[metal]!.toLowerCase()} is not quoted; ${METAL_FRONT_MONTH[metal]} is the front-month future.` : null;
+  return metal ? `Spot ${METAL_NAMES[metal]!.toLowerCase()} is not quoted; ${METAL_FRONT_MONTH[metal]} is the continuous future.` : null;
 }
 
 /** The pair a currency code starts with (USDJPY of `USDJPY BGN`, `USDJPYV1M`), or null. */

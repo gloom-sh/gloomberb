@@ -4,6 +4,7 @@ import { useFocusOwningPane } from "../../state/app/context";
 import { useThemeColors } from "../../theme/theme-context";
 import { Box, Text, TextAttributes, useUiCapabilities } from "../../ui";
 import { useDialog } from "../../ui/dialog";
+import { dialogAnchorOf } from "../../ui/dialog-anchor";
 import { choiceDialog } from "./choice-dialog";
 import { SelectField, openSelectField, type SelectFieldHandle } from "./select-field";
 import { Button } from "./button";
@@ -115,6 +116,8 @@ export function SelectButton<T extends string = string>({
       return;
     }
     void choiceDialog(dialog, {
+      // A click opens the list at the control, not in the middle of the screen.
+      anchor: dialogAnchorOf(event),
       title: title ?? label,
       selectedChoiceId: value,
       choices: options.map((option) => ({

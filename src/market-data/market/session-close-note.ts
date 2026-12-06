@@ -54,6 +54,20 @@ function futuresSettlementMinute(root: string | null): number | null {
 }
 
 /**
+ * When a future's settlement for the trade date `session` (YYYY-MM-DD) was
+ * taken, as epoch ms: gold's for 4 Dec 2026 at 13:30 New York, 18:30 UTC.
+ * Null for a symbol that is no future and for a root whose time is not listed
+ * (futuresSettlementMinute).
+ */
+export function futuresSettlementTime(symbol: string, exchange: string | null | undefined, session: string | null | undefined): number | null {
+  const day = session ? /^(\d{4})-(\d{2})-(\d{2})$/.exec(session) : null;
+  const future = day ? futuresListingVenue(symbol, exchange) : null;
+  const minute = future ? futuresSettlementMinute(future.root) : null;
+  if (!day || minute == null) return null;
+  return zonedWallClockToUtcMs("America/New_York", Number(day[1]), Number(day[2]), Number(day[3]), Math.floor(minute / 60), minute % 60, 0);
+}
+
+/**
  * Where a daily bar of the listing falls on its date. A venue with a listed
  * regular close closes at that UTC time (said on the reader's clock), and a future at its settlement.
  * Crypto, FX and a future whose settlement time is not listed carry a bar

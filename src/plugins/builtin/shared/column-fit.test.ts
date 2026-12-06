@@ -93,6 +93,16 @@ describe("CSV from pane-fitted tables", () => {
     expect(csv(narrow).split(/\r?\n/)[1]).toBe(csv(wide).split(/\r?\n/)[1]);
   });
 
+  // WEI's session dot column has no label on screen: its CSV heading was blank over "CLOSED". It exports under its title.
+  test("a column drawn without a label exports under its title, else its id", () => {
+    const csv = createDataTableCsv({
+      columns: [{ id: "symbol", label: "Index", width: 8, align: "left" }, { id: "status", label: "", title: "Session", width: 2, align: "left" },
+        { id: "flag", label: " ", width: 2, align: "left" }],
+      items: [1], renderCell: (_row, column) => ({ text: column.id === "status" ? "●" : "x", ...(column.id === "status" ? { value: "CLOSED" } : {}) }),
+    });
+    expect(csv.replace(/^\uFEFF/, "").split(/\r?\n/)).toEqual(["Index,Session,flag", "x,CLOSED,x"]);
+  });
+
   test("a book writes configured figures in reader order and keeps listing identity while snapshots settle", () => {
     const configured = portfolioColumns.filter(({ id }) => id !== "forward_pe");
     const settled = eligiblePortfolioColumns(configured, portfolioRows);

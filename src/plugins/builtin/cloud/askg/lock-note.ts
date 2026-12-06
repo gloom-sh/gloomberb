@@ -1,3 +1,4 @@
+import { asksForExport, exportIntentLine } from "../../../../cli/known-gaps";
 import type { PaneLock } from "../../../../types/plugin";
 import { logFailure } from "../../../../utils/log-failure";
 
@@ -6,7 +7,7 @@ export const ASKG_QUESTION_FUNCTIONS = 3;
 
 /**
  * What `fn ASKG` prints behind the sign-in wall, where commands are at hand: what unlocks Ask Gloom
- * and how, the plugin that runs AI on the reader's own provider key instead (`AI` and `AGENT`), and what answers without AI: the functions the catalog finds for the question asked ("what did the DAX do yesterday" finds WEI and CMP), else the command that finds them.
+ * and how, the plugin that runs AI on the reader's own provider key instead (`AI` and `AGENT`), and what answers without AI: the functions the catalog finds for the question asked ("what did the DAX do yesterday" finds WEI and CMP), else the command that finds them, and for a question that asks for a file, how to write one.
  */
 export async function askgLockNote({ verifyEmail, argument, functionsFor }: PaneLock): Promise<string> {
   const account = verifyEmail
@@ -22,5 +23,7 @@ export async function askgLockNote({ verifyEmail, argument, functionsFor }: Pane
     ...found.length > 0
       ? ["Without AI, the catalog finds these functions for the question:", ...found.map((entry) => `${entry.command}  ${entry.label}`)]
       : ["Without AI: `gloom catalog <topic>` finds the function for a question, e.g. `gloom catalog dividends`."],
+    // A question that asks for a file ("export ... to a spreadsheet") is told how to write one.
+    ...asksForExport(question) ? [exportIntentLine(found[0]?.command)] : [],
   ].join("\n");
 }

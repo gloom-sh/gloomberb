@@ -9,6 +9,8 @@ import { useDoubleClickActivation } from "../../../../../components/use-double-c
 import { FigureText } from "../../../../../components/ui/figure";
 import { colors, priceColor } from "../../../../../theme/colors";
 import { displayWidth, formatPercentRaw } from "../../../../../utils/format";
+import { formatBasisPoints } from "../../../../../utils/basis-points";
+import { isYieldIndexSymbol } from "../../../../../tickers/index-roots";
 import { formatMarketPriceWithCurrency, formatSignedMarketPrice, liveQuoteFormatOptions } from "../../../../../market-data/market/format";
 import {
   getCompletedRegularSessionDisplay,
@@ -213,8 +215,11 @@ export function QuoteMonitorCard({
   const priceText = display ? formatMarketPriceWithCurrency(display.price, currency, priceOptions) : "";
   const missingChange = quoteMonitorMissingChangeLabel(quote);
   // A listing that no longer trades shows its last close alone: no move, not even a dash for one.
-  const changePercentText = display && !quote?.delisting && !missingChange ? formatPercentRaw(display.changePercent) : "";
-  const changeValueText = display && !quote?.delisting ? missingChange ?? formatSignedMarketPrice(display.change, priceOptions) : "";
+  // A Treasury yield moves in basis points, as `quote`, QQ's export and the lists give it: -5.4bp, not -1.06% -0.05.
+  const move = display?.change;
+  const yieldMove = isYieldIndexSymbol(symbol) && move != null && Number.isFinite(move) ? formatBasisPoints(move, 1) : null;
+  const changePercentText = display && !quote?.delisting && !missingChange && !yieldMove ? formatPercentRaw(display.changePercent) : "";
+  const changeValueText = display && !quote?.delisting ? missingChange ?? yieldMove ?? formatSignedMarketPrice(display.change, priceOptions) : "";
   const priceColumnWidth = Math.max(priceText.length, changePercentText.length + changeValueText.length + 1);
   const nameMaxWidth = Math.max(10, width - priceColumnWidth - (nativePaneChrome ? 5 : 3));
   // The terminal sets the line beside the change, under the symbol (or after it in a

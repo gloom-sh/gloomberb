@@ -28,9 +28,13 @@ import { resolveCanonicalQuote, upsertQuoteContributionMap } from "../quotes/res
 import { PreviousCloseDates } from "./dated-previous-close";
 import { changeBasisLabel, quoteChangeBasis } from "./change-basis";
 import { colors } from "../../theme/colors";
-import { overlayStreamQuote, quoteBoardFooterInfo, quoteBoardStatus, renderQuoteBoardCell, type BoardQuoteState } from "../../plugins/builtin/shared/use-quote-board";
+import { overlayStreamQuote, quoteBoardFooterInfo, quoteBoardStatus, renderQuoteBoardCell, type BoardQuoteMap, type BoardQuoteState } from "../../plugins/builtin/shared/use-quote-board";
 import { worldIndicesHeadless } from "../../plugins/builtin/markets/world-indices/headless";
-import { worldIndexDisplayQuotes } from "../../plugins/builtin/markets/world-indices/model";
+import { WORLD_INDICES, getIndicesByRegion } from "../../plugins/builtin/markets/world-indices/indices";
+import { createWorldIndexColumns, renderWorldIndexCell, usesSessionText, worldIndexExportIdentity, type WorldIndexColumn } from "../../plugins/builtin/markets/world-indices/table";
+import { createDataTableCsv } from "../../components/data-table/export";
+import { futuresSettlementTime } from "./session-close-note";
+import { buildFlatRows, worldIndexDisplayQuotes, type WorldIndexTableRow } from "../../plugins/builtin/markets/world-indices/model";
 import { filterHalts, parseEtDateTime, resolveHaltStatus, type HaltRecord } from "../../plugins/builtin/markets/market-halts/model";
 import { flattenMoverQuote, moverRegularSession } from "../../plugins/builtin/markets/market-movers/model";
 import { resolveMarketSummaryFit } from "../../components/layout/market-summary";
@@ -534,6 +538,30 @@ test("a closed market's close stamped after the venue closed is dated at that cl
   expect(quoteHeadlineTime({ ...close, marketState: "POST" })).toBe(close.lastUpdated);
 });
 
+// CL=F's and GC=F's settles were exported as "vs Thu 3 Dec close" with as_of 22:00 UTC, the time the feed stamped them,
+// hours after the exchange set them (14:30 and 13:30 New York).
+test("a future's settlement is dated at its settlement minute and moves from the settle before it", () => {
+  const settled = {
+    symbol: "CL=F", price: 83.15, currency: "USD", change: -1.21, changePercent: -1.43, previousClose: 84.36, instrumentType: "FUTURE",
+    futuresPriceKind: "settlement", changeSessionDate: "2026-12-04", marketState: "CLOSED", exchangeName: "NYM", listingExchangeName: "NYM",
+    lastUpdated: Date.parse("2026-12-04T22:00:00Z"),
+  } as Quote;
+  expect(new Date(quoteHeadlineTime(settled)).toISOString()).toBe("2026-12-04T19:30:00.000Z");
+  expect(new Date(futuresSettlementTime("GC=F", "CMX", "2026-12-04")!).toISOString()).toBe("2026-12-04T18:30:00.000Z");
+  // New York's clock, not UTC's: in July the same settlement is an hour earlier in UTC.
+  expect(new Date(futuresSettlementTime("CL=F", "NYM", "2026-07-02")!).toISOString()).toBe("2026-07-02T18:30:00.000Z");
+  expect(futuresSettlementTime("AAPL", "NASDAQ", "2026-12-04")).toBeNull();
+  const basis = quoteChangeBasis(settled)!;
+  expect(basis).toMatchObject({ kind: "settle", date: "2026-12-03" });
+  expect(changeBasisLabel(basis, Date.parse("2026-12-06T00:00:00Z"))).toBe("vs Thu 3 Dec settle");
+  // A last trade keeps its own time and reads as a close; a stamp before the settlement minute is the quote's own.
+  const traded = { ...settled, futuresPriceKind: "last-trade" } as Quote;
+  expect(quoteHeadlineTime(traded)).toBe(traded.lastUpdated);
+  expect(quoteChangeBasis(traded)).toMatchObject({ kind: "close", date: "2026-12-03" });
+  const early = { ...settled, lastUpdated: Date.parse("2026-12-04T19:00:00Z") };
+  expect(quoteHeadlineTime(early)).toBe(early.lastUpdated);
+});
+
 // KOSPI's close of Mon 30 Nov 2026 read 11:05 UTC in `fn WEI` and 07:00 in the WEI pane's TIME column.
 test("fn WEI dates each index row as the WEI pane's TIME column does", async () => {
   const kospi = {
@@ -547,6 +575,34 @@ test("fn WEI dates each index row as the WEI pane's TIME column does", async () 
   const time = renderQuoteBoardCell("time", { quote: kospi, loading: false } as BoardQuoteState, { formatPrice: String, formatChange: String });
   expect(row.lastUpdated).toBe(quoteHeadlineTime(kospi));
   expect(time.value).toEqual(new Date(quoteHeadlineTime(kospi)));
+  // The pane's Export CSV keeps the board's columns in their order and its rows in the board's sort, then says which
+  // index each row is and when its price is from. It had one as_of for the board and a blank heading over the session dot.
+  const hsi = { ...kospi, symbol: "^HSI", price: 22_272.52, change: -264.1, changePercent: -1.17, previousClose: 22_536.62,
+    changeSessionDate: "2026-12-04", lastUpdated: Date.parse("2026-12-04T08:08:00Z"), exchangeName: "HKSE", listingExchangeName: "HKSE" } as Quote;
+  const board = new Map([kospi, hsi].map((quote) => [quote.symbol, { quote, loading: false, error: null }])) as unknown as BoardQuoteMap;
+  const csvOf = (width: number, direction: "asc" | "desc") => createDataTableCsv<WorldIndexTableRow, WorldIndexColumn>({
+    columns: createWorldIndexColumns(width),
+    items: buildFlatRows(getIndicesByRegion(WORLD_INDICES), { columnId: "changePercent", direction }, board),
+    renderCell: (item, column) => renderWorldIndexCell(item, column, board, { sessionText: usesSessionText(width) }),
+    renderSectionHeader: (item) => item.type === "header" ? { text: item.region } : null,
+    exportIdentity: worldIndexExportIdentity(board),
+  }).replace(/^\uFEFF/, "").split(/\r?\n/).filter(Boolean).map((line) => line.split(","));
+  const [header, ...lines] = csvOf(120, "desc");
+  const identity = ["Feed", "status", "symbol_or_series", "currency_or_unit", "interval", "source", "as_of"];
+  expect(header).toEqual([...createWorldIndexColumns(120).map((column) => column.label), ...identity]);
+  expect(header!.slice(0, 3)).toEqual(["SESSION", "INDEX", "NAME"]);
+  expect(header).toEqual(expect.arrayContaining(["LAST", "CHG%", "TIME UTC"]));
+  const at = (rows: string[][], symbol: string) => rows.findIndex((line) => line[header!.indexOf("symbol_or_series")] === symbol);
+  expect(at(lines, kospi.symbol)).toBeLessThan(at(lines, hsi.symbol));
+  const [, ...ascending] = csvOf(120, "asc");
+  expect(at(ascending, hsi.symbol)).toBeLessThan(at(ascending, kospi.symbol));
+  for (const quote of [kospi, hsi]) {
+    const line = lines[at(lines, quote.symbol)]!;
+    expect(line[header!.indexOf("as_of")]).toBe(new Date(quoteHeadlineTime(quote)).toISOString());
+    expect(line[header!.indexOf("currency_or_unit")]).toBe("index points");
+  }
+  // A pane too narrow to spell the session out still names its column.
+  expect(csvOf(60, "desc")[0]![0]).toBe("Session");
 });
 
 // The Nikkei's feed, flagged stale, still answered Monday's CLOSED an hour into JPX's Tuesday session, and its row

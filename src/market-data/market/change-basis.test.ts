@@ -8,6 +8,7 @@ import {
   combinedChangeBasisLabel,
   dayMoveBasisLabel,
   futuresQuoteFromSettle,
+  printPredatesChangeBasis,
   quoteChangeBasis,
   quotePreviousCloseDate,
   quoteSettleText,
@@ -120,9 +121,25 @@ test("a venue without a published calendar keeps its previous close undated, nev
 });
 
 test("a coin moves since 00:00 UTC unless Gloom Cloud says 24 hours, and a perpetual always over 24 hours", () => {
-  expect(quoteChangeBasis(coin())).toEqual({ kind: "utc day" });
+  expect(quoteChangeBasis(coin())).toEqual({ kind: "utc day", day: "2026-10-21" });
+  expect(changeBasisLabel({ kind: "utc day", day: "2026-10-21" }, NOW)).toBe("since 00:00 UTC");
   expect(changeBasisLabel({ kind: "utc day" })).toBe("since 00:00 UTC");
   expect(quotePreviousCloseDate(coin())).toBe("2026-10-20");
+  // Read after the next 00:00 UTC, a print from the day before (23:47) and a stream tick past midnight whose source
+  // has not rolled its close (00:13, the move still from the day before's 00:00) both say whose 00:00 it is, and
+  // keep their move: `quote`, QQ and the lists show it alike.
+  const nextDay = Date.parse("2026-10-22T00:13:00Z");
+  const lastNight = coin({ lastUpdated: Date.parse("2026-10-21T23:47:00Z") });
+  const unrolled = coin({ lastUpdated: Date.parse("2026-10-22T00:13:00Z") });
+  for (const quote of [lastNight, unrolled]) {
+    const basis = quoteChangeBasis(quote);
+    expect(changeBasisLabel(basis!, nextDay)).toBe("since Wed 21 Oct 00:00 UTC");
+    expect(printPredatesChangeBasis(quote, basis, nextDay)).toBe(false);
+  }
+  // Once it rolls, the move is the new day's.
+  expect(changeBasisLabel(quoteChangeBasis(coin({ changeSessionDate: "2026-10-22", lastUpdated: nextDay }))!, nextDay)).toBe("since 00:00 UTC");
+  // Undated, a print before today's 00:00 has no move as of now.
+  expect(printPredatesChangeBasis(lastNight, { kind: "utc day" }, nextDay)).toBe(true);
   const day = coin({ changeBasis: "24h", previousClose: undefined });
   expect(quoteChangeBasis(day)).toEqual({ kind: "24h" });
   expect(changeBasisLabel({ kind: "24h" })).toBe("24h");

@@ -29,7 +29,15 @@ const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
 export type QuoteChangeBasis =
   | DatedChangeBasis
   | { kind: "previous close" }
-  | { kind: "utc day" }
+  | {
+    kind: "utc day";
+    /**
+     * The UTC day the move runs within, from its 00:00 (the quote's change
+     * session, else its print's day): a print or stream tick read after the
+     * next 00:00, before its source rolls, is still that day's move.
+     */
+    day?: string;
+  }
   | { kind: "24h" };
 
 /** A move from a dated session's close or settlement. */
@@ -264,12 +272,19 @@ export function quoteChangeBasis(
   const display = session === "active" ? getActiveQuoteDisplay(quote) : getRegularSessionDisplay(quote);
   if (!display || !isFiniteNumber(display.change)) return null;
   if (quote.changeBasis === "24h" || isPerpetualExchange(quote.listingExchangeName || quote.exchangeName)) return { kind: "24h" };
-  if (isSpotCoin(quote)) return { kind: "utc day" };
+  if (isSpotCoin(quote)) {
+    const day = quote.changeSessionDate && ISO_DATE.test(quote.changeSessionDate) ? quote.changeSessionDate
+      : isFiniteNumber(quote.lastUpdated) && quote.lastUpdated > 0 ? new Date(quote.lastUpdated).toISOString().slice(0, 10) : null;
+    return day ? { kind: "utc day", day } : { kind: "utc day" };
+  }
   const sessionDate = (session === "active" ? quote.changeSessionDate : regularSessionDisplayDate(quote)) ?? tradingDayOf(quote);
   if (isFuturesInstrument(quote.symbol, quote.instrumentType)) {
     const basis = futuresChangeBasis(terms ?? { settlement: null }, futuresMove(quote, display, sessionDate), quoteVenue(quote));
     // A move to measure again (futuresQuoteFromSettle does), or one nothing dates, names no session.
-    return basis && basis.from == null ? { kind: basis.kind, date: basis.session } : { kind: "previous close" };
+    if (!basis || basis.from != null) return { kind: "previous close" };
+    // A settlement Gloom Cloud quotes moves from the session before's settlement, as the terms say where they are read.
+    const settled = !terms && basis.kind === "close" && quote.futuresPriceKind === "settlement" && display.price === quote.price;
+    return { kind: settled ? "settle" : basis.kind, date: basis.session };
   }
   if (!sessionDate || !ISO_DATE.test(sessionDate)) return { kind: "previous close" };
   const previous = previousSession(quote, sessionDate);
@@ -351,11 +366,11 @@ export function quotePreviousCloseDate(quote: Quote | null | undefined): string 
 
 /**
  * Whether the quote's print is older than what its move is measured from, so
- * the move, labelled as of now, is not one: a coin whose last print is
- * before today's 00:00 UTC (TUSD-USD's 29 Oct print read on 3 Nov, "0.00%
- * since 00:00 UTC"), or a move over 24 hours whose print is older than that.
- * A move from a dated close is measured from the print's own session, so it
- * never is.
+ * the move, labelled as of now, is not one: a move over 24 hours whose print
+ * is older than that, or a coin's undated move whose last print is before
+ * today's 00:00 UTC. A move from a dated close is measured from the print's
+ * own session, so it never is, nor is a coin's dated by its UTC day
+ * (TUSD-USD's 29 Oct print read on 3 Nov is "since Thu 29 Oct 00:00 UTC").
  */
 export function printPredatesChangeBasis(
   quote: Pick<Quote, "lastUpdated"> | null | undefined,
@@ -364,7 +379,8 @@ export function printPredatesChangeBasis(
 ): boolean {
   const printed = quote?.lastUpdated;
   if (!basis || !isFiniteNumber(printed) || printed <= 0 || printed > now) return false;
-  if (basis.kind === "utc day") return printed < Math.floor(now / DAY_MS) * DAY_MS;
+  // A coin's move dated by its own UTC day says which day it is ("since Sat 5 Dec 00:00 UTC").
+  if (basis.kind === "utc day") return !basis.day && printed < Math.floor(now / DAY_MS) * DAY_MS;
   if (basis.kind === "24h") return printed < now - DAY_MS;
   return false;
 }
@@ -393,7 +409,9 @@ export function changeBasisLabel(basis: QuoteChangeBasis, now = Date.now()): str
     case "previous close":
       return "vs prev close";
     case "utc day":
-      return "since 00:00 UTC";
+      // Read after the next 00:00 UTC, before its source rolls, the move is still the day before's, and says so.
+      return basis.day && basis.day !== new Date(now).toISOString().slice(0, 10)
+        ? `since ${sessionDay(basis.day, now)} 00:00 UTC` : "since 00:00 UTC";
     case "24h":
       return "24h";
     default:

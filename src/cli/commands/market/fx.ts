@@ -1,4 +1,5 @@
 import type { CliCommandDef } from "../../../types/plugin";
+import type { Quote } from "../../../types/financials";
 import { withMarketData } from "../../context";
 import { takeOption, takeFlagOption } from "../command-utils";
 import { isQuoteStaleForCurrentSession } from "../../../market-data/quotes/freshness";
@@ -9,7 +10,7 @@ import { type FxCloseReading, dailyFxLeg, fxCloseOnDate } from "../../../market-
 import { zonedDateTimeParts } from "../../../utils/zoned-date-time";
 import type { CliResultColumn } from "../../result";
 import { fxInterventionLatestNote } from "../../../market-data/fx-interventions";
-import { formatReaderClockLabel, formatReaderMoment, parseInstant, readerZoneLabel } from "../../../utils/utc-time";
+import { formatReaderClockLabel, formatReaderMoment, formatUtcDayTime, parseInstant, readerZoneLabel } from "../../../utils/utc-time";
 import { rowsFreshness } from "../../freshness";
 import { readFxQuoteRate, fxPairListing, fxQuoteRateObservation, fxQuoteRateMove, METAL_NAMES } from "../../fx-quote-rate";
 import { quoteBarNotes } from "../../../market-data/quotes/intraday-bar";
@@ -433,13 +434,13 @@ export async function runFx(rawArgs: string[], ctx: Parameters<CliCommandDef["ex
       : null;
     if (peso && peso.missing.length > 0) warnings.push(`No price for ${peso.missing.join(", ")}, so the rates from ${peso.missing.length === 1 ? "it are" : "them are"} left out.`);
     // A cross says so, naming the dollar pairs it is read from: the pair has no quote of its own.
-    // A metal with no spot quote is priced from its front-month future, and says so.
+    // A metal with no spot quote is priced from its continuous future, and says which month and price that is.
     const metal = quoted?.derivedFrom ? (METAL_NAMES[currency] ? currency : baseCurrency) : null;
     const rateText = [
       describeFxRate(request, rate, quoted && !quoted.viaUsd ? quoted.quotes[0] : undefined),
       ...move ? [describeFxMove(currency, baseCurrency, rate, move)] : [],
       ...quoted?.viaUsd ? [describeFxLegs(quoted.quotes)] : [],
-      ...metal ? [`derived: ${METAL_NAMES[metal]!.toLowerCase()} from ${quoted!.derivedFrom}, the front-month future (spot ${METAL_NAMES[metal]!.toLowerCase()} is not quoted)`] : [],
+      ...metal ? [metalFutureText(METAL_NAMES[metal]!.toLowerCase(), quoted!.derivedFrom!, quoted!.quotes[0]?.quote)] : [],
       ...peso ? [`${peso.spotKind} rate`] : [],
     ].join("  ·  ");
     ctx.printResult({ data: [peso ? { ...row, ...pesoDollarRatesJson(peso) } : row], freshness, warnings: warnings.length > 0 ? warnings : undefined }, {
@@ -455,4 +456,18 @@ export async function runFx(rawArgs: string[], ctx: Parameters<CliCommandDef["ex
       columns: fxSpotColumns({ hasMove: !!move, hasAmount: amount != null }),
     });
   });
+}
+
+/**
+ * What a metal's rate is derived from: its continuous future, the month that holds now (GC=F is gold's most active,
+ * Feb 2027 while Dec 2026 still trades, never "the front month"), and its settlement where the price is one:
+ * "derived: gold from GC=F, the continuous future, now Gold Feb 2027 at its Fri 4 Dec settle (spot gold is not quoted)".
+ */
+function metalFutureText(metal: string, future: string, quote: Quote | undefined): string {
+  const month = quote?.name?.trim();
+  const held = month && /\b[A-Z][a-z]{2} \d{4}$/.test(month) ? `, now ${month}` : "";
+  const session = quote?.futuresPriceKind === "settlement" ? quote.changeSessionDate : null;
+  const settle = session && /^\d{4}-\d{2}-\d{2}$/.test(session)
+    ? ` at its ${formatUtcDayTime({ time: Date.parse(`${session}T00:00:00Z`), dateOnly: true })} settle` : "";
+  return `derived: ${metal} from ${future}, the continuous future${held}${settle} (spot ${metal} is not quoted)`;
 }

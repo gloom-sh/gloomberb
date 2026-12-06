@@ -16,6 +16,10 @@ import {
   type ColumnContext,
 } from "./metrics";
 import { createTestTicker } from "../../../../test-support/ticker";
+import { buildPortfolioHeatmapAssets } from "../../markets/market-heatmap/portfolio";
+import { overlayScreenerQuoteEntries } from "../../../../market-data/quotes/screener-live-quotes";
+import { buildQuoteKey } from "../../../../market-data/selectors";
+import type { QueryEntry } from "../../../../market-data/result-types";
 import { createTestFinancials, createTestQuote } from "../../../../test-support/data-provider";
 import { setReaderClockZone } from "../../../../utils/utc-time";
 
@@ -44,6 +48,54 @@ const defaultColumnContext: ColumnContext = {
 };
 
 describe("portfolio-metrics", () => {
+  // HM > My Lists labelled BAE Systems' London line "BA", Boeing's ticker, only the footer's pound sign telling them apart.
+  test("a list's heat map names each tile as the list does, a listing abroad with its venue", () => {
+    const tickers = [createTestTicker("BA", "BAE Systems", { exchange: "LSE", currency: "GBP" }), createTestTicker("LMT", "Lockheed Martin", { exchange: "NYSE" }),
+      createTestTicker("^TNX", "CBOE Interest Rate 10 Year T Note", { assetCategory: "INDEX" })];
+    // Its footer read "^TNX -5.4bp $5.02 Vol 0": a yield is no dollar price, and an index's 0 is no volume.
+    const financials = new Map([["^TNX", createFinancials({ quote: { symbol: "^TNX", price: 5.022, change: -0.054, changePercent: -1.0638,
+      previousClose: 5.076, volume: 0, instrumentType: "INDEX", currency: "USD", marketState: "CLOSED" } })]]);
+    const { assets } = buildPortfolioHeatmapAssets({ tickers, financials, collectionId: "shock", kind: "watchlist", currency: "USD", exchangeRates: new Map() });
+    const bySymbol = new Map(assets.map((asset) => [asset.symbol, asset]));
+    expect(bySymbol.get("BA")?.label).toBe("BA:LSE");
+    expect(bySymbol.get("LMT")?.label).toBeUndefined();
+    expect(bySymbol.get("^TNX")).toMatchObject({ yieldIndex: true, indexLevel: true, volume: null, change: -0.054, hasChange: true });
+    // A yield's tile reads its point move in bp: a move the quote does not give stays missing, never a 0.0bp it did not
+    // make, while a real zero is kept.
+    const tnxMove = (quote: Partial<Quote>) => buildPortfolioHeatmapAssets({ tickers: [tickers[2]!], kind: "watchlist", collectionId: "shock",
+      currency: "USD", exchangeRates: new Map(), financials: new Map([["^TNX", createFinancials({ quote: { symbol: "^TNX", price: 5.022,
+        instrumentType: "INDEX", currency: "USD", marketState: "CLOSED", ...quote } })]]) }).assets[0]!;
+    expect(tnxMove({ change: undefined, changePercent: -1.0638, previousClose: undefined })).toMatchObject({ change: null, changePercent: -1.0638, hasChange: true });
+    expect(tnxMove({ change: 0, changePercent: 0, previousClose: 5.022 })).toMatchObject({ change: 0, hasChange: true });
+    // A streamed quote keeps it so, as on every screener board.
+    const tnx = bySymbol.get("^TNX")!;
+    const streamed = createTestQuote({ symbol: "^TNX", price: 5.03, volume: 0, instrumentType: "INDEX", lastUpdated: Date.now() });
+    const entries = new Map<string, QueryEntry<Quote>>([[buildQuoteKey(tnx), { phase: "ready", data: streamed, lastGoodData: streamed,
+      source: "test", fetchedAt: Date.now(), staleAt: null, error: null, attempts: [] }]]);
+    expect(overlayScreenerQuoteEntries([tnx], entries)[0]).toMatchObject({ price: 5.03, volume: null });
+  });
+
+  // The watchlist showed ^TNX at -1.06% where `quote` said -5.4bp, and its CSV wrote AGE as "◷1d" beside an ISO as_of.
+  test("a yield moves in basis points, and AGE exports the seconds since the price the row's as_of dates", () => {
+    const now = Date.parse("2026-12-06T00:13:00Z");
+    const context = { ...defaultColumnContext, now };
+    const change: ColumnConfig = { id: "change_pct", label: "CHG%", width: 8, align: "right" };
+    const tnx = createTestTicker("^TNX", "CBOE Interest Rate 10 Year T Note", { assetCategory: "INDEX" });
+    const yieldFinancials = createFinancials({ quote: { symbol: "^TNX", price: 5.022, change: -0.054, changePercent: -1.0638,
+      previousClose: 5.076, marketState: "CLOSED", lastUpdated: Date.parse("2026-12-04T19:59:00Z") } });
+    expect(getColumnValue(change, tnx, yieldFinancials, context)).toMatchObject({ text: "-5.4bp", value: -1.06 });
+    expect(getColumnValue(change, createTicker(), createFinancials(), context).text).toBe("+4.35%");
+    const age: ColumnConfig = { id: "latency", label: "AGE", width: 6, align: "right" };
+    const cell = getColumnValue(age, tnx, yieldFinancials, context);
+    expect(cell).toMatchObject({ value: (now - Date.parse("2026-12-04T19:59:00Z")) / 1000, valueUnit: "s" });
+    // A future's price after its session is the settlement, dated at its minute and said to be one.
+    const crude = createTestTicker("CL=F", "Crude Oil Jan 27", { exchange: "NYMEX", currency: "USD" });
+    const settled = createFinancials({ quote: { symbol: "CL=F", price: 83.15, change: -1.21, changePercent: -1.43, previousClose: 84.36,
+      futuresPriceKind: "settlement", changeSessionDate: "2026-12-04", marketState: "CLOSED", lastUpdated: Date.parse("2026-12-04T21:59:00Z") } });
+    const asOf: ColumnConfig = { id: "as_of", label: "AS OF UTC", width: 16, align: "right" };
+    expect(getColumnValue(asOf, crude, settled, context)).toMatchObject({ text: "Fri 19:30 settle", value: "2026-12-04T19:30:00.000Z" });
+  });
+
   test("withholds future holding age without changing the source date or same-day holdings", () => {
     const context = { ...defaultColumnContext, now: Date.UTC(2026, 8, 12, 12) };
     const column: ColumnConfig = { id: "held", label: "HELD", width: 8, align: "right" };
@@ -209,11 +261,13 @@ describe("portfolio-metrics", () => {
     expect(getColumnValue(changePctColumn, ticker, financials, defaultColumnContext)).toEqual({
       text: "+4.35%",
       color: mutedPositive,
+      value: 4.35,
     });
     const unchanged = createFinancials({ quote: { change: 0, changePercent: 0, previousClose: 120, marketState: "CLOSED" } });
     expect(getColumnValue(changePctColumn, ticker, unchanged, defaultColumnContext)).toEqual({
       text: "0.00%",
       color: colors.neutral,
+      value: 0,
     });
 
     const open = createFinancials({ quote: { marketState: "REGULAR" } });
@@ -405,6 +459,8 @@ describe("portfolio-metrics", () => {
     expect(getSortValue(pnlColumn, ticker, financials, defaultColumnContext)).toBe(200);
     expect(getColumnValue(latencyColumn, ticker, financials, defaultColumnContext)).toEqual({
       text: "10s",
+      value: 10,
+      valueUnit: "s",
     });
   });
 

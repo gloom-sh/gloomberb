@@ -18,9 +18,14 @@ import {
 } from "../../../../components";
 import { dayCell } from "../../../../components/ui/day-cell";
 import { handleRefreshKey, loadingErrorFooterInfo } from "../../../../components/data-table/table-pane";
+import { useChartQueries, useQuoteEntry, useResolvedEntryValue } from "../../../../market-data/hooks";
+import { buildChartKey } from "../../../../market-data/selectors";
+import type { ChartRequest } from "../../../../market-data/request-types";
 import { useAsyncResource } from "../../../../react/async-resource";
+import { useRemoteUiNode } from "../../../../remote/semantic-tree";
 import { useThemeColors } from "../../../../theme/theme-context";
 import { Box, TextAttributes } from "../../../../ui";
+import { formatDay } from "../../../../utils/day-format";
 import { MISSING_VALUE, formatNumber } from "../../../../utils/format";
 import {
   buildCbbcChartModel,
@@ -28,7 +33,11 @@ import {
   CBBC_TABS,
   cbbcContractColumns,
   cbbcOverviewColumns,
+  cbbcReferenceSpot,
+  cbbcSpotDetail,
+  cbbcUnderlyingInstrument,
   cbbcZoneColumns,
+  cbbcZonesFromSpot,
   fmtCbbcEquiv,
   fmtCbbcLevel,
   fmtDistPct,
@@ -68,8 +77,30 @@ export function CbbcPositioningView({
     activeTab === "overview" ? loadOverview : null,
   );
   const activeRes = activeTab === "overview" ? overviewRes : underlyingRes;
-  const data = underlyingRes.data;
-  const summary = data?.summary ?? null;
+  const served = underlyingRes.data;
+  const summary = served?.summary ?? null;
+  // Zones are measured from the underlying's close on the inventory's day; the service's own spot is read between call levels.
+  const instrument = cbbcUnderlyingInstrument(underlying);
+  const dailyRequest: ChartRequest | null = instrument && activeTab !== "overview"
+    ? { instrument, bufferRange: "1M", granularity: "resolution", resolution: "1d" } : null;
+  const dailyEntries = useChartQueries(dailyRequest ? [dailyRequest] : []);
+  const dailyBars = useResolvedEntryValue(dailyRequest ? dailyEntries.get(buildChartKey(dailyRequest)) ?? null : null);
+  const quoteKey = instrument && activeTab !== "overview"
+    ? instrument.exchange ? `${instrument.symbol}:${instrument.exchange}` : instrument.symbol : null;
+  const quoteEntry = useQuoteEntry(quoteKey, null);
+  const quote = useResolvedEntryValue(quoteEntry);
+  const spot = useMemo(() => summary ? cbbcReferenceSpot(summary, { dailyBars, quote }) : null, [summary, dailyBars, quote]);
+  const data = useMemo(() => served && spot ? {
+    ...served,
+    bullZones: cbbcZonesFromSpot(served.bullZones, spot),
+    bearZones: cbbcZonesFromSpot(served.bearZones, spot),
+  } : served, [served, spot]);
+  // `fn CBBC` and a capture are dated by the day the street inventory is of.
+  useRemoteUiNode(summary ? {
+    role: "report-freshness",
+    label: "CBBC street inventory",
+    getMetadata: () => ({ asOf: summary.atDate.slice(0, 10), status: "not-a-feed", asOfLabel: "CBBC street inventory" }),
+  } : null);
 
   const { strip: tabStrip, rows: tabRows } = usePaneTabs({
     tabs: [...CBBC_TABS],
@@ -91,7 +122,7 @@ export function CbbcPositioningView({
           parts: [
             {
               text: summary
-                ? `HKEX CBBC ${summary.displaySymbol} (${summary.underlyingName}) · ${summary.atDate}`
+                ? `HKEX CBBC ${summary.displaySymbol} (${summary.underlyingName}) · ${formatDay(summary.atDate)}`
                 : "HKEX CBBC Street Inventory",
               tone: "muted" as const,
             },
@@ -110,7 +141,13 @@ export function CbbcPositioningView({
     if (!summary) return [];
     const bullPct = summary.bullRatioPct;
     return [
-      { id: "spot", essential: true, label: "Ref Spot", value: fmtCbbcLevel(summary.spotLevel, summary.isIndex) },
+      {
+        id: "spot",
+        essential: true,
+        label: spot?.basis === "close" ? "Spot" : "Ref Spot",
+        value: fmtCbbcLevel(spot?.level ?? summary.spotLevel, summary.isIndex),
+        ...spot ? { detail: cbbcSpotDetail(spot) } : {},
+      },
       {
         id: "ratio",
         essential: true,
@@ -151,7 +188,7 @@ export function CbbcPositioningView({
         detail: `${summary.contractsCount} cts · ${summary.mceCount} MCE`,
       },
     ];
-  }, [summary]);
+  }, [summary, spot]);
 
   const chartModel = useMemo(
     () =>
@@ -159,9 +196,9 @@ export function CbbcPositioningView({
         ? buildCbbcChartModel(summary, data.bullZones, data.bearZones, {
             bull: colors.positive,
             bear: colors.negative,
-          })
+          }, spot?.level ?? summary.spotLevel)
         : { series: [], orderedZones: [], spotRatio: null },
-    [data, summary, colors.positive, colors.negative],
+    [data, summary, spot, colors.positive, colors.negative],
   );
 
   const zoneRows = useMemo<HkCbbcZoneBucket[]>(() => {
@@ -212,7 +249,7 @@ export function CbbcPositioningView({
             {
               id: "spot",
               xRatio: chartModel.spotRatio,
-              label: `Spot ${fmtCbbcLevel(summary.spotLevel, summary.isIndex)}`,
+              label: `Spot ${fmtCbbcLevel(spot?.level ?? summary.spotLevel, summary.isIndex)}`,
               color: colors.warning,
             },
           ]
@@ -228,7 +265,7 @@ export function CbbcPositioningView({
         return chartModel.orderedZones[idx]?.label ?? "";
       },
     };
-  }, [chartModel, summary, colors.warning]);
+  }, [chartModel, summary, spot, colors.warning]);
 
   const underlyingOptions = useMemo(() => {
     const exists = CBBC_QUICK_UNDERLYINGS.some((u) => u.value === underlying);

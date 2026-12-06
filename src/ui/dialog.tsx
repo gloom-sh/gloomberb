@@ -21,6 +21,12 @@ export interface DialogStyle {
   [key: string]: unknown;
 }
 
+/** A screen cell, 0-based, that a terminal dialog opens beside (`DialogOptions.anchor`). */
+export interface DialogAnchor {
+  x: number;
+  y: number;
+}
+
 /** What `alert` and `prompt` open. */
 export interface DialogOptions<C = AlertContext> {
   content?: ReactNode | ((context: C) => ReactNode);
@@ -31,6 +37,11 @@ export interface DialogOptions<C = AlertContext> {
   closeOnEscape?: boolean;
   /** A click on the backdrop closes the dialog. */
   closeOnClickOutside?: boolean | (() => boolean);
+  /**
+   * Terminal: the screen cell (0-based) of the control that opened the dialog, which opens beside it rather than in
+   * the middle of the screen, where a reader looking at a pane's corner misses it. Ignored where it has no room.
+   */
+  anchor?: DialogAnchor;
   /** Hosts ignore options they do not know. */
   [key: string]: unknown;
 }

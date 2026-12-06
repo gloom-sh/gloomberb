@@ -7,6 +7,7 @@ import { resolveCurrencyUnit } from "../../utils/currency-units";
 import { isFiniteNumber } from "../../utils/guards";
 import { getCompletedRegularSessionDisplay, getTradedSessionMoveDisplay, type ActiveQuoteDisplay, type ExtendedSession } from "../market/status";
 import { quoteTradingDay } from "./day-range";
+import { reportedQuoteVolume } from "../market/index-level";
 
 const STREAM_FRESHNESS_MS = 2 * 60_000;
 const STREAM_CONNECTING_GRACE_MS = 15_000;
@@ -116,6 +117,12 @@ export function overlayScreenerQuoteEntries<T extends ScreenerQuoteRow>(
   });
 }
 
+/** A row's volume as `quote` gives it: none for a currency pair, nor for an index's 0. */
+function rowVolume(quote: Quote): number | null {
+  const volume = reportedQuoteVolume(quote);
+  return volume != null && volume >= 0 ? volume : null;
+}
+
 function overlayQuote<T extends ScreenerQuoteRow>(row: T, quote: Quote): T {
   return {
     ...row,
@@ -125,7 +132,7 @@ function overlayQuote<T extends ScreenerQuoteRow>(row: T, quote: Quote): T {
     changePercent: isFiniteNumber(quote.changePercent)
       ? quote.changePercent
       : null,
-    volume: isFiniteNumber(quote.volume) && quote.volume >= 0 ? quote.volume : null,
+    volume: rowVolume(quote),
     currency: overlayCurrency(row, quote),
     previousClose: isFiniteNumber(quote.previousClose) ? quote.previousClose : undefined,
     lastUpdated: quote.lastUpdated,

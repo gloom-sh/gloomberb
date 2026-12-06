@@ -23,6 +23,7 @@ import {
   createWorldIndexColumns,
   renderWorldIndexCell,
   usesSessionText,
+  worldIndexExportIdentity,
   worldIndexRowNote,
   type WorldIndexColumn,
 } from "./table";
@@ -108,6 +109,7 @@ function WorldIndicesPane({ focused, width, height }: PaneProps) {
   ) => renderWorldIndexCell(row, column, quotes, { sessionText }), [quotes, sessionText]);
 
   useWorldIndicesFooter(quotes, refresh, focused);
+  const exportIdentity = useMemo(() => worldIndexExportIdentity(quotes), [quotes]);
 
   return (
     <DataTableView<WorldIndexTableRow, WorldIndexColumn>
@@ -137,6 +139,8 @@ function WorldIndicesPane({ focused, width, height }: PaneProps) {
       renderSectionHeader={renderRegionHeader}
       renderCell={renderCell}
       rowNote={(row) => worldIndexRowNote(row, quotes)}
+      // Export CSV keeps the board's columns and order, each row then saying which index it is and when its price is from.
+      exportIdentity={exportIdentity}
       selectedTextOverridesCellColor
       emptyStateTitle="No market data provider connected."
     />

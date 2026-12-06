@@ -201,6 +201,33 @@ const EXPORT_POINTER = {
   leads: true,
 } as const;
 
+/** Words that ask for a file rather than an answer, anywhere in a longer question. */
+const FILE_WORDS = new Set(["csv", "json", "excel", "spreadsheet", "spreadsheets", "xlsx", "download"]);
+/** The verb asks for one where it leads the question or follows the asking ("how do i export"); "China's export growth" is trade. */
+const EXPORT_VERBS = new Set(["export", "exporting"]);
+const ASKING_WORDS = new Set(["how", "do", "can", "could", "i", "to", "please", "want", "would", "like", "help", "me"]);
+
+/**
+ * Whether a question asks for its answer as a file, among whatever else it says ("export my oil, gold and Asian
+ * index view to a spreadsheet with each row's timestamp"), which the export pointer, read as the whole query, misses.
+ */
+export function asksForExport(question: string): boolean {
+  const asked = words(question);
+  if (asked.some((word) => FILE_WORDS.has(word))) return true;
+  const verb = asked.findIndex((word) => EXPORT_VERBS.has(word));
+  return verb >= 0 && asked.slice(0, verb).every((word) => ASKING_WORDS.has(word));
+}
+
+/**
+ * How a question that asks for a file gets one without AI, `command` (one the catalog found for it) the example:
+ * the flag every command takes, and a list of one's own, whose every row is dated.
+ */
+export function exportIntentLine(command?: string | null): string {
+  const example = command?.trim() ? `${command.trim()} --csv --output view.csv` : "gloom history LMT --csv --output lmt.csv";
+  return `To export: add --csv or --json to any command and --output <file> to write it, e.g. ${example}; `
+    + "a watchlist of your own, each row with its as_of: gloom watchlist show <name> --csv --output view.csv";
+}
+
 /**
  * Bloomberg's spreadsheet formulas (BDP, BDH, BDS), Excel and Sheets: the Google Sheets functions take the same
  * tickers and fields. Listed before the export line, so "excel" alone is this one and "export to excel" that one.
