@@ -323,19 +323,14 @@ const SEND_STYLE = {
   boxSizing: "border-box",
 } as const;
 
-const HERO_STYLE = { ...COLUMN_STYLE, ...ASK_READING_FACE, paddingTop: "calc(3 * var(--cell-h))", paddingBottom: "var(--gloom-space-lg)", gap: "var(--gloom-space-sm)" } as const;
+const HERO_STYLE = { ...COLUMN_STYLE, ...ASK_READING_FACE, paddingTop: "calc(3 * var(--cell-h))", paddingBottom: "var(--gloom-space-lg)" } as const;
 /**
  * The page's one title. It is the only type in the app above the title size:
  * the tab is the one surface that opens on a title and nothing else.
  */
 const HERO_TITLE_STYLE = { display: "block", fontSize: "calc(28px * var(--gloom-font-scale))", lineHeight: 1.15, letterSpacing: "-0.01em" } as const;
-const HERO_LINE_STYLE = { display: "block", fontSize: "var(--gloom-type-heading)", lineHeight: 1.5 } as const;
 const DOCK_STYLE = { ...COLUMN_STYLE, gap: "var(--gloom-space-sm)", paddingBottom: "var(--gloom-space-sm)" } as const;
-const FIELD_FOOT_STYLE = {
-  padding: "var(--gloom-space-sm) var(--gloom-space-sm) var(--gloom-space-sm) var(--gloom-space-md)",
-  borderTop: "1px solid var(--gloom-hairline)",
-  gap: "var(--gloom-space-sm)",
-} as const;
+const FIELD_FOOT_STYLE = { padding: "0 var(--gloom-space-sm) var(--gloom-space-sm)" } as const;
 const CAPTION_STYLE = { ...NATIVE_CLIP_STYLE, ...ASK_DATA_FACE, width: "100%" } as const;
 /** What the first look offers under the field: it scrolls, the title and the field stay. */
 const FIRST_LOOK_STYLE = { ...COLUMN_STYLE, ...ASK_READING_FACE, gap: "var(--gloom-space-xl)", paddingTop: "var(--gloom-space-sm)", paddingBottom: "calc(2 * var(--cell-h))" } as const;
@@ -368,13 +363,11 @@ export function AskFullViewFrame({
   onNew,
   empty,
   title,
-  line,
   firstLook,
   conversation,
   prompts,
   field,
   fieldFocused,
-  fieldHint,
   send,
   caption,
   captionTone,
@@ -390,9 +383,8 @@ export function AskFullViewFrame({
   onNew: () => void;
   /** Nothing has been asked in the conversation on screen. */
   empty: boolean;
+  /** The page's title, and all the first look says of itself. */
   title: string;
-  /** One sentence under the title. */
-  line: string;
   /** What the first look offers under the field: signals, names, questions to start from. */
   firstLook: ReactNode;
   /** The scrolling conversation. */
@@ -401,8 +393,6 @@ export function AskFullViewFrame({
   prompts: ReactNode;
   field: ReactNode;
   fieldFocused: boolean;
-  /** The keys that send and break a line, in the field's foot on the first look. */
-  fieldHint: string;
   /** The control that sends, in the field's foot on the first look; in a conversation the field carries it. */
   send: ReactNode;
   /** One quiet line under the field. */
@@ -421,7 +411,6 @@ export function AskFullViewFrame({
             <Box flexDirection="column" flexShrink={0} paddingX={2}>
               <Box flexDirection="column" data-gloom-role="askg-hero" style={HERO_STYLE}>
                 <Text fg={colors.textBright} attributes={TextAttributes.BOLD} wrapText selectable={false} style={HERO_TITLE_STYLE}>{title}</Text>
-                <Text fg={colors.textDim} wrapText selectable={false} style={HERO_LINE_STYLE}>{line}</Text>
               </Box>
             </Box>
           ) : conversation}
@@ -431,8 +420,7 @@ export function AskFullViewFrame({
               <Box flexDirection="column" data-gloom-role="askg-field" style={fieldStyle(fieldFocused)}>
                 {field}
                 {empty ? (
-                  <Box flexDirection="row" alignItems="center" justifyContent="space-between" flexShrink={0} style={FIELD_FOOT_STYLE}>
-                    <Text fg={colors.textMuted} selectable={false} style={ASK_DATA_FACE}>{fieldHint}</Text>
+                  <Box flexDirection="row" alignItems="center" justifyContent="flex-end" flexShrink={0} style={FIELD_FOOT_STYLE}>
                     {send}
                   </Box>
                 ) : null}
