@@ -37,7 +37,7 @@ import {
 
 import { typedPerpetualListing } from "../perpetual-listing";
 import { isCryptoVenueCopy, isIndicativeValueListing } from "../instrument-kind";
-import { renamedListingFor, renamedListingFormerLine, type RenamedListing } from "../renamed-listings";
+import { renamedListingFor, renamedListingFormerLine, renamedListingSymbol, type RenamedListing } from "../renamed-listings";
 import { endsInLegalForm, readNearMissListing, readVenueFirstListing, readTerminalListingCode } from "../terminal-codes";
 import { isProviderBusy, ProviderBusyError, SEARCH_BUSY_MESSAGE } from "../../sources/provider-errors";
 import { settleWithin } from "../../utils/async-deadline";
@@ -411,7 +411,15 @@ async function renamedListingRow(
     && canonicalExchange(result.exchange) === canonicalExchange(renamed.exchange));
   return row ? {
     ...row,
-    searchAliases: [...new Set([...(row.searchAliases ?? []), ...renamed.formerNames, renamed.from, `${renamed.from}${renamed.suffix}`])],
+    searchAliases: [...new Set([
+      ...(row.searchAliases ?? []),
+      ...renamed.formerNames,
+      renamed.from,
+      `${renamed.from}${renamed.suffix}`,
+      ...(renamed.suffixAliases ?? []).map((suffix) => `${renamed.from}${suffix}`),
+      `${renamed.from}:${renamed.exchange}`,
+      ...(renamed.exchangeAliases ?? []).map((venue) => `${renamed.from}:${venue}`),
+    ])],
     formerName: renamedListingFormerLine(renamed),
   } : null;
 }
@@ -534,6 +542,8 @@ export async function resolveTickerSearch(options: ResolveTickerSearchOptions): 
   if (!requested) return null;
   const home = options.savedRow || options.dataProvider.knownUsStock?.(requested) ? null : await readMajorJapaneseName(requested);
   if (home) return resolveTickerSymbol(home.listings[0]!.key, options, null);
+  const renamed = renamedListingFor(requested);
+  if (renamed) return resolveTickerSymbol(renamedListingSymbol(renamed), options, null);
   const { pickListing, typed, pair, coin, symbol } = lookupSpelling(requested, options.tickers);
   const literal = resolveTickerSymbol(symbol, options, pickListing ? requested : null);
   const alternatives = pickListing ? [] : [...dottedVenueQueries(symbol), ...pair?.ambiguous ? [pair.symbol] : [], ...coin ? [typed] : []];

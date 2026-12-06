@@ -183,9 +183,10 @@ export function parsePaneFunctionArgsFor(
 function withOpeningWord(registry: PaneFunctionCatalog, parsed: ParsedPaneFunctionArgs): ParsedPaneFunctionArgs {
   const found = parsed.target ? findPaneFunction(registry, parsed.target) : null;
   if (!parsed.target || (found?.pane && namesFunction(found.template, found.pane, parsed.target))) return parsed;
+  const hasArg = parsed.arg.trim().length > 0;
   for (const template of registry.paneTemplates.values()) {
     const pane = registry.panes.get(template.paneId);
-    const opening = pane ? discoveryOpening(getHeadlessPaneDefinition(template, pane)?.discovery, parsed.target) : null;
+    const opening = pane ? discoveryOpening(getHeadlessPaneDefinition(template, pane)?.discovery, parsed.target, { hasArg }) : null;
     if (!pane || !opening) continue;
     const code = paneFunctionCode(template, pane, registry);
     const arg = parsed.arg.trim() || opening.argument;

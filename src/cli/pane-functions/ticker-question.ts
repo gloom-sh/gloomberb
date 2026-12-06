@@ -4,6 +4,8 @@ import { classifyInstrumentKind } from "../../tickers/search/ranking";
 import type { InstrumentSearchResult } from "../../types/instrument";
 import { settleWithin } from "../../utils/async-deadline";
 import { CENTRAL_BANKS, centralBankNames } from "../../utils/central-banks";
+import { renamedListingFor, renamedListingSymbol } from "../../tickers/renamed-listings";
+import { isCurrencyCode } from "../../utils/currency-pair";
 import { canonicalTickerKey, exchangeCodeVenues, isUsListingExchange, parsePublicTickerKey, publicTickerKey } from "../../utils/exchanges";
 import { logFailure } from "../../utils/log-failure";
 import { asksAboutRatesOrMacro } from "./rates-question";
@@ -35,6 +37,7 @@ const NOT_TICKERS = new Set([
   "AI", "USA", "UK", "EU", "CEO", "CFO", "COO", "CTO", "CPI", "PPI", "PCE", "GDP", "PMI", "ISM", "NFP", "FOMC", "FED", "ECB", "BOJ", "BOE",
   "RBA", "RBI", "PBOC", "SNB", "ETF", "ETFS", "ETN", "ETNS", "IPO", "IPOS", "EPS", "PE", "YTD", "QTD", "MTD", "YOY", "QOQ", "MOM", "ATH",
   "ATM", "OTM", "ITM", "IV", "HV", "DCF", "EBIT", "EBITDA", "FCF", "ROE", "ROA", "ROI", "ROIC", "SEC", "FDA", "FAA", "FTC", "DOJ", "EPA",
+  "PDUFA", "ADCOM", "NDA", "BLA", "IND", "EMA", "NICE",
   "IRS", "NYSE", "OPEC", "WTI", "LNG", "EV", "EVS", "API", "SPX", "NDX", "VIX", "DAX", "FTSE", "FX", "PM", "ET", "UTC", "EST", "PST", "GMT",
   "HQ", "PR", "IR", "LBO", "VC", "OTC", "ADR", "ADRS", "REIT", "REITS", "SPAC", "NAV", "AUM", "BPS", "FY", "TTM", "NTM", "LTM", "YOLO",
   "USD", "EUR", "JPY", "GBP", "CNY", "CNH", "HKD", "SGD", "AUD", "CAD", "CHF", "NZD", "INR", "KRW", "BTC", "ETH", "AMEX", "NATO",
@@ -99,15 +102,30 @@ async function questionTickers(question: string, functionCodes: ReadonlySet<stri
   }
   if (!candidates.size) return [];
   const known = await knownUsSymbols();
-  const queries = [...candidates.values()].flatMap(({ symbol, venue, cashtag }) => venue
-    ? exchangeCodeVenues(venue).map((exchange) => publicTickerKey(symbol, exchange))
-    : !known.has(symbol) && (cashtag || (!macro && !functionCodes.has(symbol))) ? [symbol] : []);
+  const renamedHits = new Map<string, string>();
+  for (const [token] of candidates) {
+    const renamed = renamedListingFor(token);
+    if (renamed) renamedHits.set(token, renamedListingSymbol(renamed));
+  }
+  const queries = [...candidates.entries()].flatMap(([token, { symbol, venue, cashtag }]) => {
+    if (renamedHits.has(token)) return [];
+    return venue
+      ? exchangeCodeVenues(venue).map((exchange) => publicTickerKey(symbol, exchange))
+      : !known.has(symbol) && (cashtag || (!macro && !functionCodes.has(symbol))) ? [symbol] : [];
+  });
   const asked = [...new Set(queries)].slice(0, MAX_QUESTION_LOOKUPS);
   const results = asked.length ? await settleWithin(
     apiClient.searchInstrumentsBatch(asked, 40, { signal: AbortSignal.timeout(QUESTION_LISTING_WAIT_MS) })
       .catch(logFailure("cli.ticker-question", "Checking question listings failed", null)), QUESTION_LISTING_WAIT_MS) : null;
   const found = new Map<string, ResolvedQuestionTicker>();
   for (const [token, { symbol, venue }] of candidates) {
+    const renamedSymbol = renamedHits.get(token);
+    if (renamedSymbol) {
+      const parsed = parsePublicTickerKey(renamedSymbol);
+      const key = publicTickerKey(parsed.symbol, parsed.exchange);
+      if (!found.has(key)) found.set(key, { input: canonicalTickerKey(key), kind: "equity" });
+      continue;
+    }
     const venues = exchangeCodeVenues(venue);
     const rows = venue ? venues.flatMap((exchange) => results?.get(publicTickerKey(symbol, exchange)) ?? []) : results?.get(token) ?? [];
     const listing = questionListing(symbol, venues, rows, venue ? undefined : known.get(symbol));
@@ -246,13 +264,27 @@ const HEDGE_SCENARIO = /\b(?:tail\s+hedg\w*|put\s+hedg\w*|protective\s+put|colla
 const VOL_SKEW = /\b(?:implied\s+vol\w*|vol(?:atility)?\s+surface|put\s+skew|vol(?:atility)?\s+skew|skew)\b/;
 const IV_HISTORY = /\b(?:iv\s+(?:rank|percentile|pctl|history)|implied\s+vol\w*\s+(?:rank|percentile|history)|vol\s+comp\w*)\b/;
 const OPTIONS_CHAIN = /\b(?:options?\s+chain|put\s+cost|option\s+cost|puts?|calls?|strikes?|expir(?:y|ies|ation))\b/;
+/** Biotech catalyst, liquidity/runway, dividend, and SEC risk-factor asks for named tickers. */
+const PDUFA_ASK = /\b(?:pdufa|fda\s+(?:action|target|decision)\s+dates?|drug\s+decision\s+dates?)\b/;
+const ADVISORY_ASK = /\b(?:advisory\s+committees?|adcoms?)\b/;
+const RUNWAY_ASK = /\b(?:cash\s+runway|runway|cash\s+burn|burn\s+rate|months\s+of\s+cash)\b/;
+const DIVIDEND_ASK = /\b(?:dividends?|payout\s+ratios?|ex-?dates?)\b/;
+const RISK_FACTORS_ASK = /\b(?:risk\s+factors?|item\s+1a|10-?k\s+risks?)\b/;
 /** Company-only functions that error on ETFs, funds, and indices. */
-const COMPANY_ONLY_CODES = new Set<TickerQuestionFunction["code"]>(["CN", "ANR", "GUIDE", "RDCF"]);
+const COMPANY_ONLY_CODES = new Set<TickerQuestionFunction["code"]>(["CN", "ANR", "GUIDE", "RDCF", "RISK"]);
+
+/** Explicit reporting currency named after "in" ("in CHF", "denominated in EUR"), validated as ISO 4217. */
+function questionCurrency(question: string): string | null {
+  const match = /\b(?:in|denominated\s+in|converted\s+to)\s+([A-Z]{3})\b/.exec(question)
+    ?? /\b(?:in|denominated\s+in|converted\s+to)\s+(usd|eur|gbp|jpy|chf|cad|aud|nzd|hkd|sgd|cny|cnh|sek|nok|dkk|inr|krw|twd|brl|mxn|zar|try|pln|ils)\b/i.exec(question);
+  const code = match?.[1]?.toUpperCase();
+  return code && isCurrencyCode(code) ? code : null;
+}
 
 /** A function a ticker question is answered with, and how to run it for the tickers named. */
 interface TickerQuestionFunction {
   /** The function's code, as `gloom fn` and the command bar take it. */
-  code: "CMP" | "HP" | "QQ" | "CN" | "ANR" | "GUIDE" | "HDS" | "DES" | "RDCF" | "RV" | "OMON" | "OVDV" | "OSA" | "VCA";
+  code: "CMP" | "HP" | "QQ" | "CN" | "ANR" | "GUIDE" | "HDS" | "DES" | "RDCF" | "RV" | "OMON" | "OVDV" | "OSA" | "VCA" | "CATL" | "FA" | "DVD" | "RISK" | "FXC";
   /** As `gloom fn` takes it after the code (`DAL,UAL,AAL --from 2026-11-09 --to 2026-11-13`). */
   argument: string;
   /** As the command bar takes it after the code (`DAL,UAL,AAL`). */
@@ -269,13 +301,20 @@ export interface TickerQuestion {
   functions: TickerQuestionFunction[];
 }
 
-function priceFunction(tickers: readonly string[], window: QuestionWindow | null, span: QuestionSpan | null, now: Date): TickerQuestionFunction {
+function priceFunction(
+  tickers: readonly string[],
+  window: QuestionWindow | null,
+  span: QuestionSpan | null,
+  now: Date,
+  currency: string | null = null,
+): TickerQuestionFunction {
   const list = tickers.join(",");
   const dates = window ? ` --from ${window.from}${window.to ? ` --to ${window.to}` : ""}` : "";
   if (!window && span === "today") return { code: "QQ", argument: list, input: list };
   if (tickers.length > 1) {
     const preset = !window && span && span !== "today" ? ` --range-preset ${span}` : "";
-    return { code: "CMP", argument: `${list}${dates}${preset}`, input: list };
+    const ccy = currency ? ` --currency ${currency}` : "";
+    return { code: "CMP", argument: `${list}${dates}${preset}${ccy}`, input: list };
   }
   const range = window ? dates : span === "YTD" ? ` --from ${now.getUTCFullYear()}` : span === "1W" || span === "1M" ? ` --range ${span}` : "";
   return { code: "HP", argument: `${list}${range}`, input: list };
@@ -312,10 +351,19 @@ export async function tickerQuestion(
     fns.filter((fn) => !COMPANY_ONLY_CODES.has(fn.code) || allowsCompany(targetFor(fn)));
   const window = questionWindow(question, now) ?? questionYear(question, now);
   const span = questionSpan(text);
+  const currency = questionCurrency(question);
   const one = (code: TickerQuestionFunction["code"], ticker = primary): TickerQuestionFunction => ({ code, argument: ticker, input: ticker });
+  const firstCompany = tickers.find((ticker) => allowsCompany(ticker)) ?? primary;
+  const list = tickers.join(",");
+  const topical: TickerQuestionFunction[] = keepCompatible([
+    ...(RUNWAY_ASK.test(text) ? [{ code: "FA" as const, argument: `${firstCompany} --statement liquidity`, input: firstCompany }] : []),
+    ...(PDUFA_ASK.test(text) ? [{ code: "CATL" as const, argument: `${firstCompany} --type pdufa`, input: firstCompany }] : []),
+    ...(ADVISORY_ASK.test(text) ? [{ code: "CATL" as const, argument: `${firstCompany} --type advisory`, input: firstCompany }] : []),
+    ...(RISK_FACTORS_ASK.test(text) ? [one("RISK", firstCompany)] : []),
+    ...(DIVIDEND_ASK.test(text) ? [{ code: "DVD" as const, argument: list, input: list }] : []),
+  ]);
   // "Rank MSFT and META on implied FCF growth" asks RDCF of each and RV of all of them, never one ticker's IV history:
   // the first ticker's RDCF, every ticker side by side in RV, then the other tickers' RDCF.
-  const list = tickers.join(",");
   const relative = { code: "RV" as const, argument: list, input: list };
   if (IMPLIED_GROWTH.test(text)) {
     return {
@@ -344,9 +392,16 @@ export async function tickerQuestion(
     return { tickers, primary, primaryKind, functions: [one("DES")] };
   }
   if (window || span || PRICE_MOVE.test(text)) {
-    const price = priceFunction(tickers, window, span, now);
+    const price = priceFunction(tickers, window, span, now, currency);
+    if (topical.length > 0) {
+      return { tickers, primary, primaryKind, functions: [price, ...topical] };
+    }
     const follow = allowsCompany() ? [one("CN"), one("ANR")] : [one("DES")];
     return { tickers, primary, primaryKind, functions: [price, ...follow] };
+  }
+  if (topical.length > 0) {
+    const fx = currency ? [{ code: "FXC" as const, argument: currency, input: currency }] : [];
+    return { tickers, primary, primaryKind, functions: [...topical, ...fx] };
   }
   if (RANKING.test(text)) {
     return { tickers, primary, primaryKind, functions: keepCompatible([relative, ...tickers.map((ticker) => one("RDCF", ticker))]) };

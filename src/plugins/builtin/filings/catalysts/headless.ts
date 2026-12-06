@@ -18,7 +18,7 @@ function definition(litigation: boolean): HeadlessPaneDefinition<"bundle"> {
     options: [
       enumOption("tab", [{ value: "calendar", label: litigation ? "Dockets" : "Calendar" }, "changes"], { defaultValue: "calendar", description: "Dated events or observed revisions." }),
       ...(!litigation ? [enumOption("kind", CATALYST_KINDS.map(({ value, label }) => ({ value, label })), { description: "One kind of event with its own columns: company dates, drug decision days, approvals, trials, rules or legal actions." })] : []),
-      enumOption("type", CATALYST_TYPES, { description: "Event type." }),
+      enumOption("type", litigation ? catalystKindTypes("legal") : CATALYST_TYPES, { description: "Event type." }),
       ...["agency", "country", "sector", "status"].map((key) => ({ key, type: "string" as const, description: `Filter by ${key}.` })),
       { key: "search", type: "string", description: "Filter by text." },
       dateOption("from", { description: `Start of the calendar window, as ${DATE_OPTION_EXAMPLES}.` }),

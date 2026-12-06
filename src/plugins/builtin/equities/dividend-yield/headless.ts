@@ -402,6 +402,9 @@ function createDividendYieldHeadless(
       limitOption({ description: "Maximum historical payments to return.", defaultValue: DEFAULT_LIMIT, maximum: 200 }),
       ...TAX_RATE_OPTIONS,
     ],
+    discovery: {
+      opens: [{ words: ["dividend", "dividends"], argument: "" }],
+    },
     describe: (args) => `Dividend Yield | ${args.symbols.join(", ")}`,
     async load(args, context) {
       const rates = parseTaxRates({ taxRate: args.options["tax-rate"], stateRate: args.options["state-rate"], state: args.options.state });

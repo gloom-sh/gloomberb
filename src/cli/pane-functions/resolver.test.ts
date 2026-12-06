@@ -725,6 +725,9 @@ test("PDUFA opens CATL on PDUFA dates and runway opens FA's liquidity, an option
   expect(parsePaneFunctionArgsFor(registry, ["runway", "VKTX"])).toMatchObject({ target: "FA", arg: "VKTX", options: { statement: "liquidity" },
     listingNotes: ["runway opened FA VKTX --statement liquidity, Financial Analysis."] });
   expect(parsePaneFunctionArgsFor(registry, ["runway", "VKTX", "--statement", "cashflow"])).toMatchObject({ target: "FA", options: { statement: "cashflow" } });
+  // `cash` with a ticker opens FA liquidity, while bare `cash` leaves DTS free to own it.
+  expect(parsePaneFunctionArgsFor(registry, ["cash", "MLYS"])).toMatchObject({ target: "FA", arg: "MLYS", options: { statement: "liquidity" } });
+  expect(parsePaneFunctionArgsFor(registry, ["cash"])).toMatchObject({ target: "cash", arg: "" });
 });
 
 test("a central bank's name or short form typed as a function points to CBR, and a function that owns the word keeps it", async () => {

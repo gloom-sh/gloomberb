@@ -160,10 +160,10 @@ const BLOOMBERG_CURRENCY_FUTURE_ROOTS: Readonly<Record<string, string>> = {
   JY: "6J", EC: "6E", BP: "6B", AD: "6A", CD: "6C", SF: "6S", NV: "6N", PE: "6M",
 };
 
-const REUTERS_VENUES: Record<string, string> = { N: "NYSE", O: "NASDAQ", OQ: "NASDAQ" };
+const REUTERS_VENUES: Record<string, string> = { N: "NYSE", O: "NASDAQ", OQ: "NASDAQ", VX: "SWX" };
 
-/** `WFC.N`, `BRKb.N` (class B, in lower case as Reuters writes it), `wfc.n`, `AAPL.OQ`. */
-const REUTERS_CODE = /^([A-Za-z]{1,6})\.(N|O|OQ)$/i;
+/** `WFC.N`, `BRKb.N` (class B, in lower case as Reuters writes it), `wfc.n`, `AAPL.OQ`, `ROG.VX` (legacy SIX/Virt-X). */
+const REUTERS_CODE = /^([A-Za-z]{1,6})\.(N|O|OQ|VX)$/i;
 /** A root in capitals with one lower-case letter after it: the letter is the share class (BRKb). */
 const REUTERS_CLASS = /^([A-Z]{1,5})([a-z])$/;
 /** A Bloomberg ticker: letters and digits, a share class after a slash (BRK/B, BT/A), or BP/ as BP trades. */

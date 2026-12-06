@@ -10,9 +10,22 @@ export interface RenamedListing {
   from: string;
   /** The symbol it trades as now. */
   to: string;
-  /** The venue's symbol suffix, as `quote` takes it (`.SA`). */
+  /**
+   * The venue's symbol suffix, as `quote` takes it (`.SA`).
+   */
   suffix: string;
+  /** Additional legacy suffixes for the same venue (e.g. `.VX` for SIX Swiss Exchange). */
+  suffixAliases?: readonly string[];
   exchange: string;
+  /** Additional venue spellings / country codes typed after a colon (e.g. `XSWX`, `SIX`, `CH`). */
+  exchangeAliases?: readonly string[];
+  /**
+   * When true, only venue- or suffix-qualified forms match (never bare `from`),
+   * protecting an unrelated active US/global ticker that shares `from` (e.g. `ROG` on NYSE).
+   */
+  venueOnly?: boolean;
+  /** Custom sentence explaining a non-preferred conversion (used in `renamedListingReadAs`). */
+  conversionNote?: string;
   /** Its name now. */
   name: string;
   /**
@@ -51,12 +64,33 @@ const AXIA_PREFERRED_CONVERTED = "2026-06-05";
  * name, and no name leads here.
  */
 const TATA_MOTORS = { to: "TMPV", name: "Tata Motors Passenger Vehicles", formerNames: [], formerLabel: "Tata Motors", renamedOn: "2025-10-24" } as const;
+/**
+ * SIX Swiss Exchange converted Roche's non-voting equity securities (Genussscheine,
+ * ROG, ISIN CH0012032048) 1:1 into ROP (ISIN CH1499059983) on 17 Mar 2026.
+ * Bare `ROG` remains Rogers Corporation on NYSE, so only Swiss-qualified spellings map.
+ */
+const ROCHE_GENUSSSCHEINE: RenamedListing = {
+  from: "ROG",
+  to: "ROP",
+  suffix: ".SW",
+  suffixAliases: [".VX"],
+  exchange: "SWX",
+  exchangeAliases: ["XSWX", "SIX", "EBS", "CH"],
+  shownAs: "ROP:SWX",
+  name: "Roche Holding AG",
+  formerNames: [],
+  formerLabel: "Roche Holding AG",
+  convertedOn: "2026-03-17",
+  venueOnly: true,
+  conversionNote: "SIX converted Roche's ROG non-voting equity securities (Genussscheine) 1:1 into ROP on 17 Mar 2026",
+};
 const RENAMED_LISTINGS: readonly RenamedListing[] = [
   { from: "ELET3", to: "AXIA3", suffix: ".SA", exchange: "B3", name: "AXIA Energia", formerNames: ELETROBRAS },
   ...["ELET6", "AXIA6", "ELET5", "AXIA5"].map((from): RenamedListing => ({ from, to: "AXIA3", suffix: ".SA", exchange: "B3",
     name: "AXIA Energia", formerNames: ELETROBRAS, convertedOn: AXIA_PREFERRED_CONVERTED })),
   { ...TATA_MOTORS, from: "TATAMOTORS", suffix: ".NS", exchange: "NSE", shownAs: "TMPV:NSE", demerged: { symbol: "TMCV:NSE", name: "Tata Motors Limited", business: "commercial-vehicle" } },
   { ...TATA_MOTORS, from: "TATAMOTORS", suffix: ".BO", exchange: "BSE", shownAs: "TMPV:BSE", demerged: { symbol: "TMCV:BSE", name: "Tata Motors Limited", business: "commercial-vehicle" } },
+  ROCHE_GENUSSSCHEINE,
 ];
 
 /** "5 Jun 2026". */
@@ -76,8 +110,13 @@ export function renamedListingSymbol(listing: RenamedListing): string {
 export function renamedListingFor(query: string): RenamedListing | null {
   const typed = query.trim().toUpperCase();
   if (!typed) return null;
-  const bySymbol = RENAMED_LISTINGS.find((listing) =>
-    typed === listing.from || typed === `${listing.from}${listing.suffix}` || typed === `${listing.from}:${listing.exchange}`);
+  const bySymbol = RENAMED_LISTINGS.find((listing) => {
+    if (!listing.venueOnly && typed === listing.from) return true;
+    const suffixes = [listing.suffix, ...(listing.suffixAliases ?? [])];
+    if (suffixes.some((suffix) => typed === `${listing.from}${suffix.toUpperCase()}`)) return true;
+    const venues = [listing.exchange, ...(listing.exchangeAliases ?? [])];
+    return venues.some((venue) => typed === `${listing.from}:${venue.toUpperCase()}`);
+  });
   if (bySymbol) return bySymbol;
   const words = normalizeSearchText(query);
   return words ? RENAMED_LISTINGS.find((listing) => listing.formerNames.some((name) => normalizeSearchText(name) === words)) ?? null : null;
@@ -118,6 +157,7 @@ export function renamedListingReadAs(typed: string, listing: RenamedListing): st
   // A name is quoted, as every name read as a listing is; the CLI puts it back in the user's spelling.
   const shown = listing.formerNames.some((name) => normalizeSearchText(word) === normalizeSearchText(name)) ? `"${word}"` : word;
   const now = renamedListingSymbol(listing);
+  if (listing.conversionNote) return `Read ${shown} as ${now}: ${listing.conversionNote}.`;
   if (listing.convertedOn) return `Read ${shown} as ${now}: those preferred shares were converted into ${listing.name}'s common shares on ${conversionDay(listing.convertedOn)}.`;
   // One line: the rename, and the company the old code is not.
   if (listing.renamedOn) {

@@ -35,6 +35,11 @@ function installedDirectory(directory: string, pluginsDir: string): string | nul
   return pluginDirectoryNames(directory).find((name) => existsSync(join(pluginsDir, name))) ?? null;
 }
 
+/** Whether an extracted plugin (by directory name, e.g. `gloom-alt-data`) is installed in the active plugins directory. */
+export function isExtractedPluginInstalled(directory: string, pluginsDir: string = getPluginsDir()): boolean {
+  return installedDirectory(directory, pluginsDir) !== null;
+}
+
 /**
  * The plugins left to install, each neither recorded as seeded, installed already, nor switched off
  * before the move, and the ids to record as seeded without installing them.

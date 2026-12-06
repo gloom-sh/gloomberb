@@ -10,7 +10,7 @@ import { createDefaultConfig } from "../../types/config";
 import type { MarketContext } from "../types";
 import type { PaneLock, PaneTemplateDef } from "../../types/plugin";
 import {
-  buildPaneCatalogEntries, buildTemplateContext, catalogExampleCommands, correctCatalogQuery, filterPaneCatalogEntries, findFunctionCode, functionsForQuestion, limitationSentence,
+  buildPaneCatalogEntries, buildPaneFunctionLookup, buildTemplateContext, catalogExampleCommands, correctCatalogQuery, filterPaneCatalogEntries, findFunctionCode, functionsForQuestion, limitationSentence,
   paneFunctionCode, renderPaneCatalogReport, suggestedFunctionCodes, type PaneFunctionCatalog,
 } from "./catalog";
 import { GLOSSARY, lookupGlossary, reportGlossary } from "../glossary";
@@ -184,9 +184,17 @@ test("the morning's European words lead to the index board, a question asked sig
   const channels = spyOn(apiClient, "getChannels").mockResolvedValue([]);
   const geo = spyOn(apiClient, "geo").mockResolvedValue({ series: [] });
   const search = spyOn(apiClient, "searchInstrumentsBatch").mockImplementation(async (queries) => {
-    const listings = [["IAG", "XLON"], ["LHA", "XETR"], ["AF", "XPAR"]];
-    return new Map(queries.map((query) => [query, listings.filter(([symbol, exchange]) => `${symbol}:${exchange}` === query)
-      .map(([symbol, exchange]) => ({ symbol: symbol!, exchange, name: symbol!, type: "Common Stock" }))]));
+    const listings = [
+      ["IAG", "XLON", "Common Stock"],
+      ["LHA", "XETR", "Common Stock"],
+      ["AF", "XPAR", "Common Stock"],
+      ["MLYS", "XNAS", "Common Stock"],
+      ["ROP", "XSWX", "Common Stock"],
+      ["XBI", "ARCX", "ETF"],
+    ];
+    return new Map(queries.map((query) => [query, listings
+      .filter(([symbol, exchange]) => `${symbol}:${exchange}` === query || symbol === query)
+      .map(([symbol, exchange, type]) => ({ symbol: symbol!, exchange: exchange!, name: symbol!, type: type! }))]));
   });
   const context = { config: createDefaultConfig("/synthetic/catalog-test") } as MarketContext;
   const registry = await createPaneCatalog(context, getLoadablePlugins());
@@ -263,6 +271,28 @@ test("the morning's European words lead to the index board, a question asked sig
     expect(panic).toEqual(["gloom fn FNG", "gloom fn VIX", "gloom fn OMON SPY"]);
     const panicFour = (await functionsForQuestion(registry, "Is the market panicking right now? Show VIX, VIX futures, SPY put cost, and Fear & Greed", 4)).map((entry) => entry.command);
     expect(panicFour).toContain("gloom fn CTM VX");
+    // Biotech catalysts, cash runway, dividends, risk factors, currency qualifiers, and ROG:SWX -> ROP:SWX rename.
+    expect((await ask("What is MLYS cash runway and upcoming FDA PDUFA date in CHF?")).map(([cmd]) => cmd)).toEqual([
+      "gloom fn FA MLYS --statement liquidity",
+      "gloom fn CATL MLYS --type pdufa",
+      "gloom fn FXC CHF",
+    ]);
+    expect((await ask("Show upcoming FDA PDUFA dates, advisory committee meetings, and biotech cash runway")).map(([cmd]) => cmd)).toEqual([
+      "gloom fn CATL --type pdufa",
+      "gloom fn CATL --type advisory",
+      "gloom fn FA <ticker> --statement liquidity",
+    ]);
+    expect((await ask("Compare ROG:SWX vs XBI risk factors and dividends in CHF")).map(([cmd]) => cmd)).toEqual([
+      "gloom fn CMP ROP:SWX,XBI --currency CHF",
+      "gloom fn RISK ROP:SWX",
+      "gloom fn DVD ROP:SWX,XBI",
+    ]);
+    expect((await ask("Compare MLYS, ROP:SWX, and XBI in CHF"))[0]?.[0]).toBe("gloom fn CMP MLYS,ROP:SWX,XBI --currency CHF");
+    // `catalog pdufa` only advertises CATL, never LITI --type pdufa.
+    expect(codes("pdufa")).toContain("CATL");
+    expect(codes("pdufa")).not.toContain("LITI");
+    // HIRE is owned by the optional alt-data plugin, never shadowed by JOBS keywords.
+    expect(buildPaneFunctionLookup(registry).get("hire")).toBeUndefined();
     // OPTIONS resolves to OMON rather than CAT's keyword.
     expect(findFunctionCode(registry, "OPTIONS")?.argument).toBe("<ticker>");
     // VIEW's example is a spec that runs as typed, not only `<spec JSON or empty>`.
