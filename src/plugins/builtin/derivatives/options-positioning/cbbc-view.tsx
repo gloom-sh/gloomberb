@@ -196,9 +196,9 @@ export function CbbcPositioningView({
         ? buildCbbcChartModel(summary, data.bullZones, data.bearZones, {
             bull: colors.positive,
             bear: colors.negative,
-          })
+          }, spot?.level ?? summary.spotLevel)
         : { series: [], orderedZones: [], spotRatio: null },
-    [data, summary, colors.positive, colors.negative],
+    [data, summary, spot, colors.positive, colors.negative],
   );
 
   const zoneRows = useMemo<HkCbbcZoneBucket[]>(() => {

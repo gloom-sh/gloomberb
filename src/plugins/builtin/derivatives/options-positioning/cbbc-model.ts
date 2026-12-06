@@ -128,14 +128,39 @@ export function fmtDistPct(val: number | null | undefined): string {
 }
 
 /**
+ * Where `level` sits on the chart's call-level axis, as a share of its width: one slot per
+ * zone, low to high, each slot spanning its zone's levels, and a level between two zones at
+ * the edge their slots share. Null when the level is off the axis (below the first slot's
+ * middle or above the last's), so the marker is never drawn where the level is not.
+ */
+function cbbcLevelRatio(
+  zones: readonly Pick<HkCbbcZoneBucket, "zoneLow" | "zoneHigh">[],
+  level: number | null | undefined,
+): number | null {
+  if (level == null || !Number.isFinite(level) || level <= 0 || zones.length < 2) return null;
+  const last = zones.length - 1;
+  for (let index = 0; index <= last; index++) {
+    const zone = zones[index]!;
+    if (level < zone.zoneLow) return index === 0 ? null : (index - 0.5) / last;
+    if (level > zone.zoneHigh) continue;
+    const span = zone.zoneHigh - zone.zoneLow;
+    const at = index - 0.5 + (span > 0 ? (level - zone.zoneLow) / span : 0.5);
+    return at < 0 || at > last ? null : at / last;
+  }
+  return null;
+}
+
+/**
  * Builds mirrored Bull (positive green) vs Bear (negative red) call-level street inventory
- * bars along a synthetic call-level axis for CompositeChart, with spot ratio marker.
+ * bars along a synthetic call-level axis for CompositeChart, with the spot marked where
+ * `spotLevel` falls among the zones (cbbcLevelRatio).
  */
 export function buildCbbcChartModel(
   summary: HkCbbcSummary,
   bullZones: readonly HkCbbcZoneBucket[],
   bearZones: readonly HkCbbcZoneBucket[],
   colors: { bull: string; bear: string },
+  spotLevel: number | null | undefined,
 ): {
   series: ResolvedSeries[];
   orderedZones: HkCbbcZoneBucket[];
@@ -157,10 +182,7 @@ export function buildCbbcChartModel(
     scalarPoint(slotDate(idx), z.direction === "bull" ? metricOf(z) : -metricOf(z)),
   );
 
-  const spotRatio =
-    bullsAsc.length > 0 && bearsAsc.length > 0
-      ? (bullsAsc.length - 0.5) / Math.max(1, orderedZones.length - 1)
-      : null;
+  const spotRatio = cbbcLevelRatio(orderedZones, spotLevel);
 
   return {
     orderedZones,

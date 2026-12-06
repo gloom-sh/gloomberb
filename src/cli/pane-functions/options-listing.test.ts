@@ -3,7 +3,8 @@ import { ivHistoryModule } from "../../plugins/builtin/derivatives/iv-history";
 import { optionsModule } from "../../plugins/builtin/derivatives/options";
 import { optionsPositioningModule } from "../../plugins/builtin/derivatives/options-positioning";
 import { optionsPositioningHeadless } from "../../plugins/builtin/derivatives/options-positioning/headless";
-import { cbbcReferenceSpot, cbbcSpotDetail, cbbcUnderlyingInstrument, cbbcZonesFromSpot } from "../../plugins/builtin/derivatives/options-positioning/cbbc-model";
+import { buildCbbcChartModel, cbbcReferenceSpot, cbbcSpotDetail, cbbcUnderlyingInstrument, cbbcZonesFromSpot } from "../../plugins/builtin/derivatives/options-positioning/cbbc-model";
+import type { HkCbbcSummary } from "../../api-client/hk-cbbc";
 import { optionsScenarioModule } from "../../plugins/builtin/derivatives/options-scenario";
 import { realizedVolModule } from "../../plugins/builtin/derivatives/realized-vol";
 import { realizedVolHeadless } from "../../plugins/builtin/derivatives/realized-vol/headless";
@@ -206,6 +207,16 @@ test("a CBBC map measures its zones from the underlying's close on the inventory
   const zones = [{ zoneLow: 22_700, zoneHigh: 22_800, distancePct: 1.22 }];
   expect(cbbcZonesFromSpot(zones, cbbcReferenceSpot(summary, { dailyBars: bars }))[0]!.distancePct).toBe(2.14);
   expect(cbbcZonesFromSpot(zones, estimate)[0]!.distancePct).toBe(1.22);
+  // The chart marks the spot where it falls among the zones, one slot each, low to high: the close inside the
+  // 22,200 bull zone, an estimate between the bulls and bears at their shared edge, and none off the axis.
+  const zone = (zoneLow: number, direction: "bull" | "bear") => ({ zoneLow, zoneHigh: zoneLow + 100, label: `${zoneLow}`, direction,
+    contractsCount: 1, streetUnits: 1, equivUnits: 1, equivFutures: 1, distancePct: null, turnoverHkd: 1, topIssuer: null, isHeavyZone: false });
+  const bulls = [zone(22_200, "bull"), zone(22_100, "bull"), zone(22_000, "bull")];
+  const bears = [zone(22_700, "bear"), zone(22_800, "bear")];
+  const markAt = (level: number | null) => buildCbbcChartModel({ isIndex: true } as HkCbbcSummary, bulls, bears, { bull: "g", bear: "r" }, level).spotRatio;
+  expect(markAt(22_272.52)).toBeCloseTo((2 - 0.5 + 0.7252) / 4, 6);
+  expect(markAt(22_470.5)).toBeCloseTo(2.5 / 4, 6);
+  for (const level of [21_000, 22_010, 23_500, null]) expect(markAt(level)).toBeNull();
 });
 
 test("only supported crypto pairs offer the Options tab", () => {
