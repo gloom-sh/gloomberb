@@ -3,6 +3,7 @@ import type { AppState } from "../../../../state/app/context";
 import type { DataProvider } from "../../../../types/data-provider";
 import type { PaneTemplateDef } from "../../../../types/plugin";
 import { listingChoiceQuery, symbolSearchQuery } from "../../../../tickers/search";
+import { renamedListingFor } from "../../../../tickers/renamed-listings";
 import { isAssistPlaceholderRow, type AssistRowHandlers } from "../../assist/model";
 import { matchPrefix, type Command } from "../../commands/registry";
 import { isDefaultSelectable, type ResultItem } from "../../list/model";
@@ -244,6 +245,7 @@ export function useCommandBarRootRuntime({
   // Free text that no prefix claims also goes to symbol search, so "nvidia" finds NVDA without the backtick.
   const rootListingChoice = useMemo(() => {
     if (currentRoute || activeMatch || rootShortcutIntent.kind !== "none") return null;
+    if (renamedListingFor(rootQuery)) return null;
     return listingChoiceQuery(rootQuery);
   }, [activeMatch, currentRoute, rootQuery, rootShortcutIntent.kind]);
   // `VOD LN`, `AAPL GP` and `700.HK` search the symbol they are read as, and the rows say which listing they name.
