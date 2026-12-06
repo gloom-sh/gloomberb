@@ -3,6 +3,7 @@ import { expect, test } from "bun:test";
 import type { MnaDeal } from "../../../../api-client/mna";
 import type { Quote } from "../../../../types/financials";
 import { annualizedMayBeBlank, dealSpread, dealsSymbol, electionLeg, expectedCloseDate, formatDealValue, formatPercentShort, inQuoteCurrency, legsApart, offerSeries, spreadBasisLabel, spreadWithheldReason, stageLabel, termsDetailLabel, termsLabel } from "./model";
+import { loadDeals } from "./headless";
 
 const NOW = Date.parse("2026-09-27T12:00:00Z");
 
@@ -410,6 +411,142 @@ test("non-US closed quotes use session close basis and exact closing-bell prints
 test("formatDealValue infers USD currency when valueCurrency is null and value matches valueUsd", () => {
   expect(formatDealValue(73_662_000, null, 73_662_000)).toBe("$73.66M");
   expect(formatDealValue(73_662_000, null, 95_000_000)).toBe("73.66M");
+});
+
+test("out-of-session close spread stays priced when only the after-hours print is outside bounds", () => {
+  const cashDeal = deal(
+    { target: { name: "Target Co", symbol: "TCO", country: "US" }, expectedClose: "2027-06-30" },
+    { consideration: "cash", cashPerShare: 100, currency: "USD" },
+  );
+  const outlierAhQuote = {
+    symbol: "TCO",
+    price: 49,
+    currency: "USD",
+    exchangeName: "NYSE",
+    marketState: "CLOSED",
+    regularClose: 90,
+    regularCloseSessionDate: "2026-12-04",
+    lastTradeTime: Date.parse("2026-12-04T21:15:00Z"),
+    lastUpdated: Date.parse("2026-12-04T21:15:00Z"),
+  } as Quote;
+  const spread = dealSpread(cashDeal, outlierAhQuote, null, Date.parse("2026-12-06T11:00:00Z"))!;
+  expect(spread).not.toBeNull();
+  expect(spread.basis).toEqual({ kind: "close", session: "2026-12-04" });
+  expect(spread.spread).toBeCloseTo(100 / 90 - 1, 5);
+  expect(formatPercentShort(spread.spread)).toBe("11.1%");
+  expect(spread.latest).toBeNull();
+  expect(spread.latestWithheldReason).toContain("outside bounds");
+  expect(spreadWithheldReason(cashDeal, outlierAhQuote, null)).toBeNull();
+});
+
+test("sessionClose requires price-specific close evidence and never uses dayRangeSessionDate or US post-close grace", () => {
+  const weekendNow = Date.parse("2026-12-06T11:00:00Z");
+  // Stale Thursday trade on a non-US CLOSED quote with Friday dayRangeSessionDate must NOT become Friday's close.
+  const jpDeal = deal(
+    { target: { name: "IBC", symbol: "3920.T", country: "JP" }, expectedClose: null },
+    { consideration: "cash", cashPerShare: 1490, currency: "JPY" },
+  );
+  const staleRangeQuote = {
+    symbol: "3920.T",
+    price: 1485,
+    currency: "JPY",
+    exchangeName: "JPX",
+    marketState: "CLOSED",
+    dayRangeSessionDate: "2026-12-04",
+    lastTradeTime: Date.parse("2026-12-03T05:00:00Z"),
+    lastUpdated: Date.parse("2026-12-04T06:30:00Z"),
+  } as Quote;
+  const staleSpread = dealSpread(jpDeal, staleRangeQuote, null, weekendNow)!;
+  expect(staleSpread.basis.kind).toBe("last");
+
+  // Genuine US 16:04 ET after-hours trade stays after-hours (no 5-minute regular grace).
+  const usDeal = deal(
+    { target: { name: "US Target", symbol: "UST", country: "US" }, expectedClose: null },
+    { consideration: "cash", cashPerShare: 20, currency: "USD" },
+  );
+  const usAh1604 = {
+    symbol: "UST",
+    price: 19.5,
+    currency: "USD",
+    exchangeName: "NASDAQ",
+    marketState: "CLOSED",
+    lastTradeTime: Date.parse("2026-12-04T21:04:00Z"), // 16:04 EST
+    lastUpdated: Date.parse("2026-12-04T21:04:00Z"),
+  } as Quote;
+  const usAhSpread = dealSpread(usDeal, usAh1604, null, weekendNow)!;
+  expect(usAhSpread.basis.kind).toBe("last");
+  expect(usAhSpread.legs[0]!.session).toBe("after-hours");
+
+  // Exact US 16:00 ET bell remains regular close.
+  const usExactBell = { ...usAh1604, lastTradeTime: Date.parse("2026-12-04T21:00:00Z"), lastUpdated: Date.parse("2026-12-04T21:00:00Z") } as Quote;
+  const usBellSpread = dealSpread(usDeal, usExactBell, null, weekendNow)!;
+  expect(usBellSpread.basis).toEqual({ kind: "close", session: "2026-12-04" });
+  expect(usBellSpread.legs[0]!.session).toBe("regular");
+});
+
+test("ordinary-share terms on a 2:1 ADS normalize known units and withhold untagged in-bounds mismatches", () => {
+  const adsQuote2to1 = { symbol: "ADS2", price: 19.9, currency: "USD", isDepositaryReceipt: true, adrRatio: 2 } as Quote;
+
+  // Explicit ordinary-share unit normalizes $10/share * 2 = $20.00/ADS -> +0.50%.
+  const knownOrdinary = deal(
+    { target: { name: "Two-to-One ADR", symbol: "ADS2", country: "GB" } },
+    { consideration: "cash", cashPerShare: 10, currency: "USD", unit: "share" },
+  );
+  const normalized = dealSpread(knownOrdinary, adsQuote2to1, null, NOW)!;
+  expect(normalized).not.toBeNull();
+  expect(normalized.offer).toBeCloseTo(20, 4);
+  expect(formatPercentShort(normalized.spread)).toBe("0.50%");
+  expect(spreadWithheldReason(knownOrdinary, adsQuote2to1, null)).toBeNull();
+
+  // Untagged $10 vs $19.90 2:1 ADS (-49.75% is inside [-50%, +100%]) must be withheld BEFORE spread bounds.
+  const untaggedOrdinary = deal(
+    { target: { name: "Two-to-One ADR", symbol: "ADS2", country: "GB" } },
+    { consideration: "cash", cashPerShare: 10, currency: "USD" },
+  );
+  expect(dealSpread(untaggedOrdinary, adsQuote2to1, null, NOW)).toBeNull();
+  expect(spreadWithheldReason(untaggedOrdinary, adsQuote2to1, null)).toContain("2:1 ADS");
+});
+
+test("loadDeals with --terms priced continues after the last returned match across consecutive pages", async () => {
+  // 130 deals: 110 priced interleaved with 20 unpriced.
+  const allDeals: MnaDeal[] = Array.from({ length: 130 }, (_, index) => {
+    const unpriced = index % 6 === 0;
+    return deal(
+      { id: `d${index}`, target: { name: `Target ${index}`, symbol: `T${index}`, country: "US" } },
+      unpriced ? { consideration: "undisclosed", cashPerShare: null, currency: null } : { consideration: "cash", cashPerShare: 10 + index * 0.01 },
+    );
+  });
+  const apiClient = {
+    async getCloudMnaDeals(params: { offset?: number; limit?: number }) {
+      const offset = params.offset ?? 0;
+      const limit = params.limit ?? 50;
+      const slice = allDeals.slice(offset, offset + limit);
+      return {
+        deals: slice,
+        hasMore: offset + slice.length < allDeals.length,
+        nextOffset: offset + slice.length,
+        access: "full" as const,
+        delayDays: 0,
+        lockedDeals: 0,
+        asOf: "2026-12-06T00:00:00Z",
+      };
+    },
+  };
+  const expectedPricedIds = allDeals.filter((entry) => entry.terms.cashPerShare != null).map((entry) => entry.id);
+
+  const page1 = await loadDeals({ limit: 50, offset: 0 }, "priced", { apiClient: apiClient as never });
+  expect(page1.deals).toHaveLength(50);
+  expect(page1.hasMore).toBe(true);
+  expect(page1.deals.map((d) => d.id)).toEqual(expectedPricedIds.slice(0, 50));
+
+  const page2 = await loadDeals({ limit: 50, offset: page1.nextOffset }, "priced", { apiClient: apiClient as never });
+  expect(page2.deals).toHaveLength(50);
+  expect(page2.hasMore).toBe(true);
+  expect(page2.deals.map((d) => d.id)).toEqual(expectedPricedIds.slice(50, 100));
+
+  const page3 = await loadDeals({ limit: 50, offset: page2.nextOffset }, "priced", { apiClient: apiClient as never });
+  expect(page3.deals.map((d) => d.id)).toEqual(expectedPricedIds.slice(100));
+  expect(page3.hasMore).toBe(false);
 });
 
 
