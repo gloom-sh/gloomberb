@@ -919,9 +919,11 @@ export function getColumnValue(
       const clock = time.dateOnly ? formatShortDate(time.time, MONTH_DAY) : formatFeedTime(time.time, ctx.now, MISSING_VALUE, { utc: true, dayToday: true });
       const stale = ctx.valuationBasis == null && isQuoteStaleForDisplay(quote, ctx.now);
       const closed = ctx.valuationBasis == null && (headlineCloseDate(quote) != null || quoteSessionStateLabel(quote, ctx.now) === "CLOSED");
+      // A future's price after its session is the exchange's settlement, dated at its minute (quoteHeadlineTime).
+      const closing = quote?.futuresPriceKind === "settlement" ? "settle" : "close";
       return {
         // Every row names its day: a bare 00:47 beside Fri 21:00 reads as the same evening.
-        text: stale ? `${clock} stale` : closed ? `${clock} close` : clock,
+        text: stale ? `${clock} stale` : closed ? `${clock} ${closing}` : clock,
         ...(stale ? { color: colors.warning } : {}),
         value: time.dateOnly ? iso.slice(0, 10) : iso,
       };

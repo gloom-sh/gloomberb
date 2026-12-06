@@ -77,6 +77,12 @@ describe("portfolio-metrics", () => {
     const age: ColumnConfig = { id: "latency", label: "AGE", width: 6, align: "right" };
     const cell = getColumnValue(age, tnx, yieldFinancials, context);
     expect(cell).toMatchObject({ value: (now - Date.parse("2026-12-04T19:59:00Z")) / 1000, valueUnit: "s" });
+    // A future's price after its session is the settlement, dated at its minute and said to be one.
+    const crude = createTestTicker("CL=F", "Crude Oil Jan 27", { exchange: "NYMEX", currency: "USD" });
+    const settled = createFinancials({ quote: { symbol: "CL=F", price: 83.15, change: -1.21, changePercent: -1.43, previousClose: 84.36,
+      futuresPriceKind: "settlement", changeSessionDate: "2026-12-04", marketState: "CLOSED", lastUpdated: Date.parse("2026-12-04T21:59:00Z") } });
+    const asOf: ColumnConfig = { id: "as_of", label: "AS OF UTC", width: 16, align: "right" };
+    expect(getColumnValue(asOf, crude, settled, context)).toMatchObject({ text: "Fri 19:30 settle", value: "2026-12-04T19:30:00.000Z" });
   });
 
   test("withholds future holding age without changing the source date or same-day holdings", () => {

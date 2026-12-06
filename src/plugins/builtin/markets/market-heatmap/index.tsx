@@ -198,8 +198,9 @@ function yieldMoveText(asset: HeatmapBoardAsset, change: number | null): string 
 
 /** A tile's price as `quote` gives it: a yield in percent (5.02%), an index in points, any other in its currency. */
 function tilePriceText(asset: HeatmapBoardAsset, price: number): string {
-  if (asset.yieldIndex) return formatMarketPrice(price, { yieldIndex: true });
-  return asset.indexLevel ? formatMarketPrice(price) : formatCurrency(price, asset.currency);
+  if (!asset.yieldIndex && !asset.indexLevel) return formatCurrency(price, asset.currency);
+  const level = formatMarketPrice(price, { minimumFractionDigits: 2 });
+  return asset.yieldIndex ? `${level}%` : level;
 }
 
 /** The name a tile shows: the list's listing (BA:LSE), else the board's symbol. */
