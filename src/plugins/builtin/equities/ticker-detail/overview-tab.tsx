@@ -467,7 +467,7 @@ function ResolvedOverviewTab({
   // The extended session's line keeps its label and price whole on a narrow pane: the move gives
   // way to its percent, then takes the line below, rather than wrapping a figure across two lines ("(+0." / "08%)").
   // When the print was observed comes after its figures, as `quote` prints it and as the close above is dated
-  // under its price: a full date before the price (After-Hours Sat 5 Dec 2026 08:59 HKT: $133.62) pushed the
+  // after its price: a full date before the price (After-Hours Sat 5 Dec 2026 08:59 HKT: $133.62) pushed the
   // price out of a pane the width of the starter workspace's.
   const extendedTime = extendedQuote ? formatExtendedPrintAsOf(quote) : null;
   const extendedLabelText = extendedQuote ? extendedSessionLineLabel(extendedQuote, t) : "";
@@ -479,14 +479,17 @@ function ResolvedOverviewTab({
     ]
     : [];
   const extendedLineCells = displayWidth(extendedLabelText) + 2 + displayWidth(extendedPriceText);
-  const inlineExtendedMove = extendedMoves.find((move) => extendedLineCells + 2 + displayWidth(move) <= quoteTextWidth);
+  const extendedTimeCells = extendedTime ? 2 + displayWidth(extendedTime) : 0;
+  // One line while the label, the price, a move and the time all fit, the move giving way to its percent first.
+  const oneLineExtendedMove = extendedMoves.find((move) => extendedLineCells + 2 + displayWidth(move) + extendedTimeCells <= quoteTextWidth);
+  // Else the time takes the line under the figures, and the move stays beside its price while it fits there.
+  const extendedTimeInline = !!extendedTime && !!oneLineExtendedMove;
+  const inlineExtendedMove = oneLineExtendedMove
+    ?? extendedMoves.find((move) => extendedLineCells + 2 + displayWidth(move) <= quoteTextWidth);
   // Too narrow beside its price, the move is the next line's, whole if it fits there, else its percent.
   const extendedMoveText = inlineExtendedMove
     ?? extendedMoves.find((move) => displayWidth(move) <= quoteTextWidth) ?? extendedMoves.at(-1) ?? "";
   const extendedMoveWrapped = !inlineExtendedMove && !!extendedMoveText;
-  // The time follows the figures on their line where there is room, and takes the line under them where there is not.
-  const extendedTimeInline = !!extendedTime && !!inlineExtendedMove
-    && extendedLineCells + 2 + displayWidth(inlineExtendedMove) + 2 + displayWidth(extendedTime) <= quoteTextWidth;
   const quoteChangeCells = delisted ? 0 : figureCells(quoteChangeText, "sub") + (quotePercentText ? 1 + figureCells(quotePercentText, "sub") : 0);
   const stackQuoteChange = quoteChangeCells > quoteTextWidth;
   const stackQuoteSummary = figureCells(quotePriceText) + 2 + quoteChangeCells > quoteTextWidth;
