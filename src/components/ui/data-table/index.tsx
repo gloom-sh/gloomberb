@@ -111,21 +111,26 @@ function withMixedClockCell<T, C extends DataTableColumn>(
 /**
  * Resolves column headers and cell zone labels across ALL reported rows so a seasonal
  * zone (e.g. CET/CEST) never publishes an off-screen DST row under the wrong header zone.
+ * Uses `props.renderCell` (which includes any `rowSource.read(item)` wrapper) and always
+ * recomputes clock columns when `props.rowSource` is active so live sourced updates never
+ * publish stale headers or cells.
  */
 export function resolveDataTableReportedProps<T, C extends DataTableColumn = DataTableColumn>(
   props: DataTableProps<T, C>,
   displayColumns: readonly C[],
   reportOnlyColumns: readonly C[],
-  drawnCell: DataTableProps<T, C>["renderCell"],
   headerColumns: readonly C[],
   mixedClockIds: ReadonlySet<string>,
   clockZone: string,
 ): { columns: C[]; reportProps: DataTableProps<T, C> } {
   const headerLabelById = new Map(headerColumns.map((column) => [column.id, column.label]));
   const allReportCols = [...displayColumns, ...reportOnlyColumns];
+  const hasClockColumn = allReportCols.some((column) => Boolean(column.clockLabel));
   const hasUnresolvedReportClock = allReportCols.some((column) => Boolean(column.clockLabel) && !headerLabelById.has(column.id));
+  const hasRowSource = Boolean(props.rowSource);
   const needsFullClockScan =
     hasUnresolvedReportClock
+    || (hasRowSource && hasClockColumn)
     || (timeZoneHasSeasonLabels(clockZone)
       && props.items.length > CLOCK_COLUMN_SAMPLE_LIMIT
       && allReportCols.some((column) => Boolean(column.clockLabel) && !mixedClockIds.has(column.id)));
@@ -136,14 +141,16 @@ export function resolveDataTableReportedProps<T, C extends DataTableColumn = Dat
     const full = resolveDataTableClockColumns(
       allReportCols,
       props.items,
-      drawnCell,
+      props.renderCell,
       props.renderSectionHeader,
       clockZone,
       null,
       { scanAll: true },
     );
     resolvedLabelById = new Map(full.headerColumns.map((column) => [column.id, column.label]));
-    resolvedMixedIds = new Set([...mixedClockIds, ...full.mixedClockIds]);
+    resolvedMixedIds = hasRowSource
+      ? full.mixedClockIds
+      : new Set([...mixedClockIds, ...full.mixedClockIds]);
   }
 
   const applyLabel = (column: C): C => {
@@ -152,7 +159,7 @@ export function resolveDataTableReportedProps<T, C extends DataTableColumn = Dat
   };
   const columns = displayColumns.map(applyLabel);
   const reportColumns = reportOnlyColumns.map(applyLabel);
-  const renderCell = withMixedClockCell(drawnCell, resolvedMixedIds, clockZone, true);
+  const renderCell = withMixedClockCell(props.renderCell, resolvedMixedIds, clockZone, true);
   return {
     columns,
     reportProps: {
@@ -296,11 +303,21 @@ export function DataTable<T, C extends DataTableColumn = DataTableColumn>(
   } | null>(null);
   const reportedRowsRef = useRef<{ source: readonly unknown[]; rows: ReturnType<typeof reportedRows> } | null>(null);
   const getReported = () => {
+    if (ownProps.rowSource) {
+      return resolveDataTableReportedProps(
+        props,
+        displayColumns,
+        reportOnlyColumns,
+        headerColumns,
+        mixedClockIds,
+        clockZone,
+      );
+    }
     const source = [
       props.items,
       displayColumns,
       reportOnlyColumns,
-      drawnCell,
+      props.renderCell,
       props.renderSectionHeader,
       props.isSelected,
       props.getItemKey,
@@ -317,7 +334,6 @@ export function DataTable<T, C extends DataTableColumn = DataTableColumn>(
       props,
       displayColumns,
       reportOnlyColumns,
-      drawnCell,
       headerColumns,
       mixedClockIds,
       clockZone,

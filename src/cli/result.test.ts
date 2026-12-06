@@ -1682,7 +1682,6 @@ test("resolveDataTableReportedProps scans all rows for seasonal clock headers so
       } as never,
       cols,
       [],
-      renderCell as never,
       sampled.headerColumns,
       sampled.mixedClockIds,
       "Europe/Berlin",
@@ -1715,7 +1714,6 @@ test("resolveDataTableReportedProps scans all rows for seasonal clock headers so
       } as never,
       cols,
       [],
-      renderCell as never,
       sampledCet.headerColumns,
       sampledCet.mixedClockIds,
       "Europe/Berlin",
@@ -1729,7 +1727,73 @@ test("resolveDataTableReportedProps scans all rows for seasonal clock headers so
       instant: "2026-10-27T08:00:00.000Z",
     });
 
-    // 3. Non-seasonal zone (Asia/Hong_Kong) names "TIME HKT" in header and local time in cells.
+    // 3. Live rowSource updates (mutated without changing `items` identity) are read through
+    //    `props.renderCell` for both report cells and clock-header recomputation.
+    const baseItems = allCet.slice(0, 3);
+    const liveRows = new Map(baseItems.map((item) => [item.id, item]));
+    const rowSource = {
+      read: (item: MarketNewsItem) => liveRows.get(item.id) ?? item,
+      subscribe: () => () => {},
+    };
+    const sourcedRenderCell = (item: MarketNewsItem, col: (typeof cols)[number]) =>
+      renderCell(rowSource.read(item), col);
+    const initialSourcedSample = resolveDataTableClockColumns(cols, baseItems, sourcedRenderCell, undefined, "Europe/Berlin");
+    expect(initialSourcedSample.headerColumns[1]!.label).toBe("TIME CET");
+
+    // Mutate row 0's headline and row 1's timestamp to CEST in the rowSource without changing `baseItems`.
+    liveRows.set("n-0", { ...baseItems[0]!, title: "Updated Live Headline" });
+    liveRows.set("n-1", { ...baseItems[1]!, publishedAt: new Date("2026-10-23T12:00:00Z") });
+    const sourcedProps = {
+      columns: cols,
+      items: baseItems,
+      rowSource,
+      renderCell: sourcedRenderCell,
+      getItemKey: (item: MarketNewsItem) => item.id,
+      isSelected: () => false,
+    } as never;
+    const reportedAfterMutation = resolveDataTableReportedProps(
+      sourcedProps,
+      cols,
+      [],
+      initialSourcedSample.headerColumns,
+      initialSourcedSample.mixedClockIds,
+      "Europe/Berlin",
+    );
+    expect(reportedAfterMutation.columns.map((c) => c.label)).toEqual(["HEADLINE", "TIME"]);
+    const rowsAfterMutation = reportedRows(reportedAfterMutation.reportProps);
+    expect(rowsAfterMutation[0]!.cells[0]!.text).toBe("Updated Live Headline");
+    expect(rowsAfterMutation[0]!.cells[1]).toEqual({
+      columnId: "time",
+      columnLabel: "TIME",
+      text: "09:00 CET",
+      instant: "2026-10-27T08:00:00.000Z",
+    });
+    expect(rowsAfterMutation[1]!.cells[1]).toEqual({
+      columnId: "time",
+      columnLabel: "TIME",
+      text: "Fri 14:00 CEST",
+      instant: "2026-10-23T12:00:00.000Z",
+    });
+
+    // Mutate row 1 back to CET: header returns to "TIME CET" without retaining stale mixedClockIds.
+    liveRows.set("n-1", baseItems[1]!);
+    const reportedBackToCet = resolveDataTableReportedProps(
+      sourcedProps,
+      cols,
+      [],
+      reportedAfterMutation.columns,
+      new Set(["time"]),
+      "Europe/Berlin",
+    );
+    expect(reportedBackToCet.columns.map((c) => c.label)).toEqual(["HEADLINE", "TIME CET"]);
+    expect(reportedRows(reportedBackToCet.reportProps)[0]!.cells[1]).toEqual({
+      columnId: "time",
+      columnLabel: "TIME CET",
+      text: "09:00",
+      instant: "2026-10-27T08:00:00.000Z",
+    });
+
+    // 4. Non-seasonal zone (Asia/Hong_Kong) names "TIME HKT" in header and local time in cells.
     setReaderClockZone("Asia/Hong_Kong");
     const sampledHk = resolveDataTableClockColumns(cols, allCet.slice(0, 2), renderCell, undefined, "Asia/Hong_Kong");
     const reportedHk = resolveDataTableReportedProps(
@@ -1742,7 +1806,6 @@ test("resolveDataTableReportedProps scans all rows for seasonal clock headers so
       } as never,
       cols,
       [],
-      renderCell as never,
       sampledHk.headerColumns,
       sampledHk.mixedClockIds,
       "Asia/Hong_Kong",
