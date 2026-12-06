@@ -10,7 +10,7 @@ import { type FiredAlertInput } from "./fired-log";
 import { firedAlertAction } from "./fired-open";
 import { formatIvLevel, IV_LEVEL_NAMES, researchAlertDescription } from "./research-builder";
 import { readResearchRule, type IvLevelMetric, type ResearchAlertConfig } from "./research-rules";
-import { formatReaderClockLabel, readerDate } from "../../../../utils/utc-time";
+import { formatReaderClockLabel, parseInstant, readerDate } from "../../../../utils/utc-time";
 
 /** OVDV's 1M fixed tenor: the constant maturity an IV level rule reads. */
 const IV_LEVEL_TENOR = { label: "1M", years: 30 / 365 };
@@ -175,7 +175,7 @@ export function ivLevelCheckText(rule: Pick<EventAlertRule, "value">, check: IvL
   if (!check) return "Not checked yet";
   const metric = readResearchRule("iv_level", rule.value)?.metric as IvLevelMetric | undefined;
   if (check.value == null || !metric) return check.error ? `No usable reading: ${check.error}` : "No usable reading";
-  const quoted = check.quoteAt ? Date.parse(check.quoteAt) : Number.NaN;
+  const quoted = check.quoteAt ? parseInstant(check.quoteAt) : Number.NaN;
   const when = Number.isFinite(quoted) ? `quotes ${readerDate(quoted).slice(5)} ${formatReaderClockLabel(quoted)}` : null;
   return [formatIvLevel(metric, check.value), [when, check.source].filter(Boolean).join(", ")].filter(Boolean).join(" · ");
 }

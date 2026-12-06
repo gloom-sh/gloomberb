@@ -19,7 +19,7 @@ import {
 } from "../../../../../market-data/ah-pair";
 import { mayBeAhLine } from "./ah";
 import { errorMessage } from "../../../../../utils/errors";
-import { formatReaderDayTime } from "../../../../../utils/utc-time";
+import { formatReaderDayTime, parseInstant } from "../../../../../utils/utc-time";
 import { MISSING_VALUE } from "../../../../../utils/format";
 
 /** Words that ask for this report's figures without being its code: `fn CCL` answers with ADR. */
@@ -156,7 +156,7 @@ const INPUT_COLUMNS = [
 
 /** An input's time as the tab draws it (its `asOf`), from the instant the row exports. */
 function inputTimeText(value: unknown): string {
-  const time = typeof value === "string" ? Date.parse(value) : Number.NaN;
+  const time = typeof value === "string" ? parseInstant(value) : Number.NaN;
   return Number.isFinite(time) ? formatReaderDayTime({ time, dateOnly: false }) : MISSING_VALUE;
 }
 

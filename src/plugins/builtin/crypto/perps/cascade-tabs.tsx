@@ -13,7 +13,7 @@ import { depthCell, depthColumns, depthFigures, depthFreshness, depthHistoryCoun
 import { cachedPerpsDepth, cachedPerpsLiquidations, loadPerpsDepth, loadPerpsLiquidations } from "./client";
 import { compact, readerStamp } from "./model";
 import { useFreshnessStatusLine } from "./status-line";
-import { readerZoneLabel } from "../../../../utils/utc-time";
+import { parseInstant, readerZoneLabel } from "../../../../utils/utc-time";
 
 export interface CascadeTabProps {
   /** The base asset the tab shows, shared with Compare. */
@@ -27,7 +27,7 @@ export interface CascadeTabProps {
   onOpenMarket: (marketId: string) => void;
 }
 
-const stamp = (s: string | null | undefined) => s ? `${readerStamp(s)} ${readerZoneLabel(Date.parse(s))}` : "";
+const stamp = (s: string | null | undefined) => s ? `${readerStamp(s)} ${readerZoneLabel(parseInstant(s))}` : "";
 const magnitude = (n: number) => compact(Math.abs(n));
 const HOUR = 3_600_000;
 

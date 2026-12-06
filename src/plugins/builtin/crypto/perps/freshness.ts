@@ -2,7 +2,7 @@ import type { PerpBoardRow } from "../../../../api-client/perps";
 import type { HeadlessPaneFreshness } from "../../../../types/headless";
 import { readAsOne, rowReadAt, type PerpOpenInterest } from "../../../../market-data/perpetual-open-interest";
 import { venueName, venuesOf } from "./model";
-import { formatReaderClock, formatReaderWeekdayTime, readerDate, readerZoneLabel } from "../../../../utils/utc-time";
+import { formatReaderClock, formatReaderWeekdayTime, parseInstant, readerDate, readerZoneLabel } from "../../../../utils/utc-time";
 
 type Dated = Pick<PerpBoardRow, "venue" | "observedAt" | "stale"> & PerpOpenInterest;
 type Funded = Pick<PerpBoardRow, "venue" | "fundingRate" | "fundingRate8h" | "fundingKind" | "nextFundingAt">;
@@ -22,7 +22,7 @@ function paysText(rows: readonly Funded[], now: number): string | null {
   const venuesAt = new Map<number, Funded[]>();
   let unknown = false;
   for (const row of rows) {
-    const at = row.nextFundingAt ? Date.parse(row.nextFundingAt) : Number.NaN;
+    const at = row.nextFundingAt ? parseInstant(row.nextFundingAt) : Number.NaN;
     if (!Number.isFinite(at) || at < now) unknown = true;
     else venuesAt.set(at, [...venuesAt.get(at) ?? [], row]);
   }

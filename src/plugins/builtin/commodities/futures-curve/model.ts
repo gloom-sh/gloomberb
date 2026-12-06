@@ -10,7 +10,7 @@ import { MISSING_VALUE, formatPercentileRank } from "../../../../utils/format";
 import { formatDay, formatDayTime } from "../../../../components/ui/day-cell";
 import { formatThirtySeconds } from "../../../../market-data/market/format";
 import { cryptoPairCoin, isFuturesSymbol } from "../../shared/crypto-pair";
-import { formatReaderAt, formatReaderClock, formatReaderClockLabel, formatReaderTime, formatUtcDayTime, newestReportTime, oldestReportTime, parseReportTime, readerDate } from "../../../../utils/utc-time";
+import { formatReaderAt, formatReaderClock, formatReaderClockLabel, formatReaderTime, formatUtcDayTime, newestReportTime, oldestReportTime, parseInstant, parseReportTime, readerDate } from "../../../../utils/utc-time";
 import type { HeadlessPaneFreshness } from "../../../../types/plugin";
 import { zonedDateKey, zonedDateTimeParts, zonedWallClockToUtcMs } from "../../../../utils/zoned-date-time";
 import { isPublishedFuturesClosure } from "../../../../market-data/published-futures-sessions";
@@ -548,7 +548,7 @@ export function curveBasisPercent(value: number | null, decimals: number): strin
 export function curveSpotLabel(spot: CurveSpot, root: string, now: number): string {
   const decimals = curvePriceDecimals(root);
   const price = spot.price == null ? MISSING_VALUE : spot.price.toLocaleString("en-US", { minimumFractionDigits: decimals, maximumFractionDigits: decimals });
-  const at = spot.asOf ? Date.parse(spot.asOf) : Number.NaN;
+  const at = spot.asOf ? parseInstant(spot.asOf) : Number.NaN;
   return `spot ${spot.symbol} ${price} · ${Number.isFinite(at) ? formatReaderAt(at, now) : MISSING_VALUE}`;
 }
 
@@ -607,7 +607,7 @@ export function curveCache(data: Pick<FuturesCurvePayload, "cached" | "fetchedAt
 
 /** `cached curve read 05:55 SGT, 9 h old` on the reader's clock, with the date when the copy is not from the clock's day. */
 function cachedCurveReason(cache: CurveCache): string {
-  const read = Date.parse(cache.fetchedAt);
+  const read = parseInstant(cache.fetchedAt);
   const minutes = Math.max(0, Math.floor((cache.now - read) / MINUTE_MS));
   return `cached curve read ${formatReaderAt(read, cache.now)}, ${gapText(minutes)} old`;
 }

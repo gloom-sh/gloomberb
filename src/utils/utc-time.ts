@@ -29,7 +29,26 @@ export function isZonedIsoDateTime(value: string): boolean {
   return ZONED_ISO_DATE_TIME.test(value);
 }
 
-/** Reads a Date, epoch milliseconds, an ISO date or a zoned ISO date and time. */
+/** An ISO date and time that names no zone (`2026-12-04T20:00`, `2026-12-04 20:00:00`). */
+const ZONELESS_ISO_DATE_TIME = /^(\d{4}-\d{2}-\d{2})[T ](\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?)$/;
+
+/**
+ * Epoch milliseconds for a time written as text, NaN when it names none: what to read a time
+ * with before it goes on the reader's clock. A date and time that names no zone is UTC, as every
+ * service writes its times and as each hour key cut from one (`2026-12-04T20:00`) meant; `Date.parse`
+ * reads it on the host's clock, so the time it then draws is off by the host's offset.
+ */
+export function parseInstant(text: string): number {
+  const trimmed = text.trim();
+  const zoneless = ZONELESS_ISO_DATE_TIME.exec(trimmed);
+  return Date.parse(zoneless ? `${zoneless[1]}T${zoneless[2]}Z` : trimmed);
+}
+
+/**
+ * Reads a Date, epoch milliseconds, an ISO date or a zoned ISO date and time. A date and time
+ * with no zone is refused (null), so the formatters built on it print such text as it is, never
+ * on a clock guessed for it.
+ */
 export function parseReportTime(value: unknown): ReportTime | null {
   if (value instanceof Date) {
     const time = value.getTime();

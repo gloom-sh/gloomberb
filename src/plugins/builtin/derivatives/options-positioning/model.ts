@@ -1,6 +1,6 @@
 import { MISSING_VALUE, formatCompact, formatCompactAmount } from "../../../../utils/format";
 import { formatExpDate, formatStrikeLabel } from "../../../../utils/options";
-import { formatReaderClock, formatReaderClockLabel, formatReaderTime, formatReaderWeekdayTime, readerDate, readerZoneLabel } from "../../../../utils/utc-time";
+import { formatReaderClock, formatReaderClockLabel, formatReaderTime, formatReaderWeekdayTime, parseInstant, readerDate, readerZoneLabel } from "../../../../utils/utc-time";
 import {
   formatModelSpotPrice,
   formatSpotTime,
@@ -89,7 +89,7 @@ export const expiryLabel = (date: string) => formatExpDate(dateSeconds(date));
 
 /** `16:00 SGT`: the time an expiry settles on the reader's clock, when the venue states one apart from its day (Deribit); null otherwise. */
 export function settlementTime(expiresAt: string | null | undefined): string | null {
-  const at = expiresAt ? Date.parse(expiresAt) : Number.NaN;
+  const at = expiresAt ? parseInstant(expiresAt) : Number.NaN;
   if (!Number.isFinite(at) || at % 86_400_000 === 0) return null;
   return formatReaderClockLabel(at);
 }
@@ -157,7 +157,7 @@ function positioningModelSpot(spot: number, at: number, basis?: "close"): Option
  */
 export function positioningSpotDetail(spot: number | null | undefined, spotAsOf: string | null | undefined, venue?: string, basis?: "close"):
   { detail?: string; detailVariants?: string[] } {
-  const at = spotAsOf ? Date.parse(spotAsOf) : Number.NaN;
+  const at = spotAsOf ? parseInstant(spotAsOf) : Number.NaN;
   if (spot == null || !Number.isFinite(at)) return {};
   // A coin trades around the clock: its spot is the venue's index at a time, with no session.
   if (venue) {
@@ -171,14 +171,14 @@ export function positioningSpotDetail(spot: number | null | undefined, spotAsOf:
 
 /** The spot as a report says it: `770.88 pre-market Wed 21 Oct 09:35 UTC`, `770.10 last Wed 21 Oct 14:05 UTC`, `7,722.60 close Tue 27 Oct`. */
 export function formatPositioningSpot(spot: number | null | undefined, spotAsOf: string | null | undefined, venue?: string, basis?: "close"): string {
-  const at = spotAsOf ? Date.parse(spotAsOf) : Number.NaN;
+  const at = spotAsOf ? parseInstant(spotAsOf) : Number.NaN;
   if (spot == null || !Number.isFinite(spot)) return MISSING_VALUE;
   if (venue) return Number.isFinite(at) ? `${formatLevel(spot)} ${venue} index ${formatReaderTime(new Date(at).toISOString())}` : formatLevel(spot);
   return Number.isFinite(at) ? `${formatLevel(spot)} ${modelSpotLabel(positioningModelSpot(spot, at, basis))}` : formatLevel(spot);
 }
 
 const instant = (value: string | null | undefined) => {
-  const at = value ? Date.parse(value) : Number.NaN;
+  const at = value ? parseInstant(value) : Number.NaN;
   return Number.isFinite(at) ? at : null;
 };
 /** `Wed 16:34 SGT`, on the reader's clock. */

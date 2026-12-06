@@ -110,7 +110,7 @@ import {
 } from "./strike-window";
 import { logFailure } from "../../../../utils/log-failure";
 import { timestampFooterSegment } from "../../../../components/layout/pane/footer/freshness";
-import { formatReaderClockLabel } from "../../../../utils/utc-time";
+import { formatReaderClockLabel, parseInstant } from "../../../../utils/utc-time";
 
 /** The summary strip and analytics recompute from live quotes at most this often. */
 const OPTIONS_SUMMARY_THROTTLE_MS = 1_000;
@@ -653,7 +653,7 @@ export function OptionsView({ width, height, focused, nestedInTabs = false, ivRa
     role: "report-notice",
     label: "Quote coverage",
     getMetadata: () => {
-      const stored = snapshot.asOf ? `Stored snapshot ${formatSpotTime(Date.parse(snapshot.asOf))}${snapshot.status === "stale" ? " (stale)" : ""}.`
+      const stored = snapshot.asOf ? `Stored snapshot ${formatSpotTime(parseInstant(snapshot.asOf))}${snapshot.status === "stale" ? " (stale)" : ""}.`
         : "Stored snapshot time not reported.";
       return {
         text: `${fullLive ? "Visible bids/asks are real-time." : "Visible bids/asks mix real-time and snapshot quotes."} ${stored}`,

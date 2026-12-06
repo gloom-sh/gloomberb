@@ -20,7 +20,7 @@ import {
 import { stackedSupply, supplyByCode, supplyFailure, supplyHistoryRows, supplySummaryLine } from "./supply";
 import { argumentText, enumOption, limitOption } from "../../shared/headless-options";
 import { compactCell, fixedCell, numCell } from "../../shared/headless-columns";
-import { formatReaderTime } from "../../../../utils/utc-time";
+import { formatReaderTime, parseInstant } from "../../../../utils/utc-time";
 
 const NO_QUOTES = new Map();
 const number = (value: unknown) => (typeof value === "number" ? value : null);
@@ -29,7 +29,7 @@ const compact = compactCell({ fixedDecimals: true });
 const text = (key: string) => (_value: unknown, row: Record<string, unknown>) => String(row[key] ?? "—");
 /** Exports keep the UTC date and time; the text table reads `Sat 11:30` on the reader's clock, the weekday enough inside 24 hours. */
 const isoMinute = (value: unknown) => typeof value === "string" ? `${value.slice(0, 16).replace("T", " ")} UTC` : "";
-const dayTime = (value: unknown) => formatDayRangeTime(typeof value === "string" ? Date.parse(value) : null);
+const dayTime = (value: unknown) => formatDayRangeTime(typeof value === "string" ? parseInstant(value) : null);
 const signedCompact = numCell((value) => formatCompactAmount(value, { signed: true }));
 const share = fixedCell(2, { suffix: "%" });
 

@@ -8,7 +8,7 @@ import { refusedLock } from "../../shared/cloud-denied";
 import { ALERT_TABS, ALERTS_PLUGIN_ID } from "./constants";
 import { eventWhen, needsSignInNote, ruleState } from "./event-rows";
 import { checkedOnlyWithPro, checksProRules, needsProNote } from "./pro-rules";
-import { readerTimeZone } from "../../../../utils/utc-time";
+import { parseInstant, readerTimeZone } from "../../../../utils/utc-time";
 import { eventAlertTarget, type EventAlertRule } from "./events";
 import {
   alertBenchmarkListing,
@@ -104,7 +104,7 @@ const EVENT_COLUMNS: HeadlessPaneColumn[] = [
 
 const minute = (value: unknown) => text(value).slice(0, 16).replace("T", " ");
 /** `minute` on the reader's clock, for the text, whose header names the zone. */
-const readerMinute = (value: unknown) => text(value) ? alertMinute(Date.parse(text(value))) : "";
+const readerMinute = (value: unknown) => text(value) ? alertMinute(parseInstant(text(value))) : "";
 const valueText = (value: unknown, row: HeadlessPaneRow) => formatAlertHistoryValue(
   typeof value === "number" ? value : null, text(row.kind), text(row.unit),
 ) ?? "";

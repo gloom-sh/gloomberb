@@ -3,10 +3,10 @@ import { formatMonthYear } from "../../../../utils/datetime-format";
 import { MISSING_VALUE } from "../../../../utils/format";
 import type { RateMeeting, RatePathPayload } from "../../../../api-client/rates";
 import type { CurveSeries } from "../../../../components/chart/curve/model";
-import { readerZoneLabel } from "../../../../utils/utc-time";
+import { parseInstant, readerZoneLabel } from "../../../../utils/utc-time";
 
 /** A day as its date, an instant on the reader's clock, its zone named. */
-const formatStamp = (value: string) => value.includes("T") ? `${formatDayTime(value)} ${readerZoneLabel(Date.parse(value))}` : formatDay(value);
+const formatStamp = (value: string) => value.includes("T") ? `${formatDayTime(value)} ${readerZoneLabel(parseInstant(value))}` : formatDay(value);
 
 /** Newest and oldest observation timestamps across priced meetings and available futures contracts. */
 export function ratePathDateRange(data: Pick<RatePathPayload, "asOf" | "meetings" | "fedFunds" | "sofr">): {

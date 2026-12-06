@@ -68,7 +68,7 @@ import {
   historyExportUnit, historyFlagNote, historyMissingPeriodsNote, historyPriceDecimals, historyUnit, quotedPriceDivisor,
   historyBarStatusNote, historyContractDrawdown, historyRollNote, historyRows, historyThinNote,
 } from "../../../../cli/history-rows";
-import { formatReaderClock, formatReaderTime, readerDate } from "../../../../utils/utc-time";
+import { formatReaderClock, formatReaderTime, parseInstant, readerDate } from "../../../../utils/utc-time";
 import { closeMoves, maxDrawdownText, measuredUntil } from "../../../../utils/max-drawdown";
 import { isFuturesInstrument, loadFuturesContractTerms } from "../../../../market-data/futures-contract";
 import { isContinuousFuture } from "../../../../market-data/futures-roll-returns";
@@ -91,7 +91,7 @@ import {
 
 /** An intraday bar's ISO time to the minute on the reader's clock (`2026-10-23 21:30`), under a header that names the zone. */
 function readerMinuteText(value: unknown): string {
-  const at = Date.parse(String(value));
+  const at = parseInstant(String(value));
   return Number.isFinite(at) ? `${readerDate(at)} ${formatReaderClock(at)}` : String(value);
 }
 

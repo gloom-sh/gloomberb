@@ -21,7 +21,9 @@ import type { HeadlessPaneContext } from "../types/plugin";
 import { createTestDataProvider, createTestQuote } from "../test-support/data-provider";
 import type { PaneFooterSegment } from "../components/layout/pane/footer";
 import { combinePaneFooterRegistrations, fitPaneFooterInfo, footerTimeText, hasPaneFooterContent, savedCopyFooterSegment } from "../components/layout/pane/footer/model";
-import { pictureClockZone, readerClockZone, setReaderClockZone, subscribeReaderClockZone } from "../utils/utc-time";
+import { formatReaderTime, parseInstant, pictureClockZone, readerClockZone, setReaderClockZone, subscribeReaderClockZone } from "../utils/utc-time";
+import { formatClockTime, formatDetailDate, formatShortDate } from "../utils/datetime-format";
+import { formatDayTime } from "../utils/day-format";
 import { newsTimeCell, newsTimeZoneLabel } from "../plugins/builtin/markets/news/wire/news/row";
 import { quoteMonitorRow } from "../plugins/builtin/equities/ticker-detail/quote-monitor/rows";
 
@@ -545,6 +547,33 @@ describe("serializeCliResult", () => {
       setReaderClockZone(null);
       expect(pictureClockZone()).toBe("UTC");
     } finally {
+      setReaderClockZone(null);
+    }
+  });
+
+  test("a date and time that names no zone is UTC on the reader's clock, never the host's, or is printed as it is", () => {
+    // fn PERP's Long % note cut its bucket to `2026-12-04T20:00` and read it on the host's clock: "04 Dec 20:00 SGT" on a Singapore host.
+    const hostZone = new Intl.DateTimeFormat().resolvedOptions().timeZone;
+    const instant = Date.parse("2026-12-04T20:00:00Z");
+    process.env.TZ = "America/Los_Angeles";
+    try {
+      setReaderClockZone("Asia/Singapore");
+      for (const text of ["2026-12-04T20:00", "2026-12-04T20:00:00", "2026-12-04 20:00:00.000", " 2026-12-04T20:00 "]) {
+        expect(parseInstant(text)).toBe(instant);
+        expect(formatDayTime(text)).toBe("05 Dec 2026 04:00");
+        expect(formatClockTime(text)).toBe("04:00");
+        expect(formatShortDate(text, { year: false })).toBe("5 Dec");
+        expect(formatDetailDate(text)).toBe("5 Dec 2026, 04:00 SGT");
+        // The report formatters, which also tell a time from other text, leave it as written rather than guess its clock.
+        expect(formatReaderTime(text)).toBe(text);
+      }
+      // A zone or offset it names is kept, and a date alone is that day's UTC midnight, as before.
+      expect(parseInstant("2026-12-05T04:00:00+08:00")).toBe(instant);
+      expect(parseInstant("2026-12-04T20:00:00.000Z")).toBe(instant);
+      expect(parseInstant("2026-12-04")).toBe(Date.parse("2026-12-04T00:00:00Z"));
+      expect(parseInstant("not a time")).toBeNaN();
+    } finally {
+      process.env.TZ = hostZone;
       setReaderClockZone(null);
     }
   });

@@ -47,7 +47,7 @@ import type { ResolvedPaneFunction } from "./resolver";
 import { isRecord } from "../../utils/guards";
 import { displayTickerKey } from "../../utils/exchanges";
 import { splitSymbolWords } from "../symbol-args";
-import { assertUtcHeaderReadsUtc, formatReaderClock, formatReaderSpan, formatReaderTime, readerDate, readerZoneLabel } from "../../utils/utc-time";
+import { assertUtcHeaderReadsUtc, formatReaderClock, formatReaderSpan, formatReaderTime, parseInstant, readerDate, readerZoneLabel } from "../../utils/utc-time";
 import { formatDay } from "../../utils/day-format";
 import { MISSING_VALUE, formatCompact, formatSignificant } from "../../utils/format";
 import { deriveHeadlessFreshness, formatFreshnessLine, staleRowsText, withSavedCopy, type ReportFreshness } from "./freshness";
@@ -444,7 +444,7 @@ const ISO_INSTANT = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-
  * carries them (tape prints), never SIP nanoseconds.
  */
 function displayInstant(value: string): string {
-  const time = Date.parse(value);
+  const time = parseInstant(value);
   if (!Number.isFinite(time)) return value;
   const iso = new Date(time).toISOString();
   if (iso.slice(17, 23) === "00.000") return displayTime(time);

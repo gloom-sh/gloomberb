@@ -18,7 +18,7 @@ import {
   GPU_SETTLE_SECTION, gpuAvailability, gpuBoardSections, gpuChange, gpuChangeColor, gpuChangesLocked, gpuChangeWindows, gpuHeadline, gpuPrice, gpuPriceLadder,
   gpuSettleRows, gpuShortSource, gpuSameDay, gpuSparklineSeries, gpuTime, gpuVariant, isGpuSettleRow, type GpuBoardItem, type GpuChangeKey,
 } from "./model";
-import { formatReaderClock } from "../../../../utils/utc-time";
+import { formatReaderClock, parseInstant } from "../../../../utils/utc-time";
 
 type BoardRow = SectionedRow<GpuBoardItem>;
 const rowKey = (row: BoardRow) => row.key;
@@ -165,7 +165,7 @@ export function GpuBoard({ rows, settles, models, asOf, model, setModel, selecte
         </Box> };
       }
       // The board's own day goes without saying; an older observation names its day.
-      case "asof": return { text: row.stale ? "stale" : gpuSameDay(row.observedAt, asOf) ? formatReaderClock(Date.parse(row.observedAt)) : gpuTime(row.observedAt, true), value: row.observedAt,
+      case "asof": return { text: row.stale ? "stale" : gpuSameDay(row.observedAt, asOf) ? formatReaderClock(parseInstant(row.observedAt)) : gpuTime(row.observedAt, true), value: row.observedAt,
         color: row.stale ? colors.warning : colors.textDim, keepColorWhenSelected: row.stale };
       default: return EMPTY_TABLE_CELL;
     }
@@ -199,7 +199,7 @@ export function GpuBoard({ rows, settles, models, asOf, model, setModel, selecte
         const value = settle[column.id];
         return value == null ? { text: MISSING_VALUE, value: null, color: colors.textMuted } : { text: gpuChange(value), value, color: gpuChangeColor(value, colors) };
       }
-      case "asof": return { text: gpuSameDay(settle.settleAt, asOf) ? formatReaderClock(Date.parse(settle.settleAt)) : gpuTime(settle.settleAt, true),
+      case "asof": return { text: gpuSameDay(settle.settleAt, asOf) ? formatReaderClock(parseInstant(settle.settleAt)) : gpuTime(settle.settleAt, true),
         value: settle.settleAt, color: colors.textDim };
       default: return EMPTY_TABLE_CELL;
     }

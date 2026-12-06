@@ -4,7 +4,7 @@ import { quotedFxPair } from "./currency-pair";
 import { resolveCurrencyUnit } from "./currency-units";
 import { isUsListingExchange } from "./exchanges";
 import { formatCompact } from "./format";
-import { formatReaderTime } from "./utc-time";
+import { formatReaderTime, parseInstant } from "./utc-time";
 
 export const RETRACTABLE_VALUATION_FIELDS = ["enterpriseValue", "enterpriseToRevenue"] as const;
 /** Every field a source can retract: the valuation fields, and a receipt's market cap (`marketCapUnavailable`). */
@@ -525,7 +525,7 @@ export function ttmAtAppRate<T extends Fundamentals>(fundamentals: T, rate: AppF
 function conversionTime(asOf: string | undefined): string | undefined {
   if (!asOf) return undefined;
   if (ISO_DAY.test(asOf)) return asOf;
-  const time = Date.parse(asOf);
+  const time = parseInstant(asOf);
   return Number.isFinite(time) ? formatReaderTime(new Date(time)) || undefined : undefined;
 }
 

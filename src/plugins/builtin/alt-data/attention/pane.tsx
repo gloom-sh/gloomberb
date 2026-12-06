@@ -19,7 +19,7 @@ import { useAttentionEvidence } from "./evidence";
 import { cachedAttention, loadAttention } from "./client";
 import { listingCell, missingCell, shareCell, signedColor } from "../../shared/research-cells";
 import { ATTENTION_TABS, attentionRows, attentionTab, attentionWindow, COLUMNS, date, emptyAttention, GROUP_COLUMNS, HISTORY_COLUMNS, historyPoints, hour, number, rowCell, signed, WINDOWS } from "./model";
-import { formatReaderClockLabel, readerDate } from "../../../../utils/utc-time";
+import { formatReaderClockLabel, parseInstant, readerDate } from "../../../../utils/utc-time";
 
 type DetailRow = Omit<AttentionRow, "researchUnits" | "rank" | "sharePct" | "baselinePeriods"> & {
   researchUnits: number | null; rank: number | null; sharePct: number | null; baselinePeriods: number | null;
@@ -44,7 +44,7 @@ function History({ row, width, height, focused, preview }: { row: DetailRow; wid
     rootBefore={<ChartTableHeader width={width} height={height} tableRows={points.length} tableColumns={HISTORY_COLUMNS}
       figures={[{ id: "research", label: "Research hours", value: number(row.researchUnits) },
         { id: "z", label: "Latest-hour Z", value: signed(row.zScore), ...(row.zScore != null && row.zScore >= 2 ? { tone: "warning" as const } : {}) },
-        ...(row.priceChangePct != null ? [{ id: "price", label: "Price move", value: signed(row.priceChangePct, "%"), color: signedColor(row.priceChangePct, colors), detail: row.marketAsOf ? formatReaderClockLabel(Date.parse(row.marketAsOf)) || undefined : undefined }] : [])]}
+        ...(row.priceChangePct != null ? [{ id: "price", label: "Price move", value: signed(row.priceChangePct, "%"), color: signedColor(row.priceChangePct, colors), detail: row.marketAsOf ? formatReaderClockLabel(parseInstant(row.marketAsOf)) || undefined : undefined }] : [])]}
       chart={{ series: points.length >= 3 ? series : [], viewport: points.length >= 3 ? { start: new Date(points.at(-1)!.bucketStart), end: new Date(Date.parse(points[0]!.bucketStart) + 3_600_000) } : undefined, formatValue: (value) => number(value), remoteKind: "attention-history", ...link,
         empty: preview ? "Pro unlocks published history." : "No hourly history published yet." }} />}
     renderCell={(point, column) => column.id === "bucketStart" ? { text: hour(point.bucketStart), value: point.bucketStart }
@@ -57,8 +57,8 @@ function Evidence({ row, data, width, height }: { row: DetailRow; data: Attentio
   const host = useRendererHost();
   const [selectedHour] = usePluginPaneState<string | null>("attention:hour", null);
   const point = row.history.find((entry) => entry.bucketStart === selectedHour) ?? row.history.at(-1);
-  const periodEnd = Date.parse(row.evidence.periodEnd);
-  const sameDay = readerDate(Date.parse(row.evidence.periodStart)) === readerDate(periodEnd);
+  const periodEnd = parseInstant(row.evidence.periodEnd);
+  const sameDay = readerDate(parseInstant(row.evidence.periodStart)) === readerDate(periodEnd);
   const period = sameDay ? `${hour(row.evidence.periodStart)} to ${formatReaderClockLabel(periodEnd)}` : `${hour(row.evidence.periodStart)} to ${date(row.evidence.periodEnd)}`;
   const latest = point?.bucketStart === row.history.at(-1)?.bucketStart;
   return <ScrollBox scrollY width={width} height={desktop ? undefined : height} flexGrow={1} flexBasis={0} contentOptions={{ paddingX: 1 }}>

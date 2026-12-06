@@ -6,7 +6,7 @@ import { getTableWidth, markHiddenTableColumns } from "../../../../components/ui
 import type { HeadlessPaneFreshness } from "../../../../types/headless";
 import type { ThemeColors } from "../../../../theme/colors";
 import { compact, price, readerStamp, venueName } from "./model";
-import { formatReaderClock, readerDate, readerZoneLabel } from "../../../../utils/utc-time";
+import { formatReaderClock, parseInstant, readerDate, readerZoneLabel } from "../../../../utils/utc-time";
 
 // Liquidations and order book depth of one base asset across the venues: the Liquidations and Depth tabs, their
 // text report and their charts read these, so the pane and `fn PERP` always agree.
@@ -91,7 +91,7 @@ export const printKey = (row: PerpLiquidationPrint) => `${row.marketId}:${row.ev
 export function printCellText(row: PerpLiquidationPrint, id: PrintColumnId): string {
   if (id === "eventAt") return stamp(row.eventAt, true);
   // To the second on the reader's clock, as its header (`Received SGT`) says; the cell exports the instant.
-  if (id === "receivedAt") return formatReaderClock(Date.parse(row.receivedAt), true) || MISSING_VALUE;
+  if (id === "receivedAt") return formatReaderClock(parseInstant(row.receivedAt), true) || MISSING_VALUE;
   if (id === "venue") return venueName(row.venue);
   if (id === "symbol") return row.symbol;
   if (id === "side") return row.side === "long" ? "Long" : "Short";
@@ -117,8 +117,8 @@ const isRecent = (since: string | null, from: string) => !!since && Date.parse(s
 /** The four totals; a window that reaches back before collection started says when it starts. */
 export function liquidationFigures(data: PerpLiquidationsPayload, colors: Colors): StatItem[] {
   // The date only when collection started on another of the reader's days, so the detail fits beside every figure.
-  const begun = data.collectingSince ? Date.parse(data.collectingSince) : Number.NaN;
-  const started = Number.isFinite(begun) && readerDate(begun) === readerDate(Date.parse(data.asOf)) ? formatReaderClock(begun) : stamp(data.collectingSince);
+  const begun = data.collectingSince ? parseInstant(data.collectingSince) : Number.NaN;
+  const started = Number.isFinite(begun) && readerDate(begun) === readerDate(parseInstant(data.asOf)) ? formatReaderClock(begun) : stamp(data.collectingSince);
   const since = isRecent(data.collectingSince, data.from) ? `since ${started} ${readerZoneLabel(begun)}` : undefined;
   const day = isRecent(data.collectingSince, new Date(Date.parse(data.asOf) - 86_400_000).toISOString()) ? since : undefined;
   // The tab and the chart's legend say these are liquidated positions; the label names the side and the window.
@@ -141,7 +141,7 @@ export const printHour = (row: PerpLiquidationPrint) => new Date(Math.floor(Date
 /** The streams that are down, with when each last reported: `Bybit stream down since 26 Oct 14:52 SGT`. Empty while every one is live. */
 export function downStreams(data: Pick<PerpLiquidationsPayload, "streams">): string[] {
   return [...data.streams].sort((a, b) => venueOrder(a.venue) - venueOrder(b.venue)).filter((stream) => stream.state !== "live")
-    .map((stream) => `${venueName(stream.venue)} stream down${stream.lastOkAt ? ` since ${stamp(stream.lastOkAt)} ${readerZoneLabel(Date.parse(stream.lastOkAt))}` : ""}`);
+    .map((stream) => `${venueName(stream.venue)} stream down${stream.lastOkAt ? ` since ${stamp(stream.lastOkAt)} ${readerZoneLabel(parseInstant(stream.lastOkAt))}` : ""}`);
 }
 /** Who the figures come from and when they were counted: the venues' streams, tallied up to the server's time. */
 export function liquidationFreshness(data: PerpLiquidationsPayload): HeadlessPaneFreshness {

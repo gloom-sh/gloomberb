@@ -13,7 +13,7 @@ import { dayFirstEntries } from "../../shared/day-entries";
 import { freePreviewNote } from "../../shared/free-preview";
 import { argumentText, enumOption, limitOption } from "../../shared/headless-options";
 import { basisSpotSymbol } from "../../commodities/futures-curve/model";
-import { readerZoneLabel } from "../../../../utils/utc-time";
+import { parseInstant, readerZoneLabel } from "../../../../utils/utc-time";
 
 // Text columns only: the text report shows these, JSON keeps every field of every row. Rates, premiums and
 // changes stay fractions in the rows; `percent` multiplies by 100 so the text agrees with the desktop pane.
@@ -151,12 +151,17 @@ function parityNote(rows: readonly PerpBoardRow[]): string | null {
 }
 /** The hour a note names, as JSON and CSV have always written it (`11-26 00:00`); the text writes it day first (`observed`). */
 const exportedHour = (stamp: string) => `${stamp.slice(5, 10)} ${stamp.slice(11, 16)}`;
+/** The UTC hour a bucket starts, as an instant that names its zone (`2026-12-04T20:00:00Z`), so venues that write it apart share one key. */
+const bucketHour = (bucketAt: string) => {
+  const at = parseInstant(bucketAt);
+  return Number.isFinite(at) ? `${new Date(at).toISOString().slice(0, 16)}:00Z` : null;
+};
 /** When the Long % shares were counted: each venue's hourly bucket, which is not the row's Observed time. */
 function longShareNote(rows: readonly PerpBoardRow[], hour: (stamp: string) => string = exportedHour, zone = "UTC"): string | null {
   const buckets = new Map<string, Set<string>>();
   for (const row of rows) {
-    const bucket = row.longShortRatio?.bucketAt;
-    if (bucket) buckets.set(bucket.slice(0, 16), (buckets.get(bucket.slice(0, 16)) ?? new Set()).add(venueName(row.venue)));
+    const bucket = row.longShortRatio?.bucketAt ? bucketHour(row.longShortRatio.bucketAt) : null;
+    if (bucket) buckets.set(bucket, (buckets.get(bucket) ?? new Set()).add(venueName(row.venue)));
   }
   if (!buckets.size) return null;
   const when = buckets.size === 1 ? `from ${hour([...buckets.keys()][0]!)} ${zone}`

@@ -350,6 +350,9 @@ test("--section picks a report table, unless the function has a section option o
 });
 
 test("fn PERP's board and comparison head Observed with the reader's zone over its times, and export the UTC instant", async () => {
+  // Long % is counted in an hourly bucket the note names on the reader's clock, whatever the host's zone.
+  const longShortRatio = { venue: "binance", definition: "accounts_all", definitionText: "All accounts", period: "1h", longShare: 0.6, shortShare: 0.4,
+    ratio: 1.5, derived: false, bucketAt: "2026-12-04T20:00:00.000Z", observedAt: "2026-12-04T20:00:30.000Z", stale: false };
   const row = {
     marketId: "binance:BTCUSDT", venue: "binance", dex: "", symbol: "BTCUSDT", baseAsset: "BTC", displayName: "BTC-USDT", assetClass: "crypto",
     underlyingSymbol: null, underlyingCurrency: null, quoteCurrency: "USDT", marginCurrency: "USDT", contractType: "linear", priceMultiplier: 1,
@@ -358,7 +361,7 @@ test("fn PERP's board and comparison head Observed with the reader's zone over i
     predictedFundingIntervalHours: null, nextFundingAt: null, openInterestBase: 90_000, openInterestUsd: 7.7e9, volume24hUsd: 2e10, maxLeverage: 125,
     isolatedOnly: false, delisted: false, observedAt: "2026-12-04T20:00:00.000Z", sourceAsOf: "2026-12-04T20:00:00.000Z",
     sourceUrl: "https://www.binance.com/en/futures/BTCUSDT", confidence: "high", qualityFlags: [], stale: false, oiChange1h: null, oiChange24h: 0.02,
-    oiUsdChange1h: null, oiUsdChange24h: null, underlying: null, underlyingPremium: null, closedMarketPremium: null, longShortRatio: null,
+    oiUsdChange1h: null, oiUsdChange24h: null, underlying: null, underlyingPremium: null, closedMarketPremium: null, longShortRatio,
   } as unknown as PerpBoardRow;
   const payload: PerpBoardPayload = { status: "ok", asOf: "2026-12-04T20:00:30.000Z", rows: [row], total: 1, locked: 0, access: "pro" };
   const perps: HeadlessPaneDefinition = { ...perpsHeadless, load: (args, ctx) => perpsHeadless.load(args, { ...ctx,
@@ -366,15 +369,23 @@ test("fn PERP's board and comparison head Observed with the reader's zone over i
   const catalog: PaneFunctionCatalog = { ...registry, panes: new Map([["perps", pane("perps")]]),
     paneTemplates: new Map([["perps-pane", template("PRP", "perps", perps)]]) };
   setReaderClockZone("Asia/Singapore");
-  for (const args of [["PRP"], ["PRP", "BTC", "--tab", "compare"]]) {
-    const report = await buildFunctionReport(await resolvePaneFunction(catalog, context, parsePaneFunctionArgs(args), { strictHeadlessOptions: true }), context, "");
-    // The text reads the observation on the reader's clock and its header says so (it said "Observed UTC" over SGT times).
-    expect(report.text).toContain("Observed SGT");
-    expect(report.text).not.toContain("Observed UTC");
-    expect(report.text).toContain("05 Dec 04:00");
-    // The export keeps the UTC header and the instant.
-    const table = report.tables.tables[0]!;
-    expect(table.rows[0]![table.columns.indexOf("Observed UTC")]).toBe("2026-12-04T20:00:00Z");
+  // A host off UTC, where a time read without its zone moves by the host's offset (the note read "from 04 Dec 20:00 SGT").
+  const hostZone = new Intl.DateTimeFormat().resolvedOptions().timeZone;
+  process.env.TZ = "America/Los_Angeles";
+  try {
+    for (const args of [["PRP"], ["PRP", "BTC", "--tab", "compare"]]) {
+      const report = await buildFunctionReport(await resolvePaneFunction(catalog, context, parsePaneFunctionArgs(args), { strictHeadlessOptions: true }), context, "");
+      // The text reads the observation on the reader's clock and its header says so (it said "Observed UTC" over SGT times).
+      expect(report.text).toContain("Observed SGT");
+      expect(report.text).not.toContain("Observed UTC");
+      expect(report.text).toContain("05 Dec 04:00");
+      expect(report.text).toContain("hourly account bucket from 05 Dec 04:00 SGT");
+      // The export keeps the UTC header and the instant.
+      const table = report.tables.tables[0]!;
+      expect(table.rows[0]![table.columns.indexOf("Observed UTC")]).toBe("2026-12-04T20:00:00Z");
+    }
+  } finally {
+    process.env.TZ = hostZone;
   }
 });
 

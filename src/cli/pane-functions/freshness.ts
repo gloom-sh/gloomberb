@@ -9,7 +9,7 @@ import type {
   HeadlessSnapshotResult,
 } from "../../types/plugin";
 import { joinEnglishList as listText } from "../../utils/format";
-import { formatReaderClock, formatReaderClockLabel, formatReaderTime, parseReportTime, readerDate, readerZoneLabel, type ReportTime } from "../../utils/utc-time";
+import { formatReaderClock, formatReaderClockLabel, formatReaderTime, parseInstant, parseReportTime, readerDate, readerZoneLabel, type ReportTime } from "../../utils/utc-time";
 import { timeZoneLabel, zonedDateKey, zonedDateTimeParts } from "../../utils/zoned-date-time";
 import { isRecord } from "../../utils/guards";
 import { latestRegularSessionClose, readIndexSession, regularSessionCloseOn, sessionCalendarTimeZone } from "../../market-data/market/freshness";
@@ -822,12 +822,12 @@ function onRetrievalDay(time: number, retrievedAt: string): boolean {
 
 /** Whether a calendar date (`2026-10-09`, a session's) is the reader's day the report was built. */
 function onRetrievalDate(date: string, retrievedAt: string): boolean {
-  const built = Date.parse(retrievedAt);
+  const built = parseInstant(retrievedAt);
   return Number.isFinite(built) && date.slice(0, 10) === readerDate(built);
 }
 
 function savedCopyText(savedAt: string, retrievedAt: string): string {
-  const at = Date.parse(savedAt);
+  const at = parseInstant(savedAt);
   if (!Number.isFinite(at)) return "couldn't refresh";
   const time = onRetrievalDay(at, retrievedAt) ? formatReaderClockLabel(at) : timeText(new Date(at).toISOString());
   return `couldn't refresh; saved copy from ${time}`;
@@ -924,29 +924,29 @@ function regularCloseAtOrBefore(stamp: number, venue: string | undefined): strin
 
 /** `Fri 27 Nov 2026, last bar stamped 13:00 ET (regular close 13:00 ET)`: a row observed at or after the close, no span; `undated` leaves the day off. */
 function barStampText(stamp: number, close: string, undated: boolean): string {
-  const span = `last bar stamped ${formatReaderClockLabel(stamp)} (regular close ${formatReaderClockLabel(Date.parse(close))})`;
+  const span = `last bar stamped ${formatReaderClockLabel(stamp)} (regular close ${formatReaderClockLabel(parseInstant(close))})`;
   return undated ? span : `${dayText(readerDate(stamp))}, ${span}`;
 }
 
 /** `Fri 30 Oct 2026, last bar 15:00–16:00 SGT`: the newest bar's span on the reader's clock; `undated` leaves the day off. */
 function barSpanText(open: number, minutes: number, undated: boolean, boundary?: ReportFreshness["barCloseBoundary"]): string {
-  const end = boundary?.session === "regular" ? Date.parse(boundary.at) : open + minutes * 60_000;
+  const end = boundary?.session === "regular" ? parseInstant(boundary.at) : open + minutes * 60_000;
   const range = `${formatReaderClock(open)}–${formatReaderClockLabel(end)}`;
   const span = boundary?.session === "unreported"
-    ? `last bar starts ${formatReaderClockLabel(open)} (regular close ${formatReaderClockLabel(Date.parse(boundary.at))}; bar session not reported)`
+    ? `last bar starts ${formatReaderClockLabel(open)} (regular close ${formatReaderClockLabel(parseInstant(boundary.at))}; bar session not reported)`
     : `last bar ${range}${boundary?.session === "regular" ? " (ends at regular close)" : boundary ? " (includes after-hours)" : ""}`;
   return undated ? span : `${dayText(readerDate(open))}, ${span}`;
 }
 
 /** The reader's day of an ISO instant, `2026-10-11`, or the text as given when it is no time. */
 function readerDateOf(value: string): string {
-  const at = Date.parse(value);
+  const at = parseInstant(value);
   return Number.isFinite(at) ? readerDate(at) : value;
 }
 
 /** Multi-source times on the reader's clock with one zone at the end (`Sun 11 Oct 2026 · Binance 10:15 · Bybit 10:24 SGT`). */
 function sourcesAsOfParts(freshness: ReportFreshness, sources: readonly ReportSourceAsOf[], undated: boolean): string[] {
-  const times = sources.map(({ source, asOf }) => ({ source, at: Date.parse(asOf) }));
+  const times = sources.map(({ source, asOf }) => ({ source, at: parseInstant(asOf) }));
   const newest = times.reduce((latest, { at }) => (at > latest ? at : latest), Number.NEGATIVE_INFINITY);
   const day = readerDate(newest);
   const parts = times.map(({ source, at }) => {
@@ -965,7 +965,7 @@ const twoDigits = (value: number) => String(value).padStart(2, "0");
  */
 function reopenText(market: ReportMarket, now: number, short: boolean): string | null {
   if (!market.reopensAt || !market.reopensOn) return null;
-  const at = Date.parse(market.reopensAt);
+  const at = parseInstant(market.reopensAt);
   if (!Number.isFinite(at)) return null;
   const date = readerDate(at);
   const day = date === readerDate(now) ? "" : at - now > WEEKDAY_ONLY_MS ? `${dayText(date)} ` : `${dayText(date).slice(0, 4)}`;
@@ -1118,7 +1118,7 @@ function datasetLineParts(freshness: ReportFreshness & { asOf: string }, detail:
   const lag = observationAgeMinutes != null ? `${ageText(observationAgeMinutes)} old`
     : freshness.observation ? lagText(lagDays!) : `lag ${lagDays}d`;
   // An observation dated to the minute reads on the reader's clock, its day too; a day stays the day it names.
-  const at = Date.parse(asOf);
+  const at = parseInstant(asOf);
   const timed = observationAgeMinutes != null && Number.isFinite(at);
   const observedOn = timed ? readerDate(at) : asOf.slice(0, 10);
   const timestamp = timed ? ` ${formatReaderClockLabel(at)}` : "";
@@ -1219,7 +1219,7 @@ export function footerDateText(freshness: ReportFreshness): string | null {
   const period = freshness.periodicity;
   if (period && !freshness.referencePeriod && !freshness.periodToDate) return periodText(asOf, period);
   if (freshness.sources?.length) {
-    const newest = Math.max(...freshness.sources.map(({ asOf: at }) => Date.parse(at)).filter(Number.isFinite));
+    const newest = Math.max(...freshness.sources.map(({ asOf: at }) => parseInstant(at)).filter(Number.isFinite));
     const day = Number.isFinite(newest) ? readerDate(newest) : "";
     return !day || onRetrievalDate(day, retrievedAt) ? null : observedDayText(day, retrievedAt);
   }
@@ -1243,7 +1243,7 @@ export function footerDateText(freshness: ReportFreshness): string | null {
 
 function footerStateParts(freshness: ReportFreshness, dated: boolean, short: boolean): string[] {
   if (freshness.savedAt) {
-    const at = Date.parse(freshness.savedAt);
+    const at = parseInstant(freshness.savedAt);
     if (!Number.isFinite(at)) return ["saved copy"];
     const day = onRetrievalDay(at, freshness.retrievedAt) ? "" : `${observedDayText(readerDate(at), freshness.retrievedAt)} `;
     return [`saved copy from ${day}${formatReaderClockLabel(at)}`];

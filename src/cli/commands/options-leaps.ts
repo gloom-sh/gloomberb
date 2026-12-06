@@ -22,6 +22,7 @@ import {
   loadOptionModelInputs, loadUnderlyingFinancials, OPTION_MODEL_RATE, valueChainAtModelSpot,
 } from "./options-chain";
 import { takeFlag, takeOption } from "./command-utils";
+import { parseInstant } from "../../utils/utc-time";
 
 /**
  * `gloom options <symbol...> --leaps`: long-dated contracts ranked across symbols for a stock
@@ -828,7 +829,7 @@ export async function runLeapsScreen(
   const capped = format === "text" && rowLimit == null && tail == null && rows.length > LEAPS_TEXT_ROWS;
   const describe = (data: readonly LeapsRow[]) => {
     const closes = new Set(data.filter((row) => row.spotBasis === "close").map((row) =>
-      `${row.symbol} ${formatModelSpotPrice(row.spot)} (${formatSpotTime(Date.parse(row.spotAsOf))})`));
+      `${row.symbol} ${formatModelSpotPrice(row.spot)} (${formatSpotTime(parseInstant(row.spotAsOf))})`));
     const criteriaLine = describeLeapsCriteria(criteria)
       + (closes.size ? `\nRegular closes used: ${[...closes].join("; ")}.` : "");
     const underlying = underlyingTable(symbols, criteria.columns);

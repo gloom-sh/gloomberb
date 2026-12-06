@@ -51,7 +51,7 @@ import {
 import { enumOption, limitOption, offsetOption, REPORT_FILTER } from "../../shared/headless-options";
 import { companyDataNotes } from "../../../../types/company-from";
 import { savedCopyMark, unansweredRefreshError } from "../../../../data/saved-copies";
-import { formatReaderTime, readerClockZone } from "../../../../utils/utc-time";
+import { formatReaderTime, parseInstant, readerClockZone } from "../../../../utils/utc-time";
 
 const optionalErrors = (error: string | null) => error ? [error] : undefined;
 
@@ -129,7 +129,7 @@ function explainDenied(ticker: string | null, context: HeadlessPaneContext) {
 
 /** "2026-10-27 15:45 SGT" on the reader's clock for a call whose start is known, "2026-09-10" for one known by its day. */
 function callDateText(value: unknown, timeKnown: boolean): string {
-  const at = typeof value === "string" ? Date.parse(value) : Number.NaN;
+  const at = typeof value === "string" ? parseInstant(value) : Number.NaN;
   if (!Number.isFinite(at)) return "—";
   return timeKnown ? formatReaderTime(at) : new Date(at).toISOString().slice(0, 10);
 }

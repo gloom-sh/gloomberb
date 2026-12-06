@@ -15,7 +15,7 @@ import {
 } from "../../../../team/model";
 import type { TeamPaneSection } from "../../../../team/pane-request";
 import { formatWeekdayDay } from "../../../../utils/datetime-format";
-import { readerDate } from "../../../../utils/utc-time";
+import { parseInstant, readerDate } from "../../../../utils/utc-time";
 
 /** In the order the number keys pick them: 1 is the feed, where the pane opens. */
 export const TEAM_PANE_SECTIONS: readonly { value: TeamPaneSection; label: string }[] = [
@@ -57,7 +57,7 @@ export function teamActivityTarget(teamId: string, item: TeamActivityItem): Team
  * Yesterday, then the weekday and date, with the year once it is another one.
  */
 export function feedDayLabel(at: string, now = Date.now()): string {
-  const time = new Date(at).getTime();
+  const time = parseInstant(at);
   if (!Number.isFinite(time)) return "Earlier";
   // The reader's days, as the lines' times read (formatClockTime), whatever the host's zone.
   const day = readerDate(time), today = readerDate(now);

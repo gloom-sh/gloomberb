@@ -13,7 +13,7 @@ import { GpuModelQuery, GpuVariantChips } from "./board";
 import { getCachedGpuEvents, loadGpuEvents } from "./client";
 import { isAccessDenied } from "../../../../api-client/errors";
 import { gpuBasisLabel, gpuChange, gpuEventDate, gpuEventSections, gpuPrice, gpuShortSource, gpuVariant } from "./model";
-import { formatReaderClockLabel } from "../../../../utils/utc-time";
+import { formatReaderClockLabel, parseInstant } from "../../../../utils/utc-time";
 import { useReaderClockZone } from "../../../../components/use-reader-clock-zone";
 
 type ChangeRow = SectionedRow<GpuEvent>;
@@ -84,7 +84,7 @@ export function GpuChanges({ models, model, setModel, reloadBoard, width, height
       case "kind": {
         const at = gpuEventDate(event);
         const text = membership ? `Basket ${event.oldMembers?.length ?? 0} → ${event.newMembers?.length ?? 0}`
-          : availability ? "Availability" : event.provenance === "archive" ? "Archived" : event.provenance === "official-history" ? "Published history" : event.origin === "published" ? medium ? "Published rate" : "Published" : `Observed ${formatReaderClockLabel(Date.parse(event.observedAt))}`;
+          : availability ? "Availability" : event.provenance === "archive" ? "Archived" : event.provenance === "official-history" ? "Published history" : event.origin === "published" ? medium ? "Published rate" : "Published" : `Observed ${formatReaderClockLabel(parseInstant(event.observedAt))}`;
         return { text, value: at, color: colors.textDim };
       }
       default: return EMPTY_TABLE_CELL;

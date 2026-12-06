@@ -11,7 +11,7 @@ import type { MarketBoardRow } from "../../../../components/market-board";
 import type { PricePoint } from "../../../../types/financials";
 import type { HeadlessPaneColumn } from "../../../../types/plugin";
 import { MISSING_VALUE, formatPercentileRank } from "../../../../utils/format";
-import { formatReaderClockLabel } from "../../../../utils/utc-time";
+import { formatReaderClockLabel, parseInstant } from "../../../../utils/utc-time";
 
 const YEAR_DAYS = 365;
 /** A level older than this is not the current market. */
@@ -93,7 +93,7 @@ export function cdxDay(index: CdxBoardIndex, now = Date.now()): CdxDay {
 
 /** `16:09 SGT`: a print's time of day on the reader's clock, its zone named. */
 function printClock(instant: string): string | null {
-  const time = Date.parse(instant);
+  const time = parseInstant(instant);
   return Number.isFinite(time) ? formatReaderClockLabel(time) : null;
 }
 

@@ -54,7 +54,7 @@ import {
 } from "./model";
 import type { ScreenDefinition } from "../../../../api-client/equity-screener";
 import { errorMessage } from "../../../../utils/errors";
-import { formatReaderTime } from "../../../../utils/utc-time";
+import { formatReaderTime, parseInstant } from "../../../../utils/utc-time";
 
 /** JSON with a space after each comma and colon, so a wrapped command line breaks between tokens and still pastes. */
 const spacedJson = (definition: ScreenDefinition) =>
@@ -204,7 +204,7 @@ const STATE_LEGEND: ReadonlyArray<{ state: ScreenMetric["state"]; text: string }
 function stampText(stamp: unknown): string {
   if (typeof stamp !== "string" || !stamp) return MISSING_VALUE;
   if (/^\d{4}-\d{2}-\d{2}$/.test(stamp)) return stamp;
-  const time = Date.parse(stamp);
+  const time = parseInstant(stamp);
   return Number.isFinite(time) ? formatReaderTime(time) : stamp;
 }
 

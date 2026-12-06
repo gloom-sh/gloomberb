@@ -3,7 +3,7 @@ import { rankTickerMatches } from "../../../../utils/ticker-match-order";
 import type { AttentionPayload, AttentionPoint, AttentionRow, AttentionWindow } from "../../../../api-client/attention";
 import type { DataTableColumn } from "../../../../components";
 import { countOf, freePreviewNote, previewCantFilter } from "../../shared/free-preview";
-import { formatReaderClock, formatReaderTime, readerDate } from "../../../../utils/utc-time";
+import { formatReaderClock, formatReaderTime, parseInstant, readerDate } from "../../../../utils/utc-time";
 export const ATTENTION_TABS = [{ value: "ranking", label: "Ranking" }, { value: "abnormal", label: "Abnormal" },
   { value: "sectors", label: "Sectors" }, { value: "countries", label: "Countries" }, { value: "history", label: "History" }, { value: "evidence", label: "Evidence" }] as const;
 export type AttentionTab = typeof ATTENTION_TABS[number]["value"];
@@ -13,10 +13,10 @@ export const WINDOWS = [{ value: "now", label: "Now" }, { value: "today", label:
 export const number = (value: number | null | undefined, digits = 0) => value == null ? MISSING_VALUE : value.toLocaleString("en-US", { maximumFractionDigits: digits, minimumFractionDigits: digits });
 export const signed = (value: number | null | undefined, suffix = "") => value == null ? MISSING_VALUE : `${value > 0 ? "+" : ""}${number(value, 2)}${suffix}`;
 /** An instant on the reader's clock, its zone named: `2026-10-09 16:00 SGT`. */
-export const date = (value: string | null | undefined) => value ? formatReaderTime(Date.parse(value)) || value : MISSING_VALUE;
+export const date = (value: string | null | undefined) => value ? formatReaderTime(parseInstant(value)) || value : MISSING_VALUE;
 /** An instant on the reader's clock in a column whose header names the zone: `2026-10-09 16:00`. */
 export const hour = (value: string) => {
-  const at = Date.parse(value);
+  const at = parseInstant(value);
   return Number.isFinite(at) ? `${readerDate(at)} ${formatReaderClock(at)}` : value;
 };
 export const COLUMNS: DataTableColumn[] = [

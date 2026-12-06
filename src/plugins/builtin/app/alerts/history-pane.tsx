@@ -23,13 +23,14 @@ import { alertKindLabel, fetchAlertHistory, type AlertHistoryItem } from "./hist
 import { mergeAlertHistory, owesAlertFigure, type AlertHistoryRow, type AlertHistoryVia } from "./history-rows";
 import { alertMinute, formatAlertHistoryValue, relativeTime } from "./format";
 import { alertTarget, alertViewHints, deliveredAlertSubject, useOpenAlertTarget, type AlertSubject } from "./targets";
+import { parseInstant } from "../../../../utils/utc-time";
 
 /** An ISO instant to the minute on the reader's clock, under a header that names the zone. */
-const stamp = (value: string) => alertMinute(Date.parse(value));
+const stamp = (value: string) => alertMinute(parseInstant(value));
 const itemId = (item: AlertHistoryItem) => item.id;
 const historyRowId = (row: HistoryRow) => row.id;
 const historyRowMoment = (row: HistoryRow) => {
-  const at = Date.parse(row.time);
+  const at = parseInstant(row.time);
   return Number.isFinite(at) ? at : null;
 };
 /** Where a line comes from, in the Via column's few cells. */

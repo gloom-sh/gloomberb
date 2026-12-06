@@ -23,6 +23,7 @@ import { usePlanAccess } from "../../../../api-client/plan-access";
 import { useOpenFilingLink } from "../../shared/open-filing";
 import { useBoundTicker } from "../../shared/ticker-request";
 import { errorMessage } from "../../../../utils/errors";
+import { parseInstant } from "../../../../utils/utc-time";
 
 const FOOTER_ID = "equity-diagnostic";
 /** Width of the "Observed"/"Reading" label column before the layout stacks. */
@@ -531,7 +532,7 @@ export function EquityDiagnosticView({ focused, width, height }: {
   ] : null, [openPlan, openUpgrade, previewShown]);
 
   // The UTC day the report was written (`27 Nov`, with its year when not this one's), when it is not today's.
-  const generatedAt = report ? Date.parse(report.generatedAt) : Number.NaN;
+  const generatedAt = report ? parseInstant(report.generatedAt) : Number.NaN;
   const generatedIso = Number.isFinite(generatedAt) ? new Date(generatedAt).toISOString() : null;
   const todayIso = new Date().toISOString();
   const generatedDay = generatedIso && generatedIso.slice(0, 10) !== todayIso.slice(0, 10)

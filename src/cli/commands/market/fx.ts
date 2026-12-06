@@ -9,7 +9,7 @@ import { type FxCloseReading, dailyFxLeg, fxCloseOnDate } from "../../../market-
 import { zonedDateTimeParts } from "../../../utils/zoned-date-time";
 import type { CliResultColumn } from "../../result";
 import { fxInterventionLatestNote } from "../../../market-data/fx-interventions";
-import { formatReaderClockLabel, formatReaderMoment, readerZoneLabel } from "../../../utils/utc-time";
+import { formatReaderClockLabel, formatReaderMoment, parseInstant, readerZoneLabel } from "../../../utils/utc-time";
 import { rowsFreshness } from "../../freshness";
 import { readFxQuoteRate, fxPairListing, fxQuoteRateObservation, fxQuoteRateMove, METAL_NAMES } from "../../fx-quote-rate";
 import { quoteBarNotes } from "../../../market-data/quotes/intraday-bar";
@@ -64,7 +64,7 @@ function fxCloseBasis(closedAt: ReadonlyArray<string | undefined>): string {
   if (closedAt.length === 0) return "daily FX close";
   if (closedAt.some((at) => !at)) return "daily FX close: the source's day bar, no cutoff time published";
   const clock = (at: string) => {
-    const time = Date.parse(at);
+    const time = parseInstant(at);
     const newYork = zonedDateTimeParts(time, "America/New_York");
     const pad = (value: number) => String(value).padStart(2, "0");
     // On the reader's clock, and New York's beside it, where the close is cut, unless that is the reader's.

@@ -1,15 +1,16 @@
 import { MISSING_VALUE } from "./format";
 import { toTimestampMillis } from "./timestamp";
-import { readerClockZone } from "./utc-time";
+import { parseInstant, readerClockZone } from "./utc-time";
 
 export { readerClockZone };
 import { timeZoneLabel, zonedDateTimeParts } from "./zoned-date-time";
 
 export type DisplayDateValue = Date | string | number | null | undefined;
 
+/** A value as a Date; text that names a date and time but no zone is UTC (`parseInstant`), never the host's clock. */
 export function parseDisplayDate(value: DisplayDateValue): Date | null {
   if (value == null) return null;
-  const date = value instanceof Date ? value : new Date(value);
+  const date = value instanceof Date ? value : new Date(typeof value === "string" ? parseInstant(value) : value);
   return Number.isNaN(date.getTime()) ? null : date;
 }
 

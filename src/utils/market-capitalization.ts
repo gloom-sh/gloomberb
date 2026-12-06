@@ -1,6 +1,6 @@
 import type { Fundamentals, Quote, SplitShareBasis } from "../types/financials";
 import { formatCompact, formatNumber } from "./format";
-import { formatReaderSeconds } from "./utc-time";
+import { formatReaderSeconds, parseInstant } from "./utc-time";
 
 export interface MarketCapitalization {
   value: number;
@@ -58,7 +58,7 @@ export function selectMarketCapitalization(
 
 export function describeFundamentalMarketCap(provenance: MarketCapitalization["provenance"]): string {
   const source = provenance.source ?? "source unavailable";
-  const parsed = provenance.retrievedAt ? Date.parse(provenance.retrievedAt) : NaN;
+  const parsed = provenance.retrievedAt ? parseInstant(provenance.retrievedAt) : NaN;
   const retrieval = Number.isFinite(parsed)
     ? `retrieved ${formatReaderSeconds(parsed)}`
     : "retrieval time unavailable";

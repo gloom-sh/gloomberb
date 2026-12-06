@@ -15,7 +15,7 @@ import { CATALYST_DATE_WITHHELD, catalystAgency, catalystChangeText, catalystDat
 import { humanLabel } from "../../shared/research-cells";
 import { usePaneRefreshKey } from "../../../../components/data-table/table-pane";
 import { loadCatalystDetail } from "./client";
-import { readerZoneLabel } from "../../../../utils/utc-time";
+import { parseInstant, readerZoneLabel } from "../../../../utils/utc-time";
 
 /** The listing an SEC filing behind the event is read under: its one listed party; none when several are. */
 function filerListing(event: Pick<CatalystEvent, "parties">): string | null {
@@ -36,7 +36,7 @@ function Evidence({ event, width, height }: { event: CatalystEvent; width: numbe
     {event.effectiveDate ? <KeyValueRow label={catalystDateBasis(event, "effective")} value={catalystDateText(event, "effective")} labelWidth={18} /> : null}
     {event.deadlineDate ? <KeyValueRow label={catalystDateBasis(event, "deadline")} value={catalystDateText(event, "deadline")} labelWidth={18} />
       : catalystDateWithheld(event) ? <KeyValueRow label={catalystLabel("deadline")} value={CATALYST_DATE_WITHHELD} labelWidth={18} /> : null}
-    <KeyValueRow label="Observed" value={`${catalystDateText(event, "observed")} ${readerZoneLabel(Date.parse(event.observedAt))}`} labelWidth={18} />
+    <KeyValueRow label="Observed" value={`${catalystDateText(event, "observed")} ${readerZoneLabel(parseInstant(event.observedAt))}`} labelWidth={18} />
     <KeyValueRow label="Confidence" value={`${Math.round(event.confidence * 100)}%`} labelWidth={18} />
     {facts.map((fact) => <KeyValueRow key={fact.label} label={fact.label} value={fact.value} labelWidth={18} />)}
     {event.summary && event.summary !== event.title && event.summary !== event.quote ? <Box paddingY={1}><Text fg={colors.text} wrapText width="100%">{event.summary}</Text></Box> : null}

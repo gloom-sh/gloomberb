@@ -6,7 +6,7 @@ import type { DataTableCell, DataTableColumn, TableSection } from "../../../../c
 import { markHiddenTableColumns } from "../../../../components/ui/table-layout";
 import { publicTickerKey } from "../../../../utils/exchanges";
 import { humanLabel, type StateTone } from "../../shared/research-cells";
-import { readerDate } from "../../../../utils/utc-time";
+import { parseInstant, readerDate } from "../../../../utils/utc-time";
 
 export const CATALYST_TABS = [{ value: "calendar", label: "Calendar" }, { value: "changes", label: "Changes" }] as const;
 export type CatalystTab = typeof CATALYST_TABS[number]["value"];
@@ -287,7 +287,7 @@ export function catalystSections(rows: readonly CatalystEvent[], read: CatalystD
  * the reader's day a change was observed, as its rows' times read.
  */
 function catalystSection(event: CatalystEvent, read: CatalystDateRead, changes: boolean): string {
-  if (changes) return formatDay(readerDate(Date.parse(event.observedAt)));
+  if (changes) return formatDay(readerDate(parseInstant(event.observedAt)));
   const field = catalystListedField(event, read);
   if (catalystDateWithheld(event, field)) return CATALYST_DATE_WITHHELD;
   const date = catalystDate(event, field);

@@ -8,7 +8,7 @@ import { MISSING_VALUE, formatCompact, signedFixed } from "../../../../utils/for
 import { isUsListingExchange, publicTickerKey } from "../../../../utils/exchanges";
 import { isRecord } from "../../../../utils/guards";
 import type { ThemeColors } from "../../../../theme/colors";
-import { formatReaderAt, formatReaderClock, readerDate, readerZoneLabel } from "../../../../utils/utc-time";
+import { formatReaderAt, formatReaderClock, parseInstant, readerDate, readerZoneLabel } from "../../../../utils/utc-time";
 export const PERP_TABS = ["board", "rankings", "compare", "liquidations", "depth", "history", "evidence"] as const;
 export type PerpTab = typeof PERP_TABS[number];
 /** One market's tabs; the others list many markets. */
@@ -38,12 +38,12 @@ export const percent = (n: number | null | undefined, digits = 3) => n == null ?
 export const price = (n: number | null | undefined) => n == null ? MISSING_VALUE : n.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: n < 1 ? 6 : 2 });
 export const compact = (n: number | null | undefined) => n == null ? MISSING_VALUE : formatCompact(n, { fixedDecimals: true });
 /** An instant on the reader's clock, day first, its zone named: `09 Oct 2026 21:21 SGT`. */
-export const time = (s: string | null | undefined) => s ? `${formatDayTime(s)} ${readerZoneLabel(Date.parse(s))}` : MISSING_VALUE;
+export const time = (s: string | null | undefined) => s ? `${formatDayTime(s)} ${readerZoneLabel(parseInstant(s))}` : MISSING_VALUE;
 /** `time` in UTC, as an export has always written it: `09 Oct 2026 13:21 UTC`. */
 export const exportTime = (s: string | null | undefined) => s ? `${formatDay(s)} ${s.slice(11, 16)} UTC` : MISSING_VALUE;
 /** An instant month to minute (or second) on the reader's clock, for a cell whose header names the zone: `26 Oct 14:52`. */
 export const readerStamp = (s: string | null | undefined, seconds = false) => {
-  const at = s ? Date.parse(s) : Number.NaN;
+  const at = s ? parseInstant(s) : Number.NaN;
   return Number.isFinite(at) ? `${formatDay(readerDate(at), "no-year")} ${formatReaderClock(at, seconds)}` : MISSING_VALUE;
 };
 /** A list row's observation, month to minute: the header names the reader's zone and the footer the full as-of. */
@@ -100,7 +100,7 @@ export const perpDescription = (row: Pick<PerpBoardRow, "venue">) =>
   `Perpetual futures (24/7 ${row.venue === "hyperliquid" || row.venue === "dydx" ? "on-chain" : venueName(row.venue)} market)`;
 /** When the venue's figures were read, on the reader's clock: the time alone for today, with the date for an older reading. */
 export function readingTime(observedAt: string | null | undefined, now = Date.now()): string | null {
-  const read = observedAt ? Date.parse(observedAt) : Number.NaN;
+  const read = observedAt ? parseInstant(observedAt) : Number.NaN;
   return Number.isFinite(read) ? formatReaderAt(read, now) : null;
 }
 /** Payments a day at a funding interval: 24 at 1h, 3 at 8h. */
