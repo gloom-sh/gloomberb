@@ -14,6 +14,7 @@ import {
   formatPrice,
   isMnaTermsView,
   legsApart,
+  mnaLockedError,
   mnaTermsView,
   needsRatioQuote,
   outsideDateParts,
@@ -303,6 +304,7 @@ export const mnaHeadless: HeadlessPaneDefinition<"rows"> = {
       const span = dates.length >= 2 && dates[0] !== dates.at(-1) ? ` (${dates[0]} to ${dates.at(-1)})` : dates[0] ? ` (${dates[0]})` : "";
       notes.push(`Showing ${payload.deals.length} deals${span}; more exist. Pass --offset ${payload.nextOffset} or --from / --to YYYY-MM-DD for older deals.`);
     }
+    const lockedError = mnaLockedError(payload.lockedDeals, payload.delayDays);
     return {
       ...none,
       columns: terms === "unpriced" ? withoutSpread(COLUMNS) : COLUMNS,
@@ -331,7 +333,7 @@ export const mnaHeadless: HeadlessPaneDefinition<"rows"> = {
         headline: deal.headline,
         ...spreadFields(spreadOf(deal), withheldOf(deal)),
       })),
-      errors: payload.lockedDeals > 0 ? [`${payload.lockedDeals} deals from the last ${payload.delayDays} days need Gloom Pro`] : [],
+      errors: lockedError ? [lockedError] : [],
       ...(notes.length > 0 ? { notes } : {}),
       metadata: {
         asOf: payload.asOf, access: payload.access, delayDays: payload.delayDays, hasMore: payload.hasMore, nextOffset: payload.nextOffset,

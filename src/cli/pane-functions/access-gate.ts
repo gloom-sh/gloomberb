@@ -5,7 +5,7 @@ export type PaneAccessGate = "pro" | "sign-in";
 
 // A Pro-gated loader reports what is locked in its errors ("Full history requires Gloom Pro").
 const SIGN_IN_ERROR = /\bsign(?:ed)?[ -]?in\b|\bsignup\b|\bemail verification\b|\bverify your email\b/i;
-const PRO_ERROR = /\bGloom (?:Cloud )?Pro\b|\b(?:requires?|needs?) Pro\b|\bPro access\b/;
+const PRO_ERROR = /\bGloom (?:Cloud )?(?:Plus|Pro)\b|\b(?:requires?|needs?) (?:Plus|Pro)\b|\b(?:Plus|Pro) access\b/;
 
 /** A message that says what Gloom Pro would unlock, not what failed: reports print it under "Pro", apart from the errors. */
 export function isProLock(message: string): boolean {

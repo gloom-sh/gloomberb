@@ -331,6 +331,41 @@ test("fallback multi-ticker board rows enrich averageMove, impliedMove, and mark
   expect(enriched[0]?.impliedMove).toBeCloseTo(0.11, 6);
   expect(enriched[0]?.marketCap).toBe(136.5e9);
 
+  // Reported or non-matching-date rows never borrow another future event's implied move.
+  const reportedRow = {
+    ...report("MRVL", "2026-12-01", null),
+    dateStatus: "reported" as const,
+    averageMove: null,
+    impliedMove: null,
+  };
+  const mismatchedUpcoming = {
+    ...report("MRVL", "2027-03-11", null),
+    dateStatus: "projected" as const,
+    averageMove: null,
+    impliedMove: null,
+  };
+  const noBorrow = await withFallbackHistoryMoves(
+    [reportedRow, mismatchedUpcoming],
+    async () => ({
+      symbol: "MRVL",
+      name: "Marvell Technology",
+      asOf: "2026-12-06T00:00:00Z",
+      fiscalAnchor: null,
+      consensusBasis: null,
+      reports: [
+        { date: "2027-03-04", implied: { move: 0.11, method: "quote-mid", expiry: "2027-03-05" }, realized: null, marketCap: 136.5e9 } as any,
+        { date: "2026-12-01", realized: { move: -0.10 } } as any,
+        { date: "2026-08-28", realized: { move: 0.14 } } as any,
+        { date: "2026-05-29", realized: { move: -0.12 } } as any,
+        { date: "2026-03-05", realized: { move: 0.16 } } as any,
+      ],
+    }),
+    "2026-12-06",
+  );
+  expect(noBorrow[0]?.impliedMove).toBeNull();
+  expect(noBorrow[0]?.averageMove).toBeCloseTo(0.13, 6);
+  expect(noBorrow[1]?.impliedMove).toBeNull();
+
   // When quote lacks marketCap, withFallbackMarketCaps falls back to getTickerFinancials.
   const withoutCap = { ...base, marketCap: null };
   const capEnriched = await withFallbackMarketCaps([withoutCap], {

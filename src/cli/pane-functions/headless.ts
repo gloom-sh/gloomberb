@@ -892,9 +892,12 @@ function reportGate(definition: HeadlessPaneDefinition, result: HeadlessPaneResu
   return reportGateText(splitErrors(result).locked, tables);
 }
 
-/** The gate line as the text report prints it: once, after `Pro:`. */
+/** The gate line as the text report prints it: once, after `Plus:` or `Pro:`. */
 function gateLine(gate: string): string {
-  return cliStyles.warning(wrapToTerminal(`Pro: ${gate}`));
+  const label = /\bGloom (?:Cloud )?Plus\b|\b(?:requires?|needs?) Plus\b|\bPlus access\b/.test(gate) && !/\bPro\b/.test(gate)
+    ? "Plus"
+    : "Pro";
+  return cliStyles.warning(wrapToTerminal(`${label}: ${gate}`));
 }
 
 /**

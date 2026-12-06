@@ -54,6 +54,7 @@ import {
   legsApart,
   MISSING,
   MNA_TERMS_VIEWS,
+  mnaLockedNotice,
   mnaTermsView,
   needsRatioQuote,
   outsideDateParts,
@@ -417,9 +418,7 @@ function MnaDealsView({ focused, width, height, symbol, autoOpenSingle = false }
 
   const locked = data?.access === "delayed" ? data.lockedDeals : 0;
   const delayDays = data?.delayDays || 7;
-  const lockedNotice = locked > 0
-    ? `Gloom Pro: ${locked} newer deal${locked === 1 ? "" : "s"} from the last ${delayDays} days.`
-    : null;
+  const lockedNotice = mnaLockedNotice(locked, delayDays);
   const columns = useMemo(
     () => mnaColumns(split && termsView === "unpriced" ? "unpriced" : status, width),
     [split, status, termsView, width],

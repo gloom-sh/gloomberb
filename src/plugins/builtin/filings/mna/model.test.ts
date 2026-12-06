@@ -2,8 +2,12 @@ import { MISSING_VALUE } from "../../../../utils/format";
 import { expect, test } from "bun:test";
 import type { MnaDeal } from "../../../../api-client/mna";
 import type { Quote } from "../../../../types/financials";
-import { annualizedMayBeBlank, dealSpread, dealsSymbol, electionLeg, expectedCloseDate, formatDealValue, formatListDate, formatPercentShort, inQuoteCurrency, legsApart, offerSeries, spreadBasisLabel, spreadWithheldReason, stageLabel, termsDetailLabel, termsLabel } from "./model";
-import { loadDeals } from "./headless";
+import { annualizedMayBeBlank, dealSpread, dealsSymbol, electionLeg, expectedCloseDate, formatDealValue, formatListDate, formatPercentShort, inQuoteCurrency, legsApart, mnaLockedError, mnaLockedNotice, offerSeries, spreadBasisLabel, spreadWithheldReason, stageLabel, termsDetailLabel, termsLabel } from "./model";
+import { loadDeals, mnaHeadless } from "./headless";
+import { errorsAccessGate, isProLock } from "../../../../cli/pane-functions/access-gate";
+import { renderHeadlessPaneText } from "../../../../cli/pane-functions/headless";
+
+const stripAnsi = (value: string) => value.replace(/\u001b\[[0-9;]*m/g, "");
 
 const NOW = Date.parse("2026-09-27T12:00:00Z");
 
@@ -582,6 +586,67 @@ test("loadDeals with --terms priced continues after the last returned match acro
   const page3 = await loadDeals({ limit: 50, offset: page2.nextOffset }, "priced", { apiClient: apiClient as never });
   expect(page3.deals.map((d) => d.id)).toEqual(expectedPricedIds.slice(100));
   expect(page3.hasMore).toBe(false);
+});
+
+test("delayed M&A gate wording names Gloom Plus consistently across pane notice, headless JSON, and rendered CLI text", async () => {
+  expect(mnaLockedNotice(14, 7)).toBe("Gloom Plus: 14 newer deals from the last 7 days.");
+  expect(mnaLockedNotice(1, 7)).toBe("Gloom Plus: 1 newer deal from the last 7 days.");
+  expect(mnaLockedNotice(0, 7)).toBeNull();
+
+  expect(mnaLockedError(14, 7)).toBe("14 deals from the last 7 days need Gloom Plus");
+  expect(mnaLockedError(1, 7)).toBe("1 deal from the last 7 days needs Gloom Plus");
+  expect(isProLock(mnaLockedError(14, 7)!)).toBe(true);
+  expect(errorsAccessGate([mnaLockedError(14, 7)!])).toBe("pro");
+
+  const delayedApi = {
+    async getCloudMnaDeals() {
+      return {
+        deals: [deal({ id: "d1", target: { name: "ACV Auctions Inc.", symbol: "ACVA", country: "US" } })],
+        hasMore: false,
+        nextOffset: 1,
+        access: "delayed" as const,
+        delayDays: 7,
+        lockedDeals: 14,
+        asOf: "2026-12-06T00:00:00Z",
+      };
+    },
+  };
+  const args = { symbols: [], options: { status: "pending", limit: 50, offset: 0 } };
+  const result = await mnaHeadless.load(args as never, {
+    apiClient: delayedApi as never,
+    dataProvider: { getQuotes: async () => new Map() } as never,
+  } as never);
+  expect(result.errors).toEqual(["14 deals from the last 7 days need Gloom Plus"]);
+
+  const rendered = stripAnsi(renderHeadlessPaneText(mnaHeadless, result, args as never, "M&A"));
+  expect(rendered).toContain("Plus: 14 deals from the last 7 days need Gloom Plus · gloom.sh/cloud");
+  expect(rendered).not.toContain("Gloom Pro");
+  expect(rendered).not.toContain("Errors:");
+
+  // Empty single-ticker delayed view (e.g. only recent deal locked) renders the Plus gate line without a fake row or Pro wording.
+  const emptyDelayedApi = {
+    async getCloudMnaDeals() {
+      return {
+        deals: [],
+        hasMore: false,
+        nextOffset: 0,
+        access: "delayed" as const,
+        delayDays: 7,
+        lockedDeals: 1,
+        asOf: "2026-12-06T00:00:00Z",
+      };
+    },
+  };
+  const tickerArgs = { symbols: ["ACVA"], options: { status: "all", limit: 50, offset: 0 } };
+  const emptyResult = await mnaHeadless.load(tickerArgs as never, {
+    apiClient: emptyDelayedApi as never,
+    dataProvider: { getQuotes: async () => new Map() } as never,
+  } as never);
+  expect(emptyResult.errors).toEqual(["1 deal from the last 7 days needs Gloom Plus"]);
+  const emptyRendered = stripAnsi(renderHeadlessPaneText(mnaHeadless, emptyResult, tickerArgs as never, "M&A"));
+  expect(emptyRendered).toContain("Plus: 1 deal from the last 7 days needs Gloom Plus · gloom.sh/cloud");
+  expect(emptyRendered).not.toContain("Gloom Pro");
+  expect(emptyRendered).not.toContain("Errors:");
 });
 
 

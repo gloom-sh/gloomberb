@@ -333,9 +333,8 @@ export async function withFallbackHistoryMoves(
         ? settledMoves.reduce((sum, value) => sum + value, 0) / settledMoves.length
         : null
     );
-    const upcomingMatch = payload.reports.find((entry) => entry.date === report.date && entry.implied?.move != null)
-      ?? payload.reports.find((entry) => entry.date >= today && entry.implied?.move != null);
-    const impliedMove = report.impliedMove ?? (upcomingMatch?.implied?.move ?? null);
+    const sameEventMatch = payload.reports.find((entry) => entry.date === report.date && entry.implied?.move != null);
+    const impliedMove = report.impliedMove ?? (sameEventMatch?.implied?.move ?? null);
     const marketCap = report.marketCap ?? (payload.reports.find((entry) => entry.marketCap != null)?.marketCap ?? null);
     if (averageMove === report.averageMove && impliedMove === report.impliedMove && marketCap === report.marketCap) return report;
     return { ...report, averageMove, impliedMove, marketCap };

@@ -18,6 +18,20 @@ export function emptyDealsTitle(symbol: string | null, query: string, terms: "pr
   return query ? `No matching ${kind}.` : symbol ? `No ${kind} involving ${symbol}.` : `No ${kind}.`;
 }
 
+/** Notice text for delayed M&A deal lists, matching `hasLiveAccess` and the Plus footer action. */
+export function mnaLockedNotice(lockedDeals: number, delayDays: number): string | null {
+  return lockedDeals > 0
+    ? `Gloom Plus: ${lockedDeals} newer deal${lockedDeals === 1 ? "" : "s"} from the last ${delayDays || 7} days.`
+    : null;
+}
+
+/** Headless gate message for delayed M&A deal lists, matching `hasLiveAccess` and the Plus footer action. */
+export function mnaLockedError(lockedDeals: number, delayDays: number): string | null {
+  return lockedDeals > 0
+    ? `${lockedDeals} deal${lockedDeals === 1 ? "" : "s"} from the last ${delayDays || 7} days ${lockedDeals === 1 ? "needs" : "need"} Gloom Plus`
+    : null;
+}
+
 const CURRENCY_SIGNS: Record<string, string> = { USD: "$", EUR: "€", GBP: "£", JPY: "¥", CNY: "¥", INR: "₹", KRW: "₩" };
 
 /** "$10.50", "€4.20", "1,250p", "CHF 88.00". */
