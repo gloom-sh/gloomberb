@@ -269,10 +269,11 @@ export function formatCompactCurrency(
   return `${formatCompact(value, options)} ${currency}`;
 }
 
-/** Format a plain number with commas */
+/** Format a plain number with commas; a value that rounds to zero carries no sign. */
 export function formatNumber(value: number | undefined, decimals = 2): string {
   if (value == null || !Number.isFinite(value)) return MISSING_VALUE;
-  return getNumberFormatter(decimals).format(value);
+  const body = getNumberFormatter(decimals).format(Math.abs(value));
+  return value < 0 && /[1-9]/.test(body) ? `-${body}` : body;
 }
 
 const tradeSizeFormatters = new Map<number, Intl.NumberFormat>();

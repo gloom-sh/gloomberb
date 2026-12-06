@@ -28,6 +28,53 @@ test("a public formatter handed to map or to a column's format(value, row) reads
   expect(format(0.0123, { indirectPercent: 0.0123 })).toBe("+1.23%");
 });
 
+test("public number formatters and signedColor round before picking sign and tone", async () => {
+  const { formatNumber, formatPercentRaw, signedFixed } = await import("./utils");
+  const { signedColor } = await import("../components");
+  const { number: attentionNumber, signed: attentionSigned } = await import("../plugins/builtin/alt-data/attention/model");
+  const colors = { positive: "green", negative: "red", textMuted: "neutral" } as never;
+
+  expect(formatNumber(-0.004, 2)).toBe("0.00");
+  expect(formatNumber(-0.005, 2)).toBe("-0.01");
+  expect(formatNumber(0.004, 2)).toBe("0.00");
+  expect(formatNumber(0.015, 2)).toBe("0.02");
+  expect(formatNumber(-0.015, 2)).toBe("-0.02");
+  expect(formatNumber(1.15, 1)).toBe("1.2");
+  expect(formatNumber(0, 0)).toBe("0");
+  expect(formatNumber(-0.004, 0)).toBe("0");
+  expect(formatNumber(-0, 2)).toBe("0.00");
+
+  expect(signedFixed(-0.004, 2)).toBe("0.00");
+  expect(signedFixed(-0.005, 2)).toBe("-0.01");
+  expect(signedFixed(0.004, 2)).toBe("0.00");
+  expect(signedFixed(0, 0)).toBe("0");
+
+  expect(formatPercentRaw(-0.004)).toBe("0.00%");
+  expect(formatPercentRaw(-0.005)).toBe("-0.01%");
+  expect(formatPercentRaw(0.004)).toBe("0.00%");
+  expect(formatPercentRaw(0)).toBe("0.00%");
+
+  expect(signedColor(-0.004, colors, 2)).toBe("neutral");
+  expect(signedColor(-0.005, colors, 2)).toBe("red");
+  expect(signedColor(0.004, colors, 2)).toBe("neutral");
+  expect(signedColor(0.005, colors, 2)).toBe("green");
+  expect(signedColor(0.015, colors, 2)).toBe("green");
+  expect(signedColor(-0.015, colors, 2)).toBe("red");
+  expect(signedColor(0, colors, 0)).toBe("neutral");
+  expect(signedColor(-0.4, colors, 0)).toBe("neutral");
+  expect(signedColor(-0.5, colors, 0)).toBe("red");
+  expect(signedColor(Number.NaN, colors, 2)).toBe("neutral");
+
+  expect(attentionNumber(-0.004, 2)).toBe("0.00");
+  expect(attentionNumber(0, 0)).toBe("0");
+  expect(attentionSigned(-0.004)).toBe("0.00");
+  expect(attentionSigned(-0.005)).toBe("-0.01");
+  expect(attentionSigned(0.004)).toBe("0.00");
+  expect(attentionSigned(0.015)).toBe("+0.02");
+  expect(attentionSigned(-0.015)).toBe("-0.02");
+  expect(attentionSigned(0, "", 0)).toBe("0");
+});
+
 test("a bundled external plugin uses the host's React and public hooks", async () => {
   const { mkdtemp, rm } = await import("node:fs/promises");
   const { tmpdir } = await import("node:os");

@@ -1,4 +1,4 @@
-import { MISSING_VALUE } from "../../../../utils/format";
+import { MISSING_VALUE, formatNumber } from "../../../../utils/format";
 import { rankTickerMatches } from "../../../../utils/ticker-match-order";
 import type { AttentionPayload, AttentionPoint, AttentionRow, AttentionWindow } from "../../../../api-client/attention";
 import type { DataTableColumn } from "../../../../components";
@@ -10,8 +10,13 @@ export type AttentionTab = typeof ATTENTION_TABS[number]["value"];
 export const attentionTab = (value: unknown): AttentionTab => ATTENTION_TABS.find((tab) => tab.value === value)?.value ?? "ranking";
 export const attentionWindow = (value: unknown): AttentionWindow => value === "today" || value === "week" ? value : "now";
 export const WINDOWS = [{ value: "now", label: "Now" }, { value: "today", label: "Today" }, { value: "week", label: "Week" }];
-export const number = (value: number | null | undefined, digits = 0) => value == null ? MISSING_VALUE : value.toLocaleString("en-US", { maximumFractionDigits: digits, minimumFractionDigits: digits });
-export const signed = (value: number | null | undefined, suffix = "") => value == null ? MISSING_VALUE : `${value > 0 ? "+" : ""}${number(value, 2)}${suffix}`;
+export const number = (value: number | null | undefined, digits = 0) => value == null ? MISSING_VALUE : formatNumber(value, digits);
+export const signed = (value: number | null | undefined, suffix = "", digits = 2) => {
+  if (value == null || !Number.isFinite(value)) return MISSING_VALUE;
+  const body = formatNumber(Math.abs(value), digits);
+  if (!/[1-9]/.test(body)) return `${body}${suffix}`;
+  return `${value > 0 ? "+" : "-"}${body}${suffix}`;
+};
 /** An instant on the reader's clock, its zone named: `2026-10-09 16:00 SGT`. */
 export const date = (value: string | null | undefined) => value ? formatReaderTime(parseInstant(value)) || value : MISSING_VALUE;
 /** An instant on the reader's clock in a column whose header names the zone: `2026-10-09 16:00`. */
