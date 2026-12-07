@@ -134,6 +134,7 @@ export function useAuctionMarketShell<TRow>({
     focused: focused && !detailOpen && !searchFocused,
     compact: true,
     variant: "bare",
+    navigationLabel: "Maturity",
   });
   const tabs = tabStrip && <Box height={1} flexShrink={0} overflow="hidden">{tabStrip}</Box>;
   const queryBar = (

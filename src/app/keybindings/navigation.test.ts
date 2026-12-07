@@ -91,6 +91,24 @@ test("only an explicit layout binding accepts shifted Bépo digits decoded from 
   expect(matchKeybinding(defaults, { name: "1", meta: true, shift: true })).toBeNull();
 });
 
+test("third-level navigation prefers printable parentheses and leaves them alone in text fields", async () => {
+  const { parseKeypress } = await import("@opentui/core");
+  const { toKeyEventLike } = await import("../../renderers/opentui/host");
+  const defaults = resolveKeybindings(undefined, { host: "terminal" });
+  for (const [action, symbol, kitty, page] of [
+    ["prev-subview", "(", "\x1b[57:40;2u", "\x1b[5;3~"],
+    ["next-subview", ")", "\x1b[48:41;2u", "\x1b[6;3~"],
+  ] as const) {
+    expect(advertisedChord(defaults, `navigate-${action}`, "terminal", { legacyTerminal: true })?.key).toBe(symbol);
+    for (const sequence of [symbol, kitty, page]) {
+      const event = toKeyEventLike(parseKeypress(sequence, { useKittyKeyboard: true })!);
+      expect(matchesNavigationKey(defaults, action, event)).toBe(true);
+      expect(matchesNavigationKey(defaults, action, { ...event, targetEditable: true })).toBe(false);
+    }
+    expect(matchesNavigationKey(defaults, action, { key: symbol, shift: true })).toBe(true);
+  }
+});
+
 test("a terminal that sends Control+Shift as Control alone (tmux) is told, and takes, each Ctrl+Shift action's Alt letter", () => {
   const terminal = resolveKeybindings(undefined, { host: "terminal" });
   for (const [id, letter] of [["tidy-windows", "g"], ["pane-fullscreen", "f"], ["window-move-mode", "m"], ["layout-redo", "z"]] as const) {

@@ -1,5 +1,6 @@
 import { useLayoutEffect, useRef } from "react";
 import { isTypingChord, matchesKeyChord, parseKeyChord, type KeyChord } from "../../../../app/keybindings/chord";
+import { matchesNavigationKey, useKeybindings, type ResolvedKeybindings } from "../../../../app/keybindings";
 import { useShortcut, type KeyEventLike } from "../../../../react/input";
 import { hintMayRepeat } from "../../../../react/key-repeat";
 import { useOptionalAppSelector } from "../../../../state/app/context";
@@ -33,10 +34,11 @@ function resolvePaneFooterKey(
   footer: CombinedPaneFooter,
   event: KeyEventLike,
   typingBlocked: boolean,
+  bindings: ResolvedKeybindings,
 ): (() => void) | null {
   const candidates: Array<{ key: string; press: () => void }> = [];
   for (const hint of [...footer.hints, ...footer.keys]) {
-    if (hint.disabled || !hint.onPress) continue;
+    if (hint.disabled || !hint.onPress || hint.navigationAction) continue;
     const onPress = hint.onPress;
     candidates.push({ key: hint.key, press: () => onPress() });
   }
@@ -49,6 +51,13 @@ function resolvePaneFooterKey(
     if (!chord || !matchesKeyChord(chord, event)) continue;
     if (typingBlocked && isTypingChord(chord)) return null;
     return candidate.press;
+  }
+  if (!typingBlocked) {
+    for (const key of footer.keys) {
+      if (!key.disabled && key.onPress && key.navigationAction && matchesNavigationKey(bindings, key.navigationAction, event)) {
+        return () => key.onPress?.();
+      }
+    }
   }
   return null;
 }
@@ -73,6 +82,7 @@ export function PaneFooterKeys({
     paneFooters.delete(paneId);
   }, [paneId]);
   const inputCaptured = useOptionalAppSelector((state) => state.inputCaptured, false);
+  const bindings = useKeybindings();
   const footerRef = useRef(footer);
   footerRef.current = footer;
   const inputCapturedRef = useRef(inputCaptured);
@@ -81,7 +91,7 @@ export function PaneFooterKeys({
   useShortcut((event) => {
     if (event.defaultPrevented || event.propagationStopped) return;
     const typingBlocked = inputCapturedRef.current || event.targetEditable === true;
-    const press = resolvePaneFooterKey(footerRef.current, event, typingBlocked);
+    const press = resolvePaneFooterKey(footerRef.current, event, typingBlocked, bindings);
     if (!press) return;
     event.preventDefault();
     event.stopPropagation();

@@ -10,7 +10,7 @@ import { findPaneInstance } from "../types/config";
 import type { ReleaseInfo } from "../updater";
 import { canRestartToApply, canRetryUpdate } from "../updater";
 import { coveredDockedPaneIds, getVisiblePaneCycleOrder } from "../components/layout/pane/cycle-order";
-import { requestFunctionHelp, useFunctionHelpHost } from "../plugins/builtin/app/help/function-card";
+import { requestFunctionHelp, requestPaneNavigationHelp, useFunctionHelpHost } from "../plugins/builtin/app/help/function-card";
 import { buildRegistryHelpIndex, helpFunctionForPane } from "../plugins/builtin/app/help/function-index";
 import { recordFunctionOpen } from "../telemetry/usage-counts";
 import { createOneShots } from "../utils/one-shot";
@@ -310,7 +310,8 @@ export function useAppGlobalShortcuts({
       recordFunctionOpen({ shortcut: "HELP", externalPluginId: null });
       const instance = state.focusedPaneId ? findPaneInstance(state.config.layout, state.focusedPaneId) : undefined;
       const fn = instance ? helpFunctionForPane(buildRegistryHelpIndex(pluginRegistry), pluginRegistry, instance) : null;
-      if (fn && requestFunctionHelp({ kind: "function", fn, inAppDocs: !isDetachedWindow })) return;
+      if (fn && requestFunctionHelp({ kind: "function", fn, inAppDocs: !isDetachedWindow, paneId: state.focusedPaneId ?? undefined })) return;
+      if (instance && requestPaneNavigationHelp(instance.instanceId, instance.title || pluginRegistry.panes.get(instance.paneId)?.name || instance.paneId)) return;
       if (!isDetachedWindow) pluginRegistry.showPane("help");
       return;
     }

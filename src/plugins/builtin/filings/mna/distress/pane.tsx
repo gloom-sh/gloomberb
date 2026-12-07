@@ -156,6 +156,8 @@ export function DistressBoard({ focused, width, height, tabStrip = null }: {
       <Box flexGrow={1} flexShrink={1} minWidth={0} height={1} overflow="hidden" flexDirection="column">{tabStrip}</Box>
       <Box flexShrink={0} height={1}>
         <SegmentedControl
+          accessibleLabel="Source"
+          paneView
           options={DISTRESS_VIEWS}
           value={view}
           onChange={(next) => viewControl.onChange(next as DistressViewId)}

@@ -7,6 +7,7 @@ import {
   type QueryBarFilter,
 } from "../../../components";
 import { handleRefreshKey } from "../../../components/data-table/table-pane";
+import { usePaneViewNavigation } from "../../../components/layout/pane/view-keys";
 import { useShortcut } from "../../../react/input";
 import { Box, useUiCapabilities, type ScrollBoxRenderable } from "../../../ui";
 import { scrollByLines } from "../../../state/pane-scroll-registry";
@@ -82,6 +83,7 @@ export function useFilingYearReader({
     value: String(entry),
   })), [tabForm, years]);
   const selectYear = useCallback((value: string) => onSelectYear(Number(value)), [onSelectYear]);
+  usePaneViewNavigation(nested && focused ? { options: tabs, value: activeValue, onChange: selectYear, label: filterLabel } : null, "tabs", true);
   const tabsInHeader = usePaneHeaderTabs(years.length > 1 ? {
     tabs,
     activeValue,
@@ -96,6 +98,7 @@ export function useFilingYearReader({
     id: "year",
     label: filterLabel,
     inline: years.length <= 4,
+    navigation: false,
     value: activeValue,
     options: years.map((entry) => ({ label: String(entry), value: String(entry) })),
     onChange: selectYear,

@@ -68,6 +68,14 @@ For list + detail drill-downs, use `PageStack` + `DetailScrollBody` so Backspace
 
 Do not override global shell shortcuts: `Ctrl+P` (command bar), `` ` `` (ticker search), `Alt+H/J/K/L` (pane focus), `Ctrl+W` (close pane), `F11` (fullscreen), `?` (pane docs), `,` (pane settings). Inside a focused pane without active text input: `j/k` or `Up/Down` navigate rows, `Enter` activates, `Escape`/`Backspace` steps back, `/` focuses search, `r` refreshes.
 
+## Switching views
+
+- `h` / `l` (also Left / Right) step through the pane's main tabs.
+- `{` / `}` cycle the active tab's nested views. If there are no nested tabs, they cycle the pane's view switch or range instead.
+- `(` / `)` cycle a third-level strip when one is present. `Alt+PageUp` / `Alt+PageDown` are alternatives on keyboards and terminals that send them. For additional choices or direct selection, open the pane menu (`.`). F1 shows the navigation shortcuts for the current view.
+
+These are rebindable Navigation actions. Wrap the body of a nested tab in `NestedPaneTabs` and scope hidden bodies with `PaneFooterScope`, so only visible controls receive shortcuts. Use `QueryBar.view` for view and range switches, and `SegmentedControl` with `paneView` for standalone view switches, not form fields.
+
 ## Holding the line
 
 Every UI change is verified across all panes and plugins:

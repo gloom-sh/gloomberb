@@ -7,6 +7,7 @@ import {
 } from "../../../../components";
 import { loadingErrorFooterInfo, usePaneRefreshKey } from "../../../../components/data-table/table-pane";
 import { useRowNotes } from "../../../../components/ui/row-notes";
+import { usePaneViewNavigation } from "../../../../components/layout/pane/view-keys";
 import { useAsyncResource } from "../../../../react/async-resource";
 import { useShortcut } from "../../../../react/input";
 import { usePaneVisible } from "../../../../state/app/activity";
@@ -429,6 +430,11 @@ export function BrokerOrdersView({
   } : null, [active, resource.loading, trading.phase, status, view, selected, canModify, canCancel, modify, cancel, busy, account, onBack, refresh, compact, keepOrder, inlineCancel]);
   const now = resource.updatedAt ?? Date.now();
   const summaries = snapshot?.executionKind === "order-summaries";
+  const viewOptions = [{ value: "open", label: "Open orders" }, { value: "activity", label: summaries ? "Order summaries" : "Activity" }];
+  const selectView = (value: string) => setView(value === "activity" ? "activity" : "open");
+  usePaneViewNavigation(focused && active && !busy && !dialogOpen ? {
+    options: viewOptions, value: view, onChange: selectView, label: "Orders View",
+  } : null, "view", true);
   const executions = (snapshot?.executions ?? []).filter((execution) => !compact || !contract || ticketOrderMatches(execution, contract, instance.id, accountId));
   // Confirming a cancel takes a question, its wrapped note and the two buttons (the note's width is allowed some slack).
   // One of a bracket or OCO pair the broker cancels together says what else goes.
@@ -503,7 +509,7 @@ export function BrokerOrdersView({
           value={accountId} onChange={onAccountChange} controlRef={accountControl} disabled={busy} width={Math.max(16, Math.min(42, width - (summaries ? 49 : 43)))} />
       </Box>
       {account && <Badge label={accountModeLabel(account?.tradingMode)} tone={account.tradingMode === "simulation" ? "accent" : "negative"} />}
-      <SegmentedControl value={view} options={[{ value: "open", label: "Open orders" }, { value: "activity", label: summaries ? "Order summaries" : "Activity" }]} onChange={(next) => setView(next === "activity" ? "activity" : "open")} />
+      <SegmentedControl accessibleLabel="Orders View" value={view} options={viewOptions} onChange={selectView} />
     </Box>
     <PaneStatusBody subject="orders" loading={canRead && resource.loading && !snapshot} error={!snapshot ? resource.error : null}
       empty={!account || !canRead} emptyTitle={!account ? "Choose an account to see its orders." : "Connect this broker in Brokers to read orders."}>

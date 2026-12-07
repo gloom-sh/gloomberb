@@ -6,6 +6,8 @@ export type CoreKeybindingActionId =
   | "navigate-down"
   | "navigate-prev-view"
   | "navigate-next-view"
+  | "navigate-prev-subview"
+  | "navigate-next-subview"
   | "command-bar"
   | "ticker-search"
   | "help"
@@ -368,6 +370,18 @@ export const KEYBINDING_ACTIONS: readonly KeybindingActionDef[] = [
     category: "Navigation",
     description: "Show the next nested view.",
     defaults: ["}"],
+  },
+  {
+    id: "navigate-prev-subview",
+    category: "Navigation",
+    description: "Show the previous third-level view.",
+    defaults: ["(", "Alt+PageUp"],
+  },
+  {
+    id: "navigate-next-subview",
+    category: "Navigation",
+    description: "Show the next third-level view.",
+    defaults: [")", "Alt+PageDown"],
   },
 ];
 

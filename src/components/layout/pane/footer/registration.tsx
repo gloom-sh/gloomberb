@@ -22,6 +22,7 @@ import {
 import { useAppLanguage } from "../../../../i18n/react";
 import type { ContextMenuItem } from "../../../../types/context-menu";
 import { CLOUD_PLAN_KEY, useCloudPromptsActive } from "../../../../plugins/cloud-prompts";
+import { paneViewKeyOwners, type ViewKeyClaim } from "../view-navigation";
 
 const usePaneFooterRegistrationEffect =
   typeof document === "undefined" ? useEffect : useLayoutEffect;
@@ -82,15 +83,33 @@ export function PaneFooterProvider({
     [cloudPrompts, registrations],
   );
 
-  const [arrowClaims, setArrowClaim] = useMemberSet();
+  const [arrowClaims, setArrowClaims] = useState<ReadonlyMap<string, boolean>>(() => new Map());
+  const setArrowClaim = useCallback((id: string, active: boolean | null) => {
+    setArrowClaims((current) => {
+      if ((current.get(id) ?? null) === active) return current;
+      const next = new Map(current);
+      if (active === null) next.delete(id);
+      else next.set(id, active);
+      return next;
+    });
+  }, []);
   const [strips, setStrip] = useMemberSet();
   const [holds, setArrowHold] = useMemberSet();
-  const [viewKeyClaims, setViewKeysClaim] = useMemberRanks();
+  const [viewKeyClaims, setViewKeyClaims] = useState<ReadonlyMap<string, ViewKeyClaim>>(() => new Map());
+  const setViewKeysClaim = useCallback((id: string, claim: ViewKeyClaim | null) => {
+    setViewKeyClaims((current) => {
+      if (claim ? current.get(id) === claim : !current.has(id)) return current;
+      const next = new Map(current);
+      if (claim) next.set(id, claim);
+      else next.delete(id);
+      return next;
+    });
+  }, []);
   const arrowValue = useMemo<PaneArrowState>(() => ({
-    claimed: arrowClaims.size > 0,
+    arrowOwner: [...arrowClaims].find(([, active]) => active)?.[0],
     strip: strips.size > 0,
     held: holds.size > 0,
-    viewKeysOwner: outermost(viewKeyClaims),
+    viewKeyOwners: paneViewKeyOwners(viewKeyClaims, strips.size > 0),
     setArrowClaim,
     setStrip,
     setArrowHold,
@@ -135,50 +154,21 @@ function useMemberSet(): [ReadonlySet<string>, (id: string, member: boolean) => 
   return [members, setMember];
 }
 
-/** Each member's rank. */
-function useMemberRanks(): [ReadonlyMap<string, number>, (id: string, rank: number | null) => void] {
-  const [members, setMembers] = useState<ReadonlyMap<string, number>>(() => new Map());
-  const setMember = useCallback((id: string, rank: number | null) => {
-    setMembers((current) => {
-      if ((current.get(id) ?? null) === rank) return current;
-      const next = new Map(current);
-      if (rank === null) next.delete(id);
-      else next.set(id, rank);
-      return next;
-    });
-  }, []);
-  return [members, setMember];
-}
-
-/** The member with the lowest rank. */
-function outermost(members: ReadonlyMap<string, number>): string | null {
-  let owner: string | null = null;
-  let ownerRank = Infinity;
-  for (const [id, rank] of members) {
-    if (rank < ownerRank) {
-      owner = id;
-      ownerRank = rank;
-    }
-  }
-  return owner;
-}
-
 /** Taken by each strip on its first render, which runs a parent before its children. */
 let nextViewKeysRank = 0;
 
 interface PaneArrowState {
-  /** A focused tab strip owns Left, Right, h and l. */
-  claimed: boolean;
+  /** The first focused strip gets Left, Right, h and l before the other strips. */
+  arrowOwner: string | undefined;
   /** The pane has a tab strip that walks its tabs by keyboard. */
   strip: boolean;
   /** Content the user moved into (a chart) holds the strip's keys until Esc. */
   held: boolean;
-  /** The nested strip that has `{` and `}` (`usePaneViewKeys`). */
-  viewKeysOwner: string | null;
-  setArrowClaim(id: string, claimed: boolean): void;
+  viewKeyOwners: string[];
+  setArrowClaim(id: string, active: boolean | null): void;
   setStrip(id: string, present: boolean): void;
   setArrowHold(id: string, held: boolean): void;
-  setViewKeysClaim(id: string, rank: number | null): void;
+  setViewKeysClaim(id: string, claim: ViewKeyClaim | null): void;
 }
 
 const PaneArrowContext = createContext<PaneArrowState | null>(null);
@@ -199,40 +189,39 @@ function usePaneArrowMember(set: ((id: string, member: boolean) => void) | undef
  * after Down, Enter or a click), the strip lets go until that content hands
  * them back with Esc. Returns whether the strip has its keys now.
  */
-export function usePaneTabStripKeys(navigates: boolean, focused: boolean): { active: boolean; held: boolean } {
+export function usePaneTabStripKeys(navigates: boolean, focused: boolean): { active: boolean; held: boolean; advertise: boolean } {
   const context = useContext(PaneArrowContext);
+  const id = useId();
+  const setArrowClaim = context?.setArrowClaim;
   const held = context?.held ?? false;
   const active = navigates && focused && !held;
   usePaneArrowMember(context?.setStrip, navigates);
-  usePaneArrowMember(context?.setArrowClaim, active);
-  return { active, held: navigates && held };
+  useLayoutEffect(() => {
+    setArrowClaim?.(id, false);
+    return () => setArrowClaim?.(id, null);
+  }, [id, setArrowClaim]);
+  useLayoutEffect(() => setArrowClaim?.(id, active), [active, id, setArrowClaim]);
+  return { active, held: navigates && held, advertise: active && context?.arrowOwner === id };
 }
 
-/**
- * A nested strip's `{` and `}` (`usePaneTabs` under another strip). Of the
- * focused ones that ask, the outermost has them: a strip mounts before the
- * content under it, so the first to mount. In a research tab they walk the
- * tab's views, not the Table and Chart switch of the view under them; in a
- * Fixed Income section, the section's views, not an auction's Bills and
- * Notes. Returns whether this strip has them now.
- */
-export function usePaneViewKeys(wanted: boolean): boolean {
+export function usePaneViewKeys(wanted: boolean, depth: number, kind: ViewKeyClaim["kind"]): number {
   const context = useContext(PaneArrowContext);
+  const active = usePaneFooterScopeActive();
   const id = useId();
   const rank = useRef<number | null>(null);
   if (rank.current === null) rank.current = ++nextViewKeysRank;
   const set = context?.setViewKeysClaim;
   useEffect(() => {
-    if (!set) return;
-    set(id, wanted ? rank.current : null);
+    if (!set || !active || !wanted) return;
+    set(id, { depth, kind, rank: rank.current! });
     return () => set(id, null);
-  }, [id, set, wanted]);
-  return wanted && context?.viewKeysOwner === id;
+  }, [active, depth, id, kind, set, wanted]);
+  return active && wanted ? context?.viewKeyOwners.indexOf(id) ?? -1 : -1;
 }
 
 /** Whether a tab strip in this pane owns Left and Right. */
 export function usePaneArrowsClaimed(): boolean {
-  return useContext(PaneArrowContext)?.claimed ?? false;
+  return useContext(PaneArrowContext)?.arrowOwner !== undefined;
 }
 
 /** Whether this pane has a tab strip that content can hand the keys back to. */

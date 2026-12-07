@@ -1,4 +1,5 @@
 import type { ContextMenuItem } from "../../../../types/context-menu";
+import type { NavigationAction } from "../../../../app/keybindings/navigation";
 import { t, tf } from "../../../../i18n";
 import { type CompanyFrom, companyFromLabel } from "../../../../types/company-from";
 import { displayWidth } from "../../../../utils/format";
@@ -162,6 +163,7 @@ export interface PaneFooterPart {
 export interface PaneHint {
   id: string;
   key: string;
+  navigationAction?: NavigationAction;
   /** Terminal suffix after `[key]`: `"dd"` (`[a]dd`), `" remove"` (`[x] remove`), or `"pick"` after `Enter`. */
   label: string;
   /** Full menu name when it cannot be derived from `key` + `label` (e.g. `[m]re-arm`). */
@@ -645,7 +647,7 @@ export function samePaneFooterRegistration(
   return (left.order ?? 0) === (right.order ?? 0)
     && sameMenuItems(left.menu ?? [], right.menu ?? [])
     && leftKeys.length === rightKeys.length
-    && leftKeys.every((key, index) => key.id === rightKeys[index]!.id && key.key === rightKeys[index]!.key && key.disabled === rightKeys[index]!.disabled)
+    && leftKeys.every((key, index) => key.id === rightKeys[index]!.id && key.key === rightKeys[index]!.key && key.disabled === rightKeys[index]!.disabled && key.navigationAction === rightKeys[index]!.navigationAction)
     && leftInfo.length === rightInfo.length
     && leftHints.length === rightHints.length
     && leftInfo.every((segment, index) => {

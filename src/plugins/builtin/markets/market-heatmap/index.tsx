@@ -24,6 +24,7 @@ import {
   type MetricTreemapItem,
   type PaneFooterSegment,
 } from "../../../../components";
+import { usePaneViewNavigation } from "../../../../components/layout/pane/view-keys";
 import { handleRefreshKey } from "../../../../components/data-table/table-pane";
 import { TICKER_RESEARCH_PANE_ID } from "../../../../types/config";
 import type { GloomPlugin, PaneProps, PaneSettingField } from "../../../../types/plugin";
@@ -480,6 +481,7 @@ function MarketHeatmapPane({ focused, width, height }: PaneProps) {
     focused,
     keyboardNavigation: false,
   });
+  usePaneViewNavigation(focused ? { options: universeTabs, value: activeUniverse, onChange: selectUniverse, label: "Universe" } : null, "tabs", true);
 
   // The lists tab picks its list in a query bar above the map.
   const listBar = portfolioTab && listOptions.length > 0;

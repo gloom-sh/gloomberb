@@ -471,6 +471,7 @@ function CompanyView({
           variant="underline"
           focused={focused}
           keyboardNavigation={!embedded}
+          viewNavigation={embedded ? "Hiring Section" : undefined}
         />
       </Box>
       <Box flexGrow={1} flexBasis={0} minHeight={0} height={lowerHeight}>

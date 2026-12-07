@@ -13,6 +13,7 @@ import { SegmentedControl } from "./toggle";
 import { Tabs } from "./tabs";
 import { queryBarFilterSummary, useQueryBarKeys } from "./query-bar-keys";
 import { useCaptureDatesData } from "../layout/pane/capture-status";
+import { usePaneViewNavigation } from "../layout/pane/view-keys";
 import { useChartViewReset } from "../chart/core/view-reset";
 import { displayWidth } from "../../utils/format";
 
@@ -45,6 +46,8 @@ interface QueryBarFilterBase {
 
 export interface QueryBarSelectFilter<T extends string = string> extends QueryBarFilterBase {
   kind?: "select";
+  /** False when another strip registers this same choice. */
+  navigation?: false;
   value: T;
   /**
    * The value the pane starts with. Any other value marks the filter as changed
@@ -117,6 +120,8 @@ export interface QueryBarView<T extends string = string> {
   value: T;
   options: readonly { value: T; label: string; hint?: string; disabled?: boolean }[];
   onChange: (value: T) => void;
+  /** False when another strip registers this same choice. */
+  navigation?: false;
   /**
    * What the choice is ("Interval", "Sort"): its name for a screen reader, and its menu's on the desktop
    * when a bar short of room folds it.
@@ -410,6 +415,14 @@ export function useQueryBarSearch(): QueryBarSearchFocus {
  * text controls and the choice dialogs.
  */
 export function QueryBar({ width, search, filters = [], view, meta, asOf: given, leading }: QueryBarProps) {
+  usePaneViewNavigation(view && view.navigation !== false ? view : null, "view");
+  const selector = filters.find((filter): filter is QueryBarSelectFilter => (
+    (filter.kind === undefined || filter.kind === "select")
+    && filter.navigation !== false
+    && (filter.heading === true || filter.chartRange === true || (!!filter.inline && filter.defaultValue === undefined))
+    && filter.options.filter((option) => !option.disabled).length > 1
+  ));
+  usePaneViewNavigation(selector ?? null, "selector");
   const ui = useUiHost();
   const captureDatesData = useCaptureDatesData();
   const asOf = captureDatesData ? undefined : given;

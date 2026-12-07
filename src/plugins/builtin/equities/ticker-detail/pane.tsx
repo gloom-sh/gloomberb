@@ -577,7 +577,7 @@ export function TickerResearchPane({ focused, width, height }: PaneProps) {
                 overflow="hidden"
               >
                 <RemoteUiShownScope shown={isActive}><PaneFooterScope active={isActive}>
-                  <NestedPaneTabs>
+                  <NestedPaneTabs detail={!showTabs}>
                     <ResearchTabNavigationProvider value={showTabs ? openResearchTab : null}>
                       <ChartBarStatusContext.Provider value={tab.id === "chart" && isActive ? setChartBarStatus : null}>
                         {withdrawal && shownTabId !== "chart" ? <PaneStatusBody empty emptyTitle={withdrawal.notice} /> : <TickerResearchTab
@@ -597,7 +597,7 @@ export function TickerResearchPane({ focused, width, height }: PaneProps) {
   );
   return <Box flexDirection="column" flexGrow={1} flexBasis={0} overflow="hidden">
     {tabStrip}
-    <NestedPaneTabs>
+    <NestedPaneTabs detail={!showTabs}>
       <ResearchGroupViews views={showTabs ? groupViewItems : null} activeValue={resolvedTabId} onSelect={selectResearchTab}
         focused={focused} width={width} height={bodyHeight}>
         {(contentHeight) => (
