@@ -17,6 +17,7 @@ import { formatMarketPrice, quoteFormatOptions } from "../../../../../market-dat
 import { listingChoiceQuery, upsertTickerFromSearchResult } from "../../../../../tickers/search";
 import type { TickerRecord } from "../../../../../types/ticker";
 import { addTickerToPortfolio, addTickerToWatchlist } from "../../../../../portfolio/mutations";
+import { offerPortfolioPosition } from "../../../../../components/form-modal/position-offer";
 import { displayTickerKey } from "../../../../../utils/exchanges";
 import { tickerChangeLine } from "../../../../../tickers/ticker-changes";
 import { logFailure } from "../../../../../utils/log-failure";
@@ -362,7 +363,7 @@ export function QuickAddTickerInput({
   /** Adds one checked symbol; null when the collection already had it. */
   const addReady = useCallback(async (
     ready: Extract<QuickAddValidation, { status: "ready" | "duplicate" }>,
-  ): Promise<{ symbol: string; note: string | null } | null> => {
+  ): Promise<{ symbol: string; ticker: TickerRecord; note: string | null } | null> => {
     const registry = getSharedRegistry();
     if (!registry) throw new Error("Ticker lookup unavailable.");
     let ticker: TickerRecord;
@@ -390,7 +391,7 @@ export function QuickAddTickerInput({
     }
     // As `watchlist add` prints it: FB now lists another security, Meta trades as META;
     // GOGL was Golden Ocean, now CMB.Tech's CMBT.
-    return { symbol: result.ticker.metadata.ticker, note: tickerChangeLine(ready.change) ?? ready.formerIssuer?.note ?? null };
+    return { symbol: result.ticker.metadata.ticker, ticker: result.ticker, note: tickerChangeLine(ready.change) ?? ready.formerIssuer?.note ?? null };
   }, [collectionId, collectionKind, dispatch]);
 
   /**
@@ -521,6 +522,8 @@ export function QuickAddTickerInput({
       });
       notify({ type: "success", body: added.note ? `${body} ${added.note}.` : body });
       closeAfterAdd();
+      // A holding added with no shares: its position form is next, Esc to skip.
+      if (collectionKind === "portfolio") offerPortfolioPosition(getState().config, added.ticker, collectionId);
     } catch {
       setValidation({ status: "error", query, message: "Ticker add failed" });
       notify({ type: "error", body: tf("Failed to add {symbol}.", { symbol: query }) });
@@ -531,8 +534,11 @@ export function QuickAddTickerInput({
     addReady,
     clearFailedInput,
     closeAfterAdd,
+    collectionId,
+    collectionKind,
     collectionName,
     dialog,
+    getState,
     handOffListingChoice,
     inputValue,
     notify,

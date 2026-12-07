@@ -12,7 +12,8 @@ import {
 } from "../types/context-menu";
 import type { TickerFinancials } from "../types/financials";
 import type { TickerRecord } from "../types/ticker";
-import { canonicalTickerKey } from "../utils/exchanges";
+import { canonicalExchange, canonicalTickerKey, publicTickerKey } from "../utils/exchanges";
+import { savedAbroadForBareSymbol } from "../tickers/search/bare-symbol";
 import { useRendererHost, useUiCapabilities } from "./host";
 import { menuAcceleratorFor, useKeybindings } from "../app/keybindings";
 import { errorMessage } from "../utils/errors";
@@ -255,6 +256,16 @@ function openAddAlertForm(ticker: TickerRecord, registry: Pick<PluginRegistry, "
   openPluginCommandForm(ADD_ALERT_COMMAND_ID, { symbol: alertListingOfTicker(ticker) }, registry);
 }
 
+/**
+ * The row's listing as AP reads it: its key, with its venue where that key is a bare symbol saved for a listing
+ * abroad, which typed alone is the US listing (AAA saved for the ASX fund is AAA:ASX, not NYSE Arca's AAA).
+ */
+function portfolioAddArg(ticker: TickerRecord): string {
+  const symbol = ticker.metadata.ticker;
+  const venue = canonicalExchange(ticker.metadata.exchange);
+  return venue && savedAbroadForBareSymbol(symbol, ticker) ? publicTickerKey(symbol, venue) : symbol;
+}
+
 export function tickerContextMenuItems({
   ticker,
   financials,
@@ -296,7 +307,7 @@ export function tickerContextMenuItems({
     {
       id: "ticker:add-portfolio",
       label: "Add to Portfolio...",
-      onSelect: () => registry?.openCommandBar(`AP ${symbol}`),
+      onSelect: () => registry?.openCommandBar(`AP ${portfolioAddArg(ticker)}`),
     },
   ];
 

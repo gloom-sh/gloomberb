@@ -14,6 +14,21 @@ export interface SetPortfolioPositionWorkflowState {
   fields: CommandBarWorkflowField[];
   values: Record<string, CommandBarFieldValue>;
   pendingLabel: string;
+  /** The saved row the form opened on, which its Ticker field shows as its key. */
+  listingKey: string | null;
+}
+
+/**
+ * The route meta that keeps a position form on the row it opened on. Typed, a bare symbol is its US listing: AAA
+ * saved for the ASX fund reads as the NYSE Arca one, so a form saved with its Ticker unchanged would hold that.
+ */
+export function openedListingMeta(listingKey: string | null): { listingKey: string } | undefined {
+  return listingKey ? { listingKey } : undefined;
+}
+
+/** The row a submitted position form opened on, from its route meta. */
+export function readOpenedListingKey(meta: Record<string, unknown> | undefined): string | undefined {
+  return typeof meta?.listingKey === "string" && meta.listingKey ? meta.listingKey : undefined;
 }
 
 interface ManualPortfolioPositionWorkflowOptions {
@@ -167,6 +182,7 @@ function buildManualPortfolioPositionWorkflow(
     fields,
     values,
     pendingLabel: options.pendingLabel,
+    listingKey: options.ticker?.metadata.ticker ?? null,
   };
 }
 

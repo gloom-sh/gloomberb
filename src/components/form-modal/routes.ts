@@ -1,6 +1,6 @@
 import type { BrokerDirectoryEntry } from "../../brokers/directory";
 import { tf } from "../../i18n";
-import { buildAddToPortfolioWorkflow } from "../command-bar/workflow/portfolio-position";
+import { buildAddToPortfolioWorkflow, openedListingMeta } from "../command-bar/workflow/portfolio-position";
 import type { PluginRegistry } from "../../plugins/registry";
 import {
   getFocusedCollectionId,
@@ -12,12 +12,13 @@ import type { CommandDef, PaneTemplateCreateOptions } from "../../types/plugin";
 import type { TickerRecord } from "../../types/ticker";
 import { buildPaneTemplateWorkflowRoute } from "../command-bar/pane-templates/workflow-route";
 import { buildBrokerWorkflowRoute } from "../command-bar/workflow/broker";
-import { buildBuiltInWorkflowRoute } from "../command-bar/workflow/builtin";
+import { buildBuiltInWorkflowRoute, buildSetPortfolioPositionRoute } from "../command-bar/workflow/builtin";
 import { getFirstVisibleFieldId, getVisibleWorkflowFields, normalizeWizardFields } from "../command-bar/workflow/fields";
 import type { FormRoute } from "./model";
 import { getSharedMarketDataCoordinator } from "../../market-data/coordinator";
 import { resolveEntryData } from "../../market-data/selectors";
 import { instrumentFromTicker } from "../../market-data/request-types";
+import { displayTickerKey } from "../../utils/exchanges";
 
 /** What to fill in, once the host resolved what the caller asked for. */
 export type FormRouteResult =
@@ -123,13 +124,44 @@ export function buildAddToPortfolioFormRoute(
       title: tf("Add {symbol} to Portfolio", { symbol: ticker.metadata.ticker }),
       fields: workflow.fields,
       values: workflow.values,
-      activeFieldId: getFirstVisibleFieldId(workflow.fields, workflow.values),
+      // The listing is chosen: what it holds is next, as on every way in that adds one.
+      activeFieldId: "shares",
       submitLabel: "Add to Portfolio",
       pendingLabel: workflow.pendingLabel,
       pending: false,
       error: null,
       successBehavior: "close",
       payload: { kind: "builtin", actionId: "add-portfolio" },
+      payloadMeta: openedListingMeta(workflow.listingKey),
+    },
+  };
+}
+
+/**
+ * Set Portfolio Position for a listing that has just joined a portfolio with no shares, on its Shares field. Esc
+ * leaves it in the portfolio as it was added; nothing is saved until the form is.
+ */
+export function buildPortfolioPositionOfferRoute(
+  ticker: TickerRecord,
+  portfolioId: string,
+  state: AppState,
+): FormRouteResult {
+  const route = buildSetPortfolioPositionRoute(state.config, {
+    activeCollectionId: portfolioId,
+    activeTicker: ticker,
+    activeQuoteCurrency: loadedQuoteCurrency(state, ticker),
+  });
+  const portfolio = state.config.portfolios.find((entry) => entry.id === portfolioId);
+  if (!route || !portfolio) return { kind: "none" };
+  return {
+    kind: "route",
+    route: {
+      ...route,
+      description: [tf("{symbol} is in {portfolio} with no position yet. Enter what you hold to track its value and P&L, or press Esc to skip.", {
+        symbol: displayTickerKey(ticker.metadata.ticker),
+        portfolio: portfolio.name,
+      })],
+      activeFieldId: "shares",
     },
   };
 }

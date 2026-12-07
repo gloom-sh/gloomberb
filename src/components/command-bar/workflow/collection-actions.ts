@@ -60,8 +60,9 @@ export interface CommandBarCollectionWorkflowActions {
   deletePortfolio: (portfolioId: string) => Promise<void>;
   deleteWatchlist: (watchlistId: string) => Promise<void>;
   disconnectBrokerInstance: (instanceId: string) => Promise<void>;
-  setPortfolioPositionFromWorkflow: (values: Record<string, CommandBarFieldValue>) => Promise<void>;
-  addTickerMembershipFromWorkflow: (values: Record<string, CommandBarFieldValue>) => Promise<void>;
+  /** `listingKey` is the saved row the form opened on, kept while its Ticker field is unchanged. */
+  setPortfolioPositionFromWorkflow: (values: Record<string, CommandBarFieldValue>, listingKey?: string) => Promise<void>;
+  addTickerMembershipFromWorkflow: (values: Record<string, CommandBarFieldValue>, listingKey?: string) => Promise<void>;
 }
 
 export function createCommandBarCollectionWorkflowActions(options: {
@@ -119,18 +120,21 @@ export function createCommandBarCollectionWorkflowActions(options: {
     notify(`Deleted "${deletedName}".`, { type: "success" });
   };
 
-  const resolveManualPortfolioAndTicker = async (values: Record<string, CommandBarFieldValue>) => {
+  const resolveManualPortfolioAndTicker = async (values: Record<string, CommandBarFieldValue>, listingKey?: string) => {
     const currentState = getState();
     const portfolioId = coerceFieldString(values.portfolioId).trim();
     const portfolio = currentState.config.portfolios.find((entry) => entry.id === portfolioId);
     if (!portfolio || !isManualPortfolio(portfolio)) throw new Error("Choose a manual portfolio.");
-    const resolvedTicker = await resolveTickerInputOrThrow(
-      coerceFieldString(values.ticker),
+    const typed = coerceFieldString(values.ticker);
+    // The row the form opened on while its Ticker reads as it opened: typed, AAA saved for the ASX fund is the US one.
+    const opened = listingKey && typed.trim() === listingKey ? currentState.tickers.get(listingKey) : undefined;
+    const resolvedTicker = opened ?? (await resolveTickerInputOrThrow(
+      typed,
       activeTickerSymbol,
       portfolio.id,
       buildWorkflowDeps(),
-    );
-    const ticker = resolveCollectionTicker(resolvedTicker.ticker, getState().tickers, "portfolio", portfolio.id);
+    )).ticker;
+    const ticker = resolveCollectionTicker(resolvedTicker, getState().tickers, "portfolio", portfolio.id);
     return { currentState, portfolio, ticker };
   };
 
@@ -239,8 +243,8 @@ export function createCommandBarCollectionWorkflowActions(options: {
       await commitCollectionDeletion(portfolioId, portfolio.name, result.config, result.tickers);
     },
 
-    async setPortfolioPositionFromWorkflow(values) {
-      const { currentState, portfolio, ticker } = await resolveManualPortfolioAndTicker(values);
+    async setPortfolioPositionFromWorkflow(values, listingKey) {
+      const { currentState, portfolio, ticker } = await resolveManualPortfolioAndTicker(values, listingKey);
 
       // 18,50, 1.234,5 and 123.456 read as typed; 1,234 could be either reading and fails naming both.
       // Negative for a short; zero is no position. A future counts contracts, and the messages say so.
@@ -318,8 +322,8 @@ export function createCommandBarCollectionWorkflowActions(options: {
       notify(`Set position for ${displayTickerKey(result.ticker.metadata.ticker)} in "${portfolio.name}".`, { type: "success" });
     },
 
-    async addTickerMembershipFromWorkflow(values) {
-      const { portfolio, ticker } = await resolveManualPortfolioAndTicker(values);
+    async addTickerMembershipFromWorkflow(values, listingKey) {
+      const { portfolio, ticker } = await resolveManualPortfolioAndTicker(values, listingKey);
 
       const result = addTickerToPortfolio(ticker, portfolio.id);
       if (result.changed) {

@@ -14,6 +14,7 @@ import {
 } from "../helpers";
 import { resolveBrokerWorkflowSelection, type WorkflowStringValues } from "./broker";
 import { parseOwnerValue } from "./builtin";
+import { readOpenedListingKey } from "./portfolio-position";
 import { recordPluginCommandOpen } from "../commands/plugin/items";
 import type { PaneTemplateCreateOptions } from "../../../types/plugin";
 import type {
@@ -160,15 +161,16 @@ export async function submitCommandBarWorkflow(options: {
         case "add-portfolio": {
           // A purchase date or rate typed without a size is a position to set, whose missing size is then refused.
           const position = ["shares", "dateAcquired", "costFx"].some((id) => coerceFieldString(route.values[id]).trim());
+          const listingKey = readOpenedListingKey(route.payloadMeta);
           if (!position) {
-            await collectionWorkflowActions.addTickerMembershipFromWorkflow(route.values);
+            await collectionWorkflowActions.addTickerMembershipFromWorkflow(route.values, listingKey);
           } else {
-            await collectionWorkflowActions.setPortfolioPositionFromWorkflow(route.values);
+            await collectionWorkflowActions.setPortfolioPositionFromWorkflow(route.values, listingKey);
           }
           break;
         }
         case "set-portfolio-position":
-          await collectionWorkflowActions.setPortfolioPositionFromWorkflow(route.values);
+          await collectionWorkflowActions.setPortfolioPositionFromWorkflow(route.values, readOpenedListingKey(route.payloadMeta));
           break;
         default:
           break;
