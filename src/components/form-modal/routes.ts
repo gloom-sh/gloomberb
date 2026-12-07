@@ -41,6 +41,17 @@ function loadedQuoteCurrency(state: AppState, ticker: TickerRecord): string | nu
   return (instrument && coordinator ? resolveEntryData(coordinator.getQuoteEntry(instrument))?.currency : null) || null;
 }
 
+/**
+ * A listing as the portfolio's table names it with the listing among its rows: AAA:ASX in a book of US names, AAA
+ * in an Australian one. Only the title says it; the Ticker field keeps the key, which is what saving matches.
+ */
+function listingInPortfolio(state: AppState, ticker: TickerRecord, portfolioId: string): string {
+  const rows = [...state.tickers.values()].filter((row) => (
+    row.metadata.ticker !== ticker.metadata.ticker && row.metadata.portfolios.includes(portfolioId)
+  ));
+  return listedSymbol(ticker, tickerDisplayName(ticker), listHomeMarket([...rows, ticker]));
+}
+
 export function buildBuiltInFormRoute(
   actionId: string,
   state: AppState,
@@ -122,7 +133,7 @@ export function buildAddToPortfolioFormRoute(
     route: {
       kind: "workflow",
       workflowId: "builtin:add-portfolio",
-      title: tf("Add {symbol} to Portfolio", { symbol: ticker.metadata.ticker }),
+      title: tf("Add {symbol} to Portfolio", { symbol: listingInPortfolio(state, ticker, String(workflow.values.portfolioId ?? "")) }),
       fields: workflow.fields,
       values: workflow.values,
       // The listing is chosen: what it holds is next, as on every way in that adds one.
@@ -152,19 +163,15 @@ export function buildPortfolioPositionOfferRoute(
     activeTicker: ticker,
     activeQuoteCurrency: loadedQuoteCurrency(state, ticker),
   });
-  const portfolio = state.config.portfolios.find((entry) => entry.id === portfolioId);
-  if (!route || !portfolio) return { kind: "none" };
+  // A book gone by the time the form opens is not swapped for another.
+  if (!route || !state.config.portfolios.some((entry) => entry.id === portfolioId)) return { kind: "none" };
   return {
     kind: "route",
     route: {
       ...route,
-      description: [tf("{symbol} is in {portfolio} with no position yet. Enter what you hold to track its value and P&L, or press Esc to skip.", {
-        // As the portfolio's table names it: AAA:ASX in a book of US names.
-        symbol: listedSymbol(ticker, tickerDisplayName(ticker), listHomeMarket(
-          [...state.tickers.values()].filter((row) => row.metadata.portfolios.includes(portfolioId)),
-        )),
-        portfolio: portfolio.name,
-      })],
+      // The fields name the book; the title names the listing, so the line only says what is next.
+      title: tf("Set {symbol} Position", { symbol: listingInPortfolio(state, ticker, portfolioId) }),
+      description: ["No position yet. Enter what you hold, or Esc to skip."],
       activeFieldId: "shares",
     },
   };
