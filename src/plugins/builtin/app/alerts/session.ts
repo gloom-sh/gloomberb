@@ -1,7 +1,7 @@
 import type { WizardStep } from "../../../../types/plugin";
 import type { Quote } from "../../../../types/financials";
 import { isRegularSessionPrint } from "../../../../market-data/quotes/tick-range";
-import { getRegularSessionDisplay, quoteHeadlineTime } from "../../../../market-data/market/status";
+import { getCompletedRegularSessionDisplay, getRegularSessionDisplay, quoteHeadlineTime } from "../../../../market-data/market/status";
 import { isCurrencyPairListing } from "../../../../utils/fx-market-hours";
 import type { AlertRule } from "./types";
 
@@ -39,11 +39,14 @@ export function acceptsAlertSession(rule: Pick<AlertRule, "regularHoursOnly">, q
 }
 
 /**
- * Extracts the regular-session view of a quote (stripping pre/post/overnight prints) so `--session regular`
- * alerts display and record a settled regular close when the market is closed instead of staying "not checked yet".
+ * Extracts the regular-session view of a quote (stripping pre/post/overnight prints).
+ * Outside regular hours, returns a quote only when a verified completed regular close
+ * exists so untagged or extended-only prints never populate a regular-hours reading.
  */
 export function regularSessionAlertQuote(quote: Quote): Quote | null {
-  const display = getRegularSessionDisplay(quote);
+  const display = isRegularSessionPrint(quote)
+    ? getRegularSessionDisplay(quote)
+    : getCompletedRegularSessionDisplay(quote);
   if (!display || !Number.isFinite(display.price)) return null;
   const {
     preMarketPrice: _preP,

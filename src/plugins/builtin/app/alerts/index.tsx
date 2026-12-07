@@ -55,6 +55,7 @@ import { alertsCliCommand } from "./cli";
 import {
   commodityFutureNote,
   createQuoteErrorMessage,
+  displayOnlyQuoteAlertFields,
   farTargetMessage,
   levelInQuoteUnit,
   assertAlertCurrency,
@@ -404,11 +405,15 @@ export const alertsPlugin: GloomPlugin = {
         const alert: AlertRule = {
           ...createAlert(quote.symbol || symbol, input.condition, input.price),
           ...input.regularHoursOnly ? { regularHoursOnly: true } : {},
-          ...(!metric && readingQuote ? quoteAlertFields(readingQuote) : {
-            ...(metric ? { metric } : {}), exchange: quote.listingExchangeName || quote.exchangeName,
-            ...quote.currency ? { lastQuoteCurrency: quote.currency } : {},
-            ...(!metric && isPenceQuotedLine(quote) ? { lastQuotePence: true } : {}),
-          }),
+          ...(!metric && readingQuote
+            ? eligible
+              ? quoteAlertFields(readingQuote)
+              : displayOnlyQuoteAlertFields(readingQuote)
+            : {
+              ...(metric ? { metric } : {}), exchange: quote.listingExchangeName || quote.exchangeName,
+              ...quote.currency ? { lastQuoteCurrency: quote.currency } : {},
+              ...(!metric && isPenceQuotedLine(quote) ? { lastQuotePence: true } : {}),
+            }),
         };
         // A close not yet final is read once it is: the rule is kept and says when it is first judged.
         let firstCheck: string | null = null;
@@ -660,13 +665,14 @@ export const alertsPlugin: GloomPlugin = {
         // judged, it would set the alert off at a price already gone, or wind its baseline back.
         if (printedBeforeLastCheck(alert, quote)) continue;
         if (!acceptsAlertSession(alert, quote)) {
-          // Outside regular hours, never trigger a `--session regular` rule, but populate its regular close reading if still unchecked.
-          if (alert.regularHoursOnly && alert.lastCheckedPrice == null) {
+          // Outside regular hours, never trigger a `--session regular` rule or set its trigger baseline;
+          // populate only a display-only verified regular close when neither a checked nor display price exists.
+          if (alert.regularHoursOnly && alert.lastCheckedPrice == null && alert.lastDisplayPrice == null) {
             const regularQuote = regularSessionAlertQuote(quote);
             if (regularQuote) {
               Object.assign(alert, alert.move
                 ? moveQuoteFields(regularQuote, Date.now(), { regularHoursOnly: true })
-                : quoteAlertFields(regularQuote));
+                : displayOnlyQuoteAlertFields(regularQuote));
               changed = true;
             }
           }

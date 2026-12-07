@@ -1,7 +1,7 @@
 import { useEffect, useRef } from "react";
 import { t, tf } from "../../../i18n";
 import { AlertListingRefusal, resolveAlertListing } from "../../../cli/alert-listing";
-import { extendedSessionLineLabel, getLatestPrintDisplay, getRegularSessionDisplay, quoteHeadlineTime, type SessionPriceDisplay } from "../../../market-data/market/status";
+import { extendedSessionLineLabel, getCompletedRegularSessionDisplay, getLatestPrintDisplay, quoteHeadlineTime, type SessionPriceDisplay } from "../../../market-data/market/status";
 import type { ListingDeps } from "../../../tickers/listing-venues";
 import type { Quote } from "../../../types/financials";
 import { currencyMinorDigits, formatMarketPrice, isPenceQuotedLine, isSharePriceQuote, quoteFormatOptions } from "../../../market-data/market/format";
@@ -32,7 +32,15 @@ function normalizeAlertWorkflowSymbol(value: CommandBarFieldValue | undefined): 
   return coerceFieldString(value).trim().toUpperCase();
 }
 
-function formatAlertWorkflowPrice(value: number, quote?: Quote): string {
+/** Exact numeric target prefilled into `values.price` so an unchanged quote never triggers `above`/`below`. */
+function formatAlertWorkflowTargetPrice(value: number, quote?: Quote): string {
+  if (!Number.isFinite(value)) return "";
+  if (quote && isPenceQuotedLine(quote)) return `${Number((value * 100).toPrecision(12))}p`;
+  return String(value);
+}
+
+/** Human-readable display price for the helper line under Target Price, kept separate from the numeric threshold. */
+function formatAlertWorkflowDisplayPrice(value: number, quote?: Quote): string {
   if (!Number.isFinite(value)) return "";
   if (!quote) return String(value);
   const fx = isCurrencyPairListing(quote.symbol, quote.listingExchangeName || quote.exchangeName);
@@ -40,7 +48,7 @@ function formatAlertWorkflowPrice(value: number, quote?: Quote): string {
     ...quoteFormatOptions(quote),
     ...(fx ? { assetCategory: "CURRENCY" } : { minimumFractionDigits: Math.min(2, currencyMinorDigits(quote.currency)) }),
     ...(quote.currency ? { currency: quote.currency } : {}),
-  }).replaceAll(",", "");
+  });
 }
 
 /**
@@ -49,13 +57,36 @@ function formatAlertWorkflowPrice(value: number, quote?: Quote): string {
  */
 function formatAlertWorkflowCurrentPrice(print: SessionPriceDisplay, quote: Quote, { regularClosed = false }: { regularClosed?: boolean } = {}): string {
   const price = isPenceQuotedLine(quote) ? `${Number((print.price * 100).toPrecision(12))}p`
-    : [formatAlertWorkflowPrice(print.price, quote), quote.currency].filter(Boolean).join(" ");
+    : [formatAlertWorkflowDisplayPrice(print.price, quote), quote.currency].filter(Boolean).join(" ");
   const session = regularClosed ? undefined : print.session;
   const stamp = regularClosed ? quoteHeadlineTime(quote) : quote.lastUpdated;
   const time = Number.isFinite(stamp) && stamp > 0
     ? formatReaderMoment(stamp) : "time unavailable";
   return [price, session ? extendedSessionLineLabel({ ...print, session }, t) : regularClosed ? "(closed)" : "",
     `· ${time}`].filter(Boolean).join(" ");
+}
+
+/**
+ * Computes the exact numeric target prefill and formatted helper description for Add Alert.
+ * Outside regular hours with `regularOnly`, only a verified completed regular close is used.
+ */
+export function resolveAlertWorkflowPrice(
+  quote: Quote,
+  print: SessionPriceDisplay,
+  regularOnly: boolean,
+): { waiting: boolean; regularClosed: boolean; targetPrice: string; currentPriceText: string | null } {
+  const regularFallback = regularOnly && !isRegularSessionPrint(quote) ? getCompletedRegularSessionDisplay(quote) : null;
+  const regularClosed = regularOnly && !isRegularSessionPrint(quote) && regularFallback != null && Number.isFinite(regularFallback.price);
+  const waiting = regularOnly && !isRegularSessionPrint(quote) && !regularClosed;
+  const activePrint: SessionPriceDisplay = regularClosed
+    ? { price: regularFallback!.price, change: regularFallback!.change, changePercent: regularFallback!.changePercent }
+    : print;
+  return {
+    waiting,
+    regularClosed,
+    targetPrice: waiting ? "" : formatAlertWorkflowTargetPrice(activePrint.price, quote),
+    currentPriceText: waiting ? null : formatAlertWorkflowCurrentPrice(activePrint, quote, { regularClosed }),
+  };
 }
 
 function formatAlertWorkflowQuote(quote: Quote): string {
@@ -182,13 +213,7 @@ export function useAlertWorkflowQuoteSync({
           const previousAutoPrice = String(route.payloadMeta?.alertAutoPrice ?? "");
           const shouldPrefill = isPriceAlertKind(route) && (currentPrice.length === 0 || currentPrice === previousAutoPrice);
           const regularOnly = route.values["price:session"] === "regular";
-          const regularFallback = regularOnly && !isRegularSessionPrint(quote) ? getRegularSessionDisplay(quote) : null;
-          const regularClosed = regularOnly && !isRegularSessionPrint(quote) && regularFallback != null && Number.isFinite(regularFallback.price);
-          const waiting = regularOnly && !isRegularSessionPrint(quote) && !regularClosed;
-          const activePrint: SessionPriceDisplay = regularClosed
-            ? { price: regularFallback!.price, change: regularFallback!.change, changePercent: regularFallback!.changePercent }
-            : print;
-          const quotePrice = waiting ? "" : isPenceQuotedLine(quote) ? `${Number((activePrint.price * 100).toPrecision(12))}p` : formatAlertWorkflowPrice(activePrint.price, quote);
+          const { waiting, targetPrice: quotePrice, currentPriceText } = resolveAlertWorkflowPrice(quote, print, regularOnly);
           const nextValues = shouldPrefill
             ? { ...route.values, price: quotePrice }
             : route.values;
@@ -199,8 +224,8 @@ export function useAlertWorkflowQuoteSync({
             fields: updateAlertWorkflowFieldDescriptions(route.fields, {
               // What became of the symbol goes under its quote, which names the listing: FB is a fund now, and Meta trades as META.
               symbol: [formatAlertWorkflowQuote(quote), ...fate].join("\n"),
-              price: waiting ? "Enter a target. The alert waits for a regular-hours quote."
-                : tf("Current price {price}; edit to set the target.", { price: formatAlertWorkflowCurrentPrice(activePrint, quote, { regularClosed }) }),
+              price: waiting || !currentPriceText ? "Enter a target. The alert waits for a regular-hours quote."
+                : tf("Current price {price}; edit to set the target.", { price: currentPriceText }),
             }, nextValues, quote),
             payloadMeta: {
               ...(route.payloadMeta ?? {}),

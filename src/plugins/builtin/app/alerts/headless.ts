@@ -13,6 +13,7 @@ import { eventAlertTarget, type EventAlertRule } from "./events";
 import {
   alertBenchmarkListing,
   alertComparatorReadingText,
+  alertDisplayPrice,
   alertListing,
   alertMinute,
   alertReadingCurrency,
@@ -133,7 +134,7 @@ const HISTORY_TEXT_COLUMNS = HISTORY_COLUMNS.filter((column) => column.key !== "
 /** A price alert as the Prices table lists it: the stored fields, without the quote's provider id, the distance to target, and its quote's own time and feed. */
 function priceRow(alert: AlertRule): HeadlessPaneRow {
   const { lastQuoteProviderId: _provider, ...stored } = alert;
-  const price = alert.lastCheckError ? null : alert.lastCheckedPrice;
+  const price = alert.lastCheckError ? null : alertDisplayPrice(alert);
   const away = price == null || !Number.isFinite(price) || price === 0 || alert.metric?.kind === "rrg" || alert.move ? null : (((alert.lastCheckedTarget ?? alert.targetPrice) - price) / price) * 100;
   const quoted = !alert.lastCheckError;
   const target = alert.lastCheckedTarget ?? alert.targetPrice;

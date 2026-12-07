@@ -55,6 +55,11 @@ export function formatAlertHistoryValue(value: number | null, kind: string, unit
  * The current reading in a cell: an after-hours, pre-market or overnight print marked before it as the
  * portfolio marks a price (AH 158.78), or in words after it where there is room to say it (`words`: 158.78 after hours).
  */
+/** Price shown in UI/CLI tables and notes: the checked baseline, or a display-only verified regular close. */
+export function alertDisplayPrice(alert: Pick<AlertRule, "lastCheckedPrice" | "lastDisplayPrice">): number | undefined {
+  return alert.lastCheckedPrice ?? alert.lastDisplayPrice;
+}
+
 export function formatCurrentPrice(alert: AlertRule, maxWidth = 9, { words = false }: { words?: boolean } = {}): string {
   if (alert.lastCheckError) return !alert.metric ? "No quote"
     : /US listing|US equities|calendar/.test(alert.lastCheckError) ? "US only"
@@ -62,14 +67,15 @@ export function formatCurrentPrice(alert: AlertRule, maxWidth = 9, { words = fal
   // The quadrant the latest weekly strength and momentum place it in.
   if (alert.metric?.kind === "rrg") return rotationQuadrant(alert.lastCheckedPrice, alert.lastCheckedTarget) ?? MISSING_VALUE;
   if (alert.metric?.kind === "rs_ratio") return formatSignificant(alert.lastCheckedPrice);
-  if (alert.lastCheckedPrice == null) return MISSING_VALUE;
+  const value = alertDisplayPrice(alert);
+  if (value == null) return MISSING_VALUE;
   const session = alert.metric ? undefined : alert.lastQuoteSession;
   const mark = session && !words ? `${EXTENDED_SESSION_MARKS[session]} ` : "";
   // A move rule reads the day's move: -0.38%. A price at its instrument's precision (1.34032 on GBP/USD, 117.35p
   // on a London line), as `quote` prints it.
-  const figure = alert.move ? movePercentText(alert.lastCheckedPrice)
-    : alert.metric ? formatMarketPrice(alert.lastCheckedPrice, { maxWidth, minimumFractionDigits: 2 })
-    : alertPriceText(alert, alert.lastCheckedPrice, Math.max(1, maxWidth - mark.length));
+  const figure = alert.move ? movePercentText(value)
+    : alert.metric ? formatMarketPrice(value, { maxWidth, minimumFractionDigits: 2 })
+    : alertPriceText(alert, value, Math.max(1, maxWidth - mark.length));
   return session && words ? `${figure} ${EXTENDED_PRINT_WORDS[session]}` : `${mark}${figure}`;
 }
 
@@ -89,7 +95,7 @@ export function formatAlertTargetPrice(alert: AlertRule, maxWidth = 9): string {
 }
 
 export function formatAlertDistance(alert: AlertRule): string {
-  const currentPrice = alert.lastCheckedPrice;
+  const currentPrice = alertDisplayPrice(alert);
   // A move is not a distance from a price: its reading and target say how far it has to go.
   if (alert.lastCheckError || alert.metric?.kind === "rrg" || alert.move) return MISSING_VALUE;
   if (currentPrice == null || !Number.isFinite(currentPrice) || currentPrice === 0) {
@@ -235,12 +241,12 @@ export function alertBenchmarkListing(alert: Pick<AlertRule, "metric">): string 
 
 /** When the last reading is from: the quote's own time, or the daily close's; null with none. */
 export function alertReadingAt(alert: AlertRule): number | null {
-  if (alert.lastCheckError || alert.lastCheckedPrice == null) return null;
+  if (alert.lastCheckError || alertDisplayPrice(alert) == null) return null;
   return alert.lastQuoteUpdatedAt ?? null;
 }
 
 export function alertReadingFeed(alert: AlertRule): string | null {
-  if (alert.lastCheckError || !Number.isFinite(alert.lastCheckedPrice)) return null;
+  if (alert.lastCheckError || !Number.isFinite(alertDisplayPrice(alert))) return null;
   return (alert.metric && closeBasis(alert.metric)) || quoteSourceWords(alert.lastQuoteSource) || "feed not recorded";
 }
 
@@ -251,7 +257,7 @@ export function alertReadingFeed(alert: AlertRule): string | null {
  */
 export function alertReadingText(alert: AlertRule): string {
   if (alert.lastCheckError) return `no reading: ${alert.lastCheckError.replace(/\.$/, "")}`;
-  const value = alert.lastCheckedPrice;
+  const value = alertDisplayPrice(alert);
   if (value == null || !Number.isFinite(value)) return NOT_CHECKED_YET;
   // A move, with the close it is measured from: `-0.38% vs Thu 5 Nov close as of 2026-11-06T08:47Z`.
   if (alert.move) {

@@ -15,11 +15,12 @@ import { alertsFiredSince, type VisitBaseline } from "../../../../app/since-last
 import { fitTerminalStrip } from "../../../../app/since-last-visit/terminal-fit";
 import { VisitTracker } from "../../../../app/since-last-visit/visit-tracker";
 import { createTestQuote } from "../../../../test-support/data-provider";
-import { alertQuote, moveQuoteFields, quoteAlertFields } from "./quotes";
+import { alertQuote, displayOnlyQuoteAlertFields, moveQuoteFields, printedBeforeLastCheck, quoteAlertFields } from "./quotes";
 import { moveNowText, parseMoveAddArgs, planMoveAlerts } from "./cli-move";
 import { judgeMove } from "./move";
-import { FX_SESSIONS, regularSessionAlertQuote } from "./session";
-import { formatAlertHistoryValue, formatQuoteChecked, quoteAsOfText, quoteCheckedValue } from "./format";
+import { acceptsAlertSession, FX_SESSIONS, regularSessionAlertQuote } from "./session";
+import { alertReadingText, formatAlertHistoryValue, formatCurrentPrice, formatQuoteChecked, quoteAsOfText, quoteCheckedValue } from "./format";
+import { resolveAlertWorkflowPrice } from "../../../../components/command-bar/workflow/alert";
 import { moveChecksOf, readMoveChecks, withMoveChecks } from "./move-checks";
 
 useAlertTestClock();
@@ -404,11 +405,141 @@ describe("closed-market move guard, regular-only close readings, AH timestamps, 
     expect(regJudged.reading?.percent).toBeCloseTo(2.37, 2);
 
     const regularQuote = regularSessionAlertQuote(ypf)!;
-    const regFields = quoteAlertFields(regularQuote, mondayArmed);
-    expect(regFields.lastCheckedPrice).toBe(33.25);
+    const regFields = displayOnlyQuoteAlertFields(regularQuote, mondayArmed);
+    expect(regFields.lastCheckedPrice).toBeUndefined();
+    expect(regFields.lastDisplayPrice).toBe(33.25);
     expect(regFields.lastQuoteSession).toBeUndefined();
     expect(regFields.lastQuoteClosed).toBe(true);
     expect(regFields.lastQuoteUpdatedAt).toBe(fridayClose);
+  });
+
+  test("regularSessionAlertQuote rejects untagged prints and display-only regular closes stay out of crossing baselines", () => {
+    const mondayArmed = Date.parse("2026-12-07T00:40:00Z");
+    const fridayClose = Date.parse("2026-12-04T21:00:00Z");
+    const fridayAh = Date.parse("2026-12-05T00:59:00Z");
+    setSystemTime(mondayArmed);
+
+    // Untagged FX print lacks a verified regular close: regularSessionAlertQuote must return null
+    // so regular-only `crosses 1650` keeps its baseline unset and does not fire on the first tagged print.
+    const untaggedFx = createTestQuote({
+      symbol: "USDARS=X",
+      exchangeName: "CCY",
+      currency: "ARS",
+      instrumentType: "CURRENCY",
+      price: 1650.10,
+      marketState: undefined,
+      lastUpdated: mondayArmed - 60_000,
+    });
+    expect(acceptsAlertSession({ regularHoursOnly: true }, untaggedFx)).toBe(false);
+    expect(regularSessionAlertQuote(untaggedFx)).toBeNull();
+    const fxCrosses = {
+      ...createAlert("USDARS=X", "crosses", 1650),
+      regularHoursOnly: true as const,
+      createdAt: mondayArmed,
+    };
+    const firstTaggedFx = createTestQuote({
+      symbol: "USDARS=X",
+      exchangeName: "CCY",
+      currency: "ARS",
+      instrumentType: "CURRENCY",
+      price: 1649.90,
+      marketState: "REGULAR",
+      lastUpdated: mondayArmed + 60_000,
+    });
+    expect(acceptsAlertSession(fxCrosses, firstTaggedFx)).toBe(true);
+    expect(evaluateAlert(fxCrosses, firstTaggedFx.price)).toBe(false);
+    const baselinedFx = { ...fxCrosses, ...quoteAlertFields(firstTaggedFx, mondayArmed + 60_000) };
+    expect(baselinedFx.lastCheckedPrice).toBe(1649.90);
+    expect(evaluateAlert(baselinedFx, 1650.20)).toBe(true);
+
+    // Verified completed regular close populates display fields only, never the crossing baseline.
+    const ypfClosed = createTestQuote({
+      symbol: "YPF",
+      exchangeName: "NYSE",
+      currency: "USD",
+      marketState: "CLOSED",
+      price: 33.80,
+      regularClose: 33.25,
+      regularChange: 0.77,
+      regularChangePercent: 2.37,
+      previousClose: 32.48,
+      postMarketPrice: 33.80,
+      changeSessionDate: "2026-12-04",
+      regularCloseSessionDate: "2026-12-04",
+      lastUpdated: fridayAh,
+    });
+    const regularView = regularSessionAlertQuote(ypfClosed);
+    expect(regularView?.price).toBe(33.25);
+    const displayFields = displayOnlyQuoteAlertFields(regularView!, mondayArmed);
+    const ypfCrosses = {
+      ...createAlert("YPF", "crosses", 33.50, "NYSE"),
+      regularHoursOnly: true as const,
+      createdAt: mondayArmed,
+      ...displayFields,
+    };
+    expect(ypfCrosses.lastCheckedPrice).toBeUndefined();
+    expect(ypfCrosses.lastDisplayPrice).toBe(33.25);
+    expect(ypfCrosses.lastQuoteUpdatedAt).toBe(fridayClose);
+    expect(formatCurrentPrice(ypfCrosses, 14)).toBe("33.25");
+    expect(alertReadingText(ypfCrosses)).toContain("33.25 USD (closed)");
+    expect(evaluateAlert(ypfCrosses, 33.60)).toBe(false);
+    expect(tickTrigger(ypfCrosses, {
+      low: { price: 33.55 },
+      high: { price: 33.70 },
+      roseFromLow: true,
+      fellFromHigh: false,
+      last: 33.60,
+    })).toBeNull();
+
+    // First accepted regular print establishes the trigger baseline and clears lastDisplayPrice.
+    const mondayRegular = createTestQuote({
+      symbol: "YPF",
+      exchangeName: "NYSE",
+      currency: "USD",
+      marketState: "REGULAR",
+      price: 33.60,
+      lastUpdated: Date.parse("2026-12-07T14:31:00Z"),
+    });
+    expect(printedBeforeLastCheck(ypfCrosses, mondayRegular)).toBe(false);
+    const afterFirstRegular = { ...ypfCrosses, ...quoteAlertFields(mondayRegular, mondayRegular.lastUpdated) };
+    expect(afterFirstRegular.lastCheckedPrice).toBe(33.60);
+    expect(afterFirstRegular.lastDisplayPrice).toBeUndefined();
+    expect(evaluateAlert(afterFirstRegular, 33.40)).toBe(true);
+  });
+
+  test("resolveAlertWorkflowPrice prefills exact numeric target separate from rounded display formatting", () => {
+    const now = Date.parse("2026-12-07T15:00:00Z");
+    setSystemTime(now);
+    const eurUsd = createTestQuote({
+      symbol: "EURUSD=X",
+      exchangeName: "CCY",
+      currency: "USD",
+      instrumentType: "CURRENCY",
+      price: 1.1270145,
+      marketState: "REGULAR",
+      lastUpdated: now,
+    });
+    const resolved = resolveAlertWorkflowPrice(eurUsd, { price: eurUsd.price }, false);
+    expect(resolved.waiting).toBe(false);
+    expect(resolved.targetPrice).toBe("1.1270145");
+    expect(resolved.currentPriceText).toContain("1.12701 USD");
+    // An Above alert saved with the prefilled target must not fire on the unchanged quote.
+    expect(evaluateAlert(createAlert("EURUSD=X", "above", Number(resolved.targetPrice)), eurUsd.price)).toBe(false);
+
+    // An untagged FX quote under regular-only waits rather than prefilling a non-regular print.
+    const untaggedFx = createTestQuote({
+      symbol: "USDARS=X",
+      exchangeName: "CCY",
+      currency: "ARS",
+      instrumentType: "CURRENCY",
+      price: 1650.10,
+      marketState: undefined,
+      lastUpdated: now,
+    });
+    const waitingFx = resolveAlertWorkflowPrice(untaggedFx, { price: untaggedFx.price }, true);
+    expect(waitingFx.waiting).toBe(true);
+    expect(waitingFx.targetPrice).toBe("");
+    expect(waitingFx.currentPriceText).toBeNull();
   });
 
   test("extended-hours alert timestamps are labelled AH rather than close, and History formats prices and moves cleanly", () => {

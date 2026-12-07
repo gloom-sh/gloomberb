@@ -5,7 +5,7 @@ import { relativeAlertText } from "./metric-command";
 import { levelAlertStoreKey, readLevelAlertStores } from "./storage";
 import { Box, type ScrollBoxRenderable, TextAttributes } from "../../../../ui";
 import { Button, DetailScrollBody, KeyValueRow, Notice, PaneStatusBody, PaneFooterScope, QueryBar, usePaneTabs, confirmDialog, DataTableStackView, usePaneFooter, type DataTableCell, type DataTableColumn, type DataTableKeyEvent } from "../../../../components";
-import { alertSessionLabel, regularSessionAlertQuote } from "./session";
+import { acceptsAlertSession, alertSessionLabel, regularSessionAlertQuote } from "./session";
 import { fxSymbolSpotRate } from "../../../../market-data/depositary-pair";
 import { usePluginPaneState, usePluginState, usePluginAppActions, usePluginConfigState } from "../../../runtime";
 import { EventAlertsPane } from "./events-pane";
@@ -27,11 +27,12 @@ import {
   serializeAlerts,
 } from "./alert-engine";
 import { parseAlertEdit } from "./command";
-import { levelInQuoteUnit, moveQuoteFields, quoteAlertFields } from "./quotes";
+import { displayOnlyQuoteAlertFields, levelInQuoteUnit, moveQuoteFields, quoteAlertFields } from "./quotes";
 import { parsePublicTickerKey } from "../../../../utils/exchanges";
 import { MOVE_CHECKS_KEY, readMoveChecks, withMoveChecks } from "./move-checks";
 import { ALERT_TABS, ALERTS_KEY } from "./constants";
 import {
+  alertDisplayPrice,
   alertListing,
   alertReadingCurrency,
   conditionLabel,
@@ -278,10 +279,11 @@ function PriceAlertsPane({ focused, width, height }: PaneProps) {
     if (!quote) return alert;
     const effective = alert.regularHoursOnly ? regularSessionAlertQuote(quote) : quote;
     if (!effective) return alert;
+    const accepted = acceptsAlertSession(alert, quote);
     // A move rule reads the quote's move, measured from the close its change line names.
     return alert.move
       ? { ...alert, ...moveQuoteFields(effective, quote.receivedAt, { regularHoursOnly: alert.regularHoursOnly }) }
-      : { ...alert, ...quoteAlertFields(effective, quote.receivedAt) };
+      : { ...alert, ...(accepted ? quoteAlertFields(effective, quote.receivedAt) : displayOnlyQuoteAlertFields(effective, quote.receivedAt)) };
   }), [liveEntries, rows]);
 
   const savePaneAlerts = useCallback((id: string, next: (current: AlertRule[]) => AlertRule[]): string | null => {
@@ -390,7 +392,7 @@ function PriceAlertsPane({ focused, width, height }: PaneProps) {
               const listing = parsePublicTickerKey(parsed.symbol);
               const same = listing.symbol === selected.symbol && (!listing.exchange || listing.exchange === selected.exchange);
               parsed.price = levelInQuoteUnit(parsed, { currency: same ? selected.lastQuoteCurrency ?? "" : "",
-                providerPriceDivisor: same && selected.lastQuotePence ? 100 : undefined, price: selected.lastCheckedPrice ?? 0 }, parsed.symbol).price;
+                providerPriceDivisor: same && selected.lastQuotePence ? 100 : undefined, price: alertDisplayPrice(selected) ?? 0 }, parsed.symbol).price;
             }
             const error = savePaneAlerts(selected.id, (current) => current.map((alert) => (
               alert.id === selected.id

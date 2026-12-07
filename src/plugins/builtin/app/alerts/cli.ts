@@ -6,11 +6,11 @@ import { ALERT_ADD_FORMS, ALERT_KINDS_TEXT, parseRuleAddArgs, RULE_US_DATA, rule
 import { alertChangeEntry, appendAlertLog, type AlertLogAction } from "./fired-log";
 import { alertLogRule } from "./alert-log";
 import {
-  alertBenchmarkListing, alertComparatorReadingText, alertListing, alertReadingAt, alertReadingCurrency, alertReadingFeed, alertReadingText, isoUtc, listingWithCurrency,
+  alertBenchmarkListing, alertComparatorReadingText, alertDisplayPrice, alertListing, alertReadingAt, alertReadingCurrency, alertReadingFeed, alertReadingText, isoUtc, listingWithCurrency,
   formatMetricReading, measureLabel, NOT_CHECKED_YET, readingSessionWords,
 } from "./format";
 import { isQuoteStaleForCurrentSession } from "../../../../market-data/quotes/freshness";
-import { alertQuoteListingFields, quoteAlertFields, alertCurrencyMismatch, assertAlertCurrency, commodityFutureNote, farTargetMessage, levelInQuoteUnit } from "./quotes";
+import { alertQuoteListingFields, displayOnlyQuoteAlertFields, quoteAlertFields, alertCurrencyMismatch, assertAlertCurrency, commodityFutureNote, farTargetMessage, levelInQuoteUnit } from "./quotes";
 import { createEventAlert, MAX_EVENT_ALERTS, eventAlertTarget, toggleEventAlert, writeEventAlertStores, type EventAlertRule } from "./events";
 import { isResearchAlertKind, readResearchRule, IV_LEVEL_RANGES, MAX_LEAD_DAYS, type IvLevelMetric, type MacroAlertEvent } from "./research-rules";
 import { withConfigData, withMarketData } from "../../../../cli/scoped-context";
@@ -1086,14 +1086,19 @@ export const alertsCliCommand: CliCommandDef = {
     }
     if (request?.kind === "price" && priced && !isQuoteStaleForCurrentSession(priced.quote)) {
       // The price it is added at is its first reading and the baseline a crossing is measured from, as Add Alert keeps it.
-      // For `--session regular` outside regular hours, record the settled regular close so the alert never sits at "not checked yet".
+      // For `--session regular` outside regular hours, store a verified regular close for display only without setting a crossing baseline.
+      const accepted = acceptsAlertSession(sessionRule, priced.quote);
       const effectiveQuote = sessionRule.regularHoursOnly
         ? regularSessionAlertQuote(priced.quote)
         : (() => {
             const price = lastPrice(priced.quote);
             return price != null ? { ...priced.quote, price } : null;
           })();
-      reading = effectiveQuote ? quoteAlertFields(effectiveQuote, now) : alertQuoteListingFields(priced.quote);
+      reading = effectiveQuote
+        ? accepted
+          ? quoteAlertFields(effectiveQuote, now)
+          : displayOnlyQuoteAlertFields(effectiveQuote, now)
+        : alertQuoteListingFields(priced.quote);
     } else if (request?.kind === "price" && priced && sessionRule.regularHoursOnly) {
       reading = alertQuoteListingFields(priced.quote);
     }
@@ -1417,7 +1422,7 @@ export const alertsCliCommand: CliCommandDef = {
         const weekly = alert.metric?.kind === "rrg";
         const daily = !!alert.metric && isDailyMetric(alert.metric);
         const firstCheck = daily ? firstDailyCheck(alert.exchange, now, weekly) : null;
-        const checkedPrice = alert.lastCheckedPrice;
+        const checkedPrice = alertDisplayPrice(alert);
         // An above or below rule that already holds goes off at its first check, not on the next cross: said with the reading.
         const alreadyMet = alert.metric
           ? levelAlreadyMet(alert.condition, alert.lastCheckedPrice, alert.lastCheckedTarget)
