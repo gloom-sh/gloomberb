@@ -26,6 +26,7 @@ import { logFailure } from "../../../../utils/log-failure";
 export type FunctionHelpRequest =
   /** `inAppDocs: false` where DOCS cannot open (a popped-out window). */
   | { kind: "function"; fn: HelpFunction; inAppDocs?: boolean; paneId?: string }
+  | { kind: "pane-keys"; title: string; keys: readonly FunctionHelpKey[] }
   /** `HELP HELP`: the feedback dialog, which is how people reach us. */
   | { kind: "support" };
 
@@ -38,6 +39,19 @@ export function requestFunctionHelp(request: FunctionHelpRequest): boolean {
   if (listeners.size === 0) return false;
   for (const listener of listeners) listener(request);
   return true;
+}
+
+function paneNavigationHelpKeys(paneId: string): FunctionHelpKey[] {
+  return (getPaneFooter(paneId)?.menu ?? []).flatMap((item): FunctionHelpKey[] => (
+    item.type !== "divider" && item.id?.startsWith(PANE_NAVIGATION_MENU_PREFIX) && item.label && item.accelerator
+      ? [{ key: item.accelerator, label: ` ${item.label}` }]
+      : []
+  ));
+}
+
+export function requestPaneNavigationHelp(paneId: string, title: string): boolean {
+  const keys = paneNavigationHelpKeys(paneId);
+  return keys.length > 0 && requestFunctionHelp({ kind: "pane-keys", title, keys });
 }
 
 /** Widest the card reads well; the terminal narrows it to the window. */
@@ -203,22 +217,21 @@ export function useFunctionHelpHost({ closeCommandBar }: { closeCommandBar: () =
       }
       if (openRef.current) return;
       openRef.current = true;
-      const { paneId, fn } = request;
-      const liveKeys = (paneId ? getPaneFooter(paneId)?.menu ?? [] : []).flatMap((item): FunctionHelpKey[] => (
-        item.type !== "divider" && item.id?.startsWith(PANE_NAVIGATION_MENU_PREFIX) && item.label && item.accelerator
-          ? [{ key: item.accelerator, label: ` ${item.label}` }]
-          : []
-      ));
-      const keys = [...liveKeys, ...(fn.help?.keys ?? []).filter((key) => !paneId || key.key !== "h/l")];
+      const keys = request.kind === "pane-keys" ? request.keys : [
+        ...(request.paneId ? paneNavigationHelpKeys(request.paneId) : []),
+        ...(request.fn.help?.keys ?? []).filter((key) => !request.paneId || key.key !== "h/l"),
+      ];
       const width = Math.max(30, Math.min(CARD_WIDTH, viewportRef.current.width - TERMINAL_DIALOG_CHROME - 4));
       const compact = viewportRef.current.height < COMPACT_BELOW_ROWS;
       void dialog.alert({
         closeOnClickOutside: true,
         // The terminal host defaults to 60 columns; the desktop sizes to the content.
         style: { width: width + TERMINAL_DIALOG_CHROME, ...(compact ? { paddingY: 0 } : {}) },
-        content: (context: AlertContext) => (
-          <FunctionHelpCard {...context} fn={fn} width={width} compact={compact} inAppDocs={request.inAppDocs !== false} keys={keys} />
-        ),
+        content: (context: AlertContext) => request.kind === "pane-keys" ? (
+          <DialogFrame title={request.title} onClose={context.dismiss}>
+            <Box width={width}><KeysRow keys={keys} /></Box>
+          </DialogFrame>
+        ) : <FunctionHelpCard {...context} fn={request.fn} width={width} compact={compact} inAppDocs={request.inAppDocs !== false} keys={keys} />,
       }).catch(logFailure("help.function-card", "Open function help card failed")).finally(() => {
         openRef.current = false;
       });

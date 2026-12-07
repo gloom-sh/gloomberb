@@ -27,7 +27,7 @@ export function usePaneTabs(options: PaneTabsOptions | null): PaneTabs {
   const inHeader = usePaneHeaderTabs(options?.viewNavigation ? { ...options, keyboardNavigation: false } : options);
   const { nativePaneChrome } = useUiCapabilities();
   const depth = useNestedTabsDepth();
-  const nested = !inHeader && depth > 0;
+  const nested = !inHeader && (depth > 0 || (nativePaneChrome && options?.queryBarWidth !== undefined));
   usePaneViewNavigation(options?.focused && (nested || options.viewNavigation) ? {
     value: options.activeValue,
     options: options.tabs,
