@@ -18,7 +18,8 @@ import type { FormRoute } from "./model";
 import { getSharedMarketDataCoordinator } from "../../market-data/coordinator";
 import { resolveEntryData } from "../../market-data/selectors";
 import { instrumentFromTicker } from "../../market-data/request-types";
-import { displayTickerKey } from "../../utils/exchanges";
+import { listedSymbol, listHomeMarket } from "../../portfolio/listed-symbol";
+import { tickerDisplayName } from "../../portfolio/column-values";
 
 /** What to fill in, once the host resolved what the caller asked for. */
 export type FormRouteResult =
@@ -158,7 +159,10 @@ export function buildPortfolioPositionOfferRoute(
     route: {
       ...route,
       description: [tf("{symbol} is in {portfolio} with no position yet. Enter what you hold to track its value and P&L, or press Esc to skip.", {
-        symbol: displayTickerKey(ticker.metadata.ticker),
+        // As the portfolio's table names it: AAA:ASX in a book of US names.
+        symbol: listedSymbol(ticker, tickerDisplayName(ticker), listHomeMarket(
+          [...state.tickers.values()].filter((row) => row.metadata.portfolios.includes(portfolioId)),
+        )),
         portfolio: portfolio.name,
       })],
       activeFieldId: "shares",

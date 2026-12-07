@@ -12,7 +12,7 @@ import {
 } from "../types/context-menu";
 import type { TickerFinancials } from "../types/financials";
 import type { TickerRecord } from "../types/ticker";
-import { canonicalExchange, canonicalTickerKey, publicTickerKey } from "../utils/exchanges";
+import { canonicalExchange, canonicalTickerKey } from "../utils/exchanges";
 import { savedAbroadForBareSymbol } from "../tickers/search/bare-symbol";
 import { useRendererHost, useUiCapabilities } from "./host";
 import { menuAcceleratorFor, useKeybindings } from "../app/keybindings";
@@ -263,7 +263,7 @@ function openAddAlertForm(ticker: TickerRecord, registry: Pick<PluginRegistry, "
 function portfolioAddArg(ticker: TickerRecord): string {
   const symbol = ticker.metadata.ticker;
   const venue = canonicalExchange(ticker.metadata.exchange);
-  return venue && savedAbroadForBareSymbol(symbol, ticker) ? publicTickerKey(symbol, venue) : symbol;
+  return venue && savedAbroadForBareSymbol(symbol, ticker) ? canonicalTickerKey(symbol, venue) : symbol;
 }
 
 export function tickerContextMenuItems({
