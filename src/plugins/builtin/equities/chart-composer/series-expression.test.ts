@@ -6,9 +6,16 @@ import {
   parseSeriesExpression,
   resolveChartFieldAlias,
 } from "./series-expression";
-import { buildSeriesSpec } from "./chart-spec-edit";
-import { buildCustomChartPreset, buildPriceChartPreset } from "./presets";
+import { bindResearchChartInstrument, buildSeriesSpec, rebindResearchChartSpec } from "./chart-spec-edit";
+import { appendCatalogSuggestion, buildCustomChartPreset, buildIntradayPriceChartPreset, buildPriceChartPreset } from "./presets";
+import { buildSeriesCatalogSuggestions } from "./series-catalog";
 import { getSelectedPairStudies } from "./studies";
+import { chartComposerModule } from "./index";
+import { hydrateChartSpecInstruments } from "../../../../time-series/hooks";
+import type { BrokerContractRef } from "../../../../types/instrument";
+import type { TickerRecord } from "../../../../types/ticker";
+import { CHART_SPEC_SETTING_KEY } from "./chart-spec";
+import type { ChartSpec } from "../../../../time-series/types";
 import { catalogRowsForResolvedInstruments, catalogRowsFromEntries, rankCatalogMatches } from "./catalog-inventory";
 
 test("an exact named series precedes fields synthesized for the same ticker", () => {
@@ -164,5 +171,168 @@ describe("chart composer expressions", () => {
         fieldId: "fundamental.totalRevenue",
       }),
     ]);
+  });
+
+  test("charts, rebinds, hydrates, and adds broker-only spaced symbols like FDXS 20261218 M on EUREX", async () => {
+    const fdxsContract: BrokerContractRef = {
+      brokerId: "ibkr",
+      brokerInstanceId: "ibkr-1",
+      conId: 867474049,
+      symbol: "DAX",
+      localSymbol: "FDXS 20261218 M",
+      secType: "FUT",
+      exchange: "EUREX",
+      currency: "EUR",
+      lastTradeDateOrContractMonth: "20261218",
+      multiplier: "1",
+      tradingClass: "FDXS",
+    };
+
+    const preset = buildPriceChartPreset("FDXS 20261218 M:EUREX");
+    expect(preset.series).toHaveLength(1);
+    expect(preset.series[0]?.source).toMatchObject({
+      kind: "security",
+      instrument: { symbol: "FDXS 20261218 M", exchange: "EUREX" },
+      fieldId: "market.ohlcv",
+    });
+    expect(buildIntradayPriceChartPreset("FDXS 20261218 M:EUREX").series[0]?.source).toMatchObject({
+      kind: "security",
+      instrument: { symbol: "FDXS 20261218 M", exchange: "EUREX" },
+    });
+    expect(buildPriceChartPreset("SPY   260619C00500000:SMART").series[0]?.source).toMatchObject({
+      kind: "security",
+      instrument: { symbol: "SPY   260619C00500000", exchange: "SMART" },
+    });
+
+    // Exact source editor round-trip accepts spaced broker symbols while multi-ticker lists still split.
+    expect(parseSeriesExpression(formatSeriesExpression(preset.series[0]!), { allowSpacedSymbol: true })).toMatchObject({
+      kind: "security",
+      symbol: "FDXS 20261218 M",
+      exchange: "EUREX",
+      fieldId: "market.ohlcv",
+    });
+
+    // Research tab rebinding moves cleanly to and from spaced contracts.
+    const aaplChart = buildPriceChartPreset("AAPL:NASDAQ");
+    const movedToFdxs = rebindResearchChartSpec(aaplChart, "AAPL:NASDAQ", "FDXS 20261218 M:EUREX");
+    expect(movedToFdxs.series[0]?.source).toMatchObject({
+      kind: "security",
+      instrument: { symbol: "FDXS 20261218 M", exchange: "EUREX" },
+    });
+    const boundToFdxs = bindResearchChartInstrument(movedToFdxs, {
+      symbol: "FDXS 20261218 M",
+      exchange: "EUREX",
+      brokerId: "ibkr",
+      brokerInstanceId: "ibkr-1",
+      instrument: fdxsContract,
+    });
+    expect(boundToFdxs.series[0]?.source).toMatchObject({
+      kind: "security",
+      instrument: {
+        symbol: "FDXS 20261218 M",
+        exchange: "EUREX",
+        brokerId: "ibkr",
+        brokerInstanceId: "ibkr-1",
+        instrument: fdxsContract,
+      },
+    });
+    expect(bindResearchChartInstrument(boundToFdxs, {
+      symbol: "FDXS 20261218 M",
+      exchange: "EUREX",
+      brokerId: "ibkr",
+      brokerInstanceId: "ibkr-1",
+      instrument: fdxsContract,
+    })).toBe(boundToFdxs);
+
+    const movedBackToAapl = bindResearchChartInstrument(
+      rebindResearchChartSpec(boundToFdxs, "FDXS 20261218 M:EUREX", "AAPL:NASDAQ"),
+      { symbol: "AAPL", exchange: "NASDAQ", instrument: null },
+    );
+    expect(movedBackToAapl.series[0]?.source).toMatchObject({
+      kind: "security",
+      instrument: { symbol: "AAPL", exchange: "NASDAQ" },
+    });
+    expect(movedBackToAapl.series[0]?.source.kind === "security" && movedBackToAapl.series[0]?.source.instrument.instrument).toBeUndefined();
+
+    // Hydrating a saved broker-contract ticker attaches conId/broker metadata when exchange matches.
+    const tickers = new Map<string, TickerRecord>([
+      ["FDXS 20261218 M", {
+        metadata: {
+          ticker: "FDXS 20261218 M",
+          exchange: "EUREX",
+          currency: "EUR",
+          name: "Micro-DAX Futures (Dec 2026)",
+          assetCategory: "FUT",
+          broker_contracts: [fdxsContract],
+          portfolios: [],
+          watchlists: [],
+          positions: [],
+          custom: {},
+          tags: [],
+        },
+      }],
+    ]);
+    const hydrated = hydrateChartSpecInstruments(preset, tickers);
+    expect(hydrated.series[0]?.source).toMatchObject({
+      kind: "security",
+      instrument: {
+        symbol: "FDXS 20261218 M",
+        exchange: "EUREX",
+        brokerId: "ibkr",
+        brokerInstanceId: "ibkr-1",
+        instrument: fdxsContract,
+      },
+    });
+    // Explicitly public series (instrument: null) are not overwritten by saved broker contracts.
+    const explicitPublic: ChartSpec = {
+      ...preset,
+      series: [{
+        ...preset.series[0]!,
+        source: {
+          ...preset.series[0]!.source as Extract<ChartSpec["series"][number]["source"], { kind: "security" }>,
+          instrument: { symbol: "FDXS 20261218 M", exchange: "EUREX", instrument: null },
+        },
+      }],
+    };
+    expect(hydrateChartSpecInstruments(explicitPublic, tickers)).toBe(explicitPublic);
+
+    // Manual add via series catalog preserves brokerContract on the appended series.
+    const suggestions = buildSeriesCatalogSuggestions(
+      "fdxs",
+      { symbol: "AAPL", exchange: "NASDAQ" },
+      [{ symbol: "FDXS 20261218 M", exchange: "EUREX", name: "Micro-DAX Futures (Dec 2026)", assetCategory: "FUT", brokerContract: fdxsContract }],
+    );
+    const added = appendCatalogSuggestion(buildPriceChartPreset("AAPL:NASDAQ"), suggestions[0]!);
+    expect(added.series.source).toMatchObject({
+      kind: "security",
+      instrument: {
+        symbol: "FDXS 20261218 M",
+        exchange: "EUREX",
+        brokerId: "ibkr",
+        brokerInstanceId: "ibkr-1",
+        instrument: fdxsContract,
+      },
+    });
+
+    // GP and G templates do not split a spaced active futures symbol on whitespace.
+    const gpTemplate = chartComposerModule.paneTemplates?.find((template) => template.id === "graph-price-pane");
+    const customTemplate = chartComposerModule.paneTemplates?.find((template) => template.id === "chart-composer-pane");
+    const templateContext = {
+      activeTicker: "FDXS 20261218 M",
+      activeInstrument: fdxsContract,
+      activeListing: { name: "Micro-DAX Futures (Dec 2026)", exchange: "EUREX", currency: "EUR", type: "FUT" },
+    } as any;
+    const gpInstance = await gpTemplate?.createInstance?.(templateContext);
+    const gInstance = await customTemplate?.createInstance?.(templateContext);
+    const gpSpec = gpInstance?.settings?.[CHART_SPEC_SETTING_KEY] as ChartSpec | undefined;
+    const gSpec = gInstance?.settings?.[CHART_SPEC_SETTING_KEY] as ChartSpec | undefined;
+    expect(gpSpec?.series[0]?.source).toMatchObject({
+      kind: "security",
+      instrument: { symbol: "FDXS 20261218 M", exchange: "EUREX", brokerId: "ibkr", brokerInstanceId: "ibkr-1", instrument: fdxsContract },
+    });
+    expect(gSpec?.series[0]?.source).toMatchObject({
+      kind: "security",
+      instrument: { symbol: "FDXS 20261218 M", exchange: "EUREX", brokerId: "ibkr", brokerInstanceId: "ibkr-1", instrument: fdxsContract },
+    });
   });
 });

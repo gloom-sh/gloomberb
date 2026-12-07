@@ -42,7 +42,7 @@ import {
   buildValuationChartPreset,
 } from "./presets";
 import { buildChartComposerPaneSettingsDef } from "./settings";
-import { rebindResearchChartSpec } from "./chart-spec-edit";
+import { bindResearchChartInstrument, rebindResearchChartSpec } from "./chart-spec-edit";
 import type { PluginModule } from "../../plugin-module";
 import {
   LIVE_STREAMING_QUICK_SETTING,
@@ -58,22 +58,31 @@ function normalizedSymbol(value: string | null | undefined): string | null {
 function templateSymbols(
   context: PaneTemplateContext,
   options?: PaneTemplateCreateOptions,
+  argKind: "ticker" | "ticker-list" = "ticker-list",
 ): string[] {
   if (options?.symbols?.length) {
     return options.symbols.map((symbol) => symbol.trim().toUpperCase()).filter(Boolean);
   }
-  const raw = options?.symbol
-    ?? options?.ticker?.metadata.ticker
-    ?? options?.arg
-    ?? options?.values?.tickers
-    ?? context.activeTicker;
-  if (!raw) return [];
-  try {
-    return parseTickerListInput(raw);
-  } catch {
-    const primary = normalizedSymbol(raw);
+  const single = options?.symbol ?? options?.ticker?.metadata.ticker;
+  if (single) {
+    const primary = normalizedSymbol(single);
     return primary ? [primary] : [];
   }
+  const explicit = options?.arg ?? options?.values?.tickers;
+  if (explicit !== undefined) {
+    if (argKind === "ticker") {
+      const primary = normalizedSymbol(explicit);
+      return primary ? [primary] : [];
+    }
+    try {
+      return parseTickerListInput(explicit);
+    } catch {
+      const primary = normalizedSymbol(explicit);
+      return primary ? [primary] : [];
+    }
+  }
+  const active = normalizedSymbol(context.activeTicker);
+  return active ? [active] : [];
 }
 
 function primarySecuritySymbol(spec: ChartSpec): string | null {
@@ -238,9 +247,9 @@ function securityTemplate({
       type: "text",
       body: [argKind === "ticker" ? "Enter a ticker symbol." : "Enter ticker symbols separated by commas."],
     }],
-    canCreate: (context, options) => templateSymbols(context, options).length >= minimumSymbols,
+    canCreate: (context, options) => templateSymbols(context, options, argKind).length >= minimumSymbols,
     createInstance: (context, options) => {
-      const symbols = templateSymbols(context, options);
+      const symbols = templateSymbols(context, options, argKind);
       if (symbols.length < minimumSymbols) return null;
       const instance = selectedInstanceFor(build(symbols), prefix, context, options);
       return settings ? { ...instance, settings: { ...instance.settings, ...settings } } : instance;
@@ -279,7 +288,7 @@ const chartComposerTemplates: PaneTemplateDef[] = [
           ...(viewport ? { viewport } : {}),
         });
       }
-      const expression = options?.arg?.trim() || options?.values?.series?.trim() || context.activeTicker || "";
+      const expression = options?.arg?.trim() || options?.values?.series?.trim() || "";
       return selectedInstanceFor(buildCustomChartPreset(expression, context.activeTicker), "G", context, options);
     },
     publicShare: {
@@ -451,7 +460,22 @@ function chartShowsOneSecurity(pane: PaneInstanceConfig): boolean {
 function retargetChartTicker(pane: PaneInstanceConfig, symbol: string, previous: string | null): PaneInstanceConfig {
   const spec = parseChartSpec(pane.settings?.[CHART_SPEC_SETTING_KEY]);
   if (!spec) return pane;
-  const rebound = rebindResearchChartSpec(spec, previous, symbol);
+  const fixed = pane.binding?.kind === "fixed" ? pane.binding : undefined;
+  const targetExchange = fixed?.listing?.exchange
+    || (fixed?.instrument?.exchange === "SMART" ? fixed.instrument.primaryExchange : fixed?.instrument?.exchange);
+  const nextSymbol = targetExchange ? publicTickerKey(symbol, targetExchange) : symbol;
+  const rebound = bindResearchChartInstrument(
+    rebindResearchChartSpec(spec, previous, nextSymbol),
+    fixed
+      ? {
+          symbol,
+          exchange: targetExchange ?? "",
+          brokerId: fixed.instrument?.brokerId,
+          brokerInstanceId: fixed.instrument?.brokerInstanceId,
+          instrument: fixed.instrument ?? null,
+        }
+      : null,
+  );
   return rebound === spec ? pane : { ...pane, settings: { ...pane.settings, [CHART_SPEC_SETTING_KEY]: rebound } };
 }
 

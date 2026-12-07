@@ -6,6 +6,7 @@ import {
   chartSeriesSourceKey,
   type ChartSeriesCatalogItem,
 } from "../../../../capabilities";
+import type { BrokerContractRef } from "../../../../types/instrument";
 import type { TimeSeriesFieldDefinition } from "../../../../time-series/types";
 import type { SeriesCatalogEntry, SeriesPlacement } from "../../../../series/types";
 import {
@@ -25,6 +26,7 @@ export interface SeriesCatalogInstrument {
   exchange?: string;
   name?: string;
   assetCategory?: string;
+  brokerContract?: BrokerContractRef;
 }
 
 interface SeriesCatalogSuggestionText {
@@ -239,7 +241,7 @@ function fieldScore(field: TimeSeriesFieldDefinition, query: string): number {
 function uniqueInstruments(instruments: readonly SeriesCatalogInstrument[]): SeriesCatalogInstrument[] {
   const seen = new Set<string>();
   return instruments.filter((instrument) => {
-    const key = publicTickerKey(instrument.symbol, instrument.exchange);
+    const key = `${publicTickerKey(instrument.symbol, instrument.exchange)}|${instrument.brokerContract?.conId ?? ""}`;
     if (seen.has(key)) return false;
     seen.add(key);
     return true;
@@ -476,10 +478,16 @@ export function buildSeriesCatalogSuggestions(
         kind: "security",
         symbol: instrument.symbol,
         ...(instrument.exchange ? { exchange: canonicalExchange(instrument.exchange) } : {}),
+        ...(instrument.brokerContract ? {
+          brokerId: instrument.brokerContract.brokerId,
+          brokerInstanceId: instrument.brokerContract.brokerInstanceId,
+          instrument: instrument.brokerContract,
+        } : {}),
         fieldId: field.id,
       };
+      const contractSuffix = instrument.brokerContract?.conId ? `:conid=${instrument.brokerContract.conId}` : "";
       const suggestion: SeriesCatalogSuggestion = {
-        id: `${instrumentKey}:${field.id}`,
+        id: `${instrumentKey}${contractSuffix}:${field.id}`,
         label: `${instrumentLabel} · ${field.label}`,
         description: [
           instrument.name,

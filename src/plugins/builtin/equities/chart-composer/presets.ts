@@ -314,7 +314,7 @@ function placedRegisteredSeries(expression: ParsedSeriesExpression) {
 }
 
 export function buildPriceChartPreset(symbol: string, range?: TimeRange): ChartSpec {
-  const normalized = normalizeInstrument(symbol, true);
+  const normalized = normalizeInstrument(symbol, true, true);
   if (!normalized) return buildEmptyChartPreset();
   return setBuiltinStudies(
     chartSpec([buildSeriesSpec({ kind: "security", ...normalized, fieldId: CHART_FIELD_IDS.price }, 0)], { range }),
@@ -323,7 +323,7 @@ export function buildPriceChartPreset(symbol: string, range?: TimeRange): ChartS
 }
 
 export function buildIntradayPriceChartPreset(symbol: string): ChartSpec {
-  const normalized = normalizeInstrument(symbol, true);
+  const normalized = normalizeInstrument(symbol, true, true);
   if (!normalized) return buildEmptyChartPreset();
   return setBuiltinStudies(chartSpec([
     buildSeriesSpec(
@@ -335,7 +335,7 @@ export function buildIntradayPriceChartPreset(symbol: string): ChartSpec {
 }
 
 export function buildComparisonChartPreset(symbols: readonly string[]): ChartSpec {
-  const normalized = symbols.map((symbol) => normalizeInstrument(symbol, true)).filter((entry): entry is NonNullable<typeof entry> => entry !== null).slice(0, MAX_CHART_COMPOSER_SERIES);
+  const normalized = symbols.map((symbol) => normalizeInstrument(symbol, true, true)).filter((entry): entry is NonNullable<typeof entry> => entry !== null).slice(0, MAX_CHART_COMPOSER_SERIES);
   return chartSpec(normalized.map((instrument, index) => buildSeriesSpec(
     { kind: "security", ...instrument, fieldId: CHART_FIELD_IDS.close },
     index,
@@ -348,7 +348,7 @@ export function buildFundamentalChartPreset(
   fieldId = CHART_FIELD_IDS.revenue,
 ): ChartSpec {
   const resolvedField = resolveChartFieldAlias(fieldId);
-  const normalized = symbols.map((symbol) => normalizeInstrument(symbol, true)).filter((entry): entry is NonNullable<typeof entry> => entry !== null).slice(0, MAX_CHART_COMPOSER_SERIES);
+  const normalized = symbols.map((symbol) => normalizeInstrument(symbol, true, true)).filter((entry): entry is NonNullable<typeof entry> => entry !== null).slice(0, MAX_CHART_COMPOSER_SERIES);
   return chartSpec(normalized.map((instrument, index) => buildSeriesSpec(
     { kind: "security", ...instrument, fieldId: resolvedField },
     index,
@@ -361,7 +361,7 @@ export function buildValuationChartPreset(
   fieldId = CHART_FIELD_IDS.trailingPE,
 ): ChartSpec {
   const resolvedField = resolveChartFieldAlias(fieldId);
-  const normalized = symbols.map((symbol) => normalizeInstrument(symbol, true)).filter((entry): entry is NonNullable<typeof entry> => entry !== null).slice(0, MAX_CHART_COMPOSER_SERIES);
+  const normalized = symbols.map((symbol) => normalizeInstrument(symbol, true, true)).filter((entry): entry is NonNullable<typeof entry> => entry !== null).slice(0, MAX_CHART_COMPOSER_SERIES);
   return chartSpec(normalized.map((instrument, index) => {
     const series = buildSeriesSpec(
       { kind: "security", ...instrument, fieldId: resolvedField },

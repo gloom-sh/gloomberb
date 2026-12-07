@@ -2,7 +2,9 @@ import { createContext, useContext, useMemo } from "react";
 import { apiClient } from "../api-client";
 import { useCloudDisplayScope } from "../api-client/plan-access";
 import { loadCachedFredSeries } from "../sources/gloomberb-cloud/fred-series";
+import { hasAmbiguousTickerContracts } from "../core/state/app/instrument";
 import { instrumentFromTicker } from "../market-data/request-types";
+import { canonicalExchange } from "../utils/exchanges";
 import { useAssetData, useCapabilityInvoker } from "../plugins/runtime";
 import { getSharedRegistry } from "../plugins/registry";
 import { createChartSeriesResolver } from "../capabilities";
@@ -45,24 +47,48 @@ export function hydrateChartSpecInstruments(
 ): ChartSpec {
   let changed = false;
   const series = spec.series.map((entry) => {
-    if (entry.source.kind !== "security" || entry.source.instrument.exchange?.trim()) {
-      return entry;
-    }
+    if (entry.source.kind !== "security") return entry;
     const symbol = entry.source.instrument.symbol.trim().toUpperCase();
-    const instrument = instrumentFromTicker(tickers.get(symbol), symbol);
-    if (!instrument?.exchange) return entry;
-    changed = true;
-    return {
-      ...entry,
-      source: {
-        ...entry.source,
-        instrument: {
-          ...instrument,
-          ...entry.source.instrument,
-          exchange: instrument.exchange,
+    const savedTicker = tickers.get(symbol);
+    if (!savedTicker) return entry;
+    const existingExchange = entry.source.instrument.exchange?.trim();
+    const instrument = instrumentFromTicker(savedTicker, symbol);
+    if (!instrument) return entry;
+    if (!existingExchange) {
+      if (!instrument.exchange) return entry;
+      changed = true;
+      return {
+        ...entry,
+        source: {
+          ...entry.source,
+          instrument: {
+            ...instrument,
+            ...entry.source.instrument,
+            exchange: instrument.exchange,
+          },
         },
-      },
-    };
+      };
+    }
+    if (
+      entry.source.instrument.instrument === undefined
+      && instrument.instrument
+      && !hasAmbiguousTickerContracts(savedTicker)
+      && (!instrument.exchange || canonicalExchange(instrument.exchange) === canonicalExchange(existingExchange))
+    ) {
+      changed = true;
+      return {
+        ...entry,
+        source: {
+          ...entry.source,
+          instrument: {
+            ...instrument,
+            ...entry.source.instrument,
+            exchange: existingExchange,
+          },
+        },
+      };
+    }
+    return entry;
   });
   return changed ? { ...spec, series } : spec;
 }

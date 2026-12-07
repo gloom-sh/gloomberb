@@ -1,6 +1,7 @@
 import { futuresGenericCaption, futuresGenericListing } from "../../../../utils/futures-generic";
 import { isIsoCurrencyCode } from "../../../../utils/crypto-pair";
 import { readTerminalListingCode } from "../../../../tickers/terminal-codes";
+import type { BrokerContractRef } from "../../../../types/instrument";
 import type { ChartSeriesSpec, SeriesStyle, SeriesTransform } from "../../../../time-series/types";
 import {
   canonicalTimeSeriesFieldId,
@@ -46,7 +47,16 @@ export function formatGeoSeriesExpression(seriesId: string): string {
 }
 
 export type ParsedSeriesExpression =
-  | { kind: "security"; symbol: string; exchange?: string; fieldId: string; label?: string }
+  | {
+      kind: "security";
+      symbol: string;
+      exchange?: string;
+      brokerId?: string;
+      brokerInstanceId?: string;
+      instrument?: BrokerContractRef | null;
+      fieldId: string;
+      label?: string;
+    }
   | { kind: "economic"; provider: "fred"; seriesId: string; label?: string }
   | {
       kind: "capability";
@@ -57,22 +67,26 @@ export type ParsedSeriesExpression =
       transform?: SeriesTransform;
     };
 
-function normalizeBaseSymbol(value: string): string | null {
+function normalizeBaseSymbol(value: string, allowSpaces = false): string | null {
   const symbol = value.trim().toUpperCase();
-  return /^[A-Z0-9^][A-Z0-9.^_/=-]{0,31}$/.test(symbol) ? symbol : null;
+  return (allowSpaces
+    ? /^[A-Z0-9^][A-Z0-9 .^_/=-]{0,31}$/
+    : /^[A-Z0-9^][A-Z0-9.^_/=-]{0,31}$/
+  ).test(symbol) ? symbol : null;
 }
 
 export function normalizeInstrument(
   value: string,
   allowUnknownExchange = false,
+  allowSpacedSymbol = false,
 ): { symbol: string; exchange?: string } | null {
   const parts = value.trim().split(":");
   if (parts.length === 1) {
-    const symbol = normalizeBaseSymbol(parts[0]!);
+    const symbol = normalizeBaseSymbol(parts[0]!, allowSpacedSymbol);
     return symbol ? { symbol } : null;
   }
   if (parts.length !== 2) return null;
-  const symbol = normalizeBaseSymbol(parts[0]!);
+  const symbol = normalizeBaseSymbol(parts[0]!, allowSpacedSymbol);
   const exchangeToken = parts[1]!.trim().toUpperCase();
   // Every venue the app names, as a listing's key writes it (BDI:NEO, Cboe Canada), not only the spellings it reads as another.
   const knownExchange = isKnownExchangeCode(exchangeToken);
@@ -96,7 +110,11 @@ export function resolveChartFieldAlias(value: string | undefined): string {
   return match?.id ?? canonical;
 }
 
-export function parseSeriesExpression(value: string): ParsedSeriesExpression | null {
+export function parseSeriesExpression(
+  value: string,
+  options: { allowSpacedSymbol?: boolean } = {},
+): ParsedSeriesExpression | null {
+  const allowSpacedSymbol = options.allowSpacedSymbol === true;
   const trimmed = value.trim();
   if (!trimmed) return null;
   const parts = trimmed.split(":");
@@ -144,21 +162,21 @@ export function parseSeriesExpression(value: string): ParsedSeriesExpression | n
   let instrument: { symbol: string; exchange?: string } | null = null;
   let fieldId: string = CHART_FIELD_IDS.price;
   if (parts.length === 1) {
-    instrument = normalizeInstrument(trimmed);
+    instrument = normalizeInstrument(trimmed, false, allowSpacedSymbol);
   } else if (parts.length === 2) {
     const candidateFieldId = resolveChartFieldAlias(parts[1]);
     if (getTimeSeriesField(candidateFieldId)) {
-      instrument = normalizeInstrument(parts[0]!);
+      instrument = normalizeInstrument(parts[0]!, false, allowSpacedSymbol);
       fieldId = candidateFieldId;
     } else {
       // A known public exchange suffix is unambiguously a qualified ticker; so is any after an index's ^ (^NDX:NIM),
       // whose key names the venue code its publisher has, which is no exchange the app lists.
-      instrument = normalizeInstrument(trimmed, trimmed.startsWith("^"));
+      instrument = normalizeInstrument(trimmed, trimmed.startsWith("^") || allowSpacedSymbol, allowSpacedSymbol);
     }
   } else if (parts.length === 3) {
     const candidateFieldId = resolveChartFieldAlias(parts[2]);
     if (getTimeSeriesField(candidateFieldId)) {
-      instrument = normalizeInstrument(`${parts[0]}:${parts[1]}`, true);
+      instrument = normalizeInstrument(`${parts[0]}:${parts[1]}`, true, allowSpacedSymbol);
       fieldId = candidateFieldId;
     }
   }
@@ -217,7 +235,7 @@ function parseLeg(leg: string): ParsedSeriesExpression[] | null {
   if (parsed) return [parsed];
   const words = leg.trim().split(/\s+/);
   if (words.length < 2 || notAList(words)) return null;
-  const series = words.map(parseSeriesExpression);
+  const series = words.map((word) => parseSeriesExpression(word));
   return series.every((entry): entry is ParsedSeriesExpression => entry != null) ? series : null;
 }
 
