@@ -1853,6 +1853,7 @@ export const zhTW: Record<string, string> = {
   "{venue} holiday": "{venue} 假日休市",
   "{time} left": "剩餘 {time}",
   "opens {time}": "{time} 開盤",
+  "after-hours start {time}": "{time} 開始盤後交易",
   "reopens {time}": "{time} 復市",
   "Header Market": "標題欄市場",
   "Choose Header Market": "選擇標題欄市場",

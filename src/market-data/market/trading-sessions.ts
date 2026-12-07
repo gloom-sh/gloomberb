@@ -1,7 +1,7 @@
 import { futuresListingVenue } from "../../utils/futures-generic";
 import { canonicalExchange, isUsListingExchange } from "../../utils/exchanges";
 import { zonedDateTimeParts, zonedWallClockToUtcMs } from "../../utils/zoned-date-time";
-import { isRegularSessionTime, latestRegularSessionOpen, sessionCalendarTimeZone } from "./freshness";
+import { isRegularSessionTime, latestRegularSessionClose, latestRegularSessionOpen, sessionCalendarTimeZone } from "./freshness";
 
 const MS_PER_DAY = 24 * 60 * 60 * 1000;
 
@@ -132,10 +132,13 @@ export function priorSessionClose(
 ): number | null {
   const futures = !!(symbol || exchange) && futuresSessionOpen(symbol ?? "", exchange) !== null;
   const canonical = canonicalExchange(sessionVenue(symbol, exchange));
+  const cnEquity = canonical === "SSE" || canonical === "SZSE";
   for (let index = bars.length - 1; index >= 0; index -= 1) {
     const bar = bars[index]!;
     if (!(bar.time < start) || !Number.isFinite(bar.close)) continue;
     if (futures || isRegularSessionTime(canonical, bar.time) !== false) return bar.close;
+    // A print stamped at the end of the closing auction can be the session's close.
+    if (cnEquity && latestRegularSessionClose(canonical, bar.time)?.close === bar.time) return bar.close;
   }
   return null;
 }

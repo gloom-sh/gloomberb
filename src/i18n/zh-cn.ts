@@ -1853,6 +1853,7 @@ export const zhCN: Record<string, string> = {
   "{venue} holiday": "{venue} 假日休市",
   "{time} left": "剩余 {time}",
   "opens {time}": "{time} 开盘",
+  "after-hours start {time}": "{time} 开始盘后交易",
   "reopens {time}": "{time} 复市",
   "Header Market": "标题栏市场",
   "Choose Header Market": "选择标题栏市场",

@@ -12,7 +12,7 @@ import {
 import { futuresWeekendClosure } from "../../market-data/market/futures-week";
 import { publishedGlobexPrintTradeDate } from "../../market-data/market/globex-day";
 import { futuresListingVenue } from "../../utils/futures-generic";
-import { shownSessionDay } from "../../market-data/market/venue-session";
+import { cnFixedPriceSession, shownSessionDay } from "../../market-data/market/venue-session";
 import { currentFxClosureStart, isFxWeekClosePrint, nextFxWeekOpen } from "../../utils/fx-market-hours";
 import { zonedDateKey } from "../../utils/zoned-date-time";
 import type { ReportTime } from "../../utils/utc-time";
@@ -23,6 +23,9 @@ type ReportMarketState = "open" | "pre-market" | "after-hours" | "closed";
 
 export interface ReportMarket {
   state: ReportMarketState;
+  /** After-hours orders match at the regular closing price. */
+  fixedPrice?: true;
+  fixedPriceOpensAt?: string;
   reopeningMarket?: string;
   /** While no venue is in its regular session: the next regular open of the first to open, when its calendar is known. */
   reopensAt?: string;
@@ -47,16 +50,19 @@ export interface SessionObservation {
   /** The row is at its venue's nominal price: that session's price, however old its last trade. */
   nominal?: true;
   settlement?: true;
+  cnFixedPriceTrading?: true;
 }
 
 interface VenueSession {
   state: ReportMarketState | "always";
+  fixedPrice?: true;
+  fixedPriceOpensAt?: number;
   next?: { date: string; open: number; firstTrade?: true };
   /**
    * The latest regular session that has closed: its local date, open, and
    * when its closing price was set, where the venue's close hour is known.
    */
-  last?: { date: string; open: number | null; closingPrice?: number };
+  last?: { date: string; open: number | null; close?: number; closingPrice?: number };
   timeZone?: string;
   /** The sessions are the quote's own, not a calendar of the venue. */
   quoted?: true;
@@ -69,7 +75,7 @@ const US_EXCHANGE_TIME_ZONE = "America/New_York";
  * A venue's session now, from its calendar (weekends and published holidays), or from the state its
  * source reports when the app has no calendar for it, such as an index publisher or a futures exchange (whose weekend gap it knows); an index quote that states none is placed on the sessions it carries.
  */
-function venueSession(exchange: string, marketState: string | undefined, now: number, calendar?: QuoteIndexSession): VenueSession | null {
+function venueSession(exchange: string, { marketState, calendar, cnFixedPriceTrading }: SessionObservation, now: number): VenueSession | null {
   if (isAlwaysOpenExchange(exchange)) return { state: "always" };
   // Spot FX trades its week, Sunday 17:00 to Friday 17:00 New York, by the clock as an exchange rate's line has it.
   if (exchange === FX_VENUE) {
@@ -82,6 +88,11 @@ function venueSession(exchange: string, marketState: string | undefined, now: nu
     const { timeZone } = next;
     const last = lastSessionOf(exchange, now);
     if (isRegularSessionTime(exchange, now)) return { state: "open", timeZone };
+    const fixed = cnFixedPriceTrading ? cnFixedPriceSession(exchange, last) : null;
+    if (fixed && now < fixed.close) {
+      if (now < fixed.open) return { state: "closed", fixedPriceOpensAt: fixed.open, next, last, timeZone };
+      return { state: "after-hours", fixedPrice: true, last, timeZone };
+    }
     if (isUsListingExchange(exchange)) {
       const today = zonedDateKey(now, timeZone);
       const session = activeUsMarketSession(now, exchange);
@@ -135,6 +146,7 @@ function lastSessionOf(exchange: string, now: number): VenueSession["last"] {
   if (!latestClose) return undefined;
   return {
     date: latestClose.date,
+    close: latestClose.close,
     open: latestRegularSessionOpen(exchange, latestClose.close),
     ...(hasRegularCloseHour(exchange) ? { closingPrice: closingPriceTime(exchange, latestClose.close) } : {}),
   };
@@ -178,6 +190,8 @@ function closeDateOf(observation: SessionObservation, session: VenueSession, now
     return isFxWeekClosePrint(time.time, weekClose) ? zonedDateKey(weekClose - 1, "America/New_York") : null;
   }
   if (session.last && session.timeZone) {
+    const fixed = observation.cnFixedPriceTrading ? cnFixedPriceSession(canonicalExchange(observation.exchange), session.last) : null;
+    if (fixed && time.time >= fixed.open && time.time <= fixed.close) return null;
     return printInLastSession(time.time, session) && !isPreClosePrint(observation, session) ? session.last.date : null;
   }
   // No calendar: the source says the session is over, and the print is dated in UTC.
@@ -227,7 +241,7 @@ export function reportVenueSessionDates(observations: readonly SessionObservatio
     const exchange = canonicalExchange(observation.exchange);
     const time = observation.time;
     if (!exchange || !time) continue;
-    const session = venueSession(exchange, observation.marketState, now);
+    const session = venueSession(exchange, observation, now);
     if (!session || session.state === "always") continue;
     // An index quoted under its publisher's feed (SNP, DJI) is the US market's, never named by the feed's code.
     const market = exchange === FX_VENUE ? "FX" : isUsListingExchange(exchange) || usIndexPublisherMarket(exchange) ? "US" : exchange;
@@ -263,15 +277,18 @@ export function reportVenueMarkets(observations: readonly SessionObservation[], 
   for (const observation of observations) {
     const exchange = canonicalExchange(observation.exchange);
     if (!exchange) continue;
-    const session = venueSession(exchange, observation.marketState, now, observation.calendar);
+    const session = venueSession(exchange, observation, now);
     const market = session && session.state !== "always" ? sessionMarketOf(exchange, session) : null;
     if (!session || !market) return [];
-    if (!markets.has(market)) markets.set(market, session);
+    // A venue can have a fixed-price session even when some rows (such as an index) do not trade in it.
+    if (!markets.has(market) || session.fixedPrice || session.fixedPriceOpensAt != null) markets.set(market, session);
   }
   if (markets.size < MIN_NAMED_MARKETS) return [];
   return [...markets].map(([market, session]) => ({
     market,
     state: session.state as ReportMarketState,
+    ...(session.fixedPrice ? { fixedPrice: true as const } : {}),
+    ...(session.fixedPriceOpensAt != null ? { fixedPriceOpensAt: new Date(session.fixedPriceOpensAt).toISOString() } : {}),
     ...(session.next && session.state !== "open" && session.state !== "after-hours" ? {
       reopensAt: new Date(session.next.open).toISOString(),
       reopensOn: session.next.date,
@@ -294,8 +311,8 @@ export function reportMarketSession(
   for (const observation of observations) {
     const exchange = canonicalExchange(observation.exchange);
     if (!exchange) continue;
-    const key = `${exchange}:${observation.marketState ?? ""}`;
-    const known = sessions.get(key) ?? venueSession(exchange, observation.marketState, now, observation.calendar);
+    const key = `${exchange}:${observation.marketState ?? ""}:${observation.cnFixedPriceTrading === true}`;
+    const known = sessions.get(key) ?? venueSession(exchange, observation, now);
     const session = known ? { ...known, exchange } : null;
     if (!session) continue;
     sessions.set(key, session);
@@ -316,7 +333,13 @@ export function reportMarketSession(
     || session.next?.firstTrade !== reopen.firstTrade);
   const reopeningMarket = reopening && differentReopens
     ? sessionMarketOf(reopening.exchange, reopening) ?? reopening.exchange : null;
-  const closeDate = (state === "closed" || state === "pre-market") && newest ? closeDateOf(newest.observation, newest.session, now) : null;
+  // A fixed-price session does not move the regular close. Keep a close stamped at the bell
+  // distinct from a later observation, even while the market is trading at that price.
+  const fixedPrice = state === "after-hours" && [...sessions.values()].every((session) => session.fixedPrice);
+  const fixedPriceOpensAt = [...sessions.values()].find((session) => session.fixedPriceOpensAt != null)?.fixedPriceOpensAt;
+  const fixingClose = newest?.session.fixedPrice && newest.observation.time?.time === newest.session.last?.closingPrice;
+  const closeDate = (state === "closed" || state === "pre-market" || fixingClose) && newest
+    ? closeDateOf(newest.observation, newest.session, now) : null;
   const futuresTime = newest && !newest.observation.settlement && !newest.observation.time?.dateOnly
     && futuresListingVenue("", newest.exchange) ? newest.observation.time : null;
   const tradeDate = futuresTime && newest ? publishedGlobexPrintTradeDate(newest.exchange, futuresTime.time) : null;
@@ -328,6 +351,8 @@ export function reportMarketSession(
       ? { tradeDate: { date: tradeDate, time: futuresTime.time } } : {}),
     market: {
       state,
+      ...(fixedPrice ? { fixedPrice: true as const } : {}),
+      ...(fixedPriceOpensAt != null ? { fixedPriceOpensAt: new Date(fixedPriceOpensAt).toISOString() } : {}),
       ...(reopen ? {
         reopensAt: new Date(reopen.open).toISOString(),
         reopensOn: reopen.date,
