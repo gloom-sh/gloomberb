@@ -17,6 +17,7 @@ import { attachedPaneContext, type ASKGAttachedPane } from "./pane-attachment";
 import { askProfile } from "./profile";
 import { ASKGUndoManager } from "./undo";
 import { buildASKGUserData } from "./user-data";
+import { askgDeviceOnlyFilter } from "./device-only";
 import { setAskFullViewAttention } from "./full-view";
 
 const CLIENT_VERSION = "1";
@@ -101,6 +102,7 @@ export function createASKGPaneSession(
       return createASKGRendererToolExecutor({
         config: bindings.config,
         getConfig: () => bindings.getAppState().config,
+        getBrokerAccounts: () => bindings.getAppState().brokerAccounts,
         remoteHandler: handler,
         manifest: {
           tools: manifest.tools,
@@ -130,7 +132,11 @@ export function createASKGPaneSession(
       const pane = attached.current;
       // An attached pane is what the question is about: its function, its
       // symbol and, once that may go, what it shows.
-      if (pane) return { ...attachedPaneContext(pane, localOnlyScope(state.config)), ...person };
+      if (pane) {
+        const context = attachedPaneContext(pane, localOnlyScope(state.config));
+        const filter = askgDeviceOnlyFilter(state.config, state.brokerAccounts);
+        return { ...(filter ? filter.data(context) as typeof context : context), ...person };
+      }
       return {
         ...(bindings.context.symbol ? { symbol: bindings.context.symbol } : {}),
         paneId: bindings.context.paneId,

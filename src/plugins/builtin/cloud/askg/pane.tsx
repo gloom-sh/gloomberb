@@ -98,6 +98,8 @@ import { createAnswerPaneReader, type ASKGAnswerPane } from "./answer-panes";
 import { AnswerFollowUps, followUpKey } from "./answer-follow-ups";
 import { openSharedPane } from "../../../../shares/open";
 import { createShare, openLiveShareUrl } from "../../../../shares/api";
+import { parseSharePayload } from "../../../../shares/payload";
+import { askgDeviceOnlyFilter } from "./device-only";
 import { ApiRequestError } from "../../../../api-client/errors";
 import { personalDataNotice } from "../../../../shares/pane-image";
 import { readyToShare } from "../../../../shares/ready";
@@ -1565,11 +1567,11 @@ function ASKGAccountPane({ paneId, focused, width, height, cloudSession }: PaneP
     const turn = state.turns[sourcesTurnIndex];
     const sources = turnSources[sourcesTurnIndex] ?? [];
     if (!turn || openableSources.length === 0 || copyingAnswerRef.current) return;
-    const keepsSourcesLocal = () => !!localOnlyScope(getAppState().config);
-    if (keepsSourcesLocal()) {
-      notify({ body: "Source links cannot be published while broker data is kept on this device.", type: "info" });
-      return;
-    }
+    const sourceFilter = () => {
+      const { config, brokerAccounts } = getAppState();
+      return askgDeviceOnlyFilter(config, brokerAccounts);
+    };
+    const initialFilter = sourceFilter();
     if (!readyToShare(notify, () => copyAnswerRef.current(), "share an answer's sources")) return;
     copyingAnswerRef.current = true;
     const links = sourceLinksRef.current;
@@ -1602,10 +1604,16 @@ function ASKGAccountPane({ paneId, focused, width, height, cloudSession }: PaneP
       let limited = false;
       let failure: string | null = null;
       for (const { key, share } of pending) {
-        if (cloudSession.signal.aborted || keepsSourcesLocal()) return;
+        if (cloudSession.signal.aborted) return;
         if (!share || limited) continue;
         try {
-          links.set(key, openLiveShareUrl((await createShare(share, undefined, cloudSession.signal)).id));
+          let data: unknown = share;
+          for (const filter of [initialFilter, sourceFilter()]) {
+            if (filter) data = filter.data(data);
+          }
+          const payload = parseSharePayload(data);
+          if (!payload) continue;
+          links.set(key, openLiveShareUrl((await createShare(payload, undefined, cloudSession.signal)).id));
         } catch (error) {
           if (cloudSession.signal.aborted) return;
           limited = error instanceof ApiRequestError && error.status === 429;

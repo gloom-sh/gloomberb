@@ -10,6 +10,7 @@ import { optionPaneState } from "../../../../cli/pane-functions/options";
 import { getSharedRegistry } from "../../../registry";
 import type { PluginRegistry } from "../../../registry";
 import { createASKGToolExecutor, type ASKGToolExecutor } from "./executor";
+import type { ASKGDeviceOnlyAccounts } from "./device-only";
 import { buildASKGClientManifest, type ASKGClientManifest } from "./manifest";
 import { buildPaneSharePayload } from "../../../../shares/pane";
 import { parseSharePayload, type SharePayload } from "../../../../shares/payload";
@@ -45,6 +46,7 @@ export function loadASKGClientManifest(): Promise<ASKGClientManifest> {
 export interface ASKGToolExecutorOptions {
   config: AppConfig;
   getConfig: () => AppConfig;
+  getBrokerAccounts: () => ASKGDeviceOnlyAccounts;
   remoteHandler: InProcessRemoteControlHandler;
   manifest: ASKGClientManifest;
   /** Keeps the undo tokens. */
@@ -54,6 +56,7 @@ export interface ASKGToolExecutorOptions {
 export function createASKGRendererToolExecutor({
   config,
   getConfig,
+  getBrokerAccounts,
   remoteHandler,
   manifest,
   undoManager,
@@ -65,6 +68,7 @@ export function createASKGRendererToolExecutor({
     registry,
     context: marketContextFromRegistry(registry, config),
     getConfig,
+    getBrokerAccounts,
     remoteHandler,
     ...(undoManager ? { undoManager } : {}),
   });

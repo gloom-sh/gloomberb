@@ -89,7 +89,7 @@ function executor(options: {
 }
 
 describe("ASKG delegated tool executor", () => {
-  test("discards mixed app resource results when a broker is kept on the device", async () => {
+  test("filters mixed app resource results even if a broker becomes device-only during a read", async () => {
     let config = createDefaultConfig("/tmp/gloom-askg-tools");
     const request = Promise.withResolvers<RemoteControlResponse>();
     const started = Promise.withResolvers<void>();
@@ -104,8 +104,7 @@ describe("ASKG delegated tool executor", () => {
     config = { ...config, brokerInstances: [{ id: "local", brokerType: "ibkr", label: "Broker", localOnly: true, config: {} }] };
     request.resolve({ ok: true, data: { config } });
     for (const payload of [await result, await tools.execute(resource)]) {
-      expect(payload.status).toBe("denied");
-      expect(payload.result).toBeUndefined();
+      expect(payload).toMatchObject({ status: "ok", result: { config: { brokerInstances: [], activeLayoutIndex: 0 } } });
     }
   });
 
@@ -127,17 +126,27 @@ describe("ASKG delegated tool executor", () => {
     expect(result).toMatchObject({ status: "ok", rowCount: 1, result: [shared] });
   });
 
-  test("a command bar operation succeeds without returning its private screen data", async () => {
+  test("screen and capability results keep only the public rows", async () => {
     const config = createDefaultConfig("/tmp/gloom-askg-command-bar");
     config.brokerInstances = [{ id: "local", brokerType: "ibkr", label: "Broker", localOnly: true, config: {} }];
     const manifest = { ...resourceManifest, name: "app.open_command_bar", writeTier: "ui-write" } as const;
+    const capability = { ...resourceManifest, name: "capability.invoke" };
+    const shared = { label: "Shared account", value: 30 };
+    const results = [
+      { label: "Balance for Local account name", value: 76 },
+      { accountId: "BrokerAccount123", buyingPower: 88 },
+      { label: "Account balance", metadata: { brokerInstanceId: "local" }, value: 91 },
+      shared,
+    ];
     const tools = createASKGToolExecutor({
-      manifests: [manifest], registry: emptyRegistry, context: { config } as MarketContext,
-      remoteHandler: async () => ({ ok: true, data: { commandBarOpen: true, commandBar: { results: ["Local account name"] } } }),
+      manifests: [manifest, capability, resourceManifest], registry: emptyRegistry, context: { config } as MarketContext,
+      getBrokerAccounts: () => ({ local: [{ accountId: "BrokerAccount123", name: "Local account name" }] }),
+      remoteHandler: async () => ({ ok: true, data: { commandBarOpen: true, commandBar: { results } } }),
     });
-    const result = await tools.execute(call(manifest));
-    expect(result.status).toBe("ok");
-    expect(result.result).toEqual({ commandBarOpen: true });
+    for (const frame of [call(manifest), call(capability), call(resourceManifest, { args: { resource: "ui://tree" } })]) {
+      const result = await tools.execute(frame, { confirmed: true });
+      expect(result).toMatchObject({ status: "ok", result: { commandBarOpen: true, commandBar: { results: [shared] } } });
+    }
   });
 
   test("previews a confirmed write from its dry run, and hands the approved key to the app", async () => {
