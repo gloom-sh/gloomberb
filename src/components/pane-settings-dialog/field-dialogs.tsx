@@ -1,10 +1,11 @@
 import { useKeybindings } from "../../app/keybindings";
 import { Box, Text, useUiCapabilities } from "../../ui";
 import { t } from "../../i18n";
-import { type AlertContext, useDialogKeyboard } from "../../ui/dialog";
+import { type AlertContext, type PromptContext, useDialogKeyboard } from "../../ui/dialog";
 import { useEffect, useRef, useState } from "react";
 import type {
   PaneSettingField,
+  PaneSettingSecretPrompt,
   PaneSettingTextField,
 } from "../../types/plugin";
 import { colors } from "../../theme/colors";
@@ -154,6 +155,70 @@ export function TextFieldDialog(props: TextFieldDialogProps) {
   return isDesktop
     ? <DesktopDialogSurface title={field.label} subtitle={field.description} dismiss={dismiss}>{body}</DesktopDialogSurface>
     : <DialogFrame title={field.label}>{body}</DialogFrame>;
+}
+
+/**
+ * The masked field an action's `promptSecret` opens: Enter or Save hands the secret to the action, Esc drops it. The
+ * value lives in this dialog's state only, and the field draws a mask in its place.
+ */
+export function SecretFieldDialog({
+  dismiss,
+  resolve,
+  prompt,
+}: PromptContext<string> & { prompt: PaneSettingSecretPrompt }) {
+  const isDesktop = useUiCapabilities().nativePaneChrome === true;
+  const [value, setValue] = useState("");
+  const inputRef = useRef<any>(null);
+
+  useEffect(() => {
+    inputRef.current?.focus?.();
+  }, []);
+
+  useDialogKeyboard((event) => {
+    if (event.name === "escape") {
+      event.stopPropagation();
+      dismiss();
+    }
+  }, { allowEditable: true });
+
+  // Nothing entered yet: Enter waits for it rather than closing.
+  const submit = () => {
+    const secret = value.trim();
+    if (secret) resolve(secret);
+  };
+
+  const body = (
+    <Box flexDirection="column" gap={1}>
+      <TextField
+        inputRef={inputRef}
+        type="password"
+        autoComplete="off"
+        accessibleLabel={prompt.title}
+        value={value}
+        placeholder={prompt.placeholder}
+        focused
+        width={isDesktop ? 56 : undefined}
+        onChange={setValue}
+        onSubmit={submit}
+      />
+      {!isDesktop && prompt.description && (
+        <Box height={1}><Text fg={colors.textDim}>{prompt.description}</Text></Box>
+      )}
+      {isDesktop ? (
+        <Box flexDirection="row" justifyContent="flex-end" style={{ marginTop: 12 }}>
+          <Button label={t("Save")} variant="primary" onPress={submit} />
+        </Box>
+      ) : (
+        <Box flexDirection="row" gap={1}>
+          <Button label={t("Save")} variant="primary" onPress={submit} />
+          <Button label={t("Cancel")} variant="ghost" onPress={dismiss} />
+        </Box>
+      )}
+    </Box>
+  );
+  return isDesktop
+    ? <DesktopDialogSurface title={prompt.title} subtitle={prompt.description} dismiss={dismiss}>{body}</DesktopDialogSurface>
+    : <DialogFrame title={prompt.title}>{body}</DialogFrame>;
 }
 
 export function MultiSelectFieldDialog({

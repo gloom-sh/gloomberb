@@ -121,6 +121,8 @@ export function resolveRegistryPaneSettings({
     paneState,
     activeTicker: resolveTickerForPane(stateView, targetPaneId),
     activeCollectionId: resolveCollectionForPane(stateView, targetPaneId),
+    // The settings dialog, which runs these actions, gives them promptSecret.
+    canPromptSecret: true,
   };
   const baseSettingsDef = typeof paneDef.settings === "function"
     ? paneDef.settings(context)

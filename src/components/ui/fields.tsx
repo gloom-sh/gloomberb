@@ -192,7 +192,8 @@ function TextFieldControl({
       },
       blur: () => onBlur?.(value ?? ""),
     },
-    metadata: { value, placeholder, focused, type, variant },
+    // A password is listed masked, as it is drawn: agents and tools read the remote UI tree.
+    metadata: { value: type === "password" && value ? maskPassword(value) : value, placeholder, focused, type, variant },
   });
   const HostTextField = useUiHost().TextField as ComponentType<TextFieldProps> | undefined;
   if (HostTextField) {
