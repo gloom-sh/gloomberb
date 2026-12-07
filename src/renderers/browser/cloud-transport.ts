@@ -207,6 +207,10 @@ function handleBrowserAuthSyncEvent(event: BrowserAuthSyncEvent): void {
     lastPlantedSessionToken = null;
     lastKnownAuthKey = "signed-out";
     expectedExternalAuthKey = null;
+    try {
+      rememberBrowserSessionUser(localStorage, NO_SESSION_COOKIE, null);
+    } catch { /* Intentional ignore: browser display storage may be unavailable. */ }
+    apiClient.invalidatePendingSessionCheck();
     applyExternalAccountSession(null, null);
     return;
   }

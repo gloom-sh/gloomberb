@@ -181,3 +181,46 @@ test("applying an external session syncs controller and apiClient without echoin
   expect(writes).not.toHaveBeenCalled();
   expect(deletes).not.toHaveBeenCalled();
 });
+
+test("account-mismatch guard locks the composer without deleting a newer shared persisted session", () => {
+  const persistence = new MemoryPluginPersistence();
+  const userA: AuthUser = {
+    id: "guard-user-a", email: "a@example.invalid", username: "usera",
+    name: "User A", emailVerified: true, plan: "pro", image: null, createdAt: "", updatedAt: "",
+  };
+  const userB: AuthUser = { ...userA, id: "guard-user-b", username: "userb", name: "User B" };
+
+  sessionOwner = new ChatController({ bindComposerToApiSession: true });
+  sessionOwner.attachPersistence(persistence);
+  registerAccountSession(sessionOwner);
+
+  // Another window wrote User B to the shared store before this controller updated.
+  persistence.setState("session", { sessionToken: "tok-b", user: userB }, { schemaVersion: 1 });
+  apiClient.setSessionToken("tok-b");
+  apiClient.restoreCachedUser(userB);
+
+  expect(sessionOwner.getComposerScope()).toBeNull();
+  expect(persistence.getState("session", { schemaVersion: 1 })).toMatchObject({
+    sessionToken: "tok-b", user: { id: userB.id },
+  });
+
+  // Even if this controller still held User A in memory, a newer shared session for User B is not deleted.
+  sessionOwner.applyExternalSession("tok-a", userA);
+  persistence.setState("session", { sessionToken: "tok-b", user: userB }, { schemaVersion: 1 });
+  apiClient.setSessionToken("tok-b");
+  apiClient.restoreCachedUser(userB);
+
+  expect(sessionOwner.getComposerScope()).toBeNull();
+  expect(persistence.getState("session", { schemaVersion: 1 })).toMatchObject({
+    sessionToken: "tok-b", user: { id: userB.id },
+  });
+
+  // When persistence still holds this controller's own stale User A session, switching API identity clears it.
+  persistence.setState("session", { sessionToken: "tok-a", user: userA }, { schemaVersion: 1 });
+  sessionOwner.applyExternalSession("tok-a", userA);
+  apiClient.setSessionToken("tok-b");
+  apiClient.restoreCachedUser(userB);
+
+  expect(sessionOwner.getComposerScope()).toBeNull();
+  expect(persistence.getState("session", { schemaVersion: 1 })).toBeNull();
+});

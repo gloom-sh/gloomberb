@@ -265,7 +265,19 @@ export class ChatController {
         }
         if (current && current.id !== this.session.user?.id) {
           this.setComposerAccount(null);
-          this.storage.deleteSession();
+          const stored = this.storage.readSessionState();
+          const apiToken = apiClient.getSessionToken();
+          const ownsStaleStoredSession = (this.session.user !== null || this.session.sessionToken !== null)
+            && stored !== null
+            && stored.user?.id !== current.id
+            && (!apiToken || stored.sessionToken !== apiToken)
+            && (
+              (this.session.user !== null && stored.user?.id === this.session.user.id)
+              || (this.session.sessionToken !== null && stored.sessionToken === this.session.sessionToken)
+            );
+          if (ownsStaleStoredSession) {
+            this.storage.deleteSession();
+          }
         }
         this.notifyComposerScopeChanged();
       });
@@ -623,6 +635,11 @@ export class ChatController {
   applyExternalSession(sessionToken: string | null, user: PersistedAuthUser | null): void {
     const token = typeof sessionToken === "string" && sessionToken.length > 0 ? sessionToken : null;
     const nextUser = token ? normalizeSessionUser(user) : null;
+    if (!token) {
+      // Fence any in-flight session read even when local auth already looks signed out.
+      this.invalidateSessionRefresh();
+      apiClient.invalidatePendingSessionCheck();
+    }
     const currentUser = this.session.user;
     const apiUser = apiClient.getCurrentUser();
     const sameUser = (currentUser?.id ?? null) === (nextUser?.id ?? null)
@@ -639,10 +656,11 @@ export class ChatController {
       && (apiUser?.effectivePlan ?? null) === (nextUser?.effectivePlan ?? null)
       && (apiUser?.tier ?? null) === (nextUser?.tier ?? null)
       && (apiUser?.trialEndsAt ?? null) === (nextUser?.trialEndsAt ?? null)
-      && (!nextUser || apiClient.getConfirmedDisplayUser()?.id === nextUser.id);
+      && (token ? (!nextUser || apiClient.getConfirmedDisplayUser()?.id === nextUser.id) : (!apiClient.isDisplayScopePending() && !apiClient.isCookieIdentityUnavailable()));
     if (this.session.sessionToken === token && sameUser && sameApi) return;
 
     this.invalidateSessionRefresh();
+    apiClient.invalidatePendingSessionCheck();
     if (!token) {
       this.stopRealtime();
       this.closeAllConnections();

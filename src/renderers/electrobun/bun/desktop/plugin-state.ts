@@ -3,6 +3,7 @@ import type { PersistedAuthUser } from "../../../../api-client";
 import { applyExternalAccountSession } from "../../../../account/session";
 import type {
   DesktopCloudSession,
+  DesktopPluginStateMutationResult,
   DesktopPluginStateRequest,
   DesktopPluginStateSetEntry,
 } from "../../shared/protocol";
@@ -21,8 +22,21 @@ interface PersistedCloudSession {
   user?: PersistedAuthUser | null;
 }
 
+export interface DesktopCloudSessionState {
+  version: number;
+}
+
 interface HandleDesktopPluginStateOptions {
-  onCloudSessionChange?: (session: DesktopCloudSession | null) => void;
+  cloudSessionState?: DesktopCloudSessionState;
+  onCloudSessionChange?: (session: DesktopCloudSession | null, version: number) => void;
+}
+
+function isStaleCloudSessionVersion(
+  state: DesktopCloudSessionState | undefined,
+  requestedVersion: number | undefined,
+): boolean {
+  if (!state) return false;
+  return typeof requestedVersion !== "number" || requestedVersion !== state.version;
 }
 
 function isCloudSessionKey(pluginId: string, key: string): boolean {
@@ -93,7 +107,8 @@ export function handleDesktopPluginStateRequest(
   store: PluginStateBackendStore,
   request: DesktopPluginStateRequest,
   options: HandleDesktopPluginStateOptions = {},
-): null {
+): DesktopPluginStateMutationResult | null {
+  const cloudSessionState = options.cloudSessionState;
   switch (request.method) {
     case "pluginState.setMany": {
       const entries = Array.isArray(request.payload.entries)
@@ -102,30 +117,61 @@ export function handleDesktopPluginStateRequest(
             return normalized ? [normalized] : [];
           })
         : [];
-      const cloudEntries = entries.filter((entry) => isCloudSessionKey(entry.pluginId, entry.key));
-      const previous = cloudEntries.length > 0 ? readStoredCloudSession(store) : undefined;
-      store.setMany(entries);
-      if (cloudEntries.length > 0) {
-        const next = normalizeCloudSession(cloudEntries[cloudEntries.length - 1]!.value);
-        syncBackendCloudAuthState(next);
-        if (previous === undefined || !sameDesktopCloudSession(previous, next)) {
-          options.onCloudSessionChange?.(next);
-        }
+      const nonCloudEntries: DesktopPluginStateSetEntry[] = [];
+      const cloudEntries: DesktopPluginStateSetEntry[] = [];
+      for (const entry of entries) {
+        if (isCloudSessionKey(entry.pluginId, entry.key)) cloudEntries.push(entry);
+        else nonCloudEntries.push(entry);
       }
-      return null;
+      if (nonCloudEntries.length > 0) {
+        store.setMany(nonCloudEntries);
+      }
+      if (cloudEntries.length === 0) {
+        return null;
+      }
+      if (isStaleCloudSessionVersion(cloudSessionState, request.payload.cloudSessionVersion)) {
+        const version = cloudSessionState!.version;
+        return {
+          cloudSessionVersion: version,
+          rejectedCloudSession: { session: readStoredCloudSession(store) ?? null, version },
+        };
+      }
+      const previous = readStoredCloudSession(store);
+      const next = normalizeCloudSession(cloudEntries[cloudEntries.length - 1]!.value);
+      if (next === null) {
+        for (const sessionKey of CLOUD_SESSION_KEYS) {
+          store.delete(CLOUD_PLUGIN_ID, sessionKey);
+        }
+      } else {
+        store.setMany(cloudEntries);
+      }
+      syncBackendCloudAuthState(next);
+      if (previous === undefined || !sameDesktopCloudSession(previous, next)) {
+        if (cloudSessionState) cloudSessionState.version += 1;
+        options.onCloudSessionChange?.(next, cloudSessionState?.version ?? 0);
+      }
+      return cloudSessionState ? { cloudSessionVersion: cloudSessionState.version } : null;
     }
     case "pluginState.delete": {
       const { pluginId, key } = request.payload;
       if (isCloudSessionKey(pluginId, key)) {
+        if (isStaleCloudSessionVersion(cloudSessionState, request.payload.cloudSessionVersion)) {
+          const version = cloudSessionState!.version;
+          return {
+            cloudSessionVersion: version,
+            rejectedCloudSession: { session: readStoredCloudSession(store) ?? null, version },
+          };
+        }
         const previous = readStoredCloudSession(store);
         for (const sessionKey of CLOUD_SESSION_KEYS) {
           store.delete(CLOUD_PLUGIN_ID, sessionKey);
         }
         syncBackendCloudAuthState(null);
         if (previous === undefined || previous !== null) {
-          options.onCloudSessionChange?.(null);
+          if (cloudSessionState) cloudSessionState.version += 1;
+          options.onCloudSessionChange?.(null, cloudSessionState?.version ?? 0);
         }
-        return null;
+        return cloudSessionState ? { cloudSessionVersion: cloudSessionState.version } : null;
       }
       store.delete(pluginId, key);
       return null;

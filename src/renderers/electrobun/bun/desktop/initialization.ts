@@ -85,6 +85,7 @@ function buildInitializationPayload(
     desktopSnapshot,
     desktopThemePreview: backend.stateBroadcaster.currentThemePreview,
     pluginState: loadDesktopPluginState(services.pluginRegistry),
+    cloudSessionVersion: backend.cloudSessionState?.version ?? 0,
     savedResources: loadDesktopViewResources(services, config),
     capabilityManifests: desktopRendererCapabilityManifests(services.pluginRegistry.capabilities),
     desktopPlatform: process.platform,

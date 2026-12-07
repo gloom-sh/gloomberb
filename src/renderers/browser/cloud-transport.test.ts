@@ -4,7 +4,10 @@ import { readBrowserSessionUser, rememberBrowserSessionUser } from "./session-ca
 import { NO_SESSION_COOKIE, SESSION_BINDING_HEADER } from "../../api-client/session-cookie";
 import { apiClient, setCloudApiFetchTransport } from "../../api-client";
 import { cloudDisplayScope } from "../../api-client/plan-access";
+import { registerAccountSession } from "../../account/session";
+import { ChatController, chatController } from "../../plugins/builtin/cloud/chat/controller";
 import { installTestWebSocket, verifiedUser } from "../../test-support/cloud-api";
+import { MemoryPluginPersistence } from "../../test-support/plugin-persistence";
 import { withDeadline } from "../../utils/async-deadline";
 import { setHttpFetchTransport } from "../../utils/http-transport";
 
@@ -362,5 +365,67 @@ test("browser auth sync propagates sign-in and sign-out across tabs without echo
     else Reflect.deleteProperty(globalThis, "BroadcastChannel");
     if (previousWindow) Object.defineProperty(globalThis, "window", previousWindow);
     else Reflect.deleteProperty(globalThis, "window");
+  }
+});
+
+test("cross-tab sign-out fences an in-flight /auth/get-session on a new tab with no cached user", async () => {
+  FakeBroadcastChannel.peers.clear();
+  const previousBroadcastChannel = Object.getOwnPropertyDescriptor(globalThis, "BroadcastChannel");
+  Object.defineProperty(globalThis, "BroadcastChannel", { value: FakeBroadcastChannel, configurable: true });
+
+  let disposeTransport: (() => void) | undefined;
+  const peerChannel = new FakeBroadcastChannel("gloomberb.web.auth-sync.v1");
+  const receivedByPeer: unknown[] = [];
+  peerChannel.onmessage = (event) => { receivedByPeer.push(event.data); };
+  const owner = new ChatController({ bindComposerToApiSession: true });
+
+  try {
+    await withBrowserSession(async (storage) => {
+      owner.attachPersistence(new MemoryPluginPersistence());
+      registerAccountSession(owner);
+
+      const sessionStarted = Promise.withResolvers<void>();
+      const heldSessionResponse = Promise.withResolvers<Response>();
+      globalThis.fetch = (async (url: string) => {
+        if (new URL(url).pathname.endsWith("/auth/get-session")) {
+          sessionStarted.resolve();
+          return heldSessionResponse.promise;
+        }
+        return Response.json({});
+      }) as typeof fetch;
+
+      disposeTransport = installBrowserFetchTransports();
+      setCloudApiFetchTransport((url, init) => browserCredentialedFetch(`${origin}/api${new URL(url).pathname}`, init));
+
+      // Fresh tab with no cached user: both user and token are null while /auth/get-session is in flight.
+      const boot = restoreBrowserCloudSession();
+      await sessionStarted.promise;
+      expect(apiClient.getCurrentUser()).toBeNull();
+      expect(apiClient.getSessionToken()).toBeNull();
+
+      // Another tab signs out before the pre-sign-out /auth/get-session answer comes back.
+      peerChannel.postMessage({ id: "peer-logout-during-boot", type: "signed-out" });
+
+      // The stale pre-sign-out response arrives afterwards and must NOT revive the signed-out account.
+      heldSessionResponse.resolve(sessionResponse(proUser));
+      await boot;
+
+      expect(apiClient.getCurrentUser()).toBeNull();
+      expect(apiClient.isSignedIn()).toBe(false);
+      expect(apiClient.isDisplayScopePending()).toBe(false);
+      expect(apiClient.isCookieIdentityUnavailable()).toBe(false);
+      expect(readBrowserSessionUser(storage, sessionBinding)).toBeNull();
+      expect(owner.getSnapshot().user).toBeNull();
+      expect(receivedByPeer).toEqual([]);
+    });
+  } finally {
+    owner.dispose();
+    registerAccountSession(chatController);
+    disposeTransport?.();
+    peerChannel.close();
+    setHttpFetchTransport(null);
+    FakeBroadcastChannel.peers.clear();
+    if (previousBroadcastChannel) Object.defineProperty(globalThis, "BroadcastChannel", previousBroadcastChannel);
+    else Reflect.deleteProperty(globalThis, "BroadcastChannel");
   }
 });

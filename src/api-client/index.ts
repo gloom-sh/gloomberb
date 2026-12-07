@@ -366,6 +366,7 @@ class GloomApiClient {
       this.currentUser = null;
       this.socketUnverifiedUser = null;
       this.verifiedSessionIdentity = null;
+      this.cookieIdentity = "ready";
       if (hadUser) this.transport.forgetSharedReads();
     }
     if (changed || !token) {

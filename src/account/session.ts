@@ -29,6 +29,7 @@ export function applyExternalAccountSession(
     return;
   }
   const token = typeof sessionToken === "string" && sessionToken.length > 0 ? sessionToken : null;
+  apiClient.invalidatePendingSessionCheck();
   apiClient.setSessionToken(token);
   apiClient.setWebSocketToken(null);
   apiClient.restoreCachedUser(token ? user : null);
