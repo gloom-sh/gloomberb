@@ -859,3 +859,18 @@ test("weekend quote books never read after-hours outside extended hours, and ext
   expect(formatExtendedPrintAsOf(tlt, saturday)).toBe("Sat 5 Dec 2026 00:48 UTC");
   expect(formatQuoteSessionAsOf(tlt, saturday)).toBe("CLOSED · Fri 4 Dec 2026 21:00 UTC");
 });
+
+test("getRegularSessionDisplay omits change and percent when changeBasis is none", () => {
+  const dormant: Quote = {
+    symbol: "TIO=F",
+    currency: "USD",
+    price: 161.91,
+    change: 28.09,
+    changePercent: 20.99,
+    changeBasis: "none",
+    stale: true,
+    marketState: "CLOSED",
+    lastUpdated: Date.parse("2021-08-26T21:00:00Z"),
+  };
+  expect(getRegularSessionDisplay(dormant)).toEqual({ price: 161.91 });
+});

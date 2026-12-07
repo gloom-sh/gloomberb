@@ -85,7 +85,7 @@ import type { OverviewFunctionLink, StatField } from "./overview/types";
 import type { CryptoMarketAsset } from "../../../../api-client/crypto-markets";
 import { apiClient } from "../../../../api-client";
 import { describeFundamentalMarketCap, marketCapBasisNote } from "../../../../utils/market-capitalization";
-import { liveFiftyTwoWeekRange } from "../../../../market-data/quotes/live-valuation";
+import { isDormantStaleQuote, liveFiftyTwoWeekRange } from "../../../../market-data/quotes/live-valuation";
 import { ClippedText } from "../../../../components/ui/display";
 import { DelayedMark, delayedMarkWidth, useDelayedMarkMinutes } from "../../../../components/ui/delayed-mark";
 import { safeExternalUrl } from "../../../../utils/external-url";
@@ -348,7 +348,8 @@ function ResolvedOverviewTab({
   // it; the chart's weekly bars stand in until the daily ones are in. Bars and the quote are dated on the listing's clock.
   const returnVenue = ticker.metadata.exchange || quote?.listingExchangeName || quote?.exchangeName || undefined;
   const connectListing = stockConnectListing(ticker.metadata.ticker, returnVenue);
-  const performanceFields = yieldIndex ? [] : buildPriceReturnFields(
+  const dormantStale = isDormantStaleQuote(quote);
+  const performanceFields = yieldIndex || dormantStale ? [] : buildPriceReturnFields(
     dailyReturnBars?.length ? dailyReturnBars : financials?.priceHistory ?? [],
     returnVenue,
     undefined,
@@ -412,12 +413,13 @@ function ResolvedOverviewTab({
   // A price in cents says what it is per (314.95¢/lb), and the move what it is measured from (vs Fri 16 Oct close).
   const quotePriceText = sessionQuote
     ? `${yieldIndex ? `${t("Yield")} ` : ""}${formatMarketPriceWithCurrency(sessionQuote.price, quote?.currency, moneyOptions)}${futuresPricePer(contractTerms, quote?.currency)}` : "";
-  // Nor a move: the close it ended on is where it stays.
-  const quoteChangeText = sessionQuote && !delisted
+  // Nor a move: the close it ended on is where it stays, and a dormant or no-basis quote prints no move.
+  const noMove = delisted || movedQuote?.changeBasis === "none" || (movedQuote?.stale === true && sessionQuote?.change == null);
+  const quoteChangeText = sessionQuote && !noMove
     ? yieldIndex && sessionQuote.change != null ? formatBasisPoints(sessionQuote.change, 1) : formatSignedMarketPrice(sessionQuote.change, moneyOptions)
     : "";
-  const quotePercentText = sessionQuote && !delisted && !yieldIndex ? `(${formatPercentRaw(sessionQuote.changePercent)})` : "";
-  const changeBasis = delisted ? null : quoteChangeBasis(movedQuote, { terms: contractTerms });
+  const quotePercentText = sessionQuote && !noMove && !yieldIndex ? `(${formatPercentRaw(sessionQuote.changePercent)})` : "";
+  const changeBasis = noMove ? null : quoteChangeBasis(movedQuote, { terms: contractTerms });
   // Once the session is over the headline is its close, dated apart from the extended print below it:
   // "Tue 17 Nov close · vs Mon 16 Nov close". A future's settle is dated on its own line.
   // A closed market's price is its last session's close, dated the same way: "Mon 30 Nov close · vs Fri 27 Nov close".
@@ -496,7 +498,7 @@ function ResolvedOverviewTab({
   const extendedMoveText = inlineExtendedMove
     ?? extendedMoves.find((move) => displayWidth(move) <= quoteTextWidth) ?? extendedMoves.at(-1) ?? "";
   const extendedMoveWrapped = !inlineExtendedMove && !!extendedMoveText;
-  const quoteChangeCells = delisted ? 0 : figureCells(quoteChangeText, "sub") + (quotePercentText ? 1 + figureCells(quotePercentText, "sub") : 0);
+  const quoteChangeCells = noMove ? 0 : figureCells(quoteChangeText, "sub") + (quotePercentText ? 1 + figureCells(quotePercentText, "sub") : 0);
   const stackQuoteChange = quoteChangeCells > quoteTextWidth;
   const stackQuoteSummary = figureCells(quotePriceText) + 2 + quoteChangeCells > quoteTextWidth;
   // What the move is from follows it on its line when there is room; otherwise it takes the line

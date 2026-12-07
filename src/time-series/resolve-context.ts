@@ -143,6 +143,11 @@ export interface LoadedPriceHistory extends PriceHistoryResult {
   accumulationKey?: string | null;
   /** The first bar the source has at this cadence, once it has said there is nothing older. */
   historyStart?: number;
+  /** Set when Auto fell back from unavailable intraday bars to a coarser cadence (e.g. daily). */
+  intradayFallback?: {
+    requested: ManualChartResolution;
+    used: ManualChartResolution;
+  };
   recovery?: {
     sourceKey: string;
     /** First bar requested from the retained window. */

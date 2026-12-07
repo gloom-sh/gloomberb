@@ -475,27 +475,42 @@ export async function loadPriceHistory(
   };
   if (!request.allowProviderDefaultFallback || recoveryAttempted) return fail(unavailable());
 
-  // After a proved retention failure, one explicit calendar fallback can retain
-  // the familiar broader chart with known cadence. Never substitute coarser bars
-  // for an authored financial/market period that requires finer observations.
-  const coarser = retainedFailure && (provider.getPriceHistoryForResolutionWithMetadata || provider.getPriceHistoryForResolution)
-    ? (["1d", "1wk", "1mo"] as const).find((resolution) =>
-      CHART_RESOLUTION_STEP_MS[resolution] > CHART_RESOLUTION_STEP_MS[request.resolution]
-      && isResolutionFineEnoughForMarketPeriod(resolution, source.period)
-      && request.support.some((entry) => entry.resolution === resolution
-        && TIME_RANGES.indexOf(entry.maxRange) >= TIME_RANGES.indexOf(request.fallbackRange))) : undefined;
+  // After a proved retention failure, or when intraday bars are unavailable or
+  // behind in Auto mode, step to coarser calendar bars (daily first) rather
+  // than failing the chart. Never substitute coarser bars for an authored
+  // financial/market period that requires finer observations.
+  const intradayFallbackCandidate = !retainedFailure && isIntradayResolution(request.resolution) && !notATicker;
+  const fallbackRangeForCoarser = (resolution: ManualChartResolution): TimeRange => (
+    intradayFallbackCandidate && resolution === "1d" && request.fallbackRange === "1D" ? "1W" : request.fallbackRange
+  );
+  const coarser = (retainedFailure || intradayFallbackCandidate)
+    && (provider.getPriceHistoryForResolutionWithMetadata || provider.getPriceHistoryForResolution)
+    ? (["1d", "1wk", "1mo"] as const).find((resolution) => {
+      const range = fallbackRangeForCoarser(resolution);
+      return CHART_RESOLUTION_STEP_MS[resolution] > CHART_RESOLUTION_STEP_MS[request.resolution]
+        && isResolutionFineEnoughForMarketPeriod(resolution, source.period)
+        && (request.support.length === 0
+          ? resolution === "1d" && !!provider.getChartResolutionSupport
+          : request.support.some((entry) => entry.resolution === resolution
+            && TIME_RANGES.indexOf(entry.maxRange) >= TIME_RANGES.indexOf(range)));
+    }) : undefined;
   if (coarser) {
+    const coarserRange = fallbackRangeForCoarser(coarser);
     try {
       const result = (await fetchHistoryResult(provider, source.instrument.symbol, source.instrument.exchange ?? "",
-        { kind: "resolution", range: request.fallbackRange, resolution: coarser }, context))!;
+        { kind: "resolution", range: coarserRange, resolution: coarser }, context))!;
       const { points } = result;
       observeCoverage(result);
       if (accepted(points)) {
-        rememberParsedPriceHistory(parsedPriceHistoryKey(source.instrument, request.fallbackRange, coarser), points, result);
-        return { ...result, expiresAt: retryAt };
+        rememberParsedPriceHistory(parsedPriceHistoryKey(source.instrument, coarserRange, coarser), points, result);
+        return {
+          ...result,
+          expiresAt: retryAt,
+          ...(intradayFallbackCandidate ? { intradayFallback: { requested: request.resolution, used: coarser } } : {}),
+        };
       }
     } catch (error) { observeFailure(error); }
-    return fail(unavailable());
+    if (retainedFailure) return fail(unavailable());
   }
   if (retainedFailure) return fail(unavailable());
   if (!provider.getPriceHistoryWithMetadata && source.period && source.period !== "auto" && isMarketFieldId(source.fieldId)) return fail(unavailable());

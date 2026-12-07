@@ -10,7 +10,7 @@ import type { CryptoMarketAsset } from "../../../../../api-client/crypto-markets
 import { NOT_MEANINGFUL_TEXT, revenueMargin } from "../../../../../utils/growth";
 import type { ServedRate } from "../../../../../utils/served-rates";
 import type { CedearRatio, CompanyProfile, DepositaryPair, NextEarnings, Quote, TickerFinancials } from "../../../../../types/financials";
-import { adrRatioText } from "../../../../../utils/depositary-receipt";
+import { adrRatioShortText, adrRatioText } from "../../../../../utils/depositary-receipt";
 import { cedearRatioText, premiumText, ratioCount } from "../../../../../market-data/depositary-pair";
 import { ADR_PAIR_TAB_ID, ADR_PAIR_TEMPLATE_ID } from "../adr-pair/model";
 import { DEFAULT_RELATIONSHIP_RANGE, DEFAULT_RELATIONSHIP_SECOND_SYMBOL, relationshipBetaBasis, type RelationshipRegressionStats } from "../../../quant/correlation/relationship/model";
@@ -371,7 +371,7 @@ export function buildOverviewStats({
     const { pair, receiptSide } = depositaryPair;
     const count = ratioCount(pair.ratio);
     stats.push(receiptSide
-      ? { label: "ADR Ratio", value: `1:${count}`, detail: [adrRatioText(pair.ratio, pair.ordinary[0])!, `${count} sh per ADR`], link: ADR_PAIR }
+      ? { label: "ADR Ratio", value: `1:${count}`, detail: [adrRatioText(pair.ratio, pair.ordinary[0])!, adrRatioShortText(pair.ratio, pair.ordinary[0])!], link: ADR_PAIR }
       : { label: "ADR", value: pair.receipt, detail: [`1 ADR = ${count} of these shares`, `1:${count}`], link: ADR_PAIR });
   }
   // Peer share classes of a China A/H/D issuer with spot discount/premium; each row opens that line's DES.

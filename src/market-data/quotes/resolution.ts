@@ -173,6 +173,17 @@ function assignDailyChangeFields(
   priceProvider: QuoteContribution | undefined,
   candidates: QuoteContribution[],
 ): void {
+  // Never synthesize a move from previousClose when the winning price source
+  // explicitly reports no change basis (for example a dormant stale quote) or
+  // is stale without a change figure.
+  if (
+    priceProvider?.changeBasis === "none"
+    || (priceProvider?.stale === true && !Number.isFinite(priceProvider.change ?? Number.NaN))
+  ) {
+    if (priceProvider.changeBasis === "none") assignField(target, provenance, "changeBasis", priceProvider);
+    return;
+  }
+
   const referenceProvider = buildDailyReferenceCandidates(candidates, priceProvider)[0];
   if (!referenceProvider) {
     pickField(target, provenance, "previousClose", candidates);

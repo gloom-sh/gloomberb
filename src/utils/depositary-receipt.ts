@@ -55,17 +55,17 @@ export function sharesOutstandingInReceipts(
  * What a receipt's home line is a unit of, from how its market writes the code: a B3 code ending in 4
  * to 8 is a preferred share (PETR4, ITUB4) and one ending in 11 a unit; a BMV line marked CPO holds certificates (TLEVISACPO) and one marked UB, UBD or UBL units (FEMSAUBD, KOFUBL); a Korean code ending in 5, 7 or 9 is a preferred share (005935), and any other line on those three markets an ordinary share (VALE3, WALMEX).
  */
-function homeShareClass(home: string | null | undefined): { one: string; many: string } {
+function homeShareClass(home: string | null | undefined): { one: string; many: string; shortOne?: string; shortMany?: string } {
   const ticker = (home ?? "").trim().toUpperCase();
   const [code = "", venue = ""] = ticker.includes(":") ? ticker.split(":") : [ticker.replace(/\.[A-Z]+$/, ""), ticker.match(/\.([A-Z]+)$/)?.[1] ?? ""];
   const b3 = venue === "SA" || venue === "B3" || venue === "BVMF" || venue === "SAO" || venue === "BOVESPA";
   const bmv = venue === "MX" || venue === "BMV";
   const korea = venue === "KS" || venue === "KQ" || venue === "KRX" || venue === "KOSDAQ";
-  if (b3 && /^[A-Z]{4}(4|5|6|7|8)$/.test(code)) return { one: "preferred share", many: "preferred shares" };
-  if (b3 && /^[A-Z]{4}11$/.test(code)) return { one: "unit", many: "units" };
-  if (bmv && /CPO$/.test(code)) return { one: "CPO", many: "CPOs" };
-  if (bmv && /UB[DLC]?$/.test(code)) return { one: "unit", many: "units" };
-  if (korea && /^\d{5}[579]$/.test(code)) return { one: "preferred share", many: "preferred shares" };
+  if (b3 && /^[A-Z]{4}(4|5|6|7|8)$/.test(code)) return { one: "preferred share", many: "preferred shares", shortOne: "pref sh", shortMany: "pref sh" };
+  if (b3 && /^[A-Z]{4}11$/.test(code)) return { one: "unit", many: "units", shortOne: "unit", shortMany: "units" };
+  if (bmv && /CPO$/.test(code)) return { one: "CPO", many: "CPOs", shortOne: "CPO", shortMany: "CPOs" };
+  if (bmv && /UB[DLC]?$/.test(code)) return { one: "unit", many: "units", shortOne: "unit", shortMany: "units" };
+  if (korea && /^\d{5}[579]$/.test(code)) return { one: "preferred share", many: "preferred shares", shortOne: "pref sh", shortMany: "pref sh" };
   return b3 || bmv || korea ? { one: "ordinary share", many: "ordinary shares" } : { one: "share", many: "shares" };
 }
 
@@ -75,4 +75,13 @@ export function adrRatioText(ratio: number | null | undefined, home?: string | n
   const count = Number.isInteger(ratio) ? String(ratio) : String(Number(ratio.toPrecision(6)));
   const unit = homeShareClass(home);
   return `1 ADR = ${count} ${ratio === 1 ? unit.one : unit.many}`;
+}
+
+/** Compact ratio label that keeps non-ordinary share classes visible in narrow DES columns. */
+export function adrRatioShortText(ratio: number | null | undefined, home?: string | null): string | null {
+  if (typeof ratio !== "number" || !Number.isFinite(ratio) || ratio <= 0) return null;
+  const count = Number.isInteger(ratio) ? String(ratio) : String(Number(ratio.toPrecision(6)));
+  const unit = homeShareClass(home);
+  const short = ratio === 1 ? unit.shortOne : unit.shortMany;
+  return short ? `${count} ${short} per ADR` : `${count} sh per ADR`;
 }

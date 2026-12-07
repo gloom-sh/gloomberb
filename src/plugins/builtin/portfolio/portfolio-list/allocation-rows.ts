@@ -7,12 +7,17 @@ import {
   type PortfolioAllocation,
 } from "../../../../portfolio/allocation";
 import { priceColor } from "../../../../theme/colors";
-import { formatCompactAmount } from "../../../../utils/format";
+import { formatCompact, formatCompactAmount, formatPercentRaw } from "../../../../utils/format";
+import type { PortfolioSummaryTotals } from "./summary/totals";
 
 /** The cash line's row, which the cursor lands on so it takes a target like a holding. */
 export const CASH_ROW_KEY = summaryRowKey("cash");
 
 type SummaryCell = TickerTableSummaryRow["cells"][string];
+type AllocationTotals = Pick<
+  PortfolioSummaryTotals,
+  "totalCostBasis" | "totalMktValue" | "netMktValue" | "dailyPnl" | "unrealizedPnl" | "unrealizedPnlPct" | "hasPositions"
+>;
 
 /** A signed figure as the rows color one: green or red, none once it rounds to zero. */
 function signed(text: string, value: number | null | undefined): SummaryCell {
@@ -31,7 +36,7 @@ function sumKnown(values: readonly (number | null | undefined)[]): number | null
 /** The CASH and TOTAL rows under a book's holdings, as `portfolio show` prints them. */
 export function allocationSummaryRows(
   allocation: Pick<PortfolioAllocation, "rows" | "cash" | "total" | "weightBasis" | "targetSum">,
-  { currency }: { currency: string },
+  { currency, totals }: { currency: string; totals?: AllocationTotals | null },
 ): TickerTableSummaryRow[] {
   const rows: TickerTableSummaryRow[] = [];
   const { cash } = allocation;
@@ -67,10 +72,24 @@ export function allocationSummaryRows(
   const lines = [...allocation.rows, ...(cash ? [cash] : [])];
   const drift = sumKnown(lines.map((line) => line.drift));
   const tradeValue = sumKnown(lines.map((line) => line.tradeValue));
+  const totalMarketValue = allocation.total ?? (totals?.hasPositions ? (totals.netMktValue ?? totals.totalMktValue) : null);
+  const totalCost = totals?.hasPositions && Number.isFinite(totals.totalCostBasis) && totals.totalCostBasis !== 0
+    ? totals.totalCostBasis : null;
+  const totalDayPnl = totals?.hasPositions && Number.isFinite(totals.dailyPnl) ? totals.dailyPnl : null;
+  const totalPnl = totals?.hasPositions && Number.isFinite(totals.unrealizedPnl) ? totals.unrealizedPnl : null;
+  const totalPnlPct = totals?.hasPositions && totalCost !== null && Number.isFinite(totals.unrealizedPnlPct)
+    ? totals.unrealizedPnlPct : null;
   rows.push({
     id: "total",
     cells: {
       ticker: { text: "TOTAL" },
+      ...(totalCost !== null ? { cost_basis: { text: formatCompact(totalCost), value: totalCost } } : {}),
+      ...(totalMarketValue != null && Number.isFinite(totalMarketValue)
+        ? { mkt_value: { text: formatCompactAmount(totalMarketValue), value: totalMarketValue } }
+        : {}),
+      ...(totalDayPnl !== null ? { day_pnl: signed(formatCompactAmount(totalDayPnl, { signed: true }), totalDayPnl) } : {}),
+      ...(totalPnl !== null ? { pnl: signed(formatCompactAmount(totalPnl, { signed: true }), totalPnl) } : {}),
+      ...(totalPnlPct !== null ? { pnl_pct: signed(formatPercentRaw(totalPnlPct), totalPnlPct) } : {}),
       weight: { text: formatAllocationWeight(weight), value: weight },
       target_weight: { text: formatAllocationWeight(allocation.targetSum), value: allocation.targetSum },
       drift: signed(formatAllocationDrift(drift), drift),

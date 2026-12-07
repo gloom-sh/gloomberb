@@ -4,6 +4,7 @@ import { createDefaultConfig, type ColumnConfig } from "../../../../types/config
 import type { Quote, TickerFinancials } from "../../../../types/financials";
 import type { TickerRecord } from "../../../../types/ticker";
 import { blendHex, colors } from "../../../../theme/colors";
+import { allocationSummaryRows } from "./allocation-rows";
 import { buildPortfolioFxFooterSegment, buildPortfolioSummaryNotices, buildPortfolioSummarySegments, summaryRowCells } from "./summary";
 import { costBasisFxLabel, costBasisFxNotes, valuePortfolioPositions } from "./cli/render";
 import { adoptHeldPortfolioCurrencies } from "../../../../portfolio/mutations";
@@ -1097,4 +1098,36 @@ test("multi-currency CHF portfolio footer surfaces active FX rate and date, and 
     "Cost-basis FX: USD/CHF 0.7912 · 12 Jun 2026 close (XBI)",
     "Cost-basis FX: USD/CHF 0.8 (recorded) (COGT)",
   ]);
+});
+
+test("allocationSummaryRows populates TOTAL row financial columns from portfolio summary totals", () => {
+  const rows = allocationSummaryRows(
+    {
+      rows: [],
+      cash: null,
+      total: 12_500,
+      weightBasis: "total",
+      targetSum: 100,
+    },
+    {
+      currency: "USD",
+      totals: {
+        hasPositions: true,
+        totalCostBasis: 10_000,
+        totalMktValue: 12_500,
+        netMktValue: 12_500,
+        dailyPnl: 250,
+        unrealizedPnl: 2_500,
+        unrealizedPnlPct: 25,
+      },
+    },
+  );
+  const total = rows.find((row) => row.id === "total")!;
+  expect(total.cells.ticker?.text).toBe("TOTAL");
+  expect(total.cells.cost_basis).toMatchObject({ text: "10k", value: 10_000 });
+  expect(total.cells.mkt_value).toMatchObject({ text: "12.5k", value: 12_500 });
+  expect(total.cells.day_pnl).toMatchObject({ text: "+250.00", value: 250 });
+  expect(total.cells.pnl).toMatchObject({ text: "+2.5k", value: 2_500 });
+  expect(total.cells.pnl_pct).toMatchObject({ text: "+25.00%", value: 25 });
+  expect(total.cells.weight).toMatchObject({ text: "100.0%", value: 100 });
 });

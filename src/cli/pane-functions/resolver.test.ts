@@ -34,6 +34,9 @@ import { ratePathModule } from "../../plugins/builtin/macro/rate-path";
 import { ratePathHeadless } from "../../plugins/builtin/macro/rate-path/headless";
 import { ratePathDateRange, ratePathMixedDatesNotice } from "../../plugins/builtin/macro/rate-path/model";
 import { assessPaneScreenshot, chartNodePlottedCount, shotExitCode } from "./screenshot-assessment";
+import { buildDesktopShotPayload } from "./screenshot-payload";
+import { portfolioListModule } from "../../plugins/builtin/portfolio/portfolio-list";
+import { createTestTicker } from "../../test-support/ticker";
 import { buildDomPaneReportFromRender } from "./dom";
 import { paneStateMarkers } from "../desktop-pane-shot";
 import { CLI_EXIT_CODES } from "../exit-codes";
@@ -1533,4 +1536,78 @@ test("explicitly complete zero-row headless reports (such as 0% 13F overlap) exi
   expect(report.data.complete).toBe(true);
   expect(report.text).toContain("Overlap 0.0%, 0 shared positions");
   expect(reportFailure(report.data, "fn OVL 0001067983", { tables: report.tables })).toBeNull();
+});
+
+test("bare shot PF targets the first non-empty portfolio when default is empty and confirms empty when none hold tickers", async () => {
+  const pfPane = portfolioListModule.panes![0]!;
+  const pfTemplate = portfolioListModule.paneTemplates!.find((template) => template.shortcut?.prefix === "PF")!;
+  const catalog: PaneFunctionCatalog = {
+    panes: new Map([[pfPane.id, pfPane]]),
+    paneTemplates: new Map([[pfTemplate.id, pfTemplate]]),
+    destroy: () => {},
+  };
+  const baseConfig = createDefaultConfig("/tmp/gloomberb-pf-shot-test");
+  const config = {
+    ...baseConfig,
+    portfolios: [
+      { id: "main", name: "Main Portfolio", currency: "USD" },
+      { id: "latam-book", name: "latam-book", currency: "USD" },
+    ],
+    watchlists: [{ id: "watch", name: "Watchlist" }],
+  };
+  const vale = createTestTicker("VALE", "Vale S.A.", {
+    exchange: "NYSE",
+    currency: "USD",
+    portfolios: ["latam-book"],
+    positions: [{ portfolio: "latam-book", shares: 100, avgCost: 11, broker: "manual", currency: "USD" }],
+  });
+  const watchOnly = createTestTicker("AAPL", "Apple Inc.", {
+    exchange: "NASDAQ",
+    currency: "USD",
+    watchlists: ["watch"],
+  });
+  const provider = createTestDataProvider({
+    getTickerFinancials: async (symbol) => createTestFinancials({
+      quote: createTestQuote({ symbol, price: 12.5, currency: "USD" }),
+    }),
+  });
+  const makeContext = (storedTickers: typeof vale[]): MarketContext => ({
+    config,
+    dataProvider: provider,
+    store: {
+      loadAllTickers: async () => storedTickers,
+      loadTicker: async (symbol: string) => storedTickers.find((t) => t.metadata.ticker === symbol) ?? null,
+    },
+  }) as unknown as MarketContext;
+
+  // Bare `shot PF` when Main Portfolio is empty and latam-book holds VALE: targets latam-book and loads only its holding.
+  const populatedCtx = makeContext([vale, watchOnly]);
+  const resolvedPopulated = await resolvePaneFunction(catalog, populatedCtx, parsePaneFunctionArgs(["PF"]));
+  const populatedPayload = await buildDesktopShotPayload(resolvedPopulated, populatedCtx, "", {}, 1200, 720, null, 1, null);
+  expect(populatedPayload.config.layout.instances[0]?.params?.collectionId).toBe("latam-book");
+  expect(populatedPayload.tickers.map((t) => t.metadata.ticker)).toEqual(["VALE"]);
+
+  // Bare `shot PF` when every portfolio is empty (even if a watchlist has tickers): loads no symbols and empty render exits 0.
+  const emptyCtx = makeContext([watchOnly]);
+  const resolvedEmpty = await resolvePaneFunction(catalog, emptyCtx, parsePaneFunctionArgs(["PF"]));
+  const emptyPayload = await buildDesktopShotPayload(resolvedEmpty, emptyCtx, "", {}, 1200, 720, null, 1, null);
+  expect(emptyPayload.config.layout.instances[0]?.params?.collectionId).toBe("main");
+  expect(emptyPayload.tickers).toEqual([]);
+  const assessment = assessPaneScreenshot(
+    resolvedEmpty,
+    emptyPayload,
+    {
+      pngBytes: new Uint8Array(),
+      visibleText: "Main Portfolio No tickers",
+      rows: [],
+      loadingStateDetected: false,
+      errorStateDetected: false,
+      emptyStateDetected: true,
+      semanticUi: [{ role: "pane-empty-result", label: "No tickers" }],
+    } as Parameters<typeof assessPaneScreenshot>[2],
+    "",
+    "/tmp/pf-empty.png",
+  );
+  expect(assessment.usable).toBe(true);
+  expect(shotExitCode(assessment, false)).toBe(CLI_EXIT_CODES.ok);
 });

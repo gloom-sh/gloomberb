@@ -770,6 +770,13 @@ async function resolveChartSpecPass(
       }
     }
     if (!behind) cache.priceHistoryRefreshAfter.delete(key);
+    if (loaded.intradayFallback) {
+      const fallbackNotice = `${instrumentLabel(source)}: intraday price history is unavailable; showing ${chartBarSizeName(loaded.intradayFallback.used)} bars.`;
+      notices.push(fallbackNotice);
+      if (!quietSeriesIds.size || shownInstruments.has(instrumentKey(source))) {
+        coverageNotices.push(fallbackNotice);
+      }
+    }
     const history = loaded.points;
     const coverageNotice = historyCoverageNotice(loaded.coverageStart, request.visibleBounds.start);
     if (coverageNotice) notices.push(coverageNotice);
@@ -1270,11 +1277,16 @@ async function resolveChartSpecPass(
     && rawSeries.every(series => series.nativeFrequency === "daily")
     && dailyValuationView.length > 0 && dailyValuationView.every(({ source }) => source.kind === "security"
       && source.period === "daily" && source.fieldId.startsWith("valuation."));
-  const dailyTimes = shortDailyValuation ? [...new Set(rawSeries.flatMap((entry) => entry.points.map((point) => point.date.getTime())))]
-    .filter(Number.isFinite).sort((a, b) => a - b) : [];
+  const shortDailyMarketFallback = !hasExplicitWindow && (spec.viewport.range === "1D" || spec.viewport.range === "1W")
+    && rawSeries.some((entry) => entry.observationKind === "market" && entry.points.length > 0)
+    && rawSeries.every((entry) => entry.points.length === 0 || entry.historyResolution === "1d" || entry.nativeFrequency === "daily");
+  const dailyTimes = (shortDailyValuation || shortDailyMarketFallback)
+    ? [...new Set(rawSeries.flatMap((entry) => entry.points.map((point) => point.date.getTime())))]
+      .filter(Number.isFinite).sort((a, b) => a - b)
+    : [];
   const latestDaily = dailyTimes.at(-1);
-  // A daily multiple has no intraday observations. The day tab compares its
-  // last two closes; the week tab ends at the last close even on a weekend.
+  // Daily-only series (valuations or intraday-unavailable fallbacks) have no
+  // intraday bars: 1D compares the last two closes and 1W ends at the latest close.
   const dailyBounds = latestDaily === undefined ? null : {
     start: spec.viewport.range === "1D" ? dailyTimes.at(-2) ?? latestDaily - CHART_RESOLUTION_STEP_MS["1d"]
       : latestDaily - 7 * CHART_RESOLUTION_STEP_MS["1d"],

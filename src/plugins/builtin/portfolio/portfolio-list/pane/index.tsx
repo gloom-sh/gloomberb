@@ -16,6 +16,7 @@ import {
   type DataTableKeyEvent,
   type TickerListVisibleRange,
 } from "../../../../../components";
+import { useRemoteUiNode } from "../../../../../remote/semantic-tree";
 import { useTickerSourceActivate } from "../../../../../react/ticker-source";
 import { useAnsweredSnapshots, useFxRatesMap, useTickerFinancialsMap } from "../../../../../market-data/hooks";
 import { buildPortfolioFinancialsMap } from "../../../../../market-data/portfolio-financials";
@@ -552,7 +553,7 @@ export function PortfolioListPane({ focused, width, height }: PaneProps) {
       cash: cashBalances,
       targets: portfolioTargets,
     });
-    return allocationSummaryRows(allocation, { currency: totalsCurrency });
+    return allocationSummaryRows(allocation, { currency: totalsCurrency, totals: portfolioSummaryTotals });
   }, [cashBalances, portfolioSummaryTotals, portfolioTargets, showsAllocationRows, totalsCurrency]);
   const cashRowShown = !!allocationRows?.some((row) => row.id === "cash");
   const summarySegments = useMemo(() => buildPortfolioSummarySegments({
@@ -616,6 +617,12 @@ export function PortfolioListPane({ focused, width, height }: PaneProps) {
   const drawerHeight = showCashDrawer && cashDrawerExpanded
     ? Math.min(cashMarginDrawerHeight(accountState, summaryLayout.detail.length), drawerLimit)
     : 0;
+
+  // An intentionally empty portfolio or watchlist reports a confirmed empty state so headless captures succeed cleanly.
+  useRemoteUiNode(displayedTickers.length === 0 ? {
+    role: "pane-empty-result",
+    label: "No tickers",
+  } : null);
 
   const handleVisibleRangeChange = useCallback(({ start, end }: TickerListVisibleRange) => {
     setStreamWindow((current) => (

@@ -3320,4 +3320,61 @@ describe("Auto charts a listing in its first session from its intraday bars", ()
     // A failure says nothing about the listing's age: its intraday bars are not asked for in place of the range.
     expect(failing.asked.filter((interval) => served[interval])).toEqual([]);
   });
+
+  test("Auto falls back to daily bars with a notice when intraday bars are unavailable or behind", async () => {
+    const now = Date.parse("2026-12-07T06:00:00Z");
+    const dailyBars = [
+      { date: "2026-11-10", open: 44.0, high: 44.5, low: 43.8, close: 44.2, volume: 1000 },
+      { date: "2026-12-03", open: 45.2, high: 45.9, low: 45.0, close: 45.8, volume: 1200 },
+      { date: "2026-12-04", open: 45.8, high: 46.4, low: 45.7, close: 46.2, volume: 1400 },
+    ];
+    const asked: Array<{ interval?: string; range?: string }> = [];
+    const original = apiClient.getCloudHistory;
+    apiClient.getCloudHistory = (async (_symbol: string, _exchange: string, params: CloudHistoryParams = {}) => {
+      asked.push({ interval: params.interval, range: params.range });
+      if (params.interval === "15min") {
+        return { status: "empty", data: null, reasonCode: "NO_DATA" };
+      }
+      if (params.interval === "5min") {
+        return { status: "retryable_error", data: null, reasonCode: "STALE_HISTORY", message: "Latest history is behind" };
+      }
+      if (params.interval === "1day") {
+        return { status: "success", asOf: "2026-12-04", data: dailyBars };
+      }
+      return { status: "empty", data: null, reasonCode: "NO_DATA" };
+    }) as typeof apiClient.getCloudHistory;
+    setSystemTime(now);
+    try {
+      const router = new AssetDataRouter(new GloomberbCloudProvider());
+      const sources = {
+        dataProvider: createTestDataProvider({
+          getChartResolutionSupport: (...args) => router.getChartResolutionSupport(...args),
+          getPriceHistoryWithMetadata: (...args) => router.getPriceHistoryWithMetadata(...args),
+          getPriceHistoryForResolutionWithMetadata: (...args) => router.getPriceHistoryForResolutionWithMetadata(...args),
+        }),
+        now: new Date(now),
+        loadFredSeries: async () => fredLoad(),
+      };
+      const oneMonth = await resolveChartSpecData(buildPriceChartPreset("PETR4:B3", "1M"), sources, undefined, { awaitResolutionSupport: true });
+      expect(oneMonth.errors).toEqual([]);
+      expect(oneMonth.resolution).toBe("1d");
+      expect(oneMonth.series[0]?.points).toHaveLength(3);
+      expect(oneMonth.warnings).toContain("PETR4:B3: intraday price history is unavailable; showing daily bars.");
+
+      const oneDay = await resolveChartSpecData(buildPriceChartPreset("PETR4:B3", "1D"), sources, undefined, { awaitResolutionSupport: true });
+      expect(oneDay.errors).toEqual([]);
+      expect(oneDay.resolution).toBe("1d");
+      expect(oneDay.series[0]?.points.length).toBeGreaterThanOrEqual(2);
+      expect(oneDay.warnings).toContain("PETR4:B3: intraday price history is unavailable; showing daily bars.");
+
+      // Explicit manual intraday resolution still surfaces an error instead of silently downgrading.
+      const manualSpec = buildPriceChartPreset("PETR4:B3", "1M");
+      manualSpec.viewport.resolution = "15m";
+      const manual = await resolveChartSpecData(manualSpec, sources, undefined, { awaitResolutionSupport: true });
+      expect(manual.errors.length).toBeGreaterThan(0);
+    } finally {
+      apiClient.getCloudHistory = original;
+      setSystemTime();
+    }
+  });
 });
