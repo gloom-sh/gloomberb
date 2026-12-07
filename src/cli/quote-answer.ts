@@ -360,12 +360,13 @@ export async function requireQuotedListing(
   market: ListingDeps,
   ctx: Pick<Parameters<CliCommandDef["execute"]>[1], "fail">,
   command: string,
+  retry?: (symbol: string) => string | null,
 ): Promise<QuotedListing> {
   // A word that names a company is read after the quote, as `quote` reads it.
   const listing = await requireCliListing(raw, exchange, market, ctx, { companyWord: false });
   const venues = loadBareVenues(listing, market);
   const result = await quoteOne(market, listing.request, { revalidate: true });
-  const answer = await answerQuote(result, listing, market, { command, noun: "quote" }, false, venues);
+  const answer = await answerQuote(result, listing, market, { command, noun: "quote", ...(retry ? { retry } : {}) }, false, venues);
   const quote = answer.result.quote;
   if (!quote) {
     if (answer.failure) ctx.fail(answer.failure.message, answer.failure.details);

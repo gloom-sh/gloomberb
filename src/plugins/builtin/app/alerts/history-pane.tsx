@@ -56,8 +56,13 @@ interface HistoryRow {
 function alertHistoryLine(row: AlertHistoryRow): HistoryRow {
   const figure = formatAlertHistoryValue(row.value, row.kind, row.unit ?? "");
   const owesFigure = owesAlertFigure(row);
+  // Move alerts record the triggering price with currency in `detail` ("at 33.80 USD ..."); surface it beside the move percent.
+  const movePrice = row.kind === "move" && figure && row.detail
+    ? /^at ([^·]+)/.exec(row.detail)?.[1]?.trim() ?? null
+    : null;
+  const displayValue = movePrice ? `${figure} (${movePrice})` : (figure ?? (owesFigure ? "" : row.detail));
   return {
-    id: row.id, time: row.time, kind: row.kind, alert: row.alert, value: figure ?? (owesFigure ? "" : row.detail), owesFigure,
+    id: row.id, time: row.time, kind: row.kind, alert: row.alert, value: displayValue, owesFigure,
     quoteAt: row.quoteAt, source: row.source ?? "", via: row.via,
     subject: row.fired
       ? { kind: row.fired.kind, symbol: row.fired.symbol, exchange: row.fired.exchange }
@@ -71,7 +76,7 @@ function alertHistoryColumns(width: number): DataTableColumn[] {
     { id: "time", label: "Time (UTC)", clockLabel: "Time", width: 16, align: "left" },
     { id: "kind", label: "Event", width: 15, align: "left" },
     { id: "alert", label: "Alert", width: 20, flexGrow: 1, align: "left" },
-    ...(width >= 70 ? [{ id: "value", label: "Value", width: 16, align: "left" as const }] : []),
+    ...(width >= 70 ? [{ id: "value", label: "Value", width: width >= 82 ? 22 : 16, align: "left" as const }] : []),
     ...(width >= 115
       ? [
           { id: "quote", label: "Quote (UTC)", clockLabel: "Quote", width: 16, align: "left" as const },

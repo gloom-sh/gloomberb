@@ -112,7 +112,7 @@ const NOT_REOPENED = new Set(["broker-trade"]);
  * account, so without one it is a sign-in wall, and Notes opens on its
  * Notebook, kept on this device, instead.
  */
-const SIGN_IN_VIEWS = new Set(["thesis"]);
+const SIGN_IN_VIEWS = new Set(["thesis", "equity-diagnostic"]);
 
 /**
  * The view a group opens on: the one last chosen in it while it is there,

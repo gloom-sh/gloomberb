@@ -1,4 +1,4 @@
-import { MISSING_VALUE, formatSignificant } from "../../../../utils/format";
+import { MISSING_VALUE, formatNumber, formatSignificant } from "../../../../utils/format";
 import { closeBasis, metricName, metricReadingText, rotationQuadrant, type AlertMetric, type MetricReading } from "./metric-model";
 import { moveBasisText, movePercentText, moveTargetText, moveTriggerLabel } from "./move";
 import { formatMarketPrice } from "../../../../market-data/market/format";
@@ -33,14 +33,33 @@ export function formatMetricReading(metric: AlertMetric, reading: Pick<MetricRea
 
 export function formatAlertHistoryValue(value: number | null, kind: string, unit: string): string | null {
   if (value == null || !Number.isFinite(value)) return null;
-  const figure = kind === "rs_ratio" ? formatSignificant(value) : String(Number(value.toFixed(4)));
-  return `${figure}${unit === "%" ? "%" : unit ? ` ${unit}` : ""}`;
+  if (kind === "rs_ratio") return `${formatSignificant(value)}${unit ? ` ${unit}` : ""}`;
+  if (unit === "%") {
+    return kind === "move" ? movePercentText(value) : `${formatNumber(value, 2)}%`;
+  }
+  if (kind === "price" || /^[A-Z]{3}$/.test(unit)) {
+    const currency = /^[A-Z]{3}$/.test(unit) ? unit : undefined;
+    // Preserve sub-cent FX precision on small rates (e.g. GBP/USD 1.33702) while formatting larger monetary figures cleanly (1,622.75 ARS).
+    const fxPrecision = Math.abs(value) > 0 && Math.abs(value) < 10 && Math.abs(value - Number(value.toFixed(2))) > 1e-6;
+    const figure = formatMarketPrice(value, {
+      ...(fxPrecision ? { assetCategory: "CURRENCY" } : { minimumFractionDigits: 2 }),
+      ...(currency ? { currency } : {}),
+    });
+    return `${figure}${unit ? ` ${unit}` : ""}`;
+  }
+  const figure = formatNumber(value, 2);
+  return `${figure}${unit ? ` ${unit}` : ""}`;
 }
 
 /**
  * The current reading in a cell: an after-hours, pre-market or overnight print marked before it as the
  * portfolio marks a price (AH 158.78), or in words after it where there is room to say it (`words`: 158.78 after hours).
  */
+/** Price shown in UI/CLI tables and notes: the checked baseline, or a display-only verified regular close. */
+export function alertDisplayPrice(alert: Pick<AlertRule, "lastCheckedPrice" | "lastDisplayPrice">): number | undefined {
+  return alert.lastCheckedPrice ?? alert.lastDisplayPrice;
+}
+
 export function formatCurrentPrice(alert: AlertRule, maxWidth = 9, { words = false }: { words?: boolean } = {}): string {
   if (alert.lastCheckError) return !alert.metric ? "No quote"
     : /US listing|US equities|calendar/.test(alert.lastCheckError) ? "US only"
@@ -48,14 +67,15 @@ export function formatCurrentPrice(alert: AlertRule, maxWidth = 9, { words = fal
   // The quadrant the latest weekly strength and momentum place it in.
   if (alert.metric?.kind === "rrg") return rotationQuadrant(alert.lastCheckedPrice, alert.lastCheckedTarget) ?? MISSING_VALUE;
   if (alert.metric?.kind === "rs_ratio") return formatSignificant(alert.lastCheckedPrice);
-  if (alert.lastCheckedPrice == null) return MISSING_VALUE;
+  const value = alertDisplayPrice(alert);
+  if (value == null) return MISSING_VALUE;
   const session = alert.metric ? undefined : alert.lastQuoteSession;
   const mark = session && !words ? `${EXTENDED_SESSION_MARKS[session]} ` : "";
   // A move rule reads the day's move: -0.38%. A price at its instrument's precision (1.34032 on GBP/USD, 117.35p
   // on a London line), as `quote` prints it.
-  const figure = alert.move ? movePercentText(alert.lastCheckedPrice)
-    : alert.metric ? formatMarketPrice(alert.lastCheckedPrice, { maxWidth, minimumFractionDigits: 2 })
-    : alertPriceText(alert, alert.lastCheckedPrice, Math.max(1, maxWidth - mark.length));
+  const figure = alert.move ? movePercentText(value)
+    : alert.metric ? formatMarketPrice(value, { maxWidth, minimumFractionDigits: 2 })
+    : alertPriceText(alert, value, Math.max(1, maxWidth - mark.length));
   return session && words ? `${figure} ${EXTENDED_PRINT_WORDS[session]}` : `${mark}${figure}`;
 }
 
@@ -75,7 +95,7 @@ export function formatAlertTargetPrice(alert: AlertRule, maxWidth = 9): string {
 }
 
 export function formatAlertDistance(alert: AlertRule): string {
-  const currentPrice = alert.lastCheckedPrice;
+  const currentPrice = alertDisplayPrice(alert);
   // A move is not a distance from a price: its reading and target say how far it has to go.
   if (alert.lastCheckError || alert.metric?.kind === "rrg" || alert.move) return MISSING_VALUE;
   if (currentPrice == null || !Number.isFinite(currentPrice) || currentPrice === 0) {
@@ -97,6 +117,13 @@ export function alertMinute(time: number | null | undefined): string {
   return time != null && Number.isFinite(time) && time > 0 ? `${readerDate(time)} ${formatReaderClock(time)}` : MISSING_VALUE;
 }
 
+/** Session marker appended to a quote timestamp: AH/pre/ovn for extended prints, "close" only for regular closes. */
+function quoteTimeSuffix(alert: Pick<AlertRule, "lastQuoteSession" | "lastQuoteClosed" | "metric">): string {
+  if (alert.metric) return "";
+  if (alert.lastQuoteSession) return ` ${EXTENDED_SESSION_MARKS[alert.lastQuoteSession]}`;
+  return alert.lastQuoteClosed ? " close" : "";
+}
+
 /**
  * The Quote cell: when the quote it was checked on is from, to the minute on
  * the reader's clock and marked ◷ when the feed was delayed (◷2026-11-21 07:20), a settled
@@ -112,7 +139,7 @@ export function formatQuoteChecked(alert: AlertRule): string {
   if (basis) return `on ${basis}`;
   if (alert.lastCheckError) return /\bstale\b/i.test(alert.lastCheckError) ? "Stale" : "No quote";
   // The quote's own time, never its age: a compliance record reads the instant the level was judged on.
-  if (alert.lastQuoteUpdatedAt) return `${alert.lastQuoteSource === "delayed" ? "◷" : ""}${alertMinute(alert.lastQuoteUpdatedAt)}${alert.lastQuoteClosed ? " close" : ""}`;
+  if (alert.lastQuoteUpdatedAt) return `${alert.lastQuoteSource === "delayed" ? "◷" : ""}${alertMinute(alert.lastQuoteUpdatedAt)}${quoteTimeSuffix(alert)}`;
   if (alert.lastCheckedAt) return `Checked ${relativeTime(alert.lastCheckedAt)}`;
   return NOT_CHECKED_YET;
 }
@@ -127,7 +154,7 @@ export function quoteCheckedValue(alert: AlertRule): string | null {
   if (basis && alert.lastDailyClose && !alert.lastCheckError) return alert.lastDailyClose;
   if (basis || alert.lastCheckError || !alert.lastQuoteUpdatedAt) return null;
   const at = isoUtc(alert.lastQuoteUpdatedAt);
-  return at ? `${alert.lastQuoteSource === "delayed" ? "◷" : ""}${at}${alert.lastQuoteClosed ? " close" : ""}` : null;
+  return at ? `${alert.lastQuoteSource === "delayed" ? "◷" : ""}${at}${quoteTimeSuffix(alert)}` : null;
 }
 
 /**
@@ -141,7 +168,8 @@ export function quoteAsOfText(alert: AlertRule): string {
   if (basis && alert.lastDailyClose) return `${alert.lastDailyClose} ${basis === "weekly close" ? "weekly close" : "close"}`;
   if (!basis && alert.lastQuoteUpdatedAt) {
     const feed = quoteSourceWords(alert.lastQuoteSource);
-    return `${isoUtc(alert.lastQuoteUpdatedAt)}${alert.lastQuoteClosed ? " · closed" : ""}${feed ? ` · ${feed}` : ""}`;
+    const session = alert.lastQuoteSession ? ` · ${EXTENDED_PRINT_WORDS[alert.lastQuoteSession]}` : alert.lastQuoteClosed ? " · closed" : "";
+    return `${isoUtc(alert.lastQuoteUpdatedAt)}${session}${feed ? ` · ${feed}` : ""}`;
   }
   return formatQuoteChecked(alert);
 }
@@ -213,12 +241,12 @@ export function alertBenchmarkListing(alert: Pick<AlertRule, "metric">): string 
 
 /** When the last reading is from: the quote's own time, or the daily close's; null with none. */
 export function alertReadingAt(alert: AlertRule): number | null {
-  if (alert.lastCheckError || alert.lastCheckedPrice == null) return null;
+  if (alert.lastCheckError || alertDisplayPrice(alert) == null) return null;
   return alert.lastQuoteUpdatedAt ?? null;
 }
 
 export function alertReadingFeed(alert: AlertRule): string | null {
-  if (alert.lastCheckError || !Number.isFinite(alert.lastCheckedPrice)) return null;
+  if (alert.lastCheckError || !Number.isFinite(alertDisplayPrice(alert))) return null;
   return (alert.metric && closeBasis(alert.metric)) || quoteSourceWords(alert.lastQuoteSource) || "feed not recorded";
 }
 
@@ -229,7 +257,7 @@ export function alertReadingFeed(alert: AlertRule): string | null {
  */
 export function alertReadingText(alert: AlertRule): string {
   if (alert.lastCheckError) return `no reading: ${alert.lastCheckError.replace(/\.$/, "")}`;
-  const value = alert.lastCheckedPrice;
+  const value = alertDisplayPrice(alert);
   if (value == null || !Number.isFinite(value)) return NOT_CHECKED_YET;
   // A move, with the close it is measured from: `-0.38% vs Thu 5 Nov close as of 2026-11-06T08:47Z`.
   if (alert.move) {

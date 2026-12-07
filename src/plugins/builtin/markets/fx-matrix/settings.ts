@@ -1,6 +1,7 @@
 import type { PaneReportOptionDef, PaneSettingsContext, PaneSettingsDef } from "../../../../types/plugin";
 import { CURRENCY_SETS, FX_CURRENCIES, MAJOR_CURRENCIES, isFxCurrency, resolveCurrencies } from "./pairs";
 import { parseFxBoardAmountEdit, storedFxBoardAmount, withAmountCurrencies } from "./amount";
+import { controlledSpotRateNote } from "../../../../market-data/depositary-pair";
 
 const CUSTOM_SET = "custom";
 
@@ -118,7 +119,12 @@ export const FX_MATRIX_REPORT_OPTIONS: readonly PaneReportOptionDef[] = [{
  * whole list with --currencies.
  */
 export function fxMatrixReportNotices(settings: Readonly<Record<string, unknown>>, currencies: readonly string[] = MAJOR_CURRENCIES): string[] {
-  if (settings.currencies != null || currencies.length !== MAJOR_CURRENCIES.length || currencies.some((code, index) => code !== MAJOR_CURRENCIES[index])) return [];
-  return [`Showing the ${MAJOR_CURRENCIES.length} majors. Add others with fn FXC TRY (FXC TRY in the app), or choose them with --currencies USD,ZAR,NGN; `
-    + `gloom catalog FXC lists all ${FX_CURRENCIES.length}.`];
+  const notices: string[] = [];
+  const controlled = controlledSpotRateNote(currencies);
+  if (controlled) notices.push(controlled);
+  if (settings.currencies == null && currencies.length === MAJOR_CURRENCIES.length && currencies.every((code, index) => code === MAJOR_CURRENCIES[index])) {
+    notices.push(`Showing the ${MAJOR_CURRENCIES.length} majors. Add others with fn FXC TRY (FXC TRY in the app), or choose them with --currencies USD,ZAR,NGN; `
+      + `gloom catalog FXC lists all ${FX_CURRENCIES.length}.`);
+  }
+  return notices;
 }

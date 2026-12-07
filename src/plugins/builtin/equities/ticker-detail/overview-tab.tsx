@@ -59,7 +59,7 @@ import { loadBalanceSheetRate } from "../../../../market-data/quotes/balance-she
 import { useAsyncResource } from "../../../../react/async-resource";
 import { zonedDateKey } from "../../../../utils/zoned-date-time";
 import { sharesOutstandingInReceipts } from "../../../../utils/depositary-receipt";
-import { isReceiptSide, listingCedearRatio, listingDepositaryPair } from "../../../../market-data/depositary-pair";
+import { isReceiptSide, listingCedearRatio, listingDepositaryPair, fxSymbolSpotRate } from "../../../../market-data/depositary-pair";
 import {
   CompactRangeBar,
   FundamentalsGrid,
@@ -280,7 +280,9 @@ function ResolvedOverviewTab({
     quote?.listingExchangeFullName ?? quote?.fullExchangeName,
   );
   const routingVenue = exchangeShortName(quote?.routingExchangeName, quote?.routingExchangeFullName);
+  const fxSpotControl = fxSymbolSpotRate(quote?.symbol ?? ticker.metadata.ticker, quote?.listingExchangeName || quote?.exchangeName || ticker.metadata.exchange);
   const metadataParts = [
+    fxSpotControl ? `${fxSpotControl.kind[0]!.toUpperCase()}${fxSpotControl.kind.slice(1)} rate` : "",
     routingVenue && routingVenue !== listingVenue ? `route ${routingVenue}` : "",
   ].filter((part) => part.length > 0);
 

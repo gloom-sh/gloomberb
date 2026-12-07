@@ -12,7 +12,8 @@ import { alertListing, readingSessionWords } from "./format";
 import { createAlert, sameLevelRule } from "./alert-engine";
 import { moveBasisText, moveCondition, movePercentText, moveReached, moveRuleWords, parseMovePercent } from "./move";
 import { alertQuoteListingFields, moveQuoteFields } from "./quotes";
-import { acceptsAlertSession } from "./session";
+import { regularSessionAlertQuote } from "./session";
+import { splitSymbolWords } from "../../../../cli/symbol-args";
 import type { AlertCondition, AlertRule } from "./types";
 import { errorMessage } from "../../../../utils/errors";
 
@@ -65,7 +66,8 @@ export function parseMoveAddArgs(args: readonly string[], watchlist: boolean): M
   return withSymbols(args.slice(0, -2), { kind: "move", symbols: [], condition, percent, readAs }, watchlist);
 }
 
-function withSymbols(symbols: string[], request: MoveAddRequest, watchlist: boolean): MoveAddRequest {
+function withSymbols(rawSymbols: string[], request: MoveAddRequest, watchlist: boolean): MoveAddRequest {
+  const symbols = rawSymbols.flatMap((token) => (/[,;\t\r\n]/.test(token) ? splitSymbolWords([token]) : [token.trim()])).filter(Boolean);
   if (watchlist && symbols.length > 0) throw new Error(`Name symbols or --watchlist, not both: alerts add ${symbols.join(" ")} ${moveRuleWords({ ...request, targetPrice: request.percent })}, or alerts add --watchlist <name> ${moveRuleWords({ ...request, targetPrice: request.percent })}.`);
   if (!watchlist && symbols.length === 0) throw new Error(`Name a symbol or a watchlist: ${MOVE_EXAMPLE}.`);
   return { ...request, symbols };
@@ -177,11 +179,12 @@ export function planMoveAlerts(request: MoveAddRequest, listings: readonly MoveL
       plan.failed.push({ input: entry.input, error: entry.error ?? "no quote" });
       continue;
     }
+    const readingQuote = request.regularHoursOnly ? regularSessionAlertQuote(entry.quote) : entry.quote;
     const alert: AlertRule = {
       ...createAlert(entry.listing.symbol, request.condition, request.percent, entry.listing.exchange),
       move: true,
       ...request.regularHoursOnly ? { regularHoursOnly: true } : {},
-      ...acceptsAlertSession(request, entry.quote) ? moveQuoteFields(entry.quote, now) : alertQuoteListingFields(entry.quote),
+      ...readingQuote ? moveQuoteFields(readingQuote, now, { regularHoursOnly: request.regularHoursOnly }) : alertQuoteListingFields(entry.quote),
     };
     const savedRule = saved.find((other) => sameLevelRule(other, alert));
     const made = savedRule ? undefined : plan.added.find((other) => sameLevelRule(other, alert));
@@ -216,7 +219,10 @@ export const MOVE_REARM = "once a session, armed again for the next one";
 export function moveNowText(alert: AlertRule, now = Date.now()): string | null {
   const percent = alert.lastCheckedPrice;
   if (percent == null || !Number.isFinite(percent)) return null;
-  const reached = moveReached(alert, percent) ? ", so it goes off at the app's next check" : "";
+  const closedBeforeArm = alert.lastQuoteClosed && (alert.lastQuoteUpdatedAt == null || alert.lastQuoteUpdatedAt <= (alert.armedAt ?? alert.createdAt));
+  const reached = moveReached(alert, percent)
+    ? closedBeforeArm ? ", from the closed session; armed for the next session" : ", so it goes off at the app's next check"
+    : "";
   return `now ${movePercentText(percent)}${readingSessionWords(alert)} ${moveBasisText(alert.lastMoveBasis, now)}${reached}`;
 }
 

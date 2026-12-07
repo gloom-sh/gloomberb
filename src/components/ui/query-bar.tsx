@@ -107,6 +107,8 @@ export interface QueryBarTextFilter extends QueryBarFilterBase {
   width?: number;
   /** Enter in the field. */
   onSubmit?: (value: string) => void;
+  /** Clickable submit button label drawn beside the text field when `onSubmit` is provided (e.g. "Apply"). */
+  submitLabel?: string;
 }
 
 export type QueryBarFilter = QueryBarSelectFilter<any> | QueryBarMultiFilter | QueryBarToggleFilter | QueryBarTextFilter;
@@ -167,7 +169,10 @@ const segmentCells = (options: readonly { label: string; short?: string; hint?: 
 
 /** Cells one filter takes in a terminal row, drawn in full (`menu`: an inline filter collapsed to its menu). */
 function terminalFilterCells(filter: QueryBarFilter, menu: boolean): number {
-  if (filter.kind === "text") return textFieldCells(filter) + filter.label.length + 1;
+  if (filter.kind === "text") {
+    const submitCells = filter.submitLabel && filter.onSubmit ? displayWidth(filter.submitLabel) + 3 : 0;
+    return textFieldCells(filter) + filter.label.length + 1 + submitCells;
+  }
   // `  [✓] Label`, and a multi's ` Label: summary ` button.
   if (filter.kind === "toggle") return displayWidth(filter.short ?? filter.label) + 6;
   if (filter.kind === "multi") {
@@ -555,6 +560,8 @@ export function QueryBar({ width, search, filters = [], view, meta, asOf: given,
         node: textNodes.get(filter.id),
         active: filter.active,
         width: textFieldCells(filter, false),
+        submitLabel: filter.submitLabel,
+        onSubmit: filter.onSubmit ? () => filter.onSubmit!(filter.value) : undefined,
         onActivate: () => {
           filter.onActiveChange(true);
           filter.inputRef?.current?.focus?.();
@@ -694,7 +701,24 @@ export function QueryBar({ width, search, filters = [], view, meta, asOf: given,
       {filters.map((filter) => {
         if (omittedIds.has(filter.id)) return null;
         if (filter.kind === "text") {
-          return <Box key={filter.id} flexShrink={0}>{textNodes.get(filter.id)}</Box>;
+          const canSubmit = Boolean(filter.submitLabel && filter.onSubmit);
+          return (
+            <Box key={filter.id} flexDirection="row" gap={1} flexShrink={0}>
+              {textNodes.get(filter.id)}
+              {canSubmit ? (
+                <Box
+                  flexShrink={0}
+                  height={1}
+                  onMouseDown={() => filter.onSubmit!(filter.value)}
+                  cursor="pointer"
+                  data-gloom-interactive="true"
+                  data-gloom-label={filter.submitLabel}
+                >
+                  <Text fg={filter.active || filter.value.trim().length > 0 ? colors.textBright : colors.textDim}>{`[${filter.submitLabel}]`}</Text>
+                </Box>
+              ) : null}
+            </Box>
+          );
         }
         if (filter.kind === "toggle") {
           // A squeezed checkbox wraps its label out of the one-row bar.

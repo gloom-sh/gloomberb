@@ -5,6 +5,7 @@ import { listingSuffixCandidate } from "../sources/listing-symbols";
 import { formatNumber } from "../utils/format";
 import { formatReaderMoment } from "../utils/utc-time";
 import { heldCurrencyUnit } from "../utils/currency-units";
+import { currencyPairSpelling } from "../utils/currency-pair";
 import { adrRatioText } from "../utils/depositary-receipt";
 import { regularSessionCloseOn } from "./market/freshness";
 import { getRegularSessionDisplay, regularSessionDisplayDate } from "./market/status";
@@ -240,6 +241,33 @@ export function dollarPairLabel(currency: string): string {
 /** What the served dollar rate of a currency is, where it is not the one market rate: the peso's official one. */
 export function spotRateKind(currency: string): string | null {
   return currency.trim().toUpperCase() === "ARS" ? "official wholesale" : null;
+}
+
+/** First currency in a pair or currency list that carries a controlled spot rate (e.g. ARS official wholesale). */
+export function controlledSpotRate(currencies: ReadonlyArray<string | null | undefined>): { currency: string; kind: string } | null {
+  for (const raw of currencies) {
+    const code = raw?.trim().toUpperCase();
+    if (!code) continue;
+    const kind = spotRateKind(code);
+    if (kind) return { currency: code, kind };
+  }
+  return null;
+}
+
+/** Consistent notice for FX views containing a controlled spot rate (e.g. "ARS rate is the official wholesale rate."). */
+export function controlledSpotRateNote(currencies: ReadonlyArray<string | null | undefined>): string | null {
+  const found = controlledSpotRate(currencies);
+  return found ? `${found.currency} rate is the ${found.kind} rate.` : null;
+}
+
+/** Controlled spot rate kind for an FX symbol like USDARS=X, SGDARS=X, USD/ARS, or ARS=X. */
+export function fxSymbolSpotRate(symbol: string | null | undefined, exchange?: string | null): { currency: string; kind: string } | null {
+  if (!symbol) return null;
+  const pair = currencyPairSpelling(symbol, exchange ?? undefined);
+  if (!pair) return null;
+  const code = pair.symbol.replace(/=X$/i, "");
+  if (code.length !== 6) return null;
+  return controlledSpotRate([code.slice(0, 3), code.slice(3, 6)]);
 }
 
 /**

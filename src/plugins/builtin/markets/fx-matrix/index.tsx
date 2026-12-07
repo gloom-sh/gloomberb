@@ -37,7 +37,8 @@ import { useAutoRefresh, useUtcDay } from "../../../../react/auto-refresh";
 import { reportFooterInfo } from "../../shared/source-footer";
 import { useLiveStreamingSetting } from "../../../../state/hooks/live-streaming";
 import { fxBoardMoveDay, fxLegMoveReference, fxLegQuoteKey, fxLegReferenceRate, fxLegSavedAt, fxLegTargets, fxLegs, fxLegsBehind, liveFxLegEntry } from "./live-legs";
-import { CURRENCY_FLAG_REGIONS, displayedFxRate, FX_CURRENCIES, formatRate, resolveCurrencies, type FxCurrency } from "./pairs";
+import { CURRENCY_FLAG_REGIONS, FX_CURRENCIES, formatRate, resolveCurrencies, type FxCurrency } from "./pairs";
+import { controlledSpotRate } from "../../../../market-data/depositary-pair";
 import { crossMovePercent, directionTint, nextTintLevel } from "./direction";
 import { fxMatrixSettings } from "./settings";
 import { createFxExportMetadata } from "./export";
@@ -258,9 +259,8 @@ function FxMatrixPane({ focused, width, height }: PaneProps) {
     const from = rates.get(amount.currency);
     const to = rates.get(row);
     if (from == null || to == null || !Number.isFinite(from) || !Number.isFinite(to) || from <= 0 || to <= 0) return null;
-    const reference = (referenceRates.get(amount.currency) ?? from) / (referenceRates.get(row) ?? to);
-    return amount.amount * displayedFxRate(from / to, row, reference);
-  }, [amount, rates, referenceRates]);
+    return amount.amount * (from / to);
+  }, [amount, rates]);
   // As wide as its widest figure, so a pane scrolls to the rates beside it instead of cutting one. The field
   // above says what amount it is.
   const amountWidth = amount ? Math.max(RATE_COLUMN_WIDTH, ...currencies.map((currency) => {
@@ -373,8 +373,10 @@ function FxMatrixPane({ focused, width, height }: PaneProps) {
     else {
       if (observations.length) info.push(...reportFooterInfo(fxMatrixHeadless, { rows: [], freshness: { observations } }));
     }
+    const control = controlledSpotRate(currencies);
+    if (control) info.push({ id: "rate-kind", parts: [{ text: `${control.currency}: ${control.kind}`, tone: "muted" }] });
     return { info };
-  }, [amountError, rates, savedAt, status.loading, status.stale, status.unavailable, status.unknownTime, statusText, typedAmount, utcDay]);
+  }, [amountError, currencies, rates, savedAt, status.loading, status.stale, status.unavailable, status.unknownTime, statusText, typedAmount, utcDay]);
 
   const queryBar = (
     <QueryBar
@@ -383,6 +385,7 @@ function FxMatrixPane({ focused, width, height }: PaneProps) {
         // Read as an example, not a value, even where a narrow pane cuts it.
         id: "amount", kind: "text", label: "Amount", value: amountField.draft, placeholder: "e.g. 2,500,000 EUR",
         width: AMOUNT_FIELD_WIDTH, debounceMs: 0, focused, active: amountField.active, inputRef: amountField.inputRef,
+        submitLabel: "Apply",
         // An amount the board could not read stays in the footer, the field back on the board's, until the next edit.
         onActiveChange: amountField.setActive,
         // Typing edits the draft and Enter applies it; clearing the chip (outside the field) clears the amount.

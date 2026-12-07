@@ -1,6 +1,7 @@
 import { beforeEach, expect, test } from "bun:test";
 import type { Quote } from "../types/financials";
-import { cedearRatioText, compareDepositaryPair, depositaryPairText, issuerDepositaryPair, listingCedearRatio, listingDepositaryPair, pairPriceInput, pesoImpliedRates, premiumText, type PairPriceInput } from "./depositary-pair";
+import { cedearRatioText, compareDepositaryPair, controlledSpotRate, controlledSpotRateNote, depositaryPairText, fxSymbolSpotRate, issuerDepositaryPair, listingCedearRatio, listingDepositaryPair, pairPriceInput, pesoImpliedRates, premiumText, type PairPriceInput } from "./depositary-pair";
+import { baseCurrencyFiguresNote } from "../utils/fundamentals";
 import { ahPairOf, ahPairSide, ahSpotFromUsdValues, compareAhPair, compareDSharePair } from "./ah-pair";
 import { setReaderClockZone } from "../utils/utc-time";
 
@@ -152,4 +153,24 @@ test("China A/H/D multi-class listings resolve sides and compute D-share discoun
   const ahComp = compareAhPair(input("6690:HKEX", 21.0, "HKD", FRI_CLOSE), input("600690:SSE", 21.6, "CNY", FRI_CLOSE), cnyHkd, FRI_CLOSE)!;
   expect(ahComp.aInHkd).toBeCloseTo(23.625, 3);
   expect(ahComp.premiumPercent).toBeCloseTo(-11.11, 2);
+});
+
+test("controlled spot rate helpers flag ARS FX pairs and base-currency conversions consistently", () => {
+  expect(controlledSpotRate(["SGD", "ARS"])).toEqual({ currency: "ARS", kind: "official wholesale" });
+  expect(controlledSpotRate(["USD", "BRL"])).toBeNull();
+  expect(controlledSpotRateNote(["USD", "EUR", "ARS"])).toBe("ARS rate is the official wholesale rate.");
+  expect(fxSymbolSpotRate("USDARS=X")).toEqual({ currency: "ARS", kind: "official wholesale" });
+  expect(fxSymbolSpotRate("SGDARS=X")).toEqual({ currency: "ARS", kind: "official wholesale" });
+  expect(fxSymbolSpotRate("SGD/ARS")).toEqual({ currency: "ARS", kind: "official wholesale" });
+  expect(fxSymbolSpotRate("ARS=X")).toEqual({ currency: "ARS", kind: "official wholesale" });
+  expect(fxSymbolSpotRate("ARS", "CSE")).toBeNull();
+  expect(fxSymbolSpotRate("USDBRL=X")).toBeNull();
+
+  const rates = new Map([
+    ["USD", { rate: 1, asOf: FRI_CLOSE }],
+    ["ARS", { rate: 1 / 1622.29, asOf: FRI_CLOSE }],
+    ["BRL", { rate: 1 / 5.75, asOf: FRI_CLOSE }],
+  ]);
+  expect(baseCurrencyFiguresNote("ARS", "USD", rates)).toContain("USD/ARS 1622.29 (official wholesale)");
+  expect(baseCurrencyFiguresNote("BRL", "USD", rates)).not.toContain("official wholesale");
 });

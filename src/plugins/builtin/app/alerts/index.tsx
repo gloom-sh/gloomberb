@@ -55,6 +55,7 @@ import { alertsCliCommand } from "./cli";
 import {
   commodityFutureNote,
   createQuoteErrorMessage,
+  displayOnlyQuoteAlertFields,
   farTargetMessage,
   levelInQuoteUnit,
   assertAlertCurrency,
@@ -76,9 +77,10 @@ import { alertInstrument, alertQuoteAtTick, createAlertQuoteStream, readStreamed
 import { buildQuoteKey } from "../../../../market-data/selectors";
 import type { StreamTickRange } from "../../../../market-data/quotes/tick-range";
 import { isPenceQuotedLine, isSharePriceQuote } from "../../../../market-data/market/format";
-import { alertPriceText, alertPriceWithCurrency, alertQuoteTime } from "./price-text";
+import { alertPriceWithCurrency, alertQuoteTime } from "./price-text";
 import { judgeMove, moveBasisText, moveFiredText, MOVE_DELIVERY } from "./move";
-import { acceptsAlertSession, alertSessionField } from "./session";
+import { acceptsAlertSession, alertSessionField, regularSessionAlertQuote } from "./session";
+import { controlledSpotRateNote, fxSymbolSpotRate } from "../../../../market-data/depositary-pair";
 import { MOVE_REARM, moveNowText, planMoveAlerts } from "./cli-move";
 import { alertListing, formatMetricReading, readingSessionWords } from "./format";
 import type { AlertRule } from "./types";
@@ -129,7 +131,7 @@ export const alertsPlugin: GloomPlugin = {
       };
       recordFired(entry);
       ctx.notify({
-        body: `${formatAlertDescription(priced)} triggered at ${alertPriceText(priced, price)}`,
+        body: `${formatAlertDescription(priced)} triggered at ${alertPriceWithCurrency(priced, price)}`,
         type: "success",
         refId: `price:${alert.id}`,
         desktop: "always",
@@ -145,15 +147,16 @@ export const alertsPlugin: GloomPlugin = {
      */
     const checkMove = (alert: AlertRule, quote: Quote, now: number): boolean => {
       const judged = judgeMove(alert, quote, now);
-      Object.assign(alert, moveQuoteFields(quote, now), judged.alert);
+      Object.assign(alert, moveQuoteFields(quote, now, { regularHoursOnly: alert.regularHoursOnly }), judged.alert);
       if (!judged.fired || !judged.reading) return false;
       const reading = judged.reading;
       const listing = alertListing({ symbol: alert.symbol, exchange: alert.exchange });
-      const body = moveFiredText(listing, reading, alertPriceText(alert, quote.price), now);
+      const priceAt = `${alertPriceWithCurrency(alert, quote.price)}${readingSessionWords(alert)}`;
+      const body = moveFiredText(listing, reading, priceAt, now);
       ctx.log.info("move: TRIGGERED", { symbol: alert.symbol, percent: reading.percent });
       const entry: FiredAlertInput = {
         kind: "move", ruleId: alert.id, rule: formatAlertDescription(alert), firedAt: now, value: Number(reading.percent.toFixed(4)), unit: "%",
-        detail: moveBasisText(reading.basis, now), quoteAt: firedAlertTime(alertQuoteObservationTime(quote)), source: quoteSourceWords(quote.dataSource),
+        detail: `at ${priceAt} · ${moveBasisText(reading.basis, now)}`, quoteAt: firedAlertTime(alertQuoteObservationTime(quote)), source: quoteSourceWords(quote.dataSource),
         symbol: alert.symbol, ...(alert.exchange ? { exchange: alert.exchange } : {}),
       };
       recordFired(entry);
@@ -341,6 +344,11 @@ export const alertsPlugin: GloomPlugin = {
           resolved = await quoteFor(pair.symbol);
         }
         const { key: symbol, quote } = resolved;
+        const fxControl = fxSymbolSpotRate(quote.symbol || symbol, resolved.exchange || quote.listingExchangeName || quote.exchangeName);
+        if (fxControl) {
+          const controlNote = controlledSpotRateNote([fxControl.currency]);
+          if (controlNote) notes.push(controlNote);
+        }
         // A move from the previous close is made as `alerts add` makes one: its first reading is the quote it was read on.
         if (input.move) {
           const now = Date.now();
@@ -393,14 +401,19 @@ export const alertsPlugin: GloomPlugin = {
         if (!input.metric && far) throw new Error(far);
 
         const eligible = acceptsAlertSession(input, quote);
+        const readingQuote = !metric ? (input.regularHoursOnly ? regularSessionAlertQuote(quote) : quote) : null;
         const alert: AlertRule = {
           ...createAlert(quote.symbol || symbol, input.condition, input.price),
           ...input.regularHoursOnly ? { regularHoursOnly: true } : {},
-          ...(!metric && eligible ? quoteAlertFields(quote) : {
-            ...(metric ? { metric } : {}), exchange: quote.listingExchangeName || quote.exchangeName,
-            ...quote.currency ? { lastQuoteCurrency: quote.currency } : {},
-            ...(!metric && isPenceQuotedLine(quote) ? { lastQuotePence: true } : {}),
-          }),
+          ...(!metric && readingQuote
+            ? eligible
+              ? quoteAlertFields(readingQuote)
+              : displayOnlyQuoteAlertFields(readingQuote)
+            : {
+              ...(metric ? { metric } : {}), exchange: quote.listingExchangeName || quote.exchangeName,
+              ...quote.currency ? { lastQuoteCurrency: quote.currency } : {},
+              ...(!metric && isPenceQuotedLine(quote) ? { lastQuotePence: true } : {}),
+            }),
         };
         // A close not yet final is read once it is: the rule is kept and says when it is first judged.
         let firstCheck: string | null = null;
@@ -427,12 +440,13 @@ export const alertsPlugin: GloomPlugin = {
         alertStream?.sync();
 
         // A level the price is already past goes off at the next check, as `alerts add` says.
-        const met = eligible && !input.metric && levelAlreadyMet(alert.condition, quote.price, alert.targetPrice)
-          ? `, already ${alert.condition}, so it goes off at the next check` : "";
+        const shownPrice = readingQuote?.price ?? quote.price;
+        const met = !input.metric && readingQuote != null && levelAlreadyMet(alert.condition, shownPrice, alert.targetPrice)
+          ? `, already ${alert.condition}, so it goes off at the next ${eligible ? "check" : "regular session"}` : "";
         // What delivers it and what became of the symbol, as `alerts add` says them.
         ctx.notify({
           body: [
-            `Alert set: ${formatAlertDescription(alert)}${input.metric ? firstCheck ? `, ${firstCheck}` : "" : eligible ? `${isSharePriceQuote(quote) ? " per share" : ""} (current ${alertPriceWithCurrency(alert, quote.price)}${readingSessionWords(alert)} · ${alertQuoteTime(alert.lastQuoteUpdatedAt)}${met})` : " (waiting for a regular-hours quote)"}.`,
+            `Alert set: ${formatAlertDescription(alert)}${input.metric ? firstCheck ? `, ${firstCheck}` : "" : readingQuote ? `${isSharePriceQuote(quote) ? " per share" : ""} (current ${alertPriceWithCurrency(alert, shownPrice)}${readingSessionWords(alert)} · ${alertQuoteTime(alert.lastQuoteUpdatedAt)}${met})` : " (waiting for a regular-hours quote)"}.`,
             `${PRICE_DELIVERY.charAt(0).toUpperCase()}${PRICE_DELIVERY.slice(1)}.`,
             ...notes.map((note) => /[.?!]$/.test(note) ? note : `${note}.`),
           ].join(" "),
@@ -649,7 +663,21 @@ export const alertsPlugin: GloomPlugin = {
         }
         // A cached quote older than the alert's last check (one read before the app last closed) is left alone:
         // judged, it would set the alert off at a price already gone, or wind its baseline back.
-        if (!acceptsAlertSession(alert, quote) || printedBeforeLastCheck(alert, quote)) continue;
+        if (printedBeforeLastCheck(alert, quote)) continue;
+        if (!acceptsAlertSession(alert, quote)) {
+          // Outside regular hours, never trigger a `--session regular` rule or set its trigger baseline;
+          // populate only a display-only verified regular close when neither a checked nor display price exists.
+          if (alert.regularHoursOnly && alert.lastCheckedPrice == null && alert.lastDisplayPrice == null) {
+            const regularQuote = regularSessionAlertQuote(quote);
+            if (regularQuote) {
+              Object.assign(alert, alert.move
+                ? moveQuoteFields(regularQuote, Date.now(), { regularHoursOnly: true })
+                : displayOnlyQuoteAlertFields(regularQuote));
+              changed = true;
+            }
+          }
+          continue;
+        }
 
         if (alert.move) {
           checkMove(alert, quote, Date.now());

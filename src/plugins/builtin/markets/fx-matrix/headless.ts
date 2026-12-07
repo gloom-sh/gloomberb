@@ -8,7 +8,7 @@ import { fxPairObservation, fxRateObservations } from "../../shared/fx-rate-fres
 import { loadFxBoard, type FxLegReading } from "./client";
 import { crossMovePercent } from "./direction";
 import { formatAmountFigure, formatFxBoardAmount, parseFxBoardAmount, parseFxBoardCurrencies, withAmountCurrencies, type FxBoardAmount } from "./amount";
-import { displayedFxRate, FX_CURRENCY_KEYWORDS, formatRate, resolveCurrencies, type FxCurrency } from "./pairs";
+import { FX_CURRENCY_KEYWORDS, formatRate, resolveCurrencies, type FxCurrency } from "./pairs";
 import { FX_MATRIX_REPORT_OPTIONS, fxMatrixReportNotices } from "./settings";
 
 const iso = (time: number | null | undefined) => time != null && Number.isFinite(time) ? new Date(time).toISOString() : null;
@@ -114,13 +114,12 @@ function projectFxCrosses(
     const quoteReference = reference(quote);
     const rawRate = baseRate / quoteRate;
     const converting = amount?.currency === base;
-    const rate = converting ? displayedFxRate(rawRate, quote) : rawRate;
     return servedFromSavedCopy({
       pair,
       base,
       quote,
-      rate,
-      ...(amount ? { converted: converting ? amount.amount * rate : null } : {}),
+      rate: rawRate,
+      ...(amount ? { converted: converting ? amount.amount * rawRate : null } : {}),
       movePercent: baseReference != null && quoteReference != null
         ? crossMovePercent(baseRate, baseReference, quoteRate, quoteReference)
         : null,
@@ -203,7 +202,7 @@ export const fxMatrixHeadless: HeadlessPaneDefinition<"rows"> = {
     ...result,
     rows: result.rows.map(({ pair, rate, converted, movePercent, asOf, stale }) => ({
       pair,
-      rate: typeof rate === "number" ? (typeof converted === "number" ? rate : Number(rate.toPrecision(6))) : null,
+      rate: typeof rate === "number" ? Number(rate.toPrecision(6)) : null,
       ...(converted === undefined ? {} : { converted: typeof converted === "number" ? Number(converted.toFixed(2)) : null }),
       movePercent: typeof movePercent === "number" ? Number(movePercent.toFixed(3)) : null,
       asOf,

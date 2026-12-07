@@ -155,10 +155,10 @@ function filedTrailingEps(financials: TrailingEpsInputs, now = Date.now()): File
   return { eps: step.eps, periodEnd: step.periodEnd, currency: price.currency };
 }
 
-/** Same sign and within SERVED_EPS_RATIO_LIMIT of each other; a figure against a zero is not. */
-function withinServedRatio(filed: number, served: number): boolean {
+/** Same sign and within `limit` of each other; a figure against a zero is not. */
+function withinServedRatio(filed: number, served: number, limit = SERVED_EPS_RATIO_LIMIT): boolean {
   const ratio = filed / served;
-  return Number.isFinite(ratio) && ratio > 0 && ratio <= SERVED_EPS_RATIO_LIMIT && ratio >= 1 / SERVED_EPS_RATIO_LIMIT;
+  return Number.isFinite(ratio) && ratio > 0 && ratio <= limit && ratio >= 1 / limit;
 }
 
 const finite = (value: number | null | undefined): value is number => typeof value === "number" && Number.isFinite(value);
@@ -199,16 +199,23 @@ export function withFiledTrailingEps<T extends TrailingEpsInputs>(financials: T,
 
 /** Maximum days between the latest quarterly statement and the latest 4-quarter TTM statement. */
 const FILED_INCOME_MAX_LAG_DAYS = 100;
+/**
+ * Company-level revenue sanity bound when aligning undated headline TTM with 4 filed quarters:
+ * wider than per-share EPS so bank net-vs-gross revenue or inflation-adjusted figures still reconcile
+ * without accepting a unit-mismatched statement.
+ */
+const SERVED_INCOME_RATIO_LIMIT = 3;
 
 /**
  * Reconciles undated (or older-dated) headline trailing revenue, net income and profit margin
  * with the same four filed quarters FA sums into TTM, dating `trailingPeriodEnd` to that quarter.
- * Only applies when statements are in the same reporting currency, the latest 4-quarter TTM is
- * current, and any served positive revenue is within `SERVED_EPS_RATIO_LIMIT` of the filed sum.
+ * Applies to company totals (including depositary receipts, whose statements are company-wide)
+ * when statements share the reporting currency, the latest 4-quarter TTM is current, and any
+ * served positive revenue is within `SERVED_INCOME_RATIO_LIMIT` of the filed sum.
  */
 export function withFiledTrailingIncome<T extends TrailingEpsInputs>(financials: T, now = Date.now()): T {
   const fundamentals = financials.fundamentals;
-  if (!fundamentals || financials.statementScope || !listingOwnsSeries(financials) || isReceipt(financials)) return financials;
+  if (!fundamentals || financials.statementScope || !listingOwnsSeries(financials)) return financials;
   const latestQ = financials.quarterlyStatements
     .map((row) => Date.parse(row.date))
     .filter(Number.isFinite)
@@ -228,7 +235,7 @@ export function withFiledTrailingIncome<T extends TrailingEpsInputs>(financials:
   const stmtCurrency = resolveCurrencyUnit(statement.currency ?? financials.financialCurrency);
   const blockCurrency = resolveCurrencyUnit(fundamentals.financialCurrency || financials.quote?.currency);
   if (!stmtCurrency.currency || stmtCurrency.divisor !== 1 || stmtCurrency.currency !== blockCurrency.currency) return financials;
-  if (positive(fundamentals.revenue) && !withinServedRatio(statement.totalRevenue!, fundamentals.revenue)) return financials;
+  if (positive(fundamentals.revenue) && !withinServedRatio(statement.totalRevenue!, fundamentals.revenue, SERVED_INCOME_RATIO_LIMIT)) return financials;
   const { netIncomeBasis: _basis, ...rest } = fundamentals;
   return {
     ...financials,

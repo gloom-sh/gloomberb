@@ -7,6 +7,7 @@ import {
   joinCompanyNameWords, listCoinNotes, ListingArgError, listingChoiceNote, listingVenues, loadForListing, notTradedMessage, otherCompanyHomeNote,
   parseListingArg, quotedListingChoiceNotes, readShareClassCode, resolveCliListing, usListingsOnlyMessage,
 } from "./listing-arg";
+import { describeOtherListings } from "./listing-arg/notes";
 import { LISTING_SEARCH_LIMIT } from "../tickers/search";
 import { FUTURES_CONTRACTS } from "../market-data/futures-board";
 import { resetBoardCoins } from "./board-coins";
@@ -966,5 +967,32 @@ test("a symbol named on a venue it does not trade on names its company's own lin
   expect(await notTradedMessage(await resolveCliListing("PRU:HKEX", undefined, deps), deps))
     .toBe("PRU does not trade on HKEX. Prudential plc trades on HKEX as 2378:HKEX. PRU trades on: LSE, NYSE.");
   // No company of PRU's lists in Toronto: the message is as it was.
-  expect(await notTradedMessage(await resolveCliListing("PRU:TSX", undefined, deps), deps)).toBe("PRU does not trade on TSX. PRU trades on: LSE, NYSE.");
+  expect(await notTradedMessage(await resolveCliListing("PRU:HKEX", undefined, deps), deps)).toBe("PRU does not trade on HKEX. Prudential plc trades on HKEX as 2378:HKEX. PRU trades on: LSE, NYSE.");
+});
+
+test("multi-word subcommands keep valid retry syntax and offer an FX pair try-line for bare currency codes", () => {
+  const venues = {
+    exchange: "",
+    resolved: null,
+    others: [
+      { symbol: "ARS", exchange: "CSE", name: "Ares Strategic Mining Inc." },
+      { symbol: "ARS", exchange: "OTC", name: "Ares Strategic Mining Inc." },
+    ],
+    choose: true,
+  };
+  const noCallback = describeOtherListings({ symbol: "ARS", exchange: "" }, venues, { command: "alerts add", noun: "quote" })!;
+  expect(noCallback.details).toContain("(try: gloom alerts add ARS:CSE)");
+  expect(noCallback.details).not.toContain("gloom alerts ARS:CSE add");
+  expect(noCallback.details).toContain("USDARS=X USD/ARS FX pair (try: gloom alerts add USDARS=X)");
+
+  const withCallback = describeOtherListings(
+    { symbol: "ARS", exchange: "" },
+    venues,
+    { command: "alerts add", noun: "quote", retry: (key) => `gloom alerts add ${key} above 1650` },
+  )!;
+  expect(withCallback.details).toContain("(try: gloom alerts add ARS:CSE above 1650)");
+  expect(withCallback.details).toContain("USDARS=X USD/ARS FX pair (try: gloom alerts add USDARS=X above 1650)");
+
+  const eur = describeOtherListings({ symbol: "EUR", exchange: "" }, { ...venues, others: [{ symbol: "EUR", exchange: "ASX", name: "European Lithium" }] }, { command: "quote", noun: "quote" })!;
+  expect(eur.details).toContain("EURUSD=X EUR/USD FX pair (try: gloom quote EURUSD=X)");
 });

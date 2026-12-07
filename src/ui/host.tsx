@@ -554,6 +554,9 @@ export interface HostQueryBarItem {
   node?: ReactNode;
   active?: boolean;
   onActivate?(): void;
+  /** Text filters: clickable submit action label (e.g. "Apply") and callback for mouse users. */
+  submitLabel?: string;
+  onSubmit?(): void;
   /** Text filters: the input width in cells, not counting the label. */
   width?: number;
   checked?: boolean;

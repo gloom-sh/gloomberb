@@ -35,6 +35,8 @@ export interface AlertRule {
   status: AlertStatus;
   triggeredAt?: number;
   lastCheckedPrice?: number;
+  /** Display-only price from a verified completed regular close when the live quote did not match the alert's session filter; never a trigger baseline. */
+  lastDisplayPrice?: number;
   lastCheckedAt?: number;
   lastCheckError?: string;
   /** Observation time of the price read, independent of when the rule was checked. */

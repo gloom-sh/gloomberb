@@ -1,6 +1,7 @@
 import { formatFxRate } from "../cli/fx-pair";
 import type { EnterpriseValueCheck, Fundamentals, Quote, TickerFinancials } from "../types/financials";
 import { quotedFxPair } from "./currency-pair";
+import { controlledSpotRate } from "../market-data/depositary-pair";
 import { resolveCurrencyUnit } from "./currency-units";
 import { isUsListingExchange } from "./exchanges";
 import { formatCompact } from "./format";
@@ -580,8 +581,10 @@ export function baseCurrencyFiguresNote(
   const cross = appCrossRate(from, into, (code) => rates.get(code));
   if (!cross) return undefined;
   const quoted = quotedFxPair(from, into, cross.rate);
+  const control = controlledSpotRate([from, into]);
+  const rateKind = control ? ` (${control.kind})` : "";
   const time = cross.asOf == null ? "" : formatReaderTime(new Date(cross.asOf));
-  return `${into} figures at ${quoted.pair} ${formatFxRate(quoted.rate)}${time ? `, as of ${time}` : ""}.`;
+  return `${into} figures at ${quoted.pair} ${formatFxRate(quoted.rate)}${rateKind}${time ? `, as of ${time}` : ""}.`;
 }
 
 /**

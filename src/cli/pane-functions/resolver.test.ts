@@ -21,6 +21,7 @@ import { fetchCatalysts } from "../../plugins/builtin/filings/catalysts/client";
 import { centralBankRatesModule } from "../../plugins/builtin/macro/central-bank-rates";
 import { futuresCurveModule } from "../../plugins/builtin/commodities/futures-curve";
 import { fxMatrixHeadless } from "../../plugins/builtin/markets/fx-matrix/headless";
+import { alertsHeadless } from "../../plugins/builtin/app/alerts/headless";
 import { cryptoBoardModule } from "../../plugins/builtin/crypto/crypto-board";
 import { volatilityModule } from "../../plugins/builtin/macro/volatility";
 import { chartComposerModule } from "../../plugins/builtin/equities/chart-composer";
@@ -87,14 +88,42 @@ import { setReaderClockZone } from "../../utils/utc-time";
 // The expected times are UTC's: every test reads them there, whatever the host's zone.
 beforeEach(() => setReaderClockZone("UTC"));
 
-test("FXC converts large amounts at the rate in its text and structured reports", async () => {
+test("FXC converts amounts at unrounded rates and surfaces ARS official wholesale notice", async () => {
   const report = await fxMatrixHeadless.load({ argument: "2500000 EUR/USD", options: { currencies: "EUR,USD" } } as Parameters<typeof fxMatrixHeadless.load>[0], {
     marketData: createTestDataProvider({ getExchangeRate: async () => 1.0841284 }),
     signal: new AbortController().signal,
   } as Parameters<typeof fxMatrixHeadless.load>[1]);
   const row = report.rows.find(({ pair }) => pair === "EUR/USD")!;
-  expect(row).toMatchObject({ rate: 1.08413, converted: 2_710_325 });
-  expect(fxMatrixHeadless.compact!(report).rows.find(({ pair }) => pair === "EUR/USD")).toMatchObject({ rate: 1.08413, converted: 2_710_325 });
+  expect(row).toMatchObject({ rate: 1.0841284, converted: 2_710_321 });
+  expect(fxMatrixHeadless.compact!(report).rows.find(({ pair }) => pair === "EUR/USD")).toMatchObject({ rate: 1.08413, converted: 2_710_321 });
+
+  const arsReport = await fxMatrixHeadless.load({ argument: "5000 USD", options: { currencies: "USD,ARS" } } as Parameters<typeof fxMatrixHeadless.load>[0], {
+    marketData: createTestDataProvider({ getExchangeRate: async (code) => (code === "ARS" ? 1 / 1622.292 : 1) }),
+    signal: new AbortController().signal,
+  } as Parameters<typeof fxMatrixHeadless.load>[1]);
+  const arsRow = arsReport.rows.find(({ pair }) => pair === "USD/ARS")!;
+  expect(arsRow.converted).toBeCloseTo(8_111_460, 2);
+  expect(arsReport.metadata?.notices).toContain("ARS rate is the official wholesale rate.");
+});
+
+test("fn ALRT shows Cur column beside Symbol and surfaces ARS official wholesale notice", async () => {
+  const saved = [
+    { id: "a1", symbol: "GGAL:BYMA", exchange: "BYMA", condition: "above", targetPrice: 6000, status: "active", createdAt: 1, lastQuoteCurrency: "ARS", lastCheckedPrice: 4805 },
+    { id: "a2", symbol: "GGALC:BYMA", exchange: "BYMA", condition: "above", targetPrice: 4.5, status: "active", createdAt: 2, lastQuoteCurrency: "USD", lastCheckedPrice: 3.7 },
+    { id: "a3", symbol: "USDARS=X", condition: "above", targetPrice: 1650, status: "active", createdAt: 3, lastQuoteCurrency: "ARS", lastCheckedPrice: 1622.45 },
+  ];
+  const result = await alertsHeadless.load({ symbols: [], options: { tab: "prices" } } as Parameters<typeof alertsHeadless.load>[0], {
+    config: { ...createDefaultConfig("/tmp/gloomberb-alrt-test"), pluginConfig: { alerts: { alerts: JSON.stringify(saved) } } },
+    apiClient: {},
+  } as unknown as Parameters<typeof alertsHeadless.load>[1]);
+  const textKeys = (result.textColumns ?? []).map((col) => col.key);
+  expect(textKeys.slice(0, 3)).toEqual(["status", "symbol", "currency"]);
+  expect(result.rows.map((row) => [row.symbol, row.currency])).toEqual([
+    ["GGAL:BYMA", "ARS"],
+    ["GGALC:BYMA", "USD"],
+    ["USDARS=X", "ARS"],
+  ]);
+  expect(result.notes).toContain("ARS rate is the official wholesale rate.");
 });
 
 const pane = (id: string): PaneDef => ({ id, name: id, component: () => null, defaultPosition: "right" });

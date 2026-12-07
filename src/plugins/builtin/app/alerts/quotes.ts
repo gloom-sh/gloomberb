@@ -8,6 +8,7 @@ import { canonicalExchange } from "../../../../utils/exchanges";
 import { futuresContractByWord } from "../../../../market-data/futures-board";
 import { isFuturesInstrument } from "../../../../market-data/futures-contract";
 import { readMove } from "./move";
+import { regularSessionAlertQuote } from "./session";
 import type { AlertRule } from "./types";
 import { createBaseConverter } from "../../../../cli/base-converter";
 import { baseConversionLabel } from "../../../../cli/base-conversion-label";
@@ -101,6 +102,7 @@ export function quoteAlertFields(
 ): Pick<
   AlertRule,
   | "lastCheckedPrice"
+  | "lastDisplayPrice"
   | "lastCheckedAt"
   | "lastQuoteUpdatedAt"
   | "lastQuoteSource"
@@ -113,6 +115,7 @@ export function quoteAlertFields(
 > & { lastCheckError?: undefined } {
   return {
     lastCheckedPrice: quote.price,
+    lastDisplayPrice: undefined,
     lastCheckedAt: checkedAt,
     lastQuoteUpdatedAt: alertQuoteObservationTime(quote),
     lastQuoteSource: quote.dataSource,
@@ -120,6 +123,41 @@ export function quoteAlertFields(
     ...alertQuoteListingFields(quote),
     // An after-hours print says so wherever the reading is shown, as `quote` names it beside Last.
     lastQuoteSession: extendedPrintSession(quote, quote.price) ?? undefined,
+    lastQuoteClosed: quoteSessionStateLabel(quote, checkedAt) === "CLOSED" || undefined,
+    lastCheckError: undefined,
+  };
+}
+
+/**
+ * Display-only fields from a verified completed regular close when an alert's
+ * session filter rejects the live quote (for example `--session regular` outside
+ * regular hours). Leaves `lastCheckedPrice` and `lastCheckedAt` unset so a
+ * closed display price never becomes a `crosses` trigger baseline.
+ */
+export function displayOnlyQuoteAlertFields(
+  quote: Quote,
+  checkedAt = Date.now(),
+): Pick<
+  AlertRule,
+  | "lastCheckedPrice"
+  | "lastDisplayPrice"
+  | "lastQuoteUpdatedAt"
+  | "lastQuoteSource"
+  | "lastQuoteProviderId"
+  | "lastQuoteCurrency"
+  | "lastQuoteExchange"
+  | "lastQuotePence"
+  | "lastQuoteSession"
+  | "lastQuoteClosed"
+> & { lastCheckError?: undefined } {
+  return {
+    lastCheckedPrice: undefined,
+    lastDisplayPrice: quote.price,
+    lastQuoteUpdatedAt: alertQuoteObservationTime(quote),
+    lastQuoteSource: quote.dataSource,
+    lastQuoteProviderId: quote.providerId,
+    ...alertQuoteListingFields(quote),
+    lastQuoteSession: undefined,
     lastQuoteClosed: quoteSessionStateLabel(quote, checkedAt) === "CLOSED" || undefined,
     lastCheckError: undefined,
   };
@@ -133,9 +171,10 @@ const PRINT_CLOCK_SKEW_MS = 5 * 60_000;
  * the alert has already seen (at launch, a quote read minutes before the app last closed).
  */
 export function printedBeforeLastCheck(
-  alert: Pick<AlertRule, "lastQuoteUpdatedAt" | "lastCheckedAt">,
+  alert: Pick<AlertRule, "lastQuoteUpdatedAt" | "lastCheckedAt" | "lastCheckedPrice">,
   quote: Pick<Quote, "lastUpdated">,
 ): boolean {
+  if (alert.lastCheckedPrice == null && alert.lastCheckedAt == null) return false;
   const seen = alert.lastQuoteUpdatedAt;
   const printed = quote.lastUpdated;
   if (seen == null || printed == null || !Number.isFinite(seen) || !Number.isFinite(printed)) return false;
@@ -147,9 +186,22 @@ export function printedBeforeLastCheck(
  * A move rule's fields from a quote: those a price rule takes, with the
  * reading the quote's move (in percent) and the close it is measured from.
  */
-export function moveQuoteFields(quote: Quote, checkedAt = Date.now()): ReturnType<typeof quoteAlertFields> & Pick<AlertRule, "lastMoveBasis"> {
-  const reading = readMove(quote, checkedAt);
-  return { ...quoteAlertFields(quote, checkedAt), lastCheckedPrice: reading?.percent, lastMoveBasis: reading?.basis };
+export function moveQuoteFields(
+  quote: Quote,
+  checkedAt = Date.now(),
+  { regularHoursOnly = false }: { regularHoursOnly?: boolean } = {},
+): Partial<ReturnType<typeof quoteAlertFields>> & Pick<AlertRule, "lastMoveBasis"> {
+  const effectiveQuote = regularHoursOnly ? regularSessionAlertQuote(quote) : quote;
+  if (!effectiveQuote) {
+    return {
+      ...alertQuoteListingFields(quote),
+      lastCheckedPrice: undefined,
+      lastDisplayPrice: undefined,
+      lastMoveBasis: undefined,
+    };
+  }
+  const reading = readMove(effectiveQuote, checkedAt, { regularHoursOnly });
+  return { ...quoteAlertFields(effectiveQuote, checkedAt), lastCheckedPrice: reading?.percent, lastMoveBasis: reading?.basis };
 }
 
 export function quoteErrorAlertFields(
