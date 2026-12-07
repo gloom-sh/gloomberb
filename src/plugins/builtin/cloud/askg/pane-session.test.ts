@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, jest, test } from "bun:test";
 import { apiClient } from "../../../../api-client";
 import type { ASKGConversationSummary, ASKGTransport } from "../../../../api-client/askg";
 import { getVerifiedCloudSession } from "../../../../api-client/verified-session";
+import { askGloomQuestion, askgAttachmentHandoff, askgQuestionHandoff, requestASKGPaneAttachment } from "./pending-question";
 import { installTestWebSocket, verifiedUser } from "../../../../test-support/cloud-api";
 import { localOnlyScope } from "../../../../sync/local-only";
 import { sanitizeUnknown } from "../../../../sync/sanitize";
@@ -349,6 +350,51 @@ afterEach(() => {
   for (const app of apps.splice(0)) app.unmount();
   jest.advanceTimersByTime(PAST_GRACE_MS);
   jest.useRealTimers();
+});
+
+test("a signed-out Ask handoff survives verification and is retired when its account leaves", () => {
+  const socket = globalThis.WebSocket;
+  installTestWebSocket();
+  const pane = {
+    paneId: "chart", paneType: "chart", title: "Chart", code: "GP", symbol: "AAPL", args: {}, visibleText: "Chart data", personal: false,
+  };
+  try {
+    apiClient.setSessionToken(null);
+    const seen: string[] = [];
+    const stop = askgQuestionHandoff.subscribe(() => seen.push(askgQuestionHandoff.getSnapshot()?.value ?? ""));
+    askGloomQuestion("What moved today?");
+    requestASKGPaneAttachment(pane);
+    const observed = askgQuestionHandoff.getSnapshot()!;
+    stop();
+
+    apiClient.setSessionToken("token-a");
+    apiClient.restoreCachedUser({ ...verifiedUser, id: "account-a" });
+    const accountA = getVerifiedCloudSession()!;
+    expect(askgQuestionHandoff.getSnapshot()).toBe(observed);
+    expect(askgQuestionHandoff.take(observed, accountA)).toBe(true);
+    expect(askgQuestionHandoff.take(observed, accountA)).toBe(false);
+    const attachment = askgAttachmentHandoff.getSnapshot()!;
+    expect(attachment.value).toBe(pane);
+    expect(askgAttachmentHandoff.take(attachment, accountA)).toBe(true);
+
+    askGloomQuestion("Follow up from the first account");
+    requestASKGPaneAttachment(pane);
+    const retired = askgQuestionHandoff.getSnapshot()!;
+    apiClient.setSessionToken(null);
+    expect(askgQuestionHandoff.getSnapshot()).toBeNull();
+    expect(askgAttachmentHandoff.getSnapshot()).toBeNull();
+    apiClient.setSessionToken("token-b");
+    apiClient.restoreCachedUser({ ...verifiedUser, id: "account-b" });
+    expect(askgQuestionHandoff.take(retired, getVerifiedCloudSession()!)).toBe(false);
+    expect(askgAttachmentHandoff.getSnapshot()).toBeNull();
+    expect(seen).toEqual(["What moved today?"]);
+  } finally {
+    askgQuestionHandoff.request(null);
+    askgAttachmentHandoff.request(null);
+    apiClient.setSessionToken(null);
+    apiClient.dispose();
+    globalThis.WebSocket = socket;
+  }
 });
 
 test("switching Cloud accounts retires the Ask pane, list, profile and pending work", async () => {

@@ -1,6 +1,7 @@
 import type { Dispatch } from "react";
 import type { PluginRegistry } from "../plugins/registry";
 import { apiClient } from "../api-client";
+import { withVisibleBrokerPortfolios } from "../brokers/signed-in/portfolio-scope";
 import type { AppAction, AppState } from "../state/app/context";
 import type { PaneRuntimeState } from "../core/state/app/state";
 import { setPaneSettings } from "../pane-settings";
@@ -94,7 +95,9 @@ export function createRemoteResources({
   isDialogOpen,
 }: RemoteResourceContext) {
   const getResource = (resource: string): unknown => {
-    const state = getState();
+    const live = getState();
+    const config = withVisibleBrokerPortfolios(live.config, live.brokerCloudAccountId);
+    const state = config === live.config ? live : { ...live, config };
     if (resource === "app://snapshot" || resource === "app://snapshot/full") {
       const uiNodes = uiRegistry?.snapshot() ?? [];
       const full = resource === "app://snapshot/full";

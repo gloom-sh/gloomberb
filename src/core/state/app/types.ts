@@ -85,6 +85,7 @@ export interface AppState {
    */
   exchangeRates: Map<string, number>;
   brokerAccounts: Record<string, BrokerAccount[]>;
+  brokerCloudAccountId?: string;
   /** A failed position import stays visible until this profile syncs successfully. */
   brokerSyncErrors: Record<string, string>;
   /**
@@ -161,7 +162,8 @@ export type AppAction =
   | { type: "SET_COMMAND_BAR_QUERY"; query: string }
   | { type: "RECORD_COMMAND"; id: string; label: string; arg?: string }
   | { type: "SET_REFRESHING"; symbol: string; refreshing: boolean }
-  | { type: "SET_BROKER_ACCOUNTS"; instanceId: string; accounts: BrokerAccount[] }
+  | { type: "SET_BROKER_ACCOUNTS"; instanceId: string; accounts: BrokerAccount[]; cloudAccountId?: string }
+  | { type: "SET_SIGNED_IN_BROKER_ACCOUNTS"; cloudAccountId?: string; accounts: Record<string, BrokerAccount[]> }
   | { type: "SET_BROKER_SYNC_ERROR"; instanceId: string; error: string | null }
   | { type: "SET_INITIALIZED" }
   | { type: "TOGGLE_STATUS_BAR" }

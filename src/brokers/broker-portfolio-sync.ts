@@ -5,6 +5,7 @@ import type { BrokerAccount } from "../types/trading";
 import { buildBrokerPortfolioId, getBrokerInstance, isBrokerPortfolioId } from "../utils/broker-instances";
 import { includedBrokerAccounts, isExcludedAccount } from "./account-choice";
 import { isSignedInBrokerProfile } from "./signed-in/profile";
+import { brokerPortfolioAccountId } from "./signed-in/portfolio-scope";
 
 /** The broker a profile's portfolios belong to. */
 export function resolvePortfolioBrokerId(instance: BrokerInstanceConfig, adapter?: BrokerAdapter | null): string {
@@ -225,11 +226,14 @@ export function clearBrokerInstanceTickerData(
   takenOverPortfolioIds: ReadonlySet<string> = new Set(),
   /** Portfolios this sync writes. */
   syncedPortfolioIds: ReadonlySet<string> = new Set(),
+  retainPortfolio: ((portfolio: Pick<Portfolio, "id" | "brokerInstanceId">) => boolean) | null = null,
 ): TickerRecord | null {
   const positions = ticker.metadata.positions.filter((position) =>
-    position.brokerInstanceId !== instanceId
-    && !(takenOverPortfolioIds.has(position.portfolio) && position.brokerInstanceId)
-    && !(syncedPortfolioIds.has(position.portfolio) && !position.brokerInstanceId && position.broker !== "manual")
+    retainPortfolio?.({ id: position.portfolio, brokerInstanceId: position.brokerInstanceId }) || (
+      position.brokerInstanceId !== instanceId
+      && !(takenOverPortfolioIds.has(position.portfolio) && position.brokerInstanceId)
+      && !(syncedPortfolioIds.has(position.portfolio) && !position.brokerInstanceId && position.broker !== "manual")
+    )
   );
   const remainingPositionPortfolios = new Set(positions.map((position) => position.portfolio));
   const portfolios = ticker.metadata.portfolios.filter((portfolioId) =>
@@ -313,8 +317,7 @@ function inferBrokerAccountId(position: TickerPosition, portfolioId: string, ins
   if (position.brokerAccountId) return position.brokerAccountId;
   const prefix = `broker:${instanceId}:`;
   if (!portfolioId.startsWith(prefix)) return undefined;
-  const accountId = portfolioId.slice(prefix.length).trim();
-  return accountId && accountId !== "default" ? accountId : undefined;
+  return brokerPortfolioAccountId(portfolioId);
 }
 
 export function restoreBrokerPortfoliosFromTickerPositions(

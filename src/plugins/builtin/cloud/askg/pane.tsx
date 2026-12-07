@@ -49,7 +49,7 @@ import {
 } from "../../../../state/app/context";
 import { usePaneSession, usePaneSessionState } from "../../../../state/pane-session";
 import { usePaneInView } from "../../../../state/app/activity";
-import { localOnlyScope, publicConfig, publicTicker } from "../../../../sync/local-only";
+import { cloudDataScope, publicConfig, publicTicker } from "../../../../sync/local-only";
 import { usePaneUnsentWork } from "../../../../state/pane-unsent-work";
 import { useInlineTickers } from "../../../../state/hooks/inline-tickers";
 import { useRemoteControlHandler } from "../../../../remote/app-host";
@@ -108,7 +108,7 @@ import {
 } from "./conversation-store";
 import { confirmDialog } from "../../../../components/ui/confirm-dialog";
 import { useDialog } from "../../../../ui/dialog";
-import { subscribeASKGPaneAttachments, subscribeASKGProfileEdits, subscribeASKGQuestions } from "./pending-question";
+import { askgAttachmentHandoff, askgQuestionHandoff, subscribeASKGProfileEdits } from "./pending-question";
 import type { AskGloomPaneAttachment } from "../../../../ask-gloom/pane-request";
 import { moveComposerCursorToOffset } from "../chat/content/composer-cursor";
 import {
@@ -763,6 +763,7 @@ export function ASKGPane(props: PaneProps) {
 
 function ASKGAccountPane({ paneId, focused, width, height, cloudSession }: PaneProps & { cloudSession: VerifiedCloudSession | null }) {
   const { nativePaneChrome } = useUiCapabilities();
+  const fullView = !!nativePaneChrome && paneId === ASKG_FULL_VIEW_PANE_ID;
   const inView = usePaneInView();
   const dispatch = useAppDispatch();
   const planAccess = usePlanAccess();
@@ -831,8 +832,10 @@ function ASKGAccountPane({ paneId, focused, width, height, cloudSession }: PaneP
   const [exampleIndex, setExampleIndex] = useState<number | null>(null);
   const inputRef = useRef<TextareaRenderable | null>(null);
   const scrollRef = useRef<ScrollBoxRenderable | null>(null);
-  const [queuedQuestion, setQueuedQuestion] = useState<string | null>(null);
-  const queuedQuestionRef = useRef<string | null>(null);
+  const takesRequests = fullView || !askFullViewOffered(config);
+  const questionRequest = useSyncExternalStore(askgQuestionHandoff.subscribe, askgQuestionHandoff.getSnapshot);
+  const attachmentRequest = useSyncExternalStore(askgAttachmentHandoff.subscribe, askgAttachmentHandoff.getSnapshot);
+  const queuedQuestion = takesRequests ? questionRequest?.value ?? null : null;
   // A question asked behind the sign-in wall is offered the functions that answer it without an account.
   const wallFunctions = useWallQuestionFunctions(accountReady ? null : queuedQuestion);
   const commandBarKey = useCommandBarShortcut();
@@ -863,7 +866,6 @@ function ASKGAccountPane({ paneId, focused, width, height, cloudSession }: PaneP
 
   // The Ask tab: this pane with the window to itself (full-view.ts), its
   // conversations on a rail that stays until it is folded away.
-  const fullView = !!nativePaneChrome && paneId === ASKG_FULL_VIEW_PANE_ID;
   const [railOpen, setRailOpen] = usePaneSessionState("askg-ui:rail", true, paneId);
   const railFits = width >= ASK_RAIL_MIN_VIEW_CELLS;
   const railShown = fullView && railOpen && railFits;
@@ -954,7 +956,7 @@ function ASKGAccountPane({ paneId, focused, width, height, cloudSession }: PaneP
   useEffect(() => {
     if (!readsFirstLookPrices) return;
     const coordinator = getSharedMarketDataCoordinator();
-    const scope = localOnlyScope(getAppState().config);
+    const scope = cloudDataScope(getAppState().config, cloudSession?.accountId);
     const tickers = [...profileTickers.values()].map((ticker) => publicTicker(ticker, scope));
     const instruments = askgWatchedTickers(tickers).flatMap((ticker) => instrumentFromTicker(ticker) ?? []);
     if (!coordinator || instruments.length === 0) return;
@@ -970,7 +972,7 @@ function ASKGAccountPane({ paneId, focused, width, height, cloudSession }: PaneP
       live = false;
       clearInterval(timer);
     };
-  }, [config.brokerInstances, config.portfolios, getAppState, profileTickers, readsFirstLookPrices]);
+  }, [cloudSession, config.brokerInstances, config.portfolios, getAppState, profileTickers, readsFirstLookPrices]);
   const firstLookOffer = useMemo(() => {
     const appState = getAppState();
     const coordinator = getSharedMarketDataCoordinator();
@@ -981,7 +983,7 @@ function ASKGAccountPane({ paneId, focused, width, height, cloudSession }: PaneP
       return instrument && coordinator ? resolveEntryData(coordinator.getQuoteEntry(instrument)) : null;
     };
     const now = Date.now();
-    const scope = localOnlyScope(appState.config);
+    const scope = cloudDataScope(appState.config, cloudSession?.accountId);
     const tickers = [...appState.tickers.values()].map((ticker) => publicTicker(ticker, scope));
     return {
       starters: askgStarters({ config: publicConfig(appState.config, scope), tickers, activeSymbol, quoteOf, now, cards: fullView }),
@@ -996,7 +998,7 @@ function ASKGAccountPane({ paneId, focused, width, height, cloudSession }: PaneP
         : NO_SIGNALS,
       names: fullView ? askgNames(tickers) : NO_NAMES,
     };
-  }, [activeSymbol, config.brokerInstances, config.portfolios, config.watchlists, firstLook, firstLookPrices, firstLookTick, focused, fullView, getAppState]);
+  }, [activeSymbol, cloudSession, config.brokerInstances, config.portfolios, config.watchlists, firstLook, firstLookPrices, firstLookTick, focused, fullView, getAppState]);
   const profileExamples = firstLookOffer.starters;
   // With a pane attached, the question in the field is about it; the examples are not.
   const examples = attached ? NO_EXAMPLES : profileExamples;
@@ -1118,8 +1120,8 @@ function ASKGAccountPane({ paneId, focused, width, height, cloudSession }: PaneP
   // the one on screen, with the pane attached and its question in the field.
   const startPaneConversation = useCallback((pane: AskGloomPaneAttachment) => {
     if (!cloudSession || cloudSession.signal.aborted) return;
-    if (keepsPaneAttachmentLocal(pane, localOnlyScope(getAppState().config))) {
-      notify({ body: "This pane may show broker data kept on this device. It was not attached.", type: "info" });
+    if (keepsPaneAttachmentLocal(pane, cloudDataScope(getAppState().config, cloudSession.accountId))) {
+      notify({ body: "This pane may show broker data that cannot be shared. It was not attached.", type: "info" });
       return;
     }
     resetTimeline();
@@ -1187,35 +1189,15 @@ function ASKGAccountPane({ paneId, focused, width, height, cloudSession }: PaneP
 
   // Every Ask Gloom pane hears a hand-off, and one answers it: the Ask tab
   // while it is on offer, which is where a question then opens.
-  const takesRequests = fullView || !askFullViewOffered(config);
-
-  // A question typed at the command bar, either opening this pane or landing
-  // in the conversation already open here.
-  useEffect(() => (takesRequests ? subscribeASKGQuestions((question) => {
-    queuedQuestionRef.current = question;
-    setQueuedQuestion(question);
-  }) : undefined), [takesRequests]);
+  useEffect(() => {
+    if (!takesRequests || !questionRequest || !cloudSession) return;
+    if (askgQuestionHandoff.take(questionRequest, cloudSession)) ask(questionRequest.value);
+  }, [ask, cloudSession, questionRequest, takesRequests]);
 
   useEffect(() => {
-    if (!queuedQuestion || !accountReady) return;
-    setQueuedQuestion(null);
-    queuedQuestionRef.current = null;
-    ask(queuedQuestion);
-  }, [ask, accountReady, queuedQuestion]);
-
-  // A pane asked about, opening this pane or landing in it while it is open.
-  const queuedPaneRef = useRef<AskGloomPaneAttachment | null>(null);
-  const [queuedPane, setQueuedPane] = useState<AskGloomPaneAttachment | null>(null);
-  useEffect(() => (takesRequests ? subscribeASKGPaneAttachments((pane) => {
-    queuedPaneRef.current = pane;
-    setQueuedPane(pane);
-  }) : undefined), [takesRequests]);
-  useEffect(() => {
-    if (!queuedPane || !accountReady || running) return;
-    setQueuedPane(null);
-    queuedPaneRef.current = null;
-    startPaneConversation(queuedPane);
-  }, [accountReady, queuedPane, running, startPaneConversation]);
+    if (!takesRequests || !attachmentRequest || !cloudSession || running) return;
+    if (askgAttachmentHandoff.take(attachmentRequest, cloudSession)) startPaneConversation(attachmentRequest.value);
+  }, [attachmentRequest, cloudSession, running, startPaneConversation, takesRequests]);
 
   // Closing the pane is two Escs away, so the conversation it showed comes back with the next one this session opens.
   useEffect(() => {
@@ -1224,17 +1206,18 @@ function ASKGAccountPane({ paneId, focused, width, height, cloudSession }: PaneP
     if (session.restored || !cloudSession || cloudSession.signal.aborted) return;
     session.restored = true;
     const remembered = askgConversationListStore.rememberedOpen();
-    if (!remembered || queuedQuestionRef.current || queuedPaneRef.current || controller.getState().turns.length > 0) return;
+    if (!remembered || (takesRequests && (questionRequest || attachmentRequest)) || controller.getState().turns.length > 0) return;
     void apiClient.askg.loadConversation(remembered, { panes: askgDrawsPanes(), signal: cloudSession.signal }).then((conversation) => {
       if (cloudSession.signal.aborted) return;
       const current = controller.getState();
       // A pane asked about meanwhile has the pane to itself.
-      if (!conversation || current.turns.length > 0 || current.conversationId || attachedRef.current || queuedPaneRef.current) return;
+      if (!conversation || current.turns.length > 0 || current.conversationId || attachedRef.current
+        || (takesRequests && askgAttachmentHandoff.getSnapshot())) return;
       controller.openConversation(conversation);
     }).catch((error: unknown) => {
       if (!cloudSession.signal.aborted) logFailure("cloud.askg.pane", "Restore the last open conversation failed")(error);
     });
-  }, [attachedRef, cloudSession, controller, session]);
+  }, [attachedRef, attachmentRequest, cloudSession, controller, questionRequest, session, takesRequests]);
 
   useEffect(() => {
     if (cloudSession && !cloudSession.signal.aborted && state.conversationId) askgConversationListStore.rememberOpen(state.conversationId);
@@ -1586,7 +1569,7 @@ function ASKGAccountPane({ paneId, focused, width, height, cloudSession }: PaneP
     const turn = state.turns[sourcesTurnIndex];
     const sources = turnSources[sourcesTurnIndex] ?? [];
     if (!turn || openableSources.length === 0 || copyingAnswerRef.current) return;
-    const keepsSourcesLocal = () => !!localOnlyScope(getAppState().config);
+    const keepsSourcesLocal = () => !!cloudDataScope(getAppState().config, cloudSession?.accountId);
     if (keepsSourcesLocal()) {
       notify({ body: "Source links cannot be published while broker data is kept on this device.", type: "info" });
       return;

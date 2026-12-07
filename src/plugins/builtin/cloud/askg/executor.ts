@@ -1,6 +1,6 @@
 import type { MarketContext } from "../../../../cli/types";
 import type { PaneFunctionCatalog } from "../../../../cli/pane-functions/catalog";
-import { localOnlyScope, publicConfig, publicTicker } from "../../../../sync/local-only";
+import { cloudDataScope, isLocalOnlyPortfolio, publicConfig, publicTicker, type LocalOnlyScope } from "../../../../sync/local-only";
 import type { AppConfig } from "../../../../types/config";
 import {
   loadResolvedHeadlessPaneModel,
@@ -72,6 +72,7 @@ export interface ASKGToolExecutorDependencies {
   registry: PaneFunctionCatalog;
   context: MarketContext;
   getConfig?: () => AppConfig;
+  cloudAccountId?: string;
   remoteHandler: InProcessRemoteControlHandler;
   headlessExecutor?: HeadlessToolExecutor;
   undoManager?: ASKGUndoManager;
@@ -363,8 +364,7 @@ function defaultHeadlessExecutor(
   };
 }
 
-function publicHeadlessContext(context: MarketContext, config: AppConfig): MarketContext {
-  const scope = localOnlyScope(config);
+function publicHeadlessContext(context: MarketContext, config: AppConfig, scope: LocalOnlyScope | null): MarketContext {
   if (!scope) return { ...context, config };
   const store = {
     loadAllTickers: async () => (await context.store.loadAllTickers()).map((ticker) => publicTicker(ticker, scope)),
@@ -396,12 +396,13 @@ export function createASKGToolExecutor(
   const manifests = new Map(dependencies.manifests.map((manifest) => [manifest.name, manifest]));
   const now = dependencies.now ?? Date.now;
   const getConfig = () => dependencies.getConfig?.() ?? dependencies.context?.config;
+  const getScope = (config: AppConfig) => cloudDataScope(config, dependencies.cloudAccountId);
   const undoManager = dependencies.undoManager ?? new ASKGUndoManager(dependencies.remoteHandler);
 
   const keepsRemoteCallLocal = (call: ASKGToolCallEvent) => {
     if (manifests.get(call.name)?.source !== "remote-op") return false;
     const config = getConfig();
-    if (!config || !localOnlyScope(config)) return false;
+    if (!config || !getScope(config)) return false;
     const binding = resolveRemoteToolBinding(call.name);
     return binding?.kind !== "resource" || typeof call.args.resource !== "string" || !PUBLIC_APP_RESOURCES.has(call.args.resource);
   };
@@ -409,10 +410,15 @@ export function createASKGToolExecutor(
   const toolData = (binding: RemoteToolBinding, args: Record<string, JsonValue>, data: unknown): unknown => {
     const config = getConfig();
     if (binding.kind === "resource" && args.resource === "app://accounts" && config) {
-      const scope = localOnlyScope(config);
+      const scope = getScope(config);
       if (scope) data = Array.isArray(data) ? data.filter((entry) => (
         isRecord(entry) && typeof entry.brokerInstanceId === "string" && !scope.instanceIds.has(entry.brokerInstanceId)
-      )) : [];
+      )).map((entry) => ({
+        ...entry,
+        portfolioIds: Array.isArray(entry.portfolioIds) ? entry.portfolioIds.filter((id: unknown) => (
+          typeof id === "string" && !isLocalOnlyPortfolio({ id }, scope)
+        )) : [],
+      })) : [];
     }
     return redactRemoteData(binding, args, data);
   };
@@ -526,7 +532,7 @@ export function createASKGToolExecutor(
         if (options.isInView?.() === false) return { status: "denied", note: HIDDEN_TOOL_NOTE };
         if (manifest.source === "headless") {
           const executeHeadless = dependencies.headlessExecutor ?? defaultHeadlessExecutor(
-            dependencies.registry, publicHeadlessContext(dependencies.context, getConfig()),
+            dependencies.registry, publicHeadlessContext(dependencies.context, getConfig(), getScope(getConfig())),
           );
           const loaded = await executeHeadless({ name: call.name, args: call.args, manifest, signal });
           const errors = loaded.errors?.filter(Boolean) ?? [];
@@ -566,7 +572,7 @@ export function createASKGToolExecutor(
           ...(options.confirmed && options.confirmedChange ? { confirmed: options.confirmedChange } : {}),
         });
         if (!response.ok) {
-          if (binding.kind === "resource" && call.args.resource === "app://accounts" && config && localOnlyScope(config)) {
+          if (binding.kind === "resource" && call.args.resource === "app://accounts" && config && getScope(config)) {
             return { status: "error", note: "Broker accounts could not be read." };
           }
           return {
@@ -596,13 +602,13 @@ export function createASKGToolExecutor(
       }, timeoutMs, options.signal);
       if (options.isInView?.() === false) return base({ status: "denied", note: HIDDEN_TOOL_NOTE });
       const current = getConfig();
-      if (keepsRemoteCallLocal(call) || (current && current.brokerInstances !== config?.brokerInstances && localOnlyScope(current))) {
+      if (keepsRemoteCallLocal(call) || (current && current !== config && getScope(current))) {
         return base({ status: "denied", note: LOCAL_ONLY_TOOL_NOTE });
       }
       return base(value);
     } catch (error) {
       const current = getConfig();
-      if (current && current.brokerInstances !== config?.brokerInstances && localOnlyScope(current)) {
+      if (current && current !== config && getScope(current)) {
         return base({ status: "denied", note: LOCAL_ONLY_TOOL_NOTE });
       }
       if (error instanceof ToolTimeoutError) {

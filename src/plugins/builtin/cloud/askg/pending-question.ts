@@ -1,24 +1,36 @@
 import type { AskGloomPaneAttachment } from "../../../../ask-gloom/pane-request";
+import { getVerifiedCloudSession, subscribeVerifiedCloudSession, type VerifiedCloudSession } from "../../../../api-client/verified-session";
+import { createListenerSet } from "../../../../utils/listeners";
 import { createPaneRequestChannel } from "../../shared/pane-request";
 
-/** Hand-off for a question typed at the command bar. */
-const questions = createPaneRequestChannel<string>();
+function createASKGHandoff<T>() {
+  const listeners = createListenerSet();
+  let pending: { value: T } | null = null;
+  return {
+    subscribe: listeners.subscribe,
+    getSnapshot: () => pending,
+    request(value: T | null) {
+      pending = value === null ? null : { value };
+      listeners.notify();
+    },
+    take(request: { value: T }, session: VerifiedCloudSession): boolean {
+      if (request !== pending || session !== getVerifiedCloudSession()) return false;
+      pending = null;
+      listeners.notify();
+      return true;
+    },
+  };
+}
+
+export const askgQuestionHandoff = createASKGHandoff<string>();
+export const askgAttachmentHandoff = createASKGHandoff<AskGloomPaneAttachment>();
 
 export function askGloomQuestion(question: string): void {
   const trimmed = question.trim();
-  if (trimmed) questions.request(trimmed);
+  if (trimmed) askgQuestionHandoff.request(trimmed);
 }
 
-export const subscribeASKGQuestions = questions.subscribe;
-
-/**
- * Hand-off for a pane asked about from its header, its menu or the pane-ask key: the pane opens (or
- * focuses) and starts a new conversation with it.
- */
-const panes = createPaneRequestChannel<AskGloomPaneAttachment>();
-
-export const requestASKGPaneAttachment = panes.request;
-export const subscribeASKGPaneAttachments = panes.subscribe;
+export const requestASKGPaneAttachment = askgAttachmentHandoff.request;
 
 /** Hand-off for the command that edits what Gloom knows about the person: the pane asks, once it is open. */
 const profileEdits = createPaneRequestChannel<true>();
@@ -29,8 +41,12 @@ export function requestASKGProfileEdit(): void {
 
 export const subscribeASKGProfileEdits = profileEdits.subscribe;
 
-export function clearASKGRequests(): void {
-  questions.clear();
-  panes.clear();
+let previousSession = getVerifiedCloudSession();
+subscribeVerifiedCloudSession(() => {
+  const retiring = previousSession;
+  previousSession = getVerifiedCloudSession();
+  if (!retiring) return;
+  askgQuestionHandoff.request(null);
+  askgAttachmentHandoff.request(null);
   profileEdits.clear();
-}
+});

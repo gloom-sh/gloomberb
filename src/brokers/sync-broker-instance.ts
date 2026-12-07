@@ -20,6 +20,7 @@ import {
   resolvePortfolioBrokerId,
 } from "./broker-portfolio-sync";
 import { isSignedInBrokerProfile } from "./signed-in/profile";
+import { foreignSignedInPortfolio, signedInBrokerPortfolioId } from "./signed-in/portfolio-scope";
 import {
   loadTickerMap,
   upsertBrokerPositionTicker,
@@ -35,6 +36,7 @@ export interface SyncBrokerInstanceArgs {
   existingTickers?: Map<string, TickerRecord>;
   resources?: AppResourceStorePort;
   signal?: AbortSignal;
+  cloudAccountId?: string;
   deferPersistence?: boolean;
 }
 
@@ -195,6 +197,7 @@ export async function syncBrokerInstance({
   existingTickers,
   resources,
   signal,
+  cloudAccountId,
   deferPersistence = false,
 }: SyncBrokerInstanceArgs): Promise<SyncBrokerInstanceResult> {
   const instance = getBrokerInstance(config.brokerInstances, instanceId);
@@ -248,7 +251,9 @@ export async function syncBrokerInstance({
   }
 
   // An account another profile holds under its own number stays with it.
-  const heldUnderOwnNumber = accountsHeldUnderOwnNumber(config, instance, brokerAccounts);
+  const outsideAccount = cloudAccountId ? foreignSignedInPortfolio(config.brokerInstances, cloudAccountId) : null;
+  const workingConfig = outsideAccount ? { ...config, portfolios: config.portfolios.filter((portfolio) => !outsideAccount(portfolio)) } : config;
+  const heldUnderOwnNumber = accountsHeldUnderOwnNumber(workingConfig, instance, brokerAccounts);
   if (heldUnderOwnNumber.size > 0) {
     brokerAccounts = brokerAccounts.filter((account) => !heldUnderOwnNumber.has(account.accountId));
     positions = positions.filter((position) => !position.accountId || !heldUnderOwnNumber.has(position.accountId));
@@ -266,6 +271,9 @@ export async function syncBrokerInstance({
 
   const syncedAt = Date.now();
   const portfolioBrokerId = resolvePortfolioBrokerId(instance, broker);
+  const resolvePortfolioId = (current: AppConfig, accountId?: string) => cloudAccountId
+    ? signedInBrokerPortfolioId(instance.id, cloudAccountId, accountId)
+    : findReusableBrokerPortfolioId(current, instance, accountId, portfolioBrokerId);
 
   let nextConfig = config;
   const accountIds = new Set<string>();
@@ -303,13 +311,13 @@ export async function syncBrokerInstance({
   };
   if (accountIds.size > 0) {
     for (const accountId of accountIds) {
-      const portfolioId = findReusableBrokerPortfolioId(nextConfig, instance, accountId, portfolioBrokerId);
+      const portfolioId = resolvePortfolioId(nextConfig, accountId);
       const account = accountMetadata.get(accountId);
       claimPortfolio(portfolioId, account?.name || accountId, account?.currency || "USD", accountId);
     }
   } else if (heldUnderOwnNumber.size === 0 && excluded.size === 0) {
     const defaultAccount = brokerAccounts[0];
-    const portfolioId = findReusableBrokerPortfolioId(nextConfig, instance, defaultAccount?.accountId, portfolioBrokerId);
+    const portfolioId = resolvePortfolioId(nextConfig, defaultAccount?.accountId);
     const fallbackName = defaultAccount?.name || defaultAccount?.accountId || instance.label || broker.name;
     claimPortfolio(portfolioId, fallbackName, defaultAccount?.currency || "USD", defaultAccount?.accountId);
   }
@@ -318,15 +326,15 @@ export async function syncBrokerInstance({
   // The portfolios of the accounts left out, also once Brokers removed them
   // from the config: what any sync of those accounts put there goes.
   const leftOutPortfolioIds = new Set([
-    ...excludedAccountPortfolioIds(config, instance),
+    ...excludedAccountPortfolioIds(workingConfig, instance),
     ...[...excluded].flatMap((accountId) => {
-      const portfolioId = buildBrokerPortfolioId(instance.id, accountId);
+      const portfolioId = cloudAccountId ? signedInBrokerPortfolioId(instance.id, cloudAccountId, accountId) : buildBrokerPortfolioId(instance.id, accountId);
       const owner = config.portfolios.find((portfolio) => portfolio.id === portfolioId)?.brokerInstanceId;
       return !owner || owner === instance.id ? [portfolioId] : [];
     }),
   ]);
   const brokerPortfolioIds = new Set([
-    ...config.portfolios
+    ...workingConfig.portfolios
       .filter((portfolio) => portfolio.brokerInstanceId === instance.id)
       .map((portfolio) => portfolio.id),
     ...portfolioIds,
@@ -347,7 +355,8 @@ export async function syncBrokerInstance({
     })
     : []);
 
-  nextConfig = removeStaleBrokerPortfolios(nextConfig, instance.id, currentPortfolioIds);
+  const retainedPortfolioIds = new Set([...currentPortfolioIds, ...config.portfolios.filter((portfolio) => outsideAccount?.(portfolio)).map(({ id }) => id)]);
+  nextConfig = removeStaleBrokerPortfolios(nextConfig, instance.id, retainedPortfolioIds);
   nextConfig = await maybePersistResolvedBrokerConfig(nextConfig, instance, broker);
   throwIfBrokerImportCancelled(signal);
   nextConfig = markBrokerInstanceSynced(nextConfig, instance.id, syncedAt);
@@ -362,7 +371,7 @@ export async function syncBrokerInstance({
     const cleanedTickers = new Map<string, TickerRecord>();
     for (const ticker of tickers.values()) {
       const cleared = clearBrokerInstanceTickerData(
-        ticker, instance.id, brokerPortfolioIds, takenOverPortfolioIds, clearedPortfolioIds,
+        ticker, instance.id, brokerPortfolioIds, takenOverPortfolioIds, clearedPortfolioIds, outsideAccount,
       );
       const cleanedTicker = clearLeftoverBrokerHoldings(cleared ?? ticker, known) ?? cleared;
       if (!cleanedTicker) continue;
@@ -375,7 +384,7 @@ export async function syncBrokerInstance({
 
     for (const position of positions) {
       throwIfBrokerImportCancelled(signal);
-      const portfolioId = findReusableBrokerPortfolioId(syncedConfig, instance, position.accountId, portfolioBrokerId);
+      const portfolioId = resolvePortfolioId(syncedConfig, position.accountId);
       if (heldElsewhere.has(portfolioId)) continue;
       const { ticker, created } = upsertBrokerPositionTicker({
         tickers,
@@ -417,7 +426,7 @@ export async function syncBrokerInstance({
     if (committed) return;
     throwIfBrokerImportCancelled(signal);
     if (resources) {
-      persistBrokerAccounts(resources, instance, broker, brokerAccounts);
+      persistBrokerAccounts(resources, instance, broker, brokerAccounts, cloudAccountId);
     }
     await Promise.all([...written.addedTickers, ...written.updatedTickers].map((ticker) => (
       tickerRepository.saveTicker(ticker)

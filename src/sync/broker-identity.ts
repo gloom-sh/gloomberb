@@ -1,12 +1,6 @@
 import { brokerInstanceIdOfPortfolio } from "../brokers/broker-portfolio-sync";
+import { brokerPortfolioAccountId } from "../brokers/signed-in/portfolio-scope";
 import type { Portfolio, TickerPosition } from "../types/ticker";
-
-function brokerAccountIdFromPortfolioId(portfolioId: string): string | undefined {
-  const [kind, instanceId, ...accountParts] = portfolioId.split(":");
-  if (kind !== "broker" || !instanceId) return undefined;
-  const accountId = accountParts.join(":").trim();
-  return accountId && accountId !== "default" ? accountId : undefined;
-}
 
 function brokerPortfolioKey(brokerId: string | undefined, accountId: string | undefined): string | undefined {
   if (!brokerId || !accountId) return undefined;
@@ -81,7 +75,7 @@ export function mergeLocalBrokerPortfolioIdentity(
 
   for (const portfolio of syncedPortfolios) {
     const localByStableId = localById.get(portfolio.id);
-    const accountId = brokerAccountIdFromPortfolioId(portfolio.id);
+    const accountId = brokerPortfolioAccountId(portfolio.id);
     const accountCandidates = localByBrokerAccount.get(brokerPortfolioKey(portfolio.brokerId, accountId) ?? "");
     const local = localByStableId?.brokerInstanceId && localByStableId.brokerId === portfolio.brokerId
       ? localByStableId

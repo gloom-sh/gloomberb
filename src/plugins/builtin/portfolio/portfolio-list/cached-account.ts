@@ -1,4 +1,5 @@
 import { logFailure } from "../../../../utils/log-failure";
+import { getVerifiedCloudSession } from "../../../../api-client/verified-session";
 import { peekPersistedBrokerAccounts } from "../../../../brokers/account-cache";
 import { includedBrokerAccounts } from "../../../../brokers/account-choice";
 import type { AppResourceStorePort } from "../../../../core/app-service-ports";
@@ -20,7 +21,7 @@ export function peekCachedBrokerAccounts(
   if (!resources) return brokerAccounts;
   for (const instance of config.brokerInstances) {
     try {
-      const accounts = peekPersistedBrokerAccounts(resources, instance);
+      const accounts = peekPersistedBrokerAccounts(resources, instance, getVerifiedCloudSession()?.accountId);
       // Without the accounts the user left out, as the app shows them.
       if (accounts?.length) brokerAccounts[instance.id] = includedBrokerAccounts(instance, accounts);
     } catch (error) {

@@ -163,6 +163,7 @@ export function PortfolioListPane({ focused, width, height }: PaneProps) {
   const paneInstance = usePaneInstance();
   const appActive = useAppVisible();
   const config = usePaneAppConfig();
+  const brokerCloudAccountId = useAppSelector((state) => state.brokerCloudAccountId);
   const tickersBySymbol = useAppSelector((state) => state.tickers);
   const cachedFinancials = useAppSelector((state) => state.financials);
   const brokerAccounts = useAppSelector((state) => state.brokerAccounts);
@@ -213,8 +214,8 @@ export function PortfolioListPane({ focused, width, height }: PaneProps) {
     [paneInstance?.settings],
   );
   const collectionEntries = useMemo(
-    () => getCollectionEntries(config),
-    [config],
+    () => getCollectionEntries(config, brokerCloudAccountId),
+    [brokerCloudAccountId, config],
   );
   const visibleCollections = useMemo(
     () => resolveScopedCollectionEntries(collectionEntries, paneSettings),

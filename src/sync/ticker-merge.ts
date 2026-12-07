@@ -8,7 +8,7 @@ import {
   clearLeftoverBrokerHoldings,
   type KnownBrokerHoldings,
 } from "../brokers/broker-portfolio-sync";
-import type { LocalOnlyScope } from "./local-only";
+import { isLocalOnlyPortfolio, type LocalOnlyScope } from "./local-only";
 import { mergeLocalBrokerPositionIdentity } from "./broker-identity";
 import { sanitizePosition } from "./sanitize";
 import { isSyncableTicker, sanitizeTickerMetadata } from "./ticker-payload";
@@ -134,14 +134,15 @@ export function mergePulledTicker(
   const portfolios: string[] = [];
   for (const portfolioId of portfolioIds) {
     const brokerSide = merge.brokerPortfolios.get(portfolioId);
-    const takePulled = merge.localOnly?.portfolioIds.has(portfolioId) ? false : brokerSide
+    const retainedHere = merge.localOnly && isLocalOnlyPortfolio({ id: portfolioId }, merge.localOnly);
+    const takePulled = retainedHere ? false : brokerSide
       ? brokerSide === "pulled"
       : !comparable || sameAsStored(
         holdingIn(localPositions, localLinks, portfolioId),
         holdingIn(baselinePositions, baselineLinks, portfolioId),
       );
     const [sidePositions, sideLinks] = takePulled ? [pulledPositions, pulledLinks] : [localPositions, localLinks];
-    if (brokerSide && !merge.localOnly?.portfolioIds.has(portfolioId)) {
+    if (brokerSide && !retainedHere) {
       // A broker's timestamp governs imported holdings, never hand-entered
       // lots. Those use the same edit comparison as a manual portfolio.
       const manualIn = (entries: readonly TickerPosition[]) => entries.filter((position) => (
@@ -178,7 +179,7 @@ export function mergePulledTicker(
  * a broker portfolio whose later sync elsewhere no longer reports the ticker.
  */
 export function withoutUnpulledHoldings(ticker: TickerRecord, merge: PulledTickersMerge): TickerRecord | null {
-  const sold = (portfolioId: string) => merge.brokerPortfolios.get(portfolioId) === "pulled";
+  const sold = (id: string) => (!merge.localOnly || !isLocalOnlyPortfolio({ id }, merge.localOnly)) && merge.brokerPortfolios.get(id) === "pulled";
   const { metadata } = ticker;
   const positions = metadata.positions.filter((position) => position.broker === "manual" || !sold(position.portfolio));
   const held = new Set(positions.map((position) => position.portfolio));

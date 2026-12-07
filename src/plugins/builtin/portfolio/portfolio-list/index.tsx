@@ -1,8 +1,11 @@
 import type { PaneTemplateContext, PaneTemplateInstanceConfig, ShortcutArgError } from "../../../../types/plugin";
+import { getVerifiedCloudSession } from "../../../../api-client/verified-session";
+import { withVisibleBrokerPortfolios } from "../../../../brokers/signed-in/portfolio-scope";
 import type { PluginModule } from "../../plugin-module";
 import { unknownCollectionArgError } from "../../../../portfolio/collection-name";
 import {
   buildPortfolioPaneSettingsDef,
+  getCollectionEntries,
   getPortfolioPaneSettings,
   resolveCollectionPaneId,
 } from "./settings";
@@ -16,21 +19,18 @@ import {
 } from "../../../../state/hooks/live-streaming";
 
 function resolveCollectionIdForKind(context: PaneTemplateContext, kind: "portfolio" | "watchlist"): string | null {
+  const collections = getCollectionEntries(context.config).filter((entry) => entry.kind === kind);
   if (context.activeCollectionId) {
-    const matchesKind = kind === "portfolio"
-      ? context.config.portfolios.some((portfolio) => portfolio.id === context.activeCollectionId)
-      : context.config.watchlists.some((watchlist) => watchlist.id === context.activeCollectionId);
+    const matchesKind = collections.some((entry) => entry.id === context.activeCollectionId);
     if (matchesKind) return context.activeCollectionId;
   }
 
-  return kind === "portfolio"
-    ? (context.config.portfolios[0]?.id ?? null)
-    : (context.config.watchlists[0]?.id ?? null);
+  return collections[0]?.id ?? null;
 }
 
 /** `PF Nope`: no portfolio or watchlist has that name or id, so the bar names those that do. */
 function unknownCollectionArg(arg: string, context: PaneTemplateContext): ShortcutArgError | null {
-  return unknownCollectionArgError(arg, [...context.config.portfolios, ...context.config.watchlists], "portfolio or watchlist", undefined, { prefix: true });
+  return unknownCollectionArgError(arg, getCollectionEntries(context.config), "portfolio or watchlist", undefined, { prefix: true });
 }
 
 function createCollectionPaneInstance(
@@ -39,7 +39,8 @@ function createCollectionPaneInstance(
   argument?: string,
 ): PaneTemplateInstanceConfig | null {
   // `PF Retirement` (or `shot PF Retirement`) opens the collection it names, or the one whose name starts so (`PF ret`).
-  const named = argument?.trim() ? findCollection(context.config, argument, { prefix: true }) : null;
+  const config = withVisibleBrokerPortfolios(context.config, getVerifiedCloudSession()?.accountId);
+  const named = argument?.trim() ? findCollection(config, argument, { prefix: true }) : null;
   const collectionId = named && (!kind || named.kind === kind)
     ? named.id
     // PF alone is the portfolio: the one in view, else the first, and a watchlist only where there is no portfolio.
@@ -109,7 +110,7 @@ export const portfolioListModule: PluginModule = {
       label: "New Portfolio Pane",
       description: "Open another portfolio list pane",
       keywords: ["new", "portfolio", "pane", "list"],
-      canCreate: (context) => context.config.portfolios.length > 0,
+      canCreate: (context) => resolveCollectionIdForKind(context, "portfolio") !== null,
       createInstance: (context) => createCollectionPaneInstance(context, "portfolio"),
     },
     {

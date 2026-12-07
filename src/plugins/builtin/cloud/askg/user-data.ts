@@ -1,7 +1,7 @@
 import type { AppConfig } from "../../../../types/config";
 import type { TickerRecord } from "../../../../types/ticker";
 import type { BrokerAccount } from "../../../../types/trading";
-import { localOnlyScope, publicConfig } from "../../../../sync/local-only";
+import { cloudDataScope, publicConfig } from "../../../../sync/local-only";
 import { describePortfolioTab } from "../../portfolio/analytics/portfolio-selection";
 import type { ASKGUserData } from "./protocol";
 
@@ -14,6 +14,7 @@ const MAX_NAME_LENGTH = 60;
 
 interface UserDataSource {
   config: Pick<AppConfig, "portfolios" | "watchlists" | "brokerInstances">;
+  cloudAccountId?: string;
   /** Accounts each broker connection reported, keyed by broker instance id. */
   brokerAccounts?: Readonly<Record<string, readonly BrokerAccount[]>>;
   /** Local tickers, for watchlist sizes. */
@@ -45,8 +46,8 @@ function watchlistCounts(tickers: Iterable<TickerRecord> | undefined): Map<strin
  * watchlist and broker account by the id tools take and the name the user
  * sees. Undefined when there is nothing to send.
  */
-export function buildASKGUserData({ config: sourceConfig, brokerAccounts, tickers }: UserDataSource): ASKGUserData | undefined {
-  const config = publicConfig(sourceConfig, localOnlyScope(sourceConfig));
+export function buildASKGUserData({ config: sourceConfig, cloudAccountId, brokerAccounts, tickers }: UserDataSource): ASKGUserData | undefined {
+  const config = publicConfig(sourceConfig, cloudDataScope(sourceConfig, cloudAccountId));
   const portfolios = config.portfolios.flatMap((portfolio) => {
     const id = usableId(portfolio.id);
     if (!id) return [];

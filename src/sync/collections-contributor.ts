@@ -11,6 +11,7 @@ import { mergeSuffixedListings, moveTargetWeights } from "../portfolio/suffixed-
 import { moveWatchlistGroupSymbols } from "../portfolio/watchlist-groups";
 import { knownBrokerHoldings } from "../brokers/broker-portfolio-sync";
 import {
+  cloudDataScope,
   localOnlyScope,
   publicConfig,
   publicMarketData,
@@ -72,7 +73,7 @@ export const coreCollectionsSyncContributor: SyncContributor = {
   collect: async ({ state, isLocalMarketData }) => {
     // Connections the user keeps on this device stay here, with their portfolios, account values and
     // positions; so do the quotes and bars of a source that keeps its market data local.
-    const scope = localOnlyScope(state.config);
+    const scope = state.brokerCloudAccountId ? cloudDataScope(state.config, state.brokerCloudAccountId) : localOnlyScope(state.config);
     const config = publicConfig(state.config, scope);
     const tickers = publicTickers(state.tickers, scope);
     return collectCoreCollectionsPayload(
@@ -86,7 +87,8 @@ export const coreCollectionsSyncContributor: SyncContributor = {
   },
   apply: async (payload, { snapshot, baselinePayload, baselineState, getState, isCurrent, dispatch, tickerRepository }) => {
     if (!isRecord(payload)) return;
-    const scope = localOnlyScope(getState().config);
+    const { config, brokerCloudAccountId } = getState();
+    const scope = brokerCloudAccountId ? cloudDataScope(config, brokerCloudAccountId) : localOnlyScope(config);
     hydrateProfileAnalytics(payload);
     if (!isCurrent()) return;
     // The config contributor applies first, so this is the config this pull left.

@@ -1,5 +1,7 @@
 import { logFailure } from "../../utils/log-failure";
 import type { Dispatch } from "react";
+import { getVerifiedCloudSession } from "../../api-client/verified-session";
+import { isSignedInBrokerProfile } from "../../brokers/signed-in/profile";
 import {
   clearPersistedBrokerAccounts,
   getBrokerAccountCacheSourceKey,
@@ -147,6 +149,8 @@ export function bindPluginRegistryRuntimeAccess({
 
       const broker = pluginRegistry.brokers.get(instance.brokerType);
       if (!broker) throw new Error(`Broker "${instance.brokerType}" is not available.`);
+      const session = isSignedInBrokerProfile(instance) ? getVerifiedCloudSession() : null;
+      if (isSignedInBrokerProfile(instance) && !session) throw new Error("Sign in to Gloom Cloud to connect this broker.");
 
       const valid = await broker.validate(instance).catch(logFailure("app.runtime.plugin-bindings", "Broker setup validation failed", false));
       if (!valid) throw new Error(`${broker.name} setup is incomplete.`);
@@ -154,7 +158,7 @@ export function bindPluginRegistryRuntimeAccess({
       await broker.connect?.(instance);
       if (broker.listAccounts) {
         const accounts = accountsShownFor(stateRef.current.config, instance, await broker.listAccounts(instance));
-        dispatch({ type: "SET_BROKER_ACCOUNTS", instanceId, accounts });
+        if (!session?.signal.aborted) dispatch({ type: "SET_BROKER_ACCOUNTS", instanceId, accounts, cloudAccountId: session?.accountId });
       }
     },
 
@@ -163,7 +167,7 @@ export function bindPluginRegistryRuntimeAccess({
       if (currentInstance && options.excludedAccounts) {
         // The accounts the profile shows now, as its last sync left them.
         const shown = stateRef.current.brokerAccounts[instanceId]
-          ?? peekPersistedBrokerAccounts(pluginRegistry.persistence.resources, currentInstance)
+          ?? peekPersistedBrokerAccounts(pluginRegistry.persistence.resources, currentInstance, getVerifiedCloudSession()?.accountId)
           ?? [];
         assertKeepsAnAccount(currentInstance, shown, options.excludedAccounts);
       }
@@ -192,7 +196,7 @@ export function bindPluginRegistryRuntimeAccess({
         && currentInstance.brokerType === nextInstance.brokerType
         && getBrokerAccountCacheSourceKey(currentInstance, broker) !== getBrokerAccountCacheSourceKey(nextInstance, broker);
       if (shouldClearBrokerAccounts) {
-        clearPersistedBrokerAccounts(pluginRegistry.persistence.resources, currentInstance);
+        clearPersistedBrokerAccounts(pluginRegistry.persistence.resources, currentInstance, getVerifiedCloudSession()?.accountId);
       }
       const updatedConfig = {
         ...stateRef.current.config,
@@ -213,7 +217,7 @@ export function bindPluginRegistryRuntimeAccess({
       const instance = getBrokerInstance(stateRef.current.config.brokerInstances, instanceId);
       if (!instance) return;
 
-      clearPersistedBrokerAccounts(pluginRegistry.persistence.resources, instance);
+      clearPersistedBrokerAccounts(pluginRegistry.persistence.resources, instance, getVerifiedCloudSession()?.accountId);
 
       // Best effort: an adapter that throws, rejects or never answers (a desktop
       // call to a busy Bun process) must not keep the profile.
