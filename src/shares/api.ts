@@ -66,7 +66,8 @@ function withoutItem(payload: SharePayload): SharePayload | null {
   return payload.kind === "pane" && payload.item ? { kind: "pane", data: payload.data } : null;
 }
 
-export async function createShare(payload: SharePayload, fetchImpl?: ShareFetch): Promise<CreatedShare> {
+export async function createShare(payload: SharePayload, fetchImpl?: ShareFetch, signal?: AbortSignal): Promise<CreatedShare> {
+  signal?.throwIfAborted();
   const validated = parseSharePayload(payload);
   if (!validated) throw new Error("Invalid share payload.");
   let body: unknown;
@@ -76,8 +77,10 @@ export async function createShare(payload: SharePayload, fetchImpl?: ShareFetch)
       credentials: "include",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(share),
+      signal,
     });
     let response = await post(validated);
+    signal?.throwIfAborted();
     const plain = response.status === 400 ? withoutItem(validated) : null;
     if (plain) response = await post(plain);
     if (!response.ok) {
@@ -90,13 +93,15 @@ export async function createShare(payload: SharePayload, fetchImpl?: ShareFetch)
     // Public share pages only read/delete through fetch. Load the signed-in
     // client when an interactive app creates a share, not on every public view.
     const { apiClient } = await import("../api-client").catch((error: unknown) => { throw shareFailed(error); });
+    signal?.throwIfAborted();
     try {
       try {
-        body = await apiClient.createTerminalShare(validated);
+        body = await apiClient.createTerminalShare(validated, signal);
       } catch (error) {
+        signal?.throwIfAborted();
         const plain = error instanceof ApiRequestError && error.status === 400 ? withoutItem(validated) : null;
         if (!plain) throw error;
-        body = await apiClient.createTerminalShare(plain);
+        body = await apiClient.createTerminalShare(plain, signal);
       }
     } catch (error) {
       if (error instanceof ApiRequestError && error.status === 401) throw new Error("Sign in to Gloom Cloud to share.");
@@ -106,6 +111,7 @@ export async function createShare(payload: SharePayload, fetchImpl?: ShareFetch)
       throw shareFailed(error);
     }
   }
+  signal?.throwIfAborted();
   if (!body || typeof body !== "object") throw new Error("The share service returned an invalid response.");
   const { id, expiresAt } = body as Record<string, unknown>;
   if (typeof id !== "string" || !SHARE_ID.test(id) || !validDate(expiresAt)) {

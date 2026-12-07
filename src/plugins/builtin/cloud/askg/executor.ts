@@ -1,5 +1,7 @@
 import type { MarketContext } from "../../../../cli/types";
 import type { PaneFunctionCatalog } from "../../../../cli/pane-functions/catalog";
+import { localOnlyScope, publicConfig, publicTicker } from "../../../../sync/local-only";
+import type { AppConfig } from "../../../../types/config";
 import {
   loadResolvedHeadlessPaneModel,
   serializeHeadlessPaneResult,
@@ -47,6 +49,7 @@ import {
   type InProcessRemoteControlHandler,
 } from "./undo";
 import { logFailure } from "../../../../utils/log-failure";
+import { isRecord } from "../../../../utils/guards";
 import { describeConfirmedOperation, FieldEdits, planUiCall, UiCallRefusal, type UiCallPlan } from "../terminal-relay/policy";
 
 interface HeadlessExecution {
@@ -68,6 +71,7 @@ export interface ASKGToolExecutorDependencies {
   manifests: readonly ClientToolManifest[];
   registry: PaneFunctionCatalog;
   context: MarketContext;
+  getConfig?: () => AppConfig;
   remoteHandler: InProcessRemoteControlHandler;
   headlessExecutor?: HeadlessToolExecutor;
   undoManager?: ASKGUndoManager;
@@ -84,6 +88,7 @@ interface ASKGToolExecutionOptions {
   gate?: ASKGToolGate;
   /** One of Ask Gloom's confirmations waits for the person. */
   promptOpen?: () => boolean;
+  isInView?: () => boolean;
 }
 
 /**
@@ -128,6 +133,11 @@ export interface ASKGToolExecutor {
 
 /** A dry run answers from local state and at most one search. */
 const PREVIEW_TIMEOUT_MS = 3_000;
+export const HIDDEN_TOOL_NOTE = "Show Ask Gloom before it can run tools in this window.";
+const LOCAL_ONLY_TOOL_NOTE = "This tool cannot separate data kept on this device.";
+const PUBLIC_APP_RESOURCES = new Set([
+  "app://pane-types", "app://pane-templates", "app://commands", "app://capabilities", "app://remote/help", "app://accounts",
+]);
 
 interface ExecutionValue {
   status: ToolResultStatus;
@@ -353,6 +363,19 @@ function defaultHeadlessExecutor(
   };
 }
 
+function publicHeadlessContext(context: MarketContext, config: AppConfig): MarketContext {
+  const scope = localOnlyScope(config);
+  if (!scope) return { ...context, config };
+  const store = {
+    loadAllTickers: async () => (await context.store.loadAllTickers()).map((ticker) => publicTicker(ticker, scope)),
+    loadTicker: async (id: string) => {
+      const ticker = await context.store.loadTicker(id);
+      return ticker ? publicTicker(ticker, scope) : null;
+    },
+  } as MarketContext["store"];
+  return { ...context, config: publicConfig(config, scope), store };
+}
+
 /**
  * What Gloom reads is the function's compact form when it has one: the view
  * that was asked for rather than every view and the full model. `fn` and the
@@ -372,9 +395,27 @@ export function createASKGToolExecutor(
 ): ASKGToolExecutor {
   const manifests = new Map(dependencies.manifests.map((manifest) => [manifest.name, manifest]));
   const now = dependencies.now ?? Date.now;
-  const executeHeadless = dependencies.headlessExecutor
-    ?? defaultHeadlessExecutor(dependencies.registry, dependencies.context);
+  const getConfig = () => dependencies.getConfig?.() ?? dependencies.context?.config;
   const undoManager = dependencies.undoManager ?? new ASKGUndoManager(dependencies.remoteHandler);
+
+  const keepsRemoteCallLocal = (call: ASKGToolCallEvent) => {
+    if (manifests.get(call.name)?.source !== "remote-op") return false;
+    const config = getConfig();
+    if (!config || !localOnlyScope(config)) return false;
+    const binding = resolveRemoteToolBinding(call.name);
+    return binding?.kind !== "resource" || typeof call.args.resource !== "string" || !PUBLIC_APP_RESOURCES.has(call.args.resource);
+  };
+
+  const toolData = (binding: RemoteToolBinding, args: Record<string, JsonValue>, data: unknown): unknown => {
+    const config = getConfig();
+    if (binding.kind === "resource" && args.resource === "app://accounts" && config) {
+      const scope = localOnlyScope(config);
+      if (scope) data = Array.isArray(data) ? data.filter((entry) => (
+        isRecord(entry) && typeof entry.brokerInstanceId === "string" && !scope.instanceIds.has(entry.brokerInstanceId)
+      )) : [];
+    }
+    return redactRemoteData(binding, args, data);
+  };
 
   const readResource = async (resource: string, signal?: AbortSignal): Promise<unknown> => {
     const response = await runWithDeadline(
@@ -398,12 +439,14 @@ export function createASKGToolExecutor(
     { promptOpen, signal }: { promptOpen: boolean; signal?: AbortSignal },
   ): Promise<ASKGToolGate | null> => {
     if (manifests.get(call.name)?.source !== "remote-op") return null;
+    if (keepsRemoteCallLocal(call)) return { kind: "refusal", message: LOCAL_ONLY_TOOL_NOTE };
     const binding = resolveRemoteToolBinding(call.name);
     if (binding?.kind !== "operation") return null;
     const read = (resource: string) => readResource(resource, signal);
     try {
       const plan = await planUiCall(binding.operation, call.args, { read, promptOpen, edits: editsOf(call.turnId) });
       if (plan) {
+        if (keepsRemoteCallLocal(call)) return { kind: "refusal", message: LOCAL_ONLY_TOOL_NOTE };
         return plan.confirm
           ? {
             kind: "ask",
@@ -414,6 +457,7 @@ export function createASKGToolExecutor(
           : { kind: "silent", recheck: plan.recheck };
       }
       const described = await describeConfirmedOperation(binding.operation, call.args, read);
+      if (keepsRemoteCallLocal(call)) return { kind: "refusal", message: LOCAL_ONLY_TOOL_NOTE };
       if (!described) return null;
       const recheck = described.recheck;
       return {
@@ -434,7 +478,8 @@ export function createASKGToolExecutor(
   ): Promise<ToolResultPayload> => {
     const startedAt = now();
     // Whatever leaves the app, a pane function's rows included, without a credential the config stores.
-    const credentials = storedCredentials(dependencies.context?.config);
+    const config = getConfig();
+    const credentials = storedCredentials(config);
     const base = (value: ExecutionValue): ToolResultPayload => withBoundedPayload({
       turnId: call.turnId,
       toolCallId: call.toolCallId,
@@ -452,6 +497,8 @@ export function createASKGToolExecutor(
     if (!manifest) {
       return base({ status: "denied", note: `Tool "${call.name}" was not advertised by this client.` });
     }
+    if (options.isInView?.() === false) return base({ status: "denied", note: HIDDEN_TOOL_NOTE });
+    if (keepsRemoteCallLocal(call)) return base({ status: "denied", note: LOCAL_ONLY_TOOL_NOTE });
     if (call.writeTier !== manifest.writeTier) {
       return base({
         status: "denied",
@@ -476,7 +523,11 @@ export function createASKGToolExecutor(
     const timeoutMs = Math.min(toolExecutionTimeoutMs(manifest), toolCallRemainingMs(call, now()));
     try {
       const value = await runWithDeadline(async (signal): Promise<ExecutionValue> => {
+        if (options.isInView?.() === false) return { status: "denied", note: HIDDEN_TOOL_NOTE };
         if (manifest.source === "headless") {
+          const executeHeadless = dependencies.headlessExecutor ?? defaultHeadlessExecutor(
+            dependencies.registry, publicHeadlessContext(dependencies.context, getConfig()),
+          );
           const loaded = await executeHeadless({ name: call.name, args: call.args, manifest, signal });
           const errors = loaded.errors?.filter(Boolean) ?? [];
           return {
@@ -505,6 +556,8 @@ export function createASKGToolExecutor(
         // The last look before it acts: the screen may have changed while the person decided.
         const stale = await screenGate?.recheck(promptOpen());
         if (stale) return { status: "denied", note: stale };
+        if (options.isInView?.() === false) return { status: "denied", note: HIDDEN_TOOL_NOTE };
+        if (keepsRemoteCallLocal(call)) return { status: "denied", note: LOCAL_ONLY_TOOL_NOTE };
         // Nothing that changes the app runs while one of Ask Gloom's questions waits.
         if (manifest.writeTier !== "read" && promptOpen()) return { status: "denied", note: CONFIRMATION_WAITING_NOTE };
 
@@ -513,6 +566,9 @@ export function createASKGToolExecutor(
           ...(options.confirmed && options.confirmedChange ? { confirmed: options.confirmedChange } : {}),
         });
         if (!response.ok) {
+          if (binding.kind === "resource" && call.args.resource === "app://accounts" && config && localOnlyScope(config)) {
+            return { status: "error", note: "Broker accounts could not be read." };
+          }
           return {
             status: "error",
             result: redactRemoteData(binding, call.args, { code: response.error.code, ...(response.error.details !== undefined ? { details: response.error.details } : {}) }),
@@ -528,17 +584,27 @@ export function createASKGToolExecutor(
             undoNote = capToolNote(`Undo is unavailable: ${toolErrorNote(error)}`);
           }
         }
+        const result = toolData(binding, call.args, response.data);
         return {
           status: "ok",
-          result: redactRemoteData(binding, call.args, response.data),
-          rowCount: inferRemoteRowCount(response.data),
+          result,
+          rowCount: inferRemoteRowCount(result),
           ...(undoNote ? { note: undoNote } : {}),
           ...(response.rev ? { rev: response.rev } : response.state?.rev ? { rev: response.state.rev } : {}),
           ...(undoToken ? { undoToken } : {}),
         };
       }, timeoutMs, options.signal);
+      if (options.isInView?.() === false) return base({ status: "denied", note: HIDDEN_TOOL_NOTE });
+      const current = getConfig();
+      if (keepsRemoteCallLocal(call) || (current && current.brokerInstances !== config?.brokerInstances && localOnlyScope(current))) {
+        return base({ status: "denied", note: LOCAL_ONLY_TOOL_NOTE });
+      }
       return base(value);
     } catch (error) {
+      const current = getConfig();
+      if (current && current.brokerInstances !== config?.brokerInstances && localOnlyScope(current)) {
+        return base({ status: "denied", note: LOCAL_ONLY_TOOL_NOTE });
+      }
       if (error instanceof ToolTimeoutError) {
         return base({ status: "timeout", note: "Tool call timed out." });
       }
@@ -552,6 +618,7 @@ export function createASKGToolExecutor(
   const preview = async (call: ASKGToolCallEvent, signal?: AbortSignal): Promise<ASKGToolPreview | null> => {
     const manifest = manifests.get(call.name);
     if (!manifest || manifest.source !== "remote-op" || manifest.confirm !== "always") return null;
+    if (keepsRemoteCallLocal(call)) return { kind: "refusal", message: LOCAL_ONLY_TOOL_NOTE };
     const binding = resolveRemoteToolBinding(call.name);
     if (binding?.kind !== "operation") return null;
     try {
@@ -560,6 +627,7 @@ export function createASKGToolExecutor(
         PREVIEW_TIMEOUT_MS,
         signal,
       );
+      if (keepsRemoteCallLocal(call)) return { kind: "refusal", message: LOCAL_ONLY_TOOL_NOTE };
       if (!response.ok) return { kind: "refusal", message: response.error.message };
       const data = response.data as { summary?: unknown; confirmKey?: unknown; changes?: unknown } | null;
       if (typeof data?.summary !== "string" || typeof data.confirmKey !== "string") return null;

@@ -3,6 +3,7 @@ export interface PaneRequestChannel<T> {
   request(value: T): void;
   /** Receives later requests, plus the one held for a pane that was not open yet. */
   subscribe(listener: (value: T) => void): () => void;
+  clear(): void;
 }
 
 /**
@@ -13,6 +14,9 @@ export function createPaneRequestChannel<T>(): PaneRequestChannel<T> {
   const listeners = new Set<(value: T) => void>();
   let pending: { value: T } | null = null;
   return {
+    clear() {
+      pending = null;
+    },
     request(value) {
       if (listeners.size === 0) {
         pending = { value };

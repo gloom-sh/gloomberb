@@ -17,6 +17,7 @@ export interface TextPromptDialogProps extends PromptContext<string> {
   /** Label above the field. */
   label?: string;
   initialValue?: string;
+  signal?: AbortSignal;
   placeholder?: string;
   /** The primary button. */
   confirmLabel?: string;
@@ -39,6 +40,7 @@ export function TextPromptDialog({
   body,
   label,
   initialValue = "",
+  signal,
   placeholder,
   confirmLabel = "Save",
   multiline = false,
@@ -52,6 +54,12 @@ export function TextPromptDialog({
   const inputRef = useRef<InputRenderable | null>(null);
   const textareaRef = useRef<TextareaRenderable | null>(null);
   const [value, setValue] = useState(initialValue);
+
+  useEffect(() => {
+    if (signal?.aborted) dismiss();
+    else signal?.addEventListener("abort", dismiss, { once: true });
+    return () => signal?.removeEventListener("abort", dismiss);
+  }, [dismiss, signal]);
 
   useEffect(() => {
     (multiline ? textareaRef.current : inputRef.current)?.focus?.();
@@ -68,6 +76,7 @@ export function TextPromptDialog({
   // The one-line field submits the text it holds, which can be ahead of the
   // last render when Enter arrives with the typing (a paste, a fast typist).
   const submit = (text: string) => {
+    if (signal?.aborted) return;
     const trimmed = text.trim();
     if (trimmed || allowEmpty) resolve(trimmed);
   };

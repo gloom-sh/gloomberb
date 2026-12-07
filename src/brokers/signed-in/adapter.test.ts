@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { ApiRequestError } from "../../api-client/errors";
 import type { BrokerInstanceConfig } from "../../types/config";
-import { createSignedInBrokerAdapter } from "./adapter";
+import { createSignedInBrokerAdapter as createAdapter, type SignedInBrokerAdapterDeps } from "./adapter";
 import type { SignedInBroker } from "./client";
 
 const IBKR: SignedInBroker = {
@@ -12,6 +12,11 @@ const IBKR: SignedInBroker = {
 
 // Synced from another device: the broker is only in connectionMode.
 const instance: BrokerInstanceConfig = { id: "ibkr-main", brokerType: "signed-in", label: "IBKR", connectionMode: "ibkr", config: {} };
+
+function createSignedInBrokerAdapter(deps: Partial<SignedInBrokerAdapterDeps>) {
+  const { signal } = new AbortController();
+  return createAdapter({ getSessionSignal: () => signal, ...deps });
+}
 
 function adapterAnswering(answer: (path: string) => unknown, brokers: SignedInBroker[] = [IBKR]) {
   const requests: string[] = [];
@@ -30,6 +35,36 @@ function adapterAnswering(answer: (path: string) => unknown, brokers: SignedInBr
 }
 
 describe("signedInBrokerAdapter", () => {
+  test("a replacement session cannot join or reuse a previous account's broker reads", async () => {
+    let session = new AbortController();
+    const oldSession = session;
+    const lateRead = Promise.withResolvers<unknown>();
+    const requests: AbortSignal[] = [];
+    const adapter = createSignedInBrokerAdapter({
+      getSessionSignal: () => session.signal,
+      request: async <T,>(_broker: string, _path: string, options?: { signal?: AbortSignal }) => {
+        requests.push(options!.signal!);
+        if (requests.length === 2) return await lateRead.promise as T;
+        const accountId = requests.length === 1 ? "account-a" : "account-b";
+        return { accounts: [{ accountId }], positions: [] } as T;
+      },
+    });
+    expect(await adapter.listAccounts!(instance)).toEqual([{ accountId: "account-a" }]);
+    const cached = adapter.listAccounts!(instance);
+    const pending = adapter.importPortfolioSnapshot!(instance);
+    const cachedOutcome = cached.catch((error: unknown) => error);
+    const pendingOutcome = pending.catch((error: unknown) => error);
+    oldSession.abort();
+    session = new AbortController();
+
+    expect(requests[1]?.aborted).toBe(true);
+    expect(await adapter.listAccounts!(instance)).toEqual([{ accountId: "account-b" }]);
+    lateRead.resolve({ accounts: [{ accountId: "account-a" }], positions: [] });
+    expect(await cachedOutcome).toMatchObject({ name: "AbortError" });
+    expect(await pendingOutcome).toMatchObject({ name: "AbortError" });
+    expect(await adapter.listAccounts!(instance)).toEqual([{ accountId: "account-b" }]);
+    expect(requests).toEqual([oldSession.signal, oldSession.signal, session.signal]);
+  });
   test("says what to do for each failure and keeps the last result as the profile's status", async () => {
     const cases: Array<[number, string, { needsSignIn?: true }]> = [
       [401, "Sign in to Gloom first, then connect Interactive Brokers.", { needsSignIn: true }],

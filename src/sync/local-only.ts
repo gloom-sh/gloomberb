@@ -37,7 +37,7 @@ export function isLocalOnlyPortfolio(portfolio: Pick<Portfolio, "id" | "brokerIn
 }
 
 function isLocalOnlyPosition(position: Pick<TickerPosition, "portfolio" | "brokerInstanceId">, scope: LocalOnlyScope): boolean {
-  return scope.portfolioIds.has(position.portfolio) || !!position.brokerInstanceId && scope.instanceIds.has(position.brokerInstanceId);
+  return isLocalOnlyPortfolio({ id: position.portfolio, brokerInstanceId: position.brokerInstanceId }, scope);
 }
 
 function isLocalOnlyContract(contract: Pick<BrokerContractRef, "brokerInstanceId">, scope: LocalOnlyScope): boolean {
@@ -54,11 +54,11 @@ export function publicConfig<T extends Pick<AppConfig, "brokerInstances" | "port
 }
 
 /** The ticker as Cloud sync may see it: without positions, portfolios or contracts of connections kept on this device. */
-function publicTicker(ticker: TickerRecord, scope: LocalOnlyScope | null): TickerRecord {
+export function publicTicker(ticker: TickerRecord, scope: LocalOnlyScope | null): TickerRecord {
   if (!scope) return ticker;
   const { metadata } = ticker;
   const positions = metadata.positions.filter((position) => !isLocalOnlyPosition(position, scope));
-  const portfolios = metadata.portfolios.filter((id) => !scope.portfolioIds.has(id));
+  const portfolios = metadata.portfolios.filter((id) => !isLocalOnlyPortfolio({ id }, scope));
   const contracts = metadata.broker_contracts?.filter((contract) => !isLocalOnlyContract(contract, scope));
   if (positions.length === metadata.positions.length && portfolios.length === metadata.portfolios.length
     && contracts?.length === metadata.broker_contracts?.length) return ticker;

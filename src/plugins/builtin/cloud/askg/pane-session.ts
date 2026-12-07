@@ -1,7 +1,10 @@
 import { apiClient } from "../../../../api-client";
+import { getVerifiedCloudSession, subscribeVerifiedCloudSession, type VerifiedCloudSession } from "../../../../api-client/verified-session";
 import type { RemoteControlHandler } from "../../../../remote/app-host";
 import type { AppAction, AppState } from "../../../../state/app/context";
 import type { AppConfig } from "../../../../types/config";
+import { clearPaneSessions } from "../../../../state/pane-session";
+import { localOnlyScope } from "../../../../sync/local-only";
 import { getCurrentPluginTarget } from "../../../current-target";
 import { getSharedRegistry } from "../../../registry";
 import type { PluginRegistry } from "../../../registry";
@@ -14,8 +17,16 @@ import { attachedPaneContext, type ASKGAttachedPane } from "./pane-attachment";
 import { askProfile } from "./profile";
 import { ASKGUndoManager } from "./undo";
 import { buildASKGUserData } from "./user-data";
+import { clearASKGRequests } from "./pending-question";
+import { setAskFullViewAttention } from "./full-view";
 
 const CLIENT_VERSION = "1";
+
+subscribeVerifiedCloudSession(() => {
+  clearPaneSessions("askg:");
+  clearASKGRequests();
+  setAskFullViewAttention(false);
+});
 
 function clientKind(): "tui" | "desktop" | "web" {
   const target = getCurrentPluginTarget();
@@ -46,6 +57,7 @@ export interface ASKGPaneBindings {
   dispatch: (action: AppAction) => void;
   /** The ticker open beside the pane and the pane's own id, read when a question is sent. */
   context: { symbol: string | null; paneId: string };
+  inView?: boolean;
 }
 
 /** The conversation an Ask Gloom pane is in: the transcript on screen and the answer still coming in. */
@@ -70,6 +82,7 @@ function reportBusy(session: ASKGPaneSession, busy: boolean): void {
 export function createASKGPaneSession(
   initial: ASKGPaneBindings,
   controllerOptions: Partial<ASKGControllerOptions> = {},
+  cloudSession: VerifiedCloudSession | null = getVerifiedCloudSession(),
 ): ASKGPaneSession {
   const bindings = { ...initial };
   const attached: ASKGPaneSession["attached"] = { current: null };
@@ -82,12 +95,16 @@ export function createASKGPaneSession(
   });
   const controller = new ASKGSessionController({
     transport: apiClient.askg,
+    accountSignal: cloudSession?.signal,
+    canAsk: () => !!cloudSession && !cloudSession.signal.aborted,
+    isInView: () => bindings.inView !== false,
     loadManifest: () => loadASKGClientManifest(),
     getExecutor: (manifest: ASKGControllerManifest) => {
       const handler = bindings.remoteHandler;
       if (!handler) return null;
       return createASKGRendererToolExecutor({
         config: bindings.config,
+        getConfig: () => bindings.getAppState().config,
         remoteHandler: handler,
         manifest: {
           tools: manifest.tools,
@@ -106,7 +123,7 @@ export function createASKGPaneSession(
         brokerAccounts: state.brokerAccounts,
         tickers: state.tickers.values(),
       });
-      const profile = askProfile(state.config);
+      const profile = askProfile(state.config, cloudSession?.accountId);
       const panes = drawablePanes();
       // Who is asking, and what this app draws in an answer, go with every question, whatever it is about.
       const person = {
@@ -117,7 +134,7 @@ export function createASKGPaneSession(
       const pane = attached.current;
       // An attached pane is what the question is about: its function, its
       // symbol and, once that may go, what it shows.
-      if (pane) return { ...attachedPaneContext(pane), ...person };
+      if (pane) return { ...attachedPaneContext(pane, localOnlyScope(state.config)), ...person };
       return {
         ...(bindings.context.symbol ? { symbol: bindings.context.symbol } : {}),
         paneId: bindings.context.paneId,
@@ -135,6 +152,7 @@ export function createASKGPaneSession(
 
 /** The pane was closed: the answer coming in stops with it. */
 export function disposeASKGPaneSession(session: ASKGPaneSession): void {
+  session.attached.current = null;
   session.controller.dispose();
   reportBusy(session, false);
 }

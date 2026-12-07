@@ -28,3 +28,9 @@ export function requestASKGProfileEdit(): void {
 }
 
 export const subscribeASKGProfileEdits = profileEdits.subscribe;
+
+export function clearASKGRequests(): void {
+  questions.clear();
+  panes.clear();
+  profileEdits.clear();
+}

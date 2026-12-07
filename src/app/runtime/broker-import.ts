@@ -7,6 +7,8 @@ import {
   throwIfBrokerImportCancelled,
 } from "../../brokers/sync-broker-instance";
 import type { SyncBrokerInstanceResult } from "../../brokers/sync-broker-instance";
+import { getVerifiedCloudSession, type VerifiedCloudSession } from "../../api-client/verified-session";
+import { SIGNED_IN_BROKER_TYPE } from "../../brokers/signed-in/profile";
 import { BrokerSyncCoordinator } from "../../brokers/sync-coordinator";
 import type { AppTickerRepositoryPort } from "../../core/app-service-ports";
 import type { PluginRegistry } from "../../plugins/registry";
@@ -73,11 +75,14 @@ export function useBrokerImportRuntime({
   tickerRepository: AppTickerRepositoryPort;
 }): AppBrokerImportRuntime {
   const coordinatorRef = useRef<BrokerSyncCoordinator | null>(null);
-  if (!coordinatorRef.current) coordinatorRef.current = new BrokerSyncCoordinator();
+  const signedInSync = useRef<{ session: VerifiedCloudSession; coordinator: BrokerSyncCoordinator } | null>(null);
   const syncRequests = useRef(new Map<string, object>());
 
   useEffect(() => () => {
+    signedInSync.current?.coordinator.dispose();
+    signedInSync.current = null;
     coordinatorRef.current?.dispose();
+    coordinatorRef.current = null;
   }, []);
   /**
    * Commits a sync: carried onto the app as it is now (a pull or an edit while
@@ -109,6 +114,7 @@ export function useBrokerImportRuntime({
       dispatch({ type: "UPDATE_TICKER", ticker });
     }
     await Promise.all([result.commit(), configChanged ? saveConfigImmediately(nextConfig) : undefined]);
+    throwIfBrokerImportCancelled(options?.signal);
 
     if (configChanged) pluginRegistry.events.emit("config:changed", { config: nextConfig });
     for (const ticker of result.addedTickers) {
@@ -127,20 +133,26 @@ export function useBrokerImportRuntime({
 
   const executeBrokerImport = useCallback(async (
     instanceId: string,
-    tickerMap?: Map<string, TickerRecord>,
-    options?: BrokerImportOptions,
+    session: VerifiedCloudSession | null,
+    tickerMap: Map<string, TickerRecord> | undefined,
+    options: BrokerImportOptions,
   ): Promise<SyncBrokerInstanceResult> => {
     const request = {};
     syncRequests.current.set(instanceId, request);
     const report = (error: string | null) => {
       // A late read must not replace the outcome of a newer manual retry.
-      if (syncRequests.current.get(instanceId) === request && !options?.signal?.aborted) {
+      if (syncRequests.current.get(instanceId) === request && !options.signal?.aborted) {
         dispatch({ type: "SET_BROKER_SYNC_ERROR", instanceId, error });
       }
     };
     try {
-      const baseConfig = options?.config ?? stateRef.current.config;
-      const startInputKey = brokerSyncInputKey(baseConfig, instanceId, options?.config !== undefined);
+      throwIfBrokerImportCancelled(options.signal);
+      const baseConfig = options.config ?? stateRef.current.config;
+      const instance = getBrokerInstance(baseConfig.brokerInstances, instanceId);
+      if ((instance?.brokerType === SIGNED_IN_BROKER_TYPE) !== !!session) {
+        throw new Error("This broker profile changed before it could be synced.");
+      }
+      const startInputKey = brokerSyncInputKey(baseConfig, instanceId, options.config !== undefined);
       const result = await syncBrokerInstance({
         config: baseConfig,
         instanceId,
@@ -148,30 +160,32 @@ export function useBrokerImportRuntime({
         tickerRepository,
         existingTickers: tickerMap ?? new Map(stateRef.current.tickers),
         resources: pluginRegistry.persistence.resources,
-        signal: options?.signal,
+        signal: options.signal,
         deferPersistence: true,
       });
+      throwIfBrokerImportCancelled(options.signal);
 
       // A profile removed or reconfigured (e.g. account exclusions edited) while its broker
       // was answering must not commit stale holdings; any queued sync commits the new state.
-      if (!options?.config) {
+      if (!options.config) {
         if (!getBrokerInstance(stateRef.current.config.brokerInstances, instanceId)) return result;
         if (brokerSyncInputKey(stateRef.current.config, instanceId, false) !== startInputKey) return result;
       }
       let commitStarted = false;
       try {
-        throwIfBrokerImportCancelled(options?.signal);
-        options?.onCommitStart?.();
+        throwIfBrokerImportCancelled(options.signal);
+        options.onCommitStart?.();
         commitStarted = true;
         await applyBrokerImportResult(instanceId, result, baseConfig, {
           ...options,
-          callerOwnsConfig: options?.config !== undefined,
+          callerOwnsConfig: options.config !== undefined,
         });
+        throwIfBrokerImportCancelled(options.signal);
 
         report(null);
         return result;
       } finally {
-        if (commitStarted) options?.onCommitEnd?.();
+        if (commitStarted) options.onCommitEnd?.();
       }
     } catch (error) {
       report(
@@ -190,21 +204,40 @@ export function useBrokerImportRuntime({
     tickerMap?: Map<string, TickerRecord>,
     options?: BrokerImportOptions,
   ): Promise<SyncBrokerInstanceResult> => {
-    const coordinator = coordinatorRef.current!;
+    const config = options?.config ?? stateRef.current.config;
+    const instance = getBrokerInstance(config.brokerInstances, instanceId);
+    const signedIn = instance?.brokerType === SIGNED_IN_BROKER_TYPE;
+    const session = signedIn ? getVerifiedCloudSession() : null;
+    if (signedIn && !session) return Promise.reject(new Error("Sign in to Gloom Cloud to sync this broker."));
+    let coordinator: BrokerSyncCoordinator;
+    if (session) {
+      if (signedInSync.current?.session !== session) {
+        signedInSync.current?.coordinator.dispose();
+        signedInSync.current = { session, coordinator: new BrokerSyncCoordinator({ sessionSignal: session.signal }) };
+      }
+      coordinator = signedInSync.current.coordinator;
+    } else {
+      coordinator = coordinatorRef.current ??= new BrokerSyncCoordinator();
+    }
+    const signal = session && options?.signal
+      ? AbortSignal.any([session.signal, options.signal])
+      : session?.signal ?? options?.signal;
     const liveProfile = options?.config === undefined;
     const canRetry = () => {
       const instance = getBrokerInstance(stateRef.current.config.brokerInstances, instanceId);
-      return !!instance && instance.enabled !== false;
+      return !session?.signal.aborted && !!instance && instance.enabled !== false
+        && (instance.brokerType === SIGNED_IN_BROKER_TYPE) === signedIn;
     };
     return coordinator.run(
       instanceId,
-      () => executeBrokerImport(instanceId, tickerMap, options),
+      () => executeBrokerImport(instanceId, session, tickerMap, { ...options, signal }),
       {
-        signal: options?.signal,
+        signal,
         ...(liveProfile ? {
           canRetry,
-          autoRetry: () => executeBrokerImport(instanceId, undefined, {
+          autoRetry: () => executeBrokerImport(instanceId, session, undefined, {
             refreshImportedTickers: options?.refreshImportedTickers,
+            signal: session?.signal,
           }),
           onRateLimitScheduled: (_delayMs, error) => {
             if (canRetry()) {
@@ -221,6 +254,7 @@ export function useBrokerImportRuntime({
   }, [dispatch, executeBrokerImport, stateRef]);
 
   const autoImportBrokerPositions = useCallback(async (tickerMap: Map<string, TickerRecord>) => {
+    const cloudSession = getVerifiedCloudSession();
     // Once per install, manual portfolios held in one other currency take it (see adoptHeldPortfolioCurrencies).
     const restoredConfig = adoptHeldPortfolioCurrencies(restoreBrokerPortfoliosFromTickerPositions(
       stateRef.current.config,
@@ -235,6 +269,7 @@ export function useBrokerImportRuntime({
 
     for (const instance of restoredConfig.brokerInstances) {
       if (instance.enabled === false) continue;
+      if (instance.brokerType === SIGNED_IN_BROKER_TYPE && (!cloudSession || cloudSession.signal.aborted)) continue;
       if (!getBrokerInstance(stateRef.current.config.brokerInstances, instance.id)) continue;
       try {
         await importBrokerPositions(instance.id, tickerMap, {

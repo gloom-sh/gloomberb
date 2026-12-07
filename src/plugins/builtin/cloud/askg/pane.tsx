@@ -11,6 +11,7 @@ import {
   type ReactNode,
 } from "react";
 import { apiClient } from "../../../../api-client";
+import { getVerifiedCloudSession, getVerifiedCloudSessionVersion, subscribeVerifiedCloudSession, type VerifiedCloudSession } from "../../../../api-client/verified-session";
 import {
   Box,
   ScrollBox,
@@ -47,6 +48,8 @@ import {
   usePaneAppConfig,
 } from "../../../../state/app/context";
 import { usePaneSession, usePaneSessionState } from "../../../../state/pane-session";
+import { usePaneInView } from "../../../../state/app/activity";
+import { localOnlyScope, publicConfig, publicTicker } from "../../../../sync/local-only";
 import { usePaneUnsentWork } from "../../../../state/pane-unsent-work";
 import { useInlineTickers } from "../../../../state/hooks/inline-tickers";
 import { useRemoteControlHandler } from "../../../../remote/app-host";
@@ -111,6 +114,7 @@ import { moveComposerCursorToOffset } from "../chat/content/composer-cursor";
 import {
   ASKG_PANE_QUESTION,
   attachPane,
+  keepsPaneAttachmentLocal,
   type ASKGAttachedPane,
 } from "./pane-attachment";
 import {
@@ -121,7 +125,7 @@ import {
 } from "./attached-pane";
 import { ASKGConversationSidebar } from "./sidebar";
 import { ASKG_FULL_VIEW_PANE_ID, askFullViewOffered, setAskFullViewAttention } from "./full-view";
-import { ASK_PROFILE_CLOUD_PLUGIN_ID, ASK_PROFILE_SETTING, askProfile, cleanAskProfile } from "./profile";
+import { ASK_PROFILE_CLOUD_PLUGIN_ID, ASK_PROFILE_SETTING, askProfile, hasUnownedAskProfile, saveAskProfile } from "./profile";
 import { askgStarters } from "./starters";
 import { askgNames, askgSignals, askgWatchedTickers, type ASKGSignal } from "./signals";
 import { AskFirstLook } from "./first-look";
@@ -752,10 +756,17 @@ function TurnView({
   );
 }
 
-export function ASKGPane({ paneId, focused, width, height }: PaneProps) {
+export function ASKGPane(props: PaneProps) {
+  const version = useSyncExternalStore(subscribeVerifiedCloudSession, getVerifiedCloudSessionVersion, getVerifiedCloudSessionVersion);
+  return <ASKGAccountPane key={version} {...props} cloudSession={getVerifiedCloudSession()} />;
+}
+
+function ASKGAccountPane({ paneId, focused, width, height, cloudSession }: PaneProps & { cloudSession: VerifiedCloudSession | null }) {
   const { nativePaneChrome } = useUiCapabilities();
+  const inView = usePaneInView();
   const dispatch = useAppDispatch();
   const planAccess = usePlanAccess();
+  const accountReady = cloudSession !== null;
   const remoteHandler = useRemoteControlHandler();
   const config = usePaneAppConfig();
   const activeSymbol = useAppSelector((state) => state.recentTickers[0] ?? null);
@@ -778,7 +789,8 @@ export function ASKGPane({ paneId, focused, width, height }: PaneProps) {
       getAppState,
       dispatch,
       context: { symbol: activeSymbol, paneId },
-    }),
+      inView,
+    }, {}, cloudSession),
     disposeASKGPaneSession,
     paneId,
   );
@@ -788,6 +800,7 @@ export function ASKGPane({ paneId, focused, width, height }: PaneProps) {
   session.bindings.getAppState = getAppState;
   session.bindings.dispatch = dispatch;
   session.bindings.context = { symbol: activeSymbol, paneId };
+  session.bindings.inView = inView;
 
   // The pane the conversation on screen is about, read whenever a question
   // goes so every turn of it carries the pane.
@@ -821,7 +834,7 @@ export function ASKGPane({ paneId, focused, width, height }: PaneProps) {
   const [queuedQuestion, setQueuedQuestion] = useState<string | null>(null);
   const queuedQuestionRef = useRef<string | null>(null);
   // A question asked behind the sign-in wall is offered the functions that answer it without an account.
-  const wallFunctions = useWallQuestionFunctions(planAccess.emailVerified ? null : queuedQuestion);
+  const wallFunctions = useWallQuestionFunctions(accountReady ? null : queuedQuestion);
   const commandBarKey = useCommandBarShortcut();
   // The conversation list is a drawer: open only while it has the keyboard or
   // the pointer, so it never takes the left of the pane unasked.
@@ -844,15 +857,14 @@ export function ASKGPane({ paneId, focused, width, height }: PaneProps) {
   );
 
   useEffect(() => {
-    if (!planAccess.emailVerified) return;
-    askgConversationListStore.useTransport(apiClient.askg);
+    if (!cloudSession || cloudSession.signal.aborted) return;
     askgConversationListStore.ensureLoaded();
-  }, [planAccess.emailVerified]);
+  }, [cloudSession]);
 
   // The Ask tab: this pane with the window to itself (full-view.ts), its
   // conversations on a rail that stays until it is folded away.
   const fullView = !!nativePaneChrome && paneId === ASKG_FULL_VIEW_PANE_ID;
-  const [railOpen, setRailOpen] = usePaneSessionState("askg:rail", true, paneId);
+  const [railOpen, setRailOpen] = usePaneSessionState("askg-ui:rail", true, paneId);
   const railFits = width >= ASK_RAIL_MIN_VIEW_CELLS;
   const railShown = fullView && railOpen && railFits;
 
@@ -942,7 +954,9 @@ export function ASKGPane({ paneId, focused, width, height }: PaneProps) {
   useEffect(() => {
     if (!readsFirstLookPrices) return;
     const coordinator = getSharedMarketDataCoordinator();
-    const instruments = askgWatchedTickers(profileTickers.values()).flatMap((ticker) => instrumentFromTicker(ticker) ?? []);
+    const scope = localOnlyScope(getAppState().config);
+    const tickers = [...profileTickers.values()].map((ticker) => publicTicker(ticker, scope));
+    const instruments = askgWatchedTickers(tickers).flatMap((ticker) => instrumentFromTicker(ticker) ?? []);
     if (!coordinator || instruments.length === 0) return;
     let live = true;
     const read = () => {
@@ -956,7 +970,7 @@ export function ASKGPane({ paneId, focused, width, height }: PaneProps) {
       live = false;
       clearInterval(timer);
     };
-  }, [profileTickers, readsFirstLookPrices]);
+  }, [config.brokerInstances, config.portfolios, getAppState, profileTickers, readsFirstLookPrices]);
   const firstLookOffer = useMemo(() => {
     const appState = getAppState();
     const coordinator = getSharedMarketDataCoordinator();
@@ -967,9 +981,10 @@ export function ASKGPane({ paneId, focused, width, height }: PaneProps) {
       return instrument && coordinator ? resolveEntryData(coordinator.getQuoteEntry(instrument)) : null;
     };
     const now = Date.now();
-    const tickers = [...appState.tickers.values()];
+    const scope = localOnlyScope(appState.config);
+    const tickers = [...appState.tickers.values()].map((ticker) => publicTicker(ticker, scope));
     return {
-      starters: askgStarters({ config: appState.config, tickers, activeSymbol, quoteOf, now, cards: fullView }),
+      starters: askgStarters({ config: publicConfig(appState.config, scope), tickers, activeSymbol, quoteOf, now, cards: fullView }),
       // Signals and names are the tab's: a pane's first look has no room for them.
       signals: fullView
         ? askgSignals({
@@ -981,7 +996,7 @@ export function ASKGPane({ paneId, focused, width, height }: PaneProps) {
         : NO_SIGNALS,
       names: fullView ? askgNames(tickers) : NO_NAMES,
     };
-  }, [activeSymbol, config.portfolios, config.watchlists, firstLook, firstLookPrices, firstLookTick, focused, fullView]);
+  }, [activeSymbol, config.brokerInstances, config.portfolios, config.watchlists, firstLook, firstLookPrices, firstLookTick, focused, fullView, getAppState]);
   const profileExamples = firstLookOffer.starters;
   // With a pane attached, the question in the field is about it; the examples are not.
   const examples = attached ? NO_EXAMPLES : profileExamples;
@@ -1043,6 +1058,7 @@ export function ASKGPane({ paneId, focused, width, height }: PaneProps) {
 
   /** Loads a conversation into the body; one that cannot be loaded leaves its failure there. */
   const showConversation = useCallback(async (conversationId: string) => {
+    if (!cloudSession || cloudSession.signal.aborted) return;
     if (conversationId === state.conversationId) {
       dropOpenFailure();
       return;
@@ -1050,10 +1066,10 @@ export function ASKGPane({ paneId, focused, width, height }: PaneProps) {
     const request = ++openRequestRef.current;
     let conversation: Awaited<ReturnType<typeof apiClient.askg.loadConversation>>;
     try {
-      conversation = await apiClient.askg.loadConversation(conversationId, { panes: askgDrawsPanes() });
+      conversation = await apiClient.askg.loadConversation(conversationId, { panes: askgDrawsPanes(), signal: cloudSession.signal });
     } catch (error) {
+      if (cloudSession.signal.aborted || request !== openRequestRef.current) return;
       logFailure("cloud.askg.pane", "Load a conversation failed")(error);
-      if (request !== openRequestRef.current) return;
       resetTimeline();
       setOpenFailure({
         conversationId,
@@ -1061,6 +1077,7 @@ export function ASKGPane({ paneId, focused, width, height }: PaneProps) {
       });
       return;
     }
+    if (cloudSession.signal.aborted || request !== openRequestRef.current) return;
     // A row the sidebar still shows may be gone; the refresh drops it.
     if (!conversation) {
       askgConversationListStore.refresh();
@@ -1069,7 +1086,7 @@ export function ASKGPane({ paneId, focused, width, height }: PaneProps) {
     resetTimeline();
     setAttached(null);
     controller.openConversation(conversation);
-  }, [controller, dropOpenFailure, resetTimeline, setAttached, state.conversationId]);
+  }, [cloudSession, controller, dropOpenFailure, resetTimeline, setAttached, state.conversationId]);
 
   const openConversation = useCallback((conversationId: string) => {
     setSidebarFocused(false);
@@ -1079,12 +1096,13 @@ export function ASKGPane({ paneId, focused, width, height }: PaneProps) {
   }, [focusInput, showConversation]);
 
   const newConversation = useCallback(() => {
+    if (!cloudSession || cloudSession.signal.aborted) return;
     resetTimeline();
     setAttached(null);
     askgConversationListStore.rememberOpen(null);
     controller.startConversation();
     if (focusedRef.current) focusInput();
-  }, [controller, focusInput, resetTimeline, setAttached]);
+  }, [cloudSession, controller, focusInput, resetTimeline, setAttached]);
 
   // The question a pane opens with goes in the field, ready to edit or send.
   const setComposerText = useCallback((text: string) => {
@@ -1099,6 +1117,11 @@ export function ASKGPane({ paneId, focused, width, height }: PaneProps) {
   // of its own, added beside the ones already kept rather than in place of
   // the one on screen, with the pane attached and its question in the field.
   const startPaneConversation = useCallback((pane: AskGloomPaneAttachment) => {
+    if (!cloudSession || cloudSession.signal.aborted) return;
+    if (keepsPaneAttachmentLocal(pane, localOnlyScope(getAppState().config))) {
+      notify({ body: "This pane may show broker data kept on this device. It was not attached.", type: "info" });
+      return;
+    }
     resetTimeline();
     setSidebarFocused(false);
     setSidebarCursorId(null);
@@ -1111,7 +1134,7 @@ export function ASKGPane({ paneId, focused, width, height }: PaneProps) {
     // A pane with the user's own data asks first, so its answer owns the keyboard.
     if (next.consent === "pending") blurInput();
     else if (focusedRef.current) focusInput();
-  }, [blurInput, controller, focusInput, resetTimeline, setAttached, setComposerText]);
+  }, [blurInput, cloudSession, controller, focusInput, getAppState, notify, resetTimeline, setAttached, setComposerText]);
 
   const answerPaneConsent = useCallback((attach: boolean) => {
     const current = attachedRef.current;
@@ -1128,17 +1151,14 @@ export function ASKGPane({ paneId, focused, width, height }: PaneProps) {
 
   // A transcript has no undo, so it is never one click from gone.
   const deleteConversation = useCallback(async (conversationId: string): Promise<boolean> => {
-    const row = conversations.conversations.find(
-      (conversation) => conversation.id === conversationId,
-    );
-    const label = row ? askgConversationLabel(row) : "this conversation";
+    if (!cloudSession || cloudSession.signal.aborted) return false;
     const confirmed = await confirmDialog(dialog, {
       title: "Delete conversation",
-      body: [`Delete "${label}"? This cannot be undone.`],
+      body: ["Delete this conversation? This cannot be undone."],
       confirmLabel: "Delete conversation",
       width: 48,
     });
-    if (!confirmed) return false;
+    if (!confirmed || cloudSession.signal.aborted) return false;
     if (conversationId === state.conversationId) {
       resetTimeline();
       setAttached(null);
@@ -1146,10 +1166,10 @@ export function ASKGPane({ paneId, focused, width, height }: PaneProps) {
     }
     void askgConversationListStore.delete(conversationId);
     return true;
-  }, [controller, conversations.conversations, dialog, resetTimeline, setAttached, state.conversationId]);
+  }, [cloudSession, controller, dialog, resetTimeline, setAttached, state.conversationId]);
 
   // Typing lands in the composer as soon as the pane has the keyboard: when it opens, when it is focused again, once the account is ready.
-  const keyboardReady = focused && planAccess.emailVerified;
+  const keyboardReady = focused && accountReady;
   const wasReadyRef = useRef(false);
   useEffect(() => {
     const gained = keyboardReady && !wasReadyRef.current;
@@ -1177,13 +1197,11 @@ export function ASKGPane({ paneId, focused, width, height }: PaneProps) {
   }) : undefined), [takesRequests]);
 
   useEffect(() => {
-    // The restored cloud session arrives after the first render, so a question
-    // that beat it waits instead of being dropped.
-    if (!queuedQuestion || !planAccess.emailVerified) return;
+    if (!queuedQuestion || !accountReady) return;
     setQueuedQuestion(null);
     queuedQuestionRef.current = null;
     ask(queuedQuestion);
-  }, [ask, planAccess.emailVerified, queuedQuestion]);
+  }, [ask, accountReady, queuedQuestion]);
 
   // A pane asked about, opening this pane or landing in it while it is open.
   const queuedPaneRef = useRef<AskGloomPaneAttachment | null>(null);
@@ -1193,31 +1211,34 @@ export function ASKGPane({ paneId, focused, width, height }: PaneProps) {
     setQueuedPane(pane);
   }) : undefined), [takesRequests]);
   useEffect(() => {
-    if (!queuedPane || !planAccess.emailVerified || running) return;
+    if (!queuedPane || !accountReady || running) return;
     setQueuedPane(null);
     queuedPaneRef.current = null;
     startPaneConversation(queuedPane);
-  }, [planAccess.emailVerified, queuedPane, running, startPaneConversation]);
+  }, [accountReady, queuedPane, running, startPaneConversation]);
 
   // Closing the pane is two Escs away, so the conversation it showed comes back with the next one this session opens.
   useEffect(() => {
     // Once per pane: a pane that comes back from a dock change has its
     // conversation already, and one that was started empty stays empty.
-    if (session.restored || !planAccess.emailVerified) return;
+    if (session.restored || !cloudSession || cloudSession.signal.aborted) return;
     session.restored = true;
     const remembered = askgConversationListStore.rememberedOpen();
     if (!remembered || queuedQuestionRef.current || queuedPaneRef.current || controller.getState().turns.length > 0) return;
-    void apiClient.askg.loadConversation(remembered, { panes: askgDrawsPanes() }).then((conversation) => {
+    void apiClient.askg.loadConversation(remembered, { panes: askgDrawsPanes(), signal: cloudSession.signal }).then((conversation) => {
+      if (cloudSession.signal.aborted) return;
       const current = controller.getState();
       // A pane asked about meanwhile has the pane to itself.
       if (!conversation || current.turns.length > 0 || current.conversationId || attachedRef.current || queuedPaneRef.current) return;
       controller.openConversation(conversation);
-    }).catch(logFailure("cloud.askg.pane", "Restore the last open conversation failed"));
-  }, [attachedRef, controller, planAccess.emailVerified, session]);
+    }).catch((error: unknown) => {
+      if (!cloudSession.signal.aborted) logFailure("cloud.askg.pane", "Restore the last open conversation failed")(error);
+    });
+  }, [attachedRef, cloudSession, controller, session]);
 
   useEffect(() => {
-    if (state.conversationId) askgConversationListStore.rememberOpen(state.conversationId);
-  }, [state.conversationId]);
+    if (cloudSession && !cloudSession.signal.aborted && state.conversationId) askgConversationListStore.rememberOpen(state.conversationId);
+  }, [cloudSession, state.conversationId]);
 
   // A rating changes a turn but not what was said, so it leaves the view on
   // the answer being rated instead of pulling it to the newest one.
@@ -1234,30 +1255,31 @@ export function ASKGPane({ paneId, focused, width, height }: PaneProps) {
   // A conversation the platform just opened belongs in the sidebar straight
   // away, titled by the question that opened it.
   useEffect(() => {
-    if (!state.conversationId) return;
+    if (!state.conversationId || !cloudSession || cloudSession.signal.aborted) return;
     const first = state.turns[0];
     askgConversationListStore.note(
       state.conversationId,
       first?.prompt?.trim() ? first.prompt : null,
     );
-  }, [state.conversationId]);
+  }, [cloudSession, state.conversationId]);
 
   // The stored title and message count only settle once the turn is recorded,
   // so the list is reread exactly when one finishes.
   const wasRunningRef = useRef(false);
   useEffect(() => {
+    if (!cloudSession || cloudSession.signal.aborted) return;
     const finished = wasRunningRef.current && !running;
     wasRunningRef.current = running;
     if (finished) askgConversationListStore.refresh();
     // The Ask tab says so when its answer came in while a layout was on screen.
     if (finished && fullView && !focusedRef.current) setAskFullViewAttention(true);
-  }, [fullView, running]);
+  }, [cloudSession, fullView, running]);
   // So does an approval that waits there; looking at the tab clears the mark.
   useEffect(() => {
-    if (!fullView) return;
+    if (!fullView || !cloudSession || cloudSession.signal.aborted) return;
     if (focused) setAskFullViewAttention(false);
     else if (confirmation) setAskFullViewAttention(true);
-  }, [confirmation, focused, fullView]);
+  }, [cloudSession, confirmation, focused, fullView]);
 
   // A list that shrank below the point of switching leaves nothing to focus.
   useEffect(() => {
@@ -1409,15 +1431,19 @@ export function ASKGPane({ paneId, focused, width, height }: PaneProps) {
 
   // What the person wrote about how they invest: read with every question, theirs to change or clear.
   const { runtime: pluginRuntime } = usePluginRenderContext();
-  const profile = askProfile(config);
+  const profile = askProfile(config, cloudSession?.accountId);
   const editProfile = useCallback(() => {
+    if (!cloudSession || cloudSession.signal.aborted) return;
     textPromptDialog(dialog, {
       title: "About you",
       body: [
         "Gloom reads this with every question: the markets you follow, how you invest, your horizon, how much to explain.",
-        "It is kept with your settings. Clear it and nothing is sent.",
+        "It is kept on this device for your signed-in account. Clear it and nothing is sent.",
+        ...(!profile && hasUnownedAskProfile(getAppState().config)
+          ? ["Older entries were not linked to an account. Enter yours again to use it here."] : []),
       ],
       initialValue: profile,
+      signal: cloudSession.signal,
       placeholder: "Long only, Asia tech and semis, 6 to 12 months. Skip the basics.",
       multiline: true,
       rows: 5,
@@ -1426,22 +1452,20 @@ export function ASKGPane({ paneId, focused, width, height }: PaneProps) {
       logSource: "cloud.askg.profile",
       logMessage: "Edit what Gloom knows about the person failed",
     }).then((written) => {
-      if (written === undefined) return;
-      const next = cleanAskProfile(written);
-      if (next === profile) return;
-      // The Gloom Cloud plugin's own setting, whichever pane of it is asking.
-      return pluginRuntime.setConfigState(ASK_PROFILE_CLOUD_PLUGIN_ID, ASK_PROFILE_SETTING, next);
+      if (written === undefined || cloudSession.signal.aborted) return;
+      return pluginRuntime.setConfigState(ASK_PROFILE_CLOUD_PLUGIN_ID, ASK_PROFILE_SETTING,
+        saveAskProfile(getAppState().config, cloudSession.accountId, written));
     }).catch(logFailure("cloud.askg.profile", "Save what Gloom knows about the person failed"));
-  }, [dialog, pluginRuntime, profile]);
+  }, [cloudSession, dialog, getAppState, pluginRuntime, profile]);
 
   // The command that edits it, run from the bar: the pane that answers hand-offs asks, once the account is known.
   const [profileEditAsked, setProfileEditAsked] = useState(false);
   useEffect(() => (takesRequests ? subscribeASKGProfileEdits(() => setProfileEditAsked(true)) : undefined), [takesRequests]);
   useEffect(() => {
-    if (!profileEditAsked || !planAccess.emailVerified) return;
+    if (!profileEditAsked || !accountReady) return;
     setProfileEditAsked(false);
     editProfile();
-  }, [editProfile, planAccess.emailVerified, profileEditAsked]);
+  }, [accountReady, editProfile, profileEditAsked]);
 
   const toggleRail = useCallback(() => {
     leaveSidebar();
@@ -1558,9 +1582,15 @@ export function ASKGPane({ paneId, focused, width, height }: PaneProps) {
   // One copy at a time: a second press while links are being made would make them twice.
   const copyingAnswerRef = useRef(false);
   const copyAnswerWithSourceLinks = useCallback(async () => {
+    if (!cloudSession || cloudSession.signal.aborted) return;
     const turn = state.turns[sourcesTurnIndex];
     const sources = turnSources[sourcesTurnIndex] ?? [];
     if (!turn || openableSources.length === 0 || copyingAnswerRef.current) return;
+    const keepsSourcesLocal = () => !!localOnlyScope(getAppState().config);
+    if (keepsSourcesLocal()) {
+      notify({ body: "Source links cannot be published while broker data is kept on this device.", type: "info" });
+      return;
+    }
     if (!readyToShare(notify, () => copyAnswerRef.current(), "share an answer's sources")) return;
     copyingAnswerRef.current = true;
     const links = sourceLinksRef.current;
@@ -1568,6 +1598,7 @@ export function ASKGPane({ paneId, focused, width, height }: PaneProps) {
       const pending: Array<{ key: string; share: ASKGSourceShare | null }> = [];
       let personal: PanePersonalData | null = null;
       for (const source of sources) {
+        if (cloudSession.signal.aborted) return;
         if (source.target.kind !== "pane") continue;
         const key = formatSourceCommand(source.target.command);
         if (links.has(key) || pending.some((entry) => entry.key === key)) continue;
@@ -1592,14 +1623,17 @@ export function ASKGPane({ paneId, focused, width, height }: PaneProps) {
       let limited = false;
       let failure: string | null = null;
       for (const { key, share } of pending) {
+        if (cloudSession.signal.aborted || keepsSourcesLocal()) return;
         if (!share || limited) continue;
         try {
-          links.set(key, openLiveShareUrl((await createShare(share)).id));
+          links.set(key, openLiveShareUrl((await createShare(share, undefined, cloudSession.signal)).id));
         } catch (error) {
+          if (cloudSession.signal.aborted) return;
           limited = error instanceof ApiRequestError && error.status === 429;
           failure ??= errorMessage(error, "Could not share a source.");
         }
       }
+      if (cloudSession.signal.aborted) return;
       const linkOf = (source: ASKGAnswerSource) => (
         source.target.kind === "pane" ? links.get(formatSourceCommand(source.target.command)) ?? null : null
       );
@@ -1626,7 +1660,7 @@ export function ASKGPane({ paneId, focused, width, height }: PaneProps) {
     } finally {
       copyingAnswerRef.current = false;
     }
-  }, [dialog, displayContext, notify, openableSources, registry, rendererHost, sourcesTurnIndex, state.turns, turnSources]);
+  }, [cloudSession, dialog, displayContext, getAppState, notify, openableSources, registry, rendererHost, sourcesTurnIndex, state.turns, turnSources]);
   copyAnswerRef.current = () => { void copyAnswerWithSourceLinks(); };
 
   // A second thumbs down on the same answer opens or closes its reasons, so
@@ -1717,7 +1751,7 @@ export function ASKGPane({ paneId, focused, width, height }: PaneProps) {
 
   useShortcut((event) => {
     // Behind the sign-in wall the keys are the wall's (Enter logs in).
-    if (!focused || !planAccess.emailVerified) return;
+    if (!focused || !accountReady) return;
     const run = (action: () => void) => {
       event.preventDefault();
       event.stopPropagation();
@@ -1823,7 +1857,7 @@ export function ASKGPane({ paneId, focused, width, height }: PaneProps) {
   // timeline everything else.
   const hints = useMemo<PaneHint[]>(() => {
     const list: PaneHint[] = [];
-    if (!planAccess.emailVerified) return list;
+    if (!accountReady) return list;
     if (confirmation) {
       list.push(
         { id: "approve", key: "y", label: "es approve", title: "Approve", remoteScope: ASKG_PROMPT_SCOPE, onPress: () => controller.resolveConfirmation(confirmation.toolCallId, true) },
@@ -1916,7 +1950,7 @@ export function ASKGPane({ paneId, focused, width, height }: PaneProps) {
     if (listRoom) list.push({ id: "conversations", key: "←", label: " conversations", title: "Conversations", onPress: focusSidebar });
     return list;
   }, [
-    planAccess.emailVerified,
+    accountReady,
     answerPaneConsent,
     askAndCompose,
     answerTickers.length,
@@ -1982,7 +2016,7 @@ export function ASKGPane({ paneId, focused, width, height }: PaneProps) {
         : []),
     ],
     hints,
-    menu: !planAccess.emailVerified
+    menu: !accountReady
       ? []
       : [
         ...(state.turns.length === 0
@@ -2004,15 +2038,15 @@ export function ASKGPane({ paneId, focused, width, height }: PaneProps) {
           ]),
         { id: "about-you", label: profile ? "Edit What Gloom Knows About You" : "Tell Gloom About You", onSelect: editProfile },
       ],
-  }), [askAndCompose, confirmation, displayContext, editProfile, examples, hints, openSource, openableSources, planAccess.emailVerified, profile, quota, running, state]);
+  }), [accountReady, askAndCompose, confirmation, displayContext, editProfile, examples, hints, openSource, openableSources, profile, quota, running, state]);
 
-  if (!planAccess.emailVerified) {
+  if (!accountReady) {
     return (
       <SignInWall
         placement="gp-signin"
         action="ask questions about anything on screen"
         needsVerification={planAccess.signedIn}
-        hint={askgWallHint(wallFunctions, commandBarKey, planAccess.emailVerified ? null : queuedQuestion)}
+        hint={askgWallHint(wallFunctions, commandBarKey, queuedQuestion)}
       />
     );
   }

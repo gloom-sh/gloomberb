@@ -89,6 +89,41 @@ function executor(options: {
 }
 
 describe("ASKG delegated tool executor", () => {
+  test("discards mixed app resource results when a broker is kept on the device", async () => {
+    let config = createDefaultConfig("/tmp/gloom-askg-tools");
+    const request = Promise.withResolvers<RemoteControlResponse>();
+    const started = Promise.withResolvers<void>();
+    const tools = createASKGToolExecutor({
+      manifests: [resourceManifest], registry: emptyRegistry, context: { config } as MarketContext,
+      getConfig: () => config,
+      remoteHandler: () => { started.resolve(); return request.promise; },
+    });
+    const resource = call(resourceManifest, { args: { resource: "app://snapshot" } });
+    const result = tools.execute(resource);
+    await started.promise;
+    config = { ...config, brokerInstances: [{ id: "local", brokerType: "ibkr", label: "Broker", localOnly: true, config: {} }] };
+    request.resolve({ ok: true, data: { config } });
+    for (const payload of [await result, await tools.execute(resource)]) {
+      expect(payload.status).toBe("denied");
+      expect(payload.result).toBeUndefined();
+    }
+  });
+
+  test("account tool results include shared brokers only", async () => {
+    const config = createDefaultConfig("/tmp/gloom-askg-accounts");
+    config.brokerInstances = [
+      { id: "local", brokerType: "ibkr", label: "Broker", localOnly: true, config: {} },
+      { id: "shared", brokerType: "ibkr", label: "Broker", config: {} },
+    ];
+    const shared = { brokerInstanceId: "shared", accounts: [{ accountId: "shared-account" }] };
+    const tools = createASKGToolExecutor({
+      manifests: [resourceManifest], registry: emptyRegistry, context: { config } as MarketContext,
+      remoteHandler: async () => ({ ok: true, data: [{ brokerInstanceId: "local", accounts: [{ accountId: "local-account" }] }, shared] }),
+    });
+    const result = await tools.execute(call(resourceManifest, { args: { resource: "app://accounts" } }));
+    expect(result).toMatchObject({ status: "ok", rowCount: 1, result: [shared] });
+  });
+
   test("previews a confirmed write from its dry run, and hands the approved key to the app", async () => {
     const requests: Array<{ request: unknown; confirmed?: string }> = [];
     const tools = executor({

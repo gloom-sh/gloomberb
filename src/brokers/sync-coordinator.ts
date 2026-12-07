@@ -6,6 +6,7 @@ const DEFAULT_RETRY_BUFFER_MS = 500;
 const DEFAULT_JITTER_MAX_MS = 1_000;
 
 export interface BrokerSyncCoordinatorDeps {
+  sessionSignal?: AbortSignal;
   setTimeout?: typeof setTimeout;
   clearTimeout?: typeof clearTimeout;
   jitterMs?: () => number;
@@ -76,6 +77,8 @@ export class BrokerSyncCoordinator {
   private readonly jitterMs: () => number;
   private readonly maxAutoRetries: number;
   private readonly retryBufferMs: number;
+  private readonly sessionSignal?: AbortSignal;
+  private readonly endSession = () => this.dispose();
   private disposed = false;
 
   constructor(deps: BrokerSyncCoordinatorDeps = {}) {
@@ -84,6 +87,9 @@ export class BrokerSyncCoordinator {
     this.jitterMs = deps.jitterMs ?? (() => Math.floor(Math.random() * DEFAULT_JITTER_MAX_MS));
     this.maxAutoRetries = deps.maxAutoRetries ?? DEFAULT_MAX_AUTO_RETRIES;
     this.retryBufferMs = deps.retryBufferMs ?? DEFAULT_RETRY_BUFFER_MS;
+    this.sessionSignal = deps.sessionSignal;
+    if (this.sessionSignal?.aborted) this.dispose();
+    else this.sessionSignal?.addEventListener("abort", this.endSession, { once: true });
   }
 
   isInFlight(instanceId: string): boolean {
@@ -107,6 +113,7 @@ export class BrokerSyncCoordinator {
   /** Stops all pending automatic retries and queued follow-ups (e.g. on unmount). */
   dispose(): void {
     this.disposed = true;
+    this.sessionSignal?.removeEventListener("abort", this.endSession);
     for (const timer of this.timers.values()) this.cancelTimer(timer);
     this.timers.clear();
     this.attempts.clear();
@@ -122,7 +129,7 @@ export class BrokerSyncCoordinator {
     execute: () => Promise<T>,
     options: BrokerSyncRunOptions = {},
   ): Promise<T> {
-    if (options.signal?.aborted) return Promise.reject(cancelledError());
+    if (this.disposed || options.signal?.aborted) return Promise.reject(cancelledError());
     if (this.inFlight.has(instanceId)) {
       // Never join an in-flight sync: it may hold a pre-fill or pre-edit snapshot.
       // Queue one trailing fresh sync and coalesce further requests into it.

@@ -44,6 +44,7 @@ export function loadASKGClientManifest(): Promise<ASKGClientManifest> {
 
 export interface ASKGToolExecutorOptions {
   config: AppConfig;
+  getConfig: () => AppConfig;
   remoteHandler: InProcessRemoteControlHandler;
   manifest: ASKGClientManifest;
   /** Keeps the undo tokens. */
@@ -52,6 +53,7 @@ export interface ASKGToolExecutorOptions {
 
 export function createASKGRendererToolExecutor({
   config,
+  getConfig,
   remoteHandler,
   manifest,
   undoManager,
@@ -62,6 +64,7 @@ export function createASKGRendererToolExecutor({
     manifests: manifest.tools,
     registry,
     context: marketContextFromRegistry(registry, config),
+    getConfig,
     remoteHandler,
     ...(undoManager ? { undoManager } : {}),
   });

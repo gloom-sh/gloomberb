@@ -7,6 +7,7 @@ import {
 } from "../../../../api-client/askg";
 import {
   CONFIRMATION_WAITING_NOTE,
+  HIDDEN_TOOL_NOTE,
   toolCallRemainingMs,
   type ASKGToolExecutor,
   type ASKGToolGate,
@@ -74,6 +75,9 @@ export interface ASKGControllerOptions {
   /** Features this client offers beyond the ones every client does (`ASKG_CLIENT_CAPABILITIES`). */
   capabilities?: ASKGCapabilities;
   getContext?(): ASKGSessionContext;
+  accountSignal?: AbortSignal;
+  canAsk?(): boolean;
+  isInView?(): boolean;
   now?(): number;
   createId?(): string;
 }
@@ -194,6 +198,7 @@ export class ASKGSessionController {
   }
 
   private dispatch(action: ASKGAction): void {
+    if (this.disposed || this.options.accountSignal?.aborted) return;
     const next = askgReducer(this.state, action);
     if (next === this.state) return;
     this.state = next;
@@ -209,6 +214,7 @@ export class ASKGSessionController {
 
     const request = (async () => {
       const manifest = this.manifest ?? await this.options.loadManifest();
+      signal.throwIfAborted();
       this.manifest = manifest;
       const session = await this.options.transport.startSession({
         protocolVersion: ASKG_PROTOCOL_VERSION,
@@ -218,6 +224,7 @@ export class ASKGSessionController {
         manifestHash: manifest.manifestHash,
         capabilities: { ...ASKG_CLIENT_CAPABILITIES, ...this.options.capabilities },
       }, { signal });
+      signal.throwIfAborted();
       this.session = session;
       this.dispatch({
         type: "session-started",
@@ -253,20 +260,20 @@ export class ASKGSessionController {
   /** Asks one question and streams the answer until the turn ends. */
   async ask(prompt: string): Promise<void> {
     const trimmed = prompt.trim();
-    if (!trimmed || this.disposed || isTurnRunning(this.state)) return;
+    if (!trimmed || this.disposed || this.options.accountSignal?.aborted || this.options.canAsk?.() === false || isTurnRunning(this.state)) return;
 
     // The turn id is the client's: a reconnect reuses it verbatim and
     // re-attaches to the same turn instead of asking again.
     const turnId = this.createId();
     const history = this.history();
     const conversationId = this.state.conversationId;
-    this.dispatch({ type: "prompt", turnId, prompt: trimmed, at: this.now() });
-
     const abort = new AbortController();
     this.turnAbort = abort;
+    this.dispatch({ type: "prompt", turnId, prompt: trimmed, at: this.now() });
     let deadline: ReturnType<typeof setTimeout> | undefined;
     try {
       const session = await this.ensureSession(abort.signal);
+      abort.signal.throwIfAborted();
       const capabilities = turnCapabilities(session);
       // A stalled stream must fail visibly rather than spin forever.
       const wallClockMs = session.limits.turnWallClockMs > 0
@@ -298,7 +305,9 @@ export class ASKGSessionController {
         ...(capabilities ? { capabilities } : {}),
       }, {
         signal: abort.signal,
-        onEvent: (event) => this.handleEvent(event),
+        onEvent: (event) => {
+          if (!abort.signal.aborted && !this.options.accountSignal?.aborted) this.handleEvent(event);
+        },
       });
       // The stream is over, so no approval can reach this turn any more.
       this.abandonPendingConfirmations();
@@ -373,6 +382,7 @@ export class ASKGSessionController {
   private async runToolCall(call: ASKGToolCallEvent): Promise<void> {
     const signal = this.turnAbort?.signal;
     const startedAt = this.now();
+    const deliver = (payload: ToolResultPayload) => this.deliver(payload, signal);
     const failure = (note: string): ToolResultPayload => ({
       turnId: call.turnId,
       toolCallId: call.toolCallId,
@@ -381,10 +391,18 @@ export class ASKGSessionController {
       elapsedMs: Math.max(0, this.now() - startedAt),
       note: toolErrorNote(note),
     });
+    const refuseHidden = () => deliver({
+      ...failure(HIDDEN_TOOL_NOTE),
+      status: "denied",
+    });
+    if (this.options.isInView?.() === false) {
+      await refuseHidden();
+      return;
+    }
 
     const accepted = this.state.acceptedTools;
     if (accepted.length > 0 && !accepted.includes(call.name)) {
-      await this.deliver({
+      await deliver({
         turnId: call.turnId,
         toolCallId: call.toolCallId,
         status: "denied",
@@ -395,7 +413,7 @@ export class ASKGSessionController {
       return;
     }
 
-    const refuse = (): Promise<void> => this.deliver({
+    const refuse = (): Promise<void> => deliver({
       turnId: call.turnId,
       toolCallId: call.toolCallId,
       status: "denied",
@@ -418,9 +436,13 @@ export class ASKGSessionController {
         return;
       }
       if (signal?.aborted || this.toolRowStatus(call.toolCallId) !== "pending") return;
+      if (this.options.isInView?.() === false) {
+        await refuseHidden();
+        return;
+      }
       // Its turn came after the server stopped waiting for it.
       if (turn && toolCallRemainingMs(call, this.now()) <= 0) {
-        await this.deliver({
+        await deliver({
           turnId: call.turnId,
           toolCallId: call.toolCallId,
           status: "timeout",
@@ -435,8 +457,12 @@ export class ASKGSessionController {
       // on a confirmation or while one waits.
       const gate = await this.gateCall(call, signal);
       if (signal?.aborted || this.toolRowStatus(call.toolCallId) !== "pending") return;
+      if (this.options.isInView?.() === false) {
+        await refuseHidden();
+        return;
+      }
       if (gate?.kind === "refusal") {
-        await this.deliver({
+        await deliver({
           turnId: call.turnId,
           toolCallId: call.toolCallId,
           status: "denied",
@@ -457,8 +483,12 @@ export class ASKGSessionController {
         const preview = gate?.kind === "ask" ? null : await this.previewCall(call, signal);
         // The turn ended or moved on while the app looked.
         if (signal?.aborted || this.toolRowStatus(call.toolCallId) !== "pending") return;
+        if (this.options.isInView?.() === false) {
+          await refuseHidden();
+          return;
+        }
         if (preview?.kind === "refusal") {
-          await this.deliver(failure(preview.message));
+          await deliver(failure(preview.message));
           return;
         }
         if (preview?.kind === "change") confirmedChange = preview.confirmKey;
@@ -481,7 +511,7 @@ export class ASKGSessionController {
           );
           if (answer === "abandoned") return;
           if (answer === "expired") {
-            await this.deliver({
+            await deliver({
               turnId: call.turnId,
               toolCallId: call.toolCallId,
               status: "timeout",
@@ -494,7 +524,7 @@ export class ASKGSessionController {
           confirmed = answer === "approved";
         }
         if (!confirmed) {
-          await this.deliver({
+          await deliver({
             turnId: call.turnId,
             toolCallId: call.toolCallId,
             status: "denied",
@@ -508,10 +538,15 @@ export class ASKGSessionController {
 
       this.dispatch({ type: "tool-running", toolCallId: call.toolCallId });
       const manifest = this.manifest ?? await this.options.loadManifest();
+      if (signal?.aborted || this.options.accountSignal?.aborted) return;
+      if (this.options.isInView?.() === false) {
+        await refuseHidden();
+        return;
+      }
       this.manifest = manifest;
       const executor = this.options.getExecutor(manifest);
       if (!executor) {
-        await this.deliver(failure("This window cannot run Gloom tools."));
+        await deliver(failure("This window cannot run Gloom tools."));
         return;
       }
       const payload = await executor.execute(call, {
@@ -519,11 +554,12 @@ export class ASKGSessionController {
         ...(confirmedChange ? { confirmedChange } : {}),
         ...(gate ? { gate } : {}),
         promptOpen: () => this.confirmationOpen(call.toolCallId),
+        isInView: this.options.isInView,
         ...(signal ? { signal } : {}),
       });
-      await this.deliver(payload);
+      await deliver(payload);
     } catch (error) {
-      await this.deliver(failure(
+      await deliver(failure(
         error instanceof Error ? error.message : "The tool call failed locally.",
       ));
     } finally {
@@ -571,6 +607,7 @@ export class ASKGSessionController {
    */
   private async gateCall(call: ASKGToolCallEvent, signal?: AbortSignal): Promise<ASKGToolGate | null> {
     const manifest = this.manifest ?? await this.options.loadManifest();
+    if (signal?.aborted || this.options.accountSignal?.aborted || this.options.isInView?.() === false) return null;
     this.manifest = manifest;
     return await this.options.getExecutor(manifest)?.gate(call, {
       promptOpen: this.confirmationOpen(call.toolCallId),
@@ -590,6 +627,7 @@ export class ASKGSessionController {
   private async previewCall(call: ASKGToolCallEvent, signal?: AbortSignal): Promise<ASKGToolPreview | null> {
     try {
       const manifest = this.manifest ?? await this.options.loadManifest();
+      if (signal?.aborted || this.options.accountSignal?.aborted || this.options.isInView?.() === false) return null;
       this.manifest = manifest;
       return await this.options.getExecutor(manifest)?.preview?.(call, signal) ?? null;
     } catch (error) {
@@ -606,11 +644,11 @@ export class ASKGSessionController {
   }
 
   /** Records a tool result locally, then posts it to the turn loop. */
-  private async deliver(payload: ToolResultPayload): Promise<void> {
+  private async deliver(payload: ToolResultPayload, signal?: AbortSignal): Promise<void> {
+    if (this.disposed || signal?.aborted || this.options.accountSignal?.aborted) return;
     this.dispatch({ type: "tool-result", payload });
     const sessionId = this.session?.sessionId;
     if (!sessionId) return;
-    const signal = this.turnAbort?.signal;
     try {
       const outcome = await this.options.transport.postToolResult(sessionId, payload, {
         ...(signal ? { signal } : {}),
@@ -708,9 +746,11 @@ export class ASKGSessionController {
     this.dispatch({ type: "feedback", turnId, feedback: optimistic });
 
     const send = async () => {
-      const latest = () => this.feedbackVersions.get(turnId) === version;
+      const signal = this.options.accountSignal;
+      const latest = () => !this.disposed && !signal?.aborted && this.feedbackVersions.get(turnId) === version;
+      if (this.disposed || signal?.aborted) return;
       try {
-        const stored = await this.options.transport.sendFeedback(remoteTurnId, request);
+        const stored = await this.options.transport.sendFeedback(remoteTurnId, request, { signal });
         if (!latest()) return;
         if (!stored) {
           // No answer of this person's under that id: nothing here can rate it.
@@ -744,11 +784,14 @@ export class ASKGSessionController {
 
   /** Reverts a `ui-write` tool call through the undo token it returned. */
   async undo(toolCallId: string): Promise<void> {
+    const signal = this.options.accountSignal;
+    if (this.disposed || signal?.aborted || this.options.isInView?.() === false) return;
     const row = this.state.turns
       .flatMap((turn) => turn.tools)
       .find((entry) => entry.toolCallId === toolCallId);
     if (!row?.undoToken || row.undo?.status === "running") return;
     const manifest = this.manifest ?? await this.options.loadManifest();
+    if (this.disposed || signal?.aborted || this.options.isInView?.() === false) return;
     this.manifest = manifest;
     const executor = this.options.getExecutor(manifest);
     if (!executor) {
@@ -761,7 +804,7 @@ export class ASKGSessionController {
     }
     this.dispatch({ type: "undo", toolCallId, undo: { status: "running" } });
     try {
-      const applied = await executor.undo(row.undoToken);
+      const applied = await executor.undo(row.undoToken, signal);
       this.dispatch({
         type: "undo",
         toolCallId,
@@ -783,6 +826,7 @@ export class ASKGSessionController {
 
   /** Stops the current turn locally and tells the server to stop too. */
   cancel(): void {
+    if (this.disposed || this.options.accountSignal?.aborted) return;
     const turn = activeTurn(this.state);
     this.abandonPendingConfirmations();
     this.turnAbort?.abort();
@@ -791,7 +835,7 @@ export class ASKGSessionController {
     const sessionId = this.session?.sessionId;
     const remoteTurnId = turn?.remoteTurnId;
     if (sessionId && remoteTurnId) {
-      void this.options.transport.cancelTurn(sessionId, remoteTurnId)
+      void this.options.transport.cancelTurn(sessionId, remoteTurnId, { signal: this.options.accountSignal })
         .catch(logFailure("cloud.askg.controller", "Cancel the turn on the server failed"));
     }
   }
@@ -801,6 +845,9 @@ export class ASKGSessionController {
     this.abandonPendingConfirmations();
     this.turnAbort?.abort();
     this.turnAbort = null;
+    this.session = null;
+    this.state = EMPTY_ASKG_CONVERSATION;
+    this.listeners.notify();
     this.listeners.clear();
   }
 }

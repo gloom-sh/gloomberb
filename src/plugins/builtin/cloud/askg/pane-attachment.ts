@@ -1,5 +1,6 @@
 import { paneFunctionLabel } from "../../../../ask-gloom/pane-context";
 import type { AskGloomPaneAttachment } from "../../../../ask-gloom/pane-request";
+import { isLocalOnlyPortfolio, type LocalOnlyScope } from "../../../../sync/local-only";
 import type { ASKGSessionContext, JsonValue } from "./protocol";
 
 /** The question a pane opens its conversation with: in the field, to edit or send. */
@@ -33,6 +34,12 @@ function sharesPaneContents(attached: ASKGAttachedPane): boolean {
   return attached.consent === "not-needed" || attached.consent === "granted";
 }
 
+export function keepsPaneAttachmentLocal(pane: AskGloomPaneAttachment, localOnly: LocalOnlyScope | null): boolean {
+  return !!localOnly && (pane.personal || Object.values(pane.args).some((id) => (
+    localOnly.instanceIds.has(id) || isLocalOnlyPortfolio({ id }, localOnly)
+  )));
+}
+
 /** What the chip says: the function and what it shows, such as `DES AAPL`. */
 export function attachedPaneLabel(pane: AskGloomPaneAttachment): string {
   return paneFunctionLabel(pane);
@@ -63,8 +70,9 @@ function trimToFit(text: string, fits: (candidate: string) => boolean): string |
  * may go. Within the route's bounds, so a long title or a full pane never
  * costs the question.
  */
-export function attachedPaneContext(attached: ASKGAttachedPane): Pick<ASKGSessionContext, "paneId" | "symbol" | "query" | "layout"> {
+export function attachedPaneContext(attached: ASKGAttachedPane, localOnly: LocalOnlyScope | null = null): Pick<ASKGSessionContext, "paneId" | "symbol" | "query" | "layout"> {
   const { pane } = attached;
+  if (keepsPaneAttachmentLocal(pane, localOnly)) return {};
   const contents = sharesPaneContents(attached);
   const symbol = pane.symbol && pane.symbol.length <= MAX_SYMBOL_LENGTH ? pane.symbol : null;
   const description: Record<string, JsonValue> = {
