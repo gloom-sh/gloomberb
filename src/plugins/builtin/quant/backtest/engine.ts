@@ -3,7 +3,7 @@ import { evaluateRule, ruleWarmup, type BacktestBar, type Rule } from "./rules";
 
 const DAY_MS = 86_400_000;
 
-export interface BacktestSignals {
+interface BacktestSignals {
   enter: readonly boolean[];
   leave: readonly boolean[];
 }
