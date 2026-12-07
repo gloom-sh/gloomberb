@@ -802,10 +802,11 @@ class GloomApiClient {
   }
 
   /** Stores a verified user's public terminal snapshot or pane handoff. */
-  async createTerminalShare(payload: unknown): Promise<{ id: string; expiresAt: string }> {
+  async createTerminalShare(payload: unknown, signal?: AbortSignal): Promise<{ id: string; expiresAt: string }> {
     return this.request<{ id: string; expiresAt: string }>("/shares", {
       method: "POST",
       body: JSON.stringify(payload),
+      signal,
     });
   }
 

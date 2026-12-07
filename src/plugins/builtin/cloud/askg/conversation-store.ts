@@ -3,6 +3,8 @@ import type {
   ASKGTransport,
 } from "../../../../api-client/askg";
 import type { PluginPersistence } from "../../../../types/plugin";
+import { apiClient } from "../../../../api-client";
+import { getVerifiedCloudSession, subscribeVerifiedCloudSession } from "../../../../api-client/verified-session";
 import { logFailure } from "../../../../utils/log-failure";
 import { SidebarWidthSnapshotStore } from "../../shared/snapshot-store";
 
@@ -32,7 +34,7 @@ function describeError(error: unknown): string {
 
 /** The conversations the sidebar lists, and how wide it was dragged. */
 class ASKGConversationListStore extends SidebarWidthSnapshotStore<ASKGConversationListSnapshot> {
-  private transport: ASKGTransport | null = null;
+  private session: { transport: ASKGTransport; signal: AbortSignal } | null = null;
   private inFlight: Promise<void> | null = null;
   private openConversationId: string | null = null;
 
@@ -45,9 +47,11 @@ class ASKGConversationListStore extends SidebarWidthSnapshotStore<ASKGConversati
     this.update({ width: this.readPersistedWidth(persistence) });
   }
 
-  /** The pane installs its transport, so the store never reaches for a global. */
-  useTransport(transport: ASKGTransport): void {
-    this.transport = transport;
+  setSession(transport: ASKGTransport, signal?: AbortSignal): void {
+    this.session = signal ? { transport, signal } : null;
+    this.inFlight = null;
+    this.openConversationId = null;
+    this.update({ ...EMPTY, width: this.snapshot.width });
   }
 
   /** Reloads the list and returns nothing: a failure lands in `error`, and the rows already listed stay. */
@@ -58,12 +62,13 @@ class ASKGConversationListStore extends SidebarWidthSnapshotStore<ASKGConversati
   /** The same reload for a caller that waits on it. */
   refreshAndWait(): Promise<void> {
     if (this.inFlight) return this.inFlight;
-    const transport = this.transport;
-    if (!transport) return Promise.resolve();
+    const session = this.session;
+    if (!session || session.signal.aborted) return Promise.resolve();
     this.update({ loading: true });
-    const request = transport
-      .listConversations()
+    const request = session.transport
+      .listConversations({ signal: session.signal })
       .then((conversations) => {
+        if (this.session !== session || session.signal.aborted) return;
         this.update({
           conversations,
           loading: false,
@@ -72,6 +77,7 @@ class ASKGConversationListStore extends SidebarWidthSnapshotStore<ASKGConversati
         });
       })
       .catch((error: unknown) => {
+        if (this.session !== session || session.signal.aborted) return;
         // The rows already on screen are still the best answer available.
         this.update({ loading: false, error: describeError(error) });
       })
@@ -89,30 +95,33 @@ class ASKGConversationListStore extends SidebarWidthSnapshotStore<ASKGConversati
   }
 
   async rename(id: string, title: string | null): Promise<void> {
-    const transport = this.transport;
-    if (!transport) return;
+    const session = this.session;
+    if (!session || session.signal.aborted) return;
     // Optimistic: the row reads as renamed while the request is open, and a
     // refusal is corrected by the refresh that follows.
     this.replace(id, (conversation) => ({ ...conversation, title }));
     try {
-      const renamed = await transport.renameConversation(id, title);
+      const renamed = await session.transport.renameConversation(id, title, { signal: session.signal });
+      if (this.session !== session || session.signal.aborted) return;
       if (renamed) this.replace(id, () => renamed);
       else this.remove(id);
     } catch (error) {
+      if (this.session !== session || session.signal.aborted) return;
       this.update({ error: describeError(error) });
       this.refresh();
     }
   }
 
   async delete(id: string): Promise<void> {
-    const transport = this.transport;
-    if (!transport) return;
+    const session = this.session;
+    if (!session || session.signal.aborted) return;
     if (this.openConversationId === id) this.openConversationId = null;
     const previous = this.snapshot.conversations;
     this.remove(id);
     try {
-      await transport.deleteConversation(id);
+      await session.transport.deleteConversation(id, { signal: session.signal });
     } catch (error) {
+      if (this.session !== session || session.signal.aborted) return;
       this.update({ conversations: previous, error: describeError(error) });
     }
   }
@@ -122,6 +131,7 @@ class ASKGConversationListStore extends SidebarWidthSnapshotStore<ASKGConversati
    * a first question appears in the sidebar as soon as it is asked.
    */
   note(id: string, title: string | null, at = new Date().toISOString()): void {
+    if (!this.session || this.session.signal.aborted) return;
     const existing = this.snapshot.conversations.some(
       (conversation) => conversation.id === id,
     );
@@ -148,24 +158,17 @@ class ASKGConversationListStore extends SidebarWidthSnapshotStore<ASKGConversati
 
   /** The conversation an Ask Gloom pane last showed. */
   rememberOpen(id: string | null): void {
+    if (!this.session || this.session.signal.aborted) return;
     this.openConversationId = id;
   }
 
   rememberedOpen(): string | null {
+    if (!this.session || this.session.signal.aborted) return null;
     const id = this.openConversationId;
     if (!id) return null;
     // A conversation deleted since is not brought back.
     if (this.snapshot.loaded && !this.snapshot.conversations.some((conversation) => conversation.id === id)) return null;
     return id;
-  }
-
-  /** Test hook: drops the persisted handle, the transport and the rows. */
-  reset(): void {
-    this.persistence = null;
-    this.transport = null;
-    this.inFlight = null;
-    this.openConversationId = null;
-    this.snapshot = EMPTY;
   }
 
   private replace(
@@ -188,6 +191,13 @@ class ASKGConversationListStore extends SidebarWidthSnapshotStore<ASKGConversati
 }
 
 export const askgConversationListStore = new ASKGConversationListStore();
+
+function updateConversationSession(): void {
+  askgConversationListStore.setSession(apiClient.askg, getVerifiedCloudSession()?.signal);
+}
+
+subscribeVerifiedCloudSession(updateConversationSession);
+updateConversationSession();
 
 /** What a row with no title of its own is called. */
 const UNTITLED_ASKG_CONVERSATION = "New conversation";

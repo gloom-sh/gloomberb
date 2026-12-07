@@ -1,5 +1,11 @@
 import { afterEach, beforeEach, describe, expect, jest, test } from "bun:test";
-import type { ASKGTransport } from "../../../../api-client/askg";
+import { apiClient } from "../../../../api-client";
+import type { ASKGConversationSummary, ASKGTransport } from "../../../../api-client/askg";
+import { getVerifiedCloudSession } from "../../../../api-client/verified-session";
+import { askGloomQuestion, askgAttachmentHandoff, askgQuestionHandoff, requestASKGPaneAttachment } from "./pending-question";
+import { installTestWebSocket, verifiedUser } from "../../../../test-support/cloud-api";
+import { localOnlyScope } from "../../../../sync/local-only";
+import { sanitizeUnknown } from "../../../../sync/sanitize";
 import { keepsPaneLayer } from "../../../../components/layout/shell/fullscreen";
 import { appReducer, createInitialState, type AppAction, type AppState } from "../../../../core/state/app/state";
 import { findDockLeaf, insertAtRootEdge, isPaneDetached, removePane } from "../../../../layout/pane-manager";
@@ -18,9 +24,15 @@ import {
   type LayoutConfig,
 } from "../../../../types/config";
 import type { DesktopSharedStateSnapshot } from "../../../../types/desktop-window";
-import type { ASKGToolExecutor } from "./executor";
+import { createASKGToolExecutor, type ASKGToolExecutor } from "./executor";
+import { ASKG_FULL_VIEW_PANE_ID } from "./full-view";
 import { askRailGroup } from "./full-view-layout";
+import { marketContextFromRegistry } from "./host";
 import { createASKGPaneSession, disposeASKGPaneSession, type ASKGPaneSession } from "./pane-session";
+import { askgConversationListStore } from "./conversation-store";
+import { ASK_PROFILE_CLOUD_PLUGIN_ID, ASK_PROFILE_SETTING, askProfile, saveAskProfile } from "./profile";
+import { attachPane, attachedPaneContext } from "./pane-attachment";
+import { buildASKGUserData } from "./user-data";
 import { setReaderClockZone } from "../../../../utils/utc-time";
 import type { ASKGSessionStartResponse, ASKGSseEvent, ClientToolManifest, ToolResultPayload } from "./protocol";
 
@@ -36,11 +48,13 @@ import type { ASKGSessionStartResponse, ASKGSseEvent, ClientToolManifest, ToolRe
  */
 
 const ASKG = "askg:main";
+const ASK_FULL_VIEW = "ask";
 const SESSION_KEY = "askg:conversation";
 /** Past the grace a pane session outlives its last view. */
 const PAST_GRACE_MS = 2_500;
 
 const TOOLS: ClientToolManifest[] = [
+  "app.get_resource",
   "layout.switch",
   "layout.new",
   "layout.delete",
@@ -53,7 +67,7 @@ const TOOLS: ClientToolManifest[] = [
   source: "remote-op",
   title: name,
   description: name,
-  writeTier: "ui-write",
+  writeTier: name === "app.get_resource" ? "read" : "ui-write",
   confirm: "never",
   timeoutMs: 30_000,
 }));
@@ -119,6 +133,7 @@ function createConfig(options: { popOut?: true } = {}): AppConfig {
 }
 
 interface AppWindow {
+  fullView?: true;
   /** The state the desktop process sent this window first. */
   snapshot?: DesktopSharedStateSnapshot;
   /** Whether the window draws Ask Gloom; the shell's rule by default. */
@@ -132,7 +147,8 @@ interface AppWindow {
 function createApp(window: AppWindow = {}, config: AppConfig = createConfig()) {
   let state: AppState = createInitialState(config);
   if (window.snapshot) state = appReducer(state, { type: "HYDRATE_DESKTOP_SNAPSHOT", snapshot: window.snapshot });
-  state = appReducer(state, { type: "FOCUS_PANE", paneId: ASKG });
+  const paneId = window.fullView ? ASKG_FULL_VIEW_PANE_ID : ASKG;
+  state = appReducer(state, window.fullView ? { type: "OPEN_FULL_VIEW", id: ASK_FULL_VIEW } : { type: "FOCUS_PANE", paneId });
 
   // The shell: Ask Gloom drawn holds its session, not drawn it lets go.
   let fullscreenPaneId: string | null = null;
@@ -141,25 +157,26 @@ function createApp(window: AppWindow = {}, config: AppConfig = createConfig()) {
   let view: { session: ASKGPaneSession; release: () => void } | null = null;
   let sessionsMade = 0;
   const draw = () => {
-    const shown = draws(state);
-    if (!shown && view) {
+    const mounted = window.fullView || draws(state);
+    if (!mounted && view) {
       view.release();
       view = null;
       if (window.closes) jest.advanceTimersByTime(PAST_GRACE_MS);
-    } else if (shown && !view) {
-      const held = holdPaneSession(ASKG, SESSION_KEY, () => {
+    } else if (mounted && !view) {
+      const held = holdPaneSession(paneId, SESSION_KEY, () => {
         sessionsMade += 1;
         return createASKGPaneSession({
           config: state.config,
           remoteHandler: null,
           getAppState: () => state,
           dispatch,
-          context: { symbol: null, paneId: ASKG },
+          context: { symbol: null, paneId },
         }, {
           transport,
           loadManifest: async () => MANIFEST,
           getExecutor: () => executor,
           createId: () => "turn-1",
+          canAsk: () => true,
         });
       }, disposeASKGPaneSession);
       view = { session: held.value, release: held.release };
@@ -197,7 +214,12 @@ function createApp(window: AppWindow = {}, config: AppConfig = createConfig()) {
     uiRegistry: null,
     isDialogOpen: () => false,
   });
-  const executor: ASKGToolExecutor = {
+  const executor: ASKGToolExecutor = window.fullView ? createASKGToolExecutor({
+    manifests: TOOLS,
+    registry,
+    context: marketContextFromRegistry(registry, config),
+    remoteHandler: remote.handle,
+  }) : {
     gate: async () => null,
     undo: async () => ({ status: "error", elapsedMs: 0 }),
     async execute(call) {
@@ -278,7 +300,7 @@ function createApp(window: AppWindow = {}, config: AppConfig = createConfig()) {
         toolCallId: `call-${seq}`,
         name,
         args,
-        writeTier: "ui-write",
+        writeTier: TOOLS.find((tool) => tool.name === name)?.writeTier ?? "ui-write",
         requiresConfirmation: false,
         preview: { operation: name },
         timeoutMs: 30_000,
@@ -339,6 +361,211 @@ afterEach(() => {
   for (const app of apps.splice(0)) app.unmount();
   jest.advanceTimersByTime(PAST_GRACE_MS);
   jest.useRealTimers();
+});
+
+test("a signed-out Ask handoff survives verification and is retired when its account leaves", () => {
+  const socket = globalThis.WebSocket;
+  installTestWebSocket();
+  const pane = {
+    paneId: "chart", paneType: "chart", title: "Chart", code: "GP", symbol: "AAPL", args: {}, visibleText: "Chart data", personal: false,
+  };
+  try {
+    apiClient.setSessionToken(null);
+    const seen: string[] = [];
+    const stop = askgQuestionHandoff.subscribe(() => seen.push(askgQuestionHandoff.getSnapshot()?.value ?? ""));
+    askGloomQuestion("What moved today?");
+    requestASKGPaneAttachment(pane);
+    const observed = askgQuestionHandoff.getSnapshot()!;
+    stop();
+
+    apiClient.setSessionToken("token-a");
+    apiClient.restoreCachedUser({ ...verifiedUser, id: "account-a" });
+    const accountA = getVerifiedCloudSession()!;
+    expect(askgQuestionHandoff.getSnapshot()).toBe(observed);
+    expect(askgQuestionHandoff.take(observed, accountA)).toBe(true);
+    expect(askgQuestionHandoff.take(observed, accountA)).toBe(false);
+    const attachment = askgAttachmentHandoff.getSnapshot()!;
+    expect(attachment.value).toBe(pane);
+    expect(askgAttachmentHandoff.take(attachment, accountA)).toBe(true);
+
+    askGloomQuestion("Follow up from the first account");
+    requestASKGPaneAttachment(pane);
+    const retired = askgQuestionHandoff.getSnapshot()!;
+    apiClient.setSessionToken(null);
+    expect(askgQuestionHandoff.getSnapshot()).toBeNull();
+    expect(askgAttachmentHandoff.getSnapshot()).toBeNull();
+    apiClient.setSessionToken("token-b");
+    apiClient.restoreCachedUser({ ...verifiedUser, id: "account-b" });
+    expect(askgQuestionHandoff.take(retired, getVerifiedCloudSession()!)).toBe(false);
+    expect(askgAttachmentHandoff.getSnapshot()).toBeNull();
+    expect(seen).toEqual(["What moved today?"]);
+  } finally {
+    askgQuestionHandoff.request(null);
+    askgAttachmentHandoff.request(null);
+    apiClient.setSessionToken(null);
+    apiClient.dispose();
+    globalThis.WebSocket = socket;
+  }
+});
+
+test("switching Cloud accounts retires the Ask pane, list, profile and pending work", async () => {
+  const socket = globalThis.WebSocket;
+  installTestWebSocket();
+  try {
+    apiClient.setSessionToken("token-a");
+    apiClient.restoreCachedUser({ ...verifiedUser, id: "account-a" });
+    const accountA = getVerifiedCloudSession()!;
+    const oldList = Promise.withResolvers<ASKGConversationSummary[]>();
+    const oldStream = Promise.withResolvers<null>();
+    const row = { id: "thread-a", title: "First question", messageCount: 1, lastMessageAt: "", createdAt: "", updatedAt: "" };
+    const contexts: unknown[] = [];
+    const streams: Parameters<ASKGTransport["streamTurn"]>[2][] = [];
+    const transport: ASKGTransport = {
+      isStreamingSupported: () => true,
+      startSession: async (request) => { contexts.push(request.context); return SESSION; },
+      streamTurn: async (_id, _request, options) => { streams.push(options); return await oldStream.promise; },
+      postToolResult: async () => "accepted",
+      cancelTurn: async () => {},
+      listConversations: () => oldList.promise,
+      loadConversation: async () => null,
+      renameConversation: async () => null,
+      deleteConversation: async () => false,
+      sendFeedback: async () => null,
+    };
+    const config = createDefaultConfig("/tmp/gloom-askg-session");
+    config.pluginConfig[ASK_PROFILE_CLOUD_PLUGIN_ID] = {
+      askProfile: "Unowned legacy text",
+      [ASK_PROFILE_SETTING]: saveAskProfile(config, accountA.accountId, "Account A profile"),
+    };
+    const state = createInitialState(config);
+    const holdConversation = () => holdPaneSession(ASKG, SESSION_KEY, () => createASKGPaneSession({
+      config, remoteHandler: null, getAppState: () => state, dispatch: () => {}, context: { paneId: ASKG, symbol: null },
+    }, { transport, loadManifest: async () => MANIFEST }), disposeASKGPaneSession);
+    const viewA = holdConversation();
+    const draftA = holdPaneSession(ASKG, "askg:draft", () => "Draft from account A");
+    viewA.value.attached.current = attachPane({
+      paneId: "chart", paneType: "chart", title: "Chart", code: "GP", symbol: "AAPL", args: {}, visibleText: "Chart data", personal: false,
+    });
+    askgConversationListStore.setSession(transport, accountA.signal);
+    askgConversationListStore.note(row.id, row.title);
+    askgConversationListStore.rememberOpen(row.id);
+    const pendingList = askgConversationListStore.refreshAndWait();
+    const pendingTurn = viewA.value.controller.ask("Ask one question");
+    await settle(() => streams.length === 1);
+    expect(contexts[0]).toMatchObject({ profile: "Account A profile", paneId: "chart" });
+
+    apiClient.setSessionToken(null);
+    expect(viewA.value.attached.current).toBeNull();
+    expect(viewA.value.controller.getState().turns).toEqual([]);
+    expect(streams[0]?.signal?.aborted).toBe(true);
+    expect(askgConversationListStore.getSnapshot().conversations).toEqual([]);
+    expect(askgConversationListStore.rememberedOpen()).toBeNull();
+
+    apiClient.setSessionToken("token-b");
+    apiClient.restoreCachedUser({ ...verifiedUser, id: "account-b" });
+    const accountB = getVerifiedCloudSession()!;
+    const viewB = holdConversation();
+    const draftB = holdPaneSession(ASKG, "askg:draft", () => "");
+    expect(viewB.value).not.toBe(viewA.value);
+    expect(draftB.value).toBe("");
+    expect(askProfile(config, accountB.accountId)).toBe("");
+    expect(askProfile(config, accountA.accountId)).toBe("Account A profile");
+    expect(sanitizeUnknown(config.pluginConfig[ASK_PROFILE_CLOUD_PLUGIN_ID])).toEqual({});
+
+    askgConversationListStore.setSession({ ...transport, listConversations: async () => [{ ...row, id: "thread-b", title: "New question" }] }, accountB.signal);
+    askgConversationListStore.ensureLoaded();
+    await askgConversationListStore.refreshAndWait();
+    streams[0]!.onEvent({ seq: 1, type: "done", turnId: "retired-turn", reason: "complete" });
+    oldList.resolve([row]);
+    oldStream.resolve(null);
+    await Promise.all([pendingList, pendingTurn]);
+    expect(askgConversationListStore.getSnapshot().conversations.map(({ id }) => id)).toEqual(["thread-b"]);
+    expect(viewB.value.controller.getState().turns).toEqual([]);
+    await viewB.value.controller.ask("Ask another question");
+    expect(contexts[1]).not.toHaveProperty("profile");
+    expect(contexts[1]).not.toHaveProperty("layout");
+    for (const held of [viewA, viewB, draftA, draftB]) held.release();
+  } finally {
+    apiClient.setSessionToken(null);
+    apiClient.dispose();
+    globalThis.WebSocket = socket;
+  }
+});
+
+const DEVICE_ONLY_ACCOUNT = { accountId: "local-account", name: "Private account", currency: "USD" };
+
+test("keeps device-only accounts, portfolios and attachments out of Ask context by id", () => {
+  const config = createDefaultConfig("/tmp/gloom-askg-broker-context");
+  config.brokerInstances = [
+    { id: "local", brokerType: "ibkr", label: "Local broker", localOnly: true, config: {} },
+    { id: "shared", brokerType: "ibkr", label: "Shared broker", config: {} },
+  ];
+  config.portfolios = [
+    { id: "local-positions", name: DEVICE_ONLY_ACCOUNT.name, currency: "USD", brokerInstanceId: "local" },
+    { id: "broker:local:account", name: "Saved broker portfolio", currency: "USD" },
+    { id: "shared-positions", name: "Shared positions", currency: "USD", brokerInstanceId: "shared", brokerAccountId: "shared-account" },
+    { id: "manual-positions", name: DEVICE_ONLY_ACCOUNT.name, currency: "USD" },
+  ];
+  const context = buildASKGUserData({ config, brokerAccounts: {
+    local: [DEVICE_ONLY_ACCOUNT],
+    shared: [{ accountId: "shared-account", name: "Shared account", currency: "USD" }],
+  } });
+  expect(context?.portfolios).toMatchObject([
+    { id: "shared-positions", kind: "broker" },
+    { id: "manual-positions", name: DEVICE_ONLY_ACCOUNT.name, kind: "manual" },
+  ]);
+  expect(context?.brokerAccounts).toMatchObject([{ id: "shared-account", portfolioId: "shared-positions" }]);
+  const attachment = (portfolio: string) => ({
+    ...attachPane({
+      paneId: "portfolio", paneType: "portfolio", title: DEVICE_ONLY_ACCOUNT.name, code: "PORT", symbol: null,
+      args: { portfolio }, visibleText: "Holdings", personal: true,
+    }),
+    consent: "granted" as const,
+  });
+  const scope = localOnlyScope(config);
+  expect(attachedPaneContext(attachment("local-positions"), scope)).toEqual({});
+  expect(attachedPaneContext(attachment("manual-positions"), scope)).toMatchObject({
+    layout: { attachedPane: { title: DEVICE_ONLY_ACCOUNT.name, arguments: { portfolio: "manual-positions" }, shows: "Holdings" } },
+  });
+});
+
+test("the Ask tab finds a layout named like a device-only account and continues after switching", async () => {
+  const config = createConfig();
+  config.brokerInstances = [{ id: "local-only-ibkr", brokerType: "ibkr", label: "Personal Connection", localOnly: true, config: {} }];
+  config.portfolios = [
+    { id: "private-holdings", name: DEVICE_ONLY_ACCOUNT.name, currency: "USD", brokerInstanceId: "local-only-ibkr", brokerAccountId: DEVICE_ONLY_ACCOUNT.accountId },
+    { id: "manual-holdings", name: DEVICE_ONLY_ACCOUNT.name, currency: "USD" },
+  ];
+  const layout = config.layouts[1]!;
+  layout.name = DEVICE_ONLY_ACCOUNT.name;
+  const portfolio = createPaneInstance("portfolio-list", { instanceId: "macro:portfolio", binding: { kind: "none" } });
+  portfolio.title = DEVICE_ONLY_ACCOUNT.name;
+  portfolio.settings = { visibleCollectionIds: ["manual-holdings"] };
+  layout.layout.instances.push(portfolio);
+  const app = createApp({ fullView: true }, config);
+  app.dispatch({ type: "SET_BROKER_ACCOUNTS", instanceId: "local-only-ibkr", accounts: [DEVICE_ONLY_ACCOUNT] });
+  const session = app.session!;
+  expect(app.state.activeFullViewId).toBe(ASK_FULL_VIEW);
+  await app.ask(`Switch to ${layout.name} and then create a Rates layout`);
+
+  await app.tool("app.get_resource", { resource: "app://layouts" });
+  expect(app.posted[0]).toMatchObject({ status: "ok", result: [
+    { name: "Main" },
+    { name: layout.name, layout: { instances: [expect.anything(), {
+      instanceId: portfolio.instanceId, title: portfolio.title, settings: portfolio.settings,
+    }] } },
+  ] });
+  const layouts = app.posted[0]?.result as Array<{ name: string }>;
+  await app.tool("layout.switch", { index: layouts.findIndex(({ name }) => name === layout.name) });
+  expect(app.state.activeFullViewId).toBeNull();
+  expect(app.state.config.activeLayoutIndex).toBe(1);
+  expect(app.posted[1]).toMatchObject({ status: "ok", result: { activeLayoutIndex: 1, activeLayoutName: layout.name } });
+
+  await app.tool("layout.new", { name: "Rates" });
+  expect(app.session).toBe(session);
+  expect(app.posted[2]).toMatchObject({ status: "ok", result: { activeLayoutName: "Rates" } });
+  await app.finish();
+  expect(session.controller.getState().turns[0]?.status).toBe("complete");
 });
 
 describe("an Ask Gloom answer and the layout on screen", () => {
@@ -419,7 +646,7 @@ describe("an Ask Gloom answer and the layout on screen", () => {
     await app.wait();
 
     expect(app.stream!.signal.aborted).toBe(true);
-    expect(session.controller.getState().turns[0]!.status).not.toBe("complete");
+    expect(session.controller.getState().turns).toEqual([]);
     expect(app.state.busyPaneIds).toBeUndefined();
     expect(layoutsHolding(app, ASKG)).toEqual([]);
     expect(released()).toBe(true);

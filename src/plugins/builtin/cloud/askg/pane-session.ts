@@ -1,7 +1,10 @@
 import { apiClient } from "../../../../api-client";
+import { getVerifiedCloudSession, subscribeVerifiedCloudSession, type VerifiedCloudSession } from "../../../../api-client/verified-session";
 import type { RemoteControlHandler } from "../../../../remote/app-host";
 import type { AppAction, AppState } from "../../../../state/app/context";
 import type { AppConfig } from "../../../../types/config";
+import { clearPaneSessions } from "../../../../state/pane-session";
+import { localOnlyScope } from "../../../../sync/local-only";
 import { getCurrentPluginTarget } from "../../../current-target";
 import { getSharedRegistry } from "../../../registry";
 import type { PluginRegistry } from "../../../registry";
@@ -14,8 +17,14 @@ import { attachedPaneContext, type ASKGAttachedPane } from "./pane-attachment";
 import { askProfile } from "./profile";
 import { ASKGUndoManager } from "./undo";
 import { buildASKGUserData } from "./user-data";
+import { setAskFullViewAttention } from "./full-view";
 
 const CLIENT_VERSION = "1";
+
+subscribeVerifiedCloudSession(() => {
+  clearPaneSessions("askg:");
+  setAskFullViewAttention(false);
+});
 
 function clientKind(): "tui" | "desktop" | "web" {
   const target = getCurrentPluginTarget();
@@ -70,6 +79,7 @@ function reportBusy(session: ASKGPaneSession, busy: boolean): void {
 export function createASKGPaneSession(
   initial: ASKGPaneBindings,
   controllerOptions: Partial<ASKGControllerOptions> = {},
+  cloudSession: VerifiedCloudSession | null = getVerifiedCloudSession(),
 ): ASKGPaneSession {
   const bindings = { ...initial };
   const attached: ASKGPaneSession["attached"] = { current: null };
@@ -82,6 +92,8 @@ export function createASKGPaneSession(
   });
   const controller = new ASKGSessionController({
     transport: apiClient.askg,
+    accountSignal: cloudSession?.signal,
+    canAsk: () => !!cloudSession && !cloudSession.signal.aborted,
     loadManifest: () => loadASKGClientManifest(),
     getExecutor: (manifest: ASKGControllerManifest) => {
       const handler = bindings.remoteHandler;
@@ -106,7 +118,7 @@ export function createASKGPaneSession(
         brokerAccounts: state.brokerAccounts,
         tickers: state.tickers.values(),
       });
-      const profile = askProfile(state.config);
+      const profile = askProfile(state.config, cloudSession?.accountId);
       const panes = drawablePanes();
       // Who is asking, and what this app draws in an answer, go with every question, whatever it is about.
       const person = {
@@ -117,7 +129,9 @@ export function createASKGPaneSession(
       const pane = attached.current;
       // An attached pane is what the question is about: its function, its
       // symbol and, once that may go, what it shows.
-      if (pane) return { ...attachedPaneContext(pane), ...person };
+      if (pane) {
+        return { ...attachedPaneContext(pane, localOnlyScope(state.config)), ...person };
+      }
       return {
         ...(bindings.context.symbol ? { symbol: bindings.context.symbol } : {}),
         paneId: bindings.context.paneId,
@@ -135,6 +149,7 @@ export function createASKGPaneSession(
 
 /** The pane was closed: the answer coming in stops with it. */
 export function disposeASKGPaneSession(session: ASKGPaneSession): void {
+  session.attached.current = null;
   session.controller.dispose();
   reportBusy(session, false);
 }

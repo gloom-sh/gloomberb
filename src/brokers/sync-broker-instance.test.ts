@@ -18,7 +18,7 @@ import { MemoryResourceStore } from "../data/memory-resource-store";
 import type { PluginRegistry } from "../plugins/registry";
 import { appReducer, createInitialState, type AppAction, type AppState } from "../state/app/context";
 import { loadPersistedBrokerAccounts, persistBrokerAccounts } from "./account-cache";
-import { createSignedInBrokerAdapter } from "./signed-in/adapter";
+import { createSignedInBrokerAdapter as createAdapter, type SignedInBrokerAdapterDeps } from "./signed-in/adapter";
 import { ApiRequestError } from "../api-client/errors";
 import { BrokerSyncCoordinator } from "./sync-coordinator";
 import {
@@ -29,6 +29,11 @@ import {
 import { createTestTicker } from "../test-support/ticker";
 import { JsonTickerRepository } from "../data/json-ticker-repository";
 import { createTestCliContext } from "../test-support/cli-context";
+
+function createSignedInBrokerAdapter(deps: Partial<SignedInBrokerAdapterDeps> = {}) {
+  const { signal } = new AbortController();
+  return createAdapter({ getSessionSignal: () => signal, ...deps });
+}
 
 function createBrokerInstance(): BrokerInstanceConfig {
   return {
@@ -1107,6 +1112,40 @@ describe("removing one of an account's profiles", () => {
 });
 
 describe("BrokerSyncCoordinator", () => {
+  test("ending the session retires its queued retry and prevents deferred import writes", async () => {
+    const session = new AbortController();
+    const coordinator = new BrokerSyncCoordinator({ sessionSignal: session.signal });
+    const instance: BrokerInstanceConfig = { id: "broker-a", brokerType: "signed-in", label: "Broker", connectionMode: "snaptrade", config: {} };
+    const repo = new JsonTickerRepository();
+    const adapter = createSignedInBrokerAdapter({
+      getSessionSignal: () => session.signal,
+      request: async <T,>() => ({
+        accounts: [{ accountId: "acct-a", currency: "USD" }],
+        positions: [{ ticker: "AAPL", exchange: "NASDAQ", shares: 12, currency: "USD", accountId: "acct-a" }],
+      }) as T,
+    });
+    const resources = new MemoryResourceStore();
+    const imported = await syncBrokerInstance({
+      config: { ...createDefaultConfig("/tmp/gloom-sync-session"), brokerInstances: [instance] },
+      brokers: new Map([[instance.brokerType, adapter]]),
+      instanceId: instance.id,
+      tickerRepository: repo,
+      resources,
+      signal: session.signal,
+      deferPersistence: true,
+    });
+    expect(imported.addedTickers).toHaveLength(1);
+    await expect(coordinator.run(instance.id, async () => {
+      throw new ApiRequestError("Broker is busy.", 503, 25_000, "rate_limited");
+    }, { autoRetry: () => imported.commit() })).rejects.toMatchObject({ code: "rate_limited" });
+    expect(coordinator.hasScheduledRetry(instance.id)).toBe(true);
+
+    session.abort();
+    expect(coordinator.hasScheduledRetry(instance.id)).toBe(false);
+    await expect(imported.commit()).rejects.toThrow("Broker import was cancelled.");
+    expect(await repo.loadTicker("AAPL")).toBeNull();
+    expect(loadPersistedBrokerAccounts(resources, instance, adapter)).toBeNull();
+  });
   test("keeps one sync in flight per profile, coalesces trailing requests, and isolates per-caller aborts", async () => {
     const coordinator = new BrokerSyncCoordinator({ jitterMs: () => 0 });
     let started = 0;

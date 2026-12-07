@@ -9,6 +9,7 @@ import { findReusablePaneInstance } from "../components/command-bar/workflow/pan
 import { attachPane, attachedPaneContext } from "../plugins/builtin/cloud/askg/pane-attachment";
 import { openPrivateResearchSearch, takePrivateResearchQuery } from "../plugins/builtin/equities/research-search/focus-handoff";
 import { researchSearchPlugin } from "../plugins/builtin/equities/research-search";
+import { portfolioListModule } from "../plugins/builtin/portfolio/portfolio-list";
 import type { PluginRegistry } from "../plugins/registry";
 import { createInitialState } from "../state/app/context";
 import { createDefaultConfig, type PaneInstanceConfig } from "../types/config";
@@ -282,8 +283,8 @@ describe("layout marketplace payloads", () => {
       return buildAskGloomPaneAttachment({ registry, pane: { instance, def: paneDef }, state, layout: state.config.layout, title: "Names", visibleText: "Names board" });
     };
 
-    expect(attach({ scope: "list:family", window: "week" }).args).toEqual({ layer: "rail", window: "week" });
-    expect(attach({ scope: "sector:energy", window: "week" }).args).toEqual({ layer: "rail", scope: "sector:energy", window: "week" });
+    expect(attach({ scope: "list:family", window: "week" })?.args).toEqual({ layer: "rail", window: "week" });
+    expect(attach({ scope: "sector:energy", window: "week" })?.args).toEqual({ layer: "rail", scope: "sector:energy", window: "week" });
     const shared = publishableMarketplacePane(instance, { scope: "list:family", window: "week" }, new Map([[def.id, def]]));
     expect(shared.layout.instances[0]?.settings).toEqual({ layer: "rail" });
     expect(shared.paneState.p1).toEqual({ window: "week" });
@@ -293,11 +294,43 @@ describe("layout marketplace payloads", () => {
       throw new Error("broken plugin");
     };
     const setupFails = attach({ scope: "sector:energy" }, { ...def, portableShare: { ...portableShare, prepare: failing } });
-    expect(setupFails.args).toEqual({ scope: "sector:energy" });
-    expect(setupFails.visibleText).toBe("Names board");
+    expect(setupFails?.args).toEqual({ scope: "sector:energy" });
+    expect(setupFails?.visibleText).toBe("Names board");
     const stateFails = attach({ scope: "list:family", window: "week" }, { ...def, portableShare: { ...portableShare, prepareState: failing } });
-    expect(stateFails.args).toEqual({ layer: "rail" });
-    expect(stateFails.title).toBe("Names");
+    expect(stateFails?.args).toEqual({ layer: "rail" });
+    expect(stateFails?.title).toBe("Names");
+  });
+
+  test("Ask Gloom checks the original portfolio pane scope before attaching it", () => {
+    const config = createDefaultConfig("/gloom");
+    config.brokerInstances = [{ id: "local-broker", brokerType: "ibkr", label: "Broker", localOnly: true, config: {} }];
+    config.portfolios = [
+      { id: "local-portfolio", name: "Holdings", currency: "USD", brokerInstanceId: "local-broker" },
+      { id: "manual-portfolio", name: "Holdings", currency: "USD" },
+    ];
+    const def = portfolioListModule.panes![0]!;
+    const template = portfolioListModule.paneTemplates![0]!;
+    const registry = {
+      paneTemplates: new Map([[template.id, template]]), brokers: new Map(), getPanePluginId: () => null, getBrokerPluginId: () => null,
+    };
+    const build = (portfolioId: string) => {
+      const instance: PaneInstanceConfig = {
+        instanceId: "portfolio-list:1", paneId: def.id, binding: { kind: "none" },
+        settings: { collectionScope: "custom", visibleCollectionIds: [portfolioId] },
+      };
+      const layout = { ...config.layout, instances: [instance] };
+      return buildAskGloomPaneAttachment({
+        registry, pane: { instance, def }, state: createInitialState({ ...config, layout }), layout,
+        title: "PF Holdings", visibleText: "Holdings table",
+      });
+    };
+
+    expect(build("local-portfolio")).toBeNull();
+    const attached = attachPane(build("manual-portfolio")!);
+    expect(attached.consent).toBe("pending");
+    expect(attachedPaneContext({ ...attached, consent: "granted" })).toMatchObject({
+      layout: { attachedPane: { title: "PF Holdings", shows: "Holdings table" } },
+    });
   });
 
   test("a map without its plugin keeps its legacy home place out of shares and Ask Gloom", () => {
@@ -326,9 +359,9 @@ describe("layout marketplace payloads", () => {
       pane: { instance: home, def }, state: createInitialState(config), layout: config.layout,
       title: home.title!, visibleText: null,
     });
-    expect(attachment.args).toEqual({ layer: "ships" });
-    expect(attachment.title).toBe("Map · Ships");
-    expect(attachedPaneContext(attachPane(attachment)).layout).toEqual({
+    expect(attachment?.args).toEqual({ layer: "ships" });
+    expect(attachment?.title).toBe("Map · Ships");
+    expect(attachedPaneContext(attachPane(attachment!)).layout).toEqual({
       attachedPane: { title: "Map · Ships", arguments: { layer: "ships" } },
     });
   });
@@ -357,7 +390,7 @@ describe("layout marketplace payloads", () => {
     const attached = attachPane(buildAskGloomPaneAttachment({
       registry, pane: { instance, def }, state: createInitialState(config), layout: config.layout,
       title: instance.title!, visibleText: `Search: ${query}`,
-    }));
+    })!);
     expect(attached.consent).toBe("pending");
     expect(JSON.stringify(attachedPaneContext(attached))).not.toContain(query);
     expect(JSON.stringify(publishableMarketplacePane(instance, {}, new Map([[def.id, def]])))).not.toContain(query);

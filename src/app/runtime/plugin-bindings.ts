@@ -1,5 +1,7 @@
 import { logFailure } from "../../utils/log-failure";
 import type { Dispatch } from "react";
+import { getVerifiedCloudSession } from "../../api-client/verified-session";
+import { isSignedInBrokerProfile } from "../../brokers/signed-in/profile";
 import {
   clearPersistedBrokerAccounts,
   getBrokerAccountCacheSourceKey,
@@ -148,12 +150,18 @@ export function bindPluginRegistryRuntimeAccess({
       const broker = pluginRegistry.brokers.get(instance.brokerType);
       if (!broker) throw new Error(`Broker "${instance.brokerType}" is not available.`);
 
+      const signedIn = isSignedInBrokerProfile(instance);
+      const session = signedIn ? getVerifiedCloudSession() : null;
+      if (signedIn && !session) throw new Error("Sign in to Gloom Cloud to connect this broker.");
       const valid = await broker.validate(instance).catch(logFailure("app.runtime.plugin-bindings", "Broker setup validation failed", false));
+      session?.signal.throwIfAborted();
       if (!valid) throw new Error(`${broker.name} setup is incomplete.`);
 
       await broker.connect?.(instance);
+      session?.signal.throwIfAborted();
       if (broker.listAccounts) {
         const accounts = accountsShownFor(stateRef.current.config, instance, await broker.listAccounts(instance));
+        session?.signal.throwIfAborted();
         dispatch({ type: "SET_BROKER_ACCOUNTS", instanceId, accounts });
       }
     },

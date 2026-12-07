@@ -1,7 +1,7 @@
 import { expect, setSystemTime, spyOn, test } from "bun:test";
 import { apiClient } from "../../api-client";
 import { chatController } from "../../plugins/builtin/cloud/chat/controller";
-import { subscribeASKGQuestions } from "../../plugins/builtin/cloud/askg/pending-question";
+import { askgQuestionHandoff } from "../../plugins/builtin/cloud/askg/pending-question";
 import { askgLockNote } from "../../plugins/builtin/cloud/askg/lock-note";
 import { asksForExport } from "../known-gaps";
 import { subscribeRequestedThesis } from "../../plugins/builtin/cloud/thesis/pane-request";
@@ -145,7 +145,7 @@ test("building the catalog sends no request to an open pane and leaves none for 
   const registry = await createPaneCatalog(context, getLoadablePlugins());
   const received: unknown[] = [];
   const subscribeAll = () => [
-    subscribeASKGQuestions((question) => received.push(question)),
+    askgQuestionHandoff.subscribe(() => received.push(askgQuestionHandoff.getSnapshot())),
     subscribeRequestedThesis((request) => received.push(request)),
   ];
   let stops = subscribeAll();
@@ -157,6 +157,7 @@ test("building the catalog sends no request to an open pane and leaves none for 
     await buildPaneCatalogEntries(registry, context);
     stops = subscribeAll();
     expect(received).toEqual([]);
+    expect(askgQuestionHandoff.getSnapshot()).toBeNull();
   } finally {
     for (const stop of stops) stop();
     registry.destroy();

@@ -2,7 +2,7 @@
  * Words that name a credential wherever they appear in a name: a password or
  * passphrase, a secret, a token, an API or private key, a cookie.
  */
-const SECRET_PART = /(pass(word|phrase)?|secret|token|api[-_ ]?key|private[-_ ]?key|credential|cookie)/i;
+const SECRET_PART = /(pass(word|phrase)?|secret|token|api[-_ ]?key|private[-_ ]?key|credential|cookie|^askProfile$)/i;
 
 /**
  * Short words that name a credential only on their own: a PIN, a one-time code, a bearer token or JWT,

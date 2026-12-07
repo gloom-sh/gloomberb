@@ -27,7 +27,17 @@ interface SessionEntry {
 
 const sessions = new Map<string, SessionEntry>();
 
+export function clearPaneSessions(keyPrefix: string): void {
+  for (const [id, entry] of [...sessions]) {
+    if (!id.slice(id.indexOf("\u0000") + 1).startsWith(keyPrefix)) continue;
+    sessions.delete(id);
+    if (entry.timer) clearTimeout(entry.timer);
+    entry.dispose?.(entry.value as never);
+  }
+}
+
 function scheduleRelease(entry: SessionEntry): void {
+  if (sessions.get(entry.id) !== entry) return;
   if (entry.timer) clearTimeout(entry.timer);
   entry.timer = setTimeout(() => {
     entry.timer = null;

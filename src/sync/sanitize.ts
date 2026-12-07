@@ -4,7 +4,7 @@ import { isRecord } from "../utils/guards";
 import { normalizeWatchlistGroups } from "../portfolio/watchlist-groups";
 import { portfolioCashBalances, withKeptOtherCash } from "../portfolio/cash-balances";
 
-const SENSITIVE_KEY_PATTERN = /(token|secret|password|credential|private|api[_-]?key|access[_-]?key|refresh[_-]?key|session|cookie|dataDir|path|directory|localPath)/i;
+const SENSITIVE_KEY_PATTERN = /(token|secret|password|credential|private|api[_-]?key|access[_-]?key|refresh[_-]?key|session|cookie|dataDir|path|directory|localPath|^askProfile$)/i;
 
 export function sanitizeUnknown(value: unknown): unknown {
   if (Array.isArray(value)) {
