@@ -700,6 +700,123 @@ test("two Cloud accounts on one local profile only see their own signed-in broke
   }
 });
 
+test("omits signed-in excludedAccounts from Ask config, snapshot and layouts across Cloud accounts even when absent from portfolios and persisted snapshots", async () => {
+  const socket = globalThis.WebSocket;
+  installTestWebSocket();
+  try {
+    const excludedName = "Roth IRA ····2207";
+    const config = createConfig();
+    const signedInProfile = {
+      id: "signed-in-snaptrade",
+      brokerType: "signed-in",
+      label: "SnapTrade",
+      connectionMode: "snaptrade",
+      config: {},
+      enabled: true,
+      // Account A excluded ST-IRA and ST-TRUST: their portfolios were removed and sync filtered them out before persisting the snapshot.
+      excludedAccounts: [
+        { accountId: "ST-IRA", name: excludedName },
+        { accountId: "ST-TRUST", name: "Account A Family Trust" },
+      ],
+    };
+    config.brokerInstances = [signedInProfile];
+    config.portfolios = [
+      // Same display name as the excluded account, but a local manual portfolio: kept by id provenance.
+      { id: "manual-roth", name: excludedName, currency: "USD" },
+      { id: "broker:signed-in-snaptrade:ST-IND", name: "Account A Individual", currency: "USD", brokerId: "snaptrade", brokerInstanceId: "signed-in-snaptrade", brokerAccountId: "ST-IND", cloudAccountId: "account-a" },
+      { id: "broker:signed-in-snaptrade:ACCT-B", name: "Account B Core", currency: "USD", brokerId: "snaptrade", brokerInstanceId: "signed-in-snaptrade", brokerAccountId: "ACCT-B", cloudAccountId: "account-b" },
+    ];
+    // Layout named identically to the excluded account, with a pane holding a stale reference to the excluded portfolio id.
+    config.layouts[1]!.name = excludedName;
+    const pfPane = createPaneInstance("portfolio-list", {
+      instanceId: "macro:excluded-pf",
+      binding: { kind: "none" },
+      params: { portfolioId: "broker:signed-in-snaptrade:ST-IRA", accountId: "ST-IRA" },
+    });
+    pfPane.title = excludedName;
+    pfPane.settings = { visibleCollectionIds: ["manual-roth", "broker:signed-in-snaptrade:ST-IRA", "broker:signed-in-snaptrade:ACCT-B"] };
+    config.layouts[1]!.layout.instances.push(pfPane);
+
+    // Persisted snapshot contains neither ST-IRA nor any owner-tagged row for ST-IRA.
+    const resources = new MemoryResourceStore();
+    const fakeSignedInAdapter = {
+      id: "signed-in",
+      name: "Signed-in",
+      configSchema: [],
+      validate: async () => true,
+      listAccounts: async () => [],
+    } as unknown as BrokerAdapter;
+    persistBrokerAccounts(resources, signedInProfile, fakeSignedInAdapter, [
+      { accountId: "ST-IND", name: "Account A Individual", currency: "USD", source: "cloud", cloudAccountId: "account-a" },
+      { accountId: "ACCT-B", name: "Account B Core", currency: "USD", source: "cloud", cloudAccountId: "account-b" },
+    ]);
+    const loadedAccounts = loadPersistedBrokerAccountMap(
+      resources,
+      config.brokerInstances,
+      new Map([["signed-in", fakeSignedInAdapter]]),
+    );
+
+    // Switch to Account B on the same local profile and read app://config, app://snapshot, app://layouts and app://accounts.
+    apiClient.setSessionToken("token-b");
+    apiClient.restoreCachedUser({ ...verifiedUser, id: "account-b" });
+    const app = createApp({ fullView: true }, config);
+    app.dispatch({ type: "SET_BROKER_ACCOUNTS", instanceId: signedInProfile.id, accounts: loadedAccounts[signedInProfile.id]! });
+    await app.ask("Inspect config, snapshot, layouts and accounts");
+    await app.tool("app.get_resource", { resource: "app://config" });
+    await app.tool("app.get_resource", { resource: "app://snapshot" });
+    await app.tool("app.get_resource", { resource: "app://layouts" });
+    await app.tool("app.get_resource", { resource: "app://accounts" });
+
+    expect(app.posted[0]).toMatchObject({ status: "ok" });
+    const returnedConfig = app.posted[0]?.result as unknown as AppConfig;
+    expect(returnedConfig.brokerInstances).toHaveLength(1);
+    expect(returnedConfig.brokerInstances[0]?.id).toBe("signed-in-snaptrade");
+    expect(returnedConfig.brokerInstances[0]).not.toHaveProperty("excludedAccounts");
+    expect(returnedConfig.portfolios.map((entry) => entry.id)).toEqual([
+      "manual-roth",
+      "broker:signed-in-snaptrade:ACCT-B",
+    ]);
+    expect(JSON.stringify(returnedConfig)).not.toContain("ST-IRA");
+    expect(JSON.stringify(returnedConfig)).not.toContain("ST-TRUST");
+    expect(JSON.stringify(returnedConfig)).not.toContain("Account A Family Trust");
+
+    expect(app.posted[1]).toMatchObject({ status: "ok" });
+    const snapshot = app.posted[1]?.result as unknown as { config: AppConfig };
+    expect(snapshot.config.brokerInstances[0]).not.toHaveProperty("excludedAccounts");
+    expect(snapshot.config.portfolios.map((entry) => entry.id)).toEqual([
+      "manual-roth",
+      "broker:signed-in-snaptrade:ACCT-B",
+    ]);
+    expect(JSON.stringify(snapshot)).not.toContain("ST-IRA");
+    expect(JSON.stringify(snapshot)).not.toContain("ST-TRUST");
+    expect(JSON.stringify(snapshot)).not.toContain("Account A Family Trust");
+
+    expect(app.posted[2]).toMatchObject({ status: "ok" });
+    const layouts = app.posted[2]?.result as Array<Record<string, any>>;
+    expect(layouts[1]!.name).toBe(excludedName);
+    const filteredPane = layouts[1]!.layout.instances.find((pane: Record<string, any>) => pane.instanceId === "macro:excluded-pf");
+    expect(filteredPane.title).toBe(excludedName);
+    expect(filteredPane.params).not.toHaveProperty("portfolioId");
+    expect(filteredPane.params).not.toHaveProperty("accountId");
+    expect(filteredPane.settings).toEqual({ visibleCollectionIds: ["manual-roth", "broker:signed-in-snaptrade:ACCT-B"] });
+    expect(JSON.stringify(layouts)).not.toContain("ST-IRA");
+
+    expect(app.posted[3]).toMatchObject({
+      status: "ok",
+      result: [expect.objectContaining({
+        brokerInstanceId: "signed-in-snaptrade",
+        portfolioIds: ["broker:signed-in-snaptrade:ACCT-B"],
+        accounts: [expect.objectContaining({ accountId: "ACCT-B" })],
+      })],
+    });
+    await app.finish();
+  } finally {
+    apiClient.setSessionToken(null);
+    apiClient.dispose();
+    globalThis.WebSocket = socket;
+  }
+});
+
 test("a hidden full-window Ask tab gates tool frames without breaking layout.switch from the Ask tab", async () => {
   const app = createApp({ fullView: true });
   expect(app.state.activeFullViewId).toBe(ASK_FULL_VIEW);

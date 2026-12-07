@@ -1,22 +1,26 @@
+import { SIGNED_IN_BROKER_TYPE } from "../../../../brokers/signed-in/profile";
 import type { TickerRepository } from "../../../../data/ticker-repository";
 import { isLocalOnlyPortfolio, localOnlyScope, type LocalOnlyScope } from "../../../../sync/local-only";
 import type { AppConfig } from "../../../../types/config";
 import type { TickerRecord } from "../../../../types/ticker";
 import type { BrokerAccount } from "../../../../types/trading";
+import { buildBrokerPortfolioId } from "../../../../utils/broker-instances";
 import { isRecord } from "../../../../utils/guards";
 
 /**
  * Broker profiles, portfolios and broker accounts that Ask Gloom leaves out:
- * device-only connections (`localOnly`) and signed-in broker records owned by
- * another Gloom Cloud account. Local portfolios and unowned legacy records
- * remain visible.
+ * device-only connections (`localOnly`), signed-in exclusion choices, and
+ * signed-in broker records owned by another Gloom Cloud account. Local
+ * portfolios and unowned legacy records remain visible.
  */
 export interface AskHiddenBrokerScope {
   /** Device-only broker instance ids (`localOnly === true`). */
   instanceIds: ReadonlySet<string>;
-  /** Portfolio ids excluded from Ask (device-only or owned by another Cloud account). */
+  /** Signed-in broker instance ids (`brokerType === "signed-in"`), whose exclusion lists are omitted from Ask. */
+  signedInInstanceIds: ReadonlySet<string>;
+  /** Portfolio ids excluded from Ask (device-only, signed-in excluded, or owned by another Cloud account). */
   portfolioIds: ReadonlySet<string>;
-  /** Broker account ids excluded from Ask (device-only or owned by another Cloud account, unless also held visibly). */
+  /** Broker account ids excluded from Ask (device-only, signed-in excluded, or owned by another Cloud account, unless also held visibly). */
   accountIds: ReadonlySet<string>;
   /** Current signed-in Cloud account id, when known. */
   accountId?: string;
@@ -33,6 +37,7 @@ function addConfigScope(
   config: Partial<BrokerScopeConfig>,
   accountId: string | undefined,
   instanceIds: Set<string>,
+  signedInInstanceIds: Set<string>,
   portfolioIds: Set<string>,
   hiddenAccountIds: Set<string>,
   visibleAccountIds: Set<string>,
@@ -44,12 +49,7 @@ function addConfigScope(
     for (const id of localOnly.instanceIds) instanceIds.add(id);
     for (const id of localOnly.portfolioIds) portfolioIds.add(id);
   }
-  for (const instance of brokerInstances) {
-    if (!instance || typeof instance !== "object" || instance.localOnly !== true) continue;
-    for (const excluded of instance.excludedAccounts ?? []) {
-      if (typeof excluded?.accountId === "string" && excluded.accountId) hiddenAccountIds.add(excluded.accountId);
-    }
-  }
+  const visiblePortfolioIds = new Set<string>();
   for (const portfolio of portfolios) {
     if (!portfolio || typeof portfolio !== "object" || typeof portfolio.id !== "string") continue;
     const hiddenByLocal = !!localOnly && isLocalOnlyPortfolio(portfolio, localOnly);
@@ -59,8 +59,27 @@ function addConfigScope(
       if (typeof portfolio.brokerAccountId === "string" && portfolio.brokerAccountId) {
         hiddenAccountIds.add(portfolio.brokerAccountId);
       }
-    } else if (typeof portfolio.brokerAccountId === "string" && portfolio.brokerAccountId) {
-      visibleAccountIds.add(portfolio.brokerAccountId);
+    } else {
+      visiblePortfolioIds.add(portfolio.id);
+      if (typeof portfolio.brokerAccountId === "string" && portfolio.brokerAccountId) {
+        visibleAccountIds.add(portfolio.brokerAccountId);
+      }
+    }
+  }
+  for (const instance of brokerInstances) {
+    if (!instance || typeof instance !== "object") continue;
+    const signedIn = instance.brokerType === SIGNED_IN_BROKER_TYPE;
+    if (signedIn && typeof instance.id === "string" && instance.id) {
+      signedInInstanceIds.add(instance.id);
+    }
+    if (instance.localOnly !== true && !signedIn) continue;
+    for (const excluded of instance.excludedAccounts ?? []) {
+      if (typeof excluded?.accountId !== "string" || !excluded.accountId) continue;
+      hiddenAccountIds.add(excluded.accountId);
+      if (typeof instance.id === "string" && instance.id) {
+        const excludedPortfolioId = buildBrokerPortfolioId(instance.id, excluded.accountId);
+        if (!visiblePortfolioIds.has(excludedPortfolioId)) portfolioIds.add(excludedPortfolioId);
+      }
     }
   }
 }
@@ -74,12 +93,13 @@ export function askHiddenBrokerScope(
 ): AskHiddenBrokerScope | null {
   const { brokerAccounts, accountId } = options;
   const instanceIds = new Set<string>();
+  const signedInInstanceIds = new Set<string>();
   const portfolioIds = new Set<string>();
   const hiddenAccountIds = new Set<string>();
   const visibleAccountIds = new Set<string>();
 
   if (config) {
-    addConfigScope(config, accountId, instanceIds, portfolioIds, hiddenAccountIds, visibleAccountIds);
+    addConfigScope(config, accountId, instanceIds, signedInInstanceIds, portfolioIds, hiddenAccountIds, visibleAccountIds);
   }
   if (brokerAccounts) {
     for (const [instanceId, accounts] of Object.entries(brokerAccounts)) {
@@ -95,11 +115,18 @@ export function askHiddenBrokerScope(
   }
 
   const accountIds = new Set([...hiddenAccountIds].filter((id) => !visibleAccountIds.has(id)));
-  if (instanceIds.size === 0 && portfolioIds.size === 0 && accountIds.size === 0 && accountId === undefined) {
+  if (
+    instanceIds.size === 0
+    && signedInInstanceIds.size === 0
+    && portfolioIds.size === 0
+    && accountIds.size === 0
+    && accountId === undefined
+  ) {
     return null;
   }
   return {
     instanceIds,
+    signedInInstanceIds,
     portfolioIds,
     accountIds,
     ...(accountId !== undefined ? { accountId } : {}),
@@ -263,6 +290,21 @@ function isHiddenMapKey(parentKey: string | undefined, key: string, scope: AskHi
   return [...scope.instanceIds].some((instanceId) => key.startsWith(`broker:${instanceId}:`));
 }
 
+function isHiddenExcludedAccountsField(
+  record: Record<string, unknown>,
+  key: string,
+  scope: AskHiddenBrokerScope,
+): boolean {
+  if (key !== "excludedAccounts") return false;
+  if (record.localOnly === true || record.brokerType === SIGNED_IN_BROKER_TYPE) return true;
+  const id = typeof record.id === "string"
+    ? record.id
+    : typeof record.brokerInstanceId === "string"
+      ? record.brokerInstanceId
+      : undefined;
+  return !!id && (scope.instanceIds.has(id) || scope.signedInInstanceIds.has(id));
+}
+
 function scopeFromPayload(value: unknown, base: AskHiddenBrokerScope | null): AskHiddenBrokerScope | null {
   if (!isRecord(value)) return base;
   const candidate = Array.isArray(value.brokerInstances) || Array.isArray(value.portfolios)
@@ -273,6 +315,7 @@ function scopeFromPayload(value: unknown, base: AskHiddenBrokerScope | null): As
   if (!candidate) return base;
 
   const instanceIds = new Set(base?.instanceIds ?? []);
+  const signedInInstanceIds = new Set(base?.signedInInstanceIds ?? []);
   const portfolioIds = new Set(base?.portfolioIds ?? []);
   const hiddenAccountIds = new Set(base?.accountIds ?? []);
   const visibleAccountIds = new Set<string>();
@@ -280,16 +323,24 @@ function scopeFromPayload(value: unknown, base: AskHiddenBrokerScope | null): As
     candidate as Partial<BrokerScopeConfig>,
     base?.accountId,
     instanceIds,
+    signedInInstanceIds,
     portfolioIds,
     hiddenAccountIds,
     visibleAccountIds,
   );
   const accountIds = new Set([...hiddenAccountIds].filter((id) => !visibleAccountIds.has(id)));
-  if (instanceIds.size === 0 && portfolioIds.size === 0 && accountIds.size === 0 && base?.accountId === undefined) {
+  if (
+    instanceIds.size === 0
+    && signedInInstanceIds.size === 0
+    && portfolioIds.size === 0
+    && accountIds.size === 0
+    && base?.accountId === undefined
+  ) {
     return null;
   }
   return {
     instanceIds,
+    signedInInstanceIds,
     portfolioIds,
     accountIds,
     ...(base?.accountId !== undefined ? { accountId: base.accountId } : {}),
@@ -337,7 +388,11 @@ export function filterAskValue<T>(value: T, baseScope: AskHiddenBrokerScope | nu
     let changed = false;
     const output: Record<string, unknown> = {};
     for (const [key, child] of Object.entries(record)) {
-      if (isHiddenMapKey(parentKey, key, scope) || isHiddenReferenceValue(key, child, scope)) {
+      if (
+        isHiddenExcludedAccountsField(record, key, scope)
+        || isHiddenMapKey(parentKey, key, scope)
+        || isHiddenReferenceValue(key, child, scope)
+      ) {
         changed = true;
         continue;
       }
