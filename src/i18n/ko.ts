@@ -1853,6 +1853,7 @@ export const ko: Record<string, string> = {
   "{venue} holiday": "{venue} 공휴일 휴장",
   "{time} left": "{time} 남음",
   "opens {time}": "{time} 개장",
+  "after-hours opens {time}": "{time} 장후 개장",
   "reopens {time}": "{time} 재개",
   "Header Market": "헤더 시장",
   "Choose Header Market": "헤더 시장 선택",

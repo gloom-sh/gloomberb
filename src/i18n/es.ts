@@ -1855,6 +1855,7 @@ export const es: Record<string, string> = {
   "{venue} holiday": "{venue} festivo",
   "{time} left": "quedan {time}",
   "opens {time}": "abre {time}",
+  "after-hours opens {time}": "post-cierre abre {time}",
   "reopens {time}": "reabre {time}",
   "Header Market": "Mercado del encabezado",
   "Choose Header Market": "Elegir mercado del encabezado",

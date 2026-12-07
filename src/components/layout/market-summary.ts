@@ -222,7 +222,7 @@ function venueSessionDetail(session: VenueSessionNow, now: number): string | nul
   if (session.phase === "open") return null;
   if (session.opensAt == null) return null;
   const time = venueOpenText(session.opensAt, now, session.timeZone);
-  return tf(session.fixedPriceOpens ? "after-hours start {time}" : session.phase === "lunch" ? "reopens {time}" : "opens {time}", { time });
+  return tf(session.fixedPriceOpens ? "after-hours opens {time}" : session.phase === "lunch" ? "reopens {time}" : "opens {time}", { time });
 }
 
 /** A phase from the state a quote reports, for a venue whose hours the app does not know. */
