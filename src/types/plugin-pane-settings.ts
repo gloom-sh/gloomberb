@@ -11,6 +11,11 @@ export interface PaneSettingsContext {
   paneState: Record<string, unknown>;
   activeTicker: string | null;
   activeCollectionId: string | null;
+  /**
+   * True where an action on these settings gets `promptSecret`. A plugin that also loads on older hosts, which leave
+   * this unset, lists a row that asks for a secret only when it is true.
+   */
+  canPromptSecret?: boolean;
 }
 
 export interface PaneSettingOption {

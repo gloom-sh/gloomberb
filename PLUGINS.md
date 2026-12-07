@@ -103,7 +103,7 @@ External plugins declare every external hostname they fetch from in `hosts` (bot
 
 Panes can expose inline settings accessible via `,` (or the pane gear menu) by defining `settings` on their `PaneDef` (boolean toggles, enum selects, text/number fields, or action buttons) and reading them with `usePaneSettingValue(key, defaultValue)` from `gloomberb/react`. Persist view state (selected tab, sort column, search query) with `usePluginPaneState(key, initialValue)` so state survives restarts and layout switches.
 
-An action button that needs a secret, such as an API key, asks for it with `promptSecret` on its context. It opens a masked field and hands the value to the action alone; the host never writes it to settings or config, logs it, or lists it in the remote UI tree. Store it in your own credential store, never in a text field or plugin settings, and check `promptSecret` exists first: older hosts do not have it.
+An action button that needs a secret, such as an API key, asks for it with `promptSecret` on its context. It opens a masked field and hands the value to the action alone; the host never writes it to settings or config, logs it, or lists it in the remote UI tree. Store it in your own credential store, never in a text field or plugin settings. Older hosts do not have `promptSecret`: list such a row only when the settings context's `canPromptSecret` is true, and check `promptSecret` exists before calling it.
 
 ## Plugin compatibility
 
