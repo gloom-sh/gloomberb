@@ -2,7 +2,6 @@ import type { AppConfig, BrokerInstanceConfig } from "../types/config";
 import type { Quote, TickerFinancials } from "../types/financials";
 import type { BrokerContractRef } from "../types/instrument";
 import type { Portfolio, TickerPosition, TickerRecord } from "../types/ticker";
-import { brokerPortfolioCloudOwnerKey, foreignSignedInPortfolio } from "../brokers/signed-in/portfolio-scope";
 
 /**
  * Broker connections the user keeps on this device (`BrokerInstanceConfig.localOnly`), and the
@@ -11,7 +10,6 @@ import { brokerPortfolioCloudOwnerKey, foreignSignedInPortfolio } from "../broke
 export interface LocalOnlyScope {
   instanceIds: ReadonlySet<string>;
   portfolioIds: ReadonlySet<string>;
-  foreignPortfolio?: (portfolio: Pick<Portfolio, "id" | "brokerInstanceId">) => boolean;
 }
 
 /**
@@ -23,27 +21,9 @@ export type LocalMarketDataLookup = (providerId: string) => boolean;
 /** The connections the user keeps on this device, or null when there are none. */
 export function localOnlyScope(config: Pick<AppConfig, "brokerInstances" | "portfolios">): LocalOnlyScope | null {
   const instanceIds = new Set(config.brokerInstances.flatMap((instance) => instance.localOnly === true ? [instance.id] : []));
-  const configuredIds = new Set(config.brokerInstances.map(({ id }) => id));
-  for (const { id, brokerInstanceId, brokerCloudAccountId } of config.portfolios) {
-    if (brokerInstanceId && !configuredIds.has(brokerInstanceId) && brokerPortfolioCloudOwnerKey(id, brokerCloudAccountId) !== undefined) {
-      instanceIds.add(brokerInstanceId);
-    }
-  }
   if (instanceIds.size === 0) return null;
   const scope = { instanceIds, portfolioIds: new Set<string>() };
   return { instanceIds, portfolioIds: new Set(config.portfolios.flatMap((portfolio) => isLocalOnlyPortfolio(portfolio, scope) ? [portfolio.id] : [])) };
-}
-
-export function cloudDataScope(config: Pick<AppConfig, "brokerInstances" | "portfolios">, cloudAccountId?: string): LocalOnlyScope | null {
-  const local = localOnlyScope(config);
-  const foreignPortfolio = foreignSignedInPortfolio(config, cloudAccountId);
-  const foreign = config.portfolios.filter(foreignPortfolio);
-  if (!local && foreign.length === 0) return null;
-  return {
-    instanceIds: local?.instanceIds ?? new Set(),
-    portfolioIds: new Set([...(local?.portfolioIds ?? []), ...foreign.map(({ id }) => id)]),
-    foreignPortfolio,
-  };
 }
 
 export function isLocalOnlyInstance(instance: Pick<BrokerInstanceConfig, "id">, scope: LocalOnlyScope): boolean {
@@ -51,7 +31,7 @@ export function isLocalOnlyInstance(instance: Pick<BrokerInstanceConfig, "id">, 
 }
 
 export function isLocalOnlyPortfolio(portfolio: Pick<Portfolio, "id" | "brokerInstanceId">, scope: LocalOnlyScope): boolean {
-  return !!scope.foreignPortfolio?.(portfolio) || scope.portfolioIds.has(portfolio.id) || !!portfolio.brokerInstanceId && scope.instanceIds.has(portfolio.brokerInstanceId)
+  return scope.portfolioIds.has(portfolio.id) || !!portfolio.brokerInstanceId && scope.instanceIds.has(portfolio.brokerInstanceId)
     // A pulled portfolio has no profile id; its own id names the profile.
     || [...scope.instanceIds].some((id) => portfolio.id.startsWith(`broker:${id}:`));
 }

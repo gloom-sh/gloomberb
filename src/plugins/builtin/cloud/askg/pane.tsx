@@ -49,7 +49,7 @@ import {
 } from "../../../../state/app/context";
 import { usePaneSession, usePaneSessionState } from "../../../../state/pane-session";
 import { usePaneInView } from "../../../../state/app/activity";
-import { cloudDataScope, publicConfig, publicTicker } from "../../../../sync/local-only";
+import { localOnlyScope, publicConfig, publicTicker } from "../../../../sync/local-only";
 import { usePaneUnsentWork } from "../../../../state/pane-unsent-work";
 import { useInlineTickers } from "../../../../state/hooks/inline-tickers";
 import { useRemoteControlHandler } from "../../../../remote/app-host";
@@ -956,7 +956,7 @@ function ASKGAccountPane({ paneId, focused, width, height, cloudSession }: PaneP
   useEffect(() => {
     if (!readsFirstLookPrices) return;
     const coordinator = getSharedMarketDataCoordinator();
-    const scope = cloudDataScope(getAppState().config, cloudSession?.accountId);
+    const scope = localOnlyScope(getAppState().config);
     const tickers = [...profileTickers.values()].map((ticker) => publicTicker(ticker, scope));
     const instruments = askgWatchedTickers(tickers).flatMap((ticker) => instrumentFromTicker(ticker) ?? []);
     if (!coordinator || instruments.length === 0) return;
@@ -983,7 +983,7 @@ function ASKGAccountPane({ paneId, focused, width, height, cloudSession }: PaneP
       return instrument && coordinator ? resolveEntryData(coordinator.getQuoteEntry(instrument)) : null;
     };
     const now = Date.now();
-    const scope = cloudDataScope(appState.config, cloudSession?.accountId);
+    const scope = localOnlyScope(appState.config);
     const tickers = [...appState.tickers.values()].map((ticker) => publicTicker(ticker, scope));
     return {
       starters: askgStarters({ config: publicConfig(appState.config, scope), tickers, activeSymbol, quoteOf, now, cards: fullView }),
@@ -1120,7 +1120,7 @@ function ASKGAccountPane({ paneId, focused, width, height, cloudSession }: PaneP
   // the one on screen, with the pane attached and its question in the field.
   const startPaneConversation = useCallback((pane: AskGloomPaneAttachment) => {
     if (!cloudSession || cloudSession.signal.aborted) return;
-    if (keepsPaneAttachmentLocal(pane, cloudDataScope(getAppState().config, cloudSession.accountId))) {
+    if (keepsPaneAttachmentLocal(pane, localOnlyScope(getAppState().config))) {
       notify({ body: "This pane may show broker data that cannot be shared. It was not attached.", type: "info" });
       return;
     }
@@ -1569,7 +1569,7 @@ function ASKGAccountPane({ paneId, focused, width, height, cloudSession }: PaneP
     const turn = state.turns[sourcesTurnIndex];
     const sources = turnSources[sourcesTurnIndex] ?? [];
     if (!turn || openableSources.length === 0 || copyingAnswerRef.current) return;
-    const keepsSourcesLocal = () => !!cloudDataScope(getAppState().config, cloudSession?.accountId);
+    const keepsSourcesLocal = () => !!localOnlyScope(getAppState().config);
     if (keepsSourcesLocal()) {
       notify({ body: "Source links cannot be published while broker data is kept on this device.", type: "info" });
       return;

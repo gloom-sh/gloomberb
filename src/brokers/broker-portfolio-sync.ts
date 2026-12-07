@@ -5,7 +5,6 @@ import type { BrokerAccount } from "../types/trading";
 import { buildBrokerPortfolioId, getBrokerInstance, isBrokerPortfolioId } from "../utils/broker-instances";
 import { includedBrokerAccounts, isExcludedAccount } from "./account-choice";
 import { isSignedInBrokerProfile } from "./signed-in/profile";
-import { brokerPortfolioAccountId } from "./signed-in/portfolio-scope";
 
 /** The broker a profile's portfolios belong to. */
 export function resolvePortfolioBrokerId(instance: BrokerInstanceConfig, adapter?: BrokerAdapter | null): string {
@@ -29,7 +28,7 @@ function findBrokerInstanceMode(config: AppConfig, instanceId: string | undefine
  * Whether `next` takes the portfolio over: a live Gateway beats anything else, signing in replaces a
  * Flex statement, and a portfolio whose profile is gone goes to whoever syncs it.
  */
-export function shouldPreferBrokerInstance(config: AppConfig, current: Portfolio, next: BrokerInstanceConfig): boolean {
+function shouldPreferBrokerInstance(config: AppConfig, current: Portfolio, next: BrokerInstanceConfig): boolean {
   if (current.brokerInstanceId === next.id) return false;
   if (!getBrokerInstance(config.brokerInstances, current.brokerInstanceId)) return true;
   const currentMode = findBrokerInstanceMode(config, current.brokerInstanceId);
@@ -226,14 +225,11 @@ export function clearBrokerInstanceTickerData(
   takenOverPortfolioIds: ReadonlySet<string> = new Set(),
   /** Portfolios this sync writes. */
   syncedPortfolioIds: ReadonlySet<string> = new Set(),
-  retainPortfolio: ((portfolio: Pick<Portfolio, "id" | "brokerInstanceId">) => boolean) | null = null,
 ): TickerRecord | null {
   const positions = ticker.metadata.positions.filter((position) =>
-    retainPortfolio?.({ id: position.portfolio, brokerInstanceId: position.brokerInstanceId }) || (
-      position.brokerInstanceId !== instanceId
-      && !(takenOverPortfolioIds.has(position.portfolio) && position.brokerInstanceId)
-      && !(syncedPortfolioIds.has(position.portfolio) && !position.brokerInstanceId && position.broker !== "manual")
-    )
+    position.brokerInstanceId !== instanceId
+    && !(takenOverPortfolioIds.has(position.portfolio) && position.brokerInstanceId)
+    && !(syncedPortfolioIds.has(position.portfolio) && !position.brokerInstanceId && position.broker !== "manual")
   );
   const remainingPositionPortfolios = new Set(positions.map((position) => position.portfolio));
   const portfolios = ticker.metadata.portfolios.filter((portfolioId) =>
@@ -296,16 +292,11 @@ function isLeftoverBrokerPosition(position: TickerPosition, known: KnownBrokerHo
  * The ticker without what removed broker profiles left on it: positions and links in portfolios that
  * are gone with their profile, and contracts of profiles that are gone.
  */
-export function clearLeftoverBrokerHoldings(
-  ticker: TickerRecord,
-  known: KnownBrokerHoldings,
-  retainPortfolioId?: (portfolioId: string) => boolean,
-): TickerRecord | null {
+export function clearLeftoverBrokerHoldings(ticker: TickerRecord, known: KnownBrokerHoldings): TickerRecord | null {
   const { metadata } = ticker;
-  const positions = metadata.positions.filter((position) => retainPortfolioId?.(position.portfolio) || !isLeftoverBrokerPosition(position, known));
+  const positions = metadata.positions.filter((position) => !isLeftoverBrokerPosition(position, known));
   const held = new Set(positions.map((position) => position.portfolio));
-  const portfolios = metadata.portfolios.filter((portfolioId) =>
-    held.has(portfolioId) || retainPortfolioId?.(portfolioId) || !isGoneBrokerPortfolio(portfolioId, known));
+  const portfolios = metadata.portfolios.filter((portfolioId) => held.has(portfolioId) || !isGoneBrokerPortfolio(portfolioId, known));
   const contracts = metadata.broker_contracts ?? [];
   const brokerContracts = contracts.filter((contract) => !contract.brokerInstanceId || known.instanceIds.has(contract.brokerInstanceId));
   if (
@@ -322,7 +313,8 @@ function inferBrokerAccountId(position: TickerPosition, portfolioId: string, ins
   if (position.brokerAccountId) return position.brokerAccountId;
   const prefix = `broker:${instanceId}:`;
   if (!portfolioId.startsWith(prefix)) return undefined;
-  return brokerPortfolioAccountId(portfolioId);
+  const accountId = portfolioId.slice(prefix.length).trim();
+  return accountId && accountId !== "default" ? accountId : undefined;
 }
 
 export function restoreBrokerPortfoliosFromTickerPositions(

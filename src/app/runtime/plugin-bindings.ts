@@ -2,7 +2,6 @@ import { logFailure } from "../../utils/log-failure";
 import type { Dispatch } from "react";
 import { getVerifiedCloudSession } from "../../api-client/verified-session";
 import { isSignedInBrokerProfile } from "../../brokers/signed-in/profile";
-import { brokerPortfolioCloudOwnerLookup } from "../../brokers/signed-in/portfolio-scope";
 import {
   clearPersistedBrokerAccounts,
   getBrokerAccountCacheSourceKey,
@@ -150,16 +149,20 @@ export function bindPluginRegistryRuntimeAccess({
 
       const broker = pluginRegistry.brokers.get(instance.brokerType);
       if (!broker) throw new Error(`Broker "${instance.brokerType}" is not available.`);
-      const session = isSignedInBrokerProfile(instance) ? getVerifiedCloudSession() : null;
-      if (isSignedInBrokerProfile(instance) && !session) throw new Error("Sign in to Gloom Cloud to connect this broker.");
 
+      const signedIn = isSignedInBrokerProfile(instance);
+      const session = signedIn ? getVerifiedCloudSession() : null;
+      if (signedIn && !session) throw new Error("Sign in to Gloom Cloud to connect this broker.");
       const valid = await broker.validate(instance).catch(logFailure("app.runtime.plugin-bindings", "Broker setup validation failed", false));
+      session?.signal.throwIfAborted();
       if (!valid) throw new Error(`${broker.name} setup is incomplete.`);
 
       await broker.connect?.(instance);
+      session?.signal.throwIfAborted();
       if (broker.listAccounts) {
         const accounts = accountsShownFor(stateRef.current.config, instance, await broker.listAccounts(instance));
-        if (!session?.signal.aborted) dispatch({ type: "SET_BROKER_ACCOUNTS", instanceId, accounts, cloudAccountId: session?.accountId });
+        session?.signal.throwIfAborted();
+        dispatch({ type: "SET_BROKER_ACCOUNTS", instanceId, accounts });
       }
     },
 
@@ -168,7 +171,7 @@ export function bindPluginRegistryRuntimeAccess({
       if (currentInstance && options.excludedAccounts) {
         // The accounts the profile shows now, as its last sync left them.
         const shown = stateRef.current.brokerAccounts[instanceId]
-          ?? peekPersistedBrokerAccounts(pluginRegistry.persistence.resources, currentInstance, getVerifiedCloudSession()?.accountId)
+          ?? peekPersistedBrokerAccounts(pluginRegistry.persistence.resources, currentInstance)
           ?? [];
         assertKeepsAnAccount(currentInstance, shown, options.excludedAccounts);
       }
@@ -197,7 +200,7 @@ export function bindPluginRegistryRuntimeAccess({
         && currentInstance.brokerType === nextInstance.brokerType
         && getBrokerAccountCacheSourceKey(currentInstance, broker) !== getBrokerAccountCacheSourceKey(nextInstance, broker);
       if (shouldClearBrokerAccounts) {
-        clearPersistedBrokerAccounts(pluginRegistry.persistence.resources, currentInstance, getVerifiedCloudSession()?.accountId);
+        clearPersistedBrokerAccounts(pluginRegistry.persistence.resources, currentInstance);
       }
       const updatedConfig = {
         ...stateRef.current.config,
@@ -218,15 +221,7 @@ export function bindPluginRegistryRuntimeAccess({
       const instance = getBrokerInstance(stateRef.current.config.brokerInstances, instanceId);
       if (!instance) return;
 
-      const session = getVerifiedCloudSession();
-      const ownerKey = session ? encodeURIComponent(session.accountId) : undefined;
-      const ownerOf = brokerPortfolioCloudOwnerLookup(stateRef.current.config.portfolios);
-      const isOtherAccount = (portfolioId: string) => {
-        const owner = ownerOf(portfolioId);
-        return owner !== undefined && owner !== ownerKey;
-      };
-      const { brokerAccounts } = stateRef.current;
-      clearPersistedBrokerAccounts(pluginRegistry.persistence.resources, instance, session?.accountId);
+      clearPersistedBrokerAccounts(pluginRegistry.persistence.resources, instance);
 
       // Best effort: an adapter that throws, rejects or never answers (a desktop
       // call to a busy Bun process) must not keep the profile.
@@ -236,13 +231,13 @@ export function bindPluginRegistryRuntimeAccess({
       // A portfolio another profile of the account can keep (the account switched
       // to or from sign-in) goes to that profile; only this profile's positions go.
       const syncsAccount = (candidate: BrokerInstanceConfig, accountId: string) =>
-        (brokerAccounts[candidate.id] ?? []).some((account) => account.accountId === accountId)
+        (stateRef.current.brokerAccounts[candidate.id] ?? []).some((account) => account.accountId === accountId)
         || [...stateRef.current.tickers.values()].some((ticker) => ticker.metadata.positions.some((position) =>
-          !isOtherAccount(position.portfolio) && position.brokerInstanceId === candidate.id && position.brokerAccountId === accountId));
+          position.brokerInstanceId === candidate.id && position.brokerAccountId === accountId));
       const heirs = new Map<string, string>();
       const removedPortfolioIds = new Set<string>();
       for (const portfolio of stateRef.current.config.portfolios) {
-        if (portfolio.brokerInstanceId !== instanceId || isOtherAccount(portfolio.id)) continue;
+        if (portfolio.brokerInstanceId !== instanceId) continue;
         const heir = findPortfolioHeir(stateRef.current.config, instance, portfolio, pluginRegistry.brokers, syncsAccount);
         if (heir) heirs.set(portfolio.id, heir.id);
         else removedPortfolioIds.add(portfolio.id);
@@ -263,8 +258,8 @@ export function bindPluginRegistryRuntimeAccess({
         getTickers: () => stateRef.current.tickers,
         transform: (ticker) => {
           // A position without a profile came from another device's sync of this one.
-          const nextPositions = ticker.metadata.positions.filter((position) => isOtherAccount(position.portfolio)
-            || (position.brokerInstanceId !== instanceId && !(removedPortfolioIds.has(position.portfolio) && !position.brokerInstanceId)));
+          const nextPositions = ticker.metadata.positions.filter((position) => position.brokerInstanceId !== instanceId
+            && !(removedPortfolioIds.has(position.portfolio) && !position.brokerInstanceId));
           const heldPortfolioIds = new Set(nextPositions.map((position) => position.portfolio));
           const nextPortfolioRefs = ticker.metadata.portfolios.filter((portfolioId) =>
             !removedPortfolioIds.has(portfolioId) && (!heirs.has(portfolioId) || heldPortfolioIds.has(portfolioId)));
@@ -283,7 +278,7 @@ export function bindPluginRegistryRuntimeAccess({
           } : ticker;
           // Also clear holdings left behind by older removals or pulls.
           const known = knownBrokerHoldings(removeProfile(stateRef.current.config));
-          const nextTicker = clearLeftoverBrokerHoldings(removedTicker, known, isOtherAccount) ?? removedTicker;
+          const nextTicker = clearLeftoverBrokerHoldings(removedTicker, known) ?? removedTicker;
           if (nextTicker === ticker) return ticker;
           const empty = nextTicker.metadata.positions.length === 0
             && nextTicker.metadata.portfolios.length === 0
@@ -324,10 +319,8 @@ export function bindPluginRegistryRuntimeAccess({
         break;
       }
       // The profile that kept a portfolio fills in what the removed one held there.
-      if (getVerifiedCloudSession() === session) {
-        for (const heirId of new Set(heirs.values())) {
-          void importBrokerPositions(heirId).catch(logFailure("app.runtime.plugin-bindings", "Replacement broker positions import failed"));
-        }
+      for (const heirId of new Set(heirs.values())) {
+        void importBrokerPositions(heirId).catch(logFailure("app.runtime.plugin-bindings", "Replacement broker positions import failed"));
       }
     },
   });

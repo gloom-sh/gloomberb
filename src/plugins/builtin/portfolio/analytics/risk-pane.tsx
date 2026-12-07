@@ -6,7 +6,6 @@ import {
 import { loadPortfolioOptionBook } from "./risk-options";
 import { resolveChartPalette } from "../../../../components/chart/core/palette";
 import { useCallback, useEffect, useMemo, useRef, useState, type RefObject } from "react";
-import { visibleBrokerPortfolio, withVisibleBrokerPortfolios } from "../../../../brokers/signed-in/portfolio-scope";
 import { Box, ScrollBox, useRendererHost, type ScrollBoxRenderable } from "../../../../ui";
 import {
   chartTableChromeRows,
@@ -337,20 +336,16 @@ export function PortfolioRiskPane({ focused, width, height }: PaneProps) {
   const instance = usePaneInstance(),
     renderer = useRendererHost();
   const { showPane, createPaneFromTemplate } = usePluginAppActions();
-  const savedConfig = useAppSelector((state) => state.config);
-  const brokerCloudAccountId = useAppSelector((state) => state.brokerCloudAccountId);
-  const config = useMemo(() => withVisibleBrokerPortfolios(savedConfig, brokerCloudAccountId), [brokerCloudAccountId, savedConfig]);
-  const portfolios = config.portfolios;
-  const tickers = useAppSelector((state) => state.tickers),
+  const portfolios = useAppSelector((state) => state.config.portfolios),
+    tickers = useAppSelector((state) => state.tickers),
     brokerAccounts = useAppSelector((state) => state.brokerAccounts);
   const focusedCollection = useAppSelector((state) =>
     getFocusedCollectionId(state),
   );
-  const [savedSnapshot] = usePaneSettingValue<PortfolioRiskModel | null>(
+  const [frozen] = usePaneSettingValue<PortfolioRiskModel | null>(
     "riskSnapshot",
     EMPTY_MODEL,
   );
-  const frozen = savedSnapshot && visibleBrokerPortfolio(savedConfig, brokerCloudAccountId)(savedSnapshot.portfolio) ? savedSnapshot : null;
   const fallback =
     resolvePortfolioId(portfolios, instance?.params?.portfolioId) ??
     resolveTemplatePortfolioId(portfolios, focusedCollection) ??
@@ -377,6 +372,7 @@ export function PortfolioRiskPane({ focused, width, height }: PaneProps) {
     "",
   );
   // Imported evidence wins; otherwise the broker's own history supplies it when it can.
+  const config = useAppSelector((state) => state.config);
   const marketData = useAssetData();
   const brokerPerformance = useBrokerPortfolioPerformance(
     evidenceText.trim() ? null : portfolio ?? null,

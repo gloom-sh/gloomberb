@@ -1,5 +1,4 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { withVisibleBrokerPortfolios } from "../../../../brokers/signed-in/portfolio-scope";
 import { Box, useUiCapabilities } from "../../../../ui";
 import { useShortcut } from "../../../../react/input";
 import { useRemoteUiNode } from "../../../../remote/semantic-tree";
@@ -96,9 +95,7 @@ import { useKellyCommonAssumptions } from "./state";
 export function KellySizerPane({ focused, width, height }: PaneProps) {
   const paneInstance = usePaneInstance();
   const dispatch = useAppDispatch();
-  const savedConfig = usePaneAppConfig();
-  const brokerCloudAccountId = useAppSelector((state) => state.brokerCloudAccountId);
-  const config = useMemo(() => withVisibleBrokerPortfolios(savedConfig, brokerCloudAccountId), [brokerCloudAccountId, savedConfig]);
+  const config = usePaneAppConfig();
   const activeCollectionId = useAppSelector((state) => getFocusedCollectionId(state));
   const focusedSymbol = useAppSelector((state) => getFocusedTickerSymbol(state));
   const [symbolOverride, setSymbolOverride] = usePaneStateValue<string | null>("symbol", null);

@@ -1,6 +1,5 @@
 import type { AppConfig } from "../../../types/config";
 import { includedBrokerAccounts } from "../../../brokers/account-choice";
-import { isSignedInBrokerProfile } from "../../../brokers/signed-in/profile";
 import { updateKeybindingsConfig } from "../../../app/keybindings/config";
 import { recordCommandBarOpen } from "../../../app/command-bar-intro";
 import { resolveTickerFinancialsQuoteState } from "../../../market-data/quotes/resolution";
@@ -213,30 +212,12 @@ function reduceAppAction(state: AppState, action: AppAction): AppState {
     case "SET_BROKER_ACCOUNTS": {
       // An account the user left out of the profile is shown nowhere, whoever read it.
       const instance = state.config.brokerInstances.find((entry) => entry.id === action.instanceId);
-      if (action.cloudAccountId !== undefined || (instance && isSignedInBrokerProfile(instance))) {
-        if (!action.cloudAccountId || action.cloudAccountId !== state.brokerCloudAccountId) return state;
-      }
       return {
         ...state,
         brokerAccounts: {
           ...state.brokerAccounts,
           [action.instanceId]: instance ? includedBrokerAccounts(instance, action.accounts) : action.accounts,
         },
-      };
-    }
-
-    case "SET_SIGNED_IN_BROKER_ACCOUNTS": {
-      const brokerAccounts: AppState["brokerAccounts"] = {};
-      const brokerSyncErrors = { ...state.brokerSyncErrors };
-      for (const instance of state.config.brokerInstances) {
-        if (isSignedInBrokerProfile(instance)) delete brokerSyncErrors[instance.id];
-        else if (state.brokerAccounts[instance.id]) brokerAccounts[instance.id] = state.brokerAccounts[instance.id]!;
-      }
-      return {
-        ...state,
-        brokerCloudAccountId: action.cloudAccountId,
-        brokerAccounts: { ...brokerAccounts, ...action.accounts },
-        brokerSyncErrors,
       };
     }
 

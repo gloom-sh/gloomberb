@@ -6,7 +6,7 @@ import type { AppConfig } from "../types/config";
 import type { SyncContributor } from "./types";
 import { isRecord } from "../utils/guards";
 import { reportTelemetryConfig } from "../telemetry/live-config";
-import { cloudDataScope, localOnlyScope, publicConfig } from "./local-only";
+import { localOnlyScope, publicConfig } from "./local-only";
 import { removedBrokerHoldings, withoutRemovedBrokerHoldings } from "./broker-instances";
 import { collectCoreConfigPayload, mergeConfigPayload, valuesEqual } from "./config-merge";
 import { noteLayoutEdit, rememberCloudLayout, withLayoutProvenance } from "./layout-merge";
@@ -15,15 +15,11 @@ export const log = debugLog.createLogger("sync");
 
 export const CORE_CONFIG_CONTRIBUTOR_ID = "core.config";
 
-function syncScope(config: AppConfig, cloudAccountId?: string) {
-  return cloudAccountId ? cloudDataScope(config, cloudAccountId) : localOnlyScope(config);
-}
-
 export const coreConfigSyncContributor: SyncContributor = {
   id: CORE_CONFIG_CONTRIBUTOR_ID,
   schemaVersion: 1,
   collect: ({ state, baselinePayload, memo }) => withLayoutProvenance(
-    collectCoreConfigPayload(publicConfig(state.config, syncScope(state.config, state.brokerCloudAccountId))) as Record<string, unknown>,
+    collectCoreConfigPayload(publicConfig(state.config, localOnlyScope(state.config))) as Record<string, unknown>,
     baselinePayload,
     memo?.get(),
   ),
@@ -36,18 +32,17 @@ export const coreConfigSyncContributor: SyncContributor = {
     const merge = (config: AppConfig) => mergeConfigPayload(config, payload, baselineState.config, baselinePayload, {
       memo: memo?.get(),
       pushedAt,
-    }, syncScope(config, state.brokerCloudAccountId));
+    }, localOnlyScope(config));
     let nextConfig = merge(state.config);
     if (!nextConfig) return;
     const removed = removedBrokerHoldings(state.config, nextConfig);
     if (removed) {
-      const retain = syncScope(state.config, state.brokerCloudAccountId)?.foreignPortfolio;
       // Keep the profile until row and config writes succeed, so a failed
       // cleanup remains visible to the next attempt.
       const cleanTickers = () => persistTickerCleanup({
         tickerRepository,
         getTickers: () => getState().tickers,
-        transform: (ticker) => withoutRemovedBrokerHoldings(ticker, removed, retain),
+        transform: (ticker) => withoutRemovedBrokerHoldings(ticker, removed),
         publish: (symbol, ticker) => {
           const tickers = new Map(getState().tickers);
           if (ticker) tickers.set(symbol, ticker);

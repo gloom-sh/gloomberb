@@ -70,7 +70,6 @@ export interface Portfolio {
   brokerId?: string;
   brokerInstanceId?: string;
   brokerAccountId?: string;
-  brokerCloudAccountId?: string;
   lastSyncedAt?: number;
   /** Set on paper portfolios shared with a team; the server holds the items. */
   teamId?: string;

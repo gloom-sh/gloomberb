@@ -9,23 +9,17 @@ import type { BrokerAccount } from "../types/trading";
 import { hydrateTickerMetadata } from "../tickers/metadata";
 import { accountsShownFor, withoutExcludedAccountPortfolios } from "./broker-portfolio-sync";
 import { AppPersistence } from "../data/app-persistence";
-import { loadConfig } from "../data/config/store";
 import { TickerRepository } from "../data/ticker-repository";
 import { getColumnValue, getSortValue } from "../portfolio/column-values";
 import { showCollection } from "../plugins/builtin/portfolio/portfolio-list/cli/render";
-import { getCollectionEntries, getPortfolioPaneSettings, resolveScopedCollectionEntries } from "../plugins/builtin/portfolio/portfolio-list/settings";
 import { createTestDataProvider, createTestQuote } from "../test-support/data-provider";
 import { bindPluginRegistryRuntimeAccess } from "../app/runtime/plugin-bindings";
 import { MemoryResourceStore } from "../data/memory-resource-store";
 import type { PluginRegistry } from "../plugins/registry";
 import { appReducer, createInitialState, type AppAction, type AppState } from "../state/app/context";
-import { clearPersistedBrokerAccounts, getBrokerAccountCacheSourceKey, loadPersistedBrokerAccountMap, loadPersistedBrokerAccounts, peekPersistedBrokerAccounts, persistBrokerAccounts } from "./account-cache";
-import { cloudDataScope, publicTicker } from "../sync/local-only";
-import { buildASKGUserData } from "../plugins/builtin/cloud/askg/user-data";
-import { signedInBrokerPortfolioId, visibleBrokerPortfolio, withVisibleBrokerHoldings, withVisibleBrokerPortfolios } from "./signed-in/portfolio-scope";
+import { loadPersistedBrokerAccounts, persistBrokerAccounts } from "./account-cache";
 import { createSignedInBrokerAdapter as createAdapter, type SignedInBrokerAdapterDeps } from "./signed-in/adapter";
 import { ApiRequestError } from "../api-client/errors";
-import { apiClient } from "../api-client";
 import { BrokerSyncCoordinator } from "./sync-coordinator";
 import {
   restoreBrokerPortfoliosFromTickerPositions,
@@ -97,74 +91,6 @@ function createDemoBroker(): BrokerAdapter {
     }],
   };
 }
-
-test("signed-in broker snapshots and holdings restore only for the verified owner", async () => {
-  const directory = await mkdtemp(join(tmpdir(), "broker-ownership-"));
-  const path = join(directory, "resources.sqlite");
-  const instance = { ...createBrokerInstance(), id: "signed-in-demo", brokerType: "signed-in" };
-  const config = createDefaultConfig(directory);
-  config.brokerInstances = [instance];
-  config.portfolios.push({ id: `broker:${instance.id}:legacy`, name: "Unknown owner", currency: "USD", brokerInstanceId: instance.id });
-  const demo = createDemoBroker();
-  const broker = { ...demo, listAccounts: async () => [{ accountId: "ACC-1", name: "First owner", currency: "USD" }] };
-  const brokers = new Map([[instance.brokerType, broker]]);
-  const tickerRepository = new JsonTickerRepository();
-  let persistence = new AppPersistence(path);
-  try {
-    const legacyAccounts = [{ accountId: "ACC-1", name: "Saved account", currency: "USD" }];
-    persistence.resources.set({
-      namespace: "plugin:signed-in", kind: "account-snapshot", entityKey: instance.id,
-      sourceKey: getBrokerAccountCacheSourceKey(instance, broker),
-    }, { accounts: legacyAccounts }, {
-      schemaVersion: 1, cachePolicy: { staleMs: 60_000, expireMs: 60_000 },
-    });
-    expect(peekPersistedBrokerAccounts(persistence.resources, instance)).toEqual(legacyAccounts);
-    expect(peekPersistedBrokerAccounts(persistence.resources, instance, "first")).toEqual(legacyAccounts);
-    expect(loadPersistedBrokerAccountMap(persistence.resources, [instance], brokers, "first"))
-      .toEqual({ [instance.id]: legacyAccounts });
-    const sync = (cloudAccountId: string, currentConfig = config) => syncBrokerInstance({
-      config: currentConfig, instanceId: instance.id, brokers, tickerRepository, resources: persistence.resources, cloudAccountId,
-    });
-    const first = await sync("first");
-    expect(peekPersistedBrokerAccounts(persistence.resources, instance)).toBeNull();
-    expect(loadPersistedBrokerAccountMap(persistence.resources, [instance], brokers, "second")).toEqual({});
-    let live = appReducer(createInitialState(first.config), { type: "SET_SIGNED_IN_BROKER_ACCOUNTS", cloudAccountId: "first", accounts: { [instance.id]: first.brokerAccounts } });
-    expect(live.brokerAccounts[instance.id]).toEqual(first.brokerAccounts);
-    live = appReducer(live, { type: "SET_SIGNED_IN_BROKER_ACCOUNTS", accounts: {} });
-    live = appReducer(live, { type: "SET_SIGNED_IN_BROKER_ACCOUNTS", cloudAccountId: "second", accounts: {} });
-    live = appReducer(live, { type: "SET_BROKER_ACCOUNTS", instanceId: instance.id, cloudAccountId: "first", accounts: first.brokerAccounts });
-    expect(live.brokerAccounts).toEqual({});
-    expect(buildASKGUserData({ config: live.config, cloudAccountId: "second", brokerAccounts: live.brokerAccounts })).not.toHaveProperty("brokerAccounts");
-    expect(buildASKGUserData({ config: live.config, cloudAccountId: "second" })?.portfolios?.map(({ id }) => id)).toEqual(["main"]);
-
-    brokers.set(instance.brokerType, { ...broker, listAccounts: async () => [{ accountId: "ACC-1", name: "Second owner", currency: "USD" }] });
-    const second = await sync("second", first.config);
-    expect(second.portfolioIds[0]).not.toBe(first.portfolioIds[0]);
-    persistence.close();
-    persistence = new AppPersistence(path);
-    expect(peekPersistedBrokerAccounts(persistence.resources, instance)).toBeNull();
-    expect(peekPersistedBrokerAccounts(persistence.resources, instance, "unrelated")).toBeNull();
-    expect(loadPersistedBrokerAccountMap(persistence.resources, [instance], brokers, "unrelated")).toEqual({});
-    for (const [owner, result] of [["first", first], ["second", second]] as const) {
-      const brokerAccounts = loadPersistedBrokerAccountMap(persistence.resources, [instance], brokers, owner);
-      expect(brokerAccounts[instance.id]).toEqual(result.brokerAccounts);
-      const savedConfig = JSON.parse(JSON.stringify(second.config)) as AppConfig;
-      const userData = buildASKGUserData({ config: savedConfig, cloudAccountId: owner, brokerAccounts });
-      expect(userData?.portfolios?.filter(({ kind }) => kind === "broker").map(({ id }) => id)).toEqual(result.portfolioIds);
-      expect(userData?.brokerAccounts?.[0]?.portfolioId).toBe(result.portfolioIds[0]);
-      const ticker = (await tickerRepository.loadTicker("AAPL"))!;
-      const holdings = publicTicker(ticker, cloudDataScope(savedConfig, owner));
-      expect(holdings.metadata.positions.map(({ portfolio }) => portfolio)).toEqual(result.portfolioIds);
-      expect(withVisibleBrokerHoldings(ticker, visibleBrokerPortfolio(savedConfig, owner)).metadata.positions)
-        .toEqual(holdings.metadata.positions);
-    }
-    clearPersistedBrokerAccounts(persistence.resources, instance, "second");
-    expect(peekPersistedBrokerAccounts(persistence.resources, instance, "first")).toEqual(first.brokerAccounts);
-  } finally {
-    persistence.close();
-    await rm(directory, { recursive: true, force: true });
-  }
-});
 
 function createMultiAccountDemoBroker(): BrokerAdapter {
   return {
@@ -828,8 +754,7 @@ describe("leaving an account out of a profile", () => {
     expect((await tickerRepository.loadTicker("AAPL"))!.metadata.portfolios).toEqual(["main", iraId, individualId]);
     expect(await positionsOf("VTI")).toEqual([]);
     // The app never lists it, whoever read it.
-    const active = appReducer(createInitialState(config), { type: "SET_SIGNED_IN_BROKER_ACCOUNTS", cloudAccountId: "owner", accounts: {} });
-    const state = appReducer(active, { type: "SET_BROKER_ACCOUNTS", cloudAccountId: "owner", instanceId: profile.id, accounts: (await brokers.get("signed-in")!.listAccounts!(profile)) });
+    const state = appReducer(createInitialState(config), { type: "SET_BROKER_ACCOUNTS", instanceId: profile.id, accounts: (await brokers.get("signed-in")!.listAccounts!(profile)) });
     expect(state.brokerAccounts[profile.id]!.map((account) => account.accountId)).toEqual(["ST-IND"]);
 
     config = withChoice(config, []);
@@ -848,35 +773,26 @@ describe("leaving an account out of a profile", () => {
 });
 
 describe("switching an account to sign-in", () => {
-  test.each(["unowned Flex", "same-owner Flex", "pre-upgrade signed-in"])("reuses the %s portfolio without changing a saved pane's scope", async (source) => {
+  test("reuses and re-points the Flex portfolio, drops what Flex imported there, and survives removing Flex", async () => {
     const flex: BrokerInstanceConfig = {
       id: "ibkr-flex", brokerType: "ibkr", label: "IBKR Flex", connectionMode: "flex", config: { connectionMode: "flex" }, enabled: true,
     };
     const signedIn: BrokerInstanceConfig = {
       id: "signed-in-ibkr", brokerType: "signed-in", label: "Interactive Brokers", connectionMode: "ibkr", config: {}, enabled: true,
     };
-    const cloudAccountId = "test-owner";
-    const portfolioId = source === "same-owner Flex" ? signedInBrokerPortfolioId(flex.id, cloudAccountId, "U123") : "broker:ibkr-flex:U123";
-    const previousInstance = source === "pre-upgrade signed-in" ? signedIn : flex;
-    const previousTicker = (ticker: string, shares: number): TickerRecord => ({
+    const portfolioId = "broker:ibkr-flex:U123";
+    const flexTicker = (ticker: string, shares: number): TickerRecord => ({
       metadata: {
         ticker, exchange: "NASDAQ", currency: "USD", name: ticker, portfolios: [portfolioId], watchlists: [],
-        positions: [{ portfolio: portfolioId, shares, avgCost: 100, currency: "USD", broker: previousInstance.brokerType, brokerInstanceId: previousInstance.id, brokerAccountId: "U123" }],
+        positions: [{ portfolio: portfolioId, shares, avgCost: 100, currency: "USD", broker: "ibkr", brokerInstanceId: "ibkr-flex", brokerAccountId: "U123" }],
         broker_contracts: [], custom: {}, tags: [],
       },
     });
     // Removing a profile saves the config, so it gets a directory of its own.
     const dataDir = await mkdtemp(join(tmpdir(), "gloomberb-signed-in-reuse-"));
-    const defaults = createDefaultConfig(dataDir);
-    const layout = { ...defaults.layout, instances: defaults.layout.instances.map((pane) => pane.paneId === "portfolio-list"
-      ? { ...pane, settings: { ...pane.settings, collectionScope: "custom", visibleCollectionIds: [portfolioId] } }
-      : pane) };
-    const preferences = { name: "Retirement", cash: { amount: 125, currency: "USD" }, targetWeights: { AAPL: 75, CASH: 25 } };
     const config = {
-      ...defaults,
-      layout,
-      layouts: defaults.layouts.map((entry, index) => index === defaults.activeLayoutIndex ? { ...entry, layout } : entry),
-      portfolios: [...defaults.portfolios, { id: portfolioId, ...preferences, currency: "USD", brokerId: "ibkr", brokerInstanceId: previousInstance.id, brokerAccountId: "U123" }],
+      ...createDefaultConfig(dataDir),
+      portfolios: [{ id: portfolioId, name: "U123", currency: "USD", brokerId: "ibkr", brokerInstanceId: "ibkr-flex", brokerAccountId: "U123" }],
       brokerInstances: [flex, signedIn],
     };
     const signedInAdapter = createSignedInBrokerAdapter({
@@ -887,24 +803,18 @@ describe("switching an account to sign-in", () => {
       findBroker: () => null,
     });
     const brokers = new Map<string, BrokerAdapter>([["ibkr", createDemoBroker()], ["signed-in", signedInAdapter]]);
-    const tickerRepository = new JsonTickerRepository(undefined, [previousTicker("AAPL", 10), previousTicker("MSFT", 5)]);
-    const originalSettings = getPortfolioPaneSettings(layout.instances.find(({ paneId }) => paneId === "portfolio-list")?.settings);
-    expect(resolveScopedCollectionEntries(getCollectionEntries(config, cloudAccountId), originalSettings).map(({ id }) => id))
-      .toEqual([portfolioId]);
+    const tickerRepository = new JsonTickerRepository(undefined, [flexTicker("AAPL", 10), flexTicker("MSFT", 5)]);
 
-    const result = await syncBrokerInstance({ config, instanceId: signedIn.id, brokers, tickerRepository, cloudAccountId });
+    const result = await syncBrokerInstance({ config, instanceId: "signed-in-ibkr", brokers, tickerRepository: tickerRepository as any });
 
     expect(result.portfolioIds).toEqual([portfolioId]);
-    expect(result.config.portfolios).toEqual([...defaults.portfolios, expect.objectContaining({
-      id: portfolioId, ...preferences, brokerId: "ibkr", brokerInstanceId: "signed-in-ibkr", brokerAccountId: "U123",
-      ...(source !== "same-owner Flex" ? { brokerCloudAccountId: cloudAccountId } : {}),
+    expect(result.config.portfolios).toEqual([expect.objectContaining({
+      id: portfolioId, brokerId: "ibkr", brokerInstanceId: "signed-in-ibkr", brokerAccountId: "U123",
     })]);
-    expect(withVisibleBrokerPortfolios(result.config, cloudAccountId).portfolios).toEqual(result.config.portfolios);
-    expect(withVisibleBrokerPortfolios(result.config, "another-owner").portfolios).toEqual(defaults.portfolios);
     expect(result.tickers.get("AAPL")?.metadata.positions).toEqual([
       expect.objectContaining({ portfolio: portfolioId, shares: 12, brokerInstanceId: "signed-in-ibkr" }),
     ]);
-    expect(result.tickers.get("AAPL")?.metadata.portfolios).toEqual([portfolioId]);
+    // Flex reported MSFT; the signed-in account does not, so it no longer sits in the portfolio.
     expect(result.tickers.get("MSFT")?.metadata).toMatchObject({ positions: [], portfolios: [] });
 
     const stateRef: { current: AppState } = { current: { ...createInitialState(result.config), tickers: result.tickers } };
@@ -925,24 +835,12 @@ describe("switching an account to sign-in", () => {
     });
     try {
       await pluginRegistry.removeBrokerInstance("ibkr-flex");
-      const saved = await loadConfig(dataDir);
-      const pane = saved.layout.instances.find(({ paneId }) => paneId === "portfolio-list");
-      const settings = getPortfolioPaneSettings(pane?.settings);
-      expect(settings).toEqual(originalSettings);
-      expect(saved.portfolios.find(({ id }) => id === portfolioId)).toMatchObject(preferences);
-      expect(resolveScopedCollectionEntries(getCollectionEntries(saved, cloudAccountId), settings))
-        .toEqual([{ id: portfolioId, name: "Retirement", kind: "portfolio" }]);
-      expect(resolveScopedCollectionEntries(getCollectionEntries(saved, "another-owner"), settings).map(({ id }) => id))
-        .toEqual(["main"]);
-      const ticker = stateRef.current.tickers.get("AAPL")!;
-      expect(withVisibleBrokerHoldings(ticker, visibleBrokerPortfolio(saved, "another-owner")).metadata)
-        .toMatchObject({ positions: [], portfolios: [] });
     } finally {
       await rm(dataDir, { recursive: true, force: true });
     }
 
     expect(stateRef.current.config.brokerInstances.map((instance) => instance.id)).toEqual(["signed-in-ibkr"]);
-    expect(stateRef.current.config.portfolios.map((portfolio) => portfolio.id)).toEqual(["main", portfolioId]);
+    expect(stateRef.current.config.portfolios.map((portfolio) => portfolio.id)).toEqual([portfolioId]);
     expect(stateRef.current.tickers.get("AAPL")?.metadata.positions).toHaveLength(1);
   });
 
@@ -1166,60 +1064,6 @@ describe("removing one of an account's profiles", () => {
     expect(state.config.portfolios).toEqual([heldBy("ibkr-flex")]);
     expect(state.tickers.has("AAPL")).toBe(false);
     expect(synced).toEqual(["ibkr-flex"]);
-  });
-
-  test("removing a shared signed-in profile preserves the other account's saved holdings", async () => {
-    const dataDir = await mkdtemp(join(tmpdir(), "gloomberb-remove-profile-owner-"));
-    const path = join(dataDir, "app.sqlite");
-    const config = { ...createDefaultConfig(dataDir), brokerInstances: [{ ...signedIn, localOnly: true }] };
-    const brokers = new Map([[signedIn.brokerType, createDemoBroker()]]);
-    let persistence = new AppPersistence(path);
-    try {
-      const tickerRepository = new TickerRepository(persistence.tickers);
-      const sync = (config: AppConfig, cloudAccountId: string) => syncBrokerInstance({
-        config, instanceId: signedIn.id, brokers, tickerRepository, resources: persistence.resources, cloudAccountId,
-      });
-      const first = await sync(config, "account-a");
-      const second = await sync(first.config, "account-b");
-      const stateRef: { current: AppState } = { current: { ...createInitialState(second.config), tickers: second.tickers } };
-      const pluginRegistry = {
-        brokers,
-        persistence,
-        events: { emit() {} },
-        bindHost(actions: object) { Object.assign(this, actions); return () => {}; },
-      } as unknown as PluginRegistry;
-      bindPluginRegistryRuntimeAccess({
-        dataProvider: createTestDataProvider(),
-        dispatch: (action: AppAction) => { stateRef.current = appReducer(stateRef.current, action); },
-        importBrokerPositions: async () => {},
-        marketData: {} as any,
-        pluginRegistry,
-        stateRef,
-        tickerRepository,
-      });
-      apiClient.setSessionToken("test-broker-removal-session");
-      apiClient.restoreCachedUser({ id: "account-b", username: "account-b", email: "b@example.invalid", emailVerified: true, image: null, createdAt: "", updatedAt: "" });
-      await pluginRegistry.removeBrokerInstance(signedIn.id);
-
-      persistence.close();
-      persistence = new AppPersistence(path);
-      const saved = await loadConfig(dataDir);
-      expect(saved.brokerInstances).toEqual([]);
-      const tickers = await new TickerRepository(persistence.tickers).loadAllTickers();
-      const restored = restoreBrokerPortfoliosFromTickerPositions(saved, tickers, brokers);
-      expect(withVisibleBrokerPortfolios(restored, "account-a").portfolios.map(({ id }) => id)).toEqual(first.config.portfolios.map(({ id }) => id));
-      expect(restored.portfolios.some(({ id }) => second.portfolioIds.includes(id))).toBe(false);
-      expect(tickers.flatMap(({ metadata }) => metadata.positions.map(({ portfolio }) => portfolio))).toEqual(first.portfolioIds);
-      const scope = cloudDataScope(restored, "account-a");
-      expect(tickers.flatMap((ticker) => publicTicker(ticker, scope).metadata.positions)).toEqual([]);
-      expect(buildASKGUserData({ config: restored, cloudAccountId: "account-a" })?.portfolios?.some(({ kind }) => kind === "broker")).toBe(false);
-      expect(peekPersistedBrokerAccounts(persistence.resources, signedIn, "account-a")).toEqual(first.brokerAccounts);
-      expect(peekPersistedBrokerAccounts(persistence.resources, signedIn, "account-b")).toBeNull();
-    } finally {
-      apiClient.setSessionToken(null);
-      persistence.close();
-      await rm(dataDir, { recursive: true, force: true });
-    }
   });
 
   test("removing Gateway hands the portfolio to the signed-in profile, keeping its positions", async () => {

@@ -6,7 +6,6 @@ import type { CachePolicy } from "../types/persistence";
 import type { BrokerAccount } from "../types/trading";
 import { fnv1aHashString } from "../utils/hash";
 import { includedBrokerAccounts } from "./account-choice";
-import { isSignedInBrokerProfile } from "./signed-in/profile";
 
 const BROKER_ACCOUNT_SNAPSHOT_KIND = "account-snapshot";
 const BROKER_ACCOUNT_SNAPSHOT_SCHEMA_VERSION = 1;
@@ -28,19 +27,10 @@ function snapshotFilter(instance: BrokerInstanceConfig) {
   };
 }
 
-function snapshotVariant(instance: BrokerInstanceConfig, cloudAccountId?: string): string | null {
-  return isSignedInBrokerProfile(instance) ? cloudAccountId || null : "";
-}
-
-function readableSnapshotVariants(instance: BrokerInstanceConfig, cloudAccountId?: string): string[] {
-  const owner = snapshotVariant(instance, cloudAccountId);
-  return owner ? [owner, ""] : [""];
-}
-
 function listInstanceSnapshots(
   resources: Pick<AppResourceStorePort, "list">,
   instance: BrokerInstanceConfig,
-  options: { allowExpired?: boolean; touch?: boolean; variantKeys?: string[] } = {},
+  options: { allowExpired?: boolean; touch?: boolean } = {},
 ) {
   return resources.list<PersistedBrokerAccountSnapshot>(snapshotFilter(instance), {
     schemaVersion: BROKER_ACCOUNT_SNAPSHOT_SCHEMA_VERSION,
@@ -51,13 +41,12 @@ function listInstanceSnapshots(
 function deleteInstanceSnapshots(
   resources: AppResourceStorePort,
   instance: BrokerInstanceConfig,
-  variantKey: string,
   keepSourceKey?: string,
 ): void {
   const filter = snapshotFilter(instance);
-  for (const record of listInstanceSnapshots(resources, instance, { allowExpired: true, variantKeys: [variantKey] })) {
+  for (const record of listInstanceSnapshots(resources, instance, { allowExpired: true })) {
     if (record.sourceKey === keepSourceKey) continue;
-    resources.delete({ ...filter, variantKey, sourceKey: record.sourceKey });
+    resources.delete({ ...filter, sourceKey: record.sourceKey });
   }
 }
 
@@ -98,18 +87,14 @@ export function loadPersistedBrokerAccounts(
   resources: AppResourceStorePort,
   instance: BrokerInstanceConfig,
   broker?: BrokerAdapter | null,
-  cloudAccountId?: string,
 ): BrokerAccount[] | null {
   const sourceKey = getBrokerAccountCacheSourceKey(instance, broker);
-  for (const variantKey of readableSnapshotVariants(instance, cloudAccountId)) {
-    deleteInstanceSnapshots(resources, instance, variantKey, sourceKey);
-    const record = resources.get<PersistedBrokerAccountSnapshot>(
-      { ...snapshotFilter(instance), variantKey, sourceKey },
-      { schemaVersion: BROKER_ACCOUNT_SNAPSHOT_SCHEMA_VERSION },
-    );
-    if (record) return record.value.accounts;
-  }
-  return null;
+  deleteInstanceSnapshots(resources, instance, sourceKey);
+
+  return resources.get<PersistedBrokerAccountSnapshot>(
+    { ...snapshotFilter(instance), sourceKey },
+    { schemaVersion: BROKER_ACCOUNT_SNAPSHOT_SCHEMA_VERSION },
+  )?.value.accounts ?? null;
 }
 
 /**
@@ -120,17 +105,13 @@ export function loadPersistedBrokerAccounts(
 export function peekPersistedBrokerAccounts(
   resources: Pick<AppResourceStorePort, "list">,
   instance: BrokerInstanceConfig,
-  cloudAccountId?: string,
 ): BrokerAccount[] | null {
-  for (const variantKey of readableSnapshotVariants(instance, cloudAccountId)) {
-    const records = listInstanceSnapshots(resources, instance, { allowExpired: true, variantKeys: [variantKey] });
-    const newest = records.reduce<(typeof records)[number] | null>(
-      (latest, record) => (!latest || record.fetchedAt > latest.fetchedAt ? record : latest),
-      null,
-    );
-    if (newest) return newest.value.accounts;
-  }
-  return null;
+  const records = listInstanceSnapshots(resources, instance, { allowExpired: true });
+  const newest = records.reduce<(typeof records)[number] | null>(
+    (latest, record) => (!latest || record.fetchedAt > latest.fetchedAt ? record : latest),
+    null,
+  );
+  return newest?.value.accounts ?? null;
 }
 
 export function persistBrokerAccounts(
@@ -138,36 +119,31 @@ export function persistBrokerAccounts(
   instance: BrokerInstanceConfig,
   broker: BrokerAdapter,
   accounts: BrokerAccount[],
-  cloudAccountId?: string,
 ): void {
-  const variantKey = snapshotVariant(instance, cloudAccountId);
-  if (variantKey === null) return;
   const sourceKey = getBrokerAccountCacheSourceKey(instance, broker);
-  deleteInstanceSnapshots(resources, instance, variantKey, sourceKey);
+  deleteInstanceSnapshots(resources, instance, sourceKey);
 
   resources.set<PersistedBrokerAccountSnapshot>(
-    { ...snapshotFilter(instance), variantKey, sourceKey },
+    { ...snapshotFilter(instance), sourceKey },
     { brokerType: instance.brokerType, accounts },
     {
       schemaVersion: BROKER_ACCOUNT_SNAPSHOT_SCHEMA_VERSION,
       cachePolicy: getBrokerAccountCachePolicy(instance, broker),
     },
   );
-  if (variantKey) deleteInstanceSnapshots(resources, instance, "");
 }
 
 export function loadPersistedBrokerAccountMap(
   resources: AppResourceStorePort,
   brokerInstances: BrokerInstanceConfig[],
   brokers: ReadonlyMap<string, BrokerAdapter>,
-  cloudAccountId?: string,
 ): Record<string, BrokerAccount[]> {
   const accountMap: Record<string, BrokerAccount[]> = {};
 
   for (const instance of brokerInstances) {
     const broker = brokers.get(instance.brokerType);
     if (!broker?.listAccounts && !broker?.importPortfolioSnapshot) continue;
-    const accounts = loadPersistedBrokerAccounts(resources, instance, broker, cloudAccountId);
+    const accounts = loadPersistedBrokerAccounts(resources, instance, broker);
     if (!accounts || accounts.length === 0) continue;
     accountMap[instance.id] = includedBrokerAccounts(instance, accounts);
   }
@@ -178,9 +154,6 @@ export function loadPersistedBrokerAccountMap(
 export function clearPersistedBrokerAccounts(
   resources: AppResourceStorePort,
   instance: BrokerInstanceConfig,
-  cloudAccountId?: string,
 ): void {
-  for (const variantKey of readableSnapshotVariants(instance, cloudAccountId)) {
-    deleteInstanceSnapshots(resources, instance, variantKey);
-  }
+  deleteInstanceSnapshots(resources, instance);
 }

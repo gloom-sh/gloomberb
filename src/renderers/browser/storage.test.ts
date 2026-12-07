@@ -64,14 +64,13 @@ describe("browser local persistence", () => {
     const broker = createTestBrokerAdapter({ id: "signed-in", listAccounts: async () => [] });
     const account = createMarginAccount();
     const persistence = new JsonPersistence(storage, { keepResource: isBrokerAccountSnapshotKey });
-    persistBrokerAccounts(persistence.resources, instance, broker, [account], "owner");
+    persistBrokerAccounts(persistence.resources, instance, broker, [account]);
     persistence.resources.set({ namespace: "plugin:signed-in", kind: "quote", entityKey: "AAA" }, { price: 1 }, {
       cachePolicy: { staleMs: 1_000, expireMs: 60_000 },
     });
 
     const reloaded = new JsonPersistence(storage, { keepResource: isBrokerAccountSnapshotKey });
-    expect(loadPersistedBrokerAccounts(reloaded.resources, instance, broker, "other")).toBeNull();
-    expect(loadPersistedBrokerAccounts(reloaded.resources, instance, broker, "owner")).toEqual([account]);
+    expect(loadPersistedBrokerAccounts(reloaded.resources, instance, broker)).toEqual([account]);
     expect(reloaded.resources.get({ namespace: "plugin:signed-in", kind: "quote", entityKey: "AAA" })).toBeNull();
   });
 });

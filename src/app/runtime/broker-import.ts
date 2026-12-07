@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, type Dispatch } from "react";
+import { useCallback, useEffect, useRef, type Dispatch } from "react";
 import { isBrokerRateLimitedError } from "../../brokers/rate-limit";
 import {
   rebaseBrokerSyncConfig,
@@ -7,9 +7,8 @@ import {
   throwIfBrokerImportCancelled,
 } from "../../brokers/sync-broker-instance";
 import type { SyncBrokerInstanceResult } from "../../brokers/sync-broker-instance";
-import { getVerifiedCloudSession, subscribeVerifiedCloudSession, type VerifiedCloudSession } from "../../api-client/verified-session";
-import { isSignedInBrokerProfile, SIGNED_IN_BROKER_TYPE } from "../../brokers/signed-in/profile";
-import { loadPersistedBrokerAccountMap } from "../../brokers/account-cache";
+import { getVerifiedCloudSession, type VerifiedCloudSession } from "../../api-client/verified-session";
+import { SIGNED_IN_BROKER_TYPE } from "../../brokers/signed-in/profile";
 import { BrokerSyncCoordinator } from "../../brokers/sync-coordinator";
 import type { AppTickerRepositoryPort } from "../../core/app-service-ports";
 import type { PluginRegistry } from "../../plugins/registry";
@@ -79,27 +78,6 @@ export function useBrokerImportRuntime({
   const signedInSync = useRef<{ session: VerifiedCloudSession; coordinator: BrokerSyncCoordinator } | null>(null);
   const syncRequests = useRef(new Map<string, object>());
 
-  useLayoutEffect(() => {
-    const loadAccounts = () => {
-      const cloudAccountId = getVerifiedCloudSession()?.accountId;
-      let accounts: AppState["brokerAccounts"] = {};
-      try {
-        accounts = loadPersistedBrokerAccountMap(
-          pluginRegistry.persistence.resources,
-          stateRef.current.config.brokerInstances.filter(isSignedInBrokerProfile),
-          pluginRegistry.brokers,
-          cloudAccountId,
-        );
-      } catch (error) {
-        logFailure("app.runtime.broker-import", "Could not restore signed-in broker accounts")(error);
-      }
-      dispatch({ type: "SET_SIGNED_IN_BROKER_ACCOUNTS", cloudAccountId, accounts });
-    };
-    const unsubscribe = subscribeVerifiedCloudSession(loadAccounts);
-    loadAccounts();
-    return unsubscribe;
-  }, [dispatch, pluginRegistry, stateRef]);
-
   useEffect(() => () => {
     signedInSync.current?.coordinator.dispose();
     signedInSync.current = null;
@@ -120,7 +98,6 @@ export function useBrokerImportRuntime({
     options?: Pick<BrokerImportOptions, "refreshImportedTickers" | "signal"> & {
       /** The caller passed its own draft config, so the result replaces the live one. */
       callerOwnsConfig?: boolean;
-      cloudAccountId?: string;
     },
   ) => {
     throwIfBrokerImportCancelled(options?.signal);
@@ -131,8 +108,8 @@ export function useBrokerImportRuntime({
       : rebaseBrokerSyncConfig(live.config, baseConfig, result.config, instanceId);
     const configChanged = nextConfig !== live.config;
 
+    dispatch({ type: "SET_BROKER_ACCOUNTS", instanceId, accounts: result.brokerAccounts });
     if (configChanged) dispatch({ type: "SET_CONFIG", config: nextConfig });
-    dispatch({ type: "SET_BROKER_ACCOUNTS", instanceId, accounts: result.brokerAccounts, cloudAccountId: options?.cloudAccountId });
     for (const ticker of [...result.addedTickers, ...result.updatedTickers]) {
       dispatch({ type: "UPDATE_TICKER", ticker });
     }
@@ -184,7 +161,6 @@ export function useBrokerImportRuntime({
         existingTickers: tickerMap ?? new Map(stateRef.current.tickers),
         resources: pluginRegistry.persistence.resources,
         signal: options.signal,
-        cloudAccountId: session?.accountId,
         deferPersistence: true,
       });
       throwIfBrokerImportCancelled(options.signal);
@@ -203,7 +179,6 @@ export function useBrokerImportRuntime({
         await applyBrokerImportResult(instanceId, result, baseConfig, {
           ...options,
           callerOwnsConfig: options.config !== undefined,
-          cloudAccountId: session?.accountId,
         });
         throwIfBrokerImportCancelled(options.signal);
 

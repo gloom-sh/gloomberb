@@ -1,5 +1,4 @@
 import { usePaneSettingValue } from "../../../../public/react";
-import { withVisibleBrokerPortfolios } from "../../../../brokers/signed-in/portfolio-scope";
 import { PortfolioRiskPane } from "./risk-pane";
 import { portfolioRiskHeadless } from "./risk-headless";
 import { NO_HOLDINGS_HINT } from "./risk-model";
@@ -73,14 +72,12 @@ const unavailableHistory = "Account history unavailable.";
 
 function LegacyPortfolioAnalyticsPane({ focused, width, height }: PaneProps) {
   const focusedCollectionId = useAppSelector((state) => getFocusedCollectionId(state));
+  const portfolios = useAppSelector((state) => state.config.portfolios);
   const baseCurrency = useAppSelector((state) => state.config.baseCurrency);
   const tickersBySymbol = useAppSelector((state) => state.tickers);
   const cachedFinancials = useAppSelector((state) => state.financials);
   const brokerAccounts = useAppSelector((state) => state.brokerAccounts);
-  const savedConfig = usePaneAppConfig();
-  const brokerCloudAccountId = useAppSelector((state) => state.brokerCloudAccountId);
-  const config = useMemo(() => withVisibleBrokerPortfolios(savedConfig, brokerCloudAccountId), [brokerCloudAccountId, savedConfig]);
-  const portfolios = config.portfolios;
+  const config = usePaneAppConfig();
   const paneInstance = usePaneInstance();
   const requestedPortfolioId = paneInstance?.params?.portfolioId ?? paneInstance?.params?.collectionId;
   const fallbackPortfolioId = useMemo(

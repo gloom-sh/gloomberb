@@ -4,8 +4,7 @@ import type { RemoteControlHandler } from "../../../../remote/app-host";
 import type { AppAction, AppState } from "../../../../state/app/context";
 import type { AppConfig } from "../../../../types/config";
 import { clearPaneSessions } from "../../../../state/pane-session";
-import { cloudDataScope } from "../../../../sync/local-only";
-import { isSignedInBrokerProfile } from "../../../../brokers/signed-in/profile";
+import { localOnlyScope } from "../../../../sync/local-only";
 import { getCurrentPluginTarget } from "../../../current-target";
 import { getSharedRegistry } from "../../../registry";
 import type { PluginRegistry } from "../../../registry";
@@ -104,7 +103,6 @@ export function createASKGPaneSession(
       return createASKGRendererToolExecutor({
         config: bindings.config,
         getConfig: () => bindings.getAppState().config,
-        cloudAccountId: cloudSession?.accountId,
         remoteHandler: handler,
         manifest: {
           tools: manifest.tools,
@@ -118,16 +116,9 @@ export function createASKGPaneSession(
     ...(askgDrawsPanes() ? { capabilities: { panes: 1 as const } } : {}),
     getContext: () => {
       const state = bindings.getAppState();
-      const cloudAccountId = cloudSession?.accountId;
-      const brokerAccounts = cloudAccountId && state.brokerCloudAccountId === cloudAccountId
-        ? state.brokerAccounts
-        : Object.fromEntries(state.config.brokerInstances.filter((instance) => !isSignedInBrokerProfile(instance)).map((instance) => (
-          [instance.id, state.brokerAccounts[instance.id] ?? []]
-        )));
       const userData = buildASKGUserData({
         config: state.config,
-        cloudAccountId,
-        brokerAccounts,
+        brokerAccounts: state.brokerAccounts,
         tickers: state.tickers.values(),
       });
       const profile = askProfile(state.config, cloudSession?.accountId);
@@ -141,7 +132,7 @@ export function createASKGPaneSession(
       const pane = attached.current;
       // An attached pane is what the question is about: its function, its
       // symbol and, once that may go, what it shows.
-      if (pane) return { ...attachedPaneContext(pane, cloudDataScope(state.config, cloudAccountId)), ...person };
+      if (pane) return { ...attachedPaneContext(pane, localOnlyScope(state.config)), ...person };
       return {
         ...(bindings.context.symbol ? { symbol: bindings.context.symbol } : {}),
         paneId: bindings.context.paneId,

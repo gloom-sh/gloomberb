@@ -115,13 +115,49 @@ describe("ASKG delegated tool executor", () => {
       { id: "local", brokerType: "ibkr", label: "Broker", localOnly: true, config: {} },
       { id: "shared", brokerType: "ibkr", label: "Broker", config: {} },
     ];
-    const shared = { brokerInstanceId: "shared", accounts: [{ accountId: "shared-account" }] };
+    const shared = { brokerInstanceId: "shared", accounts: [{ accountId: "shared-account" }], portfolioIds: ["broker:shared:account"] };
     const tools = createASKGToolExecutor({
       manifests: [resourceManifest], registry: emptyRegistry, context: { config } as MarketContext,
-      remoteHandler: async () => ({ ok: true, data: [{ brokerInstanceId: "local", accounts: [{ accountId: "local-account" }] }, shared] }),
+      remoteHandler: async () => ({ ok: true, data: [
+        { brokerInstanceId: "local", accounts: [{ accountId: "local-account" }] },
+        { ...shared, portfolioIds: [...shared.portfolioIds, "broker:local:account"] },
+      ] }),
     });
     const result = await tools.execute(call(resourceManifest, { args: { resource: "app://accounts" } }));
     expect(result).toMatchObject({ status: "ok", rowCount: 1, result: [shared] });
+  });
+
+  test("a command bar operation succeeds without returning its private screen data", async () => {
+    const config = createDefaultConfig("/tmp/gloom-askg-command-bar");
+    config.brokerInstances = [{ id: "local", brokerType: "ibkr", label: "Broker", localOnly: true, config: {} }];
+    const manifest = { ...resourceManifest, name: "app.open_command_bar", writeTier: "ui-write" } as const;
+    const tools = createASKGToolExecutor({
+      manifests: [manifest], registry: emptyRegistry, context: { config } as MarketContext,
+      remoteHandler: async () => ({ ok: true, data: { commandBarOpen: true, commandBar: { results: ["Local account name"] } } }),
+    });
+    const result = await tools.execute(call(manifest));
+    expect(result.status).toBe("ok");
+    expect(result.result).toEqual({ commandBarOpen: true });
+  });
+
+  test("a visible Ask tab can switch layouts while a broker is kept on the device", async () => {
+    let config = createDefaultConfig("/tmp/gloom-askg-layout");
+    config.brokerInstances = [{ id: "local", brokerType: "ibkr", label: "Broker", localOnly: true, config: {} }];
+    const manifest = { ...resourceManifest, name: "layout.switch", writeTier: "ui-write" } as const;
+    const tools = createASKGToolExecutor({
+      manifests: [manifest], registry: emptyRegistry, context: { config } as MarketContext,
+      getConfig: () => config,
+      remoteHandler: async (request) => {
+        if (request.type === "call" && request.operation === "layout.switch") {
+          expect(request.input).toEqual({ index: 1 });
+          config = { ...config, activeLayoutIndex: 1 };
+        }
+        return { ok: true, data: { activeLayoutIndex: config.activeLayoutIndex } };
+      },
+    });
+    expect(await tools.execute(call(manifest, { args: { index: 1 } }), { isInView: () => true }))
+      .toMatchObject({ status: "ok", result: { activeLayoutIndex: 1 } });
+    expect(config.activeLayoutIndex).toBe(1);
   });
 
   test("previews a confirmed write from its dry run, and hands the approved key to the app", async () => {

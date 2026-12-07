@@ -60,7 +60,6 @@ export function sanitizePortfolio(portfolio: Portfolio): Portfolio {
     currency: portfolio.currency,
     ...(portfolio.fixedCurrency ? { fixedCurrency: true } : {}),
     brokerId: portfolio.brokerId,
-    ...(portfolio.brokerCloudAccountId ? { brokerCloudAccountId: portfolio.brokerCloudAccountId } : {}),
     lastSyncedAt: portfolio.lastSyncedAt,
     // Cash and targets are the user's own entries: a pulled portfolio without them would erase them on this device.
     ...(cash ? { cash } : {}),

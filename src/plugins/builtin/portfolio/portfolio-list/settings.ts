@@ -2,8 +2,6 @@ import type { PaneSettingOption, PaneSettingsDef, PaneTemplateContext } from "..
 import { DEFAULT_COLUMNS, DEFAULT_PORTFOLIO_COLUMN_IDS, type AppConfig, type ColumnConfig } from "../../../../types/config";
 import { PRICE_SPARKLINE_COLUMN_ID, PRICE_SPARKLINE_PERIOD_LABEL } from "../../../../components/price-sparkline/view";
 import { t } from "../../../../i18n";
-import { getVerifiedCloudSession } from "../../../../api-client/verified-session";
-import { visibleBrokerPortfolio } from "../../../../brokers/signed-in/portfolio-scope";
 import type { SinceLastSeenAfter } from "./since-last-seen";
 
 type CollectionScope = "all" | "portfolios" | "watchlists" | "custom";
@@ -247,9 +245,9 @@ export function cleanPortfolioPaneSettings(settings: Record<string, unknown>): R
   return nextSettings;
 }
 
-export function getCollectionEntries(config: AppConfig, cloudAccountId = getVerifiedCloudSession()?.accountId): CollectionEntry[] {
+export function getCollectionEntries(config: AppConfig): CollectionEntry[] {
   return [
-    ...config.portfolios.filter(visibleBrokerPortfolio(config, cloudAccountId)).map((portfolio) => ({
+    ...config.portfolios.map((portfolio) => ({
       id: portfolio.id,
       name: portfolio.name,
       kind: "portfolio" as const,
