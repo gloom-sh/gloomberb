@@ -1342,6 +1342,7 @@ export const zhCN: Record<string, string> = {
   "Add ticker": "添加代码",
   "PRE-MKT": "盘前",
   "OPEN": "盘中",
+  "LUNCH": "午休",
   "AFTER-HRS": "盘后",
   "OVERNIGHT": "夜盘",
   "CLOSED": "休市",

@@ -1327,6 +1327,7 @@ export const es: Record<string, string> = {
   "Add ticker": "Agregar ticker",
   "PRE-MKT": "PRE-MKT",
   "OPEN": "ABIERTO",
+  "LUNCH": "PAUSA",
   "AFTER-HRS": "POST-MKT",
   "OVERNIGHT": "NOCTURNO",
   "CLOSED": "CERRADO",

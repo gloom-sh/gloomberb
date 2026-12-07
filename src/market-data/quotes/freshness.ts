@@ -18,6 +18,7 @@ import {
   isUsRegularCloseQuoteInPostSession,
   latestRegularSessionClose,
   latestRegularSessionOpen,
+  middayBreakOn,
   nextRegularSessionOpen,
   preMarketOpenOn,
   readIndexSession,
@@ -27,6 +28,7 @@ import {
 import { indexSessionVenue } from "../market/index-session-venues";
 import { calendarVenue } from "../market/change-basis";
 import { isIndexLevel } from "../market/index-level";
+import { classifyInstrumentType, kindFromListingSyntax } from "../../tickers/instrument-kind";
 import { isYieldIndexSymbol } from "../../tickers/index-roots";
 
 // Give the next regular session's NAV time to publish after its actual close.
@@ -354,43 +356,91 @@ const PRINT_MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "S
  * Null for a quote that is current, a venue that is closed or without known
  * hours, and a print from today's session.
  */
+/** The venue whose session hours and midday break `quote` follows (maps index publisher codes to their market). */
+export function quoteCalendarVenue(quote: Quote): string {
+  return indexSessionVenue(quote.symbol) ?? calendarVenue(quote);
+}
+
+function isFuturesQuote(quote: Quote): boolean {
+  return classifyInstrumentType(quote.instrumentType) === "future"
+    || kindFromListingSyntax(quote.symbol, quote.listingExchangeName || quote.exchangeName) === "future";
+}
+
+/** True when `quote`'s venue is currently inside its calendar midday break at `now`. */
+export function isQuoteOnMiddayBreak(quote: Quote | null | undefined, now = Date.now()): boolean {
+  if (!quote || isFuturesQuote(quote)) return false;
+  const venue = quoteCalendarVenue(quote);
+  if (!venue) return false;
+  const pause = middayBreakOn(venue, now);
+  return pause != null && now >= pause.start && now < pause.end;
+}
+
 export function noPrintsTodaySince(quote: Quote | null | undefined, now = Date.now()): number | null {
   if (!quote || quote.delisting || !isQuoteStaleForDisplay(quote, now) || !hasValidQuoteObservationTime(quote, now)) return null;
-  const venue = quote.listingExchangeName || quote.exchangeName;
+  const venue = quoteCalendarVenue(quote);
   if (isRegularSessionTime(venue, now) !== true) return null;
   const open = latestRegularSessionOpen(venue, now);
   const printed = Math.min(quote.lastUpdated, now);
   return open != null && printed < open ? printed : null;
 }
 
-/** How long past a venue's open its delayed feed's first print may take, beyond the feed's own lag. */
+/** How long past a venue's open or afternoon reopen its delayed feed's first print may take, beyond the feed's own lag. */
 const FIRST_DELAYED_PRINT_GRACE_MS = 5 * 60_000;
 
-function delayedSessionWithoutPrint(quote: Quote | null | undefined, now: number) {
+type DelayedSessionState =
+  | { kind: "open" | "reopen"; open: number; expected: number; waiting: boolean }
+  | { kind: "break"; waiting: true };
+
+function delayedSessionWithoutPrint(quote: Quote | null | undefined, now: number): DelayedSessionState | null {
   if (quote?.dataSource !== "delayed" || quote.delisting || quote.nominalPrice || quote.dailyClose
     || quote.priceObservation != null || savedCopyAt(quote) != null || !hasValidQuoteObservationTime(quote, now)) return null;
-  const venue = canonicalExchange(quote.listingExchangeName || quote.exchangeName);
-  if (!venue || isUsListingExchange(venue)) return null;
+  const venue = quoteCalendarVenue(quote);
+  if (!venue || isUsListingExchange(venue) || getPublishedUsEquityCalendarYears(venue) != null) return null;
   const open = latestRegularSessionOpen(venue, now);
-  if (open == null || quote.lastUpdated >= open) return null;
-  const previous = latestRegularSessionClose(venue, now);
-  if (previous && previous.close >= open) return null;
-  const expected = open + delayedFeedLagMs(venue, quote.symbol);
-  if (now > expected + FIRST_DELAYED_PRINT_GRACE_MS) return { open, expected, waiting: false };
-  const previousOpen = previous && latestRegularSessionOpen(venue, previous.close);
-  return { open, expected, waiting: previousOpen != null && quote.lastUpdated >= previousOpen };
+  const pause = isFuturesQuote(quote) ? null : middayBreakOn(venue, now);
+
+  if (open != null) {
+    const previous = latestRegularSessionClose(venue, now);
+    if (previous && previous.close >= open) return null;
+    if (quote.lastUpdated < open) {
+      const expected = open + delayedFeedLagMs(venue, quote.symbol);
+      if (now > expected + FIRST_DELAYED_PRINT_GRACE_MS) return { kind: "open", open, expected, waiting: false };
+      const previousOpen = previous && latestRegularSessionOpen(venue, previous.close);
+      return { kind: "open", open, expected, waiting: previousOpen != null && quote.lastUpdated >= previousOpen };
+    }
+    if (!pause) return null;
+    if (now >= pause.start && now < pause.end) return { kind: "break", waiting: true };
+    if (now < pause.end || quote.lastUpdated >= pause.end) return null;
+    const expected = pause.end + delayedFeedLagMs(venue, quote.symbol);
+    return { kind: "reopen", open: pause.end, expected, waiting: now <= expected + FIRST_DELAYED_PRINT_GRACE_MS };
+  }
+
+  // Venues with a calendar midday break whose open and close hours are not listed (BURSAMY, JAKARTA).
+  if (!pause || now < pause.start || quote.lastUpdated >= pause.end) return null;
+  if (zonedDateKey(quote.lastUpdated, pause.timeZone) !== zonedDateKey(pause.start, pause.timeZone)) return null;
+  if (now < pause.end) return { kind: "break", waiting: true };
+  const expected = pause.end + delayedFeedLagMs(venue, quote.symbol);
+  return now <= expected + FIRST_DELAYED_PRINT_GRACE_MS
+    ? { kind: "reopen", open: pause.end, expected, waiting: true }
+    : null;
 }
 
 /**
- * A delayed quote still at the previous session's price after a non-US
- * venue opens, before the first delayed print is overdue.
+ * A delayed quote still at the previous session's or pre-break print after a
+ * non-US venue opens or reopens from lunch, before the first delayed print is overdue.
  */
-export function awaitingFirstDelayedPrint(quote: Quote | null | undefined, now = Date.now()): { open: number; expected: number } | null {
+export function awaitingFirstDelayedPrint(
+  quote: Quote | null | undefined,
+  now = Date.now(),
+): { open: number; expected: number; afterBreak?: true } | null {
   const session = delayedSessionWithoutPrint(quote, now);
-  return session?.waiting ? { open: session.open, expected: session.expected } : null;
+  if (!session || session.kind === "break" || !session.waiting) return null;
+  return session.kind === "reopen"
+    ? { open: session.open, expected: session.expected, afterBreak: true }
+    : { open: session.open, expected: session.expected };
 }
 
-/** For presentation only: a previous close is expected during the delayed open, even if the source flags it stale. */
+/** For presentation only: a prior close or pre-lunch print is expected during the break or delayed open, even if flagged stale. */
 export function isQuoteStaleForDisplay(quote: Quote | null | undefined, now = Date.now()): boolean {
   const session = delayedSessionWithoutPrint(quote, now);
   return session ? !session.waiting : isQuoteStaleForCurrentSession(quote, now);

@@ -5,7 +5,7 @@ import { hasLikelyQuoteUnitMismatch } from "../../utils/currency-units";
 import { coalesceFinancialPeriodAliases, mergeFinancialStatementRows } from "../../utils/financial-statements";
 import { normalizePriceHistory, normalizeTickerFinancialsPriceHistory } from "../../utils/price-history";
 import { redactUnavailableFundamentals, RETRACTABLE_VALUATION_FIELDS, RETRACTED_FUNDAMENTALS_FIELDS, withReceiptCapGuarded } from "../../utils/fundamentals";
-import { hasValidQuoteObservationTime, isExtendedHoursExchange, isQuoteStaleForCurrentSession } from "../../market-data/quotes/freshness";
+import { hasValidQuoteObservationTime, isExtendedHoursExchange, isQuoteStaleForCurrentSession, quoteCalendarVenue } from "../../market-data/quotes/freshness";
 import { mergeQuoteMetadata, quoteMetadataFromQuote, quoteMetadataMatchesTarget } from "../../market-data/quotes/metadata";
 import { canonicalExchange, parsePublicTickerKey } from "../../utils/exchanges";
 import {
@@ -136,7 +136,7 @@ const ACTIVE_DELAYED_PROVIDER_QUOTE_MAX_AGE_MS = 30 * 60_000;
 function isQuoteInActiveSession(quote: Quote, now: number): boolean {
   const exchange = quote.listingExchangeName || quote.exchangeName;
   if (isExtendedHoursExchange(quote)) return activeUsMarketSession(now, exchange) != null;
-  return quote.marketState === "REGULAR" && !isPublishedEquityHoliday(exchange, now);
+  return quote.marketState === "REGULAR" && !isPublishedEquityHoliday(quoteCalendarVenue(quote), now);
 }
 
 // An opening auction can print before the continuous open (Hong Kong's at 09:20).
@@ -179,8 +179,9 @@ function isActiveProviderQuoteTooOld(quote: Quote, now = Date.now(), recentAnswe
   const maxAge = delayed ? ACTIVE_DELAYED_PROVIDER_QUOTE_MAX_AGE_MS : ACTIVE_PROVIDER_QUOTE_MAX_AGE_MS;
   if (now - quote.lastUpdated <= maxAge) return false;
   // While the venue pauses at midday, the morning's last print is the current price.
-  if (isMiddayBreakPrint(quote.lastUpdated, exchange, now, delayed ? delayedFeedLagMs(exchange, quote.symbol) : 0)) return false;
-  return !(recentAnswer && isVouchedCurrentByService(quote, exchange, now));
+  const calendar = quoteCalendarVenue(quote);
+  if (isMiddayBreakPrint(quote.lastUpdated, calendar, now, delayed ? delayedFeedLagMs(calendar, quote.symbol) : 0)) return false;
+  return !(recentAnswer && isVouchedCurrentByService(quote, calendar, now));
 }
 
 export function providerQuoteMatchesTarget(quote: Quote | null | undefined, symbol?: string, exchange?: string): quote is Quote {

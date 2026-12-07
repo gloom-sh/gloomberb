@@ -5,10 +5,10 @@ import type {
   HeadlessPaneLoadArgs,
 } from "../../../../types/plugin";
 import { MISSING_VALUE, formatNumber, formatPercentRaw } from "../../../../utils/format";
-import { getQuoteSessionFields, marketStateLabel, type ExtendedSession } from "../../../../market-data/market/status";
+import { getQuoteSessionFields, marketStateLabel, type ExtendedSession, type QuoteSessionState } from "../../../../market-data/market/status";
 import { extendedPriceColumn } from "../../shared/extended-print";
-import type { MarketState, Quote } from "../../../../types/financials";
-import { calendarVenue } from "../../../../market-data/market/change-basis";
+import type { Quote } from "../../../../types/financials";
+import { quoteCalendarVenue } from "../../../../market-data/quotes/freshness";
 import { indexLevelMarketState } from "../../../../market-data/market/index-level";
 import { venueSessionNow, type VenueSessionPhase } from "../../../../market-data/market/venue-session";
 import { loadWorldIndexQuotes, NOT_IN_FEED, type WorldIndexQuoteResult } from "./client";
@@ -39,7 +39,7 @@ const COLUMNS = [
   textCol("marketState", "Session", (value, row) => {
     if (isGap(row)) return "";
     const dollarIndex = row.symbol === DOLLAR_INDEX_SYMBOL && row.price != null;
-    const state = typeof value === "string" && value ? value as MarketState : null;
+    const state = typeof value === "string" && value ? value as QuoteSessionState : null;
     const session = state ? marketStateLabel(state) : dollarIndex ? "UNKNOWN" : MISSING_VALUE;
     if (row.stale !== true) return session;
     // A stale row says where its market stands, as the dollar index's does (OPEN · STALE), where anything says.
@@ -69,9 +69,9 @@ function sectionColumns(rows: readonly Record<string, unknown>[]) {
 }
 
 /** Each phase of a venue's day as the Session column reads it. */
-const PHASE_STATES: Record<VenueSessionPhase, MarketState> = {
+const PHASE_STATES: Record<VenueSessionPhase, QuoteSessionState> = {
   open: "REGULAR",
-  lunch: "PRE",
+  lunch: "LUNCH",
   "pre-market": "PRE",
   "after-hours": "POST",
   closed: "CLOSED",
@@ -79,19 +79,21 @@ const PHASE_STATES: Record<VenueSessionPhase, MarketState> = {
 };
 
 /**
- * Where a stale index's market stands now, by the calendar of the venue it follows (calendarVenue): the Nikkei's
+ * Where a stale index's market stands now, by the calendar of the venue it follows (quoteCalendarVenue): the Nikkei's
  * JPX open while its delayed feed has not printed today's first level. Null where no calendar says.
  */
-function staleRowSession(quote: Quote | null | undefined, now = Date.now()): MarketState | null {
+function staleRowSession(quote: Quote | null | undefined, now = Date.now()): QuoteSessionState | null {
   if (!quote) return null;
-  const session = venueSessionNow(calendarVenue(quote), now);
+  const session = venueSessionNow(quoteCalendarVenue(quote), now);
   if (!session) return null;
+  const state = PHASE_STATES[session.phase];
+  if (state === "LUNCH") return state;
   return indexLevelMarketState({
-    marketState: PHASE_STATES[session.phase],
+    marketState: state,
     instrumentType: quote.instrumentType ?? "INDEX",
     preMarketPrice: quote.preMarketPrice,
     postMarketPrice: quote.postMarketPrice,
-  }) ?? PHASE_STATES[session.phase];
+  }) ?? state;
 }
 
 function projectWorldIndicesHeadless(

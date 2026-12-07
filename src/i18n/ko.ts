@@ -1342,6 +1342,7 @@ export const ko: Record<string, string> = {
   "Add ticker": "종목 추가",
   "PRE-MKT": "장전",
   "OPEN": "장중",
+  "LUNCH": "점심",
   "AFTER-HRS": "장후",
   "OVERNIGHT": "야간",
   "CLOSED": "휴장",

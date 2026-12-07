@@ -1,5 +1,5 @@
 import type { Quote, QuoteIntradayBar } from "../../types/financials";
-import { isQuoteStaleForCurrentSession } from "./freshness";
+import { isQuoteStaleForDisplay } from "./freshness";
 import { formatReaderClock, formatReaderClockLabel } from "../../utils/utc-time";
 
 /**
@@ -32,6 +32,6 @@ function intradayBarText(bar: QuoteIntradayBar): string {
 export function quoteBarNotes(label: string, quote: Quote, now = Date.now()): string[] {
   return [
     ...quote.intradayBar ? [`${label}: ${intradayBarText(quote.intradayBar)}`] : [],
-    ...quote.staleReason && isQuoteStaleForCurrentSession(quote, now) ? [`${label}: ${quote.staleReason}`] : [],
+    ...quote.staleReason && isQuoteStaleForDisplay(quote, now) ? [`${label}: ${quote.staleReason}`] : [],
   ];
 }

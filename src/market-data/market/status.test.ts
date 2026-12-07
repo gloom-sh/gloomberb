@@ -667,6 +667,68 @@ test("World Indices shows the delayed previous close as open, then warns on the 
   expect(quoteBoardStatus(worldIndexDisplayQuotes(failed, Date.parse("2026-12-04T03:55:00Z"))).stale).toBe(1);
 });
 
+test("World Indices keeps post-lunch Tokyo unflagged until overdue and shows Shanghai as LUNCH during its break", async () => {
+  const nky: Quote = {
+    symbol: "^N225", price: 39_100, currency: "JPY", change: 120, changePercent: 0.31, dataSource: "delayed",
+    providerId: "gloomberb-cloud", exchangeName: "OSAKA", listingExchangeName: "OSAKA", instrumentType: "INDEX",
+    marketState: "REGULAR", lastUpdated: Date.parse("2026-12-07T02:30:00Z"), stale: true,
+  };
+  const shcomp: Quote = {
+    symbol: "000001.SS", price: 3_400, currency: "CNY", change: -5, changePercent: -0.15, dataSource: "delayed",
+    providerId: "gloomberb-cloud", exchangeName: "SSE", listingExchangeName: "SSE", instrumentType: "INDEX",
+    marketState: "REGULAR", lastUpdated: Date.parse("2026-12-07T03:30:00Z"), stale: false,
+  };
+  const board: BoardQuoteMap = new Map([
+    [nky.symbol, { quote: nky, loading: false, error: null, stale: true }],
+    [shcomp.symbol, { quote: shcomp, loading: false, error: null, stale: false }],
+  ]);
+  const marketData = { getQuotesBatch: async (targets: Array<{ symbol: string }>) => targets.map((target) => ({ target, quote: board.get(target.symbol)?.quote ?? null })) };
+
+  // 2026-12-07 03:34 UTC = 12:34 JST (Tokyo 4m after lunch reopen) and 11:34 CST (Shanghai inside 11:30-13:00 break).
+  const atReopen = Date.parse("2026-12-07T03:34:00Z");
+  setSystemTime(atReopen);
+  try {
+    const displayed = worldIndexDisplayQuotes(board, atReopen);
+    const status = quoteBoardStatus(displayed);
+    expect(status.stale).toBe(0);
+    expect(quoteBoardFooterInfo(status).find((segment) => segment.id === "stale")).toBeUndefined();
+    const nkyCell = renderQuoteBoardCell("status", displayed.get(nky.symbol), { now: atReopen, formatPrice: String, formatChange: String });
+    expect(nkyCell).toMatchObject({ text: "●", value: "OPEN" });
+    const shCell = renderQuoteBoardCell("status", displayed.get(shcomp.symbol), { now: atReopen, formatPrice: String, formatChange: String });
+    expect(shCell).toMatchObject({ text: "◐", value: "LUNCH" });
+    expect(renderQuoteBoardCell("status", displayed.get(shcomp.symbol), { now: atReopen, sessionText: true, formatPrice: String, formatChange: String }).text).toBe("LUNCH");
+    expect(formatQuoteSessionAsOf(nky, atReopen)).not.toBeNull();
+
+    const report = await worldIndicesHeadless.load({} as never, { marketData } as never);
+    const rows = report.sections!.flatMap((section) => section.rows);
+    expect(rows.find((row) => row.symbol === nky.symbol)).toMatchObject({ stale: false, marketState: "REGULAR" });
+    expect(rows.find((row) => row.symbol === shcomp.symbol)).toMatchObject({ stale: false, marketState: "LUNCH" });
+  } finally {
+    setSystemTime();
+  }
+
+  // 2026-12-07 04:10 UTC = 13:10 JST (Tokyo overdue) and 12:10 CST (Shanghai still on break).
+  const atOverdue = Date.parse("2026-12-07T04:10:00Z");
+  setSystemTime(atOverdue);
+  try {
+    const displayed = worldIndexDisplayQuotes(board, atOverdue);
+    const status = quoteBoardStatus(displayed);
+    expect(status.stale).toBe(1);
+    expect(quoteBoardFooterInfo(status).find((segment) => segment.id === "stale")?.parts)
+      .toEqual([{ text: "^N225 stale", tone: "warning" }]);
+    expect(renderQuoteBoardCell("status", displayed.get(nky.symbol), { now: atOverdue, formatPrice: String, formatChange: String }).text).toBe("!");
+    expect(renderQuoteBoardCell("status", displayed.get(shcomp.symbol), { now: atOverdue, formatPrice: String, formatChange: String })).toMatchObject({ text: "◐", value: "LUNCH" });
+    expect(formatQuoteSessionAsOf(nky, atOverdue)).toBeNull();
+
+    const report = await worldIndicesHeadless.load({} as never, { marketData } as never);
+    const rows = report.sections!.flatMap((section) => section.rows);
+    expect(rows.find((row) => row.symbol === nky.symbol)).toMatchObject({ stale: true, marketState: "REGULAR" });
+    expect(rows.find((row) => row.symbol === shcomp.symbol)).toMatchObject({ stale: false, marketState: "LUNCH" });
+  } finally {
+    setSystemTime();
+  }
+});
+
 // At 80 columns the header showed `Hang Seng 22,902 +0.92%` with HKEX shut, a level that read as live.
 test("a closed market's header keeps its bare state beside the level before the move, in the terminal only", () => {
   // `closed ` and `Hang Seng 24,533 +0.92% `, the move 7 of its cells.

@@ -1342,6 +1342,7 @@ export const ja: Record<string, string> = {
   "Add ticker": "銘柄を追加",
   "PRE-MKT": "PRE-MKT",
   "OPEN": "取引中",
+  "LUNCH": "昼休み",
   "AFTER-HRS": "時間外",
   "OVERNIGHT": "夜間",
   "CLOSED": "休場",
