@@ -4,7 +4,9 @@ import {
   SESSION_SAVE_DEBOUNCE_MS,
   type PersistScheduler,
 } from "../../../../state/persist-scheduler";
-import { backendRequest, getElectrobunBackendInitSnapshot } from "../backend-rpc";
+import { backendRequest, getElectrobunBackendInitSnapshot, onBackendMessage } from "../backend-rpc";
+import type { DesktopCloudSession } from "../../shared/protocol";
+import { applyExternalAccountSession } from "../../../../account/session";
 import { WriteThroughResourceStore } from "../../../../data/memory-resource-store";
 import { createBatchedResourceSink, isViewResourceKey } from "../../../../data/durable-resources";
 import { logFailure } from "../../../../utils/log-failure";
@@ -63,6 +65,9 @@ interface PluginStatePersistEntry {
 
 /** The latest unsaved change to one plugin key: its new value, or its removal. */
 type PluginStateChange = PluginStatePersistEntry | { pluginId: string; key: string; deleted: true };
+
+const CLOUD_PLUGIN_ID = "gloomberb-cloud";
+const CLOUD_SESSION_KEYS = ["session", "resume:session"] as const;
 
 function changeKey({ pluginId, key }: PluginStateChange): string {
   return `${pluginId}\u0000${key}`;
@@ -136,6 +141,28 @@ class RemotePluginStateStore {
     this.state.delete(pluginId);
   }
 
+  /** Mirrors a cloud session broadcast from another window without writing back over RPC. */
+  applyExternalCloudSession(session: DesktopCloudSession | null): void {
+    for (const key of CLOUD_SESSION_KEYS) {
+      this.unsaved.delete(`${CLOUD_PLUGIN_ID}\u0000${key}`);
+    }
+    if (!session) {
+      const entries = this.state.get(CLOUD_PLUGIN_ID);
+      if (entries) {
+        for (const key of CLOUD_SESSION_KEYS) entries.delete(key);
+      }
+      return;
+    }
+    let entries = this.state.get(CLOUD_PLUGIN_ID);
+    if (!entries) {
+      entries = new Map();
+      this.state.set(CLOUD_PLUGIN_ID, entries);
+    }
+    for (const key of CLOUD_SESSION_KEYS) {
+      entries.set(key, session);
+    }
+  }
+
   flush(): Promise<void> {
     // Changes put back after a failed save have no save armed until this one.
     if (this.unsaved.size > 0) this.arm();
@@ -179,8 +206,13 @@ export class RemotePersistence {
   );
   readonly pluginState = new RemotePluginStateStore(getElectrobunBackendInitSnapshot()?.pluginState ?? {});
   readonly sessions = new RemoteSessionStore();
+  private readonly stopCloudSessionSync = onBackendMessage("desktop.cloudSession", ({ session }) => {
+    this.pluginState.applyExternalCloudSession(session);
+    applyExternalAccountSession(session?.sessionToken ?? null, session?.user ?? null);
+  });
 
   close(): void {
+    this.stopCloudSessionSync();
     void this.sessions.flush();
     void this.pluginState.flush();
     void this.resourceSink.flush().catch(logFailure("desktop-view-persistence", "Could not flush cached resources"));

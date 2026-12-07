@@ -1,5 +1,6 @@
 import { Electroview } from "electrobun/view";
 import {
+  type DesktopCloudSession,
   type DesktopDeepLinkMessage,
   type DesktopBackendRequestArgs,
   type DesktopBackendRequestMethod,
@@ -27,9 +28,34 @@ type BackendMessageListener<K extends BackendMessageName> = (message: BackendMes
 type RemoteControlRequestHandler = (request: RemoteControlRequest) => Promise<RemoteControlResponse>;
 
 let initSnapshot: ElectrobunBackendInit | null = null;
+let pendingCloudSession: { session: DesktopCloudSession | null } | null = null;
 let remoteControlRequestHandler: RemoteControlRequestHandler | null = null;
 const messageListeners = new Map<string, Set<(message: unknown) => void>>();
 const pendingDesktopDeepLinks: DesktopDeepLinkMessage[] = [];
+
+const CLOUD_PLUGIN_ID = "gloomberb-cloud";
+const CLOUD_SESSION_KEYS = ["session", "resume:session"] as const;
+
+function applyCloudSessionToInitSnapshot(session: DesktopCloudSession | null): void {
+  if (!initSnapshot) {
+    pendingCloudSession = { session };
+    return;
+  }
+  const cloudState = { ...(initSnapshot.pluginState[CLOUD_PLUGIN_ID] ?? {}) };
+  if (session) {
+    for (const key of CLOUD_SESSION_KEYS) cloudState[key] = session;
+    initSnapshot = {
+      ...initSnapshot,
+      pluginState: { ...initSnapshot.pluginState, [CLOUD_PLUGIN_ID]: cloudState },
+    };
+    return;
+  }
+  for (const key of CLOUD_SESSION_KEYS) delete cloudState[key];
+  initSnapshot = {
+    ...initSnapshot,
+    pluginState: { ...initSnapshot.pluginState, [CLOUD_PLUGIN_ID]: cloudState },
+  };
+}
 
 function listenerKey(name: BackendMessageName, key: string | undefined): string {
   return key === undefined ? name : `${name}\u0000${key}`;
@@ -84,6 +110,11 @@ const rpc = Electroview.defineRPC<ElectrobunDesktopRpcSchema>({
         if (pendingDesktopDeepLinks.length > 20) pendingDesktopDeepLinks.shift();
       },
       "desktop.state": decodeFieldEmitter("desktop.state", "snapshot"),
+      "desktop.cloudSession": (message) => {
+        const session = decodeRpcValue<DesktopCloudSession | null>(message?.session ?? null);
+        applyCloudSessionToInitSnapshot(session);
+        emit("desktop.cloudSession", { session });
+      },
       "desktop.dockPreview": decodeFieldEmitter("desktop.dockPreview", "preview"),
       "desktop.themePreview": decodeFieldEmitter("desktop.themePreview", "preview"),
       "desktop.windows": (message) => {
@@ -166,6 +197,11 @@ export async function backendRequest(
 
 export async function initElectrobunBackend(payload?: { kind?: "main" | "detached"; paneId?: string }): Promise<ElectrobunBackendInit> {
   initSnapshot = await backendRequest("init", payload ?? {});
+  if (pendingCloudSession) {
+    const { session } = pendingCloudSession;
+    pendingCloudSession = null;
+    applyCloudSessionToInitSnapshot(session);
+  }
   return initSnapshot;
 }
 

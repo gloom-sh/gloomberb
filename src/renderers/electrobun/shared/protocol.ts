@@ -1,4 +1,5 @@
 import type { AppSessionSnapshot } from "../../../core/state/session-persistence";
+import type { PersistedAuthUser } from "../../../api-client";
 import type { PaneRuntimeState } from "../../../core/state/app/state";
 import type {
   DesktopDockPreviewState,
@@ -99,6 +100,11 @@ export interface DesktopPluginStateSetEntry {
   key: string;
   value: unknown;
   schemaVersion?: number;
+}
+
+export interface DesktopCloudSession {
+  sessionToken: string;
+  user: PersistedAuthUser | null;
 }
 
 /** A response the view must read while it arrives, such as the Ask Gloom turn stream. */
@@ -318,6 +324,10 @@ interface DesktopStateMessage {
   snapshot: DesktopSharedStateSnapshot;
 }
 
+interface DesktopCloudSessionMessage {
+  session: DesktopCloudSession | null;
+}
+
 interface DesktopDockPreviewMessage {
   preview: DesktopDockPreviewState;
 }
@@ -402,6 +412,7 @@ export interface ElectrobunDesktopRpcSchema {
       "context-menu.select": ContextMenuSelectMessage;
       "application-menu.select": ApplicationMenuSelectMessage;
       "desktop.state": DesktopStateMessage;
+      "desktop.cloudSession": DesktopCloudSessionMessage;
       "desktop.dockPreview": DesktopDockPreviewMessage;
       "desktop.themePreview": DesktopThemePreviewMessage;
       "desktop.deepLink": DesktopDeepLinkMessage;

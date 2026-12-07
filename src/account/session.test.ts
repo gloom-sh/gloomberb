@@ -145,3 +145,39 @@ test("a chat draft is kept per account: another account opening the same channel
   writeChatComposerState(persistence, null, "user", "a:general", { ...channel, draft: "other" });
   expect(readChatComposerState(persistence, null, "user:a", "general")).toBeNull();
 });
+
+test("applying an external session syncs controller and apiClient without echoing writes to persistence", () => {
+  const persistence = new MemoryPluginPersistence();
+  const writes = spyOn(persistence, "setState");
+  const deletes = spyOn(persistence, "deleteState");
+  sessionOwner = new ChatController({ bindComposerToApiSession: true });
+  sessionOwner.attachPersistence(persistence);
+  registerAccountSession(sessionOwner);
+
+  const userA: AuthUser = {
+    id: "ext-user-a", email: "a@example.invalid", username: "usera",
+    name: "User A", emailVerified: true, plan: "pro", image: null, createdAt: "", updatedAt: "",
+  };
+  const userB: AuthUser = { ...userA, id: "ext-user-b", username: "userb", name: "User B", plan: "free" };
+
+  sessionOwner.applyExternalSession("tok-a", userA);
+  expect(apiClient.getSessionToken()).toBe("tok-a");
+  expect(apiClient.getConfirmedDisplayUser()?.id).toBe(userA.id);
+  expect(sessionOwner.getSnapshot().user?.id).toBe(userA.id);
+  expect(writes).not.toHaveBeenCalled();
+  expect(deletes).not.toHaveBeenCalled();
+
+  sessionOwner.applyExternalSession("tok-b", userB);
+  expect(apiClient.getSessionToken()).toBe("tok-b");
+  expect(apiClient.getConfirmedDisplayUser()?.id).toBe(userB.id);
+  expect(sessionOwner.getSnapshot().user?.id).toBe(userB.id);
+  expect(writes).not.toHaveBeenCalled();
+  expect(deletes).not.toHaveBeenCalled();
+
+  sessionOwner.applyExternalSession(null, null);
+  expect(apiClient.isSignedIn()).toBe(false);
+  expect(sessionOwner.getSnapshot().user).toBeNull();
+  expect(sessionOwner.getSnapshot().hasSavedSession).toBe(false);
+  expect(writes).not.toHaveBeenCalled();
+  expect(deletes).not.toHaveBeenCalled();
+});

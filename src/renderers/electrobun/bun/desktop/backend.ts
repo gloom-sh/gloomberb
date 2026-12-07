@@ -35,6 +35,7 @@ import type {
   ContextMenuSelectMessage,
   DesktopBackendRequest,
   DesktopBackendRequestPayload,
+  DesktopCloudSession,
   DesktopRestartMessage,
   ElectrobunBackendInit,
   ElectrobunDesktopRpcSchema,
@@ -530,6 +531,15 @@ export class DesktopBackend {
     commitDesktopSnapshotInBackground(this.snapshotCommits, snapshot, options);
   }
 
+  /** Sends a cloud auth change to every ready window except the one that wrote it. */
+  private broadcastCloudSession(session: DesktopCloudSession | null, fromRpc?: DesktopRpc): void {
+    const encoded = encodeRpcValue(session) as DesktopCloudSession | null;
+    this.rpcs.forEachReadyWindowRpc((windowRpc) => {
+      if (windowRpc === fromRpc) return;
+      windowRpc.send["desktop.cloudSession"]({ session: encoded });
+    });
+  }
+
   /** Stops what a closed window was streaming or subscribed to. */
   disposeWindowResources(windowKey: string): void {
     this.capabilityBridge.disposeWindow(windowKey);
@@ -863,7 +873,9 @@ export class DesktopBackend {
         return handleDesktopWorkspaceRequest(this, rpc, request);
       case "pluginState.setMany":
       case "pluginState.delete":
-        return handleDesktopPluginStateRequest(this.requireServices().persistence.pluginState, request);
+        return handleDesktopPluginStateRequest(this.requireServices().persistence.pluginState, request, {
+          onCloudSessionChange: (session) => this.broadcastCloudSession(session, rpc),
+        });
       case "plugins.listExternal":
         // The view asks beside `init`. Waiting for a launch in flight takes
         // the bundles it compiles, and keeps a second load of the plugins

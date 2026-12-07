@@ -1,11 +1,12 @@
 import { afterEach, expect, test } from "bun:test";
-import { browserCredentialedFetch, restoreBrowserCloudSession } from "./cloud-transport";
+import { browserCredentialedFetch, installBrowserFetchTransports, restoreBrowserCloudSession } from "./cloud-transport";
 import { readBrowserSessionUser, rememberBrowserSessionUser } from "./session-cache";
 import { NO_SESSION_COOKIE, SESSION_BINDING_HEADER } from "../../api-client/session-cookie";
 import { apiClient, setCloudApiFetchTransport } from "../../api-client";
 import { cloudDisplayScope } from "../../api-client/plan-access";
 import { installTestWebSocket, verifiedUser } from "../../test-support/cloud-api";
 import { withDeadline } from "../../utils/async-deadline";
+import { setHttpFetchTransport } from "../../utils/http-transport";
 
 test("a cached Pro user can only open under the cookie that established that user", () => {
   const records = new Map<string, string>();
@@ -208,4 +209,158 @@ test("a same-origin get-session 401 discards the cached user without a binding h
     expect(readBrowserSessionUser(storage, sessionBinding)).toBeNull();
     expect(apiClient.isDisplayScopePending()).toBe(false);
   });
+});
+
+class FakeBroadcastChannel {
+  static peers = new Map<string, Set<FakeBroadcastChannel>>();
+  onmessage: ((event: MessageEvent) => void) | null = null;
+  closed = false;
+
+  constructor(readonly name: string) {
+    let group = FakeBroadcastChannel.peers.get(name);
+    if (!group) {
+      group = new Set();
+      FakeBroadcastChannel.peers.set(name, group);
+    }
+    group.add(this);
+  }
+
+  postMessage(data: unknown): void {
+    if (this.closed) return;
+    for (const peer of FakeBroadcastChannel.peers.get(this.name) ?? []) {
+      if (peer === this || peer.closed) continue;
+      peer.onmessage?.({ data } as MessageEvent);
+    }
+  }
+
+  close(): void {
+    this.closed = true;
+    FakeBroadcastChannel.peers.get(this.name)?.delete(this);
+  }
+}
+
+test("browser auth sync propagates sign-in and sign-out across tabs without echoing or leaking tokens", async () => {
+  FakeBroadcastChannel.peers.clear();
+  const storageListeners = new Set<(event: StorageEvent) => void>();
+  const fakeWindow = {
+    addEventListener: (type: string, listener: (event: StorageEvent) => void) => {
+      if (type === "storage") storageListeners.add(listener);
+    },
+    removeEventListener: (type: string, listener: (event: StorageEvent) => void) => {
+      if (type === "storage") storageListeners.delete(listener);
+    },
+  };
+  const previousBroadcastChannel = Object.getOwnPropertyDescriptor(globalThis, "BroadcastChannel");
+  const previousWindow = Object.getOwnPropertyDescriptor(globalThis, "window");
+  Object.defineProperty(globalThis, "BroadcastChannel", { value: FakeBroadcastChannel, configurable: true });
+  Object.defineProperty(globalThis, "window", { value: fakeWindow, configurable: true });
+
+  let disposeTransport: (() => void) | undefined;
+  const peerChannel = new FakeBroadcastChannel("gloomberb.web.auth-sync.v1");
+  const receivedByPeer: unknown[] = [];
+  peerChannel.onmessage = (event) => { receivedByPeer.push(event.data); };
+
+  try {
+    await withBrowserSession(async (storage) => {
+      let signedInOnServer = false;
+      globalThis.fetch = (async (url: string) => {
+        const path = new URL(url).pathname;
+        if (path.endsWith("/auth/sign-in/email")) {
+          signedInOnServer = true;
+          return Response.json({ user: proUser });
+        }
+        if (path.endsWith("/auth/sign-out")) {
+          signedInOnServer = false;
+          return Response.json({ ok: true });
+        }
+        if (path.endsWith("/auth/get-session")) {
+          return sessionResponse(signedInOnServer ? proUser : null);
+        }
+        return Response.json({});
+      }) as typeof fetch;
+
+      disposeTransport = installBrowserFetchTransports();
+      setCloudApiFetchTransport((url, init) => browserCredentialedFetch(`${origin}/api${new URL(url).pathname}`, init));
+
+      // Booting signed out emits no broadcast.
+      await restoreBrowserCloudSession();
+      expect(receivedByPeer).toEqual([]);
+
+      // Signing in locally broadcasts signed-in (with no secret) to other tabs.
+      await apiClient.signIn("alice@example.invalid", "password123");
+      expect(receivedByPeer).toHaveLength(1);
+      expect(receivedByPeer[0]).toMatchObject({ type: "signed-in", userId: proUser.id });
+      expect(JSON.stringify(receivedByPeer[0])).not.toContain("session_token");
+
+      // Receiving signed-out from another tab immediately signs out this tab without echoing back.
+      peerChannel.postMessage({ id: "peer-logout-1", type: "signed-out" });
+      expect(apiClient.isSignedIn()).toBe(false);
+      expect(apiClient.getCurrentUser()).toBeNull();
+      expect(readBrowserSessionUser(storage, sessionBinding)).toBeNull();
+      expect(receivedByPeer).toHaveLength(1);
+
+      // Receiving signed-in via storage event fallback refreshes from the shared cookie without echoing back.
+      signedInOnServer = true;
+      const signedInEvent = { id: "peer-login-2", type: "signed-in", userId: proUser.id, authKey: `${proUser.id}:1:pro:::` };
+      const recovered = Promise.withResolvers<void>();
+      const stopWatch = apiClient.subscribeCurrentUser(() => {
+        if (apiClient.getConfirmedDisplayUser()?.id === proUser.id) recovered.resolve();
+      });
+      try {
+        for (const listener of storageListeners) {
+          listener({ key: "gloomberb.web.auth-sync.v1", newValue: JSON.stringify(signedInEvent) } as StorageEvent);
+        }
+        await withDeadline(recovered.promise, 2_000, "Tab did not pick up cross-tab sign-in");
+      } finally {
+        stopWatch();
+      }
+      expect(apiClient.getCurrentUser()?.id).toBe(proUser.id);
+      expect(receivedByPeer).toHaveLength(1);
+
+      // Signing out locally broadcasts signed-out to other tabs.
+      await apiClient.signOut();
+      expect(receivedByPeer).toHaveLength(2);
+      expect(receivedByPeer[1]).toMatchObject({ type: "signed-out" });
+
+      // Booting a tab that is already signed in does not emit a redundant broadcast.
+      signedInOnServer = true;
+      await restoreBrowserCloudSession();
+      expect(apiClient.getCurrentUser()?.id).toBe(proUser.id);
+      expect(receivedByPeer).toHaveLength(2);
+
+      // Switching accounts in another tab clears the old account immediately before the new session resolves.
+      const otherUser = { ...proUser, id: "other-user", username: "bob", plan: "free" as const };
+      const pendingBob = Promise.withResolvers<Response>();
+      globalThis.fetch = (async () => pendingBob.promise) as typeof fetch;
+      peerChannel.postMessage({
+        id: "peer-switch-bob",
+        type: "signed-in",
+        userId: otherUser.id,
+        authKey: `${otherUser.id}:1:free:::`,
+      });
+      expect(apiClient.isSignedIn()).toBe(false);
+      expect(apiClient.getCurrentUser()).toBeNull();
+      const switched = Promise.withResolvers<void>();
+      const stopSwitch = apiClient.subscribeCurrentUser(() => {
+        if (apiClient.getConfirmedDisplayUser()?.id === otherUser.id) switched.resolve();
+      });
+      try {
+        pendingBob.resolve(sessionResponse(otherUser));
+        await withDeadline(switched.promise, 2_000, "Tab did not switch to the new account");
+      } finally {
+        stopSwitch();
+      }
+      expect(apiClient.getCurrentUser()?.id).toBe(otherUser.id);
+      expect(receivedByPeer).toHaveLength(2);
+    });
+  } finally {
+    disposeTransport?.();
+    peerChannel.close();
+    setHttpFetchTransport(null);
+    FakeBroadcastChannel.peers.clear();
+    if (previousBroadcastChannel) Object.defineProperty(globalThis, "BroadcastChannel", previousBroadcastChannel);
+    else Reflect.deleteProperty(globalThis, "BroadcastChannel");
+    if (previousWindow) Object.defineProperty(globalThis, "window", previousWindow);
+    else Reflect.deleteProperty(globalThis, "window");
+  }
 });

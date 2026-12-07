@@ -88,6 +88,7 @@ import {
   hydrateChatControllerSession,
   refreshChatControllerSession,
 } from "./session-runtime";
+import { clearSignedOutSessionChannels, getSessionIdentity } from "./session";
 
 const chatLog = debugLog.createLogger("chat-controller");
 const IMAGE_LINK_REFRESH_INTERVAL_MS = 60_000;
@@ -468,6 +469,13 @@ export class ChatController {
     return request;
   }
 
+  /** Forces a fresh session check after another tab changed the shared browser cookie. */
+  refreshExternalSession(): Promise<void> {
+    this.invalidateSessionRefresh();
+    apiClient.invalidatePendingSessionCheck();
+    return this.refreshSession();
+  }
+
   private sessionRefreshPromise: Promise<void> | null = null;
   private sessionRefreshGeneration = 0;
 
@@ -604,6 +612,64 @@ export class ChatController {
     apiClient.setWebSocketToken(null);
     apiClient.restoreCachedUser(user);
     this.storage.persistSession(this.session.sessionToken, this.session.user);
+    this.emit();
+  }
+
+  /**
+   * Mirrors a cloud session written or cleared by another window or tab without
+   * writing back to persistence, so cross-window sync cannot echo or wipe the
+   * stored session.
+   */
+  applyExternalSession(sessionToken: string | null, user: PersistedAuthUser | null): void {
+    const token = typeof sessionToken === "string" && sessionToken.length > 0 ? sessionToken : null;
+    const nextUser = token ? normalizeSessionUser(user) : null;
+    const currentUser = this.session.user;
+    const apiUser = apiClient.getCurrentUser();
+    const sameUser = (currentUser?.id ?? null) === (nextUser?.id ?? null)
+      && (currentUser?.username ?? null) === (nextUser?.username ?? null)
+      && (currentUser?.emailVerified ?? false) === (nextUser?.emailVerified ?? false)
+      && (currentUser?.plan ?? null) === (nextUser?.plan ?? null)
+      && (currentUser?.effectivePlan ?? null) === (nextUser?.effectivePlan ?? null)
+      && (currentUser?.tier ?? null) === (nextUser?.tier ?? null)
+      && (currentUser?.trialEndsAt ?? null) === (nextUser?.trialEndsAt ?? null);
+    const sameApi = apiClient.getSessionToken() === token
+      && (apiUser?.id ?? null) === (nextUser?.id ?? null)
+      && (apiUser?.emailVerified ?? false) === (nextUser?.emailVerified ?? false)
+      && (apiUser?.plan ?? null) === (nextUser?.plan ?? null)
+      && (apiUser?.effectivePlan ?? null) === (nextUser?.effectivePlan ?? null)
+      && (apiUser?.tier ?? null) === (nextUser?.tier ?? null)
+      && (apiUser?.trialEndsAt ?? null) === (nextUser?.trialEndsAt ?? null)
+      && (!nextUser || apiClient.getConfirmedDisplayUser()?.id === nextUser.id);
+    if (this.session.sessionToken === token && sameUser && sameApi) return;
+
+    this.invalidateSessionRefresh();
+    if (!token) {
+      this.stopRealtime();
+      this.closeAllConnections();
+      this.setComposerAccount(null);
+      this.session.sessionToken = null;
+      this.session.user = null;
+      this.session.sessionChecked = true;
+      clearSignedOutSessionChannels(this.storage.channelStates.values());
+      apiClient.setSessionToken(null);
+      apiClient.setWebSocketToken(null);
+      this.emit();
+      return;
+    }
+
+    const previousIdentity = getSessionIdentity(this.session.user);
+    const nextIdentity = getSessionIdentity(nextUser);
+    if (previousIdentity && previousIdentity !== nextIdentity) {
+      this.stopRealtime();
+      this.closeAllConnections();
+      clearSignedOutSessionChannels(this.storage.channelStates.values());
+    }
+    this.setSessionUser(nextUser);
+    this.session.sessionToken = token;
+    this.session.sessionChecked = true;
+    apiClient.setSessionToken(token);
+    apiClient.setWebSocketToken(null);
+    apiClient.restoreCachedUser(user);
     this.emit();
   }
 
