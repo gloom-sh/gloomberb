@@ -626,46 +626,105 @@ test("withFiledTrailingIncome aligns undated headline revenue and profit margin 
   expect(noAnalystActionsText("D05:XSES", "SGX")).toContain("D05:SGX");
   expect(noAnalystActionsText("D05:XSES", "SGX")).not.toContain("XSES");
 
-  // US-listed ADR (YPF) reconciles undated company totals with 4 filed 6-K/20-F quarters in USD.
+  // US-listed ADR (YPF) reconciles company totals with 4 filed 6-K/20-F quarters in USD
+  // even when the vendor headline already carries the same trailingPeriodEnd (2026-09-30).
   const ypf = createTestFinancials({
     quote: createTestQuote({ symbol: "YPF", listingExchangeName: "NYSE", currency: "USD", price: 33.25, isDepositaryReceipt: true, adrRatio: 10 }),
     financialCurrency: "USD",
     fundamentals: {
-      revenue: 20.34e9,
-      netIncome: 1.90e9,
-      financialCurrency: "USD",
+      revenue: 20.33841594e9,
+      netIncome: 1.984839802e9,
+      profitMargin: 0.09759,
+      trailingPeriodEnd: "2026-09-30",
       isDepositaryReceipt: true,
       adrRatio: 10,
     },
     quarterlyStatements: [
-      { date: "2026-09-30", currency: "USD", totalRevenue: 5.75e9, netIncome: 0.62e9 },
-      { date: "2026-06-30", currency: "USD", totalRevenue: 5.65e9, netIncome: 0.54e9 },
-      { date: "2026-03-31", currency: "USD", totalRevenue: 5.52e9, netIncome: 0.48e9 },
-      { date: "2025-12-31", currency: "USD", totalRevenue: 5.70e9, netIncome: 0.51e9 },
+      { date: "2026-09-30", currency: "USD", totalRevenue: 6.557e9, netIncome: 1.181e9 },
+      { date: "2026-06-30", currency: "USD", totalRevenue: 6.574e9, netIncome: 1.201e9 },
+      { date: "2026-03-31", currency: "USD", totalRevenue: 4.943e9, netIncome: 0.404e9 },
+      { date: "2025-12-31", currency: "USD", totalRevenue: 4.544e9, netIncome: -0.654e9 },
     ],
   });
   const ypfAligned = withFiledTrailingIncome(ypf, now);
-  expect(ypfAligned.fundamentals?.revenue).toBeCloseTo(22.62e9, -6);
+  expect(ypfAligned.fundamentals?.revenue).toBeCloseTo(22.618e9, -6);
+  expect(ypfAligned.fundamentals?.netIncome).toBeCloseTo(2.132e9, -6);
+  expect(ypfAligned.fundamentals?.profitMargin).toBeCloseTo(2.132 / 22.618, 4);
   expect(ypfAligned.fundamentals?.trailingPeriodEnd).toBe("2026-09-30");
 
-  // Foreign local bank with wider gross/net revenue divergence (GGAL:BYMA, ~1.68x) aligns and dates TTM.
+  // Foreign local bank with wider gross/net revenue divergence (GGAL:BYMA, ~1.68x) aligns and dates TTM,
+  // and its cross-currency USD ADR aligns at ttmConversion.rate so Overview and Financials share one margin.
+  const ggalQuarters = [
+    { date: "2026-06-30", currency: "ARS", totalRevenue: 2_766_777e6, netIncome: 258_322e6 },
+    { date: "2026-03-31", currency: "ARS", totalRevenue: 2_555_338e6, netIncome: 66_488e6 },
+    { date: "2025-12-31", currency: "ARS", totalRevenue: 2_649_239.712e6, netIncome: -34_982.491e6 },
+    { date: "2025-09-30", currency: "ARS", totalRevenue: 1_972_491e6, netIncome: -87_710e6 },
+  ];
   const ggal = createTestFinancials({
     quote: createTestQuote({ symbol: "GGAL", listingExchangeName: "BYMA", currency: "ARS", price: 4805 }),
     financialCurrency: "ARS",
     fundamentals: {
-      revenue: 5.90e12,
-      netIncome: 427.82e9,
-      financialCurrency: "ARS",
+      revenue: 5.896084e12,
+      netIncome: 427.8198e9,
+      netIncomeBasis: "common",
+      trailingPeriodEnd: "2026-06-30",
     },
-    quarterlyStatements: [
-      { date: "2026-06-30", currency: "ARS", totalRevenue: 2.55e12, netIncome: 55e9 },
-      { date: "2026-03-31", currency: "ARS", totalRevenue: 2.48e12, netIncome: 52e9 },
-      { date: "2025-12-31", currency: "ARS", totalRevenue: 2.46e12, netIncome: 48e9 },
-      { date: "2025-09-30", currency: "ARS", totalRevenue: 2.45e12, netIncome: 47e9 },
-    ],
+    quarterlyStatements: ggalQuarters,
   });
   const ggalAligned = withFiledTrailingIncome(ggal, now);
-  expect(ggalAligned.fundamentals?.revenue).toBeCloseTo(9.94e12, -9);
-  expect(ggalAligned.fundamentals?.netIncome).toBeCloseTo(202e9, -8);
+  expect(ggalAligned.fundamentals?.revenue).toBeCloseTo(9.943845712e12, -6);
+  expect(ggalAligned.fundamentals?.netIncome).toBeCloseTo(202.117509e9, -5);
+  expect(ggalAligned.fundamentals?.netIncomeBasis).toBeUndefined();
   expect(ggalAligned.fundamentals?.trailingPeriodEnd).toBe("2026-06-30");
+
+  const ggalAdr = createTestFinancials({
+    quote: createTestQuote({ symbol: "GGAL", listingExchangeName: "NASDAQ", currency: "USD", price: 29.6, isDepositaryReceipt: true, adrRatio: 10 }),
+    financialCurrency: "ARS",
+    fundamentals: {
+      revenue: 3_649_499_192,
+      netIncome: 264_807_638,
+      netIncomeBasis: "common",
+      financialCurrency: "USD",
+      trailingPeriodEnd: "2026-06-30",
+      ttmConversion: { from: "ARS", rate: 0.00061897, asOf: "2026-12-07" },
+    },
+    quarterlyStatements: ggalQuarters,
+  });
+  const ggalAdrAligned = withFiledTrailingIncome(ggalAdr, now);
+  expect(ggalAdrAligned.fundamentals?.revenue).toBeCloseTo(9.943845712e12 * 0.00061897, -5);
+  expect(ggalAdrAligned.fundamentals?.netIncome).toBeCloseTo(202.117509e9 * 0.00061897, -4);
+  expect(ggalAdrAligned.fundamentals?.profitMargin).toBeCloseTo(202.117509 / 9943.845712, 4);
+
+  // Controls: never backdate a strictly newer headline, never clobber common-shareholder net income when revenue matches,
+  // and never overwrite from pending-filing statements.
+  const newerHeadline = createTestFinancials({
+    quote: createTestQuote({ symbol: "GGAL", listingExchangeName: "BYMA", currency: "ARS", price: 4805 }),
+    financialCurrency: "ARS",
+    fundamentals: { revenue: 11e12, netIncome: 300e9, trailingPeriodEnd: "2026-09-30" },
+    quarterlyStatements: ggalQuarters,
+  });
+  expect(withFiledTrailingIncome(newerHeadline, now)).toBe(newerHeadline);
+
+  const commonBasisMatch = createTestFinancials({
+    quote: createTestQuote({ symbol: "FMX", listingExchangeName: "NYSE", currency: "USD", price: 129, isDepositaryReceipt: true, adrRatio: 10 }),
+    financialCurrency: "MXN",
+    fundamentals: {
+      revenue: 45_266_029_837,
+      netIncome: 1_685_976_052,
+      netIncomeBasis: "common",
+      financialCurrency: "USD",
+      trailingPeriodEnd: "2026-09-30",
+      ttmConversion: { from: "MXN", rate: 0.050592, asOf: "2026-12-06" },
+    },
+    quarterlyStatements: [
+      { date: "2026-09-30", currency: "MXN", totalRevenue: 235.609e9, netIncome: 6.811e9 },
+      { date: "2026-06-30", currency: "MXN", totalRevenue: 231.002e9, netIncome: 5.535e9 },
+      { date: "2026-03-31", currency: "MXN", totalRevenue: 207.784e9, netIncome: 14.826e9 },
+      { date: "2025-12-31", currency: "MXN", totalRevenue: 220.104e9, netIncome: 8.511e9 },
+    ],
+  });
+  expect(withFiledTrailingIncome(commonBasisMatch, now)).toBe(commonBasisMatch);
+
+  const pendingFilings = { ...ypf, filedStatementsPending: true };
+  expect(withFiledTrailingIncome(pendingFilings, now)).toBe(pendingFilings);
 });

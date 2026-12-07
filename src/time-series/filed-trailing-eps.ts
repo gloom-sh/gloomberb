@@ -200,22 +200,23 @@ export function withFiledTrailingEps<T extends TrailingEpsInputs>(financials: T,
 /** Maximum days between the latest quarterly statement and the latest 4-quarter TTM statement. */
 const FILED_INCOME_MAX_LAG_DAYS = 100;
 /**
- * Company-level revenue sanity bound when aligning undated headline TTM with 4 filed quarters:
- * wider than per-share EPS so bank net-vs-gross revenue or inflation-adjusted figures still reconcile
+ * Company-level revenue sanity bound when aligning headline TTM with 4 filed quarters:
+ * wider than per-share EPS so bank net-vs-gross revenue or FX-distorted ADR summaries still reconcile
  * without accepting a unit-mismatched statement.
  */
 const SERVED_INCOME_RATIO_LIMIT = 3;
+const FILED_INCOME_AGREEMENT = 0.01;
 
 /**
- * Reconciles undated (or older-dated) headline trailing revenue, net income and profit margin
- * with the same four filed quarters FA sums into TTM, dating `trailingPeriodEnd` to that quarter.
- * Applies to company totals (including depositary receipts, whose statements are company-wide)
- * when statements share the reporting currency, the latest 4-quarter TTM is current, and any
- * served positive revenue is within `SERVED_INCOME_RATIO_LIMIT` of the filed sum.
+ * Reconciles headline trailing revenue, net income and profit margin with the same
+ * four filed quarters FA sums into TTM, dating `trailingPeriodEnd` to that quarter.
+ * Runs when `trailingPeriodEnd` is absent, older than, or equal to the 4-quarter period end
+ * (never backdating a strictly newer headline), while preserving `netIncomeBasis: "common"`
+ * when served revenue already matches the filed quarters.
  */
-export function withFiledTrailingIncome<T extends TrailingEpsInputs>(financials: T, now = Date.now()): T {
+export function withFiledTrailingIncome<T extends TrailingEpsInputs & { filedStatementsPending?: boolean }>(financials: T, now = Date.now()): T {
   const fundamentals = financials.fundamentals;
-  if (!fundamentals || financials.statementScope || !listingOwnsSeries(financials)) return financials;
+  if (!fundamentals || financials.statementScope || financials.filedStatementsPending || !listingOwnsSeries(financials)) return financials;
   const latestQ = financials.quarterlyStatements
     .map((row) => Date.parse(row.date))
     .filter(Number.isFinite)
@@ -231,20 +232,44 @@ export function withFiledTrailingIncome<T extends TrailingEpsInputs>(financials:
   if (!Number.isFinite(periodMs) || now - periodMs > STALE_TRAILING_EPS_MS
     || latestQ - periodMs > FILED_INCOME_MAX_LAG_DAYS * DAY_MS) return financials;
   const existingEnd = fundamentals.trailingPeriodEnd?.slice(0, 10);
-  if (existingEnd && /^\d{4}-\d{2}-\d{2}$/.test(existingEnd) && existingEnd >= periodEnd) return financials;
+  if (existingEnd && /^\d{4}-\d{2}-\d{2}$/.test(existingEnd) && existingEnd > periodEnd) return financials;
   const stmtCurrency = resolveCurrencyUnit(statement.currency ?? financials.financialCurrency);
-  const blockCurrency = resolveCurrencyUnit(fundamentals.financialCurrency || financials.quote?.currency);
-  if (!stmtCurrency.currency || stmtCurrency.divisor !== 1 || stmtCurrency.currency !== blockCurrency.currency) return financials;
-  if (positive(fundamentals.revenue) && !withinServedRatio(statement.totalRevenue!, fundamentals.revenue, SERVED_INCOME_RATIO_LIMIT)) return financials;
+  if (!stmtCurrency.currency || stmtCurrency.divisor !== 1) return financials;
+  let scale = 1;
+  if (fundamentals.ttmConversion) {
+    const fromCurrency = resolveCurrencyUnit(fundamentals.ttmConversion.from);
+    const rate = fundamentals.ttmConversion.rate;
+    if (fromCurrency.currency !== stmtCurrency.currency || fromCurrency.divisor !== 1 || !positive(rate)) return financials;
+    scale = rate;
+  } else {
+    const blockCurrency = resolveCurrencyUnit(fundamentals.financialCurrency || financials.quote?.currency);
+    if (stmtCurrency.currency !== blockCurrency.currency || blockCurrency.divisor !== 1) return financials;
+  }
+  const stmtRevenue = statement.totalRevenue! * scale;
+  const stmtNetIncome = statement.netIncome! * scale;
+  if (positive(fundamentals.revenue) && !withinServedRatio(stmtRevenue, fundamentals.revenue, SERVED_INCOME_RATIO_LIMIT)) return financials;
+  const revenueMatches = positive(fundamentals.revenue)
+    && Math.abs(stmtRevenue - fundamentals.revenue) <= FILED_INCOME_AGREEMENT * Math.max(stmtRevenue, fundamentals.revenue);
+  const netIncomeMatches = finite(fundamentals.netIncome)
+    && Math.abs(stmtNetIncome - fundamentals.netIncome) <= FILED_INCOME_AGREEMENT * Math.max(Math.abs(stmtNetIncome), Math.abs(fundamentals.netIncome));
+  if (revenueMatches && (netIncomeMatches || fundamentals.netIncomeBasis === "common")) {
+    return existingEnd ? financials : { ...financials, fundamentals: { ...fundamentals, trailingPeriodEnd: periodEnd } };
+  }
   const { netIncomeBasis: _basis, ...rest } = fundamentals;
+  const nextRevenue = scale === 1 ? stmtRevenue : Math.round(stmtRevenue);
+  const nextNetIncome = scale === 1 ? stmtNetIncome : Math.round(stmtNetIncome);
+  const nextEvToRev = finite(fundamentals.enterpriseToRevenue) && positive(fundamentals.revenue)
+    ? (fundamentals.enterpriseToRevenue * fundamentals.revenue) / nextRevenue
+    : undefined;
   return {
     ...financials,
     fundamentals: {
       ...rest,
-      revenue: statement.totalRevenue!,
-      netIncome: statement.netIncome!,
-      profitMargin: statement.netIncome! / statement.totalRevenue!,
+      revenue: nextRevenue,
+      netIncome: nextNetIncome,
+      profitMargin: nextNetIncome / nextRevenue,
       trailingPeriodEnd: periodEnd,
+      ...(nextEvToRev !== undefined ? { enterpriseToRevenue: nextEvToRev } : {}),
     },
   };
 }
