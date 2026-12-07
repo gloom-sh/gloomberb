@@ -30,13 +30,14 @@ import type { PaneProps } from "../../../../types/plugin";
 import { Box, useUiCapabilities } from "../../../../ui";
 import { FILL_REST } from "../../../../components/ui/fill";
 import { loadBacktestHistory } from "./client";
-import type { BacktestTrade } from "./engine";
+import { runBacktest, type BacktestTrade } from "./engine";
 import { backtestEquityCsv } from "./export";
 import { formatStat, formatTradePrice, PRICE_RETURN_NOTE, SUMMARY_ROWS, type SummaryRow } from "./format";
 import { BACKTEST_PRESETS, DEFAULT_PRESET, lookbackYears, resolveRules, strategyPreset } from "./presets";
 import { backtestPriceUnit, backtestReport } from "./report";
-import { parseRule } from "./rules";
-import { continuationNote, runHistoryBacktest, type HistoryBacktestResult } from "./window";
+import { evaluateRule, parseRule } from "./rules";
+import { backtestWindow, continuationNote, type HistoryBacktestResult } from "./window";
+import { currencyPairInstrument } from "../../../../market-data/bars-per-year";
 import { dailyBarQuoteKey } from "../../../../time-series/daily-bar-state";
 
 const TABS = [{ value: "summary", label: "Summary" }, { value: "trades", label: "Trades" }];
@@ -107,15 +108,31 @@ export function BacktestPane({ width, height, focused }: PaneProps) {
   const instrument = instrumentFromTicker(ticker, symbol);
   const instrumentKey = JSON.stringify(instrument);
   const scope = useCloudDisplayScope();
-  const wholeHistory = lookbackYears(lookback) == null;
+  const needWholeHistory = lookbackYears(lookback) == null;
+  // Once whole history is loaded for this listing, narrowing lookback (Max -> 10Y / 5Y) slices it in memory instead of reloading.
+  const loadedWholeFor = useRef<string | null>(null);
+  if (loadedWholeFor.current && loadedWholeFor.current !== instrumentKey) loadedWholeFor.current = null;
+  const wholeHistory = needWholeHistory || loadedWholeFor.current === instrumentKey;
+  const manualRefreshRef = useRef(false);
   const loader = useCallback(async (force: boolean) => {
-    const { fetchedAt: _fetchedAt, ...history } = await loadBacktestHistory(instrument!, { forceRefresh: force, wholeHistory });
+    const forceRefresh = force && manualRefreshRef.current;
+    manualRefreshRef.current = false;
+    const { fetchedAt: _fetchedAt, ...history } = await loadBacktestHistory(instrument!, { forceRefresh, wholeHistory });
     return history;
   }, [instrumentKey, wholeHistory]);
   const history = usePaneResource(instrument ? loader : null, {
     focused,
+    refreshKey: {
+      onReload: (reload) => {
+        manualRefreshRef.current = true;
+        reload();
+      },
+    },
     savedCopy: scope && !instrument?.instrument ? { version: 2, key: ["backtest-history", scope, instrumentKey, wholeHistory] } : null,
   });
+  if (wholeHistory && history.data && !history.error && instrumentKey) {
+    loadedWholeFor.current = instrumentKey;
+  }
 
   const rules = useMemo(() => readRules(preset, entryText, exitText), [preset, entryText, exitText]);
   const ruleStrings = resolveRules(preset, entryText, exitText);
@@ -127,16 +144,47 @@ export function BacktestPane({ width, height, focused }: PaneProps) {
   const listingQuoteRef = useRef(listingQuote);
   listingQuoteRef.current = listingQuote;
   const barQuoteKey = dailyBarQuoteKey(listingQuote);
-  const run = useMemo((): { result: HistoryBacktestResult | null; error: string | null } => {
-    if (!history.data || !rules.entry || !rules.exit) return { result: null, error: null };
+  const windowed = useMemo(() => {
+    if (!history.data) return { window: null, error: null };
     try {
-      const options = { lookbackYears: lookbackYears(lookback), costBps, ...runWindow,
-        listing: instrument ? { symbol: instrument.symbol, exchange: instrument.exchange, quote: listingQuoteRef.current } : null, now: Date.now() };
-      return { result: runHistoryBacktest(history.data, rules.entry, rules.exit, options), error: null };
+      const listing = instrument ? { symbol: instrument.symbol, exchange: instrument.exchange, quote: listingQuoteRef.current } : null;
+      return { window: backtestWindow(history.data, { ...runWindow, listing, now: Date.now() }), error: null };
+    } catch (error) {
+      return { window: null, error: error instanceof Error ? error.message : "Backtest failed" };
+    }
+  }, [history.data, runWindow, instrumentKey, barQuoteKey]);
+  const signals = useMemo(() => {
+    const bars = windowed.window?.bars;
+    if (!bars?.length || !rules.entry || !rules.exit) return null;
+    return { enter: evaluateRule(rules.entry, bars), leave: evaluateRule(rules.exit, bars) };
+  }, [windowed.window, rules]);
+  const windowDates = useMemo(
+    () => windowed.window?.bars.map((bar) => new Date(bar.date)) ?? [],
+    [windowed.window],
+  );
+  const run = useMemo((): { result: HistoryBacktestResult | null; error: string | null } => {
+    if (windowed.error) return { result: null, error: windowed.error };
+    if (!history.data || !windowed.window || !rules.entry || !rules.exit) return { result: null, error: null };
+    try {
+      const core = runBacktest(windowed.window.bars, rules.entry, rules.exit, {
+        lookbackYears: lookbackYears(lookback),
+        costBps,
+        instrument: currencyPairInstrument(history.data.symbol),
+        ...(signals ? { signals } : {}),
+      });
+      return {
+        result: {
+          ...core,
+          warnings: [...windowed.window.warnings, ...core.warnings],
+          repeatable: windowed.window.repeatable,
+          ...(history.data.rollNote ? { rollNote: history.data.rollNote } : {}),
+        },
+        error: null,
+      };
     } catch (error) {
       return { result: null, error: error instanceof Error ? error.message : "Backtest failed" };
     }
-  }, [history.data, rules, lookback, costBps, runWindow, instrumentKey, barQuoteKey]);
+  }, [history.data, windowed, signals, rules, lookback, costBps]);
   const result = run.result;
   const continuation = instrument ? continuationNote(instrument.symbol, instrument.exchange, history.data?.rollNote) : null;
   const quote = financials?.quote ?? { currency: ticker?.metadata.currency, instrumentType: ticker?.metadata.assetCategory };
@@ -154,7 +202,9 @@ export function BacktestPane({ width, height, focused }: PaneProps) {
 
   const series = useMemo(() => {
     if (!result) return [];
-    const dates = result.equity.map((row) => new Date(row.date));
+    const offset = windowDates.length - result.equity.length;
+    const aligned = offset >= 0 && windowed.window?.bars[offset]?.date === result.equity[0]?.date;
+    const dates = aligned ? windowDates.slice(offset) : result.equity.map((row) => new Date(row.date));
     const points = (pick: (row: HistoryBacktestResult["equity"][number]) => number) =>
       result.equity.map((row, index) => scalarPoint(dates[index]!, pick(row)));
     // Buy-and-hold first so the strategy line draws on top where they coincide.
@@ -163,7 +213,7 @@ export function BacktestPane({ width, height, focused }: PaneProps) {
       staticSeries(points((row) => row.strategy), { id: "strategy", label: "Strategy", color: colors.positive, calendarSpaced: true }),
       { ...staticSeries(points((row) => row.drawdownPct), { id: "drawdown", label: "Strategy drawdown", color: colors.negative, calendarSpaced: true }), panelId: "drawdown" },
     ];
-  }, [result, colors]);
+  }, [result, windowDates, windowed.window, colors]);
 
   const strip = useMemo((): ChartStripSpec | null => {
     const values = result?.equity.map((row) => row.strategy) ?? [];

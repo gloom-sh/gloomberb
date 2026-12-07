@@ -365,6 +365,9 @@ async function readCloudHistoryChunk(
 }
 
 const DAY_MS = 86_400_000;
+/** How long a single-read newestBars answer seeds an escalation to whole history without refetching the newest chunk. */
+const RECENT_NEWEST_READ_TTL_MS = 5 * 60_000;
+const RECENT_NEWEST_READ_LIMIT = 32;
 /** Listings Gloom Cloud said no longer trade, by listing key: the day after each one's last session. */
 const delistedHistoryEnds = new Map<string, Date>();
 
@@ -551,6 +554,12 @@ export class GloomberbCloudProvider implements AssetDataProvider {
   /** See `AssetDataProvider.knownUsStock`; this provider asks for no perpetual contracts of such a symbol either. */
   knownUsStock?: (symbol: string) => boolean;
   private readonly perpetualBoards = new PerpetualBoardCache();
+  private readonly recentNewestResolutionReads = new Map<string, {
+    result: PriceHistoryResult;
+    startDate: Date;
+    endDate: Date;
+    fetchedAt: number;
+  }>();
 
   readonly id = providerId;
   readonly name = "Gloom Cloud";
@@ -1048,17 +1057,44 @@ export class GloomberbCloudProvider implements AssetDataProvider {
     // A listing that no longer trades is read up to its last session, not up to now.
     const knownEnd = delistedHistoryEnds.get(listingKey);
     const now = new Date();
-    let answer = await load(knownEnd ?? now);
-    const delistedEnd = delistedHistoryEnd(answer.response, listingKey);
-    if (delistedEnd ? delistedEnd.getTime() < answer.endDate.getTime() : knownEnd) answer = await load(delistedEnd ?? now);
-    const result = mapCloudPriceHistory(answer.response, target.symbol, exchange, interval, answer.startDate, answer.endDate, answer.extendedHours);
-    if (_context?.newestBars) return result;
+    const requestEnd = knownEnd ?? now;
+    const requestStart = subtractTimeRange(requestEnd, bufferRange);
+    const makeSeedKey = (from: Date, to: Date) =>
+      `${listingKey}|${bufferRange}|${interval}|${_context?.historySession ?? ""}|`
+      + `${formatCloudDateTime(from, includeTime, exchange)}|${formatCloudHistoryEnd(to, includeTime, exchange)}`;
+    const recent = !_context?.newestBars && _context?.cacheMode !== "refresh"
+      ? this.recentNewestResolutionReads.get(makeSeedKey(requestStart, requestEnd))
+      : undefined;
+    let result: PriceHistoryResult;
+    let startDate: Date;
+    let endDate: Date;
+    if (recent && Date.now() - recent.fetchedAt < RECENT_NEWEST_READ_TTL_MS) {
+      result = recent.result;
+      startDate = recent.startDate;
+      endDate = recent.endDate;
+    } else {
+      let answer = await load(requestEnd);
+      const delistedEnd = delistedHistoryEnd(answer.response, listingKey);
+      if (delistedEnd ? delistedEnd.getTime() < answer.endDate.getTime() : knownEnd) answer = await load(delistedEnd ?? now);
+      result = mapCloudPriceHistory(answer.response, target.symbol, exchange, interval, answer.startDate, answer.endDate, answer.extendedHours);
+      startDate = answer.startDate;
+      endDate = answer.endDate;
+      if (_context?.newestBars) {
+        const key = makeSeedKey(startDate, endDate);
+        this.recentNewestResolutionReads.delete(key);
+        this.recentNewestResolutionReads.set(key, { result, startDate, endDate, fetchedAt: Date.now() });
+        if (this.recentNewestResolutionReads.size > RECENT_NEWEST_READ_LIMIT) {
+          this.recentNewestResolutionReads.delete(this.recentNewestResolutionReads.keys().next().value!);
+        }
+        return result;
+      }
+    }
     // Asked as before; more only where the answer was cut: the bar cap, then ALL's bars beginning with its window.
     const readChunk = (from: Date, to: Date) => readCloudHistoryChunk(target.symbol, exchange, interval, from, to, _context, ticker);
-    const cut = cappedAnswerStart(result, answer.startDate);
-    const whole = cut ? await withOlderBars(result, interval, answer.startDate, cut, readChunk) : result;
-    if (bufferRange !== "ALL" || whole.truncatedBefore || !reachesWindowStart(whole, answer.startDate, interval)) return whole;
-    return withOlderBars(whole, interval, calendarMonthsBefore(answer.endDate, ALL_HISTORY_REACH_MONTHS), answer.startDate, readChunk);
+    const cut = cappedAnswerStart(result, startDate);
+    const whole = cut ? await withOlderBars(result, interval, startDate, cut, readChunk) : result;
+    if (bufferRange !== "ALL" || whole.truncatedBefore || !reachesWindowStart(whole, startDate, interval)) return whole;
+    return withOlderBars(whole, interval, calendarMonthsBefore(endDate, ALL_HISTORY_REACH_MONTHS), startDate, readChunk);
   }
 
   async getDetailedPriceHistory(

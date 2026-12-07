@@ -5,6 +5,7 @@ import { AppPersistence } from "./app-persistence";
 import { applyResourceSync, createBatchedResourceSink } from "./durable-resources";
 import { MemoryResourceStore, WriteThroughResourceStore } from "./memory-resource-store";
 import { readSavedCopy, setSavedCopyStore, writeSavedCopy } from "./pane-saved-copies";
+import { packJson, unpackJson } from "./packed-json";
 import type { ResourceCacheKey } from "./resource-store";
 import { handleDesktopViewResourceRequest } from "../renderers/electrobun/bun/desktop/view-resources";
 
@@ -205,4 +206,13 @@ test("pane snapshots share repeated chart data and do not serialize callbacks", 
   } finally {
     setSavedCopyStore(previous);
   }
+});
+
+test("packJson and unpackJson round-trip large payloads and reject corrupt compressed input", () => {
+  const payload = JSON.stringify({ bars: Array.from({ length: 600 }, (_, i) => ({ date: `2024-01-${String((i % 28) + 1).padStart(2, "0")}`, close: 100 + i * 0.25 })) });
+  const packed = packJson(payload);
+  expect(packed.startsWith("gzip:")).toBe(true);
+  expect(packed.length).toBeLessThan(payload.length);
+  expect(unpackJson(packed)).toBe(payload);
+  expect(() => unpackJson("gzip:not-valid-gzip")).toThrow();
 });

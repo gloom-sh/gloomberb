@@ -22,5 +22,10 @@ export function unpackJson(value: string): string {
   if (!bytes || bytes.length < 18) throw new Error("Invalid compressed JSON");
   const length = new DataView(bytes.buffer, bytes.byteOffset + bytes.length - 4, 4).getUint32(0, true);
   if (length > MAX_INFLATED_LENGTH) throw new Error("Compressed JSON exceeds the size limit");
+  if (typeof Bun !== "undefined") {
+    const inflated = Bun.gunzipSync(bytes);
+    if (inflated.byteLength > MAX_INFLATED_LENGTH) throw new Error("Compressed JSON exceeds the size limit");
+    return decoder.decode(inflated);
+  }
   return decoder.decode(gunzipSync(bytes, { out: new Uint8Array(length) }));
 }

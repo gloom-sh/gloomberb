@@ -3,6 +3,11 @@ import { evaluateRule, ruleWarmup, type BacktestBar, type Rule } from "./rules";
 
 const DAY_MS = 86_400_000;
 
+interface BacktestSignals {
+  enter: readonly boolean[];
+  leave: readonly boolean[];
+}
+
 export interface BacktestOptions {
   /** Calendar years of evaluation after warmup; null uses every usable session. */
   lookbackYears: number | null;
@@ -10,6 +15,8 @@ export interface BacktestOptions {
   costBps: number;
   /** What the bars are of, where that sets the year: a currency pair's is 260 bars, whatever the range (`barsPerYear`). */
   instrument?: BarsPerYearInstrument;
+  /** Pre-evaluated entry/exit signals aligned to `bars`, reused across cost and lookback reruns. */
+  signals?: BacktestSignals;
 }
 export interface BacktestTrade {
   entryDate: string;
@@ -86,17 +93,35 @@ export function runBacktest(
   options: BacktestOptions,
 ): BacktestResult {
   const warmup = Math.max(ruleWarmup(entry), ruleWarmup(exit));
-  const clean = bars.filter((bar) => Number.isFinite(bar.close) && bar.close > 0);
+  const clean = bars.every((bar) => Number.isFinite(bar.close) && bar.close > 0)
+    ? bars
+    : bars.filter((bar) => Number.isFinite(bar.close) && bar.close > 0);
   if (clean.length < warmup + 22) {
     throw new Error(`Need at least ${warmup + 22} daily sessions for these rules; ${clean.length} are available.`);
   }
   const last = Date.parse(clean.at(-1)!.date);
   const cutoff = options.lookbackYears == null ? -Infinity : last - options.lookbackYears * 365.25 * DAY_MS;
   // Evaluation starts after warmup so the first signal uses defined indicators.
-  const start = Math.max(warmup, clean.findIndex((bar) => Date.parse(bar.date) >= cutoff));
+  let firstInWindow = 0;
+  if (cutoff > -Infinity) {
+    let low = 0;
+    let high = clean.length;
+    while (low < high) {
+      const mid = (low + high) >>> 1;
+      if (Date.parse(clean[mid]!.date) < cutoff) low = mid + 1;
+      else high = mid;
+    }
+    firstInWindow = low < clean.length ? low : -1;
+  }
+  const start = Math.max(warmup, firstInWindow);
   if (clean.length - start < 22) throw new Error("The chosen lookback leaves fewer than 22 sessions after indicator warmup.");
-  const enter = evaluateRule(entry, clean);
-  const leave = evaluateRule(exit, clean);
+  const reusableSignals = options.signals && clean === bars
+    && options.signals.enter.length === clean.length
+    && options.signals.leave.length === clean.length
+    ? options.signals
+    : null;
+  const enter = reusableSignals ? reusableSignals.enter : evaluateRule(entry, clean);
+  const leave = reusableSignals ? reusableSignals.leave : evaluateRule(exit, clean);
   const cost = options.costBps / 10_000;
   const fill = (index: number) => {
     const bar = clean[index]!;

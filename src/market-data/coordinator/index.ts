@@ -720,6 +720,15 @@ export class MarketDataCoordinator {
       }
       return current;
     }
+    // A fresh whole-history entry already holds every bar a newestBars read asks for.
+    if (!options.forceRefresh && request.newestBars) {
+      const wholeRequest: ChartRequest = { ...request, newestBars: undefined };
+      const whole = this.chartStore.get(buildChartKey(wholeRequest));
+      const wholeData = normalizeFreshChartData(resolveEntryData(whole), wholeRequest, whole.history, whole.fetchedAt);
+      if (wholeData.length > 0 && hasFreshEntryData(whole, CHART_CACHE_TTL_MS)) {
+        return whole;
+      }
+    }
     const flightKey = options.forceRefresh ? `${key}|refresh` : key;
     return this.runSingleFlight(flightKey, async () => {
       this.chartStore.update(key, (current) => createChartLoadingEntry({

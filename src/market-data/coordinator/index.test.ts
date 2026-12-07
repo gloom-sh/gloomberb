@@ -836,6 +836,29 @@ describe("MarketDataCoordinator", () => {
     expect(entry.data?.length).toBe(2);
   });
 
+  it("reuses a fresh whole-history chart entry for newestBars requests without calling the provider", async () => {
+    let calls = 0;
+    const provider = createProvider({
+      getPriceHistoryForResolution: async () => {
+        calls += 1;
+        return [
+          { date: new Date("2000-01-03T00:00:00Z"), close: 10 },
+          { date: new Date("2026-01-03T00:00:00Z"), close: 200 },
+        ];
+      },
+    });
+    const coordinator = new MarketDataCoordinator(provider);
+    const instrument = { symbol: "AAPL", exchange: "NASDAQ" };
+
+    const whole = await coordinator.loadChart({ instrument, bufferRange: "ALL", granularity: "resolution", resolution: "1d" });
+    expect(calls).toBe(1);
+    expect(whole.data?.length).toBe(2);
+
+    const newest = await coordinator.loadChart({ instrument, bufferRange: "ALL", granularity: "resolution", resolution: "1d", newestBars: true });
+    expect(calls).toBe(1);
+    expect(newest.data).toBe(whole.data);
+  });
+
   it("projects live quote updates into premarket display fields when the stream lacks explicit ext-hours fields", async () => {
     let streamed: ((target: QuoteSubscriptionTarget, quote: Quote) => void) | null = null;
     const provider = createProvider({

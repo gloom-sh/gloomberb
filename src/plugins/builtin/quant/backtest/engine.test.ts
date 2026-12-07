@@ -230,3 +230,21 @@ test("a futures continuation is labelled as one, a dated contract or a stock is 
   expect(continuationNote("CLZ26.NYM")).toBeNull();
   expect(continuationNote("AAPL")).toBeNull();
 });
+
+test("cached operand evaluation and pre-evaluated signals match fresh runs across cost and lookback changes", () => {
+  const closes = Array.from({ length: 600 }, (_, index) => 100 + Math.sin(index / 11) * 12 + index * 0.08);
+  const series = bars(closes, (close) => close * 0.999, sessionDay);
+  const entry = parseRule("macd(12,26,9) > macd_signal(12,26,9)");
+  const exit = parseRule("macd(12,26,9) < macd_signal(12,26,9)");
+
+  // Shared operands reuse the same Float64Array instance for identical bars.
+  expect(evaluateOperand(entry[0]!.left, series)).toBe(evaluateOperand(exit[0]!.left, series));
+  expect(evaluateOperand(entry[0]!.right, series)).toBe(evaluateOperand(exit[0]!.right, series));
+
+  const signals = { enter: evaluateRule(entry, series), leave: evaluateRule(exit, series) };
+  for (const [lookbackYears, costBps] of [[null, 5], [null, 15], [1, 5], [1, 15]] as const) {
+    const fresh = runBacktest(series, entry, exit, { lookbackYears, costBps });
+    const reused = runBacktest(series, entry, exit, { lookbackYears, costBps, signals });
+    expect(reused).toEqual(fresh);
+  }
+});

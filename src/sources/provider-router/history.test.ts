@@ -571,6 +571,46 @@ describe("AssetDataRouter chart history", () => {
     persistence.close();
   });
 
+  test("cached whole history answers newestBars without refetching, while newestBars does not answer whole history", async () => {
+    const persistence = new AppPersistence(createTempDbPath("whole-answers-newest"));
+    const latest = new Date();
+    const older = new Date(latest.getTime() - 400 * 86_400_000);
+    try {
+      let newestCalls = 0;
+      let wholeCalls = 0;
+      const provider = {
+        ...fallbackProvider,
+        async getPriceHistoryForResolution(_symbol: string, _exchange: string, _range: string, _resolution: string, context?: { newestBars?: boolean }) {
+          if (context?.newestBars) {
+            newestCalls += 1;
+            return [{ date: latest, close: 200 }];
+          }
+          wholeCalls += 1;
+          return [{ date: older, close: 100 }, { date: latest, close: 200 }];
+        },
+      };
+      const router = new AssetDataRouter(provider, [], persistence.resources);
+      // 1. Seed newestBars first: whole history must NOT reuse newestBars.
+      await router.getPriceHistoryForResolution("AAPL", "NASDAQ", "ALL", "1d", { newestBars: true });
+      expect(newestCalls).toBe(1);
+      expect(wholeCalls).toBe(0);
+
+      const whole = await router.getPriceHistoryForResolution("AAPL", "NASDAQ", "ALL", "1d");
+      expect(wholeCalls).toBe(1);
+      expect(whole).toHaveLength(2);
+
+      // 2. When only whole history is cached, newestBars reuses it with zero provider calls.
+      await router.getPriceHistoryForResolution("MSFT", "NASDAQ", "ALL", "1d");
+      expect(wholeCalls).toBe(2);
+      const warmRouter = new AssetDataRouter(provider, [], persistence.resources);
+      const newestFromWhole = await warmRouter.getPriceHistoryForResolution("MSFT", "NASDAQ", "ALL", "1d", { newestBars: true });
+      expect(newestCalls).toBe(1);
+      expect(newestFromWhole).toHaveLength(2);
+    } finally {
+      persistence.close();
+    }
+  });
+
   test("revalidates a stale wider cache once for concurrent shorter requests and persists the correction", async () => {
     const persistence = new AppPersistence(createTempDbPath("stale-wider-chart-cache"));
     const date = new Date(Date.now() - 24 * 60 * 60_000);

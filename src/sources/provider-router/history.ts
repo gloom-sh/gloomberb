@@ -179,8 +179,10 @@ function makeHistoryRequestIdentity(
   },
 ): Pick<HistoryRequestDescriptor, "identity" | "cacheVariantKeys" | "exactCacheVariantKeys" | "target"> {
   // Extended-hours bars are another history; they never answer for the regular session. Nor do
-  // the newest bars of one read (newestBars) answer for every bar kept.
-  const session: Array<[string, string | undefined]> = [["session", input.context?.historySession],
+  // the newest bars of one read (newestBars) answer for every bar kept, though a whole history
+  // answers for newestBars.
+  const regularSession: Array<[string, string | undefined]> = [["session", input.context?.historySession]];
+  const session: Array<[string, string | undefined]> = [...regularSession,
     ["bars", input.context?.newestBars ? "newest" : undefined]];
   const identity = makeRouterRequestIdentity(deps, {
     kind: input.kind,
@@ -188,10 +190,14 @@ function makeHistoryRequestIdentity(
     context: input.context,
     variantParts: priceHistoryVariantParts([...input.variantParts, ...session], input.exchange),
   });
-  const cacheVariantKeys = [
+  const cacheVariantKeys = [...new Set([
     identity.variantKey,
     buildVariantKey(priceHistoryVariantParts([...input.fallbackVariantParts, ...session], input.exchange)),
-  ];
+    ...(input.context?.newestBars ? [
+      buildVariantKey(priceHistoryVariantParts([...input.variantParts, ...regularSession], input.exchange)),
+      buildVariantKey(priceHistoryVariantParts([...input.fallbackVariantParts, ...regularSession], input.exchange)),
+    ] : []),
+  ])];
   return {
     target: { symbol: input.ticker, exchange: input.exchange },
     identity,
