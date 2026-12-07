@@ -277,6 +277,7 @@ function useScopedTicker(scopedPaneId: string | null) {
     symbol ? state.tickers.get(symbol) ?? null : null
   ));
   const brokerInstances = useAppSelector((state) => state.config.brokerInstances);
+  const portfolios = useAppSelector((state) => state.config.portfolios);
   const brokerCloudAccountId = useAppSelector((state) => state.brokerCloudAccountId);
   const contract = useAppSelector((state) => (
     scopedPaneId ? resolveInstrumentForPane(state, scopedPaneId)?.instrument : undefined
@@ -284,8 +285,8 @@ function useScopedTicker(scopedPaneId: string | null) {
   const listing = useAppSelector((state) => scopedPaneId ? resolveListingForPane(state, scopedPaneId) : undefined);
   const ticker = useMemo(() => {
     const resolved = tickerForInstrument(savedTicker, contract, listing);
-    return resolved ? withVisibleBrokerHoldings(resolved, visibleBrokerPortfolio(brokerInstances, brokerCloudAccountId)) : resolved;
-  }, [brokerCloudAccountId, brokerInstances, savedTicker, contract, listing]);
+    return resolved ? withVisibleBrokerHoldings(resolved, visibleBrokerPortfolio({ brokerInstances, portfolios }, brokerCloudAccountId)) : resolved;
+  }, [brokerCloudAccountId, brokerInstances, portfolios, savedTicker, contract, listing]);
   const cachedFinancials = useAppSelector((state) => (
     symbol ? state.financials.get(symbol) ?? null : null
   ));
@@ -320,7 +321,7 @@ export function usePaneCollection(paneId?: string) {
   const portfolio = useAppSelector((state) => {
     if (!collectionId) return null;
     const entry = state.config.portfolios.find((candidate) => candidate.id === collectionId);
-    return entry && visibleBrokerPortfolio(state.config.brokerInstances, state.brokerCloudAccountId)(entry) ? entry : null;
+    return entry && visibleBrokerPortfolio(state.config, state.brokerCloudAccountId)(entry) ? entry : null;
   });
   const watchlist = useAppSelector((state) => (
     collectionId ? state.config.watchlists.find((entry) => entry.id === collectionId) ?? null : null

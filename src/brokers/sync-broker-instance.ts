@@ -252,7 +252,7 @@ export async function syncBrokerInstance({
   }
 
   // An account another profile holds under its own number stays with it.
-  const outsideAccount = cloudAccountId ? foreignSignedInPortfolio(config.brokerInstances, cloudAccountId) : null;
+  const outsideAccount = cloudAccountId ? foreignSignedInPortfolio(config, cloudAccountId) : null;
   const workingConfig = outsideAccount ? { ...config, portfolios: config.portfolios.filter((portfolio) => !outsideAccount(portfolio)) } : config;
   const heldUnderOwnNumber = accountsHeldUnderOwnNumber(workingConfig, instance, brokerAccounts);
   if (heldUnderOwnNumber.size > 0) {
@@ -278,7 +278,8 @@ export async function syncBrokerInstance({
     if (!accountId || current.portfolios.some(({ id }) => id === scopedId)) return scopedId;
     return current.portfolios.find((portfolio) => portfolio.brokerId === portfolioBrokerId
       && portfolio.brokerAccountId === accountId && !outsideAccount?.(portfolio)
-      && (brokerPortfolioCloudOwnerKey(portfolio.id) !== undefined || shouldPreferBrokerInstance(current, portfolio, instance)))?.id ?? scopedId;
+      && (brokerPortfolioCloudOwnerKey(portfolio.id, portfolio.brokerCloudAccountId) !== undefined
+        || shouldPreferBrokerInstance(current, portfolio, instance)))?.id ?? scopedId;
   };
 
   let nextConfig = config;
@@ -295,7 +296,6 @@ export async function syncBrokerInstance({
   }
 
   const portfolioIds: string[] = [];
-  const claimedPortfolioIds = new Map<string, string>();
   const takenOverPortfolioIds = new Set<string>();
   // Portfolios a signed-in profile holds: this profile writes nothing there.
   const heldElsewhere = new Set<string>();
@@ -320,14 +320,12 @@ export async function syncBrokerInstance({
     if (isSignedInBrokerProfile(instance) && before && before.brokerInstanceId !== instance.id && after?.brokerInstanceId === instance.id) {
       takenOverPortfolioIds.add(portfolioId);
     }
-    const ownedId = cloudAccountId && brokerPortfolioCloudOwnerKey(portfolioId) === undefined
-      ? signedInBrokerPortfolioId(instance.id, cloudAccountId, accountId) : portfolioId;
-    if (ownedId !== portfolioId) {
-      claimedPortfolioIds.set(portfolioId, ownedId);
+    if (cloudAccountId && after?.brokerInstanceId === instance.id
+      && brokerPortfolioCloudOwnerKey(portfolioId, after.brokerCloudAccountId) === undefined) {
       nextConfig = { ...ensured, portfolios: ensured.portfolios.map((portfolio) =>
-        portfolio.id === portfolioId ? { ...portfolio, id: ownedId } : portfolio) };
+        portfolio.id === portfolioId ? { ...portfolio, brokerCloudAccountId: cloudAccountId } : portfolio) };
     }
-    portfolioIds.push(ownedId);
+    portfolioIds.push(portfolioId);
   };
   if (accountIds.size > 0) {
     for (const accountId of accountIds) {
@@ -358,10 +356,9 @@ export async function syncBrokerInstance({
       .filter((portfolio) => portfolio.brokerInstanceId === instance.id)
       .map((portfolio) => portfolio.id),
     ...portfolioIds,
-    ...claimedPortfolioIds.keys(),
     ...leftOutPortfolioIds,
   ]);
-  const clearedPortfolioIds = new Set([...currentPortfolioIds, ...claimedPortfolioIds.keys(), ...leftOutPortfolioIds]);
+  const clearedPortfolioIds = new Set([...currentPortfolioIds, ...leftOutPortfolioIds]);
 
   const retainedPortfolioIds = new Set([...currentPortfolioIds, ...config.portfolios.filter((portfolio) => outsideAccount?.(portfolio)).map(({ id }) => id)]);
   nextConfig = removeStaleBrokerPortfolios(nextConfig, instance.id, retainedPortfolioIds);
@@ -381,21 +378,8 @@ export async function syncBrokerInstance({
       const cleared = clearBrokerInstanceTickerData(
         ticker, instance.id, brokerPortfolioIds, takenOverPortfolioIds, clearedPortfolioIds, outsideAccount,
       );
-      const cleaned = clearLeftoverBrokerHoldings(cleared ?? ticker, known) ?? cleared ?? ticker;
-      const { metadata } = cleaned;
-      const cleanedTicker = metadata.portfolios.some((id) => claimedPortfolioIds.has(id))
-        || metadata.positions.some(({ portfolio }) => claimedPortfolioIds.has(portfolio)) ? {
-          ...cleaned,
-          metadata: {
-            ...metadata,
-            portfolios: [...new Set(metadata.portfolios.map((id) => claimedPortfolioIds.get(id) ?? id))],
-            positions: metadata.positions.map((position) => {
-              const portfolio = claimedPortfolioIds.get(position.portfolio);
-              return portfolio ? { ...position, portfolio } : position;
-            }),
-          },
-        } : cleaned;
-      if (cleanedTicker === ticker) continue;
+      const cleanedTicker = clearLeftoverBrokerHoldings(cleared ?? ticker, known) ?? cleared;
+      if (!cleanedTicker) continue;
       tickers.set(cleanedTicker.metadata.ticker, cleanedTicker);
       cleanedTickers.set(cleanedTicker.metadata.ticker, cleanedTicker);
     }

@@ -97,6 +97,7 @@ export function mergeLocalBrokerPortfolioIdentity(
           id: local.id,
           brokerInstanceId: local.brokerInstanceId,
           brokerAccountId: local.brokerAccountId,
+          ...(local.brokerCloudAccountId ? { brokerCloudAccountId: local.brokerCloudAccountId } : {}),
         });
       seenIds.add(local.id);
       continue;

@@ -2,7 +2,7 @@ import { logFailure } from "../../utils/log-failure";
 import type { Dispatch } from "react";
 import { getVerifiedCloudSession } from "../../api-client/verified-session";
 import { isSignedInBrokerProfile } from "../../brokers/signed-in/profile";
-import { brokerPortfolioCloudOwnerKey } from "../../brokers/signed-in/portfolio-scope";
+import { brokerPortfolioCloudOwnerLookup } from "../../brokers/signed-in/portfolio-scope";
 import {
   clearPersistedBrokerAccounts,
   getBrokerAccountCacheSourceKey,
@@ -220,8 +220,9 @@ export function bindPluginRegistryRuntimeAccess({
 
       const session = getVerifiedCloudSession();
       const ownerKey = session ? encodeURIComponent(session.accountId) : undefined;
+      const ownerOf = brokerPortfolioCloudOwnerLookup(stateRef.current.config.portfolios);
       const isOtherAccount = (portfolioId: string) => {
-        const owner = brokerPortfolioCloudOwnerKey(portfolioId);
+        const owner = ownerOf(portfolioId);
         return owner !== undefined && owner !== ownerKey;
       };
       const { brokerAccounts } = stateRef.current;

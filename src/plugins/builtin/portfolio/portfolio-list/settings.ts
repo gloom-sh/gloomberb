@@ -249,7 +249,7 @@ export function cleanPortfolioPaneSettings(settings: Record<string, unknown>): R
 
 export function getCollectionEntries(config: AppConfig, cloudAccountId = getVerifiedCloudSession()?.accountId): CollectionEntry[] {
   return [
-    ...config.portfolios.filter(visibleBrokerPortfolio(config.brokerInstances, cloudAccountId)).map((portfolio) => ({
+    ...config.portfolios.filter(visibleBrokerPortfolio(config, cloudAccountId)).map((portfolio) => ({
       id: portfolio.id,
       name: portfolio.name,
       kind: "portfolio" as const,

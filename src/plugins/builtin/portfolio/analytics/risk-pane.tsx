@@ -350,7 +350,7 @@ export function PortfolioRiskPane({ focused, width, height }: PaneProps) {
     "riskSnapshot",
     EMPTY_MODEL,
   );
-  const frozen = savedSnapshot && visibleBrokerPortfolio(config.brokerInstances, brokerCloudAccountId)(savedSnapshot.portfolio) ? savedSnapshot : null;
+  const frozen = savedSnapshot && visibleBrokerPortfolio(savedConfig, brokerCloudAccountId)(savedSnapshot.portfolio) ? savedSnapshot : null;
   const fallback =
     resolvePortfolioId(portfolios, instance?.params?.portfolioId) ??
     resolveTemplatePortfolioId(portfolios, focusedCollection) ??

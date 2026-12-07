@@ -13,6 +13,7 @@ import { loadConfig } from "../data/config/store";
 import { TickerRepository } from "../data/ticker-repository";
 import { getColumnValue, getSortValue } from "../portfolio/column-values";
 import { showCollection } from "../plugins/builtin/portfolio/portfolio-list/cli/render";
+import { getCollectionEntries, getPortfolioPaneSettings, resolveScopedCollectionEntries } from "../plugins/builtin/portfolio/portfolio-list/settings";
 import { createTestDataProvider, createTestQuote } from "../test-support/data-provider";
 import { bindPluginRegistryRuntimeAccess } from "../app/runtime/plugin-bindings";
 import { MemoryResourceStore } from "../data/memory-resource-store";
@@ -146,7 +147,7 @@ test("signed-in broker snapshots and holdings restore only for the verified owne
       const ticker = (await tickerRepository.loadTicker("AAPL"))!;
       const holdings = publicTicker(ticker, cloudDataScope(savedConfig, owner));
       expect(holdings.metadata.positions.map(({ portfolio }) => portfolio)).toEqual(result.portfolioIds);
-      expect(withVisibleBrokerHoldings(ticker, visibleBrokerPortfolio(savedConfig.brokerInstances, owner)).metadata.positions)
+      expect(withVisibleBrokerHoldings(ticker, visibleBrokerPortfolio(savedConfig, owner)).metadata.positions)
         .toEqual(holdings.metadata.positions);
     }
     clearPersistedBrokerAccounts(persistence.resources, instance, "second");
@@ -839,7 +840,7 @@ describe("leaving an account out of a profile", () => {
 });
 
 describe("switching an account to sign-in", () => {
-  test.each(["unowned", "same owner"])("takes over the %s Flex portfolio, drops what Flex imported there, and survives removing Flex", async (ownership) => {
+  test.each(["unowned", "same owner"])("takes over the %s Flex portfolio without changing a saved pane's scope", async (ownership) => {
     const flex: BrokerInstanceConfig = {
       id: "ibkr-flex", brokerType: "ibkr", label: "IBKR Flex", connectionMode: "flex", config: { connectionMode: "flex" }, enabled: true,
     };
@@ -848,7 +849,6 @@ describe("switching an account to sign-in", () => {
     };
     const cloudAccountId = "test-owner";
     const portfolioId = ownership === "unowned" ? "broker:ibkr-flex:U123" : signedInBrokerPortfolioId(flex.id, cloudAccountId, "U123");
-    const ownedId = ownership === "unowned" ? signedInBrokerPortfolioId(signedIn.id, cloudAccountId, "U123") : portfolioId;
     const flexTicker = (ticker: string, shares: number): TickerRecord => ({
       metadata: {
         ticker, exchange: "NASDAQ", currency: "USD", name: ticker, portfolios: [portfolioId], watchlists: [],
@@ -858,9 +858,15 @@ describe("switching an account to sign-in", () => {
     });
     // Removing a profile saves the config, so it gets a directory of its own.
     const dataDir = await mkdtemp(join(tmpdir(), "gloomberb-signed-in-reuse-"));
+    const defaults = createDefaultConfig(dataDir);
+    const layout = { ...defaults.layout, instances: defaults.layout.instances.map((pane) => pane.paneId === "portfolio-list"
+      ? { ...pane, settings: { ...pane.settings, collectionScope: "custom", visibleCollectionIds: [portfolioId] } }
+      : pane) };
     const config = {
-      ...createDefaultConfig(dataDir),
-      portfolios: [{ id: portfolioId, name: "Retirement", currency: "USD", brokerId: "ibkr", brokerInstanceId: "ibkr-flex", brokerAccountId: "U123" }],
+      ...defaults,
+      layout,
+      layouts: defaults.layouts.map((entry, index) => index === defaults.activeLayoutIndex ? { ...entry, layout } : entry),
+      portfolios: [...defaults.portfolios, { id: portfolioId, name: "Retirement", currency: "USD", brokerId: "ibkr", brokerInstanceId: "ibkr-flex", brokerAccountId: "U123" }],
       brokerInstances: [flex, signedIn],
     };
     const signedInAdapter = createSignedInBrokerAdapter({
@@ -875,16 +881,16 @@ describe("switching an account to sign-in", () => {
 
     const result = await syncBrokerInstance({ config, instanceId: signedIn.id, brokers, tickerRepository, cloudAccountId });
 
-    expect(result.portfolioIds).toEqual([ownedId]);
-    expect(result.config.portfolios).toEqual([expect.objectContaining({
-      id: ownedId, name: "Retirement", brokerId: "ibkr", brokerInstanceId: "signed-in-ibkr", brokerAccountId: "U123",
+    expect(result.portfolioIds).toEqual([portfolioId]);
+    expect(result.config.portfolios).toEqual([...defaults.portfolios, expect.objectContaining({
+      id: portfolioId, name: "Retirement", brokerId: "ibkr", brokerInstanceId: "signed-in-ibkr", brokerAccountId: "U123",
     })]);
     expect(withVisibleBrokerPortfolios(result.config, cloudAccountId).portfolios).toEqual(result.config.portfolios);
-    expect(withVisibleBrokerPortfolios(result.config, "another-owner").portfolios).toEqual([]);
+    expect(withVisibleBrokerPortfolios(result.config, "another-owner").portfolios).toEqual(defaults.portfolios);
     expect(result.tickers.get("AAPL")?.metadata.positions).toEqual([
-      expect.objectContaining({ portfolio: ownedId, shares: 12, brokerInstanceId: "signed-in-ibkr" }),
+      expect.objectContaining({ portfolio: portfolioId, shares: 12, brokerInstanceId: "signed-in-ibkr" }),
     ]);
-    expect(result.tickers.get("AAPL")?.metadata.portfolios).toEqual([ownedId]);
+    expect(result.tickers.get("AAPL")?.metadata.portfolios).toEqual([portfolioId]);
     // Flex reported MSFT; the signed-in account does not, so it no longer sits in the portfolio.
     expect(result.tickers.get("MSFT")?.metadata).toMatchObject({ positions: [], portfolios: [] });
 
@@ -906,12 +912,23 @@ describe("switching an account to sign-in", () => {
     });
     try {
       await pluginRegistry.removeBrokerInstance("ibkr-flex");
+      const saved = await loadConfig(dataDir);
+      const pane = saved.layout.instances.find(({ paneId }) => paneId === "portfolio-list");
+      const settings = getPortfolioPaneSettings(pane?.settings);
+      expect(settings.visibleCollectionIds).toEqual([portfolioId]);
+      expect(resolveScopedCollectionEntries(getCollectionEntries(saved, cloudAccountId), settings))
+        .toEqual([{ id: portfolioId, name: "Retirement", kind: "portfolio" }]);
+      expect(resolveScopedCollectionEntries(getCollectionEntries(saved, "another-owner"), settings).map(({ id }) => id))
+        .toEqual(["main"]);
+      const ticker = stateRef.current.tickers.get("AAPL")!;
+      expect(withVisibleBrokerHoldings(ticker, visibleBrokerPortfolio(saved, "another-owner")).metadata)
+        .toMatchObject({ positions: [], portfolios: [] });
     } finally {
       await rm(dataDir, { recursive: true, force: true });
     }
 
     expect(stateRef.current.config.brokerInstances.map((instance) => instance.id)).toEqual(["signed-in-ibkr"]);
-    expect(stateRef.current.config.portfolios.map((portfolio) => portfolio.id)).toEqual([ownedId]);
+    expect(stateRef.current.config.portfolios.map((portfolio) => portfolio.id)).toEqual(["main", portfolioId]);
     expect(stateRef.current.tickers.get("AAPL")?.metadata.positions).toHaveLength(1);
   });
 

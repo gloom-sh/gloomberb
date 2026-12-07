@@ -24,8 +24,8 @@ export type LocalMarketDataLookup = (providerId: string) => boolean;
 export function localOnlyScope(config: Pick<AppConfig, "brokerInstances" | "portfolios">): LocalOnlyScope | null {
   const instanceIds = new Set(config.brokerInstances.flatMap((instance) => instance.localOnly === true ? [instance.id] : []));
   const configuredIds = new Set(config.brokerInstances.map(({ id }) => id));
-  for (const { id, brokerInstanceId } of config.portfolios) {
-    if (brokerInstanceId && !configuredIds.has(brokerInstanceId) && brokerPortfolioCloudOwnerKey(id) !== undefined) {
+  for (const { id, brokerInstanceId, brokerCloudAccountId } of config.portfolios) {
+    if (brokerInstanceId && !configuredIds.has(brokerInstanceId) && brokerPortfolioCloudOwnerKey(id, brokerCloudAccountId) !== undefined) {
       instanceIds.add(brokerInstanceId);
     }
   }
@@ -36,7 +36,7 @@ export function localOnlyScope(config: Pick<AppConfig, "brokerInstances" | "port
 
 export function cloudDataScope(config: Pick<AppConfig, "brokerInstances" | "portfolios">, cloudAccountId?: string): LocalOnlyScope | null {
   const local = localOnlyScope(config);
-  const foreignPortfolio = foreignSignedInPortfolio(config.brokerInstances, cloudAccountId);
+  const foreignPortfolio = foreignSignedInPortfolio(config, cloudAccountId);
   const foreign = config.portfolios.filter(foreignPortfolio);
   if (!local && foreign.length === 0) return null;
   return {
