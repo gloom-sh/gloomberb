@@ -1285,6 +1285,54 @@ test("ERN history suppresses BMO/AMC on weekend releases and respects --limit", 
   );
   expect(result.rows).toHaveLength(4);
   expect(result.metadata).toMatchObject({ total: 8, returned: 4, truncated: true });
+
+  const mixedPayload: EarningsHistoryPayload = {
+    ...historyPayload,
+    reports: [
+      {
+        ...historyPayload.reports[0]!,
+        date: "2027-02-15",
+        dateStatus: "projected",
+        epsActual: null,
+        revenueActual: null,
+      },
+      ...historyPayload.reports.slice(0, 3),
+    ],
+  };
+  const mixedCtx = {
+    config: context.config,
+    marketData: createTestDataProvider(),
+    signal: new AbortController().signal,
+    apiClient: { getCloudEarningsHistory: async () => mixedPayload } as unknown as Parameters<typeof earningsCalendarHeadless.load>[1]["apiClient"],
+  };
+  const upcomingOnly = await earningsCalendarHeadless.load(
+    { rawArgument: "OXY", argument: "OXY", options: { kind: "upcoming" }, symbols: ["OXY"] },
+    mixedCtx,
+  );
+  expect(upcomingOnly.rows).toHaveLength(1);
+  expect(upcomingOnly.rows[0]?.upcoming).toBe(true);
+  expect(upcomingOnly.metadata).toMatchObject({ kind: "upcoming", total: 1, returned: 1, truncated: false });
+
+  const reportedOnly = await earningsCalendarHeadless.load(
+    { rawArgument: "OXY", argument: "OXY", options: { kind: "reported", limit: 2 }, symbols: ["OXY"] },
+    mixedCtx,
+  );
+  expect(reportedOnly.rows).toHaveLength(2);
+  expect(reportedOnly.rows.every((row) => row.upcoming === false)).toBe(true);
+  expect(reportedOnly.metadata).toMatchObject({ kind: "reported", total: 3, returned: 2, truncated: true });
+
+  const noneUpcoming = await earningsCalendarHeadless.load(
+    { rawArgument: "OXY", argument: "OXY", options: { kind: "upcoming" }, symbols: ["OXY"] },
+    {
+      config: context.config,
+      marketData: createTestDataProvider(),
+      signal: new AbortController().signal,
+      apiClient: { getCloudEarningsHistory: async () => historyPayload } as unknown as Parameters<typeof earningsCalendarHeadless.load>[1]["apiClient"],
+    },
+  );
+  expect(noneUpcoming.rows).toHaveLength(0);
+  expect(noneUpcoming.empty).toBe("No upcoming earnings reports on record for OXY.");
+  expect(noneUpcoming.metadata).toMatchObject({ kind: "upcoming", total: 0, returned: 0, truncated: false });
 });
 
 test("13F period subtitles and 13F-NT banners always include the year, and onboarding coach reserves top-band rows", () => {

@@ -381,6 +381,7 @@ async function historyReport(
   context: HeadlessPaneContext,
   deps: EarningsHeadlessDependencies,
   limitOption?: unknown,
+  kind?: BoardKind | null,
 ): Promise<HeadlessRowsResult> {
   // The board is US listings'; SAN:EPA's past reports are not on it, and bare SAN there is another company.
   // A Hong Kong, Singapore or China A listing has its own, from its exchange's results calendar and announcements.
@@ -432,10 +433,13 @@ async function historyReport(
     impliedFrom: row.impliedMethod === "trade-close" ? "trade closes" : row.impliedMethod === "quote-mid" ? "quote mids" : null,
     move: row.move,
   }));
+  const filtered = kind
+    ? rows.filter((row) => (kind === "upcoming" ? row.upcoming : !row.upcoming))
+    : rows;
   const limit = typeof limitOption === "number" && Number.isFinite(limitOption) && limitOption >= 1
     ? Math.floor(limitOption)
     : undefined;
-  const shown = limit != null ? rows.slice(0, limit) : rows;
+  const shown = limit != null ? filtered.slice(0, limit) : filtered;
   // An ETF, an index, a currency pair, a coin or a future has no earnings: that is the answer, not a gap in the data,
   // and a history that failed for one (a coin is no US ticker) is no error.
   const noEarnings = rows.length === 0 && !abroad ? await loadNoEarningsText(context.marketData, symbol, "cli") : null;
@@ -443,7 +447,13 @@ async function historyReport(
   // complete answer, and not one ERN does not cover.
   // A listing abroad shows only its next report: none on the calendar is what it has, not a listing ERN does not cover,
   // and it says when it last reported. A calendar that failed to answer says nothing of it.
-  const empty = noEarnings ?? (rows.length === 0 && payload ? `No earnings reports on record for ${symbol}.` : null)
+  const empty = noEarnings
+    ?? (kind && filtered.length === 0 && rows.length > 0
+      ? (kind === "upcoming"
+        ? `No upcoming earnings reports on record for ${symbol}.`
+        : `No reported earnings on record for ${symbol}.`)
+      : null)
+    ?? (rows.length === 0 && payload ? `No earnings reports on record for ${symbol}.` : null)
     ?? (rows.length === 0 && abroad && upcoming.status === "fulfilled" && !next ? await noNextReportAbroad(symbol, context) : null);
   const columns = ownAbroad ? LISTING_HISTORY_COLUMNS : HISTORY_COLUMNS;
   return {
@@ -460,9 +470,10 @@ async function historyReport(
       fiscalQuarter: FISCAL_QUARTER_NOTE,
       ...(ownAbroad ? { period: LISTING_PERIOD_NOTE } : { impliedMove: IMPLIED_NOTE }),
       ...(notice ? { notices: [notice] } : {}),
-      total: rows.length,
+      ...(kind ? { kind } : {}),
+      total: filtered.length,
       returned: shown.length,
-      truncated: shown.length < rows.length,
+      truncated: shown.length < filtered.length,
     },
   };
 }
@@ -545,11 +556,7 @@ function createEarningsHeadless(deps: EarningsHeadlessDependencies = defaultDepe
         throw new Error(`ERN ${symbol} is its report history, past reports included; --date and --week pick the board's days. Run \`gloom fn EVTS ${symbol} ${args.options.date ? `--date ${args.options.date}` : `--week ${args.options.week}`}\` for the market's.`);
       }
       const kind = boardKindOption(args.options);
-      if (args.symbols.length === 1 && kind) {
-        const symbol = args.symbols[0]!;
-        throw new Error(`ERN ${symbol} is its report history, reports to come and out together; --kind picks one view of the board. Run \`gloom fn EVTS ${symbol} --kind ${kind}\` for the market's.`);
-      }
-      if (args.symbols.length <= 1) return args.symbols.length ? historyReport(args.symbols[0]!, context, deps, args.options.limit) : boardRows(args, context, deps, undefined, range);
+      if (args.symbols.length <= 1) return args.symbols.length ? historyReport(args.symbols[0]!, context, deps, args.options.limit, kind) : boardRows(args, context, deps, undefined, range);
       const report = await boardRows(args, context, deps, undefined, range);
       const shown = new Set(report.rows.flatMap((row) => typeof row.symbol === "string" ? [historyListing(row.symbol)] : []));
       const omitted = args.symbols.filter((symbol) => !shown.has(historyListing(symbol)));
