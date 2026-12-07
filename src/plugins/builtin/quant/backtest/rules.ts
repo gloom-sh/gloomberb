@@ -130,41 +130,98 @@ function indexed(length: number, values: readonly IndexedValue[]): Float64Array 
   return result;
 }
 
+interface BarEvaluationCache {
+  closes?: number[];
+  operands: Map<string, Float64Array>;
+}
+
+const evaluationCache = new WeakMap<readonly BacktestBar[], BarEvaluationCache>();
+
+function cacheForBars(bars: readonly BacktestBar[]): BarEvaluationCache {
+  let entry = evaluationCache.get(bars);
+  if (!entry) {
+    entry = { operands: new Map() };
+    evaluationCache.set(bars, entry);
+  }
+  return entry;
+}
+
+function closesForBars(bars: readonly BacktestBar[], cache: BarEvaluationCache): number[] {
+  return cache.closes ??= bars.map((bar) => bar.close);
+}
+
+function operandCacheKey(operand: Operand): string | null {
+  if (operand.kind === "number") return null;
+  if (operand.kind === "field") return `field:${operand.field}`;
+  if (operand.kind === "calendar") return `cal:${operand.name}`;
+  return `ind:${operand.name}:${operand.args.join(",")}`;
+}
+
 /** Aligned per-bar values; NaN wherever the operand is not yet defined. Same formulas as chart studies. */
 export function evaluateOperand(operand: Operand, bars: readonly BacktestBar[]): Float64Array {
   const length = bars.length;
   if (operand.kind === "number") return new Float64Array(length).fill(operand.value);
-  if (operand.kind === "field") return Float64Array.from(bars, (bar) => bar[operand.field] ?? Number.NaN);
+  const cache = cacheForBars(bars);
+  const key = operandCacheKey(operand);
+  if (key !== null) {
+    const cached = cache.operands.get(key);
+    if (cached) return cached;
+  }
+  const store = (values: Float64Array): Float64Array => {
+    if (key !== null) cache.operands.set(key, values);
+    return values;
+  };
+  if (operand.kind === "field") return store(Float64Array.from(bars, (bar) => bar[operand.field] ?? Number.NaN));
   if (operand.kind === "calendar") {
     // A session's date is its UTC calendar day; a bar without a readable one has no weekday.
-    return Float64Array.from(bars, (bar) => {
+    return store(Float64Array.from(bars, (bar) => {
       const time = Date.parse(`${bar.date.slice(0, 10)}T00:00:00Z`);
       return Number.isFinite(time) ? CALENDAR[operand.name].of(new Date(time)) : Number.NaN;
-    });
+    }));
   }
-  const closes = bars.map((bar) => bar.close);
+  const closes = closesForBars(bars, cache);
   const [a = 0, b = 0, c = 0] = operand.args;
   switch (operand.name) {
-    case "sma": return indexed(length, sma(closes, a));
-    case "ema": return indexed(length, ema(closes, a));
-    case "rsi": return indexed(length, rsi(closes, a));
-    case "macd":
+    case "sma": return store(indexed(length, sma(closes, a)));
+    case "ema": return store(indexed(length, ema(closes, a)));
+    case "rsi": return store(indexed(length, rsi(closes, a)));
+    case "macd": {
+      const fast = evaluateOperand({ kind: "indicator", name: "ema", args: [a] }, bars);
+      const slow = evaluateOperand({ kind: "indicator", name: "ema", args: [b] }, bars);
+      const result = new Float64Array(length).fill(Number.NaN);
+      for (let index = 0; index < length; index += 1) {
+        const f = fast[index]!, s = slow[index]!;
+        if (!Number.isNaN(f) && !Number.isNaN(s)) result[index] = f - s;
+      }
+      return store(result);
+    }
     case "macd_signal": {
-      const fast = indexed(length, ema(closes, a));
-      const slow = ema(closes, b);
-      const macd = slow.flatMap(({ index, value }) => Number.isNaN(fast[index]!) ? [] : [{ index, value: fast[index]! - value }]);
-      if (operand.name === "macd") return indexed(length, macd);
-      const signal = ema(macd.map(({ value }) => value), c);
-      return indexed(length, signal.map(({ index, value }) => ({ index: macd[index]!.index, value })));
+      const macdLine = evaluateOperand({ kind: "indicator", name: "macd", args: [a, b, c] }, bars);
+      const indices: number[] = [];
+      const values: number[] = [];
+      for (let index = 0; index < length; index += 1) {
+        const value = macdLine[index]!;
+        if (!Number.isNaN(value)) {
+          indices.push(index);
+          values.push(value);
+        }
+      }
+      const signal = ema(values, c);
+      return store(indexed(length, signal.map(({ index, value }) => ({ index: indices[index]!, value }))));
     }
     case "bb_upper":
     case "bb_lower": {
       const direction = operand.name === "bb_upper" ? 1 : -1;
-      return indexed(length, sma(closes, a).map(({ index, value }) => {
+      const mean = evaluateOperand({ kind: "indicator", name: "sma", args: [a] }, bars);
+      const result = new Float64Array(length).fill(Number.NaN);
+      for (let index = a - 1; index < length; index += 1) {
+        const value = mean[index]!;
+        if (Number.isNaN(value)) continue;
         let variance = 0;
         for (let offset = index - a + 1; offset <= index; offset += 1) variance += (closes[offset]! - value) ** 2;
-        return { index, value: value + direction * b * Math.sqrt(variance / a) };
-      }));
+        result[index] = value + direction * b * Math.sqrt(variance / a);
+      }
+      return store(result);
     }
     case "highest":
     case "lowest": {
@@ -179,7 +236,7 @@ export function evaluateOperand(operand: Operand, bars: readonly BacktestBar[]):
         }
         result[index] = extreme;
       }
-      return result;
+      return store(result);
     }
   }
 }

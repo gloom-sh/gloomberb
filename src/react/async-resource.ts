@@ -101,12 +101,17 @@ export function useAsyncResource<T>(
         // A copy read earlier and served again is as old as that read, not this load.
         const updatedAt = savedAt ?? retrievedAtOf(data) ?? Date.now();
         const current = currentView.current;
+        const nextData = key && opening && savedAt === null && savedCopyAt(current.data) === null
+          ? reuseSavedData(current.data, data) : data;
         setState({
           owner: loader, ownerKey: keyId, retainWithin, loading: false, error: null, updatedAt, savedAt,
-          data: key && opening && savedAt === null && savedCopyAt(current.data) === null
-            ? reuseSavedData(current.data, data) : data,
+          data: nextData,
         });
-        if (key && savedAt === null && (shouldSaveRef.current?.(data) ?? true)) writeSavedCopy(key, data, updatedAt);
+        const recentlySavedIdentical = nextData === current.data && current.savedAt != null
+          && updatedAt >= current.savedAt && updatedAt - current.savedAt < 5 * 60_000;
+        if (key && savedAt === null && !recentlySavedIdentical && (shouldSaveRef.current?.(data) ?? true)) {
+          writeSavedCopy(key, data, updatedAt);
+        }
       }
     } catch (error) {
       if (isCurrent()) {

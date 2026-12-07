@@ -959,6 +959,47 @@ describe("GloomberbCloudProvider", () => {
     }
   });
 
+  test("reuses a fresh newestBars resolution read when escalating to whole history without refetching the newest chunk", async () => {
+    const provider = new GloomberbCloudProvider();
+    const calls: Array<{ startDate?: string; endDate?: string }> = [];
+    // 5,000 daily bars starting 2007-01-23 so cappedAnswerStart triggers older-chunk reads.
+    const newestStart = Date.UTC(2007, 0, 23);
+    const newestBars = Array.from({ length: 5_000 }, (_, index) => ({
+      date: new Date(newestStart + index * 86_400_000).toISOString(),
+      open: 10, high: 11, low: 9, close: 10 + index * 0.01, volume: 100,
+    }));
+    const olderBar = { date: "2000-01-03T00:00:00.000Z", open: 2, high: 2.5, low: 1.9, close: 2.1, volume: 50 };
+    apiClient.getCloudHistory = async (_symbol, _exchange, params) => {
+      calls.push({ startDate: params?.startDate, endDate: params?.endDate });
+      if (params?.endDate === "2007-01-23") {
+        return { status: "success", data: [olderBar] };
+      }
+      if (params?.endDate && params.endDate < "2007-01-23") {
+        return { status: "empty", data: [] };
+      }
+      return { status: "success", data: newestBars };
+    };
+
+    const newest = await provider.getPriceHistoryForResolution("AAPL", "NASDAQ", "ALL", "1d", { newestBars: true });
+    expect(newest).toHaveLength(5_000);
+    expect(calls).toHaveLength(1);
+    const initialWindow = calls[0]!;
+
+    // Escalate to whole history: must reuse the newest 5,000-bar chunk and only request older chunks.
+    const whole = await provider.getPriceHistoryForResolution("AAPL", "NASDAQ", "ALL", "1d");
+    expect(whole).toHaveLength(5_001);
+    expect(whole[0]?.close).toBe(2.1);
+    const repeatInitialCalls = calls.slice(1).filter(
+      (call) => call.startDate === initialWindow.startDate && call.endDate === initialWindow.endDate,
+    );
+    expect(repeatInitialCalls).toHaveLength(0);
+
+    // Explicit refresh bypasses the seed and fetches the initial window again.
+    const callsBeforeRefresh = calls.length;
+    await provider.getPriceHistoryForResolution("AAPL", "NASDAQ", "ALL", "1d", { cacheMode: "refresh" });
+    expect(calls[callsBeforeRefresh]).toEqual(initialWindow);
+  });
+
   test("fetches options chains from the cloud market endpoint", async () => {
     apiClient.ensureVerifiedSession = async () => verifiedUser;
 
