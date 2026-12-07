@@ -1,6 +1,6 @@
 import { matchesNavigationKey, useKeybindings } from "../app/keybindings";
 import { useUiCapabilities } from "../ui";
-import { type AlertContext, useDialog, useDialogKeyboard } from "../ui/dialog";
+import { type AlertContext, type PromptContext, useDialog, useDialogKeyboard } from "../ui/dialog";
 import { useEffect, useRef, useState } from "react";
 import type { PaneSettingField, PaneSettingRowNote } from "../types/plugin";
 import type { PluginRegistry } from "../plugins/registry";
@@ -12,6 +12,7 @@ import {
 } from "./pane-settings-dialog/desktop";
 import {
   MultiSelectFieldDialog,
+  SecretFieldDialog,
   TextFieldDialog,
   TuiSelectFieldDialog,
 } from "./pane-settings-dialog/field-dialogs";
@@ -111,6 +112,15 @@ export function PaneSettingsDialogContent({
             if (!current.some((entry) => entry.key === field.key)) return false;
             setRowNote(field.key, note);
             return true;
+          },
+          promptSecret: async (prompt) => {
+            // Asked over these settings, so not once they have closed.
+            if (closed || !mounted.current) return null;
+            const secret = await dialog.prompt<string>({
+              closeOnClickOutside: true,
+              content: (ctx: PromptContext<string>) => <SecretFieldDialog {...ctx} prompt={prompt} />,
+            });
+            return secret?.trim() || null;
           },
         });
       } finally {

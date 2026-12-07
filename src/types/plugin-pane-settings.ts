@@ -67,6 +67,15 @@ export interface PaneSettingRowNote {
   tone: "warning" | "negative";
 }
 
+/** What an action asks for with `promptSecret`. */
+export interface PaneSettingSecretPrompt {
+  /** The dialog's title, naming the secret: `Google Gemini API key`. */
+  title: string;
+  /** One short line with the field: where to get the secret. */
+  description?: string;
+  placeholder?: string;
+}
+
 export interface PaneSettingActionContext extends PaneSettingsContext {
   surface: "pane-dialog" | "command-bar";
   close(): void;
@@ -74,6 +83,13 @@ export interface PaneSettingActionContext extends PaneSettingsContext {
   notify(notification: AppNotificationRequest): void;
   /** Says on the row the action runs from what it is doing or what stopped it, or clears that with null. */
   setRowNote?(note: PaneSettingRowNote | null): boolean;
+  /**
+   * Asks for a secret, such as an API key, in a masked field over the settings, and resolves with what was entered
+   * (trimmed), or null when it was dismissed. Its characters are never drawn, and the host does not keep the value:
+   * it is not written to settings or config, logged, or listed in the remote UI tree. It goes to this action only,
+   * which stores it where secrets belong (a credential store), never in pane or plugin settings.
+   */
+  promptSecret?(prompt: PaneSettingSecretPrompt): Promise<string | null>;
 }
 
 export type PaneSettingActionHandler = (
