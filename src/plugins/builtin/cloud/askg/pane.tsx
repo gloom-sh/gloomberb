@@ -48,7 +48,6 @@ import {
   usePaneAppConfig,
 } from "../../../../state/app/context";
 import { usePaneSession, usePaneSessionState } from "../../../../state/pane-session";
-import { localOnlyScope } from "../../../../sync/local-only";
 import { usePaneUnsentWork } from "../../../../state/pane-unsent-work";
 import { useInlineTickers } from "../../../../state/hooks/inline-tickers";
 import { useRemoteControlHandler } from "../../../../remote/app-host";
@@ -116,6 +115,7 @@ import {
   keepsPaneAttachmentLocal,
   type ASKGAttachedPane,
 } from "./pane-attachment";
+import { askHiddenBrokerScope } from "./broker-scope";
 import {
   ATTACH_PANE_KEY,
   AttachedPaneBlock,
@@ -1113,7 +1113,12 @@ function ASKGAccountPane({ paneId, focused, width, height, cloudSession }: PaneP
   // the one on screen, with the pane attached and its question in the field.
   const startPaneConversation = useCallback((pane: AskGloomPaneAttachment) => {
     if (!cloudSession || cloudSession.signal.aborted) return;
-    if (keepsPaneAttachmentLocal(pane, localOnlyScope(getAppState().config))) {
+    const currentState = getAppState();
+    const hiddenScope = askHiddenBrokerScope(currentState.config, {
+      brokerAccounts: currentState.brokerAccounts,
+      accountId: cloudSession.accountId,
+    });
+    if (keepsPaneAttachmentLocal(pane, hiddenScope)) {
       notify({ body: "This pane may show broker data that cannot be shared. It was not attached.", type: "info" });
       return;
     }
@@ -1253,9 +1258,11 @@ function ASKGAccountPane({ paneId, focused, width, height, cloudSession }: PaneP
   // So does an approval that waits there; looking at the tab clears the mark.
   useEffect(() => {
     if (!fullView || !cloudSession || cloudSession.signal.aborted) return;
-    if (focused) setAskFullViewAttention(false);
-    else if (confirmation) setAskFullViewAttention(true);
-  }, [cloudSession, confirmation, focused, fullView]);
+    if (focused) {
+      setAskFullViewAttention(false);
+      session.noteFullViewShown?.();
+    } else if (confirmation) setAskFullViewAttention(true);
+  }, [cloudSession, confirmation, focused, fullView, session]);
 
   // A list that shrank below the point of switching leaves nothing to focus.
   useEffect(() => {

@@ -30,9 +30,13 @@ import { askRailGroup } from "./full-view-layout";
 import { marketContextFromRegistry } from "./host";
 import { createASKGPaneSession, disposeASKGPaneSession, type ASKGPaneSession } from "./pane-session";
 import { askgConversationListStore } from "./conversation-store";
-import { ASK_PROFILE_CLOUD_PLUGIN_ID, ASK_PROFILE_SETTING, askProfile, saveAskProfile } from "./profile";
+import { askProfile, ASK_PROFILE_CLOUD_PLUGIN_ID, ASK_PROFILE_SETTING, saveAskProfile } from "./profile";
+import { askHiddenBrokerScope } from "./broker-scope";
 import { attachPane, attachedPaneContext } from "./pane-attachment";
 import { buildASKGUserData } from "./user-data";
+import { loadPersistedBrokerAccountMap, persistBrokerAccounts } from "../../../../brokers/account-cache";
+import { MemoryResourceStore } from "../../../../data/memory-resource-store";
+import type { BrokerAdapter } from "../../../../types/broker";
 import { setReaderClockZone } from "../../../../utils/utc-time";
 import type { ASKGSessionStartResponse, ASKGSseEvent, ClientToolManifest, ToolResultPayload } from "./protocol";
 
@@ -156,6 +160,8 @@ function createApp(window: AppWindow = {}, config: AppConfig = createConfig()) {
     ?? ((current: AppState) => onScreen(current.config.layout, ASKG) && keepsPaneLayer(ASKG, fullscreenPaneId, current.busyPaneIds));
   let view: { session: ASKGPaneSession; release: () => void } | null = null;
   let sessionsMade = 0;
+  let turnCount = 0;
+  let activeTurnId = "turn-1";
   const draw = () => {
     const mounted = window.fullView || draws(state);
     if (!mounted && view) {
@@ -174,8 +180,12 @@ function createApp(window: AppWindow = {}, config: AppConfig = createConfig()) {
         }, {
           transport,
           loadManifest: async () => MANIFEST,
-          getExecutor: () => executor,
-          createId: () => "turn-1",
+          getExecutor: () => createExecutor(),
+          createId: () => {
+            turnCount += 1;
+            activeTurnId = `turn-${turnCount}`;
+            return activeTurnId;
+          },
           canAsk: () => true,
         });
       }, disposeASKGPaneSession);
@@ -214,11 +224,13 @@ function createApp(window: AppWindow = {}, config: AppConfig = createConfig()) {
     uiRegistry: null,
     isDialogOpen: () => false,
   });
-  const executor: ASKGToolExecutor = window.fullView ? createASKGToolExecutor({
+  const createExecutor = (): ASKGToolExecutor => window.fullView ? createASKGToolExecutor({
     manifests: TOOLS,
     registry,
-    context: marketContextFromRegistry(registry, config),
+    context: marketContextFromRegistry(registry, state.config),
     remoteHandler: remote.handle,
+    brokerAccounts: state.brokerAccounts,
+    accountId: getVerifiedCloudSession()?.accountId,
   }) : {
     gate: async () => null,
     undo: async () => ({ status: "error", elapsedMs: 0 }),
@@ -286,6 +298,7 @@ function createApp(window: AppWindow = {}, config: AppConfig = createConfig()) {
       draw();
     },
     async ask(question: string) {
+      stream = null;
       asked = view!.session.controller.ask(question);
       await settle(() => !!stream);
     },
@@ -296,7 +309,7 @@ function createApp(window: AppWindow = {}, config: AppConfig = createConfig()) {
       stream!.emit({
         seq,
         type: "tool-call",
-        turnId: "turn-1",
+        turnId: activeTurnId,
         toolCallId: `call-${seq}`,
         name,
         args,
@@ -310,7 +323,7 @@ function createApp(window: AppWindow = {}, config: AppConfig = createConfig()) {
     },
     async finish() {
       seq += 1;
-      stream!.emit({ seq, type: "done", turnId: "turn-1", reason: "complete" });
+      stream!.emit({ seq, type: "done", turnId: activeTurnId, reason: "complete" });
       stream!.finish();
       await asked;
     },
@@ -566,6 +579,226 @@ test("the Ask tab finds a layout named like a device-only account and continues 
   expect(app.posted[2]).toMatchObject({ status: "ok", result: { activeLayoutName: "Rates" } });
   await app.finish();
   expect(session.controller.getState().turns[0]?.status).toBe("complete");
+});
+
+test("two Cloud accounts on one local profile only see their own signed-in broker records plus shared local and legacy ones in Ask", async () => {
+  const socket = globalThis.WebSocket;
+  installTestWebSocket();
+  try {
+    const config = createConfig();
+    const signedInProfile = {
+      id: "signed-in-ibkr",
+      brokerType: "signed-in",
+      label: "Interactive Brokers",
+      connectionMode: "ibkr",
+      config: {},
+      enabled: true,
+    };
+    config.brokerInstances = [signedInProfile];
+    config.portfolios = [
+      { id: "manual-shared", name: "Shared Manual", currency: "USD" },
+      { id: "broker:signed-in-ibkr:LEGACY-1", name: "Legacy Core", currency: "USD", brokerId: "ibkr", brokerInstanceId: "signed-in-ibkr", brokerAccountId: "LEGACY-1" },
+      { id: "broker:signed-in-ibkr:ACCT-A", name: "Account A Margin", currency: "USD", brokerId: "ibkr", brokerInstanceId: "signed-in-ibkr", brokerAccountId: "ACCT-A", cloudAccountId: "account-a" },
+      { id: "broker:signed-in-ibkr:ACCT-B", name: "Account B Roth", currency: "USD", brokerId: "ibkr", brokerInstanceId: "signed-in-ibkr", brokerAccountId: "ACCT-B", cloudAccountId: "account-b" },
+    ];
+    const pfPane = createPaneInstance("portfolio-list", {
+      instanceId: "macro:pf",
+      binding: { kind: "none" },
+      params: { portfolioId: "broker:signed-in-ibkr:ACCT-A" },
+    });
+    pfPane.settings = { visibleCollectionIds: ["manual-shared", "broker:signed-in-ibkr:ACCT-A", "broker:signed-in-ibkr:ACCT-B"] };
+    config.layouts[1]!.layout.instances.push(pfPane);
+
+    // Round-trip persisted snapshots through account-cache as a shared local profile does across restarts/account switches.
+    const resources = new MemoryResourceStore();
+    const fakeSignedInAdapter = {
+      id: "signed-in",
+      name: "Signed-in",
+      configSchema: [],
+      validate: async () => true,
+      listAccounts: async () => [],
+    } as unknown as BrokerAdapter;
+    persistBrokerAccounts(resources, signedInProfile, fakeSignedInAdapter, [
+      { accountId: "LEGACY-1", name: "Legacy Core", currency: "USD", source: "cloud" },
+      { accountId: "ACCT-A", name: "Account A Margin", currency: "USD", source: "cloud", cloudAccountId: "account-a" },
+      { accountId: "ACCT-B", name: "Account B Roth", currency: "USD", source: "cloud", cloudAccountId: "account-b" },
+    ]);
+    const loadedAccounts = loadPersistedBrokerAccountMap(
+      resources,
+      config.brokerInstances,
+      new Map([["signed-in", fakeSignedInAdapter]]),
+    );
+
+    const dataForA = buildASKGUserData({ config, brokerAccounts: loadedAccounts, accountId: "account-a" });
+    expect(dataForA?.portfolios?.map((entry) => entry.id)).toEqual([
+      "manual-shared",
+      "broker:signed-in-ibkr:LEGACY-1",
+      "broker:signed-in-ibkr:ACCT-A",
+    ]);
+    expect(dataForA?.brokerAccounts?.map((entry) => entry.id)).toEqual(["LEGACY-1", "ACCT-A"]);
+
+    const dataForB = buildASKGUserData({ config, brokerAccounts: loadedAccounts, accountId: "account-b" });
+    expect(dataForB?.portfolios?.map((entry) => entry.id)).toEqual([
+      "manual-shared",
+      "broker:signed-in-ibkr:LEGACY-1",
+      "broker:signed-in-ibkr:ACCT-B",
+    ]);
+    expect(dataForB?.brokerAccounts?.map((entry) => entry.id)).toEqual(["LEGACY-1", "ACCT-B"]);
+
+    // Pane attachments for another Cloud account's portfolio or account id are kept local.
+    const attachment = (portfolio: string) => ({
+      ...attachPane({
+        paneId: "portfolio", paneType: "portfolio", title: "Portfolio", code: "PORT", symbol: null,
+        args: { portfolio }, visibleText: "Holdings", personal: true,
+      }),
+      consent: "granted" as const,
+    });
+    const scopeB = askHiddenBrokerScope(config, { brokerAccounts: loadedAccounts, accountId: "account-b" });
+    expect(attachedPaneContext(attachment("broker:signed-in-ibkr:ACCT-A"), scopeB)).toEqual({});
+    expect(attachedPaneContext(attachment("ACCT-A"), scopeB)).toEqual({});
+    expect(attachedPaneContext(attachment("broker:signed-in-ibkr:ACCT-B"), scopeB)).toMatchObject({
+      layout: { attachedPane: { arguments: { portfolio: "broker:signed-in-ibkr:ACCT-B" } } },
+    });
+    expect(attachedPaneContext(attachment("broker:signed-in-ibkr:LEGACY-1"), scopeB)).toMatchObject({
+      layout: { attachedPane: { arguments: { portfolio: "broker:signed-in-ibkr:LEGACY-1" } } },
+    });
+
+    // Account B reading resources through the Ask tab never sees Account A's portfolios, snapshots, or layout refs.
+    apiClient.setSessionToken("token-b");
+    apiClient.restoreCachedUser({ ...verifiedUser, id: "account-b" });
+    const app = createApp({ fullView: true }, config);
+    app.dispatch({ type: "SET_BROKER_ACCOUNTS", instanceId: signedInProfile.id, accounts: loadedAccounts[signedInProfile.id]! });
+    await app.ask("Inspect my portfolios and accounts");
+    await app.tool("app.get_resource", { resource: "app://config" });
+    await app.tool("app.get_resource", { resource: "app://accounts" });
+    await app.tool("app.get_resource", { resource: "app://layouts" });
+
+    expect((app.posted[0]?.result as unknown as AppConfig).portfolios.map((entry) => entry.id)).toEqual([
+      "manual-shared",
+      "broker:signed-in-ibkr:LEGACY-1",
+      "broker:signed-in-ibkr:ACCT-B",
+    ]);
+    expect(app.posted[1]?.result).toEqual([
+      expect.objectContaining({
+        brokerInstanceId: "signed-in-ibkr",
+        portfolioIds: ["broker:signed-in-ibkr:LEGACY-1", "broker:signed-in-ibkr:ACCT-B"],
+        accounts: [
+          expect.objectContaining({ accountId: "LEGACY-1" }),
+          expect.objectContaining({ accountId: "ACCT-B" }),
+        ],
+      }),
+    ]);
+    const macroLayout = (app.posted[2]?.result as Array<Record<string, any>>)[1]!;
+    const macroPf = macroLayout.layout.instances.find((pane: Record<string, any>) => pane.instanceId === "macro:pf");
+    expect(macroPf.params).not.toHaveProperty("portfolioId");
+    expect(macroPf.settings).toEqual({ visibleCollectionIds: ["manual-shared", "broker:signed-in-ibkr:ACCT-B"] });
+    await app.finish();
+  } finally {
+    apiClient.setSessionToken(null);
+    apiClient.dispose();
+    globalThis.WebSocket = socket;
+  }
+});
+
+test("a hidden full-window Ask tab gates tool frames without breaking layout.switch from the Ask tab", async () => {
+  const app = createApp({ fullView: true });
+  expect(app.state.activeFullViewId).toBe(ASK_FULL_VIEW);
+  await app.ask("Work while hidden, then switch layouts");
+
+  // User hides the Ask tab manually: read and write tool frames are denied without mutating state.
+  app.dispatch({ type: "CLOSE_FULL_VIEW" });
+  expect(app.state.activeFullViewId).toBeNull();
+  await app.tool("app.get_resource", { resource: "app://layouts" });
+  await app.tool("layout.new", { name: "Should Not Exist" });
+  await app.tool("layout.switch", { index: 1 });
+  expect(app.posted[0]).toMatchObject({ status: "denied" });
+  expect(app.posted[1]).toMatchObject({ status: "denied" });
+  expect(app.posted[2]).toMatchObject({ status: "denied" });
+  expect(app.state.config.layouts.map((entry) => entry.name)).toEqual(["Main", "Macro"]);
+  expect(app.state.config.activeLayoutIndex).toBe(0);
+
+  // Returning to the Ask tab allows tools again, and layout.switch from Ask still continues its turn.
+  app.dispatch({ type: "OPEN_FULL_VIEW", id: ASK_FULL_VIEW });
+  app.session?.noteFullViewShown?.();
+  await app.tool("app.get_resource", { resource: "app://layouts" });
+  expect(app.posted[3]).toMatchObject({ status: "ok" });
+
+  await app.tool("layout.switch", { index: 1 });
+  expect(app.posted[4]).toMatchObject({ status: "ok", result: { activeLayoutIndex: 1, activeLayoutName: "Macro" } });
+  expect(app.state.activeFullViewId).toBeNull();
+
+  await app.tool("layout.new", { name: "Rates" });
+  expect(app.posted[5]).toMatchObject({ status: "ok", result: { activeLayoutName: "Rates" } });
+  await app.finish();
+
+  // After the turn ends, a new turn while the Ask tab is still hidden cannot run tools.
+  await app.ask("Run another tool while still hidden");
+  await app.tool("app.get_resource", { resource: "app://layouts" });
+  expect(app.posted[6]).toMatchObject({ status: "denied" });
+  await app.finish();
+});
+
+test("app://config, app://layouts and app://accounts filter device-only broker ids without refusing resources", async () => {
+  const config = createConfig();
+  config.brokerInstances = [
+    { id: "local-only-ibkr", brokerType: "ibkr", label: DEVICE_ONLY_ACCOUNT.name, localOnly: true, config: {} },
+    { id: "shared-ibkr", brokerType: "ibkr", label: "Shared IBKR", config: {} },
+  ];
+  config.portfolios = [
+    { id: "private-holdings", name: DEVICE_ONLY_ACCOUNT.name, currency: "USD", brokerInstanceId: "local-only-ibkr", brokerAccountId: DEVICE_ONLY_ACCOUNT.accountId },
+    { id: "shared-holdings", name: "Shared Holdings", currency: "USD", brokerInstanceId: "shared-ibkr", brokerAccountId: "shared-acc" },
+    { id: "manual-holdings", name: DEVICE_ONLY_ACCOUNT.name, currency: "USD" },
+  ];
+  const layout = config.layouts[1]!;
+  layout.name = DEVICE_ONLY_ACCOUNT.name;
+  const portfolio = createPaneInstance("portfolio-list", {
+    instanceId: "macro:portfolio",
+    binding: { kind: "none" },
+    params: { collectionId: "private-holdings" },
+  });
+  portfolio.title = DEVICE_ONLY_ACCOUNT.name;
+  portfolio.settings = { visibleCollectionIds: ["private-holdings", "manual-holdings"] };
+  layout.layout.instances.push(portfolio);
+  layout.paneState = {
+    "macro:portfolio": {
+      collectionId: "private-holdings",
+      portfolioSourceId: "private-holdings",
+      collectionSorts: {
+        "private-holdings": { key: "value", dir: "desc" },
+        "manual-holdings": { key: "symbol", dir: "asc" },
+      },
+    },
+  };
+
+  const app = createApp({ fullView: true }, config);
+  app.dispatch({ type: "SET_BROKER_ACCOUNTS", instanceId: "local-only-ibkr", accounts: [DEVICE_ONLY_ACCOUNT] });
+  app.dispatch({ type: "SET_BROKER_ACCOUNTS", instanceId: "shared-ibkr", accounts: [{ accountId: "shared-acc", name: "Shared Account", currency: "USD" }] });
+  await app.ask("Check config, layouts and accounts");
+
+  await app.tool("app.get_resource", { resource: "app://config" });
+  await app.tool("app.get_resource", { resource: "app://layouts" });
+  await app.tool("app.get_resource", { resource: "app://accounts" });
+
+  expect(app.posted[0]).toMatchObject({ status: "ok" });
+  expect((app.posted[0]?.result as unknown as AppConfig).brokerInstances.map((entry) => entry.id)).toEqual(["shared-ibkr"]);
+  expect((app.posted[0]?.result as unknown as AppConfig).portfolios.map((entry) => entry.id)).toEqual(["shared-holdings", "manual-holdings"]);
+
+  expect(app.posted[1]).toMatchObject({ status: "ok" });
+  const macroLayout = (app.posted[1]?.result as Array<Record<string, any>>)[1]!;
+  expect(macroLayout.name).toBe(DEVICE_ONLY_ACCOUNT.name);
+  const filteredPane = macroLayout.layout.instances.find((pane: Record<string, any>) => pane.instanceId === "macro:portfolio");
+  expect(filteredPane.title).toBe(DEVICE_ONLY_ACCOUNT.name);
+  expect(filteredPane.params).not.toHaveProperty("collectionId");
+  expect(filteredPane.settings).toEqual({ visibleCollectionIds: ["manual-holdings"] });
+  expect(macroLayout.paneState["macro:portfolio"]).toEqual({
+    collectionSorts: { "manual-holdings": { key: "symbol", dir: "asc" } },
+  });
+
+  expect(app.posted[2]).toMatchObject({
+    status: "ok",
+    result: [expect.objectContaining({ brokerInstanceId: "shared-ibkr", portfolioIds: ["shared-holdings"] })],
+  });
+  await app.finish();
 });
 
 describe("an Ask Gloom answer and the layout on screen", () => {

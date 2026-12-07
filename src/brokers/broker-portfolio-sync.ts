@@ -129,27 +129,35 @@ function updateBrokerPortfolioSource(
   brokerId: string,
   brokerAccountId?: string,
   syncedAt?: number,
+  cloudAccountId?: string,
 ): Portfolio {
   const lastSyncedAt = syncedAt ?? portfolio.lastSyncedAt;
+  const prefer = shouldPreferBrokerInstance(config, portfolio, instance);
+  const nextInstanceId = prefer ? instance.id : portfolio.brokerInstanceId ?? instance.id;
+  const nextCloudAccountId = nextInstanceId === instance.id
+    ? (isSignedInBrokerProfile(instance) ? (cloudAccountId ?? portfolio.cloudAccountId) : undefined)
+    : portfolio.cloudAccountId;
   if (
-    !shouldPreferBrokerInstance(config, portfolio, instance)
+    !prefer
     && portfolio.brokerId
     && portfolio.brokerAccountId
     && portfolio.brokerInstanceId
     && portfolio.lastSyncedAt === lastSyncedAt
+    && portfolio.cloudAccountId === nextCloudAccountId
   ) {
     return portfolio;
   }
 
-  return {
+  const next: Portfolio = {
     ...portfolio,
     brokerId: portfolio.brokerId ?? brokerId,
-    brokerInstanceId: shouldPreferBrokerInstance(config, portfolio, instance)
-      ? instance.id
-      : portfolio.brokerInstanceId ?? instance.id,
+    brokerInstanceId: nextInstanceId,
     brokerAccountId: portfolio.brokerAccountId ?? brokerAccountId,
     lastSyncedAt,
   };
+  if (nextCloudAccountId) next.cloudAccountId = nextCloudAccountId;
+  else delete next.cloudAccountId;
+  return next;
 }
 
 export function ensureBrokerPortfolio(
@@ -161,10 +169,11 @@ export function ensureBrokerPortfolio(
   brokerAccountId?: string,
   syncedAt?: number,
   brokerId = instance.brokerType,
+  cloudAccountId?: string,
 ): AppConfig {
   const existing = config.portfolios.find((portfolio) => portfolio.id === portfolioId);
   if (existing) {
-    const updated = updateBrokerPortfolioSource(config, existing, instance, brokerId, brokerAccountId, syncedAt);
+    const updated = updateBrokerPortfolioSource(config, existing, instance, brokerId, brokerAccountId, syncedAt, cloudAccountId);
     return updated === existing
       ? config
       : {
@@ -184,6 +193,7 @@ export function ensureBrokerPortfolio(
         brokerId,
         brokerInstanceId: instance.id,
         brokerAccountId,
+        ...(isSignedInBrokerProfile(instance) && cloudAccountId ? { cloudAccountId } : {}),
         lastSyncedAt: syncedAt,
       },
     ],

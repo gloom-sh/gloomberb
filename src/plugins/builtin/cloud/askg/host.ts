@@ -3,6 +3,7 @@ import type { TickerRepository } from "../../../../data/ticker-repository";
 import type { AssetDataRouter } from "../../../../sources/provider-router";
 import type { MarketContext } from "../../../../cli/types";
 import type { AppConfig } from "../../../../types/config";
+import type { BrokerAccount } from "../../../../types/trading";
 import type { PaneFunctionCatalog } from "../../../../cli/pane-functions/catalog";
 import { resolvePaneFunction } from "../../../../cli/pane-functions/resolver";
 import { capabilityPluginState } from "../../../../cli/pane-functions/capabilities";
@@ -48,6 +49,8 @@ export interface ASKGToolExecutorOptions {
   manifest: ASKGClientManifest;
   /** Keeps the undo tokens. */
   undoManager?: ASKGUndoManager;
+  brokerAccounts?: Readonly<Record<string, readonly BrokerAccount[]>>;
+  accountId?: string;
 }
 
 export function createASKGRendererToolExecutor({
@@ -55,6 +58,8 @@ export function createASKGRendererToolExecutor({
   remoteHandler,
   manifest,
   undoManager,
+  brokerAccounts,
+  accountId,
 }: ASKGToolExecutorOptions): ASKGToolExecutor | null {
   const registry = getSharedRegistry();
   if (!registry) return null;
@@ -64,6 +69,8 @@ export function createASKGRendererToolExecutor({
     context: marketContextFromRegistry(registry, config),
     remoteHandler,
     ...(undoManager ? { undoManager } : {}),
+    ...(brokerAccounts ? { brokerAccounts } : {}),
+    ...(accountId !== undefined ? { accountId } : {}),
   });
 }
 

@@ -1,3 +1,4 @@
+import { getVerifiedCloudSession } from "../api-client/verified-session";
 import { logFailure } from "../utils/log-failure";
 import type { AppResourceStorePort, AppTickerRepositoryPort } from "../core/app-service-ports";
 import { persistBrokerAccounts } from "./account-cache";
@@ -36,6 +37,8 @@ export interface SyncBrokerInstanceArgs {
   resources?: AppResourceStorePort;
   signal?: AbortSignal;
   deferPersistence?: boolean;
+  /** Cloud account owning a signed-in broker sync; defaults to the active verified session. */
+  cloudAccountId?: string;
 }
 
 /** The app as it is when a sync commits, which may be seconds after the sync read it. */
@@ -196,6 +199,7 @@ export async function syncBrokerInstance({
   resources,
   signal,
   deferPersistence = false,
+  cloudAccountId,
 }: SyncBrokerInstanceArgs): Promise<SyncBrokerInstanceResult> {
   const instance = getBrokerInstance(config.brokerInstances, instanceId);
   if (!instance) {
@@ -254,6 +258,15 @@ export async function syncBrokerInstance({
     positions = positions.filter((position) => !position.accountId || !heldUnderOwnNumber.has(position.accountId));
   }
 
+  const ownerAccountId = isSignedInBrokerProfile(instance)
+    ? (cloudAccountId ?? getVerifiedCloudSession()?.accountId ?? undefined)
+    : undefined;
+  if (ownerAccountId && brokerAccounts.length > 0) {
+    brokerAccounts = brokerAccounts.map((account) => (
+      account.cloudAccountId === ownerAccountId ? account : { ...account, cloudAccountId: ownerAccountId }
+    ));
+  }
+
   const accountMetadata = new Map(
     brokerAccounts.map((account) => [
       account.accountId,
@@ -293,6 +306,7 @@ export async function syncBrokerInstance({
       accountId,
       syncedAt,
       portfolioBrokerId,
+      ownerAccountId,
     );
     if (isHeldByOtherSignedInProfile(ensured, portfolioId, instance)) {
       heldElsewhere.add(portfolioId);

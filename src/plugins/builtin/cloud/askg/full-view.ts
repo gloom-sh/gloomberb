@@ -18,7 +18,7 @@ import { getCurrentPluginTarget } from "../../../current-target";
  * While it is on, a question typed at the command bar and a pane asked about
  * open it, in place of the floating window.
  */
-const ASK_FULL_VIEW_ID = "ask";
+export const ASK_FULL_VIEW_ID = "ask";
 /** The pane instance the full view is; in no layout. */
 export const ASKG_FULL_VIEW_PANE_ID = "askg:full-view";
 /** The Gloom Cloud plugin's setting that turns the tab on. */

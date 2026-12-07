@@ -46,6 +46,14 @@ import {
   type AppliedUndo,
   type InProcessRemoteControlHandler,
 } from "./undo";
+import type { BrokerAccount } from "../../../../types/trading";
+import {
+  askHiddenBrokerScope,
+  filterAskConfig,
+  filterAskTickerStore,
+  filterAskValue,
+  type AskHiddenBrokerScope,
+} from "./broker-scope";
 import { logFailure } from "../../../../utils/log-failure";
 import { describeConfirmedOperation, FieldEdits, planUiCall, UiCallRefusal, type UiCallPlan } from "../terminal-relay/policy";
 
@@ -71,6 +79,8 @@ export interface ASKGToolExecutorDependencies {
   remoteHandler: InProcessRemoteControlHandler;
   headlessExecutor?: HeadlessToolExecutor;
   undoManager?: ASKGUndoManager;
+  brokerAccounts?: Readonly<Record<string, readonly BrokerAccount[]>>;
+  accountId?: string;
   now?: () => number;
 }
 
@@ -263,13 +273,37 @@ function inferRemoteRowCount(value: unknown): number | undefined {
   return 1;
 }
 
+function inferFilteredHeadlessRowCount(value: unknown, fallback: number): number {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return fallback;
+  const record = value as Record<string, unknown>;
+  if (Array.isArray(record.rows)) return record.rows.length;
+  if (Array.isArray(record.items)) return record.items.length;
+  if (Array.isArray(record.sections)) {
+    return record.sections.reduce((count: number, section: unknown) => {
+      if (!section || typeof section !== "object" || Array.isArray(section)) return count;
+      const entry = section as Record<string, unknown>;
+      if (Array.isArray(entry.rows)) return count + entry.rows.length;
+      if (Array.isArray(entry.entries)) return count + entry.entries.length;
+      return count;
+    }, 0);
+  }
+  return fallback;
+}
+
 /**
  * An app resource or operation result as an assistant may read it, by the
  * same rules as the terminal relay: configuration without its credentials
- * and broker settings, and no secret-named or typed-password value anywhere.
+ * and broker settings, without device-only or other-account broker references,
+ * and no secret-named or typed-password value anywhere.
  */
-function redactRemoteData(binding: RemoteToolBinding, args: Record<string, JsonValue>, data: unknown): unknown {
-  return redactRelayResult(binding.kind === "resource" ? redactResource(String(args.resource), data) : data);
+function redactRemoteData(
+  binding: RemoteToolBinding,
+  args: Record<string, JsonValue>,
+  data: unknown,
+  hiddenScope: AskHiddenBrokerScope | null,
+): unknown {
+  const scoped = filterAskValue(data, hiddenScope);
+  return redactRelayResult(binding.kind === "resource" ? redactResource(String(args.resource), scoped) : scoped);
 }
 
 /**
@@ -324,13 +358,30 @@ async function runWithDeadline<T>(
  * session. The CLI's `withPersistedCloudSession` is for processes that start
  * signed out, and it reads `process.env`, which the desktop and web views lack.
  */
+function scopedHeadlessContext(
+  context: MarketContext,
+  hiddenScope: AskHiddenBrokerScope | null,
+): MarketContext {
+  if (!hiddenScope || !context?.config) return context;
+  const config = filterAskConfig(context.config, hiddenScope);
+  const store = filterAskTickerStore(context.store, hiddenScope);
+  if (config === context.config && store === context.store) return context;
+  return {
+    ...context,
+    config,
+    ...(store ? { store } : {}),
+  };
+}
+
 function defaultHeadlessExecutor(
   registry: PaneFunctionCatalog,
   context: MarketContext,
+  hiddenScope: AskHiddenBrokerScope | null,
 ): HeadlessToolExecutor {
+  const effectiveContext = scopedHeadlessContext(context, hiddenScope);
   return async ({ name, args, manifest, signal }) => {
     const rawArgument = rawArgumentFor(manifest, args);
-    const resolved = await resolvePaneFunction(registry, context, {
+    const resolved = await resolvePaneFunction(registry, effectiveContext, {
       target: name,
       arg: rawArgument,
       options: optionArgsFor(manifest, args),
@@ -342,7 +393,7 @@ function defaultHeadlessExecutor(
       watermark: null,
       requireBotSafe: false,
     }, { strictHeadlessOptions: true });
-    const loaded = await loadResolvedHeadlessPaneModel(resolved, context, rawArgument, signal);
+    const loaded = await loadResolvedHeadlessPaneModel(resolved, effectiveContext, rawArgument, signal);
     const result = compactHeadlessResult(loaded);
     return {
       result: serializeHeadlessPaneResult(loaded.definition, result),
@@ -372,8 +423,12 @@ export function createASKGToolExecutor(
 ): ASKGToolExecutor {
   const manifests = new Map(dependencies.manifests.map((manifest) => [manifest.name, manifest]));
   const now = dependencies.now ?? Date.now;
+  const hiddenScope = askHiddenBrokerScope(dependencies.context?.config, {
+    brokerAccounts: dependencies.brokerAccounts,
+    accountId: dependencies.accountId,
+  });
   const executeHeadless = dependencies.headlessExecutor
-    ?? defaultHeadlessExecutor(dependencies.registry, dependencies.context);
+    ?? defaultHeadlessExecutor(dependencies.registry, dependencies.context, hiddenScope);
   const undoManager = dependencies.undoManager ?? new ASKGUndoManager(dependencies.remoteHandler);
 
   const readResource = async (resource: string, signal?: AbortSignal): Promise<unknown> => {
@@ -478,13 +533,17 @@ export function createASKGToolExecutor(
       const value = await runWithDeadline(async (signal): Promise<ExecutionValue> => {
         if (manifest.source === "headless") {
           const loaded = await executeHeadless({ name: call.name, args: call.args, manifest, signal });
+          const filteredResult = filterAskValue(loaded.result, hiddenScope);
+          const rowCount = filteredResult === loaded.result
+            ? loaded.rowCount
+            : inferFilteredHeadlessRowCount(filteredResult, loaded.rowCount);
           const errors = loaded.errors?.filter(Boolean) ?? [];
           return {
-            status: errors.length > 0 ? (loaded.rowCount > 0 ? "partial" : "error") : "ok",
-            result: loaded.result,
-            rowCount: loaded.rowCount,
+            status: errors.length > 0 ? (rowCount > 0 ? "partial" : "error") : "ok",
+            result: filteredResult,
+            rowCount,
             ...(errors.length > 0 ? {
-              truncated: loaded.rowCount > 0,
+              truncated: rowCount > 0,
               note: summarizeToolWarnings(errors),
             } : {}),
           };
@@ -515,7 +574,7 @@ export function createASKGToolExecutor(
         if (!response.ok) {
           return {
             status: "error",
-            result: redactRemoteData(binding, call.args, { code: response.error.code, ...(response.error.details !== undefined ? { details: response.error.details } : {}) }),
+            result: redactRemoteData(binding, call.args, { code: response.error.code, ...(response.error.details !== undefined ? { details: response.error.details } : {}) }, hiddenScope),
             note: toolErrorNote(response.error.message),
           };
         }
@@ -528,10 +587,11 @@ export function createASKGToolExecutor(
             undoNote = capToolNote(`Undo is unavailable: ${toolErrorNote(error)}`);
           }
         }
+        const filteredData = redactRemoteData(binding, call.args, response.data, hiddenScope);
         return {
           status: "ok",
-          result: redactRemoteData(binding, call.args, response.data),
-          rowCount: inferRemoteRowCount(response.data),
+          result: filteredData,
+          rowCount: inferRemoteRowCount(filteredData),
           ...(undoNote ? { note: undoNote } : {}),
           ...(response.rev ? { rev: response.rev } : response.state?.rev ? { rev: response.state.rev } : {}),
           ...(undoToken ? { undoToken } : {}),

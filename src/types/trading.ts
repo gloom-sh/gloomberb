@@ -75,6 +75,8 @@ export interface BrokerAccount {
   currency?: string;
   /** "cloud" is a connection held by the user's Gloom Cloud account. */
   source?: "gateway" | "flex" | "cloud";
+  /** Local owner tag for a snapshot fetched through a signed-in Cloud broker; omitted on local and legacy snapshots. */
+  cloudAccountId?: string;
   /** The account's own number at its brokerage, for one held through an aggregator (SnapTrade). */
   brokerageAccountId?: string;
   /**
