@@ -3,9 +3,11 @@
 // close its change line names, for any listing or currency pair. One goes off
 // once per session and arms itself again for the next one.
 import { changeBasisLabel, quoteChangeBasis, type QuoteChangeBasis } from "../../../../market-data/market/change-basis";
-import { getActiveQuoteDisplay } from "../../../../market-data/market/status";
+import { getActiveQuoteDisplay, getRegularSessionDisplay, quoteSessionStateLabel } from "../../../../market-data/market/status";
 import { quoteTradingDay } from "../../../../market-data/quotes/day-range";
 import type { Quote } from "../../../../types/financials";
+import { alertQuoteObservationTime } from "./quotes";
+import { regularSessionAlertQuote } from "./session";
 import type { AlertCondition, AlertRule } from "./types";
 
 /**
@@ -95,10 +97,11 @@ const ISO_DAY = /^\d{4}-\d{2}-\d{2}$/;
  * close it is measured from. A coin's move from 00:00 UTC is that day's, one
  * over 24 hours the UTC day's. Null for a quote with no move.
  */
-export function readMove(quote: Quote, now = Date.now()): MoveReading | null {
-  const percent = getActiveQuoteDisplay(quote)?.changePercent ?? quote.changePercent;
+export function readMove(quote: Quote, now = Date.now(), { regularHoursOnly = false }: { regularHoursOnly?: boolean } = {}): MoveReading | null {
+  const display = regularHoursOnly ? getRegularSessionDisplay(quote) : getActiveQuoteDisplay(quote);
+  const percent = display?.changePercent ?? (regularHoursOnly ? Number.NaN : quote.changePercent);
   if (!Number.isFinite(percent)) return null;
-  const basis = quoteChangeBasis(quote, { session: "active" });
+  const basis = quoteChangeBasis(quote, { session: regularHoursOnly ? "regular" : "active" });
   if (!basis) return null;
   const session = "date" in basis ? basis.date : basis.kind === "utc day" || basis.kind === "24h" ? utcDay(now) : null;
   return { percent, basis, session, day: moveDayOf(quote, basis, now) };
@@ -152,7 +155,9 @@ export function moveReached(alert: Pick<AlertRule, "condition" | "targetPrice">,
  * Gloom Cloud. Returns the rule with its reading, and whether it went off now.
  */
 export function judgeMove(alert: AlertRule, quote: Quote, now = Date.now()): { alert: AlertRule; fired: boolean; reading: MoveReading | null } {
-  const reading = readMove(quote, now);
+  const effectiveQuote = alert.regularHoursOnly ? regularSessionAlertQuote(quote) : quote;
+  if (!effectiveQuote) return { alert, fired: false, reading: null };
+  const reading = readMove(effectiveQuote, now, { regularHoursOnly: alert.regularHoursOnly });
   if (!reading) return { alert, fired: false, reading };
   let next: AlertRule = { ...alert, lastCheckedPrice: reading.percent, lastMoveBasis: reading.basis };
   const last = lastFiredSession(alert);
@@ -160,7 +165,13 @@ export function judgeMove(alert: AlertRule, quote: Quote, now = Date.now()): { a
   if (next.status === "triggered" && reading.session && (!last || reading.session > last)) next = { ...next, status: "active", triggeredAt: undefined };
   // A session it already went off in, as a dated reading says, never sets it off again.
   const wentOff = !!reading.session && !!last && reading.session <= last && next.moveSession != null;
-  const fired = next.status === "active" && !wentOff && moveReached(next, reading.percent);
+  // A closed session whose print predates arming (e.g. creating an alert over the weekend or before Monday open)
+  // must not fire immediately on the prior session's move; stay armed for the next session.
+  const closed = quoteSessionStateLabel(effectiveQuote, now) === "CLOSED";
+  const observedAt = alertQuoteObservationTime(effectiveQuote);
+  const armedAt = alert.armedAt ?? alert.createdAt;
+  const priorClosedSession = closed && (observedAt == null || observedAt <= armedAt);
+  const fired = next.status === "active" && !wentOff && !priorClosedSession && moveReached(next, reading.percent);
   if (fired) {
     const day = reading.day && (!alert.moveDay || reading.day > alert.moveDay) ? { moveDay: reading.day } : {};
     next = { ...next, status: "triggered", triggeredAt: now, moveSession: firedSession(alert, reading, now), ...day };

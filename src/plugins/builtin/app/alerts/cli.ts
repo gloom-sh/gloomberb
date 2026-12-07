@@ -19,7 +19,8 @@ import { resolvePersistedCloudSessionToken } from "../../../../cli/pane-function
 import type { ConfigContext } from "../../../../cli/types";
 import { checkedWhenSignedIn, NEEDS_SIGN_IN, needsSignInNote } from "./event-rows";
 import { checkedOnlyWithPro, checksProRules, NEEDS_PRO, needsProNote, savedWithoutProNote } from "./pro-rules";
-import { acceptsAlertSession, alertSessionLabel } from "./session";
+import { acceptsAlertSession, alertSessionLabel, regularSessionAlertQuote } from "./session";
+import { controlledSpotRateNote, fxSymbolSpotRate } from "../../../../market-data/depositary-pair";
 import { OCC_CONTRACT, occContractExample, occFormText, parseLooseOptionContract, resolveLooseOptionContract, type LooseOptionContract } from "./option-contract";
 import { CLI_COMMAND_GROUPS } from "../../../../cli/help";
 import { dryRunNote } from "../../../../cli/helpers";
@@ -1083,10 +1084,16 @@ export const alertsCliCommand: CliCommandDef = {
         failWith(error);
       }
     }
-    if (request?.kind === "price" && priced && acceptsAlertSession(sessionRule, priced.quote) && !isQuoteStaleForCurrentSession(priced.quote)) {
+    if (request?.kind === "price" && priced && !isQuoteStaleForCurrentSession(priced.quote)) {
       // The price it is added at is its first reading and the baseline a crossing is measured from, as Add Alert keeps it.
-      const price = lastPrice(priced.quote);
-      if (price != null) reading = quoteAlertFields({ ...priced.quote, price }, now);
+      // For `--session regular` outside regular hours, record the settled regular close so the alert never sits at "not checked yet".
+      const effectiveQuote = sessionRule.regularHoursOnly
+        ? regularSessionAlertQuote(priced.quote)
+        : (() => {
+            const price = lastPrice(priced.quote);
+            return price != null ? { ...priced.quote, price } : null;
+          })();
+      reading = effectiveQuote ? quoteAlertFields(effectiveQuote, now) : alertQuoteListingFields(priced.quote);
     } else if (request?.kind === "price" && priced && sessionRule.regularHoursOnly) {
       reading = alertQuoteListingFields(priced.quote);
     }
@@ -1106,7 +1113,13 @@ export const alertsCliCommand: CliCommandDef = {
       && !listedSymbol.includes(":") && !PAIR_SHAPE.test(listedSymbol)
       ? await withMarketData(ctx, (market) => sameNameSeriesNote(listedSymbol, priced, market.findCatalogSeriesNamed?.(listedSymbol), request))
       : null;
-    let read = [...priced?.notes ?? [], ...coinNote ? [coinNote] : [], ...futureNote ? [futureNote] : [], ...seriesNote ? [seriesNote] : [], ...benchmarkNotes, ...penceNote ? [penceNote] : []];
+    const fxControlNote = priced
+      ? (() => {
+          const control = fxSymbolSpotRate(priced.quote.symbol || priced.listing.symbol, priced.listing.exchange || priced.quote.listingExchangeName || priced.quote.exchangeName);
+          return control ? controlledSpotRateNote([control.currency]) : null;
+        })()
+      : null;
+    let read = [...priced?.notes ?? [], ...coinNote ? [coinNote] : [], ...futureNote ? [futureNote] : [], ...seriesNote ? [seriesNote] : [], ...benchmarkNotes, ...penceNote ? [penceNote] : [], ...fxControlNote ? [fxControlNote] : []];
     let newEventRule: EventAlertRule | null = null;
     let newResearchRule: EventAlertRule | null = null;
     // A contract typed loosely is the one listed contract it names, read from the chain; one past its expiry is
@@ -1246,7 +1259,13 @@ export const alertsCliCommand: CliCommandDef = {
       const waiting = rows.filter((row) => row.status === NEEDS_SIGN_IN).length;
       // The Pro note `alerts add` prints, once for the list: options flow and IV spikes are checked only with Pro.
       const proRules = events.rules.filter(checkedOnlyWithPro);
+      const fxControlNotes = [...new Set(alerts.flatMap((alert) => {
+        const control = fxSymbolSpotRate(alert.symbol, alert.exchange || alert.lastQuoteExchange);
+        const note = control ? controlledSpotRateNote([control.currency]) : null;
+        return note ? [note] : [];
+      }))];
       const allWarnings = [...(alertsError ? [alertsError] : []), ...(events.error ? [events.error] : []), ...warnings, ...cloud.warning ? [cloud.warning] : [],
+        ...fxControlNotes,
         ...waiting ? [needsSignInNote(waiting)] : [],
         ...proRules.length ? [needsProNote(proRules, rows.filter((row) => row.status === NEEDS_PRO).length)] : []];
       ctx.printResult({ data: rows, ...(allWarnings.length ? { warnings: allWarnings } : {}) }, {
@@ -1347,7 +1366,12 @@ export const alertsCliCommand: CliCommandDef = {
         // One entry for the add, however many alerts it made: "109 move alerts up 3.00% on Book's listings: 1605:JPX, … and 106 more".
         if (plan.added.length === 1) record("created", plan.added[0]!);
         else if (plan.added.length > 1) record("created", bulkMoveLogRule(plan.added, moves.watchlist));
-        const notes = [...request.readAs ? [request.readAs] : [], ...moves.listings.flatMap((entry) => entry.notes ?? [])];
+        const moveFxNotes = [...new Set(plan.added.flatMap((alert) => {
+          const control = fxSymbolSpotRate(alert.symbol, alert.exchange || alert.lastQuoteExchange);
+          const note = control ? controlledSpotRateNote([control.currency]) : null;
+          return note ? [note] : [];
+        }))];
+        const notes = [...request.readAs ? [request.readAs] : [], ...moves.listings.flatMap((entry) => entry.notes ?? []), ...moveFxNotes];
         if (single) {
           const alert = plan.added[0]!;
           const nowText = moveNowText(alert, now);
@@ -1398,8 +1422,9 @@ export const alertsCliCommand: CliCommandDef = {
         const alreadyMet = alert.metric
           ? levelAlreadyMet(alert.condition, alert.lastCheckedPrice, alert.lastCheckedTarget)
           : levelAlreadyMet(alert.condition, checkedPrice, alert.targetPrice);
+        const regularClosed = !!alert.regularHoursOnly && !!priced && !acceptsAlertSession(sessionRule, priced.quote);
         const level = alert.metric?.kind === "close_ma" ? "it" : alert.metric ? String(alert.targetPrice) : alertPriceText(alert, alert.targetPrice);
-        const met = alreadyMet ? `, already ${alert.condition} ${level}${daily ? "" : ", so it goes off at the next check"}` : "";
+        const met = alreadyMet ? `, already ${alert.condition} ${level}${daily ? "" : regularClosed ? ", so it goes off at the next regular session" : ", so it goes off at the next check"}` : "";
         const goesOffThen = daily && alreadyMet ? ` It goes off then if it is still ${alert.condition}.` : "";
         const notes = [
           alert.metric ? unread ? `Not read yet: ${unread.replace(/\.$/, "")}.` : `${metricReadingNote(alert)}${met}.`

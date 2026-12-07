@@ -1,4 +1,4 @@
-import { MISSING_VALUE, formatSignificant } from "../../../../utils/format";
+import { MISSING_VALUE, formatNumber, formatSignificant } from "../../../../utils/format";
 import { closeBasis, metricName, metricReadingText, rotationQuadrant, type AlertMetric, type MetricReading } from "./metric-model";
 import { moveBasisText, movePercentText, moveTargetText, moveTriggerLabel } from "./move";
 import { formatMarketPrice } from "../../../../market-data/market/format";
@@ -33,8 +33,22 @@ export function formatMetricReading(metric: AlertMetric, reading: Pick<MetricRea
 
 export function formatAlertHistoryValue(value: number | null, kind: string, unit: string): string | null {
   if (value == null || !Number.isFinite(value)) return null;
-  const figure = kind === "rs_ratio" ? formatSignificant(value) : String(Number(value.toFixed(4)));
-  return `${figure}${unit === "%" ? "%" : unit ? ` ${unit}` : ""}`;
+  if (kind === "rs_ratio") return `${formatSignificant(value)}${unit ? ` ${unit}` : ""}`;
+  if (unit === "%") {
+    return kind === "move" ? movePercentText(value) : `${formatNumber(value, 2)}%`;
+  }
+  if (kind === "price" || /^[A-Z]{3}$/.test(unit)) {
+    const currency = /^[A-Z]{3}$/.test(unit) ? unit : undefined;
+    // Preserve sub-cent FX precision on small rates (e.g. GBP/USD 1.33702) while formatting larger monetary figures cleanly (1,622.75 ARS).
+    const fxPrecision = Math.abs(value) > 0 && Math.abs(value) < 10 && Math.abs(value - Number(value.toFixed(2))) > 1e-6;
+    const figure = formatMarketPrice(value, {
+      ...(fxPrecision ? { assetCategory: "CURRENCY" } : { minimumFractionDigits: 2 }),
+      ...(currency ? { currency } : {}),
+    });
+    return `${figure}${unit ? ` ${unit}` : ""}`;
+  }
+  const figure = formatNumber(value, 2);
+  return `${figure}${unit ? ` ${unit}` : ""}`;
 }
 
 /**
@@ -97,6 +111,13 @@ export function alertMinute(time: number | null | undefined): string {
   return time != null && Number.isFinite(time) && time > 0 ? `${readerDate(time)} ${formatReaderClock(time)}` : MISSING_VALUE;
 }
 
+/** Session marker appended to a quote timestamp: AH/pre/ovn for extended prints, "close" only for regular closes. */
+function quoteTimeSuffix(alert: Pick<AlertRule, "lastQuoteSession" | "lastQuoteClosed" | "metric">): string {
+  if (alert.metric) return "";
+  if (alert.lastQuoteSession) return ` ${EXTENDED_SESSION_MARKS[alert.lastQuoteSession]}`;
+  return alert.lastQuoteClosed ? " close" : "";
+}
+
 /**
  * The Quote cell: when the quote it was checked on is from, to the minute on
  * the reader's clock and marked ◷ when the feed was delayed (◷2026-11-21 07:20), a settled
@@ -112,7 +133,7 @@ export function formatQuoteChecked(alert: AlertRule): string {
   if (basis) return `on ${basis}`;
   if (alert.lastCheckError) return /\bstale\b/i.test(alert.lastCheckError) ? "Stale" : "No quote";
   // The quote's own time, never its age: a compliance record reads the instant the level was judged on.
-  if (alert.lastQuoteUpdatedAt) return `${alert.lastQuoteSource === "delayed" ? "◷" : ""}${alertMinute(alert.lastQuoteUpdatedAt)}${alert.lastQuoteClosed ? " close" : ""}`;
+  if (alert.lastQuoteUpdatedAt) return `${alert.lastQuoteSource === "delayed" ? "◷" : ""}${alertMinute(alert.lastQuoteUpdatedAt)}${quoteTimeSuffix(alert)}`;
   if (alert.lastCheckedAt) return `Checked ${relativeTime(alert.lastCheckedAt)}`;
   return NOT_CHECKED_YET;
 }
@@ -127,7 +148,7 @@ export function quoteCheckedValue(alert: AlertRule): string | null {
   if (basis && alert.lastDailyClose && !alert.lastCheckError) return alert.lastDailyClose;
   if (basis || alert.lastCheckError || !alert.lastQuoteUpdatedAt) return null;
   const at = isoUtc(alert.lastQuoteUpdatedAt);
-  return at ? `${alert.lastQuoteSource === "delayed" ? "◷" : ""}${at}${alert.lastQuoteClosed ? " close" : ""}` : null;
+  return at ? `${alert.lastQuoteSource === "delayed" ? "◷" : ""}${at}${quoteTimeSuffix(alert)}` : null;
 }
 
 /**
@@ -141,7 +162,8 @@ export function quoteAsOfText(alert: AlertRule): string {
   if (basis && alert.lastDailyClose) return `${alert.lastDailyClose} ${basis === "weekly close" ? "weekly close" : "close"}`;
   if (!basis && alert.lastQuoteUpdatedAt) {
     const feed = quoteSourceWords(alert.lastQuoteSource);
-    return `${isoUtc(alert.lastQuoteUpdatedAt)}${alert.lastQuoteClosed ? " · closed" : ""}${feed ? ` · ${feed}` : ""}`;
+    const session = alert.lastQuoteSession ? ` · ${EXTENDED_PRINT_WORDS[alert.lastQuoteSession]}` : alert.lastQuoteClosed ? " · closed" : "";
+    return `${isoUtc(alert.lastQuoteUpdatedAt)}${session}${feed ? ` · ${feed}` : ""}`;
   }
   return formatQuoteChecked(alert);
 }

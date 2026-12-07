@@ -47,7 +47,7 @@ export async function resolveAlertListing(
   const fail = (message: string, details?: string): never => {
     throw new AlertListingRefusal(message, details);
   };
-  const quoted = await requireQuotedListing(typed, exchange, deps, { fail }, "alerts add");
+  const quoted = await requireQuotedListing(typed, exchange, deps, { fail }, "alerts add", options.retry);
   // What became of the symbol is a note beside the alert; a lookup that fails leaves the alert as `quote` reads it.
   const fate = await alertListingNotes(quoted, typed, exchange, deps, options).catch((error: unknown) => {
     if (error instanceof AlertListingRefusal) throw error;

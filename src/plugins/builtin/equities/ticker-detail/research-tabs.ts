@@ -23,7 +23,8 @@ export const TICKER_RESEARCH_BUILTIN_TABS: TickerResearchTabDef[] = [
     name: "Statements",
     order: 20,
     component: FinancialsResearchTab,
-    isVisible: ({ financials }) => !!financials?.quote?.delisting || hasStatementFinancials(financials),
+    isVisible: ({ financials, instrumentKind }) =>
+      instrumentKind === "equity" || !!financials?.quote?.delisting || hasStatementFinancials(financials),
   },
   {
     // Shown for listings with a depositary receipt pair or China A/H/D multi-class lines.

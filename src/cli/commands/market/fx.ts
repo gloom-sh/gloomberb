@@ -15,6 +15,7 @@ import { rowsFreshness } from "../../freshness";
 import { readFxQuoteRate, fxPairListing, fxQuoteRateObservation, fxQuoteRateMove, METAL_NAMES } from "../../fx-quote-rate";
 import { quoteBarNotes } from "../../../market-data/quotes/intraday-bar";
 import { isPesoDollarPair, loadPesoDollarRates, pesoDollarRatesJson, pesoDollarRateLines } from "../../peso-dollar-rates";
+import { controlledSpotRate, controlledSpotRateNote } from "../../../market-data/depositary-pair";
 import { providerMissReason } from "../../../sources/provider-errors";
 import type { MarketContext } from "../../types";
 import { errorMessage } from "../../quote-answer";
@@ -376,8 +377,10 @@ export async function runFx(rawArgs: string[], ctx: Parameters<CliCommandDef["ex
           : simple.length === 1 ? [`${simple[0]} earns simple interest`] : [],
       ].join(", ");
       // A currency typed as its name (yen) says which code it was read as, as the spot answer does.
+      const forwardControl = controlledSpotRateNote([currency, baseCurrency]);
       const forwardWarnings = [
         ...request.readAs ?? [], ...rateNotes, ...staleRates,
+        ...forwardControl ? [forwardControl] : [],
         ...fxDefaultUsdWarning(toUsdByDefault && amount != null, currency, args[0]!.trim(), ` --forward ${tenor.label}`, true),
         ...carryConversion && "missing" in carryConversion ? [carryConversion.missing] : [],
       ];
@@ -432,6 +435,7 @@ export async function runFx(rawArgs: string[], ctx: Parameters<CliCommandDef["ex
     const peso = isPesoDollarPair(currency, baseCurrency)
       ? await loadPesoDollarRates((targets) => market.dataProvider.getQuotesBatch(targets, { forceRefresh: ctx.cliOptions.refresh }))
       : null;
+    const spotControl = !peso ? controlledSpotRate([currency, baseCurrency]) : null;
     if (peso && peso.missing.length > 0) warnings.push(`No price for ${peso.missing.join(", ")}, so the rates from ${peso.missing.length === 1 ? "it are" : "them are"} left out.`);
     // A cross says so, naming the dollar pairs it is read from: the pair has no quote of its own.
     // A metal with no spot quote is priced from its continuous future, and says which month and price that is.
@@ -441,9 +445,9 @@ export async function runFx(rawArgs: string[], ctx: Parameters<CliCommandDef["ex
       ...move ? [describeFxMove(currency, baseCurrency, rate, move)] : [],
       ...quoted?.viaUsd ? [describeFxLegs(quoted.quotes)] : [],
       ...metal ? [metalFutureText(METAL_NAMES[metal]!.toLowerCase(), quoted!.derivedFrom!, quoted!.quotes[0]?.quote)] : [],
-      ...peso ? [`${peso.spotKind} rate`] : [],
+      ...peso ? [`${peso.spotKind} rate`] : spotControl ? [`${spotControl.currency} ${spotControl.kind} rate`] : [],
     ].join("  ·  ");
-    ctx.printResult({ data: [peso ? { ...row, ...pesoDollarRatesJson(peso) } : row], freshness, warnings: warnings.length > 0 ? warnings : undefined }, {
+    ctx.printResult({ data: [peso ? { ...row, ...pesoDollarRatesJson(peso) } : spotControl ? { ...row, spotKind: spotControl.kind } : row], freshness, warnings: warnings.length > 0 ? warnings : undefined }, {
       // The conversion, then the rate it used; the source line under it dates that rate.
       text: () => [
         // A minor unit says what one of it is, the conversion's step to its major currency, without an amount too.

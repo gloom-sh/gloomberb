@@ -8,6 +8,7 @@ import { canonicalExchange } from "../../../../utils/exchanges";
 import { futuresContractByWord } from "../../../../market-data/futures-board";
 import { isFuturesInstrument } from "../../../../market-data/futures-contract";
 import { readMove } from "./move";
+import { regularSessionAlertQuote } from "./session";
 import type { AlertRule } from "./types";
 import { createBaseConverter } from "../../../../cli/base-converter";
 import { baseConversionLabel } from "../../../../cli/base-conversion-label";
@@ -147,9 +148,14 @@ export function printedBeforeLastCheck(
  * A move rule's fields from a quote: those a price rule takes, with the
  * reading the quote's move (in percent) and the close it is measured from.
  */
-export function moveQuoteFields(quote: Quote, checkedAt = Date.now()): ReturnType<typeof quoteAlertFields> & Pick<AlertRule, "lastMoveBasis"> {
-  const reading = readMove(quote, checkedAt);
-  return { ...quoteAlertFields(quote, checkedAt), lastCheckedPrice: reading?.percent, lastMoveBasis: reading?.basis };
+export function moveQuoteFields(
+  quote: Quote,
+  checkedAt = Date.now(),
+  { regularHoursOnly = false }: { regularHoursOnly?: boolean } = {},
+): ReturnType<typeof quoteAlertFields> & Pick<AlertRule, "lastMoveBasis"> {
+  const effectiveQuote = regularHoursOnly ? regularSessionAlertQuote(quote) ?? quote : quote;
+  const reading = readMove(effectiveQuote, checkedAt, { regularHoursOnly });
+  return { ...quoteAlertFields(effectiveQuote, checkedAt), lastCheckedPrice: reading?.percent, lastMoveBasis: reading?.basis };
 }
 
 export function quoteErrorAlertFields(

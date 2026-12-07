@@ -483,8 +483,10 @@ export function buildOverviewStats({
   }
   if (netIncome != null) {
     const net = money(netIncome);
-    stats.push({ label: fundamentals?.netIncomeBasis === "common" ? "Income to Common Shareholders" : "Net Income", ...net, ...(!incomeCurrency && !end
-      ? { detail: ["currency and period unsourced", "basis unsourced"] } : {}) });
+    const through = end && ISO_DATE.test(end) && !net.detail ? [formatDay(end), formatDay(end, "no-year")] : null;
+    stats.push({ label: fundamentals?.netIncomeBasis === "common" ? "Income to Common Shareholders" : "Net Income", ...net,
+      ...(through ? { detail: [`TTM to ${through[0]}`, ...through.map((day) => `to ${day}`)] }
+        : !incomeCurrency && !end ? { detail: ["currency and period unsourced", "basis unsourced"] } : {}) });
   }
   if (fundamentals?.freeCashFlow != null) {
     const currency = (fundamentals.freeCashFlowCurrency === undefined ? fundamentals.financialCurrency : fundamentals.freeCashFlowCurrency)?.trim();

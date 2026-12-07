@@ -125,3 +125,56 @@ test("multi-symbol monthly history keeps forming-bar period-to-date freshness li
     setSystemTime();
   }
 });
+
+test("quote deduplicates bare-vs-explicit BYMA lines, aligns closed Updated labels, and labels ARS FX official wholesale", async () => {
+  setSystemTime(new Date("2026-12-07T00:40:00Z"));
+  try {
+    const fridayClose = Date.parse("2026-12-04T21:00:00Z");
+    const fridayAh = Date.parse("2026-12-05T00:59:00Z");
+    const quotesByKey: Record<string, TickerFinancials["quote"]> = {
+      YPFD: { symbol: "YPFD", name: "YPF S.A.", price: 5825, currency: "ARS", change: -50, changePercent: -0.85, listingExchangeName: "BYMA", exchangeName: "BYMA", marketState: "CLOSED", regularClose: 5825, changeSessionDate: "2026-12-04", regularCloseSessionDate: "2026-12-04", lastUpdated: fridayClose },
+      "YPFD.BA": { symbol: "YPFD.BA", name: "YPF S.A.", price: 5825, currency: "ARS", change: -50, changePercent: -0.85, listingExchangeName: "BYMA", exchangeName: "BYMA", marketState: "CLOSED", regularClose: 5825, changeSessionDate: "2026-12-04", regularCloseSessionDate: "2026-12-04", lastUpdated: fridayClose },
+      "USDARS=X": { symbol: "USDARS=X", name: "USD/ARS", price: 1622.292, currency: "ARS", change: 1.5, changePercent: 0.09, listingExchangeName: "CCY", exchangeName: "CCY", marketState: "REGULAR", lastUpdated: fridayClose },
+      YPF: { symbol: "YPF", name: "YPF S.A.", price: 33.80, currency: "USD", regularClose: 33.25, regularChange: 0.77, regularChangePercent: 2.37, previousClose: 32.48, change: 1.32, changePercent: 4.05, postMarketPrice: 33.80, postMarketChange: 0.55, postMarketChangePercent: 1.65, listingExchangeName: "NYSE", exchangeName: "NYSE", marketState: "CLOSED", changeSessionDate: "2026-12-04", regularCloseSessionDate: "2026-12-04", lastUpdated: fridayAh },
+      GGAL: { symbol: "GGAL", name: "Grupo Financiero Galicia", price: 48.10, currency: "USD", regularClose: 48.10, regularChange: 0.60, regularChangePercent: 1.26, previousClose: 47.50, change: 0.60, changePercent: 1.26, listingExchangeName: "NASDAQ", exchangeName: "NASDAQ", marketState: "CLOSED", changeSessionDate: "2026-12-04", regularCloseSessionDate: "2026-12-04", lastUpdated: fridayClose },
+    };
+    const dataProvider = createTestDataProvider({
+      getQuotesBatch: async (targets) => targets.map((target) => ({ target, quote: quotesByKey[target.symbol] ?? quotesByKey[target.symbol.split(":")[0]!] ?? null })),
+      getQuote: async (symbol) => quotesByKey[symbol] ?? quotesByKey[symbol.split(":")[0]!]!,
+      search: async (query) => query === "YPFD" ? [{ providerId: "test", symbol: "YPFD", name: "YPF S.A.", exchange: "BYMA", currency: "ARS", type: "Common Stock" }] : [],
+    });
+
+    // Bare YPFD + YPFD.BA + YPFD:BYMA collapse to one row after quote resolution.
+    const dupCli = createTestCliContext({ dataProvider }, { format: "text" });
+    await marketDataCliCommands.find((entry) => entry.name === "quote")!.execute(["YPFD", "YPFD.BA", "YPFD:BYMA"], dupCli.context);
+    const dupOut = dupCli.printed[0]!;
+    expect(dupOut.result.data).toHaveLength(1);
+    expect(dupOut.result.warnings?.join("\n")).toContain("quoted once");
+
+    // Closed US stocks with and without AH prints share the same "Fri 4 Dec close" Updated basis, and ARS FX flags official wholesale.
+    const usCli = createTestCliContext({ dataProvider }, { format: "text" });
+    await marketDataCliCommands.find((entry) => entry.name === "quote")!.execute(["YPF", "GGAL", "USDARS=X"], usCli.context);
+    const usOut = usCli.printed[0]!;
+    const rows = usOut.options!.rows!(usOut.result.data) as Array<{ symbol: string; nominalLabel?: string }>;
+    expect(rows.find((row) => row.symbol === "YPF")?.nominalLabel).toBe("Fri 4 Dec close");
+    expect(rows.find((row) => row.symbol === "GGAL")?.nominalLabel).toBe("Fri 4 Dec close");
+    expect(usOut.result.warnings).toContain("ARS rate is the official wholesale rate.");
+
+    // Cross-currency ARS FX (fx SGD/ARS) labels the ARS official wholesale rate in text and JSON.
+    const fxQuotes: Record<string, TickerFinancials["quote"]> = {
+      "USDSGD=X": { symbol: "USDSGD=X", name: "USD/SGD", price: 1.34, currency: "SGD", change: 0, changePercent: 0, listingExchangeName: "CCY", exchangeName: "CCY", marketState: "REGULAR", lastUpdated: fridayClose },
+      "USDARS=X": { symbol: "USDARS=X", name: "USD/ARS", price: 1622.292, currency: "ARS", change: 0, changePercent: 0, listingExchangeName: "CCY", exchangeName: "CCY", marketState: "REGULAR", lastUpdated: fridayClose },
+    };
+    const fxProvider = createTestDataProvider({
+      getQuotesBatch: async (targets) => targets.map((target) => ({ target, quote: fxQuotes[target.symbol] ?? null })),
+      getExchangeRate: async (code) => (code === "SGD" ? 1 / 1.34 : code === "ARS" ? 1 / 1622.292 : 1),
+    });
+    const fxCli = createTestCliContext({ dataProvider: fxProvider, config: { baseCurrency: "USD" } }, { format: "text" });
+    await marketDataCliCommands.find((entry) => entry.name === "fx")!.execute(["SGD/ARS"], fxCli.context);
+    const fxOut = fxCli.printed[0]!;
+    expect(plainText(fxOut.options!.text!(fxOut.result.data))).toContain("ARS official wholesale rate");
+    expect(fxOut.result.data[0]).toMatchObject({ spotKind: "official wholesale" });
+  } finally {
+    setSystemTime();
+  }
+});

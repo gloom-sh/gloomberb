@@ -5,7 +5,8 @@ import { relativeAlertText } from "./metric-command";
 import { levelAlertStoreKey, readLevelAlertStores } from "./storage";
 import { Box, type ScrollBoxRenderable, TextAttributes } from "../../../../ui";
 import { Button, DetailScrollBody, KeyValueRow, Notice, PaneStatusBody, PaneFooterScope, QueryBar, usePaneTabs, confirmDialog, DataTableStackView, usePaneFooter, type DataTableCell, type DataTableColumn, type DataTableKeyEvent } from "../../../../components";
-import { alertSessionLabel } from "./session";
+import { alertSessionLabel, regularSessionAlertQuote } from "./session";
+import { fxSymbolSpotRate } from "../../../../market-data/depositary-pair";
 import { usePluginPaneState, usePluginState, usePluginAppActions, usePluginConfigState } from "../../../runtime";
 import { EventAlertsPane } from "./events-pane";
 import { AlertStarterButtons } from "./starter-buttons";
@@ -32,6 +33,7 @@ import { MOVE_CHECKS_KEY, readMoveChecks, withMoveChecks } from "./move-checks";
 import { ALERT_TABS, ALERTS_KEY } from "./constants";
 import {
   alertListing,
+  alertReadingCurrency,
   conditionLabel,
   formatAlertDistance,
   formatAlertTargetPrice,
@@ -64,6 +66,7 @@ import { apiClient } from "../../../../api-client";
 type AlertColumnId =
   | "status"
   | "symbol"
+  | "currency"
   | "metric"
   | "current"
   | "target"
@@ -80,6 +83,8 @@ const ALERT_COLUMNS: AlertColumn[] = [
   { id: "status", label: "State", width: 9, align: "left" },
   // Wide enough for a listing kept with its venue (7203:JPX).
   { id: "symbol", label: "Symbol", width: 9, align: "left" },
+  // Always visible beside Symbol so ARS and USD lines on the same exchange (GGAL:BYMA vs GGALC:BYMA) stay distinct.
+  { id: "currency", label: "Cur", width: 4, align: "left" },
   { id: "metric", label: "Measure", width: 14, align: "left" },
   // Current and Target are one width, so a price reads the same in both, separators kept to 100,000.00. Together
   // they take no more than before, and at 640 px Quote's heading stays clear of the edge.
@@ -120,12 +125,14 @@ function AlertDetail({ alert, scrollRef }: { alert: AlertRule; scrollRef: RefObj
     ? alert.lastCheckError.includes(alert.symbol) ? alert.lastCheckError : `${alert.symbol}: ${alert.lastCheckError}`
     : null;
   const basis = alert.metric ? closeBasis(alert.metric) : null;
+  const fxControl = fxSymbolSpotRate(alert.symbol, alert.exchange || alert.lastQuoteExchange);
   return (
     <DetailScrollBody ref={scrollRef} resetScrollKey={alert.id}>
       <Box flexDirection="column">
         {reason ? <Box paddingBottom={1}><Notice tone="warning">{reason}</Notice></Box> : null}
         <KeyValueRow {...DETAIL_ROW} label="State" value={alert.status === "triggered" ? "Triggered" : "Active"} tone={alert.status === "triggered" ? "positive" : "muted"} />
         <KeyValueRow {...DETAIL_ROW} label="Listing" value={listingWithCurrency(alertListing(alert), alert.lastQuoteCurrency)} />
+        {fxControl ? <KeyValueRow {...DETAIL_ROW} label="Rate basis" value={`${fxControl.kind[0]!.toUpperCase()}${fxControl.kind.slice(1)} rate`} tone="muted" /> : null}
         <KeyValueRow {...DETAIL_ROW} label="Session" value={alertSessionLabel(alert)} />
         {/* With no quote the reason above says why; the price and its distance wait for one. */}
         {basis ? <KeyValueRow {...DETAIL_ROW} label="Close date" value={alert.lastDailyClose ?? `Awaiting ${basis}`} /> : null}
@@ -269,8 +276,12 @@ function PriceAlertsPane({ focused, width, height }: PaneProps) {
     if (alert.status !== "active") return alert;
     const quote = streamedAlertQuote(resolveEntryData(liveEntries.get(buildQuoteKey(alertInstrument(alert)))));
     if (!quote) return alert;
+    const effective = alert.regularHoursOnly ? regularSessionAlertQuote(quote) : quote;
+    if (!effective) return alert;
     // A move rule reads the quote's move, measured from the close its change line names.
-    return alert.move ? { ...alert, ...moveQuoteFields(quote, quote.receivedAt) } : { ...alert, ...quoteAlertFields(quote, quote.receivedAt) };
+    return alert.move
+      ? { ...alert, ...moveQuoteFields(effective, quote.receivedAt, { regularHoursOnly: alert.regularHoursOnly }) }
+      : { ...alert, ...quoteAlertFields(effective, quote.receivedAt) };
   }), [liveEntries, rows]);
 
   const savePaneAlerts = useCallback((id: string, next: (current: AlertRule[]) => AlertRule[]): string | null => {
@@ -397,10 +408,15 @@ function PriceAlertsPane({ focused, width, height }: PaneProps) {
   // same persisted store, so the pane never fetches on its own.
 
   // A quote one alert could not get shows on that alert's row (Current and Quote), not here.
+  const fxControl = useMemo(
+    () => rows.map((alert) => fxSymbolSpotRate(alert.symbol, alert.exchange || alert.lastQuoteExchange)).find((item) => item != null) ?? null,
+    [rows],
+  );
   usePaneFooter("alerts", () => ({
-    info: storeError
-      ? [{ id: "store-error", parts: [{ text: storeError, tone: "warning" as const }] }]
-      : [],
+    info: [
+      ...(storeError ? [{ id: "store-error", parts: [{ text: storeError, tone: "warning" as const }] }] : []),
+      ...(fxControl ? [{ id: "rate-kind", parts: [{ text: `${fxControl.currency}: ${fxControl.kind}`, tone: "muted" as const }] }] : []),
+    ],
     hints: [
       // What a rule that went off is for comes first, so a narrow pane keeps it in sight.
       ...(rows[selectedIdx]?.status === "triggered"
@@ -437,6 +453,7 @@ function PriceAlertsPane({ focused, width, height }: PaneProps) {
     rows.length,
     startAddAlert,
     storeError,
+    fxControl,
   ]);
 
   useEffect(() => {
@@ -482,6 +499,8 @@ function PriceAlertsPane({ focused, width, height }: PaneProps) {
           color: colors.textBright,
           attributes: TextAttributes.BOLD,
         };
+      case "currency":
+        return { text: alertReadingCurrency(alert) ?? MISSING_VALUE, color: colors.textDim };
       case "metric":
         return { text: measureLabel(alert) };
       case "current":

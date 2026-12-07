@@ -13,6 +13,7 @@ import type { FuturesContractTermsPayload } from "../../../api-client/futures-cu
 import { loadFuturesContractTerms, isFuturesInstrument, futuresContractLines } from "../../../market-data/futures-contract";
 import { heldCurrencyUnit } from "../../../utils/currency-units";
 import { quotedFxPair } from "../../../utils/currency-pair";
+import { controlledSpotRate } from "../../../market-data/depositary-pair";
 import type { AppConfig } from "../../../types/config";
 import { decimalPlaces, cleanFloat32Price } from "../../../utils/float32-price";
 import type { Quote, FinancialStatement, TickerFinancials, CompanyProfile } from "../../../types/financials";
@@ -523,7 +524,9 @@ export function conversionNotes(toBase: ReportBaseConverter, currencies: Readonl
     .map(({ currency, baseCurrency, rate, asOf, stale }) => {
       rates.noted.add(currency);
       const quoted = quotedFxPair(currency, baseCurrency, rate);
+      const control = controlledSpotRate([currency, baseCurrency]);
+      const rateKind = control ? ` (${control.kind})` : "";
       const except = rates.boughtAt.has(currency) ? ", except a cost basis at the rate it was bought at" : "";
-      return `${baseCurrency} figures at ${quoted.pair} ${formatFxRate(quoted.rate)}${asOf != null ? `, as of ${formatTimestamp(asOf)}` : ", time unavailable"}${stale ? " (stale)" : ""}${except}.`;
+      return `${baseCurrency} figures at ${quoted.pair} ${formatFxRate(quoted.rate)}${rateKind}${asOf != null ? `, as of ${formatTimestamp(asOf)}` : ", time unavailable"}${stale ? " (stale)" : ""}${except}.`;
     });
 }

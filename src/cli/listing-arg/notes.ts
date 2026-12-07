@@ -19,6 +19,7 @@ import { isFuturesInstrument } from "../../market-data/futures-contract";
 import { savedAbroadForBareSymbol } from "../../tickers/search/bare-symbol";
 import { listingSuffixCandidate } from "../../sources/listing-symbols";
 import { isCurrencyPairListing } from "../../utils/fx-market-hours";
+import { isCurrencyCode } from "../../utils/currency-pair";
 import { notTheCoinNote, coinElsewhereNote } from "../commands/crypto-hints";
 import { commandWord } from "../../utils/shell-word";
 import { type CliListing, type ListingArg, type ListingDataRequest, type ListingForLoad, MAX_OTHER_LISTINGS, type OtherListingsMessage, UNLISTED_TYPES, failIfNotTraded, isNoProviderError, listingIdentity, loadListingQuote, venueKey } from "./parse";
@@ -340,8 +341,24 @@ export async function bareListingVenues(
  */
 function retryCommand(request: Pick<ListingDataRequest, "command" | "retry">, key: string): string | null {
   if (request.retry !== undefined) return request.retry?.(commandWord(key)) ?? null;
-  const [command, ...options] = request.command.split(" ");
-  return ["gloom", command, commandWord(key), ...options].join(" ");
+  const tokens = request.command.split(" ").filter(Boolean);
+  const optionAt = tokens.findIndex((token, index) => index > 0 && token.startsWith("-"));
+  const prefix = optionAt < 0 ? tokens : tokens.slice(0, optionAt);
+  const options = optionAt < 0 ? [] : tokens.slice(optionAt);
+  return ["gloom", ...prefix, commandWord(key), ...options].join(" ");
+}
+
+// Quoted as dollars per unit (EURUSD=X); every other currency as units per dollar (USDARS=X).
+const FX_DOLLARS_PER_UNIT = new Set(["EUR", "GBP", "AUD", "NZD"]);
+
+/** Suggests the USD FX pair when a bare ISO currency code (e.g. ARS, MXN) collides with equity listings. */
+function currencyPairTryLine(symbol: string, request: ListingDataRequest): { line: string; symbol: string } | null {
+  const code = symbol.trim().toUpperCase();
+  if (code === "USD" || !/^[A-Z]{3}$/.test(code) || !isCurrencyCode(code)) return null;
+  const fxSymbol = FX_DOLLARS_PER_UNIT.has(code) ? `${code}USD=X` : `USD${code}=X`;
+  const pairLabel = FX_DOLLARS_PER_UNIT.has(code) ? `${code}/USD` : `USD/${code}`;
+  const retry = retryCommand(request, fxSymbol);
+  return { symbol: fxSymbol, line: `${fxSymbol} ${pairLabel} FX pair${retry ? ` (try: ${retry})` : ""}` };
 }
 
 /**
@@ -366,8 +383,9 @@ export function describeOtherListings(
 ): OtherListingsMessage | null {
   // BRENT's listings are two ETPs: Brent crude itself is the future BZ=F, offered beside them.
   const future = futuresTryLine(listing.symbol, request, { words: true });
+  const fxPair = currencyPairTryLine(listing.symbol, request);
   const offered = others.filter((venue) => !without.includes(venue));
-  if (offered.length === 0 && !future && without.length === 0) return null;
+  if (offered.length === 0 && !future && !fxPair && without.length === 0) return null;
   const name = resolved?.name || listing.saved?.metadata.name?.trim() || "";
   const lines = offered.slice(0, MAX_OTHER_LISTINGS).map((venue) => {
     const key = venueKey(listing.symbol, venue);
@@ -376,6 +394,7 @@ export function describeOtherListings(
   });
   if (offered.length > MAX_OTHER_LISTINGS) lines.push(`and ${offered.length - MAX_OTHER_LISTINGS} more: gloom search ${listing.symbol}`);
   if (future) lines.push(future);
+  if (fxPair) lines.push(fxPair.line);
   // Every other listing was asked and had nothing: they are named as such, with nothing to try.
   const heading = choose ? "Listings" : lines.length === 0 ? `No ${request.noun} on its other listings either` : "Other listings";
   const named = lines.length === 0 ? without : offered;
@@ -392,7 +411,11 @@ export function describeOtherListings(
       : `${listing.symbol} resolved to ${name ? `${name} (${exchange})` : exchange}, which has no ${request.noun}.`,
     details,
     heading,
-    listings: [...named.map((venue) => venueKey(listing.symbol, venue)), ...future ? [(futuresContractByCode(listing.symbol) ?? futuresContractByWord(listing.symbol))!.symbol] : []],
+    listings: [
+      ...named.map((venue) => venueKey(listing.symbol, venue)),
+      ...future ? [(futuresContractByCode(listing.symbol) ?? futuresContractByWord(listing.symbol))!.symbol] : [],
+      ...fxPair ? [fxPair.symbol] : [],
+    ],
     choices: offered.slice(0, MAX_OTHER_LISTINGS).map((venue) => ({ key: venueKey(listing.symbol, venue), name: venue.name || null })),
     choose,
   };

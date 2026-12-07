@@ -89,7 +89,12 @@ const BOARD_COLUMNS: HeadlessPaneColumn[] = [
   surpriseColumn("epsSurprise", "EPS surp"),
   { key: "revenueEstimate", header: "Sales est", align: right, format: (value, row) => {
     const text = moneyText(num(value));
-    return typeof row.revenueEstimateCurrency === "string" && text !== MISSING_VALUE ? `${text} ${row.revenueEstimateCurrency}` : text;
+    const currency = typeof row.revenueEstimateCurrency === "string"
+      ? row.revenueEstimateCurrency
+      : row.currency == null && typeof row.revenueCurrency === "string" && row.revenueCurrency !== "USD"
+        ? "USD"
+        : null;
+    return currency && text !== MISSING_VALUE ? `${text} ${currency}` : text;
   } },
   { key: "impliedMove", header: "Implied", align: right, format: (value) => impliedText(num(value)) },
   { key: "averageMove", header: "Avg move", align: right, format: (value) => moveSize(num(value)) },
@@ -142,7 +147,12 @@ const HISTORY_COLUMNS: HeadlessPaneColumn[] = [
   surpriseColumn("epsSurprise", "EPS surp"),
   { key: "revenueEstimate", header: "Sales est", align: right, format: (value, row) => {
     const text = moneyText(num(value));
-    return typeof row.revenueEstimateCurrency === "string" && text !== MISSING_VALUE ? `${text} ${row.revenueEstimateCurrency}` : text;
+    const currency = typeof row.revenueEstimateCurrency === "string"
+      ? row.revenueEstimateCurrency
+      : row.currency == null && typeof row.revenueCurrency === "string" && row.revenueCurrency !== "USD"
+        ? "USD"
+        : null;
+    return currency && text !== MISSING_VALUE ? `${text} ${currency}` : text;
   } },
   // A US listing that reports its revenue in another currency: the figure in that currency, labelled.
   { key: "revenueActual", header: "Sales act", align: right, format: (value, row) => {

@@ -256,6 +256,17 @@ function TextField({ item }: { item: HostQueryBarItem }) {
       >
         {item.node}
       </div>
+      {item.submitLabel && item.onSubmit ? (
+        <button
+          type="button"
+          className="gloom-qb-clear"
+          aria-label={`${item.submitLabel} ${item.label}`}
+          onMouseDown={(event) => { event.preventDefault(); event.stopPropagation(); }}
+          onClick={(event) => { event.stopPropagation(); item.onSubmit?.(); }}
+        >
+          {item.submitLabel}
+        </button>
+      ) : null}
       {item.narrowing ? (
         <span
           className="gloom-qb-reset"

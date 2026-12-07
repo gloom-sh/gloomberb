@@ -625,4 +625,47 @@ test("withFiledTrailingIncome aligns undated headline revenue and profit margin 
   expect(noAnalystCoverageText("D05:XSES")).not.toContain("XSES");
   expect(noAnalystActionsText("D05:XSES", "SGX")).toContain("D05:SGX");
   expect(noAnalystActionsText("D05:XSES", "SGX")).not.toContain("XSES");
+
+  // US-listed ADR (YPF) reconciles undated company totals with 4 filed 6-K/20-F quarters in USD.
+  const ypf = createTestFinancials({
+    quote: createTestQuote({ symbol: "YPF", listingExchangeName: "NYSE", currency: "USD", price: 33.25, isDepositaryReceipt: true, adrRatio: 10 }),
+    financialCurrency: "USD",
+    fundamentals: {
+      revenue: 20.34e9,
+      netIncome: 1.90e9,
+      financialCurrency: "USD",
+      isDepositaryReceipt: true,
+      adrRatio: 10,
+    },
+    quarterlyStatements: [
+      { date: "2026-09-30", currency: "USD", totalRevenue: 5.75e9, netIncome: 0.62e9 },
+      { date: "2026-06-30", currency: "USD", totalRevenue: 5.65e9, netIncome: 0.54e9 },
+      { date: "2026-03-31", currency: "USD", totalRevenue: 5.52e9, netIncome: 0.48e9 },
+      { date: "2025-12-31", currency: "USD", totalRevenue: 5.70e9, netIncome: 0.51e9 },
+    ],
+  });
+  const ypfAligned = withFiledTrailingIncome(ypf, now);
+  expect(ypfAligned.fundamentals?.revenue).toBeCloseTo(22.62e9, -6);
+  expect(ypfAligned.fundamentals?.trailingPeriodEnd).toBe("2026-09-30");
+
+  // Foreign local bank with wider gross/net revenue divergence (GGAL:BYMA, ~1.68x) aligns and dates TTM.
+  const ggal = createTestFinancials({
+    quote: createTestQuote({ symbol: "GGAL", listingExchangeName: "BYMA", currency: "ARS", price: 4805 }),
+    financialCurrency: "ARS",
+    fundamentals: {
+      revenue: 5.90e12,
+      netIncome: 427.82e9,
+      financialCurrency: "ARS",
+    },
+    quarterlyStatements: [
+      { date: "2026-06-30", currency: "ARS", totalRevenue: 2.55e12, netIncome: 55e9 },
+      { date: "2026-03-31", currency: "ARS", totalRevenue: 2.48e12, netIncome: 52e9 },
+      { date: "2025-12-31", currency: "ARS", totalRevenue: 2.46e12, netIncome: 48e9 },
+      { date: "2025-09-30", currency: "ARS", totalRevenue: 2.45e12, netIncome: 47e9 },
+    ],
+  });
+  const ggalAligned = withFiledTrailingIncome(ggal, now);
+  expect(ggalAligned.fundamentals?.revenue).toBeCloseTo(9.94e12, -9);
+  expect(ggalAligned.fundamentals?.netIncome).toBeCloseTo(202e9, -8);
+  expect(ggalAligned.fundamentals?.trailingPeriodEnd).toBe("2026-06-30");
 });

@@ -1,5 +1,7 @@
 import { expect, test } from "bun:test";
 import { groupTickerResearchTabs, researchTabChoices, researchTabNames, tickerResearchGroupView } from "./research-groups";
+import { TICKER_RESEARCH_BUILTIN_TABS } from "./research-tabs";
+import { rangeEndpointWidth } from "./overview/components";
 import { matchOptionChoice } from "../../../../utils/option-choice";
 
 const tab = (id: string, name: string, order: number) => ({ id, name, order });
@@ -38,4 +40,20 @@ test("--tab is checked against every view, group and former name, in any languag
   // A fund's Events view is named Corporate Actions; the name it has for a company still opens it.
   const fund = researchTabChoices([{ id: "corporate-actions", name: "Corporate Actions", otherNames: ["Earnings"] }]);
   expect(["Corporate Actions", "earnings"].map((typed) => matchOptionChoice(fund, typed)?.value)).toEqual(["corporate-actions", "corporate-actions"]);
+});
+
+test("equities without statements keep Statements visible instead of falling to Diagnostic sign-in, and 5-digit range highs keep commas", () => {
+  const statementsTab = TICKER_RESEARCH_BUILTIN_TABS.find((entry) => entry.id === "financials")!;
+  const emptyEquity = { symbol: "GGALD", exchange: "BYMA", annualStatements: [], quarterlyStatements: [], priceHistory: [] };
+  expect(statementsTab.isVisible?.({ ticker: { metadata: { ticker: "GGALD:BYMA" } }, financials: emptyEquity, instrumentKind: "equity", config: {}, hasOptionsChain: false } as never)).toBe(true);
+  expect(statementsTab.isVisible?.({ ticker: { metadata: { ticker: "USDARS=X" } }, financials: emptyEquity, instrumentKind: "currency", config: {}, hasOptionsChain: false } as never)).toBe(false);
+
+  const finGroup = groupTickerResearchTabs([
+    tab("equity-diagnostic", "Diagnostic", 22),
+    tab("dividend-yield", "Dividends", 24),
+  ])[0]!;
+  expect(tickerResearchGroupView(finGroup, undefined, false)).toBe("dividend-yield");
+
+  // 5-digit ARS 52W range (ARS8,280.00 to ARS16,240.00 = 12 cells) fits within RANGE_ENDPOINT_WIDTH without dropping commas.
+  expect(rangeEndpointWidth([[8280, 16240]], "ARS", { minimumFractionDigits: 2 })).toBe(12);
 });

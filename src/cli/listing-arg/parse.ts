@@ -318,7 +318,7 @@ export async function failIfNotTraded(
 export interface ListingDataRequest {
   command: string;
   noun: string;
-  retry?: ((key: string) => string) | null;
+  retry?: ((key: string) => string | null) | null;
   /** Optional fate loader used to report delisted/moved symbols on empty or failed requests. */
   fate?: () => Promise<ListingFate>;
   /** Command's own quote; active quotes skip extra fate lookups unless explicitly requested. */

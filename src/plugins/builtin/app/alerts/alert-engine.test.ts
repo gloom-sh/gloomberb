@@ -15,8 +15,11 @@ import { alertsFiredSince, type VisitBaseline } from "../../../../app/since-last
 import { fitTerminalStrip } from "../../../../app/since-last-visit/terminal-fit";
 import { VisitTracker } from "../../../../app/since-last-visit/visit-tracker";
 import { createTestQuote } from "../../../../test-support/data-provider";
-import { alertQuote, quoteAlertFields } from "./quotes";
-import { planMoveAlerts } from "./cli-move";
+import { alertQuote, moveQuoteFields, quoteAlertFields } from "./quotes";
+import { moveNowText, parseMoveAddArgs, planMoveAlerts } from "./cli-move";
+import { judgeMove } from "./move";
+import { FX_SESSIONS, regularSessionAlertQuote } from "./session";
+import { formatAlertHistoryValue, formatQuoteChecked, quoteAsOfText, quoteCheckedValue } from "./format";
 import { moveChecksOf, readMoveChecks, withMoveChecks } from "./move-checks";
 
 useAlertTestClock();
@@ -352,5 +355,102 @@ describe("the Since Last Visit strip", () => {
     expect(fit(37, [40])).toEqual({ lead: leads[1], hideKey: false, turnOff: false, chips: 1, firstColumns: 16 });
     expect(fit(36, [40])).toEqual({ lead: leads[1], hideKey: false, turnOff: false, chips: 0 });
     expect(fit(60, [40], null)).toEqual({ lead: leads[1], hideKey: false, turnOff: false, chips: 0 });
+  });
+});
+
+describe("closed-market move guard, regular-only close readings, AH timestamps, pasted lists, and history formatting", () => {
+  test("closed-market move alerts do not fire on a prior closed session before arming and respect --session regular", () => {
+    const fridayClose = Date.parse("2026-12-04T21:00:00Z");
+    const fridayAh = Date.parse("2026-12-05T00:59:00Z");
+    const mondayArmed = Date.parse("2026-12-07T00:40:00Z");
+    setSystemTime(mondayArmed);
+    const ypf = createTestQuote({
+      symbol: "YPF",
+      exchangeName: "NYSE",
+      currency: "USD",
+      marketState: "CLOSED",
+      price: 33.80,
+      regularClose: 33.25,
+      regularChange: 0.77,
+      regularChangePercent: 2.37,
+      previousClose: 32.48,
+      change: 1.32,
+      changePercent: 4.05,
+      postMarketPrice: 33.80,
+      postMarketChange: 0.55,
+      postMarketChangePercent: 1.65,
+      changeSessionDate: "2026-12-04",
+      regularCloseSessionDate: "2026-12-04",
+      lastUpdated: fridayAh,
+    });
+    const active = alertQuote(ypf, "YPF");
+    const extRule = { ...createAlert("YPF", "crosses", 3, "NYSE"), move: true, createdAt: mondayArmed, armedAt: mondayArmed };
+    const closedResult = judgeMove(extRule, active, mondayArmed);
+    expect(closedResult.fired).toBe(false);
+    expect(closedResult.alert.status).toBe("active");
+
+    const withReading = { ...extRule, ...moveQuoteFields(active, mondayArmed) };
+    expect(moveNowText(withReading, mondayArmed)).toContain("from the closed session; armed for the next session");
+    expect(moveNowText(withReading, mondayArmed)).not.toContain("goes off at the app's next check");
+
+    // Same rule armed Friday before the close fires legitimately once Friday closes above threshold.
+    const fridayRule = { ...extRule, createdAt: fridayClose - 3_600_000, armedAt: fridayClose - 3_600_000 };
+    expect(judgeMove(fridayRule, active, fridayAh + 60_000).fired).toBe(true);
+
+    // Regular-only rule reads the +2.37% regular close (not +4.05% AH) and records the settled regular close.
+    const regularRule = { ...extRule, regularHoursOnly: true as const };
+    const regJudged = judgeMove(regularRule, ypf, mondayArmed);
+    expect(regJudged.fired).toBe(false);
+    expect(regJudged.reading?.percent).toBeCloseTo(2.37, 2);
+
+    const regularQuote = regularSessionAlertQuote(ypf)!;
+    const regFields = quoteAlertFields(regularQuote, mondayArmed);
+    expect(regFields.lastCheckedPrice).toBe(33.25);
+    expect(regFields.lastQuoteSession).toBeUndefined();
+    expect(regFields.lastQuoteClosed).toBe(true);
+    expect(regFields.lastQuoteUpdatedAt).toBe(fridayClose);
+  });
+
+  test("extended-hours alert timestamps are labelled AH rather than close, and History formats prices and moves cleanly", () => {
+    const fridayAh = Date.parse("2026-12-05T00:59:00Z");
+    const ahAlert = {
+      ...createAlert("YPF", "above", 34.5, "NYSE"),
+      lastQuoteUpdatedAt: fridayAh,
+      lastQuoteSession: "POST" as const,
+      lastQuoteClosed: true as const,
+    };
+    expect(formatQuoteChecked(ahAlert)).toContain(" AH");
+    expect(formatQuoteChecked(ahAlert)).not.toContain(" close");
+    expect(quoteCheckedValue(ahAlert)).toContain(" AH");
+    expect(quoteAsOfText(ahAlert)).toContain("after hours");
+    expect(quoteAsOfText(ahAlert)).not.toContain("· closed");
+
+    expect(formatAlertHistoryValue(1622.7529, "price", "ARS")).toBe("1,622.75 ARS");
+    expect(formatAlertHistoryValue(1622.446, "price", "ARS")).toBe("1,622.45 ARS");
+    expect(formatAlertHistoryValue(4.0493, "move", "%")).toBe("+4.05%");
+    expect(formatAlertHistoryValue(-4.1734, "move", "%")).toBe("-4.17%");
+    expect(formatAlertHistoryValue(1.33702, "price", "USD")).toBe("1.33702 USD");
+    expect(FX_SESSIONS.map((option) => option.label)).toEqual([
+      "FX trading week (includes untagged prints)",
+      "FX regular prints only",
+    ]);
+  });
+
+  test("parseMoveAddArgs accepts pasted comma/newline ticker lists while preserving terminal codes", () => {
+    expect(parseMoveAddArgs(["GGAL:BYMA, YPF\nBMA:BYMA", "moves", "3%"], false)).toMatchObject({
+      symbols: ["GGAL:BYMA", "YPF", "BMA:BYMA"],
+      condition: "crosses",
+      percent: 3,
+    });
+    expect(parseMoveAddArgs(["GGAL:BYMA,", "YPF,", "BMA:BYMA", "up", "3%"], false)).toMatchObject({
+      symbols: ["GGAL:BYMA", "YPF", "BMA:BYMA"],
+      condition: "above",
+      percent: 3,
+    });
+    expect(parseMoveAddArgs(["7203 JP", "down", "2%"], false)).toMatchObject({
+      symbols: ["7203 JP"],
+      condition: "below",
+      percent: 2,
+    });
   });
 });

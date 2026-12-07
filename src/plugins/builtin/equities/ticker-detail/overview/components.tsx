@@ -15,7 +15,7 @@ const STAT_COLUMN_GAP = 2;
 const STAT_LABEL_WIDTH = 12;
 const FUNDAMENTALS_MAX_COLUMN_WIDTH = 40;
 const BOOK_LABEL_WIDTH = 4;
-const RANGE_ENDPOINT_WIDTH = 11;
+const RANGE_ENDPOINT_WIDTH = 14;
 /** Shortest track worth drawing; below it the label shortens. */
 const RANGE_MIN_TRACK_WIDTH = 6;
 const POSITION_COLUMN_GAP = 1;

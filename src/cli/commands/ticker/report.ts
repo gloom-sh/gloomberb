@@ -36,7 +36,7 @@ import { type HiddenFilings, hiddenFilingsNote, currentReportItemsLabel } from "
 import { canonicalExchange, isKnownExchangeCode, exchangeLabel } from "../../../utils/exchanges";
 import { type CliListing, listingIdentity } from "../../listing-arg";
 import { type CompanyMemberships, companyMemberships, type ListMembership } from "../../issuer-membership";
-import { listingDepositaryPair, depositaryPairText, isReceiptSide, listingCedearRatio, cedearRatioText } from "../../../market-data/depositary-pair";
+import { listingDepositaryPair, depositaryPairText, isReceiptSide, listingCedearRatio, cedearRatioText, fxSymbolSpotRate } from "../../../market-data/depositary-pair";
 import { providerMissReason } from "../../../sources/provider-errors";
 import { atLivePriceEarnings } from "../../../market-data/quotes/live-valuation";
 import { type StatementFilingsReport, statementPeriodText, resultsReleaseText } from "../../statement-filings";
@@ -152,9 +152,11 @@ export async function buildTickerReport({
   const quoteCurrency = quote?.currency || financials.quoteMetadata?.currency || tickerFile?.metadata.currency;
   // An index's level is in points, as `history` heads its bars, not in the currency its members trade in.
   const indexLevel = isIndexLevel(quote?.instrumentType?.trim() || financials.quoteMetadata?.instrumentType?.trim() || tickerFile?.metadata.assetCategory);
+  const fxControl = pair ? fxSymbolSpotRate(pair.symbol) : null;
   const summaryParts = [
     listingVenueLabel(listingExchange, quote, financials, tickerFile) || undefined,
     yieldIndex ? undefined : indexLevel ? INDEX_POINTS_LABEL : quoteCurrency ? `Currency ${currencyCodeLabel(quoteCurrency)}` : undefined,
+    fxControl ? `${fxControl.kind[0]!.toUpperCase()}${fxControl.kind.slice(1)} rate` : undefined,
     quoteMarketStateLabel(quote) ?? undefined,
     // A listing that no longer trades has no delay to speak of: its quote is its last session's close.
     quote?.dataSource && !quote.delisting ? `Source ${quote.dataSource.toUpperCase()}` : undefined,

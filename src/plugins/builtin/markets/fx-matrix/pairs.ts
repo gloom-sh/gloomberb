@@ -70,10 +70,6 @@ export function formatRate(rate: number, currency: string, referenceRate = rate)
   return rate.toFixed(fxRateDigits(currency, basis));
 }
 
-export function displayedFxRate(rate: number, currency: string, referenceRate = rate): number {
-  return Number(formatRate(rate, currency, referenceRate));
-}
-
 export function isFxCurrency(code: unknown): code is FxCurrency {
   return typeof code === "string" && FX_CURRENCIES.includes(code as FxCurrency);
 }

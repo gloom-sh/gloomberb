@@ -8,6 +8,7 @@ import { CLI_EXIT_CODES } from "../../exit-codes";
 import { formatCountCell } from "../../helpers";
 import { cliStyles } from "../../../utils/cli-output";
 import { isContinuousFuture } from "../../../market-data/futures-roll-returns";
+import { controlledSpotRateNote, fxSymbolSpotRate } from "../../../market-data/depositary-pair";
 import type { CliResultColumn } from "../../result";
 import { demergerRuns } from "../../history-demergers";
 import { measuredUntil, maxRunUp, maxDrawdownText, maxRunUpText } from "../../../utils/max-drawdown";
@@ -152,7 +153,13 @@ export async function runHistory(rawArgs: string[], ctx: Parameters<CliCommandDe
     // Raw stays the default; --back-adjust stitches the contracts at the rolls the warning names, and lists them.
     const stitched = backAdjust ? await backAdjustListingHistory(history, backAdjust, market, ctx) : null;
     const data = stitched?.rows ?? history.data;
-    const notes = stitched ? [stitched.note, ...history.notes] : history.notes;
+    const fxSpotControl = fxSymbolSpotRate(history.listing.symbol, history.listing.exchange);
+    const fxSpotNote = fxSpotControl ? controlledSpotRateNote([fxSpotControl.currency]) : null;
+    const notes = [
+      ...(stitched ? [stitched.note] : []),
+      ...history.notes,
+      ...(fxSpotNote ? [fxSpotNote] : []),
+    ];
     const price = historyPrice(stitched && history.futuresTick ? Math.max(history.decimals, tickDecimals(history.futuresTick)) : history.decimals);
     // A bar without volume in a history that reports it prints as missing.
     const missingVolume = historyReportsVolume(data) ? MISSING_VOLUME_TEXT : "";
@@ -207,6 +214,7 @@ export async function runHistory(rawArgs: string[], ctx: Parameters<CliCommandDe
         ...(runUp ? { maxRunUp: runUp } : {}),
         asOf: freshness?.asOf ?? null,
         ...(history.fx ? { converted: history.fx } : {}),
+        ...(fxSpotControl ? { rateKind: fxSpotControl.kind } : {}),
         ...(volume ? { volumeUnit: volume.unit, volumePeriod: interval === "1d" ? "UTC day" : interval } : {}),
         ...(stitched ? { backAdjust: { method: backAdjust, from: stitched.from, rolls: stitched.rolls,
           ...(stitched.unstitched.length > 0 ? { unstitched: stitched.unstitched } : {}) } } : {}),

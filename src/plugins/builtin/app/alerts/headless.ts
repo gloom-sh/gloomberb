@@ -38,6 +38,7 @@ import { readAlertStores } from "./storage";
 import { MOVE_CHECKS_KEY, readMoveChecks, withMoveChecks } from "./move-checks";
 import type { AlertRule } from "./types";
 import { alertSessionLabel } from "./session";
+import { controlledSpotRateNote, fxSymbolSpotRate } from "../../../../market-data/depositary-pair";
 import { errorMessage } from "../../../../utils/errors";
 
 type AlertsTab = "prices" | "events" | "history";
@@ -84,10 +85,14 @@ const PRICE_COLUMNS: HeadlessPaneColumn[] = [
   { key: "comparatorReading", header: "Against" },
   { key: "benchmarkListing", header: "Benchmark" },
 ];
-/** The terminal table keeps the pane's columns: the Quote cell already says the quote's age and feed. */
+/** The terminal table keeps the pane's columns: the Quote cell already says the quote's age and feed, and Cur distinguishes lines on the same venue. */
 const PRICE_TEXT_COLUMNS: HeadlessPaneColumn[] = [
   ...PRICE_COLUMNS.filter((column) => !["quoteSource", "lastCheckedAt", "created", "listing", "currency", "reading", "comparatorReading", "benchmarkListing"]
-    .includes(column.key)).map((column) => column.key === "quoteAt" ? { ...column, header: "Quote (UTC)", clockHeader: "Quote" } : column),
+    .includes(column.key)).flatMap((column) => {
+      if (column.key === "symbol") return [column, { key: "currency", header: "Cur", textFormat: (value: unknown) => text(value) || MISSING_VALUE }];
+      if (column.key === "quoteAt") return [{ ...column, header: "Quote (UTC)", clockHeader: "Quote" }];
+      return [column];
+    }),
   // When it was made, to the minute, as the pane's Since says it.
   { key: "createdAt", header: "Since (UTC)", clockHeader: "Since", textFormat: (value) => (typeof value === "number" ? alertMinute(value) : "") },
 ];
@@ -157,7 +162,13 @@ function priceRow(alert: AlertRule): HeadlessPaneRow {
 function pricesResult(alerts: readonly AlertRule[], error: string | null, events: number): HeadlessRowsResult {
   const active = alerts.filter((alert) => alert.status === "active");
   const triggered = alerts.filter((alert) => alert.status === "triggered").sort((a, b) => (b.triggeredAt ?? 0) - (a.triggeredAt ?? 0));
+  const fxControlNotes = [...new Set(alerts.flatMap((alert) => {
+    const control = fxSymbolSpotRate(alert.symbol, alert.exchange || alert.lastQuoteExchange);
+    const note = control ? controlledSpotRateNote([control.currency]) : null;
+    return note ? [note] : [];
+  }))];
   const notes = [
+    ...fxControlNotes,
     ...events > 0 ? [`${plural(events, "event alert")} not listed here: gloom fn ALRT --tab events`] : [],
   ];
   return {

@@ -26,7 +26,7 @@ import { futuresListingVenue } from "../../../utils/futures-generic";
 import { formatReaderClockLabel, formatReaderMoment, formatUtcDayTime, parseReportTime } from "../../../utils/utc-time";
 import { quotesFreshness } from "../../freshness";
 import { quoteBarNotes } from "../../../market-data/quotes/intraday-bar";
-import { listingCedearRatio, cedearRatioText, listingDepositaryPair, isReceiptSide, depositaryPairText } from "../../../market-data/depositary-pair";
+import { listingCedearRatio, cedearRatioText, listingDepositaryPair, isReceiptSide, depositaryPairText, controlledSpotRateNote, fxSymbolSpotRate } from "../../../market-data/depositary-pair";
 import { regularSessionValuationPrice } from "../../../market-data/quotes/regular-session-valuation";
 import { quoteSourceName } from "../../../market-data/quotes/export-identity";
 import { viewMarketCapitalization } from "../../../utils/market-capitalization";
@@ -48,7 +48,7 @@ import { notASymbolError } from "../../symbol-cells";
 import { cliPerpetualContract, perpetualContractStats } from "../../perpetual-contract";
 import { knownGapMessage } from "../../known-gaps";
 import { phraseSearchReport } from "../search";
-import { canonicalExchange } from "../../../utils/exchanges";
+import { canonicalExchange, parsePublicTickerKey } from "../../../utils/exchanges";
 import { listingSuffixVenue } from "../../../sources/listing-symbols";
 import { classifyInstrumentType } from "../../../tickers/instrument-kind";
 import { startTickerChangeLookup, describeTickerChange, describeFormerIssuer } from "../../../tickers/ticker-changes";
@@ -464,12 +464,12 @@ function quoteRows(results: QuoteCliRecord[], now = Date.now()) {
     const per = display.price != null ? futuresPricePer(result.futuresContract, quote?.currency) : "";
     const previousClose = display.price != null && display.change != null ? display.price - display.change : quote?.previousClose;
     const last = price(display.price);
-    // A completed session's close shown beside a later extended print: two prices, two times.
-    const closeDate = extended && !result.futuresContract && !quote?.nominalPrice && !quote?.dailyClose ? headlineCloseDate(quote) : null;
-    const printedAt = closeDate ? extendedPrintTime(quote) : null;
+    // A completed session's close (with or without a later extended print) dates Last by its session close day.
+    const closeDate = !result.futuresContract && !quote?.nominalPrice && !quote?.dailyClose ? headlineCloseDate(quote) : null;
+    const printedAt = closeDate && extended ? extendedPrintTime(quote) : null;
     const closeBesidePrint = closeDate && printedAt != null ? { date: closeDate, printedAt } : null;
-    // Last and an extended print are two observations: a close beside a print is dated by the venue's close, the print by its own time.
-    const closedAt = closeBesidePrint ? regularSessionCloseOn(quote?.listingExchangeName || quote?.exchangeName, closeBesidePrint.date) : null;
+    // Last and an extended print are two observations: a completed close is dated by the venue's close, any extended print by its own time.
+    const closedAt = closeDate ? regularSessionCloseOn(quote?.listingExchangeName || quote?.exchangeName, closeDate) : null;
     const extendedAt = extended ? extendedPrintTime(quote) : null;
     return {
       symbol: quoteRowSymbol(result),
@@ -529,9 +529,10 @@ function quoteRows(results: QuoteCliRecord[], now = Date.now()) {
       ...quote?.nominalPrice ? { nominalLabel: nominalSessionLabel(quote) ?? undefined } : {},
       // A price with no live quote behind it, the close of the latest daily bar, names that session.
       ...quote?.dailyClose ? { nominalLabel: dailyCloseSessionLabel(quote) ?? undefined } : {},
-      // Last as a completed session's close beside an extended print: Updated names the close's day (Tue 17 Nov
-      // close), the print its own time, so neither price reads as the other's. JSON keeps updatedAt as it was.
-      ...closeBesidePrint ? { nominalLabel: closeDayLabel(closeBesidePrint.date, now), extendedAt: formatDatedReaderClock(Math.min(closeBesidePrint.printedAt, now)) } : {},
+      // Last as a completed session's close: Updated names the close's day (Fri 4 Dec close), whether or not an
+      // extended print sits beside it, so closed US names share one Updated basis. JSON keeps updatedAt as it was.
+      ...closeDate ? { nominalLabel: closeDayLabel(closeDate, now) } : {},
+      ...closeBesidePrint ? { extendedAt: formatDatedReaderClock(Math.min(closeBesidePrint.printedAt, now)) } : {},
     };
   });
 }
@@ -638,10 +639,37 @@ export async function runQuote(rawArgs: string[], ctx: Parameters<CliCommandDef[
     // keeps a row of its own, with the quote its listing was asked for under that entry. No repeat is ever dropped.
     const ownRows = [...repeatedListings].filter(([, first]) => !joined.asked.includes(first.listing));
     for (const [entry] of ownRows) repeatedListings.delete(entry);
-    const { answers, asked } = ownRows.length === 0 ? joined : {
+    const merged = ownRows.length === 0 ? joined : {
       answers: [...joined.answers, ...ownRows.map(([entry, first]) => ({ ...quoted[quotedListings.indexOf(first.listing)]!, listing: entry.listing! }))],
       asked: [...joined.asked, ...ownRows.map(([entry]) => entry.listing!)],
     };
+    // Deduplicate rows that resolved to the same canonical listing after quote lookup (e.g. bare YPFD vs YPFD.BA / YPFD:BYMA).
+    const seenResolved = new Map<string, { symbol: string; listing: CliListing }>();
+    const postRepeats: Array<{ input: string; of: string }> = [];
+    const answers: QuoteAnswer[] = [];
+    const asked: CliListing[] = [];
+    for (let index = 0; index < merged.answers.length; index += 1) {
+      const answer = merged.answers[index]!;
+      const listing = merged.asked[index]!;
+      const q = answer.result.quote;
+      const rawSymbol = (q?.symbol || answer.listing.symbol || listing.symbol).trim().toUpperCase();
+      const resolvedExchange = canonicalExchange(q?.listingExchangeName || q?.exchangeName || answer.listing.exchange || listing.exchange);
+      const resolvedSymbol = listingSuffixVenue(rawSymbol, resolvedExchange || undefined)?.symbol ?? parsePublicTickerKey(rawSymbol).symbol;
+      const canonicalKey = q && resolvedSymbol && resolvedExchange ? `${resolvedSymbol}:${resolvedExchange}` : null;
+      const prior = canonicalKey ? seenResolved.get(canonicalKey) : undefined;
+      if (prior) {
+        const entry = resolvedListings.find((candidate) => "listing" in candidate && candidate.listing === listing);
+        if (entry) repeatedListings.set(entry, prior);
+        else postRepeats.push({ input: listing.typed ?? listing.symbol, of: prior.symbol });
+        for (const [repeatEntry, first] of repeatedListings) {
+          if (first.listing === listing) repeatedListings.set(repeatEntry, prior);
+        }
+        continue;
+      }
+      if (canonicalKey) seenResolved.set(canonicalKey, { symbol: listing.typed ?? listing.symbol, listing });
+      answers.push(answer);
+      asked.push(listing);
+    }
     const now = Date.now();
     const symbolChanges = await Promise.all(answers.map(async ({ result }, index) => {
       const listing = asked[index]!;
@@ -659,6 +687,7 @@ export async function runQuote(rawArgs: string[], ctx: Parameters<CliCommandDef[
     const repeats = [
       ...typedRepeats(typedEntries, symbols),
       ...[...repeatedListings].map(([entry, first]) => ({ input: entry.symbol, of: first.symbol })),
+      ...postRepeats,
     ];
     // A list's rows name the entry each is for, and mark one that is the same listing as an earlier row.
     const listInputs = (listed && (symbols.length > 1 || !!list?.byLine)) || repeats.length > 0
@@ -740,6 +769,12 @@ export async function runQuote(rawArgs: string[], ctx: Parameters<CliCommandDef[
       ...recordedEnds[index] ? { listingEnd: recordedEnds[index]!.state } : {},
       // The figures the table shows, beside the quote they come from: a future's move as the table measures it, and the source's own beside it when that differs.
       ...quoteSessionFields(result.quote),
+      ...(() => {
+        const control = result.quote
+          ? fxSymbolSpotRate(result.quote.symbol || result.target.symbol, result.target.exchange || result.quote.listingExchangeName || result.quote.exchangeName)
+          : null;
+        return control ? { rateKind: control.kind } : {};
+      })(),
       // What `change` is measured from, with the label and holiday note the table shows.
       changeBasis: changeBasisJson(quoteChangeBasis(result.quote, { terms: contracts[index] }), now),
       quote: withPreviousCloseDate(withViewMarketCap(result.quote, viewCaps?.[index])),
@@ -806,6 +841,13 @@ export async function runQuote(rawArgs: string[], ctx: Parameters<CliCommandDef[
           ? null : futureByWordLine(row.target.symbol, row.listing.name, commandName);
         return line ? [line] : [];
       }),
+      // Controlled-rate FX pairs (e.g. USDARS=X, SGDARS=X) state that the served rate is the official wholesale rate.
+      ...[...new Set(data.flatMap((row) => {
+        if (!row.quote) return [];
+        const control = fxSymbolSpotRate(row.quote.symbol || row.target.symbol, row.target.exchange || row.quote.listingExchangeName || row.quote.exchangeName);
+        const note = control ? controlledSpotRateNote([control.currency]) : null;
+        return note ? [note] : [];
+      }))],
       // A cell shows only "unavailable", and an exported row only its status, so stderr names each failure; the JSON rows carry each reason.
       ...ctx.cliOptions.format !== "json" ? quoteNotes(data.filter((_row, index) => !endedNotes[index])) : [],
     ];
