@@ -53,6 +53,8 @@ export interface PortfolioSummaryTotals {
   /** Some holding's day is valued at an extended-hours print, which dayChangeBasis names. */
   dayAtExtendedPrint?: boolean;
   totalCostBasis: number;
+  /** Signed cost basis matching the COST BASIS column (long cost minus short proceeds). */
+  signedCostBasis?: number;
   hasPositions: boolean;
   unrealizedPnl: number;
   unrealizedPnlPct: number;
@@ -145,6 +147,8 @@ export function calculatePortfolioSummaryTotals(
   const pnlBases = new Set<PortfolioPositionPnl["basis"]>();
   let totalPrevValue = 0;
   let totalCostBasis = 0;
+  let signedCostBasis = 0;
+  let valuedCostPositions = 0;
   let signedDailyPnl = 0;
   let signedUnrealizedPnl = 0;
   let hasPositions = false;
@@ -215,6 +219,8 @@ export function calculatePortfolioSummaryTotals(
       continue;
     }
     totalCostBasis += totalCost;
+    signedCostBasis += positionMetrics.signedCost;
+    valuedCostPositions += 1;
     if (!positionMetrics.hasCostBasis) unavailableCostSymbols.add(ticker.metadata.ticker);
 
     const positionPnl = resolvePortfolioPositionPnl(positionMetrics, currentUnitPrice);
@@ -308,6 +314,7 @@ export function calculatePortfolioSummaryTotals(
     ...(dayChangeBasis ? { dayChangeBasis } : {}),
     ...(dayChangeBasis && dayPrints.some((print) => print != null) ? { dayAtExtendedPrint: true } : {}),
     totalCostBasis,
+    signedCostBasis: valuedCostPositions > 0 ? signedCostBasis : Number.NaN,
     hasPositions,
     unrealizedPnl,
     unrealizedPnlPct,

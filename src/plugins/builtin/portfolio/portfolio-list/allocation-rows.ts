@@ -16,8 +16,13 @@ export const CASH_ROW_KEY = summaryRowKey("cash");
 type SummaryCell = TickerTableSummaryRow["cells"][string];
 type AllocationTotals = Pick<
   PortfolioSummaryTotals,
-  "totalCostBasis" | "totalMktValue" | "netMktValue" | "dailyPnl" | "unrealizedPnl" | "unrealizedPnlPct" | "hasPositions"
+  "totalCostBasis" | "signedCostBasis" | "totalMktValue" | "netMktValue" | "hasShorts" | "dailyPnl" | "unrealizedPnl" | "unrealizedPnlPct" | "hasPositions"
 >;
+
+interface AllocationPeriodTotals {
+  total: number | null;
+  contribution: number | null;
+}
 
 /** A signed figure as the rows color one: green or red, none once it rounds to zero. */
 function signed(text: string, value: number | null | undefined): SummaryCell {
@@ -36,7 +41,7 @@ function sumKnown(values: readonly (number | null | undefined)[]): number | null
 /** The CASH and TOTAL rows under a book's holdings, as `portfolio show` prints them. */
 export function allocationSummaryRows(
   allocation: Pick<PortfolioAllocation, "rows" | "cash" | "total" | "weightBasis" | "targetSum">,
-  { currency, totals }: { currency: string; totals?: AllocationTotals | null },
+  { currency, totals, period }: { currency: string; totals?: AllocationTotals | null; period?: AllocationPeriodTotals | null },
 ): TickerTableSummaryRow[] {
   const rows: TickerTableSummaryRow[] = [];
   const { cash } = allocation;
@@ -72,13 +77,21 @@ export function allocationSummaryRows(
   const lines = [...allocation.rows, ...(cash ? [cash] : [])];
   const drift = sumKnown(lines.map((line) => line.drift));
   const tradeValue = sumKnown(lines.map((line) => line.tradeValue));
-  const totalMarketValue = allocation.total ?? (totals?.hasPositions ? (totals.netMktValue ?? totals.totalMktValue) : null);
-  const totalCost = totals?.hasPositions && Number.isFinite(totals.totalCostBasis) && totals.totalCostBasis !== 0
-    ? totals.totalCostBasis : null;
+  const totalMarketValue = allocation.total
+    ?? (totals?.hasPositions ? (totals.netMktValue ?? (totals.hasShorts ? null : totals.totalMktValue)) : null);
+  const rawSignedCost = totals?.hasPositions
+    ? (totals.signedCostBasis !== undefined ? totals.signedCostBasis : (totals.hasShorts ? Number.NaN : totals.totalCostBasis))
+    : Number.NaN;
+  const totalCost = Number.isFinite(rawSignedCost)
+    && (totals?.signedCostBasis !== undefined || rawSignedCost !== 0)
+    ? rawSignedCost : null;
   const totalDayPnl = totals?.hasPositions && Number.isFinite(totals.dailyPnl) ? totals.dailyPnl : null;
-  const totalPnl = totals?.hasPositions && Number.isFinite(totals.unrealizedPnl) ? totals.unrealizedPnl : null;
-  const totalPnlPct = totals?.hasPositions && totalCost !== null && Number.isFinite(totals.unrealizedPnlPct)
-    ? totals.unrealizedPnlPct : null;
+  const totalPnl = period
+    ? (period.total != null && Number.isFinite(period.total) ? period.total : null)
+    : (totals?.hasPositions && Number.isFinite(totals.unrealizedPnl) ? totals.unrealizedPnl : null);
+  const totalPnlPct = period
+    ? (period.contribution != null && Number.isFinite(period.contribution) ? period.contribution : null)
+    : (totals?.hasPositions && Number.isFinite(totals.unrealizedPnlPct) ? totals.unrealizedPnlPct : null);
   rows.push({
     id: "total",
     cells: {

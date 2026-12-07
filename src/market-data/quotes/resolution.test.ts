@@ -789,6 +789,11 @@ test("a dormant stale quote with changeBasis none keeps change unset and suppres
   expect(resolved.changePercent).toBeNaN();
   expect(isDormantStaleQuote(resolved, now)).toBe(true);
   expect(liveFiftyTwoWeekRange(resolved, undefined, now)).toBeNull();
+  // Clock argument controls dormancy rather than reading wall-clock Date.now().
+  const twentyDaysAfterPrint = dormant.lastUpdated + 20 * 24 * 60 * 60_000;
+  const thirtyOneDaysAfterPrint = dormant.lastUpdated + 31 * 24 * 60 * 60_000;
+  expect(liveFiftyTwoWeekRange(resolved, undefined, twentyDaysAfterPrint)).toEqual({ low: 96.4, high: 161.91 });
+  expect(liveFiftyTwoWeekRange(resolved, undefined, thirtyOneDaysAfterPrint)).toBeNull();
 
   // Control: active recent future still computes its 52W range.
   const active = createTestQuote({

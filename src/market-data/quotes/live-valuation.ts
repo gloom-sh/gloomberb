@@ -224,8 +224,9 @@ export function isDormantStaleQuote(quote: Quote | null | undefined, now = Date.
 export function liveFiftyTwoWeekRange(
   quote: Quote | null | undefined,
   displayedPrice?: number | null,
+  now = Date.now(),
 ): { low: number; high: number } | null {
-  if (isDormantStaleQuote(quote)) return null;
+  if (isDormantStaleQuote(quote, now)) return null;
   const stated = statedYearRange(quote);
   if (!quote || !stated) return null;
   const session = [quote.price, quote.high, quote.low, displayedPrice].filter(quoteLevel(quote));

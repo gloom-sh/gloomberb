@@ -553,8 +553,15 @@ export function PortfolioListPane({ focused, width, height }: PaneProps) {
       cash: cashBalances,
       targets: portfolioTargets,
     });
-    return allocationSummaryRows(allocation, { currency: totalsCurrency, totals: portfolioSummaryTotals });
-  }, [cashBalances, portfolioSummaryTotals, portfolioTargets, showsAllocationRows, totalsCurrency]);
+    return allocationSummaryRows(allocation, {
+      currency: totalsCurrency,
+      totals: portfolioSummaryTotals,
+      period: periodColumns ? {
+        total: periodColumns.result?.total ?? null,
+        contribution: periodColumns.result?.totalContribution ?? null,
+      } : null,
+    });
+  }, [cashBalances, periodColumns, portfolioSummaryTotals, portfolioTargets, showsAllocationRows, totalsCurrency]);
   const cashRowShown = !!allocationRows?.some((row) => row.id === "cash");
   const summarySegments = useMemo(() => buildPortfolioSummarySegments({
     totals: portfolioSummaryTotals,
