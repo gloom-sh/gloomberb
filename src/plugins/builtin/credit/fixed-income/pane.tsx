@@ -113,7 +113,9 @@ function FixedIncomeSectionPane({ section, ...props }: PaneProps & { section: Fi
               data-gloom-role="nested-pane-content"
             >
               <RemoteUiShownScope shown={value === view}><PaneFooterScope active={value === view}>
-                <View {...props} paneType={paneType} height={contentHeight} focused={props.focused && value === view} />
+                <NestedPaneTabs>
+                  <View {...props} paneType={paneType} height={contentHeight} focused={props.focused && value === view} />
+                </NestedPaneTabs>
               </PaneFooterScope></RemoteUiShownScope>
             </Box>
           ) : null

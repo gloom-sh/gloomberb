@@ -5,6 +5,7 @@ import { useShortcut } from "../../react/input";
 import { matchesNavigationKey, useKeybindings } from "../../app/keybindings";
 import { isPlainKey } from "../../utils/keyboard";
 import { useRemoteUiNode } from "../../remote/semantic-tree";
+import { usePaneViewNavigation } from "../layout/pane/view-keys";
 
 interface SegmentedControlOption {
   label: string;
@@ -20,6 +21,8 @@ export interface SegmentedControlProps {
   value: string;
   onChange?: (value: string) => void;
   focused?: boolean;
+  /** This control changes the pane's view, rather than a form field. */
+  paneView?: boolean;
   /** For controls whose owning dialog tracks focus independently of native text inputs. */
   allowEditable?: boolean;
   shortcutScope?: string;
@@ -36,6 +39,7 @@ export function SegmentedControl({
   value,
   onChange,
   focused = false,
+  paneView = false,
   allowEditable = false,
   shortcutScope,
   width,
@@ -43,6 +47,7 @@ export function SegmentedControl({
   size = "default",
   variant = "default",
 }: SegmentedControlProps) {
+  usePaneViewNavigation(paneView && onChange ? { options, value, onChange, label: accessibleLabel } : null, "view", true);
   const colors = useThemeColors();
   const bindings = useKeybindings();
   const ui = useUiHost();

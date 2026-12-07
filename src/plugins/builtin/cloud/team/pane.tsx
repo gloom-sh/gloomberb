@@ -941,7 +941,7 @@ export function TeamPane({ focused, width, height, close }: PaneProps) {
     activeValue: showCreate ? "__create" : team?.id ?? null,
     onSelect: selectTeam,
     focused,
-    keyboardNavigation: false,
+    keyboardNavigation: activeField !== "accent",
     addLabel: showCreate ? undefined : "+",
     onAdd: showCreate ? undefined : startCreate,
     variant: "pill",

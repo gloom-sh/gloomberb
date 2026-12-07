@@ -310,7 +310,7 @@ export function useAppGlobalShortcuts({
       recordFunctionOpen({ shortcut: "HELP", externalPluginId: null });
       const instance = state.focusedPaneId ? findPaneInstance(state.config.layout, state.focusedPaneId) : undefined;
       const fn = instance ? helpFunctionForPane(buildRegistryHelpIndex(pluginRegistry), pluginRegistry, instance) : null;
-      if (fn && requestFunctionHelp({ kind: "function", fn, inAppDocs: !isDetachedWindow })) return;
+      if (fn && requestFunctionHelp({ kind: "function", fn, inAppDocs: !isDetachedWindow, paneId: state.focusedPaneId ?? undefined })) return;
       if (!isDetachedWindow) pluginRegistry.showPane("help");
       return;
     }

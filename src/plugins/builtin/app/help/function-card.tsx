@@ -12,6 +12,8 @@ import { ExternalLink } from "../../../../components/ui/external-link";
 import { DOCS_PANE_TEMPLATE_ID } from "../../../../docs/content";
 import { DialogFrame } from "../../../../components/ui/frame";
 import { ShortcutHint } from "../../../../components/ui/shortcut-hint";
+import { getPaneFooter } from "../../../../components/layout/pane/footer";
+import { PANE_NAVIGATION_MENU_PREFIX } from "../../../../components/layout/pane/view-keys";
 import { t } from "../../../../i18n";
 import { useViewport } from "../../../../react/input";
 import { useThemeColors } from "../../../../theme/theme-context";
@@ -23,7 +25,7 @@ import { logFailure } from "../../../../utils/log-failure";
 
 export type FunctionHelpRequest =
   /** `inAppDocs: false` where DOCS cannot open (a popped-out window). */
-  | { kind: "function"; fn: HelpFunction; inAppDocs?: boolean }
+  | { kind: "function"; fn: HelpFunction; inAppDocs?: boolean; paneId?: string }
   /** `HELP HELP`: the feedback dialog, which is how people reach us. */
   | { kind: "support" };
 
@@ -109,10 +111,11 @@ function FreshnessRows({ data, plan }: { data: FunctionFreshness; plan: CloudTie
   );
 }
 
-function FunctionHelpCard({ fn, dismiss, dialogId, width, compact = false, inAppDocs = true }: AlertContext & {
+function FunctionHelpCard({ fn, dismiss, dialogId, width, compact = false, inAppDocs = true, keys }: AlertContext & {
   fn: HelpFunction;
   width: number;
   inAppDocs?: boolean;
+  keys: readonly FunctionHelpKey[];
   /** A short terminal: no blank row between the summary and the rows. */
   compact?: boolean;
 }) {
@@ -149,9 +152,9 @@ function FunctionHelpCard({ fn, dismiss, dialogId, width, compact = false, inApp
             {usageLines(fn).map((line) => <Text key={line} fg={colors.textBright}>{line}</Text>)}
             {fn.aliases.length > 0 && <Text fg={colors.textDim}>{`${t("also")} ${fn.aliases.join(", ")}`}</Text>}
           </CardRow>
-          {help && help.keys.length > 0 && (
+          {keys.length > 0 && (
             <CardRow label="Keys">
-              <KeysRow keys={help.keys} />
+              <KeysRow keys={keys} />
             </CardRow>
           )}
           {help?.data && (
@@ -200,6 +203,13 @@ export function useFunctionHelpHost({ closeCommandBar }: { closeCommandBar: () =
       }
       if (openRef.current) return;
       openRef.current = true;
+      const { paneId, fn } = request;
+      const liveKeys = (paneId ? getPaneFooter(paneId)?.menu ?? [] : []).flatMap((item): FunctionHelpKey[] => (
+        item.type !== "divider" && item.id?.startsWith(PANE_NAVIGATION_MENU_PREFIX) && item.label && item.accelerator
+          ? [{ key: item.accelerator, label: ` ${item.label}` }]
+          : []
+      ));
+      const keys = [...liveKeys, ...(fn.help?.keys ?? []).filter((key) => !paneId || key.key !== "h/l")];
       const width = Math.max(30, Math.min(CARD_WIDTH, viewportRef.current.width - TERMINAL_DIALOG_CHROME - 4));
       const compact = viewportRef.current.height < COMPACT_BELOW_ROWS;
       void dialog.alert({
@@ -207,7 +217,7 @@ export function useFunctionHelpHost({ closeCommandBar }: { closeCommandBar: () =
         // The terminal host defaults to 60 columns; the desktop sizes to the content.
         style: { width: width + TERMINAL_DIALOG_CHROME, ...(compact ? { paddingY: 0 } : {}) },
         content: (context: AlertContext) => (
-          <FunctionHelpCard {...context} fn={request.fn} width={width} compact={compact} inAppDocs={request.inAppDocs !== false} />
+          <FunctionHelpCard {...context} fn={fn} width={width} compact={compact} inAppDocs={request.inAppDocs !== false} keys={keys} />
         ),
       }).catch(logFailure("help.function-card", "Open function help card failed")).finally(() => {
         openRef.current = false;

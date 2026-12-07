@@ -139,7 +139,7 @@ export function MarketHaltsPane({ focused, width, height }: PaneProps) {
     activeValue: filter,
     onSelect: selectFilter,
     focused,
-    keyboardNavigation: false,
+    viewNavigation: "Halt Filter",
     compact: true,
     variant: "bare",
   });

@@ -1,6 +1,7 @@
 import { matchesNavigationKey, useKeybindings } from "../../app/keybindings";
 import { memo, useCallback, useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
 import { usePaneMenuItems, usePaneTabStripKeys } from "../layout/pane/footer/registration";
+import { usePaneTabActions, usePaneViewNavigation } from "../layout/pane/view-keys";
 import type { ContextMenuItem } from "../../types/context-menu";
 import { useShortcut } from "../../react/input";
 import { Box, ScrollBox, Text, useNativeRenderer, useUiHost, TextAttributes, type BoxRenderable, type ScrollBoxRenderable } from "../../ui";
@@ -56,6 +57,8 @@ export interface TabsProps {
   onDrag?: () => void;
   focused?: boolean;
   keyboardNavigation?: boolean;
+  /** A strip which switches a view while h/l belong to the surrounding pane. */
+  viewNavigation?: string;
   /** Lists New/Close/Move Tab in the pane menu while focused. */
   paneMenu?: boolean;
   scrollable?: boolean;
@@ -86,6 +89,7 @@ function TabsView({
   onDrag,
   focused: paneFocused = false,
   keyboardNavigation = true,
+  viewNavigation,
   paneMenu = true,
   scrollable = true,
   scrollId,
@@ -93,7 +97,7 @@ function TabsView({
 }: TabsProps) {
   // While a chart the user moved into holds the keys, the strip draws as
   // unfocused, so it shows where the arrows went.
-  const stripKeys = usePaneTabStripKeys(keyboardNavigation, paneFocused);
+  const stripKeys = usePaneTabStripKeys(keyboardNavigation && !viewNavigation, paneFocused);
   const focused = paneFocused && !stripKeys.held;
   const language = useAppLanguage();
   const colors = useThemeColors();
@@ -127,6 +131,9 @@ function TabsView({
     navigationValueRef.current = value;
     onSelect(value);
   }, [onSelect]);
+  usePaneViewNavigation(paneFocused && viewNavigation ? {
+    options: rawTabs, value: activeValue, onChange: handleSelect, label: viewNavigation,
+  } : null, "tabs", true);
   useRemoteUiNode({
     role: "tabs",
     label: "Tabs",
@@ -220,6 +227,7 @@ function TabsView({
     if (!nextTab || nextTab.value === navigationValue) return;
     handleSelect(nextTab.value);
   }, [activeValue, handleSelect, tabs]);
+  usePaneTabActions(stripKeys.active && paneMenu && tabs.filter((tab) => !tab.disabled).length > 1, selectAdjacentTab);
 
   const navigation = useKeybindings();
   useShortcut((event) => {

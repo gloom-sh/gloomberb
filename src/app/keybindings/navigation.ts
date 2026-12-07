@@ -3,7 +3,7 @@ import { formatActionChords } from "./labels";
 import { isTypingChord, matchesKeyChord, type KeyChordEventLike } from "./chord";
 import { matchKeybinding, type ResolvedKeybindings } from "./resolve";
 
-export type NavigationAction = "left" | "right" | "up" | "down" | "prev-view" | "next-view";
+export type NavigationAction = "left" | "right" | "up" | "down" | "prev-view" | "next-view" | "prev-subview" | "next-subview";
 
 /** Local navigation never takes a global shortcut or text typed into a field. */
 export function matchesNavigationKey(
