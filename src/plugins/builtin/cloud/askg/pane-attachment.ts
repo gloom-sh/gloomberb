@@ -73,7 +73,7 @@ function trimToFit(text: string, fits: (candidate: string) => boolean): string |
 export function attachedPaneContext(attached: ASKGAttachedPane, localOnly: LocalOnlyScope | null = null): Pick<ASKGSessionContext, "paneId" | "symbol" | "query" | "layout"> {
   const { pane } = attached;
   if (keepsPaneAttachmentLocal(pane, localOnly)) return {};
-  const contents = sharesPaneContents(attached) && !(localOnly && pane.personal);
+  const contents = sharesPaneContents(attached);
   const symbol = pane.symbol && pane.symbol.length <= MAX_SYMBOL_LENGTH ? pane.symbol : null;
   const description: Record<string, JsonValue> = {
     title: pane.title.slice(0, MAX_QUERY_LENGTH),

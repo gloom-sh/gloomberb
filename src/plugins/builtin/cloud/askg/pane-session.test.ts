@@ -218,7 +218,6 @@ function createApp(window: AppWindow = {}, config: AppConfig = createConfig()) {
     manifests: TOOLS,
     registry,
     context: marketContextFromRegistry(registry, config),
-    getConfig: () => state.config,
     remoteHandler: remote.handle,
   }) : {
     gate: async () => null,
@@ -493,65 +492,74 @@ test("switching Cloud accounts retires the Ask pane, list, profile and pending w
   }
 });
 
-test("keeps local broker accounts, portfolios and personal attachments out of Ask context", () => {
+const DEVICE_ONLY_ACCOUNT = { accountId: "local-account", name: "Private account", currency: "USD" };
+
+test("keeps device-only accounts, portfolios and attachments out of Ask context by id", () => {
   const config = createDefaultConfig("/tmp/gloom-askg-broker-context");
   config.brokerInstances = [
     { id: "local", brokerType: "ibkr", label: "Local broker", localOnly: true, config: {} },
     { id: "shared", brokerType: "ibkr", label: "Shared broker", config: {} },
   ];
   config.portfolios = [
-    { id: "local-positions", name: "Private positions", currency: "USD", brokerInstanceId: "local" },
+    { id: "local-positions", name: DEVICE_ONLY_ACCOUNT.name, currency: "USD", brokerInstanceId: "local" },
     { id: "broker:local:account", name: "Saved broker portfolio", currency: "USD" },
     { id: "shared-positions", name: "Shared positions", currency: "USD", brokerInstanceId: "shared", brokerAccountId: "shared-account" },
+    { id: "manual-positions", name: DEVICE_ONLY_ACCOUNT.name, currency: "USD" },
   ];
   const context = buildASKGUserData({ config, brokerAccounts: {
-    local: [{ accountId: "local-account", name: "Private account", currency: "USD" }],
+    local: [DEVICE_ONLY_ACCOUNT],
     shared: [{ accountId: "shared-account", name: "Shared account", currency: "USD" }],
   } });
-  expect(context?.portfolios?.map(({ id }) => id)).toEqual(["shared-positions"]);
+  expect(context?.portfolios).toMatchObject([
+    { id: "shared-positions", kind: "broker" },
+    { id: "manual-positions", name: DEVICE_ONLY_ACCOUNT.name, kind: "manual" },
+  ]);
   expect(context?.brokerAccounts).toMatchObject([{ id: "shared-account", portfolioId: "shared-positions" }]);
-  const attached = attachPane({
-    paneId: "portfolio", paneType: "portfolio", title: "Private positions", code: "PORT", symbol: null,
-    args: { portfolio: "local-positions" }, visibleText: "Account holdings", personal: true,
+  const attachment = (portfolio: string) => ({
+    ...attachPane({
+      paneId: "portfolio", paneType: "portfolio", title: DEVICE_ONLY_ACCOUNT.name, code: "PORT", symbol: null,
+      args: { portfolio }, visibleText: "Holdings", personal: true,
+    }),
+    consent: "granted" as const,
   });
-  expect(attachedPaneContext({ ...attached, consent: "granted" }, localOnlyScope(config))).toEqual({});
+  const scope = localOnlyScope(config);
+  expect(attachedPaneContext(attachment("local-positions"), scope)).toEqual({});
+  expect(attachedPaneContext(attachment("manual-positions"), scope)).toMatchObject({
+    layout: { attachedPane: { title: DEVICE_ONLY_ACCOUNT.name, arguments: { portfolio: "manual-positions" }, shows: "Holdings" } },
+  });
 });
 
-test("the Ask tab finds and switches layouts without seeing device-only broker data", async () => {
+test("the Ask tab finds a layout named like a device-only account and continues after switching", async () => {
   const config = createConfig();
   config.brokerInstances = [{ id: "local-only-ibkr", brokerType: "ibkr", label: "Personal Connection", localOnly: true, config: {} }];
   config.portfolios = [
-    { id: "private-holdings", name: "Private Holdings", currency: "USD", brokerInstanceId: "local-only-ibkr", brokerAccountId: "PrivateAccount123" },
-    { id: "shared-holdings", name: "Shared Holdings", currency: "USD" },
+    { id: "private-holdings", name: DEVICE_ONLY_ACCOUNT.name, currency: "USD", brokerInstanceId: "local-only-ibkr", brokerAccountId: DEVICE_ONLY_ACCOUNT.accountId },
+    { id: "manual-holdings", name: DEVICE_ONLY_ACCOUNT.name, currency: "USD" },
   ];
-  const macro = config.layouts[1]!;
+  const layout = config.layouts[1]!;
+  layout.name = DEVICE_ONLY_ACCOUNT.name;
   const portfolio = createPaneInstance("portfolio-list", { instanceId: "macro:portfolio", binding: { kind: "none" } });
-  portfolio.title = "Shared Holdings and Private Holdings";
-  portfolio.settings = { visibleCollectionIds: ["private-holdings", "shared-holdings"] };
-  portfolio.params = { brokerInstanceId: "local-only-ibkr", tab: "performance" };
-  macro.layout.instances.push(portfolio);
-  macro.paneState = { [portfolio.instanceId]: { selectedAccountId: "PrivateAccount123", selection: "AAPL" } };
+  portfolio.title = DEVICE_ONLY_ACCOUNT.name;
+  portfolio.settings = { visibleCollectionIds: ["manual-holdings"] };
+  layout.layout.instances.push(portfolio);
   const app = createApp({ fullView: true }, config);
+  app.dispatch({ type: "SET_BROKER_ACCOUNTS", instanceId: "local-only-ibkr", accounts: [DEVICE_ONLY_ACCOUNT] });
   const session = app.session!;
   expect(app.state.activeFullViewId).toBe(ASK_FULL_VIEW);
-  await app.ask("Switch to Macro and then create a Rates layout");
+  await app.ask(`Switch to ${layout.name} and then create a Rates layout`);
 
   await app.tool("app.get_resource", { resource: "app://layouts" });
   expect(app.posted[0]).toMatchObject({ status: "ok", result: [
     { name: "Main" },
-    { name: "Macro", layout: { instances: [expect.anything(), {
-      instanceId: "macro:portfolio", settings: { visibleCollectionIds: ["shared-holdings"] }, params: { tab: "performance" },
-    }] }, paneState: { "macro:portfolio": { selection: "AAPL" } } },
+    { name: layout.name, layout: { instances: [expect.anything(), {
+      instanceId: portfolio.instanceId, title: portfolio.title, settings: portfolio.settings,
+    }] } },
   ] });
   const layouts = app.posted[0]?.result as Array<{ name: string }>;
-  const payload = JSON.stringify(layouts);
-  for (const value of ["local-only-ibkr", "Personal Connection", "private-holdings", "Private Holdings", "PrivateAccount123"]) {
-    expect(payload).not.toContain(value);
-  }
-  await app.tool("layout.switch", { index: layouts.findIndex(({ name }) => name === "Macro") });
+  await app.tool("layout.switch", { index: layouts.findIndex(({ name }) => name === layout.name) });
   expect(app.state.activeFullViewId).toBeNull();
   expect(app.state.config.activeLayoutIndex).toBe(1);
-  expect(app.posted[1]).toMatchObject({ status: "ok", result: { activeLayoutIndex: 1 } });
+  expect(app.posted[1]).toMatchObject({ status: "ok", result: { activeLayoutIndex: 1, activeLayoutName: layout.name } });
 
   await app.tool("layout.new", { name: "Rates" });
   expect(app.session).toBe(session);

@@ -48,7 +48,7 @@ import {
   usePaneAppConfig,
 } from "../../../../state/app/context";
 import { usePaneSession, usePaneSessionState } from "../../../../state/pane-session";
-import { localOnlyScope, publicConfig, publicTicker } from "../../../../sync/local-only";
+import { localOnlyScope } from "../../../../sync/local-only";
 import { usePaneUnsentWork } from "../../../../state/pane-unsent-work";
 import { useInlineTickers } from "../../../../state/hooks/inline-tickers";
 import { useRemoteControlHandler } from "../../../../remote/app-host";
@@ -98,8 +98,6 @@ import { createAnswerPaneReader, type ASKGAnswerPane } from "./answer-panes";
 import { AnswerFollowUps, followUpKey } from "./answer-follow-ups";
 import { openSharedPane } from "../../../../shares/open";
 import { createShare, openLiveShareUrl } from "../../../../shares/api";
-import { parseSharePayload } from "../../../../shares/payload";
-import { askgDeviceOnlyFilter } from "./device-only";
 import { ApiRequestError } from "../../../../api-client/errors";
 import { personalDataNotice } from "../../../../shares/pane-image";
 import { readyToShare } from "../../../../shares/ready";
@@ -954,9 +952,7 @@ function ASKGAccountPane({ paneId, focused, width, height, cloudSession }: PaneP
   useEffect(() => {
     if (!readsFirstLookPrices) return;
     const coordinator = getSharedMarketDataCoordinator();
-    const scope = localOnlyScope(getAppState().config);
-    const tickers = [...profileTickers.values()].map((ticker) => publicTicker(ticker, scope));
-    const instruments = askgWatchedTickers(tickers).flatMap((ticker) => instrumentFromTicker(ticker) ?? []);
+    const instruments = askgWatchedTickers(profileTickers.values()).flatMap((ticker) => instrumentFromTicker(ticker) ?? []);
     if (!coordinator || instruments.length === 0) return;
     let live = true;
     const read = () => {
@@ -970,7 +966,7 @@ function ASKGAccountPane({ paneId, focused, width, height, cloudSession }: PaneP
       live = false;
       clearInterval(timer);
     };
-  }, [cloudSession, config.brokerInstances, config.portfolios, getAppState, profileTickers, readsFirstLookPrices]);
+  }, [profileTickers, readsFirstLookPrices]);
   const firstLookOffer = useMemo(() => {
     const appState = getAppState();
     const coordinator = getSharedMarketDataCoordinator();
@@ -981,10 +977,9 @@ function ASKGAccountPane({ paneId, focused, width, height, cloudSession }: PaneP
       return instrument && coordinator ? resolveEntryData(coordinator.getQuoteEntry(instrument)) : null;
     };
     const now = Date.now();
-    const scope = localOnlyScope(appState.config);
-    const tickers = [...appState.tickers.values()].map((ticker) => publicTicker(ticker, scope));
+    const tickers = [...appState.tickers.values()];
     return {
-      starters: askgStarters({ config: publicConfig(appState.config, scope), tickers, activeSymbol, quoteOf, now, cards: fullView }),
+      starters: askgStarters({ config: appState.config, tickers, activeSymbol, quoteOf, now, cards: fullView }),
       // Signals and names are the tab's: a pane's first look has no room for them.
       signals: fullView
         ? askgSignals({
@@ -996,7 +991,7 @@ function ASKGAccountPane({ paneId, focused, width, height, cloudSession }: PaneP
         : NO_SIGNALS,
       names: fullView ? askgNames(tickers) : NO_NAMES,
     };
-  }, [activeSymbol, cloudSession, config.brokerInstances, config.portfolios, config.watchlists, firstLook, firstLookPrices, firstLookTick, focused, fullView, getAppState]);
+  }, [activeSymbol, cloudSession, config.portfolios, config.watchlists, firstLook, firstLookPrices, firstLookTick, focused, fullView, getAppState]);
   const profileExamples = firstLookOffer.starters;
   // With a pane attached, the question in the field is about it; the examples are not.
   const examples = attached ? NO_EXAMPLES : profileExamples;
@@ -1567,11 +1562,6 @@ function ASKGAccountPane({ paneId, focused, width, height, cloudSession }: PaneP
     const turn = state.turns[sourcesTurnIndex];
     const sources = turnSources[sourcesTurnIndex] ?? [];
     if (!turn || openableSources.length === 0 || copyingAnswerRef.current) return;
-    const sourceFilter = () => {
-      const { config, brokerAccounts } = getAppState();
-      return askgDeviceOnlyFilter(config, brokerAccounts);
-    };
-    const initialFilter = sourceFilter();
     if (!readyToShare(notify, () => copyAnswerRef.current(), "share an answer's sources")) return;
     copyingAnswerRef.current = true;
     const links = sourceLinksRef.current;
@@ -1607,13 +1597,7 @@ function ASKGAccountPane({ paneId, focused, width, height, cloudSession }: PaneP
         if (cloudSession.signal.aborted) return;
         if (!share || limited) continue;
         try {
-          let data: unknown = share;
-          for (const filter of [initialFilter, sourceFilter()]) {
-            if (filter) data = filter.data(data);
-          }
-          const payload = parseSharePayload(data);
-          if (!payload) continue;
-          links.set(key, openLiveShareUrl((await createShare(payload, undefined, cloudSession.signal)).id));
+          links.set(key, openLiveShareUrl((await createShare(share, undefined, cloudSession.signal)).id));
         } catch (error) {
           if (cloudSession.signal.aborted) return;
           limited = error instanceof ApiRequestError && error.status === 429;
@@ -1647,7 +1631,7 @@ function ASKGAccountPane({ paneId, focused, width, height, cloudSession }: PaneP
     } finally {
       copyingAnswerRef.current = false;
     }
-  }, [cloudSession, dialog, displayContext, getAppState, notify, openableSources, registry, rendererHost, sourcesTurnIndex, state.turns, turnSources]);
+  }, [cloudSession, dialog, displayContext, notify, openableSources, registry, rendererHost, sourcesTurnIndex, state.turns, turnSources]);
   copyAnswerRef.current = () => { void copyAnswerWithSourceLinks(); };
 
   // A second thumbs down on the same answer opens or closes its reasons, so

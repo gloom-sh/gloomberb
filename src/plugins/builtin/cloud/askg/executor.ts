@@ -1,7 +1,5 @@
 import type { MarketContext } from "../../../../cli/types";
 import type { PaneFunctionCatalog } from "../../../../cli/pane-functions/catalog";
-import { localOnlyScope, publicConfig, publicTicker, type LocalOnlyScope } from "../../../../sync/local-only";
-import type { AppConfig } from "../../../../types/config";
 import {
   loadResolvedHeadlessPaneModel,
   serializeHeadlessPaneResult,
@@ -24,7 +22,6 @@ import {
   type ToolResultStatus,
 } from "./protocol";
 import { normalizeJson } from "./json";
-import { askgDeviceOnlyFilter, type ASKGDeviceOnlyAccounts } from "./device-only";
 import {
   redactRelayResult,
   redactResource,
@@ -71,8 +68,6 @@ export interface ASKGToolExecutorDependencies {
   manifests: readonly ClientToolManifest[];
   registry: PaneFunctionCatalog;
   context: MarketContext;
-  getConfig?: () => AppConfig;
-  getBrokerAccounts?: () => ASKGDeviceOnlyAccounts;
   remoteHandler: InProcessRemoteControlHandler;
   headlessExecutor?: HeadlessToolExecutor;
   undoManager?: ASKGUndoManager;
@@ -358,18 +353,6 @@ function defaultHeadlessExecutor(
   };
 }
 
-function publicHeadlessContext(context: MarketContext, config: AppConfig, scope: LocalOnlyScope | null): MarketContext {
-  if (!scope) return { ...context, config };
-  const store = {
-    loadAllTickers: async () => (await context.store.loadAllTickers()).map((ticker) => publicTicker(ticker, scope)),
-    loadTicker: async (id: string) => {
-      const ticker = await context.store.loadTicker(id);
-      return ticker ? publicTicker(ticker, scope) : null;
-    },
-  } as MarketContext["store"];
-  return { ...context, config: publicConfig(config, scope), store };
-}
-
 /**
  * What Gloom reads is the function's compact form when it has one: the view
  * that was asked for rather than every view and the full model. `fn` and the
@@ -389,8 +372,8 @@ export function createASKGToolExecutor(
 ): ASKGToolExecutor {
   const manifests = new Map(dependencies.manifests.map((manifest) => [manifest.name, manifest]));
   const now = dependencies.now ?? Date.now;
-  const getConfig = () => dependencies.getConfig?.() ?? dependencies.context?.config;
-  const getDeviceOnlyFilter = () => askgDeviceOnlyFilter(getConfig(), dependencies.getBrokerAccounts?.());
+  const executeHeadless = dependencies.headlessExecutor
+    ?? defaultHeadlessExecutor(dependencies.registry, dependencies.context);
   const undoManager = dependencies.undoManager ?? new ASKGUndoManager(dependencies.remoteHandler);
 
   const readResource = async (resource: string, signal?: AbortSignal): Promise<unknown> => {
@@ -440,9 +423,7 @@ export function createASKGToolExecutor(
         recheck: async () => (recheck ? recheck() : null),
       };
     } catch (error) {
-      if (error instanceof UiCallRefusal) return { kind: "refusal", message: getDeviceOnlyFilter()?.text(error.message) ?? error.message };
-      const filter = getDeviceOnlyFilter();
-      if (filter) throw new Error(filter.text(toolErrorNote(error)));
+      if (error instanceof UiCallRefusal) return { kind: "refusal", message: error.message };
       throw error;
     }
   };
@@ -453,39 +434,21 @@ export function createASKGToolExecutor(
   ): Promise<ToolResultPayload> => {
     const startedAt = now();
     // Whatever leaves the app, a pane function's rows included, without a credential the config stores.
-    const config = getConfig();
-    const credentials = storedCredentials(config);
-    const accounts = dependencies.getBrokerAccounts?.();
-    const initialFilter = askgDeviceOnlyFilter(config, accounts);
-    const manifest = manifests.get(call.name);
-    const binding = manifest?.source === "remote-op" ? resolveRemoteToolBinding(call.name) : null;
-    const base = (value: ExecutionValue): ToolResultPayload => {
-      const currentAccounts = dependencies.getBrokerAccounts?.();
-      const currentConfig = getConfig();
-      const currentFilter = currentConfig !== config || currentAccounts !== accounts
-        ? askgDeviceOnlyFilter(currentConfig, currentAccounts) : null;
-      let result = binding ? redactRemoteData(binding, call.args, value.result) : value.result;
-      let note = value.note;
-      for (const filter of [initialFilter, currentFilter]) {
-        if (!filter) continue;
-        result = filter.data(result);
-        if (note) note = filter.text(note);
-      }
-      const rowCount = binding && value.status === "ok" ? inferRemoteRowCount(result) : value.rowCount;
-      return withBoundedPayload({
-        turnId: call.turnId,
-        toolCallId: call.toolCallId,
-        status: value.status,
-        ...(result !== undefined ? { result: withoutStoredCredentials(normalizeJson(result), credentials) } : {}),
-        ...(rowCount !== undefined ? { rowCount } : {}),
-        truncated: value.truncated ?? false,
-        elapsedMs: Math.max(0, now() - startedAt),
-        ...(note ? { note: capToolNote(withoutStoredCredentials(note, credentials)) } : {}),
-        ...(value.rev ? { rev: value.rev } : {}),
-        ...(value.undoToken ? { undoToken: value.undoToken } : {}),
-      });
-    };
+    const credentials = storedCredentials(dependencies.context?.config);
+    const base = (value: ExecutionValue): ToolResultPayload => withBoundedPayload({
+      turnId: call.turnId,
+      toolCallId: call.toolCallId,
+      status: value.status,
+      ...(value.result !== undefined ? { result: withoutStoredCredentials(normalizeJson(value.result), credentials) } : {}),
+      ...(value.rowCount !== undefined ? { rowCount: value.rowCount } : {}),
+      truncated: value.truncated ?? false,
+      elapsedMs: Math.max(0, now() - startedAt),
+      ...(value.note ? { note: capToolNote(withoutStoredCredentials(value.note, credentials)) } : {}),
+      ...(value.rev ? { rev: value.rev } : {}),
+      ...(value.undoToken ? { undoToken: value.undoToken } : {}),
+    });
 
+    const manifest = manifests.get(call.name);
     if (!manifest) {
       return base({ status: "denied", note: `Tool "${call.name}" was not advertised by this client.` });
     }
@@ -514,21 +477,7 @@ export function createASKGToolExecutor(
     try {
       const value = await runWithDeadline(async (signal): Promise<ExecutionValue> => {
         if (manifest.source === "headless") {
-          let headlessConfig = getConfig();
-          let loaded: HeadlessExecution;
-          for (;;) {
-            signal.throwIfAborted();
-            const scope = headlessConfig ? localOnlyScope(headlessConfig) : null;
-            const executeHeadless = dependencies.headlessExecutor ?? defaultHeadlessExecutor(
-              dependencies.registry, publicHeadlessContext(dependencies.context, headlessConfig, scope),
-            );
-            loaded = await executeHeadless({ name: call.name, args: call.args, manifest, signal });
-            const current = getConfig();
-            const next = current && current !== headlessConfig ? localOnlyScope(current) : null;
-            if (!next || (![...next.instanceIds].some((id) => !scope?.instanceIds.has(id))
-              && ![...next.portfolioIds].some((id) => !scope?.portfolioIds.has(id)))) break;
-            headlessConfig = current;
-          }
+          const loaded = await executeHeadless({ name: call.name, args: call.args, manifest, signal });
           const errors = loaded.errors?.filter(Boolean) ?? [];
           return {
             status: errors.length > 0 ? (loaded.rowCount > 0 ? "partial" : "error") : "ok",
@@ -541,6 +490,7 @@ export function createASKGToolExecutor(
           };
         }
 
+        const binding = resolveRemoteToolBinding(call.name);
         if (!binding) throw new Error(`Remote tool "${call.name}" has no in-process binding.`);
         let preparedUndo: Awaited<ReturnType<ASKGUndoManager["prepare"]>> = null;
         let undoNote: string | undefined;
@@ -565,7 +515,7 @@ export function createASKGToolExecutor(
         if (!response.ok) {
           return {
             status: "error",
-            result: { code: response.error.code, ...(response.error.details !== undefined ? { details: response.error.details } : {}) },
+            result: redactRemoteData(binding, call.args, { code: response.error.code, ...(response.error.details !== undefined ? { details: response.error.details } : {}) }),
             note: toolErrorNote(response.error.message),
           };
         }
@@ -580,7 +530,8 @@ export function createASKGToolExecutor(
         }
         return {
           status: "ok",
-          result: response.data,
+          result: redactRemoteData(binding, call.args, response.data),
+          rowCount: inferRemoteRowCount(response.data),
           ...(undoNote ? { note: undoNote } : {}),
           ...(response.rev ? { rev: response.rev } : response.state?.rev ? { rev: response.state.rev } : {}),
           ...(undoToken ? { undoToken } : {}),
@@ -609,7 +560,7 @@ export function createASKGToolExecutor(
         PREVIEW_TIMEOUT_MS,
         signal,
       );
-      if (!response.ok) return { kind: "refusal", message: getDeviceOnlyFilter()?.text(response.error.message) ?? response.error.message };
+      if (!response.ok) return { kind: "refusal", message: response.error.message };
       const data = response.data as { summary?: unknown; confirmKey?: unknown; changes?: unknown } | null;
       if (typeof data?.summary !== "string" || typeof data.confirmKey !== "string") return null;
       return data.changes === false
