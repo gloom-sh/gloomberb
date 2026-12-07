@@ -229,7 +229,7 @@ export function useSeriesEditorController({
   const commitExpression = (): boolean => {
     if (expressionCommitLockRef.current) return true;
     if (!selected) return false;
-    const parsed = parseSeriesExpression(expression);
+    const parsed = parseSeriesExpression(expression, { allowSpacedSymbol: true });
     if (!parsed) {
       setError("Use SYMBOL, SYMBOL:field, FRED:series, or CAP:capability-id:series-id.");
       return false;

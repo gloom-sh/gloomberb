@@ -92,6 +92,7 @@ import {
 } from "../../../../utils/futures-generic";
 import { chartSeriesLabel } from "./series-expression";
 import {
+  bindResearchChartInstrument,
   chartFuturesGeneric,
   defaultFinancialTimestampMode,
   setChartFuturesGeneric,
@@ -156,7 +157,8 @@ import { editPriceLevels, parsePriceLevels, PRICE_LEVELS_KEY, priceLevelTickerKe
 import { resolveInstrumentForPane } from "../../../../core/state/app/instrument";
 import { CHART_FOLLOW_SERIES_SETTING_KEY, rebindFollowChartSpec, resolveFollowSeriesIds } from "./follow-binding";
 import { retitledChart } from "./chart-title";
-import type { InstrumentRef } from "../../../../market-data/request-types";
+import { instrumentFromTicker, type InstrumentRef } from "../../../../market-data/request-types";
+import type { TickerRecord } from "../../../../types/ticker";
 
 const RANGE_OPTIONS = RANGES.map((range, index) => ({ label: range, value: range, hint: String(index + 1) }));
 const SOURCE_BAR_SIZES = CHART_RESOLUTIONS.filter((value): value is ManualChartResolution => value !== "auto");
@@ -1637,27 +1639,68 @@ export function ChartComposerPane({ paneId, focused, width, height }: PaneProps)
   );
 }
 
-export function ChartComposerResearchTab({ focused, width, height, onCapture }: TickerResearchTabProps) {
-  const { symbol: paneSymbol, ticker } = usePaneTicker();
+export function buildResearchChartTabSpec({
+  paneSymbol,
+  ticker,
+  storedSpec,
+  optionRange,
+  fallback: providedFallback,
+}: {
+  paneSymbol: string | null;
+  ticker: TickerRecord | null;
+  storedSpec?: unknown;
+  optionRange?: TimeRange | null;
+  fallback?: ChartSpec;
+}): {
+  symbol: string | null;
+  targetInstrument: InstrumentRef | null;
+  fallback: ChartSpec;
+  parsed: ChartSpec;
+  parsedSpec: ChartSpec;
+  spec: ChartSpec;
+} {
   const symbol = paneSymbol ? publicTickerKey(paneSymbol, ticker?.metadata.exchange) : null;
-  // An option contract opens on the range its own history fills; a chart the researcher set keeps its range.
-  const optionRange = useOptionChartRange(ticker);
-  const fallback = useMemo(() => {
+  const targetInstrument = paneSymbol && ticker ? instrumentFromTicker(ticker, paneSymbol) : null;
+  const fallback = providedFallback ?? (() => {
     if (!symbol) return buildEmptyChartPreset();
     const preset = buildPriceChartPreset(symbol, optionRange ?? undefined);
-    if (preset.series.length > 0 || !paneSymbol || symbol === paneSymbol) return preset;
-    return buildPriceChartPreset(paneSymbol, optionRange ?? undefined);
-  }, [optionRange, paneSymbol, symbol]);
-  const [storedSpec, setStoredSpec] = usePaneSettingValue<unknown>(CHART_SPEC_SETTING_KEY, fallback);
-  const spec = useMemo(() => parseChartSpecOr(storedSpec, fallback), [fallback, storedSpec]);
+    const base = preset.series.length > 0 || !paneSymbol || symbol === paneSymbol
+      ? preset
+      : buildPriceChartPreset(paneSymbol, optionRange ?? undefined);
+    return bindResearchChartInstrument(base, targetInstrument);
+  })();
+  const parsed = parseChartSpecOr(storedSpec ?? fallback, fallback);
+  const parsedSpec = parsed.series.length === 0 && fallback.series.length > 0
+    ? { ...fallback, viewport: parsed.viewport }
+    : parsed;
+  const spec = bindResearchChartInstrument(parsedSpec, targetInstrument);
+  return { symbol, targetInstrument, fallback, parsed, parsedSpec, spec };
+}
+
+export function ChartComposerResearchTab({ focused, width, height, onCapture }: TickerResearchTabProps) {
+  const { symbol: paneSymbol, ticker } = usePaneTicker();
+  // An option contract opens on the range its own history fills; a chart the researcher set keeps its range.
+  const optionRange = useOptionChartRange(ticker);
+  const initial = useMemo(
+    () => buildResearchChartTabSpec({ paneSymbol, ticker, optionRange }),
+    [optionRange, paneSymbol, ticker],
+  );
+  const [storedSpec, setStoredSpec] = usePaneSettingValue<unknown>(CHART_SPEC_SETTING_KEY, initial.fallback);
+  const { symbol, targetInstrument, parsed, parsedSpec, spec } = useMemo(
+    () => buildResearchChartTabSpec({ paneSymbol, ticker, storedSpec, optionRange, fallback: initial.fallback }),
+    [initial.fallback, optionRange, paneSymbol, storedSpec, ticker],
+  );
   const previousSymbolRef = useRef(symbol);
 
   useEffect(() => {
     if (!symbol) return;
-    const rebound = rebindResearchChartSpec(spec, previousSymbolRef.current, symbol);
-    if (rebound !== spec) setStoredSpec(rebound);
+    const rebound = bindResearchChartInstrument(
+      rebindResearchChartSpec(parsedSpec, previousSymbolRef.current, symbol),
+      targetInstrument,
+    );
+    if (rebound !== parsed) setStoredSpec(rebound);
     previousSymbolRef.current = symbol;
-  }, [setStoredSpec, spec, symbol]);
+  }, [parsed, parsedSpec, setStoredSpec, symbol, targetInstrument]);
 
   return (
     <ChartComposerSurface

@@ -6,6 +6,8 @@ import {
   searchTickerCandidates,
 } from "../../../../tickers/search";
 import { useOptionalAppSelector } from "../../../../state/app/context";
+import { hasAmbiguousTickerContracts } from "../../../../core/state/app/instrument";
+import type { BrokerContractRef } from "../../../../types/instrument";
 import type { TickerRecord } from "../../../../types/ticker";
 import { searchChartSeriesCatalogs } from "../../../../capabilities/chart-series";
 import { SERIES_CATALOG_CAPABILITY_ID } from "../../../../series/capability";
@@ -41,11 +43,15 @@ const DEFAULT_CATALOG_INSTRUMENTS: readonly SeriesCatalogInstrument[] = [
 ];
 
 function instrumentFromTicker(ticker: TickerRecord): SeriesCatalogInstrument {
+  const brokerContract = !hasAmbiguousTickerContracts(ticker)
+    ? ticker.metadata.broker_contracts?.[0]
+    : undefined;
   return {
     symbol: ticker.metadata.ticker,
     ...(ticker.metadata.exchange ? { exchange: ticker.metadata.exchange } : {}),
     ...(ticker.metadata.name ? { name: ticker.metadata.name } : {}),
     ...(ticker.metadata.assetCategory ? { assetCategory: ticker.metadata.assetCategory } : {}),
+    ...(brokerContract ? { brokerContract } : {}),
   };
 }
 
@@ -54,7 +60,7 @@ function uniqueCatalogInstruments(
 ): SeriesCatalogInstrument[] {
   const seen = new Set<string>();
   return instruments.filter((instrument) => {
-    const key = `${instrument.symbol}:${instrument.exchange ?? ""}:${instrument.assetCategory ?? ""}`;
+    const key = `${instrument.symbol}:${instrument.exchange ?? ""}:${instrument.assetCategory ?? ""}:${instrument.brokerContract?.conId ?? ""}`;
     if (seen.has(key)) return false;
     seen.add(key);
     return true;
@@ -64,18 +70,24 @@ function uniqueCatalogInstruments(
 function candidateToInstrument(candidate: {
   symbol: string;
   ticker?: TickerRecord;
-  result?: { primaryExchange?: string; exchange?: string; name?: string; type?: string };
+  result?: { primaryExchange?: string; exchange?: string; name?: string; type?: string; brokerContract?: BrokerContractRef };
 }): SeriesCatalogInstrument {
   const exchange = candidate.ticker?.metadata.exchange
     || candidate.result?.primaryExchange
     || candidate.result?.exchange;
   const name = candidate.ticker?.metadata.name || candidate.result?.name;
   const assetCategory = candidate.ticker?.metadata.assetCategory || candidate.result?.type;
+  const brokerContract = candidate.result
+    ? candidate.result.brokerContract
+    : (candidate.ticker && !hasAmbiguousTickerContracts(candidate.ticker)
+      ? candidate.ticker.metadata.broker_contracts?.[0]
+      : undefined);
   return {
     symbol: candidate.symbol,
     ...(exchange ? { exchange } : {}),
     ...(name ? { name } : {}),
     ...(assetCategory ? { assetCategory } : {}),
+    ...(brokerContract ? { brokerContract } : {}),
   };
 }
 

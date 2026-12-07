@@ -21,7 +21,9 @@ import {
   coerceSeriesTransformForStyle,
   isOhlcSeriesStyle,
 } from "../../../../time-series/spec";
-import { parsePublicTickerKey, publicTickerKey } from "../../../../utils/exchanges";
+import type { InstrumentRef } from "../../../../market-data/request-types";
+import type { BrokerContractRef } from "../../../../types/instrument";
+import { canonicalExchange, parsePublicTickerKey, publicTickerKey } from "../../../../utils/exchanges";
 import type { SeriesCatalogEntry, SeriesPlacement } from "../../../../series/types";
 import { seriesUnitGroup } from "../../../../series/resolve";
 import { standaloneSeriesCatalogEntries } from "../../../../series/standalone-catalog";
@@ -159,6 +161,9 @@ export function buildSeriesSpec(
       instrument: {
         symbol: expression.symbol,
         ...(expression.exchange ? { exchange: expression.exchange } : {}),
+        ...(expression.brokerId ? { brokerId: expression.brokerId } : {}),
+        ...(expression.brokerInstanceId ? { brokerInstanceId: expression.brokerInstanceId } : {}),
+        ...(expression.instrument !== undefined ? { instrument: expression.instrument } : {}),
       },
       fieldId: expression.fieldId,
       period: presentation.period,
@@ -394,15 +399,25 @@ function rebasedPriceLeg(spec: ChartSpec): SecuritySeries | null {
  * more ticker. Its own id; its colour comes with its place in the chart.
  */
 export function buildComparisonLeg(
-  instrument: { symbol: string; exchange?: string; label?: string },
+  instrument: {
+    symbol: string;
+    exchange?: string;
+    brokerId?: string;
+    brokerInstanceId?: string;
+    instrument?: BrokerContractRef | null;
+    label?: string;
+  },
   leg: SecuritySeries,
   index: number,
 ): ChartSeriesSpec {
-  const { symbol, exchange, label } = instrument;
+  const { symbol, exchange, brokerId, brokerInstanceId, instrument: contract, label } = instrument;
   const built = buildSeriesSpec({
     kind: "security",
     symbol,
     ...(exchange ? { exchange } : {}),
+    ...(brokerId ? { brokerId } : {}),
+    ...(brokerInstanceId ? { brokerInstanceId } : {}),
+    ...(contract !== undefined ? { instrument: contract } : {}),
     ...(label ? { label } : {}),
     fieldId: leg.source.fieldId,
   }, index, { style: leg.style, transform: leg.transform, axis: leg.axis, panelId: leg.panelId });
@@ -454,7 +469,7 @@ export function appendChartSeries(
 
 /** The panel a ticker's price is drawn in, when the chart has it. */
 function pricePanelOf(spec: ChartSpec, symbol: string | undefined): string | null {
-  const wanted = symbol ? normalizeInstrument(symbol, true) : null;
+  const wanted = symbol ? normalizeInstrument(symbol, true, true) : null;
   const key = wanted ? publicTickerKey(wanted.symbol, wanted.exchange) : null;
   const prices = spec.series.filter(isMarketPriceSeries);
   const named = key
@@ -615,8 +630,8 @@ export function reconcilePanels(
 
 /** Rebind research-context series without discarding authored chart choices. */
 export function rebindChartSecuritySymbol(spec: ChartSpec, previous: string, next: string): ChartSpec {
-  const previousInstrument = normalizeInstrument(previous, true);
-  const nextInstrument = normalizeInstrument(next, true);
+  const previousInstrument = normalizeInstrument(previous, true, true);
+  const nextInstrument = normalizeInstrument(next, true, true);
   if (!previousInstrument || !nextInstrument) return spec;
   const previousKey = publicTickerKey(previousInstrument.symbol, previousInstrument.exchange);
   const nextKey = publicTickerKey(nextInstrument.symbol, nextInstrument.exchange);
@@ -662,9 +677,9 @@ export function rebindChartSecuritySymbol(spec: ChartSpec, previous: string, nex
 
 /** Follow the research listing, including its venue, while keeping comparisons. */
 export function rebindResearchChartSpec(spec: ChartSpec, previous: string | null, next: string | null): ChartSpec {
-  const nextInstrument = next ? normalizeInstrument(next, true) : null;
+  const nextInstrument = next ? normalizeInstrument(next, true, true) : null;
   if (!nextInstrument) return spec;
-  const previousInstrument = previous ? normalizeInstrument(previous, true) : null;
+  const previousInstrument = previous ? normalizeInstrument(previous, true, true) : null;
   const previousKey = previousInstrument && publicTickerKey(previousInstrument.symbol, previousInstrument.exchange);
   const nextKey = publicTickerKey(nextInstrument.symbol, nextInstrument.exchange);
   const securityKeys = spec.series.flatMap((entry) => entry.source.kind === "security"
@@ -683,4 +698,72 @@ export function rebindResearchChartSpec(spec: ChartSpec, previous: string | null
   if (variant) return !previousKey || previousKey === nextKey ? spec : rebindChartSecuritySymbol(spec, variant, nextKey);
   const primary = securityKeys[0];
   return primary ? rebindChartSecuritySymbol(spec, primary, nextKey) : spec;
+}
+
+/**
+ * Attach or clear broker contract metadata on research-tab series matching the
+ * active ticker so broker-only contracts route with their conId and instance.
+ */
+export function bindResearchChartInstrument(spec: ChartSpec, target: InstrumentRef | null): ChartSpec {
+  if (!target) return spec;
+  const parsedTarget = parsePublicTickerKey(target.symbol);
+  const targetSymbol = parsedTarget.symbol;
+  const nextContract = target.instrument ?? null;
+  const contractExchange = nextContract?.exchange === "SMART" ? nextContract.primaryExchange : nextContract?.exchange;
+  const targetExchange = canonicalExchange(contractExchange || parsedTarget.exchange || target.exchange);
+  const nextBrokerId = nextContract?.brokerId ?? target.brokerId;
+  const nextBrokerInstanceId = nextContract?.brokerInstanceId ?? target.brokerInstanceId;
+  let changed = false;
+
+  const series = spec.series.map((entry) => {
+    if (entry.source.kind !== "security") return entry;
+    const current = entry.source.instrument;
+    const currentParsed = parsePublicTickerKey(current.symbol);
+    if (currentParsed.symbol !== targetSymbol) return entry;
+    const currentExchange = canonicalExchange(currentParsed.exchange || current.exchange);
+    const matchesExchange = !currentExchange
+      || (nextContract
+        ? currentExchange === targetExchange
+          || (currentExchange === "SMART" && canonicalExchange(nextContract.exchange) === "SMART")
+        : !targetExchange || currentExchange === targetExchange);
+    if (!matchesExchange) return entry;
+
+    const desiredExchange = current.exchange?.trim() || targetExchange || undefined;
+    if (nextContract) {
+      const same = (current.exchange ?? "") === (desiredExchange ?? "")
+        && current.brokerId === nextBrokerId
+        && current.brokerInstanceId === nextBrokerInstanceId
+        && JSON.stringify(current.instrument ?? null) === JSON.stringify(nextContract);
+      if (same) return entry;
+      changed = true;
+      return {
+        ...entry,
+        source: {
+          ...entry.source,
+          instrument: {
+            ...current,
+            ...(desiredExchange ? { exchange: desiredExchange } : {}),
+            brokerId: nextBrokerId,
+            brokerInstanceId: nextBrokerInstanceId,
+            instrument: nextContract,
+          },
+        },
+      };
+    }
+
+    if (current.instrument == null && !current.brokerId && !current.brokerInstanceId) {
+      return entry;
+    }
+    changed = true;
+    const { brokerId: _b, brokerInstanceId: _bi, instrument: _i, ...plainInstrument } = current;
+    return {
+      ...entry,
+      source: {
+        ...entry.source,
+        instrument: plainInstrument,
+      },
+    };
+  });
+
+  return changed ? { ...spec, series } : spec;
 }

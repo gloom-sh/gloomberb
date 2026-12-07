@@ -6,9 +6,22 @@ import {
   parseSeriesExpression,
   resolveChartFieldAlias,
 } from "./series-expression";
-import { buildSeriesSpec } from "./chart-spec-edit";
-import { buildCustomChartPreset, buildPriceChartPreset } from "./presets";
+import { bindResearchChartInstrument, buildSeriesSpec, rebindResearchChartSpec } from "./chart-spec-edit";
+import { appendCatalogSuggestion, buildCustomChartPreset, buildEmptyChartPreset, buildIntradayPriceChartPreset, buildPriceChartPreset } from "./presets";
+import { buildSeriesCatalogSuggestions } from "./series-catalog";
 import { getSelectedPairStudies } from "./studies";
+import { chartComposerModule } from "./index";
+import { buildResearchChartTabSpec } from "./pane";
+import { resolveInstrumentForPane, resolveListingForPane, tickerForInstrument } from "../../../../core/state/app/instrument";
+import { createTestDataProvider } from "../../../../test-support/data-provider";
+import { hydrateChartSpecInstruments } from "../../../../time-series/hooks";
+import { resolveChartSpecData } from "../../../../time-series/resolve";
+import type { ManualChartResolution } from "../../../../time-series/resolution";
+import type { MarketDataRequestContext } from "../../../../types/data-provider";
+import type { BrokerContractRef } from "../../../../types/instrument";
+import type { TickerRecord } from "../../../../types/ticker";
+import { CHART_SPEC_SETTING_KEY } from "./chart-spec";
+import type { ChartSpec } from "../../../../time-series/types";
 import { catalogRowsForResolvedInstruments, catalogRowsFromEntries, rankCatalogMatches } from "./catalog-inventory";
 
 test("an exact named series precedes fields synthesized for the same ticker", () => {
@@ -164,5 +177,430 @@ describe("chart composer expressions", () => {
         fieldId: "fundamental.totalRevenue",
       }),
     ]);
+  });
+
+  test("charts, rebinds, and routes broker-only spaced symbols like FDXS 20261218 M on EUREX to history with selected conId and broker instance", async () => {
+    const fdxsContract: BrokerContractRef = {
+      brokerId: "ibkr",
+      brokerInstanceId: "ibkr-1",
+      conId: 867474049,
+      symbol: "DAX",
+      localSymbol: "FDXS 20261218 M",
+      secType: "FUT",
+      exchange: "EUREX",
+      currency: "EUR",
+      lastTradeDateOrContractMonth: "20261218",
+      multiplier: "1",
+      tradingClass: "FDXS",
+    };
+    const otherFdxsContract: BrokerContractRef = {
+      ...fdxsContract,
+      brokerInstanceId: "ibkr-2",
+      conId: 111111111,
+    };
+    const fdxsListing = {
+      name: "Micro-DAX Futures (Dec 2026)",
+      exchange: "EUREX",
+      currency: "EUR",
+      type: "FUT",
+    };
+    const savedFdxsTicker: TickerRecord = {
+      metadata: {
+        ticker: "FDXS 20261218 M",
+        exchange: "EUREX",
+        currency: "EUR",
+        name: "Micro-DAX Futures (Dec 2026)",
+        assetCategory: "FUT",
+        broker_contracts: [otherFdxsContract, fdxsContract],
+        portfolios: [],
+        watchlists: [],
+        positions: [],
+        custom: {},
+        tags: [],
+      },
+    };
+
+    const preset = buildPriceChartPreset("FDXS 20261218 M:EUREX");
+    expect(preset.series).toHaveLength(1);
+    expect(preset.series[0]?.source).toMatchObject({
+      kind: "security",
+      instrument: { symbol: "FDXS 20261218 M", exchange: "EUREX" },
+      fieldId: "market.ohlcv",
+    });
+    expect(buildIntradayPriceChartPreset("FDXS 20261218 M:EUREX").series[0]?.source).toMatchObject({
+      kind: "security",
+      instrument: { symbol: "FDXS 20261218 M", exchange: "EUREX" },
+    });
+    expect(buildPriceChartPreset("SPY   260619C00500000:SMART").series[0]?.source).toMatchObject({
+      kind: "security",
+      instrument: { symbol: "SPY   260619C00500000", exchange: "SMART" },
+    });
+
+    // Exact source editor round-trip accepts spaced broker symbols while multi-ticker lists still split.
+    expect(parseSeriesExpression(formatSeriesExpression(preset.series[0]!), { allowSpacedSymbol: true })).toMatchObject({
+      kind: "security",
+      symbol: "FDXS 20261218 M",
+      exchange: "EUREX",
+      fieldId: "market.ohlcv",
+    });
+
+    // Opening the FDXS Chart tab resolves the selected contract (not broker_contracts[0]), recovers an empty stored spec,
+    // and sends the selected conId and brokerInstanceId on the outgoing history request.
+    const tickers = new Map<string, TickerRecord>([["FDXS 20261218 M", savedFdxsTicker]]);
+    const paneState = {
+      config: {
+        layout: {
+          instances: [{
+            instanceId: "research-1",
+            paneId: "ticker-detail-pane",
+            binding: {
+              kind: "fixed" as const,
+              symbol: "FDXS 20261218 M",
+              instrument: fdxsContract,
+              listing: fdxsListing,
+            },
+          }],
+        },
+        portfolios: [],
+      },
+      paneState: {},
+      tickers,
+    } as unknown as Parameters<typeof resolveInstrumentForPane>[0];
+    const resolvedPaneInstrument = resolveInstrumentForPane(paneState, "research-1");
+    const scopedTicker = tickerForInstrument(
+      savedFdxsTicker,
+      resolvedPaneInstrument?.instrument,
+      resolveListingForPane(paneState, "research-1"),
+    );
+    const chartTab = buildResearchChartTabSpec({
+      paneSymbol: "FDXS 20261218 M",
+      ticker: scopedTicker,
+      storedSpec: buildEmptyChartPreset(),
+    });
+    const hydratedTabSpec = hydrateChartSpecInstruments(chartTab.spec, tickers);
+
+    const historyCalls: Array<{
+      symbol: string;
+      exchange: string;
+      context?: MarketDataRequestContext;
+    }> = [];
+    const bars = [
+      { date: new Date("2026-11-23T00:00:00Z"), open: 24100, high: 24250, low: 24020, close: 24200, volume: 1200 },
+      { date: new Date("2026-11-30T00:00:00Z"), open: 24200, high: 24380, low: 24150, close: 24310, volume: 1450 },
+    ];
+    const dataProvider = createTestDataProvider({
+      getPriceHistoryForResolutionWithMetadata: async (symbol, exchange, _range, resolution, context) => {
+        historyCalls.push({ symbol, exchange, context });
+        return { points: bars, resolution };
+      },
+      getDetailedPriceHistoryWithMetadata: async (symbol, exchange, _start, _end, interval, context) => {
+        historyCalls.push({ symbol, exchange, context });
+        return { points: bars, resolution: interval as ManualChartResolution };
+      },
+    });
+    const loadFredSeries = async () => ({
+      data: { observations: [], info: null },
+      fetchedAt: Date.parse("2026-12-02T00:00:00Z"),
+      stale: false,
+      source: "network" as const,
+    });
+    const tabResult = await resolveChartSpecData(hydratedTabSpec, {
+      dataProvider,
+      loadFredSeries,
+      now: new Date("2026-12-02T12:00:00Z"),
+    });
+    expect(historyCalls.length).toBeGreaterThan(0);
+    expect(historyCalls[0]).toMatchObject({
+      symbol: "FDXS 20261218 M",
+      exchange: "EUREX",
+      context: {
+        brokerId: "ibkr",
+        brokerInstanceId: "ibkr-1",
+        instrument: {
+          brokerId: "ibkr",
+          brokerInstanceId: "ibkr-1",
+          conId: 867474049,
+        },
+      },
+    });
+    expect(tabResult.series[0]?.points.length).toBe(2);
+
+    // Research tab rebinding moves cleanly to and from spaced contracts.
+    const aaplChart = buildPriceChartPreset("AAPL:NASDAQ");
+    const movedToFdxs = rebindResearchChartSpec(aaplChart, "AAPL:NASDAQ", "FDXS 20261218 M:EUREX");
+    expect(movedToFdxs.series[0]?.source).toMatchObject({
+      kind: "security",
+      instrument: { symbol: "FDXS 20261218 M", exchange: "EUREX" },
+    });
+    const boundToFdxs = bindResearchChartInstrument(movedToFdxs, {
+      symbol: "FDXS 20261218 M",
+      exchange: "EUREX",
+      brokerId: "ibkr",
+      brokerInstanceId: "ibkr-1",
+      instrument: fdxsContract,
+    });
+    expect(boundToFdxs.series[0]?.source).toMatchObject({
+      kind: "security",
+      instrument: {
+        symbol: "FDXS 20261218 M",
+        exchange: "EUREX",
+        brokerId: "ibkr",
+        brokerInstanceId: "ibkr-1",
+        instrument: fdxsContract,
+      },
+    });
+    expect(bindResearchChartInstrument(boundToFdxs, {
+      symbol: "FDXS 20261218 M",
+      exchange: "EUREX",
+      brokerId: "ibkr",
+      brokerInstanceId: "ibkr-1",
+      instrument: fdxsContract,
+    })).toBe(boundToFdxs);
+
+    const movedBackToAapl = bindResearchChartInstrument(
+      rebindResearchChartSpec(boundToFdxs, "FDXS 20261218 M:EUREX", "AAPL:NASDAQ"),
+      { symbol: "AAPL", exchange: "NASDAQ", instrument: null },
+    );
+    expect(movedBackToAapl.series[0]?.source).toMatchObject({
+      kind: "security",
+      instrument: { symbol: "AAPL", exchange: "NASDAQ" },
+    });
+    expect(movedBackToAapl.series[0]?.source.kind === "security" && movedBackToAapl.series[0]?.source.instrument.instrument).toBeUndefined();
+
+    // Manual add via series catalog preserves brokerContract and routes its conId/instance to history.
+    const suggestions = buildSeriesCatalogSuggestions(
+      "fdxs",
+      { symbol: "AAPL", exchange: "NASDAQ" },
+      [{ symbol: "FDXS 20261218 M", exchange: "EUREX", name: "Micro-DAX Futures (Dec 2026)", assetCategory: "FUT", brokerContract: fdxsContract }],
+    );
+    const added = appendCatalogSuggestion(buildEmptyChartPreset(), suggestions[0]!);
+    historyCalls.length = 0;
+    await resolveChartSpecData(hydrateChartSpecInstruments(added.spec, tickers), {
+      dataProvider,
+      loadFredSeries,
+      now: new Date("2026-12-02T12:00:00Z"),
+    });
+    expect(historyCalls[0]).toMatchObject({
+      symbol: "FDXS 20261218 M",
+      exchange: "EUREX",
+      context: {
+        brokerId: "ibkr",
+        brokerInstanceId: "ibkr-1",
+        instrument: {
+          brokerId: "ibkr",
+          brokerInstanceId: "ibkr-1",
+          conId: 867474049,
+        },
+      },
+    });
+  });
+
+  test("preserves exchange-qualified listings without attaching saved broker contracts to history", async () => {
+    const xetraAaplContract: BrokerContractRef = {
+      brokerId: "ibkr",
+      brokerInstanceId: "ibkr-eu",
+      conId: 999888777,
+      symbol: "AAPL",
+      localSymbol: "APC",
+      secType: "STK",
+      exchange: "IBIS",
+      currency: "EUR",
+    };
+    const nasdaqAaplContract: BrokerContractRef = {
+      brokerId: "ibkr",
+      brokerInstanceId: "ibkr-us",
+      conId: 265598,
+      symbol: "AAPL",
+      localSymbol: "AAPL",
+      secType: "STK",
+      exchange: "NASDAQ",
+      currency: "USD",
+    };
+    const savedAaplChart = buildPriceChartPreset("AAPL:NASDAQ");
+
+    // Exchange-less saved AAPL record holding a non-NASDAQ broker contract must not hijack AAPL:NASDAQ.
+    const exchangeLessTickers = new Map<string, TickerRecord>([
+      ["AAPL", {
+        metadata: {
+          ticker: "AAPL",
+          exchange: "",
+          currency: "EUR",
+          name: "Apple Inc.",
+          assetCategory: "STK",
+          broker_contracts: [xetraAaplContract],
+          portfolios: [],
+          watchlists: [],
+          positions: [],
+          custom: {},
+          tags: [],
+        },
+      }],
+    ]);
+    const hydrated = hydrateChartSpecInstruments(savedAaplChart, exchangeLessTickers);
+    expect(hydrated).toBe(savedAaplChart);
+
+    const historyCalls: Array<{
+      symbol: string;
+      exchange: string;
+      context?: MarketDataRequestContext;
+    }> = [];
+    const dataProvider = createTestDataProvider({
+      getPriceHistoryForResolutionWithMetadata: async (symbol, exchange, _range, resolution, context) => {
+        historyCalls.push({ symbol, exchange, context });
+        return {
+          points: [{ date: new Date("2026-12-01T00:00:00Z"), open: 230, high: 232, low: 229, close: 231, volume: 1000 }],
+          resolution,
+        };
+      },
+    });
+    await resolveChartSpecData(hydrated, {
+      dataProvider,
+      loadFredSeries: async () => ({
+        data: { observations: [], info: null },
+        fetchedAt: Date.parse("2026-12-02T00:00:00Z"),
+        stale: false,
+        source: "network",
+      }),
+      now: new Date("2026-12-02T12:00:00Z"),
+    });
+    expect(historyCalls.length).toBeGreaterThan(0);
+    expect(historyCalls[0]?.symbol).toBe("AAPL");
+    expect(historyCalls[0]?.exchange).toBe("NASDAQ");
+    expect(historyCalls[0]?.context?.brokerId).toBeUndefined();
+    expect(historyCalls[0]?.context?.brokerInstanceId).toBeUndefined();
+    expect(historyCalls[0]?.context?.instrument).toBeNull();
+
+    // Even when metadata matches NASDAQ, an authored public listing without broker identity stays untouched.
+    const nasdaqTickers = new Map<string, TickerRecord>([
+      ["AAPL", {
+        metadata: {
+          ticker: "AAPL",
+          exchange: "NASDAQ",
+          currency: "USD",
+          name: "Apple Inc.",
+          assetCategory: "STK",
+          broker_contracts: [nasdaqAaplContract],
+          portfolios: [],
+          watchlists: [],
+          positions: [],
+          custom: {},
+          tags: [],
+        },
+      }],
+    ]);
+    expect(hydrateChartSpecInstruments(savedAaplChart, nasdaqTickers)).toBe(savedAaplChart);
+
+    // Research-tab binding also refuses to attach a non-NASDAQ contract onto an AAPL:NASDAQ series.
+    expect(bindResearchChartInstrument(savedAaplChart, {
+      symbol: "AAPL",
+      exchange: "",
+      brokerId: "ibkr",
+      brokerInstanceId: "ibkr-eu",
+      instrument: xetraAaplContract,
+    })).toBe(savedAaplChart);
+  });
+
+  test("splits raw GP/GIP ticker lists while preserving spaces in resolved symbols", async () => {
+    const fdxsContract: BrokerContractRef = {
+      brokerId: "ibkr",
+      brokerInstanceId: "ibkr-1",
+      conId: 867474049,
+      symbol: "DAX",
+      localSymbol: "FDXS 20261218 M",
+      secType: "FUT",
+      exchange: "EUREX",
+      currency: "EUR",
+      lastTradeDateOrContractMonth: "20261218",
+      multiplier: "1",
+      tradingClass: "FDXS",
+    };
+    const fdxsListing = {
+      name: "Micro-DAX Futures (Dec 2026)",
+      exchange: "EUREX",
+      currency: "EUR",
+      type: "FUT",
+    };
+    const gpTemplate = chartComposerModule.paneTemplates?.find((template) => template.id === "graph-price-pane");
+    const gipTemplate = chartComposerModule.paneTemplates?.find((template) => template.id === "graph-intraday-price-pane");
+    const customTemplate = chartComposerModule.paneTemplates?.find((template) => template.id === "chart-composer-pane");
+    const emptyContext = {} as any;
+
+    for (const template of [gpTemplate, gipTemplate]) {
+      const fromArg = await template?.createInstance?.(emptyContext, { arg: "AAPL MSFT" });
+      const fromArgSpec = fromArg?.settings?.[CHART_SPEC_SETTING_KEY] as ChartSpec | undefined;
+      expect(fromArgSpec?.series[0]?.source).toMatchObject({
+        kind: "security",
+        instrument: { symbol: "AAPL" },
+      });
+
+      const fromValues = await template?.createInstance?.(emptyContext, { values: { tickers: "AAPL MSFT" } });
+      const fromValuesSpec = fromValues?.settings?.[CHART_SPEC_SETTING_KEY] as ChartSpec | undefined;
+      expect(fromValuesSpec?.series[0]?.source).toMatchObject({
+        kind: "security",
+        instrument: { symbol: "AAPL" },
+      });
+
+      const fromResolvedSymbol = await template?.createInstance?.(emptyContext, {
+        symbol: "FDXS 20261218 M",
+        instrument: fdxsContract,
+        listing: fdxsListing,
+      });
+      const fromResolvedSpec = fromResolvedSymbol?.settings?.[CHART_SPEC_SETTING_KEY] as ChartSpec | undefined;
+      expect(fromResolvedSpec?.series[0]?.source).toMatchObject({
+        kind: "security",
+        instrument: {
+          symbol: "FDXS 20261218 M",
+          exchange: "EUREX",
+          brokerId: "ibkr",
+          brokerInstanceId: "ibkr-1",
+          instrument: fdxsContract,
+        },
+      });
+    }
+
+    const fromTicker = await gpTemplate?.createInstance?.(emptyContext, {
+      ticker: {
+        metadata: {
+          ticker: "FDXS 20261218 M",
+          exchange: "EUREX",
+          currency: "EUR",
+          name: "Micro-DAX Futures (Dec 2026)",
+          assetCategory: "FUT",
+          broker_contracts: [fdxsContract],
+          portfolios: [],
+          watchlists: [],
+          positions: [],
+          custom: {},
+          tags: [],
+        },
+      },
+    });
+    const fromTickerSpec = fromTicker?.settings?.[CHART_SPEC_SETTING_KEY] as ChartSpec | undefined;
+    expect(fromTickerSpec?.series[0]?.source).toMatchObject({
+      kind: "security",
+      instrument: { symbol: "FDXS 20261218 M" },
+    });
+
+    const activeContext = {
+      activeTicker: "FDXS 20261218 M",
+      activeInstrument: fdxsContract,
+      activeListing: fdxsListing,
+    } as any;
+    const gpActive = await gpTemplate?.createInstance?.(activeContext);
+    const gipActive = await gipTemplate?.createInstance?.(activeContext);
+    const gActive = await customTemplate?.createInstance?.(activeContext);
+    for (const instance of [gpActive, gipActive, gActive]) {
+      const spec = instance?.settings?.[CHART_SPEC_SETTING_KEY] as ChartSpec | undefined;
+      expect(spec?.series[0]?.source).toMatchObject({
+        kind: "security",
+        instrument: {
+          symbol: "FDXS 20261218 M",
+          exchange: "EUREX",
+          brokerId: "ibkr",
+          brokerInstanceId: "ibkr-1",
+          instrument: fdxsContract,
+        },
+      });
+    }
   });
 });
