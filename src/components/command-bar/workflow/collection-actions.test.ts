@@ -11,17 +11,21 @@ import { EventBus } from "../../../plugins/event-bus";
 import type { PluginRegistry } from "../../../plugins/registry";
 import { createCommandBarCollectionWorkflowActions } from "./collection-actions";
 import { createTestTicker } from "../../../test-support/ticker";
-import { buildAddToPortfolioWorkflow, buildSetPortfolioPositionWorkflow } from "./portfolio-position";
+import { buildAddToPortfolioWorkflow, buildSetPortfolioPositionWorkflow, openedListingMeta, readOpenedListingKey } from "./portfolio-position";
+import { buildSetPortfolioPositionRoute } from "./builtin";
 import { loadFuturesContractTermsCached } from "../../../market-data/futures-contract";
 
 function ticker(symbol: string, portfolios: string[] = []): TickerRecord {
   return createTestTicker(symbol, symbol, { portfolios });
 }
 
-function createHarness(initialTicker: TickerRecord, options: { config?: AppConfig; dataProvider?: Partial<DataProvider> } = {}) {
+function createHarness(
+  initialTicker: TickerRecord,
+  options: { config?: AppConfig; dataProvider?: Partial<DataProvider>; others?: TickerRecord[] } = {},
+) {
   const state: AppState = {
     ...createInitialState(options.config ?? createDefaultConfig(":memory:")),
-    tickers: new Map([[initialTicker.metadata.ticker, initialTicker]]),
+    tickers: new Map([initialTicker, ...options.others ?? []].map((record) => [record.metadata.ticker, record])),
   };
   const order: string[] = [];
   const saved: TickerRecord[] = [];
@@ -112,6 +116,29 @@ describe("command-bar collection workflow actions", () => {
     await actions.setPortfolioPositionFromWorkflow({ ...form.values, shares: "-3" });
     expect(saved[0]!.metadata.positions).toEqual([{ portfolio: "main", shares: -3, avgCost: 350, currency: "USX", broker: "manual", multiplier: 5000 }]);
     await expect(actions.setPortfolioPositionFromWorkflow({ ...form.values, shares: "0" })).rejects.toThrow("Contracts cannot be 0");
+  });
+
+  test("a form opened on a listing saved abroad under its bare key saves to that listing, not the US one the key reads as typed", async () => {
+    // AAA saved for the ASX fund, beside NYSE Arca's AAA: typed, AAA is the US listing.
+    const fund = createTestTicker("AAA", "BetaShares Australian High Interest Cash ETF", { exchange: "ASX", currency: "AUD", portfolios: ["main"] });
+    const us = createTestTicker("AAA:NYSEARCA", "Alternative Access First Priority CLO Bond ETF", { exchange: "NYSEARCA" });
+    const defaults = createDefaultConfig(":memory:");
+    // A book in the fund's currency, so the first position does not set it.
+    const config = { ...defaults, portfolios: defaults.portfolios.map((portfolio) => ({ ...portfolio, currency: "AUD" })) };
+    const opened = [
+      buildSetPortfolioPositionRoute(config, { activeCollectionId: "main", activeTicker: fund })!,
+      { values: buildAddToPortfolioWorkflow(config, { preferredPortfolioId: "main", ticker: fund })!.values, payloadMeta: openedListingMeta("AAA") },
+    ];
+    for (const form of opened) {
+      const { actions, saved } = createHarness(fund, { config, others: [us] });
+      const listingKey = readOpenedListingKey(form.payloadMeta);
+      await actions.setPortfolioPositionFromWorkflow({ ...form.values, shares: "100", avgCost: "50" }, listingKey);
+      await actions.addTickerMembershipFromWorkflow(form.values, listingKey);
+      // Retyped, the Ticker is read as typed again.
+      await actions.addTickerMembershipFromWorkflow({ ...form.values, ticker: "AAA:NYSEARCA" }, listingKey);
+      expect(saved.map((record) => record.metadata.ticker)).toEqual(["AAA", "AAA:NYSEARCA"]);
+      expect(saved[0]!.metadata.positions).toMatchObject([{ portfolio: "main", shares: 100, avgCost: 50, currency: "AUD" }]);
+    }
   });
 
   test("emits portfolio membership after the ticker is saved and dispatched", async () => {

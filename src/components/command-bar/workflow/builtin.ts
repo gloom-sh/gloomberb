@@ -2,6 +2,7 @@ import type { AppState } from "../../../state/app/context";
 import type { TickerRecord } from "../../../types/ticker";
 import {
   buildSetPortfolioPositionWorkflow,
+  openedListingMeta,
 } from "./portfolio-position";
 import type { CommandBarFieldOption, CommandBarWorkflowField, CommandBarWorkflowRoute } from "./types";
 import { buildCommandBarWorkflowRoute } from "./route-builder";
@@ -31,6 +32,25 @@ export function parseOwnerValue(value: unknown): { kind: "user" } | { kind: "tea
   return typeof value === "string" && value.startsWith("team:")
     ? { kind: "team", teamId: value.slice("team:".length) }
     : { kind: "user" };
+}
+
+/** Set Portfolio Position on a portfolio and listing, or null with no manual portfolio to set it in. */
+export function buildSetPortfolioPositionRoute(
+  config: AppState["config"],
+  options: { activeCollectionId: string | null; activeTicker: TickerRecord | null; activeQuoteCurrency?: string | null },
+): CommandBarWorkflowRoute | null {
+  const workflow = buildSetPortfolioPositionWorkflow(config, options);
+  if (!workflow) return null;
+  return buildCommandBarWorkflowRoute({
+    workflowId: "builtin:set-portfolio-position",
+    title: "Set Portfolio Position",
+    fields: workflow.fields,
+    values: workflow.values,
+    submitLabel: "Save Position",
+    pendingLabel: workflow.pendingLabel,
+    payload: { kind: "builtin", actionId: "set-portfolio-position" },
+    payloadMeta: openedListingMeta(workflow.listingKey),
+  });
 }
 
 type BrokerWorkflowBuilder = (
@@ -143,26 +163,8 @@ export function buildBuiltInWorkflowRoute(options: {
     }
 
     case "set-portfolio-position": {
-      const workflow = buildSetPortfolioPositionWorkflow(config, {
-        activeCollectionId,
-        activeTicker,
-        activeQuoteCurrency,
-      });
-      if (!workflow) {
-        return { kind: "notice", message: "Create a manual portfolio first." };
-      }
-      return {
-        kind: "route",
-        route: buildCommandBarWorkflowRoute({
-          workflowId: "builtin:set-portfolio-position",
-          title: "Set Portfolio Position",
-          fields: workflow.fields,
-          values: workflow.values,
-          submitLabel: "Save Position",
-          pendingLabel: workflow.pendingLabel,
-          payload: { kind: "builtin", actionId },
-        }),
-      };
+      const route = buildSetPortfolioPositionRoute(config, { activeCollectionId, activeTicker, activeQuoteCurrency });
+      return route ? { kind: "route", route } : { kind: "notice", message: "Create a manual portfolio first." };
     }
 
     default:

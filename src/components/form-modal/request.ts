@@ -35,6 +35,8 @@ export type FormModalRequest =
   /** `options` are the caller's own (a symbol, an instrument), kept for the pane the form creates. */
   | { kind: "pane-template"; templateId: string; arg?: string; options?: PaneTemplateCreateOptions }
   | { kind: "add-to-portfolio"; ticker: TickerRecord; portfolioId?: string | null }
+  /** Set Portfolio Position for a listing just added to the portfolio with no shares. */
+  | { kind: "portfolio-position"; ticker: TickerRecord; portfolioId: string }
   | { kind: "route"; route: CommandBarWorkflowRoute }
   | { kind: "confirm"; confirm: ConfirmModalOptions };
 

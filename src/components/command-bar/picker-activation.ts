@@ -6,6 +6,7 @@ import type { CommandBarCollectionWorkflowActions } from "./workflow/collection-
 import type { OpenInlineConfirm } from "./routing/confirm";
 import { isCollectionCommand, type CollectionCommandId } from "./helpers";
 import type { CommandBarPickerRoute } from "./workflow/types";
+import type { TickerRecord } from "../../types/ticker";
 
 export function activatePickerSelectionAction({
   closeAll,
@@ -20,7 +21,12 @@ export function activatePickerSelectionAction({
 }: {
   closeAll: (options?: { revertThemePreview?: boolean }) => void;
   collectionWorkflowActions: CommandBarCollectionWorkflowActions;
-  executeCollectionCommand: (commandId: CollectionCommandId, rawInput?: string, explicitTargetId?: string | null) => Promise<void>;
+  executeCollectionCommand: (
+    commandId: CollectionCommandId,
+    rawInput?: string,
+    explicitTargetId?: string | null,
+    selectedTicker?: TickerRecord,
+  ) => Promise<void>;
   layout: LayoutConfig;
   openInlineConfirm: OpenInlineConfirm;
   persistLayoutChange: (nextLayout: LayoutConfig) => void;
@@ -78,7 +84,9 @@ export function activatePickerSelectionAction({
       const commandId = String(route.payload?.commandId ?? "");
       const symbol = String(route.payload?.symbol ?? "");
       if (!isCollectionCommand(commandId)) return;
-      void executeCollectionCommand(commandId, symbol, option.id);
+      // AP's portfolio picker keeps the listing it was asked for, which its symbol typed again may not read as.
+      const ticker = commandId === "add-portfolio" ? route.payload?.ticker as TickerRecord | undefined : undefined;
+      void executeCollectionCommand(commandId, symbol, option.id, ticker);
       return;
     }
     default:

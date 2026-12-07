@@ -22,6 +22,7 @@ import type { CommandBarRoute } from "../workflow/types";
 import { AmbiguousCollectionTickerError, resolveCollectionTicker } from "../workflow/collection-ticker";
 import { describeFormerIssuer, describeTickerChange, startTickerChangeLookup, tickerChangeLine } from "../../../tickers/ticker-changes";
 import { addPastedListToWatchlist, pastedSymbolList, refuseTypedChoice } from "./collection-list";
+import { offerPortfolioPosition } from "../../form-modal/position-offer";
 
 type WorkflowDeps = Parameters<typeof resolveTickerInput>[3];
 
@@ -143,6 +144,8 @@ export async function executeCollectionCommandAction(options: {
           kind,
           action,
           symbol: resolvedTicker.symbol,
+          // The listing itself: its key typed again could read as another (AAA saved for the ASX fund is the US one).
+          ticker: resolvedTicker.ticker,
         },
       });
       return;
@@ -213,6 +216,8 @@ export async function executeCollectionCommandAction(options: {
   }
 
   let changed = false;
+  // A listing that joined a portfolio with no shares, from the add row's venue list.
+  let addedToPortfolio: TickerRecord | null = null;
   if (!selectSavedOwner(targetId)) return;
   if (kind === "watchlist") {
     ({ changed } = await applyCollectionMembershipChange(
@@ -237,6 +242,7 @@ export async function executeCollectionCommandAction(options: {
     if (result.changed) {
       await deps.tickerRepository.saveTicker(result.ticker);
       deps.dispatch({ type: "UPDATE_TICKER", ticker: result.ticker });
+      if (action === "add") addedToPortfolio = result.ticker;
     }
   }
 
@@ -261,6 +267,8 @@ export async function executeCollectionCommandAction(options: {
       { type: "info" },
     );
   }
+  // Its position form is next, as after the add row's own add; Esc skips it.
+  if (addedToPortfolio) offerPortfolioPosition(options.getState().config, addedToPortfolio, targetId);
   options.closeAll({ revertThemePreview: false });
 }
 

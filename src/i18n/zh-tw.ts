@@ -1575,6 +1575,8 @@ export const zhTW: Record<string, string> = {
   "Shares must be a number.": "股數必須是數字。",
   "Contracts cannot be 0. Enter a negative number for a short.": "合約數不能為 0。放空請輸入負數。",
   "Negative for a short.": "放空請輸入負數。",
+  "No position yet. Enter what you hold, or Esc to skip.": "還沒有持倉。輸入你的持倉，或按 Esc 略過。",
+  "Set {symbol} Position": "設定 {symbol} 持倉",
   "Contracts must be a number.": "合約數必須是數字。",
   "This email already has an account, and that password did not match.": "該電子郵件已有帳戶，且密碼不正確。",
   "Verification link sent to {email}.": "驗證連結已發送至 {email}。",

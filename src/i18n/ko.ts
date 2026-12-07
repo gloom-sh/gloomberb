@@ -1575,6 +1575,8 @@ export const ko: Record<string, string> = {
   "Shares must be a number.": "수량은 숫자여야 합니다.",
   "Contracts cannot be 0. Enter a negative number for a short.": "계약 수는 0일 수 없습니다. 공매도는 음수로 입력하세요.",
   "Negative for a short.": "공매도는 음수로 입력.",
+  "No position yet. Enter what you hold, or Esc to skip.": "아직 포지션이 없습니다. 보유 수량을 입력하거나 Esc로 건너뛰세요.",
+  "Set {symbol} Position": "{symbol} 포지션 설정",
   "Contracts must be a number.": "계약 수는 숫자여야 합니다.",
   "This email already has an account, and that password did not match.": "이 이메일에는 이미 계정이 있으며 비밀번호가 일치하지 않습니다.",
   "Verification link sent to {email}.": "인증 링크를 {email}(으)로 보냈습니다.",

@@ -1,6 +1,6 @@
 import type { BrokerDirectoryEntry } from "../../brokers/directory";
 import { tf } from "../../i18n";
-import { buildAddToPortfolioWorkflow } from "../command-bar/workflow/portfolio-position";
+import { buildAddToPortfolioWorkflow, openedListingMeta } from "../command-bar/workflow/portfolio-position";
 import type { PluginRegistry } from "../../plugins/registry";
 import {
   getFocusedCollectionId,
@@ -12,12 +12,14 @@ import type { CommandDef, PaneTemplateCreateOptions } from "../../types/plugin";
 import type { TickerRecord } from "../../types/ticker";
 import { buildPaneTemplateWorkflowRoute } from "../command-bar/pane-templates/workflow-route";
 import { buildBrokerWorkflowRoute } from "../command-bar/workflow/broker";
-import { buildBuiltInWorkflowRoute } from "../command-bar/workflow/builtin";
+import { buildBuiltInWorkflowRoute, buildSetPortfolioPositionRoute } from "../command-bar/workflow/builtin";
 import { getFirstVisibleFieldId, getVisibleWorkflowFields, normalizeWizardFields } from "../command-bar/workflow/fields";
 import type { FormRoute } from "./model";
 import { getSharedMarketDataCoordinator } from "../../market-data/coordinator";
 import { resolveEntryData } from "../../market-data/selectors";
 import { instrumentFromTicker } from "../../market-data/request-types";
+import { listedSymbol, listHomeMarket } from "../../portfolio/listed-symbol";
+import { tickerDisplayName } from "../../portfolio/column-values";
 
 /** What to fill in, once the host resolved what the caller asked for. */
 export type FormRouteResult =
@@ -37,6 +39,17 @@ function loadedQuoteCurrency(state: AppState, ticker: TickerRecord): string | nu
   const instrument = instrumentFromTicker(ticker);
   const coordinator = getSharedMarketDataCoordinator();
   return (instrument && coordinator ? resolveEntryData(coordinator.getQuoteEntry(instrument))?.currency : null) || null;
+}
+
+/**
+ * A listing as the portfolio's table names it with the listing among its rows: AAA:ASX in a book of US names, AAA
+ * in an Australian one. Only the title says it; the Ticker field keeps the key, which is what saving matches.
+ */
+function listingInPortfolio(state: AppState, ticker: TickerRecord, portfolioId: string): string {
+  const rows = [...state.tickers.values()].filter((row) => (
+    row.metadata.ticker !== ticker.metadata.ticker && row.metadata.portfolios.includes(portfolioId)
+  ));
+  return listedSymbol(ticker, tickerDisplayName(ticker), listHomeMarket([...rows, ticker]));
 }
 
 export function buildBuiltInFormRoute(
@@ -120,16 +133,46 @@ export function buildAddToPortfolioFormRoute(
     route: {
       kind: "workflow",
       workflowId: "builtin:add-portfolio",
-      title: tf("Add {symbol} to Portfolio", { symbol: ticker.metadata.ticker }),
+      title: tf("Add {symbol} to Portfolio", { symbol: listingInPortfolio(state, ticker, String(workflow.values.portfolioId ?? "")) }),
       fields: workflow.fields,
       values: workflow.values,
-      activeFieldId: getFirstVisibleFieldId(workflow.fields, workflow.values),
+      // The listing is chosen: what it holds is next, as on every way in that adds one.
+      activeFieldId: "shares",
       submitLabel: "Add to Portfolio",
       pendingLabel: workflow.pendingLabel,
       pending: false,
       error: null,
       successBehavior: "close",
       payload: { kind: "builtin", actionId: "add-portfolio" },
+      payloadMeta: openedListingMeta(workflow.listingKey),
+    },
+  };
+}
+
+/**
+ * Set Portfolio Position for a listing that has just joined a portfolio with no shares, on its Shares field. Esc
+ * leaves it in the portfolio as it was added; nothing is saved until the form is.
+ */
+export function buildPortfolioPositionOfferRoute(
+  ticker: TickerRecord,
+  portfolioId: string,
+  state: AppState,
+): FormRouteResult {
+  const route = buildSetPortfolioPositionRoute(state.config, {
+    activeCollectionId: portfolioId,
+    activeTicker: ticker,
+    activeQuoteCurrency: loadedQuoteCurrency(state, ticker),
+  });
+  // A book gone by the time the form opens is not swapped for another.
+  if (!route || !state.config.portfolios.some((entry) => entry.id === portfolioId)) return { kind: "none" };
+  return {
+    kind: "route",
+    route: {
+      ...route,
+      // The fields name the book; the title names the listing, so the line only says what is next.
+      title: tf("Set {symbol} Position", { symbol: listingInPortfolio(state, ticker, portfolioId) }),
+      description: ["No position yet. Enter what you hold, or Esc to skip."],
+      activeFieldId: "shares",
     },
   };
 }

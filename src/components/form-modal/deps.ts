@@ -71,7 +71,7 @@ export function createLiveCollectionActions(
     deletePortfolio: (portfolioId) => current().deletePortfolio(portfolioId),
     deleteWatchlist: (watchlistId) => current().deleteWatchlist(watchlistId),
     disconnectBrokerInstance: (instanceId) => current().disconnectBrokerInstance(instanceId),
-    setPortfolioPositionFromWorkflow: (values) => current().setPortfolioPositionFromWorkflow(values),
-    addTickerMembershipFromWorkflow: (values) => current().addTickerMembershipFromWorkflow(values),
+    setPortfolioPositionFromWorkflow: (values, listingKey) => current().setPortfolioPositionFromWorkflow(values, listingKey),
+    addTickerMembershipFromWorkflow: (values, listingKey) => current().addTickerMembershipFromWorkflow(values, listingKey),
   };
 }
