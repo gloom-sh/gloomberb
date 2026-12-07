@@ -375,13 +375,13 @@ export const KEYBINDING_ACTIONS: readonly KeybindingActionDef[] = [
     id: "navigate-prev-subview",
     category: "Navigation",
     description: "Show the previous third-level view.",
-    defaults: ["Alt+PageUp"],
+    defaults: ["(", "Alt+PageUp"],
   },
   {
     id: "navigate-next-subview",
     category: "Navigation",
     description: "Show the next third-level view.",
-    defaults: ["Alt+PageDown"],
+    defaults: [")", "Alt+PageDown"],
   },
 ];
 

@@ -302,7 +302,7 @@ function HelpPane({ focused, width, height }: PaneProps) {
         keyEntry("activate", ["Enter"], "Open or activate the selected row."),
         entry("tabs", [...actionBadges("navigate-left"), ...actionBadges("navigate-right")], "Switch tabs when a tab bar is focused."),
         entry("views", [...actionBadges("navigate-prev-view"), ...actionBadges("navigate-next-view")], "Switch the focused pane's nested view."),
-        entry("subviews", [...actionBadges("navigate-prev-subview"), ...actionBadges("navigate-next-subview")], "Switch a third-level view when the pane has one."),
+        entry("subviews", [...actionBadges("navigate-prev-subview"), ...actionBadges("navigate-next-subview")], "Cycle a third-level view, such as the maturity filter in Treasury Auctions."),
         keyEntry("back", ["Esc", "Backspace"], "Go back from a detail view."),
         entry("pane-menu", actionBadges("pane-menu"), "Open the focused pane's menu: every action in the pane with its key, sorting, filters, tabs, toggles and the pane actions."),
         ...(functionHelpBadges.length > 0
