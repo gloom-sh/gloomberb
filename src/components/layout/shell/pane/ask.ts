@@ -125,7 +125,7 @@ export function useShellPaneAsk({
       activeTabs: activePaneTabs(paneId, remoteUi, nativePaneChrome),
       visibleText,
     });
-    return askGloomAboutPane(attachment);
+    return attachment !== null && askGloomAboutPane(attachment);
   }, [getPaneTitle, nativePaneChrome, paneMap, pluginRegistry, readTerminalText, remoteUi, stateRef]);
 
   const askAboutFocusedPane = useCallback(

@@ -1,9 +1,11 @@
 import { logFailure } from "../utils/log-failure";
+import { isRecord } from "../utils/guards";
 import type { ResolvedPane } from "../layout/pane-manager";
 import type { PluginRegistry } from "../plugins/registry";
 import { panePersonalData } from "../shares/personal-pane";
 import { portablePaneInstance, portablePaneState, withoutMapHomeArea } from "../shares/portable-layout";
 import { resolveTickerForPane, type AppState } from "../state/app/context";
+import { isLocalOnlyInstance, isLocalOnlyPortfolio, localOnlyScope, type LocalOnlyScope } from "../sync/local-only";
 import type { LayoutConfig } from "../types/config";
 import type { PaneSharePrivateFields } from "../types/plugin";
 import type { AskGloomPaneAttachment } from "./pane-request";
@@ -88,6 +90,14 @@ function prepared<T>(prepare: () => T, failure: string): T | null {
   }
 }
 
+function referencesLocalOnlyBroker(value: unknown, scope: LocalOnlyScope): boolean {
+  if (typeof value === "string") {
+    return isLocalOnlyInstance({ id: value }, scope) || isLocalOnlyPortfolio({ id: value }, scope);
+  }
+  if (Array.isArray(value)) return value.some((entry) => referencesLocalOnlyBroker(entry, scope));
+  return isRecord(value) && Object.values(value).some((entry) => referencesLocalOnlyBroker(entry, scope));
+}
+
 /**
  * What Ask Gloom is told about a pane: its function and arguments as the
  * user set them, and its text as drawn. Its arguments go the way a share of
@@ -103,8 +113,10 @@ export function buildAskGloomPaneAttachment({
   title,
   activeTabs = [],
   visibleText,
-}: PaneAttachmentSource): AskGloomPaneAttachment {
+}: PaneAttachmentSource): AskGloomPaneAttachment | null {
   const { instance } = pane;
+  const scope = localOnlyScope(state.config);
+  if (scope && (referencesLocalOnlyBroker(instance.params, scope) || referencesLocalOnlyBroker(instance.settings, scope))) return null;
   const symbol = resolveTickerForPane(state, instance.instanceId);
   const setup = prepared(
     () => portablePaneInstance(pane.def, instance, { tickers: state.tickers, config: state.config }),
