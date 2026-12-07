@@ -374,7 +374,7 @@ export function quoteHeadlineTime(quote: Quote): number {
 /** Regular-session headline price and change, frozen at the completed regular close once regular hours end. */
 export function getRegularSessionDisplay(quote: Quote | null | undefined): ActiveQuoteDisplay | null {
   if (!quote) return null;
-  if (quote.delisting) return { price: quote.price };
+  if (quote.delisting || quote.changeBasis === "none") return { price: quote.price };
   const session = completedRegularSession(quote);
   if (session == null) return { price: quote.price, change: quote.change, changePercent: quote.changePercent };
   const { close, reported } = session;

@@ -6,6 +6,7 @@ import {
   resolveTickerFinancialsQuoteState,
   upsertQuoteContributionMap,
 } from "./resolution";
+import { isDormantStaleQuote, liveFiftyTwoWeekRange } from "./live-valuation";
 import { mergeQuoteContribution, normalizeQuoteContribution } from "./contributions";
 import { createTestFinancials, createTestQuote } from "../../test-support/data-provider";
 
@@ -760,4 +761,48 @@ test("a current live price outranks a delayed one stamped later, but a stale liv
 
   contributions["gloomberb-cloud"] = { ...contributions["gloomberb-cloud"]!, stale: true };
   expect(resolveCanonicalQuote(contributions, now).quote?.price).toBe(229.9);
+});
+
+test("a dormant stale quote with changeBasis none keeps change unset and suppresses mixed 52W ranges", () => {
+  const now = Date.parse("2026-12-07T08:00:00Z");
+  const dormant = {
+    symbol: "TIO=F",
+    providerId: "gloomberb-cloud",
+    dataSource: "delayed" as const,
+    instrumentType: "FUTURE",
+    listingExchangeName: "NYMEX",
+    price: 161.91,
+    currency: "USD",
+    change: Number.NaN,
+    changePercent: Number.NaN,
+    changeBasis: "none" as const,
+    previousClose: 133.82,
+    high52w: 161.91,
+    low52w: 96.4,
+    stale: true,
+    lastUpdated: Date.parse("2021-08-26T21:00:00Z"),
+  };
+  const resolved = resolveCanonicalQuote({ "gloomberb-cloud": dormant }, now).quote!;
+  expect(resolved.price).toBe(161.91);
+  expect(resolved.changeBasis).toBe("none");
+  expect(resolved.change).toBeNaN();
+  expect(resolved.changePercent).toBeNaN();
+  expect(isDormantStaleQuote(resolved, now)).toBe(true);
+  expect(liveFiftyTwoWeekRange(resolved, undefined, now)).toBeNull();
+  // Clock argument controls dormancy rather than reading wall-clock Date.now().
+  const twentyDaysAfterPrint = dormant.lastUpdated + 20 * 24 * 60 * 60_000;
+  const thirtyOneDaysAfterPrint = dormant.lastUpdated + 31 * 24 * 60 * 60_000;
+  expect(liveFiftyTwoWeekRange(resolved, undefined, twentyDaysAfterPrint)).toEqual({ low: 96.4, high: 161.91 });
+  expect(liveFiftyTwoWeekRange(resolved, undefined, thirtyOneDaysAfterPrint)).toBeNull();
+
+  // Control: active recent future still computes its 52W range.
+  const active = createTestQuote({
+    symbol: "CL=F",
+    price: 72.5,
+    high52w: 85.0,
+    low52w: 65.0,
+    lastUpdated: now - 60_000,
+  });
+  expect(isDormantStaleQuote(active, now)).toBe(false);
+  expect(liveFiftyTwoWeekRange(active, undefined, now)).toEqual({ low: 65.0, high: 85.0 });
 });

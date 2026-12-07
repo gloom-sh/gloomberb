@@ -17,7 +17,7 @@ import { resolveChartSpecData } from "./resolve";
 import { ChartResolveCache } from "./resolve-context";
 import { FormingPeriodCache } from "./forming-period-cache";
 import { seedChartResolutionResult } from "./chart-seed";
-import { mergePriceHistoryWindows, priceHistoryWindowsAgree } from "./history-acquisition";
+import { INTRADAY_FALLBACK_MAX_AGE_MS, mergePriceHistoryWindows, priceHistoryWindowsAgree } from "./history-acquisition";
 import { CHART_SPEC_VERSION, type ChartSeriesSpec, type ChartSpec } from "./types";
 import type { TimeRange } from "./range";
 import firstSessionBars from "./fixtures/first-session-bars.json";
@@ -3319,5 +3319,109 @@ describe("Auto charts a listing in its first session from its intraday bars", ()
     expect(failing.result.errors).toEqual(["NEWCO:NASDAQ: No source could load history for NEWCO just now"]);
     // A failure says nothing about the listing's age: its intraday bars are not asked for in place of the range.
     expect(failing.asked.filter((interval) => served[interval])).toEqual([]);
+  });
+
+  test("Auto falls back to daily bars with a short expiry when intraday coverage is unsupported, while US intraday outages preserve the error and recover on the same cache", async () => {
+    const now = Date.parse("2026-12-07T15:30:00Z");
+    const dailyBars = [
+      { date: "2026-11-10", open: 44.0, high: 44.5, low: 43.8, close: 44.2, volume: 1000 },
+      { date: "2026-12-03", open: 45.2, high: 45.9, low: 45.0, close: 45.8, volume: 1200 },
+      { date: "2026-12-04", open: 45.8, high: 46.4, low: 45.7, close: 46.2, volume: 1400 },
+    ];
+    const intraday15m = [
+      { date: "2026-12-07 14:45:00", open: 229.0, high: 230.0, low: 228.5, close: 229.5, volume: 5000 },
+      { date: "2026-12-07 15:00:00", open: 229.5, high: 230.5, low: 229.2, close: 230.2, volume: 6000 },
+    ];
+    let petrIntradayAvailable = false;
+    let aaplOutage = true;
+    const asked: Array<{ symbol: string; interval?: string }> = [];
+    const original = apiClient.getCloudHistory;
+    apiClient.getCloudHistory = (async (symbol: string, _exchange: string, params: CloudHistoryParams = {}) => {
+      asked.push({ symbol, interval: params.interval });
+      if (symbol === "PETR4") {
+        if (params.interval === "15min") {
+          return petrIntradayAvailable
+            ? { status: "success", asOf: "2026-12-07 15:00:00", data: intraday15m }
+            : { status: "empty", data: null, reasonCode: "NO_DATA" };
+        }
+        if (params.interval === "5min") {
+          return { status: "unsupported", data: null, reasonCode: "UNSUPPORTED_RANGE", message: "B3 listings have daily bars only." };
+        }
+        if (params.interval === "1day") {
+          return { status: "success", asOf: "2026-12-04", data: dailyBars };
+        }
+      }
+      if (symbol === "AAPL") {
+        if (params.interval === "15min") {
+          if (aaplOutage) throw new ApiRequestError("Service unavailable", 503);
+          return { status: "success", asOf: "2026-12-07 15:00:00", data: intraday15m };
+        }
+        if (params.interval === "1day") {
+          return { status: "success", asOf: "2026-12-04", data: dailyBars };
+        }
+      }
+      return { status: "empty", data: null, reasonCode: "NO_DATA" };
+    }) as typeof apiClient.getCloudHistory;
+    setSystemTime(now);
+    try {
+      const router = new AssetDataRouter(new GloomberbCloudProvider());
+      const makeSources = (at: number) => ({
+        dataProvider: createTestDataProvider({
+          getChartResolutionSupport: (...args) => router.getChartResolutionSupport(...args),
+          getPriceHistoryWithMetadata: (...args) => router.getPriceHistoryWithMetadata(...args),
+          getPriceHistoryForResolutionWithMetadata: (...args) => router.getPriceHistoryForResolutionWithMetadata(...args),
+        }),
+        now: new Date(at),
+        loadFredSeries: async () => fredLoad(),
+      });
+
+      // Unsupported intraday coverage on a Brazilian equity falls back to daily with a notice and a short expiry.
+      const petrCache = new ChartResolveCache();
+      const oneMonth = await resolveChartSpecData(buildPriceChartPreset("PETR4:B3", "1M"), makeSources(now), petrCache, { awaitResolutionSupport: true });
+      expect(oneMonth.errors).toEqual([]);
+      expect(oneMonth.resolution).toBe("1d");
+      expect(oneMonth.series[0]?.points).toHaveLength(3);
+      expect(oneMonth.warnings).toContain("PETR4:B3: intraday price history is unavailable; showing daily bars.");
+
+      const oneDay = await resolveChartSpecData(buildPriceChartPreset("PETR4:B3", "1D"), makeSources(now), undefined, { awaitResolutionSupport: true });
+      expect(oneDay.errors).toEqual([]);
+      expect(oneDay.resolution).toBe("1d");
+      expect(oneDay.series[0]?.points.length).toBeGreaterThanOrEqual(2);
+      expect(oneDay.warnings).toContain("PETR4:B3: intraday price history is unavailable; showing daily bars.");
+
+      // After the fallback's short expiry, the same cache re-checks intraday and recovers when bars exist.
+      petrIntradayAvailable = true;
+      const afterExpiry = now + INTRADAY_FALLBACK_MAX_AGE_MS + 1_000;
+      setSystemTime(afterExpiry);
+      const petrRecovered = await resolveChartSpecData(buildPriceChartPreset("PETR4:B3", "1M"), makeSources(afterExpiry), petrCache, { awaitResolutionSupport: true });
+      expect(petrRecovered.errors).toEqual([]);
+      expect(petrRecovered.resolution).toBe("15m");
+      expect(petrRecovered.series[0]?.points).toHaveLength(2);
+      expect(petrRecovered.warnings).not.toContain("PETR4:B3: intraday price history is unavailable; showing daily bars.");
+
+      // A US listing experiencing a transient intraday outage keeps the outage error (never silently downgrades to daily)
+      // and immediately recovers to intraday on the same cache once the outage clears.
+      setSystemTime(now);
+      const aaplCache = new ChartResolveCache();
+      const aaplOutageResult = await resolveChartSpecData(buildPriceChartPreset("AAPL:NASDAQ", "1M"), makeSources(now), aaplCache, { awaitResolutionSupport: true });
+      expect(aaplOutageResult.errors).toEqual(["AAPL:NASDAQ: No source could load history for AAPL just now"]);
+      expect(asked.filter((call) => call.symbol === "AAPL").map((call) => call.interval)).toEqual(["15min"]);
+
+      aaplOutage = false;
+      const aaplRecovered = await resolveChartSpecData(buildPriceChartPreset("AAPL:NASDAQ", "1M"), makeSources(now + 1_000), aaplCache, { awaitResolutionSupport: true });
+      expect(aaplRecovered.errors).toEqual([]);
+      expect(aaplRecovered.resolution).toBe("15m");
+      expect(aaplRecovered.series[0]?.points).toHaveLength(2);
+
+      // Explicit manual intraday resolution still surfaces an error instead of downgrading.
+      petrIntradayAvailable = false;
+      const manualSpec = buildPriceChartPreset("PETR4:B3", "1M");
+      manualSpec.viewport.resolution = "15m";
+      const manual = await resolveChartSpecData(manualSpec, makeSources(now), undefined, { awaitResolutionSupport: true });
+      expect(manual.errors.length).toBeGreaterThan(0);
+    } finally {
+      apiClient.getCloudHistory = original;
+      setSystemTime();
+    }
   });
 });

@@ -200,6 +200,23 @@ export function statedYearRange(quote: Quote | null | undefined): { low: number;
   return { low: quote.low52w, high: quote.high52w };
 }
 
+/** A stale quote with no change basis whose last print is older than this is dormant. */
+const DORMANT_QUOTE_AGE_MS = 30 * 24 * 60 * 60_000;
+
+/**
+ * Whether a quote is dormant (stale with no change basis and last updated over
+ * 30 days ago), so current-year 52-week ranges and returns would mix periods.
+ */
+export function isDormantStaleQuote(quote: Quote | null | undefined, now = Date.now()): boolean {
+  return !!quote
+    && quote.stale === true
+    && quote.changeBasis === "none"
+    && typeof quote.lastUpdated === "number"
+    && Number.isFinite(quote.lastUpdated)
+    && quote.lastUpdated > 0
+    && now - quote.lastUpdated > DORMANT_QUOTE_AGE_MS;
+}
+
 /**
  * The 52-week extremes with today's session folded in, so a new high or low reads 100% or 0% instead
  * of pinning against a stale bound.
@@ -207,7 +224,9 @@ export function statedYearRange(quote: Quote | null | undefined): { low: number;
 export function liveFiftyTwoWeekRange(
   quote: Quote | null | undefined,
   displayedPrice?: number | null,
+  now = Date.now(),
 ): { low: number; high: number } | null {
+  if (isDormantStaleQuote(quote, now)) return null;
   const stated = statedYearRange(quote);
   if (!quote || !stated) return null;
   const session = [quote.price, quote.high, quote.low, displayedPrice].filter(quoteLevel(quote));

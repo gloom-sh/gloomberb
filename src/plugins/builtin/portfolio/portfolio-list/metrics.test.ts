@@ -4,6 +4,7 @@ import { createDefaultConfig, type ColumnConfig } from "../../../../types/config
 import type { Quote, TickerFinancials } from "../../../../types/financials";
 import type { TickerRecord } from "../../../../types/ticker";
 import { blendHex, colors } from "../../../../theme/colors";
+import { allocationSummaryRows } from "./allocation-rows";
 import { buildPortfolioFxFooterSegment, buildPortfolioSummaryNotices, buildPortfolioSummarySegments, summaryRowCells } from "./summary";
 import { costBasisFxLabel, costBasisFxNotes, valuePortfolioPositions } from "./cli/render";
 import { adoptHeldPortfolioCurrencies } from "../../../../portfolio/mutations";
@@ -1097,4 +1098,78 @@ test("multi-currency CHF portfolio footer surfaces active FX rate and date, and 
     "Cost-basis FX: USD/CHF 0.7912 · 12 Jun 2026 close (XBI)",
     "Cost-basis FX: USD/CHF 0.8 (recorded) (COGT)",
   ]);
+});
+
+test("allocationSummaryRows populates TOTAL row matching each column's basis (signed cost and period P&L)", () => {
+  const baseAllocation = {
+    rows: [],
+    cash: null,
+    total: 12_500,
+    weightBasis: "total" as const,
+    targetSum: 100,
+  };
+  const longOnlyTotals = {
+    hasPositions: true,
+    totalCostBasis: 10_000,
+    signedCostBasis: 10_000,
+    totalMktValue: 12_500,
+    netMktValue: 12_500,
+    dailyPnl: 250,
+    unrealizedPnl: 2_500,
+    unrealizedPnlPct: 25,
+  };
+  const rows = allocationSummaryRows(baseAllocation, { currency: "USD", totals: longOnlyTotals });
+  const total = rows.find((row) => row.id === "total")!;
+  expect(total.cells.ticker?.text).toBe("TOTAL");
+  expect(total.cells.cost_basis).toMatchObject({ text: "10k", value: 10_000 });
+  expect(total.cells.mkt_value).toMatchObject({ text: "12.5k", value: 12_500 });
+  expect(total.cells.day_pnl).toMatchObject({ text: "+250.00", value: 250 });
+  expect(total.cells.pnl).toMatchObject({ text: "+2.5k", value: 2_500 });
+  expect(total.cells.pnl_pct).toMatchObject({ text: "+25.00%", value: 25 });
+  expect(total.cells.weight).toMatchObject({ text: "100.0%", value: 100 });
+
+  // Signed COST BASIS on a dollar-neutral book ($100 long + $100 short): prints 0, not gross 200.
+  const longTicker = createTestTicker("AAA", "Long Corp", {
+    portfolios: ["ls"],
+    positions: [{ portfolio: "ls", shares: 10, avgCost: 10, currency: "USD", broker: "manual" }],
+  });
+  const shortTicker = createTestTicker("BBB", "Short Corp", {
+    portfolios: ["ls"],
+    positions: [{ portfolio: "ls", shares: -10, avgCost: 10, currency: "USD", broker: "manual" }],
+  });
+  const lsFinancials = new Map([
+    ["AAA", createFinancials({ quote: { symbol: "AAA", price: 11, currency: "USD", change: 1, changePercent: 10, previousClose: 10 } })],
+    ["BBB", createFinancials({ quote: { symbol: "BBB", price: 9, currency: "USD", change: -1, changePercent: -10, previousClose: 10 } })],
+  ]);
+  const lsTotals = calculatePortfolioSummaryTotals([longTicker, shortTicker], lsFinancials, "USD", new Map(), true, "ls");
+  expect(lsTotals.totalCostBasis).toBe(200);
+  expect(lsTotals.signedCostBasis).toBe(0);
+  const lsRows = allocationSummaryRows(
+    { rows: [], cash: null, total: null, weightBasis: "gross", targetSum: null },
+    { currency: "USD", totals: lsTotals },
+  );
+  const lsTotal = lsRows.find((row) => row.id === "total")!;
+  expect(lsTotal.cells.cost_basis).toMatchObject({ text: "0", value: 0 });
+  expect(lsTotal.cells.mkt_value).toMatchObject({ text: "20.00", value: 20 });
+  expect(lsTotal.cells.pnl).toMatchObject({ text: "+20.00", value: 20 });
+  expect(lsTotal.cells.pnl_pct).toMatchObject({ text: "+10.00%", value: 10 });
+
+  // When P&L From is active, pnl and pnl_pct (CONTRIB) show the period totals rather than since-cost P&L,
+  // and stay blank while period closes are unavailable or loading.
+  const periodLoaded = allocationSummaryRows(baseAllocation, {
+    currency: "USD",
+    totals: longOnlyTotals,
+    period: { total: 350, contribution: 3.5 },
+  }).find((row) => row.id === "total")!;
+  expect(periodLoaded.cells.pnl).toMatchObject({ text: "+350.00", value: 350 });
+  expect(periodLoaded.cells.pnl_pct).toMatchObject({ text: "+3.50%", value: 3.5 });
+  expect(periodLoaded.cells.cost_basis).toMatchObject({ text: "10k", value: 10_000 });
+
+  const periodPending = allocationSummaryRows(baseAllocation, {
+    currency: "USD",
+    totals: longOnlyTotals,
+    period: { total: null, contribution: null },
+  }).find((row) => row.id === "total")!;
+  expect(periodPending.cells.pnl).toBeUndefined();
+  expect(periodPending.cells.pnl_pct).toBeUndefined();
 });

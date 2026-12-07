@@ -469,10 +469,47 @@ export async function buildDesktopShotPayload(
       ...history, start: history.start?.toISOString() ?? null, end: history.end?.toISOString() ?? null,
     })));
   } else {
+    // For bare `shot PF`, when the default collection is empty and another collection
+    // of the same kind holds items, target that non-empty collection so the capture
+    // renders the active book rather than failing validation on an empty default.
+    let targetCollection: ReturnType<typeof findCollection> = null;
+    if (resolved.pane.id === "portfolio-list") {
+      const allTickers = await context.store.loadAllTickers();
+      const named = rawArg.trim() ? findCollection(context.config, rawArg, { prefix: true }) : null;
+      if (named) {
+        targetCollection = named;
+      } else {
+        const instanceId = typeof shotInstance.params?.collectionId === "string" ? shotInstance.params.collectionId : null;
+        const memberCount = (id: string, kind: "portfolio" | "watchlist") => allTickers.filter(({ metadata }) => (
+          kind === "portfolio" ? metadata.portfolios : metadata.watchlists
+        ).includes(id)).length;
+        const currentWatchlist = instanceId ? context.config.watchlists.find((w) => w.id === instanceId) : undefined;
+        if (currentWatchlist) {
+          const picked = memberCount(currentWatchlist.id, "watchlist") > 0
+            ? currentWatchlist
+            : (context.config.watchlists.find((w) => memberCount(w.id, "watchlist") > 0) ?? currentWatchlist);
+          targetCollection = { kind: "watchlist", id: picked.id, name: picked.name };
+          if (picked.id !== instanceId) {
+            shotInstance = { ...shotInstance, params: { ...shotInstance.params, collectionId: picked.id } };
+          }
+        } else {
+          const currentPortfolio = context.config.portfolios.find((p) => p.id === instanceId) ?? context.config.portfolios[0];
+          const picked = currentPortfolio && memberCount(currentPortfolio.id, "portfolio") > 0
+            ? currentPortfolio
+            : (context.config.portfolios.find((p) => memberCount(p.id, "portfolio") > 0) ?? currentPortfolio);
+          if (picked) {
+            targetCollection = { kind: "portfolio", id: picked.id, name: picked.name, portfolio: picked };
+            if (picked.id !== instanceId) {
+              shotInstance = { ...shotInstance, params: { ...shotInstance.params, collectionId: picked.id } };
+            }
+          }
+        }
+      }
+    }
     // Each row is read at once, a few at a time, and kept in the list's order;
     // the first row in that order whose read fails the capture fails it.
     const captures = await mapWithConcurrency(
-      await collectShotSymbolsWithCollections(resolved, context, rawArg),
+      await collectShotSymbolsWithCollections(resolved, context, rawArg, targetCollection),
       // As many at once as portfolio show reads them.
       LIST_FINANCIALS_CONCURRENCY,
       (symbol) => captureShotSymbol(symbol).then((capture) => ({ capture }), (error: unknown) => ({ error })),
@@ -595,10 +632,11 @@ async function collectShotSymbolsWithCollections(
   resolved: ResolvedPaneFunction,
   context: MarketContext,
   rawArg: string,
+  targetCollection?: ReturnType<typeof findCollection>,
 ): Promise<string[]> {
   if (!COLLECTION_PANE_IDS.has(resolved.pane.id)) return collectShotSymbols(resolved, rawArg);
   // `shot PF Retirement` names a portfolio, not a ticker to fetch: its rows alone are read, never another list's.
-  const named = rawArg.trim() ? findCollection(context.config, rawArg) : null;
+  const named = targetCollection ?? (rawArg.trim() ? findCollection(context.config, rawArg, { prefix: true }) : null);
   const symbols = named ? [] : collectShotSymbols(resolved, rawArg);
   const members = (await context.store.loadAllTickers())
     .filter(({ metadata }) => named

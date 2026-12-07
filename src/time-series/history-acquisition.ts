@@ -1,6 +1,18 @@
+import { ApiRequestError } from "../api-client/errors";
+import { OperationTimeoutError } from "../utils/async-deadline";
 import { SnapshotHistoryUnavailableError } from "../market-data/snapshot-provider";
 import { HistoryCoverageError, historyCoverageNotice } from "../sources/history-coverage";
-import { isPriceHistoryLocked, isUnservedHistory, notATickerSymbol, ProviderMissError } from "../sources/provider-errors";
+import {
+  isNoDataAnswer,
+  isPriceHistoryLocked,
+  isRateLimited,
+  isSourceFailure,
+  isTransientServiceFailure,
+  isUnservedHistory,
+  notATickerSymbol,
+  ProviderMissError,
+  StaleHistoryError,
+} from "../sources/provider-errors";
 import { indexRootSuggestion } from "../tickers/index-roots";
 import {
   HISTORY_RETENTION_MAX_AGE_MS,
@@ -59,6 +71,35 @@ export class PriceHistoryAcquisitionError extends Error {
 
 /** How long a chart keeps a "no bars" answer before asking again: a new listing's first daily bar can land at any time. */
 const NO_PRICE_HISTORY_RECHECK_MS = 5 * 60_000;
+/** How long Auto keeps a daily fallback under an intraday request key before checking intraday coverage again. */
+export const INTRADAY_FALLBACK_MAX_AGE_MS = 5 * 60_000;
+
+const STALE_HISTORY_MESSAGE = /^Latest history for .+ is behind$/;
+
+/**
+ * Whether an error states that no source covers this listing at the requested
+ * resolution (no bars or unsupported), rather than an outage, rate limit,
+ * stale feed, or unknown symbol.
+ */
+function isIntradayUnsupportedError(error: unknown): boolean {
+  if (error instanceof StaleHistoryError) return false;
+  return isUnservedHistory(error) || isNoDataAnswer(error);
+}
+
+/**
+ * Whether an error reflects a source/service failure or behind feed rather
+ * than unsupported intraday coverage, so Auto must preserve the outage signal
+ * instead of silently downgrading to coarser bars.
+ */
+function isIntradayOutageError(error: unknown): boolean {
+  return isSourceFailure(error)
+    || isTransientServiceFailure(error)
+    || isRateLimited(error)
+    || error instanceof ApiRequestError
+    || error instanceof OperationTimeoutError
+    || error instanceof StaleHistoryError
+    || STALE_HISTORY_MESSAGE.test(errorMessage(error));
+}
 
 /**
  * Every source asked answered that it holds no bars of the listing at this
@@ -389,12 +430,17 @@ export async function loadPriceHistory(
   let notATicker: string | null = null;
   // Whether every read so far found its sources holding no bars, none failing or saying why.
   let unservedOnly = true;
+  // Whether every failed intraday read reported unsupported / empty coverage rather than an outage.
+  let intradayUnsupportedOnly = true;
+  let outageError: unknown;
   const observeFailure = (error: unknown) => {
     if (error instanceof SnapshotHistoryUnavailableError || isPriceHistoryLocked(error)) throw error;
     if (error instanceof HistoryCoverageError) coverageNotice ??= error.message;
     if (isHistoryRetentionError(error)) retentionError ??= error;
     notATicker ??= notATickerText(error);
     if (!isUnservedHistory(error)) unservedOnly = false;
+    if (!isIntradayUnsupportedError(error)) intradayUnsupportedOnly = false;
+    if (isIntradayOutageError(error)) outageError ??= error;
   };
   const observeCoverage = (result: PriceHistoryResult) => {
     coverageNotice ??= historyCoverageNotice(result.coverageStart, request.visibleBounds.start);
@@ -475,29 +521,51 @@ export async function loadPriceHistory(
   };
   if (!request.allowProviderDefaultFallback || recoveryAttempted) return fail(unavailable());
 
-  // After a proved retention failure, one explicit calendar fallback can retain
-  // the familiar broader chart with known cadence. Never substitute coarser bars
-  // for an authored financial/market period that requires finer observations.
-  const coarser = retainedFailure && (provider.getPriceHistoryForResolutionWithMetadata || provider.getPriceHistoryForResolution)
-    ? (["1d", "1wk", "1mo"] as const).find((resolution) =>
-      CHART_RESOLUTION_STEP_MS[resolution] > CHART_RESOLUTION_STEP_MS[request.resolution]
-      && isResolutionFineEnoughForMarketPeriod(resolution, source.period)
-      && request.support.some((entry) => entry.resolution === resolution
-        && TIME_RANGES.indexOf(entry.maxRange) >= TIME_RANGES.indexOf(request.fallbackRange))) : undefined;
+  // After a proved retention failure, or when intraday coverage is unsupported
+  // for the listing in Auto mode, step to coarser calendar bars (daily first)
+  // with a short cache expiry so intraday recovery is observed later. Outages
+  // and stale feeds on listings with intraday coverage keep their failure signal.
+  const intradayFallbackCandidate = !retainedFailure
+    && isIntradayResolution(request.resolution)
+    && !notATicker
+    && !coverageNotice
+    && intradayUnsupportedOnly;
+  const fallbackRangeForCoarser = (resolution: ManualChartResolution): TimeRange => (
+    intradayFallbackCandidate && resolution === "1d" && request.fallbackRange === "1D" ? "1W" : request.fallbackRange
+  );
+  const coarser = (retainedFailure || intradayFallbackCandidate)
+    && (provider.getPriceHistoryForResolutionWithMetadata || provider.getPriceHistoryForResolution)
+    ? (["1d", "1wk", "1mo"] as const).find((resolution) => {
+      const range = fallbackRangeForCoarser(resolution);
+      return CHART_RESOLUTION_STEP_MS[resolution] > CHART_RESOLUTION_STEP_MS[request.resolution]
+        && isResolutionFineEnoughForMarketPeriod(resolution, source.period)
+        && (request.support.length === 0
+          ? resolution === "1d" && !!provider.getChartResolutionSupport
+          : request.support.some((entry) => entry.resolution === resolution
+            && TIME_RANGES.indexOf(entry.maxRange) >= TIME_RANGES.indexOf(range)));
+    }) : undefined;
   if (coarser) {
+    const coarserRange = fallbackRangeForCoarser(coarser);
     try {
       const result = (await fetchHistoryResult(provider, source.instrument.symbol, source.instrument.exchange ?? "",
-        { kind: "resolution", range: request.fallbackRange, resolution: coarser }, context))!;
+        { kind: "resolution", range: coarserRange, resolution: coarser }, context))!;
       const { points } = result;
       observeCoverage(result);
       if (accepted(points)) {
-        rememberParsedPriceHistory(parsedPriceHistoryKey(source.instrument, request.fallbackRange, coarser), points, result);
-        return { ...result, expiresAt: retryAt };
+        rememberParsedPriceHistory(parsedPriceHistoryKey(source.instrument, coarserRange, coarser), points, result);
+        return {
+          ...result,
+          expiresAt: retryAt ?? (intradayFallbackCandidate ? Date.now() + INTRADAY_FALLBACK_MAX_AGE_MS : undefined),
+          ...(intradayFallbackCandidate ? { intradayFallback: { requested: request.resolution, used: coarser } } : {}),
+        };
       }
     } catch (error) { observeFailure(error); }
-    return fail(unavailable());
+    if (retainedFailure) return fail(unavailable());
   }
   if (retainedFailure) return fail(unavailable());
+  if (isIntradayResolution(request.resolution) && outageError !== undefined) {
+    throw outageError instanceof Error ? outageError : new Error(errorMessage(outageError));
+  }
   if (!provider.getPriceHistoryWithMetadata && source.period && source.period !== "auto" && isMarketFieldId(source.fieldId)) return fail(unavailable());
   let result: PriceHistoryResult;
   try {
