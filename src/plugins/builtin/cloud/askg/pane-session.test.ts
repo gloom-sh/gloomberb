@@ -24,8 +24,10 @@ import {
   type LayoutConfig,
 } from "../../../../types/config";
 import type { DesktopSharedStateSnapshot } from "../../../../types/desktop-window";
-import type { ASKGToolExecutor } from "./executor";
+import { createASKGToolExecutor, type ASKGToolExecutor } from "./executor";
+import { ASKG_FULL_VIEW_PANE_ID } from "./full-view";
 import { askRailGroup } from "./full-view-layout";
+import { marketContextFromRegistry } from "./host";
 import { createASKGPaneSession, disposeASKGPaneSession, type ASKGPaneSession } from "./pane-session";
 import { askgConversationListStore } from "./conversation-store";
 import { ASK_PROFILE_CLOUD_PLUGIN_ID, ASK_PROFILE_SETTING, askProfile, saveAskProfile } from "./profile";
@@ -46,6 +48,7 @@ import type { ASKGSessionStartResponse, ASKGSseEvent, ClientToolManifest, ToolRe
  */
 
 const ASKG = "askg:main";
+const ASK_FULL_VIEW = "ask";
 const SESSION_KEY = "askg:conversation";
 /** Past the grace a pane session outlives its last view. */
 const PAST_GRACE_MS = 2_500;
@@ -129,6 +132,7 @@ function createConfig(options: { popOut?: true } = {}): AppConfig {
 }
 
 interface AppWindow {
+  fullView?: true;
   /** The state the desktop process sent this window first. */
   snapshot?: DesktopSharedStateSnapshot;
   /** Whether the window draws Ask Gloom; the shell's rule by default. */
@@ -142,7 +146,8 @@ interface AppWindow {
 function createApp(window: AppWindow = {}, config: AppConfig = createConfig()) {
   let state: AppState = createInitialState(config);
   if (window.snapshot) state = appReducer(state, { type: "HYDRATE_DESKTOP_SNAPSHOT", snapshot: window.snapshot });
-  state = appReducer(state, { type: "FOCUS_PANE", paneId: ASKG });
+  const paneId = window.fullView ? ASKG_FULL_VIEW_PANE_ID : ASKG;
+  state = appReducer(state, window.fullView ? { type: "OPEN_FULL_VIEW", id: ASK_FULL_VIEW } : { type: "FOCUS_PANE", paneId });
 
   // The shell: Ask Gloom drawn holds its session, not drawn it lets go.
   let fullscreenPaneId: string | null = null;
@@ -151,20 +156,20 @@ function createApp(window: AppWindow = {}, config: AppConfig = createConfig()) {
   let view: { session: ASKGPaneSession; release: () => void } | null = null;
   let sessionsMade = 0;
   const draw = () => {
-    const shown = draws(state);
-    if (!shown && view) {
+    const mounted = window.fullView || draws(state);
+    if (!mounted && view) {
       view.release();
       view = null;
       if (window.closes) jest.advanceTimersByTime(PAST_GRACE_MS);
-    } else if (shown && !view) {
-      const held = holdPaneSession(ASKG, SESSION_KEY, () => {
+    } else if (mounted && !view) {
+      const held = holdPaneSession(paneId, SESSION_KEY, () => {
         sessionsMade += 1;
         return createASKGPaneSession({
           config: state.config,
           remoteHandler: null,
           getAppState: () => state,
           dispatch,
-          context: { symbol: null, paneId: ASKG },
+          context: { symbol: null, paneId },
         }, {
           transport,
           loadManifest: async () => MANIFEST,
@@ -208,7 +213,13 @@ function createApp(window: AppWindow = {}, config: AppConfig = createConfig()) {
     uiRegistry: null,
     isDialogOpen: () => false,
   });
-  const executor: ASKGToolExecutor = {
+  const executor: ASKGToolExecutor = window.fullView ? createASKGToolExecutor({
+    manifests: TOOLS,
+    registry,
+    context: marketContextFromRegistry(registry, config),
+    getConfig: () => state.config,
+    remoteHandler: remote.handle,
+  }) : {
     gate: async () => null,
     undo: async () => ({ status: "error", elapsedMs: 0 }),
     async execute(call) {
@@ -505,14 +516,24 @@ test("keeps local broker accounts, portfolios and personal attachments out of As
   expect(attachedPaneContext({ ...attached, consent: "granted" }, localOnlyScope(config))).toEqual({});
 });
 
-test("the hidden Ask tab refuses incoming tool calls without acting on the layout", async () => {
-  const app = createApp();
-  await app.ask("Open the Macro layout");
-  app.session!.bindings.inView = false;
+test("the Ask tab's turn continues after switching layouts with a device-only broker", async () => {
+  const config = createConfig();
+  config.brokerInstances = [{ id: "local", brokerType: "ibkr", label: "Broker", localOnly: true, config: {} }];
+  const app = createApp({ fullView: true }, config);
+  const session = app.session!;
+  expect(app.state.activeFullViewId).toBe(ASK_FULL_VIEW);
+  await app.ask("Switch to Macro and then create a Rates layout");
+
   await app.tool("layout.switch", { index: 1 });
-  expect(app.posted).toMatchObject([{ status: "denied" }]);
-  expect(app.state.config.activeLayoutIndex).toBe(0);
+  expect(app.state.activeFullViewId).toBeNull();
+  expect(app.state.config.activeLayoutIndex).toBe(1);
+  expect(app.posted[0]).toMatchObject({ status: "ok", result: { activeLayoutIndex: 1 } });
+
+  await app.tool("layout.new", { name: "Rates" });
+  expect(app.session).toBe(session);
+  expect(app.posted[1]).toMatchObject({ status: "ok", result: { activeLayoutName: "Rates" } });
   await app.finish();
+  expect(session.controller.getState().turns[0]?.status).toBe("complete");
 });
 
 describe("an Ask Gloom answer and the layout on screen", () => {

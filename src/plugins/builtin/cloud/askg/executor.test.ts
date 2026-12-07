@@ -140,26 +140,6 @@ describe("ASKG delegated tool executor", () => {
     expect(result.result).toEqual({ commandBarOpen: true });
   });
 
-  test("a visible Ask tab can switch layouts while a broker is kept on the device", async () => {
-    let config = createDefaultConfig("/tmp/gloom-askg-layout");
-    config.brokerInstances = [{ id: "local", brokerType: "ibkr", label: "Broker", localOnly: true, config: {} }];
-    const manifest = { ...resourceManifest, name: "layout.switch", writeTier: "ui-write" } as const;
-    const tools = createASKGToolExecutor({
-      manifests: [manifest], registry: emptyRegistry, context: { config } as MarketContext,
-      getConfig: () => config,
-      remoteHandler: async (request) => {
-        if (request.type === "call" && request.operation === "layout.switch") {
-          expect(request.input).toEqual({ index: 1 });
-          config = { ...config, activeLayoutIndex: 1 };
-        }
-        return { ok: true, data: { activeLayoutIndex: config.activeLayoutIndex } };
-      },
-    });
-    expect(await tools.execute(call(manifest, { args: { index: 1 } }), { isInView: () => true }))
-      .toMatchObject({ status: "ok", result: { activeLayoutIndex: 1 } });
-    expect(config.activeLayoutIndex).toBe(1);
-  });
-
   test("previews a confirmed write from its dry run, and hands the approved key to the app", async () => {
     const requests: Array<{ request: unknown; confirmed?: string }> = [];
     const tools = executor({

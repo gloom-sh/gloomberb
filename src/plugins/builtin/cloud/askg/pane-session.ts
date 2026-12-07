@@ -55,7 +55,6 @@ export interface ASKGPaneBindings {
   dispatch: (action: AppAction) => void;
   /** The ticker open beside the pane and the pane's own id, read when a question is sent. */
   context: { symbol: string | null; paneId: string };
-  inView?: boolean;
 }
 
 /** The conversation an Ask Gloom pane is in: the transcript on screen and the answer still coming in. */
@@ -95,7 +94,6 @@ export function createASKGPaneSession(
     transport: apiClient.askg,
     accountSignal: cloudSession?.signal,
     canAsk: () => !!cloudSession && !cloudSession.signal.aborted,
-    isInView: () => bindings.inView !== false,
     loadManifest: () => loadASKGClientManifest(),
     getExecutor: (manifest: ASKGControllerManifest) => {
       const handler = bindings.remoteHandler;

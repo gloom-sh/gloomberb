@@ -88,7 +88,6 @@ interface ASKGToolExecutionOptions {
   gate?: ASKGToolGate;
   /** One of Ask Gloom's confirmations waits for the person. */
   promptOpen?: () => boolean;
-  isInView?: () => boolean;
 }
 
 /**
@@ -133,7 +132,6 @@ export interface ASKGToolExecutor {
 
 /** A dry run answers from local state and at most one search. */
 const PREVIEW_TIMEOUT_MS = 3_000;
-export const HIDDEN_TOOL_NOTE = "Show Ask Gloom before it can run tools in this window.";
 const LOCAL_ONLY_TOOL_NOTE = "This tool cannot separate data kept on this device.";
 const PUBLIC_APP_RESOURCES = new Set([
   "app://pane-types", "app://pane-templates", "app://commands", "app://capabilities", "app://remote/help", "app://accounts",
@@ -522,7 +520,6 @@ export function createASKGToolExecutor(
       return current ? localOnlyScope(current) : null;
     };
     const headlessScopeChanged = () => manifest.source === "headless" && getConfig() !== config && !!currentScope();
-    if (options.isInView?.() === false) return base({ status: "denied", note: HIDDEN_TOOL_NOTE });
     if (keepsResourceLocal(binding, call.args)) return base({ status: "denied", note: LOCAL_ONLY_TOOL_NOTE });
     if (call.writeTier !== manifest.writeTier) {
       return base({
@@ -548,7 +545,6 @@ export function createASKGToolExecutor(
     const timeoutMs = Math.min(toolExecutionTimeoutMs(manifest), toolCallRemainingMs(call, now()));
     try {
       const value = await runWithDeadline(async (signal): Promise<ExecutionValue> => {
-        if (options.isInView?.() === false) return { status: "denied", note: HIDDEN_TOOL_NOTE };
         if (manifest.source === "headless") {
           const executeHeadless = dependencies.headlessExecutor ?? defaultHeadlessExecutor(
             dependencies.registry, publicHeadlessContext(dependencies.context, config),
@@ -580,7 +576,6 @@ export function createASKGToolExecutor(
         // The last look before it acts: the screen may have changed while the person decided.
         const stale = await screenGate?.recheck(promptOpen());
         if (stale) return { status: "denied", note: stale };
-        if (options.isInView?.() === false) return { status: "denied", note: HIDDEN_TOOL_NOTE };
         if (keepsResourceLocal(binding, call.args)) return { status: "denied", note: LOCAL_ONLY_TOOL_NOTE };
         // Nothing that changes the app runs while one of Ask Gloom's questions waits.
         if (manifest.writeTier !== "read" && promptOpen()) return { status: "denied", note: CONFIRMATION_WAITING_NOTE };
@@ -613,7 +608,6 @@ export function createASKGToolExecutor(
           ...(undoToken ? { undoToken } : {}),
         };
       }, timeoutMs, options.signal);
-      if (options.isInView?.() === false) return base({ status: "denied", note: HIDDEN_TOOL_NOTE });
       if (keepsResourceLocal(binding, call.args) || headlessScopeChanged()) {
         return base({ status: "denied", note: LOCAL_ONLY_TOOL_NOTE });
       }

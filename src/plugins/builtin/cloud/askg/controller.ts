@@ -7,7 +7,6 @@ import {
 } from "../../../../api-client/askg";
 import {
   CONFIRMATION_WAITING_NOTE,
-  HIDDEN_TOOL_NOTE,
   toolCallRemainingMs,
   type ASKGToolExecutor,
   type ASKGToolGate,
@@ -77,7 +76,6 @@ export interface ASKGControllerOptions {
   getContext?(): ASKGSessionContext;
   accountSignal?: AbortSignal;
   canAsk?(): boolean;
-  isInView?(): boolean;
   now?(): number;
   createId?(): string;
 }
@@ -391,15 +389,6 @@ export class ASKGSessionController {
       elapsedMs: Math.max(0, this.now() - startedAt),
       note: toolErrorNote(note),
     });
-    const refuseHidden = () => deliver({
-      ...failure(HIDDEN_TOOL_NOTE),
-      status: "denied",
-    });
-    if (this.options.isInView?.() === false) {
-      await refuseHidden();
-      return;
-    }
-
     const accepted = this.state.acceptedTools;
     if (accepted.length > 0 && !accepted.includes(call.name)) {
       await deliver({
@@ -436,10 +425,6 @@ export class ASKGSessionController {
         return;
       }
       if (signal?.aborted || this.toolRowStatus(call.toolCallId) !== "pending") return;
-      if (this.options.isInView?.() === false) {
-        await refuseHidden();
-        return;
-      }
       // Its turn came after the server stopped waiting for it.
       if (turn && toolCallRemainingMs(call, this.now()) <= 0) {
         await deliver({
@@ -457,10 +442,6 @@ export class ASKGSessionController {
       // on a confirmation or while one waits.
       const gate = await this.gateCall(call, signal);
       if (signal?.aborted || this.toolRowStatus(call.toolCallId) !== "pending") return;
-      if (this.options.isInView?.() === false) {
-        await refuseHidden();
-        return;
-      }
       if (gate?.kind === "refusal") {
         await deliver({
           turnId: call.turnId,
@@ -483,10 +464,6 @@ export class ASKGSessionController {
         const preview = gate?.kind === "ask" ? null : await this.previewCall(call, signal);
         // The turn ended or moved on while the app looked.
         if (signal?.aborted || this.toolRowStatus(call.toolCallId) !== "pending") return;
-        if (this.options.isInView?.() === false) {
-          await refuseHidden();
-          return;
-        }
         if (preview?.kind === "refusal") {
           await deliver(failure(preview.message));
           return;
@@ -539,10 +516,6 @@ export class ASKGSessionController {
       this.dispatch({ type: "tool-running", toolCallId: call.toolCallId });
       const manifest = this.manifest ?? await this.options.loadManifest();
       if (signal?.aborted || this.options.accountSignal?.aborted) return;
-      if (this.options.isInView?.() === false) {
-        await refuseHidden();
-        return;
-      }
       this.manifest = manifest;
       const executor = this.options.getExecutor(manifest);
       if (!executor) {
@@ -554,7 +527,6 @@ export class ASKGSessionController {
         ...(confirmedChange ? { confirmedChange } : {}),
         ...(gate ? { gate } : {}),
         promptOpen: () => this.confirmationOpen(call.toolCallId),
-        isInView: this.options.isInView,
         ...(signal ? { signal } : {}),
       });
       await deliver(payload);
@@ -607,7 +579,7 @@ export class ASKGSessionController {
    */
   private async gateCall(call: ASKGToolCallEvent, signal?: AbortSignal): Promise<ASKGToolGate | null> {
     const manifest = this.manifest ?? await this.options.loadManifest();
-    if (signal?.aborted || this.options.accountSignal?.aborted || this.options.isInView?.() === false) return null;
+    if (signal?.aborted || this.options.accountSignal?.aborted) return null;
     this.manifest = manifest;
     return await this.options.getExecutor(manifest)?.gate(call, {
       promptOpen: this.confirmationOpen(call.toolCallId),
@@ -627,7 +599,7 @@ export class ASKGSessionController {
   private async previewCall(call: ASKGToolCallEvent, signal?: AbortSignal): Promise<ASKGToolPreview | null> {
     try {
       const manifest = this.manifest ?? await this.options.loadManifest();
-      if (signal?.aborted || this.options.accountSignal?.aborted || this.options.isInView?.() === false) return null;
+      if (signal?.aborted || this.options.accountSignal?.aborted) return null;
       this.manifest = manifest;
       return await this.options.getExecutor(manifest)?.preview?.(call, signal) ?? null;
     } catch (error) {
@@ -785,13 +757,13 @@ export class ASKGSessionController {
   /** Reverts a `ui-write` tool call through the undo token it returned. */
   async undo(toolCallId: string): Promise<void> {
     const signal = this.options.accountSignal;
-    if (this.disposed || signal?.aborted || this.options.isInView?.() === false) return;
+    if (this.disposed || signal?.aborted) return;
     const row = this.state.turns
       .flatMap((turn) => turn.tools)
       .find((entry) => entry.toolCallId === toolCallId);
     if (!row?.undoToken || row.undo?.status === "running") return;
     const manifest = this.manifest ?? await this.options.loadManifest();
-    if (this.disposed || signal?.aborted || this.options.isInView?.() === false) return;
+    if (this.disposed || signal?.aborted) return;
     this.manifest = manifest;
     const executor = this.options.getExecutor(manifest);
     if (!executor) {

@@ -48,7 +48,6 @@ import {
   usePaneAppConfig,
 } from "../../../../state/app/context";
 import { usePaneSession, usePaneSessionState } from "../../../../state/pane-session";
-import { usePaneInView } from "../../../../state/app/activity";
 import { localOnlyScope, publicConfig, publicTicker } from "../../../../sync/local-only";
 import { usePaneUnsentWork } from "../../../../state/pane-unsent-work";
 import { useInlineTickers } from "../../../../state/hooks/inline-tickers";
@@ -764,7 +763,6 @@ export function ASKGPane(props: PaneProps) {
 function ASKGAccountPane({ paneId, focused, width, height, cloudSession }: PaneProps & { cloudSession: VerifiedCloudSession | null }) {
   const { nativePaneChrome } = useUiCapabilities();
   const fullView = !!nativePaneChrome && paneId === ASKG_FULL_VIEW_PANE_ID;
-  const inView = usePaneInView();
   const dispatch = useAppDispatch();
   const planAccess = usePlanAccess();
   const accountReady = cloudSession !== null;
@@ -790,7 +788,6 @@ function ASKGAccountPane({ paneId, focused, width, height, cloudSession }: PaneP
       getAppState,
       dispatch,
       context: { symbol: activeSymbol, paneId },
-      inView,
     }, {}, cloudSession),
     disposeASKGPaneSession,
     paneId,
@@ -801,7 +798,6 @@ function ASKGAccountPane({ paneId, focused, width, height, cloudSession }: PaneP
   session.bindings.getAppState = getAppState;
   session.bindings.dispatch = dispatch;
   session.bindings.context = { symbol: activeSymbol, paneId };
-  session.bindings.inView = inView;
 
   // The pane the conversation on screen is about, read whenever a question
   // goes so every turn of it carries the pane.
