@@ -708,8 +708,9 @@ export function bindResearchChartInstrument(spec: ChartSpec, target: InstrumentR
   if (!target) return spec;
   const parsedTarget = parsePublicTickerKey(target.symbol);
   const targetSymbol = parsedTarget.symbol;
-  const targetExchange = canonicalExchange(parsedTarget.exchange || target.exchange);
   const nextContract = target.instrument ?? null;
+  const contractExchange = nextContract?.exchange === "SMART" ? nextContract.primaryExchange : nextContract?.exchange;
+  const targetExchange = canonicalExchange(contractExchange || parsedTarget.exchange || target.exchange);
   const nextBrokerId = nextContract?.brokerId ?? target.brokerId;
   const nextBrokerInstanceId = nextContract?.brokerInstanceId ?? target.brokerInstanceId;
   let changed = false;
@@ -720,7 +721,12 @@ export function bindResearchChartInstrument(spec: ChartSpec, target: InstrumentR
     const currentParsed = parsePublicTickerKey(current.symbol);
     if (currentParsed.symbol !== targetSymbol) return entry;
     const currentExchange = canonicalExchange(currentParsed.exchange || current.exchange);
-    if (currentExchange && targetExchange && currentExchange !== targetExchange) return entry;
+    const matchesExchange = !currentExchange
+      || (nextContract
+        ? currentExchange === targetExchange
+          || (currentExchange === "SMART" && canonicalExchange(nextContract.exchange) === "SMART")
+        : !targetExchange || currentExchange === targetExchange);
+    if (!matchesExchange) return entry;
 
     const desiredExchange = current.exchange?.trim() || targetExchange || undefined;
     if (nextContract) {

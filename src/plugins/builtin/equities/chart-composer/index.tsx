@@ -58,22 +58,17 @@ function normalizedSymbol(value: string | null | undefined): string | null {
 function templateSymbols(
   context: PaneTemplateContext,
   options?: PaneTemplateCreateOptions,
-  argKind: "ticker" | "ticker-list" = "ticker-list",
 ): string[] {
   if (options?.symbols?.length) {
     return options.symbols.map((symbol) => symbol.trim().toUpperCase()).filter(Boolean);
   }
-  const single = options?.symbol ?? options?.ticker?.metadata.ticker;
-  if (single) {
-    const primary = normalizedSymbol(single);
+  const resolved = options?.symbol ?? options?.ticker?.metadata.ticker;
+  if (resolved != null) {
+    const primary = normalizedSymbol(resolved);
     return primary ? [primary] : [];
   }
   const explicit = options?.arg ?? options?.values?.tickers;
-  if (explicit !== undefined) {
-    if (argKind === "ticker") {
-      const primary = normalizedSymbol(explicit);
-      return primary ? [primary] : [];
-    }
+  if (explicit != null) {
     try {
       return parseTickerListInput(explicit);
     } catch {
@@ -247,9 +242,9 @@ function securityTemplate({
       type: "text",
       body: [argKind === "ticker" ? "Enter a ticker symbol." : "Enter ticker symbols separated by commas."],
     }],
-    canCreate: (context, options) => templateSymbols(context, options, argKind).length >= minimumSymbols,
+    canCreate: (context, options) => templateSymbols(context, options).length >= minimumSymbols,
     createInstance: (context, options) => {
-      const symbols = templateSymbols(context, options, argKind);
+      const symbols = templateSymbols(context, options);
       if (symbols.length < minimumSymbols) return null;
       const instance = selectedInstanceFor(build(symbols), prefix, context, options);
       return settings ? { ...instance, settings: { ...instance.settings, ...settings } } : instance;

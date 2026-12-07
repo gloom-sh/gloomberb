@@ -77,8 +77,9 @@ function candidateToInstrument(candidate: {
     || candidate.result?.exchange;
   const name = candidate.ticker?.metadata.name || candidate.result?.name;
   const assetCategory = candidate.ticker?.metadata.assetCategory || candidate.result?.type;
-  const brokerContract = candidate.result?.brokerContract
-    ?? (candidate.ticker && !hasAmbiguousTickerContracts(candidate.ticker)
+  const brokerContract = candidate.result
+    ? candidate.result.brokerContract
+    : (candidate.ticker && !hasAmbiguousTickerContracts(candidate.ticker)
       ? candidate.ticker.metadata.broker_contracts?.[0]
       : undefined);
   return {
