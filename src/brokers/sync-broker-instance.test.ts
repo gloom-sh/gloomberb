@@ -20,6 +20,7 @@ import { appReducer, createInitialState, type AppAction, type AppState } from ".
 import { clearPersistedBrokerAccounts, loadPersistedBrokerAccountMap, loadPersistedBrokerAccounts, peekPersistedBrokerAccounts, persistBrokerAccounts } from "./account-cache";
 import { cloudDataScope, publicTicker } from "../sync/local-only";
 import { buildASKGUserData } from "../plugins/builtin/cloud/askg/user-data";
+import { visibleBrokerPortfolio, withVisibleBrokerHoldings } from "./signed-in/portfolio-scope";
 import { createSignedInBrokerAdapter as createAdapter, type SignedInBrokerAdapterDeps } from "./signed-in/adapter";
 import { ApiRequestError } from "../api-client/errors";
 import { BrokerSyncCoordinator } from "./sync-coordinator";
@@ -140,8 +141,11 @@ test("signed-in broker snapshots and holdings restore only for the verified owne
       const userData = buildASKGUserData({ config: savedConfig, cloudAccountId: owner, brokerAccounts });
       expect(userData?.portfolios?.filter(({ kind }) => kind === "broker").map(({ id }) => id)).toEqual(result.portfolioIds);
       expect(userData?.brokerAccounts?.[0]?.portfolioId).toBe(result.portfolioIds[0]);
-      const holdings = publicTicker((await tickerRepository.loadTicker("AAPL"))!, cloudDataScope(savedConfig, owner));
+      const ticker = (await tickerRepository.loadTicker("AAPL"))!;
+      const holdings = publicTicker(ticker, cloudDataScope(savedConfig, owner));
       expect(holdings.metadata.positions.map(({ portfolio }) => portfolio)).toEqual(result.portfolioIds);
+      expect(withVisibleBrokerHoldings(ticker, visibleBrokerPortfolio(savedConfig.brokerInstances, owner)).metadata.positions)
+        .toEqual(holdings.metadata.positions);
     }
     clearPersistedBrokerAccounts(persistence.resources, instance, "second");
     expect(peekPersistedBrokerAccounts(persistence.resources, instance, "first")).toEqual(first.brokerAccounts);

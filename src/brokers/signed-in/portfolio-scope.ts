@@ -1,5 +1,5 @@
 import type { AppConfig, BrokerInstanceConfig } from "../../types/config";
-import type { Portfolio } from "../../types/ticker";
+import type { Portfolio, TickerRecord } from "../../types/ticker";
 import { buildBrokerPortfolioId } from "../../utils/broker-instances";
 import { isSignedInBrokerProfile, SIGNED_IN_BROKER_TYPE } from "./profile";
 
@@ -37,4 +37,12 @@ export function visibleBrokerPortfolio(instances: readonly BrokerInstanceConfig[
 export function withVisibleBrokerPortfolios<T extends Pick<AppConfig, "brokerInstances" | "portfolios">>(config: T, cloudAccountId?: string): T {
   const portfolios = config.portfolios.filter(visibleBrokerPortfolio(config.brokerInstances, cloudAccountId));
   return portfolios.length === config.portfolios.length ? config : { ...config, portfolios };
+}
+
+export function withVisibleBrokerHoldings(ticker: TickerRecord, visible: ReturnType<typeof visibleBrokerPortfolio>): TickerRecord {
+  const { metadata } = ticker;
+  const positions = metadata.positions.filter((position) => visible({ id: position.portfolio, brokerInstanceId: position.brokerInstanceId }));
+  const portfolios = metadata.portfolios.filter((id) => visible({ id }));
+  return positions.length === metadata.positions.length && portfolios.length === metadata.portfolios.length
+    ? ticker : { ...ticker, metadata: { ...metadata, positions, portfolios } };
 }
