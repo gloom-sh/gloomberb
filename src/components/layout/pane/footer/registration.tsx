@@ -83,7 +83,16 @@ export function PaneFooterProvider({
     [cloudPrompts, registrations],
   );
 
-  const [arrowClaims, setArrowClaim] = useMemberSet();
+  const [arrowClaims, setArrowClaims] = useState<ReadonlyMap<string, boolean>>(() => new Map());
+  const setArrowClaim = useCallback((id: string, active: boolean | null) => {
+    setArrowClaims((current) => {
+      if ((current.get(id) ?? null) === active) return current;
+      const next = new Map(current);
+      if (active === null) next.delete(id);
+      else next.set(id, active);
+      return next;
+    });
+  }, []);
   const [strips, setStrip] = useMemberSet();
   const [holds, setArrowHold] = useMemberSet();
   const [viewKeyClaims, setViewKeyClaims] = useState<ReadonlyMap<string, ViewKeyClaim>>(() => new Map());
@@ -97,7 +106,7 @@ export function PaneFooterProvider({
     });
   }, []);
   const arrowValue = useMemo<PaneArrowState>(() => ({
-    claimed: arrowClaims.size > 0,
+    arrowOwner: [...arrowClaims].find(([, active]) => active)?.[0],
     strip: strips.size > 0,
     held: holds.size > 0,
     viewKeyOwners: paneViewKeyOwners(viewKeyClaims, strips.size > 0),
@@ -149,14 +158,14 @@ function useMemberSet(): [ReadonlySet<string>, (id: string, member: boolean) => 
 let nextViewKeysRank = 0;
 
 interface PaneArrowState {
-  /** A focused tab strip owns Left, Right, h and l. */
-  claimed: boolean;
+  /** The first focused strip gets Left, Right, h and l before the other strips. */
+  arrowOwner: string | undefined;
   /** The pane has a tab strip that walks its tabs by keyboard. */
   strip: boolean;
   /** Content the user moved into (a chart) holds the strip's keys until Esc. */
   held: boolean;
   viewKeyOwners: string[];
-  setArrowClaim(id: string, claimed: boolean): void;
+  setArrowClaim(id: string, active: boolean | null): void;
   setStrip(id: string, present: boolean): void;
   setArrowHold(id: string, held: boolean): void;
   setViewKeysClaim(id: string, claim: ViewKeyClaim | null): void;
@@ -180,13 +189,19 @@ function usePaneArrowMember(set: ((id: string, member: boolean) => void) | undef
  * after Down, Enter or a click), the strip lets go until that content hands
  * them back with Esc. Returns whether the strip has its keys now.
  */
-export function usePaneTabStripKeys(navigates: boolean, focused: boolean): { active: boolean; held: boolean } {
+export function usePaneTabStripKeys(navigates: boolean, focused: boolean): { active: boolean; held: boolean; advertise: boolean } {
   const context = useContext(PaneArrowContext);
+  const id = useId();
+  const setArrowClaim = context?.setArrowClaim;
   const held = context?.held ?? false;
   const active = navigates && focused && !held;
   usePaneArrowMember(context?.setStrip, navigates);
-  usePaneArrowMember(context?.setArrowClaim, active);
-  return { active, held: navigates && held };
+  useLayoutEffect(() => {
+    setArrowClaim?.(id, false);
+    return () => setArrowClaim?.(id, null);
+  }, [id, setArrowClaim]);
+  useLayoutEffect(() => setArrowClaim?.(id, active), [active, id, setArrowClaim]);
+  return { active, held: navigates && held, advertise: active && context?.arrowOwner === id };
 }
 
 export function usePaneViewKeys(wanted: boolean, depth: number, kind: ViewKeyClaim["kind"]): number {
@@ -206,7 +221,7 @@ export function usePaneViewKeys(wanted: boolean, depth: number, kind: ViewKeyCla
 
 /** Whether a tab strip in this pane owns Left and Right. */
 export function usePaneArrowsClaimed(): boolean {
-  return useContext(PaneArrowContext)?.claimed ?? false;
+  return useContext(PaneArrowContext)?.arrowOwner !== undefined;
 }
 
 /** Whether this pane has a tab strip that content can hand the keys back to. */

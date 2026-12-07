@@ -57,7 +57,7 @@ export interface TabsProps {
   onDrag?: () => void;
   focused?: boolean;
   keyboardNavigation?: boolean;
-  /** A strip which switches a view while h/l belong to the surrounding pane. */
+  /** Registers this strip with the pane's nested-view shortcuts. */
   viewNavigation?: string;
   /** Lists New/Close/Move Tab in the pane menu while focused. */
   paneMenu?: boolean;
@@ -97,7 +97,7 @@ function TabsView({
 }: TabsProps) {
   // While a chart the user moved into holds the keys, the strip draws as
   // unfocused, so it shows where the arrows went.
-  const stripKeys = usePaneTabStripKeys(keyboardNavigation && !viewNavigation, paneFocused);
+  const stripKeys = usePaneTabStripKeys(keyboardNavigation, paneFocused);
   const focused = paneFocused && !stripKeys.held;
   const language = useAppLanguage();
   const colors = useThemeColors();
@@ -227,7 +227,7 @@ function TabsView({
     if (!nextTab || nextTab.value === navigationValue) return;
     handleSelect(nextTab.value);
   }, [activeValue, handleSelect, tabs]);
-  usePaneTabActions(stripKeys.active && paneMenu && tabs.filter((tab) => !tab.disabled).length > 1, selectAdjacentTab);
+  usePaneTabActions(stripKeys.advertise && paneMenu && tabs.filter((tab) => !tab.disabled).length > 1, selectAdjacentTab);
 
   const navigation = useKeybindings();
   useShortcut((event) => {

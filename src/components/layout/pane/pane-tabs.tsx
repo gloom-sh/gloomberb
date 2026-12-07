@@ -24,7 +24,7 @@ export interface PaneTabs {
 
 /** A pane's primary tab strip in one call. */
 export function usePaneTabs(options: PaneTabsOptions | null): PaneTabs {
-  const inHeader = usePaneHeaderTabs(options?.viewNavigation ? { ...options, keyboardNavigation: false } : options);
+  const inHeader = usePaneHeaderTabs(options);
   const { nativePaneChrome } = useUiCapabilities();
   const depth = useNestedTabsDepth();
   const nested = !inHeader && (depth > 0 || (nativePaneChrome && options?.queryBarWidth !== undefined));
@@ -43,5 +43,5 @@ export function usePaneTabs(options: PaneTabsOptions | null): PaneTabs {
       rows: chromeBarRows(true),
     };
   }
-  return { strip: <Tabs {...tabs} keyboardNavigation={nested || viewNavigation ? false : tabs.keyboardNavigation} />, rows: 1 };
+  return { strip: <Tabs {...tabs} />, rows: 1 };
 }
