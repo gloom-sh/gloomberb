@@ -8,7 +8,7 @@ import {
   takesNoArgument,
 } from "../../../../cli/pane-functions/capabilities";
 import type { ASKGPlaceablePane } from "./protocol";
-import { checkCommand, functionsByCode, type ASKGSourceCommand } from "./sources";
+import { functionsByCode, type ASKGSourceCommand } from "./sources";
 
 /**
  * The panes an answer can hold.
@@ -57,7 +57,6 @@ const PLACEABLE: readonly Placeable[] = [
   { code: "ECO", shows: "economic calendar", rows: 16 },
   { code: "GC", shows: "government yield curves", rows: 18 },
 ];
-const PLACEABLE_BY_CODE = new Map(PLACEABLE.map((entry) => [entry.code, entry]));
 
 /** An option's values are listed for the model only while they stay a short list. */
 const MAX_LISTED_CHOICES = 10;
@@ -69,10 +68,15 @@ function argumentKind(kind: string | undefined, none: boolean): ASKGPlaceablePan
   return "text";
 }
 
-/** What this app can draw in an answer, for `context.panes`: the listed functions it has, with the option values each takes. */
-export function placeablePanes(catalog: PaneFunctionCatalog): ASKGPlaceablePane[] {
+interface AllowedAnswerPane {
+  pane: ASKGPlaceablePane;
+  rows: number;
+  needsArgument: boolean;
+}
+
+function buildAllowlist(catalog: PaneFunctionCatalog): AllowedAnswerPane[] {
   const byCode = functionsByCode(catalog);
-  return PLACEABLE.flatMap((entry): ASKGPlaceablePane[] => {
+  return PLACEABLE.flatMap((entry): AllowedAnswerPane[] => {
     const found = byCode.get(entry.code);
     if (!found) return [];
     const argument = paneFunctionArgument(found.template, found.pane);
@@ -83,21 +87,32 @@ export function placeablePanes(catalog: PaneFunctionCatalog): ASKGPlaceablePane[
       const choices = option ? optionChoices(option) : [];
       if (option?.type === "enum" && choices.length > 0 && choices.length <= MAX_LISTED_CHOICES) options[key] = choices;
     }
+    const arg = argumentKind(argument.kind, takesNoArgument(argument));
+    const needsArgument = arg !== "none" && !getHeadlessPaneDefinition(found.template, found.pane)?.argument.optional;
     return [{
-      code: entry.code,
-      arg: argumentKind(argument.kind, takesNoArgument(argument)),
-      shows: entry.shows,
-      ...(Object.keys(options).length > 0 ? { options } : {}),
+      pane: {
+        code: entry.code,
+        arg,
+        shows: entry.shows,
+        ...(Object.keys(options).length > 0 ? { options } : {}),
+      },
+      rows: entry.rows,
+      needsArgument,
     }];
   });
 }
 
+/** What this app can draw in an answer, for `context.panes`: the listed functions it has, with the option values each takes. */
+export function placeablePanes(catalog: PaneFunctionCatalog): ASKGPlaceablePane[] {
+  return buildAllowlist(catalog).map(({ pane }) => pane);
+}
+
 /** `GP NVDA --range 1Y` as a command: the code, then what it runs on, then `--option value` pairs. */
-function parsePaneWords(words: string): ASKGSourceCommand | null {
+function parsePaneWords(words: string): { code: string; args: string[]; options: Array<[string, string]> } | null {
   const parts = words.trim().split(/\s+/).filter(Boolean);
   const code = parts.shift()?.toUpperCase();
   if (!code) return null;
-  const options: Record<string, string> = {};
+  const options: Array<[string, string]> = [];
   const args: string[] = [];
   for (let index = 0; index < parts.length; index++) {
     const part = parts[index]!;
@@ -105,14 +120,16 @@ function parsePaneWords(words: string): ASKGSourceCommand | null {
       args.push(part);
       continue;
     }
-    const [key, inline] = part.slice(2).split("=", 2);
+    const raw = part.slice(2);
+    const eq = raw.indexOf("=");
+    const key = eq >= 0 ? raw.slice(0, eq) : raw;
+    const inline = eq >= 0 ? raw.slice(eq + 1) : undefined;
     const value = inline ?? parts[index + 1];
-    if (!key || value === undefined || value.startsWith("--")) return null;
+    if (!key || value === undefined || value.length === 0 || value.startsWith("--")) return null;
     if (inline === undefined) index += 1;
-    options[key] = value;
+    options.push([key, value]);
   }
-  // Several tickers are one argument, however the answer set them apart.
-  return { code, arg: args.join(",").replace(/,+/g, ","), options };
+  return { code, args, options };
 }
 
 /** A pane an answer placed, as the app draws it. */
@@ -122,26 +139,52 @@ export interface ASKGAnswerPane {
   rows: number;
 }
 
+function validateAnswerPane(
+  parsed: { code: string; args: string[]; options: Array<[string, string]> },
+  allowed: AllowedAnswerPane,
+): ASKGAnswerPane | null {
+  const { pane: advertised, rows, needsArgument } = allowed;
+  if (advertised.arg === "none") {
+    if (parsed.args.length > 0) return null;
+  } else if (advertised.arg === "ticker") {
+    if (parsed.args.length > 1 || parsed.args.some((token) => token.includes(","))) return null;
+  }
+  // Several tickers are one argument, however the answer set them apart.
+  const arg = advertised.arg === "text"
+    ? parsed.args.join(" ").trim()
+    : parsed.args.join(",").replace(/,+/g, ",").replace(/^,|,$/g, "");
+  if (needsArgument && !arg) return null;
+  if (parsed.args.length > 0 && !arg) return null;
+
+  const allowedOptions = advertised.options;
+  const options: Record<string, string> = {};
+  for (const [key, value] of parsed.options) {
+    const choices = allowedOptions && Object.hasOwn(allowedOptions, key) ? allowedOptions[key] : undefined;
+    if (!choices) return null;
+    const wanted = value.toLowerCase();
+    const matched = choices.find((choice) => choice.toLowerCase() === wanted);
+    if (!matched) return null;
+    options[key] = matched;
+  }
+  return { command: { code: parsed.code, arg, options }, rows };
+}
+
 /**
- * Reads the words of a pane tag as the pane to draw: a listed function this
- * app has, on an argument it takes, with only options and values it
- * declares. Anything else is null, and draws nothing.
+ * Reads the words of a pane tag as the pane to draw: only a function in the
+ * advertised allowlist, on an argument it takes, with only the options and
+ * values advertised for it. Anything else is null, and draws nothing.
  */
 export function createAnswerPaneReader(catalog: PaneFunctionCatalog | null): (words: string) => ASKGAnswerPane | null {
-  const byCode = catalog ? functionsByCode(catalog) : new Map();
+  const allowedByCode = new Map(
+    (catalog ? buildAllowlist(catalog) : []).map((entry) => [entry.pane.code, entry] as const),
+  );
   const read = new Map<string, ASKGAnswerPane | null>();
   return (words) => {
     const cached = read.get(words);
     if (cached !== undefined) return cached;
-    const command = parsePaneWords(words);
-    const listed = command ? PLACEABLE_BY_CODE.get(command.code) : undefined;
-    const found = command ? byCode.get(command.code) : undefined;
-    const needsArgument = found
-      ? !takesNoArgument(paneFunctionArgument(found.template, found.pane)) && !getHeadlessPaneDefinition(found.template, found.pane)?.argument.optional
-      : false;
-    const pane = command && listed && found && checkCommand(found, command) && (!needsArgument || command.arg)
-      ? { command, rows: listed.rows }
-      : null;
+    const parsed = parsePaneWords(words);
+    const allowed = parsed ? allowedByCode.get(parsed.code) : undefined;
+    const pane = parsed && allowed ? validateAnswerPane(parsed, allowed) : null;
     read.set(words, pane);
     return pane;
   };

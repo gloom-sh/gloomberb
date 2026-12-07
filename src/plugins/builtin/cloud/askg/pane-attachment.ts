@@ -1,6 +1,7 @@
 import { paneFunctionLabel } from "../../../../ask-gloom/pane-context";
 import type { AskGloomPaneAttachment } from "../../../../ask-gloom/pane-request";
-import { isLocalOnlyPortfolio, type LocalOnlyScope } from "../../../../sync/local-only";
+import type { LocalOnlyScope } from "../../../../sync/local-only";
+import { isHiddenPortfolioId, type AskHiddenBrokerScope } from "./broker-scope";
 import type { ASKGSessionContext, JsonValue } from "./protocol";
 
 /** The question a pane opens its conversation with: in the field, to edit or send. */
@@ -34,9 +35,11 @@ function sharesPaneContents(attached: ASKGAttachedPane): boolean {
   return attached.consent === "not-needed" || attached.consent === "granted";
 }
 
-export function keepsPaneAttachmentLocal(pane: AskGloomPaneAttachment, localOnly: LocalOnlyScope | null): boolean {
-  return !!localOnly && Object.values(pane.args).some((id) => (
-    localOnly.instanceIds.has(id) || isLocalOnlyPortfolio({ id }, localOnly)
+type AttachmentBrokerScope = Pick<LocalOnlyScope, "instanceIds" | "portfolioIds"> & Partial<Pick<AskHiddenBrokerScope, "accountIds">>;
+
+export function keepsPaneAttachmentLocal(pane: AskGloomPaneAttachment, scope: AttachmentBrokerScope | null): boolean {
+  return !!scope && Object.values(pane.args).some((id) => (
+    scope.instanceIds.has(id) || isHiddenPortfolioId(id, scope) || scope.accountIds?.has(id) === true
   ));
 }
 
@@ -70,9 +73,9 @@ function trimToFit(text: string, fits: (candidate: string) => boolean): string |
  * may go. Within the route's bounds, so a long title or a full pane never
  * costs the question.
  */
-export function attachedPaneContext(attached: ASKGAttachedPane, localOnly: LocalOnlyScope | null = null): Pick<ASKGSessionContext, "paneId" | "symbol" | "query" | "layout"> {
+export function attachedPaneContext(attached: ASKGAttachedPane, scope: AttachmentBrokerScope | null = null): Pick<ASKGSessionContext, "paneId" | "symbol" | "query" | "layout"> {
   const { pane } = attached;
-  if (keepsPaneAttachmentLocal(pane, localOnly)) return {};
+  if (keepsPaneAttachmentLocal(pane, scope)) return {};
   const contents = sharesPaneContents(attached);
   const symbol = pane.symbol && pane.symbol.length <= MAX_SYMBOL_LENGTH ? pane.symbol : null;
   const description: Record<string, JsonValue> = {

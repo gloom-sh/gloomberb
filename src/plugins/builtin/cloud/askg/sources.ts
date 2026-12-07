@@ -283,7 +283,7 @@ function clientToolCommand(catalog: PaneFunctionCatalog, found: CatalogFunction,
  * argument it takes and only options it declares, with a value it lists. A
  * command that fails here is never drawn as a link.
  */
-export function checkCommand(found: CatalogFunction | undefined, source: ASKGSourceCommand): boolean {
+function checkCommand(found: CatalogFunction | undefined, source: ASKGSourceCommand): boolean {
   if (!found) return false;
   if (source.arg && takesNoArgument(paneFunctionArgument(found.template, found.pane))) return false;
   const capability = getPaneFunctionCapability(found.template, found.pane);

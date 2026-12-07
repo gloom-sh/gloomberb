@@ -162,6 +162,7 @@ export function useBrokerImportRuntime({
         resources: pluginRegistry.persistence.resources,
         signal: options.signal,
         deferPersistence: true,
+        ...(session ? { cloudAccountId: session.accountId } : {}),
       });
       throwIfBrokerImportCancelled(options.signal);
 

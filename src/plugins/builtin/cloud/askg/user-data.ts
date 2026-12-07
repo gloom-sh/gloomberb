@@ -1,7 +1,7 @@
 import type { AppConfig } from "../../../../types/config";
 import type { TickerRecord } from "../../../../types/ticker";
 import type { BrokerAccount } from "../../../../types/trading";
-import { localOnlyScope, publicConfig } from "../../../../sync/local-only";
+import { askHiddenBrokerScope, filterAskConfig, isOwnedByAccount } from "./broker-scope";
 import { describePortfolioTab } from "../../portfolio/analytics/portfolio-selection";
 import type { ASKGUserData } from "./protocol";
 
@@ -18,6 +18,8 @@ interface UserDataSource {
   brokerAccounts?: Readonly<Record<string, readonly BrokerAccount[]>>;
   /** Local tickers, for watchlist sizes. */
   tickers?: Iterable<TickerRecord>;
+  /** Current signed-in Gloom Cloud account id, for scoping signed-in broker records. */
+  accountId?: string;
 }
 
 /** An id is used verbatim by a tool, so one too long to send is left out, not cut. */
@@ -45,8 +47,9 @@ function watchlistCounts(tickers: Iterable<TickerRecord> | undefined): Map<strin
  * watchlist and broker account by the id tools take and the name the user
  * sees. Undefined when there is nothing to send.
  */
-export function buildASKGUserData({ config: sourceConfig, brokerAccounts, tickers }: UserDataSource): ASKGUserData | undefined {
-  const config = publicConfig(sourceConfig, localOnlyScope(sourceConfig));
+export function buildASKGUserData({ config: sourceConfig, brokerAccounts, tickers, accountId }: UserDataSource): ASKGUserData | undefined {
+  const scope = askHiddenBrokerScope(sourceConfig, { brokerAccounts, accountId });
+  const config = filterAskConfig(sourceConfig, scope);
   const portfolios = config.portfolios.flatMap((portfolio) => {
     const id = usableId(portfolio.id);
     if (!id) return [];
@@ -68,6 +71,7 @@ export function buildASKGUserData({ config: sourceConfig, brokerAccounts, ticker
 
   const accounts = config.brokerInstances.flatMap((instance) => (
     (brokerAccounts?.[instance.id] ?? []).flatMap((account) => {
+      if (!isOwnedByAccount(account.cloudAccountId, accountId) || scope?.accountIds.has(account.accountId)) return [];
       const id = usableId(account.accountId);
       if (!id) return [];
       const named = account.name?.trim() && account.name.trim() !== account.accountId ? account.name : null;

@@ -162,7 +162,11 @@ export function bindPluginRegistryRuntimeAccess({
       if (broker.listAccounts) {
         const accounts = accountsShownFor(stateRef.current.config, instance, await broker.listAccounts(instance));
         session?.signal.throwIfAborted();
-        dispatch({ type: "SET_BROKER_ACCOUNTS", instanceId, accounts });
+        dispatch({
+          type: "SET_BROKER_ACCOUNTS",
+          instanceId,
+          accounts: session ? accounts.map((account) => ({ ...account, cloudAccountId: session.accountId })) : accounts,
+        });
       }
     },
 
@@ -249,7 +253,11 @@ export function bindPluginRegistryRuntimeAccess({
         portfolios: config.portfolios.flatMap((portfolio) => {
           if (removedPortfolioIds.has(portfolio.id)) return [];
           const heirId = heirs.get(portfolio.id);
-          return [heirId ? { ...portfolio, brokerInstanceId: heirId } : portfolio];
+          if (!heirId) return [portfolio];
+          const heir = getBrokerInstance(config.brokerInstances, heirId);
+          const next = { ...portfolio, brokerInstanceId: heirId };
+          if (heir && !isSignedInBrokerProfile(heir)) delete next.cloudAccountId;
+          return [next];
         }),
       });
 

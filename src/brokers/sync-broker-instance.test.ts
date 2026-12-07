@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { createDefaultConfig, type AppConfig, type BrokerInstanceConfig } from "../types/config";
+import { createDefaultConfig, createPaneInstance, type AppConfig, type BrokerInstanceConfig } from "../types/config";
 import type { BrokerAdapter } from "../types/broker";
 import type { Portfolio, TickerRecord } from "../types/ticker";
 import type { BrokerAccount } from "../types/trading";
@@ -10,6 +10,8 @@ import { hydrateTickerMetadata } from "../tickers/metadata";
 import { accountsShownFor, withoutExcludedAccountPortfolios } from "./broker-portfolio-sync";
 import { AppPersistence } from "../data/app-persistence";
 import { TickerRepository } from "../data/ticker-repository";
+import { mergeLocalBrokerPortfolioIdentity } from "../sync/broker-identity";
+import { sanitizePortfolio } from "../sync/sanitize";
 import { getColumnValue, getSortValue } from "../portfolio/column-values";
 import { showCollection } from "../plugins/builtin/portfolio/portfolio-list/cli/render";
 import { createTestDataProvider, createTestQuote } from "../test-support/data-provider";
@@ -894,6 +896,151 @@ describe("switching an account to sign-in", () => {
     expect(result.tickers.has("MSFT")).toBe(false);
     expect((await tickerRepository.loadTicker("AAPL"))?.metadata.positions).toHaveLength(1);
   });
+
+  test("reuses an unowned legacy portfolio with its id, settings and saved PF pane, tags signed-in owner, and clears owner on local takeover or removal", async () => {
+    const signedIn: BrokerInstanceConfig = {
+      id: "signed-in-ibkr", brokerType: "signed-in", label: "Interactive Brokers", connectionMode: "ibkr", config: {}, enabled: true,
+    };
+    const gateway: BrokerInstanceConfig = {
+      id: "ibkr-gateway", brokerType: "ibkr", label: "IBKR Gateway", connectionMode: "gateway", config: { connectionMode: "gateway" }, enabled: true,
+    };
+    const legacyId = "broker:signed-in-ibkr:U999";
+    const dataDir = await mkdtemp(join(tmpdir(), "gloomberb-legacy-owner-"));
+    const base = createDefaultConfig(dataDir);
+    const savedPfPane = createPaneInstance("portfolio-list", {
+      instanceId: "pf:legacy",
+      binding: { kind: "none" },
+      params: { portfolioId: legacyId },
+    });
+    const layoutWithPf = { ...base.layout, instances: [...base.layout.instances, savedPfPane] };
+    const config: AppConfig = {
+      ...base,
+      layout: layoutWithPf,
+      layouts: [{ name: "Main", layout: layoutWithPf }],
+      portfolios: [
+        { id: "main", name: "Main", currency: "USD" },
+        {
+          id: legacyId,
+          name: "Legacy Core",
+          currency: "USD",
+          brokerId: "ibkr",
+          brokerInstanceId: "signed-in-ibkr",
+          brokerAccountId: "U999",
+          cash: { amount: 2500, currency: "USD" },
+          targetWeights: { AAPL: 0.5 },
+        },
+      ],
+      brokerInstances: [signedIn, gateway],
+    };
+    const persistence = new AppPersistence(":memory:");
+    const tickerRepository = new JsonTickerRepository();
+    // Account record has accountId and no brokerageAccountId.
+    const signedInAdapter = createSignedInBrokerAdapter({
+      getSessionAccountId: () => "account-a",
+      request: async <T,>() => ({
+        accounts: [{ accountId: "U999", name: "U999", currency: "USD", source: "cloud" }],
+        positions: [{ ticker: "AAPL", exchange: "NASDAQ", shares: 15, avgCost: 185, currency: "USD", accountId: "U999" }],
+      }) as T,
+      findBroker: () => null,
+    });
+    const gatewayAdapter: BrokerAdapter = {
+      ...createDemoBroker(),
+      id: "ibkr",
+      listAccounts: async () => [{ accountId: "U999", name: "U999", currency: "USD" }],
+      importPositions: async () => [{ ticker: "AAPL", exchange: "NASDAQ", shares: 15, avgCost: 185, currency: "USD", accountId: "U999" }],
+    };
+    const brokers = new Map<string, BrokerAdapter>([["signed-in", signedInAdapter], ["ibkr", gatewayAdapter]]);
+
+    try {
+      const signedInSync = await syncBrokerInstance({
+        config,
+        instanceId: "signed-in-ibkr",
+        brokers,
+        tickerRepository,
+        resources: persistence.resources,
+        cloudAccountId: "account-a",
+      });
+
+      expect(signedInSync.portfolioIds).toEqual([legacyId]);
+      const reused = signedInSync.config.portfolios.find((portfolio) => portfolio.id === legacyId)!;
+      expect(reused).toMatchObject({
+        id: legacyId,
+        name: "Legacy Core",
+        cash: { amount: 2500, currency: "USD" },
+        targetWeights: { AAPL: 0.5 },
+        brokerInstanceId: "signed-in-ibkr",
+        brokerAccountId: "U999",
+        cloudAccountId: "account-a",
+      });
+      // Saved PF pane keeps pointing at the reused portfolio id.
+      expect(signedInSync.config.layout.instances.find((pane) => pane.instanceId === "pf:legacy")?.params).toEqual({
+        portfolioId: legacyId,
+      });
+      // Persisted account snapshot carries the owner tag and sync sanitization strips it off the wire while preserving it on pull.
+      expect(loadPersistedBrokerAccounts(persistence.resources, signedIn, signedInAdapter)).toEqual([
+        expect.objectContaining({ accountId: "U999", cloudAccountId: "account-a" }),
+      ]);
+      const wirePortfolio = sanitizePortfolio(reused);
+      expect(wirePortfolio).not.toHaveProperty("cloudAccountId");
+      const pulled = mergeLocalBrokerPortfolioIdentity(signedInSync.config.portfolios, [wirePortfolio], signedInSync.config.brokerInstances);
+      expect(pulled.find((portfolio) => portfolio.id === legacyId)?.cloudAccountId).toBe("account-a");
+
+      // Gateway taking over the same account keeps the portfolio id and settings and clears the signed-in owner tag.
+      const gatewaySync = await syncBrokerInstance({
+        config: signedInSync.config,
+        instanceId: "ibkr-gateway",
+        brokers,
+        tickerRepository,
+        existingTickers: signedInSync.tickers,
+        resources: persistence.resources,
+      });
+      const takenOver = gatewaySync.config.portfolios.find((portfolio) => portfolio.id === legacyId)!;
+      expect(takenOver).toMatchObject({
+        id: legacyId,
+        name: "Legacy Core",
+        cash: { amount: 2500, currency: "USD" },
+        targetWeights: { AAPL: 0.5 },
+        brokerInstanceId: "ibkr-gateway",
+      });
+      expect(takenOver.cloudAccountId).toBeUndefined();
+      expect(loadPersistedBrokerAccounts(persistence.resources, gateway, gatewayAdapter)?.[0]?.cloudAccountId).toBeUndefined();
+
+      // Removing a signed-in profile with no heir removes its portfolio, positions and persisted account snapshot.
+      const soloConfig: AppConfig = {
+        ...signedInSync.config,
+        brokerInstances: [signedIn],
+      };
+      const stateRef: { current: AppState } = {
+        current: {
+          ...createInitialState(soloConfig),
+          tickers: signedInSync.tickers,
+          brokerAccounts: { "signed-in-ibkr": signedInSync.brokerAccounts },
+        },
+      };
+      const pluginRegistry = {
+        brokers,
+        persistence: { resources: persistence.resources },
+        events: { emit() {} },
+        bindHost(actions: object) { Object.assign(this, actions); return () => {}; },
+      } as unknown as PluginRegistry;
+      bindPluginRegistryRuntimeAccess({
+        dataProvider: createTestDataProvider(),
+        dispatch: (action: AppAction) => { stateRef.current = appReducer(stateRef.current, action); },
+        importBrokerPositions: async () => {},
+        marketData: {} as any,
+        pluginRegistry,
+        stateRef,
+        tickerRepository: tickerRepository as any,
+      });
+      await pluginRegistry.removeBrokerInstance("signed-in-ibkr");
+      expect(stateRef.current.config.portfolios.map((portfolio) => portfolio.id)).toEqual(["main"]);
+      expect(stateRef.current.tickers.has("AAPL")).toBe(false);
+      expect(loadPersistedBrokerAccounts(persistence.resources, signedIn, signedInAdapter)).toBeNull();
+    } finally {
+      persistence.close();
+      await rm(dataDir, { recursive: true, force: true });
+    }
+  });
 });
 
 describe("a signed-in import over rows other portfolios hold", () => {
@@ -1054,7 +1201,7 @@ describe("removing one of an account's profiles", () => {
   test("removing the signed-in profile hands the portfolio back to Flex", async () => {
     const { state, synced } = await remove({
       instances: [flex, signedIn],
-      portfolio: heldBy("signed-in-ibkr"),
+      portfolio: { ...heldBy("signed-in-ibkr"), cloudAccountId: "account-a" },
       tickers: [position("AAPL", signedIn)],
       brokerAccounts: { "ibkr-flex": [{ accountId: "U123", name: "U123", currency: "USD" }] },
       instanceId: "signed-in-ibkr",
@@ -1062,6 +1209,7 @@ describe("removing one of an account's profiles", () => {
 
     expect(state.config.brokerInstances.map((instance) => instance.id)).toEqual(["ibkr-flex"]);
     expect(state.config.portfolios).toEqual([heldBy("ibkr-flex")]);
+    expect(state.config.portfolios[0]?.cloudAccountId).toBeUndefined();
     expect(state.tickers.has("AAPL")).toBe(false);
     expect(synced).toEqual(["ibkr-flex"]);
   });

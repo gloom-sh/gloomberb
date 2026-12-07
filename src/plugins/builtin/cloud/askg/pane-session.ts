@@ -4,20 +4,25 @@ import type { RemoteControlHandler } from "../../../../remote/app-host";
 import type { AppAction, AppState } from "../../../../state/app/context";
 import type { AppConfig } from "../../../../types/config";
 import { clearPaneSessions } from "../../../../state/pane-session";
-import { localOnlyScope } from "../../../../sync/local-only";
 import { getCurrentPluginTarget } from "../../../current-target";
 import { getSharedRegistry } from "../../../registry";
 import type { PluginRegistry } from "../../../registry";
 import { placeablePanes } from "./answer-panes";
+import { askHiddenBrokerScope } from "./broker-scope";
 import type { ASKGPlaceablePane } from "./protocol";
-import { ASKGSessionController, type ASKGControllerManifest, type ASKGControllerOptions } from "./controller";
+import {
+  ASKGSessionController,
+  type ASKGControllerManifest,
+  type ASKGControllerOptions,
+  type ASKGToolGuard,
+} from "./controller";
 import { createASKGRendererToolExecutor, loadASKGClientManifest } from "./host";
 import { isTurnRunning } from "./model";
 import { attachedPaneContext, type ASKGAttachedPane } from "./pane-attachment";
 import { askProfile } from "./profile";
 import { ASKGUndoManager } from "./undo";
 import { buildASKGUserData } from "./user-data";
-import { setAskFullViewAttention } from "./full-view";
+import { ASK_FULL_VIEW_ID, ASKG_FULL_VIEW_PANE_ID, setAskFullViewAttention } from "./full-view";
 
 const CLIENT_VERSION = "1";
 
@@ -67,6 +72,43 @@ export interface ASKGPaneSession {
   restored: boolean;
   /** Whether the app was last told an answer is coming in (`SET_PANE_BUSY`). */
   busy: boolean;
+  /** Called when the full-window Ask tab is shown again, clearing any self-hidden turn allowance. */
+  noteFullViewShown?(): void;
+}
+
+/**
+ * Gates delegated tool calls while the full-window Ask tab is hidden, while
+ * allowing a turn that hid the tab itself (for example via `layout.switch`) to
+ * finish its work on the layout it switched to.
+ */
+function createFullViewToolGuard(bindings: ASKGPaneBindings): ASKGToolGuard {
+  let selfHiddenTurnId: string | null = null;
+  const isVisible = () => {
+    const state = bindings.getAppState();
+    return state.activeFullViewId === ASK_FULL_VIEW_ID
+      && state.config.pluginConfig?.["gloomberb-cloud"]?.askFullView !== false;
+  };
+  return {
+    check(call) {
+      if (isVisible()) {
+        selfHiddenTurnId = null;
+        return null;
+      }
+      if (selfHiddenTurnId === call.turnId) return null;
+      return "The Ask tab is hidden, so this tool call did not run.";
+    },
+    async track(call, writeTier, run) {
+      const wasVisible = isVisible();
+      const payload = await run();
+      if (wasVisible && writeTier !== "read" && payload.status === "ok" && !isVisible()) {
+        selfHiddenTurnId = call.turnId;
+      }
+      return payload;
+    },
+    reset() {
+      selfHiddenTurnId = null;
+    },
+  };
 }
 
 function reportBusy(session: ASKGPaneSession, busy: boolean): void {
@@ -83,6 +125,9 @@ export function createASKGPaneSession(
 ): ASKGPaneSession {
   const bindings = { ...initial };
   const attached: ASKGPaneSession["attached"] = { current: null };
+  const fullViewGuard = bindings.context.paneId === ASKG_FULL_VIEW_PANE_ID
+    ? createFullViewToolGuard(bindings)
+    : undefined;
   // Each call and each undo gets a fresh executor, so the tokens live here:
   // an executor's own manager would forget them as soon as its call returned.
   const undoManager = new ASKGUndoManager((request) => {
@@ -94,12 +139,14 @@ export function createASKGPaneSession(
     transport: apiClient.askg,
     accountSignal: cloudSession?.signal,
     canAsk: () => !!cloudSession && !cloudSession.signal.aborted,
+    ...(fullViewGuard ? { toolGuard: fullViewGuard } : {}),
     loadManifest: () => loadASKGClientManifest(),
     getExecutor: (manifest: ASKGControllerManifest) => {
       const handler = bindings.remoteHandler;
       if (!handler) return null;
+      const appState = bindings.getAppState();
       return createASKGRendererToolExecutor({
-        config: bindings.config,
+        config: appState.config,
         remoteHandler: handler,
         manifest: {
           tools: manifest.tools,
@@ -107,6 +154,8 @@ export function createASKGPaneSession(
           skipped: [],
         },
         undoManager,
+        brokerAccounts: appState.brokerAccounts,
+        accountId: cloudSession?.accountId,
       });
     },
     client: { kind: clientKind(), version: CLIENT_VERSION },
@@ -117,6 +166,7 @@ export function createASKGPaneSession(
         config: state.config,
         brokerAccounts: state.brokerAccounts,
         tickers: state.tickers.values(),
+        accountId: cloudSession?.accountId,
       });
       const profile = askProfile(state.config, cloudSession?.accountId);
       const panes = drawablePanes();
@@ -130,7 +180,11 @@ export function createASKGPaneSession(
       // An attached pane is what the question is about: its function, its
       // symbol and, once that may go, what it shows.
       if (pane) {
-        return { ...attachedPaneContext(pane, localOnlyScope(state.config)), ...person };
+        const hiddenScope = askHiddenBrokerScope(state.config, {
+          brokerAccounts: state.brokerAccounts,
+          accountId: cloudSession?.accountId,
+        });
+        return { ...attachedPaneContext(pane, hiddenScope), ...person };
       }
       return {
         ...(bindings.context.symbol ? { symbol: bindings.context.symbol } : {}),
@@ -140,7 +194,14 @@ export function createASKGPaneSession(
     },
     ...controllerOptions,
   });
-  const session: ASKGPaneSession = { controller, bindings, attached, restored: false, busy: false };
+  const session: ASKGPaneSession = {
+    controller,
+    bindings,
+    attached,
+    restored: false,
+    busy: false,
+    ...(fullViewGuard ? { noteFullViewShown: () => fullViewGuard.reset?.() } : {}),
+  };
   // While an answer comes in the pane is at work: a layout change takes it
   // along rather than leaving it to be released with the answer in it.
   controller.subscribe(() => reportBusy(session, isTurnRunning(controller.getState())));

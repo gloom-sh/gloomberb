@@ -371,4 +371,219 @@ describe("ASKG delegated tool executor", () => {
       expect(result.result).toEqual({ rows: [{ token: "ETH", source: `https://api.example.com/series?key=${REDACTED}` }] });
     });
   });
+
+  describe("device-only brokers stay out of Ask resources and tool results by id", () => {
+    const sharedName = "Personal Trading";
+    const config = {
+      ...createDefaultConfig("/tmp/askg-device-only"),
+      brokerInstances: [
+        {
+          id: "ibkr-local",
+          brokerType: "ibkr",
+          label: sharedName,
+          localOnly: true,
+          excludedAccounts: [{ accountId: "U-EXCL", name: "Excluded" }],
+          config: { username: "ada", password: "secret-password" },
+        },
+        {
+          id: "ibkr-shared",
+          brokerType: "ibkr",
+          label: sharedName,
+          config: { username: "bob" },
+        },
+      ],
+      portfolios: [
+        { id: "pf-local", name: sharedName, currency: "USD", brokerInstanceId: "ibkr-local", brokerAccountId: "U-LOCAL" },
+        { id: "pf-shared", name: sharedName, currency: "USD", brokerInstanceId: "ibkr-shared", brokerAccountId: "U-SHARED" },
+        { id: "pf-manual", name: sharedName, currency: "USD" },
+      ],
+    } as unknown as AppConfig;
+    const brokerAccounts = {
+      "ibkr-local": [{ accountId: "U-LOCAL", name: sharedName, currency: "USD" }],
+      "ibkr-shared": [{ accountId: "U-SHARED", name: sharedName, currency: "USD" }],
+    };
+
+    test("filters app://config, app://layouts and app://accounts by id while preserving display-name matches", async () => {
+      const layouts = [
+        {
+          name: sharedName,
+          layout: {
+            dockRoot: { kind: "pane", instanceId: "pf:1" },
+            instances: [
+              {
+                instanceId: "pf:1",
+                paneId: "portfolio-list",
+                title: sharedName,
+                binding: { kind: "instrument", instrument: { symbol: "AAPL", brokerInstanceId: "ibkr-local" } },
+                params: { collectionId: "pf-local", brokerInstanceId: "ibkr-local", tab: "holdings" },
+                settings: {
+                  collectionId: "pf-local",
+                  visibleCollectionIds: ["pf-local", "pf-manual", "pf-shared"],
+                },
+              },
+              {
+                instanceId: "pf:2",
+                paneId: "portfolio-list",
+                title: sharedName,
+                binding: { kind: "none" },
+                params: { collectionId: "pf-manual" },
+              },
+            ],
+            floating: [],
+          },
+          paneState: {
+            "pf:1": {
+              collectionId: "pf-local",
+              portfolioSourceId: "pf-local",
+              collectionSorts: {
+                "pf-local": { key: "value", dir: "desc" },
+                "pf-manual": { key: "symbol", dir: "asc" },
+              },
+            },
+          },
+        },
+      ];
+      const accountsResource = [
+        { brokerInstanceId: "ibkr-local", label: sharedName, portfolioIds: ["pf-local"], accounts: brokerAccounts["ibkr-local"] },
+        { brokerInstanceId: "ibkr-shared", label: sharedName, portfolioIds: ["pf-shared"], accounts: brokerAccounts["ibkr-shared"] },
+      ];
+      const tools = createASKGToolExecutor({
+        manifests: [resourceManifest],
+        registry: emptyRegistry,
+        context: { config } as MarketContext,
+        brokerAccounts,
+        remoteHandler: async (request) => {
+          const resource = (request as { resource?: string }).resource;
+          if (resource === "app://config") return { ok: true, data: config };
+          if (resource === "app://layouts") return { ok: true, data: layouts };
+          if (resource === "app://accounts") return { ok: true, data: accountsResource };
+          return { ok: true, data: {} };
+        },
+      });
+
+      const cfgRes = await tools.execute(call(resourceManifest, { args: { resource: "app://config" } }));
+      expect(cfgRes.status).toBe("ok");
+      expect((cfgRes.result as unknown as AppConfig).brokerInstances.map((entry) => entry.id)).toEqual(["ibkr-shared"]);
+      expect((cfgRes.result as unknown as AppConfig).portfolios.map((entry) => entry.id)).toEqual(["pf-shared", "pf-manual"]);
+
+      const layoutsRes = await tools.execute(call(resourceManifest, { args: { resource: "app://layouts" } }));
+      expect(layoutsRes.status).toBe("ok");
+      const [filteredLayout] = layoutsRes.result as Array<Record<string, any>>;
+      expect(filteredLayout!.name).toBe(sharedName);
+      expect(filteredLayout!.layout.instances).toHaveLength(2);
+      expect(filteredLayout!.layout.instances[0]).toMatchObject({
+        instanceId: "pf:1",
+        title: sharedName,
+        binding: { kind: "instrument" },
+        params: { tab: "holdings" },
+        settings: { visibleCollectionIds: ["pf-manual", "pf-shared"] },
+      });
+      expect(filteredLayout!.layout.instances[0].binding).not.toHaveProperty("instrument");
+      expect(filteredLayout!.layout.instances[0].params).not.toHaveProperty("collectionId");
+      expect(filteredLayout!.layout.instances[0].params).not.toHaveProperty("brokerInstanceId");
+      expect(filteredLayout!.layout.instances[0].settings).not.toHaveProperty("collectionId");
+      expect(filteredLayout!.layout.instances[1].params).toEqual({ collectionId: "pf-manual" });
+      expect(filteredLayout!.paneState["pf:1"]).toEqual({
+        collectionSorts: { "pf-manual": { key: "symbol", dir: "asc" } },
+      });
+
+      const accountsRes = await tools.execute(call(resourceManifest, { args: { resource: "app://accounts" } }));
+      expect(accountsRes.status).toBe("ok");
+      expect(accountsRes.result).toEqual([
+        { brokerInstanceId: "ibkr-shared", label: sharedName, portfolioIds: ["pf-shared"], accounts: brokerAccounts["ibkr-shared"] },
+      ]);
+    });
+
+    test("filters device-only broker rows from tool results and headless context without refusing the call", async () => {
+      const filteredRowsTools = createASKGToolExecutor({
+        manifests: [headlessManifest],
+        registry: emptyRegistry,
+        context: { config } as MarketContext,
+        brokerAccounts,
+        remoteHandler: async () => ({ ok: true, data: {} }),
+        headlessExecutor: async () => ({
+          result: {
+            rows: [
+              { portfolioId: "pf-local", accountId: "U-LOCAL", name: sharedName, symbol: "NVDA", shares: 50 },
+              { brokerInstanceId: "ibkr-local", name: "Excluded lot", symbol: "TSLA", shares: 5 },
+              { portfolioId: "pf-manual", name: sharedName, symbol: "AAPL", shares: 10 },
+            ],
+          },
+          rowCount: 3,
+        }),
+      });
+      const filtered = await filteredRowsTools.execute(call(headlessManifest));
+      expect(filtered.status).toBe("ok");
+      expect(filtered.rowCount).toBe(1);
+      expect(filtered.result).toEqual({
+        rows: [{ portfolioId: "pf-manual", name: sharedName, symbol: "AAPL", shares: 10 }],
+      });
+
+      // Default headless execution also receives filtered config and filtered ticker positions.
+      const seen: {
+        brokerIds?: string[];
+        portfolioIds?: string[];
+        localResolved?: unknown;
+        manualPositions?: Array<{ portfolio: string }>;
+        manualContracts?: unknown[];
+      } = {};
+      const definition: HeadlessPaneDefinition<"rows"> = {
+        shape: "rows",
+        argument: { kind: "none" },
+        options: [],
+        load: async (_args, ctx) => {
+          seen.brokerIds = ctx.config.brokerInstances.map((entry) => entry.id);
+          seen.portfolioIds = ctx.config.portfolios.map((entry) => entry.id);
+          seen.localResolved = await ctx.resolvePortfolio?.("pf-local");
+          const manual = await ctx.resolvePortfolio?.("pf-manual");
+          seen.manualPositions = (manual?.tickers ?? []).flatMap((ticker) => ticker.metadata.positions.map((pos) => ({ portfolio: pos.portfolio })));
+          seen.manualContracts = (manual?.tickers ?? []).flatMap((ticker) => ticker.metadata.broker_contracts ?? []);
+          return { rows: seen.manualPositions.map((pos) => ({ portfolio: pos.portfolio })) };
+        },
+      };
+      const pane: PaneDef = { id: "values", name: "Values", component: () => null, defaultPosition: "left" };
+      const template: PaneTemplateDef = {
+        id: "values-pane",
+        paneId: pane.id,
+        label: "Values",
+        description: "Read values.",
+        shortcut: { prefix: "VAL" },
+        headless: definition,
+      };
+      const registry: PaneFunctionCatalog = {
+        panes: new Map([[pane.id, pane]]),
+        paneTemplates: new Map([[template.id, template]]),
+        destroy() {},
+      };
+      const store = {
+        loadAllTickers: async () => [{
+          metadata: {
+            ticker: "AAPL",
+            portfolios: ["pf-local", "pf-manual"],
+            watchlists: [],
+            positions: [
+              { portfolio: "pf-local", shares: 99, brokerInstanceId: "ibkr-local", brokerAccountId: "U-LOCAL" },
+              { portfolio: "pf-manual", shares: 4, broker: "manual" },
+            ],
+            broker_contracts: [{ brokerId: "ibkr", brokerInstanceId: "ibkr-local", conId: 1, symbol: "AAPL" }],
+          },
+        }],
+      };
+      const defaultTools = createASKGToolExecutor({
+        manifests: [headlessManifest],
+        registry,
+        context: { config, store, dataProvider: {} } as unknown as MarketContext,
+        brokerAccounts,
+        remoteHandler: async () => ({ ok: true, data: {} }),
+      });
+
+      const defaultRes = await defaultTools.execute(call(headlessManifest));
+      expect(defaultRes.status).toBe("ok");
+      expect(seen.brokerIds).toEqual(["ibkr-shared"]);
+      expect(seen.portfolioIds).toEqual(["pf-shared", "pf-manual"]);
+      expect(seen.localResolved).toBeNull();
+      expect(seen.manualPositions).toEqual([{ portfolio: "pf-manual" }]);
+      expect(seen.manualContracts).toEqual([]);
+    });
+  });
 });

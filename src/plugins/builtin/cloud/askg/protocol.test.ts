@@ -90,7 +90,22 @@ test("a pane an answer names is drawn only as a listed function, on an argument,
   const chart: HeadlessPaneDefinition<"rows"> = {
     shape: "rows",
     argument: { kind: "ticker" },
-    options: [{ key: "range", description: "Range", type: "enum", values: [{ value: "1M" }, { value: "1Y", aliases: ["year"] }] }],
+    options: [
+      { key: "range", aliases: ["rangePreset"], description: "Range", type: "enum", values: [{ value: "1M" }, { value: "1Y", aliases: ["year"] }] },
+      { key: "extendedHours", description: "Extended hours", type: "boolean", defaultValue: false },
+    ],
+    load: () => ({ rows: [] }),
+  };
+  const quotes: HeadlessPaneDefinition<"rows"> = {
+    shape: "rows",
+    argument: { kind: "tickers" },
+    options: [],
+    load: () => ({ rows: [] }),
+  };
+  const insider: HeadlessPaneDefinition<"rows"> = {
+    shape: "rows",
+    argument: { kind: "ticker" },
+    options: [{ key: "watchlist", description: "Watchlist", type: "string" }],
     load: () => ({ rows: [] }),
   };
   const none: HeadlessPaneDefinition<"rows"> = { shape: "rows", argument: { kind: "none" }, options: [], load: () => ({ rows: [] }) };
@@ -99,23 +114,63 @@ test("a pane an answer names is drawn only as a listed function, on an argument,
     { id: `${paneId}-pane`, paneId, label: prefix, description: prefix, shortcut: { prefix }, headless }
   );
   const catalog: PaneFunctionCatalog = {
-    panes: new Map([["chart", pane("chart")], ["calendar", pane("calendar")], ["notes", pane("notes")]]),
-    // NOTE is a function of the app that no answer may place.
-    paneTemplates: new Map([template("GP", "chart", chart), template("ECO", "calendar", none), template("NOTE", "notes", chart)].map((entry) => [entry.id, entry])),
+    panes: new Map([
+      ["chart", pane("chart")],
+      ["quotes", pane("quotes")],
+      ["insider", pane("insider")],
+      ["calendar", pane("calendar")],
+      ["notes", pane("notes")],
+      ["portfolio", pane("portfolio")],
+    ]),
+    // NOTE and PORT are app functions outside the inline answer-pane allowlist.
+    paneTemplates: new Map([
+      template("GP", "chart", chart),
+      template("QQ", "quotes", quotes),
+      template("INS", "insider", insider),
+      template("ECO", "calendar", none),
+      template("NOTE", "notes", chart),
+      template("PORT", "portfolio", insider),
+    ].map((entry) => [entry.id, entry])),
     destroy() {},
   };
 
   // What the server is told this app draws: the listed functions it has, with the values their options take.
   expect(placeablePanes(catalog)).toEqual([
     { code: "GP", arg: "ticker", shows: "price chart", options: { range: ["1M", "1Y"] } },
+    { code: "QQ", arg: "tickers", shows: "live quote cards for up to four names" },
+    { code: "INS", arg: "ticker", shows: "insider trades" },
     { code: "ECO", arg: "none", shows: "economic calendar" },
   ]);
 
   const read = createAnswerPaneReader(catalog);
   expect(read("GP NVDA --range 1Y")).toEqual({ command: { code: "GP", arg: "NVDA", options: { range: "1Y" } }, rows: 18 });
-  expect(read("gp NVDA AMD --range=year")?.command).toEqual({ code: "GP", arg: "NVDA,AMD", options: { range: "year" } });
+  expect(read("gp NVDA --range=1y")?.command).toEqual({ code: "GP", arg: "NVDA", options: { range: "1Y" } });
+  expect(read("QQ NVDA AMD")?.command).toEqual({ code: "QQ", arg: "NVDA,AMD", options: {} });
+  expect(read("QQ NVDA,AMD")?.command).toEqual({ code: "QQ", arg: "NVDA,AMD", options: {} });
+  expect(read("INS NVDA")?.command).toEqual({ code: "INS", arg: "NVDA", options: {} });
   expect(read("ECO")?.command).toEqual({ code: "ECO", arg: "", options: {} });
-  for (const words of ["GP", "GP NVDA --range 10Y", "GP NVDA --theme dark", "GP NVDA --range", "ECO NVDA", "NOTE NVDA", "XX NVDA", ""]) {
+  for (const words of [
+    "GP",
+    "GP NVDA AMD",
+    "GP NVDA,AMD",
+    "GP ,NVDA",
+    "GP NVDA --range 10Y",
+    "GP NVDA --range=year",
+    "GP NVDA --rangePreset 1Y",
+    "GP NVDA --extendedHours true",
+    "GP NVDA --theme dark",
+    "GP NVDA --range",
+    "GP NVDA --__proto__ 1Y",
+    "GP NVDA --range 10Y --range 1Y",
+    "INS NVDA --watchlist personal",
+    "QQ ,",
+    "ECO NVDA",
+    "ECO ,",
+    "NOTE NVDA",
+    "PORT main",
+    "XX NVDA",
+    "",
+  ]) {
     expect(read(words)).toBeNull();
   }
   expect(createAnswerPaneReader(null)("GP NVDA")).toBeNull();

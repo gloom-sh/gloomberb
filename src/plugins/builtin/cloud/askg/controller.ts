@@ -65,6 +65,19 @@ export interface ASKGControllerManifest {
   manifestHash: string;
 }
 
+export interface ASKGToolGuard {
+  /** Denial note when this call must not run now, or null to allow it. */
+  check(call: ASKGToolCallEvent): string | null;
+  /** Runs around local execution so a call that hides the Ask tab itself can keep its turn going. */
+  track?(
+    call: ASKGToolCallEvent,
+    writeTier: ClientToolManifest["writeTier"],
+    run: () => Promise<ToolResultPayload>,
+  ): Promise<ToolResultPayload>;
+  /** Clears per-turn state when a turn ends, cancels, or the session disposes. */
+  reset?(): void;
+}
+
 export interface ASKGControllerOptions {
   transport: ASKGTransport;
   loadManifest(): Promise<ASKGControllerManifest>;
@@ -76,6 +89,7 @@ export interface ASKGControllerOptions {
   getContext?(): ASKGSessionContext;
   accountSignal?: AbortSignal;
   canAsk?(): boolean;
+  toolGuard?: ASKGToolGuard;
   now?(): number;
   createId?(): string;
 }
@@ -317,6 +331,7 @@ export class ASKGSessionController {
       }
       this.abandonPendingConfirmations();
     } finally {
+      this.options.toolGuard?.reset?.();
       if (deadline) clearTimeout(deadline);
       if (this.turnAbort === abort) this.turnAbort = null;
       const turn = activeTurn(this.state);
@@ -363,6 +378,7 @@ export class ASKGSessionController {
     if (event.type === "done") {
       // Nothing is worth approving once the turn is over.
       this.abandonPendingConfirmations();
+      this.options.toolGuard?.reset?.();
       return;
     }
     // The server reports a delegated call it gave up on (timed out, or its script ended) like one it got a result for.
@@ -402,14 +418,21 @@ export class ASKGSessionController {
       return;
     }
 
-    const refuse = (): Promise<void> => deliver({
+    const deny = (note: string): Promise<void> => deliver({
       turnId: call.turnId,
       toolCallId: call.toolCallId,
       status: "denied",
       truncated: false,
       elapsedMs: Math.max(0, this.now() - startedAt),
-      note: CONFIRMATION_WAITING_NOTE,
+      note,
     });
+    const blockedBeforeQueue = this.options.toolGuard?.check(call);
+    if (blockedBeforeQueue) {
+      await deny(blockedBeforeQueue);
+      return;
+    }
+
+    const refuse = (): Promise<void> => deny(CONFIRMATION_WAITING_NOTE);
     // Decided before anything is awaited, so two calls that arrive together
     // take turns in the order they came.
     const exclusive = this.takesTurns(call);
@@ -435,6 +458,11 @@ export class ASKGSessionController {
           elapsedMs: Math.max(0, this.now() - startedAt),
           note: "Tool call timed out.",
         });
+        return;
+      }
+      const blockedBeforeGate = this.options.toolGuard?.check(call);
+      if (blockedBeforeGate) {
+        await deny(blockedBeforeGate);
         return;
       }
       // A call that acts on what is on screen goes by the policy shared with
@@ -513,6 +541,11 @@ export class ASKGSessionController {
         }
       }
 
+      const blockedBeforeRun = this.options.toolGuard?.check(call);
+      if (blockedBeforeRun) {
+        await deny(blockedBeforeRun);
+        return;
+      }
       this.dispatch({ type: "tool-running", toolCallId: call.toolCallId });
       const manifest = this.manifest ?? await this.options.loadManifest();
       if (signal?.aborted || this.options.accountSignal?.aborted) return;
@@ -522,13 +555,17 @@ export class ASKGSessionController {
         await deliver(failure("This window cannot run Gloom tools."));
         return;
       }
-      const payload = await executor.execute(call, {
+      const toolWriteTier = manifest.tools.find((entry) => entry.name === call.name)?.writeTier ?? call.writeTier;
+      const execute = () => executor.execute(call, {
         confirmed: confirmed || !asks,
         ...(confirmedChange ? { confirmedChange } : {}),
         ...(gate ? { gate } : {}),
         promptOpen: () => this.confirmationOpen(call.toolCallId),
         ...(signal ? { signal } : {}),
       });
+      const payload = this.options.toolGuard?.track
+        ? await this.options.toolGuard.track(call, toolWriteTier, execute)
+        : await execute();
       await deliver(payload);
     } catch (error) {
       await deliver(failure(
@@ -801,6 +838,7 @@ export class ASKGSessionController {
     if (this.disposed || this.options.accountSignal?.aborted) return;
     const turn = activeTurn(this.state);
     this.abandonPendingConfirmations();
+    this.options.toolGuard?.reset?.();
     this.turnAbort?.abort();
     this.turnAbort = null;
     if (turn) this.dispatch({ type: "turn-cancelled", turnId: turn.id });
@@ -815,6 +853,7 @@ export class ASKGSessionController {
   dispose(): void {
     this.disposed = true;
     this.abandonPendingConfirmations();
+    this.options.toolGuard?.reset?.();
     this.turnAbort?.abort();
     this.turnAbort = null;
     this.session = null;

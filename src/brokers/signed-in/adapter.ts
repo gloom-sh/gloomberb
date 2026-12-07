@@ -159,6 +159,7 @@ export interface SignedInBrokerAdapterDeps {
   openUrl(url: string): void;
   now(): number;
   getSessionSignal(): AbortSignal | null;
+  getSessionAccountId?(): string | null;
 }
 
 interface PortfolioSnapshot {
@@ -239,6 +240,7 @@ export function createSignedInBrokerAdapter(overrides: Partial<SignedInBrokerAda
     openUrl,
     now: () => Date.now(),
     getSessionSignal: () => getVerifiedCloudSession()?.signal ?? null,
+    getSessionAccountId: overrides.getSessionSignal ? () => null : () => getVerifiedCloudSession()?.accountId ?? null,
     ...overrides,
   };
   const statuses = new Map<string, BrokerConnectionStatus>();
@@ -464,10 +466,13 @@ export function createSignedInBrokerAdapter(overrides: Partial<SignedInBrokerAda
       (signal) => track(
         instance,
         async () => {
+          const ownerAccountId = deps.getSessionAccountId?.() ?? null;
           const read = await get<PortfolioSnapshot>(instance, path, signal);
           signal.throwIfAborted();
           accountClasses.set(instance.id, new Map(read.accounts.map((account) => [account.accountId, account.orderClasses ?? []])));
-          return read;
+          return ownerAccountId
+            ? { ...read, accounts: read.accounts.map((account) => ({ ...account, cloudAccountId: ownerAccountId })) }
+            : read;
         },
         { upstreamRead: true, signal },
       ),
