@@ -356,6 +356,7 @@ class GloomApiClient {
 
   private installSessionToken(token: string | null): void {
     const changed = this.transport.getSessionToken() !== token;
+    const hadUser = this.getCurrentUser() !== null;
     this.sessionChecked = false;
     this.replaceCredential(() => this.transport.setSessionToken(token));
     if (changed) this.verifiedSessionIdentity = null;
@@ -365,11 +366,13 @@ class GloomApiClient {
       this.currentUser = null;
       this.socketUnverifiedUser = null;
       this.verifiedSessionIdentity = null;
+      this.cookieIdentity = "ready";
+      if (hadUser) this.transport.forgetSharedReads();
     }
     if (changed || !token) {
       this.emitCurrentUserChange();
     }
-    this.socket.syncAuthState({ reconnect: changed });
+    this.socket.syncAuthState({ reconnect: changed || (!token && hadUser) });
   }
 
   setWebSocketToken(token: string | null): void {
@@ -686,6 +689,14 @@ class GloomApiClient {
       }
       throw error;
     }
+  }
+
+  /** Drops any in-flight session read so a follow-up check sees a cookie changed in another tab. */
+  invalidatePendingSessionCheck(): void {
+    this.sessionRequestGeneration += 1;
+    this.sessionRequest = null;
+    this.sessionChecked = false;
+    this.sessionCheckedAt = null;
   }
 
   /**

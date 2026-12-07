@@ -145,3 +145,82 @@ test("a chat draft is kept per account: another account opening the same channel
   writeChatComposerState(persistence, null, "user", "a:general", { ...channel, draft: "other" });
   expect(readChatComposerState(persistence, null, "user:a", "general")).toBeNull();
 });
+
+test("applying an external session syncs controller and apiClient without echoing writes to persistence", () => {
+  const persistence = new MemoryPluginPersistence();
+  const writes = spyOn(persistence, "setState");
+  const deletes = spyOn(persistence, "deleteState");
+  sessionOwner = new ChatController({ bindComposerToApiSession: true });
+  sessionOwner.attachPersistence(persistence);
+  registerAccountSession(sessionOwner);
+
+  const userA: AuthUser = {
+    id: "ext-user-a", email: "a@example.invalid", username: "usera",
+    name: "User A", emailVerified: true, plan: "pro", image: null, createdAt: "", updatedAt: "",
+  };
+  const userB: AuthUser = { ...userA, id: "ext-user-b", username: "userb", name: "User B", plan: "free" };
+
+  sessionOwner.applyExternalSession("tok-a", userA);
+  expect(apiClient.getSessionToken()).toBe("tok-a");
+  expect(apiClient.getConfirmedDisplayUser()?.id).toBe(userA.id);
+  expect(sessionOwner.getSnapshot().user?.id).toBe(userA.id);
+  expect(writes).not.toHaveBeenCalled();
+  expect(deletes).not.toHaveBeenCalled();
+
+  sessionOwner.applyExternalSession("tok-b", userB);
+  expect(apiClient.getSessionToken()).toBe("tok-b");
+  expect(apiClient.getConfirmedDisplayUser()?.id).toBe(userB.id);
+  expect(sessionOwner.getSnapshot().user?.id).toBe(userB.id);
+  expect(writes).not.toHaveBeenCalled();
+  expect(deletes).not.toHaveBeenCalled();
+
+  sessionOwner.applyExternalSession(null, null);
+  expect(apiClient.isSignedIn()).toBe(false);
+  expect(sessionOwner.getSnapshot().user).toBeNull();
+  expect(sessionOwner.getSnapshot().hasSavedSession).toBe(false);
+  expect(writes).not.toHaveBeenCalled();
+  expect(deletes).not.toHaveBeenCalled();
+});
+
+test("account-mismatch guard locks the composer without deleting a newer shared persisted session", () => {
+  const persistence = new MemoryPluginPersistence();
+  const userA: AuthUser = {
+    id: "guard-user-a", email: "a@example.invalid", username: "usera",
+    name: "User A", emailVerified: true, plan: "pro", image: null, createdAt: "", updatedAt: "",
+  };
+  const userB: AuthUser = { ...userA, id: "guard-user-b", username: "userb", name: "User B" };
+
+  sessionOwner = new ChatController({ bindComposerToApiSession: true });
+  sessionOwner.attachPersistence(persistence);
+  registerAccountSession(sessionOwner);
+
+  // Another window wrote User B to the shared store before this controller updated.
+  persistence.setState("session", { sessionToken: "tok-b", user: userB }, { schemaVersion: 1 });
+  apiClient.setSessionToken("tok-b");
+  apiClient.restoreCachedUser(userB);
+
+  expect(sessionOwner.getComposerScope()).toBeNull();
+  expect(persistence.getState("session", { schemaVersion: 1 })).toMatchObject({
+    sessionToken: "tok-b", user: { id: userB.id },
+  });
+
+  // Even if this controller still held User A in memory, a newer shared session for User B is not deleted.
+  sessionOwner.applyExternalSession("tok-a", userA);
+  persistence.setState("session", { sessionToken: "tok-b", user: userB }, { schemaVersion: 1 });
+  apiClient.setSessionToken("tok-b");
+  apiClient.restoreCachedUser(userB);
+
+  expect(sessionOwner.getComposerScope()).toBeNull();
+  expect(persistence.getState("session", { schemaVersion: 1 })).toMatchObject({
+    sessionToken: "tok-b", user: { id: userB.id },
+  });
+
+  // When persistence still holds this controller's own stale User A session, switching API identity clears it.
+  persistence.setState("session", { sessionToken: "tok-a", user: userA }, { schemaVersion: 1 });
+  sessionOwner.applyExternalSession("tok-a", userA);
+  apiClient.setSessionToken("tok-b");
+  apiClient.restoreCachedUser(userB);
+
+  expect(sessionOwner.getComposerScope()).toBeNull();
+  expect(persistence.getState("session", { schemaVersion: 1 })).toBeNull();
+});

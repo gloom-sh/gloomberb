@@ -1,15 +1,31 @@
-import { apiClient, setCloudApiFetchTransport, setCloudApiUploadTransport } from "../../api-client";
+import { apiClient, setCloudApiFetchTransport, setCloudApiUploadTransport, type AuthUser, type PersistedAuthUser } from "../../api-client";
 import type { CloudApiUploadRequest } from "../../api-client/request";
+import { applyExternalAccountSession, refreshExternalAccountSession } from "../../account/session";
 import { settleWithin, signalWithTimeout } from "../../utils/async-deadline";
 import { setHttpFetchTransport } from "../../utils/http-transport";
 import { createBrowserHttpProxyTransport } from "./http-proxy-transport";
 import { NO_SESSION_COOKIE, SESSION_BINDING_HEADER, SESSION_BINDING_META, SESSION_COOKIE_NAMES } from "../../api-client/session-cookie";
 import { logFailure } from "../../utils/log-failure";
 import { readBrowserSessionUser, rememberBrowserSessionUser } from "./session-cache";
-import type { AuthUser } from "../../api-client";
+
+const AUTH_SYNC_CHANNEL = "gloomberb.web.auth-sync.v1";
+const AUTH_SYNC_STORAGE_KEY = "gloomberb.web.auth-sync.v1";
+const MAX_SEEN_SYNC_EVENTS = 32;
+
+type BrowserAuthSyncEvent =
+  | { id: string; type: "signed-out" }
+  | { id: string; type: "signed-in"; userId: string; authKey: string };
 
 let boundAccount: { binding: string; id: string } | null = null;
 let sessionRead = 0;
+let bootingSession = false;
+let lastKnownAuthKey: string | null = null;
+let expectedExternalAuthKey: string | null = null;
+let lastPlantedSessionToken: string | null = null;
+let authSyncEventSeq = 0;
+let stopAuthSync: (() => void) | null = null;
+const seenSyncEventIds: string[] = [];
+
 const SESSION_MUTATIONS = new Set([
   "POST /api/auth/sign-in/email",
   "POST /api/auth/sign-up/email",
@@ -18,6 +34,47 @@ const SESSION_MUTATIONS = new Set([
   "DELETE /api/account",
 ]);
 const SESSION_READ_TIMEOUT_MS = 15_000;
+
+function browserAuthKey(user: PersistedAuthUser | null): string {
+  if (!user?.id) return "signed-out";
+  return [
+    user.id,
+    user.emailVerified === true ? "1" : "0",
+    user.plan ?? "",
+    user.effectivePlan ?? "",
+    user.tier ?? "",
+    user.trialEndsAt ?? "",
+  ].join(":");
+}
+
+function nextAuthSyncEventId(): string {
+  authSyncEventSeq += 1;
+  return `${Date.now()}-${authSyncEventSeq}-${Math.random().toString(36).slice(2, 10)}`;
+}
+
+function parseAuthSyncEvent(raw: unknown): BrowserAuthSyncEvent | null {
+  if (!raw || typeof raw !== "object") return null;
+  const record = raw as Record<string, unknown>;
+  if (typeof record.id !== "string" || record.id.length === 0) return null;
+  if (record.type === "signed-out") return { id: record.id, type: "signed-out" };
+  if (
+    record.type === "signed-in"
+    && typeof record.userId === "string"
+    && record.userId.length > 0
+    && typeof record.authKey === "string"
+    && record.authKey.length > 0
+  ) {
+    return { id: record.id, type: "signed-in", userId: record.userId, authKey: record.authKey };
+  }
+  return null;
+}
+
+function rememberSeenSyncEvent(id: string): boolean {
+  if (seenSyncEventIds.includes(id)) return false;
+  seenSyncEventIds.push(id);
+  if (seenSyncEventIds.length > MAX_SEEN_SYNC_EVENTS) seenSyncEventIds.shift();
+  return true;
+}
 
 function plantBrowserSessionCookies(cookieHeader: string): void {
   if (typeof document === "undefined") return;
@@ -31,6 +88,7 @@ function plantBrowserSessionCookies(cookieHeader: string): void {
     if (!(SESSION_COOKIE_NAMES as readonly string[]).includes(name) || !value) continue;
     const useSecure = secure || name.startsWith("__Secure-");
     document.cookie = `${name}=${value}; Path=/; SameSite=Lax${useSecure ? "; Secure" : ""}`;
+    lastPlantedSessionToken = value;
   }
 }
 
@@ -140,18 +198,152 @@ function browserXhrUpload(request: CloudApiUploadRequest): Promise<Response> {
   });
 }
 
-export function installBrowserFetchTransports(): void {
-  apiClient.setCookieSessionMode(true);
-  apiClient.subscribeCurrentUser(() => {
-    if (!boundAccount) return;
-    const user = apiClient.getCurrentUser();
-    const matchingUser = user?.id === boundAccount.id ? user : null;
-    if (matchingUser && !apiClient.getConfirmedDisplayUser()) return;
+function handleBrowserAuthSyncEvent(event: BrowserAuthSyncEvent): void {
+  if (!rememberSeenSyncEvent(event.id)) return;
+
+  if (event.type === "signed-out") {
+    sessionRead += 1;
+    boundAccount = null;
+    lastPlantedSessionToken = null;
+    lastKnownAuthKey = "signed-out";
+    expectedExternalAuthKey = null;
     try {
-      rememberBrowserSessionUser(localStorage, boundAccount.binding, matchingUser);
+      rememberBrowserSessionUser(localStorage, NO_SESSION_COOKIE, null);
     } catch { /* Intentional ignore: browser display storage may be unavailable. */ }
-    if (!matchingUser) boundAccount = null;
+    apiClient.invalidatePendingSessionCheck();
+    applyExternalAccountSession(null, null);
+    return;
+  }
+
+  const confirmed = apiClient.getConfirmedDisplayUser();
+  if (confirmed && browserAuthKey(confirmed) === event.authKey) {
+    lastKnownAuthKey = event.authKey;
+    return;
+  }
+  const currentUser = apiClient.getCurrentUser();
+  if (currentUser && currentUser.id !== event.userId) {
+    sessionRead += 1;
+    boundAccount = null;
+    lastPlantedSessionToken = null;
+    lastKnownAuthKey = "signed-out";
+    applyExternalAccountSession(null, null);
+  }
+  expectedExternalAuthKey = event.authKey;
+  void refreshExternalAccountSession().catch(logFailure("web-session", "Could not sync session from another tab"));
+}
+
+export function installBrowserFetchTransports(): () => void {
+  stopAuthSync?.();
+  boundAccount = null;
+  bootingSession = false;
+  lastKnownAuthKey = null;
+  expectedExternalAuthKey = null;
+  lastPlantedSessionToken = null;
+  seenSyncEventIds.length = 0;
+
+  apiClient.setCookieSessionMode(true);
+
+  let channel: BroadcastChannel | null = null;
+  if (typeof BroadcastChannel === "function") {
+    try {
+      channel = new BroadcastChannel(AUTH_SYNC_CHANNEL);
+      channel.onmessage = (message: MessageEvent) => {
+        const event = parseAuthSyncEvent(message.data);
+        if (event) handleBrowserAuthSyncEvent(event);
+      };
+    } catch {
+      // Intentional ignore: BroadcastChannel may be blocked in restricted contexts; storage events act as fallback.
+      channel = null;
+    }
+  }
+
+  const onStorage = (event: StorageEvent) => {
+    if (event.key !== AUTH_SYNC_STORAGE_KEY || typeof event.newValue !== "string") return;
+    try {
+      const parsed = parseAuthSyncEvent(JSON.parse(event.newValue));
+      if (parsed) handleBrowserAuthSyncEvent(parsed);
+    } catch {
+      // Intentional ignore: malformed cross-tab storage records are ignored.
+    }
+  };
+  const hasWindowStorage = typeof window !== "undefined" && typeof window.addEventListener === "function";
+  if (hasWindowStorage) window.addEventListener("storage", onStorage);
+
+  const publishAuthSyncEvent = (event: BrowserAuthSyncEvent): void => {
+    rememberSeenSyncEvent(event.id);
+    if (channel) {
+      try {
+        channel.postMessage(event);
+      } catch {
+        // Intentional ignore: closed or restricted channel falls through to storage signal.
+      }
+    }
+    try {
+      localStorage.setItem(AUTH_SYNC_STORAGE_KEY, JSON.stringify(event));
+    } catch {
+      // Intentional ignore: browser storage may be unavailable or full.
+    }
+  };
+
+  const stopUserSubscription = apiClient.subscribeCurrentUser(() => {
+    const user = apiClient.getCurrentUser();
+    const confirmed = apiClient.getConfirmedDisplayUser();
+    const changing = apiClient.isChangingSession();
+
+    if (boundAccount) {
+      const matchingUser = user?.id === boundAccount.id ? user : null;
+      if (!matchingUser || confirmed) {
+        try {
+          rememberBrowserSessionUser(localStorage, boundAccount.binding, matchingUser);
+        } catch { /* Intentional ignore: browser display storage may be unavailable. */ }
+        if (!matchingUser) boundAccount = null;
+      }
+    } else if (!apiClient.isSignedIn() && !changing) {
+      try {
+        rememberBrowserSessionUser(localStorage, NO_SESSION_COOKIE, null);
+      } catch { /* Intentional ignore: browser display storage may be unavailable. */ }
+    }
+
+    if (bootingSession || changing) return;
+
+    if (!apiClient.isSignedIn()) {
+      const wasSignedIn = lastKnownAuthKey !== null && lastKnownAuthKey !== "signed-out";
+      lastKnownAuthKey = "signed-out";
+      expectedExternalAuthKey = null;
+      lastPlantedSessionToken = null;
+      if (wasSignedIn) {
+        publishAuthSyncEvent({ id: nextAuthSyncEventId(), type: "signed-out" });
+      }
+      return;
+    }
+
+    if (!confirmed) return;
+    // Wait until browserCredentialedFetch has planted a raw device-auth token into document.cookie.
+    const token = apiClient.getSessionToken();
+    if (token && token !== lastPlantedSessionToken) return;
+
+    const nextKey = browserAuthKey(confirmed);
+    if (nextKey === lastKnownAuthKey) return;
+    lastKnownAuthKey = nextKey;
+    if (expectedExternalAuthKey === nextKey) {
+      expectedExternalAuthKey = null;
+      return;
+    }
+    expectedExternalAuthKey = null;
+    publishAuthSyncEvent({ id: nextAuthSyncEventId(), type: "signed-in", userId: confirmed.id, authKey: nextKey });
   });
+
+  const dispose = () => {
+    stopUserSubscription();
+    if (hasWindowStorage) window.removeEventListener("storage", onStorage);
+    if (channel) {
+      try { channel.close(); } catch { /* Intentional ignore: channel already closed. */ }
+      channel = null;
+    }
+    if (stopAuthSync === dispose) stopAuthSync = null;
+  };
+  stopAuthSync = dispose;
+
   // Native fetch, so a response body can be read while it arrives.
   setCloudApiFetchTransport(browserCredentialedFetch, { streaming: true });
   setCloudApiUploadTransport(browserXhrUpload);
@@ -160,18 +352,29 @@ export function installBrowserFetchTransports(): void {
   // but nothing on the allowlist streams; every other host is a direct fetch
   // exactly as before, and that path does.
   setHttpFetchTransport(createBrowserHttpProxyTransport(), { streaming: true });
+  return dispose;
 }
 
 export async function restoreBrowserCloudSession(budgetMs = 5_000): Promise<void> {
-  const binding = document.querySelector<HTMLMetaElement>(`meta[name="${SESSION_BINDING_META}"]`)?.content ?? null;
-  if (binding !== NO_SESSION_COOKIE) apiClient.waitForCookieIdentity();
-  let cachedUser = null;
-  try { cachedUser = readBrowserSessionUser(localStorage, binding); } catch { /* Intentional ignore: browser storage may be blocked. */ }
-  if (cachedUser) {
-    apiClient.restoreCachedUser(cachedUser, false);
-    apiClient.getSession().catch(logFailure("web-session", "Could not verify the restored session"));
-    return;
+  bootingSession = true;
+  try {
+    const binding = document.querySelector<HTMLMetaElement>(`meta[name="${SESSION_BINDING_META}"]`)?.content ?? null;
+    if (binding !== NO_SESSION_COOKIE) apiClient.waitForCookieIdentity();
+    let cachedUser = null;
+    try { cachedUser = readBrowserSessionUser(localStorage, binding); } catch { /* Intentional ignore: browser storage may be blocked. */ }
+    if (cachedUser) {
+      lastKnownAuthKey = browserAuthKey(cachedUser);
+      apiClient.restoreCachedUser(cachedUser, false);
+      apiClient.getSession().catch(logFailure("web-session", "Could not verify the restored session"));
+      return;
+    }
+    await settleWithin(apiClient.getSession(), budgetMs);
+    apiClient.finishCookieIdentityBoot();
+    if (!expectedExternalAuthKey) {
+      const confirmed = apiClient.getConfirmedDisplayUser();
+      lastKnownAuthKey = confirmed ? browserAuthKey(confirmed) : "signed-out";
+    }
+  } finally {
+    bootingSession = false;
   }
-  await settleWithin(apiClient.getSession(), budgetMs);
-  apiClient.finishCookieIdentityBoot();
 }

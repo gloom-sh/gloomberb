@@ -35,6 +35,7 @@ import type {
   ContextMenuSelectMessage,
   DesktopBackendRequest,
   DesktopBackendRequestPayload,
+  DesktopCloudSession,
   DesktopRestartMessage,
   ElectrobunBackendInit,
   ElectrobunDesktopRpcSchema,
@@ -75,7 +76,7 @@ import { handleHttpFetch } from "./http-fetch";
 import { DesktopHttpStreamBridge } from "./http-stream";
 import { initializeDesktopBackend, joinDesktopBackendLaunch } from "./initialization";
 import { applyMacosDockIcon } from "./macos-dock-icon";
-import { handleDesktopPluginStateRequest } from "./plugin-state";
+import { handleDesktopPluginStateRequest, type DesktopCloudSessionState } from "./plugin-state";
 import { handleDesktopViewResourceRequest } from "./view-resources";
 import { scheduleDesktopRelaunch } from "./relaunch";
 import { createDesktopRpcRegistry } from "./rpc-registry";
@@ -151,6 +152,8 @@ export class DesktopBackend {
     getWindowKey: this.rpcs.getRpcWindowKey,
   });
   readonly detachedWindows = new DesktopDetachedWindowManager(this);
+  /** Monotonic generation of the shared cloud auth session so stale window writes cannot overwrite newer sign-in/sign-out. */
+  readonly cloudSessionState: DesktopCloudSessionState = { version: 0 };
   /** Each pane type's plugin, for hiding popped-out windows with their plugin. */
   paneOwners: ReadonlyMap<string, string> = new Map();
 
@@ -503,6 +506,7 @@ export class DesktopBackend {
     this.stopRemoteControlServer();
     this.capabilityBridge.disposeAll();
     this.httpStreamBridge.disposeAll();
+    this.cloudSessionState.version += 1;
     this.services?.destroy();
     this.services = null;
   }
@@ -528,6 +532,15 @@ export class DesktopBackend {
   /** For a change no request waits on: a failure is logged and the main window says so. */
   commitDesktopSnapshotInBackground(snapshot: DesktopSharedStateSnapshot, options: DesktopSnapshotCommitOptions = {}): void {
     commitDesktopSnapshotInBackground(this.snapshotCommits, snapshot, options);
+  }
+
+  /** Sends a cloud auth change to every ready window except the one that wrote it. */
+  private broadcastCloudSession(session: DesktopCloudSession | null, version: number, fromRpc?: DesktopRpc): void {
+    const encoded = encodeRpcValue(session) as DesktopCloudSession | null;
+    this.rpcs.forEachReadyWindowRpc((windowRpc) => {
+      if (windowRpc === fromRpc) return;
+      windowRpc.send["desktop.cloudSession"]({ session: encoded, version });
+    });
   }
 
   /** Stops what a closed window was streaming or subscribed to. */
@@ -863,7 +876,10 @@ export class DesktopBackend {
         return handleDesktopWorkspaceRequest(this, rpc, request);
       case "pluginState.setMany":
       case "pluginState.delete":
-        return handleDesktopPluginStateRequest(this.requireServices().persistence.pluginState, request);
+        return handleDesktopPluginStateRequest(this.requireServices().persistence.pluginState, request, {
+          cloudSessionState: this.cloudSessionState,
+          onCloudSessionChange: (session, version) => this.broadcastCloudSession(session, version, rpc),
+        });
       case "plugins.listExternal":
         // The view asks beside `init`. Waiting for a launch in flight takes
         // the bundles it compiles, and keeps a second load of the plugins

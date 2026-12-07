@@ -1,4 +1,5 @@
 import type { AppSessionSnapshot } from "../../../core/state/session-persistence";
+import type { PersistedAuthUser } from "../../../api-client";
 import type { PaneRuntimeState } from "../../../core/state/app/state";
 import type {
   DesktopDockPreviewState,
@@ -30,6 +31,8 @@ export interface ElectrobunBackendInit {
   desktopSnapshot: DesktopSharedStateSnapshot | null;
   desktopThemePreview: DesktopThemePreviewState;
   pluginState: Record<string, Record<string, unknown>>;
+  /** Monotonic cloud auth session generation owned by the Bun backend. */
+  cloudSessionVersion?: number;
   /** The cached resources the view's in-memory store starts from: its most recently read, and every broker account snapshot. */
   savedResources?: WarmResourceRecord[];
   capabilityManifests: CapabilityManifest[];
@@ -99,6 +102,22 @@ export interface DesktopPluginStateSetEntry {
   key: string;
   value: unknown;
   schemaVersion?: number;
+}
+
+export interface DesktopCloudSession {
+  sessionToken: string;
+  user: PersistedAuthUser | null;
+}
+
+interface DesktopCloudSessionUpdate {
+  session: DesktopCloudSession | null;
+  version: number;
+}
+
+export interface DesktopPluginStateMutationResult {
+  cloudSessionVersion?: number;
+  /** Present when a stale cloud session write or delete was rejected, carrying the authoritative state. */
+  rejectedCloudSession?: DesktopCloudSessionUpdate;
 }
 
 /** A response the view must read while it arrives, such as the Ask Gloom turn stream. */
@@ -201,8 +220,14 @@ interface DesktopBackendRequestMap {
   "desktop.focusWindow": { request: { windowId: string }; response: null };
   /** Brings forward the full window that shows a pane, on its tab, with the pane focused. False when no window has it. */
   "desktop.focusPane": { request: { paneId: string }; response: boolean };
-  "pluginState.setMany": { request: { entries: DesktopPluginStateSetEntry[] }; response: null };
-  "pluginState.delete": { request: { pluginId: string; key: string }; response: null };
+  "pluginState.setMany": {
+    request: { entries: DesktopPluginStateSetEntry[]; cloudSessionVersion?: number };
+    response: DesktopPluginStateMutationResult | null;
+  };
+  "pluginState.delete": {
+    request: { pluginId: string; key: string; cloudSessionVersion?: number };
+    response: DesktopPluginStateMutationResult | null;
+  };
   "plugins.listExternal": { request: null; response: DesktopExternalPluginBundle[] };
   "plugins.install": { request: { ref: string; pin?: PluginPin; reviewed?: boolean }; response: PluginOperationResult };
   "plugins.update": { request: { directory: string; pin?: PluginPin }; response: PluginOperationResult };
@@ -318,6 +343,11 @@ interface DesktopStateMessage {
   snapshot: DesktopSharedStateSnapshot;
 }
 
+interface DesktopCloudSessionMessage {
+  session: DesktopCloudSession | null;
+  version: number;
+}
+
 interface DesktopDockPreviewMessage {
   preview: DesktopDockPreviewState;
 }
@@ -402,6 +432,7 @@ export interface ElectrobunDesktopRpcSchema {
       "context-menu.select": ContextMenuSelectMessage;
       "application-menu.select": ApplicationMenuSelectMessage;
       "desktop.state": DesktopStateMessage;
+      "desktop.cloudSession": DesktopCloudSessionMessage;
       "desktop.dockPreview": DesktopDockPreviewMessage;
       "desktop.themePreview": DesktopThemePreviewMessage;
       "desktop.deepLink": DesktopDeepLinkMessage;
