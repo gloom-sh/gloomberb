@@ -26,7 +26,7 @@ import {
 } from "../../plugins/builtin/markets/market-movers/model";
 import { MOVER_CANDIDATES } from "../../plugins/builtin/markets/market-movers/client";
 import { HONG_KONG_MOVERS_MARKET, hongKongMoverUniverse, hongKongUniverseNote, inHongKongUniverse, rankHongKongMovers, type HongKongMoversList } from "./hong-kong-movers";
-import { isQuoteStaleForCurrentSession } from "../../market-data/quotes/freshness";
+import { isQuoteStaleForDisplay } from "../../market-data/quotes/freshness";
 import { hasPartialFloat, meetsMinFloat, minFloatShares, normalizeMinFloat, PARTIAL_FLOAT_NOTE } from "../../plugins/builtin/markets/market-movers/min-float";
 import { fetchEconCalendarFrom } from "../../plugins/builtin/macro/econ/calendar-source";
 import {
@@ -262,7 +262,7 @@ async function runHongKongMovers(args: string[], ctx: Parameters<CliCommandDef["
   await withCliServices(ctx, async (services) => {
     // Never forced past the cache: a refresh of the whole universe would spend the provider's allowance for one list.
     const quoted = await services.dataProvider.getQuotesBatch(universe.map((listing) => ({ symbol: listing.code, exchange: "HKEX" })));
-    const results = quoted.filter((result) => inHongKongUniverse(result.quote, isQuoteStaleForCurrentSession(result.quote)));
+    const results = quoted.filter((result) => inHongKongUniverse(result.quote, isQuoteStaleForDisplay(result.quote)));
     // A numeric code names listings on several venues, so each row carries HKEX, the form `quote` takes.
     const rows = rankHongKongMovers(quoteRows(results), list, ctx.cliOptions.limit ?? 25)
       .map((row) => ({ ...row, symbol: `${row.symbol}:HKEX`, name: row.name || names.get(row.symbol) || "" }));

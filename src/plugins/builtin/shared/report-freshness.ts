@@ -1,9 +1,9 @@
 import { logFailure } from "../../../utils/log-failure";
 import type { HeadlessPaneContext, HeadlessPaneFreshness } from "../../../types/headless";
 import type { Quote, QuoteIndexSession } from "../../../types/financials";
-import { awaitingFirstDelayedPrint, indexSessionToVerifiedClose, isQuoteBeforeLatestSession, isQuoteStaleForDisplay } from "../../../market-data/quotes/freshness";
+import { awaitingFirstDelayedPrint, indexSessionToVerifiedClose, isQuoteBeforeLatestSession, isQuoteOnMiddayBreak, isQuoteStaleForDisplay } from "../../../market-data/quotes/freshness";
 import { quoteFeedDelayMinutes } from "../../../market-data/market/freshness";
-import { quoteHeadlineTime } from "../../../market-data/market/status";
+import { quoteHeadlineTime, type QuoteSessionState } from "../../../market-data/market/status";
 import { indexLevelMarketState } from "../../../market-data/market/index-level";
 import { isOutsideFuturesProductHours } from "../../../market-data/market/futures-product-hours";
 import { barSizeFromGap, medianBarGap } from "../../../time-series/bar-spacing";
@@ -94,7 +94,7 @@ interface QuoteFreshnessFields {
   delayMinutes?: number;
   /** The venue whose sessions the quote follows, so the report can say whether its market is open. */
   sessionExchange?: string;
-  marketState?: Quote["marketState"];
+  marketState?: QuoteSessionState;
   /** An index's own regular sessions, for the open and the close its publisher's name does not place. */
   sessionCalendar?: QuoteIndexSession;
 }
@@ -124,7 +124,8 @@ export function quoteFreshnessFields(
     ...(delayMinutes != null ? { delayMinutes } : {}),
     ...(exchange && session ? { sessionExchange: exchange } : {}),
     // An index's final close reads as a close, not after hours; a grain or a soft outside its own hours, as closed.
-    ...(awaitingFirstDelayedPrint(quote, now) ? { marketState: "REGULAR" as const }
+    ...(isQuoteOnMiddayBreak(quote, now) && session ? { marketState: "LUNCH" as const }
+      : awaitingFirstDelayedPrint(quote, now) ? { marketState: "REGULAR" as const }
       : quote.marketState && session
         ? { marketState: isOutsideFuturesProductHours(quote, now) ? "CLOSED" as const : indexLevelMarketState(quote) }
         : {}),

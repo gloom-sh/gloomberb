@@ -3,7 +3,7 @@ import { blendHex, colors, priceColor, type ThemeColors } from "../../theme/colo
 import { isFiniteNumber } from "../../utils/guards";
 import { canonicalExchange, isKnownExchangeCode, isUsListingExchange, resolveExchangeTimeZone, usIndexPublisherMarket } from "../../utils/exchanges";
 import { quoteTradingDay } from "../quotes/day-range";
-import { awaitingFirstDelayedPrint, isQuoteBeforeLatestSession } from "../quotes/freshness";
+import { awaitingFirstDelayedPrint, isQuoteBeforeLatestSession, isQuoteOnMiddayBreak } from "../quotes/freshness";
 import { delistingLabel, delistingStateLabel } from "../quotes/delisting";
 import { preMarketOpenOn, regularSessionCloseOn, venueSessionOnOrBefore } from "./freshness";
 import { isOutsideFuturesProductHours } from "./futures-product-hours";
@@ -40,10 +40,14 @@ export function extendedSessionLineLabel(display: ExtendedSessionDisplay, transl
   return display.mark ? `${label} ${translate("mid")}` : label;
 }
 
-export function marketStateLabel(state: MarketState): string {
+/** Display session state for status labels and dots: a venue's market state, plus its calendar midday break. */
+export type QuoteSessionState = MarketState | "LUNCH";
+
+export function marketStateLabel(state: QuoteSessionState): string {
   switch (state) {
     case "PRE": return "PRE-MKT";
     case "REGULAR": return "OPEN";
+    case "LUNCH": return "LUNCH";
     case "POST": return "AFTER-HRS";
     case "PREPRE":
     case "POSTPOST":
@@ -80,13 +84,14 @@ function closeLabel(date: string): string {
   return `${WEEKDAYS[new Date(`${date}T00:00:00Z`).getUTCDay()]} close`;
 }
 
-/** Effective market state accounting for futures weekend/product hours, delayed-feed opens, and index closes. */
-function quoteMarketState(quote: Quote | null | undefined, now = Date.now()): MarketState | undefined {
+/** Effective market state accounting for midday breaks, futures weekend/product hours, delayed-feed opens, and index closes. */
+function quoteMarketState(quote: Quote | null | undefined, now = Date.now()): QuoteSessionState | undefined {
   if (!quote) return undefined;
+  if (isQuoteOnMiddayBreak(quote, now)) return "LUNCH";
   if (!quote.marketState) return awaitingFirstDelayedPrint(quote, now) ? "REGULAR" : undefined;
   if (futuresWeekendClosure(quote.listingExchangeName || quote.exchangeName, now)) return "CLOSED";
   if (isOutsideFuturesProductHours(quote, now)) return "CLOSED";
-  // Delayed feeds can stay non-REGULAR briefly after the venue opens.
+  // Delayed feeds can stay non-REGULAR briefly after the venue opens or reopens from lunch.
   if (quote.marketState !== "REGULAR" && awaitingFirstDelayedPrint(quote, now)) return "REGULAR";
   return indexLevelMarketState(quote);
 }
@@ -108,23 +113,25 @@ export function extendedSessionStateLabel(session: ExtendedSession): string {
   return session === "OVERNIGHT" ? "OVERNIGHT" : marketStateLabel(session);
 }
 
-export function marketStateColor(state: MarketState, palette: ThemeColors = colors): string {
+export function marketStateColor(state: QuoteSessionState, palette: ThemeColors = colors): string {
   switch (state) {
     case "REGULAR": return palette.positive;
     case "PRE":
-    case "POST": return palette.textBright;
+    case "POST":
+    case "LUNCH": return palette.textBright;
     case "PREPRE":
     case "POSTPOST":
     case "CLOSED": return palette.textDim;
   }
 }
 
-export function marketStateDot(state?: MarketState): string {
+export function marketStateDot(state?: QuoteSessionState): string {
   switch (state) {
     case "REGULAR":
       return "\u25CF";
     case "PRE":
     case "POST":
+    case "LUNCH":
       return "\u25D0";
     case "CLOSED":
     case "PREPRE":
@@ -185,7 +192,7 @@ export function quoteSessionColor(quote: Quote | null | undefined, palette: Them
 }
 
 /** Market state for the session indicator dot; undefined for delisted or stale quotes. */
-export function quoteDotMarketState(quote: Quote | null | undefined, now = Date.now()): MarketState | undefined {
+export function quoteDotMarketState(quote: Quote | null | undefined, now = Date.now()): QuoteSessionState | undefined {
   return quote && !quote.delisting && !isQuoteBeforeLatestSession(quote, now) ? quoteMarketState(quote, now) : undefined;
 }
 

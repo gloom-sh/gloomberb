@@ -1,4 +1,5 @@
-import type { MarketState, Quote } from "../../../../types/financials";
+import type { Quote } from "../../../../types/financials";
+import { quoteDotMarketState, type QuoteSessionState } from "../../../../market-data/market/status";
 import { isQuoteStaleForDisplay } from "../../../../market-data/quotes/freshness";
 import { compareSortValues, type SortDirection } from "../../../../utils/sort-values";
 import { boardHeadlineQuote, type BoardQuoteMap } from "../../shared/use-quote-board";
@@ -56,8 +57,9 @@ export function worldIndexRowQuote(symbol: string, quote: Quote | null | undefin
   return worldIndexShowsObservation(symbol) ? quote : boardHeadlineQuote(quote);
 }
 
-const MARKET_STATE_SORT_ORDER: Partial<Record<MarketState, number>> = {
+const MARKET_STATE_SORT_ORDER: Partial<Record<QuoteSessionState, number>> = {
   REGULAR: 0,
+  LUNCH: 1,
   PREPRE: 1,
   PRE: 1,
   POST: 1,
@@ -77,7 +79,7 @@ function getSortValue(
   switch (columnId) {
     case "status": {
       const dollarIndex = dollarIndexQuoteStatus(entry.symbol, sent);
-      const state = dollarIndex ? dollarIndex.marketState : quote?.marketState;
+      const state = dollarIndex ? dollarIndex.marketState : quoteDotMarketState(quote);
       return state ? MARKET_STATE_SORT_ORDER[state] ?? 3 : 3;
     }
     case "symbol":

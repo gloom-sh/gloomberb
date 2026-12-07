@@ -4,7 +4,7 @@ import { quoteServedFromSavedCopy } from "../../data/saved-copies";
 import { awaitingFirstDelayedPrint, couldQuoteHavePrintedSince, indexSessionToVerifiedClose, isQuoteBeforeLatestSession, isQuoteStaleForCurrentSession,
   isQuoteStaleForDisplay, noPrintsTodayText, withVerifiedIndexClose } from "./freshness";
 import { quoteFeedDelayMinutes } from "../market/freshness";
-import { quoteSessionLabel } from "../market/status";
+import { quoteDotMarketState, quoteSessionLabel } from "../market/status";
 import { venueSessionNow } from "../market/venue-session";
 import { createDailyNavQuote } from "../../test-support/daily-nav";
 import { setReaderClockZone } from "../../utils/utc-time";
@@ -577,6 +577,87 @@ test("the delayed NSE open excuses the previous close for display, not for quote
   expect(isQuoteStaleForDisplay({ ...nifty, dataSource: "live" }, waiting)).toBe(true);
   expect(isQuoteStaleForDisplay({ ...nifty, lastUpdated: Date.parse("2026-12-02T10:00:00Z") }, waiting)).toBe(true);
   expect(isQuoteStaleForDisplay(quoteServedFromSavedCopy(nifty, nifty.lastUpdated), waiting)).toBe(true);
+});
+
+test("delayed pre-lunch prints wait through the midday break and afternoon reopen lag before turning stale", () => {
+  // Mon 7 Dec 2026: Tokyo (JPX) breaks 11:30-12:30 JST (02:30-03:30Z), lag 15m + 5m grace -> due by 12:50 JST (03:50Z).
+  const tokyoMorning = Date.parse("2026-12-07T02:30:00Z"); // 11:30 JST
+  const tokyoLunch = Date.parse("2026-12-07T03:00:00Z"); // 12:00 JST
+  const tokyoReopen = Date.parse("2026-12-07T03:34:00Z"); // 12:34 JST
+  const tokyoOverdue = Date.parse("2026-12-07T04:10:00Z"); // 13:10 JST
+  const tokyoAfterClose = Date.parse("2026-12-07T06:35:00Z"); // 15:35 JST
+  for (const tokyo of [
+    quote({ symbol: "^N225", currency: "JPY", listingExchangeName: "OSAKA", exchangeName: "OSAKA",
+      lastUpdated: tokyoMorning, marketState: "REGULAR" }),
+    quote({ symbol: "7203.T", currency: "JPY", listingExchangeName: "JPX", exchangeName: "JPX",
+      lastUpdated: tokyoMorning, marketState: "CLOSED" }),
+  ]) {
+    // During the lunch break: not stale (even if flagged), session reads LUNCH, not awaiting reopen yet.
+    expect(isQuoteStaleForDisplay(tokyo, tokyoLunch), tokyo.symbol).toBe(false);
+    expect(isQuoteStaleForDisplay({ ...tokyo, stale: true }, tokyoLunch), tokyo.symbol).toBe(false);
+    expect(awaitingFirstDelayedPrint(tokyo, tokyoLunch), tokyo.symbol).toBeNull();
+    expect(quoteSessionLabel(tokyo, tokyoLunch), tokyo.symbol).toBe("LUNCH");
+    expect(quoteDotMarketState(tokyo, tokyoLunch), tokyo.symbol).toBe("LUNCH");
+
+    // 12:34 JST (4m after reopen): waiting for the first delayed afternoon print, not stale, session reads OPEN.
+    expect(isQuoteStaleForDisplay(tokyo, tokyoReopen), tokyo.symbol).toBe(false);
+    expect(isQuoteStaleForDisplay({ ...tokyo, stale: true }, tokyoReopen), tokyo.symbol).toBe(false);
+    expect(awaitingFirstDelayedPrint(tokyo, tokyoReopen), tokyo.symbol).toEqual({
+      open: Date.parse("2026-12-07T03:30:00Z"),
+      expected: Date.parse("2026-12-07T03:45:00Z"),
+      afterBreak: true,
+    });
+    expect(quoteSessionLabel(tokyo, tokyoReopen), tokyo.symbol).toBe("OPEN");
+
+    // 13:10 JST: past lag + grace with the 11:30 print -> stale; a post-lunch print clears it.
+    expect(isQuoteStaleForDisplay(tokyo, tokyoOverdue), tokyo.symbol).toBe(true);
+    expect(isQuoteStaleForDisplay({ ...tokyo, stale: true }, tokyoOverdue), tokyo.symbol).toBe(true);
+    expect(awaitingFirstDelayedPrint(tokyo, tokyoOverdue), tokyo.symbol).toBeNull();
+    expect(isQuoteStaleForDisplay({ ...tokyo, lastUpdated: Date.parse("2026-12-07T03:35:00Z") }, tokyoOverdue), tokyo.symbol).toBe(false);
+
+    // Guards: live feed, offline saved copy, and prior-session print stay stale; post-close thin print is not forced stale.
+    expect(isQuoteStaleForDisplay({ ...tokyo, dataSource: "live", stale: true }, tokyoReopen), tokyo.symbol).toBe(true);
+    expect(isQuoteStaleForDisplay(quoteServedFromSavedCopy({ ...tokyo, stale: true }, tokyoMorning), tokyoReopen), tokyo.symbol).toBe(true);
+    expect(isQuoteStaleForDisplay({ ...tokyo, lastUpdated: Date.parse("2026-12-04T06:30:00Z") }, tokyoReopen), tokyo.symbol).toBe(true);
+    expect(isQuoteStaleForDisplay({ ...tokyo, marketState: "CLOSED" }, tokyoAfterClose), tokyo.symbol).toBe(false);
+  }
+
+  // Hong Kong (HKEX / HKSE): break 12:00-13:00 HKT (04:00-05:00Z), lag 15m + 5m grace -> due by 13:20 HKT (05:20Z).
+  const hsi = quote({ symbol: "^HSI", currency: "HKD", listingExchangeName: "HKSE", exchangeName: "HKSE",
+    lastUpdated: Date.parse("2026-12-07T04:00:00Z"), marketState: "REGULAR", stale: true });
+  expect(isQuoteStaleForDisplay(hsi, Date.parse("2026-12-07T04:15:00Z"))).toBe(false);
+  expect(quoteSessionLabel(hsi, Date.parse("2026-12-07T04:15:00Z"))).toBe("LUNCH");
+  expect(isQuoteStaleForDisplay(hsi, Date.parse("2026-12-07T05:05:00Z"))).toBe(false);
+  expect(quoteSessionLabel(hsi, Date.parse("2026-12-07T05:05:00Z"))).toBe("OPEN");
+  expect(isQuoteStaleForDisplay(hsi, Date.parse("2026-12-07T05:25:00Z"))).toBe(true);
+  // Half-day (Christmas Eve closes 12:10 HKT) has no lunch break.
+  expect(quoteSessionLabel({ ...hsi, marketState: "CLOSED", lastUpdated: Date.parse("2026-12-24T04:08:00Z"), stale: false },
+    Date.parse("2026-12-24T04:15:00Z"))).toBe("CLOSED");
+
+  // Shanghai (SSE / SHH): break 11:30-13:00 CST (03:30-05:00Z), lag 15m + 5m grace -> due by 13:20 CST (05:20Z).
+  const shcomp = quote({ symbol: "000001.SS", currency: "CNY", listingExchangeName: "SHH", exchangeName: "SHH",
+    lastUpdated: Date.parse("2026-12-07T03:30:00Z"), marketState: "REGULAR", stale: true });
+  // 11:34 Shanghai time: inside the break, not stale, and status is LUNCH rather than OPEN.
+  expect(isQuoteStaleForDisplay(shcomp, Date.parse("2026-12-07T03:34:00Z"))).toBe(false);
+  expect(quoteSessionLabel(shcomp, Date.parse("2026-12-07T03:34:00Z"))).toBe("LUNCH");
+  expect(quoteDotMarketState(shcomp, Date.parse("2026-12-07T03:34:00Z"))).toBe("LUNCH");
+  expect(isQuoteStaleForDisplay(shcomp, Date.parse("2026-12-07T05:05:00Z"))).toBe(false);
+  expect(quoteSessionLabel(shcomp, Date.parse("2026-12-07T05:05:00Z"))).toBe("OPEN");
+  expect(isQuoteStaleForDisplay(shcomp, Date.parse("2026-12-07T05:25:00Z"))).toBe(true);
+  // Published holiday (Oct 1 National Day) is CLOSED, never LUNCH.
+  expect(quoteSessionLabel({ ...shcomp, marketState: "CLOSED", lastUpdated: Date.parse("2026-09-30T07:04:00Z"), stale: false },
+    Date.parse("2026-10-01T04:00:00Z"))).toBe("CLOSED");
+
+  // Singapore (SGX, 20m lag) and Bursa Malaysia (midday break without listed open/close hours).
+  const sti = quote({ symbol: "^STI", currency: "SGD", listingExchangeName: "SGX", exchangeName: "SGX",
+    lastUpdated: Date.parse("2026-12-07T04:00:00Z"), marketState: "REGULAR", stale: true });
+  expect(isQuoteStaleForDisplay(sti, Date.parse("2026-12-07T05:22:00Z"))).toBe(false);
+  expect(isQuoteStaleForDisplay(sti, Date.parse("2026-12-07T05:30:00Z"))).toBe(true);
+  const maybank = quote({ symbol: "1155.KL", currency: "MYR", listingExchangeName: "BURSAMY", exchangeName: "BURSAMY",
+    lastUpdated: Date.parse("2026-12-07T04:29:00Z"), marketState: "REGULAR", stale: true });
+  expect(isQuoteStaleForDisplay(maybank, Date.parse("2026-12-07T05:00:00Z"))).toBe(false);
+  expect(isQuoteStaleForDisplay(maybank, Date.parse("2026-12-07T06:35:00Z"))).toBe(false);
+  expect(isQuoteStaleForDisplay(maybank, Date.parse("2026-12-07T07:10:00Z"))).toBe(true);
 });
 
 test("a delayed quote states its venue's own lag: CME Group futures ten minutes, ICE Futures U.S. twenty, stocks fifteen", () => {

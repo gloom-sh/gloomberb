@@ -547,19 +547,20 @@ export function isMiddayBreakPrint(
 }
 
 /** Midday break window `[start, end]` on `exchange`'s local day at `now`, or null if continuous/closed/half-day. */
-export function middayBreakOn(exchange: string | undefined, now: number): { start: number; end: number } | null {
+export function middayBreakOn(exchange: string | undefined, now: number): { start: number; end: number; timeZone: string } | null {
   const canonical = canonicalExchange(exchange);
   const pause = MIDDAY_BREAKS[canonical];
   const timeZone = pause?.timeZone ?? EXCHANGE_TIME_ZONES[canonical];
   if (!pause || !timeZone || !Number.isFinite(now)) return null;
   const { year, month, day } = zonedDateTimeParts(now, timeZone);
+  const date = `${year}-${String(month).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
+  if (!isLocalTradingDay(canonical, date)) return null;
   const weekday = new Date(Date.UTC(year, month - 1, day)).getUTCDay();
-  if (!isTradingWeekday(canonical, weekday)) return null;
   const [start, end] = weekday === 5 && pause.friday ? pause.friday : pause.weekdays;
-  const close = regularCloseMinutes(canonical, `${year}-${String(month).padStart(2, "0")}-${String(day).padStart(2, "0")}`);
+  const close = regularCloseMinutes(canonical, date);
   if (close !== undefined && close <= end) return null;
   const at = (minutes: number) => zonedWallClockToUtcMs(timeZone, year, month, day, Math.floor(minutes / 60), minutes % 60, 0);
-  return { start: at(start), end: at(end) };
+  return { start: at(start), end: at(end), timeZone };
 }
 
 function usSessionState(timestampMs: number, exchange: string | undefined): UsSessionState {

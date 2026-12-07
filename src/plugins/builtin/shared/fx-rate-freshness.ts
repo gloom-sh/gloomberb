@@ -1,4 +1,5 @@
 import type { Quote, QuoteIntradayBar } from "../../../types/financials";
+import type { QuoteSessionState } from "../../../market-data/market/status";
 import { isFxMarketOpen } from "../../../utils/fx-market-hours";
 import { quoteFreshnessFields } from "./report-freshness";
 
@@ -17,7 +18,7 @@ export type FxRateObservation = {
   delayMinutes?: number;
   stale: boolean;
   sessionExchange: string;
-  marketState: NonNullable<Quote["marketState"]>;
+  marketState: QuoteSessionState;
 };
 
 /**

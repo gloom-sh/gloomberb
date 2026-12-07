@@ -1342,6 +1342,7 @@ export const zhTW: Record<string, string> = {
   "Add ticker": "新增代號",
   "PRE-MKT": "盤前",
   "OPEN": "盤中",
+  "LUNCH": "午休",
   "AFTER-HRS": "盤後",
   "OVERNIGHT": "夜盤",
   "CLOSED": "休市",

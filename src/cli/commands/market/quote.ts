@@ -815,7 +815,9 @@ export async function runQuote(rawArgs: string[], ctx: Parameters<CliCommandDef[
         const awaiting = ended ? null : awaitingFirstDelayedPrint(row.quote, now);
         const quiet = ended || awaiting ? null : nominalPriceText(row.quote) ?? dailyCloseText(row.quote) ?? noPrintsTodayText(row.quote, now);
         const waiting = awaiting && row.quote
-          ? `${label}: open since ${formatReaderClockLabel(awaiting.open)}; Last is the previous close until the first delayed print, about ${formatReaderClockLabel(awaiting.expected)}`
+          ? awaiting.afterBreak
+            ? `${label}: afternoon session open since ${formatReaderClockLabel(awaiting.open)}; Last is the morning print until the first delayed afternoon print, about ${formatReaderClockLabel(awaiting.expected)}`
+            : `${label}: open since ${formatReaderClockLabel(awaiting.open)}; Last is the previous close until the first delayed print, about ${formatReaderClockLabel(awaiting.expected)}`
           : null;
         return [ended ?? (quiet ? `${label}: ${quiet}` : waiting ?? []), quoteBarNotes(label, row.quote, now)].flat();
       }),

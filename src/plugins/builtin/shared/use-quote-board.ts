@@ -6,7 +6,7 @@ import type { DataTableCell, DataTableVisibleRange, PaneFooterSegment } from "..
 import { footerTimeText, savedCopyFooterSegment } from "../../../components/layout/pane/footer/model";
 import { oldestSavedCopyAt } from "../../../data/saved-copies";
 import { useQuoteEntries } from "../../../market-data/hooks";
-import { getRegularSessionDisplay, quoteDotMarketState, quoteHeadlineTime, quoteSessionColor, quoteSessionLabel } from "../../../market-data/market/status";
+import { getRegularSessionDisplay, quoteDotMarketState, quoteHeadlineTime, quoteSessionColor, quoteSessionLabel, type QuoteSessionState } from "../../../market-data/market/status";
 import type { InstrumentRef } from "../../../market-data/request-types";
 import type { QueryEntry } from "../../../market-data/result-types";
 import { buildQuoteKey, resolveEntryData } from "../../../market-data/selectors";
@@ -14,7 +14,7 @@ import { useAppVisible, usePaneVisible } from "../../../state/app/activity";
 import { useQuoteStreaming } from "../../../state/hooks/quote-streaming";
 import { colors, priceColor } from "../../../theme/colors";
 import type { MarketDataRequestContext, QuoteBatchResult, QuoteSubscriptionTarget } from "../../../types/data-provider";
-import type { MarketState, Quote } from "../../../types/financials";
+import type { Quote } from "../../../types/financials";
 import { MISSING_VALUE, formatPercentRaw } from "../../../utils/format";
 import { useAssetData } from "../../runtime";
 import { formatReaderClock, readerDate } from "../../../utils/utc-time";
@@ -643,7 +643,7 @@ export function quoteBoardFooterInfo(status: QuoteBoardStatus): PaneFooterSegmen
  * unknown `◌`. A closed market is muted, not red: on a weekend every row is
  * closed and nothing is wrong.
  */
-function marketStatusDot(state: MarketState | undefined): { char: string; color: string } {
+function marketStatusDot(state: QuoteSessionState | undefined): { char: string; color: string } {
   switch (state) {
     case "REGULAR":
       return { char: "●", color: colors.positive };
@@ -651,6 +651,7 @@ function marketStatusDot(state: MarketState | undefined): { char: string; color:
     case "POST":
     case "PREPRE":
     case "POSTPOST":
+    case "LUNCH":
       return { char: "◐", color: colors.warning };
     case "CLOSED":
       return { char: "○", color: colors.textMuted };

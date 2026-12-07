@@ -9,7 +9,7 @@ import { EXTENDED_SESSION_MARKS, extendedPrintTime, quoteBookSessionLabel, quote
 import { venueSessionNow } from "../market/venue-session";
 import { resolveExchangeTimeZone } from "../../utils/exchanges";
 import { zonedDateKey, zonedWallClockMs } from "../../utils/zoned-date-time";
-import { dailyNavDate, isQuoteStaleForCurrentSession } from "./freshness";
+import { dailyNavDate, isQuoteStaleForDisplay } from "./freshness";
 import { savedCopyAt } from "../../data/saved-copies";
 
 const navDateFormatters = new Map<string, Intl.DateTimeFormat>();
@@ -250,7 +250,7 @@ export function formatQuoteSessionAsOf(quote: Quote | null | undefined, now = Da
   if (!quote || quote.delisting || !(quote.lastUpdated > 0) || dailyNavDate(quote, now)) return null;
   const headlineAt = Math.min(quoteHeadlineTime(quote), now);
   if (savedCopyAt(quote) != null) return asOfClock(headlineAt, now);
-  if (isQuoteStaleForCurrentSession(quote, now)) return null;
+  if (isQuoteStaleForDisplay(quote, now)) return null;
   const session = quoteSessionStateLabel(quote, now);
   const clock = session === "CLOSED" ? formatDatedReaderClock(headlineAt) : asOfClock(headlineAt, now);
   const state = session === "CLOSED" ? session : quoteFeedWord(quote) ?? session;

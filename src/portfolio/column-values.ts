@@ -660,7 +660,7 @@ export function getColumnValue(
   switch (col.id) {
     case "ticker": {
       // A print older than its venue's latest session pictures no session, not the market's current one.
-      const statusDot = marketStateDot(quoteDotMarketState(quote));
+      const statusDot = marketStateDot(quoteDotMarketState(quote, ctx.now));
       // An export names the listing with its venue, without the dot: BA:LSE, never a bare BA read as Boeing.
       return { text: `${statusDot} ${listedSymbol(ticker, tickerDisplayName(ticker), ctx.homeMarket)}`, value: exportedListingKey(ticker) };
     }

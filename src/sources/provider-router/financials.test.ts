@@ -256,6 +256,21 @@ describe("provider-router financial quote usability", () => {
     }), "OSAKA")).toBe(true);
   });
 
+  test("keeps an OSAKA Nikkei pre-lunch print usable through Tokyo's break and reopen lag, then ages it out", () => {
+    const nikkei = createTestQuote({
+      symbol: "^N225",
+      dataSource: "delayed",
+      listingExchangeName: "OSAKA",
+      exchangeName: "OSAKA",
+      marketState: "REGULAR",
+      lastUpdated: Date.parse("2026-12-07T02:30:00Z"),
+    });
+    clock.mockReturnValue(Date.parse("2026-12-07T03:34:00Z"));
+    expect(isProviderQuoteUsableForCurrentSession(nikkei, "OSAKA", "^N225")).toBe(true);
+    clock.mockReturnValue(Date.parse("2026-12-07T04:10:00Z"));
+    expect(isProviderQuoteUsableForCurrentSession(nikkei, "OSAKA", "^N225")).toBe(false);
+  });
+
   test("still ages out a US after-hours quote the provider stopped updating", () => {
     clock.mockReturnValue(Date.parse("2026-09-14T22:00:00Z"));
     expect(isProviderQuoteUsableForCurrentSession(createTestQuote({
