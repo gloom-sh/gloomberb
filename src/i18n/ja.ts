@@ -1853,6 +1853,7 @@ export const ja: Record<string, string> = {
   "{venue} holiday": "{venue} 休日休場",
   "{time} left": "残り {time}",
   "opens {time}": "{time} 開始",
+  "after-hours opens {time}": "{time} 時間外開始",
   "reopens {time}": "{time} 再開",
   "Header Market": "ヘッダーの市場",
   "Choose Header Market": "ヘッダーの市場を選択",

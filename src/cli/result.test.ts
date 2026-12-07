@@ -53,6 +53,38 @@ test("mixed quotes name the venue for each calendar reopen, including the first 
   expect(formatFreshnessLine(cash)).toContain("HKEX opens Mon 01:30 UTC");
 });
 
+test("Shanghai and Shenzhen quote reports keep the regular close during eligible fixed-price trading", () => {
+  const at = (time: string) => Date.parse(`2026-09-30T${time}+08:00`);
+  const equity = createTestQuote({ symbol: "600519", listingExchangeName: "SSE", currency: "CNY", instrumentType: "EQUITY",
+    marketState: "CLOSED", lastUpdated: at("15:00:00") });
+  const etf = { ...equity, symbol: "159919", listingExchangeName: "SZSE", instrumentType: "ETF" };
+  const bShare = { ...equity, symbol: "900901", currency: "USD" };
+  const index = { ...equity, symbol: "000001", instrumentType: "INDEX" };
+  const unknown = { ...equity, instrumentType: undefined };
+  for (const quote of [equity, etf]) {
+    const report = (time: string) => quotesFreshness([quote], undefined, at(time))!;
+    const between = report("15:04:59");
+    expect(between.market).toMatchObject({ state: "closed", fixedPriceOpensAt: "2026-09-30T07:05:00.000Z" });
+    expect(formatFreshnessLine(between)).toContain("fixed-price trading starts 07:05 UTC, 15:05 Shanghai");
+    const post = report("15:05:00");
+    expect(post.market?.state).toBe("after-hours");
+    expect(post.asOfClose).toBe("2026-09-30");
+    expect(formatFreshnessLine(post)).toContain("after-hours fixed-price trading");
+    expect(report("15:30:00").market?.state).toBe("closed");
+    const later = quotesFreshness([{ ...quote, lastUpdated: at("15:10:00") }], undefined, at("15:31:00"))!;
+    expect(later.asOfClose).toBeUndefined();
+    expect(later.asOf).toBe("2026-09-30T07:10:00.000Z");
+  }
+  for (const quote of [bShare, index, unknown]) {
+    expect(quotesFreshness([quote], undefined, at("15:15:00"))?.market?.state).toBe("closed");
+  }
+  const szseIndex = { ...index, symbol: "399001", listingExchangeName: "SZSE" };
+  for (const quotes of [[index, equity, szseIndex], [equity, index, szseIndex]]) {
+    const report = quotesFreshness(quotes, { datesEachVenue: true }, at("15:15:00"))!;
+    expect(report.markets?.find(({ market }) => market === "SSE")).toMatchObject({ state: "after-hours", fixedPrice: true });
+  }
+});
+
 test("a mixed quote footer does not date all rows with the newest print", () => {
   const now = Date.parse("2026-12-05T05:00:00Z");
   const tokyo = createTestQuote({ symbol: "4502", exchangeName: "JPX", marketState: "CLOSED", dataSource: "delayed", lastUpdated: Date.parse("2026-12-04T06:30:00Z") });

@@ -1,3 +1,4 @@
+import type { Quote } from "../../types/financials";
 import { canonicalExchange, isUsListingExchange } from "../../utils/exchanges";
 import { zonedDateKey } from "../../utils/zoned-date-time";
 import {
@@ -14,8 +15,8 @@ import {
 } from "./freshness";
 
 /**
- * Where a venue's trading day stands: in its regular session, paused for lunch, in a US listing's
- * pre-market or after-hours, closed for the night or a weekend, or closed on a weekday for a published holiday.
+ * Where a venue's trading day stands: in its regular session, paused for lunch, in pre-market or
+ * after-hours trading, closed for the night or a weekend, or closed on a weekday for a published holiday.
  */
 export type VenueSessionPhase = "open" | "lunch" | "pre-market" | "after-hours" | "closed" | "holiday";
 
@@ -23,20 +24,39 @@ export interface VenueSessionNow {
   phase: VenueSessionPhase;
   /** The venue's own zone, which its hours are read in. */
   timeZone: string;
-  /** While open: when the regular session closes, a published early close included. */
+  /** When the current session ends, if known. */
   closesAt?: number;
   /** Otherwise: when the regular session opens next, or the afternoon session after a lunch break. */
   opensAt?: number;
+  /** The next opening is for fixed-price trading, not the regular session. */
+  fixedPriceOpens?: true;
 }
 
 /** The US pre-market opens at 04:00 New York, five and a half hours before the regular open. */
 const US_PRE_MARKET_MS = 5.5 * 60 * 60_000;
 
+/** CNY equities and ETFs, not B shares, indexes, or an unidentified listing. */
+export function hasCnFixedPriceTrading(quote: Pick<Quote, "currency" | "instrumentType"> | null | undefined, exchange: string | undefined): boolean {
+  const venue = canonicalExchange(exchange);
+  return (venue === "SSE" || venue === "SZSE") && quote?.currency === "CNY"
+    && (quote.instrumentType === "EQUITY" || quote.instrumentType === "ETF");
+}
+
+/** The 2026 expanded SSE/SZSE session: 15:05–15:30 local, at the regular close's price. */
+// https://www.sse.com.cn/lawandrules/sselawsrules2025/stocks/exchange/c/c_20260424_10816482.shtml
+// https://www.szse.cn/marketServices/technicalservice/notice/t20260424_620199.html
+export function cnFixedPriceSession(exchange: string, last: { date: string; close?: number } | null | undefined): { open: number; close: number } | null {
+  if ((exchange !== "SSE" && exchange !== "SZSE") || last?.close == null || last.date < "2026-07-06"
+    || !hasPublishedSessionCalendar(exchange, last.date)) return null;
+  return { open: last.close + 5 * 60_000, close: last.close + 30 * 60_000 };
+}
+
 /**
  * A venue's session at `now`, from its own hours and published calendar (`freshness`): its regular
- * open and close, its midday break and half days, its weekend and holidays, and for a US listing the pre-market and after-hours around the regular session.
+ * open and close, its midday break and half days, and its weekend and holidays. Callers reporting
+ * the market itself or an eligible listing opt in to the Shanghai/Shenzhen fixed-price session.
  */
-export function venueSessionNow(exchange: string | undefined, now: number): VenueSessionNow | null {
+export function venueSessionNow(exchange: string | undefined, now: number, cnFixedPriceTrading = false): VenueSessionNow | null {
   const venue = canonicalExchange(exchange);
   if (!venue || isAlwaysOpenExchange(venue) || !Number.isFinite(now)) return null;
   const next = nextRegularSessionOpen(venue, now);
@@ -55,6 +75,13 @@ export function venueSessionNow(exchange: string | undefined, now: number): Venu
   if (!isVenueTradingDay(venue, today)) {
     const weekday = new Date(`${today}T00:00:00Z`).getUTCDay();
     return { phase: isTradingWeekday(venue, weekday) ? "holiday" : "closed", timeZone, ...opening };
+  }
+  if (cnFixedPriceTrading && (venue === "SSE" || venue === "SZSE")) {
+    const fixed = cnFixedPriceSession(venue, latestRegularSessionClose(venue, now));
+    if (fixed && now < fixed.close) {
+      if (now < fixed.open) return { phase: "closed", timeZone, opensAt: fixed.open, fixedPriceOpens: true };
+      return { phase: "after-hours", timeZone, closesAt: fixed.close };
+    }
   }
   if (isUsListingExchange(venue)) {
     if (next.date === today && now >= next.open - US_PRE_MARKET_MS) return { phase: "pre-market", timeZone, ...opening };

@@ -15,7 +15,7 @@ import { MISSING_VALUE, displayWidth, formatPercentRaw } from "../../utils/forma
 import { formatMarketPriceWithCurrency, liveQuoteFormatOptions } from "../../market-data/market/format";
 import { exchangeShortName, getSessionMoveDisplay, marketStateColor } from "../../market-data/market/status";
 import { resolveHeaderMarket, systemTimeZone, type HeaderMarketTarget } from "../../market-data/market/header-market";
-import { venueSessionNow, type VenueSessionNow, type VenueSessionPhase } from "../../market-data/market/venue-session";
+import { hasCnFixedPriceTrading, venueSessionNow, type VenueSessionNow, type VenueSessionPhase } from "../../market-data/market/venue-session";
 import { isAlwaysOpenExchange } from "../../market-data/market/freshness";
 import { classifyInstrumentType } from "../../tickers/instrument-kind";
 import { canonicalExchange } from "../../utils/exchanges";
@@ -218,12 +218,11 @@ const PHASE_STATES: Record<VenueSessionPhase, MarketState> = {
  * does not say.
  */
 function venueSessionDetail(session: VenueSessionNow, now: number): string | null {
-  if (session.phase === "open") {
-    return session.closesAt != null ? tf("{time} left", { time: formatSessionCountdown(session.closesAt - now) }) : null;
-  }
+  if (session.closesAt != null) return tf("{time} left", { time: formatSessionCountdown(session.closesAt - now) });
+  if (session.phase === "open") return null;
   if (session.opensAt == null) return null;
   const time = venueOpenText(session.opensAt, now, session.timeZone);
-  return tf(session.phase === "lunch" ? "reopens {time}" : "opens {time}", { time });
+  return tf(session.fixedPriceOpens ? "after-hours opens {time}" : session.phase === "lunch" ? "reopens {time}" : "opens {time}", { time });
 }
 
 /** A phase from the state a quote reports, for a venue whose hours the app does not know. */
@@ -258,7 +257,7 @@ function headerMarketState(
     ?? canonicalExchange(quote?.listingExchangeName || quote?.exchangeName || target.exchange);
   const none = { marketColor: colors.textDim, marketDetail: null, marketLabels: { full: "", short: "", bare: "" }, marketOpen: false };
   if (!venue || isAlwaysOpenExchange(venue)) return none;
-  const session = venueSessionNow(venue, now);
+  const session = venueSessionNow(venue, now, target.venue != null || hasCnFixedPriceTrading(quote, venue));
   if (session) {
     return {
       marketColor: marketStateColor(PHASE_STATES[session.phase], colors),

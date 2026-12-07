@@ -97,7 +97,9 @@ const REGULAR_CLOSE_MINUTES: Record<string, number> = {
   ICEX: 15 * 60 + 40, WSE: 17 * 60 + 10, PSE: 16 * 60 + 30,
   JPX: 15 * 60 + 30, HKEX: 16 * 60 + 10, TWSE: 14 * 60 + 30, TPEX: 14 * 60 + 30,
   NSE: 16 * 60, BSE: 16 * 60, ASX: 16 * 60 + 15, SGX: 17 * 60 + 20, KRX: 16 * 60, KOSDAQ: 16 * 60,
-  NZX: 17 * 60, SSE: 15 * 60 + 30, SZSE: 15 * 60 + 30,
+  NZX: 17 * 60,
+  // The cash equity closing auction ends at 15:00. Block and after-hours fixed-price trades follow separately.
+  SSE: 15 * 60, SZSE: 15 * 60,
   // The Vienna MTF's ETPs and notes trade in continuous auctions to 17:30, with no closing auction.
   WBDM: 17 * 60 + 30,
   // Local regular close including closing auction (rounded up so auction snapshots are not treated as final).
@@ -118,7 +120,7 @@ const CLOSING_PRICE_LEAD_MINUTES: Record<string, number> = {
   XETRA: 5, VIE: 5, EPA: 5, AMS: 5, BRU: 5, LIS: 5, LSE: 5, SWX: 10, BIT: 10,
   SFB: 10, HEL: 10, CPH: 10, OSL: 5, ICEX: 5, WSE: 10, PSE: 5,
   HKEX: 2, ASX: 5, SGX: 15, NZX: 10,
-  TWSE: 60, TPEX: 60, NSE: 30, BSE: 30, KRX: 30, KOSDAQ: 30, SSE: 30, SZSE: 30,
+  TWSE: 60, TPEX: 60, NSE: 30, BSE: 30, KRX: 30, KOSDAQ: 30,
   BMV: 10, BYMA: 10, JSE: 15, B3: 90,
   TASE: 6, TADAWUL: 10, QE: 5, DFM: 5, MSX: 5, BIST: 5,
 };

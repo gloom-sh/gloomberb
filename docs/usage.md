@@ -61,6 +61,8 @@ Every CLI report (`gloom quote`, `gloom fn`) and pane footer surfaces freshness 
 - **Stale / cached:** clearly flagged when an upstream refresh failed and a saved copy is shown instead.
 - **Incomplete / preview:** `complete: false` in JSON output and a lock/preview note in text output whenever a dataset is partial or requires a higher plan.
 
+For Shanghai and Shenzhen cash equities, the regular session ends at 15:00 Shanghai time. On covered trading days from July 6, 2026, the market header and reports for identified A-shares and ETFs show a separate 15:05–15:30 after-hours session. Those trades match at the regular closing price; the after-hours label does not establish that a trade has occurred.
+
 ## Gloom Cloud, Chat, Teams, and AI
 
 - **Gloom Cloud (`ACM`):** optional account for cloud workspace sync, higher free rate limits, Plus (real-time quotes and news), and Pro (extended research datasets). See [Open source and Gloom Cloud](open-source.md).

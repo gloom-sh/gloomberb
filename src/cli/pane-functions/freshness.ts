@@ -239,6 +239,7 @@ function readSession(record: Record<string, unknown>, time: ReportTime | null, s
     // A row at its venue's nominal price is that session's price, however old its last trade.
     ...(record.nominal === true ? { nominal: true as const } : {}),
     ...(record.futuresPriceKind === "settlement" ? { settlement: true as const } : {}),
+    ...(record.cnFixedPriceTrading === true ? { cnFixedPriceTrading: true as const } : {}),
   });
 }
 
@@ -991,12 +992,22 @@ function marketText(market: ReportMarket, now: number, short: boolean): string {
     case "open":
       return short ? "open" : "markets open";
     case "after-hours":
-      return "after hours";
+      return market.fixedPrice ? "after-hours fixed-price trading" : "after hours";
     case "pre-market":
       if (!reopen) return "pre-market open";
       if (owner) return `pre-market · ${owner}opens ${reopen}`;
       return short ? `pre-market · regular opens ${reopen}` : `pre-market open · regular session opens ${reopen}`;
     case "closed":
+      if (market.fixedPriceOpensAt) {
+        const zone = "Asia/Shanghai";
+        const starts = reopenText({
+          state: "closed",
+          reopensAt: market.fixedPriceOpensAt,
+          reopensOn: zonedDateKey(parseInstant(market.fixedPriceOpensAt), zone),
+          reopensTimeZone: zone,
+        }, now, short);
+        return `regular session closed · fixed-price trading starts ${starts}`;
+      }
       if (!reopen) return short ? "closed" : "markets closed";
       if (owner) return `${short ? "" : "markets closed · "}${owner}${market.firstTrade ? "reopens" : "opens"} ${reopen}`;
       if (market.firstTrade) return short ? `reopens ${reopen}` : `markets closed · reopens ${reopen}`;
@@ -1026,7 +1037,7 @@ function marketsText(markets: readonly VenueMarket[], now: number, short: boolea
   const opensAt = (market: VenueMarket) => market.reopensAt ? Date.parse(market.reopensAt) : Number.POSITIVE_INFINITY;
   const rank = (market: VenueMarket) => market.state === "open" ? 0 : market.state === "closed" ? 2 : 1;
   const ordered = [...markets].sort((left, right) => rank(left) - rank(right) || opensAt(left) - opensAt(right));
-  if (short && ordered.length > 3 && ordered.every((market) => market.state === "closed")) {
+  if (short && ordered.length > 3 && ordered.every((market) => market.state === "closed" && !market.fixedPriceOpensAt)) {
     const earliest = ordered[0]!;
     const reopen = reopenText(earliest, now, short);
     if (reopen) return `${earliest.market} ${earliest.firstTrade ? "reopens" : "opens"} ${reopen}`;
@@ -1036,16 +1047,17 @@ function marketsText(markets: readonly VenueMarket[], now: number, short: boolea
   let previousVerb: string | null = null;
   const parts = ordered.map((market) => {
     const reopen = reopenText(market, now, short);
-    const verb = market.state === "closed" && reopen ? market.firstTrade ? "reopens" : "opens" : null;
+    const verb = market.state === "closed" && !market.fixedPriceOpensAt && reopen ? market.firstTrade ? "reopens" : "opens" : null;
     const said = (() => {
       switch (market.state) {
         case "open":
           return `${market.market} open`;
         case "after-hours":
-          return `${market.market} after hours`;
+          return `${market.market} ${marketText(market, now, short)}`;
         case "pre-market":
           return reopen ? `${market.market} pre-market, opens ${reopen}` : `${market.market} pre-market`;
         case "closed":
+          if (market.fixedPriceOpensAt) return `${market.market} ${marketText(market, now, short)}`;
           if (!reopen) return `${market.market} closed`;
           return `${market.market} ${verb === previousVerb ? "" : `${verb} `}${reopen}`;
         default: {

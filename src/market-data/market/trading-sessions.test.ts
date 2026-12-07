@@ -1,6 +1,8 @@
 import { describe, expect, test } from "bun:test";
+import { closingPriceTime, latestRegularSessionClose } from "./freshness";
 import { latestSessionStart, latestTradingSessionOpen, priorSessionClose } from "./trading-sessions";
 import { barPeriodToDate } from "./bar-period";
+import { venueSessionNow } from "./venue-session";
 
 const open = (symbol: string, exchange: string, iso: string) => {
   const value = latestTradingSessionOpen(symbol, exchange, Date.parse(iso));
@@ -33,6 +35,26 @@ test("stocks keep their regular open, now known for venues that only had a close
   // 10:00 Sydney.
   expect(open("BHP", "ASX", "2026-09-29T02:00:00Z")).toBe("2026-09-29T00:00:00.000Z");
   expect(open("BTC-USD", "CCC", "2026-09-29T02:00:00Z")).toBeNull();
+});
+
+test.each(["SSE", "SZSE"])("%s ends the regular session when the closing auction sets the price", (exchange) => {
+  const close = Date.parse("2026-09-30T15:00:00+08:00");
+  const postOpen = close + 5 * 60_000;
+  const postClose = close + 30 * 60_000;
+  expect(venueSessionNow(exchange, close - 1, true)).toMatchObject({ phase: "open", closesAt: close });
+  expect(venueSessionNow(exchange, close, true)).toMatchObject({ phase: "closed", fixedPriceOpens: true, opensAt: postOpen });
+  expect(venueSessionNow(exchange, postOpen - 1, true)?.phase).toBe("closed");
+  expect(venueSessionNow(exchange, postOpen, true)).toMatchObject({ phase: "after-hours", closesAt: postClose });
+  expect(venueSessionNow(exchange, postOpen)?.phase).toBe("closed");
+  expect(venueSessionNow(exchange, postClose, true)?.phase).toBe("closed");
+  expect(venueSessionNow(exchange, Date.parse("2026-10-05T15:15:00+08:00"), true)?.phase).toBe("holiday");
+  expect(venueSessionNow(exchange, Date.parse("2026-07-03T15:15:00+08:00"), true)?.phase).toBe("closed");
+  const last = latestRegularSessionClose(exchange, close);
+  expect(last).toMatchObject({ date: "2026-09-30", close });
+  expect(closingPriceTime(exchange, last!.close)).toBe(close);
+  const bars = [{ time: close - 60_000, close: 49 }, { time: close, close: 50 }, { time: close + 60_000, close: 51 }];
+  const nextOpen = Date.parse("2026-10-08T09:30:00+08:00");
+  expect(priorSessionClose(bars, nextOpen, undefined, exchange)).toBe(50);
 });
 
 describe("a one-day chart's session", () => {
