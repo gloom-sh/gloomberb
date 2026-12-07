@@ -29,7 +29,7 @@ function findBrokerInstanceMode(config: AppConfig, instanceId: string | undefine
  * Whether `next` takes the portfolio over: a live Gateway beats anything else, signing in replaces a
  * Flex statement, and a portfolio whose profile is gone goes to whoever syncs it.
  */
-function shouldPreferBrokerInstance(config: AppConfig, current: Portfolio, next: BrokerInstanceConfig): boolean {
+export function shouldPreferBrokerInstance(config: AppConfig, current: Portfolio, next: BrokerInstanceConfig): boolean {
   if (current.brokerInstanceId === next.id) return false;
   if (!getBrokerInstance(config.brokerInstances, current.brokerInstanceId)) return true;
   const currentMode = findBrokerInstanceMode(config, current.brokerInstanceId);
@@ -296,11 +296,16 @@ function isLeftoverBrokerPosition(position: TickerPosition, known: KnownBrokerHo
  * The ticker without what removed broker profiles left on it: positions and links in portfolios that
  * are gone with their profile, and contracts of profiles that are gone.
  */
-export function clearLeftoverBrokerHoldings(ticker: TickerRecord, known: KnownBrokerHoldings): TickerRecord | null {
+export function clearLeftoverBrokerHoldings(
+  ticker: TickerRecord,
+  known: KnownBrokerHoldings,
+  retainPortfolioId?: (portfolioId: string) => boolean,
+): TickerRecord | null {
   const { metadata } = ticker;
-  const positions = metadata.positions.filter((position) => !isLeftoverBrokerPosition(position, known));
+  const positions = metadata.positions.filter((position) => retainPortfolioId?.(position.portfolio) || !isLeftoverBrokerPosition(position, known));
   const held = new Set(positions.map((position) => position.portfolio));
-  const portfolios = metadata.portfolios.filter((portfolioId) => held.has(portfolioId) || !isGoneBrokerPortfolio(portfolioId, known));
+  const portfolios = metadata.portfolios.filter((portfolioId) =>
+    held.has(portfolioId) || retainPortfolioId?.(portfolioId) || !isGoneBrokerPortfolio(portfolioId, known));
   const contracts = metadata.broker_contracts ?? [];
   const brokerContracts = contracts.filter((contract) => !contract.brokerInstanceId || known.instanceIds.has(contract.brokerInstanceId));
   if (

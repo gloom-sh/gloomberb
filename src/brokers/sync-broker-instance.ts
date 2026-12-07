@@ -18,9 +18,10 @@ import {
   knownBrokerHoldings,
   removeStaleBrokerPortfolios,
   resolvePortfolioBrokerId,
+  shouldPreferBrokerInstance,
 } from "./broker-portfolio-sync";
 import { isSignedInBrokerProfile } from "./signed-in/profile";
-import { foreignSignedInPortfolio, signedInBrokerPortfolioId } from "./signed-in/portfolio-scope";
+import { brokerPortfolioCloudOwnerKey, foreignSignedInPortfolio, signedInBrokerPortfolioId } from "./signed-in/portfolio-scope";
 import {
   loadTickerMap,
   upsertBrokerPositionTicker,
@@ -271,9 +272,14 @@ export async function syncBrokerInstance({
 
   const syncedAt = Date.now();
   const portfolioBrokerId = resolvePortfolioBrokerId(instance, broker);
-  const resolvePortfolioId = (current: AppConfig, accountId?: string) => cloudAccountId
-    ? signedInBrokerPortfolioId(instance.id, cloudAccountId, accountId)
-    : findReusableBrokerPortfolioId(current, instance, accountId, portfolioBrokerId);
+  const resolvePortfolioId = (current: AppConfig, accountId?: string) => {
+    if (!cloudAccountId) return findReusableBrokerPortfolioId(current, instance, accountId, portfolioBrokerId);
+    const scopedId = signedInBrokerPortfolioId(instance.id, cloudAccountId, accountId);
+    if (!accountId || current.portfolios.some(({ id }) => id === scopedId)) return scopedId;
+    return current.portfolios.find((portfolio) => portfolio.brokerId === portfolioBrokerId
+      && portfolio.brokerAccountId === accountId && !outsideAccount?.(portfolio)
+      && (brokerPortfolioCloudOwnerKey(portfolio.id) !== undefined || shouldPreferBrokerInstance(current, portfolio, instance)))?.id ?? scopedId;
+  };
 
   let nextConfig = config;
   const accountIds = new Set<string>();
@@ -289,6 +295,8 @@ export async function syncBrokerInstance({
   }
 
   const portfolioIds: string[] = [];
+  const claimedPortfolioIds = new Map<string, string>();
+  const takenOverPortfolioIds = new Set<string>();
   // Portfolios a signed-in profile holds: this profile writes nothing there.
   const heldElsewhere = new Set<string>();
   const claimPortfolio = (portfolioId: string, name: string, currency: string, accountId: string | undefined) => {
@@ -307,7 +315,19 @@ export async function syncBrokerInstance({
       return;
     }
     nextConfig = ensured;
-    portfolioIds.push(portfolioId);
+    const before = config.portfolios.find(({ id }) => id === portfolioId);
+    const after = ensured.portfolios.find(({ id }) => id === portfolioId);
+    if (isSignedInBrokerProfile(instance) && before && before.brokerInstanceId !== instance.id && after?.brokerInstanceId === instance.id) {
+      takenOverPortfolioIds.add(portfolioId);
+    }
+    const ownedId = cloudAccountId && brokerPortfolioCloudOwnerKey(portfolioId) === undefined
+      ? signedInBrokerPortfolioId(instance.id, cloudAccountId, accountId) : portfolioId;
+    if (ownedId !== portfolioId) {
+      claimedPortfolioIds.set(portfolioId, ownedId);
+      nextConfig = { ...ensured, portfolios: ensured.portfolios.map((portfolio) =>
+        portfolio.id === portfolioId ? { ...portfolio, id: ownedId } : portfolio) };
+    }
+    portfolioIds.push(ownedId);
   };
   if (accountIds.size > 0) {
     for (const accountId of accountIds) {
@@ -338,22 +358,10 @@ export async function syncBrokerInstance({
       .filter((portfolio) => portfolio.brokerInstanceId === instance.id)
       .map((portfolio) => portfolio.id),
     ...portfolioIds,
+    ...claimedPortfolioIds.keys(),
     ...leftOutPortfolioIds,
   ]);
-  const clearedPortfolioIds = leftOutPortfolioIds.size > 0
-    ? new Set([...currentPortfolioIds, ...leftOutPortfolioIds])
-    : currentPortfolioIds;
-
-  // A portfolio a signed-in profile took from another (a Flex account now
-  // signed in) drops that profile's positions, so nothing it no longer reports
-  // lingers. Other take-overs, such as Gateway over Flex, keep them.
-  const takenOverPortfolioIds = new Set(isSignedInBrokerProfile(instance)
-    ? portfolioIds.filter((portfolioId) => {
-      const before = config.portfolios.find((portfolio) => portfolio.id === portfolioId)?.brokerInstanceId;
-      const after = nextConfig.portfolios.find((portfolio) => portfolio.id === portfolioId)?.brokerInstanceId;
-      return !!before && before !== instance.id && after === instance.id;
-    })
-    : []);
+  const clearedPortfolioIds = new Set([...currentPortfolioIds, ...claimedPortfolioIds.keys(), ...leftOutPortfolioIds]);
 
   const retainedPortfolioIds = new Set([...currentPortfolioIds, ...config.portfolios.filter((portfolio) => outsideAccount?.(portfolio)).map(({ id }) => id)]);
   nextConfig = removeStaleBrokerPortfolios(nextConfig, instance.id, retainedPortfolioIds);
@@ -373,8 +381,21 @@ export async function syncBrokerInstance({
       const cleared = clearBrokerInstanceTickerData(
         ticker, instance.id, brokerPortfolioIds, takenOverPortfolioIds, clearedPortfolioIds, outsideAccount,
       );
-      const cleanedTicker = clearLeftoverBrokerHoldings(cleared ?? ticker, known) ?? cleared;
-      if (!cleanedTicker) continue;
+      const cleaned = clearLeftoverBrokerHoldings(cleared ?? ticker, known) ?? cleared ?? ticker;
+      const { metadata } = cleaned;
+      const cleanedTicker = metadata.portfolios.some((id) => claimedPortfolioIds.has(id))
+        || metadata.positions.some(({ portfolio }) => claimedPortfolioIds.has(portfolio)) ? {
+          ...cleaned,
+          metadata: {
+            ...metadata,
+            portfolios: [...new Set(metadata.portfolios.map((id) => claimedPortfolioIds.get(id) ?? id))],
+            positions: metadata.positions.map((position) => {
+              const portfolio = claimedPortfolioIds.get(position.portfolio);
+              return portfolio ? { ...position, portfolio } : position;
+            }),
+          },
+        } : cleaned;
+      if (cleanedTicker === ticker) continue;
       tickers.set(cleanedTicker.metadata.ticker, cleanedTicker);
       cleanedTickers.set(cleanedTicker.metadata.ticker, cleanedTicker);
     }

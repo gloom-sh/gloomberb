@@ -14,6 +14,11 @@ export function brokerPortfolioAccountId(portfolioId: string): string | undefine
   return accountId && accountId !== "default" ? accountId : undefined;
 }
 
+export function brokerPortfolioCloudOwnerKey(portfolioId: string): string | undefined {
+  const [kind, , scope, owner, ...brokerAccount] = portfolioId.split(":");
+  return kind === "broker" && scope === "cloud" && brokerAccount.length > 0 ? owner : undefined;
+}
+
 export function foreignSignedInPortfolio(
   instances: readonly BrokerInstanceConfig[],
   cloudAccountId?: string,
@@ -22,8 +27,9 @@ export function foreignSignedInPortfolio(
   const owner = cloudAccountId ? encodeURIComponent(cloudAccountId) : undefined;
   return ({ id, brokerInstanceId }) => {
     if (typeof id !== "string") return false;
-    const [kind, instance, scope, account, ...brokerAccount] = id.split(":");
-    if (kind === "broker" && scope === "cloud" && brokerAccount.length > 0) return !owner || account !== owner;
+    const account = brokerPortfolioCloudOwnerKey(id);
+    if (account !== undefined) return account !== owner;
+    const [kind, instance] = id.split(":", 2);
     const source = brokerInstanceId ?? (kind === "broker" ? instance : undefined);
     return typeof source === "string" && (signedInInstances.has(source) || source.startsWith(`${SIGNED_IN_BROKER_TYPE}-`));
   };
