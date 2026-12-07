@@ -275,10 +275,12 @@ export async function syncBrokerInstance({
   const resolvePortfolioId = (current: AppConfig, accountId?: string) => {
     if (!cloudAccountId) return findReusableBrokerPortfolioId(current, instance, accountId, portfolioBrokerId);
     const scopedId = signedInBrokerPortfolioId(instance.id, cloudAccountId, accountId);
-    if (!accountId || current.portfolios.some(({ id }) => id === scopedId)) return scopedId;
-    return current.portfolios.find((portfolio) => portfolio.brokerId === portfolioBrokerId
-      && portfolio.brokerAccountId === accountId && !outsideAccount?.(portfolio)
-      && (brokerPortfolioCloudOwnerKey(portfolio.id, portfolio.brokerCloudAccountId) !== undefined
+    if (current.portfolios.some(({ id }) => id === scopedId)) return scopedId;
+    const legacyId = buildBrokerPortfolioId(instance.id, accountId);
+    return current.portfolios.find((portfolio) => !outsideAccount?.(portfolio)
+      && (portfolio.id === legacyId || (accountId && portfolio.brokerId === portfolioBrokerId && portfolio.brokerAccountId === accountId))
+      && (portfolio.brokerInstanceId === instance.id
+        || brokerPortfolioCloudOwnerKey(portfolio.id, portfolio.brokerCloudAccountId) !== undefined
         || shouldPreferBrokerInstance(current, portfolio, instance)))?.id ?? scopedId;
   };
 

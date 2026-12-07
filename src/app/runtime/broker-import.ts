@@ -83,17 +83,15 @@ export function useBrokerImportRuntime({
     const loadAccounts = () => {
       const cloudAccountId = getVerifiedCloudSession()?.accountId;
       let accounts: AppState["brokerAccounts"] = {};
-      if (cloudAccountId) {
-        try {
-          accounts = loadPersistedBrokerAccountMap(
-            pluginRegistry.persistence.resources,
-            stateRef.current.config.brokerInstances.filter(isSignedInBrokerProfile),
-            pluginRegistry.brokers,
-            cloudAccountId,
-          );
-        } catch (error) {
-          logFailure("app.runtime.broker-import", "Could not restore signed-in broker accounts")(error);
-        }
+      try {
+        accounts = loadPersistedBrokerAccountMap(
+          pluginRegistry.persistence.resources,
+          stateRef.current.config.brokerInstances.filter(isSignedInBrokerProfile),
+          pluginRegistry.brokers,
+          cloudAccountId,
+        );
+      } catch (error) {
+        logFailure("app.runtime.broker-import", "Could not restore signed-in broker accounts")(error);
       }
       dispatch({ type: "SET_SIGNED_IN_BROKER_ACCOUNTS", cloudAccountId, accounts });
     };
