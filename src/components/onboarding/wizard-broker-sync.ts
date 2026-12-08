@@ -60,6 +60,7 @@ export function useOnboardingBrokerSync({
   getConfig,
   createBrokerInstance,
   enableBrokerInstance,
+  connectBrokerProfile,
   onSynced,
   setEditingField,
   setPortfolioSub,
@@ -73,6 +74,7 @@ export function useOnboardingBrokerSync({
   getConfig: () => AppConfig;
   createBrokerInstance: (brokerType: string, label: string, values: Record<string, unknown>) => Promise<BrokerInstanceConfig>;
   enableBrokerInstance: (instanceId: string) => Promise<void>;
+  connectBrokerProfile?: (instance: BrokerInstanceConfig) => Promise<void>;
   onSynced: (result: SyncBrokerInstanceResult, config: AppConfig) => void | Promise<void>;
   setEditingField: (editing: boolean) => void;
   setPortfolioSub: Dispatch<SetStateAction<PortfolioSub>>;
@@ -229,6 +231,7 @@ export function useOnboardingBrokerSync({
         getConfig,
         createBrokerInstance,
         enableBrokerInstance,
+        connectBrokerProfile,
         syncBrokerInstance: (instanceId) => {
           if (brokerSyncAttemptRef.current === attemptId) showSyncing();
           return importInto(instanceId, attemptId, abortController.signal);
@@ -239,7 +242,7 @@ export function useOnboardingBrokerSync({
     } catch (error) {
       failSync(attemptId, error);
     }
-  }, [beginAttempt, createBrokerInstance, enableBrokerInstance, failSync, finishSync, getConfig, importInto, setEditingField, showSyncing]);
+  }, [beginAttempt, connectBrokerProfile, createBrokerInstance, enableBrokerInstance, failSync, finishSync, getConfig, importInto, setEditingField, showSyncing]);
 
   const syncSelectedBroker = useCallback(async (brokerValueOverrides?: Record<string, string>) => {
     const signedIn = brokerOptions.find((option) => option.id === selectedBrokerId)?.signedIn;

@@ -199,7 +199,7 @@ export function BrokerOrdersView({
   const controller = useMemo(() => new BrokerTradingController({ getContext: () => context.current, onOutcome: (outcome) => onOutcome.current(outcome) }), [broker, instance.id]);
   const trading = useSyncExternalStore(controller.subscribe, controller.getSnapshot, controller.getSnapshot);
   useEffect(() => () => controller.dispose(), [controller]);
-  useEffect(() => { controller.syncContext(); }, [controller, instance, accountId, accounts, connection.state]);
+  useEffect(() => { controller.syncContext(); }, [controller, instance, accountId, accounts, connection.state, connection.canTrade]);
   useEffect(() => broker.subscribeStatus?.(instance, connectionChanged), [broker, instance]);
 
   const canRead = active && !!account && connection.state === "connected";

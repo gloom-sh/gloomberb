@@ -168,7 +168,10 @@ class ProfileOrderFeed {
       state = undefined;
     }
     const connected = state === "connected";
-    if (connected === this.connected) return;
+    if (connected === this.connected) {
+      if (connected && this.timer === undefined && !this.reading && this.tradingOn()) this.schedule();
+      return;
+    }
     this.connected = connected;
     if (!connected) { this.disconnect(); this.publish(); return; }
     this.baselined = false;
