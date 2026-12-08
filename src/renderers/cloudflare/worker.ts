@@ -49,6 +49,13 @@ const IMMUTABLE_CACHE_CONTROL = "public, max-age=31536000, immutable";
 /** The icons and the install manifest keep their names from build to build. */
 const DAILY_ASSET_PATH = /^\/(?:favicon\.(?:ico|svg)|manifest\.webmanifest|app-icon-\d+\.png)$/;
 const DAILY_CACHE_CONTROL = "public, max-age=86400";
+/**
+ * HTML documents stay uncached (`no-store`) and carry `no-transform` so
+ * Cloudflare skips auto-injecting its Web Analytics beacon script into the
+ * document (which `script-src 'self'` refuses). JS and CSS assets omit
+ * `no-transform` so edge compression still applies to the bundles.
+ */
+const HTML_CACHE_CONTROL = "no-store, no-transform";
 
 /** Crawling stays allowed on purpose. */
 const ROBOTS_TXT = "User-agent: *\nAllow: /\n";
@@ -121,8 +128,8 @@ export function withSecurityHeaders(response: Response, options: { share?: boole
   const html = (headers.get("content-type") ?? "").includes("text/html");
   if (options.share) headers.set("x-robots-tag", "noindex, nofollow, noarchive");
   else if (options.noindex && html) headers.set("x-robots-tag", "noindex");
-  if (html) headers.set("cache-control", "no-store");
-  // Only the file itself: a name the build no longer has falls back to the app's HTML, which stays no-store.
+  if (html) headers.set("cache-control", HTML_CACHE_CONTROL);
+  // Only the file itself: a name the build no longer has falls back to the app's HTML, which stays no-store, no-transform.
   else if (options.keep && (response.ok || response.status === 304)) {
     headers.set("cache-control", options.keep === "immutable" ? IMMUTABLE_CACHE_CONTROL : DAILY_CACHE_CONTROL);
   }
