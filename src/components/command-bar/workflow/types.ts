@@ -58,6 +58,8 @@ interface CommandBarPickerOption {
   detail?: string;
   description?: string;
   disabled?: boolean;
+  /** The choice in effect now, marked "current" (the base currency set). */
+  current?: boolean;
 }
 
 export interface CommandBarPickerRoute extends CommandBarRouteBase {
@@ -68,7 +70,8 @@ export interface CommandBarPickerRoute extends CommandBarRouteBase {
     | "delete-portfolio"
     | "disconnect-broker"
     | "collection-target"
-    | "broker-type";
+    | "broker-type"
+    | "base-currency";
   title: string;
   query: string;
   selectedIdx: number;

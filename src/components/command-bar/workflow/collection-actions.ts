@@ -35,6 +35,7 @@ import { getManualPortfolioPositionPrefill } from "../../../portfolio/manual-lot
 import { resolvePortfolioTotalsCurrency } from "../../../portfolio/totals-currency";
 import { createBaseConverter } from "../../../cli/base-converter";
 import { heldCurrencyUnit } from "../../../utils/currency-units";
+import { readBaseCurrency } from "../../../utils/base-currency";
 import { positionCostTermsPrefill } from "./portfolio-position";
 import { ambiguousQuantityProblem } from "../../../portfolio/position-quantity";
 import type { CommandBarFieldValue } from "./types";
@@ -55,7 +56,8 @@ export interface CommandBarCollectionWorkflowActions {
   connectBrokerProfile: (brokerId: string, values: WorkflowStringValues) => Promise<void>;
   /** Asks the user to connect `broker` (the form's connect step), then syncs its profile. */
   connectSignedInBroker: (broker: SignedInBroker) => Promise<boolean>;
-  createManualPortfolio: (name: string, owner?: CollectionOwner) => Promise<void>;
+  /** `currency` is the one it totals in, typed as a code; blank is the base currency. */
+  createManualPortfolio: (name: string, owner?: CollectionOwner, currency?: string) => Promise<void>;
   createWatchlist: (name: string, owner?: CollectionOwner) => Promise<void>;
   deletePortfolio: (portfolioId: string) => Promise<void>;
   deleteWatchlist: (watchlistId: string) => Promise<void>;
@@ -181,9 +183,14 @@ export function createCommandBarCollectionWorkflowActions(options: {
       return true;
     },
 
-    async createManualPortfolio(name, owner) {
+    async createManualPortfolio(name, owner, currency) {
+      // A typed currency is checked as the base currency is: `eur` is EUR, a name or a typo is refused.
+      const typed = currency?.trim() ?? "";
+      const reading = typed ? readBaseCurrency(typed) : null;
+      if (reading && !("code" in reading)) throw new Error(reading.error);
+      const fixedCurrency = reading?.code;
       if (owner?.kind === "team") {
-        const created = await createTeamCollectionAndWait(owner.teamId, "portfolio", name, getState().config.baseCurrency);
+        const created = await createTeamCollectionAndWait(owner.teamId, "portfolio", name, fixedCurrency ?? getState().config.baseCurrency);
         setActiveCollection(created);
         notify(`Created team portfolio "${name.trim()}".`, { type: "success" });
         return;
@@ -193,11 +200,12 @@ export function createCommandBarCollectionWorkflowActions(options: {
         currentState.config,
         name,
         currentState.config.baseCurrency,
+        fixedCurrency ? { fixedCurrency } : {},
       );
       dispatch({ type: "SET_CONFIG", config: nextConfig });
       setActiveCollection(portfolio.id);
       persistConfig(nextConfig);
-      notify(`Created portfolio "${portfolio.name}".`, { type: "success" });
+      notify(`Created portfolio "${portfolio.name}"${fixedCurrency ? ` in ${portfolio.currency}` : ""}.`, { type: "success" });
     },
 
     async createWatchlist(name, owner) {

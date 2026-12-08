@@ -183,6 +183,7 @@ function buildRouteListState(options: BuildRouteListStateOptions): ListScreenSta
       category: tc("picker-heading", "Options"),
       kind: "action" as const,
       disabled: option.disabled,
+      current: option.current,
       action: () => {},
     }));
     const selectedIdx = filtered.length === 0

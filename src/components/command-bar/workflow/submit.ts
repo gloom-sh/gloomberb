@@ -152,6 +152,7 @@ export async function submitCommandBarWorkflow(options: {
             await collectionWorkflowActions.createManualPortfolio(
               coerceFieldString(route.values.name),
               parseOwnerValue(route.values.owner),
+              coerceFieldString(route.values.currency),
             );
           } else if (!await connectBrokerFromWorkflow()) {
             return "stay";

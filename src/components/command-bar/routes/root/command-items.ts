@@ -178,6 +178,8 @@ export function createRootCommandItemBuilder({
         return command.description;
       case "header-market":
         return `Currently ${resolveHeaderMarket(state.config.headerMarket, systemTimeZone()).label}`;
+      case "base-currency":
+        return `Currently ${state.config.baseCurrency}: portfolio totals and values convert into it`;
       case "toggle-value-flashing":
         return state.config.valueFlashingEnabled ? "Currently on" : "Currently off";
       case "toggle-presentation-mode":
@@ -208,6 +210,9 @@ export function createRootCommandItemBuilder({
     switch (command.id) {
       case "language":
         return arg || command.prefix;
+      // The code typed after it, else the one set now.
+      case "base-currency":
+        return arg.trim().toUpperCase() || state.config.baseCurrency;
       case "toggle-crash-reports":
         return state.config.telemetry?.crashReports === false ? "off" : "on";
       case "toggle-usage-counts":
@@ -238,6 +243,8 @@ export function createRootCommandItemBuilder({
         return "update";
       case "release-channel":
         return "nightly stable beta prerelease update updates channel";
+      case "base-currency":
+        return "settings currency home currency reporting currency portfolio currency convert totals fx exchange rate usd eur";
       case "run-setup-again":
         return "settings onboarding wizard guide first run start over desks holdings";
       case "toggle-since-last-visit":

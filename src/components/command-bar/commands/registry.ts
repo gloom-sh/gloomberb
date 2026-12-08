@@ -262,6 +262,17 @@ export const commands: Command[] = [
     category: "Config",
   },
   {
+    // No code: the words are its way in, `Base Currency EUR` sets it at once, and the PF pane menu runs it by name.
+    id: "base-currency",
+    prefix: "",
+    aliases: ["base currency"],
+    label: "Base Currency",
+    description: "Choose the currency portfolio totals and values convert into",
+    hasArg: true,
+    argPlaceholder: "currency code",
+    category: "Config",
+  },
+  {
     id: "toggle-value-flashing",
     prefix: "VF",
     label: "Toggle Value Flashing",

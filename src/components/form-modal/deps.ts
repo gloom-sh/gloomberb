@@ -66,7 +66,7 @@ export function createLiveCollectionActions(
   return {
     connectBrokerProfile: (brokerId, values) => current().connectBrokerProfile(brokerId, values),
     connectSignedInBroker: (broker) => current().connectSignedInBroker(broker),
-    createManualPortfolio: (name, owner) => current().createManualPortfolio(name, owner),
+    createManualPortfolio: (name, owner, currency) => current().createManualPortfolio(name, owner, currency),
     createWatchlist: (name, owner) => current().createWatchlist(name, owner),
     deletePortfolio: (portfolioId) => current().deletePortfolio(portfolioId),
     deleteWatchlist: (watchlistId) => current().deleteWatchlist(watchlistId),

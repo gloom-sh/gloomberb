@@ -27,6 +27,7 @@ import { listOnboardingPositions } from "../../../../components/onboarding/wizar
 import { positionsImportCost } from "../../../../portfolio/positions-import/describe";
 import { ticketMoney, ticketOrderTotal, ticketPreviewCurrency } from "../../broker/broker-trading/ticket-parts";
 import { setReaderClockZone } from "../../../../utils/utc-time";
+import { withBaseCurrency } from "../../../../utils/base-currency";
 
 // The expected times are UTC's: every test reads them there, whatever the host's zone.
 beforeEach(() => setReaderClockZone("UTC"));
@@ -224,6 +225,43 @@ describe("portfolio-metrics", () => {
     expect(resolvePortfolioTotalsCurrency(usdBroker, "EUR")).toBe("USD");
     const usdTotals = calculatePortfolioSummaryTotals([aapl], financials, "USD", new Map(), true, "main");
     expect(text("USD", usdTotals)).toBe("Val $1,200 Day +$50.00 (+4.35%) vs prev close P&L +$200.00 (+20.00%)");
+  });
+
+  test("a base currency set in the app totals manual portfolios in it at once, and what is no currency code changes nothing", () => {
+    const usdConfig = createDefaultConfig("/tmp/gloomberb-base-currency-setting");
+    const aapl = createTicker({ positions: [{ portfolio: "main", shares: 10, avgCost: 100, broker: "manual", currency: "USD" }] });
+    const financials = new Map([["AAPL", createFinancials()]]);
+    const main = usdConfig.portfolios[0]!;
+    const thb = { id: "baht", name: "Baht", currency: "THB", fixedCurrency: true };
+    const valueIn = (baseCurrency: string) => {
+      const currency = resolvePortfolioTotalsCurrency(main, baseCurrency);
+      const totals = calculatePortfolioSummaryTotals([aapl], financials, currency, new Map([["EUR", 1.25]]), true, "main");
+      return buildPortfolioSummarySegments({ totals, accountState: null, currency, baseCurrency })[0]!.parts.map((part) => part.text).join(" ");
+    };
+    // Nothing set, as every USD user has it: dollars, unmarked.
+    expect(valueIn(usdConfig.baseCurrency)).toBe("Val 1,200");
+
+    // Base Currency EUR, typed in any case or picked: the same holdings total in euros, without a restart.
+    const set = withBaseCurrency(usdConfig, "eur");
+    if ("error" in set) throw new Error(set.error);
+    expect(set.code).toBe("EUR");
+    expect(set.config.baseCurrency).toBe("EUR");
+    expect(usdConfig.baseCurrency).toBe("USD");
+    expect(valueIn(set.config.baseCurrency)).toBe("Val €960.00");
+    // A portfolio made in its own currency keeps it.
+    expect(resolvePortfolioTotalsCurrency(thb, set.config.baseCurrency)).toBe("THB");
+    // Setting it again is no change; back to USD is dollars again.
+    const again = withBaseCurrency(set.config, "EUR");
+    expect("config" in again && again.config).toBe(set.config);
+    const back = withBaseCurrency(set.config, "usd");
+    expect("config" in back && valueIn(back.config.baseCurrency)).toBe("Val 1,200");
+
+    // A name, a metal, a typo or nothing is refused with why, the code it may mean named.
+    expect(withBaseCurrency(usdConfig, "euro")).toEqual({ error: "\"euro\" is not a currency code. Did you mean EUR?" });
+    expect(withBaseCurrency(usdConfig, "XAU")).toEqual({ error: "XAU is a metal, drawing-right or test code, not a currency." });
+    expect(withBaseCurrency(usdConfig, "EURO")).toHaveProperty("error");
+    expect(withBaseCurrency(usdConfig, "QQQ")).toEqual({ error: "\"QQQ\" is not an ISO 4217 currency code." });
+    expect(withBaseCurrency(usdConfig, " ")).toHaveProperty("error");
   });
 
   test("leaves watchlists unsorted by default and respects persisted overrides", () => {
