@@ -22,6 +22,14 @@ export const WEB_BUNDLED_PLUGIN_PACKAGES = [
   "gloom-prediction-markets",
 ] as const;
 
+/**
+ * The repository each package above is installed from (`github:gloom-sh/<package>`
+ * in package.json). Published in `plugin-manifest.json`, so the plugin directory
+ * can say which installable plugins the web app really carries: a plugin that
+ * declares `"web"` but is not compiled in here does not run in the browser.
+ */
+export const WEB_BUNDLED_PLUGIN_REPOS: readonly string[] = WEB_BUNDLED_PLUGIN_PACKAGES.map((name) => `gloom-sh/${name}`);
+
 /** One compiled plugin, as the build hands it to the browser. */
 export interface WebBundledPluginDescriptor {
   id: string;
