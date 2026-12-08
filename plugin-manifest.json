@@ -1815,5 +1815,14 @@
       "id": "world-map",
       "repo": "gloom-sh/gloom-map"
     }
+  ],
+  "webBundled": [
+    "gloom-sh/gloom-alt-data",
+    "gloom-sh/gloom-bio",
+    "gloom-sh/gloom-gov",
+    "gloom-sh/gloom-map",
+    "gloom-sh/gloom-polls",
+    "gloom-sh/gloom-power",
+    "gloom-sh/gloom-prediction-markets"
   ]
 }
