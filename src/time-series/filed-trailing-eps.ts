@@ -8,6 +8,21 @@ import type { SecuritySeriesSource, TimeSeriesPoint } from "./types";
 import { statementsMovedAcross } from "../market-data/statement-split-basis";
 
 const DAY_MS = 86_400_000;
+/**
+ * Maximum days a headline `trailingPeriodEnd` may sit ahead of the latest
+ * 4-quarter statement window before filed statements are treated as lagging
+ * behind a newly reported quarter (rather than a 52/53-week fiscal end offset).
+ */
+const FILED_EPS_MAX_BEHIND_HEADLINE_DAYS = 45;
+
+/** Whether an ISO date (YYYY-MM-DD) is the last calendar day of its month. */
+function isCalendarMonthEnd(date: string): boolean {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return false;
+  const year = Number(date.slice(0, 4));
+  const month = Number(date.slice(5, 7));
+  const day = Number(date.slice(8, 10));
+  return day === new Date(Date.UTC(year, month, 0)).getUTCDate();
+}
 /** A figure stops pricing this long after its period end. */
 export const STALE_TRAILING_EPS_MS = 487 * DAY_MS;
 /**
@@ -77,7 +92,7 @@ interface FiledTrailingEps {
  */
 const SERVED_EPS_RATIO_LIMIT = 1.5;
 
-type TrailingEpsInputs = Pick<TickerFinancials, "quote" | "fundamentals" | "annualStatements" | "quarterlyStatements" | "financialCurrency" | "statementScope">;
+type TrailingEpsInputs = Pick<TickerFinancials, "quote" | "fundamentals" | "annualStatements" | "quarterlyStatements" | "trailingStatement" | "financialCurrency" | "statementScope">;
 
 const isReceipt = (financials: TrailingEpsInputs) => !!(
   financials.quote?.isDepositaryReceipt || financials.fundamentals?.isDepositaryReceipt
@@ -151,7 +166,16 @@ function filedTrailingEps(financials: TrailingEpsInputs, now = Date.now()): File
   const split = financials.fundamentals?.splitShareBasis?.exDate;
   if (split && split > step.filed && !statementsMovedAcross([...financials.quarterlyStatements, ...financials.annualStatements], split)) return null;
   const served = financials.fundamentals?.eps;
-  if (typeof served === "number" && Number.isFinite(served) && !withinServedRatio(step.eps, served)) return null;
+  if (typeof served === "number" && Number.isFinite(served)) {
+    const headlineEnd = financials.fundamentals?.trailingPeriodEnd?.slice(0, 10);
+    const headlineMs = headlineEnd && /^\d{4}-\d{2}-\d{2}$/.test(headlineEnd) ? Date.parse(headlineEnd) : Number.NaN;
+    const stepMs = Date.parse(step.periodEnd);
+    // Never backdate a strictly newer headline period's EPS to an older 4-quarter statement window.
+    if (Number.isFinite(headlineMs) && Number.isFinite(stepMs) && headlineMs - stepMs > FILED_EPS_MAX_BEHIND_HEADLINE_DAYS * DAY_MS) {
+      return null;
+    }
+    if (!withinServedRatio(step.eps, served)) return null;
+  }
   return { eps: step.eps, periodEnd: step.periodEnd, currency: price.currency };
 }
 
@@ -197,7 +221,19 @@ export function withFiledTrailingEps<T extends TrailingEpsInputs>(financials: T,
   return { ...financials, fundamentals: next };
 }
 
-/** Maximum days between the latest quarterly statement and the latest 4-quarter TTM statement. */
+/** Positive evidence that an issuer's statements follow a non-month-end (52/53-week) fiscal calendar. */
+function hasNonMonthEndFiscalCalendar(dates: readonly string[], referenceEnd: string): boolean {
+  const refMs = Date.parse(referenceEnd);
+  const unique = [...new Set(dates.map((d) => d.slice(0, 10)).filter((d) => /^\d{4}-\d{2}-\d{2}$/.test(d)))];
+  let nonMonthEnd = 0;
+  let monthEnd = 0;
+  for (const date of unique) {
+    if (Number.isFinite(refMs) && Math.abs(Date.parse(date) - refMs) <= 35 * DAY_MS) continue;
+    if (isCalendarMonthEnd(date)) monthEnd += 1;
+    else nonMonthEnd += 1;
+  }
+  return nonMonthEnd >= 2 && nonMonthEnd > monthEnd;
+}
 const FILED_INCOME_MAX_LAG_DAYS = 100;
 /**
  * Company-level revenue sanity bound when aligning headline TTM with 4 filed quarters:
@@ -221,18 +257,33 @@ export function withFiledTrailingIncome<T extends TrailingEpsInputs & { filedSta
     .map((row) => Date.parse(row.date))
     .filter(Number.isFinite)
     .reduce((max, time) => Math.max(max, time), -Infinity);
-  if (!Number.isFinite(latestQ)) return financials;
   const trailing = sourceStatements(financials, "ttm").statements;
-  const statement = trailing.findLast((row) =>
+  const fromQuarters = trailing.findLast((row) =>
     finite(row.totalRevenue) && row.totalRevenue > 0 && finite(row.netIncome),
   );
+  const fromTrailing = financials.trailingStatement
+    && finite(financials.trailingStatement.totalRevenue)
+    && financials.trailingStatement.totalRevenue > 0
+    && finite(financials.trailingStatement.netIncome)
+    ? financials.trailingStatement
+    : undefined;
+  const statement = fromTrailing && (!fromQuarters || fromTrailing.date.slice(0, 10) >= fromQuarters.date.slice(0, 10))
+    ? fromTrailing
+    : fromQuarters;
   if (!statement) return financials;
   const periodEnd = statement.date.slice(0, 10);
   const periodMs = Date.parse(periodEnd);
   if (!Number.isFinite(periodMs) || now - periodMs > STALE_TRAILING_EPS_MS
-    || latestQ - periodMs > FILED_INCOME_MAX_LAG_DAYS * DAY_MS) return financials;
+    || (Number.isFinite(latestQ) && latestQ - periodMs > FILED_INCOME_MAX_LAG_DAYS * DAY_MS)) return financials;
   const existingEnd = fundamentals.trailingPeriodEnd?.slice(0, 10);
-  if (existingEnd && /^\d{4}-\d{2}-\d{2}$/.test(existingEnd) && existingEnd > periodEnd) return financials;
+  const existingValid = !!existingEnd && /^\d{4}-\d{2}-\d{2}$/.test(existingEnd);
+  const statementDates = [...financials.annualStatements, ...financials.quarterlyStatements].map((row) => row.date);
+  const sameMonthRealEnd = existingValid
+    && existingEnd.slice(0, 7) === periodEnd.slice(0, 7)
+    && isCalendarMonthEnd(existingEnd)
+    && !isCalendarMonthEnd(periodEnd)
+    && hasNonMonthEndFiscalCalendar(statementDates, existingEnd);
+  if (existingValid && existingEnd > periodEnd && !sameMonthRealEnd) return financials;
   const stmtCurrency = resolveCurrencyUnit(statement.currency ?? financials.financialCurrency);
   if (!stmtCurrency.currency || stmtCurrency.divisor !== 1) return financials;
   let scale = 1;
@@ -253,7 +304,9 @@ export function withFiledTrailingIncome<T extends TrailingEpsInputs & { filedSta
   const netIncomeMatches = finite(fundamentals.netIncome)
     && Math.abs(stmtNetIncome - fundamentals.netIncome) <= FILED_INCOME_AGREEMENT * Math.max(Math.abs(stmtNetIncome), Math.abs(fundamentals.netIncome));
   if (revenueMatches && (netIncomeMatches || fundamentals.netIncomeBasis === "common")) {
-    return existingEnd ? financials : { ...financials, fundamentals: { ...fundamentals, trailingPeriodEnd: periodEnd } };
+    return !existingValid || periodEnd > existingEnd || sameMonthRealEnd
+      ? { ...financials, fundamentals: { ...fundamentals, trailingPeriodEnd: periodEnd } }
+      : financials;
   }
   const { netIncomeBasis: _basis, ...rest } = fundamentals;
   const nextRevenue = scale === 1 ? stmtRevenue : Math.round(stmtRevenue);

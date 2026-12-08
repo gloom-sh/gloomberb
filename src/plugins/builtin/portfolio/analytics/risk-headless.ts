@@ -146,6 +146,15 @@ function coverageSummary(coverage: RiskCoverage, limit = Infinity) {
     marketValue: coverage.marketValue,
     cashValue: coverage.cashValue ?? 0,
     coveredValue: coverage.coveredValue,
+    ...(coverage.hasShorts
+      ? {
+          basis: coverage.basketBasis,
+          shareBasis: coverage.shareBasis,
+          netMarketValue: coverage.netMarketValue,
+          netCoveredValue: coverage.netCoveredValue,
+          netCashValue: coverage.netCashValue,
+        }
+      : {}),
     holdings: coverage.holdings,
     covered: coverage.covered,
     convertedFromLocalCurrency: coverage.converted,

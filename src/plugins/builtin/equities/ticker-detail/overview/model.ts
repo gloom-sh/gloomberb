@@ -389,11 +389,20 @@ export function buildOverviewStats({
     const shares = ratioCount(cedearRatio.shares);
     stats.push({ label: "CEDEAR Ratio", value: `${receipts}:${shares}`, detail: [cedearRatioText(cedearRatio), `${receipts} per ${shares} sh`] });
   }
+  const epsPeriodEnd = fundamentals?.trailingEpsPeriodEnd?.slice(0, 10);
+  const incomePeriodEnd = fundamentals?.trailingPeriodEnd?.slice(0, 10);
+  const epsPeriodDiffers = !trailingEpsYear
+    && !!epsPeriodEnd && ISO_DATE.test(epsPeriodEnd)
+    && !!incomePeriodEnd && ISO_DATE.test(incomePeriodEnd)
+    && Math.abs(Date.parse(incomePeriodEnd) - Date.parse(epsPeriodEnd)) > 45 * 86_400_000;
+  const epsPeriodDetail = epsPeriodDiffers
+    ? [`TTM to ${formatDay(epsPeriodEnd!)}`, `to ${formatDay(epsPeriodEnd!)}`, `to ${formatDay(epsPeriodEnd!, "no-year")}`]
+    : undefined;
   const trailingPE = liveTrailingPE(quote, fundamentals);
   if (trailingPE != null) {
     const reason = fundamentals?.notMeaningful?.trailingPE;
     stats.push({ label: trailingEpsYear ? `P/E ${trailingEpsYear}` : "P/E (TTM)", value: formatPriceEarnings(trailingPE),
-      ...(reason ? { detail: [reason, "basis unavailable"] } : {}) });
+      ...(reason ? { detail: [reason, "basis unavailable"] } : epsPeriodDetail ? { detail: epsPeriodDetail } : {}) });
   }
   // Next fiscal year's consensus, and the year it is for: N/M over a loss, a dash when there is none.
   const forwardPE = liveForwardPE(quote, fundamentals);
@@ -402,7 +411,8 @@ export function buildOverviewStats({
     stats.push({ label: year ? `Fwd P/E ${year}` : "Fwd P/E", value: formatPriceEarnings(forwardPE) });
   }
   if (fundamentals?.eps != null) {
-    stats.push({ label: trailingEpsYear ? `EPS ${trailingEpsYear}` : "EPS", ...reported(fundamentals.eps, fundamentalsEpsCurrency({ fundamentals, financialCurrency, quote }), true) });
+    const epsField = reported(fundamentals.eps, fundamentalsEpsCurrency({ fundamentals, financialCurrency, quote }), true);
+    stats.push({ label: trailingEpsYear ? `EPS ${trailingEpsYear}` : "EPS", ...epsField, ...(!epsField.detail && epsPeriodDetail ? { detail: epsPeriodDetail } : {}) });
   } else if (fundamentals?.notMeaningful?.eps) {
     stats.push({
       label: trailingEpsYear ? `EPS ${trailingEpsYear}` : "EPS",

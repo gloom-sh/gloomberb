@@ -17,6 +17,7 @@ import { formatFeedTime, formatShortDate, parseDisplayDate, type ShortDateOption
 import { MISSING_VALUE, convertCurrency, formatCompact, formatCompactAmount, formatNumber, formatPercentRaw, formatTradeSize } from "../utils/format";
 import {
   formatMarketCost,
+  formatMarketCostWithCurrency,
   quoteFormatOptions,
   formatMarketPrice,
   formatMarketPriceWithCurrency,
@@ -87,7 +88,7 @@ import { futuresQuantityText, futuresSettlementDisplay, type PortfolioFuturesTer
 import { isFiniteNumber } from "../utils/guards";
 import { formatBasisPoints } from "../utils/basis-points";
 import { isYieldIndexSymbol } from "../tickers/index-roots";
-import { currencyCodeLabel } from "../utils/currency-units";
+import { currencyCodeLabel, heldCurrencyUnit } from "../utils/currency-units";
 import {
   allocationFigures,
   formatAllocationDrift,
@@ -791,10 +792,17 @@ export function getColumnValue(
         : positionMetrics.isOption && multiplierHint > 1
           ? { text: futuresQuantityText(formatMarketQuantity(totalShares, formatOptions), { size: optionContractSizeLabel(multiplierHint) }) }
           : { text: formatMarketQuantity(totalShares, { ...formatOptions, maxWidth: col.width }) };
-    case "avg_cost":
+    case "avg_cost": {
       if (totalCostUnits === 0 || !Number.isFinite(totalCost)) return { text: MISSING_VALUE };
+      const avgCost = totalCost / Math.abs(totalCostUnits);
+      const costOptions = { ...withCurrencyMinorDigits(formatOptions, positionCurrency), maxWidth: col.width };
+      // A minor-unit cost (GBp, ZAc, ILA) carries its unit so 75.50p never reads as pounds beside a GBP Last.
+      if (positionCurrency && heldCurrencyUnit(positionCurrency).divisor !== 1) {
+        return { text: formatMarketCostWithCurrency(avgCost, positionCurrency, costOptions) };
+      }
       // A money cost keeps its currency's minor unit, as `portfolio show` prints it: 45.50, not 45.5.
-      return { text: formatMarketCost(totalCost / Math.abs(totalCostUnits), { ...withCurrencyMinorDigits(formatOptions, positionCurrency), maxWidth: col.width }) };
+      return { text: formatMarketCost(avgCost, costOptions) };
+    }
     case "cost_basis":
       // Signed, as the value is: a short's cost is what it was sold for, negative.
       if (baseMetrics.positionCount === 0 || !Number.isFinite(baseMetrics.signedCost)) return { text: MISSING_VALUE };

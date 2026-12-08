@@ -21,6 +21,7 @@ import { getActiveQuoteDisplay } from "../../market-data/market/status";
 import type { TickerRecord } from "../../types/ticker";
 import { t } from "../../i18n";
 import { isProviderBusy } from "../../sources/provider-errors";
+import { normalizeHeldCurrencyCode } from "../../utils/currency-units";
 import { debugLog } from "../../utils/debug-log";
 import { ambiguousNumberMessage, parseTypedNumber } from "../../utils/decimal-comma";
 import {
@@ -200,7 +201,7 @@ export function useOnboardingPositions({
           contracts: resolvedIsFuture(result.resolved, result.ticker),
         });
         if (!currencyEditedRef.current) {
-          setDraft((current) => ({ ...current, currency: result.currency.toUpperCase() }));
+          setDraft((current) => ({ ...current, currency: normalizeHeldCurrencyCode(result.currency) }));
         }
       }).catch((error: unknown) => {
         if (previewSeqRef.current === seq) {
@@ -213,7 +214,7 @@ export function useOnboardingPositions({
 
   const setField = useCallback((field: PositionFieldId, value: string) => {
     setError(null);
-    const nextValue = field === "ticker" || field === "currency" ? value.toUpperCase() : value;
+    const nextValue = field === "ticker" ? value.toUpperCase() : field === "currency" ? normalizeHeldCurrencyCode(value) : value;
     // The input echoes a prefill back; only a different value is the user's.
     if (field === "currency" && nextValue !== draftRef.current.currency) currencyEditedRef.current = true;
     setDraft((current) => {
@@ -418,7 +419,7 @@ export function useOnboardingPositions({
     positions,
     draft,
     /** What a blank Currency saves: the listing's currency, else the portfolio's. */
-    blankCurrency: (preview.status === "ready" && preview.currency ? preview.currency : fallbackCurrency).toUpperCase(),
+    blankCurrency: normalizeHeldCurrencyCode(preview.status === "ready" && preview.currency ? preview.currency : fallbackCurrency),
     fieldIdx,
     /**
      * The cursor is in the Ticker field and it is empty: with a holding

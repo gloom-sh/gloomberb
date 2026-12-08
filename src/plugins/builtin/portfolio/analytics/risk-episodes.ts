@@ -371,16 +371,17 @@ export function episodeProxyMarker(replay: EpisodeReplay): string | null {
  * proxied and its share of that basket first, so a narrow column still shows
  * it, then the window, SPY's own move over it, and that it is a price return.
  */
-export function episodeEvidence(replay: EpisodeReplay, accountCurrency: string): string {
-  if (replay.unavailable) return `% of basket; ${replay.unavailable}; ${episodeWindowText(replay.episode)} closes`;
+export function episodeEvidence(replay: EpisodeReplay, accountCurrency: string, basketBasis?: "net" | "gross"): string {
+  const basketLabel = basketBasis ? `${basketBasis} basket` : "basket";
+  if (replay.unavailable) return `% of ${basketLabel}; ${replay.unavailable}; ${episodeWindowText(replay.episode)} closes`;
   const proxies = replay.proxied;
   // The gross share, as the row's marker gives it: a short is a part of the basket too, said as a short.
   const weight = proxies.reduce((sum, row) => sum + Math.abs(row.weight), 0);
   const name = (row: EpisodeReplay["proxied"][number]) => row.weight < 0 ? `${row.symbol} (short)` : row.symbol;
   const names = proxies.length > 3 ? `${proxies.slice(0, 2).map(name).join(", ")} and ${proxies.length - 2} more` : proxies.map(name).join(", ");
   return [
-    "% of basket",
-    ...(proxies.length ? [`${names} by beta proxy, ${shareText(weight)} of basket`] : []),
+    `% of ${basketLabel}`,
+    ...(proxies.length ? [`${names} by beta proxy, ${shareText(weight)} of ${basketBasis ? "gross basket" : "basket"}`] : []),
     `${episodeWindowText(replay.episode)} closes`,
     `SPY ${signedPercent(replay.spy!)}${accountCurrency === "USD" ? "" : " in USD"}`,
     "price return",

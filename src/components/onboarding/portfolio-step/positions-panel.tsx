@@ -3,7 +3,8 @@ import { Box, Text, TextAttributes, useUiCapabilities, type InputRenderable } fr
 import { useThemeColors } from "../../../theme/theme-context";
 import { shownPriceColor } from "../../../theme/colors";
 import { t, tf } from "../../../i18n";
-import { formatMarketPrice, liveQuoteFormatOptions } from "../../../market-data/market/format";
+import { formatMarketCostWithCurrency, formatMarketPrice, liveQuoteFormatOptions } from "../../../market-data/market/format";
+import { heldCurrencyUnit } from "../../../utils/currency-units";
 import { EXTENDED_SESSION_MARKS, getLatestPrintDisplay, getRegularSessionDisplay } from "../../../market-data/market/status";
 import { regularSessionValuationTime } from "../../../market-data/quotes/regular-session-valuation";
 import { formatReaderTime } from "../../../utils/utc-time";
@@ -113,19 +114,20 @@ const wholeCurrencyFormatters = new Map<string, Intl.NumberFormat>();
 
 /** Position value rounded to whole units: cents add noise next to a share count. */
 function formatWholeCurrency(value: number, currency: string): string {
-  let formatter = wholeCurrencyFormatters.get(currency);
+  const major = heldCurrencyUnit(currency).currency || currency;
+  let formatter = wholeCurrencyFormatters.get(major);
   if (!formatter) {
     try {
       formatter = new Intl.NumberFormat("en-US", {
         style: "currency",
-        currency,
+        currency: major,
         minimumFractionDigits: 0,
         maximumFractionDigits: 0,
       });
     } catch {
       formatter = new Intl.NumberFormat("en-US", { minimumFractionDigits: 0, maximumFractionDigits: 0 });
     }
-    wholeCurrencyFormatters.set(currency, formatter);
+    wholeCurrencyFormatters.set(major, formatter);
   }
   return formatter.format(value);
 }
@@ -133,7 +135,10 @@ function formatWholeCurrency(value: number, currency: string): string {
 function positionSummary(row: OnboardingPositionRow): string {
   if (row.shares === null) return t("following");
   const shares = Number.isInteger(row.shares) ? String(row.shares) : row.shares.toFixed(4).replace(/\.?0+$/, "");
-  const cost = row.avgCost === null ? "" : ` @ ${formatMarketPrice(row.avgCost, { maxWidth: 12 })}`;
+  const minorCost = heldCurrencyUnit(row.costCurrency).divisor !== 1;
+  const cost = row.avgCost === null ? ""
+    : minorCost ? ` @ ${formatMarketCostWithCurrency(row.avgCost, row.costCurrency, { maxWidth: 12 })}`
+    : ` @ ${formatMarketPrice(row.avgCost, { maxWidth: 12 })}`;
   return `${shares}${cost}`;
 }
 

@@ -17,6 +17,7 @@ import { mayPredateSplit, statementTradingBasisNote, withStatementsOnTradingBasi
 import { withShareMultiples } from "../../utils/share-multiples";
 import { exportedFundamentals } from "../../utils/price-earnings";
 import { filedTrailingEpsBasis, reconcileDividendPayout } from "../../plugins/builtin/equities/dividend-yield/client";
+import { buildOverviewStats } from "../../plugins/builtin/equities/ticker-detail/overview/model";
 import { noAnalystActionsText, noAnalystCoverageText } from "../../plugins/builtin/equities/research/client";
 
 test("a filed predecessor series survives cloud normalization and cache merges without becoming the listed share's earnings", () => {
@@ -742,4 +743,133 @@ test("withFiledTrailingIncome aligns undated headline revenue and profit margin 
 
   const pendingFilings = { ...ypf, filedStatementsPending: true };
   expect(withFiledTrailingIncome(pendingFilings, now)).toBe(pendingFilings);
+});
+
+test("consistent TTM period across fundamentals label, DES EPS/PE, and DVD payout", () => {
+  const now = Date.parse("2026-12-08T01:00:00Z");
+
+  // 1. Cross-currency listing (0700.HK): served Q3 revenue & net income match 4-quarter CNY statements,
+  // but trailingPeriodEnd lagged on Q2 (2026-06-30). Period label advances to 2026-09-30 and DVD payout
+  // reconciles against the same served HKD TTM EPS.
+  const tencent = createTestFinancials({
+    quote: createTestQuote({ symbol: "0700", listingExchangeName: "HKEX", currency: "HKD", price: 339.2 }),
+    financialCurrency: "CNY",
+    fundamentals: {
+      revenue: 943.52e9,
+      netIncome: 277.3e9,
+      eps: 30.12,
+      epsCurrency: "HKD",
+      financialCurrency: "HKD",
+      trailingPeriodEnd: "2026-06-30",
+      trailingEpsSource: "served",
+      ttmConversion: { from: "CNY", rate: 1.17507, asOf: "2026-12-07" },
+    },
+    quarterlyStatements: [
+      { date: "2026-09-30", currency: "CNY", totalRevenue: 207.336e9, netIncome: 63.612e9 },
+      { date: "2026-06-30", currency: "CNY", totalRevenue: 204.785e9, netIncome: 56.022e9 },
+      { date: "2025-06-30", currency: "CNY", totalRevenue: 184.504e9, netIncome: 55.628e9 },
+    ],
+    trailingStatement: {
+      date: "2026-09-30",
+      currency: "CNY",
+      totalRevenue: 802.950e9,
+      netIncome: 235.987e9,
+      trailing: { method: "annual-plus-interim", annual: "2025-12-31", interim: { end: "2026-09-30", months: 9 }, priorInterim: { end: "2025-09-30", months: 9 }, basis: "FY25 + 9M26 - 9M25" },
+    },
+  });
+  const tencentAligned = withFiledTrailingIncome(tencent, now);
+  expect(tencentAligned.fundamentals?.trailingPeriodEnd).toBe("2026-09-30");
+
+  const tencentEps = filedTrailingEpsBasis(tencentAligned);
+  expect(tencentEps).toEqual({ eps: 30.12, currency: "HKD", periodEnd: "2026-09-30" });
+  const tencentDvd = reconcileDividendPayout(
+    { trailingRate: 5.3, payoutRatio: 0.1883, payoutPeriodEnd: "2026-06-30", payoutNotMeaningful: false } as Parameters<typeof reconcileDividendPayout>[0],
+    tencentEps,
+    "HKD",
+  );
+  expect(tencentDvd.payoutRatio).toBeCloseTo(5.3 / 30.12, 5);
+  expect(tencentDvd.payoutPeriodEnd).toBe("2026-09-30");
+
+  // Cross-currency regression: EUR fundamentals with a GBP quote and no explicit epsCurrency.
+  // DVD must resolve EPS currency via DES's fundamentalsEpsCurrency ("EUR") and leave GBP payout unreconciled
+  // instead of dividing GBP dividends by EUR earnings.
+  const eurFundGbpQuote = createTestFinancials({
+    quote: createTestQuote({ symbol: "CROSS", listingExchangeName: "LSE", currency: "GBP", price: 20 }),
+    financialCurrency: "EUR",
+    fundamentals: {
+      eps: 2.0,
+      financialCurrency: "EUR",
+      trailingEpsSource: "served",
+      trailingPeriodEnd: "2026-09-30",
+    },
+  });
+  expect(filedTrailingEpsBasis(eurFundGbpQuote)).toEqual({ eps: 2.0, currency: "EUR", periodEnd: "2026-09-30" });
+  const gbpMetrics = {
+    trailingRate: 1.0,
+    payoutRatio: 0.58,
+    payoutPeriodEnd: "2026-06-30",
+    payoutNotMeaningful: false,
+  } as Parameters<typeof reconcileDividendPayout>[0];
+  expect(reconcileDividendPayout(gbpMetrics, filedTrailingEpsBasis(eurFundGbpQuote), "GBP")).toBe(gbpMetrics);
+
+  // 2. Issuer whose newest quarter landed in headline statistics (Q3 FY27 ended 2026-10-25) before
+  // quarterly statements caught up (through Q2 2026-07-26): never backdate EPS or P/E to Q2.
+  const nvda = createTestFinancials({
+    quote: createTestQuote({ symbol: "NVDA", listingExchangeName: "NASDAQ", currency: "USD", price: 130.87 }),
+    financialCurrency: "USD",
+    fundamentals: {
+      revenue: 361.807e9,
+      netIncome: 226.256e9,
+      eps: 9.31,
+      trailingPE: 130.87 / 9.31,
+      operatingMargin: 0.6608,
+      financialCurrency: "USD",
+      trailingPeriodEnd: "2026-10-25",
+    },
+    quarterlyStatements: [
+      { date: "2026-07-26", currency: "USD", totalRevenue: 96.221e9, netIncome: 59.688e9, eps: 2.46, availableAt: "2026-08-27" },
+      { date: "2026-04-26", currency: "USD", totalRevenue: 81.615e9, netIncome: 58.321e9, eps: 2.39, availableAt: "2026-05-28" },
+      { date: "2026-01-25", currency: "USD", totalRevenue: 68.127e9, netIncome: 42.960e9, eps: 1.76, availableAt: "2026-02-25" },
+      { date: "2025-10-26", currency: "USD", totalRevenue: 57.006e9, netIncome: 31.910e9, eps: 1.30, availableAt: "2025-11-19" },
+    ],
+  });
+  const nvdaChecked = withFiledTrailingEps(nvda, now);
+  expect(nvdaChecked.fundamentals?.eps).toBe(9.31);
+  expect(nvdaChecked.fundamentals?.trailingPE).toBeCloseTo(130.87 / 9.31, 4);
+  expect(nvdaChecked.fundamentals?.trailingEpsSource).toBe("served");
+  expect(nvdaChecked.fundamentals?.trailingEpsPeriodEnd).toBeUndefined();
+
+  // 3. Same-month real fiscal end replaces a calendar month-end label (e.g. 12-week quarter ending Sep 5 vs Sep 30).
+  const pep = createTestFinancials({
+    quote: createTestQuote({ symbol: "PEP", listingExchangeName: "NASDAQ", currency: "USD", price: 150 }),
+    financialCurrency: "USD",
+    fundamentals: { revenue: 98.24e9, netIncome: 10.90e9, financialCurrency: "USD", trailingPeriodEnd: "2026-09-30" },
+    quarterlyStatements: [
+      { date: "2026-09-05", currency: "USD", totalRevenue: 24.5e9, netIncome: 2.75e9 },
+      { date: "2026-06-13", currency: "USD", totalRevenue: 24.6e9, netIncome: 2.75e9 },
+      { date: "2026-03-21", currency: "USD", totalRevenue: 21.0e9, netIncome: 2.40e9 },
+      { date: "2025-12-27", currency: "USD", totalRevenue: 28.14e9, netIncome: 3.00e9 },
+    ],
+  });
+  expect(withFiledTrailingIncome(pep, now).fundamentals?.trailingPeriodEnd).toBe("2026-09-05");
+
+  // 4. When served EPS is missing and filed statements supply a prior quarter's EPS beside newer revenue,
+  // DES dates P/E and EPS explicitly to their own TTM period instead of silently mixing periods.
+  const withoutServedEps = withFiledTrailingEps({
+    ...nvda,
+    fundamentals: { ...nvda.fundamentals, eps: undefined, trailingPE: undefined },
+  }, now);
+  expect(withoutServedEps.fundamentals?.trailingEpsPeriodEnd).toBe("2026-07-26");
+  const stats = buildOverviewStats({
+    quote: withoutServedEps.quote,
+    fundamentals: withoutServedEps.fundamentals,
+    financialCurrency: "USD",
+    quoteCurrency: "USD",
+    baseCurrency: "USD",
+    toBase: (value) => value,
+  });
+  const peStat = stats.find((row) => row.label === "P/E (TTM)");
+  const epsStat = stats.find((row) => row.label === "EPS");
+  expect(peStat?.detail).toContain("TTM to 26 Jul 2026");
+  expect(epsStat?.detail).toContain("TTM to 26 Jul 2026");
 });

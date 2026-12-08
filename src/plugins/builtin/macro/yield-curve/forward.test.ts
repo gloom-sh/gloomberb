@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { bootstrapDiscountFactors, discountFactor, forwardCurve } from "./forward";
+import { moveOddsText } from "../rate-path/model";
 
 const node = (years: number, value: number) => ({ id: years < 1 ? `${years * 12}M` : `${years}Y`, years, yield: value });
 
@@ -44,5 +45,16 @@ describe("one-year forward curve", () => {
     const tips = [5, 7, 10, 20, 30].map((years) => node(years, 2.8));
     expect(forwardCurve(tips, "par", 2)).toEqual([]);
     expect(forwardCurve([node(1, 2), node(10, 2.3)], "spread", 2)).toEqual([]);
+  });
+});
+
+describe("rate path move probabilities", () => {
+  test("clamps meeting move probability to 0-100% when more than one 25bp move is priced", () => {
+    expect(moveOddsText(1.0145)).toBe("100% hike");
+    expect(moveOddsText(-1.35)).toBe("100% cut");
+    expect(moveOddsText(0.62)).toBe("62% hike");
+    expect(moveOddsText(-0.24)).toBe("24% cut");
+    expect(moveOddsText(0.004)).toBe("0%");
+    expect(moveOddsText(null)).toBe("—");
   });
 });

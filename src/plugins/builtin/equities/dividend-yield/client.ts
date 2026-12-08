@@ -3,6 +3,7 @@ import type { DividendSummary } from "../../../../api-client/market-discovery";
 import type { ConnectionHealthRegistry } from "../../../../core/connection-health";
 import type { DividendMetrics, DividendPayment, GrowthPayments } from "./types";
 import { resolveCurrencyUnit } from "../../../../utils/currency-units";
+import { fundamentalsEpsCurrency } from "../../../../utils/fundamentals";
 import { calendarMonthsBefore } from "../../../../utils/calendar-date";
 import { cashDistribution, combinedPaymentTimes, dividendReferencePrice, dividendYieldAt, inferCadence, statedCadence, trailingCashAt, trailingDividendRate, trailingPayments as countedTrailingPayments, trailingPaymentShortfall, trailingSpecialCash, unevenRegularPayments, updatePaidForwardRate, type DistributionCadence } from "../../../../utils/trailing-dividend";
 import { dividendQuotePriceMetadata } from "./reference-price";
@@ -80,24 +81,27 @@ export interface TrailingEpsBasis {
 }
 
 /**
- * Filed trailing diluted EPS as DES and FA display it (withFiledTrailingEps),
- * in its currency; null when fundamentals do not carry a filed-quarters EPS.
+ * Trailing diluted EPS as DES and FA display it (withFiledTrailingEps),
+ * in its major currency; null when fundamentals carry no usable trailing EPS.
  */
 export function filedTrailingEpsBasis(
   financials: Pick<TickerFinancials, "fundamentals" | "quote" | "financialCurrency"> | null | undefined,
 ): TrailingEpsBasis | null {
   const fundamentals = financials?.fundamentals;
-  if (!fundamentals || fundamentals.trailingEpsSource !== "filed-quarters" || fundamentals.notMeaningful?.eps) return null;
+  if (!fundamentals || fundamentals.notMeaningful?.eps) return null;
+  if (fundamentals.trailingEpsSource !== "filed-quarters" && fundamentals.trailingEpsSource !== "served") return null;
   const eps = fundamentals.eps;
   if (typeof eps !== "number" || !Number.isFinite(eps)) return null;
-  const currency = resolveCurrencyUnit(
-    fundamentals.epsCurrency || financials?.quote?.currency || financials?.financialCurrency,
-  ).currency;
-  if (!currency) return null;
-  const periodEnd = fundamentals.trailingEpsPeriodEnd;
+  const rawCurrency = fundamentalsEpsCurrency(financials);
+  if (!rawCurrency) return null;
+  const unit = resolveCurrencyUnit(rawCurrency);
+  if (!unit.currency) return null;
+  const periodEnd = fundamentals.trailingEpsSource === "filed-quarters"
+    ? fundamentals.trailingEpsPeriodEnd
+    : (fundamentals.trailingEpsPeriodEnd ?? fundamentals.trailingPeriodEnd);
   return {
-    eps,
-    currency,
+    eps: eps / unit.divisor,
+    currency: unit.currency,
     ...(periodEnd && /^\d{4}-\d{2}-\d{2}$/.test(periodEnd) ? { periodEnd } : {}),
   };
 }

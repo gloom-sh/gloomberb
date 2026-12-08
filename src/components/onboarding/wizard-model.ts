@@ -8,7 +8,7 @@ import { getActiveQuoteDisplay } from "../../market-data/market/status";
 import type { TickerRecord } from "../../types/ticker";
 import { getManualPortfolioPosition } from "../../portfolio/mutations";
 import { positionContractMultiplier } from "../../portfolio/position-metrics";
-import { resolveCurrencyUnit } from "../../utils/currency-units";
+import { heldCurrencyUnit, resolveCurrencyUnit } from "../../utils/currency-units";
 import { convertCurrency } from "../../utils/format";
 import { canonicalExchange, canonicalTickerKey, displayTickerKey, isUsListingExchange } from "../../utils/exchanges";
 
@@ -137,6 +137,8 @@ export interface OnboardingPositionRow {
   label: string;
   name: string;
   currency: string;
+  /** Currency unit `avgCost` was entered in (may be a minor unit like GBp, ZAc, ILA). */
+  costCurrency: string;
   /** Null for a company the user follows without holding it. */
   shares: number | null;
   avgCost: number | null;
@@ -168,21 +170,23 @@ export function listOnboardingPositions(
     const avgCost = position?.avgCost ?? null;
     const multiplier = position ? positionContractMultiplier(ticker, position) : 1;
     const costCurrency = position?.currency || ticker.metadata.currency || "USD";
+    const costUnit = heldCurrencyUnit(costCurrency);
     // Priced, the row is worth the quote in the listing's own currency (pence
     // in pounds), whatever currency the cost was entered in.
-    const quoteUnit = price !== null ? resolveCurrencyUnit(quote?.currency || costCurrency) : null;
+    const quoteUnit = price !== null ? heldCurrencyUnit(quote?.currency || costCurrency) : null;
     rows.push({
       symbol: ticker.metadata.ticker,
       label: ticker.metadata.exchange && !isUsListingExchange(canonicalExchange(ticker.metadata.exchange))
         ? canonicalTickerKey(ticker.metadata.ticker, ticker.metadata.exchange) : displayTickerKey(ticker.metadata.ticker),
       name: ticker.metadata.name || "",
-      currency: quoteUnit?.currency || costCurrency,
+      currency: quoteUnit?.currency || costUnit.currency || costCurrency,
+      costCurrency,
       shares,
       avgCost,
       price,
       value: shares === null || multiplier === null ? null
         : price !== null ? shares * multiplier * price / quoteUnit!.divisor
-        : avgCost !== null ? shares * multiplier * avgCost
+        : avgCost !== null ? shares * multiplier * avgCost / costUnit.divisor
         : null,
     });
   }
@@ -226,7 +230,8 @@ export function pickLargestBrokerPosition(positions: readonly BrokerPosition[]):
   let bestValue = -1;
   for (const position of positions) {
     if (!position.ticker) continue;
-    const value = Math.abs((position.shares ?? 0) * (position.avgCost ?? 0));
+    const unit = heldCurrencyUnit(position.currency);
+    const value = Math.abs((position.shares ?? 0) * (position.avgCost ?? 0)) / unit.divisor;
     if (!best || value > bestValue) {
       best = position;
       bestValue = value;
