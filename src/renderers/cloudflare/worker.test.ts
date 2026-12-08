@@ -58,7 +58,7 @@ describe("static Cloudflare host", () => {
     expect(response.headers.has("content-security-policy-report-only")).toBe(false);
     expect(response.headers.get("x-frame-options")).toBe("DENY");
     expect(response.headers.get("referrer-policy")).toBe("strict-origin-when-cross-origin");
-    expect(response.headers.get("cache-control")).toBe("no-store");
+    expect(response.headers.get("cache-control")).toBe("no-store, no-transform");
   });
 
   test("rewrites valid pane and layout share paths to the slim document", async () => {
@@ -68,6 +68,7 @@ describe("static Cloudflare host", () => {
       const response = await handleRequest(new Request(`https://term.example/${prefix}/${id}`), env);
       expect(new URL(requests[0]!.url).pathname).toBe("/share.html");
       expect(response.headers.get("x-robots-tag")).toBe("noindex, nofollow, noarchive");
+      expect(response.headers.get("cache-control")).toBe("no-store, no-transform");
     }
   });
 
@@ -105,20 +106,22 @@ describe("static Cloudflare host", () => {
     for (const path of ["/assets/app/main-0123456789abcdef.js", "/assets/app/main-0123456789abcdef.css", "/assets/plugins/gloom-polls/index-0123456789abcdef.js"]) {
       const response = await handleRequest(new Request(`https://term.example${path}`), script);
       expect(response.headers.get("cache-control")).toBe("public, max-age=31536000, immutable");
+      expect(response.headers.get("cache-control")).not.toContain("no-transform");
     }
     // Only the build's own hash: a name that merely ends in letters and digits is revalidated.
     for (const path of ["/assets/app/boot-frame-cgqhseqiov4g-tr2eugf187e4.js", "/assets/app/main-0123456789abcdeg.js", "/assets/app/main-0123456789abcd.js"]) {
       const response = await handleRequest(new Request(`https://term.example${path}`), script);
       expect(response.headers.get("cache-control")).toBe("public, max-age=0, must-revalidate");
+      expect(response.headers.get("cache-control")).not.toContain("no-transform");
     }
     const icon = await handleRequest(new Request("https://term.example/favicon.svg"), served("<svg/>", "image/svg+xml"));
     expect(icon.headers.get("cache-control")).toBe("public, max-age=86400");
     // A lazy chunk keeps its name across builds, so it is still revalidated.
     const chunk = await handleRequest(new Request("https://term.example/assets/app/natural-earth/index.chunk.js"), script);
     expect(chunk.headers.get("cache-control")).toBe("public, max-age=0, must-revalidate");
-    // A name an older build had falls back to the app's page, which must not be kept.
+    // A name an older build had falls back to the app's page, which must not be kept or transformed.
     const gone = await handleRequest(new Request("https://term.example/assets/app/main-fedcba9876543210.js"), served("<!doctype html>", "text/html"));
-    expect(gone.headers.get("cache-control")).toBe("no-store");
+    expect(gone.headers.get("cache-control")).toBe("no-store, no-transform");
   });
 
   test("serves a robots.txt that lets crawlers reach the noindex header", async () => {
