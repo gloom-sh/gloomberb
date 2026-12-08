@@ -1,4 +1,4 @@
-import type { ChartResolution, TimeRange } from "../../../../components/chart/core/types";
+import type { ChartResolution } from "../../../../components/chart/core/types";
 import { CHART_RESOLUTIONS, TIME_RANGES as CHART_RANGES } from "../../../../time-series/range";
 import { formatChartResolution } from "./viewport-labels";
 import { CHART_BAR_SIZE_PRESETS, parseChartResolution, sortChartBarSizes, type ChartBarSize } from "../../../../time-series/resolution";
@@ -18,6 +18,9 @@ import type {
   SeriesStyle,
 } from "../../../../time-series/types";
 import { isOhlcSeriesStyle } from "../../../../time-series/spec";
+import { isMarketFieldId } from "../../../../time-series/field-catalog";
+import { priceComparisonSeriesIds } from "../../../../time-series/price-comparison";
+import { chartRangeChoice, chartRangeChoices, withChartRange, type ChartRangeChoice } from "./chart-range";
 import { REALIZED_VOLATILITY_ESTIMATORS, isRealizedVolatilityEstimator } from "../../../../market-data/realized-volatility";
 import { chartSeriesLabel, formatSeriesExpression } from "./series-expression";
 import { applySeriesStyle, getCompatibleSeriesStyles } from "./chart-spec-edit";
@@ -43,6 +46,13 @@ import {
 } from "./chart-spec";
 
 export { CHART_RANGES, CHART_RESOLUTIONS };
+
+/** The ranges the settings offer: the hours of a session too on a chart of a market series' own prices, as its range bar does. */
+function chartSettingsRanges(spec: ChartSpec) {
+  return chartRangeChoices(!priceComparisonSeriesIds(spec) && spec.series.some((entry) => (
+    entry.source.kind === "security" && isMarketFieldId(entry.source.fieldId)
+  )));
+}
 
 /** `sizes` with `current` among them in order of length, when the chart is set to one they lack. */
 export function withChartBarSize<T extends ChartBarSize>(sizes: readonly T[], current: ChartResolution): Array<T | ChartBarSize> {
@@ -367,17 +377,9 @@ function applyChartComposerPaneSetting(
       break;
     }
     case CHART_SETTING_KEYS.range: {
-      const range = requireString(value, "Range") as TimeRange;
-      if (!CHART_RANGES.includes(range)) throw new Error("Choose a valid chart range.");
-      nextSpec = {
-        ...spec,
-        viewport: {
-          ...spec.viewport,
-          range,
-          dateWindow: undefined,
-          maxPoints: undefined,
-        },
-      };
+      const range = requireString(value, "Range") as ChartRangeChoice;
+      if (!chartSettingsRanges(spec).includes(range)) throw new Error("Choose a valid chart range.");
+      nextSpec = { ...spec, viewport: withChartRange(spec.viewport, range) };
       break;
     }
     case CHART_SETTING_KEYS.resolution: {
@@ -428,7 +430,7 @@ export function buildChartComposerPaneSettingsDef(
       [CHART_SETTING_KEYS.indicators]: getSelectedBuiltinStudies(spec),
       [CHART_SETTING_KEYS.formulas]: getSelectedPairStudies(spec),
       [CHART_SETTING_KEYS.dateWindow]: formatDateWindow(spec),
-      [CHART_SETTING_KEYS.range]: spec.viewport.range,
+      [CHART_SETTING_KEYS.range]: chartRangeChoice(spec.viewport),
       [CHART_SETTING_KEYS.resolution]: spec.viewport.resolution,
       [CHART_SETTING_KEYS.mode]: inlineStyleTarget?.style ?? "",
       [CHART_CANDLE_COLOURS_SETTING_KEY]: chartCandleColours(settings[CHART_CANDLE_COLOURS_SETTING_KEY]),
@@ -488,7 +490,7 @@ export function buildChartComposerPaneSettingsDef(
         label: "Range",
         description: "Set the preset time range and clear any custom date window.",
         type: "select",
-        options: CHART_RANGES.map((range) => ({ value: range, label: range })),
+        options: chartSettingsRanges(spec).map((range) => ({ value: range, label: range })),
       },
       {
         key: CHART_SETTING_KEYS.resolution,

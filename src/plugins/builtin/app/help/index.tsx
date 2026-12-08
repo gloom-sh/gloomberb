@@ -353,6 +353,10 @@ function HelpPane({ focused, width, height }: PaneProps) {
         keyEntry("value-axis", ["Drag", "Scroll"], "On a value axis, stretch or squeeze that panel's values. Dragging the plot then moves them too."),
         keyEntry("value-fit", ["Double-click", "Auto"], "Fit a hand-scaled panel's values again, from its axis or the Auto button at its foot."),
         keyEntry("zoom-keys", ["+/-", "0"], "Zoom the focused chart in or out, or reset it, values included."),
+        entry("chart-range", [...actionBadges("navigate-prev-subview").slice(0, 1), ...actionBadges("navigate-next-subview").slice(0, 1)],
+          "Step the focused chart to a shorter or longer range, from the newest hour of its session (1H) or four (4H) to ALL. 1-8 pick 1D to ALL."),
+        entry("chart-bars", [...actionBadges("navigate-prev-view").slice(0, 1), ...actionBadges("navigate-next-view").slice(0, 1)],
+          "Step the focused chart to finer or coarser bars, such as 1-minute to 5-minute. b lists every bar size."),
         shortcutDisplayMode === "terminal"
           ? keyEntry("panel-height", ["Shift+Up/Down"], "Make the top panel taller or shorter; Reset Panel Heights in the pane menu puts back the split.")
           : keyEntry("panel-height", ["Drag", "Shift+Up/Down"], tf("Drag the line between two panels to resize them, double-click it for the default split; {taller} and {shorter} resize the top panel.", { taller: keyLabel("Shift+Up"), shorter: keyLabel("Shift+Down") })),

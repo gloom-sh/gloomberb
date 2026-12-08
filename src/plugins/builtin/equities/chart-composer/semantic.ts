@@ -79,6 +79,7 @@ export function chartComposerSemanticMetadata(
     version: spec.version,
     symbols,
     rangePreset: spec.viewport.range,
+    shortRange: spec.viewport.shortRange ?? null,
     resolution: spec.viewport.resolution,
     dateWindow: spec.viewport.dateWindow ?? null,
     maxPoints: spec.viewport.maxPoints ?? null,

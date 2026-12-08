@@ -1,4 +1,4 @@
-import { TIME_RANGES, type ChartResolution, type TimeRange } from "./range";
+import { isShortTimeRange, TIME_RANGES, type ChartResolution, type TimeRange } from "./range";
 import { withoutControlCharacters } from "../utils/untrusted-text";
 import { isRealizedVolatilityEstimator } from "../market-data/realized-volatility";
 import { getChartResolutionLabel, isChartResolution } from "./resolution";
@@ -333,21 +333,30 @@ export function normalizeChartSpec(value: unknown, fallback: ChartSpec = DEFAULT
     if (!panels.some((panel) => panel.id === panelId)) panels.push({ id: panelId, height: 0.35, scale: "linear" });
   }
 
+  const range = RANGE_SET.has(viewport?.range as TimeRange)
+    ? viewport!.range as TimeRange
+    : fallbackCopy.viewport.range;
+  const dateWindow = normalizedDateWindow(viewport?.dateWindow);
+  const maxPoints = typeof viewport?.maxPoints === "number"
+    && Number.isFinite(viewport.maxPoints)
+    && viewport.maxPoints > 0
+    ? Math.min(10_000, Math.floor(viewport.maxPoints))
+    : undefined;
+  // An hour of the session belongs to a 1D chart: under another range, a window or a period count it is dropped.
+  const requestedShortRange = viewport?.shortRange;
+  const shortRange = isShortTimeRange(requestedShortRange) && range === "1D" && !dateWindow && maxPoints === undefined
+    ? requestedShortRange
+    : undefined;
   return {
     version: CHART_SPEC_VERSION,
     viewport: {
-      range: RANGE_SET.has(viewport?.range as TimeRange)
-        ? viewport!.range as TimeRange
-        : fallbackCopy.viewport.range,
+      range,
+      ...(shortRange ? { shortRange } : {}),
       resolution: isChartResolution(viewport?.resolution)
         ? viewport!.resolution as ChartResolution
         : fallbackCopy.viewport.resolution,
-      dateWindow: normalizedDateWindow(viewport?.dateWindow),
-      maxPoints: typeof viewport?.maxPoints === "number"
-        && Number.isFinite(viewport.maxPoints)
-        && viewport.maxPoints > 0
-        ? Math.min(10_000, Math.floor(viewport.maxPoints))
-        : undefined,
+      dateWindow,
+      maxPoints,
       ...(viewport?.extendedHours === true ? { extendedHours: true } : {}),
       ...(viewport?.totalReturn === true ? { totalReturn: true } : {}),
       ...(typeof viewport?.currency === "string" && /^[A-Z]{3}$/.test(viewport.currency) ? { currency: viewport.currency } : {}),
@@ -381,6 +390,10 @@ export function validateChartSpec(spec: ChartSpec): ChartSpecValidationResult {
     errors.push(issue("version", "unsupported-version", `Unsupported chart spec version ${String(spec.version)}.`));
   }
   if (!RANGE_SET.has(spec.viewport.range)) errors.push(issue("viewport.range", "invalid-range", "Invalid date range."));
+  if (spec.viewport.shortRange !== undefined && (!isShortTimeRange(spec.viewport.shortRange) || spec.viewport.range !== "1D"
+    || spec.viewport.dateWindow || spec.viewport.maxPoints !== undefined)) {
+    errors.push(issue("viewport.shortRange", "invalid-range", "An hour range needs the 1D range without a date window or period count."));
+  }
   if (!isChartResolution(spec.viewport.resolution)) {
     errors.push(issue("viewport.resolution", "invalid-resolution", "Invalid chart resolution."));
   }

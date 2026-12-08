@@ -38,12 +38,14 @@ import type { PaneProps, TickerResearchTabProps } from "../../../../types/plugin
 import type { ChartResolution, TimeRange } from "../../../../components/chart/core/types";
 import type { ChartSpec, ResolvedSeries } from "../../../../time-series/types";
 import {
+  adjacentChartBarSize,
   getSupportedChartBarSizesForViewport,
   isIntradayResolution,
   parseChartBarSize,
   type ChartBarSize,
   type ManualChartResolution,
 } from "../../../../time-series/resolution";
+import { TIME_RANGES } from "../../../../time-series/range";
 import { futuresSessionOpenMinute } from "../../../../market-data/market/trading-sessions";
 import { useResolvedChartSpec } from "../../../../time-series/hooks";
 import { shortCompanyName } from "../../../../tickers/company-name";
@@ -52,6 +54,7 @@ import { LIVE_CHART_TERMINAL_FRAME_MS } from "../../../../time-series/live-quote
 import { FORWARD_VALUATION_BASIS_NOTICES } from "../../../../time-series/forward-valuation";
 import { chartSeriesSourceKey } from "../../../../capabilities";
 import { useShortcut } from "../../../../react/input";
+import { serializeKeyChord, useKeybindings, type NavigationAction, type ResolvedKeybindings } from "../../../../app/keybindings";
 import { useDialog, useDialogState, type PromptContext } from "../../../../ui/dialog";
 import {
   useAppDispatch,
@@ -133,7 +136,19 @@ import {
   chartStudySettingLabel,
   withChartBarSize,
 } from "./settings";
-import { resolveChartComposerShortcut } from "./shortcuts";
+import { CHART_STEP_KEYS, resolveChartComposerShortcut } from "./shortcuts";
+import {
+  adjacentChartRange,
+  barSizeFitsShortRange,
+  chartRangeChoice,
+  chartRangeChoices,
+  openingSessionViewport,
+  readableCandleCount,
+  sessionBarTimes,
+  withChartRange,
+  withoutShortRange,
+  type ChartRangeChoice,
+} from "./chart-range";
 import { describeChartResolution, formatChartDateWindow, formatChartResolution } from "./viewport-labels";
 import { intradaySessionTimeZone } from "./session-history";
 import { ChartSeriesQuickAdd } from "./quick-add";
@@ -160,7 +175,27 @@ import { retitledChart } from "./chart-title";
 import { instrumentFromTicker, type InstrumentRef } from "../../../../market-data/request-types";
 import type { TickerRecord } from "../../../../types/ticker";
 
-const RANGE_OPTIONS = RANGES.map((range, index) => ({ label: range, value: range, hint: String(index + 1) }));
+/** The range bar's choices: 1-8 still pick 1D to ALL, and the hours of a session have no digit. */
+function rangeOptions(choices: readonly ChartRangeChoice[]) {
+  return choices.map((range) => {
+    const digit = TIME_RANGES.indexOf(range as TimeRange);
+    return { label: range, value: range, ...(digit >= 0 ? { hint: String(digit + 1) } : {}) };
+  });
+}
+
+/** The first key bound to a navigation action, written as a footer or menu shows it. */
+function navigationChord(bindings: ResolvedKeybindings, action: NavigationAction): string | undefined {
+  const chord = bindings.actionsById.get(`navigate-${action}`)?.chords[0];
+  if (!chord) return undefined;
+  const text = serializeKeyChord(chord);
+  return /^[A-Z]$/.test(text) ? chord.key : text;
+}
+
+/** A pair of keys as one footer hint: `()` for two single characters, `Alt+PageUp/Alt+PageDown` otherwise. */
+function keyPair(previous: string | undefined, next: string | undefined): string | null {
+  if (!previous || !next) return null;
+  return [...previous].length === 1 && [...next].length === 1 ? `${previous}${next}` : `${previous}/${next}`;
+}
 const SOURCE_BAR_SIZES = CHART_RESOLUTIONS.filter((value): value is ManualChartResolution => value !== "auto");
 /** The bar size dialog's last choice, which asks for a size to type. */
 const CUSTOM_BAR_SIZE_CHOICE = "custom";
@@ -254,7 +289,7 @@ function chartBarsNotice(
   const size = bars.barSize ?? bars.historyResolution!;
   const range = spec.viewport.dateWindow
     ? `${spec.viewport.dateWindow.start} to ${spec.viewport.dateWindow.end}`
-    : spec.viewport.range;
+    : chartRangeChoice(spec.viewport);
   const start = (newest.barStart ?? newest.date).getTime();
   const day = (time: number) => formatUtcDayTime({ time, dateOnly: true }, 0);
   const name = BAR_NAMES[size] ?? `${size}`;
@@ -375,6 +410,7 @@ function ChartComposerSurface({
   const dialogOpen = useDialogState((state) => state.isOpen);
   const authoredViewportKey = useMemo(() => JSON.stringify({
     range: spec.viewport.range,
+    shortRange: spec.viewport.shortRange ?? null,
     resolution: spec.viewport.resolution,
     dateWindow: spec.viewport.dateWindow ?? null,
     maxPoints: spec.viewport.maxPoints ?? null,
@@ -393,7 +429,7 @@ function ChartComposerSurface({
       : entry.source.kind === "economic"
         ? [entry.id, entry.source.kind, entry.source.seriesId]
         : [entry.id, entry.source.kind, chartSeriesSourceKey(entry.source)]),
-  }), [spec.series, spec.viewport.dateWindow, spec.viewport.maxPoints, spec.viewport.range, spec.viewport.resolution]);
+  }), [spec.series, spec.viewport.dateWindow, spec.viewport.maxPoints, spec.viewport.range, spec.viewport.resolution, spec.viewport.shortRange]);
   const [storedInteractionViewport, setStoredInteractionViewport] = usePaneSettingValue<unknown>(
     CHART_INTERACTION_VIEWPORT_SETTING_KEY,
     null,
@@ -441,8 +477,10 @@ function ChartComposerSurface({
   // small zoom keeps the bars it already has. Read from the previous render:
   // the resolver only consults it when the viewport moves.
   const currentResolutionRef = useRef<ManualChartResolution | null>(null);
-  // Bare series are read as `quote` reads them before anything is loaded for them.
-  const listings = useSeriesListings(spec);
+  // Bare series are read as `quote` reads them before anything is loaded for them. The hours of a
+  // session (1H, 4H) load the session's bars, so a change between them and 1D loads nothing.
+  const dataSpec = useMemo(() => withoutShortRange(spec), [spec]);
+  const listings = useSeriesListings(dataSpec);
   const resolution = useResolvedChartSpec(listings.spec, {
     autoViewport: spec.viewport.resolution === "auto"
       ? activeRuntimeViewport?.adaptiveViewport
@@ -488,7 +526,8 @@ function ChartComposerSurface({
       spec.viewport.dateWindow,
       openMinute,
     );
-    return ["auto", ...sizes.filter((size) => size === capturedCadence || available.includes(size))];
+    return ["auto", ...sizes.filter((size) => size === capturedCadence
+      || (available.includes(size) && barSizeFitsShortRange(size, spec.viewport.shortRange)))];
   }, [
     capturedCadence,
     hasMarketSeries,
@@ -498,6 +537,7 @@ function ChartComposerSurface({
     spec.viewport.dateWindow,
     spec.viewport.range,
     spec.viewport.resolution,
+    spec.viewport.shortRange,
   ]);
   // The bar lists the sizes sources serve, and a built one (4h) while the chart is set to it;
   // the bar size dialog (b) lists the built ones too, and takes any other typed in.
@@ -598,6 +638,22 @@ function ChartComposerSurface({
       resolution.legendSeries,
     )),
     [candleColour, resolution.bufferedSeries, resolution.legendSeries, resolution.series, spec],
+  );
+  // An untouched 1D chart opens on its session's newest hours for 1H and 4H, and on candles wide
+  // enough to read: the rest of the session stays loaded for a pan or a zoom out (`0` comes back here).
+  const sessionBars = useMemo(() => sessionBarTimes(plottedSeries), [plottedSeries]);
+  const candleFit = readableCandleCount(width, cellWidthPx);
+  const opensOnSession = !activeRuntimeViewport && spec.viewport.range === "1D"
+    && !spec.viewport.dateWindow && spec.viewport.maxPoints === undefined;
+  const shortRange = spec.viewport.shortRange;
+  const openingStart = useMemo(() => opensOnSession
+    ? openingSessionViewport(viewport, sessionBars.times, shortRange, sessionBars.candles ? candleFit : null)?.start.getTime()
+    : undefined, [candleFit, opensOnSession, sessionBars, shortRange, viewport]);
+  const chartViewport = useMemo(
+    () => viewport && openingStart !== undefined && openingStart !== viewport.start.getTime()
+      ? { start: new Date(openingStart), end: viewport.end }
+      : viewport,
+    [openingStart, viewport],
   );
   const { notify } = usePluginAppActions();
   const { runtime } = usePluginRenderContext();
@@ -1007,7 +1063,7 @@ function ChartComposerSurface({
     metadata: chartComposerSemanticMetadata(
       spec,
       resolution,
-      activeRuntimeViewport?.requestViewport,
+      activeRuntimeViewport?.requestViewport ?? chartViewport,
     ),
   });
 
@@ -1034,24 +1090,45 @@ function ChartComposerSurface({
   const resetChartView = useChartViewReset();
   /** The range the bar shows as selected; a fixed window or a period count leaves a range to pick. */
   const rangeReselects = !spec.viewport.dateWindow && spec.viewport.maxPoints === undefined;
-  const setRange = useCallback((range: TimeRange) => {
+  const setRange = useCallback((choice: ChartRangeChoice) => {
     const current = spec.viewport;
+    const range = withChartRange(current, choice).range;
     const changesSession = range === "1D" ? current.resolution === "1d"
       : current.range === "1D" && current.resolution === "auto";
     const resolution = changesSession && priceComparisonSeriesIds(spec) ? comparisonPresetResolution(range) : current.resolution;
     // The range already showing: a view moved off it goes back to it, as `0` does.
-    if (rangeReselects && range === current.range && resolution === current.resolution) {
+    if (rangeReselects && choice === chartRangeChoice(current) && resolution === current.resolution) {
       resetChartView();
       return;
     }
-    setSpec({
-      ...spec,
-      viewport: { ...current, range, resolution, dateWindow: undefined, maxPoints: undefined },
-    });
+    setSpec({ ...spec, viewport: { ...withChartRange(current, choice), resolution } });
   }, [rangeReselects, resetChartView, setSpec, spec]);
+  // The newest hours of a session are offered on a chart of a market series' own prices.
+  const rangeChoices = chartRangeChoices(hasMarketSeries && !priceComparisonSeriesIds(spec));
+  const shownRange = chartRangeChoice(spec.viewport);
+  const shorterRange = adjacentChartRange(rangeChoices, shownRange, -1);
+  const longerRange = adjacentChartRange(rangeChoices, shownRange, 1);
+  const stepRange = useCallback((direction: -1 | 1) => {
+    const next = direction < 0 ? shorterRange : longerRange;
+    if (next) setRange(next);
+  }, [longerRange, setRange, shorterRange]);
   const setResolution = useCallback((next: ChartResolution) => {
     setSpec({ ...spec, viewport: { ...spec.viewport, resolution: next } });
   }, [setSpec, spec]);
+  // `{` and `}` step through the sizes `b` lists, from the bars shown (Auto's too), and stop at either end.
+  const stepSizes = useMemo(
+    () => dialogResolutions.filter((value): value is ChartBarSize => value !== "auto"),
+    [dialogResolutions],
+  );
+  const shownBarSize: ChartBarSize | null = spec.viewport.resolution === "auto"
+    ? resolution.barSize ?? resolution.resolution ?? null
+    : spec.viewport.resolution;
+  const finerBars = shownBarSize ? adjacentChartBarSize(stepSizes, shownBarSize, -1) : null;
+  const coarserBars = shownBarSize ? adjacentChartBarSize(stepSizes, shownBarSize, 1) : null;
+  const stepBars = useCallback((direction: -1 | 1) => {
+    const next = direction < 0 ? finerBars : coarserBars;
+    if (next) setResolution(next);
+  }, [coarserBars, finerBars, setResolution]);
   useEffect(() => {
     if (
       spec.viewport.resolution === "auto"
@@ -1130,15 +1207,20 @@ function ChartComposerSurface({
     (active: boolean) => setInteractionCaptured(QUICK_ADD_CAPTURE, active),
     [setInteractionCaptured],
   );
+  const bindings = useKeybindings();
   useShortcut((event) => {
     if (interactionCaptureRef.current || dialogOpen) return;
-    const shortcut = resolveChartComposerShortcut(event, RANGES.length);
+    const shortcut = resolveChartComposerShortcut(event, RANGES.length, bindings);
     if (!shortcut) return;
+    // A chart with no bar sizes to step leaves the view keys to the pane.
+    if (typeof shortcut !== "string" && shortcut.type === "step-bars" && stepSizes.length === 0) return;
     event.preventDefault();
     event.stopPropagation();
 
     if (typeof shortcut !== "string") {
-      setRange(RANGES[shortcut.index]!);
+      if (shortcut.type === "range") setRange(RANGES[shortcut.index]!);
+      else if (shortcut.type === "step-range") stepRange(shortcut.direction);
+      else stepBars(shortcut.direction);
       return;
     }
     switch (shortcut) {
@@ -1208,10 +1290,15 @@ function ChartComposerSurface({
   });
 
   // Footer registrations compare presentation, so their callbacks must read current actions.
-  const currentActionsRef = useRef({ openSeriesEditor, openResolutionPicker });
-  currentActionsRef.current = { openSeriesEditor, openResolutionPicker };
+  const currentActionsRef = useRef({ openSeriesEditor, openResolutionPicker, stepRange, stepBars });
+  currentActionsRef.current = { openSeriesEditor, openResolutionPicker, stepRange, stepBars };
   const footerSeries = useCallback(() => { void currentActionsRef.current.openSeriesEditor(); }, []);
   const footerResolution = useCallback(() => { void currentActionsRef.current.openResolutionPicker(); }, []);
+  // The step keys as the user has them bound: the footer names each pair once, the menu each key.
+  const rangeChords = CHART_STEP_KEYS.range.map((action) => navigationChord(bindings, action));
+  const barChords = CHART_STEP_KEYS.bars.map((action) => navigationChord(bindings, action));
+  const rangeKeys = keyPair(rangeChords[0], rangeChords[1]);
+  const barKeys = stepSizes.length > 0 ? keyPair(barChords[0], barChords[1]) : null;
   const openIndicators = useCallback((event?: PaneFooterPressEvent) => {
     indicatorsDialogRef.current?.open(footerAnchorPoint(event));
   }, []);
@@ -1302,10 +1389,28 @@ function ChartComposerSurface({
       { id: "series", key: "s", label: "eries", onPress: footerSeries },
       { id: "indicators", key: "i", label: "ndicators", onPress: openIndicators, disabled: indicatorsDisabled },
       { id: "formulas", key: "f", label: "ormulas", onPress: openFormulas, disabled: formulasDisabled },
+      // The pairs only name their keys: each direction is its own entry in the menu below.
+      ...(rangeKeys ? [{ id: "range-step", key: rangeKeys, label: " range", title: "Shorter or Longer Range" }] : []),
       { id: "resolution", key: "b", label: "ars", title: "Bar Size", onPress: footerResolution },
+      ...(barKeys ? [{ id: "bar-size-step", key: barKeys, label: " bar size", title: "Finer or Coarser Bars" }] : []),
       ...(anchorable ? [{ id: "vwap-anchor", key: "v", label: "wap anchor", title: "Anchor VWAP", onPress: footerAnchor }] : []),
     ],
-  }), [delistingKey, savedAt, venueStatusText, loading, pickingAnchor, newestBeyondView, quoteDelay, comparisonGap, dailyReadingText, dailyReadingShort, footerSeries, openIndicators, indicatorsDisabled, openFormulas, formulasDisabled, footerResolution, anchorable, footerAnchor, trade]);
+    menu: [
+      ...(rangeKeys ? [
+        { id: "range-shorter", label: "Shorter Range", accelerator: rangeChords[0], enabled: !!shorterRange,
+          onSelect: () => currentActionsRef.current.stepRange(-1) },
+        { id: "range-longer", label: "Longer Range", accelerator: rangeChords[1], enabled: !!longerRange,
+          onSelect: () => currentActionsRef.current.stepRange(1) },
+      ] : []),
+      ...(barKeys ? [
+        { id: "bars-finer", label: "Finer Bars", accelerator: barChords[0], enabled: !!finerBars,
+          onSelect: () => currentActionsRef.current.stepBars(-1) },
+        { id: "bars-coarser", label: "Coarser Bars", accelerator: barChords[1], enabled: !!coarserBars,
+          onSelect: () => currentActionsRef.current.stepBars(1) },
+      ] : []),
+    ],
+  }), [delistingKey, savedAt, venueStatusText, loading, pickingAnchor, newestBeyondView, quoteDelay, comparisonGap, dailyReadingText, dailyReadingShort, footerSeries, openIndicators, indicatorsDisabled, openFormulas, formulasDisabled, footerResolution, anchorable, footerAnchor, trade,
+    rangeKeys, barKeys, rangeChords[0], rangeChords[1], barChords[0], barChords[1], shorterRange, longerRange, finerBars, coarserBars]);
 
   // A fixed window (a GIP session) highlights no range, so the bar names it.
   const dateWindowLabel = useMemo(() => {
@@ -1418,16 +1523,18 @@ function ChartComposerSurface({
       <QueryBar
         width={width}
         filters={[
-          { id: "range", label: "Range", inline: true, chartRange: rangeReselects,
-            value: spec.viewport.dateWindow ? "" : spec.viewport.range,
-            options: RANGE_OPTIONS,
-            onChange: (value: string) => setRange(value as TimeRange) },
+          // The chart's own keys step the range and the bars (CHART_STEP_KEYS), so the bar registers neither.
+          { id: "range", label: "Range", inline: true, chartRange: rangeReselects, navigation: false,
+            value: spec.viewport.dateWindow ? "" : shownRange,
+            options: rangeOptions(rangeChoices),
+            onChange: (value: string) => setRange(value as ChartRangeChoice) },
           ...genericFilters,
           ...extendedHoursFilters,
           ...totalReturnFilters,
         ]}
         view={resolutionOptions.length > 1 ? {
           label: "Interval",
+          navigation: false,
           value: spec.viewport.resolution,
           options: resolutionOptions,
           onChange: (value: string) => setResolution(value as ChartResolution),
@@ -1481,7 +1588,7 @@ function ChartComposerSurface({
           legendSeries={legendSeries}
           timelineSeries={resolution.timelineSeries}
           panels={spec.panels}
-          viewport={viewport}
+          viewport={chartViewport}
           clipToViewport={!!spec.viewport.dateWindow}
           viewportResetKey={authoredViewportKey}
           width={Math.max(1, width)}
