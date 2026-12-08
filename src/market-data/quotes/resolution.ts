@@ -10,13 +10,17 @@ import type {
 } from "../../types/financials";
 import { mergeQuoteMetadata, quoteMetadataFromQuote } from "./metadata";
 import { resolvePriceBasis } from "../market/price-basis";
+import { futuresContractByCode } from "../futures-board";
 import { hasLikelyQuoteUnitMismatch } from "../../utils/currency-units";
 import { debugLog } from "../../utils/debug-log";
+import { parsePublicTickerKey } from "../../utils/exchanges";
+import { futuresListingVenue } from "../../utils/futures-generic";
 import { dailyNavDate, hasValidQuoteObservationTime, isExtendedHoursExchange, isQuoteStaleForCurrentSession } from "./freshness";
 import { activeUsExtendedHoursSession, isTimestampStaleForExchangeSession } from "../market/freshness";
 import {
   finalizeSessionFields,
   getQuoteContributionKey,
+  isFuturesQuote,
   mergeQuoteContribution,
   normalizeQuoteContribution,
   quoteContributionValues,
@@ -29,6 +33,7 @@ export {
 } from "./contributions";
 
 const quoteResolutionLog = debugLog.createLogger("quote-resolution");
+const FUTURES_BOOK_MAX_SKEW_MS = 3_000;
 
 const PRICE_FIELD_KEYS = [
   "symbol",
@@ -147,6 +152,19 @@ function pickField(
 
 function finitePositiveNumber(value: unknown): value is number {
   return typeof value === "number" && Number.isFinite(value) && value > 0;
+}
+
+function hasFuturesBook(quote: QuoteContribution): boolean {
+  const { bid, ask, bidAskTime, lastUpdated, price } = quote;
+  if ((bid == null && ask == null) || (bid != null && !Number.isFinite(bid)) || (ask != null && !Number.isFinite(ask)) ||
+    (bid != null && ask != null && bid > ask) || quote.futuresPriceKind === "settlement" ||
+    !finitePositiveNumber(lastUpdated) || !finitePositiveNumber(bidAskTime) ||
+    Math.abs(lastUpdated - bidAskTime) > FUTURES_BOOK_MAX_SKEW_MS) return false;
+  if (lastUpdated !== bidAskTime) return true;
+  const { symbol, exchange } = parsePublicTickerKey(quote.symbol);
+  const root = futuresListingVenue(symbol, exchange)?.root;
+  const slack = (futuresContractByCode(root)?.tick ?? 0) * (1 + 1e-8);
+  return (bid == null || price >= bid - slack) && (ask == null || price <= ask + slack);
 }
 
 function buildDailyReferenceCandidates(
@@ -395,16 +413,20 @@ export function resolveCanonicalQuote(
     || !isNav && candidate.priceObservation == null
       && selectedBasis !== null && resolvePriceBasis(candidate.priceBasis, candidate.instrumentType) === selectedBasis;
   const compatiblePriceCandidates = acceptedPriceCandidates.filter(compatiblePrice);
+  const future = isFuturesQuote(priceProvider);
   for (const field of PRICE_FIELD_KEYS) {
     if (field === "price") continue;
-    pickField(resolved, provenance, field, compatiblePriceCandidates);
+    if (future) assignField(resolved, provenance, field, priceProvider);
+    else pickField(resolved, provenance, field, compatiblePriceCandidates);
   }
   const highProvider = pickField(resolved, provenance, "high", compatiblePriceCandidates);
   const lowProvider = pickField(resolved, provenance, "low", compatiblePriceCandidates);
   const rangeProvider = highProvider === lowProvider ? highProvider : undefined;
   assignField(resolved, provenance, "dayRangeBasis", rangeProvider);
   assignField(resolved, provenance, "dayRangeSessionDate", rangeProvider);
-  const bookProvider = compatiblePriceCandidates.find((candidate) => candidate.bid != null || candidate.ask != null);
+  const bookProvider = future
+    ? priceProvider && hasFuturesBook(priceProvider) ? priceProvider : undefined
+    : compatiblePriceCandidates.find((candidate) => candidate.bid != null || candidate.ask != null);
   for (const field of ["bid", "ask", "bidSize", "askSize", "bidAskTime"] as const) {
     if (field !== "bidAskTime" || finitePositiveNumber(bookProvider?.bidAskTime)) assignField(resolved, provenance, field, bookProvider);
   }
@@ -412,7 +434,7 @@ export function resolveCanonicalQuote(
     assignField(resolved, provenance, "lastTradePrice", priceProvider);
     if (finitePositiveNumber(priceProvider.lastTradeTime)) assignField(resolved, provenance, "lastTradeTime", priceProvider);
   }
-  assignDailyChangeFields(resolved, provenance, priceProvider, priceProvider?.futuresPriceKind ? [priceProvider] : compatiblePriceCandidates);
+  assignDailyChangeFields(resolved, provenance, priceProvider, future && priceProvider ? [priceProvider] : compatiblePriceCandidates);
   provenance.price = toProvenance(priceProvider);
 
   const sessionProvider = sessionCandidates[0];

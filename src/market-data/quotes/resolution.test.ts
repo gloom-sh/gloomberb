@@ -11,6 +11,30 @@ import { mergeQuoteContribution, normalizeQuoteContribution } from "./contributi
 import { createTestFinancials, createTestQuote } from "../../test-support/data-provider";
 
 describe("quote-resolution", () => {
+  test("keeps a futures price and move together without borrowing another observation's book", () => {
+    const now = Date.parse("2026-09-10T18:00:00Z");
+    const snapshot = createTestQuote({ symbol: "ESU26.CME", instrumentType: "FUTURE", providerId: "gloomberb-cloud",
+      dataSource: "live", price: 6500, previousClose: 6505, change: -5, lastUpdated: now });
+    const book = { bid: 6499.75, ask: 6500, bidSize: 2, askSize: 3 };
+    const otherRead = { ...snapshot, providerId: "secondary", dataSource: "delayed" as const, price: 6502,
+      previousClose: 6506, ...book, bidAskTime: now - 1_000 };
+    const resolve = (bidAskTime: number | undefined) => resolveCanonicalQuote({
+      cloud: { ...snapshot, ...book, bidAskTime }, secondary: otherRead,
+    }, now).quote;
+    expect(resolve(now - 1_000)).toMatchObject({ price: 6500, change: -5, lastUpdated: now, ...book, bidAskTime: now - 1_000 });
+    expect(resolveCanonicalQuote({ cloud: { ...snapshot, bid: 6510, ask: 6510.25, bidAskTime: now } }, now).quote?.bid).toBeUndefined();
+    for (const bidAskTime of [undefined, now - 3_001, now + 3_001]) {
+      expect(resolve(bidAskTime)).toMatchObject({ price: 6500, change: -5, lastUpdated: now,
+        bid: undefined, ask: undefined, bidSize: undefined, askSize: undefined, bidAskTime: undefined });
+    }
+    const next = mergeQuoteContribution(normalizeQuoteContribution({ ...snapshot, ...book, bidAskTime: now })!, {
+      ...snapshot, price: 6502.5, change: -2.5, lastUpdated: now + 1_000,
+    });
+    expect(resolveCanonicalQuote({ cloud: next, secondary: otherRead }, now + 1_000).quote).toMatchObject({
+      price: 6502.5, change: -2.5, lastUpdated: now + 1_000, bid: undefined, ask: undefined, bidAskTime: undefined,
+    });
+  });
+
   test("a price-only contribution on a published holiday follows the listing venue, not the routing venue", () => {
     const now = Date.parse("2026-11-26T11:28:00Z");
     const latest = createTestQuote({ symbol: "NVDA", listingExchangeName: "NASDAQ", exchangeName: "SMART",

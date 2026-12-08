@@ -9,6 +9,8 @@ import type {
   TickerFinancials,
 } from "../../types/financials";
 import { classifyInstrumentType } from "../../tickers/instrument-kind";
+import { parsePublicTickerKey } from "../../utils/exchanges";
+import { futuresListingVenue } from "../../utils/futures-generic";
 import { quoteTradingDay, reconcileQuoteDayRange } from "./day-range";
 
 const RETAINED_DESCRIPTIVE_FIELDS = ["high52w", "low52w", "marketCap", "name", "instrumentType"] as const;
@@ -140,6 +142,14 @@ export function getQuoteContributionKey(quote: Quote | QuoteContribution): strin
   return inferQuoteProviderId(quote);
 }
 
+export function isFuturesQuote(quote: Quote | undefined): boolean {
+  if (!quote) return false;
+  const { symbol, exchange } = parsePublicTickerKey(quote.symbol);
+  const kind = classifyInstrumentType(quote.instrumentType);
+  return quote.futuresPriceKind != null || kind === "future" || symbol.endsWith("=F")
+    || kind === null && futuresListingVenue(symbol, exchange) != null;
+}
+
 export function normalizeQuoteContribution(
   quote: Quote | QuoteContribution | null | undefined,
 ): QuoteContribution | undefined {
@@ -175,10 +185,10 @@ export function mergeQuoteContribution(
   }
   if (!current) return next;
 
-  // NAV responses are complete dated observations. Never carry an earlier
-  // date or intraday session fields into one, or its marker into a later tick.
-  if (current.priceObservation != null || next.priceObservation != null || current.futuresPriceKind || next.futuresPriceKind) {
-    return { ...next, name: next.name ?? current.name };
+  // NAV and futures prices are dated observations. A new read replaces the old price fields as a set.
+  const future = isFuturesQuote(current) || isFuturesQuote(next);
+  if (current.priceObservation != null || next.priceObservation != null || future) {
+    return { ...next, name: next.name ?? current.name, ...(future ? { instrumentType: next.instrumentType ?? current.instrumentType } : {}) };
   }
 
   const priorBasis = resolvePriceBasis(current.priceBasis, current.instrumentType);
