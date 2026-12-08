@@ -130,6 +130,18 @@ export interface RiskCoverage {
   holdingsShare?: number | null;
   /** Gross value of the cash in the portfolio currency. */
   cashValue?: number;
+  /** Whether the book holds any short position (so gross and net book values differ). */
+  hasShorts?: boolean;
+  /** Basis the basket's returns and tail losses are stated per when `hasShorts` is true. */
+  basketBasis?: "net" | "gross";
+  /** Basis the coverage and left-out book shares divide by when `hasShorts` is true. */
+  shareBasis?: "net" | "gross";
+  /** Net current value of the book (signed holdings plus signed cash) in the portfolio currency. */
+  netMarketValue?: number;
+  /** Net current value of the covered basket (signed qualifying holdings) in the portfolio currency. */
+  netCoveredValue?: number;
+  /** Net current value of cash in the portfolio currency. */
+  netCashValue?: number;
   holdings: number;
   /** Holdings that qualify for the basket. */
   covered: number;
@@ -570,8 +582,16 @@ export function riskCoverageParts(
   const restShare = rest.reduce((sum, row) => sum + (row.share ?? 0), 0);
   const shares = [coverage.share ?? 0, ...named.map((row) => row.share ?? 0), ...(rest.length ? [restShare] : [])];
   const percents = wholePercents(shares);
-  const share = coverage.share == null ? null : `${coverage.unvalued ? "at most " : ""}${percentText(percents[0]!, shares[0]!)} of book`;
-  const basket = `basket ${formatNumber(coverage.coveredValue, 0)} ${coverage.currency}${share ? ` = ${share}` : ""}`;
+  const bookLabel = coverage.hasShorts
+    ? coverage.shareBasis === "net" ? "net book" : "gross book"
+    : "book";
+  const share = coverage.share == null ? null : `${coverage.unvalued ? "at most " : ""}${percentText(percents[0]!, shares[0]!)} of ${bookLabel}`;
+  const basketValue = coverage.hasShorts && coverage.basketBasis === "net" && coverage.netCoveredValue != null
+    ? `net basket ${formatNumber(coverage.netCoveredValue, 0)} ${coverage.currency} (${formatNumber(coverage.coveredValue, 0)} ${coverage.currency} gross)`
+    : coverage.hasShorts
+      ? `gross basket ${formatNumber(coverage.coveredValue, 0)} ${coverage.currency}`
+      : `basket ${formatNumber(coverage.coveredValue, 0)} ${coverage.currency}`;
+  const basket = `${basketValue}${share ? ` = ${share}` : ""}`;
   const items = [
     ...named.map((row, index) => `${row.symbol} ${row.share == null ? "value unknown" : percentText(percents[index + 1]!, row.share)}`),
     ...(rest.length ? [`${rest.length} more${restShare > 0 ? ` ${percentText(percents.at(-1)!, restShare)}` : ""}`] : []),
@@ -621,9 +641,12 @@ const lowerFirst = (text: string) => (/^[A-Z][a-z]/.test(text) ? text[0]!.toLowe
 /** One sentence per holding or cash left out, largest first, naming it and why it is out. */
 export function riskCoverageNotices(coverage: RiskCoverage | undefined): string[] {
   if (!coverage?.leftOut.length) return [];
+  const bookLabel = coverage.hasShorts
+    ? coverage.shareBasis === "net" ? "the net book" : "the gross book"
+    : "the book";
   return coverage.leftOut.map(
     (row) =>
-      `${row.symbol} (${row.share == null ? "value unknown" : `${shareText(row.share)} of the book`}) is excluded from the risk estimate: ${lowerFirst(row.reason.replace(/\.$/, ""))}.`,
+      `${row.symbol} (${row.share == null ? "value unknown" : `${shareText(row.share)} of ${bookLabel}`}) is excluded from the risk estimate: ${lowerFirst(row.reason.replace(/\.$/, ""))}.`,
   );
 }
 /** What an empty portfolio's pane says after "No holdings in this portfolio.": where holdings come from. */
@@ -887,11 +910,34 @@ export function buildPortfolioRisk(
   const marketValue = holdingsValue + cashGross;
   // A short covers its gross value, as it counts in the book.
   const coveredValue = qualifying.reduce((sum, row) => sum + Math.abs(row.value!), 0);
-  const share = marketValue > 0 ? coveredValue / marketValue : null;
   // Whether the basket is most of what is invested: cash is no holding the basket could have taken.
   const holdingsShare = holdingsValue > 0 ? coveredValue / holdingsValue : null;
   const sufficient = qualifying.length > 0 && holdingsShare != null && holdingsShare >= RISK_MIN_COVERAGE;
-  const bookShare = (value: number | null) => value != null && marketValue > 0 ? value / marketValue : null;
+  // Weights renormalize over the covered basket; nothing outside it is approximated into it.
+  const members = sufficient ? qualifying : [];
+  // A hedged basket's returns are stated per its net value, longs less shorts, as a fund states them (a 130/30
+  // book's beta reads about 1.0); only a book whose net is under a tenth of its gross is read per gross exposure.
+  // A long-only basket's net is its gross: nothing changes.
+  const basketScale = basketNetScale(members.map((row) => row.value ?? 0));
+  const signedHoldingValue = (row: PortfolioRiskHolding): number | null =>
+    row.value ?? (row.marketValue == null ? null : row.quantity < 0 ? -row.marketValue : row.marketValue);
+  const hasShorts = holdings.some((row) => row.quantity < 0);
+  const netHoldings = valued.reduce((sum, row) => sum + signedHoldingValue(row)!, 0);
+  const netCash = cashHoldings.reduce((sum, row) => sum + (row.value ?? 0), 0);
+  const netMarketValue = netHoldings + netCash;
+  const netCoveredValue = qualifying.reduce((sum, row) => sum + row.value!, 0);
+  // When the book holds shorts and basket returns are stated per net value, express coverage and cash
+  // shares on the same displayed net book value (longs less shorts plus cash) whenever every part is non-negative.
+  const useNetBookShares = hasShorts
+    && basketScale.basis === "net"
+    && netMarketValue > 0
+    && netCoveredValue >= 0
+    && holdings.filter((row) => row.leftOut != null).every((row) => (signedHoldingValue(row) ?? 0) >= 0)
+    && cashHoldings.every((row) => (row.value ?? 0) >= 0);
+  const shareDenom = useNetBookShares ? netMarketValue : marketValue;
+  const shareCovered = useNetBookShares ? netCoveredValue : coveredValue;
+  const share = shareDenom > 0 ? shareCovered / shareDenom : null;
+  const bookShare = (value: number | null) => value != null && shareDenom > 0 ? value / shareDenom : null;
   const coverage: RiskCoverage = {
     currency: portfolio.currency,
     marketValue,
@@ -900,6 +946,16 @@ export function buildPortfolioRisk(
     holdingsValue,
     holdingsShare,
     cashValue: cashGross,
+    ...(hasShorts
+      ? {
+          hasShorts: true,
+          basketBasis: basketScale.basis,
+          shareBasis: useNetBookShares ? "net" as const : "gross" as const,
+          netMarketValue,
+          netCoveredValue,
+          netCashValue: netCash,
+        }
+      : {}),
     holdings: holdings.length,
     covered: qualifying.length,
     converted: qualifying.filter((row) => resolveCurrencyUnit(row.convertedFrom ?? row.currency).currency !== portfolio.currency).length,
@@ -914,17 +970,15 @@ export function buildPortfolioRisk(
           symbol: row.symbol,
           reason: row.leftOut!,
           value: row.marketValue,
-          share: bookShare(row.marketValue),
+          share: bookShare(useNetBookShares ? signedHoldingValue(row) : row.marketValue),
           ...(row.historyFailed ? { historyFailed: true as const } : {}),
         })),
       ...cashHoldings.map((row): RiskLeftOut => {
         const value = row.value == null ? null : Math.abs(row.value);
-        return { id: row.id, symbol: row.symbol, reason: cashReason(row, portfolio.currency), value, share: bookShare(value), cash: true };
+        return { id: row.id, symbol: row.symbol, reason: cashReason(row, portfolio.currency), value, share: bookShare(useNetBookShares ? row.value : value), cash: true };
       }),
     ].sort((a, b) => (b.value ?? -1) - (a.value ?? -1)),
   };
-  // Weights renormalize over the covered basket; nothing outside it is approximated into it.
-  const members = sufficient ? qualifying : [];
   const basketWeights = members.length ? concentration(members) : null;
   // Each a share of the basket's gross value, signed as its position: a short is a negative weight.
   for (const holding of members) {
@@ -971,10 +1025,6 @@ export function buildPortfolioRisk(
         : [],
     ),
   ];
-  // A hedged basket's returns are stated per its net value, longs less shorts, as a fund states them (a 130/30
-  // book's beta reads about 1.0); only a book whose net is under a tenth of its gross is read per gross exposure.
-  // A long-only basket's net is its gross: nothing changes.
-  const basketScale = basketNetScale(members.map((row) => row.value ?? 0));
   if (basketScale.basis === "gross") notes.push(BASKET_GROSS_NOTE);
   else if (basketScale.factor !== 1)
     notes.push(basketNetNote(coverage.coveredValue / basketScale.factor, coverage.currency));
@@ -1245,7 +1295,7 @@ export function buildPortfolioRisk(
       percentile: row.rank.percentile,
       rSquared: row.regression?.rSquared ?? null,
       detail: row.id === "currency"
-        ? `${currencyShares} of book; ${row.samples} sessions; ${factorFitText(row.regression?.rSquared)}; daily ${account?.pair ?? "FX"} closes`
+        ? `${currencyShares} of ${hasShorts ? "gross book" : "book"}; ${row.samples} sessions; ${factorFitText(row.regression?.rSquared)}; daily ${account?.pair ?? "FX"} closes`
         : `${row.samples} sessions; ${factorFitText(row.regression?.rSquared)}; independent ETF proxy`,
     })),
     // Largest current value first, left-out holdings and each currency's cash in place; unvalued ones last.
@@ -1258,7 +1308,7 @@ export function buildPortfolioRisk(
             id: row.id,
             label: row.symbol,
             value: row.weight == null ? null : row.weight * 100,
-            unit: "% basket",
+            unit: hasShorts ? "% gross basket" : "% basket",
             percentile: null,
             asOf: row.priceAsOf,
             detail: row.leftOut
@@ -1280,7 +1330,7 @@ export function buildPortfolioRisk(
             id: row.id,
             label: row.symbol,
             value: null,
-            unit: "% basket",
+            unit: hasShorts ? "% gross basket" : "% basket",
             percentile: null,
             asOf: bookAsOf,
             // What it is worth in the account currency and what moves it; the value column says it is left out.
@@ -1318,7 +1368,7 @@ export function buildPortfolioRisk(
         unit: "%",
         percentile: null,
         asOf: row.regression?.asOf ?? null,
-        detail: `% of basket; ${row.regression?.samples ?? 0} sessions; R² ${row.regression?.rSquared?.toFixed(2) ?? MISSING_VALUE}; ${row.source}`,
+        detail: `% of ${hasShorts ? `${basketScale.basis} basket` : "basket"}; ${row.regression?.samples ?? 0} sessions; R² ${row.regression?.rSquared?.toFixed(2) ?? MISSING_VALUE}; ${row.source}`,
       })),
       // Dated as the index scenario is: the weights and betas are today's, the window is in the label and the evidence.
       ...(episodeState
@@ -1335,7 +1385,9 @@ export function buildPortfolioRisk(
               unit: "%",
               percentile: null,
               asOf: stresses[0]?.regression?.asOf ?? basket.at(-1)?.dateKey ?? null,
-              detail: replay ? episodeEvidence(replay, portfolio.currency) : `% of basket; ${waiting}; ${episodeWindowText(episode)} closes`,
+              detail: replay
+                ? episodeEvidence(replay, portfolio.currency, hasShorts ? basketScale.basis : undefined)
+                : `% of ${hasShorts ? `${basketScale.basis} basket` : "basket"}; ${waiting}; ${episodeWindowText(episode)} closes`,
               ...(marker ? { marker } : {}),
             };
           })
@@ -1379,7 +1431,9 @@ export function buildPortfolioRisk(
           unit: portfolio.currency,
           percentile: null,
           asOf: performanceEstimate.points.at(-1)?.date ?? null,
-          detail: "Today's holdings at daily closes; cash held flat; not account performance",
+          detail: hasShorts
+            ? "Today's net holdings at daily closes plus cash held flat; not account performance"
+            : "Today's holdings at daily closes; cash held flat; not account performance",
         }] : [],
     attribution: attribution
       ? attribution.rows.map((row) => ({
@@ -1451,7 +1505,7 @@ export function buildPortfolioRisk(
       : [],
   };
   // Concentration is of the priced holdings, cash aside, and says so with the value it divides.
-  const holdingsBase = book ? `Share of ${formatNumber(book.gross, 0)} ${portfolio.currency} in priced holdings, cash aside` : "";
+  const holdingsBase = book ? `Share of ${formatNumber(book.gross, 0)} ${portfolio.currency}${hasShorts ? " gross" : ""} in priced holdings, cash aside` : "";
   if (book)
     rows.holdings.unshift(
       {

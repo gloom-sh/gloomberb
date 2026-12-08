@@ -6,9 +6,15 @@ import { Box, Text, TextAttributes, useUiCapabilities } from "../../../../ui";
 import type { TicketViewModel } from "./ticket";
 import { strategyLegLabel } from "./strategy";
 import { orderEstimatePrice } from "./orders-data";
+import { heldCurrencyUnit } from "../../../../utils/currency-units";
+import { formatMarketCostWithCurrency } from "../../../../market-data/market/format";
 
 export const ticketNumber = (value: number | undefined) => value === undefined || !Number.isFinite(value) ? "Unavailable" : value.toLocaleString("en-US", { maximumFractionDigits: 4 });
-export const ticketMoney = (value: number | undefined, currency = "USD") => value === undefined || !Number.isFinite(value) ? "Not reported" : new Intl.NumberFormat("en-US", { style: "currency", currency, maximumFractionDigits: 2 }).format(value);
+export const ticketMoney = (value: number | undefined, currency = "USD") => {
+  if (value === undefined || !Number.isFinite(value)) return "Not reported";
+  if (heldCurrencyUnit(currency).divisor !== 1) return formatMarketCostWithCurrency(value, currency);
+  return new Intl.NumberFormat("en-US", { style: "currency", currency, maximumFractionDigits: 2 }).format(value);
+};
 /** A preview figure: "Not available" when the broker said it gives none for this order, never a zero. */
 export const ticketImpactMoney = (preview: TicketViewModel["preview"], value: number | undefined, currency = "USD") =>
   value === undefined && preview?.impactSource === "unavailable" ? "Not available" : ticketMoney(value, currency);
@@ -70,8 +76,10 @@ export function TicketOrderSummary({ model: m, width, compact = false, receipt =
   const c = useThemeColors(); const draft = m.draft; const account = m.accounts.find((a) => a.accountId === m.accountId);
   // A ticker opened by its symbol alone can carry an empty currency, which no formatter takes.
   const currency = draft?.contract.currency || account?.currency || "USD";
+  const unitInfo = heldCurrencyUnit(currency);
+  const totalCurrency = unitInfo.currency || currency;
   const px = draft ? orderEstimatePrice(draft, m.quote) : undefined;
-  const total = m.phase === "result" ? m.preview?.estimatedCost === undefined ? undefined : Math.abs(m.preview.estimatedCost) : draft && px !== undefined ? px * draft.quantity * Number(draft.contract.multiplier ?? 1) : undefined;
+  const total = m.phase === "result" ? m.preview?.estimatedCost === undefined ? undefined : Math.abs(m.preview.estimatedCost) : draft && px !== undefined ? px * draft.quantity * Number(draft.contract.multiplier ?? 1) / unitInfo.divisor : undefined;
   const strategy = !!draft?.legs?.length;
   const unit = strategy ? "spreads" : draft?.contract.secType === "OPT" ? "contracts" : "shares";
   // A spread changes each leg's position, which its legs list.
@@ -90,7 +98,7 @@ export function TicketOrderSummary({ model: m, width, compact = false, receipt =
   </Box>;
   if (compact) return <Box flexDirection="row" justifyContent="space-between" paddingX={1} backgroundColor={c.panel}>
     <Text fg={sideColor} attributes={TextAttributes.BOLD}>{`${draft?.action ?? "BUY"} ${ticketNumber(draft?.quantity)} ${m.symbol}`}</Text>
-    <Text fg={c.textBright} attributes={TextAttributes.BOLD}>{`Est. ${ticketMoney(total, currency)}`}</Text>
+    <Text fg={c.textBright} attributes={TextAttributes.BOLD}>{`Est. ${ticketMoney(total, totalCurrency)}`}</Text>
   </Box>;
   const rowWidth = width;
   if (receipt) return <TicketSection width={width} title="Account impact" selectable>
@@ -115,7 +123,7 @@ export function TicketOrderSummary({ model: m, width, compact = false, receipt =
   return <TicketSection width={width} title="Order summary" selectable>
     <TicketOrderHeadline model={m} large />
     <Text fg={c.textDim}>{`${draft?.orderClass === "oco" ? "OCO" : ticketTypeName[draft?.orderType ?? "LMT"]}${draft?.orderClass === "bracket" ? " with take profit / stop loss" : ""} · ${ticketTifName[draft?.tif ?? "DAY"] ?? draft?.tif}${draft?.outsideRth ? " · Outside RTH" : ""}`}</Text>
-    <Box flexDirection="column" paddingY={1}><Text fg={c.textDim}>Estimated order value</Text><FigureText>{ticketMoney(total, currency)}</FigureText></Box>
+    <Box flexDirection="column" paddingY={1}><Text fg={c.textDim}>Estimated order value</Text><FigureText>{ticketMoney(total, totalCurrency)}</FigureText></Box>
     {strategy ? <TicketLegs model={m} width={rowWidth} /> : null}
     <TicketReceiptRow label="Quantity" value={`${ticketNumber(draft?.quantity)} ${unit}`} width={rowWidth} />
     <TicketReceiptRow label={strategy ? draft?.action === "SELL" ? "Net credit" : "Net debit" : "Price"} value={draft?.orderType === "MKT" ? "At market" : ticketMoney(px, currency)} width={rowWidth} />

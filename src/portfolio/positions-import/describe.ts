@@ -4,6 +4,7 @@
  * makes, and each row's shares, cost and status.
  */
 import { formatMarketCost, formatMarketCostWithCurrency, formatMarketQuantity, withCurrencyMinorDigits } from "../../market-data/market/format";
+import { heldCurrencyUnit } from "../../utils/currency-units";
 import { BROKER_LAYOUTS } from "./brokers";
 import { POSITIONS_LAYOUT_NAMES, type PositionsLayoutId } from "./parse";
 import { sameCost, type PositionsImportRow } from "./plan";
@@ -56,7 +57,7 @@ export function positionsImportShares(row: PositionsImportRow): string {
 export function positionsImportCost(row: PositionsImportRow, { withCurrency = false }: { withCurrency?: boolean } = {}): string {
   if (row.avgCost === null) return "—";
   const options = { assetCategory: row.ticker.metadata.assetCategory };
-  const cost = withCurrency
+  const cost = withCurrency || heldCurrencyUnit(row.currency).divisor !== 1
     ? formatMarketCostWithCurrency(row.avgCost, row.currency, options)
     : formatMarketCost(row.avgCost, withCurrencyMinorDigits(options, row.currency));
   return row.keptCost ? `${cost} (kept)` : cost;

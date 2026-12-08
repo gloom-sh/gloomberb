@@ -23,6 +23,9 @@ import { overlayScreenerQuoteEntries } from "../../../../market-data/quotes/scre
 import { buildQuoteKey } from "../../../../market-data/selectors";
 import type { QueryEntry } from "../../../../market-data/result-types";
 import { createTestFinancials, createTestQuote } from "../../../../test-support/data-provider";
+import { listOnboardingPositions } from "../../../../components/onboarding/wizard-model";
+import { positionsImportCost } from "../../../../portfolio/positions-import/describe";
+import { ticketMoney } from "../../broker/broker-trading/ticket-parts";
 import { setReaderClockZone } from "../../../../utils/utc-time";
 
 // The expected times are UTC's: every test reads them there, whatever the host's zone.
@@ -1172,4 +1175,51 @@ test("allocationSummaryRows populates TOTAL row matching each column's basis (si
   }).find((row) => row.id === "total")!;
   expect(periodPending.cells.pnl).toBeUndefined();
   expect(periodPending.cells.pnl_pct).toBeUndefined();
+});
+
+test("minor-unit costs (GBp, ZAc, ILA) keep their unit in PF, onboarding setup, import preview, and trade ticket", () => {
+  const avgCostColumn: ColumnConfig = { id: "avg_cost", label: "AVG COST", width: 10, align: "right", format: "currency" };
+  const cases = [
+    { symbol: "VOD:LSE", exchange: "LSE", costCcy: "GBp", quoteCcy: "GBP", expectedCell: "75.50p", expectedMajor: "GBP" },
+    { symbol: "NPN:JSE", exchange: "JSE", costCcy: "ZAc", quoteCcy: "ZAR", expectedCell: "75.50c", expectedMajor: "ZAR" },
+    { symbol: "TEVA:TASE", exchange: "TASE", costCcy: "ILA", quoteCcy: "ILS", expectedCell: "ILA75.50", expectedMajor: "ILS" },
+  ] as const;
+
+  for (const item of cases) {
+    const ticker = createTestTicker(item.symbol, item.symbol, {
+      exchange: item.exchange,
+      currency: item.quoteCcy,
+      portfolios: ["main"],
+      positions: [{ portfolio: "main", shares: 10_000, avgCost: 75.5, currency: item.costCcy, broker: "manual" }],
+    });
+    const financials = createFinancials({
+      quote: { symbol: item.symbol, price: 1.0845, currency: item.quoteCcy, change: 0.02, changePercent: 2.1, previousClose: 1.0645 },
+    });
+    expect(getColumnValue(avgCostColumn, ticker, financials, defaultColumnContext).text).toBe(item.expectedCell);
+
+    // Onboarding setup before a quote arrives: value divides by 100 into major currency (10,000 * 75.5 / 100 = 7,550).
+    const rows = listOnboardingPositions([ticker], "main", () => undefined);
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({
+      currency: item.expectedMajor,
+      costCurrency: item.costCcy,
+      avgCost: 75.5,
+      value: 7_550,
+    });
+
+    // Positions import preview and broker ticket preserve the minor unit instead of formatting as major currency.
+    expect(positionsImportCost({
+      ticker,
+      shares: 10_000,
+      avgCost: 75.5,
+      currency: item.costCcy,
+      keptCost: false,
+      heldShares: null,
+      heldLots: 0,
+      heldAvgCost: null,
+      heldDate: null,
+      dateAcquired: null,
+    } as Parameters<typeof positionsImportCost>[0])).toBe(item.expectedCell);
+    expect(ticketMoney(75.5, item.costCcy)).toBe(item.expectedCell);
+  }
 });

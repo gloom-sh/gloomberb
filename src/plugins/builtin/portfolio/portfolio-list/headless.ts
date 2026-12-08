@@ -111,7 +111,7 @@ const unitMoney = (currencyKey: string) => (value: unknown, row: HeadlessPaneRow
  */
 const avgCostText = (value: unknown, row: HeadlessPaneRow) => {
   const held = textOf(row.positionCurrency);
-  return typeof value === "number" && held && held !== textOf(row.priceCurrency)
+  return typeof value === "number" && held && (held !== textOf(row.priceCurrency) || heldCurrencyUnit(held).divisor !== 1)
     ? formatMarketCostWithCurrency(value, held, { assetCategory: textOf(row.assetCategory) })
     : unitMoney("positionCurrency")(value, row);
 };

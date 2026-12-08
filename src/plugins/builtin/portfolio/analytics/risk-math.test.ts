@@ -14,7 +14,7 @@ import type { DatedReturn } from "../../../../portfolio/return-metrics";
 import { fetchPortfolioRiskMarket, RISK_FACTOR_INSTRUMENTS } from "./risk-client";
 import { isVenueTradingDay } from "../../../../market-data/market/freshness";
 import { accountFxPair, riskConversion } from "./risk-fx";
-import { buildPortfolioRisk, portfolioRiskRequests } from "./risk-model";
+import { buildPortfolioRisk, portfolioRiskRequests, riskCoverageLine, riskCoverageNotices } from "./risk-model";
 import { loadPortfolioOptionBook, portfolioOptionGreeks } from "./risk-options";
 import { comparePortfolioSectors } from "./risk-sectors";
 import type { ScenarioLoaderDependencies } from "../../derivatives/options-scenario/client";
@@ -575,4 +575,137 @@ test("PORT keeps broker option snapshot value when no batch quote arrives and ne
   const oprModel = buildPortfolioRisk(portfolio, [stock, brokerPut, adjustedPut], oprMarket);
   expect(oprModel.coverage.leftOut.find((row) => row.symbol === "AVGO270319P00290000")?.value).toBeCloseTo(500, 6);
   expect(oprModel.coverage.holdingsValue).toBeCloseTo(31_718 + 500, 6);
+});
+
+test("PORT with shorts labels gross and net consistently and bases cash share on displayed net book", () => {
+  const days = Array.from({ length: 70 }, (_, index) => {
+    const date = new Date(Date.UTC(2026, 7, 1 + index));
+    return date.toISOString().slice(0, 10);
+  });
+  const makeReturns = (seed: number): DatedReturn[] =>
+    days.slice(1).map((dateKey, index) => ({
+      startDateKey: days[index]!,
+      dateKey,
+      value: ((index % 7) - 3) * 0.006 * seed + 0.001,
+    }));
+  const makeCloses = (endPrice: number) =>
+    days.map((date, index) => ({ date, close: endPrice * (0.95 + (index / days.length) * 0.05) }));
+
+  const portfolio: Portfolio = { id: "test", name: "Test", currency: "HKD", cash: { amount: 1_234_567.89, currency: "HKD" } };
+  const longTicker: TickerRecord = {
+    metadata: {
+      ticker: "0700:HKEX",
+      name: "Tencent Holdings Limited",
+      exchange: "HKEX",
+      currency: "HKD",
+      portfolios: ["test"],
+      watchlists: [],
+      tags: [],
+      custom: {},
+      positions: [{ portfolio: "test", shares: 40_000, avgCost: 350, currency: "HKD", broker: "manual" }],
+    },
+  };
+  const shortTicker: TickerRecord = {
+    metadata: {
+      ticker: "2800:HKEX",
+      name: "Tracker Fund Of Hong Kong",
+      exchange: "HKEX",
+      currency: "HKD",
+      portfolios: ["test"],
+      watchlists: [],
+      tags: [],
+      custom: {},
+      positions: [{ portfolio: "test", shares: -418_500, avgCost: 20, currency: "HKD", side: "short", broker: "manual" }],
+    },
+  };
+  const usdHkdCloses = Object.fromEntries(days.map((date) => [date, 1 / 7.8338]));
+  const market = {
+    histories: [
+      {
+        instrument: { symbol: "0700", exchange: "HKEX" },
+        quote: { symbol: "0700", currency: "USD", price: 339.2 / 7.8338, lastUpdated: Date.parse("2026-12-07T08:08:00Z") },
+        converted: { currency: "HKD", fxBridged: [] },
+        returns: makeReturns(1.4),
+        closes: makeCloses(339.2 / 7.8338),
+        asOf: days.at(-1)!,
+        error: null,
+      },
+      {
+        instrument: { symbol: "2800", exchange: "HKEX" },
+        quote: { symbol: "2800", currency: "USD", price: 22.5 / 7.8338, lastUpdated: Date.parse("2026-12-07T08:08:00Z") },
+        converted: { currency: "HKD", fxBridged: [] },
+        returns: makeReturns(0.9),
+        closes: makeCloses(22.5 / 7.8338),
+        asOf: days.at(-1)!,
+        error: null,
+      },
+      ...RISK_FACTOR_INSTRUMENTS.map((instrument) => ({
+        instrument,
+        quote: { symbol: instrument.symbol, currency: "USD", price: 100, lastUpdated: Date.parse("2026-12-07T21:00:00Z") },
+        returns: makeReturns(1),
+        closes: makeCloses(100),
+        asOf: days.at(-1)!,
+        error: null,
+      })),
+    ],
+    accountFx: {
+      currency: "HKD",
+      pair: "USD/HKD",
+      closes: usdHkdCloses,
+      first: days[0]!,
+      asOf: days.at(-1)!,
+      error: null,
+    },
+    fxRates: { HKD: 1 / 7.8338 },
+    yields: null,
+    volatility: null,
+    warnings: [],
+    fetchedAt: "2026-12-08T00:40:00Z",
+  } as unknown as Parameters<typeof buildPortfolioRisk>[2];
+
+  const model = buildPortfolioRisk(portfolio, [longTicker, shortTicker], market);
+  // Long 13,568,000 HKD, Short -9,416,250 HKD -> Net holdings 4,151,750 HKD, Gross holdings 22,984,250 HKD, Cash 1,234,567.89 HKD -> Net book 5,386,317.89 HKD.
+  const expectedNetBook = 13_568_000 - 9_416_250 + 1_234_567.89;
+  const expectedCashShare = 1_234_567.89 / expectedNetBook;
+  expect(model.coverage.hasShorts).toBe(true);
+  expect(model.coverage.basketBasis).toBe("net");
+  expect(model.coverage.shareBasis).toBe("net");
+  expect(model.coverage.netCoveredValue).toBeCloseTo(4_151_750, 0);
+  expect(model.coverage.netMarketValue).toBeCloseTo(expectedNetBook, 0);
+  expect(model.coverage.leftOut.find((row) => row.cash)?.share).toBeCloseTo(expectedCashShare, 4);
+
+  const line = riskCoverageLine(model.coverage)!;
+  expect(line).toContain("net basket 4,151,750 HKD (22,984,250 HKD gross)");
+  expect(line).toContain("77% of net book; left out: HKD cash 23%");
+  const notices = riskCoverageNotices(model.coverage);
+  expect(notices[0]).toContain(`${(expectedCashShare * 100).toFixed(1)}% of the net book`);
+
+  // VaR basis uses the same net basket line, and holdings/stress/factors label gross vs net clearly.
+  const varRow = model.rows.risk.find((row) => row.id === "var")!;
+  expect(varRow.basis).toContain("net basket 4,151,750 HKD (22,984,250 HKD gross) = 77% of net book");
+  expect(model.rows.holdings.find((row) => row.id === "top")?.detail).toContain("gross in priced holdings");
+  expect(model.rows.holdings.find((row) => row.label === "0700")?.unit).toBe("% gross basket");
+  expect(model.rows.stress[0]?.detail).toContain("% of net basket");
+  expect(model.rows.factors.find((row) => row.id === "currency")?.detail).toContain("of gross book");
+
+  // Market-neutral book (net < 10% of gross) labels gross basket and gross book consistently.
+  const neutralShort: TickerRecord = {
+    ...shortTicker,
+    metadata: {
+      ...shortTicker.metadata,
+      positions: [{ portfolio: "test", shares: -600_000, avgCost: 20, currency: "HKD", side: "short", broker: "manual" }],
+    },
+  };
+  const neutral = buildPortfolioRisk(portfolio, [longTicker, neutralShort], market);
+  expect(neutral.coverage.basketBasis).toBe("gross");
+  expect(neutral.coverage.shareBasis).toBe("gross");
+  expect(riskCoverageLine(neutral.coverage)).toContain("gross basket");
+  expect(riskCoverageLine(neutral.coverage)).toContain("of gross book");
+  expect(riskCoverageNotices(neutral.coverage)[0]).toContain("of the gross book");
+
+  // Long-only control keeps the existing wording unchanged.
+  const longOnly = buildPortfolioRisk(portfolio, [longTicker], market);
+  expect(longOnly.coverage.hasShorts).toBeUndefined();
+  expect(riskCoverageLine(longOnly.coverage)).toMatch(/^basket 13,568,000 HKD = \d+% of book;/);
+  expect(riskCoverageNotices(longOnly.coverage)[0]).toContain("of the book");
 });

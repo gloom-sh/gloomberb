@@ -114,10 +114,10 @@ export function movesText(value: number | null): string {
   return /[1-9]/.test(text) ? `${value > 0 ? "+" : ""}${text}` : "0.00";
 }
 
-/** A meeting's odds of a move, `62% hike`; above 100% more than one move is priced at that meeting. */
+/** A meeting's odds of a move, `62% hike`; capped at 100% when more than one 25bp move is priced. */
 export function moveOddsText(step: number | null): string {
   if (step == null || !Number.isFinite(step)) return MISSING_VALUE;
-  const percent = Math.round(Math.abs(step) * 100);
+  const percent = Math.min(100, Math.round(Math.abs(step) * 100));
   return percent === 0 ? "0%" : `${percent}% ${step > 0 ? "hike" : "cut"}`;
 }
 
