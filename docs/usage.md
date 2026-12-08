@@ -31,7 +31,7 @@ Run `HELP` inside the app for a searchable index of every command and shortcut, 
 - A watchlist's **As of** column dates each price separately, even when markets close at different times.
 - Track holdings in manual portfolios (`PF`) or connect brokerages in `BR` (SnapTrade, Interactive Brokers, Public, Robinhood, SimpleFIN, and external broker plugins).
 - Import positions from broker CSV exports or 13F filings via the portfolio pane menu.
-- Multi-currency portfolios convert into your `baseCurrency` (`gloom config set baseCurrency EUR`), track cash, dividends/DRIP, short positions, and target-weight rebalancing.
+- Multi-currency portfolios convert into your base currency, track cash, dividends/DRIP, short positions, and target-weight rebalancing. Set it with **Base Currency** in the command bar or the portfolio pane menu (or `gloom config set baseCurrency EUR`); totals switch at once. **New Portfolio** can give a portfolio its own currency instead (`gloom portfolio create Thai --currency THB`).
 - See [Trading](trading.md) for placing and managing broker orders.
 
 ## CLI
