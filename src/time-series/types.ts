@@ -1,4 +1,4 @@
-import type { ChartResolution, CustomChartResolution, TimeRange } from "./range";
+import type { ChartResolution, CustomChartResolution, ShortTimeRange, TimeRange } from "./range";
 import type { ChartResolutionSupport, ManualChartResolution } from "./resolution";
 import type { InstrumentRef } from "../market-data/request-types";
 import type { SeriesAttribution } from "../series/types";
@@ -101,6 +101,11 @@ export interface ChartPanelSpec {
 
 export interface ChartViewportSpec {
   range: TimeRange;
+  /**
+   * Opens a 1D chart on the newest hour (1H) or four hours (4H) of its session. Only with `range` 1D
+   * and neither a date window nor a period count; the bars loaded are 1D's.
+   */
+  shortRange?: ShortTimeRange;
   resolution: ChartResolution;
   dateWindow?: { start: string; end: string; endAtLatestObservation?: boolean; returnPeriod?: "YTD" };
   /** Optional latest-observation cap, useful for period-based financial views. */

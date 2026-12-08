@@ -273,14 +273,17 @@ function omittedTerminalFilters(
 }
 
 /**
- * Whether a terminal strip draws its keys: a strip with one for every option
- * (chart ranges' 1 to 8). Keys on a few options step from the active one (OMON's
- * `[` and `]` either side of its expiry); they move with it, and as `]:Nov 16`
- * read as part of the date (review, 12 Nov 2026), so they stay in the pane menu
- * and the desktop's tooltip.
+ * Whether a terminal strip draws its keys: a strip with one for every option, or
+ * with digits that stay on their options (a chart's 1 to 8 for 1D to ALL, beside
+ * the 1H and 4H that have none). Keys on a few options step from the active one
+ * (OMON's `[` and `]` either side of its expiry); they move with it, and as
+ * `]:Nov 16` read as part of the date (review, 12 Nov 2026), so they stay in the
+ * pane menu and the desktop's tooltip.
  */
 function keyedStrip(options: readonly { hint?: string }[]): boolean {
-  return options.length > 0 && options.every((option) => option.hint);
+  const keyed = options.filter((option) => option.hint);
+  return keyed.length > 0
+    && (keyed.length === options.length || keyed.every((option) => /^\d$/.test(option.hint!)));
 }
 
 /** Beyond this many options a terminal strip scrolls instead of segmenting. */
@@ -289,7 +292,7 @@ const TERMINAL_SEGMENT_LIMIT = 6;
 /**
  * Terminal rendering of an inline filter or view: segments for a few short
  * options, a scrolling tab strip for many (expiries, chart ranges). Keys
- * prefix the label ("1:1D") where every option has one (keyedStrip).
+ * prefix the labels ("1:1D") of a keyed strip (keyedStrip).
  */
 function TerminalChoiceStrip({
   options,
@@ -307,7 +310,7 @@ function TerminalChoiceStrip({
   const keyed = keyedStrip(options);
   const labelled = options.map((option) => ({
     value: option.value,
-    label: keyed ? `${option.hint}:${option.label}` : option.label,
+    label: keyed && option.hint ? `${option.hint}:${option.label}` : option.label,
     disabled: option.disabled,
   }));
   if (options.length > TERMINAL_SEGMENT_LIMIT) {

@@ -13,10 +13,22 @@ import { extractPriceSeries } from "../../../../time-series/market";
 import { chartComposerModule } from ".";
 import { chartBarStatuses } from "./bar-status";
 import type { ChartPaneModel } from "./headless";
-import { buildIntradayPriceChartPreset } from "./presets";
-import { parseChartSpec } from "./chart-spec";
+import { buildIntradayPriceChartPreset, buildPriceChartPreset } from "./presets";
+import { parseChartInteractionViewport, parseChartSpec } from "./chart-spec";
 import { sessionRangeReport } from "./session-range";
 import { setReaderClockZone } from "../../../../utils/utc-time";
+import { resolveKeybindings } from "../../../../app/keybindings";
+import type { KeyEventLike } from "../../../../react/input";
+import {
+  adjacentChartRange,
+  chartRangeChoices,
+  openingSessionViewport,
+  readableCandleCount,
+  sessionBarTimes,
+  withChartRange,
+} from "./chart-range";
+import { resolveChartComposerShortcut } from "./shortcuts";
+import { chartAuthoredViewportKey, runtimeViewportFromSetting } from "./viewport-key";
 
 // The expected times are UTC's: every test reads them there, whatever the host's zone.
 beforeEach(() => setReaderClockZone("UTC"));
@@ -286,4 +298,118 @@ test("G's summary reads each series' latest observation under --limit and --tail
   } finally {
     setSystemTime();
   }
+});
+
+test("1H and 4H are the hours of the 1D session, on a market series' own prices; a step stops at either end", () => {
+  const hours = chartRangeChoices(true);
+  expect(hours).toEqual(["1H", "4H", "1D", "1W", "1M", "3M", "6M", "1Y", "5Y", "ALL"]);
+  expect(chartRangeChoices(false)).not.toContain("4H");
+  expect(adjacentChartRange(hours, "1D", -1)).toBe("4H");
+  expect(adjacentChartRange(hours, "4H", -1)).toBe("1H");
+  expect(adjacentChartRange(hours, "1H", 1)).toBe("4H");
+  expect(adjacentChartRange(hours, "1H", -1)).toBeNull();
+  expect(adjacentChartRange(hours, "ALL", 1)).toBeNull();
+  expect(adjacentChartRange(chartRangeChoices(false), "1D", -1)).toBeNull();
+  // A chart left on 4H whose series no longer has a session steps out to 1D.
+  expect(adjacentChartRange(chartRangeChoices(false), "4H", 1)).toBe("1D");
+  // The hours load the session's bars; another range drops them, and a range drops a date window or period count.
+  const windowed = { range: "1M" as const, resolution: "1m" as const, maxPoints: 20, dateWindow: { start: "2026-10-01", end: "2026-10-20" }, extendedHours: true };
+  expect(withChartRange(windowed, "4H")).toEqual({ range: "1D", shortRange: "4H", resolution: "1m", extendedHours: true });
+  expect(withChartRange({ range: "1D", shortRange: "1H", resolution: "auto" }, "1W")).toEqual({ range: "1W", resolution: "auto" });
+});
+
+test("the view keys step a chart wherever they are bound: { } its bars, ( ) its range; 1-8 still pick 1D to ALL", () => {
+  const key = (name: string, extra: Partial<KeyEventLike> = {}): KeyEventLike => ({
+    key: name, name, sequence: name, ctrl: false, shift: false, alt: false, meta: false,
+    preventDefault: () => {}, stopPropagation: () => {}, ...extra,
+  });
+  const defaults = resolveKeybindings(undefined);
+  const press = (event: KeyEventLike, bindings = defaults) => resolveChartComposerShortcut(event, 8, bindings);
+  expect(press(key("{"))).toEqual({ type: "step-bars", direction: -1 });
+  expect(press(key("}", { shift: true }))).toEqual({ type: "step-bars", direction: 1 });
+  expect(press(key("("))).toEqual({ type: "step-range", direction: -1 });
+  expect(press(key(")", { shift: true }))).toEqual({ type: "step-range", direction: 1 });
+  expect(press(key("pageup", { alt: true }))).toEqual({ type: "step-range", direction: -1 });
+  expect(press(key("1"))).toEqual({ type: "range", index: 0 });
+  expect(press(key("8"))).toEqual({ type: "range", index: 7 });
+  expect(press(key("b"))).toBe("resolution");
+  // Typing in a field, or a key another handler took, steps nothing.
+  expect(press(key("(", { targetEditable: true }))).toBeNull();
+  expect(press(key(")", { defaultPrevented: true }))).toBeNull();
+  const rebound = resolveKeybindings({ actions: { "navigate-prev-view": "Alt+Left", "navigate-next-view": "Alt+Right" } });
+  expect(press(key("left", { alt: true }), rebound)).toEqual({ type: "step-bars", direction: -1 });
+  expect(press(key("{"), rebound)).toBeNull();
+});
+
+test("an untouched 1D chart opens on candles wide enough to read, and 1H or 4H on the session's newest hours", () => {
+  // A New York session of one-minute bars, 09:30 to 15:59.
+  const open = Date.parse("2026-12-07T14:30:00Z");
+  const times = Array.from({ length: 390 }, (_, index) => open + index * 60_000);
+  const session = { start: new Date(times[0]!), end: new Date(times.at(-1)!) };
+  const startOf = (viewport: { start: Date } | undefined) => viewport?.start.toISOString();
+  // The newest hour is 60 bars from 15:00; four hours from 12:00. The end stays on the newest bar.
+  expect(startOf(openingSessionViewport(session, times, "1H", null))).toBe("2026-12-07T20:00:00.000Z");
+  expect(startOf(openingSessionViewport(session, times, "4H", null))).toBe("2026-12-07T17:00:00.000Z");
+  expect(openingSessionViewport(session, times, "1H", null)?.end).toBe(session.end);
+  // A 1440-pixel window cannot draw all 390 at a readable width; a wide one can, and opens on the whole session.
+  const laptop = readableCandleCount(180, 8);
+  expect(laptop).toBeLessThan(390);
+  expect(readableCandleCount(300, 8)).toBeGreaterThanOrEqual(390);
+  expect(readableCandleCount(4, 8)).toBe(2);
+  const opened = openingSessionViewport(session, times, undefined, laptop)!;
+  expect(times.filter((time) => time >= opened.start.getTime())).toHaveLength(laptop);
+  expect(opened.end).toBe(session.end);
+  expect(openingSessionViewport(session, times, undefined, 400)).toBe(session);
+  // A line reads at any density, so only the hours cut it; four hours of candles in a narrow pane cut to fit.
+  expect(openingSessionViewport(session, times, undefined, null)).toBe(session);
+  const narrow = openingSessionViewport(session, times, "4H", 100)!;
+  expect(times.filter((time) => time >= narrow.start.getTime())).toHaveLength(100);
+  // Twenty minutes into a session the newest hour is all of it; a chart of daily bars is left alone.
+  const early = { start: session.start, end: new Date(times[19]!) };
+  expect(openingSessionViewport(early, times.slice(0, 20), "1H", laptop)).toBe(early);
+  expect(openingSessionViewport(session, [], "1H", laptop)).toBe(session);
+});
+
+test("the bars a 1D chart opens on are its first shown market series' intraday ones", () => {
+  const bars = (minutes: number[]) => minutes.map((minute) => {
+    const date = new Date(Date.UTC(2026, 11, 7, 15, minute));
+    return { date, observedAt: date, value: 1, close: 1 };
+  });
+  type SessionSeries = Parameters<typeof sessionBarTimes>[0][number];
+  const series = (fields: Partial<SessionSeries>): SessionSeries => ({
+    observationKind: "market", style: "candles", historyResolution: "1m", points: bars([0, 1, 2]), ...fields,
+  });
+  expect(sessionBarTimes([series({})])).toEqual({ times: bars([0, 1, 2]).map(({ date }) => date.getTime()), candles: true });
+  // A line's bars set the hours but no width; candles beside it set both.
+  expect(sessionBarTimes([series({ style: "line" })]).candles).toBe(false);
+  expect(sessionBarTimes([series({ style: "line", points: bars([0]) }), series({ points: bars([5, 6]) })]).times).toHaveLength(2);
+  // Hidden series, daily bars and series with no bars are not the session's.
+  expect(sessionBarTimes([series({ hidden: true })]).times).toEqual([]);
+  expect(sessionBarTimes([series({ historyResolution: "1d" })]).times).toEqual([]);
+  expect(sessionBarTimes([series({ historyResolution: "1h", barSize: "2h" })]).times).toHaveLength(3);
+  expect(sessionBarTimes([series({ observationKind: "dataset" })]).times).toEqual([]);
+});
+
+test("a pan saved before the 1H and 4H ranges still restores, and 1H, 4H and 1D each keep their own", () => {
+  const gp = buildPriceChartPreset("AAPL");
+  // The key builds before 1H and 4H saved for GP AAPL: no shortRange in it.
+  const saved = parseChartInteractionViewport({
+    authoredViewportKey: '{"range":"5Y","resolution":"auto","dateWindow":null,"maxPoints":null,'
+      + '"sources":[["aapl-market-ohlcv-1","security","AAPL","","market.ohlcv","auto",""]]}',
+    start: "2024-01-02T00:00:00.000Z",
+    end: "2025-06-30T00:00:00.000Z",
+    adaptive: false,
+  });
+  expect(runtimeViewportFromSetting(saved, chartAuthoredViewportKey(gp))?.requestViewport).toEqual({
+    start: new Date("2024-01-02T00:00:00.000Z"),
+    end: new Date("2025-06-30T00:00:00.000Z"),
+  });
+  // The hours of a session are charts of their own: a view saved on one comes back on it alone.
+  const [day, fourHours, hour] = (["1D", "4H", "1H"] as const)
+    .map((range) => chartAuthoredViewportKey({ ...gp, viewport: withChartRange(gp.viewport, range) }));
+  expect(new Set([day, fourHours, hour]).size).toBe(3);
+  const savedOnFourHours = { ...saved!, authoredViewportKey: fourHours! };
+  expect(runtimeViewportFromSetting(savedOnFourHours, fourHours!)).not.toBeNull();
+  expect(runtimeViewportFromSetting(savedOnFourHours, hour!)).toBeNull();
+  expect(runtimeViewportFromSetting(savedOnFourHours, day!)).toBeNull();
 });

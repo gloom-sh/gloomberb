@@ -30,6 +30,9 @@ import type {
 } from "./types";
 import { clipSegmentToBand } from "./value-scale";
 
+/** A candle body or column takes this share of the space between two bars' centres. */
+export const COMPOSITE_BAR_BODY_SHARE = 0.58;
+
 interface RenderCompositePanelBitmapOptions {
   pixelWidth: number;
   pixelHeight: number;
@@ -332,7 +335,7 @@ export function resolveCompositeObservationWidth(
   maximum: number,
 ): number {
   const typicalGap = median(ratioGaps(points.map((point) => point.xRatio), extent));
-  return clamp(typicalGap === null ? maximum : typicalGap * 0.58, minimum, maximum);
+  return clamp(typicalGap === null ? maximum : typicalGap * COMPOSITE_BAR_BODY_SHARE, minimum, maximum);
 }
 
 function columnCenterGaps(
@@ -361,7 +364,7 @@ function columnWidthFromCenters(
   maximum: number,
 ): number {
   const typicalGap = median(columnCenterGaps(centers, pixelWidth));
-  return clamp(typicalGap === null ? maximum : typicalGap * 0.58, 2, maximum);
+  return clamp(typicalGap === null ? maximum : typicalGap * COMPOSITE_BAR_BODY_SHARE, 2, maximum);
 }
 
 function maximumColumnClusterWidth(pixelWidth: number, seriesCount: number): number {

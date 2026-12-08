@@ -73,6 +73,7 @@ Do not override global shell shortcuts: `Ctrl+P` (command bar), `` ` `` (ticker 
 - `h` / `l` (also Left / Right) step through the pane's main tabs.
 - `{` / `}` cycle the active tab's nested views. If there are no nested tabs, they cycle the pane's view switch or range instead.
 - `(` / `)` cycle a third-level strip when one is present. `Alt+PageUp` / `Alt+PageDown` are alternatives on keyboards and terminals that send them. For additional choices or direct selection, open the pane menu (`.`). F1 shows the navigation shortcuts for the current view.
+- Charts step instead of cycling, and stop at either end: `{` / `}` make the bars finer or coarser and `(` / `)` the range shorter or longer.
 
 These are rebindable Navigation actions. Wrap the body of a nested tab in `NestedPaneTabs` and scope hidden bodies with `PaneFooterScope`, so only visible controls receive shortcuts. Use `QueryBar.view` for view and range switches, and `SegmentedControl` with `paneView` for standalone view switches, not form fields.
 

@@ -1,8 +1,8 @@
 import { describe, expect, test } from "bun:test";
 import type { PricePoint, Quote } from "../types/financials";
 import { aggregatePriceBars, hasFormingPeriodDailyCoverage, withFormingCalendarPeriodBar } from "./bar-aggregation";
-import { chartBarSizeSource, parseChartBarSize } from "./resolution";
-import { DEFAULT_CHART_SPEC, normalizeChartSpec } from "./spec";
+import { adjacentChartBarSize, CHART_BAR_SIZE_PRESETS, chartBarSizeSource, parseChartBarSize } from "./resolution";
+import { DEFAULT_CHART_SPEC, normalizeChartSpec, validateChartSpec } from "./spec";
 
 const HOUR = 3_600_000;
 const iso = (point: PricePoint) => point.date.toISOString();
@@ -155,6 +155,38 @@ describe("bar sizes", () => {
     const saved = (resolution: string) => normalizeChartSpec(JSON.parse(JSON.stringify({ ...DEFAULT_CHART_SPEC, viewport: { ...DEFAULT_CHART_SPEC.viewport, resolution } })));
     expect(["4h", "2d", "10m", "3mo"].map((size) => saved(size).viewport.resolution)).toEqual(["4h", "2d", "10m", "3mo"]);
     expect(["240m", "3M", "25h"].map((size) => saved(size).viewport.resolution)).toEqual(Array(3).fill(DEFAULT_CHART_SPEC.viewport.resolution));
+  });
+
+  test("a step goes to the next size by length, from any current size, and stops at either end", () => {
+    expect(adjacentChartBarSize(CHART_BAR_SIZE_PRESETS, "1m", 1)).toBe("5m");
+    expect(adjacentChartBarSize(CHART_BAR_SIZE_PRESETS, "5m", -1)).toBe("1m");
+    expect(adjacentChartBarSize(CHART_BAR_SIZE_PRESETS, "1h", 1)).toBe("2h");
+    expect(adjacentChartBarSize(CHART_BAR_SIZE_PRESETS, "4h", 1)).toBe("1d");
+    // A typed size the list lacks steps to its neighbours.
+    expect(adjacentChartBarSize(CHART_BAR_SIZE_PRESETS, "90m", -1)).toBe("1h");
+    expect(adjacentChartBarSize(CHART_BAR_SIZE_PRESETS, "90m", 1)).toBe("2h");
+    expect(adjacentChartBarSize(CHART_BAR_SIZE_PRESETS, "1m", -1)).toBeNull();
+    expect(adjacentChartBarSize(CHART_BAR_SIZE_PRESETS, "1mo", 1)).toBeNull();
+    // Only the sizes offered: no 1-minute bars here, so 5m is the finest.
+    expect(adjacentChartBarSize(["5m", "15m", "1h"], "15m", -1)).toBe("5m");
+    expect(adjacentChartBarSize(["5m", "15m", "1h"], "5m", -1)).toBeNull();
+  });
+
+  test("an hour range survives a saved chart only as the hours of a 1D session", () => {
+    const saved = (viewport: Record<string, unknown>) => normalizeChartSpec(JSON.parse(JSON.stringify({
+      ...DEFAULT_CHART_SPEC, viewport: { ...DEFAULT_CHART_SPEC.viewport, ...viewport },
+    }))).viewport;
+    expect(saved({ range: "1D", shortRange: "1H" })).toMatchObject({ range: "1D", shortRange: "1H" });
+    expect(saved({ range: "1D", shortRange: "4H" }).shortRange).toBe("4H");
+    // Another range, a window, a period count or no hour range at all leaves none.
+    expect(saved({ range: "1W", shortRange: "1H" }).shortRange).toBeUndefined();
+    expect(saved({ range: "1D", shortRange: "2H" }).shortRange).toBeUndefined();
+    expect(saved({ range: "1D", shortRange: "1H", maxPoints: 20 }).shortRange).toBeUndefined();
+    expect(saved({ range: "1D", shortRange: "1H", dateWindow: { start: "2026-10-01", end: "2026-10-02" } }).shortRange).toBeUndefined();
+    expect("shortRange" in saved({ range: "1D" })).toBe(false);
+    // A spec edited to another range with its hour range left behind fails validation, so it is read again.
+    const stale = { ...DEFAULT_CHART_SPEC, viewport: { ...DEFAULT_CHART_SPEC.viewport, range: "1M" as const, shortRange: "1H" as const } };
+    expect(validateChartSpec(stale).errors.map((issue) => issue.path)).toContain("viewport.shortRange");
   });
 
   test("a size is built from the longest source bars that divide it and that the source serves", () => {

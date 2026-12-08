@@ -286,6 +286,24 @@ export function sortChartBarSizes<T extends ChartBarSize>(sizes: readonly T[]): 
   return [...sizes].sort((left, right) => chartBarSizeStepMs(left) - chartBarSizeStepMs(right));
 }
 
+/**
+ * The size of `sizes` next to `current` by bar length: the longest shorter one
+ * (-1) or the shortest longer one (1). `current` need not be among them (a
+ * typed 90m, or what Auto loaded). Null past either end, so a step never wraps.
+ */
+export function adjacentChartBarSize<T extends ChartBarSize>(
+  sizes: readonly T[],
+  current: ChartBarSize,
+  direction: -1 | 1,
+): T | null {
+  const length = chartBarSizeStepMs(current);
+  if (!Number.isFinite(length)) return null;
+  const sorted = sortChartBarSizes(sizes);
+  return (direction > 0
+    ? sorted.find((size) => chartBarSizeStepMs(size) > length)
+    : sorted.findLast((size) => chartBarSizeStepMs(size) < length)) ?? null;
+}
+
 /** @deprecated Slated for removal. Check the value with `isChartResolution` instead. */
 export function normalizeChartResolution(value: unknown, fallback: ChartResolution = "auto"): ChartResolution {
   return isChartResolution(value) ? value : fallback;

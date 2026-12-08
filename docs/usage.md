@@ -18,6 +18,7 @@ Run `HELP` inside the app for a searchable index of every command and shortcut, 
 
 - **Company research (`DES`, `FA`, `ANR`, `FIL`, `INS`, `HDS`, `ERN`, `RV`, `SPLC`):** overview, financial statements, analyst estimates, SEC/global filings, insider trades, institutional holders, earnings transcripts, peer comps, and supply chain.
 - **Charts (`GP`, `GIP`, `COMP`, `RRG`, `SEAS`):** multi-series overlays, custom ratios (`AAPL/SPY`), technical studies, horizontal alerts, drawings, and Kitty-protocol crisp graphics in supported terminals.
+- **Chart keys (`GP`, `GIP`, `G`):** `(` and `)` step the range shorter or longer, down to the newest hour (`1H`) or four hours (`4H`) of the session; `{` and `}` step the bars finer or coarser (1m, 5m, 10m and up). `1`–`8` pick 1D to ALL and `b` lists every bar size. A 1D chart of 1-minute candles opens on as much of the session as it draws at a readable width; pan, zoom out with `-`, or press `0` to come back.
 - **Options and volatility (`OMON`, `OSA`, `OVDV`, `HVG`, `VIX`, `CSP`, `COLLAR`):** live chains, scenario P&L, skew/term-structure surfaces, realized vs implied volatility, and strategy screens.
 - **Markets and macro (`MOST`, `WEI`, `GC`, `AUCT`, `TRACE`, `CTM`, `FXC`, `ECON`, `ECO`):** movers, global equity indices, Treasury yield curves and auctions, corporate bonds, futures curves, FX matrix, and economic calendar.
 - **Screening and backtesting (`EQS`, `SCAN`, `BT`, `PORT`, `MARS`):** fundamental/technical screener, live scanners, rule-based backtests, and portfolio risk/attribution.

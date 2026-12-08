@@ -17,6 +17,19 @@ export interface ChartDateWindow {
 export const TIME_RANGES: TimeRange[] = ["1D", "1W", "1M", "3M", "6M", "1Y", "5Y", "ALL"];
 
 /**
+ * A chart range shorter than a day: the newest hour (1H) or four hours (4H) of
+ * the session 1D shows. Sources are never asked for one; the chart loads 1D's
+ * bars and opens on the newest of them.
+ */
+export type ShortTimeRange = "1H" | "4H";
+export const SHORT_TIME_RANGES: readonly ShortTimeRange[] = ["1H", "4H"];
+export const SHORT_TIME_RANGE_MS: Readonly<Record<ShortTimeRange, number>> = { "1H": 3_600_000, "4H": 4 * 3_600_000 };
+
+export function isShortTimeRange(value: unknown): value is ShortTimeRange {
+  return value === "1H" || value === "4H";
+}
+
+/**
  * Throws for a range that is none of TIME_RANGES: a plugin asking for "20Y"
  * hears which ranges there are rather than getting another range's bars.
  */
