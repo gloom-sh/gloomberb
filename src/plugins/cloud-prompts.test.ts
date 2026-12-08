@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import {
+  cloudSiteModeUrl,
   GLOOM_CLOUD_PLUGIN_ID,
   isCloudHnMode,
   isCloudPromptsActive,
@@ -50,8 +51,28 @@ describe("cloud-prompts injection boundary", () => {
     dispose();
   });
 
+  test("cloudSiteModeUrl uses the same-origin /api proxy on the web build and api.gloom.sh by default", () => {
+    expect(cloudSiteModeUrl({ bundled: "https://term.gloom.sh", pageOrigin: "https://term.gloom.sh" })).toBe(
+      "https://term.gloom.sh/api/site-mode",
+    );
+    expect(cloudSiteModeUrl({ bundled: "", envUrl: undefined, pageOrigin: undefined })).toBe(
+      "https://api.gloom.sh/site-mode",
+    );
+    expect(cloudSiteModeUrl({ bundled: "", envUrl: "https://staging.gloom.sh/", pageOrigin: undefined })).toBe(
+      "https://staging.gloom.sh/site-mode",
+    );
+    expect(cloudSiteModeUrl({ bundled: "https://staging.gloom.sh", pageOrigin: "https://term.gloom.sh" })).toBe(
+      "https://staging.gloom.sh/site-mode",
+    );
+  });
+
   test("loadCloudSiteMode enables HN mode when API reports hn: true and fails open on errors", async () => {
-    const enabled = await loadCloudSiteMode(async () => Response.json({ hn: true }));
+    const requestedUrls: string[] = [];
+    const enabled = await loadCloudSiteMode(async (url) => {
+      requestedUrls.push(url);
+      return Response.json({ hn: true });
+    });
+    expect(requestedUrls).toEqual([cloudSiteModeUrl()]);
     expect(enabled).toBe(true);
     expect(isCloudHnMode()).toBe(true);
     expect(isOnboardingUpgradeEnabled()).toBe(false);

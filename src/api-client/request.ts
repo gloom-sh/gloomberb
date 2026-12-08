@@ -19,9 +19,12 @@ import {
 import { SESSION_COOKIE_NAMES } from "./session-cookie";
 import { asDataServiceFailure, DataServiceUnreachableError, isDroppedConnection, isNetworkFailure } from "../utils/network-failure";
 
+import { DEFAULT_API_URL, getCloudApiBaseUrl } from "./base-url";
+
+export { DEFAULT_API_URL, getCloudApiBaseUrl };
+
 const requestLog = debugLog.createLogger("cloud-api");
 
-export const DEFAULT_API_URL = "https://api.gloom.sh";
 /** Max wait with zero service response before treating the connection as hung/unreachable. */
 export const MARKET_REQUEST_TIMEOUT_MS = 10_000;
 const DEFAULT_MARKET_READ_LIMIT_MS = 25_000;
@@ -272,23 +275,6 @@ function getCloudApiStreamFetch(): CloudApiStreamFetch | null {
       : null;
   }
   return isHttpFetchStreaming() ? httpFetch : null;
-}
-
-declare const __GLOOMBERB_API_URL__: string | undefined;
-
-export function getCloudApiBaseUrl(): string {
-  // Browser bundles have no `process`; the build replaces this with a literal.
-  const bundled =
-    typeof __GLOOMBERB_API_URL__ === "string" ? __GLOOMBERB_API_URL__ : "";
-  if (bundled) {
-    return typeof location !== "undefined" && bundled === location.origin
-      ? `${bundled}/api`
-      : bundled;
-  }
-  if (typeof process === "undefined") {
-    return DEFAULT_API_URL;
-  }
-  return process.env.GLOOMBERB_API_URL ?? DEFAULT_API_URL;
 }
 
 /** How a sub-API calls the cloud: a path under the API base, resolving to the parsed body. */

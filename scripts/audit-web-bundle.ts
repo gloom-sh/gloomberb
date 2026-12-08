@@ -167,19 +167,37 @@ const connectSrcHosts = new Set(connectSrcTokens
 const connectSrcWsHosts = new Set(connectSrcTokens
   .filter((source) => source.startsWith("wss://"))
   .map((source) => new URL(source).hostname));
+/**
+ * `api.gloom.sh` stays in `WEB_LINK_ONLY_HOSTS` for its bare default origin
+ * (`DEFAULT_API_URL`) and the desktop-only RSS default, while docs examples live
+ * in `snapshot.chunk.js`. Any other hardcoded `https://api.gloom.sh/<path>` in
+ * shipped app or plugin code bypassed `getCloudApiBaseUrl()` and is refused by
+ * `connect-src` on the hosted web build.
+ */
+const ALLOWED_API_ENDPOINT_URLS = new Set([
+  "https://api.gloom.sh/news/rss",
+]);
 const unreachableHosts = new Map<string, string>();
 const unreachableWsHosts = new Map<string, string>();
+const hardcodedApiUrls = new Map<string, string>();
 for (const path of outputFiles.filter((file) => file.endsWith(".js"))) {
+  const name = relative(root, path).replaceAll("\\", "/");
   const content = await readFile(path, "utf8");
   for (const [, raw] of content.matchAll(/https:\/\/([a-z0-9-]+(?:\.[a-z0-9-]+)*\.[a-z]{2,})/gi)) {
     const host = raw!.toLowerCase();
     if (connectSrcHosts.has(host) || isProxiedHost(host) || WEB_LINK_ONLY_HOSTS.has(host) || unreachableHosts.has(host)) continue;
-    unreachableHosts.set(host, relative(root, path));
+    unreachableHosts.set(host, name);
   }
   for (const [, raw] of content.matchAll(/wss:\/\/([a-z0-9-]+(?:\.[a-z0-9-]+)*\.[a-z]{2,})/gi)) {
     const host = raw!.toLowerCase();
     if (connectSrcWsHosts.has(host) || unreachableWsHosts.has(host)) continue;
-    unreachableWsHosts.set(host, relative(root, path));
+    unreachableWsHosts.set(host, name);
+  }
+  if (name !== "assets/app/snapshot.chunk.js") {
+    for (const [raw] of content.matchAll(/https:\/\/api\.gloom\.sh\/[^\s"'`\\),;{}]*/gi)) {
+      if (ALLOWED_API_ENDPOINT_URLS.has(raw.toLowerCase()) || hardcodedApiUrls.has(raw)) continue;
+      hardcodedApiUrls.set(raw, name);
+    }
   }
 }
 for (const [host, name] of unreachableHosts) {
@@ -191,6 +209,11 @@ for (const [host, name] of unreachableHosts) {
 for (const [host, name] of unreachableWsHosts) {
   failures.push(
     `${name}: names wss://${host}, which connect-src blocks. Add it to WEB_DIRECT_WS_HOSTS in src/utils/plugin-proxy-hosts.ts if the web build connects to it.`,
+  );
+}
+for (const [url, name] of hardcodedApiUrls) {
+  failures.push(
+    `${name}: hardcodes ${url}, which connect-src blocks on the web build. Resolve API paths from getCloudApiBaseUrl() so web requests go through same-origin /api.`,
   );
 }
 

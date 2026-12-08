@@ -1,19 +1,9 @@
+import { getCloudApiBaseUrl } from "../api-client/base-url";
 import { ApiRequestError } from "../api-client/errors";
 import { DataServiceUnreachableError } from "../utils/network-failure";
 import { parseSharePayload, type SharePayload } from "./payload";
 
-declare const __GLOOMBERB_API_URL__: string | undefined;
-
-// The terminal reads shares from the API the rest of the app uses (GLOOMBERB_API_URL), as the
-// desktop and web builds do from the URL bundled in; browser bundles have no `process`.
-const bundledApiOrigin = typeof __GLOOMBERB_API_URL__ === "string" && __GLOOMBERB_API_URL__
-  ? __GLOOMBERB_API_URL__
-  : typeof process === "undefined" ? "" : process.env.GLOOMBERB_API_URL ?? "";
-export const SHARE_API_ORIGIN = bundledApiOrigin
-  ? typeof location !== "undefined" && bundledApiOrigin === location.origin
-    ? `${bundledApiOrigin}/api`
-    : bundledApiOrigin
-  : "https://api.gloom.sh";
+export const SHARE_API_ORIGIN = getCloudApiBaseUrl();
 export const PUBLIC_SHARE_ORIGIN = "https://term.gloom.sh";
 const SHARE_ID = /^[a-f0-9]{32}$/;
 type ShareFetch = (input: string, init?: RequestInit) => Promise<Response>;
