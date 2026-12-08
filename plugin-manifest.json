@@ -1819,7 +1819,11 @@
   "webBundled": [
     "gloom-sh/gloom-alt-data",
     "gloom-sh/gloom-bio",
+    "gloom-sh/gloom-buildout",
+    "gloom-sh/gloom-fear-greed-crypto",
     "gloom-sh/gloom-gov",
+    "gloom-sh/gloom-growthepie",
+    "gloom-sh/gloom-hackernews",
     "gloom-sh/gloom-map",
     "gloom-sh/gloom-polls",
     "gloom-sh/gloom-power",

@@ -1,6 +1,7 @@
 import { mkdir, readdir, rm } from "fs/promises";
 import { existsSync } from "fs";
 import { join, resolve } from "path";
+import { WEB_BUNDLED_PLUGIN_PACKAGES } from "../../src/plugins/web-bundled";
 import type { AuditElement, AuditMeasure, AuditTextRun } from "./ui-audit-measure";
 import { scanStatic, total, type StaticScan } from "./ui-audit-static";
 
@@ -162,13 +163,7 @@ async function componentIndex(root: string, extraDirs: readonly string[]): Promi
   const glob = new Bun.Glob("**/*.tsx");
   const dirs = [
     join(root, "src"),
-    join(root, "node_modules/gloom-alt-data"),
-    join(root, "node_modules/gloom-bio"),
-    join(root, "node_modules/gloom-gov"),
-    join(root, "node_modules/gloom-map"),
-    join(root, "node_modules/gloom-polls"),
-    join(root, "node_modules/gloom-power"),
-    join(root, "node_modules/gloom-prediction-markets"),
+    ...WEB_BUNDLED_PLUGIN_PACKAGES.map((name) => join(root, "node_modules", name)),
     ...extraDirs,
   ];
   for (const dir of dirs) {

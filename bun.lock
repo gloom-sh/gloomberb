@@ -24,7 +24,11 @@
         "electrobun": "2.0.5",
         "gloom-alt-data": "github:gloom-sh/gloom-alt-data",
         "gloom-bio": "github:gloom-sh/gloom-bio",
+        "gloom-buildout": "github:gloom-sh/gloom-buildout",
+        "gloom-fear-greed-crypto": "github:gloom-sh/gloom-fear-greed-crypto",
         "gloom-gov": "github:gloom-sh/gloom-gov",
+        "gloom-growthepie": "github:gloom-sh/gloom-growthepie",
+        "gloom-hackernews": "github:gloom-sh/gloom-hackernews",
         "gloom-map": "github:gloom-sh/gloom-map",
         "gloom-polls": "github:gloom-sh/gloom-polls",
         "gloom-power": "github:gloom-sh/gloom-power",
@@ -361,7 +365,15 @@
 
     "gloom-bio": ["gloom-bio@github:gloom-sh/gloom-bio#b70db4e", { "peerDependencies": { "gloomberb": ">=0.20.26", "react": ">=19" }, "optionalPeers": ["gloomberb", "react"] }, "gloom-sh-gloom-bio-b70db4e", "sha512-YMvvSbIszNlj62zDCMKpqdgnkaD6YW3adW0qJgyWPoI13+ZTbn7i3L+aVMzDuxaM57A5oRrim4ol5fLK5Jsevw=="],
 
+    "gloom-buildout": ["gloom-buildout@github:gloom-sh/gloom-buildout#dee7f30", { "peerDependencies": { "gloomberb": ">=0.20.26", "react": ">=19" }, "optionalPeers": ["gloomberb", "react"] }, "gloom-sh-gloom-buildout-dee7f30", "sha512-I7sejGtaTVlGR9OkJXGi7qhAzJIMkgDJp4nzb9MQwzF/vrVivyiPRIKGxxfzDF81o15hYqGoVRECCxTO3XvtxQ=="],
+
+    "gloom-fear-greed-crypto": ["gloom-fear-greed-crypto@github:gloom-sh/gloom-fear-greed-crypto#bd18ca7", { "peerDependencies": { "gloomberb": ">=0.15.0", "react": ">=19" }, "optionalPeers": ["gloomberb", "react"] }, "gloom-sh-gloom-fear-greed-crypto-bd18ca7", "sha512-LpDUFlLhjF6IA5+xOxSAdxj8S53EgGFZ1j0EWzKjBvoi+f+y7cnxPkQuKXjDetnopsEd1DYNIkPcLY3dWA4gSw=="],
+
     "gloom-gov": ["gloom-gov@github:gloom-sh/gloom-gov#977caa4", { "peerDependencies": { "gloomberb": ">=0.20.26", "react": ">=19" }, "optionalPeers": ["gloomberb", "react"] }, "gloom-sh-gloom-gov-977caa4", "sha512-CP1rV7vWPv4cR/qSJ+XGTC2ykUPixiKOHywJ9TSQKqjRNwGTSSL3/i43vn51ZpyFrT9YxYlMEstUqFmYVK+EkA=="],
+
+    "gloom-growthepie": ["gloom-growthepie@github:gloom-sh/gloom-growthepie#8703c68", { "peerDependencies": { "gloomberb": ">=0.15.3", "react": ">=19" }, "optionalPeers": ["gloomberb", "react"] }, "gloom-sh-gloom-growthepie-8703c68", "sha512-OaPmYOoFoCC7QWu7v3t1uskatoI4J70Xk0+FeZ4l2rjd1wSuJ0PLzmFEApFlrLaQM9XKvyYn0k2GnyZJDymjwg=="],
+
+    "gloom-hackernews": ["gloom-hackernews@github:gloom-sh/gloom-hackernews#107f050", { "peerDependencies": { "gloomberb": ">=0.15.0", "react": ">=19" }, "optionalPeers": ["gloomberb", "react"] }, "gloom-sh-gloom-hackernews-107f050", "sha512-i7r3hakpYvcTofcaehqDijrTZb3u0wd3f9TeGr+njMYMV0ERQe6t041OLPJZh24w5QcNUWwwas08IAxj3wOiOw=="],
 
     "gloom-map": ["gloom-map@github:gloom-sh/gloom-map#20fbfda", { "peerDependencies": { "gloomberb": ">=0.20.26", "react": ">=19" }, "optionalPeers": ["gloomberb", "react"] }, "gloom-sh-gloom-map-20fbfda", "sha512-RPax6QTEHJN/mPaj/Whp6EsdpU2U42J/YYAPXw0/GRb/MT/rWpDTrmQ3NBuO6pIA33KAwfLVTcC7KsS5Pfa2hQ=="],
 

@@ -1,6 +1,7 @@
 import { readdir } from "fs/promises";
 import { existsSync } from "fs";
 import { join, relative, resolve } from "path";
+import { WEB_BUNDLED_PLUGIN_PACKAGES } from "../../src/plugins/web-bundled";
 
 /**
  * The static half of the UI audit: every place in pane, plugin, kit and shell
@@ -102,7 +103,7 @@ async function walk(dir: string, out: string[]): Promise<void> {
 export async function scanStatic(root: string, extraDirs: readonly string[] = []): Promise<StaticScan> {
   const paths: string[] = [];
   await walk(join(root, "src"), paths);
-  for (const name of ["gloom-alt-data", "gloom-bio", "gloom-gov", "gloom-map", "gloom-polls", "gloom-power", "gloom-prediction-markets"]) {
+  for (const name of WEB_BUNDLED_PLUGIN_PACKAGES) {
     const dir = join(root, "node_modules", name);
     if (existsSync(dir)) await walk(dir, paths);
   }

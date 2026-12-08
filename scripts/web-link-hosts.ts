@@ -25,11 +25,13 @@ export const WEB_LINK_ONLY_HOSTS: ReadonlySet<string> = new Set([
 
   // Venue and source pages a pane links to or credits.
   "agsi.gie.eu",
+  "alternative.me",
   // HKMA's Open API dataset pages, opened from AUCT's Hong Kong tenders; the figures come through Gloom Cloud.
   "apidocs.hkma.gov.hk",
   "app.pascal.trade",
   "crypto.com",
   "doc.twse.com.tw",
+  "docs.growthepie.com",
   "ember-energy.org",
   "en.wikipedia.org",
   // MAS's interest rates page, credited as SORA's source; the rate itself comes through Gloom Cloud.
@@ -39,6 +41,7 @@ export const WEB_LINK_ONLY_HOSTS: ReadonlySet<string> = new Set([
   "invoice.stripe.com",
   "kalshi.com",
   "limitless.exchange",
+  "news.ycombinator.com",
   "polymarket.com",
   "polymarket.us",
   "thebuildout.ai",
@@ -53,6 +56,7 @@ export const WEB_LINK_ONLY_HOSTS: ReadonlySet<string> = new Set([
   "www.eia.gov",
   "www.federalreserve.gov",
   "www.finra.org",
+  "www.growthepie.com",
   "www.ibkrguides.com",
   "www.interactivebrokers.com",
   // JPX's listed-company file, named as the source of the Japanese names search reads; only the snapshot script fetches it.
