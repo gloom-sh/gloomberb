@@ -55,6 +55,8 @@ interface CommandBarModeRoute extends CommandBarRouteBase {
 interface CommandBarPickerOption {
   id: string;
   label: string;
+  /** Beside the label in its own column, as a listing's name sits by its symbol: EUR, Euro. */
+  name?: string;
   detail?: string;
   description?: string;
   disabled?: boolean;

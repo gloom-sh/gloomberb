@@ -174,11 +174,12 @@ function buildRouteListState(options: BuildRouteListStateOptions): ListScreenSta
 
   if (currentRoute.kind === "picker") {
     const filteredOptions = currentRoute.query
-      ? fuzzyFilter(currentRoute.options, currentRoute.query, (option) => `${option.label} ${t(option.label)} ${option.detail || ""} ${option.description || ""}`)
+      ? fuzzyFilter(currentRoute.options, currentRoute.query, (option) => `${option.label} ${t(option.label)} ${option.name || ""} ${option.detail || ""} ${option.description || ""}`)
       : currentRoute.options;
     const filtered = filteredOptions.map((option) => ({
       id: option.id,
       label: option.label,
+      ...(option.name ? { name: option.name } : {}),
       detail: option.detail || "",
       category: tc("picker-heading", "Options"),
       kind: "action" as const,

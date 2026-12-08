@@ -10,8 +10,9 @@ export const BASE_CURRENCY_TITLE = "Base Currency";
 
 let currencyNames: Intl.DisplayNames | null | undefined;
 
-/** "Euro" for EUR, the name the filter also finds a currency by; empty where the runtime has none. */
+/** "Euro" for EUR, shown by its code and found by the filter; empty where the runtime has none. */
 function currencyName(code: string): string {
+  if (currencyNames === null) return "";
   try {
     currencyNames ??= new Intl.DisplayNames(["en"], { type: "currency" });
     const name = currencyNames.of(code);
@@ -42,7 +43,7 @@ export function buildBaseCurrencyPickerRoute(current: string): CommandBarPickerR
     query: "",
     selectedIdx: Math.max(0, codes.indexOf(current)),
     hoveredIdx: null,
-    options: codes.map((code) => ({ id: code, label: code, detail: currencyName(code), current: code === current })),
+    options: codes.map((code) => ({ id: code, label: code, name: currencyName(code), current: code === current })),
   };
 }
 
