@@ -6,6 +6,7 @@ import type { GloomPluginContext } from "../../../../types/plugin";
 import { createListenerSet } from "../../../../utils/listeners";
 import { logFailure } from "../../../../utils/log-failure";
 import { getCurrentPluginTarget } from "../../../current-target";
+import { ASK_SIGNAL_FEED_SETTING, askSignalFeedOn } from "./signal-feed";
 
 /**
  * Ask as a full view of the desktop app: a tab before the layouts' that gives
@@ -59,7 +60,11 @@ export function openAskFullView(): boolean {
   return openFullView(ASK_FULL_VIEW_ID);
 }
 
-/** Offers the full view and the commands that turn its tab on and off, until the returned function is called. */
+/**
+ * Offers the full view, the commands that turn its tab on and off, and the
+ * ones that turn the data signals of its first look off and on again
+ * (signal-feed.ts), until the returned function is called.
+ */
 export function registerAskFullView(ctx: GloomPluginContext, paneType: string): () => void {
   const setOn = (on: boolean) => {
     ctx.configState.set(ASK_FULL_VIEW_SETTING, on).then(() => {
@@ -84,6 +89,28 @@ export function registerAskFullView(ctx: GloomPluginContext, paneType: string): 
     category: "config",
     hidden: () => !turnedOn(ctx.getConfig()),
     execute: () => setOn(false),
+  });
+  const setSignals = (on: boolean) => {
+    ctx.configState.set(ASK_SIGNAL_FEED_SETTING, on).catch(logFailure("cloud.askg.signal-feed", "Turn the data signals on or off failed"));
+  };
+  const signalKeywords = ["ask", "gloom", "signals", "data", "feed", "privacy", "tickers"];
+  ctx.registerCommand({
+    id: "askg-signal-feed-off",
+    label: "Turn Off Data Signals",
+    description: "Ask stops asking Gloom which of your tickers have a signal in its data. Signals from prices stay",
+    keywords: [...signalKeywords, "off", "hide"],
+    category: "config",
+    hidden: () => !offered(ctx.getConfig()) || !askSignalFeedOn(ctx.getConfig()),
+    execute: () => setSignals(false),
+  });
+  ctx.registerCommand({
+    id: "askg-signal-feed-on",
+    label: "Turn On Data Signals",
+    description: "Insider dealing, buybacks, positioning and more in your names, on the Ask tab. Only tickers are sent, never sizes",
+    keywords: [...signalKeywords, "on", "show"],
+    category: "config",
+    hidden: () => !offered(ctx.getConfig()) || askSignalFeedOn(ctx.getConfig()),
+    execute: () => setSignals(true),
   });
   return registerFullView({
     id: ASK_FULL_VIEW_ID,
