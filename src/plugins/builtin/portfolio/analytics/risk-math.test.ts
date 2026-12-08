@@ -703,6 +703,52 @@ test("PORT with shorts labels gross and net consistently and bases cash share on
   expect(riskCoverageLine(neutral.coverage)).toContain("of gross book");
   expect(riskCoverageNotices(neutral.coverage)[0]).toContain("of the gross book");
 
+  // Negative cash on a net-return basket falls back to gross book shares and explicitly names gross basket on the left of `=`.
+  const negativeCashPortfolio: Portfolio = { ...portfolio, cash: { amount: -1_234_567.89, currency: "HKD" } };
+  const negativeCash = buildPortfolioRisk(negativeCashPortfolio, [longTicker, shortTicker], market);
+  expect(negativeCash.coverage.basketBasis).toBe("net");
+  expect(negativeCash.coverage.shareBasis).toBe("gross");
+  const negCashLine = riskCoverageLine(negativeCash.coverage)!;
+  expect(negCashLine).toContain("gross basket 22,984,250 HKD (4,151,750 HKD net) = 95% of gross book");
+  expect(negCashLine).not.toMatch(/^net basket .* of gross book/);
+  expect(riskCoverageNotices(negativeCash.coverage)[0]).toContain("of the gross book");
+
+  // Excluded short holding on a net-return basket also falls back to gross book shares and names gross basket on the left of `=`.
+  const excludedShort: TickerRecord = {
+    metadata: {
+      ticker: "UNPRICED:HKEX",
+      name: "Unpriced Short",
+      exchange: "HKEX",
+      currency: "HKD",
+      portfolios: ["test"],
+      watchlists: [],
+      tags: [],
+      custom: {},
+      positions: [{ portfolio: "test", shares: -10_000, avgCost: 100, currency: "HKD", side: "short", broker: "manual" }],
+    },
+  };
+  const excludedShortMarket = {
+    ...market,
+    histories: [
+      ...market.histories,
+      {
+        instrument: { symbol: "UNPRICED", exchange: "HKEX" },
+        quote: { symbol: "UNPRICED", currency: "USD", price: 100 / 7.8338, lastUpdated: Date.parse("2026-12-07T08:08:00Z") },
+        converted: { currency: "HKD", fxBridged: [] },
+        returns: [],
+        closes: [],
+        asOf: null,
+        error: "Daily history unavailable",
+      },
+    ],
+  } as unknown as Parameters<typeof buildPortfolioRisk>[2];
+  const withExcludedShort = buildPortfolioRisk(portfolio, [longTicker, shortTicker, excludedShort], excludedShortMarket);
+  expect(withExcludedShort.coverage.basketBasis).toBe("net");
+  expect(withExcludedShort.coverage.shareBasis).toBe("gross");
+  const excludedShortLine = riskCoverageLine(withExcludedShort.coverage)!;
+  expect(excludedShortLine).toContain("gross basket 22,984,250 HKD (4,151,750 HKD net)");
+  expect(excludedShortLine).toContain("of gross book");
+
   // Long-only control keeps the existing wording unchanged.
   const longOnly = buildPortfolioRisk(portfolio, [longTicker], market);
   expect(longOnly.coverage.hasShorts).toBeUndefined();

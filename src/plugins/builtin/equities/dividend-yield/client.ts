@@ -3,6 +3,7 @@ import type { DividendSummary } from "../../../../api-client/market-discovery";
 import type { ConnectionHealthRegistry } from "../../../../core/connection-health";
 import type { DividendMetrics, DividendPayment, GrowthPayments } from "./types";
 import { resolveCurrencyUnit } from "../../../../utils/currency-units";
+import { fundamentalsEpsCurrency } from "../../../../utils/fundamentals";
 import { calendarMonthsBefore } from "../../../../utils/calendar-date";
 import { cashDistribution, combinedPaymentTimes, dividendReferencePrice, dividendYieldAt, inferCadence, statedCadence, trailingCashAt, trailingDividendRate, trailingPayments as countedTrailingPayments, trailingPaymentShortfall, trailingSpecialCash, unevenRegularPayments, updatePaidForwardRate, type DistributionCadence } from "../../../../utils/trailing-dividend";
 import { dividendQuotePriceMetadata } from "./reference-price";
@@ -91,9 +92,9 @@ export function filedTrailingEpsBasis(
   if (fundamentals.trailingEpsSource !== "filed-quarters" && fundamentals.trailingEpsSource !== "served") return null;
   const eps = fundamentals.eps;
   if (typeof eps !== "number" || !Number.isFinite(eps)) return null;
-  const unit = resolveCurrencyUnit(
-    fundamentals.epsCurrency || financials?.quote?.currency || financials?.financialCurrency,
-  );
+  const rawCurrency = fundamentalsEpsCurrency(financials);
+  if (!rawCurrency) return null;
+  const unit = resolveCurrencyUnit(rawCurrency);
   if (!unit.currency) return null;
   const periodEnd = fundamentals.trailingEpsSource === "filed-quarters"
     ? fundamentals.trailingEpsPeriodEnd

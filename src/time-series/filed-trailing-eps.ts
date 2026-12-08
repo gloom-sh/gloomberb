@@ -221,7 +221,19 @@ export function withFiledTrailingEps<T extends TrailingEpsInputs>(financials: T,
   return { ...financials, fundamentals: next };
 }
 
-/** Maximum days between the latest quarterly statement and the latest 4-quarter TTM statement. */
+/** Positive evidence that an issuer's statements follow a non-month-end (52/53-week) fiscal calendar. */
+function hasNonMonthEndFiscalCalendar(dates: readonly string[], referenceEnd: string): boolean {
+  const refMs = Date.parse(referenceEnd);
+  const unique = [...new Set(dates.map((d) => d.slice(0, 10)).filter((d) => /^\d{4}-\d{2}-\d{2}$/.test(d)))];
+  let nonMonthEnd = 0;
+  let monthEnd = 0;
+  for (const date of unique) {
+    if (Number.isFinite(refMs) && Math.abs(Date.parse(date) - refMs) <= 35 * DAY_MS) continue;
+    if (isCalendarMonthEnd(date)) monthEnd += 1;
+    else nonMonthEnd += 1;
+  }
+  return nonMonthEnd >= 2 && nonMonthEnd > monthEnd;
+}
 const FILED_INCOME_MAX_LAG_DAYS = 100;
 /**
  * Company-level revenue sanity bound when aligning headline TTM with 4 filed quarters:
@@ -265,10 +277,12 @@ export function withFiledTrailingIncome<T extends TrailingEpsInputs & { filedSta
     || (Number.isFinite(latestQ) && latestQ - periodMs > FILED_INCOME_MAX_LAG_DAYS * DAY_MS)) return financials;
   const existingEnd = fundamentals.trailingPeriodEnd?.slice(0, 10);
   const existingValid = !!existingEnd && /^\d{4}-\d{2}-\d{2}$/.test(existingEnd);
+  const statementDates = [...financials.annualStatements, ...financials.quarterlyStatements].map((row) => row.date);
   const sameMonthRealEnd = existingValid
     && existingEnd.slice(0, 7) === periodEnd.slice(0, 7)
     && isCalendarMonthEnd(existingEnd)
-    && !isCalendarMonthEnd(periodEnd);
+    && !isCalendarMonthEnd(periodEnd)
+    && hasNonMonthEndFiscalCalendar(statementDates, existingEnd);
   if (existingValid && existingEnd > periodEnd && !sameMonthRealEnd) return financials;
   const stmtCurrency = resolveCurrencyUnit(statement.currency ?? financials.financialCurrency);
   if (!stmtCurrency.currency || stmtCurrency.divisor !== 1) return financials;

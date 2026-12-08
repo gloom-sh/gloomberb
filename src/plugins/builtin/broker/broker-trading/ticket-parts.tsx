@@ -15,6 +15,33 @@ export const ticketMoney = (value: number | undefined, currency = "USD") => {
   if (heldCurrencyUnit(currency).divisor !== 1) return formatMarketCostWithCurrency(value, currency);
   return new Intl.NumberFormat("en-US", { style: "currency", currency, maximumFractionDigits: 2 }).format(value);
 };
+/** Currency a broker preview's money figures are stated in (defaults to the contract's major unit when omitted). */
+export const ticketPreviewCurrency = (preview: TicketViewModel["preview"] | undefined, contractCurrency = "USD") => {
+  const stated = preview?.currency?.trim();
+  return stated || heldCurrencyUnit(contractCurrency).currency || contractCurrency;
+};
+/** Order total across edit estimate, review confirmation, and receipt, without double-dividing preview amounts. */
+export function ticketOrderTotal(
+  model: Pick<TicketViewModel, "draft" | "quote" | "preview" | "phase">,
+  contractCurrency = "USD",
+): { amount: number | undefined; currency: string; formatted: string } {
+  const previewCurrency = ticketPreviewCurrency(model.preview, contractCurrency);
+  if (model.phase === "review" || model.phase === "submitting" || model.phase === "result") {
+    const previewCost = model.preview?.estimatedCost === undefined ? undefined : Math.abs(model.preview.estimatedCost);
+    return {
+      amount: previewCost,
+      currency: previewCurrency,
+      formatted: ticketImpactMoney(model.preview, previewCost, previewCurrency),
+    };
+  }
+  const unitInfo = heldCurrencyUnit(contractCurrency);
+  const majorCurrency = unitInfo.currency || contractCurrency;
+  const px = model.draft ? orderEstimatePrice(model.draft, model.quote) : undefined;
+  const amount = model.draft && px !== undefined
+    ? (px * model.draft.quantity * Number(model.draft.contract.multiplier ?? 1)) / unitInfo.divisor
+    : undefined;
+  return { amount, currency: majorCurrency, formatted: ticketMoney(amount, majorCurrency) };
+}
 /** A preview figure: "Not available" when the broker said it gives none for this order, never a zero. */
 export const ticketImpactMoney = (preview: TicketViewModel["preview"], value: number | undefined, currency = "USD") =>
   value === undefined && preview?.impactSource === "unavailable" ? "Not available" : ticketMoney(value, currency);
@@ -76,10 +103,10 @@ export function TicketOrderSummary({ model: m, width, compact = false, receipt =
   const c = useThemeColors(); const draft = m.draft; const account = m.accounts.find((a) => a.accountId === m.accountId);
   // A ticker opened by its symbol alone can carry an empty currency, which no formatter takes.
   const currency = draft?.contract.currency || account?.currency || "USD";
-  const unitInfo = heldCurrencyUnit(currency);
-  const totalCurrency = unitInfo.currency || currency;
+  const previewCurrency = ticketPreviewCurrency(m.preview, currency);
+  const accountCurrency = account?.currency || heldCurrencyUnit(currency).currency || currency;
   const px = draft ? orderEstimatePrice(draft, m.quote) : undefined;
-  const total = m.phase === "result" ? m.preview?.estimatedCost === undefined ? undefined : Math.abs(m.preview.estimatedCost) : draft && px !== undefined ? px * draft.quantity * Number(draft.contract.multiplier ?? 1) / unitInfo.divisor : undefined;
+  const { amount: total, currency: totalCurrency } = ticketOrderTotal(m, currency);
   const strategy = !!draft?.legs?.length;
   const unit = strategy ? "spreads" : draft?.contract.secType === "OPT" ? "contracts" : "shares";
   // A spread changes each leg's position, which its legs list.
@@ -91,10 +118,10 @@ export function TicketOrderSummary({ model: m, width, compact = false, receipt =
   const cashTitle = `Cash · ${cash?.impactSourceLabel ?? "broker preview"}`;
   if (compact && receipt) return cash ? <Box flexDirection="column">
     <Text fg={c.textDim}>{cashTitle}</Text>
-    <TicketReceiptRow label="After order" value={ticketImpactMoney(cash, cash.cashAfter, currency)} width={width} />
+    <TicketReceiptRow label="After order" value={ticketImpactMoney(cash, cash.cashAfter, previewCurrency)} width={width} />
   </Box> : <Box flexDirection="column">
     <Text fg={c.textDim}>Buying power · broker preview</Text>
-    <TicketReceiptRow label={powerAfter === undefined ? "Impact" : "After order"} value={ticketMoney(powerAfter ?? m.preview?.buyingPowerImpact, currency)} width={width} />
+    <TicketReceiptRow label={powerAfter === undefined ? "Impact" : "After order"} value={ticketMoney(powerAfter ?? m.preview?.buyingPowerImpact, previewCurrency)} width={width} />
   </Box>;
   if (compact) return <Box flexDirection="row" justifyContent="space-between" paddingX={1} backgroundColor={c.panel}>
     <Text fg={sideColor} attributes={TextAttributes.BOLD}>{`${draft?.action ?? "BUY"} ${ticketNumber(draft?.quantity)} ${m.symbol}`}</Text>
@@ -110,14 +137,14 @@ export function TicketOrderSummary({ model: m, width, compact = false, receipt =
     </>}
     {cash ? <>
       <Box marginTop={1}><SectionHeading title={cashTitle} /></Box>
-      <TicketReceiptRow label="Before order" value={ticketMoney(cash.cashBefore, currency)} width={rowWidth} />
-      <TicketReceiptRow label="Broker impact" value={ticketImpactMoney(cash, cash.cashBefore !== undefined && cash.cashAfter !== undefined ? cash.cashAfter - cash.cashBefore : undefined, currency)} width={rowWidth} />
-      <TicketReceiptRow label="After order" value={ticketImpactMoney(cash, cash.cashAfter, currency)} width={rowWidth} />
+      <TicketReceiptRow label="Before order" value={ticketMoney(cash.cashBefore, previewCurrency)} width={rowWidth} />
+      <TicketReceiptRow label="Broker impact" value={ticketImpactMoney(cash, cash.cashBefore !== undefined && cash.cashAfter !== undefined ? cash.cashAfter - cash.cashBefore : undefined, previewCurrency)} width={rowWidth} />
+      <TicketReceiptRow label="After order" value={ticketImpactMoney(cash, cash.cashAfter, previewCurrency)} width={rowWidth} />
     </> : <>
       <Box marginTop={1}><SectionHeading title="Buying power · broker preview" /></Box>
-      <TicketReceiptRow label="Before order" value={ticketMoney(m.preview?.buyingPowerBefore ?? account?.buyingPower, currency)} width={rowWidth} />
-      <TicketReceiptRow label="Broker impact" value={ticketMoney(m.preview?.buyingPowerImpact, currency)} width={rowWidth} />
-      <TicketReceiptRow label="After order" value={ticketMoney(m.preview?.buyingPowerAfter, currency)} width={rowWidth} />
+      <TicketReceiptRow label="Before order" value={ticketMoney(m.preview?.buyingPowerBefore ?? account?.buyingPower, m.preview?.buyingPowerBefore !== undefined ? previewCurrency : accountCurrency)} width={rowWidth} />
+      <TicketReceiptRow label="Broker impact" value={ticketMoney(m.preview?.buyingPowerImpact, previewCurrency)} width={rowWidth} />
+      <TicketReceiptRow label="After order" value={ticketMoney(m.preview?.buyingPowerAfter, previewCurrency)} width={rowWidth} />
     </>}
   </TicketSection>;
   return <TicketSection width={width} title="Order summary" selectable>
@@ -128,8 +155,8 @@ export function TicketOrderSummary({ model: m, width, compact = false, receipt =
     <TicketReceiptRow label="Quantity" value={`${ticketNumber(draft?.quantity)} ${unit}`} width={rowWidth} />
     <TicketReceiptRow label={strategy ? draft?.action === "SELL" ? "Net credit" : "Net debit" : "Price"} value={draft?.orderType === "MKT" ? "At market" : ticketMoney(px, currency)} width={rowWidth} />
     {m.phase === "result" ? <Text fg={c.textDim}>Estimates from order preview</Text> : null}
-    <TicketReceiptRow label="Fees / commission" value={m.preview || m.phase === "result" ? `${ticketMoney(m.preview?.fees, currency)} / ${ticketMoney(m.preview?.commission, currency)}` : "At review"} width={rowWidth} />
-    <TicketReceiptRow label="Broker power after" value={ticketMoney(powerAfter, currency)} width={rowWidth} />
+    <TicketReceiptRow label="Fees / commission" value={m.preview || m.phase === "result" ? `${ticketMoney(m.preview?.fees, previewCurrency)} / ${ticketMoney(m.preview?.commission, m.preview?.commissionCurrency ?? previewCurrency)}` : "At review"} width={rowWidth} />
+    <TicketReceiptRow label="Broker power after" value={ticketMoney(powerAfter, previewCurrency)} width={rowWidth} />
     {strategy ? null : <TicketReceiptRow label="Position after" value={positionAfter === undefined ? "Not reported" : `${ticketNumber(positionAfter)} ${unit}`} width={rowWidth} />}
     {m.phase !== "result" ? <Box marginTop={1}><Notice variant="callout" tone="warning">{m.quoteData !== "realtime" ? "Delayed broker quote. Execution prices may differ." : "Final cost and availability are checked at review."}</Notice></Box> : null}
   </TicketSection>;

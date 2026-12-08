@@ -586,11 +586,13 @@ export function riskCoverageParts(
     ? coverage.shareBasis === "net" ? "net book" : "gross book"
     : "book";
   const share = coverage.share == null ? null : `${coverage.unvalued ? "at most " : ""}${percentText(percents[0]!, shares[0]!)} of ${bookLabel}`;
-  const basketValue = coverage.hasShorts && coverage.basketBasis === "net" && coverage.netCoveredValue != null
+  const basketValue = coverage.hasShorts && coverage.shareBasis === "net" && coverage.netCoveredValue != null
     ? `net basket ${formatNumber(coverage.netCoveredValue, 0)} ${coverage.currency} (${formatNumber(coverage.coveredValue, 0)} ${coverage.currency} gross)`
-    : coverage.hasShorts
-      ? `gross basket ${formatNumber(coverage.coveredValue, 0)} ${coverage.currency}`
-      : `basket ${formatNumber(coverage.coveredValue, 0)} ${coverage.currency}`;
+    : coverage.hasShorts && coverage.basketBasis === "net" && coverage.netCoveredValue != null
+      ? `gross basket ${formatNumber(coverage.coveredValue, 0)} ${coverage.currency} (${formatNumber(coverage.netCoveredValue, 0)} ${coverage.currency} net)`
+      : coverage.hasShorts
+        ? `gross basket ${formatNumber(coverage.coveredValue, 0)} ${coverage.currency}`
+        : `basket ${formatNumber(coverage.coveredValue, 0)} ${coverage.currency}`;
   const basket = `${basketValue}${share ? ` = ${share}` : ""}`;
   const items = [
     ...named.map((row, index) => `${row.symbol} ${row.share == null ? "value unknown" : percentText(percents[index + 1]!, row.share)}`),

@@ -790,6 +790,28 @@ test("consistent TTM period across fundamentals label, DES EPS/PE, and DVD payou
   expect(tencentDvd.payoutRatio).toBeCloseTo(5.3 / 30.12, 5);
   expect(tencentDvd.payoutPeriodEnd).toBe("2026-09-30");
 
+  // Cross-currency regression: EUR fundamentals with a GBP quote and no explicit epsCurrency.
+  // DVD must resolve EPS currency via DES's fundamentalsEpsCurrency ("EUR") and leave GBP payout unreconciled
+  // instead of dividing GBP dividends by EUR earnings.
+  const eurFundGbpQuote = createTestFinancials({
+    quote: createTestQuote({ symbol: "CROSS", listingExchangeName: "LSE", currency: "GBP", price: 20 }),
+    financialCurrency: "EUR",
+    fundamentals: {
+      eps: 2.0,
+      financialCurrency: "EUR",
+      trailingEpsSource: "served",
+      trailingPeriodEnd: "2026-09-30",
+    },
+  });
+  expect(filedTrailingEpsBasis(eurFundGbpQuote)).toEqual({ eps: 2.0, currency: "EUR", periodEnd: "2026-09-30" });
+  const gbpMetrics = {
+    trailingRate: 1.0,
+    payoutRatio: 0.58,
+    payoutPeriodEnd: "2026-06-30",
+    payoutNotMeaningful: false,
+  } as Parameters<typeof reconcileDividendPayout>[0];
+  expect(reconcileDividendPayout(gbpMetrics, filedTrailingEpsBasis(eurFundGbpQuote), "GBP")).toBe(gbpMetrics);
+
   // 2. Issuer whose newest quarter landed in headline statistics (Q3 FY27 ended 2026-10-25) before
   // quarterly statements caught up (through Q2 2026-07-26): never backdate EPS or P/E to Q2.
   const nvda = createTestFinancials({

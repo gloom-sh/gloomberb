@@ -25,7 +25,7 @@ import type { QueryEntry } from "../../../../market-data/result-types";
 import { createTestFinancials, createTestQuote } from "../../../../test-support/data-provider";
 import { listOnboardingPositions } from "../../../../components/onboarding/wizard-model";
 import { positionsImportCost } from "../../../../portfolio/positions-import/describe";
-import { ticketMoney } from "../../broker/broker-trading/ticket-parts";
+import { ticketMoney, ticketOrderTotal, ticketPreviewCurrency } from "../../broker/broker-trading/ticket-parts";
 import { setReaderClockZone } from "../../../../utils/utc-time";
 
 // The expected times are UTC's: every test reads them there, whatever the host's zone.
@@ -1222,4 +1222,36 @@ test("minor-unit costs (GBp, ZAc, ILA) keep their unit in PF, onboarding setup, 
     } as Parameters<typeof positionsImportCost>[0])).toBe(item.expectedCell);
     expect(ticketMoney(75.5, item.costCcy)).toBe(item.expectedCell);
   }
+
+  // Broker ticket: GBp contract (10,000 sh @ 75.5 GBp) with a 7,550 GBP broker preview.
+  // Edit estimate, confirmation, and receipt must all agree on £7,550.00 with no double division.
+  const gbpDraft = {
+    action: "BUY" as const,
+    orderType: "LMT" as const,
+    quantity: 10_000,
+    limitPrice: 75.5,
+    contract: { brokerId: "sim", symbol: "VOD", exchange: "LSE", secType: "STK" as const, currency: "GBp" },
+  };
+  const gbpPreview = {
+    currency: "GBP",
+    estimatedCost: 7_550,
+    fees: 5,
+    commission: 1,
+    commissionCurrency: "GBP",
+  };
+  expect(ticketPreviewCurrency(gbpPreview, "GBp")).toBe("GBP");
+  expect(ticketPreviewCurrency({ estimatedCost: 7_550 }, "GBp")).toBe("GBP");
+  expect(ticketPreviewCurrency({ currency: "GBp", estimatedCost: 755_000 }, "GBp")).toBe("GBp");
+  const editTotal = ticketOrderTotal({ draft: gbpDraft, phase: "editing" }, "GBp");
+  const reviewTotal = ticketOrderTotal({ draft: gbpDraft, preview: gbpPreview, phase: "review" }, "GBp");
+  const receiptTotal = ticketOrderTotal({ draft: gbpDraft, preview: gbpPreview, phase: "result" }, "GBp");
+  expect(editTotal).toEqual({ amount: 7_550, currency: "GBP", formatted: "£7,550.00" });
+  expect(reviewTotal).toEqual({ amount: 7_550, currency: "GBP", formatted: "£7,550.00" });
+  expect(receiptTotal).toEqual({ amount: 7_550, currency: "GBP", formatted: "£7,550.00" });
+  // Explicit GBp preview unit is honored as stated without dividing.
+  expect(ticketOrderTotal({ draft: gbpDraft, preview: { currency: "GBp", estimatedCost: 755_000 }, phase: "review" }, "GBp")).toEqual({
+    amount: 755_000,
+    currency: "GBp",
+    formatted: "755,000.00p",
+  });
 });

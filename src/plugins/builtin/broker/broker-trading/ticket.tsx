@@ -13,8 +13,8 @@ import type { BrokerAccount, BrokerOrder, BrokerOrderPreview, BrokerOrderRequest
 import { Box, ScrollBox, Text, TextAttributes, useUiCapabilities, type BoxRenderable, type ScrollBoxRenderable } from "../../../../ui";
 import { useDialogState } from "../../../../ui/dialog";
 import { BrokerAccountPicker, type BrokerAccountChoice } from "./account-picker";
-import { TicketExits, TicketLegs, TicketSection, TicketOrderHeadline, TicketOrderSummary, TicketReceiptRow, TicketStatus, ticketImpactMoney, ticketImpactSource, ticketMoney as money, ticketNumber as number, ticketTifName, ticketTypeName as typeName } from "./ticket-parts";
-import { brokerOrderDone, orderEstimatePrice, ticketEditingPriceStep } from "./orders-data";
+import { TicketExits, TicketLegs, TicketSection, TicketOrderHeadline, TicketOrderSummary, TicketReceiptRow, TicketStatus, ticketImpactMoney, ticketImpactSource, ticketMoney as money, ticketNumber as number, ticketOrderTotal, ticketPreviewCurrency, ticketTifName, ticketTypeName as typeName } from "./ticket-parts";
+import { brokerOrderDone, ticketEditingPriceStep } from "./orders-data";
 import { linkedFeature, trailingText, trailingUnit, type LinkedFeature } from "./linked-orders";
 import { formatReaderClockLabel } from "../../../../utils/utc-time";
 import { heldCurrencyUnit } from "../../../../utils/currency-units";
@@ -189,7 +189,9 @@ export function BrokerTicketView({ model: m, width, height, focused, onEdit, onA
   const strategy = !!draft?.legs?.length;
   // A credit spread's preview reports what it receives as a negative cost.
   const previewCredit = (m.preview?.estimatedCost ?? 0) < 0;
-  const previewCost = m.preview?.estimatedCost === undefined ? undefined : Math.abs(m.preview.estimatedCost);
+  const previewCurrency = ticketPreviewCurrency(m.preview, currency);
+  const accountCurrency = account?.currency || heldCurrencyUnit(currency).currency || currency;
+  const orderTotal = ticketOrderTotal(m, currency);
   const impactSource = ticketImpactSource(m.preview);
   const unit = strategy ? "spreads" : draft?.contract.secType === "OPT" ? "contracts" : "shares";
   const busy = blocked || ["previewing", "submitting", "cancelling"].includes(m.phase);
@@ -506,8 +508,8 @@ export function BrokerTicketView({ model: m, width, height, focused, onEdit, onA
         {!docked ? <Box flexDirection="row" gap={1} flexWrap={native ? "wrap" : "nowrap"}>
           {/* A spread's positions are its legs', which the form lists. */}
           {strategy ? null : <Text fg={c.textDim}>{`Position ${m.position === undefined ? "unknown" : `${number(m.position)} ${unit === "shares" ? "sh" : "ct"}`}${m.avgCost === undefined ? "" : ` @ ${money(m.avgCost, currency)}`}`}</Text>}
-          {m.positionPnl !== undefined ? <Text fg={m.positionPnl >= 0 ? c.positive : c.negative}>{`P&L ${money(m.positionPnl, currency)}`}</Text> : null}
-          <Text fg={c.textDim}>{`Buying power ${money(account?.buyingPower, currency)}`}</Text>
+          {m.positionPnl !== undefined ? <Text fg={m.positionPnl >= 0 ? c.positive : c.negative}>{`P&L ${money(m.positionPnl, accountCurrency)}`}</Text> : null}
+          <Text fg={c.textDim}>{`Buying power ${money(account?.buyingPower, accountCurrency)}`}</Text>
           {m.accountType ? <Text fg={c.textDim}>{m.accountType}</Text> : null}
         </Box> : null}
         {editing && draft ? <Box flexDirection={wide ? "row" : "column"} gap={wide ? 3 : 0} alignItems="flex-start">
@@ -580,11 +582,8 @@ export function BrokerTicketView({ model: m, width, height, focused, onEdit, onA
                 {strategy ? null : <TicketReceiptRow label="Position" width={formWidth} value={m.position === undefined ? "Not reported" : m.position === 0 ? "None"
                   : `${number(m.position)} ${unit === "shares" ? "sh" : "ct"}${m.avgCost === undefined ? "" : ` @ ${money(m.avgCost, currency)}`}`} />}
                 <TicketReceiptRow label={sell ? strategy ? "Est. credit" : "Est. proceeds" : "Est. cost"} width={formWidth}
-                  value={(() => {
-                    const unitInfo = heldCurrencyUnit(currency);
-                    return money((orderEstimatePrice(draft, m.quote) ?? NaN) * draft.quantity * Number(draft.contract.multiplier ?? 1) / unitInfo.divisor, unitInfo.currency || currency);
-                  })()} />
-                <TicketReceiptRow label="Buying power" value={money(account?.buyingPower, currency)} width={formWidth} />
+                  value={orderTotal.formatted} />
+                <TicketReceiptRow label="Buying power" value={money(account?.buyingPower, accountCurrency)} width={formWidth} />
               </Box> : null}
               <Box marginTop={native && !docked ? 0.5 : 0}>{m.tradingEnabled
                 ? action("review", busy && !(blocked && asking) ? blocked ? "Order action pending..." : m.phase === "submitting" ? "Submitting..." : "Requesting preview..." : m.modifying ? "Review change" : `${sell ? "Sell" : "Buy"} ${number(draft.quantity)} ${m.symbol}`, !canReview, true)
@@ -609,13 +608,13 @@ export function BrokerTicketView({ model: m, width, height, focused, onEdit, onA
           {bracket ? <TicketExits model={m} width={formWidth} currency={currency} /> : null}
           <Box marginTop={native && wide ? 1 : 0} flexDirection="column" gap={native && wide ? 0.4 : 0}>
             {impactSource ? <TicketReceiptRow label="Impact source" value={impactSource} width={formWidth} /> : null}
-            <TicketReceiptRow label="Fees" value={ticketImpactMoney(m.preview, m.preview?.fees, currency)} width={formWidth} />
-            <TicketReceiptRow label="Commission" value={ticketImpactMoney(m.preview, m.preview?.commission, m.preview?.commissionCurrency ?? currency)} width={formWidth} />
+            <TicketReceiptRow label="Fees" value={ticketImpactMoney(m.preview, m.preview?.fees, previewCurrency)} width={formWidth} />
+            <TicketReceiptRow label="Commission" value={ticketImpactMoney(m.preview, m.preview?.commission, m.preview?.commissionCurrency ?? previewCurrency)} width={formWidth} />
             {!wide ? <TicketOrderSummary model={m} width={formWidth} compact receipt /> : null}
           </Box>
           <Box flexDirection="row" justifyContent="space-between" alignItems={native ? "baseline" : "center"} paddingTop={native && wide ? 0.7 : 0}>
             <Text fg={c.textDim}>{previewCredit ? "Estimated credit" : "Estimated cost"}</Text>
-            <FigureText>{ticketImpactMoney(m.preview, previewCost, currency)}</FigureText>
+            <FigureText>{orderTotal.formatted}</FigureText>
           </Box>
           {/* The broker's terms for its figures, before the order is confirmed. */}
           {m.preview?.disclosure ? <Text fg={c.textDim} wrapText>{m.preview.disclosure}</Text> : null}
@@ -647,11 +646,11 @@ export function BrokerTicketView({ model: m, width, height, focused, onEdit, onA
           {!["PARTIALLY_FILLED", "FILLED"].includes(resultStatus) ? <TicketReceiptRow label="Filled" value={resultQuantity(m.result?.filled)} width={formWidth} /> : null}
           <TicketReceiptRow label="Remaining" value={resultQuantity(m.result?.remaining)} width={formWidth} />
           <Text fg={c.textDim}>Estimates from order preview</Text>
-          <TicketReceiptRow label={previewCredit ? "Preview credit" : "Preview cost"} value={ticketImpactMoney(m.preview, previewCost, currency)} width={formWidth} />
-          <TicketReceiptRow label="Fees" value={ticketImpactMoney(m.preview, m.preview?.fees, currency)} width={formWidth} />
-          <TicketReceiptRow label="Commission" value={ticketImpactMoney(m.preview, m.preview?.commission, m.preview?.commissionCurrency ?? currency)} width={formWidth} />
-          {m.preview?.buyingPowerAfter !== undefined ? <TicketReceiptRow label="Buying power after" value={money(m.preview.buyingPowerAfter, currency)} width={formWidth} /> : null}
-          {m.preview?.cashAfter !== undefined ? <TicketReceiptRow label="Cash after" value={money(m.preview.cashAfter, currency)} width={formWidth} /> : null}
+          <TicketReceiptRow label={previewCredit ? "Preview credit" : "Preview cost"} value={orderTotal.formatted} width={formWidth} />
+          <TicketReceiptRow label="Fees" value={ticketImpactMoney(m.preview, m.preview?.fees, previewCurrency)} width={formWidth} />
+          <TicketReceiptRow label="Commission" value={ticketImpactMoney(m.preview, m.preview?.commission, m.preview?.commissionCurrency ?? previewCurrency)} width={formWidth} />
+          {m.preview?.buyingPowerAfter !== undefined ? <TicketReceiptRow label="Buying power after" value={money(m.preview.buyingPowerAfter, previewCurrency)} width={formWidth} /> : null}
+          {m.preview?.cashAfter !== undefined ? <TicketReceiptRow label="Cash after" value={money(m.preview.cashAfter, previewCurrency)} width={formWidth} /> : null}
           {m.error && !["UNKNOWN", "REJECTED"].includes(resultStatus) ? <Notice variant="callout" tone="negative">{m.error}</Notice> : null}
           {!finished && resultStatus !== "UNKNOWN" ? <Box flexDirection="row" alignItems="center" gap={1}>
             {action("refresh", "Refresh status", false, false, "neutral", true)}<Text fg={c.textDim}>·</Text>
