@@ -4,14 +4,20 @@ import { createListenerSet } from "../utils/listeners";
 import { getSharedRegistry } from "./registry/shared";
 import { withDeadline } from "../utils/async-deadline";
 import { telemetryOptedOut } from "../telemetry/crash-reports";
+import { getCloudApiBaseUrl, type CloudApiBaseUrlOptions } from "../api-client/base-url";
 
 /** Host extension point for Gloom Cloud sign-in walls, upgrade prompts, and onboarding cloud steps. */
 
 export const GLOOM_CLOUD_PLUGIN_ID = "gloomberb-cloud";
 /** The key for the Gloom Cloud upgrade call to action. */
 export const CLOUD_PLAN_KEY = "$";
-const SITE_MODE_URL = "https://api.gloom.sh/site-mode";
+const SITE_MODE_PATH = "/site-mode";
 const SITE_MODE_TIMEOUT_MS = 1_500;
+
+/** Resolves the `/site-mode` endpoint from the same API base URL the rest of the app uses. */
+export function cloudSiteModeUrl(options?: CloudApiBaseUrlOptions): string {
+  return `${getCloudApiBaseUrl(options).replace(/\/+$/, "")}${SITE_MODE_PATH}`;
+}
 
 const providers = new Set<string>();
 const listeners = createListenerSet();
@@ -60,7 +66,7 @@ export async function loadCloudSiteMode(
   const controller = new AbortController();
   try {
     const response = await withDeadline(
-      doFetch(SITE_MODE_URL, { headers: { Accept: "application/json" }, signal: controller.signal }),
+      doFetch(cloudSiteModeUrl(), { headers: { Accept: "application/json" }, signal: controller.signal }),
       SITE_MODE_TIMEOUT_MS,
       "site-mode timed out",
       (error) => controller.abort(error),
