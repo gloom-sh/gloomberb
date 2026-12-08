@@ -3,6 +3,7 @@ import type { GloomPlugin, PluginTarget } from "../types/plugin";
 import { highlightedCodes, pluginFunctions } from "./plugin-functions";
 import { BUILTIN_EDITORIAL } from "./builtin-editorial";
 import { EXTRACTED_PLUGINS } from "./extracted-plugins";
+import { WEB_BUNDLED_PLUGIN_REPOS } from "./web-bundled";
 import { getPluginCatalog } from "./catalog";
 import { browserBuiltinPlugins } from "./catalog-browser";
 
@@ -62,6 +63,8 @@ export interface BuiltinManifest {
   plugins: BuiltinPluginManifestEntry[];
   /** Plugins that used to ship inside Gloomberb and now live in their own repositories (extracted-plugins.ts). */
   extracted: Array<{ id: string; repo: string }>;
+  /** Repositories of the installable plugins compiled into the hosted web app (web-bundled.ts); no other installable plugin runs in the browser. */
+  webBundled: string[];
   /** Built-in ids with no editorial entry; a non-empty list fails generation. */
   uncategorised: string[];
   /** Editorial highlights or screenshots naming a code the plugin lacks, as `id:CODE`; these fail generation too. */
@@ -134,5 +137,6 @@ export function buildBuiltinManifest(): BuiltinManifest {
     .sort((left, right) => left.id.localeCompare(right.id));
 
   const extracted = EXTRACTED_PLUGINS.map(({ id, repo }) => ({ id, repo })).sort((left, right) => left.id.localeCompare(right.id));
-  return { version: 1, plugins, extracted, uncategorised: uncategorised.sort(), unknownCodes };
+  const webBundled = [...WEB_BUNDLED_PLUGIN_REPOS].sort();
+  return { version: 1, plugins, extracted, webBundled, uncategorised: uncategorised.sort(), unknownCodes };
 }

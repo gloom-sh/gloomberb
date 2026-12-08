@@ -12,7 +12,7 @@
 
 - **A built-in plugin's id, name, description, toggle, panes or capabilities:** `bun run plugins:manifest:check`; `bun run plugins:manifest` regenerates `plugin-manifest.json`.
 - **What `gloom catalog` lists for a built-in plugin** (its functions, their options, descriptions and examples, the series it declares, or the plugin a function belongs to): `bun test src/cli/pane-functions/catalog-snapshot.test.ts`. It compares what the release builds write as `catalog-snapshot.json` (which `catalog` and `fn` read so they need not load every plugin) with the live catalog, in memory; the file is not in git, and a checkout without it asks the plugins. A new built-in plugin also goes in `src/plugins/catalog-lazy.ts`, and one that contributes an `asset-data` or `news` capability in `src/plugins/catalog-data.ts`; their tests fail without it.
-- **A plugin compiled into the web app, or the `hosts` it declares:** `bun run web:proxy-hosts:check`; `bun run web:proxy-hosts` regenerates the allowlist.
+- **A plugin compiled into the web app, or the `hosts` it declares:** `bun run web:proxy-hosts:check`; `bun run web:proxy-hosts` regenerates the allowlist. Adding or removing one also changes the list `plugin-manifest.json` publishes: `bun run plugins:manifest`.
 - **A runtime export of the plugin API** (package.json `exports`): `bun test src/public/public-api.test.ts` and `bun run plugins:registry:check`. See [Plugin compatibility](../PLUGINS.md#plugin-compatibility) before removing or renaming one.
 
 ## Builds

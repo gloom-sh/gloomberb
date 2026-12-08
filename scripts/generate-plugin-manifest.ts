@@ -48,6 +48,23 @@ if (missingIcons.length > 0) {
   process.exit(1);
 }
 
+// The directory matches these on the repository name, so each has to be the
+// repository its package is really installed from.
+const { devDependencies = {} } = (await Bun.file(new URL("../package.json", import.meta.url)).json()) as {
+  devDependencies?: Record<string, string>;
+};
+const misnamedWebPlugins = manifest.webBundled.filter(
+  (repo) => devDependencies[repo.slice(repo.indexOf("/") + 1)] !== `github:${repo}`,
+);
+
+if (misnamedWebPlugins.length > 0) {
+  console.error(
+    `Plugins compiled into the web app whose package is not installed from the repository published for it: ${misnamedWebPlugins.join(", ")}\n` +
+      "Check WEB_BUNDLED_PLUGIN_REPOS in src/plugins/web-bundled.ts against devDependencies in package.json.",
+  );
+  process.exit(1);
+}
+
 const { uncategorised: _drop, unknownCodes: _unknown, ...published } = manifest;
 const next = `${JSON.stringify(published, null, 2)}\n`;
 
