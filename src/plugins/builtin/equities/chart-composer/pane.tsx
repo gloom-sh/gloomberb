@@ -52,7 +52,6 @@ import { shortCompanyName } from "../../../../tickers/company-name";
 import { useSeriesListings } from "./series-listings";
 import { LIVE_CHART_TERMINAL_FRAME_MS } from "../../../../time-series/live-quotes";
 import { FORWARD_VALUATION_BASIS_NOTICES } from "../../../../time-series/forward-valuation";
-import { chartSeriesSourceKey } from "../../../../capabilities";
 import { useShortcut } from "../../../../react/input";
 import { serializeKeyChord, useKeybindings, type NavigationAction, type ResolvedKeybindings } from "../../../../app/keybindings";
 import { useDialog, useDialogState, type PromptContext } from "../../../../ui/dialog";
@@ -97,7 +96,6 @@ import { chartSeriesLabel } from "./series-expression";
 import {
   bindResearchChartInstrument,
   chartFuturesGeneric,
-  defaultFinancialTimestampMode,
   setChartFuturesGeneric,
   rebindResearchChartSpec,
 } from "./chart-spec-edit";
@@ -150,6 +148,12 @@ import {
   type ChartRangeChoice,
 } from "./chart-range";
 import { describeChartResolution, formatChartDateWindow, formatChartResolution } from "./viewport-labels";
+import {
+  chartAuthoredViewportKey,
+  runtimeViewportFromSetting,
+  type RuntimeChartViewport,
+  type RuntimeChartViewportState,
+} from "./viewport-key";
 import { intradaySessionTimeZone } from "./session-history";
 import { ChartSeriesQuickAdd } from "./quick-add";
 import { ResearchTradeActions, researchTradeMatches, useResearchTrading } from "../../shared/research-trading";
@@ -210,17 +214,6 @@ const SHARE_SETTLE_DELAY_MS = 450;
 const AUTO_RESOLUTION_BAR_PIXELS = 7;
 const MINIMUM_AUTO_RESOLUTION_POINTS = 60;
 
-interface RuntimeChartViewport {
-  start: Date;
-  end: Date;
-}
-
-interface RuntimeChartViewportState {
-  key: string;
-  adaptiveViewport: RuntimeChartViewport | null;
-  requestViewport: RuntimeChartViewport;
-}
-
 /** The oldest and newest market bars loaded, and whether every listing has said it keeps nothing older. */
 function loadedMarketHistory(series: readonly ResolvedSeries[]): { start: number; end: number; complete: boolean } | null {
   let start = Number.POSITIVE_INFINITY;
@@ -235,22 +228,6 @@ function loadedMarketHistory(series: readonly ResolvedSeries[]): { start: number
     if (!entry.historyStart) complete = false;
   }
   return Number.isFinite(start) && Number.isFinite(end) ? { start, end, complete } : null;
-}
-
-function runtimeViewportFromSetting(
-  setting: ChartInteractionViewport | null,
-  authoredViewportKey: string,
-): RuntimeChartViewportState | null {
-  if (!setting || setting.authoredViewportKey !== authoredViewportKey) return null;
-  const requestViewport = {
-    start: new Date(setting.start),
-    end: new Date(setting.end),
-  };
-  return {
-    key: authoredViewportKey,
-    adaptiveViewport: setting.adaptive ? requestViewport : null,
-    requestViewport,
-  };
 }
 
 interface ChartComposerSurfaceProps {
@@ -408,28 +385,7 @@ function ChartComposerSurface({
   const paneId = usePaneInstanceId();
   const liveStreaming = useLiveStreamingSetting();
   const dialogOpen = useDialogState((state) => state.isOpen);
-  const authoredViewportKey = useMemo(() => JSON.stringify({
-    range: spec.viewport.range,
-    shortRange: spec.viewport.shortRange ?? null,
-    resolution: spec.viewport.resolution,
-    dateWindow: spec.viewport.dateWindow ?? null,
-    maxPoints: spec.viewport.maxPoints ?? null,
-    sources: spec.series.map((entry) => entry.source.kind === "security"
-      ? [
-          entry.id,
-          entry.source.kind,
-          entry.source.instrument.symbol,
-          entry.source.instrument.exchange ?? "",
-          entry.source.fieldId,
-          entry.source.period ?? "auto",
-          entry.source.timestampMode
-            ?? defaultFinancialTimestampMode(entry.source.fieldId)
-            ?? "",
-        ]
-      : entry.source.kind === "economic"
-        ? [entry.id, entry.source.kind, entry.source.seriesId]
-        : [entry.id, entry.source.kind, chartSeriesSourceKey(entry.source)]),
-  }), [spec.series, spec.viewport.dateWindow, spec.viewport.maxPoints, spec.viewport.range, spec.viewport.resolution, spec.viewport.shortRange]);
+  const authoredViewportKey = useMemo(() => chartAuthoredViewportKey(spec), [spec]);
   const [storedInteractionViewport, setStoredInteractionViewport] = usePaneSettingValue<unknown>(
     CHART_INTERACTION_VIEWPORT_SETTING_KEY,
     null,

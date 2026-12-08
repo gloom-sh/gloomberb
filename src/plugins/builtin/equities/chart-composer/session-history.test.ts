@@ -13,8 +13,8 @@ import { extractPriceSeries } from "../../../../time-series/market";
 import { chartComposerModule } from ".";
 import { chartBarStatuses } from "./bar-status";
 import type { ChartPaneModel } from "./headless";
-import { buildIntradayPriceChartPreset } from "./presets";
-import { parseChartSpec } from "./chart-spec";
+import { buildIntradayPriceChartPreset, buildPriceChartPreset } from "./presets";
+import { parseChartInteractionViewport, parseChartSpec } from "./chart-spec";
 import { sessionRangeReport } from "./session-range";
 import { setReaderClockZone } from "../../../../utils/utc-time";
 import { resolveKeybindings } from "../../../../app/keybindings";
@@ -28,6 +28,7 @@ import {
   withChartRange,
 } from "./chart-range";
 import { resolveChartComposerShortcut } from "./shortcuts";
+import { chartAuthoredViewportKey, runtimeViewportFromSetting } from "./viewport-key";
 
 // The expected times are UTC's: every test reads them there, whatever the host's zone.
 beforeEach(() => setReaderClockZone("UTC"));
@@ -387,4 +388,28 @@ test("the bars a 1D chart opens on are its first shown market series' intraday o
   expect(sessionBarTimes([series({ historyResolution: "1d" })]).times).toEqual([]);
   expect(sessionBarTimes([series({ historyResolution: "1h", barSize: "2h" })]).times).toHaveLength(3);
   expect(sessionBarTimes([series({ observationKind: "dataset" })]).times).toEqual([]);
+});
+
+test("a pan saved before the 1H and 4H ranges still restores, and 1H, 4H and 1D each keep their own", () => {
+  const gp = buildPriceChartPreset("AAPL");
+  // The key builds before 1H and 4H saved for GP AAPL: no shortRange in it.
+  const saved = parseChartInteractionViewport({
+    authoredViewportKey: '{"range":"5Y","resolution":"auto","dateWindow":null,"maxPoints":null,'
+      + '"sources":[["aapl-market-ohlcv-1","security","AAPL","","market.ohlcv","auto",""]]}',
+    start: "2024-01-02T00:00:00.000Z",
+    end: "2025-06-30T00:00:00.000Z",
+    adaptive: false,
+  });
+  expect(runtimeViewportFromSetting(saved, chartAuthoredViewportKey(gp))?.requestViewport).toEqual({
+    start: new Date("2024-01-02T00:00:00.000Z"),
+    end: new Date("2025-06-30T00:00:00.000Z"),
+  });
+  // The hours of a session are charts of their own: a view saved on one comes back on it alone.
+  const [day, fourHours, hour] = (["1D", "4H", "1H"] as const)
+    .map((range) => chartAuthoredViewportKey({ ...gp, viewport: withChartRange(gp.viewport, range) }));
+  expect(new Set([day, fourHours, hour]).size).toBe(3);
+  const savedOnFourHours = { ...saved!, authoredViewportKey: fourHours! };
+  expect(runtimeViewportFromSetting(savedOnFourHours, fourHours!)).not.toBeNull();
+  expect(runtimeViewportFromSetting(savedOnFourHours, hour!)).toBeNull();
+  expect(runtimeViewportFromSetting(savedOnFourHours, day!)).toBeNull();
 });
