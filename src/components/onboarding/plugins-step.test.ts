@@ -46,9 +46,11 @@ function createFakeHost(installedIds: string[] = []) {
 }
 
 describe("onboarding recommended plugins", () => {
-  test("matches the web-bundled vertical plugin packs 1-to-1", () => {
-    const onboardingDirs = ONBOARDING_RECOMMENDED_PLUGINS.map((plugin) => plugin.directory).sort();
-    expect(onboardingDirs).toEqual([...WEB_BUNDLED_PLUGIN_PACKAGES].sort());
+  test("every onboarding recommended pack is carried in the web build", () => {
+    const webBundled = new Set<string>(WEB_BUNDLED_PLUGIN_PACKAGES);
+    for (const plugin of ONBOARDING_RECOMMENDED_PLUGINS) {
+      expect(webBundled.has(plugin.directory)).toBe(true);
+    }
   });
 
   test("preselects all uninstalled plugins by default and skips the step when none remain or installs are unavailable", () => {

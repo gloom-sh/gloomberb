@@ -15,7 +15,11 @@
 export const WEB_BUNDLED_PLUGIN_PACKAGES = [
   "gloom-alt-data",
   "gloom-bio",
+  "gloom-buildout",
+  "gloom-fear-greed-crypto",
   "gloom-gov",
+  "gloom-growthepie",
+  "gloom-hackernews",
   "gloom-map",
   "gloom-polls",
   "gloom-power",

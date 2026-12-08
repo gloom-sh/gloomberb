@@ -17,12 +17,19 @@ export const PROXY_ALLOWED_HOSTS: readonly string[] = allowed.hosts;
  * leaves `User-Agent` off these requests, so it never causes a preflight.
  */
 export const WEB_DIRECT_HOSTS: readonly string[] = [
+  "api.alternative.me",
   "api.fiscaldata.treasury.gov",
+  // growthepie sends CORS headers, serves a ~3.5 MB fundamentals payload, and enforces a tight per-IP rate limit.
+  "api.growthepie.com",
+  // TheBuildout sends CORS headers (including Authorization preflight) and its world-map feed passes the proxy's 5 MB cap.
+  "api.thebuildout.ai",
   // Polymarket's read APIs and Pascal's market feed send CORS headers and can pass the proxy's 5 MB cap.
   "clob.polymarket.com",
   "data-api.polymarket.com",
   "data.pascal.trade",
   "gamma-api.polymarket.com",
+  // Hacker News sends CORS headers and loads one item per story (~50 requests per feed).
+  "hacker-news.firebaseio.com",
 ];
 
 /** Third-party WebSocket hosts bundled plugins open directly from the browser. */
