@@ -69,6 +69,7 @@ For Shanghai and Shenzhen cash equities, the regular session ends at 15:00 Shang
 - **Gloom Cloud (`ACM`):** optional account for cloud workspace sync, higher free rate limits, Plus (real-time quotes and news), and Pro (extended research datasets). See [Open source and Gloom Cloud](open-source.md).
 - **Chat (`CHAT`) and Teams (`TEAM`):** real-time rooms, direct messages, and team-shared layouts, watchlists, and research theses (`THESIS`).
 - **Ask Gloom (`ASKG`):** research assistant backed by Gloom's function tools; or install `gloom-sh/gloom-byok-ai` to use your own OpenAI/Anthropic/Google API keys.
+  - On desktop, `Show Ask Tab` gives it the whole window and lists signals in your names. Signals from Gloom's data (insider dealing, buybacks, positioning, fund flows) are looked up by ticker, as quotes are: the app sends the symbols and exchanges of your holdings and watched names, never share counts, cost or list names. `Turn Off Data Signals` stops it; signals from prices are found on your device and stay.
 - **MCP (`MCP`) and Remote Control (`gloom remote help`):** expose Gloom's research tools to Claude Code, Codex, Cursor, or scripts, or inspect and drive a running terminal/desktop window locally.
 
 ## Plugins and configuration

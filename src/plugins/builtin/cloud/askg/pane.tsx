@@ -1,4 +1,4 @@
-import { CLOUD_PLAN_KEY, SignInWall } from "../../../cloud-ui";
+import { CLOUD_PLAN_KEY, SignInWall, useCloudUpgradeAction } from "../../../cloud-ui";
 import {
   Fragment,
   useCallback,
@@ -60,7 +60,7 @@ import { collectUniqueTickerSymbols } from "../../../../tickers/tokenizer";
 import { countEscapeTowardClose } from "../../../../utils/double-escape-close";
 import { isPlainKey } from "../../../../utils/keyboard";
 import { truncateWithEllipsis, wrapTextLines } from "../../../../utils/text-wrap";
-import { usePluginAppActions, usePluginTickerActions } from "../../../runtime";
+import { usePluginAppActions, usePluginConfigState, usePluginTickerActions } from "../../../runtime";
 import { usePluginRenderContext } from "../../../runtime/context";
 import { getSharedMarketDataCoordinator } from "../../../../market-data/coordinator";
 import { instrumentFromTicker } from "../../../../market-data/request-types";
@@ -127,6 +127,7 @@ import { ASKG_FULL_VIEW_PANE_ID, askFullViewOffered, setAskFullViewAttention } f
 import { ASK_PROFILE_CLOUD_PLUGIN_ID, ASK_PROFILE_SETTING, askProfile, hasUnownedAskProfile, saveAskProfile } from "./profile";
 import { askgStarters } from "./starters";
 import { askgNames, askgSignals, askgWatchedTickers, type ASKGSignal } from "./signals";
+import { ASK_SIGNAL_FEED_SETTING, FEED_TICKER_LIMIT, feedRequestBody, loadAskSignalFeed, type AskFeedCard } from "./signal-feed";
 import { AskFirstLook } from "./first-look";
 import type { TickerRecord } from "../../../../types/ticker";
 import {
@@ -246,6 +247,9 @@ function upgradeLiftsCap(error: ASKGErrorState): boolean {
 
 const NO_EXAMPLES: string[] = [];
 const NO_SIGNALS: ASKGSignal[] = [];
+const NO_FEED: readonly AskFeedCard[] = [];
+/** How long an answer of the signal feed stands before the first look asks again: the stories behind it change a few times a day. */
+const SIGNAL_FEED_EVERY_MS = 30 * 60_000;
 const NO_NAMES: Array<{ symbol: string; name: string | null }> = [];
 
 /** How soon the first look reads the prices again after it comes up (the app is still fetching them at launch), and how often after. */
@@ -967,6 +971,43 @@ function ASKGAccountPane({ paneId, focused, width, height, cloudSession }: PaneP
       clearInterval(timer);
     };
   }, [profileTickers, readsFirstLookPrices]);
+  // The signals from Gloom's data (signal-feed.ts): asked with the tickers alone, while the first look has the keyboard and
+  // unless the person turned them off. An answer stands for half an hour, so coming back to the tab does not ask again.
+  const [signalFeedOn, setSignalFeedOn] = usePluginConfigState<boolean>(ASK_SIGNAL_FEED_SETTING, true);
+  const [signalFeed, setSignalFeed] = useState<{ body: string; at: number; cards: readonly AskFeedCard[] } | null>(null);
+  const signalFeedBody = useMemo(
+    () => (fullView && signalFeedOn ? feedRequestBody(askgWatchedTickers(profileTickers.values(), FEED_TICKER_LIMIT)) : null),
+    [fullView, profileTickers, signalFeedOn],
+  );
+  const signalFeedRef = useRef(signalFeed);
+  signalFeedRef.current = signalFeed;
+  useEffect(() => {
+    if (!signalFeedBody || !cloudSession) {
+      setSignalFeed(null);
+      return;
+    }
+    if (!readsFirstLookPrices) return;
+    const abort = new AbortController();
+    const read = () => {
+      const held = signalFeedRef.current;
+      if (held && held.body === signalFeedBody && Date.now() - held.at < SIGNAL_FEED_EVERY_MS) return;
+      loadAskSignalFeed(signalFeedBody, abort.signal).then((cards) => {
+        if (!abort.signal.aborted) setSignalFeed({ body: signalFeedBody, at: Date.now(), cards });
+      }, (error: unknown) => {
+        if (abort.signal.aborted) return;
+        // What was shown stays, and the next try waits as long as after an answer.
+        setSignalFeed({ body: signalFeedBody, at: Date.now(), cards: held?.body === signalFeedBody ? held.cards : NO_FEED });
+        logFailure("cloud.askg.first-look", "Reading the signals in the profile's names failed")(error);
+      });
+    };
+    read();
+    const timer = setInterval(read, FIRST_LOOK_PRICES_EVERY_MS);
+    return () => {
+      abort.abort();
+      clearInterval(timer);
+    };
+  }, [cloudSession, readsFirstLookPrices, signalFeedBody]);
+  const signalFeedCards = signalFeed && signalFeed.body === signalFeedBody ? signalFeed.cards : NO_FEED;
   const firstLookOffer = useMemo(() => {
     const appState = getAppState();
     const coordinator = getSharedMarketDataCoordinator();
@@ -987,11 +1028,12 @@ function ASKGAccountPane({ paneId, focused, width, height, cloudSession }: PaneP
           quoteOf,
           nextEarningsOf: (ticker) => appState.financials.get(ticker.metadata.ticker)?.nextEarnings ?? null,
           now,
+          feed: signalFeedCards,
         })
         : NO_SIGNALS,
       names: fullView ? askgNames(tickers) : NO_NAMES,
     };
-  }, [activeSymbol, cloudSession, config.portfolios, config.watchlists, firstLook, firstLookPrices, firstLookTick, focused, fullView, getAppState]);
+  }, [activeSymbol, cloudSession, config.portfolios, config.watchlists, firstLook, firstLookPrices, firstLookTick, focused, fullView, getAppState, signalFeedCards]);
   const profileExamples = firstLookOffer.starters;
   // With a pane attached, the question in the field is about it; the examples are not.
   const examples = attached ? NO_EXAMPLES : profileExamples;
@@ -1496,6 +1538,8 @@ function ASKGAccountPane({ paneId, focused, width, height, cloudSession }: PaneP
   }, [answerTickers, catalog, dialog, openTicker]);
 
   const upgrade = useCallback(() => openCommandBar("UPGRADE"), [openCommandBar]);
+  const unlockSignalsOnPro = useCloudUpgradeAction("ask-signals", "pro");
+  const unlockSignalsOnPlus = useCloudUpgradeAction("ask-signals", "plus");
 
   // The answer `g` and `b` rate: the one the keyboard is on (its rating, its
   // tool rows or their fold), else the newest answer, which is the one being read.
@@ -2015,8 +2059,16 @@ function ASKGAccountPane({ paneId, focused, width, height, cloudSession }: PaneP
               : []),
           ]),
         { id: "about-you", label: profile ? "Edit What Gloom Knows About You" : "Tell Gloom About You", onSelect: editProfile },
+        // The tab's first look asks Gloom which of the person's tickers have a signal in its data; this is its switch.
+        ...(fullView
+          ? [{
+            id: "data-signals",
+            label: signalFeedOn ? "Turn Off Data Signals" : "Turn On Data Signals",
+            onSelect: () => setSignalFeedOn(!signalFeedOn),
+          }]
+          : []),
       ],
-  }), [accountReady, askAndCompose, confirmation, displayContext, editProfile, examples, hints, openSource, openableSources, profile, quota, running, state]);
+  }), [accountReady, askAndCompose, confirmation, displayContext, editProfile, examples, fullView, hints, openSource, openableSources, profile, quota, running, setSignalFeedOn, signalFeedOn, state]);
 
   if (!accountReady) {
     return (
@@ -2229,6 +2281,11 @@ function ASKGAccountPane({ paneId, focused, width, height, cloudSession }: PaneP
             activeStarter={inputFocused ? null : exampleIndex}
             onAsk={askAndCompose}
             onAskAbout={(symbol) => askAndCompose(`What is happening with ${symbol}?`)}
+            onUnlock={(plan) => {
+              (plan === "plus" ? unlockSignalsOnPlus : unlockSignalsOnPro)()
+                .catch(logFailure("cloud.askg.first-look", "Opening the plan a locked signal needs failed"));
+            }}
+            onDataSignalsOff={() => setSignalFeedOn(false)}
           />
         )}
         conversation={(

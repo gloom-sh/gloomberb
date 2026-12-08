@@ -1,4 +1,4 @@
-import { Icon } from "../../../../components";
+import { Icon, IconButton } from "../../../../components";
 import { CompanyLogoMark } from "../../../../components/company-logo";
 import { NATIVE_CLIP_STYLE } from "../../../../components/ui/clip-style";
 import { useThemeColors } from "../../../../theme/theme-context";
@@ -32,24 +32,39 @@ const CHIPS_STYLE = { gap: "var(--gloom-space-xs)" } as const;
 const HEAD_STYLE = { gap: "var(--gloom-space-sm)", paddingBottom: "var(--gloom-space-sm)" } as const;
 const DOT_STYLE = { width: "6px", height: "6px", borderRadius: "var(--gloom-radius-full)", background: "var(--gloom-positive)", flexShrink: 0 } as const;
 
-function SignalCard({ signal, onAsk }: { signal: ASKGSignal; onAsk: (question: string) => void }) {
+const PLAN_NAMES = { plus: "Plus", pro: "Pro" } as const;
+const LOCK_STYLE = { gap: "var(--gloom-space-xs)" } as const;
+
+function SignalCard({ signal, onAsk, onUnlock }: {
+  signal: ASKGSignal;
+  onAsk: (question: string) => void;
+  onUnlock: (plan: "plus" | "pro") => void;
+}) {
   const colors = useThemeColors();
+  const locked = signal.locked;
   return (
     <Box
       flexDirection="column"
       data-gloom-role="askg-signal"
       data-gloom-interactive="true"
-      aria-label={signal.question}
+      // A locked card says what was found without its figures, and offers the plan that shows them.
+      {...(locked ? { "data-gloom-ui": "pro-lock", "data-gloom-lock-plan": locked } : {})}
+      aria-label={locked ? `See the figures with ${PLAN_NAMES[locked]}` : signal.question}
       hoverBackgroundColor={CARD_HOVER}
       style={CARD_STYLE}
-      onMouseDown={() => onAsk(signal.question)}
+      onMouseDown={() => (locked ? onUnlock(locked) : onAsk(signal.question))}
     >
       <Box flexDirection="row" alignItems="center" gap={1}>
         <CompanyLogoMark symbol={signal.symbol} name={signal.name ?? signal.symbol} />
         <Text fg={colors.textBright} attributes={TextAttributes.BOLD} selectable={false} style={NAME_STYLE}>{signal.name ?? signal.symbol}</Text>
         {signal.name ? <Text fg={colors.textMuted} selectable={false} style={ASK_DATA_FACE}>{signal.symbol}</Text> : null}
         <Box flexGrow={1} />
-        {signal.direction === "flat" ? null : (
+        {locked ? (
+          <Box flexDirection="row" alignItems="center" flexShrink={0} style={LOCK_STYLE}>
+            <Icon name="lock" size={11} color="var(--gloom-locked)" />
+            <Text fg="var(--gloom-locked)" selectable={false} style={ASK_DATA_FACE}>{PLAN_NAMES[locked]}</Text>
+          </Box>
+        ) : signal.direction === "flat" ? null : (
           <Text fg={signal.direction === "up" ? colors.positive : colors.negative} attributes={TextAttributes.BOLD} selectable={false} style={ASK_DATA_FACE}>
             {signal.direction === "up" ? "↗" : "↘"}
           </Text>
@@ -86,6 +101,8 @@ export function AskFirstLook({
   activeStarter,
   onAsk,
   onAskAbout,
+  onUnlock,
+  onDataSignalsOff,
 }: {
   /** The person's names, to ask about with one press. */
   names: ReadonlyArray<{ symbol: string; name: string | null }>;
@@ -97,6 +114,10 @@ export function AskFirstLook({
   onAsk: (question: string) => void;
   /** A name was pressed: its symbol. */
   onAskAbout: (symbol: string) => void;
+  /** A card whose figures need a plan was pressed. */
+  onUnlock: (plan: "plus" | "pro") => void;
+  /** Turns the signals from Gloom's data off: the head offers it under the pointer while one is shown. */
+  onDataSignalsOff: () => void;
 }) {
   const colors = useThemeColors();
   return (
@@ -124,12 +145,17 @@ export function AskFirstLook({
       ) : null}
       {signals.length > 0 ? (
         <Box flexDirection="column" flexShrink={0} data-gloom-role="askg-signals">
-          <Box flexDirection="row" alignItems="center" style={HEAD_STYLE}>
+          <Box flexDirection="row" alignItems="center" data-gloom-reveal-scope="true" style={HEAD_STYLE}>
             <Box style={DOT_STYLE} />
             <Text fg={colors.textDim} selectable={false} style={ASK_LABEL_STYLE}>Signals</Text>
+            {signals.some((signal) => signal.kind === "data") ? (
+              <Box flexShrink={0} data-gloom-reveal="hover">
+                <IconButton icon="close" label="Turn off data signals: your tickers are no longer sent" onPress={onDataSignalsOff} />
+              </Box>
+            ) : null}
           </Box>
           <Box style={GRID_STYLE}>
-            {signals.map((signal) => <SignalCard key={signal.id} signal={signal} onAsk={onAsk} />)}
+            {signals.map((signal) => <SignalCard key={signal.id} signal={signal} onAsk={onAsk} onUnlock={onUnlock} />)}
           </Box>
         </Box>
       ) : null}

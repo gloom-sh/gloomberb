@@ -10,6 +10,7 @@ import { askgReducer, EMPTY_ASKG_CONVERSATION } from "./model";
 import { createAnswerPaneReader, placeablePanes } from "./answer-panes";
 import { answerSegments, withoutBlockTags } from "./placed-blocks";
 import { askgSignals } from "./signals";
+import { feedRequestBody, type AskFeedCard } from "./signal-feed";
 import {
   ASKG_PROTOCOL_VERSION,
   TOOL_NAME_PATTERN,
@@ -223,6 +224,36 @@ test("a signal in the person's names is one a ticker, from a price of the sessio
     ["SOON", "earnings", "Reports on Wednesday after the close"],
   ]);
   expect(signals[0]).toMatchObject({ name: "HELD Holdings", direction: "down", question: "Why did HELD fall 4.2% on Friday?" });
+
+  // The signals from Gloom's data are asked with tickers and nothing else: no share count, portfolio or watchlist.
+  const names = [ticker("HELD", true), ticker("QUIET", true), ticker("LOW", false), ticker("HELD", true)];
+  expect(JSON.parse(feedRequestBody(names)!)).toEqual({
+    tickers: [{ symbol: "HELD", exchange: "NASDAQ" }, { symbol: "QUIET", exchange: "NASDAQ" }, { symbol: "LOW", exchange: "NASDAQ" }],
+  });
+  expect(feedRequestBody([])).toBeNull();
+  const card = (symbol: string, rank: number, more: Partial<AskFeedCard> = {}): AskFeedCard => ({
+    id: `s${rank}`, symbol, exchange: "NASDAQ", about: null, relation: "direct", direction: "up", line: `${symbol} insiders bought.`,
+    question: `What are ${symbol} insiders buying?`, locked: false, plan: "free", rank, day: "2026-12-04", ...more,
+  });
+  const withData = askgSignals({
+    tickers: names.slice(0, 3),
+    quoteOf: (entry) => quotes[entry.metadata.ticker] ?? null,
+    nextEarningsOf: () => null,
+    now,
+    feed: [
+      card("HELD", 70),
+      card("QUIET", 66, { locked: true, plan: "pro", line: "Buybacks while shares fall." }),
+      card("LOW", 60, { relation: "supplier_of", about: { name: "Acme", symbol: "ACME", exchange: "NASDAQ" }, line: "Sales up." }),
+      card("GONE", 99),
+    ],
+  });
+  expect(withData.map((signal) => [signal.symbol, signal.kind, signal.line, signal.locked])).toEqual([
+    // A reading rarer than the day's move takes the ticker's card; a locked one says the plan that shows its figures.
+    ["HELD", "data", "HELD insiders bought.", undefined],
+    ["QUIET", "data", "Buybacks while shares fall.", "pro"],
+    // A 52-week low outranks a weaker story about a supplier, and a card for a ticker no longer held is not shown.
+    ["LOW", "low", "52-week low at $50.10, down 6% on Friday", undefined],
+  ]);
 });
 
 function jsonRoundTrip<T>(value: T): T {

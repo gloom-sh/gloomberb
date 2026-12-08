@@ -4,6 +4,7 @@ import type { NextEarnings, Quote } from "../../../../types/financials";
 import { shortCompanyName } from "../../../../tickers/company-name";
 import type { TickerRecord } from "../../../../types/ticker";
 import { formatCurrency } from "../../../../utils/format";
+import { feedByTicker, feedCardLine, feedKey, type AskFeedCard } from "./signal-feed";
 
 /**
  * What the first look says is happening in the person's own names: a
@@ -15,10 +16,14 @@ import { formatCurrency } from "../../../../utils/format";
  * the app has for the tickers in its portfolios and watchlists. The first
  * look asks for those prices as a watchlist would (`askgWatchedTickers`);
  * nothing about what is found leaves the device until a card is asked.
+ *
+ * Beside them stand the signals from Gloom's data (`signal-feed.ts`): a
+ * ticker shows whichever of the two is the stronger, so a card is never
+ * said twice.
  */
 export interface ASKGSignal {
   id: string;
-  kind: "earnings" | "high" | "low" | "move" | "extended";
+  kind: "earnings" | "high" | "low" | "move" | "extended" | "data";
   symbol: string;
   /** The company's name, when the app has it. */
   name: string | null;
@@ -27,6 +32,8 @@ export interface ASKGSignal {
   direction: "up" | "down" | "flat";
   /** The question the card asks. */
   question: string;
+  /** The figures need this plan, which the account does not have: the line says the finding without them, and the card offers the plan. */
+  locked?: "plus" | "pro";
 }
 
 /** The smallest session move, in percent either way, that is a signal of its own. */
@@ -50,6 +57,8 @@ interface SignalSource {
   now: number;
   /** How many cards the first look has room for. */
   limit?: number;
+  /** The cards from Gloom's data, when the feed is on and has answered. */
+  feed?: readonly AskFeedCard[];
 }
 
 /** A company's name as a card says it: without its legal form. */
@@ -191,20 +200,27 @@ function strongest(ticker: TickerRecord, quote: Quote | null, earnings: NextEarn
  * names only watched; one a ticker, so a stock that fell to a low on its
  * report day is one card, not three.
  */
-export function askgSignals({ tickers, quoteOf, nextEarningsOf, now, limit = 6 }: SignalSource): ASKGSignal[] {
+export function askgSignals({ tickers, quoteOf, nextEarningsOf, now, limit = 6, feed = [] }: SignalSource): ASKGSignal[] {
   const found: Array<ASKGSignal & { weight: number; held: boolean }> = [];
+  const cards = feedByTicker(feed);
   for (const ticker of tickers) {
     const held = ticker.metadata.positions.some((position) => position.shares !== 0);
     const watched = ticker.metadata.watchlists.length > 0;
     if (!held && !watched) continue;
     if (OPTION_CATEGORIES.has(ticker.metadata.assetCategory?.toUpperCase() ?? "")) continue;
     const quote = quoteOf(ticker);
-    const signal = strongest(ticker, quote, nextEarningsOf(ticker), now);
+    const priced = strongest(ticker, quote, nextEarningsOf(ticker), now);
+    const card = cards.get(feedKey(ticker.metadata.ticker, ticker.metadata.exchange));
+    // A card's rank and a price signal's weight share a scale near enough: a once-a-year reading (80) stands with a
+    // 52-week low, a once-a-quarter one (65) above a 3% day. A report today or tomorrow comes before either.
+    const signal: Found | null = card && (!priced || card.rank >= priced.weight)
+      ? { kind: "data", line: feedCardLine(card), direction: card.direction, question: card.question, weight: card.rank, ...(card.locked && card.plan !== "free" ? { locked: card.plan } : {}) }
+      : priced;
     if (!signal) continue;
     const { weight, ...rest } = signal;
     found.push({
       ...rest,
-      id: `${signal.kind}:${ticker.metadata.ticker}`,
+      id: signal.kind === "data" && card ? `data:${card.id}:${ticker.metadata.ticker}` : `${signal.kind}:${ticker.metadata.ticker}`,
       symbol: ticker.metadata.ticker,
       name: shortName(ticker.metadata.name) ?? shortName(quote?.name),
       weight,
