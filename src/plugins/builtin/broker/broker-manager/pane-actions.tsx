@@ -13,9 +13,8 @@ import {
   type AccountInclusion,
 } from "../../../../brokers/account-choice";
 import { brokerProfileRemovalConfirm, removeBrokerProfile } from "../../../../brokers/remove-profile";
-import { signedInBrokerForProfile } from "../../../../brokers/signed-in/connect";
+import { reconnectSignedInBrokerProfile } from "../../../../brokers/signed-in/connect";
 import { isSignedInBrokerProfile } from "../../../../brokers/signed-in/profile";
-import { requestBrokerSignIn } from "../../../../brokers/signed-in/sign-in-dialog";
 import { confirmDialog } from "../../../../components";
 import { useRowNotes } from "../../../../components/ui/row-notes";
 import { openConfirmModal } from "../../../../components/form-modal";
@@ -201,8 +200,7 @@ export function useBrokerManagerActions({
   const connectSelected = useCallback(async () => {
     if (!selectedRow) return;
     if (isSignedInBrokerProfile(selectedRow.instance)) {
-      // Connecting happens in the browser, then the profile syncs what it can now see.
-      const broker = signedInBrokerForProfile(selectedRow.instance, selectedRow.brokerName);
+      // Connecting happens in the browser, then the profile refreshes its server grant and syncs what it can now see.
       const { id, label } = selectedRow;
       startRowAction(id, t("Connecting…"));
       try {
@@ -210,37 +208,32 @@ export function useBrokerManagerActions({
         // at any time, for a new full lifetime. A row that says when the sign-in ends is renewable before this
         // session's first sync too.
         const renew = selectedRow.state === "connected" || selectedRow.signInEnd !== null;
-        // What the broker will ask about the Gloom connection it lists, as Gloom says: also after the broker ended
-        // the sign-in on its clock, and not after another app took the account. A Gloom server that predates it
-        // says nothing; then a renewal of a single-connection broker is the one case known to ask.
-        const replace = selectedRow.replacePrompt !== undefined
-          ? selectedRow.replacePrompt
-          : renew && broker.capabilities.singleConnection ? "will" : null;
-        let signedIn: boolean;
-        try {
-          signedIn = await requestBrokerSignIn(broker, { renew, replace });
-        } catch (error) {
+        const result = await reconnectSignedInBrokerProfile(selectedRow.instance, selectedRow.brokerName, {
+          renew,
+          replacePrompt: selectedRow.replacePrompt,
+          connectBrokerProfile: (instance) => selectedRow.adapter?.connect?.(instance) ?? Promise.resolve(),
+          syncBrokerInstance,
+        });
+        if (result.outcome === "sign-in-failed") {
           setRowNote(id, {
             tone: "error",
             status: t("Sign-in failed"),
-            text: errorMessage(error, tf("{broker} was not connected.", { broker: broker.name })),
+            text: errorMessage(result.error, tf("{broker} was not connected.", { broker: result.broker.name })),
           });
           return;
         }
-        if (!signedIn) {
+        if (result.outcome === "cancelled") {
           // Backing out of a renewal leaves the broker connected, for now.
           setRowNote(id, {
             tone: "info",
             text: renew
-              ? tf("{broker} sign-in was not renewed.", { broker: broker.name })
-              : tf("{broker} was not connected.", { broker: broker.name }),
+              ? tf("{broker} sign-in was not renewed.", { broker: result.broker.name })
+              : tf("{broker} was not connected.", { broker: result.broker.name }),
           });
           return;
         }
-        try {
-          await syncBrokerInstance(id);
-        } catch (error) {
-          setRowNote(id, { tone: "error", status: t("Sync failed"), text: errorMessage(error, tf("Failed to sync {label}.", { label })) });
+        if (result.outcome === "sync-failed") {
+          setRowNote(id, { tone: "error", status: t("Sync failed"), text: errorMessage(result.error, tf("Failed to sync {label}.", { label })) });
         }
         refreshStatuses();
       } finally {

@@ -271,6 +271,7 @@ export function OnboardingWizard({ pluginRegistry, importBrokerPositions, onComp
     getConfig: () => stateRef.current.config,
     createBrokerInstance: (brokerType, label, values) => pluginRegistry.createBrokerInstance(brokerType, label, values),
     enableBrokerInstance: (instanceId) => pluginRegistry.updateBrokerInstance(instanceId, {}, { enabled: true }),
+    connectBrokerProfile: (instance) => pluginRegistry.brokers.get(instance.brokerType)?.connect?.(instance) ?? Promise.resolve(),
     onSynced: handleBrokerSynced,
     setEditingField,
     setPortfolioSub,

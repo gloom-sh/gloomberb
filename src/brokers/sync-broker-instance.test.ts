@@ -748,7 +748,7 @@ describe("leaving an account out of a profile", () => {
     expect(restoreBrokerPortfoliosFromTickerPositions(config, [(await tickerRepository.loadTicker("AAPL"))!])).toBe(config);
 
     const leftOut = await sync();
-    expect(paths.at(-1)).toBe("/snapshot?exclude=ST-IRA");
+    expect(paths.filter((path) => path.startsWith("/snapshot")).at(-1)).toBe("/snapshot?exclude=ST-IRA");
     expect(leftOut.portfolioIds).toEqual([individualId]);
     expect(leftOut.brokerAccounts.map((account) => account.accountId)).toEqual(["ST-IND"]);
     expect(config.portfolios.map((portfolio) => portfolio.id)).toEqual(["main", individualId]);
@@ -761,7 +761,7 @@ describe("leaving an account out of a profile", () => {
 
     config = withChoice(config, []);
     const takenBack = await sync();
-    expect(paths.at(-1)).toBe("/snapshot");
+    expect(paths.filter((path) => path.startsWith("/snapshot")).at(-1)).toBe("/snapshot");
     expect(takenBack.portfolioIds).toEqual([individualId, iraId]);
     expect(config.portfolios.map((portfolio) => portfolio.id)).toEqual(["main", individualId, iraId]);
     expect(await positionsOf("AAPL")).toEqual([

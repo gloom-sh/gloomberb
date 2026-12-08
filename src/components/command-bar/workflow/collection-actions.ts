@@ -172,6 +172,7 @@ export function createCommandBarCollectionWorkflowActions(options: {
         getConfig: () => pluginRegistry.getConfig(),
         createBrokerInstance: (brokerType, label, values) => pluginRegistry.createBrokerInstance(brokerType, label, values),
         enableBrokerInstance: (instanceId) => pluginRegistry.updateBrokerInstance(instanceId, {}, { enabled: true }),
+        connectBrokerProfile: (instance) => pluginRegistry.brokers.get(instance.brokerType)?.connect?.(instance) ?? Promise.resolve(),
         syncBrokerInstance: (instanceId) => pluginRegistry.syncBrokerInstance(instanceId),
         requestSignIn: requestBrokerSignIn,
       });

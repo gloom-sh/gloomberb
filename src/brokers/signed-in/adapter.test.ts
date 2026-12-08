@@ -1,8 +1,17 @@
 import { describe, expect, test } from "bun:test";
 import { ApiRequestError } from "../../api-client/errors";
-import type { BrokerInstanceConfig } from "../../types/config";
+import {
+  createRemoteBrokerAdapter,
+  getBrokerRemoteClient,
+  setBrokerRemoteClient,
+  type BrokerRemoteClient,
+} from "../remote-broker-adapter";
+import { subscribeTradingStatus } from "../../plugins/builtin/broker/broker-trading/pane-model";
+import type { AppConfig, BrokerInstanceConfig } from "../../types/config";
+import type { BrokerConnectionStatus } from "../../types/broker";
 import { createSignedInBrokerAdapter as createAdapter, type SignedInBrokerAdapterDeps } from "./adapter";
 import type { SignedInBroker } from "./client";
+import { connectSignedInBrokerProfile, reconnectSignedInBrokerProfile } from "./connect";
 
 const IBKR: SignedInBroker = {
   id: "ibkr",
@@ -42,7 +51,8 @@ describe("signedInBrokerAdapter", () => {
     const requests: AbortSignal[] = [];
     const adapter = createSignedInBrokerAdapter({
       getSessionSignal: () => session.signal,
-      request: async <T,>(_broker: string, _path: string, options?: { signal?: AbortSignal }) => {
+      request: async <T,>(_broker: string, path: string, options?: { signal?: AbortSignal }) => {
+        if (path === "") return { broker: "ibkr", status: "connected", scopes: ["read"], canTrade: false, accountIds: [] } as T;
         requests.push(options!.signal!);
         if (requests.length === 2) return await lateRead.promise as T;
         const accountId = requests.length === 1 ? "account-a" : "account-b";
@@ -201,6 +211,256 @@ describe("signedInBrokerAdapter, direct orders (SnapTrade)", () => {
     expect(createSignedInBrokerAdapter({ findBroker: () => IBKR }).getTradingCapabilities!(instance)).toMatchObject({ enabled: false, orderTypes: [] });
   });
 
+  test("a trade-granted signed-in profile gets a working ticket after add/sync and after renew without calling connect()", async () => {
+    let serverCanTrade = true;
+    let catalogReady = false;
+    const IBKR_DIRECT: SignedInBroker = {
+      id: "ibkr",
+      name: "Interactive Brokers",
+      capabilities: { history: true, executions: true, orders: { mode: "direct", types: ["MKT", "LMT"], tif: ["DAY", "GTC"] }, singleConnection: true },
+    };
+    const brokers = [SNAPTRADE, IBKR_DIRECT];
+    const adapter = createSignedInBrokerAdapter({
+      request: async <T,>(broker: string, path: string) => {
+        if (path === "") {
+          return {
+            broker,
+            status: "connected",
+            scopes: serverCanTrade ? ["read", "trade"] : ["read"],
+            canTrade: serverCanTrade,
+            accountIds: ["acct-1"],
+            connectedAt: "2026-12-08T06:25:35Z",
+            refreshedAt: null,
+            syncedAt: "2026-12-08T06:33:00Z",
+          } as T;
+        }
+        return { accounts: [{ accountId: "acct-1", name: "Main", currency: "USD" }], positions: [] } as T;
+      },
+      findBroker: (id) => (catalogReady ? brokers.find((broker) => broker.id === id) ?? null : null),
+      refreshBrokers: async () => {},
+      now: () => 1_000,
+    });
+
+    // Startup/add sync while catalog is still loading: grant is recorded and ready once catalog arrives.
+    const config = { brokerInstances: [] as BrokerInstanceConfig[] } as AppConfig;
+    const added = await connectSignedInBrokerProfile(SNAPTRADE, {
+      getConfig: () => config,
+      createBrokerInstance: async (brokerType, label, values) => {
+        const created: BrokerInstanceConfig = {
+          id: "snap-added",
+          brokerType,
+          label,
+          connectionMode: String(values.connectionMode),
+          config: values,
+          enabled: true,
+        };
+        config.brokerInstances.push(created);
+        return created;
+      },
+      enableBrokerInstance: async () => {},
+      requestSignIn: async () => true,
+      syncBrokerInstance: (instanceId) => adapter.importPortfolioSnapshot!(config.brokerInstances.find((entry) => entry.id === instanceId)!),
+    });
+    expect(added).not.toBeNull();
+    catalogReady = true;
+
+    // Newly added profile keeps the per-profile switch off, NOT the read-only grant notice.
+    const offProfile = added!.instance;
+    expect(adapter.getTradingCapabilities!(offProfile)).toMatchObject({
+      enabled: false,
+      disabledReason: "Trading is off for this profile.",
+    });
+    // Switching trading on for this profile opens the ticket immediately without restart.
+    const onProfile: BrokerInstanceConfig = { ...offProfile, config: { ...offProfile.config, tradingEnabled: true } };
+    expect(adapter.getTradingCapabilities!(onProfile)).toMatchObject({ enabled: true });
+    expect(adapter.getTradingCapabilities!(onProfile).disabledReason).toBeUndefined();
+
+    // A renew or sync that drops trading immediately switches the open ticket to read-only and notifies listeners.
+    let statusChanges = 0;
+    const unsub = subscribeTradingStatus(adapter, onProfile, () => { statusChanges += 1; });
+    try {
+      serverCanTrade = false;
+      await adapter.importPortfolioSnapshot!(onProfile);
+      expect(statusChanges).toBe(1);
+      expect(adapter.getTradingCapabilities!(onProfile)).toMatchObject({
+        enabled: false,
+        disabledReason: "SnapTrade is connected read-only. Connect it again in Brokers to allow trading.",
+      });
+
+      // A renew that newly grants trading immediately re-enables the open ticket and notifies listeners.
+      serverCanTrade = true;
+      await adapter.importPortfolioSnapshot!(onProfile);
+      expect(statusChanges).toBe(2);
+      expect(adapter.getTradingCapabilities!(onProfile)).toMatchObject({ enabled: true });
+      expect(adapter.getTradingCapabilities!(onProfile).disabledReason).toBeUndefined();
+
+      // A routine sync with an unchanged grant does not re-trigger trading status subscribers.
+      await adapter.importPortfolioSnapshot!(onProfile);
+      expect(statusChanges).toBe(2);
+    } finally {
+      unsub();
+    }
+
+    // Same root behavior for any other direct-order signed-in broker (e.g. IBKR).
+    const ibkrProfile: BrokerInstanceConfig = {
+      id: "ibkr-direct",
+      brokerType: "signed-in",
+      label: "Interactive Brokers",
+      connectionMode: "ibkr",
+      config: { tradingEnabled: true },
+    };
+    await adapter.importPortfolioSnapshot!(ibkrProfile);
+    expect(adapter.getTradingCapabilities!(ibkrProfile)).toMatchObject({ enabled: true });
+    expect(adapter.getTradingCapabilities!(ibkrProfile).disabledReason).toBeUndefined();
+    serverCanTrade = false;
+    await adapter.importPortfolioSnapshot!(ibkrProfile);
+    expect(adapter.getTradingCapabilities!(ibkrProfile)).toMatchObject({
+      enabled: false,
+      disabledReason: "Interactive Brokers is connected read-only. Connect it again in Brokers to allow trading.",
+    });
+  });
+
+  test("BR reconnect refreshes the server grant on renew (granting or dropping trading), even when snapshot sync fails", async () => {
+    let serverCanTrade = false;
+    let snapshotFails = false;
+    const { adapter } = snaptrade((_method, path) => {
+      if (path === "") return connection(serverCanTrade);
+      if (snapshotFails) return new ApiRequestError("SnapTrade is busy with this account.", 503, 30_000, "rate_limited");
+      return { accounts: [{ accountId: "acct-1", name: "Main", currency: "USD" }], positions: [] };
+    });
+
+    // Initial read-only sync.
+    await adapter.importPortfolioSnapshot!(profile);
+    expect(adapter.getTradingCapabilities!(profile)).toMatchObject({
+      enabled: false,
+      disabledReason: "SnapTrade is connected read-only. Connect it again in Brokers to allow trading.",
+    });
+
+    let statusChanges = 0;
+    const stopStatus = subscribeTradingStatus(adapter, profile, () => { statusChanges += 1; });
+    try {
+      // BR `c` renew newly grants trading; ticket unlocks immediately after reconnect + sync.
+      const signInOptions: Array<{ broker: SignedInBroker; renew?: boolean; replace?: unknown }> = [];
+      const firstReconnect = await reconnectSignedInBrokerProfile(profile, "SnapTrade", {
+        resolveBroker: async () => SNAPTRADE,
+        renew: true,
+        requestSignIn: async (broker, options) => {
+          signInOptions.push({ broker, ...options });
+          serverCanTrade = true;
+          return true;
+        },
+        connectBrokerProfile: (target) => adapter.connect!(target),
+        syncBrokerInstance: () => adapter.importPortfolioSnapshot!(profile),
+      });
+      expect(firstReconnect.outcome).toBe("synced");
+      expect(signInOptions).toEqual([{ broker: SNAPTRADE, renew: true, replace: null }]);
+      expect(statusChanges).toBe(1);
+      expect(adapter.getTradingCapabilities!(profile)).toMatchObject({ enabled: true });
+      expect(adapter.getTradingCapabilities!(profile).disabledReason).toBeUndefined();
+
+      // BR `c` renew drops trading while upstream snapshot is rate-limited: grant still flips immediately.
+      snapshotFails = true;
+      const dropReconnect = await reconnectSignedInBrokerProfile(profile, "SnapTrade", {
+        resolveBroker: async () => SNAPTRADE,
+        renew: true,
+        requestSignIn: async () => {
+          serverCanTrade = false;
+          return true;
+        },
+        connectBrokerProfile: (target) => adapter.connect!(target),
+        syncBrokerInstance: () => adapter.importPortfolioSnapshot!(profile),
+      });
+      expect(dropReconnect.outcome).toBe("sync-failed");
+      expect(statusChanges).toBe(2);
+      expect(adapter.getTradingCapabilities!(profile)).toMatchObject({
+        enabled: false,
+        disabledReason: "SnapTrade is connected read-only. Connect it again in Brokers to allow trading.",
+      });
+    } finally {
+      stopStatus();
+    }
+  });
+
+  test("desktop remote broker adapter mirrors the backend trading grant into the view's ticket", async () => {
+    let serverCanTrade = true;
+    const backendAdapter = createSignedInBrokerAdapter({
+      request: async <T,>(_broker: string, path: string) => {
+        if (path === "") return connection(serverCanTrade) as T;
+        return { accounts: [{ accountId: "acct-1", name: "Main", currency: "USD" }], positions: [] } as T;
+      },
+      findBroker: (id) => (id === "snaptrade" ? SNAPTRADE : null),
+      refreshBrokers: async () => {},
+      now: () => 1_000,
+    });
+    // Separate adapter instance in the desktop view process: connect/snapshot never run on it directly.
+    const viewInnerAdapter = createSignedInBrokerAdapter({
+      request: async () => { throw new Error("view adapter must not call network directly"); },
+      findBroker: (id) => (id === "snaptrade" ? SNAPTRADE : null),
+      refreshBrokers: async () => {},
+      now: () => 1_000,
+    });
+
+    const remoteStatuses = new Map<string, BrokerConnectionStatus>();
+    const remoteListeners = new Map<string, Set<() => void>>();
+    const publishStatus = (instanceId: string) => {
+      const next = backendAdapter.getStatus!(profile);
+      remoteStatuses.set(instanceId, next);
+      for (const listener of remoteListeners.get(instanceId) ?? []) listener();
+    };
+    const stopBackend = backendAdapter.subscribeStatus!(profile, () => publishStatus(profile.id));
+
+    const remoteClient: BrokerRemoteClient = {
+      invoke: async <T,>(_instanceId: string, operation: string) => {
+        if (operation === "importPortfolioSnapshot") return await backendAdapter.importPortfolioSnapshot!(profile) as T;
+        if (operation === "connect") return await backendAdapter.connect!(profile) as T;
+        throw new Error(`Unexpected op: ${operation}`);
+      },
+      getStatus: (instanceId) => remoteStatuses.get(instanceId) ?? null,
+      subscribeStatus: (instanceId, listener) => {
+        const set = remoteListeners.get(instanceId) ?? new Set();
+        set.add(listener);
+        remoteListeners.set(instanceId, set);
+        return () => { set.delete(listener); };
+      },
+      subscribeQuotes: () => () => {},
+      subscribeOrders: () => () => {},
+      removeInstance: async () => {},
+      destroyAll: async () => {},
+    };
+
+    const previousClient = getBrokerRemoteClient();
+    setBrokerRemoteClient(remoteClient);
+    const viewAdapter = createRemoteBrokerAdapter(viewInnerAdapter);
+    let viewStatusChanges = 0;
+    const stopViewStatus = subscribeTradingStatus(viewAdapter, profile, () => { viewStatusChanges += 1; });
+    try {
+      await viewAdapter.importPortfolioSnapshot!(profile);
+      expect(viewStatusChanges).toBe(1);
+      expect(viewAdapter.getTradingCapabilities!(profile)).toMatchObject({ enabled: true });
+      expect(viewAdapter.getTradingCapabilities!(profile).disabledReason).toBeUndefined();
+
+      // Grant dropped on renew -> backend pushes updated status -> view ticket updates immediately.
+      serverCanTrade = false;
+      await viewAdapter.connect!(profile);
+      expect(viewStatusChanges).toBe(2);
+      expect(viewAdapter.getTradingCapabilities!(profile)).toMatchObject({
+        enabled: false,
+        disabledReason: "SnapTrade is connected read-only. Connect it again in Brokers to allow trading.",
+      });
+
+      // Grant restored on renew -> backend pushes updated status -> view ticket unlocks immediately.
+      serverCanTrade = true;
+      await viewAdapter.connect!(profile);
+      expect(viewStatusChanges).toBe(3);
+      expect(viewAdapter.getTradingCapabilities!(profile)).toMatchObject({ enabled: true });
+      expect(viewAdapter.getTradingCapabilities!(profile).disabledReason).toBeUndefined();
+    } finally {
+      stopViewStatus();
+      stopBackend();
+      setBrokerRemoteClient(previousClient);
+    }
+  });
+
   test("places exactly the order it previewed, with the preview's id, and shows the broker's impact", async () => {
     const { adapter, calls } = snaptrade((method, _path, body) => {
       if (method === "POST" && !(body as { previewId?: string }).previewId) {
@@ -336,7 +596,7 @@ describe("signedInBrokerAdapter, direct orders (SnapTrade)", () => {
     await adapter.listOpenOrders!(leftOut);
     await adapter.listExecutions!(leftOut);
     await adapter.getQuote!("AAPL", leftOut);
-    expect(calls.slice(1).map((call) => call.path)).toEqual([
+    expect(calls.filter((call) => call.path !== "").map((call) => call.path)).toEqual([
       "/snapshot?exclude=acct%202,acct-3",
       "/orders?exclude=acct%202,acct-3",
       "/executions?period=DAYS_90&exclude=acct%202,acct-3",
@@ -482,7 +742,7 @@ describe("signedInBrokerAdapter, direct orders (SnapTrade)", () => {
     const snap = await adapter.importPortfolioSnapshot!(profile);
     expect(snap.accounts).toHaveLength(1);
     expect(adapter.getStatus!(profile).state).toBe("connected");
-    expect(calls).toHaveLength(2);
+    expect(calls.filter((call) => call.path !== "")).toHaveLength(2);
 
     // A transient rate_limited after already connected does not flap status to error,
     // and escalates exponentially (15s -> 30s) when Retry-After is omitted.

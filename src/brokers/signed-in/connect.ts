@@ -1,9 +1,10 @@
-/** Connecting a signed-in broker from Add Broker and onboarding. */
+/** Connecting a signed-in broker from Add Broker, Brokers, offline footers, and onboarding. */
 import { ApiRequestError } from "../../api-client/errors";
 import { withDeadline } from "../../utils/async-deadline";
+import { logFailure } from "../../utils/log-failure";
 import type { AppConfig, BrokerInstanceConfig } from "../../types/config";
-import { findSignedInBroker } from "./catalog";
-import { disconnectSignedInBroker, type SignedInBroker } from "./client";
+import { findSignedInBroker, refreshSignedInBrokersAndWait } from "./catalog";
+import { disconnectSignedInBroker, type BrokerReplacePrompt, type SignedInBroker } from "./client";
 import { SIGNED_IN_BROKER_TYPE, isSignedInBrokerProfile, signedInBrokerId } from "./profile";
 import { requestBrokerSignIn } from "./sign-in-dialog";
 
@@ -24,17 +25,30 @@ export function signedInBrokerForProfile(instance: BrokerInstanceConfig, fallbac
   };
 }
 
+async function resolveSignedInBrokerForProfile(
+  instance: BrokerInstanceConfig,
+  fallbackName: string,
+): Promise<SignedInBroker> {
+  const id = signedInBrokerId(instance);
+  if (id) {
+    await refreshSignedInBrokersAndWait();
+  }
+  return signedInBrokerForProfile(instance, fallbackName);
+}
+
 export interface ConnectSignedInBrokerDeps<T> {
   getConfig(): AppConfig;
   createBrokerInstance(brokerType: string, label: string, values: Record<string, unknown>): Promise<BrokerInstanceConfig>;
   /** Turns a profile that was turned off back on. */
   enableBrokerInstance(instanceId: string): Promise<void>;
+  /** Refreshes the newly connected profile's server grant and status before syncing. */
+  connectBrokerProfile?(instance: BrokerInstanceConfig): Promise<void>;
   syncBrokerInstance(instanceId: string): Promise<T>;
   /** Asks the user to connect: a form's own connect step, or the connect dialog when missing. */
   requestSignIn?: (broker: SignedInBroker) => Promise<boolean>;
 }
 
-/** Asks the user to connect `broker`, then syncs its profile, creating it the first time. */
+/** Asks the user to connect `broker`, refreshes its server grant, then syncs its profile, creating it the first time. */
 export async function connectSignedInBrokerProfile<T>(
   broker: SignedInBroker,
   deps: ConnectSignedInBrokerDeps<T>,
@@ -46,7 +60,56 @@ export async function connectSignedInBrokerProfile<T>(
   const instance = existing
     ? { ...existing, enabled: true }
     : await deps.createBrokerInstance(SIGNED_IN_BROKER_TYPE, broker.name, { connectionMode: broker.id, broker: broker.id });
+  await deps.connectBrokerProfile?.(instance).catch(logFailure("broker-signin", "Refresh signed-in broker connection failed"));
   return { instance, synced: await deps.syncBrokerInstance(instance.id) };
+}
+
+export interface ReconnectSignedInBrokerDeps<T> {
+  /** Resolves broker metadata before starting sign-in; defaults to refreshing the catalog if absent. */
+  resolveBroker?: (instance: BrokerInstanceConfig, fallbackName: string) => Promise<SignedInBroker>;
+  /** Runs the browser sign-in flow; defaults to the app's connect dialog. */
+  requestSignIn?: (
+    broker: SignedInBroker,
+    options: { renew?: boolean; replace?: BrokerReplacePrompt | null },
+  ) => Promise<boolean>;
+  /** Refreshes the adapter's server grant and connection status right after sign-in. */
+  connectBrokerProfile?(instance: BrokerInstanceConfig): Promise<void>;
+  syncBrokerInstance(instanceId: string): Promise<T>;
+  renew?: boolean;
+  /** Server-reported replace prompt; when undefined, falls back to `"will"` for single-connection renewals. */
+  replacePrompt?: BrokerReplacePrompt | null;
+}
+
+export type ReconnectSignedInBrokerResult<T> =
+  | { outcome: "cancelled"; broker: SignedInBroker }
+  | { outcome: "sign-in-failed"; broker: SignedInBroker; error: unknown }
+  | { outcome: "sync-failed"; broker: SignedInBroker; error: unknown }
+  | { outcome: "synced"; broker: SignedInBroker; synced: T };
+
+/** Reconnects or renews an existing signed-in broker profile, refreshes its server grant, and syncs it. */
+export async function reconnectSignedInBrokerProfile<T>(
+  instance: BrokerInstanceConfig,
+  fallbackName: string,
+  deps: ReconnectSignedInBrokerDeps<T>,
+): Promise<ReconnectSignedInBrokerResult<T>> {
+  const broker = await (deps.resolveBroker ?? resolveSignedInBrokerForProfile)(instance, fallbackName);
+  const renew = deps.renew === true;
+  const replace = deps.replacePrompt !== undefined
+    ? deps.replacePrompt
+    : renew && broker.capabilities.singleConnection ? "will" : null;
+  let signedIn: boolean;
+  try {
+    signedIn = await (deps.requestSignIn ?? requestBrokerSignIn)(broker, { renew, replace });
+  } catch (error) {
+    return { outcome: "sign-in-failed", broker, error };
+  }
+  if (!signedIn) return { outcome: "cancelled", broker };
+  await deps.connectBrokerProfile?.(instance).catch(logFailure("broker-signin", "Refresh signed-in broker connection failed"));
+  try {
+    return { outcome: "synced", broker, synced: await deps.syncBrokerInstance(instance.id) };
+  } catch (error) {
+    return { outcome: "sync-failed", broker, error };
+  }
 }
 
 /** Long enough for a slow answer, short enough that removing a profile never hangs on one. */

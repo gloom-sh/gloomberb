@@ -79,6 +79,8 @@ export interface BrokerConnectionStatus {
   mode?: string;
   /** Timeliness of the quotes this session streams, when the broker knows it. */
   quoteData?: "realtime" | "delayed";
+  /** Whether the connection's server grant currently permits trading, when reported. */
+  canTrade?: boolean;
   updatedAt: number;
 }
 

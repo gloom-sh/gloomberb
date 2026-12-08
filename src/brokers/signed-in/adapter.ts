@@ -245,7 +245,7 @@ export function createSignedInBrokerAdapter(overrides: Partial<SignedInBrokerAda
   };
   const statuses = new Map<string, BrokerConnectionStatus>();
   const listeners = new Map<string, Set<() => void>>();
-  /** Whether each profile's sign-in granted trading, as its last connect read it. */
+  /** Whether each profile's sign-in granted trading, as last reported by `/brokers/<id>`. */
   const canTrade = new Map<string, boolean>();
   /** Direct mode: the check the user is reviewing, per profile, by the exact order it was for. */
   const previews = new Map<string, { order: string; previewId: string; expiresAt: number }>();
@@ -344,13 +344,23 @@ export function createSignedInBrokerAdapter(overrides: Partial<SignedInBrokerAda
   };
 
   const setStatus = (instance: BrokerInstanceConfig, state: "connected" | "error", message?: string, needsSignIn = false) => {
+    const granted = canTrade.get(instance.id);
     statuses.set(instance.id, {
       state, message, mode: METHOD, updatedAt: deps.now(),
       ...(needsSignIn ? { needsSignIn } : {}),
       // A direct-mode broker says per quote whether it is real-time.
       ...(directOrders(instance) ? { quoteData: "realtime" as const } : {}),
+      ...(granted !== undefined ? { canTrade: granted } : {}),
     });
     for (const listener of listeners.get(instance.id) ?? []) listener();
+  };
+
+  /** Records the server's trading grant from a `/brokers/<id>` connection payload. */
+  const applyConnection = (instance: BrokerInstanceConfig, connection: unknown) => {
+    if (!connection || typeof connection !== "object") return;
+    const record = connection as Partial<SignedInBrokerConnection>;
+    if (typeof record.status !== "string") return;
+    canTrade.set(instance.id, record.status === "connected" && record.canTrade === true);
   };
 
   /** Runs one call and records how it went, so the Brokers pane shows the last result. */
@@ -368,6 +378,7 @@ export function createSignedInBrokerAdapter(overrides: Partial<SignedInBrokerAda
     } catch (error) {
       options.signal?.throwIfAborted();
       const { message, needsSignIn } = describeSignedInBrokerError(error, brokerName(instance));
+      if (needsSignIn) canTrade.delete(instance.id);
       if (isBrokerRateLimitedError(error)) {
         const remainingMs = recordCooldown(instance, error, message);
         // Keep an already-connected profile connected during transient throttling so panes do not tear down and re-storm.
@@ -388,6 +399,21 @@ export function createSignedInBrokerAdapter(overrides: Partial<SignedInBrokerAda
     const result = await deps.request<T>(signedInBrokerId(instance), path, { signal });
     signal.throwIfAborted();
     return result;
+  };
+
+  /**
+   * Reads Gloom's stored connection grant (`GET /brokers/<id>`) so the ticket reflects the server grant
+   * after startup, add/sync, or renew without requiring a separate `connect()` call.
+   */
+  const refreshGrant = async (instance: BrokerInstanceConfig, signal: AbortSignal) => {
+    try {
+      const connection = await get<SignedInBrokerConnection>(instance, "", signal);
+      signal.throwIfAborted();
+      applyConnection(instance, connection);
+    } catch (error) {
+      signal.throwIfAborted();
+      if (signInLost(error)) canTrade.delete(instance.id);
+    }
   };
 
   const sharedRead = async <T>(
@@ -469,6 +495,7 @@ export function createSignedInBrokerAdapter(overrides: Partial<SignedInBrokerAda
           const ownerAccountId = deps.getSessionAccountId?.() ?? null;
           const read = await get<PortfolioSnapshot>(instance, path, signal);
           signal.throwIfAborted();
+          await refreshGrant(instance, signal);
           accountClasses.set(instance.id, new Map(read.accounts.map((account) => [account.accountId, account.orderClasses ?? []])));
           return ownerAccountId
             ? { ...read, accounts: read.accounts.map((account) => ({ ...account, cloudAccountId: ownerAccountId })) }
@@ -526,7 +553,10 @@ export function createSignedInBrokerAdapter(overrides: Partial<SignedInBrokerAda
     } catch (error) {
       options.signal?.throwIfAborted();
       const { message, needsSignIn } = describeSignedInBrokerError(error, brokerName(instance));
-      if (signInLost(error)) setStatus(instance, "error", message, needsSignIn);
+      if (signInLost(error)) {
+        canTrade.delete(instance.id);
+        setStatus(instance, "error", message, needsSignIn);
+      }
       if (isBrokerRateLimitedError(error)) {
         const remainingMs = recordCooldown(instance, error, message);
         throw rateLimitedError(message, remainingMs, {
@@ -792,7 +822,8 @@ export function createSignedInBrokerAdapter(overrides: Partial<SignedInBrokerAda
       if (!orders) {
         return { enabled: false, disabledReason: `${name} does not take orders from the ticket.`, orderTypes: [], tif: [] };
       }
-      const granted = canTrade.get(instance.id) === true;
+      const status = (this as BrokerAdapter | undefined)?.getStatus?.(instance) ?? statuses.get(instance.id);
+      const granted = (status?.canTrade ?? canTrade.get(instance.id)) === true;
       const switchedOn = instance.config.tradingEnabled === true;
       const capabilities: BrokerTradingCapabilities = {
         enabled: granted && switchedOn,
@@ -858,7 +889,7 @@ export function createSignedInBrokerAdapter(overrides: Partial<SignedInBrokerAda
       await track(instance, async () => {
         const connection = await get<SignedInBrokerConnection>(instance, "", signal);
         signal.throwIfAborted();
-        canTrade.set(instance.id, connection.status === "connected" && connection.canTrade === true);
+        applyConnection(instance, connection);
         if (connection.status !== "connected") {
           const singleConnection = deps.findBroker(signedInBrokerId(instance))?.capabilities.singleConnection;
           throw new SignInNeededError(signInEndedMessage(brokerName(instance), connection.lastError, singleConnection !== false));

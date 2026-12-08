@@ -1,7 +1,6 @@
 import { useCallback, useMemo, useRef, useState } from "react";
-import { signedInBrokerForProfile } from "../../../brokers/signed-in/connect";
+import { reconnectSignedInBrokerProfile } from "../../../brokers/signed-in/connect";
 import { isSignedInBrokerProfile } from "../../../brokers/signed-in/profile";
-import { requestBrokerSignIn } from "../../../brokers/signed-in/sign-in-dialog";
 import type { PaneFooterSegment, PaneHint } from "../../../components/layout/pane/footer/model";
 import { t, tf } from "../../../i18n";
 import type { BrokerInstanceConfig } from "../../../types/config";
@@ -129,10 +128,15 @@ export function useOfflineBrokerFooter(offline: OfflineBroker | null): OfflineBr
         return;
       }
       if (isSignedInBrokerProfile(target.instance)) {
-        if (!await requestBrokerSignIn(signedInBrokerForProfile(target.instance, target.brokerName))) return;
-      } else {
-        await connectBrokerInstance(target.instance.id);
+        const result = await reconnectSignedInBrokerProfile(target.instance, target.brokerName, {
+          connectBrokerProfile: (instance) => brokerActionsRef.current.getBrokerAdapter(instance.brokerType)?.connect?.(instance) ?? Promise.resolve(),
+          syncBrokerInstance,
+        });
+        if (result.outcome === "cancelled") return;
+        if (result.outcome === "sign-in-failed" || result.outcome === "sync-failed") throw result.error;
+        return;
       }
+      await connectBrokerInstance(target.instance.id);
       await syncBrokerInstance(target.instance.id);
     } catch (error) {
       notify({

@@ -41,7 +41,7 @@ export function createRemoteBrokerAdapter(adapter: BrokerAdapter): BrokerAdapter
     return client.invoke<T>(instance.id, operation, args);
   };
 
-  return {
+  const remote: BrokerAdapter = {
     ...adapter,
     validate: (instance) => invoke<boolean>(instance, "validate"),
     importPositions: (instance) => invoke(instance, "importPositions"),
@@ -52,6 +52,10 @@ export function createRemoteBrokerAdapter(adapter: BrokerAdapter): BrokerAdapter
     disconnect: (instance) => invoke<void>(instance, "disconnect"),
     getStatus: (instance) => getBrokerRemoteClient()?.getStatus(instance.id) ?? adapter.getStatus?.(instance) ?? unreportedStatus(),
     subscribeStatus: (instance, listener) => getBrokerRemoteClient()?.subscribeStatus(instance.id, listener) ?? (() => {}),
+    // Run against the remote wrapper so status-derived capabilities (e.g. signed-in trading grants) read the backend's pushed status.
+    getTradingCapabilities: adapter.getTradingCapabilities
+      ? (instance, contract, orderType) => adapter.getTradingCapabilities!.call(remote, instance, contract, orderType)
+      : undefined,
     // The Bun process refuses an operation its adapter lacks, so only offer what the adapter has.
     getPersistedConfigUpdate: adapter.getPersistedConfigUpdate
       ? (instance) => invoke<Record<string, unknown> | null>(instance, "getPersistedConfigUpdate")
@@ -112,4 +116,5 @@ export function createRemoteBrokerAdapter(adapter: BrokerAdapter): BrokerAdapter
     modifyOrder: (instance, orderId: number, request: BrokerOrderRequest) => invoke(instance, "modifyOrder", [orderId, request]),
     cancelOrder: (instance, orderId: number) => invoke<void>(instance, "cancelOrder", [orderId]),
   };
+  return remote;
 }

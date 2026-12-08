@@ -96,7 +96,7 @@ export function useBrokerAddFlow({
   const dispatch = useAppDispatch();
   const getState = useAppGetState();
   const { notify } = usePluginAppActions();
-  const { listBrokerAdapters, createBrokerInstance, updateBrokerInstance, syncBrokerInstance } = usePluginBrokerActions();
+  const { getBrokerAdapter, listBrokerAdapters, createBrokerInstance, updateBrokerInstance, syncBrokerInstance } = usePluginBrokerActions();
   const [flow, setFlowState] = useState<BrokerAddFlowState | null>(null);
   // Async work reads the flow as it is now, not as it was when it started.
   const flowRef = useRef<BrokerAddFlowState | null>(null);
@@ -242,6 +242,7 @@ export function useBrokerAddFlow({
           getConfig: () => getState().config,
           createBrokerInstance,
           enableBrokerInstance: (instanceId) => updateBrokerInstance(instanceId, {}, { enabled: true }),
+          connectBrokerProfile: (instance) => getBrokerAdapter(instance.brokerType)?.connect?.(instance) ?? Promise.resolve(),
           // The first sync runs below, with its progress in the pane.
           syncBrokerInstance: async () => {},
           // Gloom's sign-in over the pane when needed, again after a session Gloom refused.
@@ -280,7 +281,7 @@ export function useBrokerAddFlow({
     } finally {
       if (committing) committingRef.current = false;
     }
-  }, [createBrokerInstance, dialog, getState, setMessage, setStep, showAttempt, syncNewProfile, updateBrokerInstance]);
+  }, [createBrokerInstance, dialog, getBrokerAdapter, getState, setMessage, setStep, showAttempt, syncNewProfile, updateBrokerInstance]);
 
   const chooseMethod = useCallback((entry: BrokerDirectoryEntry, method: BrokerMethod) => {
     const current = flowRef.current;
