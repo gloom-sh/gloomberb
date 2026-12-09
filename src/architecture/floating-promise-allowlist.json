@@ -177,7 +177,6 @@
   "src/state/hooks/session-snapshot.ts": ["void:schedulerRef.current.flush()"],
   "src/state/persist-scheduler.ts": ["void:drain()"],
   "src/state/ticker-refresh-queue.ts": ["void:measurePerfAsync().finally()"],
-  "src/team/collections-sync.ts": ["void:applyEvent()","void:pushOutbound()"],
   "src/telemetry/crash-reports-dom.ts": ["void:flushCrashReports()"],
   "src/telemetry/crash-reports-node.ts": ["void:flushCrashReports().finally()"],
   "src/telemetry/crash-reports.ts": ["void:flushNow()","void:sendSpooled()"],

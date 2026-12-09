@@ -6,10 +6,10 @@ import {
   type TeamCollectionEvent,
   type TeamCollectionItem,
 } from "../api-client";
+import { getVerifiedCloudSession, subscribeVerifiedCloudSession } from "../api-client/verified-session";
 import type { AppTickerRepositoryPort } from "../core/app-service-ports";
 import type { AppAction, AppState } from "../core/state/app/types";
-import { useAppDispatch, useAppSelector, useAppStateRef } from "../state/app/context";
-import type { TickerRecord } from "../types/ticker";
+import { useAppDispatch, useAppGetState, useAppSelector } from "../state/app/context";
 import { debugLog } from "../utils/debug-log";
 import {
   applyMembership,
@@ -30,132 +30,131 @@ export interface TeamCollectionsHost {
   tickerRepository: AppTickerRepositoryPort;
 }
 
-type KnownItems = Map<string, Map<string, TeamCollectionItem>>;
+type TeamCollectionsClient = Pick<typeof apiClient,
+  "listTeamCollections" | "getTeamCollection" | "putTeamCollectionItem" | "removeTeamCollectionItem"
+>;
 
 const OUTBOUND_DEBOUNCE_MS = 400;
 const teamsLog = debugLog.createLogger("teams");
 
-/** Keeps team watchlists and paper portfolios in step with the server at the item level. */
-export function useTeamCollectionsSync(host: Omit<TeamCollectionsHost, "dispatch" | "getState">): void {
-  const dispatch = useAppDispatch();
-  const stateRef = useAppStateRef();
-  const tickers = useAppSelector((state) => state.tickers);
-  const teams = useSyncExternalStore(
-    (onChange) => teamStore.subscribe(onChange),
-    () => teamStore.getSnapshot().teams,
-  );
-  const known = useRef<KnownItems>(new Map());
-  const collectionsRef = useRef<Map<string, TeamCollection>>(new Map());
-  const applying = useRef(false);
-  const outboundTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
-
-  const saveTicker = async (ticker: TickerRecord) => {
-    await host.tickerRepository.saveTicker(ticker);
-    dispatch({ type: "UPDATE_TICKER", ticker });
-  };
+export function createTeamCollectionsSync(
+  { dispatch, getState, persistConfig, tickerRepository }: TeamCollectionsHost,
+  signal: AbortSignal,
+  client: TeamCollectionsClient = apiClient,
+) {
+  const known = new Map<string, Map<string, TeamCollectionItem>>();
+  const knownCollections = new Map<string, TeamCollection>();
+  let applying = false;
+  const isCurrent = () => !signal.aborted;
 
   const applyItem = async (collection: TeamCollection, symbol: string, exchange: string, item: TeamCollectionItem | null) => {
+    if (!isCurrent()) return;
     const localId = teamCollectionLocalId(collection.teamId, collection.id);
-    const current = stateRef.current.tickers;
-    let ticker = current.get(symbol) ?? (await host.tickerRepository.loadTicker(symbol));
+    let ticker = getState().tickers.get(symbol) ?? (await tickerRepository.loadTicker(symbol));
+    if (!isCurrent()) return;
     if (!ticker) {
       if (!item) return;
-      ticker = await host.tickerRepository.createTicker(blankTickerRecord(symbol, exchange, collection.currency ?? "USD").metadata);
+      ticker = await tickerRepository.createTicker(blankTickerRecord(symbol, exchange, collection.currency ?? "USD").metadata);
+      if (!isCurrent()) return;
     }
     const next = applyMembership(ticker, localId, collection.kind, item, collection.currency ?? "USD");
-    if (next) await saveTicker(next);
+    if (!next) return;
+    await tickerRepository.saveTicker(next);
+    if (isCurrent()) dispatch({ type: "UPDATE_TICKER", ticker: next });
   };
 
   const applyCollections = async (teamIds: string[], collections: TeamCollection[]) => {
-    applying.current = true;
+    if (!isCurrent()) return;
+    applying = true;
     try {
-      const state = stateRef.current;
+      const state = getState();
       const nextConfig = reconcileConfigCollections(state.config, teamIds, collections);
       if (nextConfig !== state.config) {
         dispatch({ type: "SET_CONFIG", config: nextConfig });
-        host.persistConfig(nextConfig);
+        persistConfig(nextConfig);
       }
       // Collections that disappeared upstream release their local members.
-      for (const [localId, previous] of collectionsRef.current) {
+      for (const [localId, previous] of knownCollections) {
         if (collections.some((entry) => teamCollectionLocalId(entry.teamId, entry.id) === localId)) continue;
         if (!teamIds.includes(previous.teamId)) continue;
-        for (const [symbol] of localMembership(stateRef.current.tickers, localId, previous.kind)) {
+        for (const [symbol] of localMembership(getState().tickers, localId, previous.kind)) {
           await applyItem(previous, symbol, "", null);
+          if (!isCurrent()) return;
         }
-        collectionsRef.current.delete(localId);
-        known.current.delete(localId);
+        knownCollections.delete(localId);
+        known.delete(localId);
       }
       for (const collection of collections) {
         const localId = teamCollectionLocalId(collection.teamId, collection.id);
-        collectionsRef.current.set(localId, collection);
-        const detail = await apiClient.getTeamCollection(collection.teamId, collection.id).catch(logFailure("team.collections-sync", "Loading a team collection failed", null));
+        knownCollections.set(localId, collection);
+        const detail = await client.getTeamCollection(collection.teamId, collection.id, signal).catch(logFailure("team.collections-sync", "Loading a team collection failed", null));
+        if (!isCurrent()) return;
         if (!detail) continue;
         const items = new Map(detail.items.map((item) => [item.symbol, item]));
-        known.current.set(localId, items);
-        for (const item of detail.items) await applyItem(collection, item.symbol, item.exchange, item);
-        for (const [symbol] of localMembership(stateRef.current.tickers, localId, collection.kind)) {
+        known.set(localId, items);
+        for (const item of detail.items) {
+          await applyItem(collection, item.symbol, item.exchange, item);
+          if (!isCurrent()) return;
+        }
+        for (const [symbol] of localMembership(getState().tickers, localId, collection.kind)) {
           if (!items.has(symbol)) await applyItem(collection, symbol, "", null);
+          if (!isCurrent()) return;
         }
       }
     } finally {
-      applying.current = false;
+      applying = false;
     }
   };
 
-  const pullCollections = async () => {
-    if (!apiClient.isVerified()) return;
-    const currentTeams = teamStore.getSnapshot().teams;
-    const lists = await Promise.all(currentTeams.map((team) => apiClient.listTeamCollections(team.id).catch(logFailure("team.collections-sync", "Listing team collections failed", null))));
+  const pullCollections = async (requestedTeamIds: readonly string[]) => {
+    if (!isCurrent()) return;
+    const lists = await Promise.all(requestedTeamIds.map((teamId) => client.listTeamCollections(teamId, signal).catch(logFailure("team.collections-sync", "Listing team collections failed", null))));
     // A team whose list failed is left out of this refresh, not read as an empty list:
     // its collections, members and config entries stay as they were until a refresh succeeds.
     const teamIds: string[] = [];
     const collections: TeamCollection[] = [];
-    currentTeams.forEach((team, index) => {
+    requestedTeamIds.forEach((teamId, index) => {
       const list = lists[index];
       if (!list) return;
-      teamIds.push(team.id);
+      teamIds.push(teamId);
       collections.push(...list);
     });
     await applyCollections(teamIds, collections);
   };
-  // Nothing waits on a refresh: one that fails (a ticker that cannot be saved)
-  // is logged, and the next sign-in or team change pulls again.
-  const refresh = () => {
-    pullCollections().catch(logFailure("team.collections-sync", "Refreshing team collections failed"));
-  };
 
   const applyEvent = async (event: TeamCollectionEvent) => {
+    if (!isCurrent()) return;
     if (event.change === "created" || event.change === "updated") {
-      collectionsRef.current.set(teamCollectionLocalId(event.teamId, event.collection.id), event.collection);
-      const all = [...collectionsRef.current.values()].filter((entry) => entry.teamId === event.teamId);
-      applying.current = true;
+      knownCollections.set(teamCollectionLocalId(event.teamId, event.collection.id), event.collection);
+      const all = [...knownCollections.values()].filter((entry) => entry.teamId === event.teamId);
+      applying = true;
       try {
-        const state = stateRef.current;
+        const state = getState();
         const nextConfig = reconcileConfigCollections(state.config, [event.teamId], all);
         if (nextConfig !== state.config) {
           dispatch({ type: "SET_CONFIG", config: nextConfig });
-          host.persistConfig(nextConfig);
+          persistConfig(nextConfig);
         }
       } finally {
-        applying.current = false;
+        applying = false;
       }
-      if (event.change === "created") known.current.set(teamCollectionLocalId(event.teamId, event.collection.id), new Map());
+      if (event.change === "created") known.set(teamCollectionLocalId(event.teamId, event.collection.id), new Map());
       return;
     }
     if (event.change === "deleted") {
       const localId = teamCollectionLocalId(event.teamId, event.collectionId);
-      const previous = collectionsRef.current.get(localId);
+      const previous = knownCollections.get(localId);
       if (!previous) return;
-      const remaining = [...collectionsRef.current.values()].filter((entry) => entry.teamId === event.teamId && entry.id !== event.collectionId);
+      const remaining = [...knownCollections.values()].filter((entry) => entry.teamId === event.teamId && entry.id !== event.collectionId);
       await applyCollections([event.teamId], remaining);
       return;
     }
     const localId = teamCollectionLocalId(event.teamId, event.collectionId);
-    const collection = collectionsRef.current.get(localId);
+    const collection = knownCollections.get(localId);
     if (!collection) return;
-    const items = known.current.get(localId) ?? new Map<string, TeamCollectionItem>();
-    known.current.set(localId, items);
-    applying.current = true;
+    const items = known.get(localId) ?? new Map<string, TeamCollectionItem>();
+    known.set(localId, items);
+    applying = true;
     try {
       if (event.change === "item-removed") {
         items.delete(event.item.symbol);
@@ -165,38 +164,40 @@ export function useTeamCollectionsSync(host: Omit<TeamCollectionsHost, "dispatch
         await applyItem(collection, event.item.symbol, event.item.exchange, event.item);
       }
     } finally {
-      applying.current = false;
+      applying = false;
     }
   };
 
   const pushOutbound = async () => {
-    if (applying.current || !apiClient.isVerified()) return;
-    for (const [localId, collection] of collectionsRef.current) {
+    if (applying || !isCurrent()) return;
+    for (const [localId, collection] of knownCollections) {
       const ref = parseCollectionRef(localId);
       if (ref.scope !== "team") continue;
-      const items = known.current.get(localId);
+      const items = known.get(localId);
       if (!items) continue;
-      const local = localMembership(stateRef.current.tickers, localId, collection.kind);
+      const local = localMembership(getState().tickers, localId, collection.kind);
       const diff = diffMembership(local, items);
       for (const entry of diff.add) {
         const ticker = local.get(entry.symbol)?.ticker;
+        if (!isCurrent()) return;
         try {
-          const item = await apiClient.putTeamCollectionItem(collection.teamId, collection.id, {
+          const item = await client.putTeamCollectionItem(collection.teamId, collection.id, {
             symbol: entry.symbol,
             exchange: ticker?.metadata.exchange ?? null,
             // A holding's purchase date and the rate its cost was bought at go with its count.
             ...(collection.kind === "portfolio" ? { quantity: entry.quantity, ...entry.terms } : {}),
-          });
-          items.set(item.symbol, item);
+          }, signal);
+          if (isCurrent()) items.set(item.symbol, item);
         } catch (error) {
           teamsLog.error("Could not add to a team collection", { symbol: entry.symbol, error: errorMessage(error) });
         }
       }
       for (const symbol of diff.remove) {
+        if (!isCurrent()) return;
         const item = items.get(symbol);
         try {
-          await apiClient.removeTeamCollectionItem(collection.teamId, collection.id, symbol, item?.exchange ?? "");
-          items.delete(symbol);
+          await client.removeTeamCollectionItem(collection.teamId, collection.id, symbol, item?.exchange ?? "", signal);
+          if (isCurrent()) items.delete(symbol);
         } catch (error) {
           teamsLog.error("Could not remove from a team collection", { symbol, error: errorMessage(error) });
         }
@@ -204,32 +205,53 @@ export function useTeamCollectionsSync(host: Omit<TeamCollectionsHost, "dispatch
     }
   };
 
-  const teamKey = teams.map((team) => team.id).join(",");
+  return { pullCollections, applyEvent, pushOutbound };
+}
+
+/** Keeps team watchlists and paper portfolios in step with the server at the item level. */
+export function useTeamCollectionsSync({ persistConfig, tickerRepository, enabled }: Omit<TeamCollectionsHost, "dispatch" | "getState"> & { enabled: boolean }): void {
+  const dispatch = useAppDispatch();
+  const getState = useAppGetState();
+  const tickers = useAppSelector((state) => state.tickers);
+  const session = useSyncExternalStore(subscribeVerifiedCloudSession, getVerifiedCloudSession);
+  const syncRef = useRef<ReturnType<typeof createTeamCollectionsSync> | null>(null);
   useEffect(() => {
+    if (!enabled || !session) return;
+    const lifetime = new AbortController();
+    const sync = createTeamCollectionsSync(
+      { dispatch, getState, persistConfig, tickerRepository },
+      AbortSignal.any([session.signal, lifetime.signal]),
+    );
+    syncRef.current = sync;
+    let teamKey: string;
+    const refresh = () => {
+      const teamIds = teamStore.getSnapshot().teams.map(({ id }) => id);
+      teamKey = teamIds.join(",");
+      sync.pullCollections(teamIds).catch(logFailure("team.collections-sync", "Refreshing team collections failed"));
+    };
     refresh();
-    const unsubscribeUser = apiClient.subscribeCurrentUser(() => {
-      refresh();
+    const unsubscribeUser = apiClient.subscribeCurrentUser(refresh);
+    const unsubscribeTeams = teamStore.subscribe(() => {
+      if (teamStore.getSnapshot().teams.map(({ id }) => id).join(",") !== teamKey) refresh();
     });
     const unsubscribeEvents = apiClient.subscribeCloudEvent("collection.updated", (data) => {
-      void applyEvent(data as TeamCollectionEvent);
+      sync.applyEvent(data as TeamCollectionEvent).catch(logFailure("team.collections-sync", "Applying a team collection event failed"));
     });
     return () => {
+      lifetime.abort();
+      syncRef.current = null;
       unsubscribeUser();
+      unsubscribeTeams();
       unsubscribeEvents();
     };
-    // Team membership drives which collections to follow.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [teamKey]);
+  }, [dispatch, enabled, getState, persistConfig, session, tickerRepository]);
 
   useEffect(() => {
-    if (outboundTimer.current) clearTimeout(outboundTimer.current);
-    outboundTimer.current = setTimeout(() => {
-      outboundTimer.current = null;
-      void pushOutbound();
+    const sync = syncRef.current;
+    if (!sync) return;
+    const timer = setTimeout(() => {
+      sync.pushOutbound().catch(logFailure("team.collections-sync", "Sending team collection edits failed"));
     }, OUTBOUND_DEBOUNCE_MS);
-    return () => {
-      if (outboundTimer.current) clearTimeout(outboundTimer.current);
-    };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [tickers]);
+    return () => clearTimeout(timer);
+  }, [dispatch, enabled, getState, persistConfig, session, tickerRepository, tickers]);
 }
