@@ -94,6 +94,7 @@ interface ASKGToolExecutionOptions {
   gate?: ASKGToolGate;
   /** One of Ask Gloom's confirmations waits for the person. */
   promptOpen?: () => boolean;
+  onLayoutNavigation?: () => void;
 }
 
 /**
@@ -569,6 +570,7 @@ export function createASKGToolExecutor(
 
         const response = await dependencies.remoteHandler(remoteRequestForTool(binding, call.args), {
           signal,
+          ...(options.onLayoutNavigation ? { onLayoutNavigation: options.onLayoutNavigation } : {}),
           ...(options.confirmed && options.confirmedChange ? { confirmed: options.confirmedChange } : {}),
         });
         if (!response.ok) {

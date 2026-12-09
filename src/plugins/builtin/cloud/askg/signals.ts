@@ -6,7 +6,7 @@ import type { NextEarnings, Quote } from "../../../../types/financials";
 import { shortCompanyName } from "../../../../tickers/company-name";
 import type { TickerRecord } from "../../../../types/ticker";
 import { formatCurrency } from "../../../../utils/format";
-import { feedByTicker, feedCardLine, feedKey, feedTicker, type AskFeedCard } from "./signal-feed";
+import { feedByTicker, feedCardLine, feedKey, feedRequestBody, feedTicker, type AskFeedCard } from "./signal-feed";
 
 /**
  * What the first look says is happening in the person's own names: a
@@ -15,8 +15,8 @@ import { feedByTicker, feedCardLine, feedKey, feedTicker, type AskFeedCard } fro
  * when pressed.
  *
  * They are detected here, on the device, from the prices and report dates
- * the app has for the tickers in its portfolios and watchlists. The first
- * look asks for those prices as a watchlist would (`askgWatchedTickers`);
+ * the app has for the signed-in account's holdings. When Data Signals is on,
+ * first look also asks for those prices (`firstLookRequests`);
  * nothing about what is found leaves the device until a card is asked.
  *
  * Beside them stand the signals from Gloom's data (`signal-feed.ts`): a
@@ -273,7 +273,7 @@ const WATCHED_LIMIT = 60;
  * The tickers the first look reads for signals, holdings first: what it asks
  * prices for, so a signal does not wait on a pane that happens to show the name.
  */
-export function askgWatchedTickers(tickers: Iterable<TickerRecord>, limit = WATCHED_LIMIT): TickerRecord[] {
+function askgWatchedTickers(tickers: Iterable<TickerRecord>, limit = WATCHED_LIMIT): TickerRecord[] {
   return ordered(tickers, (ticker) => !isOptionTicker(ticker)).slice(0, limit);
 }
 
@@ -283,6 +283,13 @@ export function askgWatchedTickers(tickers: Iterable<TickerRecord>, limit = WATC
  */
 export function askgFeedTickers(tickers: Iterable<TickerRecord>): TickerRecord[] {
   return ordered(tickers, () => true);
+}
+
+export function firstLookRequests(enabled: boolean, accountTickers: readonly TickerRecord[]) {
+  return enabled ? {
+    instruments: askgWatchedTickers(accountTickers).map(({ metadata }) => ({ symbol: metadata.ticker, exchange: metadata.exchange })),
+    feedBody: feedRequestBody(askgFeedTickers(accountTickers)),
+  } : null;
 }
 
 function ordered(tickers: Iterable<TickerRecord>, keep: (ticker: TickerRecord) => boolean): TickerRecord[] {

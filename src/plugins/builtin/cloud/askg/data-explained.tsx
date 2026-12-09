@@ -38,22 +38,22 @@ interface Line {
 const FATE_ICONS: Record<Fate, IconName> = { sent: "send", not: "lock", kept: "cloud" };
 
 const SIGNALS_ON: readonly Line[] = [
-  { fate: "sent", label: "Sent", text: "The tickers in your portfolios and watchlists, each as a symbol and an exchange." },
+  { fate: "sent", label: "Sent", text: "The symbols and exchanges of holdings linked to your signed-in account, to look up prices and data signals." },
   { fate: "not", label: "Not sent", text: "How much you hold, what you paid, what it is worth, or what your portfolios, watchlists and accounts are called." },
   {
     fate: "not",
     label: "Not kept",
-    text: "Gloom looks the tickers up and forgets them: not stored, not logged, never shown to an AI model. Signals are written ahead of time, once per name, for everyone.",
+    text: "The data signals lookup does not store or log your list or pass it to an AI model. Data signals are written ahead of time, once per name, for everyone.",
   },
 ];
 const SIGNALS_OFF: readonly Line[] = [
-  { fate: "not", label: "Off", text: "No tickers are sent. The signals still shown come from prices, worked out on this device." },
+  { fate: "not", label: "Off", text: "First look sends no tickers. Any signals still shown use prices already on this device." },
 ];
 const QUESTIONS: readonly Line[] = [
   {
     fate: "sent",
     label: "Sent",
-    text: "Your question, the ticker on screen or the pane you attached, your About you note, and the names and ids of your portfolios, watchlists and broker accounts (for a broker account, its number).",
+    text: "Your question, the ticker on screen or the pane you attached, your About you note, and the names and IDs of portfolios and broker accounts linked to your signed-in account (for a broker account, its number).",
   },
   { fate: "sent", label: "If needed", text: "What the answer has to read to reply, such as your holdings." },
   { fate: "sent", label: "Sent to", text: "Gloom, and the AI provider whose model writes the answer." },

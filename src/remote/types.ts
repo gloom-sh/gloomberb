@@ -73,6 +73,8 @@ export interface RemoteCallContext {
   confirmed?: string;
   /** The caller gave up: a confirmation the operation opened closes as declined. */
   signal?: AbortSignal;
+  /** Invoked immediately before this call dispatches navigation to a layout. */
+  onLayoutNavigation?: () => void;
 }
 
 /** One change the app asks the person to approve before it writes their data. */

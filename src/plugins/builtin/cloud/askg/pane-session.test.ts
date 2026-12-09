@@ -31,9 +31,9 @@ import { marketContextFromRegistry } from "./host";
 import { createASKGPaneSession, disposeASKGPaneSession, type ASKGPaneSession } from "./pane-session";
 import { askgConversationListStore } from "./conversation-store";
 import { askProfile, ASK_PROFILE_CLOUD_PLUGIN_ID, ASK_PROFILE_SETTING, saveAskProfile } from "./profile";
-import { askHiddenBrokerScope, askVisibleTickers } from "./broker-scope";
+import { askAccountTickers, askHiddenBrokerScope } from "./broker-scope";
 import { feedRequestBody } from "./signal-feed";
-import { askgFeedTickers, askgSignals } from "./signals";
+import { askgFeedTickers, askgSignals, firstLookRequests } from "./signals";
 import type { Quote } from "../../../../types/financials";
 import type { TickerRecord } from "../../../../types/ticker";
 import { attachPane, attachedPaneContext } from "./pane-attachment";
@@ -65,6 +65,7 @@ const TOOLS: ClientToolManifest[] = [
   "app.get_resource",
   "layout.switch",
   "layout.new",
+  "layout.rename",
   "layout.delete",
   "layout.undo",
   "layout.redo",
@@ -142,6 +143,7 @@ function createConfig(options: { popOut?: true } = {}): AppConfig {
 
 interface AppWindow {
   fullView?: true;
+  afterMutation?: () => Promise<void>;
   /** The state the desktop process sent this window first. */
   snapshot?: DesktopSharedStateSnapshot;
   /** Whether the window draws Ask Gloom; the shell's rule by default. */
@@ -227,6 +229,7 @@ function createApp(window: AppWindow = {}, config: AppConfig = createConfig()) {
     pluginRegistry: registry,
     uiRegistry: null,
     isDialogOpen: () => false,
+    afterMutation: window.afterMutation,
   });
   const createExecutor = (): ASKGToolExecutor => window.fullView ? createASKGToolExecutor({
     manifests: TOOLS,
@@ -518,19 +521,21 @@ test("keeps device-only accounts, portfolios and attachments out of Ask context 
     { id: "shared", brokerType: "ibkr", label: "Shared broker", config: {} },
   ];
   config.portfolios = [
-    { id: "local-positions", name: DEVICE_ONLY_ACCOUNT.name, currency: "USD", brokerInstanceId: "local" },
+    { id: "local-positions", name: DEVICE_ONLY_ACCOUNT.name, currency: "USD", brokerInstanceId: "local", cloudAccountId: "owner" },
     { id: "broker:local:account", name: "Saved broker portfolio", currency: "USD" },
-    { id: "shared-positions", name: "Shared positions", currency: "USD", brokerInstanceId: "shared", brokerAccountId: "shared-account" },
+    { id: "shared-positions", name: "Shared positions", currency: "USD", brokerInstanceId: "shared", brokerAccountId: "shared-account", cloudAccountId: "owner" },
     { id: "manual-positions", name: DEVICE_ONLY_ACCOUNT.name, currency: "USD" },
+    { id: "other-positions", name: "Other account", currency: "USD", cloudAccountId: "other" },
   ];
-  const context = buildASKGUserData({ config, brokerAccounts: {
+  config.watchlists = [{ id: "watchlist", name: "Profile list" }];
+  const context = buildASKGUserData({ config, accountId: "owner", brokerAccounts: {
     local: [DEVICE_ONLY_ACCOUNT],
-    shared: [{ accountId: "shared-account", name: "Shared account", currency: "USD" }],
+    shared: [{ accountId: "shared-account", name: "Shared account", currency: "USD", cloudAccountId: "owner" }],
   } });
   expect(context?.portfolios).toMatchObject([
     { id: "shared-positions", kind: "broker" },
-    { id: "manual-positions", name: DEVICE_ONLY_ACCOUNT.name, kind: "manual" },
   ]);
+  expect(context?.watchlists).toBeUndefined();
   expect(context?.brokerAccounts).toMatchObject([{ id: "shared-account", portfolioId: "shared-positions" }]);
   const attachment = (portfolio: string) => ({
     ...attachPane({
@@ -545,8 +550,6 @@ test("keeps device-only accounts, portfolios and attachments out of Ask context 
     layout: { attachedPane: { title: DEVICE_ONLY_ACCOUNT.name, arguments: { portfolio: "manual-positions" }, shows: "Holdings" } },
   });
 
-  // The Ask tab's signals send tickers: a name held only in the device-only account is not one of them,
-  // and one also on a watchlist goes as a watched name, after the holdings.
   const ticker = (symbol: string, positions: TickerRecord["metadata"]["positions"], watchlists: string[] = []): TickerRecord => ({
     metadata: {
       ticker: symbol, exchange: "NASDAQ", currency: "USD", name: symbol, assetCategory: "STK",
@@ -554,14 +557,24 @@ test("keeps device-only accounts, portfolios and attachments out of Ask context 
     },
   });
   const deviceOnly = { portfolio: "local-positions", shares: 10, broker: "ibkr", brokerInstanceId: "local", brokerAccountId: DEVICE_ONLY_ACCOUNT.accountId };
-  const visible = askVisibleTickers([
+  const tickers = [
     ticker("PRIV", [deviceOnly]),
     ticker("BOTH", [deviceOnly], ["watchlist"]),
-    ticker("MINE", [{ portfolio: "manual-positions", shares: 5, broker: "manual" }]),
-  ], config, { brokerAccounts: { local: [DEVICE_ONLY_ACCOUNT] } });
-  expect(JSON.parse(feedRequestBody(askgFeedTickers(visible))!)).toEqual({
-    tickers: [{ symbol: "MINE", exchange: "NASDAQ" }, { symbol: "BOTH", exchange: "NASDAQ" }],
+    ticker("LEGACY", [{ portfolio: "manual-positions", shares: 5, broker: "manual" }]),
+    ticker("OTHER", [{ portfolio: "other-positions", shares: 5, broker: "manual" }]),
+    ticker("WATCHED", [], ["watchlist"]),
+    ticker("MINE", [{ portfolio: "shared-positions", shares: 5, broker: "ibkr" }]),
+  ];
+  const visible = askAccountTickers(tickers, config, { accountId: "owner" });
+  expect(firstLookRequests(false, visible)).toBeNull();
+  const lookups = firstLookRequests(true, visible)!;
+  expect(lookups.instruments).toEqual([{ symbol: "MINE", exchange: "NASDAQ" }]);
+  expect(JSON.parse(lookups.feedBody!)).toEqual({
+    tickers: [{ symbol: "MINE", exchange: "NASDAQ" }],
   });
+  expect(askAccountTickers(tickers, config, {})).toEqual([]);
+  expect(firstLookRequests(true, askAccountTickers(tickers, config, { accountId: "other" }))?.instruments)
+    .toEqual([{ symbol: "OTHER", exchange: "NASDAQ" }]);
 });
 
 test("the Ask tab's signals name each holding for what it is, and a price move for the session it belongs to", () => {
@@ -698,19 +711,15 @@ test("two Cloud accounts on one local profile only see their own signed-in broke
 
     const dataForA = buildASKGUserData({ config, brokerAccounts: loadedAccounts, accountId: "account-a" });
     expect(dataForA?.portfolios?.map((entry) => entry.id)).toEqual([
-      "manual-shared",
-      "broker:signed-in-ibkr:LEGACY-1",
       "broker:signed-in-ibkr:ACCT-A",
     ]);
-    expect(dataForA?.brokerAccounts?.map((entry) => entry.id)).toEqual(["LEGACY-1", "ACCT-A"]);
+    expect(dataForA?.brokerAccounts?.map((entry) => entry.id)).toEqual(["ACCT-A"]);
 
     const dataForB = buildASKGUserData({ config, brokerAccounts: loadedAccounts, accountId: "account-b" });
     expect(dataForB?.portfolios?.map((entry) => entry.id)).toEqual([
-      "manual-shared",
-      "broker:signed-in-ibkr:LEGACY-1",
       "broker:signed-in-ibkr:ACCT-B",
     ]);
-    expect(dataForB?.brokerAccounts?.map((entry) => entry.id)).toEqual(["LEGACY-1", "ACCT-B"]);
+    expect(dataForB?.brokerAccounts?.map((entry) => entry.id)).toEqual(["ACCT-B"]);
 
     // Pane attachments for another Cloud account's portfolio or account id are kept local.
     const attachment = (portfolio: string) => ({
@@ -919,6 +928,20 @@ test("a hidden full-window Ask tab gates tool frames without breaking layout.swi
   await app.ask("Run another tool while still hidden");
   await app.tool("app.get_resource", { resource: "app://layouts" });
   expect(app.posted[6]).toMatchObject({ status: "denied" });
+  await app.finish();
+});
+
+test("hiding Ask while a write settles does not let later tools in that turn run", async () => {
+  const settling = Promise.withResolvers<void>();
+  const app = createApp({ fullView: true, afterMutation: () => settling.promise });
+  await app.ask("Rename Main and inspect the layouts");
+  const writing = app.tool("layout.rename", { index: 0, name: "Renamed" });
+  await settle(() => app.state.config.layouts[0]?.name === "Renamed");
+  app.dispatch({ type: "CLOSE_FULL_VIEW" });
+  settling.resolve();
+  await writing;
+  await app.tool("app.get_resource", { resource: "app://layouts" });
+  expect(app.posted.map((result) => result.status)).toEqual(["ok", "denied"]);
   await app.finish();
 });
 

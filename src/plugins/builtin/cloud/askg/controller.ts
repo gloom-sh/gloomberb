@@ -68,12 +68,8 @@ export interface ASKGControllerManifest {
 export interface ASKGToolGuard {
   /** Denial note when this call must not run now, or null to allow it. */
   check(call: ASKGToolCallEvent): string | null;
-  /** Runs around local execution so a call that hides the Ask tab itself can keep its turn going. */
-  track?(
-    call: ASKGToolCallEvent,
-    writeTier: ClientToolManifest["writeTier"],
-    run: () => Promise<ToolResultPayload>,
-  ): Promise<ToolResultPayload>;
+  /** Called when this tool navigates from the full-window tab to a layout. */
+  noteLayoutNavigation?(call: ASKGToolCallEvent): void;
   /** Clears per-turn state when a turn ends, cancels, or the session disposes. */
   reset?(): void;
 }
@@ -555,17 +551,14 @@ export class ASKGSessionController {
         await deliver(failure("This window cannot run Gloom tools."));
         return;
       }
-      const toolWriteTier = manifest.tools.find((entry) => entry.name === call.name)?.writeTier ?? call.writeTier;
-      const execute = () => executor.execute(call, {
+      const payload = await executor.execute(call, {
         confirmed: confirmed || !asks,
         ...(confirmedChange ? { confirmedChange } : {}),
         ...(gate ? { gate } : {}),
         promptOpen: () => this.confirmationOpen(call.toolCallId),
+        onLayoutNavigation: () => this.options.toolGuard?.noteLayoutNavigation?.(call),
         ...(signal ? { signal } : {}),
       });
-      const payload = this.options.toolGuard?.track
-        ? await this.options.toolGuard.track(call, toolWriteTier, execute)
-        : await execute();
       await deliver(payload);
     } catch (error) {
       await deliver(failure(
