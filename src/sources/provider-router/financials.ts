@@ -3,6 +3,7 @@ import type { CachedResourceRecord } from "../../data/resource-store";
 import type { AnalystResearchData, CompanyProfile, CorporateActionsData, FinancialStatement, Fundamentals, Quote, TickerFinancials } from "../../types/financials";
 import { hasLikelyQuoteUnitMismatch } from "../../utils/currency-units";
 import { coalesceFinancialPeriodAliases, mergeFinancialStatementRows } from "../../utils/financial-statements";
+import { withStatementRevenue } from "../../utils/statement-revenue";
 import { normalizePriceHistory, normalizeTickerFinancialsPriceHistory } from "../../utils/price-history";
 import { redactUnavailableFundamentals, RETRACTABLE_VALUATION_FIELDS, RETRACTED_FUNDAMENTALS_FIELDS, withReceiptCapGuarded } from "../../utils/fundamentals";
 import { hasValidQuoteObservationTime, isExtendedHoursExchange, isQuoteStaleForCurrentSession, quoteCalendarVenue } from "../../market-data/quotes/freshness";
@@ -95,11 +96,16 @@ export function sanitizeCachedFinancials(
   financials: TickerFinancials,
   options: { includeStaleQuotes?: boolean; allowIncompleteSession?: boolean } = {},
 ): TickerFinancials {
+  const fillRevenue = (rows: FinancialStatement[]) =>
+    financials.filedStatementsPending === true ? rows : rows.map(withStatementRevenue);
   financials = excludeNonCompanyFinancials(withReceiptCapGuarded({
     ...financials,
     fundamentals: redactUnavailableFundamentals(financials.fundamentals),
-    annualStatements: coalesceFinancialPeriodAliases(financials.annualStatements),
-    quarterlyStatements: coalesceFinancialPeriodAliases(financials.quarterlyStatements),
+    annualStatements: fillRevenue(coalesceFinancialPeriodAliases(financials.annualStatements)),
+    quarterlyStatements: fillRevenue(coalesceFinancialPeriodAliases(financials.quarterlyStatements)),
+    ...(financials.trailingStatement && financials.filedStatementsPending !== true
+      ? { trailingStatement: withStatementRevenue(financials.trailingStatement) }
+      : {}),
   }));
   const stale = financials.quote && (options.allowIncompleteSession
     ? isQuoteContributionStaleForCurrentSession(financials.quote)

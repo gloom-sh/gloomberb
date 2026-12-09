@@ -370,6 +370,43 @@ test("served withdrawal ids become gaps that charts do not recompute", () => {
   }).annualStatements[0];
   expect(earnings).toEqual({ date: "2022-12-31", currency: "EUR", unavailableEarnings: ["basicEps", "eps"],
     unavailableFields: ["operatingRevenue", "pretaxIncome", "taxProvision"] });
+
+  // A statement whose source dropped totalRevenue but still serves operatingRevenue fills totalRevenue
+  // unless revenue was withdrawn, omitted by results, or filings are pending.
+  const operatingOnly = mapCloudFinancials({
+    annualStatements: [
+      { date: "2026-03-31", currency: "JPY", operatingRevenue: 50_684_952_000_000, fieldAvailability: { operatingRevenue: "2026-05-08" } },
+      { date: "2025-03-31", currency: "USD", totalRevenue: 68_274_000_000, operatingRevenue: 71_020_000_000 },
+    ],
+    quarterlyStatements: [
+      { date: "2026-09-30", currency: "JPY", operatingRevenue: 13_437_063_000_000 },
+      { date: "2025-12-31", currency: "USD", operatingRevenue: 1_708_836_000, withdrawnObservations: ["o-2025q4-revenue"] },
+    ],
+    trailingStatement: {
+      date: "2026-09-30",
+      currency: "JPY",
+      operatingRevenue: 53_016_661_000_000,
+      trailing: { method: "annual-plus-interim", annual: "2026-03-31", interim: { end: "2026-09-30", months: 6 }, priorInterim: { end: "2025-09-30", months: 6 }, basis: "FY26 + 6M27 - 6M26" },
+    },
+    priceHistory: [],
+  });
+  expect(operatingOnly.annualStatements[0]).toMatchObject({
+    totalRevenue: 50_684_952_000_000,
+    operatingRevenue: 50_684_952_000_000,
+    fieldAvailability: { operatingRevenue: "2026-05-08", totalRevenue: "2026-05-08" },
+  });
+  expect(operatingOnly.annualStatements[1]?.totalRevenue).toBe(68_274_000_000);
+  expect(operatingOnly.quarterlyStatements[0]?.totalRevenue).toBe(13_437_063_000_000);
+  expect(operatingOnly.quarterlyStatements[1]?.totalRevenue).toBeUndefined();
+  expect(operatingOnly.trailingStatement?.totalRevenue).toBe(53_016_661_000_000);
+
+  const pending = mapCloudFinancials({
+    filedStatementsPending: true,
+    annualStatements: [{ date: "2025-12-31", currency: "USD", operatingRevenue: 900 }],
+    quarterlyStatements: [],
+    priceHistory: [],
+  });
+  expect(pending.annualStatements[0]?.totalRevenue).toBeUndefined();
 });
 
 test("the overnight price rides only on the frame that says so, through the merge and the canonical quote", () => {

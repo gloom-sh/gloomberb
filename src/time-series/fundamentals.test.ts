@@ -746,3 +746,102 @@ test("derived Q4 and TTM dates require every flow input while retaining dated ba
   expect(complete?.value).toBe(100);
   expect(complete?.availableAt?.toISOString().slice(0, 10)).toBe("2025-04-01");
 });
+
+test("uses operatingRevenue when totalRevenue is absent on non-US quarterly and half-year statements while honoring gaps", () => {
+  // Non-US quarterly reporter (March FY end) whose upstream statements carry operatingRevenue without totalRevenue.
+  const jpxAnnual: FinancialStatement[] = [
+    { date: "2025-03-31", currency: "JPY", operatingRevenue: 48_036_704_000_000, grossProfit: 9_600_000_000_000, operatingIncome: 4_795_000_000_000 },
+    { date: "2026-03-31", currency: "JPY", operatingRevenue: 50_684_952_000_000, grossProfit: 8_463_740_000_000, operatingIncome: 3_766_216_000_000 },
+  ];
+  const jpxQuarterly: FinancialStatement[] = [
+    { date: "2025-12-31", currency: "JPY", operatingRevenue: 13_460_000_000_000, grossProfit: 2_390_000_000_000, operatingIncome: 1_190_000_000_000 },
+    { date: "2026-03-31", currency: "JPY", operatingRevenue: 12_597_347_000_000, grossProfit: 1_910_000_000_000, operatingIncome: 569_000_000_000 },
+    { date: "2026-06-30", currency: "JPY", operatingRevenue: 13_525_400_000_000, grossProfit: 2_440_000_000_000, operatingIncome: 1_060_000_000_000 },
+    {
+      date: "2026-09-30",
+      currency: "JPY",
+      operatingRevenue: 13_437_063_000_000,
+      grossProfit: 2_232_249_000_000,
+      operatingIncome: 1_127_651_000_000,
+      fieldAvailability: { operatingRevenue: "2026-11-05", grossProfit: "2026-11-05" },
+    },
+  ];
+  const jpx = financials(jpxQuarterly, jpxAnnual);
+  const qRevenue = extractFundamentalSeries(jpx, source("fundamental.totalRevenue", "quarterly"));
+  expect(qRevenue.at(-1)).toMatchObject({
+    value: 13_437_063_000_000,
+    fiscalPeriod: "Q2 FY27",
+    availableAt: new Date("2026-11-05"),
+  });
+  const aRevenue = extractFundamentalSeries(jpx, source("fundamental.totalRevenue", "annual"));
+  expect(aRevenue.map((point) => [point.fiscalPeriod, point.value])).toEqual([
+    ["FY2025", 48_036_704_000_000],
+    ["FY2026", 50_684_952_000_000],
+  ]);
+  const ttmRevenue = extractFundamentalSeries(jpx, source("fundamental.totalRevenue", "ttm"));
+  expect(ttmRevenue.at(-1)?.value).toBe(53_019_810_000_000);
+  const grossMargin = extractFundamentalSeries(jpx, source("fundamental.grossMargin", "quarterly"));
+  expect(grossMargin.at(-1)?.value).toBeCloseTo((2_232_249_000_000 / 13_437_063_000_000) * 100, 6);
+
+  // Half-year reporter: quarterly rows hold only balance-sheet lines (or filled 6-month halves) while annual rows carry operatingRevenue.
+  const halfYearly = financials(
+    [
+      { date: "2025-06-30", currency: "EUR", shareIssued: 500_000_000 },
+      {
+        date: "2026-06-30",
+        currency: "EUR",
+        operatingRevenue: 40_000_000_000,
+        filledFrom: {
+          source: "results",
+          fields: ["totalRevenue"],
+          periodMonths: 6,
+          documents: [{ source: "hkex", kind: "interim_results", title: "H1", url: "https://example.com", publishedAt: "2026-08-01T00:00:00Z" }],
+          lines: {},
+        },
+      },
+    ],
+    [
+      { date: "2024-12-31", currency: "EUR", operatingRevenue: 84_682_000_000 },
+      { date: "2025-12-31", currency: "EUR", operatingRevenue: 80_807_000_000 },
+    ],
+  );
+  expect(extractFundamentalSeries(halfYearly, source("fundamental.totalRevenue", "quarterly"))).toEqual([]);
+  expect(unreportedStatementPeriod(halfYearly, source("fundamental.totalRevenue", "quarterly"))).toBe("quarterly");
+  expect(extractFundamentalSeries(halfYearly, source("fundamental.totalRevenue", "annual")).map((point) => point.value)).toEqual([
+    84_682_000_000,
+    80_807_000_000,
+  ]);
+
+  // Existing totalRevenue always takes precedence (including zero), and gaps / omitted / pending statements never substitute operatingRevenue.
+  const guarded = financials(
+    [
+      { date: "2025-03-31", currency: "USD", totalRevenue: 68_274_000_000, operatingRevenue: 71_020_000_000 },
+      { date: "2025-06-30", currency: "USD", totalRevenue: 0, operatingRevenue: 500 },
+      { date: "2025-09-30", currency: "USD", operatingRevenue: 1_000, unavailableFields: ["totalRevenue"] },
+      {
+        date: "2025-12-31",
+        currency: "USD",
+        operatingRevenue: 1_200,
+        filledFrom: {
+          source: "results",
+          fields: ["netIncome"],
+          omitted: ["totalRevenue"],
+          documents: [{ source: "jpx", kind: "quarterly_results", title: "Q4", url: "https://example.com", publishedAt: "2026-02-01T00:00:00Z" }],
+          lines: {},
+        },
+      },
+    ],
+    [],
+  );
+  expect(extractFundamentalSeries(guarded, source("fundamental.totalRevenue", "quarterly")).map((point) => point.value)).toEqual([
+    68_274_000_000,
+    0,
+    null,
+    null,
+  ]);
+  const pending: TickerFinancials = {
+    ...financials([{ date: "2026-03-31", currency: "USD", operatingRevenue: 900 }], []),
+    filedStatementsPending: true,
+  };
+  expect(extractFundamentalSeries(pending, source("fundamental.totalRevenue", "quarterly"))).toEqual([]);
+});
