@@ -292,16 +292,20 @@ describe("generic obligation names", () => {
       payload({ disseminationId: "r", issuerName: "STMicroelectronics N.V.", upiUnderlierName: "CONVERTIBLE USD REGS/CALL" }),
       payload({ disseminationId: "z1", issuerName: "Mercedes-Benz Group AG", upiUnderlierName: "Mercedes-Benz Group AGMedium Term Notes v.17(27)" }),
       payload({ disseminationId: "z2", issuerName: "Deutsche Pfandbriefbank AG", upiUnderlierName: null }),
+      payload({ disseminationId: "z3", issuerName: "SAShortline Holdings Inc.", upiUnderlierName: null }),
+      payload({ disseminationId: "z4", issuerName: "Bismuth PropCo Series LLC", upiUnderlierName: null }),
     ]);
     expect(rows.map((row) => row.issuer)).toEqual([
       "CREDIT AGRICOLE SA",
       "STMicroelectronics N.V.",
       "Mercedes-Benz Group AG",
       "Deutsche Pfandbriefbank AG",
+      "SAShortline Holdings Inc.",
+      "Bismuth PropCo Series LLC",
     ]);
   });
 
-  test("filters single-entity trades to the resolved reference entity without mixing substring-colliding banks", () => {
+  test("filters single-entity trades to the resolved reference entity, keeping equivalent legal spellings and excluding distinct entities", () => {
     const mixed = normalizeCdsTrades([
       payload({ disseminationId: "boc-1", issuerName: "Bank of China Limited" }),
       payload({ disseminationId: "boc-2", issuerName: "BANK OF CHINA LIMITED" }),
@@ -310,6 +314,17 @@ describe("generic obligation names", () => {
     ]);
     expect(tradesForEntity(mixed, "Bank of China Limited", true).map((row) => row.id)).toEqual(["boc-1", "boc-2"]);
     expect(tradesForEntity(mixed, "Bank of China", false).map((row) => row.id)).toEqual(["boc-1", "boc-2"]);
+
+    const legalSpellings = normalizeCdsTrades([
+      payload({ disseminationId: "db-ag", issuerName: "Deutsche Bank AG" }),
+      payload({ disseminationId: "db-akt", issuerName: "Deutsche Bank Aktiengesellschaft" }),
+      payload({ disseminationId: "db-trust", issuerName: "Deutsche Bank Trust Company Americas" }),
+      payload({ disseminationId: "ul-nv", issuerName: "Unilever N.V." }),
+      payload({ disseminationId: "ul-plc", issuerName: "Unilever plc" }),
+    ]);
+    expect(tradesForEntity(legalSpellings, "Deutsche Bank AG", true).map((row) => row.id)).toEqual(["db-ag", "db-akt"]);
+    expect(tradesForEntity(legalSpellings, "Deutsche Bank Aktiengesellschaft", true).map((row) => row.id)).toEqual(["db-ag", "db-akt"]);
+    expect(tradesForEntity(legalSpellings, "Unilever N.V.", true).map((row) => row.id)).toEqual(["ul-nv"]);
   });
 
   test("leaves the summary to real issuers when fake ones outnumber them", () => {
@@ -645,5 +660,47 @@ describe("CDX board changes and Level column metadata", () => {
     const kinds = levelKinds([{ kind: "settlement" as const, prints: 278 }], (item) => item.kind);
     expect(kinds.columns[0]?.description).not.toContain("its prints are 0");
     expect(kinds.columns[0]?.description).toContain("prints still counts the day's reported trades");
+
+    // Exact prior-session date for Monday 1D: ignore Sunday-dated prints and leave 1D blank when Friday is absent.
+    const mondayWithSunday = cdxDay({
+      id: "IG",
+      name: "CDX NA IG",
+      quote: "spread",
+      currency: "USD",
+      couponBp: 100,
+      date: "2026-12-07",
+      maturity: "2031-12-20",
+      level: 60.5,
+      prints: 210,
+      kind: "traded",
+      change1D: null,
+      change1W: null,
+      points: [
+        { date: "2026-12-04", level: 60.0, prints: 200, maturity: "2031-12-20", kind: "settlement" },
+        { date: "2026-12-06", level: 61.0, prints: 3, maturity: "2031-12-20", kind: "traded" },
+        { date: "2026-12-07", level: 60.5, prints: 210, maturity: "2031-12-20", kind: "traded" },
+      ],
+    });
+    expect(mondayWithSunday.change1D).toBe(0.5);
+
+    const mondayNoFriday = cdxDay({
+      id: "HY",
+      name: "CDX NA HY",
+      quote: "price",
+      currency: "USD",
+      couponBp: 500,
+      date: "2026-12-07",
+      maturity: "2031-12-20",
+      level: 106.4,
+      prints: 120,
+      kind: "traded",
+      change1D: null,
+      change1W: null,
+      points: [
+        { date: "2026-12-06", level: 106.0, prints: 2, maturity: "2031-12-20", kind: "traded" },
+        { date: "2026-12-07", level: 106.4, prints: 120, maturity: "2031-12-20", kind: "traded" },
+      ],
+    });
+    expect(mondayNoFriday.change1D).toBeNull();
   });
 });

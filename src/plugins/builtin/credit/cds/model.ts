@@ -106,11 +106,14 @@ const OBLIGATION_NOISE = new Set([
  * and bracketed pipe-delimited bond quotes (`[BASF SE | BASGR 0 3/4 03/17/26]`).
  */
 const BOND_DESCRIPTION =
-  /^(?:eur|usd|gbp|jpy|chf|cad|aud|sek|nok|dkk)\s+\d|%|\d+\s*pct\d*|\b(?:144a|regs|reg\s+s|emtn|dtd)\b|(?:short|medium|long)[-\s]*term\s+(?:notes?|bonds?)\b|med\.?[-\s]*term\s+n(?:o)?t(?:e)?s?\b|\bmtn\s+\d|\/(?:\d+(?:[.,]\d+)?\b|\s*(?:sr|sub|nt|bd|emtn|mtn|call|regs|unsec|secd|gtd)\b)|\b\d{2}-20\d{2}\b|\b\d{2}\/\d{2}\/(?:19|20)?\d{2}\b|\b20\d{6}\b|\b(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)\s+20\d{2}\b|\bv\.\s*\d{2,4}\s*\(\d{2,4}(?:\/\d{2,4})?\)|\b\d{2}\(\d{2}(?:\/\d{2})?\)|\bser(?:ie|\.)\s*\d+\b|\bser(?:ies)?\s+[a-z0-9]+\b|\b(?:sr|sub)\.?\s+(?:unsec(?:ured)?|sec(?:ured)?|nt|nts|note|notes|deb)\b|^tranche\s*#|^\[[^|\]]+\|[^|\]]+\]$|\bflr-mtn\b|\b(?:inhaber|inh\.?)[-\s]*schv\b|\bschuldverschreibung|\banleihe\b|\bobligaciones\b/i;
+  /^(?:eur|usd|gbp|jpy|chf|cad|aud|sek|nok|dkk)\s+\d|%|\d+\s*pct\d*|\b(?:144a|regs|reg\s+s|emtn|dtd)\b|(?:short|medium|long)[-\s]*term\s+(?:notes?|bonds?)\b|med\.?[-\s]*term\s+n(?:o)?t(?:e)?s?\b|\bmtn\s+\d|\/(?:\d+(?:[.,]\d+)?\b|\s*(?:sr|sub|nt|bd|emtn|mtn|call|regs|unsec|secd|gtd)\b)|\b\d{2}-20\d{2}\b|\b\d{2}\/\d{2}\/(?:19|20)?\d{2}\b|\b20\d{6}\b|\b(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)\s+20\d{2}\b|\bv\.\s*\d{2,4}\s*\(\d{2,4}(?:\/\d{2,4})?\)|\b\d{2}\(\d{2}(?:\/\d{2})?\)|\bser(?:ie|\.)\s*\d+\b|\bser(?:ies)?\s+(?:[a-z]\b|[a-z]*\d[a-z0-9]*\b)|\b(?:sr|sub)\.?\s+(?:unsec(?:ured)?|sec(?:ured)?|nt|nts|note|notes|deb)\b|^tranche\s*#|^\[[^|\]]+\|[^|\]]+\]$|\bflr-mtn\b|\b(?:inhaber|inh\.?)[-\s]*schv\b|\bschuldverschreibung|\banleihe\b|\bobligaciones\b/i;
 
-/** Legal-form suffixes glued directly onto bond descriptors without whitespace (case-sensitive). */
+/**
+ * Legal-form suffixes preceded by whitespace and glued directly onto positive
+ * bond descriptors without whitespace (case-sensitive).
+ */
 const GLUED_BOND_DESCRIPTION =
-  /(?:AG|SE|NV|BV|SA|GmbH|GMBH|PLC|Plc|Ltd|LTD|Inc|INC|Corp|CORP|B\.V\.|N\.V\.|S\.A\.)(?:FLR|FRN|MTN|EMTN|EO-|Medium|Med\.|Short|Long)/;
+  /(?<=\s)(?:AG|SE|NV|BV|SA|GmbH|GMBH|PLC|Plc|Ltd|LTD|Inc|INC|Corp|CORP|B\.V\.|N\.V\.|S\.A\.)(?:(?:FLR|FRN|EMTN|MTN)(?=$|[^A-Za-z])|EO-(?:Med|Medium|Short|Long|MTN|EMTN|FLR|FRN|Notes?|Bonds?|Anl|Schv|Zero|Cov|Pfand)|(?:Short|Medium|Long)[-\s]*Term\s+(?:Notes?|Bonds?|Nts?\.?)|Med\.?[-\s]*Term\s+N(?:o)?t(?:e)?s?\.?)/;
 
 /**
  * A code where a name goes: an ISIN (`FR0013216926`, `US92332YAB74`), a nine-character CUSIP or RED
@@ -351,12 +354,113 @@ function issuerOf(trade: CloudCdsTradePayload): string | null {
   return underlier && identifiesIssuer(underlier) ? displayIssuerName(underlier) : null;
 }
 
+const LEADING_LEGAL_FORMS = new Map([
+  ["ab", "ab"],
+  ["aktiebolaget", "ab"],
+]);
+
+const TRAILING_LEGAL_FORMS: ReadonlyArray<readonly [readonly string[], string]> = (
+  [
+    [["public", "limited", "company"], "plc"],
+    [["public", "ltd", "co"], "plc"],
+    [["pub", "ltd", "co"], "plc"],
+    [["public", "limited"], "plc"],
+    [["p", "l", "c"], "plc"],
+    [["plc"], "plc"],
+    [["societa", "per", "azioni"], "spa"],
+    [["s", "per", "azioni"], "spa"],
+    [["s", "p", "a"], "spa"],
+    [["spa"], "spa"],
+    [["societe", "anonyme"], "sa"],
+    [["sociedad", "anonima"], "sa"],
+    [["s", "a", "r", "l"], "sarl"],
+    [["sa", "rl"], "sarl"],
+    [["sarl"], "sarl"],
+    [["s", "a"], "sa"],
+    [["sa"], "sa"],
+    [["naamloze", "vennootschap"], "nv"],
+    [["n", "v"], "nv"],
+    [["nv"], "nv"],
+    [["besloten", "vennootschap"], "bv"],
+    [["b", "v"], "bv"],
+    [["bv"], "bv"],
+    [["aktiengesellschaft"], "ag"],
+    [["a", "g"], "ag"],
+    [["ag"], "ag"],
+    [["societas", "europaea"], "se"],
+    [["s", "e"], "se"],
+    [["se"], "se"],
+    [["a", "s"], "as"],
+    [["as"], "as"],
+    [["ab"], "ab"],
+    [["oyj"], "oyj"],
+    [["l", "l", "c"], "llc"],
+    [["llc"], "llc"],
+    [["limited", "partnership"], "lp"],
+    [["ltd", "partnership"], "lp"],
+    [["l", "p"], "lp"],
+    [["lp"], "lp"],
+    [["pty"], "pty"],
+    [["gesellschaft", "mit", "beschrankter", "haftung"], "gmbh"],
+    [["gmbh"], "gmbh"],
+    [["limited"], "ltd"],
+    [["ltd"], "ltd"],
+    [["incorporated"], "corp"],
+    [["inc"], "corp"],
+    [["corporation"], "corp"],
+    [["corp"], "corp"],
+    [["company"], "corp"],
+    [["co"], "corp"],
+  ] as Array<[string[], string]>
+).sort((a, b) => b[0].length - a[0].length);
+
+function stripLegalForms(name: string): { stem: string; forms: string[] } {
+  const found = new Set<string>();
+  let rest = nameTokens(displayIssuerName(name)).filter((token) => token !== "the");
+  const leading = rest.length > 1 ? LEADING_LEGAL_FORMS.get(rest[0]!) : undefined;
+  if (leading) {
+    found.add(leading);
+    rest = rest.slice(1);
+  }
+  for (let changed = true; changed && rest.length > 1;) {
+    changed = false;
+    for (const [words, id] of TRAILING_LEGAL_FORMS) {
+      if (words.length >= rest.length) continue;
+      const offset = rest.length - words.length;
+      if (words.every((word, index) => rest[offset + index] === word)) {
+        found.add(id);
+        rest = rest.slice(0, offset);
+        changed = true;
+        break;
+      }
+    }
+  }
+  const meaningful = rest.filter((token) => !LEGAL_NAME_NOISE.has(token));
+  return {
+    stem: (meaningful.length > 0 ? meaningful : rest).join(" "),
+    forms: [...found].sort(),
+  };
+}
+
+function compatibleLegalForms(left: readonly string[], right: readonly string[]): boolean {
+  const [small, large] = left.length <= right.length ? [left, right] : [right, left];
+  return small.every((form) => large.includes(form));
+}
+
+function sameLegalEntityName(left: string, right: string): boolean {
+  const a = stripLegalForms(left);
+  const b = stripLegalForms(right);
+  return !!a.stem && a.stem === b.stem && compatibleLegalForms(a.forms, b.forms);
+}
+
 /**
- * Keeps only trades belonging to the resolved reference entity, so a substring
- * query like "Bank of China" never mixes in prints of ICBC or Export-Import
- * Bank of China. When `authoritative` is false (no resolved curve issuer yet),
- * falls back to the input list if none matched the query key directly so a
- * ticker-resolved or aliased entity is not blanked out when history fails.
+ * Keeps only trades belonging to the resolved reference entity (including
+ * equivalent legal spellings such as "Deutsche Bank AG" and "Deutsche Bank
+ * Aktiengesellschaft"), so a substring query like "Bank of China" never mixes
+ * in prints of ICBC or Export-Import Bank of China. When `authoritative` is
+ * false (no resolved curve issuer yet), falls back to the input list if none
+ * matched the query directly so a ticker-resolved or aliased entity is not
+ * blanked out when history fails.
  */
 export function tradesForEntity(
   trades: readonly CdsTrade[],
@@ -365,8 +469,13 @@ export function tradesForEntity(
 ): CdsTrade[] {
   const target = resolvedIssuer?.trim();
   if (!target) return [...trades];
-  const key = issuerGroupKey(displayIssuerName(target));
-  const matched = trades.filter((trade) => trade.issuerKey === key);
+  const targetDisplay = displayIssuerName(target);
+  const key = issuerGroupKey(targetDisplay);
+  const targetForms = stripLegalForms(targetDisplay).forms;
+  const matched = trades.filter((trade) => (
+    sameLegalEntityName(trade.issuer, targetDisplay)
+    || (trade.issuerKey === key && compatibleLegalForms(stripLegalForms(trade.issuer).forms, targetForms))
+  ));
   return authoritative || matched.length > 0 ? matched : [...trades];
 }
 

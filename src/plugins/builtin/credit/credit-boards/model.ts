@@ -139,10 +139,9 @@ function seriesChangesFromLatest(index: CdxBoardIndex): { change1D: number | nul
     if (!baseline || baseline.maturity !== anchor.maturity || daysBetween(baseline.date, base) > maxLagDays) return null;
     return Math.round((anchor.level - baseline.level) * 1e6) / 1e6;
   };
-  const priorDay = addDays(anchor.date, -1);
-  const priorLag = Math.max(0, daysBetween(priorCreditSession(anchor.date, index.currency), priorDay));
+  const priorSession = priorCreditSession(anchor.date, index.currency);
   return {
-    change1D: move(priorDay, priorLag),
+    change1D: move(priorSession, 0),
     change1W: move(addDays(anchor.date, -7), 5),
     change1M: move(monthBefore(anchor.date), 7),
   };
