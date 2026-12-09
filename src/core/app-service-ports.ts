@@ -1,4 +1,4 @@
-import type { PluginStateStore } from "../data/plugin-state-store";
+import type { PluginStateSetEntry, PluginStateStore } from "../data/plugin-state-store";
 import type { ResourceStore } from "../data/resource-store";
 import type { SessionStore } from "../data/session-store";
 import type { TickerRepository } from "../data/ticker-repository";
@@ -8,11 +8,14 @@ import type { PluginRegistry } from "../plugins/registry";
 import type { AppConfig } from "../types/config";
 import type { DataProvider } from "../types/data-provider";
 import type { GloomPlugin } from "../types/plugin";
+import type { TickerRecord } from "../types/ticker";
 
 export type AppPluginStateStorePort = Pick<
   PluginStateStore,
   "get" | "set" | "delete" | "keys" | "clear"
-> & Partial<Pick<PluginStateStore, "getStrict">>;
+> & Partial<Pick<PluginStateStore, "getStrict">> & {
+  setManyStrict?(entries: PluginStateSetEntry[]): void | Promise<void>;
+};
 
 export type AppResourceStorePort = Pick<ResourceStore, "get" | "list" | "set" | "delete" | "setProResourceAccess">;
 export type AppSessionStorePort = Pick<SessionStore, "get" | "set" | "delete">;
@@ -27,7 +30,7 @@ export interface AppPersistencePort {
 export type AppTickerRepositoryPort = Pick<
   TickerRepository,
   "loadAllTickers" | "loadTicker" | "saveTicker" | "createTicker" | "deleteTicker"
->;
+> & { replaceAll?(tickers: readonly TickerRecord[]): void | Promise<void> };
 
 export interface AppRuntimeServices {
   persistence: AppPersistencePort;

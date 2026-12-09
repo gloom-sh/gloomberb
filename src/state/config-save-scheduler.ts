@@ -18,9 +18,9 @@ function resolveConfig(source: ConfigSource): AppConfig {
   return withoutEmbeddedPanes(typeof source === "function" ? source() : source);
 }
 
-const configSaveScheduler = createPersistScheduler<ConfigSource>({
+const configSaveScheduler = createPersistScheduler<{ source: ConfigSource; replaceWorkspace?: boolean }>({
   delayMs: CONFIG_SAVE_DEBOUNCE_MS,
-  save: (source) => measurePerfAsync("persist.config.save", () => saveConfig(resolveConfig(source))),
+  save: ({ source, replaceWorkspace }) => measurePerfAsync("persist.config.save", () => saveConfig(resolveConfig(source), { replaceWorkspace })),
   onError: (error) => {
     log.warn("config.save.failed", { error: errorMessage(error) });
   },
@@ -31,9 +31,9 @@ const configSaveScheduler = createPersistScheduler<ConfigSource>({
  * move updates recent tickers) can defer the cost of assembling the config until it is actually persisted, and a longer delay keeps such a save from queueing behind every keystroke.
  */
 export function scheduleConfigSave(config: ConfigSource, options: { delayMs?: number } = {}): void {
-  configSaveScheduler.schedule(config, options.delayMs);
+  configSaveScheduler.schedule({ source: config }, options.delayMs);
 }
 
-export async function saveConfigImmediately(config: AppConfig): Promise<void> {
-  await configSaveScheduler.saveImmediately(config);
+export async function saveConfigImmediately(config: AppConfig, options?: { replaceWorkspace?: boolean }): Promise<void> {
+  await configSaveScheduler.saveImmediately({ source: config, ...options });
 }

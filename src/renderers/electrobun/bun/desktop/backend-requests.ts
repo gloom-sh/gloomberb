@@ -70,21 +70,29 @@ export async function handleDesktopBackendRequest(
     case "ticker.load":
       return backend.requireServices().tickerRepository.loadTicker(request.payload.symbol);
     case "ticker.save":
-      await backend.requireServices().tickerRepository.saveTicker(request.payload.ticker);
+    case "ticker.delete": {
+      if (!backend.rpcs.getRpcWindowKey(rpc)) throw new Error("This window is no longer open.");
+      const { tickerRepository } = backend.requireServices();
+      if (request.method === "ticker.save") await tickerRepository.saveTicker(request.payload.ticker);
+      else await tickerRepository.deleteTicker(request.payload.symbol);
       return null;
-    case "ticker.delete":
-      await backend.requireServices().tickerRepository.deleteTicker(request.payload.symbol);
-      return null;
+    }
     case "config.save": {
+      const senderKey = backend.rpcs.getRpcWindowKey(rpc);
+      if (!senderKey) throw new Error("This window is no longer open.");
+      if (request.payload.replaceWorkspace) {
+        if (senderKey !== MAIN_WINDOW_RPC_KEY) throw new Error("Only the main window can replace the workspace.");
+        await backend.replaceAccountWorkspace(request.payload.config);
+        return null;
+      }
       const desktopWorkspace = backend.workspace;
       if (desktopWorkspace) {
         // A popped-out window's save counts only for its own pane; a full
         // window's for what it changed, among its own tabs.
-        const senderKey = backend.rpcs.getRpcWindowKey(rpc);
         const senderDetachedPaneId = paneIdFromDetachedRpcKey(senderKey);
         await backend.commitDesktopSnapshot(senderDetachedPaneId
           ? desktopWorkspace.replaceConfigFromDetachedPane(senderDetachedPaneId, request.payload.config)
-          : desktopWorkspace.replaceConfigFromWindow(senderKey ?? MAIN_WINDOW_RPC_KEY, request.payload.config));
+          : desktopWorkspace.replaceConfigFromWindow(senderKey, request.payload.config));
         return null;
       }
       backend.setConfig(request.payload.config);

@@ -1,11 +1,33 @@
 import type { AppPluginStateStorePort } from "../core/app-service-ports";
 import { SyncHistoryUnavailableError, type SyncBaselineStore } from "./types";
 import { logFailure } from "../utils/log-failure";
+import type { AccountWorkspace, AccountWorkspaceStore } from "./account-workspace";
 
 const BASELINE_PLUGIN_ID = "core.sync";
 const BASELINE_KEY = "last-synced-payloads";
 const MEMOS_KEY = "contributor-memos";
 const ACCOUNT_KEY = "account";
+const WORKSPACE_TRANSITION_KEY = "workspace-transition";
+const archiveKey = (accountId: string) => `workspace:${accountId}`;
+
+export function createAccountWorkspaceStore(pluginState: AppPluginStateStorePort): AccountWorkspaceStore {
+  const load = <T>(key: string) => (pluginState.getStrict
+    ? pluginState.getStrict<T>(BASELINE_PLUGIN_ID, key)
+    : pluginState.get<T>(BASELINE_PLUGIN_ID, key))?.value ?? null;
+  const save = async (rows: Record<string, unknown>) => {
+    if (!pluginState.setManyStrict) throw new Error("This profile cannot save an account workspace.");
+    await pluginState.setManyStrict(Object.entries(rows).map(([key, value]) => ({ pluginId: BASELINE_PLUGIN_ID, key, value })));
+  };
+  return {
+    owner: () => load<{ id: string }>(ACCOUNT_KEY)?.id ?? null,
+    pending: () => load<string>(WORKSPACE_TRANSITION_KEY),
+    archive: (accountId) => load<AccountWorkspace>(archiveKey(accountId)),
+    begin: (from, to, workspace) => save({ [archiveKey(from)]: workspace, [WORKSPACE_TRANSITION_KEY]: to }),
+    finish: (id, { baseline, memos }) => save({
+      [ACCOUNT_KEY]: { id }, [BASELINE_KEY]: baseline, [MEMOS_KEY]: memos, [WORKSPACE_TRANSITION_KEY]: null,
+    }),
+  };
+}
 
 /**
  * Persists what this device last pushed so the next pull can tell "the cloud is newer" from "local

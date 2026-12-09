@@ -5,16 +5,18 @@ import {
   type AppAction,
   type AppState,
 } from "../core/state/app/state";
-import type { TickerRepository } from "../data/ticker-repository";
+import { TickerRepository } from "../data/ticker-repository";
 import { normalizeConfigForSave, normalizeLoadedConfig } from "../data/config/store/normalize";
 import { createDefaultConfig, createPaneInstance } from "../types/config";
 import { materializeDetachedLayouts } from "../core/state/app/layout";
 import {
   __syncContributorInternalsForTests,
+  coreCollectionsSyncContributor,
   coreConfigSyncContributor,
 } from "./core-contributors";
 import { CloudSyncController } from "./controller";
-import { createSyncBaselineStore } from "./baseline";
+import { createAccountWorkspaceStore, createSyncBaselineStore } from "./baseline";
+import { createTestTicker } from "../test-support/ticker";
 import { subscribeToCloudVerification } from "./auth-transition";
 import { AppPersistence } from "../data/app-persistence";
 import { createTempDbPath, removeTempDbFiles } from "../test-support/temp-db";
@@ -87,12 +89,8 @@ test.each(["same session", "restart", "different account after restart"])("sign-
   let pendingSync = Promise.resolve();
   let state = createInitialState(createDefaultConfig(":memory:"));
   const originalConfig = state.config;
-  const stored = new Map<string, unknown>();
-  const baselineStore = () => createSyncBaselineStore({
-    get: <T,>(pluginId: string, key: string) => stored.has(key)
-      ? { pluginId, key, value: stored.get(key) as T, schemaVersion: 1, updatedAt: 0 } : null,
-    set: (_pluginId, key, value) => { stored.set(key, value); },
-  });
+  const persistence = new AppPersistence(":memory:");
+  const baselineStore = createSyncBaselineStore(persistence.pluginState);
   let remote = remoteSnapshot("core.config", __syncContributorInternalsForTests.collectCoreConfigPayload(originalConfig), "2026-10-01T00:00:00.000Z");
   let revision = 8;
   const transport: SyncTransport = {
@@ -105,11 +103,15 @@ test.each(["same session", "restart", "different account after restart"])("sign-
       return { revision: ++revision, updatedAt: snapshot.createdAt };
     },
   };
-  const start = () => startController({
-    transport, contributors: [coreConfigSyncContributor], getState: () => state,
-    dispatch: (action) => { state = appReducer(state, action); },
-    baselineStore: baselineStore(), getSessionIdentity: () => identity, getAccountId: () => identity ? account : null,
-  });
+  const start = () => {
+    const controller = new CloudSyncController();
+    controller.setRuntime({ ...syncRuntime({
+      transport, contributors: [coreConfigSyncContributor], getState: () => state,
+      dispatch: (action) => { state = appReducer(state, action); },
+      baselineStore, getSessionIdentity: () => identity, getAccountId: () => identity ? account : null,
+    }), tickerRepository: new TickerRepository(persistence.tickers), workspaceStore: createAccountWorkspaceStore(persistence.pluginState) });
+    return controller;
+  };
   let controller = start();
   const subscribe = () => subscribeToCloudVerification({
     getCurrentUser: () => account ? { id: account } : null,
@@ -149,37 +151,56 @@ test.each(["same session", "restart", "different account after restart"])("sign-
     expect(state.config.baseCurrency).toBe("EUR");
     expect(cloud.theme).toBe(expectedTheme);
     expect(cloud.layouts[0]!.name).toBe(expectedLayout);
-    expect(baselineStore().loadAccountId!()).toBe(account);
+    expect(baselineStore.loadAccountId!()).toBe(account);
   } finally {
     stop();
     controller.clearRuntime();
+    persistence.close();
   }
 });
 
 // One running app keeps its transport when its signed-in account changes.
 // Exercise the same auth subscription used by the terminal, desktop and web.
-test.each([2, 20])("switching accounts first merges the new account at revision %i", async (revision) => {
+test.each([2, 20])("switching accounts keeps local and cloud holdings separate at revision %i", async (revision) => {
   let account: string | null = "account-a";
+  let identity: object | null = {};
   let listener: (() => void) | undefined;
   let pendingSync = Promise.resolve();
-  let baseline: Record<string, unknown> | null = null;
-  let memos: Record<string, unknown> | null = null;
+  const persistence = new AppPersistence(":memory:");
+  const repository = new TickerRepository(persistence.tickers);
+  const workspaceStore = createAccountWorkspaceStore(persistence.pluginState);
   let state = createInitialState(createDefaultConfig(":memory:"));
+  const holding = (symbol: string, shares: number, avgCost: number) => createTestTicker(symbol, symbol, {
+    portfolios: ["main"], positions: [{ portfolio: "main", broker: "manual", shares, avgCost }],
+  });
+  const holdingA = holding("AAPL", 5, 135);
+  const holdingB = holding("MSFT", 9, 300);
+  await repository.saveTicker(holdingA);
+  state = { ...state, tickers: new Map([["AAPL", holdingA]]) };
   const accountB = {
     ...state.config,
     theme: "green",
-    portfolios: [{ id: "account-b-portfolio", name: "Account B", currency: "USD" }],
+    portfolios: [{ id: "main", name: "Account B", currency: "USD" }],
     layouts: state.config.layouts.map((layout) => ({ ...layout, name: `Account B ${layout.name}` })),
   };
+  const date = "2026-10-01T00:00:00.000Z";
+  const snapshotB = remoteSnapshot("core.config", __syncContributorInternalsForTests.collectCoreConfigPayload(accountB), date);
+  snapshotB.contributors["core.collections"] = {
+    schemaVersion: 1, updatedAt: date, payload: { tickers: [holdingB.metadata] },
+  };
   const snapshots = new Map([
-    ["account-a", { snapshot: remoteSnapshot("core.config", __syncContributorInternalsForTests.collectCoreConfigPayload(state.config), "2026-10-01T00:00:00.000Z"), revision: 8 }],
-    ["account-b", { snapshot: remoteSnapshot("core.config", __syncContributorInternalsForTests.collectCoreConfigPayload(accountB), "2026-10-01T00:00:00.000Z"), revision }],
+    ["account-a", { snapshot: null as SyncSnapshot | null, revision: 0 }],
+    ["account-b", { snapshot: snapshotB, revision }],
   ]);
+  const symbols = () => [...state.tickers.keys()];
   const pushes: string[] = [];
   const transport: SyncTransport = {
     id: "account-cloud",
     isAvailable: () => account !== null,
-    pullSnapshot: async () => ({ ...snapshots.get(account!)!, updatedAt: null }),
+    pullSnapshot: async () => {
+      if (account === "account-b" && pushes.length === 1) expect(symbols()).toEqual([]);
+      return { ...snapshots.get(account!)!, updatedAt: null };
+    },
     pushSnapshot: async (snapshot, options) => {
       const cloud = snapshots.get(account!)!;
       expect(options?.baseRevision).toBe(cloud.revision);
@@ -188,51 +209,88 @@ test.each([2, 20])("switching accounts first merges the new account at revision 
       return { revision: cloud.revision + 1, updatedAt: snapshot.createdAt };
     },
   };
-  const controller = startController({
+  const controller = new CloudSyncController();
+  let interruptInstall = revision === 20;
+  const runtime = () => ({ ...syncRuntime({
     transport,
-    contributors: [coreConfigSyncContributor],
+    contributors: [coreConfigSyncContributor, coreCollectionsSyncContributor],
     getState: () => state,
     dispatch: (action) => { state = appReducer(state, action); },
-    baselineStore: {
-      load: () => baseline,
-      save: (next) => { baseline = next; },
-      loadMemos: () => memos,
-      saveMemos: (next) => { memos = next; },
+    baselineStore: createSyncBaselineStore(persistence.pluginState),
+    getSessionIdentity: () => identity,
+    getAccountId: () => account,
+  }), tickerRepository: repository, workspaceStore: {
+    ...workspaceStore,
+    finish: async (accountId: string, history: Parameters<typeof workspaceStore.finish>[1]) => {
+      if (accountId === "account-b" && interruptInstall) {
+        interruptInstall = false;
+        throw new Error("Workspace installation interrupted");
+      }
+      await workspaceStore.finish(accountId, history);
     },
-  });
+  } });
+  controller.setRuntime(runtime());
   const stop = subscribeToCloudVerification({
     getCurrentUser: () => account ? { id: account } : null,
     isSignedIn: () => account !== null,
-    getVerifiedSessionIdentity: () => account !== null ? {} : null,
+    getVerifiedSessionIdentity: () => identity,
     subscribeCurrentUser: (next) => { listener = next; return () => { listener = undefined; }; },
   }, () => { pendingSync = controller.requestSync({ reason: "session-verified", force: true }); },
-  () => controller.resetAccount());
+  (id) => controller.resetAccount(id), () => controller.retireSession());
+  const switchTo = (id: string | null) => {
+    account = id;
+    identity = id ? {} : null;
+    listener!();
+    return pendingSync;
+  };
+  const checkHolding = (snapshot: SyncSnapshot | null, ticker: ReturnType<typeof holding>) => {
+    const payload = snapshot?.contributors["core.collections"]?.payload as { tickers: Array<typeof ticker.metadata> };
+    expect(payload.tickers.map(({ ticker, positions }) => ({ ticker, positions }))).toEqual([
+      { ticker: ticker.metadata.ticker, positions: ticker.metadata.positions },
+    ]);
+  };
   try {
     await controller.requestSync({ reason: "startup" });
+    expect(workspaceStore.owner()).toBe("account-a");
+    checkHolding(snapshots.get("account-a")!.snapshot, holdingA);
+    expect(symbols()).toEqual(["AAPL"]);
     state = appReducer(state, { type: "NEW_LAYOUT", name: "Account A edit" });
-    await controller.requestSync({ reason: "state-change" });
-    const accountASnapshot = snapshots.get("account-a")!.snapshot;
-    // An edit against account A must not make the new account's cloud
-    // portfolio list look older than the local copy.
-    state = appReducer(state, { type: "SET_CONFIG", config: {
-      ...state.config,
-      portfolios: [...state.config.portfolios, { id: "local-portfolio", name: "Local", currency: "USD" }],
-    } });
-    account = "account-b";
-    listener!();
-    await pendingSync;
-    await controller.requestSync({ reason: "poll" });
+    const unsynced = holding("AAPL", 7, 142);
+    state = { ...state, tickers: new Map([["AAPL", unsynced]]) };
+    await repository.saveTicker(unsynced);
+    await switchTo("account-b");
+    if (revision === 20) {
+      expect(workspaceStore.owner()).toBe("account-a");
+      expect(workspaceStore.pending()).toBe("account-b");
+      expect(pushes).toEqual(["account-a"]);
+      controller.clearRuntime();
+      controller.setRuntime(runtime());
+      await controller.requestSync({ reason: "startup", force: true });
+    }
+    expect(workspaceStore.pending()).toBeNull();
+    expect(workspaceStore.owner()).toBe("account-b");
 
     const cloud = snapshots.get("account-b")!.snapshot.contributors["core.config"]!.payload as typeof accountB;
     expect({ local: state.config.layouts.map((layout) => layout.name), cloud: cloud.layouts.map((layout) => layout.name) })
       .toEqual({ local: accountB.layouts.map((layout) => layout.name), cloud: accountB.layouts.map((layout) => layout.name) });
     expect(state.config.theme).toBe("green");
-    expect(cloud.portfolios.map((portfolio) => portfolio.id)).toContain("account-b-portfolio");
-    expect(snapshots.get("account-a")!.snapshot).toBe(accountASnapshot);
-    expect(pushes).toContain("account-b");
+    expect(cloud.portfolios).toEqual(accountB.portfolios);
+    expect(symbols()).toEqual(["MSFT"]);
+    expect((await repository.loadAllTickers()).map((ticker) => ticker.metadata.ticker)).toEqual(["MSFT"]);
+    checkHolding(snapshots.get("account-b")!.snapshot, holdingB);
+    checkHolding(snapshots.get("account-a")!.snapshot, holdingA);
+
+    controller.clearRuntime();
+    controller.setRuntime(runtime());
+    await switchTo("account-a");
+    expect(state.tickers.get("AAPL")?.metadata.positions).toEqual(unsynced.metadata.positions);
+    expect(state.config.layouts.map((layout) => layout.name)).toContain("Account A edit");
+    checkHolding(snapshots.get("account-a")!.snapshot, unsynced);
+    expect(symbols()).toEqual(["AAPL"]);
   } finally {
     stop();
     controller.clearRuntime();
+    persistence.close();
   }
 });
 

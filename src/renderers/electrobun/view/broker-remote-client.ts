@@ -10,12 +10,14 @@ import {
 } from "../../../capabilities";
 import type { BrokerConnectionStatus } from "../../../types/broker";
 import { backendRequest, subscribeBackendCapability } from "./backend-rpc";
+import type { CapabilitySubscriptionOptions } from "./capability-subscription";
 import { unpackQuoteEvents } from "../shared/quote-event-batch";
 
 const statuses = new Map<string, BrokerConnectionStatus>();
 const statusSubscriptions = new Map<string, StatusSubscription>();
 const STATUS_SUBSCRIPTION_TEARDOWN_DELAY_MS = 250;
 let nextSubscriptionId = 1;
+let getSessionVersion: () => number | null;
 
 type StatusSubscription = {
   listeners: Set<() => void>;
@@ -31,11 +33,25 @@ function isBrokerQuoteEvent(event: BrokerRemoteEvent): event is BrokerQuoteEvent
   return event.kind === "quote";
 }
 
-function invokeBrokerCapability<T>(operationId: string, payload: unknown): Promise<T> {
-  return backendRequest<T>("capability.invoke", {
+async function invokeBrokerCapability<T>(operationId: string, payload: object): Promise<T> {
+  const cloudSessionVersion = getSessionVersion();
+  const result = await backendRequest<T>("capability.invoke", {
     capabilityId: BROKER_CAPABILITY_ID,
     operationId,
-    payload,
+    payload: { ...payload, cloudSessionVersion },
+  });
+  if (cloudSessionVersion !== getSessionVersion()) throw new Error("The broker session changed.");
+  return result;
+}
+
+function subscribeBrokerCapability(options: CapabilitySubscriptionOptions & { payload: object }): () => void {
+  const cloudSessionVersion = getSessionVersion();
+  return subscribeBackendCapability({
+    ...options,
+    payload: { ...options.payload, cloudSessionVersion },
+    onEvent: (event) => {
+      if (cloudSessionVersion === getSessionVersion()) options.onEvent(event);
+    },
   });
 }
 
@@ -47,7 +63,8 @@ function disposeStatusSubscription(instanceId: string, entry: StatusSubscription
 }
 
 function getStatusSubscription(instanceId: string): StatusSubscription {
-  const current = statusSubscriptions.get(instanceId);
+  const key = `${getSessionVersion()}:${instanceId}`;
+  const current = statusSubscriptions.get(key);
   if (current) return current;
 
   const entry: StatusSubscription = {
@@ -55,8 +72,8 @@ function getStatusSubscription(instanceId: string): StatusSubscription {
     dispose: () => {},
     teardownTimer: null,
   };
-  statusSubscriptions.set(instanceId, entry);
-  entry.dispose = subscribeBackendCapability({
+  statusSubscriptions.set(key, entry);
+  entry.dispose = subscribeBrokerCapability({
     subscriptionId: `broker-status:${instanceId}:${nextSubscriptionId++}`,
     capabilityId: BROKER_CAPABILITY_ID,
     operationId: "status",
@@ -64,13 +81,13 @@ function getStatusSubscription(instanceId: string): StatusSubscription {
     onEvent: (message) => {
       const event = message as BrokerRemoteEvent;
       if (!isBrokerStatusEvent(event)) return;
-      statuses.set(event.instanceId, event.status);
+      statuses.set(key, event.status);
       for (const listener of entry.listeners) {
         listener();
       }
     },
     onError: (error) => {
-      disposeStatusSubscription(instanceId, entry);
+      disposeStatusSubscription(key, entry);
       console.error("Failed to subscribe to broker status", error);
     },
   });
@@ -88,10 +105,11 @@ const client: BrokerRemoteClient = {
   },
 
   getStatus(instanceId) {
-    return statuses.get(instanceId) ?? null;
+    return statuses.get(`${getSessionVersion()}:${instanceId}`) ?? null;
   },
 
   subscribeStatus(instanceId, listener) {
+    const key = `${getSessionVersion()}:${instanceId}`;
     const entry = getStatusSubscription(instanceId);
     if (entry.teardownTimer) {
       clearTimeout(entry.teardownTimer);
@@ -104,14 +122,14 @@ const client: BrokerRemoteClient = {
       entry.teardownTimer = setTimeout(() => {
         entry.teardownTimer = null;
         if (entry.listeners.size === 0) {
-          disposeStatusSubscription(instanceId, entry);
+          disposeStatusSubscription(key, entry);
         }
       }, STATUS_SUBSCRIPTION_TEARDOWN_DELAY_MS);
     };
   },
 
   subscribeQuotes(instanceId, targets, onQuote) {
-    return subscribeBackendCapability({
+    return subscribeBrokerCapability({
       subscriptionId: `broker-quotes:${instanceId}:${nextSubscriptionId++}`,
       capabilityId: BROKER_CAPABILITY_ID,
       operationId: "quotes",
@@ -126,7 +144,7 @@ const client: BrokerRemoteClient = {
   },
 
   subscribeOrders(instanceId, listener) {
-    return subscribeBackendCapability({
+    return subscribeBrokerCapability({
       subscriptionId: `broker-orders:${instanceId}:${nextSubscriptionId++}`,
       capabilityId: BROKER_CAPABILITY_ID,
       operationId: "orders",
@@ -143,7 +161,7 @@ const client: BrokerRemoteClient = {
 
   async removeInstance(instanceId) {
     await invokeBrokerCapability("removeInstance", { instanceId });
-    statuses.delete(instanceId);
+    statuses.delete(`${getSessionVersion()}:${instanceId}`);
   },
 
   async destroyAll() {
@@ -152,6 +170,7 @@ const client: BrokerRemoteClient = {
   },
 };
 
-export function installElectrobunBrokerRemoteClient(): void {
+export function installElectrobunBrokerRemoteClient(version: () => number | null): void {
+  getSessionVersion = version;
   setBrokerRemoteClient(client);
 }

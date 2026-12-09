@@ -8,9 +8,15 @@ import { connectBackendConnectionHealth } from "./remote/connection-health";
 import { backendRequest, getElectrobunBackendInitSnapshot } from "./backend-rpc";
 import { createCapabilityInvoker } from "./remote/capability-invoker";
 import { createDesktopNewsSource } from "./news-source";
+import { installElectrobunBrokerRemoteClient } from "./broker-remote-client";
+import { apiClient } from "../../../api-client";
 
 export function createElectrobunAppServices({ config, plugins, externalPlugins }: AppServicesFactoryOptions) {
   const dataProvider = createRemoteAssetDataClient();
+  const persistence = new RemotePersistence();
+  installElectrobunBrokerRemoteClient(() => persistence.pluginState.brokerSessionVersion(
+    apiClient.getSessionToken(), apiClient.getCurrentUser()?.id ?? null,
+  ));
   const invokeCapability = createCapabilityInvoker({
     request: backendRequest,
     shouldApplyDeadline: () => false,
@@ -18,7 +24,7 @@ export function createElectrobunAppServices({ config, plugins, externalPlugins }
   });
   return createAppRuntime({
     config, plugins, externalPlugins, dataProvider,
-    persistence: new RemotePersistence(),
+    persistence,
     tickerRepository: new RemoteTickerRepository(),
     registryOptions: {
       enableCapabilityHandlers: false,

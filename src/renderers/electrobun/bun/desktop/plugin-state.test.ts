@@ -14,6 +14,8 @@ import type {
   DesktopPluginStateMutationResult,
 } from "../../shared/protocol";
 import { RemotePluginStateStore } from "../../view/remote/plugin-state-store";
+import { BROKER_CAPABILITY_ID } from "../../../../capabilities";
+import { registerElectrobunCoreCapabilities } from "../core-capabilities";
 import {
   handleDesktopPluginStateRequest,
   loadDesktopPluginState,
@@ -182,6 +184,14 @@ describe("desktop plugin state cloud auth sync", () => {
     expect(sameResult).toEqual({ cloudSessionVersion: 1 });
     expect(broadcasts).toHaveLength(1);
 
+    registerElectrobunCoreCapabilities({
+      getConfig: () => ({ ...config, brokerInstances: [{ id: "broker", brokerType: "signed-in", label: "Broker", config: {} }] }),
+      getServices: () => services,
+      getCloudSessionVersion: () => cloudSessionState.version,
+    });
+    const queued = { instanceId: "broker", operation: "validate", cloudSessionVersion: 1 };
+    const invoke = (payload: typeof queued) => services.pluginRegistry.capabilities.invoke(BROKER_CAPABILITY_ID, "invoke", payload, { renderer: true });
+
     // Switching accounts updates SQLite, backend auth, advances version, and broadcasts once.
     const bobSession = { sessionToken: "tok-bob", user: bob };
     const switchResult = handleDesktopPluginStateRequest(services.persistence.pluginState, {
@@ -197,6 +207,8 @@ describe("desktop plugin state cloud auth sync", () => {
     expect(switchResult).toEqual({ cloudSessionVersion: 2 });
     expect(apiClient.getSessionToken()).toBe("tok-bob");
     expect(apiClient.getCurrentUser()?.id).toBe(bob.id);
+    await expect(invoke(queued)).rejects.toThrow("The broker session changed.");
+    await expect(invoke({ ...queued, cloudSessionVersion: 2 })).resolves.toBe(true);
     expect(broadcasts).toEqual([
       { session: { sessionToken: "tok-alice", user: alice }, version: 1 },
       { session: { sessionToken: "tok-bob", user: bob }, version: 2 },
@@ -283,6 +295,8 @@ describe("desktop plugin state cloud auth sync", () => {
     windowA.set("gloomberb-cloud", "session", aliceSession, 1);
     await windowA.flush();
     expect(cloudSessionState.version).toBe(1);
+    expect(windowA.brokerSessionVersion(aliceSession.sessionToken, alice.id)).toBe(1);
+    expect(windowA.brokerSessionVersion(aliceSession.sessionToken, bob.id)).toBeNull();
 
     // Window B opens already signed in as Alice at version 1.
     const extraRpc = makeFakeRpc();

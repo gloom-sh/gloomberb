@@ -221,7 +221,7 @@ interface DesktopBackendRequestMap {
   /** Brings forward the full window that shows a pane, on its tab, with the pane focused. False when no window has it. */
   "desktop.focusPane": { request: { paneId: string }; response: boolean };
   "pluginState.setMany": {
-    request: { entries: DesktopPluginStateSetEntry[]; cloudSessionVersion?: number };
+    request: { entries: DesktopPluginStateSetEntry[]; cloudSessionVersion?: number; immediate?: boolean };
     response: DesktopPluginStateMutationResult | null;
   };
   "pluginState.delete": {
@@ -281,7 +281,7 @@ interface DesktopBackendRequestMap {
   "ticker.load": { request: { symbol: string }; response: TickerRecord | null };
   "ticker.save": { request: { ticker: TickerRecord }; response: null };
   "ticker.delete": { request: { symbol: string }; response: null };
-  "config.save": { request: { config: AppConfig }; response: null };
+  "config.save": { request: { config: AppConfig; replaceWorkspace?: boolean }; response: null };
   "config.claimReleaseNotes": { request: { version: string }; response: boolean };
   "config.resetAllData": { request: { dataDir: string }; response: null };
   "config.export": { request: { config: AppConfig; destPath: string }; response: null };

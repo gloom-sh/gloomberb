@@ -1,5 +1,5 @@
 import type { AppPersistencePort } from "../core/app-service-ports";
-import type { PluginStateRecord } from "./plugin-state-store";
+import type { PluginStateRecord, PluginStateSetEntry } from "./plugin-state-store";
 import type { SessionSnapshotRecord } from "./session-store";
 import { resourceRecordKey, WriteThroughResourceStore, type ResourceRecordSink, type WarmResourceRecord } from "./memory-resource-store";
 import type { CachedResourceRecord, ResourceCacheKey } from "./resource-store";
@@ -73,6 +73,13 @@ export class JsonPersistence implements AppPersistencePort {
           [key]: { value, schemaVersion, updatedAt: Date.now() },
         },
       });
+    },
+    setManyStrict: (entries: PluginStateSetEntry[]): void => {
+      const state = { ...this.pluginStateData.get() };
+      for (const { pluginId, key, value, schemaVersion = 1 } of entries) {
+        state[pluginId] = { ...state[pluginId], [key]: { value, schemaVersion, updatedAt: Date.now() } };
+      }
+      this.pluginStateData.setStrict(state);
     },
     delete: (pluginId: string, key: string): void => {
       const state = this.pluginStateData.get();

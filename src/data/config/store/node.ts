@@ -136,7 +136,7 @@ async function writeConfigFile(configPath: string, contents: string): Promise<vo
  * this one last read or wrote it (a `gloom` command run beside the app) is
  * kept: see `shared-file.ts`.
  */
-export async function saveConfig(config: AppConfig): Promise<void> {
+export async function saveConfig(config: AppConfig, options?: { replaceWorkspace?: boolean }): Promise<void> {
   // `:memory:` is the data directory of a config kept in memory (tests, as for
   // SQLite): there is no file, and writing one would land under the working directory.
   if (config.dataDir === IN_MEMORY_DATA_DIR) return;
@@ -144,7 +144,8 @@ export async function saveConfig(config: AppConfig): Promise<void> {
   // Written as it was when called, however the caller's object changes while
   // earlier saves are still running.
   const contents = JSON.stringify(normalizeConfigForSave(config), null, 2);
-  return writeSharedFile(configPath, contents, changesHeld(configPath, config), (output) => writeConfigFile(configPath, output));
+  const held = options?.replaceWorkspace ? null : changesHeld(configPath, config);
+  return writeSharedFile(configPath, contents, held, (output) => writeConfigFile(configPath, output));
 }
 
 /**

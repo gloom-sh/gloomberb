@@ -20,7 +20,7 @@ import {
   removeStaleBrokerPortfolios,
   resolvePortfolioBrokerId,
 } from "./broker-portfolio-sync";
-import { isSignedInBrokerProfile } from "./signed-in/profile";
+import { assertBrokerAccountOwner, isSignedInBrokerProfile } from "./signed-in/profile";
 import {
   loadTickerMap,
   upsertBrokerPositionTicker,
@@ -214,6 +214,10 @@ export async function syncBrokerInstance({
     throw new Error(`Broker "${instance.brokerType}" is not available.`);
   }
 
+  const ownerAccountId = isSignedInBrokerProfile(instance)
+    ? (cloudAccountId ?? getVerifiedCloudSession()?.accountId ?? undefined)
+    : undefined;
+
   const valid = await broker.validate(instance).catch(logFailure("broker-sync", "Broker validation failed", false));
   throwIfBrokerImportCancelled(signal);
   if (!valid) {
@@ -243,6 +247,8 @@ export async function syncBrokerInstance({
     throwIfBrokerImportCancelled(signal);
   }
 
+  if (ownerAccountId) assertBrokerAccountOwner(brokerAccounts, ownerAccountId);
+
   // An account the user left out of the profile gets no portfolio and no
   // positions, whatever the broker still reports for it.
   const excluded = excludedAccountIds(instance);
@@ -256,15 +262,6 @@ export async function syncBrokerInstance({
   if (heldUnderOwnNumber.size > 0) {
     brokerAccounts = brokerAccounts.filter((account) => !heldUnderOwnNumber.has(account.accountId));
     positions = positions.filter((position) => !position.accountId || !heldUnderOwnNumber.has(position.accountId));
-  }
-
-  const ownerAccountId = isSignedInBrokerProfile(instance)
-    ? (cloudAccountId ?? getVerifiedCloudSession()?.accountId ?? undefined)
-    : undefined;
-  if (ownerAccountId && brokerAccounts.length > 0) {
-    brokerAccounts = brokerAccounts.map((account) => (
-      account.cloudAccountId === ownerAccountId ? account : { ...account, cloudAccountId: ownerAccountId }
-    ));
   }
 
   const accountMetadata = new Map(

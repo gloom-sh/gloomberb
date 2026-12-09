@@ -1,5 +1,6 @@
 import Electrobun, { ApplicationMenu, BrowserView, Screen, Utils, type BrowserWindow } from "electrobun/bun";
 import { homedir } from "os";
+import { apiClient } from "../../../../api-client";
 import { createAppServices, type AppServices } from "../../../../core/app-services";
 import {
   APP_SESSION_ID,
@@ -11,6 +12,7 @@ import { withoutExcludedAccountPortfolios } from "../../../../brokers/broker-por
 import { assertKeepsAnAccount } from "../../../../brokers/account-choice";
 import { peekPersistedBrokerAccounts } from "../../../../brokers/account-cache";
 import { saveConfig, watchExternalConfigChanges } from "../../../../data/config/store";
+import { createAccountWorkspaceStore } from "../../../../sync/baseline";
 import { pluginAutoUpdateEnabled } from "../../../../plugins/auto-update";
 import { startNodePluginAutoUpdates } from "../../../../plugins/auto-update-node";
 import { getPluginSeedProgress, subscribePluginSeed } from "../../../../plugins/seed-progress";
@@ -116,6 +118,7 @@ export class DesktopBackend {
   config: AppConfig | null = null;
   services: AppServices | null = null;
   workspace: DesktopWorkspace | null = null;
+  private workspaceSwitching = false;
   /**
    * Every window and screen goes through these: the host, which opens native windows one at a time, and
    * the full windows' placement on the screens.
@@ -265,6 +268,7 @@ export class DesktopBackend {
 
   /** Opens and closes windows to match the workspace: popped-out panes, and full windows. */
   reconcileWindows(): void {
+    if (this.workspaceSwitching) return;
     this.detachedWindows.reconcile();
     const controller = this.windowController;
     const workspace = this.workspace;
@@ -399,6 +403,27 @@ export class DesktopBackend {
     }
   }
 
+  async replaceAccountWorkspace(config: AppConfig): Promise<void> {
+    const workspace = createDesktopWorkspace(config, null);
+    const snapshot = workspace.getSnapshot();
+    await saveConfig(snapshot.config, { replaceWorkspace: true });
+    this.workspace = workspace;
+    await this.commitDesktopSnapshot(snapshot, { persistConfig: false });
+  }
+
+  private updateWorkspaceSwitching(accountId: string | null): void {
+    const wasSwitching = this.workspaceSwitching;
+    try {
+      const store = createAccountWorkspaceStore(this.requireServices().persistence.pluginState);
+      const owner = store.owner();
+      this.workspaceSwitching = !!store.pending() || (!!owner && !!accountId && owner !== accountId);
+    } catch {
+      this.workspaceSwitching = true;
+    }
+    if (this.workspaceSwitching && !wasSwitching) this.closeAllWindows();
+    if (!this.workspaceSwitching && wasSwitching) this.reconcileWindows();
+  }
+
   requireConfig(): AppConfig {
     if (!this.config) throw new Error("Backend config has not been initialized.");
     return this.config;
@@ -470,10 +495,12 @@ export class DesktopBackend {
     services.pluginRegistry.seedLegacyNewsSnapshots(nextConfig);
     this.services = services;
     await services.ready;
+    this.updateWorkspaceSwitching(apiClient.getCurrentUser()?.id ?? null);
     this.syncConfigAccessors();
     registerElectrobunCoreCapabilities({
       getConfig: () => this.requireConfig(),
       getServices: () => this.requireServices(),
+      getCloudSessionVersion: () => this.workspaceSwitching ? null : this.cloudSessionState.version,
     });
     this.workspace = createDesktopWorkspace(config, this.getSessionSnapshot(), this.windowController?.screenSetup.windows);
     this.reconcileWindows();
@@ -875,11 +902,19 @@ export class DesktopBackend {
       case "desktop.focusPane":
         return handleDesktopWorkspaceRequest(this, rpc, request);
       case "pluginState.setMany":
-      case "pluginState.delete":
-        return handleDesktopPluginStateRequest(this.requireServices().persistence.pluginState, request, {
+      case "pluginState.delete": {
+        const result = handleDesktopPluginStateRequest(this.requireServices().persistence.pluginState, request, {
           cloudSessionState: this.cloudSessionState,
-          onCloudSessionChange: (session, version) => this.broadcastCloudSession(session, version, rpc),
+          onCloudSessionChange: (session, version) => {
+            this.updateWorkspaceSwitching(session?.user?.id ?? null);
+            this.broadcastCloudSession(session, version, rpc);
+          },
         });
+        if (request.method === "pluginState.setMany" && request.payload.immediate) {
+          this.updateWorkspaceSwitching(apiClient.getCurrentUser()?.id ?? null);
+        }
+        return result;
+      }
       case "plugins.listExternal":
         // The view asks beside `init`. Waiting for a launch in flight takes
         // the bundles it compiles, and keeps a second load of the plugins

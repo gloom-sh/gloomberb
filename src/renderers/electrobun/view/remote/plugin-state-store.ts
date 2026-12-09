@@ -8,6 +8,7 @@ import type {
   DesktopPluginStateMutationResult,
 } from "../../shared/protocol";
 import { logFailure } from "../../../../utils/log-failure";
+import type { PluginStateSetEntry } from "../../../../data/plugin-state-store";
 
 interface PluginStatePersistEntry {
   pluginId: string;
@@ -26,7 +27,7 @@ function isCloudSessionKey(pluginId: string, key: string): boolean {
   return pluginId === CLOUD_PLUGIN_ID && (key === "session" || key === "resume:session");
 }
 
-function changeKey({ pluginId, key }: PluginStateChange): string {
+function changeKey({ pluginId, key }: Pick<PluginStateChange, "pluginId" | "key">): string {
   return `${pluginId}\u0000${key}`;
 }
 
@@ -49,6 +50,7 @@ export class RemotePluginStateStore {
   private readonly state = new Map<string, Map<string, unknown>>();
   private readonly unsaved = new Map<string, PluginStateChange>();
   private cloudSessionVersion: number;
+  private cloudSession: DesktopCloudSession | null;
   private readonly transport: RemotePluginStateTransport;
   private readonly onRejectedCloudSession?: (session: DesktopCloudSession | null, version: number) => void;
   /** A save is armed or queued that has not taken the unsaved batch yet. */
@@ -108,6 +110,10 @@ export class RemotePluginStateStore {
           && mutation.cloudSessionVersion > this.cloudSessionVersion
         ) {
           this.cloudSessionVersion = mutation.cloudSessionVersion;
+          const entry = entries.findLast(({ pluginId, key }) => isCloudSessionKey(pluginId, key));
+          this.cloudSession = result === written
+            ? (entry?.value as DesktopCloudSession | null) ?? null
+            : null;
         }
       }
       const cloudVersionChanged = this.cloudSessionVersion !== sentCloudVersion;
@@ -126,11 +132,18 @@ export class RemotePluginStateStore {
 
   constructor(initial: Record<string, Record<string, unknown>>, options: RemotePluginStateStoreOptions) {
     this.cloudSessionVersion = options.initialCloudSessionVersion ?? 0;
+    const cloud = initial[CLOUD_PLUGIN_ID];
+    this.cloudSession = (cloud?.["resume:session"] ?? cloud?.session ?? null) as DesktopCloudSession | null;
     this.transport = options.transport;
     this.onRejectedCloudSession = options.onRejectedCloudSession;
     for (const [pluginId, values] of Object.entries(initial)) {
       this.state.set(pluginId, new Map(Object.entries(values)));
     }
+  }
+
+  brokerSessionVersion(token: string | null, accountId: string | null): number | null {
+    return token === (this.cloudSession?.sessionToken ?? null) && accountId === (this.cloudSession?.user?.id ?? null)
+      ? this.cloudSessionVersion : null;
   }
 
   get<T>(pluginId: string, key: string, schemaVersion = 1) {
@@ -145,6 +158,16 @@ export class RemotePluginStateStore {
     // Closing the window tears down the RPC before a debounced save can land.
     // Auth has to reach SQLite immediately or the next launch is signed out.
     this.record({ pluginId, key, value, schemaVersion }, key === "session" || key === "resume:session");
+  }
+
+  async setManyStrict(entries: PluginStateSetEntry[]): Promise<void> {
+    await this.flush();
+    for (const entry of entries) this.unsaved.delete(changeKey(entry));
+    await this.transport.setMany({ entries, immediate: true });
+    for (const { pluginId, key, value } of entries) {
+      if (!this.state.has(pluginId)) this.state.set(pluginId, new Map());
+      this.state.get(pluginId)!.set(key, value);
+    }
   }
 
   delete(pluginId: string, key: string): void {
@@ -167,6 +190,7 @@ export class RemotePluginStateStore {
   applyExternalCloudSession(session: DesktopCloudSession | null, version: number): boolean {
     if (version <= this.cloudSessionVersion) return false;
     this.cloudSessionVersion = version;
+    this.cloudSession = session;
     for (const key of CLOUD_SESSION_KEYS) {
       this.unsaved.delete(`${CLOUD_PLUGIN_ID}\u0000${key}`);
     }
