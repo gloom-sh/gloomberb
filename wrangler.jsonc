@@ -6,7 +6,7 @@
   "assets": {
     "directory": "./dist/web",
     "binding": "ASSETS",
-    "not_found_handling": "single-page-application",
+    "not_found_handling": "none",
     "run_worker_first": true
   },
   // Signed-out plugin proxy calls, counted across isolates per Cloudflare

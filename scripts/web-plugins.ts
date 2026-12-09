@@ -22,6 +22,7 @@ interface WebPluginMetadata {
   name: string;
   version: string;
   hosts: string[];
+  panes: string[];
 }
 
 export interface CompiledWebPlugin {
@@ -58,6 +59,7 @@ async function readWebPluginMetadata(dir: string, packageName: string, requireWe
   const name = manifest.name ?? (!requireWeb ? pkg.name : undefined);
   const version = manifest.version ?? pkg.version;
   const hosts = manifest.hosts ?? [];
+  const panes = (isRecord(manifest.contributes) ? manifest.contributes.panes : undefined) ?? [];
   if (typeof id !== "string" || !id.trim() || typeof name !== "string" || !name.trim()
     || typeof version !== "string" || !version.trim()
     || !Array.isArray(hosts) || !hosts.every((host) => typeof host === "string" && host.trim())) {
@@ -69,7 +71,10 @@ async function readWebPluginMetadata(dir: string, packageName: string, requireWe
         + "Remove it from WEB_BUNDLED_PLUGIN_PACKAGES.",
     );
   }
-  return { id, name, version, hosts };
+  if (!Array.isArray(panes) || !panes.every((pane) => typeof pane === "string" && pane.trim())) {
+    throw new Error(`${packageName} must list pane IDs in contributes.panes.`);
+  }
+  return { id, name, version, hosts, panes };
 }
 
 export function readWebBundledPluginMetadata() {

@@ -155,6 +155,7 @@ async function buildBundledPlugins(): Promise<WebBundledPluginDescriptor[]> {
     id: plugin.id,
     name: plugin.name,
     version: plugin.version,
+    panes: plugin.panes,
     url: `/${relative(outdir, await withContentHash(join(pluginsDir, file))).replaceAll("\\", "/")}`,
   })));
 }

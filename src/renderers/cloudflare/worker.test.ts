@@ -119,9 +119,30 @@ describe("static Cloudflare host", () => {
     // A lazy chunk keeps its name across builds, so it is still revalidated.
     const chunk = await handleRequest(new Request("https://term.example/assets/app/natural-earth/index.chunk.js"), script);
     expect(chunk.headers.get("cache-control")).toBe("public, max-age=0, must-revalidate");
-    // A name an older build had falls back to the app's page, which must not be kept or transformed.
-    const gone = await handleRequest(new Request("https://term.example/assets/app/main-fedcba9876543210.js"), served("<!doctype html>", "text/html"));
-    expect(gone.headers.get("cache-control")).toBe("no-store, no-transform");
+  });
+
+  test("missing assets return an uncached 404; only pages fall back to the app shell", async () => {
+    const requested: string[] = [];
+    const env: WorkerEnv = { ASSETS: { async fetch(request) {
+      const { pathname } = new URL(request.url);
+      requested.push(pathname);
+      return pathname === "/"
+        ? new Response("<!doctype html>", { headers: { "content-type": "text/html" } })
+        : new Response(null, { status: 404 });
+    } } };
+    const missing = "/assets/plugins/gloom-bio/index-0000000000000000.js";
+    for (const method of ["GET", "HEAD"]) {
+      const response = await handleRequest(new Request(`https://term.example${missing}?retry=123`, { method }), env);
+      expect(response.status).toBe(404);
+      expect(response.headers.get("content-type")).toBeNull();
+      expect(response.headers.get("cache-control")).toBe("no-store");
+    }
+    const deepLink = await handleRequest(new Request("https://term.example/settings?ticker=GPC"), env);
+    expect(deepLink.status).toBe(200);
+    expect(deepLink.headers.get("content-type")).toBe("text/html");
+    expect(deepLink.headers.get("cache-control")).toBe("no-store, no-transform");
+    expect(deepLink.headers.get("x-robots-tag")).toBe("noindex");
+    expect(requested).toEqual([missing, missing, "/settings", "/"]);
   });
 
   test("serves a robots.txt that lets crawlers reach the noindex header", async () => {

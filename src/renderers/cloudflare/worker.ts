@@ -129,7 +129,6 @@ export function withSecurityHeaders(response: Response, options: { share?: boole
   if (options.share) headers.set("x-robots-tag", "noindex, nofollow, noarchive");
   else if (options.noindex && html) headers.set("x-robots-tag", "noindex");
   if (html) headers.set("cache-control", HTML_CACHE_CONTROL);
-  // Only the file itself: a name the build no longer has falls back to the app's HTML, which stays no-store, no-transform.
   else if (options.keep && (response.ok || response.status === 304)) {
     headers.set("cache-control", options.keep === "immutable" ? IMMUTABLE_CACHE_CONTROL : DAILY_CACHE_CONTROL);
   }
@@ -220,12 +219,19 @@ export async function handleRequest(request: Request, env: WorkerEnv, fetchApi: 
     const assetRequest = new Request(assetUrl, { method: request.method, headers: request.headers });
     return withSecurityHeaders(await env.ASSETS.fetch(assetRequest), { share: true });
   }
-  // Every path and query gets the same "Gloomberb" shell, so deep links such as
+  const requested = await env.ASSETS.fetch(request);
+  if (requested.status === 404 && url.pathname.startsWith("/assets/")) {
+    return withSecurityHeaders(new Response(null, { status: 404, headers: { "cache-control": "no-store" } }));
+  }
+  const response = requested.status === 404 && url.pathname !== "/"
+    ? await env.ASSETS.fetch(new Request(new URL("/", url), request))
+    : requested;
+  // Deep links get the same Gloom shell, so links such as
   // `/?ticker=GPC&tab=executives` would be indexed as thin duplicates. Only the
   // bare root stays indexable.
   const deepLink = url.pathname !== "/" || url.search !== "";
   const keep = IMMUTABLE_ASSET_PATH.test(url.pathname) ? "immutable" : DAILY_ASSET_PATH.test(url.pathname) ? "daily" : undefined;
-  const asset = withSecurityHeaders(await env.ASSETS.fetch(request), { noindex: deepLink, keep });
+  const asset = withSecurityHeaders(response, { noindex: deepLink, keep });
   if (request.method !== "GET" || !asset.ok || !asset.headers.get("content-type")?.includes("text/html")) return asset;
   const binding = await sessionCookieBinding(request);
   return new HTMLRewriter().on("head", {
