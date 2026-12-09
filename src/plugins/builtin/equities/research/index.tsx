@@ -1,3 +1,4 @@
+import { lazyBuiltinComponent } from "../../lazy-component";
 import type { PluginModule } from "../../plugin-module";
 import { parseTickerListInput, formatTickerListInput } from "../../../../tickers/list";
 import { createTickerSurfacePaneTemplate } from "../../shared/ticker-surface";
@@ -19,14 +20,14 @@ export const researchModule: PluginModule = {
       // Not "Analyst" under Analysts (FORMER_VIEW_NAMES): its ratings and price targets.
       name: "Coverage",
       order: 32,
-      get component(): typeof import("./analyst-pane").AnalystResearchView { const { AnalystResearchView } = require("./analyst-pane"); return AnalystResearchView; },
+      ...lazyBuiltinComponent(() => import("./analyst-pane"), "AnalystResearchView"),
       instruments: ["equity"],
     });
     ctx.registerTickerResearchTab({
       id: "equity-diagnostic",
       name: "Diagnostic",
       order: 33,
-      get component(): typeof import("./equity-diagnostic-pane").EquityDiagnosticView { const { EquityDiagnosticView } = require("./equity-diagnostic-pane"); return EquityDiagnosticView; },
+      ...lazyBuiltinComponent(() => import("./equity-diagnostic-pane"), "EquityDiagnosticView"),
       instruments: ["equity"],
     });
     ctx.registerTickerResearchTab({
@@ -53,7 +54,7 @@ export const researchModule: PluginModule = {
       id: "analyst-research",
       name: "Analyst Research",
       icon: "A",
-      get component(): typeof import("./analyst-pane").AnalystResearchView { const { AnalystResearchView } = require("./analyst-pane"); return AnalystResearchView; },
+      ...lazyBuiltinComponent(() => import("./analyst-pane"), "AnalystResearchView"),
       defaultPosition: "right",
       shareItem: { ticker: true },
       tickerFollower: true,
@@ -69,7 +70,7 @@ export const researchModule: PluginModule = {
       reportRequirements: ["Free Gloom sign-in"],
       name: "Equity Diagnostic",
       icon: "D",
-      get component(): typeof import("./equity-diagnostic-pane").EquityDiagnosticView { const { EquityDiagnosticView } = require("./equity-diagnostic-pane"); return EquityDiagnosticView; },
+      ...lazyBuiltinComponent(() => import("./equity-diagnostic-pane"), "EquityDiagnosticView"),
       defaultPosition: "right",
       shareItem: { ticker: true },
       tickerFollower: true,
@@ -94,7 +95,7 @@ export const researchModule: PluginModule = {
       id: "relative-valuation",
       name: "Relative Valuation",
       icon: "R",
-      get component(): typeof import("./relative-valuation-pane").RelativeValuationPane { const { RelativeValuationPane } = require("./relative-valuation-pane"); return RelativeValuationPane; },
+      ...lazyBuiltinComponent(() => import("./relative-valuation-pane"), "RelativeValuationPane"),
       headless: relativeValuationHeadless,
       defaultPosition: "right",
       defaultMode: "floating",

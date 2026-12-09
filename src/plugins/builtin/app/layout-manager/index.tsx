@@ -1,3 +1,4 @@
+import { lazyBuiltinComponent } from "../../lazy-component";
 import { findPaneInstance, type LayoutConfig } from "../../../../types/config";
 import type { AppNotificationRequest, CommandResultDef, GloomPluginContext } from "../../../../types/plugin";
 import type { PluginModule } from "../../plugin-module";
@@ -104,7 +105,7 @@ export const layoutManagerModule: PluginModule = {
       id: "layout-marketplace",
       name: "Layouts",
       icon: "L",
-      get component(): typeof import("../../../../layout-marketplace/pane").LayoutMarketplacePane { const { LayoutMarketplacePane } = require("../../../../layout-marketplace/pane"); return LayoutMarketplacePane; },
+      ...lazyBuiltinComponent(() => import("../../../../layout-marketplace/pane"), "LayoutMarketplacePane"),
       reportFreshness: { status: "not-a-feed", basis: "layout listings", local: true },
       defaultPosition: "right",
       defaultMode: "floating",

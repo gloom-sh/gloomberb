@@ -1,4 +1,4 @@
-import { memo, Profiler, useCallback, useMemo, useSyncExternalStore, type ReactNode } from "react";
+import { memo, Profiler, Suspense, useCallback, useMemo, useSyncExternalStore, type ReactNode } from "react";
 import { useAppLanguage } from "../../../i18n/react";
 import { isPerfTraceEnabled, recordPerfSample } from "../../../utils/perf-marks";
 import { PaneFocusedProvider, PaneInViewProvider } from "../../../state/app/activity";
@@ -80,14 +80,16 @@ export const PaneContent = memo(function PaneContent({
     <PaneErrorBoundary paneType={paneType} title={title} onClose={closePane ? closeFailedPane : undefined}>
       <PaneRenderTrace paneId={paneId} paneType={paneType}>
         <PaneTickerFateGate paneId={paneId}>
-          <Component
-            paneId={paneId}
-            paneType={paneType}
-            focused={focused}
-            width={width}
-            height={height}
-            close={onClose ? close : undefined}
-          />
+          <Suspense fallback={<PaneStatusBody loading />}>
+            <Component
+              paneId={paneId}
+              paneType={paneType}
+              focused={focused}
+              width={width}
+              height={height}
+              close={onClose ? close : undefined}
+            />
+          </Suspense>
         </PaneTickerFateGate>
       </PaneRenderTrace>
     </PaneErrorBoundary>

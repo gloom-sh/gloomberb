@@ -43,6 +43,8 @@ GLOOMBERB_NO_TELEMETRY=1 GLOOMBERB_HOME=/tmp/gloomberb-dev bun dev
 | `src/test-support/` | Shared fixtures and test fakes |
 | `scripts/`, `docs/` | Build/CI scripts and documentation |
 
+For lazy built-in panes and Ticker Research tabs, use `...lazyBuiltinComponent(() => import("./pane"), "ExamplePane")` in the registration. This keeps the component out of startup and lets Bun load it even if a dependency uses top-level `await`. External plugins still register components through the public plugin API.
+
 ## Checks
 
 Run these before pushing:

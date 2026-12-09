@@ -1,3 +1,4 @@
+import { lazyBuiltinComponent } from "../../lazy-component";
 import type { PaneTemplateContext, PaneTemplateDef } from "../../../../types/plugin";
 import type { PluginModule } from "../../plugin-module";
 import { createTickerSurfacePaneTemplate, type TickerSurfacePaneTemplateOptions } from "../../shared/ticker-surface";
@@ -54,7 +55,7 @@ export const optionsPositioningModule: PluginModule = {
     id: "options-positioning",
     name: "Options Positioning",
     icon: "O",
-    get component(): typeof import("./pane").OptionsPositioningPane { const { OptionsPositioningPane } = require("./pane"); return OptionsPositioningPane; },
+    ...lazyBuiltinComponent(() => import("./pane"), "OptionsPositioningPane"),
     defaultPosition: "right",
     shareItem: { ticker: true },
     tickerFollower: true,

@@ -1,3 +1,4 @@
+import { lazyBuiltinComponent } from "../../lazy-component";
 import type { PluginModule } from "../../plugin-module";
 
 export const roadmapModule: PluginModule = {
@@ -6,7 +7,7 @@ export const roadmapModule: PluginModule = {
       id: "roadmap",
       name: "Roadmap",
       icon: "R",
-      get component(): typeof import("./pane").RoadmapPane { const { RoadmapPane } = require("./pane"); return RoadmapPane; },
+      ...lazyBuiltinComponent(() => import("./pane"), "RoadmapPane"),
       reportFreshness: { status: "not-a-feed", basis: "curated list", local: true },
       defaultPosition: "right",
       defaultMode: "floating",

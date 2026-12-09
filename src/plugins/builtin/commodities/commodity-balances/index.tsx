@@ -1,3 +1,4 @@
+import { lazyBuiltinComponent } from "../../lazy-component";
 import type { PluginModule } from "../../plugin-module";
 import { commandRequestParams } from "../../shared/command-tab";
 import { commodityBalancesHeadless } from "./headless";
@@ -10,7 +11,7 @@ export const commodityBalancesModule: PluginModule = {
       name: "Crop Balances",
       icon: "B",
       shareItem: { argument: true },
-      get component(): typeof import("./pane").CommodityBalancesPane { const { CommodityBalancesPane } = require("./pane"); return CommodityBalancesPane; },
+      ...lazyBuiltinComponent(() => import("./pane"), "CommodityBalancesPane"),
       defaultPosition: "right",
       defaultMode: "floating",
       defaultFloatingSize: { width: 108, height: 28 },

@@ -1,3 +1,4 @@
+import { lazyBuiltinComponent } from "../../lazy-component";
 import type { PluginModule } from "../../plugin-module";
 import { createTickerSurfacePaneTemplate } from "../../shared/ticker-surface";
 import { estimateRevisionsCache } from "./client";
@@ -11,7 +12,7 @@ export const estimateRevisionsModule: PluginModule = {
       reportRequirements: ["Free Gloom sign-in"],
       name: "Estimate Revisions",
       icon: "E",
-      get component(): typeof import("./pane").EstimateRevisionsPane { const { EstimateRevisionsPane } = require("./pane"); return EstimateRevisionsPane; },
+      ...lazyBuiltinComponent(() => import("./pane"), "EstimateRevisionsPane"),
       defaultPosition: "right",
       shareItem: { ticker: true },
       tickerFollower: true,

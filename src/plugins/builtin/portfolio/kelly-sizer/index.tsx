@@ -1,3 +1,4 @@
+import { lazyBuiltinComponent } from "../../lazy-component";
 import type { PaneTemplateContext, PaneTemplateCreateOptions } from "../../../../types/plugin";
 import type { PluginModule } from "../../plugin-module";
 import { DEFAULT_FLOATING_SIZE, KELLY_PANE_ID } from "./constants";
@@ -20,7 +21,7 @@ export const positionSizerModule: PluginModule = {
       icon: "K",
       // The bankroll is the account's value.
       personalData: "holdings",
-      get component(): typeof import("./pane").KellySizerPane { const { KellySizerPane } = require("./pane"); return KellySizerPane; },
+      ...lazyBuiltinComponent(() => import("./pane"), "KellySizerPane"),
       defaultPosition: "right",
       defaultMode: "floating",
       defaultFloatingSize: DEFAULT_FLOATING_SIZE,

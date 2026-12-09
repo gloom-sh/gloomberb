@@ -1,3 +1,4 @@
+import { lazyBuiltinComponent } from "../../lazy-component";
 import type { PluginModule } from "../../plugin-module";
 import { teamChannelId } from "../../../../team/model";
 import { teamStore } from "../../../../team/store";
@@ -60,7 +61,7 @@ export const chatModule: PluginModule = {
     reportFreshness: { local: true },
     name: "Chat",
     icon: "C",
-    get component(): typeof import("./pane").ChatPane { const { ChatPane } = require("./pane"); return ChatPane; },
+    ...lazyBuiltinComponent(() => import("./pane"), "ChatPane"),
     defaultPosition: "right",
     defaultMode: "floating",
     defaultFloatingSize: { width: 80, height: 30 },
@@ -80,7 +81,7 @@ export const chatModule: PluginModule = {
     // Mentions and replies from every conversation, DMs included.
     personalData: "messages",
     icon: "U",
-    get component(): typeof import("./unread-inbox-pane").UnreadInboxPane { const { UnreadInboxPane } = require("./unread-inbox-pane"); return UnreadInboxPane; },
+    ...lazyBuiltinComponent(() => import("./unread-inbox-pane"), "UnreadInboxPane"),
     defaultPosition: "right",
     defaultMode: "floating",
     defaultFloatingSize: { width: 88, height: 16 },

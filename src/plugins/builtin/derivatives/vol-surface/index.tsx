@@ -1,3 +1,4 @@
+import { lazyBuiltinComponent } from "../../lazy-component";
 import type { PluginModule } from "../../plugin-module";
 import { createTickerSurfacePaneTemplate } from "../../shared/ticker-surface";
 import { dvolCache } from "../../macro/volatility/dvol";
@@ -8,7 +9,7 @@ export const volSurfaceModule: PluginModule = {
   setup(ctx) { dvolCache.attach(ctx.persistence); },
   dispose() { dvolCache.reset(); },
   panes: [{
-    id: "vol-surface", name: "Volatility Surface", icon: "V", get component(): typeof import("./pane").VolSurfacePane { const { VolSurfacePane } = require("./pane"); return VolSurfacePane; },
+    id: "vol-surface", name: "Volatility Surface", icon: "V", ...lazyBuiltinComponent(() => import("./pane"), "VolSurfacePane"),
     defaultPosition: "right", shareItem: { ticker: true }, tickerFollower: true, defaultMode: "floating", defaultFloatingSize: { width: 126, height: 36 },
     tableExport: true, headless: volSurfaceHeadless,
     settings: {

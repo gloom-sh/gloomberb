@@ -1,3 +1,4 @@
+import { lazyBuiltinComponent } from "../../lazy-component";
 import type { GloomPlugin, PaneTemplateCreateOptions } from "../../../../types/plugin";
 import { createDocumentSearchProvider, createNewsSearchProvider } from "./command-bar-search";
 import { attachResearchSearchPersistence, resetResearchSearchPersistence } from "./data";
@@ -45,7 +46,7 @@ export const researchSearchPlugin: GloomPlugin = {
       shareItem: { open: true },
       identitySettings: ["teamSearch"],
       personalData: ({ settings }) => settings.teamSearch === true ? "personal" : null,
-      get component(): typeof import("./pane").ResearchSearchPane { const { ResearchSearchPane } = require("./pane"); return ResearchSearchPane; },
+      ...lazyBuiltinComponent(() => import("./pane"), "ResearchSearchPane"),
       defaultPosition: "right",
       defaultMode: "floating",
       defaultFloatingSize: { width: 118, height: 32 },

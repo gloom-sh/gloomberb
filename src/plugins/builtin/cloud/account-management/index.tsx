@@ -1,3 +1,4 @@
+import { lazyBuiltinComponent } from "../../lazy-component";
 import type { PluginModule } from "../../plugin-module";
 
 export const accountManagementModule: PluginModule = {
@@ -6,7 +7,7 @@ export const accountManagementModule: PluginModule = {
     name: "ACM",
     icon: "A",
     personalData: "account",
-    get component(): typeof import("./pane").AccountManagementPane { const { AccountManagementPane } = require("./pane"); return AccountManagementPane; },
+    ...lazyBuiltinComponent(() => import("./pane"), "AccountManagementPane"),
     reportFreshness: { status: "not-a-feed", basis: "account data", local: true },
     defaultPosition: "right",
     defaultMode: "floating",

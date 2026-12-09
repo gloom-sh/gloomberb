@@ -1,3 +1,4 @@
+import { lazyBuiltinComponent } from "../../lazy-component";
 import type { PluginModule } from "../../plugin-module";
 import { cryptoEtfFlowsCache } from "./client";
 import { cryptoEtfFlowsHeadless } from "./headless";
@@ -10,7 +11,7 @@ export const cryptoEtfFlowsModule: PluginModule = {
       id: CRYPTO_ETF_FLOWS_PANE_ID,
       name: "Crypto ETF Flows",
       icon: "F",
-      get component(): typeof import("./pane").CryptoEtfFlowsPane { const { CryptoEtfFlowsPane } = require("./pane"); return CryptoEtfFlowsPane; },
+      ...lazyBuiltinComponent(() => import("./pane"), "CryptoEtfFlowsPane"),
       defaultPosition: "right",
       defaultMode: "floating",
       defaultFloatingSize: { width: 120, height: 32 },

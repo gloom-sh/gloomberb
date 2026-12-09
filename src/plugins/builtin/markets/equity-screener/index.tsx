@@ -1,3 +1,4 @@
+import { lazyBuiltinComponent } from "../../lazy-component";
 import type { PluginModule } from "../../plugin-module";
 import { equityScreenerHeadless } from "./headless";
 
@@ -7,7 +8,7 @@ export const equityScreenerModule: PluginModule = {
       id: "equity-screener",
       name: "Equity Screener",
       icon: "S",
-      get component(): typeof import("./pane").EquityScreenerPane { const { EquityScreenerPane } = require("./pane"); return EquityScreenerPane; },
+      ...lazyBuiltinComponent(() => import("./pane"), "EquityScreenerPane"),
       defaultPosition: "right",
       defaultMode: "floating",
       defaultFloatingSize: { width: 108, height: 30 },
