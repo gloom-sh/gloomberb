@@ -557,7 +557,7 @@ describe("normalized market price comparison", () => {
     const firstCommon = sma.points.find((p) => p.date.getTime() === Date.parse("2022-05-02"))!;
     expect(firstCommon.rawValue).toBe(90);
     expect(firstCommon.value).toBe(112.5);
-    expect(result.series.find((s) => s.id === "ratio")?.points.at(-1)?.value).toBe(200 / 60);
+    expect(result.series.find((s) => s.id === "ratio")?.points.at(-1)).toMatchObject({ date: date("2026-09-07"), value: 180 / 60 });
   });
 
   test("explicit/panned windows recompute shared baselines while raw, mixed and period-limited charts retain their meaning", async () => {

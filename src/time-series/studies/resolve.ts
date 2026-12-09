@@ -5,7 +5,7 @@ import type { ChartBarSize, ManualChartResolution } from "../resolution";
 import type { ChartStudyKind, ChartStudySpec, ResolvedSeries, TimeSeriesPoint } from "../types";
 import { studyMessageName } from "../series-name";
 import { isLeverageFactor, leverageFactorLabel, leverageSymbol, type StudyAnchor } from "../leverage";
-import { KIND_COLORS, STUDY_COLORS } from "./shared";
+import { KIND_COLORS, STUDY_COLORS, usesAsOfCarry } from "./shared";
 import {
   resolveAtr,
   resolveBollinger,
@@ -41,7 +41,7 @@ export function maxStudyWarmupPoints(specs: readonly ChartStudySpec[]): number {
   return Math.max(0, ...specs.filter((spec) => spec.visible !== false).map(studyWarmupPoints));
 }
 
-/** Formulas of levels, which carry each input's latest value to the other inputs' dates. */
+/** Formulas of levels, which align inputs on shared dates and carry genuine as-of inputs across segments. */
 /** The study's own colour, or the next after it no series or formula on the chart has taken. */
 function freeStudyColor(index: number, used: ReadonlySet<string>): string {
   for (let offset = 0; offset < STUDY_COLORS.length; offset += 1) {
@@ -109,9 +109,9 @@ function resolveInterruptedStudy(
         points.push(point);
         cursor.previous = point;
       }
-      // A valid unaffected peer remains usable for as-of ratio/spread levels.
-      // Correlations instead restart their shared observations and returns.
-      if (isLevelFormula(spec.kind)) {
+      // A valid unaffected as-of peer remains usable for ratio/spread/formula levels.
+      // Observation series and correlations align strictly on shared dates after recovery.
+      if (isLevelFormula(spec.kind) && usesAsOfCarry(cursor.input, inputs)) {
         if (previous && !previous.provenance?.priceHistoryIntegrity && !previous.provenance?.valuationPriceIssues?.length) points.unshift(previous);
       }
       return { ...cursor.input, points };

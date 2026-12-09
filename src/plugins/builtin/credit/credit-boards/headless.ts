@@ -117,7 +117,7 @@ const CDX_COLUMNS: HeadlessPaneColumn[] = [
 export const cdxHeadless: HeadlessPaneDefinition<"bundle"> = {
   discovery: { aliases: ["CDX"], dataRequirements: ["Gloom Cloud index CDS endpoint"],
     limitations: ["Daily medians of public DTCC prints on the on-the-run 5Y contract.", "HY and EM quote in price, and move in points; Spread eq converts their price at a standard coupon and recovery, a model figure, not a traded spread.",
-      "Today's New York trade date is so far until it ends; the moves compare complete days."] },
+      "Today's New York trade date is still trading until settled: its level, moves and prints are so far."] },
   shape: "bundle",
   freshness: { source: "DTCC", status: "not-a-feed", basis: "daily medians of public trades", cadence: "daily", observedKey: "date" },
   argument: { kind: "free-text", optional: true, placeholder: "index",
@@ -169,7 +169,7 @@ export const cdxHeadless: HeadlessPaneDefinition<"bundle"> = {
         },
         ...(index ? [historySection(index, days, now)] : []),
       ],
-      ...(anyPartial ? { notes: ["Today's New York trade date is still trading: its level and prints are so far, and 1D, 1W and 1M run to the last complete day."] } : {}),
+      ...(anyPartial ? { notes: ["Today's New York trade date is still trading: its level, moves and prints are so far."] } : {}),
       metadata: { asOf: payload.asOf },
       ...(publisher ? { freshness: { publisher } } : {}),
     };

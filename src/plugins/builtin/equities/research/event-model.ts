@@ -36,6 +36,7 @@ import { fundamentalsEpsCurrency, SERVED_TRAILING_EPS } from "../../../../utils/
 import { isNotMeaningful, NOT_MEANINGFUL, NOT_MEANINGFUL_TEXT, NOT_MEANINGFUL_TONE, type Rate } from "../../../../utils/growth";
 import {
   ACTUAL_PENDING,
+  actualUnavailable,
   displayEarningsEpsBasis,
   estimateEarningsEpsBasis,
   earningsDateStatus,
@@ -407,7 +408,7 @@ function eventSortRank(status: EventStatus): number {
  */
 function upcomingEarningsDetail(earning: CorporateActionsData["earnings"][number]): string {
   const time = earning.time?.trim();
-  if (earning.epsActual != null || !time) return earningsDetail(earning);
+  if (earning.epsActual != null || !time || actualUnavailable(earning)) return earningsDetail(earning);
   const parts = earningsDetailParts(earning).filter((part) => part !== "adj");
   if (parts.length === 0) return `Pending, ${time}`;
   // The time follows whether the date is announced, or that the report is out with its actual pending.
@@ -480,7 +481,11 @@ export function buildEventRows(
       streetEps: earning.streetEps,
       gaapEps: earning.gaapEps,
       qRevenue: statement?.totalRevenue ?? release?.amount,
-      earningsState: earning.epsActual == null && statement?.totalRevenue == null && release == null ? "pending" : "reported",
+      earningsState: earning.epsActual == null
+        && !actualUnavailable(earning)
+        && earningsDateStatus(earning.dateStatus) !== "reported"
+        && statement?.totalRevenue == null
+        && release == null ? "pending" : "reported",
       epsActual: earning.epsActual,
       epsEstimate: earning.epsEstimate,
       epsDifference: comparison?.difference,

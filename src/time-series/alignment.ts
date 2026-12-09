@@ -4,7 +4,7 @@ import { isFiniteNumber } from "../utils/guards";
 export interface AlignmentOptions {
   mode?: "union" | "intersection";
   timeline?: readonly Date[];
-  carryForward?: boolean;
+  carryForward?: boolean | ((series: ResolvedSeries) => boolean);
   maxCarryMilliseconds?: number;
   start?: Date;
   end?: Date;
@@ -126,7 +126,9 @@ export function alignTimeSeries(
         values[entry.id] = { point: exact, value: scalarPointValue(exact), carried: false };
         return;
       }
-      const allowCarry = options.carryForward ?? entry.interpolation === "step-after";
+      const allowCarry = typeof options.carryForward === "function"
+        ? options.carryForward(sourceSeries[seriesIndex]!)
+        : (options.carryForward ?? entry.interpolation === "step-after");
       if (!allowCarry) {
         values[entry.id] = null;
         return;

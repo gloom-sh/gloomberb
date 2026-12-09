@@ -413,13 +413,15 @@ test("a chart of set dates names each company from its quote and takes no price 
 
 test("pair studies keep the corrupt observation as a gap and retain valid peer levels on recovery", () => {
   const input = resolved();
-  const peer = { ...resolved([{ date: history[0]!.date, close: 10 }]), id: "peer", label: "Peer" };
-  for (const kind of ["ratio", "spread"] as const) {
-    const output = resolveStudies([input, peer], [{ id: kind, kind, inputSeriesIds: [input.id, peer.id], parameters: {}, panelId: "main", axis: "left" }]).series[0]!;
-    expect(output.points.map((point) => point.value)).toEqual(kind === "ratio" ? [75.7, null, 76, 76.1] : [747, null, 750, 751]);
+  const asOfPeer = { ...resolved([{ date: history[0]!.date, close: 10 }]), id: "peer", label: "Peer", timestampMode: "available-at" as const };
+  const constantPeer = { ...resolved(history.map((point) => ({ date: point.date, close: 10 }))), id: "peer", label: "Peer" };
+  for (const peer of [asOfPeer, constantPeer]) {
+    for (const kind of ["ratio", "spread"] as const) {
+      const output = resolveStudies([input, peer], [{ id: kind, kind, inputSeriesIds: [input.id, peer.id], parameters: {}, panelId: "main", axis: "left" }]).series[0]!;
+      expect(output.points.map((point) => point.value)).toEqual(kind === "ratio" ? [75.7, null, 76, 76.1] : [747, null, 750, 751]);
+    }
   }
-  const constantPeer = { ...peer, points: resolved(history.map((point) => ({ date: point.date, close: 10 }))).points };
-  const correlation = resolveStudies([input, constantPeer], [{ id: "corr", kind: "correlation", inputSeriesIds: [input.id, peer.id], parameters: { period: 2, returns: 0 }, panelId: "main", axis: "left" }]).series[0]!;
+  const correlation = resolveStudies([input, constantPeer], [{ id: "corr", kind: "correlation", inputSeriesIds: [input.id, constantPeer.id], parameters: { period: 2, returns: 0 }, panelId: "main", axis: "left" }]).series[0]!;
   expect(correlation.points.at(-1)?.value).toBeNull(); // Zero variance after enough valid observations.
   expect(correlation.points.at(-1)?.provenance?.priceHistoryIntegrity).toBeUndefined();
 });

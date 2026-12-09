@@ -56,6 +56,7 @@ import {
   spreadSummary,
   staleLevelText,
   summarizeIssuers,
+  tradesForEntity,
   withSpreadLevels,
   type CdsIssuerSummary,
   type CdsQuoteUnit,
@@ -268,10 +269,11 @@ function projectCdsHeadless({ activity, history, levels, sort, days = DAILY_DAYS
   if (activity.query) {
     const line = history instanceof Error || !history ? null : history;
     if (history instanceof Error) errors.push("5Y spread history unavailable.");
+    const trades = tradesForEntity(activity.trades, line?.issuer ?? activity.issuer, Boolean(line?.issuer));
     // A name that matched no covered issuer, with no trades and no line under it on the tape either.
-    const unmatched = activity.unmatched && !activity.trades.length && line && !line.issuer ? activity.unmatched : null;
+    const unmatched = activity.unmatched && !trades.length && line && !line.issuer ? activity.unmatched : null;
     const empty = noTradesMessage({ query: activity.query, issuer: activity.issuer, days: activity.days, unmatched });
-    const entries = line ? spreadEntries(line, activity.trades) : [];
+    const entries = line ? spreadEntries(line, trades) : [];
     // The name the tape was queried for heads the figures, as in the pane, so a ticker says what it became;
     // a name sent as typed takes the one the tape answered with.
     const name = displayIssuerName((activity.unmatched ? line?.issuer : null) ?? activity.issuer ?? line?.issuer ?? activity.query);
@@ -280,11 +282,11 @@ function projectCdsHeadless({ activity, history, levels, sort, days = DAILY_DAYS
     else if (unmatched) {
       if (!unmatched.nearest.length) notes.push("fn CDS lists the covered issuers.");
     } else if (line && entries.length === 0) notes.push(`No 5Y spread level for ${name} in the last two years.`);
-    const coupon = line && spreadSummary(line)?.unit === "pts" ? null : sharedTradeCoupon(activity.trades);
+    const coupon = line && spreadSummary(line)?.unit === "pts" ? null : sharedTradeCoupon(trades);
     if (coupon != null) notes.push(`Every trade is on a ${formatBp(coupon)} running coupon.`);
     // The 5Y figures are dated by their level's day, each trade and each daily level by its own.
     const levelDate = line ? spreadSummary(line)?.date : undefined;
-    const upfrontCurrency = sharedUpfrontCurrency(activity.trades);
+    const upfrontCurrency = sharedUpfrontCurrency(trades);
     const sections: HeadlessBundleSection[] = [
       ...(!entries.length ? [{ title: "Level coverage", columns: [
         { key: "issuer", header: "Issuer" }, { key: "tenor", header: "Tenor" }, { key: "status", header: "Status" }, { key: "reason", header: "Reason" },
@@ -294,13 +296,13 @@ function projectCdsHeadless({ activity, history, levels, sort, days = DAILY_DAYS
       ...(entries.length ? [{ title: name, ...isoDayEntries(entries), symbol: name, ...(levelDate ? { asOf: levelDate } : {}) }] : []),
       {
         title: "Trades",
-        columns: tradeColumns(hasPointsQuotes(activity.trades)),
+        columns: tradeColumns(hasPointsQuotes(trades)),
         // As the pane: one upfront currency for every print heads the column instead of trailing each amount.
-        ...(upfrontCurrency ? { textColumns: tradeColumns(hasPointsQuotes(activity.trades)).map((column) => column.key === "upfront"
+        ...(upfrontCurrency ? { textColumns: tradeColumns(hasPointsQuotes(trades)).map((column) => column.key === "upfront"
           ? { ...column, textHeader: `Abs upfront ${upfrontCurrency}`,
             format: (_value: unknown, row: Record<string, unknown>) => formatUpfront(tradeForFormatting(row), upfrontCurrency) }
           : column) } : {}),
-        rows: sortTrades(activity.trades, DEFAULT_TRADE_SORT).map((trade) => ({ ...trade })),
+        rows: sortTrades(trades, DEFAULT_TRADE_SORT).map((trade) => ({ ...trade })),
         empty,
         rowSymbolKey: "issuer",
         rowUnitKey: "currency",
@@ -316,13 +318,13 @@ function projectCdsHeadless({ activity, history, levels, sort, days = DAILY_DAYS
         ...(line?.points.length ? { quote: spreadSummary(line)!.unit === "pts" ? "upfront" : "spread" } : {}),
         // The level is stale beside a newer print: when, on which contract, and its quote in the level's unit.
         ...(() => {
-          const newer = line ? newerPrintThanLevel(spreadSummary(line), activity.trades) : null;
+          const newer = line ? newerPrintThanLevel(spreadSummary(line), trades) : null;
           return newer ? { staleLevel: { newestPrintAt: new Date(newer.at).toISOString(), newestPrintDate: newer.date,
             maturity: newer.maturity, value: newer.value, unit: newer.unit, daysAfterLevel: newer.days } } : {};
         })(),
       },
       freshness: (() => {
-        const lastTrade = lastTradeOf(activity.trades, line?.points);
+        const lastTrade = lastTradeOf(trades, line?.points);
         return cdsFreshness(lastTrade, cdsObservationOf(lastTrade, line?.points));
       })(),
       ...(errors.length ? { errors } : {}),

@@ -41,53 +41,147 @@ function addDays(date: string, days: number): string {
   return new Date(Date.parse(`${date}T00:00:00Z`) + days * 86_400_000).toISOString().slice(0, 10);
 }
 
-/** Where an index's latest day stands, and its moves between complete days. */
+function easterSunday(year: number): string {
+  const a = year % 19;
+  const b = Math.floor(year / 100);
+  const c = year % 100;
+  const d = Math.floor(b / 4);
+  const e = b % 4;
+  const f = Math.floor((b + 8) / 25);
+  const g = Math.floor((b - f + 1) / 3);
+  const h = (19 * a + b - d - g + 15) % 30;
+  const i = Math.floor(c / 4);
+  const k = c % 4;
+  const l = (32 + 2 * e + 2 * i - h - k) % 7;
+  const m = Math.floor((a + 11 * h + 22 * l) / 451);
+  const month = Math.floor((h + l - 7 * m + 114) / 31);
+  const day = ((h + l - 7 * m + 114) % 31) + 1;
+  return `${year}-${String(month).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
+}
+
+function observedFixedHoliday(year: number, month: number, day: number): string {
+  const date = `${year}-${String(month).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
+  const dow = new Date(`${date}T00:00:00Z`).getUTCDay();
+  if (dow === 6) return addDays(date, -1);
+  if (dow === 0) return addDays(date, 1);
+  return date;
+}
+
+function nthWeekdayOfMonth(year: number, month: number, weekday: number, n: number): string {
+  const firstDow = new Date(Date.UTC(year, month - 1, 1)).getUTCDay();
+  const day = 1 + ((weekday - firstDow + 7) % 7) + (n - 1) * 7;
+  return `${year}-${String(month).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
+}
+
+function lastWeekdayOfMonth(year: number, month: number, weekday: number): string {
+  const lastDate = new Date(Date.UTC(year, month, 0));
+  const offset = (lastDate.getUTCDay() - weekday + 7) % 7;
+  const day = lastDate.getUTCDate() - offset;
+  return `${year}-${String(month).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
+}
+
+function isCreditSession(date: string, currency: string): boolean {
+  const dow = new Date(`${date}T00:00:00Z`).getUTCDay();
+  if (dow === 0 || dow === 6) return false;
+  const year = Number(date.slice(0, 4));
+  const easter = easterSunday(year);
+  if (currency.toUpperCase() === "EUR") {
+    return !new Set([
+      `${year}-01-01`,
+      addDays(easter, -2),
+      addDays(easter, 1),
+      `${year}-05-01`,
+      lastWeekdayOfMonth(year, 5, 1),
+      `${year}-12-25`,
+      `${year}-12-26`,
+    ]).has(date);
+  }
+  return !new Set([
+    observedFixedHoliday(year, 1, 1),
+    nthWeekdayOfMonth(year, 1, 1, 3),
+    nthWeekdayOfMonth(year, 2, 1, 3),
+    addDays(easter, -2),
+    lastWeekdayOfMonth(year, 5, 1),
+    observedFixedHoliday(year, 6, 19),
+    observedFixedHoliday(year, 7, 4),
+    nthWeekdayOfMonth(year, 9, 1, 1),
+    nthWeekdayOfMonth(year, 10, 1, 2),
+    observedFixedHoliday(year, 11, 11),
+    nthWeekdayOfMonth(year, 11, 4, 4),
+    observedFixedHoliday(year, 12, 25),
+  ]).has(date);
+}
+
+function priorCreditSession(date: string, currency: string): string {
+  let cursor = addDays(date, -1);
+  while (!isCreditSession(cursor, currency)) cursor = addDays(cursor, -1);
+  return cursor;
+}
+
+/** Where an index's latest day stands, and its moves from the series shown. */
 export interface CdxDay {
-  /** The latest day is today's New York trade date, still trading: its level and prints are so far. */
+  /** The latest day is today's New York trade date, still trading: its level, moves and prints are so far. */
   partial: boolean;
   /** When the latest day's last print was executed, ISO UTC, when the server says. */
   lastPrintAt: string | null;
-  /** The last complete day, which the moves run to. */
+  /** The day the moves run to (the latest day shown). */
   changeDate: string | null;
   change1D: number | null;
   change1W: number | null;
   change1M: number | null;
 }
 
+function seriesChangesFromLatest(index: CdxBoardIndex): { change1D: number | null; change1W: number | null; change1M: number | null } {
+  const anchor = index.points.at(-1) ?? null;
+  if (!anchor) return { change1D: null, change1W: null, change1M: null };
+  const move = (base: string, maxLagDays: number): number | null => {
+    const baseline = index.points.findLast((point) => point.date <= base);
+    if (!baseline || baseline.maturity !== anchor.maturity || daysBetween(baseline.date, base) > maxLagDays) return null;
+    return Math.round((anchor.level - baseline.level) * 1e6) / 1e6;
+  };
+  const priorSession = priorCreditSession(anchor.date, index.currency);
+  return {
+    change1D: move(priorSession, 0),
+    change1W: move(addDays(anchor.date, -7), 5),
+    change1M: move(monthBefore(anchor.date), 7),
+  };
+}
+
 /**
- * An index's latest day and the moves the board shows: always between
- * complete days, so a morning's few prints never make a 1D. A server that
- * says (`partial`) has already measured them that way, across a roll on one
- * contract. An older one dates them from the latest day; when that day is
- * today's New York trade date or later (Asia's prints) the moves are measured
- * again here from the complete days before it, on the same contract only
- * (none across a roll).
+ * An index's latest day and the moves the board shows, always anchored on the
+ * displayed level's day and measured against the prior session / 1W / 1M close
+ * on the series shown. When a server already dates its moves to `index.date`,
+ * they are kept (preserving roll-bridged changes); when an older server
+ * shifted moves back to an earlier `changeDate` or omitted `partial`, moves
+ * are recomputed from `index.points` against `index.date`.
  */
 export function cdxDay(index: CdxBoardIndex, now = Date.now()): CdxDay {
   const served = { change1D: index.change1D, change1W: index.change1W, change1M: index.change1M ?? null };
   if (typeof index.partial === "boolean") {
+    const mismatchedDate = Boolean(index.date && index.changeDate && index.changeDate !== index.date);
+    if (!mismatchedDate) {
+      return {
+        partial: index.partial,
+        lastPrintAt: index.lastPrintAt ?? null,
+        changeDate: index.changeDate !== undefined ? index.changeDate : index.date,
+        ...served,
+      };
+    }
     return {
-      partial: index.partial, lastPrintAt: index.lastPrintAt ?? null,
-      changeDate: index.changeDate !== undefined ? index.changeDate : index.partial ? null : index.date, ...served,
+      partial: index.partial,
+      lastPrintAt: index.lastPrintAt ?? null,
+      changeDate: index.date,
+      ...seriesChangesFromLatest(index),
     };
   }
   // Asia-session prints are dated the next local day, so from about 00:00 to 04:00 UTC (and from
   // Sunday evening in New York) the latest day can be New York's tomorrow: still trading too.
-  if (!index.date || index.date < newYorkTradeDate(now)) return { partial: false, lastPrintAt: null, changeDate: index.date, ...served };
-  const complete = index.points.filter((point) => point.date < index.date!);
-  const anchor = complete.at(-1) ?? null;
-  const move = (base: string, maxLagDays: number): number | null => {
-    const baseline = complete.findLast((point) => point.date <= base);
-    if (!anchor || !baseline || baseline.maturity !== anchor.maturity || daysBetween(baseline.date, base) > maxLagDays) return null;
-    return Math.round((anchor.level - baseline.level) * 1e6) / 1e6;
-  };
+  const partial = Boolean(index.date && index.date >= newYorkTradeDate(now) && index.kind !== "settlement");
   return {
-    partial: true,
+    partial,
     lastPrintAt: null,
-    changeDate: anchor?.date ?? null,
-    change1D: anchor ? move(addDays(anchor.date, -1), 5) : null,
-    change1W: anchor ? move(addDays(anchor.date, -7), 5) : null,
-    change1M: anchor ? move(monthBefore(anchor.date), 7) : null,
+    changeDate: index.date,
+    ...seriesChangesFromLatest(index),
   };
 }
 
@@ -110,8 +204,8 @@ export const SETTLEMENT_TEXT = "settlement";
  */
 const levelKindColumn: HeadlessPaneColumn = {
   key: "kind", header: "Level",
-  description: "Blank for a level from the day's trades. settlement for the day's end-of-day settlement price, which stands in "
-    + "on a day without enough agreeing trades; its prints are 0.",
+  description: "Blank for a level from the day's trades. settlement for the clearing house's end-of-day settlement price, used whenever "
+    + "one is published; prints still counts the day's reported trades (0 when none traded).",
   format: (value) => value === "settlement" ? SETTLEMENT_TEXT : "",
 };
 

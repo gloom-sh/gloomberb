@@ -93,6 +93,8 @@ export const NO_CONSENSUS = "no consensus";
  * when it proves the figure) says so where its actual would be, one word everywhere: ERN, the board, EE's detail.
  */
 export const ACTUAL_PENDING = "pending";
+/** A past reported quarter whose EPS actual was not published by any source (older than PENDING_DAYS). */
+const ACTUAL_UNAVAILABLE = "EPS unavailable";
 
 /**
  * Gloom Cloud reads a report's date from the calendar for a week after it, so an actual is pending
@@ -108,6 +110,24 @@ export function actualPending(
   if (abroad || row.epsActual != null || row.dateStatus !== "reported") return false;
   const date = Date.parse(`${String(row.date ?? "").slice(0, 10)}T00:00:00Z`);
   return !Number.isFinite(date) || now - date <= (PENDING_DAYS + 1) * 86_400_000;
+}
+
+/**
+ * Whether an earnings row without an actual EPS is past the pending window and
+ * will not receive one: either marked `reported` past PENDING_DAYS, or dated
+ * more than PENDING_DAYS in the past without an upcoming dateStatus.
+ */
+export function actualUnavailable(
+  row: { date?: string | null; epsActual?: number | null; dateStatus?: string | null },
+  abroad = false,
+  now = Date.now(),
+): boolean {
+  if (row.epsActual != null) return false;
+  const status = earningsDateStatus(row.dateStatus);
+  if (status === "reported") return !actualPending(row, abroad, now);
+  if (status === "confirmed" || status === "projected") return false;
+  const date = Date.parse(`${String(row.date ?? "").slice(0, 10)}T00:00:00Z`);
+  return Number.isFinite(date) && now - date > (PENDING_DAYS + 1) * 86_400_000;
 }
 
 /** NO_CONSENSUS where a column is narrow. */
@@ -146,10 +166,17 @@ export function earningsActionForReport(row: EarningsRecord): EarningsRecord & {
  * pending; one still to come whether its date is announced; and both their
  * analysts and an adjusted estimate's basis.
  */
-export function earningsDetailParts(earning: EarningsRecord & Pick<EpsComparisonRow, "epsComparisonUnconfirmed">): string[] {
+export function earningsDetailParts(
+  earning: EarningsRecord & Pick<EpsComparisonRow, "epsComparisonUnconfirmed">,
+  now = Date.now(),
+): string[] {
   if (earning.epsActual == null) {
     const status = earningsDateStatus(earning.dateStatus);
-    return [status === "reported" ? (actualPending(earning) ? ACTUAL_PENDING : null) : status, earning.epsAnalysts != null ? `${earning.epsAnalysts} ${earning.epsAnalysts === 1 ? "analyst" : "analysts"}` : null,
+    const unavailable = actualUnavailable(earning, false, now);
+    const lead = unavailable ? ACTUAL_UNAVAILABLE
+      : status === "reported" ? (actualPending(earning, false, now) ? ACTUAL_PENDING : ACTUAL_UNAVAILABLE)
+        : status;
+    return [lead, earning.epsAnalysts != null ? `${earning.epsAnalysts} ${earning.epsAnalysts === 1 ? "analyst" : "analysts"}` : null,
       earningsEpsBasis(earning.epsBasis) === "adjusted" ? BASIS_TEXT.adjusted : null].filter((part): part is string => !!part);
   }
   const basis = BASIS_TEXT[epsBasisName(displayEarningsEpsBasis(earning))];
@@ -161,9 +188,9 @@ export function earningsDetailParts(earning: EarningsRecord & Pick<EpsComparison
 }
 
 /** A reported row names its basis and beat; a pending one whether its date is announced, its analysts and an adjusted estimate's basis. */
-export function earningsDetail(earning: EarningsRecord): string {
-  const detail = earningsDetailParts(earning).join(", ");
-  if (earning.epsActual == null) return detail || "Pending";
+export function earningsDetail(earning: EarningsRecord, now = Date.now()): string {
+  const detail = earningsDetailParts(earning, now).join(", ");
+  if (earning.epsActual == null) return detail || (actualUnavailable(earning, false, now) ? ACTUAL_UNAVAILABLE : "Pending");
   return earning.dateType === "fiscal-period-end" ? ["Period end", detail].filter(Boolean).join("; ") : detail;
 }
 

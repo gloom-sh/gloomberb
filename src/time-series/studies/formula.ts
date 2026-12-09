@@ -3,7 +3,7 @@ import { utcDay } from "../../utils/day-format";
 import { isFiniteNumber } from "../../utils/guards";
 import { continuousFuturesRoot, futuresContractCode, futuresContractMonth, futuresGenericListing } from "../../utils/futures-generic";
 import { GALLONS_PER_BARREL, isBarrelsPerTonne, perBarrelUnit, perTonneUnit } from "../price-units";
-import { alignedDerivedSamples, derivedPoint, outputSeries, sharedFrequency, sharedHistoryResolution } from "./shared";
+import { alignedDerivedSamples, derivedPoint, outputSeries, sharedFrequency, sharedHistoryResolution, usesAsOfCarry } from "./shared";
 import {
   combinedUnit,
   derivedValueDecimals,
@@ -170,9 +170,9 @@ function formulaLabel(inputs: readonly (ResolvedSeries | undefined)[], terms: Fo
 }
 
 /**
- * Every input's value on each date they share, each carried forward to the
- * others' dates, with the point each was read from (by the input's place;
- * an input the sum does not read is left out of the dates).
+ * Every input's value on each date they share (carrying only explicit
+ * step-after / available-at legs), with the point each was read from (by the
+ * input's place; an input the sum does not read is left out of the dates).
  */
 function alignedSamples(inputs: readonly (ResolvedSeries | undefined)[], summed: readonly number[]): Array<{ point: TimeSeriesPoint; values: number[]; points: TimeSeriesPoint[] }> {
   return alignedDerivedSamples(summed.map((index) => inputs[index]!), true).map((sample) => {
@@ -426,6 +426,7 @@ export function resolveFormula(
     ? isPriceGroup(unit.unitGroup) && unit.unit.includes("/") ? unit.unit : null
     : summed.some((input) => input.statedUnit) ? unit.unit : null;
   const valueDecimals = !scaled || isPriceGroup(unit.unitGroup) ? derivedValueDecimals(summed, points) : undefined;
+  const asOfCarry = summed.some((entry) => usesAsOfCarry(entry, summed));
   return [{
     ...outputSeries(spec, first, {
       label: terms.name ?? formulaLabel(inputs, terms),
@@ -437,9 +438,8 @@ export function resolveFormula(
       // A weighted sum is no traded price: its decimals are its legs', not a contract's tick.
       priceAssetCategory: null,
       ...(valueDecimals !== undefined ? { valueDecimals } : {}),
-      // As the pair formulas: as-of levels, constant until an input changes.
-      style: "step",
-      interpolation: "step-after",
+      style: asOfCarry ? "step" : "line",
+      interpolation: asOfCarry ? "step-after" : "none",
       axis: "left",
       nativeFrequency: sharedFrequency(summed),
       historyResolution: sharedHistoryResolution(summed),

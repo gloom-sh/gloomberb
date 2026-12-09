@@ -22,11 +22,13 @@ import {
   spreadSummary,
   spreadToBasisPoints,
   summarizeIssuers,
+  tradesForEntity,
   tradesForIssuer,
   withSpreadLevels,
   type IssuerSortPreference,
 } from "./model";
 import { debtIssuingEntity } from "../../shared/debt-issuers";
+import { cdxDay, levelKinds } from "../credit-boards/model";
 import { loadCdsSpreadHistory } from "./client";
 import { cloudCdsHistoryPath, cloudCdsLevelsPath } from "../../../../api-client/paths";
 import { fetchBondTape, issuerFallbackText } from "../trace-bonds/client";
@@ -242,9 +244,11 @@ describe("generic obligation names", () => {
   test("accepts UPI underlier names that identify an issuer", () => {
     const rows = normalizeCdsTrades([
       unnamed("t", "Tencent Holdings Limited"),
+      unnamed("i", "Iron Mtn In"),
+      unnamed("b", "Iceland Bondco PLC"),
       unnamed("d", "DT.BANK MTN 17/20"),
     ]);
-    expect(rows.map((row) => row.issuer)).toEqual(["Tencent Holdings Limited", "DT.BANK MTN 17/20"]);
+    expect(rows.map((row) => row.issuer)).toEqual(["Tencent Holdings Limited", "Iron Mtn In", "Iceland Bondco PLC"]);
   });
 
   test("keeps a reported issuer name and never falls back to an underlier id", () => {
@@ -274,11 +278,53 @@ describe("generic obligation names", () => {
       payload({ disseminationId: "n", issuerName: null, upiUnderlierName: "GBP 6,125 SW (FINANCE) I (REGS/16) 25-2033" }),
       payload({ disseminationId: "o", issuerName: "XS1936208419", upiUnderlierName: null }),
       payload({ disseminationId: "p", issuerName: "FR001400YQA5", upiUnderlierName: null }),
+      // Glued bond descriptions and pipe/seniority forms must be dropped whether in issuerName or upiUnderlierName.
+      payload({ disseminationId: "s", issuerName: null, upiUnderlierName: "Mercedes-Benz Group AGMedium Term Notes v.17(27)" }),
+      payload({ disseminationId: "t", issuerName: "Allianz Finance II B.V.EO-Med.-Term Nts 13(28) Ser.61", upiUnderlierName: "Allianz Finance II B.V.EO-Med.-Term Nts 13(28) Ser.61" }),
+      payload({ disseminationId: "u", issuerName: null, upiUnderlierName: "Deutsche Bank AGMed.Term Nts.v.2018(2023)" }),
+      payload({ disseminationId: "v", issuerName: null, upiUnderlierName: "Commerzbank AGFLR-MTN-Serie 995 v.22(27/28)" }),
+      payload({ disseminationId: "w", issuerName: null, upiUnderlierName: "Vonovia SEMedium Term Notes v.21(21/29)" }),
+      payload({ disseminationId: "x", issuerName: null, upiUnderlierName: "Schaeffler AGMTN v.2020(2020/2028)" }),
+      payload({ disseminationId: "y", issuerName: "Planet Home Lending Sr Unsecured", upiUnderlierName: null }),
+      payload({ disseminationId: "z", issuerName: "[BASF SE | BASGR 0 3/4 03/17/26]", upiUnderlierName: null }),
       // A named issuer keeps its rows whatever its bond is called.
       payload({ disseminationId: "q", issuerName: "CREDIT AGRICOLE SA", upiUnderlierName: "TRANCHE # TR 14 01/09/2025" }),
       payload({ disseminationId: "r", issuerName: "STMicroelectronics N.V.", upiUnderlierName: "CONVERTIBLE USD REGS/CALL" }),
+      payload({ disseminationId: "z1", issuerName: "Mercedes-Benz Group AG", upiUnderlierName: "Mercedes-Benz Group AGMedium Term Notes v.17(27)" }),
+      payload({ disseminationId: "z2", issuerName: "Deutsche Pfandbriefbank AG", upiUnderlierName: null }),
+      payload({ disseminationId: "z3", issuerName: "SAShortline Holdings Inc.", upiUnderlierName: null }),
+      payload({ disseminationId: "z4", issuerName: "Bismuth PropCo Series LLC", upiUnderlierName: null }),
     ]);
-    expect(rows.map((row) => row.issuer)).toEqual(["CREDIT AGRICOLE SA", "STMicroelectronics N.V."]);
+    expect(rows.map((row) => row.issuer)).toEqual([
+      "CREDIT AGRICOLE SA",
+      "STMicroelectronics N.V.",
+      "Mercedes-Benz Group AG",
+      "Deutsche Pfandbriefbank AG",
+      "SAShortline Holdings Inc.",
+      "Bismuth PropCo Series LLC",
+    ]);
+  });
+
+  test("filters single-entity trades to the resolved reference entity, keeping equivalent legal spellings and excluding distinct entities", () => {
+    const mixed = normalizeCdsTrades([
+      payload({ disseminationId: "boc-1", issuerName: "Bank of China Limited" }),
+      payload({ disseminationId: "boc-2", issuerName: "BANK OF CHINA LIMITED" }),
+      payload({ disseminationId: "icbc", issuerName: "INDUSTRIAL AND COMMERCIAL BANK OF CHINA LIMITED" }),
+      payload({ disseminationId: "exim", issuerName: "THE EXPORT-IMPORT BANK OF CHINA" }),
+    ]);
+    expect(tradesForEntity(mixed, "Bank of China Limited", true).map((row) => row.id)).toEqual(["boc-1", "boc-2"]);
+    expect(tradesForEntity(mixed, "Bank of China", false).map((row) => row.id)).toEqual(["boc-1", "boc-2"]);
+
+    const legalSpellings = normalizeCdsTrades([
+      payload({ disseminationId: "db-ag", issuerName: "Deutsche Bank AG" }),
+      payload({ disseminationId: "db-akt", issuerName: "Deutsche Bank Aktiengesellschaft" }),
+      payload({ disseminationId: "db-trust", issuerName: "Deutsche Bank Trust Company Americas" }),
+      payload({ disseminationId: "ul-nv", issuerName: "Unilever N.V." }),
+      payload({ disseminationId: "ul-plc", issuerName: "Unilever plc" }),
+    ]);
+    expect(tradesForEntity(legalSpellings, "Deutsche Bank AG", true).map((row) => row.id)).toEqual(["db-ag", "db-akt"]);
+    expect(tradesForEntity(legalSpellings, "Deutsche Bank Aktiengesellschaft", true).map((row) => row.id)).toEqual(["db-ag", "db-akt"]);
+    expect(tradesForEntity(legalSpellings, "Unilever N.V.", true).map((row) => row.id)).toEqual(["ul-nv"]);
   });
 
   test("leaves the summary to real issuers when fake ones outnumber them", () => {
@@ -574,5 +620,87 @@ describe("5Y spread chart", () => {
     expect(noLevelMessage("upfront-side-unknown", "2025-10-17"))
       .toBe("5Y level not derivable after 2025-10-17: DTCC prints carry upfront without payer side");
     expect(noLevelMessage(null, "2025-10-17")).toBeNull();
+  });
+});
+
+describe("CDX board changes and Level column metadata", () => {
+  test("recomputes stale server changeDate moves against the displayed level and prior session, and documents settlement prints accurately", () => {
+    const day = cdxDay({
+      id: "CMBX.BBB-",
+      name: "CMBX BBB- 2058",
+      quote: "price",
+      currency: "USD",
+      couponBp: 300,
+      date: "2026-12-08",
+      maturity: "2058-12-17",
+      level: 88.094,
+      prints: 6,
+      kind: "traded",
+      partial: true,
+      lastPrintAt: "2026-12-08T23:38:00Z",
+      changeDate: "2026-12-01",
+      change1D: 0.781,
+      change1W: 0.531,
+      change1M: -0.5,
+      points: [
+        { date: "2026-11-05", level: 90.125, prints: 4, maturity: "2058-12-17", kind: "traded" },
+        { date: "2026-11-25", level: 87.688, prints: 2, maturity: "2058-12-17", kind: "traded" },
+        { date: "2026-12-01", level: 88.469, prints: 2, maturity: "2058-12-17", kind: "traded" },
+        { date: "2026-12-08", level: 88.094, prints: 6, maturity: "2058-12-17", kind: "traded" },
+      ],
+    });
+    expect(day).toMatchObject({
+      partial: true,
+      changeDate: "2026-12-08",
+      change1D: null,
+      change1W: -0.375,
+      change1M: -2.031,
+    });
+
+    const kinds = levelKinds([{ kind: "settlement" as const, prints: 278 }], (item) => item.kind);
+    expect(kinds.columns[0]?.description).not.toContain("its prints are 0");
+    expect(kinds.columns[0]?.description).toContain("prints still counts the day's reported trades");
+
+    // Exact prior-session date for Monday 1D: ignore Sunday-dated prints and leave 1D blank when Friday is absent.
+    const mondayWithSunday = cdxDay({
+      id: "IG",
+      name: "CDX NA IG",
+      quote: "spread",
+      currency: "USD",
+      couponBp: 100,
+      date: "2026-12-07",
+      maturity: "2031-12-20",
+      level: 60.5,
+      prints: 210,
+      kind: "traded",
+      change1D: null,
+      change1W: null,
+      points: [
+        { date: "2026-12-04", level: 60.0, prints: 200, maturity: "2031-12-20", kind: "settlement" },
+        { date: "2026-12-06", level: 61.0, prints: 3, maturity: "2031-12-20", kind: "traded" },
+        { date: "2026-12-07", level: 60.5, prints: 210, maturity: "2031-12-20", kind: "traded" },
+      ],
+    });
+    expect(mondayWithSunday.change1D).toBe(0.5);
+
+    const mondayNoFriday = cdxDay({
+      id: "HY",
+      name: "CDX NA HY",
+      quote: "price",
+      currency: "USD",
+      couponBp: 500,
+      date: "2026-12-07",
+      maturity: "2031-12-20",
+      level: 106.4,
+      prints: 120,
+      kind: "traded",
+      change1D: null,
+      change1W: null,
+      points: [
+        { date: "2026-12-06", level: 106.0, prints: 2, maturity: "2031-12-20", kind: "traded" },
+        { date: "2026-12-07", level: 106.4, prints: 120, maturity: "2031-12-20", kind: "traded" },
+      ],
+    });
+    expect(mondayNoFriday.change1D).toBeNull();
   });
 });

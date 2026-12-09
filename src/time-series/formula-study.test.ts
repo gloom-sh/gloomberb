@@ -42,16 +42,19 @@ const CL = future("CL=F", "USD / barrel", { 1: 70, 3: 72 });
 const BZ = future("BZ=F", "USD / barrel", { 1: 75, 2: 76, 3: 77 });
 
 describe("formula studies", () => {
-  test("42 gallons of a per-gallon leg are a barrel: the crack is per barrel, on every date of either leg", () => {
+  test("42 gallons of a per-gallon leg are a barrel: the crack is per barrel, on dates every leg has", () => {
     const result = resolveStudies([HO, CL], [formula(["HO=F", "CL=F"], { weight1: 42, perBarrel1: 1, weight2: -1, divisor: 1 })]);
     expect(result.errors).toEqual([]);
     const crack = result.series.find(({ id }) => id === "formula")!;
     expect(crack).toMatchObject({ label: "42×HO=F - CL=F", unit: "USD / barrel", statedUnit: "USD / barrel", unitGroup: "price:USD" });
-    // CL=F has no settle on the 2nd: its 1st carries forward.
-    expect(crack.points.map(({ value }) => value)).toEqual([42 * 2.5 - 70, 42 * 2.6 - 70, 42 * 2.4 - 72].map((value) => expect.closeTo(value, 9)));
+    // CL=F has no settle on the 2nd: never forward-fill the 1st onto the 2nd.
+    expect(crack.points.map(({ date, value }) => [date.getUTCDate(), value])).toEqual([
+      [1, expect.closeTo(42 * 2.5 - 70, 9)],
+      [3, expect.closeTo(42 * 2.4 - 72, 9)],
+    ]);
   });
 
-  test.each(["ratio", "formula"] as const)("plots a mixed-calendar intraday %s at distinct bar starts across the close and next open", (kind) => {
+  test.each(["ratio", "formula"] as const)("aligns a mixed-calendar intraday %s on shared bars without carrying a closed session forward", (kind) => {
     const session = intraday("IBIT", {
       "2026-01-05T20:45:00Z": 48,
       "2026-01-06T14:30:00Z": 54,
@@ -64,11 +67,11 @@ describe("formula studies", () => {
     });
     const spec = formula([session.id, continuous.id], kind === "formula" ? { weight1: 1, power2: -1 } : {});
     const result = resolveStudies([session, continuous], [{ ...spec, kind }]);
-    const expected = [2, 3, 4, 3];
     expect(result.errors).toEqual([]);
-    expect(result.series[0]?.points.map(({ date, barStart, availableAt, value }) => ({ date, barStart, availableAt, value }))).toEqual(
-      continuous.points.map(({ date, availableAt }, index) => ({ date, barStart: date, availableAt, value: expected[index] })),
-    );
+    expect(result.series[0]?.points.map(({ date, barStart, availableAt, value }) => ({ date, barStart, availableAt, value }))).toEqual([
+      { date: session.points[0]!.date, barStart: session.points[0]!.date, availableAt: session.points[0]!.availableAt, value: 2 },
+      { date: session.points[1]!.date, barStart: session.points[1]!.date, availableAt: session.points[1]!.availableAt, value: 3 },
+    ]);
   });
 
   test("plots an intraday formula at bar start when its daily step input is carried", () => {
@@ -275,11 +278,11 @@ describe("formula studies", () => {
       "Formula: Dividing by EURJPY=X (JPY / EUR) leaves USD·EUR / barrel·JPY; USD / barrel converts only with a rate that has USD on one side.",
     ]);
 
-    // No rate on the 2nd: the 1st's carries forward. None before the 2nd: no value on the 1st. A rate of 0: a gap, not Infinity.
+    // No rate on the 2nd: never forward-fill the 1st onto the 2nd. None before the 2nd: no value on the 1st. A rate of 0: a gap, not Infinity.
     const quoted = (days: Record<number, number>) => ({ ...future("EURUSD=X", "USD / EUR", days), statedUnit: undefined, priceAssetCategory: "CURRENCY" });
     const overEur = (rate: ResolvedSeries) => resolveStudies([BZ, rate], [formula(["BZ=F", "EURUSD=X"], { weight1: 1, power2: -1 })]).series[0]!
       .points.map(({ date, value }) => [date.getUTCDate(), value]);
-    expect(overEur(quoted({ 1: 1.25, 3: 1.1 }))).toEqual([[1, 60], [2, 76 / 1.25], [3, 70]].map(([day, value]) => [day, expect.closeTo(value!, 9)]));
+    expect(overEur(quoted({ 1: 1.25, 3: 1.1 }))).toEqual([[1, 60], [3, 70]].map(([day, value]) => [day, expect.closeTo(value!, 9)]));
     expect(overEur(quoted({ 2: 1.25, 3: 1.1 })).map(([day]) => day)).toEqual([2, 3]);
     expect(overEur(quoted({ 1: 1.25, 2: 0, 3: 1.1 }))).toEqual([[1, 60], [2, null], [3, 70]].map(([day, value]) => [day, value === null ? null : expect.closeTo(value!, 9)]));
   });
@@ -359,6 +362,32 @@ describe("formula studies", () => {
     // Another multiplier keeps the percent.
     expect(resolveStudies([treasury, cdx], [formula(["FRED:DGS5", "CAP:cdx:ig"], { weight1: 10, weight2: -1, divisor: 1 })]).errors)
       .toEqual(["Formula: FRED:DGS5 is in % and CAP:cdx:ig is in bp: write 100*FRED:DGS5 to compare in bp."]);
+
+    // A stale leg (FRED ending on day 7 while CDX has day 8) is never carried onto day 8,
+    // even when the FRED series uses step-after display styling as buildSeriesSpec assigns.
+    const oasStale: ResolvedSeries = {
+      ...dataset("FRED:BAMLC0A0CM", "bp", "series:bp", { 4: 95, 7: 96 }),
+      style: "step",
+      interpolation: "step-after",
+      timestampMode: "period-end",
+      nativeFrequency: "auto",
+    };
+    const cdxFresh = dataset("CAP:cdx:ig", "bp", "series:bp", { 4: 59.25, 7: 60.59, 8: 59.48 });
+    const cashVsCdx = resolveStudies([oasStale, cdxFresh], [{ ...formula(["FRED:BAMLC0A0CM", "CAP:cdx:ig"], {}), id: "spread", kind: "spread" }]).series[0]!;
+    expect(cashVsCdx.points.map(({ date, value }) => [date.getUTCDate(), value])).toEqual([
+      [4, expect.closeTo(35.75, 9)],
+      [7, expect.closeTo(35.41, 9)],
+    ]);
+    const formulaCashVsCdx = resolveStudies(
+      [oasStale, cdxFresh],
+      [formula(["FRED:BAMLC0A0CM", "CAP:cdx:ig"], { weight1: 1, weight2: -1, divisor: 1 })],
+    ).series[0]!;
+    expect(formulaCashVsCdx.points.map(({ date, value }) => [date.getUTCDate(), value])).toEqual([
+      [4, expect.closeTo(35.75, 9)],
+      [7, expect.closeTo(35.41, 9)],
+    ]);
+    const ratioCashVsCdx = resolveStudies([oasStale, cdxFresh], [{ ...formula(["FRED:BAMLC0A0CM", "CAP:cdx:ig"], {}), id: "ratio", kind: "ratio" }]).series[0]!;
+    expect(ratioCashVsCdx.points.map(({ date }) => date.getUTCDate())).toEqual([4, 7]);
   });
 
   test("a mismatch names each leg's unit: another currency, cents, or a price with no quantity", () => {

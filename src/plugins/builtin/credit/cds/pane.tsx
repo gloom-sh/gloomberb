@@ -72,6 +72,7 @@ import {
   spreadFigures,
   summarizeIssuers,
   tradeSortColumnIds,
+  tradesForEntity,
   tradesForIssuer,
   withSpreadLevels,
   type CdsIssuerSummary,
@@ -377,10 +378,6 @@ export function CdsPane({
     () => (issuerQuery ? [] : sortIssuers(withSpreadLevels(summaries, levels.data), issuerSort)),
     [issuerQuery, issuerSort, levels.data, summaries],
   );
-  const visibleTrades = useMemo(() => sortTrades(
-    issuerQuery ? trades : selectedIssuerKey ? tradesForIssuer(trades, selectedIssuerKey) : [],
-    tradeSort,
-  ), [issuerQuery, selectedIssuerKey, tradeSort, trades]);
   const selectedSummary = issuers.find((row) => row.key === selectedIssuerKey) ?? null;
 
   // The 5Y line follows the name the tape was queried for: the resolved company
@@ -395,6 +392,13 @@ export function CdsPane({
     savedCopy: scope !== null ? { key: ["cds-history", scope, historyIssuer] } : null,
   });
   useAutoRefresh(history.updatedAt, history.load);
+  const resolvedEntity = history.data?.issuer ?? activity?.issuer ?? null;
+  const visibleTrades = useMemo(() => sortTrades(
+    issuerQuery
+      ? tradesForEntity(trades, resolvedEntity, Boolean(history.data?.issuer))
+      : selectedIssuerKey ? tradesForIssuer(trades, selectedIssuerKey) : [],
+    tradeSort,
+  ), [history.data?.issuer, issuerQuery, resolvedEntity, selectedIssuerKey, tradeSort, trades]);
   const spreadLine = history.data ?? NO_LINE;
   const spreadPoints = spreadLine.points;
   // The band holds its rows while the first history loads, so the trades do not jump.
@@ -486,7 +490,7 @@ export function CdsPane({
     issuer: issuerQuery ? activity?.issuer ?? null : selectedSummary?.issuer ?? null,
     days: activity?.days ?? CDS_TRADE_DAYS,
     // A name the covered issuers do not have, once the tape has neither trades nor a line under it.
-    unmatched: issuerQuery && activity?.unmatched && !trades.length && history.data && !history.data.issuer ? activity.unmatched : null,
+    unmatched: issuerQuery && activity?.unmatched && !visibleTrades.length && history.data && !history.data.issuer ? activity.unmatched : null,
   });
 
   if (status === "loading" && !activity) {
