@@ -14,10 +14,9 @@ import { parseOptionTicker } from "../../../../utils/options";
  * What is sent is the list of tickers, as a quote request sends it: symbol
  * and exchange, and nothing else (`feedTicker` says how each is named: a coin
  * as a coin, an option as the stock under it). No share count, cost, value,
- * portfolio or watchlist name goes with it, and which of a person's names
- * matter most (holdings before watched names) is decided here. The tickers are the ones
- * Ask may see: what a broker account kept on this device holds is left out
- * (`askVisibleTickers`). The feed is on unless the person turns it off (the
+ * portfolio or watchlist name goes with it. Only holdings linked to the
+ * signed-in account are eligible, excluding broker accounts kept on this
+ * device (`askAccountTickers`). The feed is on unless the person turns it off (the
  * Data Signals commands, the Ask menu, what Ask sends); off, nothing is
  * asked, and the signals found on the device from prices stay.
  */

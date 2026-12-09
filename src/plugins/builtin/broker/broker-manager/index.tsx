@@ -4,7 +4,7 @@ import {
   getVisibleBrokerConfigFields,
   type BrokerProfileDraft,
 } from "../../../../brokers/profile-form";
-import { signedInBrokerAdapter } from "../../../../brokers/signed-in/adapter";
+import { createSignedInBrokerAdapter } from "../../../../brokers/signed-in/adapter";
 import {
   attachSignedInBrokerPersistence,
   getSignedInBrokers,
@@ -421,7 +421,7 @@ export const brokerManagerModule: PluginModule = {
 
   setup(ctx) {
     // Brokers whose connection the Gloom account holds; the backend lists them.
-    ctx.registerBroker(signedInBrokerAdapter);
+    ctx.registerBroker(createSignedInBrokerAdapter({ optInPersistence: ctx.persistence }));
     attachSignedInBrokerPersistence(ctx.persistence);
     // The app fetches the connector list; a CLI run and the desktop's Bun half read the saved one.
     if (getCurrentPluginTarget() !== "cli") void refreshSignedInBrokers();

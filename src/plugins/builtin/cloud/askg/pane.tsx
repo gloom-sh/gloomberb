@@ -63,7 +63,6 @@ import { truncateWithEllipsis, wrapTextLines } from "../../../../utils/text-wrap
 import { usePluginAppActions, usePluginConfigState, usePluginTickerActions } from "../../../runtime";
 import { usePluginRenderContext } from "../../../runtime/context";
 import { getSharedMarketDataCoordinator } from "../../../../market-data/coordinator";
-import { instrumentFromTicker } from "../../../../market-data/request-types";
 import { resolveEntryData } from "../../../../market-data/selectors";
 import { usePlanAccess } from "../../../../api-client/plan-access";
 import { afterLayout, revealInScrollBox } from "../../../../components/ui/reveal-in-scroll-box";
@@ -115,7 +114,7 @@ import {
   keepsPaneAttachmentLocal,
   type ASKGAttachedPane,
 } from "./pane-attachment";
-import { askHiddenBrokerScope, askVisibleTickers } from "./broker-scope";
+import { askAccountTickers, askHiddenBrokerScope } from "./broker-scope";
 import {
   ATTACH_PANE_KEY,
   AttachedPaneBlock,
@@ -126,8 +125,8 @@ import { ASKGConversationSidebar } from "./sidebar";
 import { ASKG_FULL_VIEW_PANE_ID, askFullViewOffered, setAskFullViewAttention } from "./full-view";
 import { ASK_PROFILE_CLOUD_PLUGIN_ID, ASK_PROFILE_SETTING, askProfile, hasUnownedAskProfile, saveAskProfile } from "./profile";
 import { askgStarters } from "./starters";
-import { askgFeedTickers, askgNames, askgSignals, askgWatchedTickers, type ASKGSignal } from "./signals";
-import { ASK_SIGNAL_FEED_SETTING, feedRequestBody, loadAskSignalFeed, type AskFeedCard } from "./signal-feed";
+import { askgNames, askgSignals, firstLookRequests, type ASKGSignal } from "./signals";
+import { ASK_SIGNAL_FEED_SETTING, loadAskSignalFeed, type AskFeedCard } from "./signal-feed";
 import { ASK_POSITIONS_CARD_SETTING, AskFirstLook, type AskPositionsOffer } from "./first-look";
 import { AskDataExplainedDialog } from "./data-explained";
 import { brokerAddOffered, startBrokerAdd } from "../../broker/broker-manager/add-request";
@@ -960,23 +959,25 @@ function ASKGAccountPane({ paneId, focused, width, height, cloudSession }: PaneP
   // finds and the tickers it sends for them are the ones Ask may see (broker-scope.ts).
   const brokerAccounts = useAppSelector((appState) => appState.brokerAccounts);
   const askTickers = useMemo(
-    () => askVisibleTickers(
+    () => askAccountTickers(
       profileTickers.values(),
       { brokerInstances: config.brokerInstances, portfolios: config.portfolios },
       { brokerAccounts, accountId: cloudSession?.accountId },
     ),
     [brokerAccounts, cloudSession?.accountId, config.brokerInstances, config.portfolios, profileTickers],
   );
+  const [signalFeedOn, setSignalFeedOn] = usePluginConfigState<boolean>(ASK_SIGNAL_FEED_SETTING, true);
+  const lookups = useMemo(() => firstLookRequests(fullView && signalFeedOn, askTickers), [askTickers, fullView, signalFeedOn]);
   const [firstLookPrices, setFirstLookPrices] = useState(0);
-  const readsFirstLookPrices = fullView && firstLook && focused;
+  const readsFirstLook = firstLook && focused;
   useEffect(() => {
-    if (!readsFirstLookPrices) return;
+    if (!readsFirstLook || !lookups?.instruments.length || !cloudSession) return;
     const coordinator = getSharedMarketDataCoordinator();
-    const instruments = askgWatchedTickers(askTickers).flatMap((ticker) => instrumentFromTicker(ticker) ?? []);
-    if (!coordinator || instruments.length === 0) return;
+    if (!coordinator) return;
     let live = true;
     const read = () => {
-      coordinator.loadQuotesBatch(instruments).then(() => {
+      if (cloudSession.signal.aborted) return;
+      coordinator.loadQuotesBatch(lookups.instruments).then(() => {
         if (live) setFirstLookPrices((count) => count + 1);
       }, logFailure("cloud.askg.first-look", "Reading the prices of the profile's names failed"));
     };
@@ -986,15 +987,11 @@ function ASKGAccountPane({ paneId, focused, width, height, cloudSession }: PaneP
       live = false;
       clearInterval(timer);
     };
-  }, [askTickers, readsFirstLookPrices]);
+  }, [cloudSession, lookups, readsFirstLook]);
   // The signals from Gloom's data (signal-feed.ts): asked with the tickers alone, while the first look has the keyboard and
   // unless the person turned them off. An answer stands for half an hour, so coming back to the tab does not ask again.
-  const [signalFeedOn, setSignalFeedOn] = usePluginConfigState<boolean>(ASK_SIGNAL_FEED_SETTING, true);
   const [signalFeed, setSignalFeed] = useState<{ body: string; at: number; cards: readonly AskFeedCard[] } | null>(null);
-  const signalFeedBody = useMemo(
-    () => (fullView && signalFeedOn ? feedRequestBody(askgFeedTickers(askTickers)) : null),
-    [askTickers, fullView, signalFeedOn],
-  );
+  const signalFeedBody = lookups?.feedBody ?? null;
   const signalFeedRef = useRef(signalFeed);
   signalFeedRef.current = signalFeed;
   useEffect(() => {
@@ -1002,9 +999,10 @@ function ASKGAccountPane({ paneId, focused, width, height, cloudSession }: PaneP
       setSignalFeed(null);
       return;
     }
-    if (!readsFirstLookPrices) return;
+    if (!readsFirstLook) return;
     const abort = new AbortController();
     const read = () => {
+      if (cloudSession.signal.aborted) return;
       const held = signalFeedRef.current;
       if (held && held.body === signalFeedBody && Date.now() - held.at < SIGNAL_FEED_EVERY_MS) return;
       loadAskSignalFeed(signalFeedBody, abort.signal).then((cards) => {
@@ -1022,37 +1020,33 @@ function ASKGAccountPane({ paneId, focused, width, height, cloudSession }: PaneP
       abort.abort();
       clearInterval(timer);
     };
-  }, [cloudSession, readsFirstLookPrices, signalFeedBody]);
+  }, [cloudSession, readsFirstLook, signalFeedBody]);
   const signalFeedCards = signalFeed && signalFeed.body === signalFeedBody ? signalFeed.cards : NO_FEED;
   const firstLookOffer = useMemo(() => {
     const appState = getAppState();
     const coordinator = getSharedMarketDataCoordinator();
     const quoteOf = (ticker: TickerRecord) => {
-      const stored = appState.financials.get(ticker.metadata.ticker)?.quote;
+      const { ticker: symbol, exchange } = ticker.metadata;
+      const stored = appState.financials.get(symbol)?.quote;
       if (stored) return stored;
-      const instrument = instrumentFromTicker(ticker);
-      return instrument && coordinator ? resolveEntryData(coordinator.getQuoteEntry(instrument)) : null;
+      return coordinator ? resolveEntryData(coordinator.getQuoteEntry({ symbol, exchange })) : null;
     };
     const now = Date.now();
-    const tickers = askVisibleTickers(appState.tickers.values(), appState.config, {
-      brokerAccounts: appState.brokerAccounts,
-      accountId: cloudSession?.accountId,
-    });
     return {
-      starters: askgStarters({ config: appState.config, tickers, activeSymbol, quoteOf, now, cards: fullView }),
+      starters: askgStarters({ config: appState.config, tickers: askTickers, activeSymbol, quoteOf, now, cards: fullView }),
       // Signals and names are the tab's: a pane's first look has no room for them.
       signals: fullView
         ? askgSignals({
-          tickers,
+          tickers: askTickers,
           quoteOf,
           nextEarningsOf: (ticker) => appState.financials.get(ticker.metadata.ticker)?.nextEarnings ?? null,
           now,
           feed: signalFeedCards,
         })
         : NO_SIGNALS,
-      names: fullView ? askgNames(tickers) : NO_NAMES,
+      names: fullView ? askgNames(askTickers) : NO_NAMES,
     };
-  }, [activeSymbol, brokerAccounts, cloudSession, config.brokerInstances, config.portfolios, config.watchlists, firstLook, firstLookPrices, firstLookTick, focused, fullView, getAppState, signalFeedCards]);
+  }, [activeSymbol, askTickers, config.watchlists, firstLook, firstLookPrices, firstLookTick, focused, fullView, getAppState, signalFeedCards]);
   // A profile that holds nothing, in any account, is told what its positions would add (first-look.tsx), until it holds
   // something or the person hides the card. Not before the profile is read, when every profile looks empty.
   const profileRead = useAppSelector((appState) => appState.initialized);

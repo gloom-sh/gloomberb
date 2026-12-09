@@ -102,7 +102,7 @@ export function registerAskFullView(ctx: GloomPluginContext, paneType: string): 
   ctx.registerCommand({
     id: "askg-signal-feed-off",
     label: "Turn Off Data Signals",
-    description: "Ask stops asking Gloom which of your tickers have a signal in its data. Signals from prices stay",
+    description: "First look stops sending tickers for prices and data signals. Signals from cached prices stay",
     keywords: [...signalKeywords, "off", "hide"],
     category: "config",
     hidden: () => !offered(ctx.getConfig()) || !askSignalFeedOn(ctx.getConfig()),
@@ -111,7 +111,7 @@ export function registerAskFullView(ctx: GloomPluginContext, paneType: string): 
   ctx.registerCommand({
     id: "askg-signal-feed-on",
     label: "Turn On Data Signals",
-    description: "Insider dealing, buybacks, positioning and more in your names, on the Ask tab. Only tickers are sent, never sizes",
+    description: "Look up prices and data signals for holdings linked to your signed-in account. No position sizes are sent",
     keywords: [...signalKeywords, "on", "show"],
     category: "config",
     hidden: () => !offered(ctx.getConfig()) || askSignalFeedOn(ctx.getConfig()),

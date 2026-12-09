@@ -447,6 +447,12 @@ export function createAppRemoteController({
     const input = asRecord(rawInput);
     const dryRunResult = () => ({ operation, input, dryRun: true });
     if (dryRun) return dryRunResult();
+    const navigateLayout = (action: AppAction) => {
+      context.signal?.throwIfAborted();
+      context.onLayoutNavigation?.();
+      dispatch(action);
+      return getAfterMutationSummary();
+    };
 
     switch (operation) {
       case "app.openCommandBar":
@@ -566,20 +572,16 @@ export function createAppRemoteController({
         pluginRegistry.switchTab(stringInput(input, "tabId"), optionalString(input, "paneId"));
         return getAfterMutationSummary({ tabId: stringInput(input, "tabId") });
       case "layout.switch":
-        dispatch({ type: "SWITCH_LAYOUT", index: numberInput(input, "index") });
-        return getAfterMutationSummary();
+        return navigateLayout({ type: "SWITCH_LAYOUT", index: numberInput(input, "index") });
       case "layout.new":
-        dispatch({ type: "NEW_LAYOUT", name: stringInput(input, "name") });
-        return getAfterMutationSummary();
+        return navigateLayout({ type: "NEW_LAYOUT", name: stringInput(input, "name") });
       case "layout.rename":
         dispatch({ type: "RENAME_LAYOUT", index: numberInput(input, "index"), name: stringInput(input, "name") });
         return getAfterMutationSummary();
       case "layout.duplicate":
-        dispatch({ type: "DUPLICATE_LAYOUT", index: numberInput(input, "index") });
-        return getAfterMutationSummary();
+        return navigateLayout({ type: "DUPLICATE_LAYOUT", index: numberInput(input, "index") });
       case "layout.delete":
-        dispatch({ type: "DELETE_LAYOUT", index: numberInput(input, "index") });
-        return getAfterMutationSummary();
+        return navigateLayout({ type: "DELETE_LAYOUT", index: numberInput(input, "index") });
       case "layout.undo":
         dispatch({ type: "UNDO_LAYOUT" });
         return getAfterMutationSummary();

@@ -97,13 +97,8 @@ function createFullViewToolGuard(bindings: ASKGPaneBindings): ASKGToolGuard {
       if (selfHiddenTurnId === call.turnId) return null;
       return "The Ask tab is hidden, so this tool call did not run.";
     },
-    async track(call, writeTier, run) {
-      const wasVisible = isVisible();
-      const payload = await run();
-      if (wasVisible && writeTier !== "read" && payload.status === "ok" && !isVisible()) {
-        selfHiddenTurnId = call.turnId;
-      }
-      return payload;
+    noteLayoutNavigation(call) {
+      if (isVisible()) selfHiddenTurnId = call.turnId;
     },
     reset() {
       selfHiddenTurnId = null;
@@ -165,7 +160,6 @@ export function createASKGPaneSession(
       const userData = buildASKGUserData({
         config: state.config,
         brokerAccounts: state.brokerAccounts,
-        tickers: state.tickers.values(),
         accountId: cloudSession?.accountId,
       });
       const profile = askProfile(state.config, cloudSession?.accountId);

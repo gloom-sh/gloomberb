@@ -6,6 +6,7 @@ import { openUrl } from "../../components/ui/external-link";
 import type { BrokerAdapter, BrokerConnectionStatus, BrokerPosition } from "../../types/broker";
 import type { BrokerInstanceConfig } from "../../types/config";
 import type { Quote } from "../../types/financials";
+import type { PluginPersistence } from "../../types/plugin";
 import type {
   BrokerAccount,
   BrokerExecution,
@@ -160,6 +161,7 @@ export interface SignedInBrokerAdapterDeps {
   now(): number;
   getSessionSignal(): AbortSignal | null;
   getSessionAccountId?(): string | null;
+  optInPersistence?: Pick<PluginPersistence, "getState" | "setState">;
 }
 
 interface PortfolioSnapshot {
@@ -246,7 +248,14 @@ export function createSignedInBrokerAdapter(overrides: Partial<SignedInBrokerAda
   const statuses = new Map<string, BrokerConnectionStatus>();
   const listeners = new Map<string, Set<() => void>>();
   /** Whether each profile's sign-in granted trading, as last reported by `/brokers/<id>`. */
-  const canTrade = new Map<string, boolean>();
+  const grants = new Map<string, { brokerId: string; connectedAt: string | null; allowed: boolean }>();
+  const connections = new Map<string, AbortController>();
+  const optInKey = (instanceId: string) => `trading-opt-in-revision:${instanceId}`;
+  const persistence = deps.optInPersistence;
+  const optInRevisions = persistence ? {
+    get: (instanceId: string) => persistence.getState<string>(optInKey(instanceId)) ?? undefined,
+    set: (instanceId: string, revision: string) => persistence.setState(optInKey(instanceId), revision),
+  } : new Map<string, string>();
   /** Direct mode: the check the user is reviewing, per profile, by the exact order it was for. */
   const previews = new Map<string, { order: string; previewId: string; expiresAt: number }>();
   /** Direct mode: the broker's own id behind each order number the app holds, per profile. */
@@ -264,28 +273,44 @@ export function createSignedInBrokerAdapter(overrides: Partial<SignedInBrokerAda
   /** Monotonic sequence per cache key so an older in-flight read cannot overwrite a fresher read's cached value. */
   const readKeySeqs = new Map<string, number>();
   let observedSession: AbortSignal | null = null;
+  let observedAccountId: string | null = null;
 
-  const requireSession = (): AbortSignal => {
+  const clearSession = () => {
+    observedSession = null;
+    observedAccountId = null;
+    for (const connection of connections.values()) connection.abort();
+    connections.clear();
+    statuses.clear();
+    grants.clear();
+    previews.clear();
+    handles.clear();
+    accountClasses.clear();
+    cooldowns.clear();
+    inFlightReads.clear();
+    sharedReads.clear();
+    readGenerations.clear();
+    readKeySeqs.clear();
+    for (const set of listeners.values()) for (const listener of [...set]) listener();
+  };
+
+  const requireSession = (instance: BrokerInstanceConfig): AbortSignal => {
     const signal = deps.getSessionSignal();
     if (!signal || signal.aborted) throw new Error("Sign in to Gloom Cloud to read this broker.");
-    if (observedSession !== signal) {
+    const accountId = deps.getSessionAccountId?.() ?? null;
+    if (observedSession !== signal || observedAccountId !== accountId) {
+      if (observedSession) clearSession();
       observedSession = signal;
+      observedAccountId = accountId;
       signal.addEventListener("abort", () => {
-        observedSession = null;
-        statuses.clear();
-        canTrade.clear();
-        previews.clear();
-        handles.clear();
-        accountClasses.clear();
-        cooldowns.clear();
-        inFlightReads.clear();
-        sharedReads.clear();
-        readGenerations.clear();
-        readKeySeqs.clear();
-        for (const set of listeners.values()) for (const listener of [...set]) listener();
+        if (observedSession === signal) clearSession();
       }, { once: true });
     }
-    return signal;
+    let connection = connections.get(instance.id);
+    if (!connection) {
+      connection = new AbortController();
+      connections.set(instance.id, connection);
+    }
+    return AbortSignal.any([signal, connection.signal]);
   };
 
   const brokerName = (instance: BrokerInstanceConfig) =>
@@ -302,6 +327,45 @@ export function createSignedInBrokerAdapter(overrides: Partial<SignedInBrokerAda
     for (const key of inFlightReads.keys()) {
       if (key.startsWith(prefix)) inFlightReads.delete(key);
     }
+  };
+
+  const clearGrant = (instance: BrokerInstanceConfig) => {
+    grants.delete(instance.id);
+    previews.delete(instance.id);
+  };
+
+  const resetConnection = (instance: BrokerInstanceConfig) => {
+    connections.get(instance.id)?.abort();
+    connections.delete(instance.id);
+    clearGrant(instance);
+    handles.delete(instance.id);
+    accountClasses.delete(instance.id);
+    forgetInstanceReads(instance.id);
+    statuses.delete(instance.id);
+    for (const listener of listeners.get(instance.id) ?? []) listener();
+  };
+
+  const currentGrant = (instance: BrokerInstanceConfig) => {
+    const grant = grants.get(instance.id);
+    return grant?.brokerId === signedInBrokerId(instance)
+      && observedSession === deps.getSessionSignal() && !observedSession?.aborted
+      && observedAccountId === (deps.getSessionAccountId?.() ?? null) ? grant : undefined;
+  };
+
+  const optInScope = (instance: BrokerInstanceConfig) => {
+    const grant = currentGrant(instance);
+    return observedAccountId && grant ? JSON.stringify([observedAccountId, instance.id, grant.brokerId, grant.connectedAt]) : null;
+  };
+
+  const hasOptedIn = (instance: BrokerInstanceConfig, scope: string | null | undefined, revision: string | undefined) => (
+    instance.enabled !== false && !!scope && instance.config.tradingEnabled === true && instance.config.tradingOptInScope === scope
+      && (instance.config.tradingOptInRevision ?? undefined) === revision
+  );
+
+  const requireTrading = (instance: BrokerInstanceConfig, signal: AbortSignal) => {
+    signal.throwIfAborted();
+    if (!currentGrant(instance)?.allowed) throw refused(`${brokerName(instance)} is not connected with trading permission.`);
+    if (!hasOptedIn(instance, optInScope(instance), optInRevisions.get(instance.id))) throw refused("Trading is off for this profile.");
   };
 
   const activeCooldown = (instance: BrokerInstanceConfig): { remainingMs: number; message: string } | null => {
@@ -344,13 +408,17 @@ export function createSignedInBrokerAdapter(overrides: Partial<SignedInBrokerAda
   };
 
   const setStatus = (instance: BrokerInstanceConfig, state: "connected" | "error", message?: string, needsSignIn = false) => {
-    const granted = canTrade.get(instance.id);
+    const granted = currentGrant(instance)?.allowed;
+    const scope = optInScope(instance);
+    const revision = optInRevisions.get(instance.id);
     statuses.set(instance.id, {
       state, message, mode: METHOD, updatedAt: deps.now(),
       ...(needsSignIn ? { needsSignIn } : {}),
       // A direct-mode broker says per quote whether it is real-time.
       ...(directOrders(instance) ? { quoteData: "realtime" as const } : {}),
       ...(granted !== undefined ? { canTrade: granted } : {}),
+      ...(scope ? { tradingOptInScope: scope } : {}),
+      ...(revision ? { tradingOptInRevision: revision } : {}),
     });
     for (const listener of listeners.get(instance.id) ?? []) listener();
   };
@@ -360,7 +428,16 @@ export function createSignedInBrokerAdapter(overrides: Partial<SignedInBrokerAda
     if (!connection || typeof connection !== "object") return;
     const record = connection as Partial<SignedInBrokerConnection>;
     if (typeof record.status !== "string") return;
-    canTrade.set(instance.id, record.status === "connected" && record.canTrade === true);
+    const grant = {
+      brokerId: signedInBrokerId(instance),
+      connectedAt: record.connectedAt ?? null,
+      allowed: record.status === "connected" && record.canTrade === true,
+    };
+    const previous = grants.get(instance.id);
+    if (!grant.allowed || previous?.connectedAt !== grant.connectedAt || previous?.brokerId !== grant.brokerId) {
+      previews.delete(instance.id);
+    }
+    grants.set(instance.id, grant);
   };
 
   /** Runs one call and records how it went, so the Brokers pane shows the last result. */
@@ -378,7 +455,7 @@ export function createSignedInBrokerAdapter(overrides: Partial<SignedInBrokerAda
     } catch (error) {
       options.signal?.throwIfAborted();
       const { message, needsSignIn } = describeSignedInBrokerError(error, brokerName(instance));
-      if (needsSignIn) canTrade.delete(instance.id);
+      if (needsSignIn) clearGrant(instance);
       if (isBrokerRateLimitedError(error)) {
         const remainingMs = recordCooldown(instance, error, message);
         // Keep an already-connected profile connected during transient throttling so panes do not tear down and re-storm.
@@ -412,7 +489,7 @@ export function createSignedInBrokerAdapter(overrides: Partial<SignedInBrokerAda
       applyConnection(instance, connection);
     } catch (error) {
       signal.throwIfAborted();
-      if (signInLost(error)) canTrade.delete(instance.id);
+      if (signInLost(error)) clearGrant(instance);
     }
   };
 
@@ -422,7 +499,7 @@ export function createSignedInBrokerAdapter(overrides: Partial<SignedInBrokerAda
     load: (signal: AbortSignal) => Promise<T>,
     options: { ttlMs?: number; writeCache?: boolean; joinInFlight?: boolean } = {},
   ): Promise<T> => {
-    const signal = requireSession();
+    const signal = requireSession(instance);
     const key = readCacheKey(instance, path);
     const ttlMs = options.ttlMs ?? 0;
     if (ttlMs > 0) {
@@ -556,7 +633,7 @@ export function createSignedInBrokerAdapter(overrides: Partial<SignedInBrokerAda
       options.signal?.throwIfAborted();
       const { message, needsSignIn } = describeSignedInBrokerError(error, brokerName(instance));
       if (signInLost(error)) {
-        canTrade.delete(instance.id);
+        clearGrant(instance);
         setStatus(instance, "error", message, needsSignIn);
       }
       if (isBrokerRateLimitedError(error)) {
@@ -582,15 +659,19 @@ export function createSignedInBrokerAdapter(overrides: Partial<SignedInBrokerAda
       for (const order of orders) ownOrder(instance, order);
     } catch (error) {
       signal.throwIfAborted();
+      const { message, needsSignIn } = describeSignedInBrokerError(error, brokerName(instance));
+      if (signInLost(error)) {
+        clearGrant(instance);
+        setStatus(instance, "error", message, needsSignIn);
+      }
       if (isBrokerRateLimitedError(error)) {
-        const { message } = describeSignedInBrokerError(error, brokerName(instance));
         const remainingMs = recordCooldown(instance, error, message);
         throw rateLimitedError(message, remainingMs, {
           status: error instanceof ApiRequestError ? error.status : 503,
           refused: true,
         });
       }
-      throw refused(describeSignedInBrokerError(error, brokerName(instance)).message);
+      throw refused(message);
     }
     const found = handles.get(instance.id)?.get(orderId);
     if (!found) throw refused("This order is no longer listed. Refresh your orders.");
@@ -648,21 +729,21 @@ export function createSignedInBrokerAdapter(overrides: Partial<SignedInBrokerAda
     },
 
     async importPortfolioSnapshot(instance) {
-      const signal = requireSession();
+      const signal = requireSession(instance);
       const { accounts, positions } = await snapshot(instance, 0, false);
       signal.throwIfAborted();
       return { accounts, positions };
     },
 
     async importPositions(instance) {
-      const signal = requireSession();
+      const signal = requireSession(instance);
       const result = await snapshot(instance, SNAPSHOT_SHARE_MS);
       signal.throwIfAborted();
       return result.positions;
     },
 
     async listAccounts(instance) {
-      const signal = requireSession();
+      const signal = requireSession(instance);
       const result = await snapshot(instance, SNAPSHOT_SHARE_MS);
       signal.throwIfAborted();
       return result.accounts;
@@ -686,23 +767,24 @@ export function createSignedInBrokerAdapter(overrides: Partial<SignedInBrokerAda
     },
 
     async listOpenOrders(instance) {
-      const signal = requireSession();
+      const signal = requireSession(instance);
       const orders = await getOptional<BrokerOrder[]>(instance, withAccountChoice(instance, "/orders"), []);
       signal.throwIfAborted();
       return orders.map((order) => ownOrder(instance, order));
     },
 
     async previewOrder(instance, request) {
-      const signal = requireSession();
+      const signal = requireSession(instance);
+      requireTrading(instance, signal);
       const { name, mode } = await checkOrder(instance, request, signal);
-      signal.throwIfAborted();
+      requireTrading(instance, signal);
       if (mode === "review") return { warningText: `${name} opens this order for you to review and submit.` };
       const answer = await orderAction(instance, () => deps.request<DirectOrderPreview>(
         signedInBrokerId(instance),
         "/orders",
         { method: "POST", body: orderBody(request), signal },
       ), { signal });
-      signal.throwIfAborted();
+      requireTrading(instance, signal);
       previews.set(instance.id, { order: canonical(orderBody(request)), previewId: answer.previewId, expiresAt: Date.parse(answer.expiresAt) });
       const { impact } = answer;
       const preview: BrokerOrderPreview = {
@@ -721,9 +803,10 @@ export function createSignedInBrokerAdapter(overrides: Partial<SignedInBrokerAda
     },
 
     async placeOrder(instance, request) {
-      const signal = requireSession();
+      const signal = requireSession(instance);
+      requireTrading(instance, signal);
       const { name, mode } = await checkOrder(instance, request, signal);
-      signal.throwIfAborted();
+      requireTrading(instance, signal);
       if (mode === "direct") {
         // Only the order the user reviewed, while its check stands.
         const preview = previews.get(instance.id);
@@ -776,12 +859,13 @@ export function createSignedInBrokerAdapter(overrides: Partial<SignedInBrokerAda
     },
 
     async modifyOrder(instance, orderId, request) {
-      const signal = requireSession();
+      const signal = requireSession(instance);
+      requireTrading(instance, signal);
       const { name, mode } = await checkOrder(instance, request, signal);
       signal.throwIfAborted();
       if (mode !== "direct") throw refused(`Orders sent to ${name} are managed in ${name}.`);
       const handle = await brokerOrderHandle(instance, orderId, signal);
-      signal.throwIfAborted();
+      requireTrading(instance, signal);
       try {
         const changed = await orderAction(instance, () => deps.request<PlacedOrder>(
           signedInBrokerId(instance),
@@ -798,9 +882,10 @@ export function createSignedInBrokerAdapter(overrides: Partial<SignedInBrokerAda
     async cancelOrder(instance, orderId) {
       const name = brokerName(instance);
       if (!directOrders(instance)) throw refused(`Orders sent to ${name} are managed in ${name}.`);
-      const signal = requireSession();
+      const signal = requireSession(instance);
+      requireTrading(instance, signal);
       const handle = await brokerOrderHandle(instance, orderId, signal);
-      signal.throwIfAborted();
+      requireTrading(instance, signal);
       try {
         await orderAction(instance, () => deps.request<{ cancelled: boolean }>(
           signedInBrokerId(instance),
@@ -824,9 +909,9 @@ export function createSignedInBrokerAdapter(overrides: Partial<SignedInBrokerAda
       if (!orders) {
         return { enabled: false, disabledReason: `${name} does not take orders from the ticket.`, orderTypes: [], tif: [] };
       }
-      const status = (this as BrokerAdapter | undefined)?.getStatus?.(instance) ?? statuses.get(instance.id);
-      const granted = (status?.canTrade ?? canTrade.get(instance.id)) === true;
-      const switchedOn = instance.config.tradingEnabled === true;
+      const status = (this as BrokerAdapter | undefined)?.getStatus?.(instance);
+      const granted = status?.canTrade === true;
+      const switchedOn = hasOptedIn(instance, status?.tradingOptInScope, status?.tradingOptInRevision);
       const capabilities: BrokerTradingCapabilities = {
         enabled: granted && switchedOn,
         orderTypes: [...orders.types],
@@ -847,15 +932,22 @@ export function createSignedInBrokerAdapter(overrides: Partial<SignedInBrokerAda
       return capabilities;
     },
 
-    getTradingConfigUpdate(_instance, enabled) {
-      return { tradingEnabled: enabled };
+    getTradingConfigUpdate(instance, enabled) {
+      const status = (this as BrokerAdapter | undefined)?.getStatus?.(instance);
+      const scope = enabled ? status?.tradingOptInScope ?? null : null;
+      if (enabled && !scope) throw new Error("Connect this profile before enabling trading.");
+      return {
+        tradingEnabled: enabled,
+        tradingOptInScope: scope,
+        tradingOptInRevision: enabled ? status?.tradingOptInRevision ?? null : null,
+      };
     },
 
     // The ticket's quote. A symbol the broker cannot price, or its request
     // allowance spent, is the ticket's to say; only a lost sign-in is the profile's.
     async getQuote(ticker, instance) {
       if (!directOrders(instance)) throw new Error(`${brokerName(instance)} gives no quotes to the ticket.`);
-      const signal = requireSession();
+      const signal = requireSession(instance);
       const id = signedInBrokerId(instance);
       guardCooldown(instance, { refused: true });
       const answer = await orderAction(instance, () => get<SignedInBrokerQuote>(
@@ -887,7 +979,8 @@ export function createSignedInBrokerAdapter(overrides: Partial<SignedInBrokerAda
     },
 
     async connect(instance) {
-      const signal = requireSession();
+      resetConnection(instance);
+      const signal = requireSession(instance);
       await track(instance, async () => {
         const connection = await get<SignedInBrokerConnection>(instance, "", signal);
         signal.throwIfAborted();
@@ -900,11 +993,17 @@ export function createSignedInBrokerAdapter(overrides: Partial<SignedInBrokerAda
       signal.throwIfAborted();
     },
 
-    // The connection is shared by every device and agent, so this device lets go of nothing.
-    async disconnect() {},
+    async disconnect(instance) {
+      try {
+        optInRevisions.set(instance.id, crypto.randomUUID());
+      } finally {
+        resetConnection(instance);
+      }
+    },
 
     getStatus(instance) {
-      return statuses.get(instance.id) ?? { state: "disconnected", mode: METHOD, updatedAt: 0 };
+      return (observedSession === deps.getSessionSignal() && observedAccountId === (deps.getSessionAccountId?.() ?? null)
+        ? statuses.get(instance.id) : undefined) ?? { state: "disconnected", mode: METHOD, updatedAt: 0 };
     },
 
     subscribeStatus(instance, listener) {
@@ -935,5 +1034,3 @@ export function createSignedInBrokerAdapter(overrides: Partial<SignedInBrokerAda
     },
   };
 }
-
-export const signedInBrokerAdapter = createSignedInBrokerAdapter();

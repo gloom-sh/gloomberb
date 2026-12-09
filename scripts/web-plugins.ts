@@ -2,10 +2,8 @@ import { existsSync } from "fs";
 import { basename, join, relative } from "path";
 
 import { bundleExternalPlugin } from "../src/plugins/bundle";
-import { installPluginHostModules } from "../src/plugins/host-modules";
-import { pluginFromModule, pluginSupportsTarget } from "../src/plugins/plugin-export";
 import { WEB_BUNDLED_PLUGIN_PACKAGES } from "../src/plugins/web-bundled";
-import type { GloomPlugin } from "../src/types/plugin";
+import { isRecord } from "../src/utils/guards";
 
 /**
  * Compiles the plugins that ship inside the hosted web app.
@@ -15,16 +13,19 @@ import type { GloomPlugin } from "../src/types/plugin";
  * and `react` are rewritten to read the host's instances at runtime, and
  * everything else the plugin owns is bundled in (see `plugins/bundle.ts`).
  *
- * The compiled module is then imported here to read the plugin's own
- * declaration. That is deliberately not a second copy of the metadata in this
- * repo: the hosts the worker proxies and the targets the plugin supports are
- * whatever the plugin says they are, read from the artifact that will actually
- * be served.
+ * Build-time metadata comes from gloom.json and package.json. The plugin
+ * module only runs in the renderer that loads the bundle.
  */
 
+interface WebPluginMetadata {
+  id: string;
+  name: string;
+  version: string;
+  hosts: string[];
+}
+
 export interface CompiledWebPlugin {
-  packageName: string;
-  plugin: GloomPlugin;
+  plugin: WebPluginMetadata;
   /** Emitted module, relative to the directory it was compiled into. */
   file: string;
 }
@@ -39,27 +40,40 @@ function pluginPackageDir(packageName: string): string {
   return dir;
 }
 
-async function readCompiledPlugin(outputPath: string, packageName: string, requireWeb = true): Promise<GloomPlugin> {
-  let mod: unknown;
+async function readWebPluginMetadata(dir: string, packageName: string, requireWeb: boolean): Promise<WebPluginMetadata> {
+  let manifest: unknown;
+  let pkg: unknown;
   try {
-    mod = await import(outputPath);
+    const manifestFile = Bun.file(join(dir, "gloom.json"));
+    [manifest, pkg] = await Promise.all([
+      requireWeb || await manifestFile.exists() ? manifestFile.json() : {},
+      Bun.file(join(dir, "package.json")).json(),
+    ]);
   } catch (error) {
-    // Module scope reached for something only a browser has. The host reads
-    // every plugin's metadata in Bun (the desktop does it before compiling,
-    // this build after), so a plugin has to be inert until it renders.
-    throw new Error(`${packageName} could not be evaluated to read its metadata: ${error}`);
+    throw new Error(`${packageName} could not read gloom.json or package.json: ${error}`);
   }
-  const plugin = pluginFromModule(mod);
-  if (!plugin) {
-    throw new Error(`${packageName} does not export a valid GloomPlugin.`);
+  if (!isRecord(manifest) || !isRecord(pkg)) throw new Error(`${packageName} has invalid plugin metadata.`);
+  const { targets } = manifest;
+  const id = manifest.id ?? (!requireWeb ? pkg.name : undefined);
+  const name = manifest.name ?? (!requireWeb ? pkg.name : undefined);
+  const version = manifest.version ?? pkg.version;
+  const hosts = manifest.hosts ?? [];
+  if (typeof id !== "string" || !id.trim() || typeof name !== "string" || !name.trim()
+    || typeof version !== "string" || !version.trim()
+    || !Array.isArray(hosts) || !hosts.every((host) => typeof host === "string" && host.trim())) {
+    throw new Error(`${packageName} must declare a plugin id, name, version and valid hosts.`);
   }
-  if (requireWeb && !pluginSupportsTarget(plugin, "web")) {
+  if (requireWeb && (!Array.isArray(targets) || !targets.includes("web"))) {
     throw new Error(
       `${packageName} does not declare the "web" target, so it cannot ship in the web build. `
         + "Remove it from WEB_BUNDLED_PLUGIN_PACKAGES.",
     );
   }
-  return plugin;
+  return { id, name, version, hosts };
+}
+
+export function readWebBundledPluginMetadata() {
+  return Promise.all(WEB_BUNDLED_PLUGIN_PACKAGES.map((name) => readWebPluginMetadata(pluginPackageDir(name), name, true)));
 }
 
 /**
@@ -70,8 +84,6 @@ async function readCompiledPlugin(outputPath: string, packageName: string, requi
  * `minify: false` keeps the components' names for the UI audit.
  */
 export async function compileWebBundledPlugins(outDir: string, { minify = true }: { minify?: boolean } = {}): Promise<CompiledWebPlugin[]> {
-  await installPluginHostModules();
-
   const compiled: CompiledWebPlugin[] = [];
   for (const packageName of WEB_BUNDLED_PLUGIN_PACKAGES) {
     compiled.push(await compileOne(pluginPackageDir(packageName), outDir, packageName, minify, true));
@@ -86,7 +98,6 @@ export async function compileWebBundledPlugins(outDir: string, { minify = true }
  * does not compile is left out with a warning.
  */
 export async function compileExtraWebPlugins(outDir: string, dirs: readonly string[], { minify = true }: { minify?: boolean } = {}): Promise<CompiledWebPlugin[]> {
-  await installPluginHostModules();
   const compiled: CompiledWebPlugin[] = [];
   for (const dir of dirs) {
     try {
@@ -99,14 +110,14 @@ export async function compileExtraWebPlugins(outDir: string, dirs: readonly stri
 }
 
 async function compileOne(dir: string, outDir: string, packageName: string, minify: boolean, requireWeb: boolean): Promise<CompiledWebPlugin> {
+  const plugin = await readWebPluginMetadata(dir, packageName, requireWeb);
   const result = await bundleExternalPlugin(dir, join(outDir, packageName), {
     minify,
     lazyChunks: true,
     define: { "process.env.NODE_ENV": '"production"' },
   });
   return {
-    packageName,
-    plugin: await readCompiledPlugin(result.outputPath, packageName, requireWeb),
+    plugin,
     file: relative(outDir, result.outputPath).replaceAll("\\", "/"),
   };
 }

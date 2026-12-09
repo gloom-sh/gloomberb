@@ -6,6 +6,10 @@ inputs:
     description: Install dependencies from bun.lock
     required: false
     default: "true"
+  ignore-scripts:
+    description: Skip install lifecycle scripts
+    required: false
+    default: "false"
   desktop:
     description: Fetch Electrobun's SDK into .hutch/devkit from the pinned toolchain and patch it, for desktop builds, the type checks and the tests
     required: false
@@ -39,7 +43,12 @@ runs:
 
     - if: inputs.install == 'true'
       shell: bash
-      run: bun install --frozen-lockfile
+      env:
+        IGNORE_SCRIPTS: ${{ inputs.ignore-scripts }}
+      run: |
+        args=(--frozen-lockfile)
+        if [ "$IGNORE_SCRIPTS" = true ]; then args+=(--ignore-scripts); fi
+        bun install "${args[@]}"
 
     # Electrobun 2 keeps its SDK out of node_modules: `electrobun sync` puts
     # the pinned release's in .hutch/devkit, where the desktop build, the
