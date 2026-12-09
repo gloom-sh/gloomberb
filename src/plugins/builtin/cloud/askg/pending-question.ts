@@ -41,6 +41,15 @@ export function requestASKGProfileEdit(): void {
 
 export const subscribeASKGProfileEdits = profileEdits.subscribe;
 
+/** Hand-off for the command that shows what Ask sends (data-explained.tsx): the Ask tab shows it, once it is open. */
+const dataExplained = createPaneRequestChannel<true>();
+
+export function requestASKGDataExplained(): void {
+  dataExplained.request(true);
+}
+
+export const subscribeASKGDataExplained = dataExplained.subscribe;
+
 let previousSession = getVerifiedCloudSession();
 subscribeVerifiedCloudSession(() => {
   const retiring = previousSession;

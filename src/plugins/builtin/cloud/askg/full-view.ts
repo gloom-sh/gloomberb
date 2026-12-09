@@ -6,6 +6,7 @@ import type { GloomPluginContext } from "../../../../types/plugin";
 import { createListenerSet } from "../../../../utils/listeners";
 import { logFailure } from "../../../../utils/log-failure";
 import { getCurrentPluginTarget } from "../../../current-target";
+import { requestASKGDataExplained } from "./pending-question";
 import { ASK_SIGNAL_FEED_SETTING, askSignalFeedOn } from "./signal-feed";
 
 /**
@@ -14,20 +15,23 @@ import { ASK_SIGNAL_FEED_SETTING, askSignalFeedOn } from "./signal-feed";
  * It is the Ask Gloom pane under another instance id, drawn for the room it
  * has (`ASKGPane`), so a conversation is the same one in both.
  *
- * It is opt-in for now: off until the profile turns it on (the Ask Tab
- * commands), and offered only in the desktop app, to a signed-in account.
- * While it is on, a question typed at the command bar and a pane asked about
- * open it, in place of the floating window.
+ * It is there unless the profile hides it (the Ask Tab commands, the tab's
+ * own menu), in the desktop app, for a signed-in account. It is not where
+ * the app opens: a full view has the window at launch only when it had it as
+ * the app closed (the session's `activeFullViewId`). While it is on, a
+ * question typed at the command bar and a pane asked about open it, in place
+ * of the floating window.
  */
 export const ASK_FULL_VIEW_ID = "ask";
 /** The pane instance the full view is; in no layout. */
 export const ASKG_FULL_VIEW_PANE_ID = "askg:full-view";
-/** The Gloom Cloud plugin's setting that turns the tab on. */
+/** The Gloom Cloud plugin's setting that hides the tab. */
 const ASK_FULL_VIEW_SETTING = "askFullView";
 const CLOUD_PLUGIN_ID = "gloomberb-cloud";
 
+/** On unless the person hid it. */
 function turnedOn(config: AppConfig): boolean {
-  return config.pluginConfig?.[CLOUD_PLUGIN_ID]?.[ASK_FULL_VIEW_SETTING] === true;
+  return config.pluginConfig?.[CLOUD_PLUGIN_ID]?.[ASK_FULL_VIEW_SETTING] !== false;
 }
 
 /** Signed in with a verified address, or still finding out at launch, when the tab would otherwise come and go. */
@@ -61,9 +65,10 @@ export function openAskFullView(): boolean {
 }
 
 /**
- * Offers the full view, the commands that turn its tab on and off, and the
- * ones that turn the data signals of its first look off and on again
- * (signal-feed.ts), until the returned function is called.
+ * Offers the full view, the commands that turn its tab on and off, the ones
+ * that turn the data signals of its first look off and on again
+ * (signal-feed.ts) and the one that shows what Ask sends
+ * (data-explained.tsx), until the returned function is called.
  */
 export function registerAskFullView(ctx: GloomPluginContext, paneType: string): () => void {
   const setOn = (on: boolean) => {
@@ -87,7 +92,7 @@ export function registerAskFullView(ctx: GloomPluginContext, paneType: string): 
     description: "Ask Gloom opens in its window again",
     keywords: ["ask", "gloom", "tab", "full", "window", "assistant", "ai", "hide"],
     category: "config",
-    hidden: () => !turnedOn(ctx.getConfig()),
+    hidden: () => !offered(ctx.getConfig()),
     execute: () => setOn(false),
   });
   const setSignals = (on: boolean) => {
@@ -111,6 +116,19 @@ export function registerAskFullView(ctx: GloomPluginContext, paneType: string): 
     category: "config",
     hidden: () => !offered(ctx.getConfig()) || askSignalFeedOn(ctx.getConfig()),
     execute: () => setSignals(true),
+  });
+  ctx.registerCommand({
+    id: "askg-data-explained",
+    label: "What Ask Sends",
+    description: "What leaves this device for signals and for a question, what does not, and what is never kept",
+    keywords: ["ask", "gloom", "privacy", "data", "sent", "signals", "tickers", "positions", "information"],
+    category: "config",
+    hidden: () => !offered(ctx.getConfig()),
+    execute: () => {
+      // The tab shows it, once it is open.
+      requestASKGDataExplained();
+      openAskFullView();
+    },
   });
   return registerFullView({
     id: ASK_FULL_VIEW_ID,

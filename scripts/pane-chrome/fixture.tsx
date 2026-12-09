@@ -1549,7 +1549,7 @@ function ChatNavigationShortcuts() {
 }
 /**
  * Ask as a full view over the layout (`scenario=layout&fullView=open`, or
- * `=off` to start on the layout with the tab still to turn on): the window
+ * `=off` to start on the layout, as the app does, with the tab there to open): the window
  * binds the host as the app does and offers the tab as the Gloom Cloud
  * plugin does, with the status bar under the shell for the tab.
  * `window.__askTab` runs the commands that turn it on and off.

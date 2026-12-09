@@ -31,7 +31,10 @@ import { marketContextFromRegistry } from "./host";
 import { createASKGPaneSession, disposeASKGPaneSession, type ASKGPaneSession } from "./pane-session";
 import { askgConversationListStore } from "./conversation-store";
 import { askProfile, ASK_PROFILE_CLOUD_PLUGIN_ID, ASK_PROFILE_SETTING, saveAskProfile } from "./profile";
-import { askHiddenBrokerScope } from "./broker-scope";
+import { askHiddenBrokerScope, askVisibleTickers } from "./broker-scope";
+import { feedRequestBody } from "./signal-feed";
+import { askgWatchedTickers } from "./signals";
+import type { TickerRecord } from "../../../../types/ticker";
 import { attachPane, attachedPaneContext } from "./pane-attachment";
 import { buildASKGUserData } from "./user-data";
 import { loadPersistedBrokerAccountMap, persistBrokerAccounts } from "../../../../brokers/account-cache";
@@ -539,6 +542,24 @@ test("keeps device-only accounts, portfolios and attachments out of Ask context 
   expect(attachedPaneContext(attachment("local-positions"), scope)).toEqual({});
   expect(attachedPaneContext(attachment("manual-positions"), scope)).toMatchObject({
     layout: { attachedPane: { title: DEVICE_ONLY_ACCOUNT.name, arguments: { portfolio: "manual-positions" }, shows: "Holdings" } },
+  });
+
+  // The Ask tab's signals send tickers: a name held only in the device-only account is not one of them,
+  // and one also on a watchlist goes as a watched name, after the holdings.
+  const ticker = (symbol: string, positions: TickerRecord["metadata"]["positions"], watchlists: string[] = []): TickerRecord => ({
+    metadata: {
+      ticker: symbol, exchange: "NASDAQ", currency: "USD", name: symbol, assetCategory: "STK",
+      portfolios: positions.map((position) => position.portfolio), watchlists, positions, custom: {}, tags: [],
+    },
+  });
+  const deviceOnly = { portfolio: "local-positions", shares: 10, broker: "ibkr", brokerInstanceId: "local", brokerAccountId: DEVICE_ONLY_ACCOUNT.accountId };
+  const visible = askVisibleTickers([
+    ticker("PRIV", [deviceOnly]),
+    ticker("BOTH", [deviceOnly], ["watchlist"]),
+    ticker("MINE", [{ portfolio: "manual-positions", shares: 5, broker: "manual" }]),
+  ], config, { brokerAccounts: { local: [DEVICE_ONLY_ACCOUNT] } });
+  expect(JSON.parse(feedRequestBody(askgWatchedTickers(visible))!)).toEqual({
+    tickers: [{ symbol: "MINE", exchange: "NASDAQ" }, { symbol: "BOTH", exchange: "NASDAQ" }],
   });
 });
 

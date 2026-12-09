@@ -11,11 +11,12 @@ import type { TickerRecord } from "../../../../types/ticker";
  *
  * What is sent is the list of tickers, as a quote request sends it: symbol
  * and exchange, and nothing else. No share count, cost, value, portfolio or
- * watchlist name leaves the device, and which of a person's names matter
- * most (holdings before watched names) is decided here. The feed is on
- * unless the person turns it off (the Data Signals commands, the Ask
- * menu); off, nothing is asked, and the signals found on the device from
- * prices stay.
+ * watchlist name goes with it, and which of a person's names matter most
+ * (holdings before watched names) is decided here. The tickers are the ones
+ * Ask may see: what a broker account kept on this device holds is left out
+ * (`askVisibleTickers`). The feed is on unless the person turns it off (the
+ * Data Signals commands, the Ask menu, what Ask sends); off, nothing is
+ * asked, and the signals found on the device from prices stay.
  */
 export interface AskFeedCard {
   id: string;

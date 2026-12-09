@@ -246,19 +246,24 @@ export function AskRail({
 const STRIP_STYLE = { padding: "var(--gloom-space-sm) var(--gloom-space-md)", gap: "var(--gloom-space-sm)" } as const;
 const STRIP_TITLE_STYLE = { ...NATIVE_CLIP_STYLE, flex: "0 1 auto" } as const;
 
-/** The line over the column: the rail's fold, a new conversation while the rail is away, and what the open one is called. */
+/**
+ * The line over the column: the rail's fold, a new conversation while the rail is away, what the open one is called,
+ * and at its far end what Ask sends, which is there whatever the page shows.
+ */
 function AskStrip({
   railShown,
   railFits,
   title,
   onToggleRail,
   onNew,
+  onExplain,
 }: {
   railShown: boolean;
   railFits: boolean;
   title: string | null;
   onToggleRail: () => void;
   onNew: () => void;
+  onExplain: () => void;
 }) {
   const colors = useThemeColors();
   return (
@@ -268,6 +273,8 @@ function AskStrip({
       ) : null}
       {railShown ? null : <IconButton icon="edit" size={14} label="New conversation" onPress={onNew} />}
       {title ? <Text fg={colors.textDim} selectable={false} style={STRIP_TITLE_STYLE}>{title}</Text> : null}
+      <Box flexGrow={1} />
+      <IconButton icon="info" size={14} label="What Ask sends" hasPopup="dialog" onPress={onExplain} />
     </Box>
   );
 }
@@ -361,6 +368,7 @@ export function AskFullViewFrame({
   conversationTitle,
   onToggleRail,
   onNew,
+  onExplain,
   empty,
   title,
   firstLook,
@@ -381,6 +389,8 @@ export function AskFullViewFrame({
   conversationTitle: string | null;
   onToggleRail: () => void;
   onNew: () => void;
+  /** Opens what Ask sends (data-explained.tsx). */
+  onExplain: () => void;
   /** Nothing has been asked in the conversation on screen. */
   empty: boolean;
   /** The page's title, and all the first look says of itself. */
@@ -406,7 +416,7 @@ export function AskFullViewFrame({
       <Box flexDirection="row" width="100%" height="100%" overflow="hidden" data-gloom-role="askg-full-view">
         {railShown ? rail : null}
         <Box flexDirection="column" flexGrow={1} flexShrink={1} minWidth={0} height="100%" onMouseDown={onPressColumn}>
-          <AskStrip railShown={railShown} railFits={railFits} title={conversationTitle} onToggleRail={onToggleRail} onNew={onNew} />
+          <AskStrip railShown={railShown} railFits={railFits} title={conversationTitle} onToggleRail={onToggleRail} onNew={onNew} onExplain={onExplain} />
           {empty ? (
             <Box flexDirection="column" flexShrink={0} paddingX={2}>
               <Box flexDirection="column" data-gloom-role="askg-hero" style={HERO_STYLE}>

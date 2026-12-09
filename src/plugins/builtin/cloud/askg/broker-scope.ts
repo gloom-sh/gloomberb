@@ -191,6 +191,23 @@ function filterAskTicker(ticker: TickerRecord, scope: AskHiddenBrokerScope): Tic
   };
 }
 
+/**
+ * The profile's tickers as Ask may see them: what a hidden broker account or
+ * portfolio holds is taken out of each, so a name held only there is not a
+ * holding to it. The Ask tab's first look reads these and no others, for the
+ * names it lists, the signals it finds and the tickers it sends for them.
+ */
+export function askVisibleTickers(
+  tickers: Iterable<TickerRecord>,
+  config: Partial<BrokerScopeConfig> | undefined,
+  options: Parameters<typeof askHiddenBrokerScope>[1] = {},
+): TickerRecord[] {
+  const scope = askHiddenBrokerScope(config, options);
+  const all = [...tickers];
+  if (!scope || (scope.instanceIds.size === 0 && scope.portfolioIds.size === 0 && scope.accountIds.size === 0)) return all;
+  return all.map((ticker) => filterAskTicker(ticker, scope));
+}
+
 /** Wraps a ticker repository for Ask headless tools so hidden broker holdings are omitted. */
 export function filterAskTickerStore(
   store: TickerRepository | undefined,

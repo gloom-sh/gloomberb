@@ -105,8 +105,8 @@ import {
   askgConversationListStore,
 } from "./conversation-store";
 import { confirmDialog } from "../../../../components/ui/confirm-dialog";
-import { useDialog } from "../../../../ui/dialog";
-import { askgAttachmentHandoff, askgQuestionHandoff, subscribeASKGProfileEdits } from "./pending-question";
+import { useDialog, type AlertContext } from "../../../../ui/dialog";
+import { askgAttachmentHandoff, askgQuestionHandoff, subscribeASKGDataExplained, subscribeASKGProfileEdits } from "./pending-question";
 import type { AskGloomPaneAttachment } from "../../../../ask-gloom/pane-request";
 import { moveComposerCursorToOffset } from "../chat/content/composer-cursor";
 import {
@@ -115,7 +115,7 @@ import {
   keepsPaneAttachmentLocal,
   type ASKGAttachedPane,
 } from "./pane-attachment";
-import { askHiddenBrokerScope } from "./broker-scope";
+import { askHiddenBrokerScope, askVisibleTickers } from "./broker-scope";
 import {
   ATTACH_PANE_KEY,
   AttachedPaneBlock,
@@ -128,7 +128,10 @@ import { ASK_PROFILE_CLOUD_PLUGIN_ID, ASK_PROFILE_SETTING, askProfile, hasUnowne
 import { askgStarters } from "./starters";
 import { askgNames, askgSignals, askgWatchedTickers, type ASKGSignal } from "./signals";
 import { ASK_SIGNAL_FEED_SETTING, FEED_TICKER_LIMIT, feedRequestBody, loadAskSignalFeed, type AskFeedCard } from "./signal-feed";
-import { AskFirstLook } from "./first-look";
+import { ASK_POSITIONS_CARD_SETTING, AskFirstLook, type AskPositionsOffer } from "./first-look";
+import { AskDataExplainedDialog } from "./data-explained";
+import { brokerAddOffered, startBrokerAdd } from "../../broker/broker-manager/add-request";
+import { usePositionsImport } from "../../portfolio/portfolio-list/positions-import";
 import type { TickerRecord } from "../../../../types/ticker";
 import {
   ASK_COLUMN_CELLS,
@@ -251,6 +254,8 @@ const NO_FEED: readonly AskFeedCard[] = [];
 /** How long an answer of the signal feed stands before the first look asks again: the stories behind it change a few times a day. */
 const SIGNAL_FEED_EVERY_MS = 30 * 60_000;
 const NO_NAMES: Array<{ symbol: string; name: string | null }> = [];
+/** Positions imported from the tab's first look need no pane shown: its names and signals follow the profile. */
+function ignoreImported(): void {}
 
 /** How soon the first look reads the prices again after it comes up (the app is still fetching them at launch), and how often after. */
 const FIRST_LOOK_EARLY_MS = [2_000, 6_000, 15_000];
@@ -951,12 +956,23 @@ function ASKGAccountPane({ paneId, focused, width, height, cloudSession }: PaneP
   // It reads the prices of the person's names itself, in one batch as a watchlist's first load is, so what it finds does not
   // wait on a pane that shows them; again every few minutes while it has the keyboard.
   const profileTickers = useAppSelector((appState) => appState.tickers);
+  // Ask goes without a broker account kept on this device, and so does its first look: the names it lists, the signals it
+  // finds and the tickers it sends for them are the ones Ask may see (broker-scope.ts).
+  const brokerAccounts = useAppSelector((appState) => appState.brokerAccounts);
+  const askTickers = useMemo(
+    () => askVisibleTickers(
+      profileTickers.values(),
+      { brokerInstances: config.brokerInstances, portfolios: config.portfolios },
+      { brokerAccounts, accountId: cloudSession?.accountId },
+    ),
+    [brokerAccounts, cloudSession?.accountId, config.brokerInstances, config.portfolios, profileTickers],
+  );
   const [firstLookPrices, setFirstLookPrices] = useState(0);
   const readsFirstLookPrices = fullView && firstLook && focused;
   useEffect(() => {
     if (!readsFirstLookPrices) return;
     const coordinator = getSharedMarketDataCoordinator();
-    const instruments = askgWatchedTickers(profileTickers.values()).flatMap((ticker) => instrumentFromTicker(ticker) ?? []);
+    const instruments = askgWatchedTickers(askTickers).flatMap((ticker) => instrumentFromTicker(ticker) ?? []);
     if (!coordinator || instruments.length === 0) return;
     let live = true;
     const read = () => {
@@ -970,14 +986,14 @@ function ASKGAccountPane({ paneId, focused, width, height, cloudSession }: PaneP
       live = false;
       clearInterval(timer);
     };
-  }, [profileTickers, readsFirstLookPrices]);
+  }, [askTickers, readsFirstLookPrices]);
   // The signals from Gloom's data (signal-feed.ts): asked with the tickers alone, while the first look has the keyboard and
   // unless the person turned them off. An answer stands for half an hour, so coming back to the tab does not ask again.
   const [signalFeedOn, setSignalFeedOn] = usePluginConfigState<boolean>(ASK_SIGNAL_FEED_SETTING, true);
   const [signalFeed, setSignalFeed] = useState<{ body: string; at: number; cards: readonly AskFeedCard[] } | null>(null);
   const signalFeedBody = useMemo(
-    () => (fullView && signalFeedOn ? feedRequestBody(askgWatchedTickers(profileTickers.values(), FEED_TICKER_LIMIT)) : null),
-    [fullView, profileTickers, signalFeedOn],
+    () => (fullView && signalFeedOn ? feedRequestBody(askgWatchedTickers(askTickers, FEED_TICKER_LIMIT)) : null),
+    [askTickers, fullView, signalFeedOn],
   );
   const signalFeedRef = useRef(signalFeed);
   signalFeedRef.current = signalFeed;
@@ -1018,7 +1034,10 @@ function ASKGAccountPane({ paneId, focused, width, height, cloudSession }: PaneP
       return instrument && coordinator ? resolveEntryData(coordinator.getQuoteEntry(instrument)) : null;
     };
     const now = Date.now();
-    const tickers = [...appState.tickers.values()];
+    const tickers = askVisibleTickers(appState.tickers.values(), appState.config, {
+      brokerAccounts: appState.brokerAccounts,
+      accountId: cloudSession?.accountId,
+    });
     return {
       starters: askgStarters({ config: appState.config, tickers, activeSymbol, quoteOf, now, cards: fullView }),
       // Signals and names are the tab's: a pane's first look has no room for them.
@@ -1033,7 +1052,24 @@ function ASKGAccountPane({ paneId, focused, width, height, cloudSession }: PaneP
         : NO_SIGNALS,
       names: fullView ? askgNames(tickers) : NO_NAMES,
     };
-  }, [activeSymbol, cloudSession, config.portfolios, config.watchlists, firstLook, firstLookPrices, firstLookTick, focused, fullView, getAppState, signalFeedCards]);
+  }, [activeSymbol, brokerAccounts, cloudSession, config.brokerInstances, config.portfolios, config.watchlists, firstLook, firstLookPrices, firstLookTick, focused, fullView, getAppState, signalFeedCards]);
+  // A profile that holds nothing, in any account, is told what its positions would add (first-look.tsx), until it holds
+  // something or the person hides the card. Not before the profile is read, when every profile looks empty.
+  const profileRead = useAppSelector((appState) => appState.initialized);
+  const holdsNothing = useMemo(() => {
+    for (const ticker of profileTickers.values()) {
+      if (ticker.metadata.positions.some((position) => position.shares !== 0)) return false;
+    }
+    return true;
+  }, [profileTickers]);
+  const [positionsCardOn, setPositionsCardOn] = usePluginConfigState<boolean>(ASK_POSITIONS_CARD_SETTING, true);
+  const positionsImport = usePositionsImport({ activePortfolio: null, onImported: ignoreImported });
+  const offersBroker = brokerAddOffered(config.disabledPlugins);
+  const positionsOffer = useMemo<AskPositionsOffer | null>(() => (
+    fullView && profileRead && holdsNothing && positionsCardOn
+      ? { onConnect: offersBroker ? startBrokerAdd : null, onImport: positionsImport.start, onHide: () => setPositionsCardOn(false) }
+      : null
+  ), [fullView, holdsNothing, offersBroker, positionsCardOn, positionsImport.start, profileRead, setPositionsCardOn]);
   const profileExamples = firstLookOffer.starters;
   // With a pane attached, the question in the field is about it; the examples are not.
   const examples = attached ? NO_EXAMPLES : profileExamples;
@@ -1482,6 +1518,17 @@ function ASKGAccountPane({ paneId, focused, width, height, cloudSession }: PaneP
         saveAskProfile(getAppState().config, cloudSession.accountId, written));
     }).catch(logFailure("cloud.askg.profile", "Save what Gloom knows about the person failed"));
   }, [cloudSession, dialog, getAppState, pluginRuntime, profile]);
+
+  // What Ask sends, in full: from the tab's information buttons and the command of that name, which the tab answers.
+  const explainData = useCallback(() => {
+    dialog.alert({
+      closeOnClickOutside: true,
+      content: (context: AlertContext) => (
+        <AskDataExplainedDialog {...context} signalsOn={signalFeedOn} onSignals={setSignalFeedOn} />
+      ),
+    }).catch(logFailure("cloud.askg.data-explained", "Open what Ask sends failed"));
+  }, [dialog, setSignalFeedOn, signalFeedOn]);
+  useEffect(() => (fullView ? subscribeASKGDataExplained(explainData) : undefined), [explainData, fullView]);
 
   // The command that edits it, run from the bar: the pane that answers hand-offs asks, once the account is known.
   const [profileEditAsked, setProfileEditAsked] = useState(false);
@@ -2065,10 +2112,10 @@ function ASKGAccountPane({ paneId, focused, width, height, cloudSession }: PaneP
             id: "data-signals",
             label: signalFeedOn ? "Turn Off Data Signals" : "Turn On Data Signals",
             onSelect: () => setSignalFeedOn(!signalFeedOn),
-          }]
+          }, { id: "data-explained", label: "What Ask Sends…", onSelect: explainData }]
           : []),
       ],
-  }), [accountReady, askAndCompose, confirmation, displayContext, editProfile, examples, fullView, hints, openSource, openableSources, profile, quota, running, setSignalFeedOn, signalFeedOn, state]);
+  }), [accountReady, askAndCompose, confirmation, displayContext, editProfile, examples, explainData, fullView, hints, openSource, openableSources, profile, quota, running, setSignalFeedOn, signalFeedOn, state]);
 
   if (!accountReady) {
     return (
@@ -2271,22 +2318,28 @@ function ASKGAccountPane({ paneId, focused, width, height, cloudSession }: PaneP
         conversationTitle={openSummary ? askgConversationLabel(openSummary) : null}
         onToggleRail={toggleRail}
         onNew={newConversation}
+        onExplain={explainData}
         empty={state.turns.length === 0 && !openFailure}
         title="Ask Gloom."
         firstLook={attached ? null : (
-          <AskFirstLook
-            names={firstLookOffer.names}
-            signals={firstLookOffer.signals}
-            starters={firstLookOffer.starters}
-            activeStarter={inputFocused ? null : exampleIndex}
-            onAsk={askAndCompose}
-            onAskAbout={(symbol) => askAndCompose(`What is happening with ${symbol}?`)}
-            onUnlock={(plan) => {
-              (plan === "plus" ? unlockSignalsOnPlus : unlockSignalsOnPro)()
-                .catch(logFailure("cloud.askg.first-look", "Opening the plan a locked signal needs failed"));
-            }}
-            onDataSignalsOff={() => setSignalFeedOn(false)}
-          />
+          <>
+            {/* The file a broker's export is picked from, for the card about positions. */}
+            {positionsImport.picker}
+            <AskFirstLook
+              names={firstLookOffer.names}
+              signals={firstLookOffer.signals}
+              starters={firstLookOffer.starters}
+              activeStarter={inputFocused ? null : exampleIndex}
+              onAsk={askAndCompose}
+              onAskAbout={(symbol) => askAndCompose(`What is happening with ${symbol}?`)}
+              onUnlock={(plan) => {
+                (plan === "plus" ? unlockSignalsOnPlus : unlockSignalsOnPro)()
+                  .catch(logFailure("cloud.askg.first-look", "Opening the plan a locked signal needs failed"));
+              }}
+              positions={positionsOffer}
+              onExplain={explainData}
+            />
+          </>
         )}
         conversation={(
           <ScrollBox ref={scrollRef} flexGrow={1} minHeight={0} scrollY focusable={false} paddingX={2}>

@@ -8,6 +8,7 @@ import { t } from "../../i18n";
 export type IconName =
   | "more"
   | "help"
+  | "info"
   | "close"
   | "zap"
   | "sqrt"
@@ -53,6 +54,8 @@ export type IconName =
 export const ICON_GLYPHS: Record<IconName, string> = {
   more: "...",
   help: "?",
+  // What a thing does with your data, said in full on a press.
+  info: "i",
   close: "x",
   // Live data, and nothing else: the live-streaming quick setting.
   zap: "⚡",
