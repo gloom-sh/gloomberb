@@ -196,14 +196,15 @@ export function solveChainVolatilities(
   return { valuationTime, rate, spotIsForward, byStrike, filled, forwards };
 }
 
-function atmImpliedVolatility(volatilities: ChainVolatilities, spot: number | undefined): { value: number | null; strike: number | null; strikes: number[] } {
-  if (!positive(spot)) return { value: null, strike: null, strikes: [] };
-  const strikes = [...volatilities.byStrike].filter(([, volatility]) => volatility > 0);
-  if (strikes.length === 0) return { value: null, strike: null, strikes: [] };
-  const distance = Math.min(...strikes.map(([strike]) => Math.abs(strike - spot)));
-  const atTheMoney = strikes.filter(([strike]) => Math.abs(Math.abs(strike - spot) - distance) < 1e-8);
-  const value = atTheMoney.reduce((total, [, volatility]) => total + volatility, 0) / atTheMoney.length;
-  const atmStrikes = atTheMoney.map(([strike]) => strike).sort((a, b) => a - b);
+function atmImpliedVolatility(chain: OptionsChain, volatilities: ChainVolatilities, spot: number | undefined): { value: number | null; strike: number | null; strikes: number[] } {
+  const unavailable = { value: null, strike: null, strikes: [] };
+  if (!positive(spot)) return unavailable;
+  const strikes = [...new Set([...chain.calls, ...chain.puts].map((contract) => contract.strike).filter(positive))];
+  const distance = Math.min(...strikes.map((strike) => Math.abs(strike - spot)));
+  const atmStrikes = strikes.filter((strike) => Math.abs(Math.abs(strike - spot) - distance) < 1e-8).sort((a, b) => a - b);
+  const solved = atmStrikes.map((strike) => volatilities.filled.has(strike) ? undefined : volatilities.byStrike.get(strike));
+  if (!solved.length || !solved.every(positive)) return unavailable;
+  const value = solved.reduce((total, volatility) => total + volatility, 0) / solved.length;
   return { value, strike: atmStrikes.length === 1 ? atmStrikes[0]! : null, strikes: atmStrikes };
 }
 
@@ -237,7 +238,7 @@ export function calculateOptionsSummary(
   priceHistory: readonly PricePoint[],
   volatilities: ChainVolatilities,
 ): OptionsSummary {
-  const atm = atmImpliedVolatility(volatilities, spot);
+  const atm = atmImpliedVolatility(chain, volatilities, spot);
   const atmIv = atm.value;
   const historical = historicalVolatilityResult(priceHistory);
   const historicalVolatility = historical.value;

@@ -1,10 +1,15 @@
-import { expect, test } from "bun:test";
+import { expect, setSystemTime, test } from "bun:test";
 import type { OptionContract, OptionsChain, PricePoint } from "../../../../types/financials";
 import { valueOption } from "../../shared/volatility";
 import { getExtendedSessionDisplay } from "../../../../market-data/market/status";
 import { createTestQuote } from "../../../../test-support/data-provider";
 import { draftFromParams } from "../options-calculator/model";
 import { optionsHeadless } from "./headless";
+import { volSurfaceHeadless } from "../vol-surface/headless";
+import { deriveHeadlessFreshness, formatFreshnessLine } from "../../../../cli/pane-functions/freshness";
+import { renderHeadlessPaneText, serializeHeadlessPaneResult } from "../../../../cli/pane-functions/headless";
+import { exportEntriesTable, renderReportCsv } from "../../../../cli/report-tables";
+import { isUsOptionsSessionOpen } from "../../shared/volatility/live-session";
 import { createTestDataProvider } from "../../../../test-support/data-provider";
 import { createDefaultConfig } from "../../../../types/config";
 import type { HeadlessPaneContext, HeadlessPaneLoadArgs } from "../../../../types/headless";
@@ -666,6 +671,78 @@ test("calculateOptionsSummary exposes atmStrike/atmStrikes and represents equall
   expect(report.metadata?.atmStrikes).toEqual([57, 58]);
   expect(report.metadata?.straddleStrike).toBe(57);
   expect(straddleEntry?.formatted).toContain("K 57");
+});
+
+test("option reports keep strike fills out of the ATM summary and follow the options session", async () => {
+  const now = new Date("2026-12-09T13:00:00Z");
+  const close = new Date("2026-12-08T21:15:00Z");
+  const expiration = Date.UTC(2026, 11, 18) / 1000;
+  const instrument = { symbol: "FXE", exchange: "ARCA", instrumentType: "ETF" };
+  const quote = createTestQuote({ ...instrument, exchangeName: instrument.exchange, price: 100.2, regularClose: 100,
+    regularCloseSessionDate: "2026-12-08", marketState: "PRE", lastUpdated: now.getTime() });
+  const chain: OptionsChain = { underlyingSymbol: instrument.symbol, expirationDates: [expiration],
+    dataSource: "delayed", delayMinutes: 15, asOf: close.toISOString(), openInterestAsOf: "2026-12-08",
+    calls: [100, 102].map((strike) => ({ ...contract(strike, 0, 0, 0), expiration, bid: strike === 102 ? 0.15 : 0.05, ask: 0.25 })),
+    puts: [100, 102].map((strike) => ({ ...contract(strike, 0, 0, 0), expiration, bid: 0, ask: 0.25 })),
+  };
+  const args: HeadlessPaneLoadArgs = { rawArgument: "FXE", argument: "FXE", symbols: ["FXE"], options: { expiration: "2026-12-18" } };
+  const ctx: HeadlessPaneContext = {
+    marketData: createTestDataProvider({
+      getQuote: async () => quote,
+      getTickerFinancials: async () => ({ quote, annualStatements: [], quarterlyStatements: [], priceHistory: [] }),
+      getOptionsChain: async () => chain,
+      getPriceHistoryForResolution: async () => priceHistory(),
+    }),
+    apiClient: {
+      getCloudYieldCurve: async () => [{ maturity: "1M", maturityYears: 1 / 12, yield: 4, asOf: "2026-12-08" }],
+      impliedVolatility: async (path: string) => path.startsWith("history?")
+        ? { stats: { iv30: { rank: 42, percentile: 50, date: "2026-12-08" } } } : { dates: [] },
+    } as unknown as HeadlessPaneContext["apiClient"],
+    resolveInstrument: async () => instrument,
+    config: createDefaultConfig("."),
+    signal: new AbortController().signal,
+  };
+
+  setSystemTime(now);
+  try {
+    const vols = solveChainVolatilities(chain, 100, 0, close.getTime());
+    expect(vols.filled.has(100)).toBe(true);
+    expect(vols.byStrike.get(100)).toBe(vols.byStrike.get(102));
+    expect(calculateOptionsSummary(chain, 101, priceHistory(), vols)).toMatchObject({ atmImpliedVolatility: null, atmStrikes: [] });
+    expect(calculateOptionsSummary(chain, 102, priceHistory(), vols).atmImpliedVolatility).toBeGreaterThan(0);
+    const wingOnly = { ...vols, byStrike: new Map([[102, vols.byStrike.get(102)!]]), filled: new Set<number>() };
+    expect(calculateOptionsSummary(chain, 100, priceHistory(), wingOnly).atmImpliedVolatility).toBeNull();
+
+    const report = await optionsHeadless.load(args, ctx);
+    const summary = report.sections[0]!;
+    if (!("entries" in summary) || !summary.entries) throw new Error("Missing summary");
+    const entries = summary.entries;
+    expect(entries.find((entry) => entry.key === "hv30")?.value).toBeGreaterThan(0);
+    expect(entries.find((entry) => entry.key === "ivr")).toMatchObject({ label: "IV30 Rank", value: 42 });
+    const json = serializeHeadlessPaneResult(optionsHeadless, report);
+    expect(json.sections).toContainEqual(expect.objectContaining({ title: "Summary", entries: expect.arrayContaining([
+      expect.objectContaining({ key: "atmIv", value: null }), expect.objectContaining({ key: "ivHv", value: null }),
+      expect.objectContaining({ key: "straddle", value: null }), expect.objectContaining({ key: "sigma", value: null }),
+    ]) }));
+    expect(renderReportCsv({ tables: [exportEntriesTable("Summary", entries)], footer: [] })).toMatch(/^ATM IV,\r?\n.*\r?\nIV\/HV,$/m);
+    const text = renderHeadlessPaneText(optionsHeadless, report, args, "OMON");
+    expect(text).toMatch(/^ATM IV +—$/m);
+    expect(text).toContain("~ IV filled");
+
+    const skew = await volSurfaceHeadless.load({ ...args, options: { tab: "skew" } }, ctx);
+    for (const [definition, result] of [[optionsHeadless, report], [volSurfaceHeadless, skew]] as const) {
+      const freshness = deriveHeadlessFreshness(definition, result);
+      expect(freshness).toMatchObject({ asOf: close.toISOString(), market: { state: "closed", reopensAt: "2026-12-09T14:30:00.000Z" } });
+      expect(formatFreshnessLine(freshness)).toContain("markets closed");
+      for (const time of ["14:30", "21:05", "21:15"]) {
+        const instant = Date.parse(`2026-12-09T${time}:00Z`);
+        const state = isUsOptionsSessionOpen(instant, instrument) ? "open" : "closed";
+        expect(deriveHeadlessFreshness(definition, result, instant).market?.state).toBe(state);
+      }
+    }
+  } finally {
+    setSystemTime();
+  }
 });
 
 test("titleCase preserves author-written casing inside parenthetical qualifiers", () => {

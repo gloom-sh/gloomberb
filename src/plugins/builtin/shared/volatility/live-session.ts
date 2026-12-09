@@ -143,7 +143,7 @@ export function usOptionsReopen(
   instrument?: OptionsSessionInstrument | null,
 ): { at: string | null; short: string | null } | null {
   if (usOptionsSession(now, instrument).open) return null;
-  const line = venueMarketLine("NYSE", now);
+  const line = venueMarketLine("OPTIONS", now);
   return { at: line?.reopens ?? null, short: line?.reopensShort ?? null };
 }
 

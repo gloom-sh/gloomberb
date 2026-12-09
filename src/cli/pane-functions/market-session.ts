@@ -51,6 +51,7 @@ export interface SessionObservation {
   nominal?: true;
   settlement?: true;
   cnFixedPriceTrading?: true;
+  optionsCloseOffsetMs?: number;
 }
 
 interface VenueSession {
@@ -75,7 +76,7 @@ const US_EXCHANGE_TIME_ZONE = "America/New_York";
  * A venue's session now, from its calendar (weekends and published holidays), or from the state its
  * source reports when the app has no calendar for it, such as an index publisher or a futures exchange (whose weekend gap it knows); an index quote that states none is placed on the sessions it carries.
  */
-function venueSession(exchange: string, { marketState, calendar, cnFixedPriceTrading }: SessionObservation, now: number): VenueSession | null {
+function venueSession(exchange: string, { marketState, calendar, cnFixedPriceTrading, optionsCloseOffsetMs = 0 }: SessionObservation, now: number): VenueSession | null {
   if (isAlwaysOpenExchange(exchange)) return { state: "always" };
   // Spot FX trades its week, Sunday 17:00 to Friday 17:00 New York, by the clock as an exchange rate's line has it.
   if (exchange === FX_VENUE) {
@@ -88,6 +89,11 @@ function venueSession(exchange: string, { marketState, calendar, cnFixedPriceTra
     const { timeZone } = next;
     const last = lastSessionOf(exchange, now);
     if (isRegularSessionTime(exchange, now)) return { state: "open", timeZone };
+    if (exchange === "OPTIONS" && last?.close != null && optionsCloseOffsetMs > 0) {
+      const close = last.close + optionsCloseOffsetMs;
+      if (now < close) return { state: "open", timeZone };
+      return { state: "closed", next, last: { ...last, close, closingPrice: close }, timeZone };
+    }
     const fixed = cnFixedPriceTrading ? cnFixedPriceSession(exchange, last) : null;
     if (fixed && now < fixed.close) {
       if (now < fixed.open) return { state: "closed", fixedPriceOpensAt: fixed.open, next, last, timeZone };
@@ -207,7 +213,7 @@ function closeMarketOf(exchange: string, session: VenueSession): string | null {
   if (!session.last || !session.timeZone) return null;
   // An index publisher's name is no market: a session dated in New York is the US's, any other is a bare date.
   if (session.quoted) return session.timeZone === US_EXCHANGE_TIME_ZONE ? "US" : null;
-  return isUsListingExchange(exchange) || usIndexPublisherMarket(exchange) ? "US" : exchange;
+  return exchange === "OPTIONS" || isUsListingExchange(exchange) || usIndexPublisherMarket(exchange) ? "US" : exchange;
 }
 
 /**
@@ -218,7 +224,7 @@ function sessionMarketOf(exchange: string, session: VenueSession): string | null
   if (exchange === FX_VENUE) return "FX";
   if (session.quoted) return session.timeZone === US_EXCHANGE_TIME_ZONE ? "US" : null;
   if (!session.timeZone) return null;
-  return isUsListingExchange(exchange) ? "US" : exchange;
+  return exchange === "OPTIONS" || isUsListingExchange(exchange) ? "US" : exchange;
 }
 
 /** One market's session behind a report that mixes markets: its local date, and whether that session has closed. */
@@ -311,7 +317,7 @@ export function reportMarketSession(
   for (const observation of observations) {
     const exchange = canonicalExchange(observation.exchange);
     if (!exchange) continue;
-    const key = `${exchange}:${observation.marketState ?? ""}:${observation.cnFixedPriceTrading === true}`;
+    const key = `${exchange}:${observation.marketState ?? ""}:${observation.cnFixedPriceTrading === true}:${observation.optionsCloseOffsetMs ?? 0}`;
     const known = sessions.get(key) ?? venueSession(exchange, observation, now);
     const session = known ? { ...known, exchange } : null;
     if (!session) continue;
