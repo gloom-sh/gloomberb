@@ -3,10 +3,9 @@
  * installs a plugin ("Where plugins run" in PLUGINS.md explains why), so
  * anything web-capable ships this way, with no install step.
  *
- * Each entry is the package name of a devDependency, pinned by `bun.lock`, so
- * what the web app runs is a reviewed commit rather than whatever the plugin's
- * default branch happened to be at deploy time. Update one with
- * `bun update <package>`, then `bun run web:proxy-hosts` if its hosts changed.
+ * Each entry is the name of a devDependency pinned to a full commit in
+ * package.json. To update one, change its SHA and run `bun install --ignore-scripts`,
+ * then `bun run web:proxy-hosts` if its manifest's hosts changed.
  *
  * A plugin listed here must declare `"web"` in `targets`; the build fails
  * rather than shipping a pane that cannot reach its data. The rest of the
@@ -27,7 +26,7 @@ export const WEB_BUNDLED_PLUGIN_PACKAGES = [
 ] as const;
 
 /**
- * The repository each package above is installed from (`github:gloom-sh/<package>`
+ * The repository each package above is installed from (`github:gloom-sh/<package>#<commit>`
  * in package.json). Published in `plugin-manifest.json`, so the plugin directory
  * can say which installable plugins the web app really carries: a plugin that
  * declares `"web"` but is not compiled in here does not run in the browser.

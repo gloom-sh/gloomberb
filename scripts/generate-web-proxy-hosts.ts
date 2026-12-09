@@ -1,11 +1,6 @@
-import { mkdtemp, rm } from "fs/promises";
-import { tmpdir } from "os";
-import { join } from "path";
-
 import { browserBuiltinPlugins } from "../src/plugins/catalog-browser";
-import type { GloomPlugin } from "../src/types/plugin";
 import { isProxiedHost, WEB_DIRECT_HOSTS } from "../src/utils/plugin-proxy-hosts";
-import { compileWebBundledPlugins } from "./web-plugins";
+import { readWebBundledPluginMetadata } from "./web-plugins";
 
 /**
  * Writes `src/utils/plugin-proxy-hosts.json`: the hosts the web worker will
@@ -33,22 +28,9 @@ function normalizeHost(host: string, pluginId: string): string {
   return trimmed;
 }
 
-/**
- * Compiled to a scratch directory, then thrown away: this only needs each
- * plugin's declaration, and the real artifacts belong to `web:build`.
- */
-async function webBundledPlugins(): Promise<GloomPlugin[]> {
-  const scratch = await mkdtemp(join(tmpdir(), "gloom-web-plugins-"));
-  try {
-    return (await compileWebBundledPlugins(scratch)).map((entry) => entry.plugin);
-  } finally {
-    await rm(scratch, { recursive: true, force: true });
-  }
-}
-
 const byHost = new Map<string, string[]>();
 const declared: string[] = [];
-for (const plugin of [...browserBuiltinPlugins, ...await webBundledPlugins()]) {
+for (const plugin of [...browserBuiltinPlugins, ...await readWebBundledPluginMetadata()]) {
   for (const host of plugin.hosts ?? []) {
     const normalized = normalizeHost(host, plugin.id);
     declared.push(normalized);
