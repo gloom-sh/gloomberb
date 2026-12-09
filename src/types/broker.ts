@@ -81,6 +81,9 @@ export interface BrokerConnectionStatus {
   quoteData?: "realtime" | "delayed";
   /** Whether the connection's server grant currently permits trading, when reported. */
   canTrade?: boolean;
+  /** Scope and revision the local trading switch must match for this connection. */
+  tradingOptInScope?: string;
+  tradingOptInRevision?: string;
   updatedAt: number;
 }
 

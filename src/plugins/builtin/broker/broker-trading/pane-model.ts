@@ -14,7 +14,7 @@ import { trailingUnit } from "./linked-orders";
 export function subscribeTradingStatus(broker: BrokerAdapter, profile: BrokerInstanceConfig, onChange: () => void): () => void {
   const key = () => {
     const status = broker.getStatus?.(profile);
-    return JSON.stringify([status?.state, status?.mode, status?.quoteData, status?.canTrade]);
+    return JSON.stringify([status?.state, status?.mode, status?.quoteData, status?.canTrade, status?.tradingOptInScope, status?.tradingOptInRevision]);
   };
   let previous = key();
   return broker.subscribeStatus?.(profile, () => {

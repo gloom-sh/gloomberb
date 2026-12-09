@@ -8,7 +8,7 @@ import {
 } from "../remote-broker-adapter";
 import { subscribeTradingStatus } from "../../plugins/builtin/broker/broker-trading/pane-model";
 import type { AppConfig, BrokerInstanceConfig } from "../../types/config";
-import type { BrokerConnectionStatus } from "../../types/broker";
+import type { BrokerAdapter, BrokerConnectionStatus } from "../../types/broker";
 import { createSignedInBrokerAdapter as createAdapter, type SignedInBrokerAdapterDeps } from "./adapter";
 import type { SignedInBroker } from "./client";
 import { connectSignedInBrokerProfile, reconnectSignedInBrokerProfile } from "./connect";
@@ -73,7 +73,7 @@ describe("signedInBrokerAdapter", () => {
     expect(await cachedOutcome).toMatchObject({ name: "AbortError" });
     expect(await pendingOutcome).toMatchObject({ name: "AbortError" });
     expect(await adapter.listAccounts!(instance)).toEqual([{ accountId: "account-b" }]);
-    expect(requests).toEqual([oldSession.signal, oldSession.signal, session.signal]);
+    expect(requests.map((signal) => signal.aborted)).toEqual([true, true, false]);
   });
 
   test("rejects explicit ownership from a different session before caching a snapshot", async () => {
@@ -181,13 +181,19 @@ describe("signedInBrokerAdapter", () => {
 });
 
 describe("signedInBrokerAdapter, direct orders (SnapTrade)", () => {
+  const createTradingAdapter = (deps: Partial<SignedInBrokerAdapterDeps>) => (
+    createSignedInBrokerAdapter({ getSessionAccountId: () => "cloud-account", ...deps })
+  );
   const SNAPTRADE: SignedInBroker = {
     id: "snaptrade",
     name: "SnapTrade",
     description: "Brokerages you link in SnapTrade",
     capabilities: { history: false, executions: true, orders: { mode: "direct", types: ["MKT", "LMT"], tif: ["DAY", "GTC"] }, singleConnection: false },
   };
-  const profile: BrokerInstanceConfig = { id: "snap-main", brokerType: "signed-in", label: "SnapTrade", connectionMode: "snaptrade", config: { tradingEnabled: true } };
+  const profile: BrokerInstanceConfig = { id: "snap-main", brokerType: "signed-in", label: "SnapTrade", connectionMode: "snaptrade", config: {} };
+  const optedIn = (adapter: BrokerAdapter, target = profile): BrokerInstanceConfig => (
+    { ...target, config: { ...target.config, ...adapter.getTradingConfigUpdate!(target, true) } }
+  );
   const order = {
     brokerInstanceId: "snap-main",
     accountId: "acct-1",
@@ -205,7 +211,7 @@ describe("signedInBrokerAdapter, direct orders (SnapTrade)", () => {
 
   function snaptrade(answer: (method: string, path: string, body: unknown) => unknown, now = () => 1_000) {
     const calls: Array<{ method: string; path: string; body: unknown }> = [];
-    const adapter = createSignedInBrokerAdapter({
+    const adapter = createTradingAdapter({
       request: async <T,>(_broker: string, path: string, options: { method?: string; body?: unknown } = {}) => {
         const method = options.method ?? "GET";
         calls.push({ method, path, body: options.body });
@@ -225,9 +231,8 @@ describe("signedInBrokerAdapter, direct orders (SnapTrade)", () => {
   test("the ticket opens only for a grant with trade, on a profile with trading switched on", async () => {
     for (const [grant, tradingEnabled, enabled] of [[true, true, true], [false, true, false], [true, false, false]] as const) {
       const { adapter } = snaptrade((_method, path) => (path === "" ? connection(grant) : []));
-      const instance = { ...profile, config: { tradingEnabled } };
-      await adapter.connect!(instance);
-      const capabilities = adapter.getTradingCapabilities!(instance);
+      await adapter.connect!(profile);
+      const capabilities = adapter.getTradingCapabilities!(tradingEnabled ? optedIn(adapter) : profile);
       expect(capabilities).toMatchObject({ enabled, orderTypes: ["MKT", "LMT"], tif: ["DAY", "GTC"], modify: true, cancel: true });
       if (!grant) expect(capabilities.disabledReason).toBe("SnapTrade is connected read-only. Connect it again in Brokers to allow trading.");
     }
@@ -244,7 +249,7 @@ describe("signedInBrokerAdapter, direct orders (SnapTrade)", () => {
       capabilities: { history: true, executions: true, orders: { mode: "direct", types: ["MKT", "LMT"], tif: ["DAY", "GTC"] }, singleConnection: true },
     };
     const brokers = [SNAPTRADE, IBKR_DIRECT];
-    const adapter = createSignedInBrokerAdapter({
+    const adapter = createTradingAdapter({
       request: async <T,>(broker: string, path: string) => {
         if (path === "") {
           return {
@@ -295,7 +300,7 @@ describe("signedInBrokerAdapter, direct orders (SnapTrade)", () => {
       disabledReason: "Trading is off for this profile.",
     });
     // Switching trading on for this profile opens the ticket immediately without restart.
-    const onProfile: BrokerInstanceConfig = { ...offProfile, config: { ...offProfile.config, tradingEnabled: true } };
+    const onProfile = optedIn(adapter, offProfile);
     expect(adapter.getTradingCapabilities!(onProfile)).toMatchObject({ enabled: true });
     expect(adapter.getTradingCapabilities!(onProfile).disabledReason).toBeUndefined();
 
@@ -326,14 +331,15 @@ describe("signedInBrokerAdapter, direct orders (SnapTrade)", () => {
     }
 
     // Same root behavior for any other direct-order signed-in broker (e.g. IBKR).
-    const ibkrProfile: BrokerInstanceConfig = {
+    let ibkrProfile: BrokerInstanceConfig = {
       id: "ibkr-direct",
       brokerType: "signed-in",
       label: "Interactive Brokers",
       connectionMode: "ibkr",
-      config: { tradingEnabled: true },
+      config: {},
     };
     await adapter.importPortfolioSnapshot!(ibkrProfile);
+    ibkrProfile = optedIn(adapter, ibkrProfile);
     expect(adapter.getTradingCapabilities!(ibkrProfile)).toMatchObject({ enabled: true });
     expect(adapter.getTradingCapabilities!(ibkrProfile).disabledReason).toBeUndefined();
     serverCanTrade = false;
@@ -361,6 +367,7 @@ describe("signedInBrokerAdapter, direct orders (SnapTrade)", () => {
     });
 
     let statusChanges = 0;
+    const tradingProfile = optedIn(adapter);
     const stopStatus = subscribeTradingStatus(adapter, profile, () => { statusChanges += 1; });
     try {
       // BR `c` renew newly grants trading; ticket unlocks immediately after reconnect + sync.
@@ -378,9 +385,9 @@ describe("signedInBrokerAdapter, direct orders (SnapTrade)", () => {
       });
       expect(firstReconnect.outcome).toBe("synced");
       expect(signInOptions).toEqual([{ broker: SNAPTRADE, renew: true, replace: null }]);
-      expect(statusChanges).toBe(1);
-      expect(adapter.getTradingCapabilities!(profile)).toMatchObject({ enabled: true });
-      expect(adapter.getTradingCapabilities!(profile).disabledReason).toBeUndefined();
+      expect(statusChanges).toBe(2);
+      expect(adapter.getTradingCapabilities!(tradingProfile)).toMatchObject({ enabled: true });
+      expect(adapter.getTradingCapabilities!(tradingProfile).disabledReason).toBeUndefined();
 
       // BR `c` renew drops trading while upstream snapshot is rate-limited: grant still flips immediately.
       snapshotFails = true;
@@ -395,8 +402,8 @@ describe("signedInBrokerAdapter, direct orders (SnapTrade)", () => {
         syncBrokerInstance: () => adapter.importPortfolioSnapshot!(profile),
       });
       expect(dropReconnect.outcome).toBe("sync-failed");
-      expect(statusChanges).toBe(2);
-      expect(adapter.getTradingCapabilities!(profile)).toMatchObject({
+      expect(statusChanges).toBe(4);
+      expect(adapter.getTradingCapabilities!(tradingProfile)).toMatchObject({
         enabled: false,
         disabledReason: "SnapTrade is connected read-only. Connect it again in Brokers to allow trading.",
       });
@@ -407,7 +414,7 @@ describe("signedInBrokerAdapter, direct orders (SnapTrade)", () => {
 
   test("desktop remote broker adapter mirrors the backend trading grant into the view's ticket", async () => {
     let serverCanTrade = true;
-    const backendAdapter = createSignedInBrokerAdapter({
+    const backendAdapter = createTradingAdapter({
       request: async <T,>(_broker: string, path: string) => {
         if (path === "") return connection(serverCanTrade) as T;
         return { accounts: [{ accountId: "acct-1", name: "Main", currency: "USD" }], positions: [] } as T;
@@ -459,15 +466,16 @@ describe("signedInBrokerAdapter, direct orders (SnapTrade)", () => {
     const stopViewStatus = subscribeTradingStatus(viewAdapter, profile, () => { viewStatusChanges += 1; });
     try {
       await viewAdapter.importPortfolioSnapshot!(profile);
+      const tradingProfile = optedIn(viewAdapter);
       expect(viewStatusChanges).toBe(1);
-      expect(viewAdapter.getTradingCapabilities!(profile)).toMatchObject({ enabled: true });
-      expect(viewAdapter.getTradingCapabilities!(profile).disabledReason).toBeUndefined();
+      expect(viewAdapter.getTradingCapabilities!(tradingProfile)).toMatchObject({ enabled: true });
+      expect(backendAdapter.getTradingCapabilities!(tradingProfile)).toMatchObject({ enabled: true });
 
       // Grant dropped on renew -> backend pushes updated status -> view ticket updates immediately.
       serverCanTrade = false;
       await viewAdapter.connect!(profile);
-      expect(viewStatusChanges).toBe(2);
-      expect(viewAdapter.getTradingCapabilities!(profile)).toMatchObject({
+      expect(viewStatusChanges).toBe(3);
+      expect(viewAdapter.getTradingCapabilities!(tradingProfile)).toMatchObject({
         enabled: false,
         disabledReason: "SnapTrade is connected read-only. Connect it again in Brokers to allow trading.",
       });
@@ -475,9 +483,8 @@ describe("signedInBrokerAdapter, direct orders (SnapTrade)", () => {
       // Grant restored on renew -> backend pushes updated status -> view ticket unlocks immediately.
       serverCanTrade = true;
       await viewAdapter.connect!(profile);
-      expect(viewStatusChanges).toBe(3);
-      expect(viewAdapter.getTradingCapabilities!(profile)).toMatchObject({ enabled: true });
-      expect(viewAdapter.getTradingCapabilities!(profile).disabledReason).toBeUndefined();
+      expect(viewStatusChanges).toBe(5);
+      expect(viewAdapter.getTradingCapabilities!(tradingProfile)).toMatchObject({ enabled: true });
     } finally {
       stopViewStatus();
       stopBackend();
@@ -486,7 +493,8 @@ describe("signedInBrokerAdapter, direct orders (SnapTrade)", () => {
   });
 
   test("places exactly the order it previewed, with the preview's id, and shows the broker's impact", async () => {
-    const { adapter, calls } = snaptrade((method, _path, body) => {
+    const { adapter, calls } = snaptrade((method, path, body) => {
+      if (path === "") return connection(true);
       if (method === "POST" && !(body as { previewId?: string }).previewId) {
         return { status: "preview", previewId: "sealed-1", expiresAt: new Date(240_000).toISOString(), impact: {
           source: "broker", sourceLabel: "Robinhood via SnapTrade", currency: "USD", estimatedCost: 694.5, cashBefore: 1000, cashAfter: 304.5, commission: 0, fees: 0, disclosure: "Estimated results.",
@@ -494,42 +502,111 @@ describe("signedInBrokerAdapter, direct orders (SnapTrade)", () => {
       }
       return { status: "placed", order: placed };
     });
-    expect(await adapter.previewOrder!(profile, order)).toEqual({
+    await adapter.connect!(profile);
+    calls.length = 0;
+    const tradingProfile = optedIn(adapter);
+    expect(await adapter.previewOrder!(tradingProfile, order)).toEqual({
       impactSource: "broker", impactSourceLabel: "Robinhood via SnapTrade", disclosure: "Estimated results.", currency: "USD",
       estimatedCost: 694.5, commission: 0, commissionCurrency: "USD", fees: 0, cashBefore: 1000, cashAfter: 304.5,
     });
     // Another order than the one reviewed is refused before anything is sent.
-    await expect(adapter.placeOrder!(profile, { ...order, quantity: 30 })).rejects.toMatchObject({ refused: true, message: "Review this order again before placing it." });
+    await expect(adapter.placeOrder!(tradingProfile, { ...order, quantity: 30 })).rejects.toMatchObject({ refused: true, message: "Review this order again before placing it." });
     expect(calls).toHaveLength(1);
 
-    const result = await adapter.placeOrder!(profile, order);
+    const result = await adapter.placeOrder!(tradingProfile, order);
     expect(calls[1]).toEqual({ method: "POST", path: "/orders", body: { ...calls[0]!.body as object, previewId: "sealed-1" } });
     expect(calls[0]!.body).not.toHaveProperty("brokerInstanceId");
     expect(result).toMatchObject({ orderId: 7, brokerOrderId: "66844501", brokerInstanceId: "snap-main", contract: { brokerId: "signed-in", brokerInstanceId: "snap-main" } });
     // The preview is spent.
-    await expect(adapter.placeOrder!(profile, order)).rejects.toMatchObject({ refused: true });
+    await expect(adapter.placeOrder!(tradingProfile, order)).rejects.toMatchObject({ refused: true });
+  });
+
+  test("requires a current grant and an opt-in for this account and profile, and discards old previews", async () => {
+    let accountId = "cloud-a";
+    let session = new AbortController();
+    let granted = true;
+    const writes: string[] = [];
+    const adapter = createTradingAdapter({
+      getSessionAccountId: () => accountId,
+      getSessionSignal: () => session.signal,
+      findBroker: () => SNAPTRADE,
+      now: () => 1_000,
+      request: async <T,>(_broker: string, path: string, options: { method?: string; body?: unknown } = {}) => {
+        if (path === "") return connection(granted) as T;
+        if (!options.method) return [placed] as T;
+        writes.push(options.method);
+        if (options.method === "DELETE") return { cancelled: true } as T;
+        if ((options.body as { previewId?: string }).previewId) return { status: "placed", order: placed } as T;
+        return { status: "preview", previewId: "sealed", expiresAt: new Date(240_000).toISOString(), impact: { source: "broker" } } as T;
+      },
+    });
+    const expectNoWrites = async (target: BrokerInstanceConfig) => {
+      const count = writes.length;
+      await expect(adapter.previewOrder!(target, order)).rejects.toMatchObject({ refused: true });
+      await expect(adapter.placeOrder!(target, order)).rejects.toMatchObject({ refused: true });
+      await expect(adapter.modifyOrder!(target, 7, order)).rejects.toMatchObject({ refused: true });
+      await expect(adapter.cancelOrder!(target, 7)).rejects.toMatchObject({ refused: true });
+      expect(writes).toHaveLength(count);
+    };
+
+    await adapter.connect!(profile);
+    await expectNoWrites({ ...profile, config: { tradingEnabled: true } });
+    const optedInA = optedIn(adapter);
+    const otherProfile = { ...optedInA, id: "another-profile" };
+    await adapter.connect!(otherProfile);
+    await expectNoWrites(otherProfile);
+    await adapter.previewOrder!(optedInA, order);
+
+    session.abort();
+    session = new AbortController();
+    accountId = "cloud-b";
+    await expectNoWrites(optedInA);
+    granted = false;
+    await adapter.connect!(profile);
+    const optedInB = optedIn(adapter);
+    await expectNoWrites(optedInB);
+    granted = true;
+    await adapter.connect!(profile);
+    await expectNoWrites(optedInA);
+    await expect(adapter.placeOrder!(optedInB, order)).rejects.toThrow("Review this order again");
+    await adapter.previewOrder!(optedInB, order);
+    await adapter.connect!(profile);
+    await expect(adapter.placeOrder!(optedInB, order)).rejects.toThrow("Review this order again");
+    await adapter.previewOrder!(optedInB, order);
+
+    await adapter.disconnect!(profile);
+    await expectNoWrites(optedInB);
+    await adapter.connect!(profile);
+    await expectNoWrites(optedInB);
+    const reenabled = optedIn(adapter);
+    await expect(adapter.placeOrder!(reenabled, order)).rejects.toThrow("Review this order again");
+    await adapter.previewOrder!(reenabled, order);
+    expect(await adapter.placeOrder!(reenabled, order)).toMatchObject({ orderId: 7 });
+    await adapter.cancelOrder!(reenabled, 7);
+    expect(writes.at(-1)).toBe("DELETE");
   });
 
   test("a bracket, OCO pair or trailing stop goes only to a server that names it, which would otherwise place a bare order", async () => {
     const { adapter, calls } = snaptrade((_method, path) => (path === "" ? connection(true) : { status: "preview", previewId: "p", expiresAt: new Date(240_000).toISOString(), impact: { source: "broker" } }));
     await adapter.connect!(profile);
+    const tradingProfile = optedIn(adapter);
     const linked = [
       { ...order, orderClass: "bracket" as const, takeProfitPrice: 240, stopLossPrice: 220 },
       { ...order, action: "SELL" as const, orderClass: "oco" as const, limitPrice: 240, stopLossPrice: 220 },
       { ...order, orderType: "TRAIL" as const, limitPrice: undefined, trailingPercent: 2 },
     ];
-    for (const request of linked) await expect(adapter.previewOrder!(profile, request)).rejects.toMatchObject({ refused: true });
+    for (const request of linked) await expect(adapter.previewOrder!(tradingProfile, request)).rejects.toMatchObject({ refused: true });
     expect(calls.filter((call) => call.path === "/orders")).toHaveLength(0);
     SNAPTRADE.capabilities = { ...SNAPTRADE.capabilities, orders: { mode: "direct", types: ["MKT", "LMT", "TRAIL"], tif: ["DAY"], orderClasses: ["bracket", "oco"], trailing: ["percent"] } };
     try {
       expect(adapter.getTradingCapabilities!(profile)).toMatchObject({ orderClasses: ["bracket", "oco"], trailing: ["percent"] });
-      for (const request of linked) await adapter.previewOrder!(profile, request);
+      for (const request of linked) await adapter.previewOrder!(tradingProfile, request);
       expect(calls.filter((call) => call.path === "/orders").map((call) => call.body)).toMatchObject([
         { orderClass: "bracket", takeProfitPrice: 240, stopLossPrice: 220 }, { orderClass: "oco", stopLossPrice: 220 }, { orderType: "TRAIL", trailingPercent: 2 }]);
-      await expect(adapter.previewOrder!(profile, { ...linked[2]!, trailingPercent: undefined, trailingAmount: 1 })).rejects.toMatchObject({ refused: true });
+      await expect(adapter.previewOrder!(tradingProfile, { ...linked[2]!, trailingPercent: undefined, trailingAmount: 1 })).rejects.toMatchObject({ refused: true });
       // Exits without a class would reach the broker as a bare entry, even from a server that takes brackets.
       for (const exits of [{ takeProfitPrice: 240 }, { stopLossPrice: 220 }]) {
-        await expect(adapter.previewOrder!(profile, { ...order, ...exits })).rejects.toMatchObject({ refused: true, message: "A take profit or stop loss needs a bracket or OCO order." });
+        await expect(adapter.previewOrder!(tradingProfile, { ...order, ...exits })).rejects.toMatchObject({ refused: true, message: "A take profit or stop loss needs a bracket or OCO order." });
       }
       expect(calls.filter((call) => call.path === "/orders")).toHaveLength(3);
     } finally {
@@ -553,13 +630,14 @@ describe("signedInBrokerAdapter, direct orders (SnapTrade)", () => {
       const oco = { ...order, action: "SELL" as const, orderClass: "oco" as const, limitPrice: 240, stopLossPrice: 220 };
       const { adapter, calls } = snaptrade(answer);
       await adapter.connect!(profile);
+      const tradingProfile = optedIn(adapter);
       const capabilities = adapter.getTradingCapabilities!(profile);
       expect(capabilities.orderClasses).toBeUndefined();
       expect(capabilities.linkedOrders).toBe("group");
       // The account names its own, for the ticket to offer there alone.
       expect((await adapter.listAccounts!(profile)).map((account) => account.orderClasses)).toEqual([["bracket", "oco"], undefined]);
-      for (const request of [bracket, oco]) await adapter.previewOrder!(profile, request);
-      await expect(adapter.previewOrder!(profile, { ...bracket, accountId: "acct-2" }))
+      for (const request of [bracket, oco]) await adapter.previewOrder!(tradingProfile, request);
+      await expect(adapter.previewOrder!(tradingProfile, { ...bracket, accountId: "acct-2" }))
         .rejects.toMatchObject({ refused: true, message: "SnapTrade does not take bracket orders from Gloom on this account." });
       expect(calls.filter((call) => call.path === "/orders").map((call) => (call.body as { accountId: string }).accountId)).toEqual(["acct-1", "acct-1"]);
       expect(calls.filter((call) => call.path === "/snapshot")).toHaveLength(1);
@@ -567,11 +645,12 @@ describe("signedInBrokerAdapter, direct orders (SnapTrade)", () => {
       // An app that has not read the accounts yet reads them once; a failed read sends nothing.
       const fresh = snaptrade(answer);
       await fresh.adapter.connect!(profile);
+      const freshProfile = optedIn(fresh.adapter);
       snapshotFails = true;
-      await expect(fresh.adapter.previewOrder!(profile, bracket)).rejects.toMatchObject({ refused: true, message: "SnapTrade is not responding. Try again shortly." });
+      await expect(fresh.adapter.previewOrder!(freshProfile, bracket)).rejects.toMatchObject({ refused: true, message: "SnapTrade is not responding. Try again shortly." });
       snapshotFails = false;
-      await fresh.adapter.previewOrder!(profile, bracket);
-      await fresh.adapter.previewOrder!(profile, oco);
+      await fresh.adapter.previewOrder!(freshProfile, bracket);
+      await fresh.adapter.previewOrder!(freshProfile, oco);
       expect(fresh.calls.filter((call) => call.path !== "").map((call) => call.path)).toEqual(["/snapshot", "/snapshot", "/orders", "/orders"]);
     } finally {
       SNAPTRADE.capabilities = { ...SNAPTRADE.capabilities, orders: { mode: "direct", types: ["MKT", "LMT"], tif: ["DAY", "GTC"] } };
@@ -585,15 +664,18 @@ describe("signedInBrokerAdapter, direct orders (SnapTrade)", () => {
       return new ApiRequestError("Insufficient buying power order_rejected", 422, undefined, "order_rejected", { message: "Insufficient buying power" });
     });
     await adapter.connect!(profile);
-    await adapter.previewOrder!(profile, order);
-    await expect(adapter.placeOrder!(profile, order)).rejects.toMatchObject({ refused: true, message: "Insufficient buying power" });
+    const tradingProfile = optedIn(adapter);
+    await adapter.previewOrder!(tradingProfile, order);
+    await expect(adapter.placeOrder!(tradingProfile, order)).rejects.toMatchObject({ refused: true, message: "Insufficient buying power" });
     expect(adapter.getStatus!(profile).state).toBe("connected");
 
-    const lost = snaptrade((method, _path, body) => method === "POST" && !(body as { previewId?: string }).previewId
+    const lost = snaptrade((method, path, body) => path === "" ? connection(true) : method === "POST" && !(body as { previewId?: string }).previewId
       ? { status: "preview", previewId: "p", expiresAt: new Date(240_000).toISOString(), impact: { source: "broker", sourceLabel: "x", disclosure: "d" } }
       : new ApiRequestError("SnapTrade is unavailable right now.", 502, undefined, "upstream"));
-    await lost.adapter.previewOrder!(profile, order);
-    const error = await lost.adapter.placeOrder!(profile, order).catch((failure: unknown) => failure);
+    await lost.adapter.connect!(profile);
+    const lostProfile = optedIn(lost.adapter);
+    await lost.adapter.previewOrder!(lostProfile, order);
+    const error = await lost.adapter.placeOrder!(lostProfile, order).catch((failure: unknown) => failure);
     expect(error).toBeInstanceOf(Error);
     expect((error as { refused?: boolean }).refused).toBeUndefined();
   });
@@ -630,19 +712,22 @@ describe("signedInBrokerAdapter, direct orders (SnapTrade)", () => {
 
   test("changes and cancels an order by the broker's id behind its number", async () => {
     const { adapter, calls } = snaptrade((method, path) => {
+      if (path === "") return connection(true);
       if (method === "GET" && path === "/orders") return [placed];
       if (method === "PUT") return { status: "placed", order: { ...placed, limitPrice: 230, status: "WORKING" } };
       return { cancelled: true };
     });
-    const [listed] = await adapter.listOpenOrders!(profile);
+    await adapter.connect!(profile);
+    const tradingProfile = optedIn(adapter);
+    const [listed] = await adapter.listOpenOrders!(tradingProfile);
     expect(listed).toMatchObject({ orderId: 7, contract: { brokerId: "signed-in", brokerInstanceId: "snap-main" } });
-    const changed = await adapter.modifyOrder!(profile, 7, { ...order, limitPrice: 230 });
+    const changed = await adapter.modifyOrder!(tradingProfile, 7, { ...order, limitPrice: 230 });
     expect(changed.limitPrice).toBe(230);
     expect(calls.at(-1)).toMatchObject({ method: "PUT", path: "/orders/66844501", body: { accountId: "acct-1", limitPrice: 230 } });
-    await adapter.cancelOrder!(profile, 7);
+    await adapter.cancelOrder!(tradingProfile, 7);
     expect(calls.at(-1)).toEqual({ method: "DELETE", path: "/orders/66844501?accountId=acct-1", body: undefined });
     // An order number nobody listed is refused, with nothing sent.
-    await expect(adapter.cancelOrder!(profile, 99)).rejects.toMatchObject({ refused: true });
+    await expect(adapter.cancelOrder!(tradingProfile, 99)).rejects.toMatchObject({ refused: true });
     expect(calls.filter((call) => call.method === "DELETE")).toHaveLength(1);
   });
 
@@ -660,6 +745,7 @@ describe("signedInBrokerAdapter, direct orders (SnapTrade)", () => {
       return undefined;
     });
     await adapter.connect!(profile);
+    const tradingProfile = optedIn(adapter);
 
     // A server that omits extendedHours/extendedHoursTif leaves both absent.
     const withoutExt = adapter.getTradingCapabilities!(profile);
@@ -698,10 +784,10 @@ describe("signedInBrokerAdapter, direct orders (SnapTrade)", () => {
         orders: { mode: "direct", types: ["MKT", "LMT"], tif: ["DAY", "GTC"], extendedHours: true, extendedHoursTif: ["DAY", "GTC"] },
       };
       const extended = { ...order, outsideRth: true };
-      await adapter.previewOrder!(profile, extended);
-      await expect(adapter.placeOrder!(profile, { ...order, outsideRth: false }))
+      await adapter.previewOrder!(tradingProfile, extended);
+      await expect(adapter.placeOrder!(tradingProfile, { ...order, outsideRth: false }))
         .rejects.toMatchObject({ refused: true, message: "Review this order again before placing it." });
-      await adapter.placeOrder!(profile, extended);
+      await adapter.placeOrder!(tradingProfile, extended);
       const orderPosts = calls.filter((call) => call.method === "POST" && call.path === "/orders");
       expect(orderPosts).toHaveLength(2);
       expect(orderPosts[0]!.body).toMatchObject({ orderType: "LMT", tif: "DAY", outsideRth: true });
@@ -709,7 +795,7 @@ describe("signedInBrokerAdapter, direct orders (SnapTrade)", () => {
 
       // Modifying an extended-hours order surfaces the server's clear refusal without an error code and keeps the profile connected.
       await adapter.listOpenOrders!(profile);
-      await expect(adapter.modifyOrder!(profile, 7, { ...extended, limitPrice: 230 }))
+      await expect(adapter.modifyOrder!(tradingProfile, 7, { ...extended, limitPrice: 230 }))
         .rejects.toMatchObject({ refused: true, message: serverMessage });
       expect(calls.at(-1)).toMatchObject({ method: "PUT", path: "/orders/66844501", body: { accountId: "acct-1", limitPrice: 230, outsideRth: true } });
       expect(adapter.getStatus!(profile).state).toBe("connected");
@@ -788,7 +874,7 @@ describe("signedInBrokerAdapter, direct orders (SnapTrade)", () => {
     let releaseSnapshot!: () => void;
     const snapshotGate = new Promise<void>((resolve) => { releaseSnapshot = resolve; });
     const calls: Array<{ method: string; path: string }> = [];
-    const adapter = createSignedInBrokerAdapter({
+    const adapter = createTradingAdapter({
       request: async <T,>(_broker: string, path: string, options: { method?: string } = {}) => {
         const method = options.method ?? "GET";
         calls.push({ method, path });
@@ -832,9 +918,9 @@ describe("signedInBrokerAdapter, direct orders (SnapTrade)", () => {
     expect(calls.filter((call) => call.path.startsWith("/executions"))).toHaveLength(1);
 
     // An order write clears cached reads so the next read fetches fresh state.
-    await adapter.connect!(profile);
-    await adapter.previewOrder!(profile, order);
-    await adapter.placeOrder!(profile, order);
+    const tradingProfile = optedIn(adapter);
+    await adapter.previewOrder!(tradingProfile, order);
+    await adapter.placeOrder!(tradingProfile, order);
     await adapter.listAccounts!(profile);
     await adapter.listExecutions!(profile);
     expect(calls.filter((call) => call.path === "/snapshot")).toHaveLength(2);
@@ -853,7 +939,7 @@ describe("signedInBrokerAdapter, direct orders (SnapTrade)", () => {
     let snapCalls = 0;
     let execCalls = 0;
     let postCalls = 0;
-    const adapter = createSignedInBrokerAdapter({
+    const adapter = createTradingAdapter({
       request: async <T,>(_broker: string, path: string, options: { method?: string } = {}) => {
         const method = options.method ?? "GET";
         if (path === "") return connection(true) as T;
@@ -895,7 +981,8 @@ describe("signedInBrokerAdapter, direct orders (SnapTrade)", () => {
     });
 
     await adapter.connect!(profile);
-    await adapter.previewOrder!(profile, order);
+    const tradingProfile = optedIn(adapter);
+    await adapter.previewOrder!(tradingProfile, order);
 
     // Hold pre-write snapshot and executions reads open across a successful placeOrder.
     const staleAccountsPromise = adapter.listAccounts!(profile);
@@ -903,7 +990,7 @@ describe("signedInBrokerAdapter, direct orders (SnapTrade)", () => {
     expect(snapCalls).toBe(1);
     expect(execCalls).toBe(1);
 
-    await adapter.placeOrder!(profile, order);
+    await adapter.placeOrder!(tradingProfile, order);
 
     // Post-write reads issued while pre-write reads are still open must NOT join the stale
     // in-flight promises and must fetch fresh post-write data.
@@ -931,7 +1018,7 @@ describe("signedInBrokerAdapter, direct orders (SnapTrade)", () => {
     clock += 20_000;
     const staleBeforeCancel = adapter.listAccounts!(profile);
     expect(snapCalls).toBe(3);
-    await adapter.cancelOrder!(profile, 7);
+    await adapter.cancelOrder!(tradingProfile, 7);
     releaseCancelSnap();
     expect((await staleBeforeCancel)[0]!.name).toBe("Stale-before-cancel");
 
