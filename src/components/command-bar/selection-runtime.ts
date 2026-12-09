@@ -14,6 +14,7 @@ import {
   rootEnterSelection,
 } from "./routes/root/selection";
 import { activatePickerSelectionAction } from "./picker-activation";
+import { applyBaseCurrency } from "./routes/base-currency";
 import type { RunRootRow } from "./routes/root/search-report";
 import type { ShortcutIntent } from "./routes/root/shortcuts";
 
@@ -51,7 +52,7 @@ export function useCommandBarSelectionRuntime({
   runRootRow,
   searchPending,
 }: UseCommandBarSelectionRuntimeOptions) {
-  const { activeTickerSymbol, state: { config: { layout: stateConfigLayout } }, stateRef, visibleListStateRef } = env;
+  const { activeTickerSymbol, dispatch, persistConfig, state: { config: { layout: stateConfigLayout } }, stateRef, visibleListStateRef } = env;
   const {
     currentRoute,
     currentRouteRef,
@@ -295,6 +296,13 @@ export function useCommandBarSelectionRuntime({
           pluginRegistry,
           route: currentRoute,
           selectedId: selected.id,
+          setBaseCurrency: (code) => applyBaseCurrency({
+            dispatch,
+            getState: () => stateRef.current,
+            notify: (body, notice) => { pluginRegistry.notify({ body, ...notice }); },
+            persistConfig,
+            typed: code,
+          }),
         });
         return;
       }
@@ -318,8 +326,10 @@ export function useCommandBarSelectionRuntime({
     closeAll,
     collectionWorkflowActions,
     currentRoute,
+    dispatch,
     executeCollectionCommand,
     openInlineConfirm,
+    persistConfig,
     persistLayoutChange,
     pluginRegistry,
     resolveImmediateRootSelection,

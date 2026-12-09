@@ -93,6 +93,7 @@ import {
 import { QUICK_ADD_KEY, QuickAddTickerInput, type QuickAddCollectionKind } from "../quick-add";
 import { usePositionsImport } from "../positions-import";
 import { brokerAddOffered, startBrokerAdd } from "../../../broker/broker-manager/add-request";
+import { BASE_CURRENCY_TITLE } from "../../../../../components/command-bar/routes/base-currency";
 import { delistingLabel } from "../../../../../market-data/quotes/delisting";
 import {
   buildTrackedCurrencies,
@@ -870,6 +871,10 @@ export function PortfolioListPane({ focused, width, height }: PaneProps) {
     { id: "import-positions", label: t("Import Positions…"), onSelect: positionsImport.start },
     ...(offersBroker ? [{ id: "import-from-broker", label: t("Import from Broker…"), onSelect: startBrokerAdd }] : []),
   ], [offersBroker, offersImport, positionsImport.start]);
+  // The app's base currency, which manual portfolios total in: the command bar's Base Currency picker, run by name.
+  usePaneMenuItems("portfolio-list-base-currency", () => isPortfolioTab ? [
+    { id: "base-currency", label: t("Base Currency…"), onSelect: () => getSharedRegistry()?.runCommandBarQuery(BASE_CURRENCY_TITLE) },
+  ] : null, [isPortfolioTab]);
   useCollectionEarningsMenu({
     portfolio: currentPortfolio,
     watchlist: currentWatchlist,

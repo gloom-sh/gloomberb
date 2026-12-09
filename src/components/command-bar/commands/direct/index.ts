@@ -22,6 +22,7 @@ import type { AppConfig, BrokerInstanceConfig } from "../../../../types/config";
 import { requestFeedbackDialog } from "../../../feedback-dialog";
 import type { OpenInlineConfirm } from "../../routing/confirm";
 import { HEADER_MARKET_SEARCH } from "../../../../core/state/app/command-bar-launch";
+import { applyBaseCurrency, buildBaseCurrencyPickerRoute } from "../../routes/base-currency";
 import {
   isRouteCommandId,
   routeCommandIdToScreen,
@@ -366,6 +367,14 @@ export function runDirectCommandAction(options: {
     }
     case "header-market":
       openModeRoute("ticker-search", arg, HEADER_MARKET_SEARCH);
+      return;
+    case "base-currency":
+      // `Base Currency EUR` sets it at once; a name or a typo is refused with the code it may mean, the bar left open.
+      if (arg.trim()) {
+        if (applyBaseCurrency({ dispatch, getState, notify, persistConfig, typed: arg })) closeAll({ revertThemePreview: false });
+        return;
+      }
+      pushRoute(buildBaseCurrencyPickerRoute(state.config.baseCurrency));
       return;
     case "toggle-value-flashing": {
       const enabled = !state.config.valueFlashingEnabled;

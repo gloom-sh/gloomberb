@@ -279,6 +279,11 @@ export function createSystemCliCommands(): CliCommandDef[] {
         title: "Editable keys",
         lines: [`${EDITABLE_CONFIG_KEYS.join(", ")}, and keybindings.*`],
       }, {
+        title: "Base currency",
+        lines: [
+          "Manual portfolios total and convert into baseCurrency, USD until it is set; a portfolio created with --currency keeps its own. baseCurrency takes an ISO 4217 code in any case. In the app, Base Currency in the command bar or the portfolio pane menu sets it.",
+        ],
+      }, {
         title: "Time zone",
         lines: [
           "Times print on one clock everywhere: timezone when it is set, else the system's zone, and each names its zone (SGT, ET, UTC). timezone takes an IANA zone name such as Asia/Tokyo or America/New_York; none goes back to the system's zone. Trading days keep their market's date, and a day defined in UTC (a 00:00 UTC bar) says so. Pictures (shot) read on timezone, else UTC. JSON and CSV keep the raw UTC values.",

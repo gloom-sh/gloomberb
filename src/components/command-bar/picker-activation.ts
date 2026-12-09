@@ -18,6 +18,7 @@ export function activatePickerSelectionAction({
   pluginRegistry,
   route,
   selectedId,
+  setBaseCurrency,
 }: {
   closeAll: (options?: { revertThemePreview?: boolean }) => void;
   collectionWorkflowActions: CommandBarCollectionWorkflowActions;
@@ -33,6 +34,8 @@ export function activatePickerSelectionAction({
   pluginRegistry: PluginRegistry;
   route: CommandBarPickerRoute;
   selectedId: string;
+  /** Sets and saves the base currency, saying so; false when the code is refused. */
+  setBaseCurrency: (code: string) => boolean;
 }): void {
   const option = route.options.find((entry) => entry.id === selectedId);
   if (!option || option.disabled) return;
@@ -80,6 +83,9 @@ export function activatePickerSelectionAction({
       }));
       return;
     }
+    case "base-currency":
+      if (setBaseCurrency(option.id)) closeAll({ revertThemePreview: false });
+      return;
     case "collection-target": {
       const commandId = String(route.payload?.commandId ?? "");
       const symbol = String(route.payload?.symbol ?? "");

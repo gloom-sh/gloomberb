@@ -220,15 +220,15 @@ export function buildImmediateRootSelection(options: RootSelectionCommandOptions
     };
   }
 
-  if (match.command.id === "language") {
+  if (match.command.id === "language" || match.command.id === "base-currency") {
     return {
       id: `command:${match.command.id}`,
       label: match.command.label,
       detail: match.command.description,
       category: match.command.category,
       kind: "command",
-      right: match.arg || match.command.prefix,
-      shortcutQuery: match.command.prefix,
+      right: match.arg || match.command.prefix || undefined,
+      shortcutQuery: match.command.prefix || undefined,
       action: () => options.runDirectCommand(match.command, match.arg),
     };
   }

@@ -159,6 +159,22 @@ export function buildBuiltInWorkflowRoute(options: {
         route.fields.splice(nameIndex >= 0 ? nameIndex : route.fields.length, 0, field);
         route.values.owner = owner.value;
       }
+      // A paper portfolio totals in the base currency, or in the one typed, as `portfolio create --currency` makes it;
+      // a broker's comes from its account.
+      if (route.kind === "workflow") {
+        const nameIndex = route.fields.findIndex((field) => field.id === "name");
+        route.fields.splice(nameIndex >= 0 ? nameIndex + 1 : route.fields.length, 0, {
+          id: "currency",
+          label: "Currency",
+          type: "text",
+          // What a blank field saves.
+          placeholder: config.baseCurrency,
+          description: "What its totals convert into. Blank is the base currency.",
+          required: false,
+          dependsOn: [{ key: "source", value: "manual" }],
+        });
+        route.values.currency = "";
+      }
       return { kind: "route", route };
     }
 

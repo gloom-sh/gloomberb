@@ -85,6 +85,20 @@ export function readBaseCurrency(typed: string): BaseCurrencyReading {
 }
 
 /**
+ * The config with its base currency set to what was typed, as the app's Base
+ * Currency setting and `config set baseCurrency` read it (`eur` is EUR), or why
+ * it cannot be: a name, a sign, a metal or a typo changes nothing.
+ */
+export function withBaseCurrency<T extends { baseCurrency: string }>(
+  config: T,
+  typed: string,
+): { config: T; code: string } | { error: string } {
+  const reading = readBaseCurrency(typed);
+  if (!("code" in reading)) return { error: reading.error };
+  return { config: config.baseCurrency === reading.code ? config : { ...config, baseCurrency: reading.code }, code: reading.code };
+}
+
+/**
  * A base currency as it was saved, as the setting reads it now: a code in
  * capitals, and a name or sign an older version stored (`Canadian dollar`,
  * `CA$`, `cad`) as the one code it stands for. Anything else stays as saved,
