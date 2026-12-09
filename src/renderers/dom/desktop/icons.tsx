@@ -25,6 +25,14 @@ const ICONS: Record<IconName, ReactNode> = {
       <circle cx="6" cy="9.55" r=".82" fill="currentColor" />
     </>
   ),
+  // An i in a ring: what a thing does with your data, said in full on a press.
+  info: (
+    <>
+      <circle cx="6" cy="6" r="4.6" stroke="currentColor" strokeWidth="1.1" />
+      <path d="M6 5.5v3" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" />
+      <circle cx="6" cy="3.6" r=".75" fill="currentColor" />
+    </>
+  ),
   close: <path d="M3 3L9 9M9 3L3 9" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />,
   zap: <path d="M7.1 1.2 2.7 6.5h3.1l-.7 4.3 4.4-5.5H6.4l.7-4.1Z" fill="currentColor" />,
   sqrt: <path d="M1.5 6.6h1.6l1.8 3.6L7.6 2h3" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" strokeLinejoin="round" />,

@@ -1,4 +1,4 @@
-import { Icon, IconButton } from "../../../../components";
+import { Button, Icon, IconButton } from "../../../../components";
 import { CompanyLogoMark } from "../../../../components/company-logo";
 import { NATIVE_CLIP_STYLE } from "../../../../components/ui/clip-style";
 import { useThemeColors } from "../../../../theme/theme-context";
@@ -11,6 +11,9 @@ import type { ASKGSignal } from "./signals";
  * to ask about, what is happening in them today (signals.ts), and questions
  * to start from (starters.ts). Each is one press away from an answer, and a
  * card says only what its own line does not: no label repeats it.
+ * A profile that holds nothing is told what its positions would add, with
+ * the ways to bring them in. The head of the signals opens what Ask sends
+ * (data-explained.tsx), which is also where the data signals are turned off.
  * Desktop only, laid out in CSS from the tokens.
  */
 
@@ -34,6 +37,40 @@ const DOT_STYLE = { width: "6px", height: "6px", borderRadius: "var(--gloom-radi
 
 const PLAN_NAMES = { plus: "Plus", pro: "Pro" } as const;
 const LOCK_STYLE = { gap: "var(--gloom-space-xs)" } as const;
+/** A card across both columns that is read, not pressed: its buttons are. */
+const POSITIONS_STYLE = { ...ASK_CARD_STYLE, gridColumn: "1 / -1", padding: "var(--gloom-space-md)", gap: "var(--gloom-space-sm)", minWidth: 0 } as const;
+const POSITIONS_WORDS_STYLE = { gap: "var(--gloom-space-xs)", minWidth: 0 } as const;
+const POSITIONS_LINE_STYLE = { display: "block" } as const;
+
+/** The Gloom Cloud plugin's setting that hides the card about positions. */
+export const ASK_POSITIONS_CARD_SETTING = "askPositionsCard";
+
+/** What bringing positions in offers; null where a way is not on offer. */
+export interface AskPositionsOffer {
+  /** Adds a broker account. Null where the app has no Brokers pane. */
+  onConnect: (() => void) | null;
+  /** Imports a broker's positions export. */
+  onImport: () => void;
+  /** The person does not want the card. */
+  onHide: () => void;
+}
+
+function PositionsCard({ offer }: { offer: AskPositionsOffer }) {
+  const colors = useThemeColors();
+  return (
+    <Box flexDirection="row" alignItems="center" data-gloom-role="askg-positions" style={POSITIONS_STYLE}>
+      <Box flexDirection="column" flexGrow={1} flexShrink={1} style={POSITIONS_WORDS_STYLE}>
+        <Text fg={colors.textBright} attributes={TextAttributes.BOLD} selectable={false} style={NAME_STYLE}>Connect your positions</Text>
+        <Text fg={colors.textDim} wrapText selectable={false} style={POSITIONS_LINE_STYLE}>
+          Signals then lead with what you hold, and answers can read your portfolio.
+        </Text>
+      </Box>
+      {offer.onConnect ? <Button label="Connect a broker" variant="primary" onPress={offer.onConnect} /> : null}
+      <Button label="Import CSV" variant={offer.onConnect ? "secondary" : "primary"} onPress={offer.onImport} />
+      <IconButton icon="close" label="Hide" color={colors.textMuted} onPress={offer.onHide} />
+    </Box>
+  );
+}
 
 function SignalCard({ signal, onAsk, onUnlock }: {
   signal: ASKGSignal;
@@ -102,7 +139,8 @@ export function AskFirstLook({
   onAsk,
   onAskAbout,
   onUnlock,
-  onDataSignalsOff,
+  positions,
+  onExplain,
 }: {
   /** The person's names, to ask about with one press. */
   names: ReadonlyArray<{ symbol: string; name: string | null }>;
@@ -116,8 +154,10 @@ export function AskFirstLook({
   onAskAbout: (symbol: string) => void;
   /** A card whose figures need a plan was pressed. */
   onUnlock: (plan: "plus" | "pro") => void;
-  /** Turns the signals from Gloom's data off: the head offers it under the pointer while one is shown. */
-  onDataSignalsOff: () => void;
+  /** The profile holds nothing: what its positions would add, and the ways to bring them in. Null once it holds something or the card was hidden. */
+  positions: AskPositionsOffer | null;
+  /** Opens what Ask sends, where the data signals are also turned off and on. */
+  onExplain: () => void;
 }) {
   const colors = useThemeColors();
   return (
@@ -143,19 +183,16 @@ export function AskFirstLook({
           ))}
         </Box>
       ) : null}
-      {signals.length > 0 ? (
+      {signals.length > 0 || positions ? (
         <Box flexDirection="column" flexShrink={0} data-gloom-role="askg-signals">
-          <Box flexDirection="row" alignItems="center" data-gloom-reveal-scope="true" style={HEAD_STYLE}>
+          <Box flexDirection="row" alignItems="center" style={HEAD_STYLE}>
             <Box style={DOT_STYLE} />
             <Text fg={colors.textDim} selectable={false} style={ASK_LABEL_STYLE}>Signals</Text>
-            {signals.some((signal) => signal.kind === "data") ? (
-              <Box flexShrink={0} data-gloom-reveal="hover">
-                <IconButton icon="close" label="Turn off data signals: your tickers are no longer sent" onPress={onDataSignalsOff} />
-              </Box>
-            ) : null}
+            <IconButton icon="info" label="What Ask sends" hasPopup="dialog" color={colors.textMuted} onPress={onExplain} />
           </Box>
           <Box style={GRID_STYLE}>
             {signals.map((signal) => <SignalCard key={signal.id} signal={signal} onAsk={onAsk} onUnlock={onUnlock} />)}
+            {positions ? <PositionsCard offer={positions} /> : null}
           </Box>
         </Box>
       ) : null}
