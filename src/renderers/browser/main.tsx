@@ -109,7 +109,6 @@ async function boot(): Promise<void> {
   const externalPlugins = await bundledPlugins;
   // Its writes join the pending persistence the page flushes when it is hidden or left.
   const resources = await savedResources;
-  if (externalPlugins === null) return;
   const deepLinkBridge = createBrowserDeepLinkBridge();
   installBrowserAppBadgeHost();
   setAppActive(isBrowserAppActive());

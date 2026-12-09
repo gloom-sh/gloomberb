@@ -24,6 +24,7 @@ function bundledDescriptors(): readonly WebBundledPluginDescriptor[] {
 /** What each browser says when the module file itself could not be fetched, as opposed to a module that loaded and threw. */
 const MODULE_FETCH_FAILURE = /dynamically imported module|importing a module script failed/i;
 const RETRY_DELAY_MS = 1_000;
+const RELOAD_GRACE_MS = 500;
 const RELOAD_KEY = "gloomberb.web.bundled-plugins-reloaded";
 
 type ModuleImporter = (url: string) => Promise<unknown>;
@@ -40,7 +41,7 @@ const browserReload: ReloadHost = {
   reload() { window.location.reload(); },
 };
 
-function recoverModuleFetch(failed: boolean, host: ReloadHost): boolean {
+function requestModuleFetchReload(failed: boolean, host: ReloadHost): boolean {
   try {
     const storage = host.storage;
     if (!failed) {
@@ -95,7 +96,7 @@ export async function loadWebBundledPlugins(
     retryDelayMs?: number;
     reloadHost?: ReloadHost;
   } = {},
-): Promise<LoadedExternalPlugin[] | null> {
+): Promise<LoadedExternalPlugin[]> {
   if (descriptors.length === 0) return [];
 
   const hostReady = installPluginHostModules();
@@ -107,7 +108,9 @@ export async function loadWebBundledPlugins(
   }));
 
   const fetchFailed = results.some((result) => result.status === "rejected" && MODULE_FETCH_FAILURE.test(errorMessage(result.reason)));
-  if (recoverModuleFetch(fetchFailed, reloadHost)) return null;
+  if (requestModuleFetchReload(fetchFailed, reloadHost)) {
+    await new Promise((resolve) => setTimeout(resolve, RELOAD_GRACE_MS));
+  }
 
   return skipDuplicatePluginIds(results.map((result, index) => {
     const descriptor = descriptors[index]!;

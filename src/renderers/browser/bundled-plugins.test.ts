@@ -55,15 +55,15 @@ test("reloads once to get a new build when the old bundle is gone", async () => 
       return { default: updated };
     },
   };
-  expect(await loadWebBundledPlugins([bundle], options)).toBeNull();
+  await loadWebBundledPlugins([bundle], options);
   expect(reloadHost.reloads).toBe(1);
   expect(await loadWebBundledPlugins([updated], options)).toEqual([{ plugin: updated, path: updated.url }]);
   expect(reloadHost.reloads).toBe(1);
-  expect(await loadWebBundledPlugins([bundle], options)).toBeNull();
+  await loadWebBundledPlugins([bundle], options);
   expect(reloadHost.reloads).toBe(2);
 });
 
-test("a bundle still missing after restart stays in the catalog with a pane for the error", async () => {
+test("if reload returns without navigating, boot gets healthy plugins and error panes", async () => {
   const reloadHost = navigation();
   const options = {
     retryDelayMs: 0, reloadHost,
@@ -72,14 +72,15 @@ test("a bundle still missing after restart stays in the catalog with a pane for 
       return { default: healthy };
     },
   };
-  expect(await loadWebBundledPlugins([bundle, healthy], options)).toBeNull();
   const entries = await loadWebBundledPlugins([bundle, healthy], options);
   expect(reloadHost.reloads).toBe(1);
-  expect(entries?.[0]?.error).toContain("Failed to fetch dynamically imported module");
-  expect(entries?.[1]).toEqual({ plugin: healthy, path: healthy.url });
-  const plugin = getBrowserPlugins(entries ?? []).find((entry) => entry.id === bundle.id);
+  expect(entries[0]?.error).toContain("Failed to fetch dynamically imported module");
+  expect(entries[1]).toEqual({ plugin: healthy, path: healthy.url });
+  const plugin = getBrowserPlugins(entries).find((entry) => entry.id === bundle.id);
   expect(plugin?.panes?.map((pane) => pane.id)).toEqual(bundle.panes);
   expect(plugin?.paneTemplates?.map((template) => template.paneId)).toEqual(bundle.panes);
+  await loadWebBundledPlugins([bundle, healthy], options);
+  expect(reloadHost.reloads).toBe(1);
 });
 
 test("a plugin evaluation error does not retry or reload the page", async () => {
@@ -94,5 +95,5 @@ test("a plugin evaluation error does not retry or reload the page", async () => 
   });
   expect(attempts).toBe(1);
   expect(reloadHost.reloads).toBe(0);
-  expect(entries?.[0]?.error).toBe("Initialization failed");
+  expect(entries[0]?.error).toBe("Initialization failed");
 });
