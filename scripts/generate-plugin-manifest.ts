@@ -53,13 +53,15 @@ if (missingIcons.length > 0) {
 const { devDependencies = {} } = (await Bun.file(new URL("../package.json", import.meta.url)).json()) as {
   devDependencies?: Record<string, string>;
 };
-const misnamedWebPlugins = manifest.webBundled.filter(
-  (repo) => devDependencies[repo.slice(repo.indexOf("/") + 1)] !== `github:${repo}`,
-);
+const invalidWebPluginPins = manifest.webBundled.filter((repo) => {
+  const dependency = devDependencies[repo.slice(repo.indexOf("/") + 1)];
+  const pinnedRepo = /^github:([^#]+)#[0-9a-fA-F]{40}$/.exec(dependency ?? "")?.[1];
+  return pinnedRepo !== repo;
+});
 
-if (misnamedWebPlugins.length > 0) {
+if (invalidWebPluginPins.length > 0) {
   console.error(
-    `Plugins compiled into the web app whose package is not installed from the repository published for it: ${misnamedWebPlugins.join(", ")}\n` +
+    `Web-bundled plugins not pinned to a full commit SHA from their published repository: ${invalidWebPluginPins.join(", ")}\n` +
       "Check WEB_BUNDLED_PLUGIN_REPOS in src/plugins/web-bundled.ts against devDependencies in package.json.",
   );
   process.exit(1);
