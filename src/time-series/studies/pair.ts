@@ -1,6 +1,6 @@
 import type { ChartStudySpec, ResolvedSeries, TimeSeriesPoint } from "../types";
 import { isFiniteNumber } from "../../utils/guards";
-import { alignedDerivedSamples, derivedPoint, outputSeries, sharedFrequency, sharedHistoryResolution, studyPeriod } from "./shared";
+import { alignedDerivedSamples, derivedPoint, outputSeries, sharedFrequency, sharedHistoryResolution, studyPeriod, usesAsOfCarry } from "./shared";
 import { derivedValueDecimals, isPriceGroup, PLAIN_RATIO_UNIT, percentBasisPointRatioScale, ratioUnit } from "./units";
 
 interface PairedSample {
@@ -49,6 +49,8 @@ export function resolvePairStudy(
     // stated as a future's unit is; a plain ratio keeps its own decimals.
     const convertedPrice = ratioStudy && isPriceGroup(outputUnit.unitGroup);
     const valueDecimals = !ratioStudy || convertedPrice ? derivedValueDecimals([left, right], points) : undefined;
+    const pairInputs = [left, right];
+    const asOfCarry = pairInputs.some((entry) => usesAsOfCarry(entry, pairInputs));
     return [outputSeries(spec, left, {
       ...(convertedPrice ? { statedUnit: outputUnit.unit, priceAssetCategory: null } : {}),
       ...(valueDecimals !== undefined ? { valueDecimals } : {}),
@@ -61,11 +63,10 @@ export function resolvePairStudy(
       color,
       unit: outputUnit.unit,
       unitGroup: outputUnit.unitGroup,
-      // Pair formulas are calculated with as-of carry on the union of both
-      // inputs' event dates. Their value is therefore piecewise constant until
-      // either input changes, even when an input is displayed as columns.
-      style: "step",
-      interpolation: "step-after",
+      // Only step-after / available-at inputs produce a step function; observation
+      // pairs align on shared dates and draw as a continuous line.
+      style: asOfCarry ? "step" : "line",
+      interpolation: asOfCarry ? "step-after" : "none",
       axis: "left",
       nativeFrequency: sharedFrequency([left, right]),
       historyResolution: sharedHistoryResolution([left, right]),

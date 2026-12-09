@@ -34,8 +34,10 @@ const historyTarget = (row: CdxRow): CreditHistoryTarget => ({
 
 function IndexDetail({ row, width, height, focused }: { row: CdxRow; width: number; height: number; focused: boolean }) {
   const { index, year, day, rank } = row;
-  // While today trades the moves run to the last complete day, which the 1D says.
-  const through = day.partial && day.changeDate ? `to ${day.changeDate}` : undefined;
+  // While today trades the moves are intraday so far; if an older server dates them to an earlier day, name it.
+  const through = day.partial
+    ? day.changeDate && day.changeDate !== index.date ? `to ${day.changeDate}` : "so far"
+    : undefined;
   // The rank sits beside what it ranks: HY and EM's spread equivalent, not their price.
   const rankOnSpreadEq = rank.basis === "spread-eq";
   const spreadDetail = [...(rankOnSpreadEq ? [formatSpreadRank(rank)] : []),

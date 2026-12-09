@@ -100,9 +100,17 @@ const OBLIGATION_NOISE = new Set([
 
 /**
  * What only a bond's own description carries: a currency and coupon leading it (`EUR 1,125 GLENCORE
- * CAPITA (REGS/32) 20-2028`), a coupon written as a percent (`1,208%16-031128 EMTN`, `ALSTOM 0PCT21 11012029`).
+ * CAPITA (REGS/32) 20-2028`), a coupon written as a percent (`1,208%16-031128 EMTN`, `ALSTOM 0PCT21 11012029`),
+ * glued or unglued medium-term note / issue-year forms (`Mercedes-Benz Group AGMedium Term Notes v.17(27)`,
+ * `Allianz Finance II B.V.EO-Med.-Term Nts 13(28) Ser.61`), seniority suffixes (`Planet Home Lending Sr Unsecured`),
+ * and bracketed pipe-delimited bond quotes (`[BASF SE | BASGR 0 3/4 03/17/26]`).
  */
-const BOND_DESCRIPTION = /^(?:eur|usd|gbp|jpy|chf|cad|aud|sek|nok|dkk)\s+\d|%|\d+\s*pct\d*/i;
+const BOND_DESCRIPTION =
+  /^(?:eur|usd|gbp|jpy|chf|cad|aud|sek|nok|dkk)\s+\d|%|\d+\s*pct\d*|\b(?:144a|regs|reg\s+s|emtn|dtd)\b|(?:short|medium|long)[-\s]*term\s+(?:notes?|bonds?)\b|med\.?[-\s]*term\s+n(?:o)?t(?:e)?s?\b|\bmtn\s+\d|\/(?:\d+(?:[.,]\d+)?\b|\s*(?:sr|sub|nt|bd|emtn|mtn|call|regs|unsec|secd|gtd)\b)|\b\d{2}-20\d{2}\b|\b\d{2}\/\d{2}\/(?:19|20)?\d{2}\b|\b20\d{6}\b|\b(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)\s+20\d{2}\b|\bv\.\s*\d{2,4}\s*\(\d{2,4}(?:\/\d{2,4})?\)|\b\d{2}\(\d{2}(?:\/\d{2})?\)|\bser(?:ie|\.)\s*\d+\b|\bser(?:ies)?\s+[a-z0-9]+\b|\b(?:sr|sub)\.?\s+(?:unsec(?:ured)?|sec(?:ured)?|nt|nts|note|notes|deb)\b|^tranche\s*#|^\[[^|\]]+\|[^|\]]+\]$|\bflr-mtn\b|\b(?:inhaber|inh\.?)[-\s]*schv\b|\bschuldverschreibung|\banleihe\b|\bobligaciones\b/i;
+
+/** Legal-form suffixes glued directly onto bond descriptors without whitespace (case-sensitive). */
+const GLUED_BOND_DESCRIPTION =
+  /(?:AG|SE|NV|BV|SA|GmbH|GMBH|PLC|Plc|Ltd|LTD|Inc|INC|Corp|CORP|B\.V\.|N\.V\.|S\.A\.)(?:FLR|FRN|MTN|EMTN|EO-|Medium|Med\.|Short|Long)/;
 
 /**
  * A code where a name goes: an ISIN (`FR0013216926`, `US92332YAB74`), a nine-character CUSIP or RED
@@ -138,14 +146,16 @@ function nameTokens(name: string): string[] {
  * "Tencent Holdings Limited" and "DT.BANK MTN 17/20" carry a real entity.
  */
 function identifiesIssuer(name: string): boolean {
-  const tokens = nameTokens(name);
+  const trimmed = name.trim();
+  const tokens = nameTokens(trimmed);
   const folded = tokens.join(" ");
   if (
     tokens.length === 0
     || NAME_PLACEHOLDERS.has(folded)
     || folded.startsWith("medium term note")
-    || BOND_DESCRIPTION.test(name.trim())
-    || isIdentifierName(name)
+    || BOND_DESCRIPTION.test(trimmed)
+    || GLUED_BOND_DESCRIPTION.test(trimmed)
+    || isIdentifierName(trimmed)
   ) return false;
   return tokens.some((token) => (
     !OBLIGATION_NOISE.has(token)
@@ -329,16 +339,35 @@ function tapeTime(trade: CloudCdsTradePayload): number | null {
 
 /**
  * A reported issuer name is trusted, even when the UPI underlier beside it is
- * generic, unless it is a code keyed where the name goes (`XS2211997239`).
+ * generic, unless it is a code or bond description keyed where the name goes.
  * Otherwise the UPI name is used only when it names a company. There is no
  * third fallback: underlier IDs are opaque instrument codes, so showing one
  * would just be a different kind of fake issuer.
  */
 function issuerOf(trade: CloudCdsTradePayload): string | null {
   const reported = trade.issuerName?.trim();
-  if (reported && !isIdentifierName(reported)) return displayIssuerName(reported);
+  if (reported && identifiesIssuer(reported)) return displayIssuerName(reported);
   const underlier = trade.upiUnderlierName?.trim();
   return underlier && identifiesIssuer(underlier) ? displayIssuerName(underlier) : null;
+}
+
+/**
+ * Keeps only trades belonging to the resolved reference entity, so a substring
+ * query like "Bank of China" never mixes in prints of ICBC or Export-Import
+ * Bank of China. When `authoritative` is false (no resolved curve issuer yet),
+ * falls back to the input list if none matched the query key directly so a
+ * ticker-resolved or aliased entity is not blanked out when history fails.
+ */
+export function tradesForEntity(
+  trades: readonly CdsTrade[],
+  resolvedIssuer: string | null | undefined,
+  authoritative = false,
+): CdsTrade[] {
+  const target = resolvedIssuer?.trim();
+  if (!target) return [...trades];
+  const key = issuerGroupKey(displayIssuerName(target));
+  const matched = trades.filter((trade) => trade.issuerKey === key);
+  return authoritative || matched.length > 0 ? matched : [...trades];
 }
 
 /**

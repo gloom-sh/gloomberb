@@ -173,6 +173,35 @@ test("earnings label mixed EPS figures independently and preserve revenue withou
   ]);
 });
 
+test("reported quarters past the pending window show EPS unavailable instead of Pending", () => {
+  setSystemTime(new Date("2026-12-09T12:00:00Z"));
+  try {
+    const rows = buildEventRows({ symbol: "F", splits: [], dividends: [], earnings: [
+      { date: "2027-02-10", dateStatus: "projected", fiscalPeriod: "2026-12", time: "After Hours", epsEstimate: 0.35, epsAnalysts: 12, epsBasis: "adjusted", currency: "USD" },
+      { date: "2026-12-08", dateStatus: "reported", fiscalPeriod: "2026-09", time: "After Hours", currency: "USD" },
+      { date: "2026-02-10", dateStatus: "reported", fiscalPeriod: "2025-12", time: "After Hours", epsEstimate: 0.17, epsAnalysts: 7, currency: "USD" },
+      { date: "2025-10-23", dateStatus: "reported", fiscalPeriod: "2025-09", time: "After Hours", currency: "USD" },
+    ] }, null, {
+      financialCurrency: "USD",
+      quarterlyStatements: [{ date: "2025-12-31", totalRevenue: 45_890_000_000, currency: "USD" }],
+    }, "USD");
+    const byDate = new Map(rows.map((row) => [row.date, row]));
+    expect(byDate.get("2027-02-10")).toMatchObject({ earningsState: "pending", detail: "projected, After Hours, 12 analysts" });
+    expect(byDate.get("2026-12-08")).toMatchObject({ earningsState: "reported", detail: "pending, After Hours" });
+    expect(byDate.get("2026-02-10")).toMatchObject({ earningsState: "reported", detail: "EPS unavailable, 7 analysts" });
+    expect(byDate.get("2025-10-23")).toMatchObject({ earningsState: "reported", detail: "EPS unavailable" });
+
+    const quarters = quarterTextRows(earningsQuarters(rows, "2026-12-09"));
+    const qByDate = new Map(quarters.map((row) => [row.date, row]));
+    expect(qByDate.get("2026-02-10")?.detail).toBe("EPS unavailable, 7 analysts");
+    expect(qByDate.get("2025-10-23")?.detail).toBe("EPS unavailable");
+    expect(qByDate.get("2026-12-08")?.detail).toBe("pending, After Hours");
+    expect(qByDate.get("2027-02-10")?.detail).toBe("projected, After Hours, 12 analysts");
+  } finally {
+    setSystemTime();
+  }
+});
+
 test("ERN, DES and EVT use the same upcoming EPS basis even when quarter revenue is already available", async () => {
   const ticker = "BASIS";
   const today = "2026-12-04";

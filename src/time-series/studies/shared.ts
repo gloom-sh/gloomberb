@@ -122,11 +122,33 @@ export interface AlignedDerivedSample {
   points: TimeSeriesPoint[];
 }
 
+function isIntradaySeries(series: ResolvedSeries): boolean {
+  if (series.historyResolution && /^[0-9]+[mh]$/.test(series.historyResolution)) return true;
+  return series.points.some((point) => point.barStart !== undefined);
+}
+
+/**
+ * Whether an input carries its last observation forward onto another input's
+ * timestamps when combining series in a formula or pair study. Only genuine
+ * as-of series carry forward: `available-at` fundamentals filed on different
+ * dates, or a coarser `step-after` series combined with intraday bars. Daily
+ * economic/FRED series (which default to step-after chart styling) and market
+ * or dataset series align strictly on dates every input has so a stale leg is
+ * never carried onto a newer date.
+ */
+export function usesAsOfCarry(series: ResolvedSeries, inputs: readonly ResolvedSeries[]): boolean {
+  if (series.timestampMode === "available-at") return true;
+  return series.interpolation === "step-after" && !isIntradaySeries(series) && inputs.some(isIntradaySeries);
+}
+
 export function alignedDerivedSamples(
   series: readonly ResolvedSeries[],
   carryForward: boolean,
 ): AlignedDerivedSample[] {
-  return alignTimeSeries(series, { mode: "intersection", carryForward }).flatMap((row) => {
+  return alignTimeSeries(series, {
+    mode: "intersection",
+    carryForward: carryForward ? (entry) => usesAsOfCarry(entry, series) : false,
+  }).flatMap((row) => {
     const aligned = series.map((input) => row.values[input.id]);
     if (aligned.some((entry) => !isFiniteNumber(entry?.value))) return [];
     const availability = Math.max(...aligned.map((entry) => entry!.point.availableAt?.getTime() ?? entry!.point.date.getTime()));
