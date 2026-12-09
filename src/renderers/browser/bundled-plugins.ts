@@ -10,6 +10,7 @@ import type { GloomPlugin, PaneDef } from "../../types/plugin";
 import { reportCrash } from "../../telemetry/crash-reports";
 import { debugLog } from "../../utils/debug-log";
 import { errorMessage } from "../../utils/errors";
+import { restartBrowserForPluginRecovery } from "./deeplink-bridge";
 
 const log = debugLog.createLogger("web-plugins");
 
@@ -38,7 +39,7 @@ interface ReloadHost {
 
 const browserReload: ReloadHost = {
   get storage() { return window.sessionStorage; },
-  reload() { window.location.reload(); },
+  reload: restartBrowserForPluginRecovery,
 };
 
 function requestModuleFetchReload(failed: boolean, host: ReloadHost): boolean {
@@ -68,7 +69,7 @@ async function importWithRetry(url: string, load: ModuleImporter, delayMs: numbe
   }
 }
 
-function failedPlugin(descriptor: WebBundledPluginDescriptor, reload: () => void): GloomPlugin {
+function failedPlugin(descriptor: WebBundledPluginDescriptor): GloomPlugin {
   const { id, name, version } = descriptor;
   const panes = descriptor.panes.map((paneId): PaneDef => ({
     id: paneId,
@@ -77,7 +78,7 @@ function failedPlugin(descriptor: WebBundledPluginDescriptor, reload: () => void
     component: () => createElement(PaneStatusBody, {
       error: "Reload the page to try again.",
       errorTitle: "Plugin could not load.",
-      retry: { label: "Reload page", onRetry: reload },
+      retry: { label: "Reload page", onRetry: () => window.location.reload() },
     }),
   }));
   return {
@@ -122,6 +123,6 @@ export async function loadWebBundledPlugins(
     const hash = descriptor.url.match(/-([a-f0-9]{16})\.js$/)?.[1];
     log.error(`Loading ${descriptor.id} failed: ${error}`);
     reportCrash(result.reason, { kind: "plugin", plugin: descriptor.id, detail: hash ? `bundle ${hash}` : undefined });
-    return { plugin: failedPlugin(descriptor, () => reloadHost.reload()), path: descriptor.url, error };
+    return { plugin: failedPlugin(descriptor), path: descriptor.url, error };
   }));
 }

@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test";
 import { getBrowserPlugins } from "../../plugins/catalog-browser";
 import { loadWebBundledPlugins } from "./bundled-plugins";
+import { createBrowserDeepLinkBridge } from "./deeplink-bridge";
 
 const bundle = {
   id: "sample",
@@ -61,6 +62,52 @@ test("reloads once to get a new build when the old bundle is gone", async () => 
   expect(reloadHost.reloads).toBe(1);
   await loadWebBundledPlugins([bundle], options);
   expect(reloadHost.reloads).toBe(2);
+});
+
+test("startup recovery preserves the incoming research tab without changing manual reloads", async () => {
+  const incoming = "https://term.example/?ticker=GPC&tab=executives#details";
+  let url = new URL(incoming);
+  let navigationType = "navigate";
+  let navigations = 0;
+  const fakeWindow = Object.assign(new EventTarget(), {
+    sessionStorage: navigation().storage,
+    performance: { getEntriesByType: () => [{ type: navigationType }] },
+    location: {
+      get href() { return url.href; },
+      get search() { return url.search; },
+      get pathname() { return url.pathname; },
+      get hash() { return url.hash; },
+      replace(next: string) {
+        const target = new URL(next);
+        if (target.search === url.search && target.hash) return;
+        url = target;
+        navigationType = "navigate";
+        navigations++;
+      },
+      reload() { navigationType = "reload"; navigations++; },
+    },
+    history: { replaceState(_state: unknown, _unused: string, next: string) { url = new URL(next, url); } },
+  });
+  const getLink = () => {
+    let link: string | undefined;
+    createBrowserDeepLinkBridge(() => navigationType).subscribe((event) => { link = event.url; })();
+    return link;
+  };
+  const previousWindow = Object.getOwnPropertyDescriptor(globalThis, "window");
+  Object.defineProperty(globalThis, "window", { value: fakeWindow, configurable: true });
+  try {
+    await loadWebBundledPlugins([bundle], { retryDelayMs: 0, async load(url) { missing(url); } });
+    expect(navigations).toBe(1);
+    await loadWebBundledPlugins([updated], { async load() { return { default: updated }; } });
+    expect(getLink()).toBe("gloomberb://ticker/GPC?tab=executives");
+    expect(url.href).toBe(incoming);
+
+    fakeWindow.location.reload();
+    expect(getLink()).toBe("gloomberb://ticker/GPC");
+  } finally {
+    if (previousWindow) Object.defineProperty(globalThis, "window", previousWindow);
+    else Reflect.deleteProperty(globalThis, "window");
+  }
 });
 
 test("if reload returns without navigating, boot gets healthy plugins and error panes", async () => {
