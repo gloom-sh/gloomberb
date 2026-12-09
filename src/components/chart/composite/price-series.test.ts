@@ -1,8 +1,20 @@
 import { describe, expect, test } from "bun:test";
 import type { PricePoint } from "../../../types/financials";
-import { pricePointsToResolvedSeries } from "./price-series";
+import { createPriceSeriesResolver, pricePointsToResolvedSeries } from "./price-series";
 
 describe("pricePointsToResolvedSeries", () => {
+  test("only reuses normalized history within the same chart resolver", () => {
+    const point = { date: new Date("2026-01-03T00:00:00Z"), close: 103 } satisfies PricePoint;
+    const options = { id: "price", label: "Price", color: "green", unit: "USD" };
+    const resolve = createPriceSeriesResolver();
+    const first = resolve([point], options).points[0];
+    const updated = resolve([point, { date: new Date("2026-01-04T00:00:00Z"), close: 104 }], options);
+    const otherChart = createPriceSeriesResolver()([point], options).points[0];
+    expect(updated.points[0]).toBe(first);
+    expect(otherChart).toEqual(first);
+    expect(otherChart).not.toBe(first);
+  });
+
   test("normalizes, sorts, and deduplicates OHLC price history", () => {
     const points = [
       { date: new Date("2025-01-03T00:00:00.000Z"), close: 103, volume: Number.NaN },

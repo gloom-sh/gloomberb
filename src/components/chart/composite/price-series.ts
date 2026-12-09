@@ -28,18 +28,19 @@ export interface PricePointsToResolvedSeriesOptions {
   priceListingTickTable?: ResolvedSeries["priceListingTickTable"];
 }
 
-// A chart re-resolves its series on every quote tick to append one live point.
-const resolvedPoints = new WeakMap<PricePoint, { providerId: string | undefined; resolved: TimeSeriesPoint | null }>();
-
-function normalizePricePoint(point: PricePoint, providerId?: string): TimeSeriesPoint | null {
-  const cached = resolvedPoints.get(point);
-  if (cached && cached.providerId === providerId) return cached.resolved;
-  const resolved = normalizePricePointUncached(point, providerId);
-  resolvedPoints.set(point, { providerId, resolved });
-  return resolved;
+/** Reuses historical points on quote ticks without keeping chart data for previously viewed listings. */
+export function createPriceSeriesResolver(): typeof pricePointsToResolvedSeries {
+  const resolvedPoints = new WeakMap<PricePoint, { providerId: string | undefined; resolved: TimeSeriesPoint | null }>();
+  return (points, options) => resolvePriceSeries(points, options, (point) => {
+    const cached = resolvedPoints.get(point);
+    if (cached && cached.providerId === options.providerId) return cached.resolved;
+    const resolved = normalizePricePoint(point, options.providerId);
+    resolvedPoints.set(point, { providerId: options.providerId, resolved });
+    return resolved;
+  });
 }
 
-function normalizePricePointUncached(point: PricePoint, providerId?: string): TimeSeriesPoint | null {
+function normalizePricePoint(point: PricePoint, providerId?: string): TimeSeriesPoint | null {
   const date = point.date instanceof Date ? new Date(point.date) : new Date(point.date as unknown as string | number);
   if (!Number.isFinite(date.getTime())) return null;
   const { integrity, ...values } = pricePointValues(point);
@@ -52,26 +53,28 @@ function normalizePricePointUncached(point: PricePoint, providerId?: string): Ti
   };
 }
 
+type NormalizePoint = (point: PricePoint) => TimeSeriesPoint | null;
+
 /** The points one per instant in time order, the later of two at one instant kept. */
-function uniqueTimeOrderedPoints(points: readonly PricePoint[], providerId: string | undefined): TimeSeriesPoint[] {
+function uniqueTimeOrderedPoints(points: readonly PricePoint[], normalize: NormalizePoint): TimeSeriesPoint[] {
   // A history comes in time order: kept as it is, it needs no keyed sort.
   const ordered: TimeSeriesPoint[] = [];
   let previous = Number.NEGATIVE_INFINITY;
   for (const point of points) {
-    const normalized = normalizePricePoint(point, providerId);
+    const normalized = normalize(point);
     if (!normalized) continue;
     const time = normalized.date.getTime();
-    if (time <= previous) return keyedTimeOrderedPoints(points, providerId);
+    if (time <= previous) return keyedTimeOrderedPoints(points, normalize);
     previous = time;
     ordered.push(normalized);
   }
   return ordered;
 }
 
-function keyedTimeOrderedPoints(points: readonly PricePoint[], providerId: string | undefined): TimeSeriesPoint[] {
+function keyedTimeOrderedPoints(points: readonly PricePoint[], normalize: NormalizePoint): TimeSeriesPoint[] {
   const byTimestamp = new Map<number, TimeSeriesPoint>();
   for (const point of points) {
-    const normalized = normalizePricePoint(point, providerId);
+    const normalized = normalize(point);
     if (!normalized) continue;
     byTimestamp.set(normalized.date.getTime(), normalized);
   }
@@ -83,7 +86,15 @@ export function pricePointsToResolvedSeries(
   points: readonly PricePoint[],
   options: PricePointsToResolvedSeriesOptions,
 ): ResolvedSeries {
-  const resolved = uniqueTimeOrderedPoints(points, options.providerId);
+  return resolvePriceSeries(points, options, (point) => normalizePricePoint(point, options.providerId));
+}
+
+function resolvePriceSeries(
+  points: readonly PricePoint[],
+  options: PricePointsToResolvedSeriesOptions,
+  normalize: NormalizePoint,
+): ResolvedSeries {
+  const resolved = uniqueTimeOrderedPoints(points, normalize);
   let rejected = 0;
   for (const point of resolved) if (point.provenance?.priceHistoryIntegrity) rejected += 1;
 

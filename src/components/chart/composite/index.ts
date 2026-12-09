@@ -1,5 +1,6 @@
 export { CompositeChart } from "./composite-chart";
 export {
+  createPriceSeriesResolver,
   pricePointsToResolvedSeries,
   type PricePointsToResolvedSeriesOptions,
 } from "./price-series";
