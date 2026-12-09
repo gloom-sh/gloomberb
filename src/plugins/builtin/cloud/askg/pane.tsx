@@ -126,8 +126,8 @@ import { ASKGConversationSidebar } from "./sidebar";
 import { ASKG_FULL_VIEW_PANE_ID, askFullViewOffered, setAskFullViewAttention } from "./full-view";
 import { ASK_PROFILE_CLOUD_PLUGIN_ID, ASK_PROFILE_SETTING, askProfile, hasUnownedAskProfile, saveAskProfile } from "./profile";
 import { askgStarters } from "./starters";
-import { askgNames, askgSignals, askgWatchedTickers, type ASKGSignal } from "./signals";
-import { ASK_SIGNAL_FEED_SETTING, FEED_TICKER_LIMIT, feedRequestBody, loadAskSignalFeed, type AskFeedCard } from "./signal-feed";
+import { askgFeedTickers, askgNames, askgSignals, askgWatchedTickers, type ASKGSignal } from "./signals";
+import { ASK_SIGNAL_FEED_SETTING, feedRequestBody, loadAskSignalFeed, type AskFeedCard } from "./signal-feed";
 import { ASK_POSITIONS_CARD_SETTING, AskFirstLook, type AskPositionsOffer } from "./first-look";
 import { AskDataExplainedDialog } from "./data-explained";
 import { brokerAddOffered, startBrokerAdd } from "../../broker/broker-manager/add-request";
@@ -992,7 +992,7 @@ function ASKGAccountPane({ paneId, focused, width, height, cloudSession }: PaneP
   const [signalFeedOn, setSignalFeedOn] = usePluginConfigState<boolean>(ASK_SIGNAL_FEED_SETTING, true);
   const [signalFeed, setSignalFeed] = useState<{ body: string; at: number; cards: readonly AskFeedCard[] } | null>(null);
   const signalFeedBody = useMemo(
-    () => (fullView && signalFeedOn ? feedRequestBody(askgWatchedTickers(askTickers, FEED_TICKER_LIMIT)) : null),
+    () => (fullView && signalFeedOn ? feedRequestBody(askgFeedTickers(askTickers)) : null),
     [askTickers, fullView, signalFeedOn],
   );
   const signalFeedRef = useRef(signalFeed);
