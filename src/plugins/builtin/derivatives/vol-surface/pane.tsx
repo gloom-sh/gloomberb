@@ -475,7 +475,6 @@ export function VolSurfacePane({ focused, width, height }: PaneProps) {
       ? [`${expiryLabel(pinned)}: ${unlistedExpiryText(pinned, snapshot.catalogue)}`] : []),
     ...(active.error ? [active.error] : []), ...(liveRefresh.error ? [liveRefresh.error] : [])];
   const spotBasis = snapshot && !snapshot.stored ? surfaceSpotBasisLabel(snapshot) : null;
-  const surfaceSessionExchange = coin ? undefined : (target?.effectiveExchange?.trim() || "NYSE");
   const surfaceClosed = !coin && !optionsOpen;
   // What the quotes are and when they were observed; a reload moves the time.
   const freshness = !snapshot || snapshot.stored ? null
@@ -488,7 +487,7 @@ export function VolSurfacePane({ focused, width, height }: PaneProps) {
   // own expiry's.
   const liveFeed = snapshot && !snapshot.stored
     ? surfaceFeedFreshness(activeTab === "smile" && selectedExpiry ? { expiries: [selectedExpiry] } : snapshot,
-      CLOUD_QUOTE_DELAY_MINUTES, { sessionExchange: surfaceSessionExchange }) : null;
+      CLOUD_QUOTE_DELAY_MINUTES, coin ? undefined : sessionInstrument) : null;
   useRemoteUiNode(liveFeed ? { role: "report-freshness", label: "Surface freshness", getMetadata: () => ({ ...liveFeed }) } : null);
   // The cell under the cursor on the views that have one: the quoted contract it came from, or the fitted value.
   const selectionStatus = !snapshot || !["surface", "table", "smile"].includes(activeTab) ? null

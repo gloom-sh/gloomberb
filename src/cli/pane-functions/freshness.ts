@@ -236,6 +236,8 @@ function readSession(record: Record<string, unknown>, time: ReportTime | null, s
     ...(typeof record.marketState === "string" ? { marketState: record.marketState } : {}),
     time,
     ...(calendar ? { calendar } : {}),
+    ...(typeof record.optionsCloseOffsetMs === "number" && Number.isFinite(record.optionsCloseOffsetMs)
+      ? { optionsCloseOffsetMs: record.optionsCloseOffsetMs } : {}),
     // A row at its venue's nominal price is that session's price, however old its last trade.
     ...(record.nominal === true ? { nominal: true as const } : {}),
     ...(record.futuresPriceKind === "settlement" ? { settlement: true as const } : {}),

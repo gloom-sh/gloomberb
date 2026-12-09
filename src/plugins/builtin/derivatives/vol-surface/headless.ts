@@ -20,7 +20,7 @@ import { coinOptionsAlias, coinWithoutOptionsRefusal, fxVolatilityRefusal, liste
 import { formatReaderTime } from "../../../../utils/utc-time";
 import { dvolCurrency, dvolGap, dvolSeriesId, loadDvol, type DvolPayload } from "../../macro/volatility/dvol";
 import { servedFromSavedCopy } from "../../../../data/saved-copies";
-import { optionsClosedText, usOptionsReopen } from "../../shared/volatility/live-session";
+import { optionsClosedText, usOptionsReopen, type OptionsSessionInstrument } from "../../shared/volatility/live-session";
 import { surfaceQuoteCoverage, uncleanSurfaceDetail, uncleanSurfaceTitle } from "./quote-coverage";
 import { loadIvHistory, loadSurfaceDates } from "../iv-history/client";
 import { logFailure } from "../../../../utils/log-failure";
@@ -95,14 +95,14 @@ function surfaceSections(snapshot: SurfaceSnapshot, axis: SurfaceAxis, tenors: "
 }
 
 /** The selected expiry's clean quotes against its fitted smile. */
-function smileSections(snapshot: SurfaceSnapshot, requested: number | null, sessionExchange?: string): {
+function smileSections(snapshot: SurfaceSnapshot, requested: number | null, session?: OptionsSessionInstrument): {
   sections: HeadlessBundleSection[]; errors: string[]; freshness?: HeadlessPaneFreshness;
 } {
   const expiry = selectSurfaceExpiry(snapshot, requested);
   // An unlisted request is already an error naming the listed dates.
   if (!expiry) return { sections: [], errors: requested == null ? ["No expiry loaded"] : [] };
   // The quotes are one chain's, so its observation dates the report, as the pane's smile is dated.
-  const freshness = surfaceFeedFreshness({ expiries: [expiry] }, CLOUD_QUOTE_DELAY_MINUTES, { sessionExchange }) ?? undefined;
+  const freshness = surfaceFeedFreshness({ expiries: [expiry] }, CLOUD_QUOTE_DELAY_MINUTES, session) ?? undefined;
   if (!expiry.fit || expiry.points.length < 2) {
     return { sections: [], freshness, errors: [`${expiryStamp(expiry.expiration)}: no clean quoted smile`] };
   }
@@ -324,8 +324,9 @@ export const volSurfaceHeadless: HeadlessPaneDefinition<"bundle"> = {
     // Calendar arbitrage compares expiries, so it belongs to the whole surface.
     const warnings = [...expiryWarnings, ...snapshot.warnings.filter((warning) => !perExpiry.has(warning))
       .map((warning) => ({ expiry: "All", warning }))];
-    const sessionExchange = coin ? undefined : (instrument.exchange?.trim() || "NYSE");
-    const smile = tab === "smile" ? smileSections(snapshot, requested, sessionExchange) : null;
+    const sessionInstrument = { ...instrument, instrumentType: quote?.instrumentType };
+    const session = coin ? undefined : sessionInstrument;
+    const smile = tab === "smile" ? smileSections(snapshot, requested, session) : null;
     const surfaceView = tab === "surface" || tab === "table" ? surfaceSections(snapshot, axis, args.options.tenors as "listed" | "fixed") : null;
     // The report prints the view it was asked for, as the pane opens on it.
     const view: HeadlessBundleSection[] = tab === "smile" ? smile!.sections
@@ -343,13 +344,12 @@ export const volSurfaceHeadless: HeadlessPaneDefinition<"bundle"> = {
       .filter((at): at is number => at != null);
     const savedCopy = <T>(value: T) => savedAts.length ? servedFromSavedCopy(value, Math.min(...savedAts)) : value;
     const settles = surfaceSettlementTime(snapshot);
-    const liveFeed = snapshot.stored ? null : surfaceFeedFreshness(snapshot, CLOUD_QUOTE_DELAY_MINUTES, { sessionExchange });
+    const liveFeed = snapshot.stored ? null : surfaceFeedFreshness(snapshot, CLOUD_QUOTE_DELAY_MINUTES, session);
     // A live chain with no expiry fitted leads with its quotes, as the pane does: what failed the cleaning. Outside
     // the US options session it adds whether a stored close stands in, when options reopen and IV30 at the last
     // close, and promises no surface at the open. A coin's options trade around the clock.
     const coverage = !date && !coin && !available && snapshot.expiries.length > 0 ? surfaceQuoteCoverage(snapshot) : null;
     const unclean = coverage?.expiries ? `${uncleanSurfaceTitle(coverage)}. ${uncleanSurfaceDetail(coverage)}` : null;
-    const sessionInstrument = { symbol: instrument.symbol, exchange: instrument.exchange };
     const reopen = !date && !coin && !available && snapshot.catalogue.length > 0 ? usOptionsReopen(Date.now(), sessionInstrument) : null;
     // The pane shows the latest stored close surface then; the report names the command that prints it.
     // Undefined when the stored dates could not be read: the report then says nothing of a stored close.

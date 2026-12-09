@@ -427,11 +427,11 @@ test("every route dates a live surface by its oldest loaded expiry, and a smile 
   const expiries = [expiry("2026-12-01T18:51:00.000Z"), expiry("2026-12-01T18:23:19.000Z"), expiry("2026-12-01T17:00:00.000Z", "loading")];
   expect(surfaceFeedFreshness({ expiries }, 15)).toEqual({ asOf: "2026-12-01T18:23:19.000Z", status: "delayed", delayMinutes: 15 });
   expect(surfaceFeedFreshness({ expiries: [expiries[0]!] }, 15)).toEqual({ asOf: "2026-12-01T18:51:00.000Z", status: "delayed", delayMinutes: 15 });
-  expect(surfaceFeedFreshness({ expiries }, 15, { sessionExchange: "NYSE" })).toMatchObject({
+  expect(surfaceFeedFreshness({ expiries }, 15, { exchange: "NYSE" })).toMatchObject({
     asOf: "2026-12-01T18:23:19.000Z",
     status: "delayed",
     delayMinutes: 15,
-    observations: [{ asOf: "2026-12-01T18:23:19.000Z", sessionExchange: "NYSE" }],
+    observations: [{ asOf: "2026-12-01T18:23:19.000Z", sessionExchange: "OPTIONS" }],
   });
 });
 

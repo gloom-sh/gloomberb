@@ -2,6 +2,8 @@ import type { HeadlessPaneFreshness } from "../../../../types/headless";
 import { footerDate } from "../../../../components/layout/pane/footer/freshness";
 import { surfaceSheetSnapshot, surfaceSheetTenors, type SurfaceExpiry, type SurfaceSnapshot } from "./model";
 import { formatReaderClockLabel, parseInstant, readerDate } from "../../../../utils/utc-time";
+import type { OptionsSessionInstrument } from "../../shared/volatility/live-session";
+import { optionReportSession } from "../../shared/volatility/option-snapshot";
 
 /** In session, while visible, a real-time surface reloads at this cadence. */
 export const SURFACE_LIVE_RELOAD_MS = 15_000;
@@ -78,13 +80,13 @@ export function surfaceFreshnessLabel(
  * oldest loaded expiry's quote time, real-time only when every slice is, else
  * delayed by the most any slice is, and stale when one is. A view of one
  * expiry (the smile) passes that expiry alone: every route dates a view by
- * the oldest quote it shows. When `sessionExchange` is set (US listed options),
+ * the oldest quote it shows. When `session` is set (US listed options),
  * includes a session observation so closed-market reports state `markets closed`.
  */
 export function surfaceFeedFreshness(
   snapshot: Pick<SurfaceSnapshot, "expiries">,
   defaultDelayMinutes: number,
-  options: { sessionExchange?: string } = {},
+  session?: OptionsSessionInstrument,
 ): Pick<HeadlessPaneFreshness, "asOf" | "status" | "delayMinutes" | "observations"> | null {
   const loaded = snapshot.expiries.filter((entry) => entry.state !== "loading");
   if (!loaded.length) return null;
@@ -92,8 +94,8 @@ export function surfaceFeedFreshness(
   const asOfIso = observed.length ? new Date(Math.min(...observed)).toISOString() : undefined;
   const asOf = asOfIso ? { asOf: asOfIso } : {};
   const stale = loaded.some((entry) => entry.stale);
-  const observations = options.sessionExchange
-    ? { observations: [{ ...(asOfIso ? { asOf: asOfIso } : {}), sessionExchange: options.sessionExchange, ...(stale ? { stale: true } : {}) }] }
+  const observations = session
+    ? { observations: [{ ...(asOfIso ? { asOf: asOfIso } : {}), ...optionReportSession(session), ...(stale ? { stale: true } : {}) }] }
     : {};
   if (stale) return { ...asOf, ...observations, status: "stale" };
   if (loaded.every((entry) => entry.dataSource === "live")) return { ...asOf, ...observations, status: "live" };

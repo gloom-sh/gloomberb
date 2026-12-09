@@ -56,7 +56,7 @@ import { loadFuturesCurve } from "../../commodities/futures-curve/client";
 import type { YieldPoint } from "../../macro/yield-curve/treasury-data";
 import { withQuotesUnderIntrinsicMarked } from "../../shared/volatility";
 import { OPTION_IV_UNIT, isMarkedChain, optionChainAsOf, optionGreekClock, optionIvFields } from "../../shared/volatility/option-export";
-import { optionExpiryFacts, optionSessionExchange, optionSnapshotFreshness } from "../../shared/volatility/option-snapshot";
+import { optionExpiryFacts, optionReportSession, optionSnapshotFreshness } from "../../shared/volatility/option-snapshot";
 import { optionQuoteSession } from "../../shared/volatility/quote-session";
 import { loadIvHistory, type IvStats } from "../iv-history/client";
 import type { SurfaceLoaderDependencies } from "../vol-surface/client";
@@ -260,7 +260,7 @@ function summaryEntries({
     { key: "ivHv", label: "IV/HV", value: summary?.impliedHistoricalRatio ?? null, formatted: formatRatio(summary?.impliedHistoricalRatio) },
     {
       key: "ivr",
-      label: "IVR",
+      label: "IV30 Rank",
       value: ivRank?.rank ?? null,
       formatted: ivRank
         ? `${whole(ivRank.rank)} · pctl ${whole(ivRank.percentile)} · ${formatShortDate(ivRank.date, { year: false, utc: true })}`
@@ -621,7 +621,7 @@ export const optionsHeadless: HeadlessPaneDefinition<"bundle"> = {
     const greekDays = optionGreekClock(selectedExpiration, now, expiryVenue, modelSpot?.valuationTime);
     const optionsExchange = coinOptionsExchange(effectiveTicker);
     const snapshot = optionSnapshotFreshness(strikeChain, now, expiryVenue, selectedEntry.error != null);
-    const sessionExchange = optionSessionExchange(strikeChain, effectiveExchange || undefined);
+    const session = optionsExchange || strikeChain.venue ? null : optionReportSession(sessionInstrument);
     const savedAt = savedCopyEntryAt(selectedEntry);
 
     const notices: string[] = [
@@ -726,10 +726,10 @@ export const optionsHeadless: HeadlessPaneDefinition<"bundle"> = {
 
     const freshness: HeadlessPaneFreshness = {
       ...snapshot,
-      ...(sessionExchange ? {
+      ...(session ? {
         observations: [{
           ...(snapshot.asOf ? { asOf: snapshot.asOf } : {}),
-          sessionExchange,
+          ...session,
           ...(snapshot.status === "stale" ? { stale: true } : {}),
         }],
       } : {}),

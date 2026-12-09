@@ -111,7 +111,7 @@ import {
 import { logFailure } from "../../../../utils/log-failure";
 import { timestampFooterSegment, footerDate } from "../../../../components/layout/pane/footer/freshness";
 import { formatReaderClockLabel, parseInstant, readerDate } from "../../../../utils/utc-time";
-import { optionSessionExchange } from "../../shared/volatility/option-snapshot";
+import { optionReportSession } from "../../shared/volatility/option-snapshot";
 
 /** The summary strip and analytics recompute from live quotes at most this often. */
 const OPTIONS_SUMMARY_THROTTLE_MS = 1_000;
@@ -218,7 +218,7 @@ function optionsSummaryItems({ spot, summary, enrichment, currency, ivRank }: {
     { id: "hv30", label: "HV30", value: iv(summary?.historicalVolatility30d) },
     { id: "iv-hv", label: "IV/HV", value: formatRatio(summary?.impliedHistoricalRatio) },
     ...(ivRank ? [{
-      id: "ivr", label: "IVR", value: whole(rank?.rank),
+      id: "ivr", label: "IV30 Rank", value: whole(rank?.rank),
       detail: rank ? `pctl ${whole(rank.percentile)} · ${formatShortDate(rank.date, { year: false, utc: true })}` : undefined,
     }] : []),
     { id: "straddle", label: "Straddle", ...straddleItem },
@@ -648,10 +648,10 @@ export function OptionsView({ width, height, focused, nestedInTabs = false, ivRa
   );
   const { status: quoteStatus, oldestLiveAt, liveCount, totalCount } = optionQuoteCoverage;
   const fullLive = quoteStatus === "live" && oldestLiveAt != null;
-  const snapshotSessionExchange = optionSessionExchange(asOfChain, effectiveExchange || undefined);
+  const snapshotSession = optionsExchange || asOfChain?.venue ? null : optionReportSession(sessionInstrument);
   const snapshotWithSession = snapshot ? {
     ...snapshot,
-    ...(snapshotSessionExchange ? { observations: [{ ...(snapshot.asOf ? { asOf: snapshot.asOf } : {}), sessionExchange: snapshotSessionExchange, ...(snapshot.status === "stale" ? { stale: true } : {}) }] } : {}),
+    ...(snapshotSession ? { observations: [{ ...(snapshot.asOf ? { asOf: snapshot.asOf } : {}), ...snapshotSession, ...(snapshot.status === "stale" ? { stale: true } : {}) }] } : {}),
   } : null;
   useRemoteUiNode(snapshotWithSession ? {
     role: "report-freshness",
@@ -660,7 +660,7 @@ export function OptionsView({ width, height, focused, nestedInTabs = false, ivRa
       status: "live",
       asOf: new Date(oldestLiveAt).toISOString(),
       asOfLabel: "Visible bids/asks",
-      observations: [{ updatedAt: oldestLiveAt, dataSource: "live", stale: false, ...(snapshotSessionExchange ? { sessionExchange: snapshotSessionExchange } : {}) }],
+      observations: [{ updatedAt: oldestLiveAt, dataSource: "live", stale: false, ...snapshotSession }],
     }
       : quoteStatus === "mixed" ? { ...snapshotWithSession, asOfLabel: "Stored snapshot" } : snapshotWithSession,
   } : null);

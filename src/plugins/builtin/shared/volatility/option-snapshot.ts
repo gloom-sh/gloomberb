@@ -1,7 +1,7 @@
 import { latestRegularSessionOpen } from "../../../../market-data/market/freshness";
 import type { OptionsChain } from "../../../../types/financials";
 import { daysToExpiry, expiryIsoDate, isLiveOptionExpiry } from "../../../../utils/option-expiry";
-import { isUsOptionsClosed, type OptionsSessionInstrument } from "./live-session";
+import { EXTENDED_US_OPTIONS_CLOSE_MS, hasExtendedUsOptionsClose, isUsOptionsClosed, type OptionsSessionInstrument } from "./live-session";
 import { optionQuoteSession } from "./quote-session";
 
 export function optionExpiryFacts(expiration: number, now: number, venue?: string) {
@@ -58,4 +58,11 @@ export function isOptionsChainEntryStale(
 export function optionSessionExchange(chain: Pick<OptionsChain, "venue"> | null | undefined, exchange?: string): string | undefined {
   if (chain?.venue) return undefined;
   return exchange?.trim() || "NYSE";
+}
+
+export function optionReportSession(instrument: OptionsSessionInstrument) {
+  return {
+    sessionExchange: "OPTIONS",
+    ...(hasExtendedUsOptionsClose(instrument) ? { optionsCloseOffsetMs: EXTENDED_US_OPTIONS_CLOSE_MS } : {}),
+  };
 }
