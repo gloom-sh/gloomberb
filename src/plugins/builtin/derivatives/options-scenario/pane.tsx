@@ -12,7 +12,7 @@ import { usePluginBrokerActions, usePluginTickerActions, useAssetData } from "..
 import { brokerCanTrade, brokerCanTradeStrategy, openTradeTicket } from "../../broker/broker-trading/command";
 import { MAX_STRATEGY_LEGS, strategyFromLegs } from "../../broker/broker-trading/strategy";
 import { optionContractName, resolveOptionsTarget } from "../../../../utils/options";
-import { Box } from "../../../../ui";
+import { Box, ScrollBox } from "../../../../ui";
 import { useDialogState, useDialog, type PromptContext } from "../../../../ui/dialog";
 import type { PaneProps } from "../../../../types/plugin";
 import { useThemeColors } from "../../../../theme/theme-context";
@@ -414,11 +414,12 @@ export function OptionsScenarioPane({ width, height, focused }: PaneProps) {
     : fx ? "Fixed unit conversion" : fxResource.loading ? "Loading rate…" : "Rate unavailable" },
   ...(fx && scenario ? scenarioMoneyTotals(scenario).map(({ key, label, value, unlimited }) => ({ id: `base-${key}`, label,
     value: unlimited ? "Unlimited" : money(value == null ? null : value * fx.factor), detail: baseCurrency })) : [])] : [];
-  // The query bar and the stat band sit above the content only once a scenario prices.
-  const bodyHeight = Math.max(3, height - tabRows - (scenario ? 1 + statGridRows(stats, width) : 0)
-    - (hedgeItems.length ? statGridRows(hedgeItems, width) : 0) - (cspItems.length ? statGridRows(cspItems, width) : 0)
-    - (collarItems.length ? statGridRows(collarItems, width) : 0)
-    - (quoteItems.length ? statGridRows(quoteItems, width) : 0) - (fxItems.length ? statGridRows(fxItems, width) : 0));
+  const statSections = { valuation: stats, quotes: quoteItems, hedge: hedgeItems, csp: cspItems, collar: collarItems, fx: fxItems };
+  const statRows = Object.values(statSections).reduce((rows, items) => rows + (items.length ? statGridRows(items, width) : 0), 0);
+  const availableRows = height - tabRows - (scenario ? 1 : 0);
+  const bodyHeight = Math.max(scenario && displayTab === "payoff" ? 4 : 3, availableRows - statRows);
+  const statHeight = Math.max(0, availableRows - bodyHeight);
+  const statContent = Object.entries(statSections).map(([id, items]) => items.length ? <StatGrid key={id} items={items} width={width} /> : null);
   const legColumns: DataTableColumn[] = [{ id: "quantity", label: "Contracts", width: 10, align: "right" },
     { id: "side", label: "Option", width: 7, align: "left" }, { id: "strike", label: "Strike", width: 11, align: "right" },
     { id: "expiration", label: "Expiry", width: 12, align: "left" }, { id: "price", label: "Entry / share", width: 14, align: "right" },
@@ -477,12 +478,11 @@ export function OptionsScenarioPane({ width, height, focused }: PaneProps) {
             onChange: (value: string) => { setVolText(value); shiftVol(value.trim() ? value : "0"); } },
         ]}
       />
-      <StatGrid items={stats} width={width} />
-      {quoteItems.length > 0 && <StatGrid items={quoteItems} width={width} />}
-      {hedgeItems.length > 0 && <StatGrid items={hedgeItems} width={width} />}
-      {cspItems.length > 0 && <StatGrid items={cspItems} width={width} />}
-      {collarItems.length > 0 && <StatGrid items={collarItems} width={width} />}
-      {fxItems.length > 0 && <StatGrid items={fxItems} width={width} />}
+      {statRows > statHeight ? (
+        <ScrollBox height={statHeight} flexShrink={0} scrollY focusable={false} verticalScrollbarOptions={{ visible: false }}>
+          {statContent}
+        </ScrollBox>
+      ) : statContent}
     </>}
     {!position?.legs.length && !scenario ? <PaneStatusBody loading={!!resource.loading && !market} error={seeded.error} subject="scenario inputs">
       <Box paddingX={1}><EmptyState title={coverageNote ?? EMPTY_POSITION_TITLE} actions={<Button label="Add leg" onPress={addTyped} />} /></Box>
