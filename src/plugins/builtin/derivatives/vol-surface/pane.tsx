@@ -1,4 +1,5 @@
 import { formatDay } from "../../../../utils/day-format";
+import { itemNavigationStep, navigationKeyLabel, useKeybindings } from "../../../../app/keybindings";
 import { MISSING_VALUE } from "../../../../utils/format";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { splitDelayedStatus, DataTableView, EmptyState, PaneStatusBody, QueryBar, StatGrid, statGridRows, usePaneFooter, usePaneMenuItems,
@@ -423,18 +424,19 @@ export function VolSurfacePane({ focused, width, height }: PaneProps) {
     if (next != null) setSurfaceCoordinate(next);
   };
   const zoomCamera = (factor: number) => setCamera((value) => zoomSurface3DCamera(value, factor));
+  const bindings = useKeybindings();
   const handleKey = (event: DataTableKeyEvent): boolean => {
-    if (event.ctrl || event.meta || event.alt) return false;
+    const step = itemNavigationStep(bindings, event);
+    if (!step && (event.ctrl || event.meta || event.alt)) return false;
     const key = event.name;
     // History steps with < and > (footer hints); "." stays the pane menu.
-    if (surface3d && event.shift && (key === "left" || key === "right")) stepSurfacePoint(key === "left" ? -1 : 1);
+    if (step) nextExpiry(step);
+    else if (surface3d && event.shift && (key === "left" || key === "right")) stepSurfacePoint(key === "left" ? -1 : 1);
     else if (key === "r") { active.reload(); dates.reload(); }
     else if (key === "v") cycleTab();
     else if (key === "t") toggleHistory();
     else if (key === "p") openPricer();
     else if (key === "m" && canLoadMore) loadMore();
-    else if (key === "[") nextExpiry(-1);
-    else if (key === "]") nextExpiry(1);
     else if (key === "c" && snapshot) openChain();
     else if (key === "d" && surface3d) setSurfaceAxis(deltaSurface ? "moneyness" : "delta");
     else if (activeTab === "table" && (key === "h" || key === "l")) stepTab(key === "h" ? -1 : 1);
@@ -539,8 +541,8 @@ export function VolSurfacePane({ focused, width, height }: PaneProps) {
   const expiryCount = snapshot?.expiries.length ?? 0;
   usePaneMenuItems("ovdv-keys", () => [
     ...(expiryCount > 1 ? [
-      { id: "expiry-previous", label: "Previous Expiry", accelerator: "[", onSelect: () => menuActions.current.nextExpiry(-1) },
-      { id: "expiry-next", label: "Next Expiry", accelerator: "]", onSelect: () => menuActions.current.nextExpiry(1) },
+      { id: "expiry-previous", label: "Previous Expiry", accelerator: navigationKeyLabel(bindings, "prev-item"), onSelect: () => menuActions.current.nextExpiry(-1) },
+      { id: "expiry-next", label: "Next Expiry", accelerator: navigationKeyLabel(bindings, "next-item"), onSelect: () => menuActions.current.nextExpiry(1) },
     ] : []),
     ...(surface3d && denseGrid?.moneyness.length ? [
       { id: "point-left", label: "Move Selection Left", accelerator: "Shift+Left", onSelect: () => menuActions.current.stepSurfacePoint(-1) },
@@ -548,7 +550,7 @@ export function VolSurfacePane({ focused, width, height }: PaneProps) {
       { id: "zoom-in", label: "Zoom In", accelerator: "+", onSelect: () => menuActions.current.zoomCamera(1.08) },
       { id: "zoom-out", label: "Zoom Out", accelerator: "-", onSelect: () => menuActions.current.zoomCamera(1 / 1.08) },
     ] : []),
-  ], [expiryCount, surface3d, !!denseGrid?.moneyness.length]);
+  ], [bindings, expiryCount, surface3d, !!denseGrid?.moneyness.length]);
   const exportMetadata = () => [["method", ...(snapshot?.stored ? ["recomputed", "mid", `stored close ${snapshot.stored.sessionDate}`, snapshot.stored.capturedAt] : [ivSource, priceSide])], ["filters", JSON.stringify(snapshot?.settings)],
     ["underlying", snapshot?.symbol, snapshot?.spot], ["rate source", "Treasury", snapshot?.rateAsOf],
     ["warnings", ...notices], ...(snapshot?.expiries.map((expiry) => ["expiry", expiryStamp(expiry.expiration), expiry.asOf,

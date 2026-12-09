@@ -1,9 +1,9 @@
 import { expect, test } from "bun:test";
-import { matchesNavigationKey } from "./navigation";
+import { itemNavigationStep, matchesNavigationKey, navigationKeyLabel, navigationPairLabel } from "./navigation";
 import { coreActionOnChord, matchKeybinding, resolveKeybindings } from "./resolve";
 import { advertisedChord } from "./labels";
 import { legacyTerminalSends } from "./terminal-keys";
-import { parseKeyChord, serializeKeyChord } from "./chord";
+import { keyChordFromEvent, parseKeyChord, serializeKeyChord } from "./chord";
 import { applyKeybindingCliSet } from "../../cli/commands/keybindings";
 import { createDefaultConfig } from "../../types/config";
 import { listCursorMove } from "../../components/ui/list-view";
@@ -91,22 +91,57 @@ test("only an explicit layout binding accepts shifted Bépo digits decoded from 
   expect(matchKeybinding(defaults, { name: "1", meta: true, shift: true })).toBeNull();
 });
 
-test("third-level navigation prefers printable parentheses and leaves them alone in text fields", async () => {
+test("the three punctuation pairs have distinct defaults on desktop and legacy terminals", async () => {
   const { parseKeypress } = await import("@opentui/core");
   const { toKeyEventLike } = await import("../../renderers/opentui/host");
-  const defaults = resolveKeybindings(undefined, { host: "terminal" });
-  for (const [action, symbol, kitty, page] of [
-    ["prev-subview", "(", "\x1b[57:40;2u", "\x1b[5;3~"],
-    ["next-subview", ")", "\x1b[48:41;2u", "\x1b[6;3~"],
-  ] as const) {
-    expect(advertisedChord(defaults, `navigate-${action}`, "terminal", { legacyTerminal: true })?.key).toBe(symbol);
-    for (const sequence of [symbol, kitty, page]) {
-      const event = toKeyEventLike(parseKeypress(sequence, { useKittyKeyboard: true })!);
-      expect(matchesNavigationKey(defaults, action, event)).toBe(true);
-      expect(matchesNavigationKey(defaults, action, { ...event, targetEditable: true })).toBe(false);
+  const pairs = [
+    ["prev-view", "{", "Ctrl+Alt+PageUp", "\x1b[5;7~"],
+    ["next-view", "}", "Ctrl+Alt+PageDown", "\x1b[6;7~"],
+    ["prev-subview", "(", "Alt+PageUp", "\x1b[5;3~"],
+    ["next-subview", ")", "Alt+PageDown", "\x1b[6;3~"],
+    ["prev-item", "[", "Alt+Up", "\x1b[1;3A"],
+    ["next-item", "]", "Alt+Down", "\x1b[1;3B"],
+  ] as const;
+  for (const host of ["terminal", "desktop"] as const) {
+    const defaults = resolveKeybindings(undefined, { host });
+    expect(defaults.issues).toEqual([]);
+    for (const [action, symbol, alternate, raw] of pairs) {
+      expect(navigationKeyLabel(defaults, action)).toBe(`${symbol} / ${alternate}`);
+      for (const sequence of [symbol, raw]) {
+        const event = toKeyEventLike(parseKeypress(sequence, { useKittyKeyboard: false })!);
+        expect(matchKeybinding(defaults, event)).toBeNull();
+        expect(pairs.filter(([candidate]) => matchesNavigationKey(defaults, candidate, event)).map(([id]) => id)).toEqual([action]);
+        expect(matchesNavigationKey(defaults, action, { ...event, targetEditable: true })).toBe(false);
+      }
     }
-    expect(matchesNavigationKey(defaults, action, { key: symbol, shift: true })).toBe(true);
   }
+});
+
+test("pane navigation uses the produced character, not the DOM position or Kitty base key", async () => {
+  const { toKeyEventLike } = await import("../../renderers/dom/input-host");
+  const defaults = resolveKeybindings(undefined);
+  const bracket = toKeyEventLike({ key: "[", code: "Digit8", ctrlKey: true, altKey: true,
+    getModifierState: (modifier: string) => modifier === "AltGraph" } as KeyboardEvent);
+  const umlaut = toKeyEventLike({ key: "ü", code: "BracketLeft" } as KeyboardEvent);
+  expect(itemNavigationStep(defaults, bracket)).toBe(-1);
+  expect(itemNavigationStep(defaults, { ...bracket, targetEditable: true })).toBe(0);
+  expect(itemNavigationStep(defaults, umlaut)).toBe(0);
+
+  const curly = { name: "[", sequence: "{", shift: true };
+  expect(matchesNavigationKey(defaults, "prev-view", curly)).toBe(true);
+  expect(itemNavigationStep(defaults, curly)).toBe(0);
+  expect(serializeKeyChord(keyChordFromEvent(curly, "ctrl")!)).toBe("{");
+  expect(matchesNavigationKey(defaults, "next-subview", { name: ")", sequence: "°", shift: true })).toBe(false);
+  expect(matchesNavigationKey(defaults, "prev-subview", { name: "9", sequence: "(", shift: true })).toBe(true);
+  expect(matchesNavigationKey(defaults, "prev-subview", { name: "/", sequence: "(", shift: true })).toBe(true);
+});
+
+test("a pane-item rebind replaces the old shortcuts and updates the hint for both directions", () => {
+  const rebound = resolveKeybindings({ actions: { "navigate-prev-item": "Alt+Home", "navigate-next-item": null } });
+  expect(itemNavigationStep(rebound, { name: "home", alt: true })).toBe(-1);
+  expect(itemNavigationStep(rebound, { name: "[" })).toBe(0);
+  expect(itemNavigationStep(rebound, { name: "down", alt: true })).toBe(0);
+  expect(navigationPairLabel(rebound, "item")).toBe("Alt+Home");
 });
 
 test("a terminal that sends Control+Shift as Control alone (tmux) is told, and takes, each Ctrl+Shift action's Alt letter", () => {

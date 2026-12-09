@@ -251,6 +251,7 @@ function macWrittenKey(written: string, modified: boolean): string {
  * Mac notation come back unchanged.
  */
 export function formatShortcutText(text: string, options: FormatKeyChordOptions): string {
+  if (text.includes(" / ")) return text.split(" / ").map((part) => formatShortcutText(part, options)).join(" / ");
   if (options.notation !== "mac") {
     const primary = options.primaryModifier === "cmd" ? options.cmdLabel ?? "Cmd" : "Ctrl";
     return text.replace(/Cmd\/Ctrl|CmdOrCtrl/g, primary);
@@ -305,11 +306,11 @@ const ARIA_KEYS: Record<string, string> = {
 const MAC_MODIFIER_RUN = /^[⌃⌥⇧⌘]+/;
 
 /**
- * The `aria-keyshortcuts` value for one key chord, such as "Shift+Enter" or
- * "Escape", written out or as a Mac label (⇧⌘↩).
+ * The `aria-keyshortcuts` value for a chord or its alternatives, written out or as a Mac label (⇧⌘↩).
  */
 export function ariaKeyShortcut(key: string | undefined): string | undefined {
   if (!key) return undefined;
+  if (key.includes(" / ")) return key.split(" / ").map(ariaKeyShortcut).join(" ");
   const symbols = MAC_MODIFIER_RUN.exec(key)?.[0] ?? "";
   const parts = symbols && !key.includes("+")
     ? [...symbols, key.slice(symbols.length)]
@@ -335,6 +336,15 @@ export function isTypingChord(chord: KeyChord): boolean {
 
 function eventKeyName(event: KeyChordEventLike): string {
   return event.name ?? event.key ?? "";
+}
+
+export function isNavigationPunctuation(key: string): boolean {
+  return key.length === 1 && "[]{}()".includes(key);
+}
+
+function producedCharacter(event: KeyChordEventLike): string {
+  const sequence = event.sequence;
+  return sequence && /^\P{Cc}$/u.test(sequence) ? sequence : eventKeyName(event);
 }
 
 function eventHasCmd(event: KeyChordEventLike): boolean {
@@ -372,6 +382,9 @@ export function matchesKeyChord(chord: KeyChord, event: KeyChordEventLike): bool
     const shifted = shift || (raw.length === 1 && raw !== raw.toLowerCase());
     return chord.shift === shifted;
   }
+  if (isNavigationPunctuation(chord.key) || isNavigationPunctuation(event.sequence ?? "")) {
+    return producedCharacter(event) === chord.key;
+  }
   if (raw === chord.key || event.sequence === chord.key) return true;
   // Terminals without the kitty protocol report a US-layout "?" as Shift+/.
   return chord.key === "?" && raw === "/" && shift;
@@ -388,7 +401,9 @@ export function keyChordDigit(event: KeyChordEventLike): number | null {
 
 /** The chord an event represents, for capture. */
 export function keyChordFromEvent(event: KeyChordEventLike, primaryModifier: PrimaryModifier): KeyChord | null {
-  const raw = eventKeyName(event);
+  const name = eventKeyName(event);
+  const produced = producedCharacter(event);
+  const raw = isNavigationPunctuation(name) || isNavigationPunctuation(produced) ? produced : name;
   if (MODIFIER_ONLY_EVENT_NAMES.has(raw.toLowerCase())) return null;
 
   const chord = emptyChord();

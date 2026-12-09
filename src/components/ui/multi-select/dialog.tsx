@@ -1,4 +1,4 @@
-import { useKeybindings } from "../../../app/keybindings";
+import { itemNavigationStep, navigationKeyLabel, useKeybindings } from "../../../app/keybindings";
 import { Box, Text, useUiCapabilities, type InputRenderable, TextAttributes } from "../../../ui";
 import { useShortcut, useViewport } from "../../../react/input";
 import { type AlertContext, useDialog, useDialogKeyboard } from "../../../ui/dialog";
@@ -407,10 +407,17 @@ export function MultiSelectDialogContent({
   };
 
   useDialogKeyboard((event) => {
+    const reorder = ordered ? itemNavigationStep(navigation, event) : 0;
+    if (reorder) {
+      event.stopPropagation();
+      event.preventDefault();
+      void moveOption(reorder < 0 ? "up" : "down").catch(logFailure("ui.multi-select", "Move multi-select option failed"));
+      return;
+    }
     if (searchable) {
       // The box owns every key that types or edits text; the list keeps the rest.
       const typing = event.targetEditable === true;
-      const editsText = isTextKey(event) ? event.sequence !== " " && event.name !== "[" && event.name !== "]"
+      const editsText = isTextKey(event) ? event.sequence !== " "
         : typing && ["backspace", "delete", "left", "right", "home", "end"].includes(event.name ?? "");
       const backsUp = !typing && filter !== "" && (event.name === "backspace" || event.name === "delete");
       if (editsText || backsUp) {
@@ -427,10 +434,6 @@ export function MultiSelectDialogContent({
       setSelectedOptionId(visibleOptions[move(visibleOptions, selectedIndex)]?.value ?? selectedOptionId);
     } else if (isSpaceKey(event)) {
       void toggleOption(selectedOption).catch(logFailure("ui.multi-select", "Toggle multi-select option failed"));
-    } else if (event.name === "[" && ordered) {
-      void moveOption("up").catch(logFailure("ui.multi-select", "Move multi-select option failed"));
-    } else if (event.name === "]" && ordered) {
-      void moveOption("down").catch(logFailure("ui.multi-select", "Move multi-select option failed"));
     } else if (rowChoice && event.name === rowChoice.shortcut && !event.ctrl && !event.meta && !event.alt) {
       pickRowChoice(rowChoice.next(rowChoiceValue));
     } else if (rowAction && event.name === rowActionShortcut && !event.ctrl && !event.meta && !event.alt) {
@@ -499,8 +502,8 @@ export function MultiSelectDialogContent({
         >
           {ordered && (
             <>
-              <Button label="Move Up" shortcut="[" variant="ghost" disabled={!canMoveUp} onPress={() => { void moveOption("up").catch(logFailure("ui.multi-select", "Move multi-select option failed")); }} />
-              <Button label="Move Down" shortcut="]" variant="ghost" disabled={!canMoveDown} onPress={() => { void moveOption("down").catch(logFailure("ui.multi-select", "Move multi-select option failed")); }} />
+              <Button label="Move Up" shortcut={navigationKeyLabel(navigation, "prev-item")} variant="ghost" disabled={!canMoveUp} onPress={() => { void moveOption("up").catch(logFailure("ui.multi-select", "Move multi-select option failed")); }} />
+              <Button label="Move Down" shortcut={navigationKeyLabel(navigation, "next-item")} variant="ghost" disabled={!canMoveDown} onPress={() => { void moveOption("down").catch(logFailure("ui.multi-select", "Move multi-select option failed")); }} />
             </>
           )}
           {rowAction && (

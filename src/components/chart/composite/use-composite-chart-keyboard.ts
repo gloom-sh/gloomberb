@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
+import { itemNavigationStep, navigationKeyLabel, useKeybindings } from "../../../app/keybindings";
 import { useShortcut } from "../../../react/input";
 import {
   usePaneArrowHold,
@@ -463,6 +464,7 @@ export function useCompositeChartKeyboard({
   // Scoped, so the chart sees its keys before an older pane or stack handler
   // (Backspace back, Esc close) whichever mounted first; a dialog opened over
   // it is a newer scope and still comes first.
+  const bindings = useKeybindings();
   useShortcut((event) => {
     if (!keyboardActive && !pinKeysActive) return;
     const consume = () => {
@@ -522,9 +524,10 @@ export function useCompositeChartKeyboard({
       nudgeLevel(selectedLevel, event.name === "up" ? 1 : -1);
       return;
     }
-    if (levelKeys && levelItems.length > 0 && isPlainKey(event, "[", "]")) {
+    const itemStep = itemNavigationStep(bindings, event);
+    if (levelKeys && levelItems.length > 0 && itemStep) {
       consume();
-      stepLevel(event.name === "[" ? -1 : 1);
+      stepLevel(itemStep);
       return;
     }
     if (toolsActive && selectedLevel?.editable && !selectedLevel.draggable && levelsEditable && isPlainKey(event, "backspace", "delete")) {
@@ -572,11 +575,10 @@ export function useCompositeChartKeyboard({
       layout.stepTopPanel(event.name === "up" ? 1 : -1);
       return;
     }
-    if (isPlainKey(event, "[", "]") && (drawingKeysActive || legendKeysActive)) {
+    if (itemStep && (drawingKeysActive || legendKeysActive)) {
       consume();
-      const direction = event.name === "[" ? -1 : 1;
-      if (drawingKeysActive) stepDrawing(direction);
-      else stepLegend(direction);
+      if (drawingKeysActive) stepDrawing(itemStep);
+      else stepLegend(itemStep);
       return;
     }
     if (isPlainKey(event, "space") && legendKeysActive && legendEntryToggleable) {
@@ -806,13 +808,19 @@ export function useCompositeChartKeyboard({
         });
       }
       if (drawingKeysActive) {
-        menu.push({ id: "chart-drawing-next", label: "Next Drawing", accelerator: "]", onSelect: () => chartActionsRef.current.stepDrawing(1) });
+        menu.push(
+          { id: "chart-drawing-previous", label: "Previous Drawing", accelerator: navigationKeyLabel(bindings, "prev-item"), onSelect: () => chartActionsRef.current.stepDrawing(-1) },
+          { id: "chart-drawing-next", label: "Next Drawing", accelerator: navigationKeyLabel(bindings, "next-item"), onSelect: () => chartActionsRef.current.stepDrawing(1) },
+        );
       }
       if (canDeleteDrawing) {
         menu.push({ id: "chart-drawing-delete", label: "Delete Drawing", accelerator: "Backspace", onSelect: () => chartActionsRef.current.removeDrawing() });
       }
       if (levelToolKeys && levelItems.length > 0) {
-        menu.push({ id: "chart-level-next", label: "Next Level", accelerator: "]", onSelect: () => chartActionsRef.current.stepLevel(1) });
+        menu.push(
+          { id: "chart-level-previous", label: "Previous Level", accelerator: navigationKeyLabel(bindings, "prev-item"), onSelect: () => chartActionsRef.current.stepLevel(-1) },
+          { id: "chart-level-next", label: "Next Level", accelerator: navigationKeyLabel(bindings, "next-item"), onSelect: () => chartActionsRef.current.stepLevel(1) },
+        );
       }
       if (canDeleteLevel) {
         menu.push({ id: "chart-level-delete", label: "Delete Level", accelerator: "Backspace", onSelect: () => chartActionsRef.current.removeLevel() });
@@ -850,13 +858,17 @@ export function useCompositeChartKeyboard({
         onSelect: () => chartActionsRef.current.layout.toggleLegend(),
       });
     }
-    if (legendKeysActive && anyLegendToggleable && !drawingKeysActive) {
-      menu.push({ id: "chart-series-next", label: "Next Series", accelerator: "]", onSelect: () => chartActionsRef.current.stepLegend(1) });
+    if (legendKeysActive && anyLegendToggleable && !drawingKeysActive && !(levelToolKeys && levelItems.length > 0)) {
+      menu.push(
+        { id: "chart-series-previous", label: "Previous Series", accelerator: navigationKeyLabel(bindings, "prev-item"), onSelect: () => chartActionsRef.current.stepLegend(-1) },
+        { id: "chart-series-next", label: "Next Series", accelerator: navigationKeyLabel(bindings, "next-item"), onSelect: () => chartActionsRef.current.stepLegend(1) },
+      );
     }
     return { order: 10, hints, menu };
   }, [
     armedHints,
     anyLegendToggleable,
+    bindings,
     armedTool,
     canDeleteDrawing,
     drawingKeysActive,

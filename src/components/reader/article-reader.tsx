@@ -1,4 +1,4 @@
-import { matchesNavigationKey, useKeybindings } from "../../app/keybindings";
+import { itemNavigationStep, matchesNavigationKey, navigationKeyLabel, useKeybindings } from "../../app/keybindings";
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useShortcut } from "../../react/input";
 import { scrollByLines } from "../../state/pane-scroll-registry";
@@ -12,7 +12,6 @@ import {
   type ScrollBoxRenderable,
 } from "../../ui";
 import { t } from "../../i18n";
-import { isPlainKey } from "../../utils/keyboard";
 import { displayWidth } from "../../utils/format";
 import { wrapTextLines } from "../../utils/text-wrap";
 import { usePaneFooter, usePaneMenuItems, type PaneHint } from "../layout/pane/footer";
@@ -326,11 +325,11 @@ function ArticleReaderView({
   useShortcut((event) => {
     if (event.defaultPrevented || event.targetEditable) return;
     let handled = true;
+    const section = itemNavigationStep(navigation, event);
     const line = matchesNavigationKey(navigation, "down", event) ? 1 : matchesNavigationKey(navigation, "up", event) ? -1 : 0;
     if (line && scrollRef.current) scrollByLines(scrollRef.current, line);
     else if (event.name === "space" && !event.ctrl && !event.meta && !event.alt) page(event.shift ? -1 : 1);
-    else if (isPlainKey(event, "]")) jump(1);
-    else if (isPlainKey(event, "[")) jump(-1);
+    else if (section) jump(section);
     else handled = false;
     if (!handled) return;
     event.preventDefault();
@@ -343,15 +342,15 @@ function ArticleReaderView({
   ], [onNext, onPrevious]);
   usePaneFooter("article-reader", () => ({ order: -2, hints }), [hints]);
   usePaneMenuItems("article-reader:menu", () => [
-    { id: "reader-section-next", label: "Next Section", accelerator: "]", onSelect: () => jump(1) },
-    { id: "reader-section-previous", label: "Previous Section", accelerator: "[", onSelect: () => jump(-1) },
+    { id: "reader-section-next", label: "Next Section", accelerator: navigationKeyLabel(navigation, "next-item"), onSelect: () => jump(1) },
+    { id: "reader-section-previous", label: "Previous Section", accelerator: navigationKeyLabel(navigation, "prev-item"), onSelect: () => jump(-1) },
     ...(collapseAt !== null && !raw
       ? [{ id: "reader-more", label: expanded ? "Show Less" : "Read More", onSelect: () => setExpanded((value) => !value) }]
       : []),
     ...(rawText?.trim()
       ? [{ id: "reader-raw", label: raw ? "Show Reader View" : "Show Original Text", onSelect: () => setRaw((value) => !value) }]
       : []),
-  ], [collapseAt, expanded, jump, raw, rawText]);
+  ], [collapseAt, expanded, jump, navigation, raw, rawText]);
 
   const header = (
     <Box flexDirection="column" style={desktop ? { marginBottom: "1.1em" } : undefined}>

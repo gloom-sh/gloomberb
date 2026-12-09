@@ -8,6 +8,7 @@ import { isPlainKey } from "../../../../utils/keyboard";
 import type { PaneProps } from "../../../../types/plugin";
 import { colors } from "../../../../theme/colors";
 import { MarkdownEditor } from "../../../../components/markdown-editor";
+import { itemNavigationStep, navigationKeyLabel, useKeybindings } from "../../../../app/keybindings";
 import { confirmDialog, EmptyState, TextField, usePaneFooter, usePaneTabs } from "../../../../components";
 import { useDialog } from "../../../../ui/dialog";
 import { usePluginAppActions, usePluginPaneState } from "../../../runtime";
@@ -385,6 +386,15 @@ export function createQuickNotesPane(registry: NotesStoreRegistry) {
     const readError = loadError ?? (indexUnreadable ? indexError!.message : null);
     const footerWarning = readError
       ?? (indexError ? `${indexError.owners.map((owner) => ownerLabel(owner, teams)).join(", ")} quick notes could not be read` : null);
+    const bindings = useKeybindings();
+    const stepNote = useCallback((step: -1 | 1) => {
+      const index = tabs.findIndex((tab) => tab.id === activeTabId);
+      if (index < 0 || tabs.length < 2) return false;
+      const next = (index + step + tabs.length) % tabs.length;
+      saveTab(activeTabId);
+      setActiveTabId(tabs[next]!.id);
+      return true;
+    }, [activeTabId, saveTab, tabs]);
 
     // n, t and d are footer hints, which bind them without modifiers, so the
     // shell's Ctrl+W or Cmd+N never adds or deletes a note.
@@ -415,15 +425,10 @@ export function createQuickNotesPane(registry: NotesStoreRegistry) {
         setEditing(false);
         return;
       }
-      if (!editing && isPlainKey(event, "[", "]") && tabs.length > 1) {
-        const idx = tabs.findIndex((t) => t.id === activeTabId);
-        if (idx < 0) return;
+      const step = editing ? 0 : itemNavigationStep(bindings, event);
+      if (step && stepNote(step)) {
         event.preventDefault();
-        const next = event.name === "]"
-          ? (idx + 1) % tabs.length
-          : (idx - 1 + tabs.length) % tabs.length;
-        saveTab(activeTabId);
-        setActiveTabId(tabs[next]!.id);
+        event.stopPropagation();
       }
     }, { allowEditable: true });
 
@@ -446,7 +451,11 @@ export function createQuickNotesPane(registry: NotesStoreRegistry) {
             { id: "title", key: "t", label: "itle", title: "Rename Note", onPress: startRename, disabled: !activeTabId },
             { id: "delete", key: "d", label: "elete", title: "Delete Note", onPress: deleteActiveNote, disabled: !canDelete },
           ],
-    }), [activeTab, activeTabId, addTab, canDelete, deleteActiveNote, editing, footerWarning, renaming, startRename]);
+      menu: editing || renaming || tabs.length < 2 ? [] : [
+        { id: "note-previous", label: "Previous Note", accelerator: navigationKeyLabel(bindings, "prev-item"), onSelect: () => { stepNote(-1); } },
+        { id: "note-next", label: "Next Note", accelerator: navigationKeyLabel(bindings, "next-item"), onSelect: () => { stepNote(1); } },
+      ],
+    }), [activeTab, activeTabId, addTab, bindings, canDelete, deleteActiveNote, editing, footerWarning, renaming, startRename, stepNote, tabs.length]);
 
     const noteTabs = tabs.map((tab) => ({
       label: tab.owner.kind === "team" ? `${ownerLabel(tab.owner, teams)} ${tab.title}` : tab.title,

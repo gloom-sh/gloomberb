@@ -101,6 +101,8 @@ function HelpPane({ focused, width, height }: PaneProps) {
   const keyLabel = useShortcutLabel();
   const keybindings = useKeybindings();
   const actionBadges = (actionId: string) => formatActionChords(keybindings, actionId, shortcutDisplayMode, shortcutPlatform);
+  const pairBadges = (kind: "view" | "subview" | "item") => [...actionBadges(`navigate-prev-${kind}`), ...actionBadges(`navigate-next-${kind}`)];
+  const itemBadges = pairBadges("item");
   const commandBarBadges = actionBadges("command-bar");
   const tickerSearchBadges = actionBadges("ticker-search");
   const windowMoveBadges = actionBadges("window-move-mode");
@@ -301,8 +303,9 @@ function HelpPane({ focused, width, height }: PaneProps) {
         entry("rows", [...actionBadges("navigate-up"), ...actionBadges("navigate-down")], "Move through focused table and list rows."),
         keyEntry("activate", ["Enter"], "Open or activate the selected row."),
         entry("tabs", [...actionBadges("navigate-left"), ...actionBadges("navigate-right")], "Switch tabs when a tab bar is focused."),
-        entry("views", [...actionBadges("navigate-prev-view"), ...actionBadges("navigate-next-view")], "Switch the focused pane's nested view."),
-        entry("subviews", [...actionBadges("navigate-prev-subview"), ...actionBadges("navigate-next-subview")], "Cycle a third-level view, such as the maturity filter in Treasury Auctions."),
+        entry("views", pairBadges("view"), "Switch the focused pane's nested view."),
+        entry("subviews", pairBadges("subview"), "Cycle a third-level view, such as the maturity filter in Treasury Auctions."),
+        entry("pane-items", itemBadges, "Step through pane items such as expiries, sort columns, notes, or channels. The pane menu names the action."),
         keyEntry("back", ["Esc", "Backspace"], "Go back from a detail view."),
         entry("pane-menu", actionBadges("pane-menu"), "Open the focused pane's menu: every action in the pane with its key, sorting, filters, tabs, toggles and the pane actions."),
         ...(functionHelpBadges.length > 0
@@ -322,7 +325,7 @@ function HelpPane({ focused, width, height }: PaneProps) {
       label: "Forms",
       items: [
         keyEntry("toggle", ["Space"], "Toggle a checkbox or a multi-select choice."),
-        keyEntry("reorder", ["[", "]"], "Reorder ordered multi-select choices."),
+        entry("reorder", itemBadges, "Reorder ordered multi-select choices."),
         keyEntry("submit", [shortcutDisplayMode === "terminal" ? "Ctrl+S" : "CmdOrCtrl+S"], "Submit a form from any field."),
       ],
     },
@@ -340,22 +343,22 @@ function HelpPane({ focused, width, height }: PaneProps) {
         keyEntry("pan", ["Drag", "Scroll"], "Pan the chart through time."),
         keyEntry("pan-keys", ["a/d", "Shift+Left/Right"], "Pan the focused chart through time."),
         keyEntry("cursor", ["Left/Right", "Esc"], "Step the focused chart's cursor through its dates, or clear it."),
-        keyEntry("legend", ["[", "]", "Space"], "Pick a legend series and show or hide it."),
+        entry("legend", [...itemBadges, keyLabel("Space")], "Pick a legend series and show or hide it."),
         keyEntry("zoom-tool", ["Shift+Z", "Shift+Drag"], "Pick the zoom tool, then drag a time range."),
         keyEntry("ruler", ["Shift+M", "Alt+Drag"], "Pick the ruler, then drag to measure a move."),
         keyEntry("draw", ["Shift+D", "Shift+P"], "Draw a trend line or a freehand shape."),
         keyEntry("shapes", ["Shift+J", "Shift+B", "Shift+F"], "Draw a horizontal ray, a rectangle or a Fib retracement."),
         keyEntry("place", ["Enter", "Arrows"], "With a tool picked, Enter starts it at the cursor, the arrows move its end, and Enter finishes it."),
-        keyEntry("drawings", ["[", "]"], "With a drawing tool picked, pick a drawing."),
+        entry("drawings", itemBadges, "With a drawing tool picked, pick a drawing or level."),
         keyEntry("colour", ["c", "Backspace"], "Cycle the drawing colour, or delete the picked drawing (the last one while a drawing tool is picked)."),
         keyEntry("zoom-pointer", shortcutDisplayMode === "terminal" ? ["Ctrl+Scroll"] : ["Ctrl+Scroll", "Pinch"], "Zoom time around the pointer."),
         keyEntry("time-axis", ["Drag"], "On the time axis, zoom time: left zooms in, right zooms out. Double-click fits it again."),
         keyEntry("value-axis", ["Drag", "Scroll"], "On a value axis, stretch or squeeze that panel's values. Dragging the plot then moves them too."),
         keyEntry("value-fit", ["Double-click", "Auto"], "Fit a hand-scaled panel's values again, from its axis or the Auto button at its foot."),
         keyEntry("zoom-keys", ["+/-", "0"], "Zoom the focused chart in or out, or reset it, values included."),
-        entry("chart-range", [...actionBadges("navigate-prev-subview").slice(0, 1), ...actionBadges("navigate-next-subview").slice(0, 1)],
+        entry("chart-range", pairBadges("subview"),
           "Step the focused chart to a shorter or longer range, from the newest hour of its session (1H) or four (4H) to ALL. 1-8 pick 1D to ALL."),
-        entry("chart-bars", [...actionBadges("navigate-prev-view").slice(0, 1), ...actionBadges("navigate-next-view").slice(0, 1)],
+        entry("chart-bars", pairBadges("view"),
           "Step the focused chart to finer or coarser bars, such as 1-minute to 5-minute. b lists every bar size."),
         shortcutDisplayMode === "terminal"
           ? keyEntry("panel-height", ["Shift+Up/Down"], "Make the top panel taller or shorter; Reset Panel Heights in the pane menu puts back the split.")

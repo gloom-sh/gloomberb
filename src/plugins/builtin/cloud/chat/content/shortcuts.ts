@@ -1,4 +1,5 @@
 import { useState, type MutableRefObject } from "react";
+import { itemNavigationStep, useKeybindings } from "../../../../../app/keybindings";
 import { useShortcut } from "../../../../../react/input";
 import type { ScrollBoxRenderable } from "../../../../../ui";
 import type { ChatMessage } from "../../../../../api-client";
@@ -111,6 +112,7 @@ export function useChatContentShortcuts({
   // A terminal says a key is held only where its keyboard protocol can;
   // elsewhere a held Backspace is a stream of presses, told apart by the gaps.
   const [backspaceShot] = useState(createOneShot);
+  const bindings = useKeybindings();
 
   useShortcut((event) => {
     if (!focused || commandBarOpen || !inputFocused || !mentionMenuOpen) return;
@@ -264,12 +266,8 @@ export function useChatContentShortcuts({
       return;
     }
 
-    if (isPlainKey(event, "]") && cycleChannel(1)) {
-      event.preventDefault?.();
-      event.stopPropagation?.();
-      return;
-    }
-    if (isPlainKey(event, "[") && cycleChannel(-1)) {
+    const channelStep = itemNavigationStep(bindings, event);
+    if (channelStep && cycleChannel(channelStep)) {
       event.preventDefault?.();
       event.stopPropagation?.();
       return;

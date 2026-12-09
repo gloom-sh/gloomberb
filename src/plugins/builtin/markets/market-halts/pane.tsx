@@ -1,8 +1,9 @@
 import { MISSING_VALUE } from "../../../../utils/format";
+import { itemNavigationStep, navigationKeyLabel, useKeybindings } from "../../../../app/keybindings";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   DataTableView,
-  PaneStatusBody, usePaneTabs, usePaneStatusFooter,
+  PaneStatusBody, usePaneMenuItems, usePaneTabs, usePaneStatusFooter,
   type DataTableCell,
   type DataTableKeyEvent
 } from "../../../../components";
@@ -110,6 +111,7 @@ export function MarketHaltsPane({ focused, width, height }: PaneProps) {
     pinTicker(record.symbol, { floating: true, paneType: TICKER_RESEARCH_PANE_ID });
   }, [pinTicker]);
 
+  const bindings = useKeybindings();
   const handlePaneKey = useCallback((event: DataTableKeyEvent): boolean => {
     if (handleRefreshKey(event, refresh, { stopPropagation: true })) return true;
     if (isPlainKey(event, "f")) {
@@ -118,14 +120,20 @@ export function MarketHaltsPane({ focused, width, height }: PaneProps) {
       cycleFilter();
       return true;
     }
-    if (isPlainKey(event, "]", "[")) {
+    const step = itemNavigationStep(bindings, event);
+    if (step) {
       event.preventDefault?.();
       event.stopPropagation?.();
-      cycleSort(event.name === "]" ? 1 : -1);
+      cycleSort(step);
       return true;
     }
     return false;
-  }, [cycleFilter, cycleSort, refresh]);
+  }, [bindings, cycleFilter, cycleSort, refresh]);
+
+  usePaneMenuItems("market-halts:sort-keys", () => [
+    { id: "sort-previous", label: "Previous Sort Column", accelerator: navigationKeyLabel(bindings, "prev-item"), onSelect: () => cycleSort(-1) },
+    { id: "sort-next", label: "Next Sort Column", accelerator: navigationKeyLabel(bindings, "next-item"), onSelect: () => cycleSort(1) },
+  ], [bindings, cycleSort]);
 
   useShortcut((event) => {
     if (event.targetEditable || event.defaultPrevented || event.propagationStopped) return;

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef } from "react";
+import { navigationKeyLabel, useKeybindings } from "../../../../../app/keybindings";
 import { useLatest } from "../../../../../react/use-latest";
 import type { ChatMessage, ChatUserSummary } from "../../../../../api-client";
 import { usePaneFooter, type PaneHint } from "../../../../../components";
@@ -99,6 +100,7 @@ export function useChatFooter({
   const localScope = selectedMessage?.clientStatus ? previewScope : undefined;
   const { nativePaneChrome } = useUiCapabilities();
   const functions = useChatFunctions();
+  const bindings = useKeybindings();
   // The desktop and the web draw functions written in a message as chips, so Open offers them too.
   const openTargets = useMemo(
     () => chatMessageOpenTargets(content, catalog, attachments, paneLinks, nativePaneChrome ? functions : undefined),
@@ -253,8 +255,8 @@ export function useChatFooter({
     }
     if (canCycleChannels) {
       menu.push(
-        { id: "previous-channel", label: "Previous Channel", accelerator: "[", onSelect: () => { latest.current.cycleChannel(-1); } },
-        { id: "next-channel", label: "Next Channel", accelerator: "]", onSelect: () => { latest.current.cycleChannel(1); } },
+        { id: "previous-channel", label: "Previous Channel", accelerator: navigationKeyLabel(bindings, "prev-item"), onSelect: () => { latest.current.cycleChannel(-1); } },
+        { id: "next-channel", label: "Next Channel", accelerator: navigationKeyLabel(bindings, "next-item"), onSelect: () => { latest.current.cycleChannel(1); } },
       );
     }
     if (canFocusSidebar) {
@@ -280,6 +282,7 @@ export function useChatFooter({
   }, [
     author,
     authorMessageLabel,
+    bindings,
     canAttachImages,
     failedSend,
     canCycleChannels,

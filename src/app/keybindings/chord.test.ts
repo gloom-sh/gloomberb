@@ -72,6 +72,8 @@ describe("formatShortcutText", () => {
     ["Cmd/Ctrl+Shift+D", "⇧⌘D"],
     ["Alt+Shift+Ctrl+x", "⌃⌥⇧X"],
     ["Shift+Left/Right", "⇧←/→"],
+    ["[ / Alt+Up", "[ / ⌥↑"],
+    ["{} / Ctrl+Alt+PageUp/PageDown", "{} / ⌃⌥PageUp/PageDown"],
     ["Ctrl+P/N", "⌃P/N"],
     ["Ctrl+Home/End", "⌃Home/End"],
     ["Alt+Drag", "⌥Drag"],
@@ -119,6 +121,7 @@ describe("ariaKeyShortcut", () => {
     expect(ariaKeyShortcut("Cmd+K")).toBe("Meta+K");
     expect(ariaKeyShortcut("⇧⌘↩")).toBe("Shift+Meta+Enter");
     expect(ariaKeyShortcut("⌃G")).toBe("Control+G");
+    expect(ariaKeyShortcut("[ / ⌥↑")).toBe("[ Alt+ArrowUp");
     expect(ariaKeyShortcut("Esc")).toBe("Escape");
     expect(ariaKeyShortcut("")).toBeUndefined();
   });

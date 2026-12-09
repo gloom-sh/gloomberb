@@ -8,6 +8,8 @@ export type CoreKeybindingActionId =
   | "navigate-next-view"
   | "navigate-prev-subview"
   | "navigate-next-subview"
+  | "navigate-prev-item"
+  | "navigate-next-item"
   | "command-bar"
   | "ticker-search"
   | "help"
@@ -363,13 +365,13 @@ export const KEYBINDING_ACTIONS: readonly KeybindingActionDef[] = [
     id: "navigate-prev-view",
     category: "Navigation",
     description: "Show the previous nested view.",
-    defaults: ["{"],
+    defaults: ["{", "Ctrl+Alt+PageUp"],
   },
   {
     id: "navigate-next-view",
     category: "Navigation",
     description: "Show the next nested view.",
-    defaults: ["}"],
+    defaults: ["}", "Ctrl+Alt+PageDown"],
   },
   {
     id: "navigate-prev-subview",
@@ -382,6 +384,18 @@ export const KEYBINDING_ACTIONS: readonly KeybindingActionDef[] = [
     category: "Navigation",
     description: "Show the next third-level view.",
     defaults: [")", "Alt+PageDown"],
+  },
+  {
+    id: "navigate-prev-item",
+    category: "Navigation",
+    description: "Previous pane item (such as an expiry, sort column, or drawing).",
+    defaults: ["[", "Alt+Up"],
+  },
+  {
+    id: "navigate-next-item",
+    category: "Navigation",
+    description: "Next pane item (such as an expiry, sort column, or drawing).",
+    defaults: ["]", "Alt+Down"],
   },
 ];
 

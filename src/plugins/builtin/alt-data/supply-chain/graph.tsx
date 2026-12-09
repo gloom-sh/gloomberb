@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
+import { navigationKeyLabel, useKeybindings } from "../../../../app/keybindings";
 import { ActionRow, Badge, Button, usePaneStatusFooter } from "../../../../components";
 import { Box, ChartSurface, ScrollBox, Span, Text, TextAttributes, useUiCapabilities, type ScrollBoxRenderable } from "../../../../ui";
 import type { ChartVectorShape } from "../../../../ui/host";
@@ -111,9 +112,10 @@ export function SupplyGraph({ data, width, height, focused, selectedId, selected
     if (peers[next * capacity]) onSelect(peers[next * capacity]!.entity.id);
   };
   const page = (delta: number) => { if (pageColumn !== undefined) advancePage(pageColumn, delta); };
+  const bindings = useKeybindings();
   usePaneStatusFooter({ registrationId: "supply-graph:paging", enabled: focused && pageCount > 1, hints: [
-    { id: "previous-layer-page", key: "[", label: "previous companies", onPress: () => page(-1) },
-    { id: "next-layer-page", key: "]", label: "next companies", onPress: () => page(1) },
+    { id: "previous-layer-page", key: navigationKeyLabel(bindings, "prev-item") ?? "", navigationAction: "prev-item", label: "previous companies", onPress: () => page(-1) },
+    { id: "next-layer-page", key: navigationKeyLabel(bindings, "next-item") ?? "", navigationAction: "next-item", label: "next companies", onPress: () => page(1) },
   ] });
   useShortcut(event => {
     if (!focused || event.defaultPrevented || !visible.length) return;

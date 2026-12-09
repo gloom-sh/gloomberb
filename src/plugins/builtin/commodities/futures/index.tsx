@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { itemNavigationStep, navigationKeyLabel, useKeybindings } from "../../../../app/keybindings";
 import {
   Button,
   DataTableView,
@@ -17,7 +18,6 @@ import { usePaneVisible } from "../../../../state/app/activity";
 import { useOptionalPaneSettingUpdater, usePaneInstance, usePaneSettingValue } from "../../../../state/app/context";
 import { TICKER_RESEARCH_PANE_ID } from "../../../../types/config";
 import type { PaneProps } from "../../../../types/plugin";
-import { isPlainKey } from "../../../../utils/keyboard";
 import { stopSearchFocusNavigation } from "../../../../utils/search-focus-navigation";
 import { useSearchUpRootKeyDown } from "../../../../components/input-search-bar";
 import { cycleSortPreference, nextHeaderSort } from "../../../../utils/sort-values";
@@ -265,11 +265,11 @@ export function FuturesPane({ focused, width, height }: PaneProps) {
       { allowUnsorted: true },
     ));
   }, [visibleColumnIds]);
-  // [ and ] step through the sort orders; the pane menu is where they show.
+  const bindings = useKeybindings();
   usePaneMenuItems(`${FUTURES_PANE_ID}:sort-keys`, () => [
-    { id: "sort-next", label: "Next Sort", accelerator: "]", onSelect: () => cycleSort(1) },
-    { id: "sort-previous", label: "Previous Sort", accelerator: "[", onSelect: () => cycleSort(-1) },
-  ], [cycleSort]);
+    { id: "sort-next", label: "Next Sort", accelerator: navigationKeyLabel(bindings, "next-item"), onSelect: () => cycleSort(1) },
+    { id: "sort-previous", label: "Previous Sort", accelerator: navigationKeyLabel(bindings, "prev-item"), onSelect: () => cycleSort(-1) },
+  ], [bindings, cycleSort]);
 
   useEffect(() => {
     if (rows.length === 0) {
@@ -302,13 +302,14 @@ export function FuturesPane({ focused, width, height }: PaneProps) {
   // The footer binds the `/` search hint.
   const handlePaneKey = useCallback((event: DataTableKeyEvent): boolean => {
     if (handleRefreshKey(event, refresh, { stopPropagation: true })) return true;
-    if (isPlainKey(event, "]") || isPlainKey(event, "[")) {
+    const step = itemNavigationStep(bindings, event);
+    if (step) {
       stopSearchFocusNavigation(event);
-      cycleSort(event.name === "]" ? 1 : -1);
+      cycleSort(step);
       return true;
     }
     return false;
-  }, [cycleSort, refresh]);
+  }, [bindings, cycleSort, refresh]);
 
   const handleRootKeyDown = useSearchUpRootKeyDown(focusSearch, handlePaneKey);
 

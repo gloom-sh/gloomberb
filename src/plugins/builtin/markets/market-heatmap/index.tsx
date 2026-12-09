@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { itemNavigationStep, navigationKeyLabel, useKeybindings } from "../../../../app/keybindings";
 import type { MarketHeatmapDelayedQuote } from "../../../../api-client/market-discovery";
 import { useCloudDisplayScope } from "../../../../api-client/plan-access";
 import { useAsyncResource } from "../../../../react/async-resource";
@@ -19,6 +20,7 @@ import {
   unavailableText,
   usePaneFooter,
   usePaneHeaderTabs,
+  usePaneMenuItems,
   usePaneNoticeFooter,
   usePaneStatusFooter,
   type MetricTreemapItem,
@@ -650,6 +652,11 @@ function MarketHeatmapPane({ focused, width, height }: PaneProps) {
     if (tile) setSelectedSymbol(tile.item.id);
   }, [visibleTiles]);
 
+  const bindings = useKeybindings();
+  usePaneMenuItems("market-heatmap:universe", () => [
+    { id: "universe-previous", label: "Previous Universe", accelerator: navigationKeyLabel(bindings, "prev-item"), onSelect: () => selectAdjacentUniverse(-1) },
+    { id: "universe-next", label: "Next Universe", accelerator: navigationKeyLabel(bindings, "next-item"), onSelect: () => selectAdjacentUniverse(1) },
+  ], [bindings, selectAdjacentUniverse]);
   useMetricTreemapNavigation({
     focused,
     tiles: visibleTiles,
@@ -671,8 +678,8 @@ function MarketHeatmapPane({ focused, width, height }: PaneProps) {
       if (isPlainKey(event, "1")) return run(() => selectUniverseAt(0));
       if (isPlainKey(event, "2")) return run(() => selectUniverseAt(1));
       if (isPlainKey(event, "3")) return run(() => selectUniverseAt(2));
-      if (isPlainKey(event, "[")) return run(() => selectAdjacentUniverse(-1));
-      if (isPlainKey(event, "]")) return run(() => selectAdjacentUniverse(1));
+      const step = itemNavigationStep(bindings, event);
+      if (step) return run(() => selectAdjacentUniverse(step));
       return false;
     },
   });

@@ -1,6 +1,7 @@
 /** @jsxImportSource react */
 import { useEffect, useMemo, useSyncExternalStore, type ReactNode } from "react";
 import { flushSync } from "react-dom";
+import { isNavigationPunctuation } from "../../app/keybindings/chord";
 import {
   createShortcutRegistry,
   InputHostProvider,
@@ -56,11 +57,14 @@ function domKeyEventLike(
 }
 
 export function toKeyEventLike(event: KeyboardEvent): KeyEventLike {
-  return domKeyEventLike(event, {
+  const altGraphPunctuation = isNavigationPunctuation(event.key ?? "") && event.getModifierState?.("AltGraph");
+  const shortcut = domKeyEventLike(event, {
     name: normalizeWebKeyName(event.key),
     sequence: webKeySequence(event),
-    ctrl: hasWebCtrlModifier(event),
+    ctrl: !altGraphPunctuation && hasWebCtrlModifier(event),
   });
+  if (altGraphPunctuation) shortcut.alt = false;
+  return shortcut;
 }
 
 function subscribeViewport(listener: () => void): () => void {
