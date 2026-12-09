@@ -1,5 +1,10 @@
 import { describe, expect, test } from "bun:test";
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { ApiRequestError } from "../../api-client/errors";
+import { AppPersistence } from "../../data/app-persistence";
+import { createPluginPersistence } from "../../plugins/plugin-persistence";
 import {
   createRemoteBrokerAdapter,
   getBrokerRemoteClient,
@@ -584,6 +589,43 @@ describe("signedInBrokerAdapter, direct orders (SnapTrade)", () => {
     expect(await adapter.placeOrder!(reenabled, order)).toMatchObject({ orderId: 7 });
     await adapter.cancelOrder!(reenabled, 7);
     expect(writes.at(-1)).toBe("DELETE");
+  });
+
+  test("disconnect invalidates saved trading opt-in across adapter restarts", async () => {
+    const directory = await mkdtemp(join(tmpdir(), "signed-in-trading-"));
+    const dbPath = join(directory, "state.db");
+    const createTradingClient = (persistence: AppPersistence) => createTradingAdapter({
+      optInPersistence: createPluginPersistence(persistence.pluginState, persistence.resources, "plugin:brokers", "brokers"),
+      findBroker: () => SNAPTRADE,
+      now: () => 1_000,
+      request: async <T,>(_broker: string, path: string, options?: { body?: unknown }) => {
+        if (path === "") return { ...connection(true), connectedAt: "2026-01-01T00:00:00Z" } as T;
+        if ((options?.body as { previewId?: string } | undefined)?.previewId) return { status: "placed", order: placed } as T;
+        return { status: "preview", previewId: "sealed", expiresAt: new Date(240_000).toISOString(), impact: { source: "broker" } } as T;
+      },
+    });
+    let persistence = new AppPersistence(dbPath);
+    try {
+      const adapter = createTradingClient(persistence);
+      await adapter.connect!(profile);
+      const saved = optedIn(adapter);
+      expect(adapter.getTradingCapabilities!(saved).enabled).toBe(true);
+      await adapter.disconnect!(saved);
+      persistence.close();
+
+      persistence = new AppPersistence(dbPath);
+      const restarted = createTradingClient(persistence);
+      await restarted.connect!(saved);
+      expect(restarted.getTradingCapabilities!(saved).enabled).toBe(false);
+      await expect(restarted.placeOrder!(saved, order)).rejects.toThrow("Trading is off for this profile.");
+
+      const reenabled = optedIn(restarted, saved);
+      await restarted.previewOrder!(reenabled, order);
+      expect(await restarted.placeOrder!(reenabled, order)).toMatchObject({ orderId: 7 });
+    } finally {
+      persistence.close();
+      await rm(directory, { recursive: true, force: true });
+    }
   });
 
   test("a bracket, OCO pair or trailing stop goes only to a server that names it, which would otherwise place a bare order", async () => {

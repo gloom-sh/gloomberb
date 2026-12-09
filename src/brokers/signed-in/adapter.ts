@@ -6,6 +6,7 @@ import { openUrl } from "../../components/ui/external-link";
 import type { BrokerAdapter, BrokerConnectionStatus, BrokerPosition } from "../../types/broker";
 import type { BrokerInstanceConfig } from "../../types/config";
 import type { Quote } from "../../types/financials";
+import type { PluginPersistence } from "../../types/plugin";
 import type {
   BrokerAccount,
   BrokerExecution,
@@ -160,6 +161,7 @@ export interface SignedInBrokerAdapterDeps {
   now(): number;
   getSessionSignal(): AbortSignal | null;
   getSessionAccountId?(): string | null;
+  optInPersistence?: Pick<PluginPersistence, "getState" | "setState">;
 }
 
 interface PortfolioSnapshot {
@@ -248,7 +250,12 @@ export function createSignedInBrokerAdapter(overrides: Partial<SignedInBrokerAda
   /** Whether each profile's sign-in granted trading, as last reported by `/brokers/<id>`. */
   const grants = new Map<string, { brokerId: string; connectedAt: string | null; allowed: boolean }>();
   const connections = new Map<string, AbortController>();
-  const optInRevisions = new Map<string, string>();
+  const optInKey = (instanceId: string) => `trading-opt-in-revision:${instanceId}`;
+  const persistence = deps.optInPersistence;
+  const optInRevisions = persistence ? {
+    get: (instanceId: string) => persistence.getState<string>(optInKey(instanceId)) ?? undefined,
+    set: (instanceId: string, revision: string) => persistence.setState(optInKey(instanceId), revision),
+  } : new Map<string, string>();
   /** Direct mode: the check the user is reviewing, per profile, by the exact order it was for. */
   const previews = new Map<string, { order: string; previewId: string; expiresAt: number }>();
   /** Direct mode: the broker's own id behind each order number the app holds, per profile. */
@@ -352,7 +359,7 @@ export function createSignedInBrokerAdapter(overrides: Partial<SignedInBrokerAda
 
   const hasOptedIn = (instance: BrokerInstanceConfig, scope: string | null | undefined, revision: string | undefined) => (
     instance.enabled !== false && !!scope && instance.config.tradingEnabled === true && instance.config.tradingOptInScope === scope
-      && (!revision || instance.config.tradingOptInRevision === revision)
+      && (instance.config.tradingOptInRevision ?? undefined) === revision
   );
 
   const requireTrading = (instance: BrokerInstanceConfig, signal: AbortSignal) => {
@@ -987,8 +994,11 @@ export function createSignedInBrokerAdapter(overrides: Partial<SignedInBrokerAda
     },
 
     async disconnect(instance) {
-      optInRevisions.set(instance.id, crypto.randomUUID());
-      resetConnection(instance);
+      try {
+        optInRevisions.set(instance.id, crypto.randomUUID());
+      } finally {
+        resetConnection(instance);
+      }
     },
 
     getStatus(instance) {
@@ -1024,5 +1034,3 @@ export function createSignedInBrokerAdapter(overrides: Partial<SignedInBrokerAda
     },
   };
 }
-
-export const signedInBrokerAdapter = createSignedInBrokerAdapter();

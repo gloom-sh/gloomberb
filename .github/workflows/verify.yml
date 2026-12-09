@@ -39,6 +39,7 @@ jobs:
       - uses: ./.github/actions/setup-bun
         with:
           desktop: "true"
+          ignore-scripts: "true"
 
       - name: Typecheck, floating promises, unused code, and manifests
         env:
@@ -155,6 +156,7 @@ jobs:
       - uses: ./.github/actions/setup-bun
         with:
           desktop: "true"
+          ignore-scripts: "true"
 
       - name: Test under TZ=America/New_York
         env:
@@ -214,7 +216,7 @@ jobs:
 
       - name: Install dependencies
         if: steps.scope.outputs.registry_plugins == 'true'
-        run: bun install --frozen-lockfile
+        run: bun install --frozen-lockfile --ignore-scripts
 
       # Compile registry plugins against this checkout and build the packaged
       # terminal binary concurrently, keeping clean checkouts so the packaged
@@ -298,6 +300,7 @@ jobs:
       - uses: ./.github/actions/setup-bun
         with:
           desktop: "true"
+          ignore-scripts: "true"
 
       - name: Run full tsc across all projects
         run: bun run scripts/typecheck-all.ts --tsc
