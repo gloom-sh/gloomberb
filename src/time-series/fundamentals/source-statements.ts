@@ -2,6 +2,7 @@
 import type { FinancialStatement, TickerFinancials } from "../../types/financials";
 import { areNearbyFinancialPeriodEnds, quarterRows, statementFieldAvailability } from "../../utils/financial-statements";
 import { hasStatementGap } from "../../utils/statement-gaps";
+import { withStatementRevenue } from "../../utils/statement-revenue";
 import { statementAtRelease } from "../valuation-releases";
 import type { SeriesPeriod } from "../types";
 import { isFiniteNumber } from "../../utils/guards";
@@ -30,8 +31,14 @@ export function knownWhenFiled(row: FinancialStatement): FinancialStatement {
 }
 
 /** The statements a multiple is priced from, each restated EPS dated by its first filing. A half filled into the quarterly list is no quarter. */
-export function valuationStatements(financials: Pick<TickerFinancials, "annualStatements" | "quarterlyStatements">): { quarterly: FinancialStatement[]; annual: FinancialStatement[] } {
-  return { quarterly: quarterRows(financials.quarterlyStatements).map(knownWhenFiled), annual: financials.annualStatements.map(knownWhenFiled) };
+export function valuationStatements(
+  financials: Pick<TickerFinancials, "annualStatements" | "quarterlyStatements"> & { filedStatementsPending?: boolean },
+): { quarterly: FinancialStatement[]; annual: FinancialStatement[] } {
+  const revenue = (row: FinancialStatement) => (financials.filedStatementsPending === true ? row : withStatementRevenue(row));
+  return {
+    quarterly: quarterRows(financials.quarterlyStatements).map((row) => knownWhenFiled(revenue(row))),
+    annual: financials.annualStatements.map((row) => knownWhenFiled(revenue(row))),
+  };
 }
 
 /**
@@ -82,16 +89,17 @@ function normalizeFundamentalPeriod(period: SeriesPeriod | undefined): "annual" 
 }
 
 export function sourceStatements(
-  financials: Pick<TickerFinancials, "annualStatements" | "quarterlyStatements" | "earningsReleases" | "quote">,
+  financials: Pick<TickerFinancials, "annualStatements" | "quarterlyStatements" | "earningsReleases" | "quote"> & { filedStatementsPending?: boolean },
   period: SeriesPeriod | undefined,
   valuationMetric?: string,
   exchange?: string,
 ): { statements: InternalStatement[]; period: "annual" | "quarterly" | "ttm" } {
   const normalized = normalizeFundamentalPeriod(period);
+  const revenue = (row: FinancialStatement) => (financials.filedStatementsPending === true ? row : withStatementRevenue(row));
   let known = valuationMetric
     ? valuationStatements(financials)
     // A half filled into the quarterly list is no quarter: never a quarterly point, a fourth quarter's input or a TTM's.
-    : { quarterly: quarterRows(financials.quarterlyStatements), annual: financials.annualStatements };
+    : { quarterly: quarterRows(financials.quarterlyStatements).map(revenue), annual: financials.annualStatements.map(revenue) };
   if (period === "daily" && valuationMetric) {
     const releases = financials.earningsReleases ?? [];
     const venue = financials.quote?.listingExchangeName || financials.quote?.exchangeName || exchange;

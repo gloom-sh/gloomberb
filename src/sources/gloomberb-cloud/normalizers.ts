@@ -31,6 +31,7 @@ import { reconcileQuoteDayRange } from "../../market-data/quotes/day-range";
 import { withVerifiedIndexClose } from "../../market-data/quotes/freshness";
 import { redactUnavailableFundamentals, withReceiptCapGuarded } from "../../utils/fundamentals";
 import { readWithdrawnObservations } from "../../utils/statement-gaps";
+import { withStatementRevenue } from "../../utils/statement-revenue";
 import { isBankOrInsurerIndustry, withStatementEbitda } from "../../utils/ebitda";
 import { parseListingDelisting } from "../../market-data/quotes/delisting";
 import { readIntradayBar, readStaleReason } from "../../market-data/quotes/intraday-bar";
@@ -393,9 +394,10 @@ function mapCloudNextEarnings(value: NextEarnings | undefined): NextEarnings | u
  * operating income plus D&A whatever the service sent: derived where the row
  * reports no operating income, except for a bank or an insurer (`derive`).
  */
-function mapCloudStatement(row: FinancialStatement, derive: boolean): FinancialStatement {
+function mapCloudStatement(row: FinancialStatement, derive: boolean, fillRevenue: boolean): FinancialStatement {
   const { earningsResult: _earnings, operatingResult: _operating, operatingResultAggregation: _aggregation, ...statement } = row;
-  return withStatementEbitda(readWithdrawnObservations(statement), derive);
+  const redacted = readWithdrawnObservations(statement);
+  return withStatementEbitda(fillRevenue ? withStatementRevenue(redacted) : redacted, derive);
 }
 
 export function mapCloudFinancials(
@@ -408,6 +410,7 @@ export function mapCloudFinancials(
   const exchange = rawQuote?.listingExchangeName ?? rawQuote?.exchangeName ?? "";
   const coin = isRoundTheClockCoin(rawQuote?.symbol, exchange);
   const derive = !isBankOrInsurerIndustry(financials.profile?.industry);
+  const fillRevenue = financials.filedStatementsPending !== true;
   return withReceiptCapGuarded(captureScopedEarnings({
     quote,
     quoteMetadata: financials.quoteMetadata,
@@ -420,12 +423,12 @@ export function mapCloudFinancials(
     ...(financials.filedStatementsPending === true ? { filedStatementsPending: true as const } : {}),
     ...(financials.statementScope ? { statementScope: financials.statementScope } : {}),
     ...(financials.statementReview ? { statementReview: financials.statementReview } : {}),
-    annualStatements: (financials.annualStatements ?? []).map((row) => mapCloudStatement(row, derive)),
-    quarterlyStatements: (financials.quarterlyStatements ?? []).map((row) => mapCloudStatement(row, derive)),
+    annualStatements: (financials.annualStatements ?? []).map((row) => mapCloudStatement(row, derive, fillRevenue)),
+    quarterlyStatements: (financials.quarterlyStatements ?? []).map((row) => mapCloudStatement(row, derive, fillRevenue)),
     ...(financials.statementFilings !== undefined ? { periodFilings: financials.statementFilings } : {}),
     ...(financials.taiwanExchangeStatements?.length ? { taiwanExchangeStatements: financials.taiwanExchangeStatements } : {}),
     ...(financials.trailingStatement
-      ? { trailingStatement: { ...mapCloudStatement(financials.trailingStatement, derive), trailing: financials.trailingStatement.trailing } }
+      ? { trailingStatement: { ...mapCloudStatement(financials.trailingStatement, derive, fillRevenue), trailing: financials.trailingStatement.trailing } }
       : {}),
     priceHistory: (financials.priceHistory ?? []).map((point) =>
       point.date instanceof Date

@@ -1,6 +1,7 @@
 import type { Fundamentals, FinancialStatement, TickerFinancials } from "../types/financials";
 import { resolveCurrencyUnit } from "../utils/currency-units";
 import { dateScopedEarnings, listingOwnsSeries, priceScopedEarnings } from "../utils/statement-scope";
+import { withStatementRevenue } from "../utils/statement-revenue";
 import { areNearbyFinancialPeriodEnds, financialAvailabilityTime, statementFieldAvailability } from "../utils/financial-statements";
 import { extractFundamentalSeries, knownWhenFiled } from "./fundamentals";
 import { sourceStatements } from "./fundamentals/source-statements";
@@ -261,11 +262,12 @@ export function withFiledTrailingIncome<T extends TrailingEpsInputs & { filedSta
   const fromQuarters = trailing.findLast((row) =>
     finite(row.totalRevenue) && row.totalRevenue > 0 && finite(row.netIncome),
   );
-  const fromTrailing = financials.trailingStatement
-    && finite(financials.trailingStatement.totalRevenue)
-    && financials.trailingStatement.totalRevenue > 0
-    && finite(financials.trailingStatement.netIncome)
-    ? financials.trailingStatement
+  const trailingStatement = financials.trailingStatement ? withStatementRevenue(financials.trailingStatement) : undefined;
+  const fromTrailing = trailingStatement
+    && finite(trailingStatement.totalRevenue)
+    && trailingStatement.totalRevenue > 0
+    && finite(trailingStatement.netIncome)
+    ? trailingStatement
     : undefined;
   const statement = fromTrailing && (!fromQuarters || fromTrailing.date.slice(0, 10) >= fromQuarters.date.slice(0, 10))
     ? fromTrailing
