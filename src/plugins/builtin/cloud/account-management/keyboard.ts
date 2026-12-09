@@ -1,5 +1,6 @@
 import type { RefObject } from "react";
-import { useFieldRing, type FieldRing } from "../../../../components";
+import { itemNavigationStep, navigationKeyLabel, useKeybindings } from "../../../../app/keybindings";
+import { useFieldRing, usePaneMenuItems, type FieldRing } from "../../../../components";
 import { useShortcut } from "../../../../react/input";
 import type { ScrollBoxRenderable } from "../../../../ui";
 import { isPlainKey } from "../../../../utils/keyboard";
@@ -70,6 +71,11 @@ export function useAccountManagementKeyboard({
   /** Closes the yearly review while it is open, else null. */
   dismissYearlyReview: (() => void) | null;
 }): FieldRing<AccountFieldKey> {
+  const bindings = useKeybindings();
+  usePaneMenuItems("account-management:shared-portfolio", () => activeField !== "sharedPortfolioId" ? null : [
+    { id: "portfolio-previous", label: "Previous Shared Portfolio", accelerator: navigationKeyLabel(bindings, "prev-item"), onSelect: () => cyclePortfolio(-1) },
+    { id: "portfolio-next", label: "Next Shared Portfolio", accelerator: navigationKeyLabel(bindings, "next-item"), onSelect: () => cyclePortfolio(1) },
+  ], [activeField, bindings, cyclePortfolio]);
   const actions: Partial<Record<AccountFieldKey, () => void>> = {
     sharedPortfolioId: () => { void openPortfolioDialog(); },
     desks: openDeskPicker,
@@ -114,12 +120,10 @@ export function useAccountManagementKeyboard({
       return;
     }
     if (event.targetEditable || activeField !== "sharedPortfolioId") return;
-    if (isPlainKey(event, "left", "h", "[")) {
+    const step = itemNavigationStep(bindings, event) || (isPlainKey(event, "left", "h") ? -1 : isPlainKey(event, "right", "l") ? 1 : 0);
+    if (step) {
       consume();
-      cyclePortfolio(-1);
-    } else if (isPlainKey(event, "right", "l", "]")) {
-      consume();
-      cyclePortfolio(1);
+      cyclePortfolio(step);
     }
   }, { allowEditable: true, phase: "before", scope: SCOPE, enabled: focused });
 

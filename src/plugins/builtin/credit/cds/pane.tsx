@@ -1,4 +1,5 @@
 import { dayCell } from "../../../../components/ui/day-cell";
+import { itemNavigationStep, navigationKeyLabel, useKeybindings } from "../../../../app/keybindings";
 import { MISSING_VALUE } from "../../../../utils/format";
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import {
@@ -22,7 +23,6 @@ import { usePaneSettingValue } from "../../../../public/react";
 import { colors } from "../../../../theme/colors";
 import type { PaneProps } from "../../../../types/plugin";
 import { TextAttributes } from "../../../../ui";
-import { isPlainKey } from "../../../../utils/keyboard";
 import { cycleSortPreference, nextHeaderSort } from "../../../../utils/sort-values";
 import { usePluginPaneState } from "../../../runtime";
 import { useAutoRefresh } from "../../../../react/auto-refresh";
@@ -444,15 +444,17 @@ export function CdsPane({
     if (historyIssuer) history.load();
   }, { focused });
 
+  const bindings = useKeybindings();
   const handleKey = useCallback((event: DataTableKeyEvent, cycle: (step: 1 | -1) => void): boolean => {
-    if (isPlainKey(event, "]", "[")) {
+    const step = itemNavigationStep(bindings, event);
+    if (step) {
       event.preventDefault?.();
       event.stopPropagation?.();
-      cycle(event.name === "]" ? 1 : -1);
+      cycle(step);
       return true;
     }
     return false;
-  }, []);
+  }, [bindings]);
   const handleIssuerKey = useCallback(
     (event: DataTableKeyEvent) => handleKey(event, cycleIssuerSort),
     [cycleIssuerSort, handleKey],
@@ -465,11 +467,11 @@ export function CdsPane({
   const tradesInFront = !!issuerQuery || (detailOpen && !!selectedSummary);
   const hasActivity = !!activity;
   usePaneMenuItems("cds:sort-keys", () => !hasActivity ? null : [
-    { id: "sort-next", label: "Next Sort Column", accelerator: "]",
+    { id: "sort-next", label: "Next Sort Column", accelerator: navigationKeyLabel(bindings, "next-item"),
       onSelect: () => (tradesInFront ? cycleTradeSort : cycleIssuerSort)(1) },
-    { id: "sort-previous", label: "Previous Sort Column", accelerator: "[",
+    { id: "sort-previous", label: "Previous Sort Column", accelerator: navigationKeyLabel(bindings, "prev-item"),
       onSelect: () => (tradesInFront ? cycleTradeSort : cycleIssuerSort)(-1) },
-  ], [cycleIssuerSort, cycleTradeSort, hasActivity, tradesInFront]);
+  ], [bindings, cycleIssuerSort, cycleTradeSort, hasActivity, tradesInFront]);
 
   // Dated by the last trade of what is in front: the issuer's, or the whole tape's.
   const lastTrade = tradesInFront

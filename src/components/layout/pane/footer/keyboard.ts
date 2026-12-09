@@ -53,7 +53,7 @@ function resolvePaneFooterKey(
     return candidate.press;
   }
   if (!typingBlocked) {
-    for (const key of footer.keys) {
+    for (const key of [...footer.hints, ...footer.keys]) {
       if (!key.disabled && key.onPress && key.navigationAction && matchesNavigationKey(bindings, key.navigationAction, event)) {
         return () => key.onPress?.();
       }

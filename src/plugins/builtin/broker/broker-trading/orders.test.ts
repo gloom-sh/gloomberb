@@ -24,8 +24,8 @@ test("the orders view can switch to activity and back without a pointer", async 
       }),
     ) }),
   }));
-  expect(getPaneFooter(paneId)?.menu).toContainEqual(expect.objectContaining({ label: "Next Orders View", accelerator: "}" }));
-  await emitKeypress(setup, { name: "}" }, { afterCommit: true });
+  expect(getPaneFooter(paneId)?.menu).toContainEqual(expect.objectContaining({ label: "Next Orders View", accelerator: "} / Ctrl+Alt+PageDown" }));
+  await emitKeypress(setup, { name: "pagedown", ctrl: true, alt: true }, { afterCommit: true });
   expect(setup.captureCharFrame()).toContain("[Activity]");
   await emitKeypress(setup, { name: "{" }, { afterCommit: true });
   expect(setup.captureCharFrame()).toContain("[Open orders]");

@@ -419,12 +419,13 @@ function UsAuctionsView({
         : [
           { id: "search", key: "/", label: "search", onPress: shell.focusSearch },
           { id: "filter", key: "f", label: "ilter", onPress: shell.cycleFilter },
-          ...auctionViewHints({ view, toggleView, market: "us", toggleMarket, cycleSort }),
+          ...auctionViewHints({ view, toggleView, market: "us", toggleMarket, nextSortKey: shell.nextSortKey, cycleSort }),
         ],
     };
   }, [
     auctions.length,
     shell.cycleFilter,
+    shell.nextSortKey,
     cycleSort,
     toggleMarket,
     toggleView,

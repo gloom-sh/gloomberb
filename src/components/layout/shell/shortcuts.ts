@@ -130,7 +130,8 @@ export function modalSurfaceOwnsKey(
 ): boolean {
   if (!event.ctrl && !event.meta && !event.super && !event.alt) return true;
   return matchKeybinding(keybindings, event) !== null
-    || (["left", "right", "up", "down", "prev-view", "next-view"] as const).some((action) => matchesNavigationKey(keybindings, action, event));
+    || (["left", "right", "up", "down", "prev-view", "next-view", "prev-item", "next-item"] as const)
+      .some((action) => matchesNavigationKey(keybindings, action, event));
 }
 
 export function inputCaptureAllowsPaneManagementShortcut(

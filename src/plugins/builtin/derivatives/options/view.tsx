@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { itemNavigationStep, navigationKeyLabel, useKeybindings } from "../../../../app/keybindings";
 import { useCloudDisplayScope } from "../../../../api-client/plan-access";
 import { Box, Text, useUiCapabilities } from "../../../../ui";
 import { usePaneAppConfig, usePaneSettingValue, usePaneTicker, useUpdatePaneSettings } from "../../../../state/app/context";
@@ -115,9 +116,6 @@ import { optionReportSession } from "../../shared/volatility/option-snapshot";
 
 /** The summary strip and analytics recompute from live quotes at most this often. */
 const OPTIONS_SUMMARY_THROTTLE_MS = 1_000;
-/** Step the expiry strip; h/l and the arrows do too when no parent tab strip owns them. */
-const EXPIRY_PREVIOUS_KEY = "[";
-const EXPIRY_NEXT_KEY = "]";
 /** Switches the cursor row between its call and its put, as clicking either side does. */
 const SIDE_KEY = "x";
 
@@ -253,6 +251,9 @@ function readableFigures(figures: StatItem[], statItems: StatItem[], width: numb
 }
 
 export function OptionsView({ width, height, focused, nestedInTabs = false, ivRank: showIvRank = false }: OptionsViewProps) {
+  const bindings = useKeybindings();
+  const previousExpiryKey = navigationKeyLabel(bindings, "prev-item");
+  const nextExpiryKey = navigationKeyLabel(bindings, "next-item");
   const { ticker: savedTicker, symbol: boundSymbol, financials } = usePaneTicker();
   // A shared layout binds a bare symbol; without a saved record the chain still has its underlying.
   const fallbackExchange = financials?.quote?.listingExchangeName ?? financials?.quote?.exchangeName ?? "";
@@ -423,11 +424,11 @@ export function OptionsView({ width, height, focused, nestedInTabs = false, ivRa
       label: formatExpDate(ts),
       value: String(ts),
       hint: selectedExpirationIndex < 0 ? undefined
-        : index === selectedExpirationIndex - 1 ? EXPIRY_PREVIOUS_KEY
-          : index === selectedExpirationIndex + 1 ? EXPIRY_NEXT_KEY : undefined,
+        : index === selectedExpirationIndex - 1 ? previousExpiryKey
+          : index === selectedExpirationIndex + 1 ? nextExpiryKey : undefined,
     })),
     onChange: (value: string) => expirationPickRef.current(value),
-  }], [expirationDates, selectedExpiration, selectedExpirationIndex, strikeWindowOptions, strikeWindowText, updatePaneSettings]);
+  }], [expirationDates, nextExpiryKey, previousExpiryKey, selectedExpiration, selectedExpirationIndex, strikeWindowOptions, strikeWindowText, updatePaneSettings]);
   // A scheduled refresh of a chain already on screen is quiet: the in-session
   // cadence would otherwise blink the footer every few seconds.
   const loading = (initialChainEntry?.phase === "loading" || initialChainEntry?.phase === "refreshing") && !chain
@@ -1044,9 +1045,9 @@ export function OptionsView({ width, height, focused, nestedInTabs = false, ivRa
   }, [defaultStrikeIndex, rows, selectContract]);
 
   usePaneMenuItems("options-chain", () => [
-    { id: "expiry-previous", label: "Previous Expiry", accelerator: EXPIRY_PREVIOUS_KEY,
+    { id: "expiry-previous", label: "Previous Expiry", accelerator: previousExpiryKey,
       enabled: selectedExpirationIndex > 0, onSelect: () => selectAdjacentExpiration(-1) },
-    { id: "expiry-next", label: "Next Expiry", accelerator: EXPIRY_NEXT_KEY,
+    { id: "expiry-next", label: "Next Expiry", accelerator: nextExpiryKey,
       enabled: selectedExpirationIndex >= 0 && selectedExpirationIndex < expirationDates.length - 1,
       onSelect: () => selectAdjacentExpiration(1) },
     { id: "default-strike", label: parsed ? "Go to Held Strike" : "Go to ATM Strike",
@@ -1055,7 +1056,7 @@ export function OptionsView({ width, height, focused, nestedInTabs = false, ivRa
     { id: "open-contract", label: "Open Contract", accelerator: "Enter", enabled: !!scenarioContract, onSelect: () => openContract(scenarioContract) },
     ...(tradable ? [{ id: "trade-contract", label: "Trade Contract", accelerator: "t", onSelect: tradeContract }] : []),
   ], [defaultStrikeIndex, dialog, enrichment?.asOf, expirationDates.length, goToDefaultStrike, parsed,
-    selectAdjacentExpiration, selectedExpirationIndex, showAnalyticsAsOf, scenarioContract, openContract, tradable, tradeContract]);
+    nextExpiryKey, previousExpiryKey, selectAdjacentExpiration, selectedExpirationIndex, showAnalyticsAsOf, scenarioContract, openContract, tradable, tradeContract]);
 
   const renderCell = useCallback((
     row: OptionTableRow,
@@ -1118,10 +1119,16 @@ export function OptionsView({ width, height, focused, nestedInTabs = false, ivRa
     setAutoScrollVersion((version) => version + 1);
   }, [selectedExpiration, parsed?.strike, spot, strikes]);
 
-  // [ and ] step the expiry strip. A chain in its own pane also takes h/l and
-  // the arrows for it; in a research tab those stay with the tab strip.
   useShortcut((event) => {
     if (event.defaultPrevented || event.propagationStopped || event.targetEditable) return;
+    const expiryStep = itemNavigationStep(bindings, event) || (nestedInTabs ? 0
+      : isPlainKey(event, "h", "left") ? -1 : isPlainKey(event, "l", "right") ? 1 : 0);
+    if (expiryStep) {
+      event.preventDefault();
+      event.stopPropagation();
+      selectAdjacentExpiration(expiryStep);
+      return;
+    }
     if (event.ctrl || event.meta || event.alt) return;
     const surface = isPlainKey(event, "s");
     if (surface && ticker && selectedExpiration != null) {
@@ -1138,14 +1145,6 @@ export function OptionsView({ width, height, focused, nestedInTabs = false, ivRa
       return;
     }
 
-    const expiryStep = isPlainKey(event, EXPIRY_PREVIOUS_KEY) || (!nestedInTabs && isPlainKey(event, "h", "left")) ? -1
-      : isPlainKey(event, EXPIRY_NEXT_KEY) || (!nestedInTabs && isPlainKey(event, "l", "right")) ? 1 : 0;
-    if (expiryStep) {
-      event.preventDefault();
-      event.stopPropagation();
-      selectAdjacentExpiration(expiryStep);
-      return;
-    }
     if (isPlainKey(event, "c") && calcParams) {
       event.preventDefault();
       event.stopPropagation();

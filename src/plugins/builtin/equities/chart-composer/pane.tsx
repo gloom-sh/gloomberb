@@ -53,7 +53,7 @@ import { useSeriesListings } from "./series-listings";
 import { LIVE_CHART_TERMINAL_FRAME_MS } from "../../../../time-series/live-quotes";
 import { FORWARD_VALUATION_BASIS_NOTICES } from "../../../../time-series/forward-valuation";
 import { useShortcut } from "../../../../react/input";
-import { serializeKeyChord, useKeybindings, type NavigationAction, type ResolvedKeybindings } from "../../../../app/keybindings";
+import { navigationKeyLabel, navigationPairLabel, useKeybindings } from "../../../../app/keybindings";
 import { useDialog, useDialogState, type PromptContext } from "../../../../ui/dialog";
 import {
   useAppDispatch,
@@ -134,7 +134,7 @@ import {
   chartStudySettingLabel,
   withChartBarSize,
 } from "./settings";
-import { CHART_STEP_KEYS, resolveChartComposerShortcut } from "./shortcuts";
+import { resolveChartComposerShortcut } from "./shortcuts";
 import {
   adjacentChartRange,
   barSizeFitsShortRange,
@@ -187,19 +187,6 @@ function rangeOptions(choices: readonly ChartRangeChoice[]) {
   });
 }
 
-/** The first key bound to a navigation action, written as a footer or menu shows it. */
-function navigationChord(bindings: ResolvedKeybindings, action: NavigationAction): string | undefined {
-  const chord = bindings.actionsById.get(`navigate-${action}`)?.chords[0];
-  if (!chord) return undefined;
-  const text = serializeKeyChord(chord);
-  return /^[A-Z]$/.test(text) ? chord.key : text;
-}
-
-/** A pair of keys as one footer hint: `()` for two single characters, `Alt+PageUp/Alt+PageDown` otherwise. */
-function keyPair(previous: string | undefined, next: string | undefined): string | null {
-  if (!previous || !next) return null;
-  return [...previous].length === 1 && [...next].length === 1 ? `${previous}${next}` : `${previous}/${next}`;
-}
 const SOURCE_BAR_SIZES = CHART_RESOLUTIONS.filter((value): value is ManualChartResolution => value !== "auto");
 /** The bar size dialog's last choice, which asks for a size to type. */
 const CUSTOM_BAR_SIZE_CHOICE = "custom";
@@ -1251,10 +1238,8 @@ function ChartComposerSurface({
   const footerSeries = useCallback(() => { void currentActionsRef.current.openSeriesEditor(); }, []);
   const footerResolution = useCallback(() => { void currentActionsRef.current.openResolutionPicker(); }, []);
   // The step keys as the user has them bound: the footer names each pair once, the menu each key.
-  const rangeChords = CHART_STEP_KEYS.range.map((action) => navigationChord(bindings, action));
-  const barChords = CHART_STEP_KEYS.bars.map((action) => navigationChord(bindings, action));
-  const rangeKeys = keyPair(rangeChords[0], rangeChords[1]);
-  const barKeys = stepSizes.length > 0 ? keyPair(barChords[0], barChords[1]) : null;
+  const rangeKeys = navigationPairLabel(bindings, "subview");
+  const barKeys = stepSizes.length > 0 ? navigationPairLabel(bindings, "view") : "";
   const openIndicators = useCallback((event?: PaneFooterPressEvent) => {
     indicatorsDialogRef.current?.open(footerAnchorPoint(event));
   }, []);
@@ -1352,21 +1337,19 @@ function ChartComposerSurface({
       ...(anchorable ? [{ id: "vwap-anchor", key: "v", label: "wap anchor", title: "Anchor VWAP", onPress: footerAnchor }] : []),
     ],
     menu: [
-      ...(rangeKeys ? [
-        { id: "range-shorter", label: "Shorter Range", accelerator: rangeChords[0], enabled: !!shorterRange,
-          onSelect: () => currentActionsRef.current.stepRange(-1) },
-        { id: "range-longer", label: "Longer Range", accelerator: rangeChords[1], enabled: !!longerRange,
-          onSelect: () => currentActionsRef.current.stepRange(1) },
-      ] : []),
-      ...(barKeys ? [
-        { id: "bars-finer", label: "Finer Bars", accelerator: barChords[0], enabled: !!finerBars,
+      { id: "range-shorter", label: "Shorter Range", accelerator: navigationKeyLabel(bindings, "prev-subview"), enabled: !!shorterRange,
+        onSelect: () => currentActionsRef.current.stepRange(-1) },
+      { id: "range-longer", label: "Longer Range", accelerator: navigationKeyLabel(bindings, "next-subview"), enabled: !!longerRange,
+        onSelect: () => currentActionsRef.current.stepRange(1) },
+      ...(stepSizes.length > 0 ? [
+        { id: "bars-finer", label: "Finer Bars", accelerator: navigationKeyLabel(bindings, "prev-view"), enabled: !!finerBars,
           onSelect: () => currentActionsRef.current.stepBars(-1) },
-        { id: "bars-coarser", label: "Coarser Bars", accelerator: barChords[1], enabled: !!coarserBars,
+        { id: "bars-coarser", label: "Coarser Bars", accelerator: navigationKeyLabel(bindings, "next-view"), enabled: !!coarserBars,
           onSelect: () => currentActionsRef.current.stepBars(1) },
       ] : []),
     ],
   }), [delistingKey, savedAt, venueStatusText, loading, pickingAnchor, newestBeyondView, quoteDelay, comparisonGap, dailyReadingText, dailyReadingShort, footerSeries, openIndicators, indicatorsDisabled, openFormulas, formulasDisabled, footerResolution, anchorable, footerAnchor, trade,
-    rangeKeys, barKeys, rangeChords[0], rangeChords[1], barChords[0], barChords[1], shorterRange, longerRange, finerBars, coarserBars]);
+    bindings, rangeKeys, barKeys, stepSizes.length, shorterRange, longerRange, finerBars, coarserBars]);
 
   // A fixed window (a GIP session) highlights no range, so the bar names it.
   const dateWindowLabel = useMemo(() => {

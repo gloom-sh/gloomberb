@@ -1,4 +1,5 @@
 import { useCallback, useEffect, type ReactNode } from "react";
+import { itemNavigationStep, navigationKeyLabel, useKeybindings } from "../../../../app/keybindings";
 import {
   DataTableStackView,
   EmptyState,
@@ -107,25 +108,27 @@ export function useAuctionMarketShell<TRow>({
     setDetailOpen(false);
   }, [filter, setDetailOpen, setFilter]);
 
+  const bindings = useKeybindings();
   const handlePaneKey = useCallback((event: DataTableKeyEvent): boolean => {
     if (isPlainKey(event, "f")) {
       stopSearchFocusNavigation(event);
       cycleFilter();
       return true;
     }
-    if (isPlainKey(event, "]") || isPlainKey(event, "[")) {
+    const step = itemNavigationStep(bindings, event);
+    if (step) {
       stopSearchFocusNavigation(event);
-      cycleSort(event.name === "]" ? 1 : -1);
+      cycleSort(step);
       return true;
     }
     return false;
-  }, [cycleFilter, cycleSort]);
+  }, [bindings, cycleFilter, cycleSort]);
   const handleRootKeyDown = useSearchUpRootKeyDown(focusSearch, handlePaneKey);
 
-  // The footer's [] steps to the next sort column; the pane menu names the way back. "Sort by…" there picks a column directly.
   usePaneMenuItems("treasury-auctions:sort-keys", () => detailOpen || totalCount === 0 ? null : [
-    { id: "sort-previous", label: "Previous Sort Column", accelerator: "[", onSelect: () => cycleSort(-1) },
-  ], [cycleSort, detailOpen, totalCount]);
+    { id: "sort-previous", label: "Previous Sort Column", accelerator: navigationKeyLabel(bindings, "prev-item"), onSelect: () => cycleSort(-1) },
+    { id: "sort-next", label: "Next Sort Column", accelerator: navigationKeyLabel(bindings, "next-item"), onSelect: () => cycleSort(1) },
+  ], [bindings, cycleSort, detailOpen, totalCount]);
 
   const { strip: tabStrip, rows: tabRows } = usePaneTabs({
     tabs: FILTER_TABS,
@@ -162,6 +165,7 @@ export function useAuctionMarketShell<TRow>({
     focusSearch,
     blurSearch,
     cycleFilter,
+    nextSortKey: navigationKeyLabel(bindings, "next-item"),
     handlePaneKey,
     handleRootKeyDown,
     tabs,

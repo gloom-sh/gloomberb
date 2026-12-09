@@ -43,7 +43,7 @@ import { Box, Text } from "../../../../ui";
 import { MISSING_VALUE, formatCompact } from "../../../../utils/format";
 import { formatStrikeLabel } from "../../../../utils/options";
 import { parsePublicTickerKey } from "../../../../utils/exchanges";
-import { isPlainKey } from "../../../../utils/keyboard";
+import { itemNavigationStep, navigationKeyLabel, useKeybindings } from "../../../../app/keybindings";
 import { nextHeaderSort, type SortDirection } from "../../../../utils/sort-values";
 import { useCloudAccessFooter } from "../../../cloud-ui";
 import { useCloudDisplayScope } from "../../../../api-client/plan-access";
@@ -97,8 +97,6 @@ import { footerDate } from "../../../../components/layout/pane/footer/freshness"
 import { formatReaderClockLabel, parseInstant, readerDate } from "../../../../utils/utc-time";
 
 const PANELS = [{ id: "main" }];
-const EXPIRY_PREVIOUS_KEY = "[";
-const EXPIRY_NEXT_KEY = "]";
 /** Legend, four plot rows, the strike axis and the row naming spot and the other levels. */
 const CHART_MIN_ROWS = 7;
 /** Cells the value axis takes off the band, for spacing strike labels. */
@@ -229,6 +227,9 @@ export function OptionsPositioningPane(props: PaneProps) {
 }
 
 function OptionsPositioningView({ width, height, focused, symbol }: PaneProps & { symbol: string }) {
+  const bindings = useKeybindings();
+  const previousExpiryKey = navigationKeyLabel(bindings, "prev-item");
+  const nextExpiryKey = navigationKeyLabel(bindings, "next-item");
   const colors = useThemeColors();
   const scope = useCloudDisplayScope();
   // A pane linked to a watchlist changes underlying with the cursor. The expiry and strike it
@@ -319,7 +320,7 @@ function OptionsPositioningView({ width, height, focused, symbol }: PaneProps & 
   }, [expiryDates, expiryIndex, setGammaExpiry, setRequestedExpiry, tab]);
   useShortcut((event) => {
     if (!focused || event.defaultPrevented || tab === "expiries") return;
-    const step = isPlainKey(event, EXPIRY_PREVIOUS_KEY) ? -1 : isPlainKey(event, EXPIRY_NEXT_KEY) ? 1 : 0;
+    const step = itemNavigationStep(bindings, event);
     if (!step) return;
     event.preventDefault();
     event.stopPropagation?.();
@@ -327,11 +328,11 @@ function OptionsPositioningView({ width, height, focused, symbol }: PaneProps & 
   });
   // Its own registration: sharing the status footer's id would let an empty menu remove that footer.
   usePaneMenuItems("options-positioning:expiry-steps", () => tab === "expiries" ? [] : [
-    { id: "expiry-previous", label: "Previous Expiry", accelerator: EXPIRY_PREVIOUS_KEY,
+    { id: "expiry-previous", label: "Previous Expiry", accelerator: previousExpiryKey,
       enabled: tab === "gex" ? expiryIndex >= 0 : expiryIndex > 0, onSelect: () => stepExpiry(-1) },
-    { id: "expiry-next", label: "Next Expiry", accelerator: EXPIRY_NEXT_KEY,
+    { id: "expiry-next", label: "Next Expiry", accelerator: nextExpiryKey,
       enabled: expiryIndex < expiryDates.length - 1, onSelect: () => stepExpiry(1) },
-  ], [expiryDates.length, expiryIndex, stepExpiry, tab]);
+  ], [expiryDates.length, expiryIndex, nextExpiryKey, previousExpiryKey, stepExpiry, tab]);
 
   const { strip: tabStrip, rows: tabRows } = usePaneTabs({ tabs, activeValue: tab, onSelect: (value: string) => setTab(value), focused, dense: true });
   const bodyHeight = Math.max(3, height - tabRows);
@@ -397,8 +398,8 @@ function OptionsPositioningView({ width, height, focused, symbol }: PaneProps & 
     id: "expiry", label: "Exp", inline: true, scrolls: true, value, onChange,
     options: options.map((option, index) => ({
       ...option,
-      hint: index === options.findIndex((entry) => entry.value === value) - 1 ? EXPIRY_PREVIOUS_KEY
-        : index === options.findIndex((entry) => entry.value === value) + 1 ? EXPIRY_NEXT_KEY : undefined,
+      hint: index === options.findIndex((entry) => entry.value === value) - 1 ? previousExpiryKey
+        : index === options.findIndex((entry) => entry.value === value) + 1 ? nextExpiryKey : undefined,
     })),
   });
   const expiryOptions = useMemo(() => expiries.map((row) => ({ value: row.date, label: expiryWithTimeLabel(row) })), [expiries]);

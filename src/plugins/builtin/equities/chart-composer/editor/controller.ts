@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
+import { itemNavigationStep, navigationKeyLabel, useKeybindings } from "../../../../../app/keybindings";
 import type { InputRenderable } from "../../../../../ui";
 import type { ListViewItem } from "../../../../../components/ui";
 import { useDialogKeyboard } from "../../../../../ui/dialog";
@@ -106,6 +107,7 @@ export function useSeriesEditorController({
   isDesktop: boolean;
 }) {
   const [draft, setDraft] = useState(() => parseChartSpecOr(initialSpec, buildEmptyChartPreset()));
+  const bindings = useKeybindings();
   const [selectedIndex, setSelectedIndex] = useState(() => clampIndex(0, initialSpec.series.length, -1));
   const [expression, setExpression] = useState(() => initialSpec.series[0] ? formatSeriesExpression(initialSpec.series[0]) : "");
   const [editingExpression, setEditingExpression] = useState(false);
@@ -545,16 +547,15 @@ export function useSeriesEditorController({
 
     event.stopPropagation();
     event.preventDefault();
-    if (event.name === "tab") {
+    const reorder = itemNavigationStep(bindings, event);
+    if (reorder) {
+      moveSeries(reorder);
+    } else if (event.name === "tab") {
       moveKeyboardFocus(event.shift ? -1 : 1);
     } else if (keyboardFocusRef.current === "series" && isPlainKey(event, "up", "k")) {
       setSelectedIndex((current) => clampIndex(current - 1, draft.series.length, -1));
     } else if (keyboardFocusRef.current === "series" && isPlainKey(event, "down", "j")) {
       setSelectedIndex((current) => clampIndex(current + 1, draft.series.length, -1));
-    } else if (event.name === "[") {
-      moveSeries(-1);
-    } else if (event.name === "]") {
-      moveSeries(1);
     } else if (event.name === "a") {
       beginQuickAdd(true);
     } else if (event.name === "d" || event.name === "delete") {
@@ -614,6 +615,8 @@ export function useSeriesEditorController({
     draft,
     selected,
     selectedIndex,
+    moveUpKey: navigationKeyLabel(bindings, "prev-item"),
+    moveDownKey: navigationKeyLabel(bindings, "next-item"),
     handlers: {
       add: () => beginQuickAdd(true),
       remove: removeSeries,

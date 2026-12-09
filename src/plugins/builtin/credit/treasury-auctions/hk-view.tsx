@@ -223,8 +223,8 @@ export function HkTendersView({
   const hints = useMemo(() => shell.detailOpen || tenders.length === 0 ? [] : [
     { id: "search", key: "/", label: "search", onPress: shell.focusSearch },
     { id: "filter", key: "f", label: "ilter", onPress: shell.cycleFilter },
-    ...auctionViewHints({ market: "hk", toggleMarket, cycleSort }),
-  ], [shell.cycleFilter, cycleSort, shell.detailOpen, shell.focusSearch, tenders.length, toggleMarket]);
+    ...auctionViewHints({ market: "hk", toggleMarket, nextSortKey: shell.nextSortKey, cycleSort }),
+  ], [shell.cycleFilter, cycleSort, shell.detailOpen, shell.focusSearch, shell.nextSortKey, tenders.length, toggleMarket]);
   // `o` opens HKMA's page for the dataset the selected tender came from.
   useExternalLinkFooter({
     registrationId: TREASURY_AUCTIONS_PANE_ID, focused: focused && !shell.searchFocused, url: shell.selected ? hkDatasetPage(shell.selected) : undefined, info, hints,

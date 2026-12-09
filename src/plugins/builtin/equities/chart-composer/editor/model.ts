@@ -255,11 +255,15 @@ export function buildSeriesEditorActions({
   draft,
   selected,
   selectedIndex,
+  moveUpKey,
+  moveDownKey,
   handlers,
 }: {
   draft: ChartSpec;
   selected: ChartSeriesSpec | null;
   selectedIndex: number;
+  moveUpKey?: string;
+  moveDownKey?: string;
   handlers: SeriesEditorActionHandlers;
 }): SeriesEditorActionModel[] {
   return [
@@ -284,7 +288,7 @@ export function buildSeriesEditorActions({
       id: "move-up",
       label: "Move Up",
       group: "series",
-      shortcut: "[",
+      shortcut: moveUpKey,
       disabled: selectedIndex <= 0,
       onPress: handlers.moveUp,
     },
@@ -292,7 +296,7 @@ export function buildSeriesEditorActions({
       id: "move-down",
       label: "Move Down",
       group: "series",
-      shortcut: "]",
+      shortcut: moveDownKey,
       disabled: selectedIndex < 0 || selectedIndex >= draft.series.length - 1,
       onPress: handlers.moveDown,
     },

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { itemNavigationStep, navigationKeyLabel, useKeybindings } from "../../../../app/keybindings";
 import {
   apiClient,
   type ChatChannel,
@@ -795,7 +796,7 @@ export function TeamPane({ focused, width, height, close }: PaneProps) {
   }), [runRow]);
 
   // The team strip is a row of tabs no key reaches (1-6 pick the section), so
-  // [ and ] step through teams, from the create form too.
+  const bindings = useKeybindings();
   const cycleTeam = useCallback((delta: number) => {
     const teams = snapshot.teams;
     if (teams.length === 0) return;
@@ -848,9 +849,10 @@ export function TeamPane({ focused, width, height, close }: PaneProps) {
       else setDraft((current) => ({ ...current, accentColor: cycleAccent(current.accentColor, delta) }));
       return;
     }
-    if (!event.targetEditable && canCycleTeams && isPlainKey(event, "[", "]")) {
+    const teamStep = canCycleTeams ? itemNavigationStep(bindings, event) : 0;
+    if (teamStep) {
       consume();
-      cycleTeam(event.name === "[" ? -1 : 1);
+      cycleTeam(teamStep);
       return;
     }
     if (!event.targetEditable && !showCreate && isPlainKey(event, "1", "2", "3", "4", "5", "6")) {
@@ -863,9 +865,9 @@ export function TeamPane({ focused, width, height, close }: PaneProps) {
   }, { allowEditable: true, phase: "before", scope: TEAM_RING_SCOPE, enabled: focused });
 
   usePaneMenuItems("team-pane:teams", () => (canCycleTeams ? [
-    { id: "team-previous", label: "Previous Team", accelerator: "[", onSelect: () => cycleTeam(-1) },
-    { id: "team-next", label: "Next Team", accelerator: "]", onSelect: () => cycleTeam(1) },
-  ] : null), [canCycleTeams, cycleTeam]);
+    { id: "team-previous", label: "Previous Team", accelerator: navigationKeyLabel(bindings, "prev-item"), onSelect: () => cycleTeam(-1) },
+    { id: "team-next", label: "Next Team", accelerator: navigationKeyLabel(bindings, "next-item"), onSelect: () => cycleTeam(1) },
+  ] : null), [bindings, canCycleTeams, cycleTeam]);
 
   const hints = useMemo<PaneHint[]>(() => {
     if (!signedIn) return [];

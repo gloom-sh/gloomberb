@@ -330,6 +330,9 @@ test("the view keys step a chart wherever they are bound: { } its bars, ( ) its 
   expect(press(key("("))).toEqual({ type: "step-range", direction: -1 });
   expect(press(key(")", { shift: true }))).toEqual({ type: "step-range", direction: 1 });
   expect(press(key("pageup", { alt: true }))).toEqual({ type: "step-range", direction: -1 });
+  expect(press(key("pageup", { ctrl: true, alt: true }))).toEqual({ type: "step-bars", direction: -1 });
+  expect(press(key("pagedown", { ctrl: true, alt: true }))).toEqual({ type: "step-bars", direction: 1 });
+  expect(press(key("down", { alt: true }))).toBeNull();
   expect(press(key("1"))).toEqual({ type: "range", index: 0 });
   expect(press(key("8"))).toEqual({ type: "range", index: 7 });
   expect(press(key("b"))).toBe("resolution");

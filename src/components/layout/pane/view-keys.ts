@@ -1,5 +1,5 @@
 import { useId, useRef } from "react";
-import { serializeKeyChord, useKeybindings, type NavigationAction } from "../../../app/keybindings";
+import { navigationKeyLabel, useKeybindings, type NavigationAction } from "../../../app/keybindings";
 import { t } from "../../../i18n";
 import type { ContextMenuItem } from "../../../types/context-menu";
 import { useOptionalDialog } from "../../../ui/dialog";
@@ -77,10 +77,7 @@ function useNavigationActions(
     if (!level) return null;
     const actions = navigationPairs[level].map((action, index) => ({
       id: `${id}:${action}`,
-      chord: bindings.actionsById.get(`navigate-${action}`)?.chords.map((chord) => {
-        const text = serializeKeyChord(chord);
-        return /^[A-Z]$/.test(text) ? chord.key : text;
-      }).join("/") ?? "",
+      chord: navigationKeyLabel(bindings, action) ?? "",
       title: `${t(index === 0 ? "Previous" : "Next")} ${t(label)}`,
       step: () => latestStep.current(index === 0 ? -1 : 1),
       action,

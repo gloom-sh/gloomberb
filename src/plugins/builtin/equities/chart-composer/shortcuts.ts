@@ -13,7 +13,7 @@ export type ChartComposerShortcut =
  * The app's view keys step a chart: the view pair (`{` `}`) its bars finer or coarser, the
  * third-level pair (`(` `)`) its range shorter or longer, wherever the user has bound them.
  */
-export const CHART_STEP_KEYS = {
+const CHART_STEP_KEYS = {
   bars: ["prev-view", "next-view"],
   range: ["prev-subview", "next-subview"],
 } as const satisfies Record<string, readonly [NavigationAction, NavigationAction]>;

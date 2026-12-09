@@ -675,6 +675,7 @@ export function samePaneFooterRegistration(
       return !!other
         && hint.id === other.id
         && hint.key === other.key
+        && hint.navigationAction === other.navigationAction
         && hint.label === other.label
         && hint.title === other.title
         && !!hint.onPress === !!other.onPress
