@@ -303,6 +303,6 @@ export function getBrowserPlugins(
 ): readonly GloomPlugin[] {
   return [
     ...browserBuiltinPlugins,
-    ...bundledPlugins.filter((entry) => !entry.error && !entry.unsupportedTarget).map((entry) => entry.plugin),
+    ...bundledPlugins.filter((entry) => !entry.unsupportedTarget && (!entry.error || entry.plugin.panes?.length)).map((entry) => entry.plugin),
   ];
 }

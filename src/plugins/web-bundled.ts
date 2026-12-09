@@ -38,6 +38,7 @@ export interface WebBundledPluginDescriptor {
   id: string;
   name: string;
   version: string;
+  panes: readonly string[];
   /** Origin-relative URL of the compiled ES module. */
   url: string;
 }

@@ -94,9 +94,8 @@ async function boot(): Promise<void> {
   installDomMarketDataFrames();
   // Started before the session restore so the plugin modules download while
   // that request is in flight, and awaited before the first render so their
-  // panes are registered by the time a saved layout asks for one. A failure
-  // here must not stop the app: the built-in catalog is enough to run on, and
-  // the marketplace reports what broke.
+  // panes are registered by the time a saved layout asks for one. A failed
+  // module fetch may reload the document, before opening that layout.
   const bundledPlugins = loadWebBundledPlugins().catch(logFailure("web-plugins", "Could not load the bundled plugins", []));
   // The saved copies the panes open on, read while the session is restored.
   const savedResources = openBrowserResources();
