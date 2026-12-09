@@ -1,4 +1,4 @@
-import { itemNavigationStep, navigationKeyLabel, useKeybindings } from "../../../app/keybindings";
+import { itemNavigationStep, matchesKeyChord, navigationKeyLabel, parseKeyChord, useKeybindings } from "../../../app/keybindings";
 import { Box, Text, useUiCapabilities, type InputRenderable, TextAttributes } from "../../../ui";
 import { useShortcut, useViewport } from "../../../react/input";
 import { type AlertContext, useDialog, useDialogKeyboard } from "../../../ui/dialog";
@@ -145,6 +145,7 @@ const TERMINAL_DIALOG_CHROME_ROWS = 10;
 const TERMINAL_ROW_CHOICE_ROWS = 2;
 /** Cells a searchable list shows on the desktop and web; the rest scrolls. */
 const DESKTOP_SEARCHABLE_LIST_CELLS = 16;
+const FILTER_REORDER_CHORDS = [parseKeyChord("[")!, parseKeyChord("]")!];
 
 function matchesFilter(option: MultiSelectOption, needle: string): boolean {
   return `${option.label} ${option.description ?? ""}`.toLowerCase().includes(needle);
@@ -407,7 +408,9 @@ export function MultiSelectDialogContent({
   };
 
   useDialogKeyboard((event) => {
-    const reorder = ordered ? itemNavigationStep(navigation, event) : 0;
+    const filterReorder = ordered && searchable && event.targetEditable
+      && FILTER_REORDER_CHORDS.some((chord) => matchesKeyChord(chord, event));
+    const reorder = ordered ? itemNavigationStep(navigation, filterReorder ? { ...event, targetEditable: false } : event) : 0;
     if (reorder) {
       event.stopPropagation();
       event.preventDefault();

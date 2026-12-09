@@ -119,6 +119,8 @@ test("the three punctuation pairs have distinct defaults on desktop and legacy t
 
 test("pane navigation uses the produced character, not the DOM position or Kitty base key", async () => {
   const { toKeyEventLike } = await import("../../renderers/dom/input-host");
+  const { parseKeypress } = await import("@opentui/core");
+  const { toKeyEventLike: toTerminalKeyEvent } = await import("../../renderers/opentui/host");
   const defaults = resolveKeybindings(undefined);
   const bracket = toKeyEventLike({ key: "[", code: "Digit8", ctrlKey: true, altKey: true,
     getModifierState: (modifier: string) => modifier === "AltGraph" } as KeyboardEvent);
@@ -127,13 +129,21 @@ test("pane navigation uses the produced character, not the DOM position or Kitty
   expect(itemNavigationStep(defaults, { ...bracket, targetEditable: true })).toBe(0);
   expect(itemNavigationStep(defaults, umlaut)).toBe(0);
 
-  const curly = { name: "[", sequence: "{", shift: true };
-  expect(matchesNavigationKey(defaults, "prev-view", curly)).toBe(true);
-  expect(itemNavigationStep(defaults, curly)).toBe(0);
-  expect(serializeKeyChord(keyChordFromEvent(curly, "ctrl")!)).toBe("{");
-  expect(matchesNavigationKey(defaults, "next-subview", { name: ")", sequence: "°", shift: true })).toBe(false);
-  expect(matchesNavigationKey(defaults, "prev-subview", { name: "9", sequence: "(", shift: true })).toBe(true);
-  expect(matchesNavigationKey(defaults, "prev-subview", { name: "/", sequence: "(", shift: true })).toBe(true);
+  const cases = [
+    ["56:91", "[", "prev-item"],
+    ["57:93", "]", "next-item"],
+    ["91:123", "{", "prev-view"],
+    ["93:125", "}", "next-view"],
+    ["57:40", "(", "prev-subview"],
+    ["48:41", ")", "next-subview"],
+  ] as const;
+  for (const [encoded, symbol, action] of [...cases, ["41:176", "°", null] as const]) {
+    const event = toTerminalKeyEvent(parseKeypress(`\x1b[${encoded};2u`, { useKittyKeyboard: true })!);
+    expect(event.sequence).toBe(symbol);
+    expect(cases.filter(([, , candidate]) => matchesNavigationKey(defaults, candidate, event)).map(([, , id]) => id))
+      .toEqual(action ? [action] : []);
+    if (action) expect(serializeKeyChord(keyChordFromEvent(event, "ctrl")!)).toBe(symbol);
+  }
 });
 
 test("a pane-item rebind replaces the old shortcuts and updates the hint for both directions", () => {

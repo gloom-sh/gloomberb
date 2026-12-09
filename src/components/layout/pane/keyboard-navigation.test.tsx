@@ -2,16 +2,21 @@ import { afterEach, expect, test } from "bun:test";
 import { act, useCallback, useState, type ReactNode } from "react";
 import { AppPersistence } from "../../../data/app-persistence";
 import { TickerRepository } from "../../../data/ticker-repository";
+import { MarketDataCoordinator, setSharedMarketDataCoordinator } from "../../../market-data/coordinator";
 import { createDemoBroker } from "../../../plugins/builtin/broker/broker-trading/test-fixture";
 import { BrokerTicketView } from "../../../plugins/builtin/broker/broker-trading/ticket";
+import { OptionsView } from "../../../plugins/builtin/derivatives/options/view";
 import { PluginRegistry } from "../../../plugins/registry";
 import { createOpenTuiTestHarness, TestDialogProvider } from "../../../renderers/opentui/test-utils";
 import { AppContext, appReducer, createInitialState, useAppDispatch, useAppSelector, type AppContextStoreValue } from "../../../state/app/context";
 import { createTestDataProvider } from "../../../test-support/data-provider";
 import { createDefaultConfig } from "../../../types/config";
+import type { OptionsChain } from "../../../types/financials";
 import { Box, Text } from "../../../ui";
+import { formatExpDate } from "../../../utils/options";
 import { CommandBar } from "../../command-bar/surface";
 import { InputSearchBar } from "../../input-search-bar";
+import { MultiSelectDialogContent } from "../../ui/multi-select/dialog";
 import { QueryBar, useQueryBarSearch } from "../../ui/query-bar";
 import { Header } from "../header";
 import { Shell } from "../shell";
@@ -27,7 +32,10 @@ const maturityChoices = [{ value: "all", label: "All" }, { value: "bills", label
 const broker = createDemoBroker({ mode: "live" });
 const noop = () => {};
 let cleanup = noop;
-afterEach(() => cleanup());
+afterEach(() => {
+  cleanup();
+  cleanup = noop;
+});
 
 async function press(...keys: string[]) {
   await act(async () => {
@@ -62,7 +70,7 @@ function OrderTicket({ focused, numeric }: { focused: boolean; numeric: boolean 
     onAction={noop} onAccountChange={noop} />;
 }
 
-async function renderWorkspace(editor?: "pane search" | "query bar" | "order ticket" | "order quantity", nestedArrows?: boolean) {
+async function renderWorkspace(editor?: "pane search" | "query bar" | "order ticket" | "order quantity", nestedArrows?: boolean, chain?: OptionsChain) {
   const switches: string[] = [];
   const record = (value: string) => switches.push(value);
   function Pane({ focused }: { focused: boolean }) {
@@ -94,7 +102,9 @@ async function renderWorkspace(editor?: "pane search" | "query bar" | "order tic
   config.layout = {
     dockRoot: { kind: "split", axis: "horizontal", ratio: 0.5, tabs: { active: "nav" },
       first: { kind: "pane", instanceId: "nav" }, second: { kind: "pane", instanceId: "second" } },
-    instances: [{ instanceId: "nav", paneId: "navigation" }, { instanceId: "second", paneId: "other" }], floating: [], detached: [],
+    instances: [chain ? { instanceId: "nav", paneId: "options-chain",
+      binding: { kind: "fixed", symbol: chain.underlyingSymbol }, settings: { expiration: chain.expirationDates[0] } }
+      : { instanceId: "nav", paneId: "navigation" }, { instanceId: "second", paneId: "other" }], floating: [], detached: [],
   };
   let state = appReducer(createInitialState(config), { type: "FOCUS_PANE", paneId: "nav" });
   const listeners = new Set<() => void>();
@@ -109,13 +119,23 @@ async function renderWorkspace(editor?: "pane search" | "query bar" | "order tic
     subscribe: (listener) => { listeners.add(listener); return () => { listeners.delete(listener); }; },
   };
   const persistence = new AppPersistence(":memory:");
-  const dataProvider = createTestDataProvider();
+  const dataProvider = createTestDataProvider(chain ? { getOptionsChain: async () => chain } : {});
+  const marketData = chain ? new MarketDataCoordinator(dataProvider) : null;
+  if (marketData) setSharedMarketDataCoordinator(marketData);
   const tickerRepository = new TickerRepository(persistence.tickers);
   const pluginRegistry = new PluginRegistry(dataProvider, tickerRepository, persistence);
   pluginRegistry.bindHost({ getConfig: () => store.getState().config });
-  cleanup = () => { pluginRegistry.destroy(); persistence.close(); };
+  cleanup = () => {
+    if (marketData) {
+      setSharedMarketDataCoordinator(null);
+      marketData.destroy();
+    }
+    pluginRegistry.destroy();
+    persistence.close();
+  };
   await pluginRegistry.register({ id: "navigation-test", name: "Navigation", version: "1.0.0", panes: [
-    { id: "navigation", name: "Navigation", component: Pane, defaultPosition: "right" },
+    chain ? { id: "options-chain", name: "OMON", component: OptionsView, defaultPosition: "right" }
+      : { id: "navigation", name: "Navigation", component: Pane, defaultPosition: "right" },
     { id: "other", name: "Other", component: () => <Text>Other pane</Text>, defaultPosition: "right" },
   ] });
   function Workspace() {
@@ -177,4 +197,40 @@ test("the order quantity editor receives navigation keys without changing any vi
   for (const key of editorKeys) await press(key);
   expect(field?.editBuffer.getText()).toBe(quantity + editorKeys);
   expect(switches).toEqual([]);
+});
+
+test("the pane menu keeps Alt+Down from stepping the focused option chain's expiry", async () => {
+  const first = Date.UTC(2035, 0, 19) / 1000;
+  const next = Date.UTC(2035, 1, 16) / 1000;
+  const { store } = await renderWorkspace(undefined, undefined, {
+    underlyingSymbol: "AAPL", expirationDates: [first, next], calls: [], puts: [],
+  });
+  const expiry = () => store.getState().config.layout.instances.find((pane) => pane.instanceId === "nav")?.settings?.expiration;
+  const altDown = "\x1b[1;3B";
+  await tui.waitForFrameToContain(formatExpDate(next));
+  await press(altDown);
+  expect(expiry()).toBe(next);
+  await press("[");
+  expect(expiry()).toBe(first);
+  await press(".");
+  expect(tui.frame()).toContain("Next Expiry");
+  expect(store.getState().focusedPaneId).toBe("nav");
+  await press(altDown);
+  expect(expiry()).toBe(first);
+});
+
+test("brackets reorder a searchable multi-select while its filter has focus", async () => {
+  const changes: string[][] = [];
+  await tui.render(<MultiSelectDialogContent title="Pick columns" ordered searchable dismiss={noop}
+    options={[{ value: "alpha", label: "Alpha" }, { value: "beta", label: "Beta" }]}
+    selectedValues={["alpha", "beta"]} onChange={(values) => { changes.push(values); }} />);
+  await tui.renderFrames();
+  const filter = tui.setup().renderer.currentFocusedEditor;
+  await press("a");
+  expect(filter?.editBuffer.getText()).toBe("a");
+  await press("]");
+  await press("[");
+  expect(changes).toEqual([["beta", "alpha"], ["alpha", "beta"]]);
+  expect(tui.setup().renderer.currentFocusedEditor).toBe(filter);
+  expect(filter?.editBuffer.getText()).toBe("a");
 });
