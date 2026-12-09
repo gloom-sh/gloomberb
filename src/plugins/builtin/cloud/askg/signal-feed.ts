@@ -1,7 +1,9 @@
 import { apiClient } from "../../../../api-client";
-import { instrumentFromTicker } from "../../../../market-data/request-types";
+import { defaultOptionContractMultiplier, isOptionTicker } from "../../../../portfolio/position-metrics";
 import type { AppConfig } from "../../../../types/config";
 import type { TickerRecord } from "../../../../types/ticker";
+import { canonicalExchange, isUsListingExchange } from "../../../../utils/exchanges";
+import { parseOptionTicker } from "../../../../utils/options";
 
 /**
  * Signals from Gloom's data for the person's names: an insider purchase, a
@@ -10,9 +12,10 @@ import type { TickerRecord } from "../../../../types/ticker";
  * everybody; the feed only picks the ones about the tickers it is asked for.
  *
  * What is sent is the list of tickers, as a quote request sends it: symbol
- * and exchange, and nothing else. No share count, cost, value, portfolio or
- * watchlist name goes with it, and which of a person's names matter most
- * (holdings before watched names) is decided here. The tickers are the ones
+ * and exchange, and nothing else (`feedTicker` says how each is named: a coin
+ * as a coin, an option as the stock under it). No share count, cost, value,
+ * portfolio or watchlist name goes with it, and which of a person's names
+ * matter most (holdings before watched names) is decided here. The tickers are the ones
  * Ask may see: what a broker account kept on this device holds is left out
  * (`askVisibleTickers`). The feed is on unless the person turns it off (the
  * Data Signals commands, the Ask menu, what Ask sends); off, nothing is
@@ -42,7 +45,7 @@ export interface AskFeedCard {
 export const ASK_SIGNAL_FEED_SETTING = "askSignalFeed";
 const CLOUD_PLUGIN_ID = "gloomberb-cloud";
 /** The most tickers one request names: every holding and watched name of an ordinary profile. */
-export const FEED_TICKER_LIMIT = 200;
+const FEED_TICKER_LIMIT = 200;
 const FEED_TIMEOUT_MS = 15_000;
 
 /** On unless the person turned it off. */
@@ -55,20 +58,68 @@ export function feedKey(symbol: string, exchange: string | undefined): string {
   return `${symbol.trim().toUpperCase()}|${(exchange ?? "").trim().toUpperCase()}`;
 }
 
+const COIN_CATEGORIES = new Set(["CRYPTO", "CRYPTOCURRENCY"]);
+/** A coin with what it is priced in: BTC-USD, ETH/EUR. */
+const COIN_PAIR = /^([A-Z0-9]+)[-/][A-Z]{3,4}$/;
+/** Where an order was routed, which is no listing: Interactive Brokers names many countries' shares this way. */
+const routed = (exchange: string | undefined) => canonicalExchange(exchange) === "SMART";
+
+/**
+ * How a ticker is named to the feed, or null for one the feed has nothing to
+ * say about. The feed is told a symbol and an exchange and nothing else, so
+ * what the letters cannot say is said here, where the kind of holding is known:
+ *
+ * - a coin is named as a coin (BTC-USD), because SOL and LINK are also
+ *   companies' tickers and a broker sends the bare letters;
+ * - a standard US option is named as the stock, fund or index under it;
+ * - a listing a broker names only by where the order was routed is named by
+ *   its primary exchange, or as a US listing when it is priced in dollars,
+ *   and not at all otherwise: MC routed in euros is LVMH, and the bare
+ *   letters another company.
+ */
+export function feedTicker(ticker: TickerRecord): { symbol: string; exchange: string } | null {
+  const { metadata } = ticker;
+  const symbol = metadata.ticker.trim().toUpperCase();
+  if (!symbol) return null;
+  const category = metadata.assetCategory?.trim().toUpperCase() ?? "";
+  const contracts = metadata.broker_contracts ?? [];
+  const dollars = [metadata.currency, ...contracts.map((contract) => contract.currency)]
+    .every((currency) => !currency || currency.trim().toUpperCase() === "USD");
+  if (isOptionTicker(ticker)) {
+    if (category === "FOP") return null;
+    const parsed = defaultOptionContractMultiplier(ticker) !== null ? parseOptionTicker(symbol)?.underlying : null;
+    const exchange = metadata.exchange?.trim() ?? "";
+    const named = dollars && (!exchange || routed(exchange) || isUsListingExchange(exchange))
+      ? contracts.find((contract) => contract.secType?.toUpperCase() === "OPT" && contract.symbol && contract.symbol !== contract.localSymbol)?.symbol
+      : null;
+    const underlying = (parsed ?? named)?.trim().toUpperCase();
+    return underlying ? { symbol: underlying, exchange: "" } : null;
+  }
+  if (COIN_CATEGORIES.has(category)) {
+    const coin = COIN_PAIR.exec(symbol)?.[1] ?? (/USD[TC]?$/.test(symbol) ? null : symbol);
+    return { symbol: coin ? `${coin}-USD` : symbol, exchange: "CCC" };
+  }
+  const exchange = metadata.exchange?.trim() ?? "";
+  if (!routed(exchange)) return { symbol, exchange };
+  const primary = contracts.map((contract) => contract.primaryExchange?.trim()).find((venue) => venue && !routed(venue));
+  if (primary) return { symbol, exchange: primary };
+  return dollars ? { symbol, exchange: "" } : null;
+}
+
 /**
  * What the feed is asked, as the request's body: each ticker's symbol and
- * exchange, as a quote request names it. Null with no ticker to ask about.
+ * exchange (`feedTicker`). Null with no ticker to ask about.
  */
 export function feedRequestBody(tickers: Iterable<TickerRecord>): string | null {
   const seen = new Set<string>();
   const out: Array<{ symbol: string; exchange: string }> = [];
   for (const ticker of tickers) {
-    const instrument = instrumentFromTicker(ticker);
-    if (!instrument) continue;
-    const key = feedKey(instrument.symbol, instrument.exchange);
+    const named = feedTicker(ticker);
+    if (!named) continue;
+    const key = feedKey(named.symbol, named.exchange);
     if (seen.has(key)) continue;
     seen.add(key);
-    out.push({ symbol: instrument.symbol, exchange: instrument.exchange ?? "" });
+    out.push(named);
     if (out.length >= FEED_TICKER_LIMIT) break;
   }
   return out.length > 0 ? JSON.stringify({ tickers: out }) : null;
@@ -91,7 +142,7 @@ export async function loadAskSignalFeed(body: string, signal: AbortSignal): Prom
   return Array.isArray(payload?.cards) ? payload.cards.filter(isCard) : [];
 }
 
-/** The strongest card for each ticker that has one, by `feedKey`. */
+/** The strongest card for each ticker that has one, by the `feedKey` of the name it was sent under (`feedTicker`). */
 export function feedByTicker(cards: readonly AskFeedCard[]): Map<string, AskFeedCard> {
   const best = new Map<string, AskFeedCard>();
   for (const card of cards) {

@@ -33,7 +33,8 @@ import { askgConversationListStore } from "./conversation-store";
 import { askProfile, ASK_PROFILE_CLOUD_PLUGIN_ID, ASK_PROFILE_SETTING, saveAskProfile } from "./profile";
 import { askHiddenBrokerScope, askVisibleTickers } from "./broker-scope";
 import { feedRequestBody } from "./signal-feed";
-import { askgWatchedTickers } from "./signals";
+import { askgFeedTickers, askgSignals } from "./signals";
+import type { Quote } from "../../../../types/financials";
 import type { TickerRecord } from "../../../../types/ticker";
 import { attachPane, attachedPaneContext } from "./pane-attachment";
 import { buildASKGUserData } from "./user-data";
@@ -558,9 +559,54 @@ test("keeps device-only accounts, portfolios and attachments out of Ask context 
     ticker("BOTH", [deviceOnly], ["watchlist"]),
     ticker("MINE", [{ portfolio: "manual-positions", shares: 5, broker: "manual" }]),
   ], config, { brokerAccounts: { local: [DEVICE_ONLY_ACCOUNT] } });
-  expect(JSON.parse(feedRequestBody(askgWatchedTickers(visible))!)).toEqual({
+  expect(JSON.parse(feedRequestBody(askgFeedTickers(visible))!)).toEqual({
     tickers: [{ symbol: "MINE", exchange: "NASDAQ" }, { symbol: "BOTH", exchange: "NASDAQ" }],
   });
+});
+
+test("the Ask tab's signals name each holding for what it is, and a price move for the session it belongs to", () => {
+  const held = (symbol: string, exchange: string, metadata: Partial<TickerRecord["metadata"]> = {}): TickerRecord => ({
+    metadata: {
+      ticker: symbol, exchange, currency: "USD", name: symbol, assetCategory: "STK", portfolios: ["book"], watchlists: [],
+      positions: [{ portfolio: "book", shares: 1, broker: "manual" }], custom: {}, tags: [], ...metadata,
+    },
+  });
+  const option = held("IBIT  281215C00030000", "", { assetCategory: "OPT" });
+  // The feed is told a symbol and an exchange: a broker's bare SOL is a coin and not the company with that ticker, an
+  // option is the fund under it, and a listing named only by its routing is sent as nothing it may not be.
+  expect(JSON.parse(feedRequestBody(askgFeedTickers([
+    held("SOL", "", { assetCategory: "CRYPTO" }),
+    held("BTC-USD", "CCC", { assetCategory: "CRYPTOCURRENCY" }),
+    option,
+    held("ESZ6 C5000", "CME", { assetCategory: "FOP" }),
+    held("AAPL", "SMART"),
+    held("MC", "SMART", { currency: "EUR" }),
+    held("SAP", "SMART", { currency: "EUR", broker_contracts: [{ brokerId: "ibkr", symbol: "SAP", exchange: "SMART", primaryExchange: "IBIS", currency: "EUR" }] }),
+  ]))!).tickers).toEqual([
+    { symbol: "SOL-USD", exchange: "CCC" }, { symbol: "BTC-USD", exchange: "CCC" }, { symbol: "IBIT", exchange: "" },
+    { symbol: "AAPL", exchange: "" }, { symbol: "SAP", exchange: "IBIS" },
+  ]);
+
+  // Before the open on Wednesday 9 December 2026: Tuesday's close and its move, and a print made since.
+  const now = Date.UTC(2026, 11, 9, 12, 45);
+  const quote = (close: number, sessionPercent: number, printed: number): Quote => ({
+    symbol: "X", currency: "USD", exchangeName: "NYSE", listingExchangeName: "NYSE", marketState: "PRE", extendedSessionPrint: true,
+    price: printed, change: printed - close, changePercent: (printed / close - 1) * 100,
+    previousClose: close, previousCloseDate: "2026-12-08", changeSessionDate: "2026-12-09",
+    regularClose: close, regularCloseSessionDate: "2026-12-08", regularChange: close - close / (1 + sessionPercent / 100), regularChangePercent: sessionPercent,
+    preMarketPrice: printed, preMarketChange: printed - close, preMarketChangePercent: (printed / close - 1) * 100,
+    low52w: 100, high52w: 500, lastUpdated: now - 240_000,
+  });
+  const quotes: Record<string, Quote> = { FELL: quote(376, 3.8, 356.87), ROSE: quote(476.88, 4, 464), CALM: quote(200, 0.4, 201) };
+  const card = { id: "s1", symbol: "IBIT", exchange: "", about: null, relation: "direct", direction: "down", line: "Funds had a net outflow.", question: "How have flows changed?", locked: false, plan: "free", rank: 82, day: "2026-12-09" } as const;
+  expect(askgSignals({
+    tickers: [option, held("FELL", "NYSE"), held("ROSE", "NYSE"), held("CALM", "NYSE")],
+    quoteOf: (ticker) => quotes[ticker.metadata.ticker] ?? null, nextEarningsOf: () => null, now, feed: [card],
+  }).map((signal) => [signal.symbol, signal.kind, signal.line])).toEqual([
+    ["IBIT", "data", "Funds had a net outflow."],
+    ["ROSE", "move", "Up 4% on Tuesday, at $476.88"],
+    ["FELL", "extended", "Down 5.1% before the open, at $356.87"],
+  ]);
 });
 
 test("the Ask tab finds a layout named like a device-only account and continues after switching", async () => {

@@ -1,10 +1,12 @@
+import { getCompletedRegularSessionDisplay, getExtendedSessionDisplay, regularSessionDisplayDate, type ExtendedSession } from "../../../../market-data/market/status";
 import { quoteTradingDay } from "../../../../market-data/quotes/day-range";
 import { hasValidQuoteObservationTime, isQuoteStaleForCurrentSession } from "../../../../market-data/quotes/freshness";
+import { isOptionTicker } from "../../../../portfolio/position-metrics";
 import type { NextEarnings, Quote } from "../../../../types/financials";
 import { shortCompanyName } from "../../../../tickers/company-name";
 import type { TickerRecord } from "../../../../types/ticker";
 import { formatCurrency } from "../../../../utils/format";
-import { feedByTicker, feedCardLine, feedKey, type AskFeedCard } from "./signal-feed";
+import { feedByTicker, feedCardLine, feedKey, feedTicker, type AskFeedCard } from "./signal-feed";
 
 /**
  * What the first look says is happening in the person's own names: a
@@ -19,7 +21,8 @@ import { feedByTicker, feedCardLine, feedKey, type AskFeedCard } from "./signal-
  *
  * Beside them stand the signals from Gloom's data (`signal-feed.ts`): a
  * ticker shows whichever of the two is the stronger, so a card is never
- * said twice.
+ * said twice. An option has no price signal of its own; it shows what the
+ * data says about the stock under it.
  */
 export interface ASKGSignal {
   id: string;
@@ -45,7 +48,6 @@ const EXTREME_BAND = 0.005;
 /** How many days ahead a report date is worth saying. */
 const EARNINGS_DAYS = 7;
 const DAY_MS = 86_400_000;
-const OPTION_CATEGORIES = new Set(["OPT", "FOP"]);
 const WEEKDAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
 
 interface SignalSource {
@@ -92,12 +94,30 @@ function daysUntil(date: string, now: number): number | null {
 }
 
 /**
+ * The regular session a price stands for: its last price, its move and its
+ * day. Outside regular hours that is the session that closed, never a print
+ * made since: a stock up 4% yesterday and down 5% before the open did not
+ * fall 5% today. Null before the open when the quote carries no close to
+ * stand on, so a pre-market print is not taken for a session.
+ */
+function regularSession(quote: Quote): { price: number; moved: number | null; day: string | null } | null {
+  const percent = (value: number | undefined) => quote.changeBasis !== "none" && typeof value === "number" && Number.isFinite(value) ? value : null;
+  const state = quote.marketState;
+  if (state == null || state === "REGULAR") return { price: quote.price, moved: percent(quote.changePercent), day: quoteTradingDay(quote) };
+  const closed = getCompletedRegularSessionDisplay(quote);
+  if (closed) return { price: closed.price, moved: percent(closed.changePercent), day: regularSessionDisplayDate(quote) };
+  if (state === "PRE" || state === "PREPRE") return null;
+  return { price: quote.price, moved: percent(quote.changePercent), day: quoteTradingDay(quote) };
+}
+
+const EXTENDED_WORDS: Record<ExtendedSession, string> = { PRE: "before the open", POST: "after hours", OVERNIGHT: "overnight" };
+
+/**
  * When the session a price describes was, as a card says it: `today` while
  * that trading day is still today here or in UTC, and its weekday once it is
  * not, so Friday's move read on a Saturday is said to be Friday's.
  */
-function sessionDay(quote: Quote, now: number): { words: string; past: boolean } {
-  const day = quoteTradingDay(quote);
+function sessionDay(day: string | null, now: number): { words: string; past: boolean } {
   const here = new Date(now);
   const local = `${here.getFullYear()}-${String(here.getMonth() + 1).padStart(2, "0")}-${String(here.getDate()).padStart(2, "0")}`;
   if (!day || day === local || day === here.toISOString().slice(0, 10)) return { words: "today", past: false };
@@ -122,9 +142,12 @@ type Found = Omit<ASKGSignal, "id" | "symbol" | "name"> & { weight: number };
 function strongest(ticker: TickerRecord, quote: Quote | null, earnings: NextEarnings | null, now: number): Found | null {
   const symbol = ticker.metadata.ticker;
   const live = liveQuote(quote, now);
-  const moved = live && Number.isFinite(live.changePercent) && live.changeBasis !== "none" ? live.changePercent : null;
+  const regular = live ? regularSession(live) : null;
+  const moved = regular?.moved ?? null;
   const days = earnings ? daysUntil(earnings.date, now) : null;
-  const session = live ? sessionDay(live, now) : { words: "today", past: false };
+  const session = sessionDay(regular?.day ?? null, now);
+  // A move that rounds to nothing is not said beside a high or a low.
+  const said = moved !== null && percent(moved) !== "0%" ? moved : null;
 
   // A report today or tomorrow comes before anything the price did.
   if (earnings && days !== null && days <= 1) {
@@ -137,49 +160,51 @@ function strongest(ticker: TickerRecord, quote: Quote | null, earnings: NextEarn
       weight: 100 - days,
     };
   }
-  if (live && live.low52w && live.price <= live.low52w * (1 + EXTREME_BAND) && (moved ?? 0) < 0) {
+  if (live && regular && live.low52w && regular.price <= live.low52w * (1 + EXTREME_BAND) && (moved ?? 0) < 0) {
     return {
       kind: "low",
-      line: `52-week low at ${price(live.price, live.currency)}${moved !== null ? `, down ${percent(moved)} ${session.words}` : ""}`,
+      line: `52-week low at ${price(regular.price, live.currency)}${said !== null ? `, down ${percent(said)} ${session.words}` : ""}`,
       direction: "down",
       question: `${symbol} is at a 52-week low. What went wrong, and is anything changing?`,
       weight: 80 + Math.abs(moved ?? 0),
     };
   }
-  if (live && live.high52w && live.price >= live.high52w * (1 - EXTREME_BAND) && (moved ?? 0) > 0) {
+  if (live && regular && live.high52w && regular.price >= live.high52w * (1 - EXTREME_BAND) && (moved ?? 0) > 0) {
     return {
       kind: "high",
-      line: `52-week high at ${price(live.price, live.currency)}${moved !== null ? `, up ${percent(moved)} ${session.words}` : ""}`,
+      line: `52-week high at ${price(regular.price, live.currency)}${said !== null ? `, up ${percent(said)} ${session.words}` : ""}`,
       direction: "up",
       question: `${symbol} is at a 52-week high. What is driving it, and how stretched is it?`,
       weight: 70 + Math.abs(moved ?? 0),
     };
   }
-  if (live && moved !== null && Math.abs(moved) >= MOVE_PERCENT) {
-    const way = moved < 0 ? "down" : "up";
+  // A print outside regular hours is said as one, whatever its size, and it is the news when it is the larger move:
+  // the session it follows is over.
+  const print = live ? getExtendedSessionDisplay(live) : null;
+  const printMoved = print && !print.mark && typeof print.changePercent === "number" && Number.isFinite(print.changePercent)
+    && Math.abs(print.changePercent) >= EXTENDED_MOVE_PERCENT ? print.changePercent : null;
+  const sessionMoved = moved !== null && Math.abs(moved) >= MOVE_PERCENT ? moved : null;
+  if (live && regular && sessionMoved !== null && (printMoved === null || Math.abs(sessionMoved) > Math.abs(printMoved))) {
+    const way = sessionMoved < 0 ? "down" : "up";
     return {
       kind: "move",
-      line: `${moved < 0 ? "Down" : "Up"} ${percent(moved)} ${session.words}, at ${price(live.price, live.currency)}`,
+      line: `${sessionMoved < 0 ? "Down" : "Up"} ${percent(sessionMoved)} ${session.words}, at ${price(regular.price, live.currency)}`,
       direction: way,
       question: session.past
-        ? `Why did ${symbol} ${moved < 0 ? "fall" : "rise"} ${percent(moved)} ${session.words}?`
-        : `Why is ${symbol} ${way} ${percent(moved)} today?`,
-      weight: 40 + Math.abs(moved),
+        ? `Why did ${symbol} ${sessionMoved < 0 ? "fall" : "rise"} ${percent(sessionMoved)} ${session.words}?`
+        : `Why is ${symbol} ${way} ${percent(sessionMoved)} today?`,
+      weight: 40 + Math.abs(sessionMoved),
     };
   }
-  const extended = live?.marketState === "POST" || live?.marketState === "POSTPOST"
-    ? { percent: live.postMarketChangePercent, price: live.postMarketPrice, words: "after hours" }
-    : live?.marketState === "PRE" || live?.marketState === "PREPRE"
-      ? { percent: live.preMarketChangePercent, price: live.preMarketPrice, words: "before the open" }
-      : null;
-  if (live && extended && typeof extended.percent === "number" && Number.isFinite(extended.percent) && Math.abs(extended.percent) >= EXTENDED_MOVE_PERCENT) {
-    const way = extended.percent < 0 ? "down" : "up";
+  if (live && print && printMoved !== null) {
+    const way = printMoved < 0 ? "down" : "up";
+    const words = EXTENDED_WORDS[print.session];
     return {
       kind: "extended",
-      line: `${extended.percent < 0 ? "Down" : "Up"} ${percent(extended.percent)} ${extended.words}${extended.price ? `, at ${price(extended.price, live.currency)}` : ""}`,
+      line: `${printMoved < 0 ? "Down" : "Up"} ${percent(printMoved)} ${words}${print.price ? `, at ${price(print.price, live.currency)}` : ""}`,
       direction: way,
-      question: `Why is ${symbol} ${way} ${percent(extended.percent)} ${extended.words}?`,
-      weight: 30 + Math.abs(extended.percent),
+      question: `Why is ${symbol} ${way} ${percent(printMoved)} ${words}?`,
+      weight: 30 + Math.abs(printMoved),
     };
   }
   if (earnings && days !== null && days <= EARNINGS_DAYS) {
@@ -203,26 +228,34 @@ function strongest(ticker: TickerRecord, quote: Quote | null, earnings: NextEarn
 export function askgSignals({ tickers, quoteOf, nextEarningsOf, now, limit = 6, feed = [] }: SignalSource): ASKGSignal[] {
   const found: Array<ASKGSignal & { weight: number; held: boolean }> = [];
   const cards = feedByTicker(feed);
-  for (const ticker of tickers) {
+  // Options last: where the stock is held too, the card is the stock's.
+  const all = [...tickers];
+  const said = new Set<string>();
+  for (const ticker of [...all.filter((item) => !isOptionTicker(item)), ...all.filter(isOptionTicker)]) {
     const held = ticker.metadata.positions.some((position) => position.shares !== 0);
     const watched = ticker.metadata.watchlists.length > 0;
     if (!held && !watched) continue;
-    if (OPTION_CATEGORIES.has(ticker.metadata.assetCategory?.toUpperCase() ?? "")) continue;
-    const quote = quoteOf(ticker);
-    const priced = strongest(ticker, quote, nextEarningsOf(ticker), now);
-    const card = cards.get(feedKey(ticker.metadata.ticker, ticker.metadata.exchange));
+    const option = isOptionTicker(ticker);
+    const named = feedTicker(ticker);
+    const quote = option ? null : quoteOf(ticker);
+    const priced = option ? null : strongest(ticker, quote, nextEarningsOf(ticker), now);
+    const known = named ? cards.get(feedKey(named.symbol, named.exchange)) : undefined;
+    const card = known && !said.has(known.id) ? known : undefined;
     // A card's rank and a price signal's weight share a scale near enough: a once-a-year reading (80) stands with a
     // 52-week low, a once-a-quarter one (65) above a 3% day. A report today or tomorrow comes before either.
     const signal: Found | null = card && (!priced || card.rank >= priced.weight)
       ? { kind: "data", line: feedCardLine(card), direction: card.direction, question: card.question, weight: card.rank, ...(card.locked && card.plan !== "free" ? { locked: card.plan } : {}) }
       : priced;
     if (!signal) continue;
+    if (signal.kind === "data" && card) said.add(card.id);
+    // An option's card is about what is under it, and is shown under that symbol.
+    const symbol = option && named ? named.symbol : ticker.metadata.ticker;
     const { weight, ...rest } = signal;
     found.push({
       ...rest,
-      id: signal.kind === "data" && card ? `data:${card.id}:${ticker.metadata.ticker}` : `${signal.kind}:${ticker.metadata.ticker}`,
-      symbol: ticker.metadata.ticker,
-      name: shortName(ticker.metadata.name) ?? shortName(quote?.name),
+      id: signal.kind === "data" && card ? `data:${card.id}:${symbol}` : `${signal.kind}:${symbol}`,
+      symbol,
+      name: option ? null : shortName(ticker.metadata.name) ?? shortName(quote?.name),
       weight,
       held,
     });
@@ -241,14 +274,26 @@ const WATCHED_LIMIT = 60;
  * prices for, so a signal does not wait on a pane that happens to show the name.
  */
 export function askgWatchedTickers(tickers: Iterable<TickerRecord>, limit = WATCHED_LIMIT): TickerRecord[] {
+  return ordered(tickers, (ticker) => !isOptionTicker(ticker)).slice(0, limit);
+}
+
+/**
+ * The tickers the feed is asked about, holdings first: the same names, and
+ * the options too, which stand for the stock under them (`feedTicker`).
+ */
+export function askgFeedTickers(tickers: Iterable<TickerRecord>): TickerRecord[] {
+  return ordered(tickers, () => true);
+}
+
+function ordered(tickers: Iterable<TickerRecord>, keep: (ticker: TickerRecord) => boolean): TickerRecord[] {
   const held: TickerRecord[] = [];
   const watched: TickerRecord[] = [];
   for (const ticker of tickers) {
-    if (OPTION_CATEGORIES.has(ticker.metadata.assetCategory?.toUpperCase() ?? "")) continue;
+    if (!keep(ticker)) continue;
     if (ticker.metadata.positions.some((position) => position.shares !== 0)) held.push(ticker);
     else if (ticker.metadata.watchlists.length > 0) watched.push(ticker);
   }
-  return [...held, ...watched].slice(0, limit);
+  return [...held, ...watched];
 }
 
 /** The names the first look lists to ask about: holdings first, then watched ones, as the profile orders them. */
