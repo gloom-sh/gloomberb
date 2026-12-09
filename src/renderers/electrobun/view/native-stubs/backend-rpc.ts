@@ -15,7 +15,8 @@ export function backendRequest<K extends Exclude<DesktopBackendRequestMethod, "c
   method: K,
   ...args: DesktopBackendRequestArgs<K>
 ): Promise<DesktopBackendRequestResponse<K>>;
-export async function backendRequest(_method: string, _payload?: unknown): Promise<unknown> {
+export async function backendRequest(method: string, _payload?: unknown): Promise<unknown> {
+  if (method === "pluginState.setMany" || method === "pluginState.delete") return null;
   throw new Error("Electrobun backend requests are unavailable in the CLI screenshot renderer.");
 }
 
