@@ -1,3 +1,4 @@
+import { lazyBuiltinComponent } from "../../lazy-component";
 import type { PluginModule } from "../../plugin-module";
 import { LIVE_STREAMING_QUICK_SETTING, withLiveStreamingSetting } from "../../../../state/hooks/live-streaming";
 import { cryptoMarketsCache, DEFI_TVL_CACHES, STABLECOIN_SUPPLY_CACHES } from "./client";
@@ -15,7 +16,7 @@ export const cryptoBoardModule: PluginModule = {
       name: "Crypto",
       icon: "C",
       shareItem: { argument: true },
-      get component(): typeof import("./pane").CryptoBoardPane { const { CryptoBoardPane } = require("./pane"); return CryptoBoardPane; },
+      ...lazyBuiltinComponent(() => import("./pane"), "CryptoBoardPane"),
       defaultPosition: "right",
       defaultMode: "floating",
       defaultFloatingSize: { width: 120, height: 32 },

@@ -1,3 +1,4 @@
+import { lazyBuiltinComponent } from "../../lazy-component";
 import type { PaneTemplateInstanceConfig } from "../../../../types/plugin";
 import type { PluginModule } from "../../plugin-module";
 import { commandRequestParams } from "../../shared/command-tab";
@@ -22,7 +23,7 @@ const PERP_CACHES = [perpsCache, perpsHistoryCache, perpsListCache, perpsMarketC
 
 export const perpsModule: PluginModule = {
   series: PERP_SERIES,
-  panes: [{ id: "perps", name: "Perpetuals", icon: "P", get component(): typeof import("./pane").PerpsPane { const { PerpsPane } = require("./pane"); return PerpsPane; }, defaultPosition: "right", defaultMode: "floating",
+  panes: [{ id: "perps", name: "Perpetuals", icon: "P", ...lazyBuiltinComponent(() => import("./pane"), "PerpsPane"), defaultPosition: "right", defaultMode: "floating",
     defaultFloatingSize: { width: 138, height: 34 }, tableExport: true, headless: perpsHeadless }],
   paneTemplates: [{ id: "perps-pane", paneId: "perps", label: "Perpetuals", description: "Perpetual funding, open interest and premiums by market and venue, with rankings, a venue comparison, liquidations, order book depth and Pro history.",
     // The venues it collects, so a venue's name (and "binance futures") finds PERP.

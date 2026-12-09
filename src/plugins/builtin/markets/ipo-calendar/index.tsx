@@ -1,3 +1,4 @@
+import { lazyBuiltinComponent } from "../../lazy-component";
 import type { GloomPlugin, PaneTemplateContext, PaneTemplateCreateOptions, PaneTemplateInstanceConfig } from "../../../../types/plugin";
 import { commandRequestParams } from "../../shared/command-tab";
 import { ipoCalendarCache } from "./client";
@@ -43,7 +44,7 @@ export const ipoCalendarPlugin: GloomPlugin = {
       id: IPO_CALENDAR_PANE_ID,
       name: "IPO Calendar",
       icon: "I",
-      get component(): typeof import("./pane").IpoCalendarPane { const { IpoCalendarPane } = require("./pane"); return IpoCalendarPane; },
+      ...lazyBuiltinComponent(() => import("./pane"), "IpoCalendarPane"),
       defaultPosition: "right",
       defaultMode: "floating",
       defaultFloatingSize: { width: 110, height: 28 },

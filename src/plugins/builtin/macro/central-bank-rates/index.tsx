@@ -1,3 +1,4 @@
+import { lazyBuiltinComponent } from "../../lazy-component";
 import type { PluginModule } from "../../plugin-module";
 import { centralBankRatesCache } from "./client";
 import { centralBankRatesHeadless } from "./headless";
@@ -5,7 +6,7 @@ import { CENTRAL_BANK_SERIES } from "./series";
 
 export const centralBankRatesModule: PluginModule = {
   series: CENTRAL_BANK_SERIES,
-  panes: [{ id: "central-bank-rates", name: "Central Bank Rates", icon: "%", get component(): typeof import("./pane").CentralBankRatesPane { const { CentralBankRatesPane } = require("./pane"); return CentralBankRatesPane; },
+  panes: [{ id: "central-bank-rates", name: "Central Bank Rates", icon: "%", ...lazyBuiltinComponent(() => import("./pane"), "CentralBankRatesPane"),
     defaultPosition: "right", defaultMode: "floating", defaultFloatingSize: { width: 108, height: 25 },
     tableExport: true, headless: centralBankRatesHeadless }],
   paneTemplates: [{

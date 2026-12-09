@@ -1,3 +1,4 @@
+import { lazyBuiltinComponent } from "../../lazy-component";
 import { DOCS_PANE_TEMPLATE_ID } from "../../../../docs/content";
 import { attachDocsPersistence, resetDocsPersistence } from "../../../../docs/load";
 import { docsTopicKey, type DocsTopic } from "../../../../docs/topics";
@@ -37,7 +38,7 @@ export const docsModule: PluginModule = {
       id: "docs",
       name: "Docs",
       icon: "?",
-      get component(): typeof import("./pane").DocsPane { const { DocsPane } = require("./pane"); return DocsPane; },
+      ...lazyBuiltinComponent(() => import("./pane"), "DocsPane"),
       reportFreshness: { source: "Gloom documentation", status: "not-a-feed", basis: "documentation", local: true },
       // A page reads whole in a report, not cut at the first screen.
       shotFitsReader: true,

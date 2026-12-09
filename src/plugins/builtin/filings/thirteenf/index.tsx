@@ -1,3 +1,4 @@
+import { lazyBuiltinComponent } from "../../lazy-component";
 import type { PaneTemplateCreateOptions, PaneTemplateContext } from "../../../../types/plugin";
 import type { PluginModule } from "../../plugin-module";
 import {
@@ -30,7 +31,7 @@ export const thirteenFModule: PluginModule = {
       id: "thirteenf",
       name: "13F",
       order: 39,
-      get component(): typeof import("./signals-pane").ThirteenFTickerPane { const { ThirteenFTickerPane } = require("./signals-pane"); return ThirteenFTickerPane; },
+      ...lazyBuiltinComponent(() => import("./signals-pane"), "ThirteenFTickerPane"),
       instruments: ["equity", "fund"],
       isVisible: ({ ticker, financials }) => !isKnownNonUsListing(ticker) && !isKnownMutualFund(ticker, financials),
     });
@@ -45,7 +46,7 @@ export const thirteenFModule: PluginModule = {
       id: THIRTEENF_PANE_ID,
       name: "13F Funds",
       icon: "13F",
-      get component(): typeof import("./pane").ThirteenFPane { const { ThirteenFPane } = require("./pane"); return ThirteenFPane; },
+      ...lazyBuiltinComponent(() => import("./pane"), "ThirteenFPane"),
       defaultPosition: "right",
       defaultMode: "floating",
       defaultFloatingSize: { width: 112, height: 36 },

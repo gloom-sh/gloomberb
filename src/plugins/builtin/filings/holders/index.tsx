@@ -1,3 +1,4 @@
+import { lazyBuiltinComponent } from "../../lazy-component";
 import type { PaneTemplateContext } from "../../../../types/plugin";
 import type { PluginModule } from "../../plugin-module";
 import { commandTabParams, withCommandTab } from "../../shared/command-tab";
@@ -13,7 +14,7 @@ export const holdersModule: PluginModule = {
       id: "holders",
       name: "Holders",
       order: 42,
-      get component(): typeof import("./pane").HoldersView { const { HoldersView } = require("./pane"); return HoldersView; },
+      ...lazyBuiltinComponent(() => import("./pane"), "HoldersView"),
       instruments: ["equity"],
     });
   },
@@ -23,7 +24,7 @@ export const holdersModule: PluginModule = {
       id: "holders",
       name: "Holders",
       icon: "H",
-      get component(): typeof import("./pane").HoldersView { const { HoldersView } = require("./pane"); return HoldersView; },
+      ...lazyBuiltinComponent(() => import("./pane"), "HoldersView"),
       defaultPosition: "right",
       shareItem: { ticker: true },
       tickerFollower: true,
@@ -35,10 +36,7 @@ export const holdersModule: PluginModule = {
       id: CCASS_MARKET_PANE_ID,
       name: "HK CCASS",
       icon: "C",
-      get component(): typeof import("./ccass-market-pane").CcassMarketPane {
-        const { CcassMarketPane } = require("./ccass-market-pane");
-        return CcassMarketPane;
-      },
+      ...lazyBuiltinComponent(() => import("./ccass-market-pane"), "CcassMarketPane"),
       defaultPosition: "right",
       defaultMode: "floating",
       defaultFloatingSize: { width: 108, height: 32 },

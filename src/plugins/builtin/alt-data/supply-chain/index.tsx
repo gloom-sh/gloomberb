@@ -1,3 +1,4 @@
+import { lazyBuiltinComponent } from "../../lazy-component";
 import type { PluginModule } from "../../plugin-module";
 import { createTickerSurfacePaneTemplate } from "../../shared/ticker-surface";
 import { graphCache } from "./graph-client";
@@ -11,7 +12,7 @@ const openingSettings = (values: Record<string, string> = {}) =>
 
 export const supplyChainModule: PluginModule = {
   caches: [supplyChainCache, graphCache],
-  panes: [{ id: "supply-chain", name: "Supply Chain", icon: "S", get component(): typeof import("./pane").SupplyChainPane { const { SupplyChainPane } = require("./pane"); return SupplyChainPane; },
+  panes: [{ id: "supply-chain", name: "Supply Chain", icon: "S", ...lazyBuiltinComponent(() => import("./pane"), "SupplyChainPane"),
     defaultPosition: "right", defaultMode: "floating", defaultFloatingSize: { width: 130, height: 30 },
     shareItem: { ticker: true },
     tickerFollower: true, instruments: ["equity"], tableExport: true, headless: supplyChainHeadless }],

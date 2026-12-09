@@ -1,3 +1,4 @@
+import { lazyBuiltinComponent } from "../../lazy-component";
 import type { PluginModule } from "../../plugin-module";
 import { jodiHeadless } from "./headless";
 import { JODI_PANE_ID } from "./model";
@@ -8,7 +9,7 @@ export const jodiModule: PluginModule = {
       id: JODI_PANE_ID,
       name: "Oil and Gas Balances",
       icon: "O",
-      get component(): typeof import("./pane").JodiPane { const { JodiPane } = require("./pane"); return JodiPane; },
+      ...lazyBuiltinComponent(() => import("./pane"), "JodiPane"),
       defaultPosition: "right",
       defaultMode: "floating",
       defaultFloatingSize: { width: 110, height: 30 },

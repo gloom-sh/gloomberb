@@ -1,3 +1,4 @@
+import { lazyBuiltinComponent } from "../../lazy-component";
 import type { PluginCapability } from "../../../../capabilities";
 import type { ConnectionHealthRegistry } from "../../../../core/connection-health";
 import type { PluginModule } from "../../plugin-module";
@@ -34,7 +35,7 @@ export const connectionsModule: PluginModule = {
     name: "Connections",
     personalData: "account",
     icon: "C",
-    get component(): typeof import("./pane").ConnectionsPane { const { ConnectionsPane } = require("./pane"); return ConnectionsPane; },
+    ...lazyBuiltinComponent(() => import("./pane"), "ConnectionsPane"),
     reportFreshness: { status: "not-a-feed", basis: "connection health", local: true },
     defaultPosition: "right",
     defaultMode: "floating",

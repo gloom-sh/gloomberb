@@ -1,3 +1,4 @@
+import { lazyBuiltinComponent } from "../../lazy-component";
 import type { GloomPlugin } from "../../../../types/plugin";
 import { MARKET_HALTS_PANE_ID } from "./model";
 
@@ -19,7 +20,7 @@ export const marketHaltsPlugin: GloomPlugin = {
       reportFreshness: { source: "Nasdaq Trader" },
       name: "Market Halts",
       icon: "H",
-      get component(): typeof import("./pane").MarketHaltsPane { const { MarketHaltsPane } = require("./pane"); return MarketHaltsPane; },
+      ...lazyBuiltinComponent(() => import("./pane"), "MarketHaltsPane"),
       defaultPosition: "right",
       defaultMode: "floating",
       defaultFloatingSize: { width: 124, height: 26 },

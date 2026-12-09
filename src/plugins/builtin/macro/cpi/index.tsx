@@ -1,3 +1,4 @@
+import { lazyBuiltinComponent } from "../../lazy-component";
 import type { PaneTemplateCreateOptions, PaneTemplateInstanceConfig } from "../../../../types/plugin";
 import type { PluginModule } from "../../plugin-module";
 import { cpiBoardCache } from "./client";
@@ -13,7 +14,7 @@ function cpiInstance(options?: PaneTemplateCreateOptions): PaneTemplateInstanceC
 }
 
 export const cpiModule: PluginModule = {
-  panes: [{ id: "cpi", name: "US Consumer Prices", icon: "C", shareItem: { argument: true }, get component(): typeof import("./pane").CpiPane { const { CpiPane } = require("./pane"); return CpiPane; },
+  panes: [{ id: "cpi", name: "US Consumer Prices", icon: "C", shareItem: { argument: true }, ...lazyBuiltinComponent(() => import("./pane"), "CpiPane"),
     defaultPosition: "right", defaultMode: "floating", defaultFloatingSize: { width: 100, height: 36 },
     tableExport: true, headless: cpiHeadless }],
   paneTemplates: [{

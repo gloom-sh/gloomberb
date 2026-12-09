@@ -1,3 +1,4 @@
+import { lazyBuiltinComponent } from "../../lazy-component";
 import type { PluginModule } from "../../plugin-module";
 import { createTickerSurfacePaneTemplate } from "../../shared/ticker-surface";
 import { optionsScenarioHeadless } from "./headless";
@@ -8,7 +9,7 @@ const scenarioSettingKeys = ["legs", "strategy", "strike", "delta", "putStrike",
 
 export const optionsScenarioModule: PluginModule = {
   panes: [{
-    id: "options-scenario", name: "Options Scenario", icon: "V", get component(): typeof import("./pane").OptionsScenarioPane { const { OptionsScenarioPane } = require("./pane"); return OptionsScenarioPane; },
+    id: "options-scenario", name: "Options Scenario", icon: "V", ...lazyBuiltinComponent(() => import("./pane"), "OptionsScenarioPane"),
     defaultPosition: "right", defaultMode: "floating", defaultFloatingSize: { width: 126, height: 36 },
     tableExport: true, headless: optionsScenarioHeadless,
     settings: {
@@ -24,7 +25,7 @@ export const optionsScenarioModule: PluginModule = {
       ],
     },
   }, {
-    id: "csp-screen", name: "Options Strategy Screen", icon: "V", get component(): typeof import("./csp-screen-pane").CspScreenPane { const { CspScreenPane } = require("./csp-screen-pane"); return CspScreenPane; },
+    id: "csp-screen", name: "Options Strategy Screen", icon: "V", ...lazyBuiltinComponent(() => import("./csp-screen-pane"), "CspScreenPane"),
     defaultPosition: "right", defaultMode: "floating", defaultFloatingSize: { width: 144, height: 24 },
     tableExport: true, headless: cspScreenHeadless,
     settings: {

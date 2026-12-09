@@ -1,3 +1,4 @@
+import { lazyBuiltinComponent } from "../../lazy-component";
 import { fearGreedPluginMeta } from "../../builtin-plugin-meta";
 import { fearGreedCliCommand } from "./cli";
 import type { GloomPlugin } from "../../../../types/plugin";
@@ -31,7 +32,7 @@ export const fearGreedPlugin: GloomPlugin = {
       id: "fear-greed",
       name: "Fear & Greed",
       icon: "G",
-      get component(): typeof import("./pane").FearGreedPane { const { FearGreedPane } = require("./pane"); return FearGreedPane; },
+      ...lazyBuiltinComponent(() => import("./pane"), "FearGreedPane"),
       defaultPosition: "right",
       defaultMode: "floating",
       defaultFloatingSize: { width: 110, height: 36 },

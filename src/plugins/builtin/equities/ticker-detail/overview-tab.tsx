@@ -9,7 +9,7 @@ import { ResearchTradeActions, researchTradeMatches, useResearchTrading } from "
 import { instrumentFromTicker } from "../../../../market-data/request-types";
 import { useCallback, useMemo, type ReactNode } from "react";
 import { EmptyState, ExternalLinkText, PaneLinkMenu, PaneStatusBody, SectionHeading, unavailableText, usePaneMenuItems, usePaneNoticeFooter } from "../../../../components";
-import { CompositeChart, pricePointsToResolvedSeries } from "../../../../components/chart/composite";
+import { CompositeChart, createPriceSeriesResolver } from "../../../../components/chart/composite";
 import { CompanyLogo, resolveCompanyLogoSrc } from "../../../../components/company-logo";
 import { bodyLineInk, FigureText, figureLineInk, useFigureCells } from "../../../../components/ui/figure";
 import { PriceReturnStrip } from "../../../../components/price-performance";
@@ -331,7 +331,8 @@ function ResolvedOverviewTab({
   const chartTimeZone = resolveExchangeTimeZone(
     ticker.metadata.exchange || quote?.listingExchangeName || quote?.exchangeName,
   );
-  const priceSeries = pricePointsToResolvedSeries(chartHistory, {
+  const resolvePriceSeries = useMemo(createPriceSeriesResolver, [ticker.metadata.ticker, ticker.metadata.exchange]);
+  const priceSeries = resolvePriceSeries(chartHistory, {
     id: `${ticker.metadata.ticker}:price`,
     label: `${displayTickerKey(ticker.metadata.ticker)} ${yieldIndex ? "Yield" : "Price"}`,
     color: priceColor(chartDelta),

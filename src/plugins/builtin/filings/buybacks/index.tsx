@@ -1,3 +1,4 @@
+import { lazyBuiltinComponent } from "../../lazy-component";
 import type { PluginModule } from "../../plugin-module";
 import { buybacksCache, buybackSymbol } from "./client";
 import { BUYBACK_SERIES } from "./series";
@@ -11,7 +12,7 @@ export const buybacksModule: PluginModule = {
       id: "buybacks",
       name: "Buybacks",
       order: 44,
-      get component(): typeof import("./pane").BuybacksView { const { BuybacksView } = require("./pane"); return BuybacksView; },
+      ...lazyBuiltinComponent(() => import("./pane"), "BuybacksView"),
       instruments: ["equity"],
       isVisible: ({ ticker }) => !!ticker && !!buybackSymbol(ticker.metadata.ticker, ticker.metadata.exchange),
     });

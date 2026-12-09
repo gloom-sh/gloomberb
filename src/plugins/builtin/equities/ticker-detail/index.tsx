@@ -1,3 +1,4 @@
+import { lazyBuiltinComponent } from "../../lazy-component";
 import { publicTickerBindingSymbol } from "../../../../tickers/selection";
 import { TAX_RATE_PANE_OPTIONS } from "../../../../market-data/tax-equivalent";
 import type { PluginModule } from "../../plugin-module";
@@ -76,7 +77,7 @@ export const tickerDetailModule: PluginModule = {
       id: TICKER_RESEARCH_PANE_ID,
       name: "Research",
       icon: "D",
-      get component(): typeof import("./pane").TickerResearchPane { const { TickerResearchPane } = require("./pane"); return TickerResearchPane; },
+      ...lazyBuiltinComponent(() => import("./pane"), "TickerResearchPane"),
       defaultPosition: "right",
       shareItem: { ticker: true },
       tickerFollower: true,
@@ -103,14 +104,14 @@ export const tickerDetailModule: PluginModule = {
       id: "financial-analysis",
       name: "Financials",
       icon: "F",
-      get component(): typeof import("./financials/pane").FinancialAnalysisPane { const { FinancialAnalysisPane } = require("./financials/pane"); return FinancialAnalysisPane; },
+      ...lazyBuiltinComponent(() => import("./financials/pane"), "FinancialAnalysisPane"),
       headless: financialStatementsHeadless,
     },
     {
       id: "quote-monitor",
       name: "Quote Monitor",
       icon: "Q",
-      get component(): typeof import("./quote-monitor").QuoteMonitorPane { const { QuoteMonitorPane } = require("./quote-monitor"); return QuoteMonitorPane; },
+      ...lazyBuiltinComponent(() => import("./quote-monitor"), "QuoteMonitorPane"),
       headless: quoteComparisonHeadless,
       defaultPosition: "right",
       defaultMode: "floating",
@@ -128,7 +129,7 @@ export const tickerDetailModule: PluginModule = {
       id: "historical-prices",
       name: "Historical Prices",
       icon: "H",
-      get component(): typeof import("./data-panes/historical-prices").HistoricalPricesPane { const { HistoricalPricesPane } = require("./data-panes/historical-prices"); return HistoricalPricesPane; },
+      ...lazyBuiltinComponent(() => import("./data-panes/historical-prices"), "HistoricalPricesPane"),
       headless: historicalPricesHeadless,
     },
     {
@@ -137,7 +138,7 @@ export const tickerDetailModule: PluginModule = {
       reportFreshness: { status: "not-a-feed", basis: "price history" },
       name: "Returns",
       icon: "R",
-      get component(): typeof import("./data-panes/returns-pane").ReturnsPane { const { ReturnsPane } = require("./data-panes/returns-pane"); return ReturnsPane; },
+      ...lazyBuiltinComponent(() => import("./data-panes/returns-pane"), "ReturnsPane"),
       headless: returnsHeadless,
     },
   ],

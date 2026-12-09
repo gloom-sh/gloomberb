@@ -1,3 +1,4 @@
+import { lazyBuiltinComponent } from "../../lazy-component";
 import type { PluginModule } from "../../plugin-module";
 import { statsCache } from "./cache";
 import { STAT_CATEGORIES } from "./defs";
@@ -13,7 +14,7 @@ export const econStatisticsModule: PluginModule = {
     name: "Economic Statistics",
     icon: "E",
     shareItem: { open: true, argument: true },
-    get component(): typeof import("./pane").EconStatisticsPane { const { EconStatisticsPane } = require("./pane"); return EconStatisticsPane; },
+    ...lazyBuiltinComponent(() => import("./pane"), "EconStatisticsPane"),
     defaultPosition: "right",
     defaultMode: "floating",
     defaultFloatingSize: { width: 120, height: 36 },

@@ -1,3 +1,4 @@
+import { lazyBuiltinComponent } from "../../lazy-component";
 import { METRIC_CHOICES, benchmarkKey, metricWizardFields, namesTwoListings, parseMetricAlert } from "./metric-command";
 import { firstDailyCheck, metricAvailabilityError, metricReadingFields, metricReadings } from "./metric-data";
 import { alertLogRule } from "./alert-log";
@@ -729,7 +730,7 @@ export const alertsPlugin: GloomPlugin = {
       reportLockNote: alertHistoryLockNote,
       name: "Alerts",
       icon: "A",
-      get component(): typeof import("./pane").AlertsPane { const { AlertsPane } = require("./pane"); return AlertsPane; },
+      ...lazyBuiltinComponent(() => import("./pane"), "AlertsPane"),
       defaultPosition: "right",
       defaultMode: "floating",
       defaultFloatingSize: { width: 82, height: 20 },

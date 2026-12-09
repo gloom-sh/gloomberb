@@ -1,3 +1,4 @@
+import { lazyBuiltinComponent } from "../../lazy-component";
 import { chartHeadless } from "./headless";
 import type {
   PaneTemplateContext,
@@ -501,7 +502,7 @@ export const chartComposerModule: PluginModule = {
     id: DATA_CATALOG_PANE_ID,
     name: "Data Catalog",
     icon: "C",
-    get component(): typeof import("./data-catalog-pane").DataCatalogPane { const { DataCatalogPane } = require("./data-catalog-pane"); return DataCatalogPane; },
+    ...lazyBuiltinComponent(() => import("./data-catalog-pane"), "DataCatalogPane"),
     defaultPosition: "right",
     defaultMode: "floating",
     defaultFloatingSize: { width: 110, height: 32 },

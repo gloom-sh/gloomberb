@@ -1,3 +1,4 @@
+import { lazyBuiltinComponent } from "../../lazy-component";
 import { isOnPortfolio } from "../../../../shares/pane-image";
 import type { PluginModule } from "../../plugin-module";
 import { rotationCache } from "./client";
@@ -10,7 +11,7 @@ export const relativeRotationModule: PluginModule = {
       id: "relative-rotation",
       name: "Relative Rotation",
       icon: "R",
-      get component(): typeof import("./pane").RelativeRotationPane { const { RelativeRotationPane } = require("./pane"); return RelativeRotationPane; },
+      ...lazyBuiltinComponent(() => import("./pane"), "RelativeRotationPane"),
       defaultPosition: "right",
       defaultMode: "floating",
       defaultFloatingSize: { width: 100, height: 36 },

@@ -1,3 +1,4 @@
+import { lazyBuiltinComponent } from "../../lazy-component";
 import type { GloomPlugin } from "../../../../types/plugin";
 import { createQueryPaneTemplate } from "../../shared/ticker-surface";
 import { COMMENT_LETTERS_PANE_ID, COMMENT_LETTERS_PLUGIN_ID } from "./types";
@@ -20,7 +21,7 @@ export const commentLettersPlugin: GloomPlugin = {
       reportFreshness: { source: "SEC EDGAR", status: "not-a-feed", basis: "comment letters" },
       name: "Comment Letters",
       icon: "L",
-      get component(): typeof import("./pane").CommentLettersPane { const { CommentLettersPane } = require("./pane"); return CommentLettersPane; },
+      ...lazyBuiltinComponent(() => import("./pane"), "CommentLettersPane"),
       defaultPosition: "right",
       defaultMode: "floating",
       defaultFloatingSize: { width: 100, height: 30 },

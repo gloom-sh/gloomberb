@@ -1,3 +1,4 @@
+import { lazyBuiltinComponent } from "../../lazy-component";
 import type { PluginModule } from "../../plugin-module";
 import { valuationCache } from "./cache";
 import { valuationSeriesDefinitions } from "./chart-series";
@@ -41,7 +42,7 @@ export const marketValuationModule: PluginModule = {
     name: "Market Valuation",
     icon: "V",
     shareItem: { open: true, argument: true },
-    get component(): typeof import("./pane").MarketValuationPane { const { MarketValuationPane } = require("./pane"); return MarketValuationPane; },
+    ...lazyBuiltinComponent(() => import("./pane"), "MarketValuationPane"),
     defaultPosition: "right",
     defaultMode: "floating",
     defaultFloatingSize: { width: 88, height: 34 },

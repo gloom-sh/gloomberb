@@ -1,3 +1,4 @@
+import { lazyBuiltinComponent } from "../../lazy-component";
 import type { PluginModule } from "../../plugin-module";
 import { treasuryAuctionsSettings } from "../treasury-auctions";
 import { FIXED_INCOME_PANE_ID } from "./model";
@@ -7,7 +8,7 @@ export const fixedIncomeModule: PluginModule = {
     id: FIXED_INCOME_PANE_ID,
     name: "Fixed Income",
     icon: "B",
-    get component(): typeof import("./pane").FixedIncomePane { const { FixedIncomePane } = require("./pane"); return FixedIncomePane; },
+    ...lazyBuiltinComponent(() => import("./pane"), "FixedIncomePane"),
     defaultPosition: "right",
     defaultMode: "floating",
     defaultFloatingSize: { width: 116, height: 32 },

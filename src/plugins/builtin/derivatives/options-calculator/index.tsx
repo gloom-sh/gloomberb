@@ -1,3 +1,4 @@
+import { lazyBuiltinComponent } from "../../lazy-component";
 import type { PluginModule } from "../../plugin-module";
 import {
   OPTIONS_CALCULATOR_PANE_ID,
@@ -11,7 +12,7 @@ export const optionsCalculatorModule: PluginModule = {
       id: OPTIONS_CALCULATOR_PANE_ID,
       name: "Options Calculator",
       icon: "V",
-      get component(): typeof import("./pane").OptionsCalculatorPane { const { OptionsCalculatorPane } = require("./pane"); return OptionsCalculatorPane; },
+      ...lazyBuiltinComponent(() => import("./pane"), "OptionsCalculatorPane"),
       defaultPosition: "right",
       defaultMode: "floating",
       defaultFloatingSize: { width: 96, height: 28 },

@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import type { ReactNode } from "react";
 import type { PaneDef, TickerResearchTabDef } from "../../types/plugin";
+import { loadBuiltinComponent } from "../builtin/lazy-component";
 import { getLoadablePlugins } from "../catalog";
 import { LIVE_STREAMING_SETTING_KEY } from "../../state/hooks/live-streaming";
 import { RegistryContributions } from "./contributions";
@@ -112,7 +113,7 @@ describe("registered panes and research tabs", () => {
     for (const plugin of getLoadablePlugins()) {
       for (const pane of plugin.panes ?? []) declared.push({ pluginId: plugin.id, pane });
     }
-    const lazy = declared.filter(({ pane }) => !!Object.getOwnPropertyDescriptor(pane, "component")?.get);
+    const lazy = declared.filter(({ pane }) => loadBuiltinComponent in pane);
     expect(lazy.length).toBeGreaterThan(50);
 
     for (const { pluginId, pane } of declared) contributions.registerPane(pluginId, pane);
