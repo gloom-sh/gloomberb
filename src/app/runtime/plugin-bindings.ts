@@ -1,7 +1,7 @@
 import { logFailure } from "../../utils/log-failure";
 import type { Dispatch } from "react";
 import { getVerifiedCloudSession } from "../../api-client/verified-session";
-import { isSignedInBrokerProfile } from "../../brokers/signed-in/profile";
+import { assertBrokerAccountOwner, isSignedInBrokerProfile } from "../../brokers/signed-in/profile";
 import {
   clearPersistedBrokerAccounts,
   getBrokerAccountCacheSourceKey,
@@ -160,12 +160,13 @@ export function bindPluginRegistryRuntimeAccess({
       await broker.connect?.(instance);
       session?.signal.throwIfAborted();
       if (broker.listAccounts) {
-        const accounts = accountsShownFor(stateRef.current.config, instance, await broker.listAccounts(instance));
+        const accounts = await broker.listAccounts(instance);
         session?.signal.throwIfAborted();
+        if (session) assertBrokerAccountOwner(accounts, session.accountId);
         dispatch({
           type: "SET_BROKER_ACCOUNTS",
           instanceId,
-          accounts: session ? accounts.map((account) => ({ ...account, cloudAccountId: session.accountId })) : accounts,
+          accounts: accountsShownFor(stateRef.current.config, instance, accounts),
         });
       }
     },

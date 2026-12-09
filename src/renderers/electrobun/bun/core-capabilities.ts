@@ -44,6 +44,7 @@ const BROKER_INVOKE_OPERATIONS = new Set([
 interface CoreCapabilityOptions {
   getConfig(): AppConfig;
   getServices(): AppServices;
+  getCloudSessionVersion(): number | null;
 }
 
 function op(handler: CapabilityOperation["handler"], kind: CapabilityOperation["kind"] = "read"): CapabilityOperation {
@@ -132,12 +133,29 @@ function invokeBrokerOperation(
 }
 
 function createBrokerCapability(options: CoreCapabilityOptions): PluginCapability {
+  const requireCurrent = (input: { cloudSessionVersion?: number }) => {
+    if (typeof input.cloudSessionVersion !== "number" || input.cloudSessionVersion !== options.getCloudSessionVersion()) {
+      throw new Error("The broker session changed.");
+    }
+  };
+  const brokerOp = (handler: (input: any) => Promise<unknown>) => op(async (input: any) => {
+    requireCurrent(input);
+    const result = await handler(input);
+    requireCurrent(input);
+    return result;
+  }, "action");
+  const brokerStream = (subscribe: NonNullable<CapabilityOperation["subscribe"]>) => stream((input: any, emit, context) => {
+    requireCurrent(input);
+    return subscribe(input, (event) => {
+      if (input.cloudSessionVersion === options.getCloudSessionVersion()) emit(event);
+    }, context);
+  });
   return {
     id: BROKER_CAPABILITY_ID,
     kind: "broker",
     name: "Broker Service",
     operations: {
-      invoke: op(async (input: any) => {
+      invoke: brokerOp(async (input) => {
         const { instance, broker } = resolveBrokerInstance(options, input.instanceId);
         const operation = requireString(input.operation, "Broker operation");
         const args = Array.isArray(input.args) ? input.args : [];
@@ -146,8 +164,8 @@ function createBrokerCapability(options: CoreCapabilityOptions): PluginCapabilit
           throw new Error(`Broker operation "${operation}" is not available on "${broker.name}".`);
         }
         return result ?? null;
-      }, "action"),
-      status: stream((input: any, emit) => {
+      }),
+      status: brokerStream((input: any, emit) => {
         const instanceId = requireString(input.instanceId, "Broker instance");
         const { instance, broker } = resolveBrokerInstance(options, instanceId);
         const pushStatus = () => {
@@ -161,7 +179,7 @@ function createBrokerCapability(options: CoreCapabilityOptions): PluginCapabilit
         pushStatus();
         return unsubscribe;
       }),
-      quotes: stream((input: any, emit) => {
+      quotes: brokerStream((input: any, emit) => {
         const instanceId = requireString(input.instanceId, "Broker instance");
         const { instance, broker } = resolveBrokerInstance(options, instanceId);
         if (!broker.subscribeQuotes) throw new Error(`Broker "${broker.name}" does not support quote subscriptions.`);
@@ -173,7 +191,7 @@ function createBrokerCapability(options: CoreCapabilityOptions): PluginCapabilit
           },
         );
       }),
-      orders: stream((input: any, emit) => {
+      orders: brokerStream((input: any, emit) => {
         const instanceId = requireString(input.instanceId, "Broker instance");
         const { instance, broker } = resolveBrokerInstance(options, instanceId);
         if (!broker.subscribeOrders) throw new Error(`Broker "${broker.name}" does not stream orders.`);
@@ -182,19 +200,19 @@ function createBrokerCapability(options: CoreCapabilityOptions): PluginCapabilit
           live: (live) => emit({ kind: "orders-live", live }),
         });
       }),
-      removeInstance: op(async (input: any) => {
+      removeInstance: brokerOp(async (input) => {
         const { instance, broker } = resolveBrokerInstance(options, input.instanceId);
         await broker.disconnect?.(instance);
         return null;
-      }, "action"),
-      destroyAll: op(async () => {
+      }),
+      destroyAll: brokerOp(async () => {
         const config = options.getConfig();
         await Promise.allSettled(config.brokerInstances.map(async (instance) => {
           const broker = options.getServices().pluginRegistry.brokers.get(instance.brokerType);
           await broker?.disconnect?.(instance);
         }));
         return null;
-      }, "action"),
+      }),
     },
   };
 }

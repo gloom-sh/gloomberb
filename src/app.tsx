@@ -210,7 +210,7 @@ function AppInner({
   const otherWindowTabsRef = useRef(otherWindowTabs);
   otherWindowTabsRef.current = otherWindowTabs;
   const syncState = useMemo(() => withOtherWindowTabs(state, otherWindowTabs), [state, otherWindowTabs]);
-  const getSyncState = useCallback(() => withOtherWindowTabs(stateRef.current, otherWindowTabsRef.current), [stateRef]);
+  const getSyncState = useCallback(() => withOtherWindowTabs(stateRef.current, desktopWindows?.otherWindowTabs() ?? []), [desktopWindows, stateRef]);
   const syncDispatch = useMemo(() => createSyncConfigDispatch({
     dispatch,
     otherWindowTabs: () => otherWindowTabsRef.current,
@@ -410,13 +410,15 @@ function AppInner({
   // Keep a first-run workspace stable while the local guide is active. Once
   // onboarding finishes, the normal pull-before-push sync starts immediately.
   const syncsHere = !appWideWorkElsewhere && !onboardingActive && !signInGateActive;
-  const syncedWorkspaceArriving = useCloudSyncRuntime({
+  const { holdingStartup: syncedWorkspaceArriving, workspaceBlocked } = useCloudSyncRuntime({
     state: syncState,
     getState: getSyncState,
     dispatch: syncDispatch,
     tickerRepository,
     pluginRegistry,
     appActive,
+    workspaceLoaded: initialized,
+    primary: !appWideWorkElsewhere,
     initialized: state.initialized && syncsHere,
     launching: !state.initialized && syncsHere,
   });
@@ -424,11 +426,11 @@ function AppInner({
   const persistConfig = useCallback((nextConfig: AppState["config"]) => {
     scheduleConfigSave(nextConfig);
   }, []);
-  useTeamCollectionsSync({ persistConfig, tickerRepository });
+  useTeamCollectionsSync({ enabled: !workspaceBlocked, persistConfig, tickerRepository });
   // A `gloom` command run beside the app writes the same profile: take its
   // changes in, so none is written over. A popped-out window leaves that to the main one.
   useExternalProfileChanges({
-    enabled: !appWideWorkElsewhere,
+    enabled: !appWideWorkElsewhere && !workspaceBlocked,
     dataDir: config.dataDir,
     dispatch,
     stateRef,
@@ -549,17 +551,17 @@ function AppInner({
         <AppDialogBridge />
         <ContextMenuProvider pluginRegistry={pluginRegistry}>
           <RemoteControlHost
-            adapter={remoteControlAdapter}
+              adapter={workspaceBlocked ? undefined : remoteControlAdapter}
             dispatch={dispatch}
             getState={getRemoteState}
             pluginRegistry={pluginRegistry}
             desktopWindowBridge={desktopWindowBridge}
           >
             <ThemedAppRoot>
-              <DetachedPaneShell
+              {!workspaceBlocked && <DetachedPaneShell
                 pluginRegistry={pluginRegistry}
                 desktopWindowBridge={{ ...desktopWindowBridge, kind: "detached", paneId: desktopWindowBridge.paneId }}
-              />
+              />}
               <ToastViewport position="bottom-right" />
             </ThemedAppRoot>
           </RemoteControlHost>
@@ -573,7 +575,7 @@ function AppInner({
     <AppDialogBridge />
     <ContextMenuProvider pluginRegistry={pluginRegistry}>
       <RemoteControlHost
-        adapter={remoteControlAdapter}
+        adapter={workspaceBlocked ? undefined : remoteControlAdapter}
         dispatch={dispatch}
         getState={getRemoteState}
         pluginRegistry={pluginRegistry}
@@ -582,7 +584,7 @@ function AppInner({
         <ThemedAppRoot>
           {chrome.header && (
             <Header
-              commandInputAvailable={!setupCardShown}
+              commandInputAvailable={!setupCardShown && !workspaceBlocked}
               onOpenHelp={setupCardShown ? undefined : () => {
                 recordFunctionOpen({ shortcut: "HELP", externalPluginId: null });
                 pluginRegistry.showPane("help");
@@ -590,7 +592,7 @@ function AppInner({
               onRestartForUpdate={updatesEnabled && !isDetachedWindow ? restartToApplyUpdate : undefined}
             />
           )}
-          {showSinceLastVisit ? <SinceLastVisitStrip strip={sinceLastVisit} /> : null}
+          {showSinceLastVisit && !workspaceBlocked ? <SinceLastVisitStrip strip={sinceLastVisit} /> : null}
           {showProWelcome ? <ProWelcomeRow welcome={proWelcome} /> : null}
           {onboardingActive && onOnboardingComplete ? (
             <OnboardingWizard
@@ -603,7 +605,7 @@ function AppInner({
           <TransientLayoutProvider>
             {/* With a saved session the panes wait for it, and for a synced
                 workspace that is already here, so they are drawn once. */}
-            {(!sessionSnapshot || (initialized && !syncedWorkspaceArriving)) && <Shell
+            {!workspaceBlocked && (!sessionSnapshot || (initialized && !syncedWorkspaceArriving)) && <Shell
               pluginRegistry={pluginRegistry}
               dataProvider={dataProvider}
               tickerRepository={tickerRepository}

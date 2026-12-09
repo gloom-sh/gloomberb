@@ -13,7 +13,7 @@ const CLOUD_SESSION_KEYS = ["resume:session", "session"] as const;
 
 interface PluginStateBackendStore {
   get?<T>(pluginId: string, key: string, schemaVersion?: number): { value: T } | null;
-  setMany(entries: DesktopPluginStateSetEntry[]): void;
+  setMany(entries: DesktopPluginStateSetEntry[], immediate?: boolean): void;
   delete(pluginId: string, key: string): void;
 }
 
@@ -124,7 +124,7 @@ export function handleDesktopPluginStateRequest(
         else nonCloudEntries.push(entry);
       }
       if (nonCloudEntries.length > 0) {
-        store.setMany(nonCloudEntries);
+        store.setMany(nonCloudEntries, request.payload.immediate);
       }
       if (cloudEntries.length === 0) {
         return null;
@@ -145,9 +145,10 @@ export function handleDesktopPluginStateRequest(
       } else {
         store.setMany(cloudEntries);
       }
+      const changed = previous === undefined || !sameDesktopCloudSession(previous, next);
+      if (changed && cloudSessionState) cloudSessionState.version += 1;
       syncBackendCloudAuthState(next);
-      if (previous === undefined || !sameDesktopCloudSession(previous, next)) {
-        if (cloudSessionState) cloudSessionState.version += 1;
+      if (changed) {
         options.onCloudSessionChange?.(next, cloudSessionState?.version ?? 0);
       }
       return cloudSessionState ? { cloudSessionVersion: cloudSessionState.version } : null;
@@ -166,9 +167,10 @@ export function handleDesktopPluginStateRequest(
         for (const sessionKey of CLOUD_SESSION_KEYS) {
           store.delete(CLOUD_PLUGIN_ID, sessionKey);
         }
+        const changed = previous !== null;
+        if (changed && cloudSessionState) cloudSessionState.version += 1;
         syncBackendCloudAuthState(null);
-        if (previous === undefined || previous !== null) {
-          if (cloudSessionState) cloudSessionState.version += 1;
+        if (changed) {
           options.onCloudSessionChange?.(null, cloudSessionState?.version ?? 0);
         }
         return cloudSessionState ? { cloudSessionVersion: cloudSessionState.version } : null;

@@ -2,6 +2,10 @@ import type { PublicPortfolioAnalytics } from "../api-client";
 
 const analyticsByPortfolio = new Map<string, PublicPortfolioAnalytics>();
 
+export function clearSyncedProfileAnalytics(): void {
+  analyticsByPortfolio.clear();
+}
+
 function finiteMetric(value: number | null | undefined): number | null {
   return typeof value === "number" && Number.isFinite(value) ? value : null;
 }

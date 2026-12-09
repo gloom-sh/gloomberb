@@ -1,5 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import type { TeamCollection, TeamCollectionItem } from "../api-client";
+import { appReducer, createInitialState } from "../core/state/app/state";
+import { JsonTickerRepository } from "../data/json-ticker-repository";
 import { createDefaultConfig } from "../types/config";
 import type { TickerPosition, TickerRecord } from "../types/ticker";
 import {
@@ -11,6 +13,7 @@ import {
   reconcileConfigCollections,
   teamCollectionLocalId,
 } from "./collections";
+import { createTeamCollectionsSync } from "./collections-sync";
 
 function collection(overrides: Partial<TeamCollection>): TeamCollection {
   return {
@@ -78,6 +81,59 @@ describe("reconcileConfigCollections", () => {
       collection({ id: "c2", kind: "portfolio", name: "Paper book", currency: "EUR" }),
     ])).toBe(next);
   });
+});
+
+test.each(["list", "detail", "ticker"] as const)("a late team collection %s cannot modify the next workspace", async (stage) => {
+  const accountA = new AbortController();
+  const waiting = Promise.withResolvers<void>();
+  const release = Promise.withResolvers<void>();
+  const pause = async (step: typeof stage) => {
+    if (step !== stage) return;
+    waiting.resolve();
+    await release.promise;
+  };
+  const config = createDefaultConfig(":memory:");
+  let state = createInitialState(config);
+  const savedConfigs: Array<typeof config> = [];
+  const tickerRepository = new JsonTickerRepository();
+  const loadTicker = tickerRepository.loadTicker.bind(tickerRepository);
+  tickerRepository.loadTicker = async (symbol) => {
+    const ticker = await loadTicker(symbol);
+    await pause("ticker");
+    return ticker;
+  };
+  const portfolio = collection({ kind: "portfolio", name: "Account A team portfolio" });
+  let detailReads = 0;
+  const sync = createTeamCollectionsSync({
+    dispatch: (action) => { state = appReducer(state, action); },
+    getState: () => state,
+    persistConfig: (next) => { savedConfigs.push(next); },
+    tickerRepository,
+  }, accountA.signal, {
+    listTeamCollections: async () => { await pause("list"); return [portfolio]; },
+    getTeamCollection: async () => {
+      detailReads += 1;
+      await pause("detail");
+      return { ...portfolio, items: [item("AAPL", 5)] };
+    },
+    putTeamCollectionItem: async () => { throw new Error("Unexpected team collection write"); },
+    removeTeamCollectionItem: async () => { throw new Error("Unexpected team collection removal"); },
+  });
+  const pending = sync.pullCollections([portfolio.teamId]);
+  await waiting.promise;
+  accountA.abort();
+  const holding = blankTickerRecord("MSFT", "NASDAQ", "USD");
+  tickerRepository.replaceAll([holding]);
+  state = appReducer(state, { type: "REPLACE_ACCOUNT_WORKSPACE", config, tickers: new Map([["MSFT", holding]]) });
+  const installed = state;
+  const savedCount = savedConfigs.length;
+  release.resolve();
+  await pending;
+
+  expect(state).toBe(installed);
+  expect(savedConfigs).toHaveLength(savedCount);
+  expect((await tickerRepository.loadAllTickers()).map((ticker) => ticker.metadata.ticker)).toEqual(["MSFT"]);
+  expect(detailReads).toBe(stage === "list" ? 0 : 1);
 });
 
 describe("membership", () => {

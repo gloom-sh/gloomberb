@@ -55,6 +55,18 @@ function countEmptyCommandBarOpen(state: AppState): AppState {
 }
 
 export function appReducer(state: AppState, action: AppAction): AppState {
+  if (action.type === "REPLACE_ACCOUNT_WORKSPACE") {
+    return {
+      ...createInitialState(action.config),
+      tickers: action.tickers,
+      initialized: state.initialized,
+      statusBarVisible: state.statusBarVisible,
+      updateAvailable: state.updateAvailable,
+      updateProgress: state.updateProgress,
+      updateCheckInProgress: state.updateCheckInProgress,
+      updateNotice: state.updateNotice,
+    };
+  }
   // A pane at work goes along when another layout takes the screen, or the
   // change would release it with its work (busy-panes.ts). A full view gives
   // the window back to a layout that is chosen or shown a pane (full-view.ts).

@@ -135,7 +135,7 @@ export class PluginStateStore {
     this.setMany([{ pluginId, key, value, schemaVersion }]);
   }
 
-  setMany(entries: PluginStateSetEntry[]): void {
+  setMany(entries: PluginStateSetEntry[], immediate = false): void {
     if (entries.length === 0) return;
     const updatedAt = Date.now();
     const writes: PendingPluginState[] = entries.map((entry) => ({
@@ -149,7 +149,7 @@ export class PluginStateStore {
       },
     }));
 
-    this.write("save plugin state", writes, writes.length === 1, () => {
+    const save = () => {
       const insert = this.db.query(
         `INSERT OR REPLACE INTO plugin_state (plugin_id, key, schema_version, value, updated_at)
          VALUES (?, ?, ?, ?, ?)`,
@@ -160,9 +160,18 @@ export class PluginStateStore {
         }
       });
       tx();
-    });
+    };
+    if (immediate) {
+      this.access.writeNow("save plugin state", save);
+    } else {
+      this.write("save plugin state", writes, writes.length === 1, save);
+    }
 
     for (const { pluginId, key, record } of writes) this.cache.set(stateKey(pluginId, key), record!);
+  }
+
+  setManyStrict(entries: PluginStateSetEntry[]): void {
+    this.setMany(entries, true);
   }
 
   delete(pluginId: string, key: string): void {

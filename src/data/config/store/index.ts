@@ -12,7 +12,7 @@ export interface ExternalConfigChange {
 export interface ConfigStoreHost {
   getDataDir(): Promise<string | null>;
   loadConfig(dataDir: string): Promise<AppConfig>;
-  saveConfig(config: AppConfig): Promise<void>;
+  saveConfig(config: AppConfig, options?: { replaceWorkspace?: boolean }): Promise<void>;
   claimReleaseNotes?(dataDir: string, version: string): Promise<boolean>;
   initDataDir(dataDir: string): Promise<AppConfig>;
   resetAllData(dataDir: string): Promise<void>;
@@ -52,8 +52,8 @@ export async function loadConfig(dataDir: string): Promise<AppConfig> {
   return (await getHost()).loadConfig(dataDir);
 }
 
-export async function saveConfig(config: AppConfig): Promise<void> {
-  return (await getHost()).saveConfig(config);
+export async function saveConfig(config: AppConfig, options?: { replaceWorkspace?: boolean }): Promise<void> {
+  return (await getHost()).saveConfig(config, options);
 }
 
 /** Only a known prior claim suppresses the automatic open. */

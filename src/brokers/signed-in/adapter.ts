@@ -24,7 +24,7 @@ import {
 } from "../rate-limit";
 import { findSignedInBroker, refreshSignedInBrokersAndWait } from "./catalog";
 import type { SignedInBroker, SignedInBrokerConnection } from "./client";
-import { SIGNED_IN_BROKER_TYPE, signedInBrokerId } from "./profile";
+import { assertBrokerAccountOwner, SIGNED_IN_BROKER_TYPE, signedInBrokerId } from "./profile";
 
 const METHOD = "Sign in";
 /** Short client sharing for secondary snapshot reads (`listAccounts`, `importPositions`) after a snapshot lands. */
@@ -495,11 +495,13 @@ export function createSignedInBrokerAdapter(overrides: Partial<SignedInBrokerAda
           const ownerAccountId = deps.getSessionAccountId?.() ?? null;
           const read = await get<PortfolioSnapshot>(instance, path, signal);
           signal.throwIfAborted();
+          const accounts = ownerAccountId
+            ? read.accounts.map((account) => account.cloudAccountId == null ? { ...account, cloudAccountId: ownerAccountId } : account)
+            : read.accounts;
+          if (ownerAccountId) assertBrokerAccountOwner(accounts, ownerAccountId);
           await refreshGrant(instance, signal);
-          accountClasses.set(instance.id, new Map(read.accounts.map((account) => [account.accountId, account.orderClasses ?? []])));
-          return ownerAccountId
-            ? { ...read, accounts: read.accounts.map((account) => ({ ...account, cloudAccountId: ownerAccountId })) }
-            : read;
+          accountClasses.set(instance.id, new Map(accounts.map((account) => [account.accountId, account.orderClasses ?? []])));
+          return { ...read, accounts };
         },
         { upstreamRead: true, signal },
       ),

@@ -18,7 +18,6 @@ import {
 } from "./backend-rpc";
 import { installElectrobunCapabilityStreamClient } from "./capability-stream-client";
 import { installFocusScopeRelease } from "../../dom/host/focus-scope";
-import { installElectrobunBrokerRemoteClient } from "./broker-remote-client";
 import { installElectrobunConfigStoreHost } from "./config-host";
 import {
   installElectrobunCloudApiFetchTransport,
@@ -140,7 +139,6 @@ async function boot() {
   });
 
   installElectrobunConfigStoreHost();
-  installElectrobunBrokerRemoteClient();
   installElectrobunHttpFetchTransport();
   installElectrobunCloudApiFetchTransport();
   installElectrobunUpdateHost();

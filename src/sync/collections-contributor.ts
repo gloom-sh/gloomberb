@@ -143,6 +143,7 @@ export const coreCollectionsSyncContributor: SyncContributor = {
     if (suffixed.config) await saveConfigImmediately(suffixed.config);
     // Written one at a time, so an edit or a broker sync can replace a row before its turn.
     for (const record of changed) {
+      if (!isCurrent()) return;
       if (getState().tickers.get(record.metadata.ticker) !== record) continue;
       await tickerRepository.saveTicker(record);
     }

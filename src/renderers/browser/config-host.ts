@@ -134,8 +134,10 @@ export function createBrowserConfigStore(storage: StorageLike, search = "", scre
       }
       return browserReady(normalizeLoadedConfig(saved as Record<string, unknown>, dataDir).config);
     },
-    async saveConfig(config) {
-      data.set(normalizeConfigForSave(browserReady({ ...config, dataDir: BROWSER_DATA_DIR })));
+    async saveConfig(config, options) {
+      const next = normalizeConfigForSave(browserReady({ ...config, dataDir: BROWSER_DATA_DIR }));
+      if (options?.replaceWorkspace) data.setStrict(next);
+      else data.set(next);
     },
     async initDataDir(dataDir) {
       const config = createBrowserDefaultConfig(dataDir, search, screen?.());

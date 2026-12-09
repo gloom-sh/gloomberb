@@ -19,6 +19,9 @@ import {
 import type { LocalMarketDataLookup } from "./local-only";
 import { logFailure } from "../utils/log-failure";
 import { errorMessage } from "../utils/errors";
+import { installAccountWorkspace, workspaceConfig, type AccountWorkspaceStore, type WorkspaceHistory } from "./account-workspace";
+import { settleTickerWrites } from "../data/ticker-writes";
+import { clearSyncedProfileAnalytics } from "./profile-analytics";
 
 type CloudSyncPhase = "idle" | "disabled" | "syncing" | "synced" | "error";
 
@@ -38,6 +41,7 @@ interface SyncRuntime {
   getContributors: () => RegisteredSyncContributor[];
   getTransport: () => RegisteredSyncTransport | null;
   baselineStore?: SyncBaselineStore;
+  workspaceStore?: AccountWorkspaceStore;
   /** Retires pending operations when the Cloud session changes; transports decide availability. */
   getSessionIdentity?: () => object | null;
   /** Confirmed Cloud account, used to keep persisted merge history scoped across restarts. */
@@ -121,6 +125,7 @@ export class CloudSyncController {
   private memos: Record<string, unknown> | null = null;
   private memosLoaded = false;
   private inFlight: Promise<void> | null = null;
+  private workspaceChange: Promise<void> | null = null;
   private syncQueued = false;
   private earlyPull: EarlyPull | null = null;
   private generation = 0;
@@ -224,19 +229,77 @@ export class CloudSyncController {
 
   /** Account revisions, merge baselines and edit provenance never carry into another account. */
   resetAccount(accountId?: string): void {
-    this.resetOperations();
+    if (this.runtime?.workspaceStore) {
+      this.retireSession();
+      return;
+    }
+    this.installAccountHistory(accountId ?? null, { baseline: {}, memos: {} }, false);
+    if (this.runtime) this.writeHistory(this.runtime, { baseline: {}, memos: {}, ...(accountId ? { accountId } : {}) });
+  }
+
+  private installAccountHistory(accountId: string | null, history: WorkspaceHistory, keepRequest: boolean): void {
+    this.resetOperations(keepRequest);
     this.historyEpoch += 1;
-    this.accountId = accountId ?? null;
+    this.accountId = accountId;
     this.accountRead = true;
-    this.baseline = {};
+    this.baseline = history.baseline;
     this.baselineLoaded = true;
-    this.memos = {};
+    this.memos = history.memos;
     this.memosLoaded = true;
     // The previous account's history is dropped even if it was never stored.
     this.unsaved = null;
-    if (this.runtime) this.writeHistory(this.runtime, { baseline: {}, memos: {}, ...(accountId ? { accountId } : {}) });
     this.setStatus({ phase: "idle", transportId: null, lastSyncAt: null, lastPullAt: null, revision: null, error: null });
     this.updateAvailability();
+  }
+
+  isChangingWorkspace(): boolean {
+    return this.workspaceChange !== null;
+  }
+
+  private async prepareWorkspace(runtime: SyncRuntime, store: AccountWorkspaceStore): Promise<void> {
+    const identity = runtime.getSessionIdentity?.();
+    while (this.runtime === runtime && runtime.getSessionIdentity?.() === identity) {
+      if (this.workspaceChange) {
+        await this.workspaceChange;
+        continue;
+      }
+      const owner = store.owner();
+      const pending = store.pending();
+      const incoming = pending ?? runtime.getAccountId?.();
+      if (!incoming || (!pending && owner === incoming)) return;
+      this.historyEpoch += 1;
+      const change = (async () => {
+        const history = pending ? null : { baseline: this.loadBaseline(runtime) ?? {}, memos: this.loadMemos(runtime) };
+        if (!owner && history) {
+          await store.finish(incoming, history);
+          this.accountId = incoming;
+          this.accountRead = true;
+          this.unsaved = null;
+          return;
+        }
+        if (history && owner) {
+          await settleTickerWrites(runtime.tickerRepository);
+          const saved = await runtime.tickerRepository.loadAllTickers();
+          const state = runtime.getState();
+          const tickers = new Map(saved.map((ticker) => [ticker.metadata.ticker, ticker]));
+          for (const [symbol, ticker] of state.tickers) tickers.set(symbol, ticker);
+          await store.begin(owner, incoming, { ...history, config: workspaceConfig(state.config), tickers: [...tickers.values()] });
+        }
+        const archive = store.archive(incoming);
+        const workspace = await installAccountWorkspace(runtime.getState().config, archive, runtime.tickerRepository);
+        clearSyncedProfileAnalytics();
+        runtime.dispatch({ type: "REPLACE_ACCOUNT_WORKSPACE", ...workspace });
+        const nextHistory = archive ?? { baseline: {}, memos: {} };
+        await store.finish(incoming, nextHistory);
+        this.installAccountHistory(incoming, nextHistory, true);
+      })().finally(() => {
+        this.workspaceChange = null;
+        this.emit();
+      });
+      this.workspaceChange = change;
+      this.emit();
+      await change;
+    }
   }
 
   subscribe(listener: () => void): () => void {
@@ -331,13 +394,24 @@ export class CloudSyncController {
   private async syncOnce(options: { reason?: string; force?: boolean }): Promise<void> {
     const runtime = this.runtime;
     if (!runtime) return;
+    const startingSession = runtime.getSessionIdentity?.();
+    if (runtime.workspaceStore) {
+      try {
+        await this.prepareWorkspace(runtime, runtime.workspaceStore);
+      } catch (error) {
+        logFailure("sync.controller", "Switching account workspaces failed")(error);
+        this.setStatus({ phase: "error", error: "Could not open this account's workspace. The app will retry." });
+        return;
+      }
+      if (this.runtime !== runtime || runtime.getSessionIdentity?.() !== startingSession) return;
+    }
     // Sync pauses while storage refuses this device's merge history, and tries again every time. A history it
     // cannot read is unknown, not empty: merging as if this device never synced would hand the cloud its offline
     // and CLI edits. One it could not write leaves an older stored copy, which must not decide a later merge.
     const readable = this.readMergeHistory(runtime);
     if (readable) {
       const accountId = runtime.getAccountId?.();
-      if (accountId && accountId !== this.accountId) {
+      if (!runtime.workspaceStore && accountId && accountId !== this.accountId) {
         if (this.accountId !== null) this.resetAccount(accountId);
         else {
           // Legacy stores have no owner; retain their offline edits on first validation.
@@ -650,6 +724,14 @@ export class CloudSyncController {
 
   /** Lets contributors date local edits as they happen, whether or not the cloud is reachable. */
   private observe(runtime: SyncRuntime): void {
+    if (runtime.workspaceStore) {
+      const account = runtime.getAccountId?.();
+      try {
+        if (this.workspaceChange || !this.accountRead || (account && account !== this.accountId) || runtime.workspaceStore.pending()) return;
+      } catch {
+        return;
+      }
+    }
     // Edits are dated against the history this device last pushed; while it cannot be read, they wait.
     if (!this.readMergeHistory(runtime)) return;
     const launch = !this.observedSinceStart;
@@ -732,7 +814,7 @@ export class CloudSyncController {
     return this.status.revision;
   }
 
-  private resetOperations(): void {
+  private resetOperations(keepRequest = false): void {
     this.generation += 1;
     if (this.pushTimer) clearTimeout(this.pushTimer);
     this.pushTimer = null;
@@ -741,8 +823,10 @@ export class CloudSyncController {
     this.observedSinceStart = false;
     this.memos = null;
     this.memosLoaded = false;
-    this.inFlight = null;
-    this.syncQueued = false;
+    if (!keepRequest) {
+      this.inFlight = null;
+      this.syncQueued = false;
+    }
     this.dropEarlyPull();
     this.lastSignature = null;
     this.cloudSignature = null;

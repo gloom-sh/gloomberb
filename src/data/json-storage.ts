@@ -39,6 +39,11 @@ export class SafeJsonStorage<T> {
     }
   }
 
+  setStrict(value: T): void {
+    this.storage?.setItem(this.key, JSON.stringify(value));
+    this.value = value;
+  }
+
   clear(fallback: T): void {
     this.value = fallback;
     try { this.storage?.removeItem(this.key); } catch { /* Intentional ignore: Optional browser storage may reject removal in private mode; the in-memory value is cleared. */ }

@@ -75,6 +75,30 @@ describe("signedInBrokerAdapter", () => {
     expect(await adapter.listAccounts!(instance)).toEqual([{ accountId: "account-b" }]);
     expect(requests).toEqual([oldSession.signal, oldSession.signal, session.signal]);
   });
+
+  test("rejects explicit ownership from a different session before caching a snapshot", async () => {
+    let owner = "account-a";
+    const requests: string[] = [];
+    const adapter = createSignedInBrokerAdapter({
+      getSessionAccountId: () => "account-b",
+      request: async <T,>(_broker: string, path: string) => {
+        requests.push(path);
+        return (path === "/snapshot"
+          ? { accounts: [{ accountId: "U123", cloudAccountId: owner }, { accountId: "U456" }], positions: [] }
+          : { status: "connected" }) as T;
+      },
+    });
+
+    await expect(adapter.importPortfolioSnapshot!(instance)).rejects.toThrow("The broker returned accounts for a different session.");
+    expect(requests).toEqual(["/snapshot"]);
+    owner = "account-b";
+    expect(await adapter.listAccounts!(instance)).toEqual([
+      { accountId: "U123", cloudAccountId: "account-b" },
+      { accountId: "U456", cloudAccountId: "account-b" },
+    ]);
+    expect(requests).toEqual(["/snapshot", "/snapshot", ""]);
+  });
+
   test("says what to do for each failure and keeps the last result as the profile's status", async () => {
     const cases: Array<[number, string, { needsSignIn?: true }]> = [
       [401, "Sign in to Gloom first, then connect Interactive Brokers.", { needsSignIn: true }],

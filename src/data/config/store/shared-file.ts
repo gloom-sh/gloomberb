@@ -135,13 +135,13 @@ function enqueue(state: SharedFileState, job: () => Promise<void>): Promise<void
 export function writeSharedFile(
   path: string,
   contents: string,
-  held: number,
+  held: number | null,
   write: (contents: string) => Promise<void>,
 ): Promise<void> {
   const state = stateFor(path);
   return enqueue(state, () => withFileLock(path, async () => {
     noteContents(path, state, await readIfPresent(path));
-    const output = foldChanges(contents, state.changes.slice(held));
+    const output = held === null ? contents : foldChanges(contents, state.changes.slice(held));
     await write(output);
     state.known = output;
   }));

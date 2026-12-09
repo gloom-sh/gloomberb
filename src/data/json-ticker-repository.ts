@@ -35,6 +35,10 @@ export class JsonTickerRepository implements AppTickerRepositoryPort {
     });
   }
 
+  replaceAll(tickers: readonly TickerRecord[]): void {
+    this.data.setStrict(Object.fromEntries(tickers.map((ticker) => [normalizeSymbol(ticker.metadata.ticker), ticker.metadata])));
+  }
+
   async loadTicker(symbol: string): Promise<TickerRecord | null> {
     const metadata = this.data.get()[normalizeSymbol(symbol)];
     return metadata ? hydrate(metadata) : null;

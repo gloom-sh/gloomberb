@@ -952,6 +952,9 @@ describe("switching an account to sign-in", () => {
     const brokers = new Map<string, BrokerAdapter>([["signed-in", signedInAdapter], ["ibkr", gatewayAdapter]]);
 
     try {
+      await expect(syncBrokerInstance({ config, instanceId: "signed-in-ibkr", brokers, tickerRepository, cloudAccountId: "account-b" }))
+        .rejects.toThrow("The broker returned accounts for a different session.");
+      expect(await tickerRepository.loadAllTickers()).toEqual([]);
       const signedInSync = await syncBrokerInstance({
         config,
         instanceId: "signed-in-ibkr",

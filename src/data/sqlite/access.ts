@@ -78,6 +78,7 @@ export interface SqliteAccess {
   run<T>(operationName: string, statement: () => T): T;
   /** A write of user data. */
   write(operationName: string, write: () => void, options?: SqliteWriteOptions): boolean;
+  writeNow(operationName: string, write: () => void): void;
   /** One timer tick's worth of the queue: queued writes in order, for up to the tick's budget. */
   flush(): boolean;
   /** The flush `holdCommits` named has ended: commits held back for it go ahead. */
@@ -217,6 +218,7 @@ export function createSqliteAccess(db: Database, options: SqliteAccessOptions = 
         }
         return true;
       },
+      writeNow: (operationName, write) => durable(() => writeWithLockWait(operationName, write)),
       flush: () => true,
       resume: () => {},
       close: () => {},
@@ -327,6 +329,11 @@ export function createSqliteAccess(db: Database, options: SqliteAccessOptions = 
     readCache: (operationName, read) => tryCache(operationName, read)?.value ?? null,
     writeCache: (operationName, write) => joinCacheBatch() && tryCache(operationName, write) !== null,
     run: (operationName, statement) => withSqliteLockWait(operationName, statement, SQLITE_APP_READ_WAIT_MS),
+    writeNow: (operationName, write) => {
+      if (!flush()) throw new Error("Pending profile writes have not finished.");
+      durable(() => withSqliteLockWait(operationName, write, SQLITE_APP_READ_WAIT_MS));
+      options.onCommit?.("user");
+    },
     write: (operationName, write, writeOptions = {}) => {
       const { key, settled } = writeOptions;
       const waitingOnFlush = held();

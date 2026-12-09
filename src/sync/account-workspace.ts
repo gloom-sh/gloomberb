@@ -1,0 +1,59 @@
+import type { AppTickerRepositoryPort } from "../core/app-service-ports";
+import { materializeDetachedLayouts } from "../core/state/app/layout";
+import { settleTickerWrites } from "../data/ticker-writes";
+import { saveConfigImmediately } from "../state/config-save-scheduler";
+import { createDefaultConfig, type AppConfig } from "../types/config";
+import type { TickerRecord } from "../types/ticker";
+
+const workspaceFields = [
+  "layout", "layouts", "activeLayoutIndex", "portfolios", "watchlists", "brokerInstances", "pluginConfig",
+  "baseCurrency", "recentTickers", "recentCommands", "portfolioCurrenciesAdopted", "chartPreferences",
+  "theme", "disabledPlugins", "disabledSources", "valueFlashingEnabled", "refreshIntervalMinutes",
+] as const satisfies readonly (keyof AppConfig)[];
+
+export interface WorkspaceHistory {
+  baseline: Record<string, unknown>;
+  memos: Record<string, unknown>;
+}
+
+export interface AccountWorkspace extends WorkspaceHistory {
+  config: Pick<AppConfig, (typeof workspaceFields)[number]>;
+  tickers: TickerRecord[];
+}
+
+export interface AccountWorkspaceStore {
+  owner(): string | null;
+  pending(): string | null;
+  archive(accountId: string): AccountWorkspace | null;
+  begin(from: string, to: string, workspace: AccountWorkspace): Promise<void>;
+  finish(accountId: string, history: WorkspaceHistory): Promise<void>;
+}
+
+export function workspaceConfig(config: AppConfig): AccountWorkspace["config"] {
+  return Object.fromEntries(workspaceFields.map((key) => [key, config[key]])) as AccountWorkspace["config"];
+}
+
+export async function installAccountWorkspace(
+  config: AppConfig,
+  workspace: AccountWorkspace | null,
+  repository: AppTickerRepositoryPort,
+): Promise<{ config: AppConfig; tickers: Map<string, TickerRecord> }> {
+  const defaults = createDefaultConfig(config.dataDir);
+  const next = materializeDetachedLayouts({
+    ...config,
+    ...workspaceConfig({ ...defaults, portfolios: [], watchlists: [] }),
+    ...workspace?.config,
+  });
+  const tickers = new Map((workspace?.tickers ?? []).map((ticker) => [ticker.metadata.ticker, ticker]));
+  await settleTickerWrites(repository);
+  if (repository.replaceAll) {
+    await repository.replaceAll([...tickers.values()]);
+  } else {
+    for (const ticker of await repository.loadAllTickers()) {
+      if (!tickers.has(ticker.metadata.ticker)) await repository.deleteTicker(ticker.metadata.ticker);
+    }
+    for (const ticker of tickers.values()) await repository.saveTicker(ticker);
+  }
+  await saveConfigImmediately(next, { replaceWorkspace: true });
+  return { config: next, tickers };
+}

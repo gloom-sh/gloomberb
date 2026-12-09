@@ -4,7 +4,7 @@ import type { AppTickerRepositoryPort } from "../core/app-service-ports";
 import { apiClient } from "../api-client";
 import type { PluginRegistry } from "../plugins/registry";
 import { subscribeToCloudVerification } from "./auth-transition";
-import { createSyncBaselineStore } from "./baseline";
+import { createAccountWorkspaceStore, createSyncBaselineStore } from "./baseline";
 import { cloudSyncController } from "./controller";
 
 const CLOUD_SYNC_POLL_MS = 15_000;
@@ -18,6 +18,8 @@ interface CloudSyncRuntimeOptions {
   tickerRepository: AppTickerRepositoryPort;
   pluginRegistry: PluginRegistry;
   initialized: boolean;
+  workspaceLoaded?: boolean;
+  primary?: boolean;
   /**
    * The app is still loading its state and will sync once it has: the read of
    * the cloud's copy starts now, ahead of the first sync.
@@ -34,20 +36,43 @@ export function useCloudSyncRuntime({
   tickerRepository,
   pluginRegistry,
   initialized,
+  workspaceLoaded = initialized,
+  primary = true,
   launching = false,
   appActive = true,
-}: CloudSyncRuntimeOptions): boolean {
+}: CloudSyncRuntimeOptions): { holdingStartup: boolean; workspaceBlocked: boolean } {
   const baselineStore = useMemo(
     () => createSyncBaselineStore(pluginRegistry.persistence.pluginState),
     [pluginRegistry],
   );
+  const workspaceStore = useMemo(
+    () => createAccountWorkspaceStore(pluginRegistry.persistence.pluginState),
+    [pluginRegistry],
+  );
+  const subscribeWorkspace = useMemo(() => (onChange: () => void) => {
+    const stopSession = apiClient.subscribeCurrentUser(onChange);
+    const stopSync = cloudSyncController.subscribe(onChange);
+    return () => { stopSession(); stopSync(); };
+  }, []);
+  const workspaceBlocked = useSyncExternalStore(subscribeWorkspace, () => {
+    try {
+      const owner = workspaceStore.owner();
+      const user = apiClient.getCurrentUser()?.id;
+      return !!workspaceStore.pending() || (primary && cloudSyncController.isChangingWorkspace())
+        || (!!owner && !!user && owner !== user);
+    } catch {
+      return true;
+    }
+  });
 
   useEffect(() => {
+    if (!primary) return;
     return cloudSyncController.setRuntime({
       getState,
       dispatch,
       tickerRepository,
       baselineStore,
+      workspaceStore,
       getSessionIdentity: () => apiClient.getVerifiedSessionIdentity(),
       getAccountId: () => apiClient.getVerifiedSessionIdentity() ? apiClient.getCurrentUser()?.id ?? null : null,
       getContributors: () => pluginRegistry.getEnabledSyncContributors(),
@@ -59,7 +84,7 @@ export function useCloudSyncRuntime({
         return getState().config.brokerInstances.some((instance) => instance.brokerType === providerId);
       },
     });
-  }, [baselineStore, dispatch, getState, pluginRegistry, tickerRepository]);
+  }, [baselineStore, dispatch, getState, pluginRegistry, primary, tickerRepository, workspaceStore]);
 
   // After the runtime above is in place. The session is usually restored by
   // now; in the browser it is confirmed a moment later.
@@ -105,6 +130,12 @@ export function useCloudSyncRuntime({
   }, [initialized, pluginRegistry]);
 
   useEffect(() => {
+    if (!initialized && workspaceLoaded && primary && workspaceBlocked) {
+      cloudSyncController.startSync({ reason: "workspace" });
+    }
+  }, [initialized, primary, workspaceBlocked, workspaceLoaded]);
+
+  useEffect(() => {
     if (!initialized || !appActive) return;
     // An app that opens in front has just started its sync above; one more
     // here only queued a second read of the same copy behind it.
@@ -121,12 +152,12 @@ export function useCloudSyncRuntime({
   });
 
   useEffect(() => subscribeToCloudVerification(apiClient, () => {
-    if (!initialized) return;
+    if (!primary || !workspaceLoaded || (!initialized && !workspaceBlocked)) return;
     // Email verification makes the Cloud transport available. Force the first
     // sync so a workspace completed before verification is uploaded promptly.
     cloudSyncController.startSync({ reason: "session-verified", force: true });
   }, (accountId) => cloudSyncController.resetAccount(accountId),
-  () => cloudSyncController.retireSession()), [initialized]);
+  () => cloudSyncController.retireSession()), [initialized, primary, workspaceBlocked, workspaceLoaded]);
 
   useEffect(() => {
     if (!initialized) return;
@@ -136,7 +167,7 @@ export function useCloudSyncRuntime({
   const holding = initialized && startupHold.current === true && !startupApplied;
   // Once: a workspace that has been drawn is never taken down to wait again.
   if (startupHold.current !== null && !holding) startupHold.current = false;
-  return holding;
+  return { holdingStartup: holding, workspaceBlocked };
 }
 
 export function useCloudSyncStatus() {
