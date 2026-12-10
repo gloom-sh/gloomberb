@@ -12,7 +12,7 @@ import { displayWidth } from "../../../../utils/format";
 import { useDoubleClickActivation } from "../../../use-double-click-activation";
 import { useScrollBoxScrollActivity } from "../../../table-view-shared";
 import { EmptyState } from "../../status";
-import { observeScrollBoxContentSize, observeScrollBoxViewportSize } from "../../../../renderers/opentui/scrollbox-layout";
+import { observeScrollBoxContentSize, observeScrollBoxViewportSize, setScrollBoxScrollsX } from "../../../../renderers/opentui/scrollbox-layout";
 import {
   expandTableColumns,
   drawnTableColumns,
@@ -850,6 +850,15 @@ export function OpenTuiDataTable<T, C extends DataTableColumn = DataTableColumn>
     scrollToIndexAlign,
     scrollToIndexFrom,
   ]);
+
+  // A table that starts out not scrolling sideways (SEG's bars) and then does (its text) gets the range back.
+  const scrollsXRef = useRef(showHorizontalScrollbar);
+  useEffect(() => {
+    if (scrollsXRef.current === showHorizontalScrollbar) return;
+    scrollsXRef.current = showHorizontalScrollbar;
+    setScrollBoxScrollsX(headerScrollRef.current, showHorizontalScrollbar);
+    setScrollBoxScrollsX(scrollRef.current, showHorizontalScrollbar);
+  }, [headerScrollRef, scrollRef, showHorizontalScrollbar]);
 
   useEffect(() => {
     const header = headerScrollRef.current;
