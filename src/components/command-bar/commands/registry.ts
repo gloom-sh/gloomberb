@@ -287,6 +287,13 @@ export const commands: Command[] = [
     category: "Config",
   },
   {
+    id: "toggle-newest-period",
+    prefix: "",
+    label: "Period Columns",
+    description: "Put the newest period on the left or the right of FA and every table with a column per period",
+    category: "Config",
+  },
+  {
     id: "font-size-increase",
     prefix: "FONT+",
     label: "Increase Font Size",

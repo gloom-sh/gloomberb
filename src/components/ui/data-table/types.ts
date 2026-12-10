@@ -226,6 +226,12 @@ export interface DataTableProps<
   showHorizontalScrollbar?: boolean;
   /** Pins the first column during horizontal scroll when it leaves >=50% viewport width (`tableFreezesFirstColumn`); `false` disables pinning. */
   freezeFirstColumn?: boolean;
+  /**
+   * Reads from its last column: a table of periods with the newest on the right (`AppConfig.newestPeriod`).
+   * `DataTableView` scrolls it to its end when it first draws, when `resetScrollKey` changes and when its
+   * columns change; the terminal then names columns out of view past the left edge as it does those past the right.
+   */
+  openAtEnd?: boolean;
   /** Append export-only source records after the displayed table. */
   getExportMetadata?: () => readonly (readonly unknown[])[];
   exportEnabled?: boolean;

@@ -1,9 +1,11 @@
 import { expect, test } from "bun:test";
-import type { CorporateActionsData, FinancialStatement, Quote } from "../../../../../types/financials";
+import type { CorporateActionsData, FinancialStatement, Quote, TickerFinancials } from "../../../../../types/financials";
+import type { HeadlessPaneContext } from "../../../../../types/headless";
+import { createTestDataProvider } from "../../../../../test-support/data-provider";
 import type { SecEpsBasis } from "../../../../../utils/sec-eps-basis";
 import { computeTTM, trailingFourQuarters } from "./aggregation";
 import { buildOverviewStats, buildPositionRows } from "../overview/model";
-import { newestFiledQuarter } from "../headless";
+import { financialStatementsHeadless, newestFiledQuarter } from "../headless";
 import type { Portfolio, TickerRecord } from "../../../../../types/ticker";
 import { FINANCIAL_SUB_TABS, buildFinancialRows, buildFinancialTableModel, financialReportFigure, shareFinancialUnit, type FinancialTableRow } from "./model";
 import { createDataTableCsv } from "../../../../../components/data-table/export";
@@ -428,4 +430,38 @@ test("TTM bridges missing fiscal Q4 income lines from annual plus interims less 
   expect(ttm?.grossProfit).toBe((3_600 + 3_270 - 2_610) * 1e6);
   expect(ttm?.operatingIncome).toBe((-120 + 85 - -95) * 1e6);
   expect(ttm?.netIncome).toBe((-80 + 80 - -70) * 1e6);
+});
+
+test("fn FA lays its periods out newest first, or oldest first with the newest on the right, each column over its own period", async () => {
+  const quarters = ["2025-06-30", "2025-09-30", "2025-12-31", "2026-03-31", "2026-06-30"];
+  const quarterlyStatements: FinancialStatement[] = quarters.map((date, index) => ({
+    date, currency: "USD", totalRevenue: (100 + index * 10) * 1e6, grossProfit: (40 + index * 5) * 1e6,
+    operatingIncome: (20 + index * 3) * 1e6, netIncome: (10 + index * 2) * 1e6,
+  }));
+  const financials = { annualStatements: [], quarterlyStatements, priceHistory: [] } as TickerFinancials;
+  const read = async (statement: string, newestPeriod?: "right") => financialStatementsHeadless.load(
+    { rawArgument: "TEST", argument: null, symbols: ["TEST"], options: { period: "quarterly", statement } },
+    { signal: new AbortController().signal, marketData: createTestDataProvider({ getTickerFinancials: async () => financials }), config: { newestPeriod } } as HeadlessPaneContext,
+  );
+  for (const statement of ["income", "profitability"]) {
+    const left = await read(statement);
+    const right = await read(statement, "right");
+    const periods = (result: typeof left) => result.columns!.filter((column) => column.key !== "metric" && !column.key.startsWith("growth:"));
+    // The pane's order: newest first, or oldest first with the newest on the right.
+    expect(periods(left).map((column) => column.key)).toEqual([...quarters].reverse());
+    expect(periods(right).map((column) => column.header)).toEqual(periods(left).map((column) => column.header).reverse());
+    expect(right.columns!.filter((column) => column.key.startsWith("growth:")).map((column) => column.key))
+      .toEqual(left.columns!.filter((column) => column.key.startsWith("growth:")).map((column) => column.key).reverse());
+    // Each column draws its own period's figure and growth in the text table (the oldest's `needs prior period`
+    // included); JSON's cells stay newest first.
+    for (const result of [left, right]) {
+      for (const row of result.rows as Array<Record<string, unknown> & { cells: Array<{ date: string; formatted: string; growthFormatted?: string }> }>) {
+        expect(row.cells.map((cell) => cell.date)).toEqual(periods(left).map((column) => column.key));
+        for (const column of periods(result)) {
+          const cell = row.cells.find((candidate) => candidate.date === column.key)!;
+          expect((column.textFormat ?? column.format)!(row[column.key], row)).toBe([cell.formatted, cell.growthFormatted].filter(Boolean).join(" "));
+        }
+      }
+    }
+  }
 });

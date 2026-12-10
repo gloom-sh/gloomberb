@@ -47,6 +47,7 @@ import {
   CUT_FIGURE,
   resolveDataTableColumnClips,
   resolveDataTableVisibleWindow,
+  resolveEarlierColumnsHint,
   resolveMoreColumnsHint,
   MORE_COLUMNS_HINT_WIDTH,
   reuseDataTableColumnClips,
@@ -420,6 +421,7 @@ export function OpenTuiDataTable<T, C extends DataTableColumn = DataTableColumn>
   fillAvailableWidth = true,
   showHorizontalScrollbar = true,
   freezeFirstColumn: freezeFirstColumnProp,
+  openAtEnd = false,
   scrollToIndex,
   scrollToIndexFrom,
   scrollToIndexAlign = "nearest",
@@ -688,6 +690,18 @@ export function OpenTuiDataTable<T, C extends DataTableColumn = DataTableColumn>
     viewportWidth: measuredViewportWidth,
   }) : null;
   const moreColumnsReserve = moreColumns?.reserve ?? 0;
+  // A table that reads from its end opens scrolled there: its earlier columns, out of view past the left edge,
+  // are named there the same way, "⇧← more" (resolveEarlierColumnsHint).
+  const earlierColumns = openAtEnd && horizontalScrollbarVisible && items.length > 0 ? resolveEarlierColumnsHint({
+    columns: hintColumns,
+    columnGap,
+    columnStarts,
+    frozenFirstColumn: freezeFirstColumn,
+    horizontalPadding,
+    scrollLeft,
+    viewportWidth: measuredViewportWidth,
+  }) : null;
+  const earlierColumnsReserve = earlierColumns?.reserve ?? 0;
   // Cut at a whole column name to the cells inside the padding; unmeasured (first frame), it is drawn whole.
   const hiddenColumns = items.length ? hiddenTableColumnText(columns,
     measuredViewportWidth > 0 ? measuredViewportWidth - horizontalPadding * 2 : undefined) : null;
@@ -700,6 +714,7 @@ export function OpenTuiDataTable<T, C extends DataTableColumn = DataTableColumn>
       columnStarts,
       frozenFirstColumn: freezeFirstColumn,
       horizontalPadding,
+      leftReserve: earlierColumnsReserve,
       rightReserve: moreColumnsReserve,
       scrollLeft,
       // A table that cannot scroll sideways fits its own columns; one it cut could never be scrolled to.
@@ -707,7 +722,7 @@ export function OpenTuiDataTable<T, C extends DataTableColumn = DataTableColumn>
       widths: displayColumns.map((column) => column.width),
       labels: hintColumns,
     })),
-    [columnGap, columnStarts, displayColumns, freezeFirstColumn, hintColumns, horizontalPadding, measuredViewportWidth, moreColumnsReserve, scrollLeft, showHorizontalScrollbar],
+    [columnGap, columnStarts, displayColumns, earlierColumnsReserve, freezeFirstColumn, hintColumns, horizontalPadding, measuredViewportWidth, moreColumnsReserve, scrollLeft, showHorizontalScrollbar],
   );
   const reportVisibleRange = useVisibleRangeEmitter({
     itemCount: items.length,
@@ -769,15 +784,16 @@ export function OpenTuiDataTable<T, C extends DataTableColumn = DataTableColumn>
     scrollRef: headerScrollRef,
     onHorizontalScroll: syncBodyScroll,
   });
-  // "more ⇧→" steps right as Shift+Right does: half the viewport (beside a frozen column, to a column's edge).
-  const scrollToMoreColumns = useCallback(() => {
+  // "more ⇧→" steps right as Shift+Right does, "⇧← more" left as Shift+Left does: half the viewport (beside a
+  // frozen column, to a column's edge).
+  const stepColumns = useCallback((direction: -1 | 1) => {
     const body = scrollRef.current;
     const viewportWidth = body?.viewport?.width ?? 0;
     if (!body || viewportWidth <= 0) return;
     const maxLeft = Math.max(0, (body.scrollWidth ?? 0) - viewportWidth);
     body.scrollLeft = tableScrollStep({
       columns: displayColumns, columnGap, horizontalPadding, frozenFirstColumn: freezeFirstColumn,
-      scrollLeft: body.scrollLeft ?? 0, direction: 1, viewportWidth, maxLeft,
+      scrollLeft: body.scrollLeft ?? 0, direction, viewportWidth, maxLeft,
     });
     syncHeaderScroll();
     setScrollLeft(body.scrollLeft ?? 0);
@@ -1027,10 +1043,32 @@ export function OpenTuiDataTable<T, C extends DataTableColumn = DataTableColumn>
             event.stopPropagation?.();
             focusPane();
             onTableMouseDown?.(event);
-            scrollToMoreColumns();
+            stepColumns(1);
           }}
         >
           <Text fg={colors.textDim}>{moreColumns.text}</Text>
+        </Box>
+      ) : null}
+      {earlierColumns ? (
+        <Box
+          position="absolute"
+          top={0}
+          left={earlierColumns.left}
+          width={displayWidth(earlierColumns.text)}
+          height={1}
+          zIndex={2}
+          backgroundColor={colors.panel}
+          hoverBackgroundColor={hoverBg(colors)}
+          cursor="pointer"
+          onMouseDown={(event: any) => {
+            event.preventDefault?.();
+            event.stopPropagation?.();
+            focusPane();
+            onTableMouseDown?.(event);
+            stepColumns(-1);
+          }}
+        >
+          <Text fg={colors.textDim}>{earlierColumns.text}</Text>
         </Box>
       ) : null}
       {hiddenColumns ? (

@@ -188,6 +188,10 @@ export function createRootCommandItemBuilder({
         return state.config.sinceLastVisit === false
           ? "Currently off"
           : "Currently on: alerts, earnings and moves in your tickers show above the layout when you come back";
+      case "toggle-newest-period":
+        return state.config.newestPeriod === "right"
+          ? "Currently newest on the right: periods run oldest to newest in FA and every table with a column per period"
+          : "Currently newest on the left: periods run newest to oldest in FA and every table with a column per period";
       case "toggle-crash-reports":
         return state.config.telemetry?.crashReports === false ? "Currently off" : "Currently on";
       case "toggle-usage-counts":
@@ -219,6 +223,8 @@ export function createRootCommandItemBuilder({
         return state.config.telemetry?.usage === false ? "off" : "on";
       case "toggle-since-last-visit":
         return state.config.sinceLastVisit === false ? "off" : "on";
+      case "toggle-newest-period":
+        return state.config.newestPeriod === "right" ? "newest right" : "newest left";
       // Its code stays beside its state: the detail saying it is cut first on a narrow bar.
       case "toggle-value-flashing":
         return `${command.prefix} ${state.config.valueFlashingEnabled ? "on" : "off"}`;
@@ -249,6 +255,8 @@ export function createRootCommandItemBuilder({
         return "settings onboarding wizard guide first run start over desks holdings";
       case "toggle-since-last-visit":
         return "settings return strip what changed moves alerts earnings reported since away recap welcome back";
+      case "toggle-newest-period":
+        return "settings newest oldest latest most recent period periods order reverse flip chronological left right columns fiscal years quarters financial statements ratios fa";
       case "open-in-desktop-app":
         return "desktop app continue hand off handoff native installed mac macos";
       case "quit":

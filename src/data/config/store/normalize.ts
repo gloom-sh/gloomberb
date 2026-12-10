@@ -104,6 +104,8 @@ export function normalizeLoadedConfig(
     ...withHeaderMarket(sanitizeHeaderMarketChoice(candidate.headerMarket)),
     ...(typeof candidate.timezone === "string" && candidate.timezone.trim() ? { timezone: candidate.timezone.trim() } : {}),
     ...(candidate.csvDecimal === "comma" ? { csvDecimal: "comma" as const } : {}),
+    // Only the right is saved; the left is the default.
+    ...(candidate.newestPeriod === "right" ? { newestPeriod: "right" as const } : {}),
     disabledSources: sanitizeUniqueStringList(candidate.disabledSources ?? defaults.disabledSources),
     pluginConfig: sanitizePluginConfig(candidate.pluginConfig),
     theme: sanitizeTheme(candidate.theme, defaults.theme),
@@ -192,6 +194,9 @@ export function normalizeConfigForSave(config: AppConfig): AppConfig {
   // Only off is saved; on is the default.
   delete persisted.sinceLastVisit;
   if (config.sinceLastVisit === false) persisted.sinceLastVisit = false;
+  // Only the right is saved; the left is the default.
+  delete persisted.newestPeriod;
+  if (config.newestPeriod === "right") persisted.newestPeriod = "right";
 
   return persisted;
 }

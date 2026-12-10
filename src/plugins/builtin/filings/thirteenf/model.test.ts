@@ -12,6 +12,7 @@ import {
   buildBrowserColumns,
   buildBrowserRows,
   isRankedByReportedValue,
+  priorReturnColumns,
   sortBrowserRows,
 } from "./model";
 
@@ -362,5 +363,50 @@ describe("13F top-funds ranking bases", () => {
     ]);
     expect(returnsResult.rows.map((row) => row.cik)).toEqual(["0000000002", "0000000001"]);
     expect(returnsResult.metadata?.rankingBasis).toBe("estimated_return");
+  });
+
+  test("the performance list's earlier quarters run newest first, or oldest first with the newest on the right, each reading its own quarter", async () => {
+    const priorReturns = [
+      { quarter: "2026Q2", value: 9.1 },
+      { quarter: "2026Q1", value: -3.4 },
+      { quarter: "2025Q4", value: 5.6 },
+    ];
+    const def = createThirteenFHeadless({
+      loadBrowser: async () => ({
+        rows: [{
+          id: "performance:0000000001",
+          cik: "0000000001",
+          name: "Alpha Fund",
+          periodOfReport: "2026-09-30",
+          filedAsOfDate: "2026-11-14",
+          tableValueTotal: 900_000_000,
+          tableEntryTotal: 42,
+          estQuarterReturn: 12.5,
+          priorReturns,
+          source: "performance",
+        }],
+        quarter: "2026Q3",
+        period: "2026-09-30",
+      }),
+    });
+    for (const [newestRight, quarters] of [
+      [false, ["2026Q2", "2026Q1", "2025Q4"]],
+      [true, ["2025Q4", "2026Q1", "2026Q2"]],
+    ] as const) {
+      // The pane: a column's id names the place newest first its cell reads (return1 is the newest).
+      const columns = priorReturnColumns(priorReturns, newestRight);
+      expect(columns.map((column) => column.label)).toEqual([...quarters]);
+      for (const column of columns) {
+        expect(priorReturns[Number(column.id.at(-1)) - 1]!.quarter).toBe(column.label);
+      }
+
+      // fn 13F's text and CSV table follow the same order, each column over its own quarter's return.
+      const result = await def.load(headlessArgs(), { ...headlessCtx(), config: { newestPeriod: newestRight ? "right" : undefined } } as HeadlessPaneContext);
+      const returnColumns = result.columns!.filter((column) => column.key.startsWith("return"));
+      expect(returnColumns.map((column) => column.header)).toEqual([...quarters]);
+      for (const column of returnColumns) {
+        expect(result.rows[0]![column.key]).toBe(priorReturns.find((point) => point.quarter === column.header)!.value);
+      }
+    }
   });
 });

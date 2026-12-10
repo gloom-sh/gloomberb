@@ -11,6 +11,7 @@ import { type HoldingsSession, inHoldingsSession, normalizeCik, searchThirteenFF
 import { ApiRequestError } from "../../../../api-client/errors";
 import { enumOption, limitOption, offsetOption } from "../../shared/headless-options";
 import { numCol } from "../../shared/headless-columns";
+import { newestPeriodOnRight, periodSlots } from "../../../../utils/period-columns";
 import { buildFundOverlap, buildManagerEtfOverlap, overlapPeriod } from "./overlap";
 import type { FundMembersPayload, MemberFundsPayload } from "../../../../api-client/members";
 import { fetchFunds, fetchMembers } from "../../markets/members/client";
@@ -296,11 +297,14 @@ function thirteenFTitle(args: HeadlessPaneLoadArgs, metadata: Record<string, unk
   return [baseTitle, subject].filter(Boolean).join(" | ");
 }
 
-/** The browser's columns: the performance list's prior quarters in place of Rows and Filed when it has them, and Est 13F on it alone. */
-function browserColumns(tab: ThirteenFBrowserTab, rows: readonly { priorReturns?: Array<{ quarter: string }>; rankedByReportedValue?: boolean }[]): HeadlessPaneColumn[] {
+/**
+ * The browser's columns: the performance list's prior quarters in place of Rows and Filed when it has them, newest
+ * first or with the newest on the right as the pane lays them out (`newestPeriod`), and Est 13F on it alone.
+ */
+function browserColumns(tab: ThirteenFBrowserTab, rows: readonly { priorReturns?: Array<{ quarter: string }>; rankedByReportedValue?: boolean }[], newestRight: boolean): HeadlessPaneColumn[] {
   const history = rows[0]?.priorReturns ?? [];
   if (history.length) {
-    return [...BROWSER_COLUMNS.filter(column => !["filedAsOfDate", "tableEntryTotal"].includes(column.key)), ...history.map((point, index) => ({ key: `return${index + 1}`, header: point.quarter, align: "right" as const, format: (value: unknown) => formatRawPercentMaybe(typeof value === "number" ? value : null) }))];
+    return [...BROWSER_COLUMNS.filter(column => !["filedAsOfDate", "tableEntryTotal"].includes(column.key)), ...periodSlots(history, newestRight).map(({ period, index }) => ({ key: `return${index + 1}`, header: period.quarter, align: "right" as const, format: (value: unknown) => formatRawPercentMaybe(typeof value === "number" ? value : null) }))];
   }
   if (tab === "performance" && isRankedByReportedValue(rows)) {
     return BROWSER_COLUMNS
@@ -881,7 +885,7 @@ export function createThirteenFHeadless(
             : performance.ranking === "unranked" ? `not in the ${quarter} ranking`
               : performance.ranking === "unavailable" ? `the ${quarter} ranking did not load` : null;
         return {
-          columns: browserColumns("performance", performance.rows),
+          columns: browserColumns("performance", performance.rows, newestPeriodOnRight(ctx.config)),
           rows: performance.rows.map((entry) => ({ ...entry, ...Object.fromEntries((entry.priorReturns ?? []).map((point, index) => [`return${index + 1}`, point.value])) })),
           ...(performance.warning ? { errors: [performance.warning] } : {}),
           metadata: {
@@ -974,7 +978,7 @@ export function createThirteenFHeadless(
         ? `No 13F filer${isTickerShapedQuery(query) ? " or ticker" : ""} matches "${query}". ${SEARCH_HINT}`
         : undefined;
       return {
-        columns: browserColumns(tab, result.rows),
+        columns: browserColumns(tab, result.rows, newestPeriodOnRight(ctx.config)),
         rows: browserRows
           .map((row) => ({ ...row, ...Object.fromEntries((row.priorReturns ?? []).map((point, index) => [`return${index + 1}`, point.value])) })),
         ...(empty ? { empty } : {}),

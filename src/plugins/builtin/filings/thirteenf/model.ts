@@ -1,6 +1,7 @@
 import { MISSING_VALUE } from "../../../../utils/format";
 import { compareSortValues } from "../../../../utils/sort-values";
 import { zonedDateKey } from "../../../../utils/zoned-date-time";
+import { periodSlots } from "../../../../utils/period-columns";
 import type {
   FilingPositionColumn,
   FilingPositionColumnId,
@@ -1072,6 +1073,16 @@ export function buildBrowserColumns(
     { id: "rows", label: "ROWS", width: rowsWidth, align: "right" },
     { id: "filed", label: "FILED", width: filedWidth, align: "left" },
   ];
+}
+
+/**
+ * The performance list's earlier quarters, a column each after the fund's own: newest first, or oldest first with
+ * the newest on the right (`AppConfig.newestPeriod`). Each keeps its id, `return1` the quarter before the list's.
+ */
+export function priorReturnColumns(history: readonly { quarter: string }[], newestRight: boolean): FundBrowserColumn[] {
+  return periodSlots(history, newestRight).map(({ period, index }) => ({
+    id: `return${index + 1}` as FundBrowserColumnId, label: period.quarter, width: 10, align: "right", omitWhenEmpty: true,
+  }));
 }
 
 export function buildFilingPositionColumns(): FilingPositionColumn[] {

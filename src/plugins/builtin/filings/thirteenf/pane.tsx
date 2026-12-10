@@ -7,7 +7,7 @@ import {
   type PageRequest, type PaneFooterSegment, type PaneHint, type StatItem
 } from "../../../../components";
 import { useShortcut } from "../../../../react/input";
-import { usePaneSettingValue } from "../../../../state/app/context";
+import { useAppSelector, usePaneSettingValue } from "../../../../state/app/context";
 import { colors } from "../../../../theme/colors";
 import { TICKER_RESEARCH_PANE_ID } from "../../../../types/config";
 import type { PaneProps } from "../../../../types/plugin";
@@ -20,6 +20,7 @@ import { isDetailBackNavigationKey } from "../../../../utils/back-navigation";
 import { countEscapeTowardClose } from "../../../../utils/double-escape-close";
 import { isPlainKey } from "../../../../utils/keyboard";
 import { logFailure } from "../../../../utils/log-failure";
+import { newestPeriodOnRight } from "../../../../utils/period-columns";
 import { useSearchUpRootKeyDown } from "../../../../components/input-search-bar";
 import { nextHeaderSort } from "../../../../utils/sort-values";
 import { useAssetData, usePluginPaneState, usePluginTickerActions } from "../../../runtime";
@@ -44,6 +45,7 @@ import {
   comparedWith,
   browserSortFor,
   buildBrowserColumns,
+  priorReturnColumns,
   buildFilingPositionColumns,
   buildFilingPositionRows,
   buildFundHoldingRows,
@@ -186,12 +188,14 @@ function ThirteenFBrowserPane({ focused, width, height, onDetailChange }: PanePr
   // The rows' reports fill the rows in place after their page answers (from the network or a saved copy);
   // a row the table drew before then is drawn again only as a new object.
   const sortedRows = useMemo(() => sortBrowserRows(rows.map((row) => ({ ...row })), browserSort), [rows, browserSort, reportPaint]);
+  // The earlier quarters' returns, newest first or with the newest on the right (`newestPeriod`).
+  const newestRight = useAppSelector((state) => newestPeriodOnRight(state.config));
   const columns = useMemo(() => {
     if (browserMode !== "performance") return buildBrowserColumns(false);
     if (rankedByReportedValue) return buildBrowserColumns({ withEstimate: false, rankedByReportedValue: true });
     const history = rows[0]?.priorReturns ?? [];
-    return [...buildBrowserColumns().filter(column => !["rows", "filed"].includes(column.id)), ...history.map((point, index) => ({ id: `return${index + 1}` as FundBrowserColumnId, label: point.quarter, width: 10, align: "right" as const, omitWhenEmpty: true }))];
-  }, [browserMode, rows, rankedByReportedValue]);
+    return [...buildBrowserColumns().filter(column => !["rows", "filed"].includes(column.id)), ...priorReturnColumns(history, newestRight)];
+  }, [browserMode, newestRight, rows, rankedByReportedValue]);
 
   useEffect(() => {
     if (selectedId && sortedRows.some((row) => row.id === selectedId)) return;

@@ -353,7 +353,15 @@ export interface AppConfig {
    * in the user's portfolios and watchlists since their last visit.
    */
   sinceLastVisit?: boolean;
+  /**
+   * Where tables with a column per fiscal or calendar period (FA's statements and ratios, 13F's quarter returns)
+   * put the newest period. Absent is the left, newest first; `right` runs the periods oldest to newest.
+   */
+  newestPeriod?: NewestPeriodSide;
 }
+
+/** The side of a table with a column per period that its newest period is on (`AppConfig.newestPeriod`). */
+export type NewestPeriodSide = "left" | "right";
 
 /** A benchmark the header offers, by its id (`hang-seng`), or any listing the user searched for. */
 export type HeaderMarketChoice = { benchmark: string } | { symbol: string; exchange?: string };

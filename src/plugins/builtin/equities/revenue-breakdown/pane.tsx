@@ -23,6 +23,8 @@ import { useThemeColors } from "../../../../theme/theme-context";
 import { useRemoteUiNode } from "../../../../remote/semantic-tree";
 import type { PaneProps, TickerResearchTabProps } from "../../../../types/plugin";
 import { usePaneTickerIdentity } from "../../../../state/hooks/pane-ticker";
+import { useAppSelector } from "../../../../state/app/context";
+import { newestPeriodOnRight } from "../../../../utils/period-columns";
 import { usePaneResource } from "../../shared/pane-resource";
 import { proUpgradeHints, useCloudUpgradeAction, Blurred, LockedOverlay, UpgradeLabel } from "../../../cloud-ui";
 import { useOpenFilingLink } from "../../shared/open-filing";
@@ -94,6 +96,9 @@ function RevenueBreakdownView({ width, height, focused }: { width: number; heigh
   const [mode, setMode] = usePluginPaneState<RevenueMode>("revenue:mode", "trend");
   const [sort, setSort] = usePluginPaneState<RevenueSort>("revenue:sort", { column: "revenue", direction: "desc" });
   const view = REVENUE_VIEWS.includes(requestedView) ? requestedView : "product";
+  // The quarters already run oldest to newest; with the newest period on the right everywhere (`newestPeriod`), the
+  // table opens on them as FA does.
+  const newestRight = useAppSelector((state) => newestPeriodOnRight(state.config));
 
   const loader = useCallback(
     (force: boolean) => loadRevenueBreakdown(symbol!, view, pro, force, listing),
@@ -266,6 +271,7 @@ function RevenueBreakdownView({ width, height, focused }: { width: number; heigh
             />
           ) : undefined}
           resetScrollKey={`${payload.symbol}:${payload.view}:${mode}`}
+          openAtEnd={newestRight}
           rootBefore={(
             <QueryBar
               width={Math.max(1, width - 2)}

@@ -5,7 +5,7 @@ import { saveConfig } from "../../data/config/store";
 import { layoutWindowCounts } from "../../layout/pane-manager/transient";
 import { builtinPluginGroupMembers } from "../../plugins/ownership";
 import { lazyBuiltinPlugins } from "../../plugins/catalog-lazy";
-import type { AppConfig, TelemetryConfig } from "../../types/config";
+import type { AppConfig, NewestPeriodSide, TelemetryConfig } from "../../types/config";
 import { canonicalTimeZone, readerClockZone } from "../../utils/utc-time";
 import type { CsvDecimal } from "../../utils/csv";
 import { parseCsvDecimal } from "../options";
@@ -62,6 +62,8 @@ const NO_TIMEZONE = "none";
 const UPDATE_CHANNEL_CONFIG_KEY = "updates.channel";
 /** The decimal mark CSV exports write: a dot, or a comma with `;` between cells. */
 const CSV_DECIMAL_CONFIG_KEY = "csvDecimal";
+/** The side of a table with a column per period that the newest period is on. */
+const NEWEST_PERIOD_CONFIG_KEY = "newestPeriod";
 const EDITABLE_CONFIG_KEYS = [
   "baseCurrency",
   "refreshIntervalMinutes",
@@ -72,6 +74,7 @@ const EDITABLE_CONFIG_KEYS = [
   TIMEZONE_CONFIG_KEY,
   UPDATE_CHANNEL_CONFIG_KEY,
   CSV_DECIMAL_CONFIG_KEY,
+  NEWEST_PERIOD_CONFIG_KEY,
 ];
 
 function isTelemetryConfigKey(key: string): key is TelemetryConfigKey {
@@ -136,6 +139,18 @@ function withCsvDecimal(config: AppConfig, decimal: CsvDecimal): AppConfig {
 
 function describeCsvDecimal(value: unknown): string {
   return value === "comma" ? "comma: CSV numbers as 17,2, cells split by ;" : "dot: CSV numbers as 17.2, cells split by ,";
+}
+
+/** The config with the newest period's side: the right is saved, the left is the default and leaves nothing. */
+function withNewestPeriod(config: AppConfig, side: NewestPeriodSide): AppConfig {
+  const { newestPeriod: _previous, ...rest } = config;
+  return side === "right" ? { ...rest, newestPeriod: "right" } : rest;
+}
+
+function describeNewestPeriod(value: unknown): string {
+  return value === "right"
+    ? "right: periods run oldest to newest, the newest on the right"
+    : "left: periods run newest to oldest, the newest on the left";
 }
 
 function withTimezone(config: AppConfig, timezone: string | null): AppConfig {
@@ -271,6 +286,7 @@ export function createSystemCliCommands(): CliCommandDef[] {
         "config set timezone <Region/City>|none",
         "config set updates.channel stable|nightly",
         "config set csvDecimal comma|dot",
+        "config set newestPeriod left|right",
         "config get keybindings",
         "config set keybindings.actions.<action> <keys>|null|default",
         "config set keybindings.commands.<keys> <command>|null",
@@ -292,6 +308,11 @@ export function createSystemCliCommands(): CliCommandDef[] {
         title: "CSV numbers",
         lines: [
           "CSV exports write numbers with a decimal point, cells split by commas. csvDecimal comma writes 17,2 with cells split by ; for a spreadsheet in a decimal-comma locale (German, French), every CSV the CLI and the app export; --decimal comma or --decimal dot decides for one command. Text and JSON keep the dot, and dates stay ISO.",
+        ],
+      }, {
+        title: "Period columns",
+        lines: [
+          "Tables with a column per fiscal period (FA's statements and ratios, DES's Financials tab, 13F's earlier quarters) put the newest period on the left. newestPeriod right runs them oldest to newest, the newest on the right, and opens a table too wide for its pane on its newest periods, as it does SEG's quarters, which already run oldest to newest; Period Columns in the command bar switches it too. CSV exports and the text and CSV tables of gloom fn FA and gloom fn 13F follow it; their JSON keeps each row's periods newest first.",
         ],
       }, {
         title: "Themes",
@@ -356,6 +377,7 @@ export function createSystemCliCommands(): CliCommandDef[] {
           [TIMEZONE_CONFIG_KEY]: context.config.timezone ?? null,
           [UPDATE_CHANNEL_CONFIG_KEY]: context.config.updates?.channel ?? "stable",
           [CSV_DECIMAL_CONFIG_KEY]: context.config.csvDecimal ?? "dot",
+          [NEWEST_PERIOD_CONFIG_KEY]: context.config.newestPeriod ?? "left",
         };
 
         if (action === "list") {
@@ -367,6 +389,7 @@ export function createSystemCliCommands(): CliCommandDef[] {
               ...(key === "theme" ? { format: (value: unknown) => describeThemeId(String(value)) } : {}),
               ...(key === TIMEZONE_CONFIG_KEY ? { format: describeTimezone } : {}),
               ...(key === CSV_DECIMAL_CONFIG_KEY ? { format: describeCsvDecimal } : {}),
+              ...(key === NEWEST_PERIOD_CONFIG_KEY ? { format: describeNewestPeriod } : {}),
               ...(key === "baseCurrency" ? { format: describeBaseCurrency } : {}),
             })),
           });
@@ -388,6 +411,7 @@ export function createSystemCliCommands(): CliCommandDef[] {
             text: (data) => key === KEYBINDINGS_CONFIG_KEY ? renderKeybindings(data.value)
               : key === TIMEZONE_CONFIG_KEY ? describeTimezone(data.value)
                 : key === CSV_DECIMAL_CONFIG_KEY ? describeCsvDecimal(data.value)
+                : key === NEWEST_PERIOD_CONFIG_KEY ? describeNewestPeriod(data.value)
                 : key === "baseCurrency" ? describeBaseCurrency(data.value)
                   : describeConfigValue(data.value),
           });
@@ -428,6 +452,9 @@ export function createSystemCliCommands(): CliCommandDef[] {
           if (key === UPDATE_CHANNEL_CONFIG_KEY && !parseUpdateChannel(value)) {
             ctx.fail(`Usage: gloom config set ${key} stable|nightly`);
           }
+          if (key === NEWEST_PERIOD_CONFIG_KEY && value !== "left" && value !== "right") {
+            ctx.fail(`Usage: gloom config set ${key} left|right`);
+          }
           // A display name may come unquoted: config set theme White Phosphor.
           const parsedValue = key === "theme"
             ? requireThemeId(args.slice(2).join(" "))
@@ -454,7 +481,9 @@ export function createSystemCliCommands(): CliCommandDef[] {
                   ? withUpdateChannel(context.config, parsedValue as "stable" | "nightly")
                   : key === CSV_DECIMAL_CONFIG_KEY
                     ? withCsvDecimal(context.config, parsedValue as CsvDecimal)
-                    : { ...context.config, [key]: parsedValue };
+                    : key === NEWEST_PERIOD_CONFIG_KEY
+                      ? withNewestPeriod(context.config, parsedValue as NewestPeriodSide)
+                      : { ...context.config, [key]: parsedValue };
           if (!ctx.cliOptions.dryRun) await saveConfig(nextConfig);
           ctx.printResult({
             data: {

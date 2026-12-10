@@ -852,6 +852,37 @@ export function DataTableView<
     return () => timers.forEach(clearTimeout);
   }, [revealKey, hasRows]);
 
+  // A table that reads from its end (`openAtEnd`, periods with the newest on the right) is scrolled to its last
+  // column: when it first draws, after a reset (`resetScrollKey`, a new tab or period) and when its columns or the
+  // pane's width change. A scroll the reader makes in the meantime stays where they put it.
+  const endKey = tableProps.openAtEnd && hasRows
+    ? [String(resetScrollKey ?? ""), rootWidth ?? "", ...columns.map((column) => `${column.id}:${column.width}`)].join("\u0000")
+    : null;
+  useEffect(() => {
+    if (endKey == null) return;
+    let placed: number | null = null;
+    let left = false;
+    const toEnd = () => {
+      const body = effectiveScrollRef.current;
+      const viewportWidth = body?.viewport?.width ?? 0;
+      if (left || !body || viewportWidth <= 0) return;
+      if (placed !== null && body.scrollLeft !== placed) {
+        left = true;
+        return;
+      }
+      const maxLeft = Math.max(0, (body.scrollWidth ?? 0) - viewportWidth);
+      if (body.scrollLeft !== maxLeft) {
+        body.scrollLeft = maxLeft;
+        effectiveSyncHeaderScroll();
+      }
+      placed = body.scrollLeft;
+    };
+    toEnd();
+    // The body lays out new columns a frame or more after they render, so it is placed again a few times.
+    const timers = [0, 50, 150, 400].map((delay) => setTimeout(toEnd, delay));
+    return () => timers.forEach(clearTimeout);
+  }, [endKey]);
+
   useShortcut((event) => {
     if (event.defaultPrevented || event.propagationStopped) return;
     if (!focused || !keyboardNavigation) return;
