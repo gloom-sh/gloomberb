@@ -1,4 +1,4 @@
-import { MISSING_VALUE } from "../../../../utils/format";
+import { MISSING_VALUE, displayWidth } from "../../../../utils/format";
 import { useCallback, useMemo } from "react";
 import type { GpuEvent } from "../../../../api-client/gpu";
 import {
@@ -9,7 +9,7 @@ import { usePluginPaneState } from "../../../../public/react";
 import { usePaneResource } from "../../shared/pane-resource";
 import { useThemeColors } from "../../../../theme/theme-context";
 import { Box, Text, TextAttributes } from "../../../../ui";
-import { GpuModelQuery, GpuVariantChips } from "./board";
+import { GpuModelQuery, GpuVariantChips, growGpuNameColumn } from "./board";
 import { getCachedGpuEvents, loadGpuEvents } from "./client";
 import { isAccessDenied } from "../../../../api-client/errors";
 import { gpuBasisLabel, gpuChange, gpuEventDate, gpuEventSections, gpuPrice, gpuShortSource, gpuVariant } from "./model";
@@ -20,17 +20,28 @@ type ChangeRow = SectionedRow<GpuEvent>;
 const rowKey = (row: ChangeRow) => row.key;
 const availabilityMove = (event: GpuEvent) => `${event.oldAvailability ?? MISSING_VALUE} → ${event.newAvailability ?? MISSING_VALUE}`;
 
-function changeColumns(width: number, allModels: boolean, availabilityWidth: number): DataTableColumn[] {
+/** The provider column on a pane 140 cells wide or more; a narrower one grows to it where the table leaves the cells. */
+const WIDE_NAME_CELLS = 24;
+/**
+ * What a pane too narrow for every column leaves out first: how the change was recorded, then its basis, then
+ * its size as a percent. Old to new, the change itself, is the last to go.
+ */
+const CHANGE_COLUMN_DROP_ORDER = ["kind", "basis", "change"];
+
+function changeColumns(width: number, allModels: boolean, availabilityWidth: number, nameCells: number): DataTableColumn[] {
   const wide = width >= 140, medium = width >= 100;
-  return [
+  const columns: DataTableColumn[] = [
     ...(allModels ? [{ id: "gpu", label: "GPU", width: 8, align: "left" as const }] : []),
-    { id: "source", label: "Provider", width: wide ? 24 : 16, flexGrow: medium ? 0 : 1, align: "left" },
+    // On a phone the provider gives way to ten cells before the change beside it is left out.
+    { id: "source", label: "Provider", width: wide ? WIDE_NAME_CELLS : 16, flexGrow: medium ? 0 : 1, fitFloor: 10, align: "left" },
     ...(medium ? [{ id: "variant", label: "Variant", width: 13, align: "left" as const }] : []),
     { id: "basis", label: "Basis", width: wide ? 22 : 5, align: "left" },
     { id: "move", label: availabilityWidth ? "Old → new" : medium ? "$/GPU-hr" : "$/h", width: Math.max(availabilityWidth, medium ? 15 : 13), align: "right" },
     { id: "change", label: "Change", width: 9, align: "right" },
     { id: "kind", label: "Event", width: wide ? 18 : medium ? 15 : 10, flexGrow: medium ? 1 : 0, align: "left" },
   ];
+  // A narrow pane's provider column already takes what is left (flexGrow).
+  return medium ? growGpuNameColumn(columns, width, nameCells, WIDE_NAME_CELLS) : columns;
 }
 
 /** Dated price moves, newest day first: provider, old to new, and the move as a chip coloured by its sign. */
@@ -55,7 +66,8 @@ export function GpuChanges({ models, model, setModel, reloadBoard, width, height
   const firstId = items.find(isSectionedItemRow)?.key ?? null;
   const wide = width >= 140, medium = width >= 100;
   const availabilityWidth = (events ?? []).reduce((size, event) => event.kind === "availability" ? Math.max(size, availabilityMove(event).length) : size, 0);
-  const columns = changeColumns(width, !model, availabilityWidth);
+  const nameCells = (events ?? []).reduce((size, event) => Math.max(size, displayWidth(gpuShortSource(event))), 0);
+  const columns = changeColumns(width, !model, availabilityWidth, nameCells);
 
   const renderCell = (row: ChangeRow, column: DataTableColumn, _index: number, state: { selected: boolean }): DataTableCell => {
     if (!isSectionedItemRow(row)) return EMPTY_TABLE_CELL;
@@ -92,7 +104,7 @@ export function GpuChanges({ models, model, setModel, reloadBoard, width, height
   };
 
   // A GPU picked from the filter loads under it; the filter stays.
-  return <DataTableView<ChangeRow> columns={columns} items={items} rootWidth={width} rootHeight={height} focused={focused}
+  return <DataTableView<ChangeRow> columns={columns} columnDropOrder={CHANGE_COLUMN_DROP_ORDER} items={items} rootWidth={width} rootHeight={height} focused={focused}
     rootBefore={<GpuModelQuery models={models} model={model} setModel={setModel} width={width} />}
     status={resource.data ? undefined : { loading: resource.loading, error: resource.error, subject: "GPU price changes" }}
     selection={{ kind: "id", selectedId: selected && items.some((item) => item.key === selected) ? selected : firstId, getId: rowKey,
