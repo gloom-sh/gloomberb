@@ -192,6 +192,20 @@ test("presentation mode survives a save and reload, and anything but true leaves
   expect("presentationMode" in await loadConfig(dataDir)).toBe(false);
 });
 
+test("the newest period on the right survives a save and reload; left, the default, and anything else save nothing", async () => {
+  const dataDir = await createTempConfigDir();
+  await writeConfigJson(dataDir, createSavedConfig({ newestPeriod: "right" }));
+  const loaded = await loadConfig(dataDir);
+  expect(loaded.newestPeriod).toBe("right");
+  await saveConfig(loaded);
+  expect((await loadConfig(dataDir)).newestPeriod).toBe("right");
+
+  await saveConfig({ ...loaded, newestPeriod: "left" });
+  expect("newestPeriod" in await loadConfig(dataDir)).toBe(false);
+  await writeConfigJson(dataDir, createSavedConfig({ newestPeriod: "oldest" }));
+  expect("newestPeriod" in await loadConfig(dataDir)).toBe(false);
+});
+
 test("the header's market survives a save and reload, and a choice this build cannot show is dropped", async () => {
   const dataDir = await createTempConfigDir();
   await writeConfigJson(dataDir, createSavedConfig({ headerMarket: { benchmark: "hang-seng" } }));

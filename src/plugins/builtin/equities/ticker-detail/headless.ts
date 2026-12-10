@@ -84,6 +84,7 @@ import { loadReturnSeries } from "./data-panes/returns-history";
 import { CLOSING_PRINT_PENDING_TEXT } from "../../../../time-series/official-close";
 import { statementTradingBasisNote } from "../../../../market-data/statement-split-basis";
 import { regularSessionValuationStamp, valuationColumnsPriceNote, valuationPriceFooter } from "../../../../market-data/quotes/regular-session-valuation";
+import { newestPeriodOnRight, periodSlots } from "../../../../utils/period-columns";
 import {
   closedHistoryBarDay, formingHistoryBar, HISTORY_DEFAULT_RANGE, historyBarDate, historyBarSize, historyBarSizeWord, historyDateHeader, isDailyOrLongerBar,
   type HistoryBarSize,
@@ -493,11 +494,13 @@ async function loadFinancialReport(symbol: string, options: HeadlessPaneOptionVa
   }) ?? [];
   // Section dividers (`Margins`, `Per Share`) organize the text table but carry no figures, so exports omit them.
   const rows = allRows.filter((_, index) => !isSectionHeading(table!.rows[index]!));
+  // The periods as the pane lays them out (`newestPeriod`); JSON's `cells` and `metadata.columns` stay newest first.
+  const slots = periodSlots(dates, newestPeriodOnRight(ctx.config));
   const columns: HeadlessPaneColumn[] = [
     { key: "metric", header: "Metric" },
-    ...dates.map(({ date, label }, index) => financialPeriodColumn(date, label, index, true)),
+    ...slots.map(({ period: { date, label }, index }) => financialPeriodColumn(date, label, index, true)),
   ];
-  const growthColumns: HeadlessPaneColumn[] = dates.flatMap(({ date, label, growthBasis }) => growthBasis
+  const growthColumns: HeadlessPaneColumn[] = slots.flatMap(({ period: { date, label, growthBasis } }) => growthBasis
     ? [{ key: `growth:${date}`, header: `${label} ${growthBasis} (%)`, literalHeader: true as const, align: "right" as const }] : []);
   const growthBasis = [...new Set(dates.flatMap((column) => column.growthBasis ? [column.growthBasis] : []))].join(" / ") || null;
   // The balance sheet's cash, when an offering since is not in it yet.
@@ -720,9 +723,11 @@ async function loadRatioReport(
       ...Object.fromEntries(cells.map((cell) => [cell.date, cell.value])),
     };
   }) ?? [];
+  // The periods as the pane lays them out (`newestPeriod`); JSON's `cells` and `metadata.columns` stay newest first.
+  const newestRight = newestPeriodOnRight(ctx.config);
   const columns: HeadlessPaneColumn[] = [
     { key: "metric", header: "Ratio" },
-    ...dates.map(({ date, label }, index) => financialPeriodColumn(date, label, index, false)),
+    ...periodSlots(dates, newestRight).map(({ period: { date, label }, index }) => financialPeriodColumn(date, label, index, false)),
   ];
   // An average with no opening balance sheet on file (the oldest column, a year after a missing one, TTM) says what it needs.
   const needsOpening = rows.some((row) => row.cells.some((cell) => cell.gap === RATIO_GAP_TEXT["no-opening"]));
@@ -739,7 +744,7 @@ async function loadRatioReport(
   const tradingBasisNotice = tab.key === "valuation" && table ? statementTradingBasisNote(table.periods.map(({ statement }) => statement)) : null;
   // The newest column is priced today, not at its period end: when, and on what feed, apart from the period it divides.
   const priceStamp = tab.key === "valuation" && table?.periods[0]?.marketCap !== undefined ? regularSessionValuationStamp(financials.quote) : null;
-  const priceNote = priceStamp ? valuationColumnsPriceNote(priceStamp) : null;
+  const priceNote = priceStamp ? valuationColumnsPriceNote(priceStamp, newestRight) : null;
   const notices = rows.length ? [FINANCIAL_VINTAGE_NOTICE, ...tradingBasisNotice ? [tradingBasisNotice] : [],
     ...financials.filedStatementsPending ? [FILED_STATEMENTS_PENDING_NOTE] : []] : [];
   return {

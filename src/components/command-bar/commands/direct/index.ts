@@ -400,6 +400,17 @@ export function runDirectCommandAction(options: {
       closeAll({ revertThemePreview: false });
       return;
     }
+    case "toggle-newest-period": {
+      // Only the right is saved; the left is the default.
+      const { newestPeriod, ...rest } = state.config;
+      const right = newestPeriod !== "right";
+      const nextConfig: AppConfig = right ? { ...rest, newestPeriod: "right" } : rest;
+      dispatch({ type: "SET_CONFIG", config: nextConfig });
+      persistConfig(nextConfig);
+      notify(`${t(command.label)}: ${t(right ? "newest on the right" : "newest on the left")}`, { type: "success" });
+      closeAll({ revertThemePreview: false });
+      return;
+    }
     case "toggle-crash-reports":
     case "toggle-usage-counts": {
       const key = command.id === "toggle-crash-reports" ? "crashReports" : "usage";

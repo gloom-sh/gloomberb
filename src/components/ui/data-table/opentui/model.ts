@@ -202,6 +202,65 @@ export function resolveMoreColumnsHint({
 }
 
 /**
+ * What a table's header says at its left edge while columns are out of view past it, longest first: "more ⇧→"
+ * turned round, naming Shift+Left. Drawn only by a table that reads from its end (`DataTableProps.openAtEnd`).
+ */
+const EARLIER_COLUMNS_LABELS = ["⇧← more", "⇧←", "←"] as const;
+
+/**
+ * The "⇧← more" hint at the left edge of the header while columns are out of view past it, or null: the mirror of
+ * `resolveMoreColumnsHint`. Beside a frozen first column it takes the blank its label leaves at its end, which the
+ * columns slide under; otherwise, or with no such blank, the cells at the edge before the first column shown whole,
+ * which the rows leave blank under it (`reserve`, from that edge). It never hides a column or the frozen label.
+ */
+export function resolveEarlierColumnsHint({
+  columns,
+  columnGap,
+  columnStarts,
+  frozenFirstColumn = false,
+  horizontalPadding,
+  scrollLeft,
+  viewportWidth,
+}: {
+  columns: readonly HintColumn[];
+  columnGap: number;
+  /** Where each column's content starts, from the first column (tableColumnStarts). */
+  columnStarts: readonly number[];
+  frozenFirstColumn?: boolean;
+  horizontalPadding: number;
+  scrollLeft: number;
+  viewportWidth: number;
+}): MoreColumnsHint | null {
+  if (columns.length === 0 || scrollLeft <= 0 || viewportWidth < MORE_COLUMNS_HINT_WIDTH.whole * 2) return null;
+  const frozen = frozenFirstColumn ? columns[0] : undefined;
+  // Where the scrolled columns show from: past a frozen first column and its gap, else the viewport's own edge.
+  const edge = scrollLeft + (frozen ? horizontalPadding + frozen.width + columnGap : 0);
+  let firstWhole = scrollLeft + viewportWidth;
+  let past = false;
+  columns.forEach((column, index) => {
+    if (frozen && index === 0) return;
+    const start = horizontalPadding + (columnStarts[index] ?? 0);
+    if (start >= edge) {
+      firstWhole = Math.min(firstWhole, start);
+      return;
+    }
+    // Figures cut on the left show only the cut mark (`cutColumnText`); text, its first letters.
+    const shown = start + column.width - edge;
+    if (shown <= 0 || (column.align ?? "left") !== "left" || shown < displayWidth(column.label)) past = true;
+  });
+  if (!past) return null;
+  if (frozen) {
+    // In the frozen header's own blank, after its label and a blank, ending where the frozen column does.
+    const end = horizontalPadding + frozen.width;
+    const labelEnd = horizontalPadding + displayWidth(frozen.label);
+    const label = EARLIER_COLUMNS_LABELS.find((candidate) => end - displayWidth(candidate) - 1 >= labelEnd);
+    if (label) return { text: ` ${label}`, left: end - displayWidth(label) - 1, reserve: 0 };
+  }
+  const label = EARLIER_COLUMNS_LABELS.find((candidate) => edge + displayWidth(candidate) + 1 <= firstWhole);
+  return label ? { text: `${label} `, left: edge - scrollLeft, reserve: displayWidth(label) + 1 } : null;
+}
+
+/**
  * How many leading columns a table scrolled to its start shows whole, the
  * rows' cells under the "more ⇧→" hint aside (`resolveMoreColumnsHint`).
  */
@@ -230,14 +289,16 @@ export function columnsShownWhole({
  * Each column's clip at the current scroll, null for a column shown whole.
  * A frozen first column stays, and what slides under it counts as cut on the
  * left. `rightReserve` cells at the right edge show no column (under the
- * "more ⇧→" hint, `resolveMoreColumnsHint`). Null for the whole table when every column is whole or nothing is
- * measured yet.
+ * "more ⇧→" hint, `resolveMoreColumnsHint`), nor do `leftReserve` cells at the left edge, past a frozen first
+ * column (under "⇧← more", `resolveEarlierColumnsHint`). Null for the whole table when every column is whole or
+ * nothing is measured yet.
  */
 export function resolveDataTableColumnClips({
   columnGap,
   columnStarts,
   frozenFirstColumn,
   horizontalPadding,
+  leftReserve = 0,
   rightReserve = 0,
   scrollLeft,
   viewportWidth,
@@ -249,6 +310,8 @@ export function resolveDataTableColumnClips({
   columnStarts: readonly number[];
   frozenFirstColumn: boolean;
   horizontalPadding: number;
+  /** Cells at the left edge of the scrolled columns that show no column. */
+  leftReserve?: number;
   /** Cells at the viewport's right edge that show no column. */
   rightReserve?: number;
   scrollLeft: number;
@@ -264,7 +327,7 @@ export function resolveDataTableColumnClips({
 }): (DataTableColumnClip | null)[] | null {
   if (viewportWidth <= 0 || widths.length === 0) return null;
   const right = scrollLeft + viewportWidth - Math.max(0, rightReserve);
-  const left = frozenFirstColumn ? scrollLeft + horizontalPadding + (widths[0] ?? 0) + columnGap : scrollLeft;
+  const left = (frozenFirstColumn ? scrollLeft + horizontalPadding + (widths[0] ?? 0) + columnGap : scrollLeft) + Math.max(0, leftReserve);
   let cut = false;
   const clips = widths.map((width, index): DataTableColumnClip | null => {
     if (frozenFirstColumn && index === 0) return null;

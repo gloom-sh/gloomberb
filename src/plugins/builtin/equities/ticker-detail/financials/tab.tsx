@@ -6,7 +6,7 @@ import { useOptionalDialog } from "../../../../../ui/dialog";
 import { choiceDialog } from "../../../../../components/ui";
 import { useShortcut } from "../../../../../react/input";
 import { useCallback, useEffect, useMemo, useRef, useState, type SetStateAction } from "react";
-import { usePaneStateValue, usePaneTicker } from "../../../../../state/app/context";
+import { useAppSelector, usePaneStateValue, usePaneTicker } from "../../../../../state/app/context";
 import {
   DataTableView,
   DisclosureMarker,
@@ -28,6 +28,7 @@ import { displayWidth } from "../../../../../utils/format";
 import { FILL_FIELDS, FINANCIAL_VINTAGE_NOTICE, filledPeriodPublications, filledPeriodsNote, financialStatementBasisNote, stalePeriodNote } from "../../../../../utils/financial-statements";
 import { filedFigureSource } from "../../../../../utils/filed-figure-source";
 import { logFailure } from "../../../../../utils/log-failure";
+import { newestPeriodOnRight, periodSlots } from "../../../../../utils/period-columns";
 import {
   FINANCIAL_COL_W,
   financialLabelWidth,
@@ -202,6 +203,8 @@ export function ResolvedFinancialsTab({
   const openSelectedSourcesRef = useRef<(() => void) | null>(null);
   const bodyScrollRef = useRef<ScrollBoxRenderable>(null);
   const headerScrollRef = useRef<ScrollBoxRenderable>(null);
+  // The periods newest first, or with the newest on the right (`newestPeriod`).
+  const newestRight = useAppSelector((state) => newestPeriodOnRight(state.config));
   const { nativePaneChrome } = useUiCapabilities();
   const section = FINANCIAL_SECTIONS[subTabIdx]!;
   const ratioTab = section.kind === "ratio" ? section.tab : null;
@@ -355,16 +358,28 @@ export function ResolvedFinancialsTab({
       event.preventDefault();
       event.stopPropagation();
       setSubTabIdx(Number(keyName) - 1);
-    } else if (allowArrowSubTabNavigation && keyName === "left") {
+    // With the newest on the right, Shift with an arrow goes to the table first (`⇧← more`), below.
+    } else if (allowArrowSubTabNavigation && !(newestRight && event.shift) && keyName === "left") {
       event.preventDefault();
       event.stopPropagation();
       selectAdjacentSubTab(-1);
-    } else if (allowArrowSubTabNavigation && keyName === "right") {
+    } else if (allowArrowSubTabNavigation && !(newestRight && event.shift) && keyName === "right") {
       event.preventDefault();
       event.stopPropagation();
       selectAdjacentSubTab(1);
     }
   }, { phase: "before" });
+  // A table with the newest on the right opens on its newest periods, and Shift with an arrow steps it back to older
+  // ones. With nothing that way to show (every column fits), the key steps the statements, as it always does with the
+  // newest first.
+  useShortcut((event) => {
+    if (event.ctrl || event.meta || event.alt || event.super || event.targetEditable || !event.shift) return;
+    const keyName = event.name || event.key || event.sequence;
+    if (keyName !== "left" && keyName !== "right") return;
+    event.preventDefault();
+    event.stopPropagation();
+    selectAdjacentSubTab(keyName === "left" ? -1 : 1);
+  }, { phase: "after", enabled: focused && newestRight && allowArrowSubTabNavigation });
 
   useEffect(() => {
     if (storedPeriod === "exchange") return;
@@ -426,6 +441,9 @@ export function ResolvedFinancialsTab({
     return financialPeriodWidth(values, periodHeaders, periodEnds.map((end, index) => end && financialPeriodEndLabel(end, growthBases[index])));
   }, [displayStatements, growthBases, periodEnds, periodHeaders, ratioTab, rows, subTab.rows]);
   const tableRows = useMemo<StatementTableRow[]>(() => datedPeriods ? [PERIOD_END_ROW, ...rows] : rows, [datedPeriods, rows]);
+  // Newest first, or oldest first with the newest on the right (`newestPeriod`): each column keeps its place among
+  // the periods newest first (`index`), which its growth, period end and filing are read at.
+  const slots = useMemo(() => periodSlots(displayStatements, newestRight), [displayStatements, newestRight]);
   const columns = useMemo<FinancialTableColumn[]>(() => [
     {
       id: "metric",
@@ -434,29 +452,30 @@ export function ResolvedFinancialsTab({
       width: financialLabelWidth(width, periodWidth, displayStatements.length, nativePaneChrome),
       align: "left",
     },
-    ...displayStatements.map((statement, index): FinancialTableColumn => ({
+    ...slots.map(({ period: statement, index, last }): FinancialTableColumn => ({
       id: `statement:${statement.date}:${index}`,
       kind: "statement",
       statement,
       index,
       filingUrl: financialPeriodFiling(periodFilings, statement, financialColumnPeriod(statement, resolvedPeriod, annualDates))?.url,
-      last: index === displayStatements.length - 1,
+      last,
       label: financialPeriodHeaderLabel(periodHeaders[index]!, periodWidth),
       width: periodWidth,
       align: "right",
       headerColor: statement.date === "TTM" ? colors.textBright : colors.textDim,
     })),
-  ], [annualDates, displayStatements, metricHeader, nativePaneChrome, periodFilings, periodHeaders, periodWidth, resolvedPeriod, width]);
+  ], [annualDates, displayStatements.length, metricHeader, nativePaneChrome, periodFilings, periodHeaders, periodWidth, resolvedPeriod, slots, width]);
   const periodEnd = latestFinancialPeriodEnd(displayStatements);
-  // A report's CSV reads each period's growth in a column of its own (`Q2 FY27 YoY (%)`), its figures as numbers.
-  const growthColumns = useMemo<FinancialTableColumn[]>(() => displayStatements.flatMap((statement, index) => growthBases[index] ? [{
+  // A report's CSV reads each period's growth in a column of its own (`Q2 FY27 YoY (%)`), its figures as numbers,
+  // in the order the periods are drawn.
+  const growthColumns = useMemo<FinancialTableColumn[]>(() => slots.flatMap(({ period: statement, index }) => growthBases[index] ? [{
     id: `growth:${statement.date}:${index}`,
     kind: "growth",
     statement,
     label: `${periodHeaders[index]!.trim()} ${growthBases[index]}`,
     width: FINANCIAL_COL_W,
     align: "right",
-  }] : []), [displayStatements, growthBases, periodHeaders]);
+  }] : []), [growthBases, periodHeaders, slots]);
   // A figure read from the company's own filings opens its source: the filing at its page, or a quarter's two years to date.
   const dialog = useOptionalDialog();
   const rendererHost = useRendererHost();
@@ -623,13 +642,18 @@ export function ResolvedFinancialsTab({
     annualStatements, collapsedGroups, currencies, displayStatements, history.data, history.error, history.loading,
     isValuation, quarterlyStatements, ratioTab, resolvedPeriod, financials, runwayPeriodEnd, runwayFilings,
   ]);
-  // The model's periods: a column the tab has nothing for is left out of it (buildRatioTableModel).
-  const ratioColumns = useMemo<RatioTableColumn[]>(() => [
-    ratioMetricColumn(width),
-    ...(ratioModel?.periods ?? []).flatMap(({ statement }, index) => columns.flatMap((column) => (
-      column.kind === "statement" && column.statement === statement ? [{ ...column, index }] : []
-    ))),
-  ], [columns, ratioModel, width]);
+  // The model's periods, in the order the statement columns are drawn: a column the tab has nothing for is left out
+  // of it (buildRatioTableModel), and each reads its cells at its place among the model's periods.
+  const ratioColumns = useMemo<RatioTableColumn[]>(() => {
+    const periods = ratioModel?.periods ?? [];
+    return [
+      ratioMetricColumn(width),
+      ...columns.flatMap((column) => {
+        const index = column.kind === "statement" ? periods.findIndex(({ statement }) => statement === column.statement) : -1;
+        return column.kind === "statement" && index >= 0 ? [{ ...column, index }] : [];
+      }),
+    ];
+  }, [columns, ratioModel, width]);
 
   // The Balance Sheet and Liquidity show cash, which an offering filed since the latest balance sheet is not in yet.
   // Years filled from the listing's exchange, with the lines this table shows.
@@ -658,10 +682,10 @@ export function ResolvedFinancialsTab({
     [displayStatements, notInYet, resolvedPeriod, subTab, trailingNotInYet, yearEndMonth],
   );
   const blankRatioLine = ratioModel ? blankRatioPeriodsNote(ratioModel, resolvedPeriod, yearEndMonth) : null;
-  // EPS and share counts moved across a split no filing reflects yet, and when the first valuation column is priced.
+  // EPS and share counts moved across a split no filing reflects yet, and when the newest valuation column is priced.
   const tradingBasisLine = useMemo(() => statementTradingBasisNote(displayStatements), [displayStatements]);
   const priceStamp = isValuation && ratioModel?.periods[0]?.marketCap !== undefined ? regularSessionValuationStamp(financials?.quote) : null;
-  const priceLine = priceStamp ? valuationColumnsPriceNote(priceStamp) : null;
+  const priceLine = priceStamp ? valuationColumnsPriceNote(priceStamp, newestRight) : null;
   // `fn DES --tab financials` is dated by the newest period the table shows, as `fn FA` is, not by the quote; a
   // valuation tab names the price its first column is read at beside it, and says, as `fn FA` does, that the
   // periods are as restated.
@@ -775,7 +799,8 @@ export function ResolvedFinancialsTab({
             ["Currency", comparisonCurrency ?? "per column"],
             ...(periodEnd ? [["As of", periodEnd]] : []),
           ]}
-          resetScrollKey={`${resolvedPeriod}:${section.key}:${displayStatements.length}`}
+          resetScrollKey={`${resolvedPeriod}:${section.key}:${displayStatements.length}:${newestRight ? "right" : "left"}`}
+          openAtEnd={newestRight}
           rootBefore={queryBar(comparisonCurrency ?? "")}
         />
       ) : (<PaneLinkMenu>
@@ -787,7 +812,7 @@ export function ResolvedFinancialsTab({
           headerScrollId={headerScrollId}
           bodyScrollId={bodyScrollId}
           columns={columns}
-          // Fiscal periods, oldest to newest: an axis, not columns to arrange.
+          // Fiscal periods, newest first or, with the newest on the right, oldest first: an axis, not columns to arrange.
           columnReorder={false}
           items={tableRows}
           // The cursor walks the statement's lines; the period ends are part of the heading.
@@ -826,7 +851,9 @@ export function ResolvedFinancialsTab({
               ? [[`Issuer filing for ${financialPeriodEnd(column.statement)}`, column.filingUrl]] : []),
           ]}
           showHorizontalScrollbar
-          resetScrollKey={`${resolvedPeriod}:${subTab.key}:${displayStatements.length}`}
+          resetScrollKey={`${resolvedPeriod}:${subTab.key}:${displayStatements.length}:${newestRight ? "right" : "left"}`}
+          // With the newest on the right, it opens on the newest periods.
+          openAtEnd={newestRight}
           rootBefore={queryBar("")}
         />
       </PaneLinkMenu>)}
