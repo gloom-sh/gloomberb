@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, test } from "bun:test";
+import { afterEach, describe, expect, jest, test } from "bun:test";
 import { Window } from "happy-dom";
 import { createRoot } from "react-dom/client";
 import { act, useCallback, useState, type ComponentType, type ReactNode } from "react";
@@ -316,13 +316,21 @@ describe("periods with the newest on the right", () => {
         items={funds} getItemKey={(row) => row.id} selection={{ kind: "index", selectedIndex: 0, onChange: noop }}
         renderCell={(row, column) => ({ text: column.id === "fund" ? row.name : column.id.startsWith("return") ? "1.0%" : "x" })} />;
     }
-    await renderWorkspace(undefined, undefined, undefined, Performance);
-    await tui.waitForFrameToContain("Q4 2025");
-    expect(tui.frame()).toContain(EARLIER);
-    expect(tui.frame()).toContain("ALPHA FUND");
-    expect(tui.frame()).not.toContain("CIK");
-    await press(shiftLeft);
-    expect(tui.frame()).toContain(LATER);
+    jest.useFakeTimers();
+    try {
+      await renderWorkspace(undefined, undefined, undefined, Performance);
+      await tui.waitForFrameToContain("Q4 2025");
+      expect(tui.frame()).toContain(EARLIER);
+      expect(tui.frame()).toContain("ALPHA FUND");
+      expect(tui.frame()).not.toContain("CIK");
+      await press(shiftLeft);
+      expect(tui.frame()).toContain(LATER);
+      await act(async () => { jest.advanceTimersByTime(450); });
+      await tui.renderFrames();
+      expect(tui.frame()).toContain(LATER);
+    } finally {
+      jest.useRealTimers();
+    }
   });
 
   test("on the desktop, Shift+Left draws the periods its fit left out, Shift+Right from where its steps stop fits it again, and back on the left it opens on its first column", async () => {
