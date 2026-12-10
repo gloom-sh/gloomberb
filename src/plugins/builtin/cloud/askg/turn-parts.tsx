@@ -3,12 +3,13 @@ import { Spinner, Prose } from "../../../../components";
 import { quoteBlockStyle, terminalAccentTint } from "../../../../components/ui/quote";
 import { useThemeColors } from "../../../../theme/theme-context";
 import { Box, Text, TextAttributes, useUiCapabilities } from "../../../../ui";
-import { ASK_PROSE_STYLE, ASK_QUESTION_STYLE, useAskFullView } from "./full-view-layout";
+import { ASK_PROSE_STYLE, askQuestionStyle, useAskFullView } from "./full-view-layout";
 import type { ASKGTurn } from "./model";
 
 /**
  * The question as it was asked, set apart from the answer under it as a quote is: a rule down its left
- * edge in the accent and a faint band of it. The Ask tab sets it as the title of what answers it.
+ * edge in the accent and a faint band of it. The Ask tab sets it as the title of what answers it, in a size
+ * that fits how much was asked (`askQuestionStyle`).
  */
 export function TurnQuestion({ text, width }: { text: string; width: number }) {
   const colors = useThemeColors();
@@ -17,7 +18,7 @@ export function TurnQuestion({ text, width }: { text: string; width: number }) {
   if (!text.trim()) return null;
   if (fullView) {
     return (
-      <Box data-gloom-role="askg-question" data-gloom-selectable="true" style={ASK_QUESTION_STYLE}>
+      <Box data-gloom-role="askg-question" data-gloom-selectable="true" style={askQuestionStyle(text)}>
         <Prose text={text} width={width} color={colors.textBright} figures={false} />
       </Box>
     );

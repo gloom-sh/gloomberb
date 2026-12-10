@@ -114,7 +114,7 @@ import {
   keepsPaneAttachmentLocal,
   type ASKGAttachedPane,
 } from "./pane-attachment";
-import { askAccountTickers, askHiddenBrokerScope } from "./broker-scope";
+import { askAccountTickers, askHiddenBrokerScope, askOwnsWorkspace } from "./broker-scope";
 import {
   ATTACH_PANE_KEY,
   AttachedPaneBlock,
@@ -124,8 +124,11 @@ import {
 import { ASKGConversationSidebar } from "./sidebar";
 import { ASKG_FULL_VIEW_PANE_ID, askFullViewOffered, setAskFullViewAttention } from "./full-view";
 import { ASK_PROFILE_CLOUD_PLUGIN_ID, ASK_PROFILE_SETTING, askProfile, hasUnownedAskProfile, saveAskProfile } from "./profile";
-import { askgStarters } from "./starters";
-import { askgNames, askgSignals, firstLookRequests, type ASKGSignal } from "./signals";
+import { askgStarterCards, askgStarters, type AskStarter } from "./starters";
+import { askgFirstLookNames, askgNames, askgSignals, firstLookRequests, type ASKGSignal } from "./signals";
+import { ASK_ASKED_NAMES_SETTING, askedInTitles, rememberAsked, storedAsked, turnSubjects, type AskedName } from "./asked";
+import { ASK_MARKET_INDEX, ASK_MARKET_NAMES } from "./market-names";
+import { useAccountWorkspaceOwner } from "../../../../sync/react";
 import { ASK_SIGNAL_FEED_SETTING, loadAskSignalFeed, type AskFeedCard } from "./signal-feed";
 import { ASK_POSITIONS_CARD_SETTING, AskFirstLook, type AskPositionsOffer } from "./first-look";
 import { AskDataExplainedDialog } from "./data-explained";
@@ -142,6 +145,8 @@ import {
   AskFullViewFrame,
   AskRail,
   AskSendControl,
+  askFieldHeight,
+  askTitleRepeatsQuestion,
   useAskFullView,
 } from "./full-view-layout";
 import {
@@ -253,6 +258,8 @@ const NO_FEED: readonly AskFeedCard[] = [];
 /** How long an answer of the signal feed stands before the first look asks again: the stories behind it change a few times a day. */
 const SIGNAL_FEED_EVERY_MS = 30 * 60_000;
 const NO_NAMES: Array<{ symbol: string; name: string | null }> = [];
+const NO_ASKED: AskedName[] = [];
+const ASK_MARKET = { index: ASK_MARKET_INDEX, names: ASK_MARKET_NAMES };
 /** Positions imported from the tab's first look need no pane shown: its names and signals follow the profile. */
 function ignoreImported(): void {}
 
@@ -768,6 +775,44 @@ export function ASKGPane(props: PaneProps) {
   return <ASKGAccountPane key={version} {...props} cloudSession={getVerifiedCloudSession()} />;
 }
 
+/**
+ * The cards of one request to the signal feed (signal-feed.ts): asked with the tickers alone, while the first look has
+ * the keyboard. An answer stands for half an hour, so coming back to the tab does not ask again.
+ */
+function useAskSignalFeed(body: string | null, reads: boolean, cloudSession: VerifiedCloudSession | null): readonly AskFeedCard[] {
+  const [answer, setAnswer] = useState<{ body: string; at: number; cards: readonly AskFeedCard[] } | null>(null);
+  const answerRef = useRef(answer);
+  answerRef.current = answer;
+  useEffect(() => {
+    if (!body || !cloudSession) {
+      setAnswer(null);
+      return;
+    }
+    if (!reads) return;
+    const abort = new AbortController();
+    const read = () => {
+      if (cloudSession.signal.aborted) return;
+      const held = answerRef.current;
+      if (held && held.body === body && Date.now() - held.at < SIGNAL_FEED_EVERY_MS) return;
+      loadAskSignalFeed(body, abort.signal).then((cards) => {
+        if (!abort.signal.aborted) setAnswer({ body, at: Date.now(), cards });
+      }, (error: unknown) => {
+        if (abort.signal.aborted) return;
+        // What was shown stays, and the next try waits as long as after an answer.
+        setAnswer({ body, at: Date.now(), cards: held?.body === body ? held.cards : NO_FEED });
+        logFailure("cloud.askg.first-look", "Reading the signals in the first look's names failed")(error);
+      });
+    };
+    read();
+    const timer = setInterval(read, FIRST_LOOK_PRICES_EVERY_MS);
+    return () => {
+      abort.abort();
+      clearInterval(timer);
+    };
+  }, [body, cloudSession, reads]);
+  return answer && answer.body === body ? answer.cards : NO_FEED;
+}
+
 function ASKGAccountPane({ paneId, focused, width, height, cloudSession }: PaneProps & { cloudSession: VerifiedCloudSession | null }) {
   const { nativePaneChrome } = useUiCapabilities();
   const fullView = !!nativePaneChrome && paneId === ASKG_FULL_VIEW_PANE_ID;
@@ -958,16 +1003,54 @@ function ASKGAccountPane({ paneId, focused, width, height, cloudSession }: PaneP
   // Ask goes without a broker account kept on this device, and so does its first look: the names it lists, the signals it
   // finds and the tickers it sends for them are the ones Ask may see (broker-scope.ts).
   const brokerAccounts = useAppSelector((appState) => appState.brokerAccounts);
+  // A manual portfolio, a watchlist and a search carry no account's name: they count as this account's on a device whose
+  // workspace is this account's (account-workspace.ts), and never on one another account or nobody has taken.
+  const workspaceOwner = useAccountWorkspaceOwner(getSharedRegistry()?.persistence?.pluginState);
+  const ownsWorkspace = askOwnsWorkspace(cloudSession?.accountId, workspaceOwner);
   const askTickers = useMemo(
     () => askAccountTickers(
       profileTickers.values(),
       { brokerInstances: config.brokerInstances, portfolios: config.portfolios },
-      { brokerAccounts, accountId: cloudSession?.accountId },
+      { brokerAccounts, accountId: cloudSession?.accountId, workspaceOwner },
     ),
-    [brokerAccounts, cloudSession?.accountId, config.brokerInstances, config.portfolios, profileTickers],
+    [brokerAccounts, cloudSession?.accountId, config.brokerInstances, config.portfolios, profileTickers, workspaceOwner],
   );
   const [signalFeedOn, setSignalFeedOn] = usePluginConfigState<boolean>(ASK_SIGNAL_FEED_SETTING, true);
-  const lookups = useMemo(() => firstLookRequests(fullView && signalFeedOn, askTickers), [askTickers, fullView, signalFeedOn]);
+  // What the first look reads (signals.ts): the account's names, what it asked about and opened last, then the market's.
+  const recentTickers = useAppSelector((appState) => appState.recentTickers);
+  const [askedStored, setAskedStored] = usePluginConfigState<AskedName[]>(ASK_ASKED_NAMES_SETTING, NO_ASKED);
+  const askNames = useMemo(() => {
+    const now = Date.now();
+    if (!fullView) return askgFirstLookNames({ account: askTickers, now });
+    const mine = new Set(askTickers.map((ticker) => ticker.metadata.ticker));
+    // A name held only where Ask may not look is not read because it was opened either.
+    const readable = (symbol: string) => {
+      const record = profileTickers.get(symbol);
+      return record && (mine.has(symbol) || !record.metadata.positions.some((position) => position.shares !== 0)) ? record : undefined;
+    };
+    const remembered = ownsWorkspace && signalFeedOn ? storedAsked(askedStored, now) : NO_ASKED;
+    const kept = new Set(remembered.map((entry) => entry.symbol));
+    const titled = ownsWorkspace && signalFeedOn
+      ? askedInTitles(conversations.conversations, [...profileTickers.values(), ...ASK_MARKET_NAMES], [...askTickers, ...ASK_MARKET_NAMES], now)
+        .filter((entry) => !kept.has(entry.symbol))
+      : NO_ASKED;
+    return askgFirstLookNames({
+      account: askTickers,
+      asked: [...remembered, ...titled].sort((a, b) => b.at - a.at),
+      recent: ownsWorkspace ? recentTickers.filter((symbol) => readable(symbol)) : [],
+      recordOf: (symbol) => profileTickers.get(symbol),
+      market: ASK_MARKET_NAMES,
+      now,
+    });
+    // Read again with the first look's clock, so a question a month old stops counting on a tab left open.
+  }, [askTickers, askedStored, conversations.conversations, firstLookTick, fullView, ownsWorkspace, profileTickers, recentTickers, signalFeedOn]);
+  const lookups = useMemo(() => firstLookRequests(fullView && signalFeedOn, askNames, ASK_MARKET_NAMES), [askNames, fullView, signalFeedOn]);
+  // Off, the names asked about are not kept either, and on, none is kept past its month: what Ask sends says both.
+  useEffect(() => {
+    if (!ownsWorkspace || !Array.isArray(askedStored) || askedStored.length === 0) return;
+    const kept = signalFeedOn ? storedAsked(askedStored, Date.now()) : NO_ASKED;
+    if (kept.length !== askedStored.length) setAskedStored(kept);
+  }, [askedStored, firstLookTick, ownsWorkspace, setAskedStored, signalFeedOn]);
   const [firstLookPrices, setFirstLookPrices] = useState(0);
   const readsFirstLook = firstLook && focused;
   useEffect(() => {
@@ -988,40 +1071,10 @@ function ASKGAccountPane({ paneId, focused, width, height, cloudSession }: PaneP
       clearInterval(timer);
     };
   }, [cloudSession, lookups, readsFirstLook]);
-  // The signals from Gloom's data (signal-feed.ts): asked with the tickers alone, while the first look has the keyboard and
-  // unless the person turned them off. An answer stands for half an hour, so coming back to the tab does not ask again.
-  const [signalFeed, setSignalFeed] = useState<{ body: string; at: number; cards: readonly AskFeedCard[] } | null>(null);
-  const signalFeedBody = lookups?.feedBody ?? null;
-  const signalFeedRef = useRef(signalFeed);
-  signalFeedRef.current = signalFeed;
-  useEffect(() => {
-    if (!signalFeedBody || !cloudSession) {
-      setSignalFeed(null);
-      return;
-    }
-    if (!readsFirstLook) return;
-    const abort = new AbortController();
-    const read = () => {
-      if (cloudSession.signal.aborted) return;
-      const held = signalFeedRef.current;
-      if (held && held.body === signalFeedBody && Date.now() - held.at < SIGNAL_FEED_EVERY_MS) return;
-      loadAskSignalFeed(signalFeedBody, abort.signal).then((cards) => {
-        if (!abort.signal.aborted) setSignalFeed({ body: signalFeedBody, at: Date.now(), cards });
-      }, (error: unknown) => {
-        if (abort.signal.aborted) return;
-        // What was shown stays, and the next try waits as long as after an answer.
-        setSignalFeed({ body: signalFeedBody, at: Date.now(), cards: held?.body === signalFeedBody ? held.cards : NO_FEED });
-        logFailure("cloud.askg.first-look", "Reading the signals in the profile's names failed")(error);
-      });
-    };
-    read();
-    const timer = setInterval(read, FIRST_LOOK_PRICES_EVERY_MS);
-    return () => {
-      abort.abort();
-      clearInterval(timer);
-    };
-  }, [cloudSession, readsFirstLook, signalFeedBody]);
-  const signalFeedCards = signalFeed && signalFeed.body === signalFeedBody ? signalFeed.cards : NO_FEED;
+  // The signals from Gloom's data (signal-feed.ts), for the person's names and for the market's: two answers, read as one.
+  const ownFeed = useAskSignalFeed(lookups?.feedBody ?? null, readsFirstLook, cloudSession);
+  const marketFeed = useAskSignalFeed(lookups?.marketBody ?? null, readsFirstLook, cloudSession);
+  const signalFeedCards = useMemo(() => (marketFeed.length > 0 ? [...ownFeed, ...marketFeed] : ownFeed), [marketFeed, ownFeed]);
   const firstLookOffer = useMemo(() => {
     const appState = getAppState();
     const coordinator = getSharedMarketDataCoordinator();
@@ -1032,21 +1085,27 @@ function ASKGAccountPane({ paneId, focused, width, height, cloudSession }: PaneP
       return coordinator ? resolveEntryData(coordinator.getQuoteEntry({ symbol, exchange })) : null;
     };
     const now = Date.now();
-    return {
-      starters: askgStarters({ config: appState.config, tickers: askTickers, activeSymbol, quoteOf, now, cards: fullView }),
-      // Signals and names are the tab's: a pane's first look has no room for them.
-      signals: fullView
-        ? askgSignals({
-          tickers: askTickers,
-          quoteOf,
-          nextEarningsOf: (ticker) => appState.financials.get(ticker.metadata.ticker)?.nextEarnings ?? null,
-          now,
-          feed: signalFeedCards,
-        })
-        : NO_SIGNALS,
-      names: fullView ? askgNames(askTickers) : NO_NAMES,
-    };
-  }, [activeSymbol, askTickers, config.watchlists, firstLook, firstLookPrices, firstLookTick, focused, fullView, getAppState, signalFeedCards]);
+    // Signals and names are the tab's: a pane's first look has no room for them.
+    const signals = fullView
+      ? askgSignals({
+        names: askNames,
+        quoteOf,
+        nextEarningsOf: (ticker) => appState.financials.get(ticker.metadata.ticker)?.nextEarnings ?? null,
+        now,
+        feed: signalFeedCards,
+      })
+      : NO_SIGNALS;
+    const source = { config: appState.config, tickers: askTickers, activeSymbol, quoteOf, now };
+    const starters: AskStarter[] = fullView
+      ? askgStarterCards({
+        ...source,
+        recordOf: (symbol) => appState.tickers.get(symbol),
+        market: ASK_MARKET,
+        taken: new Set(signals.map((signal) => signal.symbol.toUpperCase())),
+      })
+      : askgStarters(source).map((question) => ({ question }));
+    return { starters, signals, names: fullView ? askgNames(askNames) : NO_NAMES };
+  }, [activeSymbol, askNames, askTickers, config.watchlists, firstLook, firstLookPrices, firstLookTick, focused, fullView, getAppState, signalFeedCards]);
   // A profile that holds nothing, in any account, is told what its positions would add (first-look.tsx), until it holds
   // something or the person hides the card. Not before the profile is read, when every profile looks empty.
   const profileRead = useAppSelector((appState) => appState.initialized);
@@ -1064,7 +1123,7 @@ function ASKGAccountPane({ paneId, focused, width, height, cloudSession }: PaneP
       ? { onConnect: offersBroker ? startBrokerAdd : null, onImport: positionsImport.start, onHide: () => setPositionsCardOn(false) }
       : null
   ), [fullView, holdsNothing, offersBroker, positionsCardOn, positionsImport.start, profileRead, setPositionsCardOn]);
-  const profileExamples = firstLookOffer.starters;
+  const profileExamples = useMemo(() => firstLookOffer.starters.map((starter) => starter.question), [firstLookOffer.starters]);
   // With a pane attached, the question in the field is about it; the examples are not.
   const examples = attached ? NO_EXAMPLES : profileExamples;
 
@@ -1324,9 +1383,18 @@ function ASKGAccountPane({ paneId, focused, width, height, cloudSession }: PaneP
     const finished = wasRunningRef.current && !running;
     wasRunningRef.current = running;
     if (finished) askgConversationListStore.refresh();
+    // The names the answer was about are read by the first look from now on (asked.ts), unless Data Signals is off.
+    if (finished && ownsWorkspace && signalFeedOn) {
+      const last = controller.getState().turns.at(-1);
+      const subjects = last ? turnSubjects(last) : [];
+      if (subjects.length > 0) {
+        const now = Date.now();
+        setAskedStored((stored) => rememberAsked(storedAsked(stored, now), subjects, now));
+      }
+    }
     // The Ask tab says so when its answer came in while a layout was on screen.
     if (finished && fullView && !focusedRef.current) setAskFullViewAttention(true);
-  }, [cloudSession, fullView, running]);
+  }, [cloudSession, controller, fullView, ownsWorkspace, running, setAskedStored, signalFeedOn]);
   // So does an approval that waits there; looking at the tab clears the mark.
   useEffect(() => {
     if (!fullView || !cloudSession || cloudSession.signal.aborted) return;
@@ -1764,10 +1832,12 @@ function ASKGAccountPane({ paneId, focused, width, height, cloudSession }: PaneP
     const textWidth = Math.max(8, room - (nativePaneChrome ? 6 : 5));
     return Math.min(MAX_COMPOSER_LINES, Math.max(1, wrapTextLines(inputValue, textWidth).length));
   }, [fullView, inputValue, nativePaneChrome, sidebarWidth, width]);
-  // The tab's first look opens on a field with room to write a question out; a conversation's is one line until it is not.
+  // The tab's field is one line until the question is longer, in type the tab sets (full-view-layout.tsx); in cells it
+  // takes a line more than its text on the first look, where the type is larger.
   const firstLookField = fullView && state.turns.length === 0;
-  const composerHeight = nativePaneChrome ? Math.max(draftLines, firstLookField ? 3 : 1) + (fullView && !firstLookField ? 1 : 2) : draftLines;
-  const composerBlockHeight = nativePaneChrome ? composerHeight : composerHeight + 2;
+  const composerCells = nativePaneChrome ? draftLines + (firstLookField || !fullView ? 2 : 1) : draftLines;
+  const composerHeight = fullView ? askFieldHeight(draftLines) : composerCells;
+  const composerBlockHeight = nativePaneChrome ? composerCells : composerCells + 2;
   // The conversation keeps a readable slice no matter what else is open.
   const confirmationPreview = confirmation
     ? confirmationPreviewRows(confirmation, height - composerBlockHeight - attachedHeight - confirmationBlockHeight(0) - 6)
@@ -2270,10 +2340,9 @@ function ASKGAccountPane({ paneId, focused, width, height, cloudSession }: PaneP
       ]}
       onSubmit={submitInput}
       wrapText
-      // The Ask tab draws the field's surface. Its one control, which sends or stops, ends the field in a
-      // conversation and sits in the field's foot on the first look.
+      // The Ask tab draws the field's surface. Its one control, which sends or stops, ends the field.
       bare={fullView}
-      accessory={fullView && state.turns.length > 0 ? sendControl : undefined}
+      accessory={fullView ? sendControl : undefined}
     />
   );
 
@@ -2309,7 +2378,7 @@ function ASKGAccountPane({ paneId, focused, width, height, cloudSession }: PaneP
         )}
         railShown={railShown}
         railFits={railFits}
-        conversationTitle={openSummary ? askgConversationLabel(openSummary) : null}
+        conversationTitle={openSummary && !askTitleRepeatsQuestion(openSummary.title, state.turns[0]?.prompt) ? askgConversationLabel(openSummary) : null}
         onToggleRail={toggleRail}
         onNew={newConversation}
         onExplain={explainData}
@@ -2345,7 +2414,6 @@ function ASKGAccountPane({ paneId, focused, width, height, cloudSession }: PaneP
         prompts={prompts}
         field={composer}
         fieldFocused={inputFocused && focused}
-        send={sendControl}
         caption={lowQuota
           ? (quota === 0 ? "No questions left today" : `${quota} ${quota === 1 ? "question" : "questions"} left today`)
           : null}

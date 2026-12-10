@@ -33,7 +33,9 @@ import { askgConversationListStore } from "./conversation-store";
 import { askProfile, ASK_PROFILE_CLOUD_PLUGIN_ID, ASK_PROFILE_SETTING, saveAskProfile } from "./profile";
 import { askAccountTickers, askHiddenBrokerScope } from "./broker-scope";
 import { feedRequestBody } from "./signal-feed";
-import { askgFeedTickers, askgSignals, firstLookRequests } from "./signals";
+import { askgFirstLookNames, askgSignals, firstLookRequests } from "./signals";
+import { askedInTitles, rememberAsked, storedAsked, turnSubjects } from "./asked";
+import { ASK_MARKET_NAMES } from "./market-names";
 import type { Quote } from "../../../../types/financials";
 import type { TickerRecord } from "../../../../types/ticker";
 import { attachPane, attachedPaneContext } from "./pane-attachment";
@@ -526,6 +528,7 @@ test("keeps device-only accounts, portfolios and attachments out of Ask context 
     { id: "shared-positions", name: "Shared positions", currency: "USD", brokerInstanceId: "shared", brokerAccountId: "shared-account", cloudAccountId: "owner" },
     { id: "manual-positions", name: DEVICE_ONLY_ACCOUNT.name, currency: "USD" },
     { id: "other-positions", name: "Other account", currency: "USD", cloudAccountId: "other" },
+    { id: "manager", name: "A manager's filing", currency: "USD", importedFrom: { kind: "13f", cik: "1", name: "Manager", period: "2026-09-30", filed: "2026-11-14", weights: {} } },
   ];
   config.watchlists = [{ id: "watchlist", name: "Profile list" }];
   const context = buildASKGUserData({ config, accountId: "owner", brokerAccounts: {
@@ -564,17 +567,80 @@ test("keeps device-only accounts, portfolios and attachments out of Ask context 
     ticker("OTHER", [{ portfolio: "other-positions", shares: 5, broker: "manual" }]),
     ticker("WATCHED", [], ["watchlist"]),
     ticker("MINE", [{ portfolio: "shared-positions", shares: 5, broker: "ibkr" }]),
+    ticker("FILED", [{ portfolio: "manager", shares: 5, broker: "manual" }]),
   ];
+  const now = Date.UTC(2026, 11, 10);
+  const read = (account: TickerRecord[], more: Partial<Parameters<typeof askgFirstLookNames>[0]> = {}) => askgFirstLookNames({ account, now, ...more });
+  const sent = (names: ReturnType<typeof read>) => firstLookRequests(true, names)?.instruments.map((instrument) => instrument.symbol);
+  // A device nobody's account has taken, or another account's: only what carries this account's name.
   const visible = askAccountTickers(tickers, config, { accountId: "owner" });
-  expect(firstLookRequests(false, visible)).toBeNull();
-  const lookups = firstLookRequests(true, visible)!;
+  expect(firstLookRequests(false, read(visible))).toBeNull();
+  const lookups = firstLookRequests(true, read(visible))!;
   expect(lookups.instruments).toEqual([{ symbol: "MINE", exchange: "NASDAQ" }]);
   expect(JSON.parse(lookups.feedBody!)).toEqual({
     tickers: [{ symbol: "MINE", exchange: "NASDAQ" }],
   });
   expect(askAccountTickers(tickers, config, {})).toEqual([]);
-  expect(firstLookRequests(true, askAccountTickers(tickers, config, { accountId: "other" }))?.instruments)
-    .toEqual([{ symbol: "OTHER", exchange: "NASDAQ" }]);
+  expect(askAccountTickers(tickers, config, { workspaceOwner: "owner" })).toEqual([]);
+  expect(sent(read(askAccountTickers(tickers, config, { accountId: "other" })))).toEqual(["OTHER"]);
+  expect(sent(read(askAccountTickers(tickers, config, { accountId: "owner", workspaceOwner: "other" })))).toEqual(["MINE"]);
+  // On a device whose workspace is this account's, a manual portfolio and a watchlist are the account's too: holdings
+  // first, then watched names. A device-only account's holdings, another account's and a manager's filing stay out.
+  const mine = askAccountTickers(tickers, config, { accountId: "owner", workspaceOwner: "owner" });
+  expect(sent(read(mine))).toEqual(["LEGACY", "MINE", "BOTH", "WATCHED"]);
+  expect(mine.find((entry) => entry.metadata.ticker === "BOTH")?.metadata.positions).toEqual([]);
+  // What was asked about comes after holdings, for a month; what was opened after watched names; the market's names
+  // last, and never one the person already has. Off, nothing is asked for.
+  const full = read(mine, {
+    asked: [{ symbol: "ASKED", at: now - 86_400_000 }, { symbol: "MINE", at: now }, { symbol: "STALE", at: now - 40 * 86_400_000 }],
+    recent: ["OPENED", "WATCHED", "UNKNOWN"],
+    recordOf: (symbol) => (symbol === "OPENED" ? ticker("OPENED", [deviceOnly]) : undefined),
+    market: [ticker("NVDA", []), ticker("mine", [])],
+  });
+  expect(full.map((name) => [name.ticker.metadata.ticker, name.tie])).toEqual([
+    ["LEGACY", "held"], ["MINE", "held"], ["ASKED", "asked"], ["BOTH", "watched"], ["WATCHED", "watched"], ["OPENED", "recent"], ["NVDA", "market"],
+  ]);
+  expect(full.find((name) => name.tie === "recent")?.ticker.metadata.positions).toEqual([]);
+  expect(firstLookRequests(false, full, ASK_MARKET_NAMES)).toBeNull();
+  // The market's names are asked about in a request of their own, the same whatever the person has; theirs names no other.
+  const both = firstLookRequests(true, read(mine, { market: ASK_MARKET_NAMES, asked: [{ symbol: "NVDA", at: now }] }), ASK_MARKET_NAMES)!;
+  expect(JSON.parse(both.feedBody!).tickers.map((entry: { symbol: string }) => entry.symbol)).toEqual(["LEGACY", "MINE", "NVDA", "BOTH", "WATCHED"]);
+  expect(both.marketBody).toBe(firstLookRequests(true, read([]), ASK_MARKET_NAMES)!.marketBody);
+  expect(JSON.parse(both.marketBody!).tickers.slice(0, 2)).toEqual([{ symbol: "ES=F", exchange: "CME" }, { symbol: "NQ=F", exchange: "CME" }]);
+  expect(both.instruments.map((instrument) => instrument.symbol).slice(0, 6)).toEqual(["LEGACY", "MINE", "NVDA", "BOTH", "WATCHED", "ES=F"]);
+  expect(firstLookRequests(true, read([]), ASK_MARKET_NAMES)!.feedBody).toBeNull();
+});
+
+test("the names Ask remembers are the ones a finished answer read, and a title's only when written as one", () => {
+  const now = Date.UTC(2026, 11, 10);
+  const tool = (args: Record<string, unknown>) => ({ toolCallId: "t", name: "quote", argumentSummary: "", args, writeTier: "read", origin: "server", status: "complete", requiresConfirmation: false });
+  const turn = (prompt: string, tools: ReturnType<typeof tool>[], status = "complete") => ({ prompt, tools, status }) as unknown as Parameters<typeof turnSubjects>[0];
+  expect(turnSubjects(turn("How is nvda against AMD?", [
+    tool({ symbol: "amd", range: "1Y" }), tool({ symbols: ["NVDA", "AMD", "TSM"] }), tool({ tickers: [{ symbol: "0700", exchange: "hkex" }] }),
+    tool({ symbol: "NVDA  270115C00150000" }), tool({ query: "MSFT" }),
+  ]))).toEqual([{ symbol: "AMD" }, { symbol: "NVDA" }, { symbol: "TSM" }, { symbol: "0700", exchange: "HKEX" }]);
+  // An answer still coming in adds nothing, and one that read a whole list adds only the names its question names.
+  expect(turnSubjects(turn("NVDA?", [tool({ symbol: "NVDA" })], "streaming"))).toEqual([]);
+  const list = ["A1", "B1", "C1", "D1", "E1", "F1", "G1", "H1", "NVDA"];
+  expect(turnSubjects(turn("How is my portfolio doing, and NVDA?", [tool({ symbols: list })]))).toEqual([{ symbol: "NVDA" }]);
+
+  const kept = rememberAsked([{ symbol: "AMD", at: now - 5 * 86_400_000 }, { symbol: "OLD", at: now - 31 * 86_400_000 }], [{ symbol: "NVDA" }, { symbol: "AMD" }], now);
+  expect(kept).toEqual([{ symbol: "NVDA", at: now }, { symbol: "AMD", at: now }]);
+  expect(storedAsked([{ symbol: "nvda", at: now }, { symbol: "TSM" }, "AMD", null, { symbol: "MSFT", exchange: "NASDAQ", at: now - 1 }], now))
+    .toEqual([{ symbol: "MSFT", exchange: "NASDAQ", at: now - 1 }]);
+
+  const record = (symbol: string, name: string): TickerRecord => ({
+    metadata: { ticker: symbol, exchange: "NASDAQ", currency: "USD", name, portfolios: [], watchlists: [], positions: [], custom: {}, tags: [] },
+  });
+  const known = [record("NVDA", "NVIDIA Corporation"), record("IT", "Gartner, Inc."), record("ALL", "Allstate"), record("SQ", "Block, Inc."), record("PLTR", "Palantir Technologies Inc.")];
+  const at = new Date(now - 86_400_000).toISOString();
+  const titled = (title: string, lastMessageAt = at) => ({ title, lastMessageAt });
+  expect(askedInTitles([
+    titled("Is IT spending slowing for ALL the big US banks, and is it a block for $SQ?"),
+    titled("what moved nvidia and palantir technologies this week"),
+    titled("Why is NVDA down?", new Date(now - 40 * 86_400_000).toISOString()),
+    titled("nvda vs amd"),
+  ], known, known, now).map((entry) => entry.symbol).sort()).toEqual(["NVDA", "PLTR", "SQ"]);
 });
 
 test("the Ask tab's signals name each holding for what it is, and a price move for the session it belongs to", () => {
@@ -587,7 +653,7 @@ test("the Ask tab's signals name each holding for what it is, and a price move f
   const option = held("IBIT  281215C00030000", "", { assetCategory: "OPT" });
   // The feed is told a symbol and an exchange: a broker's bare SOL is a coin and not the company with that ticker, an
   // option is the fund under it, and a listing named only by its routing is sent as nothing it may not be.
-  expect(JSON.parse(feedRequestBody(askgFeedTickers([
+  expect(JSON.parse(feedRequestBody([
     held("SOL", "", { assetCategory: "CRYPTO" }),
     held("BTC-USD", "CCC", { assetCategory: "CRYPTOCURRENCY" }),
     option,
@@ -595,7 +661,7 @@ test("the Ask tab's signals name each holding for what it is, and a price move f
     held("AAPL", "SMART"),
     held("MC", "SMART", { currency: "EUR" }),
     held("SAP", "SMART", { currency: "EUR", broker_contracts: [{ brokerId: "ibkr", symbol: "SAP", exchange: "SMART", primaryExchange: "IBIS", currency: "EUR" }] }),
-  ]))!).tickers).toEqual([
+  ])!).tickers).toEqual([
     { symbol: "SOL-USD", exchange: "CCC" }, { symbol: "BTC-USD", exchange: "CCC" }, { symbol: "IBIT", exchange: "" },
     { symbol: "AAPL", exchange: "" }, { symbol: "SAP", exchange: "IBIS" },
   ]);
@@ -613,7 +679,7 @@ test("the Ask tab's signals name each holding for what it is, and a price move f
   const quotes: Record<string, Quote> = { FELL: quote(376, 3.8, 356.87), ROSE: quote(476.88, 4, 464), CALM: quote(200, 0.4, 201) };
   const card = { id: "s1", symbol: "IBIT", exchange: "", about: null, relation: "direct", direction: "down", line: "Funds had a net outflow.", question: "How have flows changed?", locked: false, plan: "free", rank: 82, day: "2026-12-09" } as const;
   expect(askgSignals({
-    tickers: [option, held("FELL", "NYSE"), held("ROSE", "NYSE"), held("CALM", "NYSE")],
+    names: askgFirstLookNames({ account: [option, held("FELL", "NYSE"), held("ROSE", "NYSE"), held("CALM", "NYSE")], now }),
     quoteOf: (ticker) => quotes[ticker.metadata.ticker] ?? null, nextEarningsOf: () => null, now, feed: [card],
   }).map((signal) => [signal.symbol, signal.kind, signal.line])).toEqual([
     ["IBIT", "data", "Funds had a net outflow."],

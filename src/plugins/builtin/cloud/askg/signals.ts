@@ -9,21 +9,37 @@ import { formatCurrency } from "../../../../utils/format";
 import { feedByTicker, feedCardLine, feedKey, feedRequestBody, feedTicker, type AskFeedCard } from "./signal-feed";
 
 /**
- * What the first look says is happening in the person's own names: a
- * holding that moved, one at a 52-week high or low, one moving outside
- * regular hours, one about to report. Each is a card that asks its question
- * when pressed.
+ * What the first look says is happening in the names it reads: one that
+ * moved, one at a 52-week high or low, one moving outside regular hours, one
+ * about to report. Each is a card that asks its question when pressed.
  *
- * They are detected here, on the device, from the prices and report dates
- * the app has for the signed-in account's holdings. When Data Signals is on,
- * first look also asks for those prices (`firstLookRequests`);
- * nothing about what is found leaves the device until a card is asked.
+ * The names are the person's own first (`askgFirstLookNames`): what the
+ * signed-in account holds, what it asked about, what it watches and what it
+ * opened last. The main markets and the largest companies (market-names.ts)
+ * are read for everybody and take the room a profile's own names leave, so a
+ * new profile sees what is unusual in the market and a full one sees its own.
+ *
+ * Price signals are detected here, on the device, from the prices and report
+ * dates the app has. When Data Signals is on, the first look also asks for
+ * those prices (`firstLookRequests`); nothing about what is found leaves the
+ * device until a card is asked.
  *
  * Beside them stand the signals from Gloom's data (`signal-feed.ts`): a
  * ticker shows whichever of the two is the stronger, so a card is never
  * said twice. An option has no price signal of its own; it shows what the
  * data says about the stock under it.
  */
+
+/** What ties the person to a name the first look reads. A market name ties to nobody: it is read for everybody. */
+export type AskTie = "held" | "asked" | "watched" | "recent" | "market";
+
+export interface AskName {
+  ticker: TickerRecord;
+  tie: AskTie;
+  /** When it was last asked about, for a name tied by a question. */
+  at?: number;
+}
+
 export interface ASKGSignal {
   id: string;
   kind: "earnings" | "high" | "low" | "move" | "extended" | "data";
@@ -35,6 +51,8 @@ export interface ASKGSignal {
   direction: "up" | "down" | "flat";
   /** The question the card asks. */
   question: string;
+  /** Why the name is read. */
+  tie: AskTie;
   /** The figures need this plan, which the account does not have: the line says the finding without them, and the card offers the plan. */
   locked?: "plus" | "pro";
 }
@@ -51,13 +69,14 @@ const DAY_MS = 86_400_000;
 const WEEKDAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
 
 interface SignalSource {
-  tickers: Iterable<TickerRecord>;
+  /** The names to read, the person's own before the market's (`askgFirstLookNames`). */
+  names: readonly AskName[];
   /** The price on hand for a ticker, or null. */
   quoteOf: (ticker: TickerRecord) => Quote | null;
   /** When it reports next, when the app knows. */
   nextEarningsOf: (ticker: TickerRecord) => NextEarnings | null;
   now: number;
-  /** How many cards the first look has room for. */
+  /** How many cards the first look has room for; the market's keep room for two beside a full set of the person's own. */
   limit?: number;
   /** The cards from Gloom's data, when the feed is on and has answered. */
   feed?: readonly AskFeedCard[];
@@ -136,11 +155,40 @@ const REPORT_TIMING: Record<NonNullable<NextEarnings["timing"]>, string> = {
   amc: " after the close",
 };
 
-type Found = Omit<ASKGSignal, "id" | "symbol" | "name"> & { weight: number };
+type Found = Omit<ASKGSignal, "id" | "symbol" | "name" | "tie"> & { weight: number };
+
+/**
+ * What a question calls a name. One of the person's own is its symbol, as
+ * they wrote it. A market's is its name: ES=F and 2330 are no words, and MC
+ * is another company in New York.
+ */
+interface Subject {
+  words: string;
+  plural: boolean;
+}
+
+function subjectOf(name: AskName): Subject {
+  const { ticker: symbol, name: called } = name.ticker.metadata;
+  if (name.tie !== "market" || !called?.trim()) return { words: symbol, plural: false };
+  return { words: called.trim(), plural: /futures$/i.test(called.trim()) };
+}
+
+/**
+ * The move of the regular session a price stands for, in percent, and when
+ * that session was: what a card or a starter may say a name did "today".
+ * Null without a price of this session that says what it moved from.
+ */
+export function sessionMove(quote: Quote | null, now: number): { percent: number; day: { words: string; past: boolean } } | null {
+  const live = liveQuote(quote, now);
+  const regular = live ? regularSession(live) : null;
+  if (!regular || regular.moved === null) return null;
+  return { percent: regular.moved, day: sessionDay(regular.day, now) };
+}
 
 /** The one thing most worth saying about a ticker, or null. */
-function strongest(ticker: TickerRecord, quote: Quote | null, earnings: NextEarnings | null, now: number): Found | null {
-  const symbol = ticker.metadata.ticker;
+function strongest(subject: Subject, quote: Quote | null, earnings: NextEarnings | null, now: number): Found | null {
+  const symbol = subject.words;
+  const is = subject.plural ? "are" : "is";
   const live = liveQuote(quote, now);
   const regular = live ? regularSession(live) : null;
   const moved = regular?.moved ?? null;
@@ -156,7 +204,7 @@ function strongest(ticker: TickerRecord, quote: Quote | null, earnings: NextEarn
       kind: "earnings",
       line: `Reports ${when}${earnings.timing ? REPORT_TIMING[earnings.timing] : ""}`,
       direction: "flat",
-      question: `${symbol} reports ${when}. What should I watch for?`,
+      question: `${symbol} ${subject.plural ? "report" : "reports"} ${when}. What should I watch for?`,
       weight: 100 - days,
     };
   }
@@ -165,7 +213,7 @@ function strongest(ticker: TickerRecord, quote: Quote | null, earnings: NextEarn
       kind: "low",
       line: `52-week low at ${price(regular.price, live.currency)}${said !== null ? `, down ${percent(said)} ${session.words}` : ""}`,
       direction: "down",
-      question: `${symbol} is at a 52-week low. What went wrong, and is anything changing?`,
+      question: `${symbol} ${is} at a 52-week low. What went wrong, and is anything changing?`,
       weight: 80 + Math.abs(moved ?? 0),
     };
   }
@@ -174,7 +222,7 @@ function strongest(ticker: TickerRecord, quote: Quote | null, earnings: NextEarn
       kind: "high",
       line: `52-week high at ${price(regular.price, live.currency)}${said !== null ? `, up ${percent(said)} ${session.words}` : ""}`,
       direction: "up",
-      question: `${symbol} is at a 52-week high. What is driving it, and how stretched is it?`,
+      question: `${symbol} ${is} at a 52-week high. What is driving it, and how stretched is it?`,
       weight: 70 + Math.abs(moved ?? 0),
     };
   }
@@ -192,7 +240,7 @@ function strongest(ticker: TickerRecord, quote: Quote | null, earnings: NextEarn
       direction: way,
       question: session.past
         ? `Why did ${symbol} ${sessionMoved < 0 ? "fall" : "rise"} ${percent(sessionMoved)} ${session.words}?`
-        : `Why is ${symbol} ${way} ${percent(sessionMoved)} today?`,
+        : `Why ${is} ${symbol} ${way} ${percent(sessionMoved)} today?`,
       weight: 40 + Math.abs(sessionMoved),
     };
   }
@@ -203,7 +251,7 @@ function strongest(ticker: TickerRecord, quote: Quote | null, earnings: NextEarn
       kind: "extended",
       line: `${printMoved < 0 ? "Down" : "Up"} ${percent(printMoved)} ${words}${print.price ? `, at ${price(print.price, live.currency)}` : ""}`,
       direction: way,
-      question: `Why is ${symbol} ${way} ${percent(printMoved)} ${words}?`,
+      question: `Why ${is} ${symbol} ${way} ${percent(printMoved)} ${words}?`,
       weight: 30 + Math.abs(printMoved),
     };
   }
@@ -213,7 +261,7 @@ function strongest(ticker: TickerRecord, quote: Quote | null, earnings: NextEarn
       kind: "earnings",
       line: `Reports ${when}${earnings.timing ? REPORT_TIMING[earnings.timing] : ""}`,
       direction: "flat",
-      question: `${symbol} reports ${when}. What should I watch for?`,
+      question: `${symbol} ${subject.plural ? "report" : "reports"} ${when}. What should I watch for?`,
       weight: 20 - days,
     };
   }
@@ -221,32 +269,65 @@ function strongest(ticker: TickerRecord, quote: Quote | null, earnings: NextEarn
 }
 
 /**
- * The signals in the person's names, the strongest first and holdings before
- * names only watched; one a ticker, so a stock that fell to a low on its
- * report day is one card, not three.
+ * How much a tie counts when two of the person's names both have something to
+ * say: a holding in full, a name asked about nearly so while the question is
+ * fresh, a watched name and one only opened less. A signal's weight is
+ * multiplied by it, so a 52-week low in a watched name still comes before a
+ * supplier's sales in a holding.
  */
-export function askgSignals({ tickers, quoteOf, nextEarningsOf, now, limit = 6, feed = [] }: SignalSource): ASKGSignal[] {
-  const found: Array<ASKGSignal & { weight: number; held: boolean }> = [];
+const TIE_SHARE: Record<Exclude<AskTie, "market" | "asked">, number> = { held: 1, watched: 0.8, recent: 0.7 };
+const ASKED_SHARE_FRESH = 0.95;
+const ASKED_SHARE_OLD = 0.7;
+/** How long a question takes to count as an old one. */
+const ASKED_FADE_MS = 21 * DAY_MS;
+/** A name asked about longer ago than this is no longer read for it. */
+const ASKED_KEEP_MS = 30 * DAY_MS;
+/** A market name is shown for a move of a day's note or a reading seen once a quarter or less: nothing weaker is news to everybody. */
+const MARKET_MIN_WEIGHT = 40;
+/** A market name's card is about the name itself, never about its supplier or its customer. */
+const MARKET_RELATIONS = new Set<AskFeedCard["relation"]>(["direct", "underlying_of", "exposed_to"]);
+
+function tieShare(name: AskName, now: number): number {
+  if (name.tie === "market") return 1;
+  if (name.tie !== "asked") return TIE_SHARE[name.tie];
+  const age = Math.min(1, Math.max(0, now - (name.at ?? now)) / ASKED_FADE_MS);
+  return ASKED_SHARE_FRESH - (ASKED_SHARE_FRESH - ASKED_SHARE_OLD) * age;
+}
+
+/** The market's cards a first look always has room for, however many the person's own names have: what is most unusual in the world today. */
+const MARKET_ROOM = 2;
+
+/**
+ * The signals in the names the first look reads, the strongest first; one a
+ * ticker, so a stock that fell to a low on its report day is one card, not
+ * three. The person's own names come before the market's, which take the
+ * room theirs leave and never less than two cards.
+ */
+export function askgSignals({ names, quoteOf, nextEarningsOf, now, limit = 6, feed = [] }: SignalSource): ASKGSignal[] {
+  const found: Array<ASKGSignal & { score: number }> = [];
   const cards = feedByTicker(feed);
-  // Options last: where the stock is held too, the card is the stock's.
-  const all = [...tickers];
   const said = new Set<string>();
-  for (const ticker of [...all.filter((item) => !isOptionTicker(item)), ...all.filter(isOptionTicker)]) {
-    const held = ticker.metadata.positions.some((position) => position.shares !== 0);
-    const watched = ticker.metadata.watchlists.length > 0;
-    if (!held && !watched) continue;
+  // Options last: where the stock is held too, the card is the stock's. The market's names after everyone's own.
+  const own = names.filter((name) => name.tie !== "market");
+  const ordered = [
+    ...own.filter((name) => !isOptionTicker(name.ticker)),
+    ...own.filter((name) => isOptionTicker(name.ticker)),
+    ...names.filter((name) => name.tie === "market"),
+  ];
+  for (const name of ordered) {
+    const { ticker, tie } = name;
     const option = isOptionTicker(ticker);
     const named = feedTicker(ticker);
     const quote = option ? null : quoteOf(ticker);
-    const priced = option ? null : strongest(ticker, quote, nextEarningsOf(ticker), now);
+    const priced = option ? null : strongest(subjectOf(name), quote, nextEarningsOf(ticker), now);
     const known = named ? cards.get(feedKey(named.symbol, named.exchange)) : undefined;
-    const card = known && !said.has(known.id) ? known : undefined;
+    const card = known && !said.has(known.id) && (tie !== "market" || MARKET_RELATIONS.has(known.relation)) ? known : undefined;
     // A card's rank and a price signal's weight share a scale near enough: a once-a-year reading (80) stands with a
     // 52-week low, a once-a-quarter one (65) above a 3% day. A report today or tomorrow comes before either.
     const signal: Found | null = card && (!priced || card.rank >= priced.weight)
       ? { kind: "data", line: feedCardLine(card), direction: card.direction, question: card.question, weight: card.rank, ...(card.locked && card.plan !== "free" ? { locked: card.plan } : {}) }
       : priced;
-    if (!signal) continue;
+    if (!signal || (tie === "market" && signal.weight < MARKET_MIN_WEIGHT)) continue;
     if (signal.kind === "data" && card) said.add(card.id);
     // An option's card is about what is under it, and is shown under that symbol.
     const symbol = option && named ? named.symbol : ticker.metadata.ticker;
@@ -256,54 +337,113 @@ export function askgSignals({ tickers, quoteOf, nextEarningsOf, now, limit = 6, 
       id: signal.kind === "data" && card ? `data:${card.id}:${symbol}` : `${signal.kind}:${symbol}`,
       symbol,
       name: option ? null : shortName(ticker.metadata.name) ?? shortName(quote?.name),
-      weight,
-      held,
+      tie,
+      score: weight * tieShare(name, now),
     });
   }
-  return found
-    .sort((a, b) => Number(b.held) - Number(a.held) || b.weight - a.weight || a.symbol.localeCompare(b.symbol))
-    .slice(0, limit)
-    .map(({ weight: _weight, held: _held, ...signal }) => signal);
+  const strongestFirst = (a: typeof found[number], b: typeof found[number]) => b.score - a.score || a.symbol.localeCompare(b.symbol);
+  const theirs = found.filter((signal) => signal.tie !== "market").sort(strongestFirst).slice(0, limit);
+  const markets = found.filter((signal) => signal.tie === "market").sort(strongestFirst).slice(0, Math.max(MARKET_ROOM, limit - theirs.length));
+  return [...theirs, ...markets].map(({ score: _score, ...signal }) => signal);
 }
 
-/** The most names the first look asks prices for. */
-const WATCHED_LIMIT = 60;
+/** The most of the person's names the first look asks prices for; the feed is asked about all of them. */
+const OWN_LIMIT = 60;
+/** The most names read because they were asked about, and because they were opened. */
+const ASKED_LIMIT = 12;
+const RECENT_LIMIT = 12;
+
+/** A record with what names a listing and nothing a profile added to it: a name read for a question or a search holds no position here. */
+function bare(ticker: TickerRecord): TickerRecord {
+  const { ticker: symbol, exchange, currency, name, assetCategory } = ticker.metadata;
+  return { metadata: { ticker: symbol, exchange, currency, name, ...(assetCategory ? { assetCategory } : {}), portfolios: [], watchlists: [], positions: [], custom: {}, tags: [] } };
+}
+
+interface NameSource {
+  /** What the signed-in account holds and watches (`askAccountTickers`). */
+  account: Iterable<TickerRecord>;
+  /** What the person asked about, newest first (asked.ts). */
+  asked?: ReadonlyArray<{ symbol: string; exchange?: string; at: number }>;
+  /** The tickers the person opened last, newest first. */
+  recent?: readonly string[];
+  /** The profile's record of a symbol, for its exchange and its name. */
+  recordOf?: (symbol: string) => TickerRecord | undefined;
+  /** The names read for everybody (market-names.ts). */
+  market?: readonly TickerRecord[];
+  now: number;
+}
 
 /**
- * The tickers the first look reads for signals, holdings first: what it asks
- * prices for, so a signal does not wait on a pane that happens to show the name.
+ * The names the first look reads, each once, by its strongest tie: what the
+ * account holds, what was asked about in the last month, what it watches,
+ * what was opened last, then the market's. A market name the person already
+ * has is theirs.
  */
-function askgWatchedTickers(tickers: Iterable<TickerRecord>, limit = WATCHED_LIMIT): TickerRecord[] {
-  return ordered(tickers, (ticker) => !isOptionTicker(ticker)).slice(0, limit);
-}
-
-/**
- * The tickers the feed is asked about, holdings first: the same names, and
- * the options too, which stand for the stock under them (`feedTicker`).
- */
-export function askgFeedTickers(tickers: Iterable<TickerRecord>): TickerRecord[] {
-  return ordered(tickers, () => true);
-}
-
-export function firstLookRequests(enabled: boolean, accountTickers: readonly TickerRecord[]) {
-  return enabled ? {
-    instruments: askgWatchedTickers(accountTickers).map(({ metadata }) => ({ symbol: metadata.ticker, exchange: metadata.exchange })),
-    feedBody: feedRequestBody(askgFeedTickers(accountTickers)),
-  } : null;
-}
-
-function ordered(tickers: Iterable<TickerRecord>, keep: (ticker: TickerRecord) => boolean): TickerRecord[] {
+export function askgFirstLookNames({ account, asked = [], recent = [], recordOf, market = [], now }: NameSource): AskName[] {
+  const names: AskName[] = [];
+  const seen = new Set<string>();
+  const called = new Set<string>();
+  const add = (ticker: TickerRecord, tie: AskTie, at?: number) => {
+    const symbol = ticker.metadata.ticker.trim().toUpperCase();
+    const name = shortName(ticker.metadata.name)?.toLowerCase();
+    if (!symbol || seen.has(symbol) || (tie === "market" && name && called.has(name))) return;
+    seen.add(symbol);
+    if (name) called.add(name);
+    names.push({ ticker, tie, ...(at !== undefined ? { at } : {}) });
+  };
   const held: TickerRecord[] = [];
   const watched: TickerRecord[] = [];
-  for (const ticker of tickers) {
-    if (!keep(ticker)) continue;
+  for (const ticker of account) {
     if (ticker.metadata.positions.some((position) => position.shares !== 0)) held.push(ticker);
     else if (ticker.metadata.watchlists.length > 0) watched.push(ticker);
   }
-  return [...held, ...watched];
+  for (const ticker of held) add(ticker, "held");
+  // A name read for a question or a search: the profile's record names its listing, or the market's does; without
+  // either the symbol stands alone.
+  const listed = new Map(market.map((ticker) => [ticker.metadata.ticker.trim().toUpperCase(), ticker]));
+  const named = (symbol: string, exchange?: string): TickerRecord | null => {
+    const known = recordOf?.(symbol) ?? listed.get(symbol.trim().toUpperCase());
+    if (known) return isOptionTicker(known) ? null : bare(known);
+    return { metadata: { ticker: symbol, exchange: exchange ?? "", currency: "", name: "", portfolios: [], watchlists: [], positions: [], custom: {}, tags: [] } };
+  };
+  for (const entry of asked.filter((item) => now - item.at <= ASKED_KEEP_MS).slice(0, ASKED_LIMIT)) {
+    const ticker = named(entry.symbol, entry.exchange);
+    if (ticker) add(ticker, "asked", entry.at);
+  }
+  for (const ticker of watched) add(ticker, "watched");
+  for (const symbol of recent.slice(0, RECENT_LIMIT)) {
+    const ticker = recordOf?.(symbol);
+    if (ticker && !isOptionTicker(ticker)) add(bare(ticker), "recent");
+  }
+  for (const ticker of market) add(ticker, "market");
+  return names;
+}
+
+/**
+ * What the first look asks for while Data Signals is on, and null while it is
+ * off: the prices of the names it reads, so a signal does not wait on a pane
+ * that happens to show the name, and the signals from Gloom's data, asked in
+ * two requests. One names the person's own tickers, the options among them
+ * too, which stand for the stock under them (`feedTicker`). The other names
+ * the market's (`market`, the whole list whatever the person holds), so it is
+ * the same request for everybody, and a megacap in it never stands in for the
+ * person's holding as the owner of a story about a supplier they share.
+ */
+export function firstLookRequests(enabled: boolean, names: readonly AskName[], market: readonly TickerRecord[] = []) {
+  if (!enabled) return null;
+  const own = names.filter((name) => name.tie !== "market");
+  const priced = [...own.filter((name) => !isOptionTicker(name.ticker)).slice(0, OWN_LIMIT), ...names.filter((name) => name.tie === "market")];
+  return {
+    instruments: priced.map(({ ticker }) => ({ symbol: ticker.metadata.ticker, exchange: ticker.metadata.exchange })),
+    feedBody: feedRequestBody(own.map((name) => name.ticker)),
+    marketBody: feedRequestBody(market),
+  };
 }
 
 /** The names the first look lists to ask about: holdings first, then watched ones, as the profile orders them. */
-export function askgNames(tickers: Iterable<TickerRecord>, limit = 8): Array<{ symbol: string; name: string | null }> {
-  return askgWatchedTickers(tickers, limit).map((ticker) => ({ symbol: ticker.metadata.ticker, name: shortName(ticker.metadata.name) }));
+export function askgNames(names: readonly AskName[], limit = 8): Array<{ symbol: string; name: string | null }> {
+  return names
+    .filter((name) => (name.tie === "held" || name.tie === "watched") && !isOptionTicker(name.ticker))
+    .slice(0, limit)
+    .map(({ ticker }) => ({ symbol: ticker.metadata.ticker, name: shortName(ticker.metadata.name) }));
 }

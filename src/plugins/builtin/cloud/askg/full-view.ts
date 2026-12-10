@@ -111,7 +111,7 @@ export function registerAskFullView(ctx: GloomPluginContext, paneType: string): 
   ctx.registerCommand({
     id: "askg-signal-feed-on",
     label: "Turn On Data Signals",
-    description: "Look up prices and data signals for holdings linked to your signed-in account. No position sizes are sent",
+    description: "Look up prices and data signals for the names you hold, watch, opened or asked about. No position sizes are sent",
     keywords: [...signalKeywords, "on", "show"],
     category: "config",
     hidden: () => !offered(ctx.getConfig()) || askSignalFeedOn(ctx.getConfig()),

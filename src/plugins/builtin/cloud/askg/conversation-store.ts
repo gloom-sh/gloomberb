@@ -202,8 +202,9 @@ updateConversationSession();
 /** What a row with no title of its own is called. */
 const UNTITLED_ASKG_CONVERSATION = "New conversation";
 
+/** A conversation's name on one line, whatever line breaks the question it was named after had. */
 export function askgConversationLabel(
   conversation: ASKGConversationSummary,
 ): string {
-  return conversation.title?.trim() || UNTITLED_ASKG_CONVERSATION;
+  return conversation.title?.replace(/\s+/g, " ").trim() || UNTITLED_ASKG_CONVERSATION;
 }

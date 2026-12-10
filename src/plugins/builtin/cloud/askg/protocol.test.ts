@@ -9,7 +9,7 @@ import { artifactUrlDestination } from "./artifacts";
 import { askgReducer, EMPTY_ASKG_CONVERSATION } from "./model";
 import { createAnswerPaneReader, placeablePanes } from "./answer-panes";
 import { answerSegments, withoutBlockTags } from "./placed-blocks";
-import { askgSignals } from "./signals";
+import { askgFirstLookNames, askgSignals } from "./signals";
 import { feedRequestBody, type AskFeedCard } from "./signal-feed";
 import {
   ASKG_PROTOCOL_VERSION,
@@ -211,19 +211,23 @@ test("a signal in the person's names is one a ticker, from a price of the sessio
     SOON: quote(0.1),
   };
   const signals = askgSignals({
-    tickers: [ticker("LOW", false), ticker("QUIET", true), ticker("HELD", true), ticker("NOMINAL", true), ticker("OLD", true), ticker("OPTION", true, "OPT"), ticker("SOON", false)],
+    names: askgFirstLookNames({
+      account: [ticker("LOW", false), ticker("QUIET", true), ticker("HELD", true), ticker("NOMINAL", true), ticker("OLD", true), ticker("OPTION", true, "OPT"), ticker("SOON", false)],
+      now,
+    }),
     quoteOf: (entry) => quotes[entry.metadata.ticker] ?? null,
     nextEarningsOf: (entry) => (entry.metadata.ticker === "SOON" || entry.metadata.ticker === "LOW" ? { date: "2026-12-09", timing: "amc" } as NextEarnings : null),
     now,
   });
   expect(signals.map((signal) => [signal.symbol, signal.kind, signal.line])).toEqual([
-    // Friday's move read on a Saturday is said to be Friday's, and the holding comes first.
-    ["HELD", "move", "Down 4.2% on Friday, at $100.00"],
-    // At its low and reporting on Wednesday: one card, for the stronger of the two.
+    // At its low and reporting on Wednesday: one card, for the stronger of the two. A watched name's 52-week low is
+    // said before a holding's day.
     ["LOW", "low", "52-week low at $50.10, down 6% on Friday"],
+    // Friday's move read on a Saturday is said to be Friday's.
+    ["HELD", "move", "Down 4.2% on Friday, at $100.00"],
     ["SOON", "earnings", "Reports on Wednesday after the close"],
   ]);
-  expect(signals[0]).toMatchObject({ name: "HELD Holdings", direction: "down", question: "Why did HELD fall 4.2% on Friday?" });
+  expect(signals[1]).toMatchObject({ name: "HELD Holdings", direction: "down", tie: "held", question: "Why did HELD fall 4.2% on Friday?" });
 
   // The signals from Gloom's data are asked with tickers and nothing else: no share count, portfolio or watchlist.
   const names = [ticker("HELD", true), ticker("QUIET", true), ticker("LOW", false), ticker("HELD", true)];
@@ -236,7 +240,7 @@ test("a signal in the person's names is one a ticker, from a price of the sessio
     question: `What are ${symbol} insiders buying?`, locked: false, plan: "free", rank, day: "2026-12-04", ...more,
   });
   const withData = askgSignals({
-    tickers: names.slice(0, 3),
+    names: askgFirstLookNames({ account: names.slice(0, 3), now }),
     quoteOf: (entry) => quotes[entry.metadata.ticker] ?? null,
     nextEarningsOf: () => null,
     now,
@@ -248,11 +252,38 @@ test("a signal in the person's names is one a ticker, from a price of the sessio
     ],
   });
   expect(withData.map((signal) => [signal.symbol, signal.kind, signal.line, signal.locked])).toEqual([
-    // A reading rarer than the day's move takes the ticker's card; a locked one says the plan that shows its figures.
+    // A reading rarer than the day's move takes the ticker's card.
     ["HELD", "data", "HELD insiders bought.", undefined],
-    ["QUIET", "data", "Buybacks while shares fall.", "pro"],
     // A 52-week low outranks a weaker story about a supplier, and a card for a ticker no longer held is not shown.
     ["LOW", "low", "52-week low at $50.10, down 6% on Friday", undefined],
+    // A locked card says the plan that shows its figures.
+    ["QUIET", "data", "Buybacks while shares fall.", "pro"],
+  ]);
+
+  // The market's names come after the person's own and keep room for two: only what is news to everybody, a day's move
+  // of note or a reading about the name itself, never its supplier's, and asked about by name.
+  const market = (symbol: string, name: string) => ({ metadata: { ...ticker(symbol, false).metadata, name, exchange: "CME", watchlists: [] } }) as TickerRecord;
+  const marketQuotes: Record<string, Quote> = { "ES=F": quote(-3.5), "GC=F": quote(0.2), CALM: quote(1), SUPPLIED: quote(0.1) };
+  const mixed = askgSignals({
+    names: askgFirstLookNames({
+      account: names.slice(0, 3),
+      market: [market("ES=F", "S&P 500 futures"), market("GC=F", "Gold"), market("CALM", "Calm"), market("SUPPLIED", "Supplied"), market("HELD", "Held twice")],
+      now,
+    }),
+    quoteOf: (entry) => marketQuotes[entry.metadata.ticker] ?? quotes[entry.metadata.ticker] ?? null,
+    nextEarningsOf: () => null,
+    now,
+    limit: 2,
+    feed: [
+      card("GC=F", 65, { exchange: "CME", line: "Managed money is net long.", question: "How has positioning in gold changed?" }),
+      card("SUPPLIED", 90, { exchange: "CME", relation: "supplier_of", about: { name: "Acme", symbol: "ACME", exchange: "NASDAQ" } }),
+    ],
+  });
+  expect(mixed.map((signal) => [signal.symbol, signal.tie, signal.question])).toEqual([
+    ["LOW", "watched", "LOW is at a 52-week low. What went wrong, and is anything changing?"],
+    ["HELD", "held", "Why did HELD fall 4.2% on Friday?"],
+    ["GC=F", "market", "How has positioning in gold changed?"],
+    ["ES=F", "market", "Why did S&P 500 futures fall 3.5% on Friday?"],
   ]);
 });
 

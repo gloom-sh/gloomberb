@@ -4,13 +4,15 @@ import { NATIVE_CLIP_STYLE } from "../../../../components/ui/clip-style";
 import { useThemeColors } from "../../../../theme/theme-context";
 import { Box, Text, TextAttributes } from "../../../../ui";
 import { ASK_CARD_STYLE, ASK_DATA_FACE, ASK_LABEL_STYLE } from "./full-view-layout";
-import type { ASKGSignal } from "./signals";
+import type { ASKGSignal, AskTie } from "./signals";
+import type { AskStarter } from "./starters";
 
 /**
  * What the Ask tab's first look offers under its field: the person's names
- * to ask about, what is happening in them today (signals.ts), and questions
- * to start from (starters.ts). Each is one press away from an answer, and a
- * card says only what its own line does not: no label repeats it.
+ * to ask about, what is happening in them today and then in the market
+ * (signals.ts), and questions to start from, each with the figure behind it
+ * (starters.ts). Each is one press away from an answer, and a card says only
+ * what its own line does not: no label repeats it.
  * A profile that holds nothing is told what its positions would add, with
  * the ways to bring them in. The head of the signals opens what Ask sends
  * (data-explained.tsx), which is also where the data signals are turned off.
@@ -21,9 +23,16 @@ const GRID_STYLE = { display: "grid", gridTemplateColumns: "repeat(2, minmax(0, 
 const CARD_STYLE = { ...ASK_CARD_STYLE, padding: "var(--gloom-space-md)", gap: "var(--gloom-space-xs)", cursor: "pointer", minWidth: 0 } as const;
 const CARD_HOVER = "color-mix(in srgb, var(--gloom-surface-raised) 92%, var(--gloom-text-bright))";
 const NAME_STYLE = { ...NATIVE_CLIP_STYLE, flex: "0 1 auto", fontSize: "var(--gloom-type-body)" } as const;
-const LINE_STYLE = { ...ASK_DATA_FACE, display: "block" } as const;
+const LINE_STYLE = { ...ASK_DATA_FACE, display: "block", lineHeight: 1.55 } as const;
 const STARTER_STYLE = { ...CARD_STYLE, gap: "var(--gloom-space-sm)" } as const;
-const STARTER_TITLE_STYLE = { display: "block", flex: "1 1 auto", minWidth: 0, fontSize: "var(--gloom-type-body)", lineHeight: 1.4 } as const;
+const STARTER_WORDS_STYLE = { flex: "1 1 auto", minWidth: 0, gap: "var(--gloom-space-xs)" } as const;
+const STARTER_TITLE_STYLE = { display: "block", fontSize: "var(--gloom-type-body)", lineHeight: 1.45 } as const;
+/** The figure behind a question, on a line of its own under it, as a signal's line is under its name. */
+const FIGURE_STYLE = { gap: "var(--gloom-space-sm)", minWidth: 0 } as const;
+const FIGURE_LABEL_STYLE = { ...NATIVE_CLIP_STYLE, ...ASK_DATA_FACE, flex: "0 1 auto" } as const;
+const GROUPS_STYLE = { gap: "var(--gloom-space-lg)" } as const;
+/** Why a name that is not held is read, beside it: the card would otherwise look like a guess. */
+const TIE_WORDS: Partial<Record<AskTie, string>> = { asked: "You asked", watched: "Watching", recent: "Viewed" };
 const CHIP_STYLE = {
   ...ASK_CARD_STYLE,
   padding: "var(--gloom-space-xs) var(--gloom-space-sm)",
@@ -37,8 +46,8 @@ const DOT_STYLE = { width: "6px", height: "6px", borderRadius: "var(--gloom-radi
 
 const PLAN_NAMES = { plus: "Plus", pro: "Pro" } as const;
 const LOCK_STYLE = { gap: "var(--gloom-space-xs)" } as const;
-/** A card across both columns that is read, not pressed: its buttons are. */
-const POSITIONS_STYLE = { ...ASK_CARD_STYLE, gridColumn: "1 / -1", padding: "var(--gloom-space-md)", gap: "var(--gloom-space-sm)", minWidth: 0 } as const;
+/** A card across the column that is read, not pressed: its buttons are. */
+const POSITIONS_STYLE = { ...ASK_CARD_STYLE, padding: "var(--gloom-space-md)", gap: "var(--gloom-space-sm)", minWidth: 0 } as const;
 const POSITIONS_WORDS_STYLE = { gap: "var(--gloom-space-xs)", minWidth: 0 } as const;
 const POSITIONS_LINE_STYLE = { display: "block" } as const;
 
@@ -96,6 +105,7 @@ function SignalCard({ signal, onAsk, onUnlock }: {
         <Text fg={colors.textBright} attributes={TextAttributes.BOLD} selectable={false} style={NAME_STYLE}>{signal.name ?? signal.symbol}</Text>
         {signal.name ? <Text fg={colors.textMuted} selectable={false} style={ASK_DATA_FACE}>{signal.symbol}</Text> : null}
         <Box flexGrow={1} />
+        {TIE_WORDS[signal.tie] ? <Text fg={colors.textMuted} selectable={false} style={ASK_LABEL_STYLE}>{TIE_WORDS[signal.tie]}</Text> : null}
         {locked ? (
           <Box flexDirection="row" alignItems="center" flexShrink={0} style={LOCK_STYLE}>
             <Icon name="lock" size={11} color="var(--gloom-locked)" />
@@ -112,8 +122,9 @@ function SignalCard({ signal, onAsk, onUnlock }: {
   );
 }
 
-function StarterCard({ question, active, onAsk }: { question: string; active: boolean; onAsk: (question: string) => void }) {
+function StarterCard({ starter, active, onAsk }: { starter: AskStarter; active: boolean; onAsk: (question: string) => void }) {
   const colors = useThemeColors();
+  const { question, figure } = starter;
   return (
     <Box
       flexDirection="row"
@@ -125,8 +136,47 @@ function StarterCard({ question, active, onAsk }: { question: string; active: bo
       style={{ ...STARTER_STYLE, ...(active ? { boxShadow: "inset 0 0 0 1px var(--gloom-accent)" } : {}) }}
       onMouseDown={() => onAsk(question)}
     >
-      <Text fg={colors.textBright} wrapText selectable={false} style={STARTER_TITLE_STYLE}>{question}</Text>
+      <Box flexDirection="column" style={STARTER_WORDS_STYLE}>
+        <Text fg={colors.textBright} wrapText selectable={false} style={STARTER_TITLE_STYLE}>{question}</Text>
+        {figure ? (
+          <Box flexDirection="row" alignItems="center" data-gloom-role="askg-starter-figure" style={FIGURE_STYLE}>
+            {figure.label ? <Text fg={colors.textDim} selectable={false} style={FIGURE_LABEL_STYLE}>{figure.label}</Text> : null}
+            <Text
+              fg={figure.direction === "up" ? colors.positive : figure.direction === "down" ? colors.negative : colors.textDim}
+              attributes={TextAttributes.BOLD}
+              selectable={false}
+              style={ASK_DATA_FACE}
+            >
+              {figure.text}
+            </Text>
+          </Box>
+        ) : null}
+      </Box>
       <Icon name="chevron-right" color={colors.textMuted} size={12} />
+    </Box>
+  );
+}
+
+/** One group of signal cards under its head; the first group on the page carries the live dot and what Ask sends. */
+function SignalGroup({ label, lead, signals, onAsk, onUnlock, onExplain }: {
+  label: string;
+  lead: boolean;
+  signals: readonly ASKGSignal[];
+  onAsk: (question: string) => void;
+  onUnlock: (plan: "plus" | "pro") => void;
+  onExplain: () => void;
+}) {
+  const colors = useThemeColors();
+  return (
+    <Box flexDirection="column" flexShrink={0} data-gloom-role="askg-signal-group">
+      <Box flexDirection="row" alignItems="center" style={HEAD_STYLE}>
+        {lead ? <Box style={DOT_STYLE} /> : null}
+        <Text fg={colors.textDim} selectable={false} style={ASK_LABEL_STYLE}>{label}</Text>
+        {lead ? <IconButton icon="info" label="What Ask sends" hasPopup="dialog" color={colors.textMuted} onPress={onExplain} /> : null}
+      </Box>
+      <Box style={GRID_STYLE}>
+        {signals.map((signal) => <SignalCard key={signal.id} signal={signal} onAsk={onAsk} onUnlock={onUnlock} />)}
+      </Box>
     </Box>
   );
 }
@@ -144,9 +194,10 @@ export function AskFirstLook({
 }: {
   /** The person's names, to ask about with one press. */
   names: ReadonlyArray<{ symbol: string; name: string | null }>;
+  /** What is happening, the person's own names before the market's. */
   signals: readonly ASKGSignal[];
   /** Questions to start from. */
-  starters: readonly string[];
+  starters: readonly AskStarter[];
   /** The starter the keyboard is on, or null. */
   activeStarter: number | null;
   onAsk: (question: string) => void;
@@ -160,6 +211,8 @@ export function AskFirstLook({
   onExplain: () => void;
 }) {
   const colors = useThemeColors();
+  const own = signals.filter((signal) => signal.tie !== "market");
+  const market = signals.filter((signal) => signal.tie === "market");
   return (
     <>
       {names.length > 0 ? (
@@ -184,22 +237,20 @@ export function AskFirstLook({
         </Box>
       ) : null}
       {signals.length > 0 || positions ? (
-        <Box flexDirection="column" flexShrink={0} data-gloom-role="askg-signals">
-          <Box flexDirection="row" alignItems="center" style={HEAD_STYLE}>
-            <Box style={DOT_STYLE} />
-            <Text fg={colors.textDim} selectable={false} style={ASK_LABEL_STYLE}>Signals</Text>
-            <IconButton icon="info" label="What Ask sends" hasPopup="dialog" color={colors.textMuted} onPress={onExplain} />
-          </Box>
-          <Box style={GRID_STYLE}>
-            {signals.map((signal) => <SignalCard key={signal.id} signal={signal} onAsk={onAsk} onUnlock={onUnlock} />)}
-            {positions ? <PositionsCard offer={positions} /> : null}
-          </Box>
+        <Box flexDirection="column" flexShrink={0} data-gloom-role="askg-signals" style={GROUPS_STYLE}>
+          {own.length > 0 ? (
+            <SignalGroup label="In your names" lead signals={own} onAsk={onAsk} onUnlock={onUnlock} onExplain={onExplain} />
+          ) : null}
+          {market.length > 0 ? (
+            <SignalGroup label="In the market" lead={own.length === 0} signals={market} onAsk={onAsk} onUnlock={onUnlock} onExplain={onExplain} />
+          ) : null}
+          {positions ? <PositionsCard offer={positions} /> : null}
         </Box>
       ) : null}
       {starters.length > 0 ? (
         <Box flexShrink={0} data-gloom-role="askg-starters" style={GRID_STYLE}>
-          {starters.map((question, index) => (
-            <StarterCard key={question} question={question} active={activeStarter === index} onAsk={onAsk} />
+          {starters.map((starter, index) => (
+            <StarterCard key={starter.question} starter={starter} active={activeStarter === index} onAsk={onAsk} />
           ))}
         </Box>
       ) : null}
