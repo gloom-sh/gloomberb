@@ -162,9 +162,9 @@ export function AuthDialogHost() {
           if (signedIn && !request.checkout && !request.confirm) markHeardFromDue(signedIn.id);
         })
         .finally(() => {
-          if (opened && !submitted) record?.("auth_dialog_closed_without_submit", mode);
           openRef.current = false;
           openAuthDialogs -= 1;
+          if (opened && !submitted) record?.("auth_dialog_closed_without_submit", mode);
         });
     };
     authDialogListeners.add(listener);

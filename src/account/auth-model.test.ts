@@ -1,4 +1,12 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect, spyOn, test } from "bun:test";
+import { act, createElement } from "react";
+import { apiClient } from "../api-client";
+import { ApiRequestError, parseApiErrorCode } from "../api-client/errors";
+import { ANONYMOUS_ID_STORAGE_KEY, createAuthDialogActivity, initializeDesktopResearchActivity } from "../api-client/research-activity";
+import { getCurrentPluginTarget, setCurrentPluginTarget } from "../plugins/current-target";
+import { createOpenTuiTestHarness } from "../renderers/opentui/test-utils";
+import { allowTelemetryInTests } from "../test-support/telemetry-guard";
+import { AuthDialogHost, isAuthDialogOpen, requestAuthDialog } from "./auth-dialog";
 import {
   advanceAccountField,
   classifyAccountError,
@@ -63,5 +71,100 @@ describe("advanceAccountField", () => {
   test("does not impose the sign-up length rule on existing passwords", () => {
     expect(advanceAccountField({ mode: "login", email: "a@b.co", password: "short", fieldIdx: 1 }).action)
       .toBe("submit");
+  });
+});
+
+describe("email auth dialog activity", () => {
+  allowTelemetryInTests();
+  const tui = createOpenTuiTestHarness();
+
+  async function withWebVisitor(check: () => void | Promise<void>) {
+    const previousTarget = getCurrentPluginTarget();
+    const seedVisitor = (id: string | null) => initializeDesktopResearchActivity({
+      getItem: (key) => key === ANONYMOUS_ID_STORAGE_KEY ? id : null,
+      setItem: () => {},
+    });
+    setCurrentPluginTarget("web");
+    seedVisitor("f581f668-6689-4910-9e97-2f188e67c04b");
+    try {
+      await check();
+    } finally {
+      seedVisitor(null);
+      setCurrentPluginTarget(previousTarget);
+    }
+  }
+
+  test("the dialog opens, submits and can reopen when telemetry cannot mint IDs", async () => {
+    await withWebVisitor(async () => {
+      const { setup, root } = await tui.createRoot();
+      await act(async () => { root.render(createElement(AuthDialogHost)); });
+      const signup = spyOn(apiClient, "signUp").mockRejectedValue(new ApiRequestError("Fixture refusal", 400));
+      const activity = spyOn(apiClient, "recordResearchActivity").mockResolvedValue(undefined);
+      const original = Object.getOwnPropertyDescriptor(crypto, "randomUUID");
+      const restoreRandomUUID = () => {
+        if (original) Object.defineProperty(crypto, "randomUUID", original);
+        else Reflect.deleteProperty(crypto, "randomUUID");
+      };
+      const open = async () => {
+        await act(async () => { expect(requestAuthDialog({ mode: "signup", placement: "command-bar" })).toBe(true); });
+        await tui.waitForFrameToContain("Create Account");
+      };
+      const submit = async () => {
+        await act(async () => { await setup.mockInput.typeText("fixture@example.invalid"); });
+        await tui.emitKeypress({ name: "tab" });
+        await act(async () => { await setup.mockInput.typeText("fixture-password"); });
+        await tui.clickFrameText("Create Account");
+        await tui.waitForFrameToContain("Fixture refusal");
+      };
+      const close = async () => {
+        await tui.emitKeypress({ name: "escape" });
+        expect(isAuthDialogOpen()).toBe(false);
+      };
+      const failRandomUUID = () => Object.defineProperty(crypto, "randomUUID", {
+        configurable: true, value: () => { throw new Error("UUID unavailable"); },
+      });
+      try {
+        Object.defineProperty(crypto, "randomUUID", { configurable: true, value: undefined });
+        await open();
+        await submit();
+        await close();
+
+        restoreRandomUUID();
+        await open();
+        failRandomUUID();
+        await submit();
+        await close();
+        expect(signup).toHaveBeenCalledTimes(2);
+
+        restoreRandomUUID();
+        await open();
+        failRandomUUID();
+        await close();
+        expect(activity.mock.calls.map(([payload]) => payload.event)).toEqual([
+          "auth_dialog_opened", "auth_dialog_opened",
+        ]);
+      } finally {
+        restoreRandomUUID();
+        activity.mockRestore();
+        signup.mockRestore();
+        await tui.destroy();
+      }
+    });
+  });
+
+  test("refusal telemetry sends only known codes or an HTTP status", async () => {
+    await withWebVisitor(() => {
+      const activity = spyOn(apiClient, "recordResearchActivity").mockResolvedValue(undefined);
+      try {
+        const record = createAuthDialogActivity("command-bar")!;
+        const errorBody = JSON.stringify({ error: "PRIVATE_MESSAGE_TEXT" });
+        record("auth_dialog_refused", "signup", new ApiRequestError("Fixture refusal", 422, undefined, parseApiErrorCode(errorBody)));
+        record("auth_dialog_refused", "login", new ApiRequestError("Fixture refusal", 401, undefined, undefined, { code: "INVALID_EMAIL_OR_PASSWORD" }));
+        expect(activity.mock.calls.map(([payload]) => payload.errorCode)).toEqual(["HTTP_422", "INVALID_EMAIL_OR_PASSWORD"]);
+        expect(JSON.stringify(activity.mock.calls)).not.toContain("PRIVATE_MESSAGE_TEXT");
+      } finally {
+        activity.mockRestore();
+      }
+    });
   });
 });

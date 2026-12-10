@@ -439,29 +439,61 @@ export function recordWallCtaClicked(placement: string, cta: "login" | "signup")
   recordResearchActivity("wall_cta_clicked", undefined, undefined, { placement, cta });
 }
 
+const AUTH_DIALOG_ERROR_CODES = new Set([
+  "EMAIL_NOT_VERIFIED",
+  "EMAIL_PASSWORD_DISABLED",
+  "EMAIL_PASSWORD_SIGN_UP_DISABLED",
+  "FAILED_TO_CREATE_SESSION",
+  "FAILED_TO_CREATE_USER",
+  "INVALID_EMAIL",
+  "INVALID_EMAIL_OR_PASSWORD",
+  "INVALID_PASSWORD",
+  "INVALID_USERNAME",
+  "PASSWORD_TOO_LONG",
+  "PASSWORD_TOO_SHORT",
+  "TOO_MANY_REQUESTS",
+  "TOO_MANY_SIGN_IN_ATTEMPTS",
+  "USER_ALREADY_EXISTS",
+  "USER_ALREADY_EXISTS_USE_ANOTHER_EMAIL",
+  "USERNAME_IS_ALREADY_TAKEN",
+  "VALIDATION_ERROR",
+]);
+
+const reportAuthDialogActivityFailure = logFailure("cloud-telemetry", "Auth dialog activity failed");
+
 export function createAuthDialogActivity(placement: string) {
-  const visitorId = anonymousId;
-  if (getCurrentPluginTarget() !== "web" || !visitorId || interactiveActivityBlocked()) return;
-  const dialogId = crypto.randomUUID();
-  return (event: AuthDialogActivity, cta: "login" | "signup", error?: unknown): void => {
-    if (interactiveActivityBlocked()) return;
-    let errorCode: string | undefined;
-    if (event === "auth_dialog_refused") {
-      if (!(error instanceof ApiRequestError) || !error.status || error.status < 400 || error.status > 599) return;
-      const code = error.details?.code ?? error.code;
-      errorCode = typeof code === "string" && /^[A-Z][A-Z0-9_]{0,63}$/.test(code) ? code : `HTTP_${error.status}`;
-    }
-    void apiClient.recordResearchActivity({
-      event,
-      eventId: crypto.randomUUID(),
-      surface: "web",
-      anonymousId: visitorId,
-      placement: ACTIVITY_ID.test(placement) ? placement : "other",
-      cta,
-      dialogId,
-      errorCode,
-    }).catch(logFailure("cloud-telemetry", "Auth dialog activity request failed"));
-  };
+  try {
+    const visitorId = anonymousId;
+    if (getCurrentPluginTarget() !== "web" || !visitorId || interactiveActivityBlocked()) return;
+    const dialogId = crypto.randomUUID();
+    return (event: AuthDialogActivity, cta: "login" | "signup", error?: unknown): void => {
+      try {
+        if (interactiveActivityBlocked()) return;
+        let errorCode: string | undefined;
+        if (event === "auth_dialog_refused") {
+          if (!(error instanceof ApiRequestError)) return;
+          const { status } = error;
+          if (status === undefined || !Number.isInteger(status) || status < 400 || status > 599) return;
+          const code = error.details?.code ?? error.code;
+          errorCode = typeof code === "string" && AUTH_DIALOG_ERROR_CODES.has(code) ? code : `HTTP_${status}`;
+        }
+        void apiClient.recordResearchActivity({
+          event,
+          eventId: crypto.randomUUID(),
+          surface: "web",
+          anonymousId: visitorId,
+          placement: ACTIVITY_ID.test(placement) ? placement : "other",
+          cta,
+          dialogId,
+          errorCode,
+        }).catch(reportAuthDialogActivityFailure);
+      } catch (error) {
+        reportAuthDialogActivityFailure(error);
+      }
+    };
+  } catch (error) {
+    reportAuthDialogActivityFailure(error);
+  }
 }
 
 /** The public Cloud page for `plan`, the one the press was about: its price and its trial, never the other plan's. */
