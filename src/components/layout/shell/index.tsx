@@ -775,7 +775,7 @@ export function Shell({
     };
     // A native menu opens at the pointer, which is nowhere near the pane when
     // the keyboard asked for it; the kit menu opens under the pane's button.
-    if (options.keyboard) {
+    if (!nativePaneChrome || options.keyboard) {
       showKitMenu();
       return;
     }

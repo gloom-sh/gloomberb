@@ -55,7 +55,7 @@ import { StarPromptStatusLine } from "../../app/star-prompt/status-line";
 import { connectionHealth as sharedConnectionHealth, GLOOM_CLOUD_HTTP_CONNECTION_ID } from "../../core/connection-health";
 import { DATA_SERVICE_UNREACHABLE_MESSAGE } from "../../utils/network-failure";
 
-type StatusBarEvent = { stopPropagation?: () => void; preventDefault?: () => void };
+type StatusBarEvent = { button?: number; stopPropagation?: () => void; preventDefault?: () => void };
 type HoveredControl = string | null;
 type SetHoveredControl = (updater: (current: HoveredControl) => HoveredControl) => void;
 
@@ -82,7 +82,7 @@ type StatusBarViewProps = {
   hoveredControl: HoveredControl;
   layoutTabItems: LayoutTabItem[];
   layoutTabsWidth: number;
-  openLayoutContextMenu: (index: number, event: any) => void | Promise<unknown>;
+  openLayoutContextMenu: (index: number, event: StatusBarEvent) => void;
   /** The connection note to show (CONNECTION_NOTE or its short form), or null while the data service answers. */
   connectionNote: string | null;
   openConnections: () => void;
@@ -440,11 +440,11 @@ export function StatusBar() {
 
   const openLayoutContextMenu = useCallback((
     index: number,
-    event: { preventDefault?: () => void; stopPropagation?: () => void },
+    event: StatusBarEvent,
   ) => {
     const layout = layouts[index];
-    if (!layout) return Promise.resolve(false);
-    return showContextMenu(
+    if (!layout) return;
+    showContextMenu(
       {
         kind: "layout",
         layoutIndex: index,
@@ -453,7 +453,7 @@ export function StatusBar() {
       },
       layoutContextMenuItems(index),
       event,
-    );
+    ).catch(logFailure("status-bar", "Open a layout menu failed"));
   }, [activeLayoutIdx, layoutContextMenuItems, layouts, showContextMenu]);
   const handleLayoutTabContextMenu = useCallback((value: string, event: any) => {
     if (value === transientLayout?.id) return;
@@ -477,7 +477,7 @@ export function StatusBar() {
     const index = Number(value);
     if (!Number.isInteger(index) || index < 0 || index >= layouts.length) return;
     if (event?.type !== "contextmenu" && event?.button === 2 && nativeContextMenu === true) return;
-    void openLayoutContextMenu(index, event);
+    openLayoutContextMenu(index, event);
   }, [fullViews, layouts.length, nativeContextMenu, openLayoutContextMenu, showContextMenu, transientLayout?.id]);
   const layoutTabItems = layoutTabs.map((tab) => ({
     ...tab,
@@ -546,8 +546,9 @@ function StatusBarView({
       alignItems="center"
       backgroundColor={colors.panel}
       data-gloom-role="status-bar"
-      onContextMenu={(event: any) => {
-        void openLayoutContextMenu(activeLayoutIdx, event);
+      onContextMenu={(event: StatusBarEvent) => openLayoutContextMenu(activeLayoutIdx, event)}
+      onMouseDown={nativePaneChrome ? undefined : (event: StatusBarEvent) => {
+        if (event.button === 2) openLayoutContextMenu(activeLayoutIdx, event);
       }}
       // The hairline above it and the type are styles.css's, as the pane footer's are.
       style={nativePaneChrome ? { paddingInline: "var(--gloom-inset)" } : undefined}
@@ -701,6 +702,7 @@ function StatusBarChip({
   }
   const press = onPress
     ? (event?: StatusBarEvent) => {
+      if (!nativePaneChrome && (event?.button ?? 0) !== 0) return;
       event?.preventDefault?.();
       event?.stopPropagation?.();
       onPress(event);
@@ -764,7 +766,7 @@ function TerminalStatusPill({
         backgroundColor={hovered ? hoverBg(colors) : colors.header}
         onMouseOver={() => setHoveredControl((current) => (current === id ? current : id))}
         onMouseOut={() => setHoveredControl((current) => (current === id ? null : current))}
-        onMouseDown={onPress}
+        onMouseDown={(event: StatusBarEvent) => { if ((event.button ?? 0) === 0) onPress(event); }}
       >
         <Text fg={colors.headerText}>{label}</Text>
       </Box>

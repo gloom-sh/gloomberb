@@ -630,6 +630,7 @@ function OpenTuiTabs({
                 tab.onContextMenu(tab.value, event);
                 return;
               }
+              if ((event.button ?? 0) !== 0) return;
               event.preventDefault();
               event.stopPropagation?.();
               focusOwningPane();
@@ -668,6 +669,7 @@ function OpenTuiTabs({
               <Text
                 fg={active && variant === "pill" ? palette.activePillFg : palette.closeFg}
                 onMouseDown={(event: any) => {
+                  if ((event.button ?? 0) !== 0) return;
                   event.preventDefault?.();
                   event.stopPropagation?.();
                   focusOwningPane();
@@ -688,6 +690,7 @@ function OpenTuiTabs({
           onMouseOver={() => setHoveredValue((current) => (current === "__add__" ? current : "__add__"))}
           onMouseOut={() => setHoveredValue((current) => (current === "__add__" ? null : current))}
           onMouseDown={(event: TabPointerEvent) => {
+            if ((event.button ?? 0) !== 0) return;
             event.preventDefault();
             onAdd();
           }}
@@ -714,6 +717,7 @@ function OpenTuiTabs({
       zIndex={1}
       backgroundColor={palette.bg}
       onMouseDown={(event: TabPointerEvent) => {
+        if ((event.button ?? 0) !== 0) return;
         event.preventDefault();
         event.stopPropagation?.();
         focusOwningPane();

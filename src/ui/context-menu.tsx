@@ -1,11 +1,13 @@
-import { createContext, useCallback, useContext, useEffect, useMemo, useRef, type ReactNode } from "react";
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { openFormModal } from "../components/form-modal/request";
+import { Menu } from "../components/ui/menu";
 import { t, tf } from "../i18n";
 import { getSharedRegistry, type PluginRegistry } from "../plugins/registry";
 import { TICKER_RESEARCH_PANE_ID } from "../types/config";
 import {
   contextMenuDivider,
   hasRunnableContextMenuItem,
+  type ContextMenuActionItem,
   type ContextMenuContext,
   type ContextMenuDividerItem,
   type ContextMenuItem,
@@ -14,9 +16,13 @@ import type { TickerFinancials } from "../types/financials";
 import type { TickerRecord } from "../types/ticker";
 import { canonicalExchange, canonicalTickerKey } from "../utils/exchanges";
 import { savedAbroadForBareSymbol } from "../tickers/search/bare-symbol";
-import { useRendererHost, useUiCapabilities } from "./host";
-import { menuAcceleratorFor, useKeybindings } from "../app/keybindings";
+import { useRendererHost, useUiHost, type HostMenuItem } from "./host";
+import { dialogAnchorOf } from "./dialog-anchor";
+import { useOptionalDialog } from "./dialog";
+import { formatShortcutForHost, menuAcceleratorFor, useKeybindings } from "../app/keybindings";
 import { errorMessage } from "../utils/errors";
+import { displayWidth } from "../utils/format";
+import { RemoteUiScope } from "../remote/semantic-tree";
 
 interface ContextMenuEventLike {
   preventDefault?: () => void;
@@ -390,6 +396,48 @@ function translateContextMenuItems(items: ContextMenuItem[]): ContextMenuItem[] 
   });
 }
 
+function terminalContextMenuItems(items: ContextMenuItem[]): ContextMenuItem[] {
+  return compactContextMenuItems(items.flatMap((item): ContextMenuItem[] => {
+    if (item.type === "role") return [];
+    if (item.type === "divider") return [item];
+    const submenu = item.submenu ? terminalContextMenuItems(item.submenu) : [];
+    return item.onSelect || submenu.length ? [{ ...item, submenu: submenu.length ? submenu : undefined }] : [];
+  }));
+}
+
+function TerminalContextMenu({ items, select }: {
+  items: ContextMenuItem[];
+  select: (item: ContextMenuActionItem) => void;
+}) {
+  const [pages, setPages] = useState([items]);
+  const current = pages.at(-1)!;
+  const rows: HostMenuItem[] = current.map((item, index) => {
+    if (item.type === "divider" || item.type === "role") return { id: `divider:${index}`, label: "", kind: "divider" };
+    return {
+      id: item.id,
+      label: item.label,
+      checked: item.checked,
+      disabled: item.enabled === false,
+      hint: item.submenu?.length ? "›" : item.accelerator ? formatShortcutForHost(item.accelerator, "terminal") : undefined,
+    };
+  });
+  const backId = "\0back";
+  if (pages.length > 1) rows.unshift({ id: backId, label: t("Back") });
+  return <Menu key={pages.length} items={rows} onSelect={(id) => {
+    if (id === backId) {
+      setPages(pages.slice(0, -1));
+      return;
+    }
+    const item = current.find((entry): entry is ContextMenuActionItem => entry.type !== "divider" && entry.type !== "role" && entry.id === id);
+    if (!item) return;
+    if (item.submenu?.length) {
+      setPages([...pages, item.submenu]);
+    } else {
+      select(item);
+    }
+  }} />;
+}
+
 export function ContextMenuProvider({
   pluginRegistry,
   children,
@@ -398,12 +446,14 @@ export function ContextMenuProvider({
   children: ReactNode;
 }) {
   const renderer = useRendererHost();
-  const capabilities = useUiCapabilities();
+  const ui = useUiHost();
+  const dialog = useOptionalDialog();
   const rightClickSelectionRef = useRef<RightClickSelectionGesture | null>(null);
   const registry = pluginRegistry ?? getSharedRegistry() ?? null;
   const keybindings = useKeybindings();
   const commandBarAccelerator = menuAcceleratorFor(keybindings, "command-bar");
-  const nativeSupported = capabilities.nativeContextMenu === true && typeof renderer.showContextMenu === "function";
+  const nativeSupported = ui.capabilities?.nativeContextMenu === true && typeof renderer.showContextMenu === "function";
+  const terminalDialog = ui.kind === "opentui" ? dialog : null;
 
   const handleActionError = useCallback((error: unknown) => {
     const message = errorMessage(error);
@@ -411,15 +461,30 @@ export function ContextMenuProvider({
   }, [registry]);
 
   const showContextMenu = useCallback<ContextMenuController["showContextMenu"]>(async (context, localItems, event) => {
-    if (!nativeSupported || !renderer.showContextMenu) return false;
-
-    const items = withPluginContextMenuItems(context, localItems, registry);
+    if (!nativeSupported && !terminalDialog) return false;
+    const contributed = withPluginContextMenuItems(context, localItems, registry);
+    const items = nativeSupported ? contributed : terminalContextMenuItems(contributed);
     if (!hasRunnableContextMenuItem(items)) return false;
 
     event?.preventDefault?.();
     event?.stopPropagation?.();
-    return renderer.showContextMenu(withSafeActions(translateContextMenuItems(items), handleActionError));
-  }, [handleActionError, nativeSupported, registry, renderer]);
+    const menuItems = withSafeActions(translateContextMenuItems(items), handleActionError);
+    if (nativeSupported && renderer.showContextMenu) return renderer.showContextMenu(menuItems);
+    if (!terminalDialog) return false;
+    const width = Math.min(60, Math.max(24, ...menuItems.map((item) => item.type === "divider" ? 0 :
+      displayWidth(item.label ?? "") + displayWidth(item.accelerator ?? "") + (item.checked === undefined ? 0 : 4) + 6)));
+    const scope = menuItems.find((item): item is ContextMenuActionItem => item.type !== "role" && item.type !== "divider" && !!item.remoteScope)?.remoteScope;
+    void terminalDialog.prompt<ContextMenuActionItem>({
+      anchor: dialogAnchorOf(event) ?? undefined,
+      closeOnClickOutside: true,
+      style: { width, paddingX: 1, paddingY: 0 },
+      content: ({ resolve }) => {
+        const menu = <TerminalContextMenu items={menuItems} select={resolve} />;
+        return scope ? <RemoteUiScope scope={scope}>{menu}</RemoteUiScope> : menu;
+      },
+    }).then((selected) => selected?.onSelect?.()).catch(handleActionError);
+    return true;
+  }, [handleActionError, nativeSupported, registry, renderer, terminalDialog]);
 
   useEffect(() => {
     if (!nativeSupported || typeof document === "undefined") return;

@@ -1,13 +1,14 @@
 import { matchesNavigationKey, useKeybindings } from "../../app/keybindings";
-import { useMemo, useState, type ComponentType, type ReactNode } from "react";
-import { Box, Text, TextAttributes, useUiHost, type HostMenuProps, type HostMenuItem } from "../../ui";
+import { useEffect, useMemo, useRef, useState, type ComponentType, type ReactNode } from "react";
+import { Box, ScrollBox, Text, TextAttributes, useUiHost, type BoxRenderable, type HostMenuProps, type HostMenuItem, type ScrollBoxRenderable } from "../../ui";
 import { useThemeColors } from "../../theme/theme-context";
-import { useShortcut } from "../../react/input";
+import { useDialogKeyboard } from "../../ui/dialog";
 import { keepEscapeFromClosing } from "../../utils/double-escape-close";
 import { useRemoteUiNode, useRemoteUiScope } from "../../remote/semantic-tree";
 import { remoteMenuItemId } from "../../remote/semantic-helpers";
 import { readsAtBodyContrast } from "../../theme/tone-contrast";
 import { Popover } from "./popover";
+import { afterLayout, revealInScrollBox } from "./reveal-in-scroll-box";
 
 export type MenuItem = HostMenuItem;
 export type MenuProps = HostMenuProps;
@@ -49,11 +50,14 @@ function TerminalMenu({ items, onSelect, selection = "none", title, onClose }: M
   const [highlighted, setHighlighted] = useState<string | null>(
     () => items.find((item) => item.selected)?.id ?? enabled[0]?.id ?? null,
   );
+  const scrollRef = useRef<ScrollBoxRenderable>(null);
+  const rowRefs = useRef(new Map<string, BoxRenderable>());
+  useEffect(() => afterLayout(() => revealInScrollBox(scrollRef.current, rowRefs.current.get(highlighted ?? "") ?? null)), [highlighted]);
   const choose = (id: string) => {
     onSelect(id);
     if (selection !== "multi") onClose?.();
   };
-  useShortcut((event) => {
+  useDialogKeyboard((event) => {
     const index = enabled.findIndex((item) => item.id === highlighted);
     const key = event.name;
     if (matchesNavigationKey(navigation, "down", event, { defaultMatches: key === "down" || key === "j" })) setHighlighted(enabled[Math.min(enabled.length - 1, index + 1)]?.id ?? null);
@@ -61,7 +65,7 @@ function TerminalMenu({ items, onSelect, selection = "none", title, onClose }: M
     else if (key === "home" || key === "pageup") setHighlighted(enabled[0]?.id ?? null);
     else if (key === "end" || key === "pagedown") setHighlighted(enabled[enabled.length - 1]?.id ?? null);
     else if ((key === "return" || key === "enter" || key === "space") && highlighted) choose(highlighted);
-    else if (key === "escape") {
+    else if (key === "escape" && onClose) {
       // Closing the menu is not half of closing the pane under it.
       keepEscapeFromClosing(event);
       onClose?.();
@@ -72,7 +76,7 @@ function TerminalMenu({ items, onSelect, selection = "none", title, onClose }: M
   }, { phase: "before" });
 
   return (
-    <Box flexDirection="column">
+    <ScrollBox ref={scrollRef} height={items.length + (title ? 1 : 0)} flexShrink={1} scrollY focusable={false} verticalScrollbarOptions={{ visible: false }}>
       {title && <Text fg={colors.textMuted}>{title}</Text>}
       {items.map((item) => {
         if (item.kind === "divider") return <Box key={item.id} height={1} />;
@@ -83,10 +87,15 @@ function TerminalMenu({ items, onSelect, selection = "none", title, onClose }: M
         return (
           <Box
             key={item.id}
+            ref={(row: BoxRenderable | null) => {
+              if (row) rowRefs.current.set(item.id, row);
+              else rowRefs.current.delete(item.id);
+            }}
             height={1}
             flexDirection="row"
             backgroundColor={active ? colors.selected : undefined}
-            onMouseDown={() => { if (!item.disabled) choose(item.id); }}
+            onMouseOver={() => { if (!item.disabled) setHighlighted(item.id); }}
+            onMouseDown={(event: { button?: number }) => { if ((event.button ?? 0) === 0 && !item.disabled) choose(item.id); }}
           >
             <Text
               fg={item.disabled ? colors.textMuted : active ? colors.selectedText : colors.text}
@@ -100,7 +109,7 @@ function TerminalMenu({ items, onSelect, selection = "none", title, onClose }: M
           </Box>
         );
       })}
-    </Box>
+    </ScrollBox>
   );
 }
 
