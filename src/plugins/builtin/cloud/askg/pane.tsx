@@ -1005,7 +1005,7 @@ function ASKGAccountPane({ paneId, focused, width, height, cloudSession }: PaneP
   const brokerAccounts = useAppSelector((appState) => appState.brokerAccounts);
   // A manual portfolio, a watchlist and a search carry no account's name: they count as this account's on a device whose
   // workspace is this account's (account-workspace.ts), and never on one another account or nobody has taken.
-  const workspaceOwner = useAccountWorkspaceOwner(getSharedRegistry()?.persistence.pluginState);
+  const workspaceOwner = useAccountWorkspaceOwner(getSharedRegistry()?.persistence?.pluginState);
   const ownsWorkspace = askOwnsWorkspace(cloudSession?.accountId, workspaceOwner);
   const askTickers = useMemo(
     () => askAccountTickers(
