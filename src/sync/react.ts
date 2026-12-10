@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type Dispatch } from "react";
 import type { AppAction, AppState } from "../core/state/app/state";
-import type { AppTickerRepositoryPort } from "../core/app-service-ports";
+import type { AppPluginStateStorePort, AppTickerRepositoryPort } from "../core/app-service-ports";
 import { apiClient } from "../api-client";
 import type { PluginRegistry } from "../plugins/registry";
 import { subscribeToCloudVerification } from "./auth-transition";
@@ -176,4 +176,27 @@ export function useCloudSyncStatus() {
     () => cloudSyncController.getStatus(),
     () => cloudSyncController.getStatus(),
   );
+}
+
+function subscribeWorkspaceOwner(onChange: () => void): () => void {
+  const stopSession = apiClient.subscribeCurrentUser(onChange);
+  const stopSync = cloudSyncController.subscribe(onChange);
+  return () => { stopSession(); stopSync(); };
+}
+
+/**
+ * The Gloom account this device's workspace belongs to (account-workspace.ts):
+ * null signed out of every account so far, before an account took the
+ * workspace, or in a profile that keeps no owner.
+ */
+export function useAccountWorkspaceOwner(pluginState: AppPluginStateStorePort | undefined): string | null {
+  const read = () => {
+    if (!pluginState) return null;
+    try {
+      return createAccountWorkspaceStore(pluginState).owner();
+    } catch {
+      return null;
+    }
+  };
+  return useSyncExternalStore(subscribeWorkspaceOwner, read, read);
 }

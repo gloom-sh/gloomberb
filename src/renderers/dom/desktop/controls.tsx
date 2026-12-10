@@ -396,8 +396,28 @@ export function WebTextField({
   );
 }
 
-/** A bare field's control: at the foot of the field, where the last line of a long question ends. */
-const BARE_ACCESSORY_STYLE: CSSProperties = { flex: "none", alignItems: "flex-end", padding: "var(--gloom-space-sm)" };
+/**
+ * A bare field is set in the type of the surface it is drawn on, which says
+ * it in three properties: `--gloom-field-type`, the line `--gloom-field-line`
+ * and the room above and under the text, `--gloom-field-pad`.
+ */
+const BARE_FIELD_STYLE: CSSProperties = {
+  padding: "var(--gloom-field-pad, var(--gloom-space-sm)) var(--gloom-space-md)",
+  lineHeight: "var(--gloom-field-line, var(--cell-h))",
+  fontSize: "var(--gloom-field-type, var(--gloom-type-body))",
+};
+/**
+ * A bare field's control: on the middle of the field's last line, which is
+ * the middle of the field while it is one line and where a long question ends.
+ */
+const BARE_ACCESSORY_STYLE: CSSProperties = {
+  flex: "none",
+  alignSelf: "flex-end",
+  alignItems: "center",
+  height: "calc(var(--gloom-field-line, var(--cell-h)) + 2 * var(--gloom-field-pad, var(--gloom-space-sm)))",
+  padding: "0 var(--gloom-space-sm)",
+  boxSizing: "border-box",
+};
 
 export function WebMessageComposer({
   inputRef,
@@ -454,7 +474,7 @@ export function WebMessageComposer({
           backgroundColor="transparent"
           focusedBackgroundColor="transparent"
           cursorColor={colors.textBright}
-          style={{
+          style={bare ? BARE_FIELD_STYLE : {
             padding: "6px 12px",
             lineHeight: "20px",
             fontSize: "13px",

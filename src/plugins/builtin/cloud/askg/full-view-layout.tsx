@@ -50,8 +50,11 @@ const ASK_READING_FACE = { fontFamily: "var(--gloom-font-reading)" } as const;
 /** The app's face, for what is data inside the tab: labels, figures, panes. */
 export const ASK_DATA_FACE = { fontFamily: "var(--gloom-font-mono)" } as const;
 
+/** A line of the tab's prose against its own size: a little more air than a reader's column, which is narrower. */
+const ASK_LINE_HEIGHT = DESKTOP_LINE_HEIGHT + 0.1;
+
 /** Reading type, for what was answered; every block, row and control keeps the app's size. */
-export const ASK_PROSE_STYLE = { ...ASK_READING_FACE, fontSize: READER_COLUMN_FONT, "--cell-h": `${DESKTOP_LINE_HEIGHT}em` } as const;
+export const ASK_PROSE_STYLE = { ...ASK_READING_FACE, fontSize: READER_COLUMN_FONT, "--cell-h": `${ASK_LINE_HEIGHT}em` } as const;
 
 /** A heading inside an answer: one size over its prose. */
 export const ASK_HEADING_STYLE = {
@@ -62,7 +65,7 @@ export const ASK_HEADING_STYLE = {
 } as const;
 
 /** The question, as the title of what answers it. */
-export const ASK_QUESTION_STYLE = {
+const ASK_QUESTION_STYLE = {
   ...ASK_READING_FACE,
   fontSize: "var(--gloom-type-title)",
   fontWeight: "var(--gloom-weight-bold)",
@@ -70,6 +73,44 @@ export const ASK_QUESTION_STYLE = {
   width: "100%",
   boxSizing: "border-box",
 } as const;
+/** A question of a few lines: a heading, not a title. */
+const ASK_QUESTION_MEDIUM_STYLE = { ...ASK_QUESTION_STYLE, fontSize: "var(--gloom-type-heading)", "--cell-h": "1.45em" } as const;
+/** A question written out at length is read, not glanced at: the prose's own size and weight, set apart by a rule. */
+const ASK_QUESTION_LONG_STYLE = {
+  ...ASK_PROSE_STYLE,
+  width: "100%",
+  boxSizing: "border-box",
+  borderLeft: "2px solid var(--gloom-hairline)",
+  paddingLeft: "var(--gloom-space-md)",
+} as const;
+/** The most characters a title holds: about two lines of the column. */
+const QUESTION_TITLE_CHARACTERS = 110;
+/** The most a heading holds: about four. */
+const QUESTION_HEADING_CHARACTERS = 280;
+
+/** How a question is set, by how much of it there is: a title, a heading, or prose. */
+export function askQuestionStyle(text: string) {
+  const words = text.trim();
+  const paragraphs = words.split(/\n\s*\n/).length;
+  if (words.length <= QUESTION_TITLE_CHARACTERS && paragraphs === 1) return ASK_QUESTION_STYLE;
+  if (words.length <= QUESTION_HEADING_CHARACTERS && paragraphs <= 2) return ASK_QUESTION_MEDIUM_STYLE;
+  return ASK_QUESTION_LONG_STYLE;
+}
+
+function sameWords(text: string): string {
+  return text.replace(/\s+/g, " ").trim().toLowerCase();
+}
+
+/**
+ * A conversation's title is the opening of its first question until someone
+ * renames it. While it is, the strip does not say it: the question is on the
+ * page, as the title of its answer.
+ */
+export function askTitleRepeatsQuestion(title: string | null, question: string | undefined): boolean {
+  if (!title || !question) return false;
+  const opening = sameWords(title).replace(/(\u2026|\.\.\.)$/, "").trim();
+  return opening.length > 0 && sameWords(question).startsWith(opening);
+}
 
 /** A label over a block of the tab: small capitals in the app's face. */
 export const ASK_LABEL_STYLE = {
@@ -103,13 +144,18 @@ const RAIL_ROW_STYLE = {
 } as const;
 const RAIL_LABEL_STYLE = { ...NATIVE_CLIP_STYLE, flex: "1 1 auto" } as const;
 const RAIL_HEADING_STYLE = { padding: "var(--gloom-space-sm) var(--gloom-space-sm) var(--gloom-space-xs)" } as const;
-/** The rail's foot: what Gloom knows about the person, under a rule of its own. */
+/**
+ * The rail's foot: what Gloom knows about the person, under a rule of its
+ * own. The rule runs the rail's whole width, so the foot reaches past the
+ * rail's inset on three sides and puts the same inset back inside, with its
+ * words on the line the rows' words are on.
+ */
 const RAIL_FOOT_STYLE = {
-  ...RAIL_ROW_STYLE,
+  cursor: "pointer",
+  boxSizing: "border-box",
   borderTop: "1px solid var(--gloom-hairline)",
-  borderRadius: 0,
-  paddingTop: "var(--gloom-space-sm)",
-  gap: 0,
+  margin: "0 calc(-1 * var(--gloom-space-sm)) calc(-1 * var(--gloom-space-sm))",
+  padding: "var(--gloom-space-md) var(--gloom-space-lg)",
 } as const;
 const RAIL_FOOT_DETAIL_STYLE = { ...NATIVE_CLIP_STYLE, width: "100%" } as const;
 
@@ -332,20 +378,40 @@ const SEND_STYLE = {
 
 const HERO_STYLE = { ...COLUMN_STYLE, ...ASK_READING_FACE, paddingTop: "calc(3 * var(--cell-h))", paddingBottom: "var(--gloom-space-lg)" } as const;
 /**
+ * The field's type, which its composer reads (`WebMessageComposer`, bare): a
+ * line and the room above and under it. A conversation's is the prose's
+ * size; the first look's is a step up, on a page that has nothing else to
+ * read yet. Either is one line tall until the question is longer.
+ */
+const FIELD_TYPE = {
+  "--gloom-field-type": "var(--gloom-type-body)",
+  "--gloom-field-line": "calc(22px * var(--gloom-font-scale))",
+  "--gloom-field-pad": "var(--gloom-space-sm)",
+} as const;
+const FIRST_LOOK_FIELD_TYPE = {
+  "--gloom-field-type": "var(--gloom-type-heading)",
+  "--gloom-field-line": "calc(24px * var(--gloom-font-scale))",
+  "--gloom-field-pad": "var(--gloom-space-md)",
+} as const;
+/** The field's height for a question of `lines` lines, in the type above. */
+export function askFieldHeight(lines: number): string {
+  return `calc(${Math.max(1, lines)} * var(--gloom-field-line) + 2 * var(--gloom-field-pad))`;
+}
+/**
  * The page's one title. It is the only type in the app above the title size:
  * the tab is the one surface that opens on a title and nothing else.
  */
 const HERO_TITLE_STYLE = { display: "block", fontSize: "calc(28px * var(--gloom-font-scale))", lineHeight: 1.15, letterSpacing: "-0.01em" } as const;
 const DOCK_STYLE = { ...COLUMN_STYLE, gap: "var(--gloom-space-sm)", paddingBottom: "var(--gloom-space-sm)" } as const;
-const FIELD_FOOT_STYLE = { padding: "0 var(--gloom-space-sm) var(--gloom-space-sm)" } as const;
 const CAPTION_STYLE = { ...NATIVE_CLIP_STYLE, ...ASK_DATA_FACE, width: "100%" } as const;
 /** What the first look offers under the field: it scrolls, the title and the field stay. */
 const FIRST_LOOK_STYLE = { ...COLUMN_STYLE, ...ASK_READING_FACE, gap: "var(--gloom-space-xl)", paddingTop: "var(--gloom-space-sm)", paddingBottom: "calc(2 * var(--cell-h))" } as const;
 
-function fieldStyle(focused: boolean) {
+function fieldStyle(focused: boolean, firstLook: boolean) {
   return {
     ...ASK_READING_FACE,
-    fontSize: "var(--gloom-type-body)",
+    ...(firstLook ? FIRST_LOOK_FIELD_TYPE : FIELD_TYPE),
+    fontSize: "var(--gloom-field-type)",
     background: "var(--gloom-surface-raised)",
     // Drawn inside the box, so the field keeps its size as the ring changes colour.
     boxShadow: `inset 0 0 0 1px ${focused ? "var(--gloom-accent)" : "var(--gloom-control-border)"}`,
@@ -359,7 +425,8 @@ function fieldStyle(focused: boolean) {
  * under it, and what the first look offers scrolls under that (`firstLook`);
  * once there is a conversation it takes the room above and the field stays
  * at the foot. The field is the same element either way, so a draft and the
- * keyboard stay in it when the first question goes.
+ * keyboard stay in it when the first question goes; it carries its own
+ * control, which sends or stops.
  */
 export function AskFullViewFrame({
   rail,
@@ -376,7 +443,6 @@ export function AskFullViewFrame({
   prompts,
   field,
   fieldFocused,
-  send,
   caption,
   captionTone,
   onPressColumn,
@@ -386,6 +452,7 @@ export function AskFullViewFrame({
   railShown: boolean;
   /** The window is wide enough for the rail beside the column. */
   railFits: boolean;
+  /** What the open conversation is called, when that is more than its first question says (`askTitleRepeatsQuestion`). */
   conversationTitle: string | null;
   onToggleRail: () => void;
   onNew: () => void;
@@ -403,8 +470,6 @@ export function AskFullViewFrame({
   prompts: ReactNode;
   field: ReactNode;
   fieldFocused: boolean;
-  /** The control that sends, in the field's foot on the first look; in a conversation the field carries it. */
-  send: ReactNode;
   /** One quiet line under the field. */
   caption: string | null;
   captionTone: "muted" | "warning";
@@ -427,13 +492,8 @@ export function AskFullViewFrame({
           <Box flexDirection="column" flexShrink={0} paddingX={2}>
             <Box flexDirection="column" style={DOCK_STYLE}>
               {prompts}
-              <Box flexDirection="column" data-gloom-role="askg-field" style={fieldStyle(fieldFocused)}>
+              <Box flexDirection="column" data-gloom-role="askg-field" style={fieldStyle(fieldFocused, empty)}>
                 {field}
-                {empty ? (
-                  <Box flexDirection="row" alignItems="center" justifyContent="flex-end" flexShrink={0} style={FIELD_FOOT_STYLE}>
-                    {send}
-                  </Box>
-                ) : null}
               </Box>
               {caption ? (
                 <Box height={1} flexShrink={0}>

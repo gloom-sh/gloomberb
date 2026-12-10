@@ -17,9 +17,11 @@ import { ASK_LABEL_STYLE } from "./full-view-layout";
  * here, beside what that changes.
  *
  * Every line is a statement of what the code does, so a change to what is
- * sent changes this text with it: the signals' request (signal-feed.ts and
- * the route that answers it), a question's context (pane-session.ts,
- * user-data.ts) and the accounts Ask goes without (broker-scope.ts).
+ * sent changes this text with it: the names the first look reads
+ * (signals.ts `askgFirstLookNames`, asked.ts, market-names.ts), the signals'
+ * request (signal-feed.ts and the route that answers it), a question's
+ * context (pane-session.ts, user-data.ts) and the accounts Ask goes without
+ * (broker-scope.ts).
  * Desktop only, as the tab is, and laid out in CSS from the tokens.
  */
 
@@ -38,8 +40,13 @@ interface Line {
 const FATE_ICONS: Record<Fate, IconName> = { sent: "send", not: "lock", kept: "cloud" };
 
 const SIGNALS_ON: readonly Line[] = [
-  { fate: "sent", label: "Sent", text: "The symbols and exchanges of holdings linked to your signed-in account, to look up prices and data signals." },
+  {
+    fate: "sent",
+    label: "Sent",
+    text: "The symbols and exchanges of what your account holds and watches, of the tickers you opened last and those you asked about in the last month, and of a fixed list of markets and large companies, to look up prices and data signals.",
+  },
   { fate: "not", label: "Not sent", text: "How much you hold, what you paid, what it is worth, or what your portfolios, watchlists and accounts are called." },
+  { fate: "kept", label: "Kept", text: "The tickers your questions were about, for a month, with your settings." },
   {
     fate: "not",
     label: "Not kept",
@@ -47,7 +54,7 @@ const SIGNALS_ON: readonly Line[] = [
   },
 ];
 const SIGNALS_OFF: readonly Line[] = [
-  { fate: "not", label: "Off", text: "First look sends no tickers. Any signals still shown use prices already on this device." },
+  { fate: "not", label: "Off", text: "First look sends no tickers and keeps none from your questions. Any signals still shown use prices already on this device." },
 ];
 const QUESTIONS: readonly Line[] = [
   {
@@ -128,7 +135,7 @@ export function AskDataExplainedDialog({
       <Box flexDirection="column" style={BODY_STYLE}>
         <Box flexDirection="column" data-gloom-role="askg-data-signals" style={BLOCK_STYLE}>
           <Box flexDirection="row" alignItems="center" style={HEAD_STYLE}>
-            <Text fg={colors.textBright} attributes={TextAttributes.BOLD} selectable={false}>Signals in your names</Text>
+            <Text fg={colors.textBright} attributes={TextAttributes.BOLD} selectable={false}>Signals on the first look</Text>
             <Box flexGrow={1} />
             <Button
               label={signalsOn ? "Turn off data signals" : "Turn on data signals"}

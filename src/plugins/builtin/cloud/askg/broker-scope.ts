@@ -196,24 +196,50 @@ export function askAccountPortfolios(config: BrokerScopeConfig, scope: AskHidden
   return filterAskConfig(config, scope).portfolios.filter((portfolio) => portfolio.cloudAccountId === scope.accountId);
 }
 
-/** First look only uses holdings with an explicit owner. Profile watchlists have no owner tag. */
+/**
+ * Whether what the workspace holds without a tag of its own (a manual
+ * portfolio, an import, a watchlist, what was searched) is the signed-in
+ * account's: it is where this device's workspace belongs to that account
+ * (`workspaceOwner`, sync/account-workspace.ts). Signed out, before an account
+ * took the workspace, or in a profile that keeps no owner, it is nobody's.
+ */
+export function askOwnsWorkspace(accountId: string | undefined, workspaceOwner: string | null | undefined): boolean {
+  return !!accountId && workspaceOwner === accountId;
+}
+
+/**
+ * The names of the signed-in account that the first look reads: what it
+ * holds and what it watches. A portfolio is the account's when it carries
+ * its tag, or carries none in a workspace that is the account's
+ * (`askOwnsWorkspace`); a watchlist carries no tag and counts on that same
+ * ground. A manager's filing imported as a portfolio and a team's paper
+ * portfolio are nobody's holdings. What a hidden broker account or another
+ * account's portfolio holds is taken out of each ticker first, and signed
+ * out there are none.
+ */
 export function askAccountTickers(
   tickers: Iterable<TickerRecord>,
   config: BrokerScopeConfig,
-  options: NonNullable<Parameters<typeof askHiddenBrokerScope>[1]>,
+  options: NonNullable<Parameters<typeof askHiddenBrokerScope>[1]> & { workspaceOwner?: string | null },
 ): TickerRecord[] {
   const scope = askHiddenBrokerScope(config, options);
-  const owned = new Set(askAccountPortfolios(config, scope).map((portfolio) => portfolio.id));
-  if (!scope || owned.size === 0) return [];
+  if (!scope?.accountId) return [];
+  const mine = askOwnsWorkspace(scope.accountId, options.workspaceOwner);
+  const owned = new Set(filterAskConfig(config, scope).portfolios
+    .filter((portfolio) => portfolio.cloudAccountId === scope.accountId
+      || (mine && !portfolio.cloudAccountId && !portfolio.importedFrom && !portfolio.teamId))
+    .map((portfolio) => portfolio.id));
+  if (owned.size === 0 && !mine) return [];
   return Array.from(tickers).flatMap((record) => {
     const ticker = filterAskTicker(record, scope);
     const positions = ticker.metadata.positions.filter((position) => owned.has(position.portfolio));
-    if (!positions.some((position) => position.shares !== 0)) return [];
+    const watchlists = mine ? ticker.metadata.watchlists : [];
+    if (!positions.some((position) => position.shares !== 0) && watchlists.length === 0) return [];
     return [{ ...ticker, metadata: {
       ...ticker.metadata,
       positions,
       portfolios: ticker.metadata.portfolios.filter((id) => owned.has(id)),
-      watchlists: [],
+      watchlists,
     } }];
   });
 }

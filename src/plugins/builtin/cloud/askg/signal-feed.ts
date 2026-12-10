@@ -6,17 +6,20 @@ import { canonicalExchange, isUsListingExchange } from "../../../../utils/exchan
 import { parseOptionTicker } from "../../../../utils/options";
 
 /**
- * Signals from Gloom's data for the person's names: an insider purchase, a
- * buyback, futures positioning, a supplier's sales, each beside what the
- * price did. The stories are written once per company, coin or market for
- * everybody; the feed only picks the ones about the tickers it is asked for.
+ * Signals from Gloom's data for the names the first look reads: an insider
+ * purchase, a buyback, futures positioning, a supplier's sales, each beside
+ * what the price did. The stories are written once per company, coin or
+ * market for everybody; the feed only picks the ones about the tickers it is
+ * asked for.
  *
  * What is sent is the list of tickers, as a quote request sends it: symbol
  * and exchange, and nothing else (`feedTicker` says how each is named: a coin
  * as a coin, an option as the stock under it). No share count, cost, value,
- * portfolio or watchlist name goes with it. Only holdings linked to the
- * signed-in account are eligible, excluding broker accounts kept on this
- * device (`askAccountTickers`). The feed is on unless the person turns it off (the
+ * portfolio or watchlist name goes with it, and nothing says which of them is
+ * held. The list is the signed-in account's names, without broker accounts
+ * kept on this device (`askAccountTickers`), the tickers it opened or asked
+ * about lately, and the market's names, which are the same for everybody
+ * (`askgFirstLookNames`). The feed is on unless the person turns it off (the
  * Data Signals commands, the Ask menu, what Ask sends); off, nothing is
  * asked, and the signals found on the device from prices stay.
  */
@@ -43,7 +46,7 @@ export interface AskFeedCard {
 /** The Gloom Cloud plugin's setting that turns the feed off. */
 export const ASK_SIGNAL_FEED_SETTING = "askSignalFeed";
 const CLOUD_PLUGIN_ID = "gloomberb-cloud";
-/** The most tickers one request names: every holding and watched name of an ordinary profile. */
+/** The most tickers one request names: every holding and watched name of an ordinary profile, and the market's. */
 const FEED_TICKER_LIMIT = 200;
 const FEED_TIMEOUT_MS = 15_000;
 
