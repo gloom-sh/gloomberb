@@ -22,16 +22,19 @@ const availabilityMove = (event: GpuEvent) => `${event.oldAvailability ?? MISSIN
 
 /** The provider column on a pane 140 cells wide or more; a narrower one grows to it where the table leaves the cells. */
 const WIDE_NAME_CELLS = 24;
+/** The GPU column as set, and the most it grows to where the table leaves the cells. */
+const GPU_CELLS = 8;
+const LONGEST_GPU_CELLS = 12;
 /**
  * What a pane too narrow for every column leaves out first: how the change was recorded, then its basis, then
  * its size as a percent. Old to new, the change itself, is the last to go.
  */
 const CHANGE_COLUMN_DROP_ORDER = ["kind", "basis", "change"];
 
-function changeColumns(width: number, allModels: boolean, availabilityWidth: number, nameCells: number): DataTableColumn[] {
+function changeColumns(width: number, allModels: boolean, availabilityWidth: number, nameCells: number, gpuCells: number): DataTableColumn[] {
   const wide = width >= 140, medium = width >= 100;
   const columns: DataTableColumn[] = [
-    ...(allModels ? [{ id: "gpu", label: "GPU", width: 8, align: "left" as const }] : []),
+    ...(allModels ? [{ id: "gpu", label: "GPU", width: GPU_CELLS, align: "left" as const }] : []),
     // On a phone the provider gives way to ten cells before the change beside it is left out.
     { id: "source", label: "Provider", width: wide ? WIDE_NAME_CELLS : 16, flexGrow: medium ? 0 : 1, fitFloor: 10, align: "left" },
     ...(medium ? [{ id: "variant", label: "Variant", width: 13, align: "left" as const }] : []),
@@ -41,7 +44,9 @@ function changeColumns(width: number, allModels: boolean, availabilityWidth: num
     { id: "kind", label: "Event", width: wide ? 18 : medium ? 15 : 10, flexGrow: medium ? 1 : 0, align: "left" },
   ];
   // A narrow pane's provider column already takes what is left (flexGrow).
-  return medium ? growGpuNameColumn(columns, width, nameCells, WIDE_NAME_CELLS) : columns;
+  if (!medium) return columns;
+  // The provider first, then the one GPU eight cells cut (`RTX PRO 6000`), each from the cells still left over.
+  return growGpuNameColumn(growGpuNameColumn(columns, width, nameCells, WIDE_NAME_CELLS), width, gpuCells, LONGEST_GPU_CELLS, "gpu");
 }
 
 /** Dated price moves, newest day first: provider, old to new, and the move as a chip coloured by its sign. */
@@ -67,7 +72,8 @@ export function GpuChanges({ models, model, setModel, reloadBoard, width, height
   const wide = width >= 140, medium = width >= 100;
   const availabilityWidth = (events ?? []).reduce((size, event) => event.kind === "availability" ? Math.max(size, availabilityMove(event).length) : size, 0);
   const nameCells = (events ?? []).reduce((size, event) => Math.max(size, displayWidth(gpuShortSource(event))), 0);
-  const columns = changeColumns(width, !model, availabilityWidth, nameCells);
+  const gpuCells = (events ?? []).reduce((size, event) => Math.max(size, displayWidth(event.gpuModel)), 0);
+  const columns = changeColumns(width, !model, availabilityWidth, nameCells, gpuCells);
 
   const renderCell = (row: ChangeRow, column: DataTableColumn, _index: number, state: { selected: boolean }): DataTableCell => {
     if (!isSectionedItemRow(row)) return EMPTY_TABLE_CELL;

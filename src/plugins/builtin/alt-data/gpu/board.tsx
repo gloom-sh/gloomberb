@@ -43,8 +43,8 @@ const FORM_SLOT_CELLS = 6;
  * widest name needs and no further than `most`: a name is not cut beside an empty stretch. Columns that already
  * fill the pane stay as set.
  */
-export function growGpuNameColumn(columns: DataTableColumn[], width: number, need: number, most: number): DataTableColumn[] {
-  const name = columns.find((column) => column.id === "source");
+export function growGpuNameColumn(columns: DataTableColumn[], width: number, need: number, most: number, id = "source"): DataTableColumn[] {
+  const name = columns.find((column) => column.id === id);
   if (!name) return columns;
   const grow = Math.min(width - getTableWidth(columns), need - name.width, most - name.width);
   return grow > 0 ? columns.map((column) => column === name ? { ...column, width: column.width + grow } : column) : columns;
