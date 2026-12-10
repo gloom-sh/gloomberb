@@ -761,6 +761,7 @@ export function DataTableView<
   const horizontalScrollScope = `data-table-columns:${useId()}`;
   // What the table's fit left out for width, and the way back to it (`DataTableProps.columnDropOrder`).
   const columnFitRef = useRef<DataTableColumnFit | null>(null);
+  const cancelEndPlacementRef = useRef<(() => void) | null>(null);
   useShortcut((event) => {
     if (event.defaultPrevented || event.propagationStopped || event.targetEditable) return;
     const direction = horizontalScrollDirection(event);
@@ -782,6 +783,7 @@ export function DataTableView<
     const towardLeftOut = tableProps.openAtEnd ? -1 : 1;
     if (direction === towardLeftOut && fit?.fitted) {
       stopTableKey(event);
+      cancelEndPlacementRef.current?.();
       fit.showAll();
       return;
     }
@@ -796,6 +798,7 @@ export function DataTableView<
     stopTableKey(event);
     const nextLeft = tableScrollStep({ ...shared, frozenFirstColumn, scrollLeft: currentLeft, direction, viewportWidth, maxLeft: end });
     if (nextLeft === currentLeft) return;
+    cancelEndPlacementRef.current?.();
     body.scrollLeft = nextLeft;
     effectiveSyncHeaderScroll();
   }, {
@@ -851,11 +854,10 @@ export function DataTableView<
   useEffect(() => {
     if (endKey == null) return;
     let placed: number | null = null;
-    let left = false;
     const toEnd = () => {
       const body = effectiveScrollRef.current;
       const viewportWidth = body?.viewport?.width ?? 0;
-      if (left || !body || viewportWidth <= 0) return;
+      if (!body || viewportWidth <= 0) return;
       const drawn = drawnTableColumns.get(body) ?? columns;
       const shared = { columns: drawn, columnGap: tableProps.columnGap, horizontalPadding: tableProps.horizontalPadding };
       const end = tableScrollEnd({
@@ -868,7 +870,7 @@ export function DataTableView<
       // a nearer end): the reader scrolled it.
       const scrollLeft = body.scrollLeft ?? 0;
       if (placed !== null && Math.abs(scrollLeft - placed) > 1 && scrollLeft > 1 && scrollLeft < end - 1) {
-        left = true;
+        cancelPlacement();
         return;
       }
       if (scrollLeft !== end) {
@@ -877,10 +879,15 @@ export function DataTableView<
       }
       placed = body.scrollLeft ?? 0;
     };
-    toEnd();
     // The body lays out new columns a frame or more after they render, so it is placed again a few times.
     const timers = [0, 50, 150, 400].map((delay) => setTimeout(toEnd, delay));
-    return () => timers.forEach(clearTimeout);
+    const cancelPlacement = () => {
+      timers.forEach(clearTimeout);
+      cancelEndPlacementRef.current = null;
+    };
+    cancelEndPlacementRef.current = cancelPlacement;
+    toEnd();
+    return cancelPlacement;
   }, [endKey]);
   // Turned back to read from its start (the newest period on the left again), it goes back to its first column; a
   // scroll kept from its end would open it past the newest period. Turned on, the end above places it.

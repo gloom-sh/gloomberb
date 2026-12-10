@@ -238,7 +238,8 @@ export function isTextFieldId(id: string | null): boolean {
  */
 export function restingFieldId(ids: readonly string[], creating: boolean): string | null {
   const first = ids[0] ?? null;
-  return creating || !isTextFieldId(first) ? first : null;
+  if (creating && ids.includes("name")) return "name";
+  return isTextFieldId(first) ? null : first;
 }
 
 /** The first control after `current` that is not a text input, where Esc leaves a field for. */

@@ -1,5 +1,6 @@
 import { createTestRenderer } from "@opentui/core/testing";
 import { afterEach, describe, expect, test } from "bun:test";
+import { act, createElement, useState } from "react";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, utimesSync, writeFileSync } from "fs";
 import { tmpdir } from "os";
 import { join } from "path";
@@ -9,8 +10,31 @@ import { loadRenderLibWith, RenderLibUnavailableError, type RenderLibLoadOptions
 import { mapTextContent, plainTextChildren } from "./text-content";
 import { anchoredDialogPlacement } from "./dialog-host";
 import { dialogAnchorOf } from "../../ui/dialog-anchor";
+import { Box, Input } from "../../ui";
+import { createOpenTuiTestHarness } from "./test-utils";
 
 const scratch: string[] = [];
+const tui = createOpenTuiTestHarness({ width: 40, height: 8 });
+
+test.each([false, true])("only user edits emit input in a controlled terminal form (Kitty: %s)", async (kittyKeyboard) => {
+  const peerEdits: string[] = [];
+  function Form() {
+    const [name, setName] = useState("");
+    return createElement(Box, { flexDirection: "column" },
+      createElement(Input, { focused: true, value: name, onInput: setName }),
+      createElement(Input, { value: name.toUpperCase(), onInput: (value: string) => peerEdits.push(value) }),
+    );
+  }
+  await act(async () => { await tui.render(createElement(Form), { kittyKeyboard }); });
+  const { renderer } = tui.setup();
+  await act(async () => {
+    const bytes = kittyKeyboard ? "\x1b[106u\x1b[107u\x1b[110u\x1b[32u\x1b[49u\x1b[0;;233u" : "jkn 1é";
+    renderer.stdin.emit("data", Buffer.from(bytes));
+  });
+  await tui.waitForFrameToContain("JKN 1É");
+  expect(renderer.currentFocusedEditor?.plainText).toBe("jkn 1é");
+  expect(peerEdits).toEqual([]);
+});
 
 afterEach(() => {
   for (const dir of scratch.splice(0)) rmSync(dir, { recursive: true, force: true });

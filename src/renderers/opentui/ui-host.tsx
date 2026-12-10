@@ -1,5 +1,5 @@
-import { RGBA, StyledText as OpenTuiStyledText, SyntaxStyle, TextAttributes as OpenTuiTextAttributes } from "@opentui/core";
-import { createElement, forwardRef, useEffect, useRef, useState, type ReactNode } from "react";
+import { RGBA, StyledText as OpenTuiStyledText, SyntaxStyle, TextAttributes as OpenTuiTextAttributes, type InputRenderable } from "@opentui/core";
+import { createElement, forwardRef, useEffect, useImperativeHandle, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import type { UiHost, TextProps } from "../../ui/host";
 import { renderAsciiText } from "../../ui/ascii-font";
 import { scrollBoxScrollsVertically } from "../../ui/scroll-box-axis";
@@ -149,12 +149,32 @@ interface PasteEventLike {
  * column of symbols into one word; a browser's field turns each break into a
  * space. `joinPastedLines` does the same here, for the fields that read a
  * list, or with `"list"` keeps each line an entry (`PastedLines`).
+ * Sync controlled values separately: the native value setter emits input,
+ * but applying a prop is not an edit and must not write back to the form.
  */
-const OpenTuiInput = forwardRef<unknown, OpenTuiPrimitiveProps>(function OpenTuiInput({ joinPastedLines: join, onPaste, ...props }, ref) {
+const OpenTuiInput = forwardRef<InputRenderable, OpenTuiPrimitiveProps>(function OpenTuiInput({ joinPastedLines: join, onPaste, value, onInput, ...props }, ref) {
+  const inputRef = useRef<InputRenderable>(null);
+  const initialValue = useRef(value);
+  const syncingValue = useRef(false);
+  useImperativeHandle(ref, () => inputRef.current!, []);
+  useLayoutEffect(() => {
+    const input = inputRef.current;
+    if (!input || typeof value !== "string" || input.value === value) return;
+    syncingValue.current = true;
+    try {
+      input.value = value;
+    } finally {
+      syncingValue.current = false;
+    }
+  }, [value]);
   const handlePaste = typeof onPaste === "function" ? onPaste as (event: PasteEventLike) => void : null;
   return createElement(OpenTuiInputPrimitive, {
     ...dimPlaceholder(props),
-    ref,
+    ref: inputRef,
+    value: initialValue.current,
+    onInput: typeof onInput === "function" ? (nextValue: string) => {
+      if (!syncingValue.current) onInput(nextValue);
+    } : undefined,
     onPaste: join === true || join === "list" || handlePaste
       ? (event: PasteEventLike) => {
         if (join === true || join === "list") event.bytes = new TextEncoder().encode(joinPastedLines(new TextDecoder().decode(event.bytes), join));

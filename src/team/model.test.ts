@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import type { TeamNotification } from "../api-client";
+import { restingFieldId, sectionFieldIds } from "../plugins/builtin/cloud/team/pane-model";
 import {
   canInviteToTeam,
   canManageTeam,
@@ -131,6 +132,7 @@ describe("team channels and names", () => {
     expect(deriveTeamShortName("Options")).toBe("OPT");
     expect(deriveTeamShortName("a b c d e")).toBe("ABCD");
     expect(deriveTeamShortName("!!!")).toBe("TM");
+    expect(deriveTeamShortName("研究部")).toBe("TM");
     expect(normalizeTeamShortName("m-d x1")).toBe("MDX1");
   });
 
@@ -159,4 +161,19 @@ describe("team channels and names", () => {
     expect(describeExpiry("2026-09-15T12:10:00.000Z", now)).toBe("in minutes");
     expect(describeExpiry("2026-09-14T12:00:00.000Z", now)).toBe("expired");
   });
+});
+
+test("the create form starts in Name even with invitation actions above it", () => {
+  const ids = sectionFieldIds({
+    section: "create",
+    team: null,
+    members: [],
+    invitationIds: [],
+    linkTokens: [],
+    channelIds: [],
+    selfUserId: null,
+    receivedInvitationIds: ["pending"],
+  });
+  expect(restingFieldId(ids, true)).toBe("name");
+  expect(restingFieldId(ids, false)).toBe("accept:pending");
 });
