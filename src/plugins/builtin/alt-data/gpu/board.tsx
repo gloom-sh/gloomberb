@@ -3,7 +3,7 @@ import { useCallback, useMemo } from "react";
 import type { GpuBoardRow, GpuSettle } from "../../../../api-client/gpu";
 import { isAccessDenied } from "../../../../api-client/errors";
 import {
-  Badge, buildSectionedRows, ChartTableHeader, DataTableView, EMPTY_TABLE_CELL, isSectionedItemRow, QueryBar,
+  Badge, buildSectionedRows, ChartTableHeader, DataTableView, EMPTY_TABLE_CELL, getTableWidth, isSectionedItemRow, QueryBar,
   renderSectionedRowHeader, type DataTableCell, type DataTableColumn, type SectionedRow,
 } from "../../../../components";
 import { PriceSparkline } from "../../../../components/price-sparkline/view";
@@ -35,14 +35,36 @@ export function GpuModelQuery({ models, model, setModel, width, allowAll = true 
     options: [...(allowAll ? [{ value: "", label: "All GPUs" }] : []), ...models.map((value) => ({ value, label: value }))], onChange: setModel }]} />;
 }
 
+/** The slot every form chip sits in, so the memory chips after it line up: the widest form (PCIe) as a chip. */
+const FORM_SLOT_CELLS = 6;
+
+/**
+ * A name column set short for a table with every column takes the cells this table leaves over, up to what its
+ * widest name needs and no further than `most`: a name is not cut beside an empty stretch. Columns that already
+ * fill the pane stay as set.
+ */
+export function growGpuNameColumn(columns: DataTableColumn[], width: number, need: number, most: number, id = "source"): DataTableColumn[] {
+  const name = columns.find((column) => column.id === id);
+  if (!name) return columns;
+  const grow = Math.min(width - getTableWidth(columns), need - name.width, most - name.width);
+  return grow > 0 ? columns.map((column) => column === name ? { ...column, width: column.width + grow } : column) : columns;
+}
+
 /** Variant chips, the same in every GPU table: form factor and memory in two aligned slots. */
-export function GpuVariantChips({ row, width, selected = false }: { row: Pick<GpuBoardRow, "formFactor" | "memoryGb">; width: number; selected?: boolean }) {
+export function GpuVariantChips({ row, width, selected = false, plain = false }: {
+  row: Pick<GpuBoardRow, "formFactor" | "memoryGb">; width: number; selected?: boolean;
+  /**
+   * Text in place of chips, as the terminal writes them. A narrow pane's column is twelve cells: the form slot,
+   * a gap and a chip's padding leave `141GB` a letter short (`141GE`), and text reads whole in the same cells.
+   */
+  plain?: boolean;
+}) {
   const colors = useThemeColors();
   const desktop = useUiCapabilities().nativePaneChrome === true;
   const [form, memory] = [row.formFactor ?? "", row.memoryGb ? `${row.memoryGb}GB` : ""];
-  if (!desktop) return <Text fg={selected ? colors.selectedText : colors.textDim}>{`${form.padEnd(5)} ${memory}`.trimEnd()}</Text>;
+  if (!desktop || plain) return <Text fg={selected ? colors.selectedText : colors.textDim}>{`${form.padEnd(FORM_SLOT_CELLS - 1)} ${memory}`.trimEnd()}</Text>;
   return <Box flexDirection="row" gap={1} width={width} height={1} overflow="hidden">
-    <Box width={6} flexShrink={0}>{form ? <Badge label={form} /> : null}</Box>
+    <Box width={FORM_SLOT_CELLS} flexShrink={0}>{form ? <Badge label={form} /> : null}</Box>
     {memory ? <Badge label={memory} /> : null}
   </Box>;
 }
@@ -64,14 +86,22 @@ function useHeadlineHistory(rows: readonly GpuBoardRow[], model: string): Map<st
   })) : EMPTY_HISTORY, [ids, resource.data]);
 }
 
-function boardColumns(width: number, options: { windows: GpuChangeKey[]; trend: boolean; range: boolean; availability: boolean }): DataTableColumn[] {
+/** The name column on a pane 140 cells wide or more; a narrower one grows to it where the board leaves the cells. */
+const WIDE_NAME_CELLS = 32;
+
+function boardColumns(width: number, options: {
+  windows: GpuChangeKey[]; trend: boolean; range: boolean; availability: boolean;
+  /** What the widest name with its sample count needs. */
+  nameCells: number;
+}): DataTableColumn[] {
   const wide = width >= 140, medium = width >= 100;
   const changes: DataTableColumn[] = options.windows.length
     ? options.windows.map((key) => ({ id: key, label: CHANGE_LABELS[key], width: medium ? 7 : 6, align: "right" }))
     : [{ id: "unavailableChange", label: "Change", width: medium ? 7 : 6, align: "right" }];
-  return [
-    { id: "source", label: "Provider", width: wide ? 32 : medium ? 24 : 16, flexGrow: medium ? 0 : 1, align: "left" },
-    { id: "variant", label: "Variant", width: medium ? 13 : 12, align: "left" },
+  const columns: DataTableColumn[] = [
+    { id: "source", label: "Provider", width: wide ? WIDE_NAME_CELLS : medium ? 24 : 16, flexGrow: medium ? 0 : 1, align: "left" },
+    // A narrow pane writes the variant as text (`PCIe  141GB`), which is eleven cells at its widest.
+    { id: "variant", label: "Variant", width: medium ? 13 : 11, align: "left" },
     { id: "price", label: "$/GPU-hr", width: medium ? 9 : 7, align: "right" },
     ...(options.range && medium ? [{ id: "range", label: "Range", width: 12, align: "right" as const }] : []),
     ...changes,
@@ -80,6 +110,18 @@ function boardColumns(width: number, options: { windows: GpuChangeKey[]; trend: 
     ...(options.availability ? [{ id: "availability", label: medium ? "Availability" : "Avail", width: medium ? 14 : 9, flexGrow: medium ? 1 : 0, align: "left" as const }] : []),
     ...(medium ? [{ id: "asof", label: "Updated (UTC)", clockLabel: "Updated", width: 13, flexGrow: options.availability ? 0 : 1, align: "right" as const }] : []),
   ];
+  // A narrow pane's name column already takes what is left (flexGrow).
+  return medium ? growGpuNameColumn(columns, width, options.nameCells, WIDE_NAME_CELLS) : columns;
+}
+
+/** The name cell as wide as the column is drawn, which CSS may stretch past its set cells, with its first line on top. */
+const NAME_CELL_STYLE = { width: "100%", minWidth: 0, alignContent: "flex-start" };
+
+/** How many providers or offers a headline row's price is taken over, as the name column says after the name. */
+function sourceSample(row: GpuBoardRow): string {
+  if (!gpuHeadline(row) || !row.stats) return "";
+  const unit = row.providerClass === "aggregate" ? "provider" : "offer";
+  return `${row.stats.n} ${unit}${row.stats.n === 1 ? "" : "s"}`;
 }
 
 /** What a settle row's name says of its price: a correction, a settle, or none for the day. */
@@ -113,7 +155,14 @@ export function GpuBoard({ rows, settles, models, asOf, model, setModel, selecte
   const settleNameCells = Math.max(0, ...settleRows.map((row) => displayWidth(`${row.settle.gpuModel} ${settleNote(row.settle)}`)));
   const selected = selectedSettle ? null : visible.find((row) => row.id === selectedId) ?? visible[0] ?? null;
   const medium = width >= 100;
-  const columns = boardColumns(width, { windows, trend, range: visible.some((row) => row.stats), availability: visible.some((row) => row.availability) });
+  const desktop = useUiCapabilities().nativePaneChrome === true;
+  const nameCells = Math.max(0, "Gloom ".length + settleNameCells, ...visible.map((row) => {
+    const sample = sourceSample(row);
+    return displayWidth(gpuShortSource(row)) + (sample ? 2 + displayWidth(sample) : 0);
+  }));
+  const columns = boardColumns(width, {
+    windows, trend, range: visible.some((row) => row.stats), availability: visible.some((row) => row.availability), nameCells,
+  });
   // A free preview row's moves are Pro's; the cell says so, and the footer's upgrade hint unlocks them.
   const lockedCell: DataTableCell = { text: "Pro", value: null, color: colors.textDim };
 
@@ -126,14 +175,19 @@ export function GpuBoard({ rows, settles, models, asOf, model, setModel, selecte
     switch (column.id) {
       case "source": {
         const name = gpuShortSource(row);
-        const unit = row.providerClass === "aggregate" ? "provider" : "offer";
-        const sample = headline && row.stats && medium ? `${row.stats.n} ${unit}${row.stats.n === 1 ? "" : "s"}` : "";
-        return { text: name, content: <Box flexDirection="row" height={1} overflow="hidden">
-          <Text fg={ink ?? (headline ? colors.textBright : colors.text)} attributes={headline ? TextAttributes.BOLD : 0}>{name}</Text>
-          {sample ? <Text fg={colors.textDim}>{`  ${sample}`}</Text> : null}
+        const sample = medium ? sourceSample(row) : "";
+        const nameText = <Text fg={ink ?? (headline ? colors.textBright : colors.text)} attributes={headline ? TextAttributes.BOLD : 0}
+          wrapMode={sample ? "none" : undefined}>{name}</Text>;
+        if (!sample) return { text: name, content: <Box flexDirection="row" height={1} overflow="hidden">{nameText}</Box> };
+        // The sample is drawn whole or not at all: where the column has no room for it after the name it wraps
+        // to a second line, which the one-line cell does not show. A count is never cut mid-word (`4 provic`).
+        return { text: name, content: <Box flexDirection="row" flexWrap="wrap" height={1} overflow="hidden"
+          {...(desktop ? { style: NAME_CELL_STYLE } : { width: column.width })}>
+          {nameText}
+          <Text fg={colors.textDim} wrapMode="none">{`  ${sample}`}</Text>
         </Box> };
       }
-      case "variant": return { text: gpuVariant(row).join(" "), content: <GpuVariantChips row={row} width={column.width} selected={state.selected} /> };
+      case "variant": return { text: gpuVariant(row).join(" "), content: <GpuVariantChips row={row} width={column.width} selected={state.selected} plain={!medium} /> };
       case "price": return { text: gpuPrice(row.pricePerGpuHr), value: row.pricePerGpuHr, color: headline ? colors.textBright : colors.text,
         attributes: headline ? TextAttributes.BOLD : 0 };
       case "range": {
@@ -191,7 +245,7 @@ export function GpuBoard({ rows, settles, models, asOf, model, setModel, selecte
           <Text fg={ink ?? colors.textDim} wrapMode="none" truncate flexShrink={1} minWidth={0}>{` ${note}`}</Text>
         </Box> };
       }
-      case "variant": return { text: gpuVariant(settle).join(" "), content: <GpuVariantChips row={settle} width={column.width} selected={!!ink} /> };
+      case "variant": return { text: gpuVariant(settle).join(" "), content: <GpuVariantChips row={settle} width={column.width} selected={!!ink} plain={!medium} /> };
       case "price": return settled ? { text: gpuPrice(settle.pricePerGpuHr), value: settle.pricePerGpuHr, color: colors.textBright, attributes: TextAttributes.BOLD }
         : { text: MISSING_VALUE, value: null, color: colors.textMuted };
       case "unavailableChange": return { text: MISSING_VALUE, value: null, color: colors.textMuted };
