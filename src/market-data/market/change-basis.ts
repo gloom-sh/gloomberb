@@ -84,7 +84,7 @@ function quoteVenue(quote: Quote): string {
   return canonicalExchange(quote.listingExchangeName || quote.exchangeName);
 }
 
-export function isTwseStockQuote(quote: Quote | null | undefined): boolean {
+function isTwseStockQuote(quote: Quote | null | undefined): boolean {
   return !!quote && quoteVenue(quote) === "TWSE" && /^\d{4,6}[A-Z]?(?:\.TW|:TWSE)?$/i.test(quote.symbol);
 }
 
