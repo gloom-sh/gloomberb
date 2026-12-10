@@ -47,7 +47,6 @@
   "src/components/layout/shell/menu.ts": ["void:item.onSelect()"],
   "src/components/layout/shell/pane/actions.ts": ["void:copyPaneScreenshot()","void:exportPaneCsv()"],
   "src/components/layout/shell/pane/capture.ts": ["void:reportPaneBug().finally()","void:sharePaneLink().finally()"],
-  "src/components/layout/status-bar.tsx": ["void:openLayoutContextMenu()","void:openLayoutContextMenu()"],
   "src/components/layout/window-controls.tsx": ["void:rendererHost.controlWindow()","void:rendererHost.startWindowResize()"],
   "src/components/onboarding/onboarding-keyboard.ts": ["void:finish()","void:finish()","void:finish()","void:finish()"],
   "src/components/onboarding/onboarding-wizard.tsx": ["void:finish()","void:finish()","void:positions.removePosition()"],

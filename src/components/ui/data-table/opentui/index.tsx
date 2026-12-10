@@ -286,7 +286,7 @@ function OpenTuiDataTableRowInner<
   const handlePress = (event: any, stopBubble: boolean, cellMouseDown?: (event: any) => void) => {
     focusPane();
     onTableMouseDown?.(event);
-    if (cellMouseDown) {
+    if (cellMouseDown && (event.button ?? 0) === 0) {
       cellMouseDown(event);
       return;
     }
