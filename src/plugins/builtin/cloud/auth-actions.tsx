@@ -1,5 +1,5 @@
 /** The account gates panes share. */
-import { useId } from "react";
+import { useEffect, useId, useSyncExternalStore } from "react";
 import { Box, Text, useUiCapabilities } from "../../../ui";
 import { Button, EmptyState, PaneStatusBody, usePaneMenuItems } from "../../../components";
 import { NATIVE_STATE_INSET } from "../../../components/ui/status";
@@ -9,7 +9,9 @@ import { t, tf } from "../../../i18n";
 import { useCloudPlanAction, useCloudUpgradeAction, type InlineAuthActionsProps, type ProWallProps, type SignInWallProps } from "../../cloud-ui";
 import { requestAuthDialog, requestEmailConfirmation } from "../../../account/auth-dialog";
 import type { AccountMode } from "../../../account/auth-model";
-import { recordWallCtaClicked } from "../../../api-client/research-activity";
+import { apiClient } from "../../../api-client";
+import { recordWallCtaClicked, recordWallViewed } from "../../../api-client/research-activity";
+import { usePaneVisible } from "../../../state/app/activity";
 import { useLockWall } from "./lock-wall";
 import { useCloudPromptsActive } from "../../cloud-prompts";
 
@@ -97,12 +99,24 @@ function LockState({ none }: { none?: string }) {
   return none ? <PaneStatusBody empty emptyTitle={none} /> : <PaneStatusBody loading align="center" />;
 }
 
+const subscribeWallUser = (listener: () => void) => apiClient.subscribeCurrentUser(listener);
+const getWallUserId = () => apiClient.getCurrentUser()?.id;
+
+function useWallView(placement: string, rendered: boolean): void {
+  const visible = usePaneVisible();
+  const userId = useSyncExternalStore(subscribeWallUser, getWallUserId, getWallUserId);
+  useEffect(() => {
+    if (rendered && visible && userId === getWallUserId()) recordWallViewed(placement);
+  }, [placement, rendered, visible, userId]);
+}
+
 /** The account wall for a pane body that cannot render until the account is right. */
 export function CloudSignInWall({ placement, action, needsVerification = false, pro = false, hint: paneHint, lock, symbol, exchange }: SignInWallProps) {
   const cloudPrompts = useCloudPromptsActive();
   const { openCommandBar } = usePluginAppActions();
   const { nativePaneChrome } = useUiCapabilities();
   const offer = useLockWall(cloudPrompts ? lock : undefined, "sign-in", symbol, exchange);
+  useWallView(placement, cloudPrompts && !offer.pending && !offer.none);
   if (!cloudPrompts) {
     return (
       <PaneStatusBody
@@ -148,6 +162,7 @@ export function CloudProWall({ placement, title, message, lock, symbol, exchange
   const openUpgrade = useCloudUpgradeAction(placement);
   const openPlan = useCloudPlanAction();
   const offer = useLockWall(cloudPrompts ? lock : undefined, "pro", symbol, exchange);
+  useWallView(placement, cloudPrompts && !offer.pending && !offer.none);
   if (!cloudPrompts) {
     return (
       <PaneStatusBody

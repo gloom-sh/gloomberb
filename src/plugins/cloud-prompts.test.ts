@@ -1,4 +1,5 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect, spyOn, test } from "bun:test";
+import { act, createElement } from "react";
 import {
   cloudSiteModeUrl,
   GLOOM_CLOUD_PLUGIN_ID,
@@ -11,10 +12,17 @@ import {
 } from "./cloud-prompts";
 import { setSharedRegistryForTests } from "./registry/shared";
 import type { PluginRegistry } from "./registry";
-import { openCloudUpgradeUrl, refreshCloudChatSession, registerCloudPromptUi, type CloudPromptUiProvider } from "./cloud-ui";
+import { openCloudUpgradeUrl, ProWall, refreshCloudChatSession, registerCloudPromptUi, SignInWall, type CloudPromptUiProvider } from "./cloud-ui";
 import { runCloudUpgrade } from "./builtin/cloud/cloud-upgrade";
+import { registerBuiltinCloudPromptUi } from "./builtin/cloud/prompt-ui";
+import { getCurrentPluginTarget, setCurrentPluginTarget } from "./current-target";
+import { PluginRenderProvider } from "./runtime";
 import { apiClient, setCloudApiFetchTransport } from "../api-client";
+import { createOpenTuiTestHarness } from "../renderers/opentui/test-utils";
+import { PaneInViewProvider } from "../state/app/activity";
 import { verifiedUser } from "../test-support/cloud-api";
+import { createTestPluginRuntime } from "../test-support/plugin-runtime";
+import { allowTelemetryInTests } from "../test-support/telemetry-guard";
 import type { RendererHost } from "../ui";
 
 describe("cloud-prompts injection boundary", () => {
@@ -161,5 +169,48 @@ describe("cloud-prompts injection boundary", () => {
 
     expect(requestedPaths).toEqual(["/stripe/checkout"]);
     expect(openedUrls).toEqual(["https://gloom.sh/cloud?upgrade=plus"]);
+  });
+});
+
+describe("Cloud wall research activity", () => {
+  allowTelemetryInTests();
+  const tui = createOpenTuiTestHarness();
+
+  test("visible sign-in and Pro walls count one view each per placement, even after remounting", async () => {
+    const previousTarget = getCurrentPluginTarget();
+    setCurrentPluginTarget("tui");
+    const user = spyOn(apiClient, "getCurrentUser").mockReturnValue({ ...verifiedUser, id: "wall-view-test" });
+    const activity = spyOn(apiClient, "recordResearchActivity").mockResolvedValue(undefined);
+    const disposePrompts = registerCloudPrompts();
+    const disposeUi = registerBuiltinCloudPromptUi();
+    try {
+      const { root } = await tui.createRoot();
+      const runtime = createTestPluginRuntime();
+      const renderWalls = (visible: boolean) => act(async () => {
+        root.render(createElement(PluginRenderProvider, { pluginId: GLOOM_CLOUD_PLUGIN_ID, runtime, children:
+          createElement(PaneInViewProvider, { value: visible },
+            createElement(SignInWall, { placement: "sign-in-test", action: "open research" }),
+            createElement(ProWall, { placement: "pro-test", title: "Pro research", message: "Upgrade to open research", width: 80, height: 24 }),
+          ),
+        }));
+      });
+      const views = () => activity.mock.calls.flatMap(([payload]) => payload.event === "wall_viewed" ? [[payload.surface, payload.placement]] : []);
+      await renderWalls(false);
+      expect(views()).toEqual([]);
+      await renderWalls(true);
+      const expected = [["tui", "sign-in-test"], ["tui", "pro-test"]];
+      expect(views()).toEqual(expected);
+
+      await act(async () => { root.render(null); });
+      await renderWalls(true);
+      expect(views()).toEqual(expected);
+    } finally {
+      await tui.destroy();
+      disposeUi();
+      disposePrompts();
+      activity.mockRestore();
+      user.mockRestore();
+      setCurrentPluginTarget(previousTarget);
+    }
   });
 });
