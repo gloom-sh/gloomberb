@@ -2,9 +2,9 @@ import { describe, expect, test } from "bun:test";
 import { Window } from "happy-dom";
 import { createElement, type Dispatch, type ReactElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { appReducer, createInitialState, type AppAction, type AppState } from "../core/state/app/state";
+import { appReducer, createInitialState, resolveTickerForPane, type AppAction, type AppState } from "../core/state/app/state";
 import type { PluginRegistry } from "../plugins/registry";
-import { createDefaultConfig } from "../types/config";
+import { createBlankLayout, createDefaultConfig, createPaneInstance } from "../types/config";
 import type { TickerFinancials } from "../types/financials";
 import type { HeadlessPaneDefinition, PaneDef, PaneTemplateDef } from "../types/plugin";
 import { createAppRemoteController } from "./controller";
@@ -68,6 +68,8 @@ function createRegistryHarness(options: {
   financials?: TickerFinancials;
   dialogOpen?: boolean;
   capturePane?: CapturePane;
+  initialState?: AppState;
+  paneDefs?: PaneDef[];
 } = {}) {
   const config = {
     ...createDefaultConfig("/tmp/gloom-remote-controller"),
@@ -99,7 +101,8 @@ function createRegistryHarness(options: {
   }
   const createdFromTemplate: Array<{ templateId: string; options: unknown }> = [];
   const viewSources = createViewSources();
-  let state = createInitialState(config);
+  for (const def of options.paneDefs ?? []) viewSources.panes.set(def.id, def);
+  let state = options.initialState ?? createInitialState(config);
   const actions: AppAction[] = [];
   const dispatch: Dispatch<AppAction> = (action) => {
     actions.push(action);
@@ -194,6 +197,38 @@ function createRegistryHarness(options: {
       uiNodes = nodes;
     },
   };
+}
+
+function createTickerLinkHarness(externalSource?: string) {
+  const config = createDefaultConfig("/tmp/gloom-remote-controller");
+  const instances = [
+    createPaneInstance("chart", { instanceId: "chart:main", title: "CHART AAPL", binding: externalSource
+      ? { kind: "follow", sourceInstanceId: externalSource }
+      : { kind: "fixed", symbol: "AAPL" } }),
+    createPaneInstance("chart", { instanceId: "chart:source", binding: { kind: "fixed", symbol: "AMD" } }),
+    createPaneInstance("chart", { instanceId: "chart:dependent", binding: { kind: "follow", sourceInstanceId: "chart:main" } }),
+    createPaneInstance("chart", { instanceId: "chart:empty" }),
+    createPaneInstance("watchlist", { instanceId: "watchlist:main", title: "Watchlist" }),
+    createPaneInstance("scanner", { instanceId: "scanner:main" }),
+    createPaneInstance("watchlist", { instanceId: "watchlist:hidden" }),
+  ];
+  const layout = {
+    ...createBlankLayout(),
+    instances,
+    floating: instances.filter((instance) => instance.instanceId !== "watchlist:hidden").map(({ instanceId }) => ({
+      instanceId, x: 0, y: 0, width: 40, height: 12,
+    })),
+  };
+  const initialState = createInitialState({ ...config, layout });
+  initialState.paneState["watchlist:main"] = { cursorSymbol: "NVDA" };
+  initialState.paneState["scanner:main"] = { cursorSymbol: "TSLA" };
+  if (externalSource) initialState.linkedTickers = { [externalSource]: "MSFT" };
+  const paneDefs: PaneDef[] = [
+    { id: "chart", name: "Chart", defaultPosition: "right", component: () => null, tickerFollower: true },
+    { id: "watchlist", name: "Watchlist", defaultPosition: "left", component: () => null, tickerSource: true },
+    { id: "scanner", name: "Scanner", defaultPosition: "left", component: () => null, tickerSource: true },
+  ];
+  return createRegistryHarness({ initialState, paneDefs });
 }
 
 describe("createAppRemoteController", () => {
@@ -691,6 +726,72 @@ describe("createAppRemoteController", () => {
     expect(response.ok).toBe(true);
     expect(getState().paneState[paneId]).toMatchObject({ cursorSymbol: "NVDA" });
     expect(getState().paneState[paneId]?.stale).toBeUndefined();
+  });
+
+  test("links a ticker pane to lists, scanners and peers, reports the binding, and pins its live ticker on unlink", async () => {
+    const { controller, getState } = createTickerLinkHarness();
+    const paneId = "chart:main";
+    for (const [sourcePaneId, ticker] of [["scanner:main", "TSLA"], ["chart:source", "AMD"], ["watchlist:main", "NVDA"]] as const) {
+      const linked = await controller.handle({ type: "call", operation: "pane.link", input: { paneId, sourcePaneId } });
+      expect(linked.ok).toBe(true);
+      expect(resolveTickerForPane(getState(), paneId)).toBe(ticker);
+    }
+    const snapshot = await controller.handle({ type: "get", resource: "app://snapshot" });
+    expect(snapshot).toMatchObject({
+      ok: true,
+      data: { panes: expect.arrayContaining([expect.objectContaining({
+        instanceId: paneId, title: "CHART", binding: { kind: "follow", sourceInstanceId: "watchlist:main" },
+      })]) },
+    });
+    await controller.handle({ type: "call", operation: "pane.setState", input: {
+      paneId: "watchlist:main", patch: { cursorSymbol: "MSFT" },
+    } });
+    expect(await controller.handle({ type: "call", operation: "pane.unlink", input: { paneId } })).toMatchObject({ ok: true });
+    expect(await controller.handle({ type: "get", resource: "app://panes" })).toMatchObject({
+      ok: true,
+      data: expect.arrayContaining([expect.objectContaining({
+        instanceId: paneId, binding: { kind: "fixed", symbol: "MSFT" },
+        unlinkedFrom: { instanceId: "watchlist:main", paneId: "watchlist" },
+      })]),
+    });
+  });
+
+  test("refuses unavailable pane-menu actions and leaves the layout unchanged, even in a dry run", async () => {
+    const { controller, getState } = createTickerLinkHarness();
+    const paneId = "chart:main";
+    const layout = getState().config.layout;
+    for (const sourcePaneId of [paneId, "chart:dependent", "chart:empty", "watchlist:hidden", "missing"]) {
+      expect(await controller.handle({ type: "call", operation: "pane.link", input: { paneId, sourcePaneId } }))
+        .toMatchObject({ ok: false, error: { message: expect.stringContaining("cannot link") } });
+    }
+    expect(await controller.handle({ type: "call", operation: "pane.link", dryRun: true, input: {
+      paneId: "watchlist:main", sourcePaneId: "scanner:main",
+    } })).toMatchObject({ ok: false, error: { message: expect.stringContaining("cannot link") } });
+    expect(await controller.handle({ type: "call", operation: "pane.link", dryRun: true, input: {
+      paneId, sourcePaneId: "scanner:main",
+    } })).toMatchObject({ ok: true, data: { dryRun: true } });
+    expect(await controller.handle({ type: "call", operation: "pane.unlink", input: { paneId } }))
+      .toMatchObject({ ok: false, error: { message: expect.stringContaining("not linked") } });
+    expect(getState().config.layout).toBe(layout);
+
+    await controller.handle({ type: "call", operation: "pane.setState", input: {
+      paneId: "scanner:main", patch: { cursorSymbol: null },
+    } });
+    expect(await controller.handle({ type: "call", operation: "pane.link", input: { paneId, sourcePaneId: "scanner:main" } }))
+      .toMatchObject({ ok: true });
+    expect(await controller.handle({ type: "call", operation: "pane.unlink", input: { paneId } }))
+      .toMatchObject({ ok: false, error: { message: expect.stringContaining("current ticker") } });
+  });
+
+  test("cuts a link to a source outside the layout using the ticker published by its window", async () => {
+    const sourcePaneId = "watchlist:other-window";
+    const { controller, getState } = createTickerLinkHarness(sourcePaneId);
+    expect(await controller.handle({ type: "call", operation: "pane.link", input: { paneId: "chart:source", sourcePaneId } }))
+      .toMatchObject({ ok: false });
+    expect(await controller.handle({ type: "call", operation: "pane.unlink", input: { paneId: "chart:main" } }))
+      .toMatchObject({ ok: true });
+    expect(resolveTickerForPane(getState(), "chart:main")).toBe("MSFT");
+    expect(getState().config.layout.instances[0]?.binding).toEqual({ kind: "fixed", symbol: "MSFT" });
   });
 
   test("closes floating panes and grids visible panes through layout helpers", async () => {

@@ -125,14 +125,14 @@ function buildTools(viewSources = ""): TerminalRelayTool[] {
     readTool(
       "snapshot",
       "Terminal: Snapshot",
-      "What is on screen: the active layout and the saved layouts, every pane with its placement, the focused pane and its ticker, the command bar and any open form.",
+      "What is on screen: the active and saved layouts, panes with placement and ticker binding (follow bindings name the source instance), focus, the command bar and any open form.",
       { type: "object", properties: {}, additionalProperties: false },
       { kind: "snapshot" },
     ),
     readTool(
       "pane_content",
       "Terminal: Pane content",
-      "What one pane shows: its settings and runtime state, and the semantic UI nodes drawn in it (table rows, tabs, lists, buttons, chart data). paneId is an instance id from terminal.snapshot.",
+      "What one pane shows: its ticker binding, settings, runtime state and semantic UI nodes (table rows, tabs, lists, buttons, chart data). paneId is an instance id from terminal.snapshot.",
       {
         type: "object",
         properties: { paneId: { type: "string", minLength: 1 } },

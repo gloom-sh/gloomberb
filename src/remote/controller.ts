@@ -1,4 +1,5 @@
 import type { Dispatch } from "react";
+import { collectDisabledPaneIds, resolveShellVisibleLayout, restoreShellHiddenPanes } from "../components/layout/shell/visible-layout";
 import {
   dockPane,
   floatPane,
@@ -7,6 +8,7 @@ import {
   removeFloatingPanes,
   tidyWindows,
 } from "../layout/pane-manager";
+import { tickerLinkActions } from "../layout/ticker-links";
 import type { PluginRegistry } from "../plugins/registry";
 import type { AppAction, AppState } from "../state/app/context";
 import { PANE_LOCK_SETTING_KEY, setPaneSettings, updatePaneInstance } from "../pane-settings";
@@ -446,7 +448,7 @@ export function createAppRemoteController({
   const callOperation = async (operation: string, rawInput: unknown, dryRun?: boolean, context: RemoteCallContext = {}): Promise<unknown> => {
     const input = asRecord(rawInput);
     const dryRunResult = () => ({ operation, input, dryRun: true });
-    if (dryRun) return dryRunResult();
+    if (dryRun && operation !== "pane.link" && operation !== "pane.unlink") return dryRunResult();
     const navigateLayout = (action: AppAction) => {
       context.signal?.throwIfAborted();
       context.onLayoutNavigation?.();
@@ -553,6 +555,34 @@ export function createAppRemoteController({
             [key]: input.value,
           }));
         }
+        return getAfterMutationSummary({ affectedPaneIds: [paneId] });
+      }
+      case "pane.link":
+      case "pane.unlink": {
+        const paneId = stringInput(input, "paneId");
+        const sourcePaneId = operation === "pane.link" ? stringInput(input, "sourcePaneId") : null;
+        if (desktopWindowBridge?.kind === "detached") throw new Error("Pane links can only be changed from a main window.");
+        const state = getState();
+        const saved = state.config.layout;
+        const panes = pluginRegistry.panes;
+        const disabled = collectDisabledPaneIds(pluginRegistry, state.config.disabledPlugins);
+        const layout = resolveShellVisibleLayout(saved, disabled, panes);
+        const instance = findPaneInstance(layout, paneId);
+        if (!instance) throw new Error(`Pane instance "${paneId}" is not available in this layout. Use an instanceId from app://panes.`);
+        const actions = tickerLinkActions({ instance, layout, panes, state });
+        const action = sourcePaneId === null
+          ? actions.find((entry) => entry.kind === "unlink")
+          : actions.find((entry) => entry.kind === "link" && entry.sourceInstanceId === sourcePaneId);
+        if (!action) {
+          if (sourcePaneId !== null) {
+            throw new Error(`Pane "${paneId}" cannot link to "${sourcePaneId}": the pane menu does not offer that link.`);
+          }
+          if (instance.binding?.kind !== "follow") throw new Error(`Pane "${paneId}" is not linked.`);
+          throw new Error(`Pane "${paneId}" cannot be unlinked: the pane menu does not offer unlinking. A current ticker is required.`);
+        }
+        if (dryRun) return dryRunResult();
+        context.signal?.throwIfAborted();
+        pluginRegistry.updateLayout(restoreShellHiddenPanes(saved, action.apply(), disabled, panes));
         return getAfterMutationSummary({ affectedPaneIds: [paneId] });
       }
       case "ticker.navigate":
