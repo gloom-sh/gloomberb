@@ -4,7 +4,7 @@ import { marketCapBasisNote, viewMarketCapitalization, withheldMarketCap } from 
 import { enterpriseValueNotMeaningful, enterpriseValueReconciliationNote, enterpriseValueWithdrawn, fundamentalsCurrency, financialEnterpriseValue, reportedEnterpriseToRevenue, reportedEnterpriseValue, withFinancialEnterpriseValue, trailingEpsFiscalYear } from "../../../../utils/fundamentals";
 import { filedTrailingFreeCashFlow } from "../../../../time-series/filed-trailing-free-cash-flow";
 import { extendedPrintTime, getExtendedSessionDisplay, getQuoteSessionFields, quoteHeadlineTime } from "../../../../market-data/market/status";
-import { atRegularSessionPrice, movePriceDerivedFigures, regularSessionValuationPrice } from "../../../../market-data/quotes/regular-session-valuation";
+import { atRegularSessionPrice, movePriceDerivedFigures, regularSessionValuationPrice, regularSessionValuationTime } from "../../../../market-data/quotes/regular-session-valuation";
 import { fiscalPeriodLabel, fiscalYearEndMonth } from "../../../../utils/fiscal-period";
 import { latestFinancialPeriod, latestReportedPeriod } from "../../../../utils/latest-financial-period";
 import { areNearbyFinancialPeriodEnds, halfYearGrowthPeriod, quarterRows } from "../../../../utils/financial-statements";
@@ -181,7 +181,21 @@ export function relativeValuationValues(snapshot: TickerFinancials | null) {
   const fallback = snapshot && enterpriseValueWithdrawn(fundamentals) ? computedEnterpriseValueSales(snapshot, fundamentals) : null;
   const evSalesWithdrawn = enterpriseValueWithdrawn(fundamentals) && !fallback;
   const revenueRate = !compatibleCurrency ? fxRateFor(currency, quote?.currency) : 1;
-  const evSales = fallback ? fallback.evSales
+  const check = fundamentals?.enterpriseValueCheck;
+  const through = fundamentals?.trailingPeriodEnd;
+  const revenue = fundamentals?.revenue;
+  const checkedEv = !quoteStale && !evSalesNotMeaningful && !evSalesWithdrawn && !enterpriseValueGap &&
+    compatibleCurrency && check && capitalization && !capitalization.otherBasis && capitalization.currency === check.currency &&
+    check.balanceSheetDate && through && finiteNumber(revenue) && revenue > 0 &&
+    ["matches", "differs", "computed"].includes(check.status) && finiteNumber(check.totalDebt) && finiteNumber(check.cash)
+    ? capitalization.value + check.totalDebt + (check.leases ?? 0) - check.cash + (check.minorityAndPreferred ?? 0) : null;
+  const checked = checkedEv != null && checkedEv > 0 && revenue != null
+    ? { evSales: checkedEv / revenue,
+      note: `EV uses the market cap shown and the ${check?.balanceSheetDate} balance sheet; sales are TTM through ${through}.` }
+    : null;
+  const computed = checked ?? fallback;
+  const evSalesTime = computed ? regularSessionValuationTime(quote) : null;
+  const evSales = computed ? computed.evSales
     : enterpriseValueGap || evSalesNotMeaningful ? null
       : compatibleCurrency && reportedEnterpriseToRevenue(fundamentals) != null
         ? reportedEnterpriseToRevenue(fundamentals)!
@@ -282,10 +296,13 @@ export function relativeValuationValues(snapshot: TickerFinancials | null) {
     evSalesUnavailable: evSalesWithdrawn
       ? enterpriseValueReconciliationNote(fundamentals) ?? "EV unavailable." : null,
     /** Why EV/S is N/M, as `valuation` says it: "EV N/M: cash and short-term investments exceed ..."; or, for EV/S over a computed EV, what it was computed from; null otherwise. */
-    evSalesNote: fallback ? fallback.note : evSalesNotMeaningful
+    evSalesNote: computed ? computed.note : evSalesNotMeaningful
       ? enterpriseValueReconciliationNote(fundamentals) ?? (financialEnterpriseValue(fundamentals) ? `EV ${financialEnterpriseValue(fundamentals)}.` : null) : null,
-    /** `computed` where EV/S divides market cap + total debt - cash in place of a withdrawn provider EV; `served` otherwise. */
-    evSalesBasis: fallback ? "computed" as const : evSales != null ? "served" as const : null,
+    evSalesBasis: computed ? "computed" as const : evSales != null ? "served" as const : null,
+    evSalesThrough: evSales != null && (computed || reportedEnterpriseToRevenue(fundamentals) == null) ? through ?? null : null,
+    evSalesAsOf: evSales == null ? null : computed
+      ? evSalesTime ? new Date(evSalesTime.time).toISOString().slice(0, evSalesTime.dateOnly ? 10 : undefined) : null
+      : fundamentals?.fetchedAt ?? null,
     fcfYield,
     /** The quarter end the filed quarters' free cash flow runs through, when the yield is theirs; null when it is the served TTM. */
     fcfYieldThrough: fcfYield != null && filedFreeCashFlow ? filedFreeCashFlow.through : null,

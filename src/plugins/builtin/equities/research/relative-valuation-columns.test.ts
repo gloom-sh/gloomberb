@@ -18,6 +18,30 @@ function listing(symbol: string, currency: string, price: number, statements: Fi
   } as unknown as CloudFinancialsPayload);
 }
 
+test("RV uses the same EV/sales at the same close and balance sheet across pre-market EV updates", () => {
+  const cap = 1_510_233_280_390;
+  const revenue = 89_104e6;
+  const debt = 59_419e6;
+  const cash = 23_975e6;
+  const period = "2026-08-02";
+  const read = (price: number, servedEv: number, time: string) => {
+    const snapshot = listing("AVGO", "USD", price, [], { marketCap: cap, sharesOutstanding: cap / 316.37, revenue, trailingPeriodEnd: period,
+      enterpriseValue: servedEv, enterpriseToRevenue: servedEv / revenue,
+      enterpriseValueCheck: { status: "matches", currency: "USD", balanceSheetDate: period, marketCap: cap,
+        totalDebt: debt, cash, computed: cap + debt - cash, source: servedEv } });
+    snapshot.quote = { ...snapshot.quote!, marketCap: cap, listingExchangeName: "NASDAQ", exchangeName: "NASDAQ",
+      marketState: "PRE", regularClose: 316.37, regularCloseSessionDate: "2026-12-09", regularChange: 1, regularChangePercent: 0.317,
+      preMarketPrice: price, lastUpdated: Date.parse(time) };
+    return relativeValuationValues(snapshot);
+  };
+  const first = read(321.22, 1_527_900e6, "2026-12-10T10:46:00Z");
+  const later = read(322.01, 1_529_200e6, "2026-12-10T10:54:00Z");
+  expect(first).toMatchObject({ evSales: (cap + debt - cash) / revenue, evSalesBasis: "computed", evSalesThrough: period });
+  expect(first.evSalesAsOf).toContain("2026-12-09");
+  expect(later.evSales).toBe(first.evSales);
+  expect(later.evSalesAsOf).toBe(first.evSalesAsOf);
+});
+
 // NVDA on 2026-11-28: its 8-K gave the quarter to 2026-10-31 an EPS, and its 10-Qs file the quarters to 2026-07-26.
 test("a quarter an earnings release dated with EPS alone leaves RV's gross margin and EV/EBITDA on the filed twelve months before it", async () => {
   setSystemTime(new Date("2026-11-28T00:24:00Z"));

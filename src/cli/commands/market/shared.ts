@@ -34,6 +34,7 @@ export type QuoteCliRecord = Omit<QuoteBatchResult, "error"> & {
   /** The listing the row is, named from its saved ticker when the quote names nothing. */
   listing?: { name: string | null };
   listingEnd?: "DELISTED" | "INACTIVE";
+  twseExDividendDate?: string;
   /** A futures row's contract, terms and latest confirmed settlement, as `ticker` reads them. */
   futuresContract?: FuturesContractTermsPayload;
   priceUnit?: string;

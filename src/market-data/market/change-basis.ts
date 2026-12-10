@@ -28,6 +28,7 @@ const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
  */
 export type QuoteChangeBasis =
   | DatedChangeBasis
+  | { kind: "session reference" | "ex-dividend reference"; date: string | null }
   | { kind: "previous close" }
   | {
     kind: "utc day";
@@ -61,6 +62,8 @@ export interface QuoteChangeBasisOptions {
   session?: "regular" | "active";
   /** A future's contract terms, whose settlement names what its move is from. */
   terms?: Parameters<typeof futuresChangeBasis>[0];
+  /** A cash distribution confirmed on the same TWSE listing. */
+  exDividendDate?: string;
 }
 
 const dayBefore = (date: string) => new Date(Date.parse(`${date}T00:00:00Z`) - DAY_MS).toISOString().slice(0, 10);
@@ -79,6 +82,21 @@ function weekdayBefore(date: string): string {
 
 function quoteVenue(quote: Quote): string {
   return canonicalExchange(quote.listingExchangeName || quote.exchangeName);
+}
+
+function isTwseStockQuote(quote: Quote | null | undefined): boolean {
+  return !!quote && quoteVenue(quote) === "TWSE" && /^\d{4,6}[A-Z]?(?:\.TW|:TWSE)?$/i.test(quote.symbol);
+}
+
+export function twseQuoteSnapshotFields(quote: Quote | null | undefined) {
+  if (!quote || !isTwseStockQuote(quote)) return null;
+  return {
+    sessionReferencePrice: quote.previousClose ?? null,
+    sessionReferenceDate: changeBasisSessionDate(quote),
+    volumeBasis: isFiniteNumber(quote.volume) ? "regular-session snapshot (not full-day volume)" : null,
+    volumeAsOf: isFiniteNumber(quote.volume) && isFiniteNumber(quote.lastUpdated) && quote.lastUpdated > 0
+      ? new Date(quote.lastUpdated).toISOString() : null,
+  };
 }
 
 /**
@@ -266,7 +284,7 @@ export function changeBasisSessionDate(quote: Quote): string | null {
  */
 export function quoteChangeBasis(
   quote: Quote | null | undefined,
-  { session = "regular", terms = null }: QuoteChangeBasisOptions = {},
+  { session = "regular", terms = null, exDividendDate }: QuoteChangeBasisOptions = {},
 ): QuoteChangeBasis | null {
   if (!quote || quote.delisting || quote.changeBasis === "none") return null;
   const display = session === "active" ? getActiveQuoteDisplay(quote) : getRegularSessionDisplay(quote);
@@ -278,6 +296,10 @@ export function quoteChangeBasis(
     return day ? { kind: "utc day", day } : { kind: "utc day" };
   }
   const sessionDate = (session === "active" ? quote.changeSessionDate : regularSessionDisplayDate(quote)) ?? tradingDayOf(quote);
+  if (isTwseStockQuote(quote)) {
+    const date = sessionDate && ISO_DATE.test(sessionDate) ? sessionDate : null;
+    return { kind: date && date === exDividendDate ? "ex-dividend reference" : "session reference", date };
+  }
   if (isFuturesInstrument(quote.symbol, quote.instrumentType)) {
     const basis = futuresChangeBasis(terms ?? { settlement: null }, futuresMove(quote, display, sessionDate), quoteVenue(quote));
     // A move to measure again (futuresQuoteFromSettle does), or one nothing dates, names no session.
@@ -354,6 +376,7 @@ export function quoteSettleText(
  */
 export function quotePreviousCloseDate(quote: Quote | null | undefined): string | null {
   if (!quote || !isFiniteNumber(quote.previousClose) || quote.changeBasis != null) return null;
+  if (isTwseStockQuote(quote)) return null;
   if (isPerpetualExchange(quote.listingExchangeName || quote.exchangeName)) return null;
   const sessionDate = quote.changeSessionDate ?? tradingDayOf(quote);
   if (!sessionDate || !ISO_DATE.test(sessionDate)) return null;
@@ -408,6 +431,9 @@ export function changeBasisLabel(basis: QuoteChangeBasis, now = Date.now()): str
   switch (basis.kind) {
     case "previous close":
       return "vs prev close";
+    case "session reference":
+    case "ex-dividend reference":
+      return `vs ${basis.date ? `${sessionDay(basis.date, now)} ` : ""}${basis.kind}`;
     case "utc day":
       // Read after the next 00:00 UTC, before its source rolls, the move is still the day before's, and says so.
       return basis.day && basis.day !== new Date(now).toISOString().slice(0, 10)
@@ -427,6 +453,8 @@ export function changeBasisLabel(basis: QuoteChangeBasis, now = Date.now()): str
  * closed Thu 12 Feb to Fri 20 Feb, holidays". Null when there is neither.
  */
 export function changeBasisNote(basis: QuoteChangeBasis | null | undefined, now = Date.now()): string | null {
+  if (basis?.kind === "ex-dividend reference") return "The TWSE ex-dividend reference is not the previous close.";
+  if (basis?.kind === "session reference") return "TWSE uses the ex-dividend or ex-rights reference on those dates, not the previous close.";
   if (!basis || basis.kind !== "close") return null;
   const notes: string[] = [];
   const ratio = basis.split ? splitRatioText(basis.split.priceFactor) : null;
