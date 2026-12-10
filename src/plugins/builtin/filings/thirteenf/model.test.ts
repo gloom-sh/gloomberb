@@ -12,6 +12,7 @@ import {
   buildBrowserColumns,
   buildBrowserRows,
   isRankedByReportedValue,
+  performanceColumnLayout,
   priorReturnColumns,
   sortBrowserRows,
 } from "./model";
@@ -399,6 +400,12 @@ describe("13F top-funds ranking bases", () => {
       for (const column of columns) {
         expect(priorReturns[Number(column.id.at(-1)) - 1]!.quarter).toBe(column.label);
       }
+      // With the newest on the right it opens on the newest quarter; too narrow on the desktop, the oldest leaves first,
+      // then the fund's own columns from the right, as they do with the newest first.
+      const table = [...buildBrowserColumns().filter((column) => column.id !== "rows" && column.id !== "filed"), ...columns];
+      expect(performanceColumnLayout(table, newestRight)).toEqual(newestRight
+        ? { openAtEnd: true, columnDropOrder: ["return3", "return2", "return1", "value", "estQuarterReturn", "period", "cik"] }
+        : { openAtEnd: false });
 
       // fn 13F's text and CSV table follow the same order, each column over its own quarter's return.
       const result = await def.load(headlessArgs(), { ...headlessCtx(), config: { newestPeriod: newestRight ? "right" : undefined } } as HeadlessPaneContext);

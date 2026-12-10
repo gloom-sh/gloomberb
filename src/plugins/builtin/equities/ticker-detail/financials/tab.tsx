@@ -203,6 +203,8 @@ export function ResolvedFinancialsTab({
   const openSelectedSourcesRef = useRef<(() => void) | null>(null);
   const bodyScrollRef = useRef<ScrollBoxRenderable>(null);
   const headerScrollRef = useRef<ScrollBoxRenderable>(null);
+  // The periods newest first, or with the newest on the right (`newestPeriod`).
+  const newestRight = useAppSelector((state) => newestPeriodOnRight(state.config));
   const { nativePaneChrome } = useUiCapabilities();
   const section = FINANCIAL_SECTIONS[subTabIdx]!;
   const ratioTab = section.kind === "ratio" ? section.tab : null;
@@ -356,17 +358,28 @@ export function ResolvedFinancialsTab({
       event.preventDefault();
       event.stopPropagation();
       setSubTabIdx(Number(keyName) - 1);
-    // Shift with an arrow is the table's: it steps the period columns sideways (`more ⇧→`, `⇧← more`).
-    } else if (allowArrowSubTabNavigation && !event.shift && keyName === "left") {
+    // With the newest on the right, Shift with an arrow goes to the table first (`⇧← more`), below.
+    } else if (allowArrowSubTabNavigation && !(newestRight && event.shift) && keyName === "left") {
       event.preventDefault();
       event.stopPropagation();
       selectAdjacentSubTab(-1);
-    } else if (allowArrowSubTabNavigation && !event.shift && keyName === "right") {
+    } else if (allowArrowSubTabNavigation && !(newestRight && event.shift) && keyName === "right") {
       event.preventDefault();
       event.stopPropagation();
       selectAdjacentSubTab(1);
     }
   }, { phase: "before" });
+  // A table with the newest on the right opens on its newest periods, and Shift with an arrow steps it back to older
+  // ones. With nothing that way to show (every column fits), the key steps the statements, as it always does with the
+  // newest first.
+  useShortcut((event) => {
+    if (event.ctrl || event.meta || event.alt || event.super || event.targetEditable || !event.shift) return;
+    const keyName = event.name || event.key || event.sequence;
+    if (keyName !== "left" && keyName !== "right") return;
+    event.preventDefault();
+    event.stopPropagation();
+    selectAdjacentSubTab(keyName === "left" ? -1 : 1);
+  }, { phase: "after", enabled: focused && newestRight && allowArrowSubTabNavigation });
 
   useEffect(() => {
     if (storedPeriod === "exchange") return;
@@ -430,7 +443,6 @@ export function ResolvedFinancialsTab({
   const tableRows = useMemo<StatementTableRow[]>(() => datedPeriods ? [PERIOD_END_ROW, ...rows] : rows, [datedPeriods, rows]);
   // Newest first, or oldest first with the newest on the right (`newestPeriod`): each column keeps its place among
   // the periods newest first (`index`), which its growth, period end and filing are read at.
-  const newestRight = useAppSelector((state) => newestPeriodOnRight(state.config));
   const slots = useMemo(() => periodSlots(displayStatements, newestRight), [displayStatements, newestRight]);
   const columns = useMemo<FinancialTableColumn[]>(() => [
     {
@@ -787,7 +799,7 @@ export function ResolvedFinancialsTab({
             ["Currency", comparisonCurrency ?? "per column"],
             ...(periodEnd ? [["As of", periodEnd]] : []),
           ]}
-          resetScrollKey={`${resolvedPeriod}:${section.key}:${displayStatements.length}`}
+          resetScrollKey={`${resolvedPeriod}:${section.key}:${displayStatements.length}:${newestRight ? "right" : "left"}`}
           openAtEnd={newestRight}
           rootBefore={queryBar(comparisonCurrency ?? "")}
         />
@@ -839,7 +851,7 @@ export function ResolvedFinancialsTab({
               ? [[`Issuer filing for ${financialPeriodEnd(column.statement)}`, column.filingUrl]] : []),
           ]}
           showHorizontalScrollbar
-          resetScrollKey={`${resolvedPeriod}:${subTab.key}:${displayStatements.length}`}
+          resetScrollKey={`${resolvedPeriod}:${subTab.key}:${displayStatements.length}:${newestRight ? "right" : "left"}`}
           // With the newest on the right, it opens on the newest periods.
           openAtEnd={newestRight}
           rootBefore={queryBar("")}

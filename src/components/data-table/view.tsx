@@ -768,7 +768,13 @@ export function DataTableView<
     const body = effectiveScrollRef.current;
     const viewportWidth = body?.viewport?.width ?? 0;
     const currentLeft = body?.scrollLeft ?? 0;
-    const maxLeft = Math.max(0, (body?.scrollWidth ?? 0) - viewportWidth);
+    // The columns in their order, at the widths the terminal's fit drew them.
+    const drawn = (body && drawnTableColumns.get(body)) ?? columns;
+    const shared = { columns: drawn, columnGap: tableProps.columnGap, horizontalPadding: tableProps.horizontalPadding };
+    const frozenFirstColumn = tableFreezesFirstColumn({ ...shared, freezeFirstColumn: tableProps.freezeFirstColumn, viewportWidth, overflows: true });
+    // As far as the steps go: beside a frozen first column the last stop that shows a column whole, short of the
+    // far edge. The steps stop there and the step on from there fits the table again, so both read this one end.
+    const end = tableScrollEnd({ ...shared, frozenFirstColumn, viewportWidth, maxLeft: Math.max(0, (body?.scrollWidth ?? 0) - viewportWidth) });
     // The step right from a table fitted to its width draws every column as set, scrolled to the first one the
     // fit had left out; the step left from the start of all its columns fits them again. A table read from its
     // end (`openAtEnd`) left out its first columns: the step left brings them, the step right from its end fits it.
@@ -779,34 +785,16 @@ export function DataTableView<
       fit.showAll();
       return;
     }
-    if (direction === -towardLeftOut && fit?.all && (tableProps.openAtEnd ? currentLeft >= maxLeft : currentLeft <= 0)) {
+    if (direction === -towardLeftOut && fit?.all && (tableProps.openAtEnd ? currentLeft >= end : currentLeft <= 0)) {
       stopTableKey(event);
       fit.fit();
       return;
     }
-    if (!body || viewportWidth <= 0 || maxLeft <= 0) return;
+    if (!body || viewportWidth <= 0 || end <= 0) return;
     // At either edge the key is still the table's, so it never falls through
     // to switch a tab.
     stopTableKey(event);
-    // The columns in their order, at the widths the terminal's fit drew them.
-    const drawn = drawnTableColumns.get(body) ?? columns;
-    const nextLeft = tableScrollStep({
-      columns: drawn,
-      columnGap: tableProps.columnGap,
-      horizontalPadding: tableProps.horizontalPadding,
-      frozenFirstColumn: tableFreezesFirstColumn({
-        freezeFirstColumn: tableProps.freezeFirstColumn,
-        columns: drawn,
-        columnGap: tableProps.columnGap,
-        horizontalPadding: tableProps.horizontalPadding,
-        viewportWidth,
-        overflows: true,
-      }),
-      scrollLeft: currentLeft,
-      direction,
-      viewportWidth,
-      maxLeft,
-    });
+    const nextLeft = tableScrollStep({ ...shared, frozenFirstColumn, scrollLeft: currentLeft, direction, viewportWidth, maxLeft: end });
     if (nextLeft === currentLeft) return;
     body.scrollLeft = nextLeft;
     effectiveSyncHeaderScroll();
@@ -894,6 +882,18 @@ export function DataTableView<
     const timers = [0, 50, 150, 400].map((delay) => setTimeout(toEnd, delay));
     return () => timers.forEach(clearTimeout);
   }, [endKey]);
+  // Turned back to read from its start (the newest period on the left again), it goes back to its first column; a
+  // scroll kept from its end would open it past the newest period. Turned on, the end above places it.
+  const openAtEnd = tableProps.openAtEnd === true;
+  const readFromEndRef = useRef(openAtEnd);
+  useEffect(() => {
+    const was = readFromEndRef.current;
+    readFromEndRef.current = openAtEnd;
+    const body = effectiveScrollRef.current;
+    if (!was || openAtEnd || !body || (body.scrollLeft ?? 0) === 0) return;
+    body.scrollLeft = 0;
+    effectiveSyncHeaderScroll();
+  }, [openAtEnd]);
 
   useShortcut((event) => {
     if (event.defaultPrevented || event.propagationStopped) return;

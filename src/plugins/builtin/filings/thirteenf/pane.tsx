@@ -46,6 +46,7 @@ import {
   browserSortFor,
   buildBrowserColumns,
   priorReturnColumns,
+  performanceColumnLayout,
   buildFilingPositionColumns,
   buildFilingPositionRows,
   buildFundHoldingRows,
@@ -196,9 +197,8 @@ function ThirteenFBrowserPane({ focused, width, height, onDetailChange }: PanePr
     const history = rows[0]?.priorReturns ?? [];
     return [...buildBrowserColumns().filter(column => !["rows", "filed"].includes(column.id)), ...priorReturnColumns(history, newestRight)];
   }, [browserMode, newestRight, rows, rankedByReportedValue]);
-  // Too narrow for them all, the oldest quarter leaves first: the last column with the newest first, the first of them with it on the right.
-  const returnDropOrder = useMemo(() => newestRight ? columns.filter((column) => column.id.startsWith("return")).map((column) => column.id) : undefined,
-    [columns, newestRight]);
+  // With the newest on the right it opens on the newest quarter, and the oldest leaves first for width.
+  const returnLayout = useMemo(() => performanceColumnLayout(columns, newestRight), [columns, newestRight]);
 
   useEffect(() => {
     if (selectedId && sortedRows.some((row) => row.id === selectedId)) return;
@@ -320,7 +320,8 @@ function ThirteenFBrowserPane({ focused, width, height, onDetailChange }: PanePr
         onBodyScrollActivity={loadMoreFromScroll}
         resetScrollKey={`${browserMode}:${query}`}
         columns={columns}
-        columnDropOrder={returnDropOrder}
+        openAtEnd={returnLayout.openAtEnd}
+        columnDropOrder={returnLayout.columnDropOrder}
         // Performance adds the quarters' returns in period order after the fund's columns.
         columnReorder={browserMode === "performance" ? false : undefined}
         items={sortedRows}

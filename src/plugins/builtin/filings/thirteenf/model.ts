@@ -1085,6 +1085,23 @@ export function priorReturnColumns(history: readonly { quarter: string }[], newe
   }));
 }
 
+/**
+ * How the performance list lays out its earlier quarters' returns with the newest on the right: it opens on its last
+ * column, the newest quarter, in the terminal as on the desktop. Too narrow for them all on the desktop, the oldest
+ * quarter leaves first, then the fund's own columns from the right, as they do with the newest first.
+ */
+export function performanceColumnLayout(columns: readonly FundBrowserColumn[], newestRight: boolean): {
+  openAtEnd: boolean;
+  columnDropOrder?: FundBrowserColumnId[];
+} {
+  const isReturn = (column: FundBrowserColumn) => column.id.startsWith("return");
+  if (!newestRight || !columns.some(isReturn)) return { openAtEnd: false };
+  return {
+    openAtEnd: true,
+    columnDropOrder: [...columns.filter(isReturn), ...columns.filter((column) => !isReturn(column)).slice(1).reverse()].map((column) => column.id),
+  };
+}
+
 export function buildFilingPositionColumns(): FilingPositionColumn[] {
   const tickerWidth = 9;
   const typeWidth = 8;

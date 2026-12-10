@@ -1,5 +1,7 @@
-import { afterEach, expect, test } from "bun:test";
-import { act, useCallback, useState, type ReactNode } from "react";
+import { afterEach, describe, expect, test } from "bun:test";
+import { Window } from "happy-dom";
+import { createRoot } from "react-dom/client";
+import { act, useCallback, useState, type ComponentType, type ReactNode } from "react";
 import { AppPersistence } from "../../../data/app-persistence";
 import { TickerRepository } from "../../../data/ticker-repository";
 import { MarketDataCoordinator, setSharedMarketDataCoordinator } from "../../../market-data/coordinator";
@@ -8,13 +10,22 @@ import { BrokerTicketView } from "../../../plugins/builtin/broker/broker-trading
 import { OptionsView } from "../../../plugins/builtin/derivatives/options/view";
 import { PluginRegistry } from "../../../plugins/registry";
 import { createOpenTuiTestHarness, TestDialogProvider } from "../../../renderers/opentui/test-utils";
+import { FINANCIAL_SECTIONS } from "../../../plugins/builtin/equities/ticker-detail/financials/ratios";
+import { ResolvedFinancialsTab } from "../../../plugins/builtin/equities/ticker-detail/financials/tab";
+import { buildBrowserColumns, performanceColumnLayout, priorReturnColumns } from "../../../plugins/builtin/filings/thirteenf/model";
 import { AppContext, appReducer, createInitialState, useAppDispatch, useAppSelector, type AppContextStoreValue } from "../../../state/app/context";
+import { createStaticAppStore } from "../../../test-support/app-store";
 import { createTestDataProvider } from "../../../test-support/data-provider";
 import { createDefaultConfig } from "../../../types/config";
-import type { OptionsChain } from "../../../types/financials";
+import type { FinancialStatement, OptionsChain, TickerFinancials } from "../../../types/financials";
+import { WEB_CELL_HEIGHT, WEB_CELL_WIDTH } from "../../../theme/font-scale";
+import type { RendererHost } from "../../../ui/host";
 import { Box, Text } from "../../../ui";
 import { formatExpDate } from "../../../utils/options";
 import { CommandBar } from "../../command-bar/surface";
+import { DataTableStackView } from "../../data-table/stack-view";
+import { DataTableView } from "../../data-table/view";
+import type { DataTableColumn } from "../../ui/data-table";
 import { InputSearchBar } from "../../input-search-bar";
 import { MultiSelectDialogContent } from "../../ui/multi-select/dialog";
 import { QueryBar, useQueryBarSearch } from "../../ui/query-bar";
@@ -70,7 +81,7 @@ function OrderTicket({ focused, numeric }: { focused: boolean; numeric: boolean 
     onAction={noop} onAccountChange={noop} />;
 }
 
-async function renderWorkspace(editor?: "pane search" | "query bar" | "order ticket" | "order quantity", nestedArrows?: boolean, chain?: OptionsChain) {
+async function renderWorkspace(editor?: "pane search" | "query bar" | "order ticket" | "order quantity", nestedArrows?: boolean, chain?: OptionsChain, navPane?: ComponentType<{ focused: boolean; width: number }>) {
   const switches: string[] = [];
   const record = (value: string) => switches.push(value);
   function Pane({ focused }: { focused: boolean }) {
@@ -135,7 +146,7 @@ async function renderWorkspace(editor?: "pane search" | "query bar" | "order tic
   };
   await pluginRegistry.register({ id: "navigation-test", name: "Navigation", version: "1.0.0", panes: [
     chain ? { id: "options-chain", name: "OMON", component: OptionsView, defaultPosition: "right" }
-      : { id: "navigation", name: "Navigation", component: Pane, defaultPosition: "right" },
+      : { id: "navigation", name: "Navigation", component: navPane ?? Pane, defaultPosition: "right" },
     { id: "other", name: "Other", component: () => <Text>Other pane</Text>, defaultPosition: "right" },
   ] });
   function Workspace() {
@@ -233,4 +244,168 @@ test("brackets reorder a searchable multi-select while its filter has focus", as
   expect(changes).toEqual([["beta", "alpha"], ["alpha", "beta"]]);
   expect(tui.setup().renderer.currentFocusedEditor).toBe(filter);
   expect(filter?.editBuffer.getText()).toBe("a");
+});
+
+describe("periods with the newest on the right", () => {
+  const shiftLeft = "\x1b[1;2D";
+  const shiftRight = "\x1b[1;2C";
+  // The header's hints, at their shortest.
+  const EARLIER = "⇧←";
+  const LATER = "⇧→";
+  const quarterEnds = ["2024-09-30", "2024-12-31", "2025-03-31", "2025-06-30", "2025-09-30", "2025-12-31", "2026-03-31", "2026-06-30"];
+  const quarterly = (count: number) => ({
+    annualStatements: [],
+    quarterlyStatements: quarterEnds.slice(-count).map((date, index): FinancialStatement => ({
+      date, currency: "USD", totalRevenue: (100 + index * 10) * 1e6, grossProfit: (40 + index * 5) * 1e6,
+      operatingIncome: (20 + index * 3) * 1e6, netIncome: (10 + index * 2) * 1e6,
+    })),
+    priceHistory: [],
+  }) as TickerFinancials;
+  const financialsPane = (financials: TickerFinancials) => ({ focused, width }: { focused: boolean; width: number }) => (
+    <ResolvedFinancialsTab focused={focused} width={width} financials={financials} />
+  );
+  const setSide = (store: AppContextStoreValue, side: "left" | "right") => {
+    const { newestPeriod: _, ...config } = store.getState().config;
+    act(() => store.dispatch({ type: "SET_CONFIG", config: side === "right" ? { ...config, newestPeriod: "right" } : config }));
+  };
+  const subTab = (store: AppContextStoreValue) => store.getState().paneState.nav?.financialSubTab ?? FINANCIAL_SECTIONS[0]!.key;
+
+  test("FA keeps Shift+arrows on its statements with the newest first, steps its quarters with them on the right, and opens on its first column back on the left", async () => {
+    const { store } = await renderWorkspace(undefined, undefined, undefined, financialsPane(quarterly(8)));
+    await tui.waitForFrameToContain(LATER);
+    // Newest first, as before the setting: Shift with an arrow steps the statements, whatever the table holds.
+    await press(shiftRight);
+    expect(subTab(store)).toBe(FINANCIAL_SECTIONS[1]!.key);
+    await press(shiftLeft);
+    expect(subTab(store)).toBe(FINANCIAL_SECTIONS[0]!.key);
+
+    setSide(store, "right");
+    await tui.waitForFrameToContain(EARLIER);
+    expect(tui.frame()).not.toContain(LATER);
+    await press(shiftLeft);
+    expect(subTab(store)).toBe(FINANCIAL_SECTIONS[0]!.key);
+    expect(tui.frame()).toContain(LATER);
+    await press(shiftRight);
+    await press(shiftRight);
+    expect(tui.frame()).not.toContain(LATER);
+
+    // Back on the left from its end, it opens on its first column, the newest period, not past it.
+    setSide(store, "left");
+    await tui.waitForFrameToContain(LATER);
+    expect(tui.frame()).not.toContain(EARLIER);
+    expect(subTab(store)).toBe(FINANCIAL_SECTIONS[0]!.key);
+  });
+
+  test("FA with the newest on the right steps its statements on Shift+arrows when every quarter fits", async () => {
+    const { store } = await renderWorkspace(undefined, undefined, undefined, financialsPane(quarterly(2)));
+    setSide(store, "right");
+    await tui.renderFrames();
+    expect(tui.frame()).not.toContain(EARLIER);
+    await press(shiftRight);
+    expect(subTab(store)).toBe(FINANCIAL_SECTIONS[1]!.key);
+  });
+
+  test("13F's performance list opens on its newest quarter in a narrow terminal and steps back to older ones", async () => {
+    const history = ["Q4 2025", "Q3 2025", "Q2 2025", "Q1 2025", "Q4 2024", "Q3 2024", "Q2 2024", "Q1 2024"].map((quarter) => ({ quarter }));
+    const funds = [{ id: "a", name: "ALPHA FUND" }, { id: "b", name: "BETA FUND" }];
+    function Performance({ focused, width }: { focused: boolean; width: number }) {
+      const columns = [...buildBrowserColumns().filter((column) => column.id !== "rows" && column.id !== "filed"), ...priorReturnColumns(history, true)];
+      const layout = performanceColumnLayout(columns, true);
+      return <DataTableStackView focused={focused} detailOpen={false} onBack={noop} detailContent={null} rootWidth={width}
+        columns={columns} openAtEnd={layout.openAtEnd} columnDropOrder={layout.columnDropOrder} columnReorder={false}
+        items={funds} getItemKey={(row) => row.id} selection={{ kind: "index", selectedIndex: 0, onChange: noop }}
+        renderCell={(row, column) => ({ text: column.id === "fund" ? row.name : column.id.startsWith("return") ? "1.0%" : "x" })} />;
+    }
+    await renderWorkspace(undefined, undefined, undefined, Performance);
+    await tui.waitForFrameToContain("Q4 2025");
+    expect(tui.frame()).toContain(EARLIER);
+    expect(tui.frame()).toContain("ALPHA FUND");
+    expect(tui.frame()).not.toContain("CIK");
+    await press(shiftLeft);
+    expect(tui.frame()).toContain(LATER);
+  });
+
+  test("on the desktop, Shift+Left draws the periods its fit left out, Shift+Right from where its steps stop fits it again, and back on the left it opens on its first column", async () => {
+    // A 24-cell label and six 12-cell periods in a 77-cell body: past the frozen label the steps stop at 26 cells, one
+    // short of how far the body scrolls.
+    const viewportCells = 77;
+    const columns: DataTableColumn[] = [
+      { id: "metric", label: "Metric", width: 24, align: "left" },
+      ...["Q1", "Q2", "Q3", "Q4", "Q5", "Q6"].map((label) => ({ id: label, label, width: 12, align: "right" as const })),
+    ];
+    const page = new Window({ width: 1200, height: 800 });
+    const globals = ["window", "document", "HTMLElement", "Element", "Node", "navigator", "KeyboardEvent", "getComputedStyle",
+      "requestAnimationFrame", "cancelAnimationFrame", "ResizeObserver", "IS_REACT_ACT_ENVIRONMENT"] as const;
+    const saved = Object.fromEntries(globals.map((key) => [key, (globalThis as Record<string, unknown>)[key]]));
+    // No layout in happy-dom: the body is `viewportCells` wide, its content as wide as the table sets it, and a scroll
+    // stops at its far edge, as a browser's does.
+    const isBody = (element: HTMLElement) => element.getAttribute("data-gloom-role") === "data-table-body-scroll";
+    const contentWidth = (element: HTMLElement) => parseFloat(element.querySelector<HTMLElement>('[data-gloom-role="data-table-scroll-content"]')?.style.width ?? "") || 0;
+    const lefts = new WeakMap<HTMLElement, number>();
+    Object.defineProperties(page.HTMLElement.prototype, {
+      clientWidth: { configurable: true, get(this: HTMLElement) { return isBody(this) ? viewportCells * WEB_CELL_WIDTH : 0; } },
+      clientHeight: { configurable: true, get(this: HTMLElement) { return isBody(this) ? 12 * WEB_CELL_HEIGHT : 0; } },
+      scrollWidth: { configurable: true, get(this: HTMLElement) { return isBody(this) ? Math.max(this.clientWidth, contentWidth(this)) : 0; } },
+      scrollLeft: { configurable: true, get(this: HTMLElement) { return lefts.get(this) ?? 0; },
+        set(this: HTMLElement, value: number) { lefts.set(this, Math.max(0, Math.min(value, this.scrollWidth - this.clientWidth))); } },
+    });
+    Object.assign(globalThis, {
+      window: page, document: page.document, HTMLElement: page.HTMLElement, Element: page.Element, Node: page.Node,
+      navigator: page.navigator, KeyboardEvent: page.KeyboardEvent, getComputedStyle: page.getComputedStyle.bind(page),
+      requestAnimationFrame: (run: FrameRequestCallback) => setTimeout(() => run(0), 0),
+      cancelAnimationFrame: (id: number) => clearTimeout(id),
+      ResizeObserver: class { observe() {} unobserve() {} disconnect() {} },
+      IS_REACT_ACT_ENVIRONMENT: true,
+    });
+    // The DOM host listens on the page's window as it loads.
+    const { createDomUiHost } = await import("../../../renderers/dom/dom-ui-host");
+    const { DomHostProviders } = await import("../../../renderers/dom/dom-host-providers");
+    const container = page.document.createElement("div");
+    page.document.body.appendChild(container);
+    const root = createRoot(container as unknown as HTMLElement);
+    cleanup = () => {
+      act(() => root.unmount());
+      Object.assign(globalThis, saved);
+      void page.happyDOM.close();
+    };
+    const renderer = { requestExit: noop, openExternal: async () => {}, copyText: async () => {}, readText: async () => "", notify: noop } as RendererHost;
+    const store = createStaticAppStore(createInitialState(createDefaultConfig(":memory:")));
+    const settle = () => act(() => new Promise((resolve) => setTimeout(resolve, 20)));
+    const draw = async (openAtEnd: boolean) => {
+      act(() => root.render(<DomHostProviders ui={createDomUiHost("darwin")} renderer={renderer}>
+        <AppContext value={store}>
+          <DataTableView<{ id: string }> focused openAtEnd={openAtEnd} showHorizontalScrollbar columns={columns}
+            items={[{ id: "Revenue" }, { id: "Net income" }]} getItemKey={(row) => row.id}
+            selection={{ kind: "index", selectedIndex: 0, onChange: noop }}
+            renderCell={(row, column) => ({ text: column.id === "metric" ? row.id : "1.0" })} />
+        </AppContext>
+      </DomHostProviders>));
+      await settle();
+    };
+    const pressKey = async (key: string) => {
+      act(() => { page.dispatchEvent(new page.KeyboardEvent("keydown", { key, shiftKey: true, bubbles: true })); });
+      await settle();
+    };
+    const headers = () => [...page.document.querySelectorAll('[data-gloom-role="data-table-header-cell"]')].map((cell) => cell.textContent);
+    const body = () => page.document.querySelector('[data-gloom-role="data-table-body-scroll"]') as unknown as HTMLElement;
+    const scrolledCells = () => body().scrollLeft / WEB_CELL_WIDTH;
+
+    const fitted = ["METRIC", "Q4", "Q5", "Q6"];
+    await draw(true);
+    expect(headers()).toEqual(fitted);
+    await pressKey("ArrowLeft");
+    expect(headers()).toEqual(["METRIC", "Q1", "Q2", "Q3", "Q4", "Q5", "Q6"]);
+    // Shift+Right takes it to where its steps stop beside the frozen label, short of the far edge.
+    for (let press = 0; press < 3 && scrolledCells() !== 26; press += 1) await pressKey("ArrowRight");
+    expect(scrolledCells()).toBe(26);
+    expect((body().scrollWidth - body().clientWidth) / WEB_CELL_WIDTH).toBeGreaterThan(26);
+    // Back on the left, it opens on its first column, not where its end left it.
+    await draw(false);
+    expect(scrolledCells()).toBe(0);
+    await draw(true);
+    expect(scrolledCells()).toBe(26);
+    // From there, the next Shift+Right fits it again.
+    await pressKey("ArrowRight");
+    expect(headers()).toEqual(fitted);
+  });
 });
