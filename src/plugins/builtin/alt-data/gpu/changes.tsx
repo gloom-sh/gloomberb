@@ -25,7 +25,7 @@ const shortAvailability = (text: string | null | undefined) => (gpuAvailability(
  * An availability change for a pane too narrow for both notes in full (a phone, where the full text left the
  * column out): the board's short words, and a unit both sides share said once (`0 → 1 offers`, `low → medium`).
  */
-export function shortAvailabilityMove(event: Pick<GpuEvent, "oldAvailability" | "newAvailability">): string {
+function shortAvailabilityMove(event: Pick<GpuEvent, "oldAvailability" | "newAvailability">): string {
   const [from, to] = [shortAvailability(event.oldAvailability), shortAvailability(event.newAvailability)];
   const [count, unit] = [from.match(/^(\d+) (\D+)$/), to.match(/^\d+ (\D+)$/)];
   return count && unit && count[2] === unit[1] ? `${count[1]} → ${to}` : `${from} → ${to}`;
