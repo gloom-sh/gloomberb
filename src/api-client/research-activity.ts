@@ -420,6 +420,11 @@ function wallSessionViews(): Set<string> {
   return new Set();
 }
 
+/** Counts a visible wall once per eligible placement and session. */
+export function recordWallViewed(placement: string): void {
+  recordResearchActivity("wall_viewed", undefined, undefined, { placement });
+}
+
 /** Counts each sign-in action once per eligible placement and session. */
 export function recordWallCtaClicked(placement: string, cta: "login" | "signup"): void {
   recordResearchActivity("wall_cta_clicked", undefined, undefined, { placement, cta });
