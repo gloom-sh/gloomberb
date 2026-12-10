@@ -18,6 +18,7 @@ import type { ThirteenFFormSummary } from "../../plugins/builtin/filings/thirtee
 import { onboardingCoachRows } from "../../components/onboarding/onboarding-frame";
 import { historyColumns, renderHistoryCell } from "../../plugins/builtin/equities/earnings/history-table";
 import { fetchCatalysts } from "../../plugins/builtin/filings/catalysts/client";
+import { catalystDateBasis } from "../../plugins/builtin/filings/catalysts/model";
 import { centralBankRatesModule } from "../../plugins/builtin/macro/central-bank-rates";
 import { futuresCurveModule } from "../../plugins/builtin/commodities/futures-curve";
 import { fxMatrixHeadless } from "../../plugins/builtin/markets/fx-matrix/headless";
@@ -35,6 +36,7 @@ import { ratePathHeadless } from "../../plugins/builtin/macro/rate-path/headless
 import { ratePathDateRange, ratePathMixedDatesNotice } from "../../plugins/builtin/macro/rate-path/model";
 import { assessPaneScreenshot, chartNodePlottedCount, shotExitCode } from "./screenshot-assessment";
 import { buildDesktopShotPayload } from "./screenshot-payload";
+import { tickerNewsQuery } from "../../plugins/builtin/markets/news/ticker-news";
 import { portfolioListModule } from "../../plugins/builtin/portfolio/portfolio-list";
 import { createTestTicker } from "../../test-support/ticker";
 import { buildDomPaneReportFromRender } from "./dom";
@@ -253,6 +255,12 @@ test("ERN, DES and EVT use the same upcoming EPS basis even when quarter revenue
     catalysts.mockRestore();
     setSystemTime();
   }
+});
+
+test("catalyst date basis distinguishes the opening of applications from a comment deadline", () => {
+  const event = { type: "tariff", source: "federal_register", effectiveDate: "2026-12-08", metadata: { effectiveDateMeaning: "Applications open" } } as CatalystEvent;
+  expect(catalystDateBasis(event)).toBe("Applications open");
+  expect(catalystDateBasis({ ...event, deadlineDate: "2027-01-19", metadata: { ...event.metadata, deadlineMeaning: "Public comment deadline" } })).toBe("Comments");
 });
 
 test.each([undefined, 400, 422])("next catalyst excludes collaborators when the server ignores or rejects sponsoredClinical (%s)", async (status) => {
@@ -1565,6 +1573,28 @@ test("explicitly complete zero-row headless reports (such as 0% 13F overlap) exi
   expect(report.data.complete).toBe(true);
   expect(report.text).toContain("Overlap 0.0%, 0 shared positions");
   expect(reportFailure(report.data, "fn OVL 0001067983", { tables: report.tables })).toBeNull();
+});
+
+test("rendered company news only qualifies listings actually requested or saved", async () => {
+  const catalog: PaneFunctionCatalog = {
+    panes: new Map(tickerDetailModule.panes!.map((entry) => [entry.id, entry])),
+    paneTemplates: new Map(tickerDetailModule.paneTemplates!.map((entry) => [entry.id, entry])),
+    destroy: () => {},
+  };
+  const ticker = createTestTicker("ABC", "Example Company", { exchange: "NYSE" });
+  const dataProvider = createTestDataProvider({
+    getTickerFinancials: async (symbol) => createTestFinancials({
+      quote: createTestQuote({ symbol, exchangeName: "NASDAQ", listingExchangeName: "NASDAQ" }),
+    }),
+  });
+  for (const [symbol, saved, exchange] of [
+    ["ABC", null, ""], ["ABC:NYSE", null, "NYSE"], ["ABC", ticker, "NYSE"],
+  ] as const) {
+    const ctx = { ...context, dataProvider, store: { loadTicker: async () => saved } } as unknown as MarketContext;
+    const resolved = await resolvePaneFunction(catalog, ctx, parsePaneFunctionArgs(["DES", symbol, "--tab", "news"]));
+    const payload = await buildDesktopShotPayload(resolved, ctx, symbol, {}, 1200, 720, null, 1, null);
+    expect(tickerNewsQuery(payload.tickers[0])?.exchange).toBe(exchange);
+  }
 });
 
 test("bare shot PF targets the first non-empty portfolio when default is empty and confirms empty when none hold tickers", async () => {

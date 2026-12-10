@@ -40,6 +40,7 @@ import { isNotATickerMessage } from "../not-a-ticker";
 import { HISTORY_DEFAULT_RANGE } from "../../plugins/builtin/equities/ticker-detail/data-panes/history-bars";
 import { priceReturnDailyWindow } from "../../market-data/performance";
 import { overviewBetaRequest } from "../../plugins/builtin/equities/ticker-detail/overview/model";
+import { TICKER_NEWS_TAB_ID } from "../../plugins/builtin/markets/news/ticker-news";
 import { findCollection } from "../../plugins/builtin/portfolio/portfolio-list/cli/render";
 import { peekCachedBrokerAccounts } from "../../plugins/builtin/portfolio/portfolio-list/cached-account";
 import { paneScreenshotEvidenceHook } from "./screenshot-evidence";
@@ -336,6 +337,9 @@ export async function buildDesktopShotPayload(
     const overview = resolved.pane.id === TICKER_RESEARCH_PANE_ID && resolved.template?.id !== "adr-pair-pane" && !isFinancialAnalysisFunction(resolved);
     const researchChart = overview && resolved.options.tab === "chart";
     const overviewTicker = overview ? entry.tickerFile ?? await createFallbackTicker(symbol, data, context) : null;
+    if (overviewTicker && !entry.tickerFile && !entry.instrument.exchange && resolved.options.tab === TICKER_NEWS_TAB_ID) {
+      overviewTicker.metadata.exchange = "";
+    }
     const returnHistory = overviewTicker ? shotDailyHistory(context, overviewTicker, exchange, priceReturnDailyWindow()) : null;
     // OVDV's Term tab reads MDAY's moves off five years of daily closes, as MDAY does.
     const fiveYearsDaily = resolved.pane.id === "realized-vol" || resolved.pane.id === "iv-history" || resolved.pane.id === "macro-day"

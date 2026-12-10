@@ -356,6 +356,7 @@ export function catalystDateBasis(event: CatalystEvent, read: CatalystDateRead =
   if (/primary completion/i.test(meaning)) return primaryCompletionLabel(event);
   // A registry record's announcement is the day the registry last updated it.
   if (basis === "announced" && event.type === "clinical" && event.metadata?.sourceUpdateDate === event.announcedDate) return "Registry update";
+  if (basis === "effective" && meaning === "Applications open") return meaning;
   if (/comment/i.test(meaning)) return "Comments";
   if (/meeting/i.test(meaning)) return "Meeting";
   return catalystLabel(basis);
