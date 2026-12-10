@@ -1,6 +1,7 @@
 import { MISSING_VALUE } from "../../../../utils/format";
 import { compareSortValues } from "../../../../utils/sort-values";
 import { zonedDateKey } from "../../../../utils/zoned-date-time";
+import { periodSlots } from "../../../../utils/period-columns";
 import type {
   FilingPositionColumn,
   FilingPositionColumnId,
@@ -1072,6 +1073,33 @@ export function buildBrowserColumns(
     { id: "rows", label: "ROWS", width: rowsWidth, align: "right" },
     { id: "filed", label: "FILED", width: filedWidth, align: "left" },
   ];
+}
+
+/**
+ * The performance list's earlier quarters, a column each after the fund's own: newest first, or oldest first with
+ * the newest on the right (`AppConfig.newestPeriod`). Each keeps its id, `return1` the quarter before the list's.
+ */
+export function priorReturnColumns(history: readonly { quarter: string }[], newestRight: boolean): FundBrowserColumn[] {
+  return periodSlots(history, newestRight).map(({ period, index }) => ({
+    id: `return${index + 1}` as FundBrowserColumnId, label: period.quarter, width: 10, align: "right", omitWhenEmpty: true,
+  }));
+}
+
+/**
+ * How the performance list lays out its earlier quarters' returns with the newest on the right: it opens on its last
+ * column, the newest quarter, in the terminal as on the desktop. Too narrow for them all on the desktop, the oldest
+ * quarter leaves first, then the fund's own columns from the right, as they do with the newest first.
+ */
+export function performanceColumnLayout(columns: readonly FundBrowserColumn[], newestRight: boolean): {
+  openAtEnd: boolean;
+  columnDropOrder?: FundBrowserColumnId[];
+} {
+  const isReturn = (column: FundBrowserColumn) => column.id.startsWith("return");
+  if (!newestRight || !columns.some(isReturn)) return { openAtEnd: false };
+  return {
+    openAtEnd: true,
+    columnDropOrder: [...columns.filter(isReturn), ...columns.filter((column) => !isReturn(column)).slice(1).reverse()].map((column) => column.id),
+  };
 }
 
 export function buildFilingPositionColumns(): FilingPositionColumn[] {

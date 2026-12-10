@@ -83,9 +83,12 @@ export function valuationPriceFooter(stamp: ValuationPriceStamp): string {
   return `price ${stamp.close ? "close " : ""}${stamp.at}${stamp.feed ? `, ${stamp.feed}` : ""}`;
 }
 
-/** What a table of period multiples whose newest column is priced today says of its prices. */
-export function valuationColumnsPriceNote(stamp: ValuationPriceStamp): string {
-  return `The first column is priced at ${valuationPriceText(stamp)}; the others at the close on or before each period end.`;
+/**
+ * What a table of period multiples whose newest column is priced today says of its prices: that column is the
+ * first, or the last with the newest period on the right (`AppConfig.newestPeriod`).
+ */
+export function valuationColumnsPriceNote(stamp: ValuationPriceStamp, newestRight = false): string {
+  return `The ${newestRight ? "last" : "first"} column is priced at ${valuationPriceText(stamp)}; the others at the close on or before each period end.`;
 }
 
 function scaled(value: number | undefined, ratio: number): number | undefined {

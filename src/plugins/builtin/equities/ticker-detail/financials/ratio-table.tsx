@@ -148,6 +148,7 @@ export function RatioTable({
   onToggle,
   exportMetadata,
   resetScrollKey,
+  openAtEnd = false,
   rootBefore,
 }: {
   focused: boolean;
@@ -161,6 +162,8 @@ export function RatioTable({
   onToggle: (ratioId: string) => void;
   exportMetadata: () => string[][];
   resetScrollKey: string;
+  /** The periods run oldest first, the newest on the right: the table opens on them (`DataTableProps.openAtEnd`). */
+  openAtEnd?: boolean;
   rootBefore: ReactNode;
 }) {
   const { rows, cells } = model;
@@ -220,7 +223,7 @@ export function RatioTable({
       headerScrollId={headerScrollId}
       bodyScrollId={bodyScrollId}
       columns={columns}
-      // The statements' fiscal periods: an axis, not columns to arrange.
+      // The statements' fiscal periods, in their order: an axis, not columns to arrange.
       columnReorder={false}
       items={tableRows}
       // The cursor walks the ratios; the period ends are part of the heading.
@@ -246,6 +249,7 @@ export function RatioTable({
       getExportMetadata={exportMetadata}
       showHorizontalScrollbar
       resetScrollKey={resetScrollKey}
+      openAtEnd={openAtEnd}
       rootBefore={rootBefore}
     />
   );

@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { createDataTableCsv } from "../../../components/data-table/export";
-import { getTableWidth, unfittedTableColumns, type TableWidthColumn } from "../../../components/ui/table-layout";
+import { fitColumnsToWidth, getTableWidth, unfittedTableColumns, type TableWidthColumn } from "../../../components/ui/table-layout";
 import { orderColumns } from "../../../components/ui/data-table/column-order";
 import { CUT_FIGURE, fitColumnCellText } from "../../../components/ui/data-table/opentui/model";
 import type { DataTableColumn } from "../../../components/ui/data-table/types";
@@ -172,6 +172,21 @@ describe("fitTickerColumn", () => {
     const figures = table({ flexGrow: 0 }).map((column) => column.id === "price" ? { ...column, flexGrow: 1 } : column);
     expect(fitTickerColumn(figures, 10, getTableWidth(figures))).toBe(figures);
     expect(widths(fitTickerColumn(figures, 10, getTableWidth(figures), "ticker", "name"))).toEqual({ ticker: 10, name: 28, price: 10, return: 9 });
+  });
+});
+
+describe("period tables too narrow for their periods", () => {
+  test("the oldest periods leave first, from the right with the newest first and from the left with it on the right", () => {
+    const quarters = ["Q3 FY25", "Q4 FY25", "Q1 FY26", "Q2 FY26", "Q3 FY26", "Q4 FY26"];
+    const table = (labels: readonly string[]) => [
+      { id: "ratio", label: "Ratio", width: 24, align: "left" as const },
+      ...labels.map((label) => ({ id: label, label, width: 12, align: "right" as const })),
+    ];
+    const width = getTableWidth(table(quarters.slice(0, 4)));
+    const fit = (columns: ReturnType<typeof table>, fromStart: boolean) => fitColumnsToWidth(columns, width, { identifier: ["ratio"], fromStart })
+      .map((column) => column.id);
+    expect(fit(table([...quarters].reverse()), false)).toEqual(["ratio", "Q4 FY26", "Q3 FY26", "Q2 FY26", "Q1 FY26"]);
+    expect(fit(table(quarters), true)).toEqual(["ratio", "Q1 FY26", "Q2 FY26", "Q3 FY26", "Q4 FY26"]);
   });
 });
 

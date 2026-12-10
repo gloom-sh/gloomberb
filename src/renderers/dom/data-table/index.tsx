@@ -166,6 +166,7 @@ export function WebDataTable<T, C extends DataTableColumn = DataTableColumn>({
   onViewportWidthChange,
   onShowAllColumns,
   scrollToColumn,
+  openAtEnd = false,
   reportTextColumns,
   semanticNodeId,
 }: DataTableProps<T, C>) {
@@ -418,10 +419,17 @@ export function WebDataTable<T, C extends DataTableColumn = DataTableColumn>({
     const rect = cell.getBoundingClientRect();
     const inset = (cells[0]?.getBoundingClientRect().left ?? bounds.left) - bounds.left;
     const stays = freezeFirstColumn && index > 0 && cells[1] ? cells[1].getBoundingClientRect().left - bounds.left : inset;
+    if (openAtEnd) {
+      // A table read from its end keeps its last columns in view, as they were, and slides left no further than
+      // puts the column's left edge beside what stays.
+      const maxLeft = Math.max(0, body.scrollWidth - body.clientWidth);
+      body.scrollLeft = Math.min(maxLeft, body.scrollLeft + rect.left - bounds.left - stays);
+      return;
+    }
     const overRight = rect.right - (bounds.left + body.clientWidth);
     // No further than puts its left edge beside what stays (the frozen column, or the table's own edge).
     if (overRight > 0) body.scrollLeft += Math.min(overRight + inset, rect.left - bounds.left - stays);
-  }, [columns, freezeFirstColumn, horizontalScrollEnabled, scrollToColumn]);
+  }, [columns, freezeFirstColumn, horizontalScrollEnabled, openAtEnd, scrollToColumn]);
   // The columns the body's edges cut, read off the page as the terminal reads them off its viewport: a name reads on
   // into the next column's blank only where both show whole (tableCellSpill), so a name beside a column half out of
   // view keeps its ellipsis in view. Null while every column shows whole. The body cuts columns where the table

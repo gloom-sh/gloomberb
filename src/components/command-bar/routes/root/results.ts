@@ -194,7 +194,7 @@ const CONFIG_QUERY_WORDS = new Set(["config", "configuration", "preferences", "p
 
 /** The commands that open or change one of the app's settings, in the order a settings query lists them: choices first. */
 const APP_SETTING_COMMAND_IDS = [
-  "theme", "language", "base-currency", "header-market", "release-channel", "cycle-chart-renderer", "toggle-value-flashing", "toggle-since-last-visit",
+  "theme", "language", "base-currency", "header-market", "release-channel", "cycle-chart-renderer", "toggle-value-flashing", "toggle-since-last-visit", "toggle-newest-period",
   "toggle-status-bar", "toggle-presentation-mode", "font-size-increase", "font-size-decrease", "toggle-crash-reports",
   "toggle-usage-counts", "check-for-updates",
 ];
