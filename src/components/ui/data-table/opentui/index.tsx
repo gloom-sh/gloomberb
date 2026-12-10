@@ -27,6 +27,7 @@ import {
   tableContentWidthProps,
   tableFarEdgePad,
   tableFreezesFirstColumn,
+  tableScrollEnd,
   tableScrollStep,
   useMeasuredTableContentWidth,
 } from "../../table-layout";
@@ -799,11 +800,36 @@ export function OpenTuiDataTable<T, C extends DataTableColumn = DataTableColumn>
     setScrollLeft(body.scrollLeft ?? 0);
     nativeRenderer.requestRender();
   }, [columnGap, displayColumns, freezeFirstColumn, horizontalPadding, nativeRenderer, scrollRef, syncHeaderScroll]);
+  // Read from its end (`openAtEnd`), the table keeps to it as its columns or the pane's width change: a body at the
+  // end it had before the change goes to the new one. One the reader scrolled away from it stays put.
+  const lastEndRef = useRef<number | null>(null);
+  const keepToEnd = useCallback(() => {
+    const body = scrollRef.current;
+    const viewportWidth = body?.viewport?.width ?? 0;
+    if (!openAtEnd || !body || viewportWidth <= 0) return;
+    const end = tableScrollEnd({
+      columns: displayColumns, columnGap, horizontalPadding, frozenFirstColumn: freezeFirstColumn, viewportWidth,
+      maxLeft: Math.max(0, (body.scrollWidth ?? 0) - viewportWidth),
+    });
+    const left = body.scrollLeft ?? 0;
+    const previous = lastEndRef.current;
+    lastEndRef.current = end;
+    if (left === end || !(left >= end || (previous !== null && Math.abs(left - previous) <= 1))) return;
+    body.scrollLeft = end;
+    syncHorizontalScroll();
+  }, [columnGap, displayColumns, freezeFirstColumn, horizontalPadding, openAtEnd, scrollRef, syncHorizontalScroll]);
   const handleBodySizeChange = useCallback(() => {
     measureContentWidth();
     setScrollVersion((current) => current + 1);
     queueMicrotask(emitVisibleRange);
-  }, [emitVisibleRange, measureContentWidth]);
+    keepToEnd();
+  }, [emitVisibleRange, keepToEnd, measureContentWidth]);
+  // The header takes the pane's new width after the body, and its scroll range after that layout pass: it scrolls
+  // to where the body is once it can.
+  const handleHeaderSizeChange = useCallback(() => {
+    measureContentWidth();
+    if (openAtEnd) queueMicrotask(syncHeaderScroll);
+  }, [measureContentWidth, openAtEnd, syncHeaderScroll]);
 
   useEffect(() => observeScrollBoxContentSize(scrollRef.current, handleBodySizeChange), [handleBodySizeChange, scrollRef]);
   useEffect(() => observeScrollBoxViewportSize(scrollRef.current, handleBodySizeChange), [handleBodySizeChange, scrollRef]);
@@ -950,7 +976,7 @@ export function OpenTuiDataTable<T, C extends DataTableColumn = DataTableColumn>
         scrollY={false}
         verticalScrollbarOptions={{ visible: false }}
         focusable={false}
-        onSizeChange={measureContentWidth}
+        onSizeChange={handleHeaderSizeChange}
       >
         <Box
           ref={headerRowRef}

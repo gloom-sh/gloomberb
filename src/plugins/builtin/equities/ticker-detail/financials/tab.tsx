@@ -356,11 +356,12 @@ export function ResolvedFinancialsTab({
       event.preventDefault();
       event.stopPropagation();
       setSubTabIdx(Number(keyName) - 1);
-    } else if (allowArrowSubTabNavigation && keyName === "left") {
+    // Shift with an arrow is the table's: it steps the period columns sideways (`more ⇧→`, `⇧← more`).
+    } else if (allowArrowSubTabNavigation && !event.shift && keyName === "left") {
       event.preventDefault();
       event.stopPropagation();
       selectAdjacentSubTab(-1);
-    } else if (allowArrowSubTabNavigation && keyName === "right") {
+    } else if (allowArrowSubTabNavigation && !event.shift && keyName === "right") {
       event.preventDefault();
       event.stopPropagation();
       selectAdjacentSubTab(1);

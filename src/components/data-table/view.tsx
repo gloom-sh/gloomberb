@@ -15,7 +15,7 @@ import { isPlainKey, isPlainKeyboardEvent } from "../../utils/keyboard";
 import { DataTable, PaneStatusBody, RowNote, type DataTableColumn, type DataTableColumnFit, type DataTableProps, type NoticeProps, type PaneStatusBodyProps } from "../ui";
 import { useDataTableSortMenu } from "./sort-menu";
 import { useDataTableColumnMenuItems } from "./column-menu";
-import { drawnTableColumns, tableFreezesFirstColumn, tableRevealLeft, tableScrollStep } from "../ui/table-layout";
+import { drawnTableColumns, tableFreezesFirstColumn, tableRevealLeft, tableScrollEnd, tableScrollStep } from "../ui/table-layout";
 import { pageCursorTarget } from "../ui/page-cursor";
 import { useDataTableColumnOrder } from "../ui/data-table/use-column-order";
 import {
@@ -868,16 +868,23 @@ export function DataTableView<
       const body = effectiveScrollRef.current;
       const viewportWidth = body?.viewport?.width ?? 0;
       if (left || !body || viewportWidth <= 0) return;
-      const maxLeft = Math.max(0, (body.scrollWidth ?? 0) - viewportWidth);
+      const drawn = drawnTableColumns.get(body) ?? columns;
+      const shared = { columns: drawn, columnGap: tableProps.columnGap, horizontalPadding: tableProps.horizontalPadding };
+      const end = tableScrollEnd({
+        ...shared,
+        frozenFirstColumn: tableFreezesFirstColumn({ ...shared, freezeFirstColumn: tableProps.freezeFirstColumn, viewportWidth, overflows: true }),
+        viewportWidth,
+        maxLeft: Math.max(0, (body.scrollWidth ?? 0) - viewportWidth),
+      });
       // Moved since it was placed, and not to where a layout that measured its columns short leaves it (the start, or
       // a nearer end): the reader scrolled it.
       const scrollLeft = body.scrollLeft ?? 0;
-      if (placed !== null && Math.abs(scrollLeft - placed) > 1 && scrollLeft > 1 && scrollLeft < maxLeft - 1) {
+      if (placed !== null && Math.abs(scrollLeft - placed) > 1 && scrollLeft > 1 && scrollLeft < end - 1) {
         left = true;
         return;
       }
-      if (scrollLeft !== maxLeft) {
-        body.scrollLeft = maxLeft;
+      if (scrollLeft !== end) {
+        body.scrollLeft = end;
         effectiveSyncHeaderScroll();
       }
       placed = body.scrollLeft ?? 0;

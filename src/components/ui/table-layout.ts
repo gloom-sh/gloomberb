@@ -374,6 +374,30 @@ function frozenBoardStops(columns: readonly TableWidthColumn[], columnGap: numbe
   return { edges, end: edges.find((edge) => edge >= lastShown) ?? null };
 }
 
+/**
+ * Where a table scrolled to its end stops: as far as it goes, or beside a frozen first column the last stop that
+ * shows a column whole there (`tableScrollStep`'s end), short of a far edge that would cut that column.
+ */
+export function tableScrollEnd({
+  columns,
+  columnGap = 1,
+  horizontalPadding = 1,
+  frozenFirstColumn = false,
+  viewportWidth,
+  maxLeft,
+}: {
+  columns: readonly TableWidthColumn[];
+  columnGap?: number;
+  horizontalPadding?: number;
+  frozenFirstColumn?: boolean;
+  viewportWidth: number;
+  maxLeft: number;
+}): number {
+  if (!frozenFirstColumn) return Math.max(0, maxLeft);
+  const { end } = frozenBoardStops(columns, columnGap, horizontalPadding, viewportWidth);
+  return Math.max(0, Math.min(maxLeft, end ?? maxLeft));
+}
+
 /** Computes a half-viewport horizontal scroll step, snapping to column edges when the first column is frozen. */
 export function tableScrollStep({
   columns,
