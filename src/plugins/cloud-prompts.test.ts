@@ -17,7 +17,9 @@ import { runCloudUpgrade } from "./builtin/cloud/cloud-upgrade";
 import { registerBuiltinCloudPromptUi } from "./builtin/cloud/prompt-ui";
 import { getCurrentPluginTarget, setCurrentPluginTarget } from "./current-target";
 import { PluginRenderProvider } from "./runtime";
+import { AuthDialogHost } from "../account/auth-dialog";
 import { apiClient, setCloudApiFetchTransport } from "../api-client";
+import { ANONYMOUS_ID_STORAGE_KEY, initializeDesktopResearchActivity } from "../api-client/research-activity";
 import { createOpenTuiTestHarness } from "../renderers/opentui/test-utils";
 import { PaneInViewProvider } from "../state/app/activity";
 import { verifiedUser } from "../test-support/cloud-api";
@@ -175,6 +177,51 @@ describe("cloud-prompts injection boundary", () => {
 describe("Cloud wall research activity", () => {
   allowTelemetryInTests();
   const tui = createOpenTuiTestHarness();
+
+  test("the sign-up wall button opens the account dialog when telemetry cannot mint IDs", async () => {
+    const previousTarget = getCurrentPluginTarget();
+    const originalRandomUUID = Object.getOwnPropertyDescriptor(crypto, "randomUUID");
+    const seedVisitor = (id: string | null) => initializeDesktopResearchActivity({
+      getItem: (key) => key === ANONYMOUS_ID_STORAGE_KEY ? id : null,
+      setItem: () => {},
+    });
+    setCurrentPluginTarget("web");
+    seedVisitor("ad7f3b4e-3201-44eb-84e8-6a987bf9ab91");
+    const user = spyOn(apiClient, "getCurrentUser").mockReturnValue(null);
+    const activity = spyOn(apiClient, "recordResearchActivity").mockResolvedValue(undefined);
+    const disposePrompts = registerCloudPrompts();
+    const disposeUi = registerBuiltinCloudPromptUi();
+    try {
+      const { root } = await tui.createRoot();
+      await act(async () => {
+        root.render(createElement(PluginRenderProvider, {
+          pluginId: GLOOM_CLOUD_PLUGIN_ID,
+          runtime: createTestPluginRuntime(),
+          children: createElement(PaneInViewProvider, { value: true },
+            createElement(SignInWall, { placement: "sign-up-test", action: "open research" }),
+            createElement(AuthDialogHost),
+          ),
+        }));
+      });
+      expect(activity.mock.calls.map(([payload]) => payload.event)).toContain("wall_viewed");
+
+      Object.defineProperty(crypto, "randomUUID", {
+        configurable: true, value: () => { throw new Error("UUID unavailable"); },
+      });
+      await tui.clickFrameText("Sign up free");
+      await tui.waitForFrameToContain("Create Account");
+    } finally {
+      if (originalRandomUUID) Object.defineProperty(crypto, "randomUUID", originalRandomUUID);
+      else Reflect.deleteProperty(crypto, "randomUUID");
+      await tui.destroy();
+      disposeUi();
+      disposePrompts();
+      activity.mockRestore();
+      user.mockRestore();
+      seedVisitor(null);
+      setCurrentPluginTarget(previousTarget);
+    }
+  });
 
   test("visible sign-in and Pro walls count one view each per placement, even after remounting", async () => {
     const previousTarget = getCurrentPluginTarget();

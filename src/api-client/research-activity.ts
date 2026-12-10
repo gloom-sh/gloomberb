@@ -344,6 +344,8 @@ export interface ResearchActivityDetails {
   cta?: "login" | "signup";
 }
 
+const reportResearchActivityFailure = logFailure("cloud-telemetry", "Research activity failed");
+
 /**
  * Counts milestones once per feature/tab/placement, session and account, never
  * their content. Wall views require an account or an identified web visitor;
@@ -353,8 +355,17 @@ export function recordResearchActivity(
   event: ResearchActivity,
   feature?: ResearchFeature,
   tab?: string,
-  { desks, placement: rawPlacement, cta }: ResearchActivityDetails = {},
+  details?: ResearchActivityDetails,
 ): void {
+  void sendResearchActivity(event, feature, tab, details).catch(reportResearchActivityFailure);
+}
+
+async function sendResearchActivity(
+  event: ResearchActivity,
+  feature: ResearchFeature | undefined,
+  tab: string | undefined,
+  { desks, placement: rawPlacement, cta }: ResearchActivityDetails = {},
+): Promise<void> {
   if (!researchTelemetryAllowed()) return;
   const target = getCurrentPluginTarget();
   const user = apiClient.getCurrentUser();
@@ -370,9 +381,9 @@ export function recordResearchActivity(
   const key = `${identity}:${event}:${feature ?? ""}:${tab ?? ""}:${placement ?? ""}${event === "wall_cta_clicked" ? `:${cta}` : ""}`;
   if (sent.has(key) || (wallEvent && wallSessionViews().has(key))) return;
   sent.add(key);
-  if (event !== "workspace_opened") recordResearchActivity("workspace_opened");
-  void apiClient
-    .recordResearchActivity({
+  try {
+    if (event !== "workspace_opened") recordResearchActivity("workspace_opened");
+    await apiClient.recordResearchActivity({
       event,
       eventId: crypto.randomUUID(),
       surface: target === "desktop" ? "desktop" : target,
@@ -383,17 +394,15 @@ export function recordResearchActivity(
       desks,
       placement,
       ...(event === "wall_cta_clicked" ? { cta } : {}),
-    })
-    .then(() => {
-      if (!wallEvent) return;
-      const views = wallSessionViews();
-      views.add(key);
-      try { sessionStorage.setItem(WALL_EVENTS_SESSION_KEY, JSON.stringify([...views])); } catch { /* Intentional ignore: Native sessions retain wall views in the in-memory set. */ }
-    })
-    .catch((error) => {
-      logFailure("cloud-telemetry", "Research activity request failed")(error);
-      sent.delete(key);
     });
+    if (!wallEvent) return;
+    const views = wallSessionViews();
+    views.add(key);
+    try { sessionStorage.setItem(WALL_EVENTS_SESSION_KEY, JSON.stringify([...views])); } catch { /* Intentional ignore: Native sessions retain wall views in the in-memory set. */ }
+  } catch (error) {
+    sent.delete(key);
+    throw error;
+  }
 }
 
 /** Counts a ticker research tab by its id, once per session like every milestone. */
