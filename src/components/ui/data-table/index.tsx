@@ -270,6 +270,7 @@ export function DataTable<T, C extends DataTableColumn = DataTableColumn>(
     sortColumnId: props.sortColumnId,
     scrollsSideways: props.showHorizontalScrollbar !== false,
     dropOrder: props.columnDropOrder,
+    fromStart: props.openAtEnd === true,
     asOfColumnIds: useMemo(() => shownColumns.filter(isAsOfColumn).map((column) => column.id), [shownColumns]),
     columnGap: props.columnGap,
     horizontalPadding: props.horizontalPadding,

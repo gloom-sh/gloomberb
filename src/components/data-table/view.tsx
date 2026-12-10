@@ -770,14 +770,16 @@ export function DataTableView<
     const currentLeft = body?.scrollLeft ?? 0;
     const maxLeft = Math.max(0, (body?.scrollWidth ?? 0) - viewportWidth);
     // The step right from a table fitted to its width draws every column as set, scrolled to the first one the
-    // fit had left out; the step left from the start of all its columns fits them again.
+    // fit had left out; the step left from the start of all its columns fits them again. A table read from its
+    // end (`openAtEnd`) left out its first columns: the step left brings them, the step right from its end fits it.
     const fit = columnFitRef.current;
-    if (direction > 0 && fit?.fitted) {
+    const towardLeftOut = tableProps.openAtEnd ? -1 : 1;
+    if (direction === towardLeftOut && fit?.fitted) {
       stopTableKey(event);
       fit.showAll();
       return;
     }
-    if (direction < 0 && fit?.all && currentLeft <= 0) {
+    if (direction === -towardLeftOut && fit?.all && (tableProps.openAtEnd ? currentLeft >= maxLeft : currentLeft <= 0)) {
       stopTableKey(event);
       fit.fit();
       return;
@@ -866,16 +868,19 @@ export function DataTableView<
       const body = effectiveScrollRef.current;
       const viewportWidth = body?.viewport?.width ?? 0;
       if (left || !body || viewportWidth <= 0) return;
-      if (placed !== null && body.scrollLeft !== placed) {
+      const maxLeft = Math.max(0, (body.scrollWidth ?? 0) - viewportWidth);
+      // Moved since it was placed, and not to where a layout that measured its columns short leaves it (the start, or
+      // a nearer end): the reader scrolled it.
+      const scrollLeft = body.scrollLeft ?? 0;
+      if (placed !== null && Math.abs(scrollLeft - placed) > 1 && scrollLeft > 1 && scrollLeft < maxLeft - 1) {
         left = true;
         return;
       }
-      const maxLeft = Math.max(0, (body.scrollWidth ?? 0) - viewportWidth);
-      if (body.scrollLeft !== maxLeft) {
+      if (scrollLeft !== maxLeft) {
         body.scrollLeft = maxLeft;
         effectiveSyncHeaderScroll();
       }
-      placed = body.scrollLeft;
+      placed = body.scrollLeft ?? 0;
     };
     toEnd();
     // The body lays out new columns a frame or more after they render, so it is placed again a few times.

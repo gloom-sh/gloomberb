@@ -20,6 +20,8 @@ interface ColumnFitOptions {
    */
   scrollsSideways: boolean;
   dropOrder: TableColumnDropOrder | undefined;
+  /** A table that reads from its last column (`DataTableProps.openAtEnd`): its first columns leave first, past `dropOrder`. */
+  fromStart?: boolean;
   /** The columns that date a row's figures, which leave last. */
   asOfColumnIds?: readonly string[];
   columnGap: number | undefined;
@@ -30,11 +32,12 @@ interface ColumnFitOptions {
 function fitDataTableColumns<C extends DataTableColumn>(
   columns: readonly C[],
   cells: number,
-  options: Pick<ColumnFitOptions, "anchoredColumns" | "sortColumnId"> & Partial<Pick<ColumnFitOptions, "dropOrder" | "asOfColumnIds" | "columnGap" | "horizontalPadding">>,
+  options: Pick<ColumnFitOptions, "anchoredColumns" | "sortColumnId"> & Partial<Pick<ColumnFitOptions, "dropOrder" | "fromStart" | "asOfColumnIds" | "columnGap" | "horizontalPadding">>,
 ): C[] {
   const marked = columns.filter((column) => column.identifiesRow);
   return fitColumnsToWidth(columns, cells, {
     dropOrder: options.dropOrder,
+    fromStart: options.fromStart,
     identifier: (marked.length ? marked : columns.slice(0, options.anchoredColumns)).map((column) => column.id),
     sorted: options.sortColumnId,
     asOf: options.asOfColumnIds,
@@ -66,7 +69,7 @@ export function useDataTableColumnFit<C extends DataTableColumn>(columns: readon
     if (!enabled || !options.scrollsSideways || viewportCells == null) return null;
     const drawn = fitDataTableColumns(columns, viewportCells, {
       anchoredColumns: options.anchoredColumns, sortColumnId: options.sortColumnId, dropOrder: orderRef.current,
-      asOfColumnIds: options.asOfColumnIds, columnGap: options.columnGap, horizontalPadding: options.horizontalPadding,
+      fromStart: options.fromStart, asOfColumnIds: options.asOfColumnIds, columnGap: options.columnGap, horizontalPadding: options.horizontalPadding,
     });
     if (drawn === columns) return null;
     const set = new Map(columns.map((column) => [column.id, column.width]));
@@ -74,21 +77,23 @@ export function useDataTableColumnFit<C extends DataTableColumn>(columns: readon
       ids: new Set(drawn.map((column) => column.id)),
       widths: new Map(drawn.filter((column) => column.width !== set.get(column.id)).map((column) => [column.id, column.width])),
     };
-  }, [columns, enabled, options.anchoredColumns, options.asOfColumnIds, options.columnGap, options.horizontalPadding, options.scrollsSideways, options.sortColumnId, orderKey, viewportCells]);
+  }, [columns, enabled, options.anchoredColumns, options.asOfColumnIds, options.columnGap, options.fromStart, options.horizontalPadding, options.scrollsSideways, options.sortColumnId, orderKey, viewportCells]);
   const hidden = fitted ? columns.length - fitted.ids.size : 0;
   // Wide enough for every column as set again: the next narrow width starts from the fit.
   useEffect(() => {
     if (all && !fitted) setAll(false);
   }, [all, fitted]);
 
-  const latest = useRef({ columns, fitted });
-  latest.current = { columns, fitted };
+  const latest = useRef({ columns, fitted, fromStart: options.fromStart });
+  latest.current = { columns, fitted, fromStart: options.fromStart };
   const showAll = useCallback(() => {
-    const { columns: current, fitted: fit } = latest.current;
+    const { columns: current, fitted: fit, fromStart } = latest.current;
     if (!fit) return;
     setAll(true);
-    const first = current.find((column) => !fit.ids.has(column.id));
-    if (first) setScrollToColumn((previous) => ({ id: first.id, version: (previous?.version ?? 0) + 1 }));
+    // The column the fit left out beside the ones it drew: past them on the right, or on the left where the first leave first.
+    const left = current.filter((column) => !fit.ids.has(column.id));
+    const next = fromStart ? left.at(-1) : left[0];
+    if (next) setScrollToColumn((previous) => ({ id: next.id, version: (previous?.version ?? 0) + 1 }));
   }, []);
   const fit = useCallback(() => setAll(false), []);
   const isFitted = fitted != null;

@@ -257,14 +257,15 @@ function narrowColumnsToWidth<C extends TableWidthColumn>(columns: readonly C[],
 /**
  * Fits desktop/web columns into `width` without partial right-edge clipping:
  * 1. Narrows `flexGrow` columns down to `tableColumnFitFloor`.
- * 2. Drops whole columns in `dropOrder` (merging overlapping atomic sets), then unlisted columns right-to-left (`asOf` dates last).
+ * 2. Drops whole columns in `dropOrder` (merging overlapping atomic sets), then unlisted columns right-to-left, or
+ *    left-to-right with `fromStart` (`asOf` dates last).
  * 3. Never drops `identifier`, `sorted`, or the final non-date figure column; if the required subset still overflows, returns `columns` unchanged for horizontal scrolling.
  * Marks dropped columns as `restorable` (`hiddenTableColumnDisclosure`).
  */
 export function fitColumnsToWidth<C extends TableWidthColumn & { id: string }>(
   columns: readonly C[],
   width: number,
-  { dropOrder = [], identifier = [], sorted = null, asOf, columnGap = TABLE_COLUMN_GAP, horizontalPadding = 1 }: {
+  { dropOrder = [], identifier = [], sorted = null, asOf, fromStart = false, columnGap = TABLE_COLUMN_GAP, horizontalPadding = 1 }: {
     dropOrder?: TableColumnDropOrder;
     /** The columns that say what each row is. */
     identifier?: readonly string[];
@@ -272,6 +273,8 @@ export function fitColumnsToWidth<C extends TableWidthColumn & { id: string }>(
     sorted?: string | null;
     /** The date columns, where `columns` carry a label that no longer says so (a translated header). */
     asOf?: readonly string[];
+    /** A table that reads from its last column (periods with the newest on the right): its first columns leave first. */
+    fromStart?: boolean;
     columnGap?: number;
     horizontalPadding?: number;
   } = {},
@@ -302,10 +305,11 @@ export function fitColumnsToWidth<C extends TableWidthColumn & { id: string }>(
   const unlisted = columns.filter((column) => !listed.has(column.id));
   const dates = new Set(asOf ?? columns.filter(isAsOfColumn).map((column) => column.id));
   const alone = (column: C) => ({ ids: [column.id], named: [column.id] });
+  const leaving = (unlistedColumns: C[]) => fromStart ? unlistedColumns.map(alone) : unlistedColumns.map(alone).reverse();
   const steps = [
     ...sets,
-    ...unlisted.filter((column) => !dates.has(column.id)).map(alone).reverse(),
-    ...unlisted.filter((column) => dates.has(column.id)).map(alone).reverse(),
+    ...leaving(unlisted.filter((column) => !dates.has(column.id))),
+    ...leaving(unlisted.filter((column) => dates.has(column.id))),
   ];
   const hasFigure = (shown: readonly C[]) => shown.some((column) => !names.has(column.id) && !dates.has(column.id));
   let shown = [...columns];
