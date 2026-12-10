@@ -32,6 +32,7 @@ export function registerCloudAuthCommands(ctx: GloomPluginContext): void {
     execute: () => {
       const opened = requestAuthDialog({
         mode: "login",
+        placement: "command-bar",
         onSignedIn: () => ctx.showPane("chat"),
       });
       if (!opened) {
@@ -50,6 +51,7 @@ export function registerCloudAuthCommands(ctx: GloomPluginContext): void {
     execute: () => {
       const opened = requestAuthDialog({
         mode: "signup",
+        placement: "command-bar",
         onSignedIn: () => ctx.showPane("chat"),
       });
       if (!opened) {

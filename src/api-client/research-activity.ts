@@ -1,5 +1,6 @@
 import { logFailure } from "../utils/log-failure";
 import { apiClient, type PaidCloudPlan } from "./index";
+import { ApiRequestError } from "./errors";
 import { getCurrentPluginTarget } from "../plugins/current-target";
 import type { DesktopDeepLinkBridge } from "../types/desktop-deeplink";
 import { browserDoNotTrack } from "../telemetry/crash-reports-dom";
@@ -16,6 +17,7 @@ export type ResearchActivity =
   | "upgrade_intent"
   | "wall_viewed"
   | "wall_cta_clicked"
+  | AuthDialogActivity
   // First-run funnel, one per step reached. Keep in sync with the server's list.
   | "onboarding_started"
   | "onboarding_position_added"
@@ -25,6 +27,13 @@ export type ResearchActivity =
   | "onboarding_pro_viewed"
   | "onboarding_completed"
   | "onboarding_skipped";
+
+type AuthDialogActivity =
+  | "auth_dialog_opened"
+  | "auth_dialog_submitted"
+  | "auth_dialog_refused"
+  | "auth_dialog_closed_without_submit";
+
 export type ResearchFeature =
   | "overview"
   | "chart"
@@ -335,6 +344,8 @@ export interface ResearchActivityDetails {
   cta?: "login" | "signup";
 }
 
+const reportResearchActivityFailure = logFailure("cloud-telemetry", "Research activity failed");
+
 /**
  * Counts milestones once per feature/tab/placement, session and account, never
  * their content. Wall views require an account or an identified web visitor;
@@ -344,13 +355,22 @@ export function recordResearchActivity(
   event: ResearchActivity,
   feature?: ResearchFeature,
   tab?: string,
-  { desks, placement: rawPlacement, cta }: ResearchActivityDetails = {},
+  details?: ResearchActivityDetails,
 ): void {
+  void sendResearchActivity(event, feature, tab, details).catch(reportResearchActivityFailure);
+}
+
+async function sendResearchActivity(
+  event: ResearchActivity,
+  feature: ResearchFeature | undefined,
+  tab: string | undefined,
+  { desks, placement: rawPlacement, cta }: ResearchActivityDetails = {},
+): Promise<void> {
   if (!researchTelemetryAllowed()) return;
   const target = getCurrentPluginTarget();
   const user = apiClient.getCurrentUser();
   const wallEvent = event === "wall_viewed" || event === "wall_cta_clicked";
-  if (wallEvent && (wallPrivacyBlocked() || (!user && target !== "web"))) return;
+  if (wallEvent && (interactiveActivityBlocked() || (!user && target !== "web"))) return;
   if (!user && !anonymousId) return;
   if (!user && target !== "web" && target !== "desktop") return;
   // The server refuses the whole event over a malformed id, so one is dropped instead.
@@ -361,9 +381,9 @@ export function recordResearchActivity(
   const key = `${identity}:${event}:${feature ?? ""}:${tab ?? ""}:${placement ?? ""}${event === "wall_cta_clicked" ? `:${cta}` : ""}`;
   if (sent.has(key) || (wallEvent && wallSessionViews().has(key))) return;
   sent.add(key);
-  if (event !== "workspace_opened") recordResearchActivity("workspace_opened");
-  void apiClient
-    .recordResearchActivity({
+  try {
+    if (event !== "workspace_opened") recordResearchActivity("workspace_opened");
+    await apiClient.recordResearchActivity({
       event,
       eventId: crypto.randomUUID(),
       surface: target === "desktop" ? "desktop" : target,
@@ -374,17 +394,15 @@ export function recordResearchActivity(
       desks,
       placement,
       ...(event === "wall_cta_clicked" ? { cta } : {}),
-    })
-    .then(() => {
-      if (!wallEvent) return;
-      const views = wallSessionViews();
-      views.add(key);
-      try { sessionStorage.setItem(WALL_EVENTS_SESSION_KEY, JSON.stringify([...views])); } catch { /* Intentional ignore: Native sessions retain wall views in the in-memory set. */ }
-    })
-    .catch((error) => {
-      logFailure("cloud-telemetry", "Research activity request failed")(error);
-      sent.delete(key);
     });
+    if (!wallEvent) return;
+    const views = wallSessionViews();
+    views.add(key);
+    try { sessionStorage.setItem(WALL_EVENTS_SESSION_KEY, JSON.stringify([...views])); } catch { /* Intentional ignore: Native sessions retain wall views in the in-memory set. */ }
+  } catch (error) {
+    sent.delete(key);
+    throw error;
+  }
 }
 
 /** Counts a ticker research tab by its id, once per session like every milestone. */
@@ -408,7 +426,7 @@ function researchTelemetryAllowed(): boolean {
   return usageTelemetryAllowed(currentTelemetryConfig(undefined)) && !browserDoNotTrack();
 }
 
-function wallPrivacyBlocked(): boolean {
+function interactiveActivityBlocked(): boolean {
   return !researchTelemetryAllowed() || (typeof navigator !== "undefined" && navigator.webdriver === true);
 }
 
@@ -428,6 +446,63 @@ export function recordWallViewed(placement: string): void {
 /** Counts each sign-in action once per eligible placement and session. */
 export function recordWallCtaClicked(placement: string, cta: "login" | "signup"): void {
   recordResearchActivity("wall_cta_clicked", undefined, undefined, { placement, cta });
+}
+
+const AUTH_DIALOG_ERROR_CODES = new Set([
+  "EMAIL_NOT_VERIFIED",
+  "EMAIL_PASSWORD_DISABLED",
+  "EMAIL_PASSWORD_SIGN_UP_DISABLED",
+  "FAILED_TO_CREATE_SESSION",
+  "FAILED_TO_CREATE_USER",
+  "INVALID_EMAIL",
+  "INVALID_EMAIL_OR_PASSWORD",
+  "INVALID_PASSWORD",
+  "INVALID_USERNAME",
+  "PASSWORD_TOO_LONG",
+  "PASSWORD_TOO_SHORT",
+  "TOO_MANY_REQUESTS",
+  "TOO_MANY_SIGN_IN_ATTEMPTS",
+  "USER_ALREADY_EXISTS",
+  "USER_ALREADY_EXISTS_USE_ANOTHER_EMAIL",
+  "USERNAME_IS_ALREADY_TAKEN",
+  "VALIDATION_ERROR",
+]);
+
+const reportAuthDialogActivityFailure = logFailure("cloud-telemetry", "Auth dialog activity failed");
+
+export function createAuthDialogActivity(placement: string) {
+  try {
+    const visitorId = anonymousId;
+    if (getCurrentPluginTarget() !== "web" || !visitorId || interactiveActivityBlocked()) return;
+    const dialogId = crypto.randomUUID();
+    return (event: AuthDialogActivity, cta: "login" | "signup", error?: unknown): void => {
+      try {
+        if (interactiveActivityBlocked()) return;
+        let errorCode: string | undefined;
+        if (event === "auth_dialog_refused") {
+          if (!(error instanceof ApiRequestError)) return;
+          const { status } = error;
+          if (status === undefined || !Number.isInteger(status) || status < 400 || status > 599) return;
+          const code = error.details?.code ?? error.code;
+          errorCode = typeof code === "string" && AUTH_DIALOG_ERROR_CODES.has(code) ? code : `HTTP_${status}`;
+        }
+        void apiClient.recordResearchActivity({
+          event,
+          eventId: crypto.randomUUID(),
+          surface: "web",
+          anonymousId: visitorId,
+          placement: ACTIVITY_ID.test(placement) ? placement : "other",
+          cta,
+          dialogId,
+          errorCode,
+        }).catch(reportAuthDialogActivityFailure);
+      } catch (error) {
+        reportAuthDialogActivityFailure(error);
+      }
+    };
+  } catch (error) {
+    reportAuthDialogActivityFailure(error);
+  }
 }
 
 /** The public Cloud page for `plan`, the one the press was about: its price and its trial, never the other plan's. */

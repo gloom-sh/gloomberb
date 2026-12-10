@@ -18,7 +18,7 @@ const TEAM_SUBCOMMAND = /^(invite|new|feed|names|settings|members|channels|leave
 
 function requireSignIn(ctx: GloomPluginContext): boolean {
   if (apiClient.isVerified()) return true;
-  const opened = requestAuthDialog({ mode: apiClient.isSignedIn() ? "login" : "signup" });
+  const opened = requestAuthDialog({ mode: apiClient.isSignedIn() ? "login" : "signup", placement: "team" });
   if (!opened) ctx.notify({ body: "Sign in to use teams.", type: "info" });
   return false;
 }

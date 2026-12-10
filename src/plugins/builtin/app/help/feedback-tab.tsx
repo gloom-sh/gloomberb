@@ -75,7 +75,7 @@ export function FeedbackTab({ width }: { width: number }) {
     <Section title="Your Reports" marginTop={0}>
       {!signedIn ? (
         <Box flexDirection="row">
-          <Button label="Sign in to follow your reports" variant="plain" compact flush onPress={() => { requestAuthDialog(); }} />
+          <Button label="Sign in to follow your reports" variant="plain" compact flush onPress={() => { requestAuthDialog({ placement: "feedback-tab" }); }} />
         </Box>
       ) : state.status === "loading" ? (
         <Text fg={colors.textDim}>{loadingText(t("reports"))}</Text>

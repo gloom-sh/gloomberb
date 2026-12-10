@@ -31,7 +31,7 @@ export interface EmailAuthAttemptOptions {
   /** Validation passed and the request is on its way. */
   onAttemptStart?: () => void;
   onSignedIn: (user: AuthUser, outcome: AccountOutcome) => void;
-  onFailed?: (error: AccountSubmitError, mode: AccountMode) => void;
+  onFailed?: (error: AccountSubmitError, mode: AccountMode, cause: unknown) => void;
 }
 
 export interface EmailAuthAttempt {
@@ -123,7 +123,7 @@ export function useEmailAuthAttempt(options: EmailAuthAttemptOptions): EmailAuth
         // Stay on the same email, now clearly a login, with the password to redo.
         if (fellThrough) optionsRef.current.onSwitchToLogin();
         setSubmitError(failure);
-        optionsRef.current.onFailed?.(failure, attemptedMode);
+        optionsRef.current.onFailed?.(failure, attemptedMode, error);
       }
     })();
   }, [clearErrors, email, loginOnDuplicateEmail, mode, password, submitting]);

@@ -144,7 +144,7 @@ export function useAddToCalendar(): () => void {
       show();
       return;
     }
-    const asked = requestAuthDialog({ mode: "signup", reason: t("Your calendar link is kept with your account."), onSignedIn: show });
+    const asked = requestAuthDialog({ mode: "signup", placement: "calendar-link", reason: t("Your calendar link is kept with your account."), onSignedIn: show });
     if (!asked) openCommandBar("Sign Up");
   }, [dialog, openCommandBar]);
 }
