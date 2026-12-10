@@ -34,7 +34,7 @@ export interface MoveCheck {
 
 const isText = (value: unknown): value is string => typeof value === "string" && value.length > 0 && value.length <= 300;
 const isNumber = (value: unknown): value is number => typeof value === "number" && Number.isFinite(value);
-const BASIS_KINDS = new Set(["close", "settle", "previous close", "utc day", "24h"]);
+const BASIS_KINDS = new Set(["close", "settle", "previous close", "session reference", "ex-dividend reference", "utc day", "24h"]);
 const SOURCES = new Set<QuoteDataSource>(["live", "delayed", "snapshot"]);
 const PRINTS = new Set<ExtendedSession>(["PRE", "POST", "OVERNIGHT"]);
 
@@ -43,6 +43,7 @@ function readBasis(value: unknown): QuoteChangeBasis | undefined {
   const basis = value as Record<string, unknown>;
   if (!BASIS_KINDS.has(String(basis.kind))) return undefined;
   if ((basis.kind === "close" || basis.kind === "settle") && !isText(basis.date)) return undefined;
+  if ((basis.kind === "session reference" || basis.kind === "ex-dividend reference") && basis.date !== null && !isText(basis.date)) return undefined;
   return value as QuoteChangeBasis;
 }
 

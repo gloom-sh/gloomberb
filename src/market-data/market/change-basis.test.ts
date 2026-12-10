@@ -12,11 +12,31 @@ import {
   quoteChangeBasis,
   quotePreviousCloseDate,
   quoteSettleText,
+  twseQuoteSnapshotFields,
 } from "./change-basis";
 import { isRegularSessionTime, nextRegularSessionOpen, previousPublishedSession } from "./freshness";
 
 // Wed 21 Oct 2026, 01:30 UTC.
 const NOW = Date.parse("2026-10-21T01:30:00Z");
+
+test("Taiwan stock moves and volume retain their session reference and observation instead of claiming official closes and totals", () => {
+  const lastUpdated = Date.parse("2026-12-10T05:30:00Z");
+  const quote = createTestQuote({ symbol: "2330.TW", currency: "TWD", exchangeName: "TWSE", listingExchangeName: "TWSE",
+    price: 2110, change: -3, previousClose: 2113, previousCloseDate: "2026-12-09", changeSessionDate: "2026-12-10",
+    volume: 25_142_663, marketState: "CLOSED", lastUpdated });
+  expect(quotePreviousCloseDate(quote)).toBeNull();
+  expect(changeBasisJson(quoteChangeBasis(quote), lastUpdated)).toMatchObject({
+    kind: "session reference", date: "2026-12-10", label: "vs Thu 10 Dec session reference",
+    note: expect.stringContaining("ex-dividend"),
+  });
+  expect(changeBasisJson(quoteChangeBasis(quote, { exDividendDate: "2026-12-10" }), lastUpdated)).toMatchObject({
+    kind: "ex-dividend reference", date: "2026-12-10", label: "vs Thu 10 Dec ex-dividend reference",
+  });
+  expect(quoteChangeBasis(quote, { exDividendDate: "2026-12-09" })?.kind).toBe("session reference");
+  expect(twseQuoteSnapshotFields(quote)).toEqual({ sessionReferencePrice: 2113, sessionReferenceDate: "2026-12-10",
+    volumeBasis: "regular-session snapshot (not full-day volume)", volumeAsOf: "2026-12-10T05:30:00.000Z" });
+  expect(twseQuoteSnapshotFields({ ...quote, symbol: "TSM", listingExchangeName: "NYSE" })).toBeNull();
+});
 
 // 3042.HK as `quote` served it on Tue 20 Oct: HKEX was closed Mon 19 Oct for
 // the Chung Yeung holiday, so the move ran from Fri 16 Oct's close.

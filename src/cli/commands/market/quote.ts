@@ -5,7 +5,7 @@ import type { QuoteBatchResult, QuoteSubscriptionTarget } from "../../../types/d
 import type { Quote } from "../../../types/financials";
 import { nearParCoinPriceDigits, quoteFormatOptions, currencyPriceMinDigits, formatMarketPrice, formatMarketPriceWithCurrency, penceFigure, withCurrencyMinorDigits } from "../../../market-data/market/format";
 import { quoteVolumeCurrency, isIndexLevel, reportedQuoteVolume, YIELD_INDEX_EXPORT_UNIT, INDEX_POINTS_EXPORT_UNIT } from "../../../market-data/market/index-level";
-import { quoteChangeBasis, changeBasisLabel, changeBasisNote, quotePreviousCloseDate, printPredatesChangeBasis, closeDayLabel, futuresQuoteFromSettle, changeBasisJson, quoteSettleText } from "../../../market-data/market/change-basis";
+import { quoteChangeBasis, changeBasisLabel, changeBasisNote, quotePreviousCloseDate, printPredatesChangeBasis, closeDayLabel, futuresQuoteFromSettle, changeBasisJson, quoteSettleText, twseQuoteSnapshotFields } from "../../../market-data/market/change-basis";
 import { formatDatedReaderClock } from "../../../market-data/quotes/time";
 import { type ExtendedSession, EXTENDED_SESSION_LABELS, getExtendedSessionDisplay, getQuoteSessionFields, headlineCloseDate, extendedPrintTime, quoteSessionStateLabel, quoteSessionLabel, quoteHeadlineTime, getRegularSessionDisplay } from "../../../market-data/market/status";
 import { withMarketData } from "../../context";
@@ -41,7 +41,7 @@ import { withSavedCopy } from "../../pane-functions/freshness";
 import { isNotATickerMessage } from "../../not-a-ticker";
 import { useKnownCoins } from "../../board-coins";
 import { suggestUsTicker } from "../../listing-suggestion";
-import { quotedPhrase, splitSymbolArgs, symbolInputKey } from "../../symbol-args";
+import { quotedPhrase, sameListingKey, splitSymbolArgs, symbolInputKey } from "../../symbol-args";
 import { readPhraseArgument } from "../../name-entries";
 import type { TypedForm } from "../../symbol-list";
 import { notASymbolError } from "../../symbol-cells";
@@ -133,7 +133,7 @@ const CHANGE_BASIS_EXPORT_COLUMNS = [
  */
 function quoteTextColumns<Column extends { key: string }>(columns: Column[]): Array<Column | typeof CHANGE_BASIS_COLUMN> {
   const exported = new Set([...CHANGE_BASIS_EXPORT_COLUMNS, ...EXTENDED_CHANGE_EXPORT_COLUMNS, ...DAY_RANGE_EXPORT_COLUMNS, CHANGE_BP_EXPORT_COLUMN,
-    ...LIST_INPUT_EXPORT_COLUMNS, ...EXTENDED_TIME_EXPORT_COLUMNS, VOLUME_UNIT_EXPORT_COLUMN].map((column) => column.key));
+    ...LIST_INPUT_EXPORT_COLUMNS, ...EXTENDED_TIME_EXPORT_COLUMNS, VOLUME_UNIT_EXPORT_COLUMN, ...VOLUME_BASIS_EXPORT_COLUMNS].map((column) => column.key));
   const kept = columns.filter((column) => !exported.has(column.key));
   const at = kept.findIndex((column) => column.key === "changePercent") + 1;
   return [...kept.slice(0, at), CHANGE_BASIS_COLUMN, ...kept.slice(at)];
@@ -297,6 +297,17 @@ const DAY_RANGE_EXPORT_COLUMNS = [
 /** What an exported row's Volume counts, after every column compare's export already had, so one read by position stays where it was. */
 const VOLUME_UNIT_EXPORT_COLUMN = { key: "volumeUnit", header: "Volume unit", value: (row: QuoteRow) => row.volume == null ? null : row.volumeUnit || null };
 
+const REFERENCE_PRICE_COLUMN = {
+  key: "sessionReferencePrice", header: "Ref Price", align: "right" as const, stackPriority: 1,
+  value: (row: QuoteRow) => exportFigure(row.rawSessionReference),
+  format: (_value: unknown, row: QuoteRow) => row.sessionReferencePrice,
+};
+
+const VOLUME_BASIS_EXPORT_COLUMNS = [
+  { key: "volumeBasis", header: "Volume Basis" },
+  { key: "volumeAsOf", header: "Volume As Of" },
+];
+
 function compareColumns() {
   return [
     ...QUOTE_LEAD_COLUMNS,
@@ -317,7 +328,7 @@ function compareColumns() {
       key: "volume", header: "Volume", align: "right" as const, stackPriority: 2,
       format: (value: unknown, row: QuoteRow) => {
         const count = formatCountCell(value);
-        return value == null || !row.volumeUnit ? count : `${count} ${row.volumeUnit}`;
+        return value == null ? count : `${count}${row.volumeUnit ? ` ${row.volumeUnit}` : ""}${row.volumeBasis ? " (snapshot)" : ""}`;
       },
     },
     { key: "currency", header: "Cur", shrink: false, stackPriority: 3, format: (value: unknown, row: QuoteRow) => row.volatilityPoints ? "pts" : currencyCell(value) },
@@ -354,11 +365,11 @@ function quoteFeedState(quote: QuoteCliRecord["quote"], now: number): "nominal" 
 }
 
 /** What a row's move is measured from, worded as its Chg Basis cell: empty without a move. */
-function rowChangeBasis(result: Pick<QuoteCliRecord, "quote" | "futuresContract">) {
-  return quoteChangeBasis(result.quote, { terms: result.futuresContract });
+function rowChangeBasis(result: Pick<QuoteCliRecord, "quote" | "futuresContract" | "twseExDividendDate">) {
+  return quoteChangeBasis(result.quote, { terms: result.futuresContract, exDividendDate: result.twseExDividendDate });
 }
 
-function basisLabel(result: Pick<QuoteCliRecord, "quote" | "futuresContract">, now: number): string {
+function basisLabel(result: Pick<QuoteCliRecord, "quote" | "futuresContract" | "twseExDividendDate">, now: number): string {
   const basis = rowChangeBasis(result);
   return basis ? changeBasisLabel(basis, now) : "";
 }
@@ -404,13 +415,29 @@ function withViewMarketCap(quote: Quote | null | undefined, marketCap: number | 
 }
 
 /** The quote as `--json` gives it: `previousCloseDate`, the exchange-local date of its previous close, follows `previousClose`. */
-function withPreviousCloseDate(quote: Quote | null | undefined): (Quote & { previousCloseDate?: string | null }) | null {
+function withPreviousCloseDate(quote: Quote | null | undefined) {
   if (!quote) return null;
   const previousCloseDate = quotePreviousCloseDate(quote);
   const entries = Object.entries(quote).filter(([key]) => key !== "previousCloseDate");
   const at = entries.findIndex(([key]) => key === "previousClose");
   entries.splice(at < 0 ? entries.length : at + 1, 0, ["previousCloseDate", previousCloseDate]);
   return Object.fromEntries(entries) as Quote & { previousCloseDate?: string | null };
+}
+
+function quoteForExport(quote: Quote | null | undefined) {
+  const twse = twseQuoteSnapshotFields(quote);
+  if (!quote || !twse) return quote ?? null;
+  const { previousClose: _price, previousCloseDate: _day, ...rest } = quote;
+  return { ...rest, ...twse };
+}
+
+async function compareExDividendDate(quote: Quote | null, provider: MarketContext["dataProvider"]) {
+  const date = twseQuoteSnapshotFields(quote)?.sessionReferenceDate;
+  if (!date || !quote || !provider.getCorporateActions) return undefined;
+  const actions = await settleWithin(provider.getCorporateActions(quote.symbol, "TWSE"), 600);
+  if (!actions || canonicalExchange(actions.exchange) !== "TWSE" ||
+    sameListingKey(actions.symbol, actions.exchange) !== sameListingKey(quote.symbol, "TWSE")) return undefined;
+  return [...actions.dividends, ...actions.declaredDividends ?? []].some(row => row.exDate === date && row.amount > 0) ? date : undefined;
 }
 
 /** An explicit missing comparison wins over any leftover numeric move in a CLI quote. */
@@ -463,6 +490,7 @@ function quoteRows(results: QuoteCliRecord[], now = Date.now()) {
     // A price in cents says what it is per, as the contract terms word it: 314.95¢/lb.
     const per = display.price != null ? futuresPricePer(result.futuresContract, quote?.currency) : "";
     const previousClose = display.price != null && display.change != null ? display.price - display.change : quote?.previousClose;
+    const twse = twseQuoteSnapshotFields(quote);
     const last = price(display.price);
     // A completed session's close (with or without a later extended print) dates Last by its session close day.
     const closeDate = !result.futuresContract && !quote?.nominalPrice && !quote?.dailyClose ? headlineCloseDate(quote) : null;
@@ -496,8 +524,10 @@ function quoteRows(results: QuoteCliRecord[], now = Date.now()) {
       session: predates ? "" : quoteSessionStateLabel(quote, now) ?? result.listingEnd ?? "",
       sessionLabel: predates ? "" : quoteSessionLabel(quote, now) ?? result.listingEnd ?? "",
       // The close the shown move is measured from: the one before the session Last is.
-      previousClose: price(previousClose),
-      rawPreviousClose: previousClose ?? null,
+      previousClose: twse ? "" : price(previousClose),
+      rawPreviousClose: twse ? null : previousClose ?? null,
+      sessionReferencePrice: twse ? price(twse.sessionReferencePrice ?? previousClose) : "",
+      rawSessionReference: twse ? twse.sessionReferencePrice ?? previousClose ?? null : null,
       rawDayLow: quote?.low != null && quote.high != null ? quote.low : null,
       rawDayHigh: quote?.low != null && quote.high != null ? quote.high : null,
       dayRange: quote?.low != null && quote.high != null
@@ -506,6 +536,8 @@ function quoteRows(results: QuoteCliRecord[], now = Date.now()) {
       // An index's 0 is volume nobody counts.
       volume: reportedQuoteVolume(quote),
       volumeUnit: quoteVolumeUnit(quote),
+      volumeBasis: twse?.volumeBasis ?? "",
+      volumeAsOf: twse?.volumeAsOf ?? "",
       // The currency the service gives, an equity index's too (^MERV's ARS, ^N225's JPY); volatility indices are points, not a currency.
       currency: volatilityPoints ? "" : quote?.currency ?? "",
       volatilityPoints,
@@ -760,6 +792,8 @@ export async function runQuote(rawArgs: string[], ctx: Parameters<CliCommandDef[
       const unit = priceUnits[index];
       return terms?.spec && unit ? { ...terms, spec: { ...terms.spec, unit } } : terms;
     });
+    const exDividendDates = commandName === "compare" && answers.length <= MAX_CHOICE_LOOKUPS
+      ? await Promise.all(answers.map(({ result }) => compareExDividendDate(result.quote, market.dataProvider))) : [];
     const data = answers.map(({ result, listing, failure }, index) => ({
       target: result.target,
       listing: listingMetadata((() => {
@@ -776,7 +810,8 @@ export async function runQuote(rawArgs: string[], ctx: Parameters<CliCommandDef[
         return control ? { rateKind: control.kind } : {};
       })(),
       // What `change` is measured from, with the label and holiday note the table shows.
-      changeBasis: changeBasisJson(quoteChangeBasis(result.quote, { terms: contracts[index] }), now),
+      changeBasis: changeBasisJson(quoteChangeBasis(result.quote, { terms: contracts[index], exDividendDate: exDividendDates[index] }), now),
+      twseExDividendDate: exDividendDates[index],
       quote: withPreviousCloseDate(withViewMarketCap(result.quote, viewCaps?.[index])),
       ...sourceMoves[index] ? { sourceMove: sourceMoves[index] } : {},
       ...displayContracts[index] ? { futuresContract: displayContracts[index] } : {},
@@ -854,8 +889,10 @@ export async function runQuote(rawArgs: string[], ctx: Parameters<CliCommandDef[
       ...ctx.cliOptions.format !== "json" ? quoteNotes(data.filter((_row, index) => !endedNotes[index])) : [],
     ];
     const holdsYield = data.some((row) => isYieldIndexSymbol(row.target.symbol));
+    const hasTwse = data.some(row => twseQuoteSnapshotFields(row.quote) !== null);
     const columns = [...commandName === "compare" ? compareColumns() : quoteColumns(), ...holdsYield ? [CHANGE_BP_EXPORT_COLUMN] : [],
-      ...listInputs ? LIST_INPUT_EXPORT_COLUMNS : [], ...EXTENDED_TIME_EXPORT_COLUMNS, ...commandName === "compare" ? [VOLUME_UNIT_EXPORT_COLUMN] : []];
+      ...listInputs ? LIST_INPUT_EXPORT_COLUMNS : [], ...EXTENDED_TIME_EXPORT_COLUMNS,
+      ...commandName === "compare" ? [VOLUME_UNIT_EXPORT_COLUMN, ...hasTwse ? [REFERENCE_PRICE_COLUMN, ...VOLUME_BASIS_EXPORT_COLUMNS] : []] : []];
     // An export of a list read from a file or standard input has a row for every line, in its order: one no listing was
     // read for says why in its status, as its line on stderr does. The table keeps a row per listing.
     // A listing typed in a second notation has its row too, the first one's figures under its own input: every
@@ -870,7 +907,7 @@ export async function runQuote(rawArgs: string[], ctx: Parameters<CliCommandDef[
     // Another listing a row's code names (00700 on TWSE is 700.HK on HKEX) is said under the table, not as a warning on the row.
     const listingNotes = answers.flatMap((answer) => answer.footnotes ?? []);
     const exportNotes = [...midNotes, ...listingNotes];
-    const footnotes = [...basisNotes, ...listingNotes];
+    const footnotes = [...basisNotes, ...(commandName === "compare" && hasTwse ? ["TWSE volume is a regular-session snapshot, not the full-day total. Updated dates the snapshot."] : []), ...listingNotes];
     // JSON has no table to put them under: they stay with its warnings.
     const warnings = [...notes, ...ctx.cliOptions.format === "json" ? listingNotes : []];
     // The hint for a word that is a coin's name comes from the coins this build knows: the board is a read after the rest.
@@ -882,7 +919,7 @@ export async function runQuote(rawArgs: string[], ctx: Parameters<CliCommandDef[
     const rowSources = new Map(data.flatMap((row) => row.quote ? [[quoteRowSymbol(row), quoteSourceName(row.quote, sourceNameOf)] as const] : []));
     const allUnavailable = data.every((row) => !row.quote);
     ctx.printResult({
-      data: rows,
+      data: rows.map(row => ({ ...row, quote: quoteForExport(row.quote) })),
       ...(allUnavailable ? { failure: { code: "quotes_unavailable", message: "No quotes were available." } } : {}),
       warnings: warnings.length > 0 ? warnings : undefined,
       // A Cboe yield index stops at its 15:00 ET close, before the Treasury's curve is taken: the line says so, so its
