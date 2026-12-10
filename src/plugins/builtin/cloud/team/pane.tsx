@@ -491,6 +491,7 @@ export function TeamPane({ focused, width, height, close }: PaneProps) {
   const applyView = useCallback((view: TeamPaneView) => {
     if (view.mode === "create") {
       setCreating(true);
+      setActiveFieldState("name");
     } else {
       setCreating(false);
       if (view.teamId) setTeamId(view.teamId);
@@ -590,8 +591,11 @@ export function TeamPane({ focused, width, height, close }: PaneProps) {
     names: teamNames.names.map((entry) => ({ key: entry.key, comps: entry.comps.length > 0 })),
     editingName: nameDraft.key !== null,
   }), [channels, details.invitations, details.links, details.members, feedTargets, nameDraft.key, section, selfUserId, showCreate, snapshot.invitations, team, teamNames.names]);
+  const wasCreating = useRef(false);
   useEffect(() => {
-    if (activeField && fieldIds.includes(activeField)) return;
+    const enteringCreate = showCreate && !wasCreating.current;
+    wasCreating.current = showCreate;
+    if (!enteringCreate && activeField && fieldIds.includes(activeField)) return;
     const resting = restingFieldId(fieldIds, showCreate);
     if (resting !== activeField) setActiveFieldState(resting);
   }, [activeField, fieldIds, showCreate]);
@@ -832,13 +836,13 @@ export function TeamPane({ focused, width, height, close }: PaneProps) {
       return;
     }
     if (isPlainKey(event, "escape")) {
-      if (showCreate && snapshot.teams.length > 0) {
-        consume();
-        setCreating(false);
-      } else if (isTextFieldId(activeField)) {
+      if (isTextFieldId(activeField)) {
         // Leaves the field for the control after it, so letters are keys again.
         consume();
         setActiveFieldState(nextNonTextFieldId(fieldIds, activeField));
+      } else if (showCreate && snapshot.teams.length > 0) {
+        consume();
+        setCreating(false);
       }
       return;
     }
@@ -1041,7 +1045,6 @@ export function TeamPane({ focused, width, height, close }: PaneProps) {
                 rowState={rowState}
                 formError={formErrorFor("name")}
                 onDraftChange={(patch) => {
-                  // Applied to the draft as it is now: a field also reports the value a draft was just set to.
                   setNameDraft((current) => ({ ...current, ...patch }));
                   if (formError?.form === "name") setFormError(null);
                 }}

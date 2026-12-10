@@ -863,27 +863,28 @@ export function CreateTeamForm({
   onUpgrade: () => void;
 }) {
   const problem = draftProblem(draft);
+  const canCreate = hasPro && !busy && !problem;
   const form = (
     <Box flexDirection="column" gap={1} width={width}>
       {/* The "New team" tab above already names this form. */}
       <Muted width={width}>
         A team shares layouts, watchlists, paper portfolios, notes, custom views, and chat channels. Creating needs Pro; joining is free.
       </Muted>
-      <TeamDraftFields draft={draft} width={width} onChange={onChange} onSubmit={onCreate} editable={false} />
+      <TeamDraftFields draft={draft} width={width} onChange={onChange} onSubmit={canCreate ? onCreate : undefined} editable={false} />
+      {hasPro && problem ? <Notice tone="negative">{problem}</Notice> : null}
       <Box flexDirection="row" gap={1} alignItems="center">
         {hasPro ? (
           <PaneButton
             id="create"
             label={busy ? "Creating…" : "Create team"}
             variant="primary"
-            disabled={busy || !!problem}
+            disabled={!canCreate}
             onPress={onCreate}
           />
         ) : (
           <PaneButton id="create" label="Upgrade to Pro to create teams" variant="primary" onPress={onUpgrade} />
         )}
         {onCancel ? <Button label="Cancel" variant="ghost" stopPropagation onPress={onCancel} /> : null}
-        {problem && draft.name ? <Text fg={colors.negative}>{problem}</Text> : null}
       </Box>
     </Box>
   );
