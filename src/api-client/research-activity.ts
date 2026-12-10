@@ -1,5 +1,6 @@
 import { logFailure } from "../utils/log-failure";
 import { apiClient, type PaidCloudPlan } from "./index";
+import { ApiRequestError } from "./errors";
 import { getCurrentPluginTarget } from "../plugins/current-target";
 import type { DesktopDeepLinkBridge } from "../types/desktop-deeplink";
 import { browserDoNotTrack } from "../telemetry/crash-reports-dom";
@@ -16,6 +17,7 @@ export type ResearchActivity =
   | "upgrade_intent"
   | "wall_viewed"
   | "wall_cta_clicked"
+  | AuthDialogActivity
   // First-run funnel, one per step reached. Keep in sync with the server's list.
   | "onboarding_started"
   | "onboarding_position_added"
@@ -25,6 +27,13 @@ export type ResearchActivity =
   | "onboarding_pro_viewed"
   | "onboarding_completed"
   | "onboarding_skipped";
+
+type AuthDialogActivity =
+  | "auth_dialog_opened"
+  | "auth_dialog_submitted"
+  | "auth_dialog_refused"
+  | "auth_dialog_closed_without_submit";
+
 export type ResearchFeature =
   | "overview"
   | "chart"
@@ -350,7 +359,7 @@ export function recordResearchActivity(
   const target = getCurrentPluginTarget();
   const user = apiClient.getCurrentUser();
   const wallEvent = event === "wall_viewed" || event === "wall_cta_clicked";
-  if (wallEvent && (wallPrivacyBlocked() || (!user && target !== "web"))) return;
+  if (wallEvent && (interactiveActivityBlocked() || (!user && target !== "web"))) return;
   if (!user && !anonymousId) return;
   if (!user && target !== "web" && target !== "desktop") return;
   // The server refuses the whole event over a malformed id, so one is dropped instead.
@@ -408,7 +417,7 @@ function researchTelemetryAllowed(): boolean {
   return usageTelemetryAllowed(currentTelemetryConfig(undefined)) && !browserDoNotTrack();
 }
 
-function wallPrivacyBlocked(): boolean {
+function interactiveActivityBlocked(): boolean {
   return !researchTelemetryAllowed() || (typeof navigator !== "undefined" && navigator.webdriver === true);
 }
 
@@ -428,6 +437,31 @@ export function recordWallViewed(placement: string): void {
 /** Counts each sign-in action once per eligible placement and session. */
 export function recordWallCtaClicked(placement: string, cta: "login" | "signup"): void {
   recordResearchActivity("wall_cta_clicked", undefined, undefined, { placement, cta });
+}
+
+export function createAuthDialogActivity(placement: string) {
+  const visitorId = anonymousId;
+  if (getCurrentPluginTarget() !== "web" || !visitorId || interactiveActivityBlocked()) return;
+  const dialogId = crypto.randomUUID();
+  return (event: AuthDialogActivity, cta: "login" | "signup", error?: unknown): void => {
+    if (interactiveActivityBlocked()) return;
+    let errorCode: string | undefined;
+    if (event === "auth_dialog_refused") {
+      if (!(error instanceof ApiRequestError) || !error.status || error.status < 400 || error.status > 599) return;
+      const code = error.details?.code ?? error.code;
+      errorCode = typeof code === "string" && /^[A-Z][A-Z0-9_]{0,63}$/.test(code) ? code : `HTTP_${error.status}`;
+    }
+    void apiClient.recordResearchActivity({
+      event,
+      eventId: crypto.randomUUID(),
+      surface: "web",
+      anonymousId: visitorId,
+      placement: ACTIVITY_ID.test(placement) ? placement : "other",
+      cta,
+      dialogId,
+      errorCode,
+    }).catch(logFailure("cloud-telemetry", "Auth dialog activity request failed"));
+  };
 }
 
 /** The public Cloud page for `plan`, the one the press was about: its price and its trial, never the other plan's. */

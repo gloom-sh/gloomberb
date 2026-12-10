@@ -171,7 +171,7 @@ function McpConnectDialog({
 
   const signIn = useCallback(() => {
     // Stacks over this dialog; the key row follows the session once it lands.
-    if (!requestAuthDialog({ mode: "login" })) {
+    if (!requestAuthDialog({ mode: "login", placement: "mcp-connect" })) {
       setKeyStatus({ tone: "warning", text: t("Sign-in is not available right now.") });
     }
   }, []);

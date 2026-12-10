@@ -11,7 +11,7 @@ export function readyToShare(notify: Notify, retry: () => void, purpose: string)
     notify({
       body: `Sign in to ${purpose}.`,
       type: "info",
-      action: { label: "Sign in", onClick: () => { requestAuthDialog({ onSignedIn: retry }); } },
+      action: { label: "Sign in", onClick: () => { requestAuthDialog({ placement: "share", onSignedIn: retry }); } },
     });
     return false;
   }

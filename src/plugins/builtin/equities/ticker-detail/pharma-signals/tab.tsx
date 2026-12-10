@@ -71,7 +71,7 @@ export function PharmaSignalsResearchTab({ width, height, focused }: TickerResea
 
   const join = useCallback(() => {
     if (!account) {
-      if (!requestAuthDialog({ mode: "login" })) openCommandBar("Log In");
+      if (!requestAuthDialog({ mode: "login", placement: "pharma-signals" })) openCommandBar("Log In");
       return;
     }
     if (!dialog || asking.current) return;

@@ -197,7 +197,7 @@ export function ChatStatusWidget({ controller = chatController }: ChatStatusWidg
       {!signedIn ? (
         <>
           <CloudStatusIcon />
-          <InlineAuthActions showSignup={false} variant="plain" />
+          <InlineAuthActions showSignup={false} variant="plain" placement="status-bar" />
         </>
       ) : (
         <>

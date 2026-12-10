@@ -18,8 +18,9 @@ import { useCloudPromptsActive } from "../../cloud-prompts";
 function openAuth(
   openCommandBar: (query?: string) => void,
   mode: AccountMode,
+  placement: string,
 ) {
-  if (!requestAuthDialog({ mode })) {
+  if (!requestAuthDialog({ mode, placement })) {
     openCommandBar(mode === "login" ? "Log In" : "Sign Up");
   }
 }
@@ -52,10 +53,10 @@ function AuthButtons({ showSignup, needsVerification, onAuth, onResend, stopProp
   );
 }
 
-export function CloudInlineAuthActions({ showSignup = true, needsVerification = false, variant = "buttons" }: InlineAuthActionsProps) {
+export function CloudInlineAuthActions({ showSignup = true, needsVerification = false, variant = "buttons", placement = "inline-auth" }: InlineAuthActionsProps) {
   const cloudPrompts = useCloudPromptsActive();
   const { openCommandBar } = usePluginAppActions();
-  const authenticate = (mode: AccountMode) => openAuth(openCommandBar, mode);
+  const authenticate = (mode: AccountMode) => openAuth(openCommandBar, mode, placement);
   const logIn = () => authenticate("login");
   const signUp = () => authenticate("signup");
   const resend = () => resendVerification(openCommandBar);
@@ -69,7 +70,7 @@ export function CloudInlineAuthActions({ showSignup = true, needsVerification = 
         ...(showSignup ? [{ id: "sign-up", label: t("Sign up free"), onSelect: signUp }] : []),
         { id: "log-in", label: t("Log in"), onSelect: logIn },
       ];
-  }, [cloudPrompts, openCommandBar, needsVerification, showSignup]);
+  }, [cloudPrompts, openCommandBar, needsVerification, showSignup, placement]);
   if (!cloudPrompts) return null;
   if (variant === "plain") {
     return (
@@ -134,7 +135,7 @@ export function CloudSignInWall({ placement, action, needsVerification = false, 
       : tf("Sign in to {action}.", { action: t(action) });
   const authenticate = (mode: AccountMode) => {
     recordWallCtaClicked(placement, mode);
-    openAuth(openCommandBar, mode);
+    openAuth(openCommandBar, mode, placement);
   };
 
   return (

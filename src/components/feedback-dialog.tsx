@@ -160,7 +160,7 @@ function FeedbackDialog({
     // After the close settles: closing hands focus back to the pane behind,
     // which would otherwise land after the auth dialog focused its email field.
     setTimeout(() => {
-      requestAuthDialog({ onSignedIn: () => { requestFeedbackDialog(); } });
+      requestAuthDialog({ placement: "feedback", onSignedIn: () => { requestFeedbackDialog(); } });
     }, 0);
   };
 

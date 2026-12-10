@@ -36,6 +36,8 @@ export interface AuthFormProps {
   shortcutScope?: string;
   /** Fires when the user flips between sign-up and log in, so the host can retitle. */
   onModeChange?: (mode: AccountMode) => void;
+  onSubmit?: (mode: AccountMode) => void;
+  onRefused?: (mode: AccountMode, error: unknown) => void;
   /** Extra actions below the buttons, e.g. the gate's QR alternative. */
   footer?: ReactNode;
   /** Whether anything is typed in it, so a dialog holding it closes on a stray click only while nothing would be lost. */
@@ -48,6 +50,8 @@ export function AuthForm({
   onEscape,
   shortcutScope,
   onModeChange,
+  onSubmit,
+  onRefused,
   footer,
   onTypedChange,
 }: AuthFormProps) {
@@ -81,6 +85,8 @@ export function AuthForm({
     password,
     onFocusField: setActiveField,
     onSwitchToLogin: () => switchMode("login"),
+    onAttemptStart: () => onSubmit?.(mode),
+    onFailed: (_failure, attemptedMode, cause) => onRefused?.(attemptedMode, cause),
     onSignedIn,
   });
 

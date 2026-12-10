@@ -174,13 +174,13 @@ export function LayoutMarketplaceGallery({
 
 
   const requestSignIn = useCallback(() => {
-    if (!requestAuthDialog({ mode: "login" })) {
+    if (!requestAuthDialog({ mode: "login", placement: "layout-gallery" })) {
       pluginRegistry.notify({ body: "Open Account Management to log in.", type: "info" });
     }
   }, [pluginRegistry]);
 
   const requestSignUp = useCallback(() => {
-    if (!requestAuthDialog({ mode: "signup" })) {
+    if (!requestAuthDialog({ mode: "signup", placement: "layout-gallery" })) {
       pluginRegistry.notify({ body: "Open Account Management to sign up.", type: "info" });
     }
   }, [pluginRegistry]);

@@ -23,6 +23,7 @@ export interface InlineAuthActionsProps {
   showSignup?: boolean;
   needsVerification?: boolean;
   variant?: "buttons" | "plain";
+  placement?: string;
 }
 
 export interface SignInWallProps {

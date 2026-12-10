@@ -153,7 +153,7 @@ export function ChatComposerArea({
       <Box width={contentWidth + 2} paddingX={1} height={chatAuthPromptRows(nativePaneChrome)} flexDirection="column">
         <ClippedText fg={colors.positive} text={user ? t("Verify your email to send messages.") : t("Saved login found. Log in again to send.")} width={contentWidth} />
         <Box marginTop={1}>
-          <InlineAuthActions showSignup={false} needsVerification={!!user} />
+          <InlineAuthActions showSignup={false} needsVerification={!!user} placement="chat-composer" />
         </Box>
       </Box>
     );
