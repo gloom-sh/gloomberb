@@ -12,13 +12,24 @@ import { Box, Text, TextAttributes } from "../../../../ui";
 import { GpuModelQuery, GpuVariantChips, growGpuNameColumn } from "./board";
 import { getCachedGpuEvents, loadGpuEvents } from "./client";
 import { isAccessDenied } from "../../../../api-client/errors";
-import { gpuBasisLabel, gpuChange, gpuEventDate, gpuEventSections, gpuPrice, gpuShortSource, gpuVariant } from "./model";
+import { gpuAvailability, gpuBasisLabel, gpuChange, gpuEventDate, gpuEventSections, gpuPrice, gpuShortSource, gpuVariant } from "./model";
 import { formatReaderClockLabel, parseInstant } from "../../../../utils/utc-time";
 import { useReaderClockZone } from "../../../../components/use-reader-clock-zone";
 
 type ChangeRow = SectionedRow<GpuEvent>;
 const rowKey = (row: ChangeRow) => row.key;
 const availabilityMove = (event: GpuEvent) => `${event.oldAvailability ?? MISSING_VALUE} → ${event.newAvailability ?? MISSING_VALUE}`;
+/** A capacity note in the board's short words (`gpuAvailability`), without the word every offer note repeats. */
+const shortAvailability = (text: string | null | undefined) => (gpuAvailability(text)?.label ?? MISSING_VALUE).replace(/\brentable /, "");
+/**
+ * An availability change for a pane too narrow for both notes in full (a phone, where the full text left the
+ * column out): the board's short words, and a unit both sides share said once (`0 → 1 offers`, `low → medium`).
+ */
+export function shortAvailabilityMove(event: Pick<GpuEvent, "oldAvailability" | "newAvailability">): string {
+  const [from, to] = [shortAvailability(event.oldAvailability), shortAvailability(event.newAvailability)];
+  const [count, unit] = [from.match(/^(\d+) (\D+)$/), to.match(/^\d+ (\D+)$/)];
+  return count && unit && count[2] === unit[1] ? `${count[1]} → ${to}` : `${from} → ${to}`;
+}
 
 /** The provider column on a pane 140 cells wide or more; a narrower one grows to it where the table leaves the cells. */
 const WIDE_NAME_CELLS = 24;
@@ -70,7 +81,8 @@ export function GpuChanges({ models, model, setModel, reloadBoard, width, height
   const items = useMemo(() => buildSectionedRows(gpuEventSections(events ?? []), (event) => event.id), [events, clockZone]);
   const firstId = items.find(isSectionedItemRow)?.key ?? null;
   const wide = width >= 140, medium = width >= 100;
-  const availabilityWidth = (events ?? []).reduce((size, event) => event.kind === "availability" ? Math.max(size, availabilityMove(event).length) : size, 0);
+  const availabilityText = (event: GpuEvent) => medium ? availabilityMove(event) : shortAvailabilityMove(event);
+  const availabilityWidth = (events ?? []).reduce((size, event) => event.kind === "availability" ? Math.max(size, displayWidth(availabilityText(event))) : size, 0);
   const nameCells = (events ?? []).reduce((size, event) => Math.max(size, displayWidth(gpuShortSource(event))), 0);
   const gpuCells = (events ?? []).reduce((size, event) => Math.max(size, displayWidth(event.gpuModel)), 0);
   const columns = changeColumns(width, !model, availabilityWidth, nameCells, gpuCells);
@@ -85,7 +97,10 @@ export function GpuChanges({ models, model, setModel, reloadBoard, width, height
       case "source": return { text: gpuShortSource(event), color: colors.text };
       case "variant": return { text: gpuVariant(event).join(" "), content: <GpuVariantChips row={event} width={column.width} selected={state.selected} /> };
       case "basis": return { text: gpuBasisLabel(event.basis, !wide), color: colors.textDim };
-      case "move": if (availability) return { text: availabilityMove(event), color: colors.text };
+      // A narrow pane draws the short form as plain text, so a provider cut beside it reads on into its blank;
+      // an export keeps the full notes.
+      case "move": if (availability) return medium ? { text: availabilityMove(event), color: colors.text }
+        : { text: shortAvailabilityMove(event), reportText: availabilityMove(event), color: colors.text };
         return { text: `${gpuPrice(event.oldPrice)} → ${gpuPrice(event.newPrice)}`, value: event.newPrice,
         content: <Box flexDirection="row" justifyContent="flex-end" width={column.width} height={1} overflow="hidden">
           <Text fg={state.selected ? colors.selectedText : colors.textDim}>{`${gpuPrice(event.oldPrice)} → `}</Text>
