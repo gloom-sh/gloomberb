@@ -50,6 +50,8 @@ const REASON_MAX_LENGTH = 240;
 
 const LAYOUT_UNDO_OPERATIONS = new Set([
   "pane.setSetting",
+  "pane.link",
+  "pane.unlink",
   "layout.gridlock",
   "layout.closeFloating",
   "layout.placePane",

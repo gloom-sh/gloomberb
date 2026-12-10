@@ -59,6 +59,8 @@ const TERMINAL_RELAY_OPERATION_POLICY: Readonly<Record<string, TerminalRelayPoli
   "view.update": { policy: "allow", reason: "Replaces a custom view's spec; layout.undo reverts it." },
   "pane.setState": { policy: "allow", reason: "Patches a pane's runtime state." },
   "pane.setSetting": { policy: "allow", reason: "Changes one pane setting." },
+  "pane.link": { policy: "allow", reason: ARRANGE },
+  "pane.unlink": { policy: "allow", reason: ARRANGE },
   "ticker.navigate": { policy: "allow", reason: OPEN },
   "ticker.pin": { policy: "allow", reason: OPEN },
   "ticker.select": { policy: "allow", reason: OPEN },

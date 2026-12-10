@@ -14,12 +14,12 @@ import {
 } from "./pane-screenshot";
 
 export const REMOTE_RESOURCES: RemoteResourceSchema[] = [
-  { uri: "app://snapshot", description: "What is on screen, in one read: focus, config with the layouts, panes, the command bar, the open form or setup dialog (form), and the labelled UI nodes (ui). Left out for size, and named in references: the schema and this guide, what each pane loaded (runtime state), and unlabelled UI nodes. app.activePanel is deprecated and always \"left\"; read app.focusedPaneId." },
+  { uri: "app://snapshot", description: "What is on screen, in one read: focus, config with the layouts, panes and their ticker bindings, the command bar, the open form or setup dialog (form), and the labelled UI nodes (ui). Left out for size, and named in references: the schema and this guide, what each pane loaded (runtime state), and unlabelled UI nodes. app.activePanel is deprecated and always \"left\"; read app.focusedPaneId." },
   { uri: "app://snapshot/full", description: "app://snapshot with everything it leaves out inline: the schema and guide, pane runtime state and every UI node. Often several times the size." },
   { uri: "app://config", description: "Current app config.", patchable: true },
   { uri: "app://layout/current", description: "Current active layout.", patchable: true },
   { uri: "app://layouts", description: "Saved layouts." },
-  { uri: "app://panes", description: "Current pane instances with placement and runtime state." },
+  { uri: "app://panes", description: "Current pane instances with placement, ticker binding (follow bindings name the source instance), and runtime state." },
   { uri: "app://pane-types", description: "Registered pane types from core and plugins." },
   { uri: "app://pane-templates", description: "Registered pane templates from core and plugins." },
   { uri: "app://pane-state/{paneId}", description: "Runtime state for a pane instance.", patchable: true },
@@ -197,6 +197,22 @@ export const REMOTE_OPERATIONS: RemoteOperationSchema[] = [
     "{ paneId: string, key: string, value: any }",
     "local-write",
     objectSchema({ paneId: requiredStringSchema, key: requiredStringSchema, value: anySchema }, ["paneId", "key", "value"]),
+  ),
+  op(
+    "pane.link",
+    "Make a single-ticker pane follow a list, scanner or single-ticker pane, like Link to in the pane menu. "
+      + "Use instanceId from app://snapshot or app://panes for both IDs. Only links offered by the pane menu are allowed.",
+    "{ paneId: string, sourcePaneId: string }",
+    "local-write",
+    objectSchema({ paneId: requiredStringSchema, sourcePaneId: requiredStringSchema }, ["paneId", "sourcePaneId"]),
+  ),
+  op(
+    "pane.unlink",
+    "Unlink a pane and keep it on its current ticker, like Unlink from in the pane menu. "
+      + "Use instanceId from app://snapshot or app://panes. The pane must have a link the menu can unlink.",
+    "{ paneId: string }",
+    "local-write",
+    objectSchema({ paneId: requiredStringSchema }, ["paneId"]),
   ),
   op(
     "ticker.navigate",
@@ -392,7 +408,7 @@ export const REMOTE_AGENT_HELP = {
     { uri: "app://command-bar/results", use: "Just the visible command-bar result/list rows." },
     { uri: "app://form", use: "The open form, confirm or setup dialog, with field ids, values, options, error and pending state, or whether another dialog is open. Every call includes it as `form`." },
     { uri: "ui://tree", use: "Every live semantic control, unlabelled click areas too (app://snapshot lists the labelled ones); use when no app-level operation exists." },
-    { uri: "app://panes", use: "Pane instances, placement, focus, and runtime state." },
+    { uri: "app://panes", use: "Pane instances, placement, focus, ticker bindings, and runtime state." },
   ],
   recipes: [
     {
@@ -443,6 +459,10 @@ export const REMOTE_AGENT_HELP = {
       request: { type: "call", operation: "layout.setGrid", input: { columns: 2 }, include: ["layout", "panes"] },
     },
     {
+      goal: "Follow a watchlist in a chart (use actual instance IDs from app://panes)",
+      request: { type: "call", operation: "pane.link", input: { paneId: "chart:example", sourcePaneId: "watchlist:example" } },
+    },
+    {
       goal: "Move a chart cursor without mouse/keyboard control",
       request: { type: "call", operation: "ui.invokeMatching", input: { role: "chart", action: "moveCursor", input: { x: 20, y: 4 } } },
     },
@@ -459,6 +479,7 @@ export const REMOTE_AGENT_HELP = {
     "Capability manifests are for plugin services; UI control should rely on app-level operations and shared semantic UI nodes so plugins remain remote-agnostic.",
     "If an operation changes UI, request include: ['commandBar'] or use batch include to avoid a follow-up get.",
     "Panes in app://snapshot and in call answers leave out runtimeState, which can hold everything a pane loaded; read app://pane-state/{paneId} for one pane, or app://panes.",
+    "Ticker links are layout, not runtime state. Read panes[].binding in app://snapshot, or binding on each app://panes entry: { kind: 'follow', sourceInstanceId } identifies the source. Use pane.link and pane.unlink to change it.",
     "For charts, use visible semantic chart nodes with actions such as moveCursor, press, drag, release, and scroll.",
     "A command with hasWizard in app://commands opens a form in a centered dialog when activated, and the command bar closes. Read `form` in the response, set fields with ui.invokeMatching { role: 'form-field', metadata: { fieldId }, action: 'setValue' }, then send with { role: 'form', action: 'submit' } or close with action 'cancel'. Selects take an option value, toggles a boolean; neither needs to be opened.",
     "While a dialog is open (form.open or form.otherDialogOpen), app.openCommandBar and app.search fail; close a form or confirm with { role: 'form', action: 'cancel' }, and any dialog on top with app.closeDialog.",

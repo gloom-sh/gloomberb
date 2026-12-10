@@ -714,7 +714,7 @@ export function Shell({
           instance: pane.instance,
           layout: visibleLayout,
           panes: pluginRegistry.panes,
-          state: { ...titleState, tickers: stateRef.current.tickers },
+          state: stateRef.current,
           persistLayout,
         }),
       ],
