@@ -172,7 +172,8 @@ function indexCloseLagMs(windows: ReadonlyArray<{ start: number; end: number }>,
  * when all hold:
  * - the source answered CLOSED, explicitly, for this very print, after the
  *   index closed (the service's `closedQuote`): no session has run since, so
- *   the answer stands until the next one. A quote that carries no sessions
+ *   the answer stands until the next one, even if delayed display projects it
+ *   as POST on the equity clock. A quote that carries no sessions
  *   of the index at all, on a venue outside the US, has its own explicit
  *   CLOSED for that answer; a US index's must come from its sessions;
  * - the print is from the venue's latest session to close (Cboe's calendar
@@ -191,11 +192,14 @@ function isVerifiedIndexSessionClose(quote: Quote, now = Date.now()): boolean {
 }
 
 /** When the index's verified close (isVerifiedIndexSessionClose) was set: 18:15 UTC for ^VIX on Fri 27 Nov 2026. Null for any other print. */
-function verifiedIndexCloseTime(quote: Quote, now: number): number | null {
+export function verifiedIndexCloseTime(quote: Quote, now: number): number | null {
   if (!isIndexLevel(quote.instrumentType) || isYieldIndexSymbol(quote.symbol)) return null;
-  if (quote.marketState !== "CLOSED" || quote.sessionConfidence !== "explicit" || !hasValidQuoteObservationTime(quote, now)) return null;
+  if (!hasValidQuoteObservationTime(quote, now)) return null;
   const printed = quote.lastUpdated;
   const closed = readClosedQuote(quote.indexSession);
+  const explicitClose = quote.marketState === "CLOSED" && quote.sessionConfidence === "explicit";
+  const projectedPost = quote.marketState === "POST" && quote.sessionConfidence === "derived" && closed != null;
+  if (!explicitClose && !projectedPost) return null;
   if (closed && (closed.asOf !== printed || closed.fetchedAt > now + quoteFutureToleranceMs())) return null;
   const venue = calendarVenue(quote);
   const usCalendar = !!getPublishedUsEquityCalendarYears(venue);

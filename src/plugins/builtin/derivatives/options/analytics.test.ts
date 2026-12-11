@@ -15,7 +15,7 @@ import { createDefaultConfig } from "../../../../types/config";
 import type { HeadlessPaneContext, HeadlessPaneLoadArgs } from "../../../../types/headless";
 import { titleCase } from "../../../../components/ui/header-case";
 import { buildChainCalcParams } from "./calc-seed";
-import { latestOptionSpot, modelSpotStamp, optionChainValuationTime, optionModelSpot, vixOptionModelSpot } from "./model-spot";
+import { latestOptionSpot, modelSpotExtendedPrint, modelSpotStamp, optionChainValuationTime, optionHeaderSpot, optionModelSpot, vixOptionModelSpot } from "./model-spot";
 import { isStaleOptionLast } from "./market-reference";
 import {
   calculateOptionGreeks,
@@ -36,6 +36,33 @@ test("options share the after-hours print during the closed span before pre-mark
   expect(getExtendedSessionDisplay(quote)).toMatchObject({ session: "POST", price: 36.39 });
   expect(latestOptionSpot(quote)).toEqual({ session: "after hours", price: 36.39 });
   expect(latestOptionSpot({ ...quote, marketState: "REGULAR" }).session).toBeNull();
+});
+
+test("the VIX closing print is not an after-hours spot", () => {
+  const closeAt = Date.parse("2026-12-10T21:15:00Z");
+  const now = Date.parse("2026-12-11T00:22:00Z");
+  const current = { start: Date.parse("2026-12-10T08:00:00Z"), end: closeAt };
+  const indexSession = { timeZone: "America/Chicago", current, regular: [current],
+    closedQuote: { asOf: closeAt + 1_000, fetchedAt: now - 60_000 } };
+  const quote = createTestQuote({ symbol: "^VIX", instrumentType: "INDEX", exchangeName: "CBOE INDICES",
+    marketState: "POST", sessionConfidence: "derived", changeSessionDate: "2026-12-10", price: 26.23,
+    postMarketPrice: 26.23, lastUpdated: closeAt + 1_000, indexSession });
+  expect(latestOptionSpot(quote)).toEqual({ price: 26.23, session: null });
+  const cash = optionHeaderSpot(quote, { basis: "future", price: 24.7949, observedAt: closeAt, valuationTime: closeAt, session: null }, now)!;
+  expect(cash).toMatchObject({ price: 26.23, observedAt: closeAt, basis: "close", session: null });
+  expect(modelSpotStamp(cash)).toBe("close Thu 10 Dec 2026");
+  expect(optionHeaderSpot({ ...quote, marketState: "CLOSED", sessionConfidence: "explicit" }, null, now)).toEqual(cash);
+  expect(modelSpotExtendedPrint({ ...quote, postMarketPrice: 26.30 }, cash)).toBeNull();
+  expect(optionHeaderSpot({ ...quote, indexSession: { ...indexSession, current: { ...current, end: now + 60_000 } } }, null, now)).toBeNull();
+  expect(optionHeaderSpot({ ...quote, indexSession: undefined }, null, now)).toBeNull();
+  expect(latestOptionSpot({ ...quote, marketState: "PRE", preMarketPrice: 25.90 })).toEqual({ price: 25.90, session: "pre-market" });
+
+  const spxSession = { start: Date.parse("2026-12-10T14:30:00Z"), end: Date.parse("2026-12-10T21:00:00Z") };
+  const spxIndexSession = { timeZone: "America/New_York", current: spxSession, regular: [spxSession],
+    closedQuote: { asOf: spxSession.end, fetchedAt: now - 60_000 } };
+  const spx = createTestQuote({ symbol: "^GSPC", instrumentType: "INDEX", exchangeName: "SNP", price: 6846.51,
+    marketState: "CLOSED", sessionConfidence: "explicit", lastUpdated: spxSession.end, indexSession: spxIndexSession });
+  expect(optionHeaderSpot(spx, null, now)).toMatchObject({ price: 6846.51, basis: "close", observedAt: spxSession.end });
 });
 
 test("a zero-volume Last well outside either side of the book is stale", () => {

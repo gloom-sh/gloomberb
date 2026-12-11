@@ -92,7 +92,7 @@ import { useOptionsSessionOpen, useThrottledValue } from "../../shared/volatilit
 import { useRemoteUiNode } from "../../../../remote/semantic-tree";
 import { optionCarry, optionCostOfSpot } from "./carry";
 import {
-  formatModelSpotPrice, formatSpotTime, isVixOptionUnderlying, modelSpotExtendedPrint, modelSpotLabel, modelSpotStamp, modelSpotStampVariants, optionChainValuationTime, optionModelSpot,
+  formatModelSpotPrice, formatSpotTime, isVixOptionUnderlying, modelSpotExtendedPrint, modelSpotLabel, modelSpotStamp, modelSpotStampVariants, optionChainValuationTime, optionHeaderSpot, optionModelSpot,
   vixOptionModelSpot, type OptionModelSpot,
 } from "./model-spot";
 import { chainOpenInterestAsOf, loadListedOpenInterest, openInterestAsOfLabel, readListedOpenInterest, statedOpenInterestAsOf, volumeSessionLabel } from "./open-interest-as-of";
@@ -132,14 +132,15 @@ function transientTicker(symbol: string, exchange: string, currency: string): Ti
   return { metadata: { ticker: symbol, exchange, currency, name: symbol, portfolios: [], watchlists: [], positions: [], custom: {}, tags: [] } };
 }
 
-/** The underlying's price: the level every strike is read against. */
+/** The underlying's displayed price and session, separate from a futures valuation reference. */
 function spotItem(
   underlying: TickerFinancials | null | undefined,
   assetCategory: string | undefined,
-  modelSpot: OptionModelSpot | null,
+  valuationSpot: OptionModelSpot | null,
 ): StatItem {
   const quote = underlying?.quote;
   if (!quote || !Number.isFinite(quote.price)) return { id: "spot", label: "Spot", value: MISSING_VALUE };
+  const modelSpot = optionHeaderSpot(quote, valuationSpot, Date.now());
   const options = liveQuoteFormatOptions(quote, quote.currency, assetCategory, underlying?.quoteMetadata?.instrumentType);
   const stamp = modelSpot ? modelSpotStamp(modelSpot) : null;
   if (modelSpot && stamp) {
