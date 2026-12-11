@@ -19,10 +19,16 @@ export function createAccountWorkspaceStore(pluginState: AppPluginStateStorePort
     await pluginState.setManyStrict(Object.entries(rows).map(([key, value]) => ({ pluginId: BASELINE_PLUGIN_ID, key, value })));
   };
   return {
-    owner: () => load<{ id: string }>(ACCOUNT_KEY)?.id ?? null,
-    pending: () => load<string>(WORKSPACE_TRANSITION_KEY),
+    owner: () => load<{ id: string | null }>(ACCOUNT_KEY)?.id,
+    pending: () => {
+      const target = load<string | { accountId: string | null }>(WORKSPACE_TRANSITION_KEY);
+      return typeof target === "string" ? { accountId: target } : target;
+    },
     archive: (accountId) => load<AccountWorkspace>(archiveKey(accountId)),
-    begin: (from, to, workspace) => save({ [archiveKey(from)]: workspace, [WORKSPACE_TRANSITION_KEY]: to }),
+    begin: (to, outgoing) => save({
+      ...(outgoing && { [archiveKey(outgoing.accountId)]: outgoing.workspace }),
+      [WORKSPACE_TRANSITION_KEY]: { accountId: to },
+    }),
     finish: (id, { baseline, memos }) => save({
       [ACCOUNT_KEY]: { id }, [BASELINE_KEY]: baseline, [MEMOS_KEY]: memos, [WORKSPACE_TRANSITION_KEY]: null,
     }),

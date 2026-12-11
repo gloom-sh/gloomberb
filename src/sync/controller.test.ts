@@ -15,6 +15,7 @@ import {
   coreConfigSyncContributor,
 } from "./core-contributors";
 import { CloudSyncController } from "./controller";
+import { isAccountWorkspaceBlocked } from "./account-workspace";
 import { createAccountWorkspaceStore, createSyncBaselineStore } from "./baseline";
 import { createTestTicker } from "../test-support/ticker";
 import { subscribeToCloudVerification } from "./auth-transition";
@@ -57,7 +58,7 @@ function syncRuntime({
   dispatch?: (action: AppAction) => void;
   baselineStore?: SyncBaselineStore;
   getSessionIdentity?: () => object | null;
-  getAccountId?: () => string | null;
+  getAccountId?: () => string | null | undefined;
 }): Parameters<CloudSyncController["setRuntime"]>[0] {
   return {
     getState,
@@ -82,7 +83,7 @@ function remoteSnapshot(contributorId: string, payload: unknown, createdAt: stri
   };
 }
 
-test.each(["same session", "restart", "different account after restart"])("sign-out preserves unsynced edits for their account: %s", async (scenario) => {
+test.each(["same session", "restart during sign-out", "different account after restart"])("sign-out opens a fresh workspace and preserves edits for their account: %s", async (scenario) => {
   let account: string | null = "account-a";
   let identity: object | null = {};
   let listener: (() => void) | undefined;
@@ -91,6 +92,10 @@ test.each(["same session", "restart", "different account after restart"])("sign-
   const originalConfig = state.config;
   const persistence = new AppPersistence(":memory:");
   const baselineStore = createSyncBaselineStore(persistence.pluginState);
+  const workspaceStore = createAccountWorkspaceStore(persistence.pluginState);
+  const repository = new TickerRepository(persistence.tickers);
+  const ticker = createTestTicker("AAPL", "Apple");
+  let interruptSignOut = scenario === "restart during sign-out";
   let remote = remoteSnapshot("core.config", __syncContributorInternalsForTests.collectCoreConfigPayload(originalConfig), "2026-10-01T00:00:00.000Z");
   let revision = 8;
   const transport: SyncTransport = {
@@ -108,8 +113,17 @@ test.each(["same session", "restart", "different account after restart"])("sign-
     controller.setRuntime({ ...syncRuntime({
       transport, contributors: [coreConfigSyncContributor], getState: () => state,
       dispatch: (action) => { state = appReducer(state, action); },
-      baselineStore, getSessionIdentity: () => identity, getAccountId: () => identity ? account : null,
-    }), tickerRepository: new TickerRepository(persistence.tickers), workspaceStore: createAccountWorkspaceStore(persistence.pluginState) });
+      baselineStore, getSessionIdentity: () => identity, getAccountId: () => identity ? account : account === null ? null : undefined,
+    }), tickerRepository: repository, workspaceStore: {
+      ...workspaceStore,
+      finish: async (accountId, history) => {
+        if (accountId === null && interruptSignOut) {
+          interruptSignOut = false;
+          throw new Error("Workspace installation interrupted");
+        }
+        await workspaceStore.finish(accountId, history);
+      },
+    } });
     return controller;
   };
   let controller = start();
@@ -125,10 +139,23 @@ test.each(["same session", "restart", "different account after restart"])("sign-
     await controller.requestSync();
     state = appReducer(state, { type: "SET_THEME", theme: "green" });
     state = appReducer(state, { type: "RENAME_LAYOUT", index: 0, name: "Unsynced layout" });
+    state = { ...state, tickers: new Map([["AAPL", ticker]]) };
+    await repository.saveTicker(ticker);
     controller.schedulePush("unsynced-edit");
-    account = null;
     identity = null;
     listener!();
+    await controller.requestSync();
+    expect(workspaceStore.owner()).toBe("account-a");
+    expect(state.tickers.has("AAPL")).toBe(true);
+
+    account = null;
+    listener!();
+    expect(isAccountWorkspaceBlocked(workspaceStore, null)).toBe(true);
+    await controller.requestSync({ reason: "workspace" });
+    if (scenario === "restart during sign-out") {
+      expect(workspaceStore.pending()).toEqual({ accountId: null });
+      expect(isAccountWorkspaceBlocked(workspaceStore, null)).toBe(true);
+    }
     remote = remoteSnapshot("core.config", __syncContributorInternalsForTests.collectCoreConfigPayload({
       ...originalConfig, baseCurrency: "EUR",
     }), "2026-10-02T00:00:00.000Z");
@@ -139,8 +166,16 @@ test.each(["same session", "restart", "different account after restart"])("sign-
       controller = start();
       stop = subscribe();
     }
+    await controller.requestSync({ reason: "startup" });
+    expect(workspaceStore.owner()).toBeNull();
+    expect(isAccountWorkspaceBlocked(workspaceStore, null)).toBe(false);
+    expect(state.config.layouts[0]!.name).toBe(originalConfig.layouts[0]!.name);
+    expect(state.tickers.size).toBe(0);
+    expect(await repository.loadAllTickers()).toEqual([]);
+
     account = scenario === "different account after restart" ? "account-b" : "account-a";
     identity = {};
+    expect(isAccountWorkspaceBlocked(workspaceStore, account)).toBe(true);
     listener!();
     await pendingSync;
     const expectedTheme = account === "account-a" ? "green" : originalConfig.theme;
@@ -152,6 +187,10 @@ test.each(["same session", "restart", "different account after restart"])("sign-
     expect(cloud.theme).toBe(expectedTheme);
     expect(cloud.layouts[0]!.name).toBe(expectedLayout);
     expect(baselineStore.loadAccountId!()).toBe(account);
+    expect(isAccountWorkspaceBlocked(workspaceStore, account)).toBe(false);
+    const restoredSymbols = account === "account-a" ? ["AAPL"] : [];
+    expect([...state.tickers.keys()]).toEqual(restoredSymbols);
+    expect((await repository.loadAllTickers()).map((record) => record.metadata.ticker)).toEqual(restoredSymbols);
   } finally {
     stop();
     controller.clearRuntime();
@@ -221,7 +260,7 @@ test.each([2, 20])("switching accounts keeps local and cloud holdings separate a
     getAccountId: () => account,
   }), tickerRepository: repository, workspaceStore: {
     ...workspaceStore,
-    finish: async (accountId: string, history: Parameters<typeof workspaceStore.finish>[1]) => {
+    finish: async (accountId: string | null, history: Parameters<typeof workspaceStore.finish>[1]) => {
       if (accountId === "account-b" && interruptInstall) {
         interruptInstall = false;
         throw new Error("Workspace installation interrupted");
@@ -261,7 +300,7 @@ test.each([2, 20])("switching accounts keeps local and cloud holdings separate a
     await switchTo("account-b");
     if (revision === 20) {
       expect(workspaceStore.owner()).toBe("account-a");
-      expect(workspaceStore.pending()).toBe("account-b");
+      expect(workspaceStore.pending()).toEqual({ accountId: "account-b" });
       expect(pushes).toEqual(["account-a"]);
       controller.clearRuntime();
       controller.setRuntime(runtime());

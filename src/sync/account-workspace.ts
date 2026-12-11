@@ -22,11 +22,16 @@ export interface AccountWorkspace extends WorkspaceHistory {
 }
 
 export interface AccountWorkspaceStore {
-  owner(): string | null;
-  pending(): string | null;
+  owner(): string | null | undefined;
+  pending(): { accountId: string | null } | null;
   archive(accountId: string): AccountWorkspace | null;
-  begin(from: string, to: string, workspace: AccountWorkspace): Promise<void>;
-  finish(accountId: string, history: WorkspaceHistory): Promise<void>;
+  begin(to: string | null, outgoing?: { accountId: string; workspace: AccountWorkspace }): Promise<void>;
+  finish(accountId: string | null, history: WorkspaceHistory): Promise<void>;
+}
+
+export function isAccountWorkspaceBlocked(store: AccountWorkspaceStore, accountId: string | null): boolean {
+  const owner = store.owner();
+  return store.pending() !== null || (owner !== undefined && owner !== accountId);
 }
 
 export function workspaceConfig(config: AppConfig): AccountWorkspace["config"] {

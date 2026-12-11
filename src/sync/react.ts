@@ -3,6 +3,7 @@ import type { AppAction, AppState } from "../core/state/app/state";
 import type { AppPluginStateStorePort, AppTickerRepositoryPort } from "../core/app-service-ports";
 import { apiClient } from "../api-client";
 import type { PluginRegistry } from "../plugins/registry";
+import { isAccountWorkspaceBlocked } from "./account-workspace";
 import { subscribeToCloudVerification } from "./auth-transition";
 import { createAccountWorkspaceStore, createSyncBaselineStore } from "./baseline";
 import { cloudSyncController } from "./controller";
@@ -28,6 +29,16 @@ interface CloudSyncRuntimeOptions {
   appActive?: boolean;
 }
 
+function subscribeSession(onChange: () => void): () => void {
+  return apiClient.subscribeCurrentUser(onChange);
+}
+
+function getWorkspaceAccountId(): string | null | undefined {
+  if (apiClient.getVerifiedSessionIdentity()) return apiClient.getCurrentUser()?.id;
+  if (apiClient.isChangingSession() || apiClient.isDisplayScopePending() || apiClient.isCookieIdentityUnavailable() || apiClient.getCurrentUser()) return undefined;
+  return null;
+}
+
 /** Runs Cloud sync for the app. */
 export function useCloudSyncRuntime({
   state,
@@ -49,17 +60,11 @@ export function useCloudSyncRuntime({
     () => createAccountWorkspaceStore(pluginRegistry.persistence.pluginState),
     [pluginRegistry],
   );
-  const subscribeWorkspace = useMemo(() => (onChange: () => void) => {
-    const stopSession = apiClient.subscribeCurrentUser(onChange);
-    const stopSync = cloudSyncController.subscribe(onChange);
-    return () => { stopSession(); stopSync(); };
-  }, []);
-  const workspaceBlocked = useSyncExternalStore(subscribeWorkspace, () => {
+  const workspaceAccountId = useSyncExternalStore(subscribeSession, getWorkspaceAccountId);
+  const workspaceBlocked = useSyncExternalStore(subscribeWorkspaceOwner, () => {
     try {
-      const owner = workspaceStore.owner();
-      const user = apiClient.getCurrentUser()?.id;
-      return !!workspaceStore.pending() || (primary && cloudSyncController.isChangingWorkspace())
-        || (!!owner && !!user && owner !== user);
+      return (primary && cloudSyncController.isChangingWorkspace())
+        || isAccountWorkspaceBlocked(workspaceStore, apiClient.getCurrentUser()?.id ?? null);
     } catch {
       return true;
     }
@@ -74,7 +79,7 @@ export function useCloudSyncRuntime({
       baselineStore,
       workspaceStore,
       getSessionIdentity: () => apiClient.getVerifiedSessionIdentity(),
-      getAccountId: () => apiClient.getVerifiedSessionIdentity() ? apiClient.getCurrentUser()?.id ?? null : null,
+      getAccountId: getWorkspaceAccountId,
       getContributors: () => pluginRegistry.getEnabledSyncContributors(),
       getTransport: () => pluginRegistry.getActiveSyncTransport(),
       isLocalMarketData: (providerId) => {
@@ -130,10 +135,10 @@ export function useCloudSyncRuntime({
   }, [initialized, pluginRegistry]);
 
   useEffect(() => {
-    if (!initialized && workspaceLoaded && primary && workspaceBlocked) {
+    if (workspaceLoaded && primary && workspaceBlocked && workspaceAccountId !== undefined) {
       cloudSyncController.startSync({ reason: "workspace" });
     }
-  }, [initialized, primary, workspaceBlocked, workspaceLoaded]);
+  }, [primary, workspaceAccountId, workspaceBlocked, workspaceLoaded]);
 
   useEffect(() => {
     if (!initialized || !appActive) return;
@@ -186,14 +191,13 @@ function subscribeWorkspaceOwner(onChange: () => void): () => void {
 
 /**
  * The Gloom account this device's workspace belongs to (account-workspace.ts):
- * null signed out of every account so far, before an account took the
- * workspace, or in a profile that keeps no owner.
+ * null when signed out or before an account first took the workspace.
  */
 export function useAccountWorkspaceOwner(pluginState: AppPluginStateStorePort | undefined): string | null {
   const read = () => {
     if (!pluginState) return null;
     try {
-      return createAccountWorkspaceStore(pluginState).owner();
+      return createAccountWorkspaceStore(pluginState).owner() ?? null;
     } catch {
       return null;
     }
