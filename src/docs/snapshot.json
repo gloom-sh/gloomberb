@@ -1,7 +1,7 @@
 {
  "format": 1,
  "site": "https://gloom.sh",
- "updatedAt": "2026-12-05",
+ "updatedAt": "2026-12-10",
  "categories": [
   {
    "id": "research",
@@ -4891,7 +4891,7 @@
     "terminal",
     "remote control"
    ],
-   "updatedAt": "2026-12-02",
+   "updatedAt": "2026-12-10",
    "blocks": [
     {
      "type": "paragraph",
@@ -5122,7 +5122,11 @@
     },
     {
      "type": "paragraph",
-     "text": "Terminal control drives your open, signed-in app through the [remote API](/docs/agents). Five read tools (`terminal.devices`, `terminal.call_result`, `terminal.snapshot`, `terminal.pane_content`, `terminal.pane.screenshot`) and four grouped action tools (`terminal.navigate`, `terminal.pane`, `terminal.layout`, `terminal.app`) cover every remote operation (all 47 individual `terminal.*` names also remain callable as aliases)."
+     "text": "Terminal control drives your open, signed-in app through the [remote API](/docs/agents). Five read tools (`terminal.devices`, `terminal.call_result`, `terminal.snapshot`, `terminal.pane_content`, `terminal.pane.screenshot`) and four grouped action tools (`terminal.navigate`, `terminal.pane`, `terminal.layout`, `terminal.app`) cover every remote operation (individual `terminal.*` names also remain callable as aliases)."
+    },
+    {
+     "type": "paragraph",
+     "text": "In `terminal.pane`, use `action: \"link\"` with `paneId` and `sourcePaneId`, or `action: \"unlink\"` with `paneId`. Use instance IDs from `terminal.snapshot`, which also shows each pane's `binding`. Unlinking keeps the pane on its current ticker."
     },
     {
      "type": "paragraph",
@@ -5173,7 +5177,7 @@
     "setup",
     "gloom remote"
    ],
-   "updatedAt": "2026-11-24",
+   "updatedAt": "2026-12-10",
    "blocks": [
     {
      "type": "paragraph",
@@ -5225,6 +5229,23 @@
     {
      "type": "paragraph",
      "text": "Or run `app.search`, then `commandBar.activateResult`, as the command bar does. `remote batch` sends both in one call."
+    },
+    {
+     "type": "heading",
+     "level": 2,
+     "text": "Link panes"
+    },
+    {
+     "type": "paragraph",
+     "text": "Read `instanceId` and `binding` in `app://panes` or `app://snapshot`. A `follow` binding names the source as `sourceInstanceId`. Use those instance IDs in the calls:"
+    },
+    {
+     "type": "code",
+     "code": "gloom remote call pane.link '{ \"paneId\": \"<follower>\", \"sourcePaneId\": \"<source>\" }' --json\ngloom remote call pane.unlink '{ \"paneId\": \"<follower>\" }' --json"
+    },
+    {
+     "type": "paragraph",
+     "text": "Link a single-ticker pane to a list, scanner or another single-ticker pane. Unlinking keeps the ticker the follower currently shows. Both calls follow the same rules as **Link to** and **Unlink from** in the pane menu (`.`)."
     },
     {
      "type": "heading",
@@ -5965,7 +5986,7 @@
    "title": "Seasonality (SEAS)",
    "summary": "SEAS lays out a ticker's monthly returns year by year with each month's average, median and share of up years, and shows why calendar patterns are weak evidence.",
    "chapter": "One company and its price",
-   "minutes": 4
+   "minutes": 5
   },
   {
    "url": "/academy/company-and-price/history-and-returns/backtesting",
