@@ -23,6 +23,13 @@ import { parseOptionTicker } from "../../../../utils/options";
  * Data Signals commands, the Ask menu, what Ask sends); off, nothing is
  * asked, and the signals found on the device from prices stay.
  */
+/** The price move a story sets its reading against: which way, how far (`27%`) and over what stretch (`1 month`). */
+interface AskFeedMove {
+  direction: "up" | "down" | "flat";
+  percent: string;
+  over: string;
+}
+
 export interface AskFeedCard {
   id: string;
   /** The ticker of the person's own the card is shown for, as it was sent. */
@@ -34,6 +41,14 @@ export interface AskFeedCard {
   direction: "up" | "down" | "flat";
   /** One line with its figures; for a locked card, the same finding without them. */
   line: string;
+  /**
+   * The line without the sentence that states the price move, and that move,
+   * for a card that draws the move as a figure. Sent together or not at all:
+   * an older server, a locked card and a line that says the move in its own
+   * words send neither.
+   */
+  finding?: string | null;
+  move?: AskFeedMove | null;
   question: string;
   /** The figures need a plan the account does not have. */
   locked: boolean;
@@ -169,4 +184,40 @@ const RELATION_WORDS: Partial<Record<AskFeedCard["relation"], string>> = {
 export function feedCardLine(card: AskFeedCard): string {
   const relation = card.about ? RELATION_WORDS[card.relation] : undefined;
   return relation && card.about ? `${relation} ${card.about.name}: ${card.line}` : card.line;
+}
+
+const MOVE_DIRECTIONS = new Set(["up", "down", "flat"]);
+/** `1 month` as a desk writes it beside a figure: 1M, 5D, 1Y. */
+const STRETCH = /^(\d+) (?:trading )?(day|week|month|year)s?$/;
+
+/** The price move a card draws as a figure: whose it is, when not the card's own name, and how it reads (`-27%`, `1M`). */
+export interface AskCardMove {
+  /** `Bitcoin` for a fund that holds it, `Customer Gigabyte Technology` for a story one link away; null for the card's own shares. */
+  whose: string | null;
+  direction: AskFeedMove["direction"];
+  text: string;
+  over: string;
+}
+
+/**
+ * The finding and the move of a card whose feed sent them apart, or null for
+ * one that sent the line whole. The finding stands alone here: whose story it
+ * is goes with the move's figure.
+ */
+export function feedCardMove(card: AskFeedCard): { finding: string; move: AskCardMove } | null {
+  const { finding, move } = card;
+  if (typeof finding !== "string" || !finding || !move || typeof move !== "object") return null;
+  if (!MOVE_DIRECTIONS.has(move.direction) || typeof move.percent !== "string" || typeof move.over !== "string") return null;
+  if (move.direction !== "flat" && !/^\d[\d.,]*%$/.test(move.percent)) return null;
+  const relation = card.about ? RELATION_WORDS[card.relation] : undefined;
+  const stretch = STRETCH.exec(move.over);
+  return {
+    finding,
+    move: {
+      whose: card.about ? (relation ? `${relation} ${card.about.name}` : card.about.name) : null,
+      direction: move.direction,
+      text: move.direction === "flat" ? "0%" : `${move.direction === "up" ? "+" : "-"}${move.percent}`,
+      over: stretch ? `${stretch[1]}${stretch[2]![0]!.toUpperCase()}` : move.over,
+    },
+  };
 }

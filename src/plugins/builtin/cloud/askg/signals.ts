@@ -6,7 +6,7 @@ import type { NextEarnings, Quote } from "../../../../types/financials";
 import { shortCompanyName } from "../../../../tickers/company-name";
 import type { TickerRecord } from "../../../../types/ticker";
 import { formatCurrency } from "../../../../utils/format";
-import { feedByTicker, feedCardLine, feedKey, feedRequestBody, feedTicker, type AskFeedCard } from "./signal-feed";
+import { feedByTicker, feedCardLine, feedCardMove, feedKey, feedRequestBody, feedTicker, type AskCardMove, type AskFeedCard } from "./signal-feed";
 
 /**
  * What the first look says is happening in the names it reads: one that
@@ -55,6 +55,8 @@ export interface ASKGSignal {
   tie: AskTie;
   /** The figures need this plan, which the account does not have: the line says the finding without them, and the card offers the plan. */
   locked?: "plus" | "pro";
+  /** The price move the finding stands against, drawn as a figure beside the name; `line` is then the finding alone. */
+  move?: AskCardMove;
 }
 
 /** The smallest session move, in percent either way, that is a signal of its own. */
@@ -324,8 +326,17 @@ export function askgSignals({ names, quoteOf, nextEarningsOf, now, limit = 6, fe
     const card = known && !said.has(known.id) && (tie !== "market" || MARKET_RELATIONS.has(known.relation)) ? known : undefined;
     // A card's rank and a price signal's weight share a scale near enough: a once-a-year reading (80) stands with a
     // 52-week low, a once-a-quarter one (65) above a 3% day. A report today or tomorrow comes before either.
+    const apart = card ? feedCardMove(card) : null;
     const signal: Found | null = card && (!priced || card.rank >= priced.weight)
-      ? { kind: "data", line: feedCardLine(card), direction: card.direction, question: card.question, weight: card.rank, ...(card.locked && card.plan !== "free" ? { locked: card.plan } : {}) }
+      ? {
+          kind: "data",
+          line: apart ? apart.finding : feedCardLine(card),
+          direction: card.direction,
+          question: card.question,
+          weight: card.rank,
+          ...(card.locked && card.plan !== "free" ? { locked: card.plan } : {}),
+          ...(apart ? { move: apart.move } : {}),
+        }
       : priced;
     if (!signal || (tie === "market" && signal.weight < MARKET_MIN_WEIGHT)) continue;
     if (signal.kind === "data" && card) said.add(card.id);

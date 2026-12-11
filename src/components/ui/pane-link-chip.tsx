@@ -508,7 +508,8 @@ export function PaneLinkMarker({
   label: string;
   /** The desktop and the web, where part of a line can be pressed. */
   native: boolean;
-  onOpen: () => void;
+  /** Unset for a source that opens nothing: the square says its number, quieter, and cannot be pressed. */
+  onOpen?: () => void;
 }) {
   const themeColors = useThemeColors();
   const [hovered, setHovered] = useState(false);
@@ -520,9 +521,29 @@ export function PaneLinkMarker({
     return (
       <>
         <Span fg={surface}>{"\u2590"}</Span>
-        <Span fg={colors.textBright} bg={surface} attributes={TextAttributes.BOLD}>{text}</Span>
+        <Span fg={onOpen ? colors.textBright : colors.textDim} bg={surface} attributes={onOpen ? TextAttributes.BOLD : undefined}>{text}</Span>
         <Span fg={surface}>{"\u258c"}</Span>
       </>
+    );
+  }
+  if (!onOpen) {
+    return (
+      <Span
+        fg={themeColors.textDim}
+        data-gloom-role="pane-link-marker"
+        data-static="true"
+        style={{
+          display: "inline",
+          padding: "0 0.45em",
+          margin: "0 0.1em",
+          borderRadius: "var(--gloom-radius-sm)",
+          fontSize: "var(--gloom-type-caption)",
+          lineHeight: "1.3",
+          boxShadow: "inset 0 0 0 1px var(--gloom-hairline)",
+        }}
+      >
+        {text}
+      </Span>
     );
   }
   return (

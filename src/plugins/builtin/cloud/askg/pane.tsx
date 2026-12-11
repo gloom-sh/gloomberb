@@ -80,6 +80,7 @@ import {
   answerWithSourceLinks,
   createSourceResolver,
   formatSourceCommand,
+  CITED_LINK_SCHEME,
   linkCitations,
   SOURCE_LINK_SCHEME,
   sourceRefFromHref,
@@ -102,6 +103,7 @@ import { readyToShare } from "../../../../shares/ready";
 import {
   askgConversationLabel,
   askgConversationListStore,
+  sameTranscript,
 } from "./conversation-store";
 import { confirmDialog } from "../../../../components/ui/confirm-dialog";
 import { useDialog, type AlertContext } from "../../../../ui/dialog";
@@ -139,6 +141,7 @@ import {
   ASK_COLUMN_CELLS,
   ASK_CONVERSATION_COLUMN_STYLE,
   ASK_HEADING_STYLE,
+  ASK_LIST_GAP,
   ASK_PROSE_STYLE,
   ASK_RAIL_CELLS,
   ASK_RAIL_MIN_VIEW_CELLS,
@@ -262,6 +265,30 @@ const NO_ASKED: AskedName[] = [];
 const ASK_MARKET = { index: ASK_MARKET_INDEX, names: ASK_MARKET_NAMES };
 /** Positions imported from the tab's first look need no pane shown: its names and signals follow the profile. */
 function ignoreImported(): void {}
+
+/** How long a conversation may take to load before the body says so; under this the one on screen stays. */
+const OPENING_GRACE_MS = 120;
+/** The conversations at the top of the list whose transcripts are read when the list arrives. */
+const READ_AHEAD_ROWS = 5;
+
+/**
+ * Resolves once what was just set has been drawn, so a press is answered on
+ * screen before the work it starts. A window that draws no frames is not waited on.
+ */
+function afterPaint(): Promise<void> {
+  return new Promise((resolve) => {
+    // The terminal draws on its own clock: the next turn of the loop is enough there.
+    if (typeof globalThis.requestAnimationFrame !== "function") {
+      setTimeout(resolve, 0);
+      return;
+    }
+    const timer = setTimeout(resolve, 50);
+    globalThis.requestAnimationFrame(() => {
+      clearTimeout(timer);
+      setTimeout(resolve, 0);
+    });
+  });
+}
 
 /** How soon the first look reads the prices again after it comes up (the app is still fetching them at launch), and how often after. */
 const FIRST_LOOK_EARLY_MS = [2_000, 6_000, 15_000];
@@ -419,6 +446,11 @@ function AnswerFeedback({
 
 /** The answer reads its citations as links, and only them: a link the model wrote stays text. */
 function isSourceLink(href: string): boolean {
+  return href.startsWith(SOURCE_LINK_SCHEME) || href.startsWith(CITED_LINK_SCHEME);
+}
+
+/** A citation is pressed when its source opens a pane. */
+function opensSource(href: string): boolean {
   return href.startsWith(SOURCE_LINK_SCHEME);
 }
 
@@ -661,7 +693,12 @@ function TurnView({
         onOpenLink={openLink}
         readsLink={isSourceLink}
         linkChips
+        linkOpens={opensSource}
         badgeLogos
+        colorMoves
+        // The tab's bold lead-ins stand out of the body, and its list items sit apart.
+        strongColor={fullView ? colors.textBright : undefined}
+        listGap={fullView ? ASK_LIST_GAP : undefined}
       />
     </Box>
   ) : null);
@@ -676,7 +713,9 @@ function TurnView({
           onOpenLink={openLink}
           readsLink={isSourceLink}
           linkChips
+          linkOpens={opensSource}
           badgeLogos
+          colorMoves
         />
       </Box>
     </Box>
@@ -901,6 +940,17 @@ function ASKGAccountPane({ paneId, focused, width, height, cloudSession }: PaneP
   // anything else is opened or asked.
   const [openFailure, setOpenFailure] = useState<{ conversationId: string; message: string } | null>(null);
   const openRequestRef = useRef(0);
+  // The conversation a press asked for, from the press until it is on screen:
+  // its row is marked at once, and the body says it is loading once that has taken a moment.
+  const [openingRequest, setOpeningRequest] = useState<{ id: string; session: VerifiedCloudSession } | null>(null);
+  const openingId = openingRequest && openingRequest.session === cloudSession ? openingRequest.id : null;
+  const [openingWaits, setOpeningWaits] = useState(false);
+  useEffect(() => {
+    setOpeningWaits(false);
+    if (!openingId) return;
+    const timer = setTimeout(() => setOpeningWaits(true), OPENING_GRACE_MS);
+    return () => clearTimeout(timer);
+  }, [openingId]);
 
   const conversations = useSyncExternalStore(
     useCallback((listener) => askgConversationListStore.subscribe(listener), []),
@@ -912,6 +962,17 @@ function ASKGAccountPane({ paneId, focused, width, height, cloudSession }: PaneP
     if (!cloudSession || cloudSession.signal.aborted) return;
     askgConversationListStore.ensureLoaded();
   }, [cloudSession]);
+
+  // The newest conversations are the ones gone back to: their transcripts are
+  // read when the list arrives, so the first press on one waits for nothing.
+  const listRead = conversations.loaded;
+  useEffect(() => {
+    if (!listRead || !cloudSession || cloudSession.signal.aborted) return;
+    const panes = askgDrawsPanes();
+    for (const conversation of askgConversationListStore.getSnapshot().conversations.slice(0, READ_AHEAD_ROWS)) {
+      askgConversationListStore.readAhead(conversation.id, panes);
+    }
+  }, [cloudSession, listRead]);
 
   // The Ask tab: this pane with the window to itself (full-view.ts), its
   // conversations on a rail that stays until it is folded away.
@@ -1132,12 +1193,16 @@ function ASKGAccountPane({ paneId, focused, width, height, cloudSession }: PaneP
   const dropOpenFailure = useCallback(() => {
     openRequestRef.current += 1;
     setOpenFailure(null);
+    setOpeningRequest(null);
   }, []);
 
   const ask = useCallback((question: string) => {
     const trimmed = question.trim();
     if (!trimmed) return;
     dropOpenFailure();
+    // What is kept of this conversation ends before the question.
+    const asked = controller.getState().conversationId;
+    if (asked) askgConversationListStore.forgetTranscript(asked);
     void controller.ask(trimmed);
   }, [controller, dropOpenFailure]);
 
@@ -1169,6 +1234,8 @@ function ASKGAccountPane({ paneId, focused, width, height, cloudSession }: PaneP
   }, [ask, focusInput]);
   const retryAndCompose = useCallback((turnId: string) => {
     dropOpenFailure();
+    const asked = controller.getState().conversationId;
+    if (asked) askgConversationListStore.forgetTranscript(asked);
     void controller.retryTurn(turnId);
     if (focusedRef.current) focusInput();
   }, [controller, dropOpenFailure, focusInput]);
@@ -1182,37 +1249,68 @@ function ASKGAccountPane({ paneId, focused, width, height, cloudSession }: PaneP
     dropOpenFailure();
   }, [dropOpenFailure]);
 
-  /** Loads a conversation into the body; one that cannot be loaded leaves its failure there. */
+  /**
+   * Puts a conversation in the body; one that cannot be loaded leaves its
+   * failure there. Its row is marked with the press. A transcript still in
+   * memory (seen before, or read ahead while the pointer was on its row) is
+   * shown without waiting and reread behind what is on screen.
+   */
   const showConversation = useCallback(async (conversationId: string) => {
     if (!cloudSession || cloudSession.signal.aborted) return;
     if (conversationId === state.conversationId) {
       dropOpenFailure();
       return;
     }
+    const panes = askgDrawsPanes();
     const request = ++openRequestRef.current;
+    const stillWanted = () => !cloudSession.signal.aborted && request === openRequestRef.current;
+    setOpeningRequest({ id: conversationId, session: cloudSession });
+    const kept = askgConversationListStore.keptTranscript(conversationId, panes);
     let conversation: Awaited<ReturnType<typeof apiClient.askg.loadConversation>>;
-    try {
-      conversation = await apiClient.askg.loadConversation(conversationId, { panes: askgDrawsPanes(), signal: cloudSession.signal });
-    } catch (error) {
-      if (cloudSession.signal.aborted || request !== openRequestRef.current) return;
-      logFailure("cloud.askg.pane", "Load a conversation failed")(error);
-      resetTimeline();
-      setOpenFailure({
-        conversationId,
-        message: errorMessage(error, "Could not load this conversation."),
-      });
-      return;
+    if (kept) {
+      // The marked row is drawn before the transcript is laid out.
+      await afterPaint();
+      conversation = kept;
+    } else {
+      try {
+        conversation = await askgConversationListStore.readTranscript(conversationId, panes);
+      } catch (error) {
+        if (!stillWanted()) return;
+        logFailure("cloud.askg.pane", "Load a conversation failed")(error);
+        resetTimeline();
+        setOpenFailure({
+          conversationId,
+          message: errorMessage(error, "Could not load this conversation."),
+        });
+        return;
+      }
     }
-    if (cloudSession.signal.aborted || request !== openRequestRef.current) return;
+    if (!stillWanted()) return;
     // A row the sidebar still shows may be gone; the refresh drops it.
     if (!conversation) {
+      setOpeningRequest(null);
       askgConversationListStore.refresh();
       return;
     }
     resetTimeline();
     setAttached(null);
     controller.openConversation(conversation);
+    if (!kept) return;
+    // What was kept may be behind (a rating, a turn from another window): it
+    // is replaced only when it is, and only while nothing was done here since.
+    const shown = controller.getState().turns;
+    askgConversationListStore.readTranscript(conversationId, panes).then((fresh) => {
+      if (cloudSession.signal.aborted || controller.getState().turns !== shown) return;
+      if (!fresh) askgConversationListStore.refresh();
+      else if (!sameTranscript(fresh, kept)) controller.openConversation(fresh);
+    }).catch(logFailure("cloud.askg.pane", "Reread a kept conversation failed"));
   }, [cloudSession, controller, dropOpenFailure, resetTimeline, setAttached, state.conversationId]);
+
+  /** A row the pointer rests on or the keyboard reached is likely the next one opened. */
+  const readConversationAhead = useCallback((conversationId: string) => {
+    if (!cloudSession || cloudSession.signal.aborted || conversationId === controller.getState().conversationId) return;
+    askgConversationListStore.readAhead(conversationId, askgDrawsPanes());
+  }, [cloudSession, controller]);
 
   const openConversation = useCallback((conversationId: string) => {
     setSidebarFocused(false);
@@ -1336,7 +1434,9 @@ function ASKGAccountPane({ paneId, focused, width, height, cloudSession }: PaneP
     session.restored = true;
     const remembered = askgConversationListStore.rememberedOpen();
     if (!remembered || (takesRequests && (questionRequest || attachmentRequest)) || controller.getState().turns.length > 0) return;
-    void apiClient.askg.loadConversation(remembered, { panes: askgDrawsPanes(), signal: cloudSession.signal }).then((conversation) => {
+    const panes = askgDrawsPanes();
+    const kept = askgConversationListStore.keptTranscript(remembered, panes);
+    void (kept ? Promise.resolve(kept) : askgConversationListStore.readTranscript(remembered, panes)).then((conversation) => {
       if (cloudSession.signal.aborted) return;
       const current = controller.getState();
       // A pane asked about meanwhile has the pane to itself.
@@ -1358,7 +1458,12 @@ function ASKGAccountPane({ paneId, focused, width, height, cloudSession }: PaneP
   useEffect(() => {
     const previous = scrolledTurnsRef.current;
     scrolledTurnsRef.current = state.turns;
-    if (onlyFeedbackChanged(previous, state.turns)) return;
+    if (onlyFeedbackChanged(previous, state.turns)) {
+      // What is kept of the conversation was read before the rating.
+      const rated = controller.getState().conversationId;
+      if (rated) askgConversationListStore.forgetTranscript(rated);
+      return;
+    }
     const scroll = scrollRef.current;
     if (!scroll?.viewport) return;
     scroll.scrollTo({ x: 0, y: Math.max(0, scroll.scrollHeight - scroll.viewport.height) });
@@ -1608,6 +1713,9 @@ function ASKGAccountPane({ paneId, focused, width, height, cloudSession }: PaneP
 
   // The row the sidebar's keyboard is on, or the open conversation.
   const sidebarTargetId = sidebarCursorId ?? state.conversationId;
+  useEffect(() => {
+    if (sidebarCursorId) readConversationAhead(sidebarCursorId);
+  }, [readConversationAhead, sidebarCursorId]);
   const deleteSidebarConversation = useCallback(() => {
     const rows = conversations.conversations;
     const index = rows.findIndex((row) => row.id === sidebarTargetId);
@@ -2264,7 +2372,11 @@ function ASKGAccountPane({ paneId, focused, width, height, cloudSession }: PaneP
     />
   ));
 
-  const openFailureBody = openFailure ? (
+  // What stands in for a conversation that is not here: the wait, once it is
+  // long enough to see, or the failure of one that could not be loaded.
+  const openStateBody = openingId && openingWaits ? (
+    <PaneStatusBody subject="Conversation" loading loadingLabel="Loading conversation..." />
+  ) : openFailure ? (
     <PaneStatusBody
       subject="Conversation"
       error={openFailure.message}
@@ -2347,14 +2459,19 @@ function ASKGAccountPane({ paneId, focused, width, height, cloudSession }: PaneP
   );
 
   if (fullView) {
-    const openSummary = conversations.conversations.find((conversation) => conversation.id === state.conversationId);
+    // A row is the open one from the press, before its transcript is here. The
+    // title over the column changes with what the column shows.
+    const shownId = openingId ?? state.conversationId;
+    const waitingId = openingId && openingWaits ? openingId : null;
+    const titledId = waitingId ?? state.conversationId;
+    const openSummary = conversations.conversations.find((conversation) => conversation.id === titledId);
     const lowQuota = quota !== null && quota <= LOW_QUOTA;
     return (
       <AskFullViewFrame
         rail={(
           <AskRail
             conversations={conversations.conversations}
-            openId={state.conversationId}
+            openId={shownId}
             cursorId={showSidebar ? sidebarCursorId : null}
             note={conversations.error
               ? "List unavailable"
@@ -2368,6 +2485,7 @@ function ASKGAccountPane({ paneId, focused, width, height, cloudSession }: PaneP
               newConversation();
             }}
             onOpen={openConversation}
+            onRest={readConversationAhead}
             onDelete={(conversationId) => {
               deleteConversation(conversationId).catch(logFailure("cloud.askg.pane", "Delete a conversation failed"));
             }}
@@ -2378,11 +2496,11 @@ function ASKGAccountPane({ paneId, focused, width, height, cloudSession }: PaneP
         )}
         railShown={railShown}
         railFits={railFits}
-        conversationTitle={openSummary && !askTitleRepeatsQuestion(openSummary.title, state.turns[0]?.prompt) ? askgConversationLabel(openSummary) : null}
+        conversationTitle={openSummary && (waitingId || !askTitleRepeatsQuestion(openSummary.title, state.turns[0]?.prompt)) ? askgConversationLabel(openSummary) : null}
         onToggleRail={toggleRail}
         onNew={newConversation}
         onExplain={explainData}
-        empty={state.turns.length === 0 && !openFailure}
+        empty={state.turns.length === 0 && !openStateBody}
         title="Ask Gloom."
         firstLook={attached ? null : (
           <>
@@ -2407,7 +2525,7 @@ function ASKGAccountPane({ paneId, focused, width, height, cloudSession }: PaneP
         conversation={(
           <ScrollBox ref={scrollRef} flexGrow={1} minHeight={0} scrollY focusable={false} paddingX={2}>
             <Box flexDirection="column" style={ASK_CONVERSATION_COLUMN_STYLE}>
-              {openFailureBody ?? turns}
+              {openStateBody ?? turns}
             </Box>
           </ScrollBox>
         )}
@@ -2432,7 +2550,7 @@ function ASKGAccountPane({ paneId, focused, width, height, cloudSession }: PaneP
     >
       {showSidebar ? (
         <ASKGConversationSidebar
-          activeConversationId={sidebarCursorId ?? state.conversationId}
+          activeConversationId={sidebarCursorId ?? openingId ?? state.conversationId}
           width={sidebarWidth}
           paneWidth={width}
           height={height}
@@ -2466,7 +2584,7 @@ function ASKGAccountPane({ paneId, focused, width, height, cloudSession }: PaneP
         onMouseDown={() => setSidebarFocused(false)}
       >
       <ScrollBox ref={scrollRef} flexGrow={1} minHeight={0} scrollY focusable={false} paddingX={1}>
-        {openFailureBody ?? (state.turns.length === 0 ? (
+        {openStateBody ?? (state.turns.length === 0 ? (
           <ASKGWelcome
             examples={examples}
             width={contentWidth}
