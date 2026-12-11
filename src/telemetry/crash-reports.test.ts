@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import type { CrashReportsPayload } from "../api-client";
+import { describeBrowserClient } from "./crash-reports-dom";
 import {
   crashReportsEnabled,
   flushCrashReports,
@@ -46,6 +47,28 @@ describe("crashReportsEnabled", () => {
     expect(crashReportsEnabled({}, { GLOOMBERB_NO_TELEMETRY: "1" })).toBe(false);
     expect(crashReportsEnabled({}, { DO_NOT_TRACK: "1" })).toBe(false);
     expect(crashReportsEnabled({}, { DO_NOT_TRACK: "0", GLOOMBERB_NO_TELEMETRY: "" })).toBe(true);
+  });
+});
+
+describe("describeBrowserClient", () => {
+  test("extracts fixed browser and OS families in user agents with overlapping tokens", () => {
+    expect(describeBrowserClient({ userAgent: "Mozilla/5.0 (Windows NT 10.0) Chrome/131.0 Safari/537.36 Edg/131.0" }))
+      .toEqual({ browser: "Edge 131", os: "Windows", automation: "not-detected" });
+    expect(describeBrowserClient({ userAgent: "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) FxiOS/129.0 Safari/605.1.15" }))
+      .toEqual({ browser: "Firefox 129", os: "iOS", automation: "not-detected" });
+    expect(describeBrowserClient({ userAgent: "Mozilla/5.0 (Linux; Android 15) Chrome/131.0 Mobile Safari/537.36" }))
+      .toEqual({ browser: "Chrome 131", os: "Android", automation: "not-detected" });
+  });
+
+  test("distinguishes positive automation signals from a missing signal", () => {
+    expect(describeBrowserClient({ userAgent: "Mozilla/5.0 (Windows NT 10.0) HeadlessChrome/131.0 Safari/537.36" }))
+      .toEqual({ browser: "Chrome 131", os: "Windows", automation: "headless-ua" });
+    expect(describeBrowserClient({ userAgent: "Mozilla/5.0 (X11; Linux x86_64) Firefox/130.0", webdriver: true }))
+      .toEqual({ browser: "Firefox 130", os: "Linux", automation: "webdriver" });
+    expect(describeBrowserClient({ userAgent: "Mozilla/5.0 (compatible; Googlebot/2.1)" }))
+      .toEqual({ browser: "unknown", os: "unknown", automation: "crawler-ua" });
+    expect(describeBrowserClient({ userAgent: "unrecognized local client" }))
+      .toEqual({ browser: "unknown", os: "unknown", automation: "not-detected" });
   });
 });
 
