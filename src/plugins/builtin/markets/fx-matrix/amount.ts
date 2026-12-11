@@ -63,7 +63,7 @@ export function parseFxBoardAmount(text: string): FxBoardAmountRequest | { error
     // The board lists currencies: an amount in a minor unit (100 ZAc) is its major currency's (R1.00).
     amount = (parsed.amount ?? 1) / (parsed.request.units?.currency?.divisor ?? 1);
     from = parsed.request.currency;
-    to = parsed.toUsdByDefault ? null : parsed.request.baseCurrency;
+    to = parsed.targetDefaulted ? null : parsed.request.baseCurrency;
   } else {
     if (ordered.length > 2) return { error: `Type an amount and a currency, such as 2,500,000 EUR; got ${text.trim()}.` };
     const request = parseFxRequest(ordered.join("/"), "USD");

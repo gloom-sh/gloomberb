@@ -16,8 +16,6 @@ test("an amount in front converts from the first currency to the second, read wi
   expect(parseFxArgs(["1234.5", "EUR/USD"], "GBP")).toEqual({ request: eurUsd, amount: 1234.5 });
   expect(parseFxArgs(["1234,5", "eur", "usd"], "GBP")).toEqual({ request: eurUsd, amount: 1234.5 });
   expect(parseFxArgs(["1.234,5", "EUR/USD"], "GBP")).toEqual({ request: eurUsd, amount: 1234.5 });
-  // One currency after an amount converts to USD, not the base currency, and says so.
-  expect(parseFxArgs(["1234.5", "EUR"], "GBP")).toEqual({ request: eurUsd, amount: 1234.5, toUsdByDefault: true });
   // A lone dot and three digits asks too: a dot-decimal reader's 1.234 is never converted as 1234.
   expect(parseFxArgs(["1.234", "EUR/USD"], "USD")).toEqual({
     error: "The amount 1.234 could be 1234 (thousands) or 1.234 (decimal point); type 1234 or 1.2340.",
@@ -48,6 +46,20 @@ test("an amount in front converts from the first currency to the second, read wi
   expect(parseFxArgs(["100", "EUR", "USD", "GBP"], "USD")).toMatchObject({ error: expect.stringContaining("fx 1234.5 EUR/USD") });
 });
 
+test("an amount with one currency targets the configured base unless it matches the source", () => {
+  expect(parseFxArgs(["100", "USD"], "EUR")).toEqual({ request: { currency: "USD", baseCurrency: "EUR" }, amount: 100, targetDefaulted: true });
+  expect(parseFxArgs(["100", "EUR"], "EUR")).toEqual({ request: { currency: "EUR", baseCurrency: "USD" }, amount: 100, targetDefaulted: true });
+  expect(parseFxArgs(["100", "EUR"], "USD")).toEqual({ request: { currency: "EUR", baseCurrency: "USD" }, amount: 100, targetDefaulted: true });
+  expect(parseFxArgs(["100", "USD"], "USD")).toEqual({ request: { currency: "USD", baseCurrency: "USD" }, amount: 100, targetDefaulted: true });
+});
+
+test("an explicit amount pair overrides the configured base and never defaults its target", () => {
+  for (const pair of [["USD/JPY"], ["USDJPY"], ["USD", "JPY"]]) {
+    expect(parseFxArgs(["100", ...pair], "EUR")).toEqual({ request: { currency: "USD", baseCurrency: "JPY" }, amount: 100 });
+  }
+  expect(parseFxArgs(["100", "EUR/EUR"], "EUR")).toEqual({ request: { currency: "EUR", baseCurrency: "EUR" }, amount: 100 });
+});
+
 test("a currency's name reads as its code, and a name several currencies share lists them", () => {
   // One currency's name, in any case, plural or with its country, is its code, and the answer says which it read.
   expect(parseFxRequest("yen", "USD")).toEqual({ currency: "JPY", baseCurrency: "USD", readAs: ["Read yen as JPY."] });
@@ -76,7 +88,7 @@ test("a currency's name reads as its code, and a name several currencies share l
 
   // A name of several words is one argument, with or without an amount in front.
   expect(parseFxArgs(["hong", "kong", "dollar"], "USD")).toMatchObject({ request: { currency: "HKD" } });
-  expect(parseFxArgs(["100", "swiss", "franc"], "GBP")).toMatchObject({ request: { currency: "CHF", baseCurrency: "USD" }, amount: 100, toUsdByDefault: true });
+  expect(parseFxArgs(["100", "swiss", "franc"], "GBP")).toMatchObject({ request: { currency: "CHF", baseCurrency: "GBP" }, amount: 100, targetDefaulted: true });
 });
 
 test("a minor unit reads as a fraction of its major currency, pence only in their own case", () => {
@@ -101,6 +113,11 @@ test("words pasted as one argument read as typed apart", () => {
   expect(parseFxArgs(["1234.5 eur/usd "], "GBP")).toEqual({ request: eurUsd, amount: 1234.5 });
   expect(parseFxArgs(["1234.5 EUR / USD"], "GBP")).toEqual({ request: eurUsd, amount: 1234.5 });
   expect(parseFxArgs(["959.81 M", "USD/EUR"], "GBP")).toEqual({ request: { currency: "USD", baseCurrency: "EUR" }, amount: 959_810_000 });
+});
+
+test("FXC only adds a target when the amount names a pair", () => {
+  expect(parseFxBoardAmount("100 EUR")).toEqual({ amount: 100, currency: "EUR", to: null });
+  expect(parseFxBoardAmount("100 EUR USD")).toEqual({ amount: 100, currency: "EUR", to: "USD" });
 });
 
 test("FXC with extra currencies points to --currencies rather than fx syntax", () => {

@@ -19,7 +19,7 @@ import { controlledSpotRate, controlledSpotRateNote } from "../../../market-data
 import { providerMissReason } from "../../../sources/provider-errors";
 import type { MarketContext } from "../../types";
 import { errorMessage } from "../../quote-answer";
-import { parseFxArgs, crossRate, type FxQuotedFigure, describeFxRate, describeFxLegs, fxUnitRate, fxSideCode, describeFxConversion, type FxRequest, FX_USAGE, formatFxRate, formatFxAmount } from "../../fx-pair";
+import { parseFxArgs, crossRate, type FxArgs, type FxQuotedFigure, describeFxRate, describeFxLegs, fxUnitRate, fxSideCode, describeFxConversion, type FxRequest, FX_USAGE, formatFxRate, formatFxAmount } from "../../fx-pair";
 import { formatSignedPercent, parseForwardTenor, shortRateFor, impliedForward, forwardCarry, IMPLIED_FORWARD_LABEL, shortRateGrowthText, formatForwardPoints, describeShortRate, describeCarrySides } from "../../fx-forward";
 import { unavailableOnServer } from "../../../plugins/builtin/shared/cloud-resource";
 import { loadInterventionsFor } from "./shared";
@@ -84,13 +84,13 @@ function fxCloseBasis(closedAt: ReadonlyArray<string | undefined>): string {
  * rate is.
  */
 async function runFxOnDate(
-  parsed: Exclude<ReturnType<typeof parseFxArgs>, { error: string }>,
+  parsed: FxArgs,
   date: string,
   args: readonly string[],
   market: MarketContext,
   ctx: Parameters<CliCommandDef["execute"]>[1],
 ) {
-  const { request, amount, toUsdByDefault } = parsed;
+  const { request, amount } = parsed;
   const { currency, baseCurrency } = request;
   const history = market.fxHistory ?? apiClient;
   const codes = [...new Set([currency, baseCurrency].filter((code) => code !== "USD"))];
@@ -139,7 +139,7 @@ async function runFxOnDate(
       // The source repeated the day's open as its close and nothing rebuilt it: no close of that day is known.
       ? `No daily close on ${date}: the source repeated that day's open as its close. This is the close of ${closeDate}, the trading day before it.`
       : `No daily close on ${date}, a weekend or market holiday: this is the close of ${closeDate}, the trading day before it.`] : [],
-    ...fxDefaultUsdWarning(toUsdByDefault && amount != null, fxSideCode(request, "currency"), args[0]!.trim(), ` --date ${date}`),
+    ...fxDefaultTargetWarning(parsed, args[0]!, ` --date ${date}`),
   ];
   ctx.printResult({
     data: [row],
@@ -153,11 +153,14 @@ async function runFxOnDate(
   });
 }
 
-function fxDefaultUsdWarning(enabled: boolean | undefined, code: string, rawAmount: string, extra = "", forward = false): string[] {
-  if (!enabled) return [];
+function fxDefaultTargetWarning({ request, targetDefaulted }: FxArgs, rawAmount: string, extra = "", forward = false): string[] {
+  if (!targetDefaulted) return [];
+  const code = fxSideCode(request, "currency");
+  const target = request.baseCurrency;
+  const example = `fx ${rawAmount.trim()} ${code}/<to>${extra}`;
   return [forward
-    ? `No second currency given, so ${code} is priced against USD; for another, write fx ${rawAmount} ${code}/<to>${extra}.`
-    : `No target currency given, so ${code} is converted to USD; for another, write fx ${rawAmount} ${code}/<to>${extra}.`];
+    ? `No second currency given, so ${code} is priced against ${target}; for another, write ${example}.`
+    : `No target currency given, so ${code} is converted to ${target}; for another, write ${example}.`];
 }
 
 function fxSpotColumns({ historical = false, hasMove = false, hasAmount = false }): CliResultColumn<Record<string, unknown>>[] {
@@ -257,7 +260,7 @@ export async function runFx(rawArgs: string[], ctx: Parameters<CliCommandDef["ex
     const parsed = parseFxArgs(args, market.config.baseCurrency);
     if ("error" in parsed) return ctx.fail(parsed.error, `Usage: gloom ${forwardOption == null ? FX_USAGE : FX_FORWARD_USAGE}`);
     if (date) return runFxOnDate(parsed, date, args, market, ctx);
-    const { request, amount, toUsdByDefault } = parsed;
+    const { request, amount } = parsed;
     const { currency, baseCurrency } = request;
     const pair = `${currency}/${baseCurrency}`;
     // A forward is a pair of currencies; pence or cents have none of their own.
@@ -381,7 +384,7 @@ export async function runFx(rawArgs: string[], ctx: Parameters<CliCommandDef["ex
       const forwardWarnings = [
         ...request.readAs ?? [], ...rateNotes, ...staleRates,
         ...forwardControl ? [forwardControl] : [],
-        ...fxDefaultUsdWarning(toUsdByDefault && amount != null, currency, args[0]!.trim(), ` --forward ${tenor.label}`, true),
+        ...fxDefaultTargetWarning(parsed, args[0]!, ` --forward ${tenor.label}`, true),
         ...carryConversion && "missing" in carryConversion ? [carryConversion.missing] : [],
       ];
       return ctx.printResult({ data: [forwardRow], freshness, ...(forwardWarnings.length > 0 ? { warnings: forwardWarnings } : {}) }, {
@@ -421,11 +424,10 @@ export async function runFx(rawArgs: string[], ctx: Parameters<CliCommandDef["ex
         ],
       });
     }
-    // An amount with one currency names no target; the answer says it went to USD.
     const warnings = [
       // A currency typed as its name (yen) says which code it was read as.
       ...request.readAs ?? [],
-      ...fxDefaultUsdWarning(toUsdByDefault && amount != null, fxSideCode(request, "currency"), args[0]!.trim()),
+      ...fxDefaultTargetWarning(parsed, args[0]!),
       ...rateNotes,
     ];
     const record = await interventions;
