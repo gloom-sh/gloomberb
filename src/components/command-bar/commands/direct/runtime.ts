@@ -107,18 +107,21 @@ export function useCommandBarDirectCommandRuntime({
         activeTickerSymbol,
         activeCollectionId,
         buildSharedWorkflowDeps(),
-        { preserveListingKey: true },
+        { preserveListingKey: true, includeNameCollisionHint: true },
       ),
       close: () => closeAll({ revertThemePreview: false }),
       progress: () => {
         const toastId = toast.info(tf("Resolving {ticker}…", { ticker: trimmed }), { duration: 0 });
         return () => { if (toastId != null) toast.dismiss(toastId); };
       },
-      open: (resolvedTicker) => focusTicker(savedTickerOpenKey(resolvedTicker.ticker), {
-        ...options,
-        instrument: resolvedTicker.instrument,
-        listing: resolvedTicker.listing,
-      }),
+      open: (resolvedTicker) => {
+        focusTicker(savedTickerOpenKey(resolvedTicker.ticker), {
+          ...options,
+          instrument: resolvedTicker.instrument,
+          listing: resolvedTicker.listing,
+        });
+        if (resolvedTicker.nameCollisionHint) notify(resolvedTicker.nameCollisionHint, { type: "info" });
+      },
       // The bar has gone, so its ticker search opens it again, unless it was opened since for something else.
       search: () => {
         if (getState().commandBarOpen) return;
@@ -133,6 +136,7 @@ export function useCommandBarDirectCommandRuntime({
     dispatch,
     focusTicker,
     getState,
+    notify,
     openModeRoute,
     toast,
   ]);

@@ -45,6 +45,7 @@ import { companyNameExtraWords } from "../company-name";
 import { candidateExchange, supplementUsFundHomeListings, withFundReceiptsAsFunds, withHomeListingLead, withHomeVenueLead, withNamedCompanyAfterUsLead, withoutOtherLegalFormMarks } from "./home-listing";
 import { answeredInFull, rememberSearchAnswer, withKnownListings } from "./listing-index";
 import { savedAbroadForBareSymbol, savedUsListingOf } from "./bare-symbol";
+import { isBareNameCollisionQuery, largerTickerNameMatch } from "./name-collision";
 import { delistingLabel, parseListingWithdrawal, withdrawalLabel } from "../../market-data/quotes/delisting";
 import type { ListingWithdrawal } from "../../types/financials";
 import { hasNonLatinLetters } from "../../utils/typed-text";
@@ -295,12 +296,12 @@ export async function searchTickerCandidates({
   onPartial?: (candidates: TickerSearchCandidate[]) => void;
 }): Promise<TickerSearchCandidate[]> {
   const query = symbolSearchQuery(rawQuery);
-  const assemble = (providerResults: InstrumentSearchResult[], allowCoinNames = true) => buildTickerSearchCandidates({
+  const assemble = (providerResults: InstrumentSearchResult[], allowCoinNames = true, limit = totalLimit) => buildTickerSearchCandidates({
     query,
     tickers,
     providerResults,
     localLimit,
-    totalLimit,
+    totalLimit: limit,
     // A search that hides contracts still shows them when asked: "AAPL OPT".
     includeOptionContracts: includeOptionContracts || parseAssetClassQuery(query)?.code === "OPT",
     homeVenue,
@@ -326,12 +327,24 @@ export async function searchTickerCandidates({
   // as the bar showed them, unless the search was a broker account's own.
   const complete = answeredInFull(results, !!busy || !!unreachable);
   rememberSearchAnswer(query, results, complete);
-  const candidates = assemble(!complete && !brokerScoped ? withKnownListings(query, results) : results, !busy && !unreachable);
+  const checkCollision = !brokerScoped && isBareNameCollisionQuery(rawQuery);
+  const candidates = assemble(!complete && !brokerScoped ? withKnownListings(query, results) : results,
+    !busy && !unreachable, checkCollision ? Infinity : totalLimit);
   // Saved tickers or another source's rows still answer. Nothing at all, because the data service
   // could not be reached or a source was busy, is no answer: not a name nothing lists.
   if (unreachable && candidates.length === 0) throw unreachable;
   if (busy && candidates.length === 0) throw new ProviderBusyError(SEARCH_BUSY_MESSAGE);
-  return candidates;
+  const lead = candidates[0];
+  if (checkCollision && lead) {
+    const match = await largerTickerNameMatch(rawQuery, lead, candidates, dataProvider);
+    if (match) {
+      const { hint, listings } = match;
+      const named = listings.map((row): TickerSearchCandidate => ({ ...row, category: "Name Match" }));
+      return [{ ...lead, nameCollisionHint: hint }, ...named,
+        ...candidates.slice(1).filter((row) => !listings.includes(row))].slice(0, totalLimit);
+    }
+  }
+  return candidates.slice(0, totalLimit);
 }
 
 export function buildTickerSearchCandidates({
@@ -471,6 +484,7 @@ interface ResolveTickerSearchOptions {
   tickers: ReadonlyMap<string, TickerRecord>;
   dataProvider: DataProvider;
   searchContext?: SearchRequestContext;
+  includeNameCollisionHint?: boolean;
   /**
    * The query is the key of a saved row a list or badge shows: that row answers for it, never
    * the US listing the same bare symbol typed means (`savedAbroadForBareSymbol`).
@@ -615,7 +629,7 @@ const isIndexRow = (result: InstrumentSearchResult | undefined) => /^\s*index\s*
 
 async function resolveTickerSymbol(
   symbol: string,
-  { tickers, dataProvider, searchContext, savedRow }: ResolveTickerSearchOptions,
+  { query, tickers, dataProvider, searchContext, savedRow, includeNameCollisionHint }: ResolveTickerSearchOptions,
   /** The `NET:` text that asked for every venue, or null to settle on one. */
   pickerQuery: string | null,
 ): Promise<ResolvedTickerSearch | null> {
@@ -633,10 +647,22 @@ async function resolveTickerSymbol(
   // own key, opened from the row, is never read as typed.
   const abroad = !pickerQuery && !savedRow && !!local && savedAbroadForBareSymbol(symbol, local);
   const savedUs = abroad ? savedUsListingOf(symbol, tickers.values()) : null;
-  if (savedUs) return { kind: "local", symbol: savedUs.metadata.ticker, ticker: savedUs };
+  const checkCollision = includeNameCollisionHint && !pickerQuery && !savedRow && !searchContext?.brokerId
+    && !searchContext?.brokerInstanceId && !!query && query.trim().toUpperCase() === symbol && isBareNameCollisionQuery(query);
+  const withHint = async (resolution: ResolvedTickerSearch, exact: TickerSearchCandidate | undefined,
+    rows?: TickerSearchCandidate[]): Promise<ResolvedTickerSearch> => {
+    if (!checkCollision || !exact) return resolution;
+    const searched = rows ? null : await searchProviderResults(dataProvider, symbol, searchContext).catch(() => null);
+    const candidates = rows ?? (searched ? createProviderTickerSearchCandidates(searched.results, tickers) : []);
+    const match = await largerTickerNameMatch(symbol, exact, candidates, dataProvider);
+    return match ? { ...resolution, nameCollisionHint: match.hint } : resolution;
+  };
+  if (savedUs) return withHint({ kind: "local", symbol: savedUs.metadata.ticker, ticker: savedUs },
+    checkCollision ? createLocalTickerSearchCandidates([savedUs])[0] : undefined);
   // A saved symbol keeps its company. The colon still offers the others.
   let saved: ResolvedTickerSearch | null = local ? { kind: "local", symbol: local.metadata.ticker, ticker: local } : null;
-  if (saved && !pickerQuery && !abroad) return saved;
+  if (saved && !pickerQuery && !abroad) return withHint(saved,
+    checkCollision ? createLocalTickerSearchCandidates([local!])[0] : undefined);
 
   const { results, busy } = await searchProviderResults(dataProvider, symbol, searchContext);
   const providerItems = createProviderTickerSearchCandidates(results, tickers);
@@ -734,14 +760,15 @@ async function resolveTickerSymbol(
     }
     exactMatch = verified[0]!;
     const chosen = publicTickerKey(exactMatch.symbol, listingExchange(exactMatch.result!));
-    return { kind: "provider", symbol: exactMatch.symbol, result: exactMatch.result!, otherListings: [...listings].filter((key) => key !== chosen) };
+    return withHint({ kind: "provider", symbol: exactMatch.symbol, result: exactMatch.result!,
+      otherListings: [...listings].filter((key) => key !== chosen) }, exactMatch, providerItems);
   }
 
-  return {
+  return withHint({
     kind: "provider",
     symbol: exactMatch.symbol,
     result: exactMatch.result!,
-  };
+  }, exactMatch, providerItems);
 }
 
 /**

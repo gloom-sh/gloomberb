@@ -144,7 +144,12 @@ export async function searchCandidatesForCli({
     const ordered = withLiveCompanyPrimary(symbol,
       withQuotedNames(symbol, withUsLineOfPrimary(withHomeListingPrimary(trimmedQuery, withPrimaryListingFirst(symbol, candidates, named ? null : quote))), quote),
       quote);
-    return cutKeepingCompanies(withExactCoinNameLead(trimmedQuery, withOtherCompaniesApart(ordered, symbol, named ? trimmedQuery : null)), totalLimit, symbol);
+    const grouped = withExactCoinNameLead(trimmedQuery, withOtherCompaniesApart(ordered, symbol, named ? trimmedQuery : null));
+    if (grouped[0]?.nameCollisionHint) {
+      const named = grouped.filter((candidate) => candidate.category === "Name Match");
+      return cutKeepingCompanies([grouped[0], ...named, ...grouped.slice(1).filter((row) => row.category !== "Name Match")], totalLimit, symbol);
+    }
+    return cutKeepingCompanies(grouped, totalLimit, symbol);
   } catch (error) {
     // Not "No matches found": a script or a reader would take that for a name nothing lists.
     if (isProviderBusy(error)) failRetryable(SEARCH_BUSY_MESSAGE, SEARCH_BUSY_CODE);

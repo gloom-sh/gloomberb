@@ -98,6 +98,7 @@ async function resolvePaneTemplateOptions(
 ): Promise<{
   context: PaneTemplateContext;
   resolvedOptions: PaneTemplateCreateOptions | undefined;
+  nameCollisionHint?: string;
 }> {
   const state = deps.getState();
   const focusedSymbol = getFocusedTickerSymbol(state);
@@ -118,6 +119,7 @@ async function resolvePaneTemplateOptions(
   };
 
   let resolvedOptions = options;
+  let nameCollisionHint: string | undefined;
   // Templates whose ticker is optional (JOBS, CALLS, CDS) open market-wide when
   // nothing was named, so they must not resolve a ticker at all: there is no
   // input to match, and silently falling back to the active ticker would bind a
@@ -143,7 +145,7 @@ async function resolvePaneTemplateOptions(
     const requested = named;
     const activeTicker = baseContext.activeTicker && baseContext.activeInstrument !== undefined
       && (!requested || requested === baseContext.activeTicker) ? state.tickers.get(baseContext.activeTicker) : undefined;
-    const resolvedTicker: Pick<ResolvedTickerInput, "symbol" | "ticker" | "instrument" | "listing"> = resolvedOptions?.ticker && resolvedOptions.ticker.metadata.ticker === resolvedOptions.symbol
+    const resolvedTicker: Pick<ResolvedTickerInput, "symbol" | "ticker" | "instrument" | "listing" | "nameCollisionHint"> = resolvedOptions?.ticker && resolvedOptions.ticker.metadata.ticker === resolvedOptions.symbol
       ? { symbol: resolvedOptions.symbol, ticker: resolvedOptions.ticker }
       : activeTicker ? { symbol: activeTicker.metadata.ticker, ticker: activeTicker }
       : await resolveTickerInputOrThrow(
@@ -151,8 +153,9 @@ async function resolvePaneTemplateOptions(
       baseContext.activeTicker,
       baseContext.activeCollectionId,
       deps,
-      { preserveListingKey: true },
+      { preserveListingKey: true, includeNameCollisionHint: !!named },
     );
+    nameCollisionHint = resolvedTicker.nameCollisionHint;
     resolvedOptions = {
       ...resolvedOptions,
       symbol: resolvedTicker.symbol,
@@ -192,6 +195,7 @@ async function resolvePaneTemplateOptions(
   return {
     context,
     resolvedOptions,
+    nameCollisionHint,
   };
 }
 
@@ -233,7 +237,12 @@ export async function createPaneTemplateOrThrow(
   const disabledOwner = deps.pluginRegistry.getDisabledPaneTemplateOwner(templateId, state.config.disabledPlugins);
   if (disabledOwner) throw new PluginOffError(disabledOwner, getPaneTemplateDisplayLabel(template));
 
-  const { context, resolvedOptions } = await resolvePaneTemplateOptions(template, options, deps);
+  const { context, resolvedOptions, nameCollisionHint } = await resolvePaneTemplateOptions(template, options, deps);
+  const finishOpen = () => {
+    if (!openedByUser) return;
+    if (nameCollisionHint) deps.pluginRegistry.notify({ body: nameCollisionHint, type: "info" });
+    countTemplateOpen(template, pluginId, deps);
+  };
 
   // A name the function knows nothing of opens nothing, rather than its default view.
   const argError = paneTemplateArgError(template, resolvedOptions?.arg, context);
@@ -298,7 +307,7 @@ export async function createPaneTemplateOrThrow(
     // React can batch the layout update and focus. Bringing a floating pane to
     // the front must use its retargeted settings, not the preceding render.
     deps.pluginRegistry.focusPane(existing.instanceId, nextLayout);
-    if (openedByUser) countTemplateOpen(template, pluginId, deps);
+    finishOpen();
     return;
   }
 
@@ -316,7 +325,7 @@ export async function createPaneTemplateOrThrow(
 
   applyPresetState(instance.instanceId);
   deps.placePaneInstance(instance, paneDef, spec);
-  if (openedByUser) countTemplateOpen(template, pluginId, deps);
+  finishOpen();
 }
 
 /** Every pane template the user opens, from the command bar, a menu or another pane, passes here. */

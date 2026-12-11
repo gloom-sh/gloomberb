@@ -3,7 +3,7 @@ import { describe, expect, jest, test } from "bun:test";
 import type { DataProvider } from "../../types/data-provider";
 import type { InstrumentSearchResult } from "../../types/instrument";
 import type { TickerRecord } from "../../types/ticker";
-import { createTestDataProvider, createTestQuote } from "../../test-support/data-provider";
+import { createTestDataProvider, createTestFinancials, createTestQuote } from "../../test-support/data-provider";
 import {
   AmbiguousTickerError,
   buildTickerSearchCandidates,
@@ -54,6 +54,52 @@ function makeDataProvider(results: InstrumentSearchResult[]): DataProvider {
 }
 
 describe("ticker-search utilities", () => {
+  test.each([
+    ["BYD", "Boyd Gaming Corporation", "1211", "HKEX", "BYD Company Limited", "HKD", 500e9, 0.128, 5e9],
+    ["CATL", "Catalyst Acquisition Corp.", "300750", "SZSE", "Contemporary Amperex Technology Co. Ltd.", "CNY", 900e9, 0.14, 260e6],
+    ["BOC", "Boston Omaha Corporation", "2388", "HKEX", "BOC Hong Kong (Holdings) Limited", "HKD", 460e9, 0.128, 400e6],
+  ] as const)("shows the larger name match for %s without changing the opened company", async (
+    query, exactName, symbol, venue, name, currency, marketCap, rate, exactCap,
+  ) => {
+    const exact = makeSearchResult(query, exactName, { exchange: "NYSE", currency: "USD" });
+    const alternate = makeSearchResult(symbol, name, { exchange: venue, currency, searchAliases: [query], homeListing: true });
+    const exactQuote = createTestQuote({ symbol: query, listingExchangeName: "NYSE", name: exactName });
+    const dataProvider = createTestDataProvider({
+      search: async () => [exact, { ...exact, exchange: "IEX" }, alternate],
+      getQuote: async (key) => key.startsWith(`${symbol}:`)
+        ? createTestQuote({ symbol, listingExchangeName: venue, currency, marketCap }) : exactQuote,
+      getTickerFinancials: async () => createTestFinancials({ quote: { ...exactQuote, marketCap: exactCap } }),
+      getExchangeRate: async () => rate,
+    });
+    const tickers = new Map<string, TickerRecord>();
+    const search = await searchTickerCandidates({ query, tickers, dataProvider, totalLimit: 2 });
+    expect(search.map((row) => row.symbol)).toEqual([query, symbol]);
+    const hint = search[0]?.nameCollisionHint;
+    expect(hint).toContain(`${symbol}:${venue}`);
+    expect(await resolveTickerSearch({ query, activeTicker: null, tickers, dataProvider, includeNameCollisionHint: true }))
+      .toMatchObject({ kind: "provider", symbol: query, result: { exchange: "NYSE", name: exactName }, nameCollisionHint: hint });
+
+    const saved = createTestTicker(query, exactName, { exchange: "NYSE", currency: "USD", assetCategory: "STK" });
+    expect(await resolveTickerSearch({ query, activeTicker: null, tickers: new Map([[query, saved]]), dataProvider, includeNameCollisionHint: true }))
+      .toMatchObject({ kind: "local", symbol: query, ticker: saved, nameCollisionHint: hint });
+  });
+
+  test("a larger local-currency number is not enough to promote an exact name match", async () => {
+    const dataProvider = createTestDataProvider({
+      search: async () => [makeSearchResult("BYD", "Boyd Gaming", { exchange: "NYSE" }),
+        makeSearchResult("1211", "BYD Company Limited", { exchange: "HKEX", searchAliases: ["BYD"] })],
+      getQuote: async (key) => key.startsWith("1211:")
+        ? createTestQuote({ symbol: "1211", listingExchangeName: "HKEX", currency: "HKD", marketCap: 75e9 })
+        : createTestQuote({ symbol: "BYD", listingExchangeName: "NYSE", marketCap: 5e9 }),
+      getExchangeRate: async () => 0.128,
+    });
+    const tickers = new Map<string, TickerRecord>();
+    const result = await resolveTickerSearch({ query: "BYD", activeTicker: null, tickers, dataProvider, includeNameCollisionHint: true });
+    expect(result?.symbol).toBe("BYD");
+    expect(result?.nameCollisionHint).toBeUndefined();
+    expect((await searchTickerCandidates({ query: "BYD:NYSE", tickers, dataProvider })).some((row) => row.category === "Name Match")).toBe(false);
+  });
+
   test("duplicate bare symbols follow verified quote identity independent of catalogue order", async () => {
     for (const [symbol, venue, currency, providerCurrency] of [
       ["GLD", "NYSE", "USD", "USD"],

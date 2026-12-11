@@ -37,6 +37,7 @@ export interface ResolvedTickerInput extends Pick<TickerOpenTarget, "instrument"
   ticker: TickerRecord;
   created: boolean;
   source: "local" | "provider";
+  nameCollisionHint?: string;
 }
 
 function getTickerSearchContext(state: AppState, collectionId: string | null) {
@@ -60,6 +61,7 @@ export async function materializeResolvedTicker(
       ticker: resolvedTicker.ticker,
       created: false,
       source: "local",
+      nameCollisionHint: resolvedTicker.nameCollisionHint,
     };
   }
 
@@ -80,6 +82,7 @@ export async function materializeResolvedTicker(
     ticker,
     created,
     source: "provider",
+    nameCollisionHint: resolvedTicker.nameCollisionHint,
   };
 }
 
@@ -146,7 +149,7 @@ export async function resolveTickerInput(
   activeTicker: string | null,
   collectionId: string | null,
   deps: SharedWorkflowDeps,
-  options: { throwUnresolved?: boolean; preserveListingKey?: boolean } = {},
+  options: { throwUnresolved?: boolean; preserveListingKey?: boolean; includeNameCollisionHint?: boolean } = {},
 ): Promise<ResolvedTickerInput | null> {
   const state = deps.getState();
   let resolvedTicker;
@@ -186,6 +189,7 @@ export async function resolveTickerInput(
       tickers: state.tickers,
       dataProvider: deps.dataProvider,
       searchContext: getTickerSearchContext(state, collectionId),
+      includeNameCollisionHint: options.includeNameCollisionHint,
     });
   } catch (error) {
     // Interactive callers already open ticker search for unresolved input: it
@@ -202,7 +206,7 @@ export async function resolveTickerInputOrThrow(
   activeTicker: string | null,
   collectionId: string | null,
   deps: SharedWorkflowDeps,
-  options: { preserveListingKey?: boolean } = {},
+  options: { preserveListingKey?: boolean; includeNameCollisionHint?: boolean } = {},
 ): Promise<ResolvedTickerInput> {
   const resolved = await resolveTickerInput(rawInput, activeTicker, collectionId, deps, { ...options, throwUnresolved: true });
   if (!resolved) {
