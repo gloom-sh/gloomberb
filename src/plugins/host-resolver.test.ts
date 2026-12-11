@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
-import { rmSync, writeFileSync } from "fs";
+import { mkdtempSync, rmSync, writeFileSync } from "fs";
+import { tmpdir } from "os";
 import { join } from "path";
 
 import { PLUGIN_HOST_RESOLVER_IMPORTERS } from "./host-modules";
@@ -33,27 +34,29 @@ describe("plugin host resolver", () => {
   });
 
   test("loads an external plugin from a Bun compiled executable with no package root", () => {
-    const entry = join(import.meta.dir, `.compiled-host-resolver-entry-${process.pid}.ts`);
-    const outfile = join(import.meta.dir, `.compiled-host-resolver-entry-${process.pid}.exe`);
-    // A default import of React, as the OpenTUI renderer has: with it, a split
-    // bundle answers `import("react")` with React as `default` and nothing else.
-    writeFileSync(entry, `
-      import React from "react";
-      import { findHostPackageRoot } from "./host-link";
-      import { isPluginHostResolverInstalled } from "./host-resolver";
-      import { smokePluginHostLoad } from "./host-smoke";
-
-      if (typeof React.createElement !== "function") throw new Error("The host has no React.");
-      const hostRoot = findHostPackageRoot();
-      await smokePluginHostLoad();
-      console.log(JSON.stringify({
-        importMetaDir: import.meta.dir,
-        hostRoot,
-        resolverInstalled: isPluginHostResolverInstalled(),
-      }));
-    `);
+    const workDir = mkdtempSync(join(tmpdir(), "gloom-compiled-host-resolver-"));
+    const entry = join(workDir, "entry.ts");
+    const outfile = join(workDir, "host.exe");
 
     try {
+      // A default import of React, as the OpenTUI renderer has: with it, a split
+      // bundle answers `import("react")` with React as `default` and nothing else.
+      writeFileSync(entry, `
+        import React from ${JSON.stringify(Bun.resolveSync("react", import.meta.dir))};
+        import { findHostPackageRoot } from ${JSON.stringify(join(import.meta.dir, "host-link"))};
+        import { isPluginHostResolverInstalled } from ${JSON.stringify(join(import.meta.dir, "host-resolver"))};
+        import { smokePluginHostLoad } from ${JSON.stringify(join(import.meta.dir, "host-smoke"))};
+
+        if (typeof React.createElement !== "function") throw new Error("The host has no React.");
+        const hostRoot = findHostPackageRoot();
+        await smokePluginHostLoad();
+        console.log(JSON.stringify({
+          importMetaDir: import.meta.dir,
+          hostRoot,
+          resolverInstalled: isPluginHostResolverInstalled(),
+        }));
+      `);
+
       // The same flags as scripts/build.ts. `--production` is what makes the
       // host's React a production build, whose jsx-dev-runtime has no
       // `jsxDEV`; `--splitting` is what puts React in a chunk of its own;
@@ -70,7 +73,7 @@ describe("plugin host resolver", () => {
         throw new Error(`compiled test fixture failed to build:\n${build.stdout.toString()}\n${build.stderr.toString()}`);
       }
 
-      const run = Bun.spawnSync([outfile], { stdout: "pipe", stderr: "pipe" });
+      const run = Bun.spawnSync([outfile], { cwd: workDir, stdout: "pipe", stderr: "pipe" });
       if (run.exitCode !== 0) {
         throw new Error(`compiled test fixture failed to run:\n${run.stdout.toString()}\n${run.stderr.toString()}`);
       }
@@ -84,8 +87,7 @@ describe("plugin host resolver", () => {
       expect(result.hostRoot).toBeNull();
       expect(result.resolverInstalled).toBe(true);
     } finally {
-      rmSync(entry, { force: true });
-      rmSync(outfile, { force: true });
+      rmSync(workDir, { recursive: true, force: true });
     }
   });
 });
