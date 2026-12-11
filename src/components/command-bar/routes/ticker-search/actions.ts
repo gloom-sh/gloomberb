@@ -31,7 +31,7 @@ interface UseCommandBarTickerSearchActionsOptions {
   closeAll: (options?: { revertThemePreview?: boolean }) => void;
   dispatch: (action: any) => void;
   focusTicker: (symbol: string, options?: PinTickerOptions) => void;
-  pluginRegistry: Pick<PluginRegistry, "events">;
+  pluginRegistry: Pick<PluginRegistry, "events" | "notify">;
   tickerRepository: AppTickerRepositoryPort;
   tickers: AppState["tickers"];
 }
@@ -65,12 +65,13 @@ export function useCommandBarTickerSearchActions({
     closeAll({ revertThemePreview: false });
   }, [changePaneTicker, closeAll, focusTicker]);
 
-  const openTickerResearch = useCallback((result: InstrumentSearchResult, how: TickerPick) => {
+  const openTickerResearch = useCallback((result: InstrumentSearchResult, how: TickerPick, hint?: string) => {
     (async () => {
       const ticker = await resolveSearchTicker(result);
       pickTicker(savedTickerOpenKey(ticker), tickerSelectionFromSearchResult(result), how);
+      if (hint) pluginRegistry.notify({ body: hint, type: "info" });
     })();
-  }, [pickTicker, resolveSearchTicker]);
+  }, [pickTicker, pluginRegistry, resolveSearchTicker]);
 
   const mapTickerSearchCandidateToResultItem = useCallback((candidate: TickerSearchCandidate): ResultItem => {
     const detail = formatTickerSearchDetail(candidate);
@@ -92,6 +93,7 @@ export function useCommandBarTickerSearchActions({
       ...tickerSelectionFromSearchResult(candidate.result),
       label: candidate.label,
       instrumentType: candidate.instrumentType,
+      nameCollisionHint: candidate.nameCollisionHint,
       // The names search found the saved listing by ("micro" for MSFT): it is an exact match as its search row is.
       searchAliases: candidate.searchAliases,
       detail,
@@ -104,8 +106,11 @@ export function useCommandBarTickerSearchActions({
     };
 
     const pick: (how: TickerPick) => void = candidate.kind === "ticker" && candidate.ticker
-      ? (how) => pickTicker(savedTickerOpenKey(candidate.ticker!), tickerSelectionFromSearchResult(candidate.result), how)
-      : (how) => openTickerResearch(candidate.result!, how);
+      ? (how) => {
+        pickTicker(savedTickerOpenKey(candidate.ticker!), tickerSelectionFromSearchResult(candidate.result), how);
+        if (candidate.nameCollisionHint) pluginRegistry.notify({ body: candidate.nameCollisionHint, type: "info" });
+      }
+      : (how) => openTickerResearch(candidate.result!, how, candidate.nameCollisionHint);
 
     return {
       ...base,
@@ -121,7 +126,7 @@ export function useCommandBarTickerSearchActions({
       secondaryAction: () => pick("new"),
       action: () => pick("des"),
     };
-  }, [openTickerResearch, pickTicker, resolveSearchTicker]);
+  }, [openTickerResearch, pickTicker, pluginRegistry, resolveSearchTicker]);
 
   const buildTickerSearchResultItems = useCallback((candidates: TickerSearchCandidate[], query: string): ResultItem[] => (
     candidates.length > 0

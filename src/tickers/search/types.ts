@@ -8,7 +8,7 @@ export type TickerSearchInstrumentClass = "equity" | "fund" | "derivative" | "ot
  * of the primary listing's company (another company's DK, a line search names
  * no company for), kept apart from its Other Listings.
  */
-type TickerSearchCategory = "Saved" | "Primary Listing" | "Other Listings" | "Other Matches" | "Funds & Derivatives" | "Related";
+type TickerSearchCategory = "Saved" | "Primary Listing" | "Name Match" | "Other Listings" | "Other Matches" | "Funds & Derivatives" | "Related";
 
 export interface TickerSearchRankableItem {
   id: string;
@@ -47,11 +47,12 @@ export interface TickerSearchCandidate extends TickerSearchRankableItem {
   saved: boolean;
   instrumentClass: TickerSearchInstrumentClass;
   searchAliases: string[];
+  nameCollisionHint?: string;
   ticker?: TickerRecord;
   result?: InstrumentSearchResult;
 }
 
-export type ResolvedTickerSearch =
+export type ResolvedTickerSearch = (
   | { kind: "local"; symbol: string; ticker: TickerRecord }
   | {
     kind: "provider";
@@ -61,7 +62,8 @@ export type ResolvedTickerSearch =
     otherListings?: string[];
     /** The quote that vouched for a listing search does not carry, so the caller need not ask again. */
     quote?: Quote;
-  };
+  }
+) & { nameCollisionHint?: string };
 
 export interface TickerOpenTarget {
   symbol: string;

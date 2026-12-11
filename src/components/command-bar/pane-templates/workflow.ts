@@ -88,14 +88,16 @@ export function useCommandBarPaneTemplateActions({
   const openPaneTemplateDirect = useCallback(async (
     template: PaneTemplateDef,
     createOptions?: PaneTemplateCreateOptions,
+    nameCollisionHint?: string,
   ) => {
     recordPaneTemplate(template, createOptions?.arg);
     try {
       await pluginRegistry.createPaneFromTemplateAsync(template.id, createOptions);
       closeAll({ revertThemePreview: false });
+      if (nameCollisionHint) notify(nameCollisionHint, { type: "info" });
     } catch (error) {
       if (error instanceof PluginOffError) {
-        notifyPluginOff(pluginRegistry, error, () => { void openPaneTemplateDirect(template, createOptions); });
+        notifyPluginOff(pluginRegistry, error, () => { void openPaneTemplateDirect(template, createOptions, nameCollisionHint); });
         return;
       }
       const displayLabel = getPaneTemplateDisplayLabel(template);
@@ -130,7 +132,7 @@ export function useCommandBarPaneTemplateActions({
         activeTickerSymbol,
         activeCollectionId,
         buildWorkflowDeps(),
-        { preserveListingKey: true },
+        { preserveListingKey: true, includeNameCollisionHint: !!trimmedArg },
       );
       if (!resolvedTicker) {
         // Typed alone with no active ticker: the pane's own view without one (INS's insider buying).
@@ -152,7 +154,7 @@ export function useCommandBarPaneTemplateActions({
         ...(resolvedTicker.instrument !== undefined ? { instrument: resolvedTicker.instrument } : {}),
         ...(resolvedTicker.listing ? { listing: resolvedTicker.listing } : {}),
         ...preset,
-      });
+      }, resolvedTicker.nameCollisionHint);
       return;
     }
 
@@ -234,7 +236,7 @@ export function useCommandBarPaneTemplateActions({
       return withResolvedTicker((ticker) => openPaneTemplateDirect(template, {
         arg: ticker.metadata.ticker, symbol: ticker.metadata.ticker, ticker,
         instrument: item.instrument, listing: item.listing, ...preset,
-      }));
+      }, item.nameCollisionHint));
     }
     if (routeAction === "collection-command") {
       const commandId = String(routePayload?.commandId ?? "");

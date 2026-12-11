@@ -31,6 +31,7 @@ export interface ResultItem {
   right?: string;
   /** Provider type retained for symbol/alias identity checks. */
   instrumentType?: string;
+  nameCollisionHint?: string;
   /** The other spellings the row answers to (IBOV for ^BVSP), for the same checks. */
   searchAliases?: string[];
   contractKey?: string;

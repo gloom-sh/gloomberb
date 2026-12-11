@@ -556,6 +556,32 @@ describe("CLI portfolio commands", () => {
 });
 
 describe("CLI search helpers", () => {
+  test("a much larger company named BYD is visible beside the unchanged NYSE ticker", async () => {
+    const listing = (symbol: string, name: string, exchange: string) => ({ providerId: "test", symbol, name, exchange, type: "Common Stock" });
+    const boyd = listing("BYD", "Boyd Gaming Corporation", "NYSE");
+    const candidates = await searchCandidatesForCli({
+      query: "BYD",
+      tickers: [],
+      totalLimit: 4,
+      dataProvider: createTestDataProvider({
+        search: async () => [boyd, { ...boyd, exchange: "IEX" }, listing("BYD", "Boyd Group Services Inc.", "TSX"),
+          { ...listing("1211", "BYD Company Limited", "HKEX"), popularity: 30 },
+          listing("002594", "BYD Company Limited", "SZSE"), listing("0285", "BYD Electronic", "HKEX")],
+        getQuote: async (key) => key.startsWith("1211:")
+          ? createTestQuote({ symbol: "1211", listingExchangeName: "HKEX", currency: "HKD", marketCap: 500e9 })
+          : createTestQuote({ symbol: "BYD", listingExchangeName: "NYSE", name: boyd.name, marketCap: 5e9 }),
+        getExchangeRate: async () => 0.128,
+      }),
+    });
+    expect(searchCandidateRows(candidates).slice(0, 3).map(({ symbol, category }) => [symbol, category])).toEqual([
+      ["BYD", "Primary Listing"], ["1211:HKEX", "Name Match"], ["002594:SZSE", "Name Match"],
+    ]);
+    expect(candidates[0]?.nameCollisionHint).toContain("1211:HKEX, 002594:SZSE");
+    const report = buildSearchReport({ query: "BYD", candidates });
+    expect(report.indexOf("Name Match")).toBeGreaterThan(report.indexOf(boyd.name));
+    expect(report.indexOf("1211:HKEX")).toBeLessThan(report.indexOf("Other Listings"));
+  });
+
   test("merges local ticker matches with provider company search results", async () => {
     const candidates = await searchCandidatesForCli({
       query: "micro",

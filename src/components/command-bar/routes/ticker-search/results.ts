@@ -180,7 +180,8 @@ export function mergeTickerSearchResultItems(
   fallbackItems.forEach(addItem);
   if (merged.length === 0) return rankedItems.length > 0 ? rankedItems : fallbackItems;
 
-  return merged.map((item) => isExactTickerResultMatch(item, query) && item.category !== "Saved"
+  const collision = merged.find((item) => item.nameCollisionHint);
+  return merged.map((item) => isExactTickerResultMatch(item, query) && item.category !== "Saved" && (!collision || item === collision)
       ? { ...item, category: "Exact Match" }
       : item);
 }
@@ -289,7 +290,9 @@ export function mergePlainRootTickerResults(
     const literal = (item: ResultItem) => isLiteralTickerResult(item, query);
     candidates.sort((left, right) => Number(literal(right)) - Number(literal(left)));
   }
-  const instruments = pickRootInstruments(candidates, isExact, new Set(shown), namedForWord);
+  const named = candidates.filter((item) => item.category === "Name Match");
+  const instruments = [...named, ...pickRootInstruments(candidates.filter((item) => !named.includes(item)), isExact, new Set(shown), namedForWord)]
+    .slice(0, ROOT_INSTRUMENTS_LIMIT);
   const commandNamed = wordNamesCommand(query, rootItems);
   rootItems = leadWithNamedCommands(query, rootItems);
   if (instruments.length === 0) {
@@ -300,15 +303,18 @@ export function mergePlainRootTickerResults(
   // A listing that stopped trading is still the one its symbol names (SIVB, TWTR), unless a live listing
   // answers it too or the word names one of the bar's commands ("full", not EQ FULL of 2016): then it goes last.
   const live = instruments.filter((item) => isExact(item) && !item.stoppedTrading);
-  const exact = live.length > 0 || commandNamed ? live : instruments.filter(isExact);
+  const exactRows = live.length > 0 || commandNamed ? live : instruments.filter(isExact);
+  const collision = exactRows.find((item) => item.nameCollisionHint);
+  const exact = collision ? [collision] : exactRows;
   // `AAPL GY` names a listing search does not have, `700.HK` nearly names one: the row it was read from is offered.
   const meant = reading && exact.length === 0
     ? instruments.find((item) => reading.meant(item) && !item.stoppedTrading)
       ?? candidates.find((item) => reading.meant(item) && !item.stoppedTrading)
     : undefined;
-  const rest = instruments.filter((item) => !exact.includes(item) && item !== meant);
+  const rest = instruments.filter((item) => !exact.includes(item) && !named.includes(item) && item !== meant);
   return [
     ...exact.map((item) => ({ ...item, category: "Exact Match" })),
+    ...named,
     ...meant ? [{ ...meant, category: DID_YOU_MEAN_CATEGORY }] : [],
     ...rootItems,
     ...[...rest.filter((item) => !item.stoppedTrading), ...rest.filter((item) => item.stoppedTrading)]
@@ -317,7 +323,7 @@ export function mergePlainRootTickerResults(
 }
 
 export function mergeShortcutTickerResults(query: string, tickerItems: ResultItem[], shortcutItems: ResultItem[]): ResultItem[] {
-  const exact = tickerItems.filter((item) => isLiteralTickerResult(item, query));
+  const exact = tickerItems.filter((item) => isLiteralTickerResult(item, query) || item.category === "Name Match");
   const merged = mergePlainRootTickerResults(query, exact, shortcutItems);
   const shortcut = shortcutItems.find((item) => exactFunctionShortcut(query, item));
   if (!shortcut) return merged;
