@@ -652,7 +652,8 @@ async function resolveTickerSymbol(
   const withHint = async (resolution: ResolvedTickerSearch, exact: TickerSearchCandidate | undefined,
     rows?: TickerSearchCandidate[]): Promise<ResolvedTickerSearch> => {
     if (!checkCollision || !exact) return resolution;
-    const searched = rows ? null : await searchProviderResults(dataProvider, symbol, searchContext).catch(() => null);
+    const searched = rows ? null : await searchProviderResults(dataProvider, symbol,
+      { ...searchContext, limit: Math.max(searchContext?.limit ?? 0, LISTING_SEARCH_LIMIT) }).catch(() => null);
     const candidates = rows ?? (searched ? createProviderTickerSearchCandidates(searched.results, tickers) : []);
     const match = await largerTickerNameMatch(symbol, exact, candidates, dataProvider);
     return match ? { ...resolution, nameCollisionHint: match.hint } : resolution;

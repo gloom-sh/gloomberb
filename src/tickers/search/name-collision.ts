@@ -78,9 +78,10 @@ export async function largerTickerNameMatch(
   const lessFormal = legalForm(fullName) ? fullName.replace(/\s+\S+$/, "") : fullName;
   const alternativeName = shortName.toUpperCase() !== typed ? shortName
     : lessFormal.toUpperCase() !== typed ? lessFormal : fullName;
-  const alternativeKey = `${parsePublicTickerKey(alternative.symbol).symbol}:${candidateExchange(alternative)}`;
+  const listings = second ? [alternative, second] : [alternative];
+  const listingKeys = listings.map((row) => `${parsePublicTickerKey(row.symbol).symbol}:${candidateExchange(row)}`);
   return {
-    listings: second ? [alternative, second] : [alternative],
-    hint: `${typed}: ${shortCompanyName(exactName)} (${candidateExchange(exact)}); ${alternativeName}: ${alternativeKey}`,
+    listings,
+    hint: `${typed}: ${shortCompanyName(exactName)} (${candidateExchange(exact)}); ${alternativeName}: ${listingKeys.join(", ")}`,
   };
 }
