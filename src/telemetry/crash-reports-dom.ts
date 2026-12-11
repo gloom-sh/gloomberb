@@ -52,6 +52,46 @@ export function describeBrowserOs(): string {
   }
 }
 
+const BROWSER_FAMILIES = [
+  ["Edge", /\bEdg(?:e|A|iOS)?\/(\d{1,3})\b/i],
+  ["Opera", /\b(?:OPR|Opera|OPiOS)\/(\d{1,3})\b/i],
+  ["Samsung Internet", /\bSamsungBrowser\/(\d{1,3})\b/i],
+  ["Firefox", /\b(?:Firefox|FxiOS)\/(\d{1,3})\b/i],
+  ["Chrome", /\b(?:Chrome|CriOS|HeadlessChrome)\/(\d{1,3})\b/i],
+  ["Chromium", /\bChromium\/(\d{1,3})\b/i],
+  ["Safari", /\bVersion\/(\d{1,3})\b.*\bSafari\//i],
+] as const;
+
+const OS_FAMILIES = [
+  ["iOS", /\b(?:iPhone|iPad|iPod)\b/i],
+  ["Android", /\bAndroid\b/i],
+  ["Windows", /\bWindows\b/i],
+  ["macOS", /\b(?:Macintosh|Mac OS X)\b/i],
+  ["ChromeOS", /\bCrOS\b/i],
+  ["Linux", /\bLinux\b/i],
+] as const;
+
+/** Fixed labels and the browser's major version, never the raw user agent. */
+export function describeBrowserClient(
+  nav: Pick<Navigator, "userAgent"> & Partial<Pick<Navigator, "webdriver">> | undefined = globalThis.navigator,
+) {
+  const agent = nav?.userAgent ?? "";
+  let browser = "unknown";
+  for (const [family, pattern] of BROWSER_FAMILIES) {
+    const match = pattern.exec(agent);
+    if (match) {
+      browser = `${family} ${match[1]}`;
+      break;
+    }
+  }
+  const os = OS_FAMILIES.find(([, pattern]) => pattern.test(agent))?.[0] ?? "unknown";
+  const automation = /\b(?:HeadlessChrome|PhantomJS)\//i.test(agent) ? "headless-ua"
+    : nav?.webdriver === true ? "webdriver"
+    : /\b(?:Googlebot|bingbot|DuckDuckBot|Baiduspider|Bytespider|GPTBot|ClaudeBot|facebookexternalhit|Meta-ExternalAgent)\b/i.test(agent) ? "crawler-ua"
+    : "not-detected";
+  return { browser, os, automation };
+}
+
 /** Reports what escapes React: errors thrown outside a render, and promise rejections nobody handled. */
 export function installWindowCrashListeners(target: Window = window): () => void {
   const onError = (event: ErrorEvent) => {

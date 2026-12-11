@@ -8,6 +8,7 @@ import { pluginFromModule } from "../../plugins/plugin-export";
 import type { WebBundledPluginDescriptor } from "../../plugins/web-bundled";
 import type { GloomPlugin, PaneDef } from "../../types/plugin";
 import { reportCrash } from "../../telemetry/crash-reports";
+import { describeBrowserClient } from "../../telemetry/crash-reports-dom";
 import { debugLog } from "../../utils/debug-log";
 import { errorMessage } from "../../utils/errors";
 import { restartBrowserForPluginRecovery } from "./deeplink-bridge";
@@ -29,6 +30,11 @@ const RELOAD_GRACE_MS = 500;
 const RELOAD_KEY = "gloomberb.web.bundled-plugins-reloaded";
 
 type ModuleImporter = (url: string) => Promise<unknown>;
+
+interface PluginAttempt {
+  descriptor: WebBundledPluginDescriptor;
+  retryKey?: string;
+}
 
 const importModule: ModuleImporter = (url) => import(/* @vite-ignore */ url);
 
@@ -58,14 +64,16 @@ function requestModuleFetchReload(failed: boolean, host: ReloadHost): boolean {
   }
 }
 
-async function importWithRetry(url: string, load: ModuleImporter, delayMs: number): Promise<unknown> {
+async function importWithRetry(attempt: PluginAttempt, load: ModuleImporter, delayMs: number): Promise<unknown> {
+  const { url } = attempt.descriptor;
   try {
     return await load(url);
   } catch (error) {
     const message = errorMessage(error);
     if (!MODULE_FETCH_FAILURE.test(message)) throw error;
     await new Promise((resolve) => setTimeout(resolve, delayMs));
-    return load(`${url}${url.includes("?") ? "&" : "?"}retry=${Date.now()}`);
+    attempt.retryKey = `r${Date.now().toString(36)}`;
+    return load(`${url}${url.includes("?") ? "&" : "?"}retry=${attempt.retryKey}`);
   }
 }
 
@@ -101,9 +109,10 @@ export async function loadWebBundledPlugins(
   if (descriptors.length === 0) return [];
 
   const hostReady = installPluginHostModules();
-  const results = await Promise.allSettled(descriptors.map(async (descriptor) => {
+  const attempts = descriptors.map((descriptor): PluginAttempt => ({ descriptor }));
+  const results = await Promise.allSettled(attempts.map(async (attempt) => {
     await hostReady;
-    const plugin = pluginFromModule(await importWithRetry(descriptor.url, load, retryDelayMs));
+    const plugin = pluginFromModule(await importWithRetry(attempt, load, retryDelayMs));
     if (!plugin) throw new Error("Bundle did not export a valid GloomPlugin.");
     return plugin;
   }));
@@ -114,15 +123,23 @@ export async function loadWebBundledPlugins(
   }
 
   return skipDuplicatePluginIds(results.map((result, index) => {
-    const descriptor = descriptors[index]!;
+    const { descriptor, retryKey } = attempts[index]!;
     if (result.status === "fulfilled") {
       log.info(`Loaded bundled plugin: ${result.value.id} v${result.value.version ?? "0.0.0"}`);
       return { plugin: result.value, path: descriptor.url };
     }
     const error = errorMessage(result.reason);
-    const hash = descriptor.url.match(/-([a-f0-9]{16})\.js$/)?.[1];
     log.error(`Loading ${descriptor.id} failed: ${error}`);
-    reportCrash(result.reason, { kind: "plugin", plugin: descriptor.id, detail: hash ? `bundle ${hash}` : undefined });
+    const { browser, os, automation } = describeBrowserClient();
+    if (automation === "not-detected" || !retryKey || !MODULE_FETCH_FAILURE.test(error)) {
+      const hash = descriptor.url.match(/-([a-f0-9]{16})\.js(?:\?|$)/)?.[1];
+      const detail = [
+        ...(hash ? [`bundle ${hash}`] : []),
+        ...(retryKey ? [`retry=${retryKey}`] : []),
+        `browser=${browser}`, `os=${os}`, `automation=${automation}`,
+      ].join("; ");
+      reportCrash(result.reason, { kind: "plugin", plugin: descriptor.id, detail });
+    }
     return { plugin: failedPlugin(descriptor), path: descriptor.url, error };
   }));
 }
