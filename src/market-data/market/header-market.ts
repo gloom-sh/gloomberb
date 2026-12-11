@@ -1,6 +1,8 @@
 import type { HeaderMarketChoice } from "../../types/config";
 import { isRecord } from "../../utils/guards";
 
+export { hostTimeZone as systemTimeZone } from "../../utils/zoned-date-time";
+
 /** A market the header strip offers by name. */
 export interface HeaderBenchmark {
   id: string;
@@ -69,13 +71,6 @@ const ZONE_BENCHMARKS: Readonly<Record<string, string>> = {
 function defaultHeaderBenchmark(timeZone: string | null | undefined): HeaderBenchmark {
   const id = (timeZone && ZONE_BENCHMARKS[timeZone]) || DEFAULT_BENCHMARK_ID;
   return BENCHMARKS_BY_ID.get(id)!;
-}
-
-/** The zone this machine (or browser) reads local times in, as the header's default market follows it. */
-export function systemTimeZone(): string | undefined {
-  try {
-    return Intl.DateTimeFormat().resolvedOptions().timeZone || undefined;
-  } catch { /* Intentional ignore: a runtime without a zone database starts on the default benchmark. */ return undefined; }
 }
 
 /** What the header shows, resolved from the saved choice. */

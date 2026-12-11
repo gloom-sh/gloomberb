@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, test } from "bun:test";
+import { beforeEach, describe, expect, spyOn, test } from "bun:test";
 import { printCliResult, serializeCliError, serializeCliResult, type CliResultRenderOptions } from "./result";
 import { windowTextRows } from "./row-window";
 import { printCliError } from "./errors";
@@ -22,7 +22,7 @@ import type { HeadlessPaneContext } from "../types/plugin";
 import { createTestDataProvider, createTestQuote } from "../test-support/data-provider";
 import type { PaneFooterSegment } from "../components/layout/pane/footer";
 import { combinePaneFooterRegistrations, fitPaneFooterInfo, footerTimeText, hasPaneFooterContent, savedCopyFooterSegment } from "../components/layout/pane/footer/model";
-import { formatReaderSpan, formatReaderTime, parseInstant, pictureClockZone, readerClockZone, readerColumnZoneLabel, setReaderClockZone, subscribeReaderClockZone, withCellZoneLabel } from "../utils/utc-time";
+import { formatReaderSpan, formatReaderTime, parseInstant, pictureClockZone, readerClockZone, readerColumnZoneLabel, resetReaderClockHostZoneForTests, setReaderClockZone, subscribeReaderClockZone, withCellZoneLabel } from "../utils/utc-time";
 import { formatClockTime, formatDetailDate, formatShortDate } from "../utils/datetime-format";
 import { formatDayTime } from "../utils/day-format";
 import { newsTimeCell, newsTimeZoneLabel } from "../plugins/builtin/markets/news/wire/news/row";
@@ -620,6 +620,25 @@ describe("serializeCliResult", () => {
       expect(pictureClockZone()).toBe("UTC");
     } finally {
       setReaderClockZone(null);
+    }
+  });
+
+  test.each([
+    ["Etc/Unknown", "UTC", "12:00 UTC"],
+    ["", "UTC", "12:00 UTC"],
+    ["Asia/Hong_Kong", "Asia/Hong_Kong", "20:00 HKT"],
+    ["America/New_York", "America/New_York", "07:00 ET"],
+  ])("formats the reader's clock when the host reports %j", (reportedZone, expectedZone, expectedClock) => {
+    setReaderClockZone(null);
+    const options = { ...Intl.DateTimeFormat().resolvedOptions(), timeZone: reportedZone };
+    const resolvedOptions = spyOn(Intl.DateTimeFormat.prototype, "resolvedOptions").mockReturnValueOnce(options);
+    resetReaderClockHostZoneForTests();
+    try {
+      expect(formatReaderTime("2026-01-15T12:00:00Z")).toBe(`2026-01-15 ${expectedClock}`);
+      expect(readerClockZone()).toBe(expectedZone);
+    } finally {
+      resolvedOptions.mockRestore();
+      resetReaderClockHostZoneForTests();
     }
   });
 

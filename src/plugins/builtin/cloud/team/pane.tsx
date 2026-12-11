@@ -27,6 +27,7 @@ import {
   type ScrollBoxRenderable,
 } from "../../../../ui";
 import { isPlainKey } from "../../../../utils/keyboard";
+import { hostTimeZone } from "../../../../utils/zoned-date-time";
 import { usePluginAppActions, usePluginPaneState } from "../../../runtime";
 import { chatController } from "../chat/controller";
 import { SignInWall, useCloudUpgradeAction } from "../../../cloud-ui";
@@ -375,7 +376,7 @@ function parseBriefSetting(value: unknown): TeamBriefSetting | null {
 }
 
 function defaultBriefSetting(): TeamBriefSetting {
-  return { enabled: false, hour: TEAM_BRIEF_HOUR, timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC" };
+  return { enabled: false, hour: TEAM_BRIEF_HOUR, timeZone: hostTimeZone() };
 }
 
 /** The morning brief's setting for the team whose settings an owner or admin has open; null until it loads. */

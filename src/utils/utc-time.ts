@@ -1,5 +1,5 @@
 import { createListenerSet } from "./listeners";
-import { timeZoneHasSeasonLabels, timeZoneLabel, zonedDateTimeParts } from "./zoned-date-time";
+import { hostTimeZone, timeZoneHasSeasonLabels, timeZoneLabel, zonedDateTimeParts } from "./zoned-date-time";
 
 /**
  * Every time the app shows, in panes and in CLI text alike, reads on one clock: the zone the reader set
@@ -110,10 +110,14 @@ export function readerClockSetting(): string | null {
 
 let hostZone: string | undefined;
 
+export function resetReaderClockHostZoneForTests(): void {
+  hostZone = undefined;
+}
+
 /** The zone every time reads in: the one the reader set (readerClockSetting, UTC included), else the host's. */
 export function readerClockZone(): string {
   // The host's is read once: a table asks for it for every cell it draws.
-  return probeZone ?? clockZone ?? (hostZone ??= new Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC");
+  return probeZone ?? clockZone ?? (hostZone ??= hostTimeZone());
 }
 
 /** A zone the clock-header check draws a column in for a moment (`assertUtcHeaderReadsUtc`), telling no listener. */
