@@ -8,6 +8,7 @@ import { colors } from "../theme/colors";
 import { displayWidth } from "../utils/format";
 import { wrapSegmentLines } from "../utils/text-wrap";
 import { MARKDOWN_HEADING_RE, markdownListItem, parseInlineMarkdown, type MarkdownSegment } from "../utils/markdown";
+import { moveFigures } from "../utils/move-tone";
 
 export interface MarkdownTextProps {
   text: string;
@@ -34,11 +35,29 @@ export interface MarkdownTextProps {
    * numbered citations, each the square of the source chip it opens.
    */
   linkChips?: boolean;
+  /** With `linkChips`: whether a link opens anything. One that does not is drawn as a square that cannot be pressed. */
+  linkOpens?: (href: string) => boolean;
   /** Draws company logo icons inside inline ticker badges on desktop and web. */
   badgeLogos?: boolean;
+  /** Sets each figure that says a move (`+1.2%`, `fell 3%`, `0.6% lower`) in the colour of its direction. */
+  colorMoves?: boolean;
+  /** The colour of bold text, for prose whose bold lead-ins stand out of a softer body; the text's own when unset. */
+  strongColor?: string;
+  /** Desktop and web: the space over a list item that follows another line, in CSS units; none when unset. */
+  listGap?: string;
 }
 
 type LinkReading = boolean | ((href: string) => boolean);
+
+/** How a line's inline text is read: which links it holds, and what is coloured in it. */
+interface InlineReading {
+  links: LinkReading;
+  moves?: boolean;
+  strong?: string;
+}
+
+const PLAIN_READING: InlineReading = { links: false };
+const LINKS_READING: InlineReading = { links: true };
 
 /** A segment as drawn here: a heading or a table header has its own colour. */
 interface StyledSegment extends MarkdownSegment {
@@ -51,11 +70,43 @@ interface ParsedLine {
   indent?: number;
 }
 
-function parseInline(text: string, links: LinkReading = false): StyledSegment[] {
-  return parseInlineMarkdown(text, { links });
+/**
+ * Each figure that says a move (move-tone.ts) in the colour of its direction.
+ * A link and code keep their place in the line and are never read as figures.
+ */
+function toneMoves(segments: StyledSegment[]): StyledSegment[] {
+  const line = segments.map((segment) => (segment.link || segment.code ? " ".repeat(segment.text.length) : segment.text)).join("");
+  const figures = moveFigures(line);
+  if (figures.length === 0) return segments;
+  const toned: StyledSegment[] = [];
+  let offset = 0;
+  for (const segment of segments) {
+    const end = offset + segment.text.length;
+    let cursor = offset;
+    for (const figure of figures) {
+      if (figure.end <= cursor || figure.start >= end) continue;
+      const from = Math.max(figure.start, cursor);
+      const to = Math.min(figure.end, end);
+      if (from > cursor) toned.push({ ...segment, text: segment.text.slice(cursor - offset, from - offset) });
+      toned.push({ ...segment, text: segment.text.slice(from - offset, to - offset), color: figure.tone === "up" ? colors.positive : colors.negative });
+      cursor = to;
+    }
+    if (cursor < end) toned.push({ ...segment, text: segment.text.slice(cursor - offset) });
+    offset = end;
+  }
+  return toned;
 }
 
-function parseLine(line: string, links: LinkReading): ParsedLine {
+function parseInline(text: string, reading: InlineReading = PLAIN_READING): StyledSegment[] {
+  const parsed: StyledSegment[] = parseInlineMarkdown(text, { links: reading.links });
+  const strong = reading.strong;
+  const segments = strong
+    ? parsed.map((segment) => (segment.bold && !segment.link && !segment.code ? { ...segment, color: strong } : segment))
+    : parsed;
+  return reading.moves ? toneMoves(segments) : segments;
+}
+
+function parseLine(line: string, links: InlineReading): ParsedLine {
   const headingMatch = line.match(MARKDOWN_HEADING_RE);
   if (headingMatch) {
     return {
@@ -195,8 +246,8 @@ export function markdownLinks(text: string): Array<{ label: string; href: string
     }
   };
   for (const block of parseMarkdownBlocks(text)) {
-    if (block.kind === "line") read(parseLine(block.text, true).segments);
-    else for (const cell of [block.table.header, ...block.table.rows].flat()) read(parseInline(cell, true));
+    if (block.kind === "line") read(parseLine(block.text, LINKS_READING).segments);
+    else for (const cell of [block.table.header, ...block.table.rows].flat()) read(parseInline(cell, LINKS_READING));
   }
   return links;
 }
@@ -357,13 +408,13 @@ function layoutTableRows(
 }
 
 function headerCell(text: string, links: LinkReading): StyledSegment[] {
-  return parseInline(text, links).map((segment) => ({ ...segment, bold: true, color: colors.textDim }));
+  return parseInline(text, { links }).map((segment) => ({ ...segment, bold: true, color: colors.textDim }));
 }
 
 /** Lays a table out as padded lines that fit `lineWidth`. */
-function layoutMarkdownTable(table: MarkdownTable, lineWidth?: number, links: LinkReading = false): TableLine[] {
-  const header = table.header.map((cell) => headerCell(cell, links));
-  const body = table.rows.map((row) => row.map((cell) => parseInline(cell, links)));
+function layoutMarkdownTable(table: MarkdownTable, lineWidth?: number, reading: InlineReading = PLAIN_READING): TableLine[] {
+  const header = table.header.map((cell) => headerCell(cell, reading.links));
+  const body = table.rows.map((row) => row.map((cell) => parseInline(cell, reading)));
   const align = table.header.map((_, column) => columnAlign(table, column));
   const widths = tableColumnWidths([header, ...body], lineWidth);
   if (widths) return layoutTableRows([header, ...body], widths, align);
@@ -398,13 +449,35 @@ function wrappedTextStyle() {
  * A wrapped line on the desktop and the web: a list item's later lines hang under its text rather than
  * its marker, measured in characters of its own type.
  */
-function nativeLineStyle(parsed: ParsedLine) {
-  const marker = parsed.segments[0]?.text ?? "";
-  const hang = parsed.heading || !/^([-*\u2022]|\d+\.) $/.test(marker) ? 0 : (parsed.indent ?? 0) + marker.length;
+function nativeLineStyle(parsed: ParsedLine, gapAbove?: string) {
+  const hang = nativeHang(parsed);
   return {
     ...wrappedTextStyle(),
     display: "block",
     ...(hang > 0 ? { paddingLeft: `${hang}ch`, textIndent: `-${hang}ch` } : {}),
+    ...(gapAbove ? { marginTop: gapAbove } : {}),
+  } as const;
+}
+
+/** The characters a list item's later lines hang by: its indent and its marker. None for any other line. */
+function nativeHang(parsed: ParsedLine): number {
+  const marker = parsed.segments[0]?.text ?? "";
+  return parsed.heading || !/^([-*\u2022]|\d+\.) $/.test(marker) ? 0 : (parsed.indent ?? 0) + marker.length;
+}
+
+/**
+ * Desktop and web: the box a list item's marker sits in, as wide as the hang
+ * in characters. A proportional face draws `\u2022 ` narrower than two of its
+ * characters, so without the box the first line would start left of the lines
+ * that hang under it.
+ */
+function markerBoxStyle(indent: number, marker: string) {
+  return {
+    display: "inline-block",
+    width: `${marker.length}ch`,
+    marginLeft: indent > 0 ? `${indent}ch` : undefined,
+    textIndent: 0,
+    whiteSpace: "pre",
   } as const;
 }
 
@@ -418,16 +491,27 @@ function wrappedInlineTextStyle() {
 /** Desktop and web: the width of the box the text sits in, beside a list marker too. */
 const NATIVE_FILL = { width: "100%", flexShrink: 1, minWidth: 0 } as const;
 
-function SegmentSpan({ segment, wrap = false, onOpenLink, linkChips = false }: {
+/** Desktop and web: a ticker's badge inside a line of text, a hairline short of the line so two lines of them stay apart. */
+const INLINE_BADGE_STYLE = {
+  display: "inline-flex",
+  verticalAlign: "middle",
+  height: "calc(var(--cell-h) - 2px)",
+  textIndent: 0,
+  whiteSpace: "pre",
+} as const;
+
+function SegmentSpan({ segment, wrap = false, onOpenLink, linkChips = false, linkOpens }: {
   segment: StyledSegment;
   wrap?: boolean;
   onOpenLink?: (href: string) => void;
   linkChips?: boolean;
+  linkOpens?: (href: string) => boolean;
 }) {
   const { nativePaneChrome } = useUiCapabilities();
   const chipHref = linkChips && onOpenLink ? segment.link : undefined;
   if (chipHref) {
-    return <PaneLinkMarker label={segment.text} native={nativePaneChrome === true} onOpen={() => onOpenLink!(chipHref)} />;
+    const opens = linkOpens ? linkOpens(chipHref) : true;
+    return <PaneLinkMarker label={segment.text} native={nativePaneChrome === true} onOpen={opens ? () => onOpenLink!(chipHref) : undefined} />;
   }
   const wrapProps = wrap
     ? {
@@ -448,7 +532,7 @@ function SegmentSpan({ segment, wrap = false, onOpenLink, linkChips = false }: {
     (segment.link ? TextAttributes.UNDERLINE : 0);
   const href = segment.link;
   // The terminal cannot press part of a line; there the pane menu lists links.
-  const linkProps = href && onOpenLink && nativePaneChrome
+  const linkProps = href && onOpenLink && nativePaneChrome && (linkOpens ? linkOpens(href) : true)
     ? {
         role: "link",
         style: { ...(wrap ? wrappedInlineTextStyle() : {}), cursor: "pointer" },
@@ -494,7 +578,9 @@ function MarkdownLine({
   onHover,
   onOpenLink,
   linkChips,
+  linkOpens,
   badgeLogos,
+  gapAbove,
 }: {
   parsed: ParsedLine;
   lineWidth?: number;
@@ -505,7 +591,10 @@ function MarkdownLine({
   onHover: (symbol: string | null) => void;
   onOpenLink?: (href: string) => void;
   linkChips?: boolean;
+  linkOpens?: (href: string) => boolean;
   badgeLogos?: boolean;
+  /** Desktop and web: the space over the line. */
+  gapAbove?: string;
 }) {
   const { nativePaneChrome } = useUiCapabilities();
   const parsed = nativePaneChrome ? readerLine(sourceLine) : sourceLine;
@@ -518,7 +607,7 @@ function MarkdownLine({
         width: nativePaneChrome ? "100%" : lineWidth,
         wrapText: true,
         wrapMode: "word",
-        style: nativePaneChrome ? nativeLineStyle(parsed) : wrappedTextStyle(),
+        style: nativePaneChrome ? nativeLineStyle(parsed, gapAbove) : wrappedTextStyle(),
         // The reading block's role (reader-text.tsx), which the pane chrome checks hold every reader to.
         ...(nativePaneChrome ? { "data-gloom-role": parsed.heading ? "reader-heading" : parsed.segments[0]?.text === "\u2022 " ? "reader-bullet" : parsed.indent === undefined ? "reader-paragraph" : undefined } : {}),
       }
@@ -551,7 +640,7 @@ function MarkdownLine({
             {hang > 0 ? (lineIndex === 0 ? indentStr : " ".repeat(hang)) : ""}
             {hang > 0 && lineIndex === 0 ? <SegmentSpan segment={marker!} onOpenLink={onOpenLink} linkChips={linkChips} /> : null}
             {line.map((segment, index) => (
-              <SegmentSpan key={index} segment={segment} onOpenLink={onOpenLink} linkChips={linkChips} />
+              <SegmentSpan key={index} segment={segment} onOpenLink={onOpenLink} linkChips={linkChips} linkOpens={linkOpens} />
             ))}
           </Text>
         ))}
@@ -559,22 +648,50 @@ function MarkdownLine({
     );
   }
 
-  if (!hasTickers) {
-    // Simple case: no tickers, render as styled text
+  if (!hasTickers || nativePaneChrome) {
+    // One wrapped line of styled text. On the desktop and the web a ticker's
+    // badge is set in it as a word is, so a sentence never breaks around one.
+    const boxed = nativePaneChrome && nativeHang(parsed) > 0 ? parsed.segments[0]! : null;
     return (
       <Text fg={textColor} {...textWrapProps}>
-        {indentStr}
-        {parsed.segments.map((segment, i) => (
-          <SegmentSpan key={i} segment={segment} wrap={shouldWrap} onOpenLink={onOpenLink} linkChips={linkChips} />
-        ))}
+        {boxed ? (
+          <Span style={markerBoxStyle(indent, boxed.text)}><SegmentSpan segment={boxed} /></Span>
+        ) : indentStr}
+        {(boxed ? parsed.segments.slice(1) : parsed.segments).map((segment, i) => {
+          if (!hasTickers) {
+            return <SegmentSpan key={i} segment={segment} wrap={shouldWrap} onOpenLink={onOpenLink} linkChips={linkChips} linkOpens={linkOpens} />;
+          }
+          return tokenizeTickerText(segment.text).map((token, tokIdx) => {
+            const entry = token.kind === "ticker" ? catalog[token.symbol] : undefined;
+            if (token.kind === "text" || !entry || entry.status === "missing") {
+              return token.value ? (
+                <SegmentSpan key={`${i}:${tokIdx}`} segment={{ ...segment, text: token.value }} wrap onOpenLink={onOpenLink} linkChips={linkChips} linkOpens={linkOpens} />
+              ) : null;
+            }
+            return (
+              <Span key={`badge:${i}:${tokIdx}:${token.symbol}`} style={INLINE_BADGE_STYLE}>
+                <InlineTickerBadge
+                  symbol={token.symbol}
+                  entry={entry}
+                  showLogo={badgeLogos}
+                  // The line's own spaces stand around the badge.
+                  trailingGap={false}
+                  hovered={hoveredSymbol === token.symbol}
+                  onHoverStart={() => onHover(token.symbol)}
+                  onHoverEnd={() => onHover(null)}
+                  onOpen={openTicker}
+                />
+              </Span>
+            );
+          });
+        })}
       </Text>
     );
   }
 
-  // Complex case: need to handle tickers within styled segments
-  // Render as a flex row to allow badge elements
+  // The terminal with tickers: a row of pieces, so a badge can sit among them.
   return (
-    <Box flexDirection="row" flexWrap="wrap" {...(nativePaneChrome ? NATIVE_FILL : lineWidth != null ? { width: lineWidth } : {})}>
+    <Box flexDirection="row" flexWrap="wrap" {...(lineWidth != null ? { width: lineWidth } : {})}>
       {indentStr ? <Text fg={textColor}>{indentStr}</Text> : null}
       {parsed.segments.map((segment, segIdx) => {
         const tokens = tokenizeTickerText(segment.text);
@@ -589,7 +706,7 @@ function MarkdownLine({
                   ? { wrapText: true, wrapMode: "word", style: wrappedTextStyle() }
                   : {})}
               >
-                <SegmentSpan segment={{ ...segment, text: token.value }} wrap={shouldWrap} onOpenLink={onOpenLink} linkChips={linkChips} />
+                <SegmentSpan segment={{ ...segment, text: token.value }} wrap={shouldWrap} onOpenLink={onOpenLink} linkChips={linkChips} linkOpens={linkOpens} />
               </Text>
             );
           }
@@ -603,7 +720,7 @@ function MarkdownLine({
                   ? { wrapText: true, wrapMode: "word", style: wrappedTextStyle() }
                   : {})}
               >
-                <SegmentSpan segment={{ ...segment, text: token.value }} wrap={shouldWrap} onOpenLink={onOpenLink} linkChips={linkChips} />
+                <SegmentSpan segment={{ ...segment, text: token.value }} wrap={shouldWrap} onOpenLink={onOpenLink} linkChips={linkChips} linkOpens={linkOpens} />
               </Text>
             );
           }
@@ -634,13 +751,21 @@ export function MarkdownText({
   onOpenLink,
   readsLink,
   linkChips,
+  linkOpens,
   badgeLogos,
+  colorMoves,
+  strongColor,
+  listGap,
   paragraphGap,
   headingStyle,
   tableStyle,
 }: MarkdownTextProps) {
   const { nativePaneChrome } = useUiCapabilities();
-  const links: LinkReading = onOpenLink === undefined ? false : readsLink ?? true;
+  const links: InlineReading = {
+    links: onOpenLink === undefined ? false : readsLink ?? true,
+    moves: colorMoves,
+    strong: strongColor,
+  };
   const [hoveredSymbol, setHoveredSymbol] = useState<string | null>(null);
   const blocks = parseMarkdownBlocks(text);
 
@@ -654,7 +779,7 @@ export function MarkdownText({
               {layoutMarkdownTable(block.table, lineWidth, links).map((line, lineIndex) => (
                 <Text key={lineIndex} fg={textColor}>
                   {line.map((segment, segmentIndex) => (
-                    <SegmentSpan key={segmentIndex} segment={segment} onOpenLink={onOpenLink} linkChips={linkChips} />
+                    <SegmentSpan key={segmentIndex} segment={segment} onOpenLink={onOpenLink} linkChips={linkChips} linkOpens={linkOpens} />
                   ))}
                 </Text>
               ))}
@@ -671,10 +796,15 @@ export function MarkdownText({
             : <Text key={index}>{" "}</Text>;
         }
         const parsed = parseLine(line, links);
+        // A list item sits a little apart from the line it follows; a blank line already sets them apart.
+        const above = blocks[index - 1];
+        const follows = above?.kind === "line" && above.text.trim() !== "";
         const markdownLine = (
           <MarkdownLine
             key={index}
             parsed={parsed}
+            gapAbove={listGap && follows && parsed.indent !== undefined ? listGap : undefined}
+            linkOpens={linkOpens}
             lineWidth={lineWidth}
             catalog={catalog}
             textColor={textColor}

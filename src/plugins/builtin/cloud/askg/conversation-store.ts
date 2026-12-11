@@ -1,4 +1,5 @@
 import type {
+  ASKGConversationDetail,
   ASKGConversationSummary,
   ASKGTransport,
 } from "../../../../api-client/askg";
@@ -32,11 +33,24 @@ function describeError(error: unknown): string {
   return error instanceof Error ? error.message : "Conversations unavailable.";
 }
 
+/** How many transcripts stay in memory, so going back to one shows it without a round trip. */
+const KEPT_TRANSCRIPTS = 12;
+
+/** A transcript read with its panes is not the one read without them. */
+const transcriptKey = (id: string, panes: boolean) => `${panes ? "p" : "t"}:${id}`;
+
+/** Whether two reads of a conversation hold the same messages, so the one on screen can stay. */
+export function sameTranscript(a: ASKGConversationDetail, b: ASKGConversationDetail): boolean {
+  return a.messages.length === b.messages.length && JSON.stringify(a.messages) === JSON.stringify(b.messages);
+}
+
 /** The conversations the sidebar lists, and how wide it was dragged. */
 class ASKGConversationListStore extends SidebarWidthSnapshotStore<ASKGConversationListSnapshot> {
   private session: { transport: ASKGTransport; signal: AbortSignal } | null = null;
   private inFlight: Promise<void> | null = null;
   private openConversationId: string | null = null;
+  private readonly transcripts = new Map<string, ASKGConversationDetail>();
+  private readonly transcriptReads = new Map<string, Promise<ASKGConversationDetail | null>>();
 
   constructor() {
     super(EMPTY, WIDTH_STATE_KEY);
@@ -51,6 +65,8 @@ class ASKGConversationListStore extends SidebarWidthSnapshotStore<ASKGConversati
     this.session = signal ? { transport, signal } : null;
     this.inFlight = null;
     this.openConversationId = null;
+    this.transcripts.clear();
+    this.transcriptReads.clear();
     this.update({ ...EMPTY, width: this.snapshot.width });
   }
 
@@ -116,6 +132,7 @@ class ASKGConversationListStore extends SidebarWidthSnapshotStore<ASKGConversati
     const session = this.session;
     if (!session || session.signal.aborted) return;
     if (this.openConversationId === id) this.openConversationId = null;
+    this.forgetTranscript(id);
     const previous = this.snapshot.conversations;
     this.remove(id);
     try {
@@ -169,6 +186,68 @@ class ASKGConversationListStore extends SidebarWidthSnapshotStore<ASKGConversati
     // A conversation deleted since is not brought back.
     if (this.snapshot.loaded && !this.snapshot.conversations.some((conversation) => conversation.id === id)) return null;
     return id;
+  }
+
+  /** The transcript last read for a conversation while it is still in memory: what a return to it shows at once. */
+  keptTranscript(id: string, panes: boolean): ASKGConversationDetail | null {
+    if (!this.session || this.session.signal.aborted) return null;
+    const key = transcriptKey(id, panes);
+    const kept = this.transcripts.get(key);
+    if (!kept) return null;
+    // The ones gone back to are the ones kept longest.
+    this.transcripts.delete(key);
+    this.transcripts.set(key, kept);
+    return kept;
+  }
+
+  /**
+   * Reads a transcript and keeps it. A read already out for the conversation is shared, so a row read ahead
+   * under the pointer and pressed a moment later costs one request.
+   */
+  readTranscript(id: string, panes: boolean): Promise<ASKGConversationDetail | null> {
+    const session = this.session;
+    if (!session || session.signal.aborted) return Promise.reject(new Error("Conversations unavailable."));
+    const key = transcriptKey(id, panes);
+    const out = this.transcriptReads.get(key);
+    if (out) return out;
+    const read: Promise<ASKGConversationDetail | null> = session.transport
+      .loadConversation(id, { panes, signal: session.signal })
+      .then((detail) => {
+        // A read a question has overtaken (`forgetTranscript`) is handed back and not kept.
+        if (this.session !== session || this.transcriptReads.get(key) !== read) return detail;
+        if (detail) this.keepTranscript(key, detail);
+        else this.transcripts.delete(key);
+        return detail;
+      })
+      .finally(() => {
+        if (this.transcriptReads.get(key) === read) this.transcriptReads.delete(key);
+      });
+    this.transcriptReads.set(key, read);
+    return read;
+  }
+
+  /** Reads a transcript the person is about to open, unless it is here. A read that fails says so when the row is pressed. */
+  readAhead(id: string, panes: boolean): void {
+    if (!this.session || this.session.signal.aborted || this.transcripts.has(transcriptKey(id, panes))) return;
+    this.readTranscript(id, panes).catch(() => undefined);
+  }
+
+  /** Drops what is kept of a conversation: a question asked in it made that stale. */
+  forgetTranscript(id: string): void {
+    for (const panes of [true, false]) {
+      const key = transcriptKey(id, panes);
+      this.transcripts.delete(key);
+      this.transcriptReads.delete(key);
+    }
+  }
+
+  private keepTranscript(key: string, detail: ASKGConversationDetail): void {
+    this.transcripts.delete(key);
+    this.transcripts.set(key, detail);
+    for (const oldest of this.transcripts.keys()) {
+      if (this.transcripts.size <= KEPT_TRANSCRIPTS) break;
+      this.transcripts.delete(oldest);
+    }
   }
 
   private replace(

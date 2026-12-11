@@ -22,6 +22,7 @@ import { Box, Span, Text, TextAttributes, useUiCapabilities, type BoxRenderable 
 import { useMeasuredCells } from "../../../../ui/measured-cells";
 import { displayWidth } from "../../../../utils/format";
 import { ANSWER_BLOCK_INSET_CELLS, AnswerBlock, AnswerKpiTiles } from "./answer-block";
+import { ASK_DATA_FACE, ASK_PROSE_STYLE, useAskFullView } from "./full-view-layout";
 import type { ASKGTurnArtifacts } from "./model";
 import type { ASKGAnswerSegment } from "./placed-blocks";
 import { artifactUrlDestination } from "./artifacts";
@@ -36,6 +37,10 @@ const MAX_CHARTS = 4;
 const MAX_TABLES = 3;
 const COLLAPSED_TABLE_ROWS = 8;
 const COLLAPSED_EXCERPT_CHARS = 340;
+/** Desktop and web: a quote folds to about two lines of the column, and a group of more than three to its first two. */
+const FOLDED_EXCERPT_CHARS = 230;
+const FOLD_EXCERPTS_OVER = 3;
+const FOLDED_EXCERPTS = 2;
 const ISO_DAY_RE = /^(\d{4}-\d{2}-\d{2})/;
 const ISO_MONTH_RE = /^(\d{4}-\d{2})$/;
 
@@ -80,23 +85,52 @@ function stripTags(raw: string): string {
   return raw.replace(/<[^>]+>/g, "");
 }
 
-function renderHighlightedSegments(raw: string, highlightColor: string) {
-  const parts = raw.split(/(<mark>[\s\S]*?<\/mark>)/gi);
-  return parts.map((part, index) => {
-    if (!part) return null;
+/**
+ * Desktop and web: a span inside a wrapped line. A span is laid out as a box
+ * of its own unless told otherwise, and a box does not break: a quote ran off
+ * its card's edge, and a marked phrase dropped onto a line of its own.
+ */
+const INLINE_WRAP_STYLE = { display: "inline", whiteSpace: "pre-wrap", overflowWrap: "anywhere", minWidth: 0 } as const;
+
+const MARK_RE = /(<mark>[\s\S]*?<\/mark>)/gi;
+
+/** A quote as its plain parts and its marked ones, tags gone. */
+function excerptParts(raw: string): Array<{ text: string; marked: boolean }> {
+  const parts: Array<{ text: string; marked: boolean }> = [];
+  for (const part of raw.split(MARK_RE)) {
+    if (!part) continue;
     const match = /^<mark>([\s\S]*?)<\/mark>$/i.exec(part);
-    if (match) {
-      const inner = stripTags(match[1] ?? "").trim();
-      if (!inner) return null;
-      return (
-        <Span key={index} fg={highlightColor} attributes={TextAttributes.BOLD}>
-          {inner}
-        </Span>
-      );
+    const text = match ? stripTags(match[1] ?? "").trim() : stripTags(part);
+    if (text) parts.push({ text, marked: !!match });
+  }
+  return parts;
+}
+
+/** The parts of a quote up to `budget` characters, cut at a word and never inside a marked phrase's tags. */
+function foldedParts(parts: ReadonlyArray<{ text: string; marked: boolean }>, budget: number): Array<{ text: string; marked: boolean }> {
+  const kept: Array<{ text: string; marked: boolean }> = [];
+  let room = budget;
+  for (const part of parts) {
+    if (part.text.length <= room) {
+      kept.push(part);
+      room -= part.text.length;
+      continue;
     }
-    const clean = stripTags(part);
-    return clean ? <Span key={index}>{clean}</Span> : null;
-  });
+    const cut = part.text.slice(0, room);
+    const atWord = cut.lastIndexOf(" ");
+    const text = (atWord > room / 2 ? cut.slice(0, atWord) : cut).trimEnd();
+    if (text) kept.push({ text, marked: part.marked });
+    break;
+  }
+  return kept;
+}
+
+function renderHighlightedSegments(raw: string, highlightColor: string) {
+  return excerptParts(raw).map((part, index) => (part.marked ? (
+    <Span key={index} fg={highlightColor} attributes={TextAttributes.BOLD}>
+      {part.text}
+    </Span>
+  ) : <Span key={index}>{part.text}</Span>));
 }
 
 /**
@@ -489,6 +523,7 @@ function ArtifactTableCard({
   );
 }
 
+/** Terminal: one quoted passage, a heavy rule down its first column. */
 function ArtifactExcerptCard({
   item,
   width,
@@ -499,7 +534,6 @@ function ArtifactExcerptCard({
   openTicker: (symbol: string) => void;
 }) {
   const colors = useThemeColors();
-  const desktop = useUiCapabilities().nativePaneChrome === true;
   const [expanded, setExpanded] = useState(false);
 
   const plainLength = stripTags(item.excerpt).length;
@@ -509,19 +543,19 @@ function ArtifactExcerptCard({
     : item.excerpt;
   const dayText = item.date ? item.date.slice(0, 10) : null;
   const destination = artifactUrlDestination(item.url);
+  const textWidth = Math.max(20, width - 3);
 
   return (
     <Box
       flexDirection="column"
       gap={0}
       data-gloom-role="askg-artifact-excerpt"
-      style={desktop ? quoteBlockStyle() : undefined}
-      border={desktop ? undefined : ["left"]}
-      borderStyle={desktop ? undefined : "heavy"}
-      borderColor={desktop ? undefined : colors.borderFocused}
-      backgroundColor={desktop ? undefined : terminalAccentTint(colors)}
-      paddingLeft={desktop ? undefined : 1}
-      paddingRight={desktop ? undefined : 1}
+      border={["left"]}
+      borderStyle="heavy"
+      borderColor={colors.borderFocused}
+      backgroundColor={terminalAccentTint(colors)}
+      paddingLeft={1}
+      paddingRight={1}
     >
       <Box flexDirection="row" flexWrap="wrap" alignItems="center" justifyContent="space-between" gap={1}>
         <Box flexDirection="row" flexWrap="wrap" alignItems="center" gap={1}>
@@ -547,11 +581,11 @@ function ArtifactExcerptCard({
         </Box>
       </Box>
       {item.title ? (
-        <Text fg={colors.textBright} attributes={TextAttributes.BOLD} wrapText wrapMode="word" width={desktop ? "100%" : Math.max(20, width - 3)}>
+        <Text fg={colors.textBright} attributes={TextAttributes.BOLD} wrapText wrapMode="word" width={textWidth}>
           {item.title}
         </Text>
       ) : null}
-      <Text fg={colors.text} wrapText wrapMode="word" width={desktop ? "100%" : Math.max(20, width - 3)}>
+      <Text fg={colors.text} wrapText wrapMode="word" width={textWidth}>
         {renderHighlightedSegments(shownText, colors.warning)}
       </Text>
       {isLong ? (
@@ -562,6 +596,131 @@ function ArtifactExcerptCard({
             compact
             onPress={() => setExpanded((prev) => !prev)}
           />
+        </Box>
+      ) : null}
+    </Box>
+  );
+}
+
+// Desktop and web: quoted passages as one block, a quote's rule down its left edge and a hairline between the passages.
+const EXCERPTS_STYLE = { ...quoteBlockStyle(), padding: 0, minWidth: 0 } as const;
+const EXCERPT_ROW_STYLE = { padding: "var(--gloom-space-sm) var(--gloom-space-md)", gap: "var(--gloom-space-xs)", boxSizing: "border-box", minWidth: 0 } as const;
+const EXCERPT_RULE_STYLE = { borderTop: "1px solid var(--gloom-hairline)" } as const;
+const EXCERPT_FOOT_STYLE = { ...EXCERPT_RULE_STYLE, padding: "var(--gloom-space-xs) var(--gloom-space-md)", boxSizing: "border-box" } as const;
+/** What a passage says, in the type of the prose it bears out; its source, kind and day stay in the app's face over it. */
+const EXCERPT_TEXT_STYLE = { display: "block", minWidth: 0, whiteSpace: "pre-wrap", overflowWrap: "anywhere", lineHeight: 1.5 } as const;
+
+function hostLabel(hostname: string): string {
+  return hostname.replace(/^www\./, "");
+}
+
+/** Desktop and web: one quoted passage in the block: where it is from, its title, then what it says. */
+function ExcerptRow({
+  item,
+  first,
+  openTicker,
+}: {
+  item: ASKGArtifactExcerptItem;
+  first: boolean;
+  openTicker: (symbol: string) => void;
+}) {
+  const colors = useThemeColors();
+  const fullView = useAskFullView();
+  const [expanded, setExpanded] = useState(false);
+  const parts = useMemo(() => excerptParts(item.excerpt), [item.excerpt]);
+  const length = parts.reduce((sum, part) => sum + part.text.length, 0);
+  // A quote a few words over the fold is shown whole rather than cut for them.
+  const isLong = length > FOLDED_EXCERPT_CHARS + 40;
+  const shown = isLong && !expanded ? foldedParts(parts, FOLDED_EXCERPT_CHARS) : parts;
+  const dayText = item.date ? item.date.slice(0, 10) : null;
+  const destination = artifactUrlDestination(item.url);
+  const textStyle = fullView ? { ...ASK_PROSE_STYLE, ...EXCERPT_TEXT_STYLE } : EXCERPT_TEXT_STYLE;
+  return (
+    <Box
+      flexDirection="column"
+      flexShrink={0}
+      data-gloom-role="askg-artifact-excerpt"
+      style={first ? EXCERPT_ROW_STYLE : { ...EXCERPT_ROW_STYLE, ...EXCERPT_RULE_STYLE }}
+    >
+      <Box flexDirection="row" flexWrap="wrap" alignItems="center" justifyContent="space-between" gap={1} style={ASK_DATA_FACE}>
+        <Box flexDirection="row" flexWrap="wrap" alignItems="center" gap={1} minWidth={0}>
+          {item.ticker || item.companyName ? (
+            <CompanyBadge symbol={item.ticker} name={item.companyName} onOpen={openTicker} />
+          ) : null}
+          {item.docType ? <Badge label={item.docType} variant="subtle" /> : null}
+          {dayText ? <Text fg={colors.textMuted}>{dayText}</Text> : null}
+        </Box>
+        {destination ? (
+          <Button label={hostLabel(destination.hostname)} variant="ghost" compact onPress={() => openUrl(destination.url)} />
+        ) : null}
+      </Box>
+      {item.title ? (
+        <Text fg={colors.textBright} attributes={TextAttributes.BOLD} wrapText wrapMode="word" style={textStyle}>
+          {item.title}
+        </Text>
+      ) : null}
+      <Text fg={colors.textDim} wrapText wrapMode="word" style={textStyle}>
+        {shown.map((part, index) => (
+          <Span
+            key={index}
+            fg={part.marked ? colors.warning : undefined}
+            attributes={part.marked ? TextAttributes.BOLD : undefined}
+            wrapText
+            wrapMode="word"
+            style={INLINE_WRAP_STYLE}
+          >
+            {part.text}
+          </Span>
+        ))}
+        {isLong && !expanded ? "\u2026" : null}
+      </Text>
+      {isLong ? (
+        <Box flexDirection="row">
+          <Button
+            label={expanded ? "Collapse quote" : "Read full quote"}
+            variant="ghost"
+            compact
+            onPress={() => setExpanded((prev) => !prev)}
+          />
+        </Box>
+      ) : null}
+    </Box>
+  );
+}
+
+/**
+ * The passages an answer quotes. The desktop and the web set them as one
+ * block that folds past three to its first two; the terminal keeps a card each.
+ */
+function Excerpts({
+  items,
+  width,
+  openTicker,
+}: {
+  items: readonly ASKGArtifactExcerptItem[];
+  width: number;
+  openTicker: (symbol: string) => void;
+}) {
+  const colors = useThemeColors();
+  const desktop = useUiCapabilities().nativePaneChrome === true;
+  const [all, setAll] = useState(false);
+  if (!desktop) {
+    return <>{items.map((item) => <ArtifactExcerptCard key={item.id} item={item} width={width} openTicker={openTicker} />)}</>;
+  }
+  const folds = items.length > FOLD_EXCERPTS_OVER;
+  const shown = folds && !all ? items.slice(0, FOLDED_EXCERPTS) : items;
+  return (
+    <Box flexDirection="column" flexShrink={0} data-gloom-role="askg-excerpts" style={EXCERPTS_STYLE}>
+      {shown.map((item, index) => <ExcerptRow key={item.id} item={item} first={index === 0} openTicker={openTicker} />)}
+      {folds ? (
+        <Box flexDirection="row" alignItems="center" justifyContent="space-between" style={EXCERPT_FOOT_STYLE}>
+          <Button
+            label={all ? "Show fewer" : `Show ${items.length - FOLDED_EXCERPTS} more`}
+            variant="ghost"
+            compact
+            onPress={() => setAll((previous) => !previous)}
+          />
+          <Text fg={colors.textMuted} selectable={false}>{`${items.length} quotes`}</Text>
         </Box>
       ) : null}
     </Box>
@@ -617,9 +776,7 @@ export function PlacedBlock({
   }
   return (
     <Box flexDirection="column" gap={1} paddingTop={1} data-gloom-role="askg-placed-excerpts">
-      {segment.excerpts.flatMap((group) => group.items).map((item) => (
-        <ArtifactExcerptCard key={item.id} item={item} width={width} openTicker={openTicker} />
-      ))}
+      <Excerpts items={segment.excerpts.flatMap((group) => group.items)} width={width} openTicker={openTicker} />
     </Box>
   );
 }
@@ -656,9 +813,7 @@ export function AnswerArtifacts({
       {excerptItems.length > 0 ? (
         <Box flexDirection="column" gap={1} paddingTop={1}>
           <SectionHeading title="Quoted sources" />
-          {excerptItems.map((item) => (
-            <ArtifactExcerptCard key={item.id} item={item} width={width} openTicker={openTicker} />
-          ))}
+          <Excerpts items={excerptItems} width={width} openTicker={openTicker} />
         </Box>
       ) : null}
     </Box>

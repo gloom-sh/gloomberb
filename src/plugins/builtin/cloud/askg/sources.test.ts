@@ -83,9 +83,10 @@ describe("answer sources, one per pane they open", () => {
     ])], resolver);
     expect(chips(sources!)).toEqual(["1 [3,5,4]: CALLS HSBC --quarter 2026Q3", "2 [7]: news.stories", "3 [8]: news.stories"]);
     expect(shared(answer, sources!)).toBe("Margins [1, 2]; buybacks [1] and [1] [2]; dividend [3][1].");
+    // A source that opens nothing is a square too, under a link that is not pressed.
     expect(linkCitations(answer, sources!)).toBe(
-      "Margins [ 1 ](gloom-source:1)\\[2\\]; buybacks [ 1 ](gloom-source:1) and [ 1 ](gloom-source:1) [2]; "
-      + "dividend [3][ 1 ](gloom-source:1).",
+      "Margins [ 1 ](gloom-source:1)[ 2 ](gloom-cited:2); buybacks [ 1 ](gloom-source:1) and [ 1 ](gloom-source:1) [ 2 ](gloom-cited:2); "
+      + "dividend [ 3 ](gloom-cited:3)[ 1 ](gloom-source:1).",
     );
   });
 

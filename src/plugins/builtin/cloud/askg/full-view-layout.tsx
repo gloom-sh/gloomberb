@@ -1,4 +1,4 @@
-import { createContext, useContext, type ReactNode } from "react";
+import { createContext, useContext, useEffect, useRef, type ReactNode } from "react";
 import type { ASKGConversationSummary } from "../../../../api-client/askg";
 import { Button, Icon, IconButton } from "../../../../components";
 import { NATIVE_CLIP_STYLE } from "../../../../components/ui/clip-style";
@@ -55,6 +55,9 @@ const ASK_LINE_HEIGHT = DESKTOP_LINE_HEIGHT + 0.1;
 
 /** Reading type, for what was answered; every block, row and control keeps the app's size. */
 export const ASK_PROSE_STYLE = { ...ASK_READING_FACE, fontSize: READER_COLUMN_FONT, "--cell-h": `${ASK_LINE_HEIGHT}em` } as const;
+
+/** The space over a list item of an answer, so each point reads as one. */
+export const ASK_LIST_GAP = "var(--gloom-space-sm)";
 
 /** A heading inside an answer: one size over its prose. */
 export const ASK_HEADING_STYLE = {
@@ -177,6 +180,9 @@ export function askRailGroup(
   return "Earlier";
 }
 
+/** How long the pointer stays on a row before its conversation is read ahead. */
+const RAIL_REST_MS = 60;
+
 /**
  * The conversations, newest first under the day they were last used, with a
  * new one started from the top. A row opens on a press and offers its delete
@@ -191,6 +197,7 @@ export function AskRail({
   onEditProfile,
   onNew,
   onOpen,
+  onRest,
   onDelete,
   onPress,
 }: {
@@ -204,6 +211,8 @@ export function AskRail({
   onEditProfile: () => void;
   onNew: () => void;
   onOpen: (conversationId: string) => void;
+  /** The pointer came to rest on a row: the one most likely opened next. */
+  onRest: (conversationId: string) => void;
   onDelete: (conversationId: string) => void;
   /** A press anywhere on the rail, before what it lands on acts. */
   onPress: () => void;
@@ -212,6 +221,15 @@ export function AskRail({
   useReaderClockZone();
   const now = Date.now();
   let lastGroup: string | null = null;
+  // A pointer crossing the list on its way elsewhere rests on nothing.
+  const restTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const rest = (conversationId: string | null) => {
+    if (restTimer.current) clearTimeout(restTimer.current);
+    restTimer.current = conversationId ? setTimeout(() => onRest(conversationId), RAIL_REST_MS) : null;
+  };
+  useEffect(() => () => {
+    if (restTimer.current) clearTimeout(restTimer.current);
+  }, []);
   return (
     <Box
       flexDirection="column"
@@ -249,6 +267,8 @@ export function AskRail({
                 hoverBackgroundColor={cursor ? undefined : "var(--gloom-hover-fill)"}
                 style={RAIL_ROW_STYLE}
                 onMouseDown={() => onOpen(conversation.id)}
+                onMouseOver={() => rest(conversation.id)}
+                onMouseOut={() => rest(null)}
               >
                 <Text
                   fg={cursor ? colors.selectedText : open ? colors.textBright : colors.text}

@@ -2,7 +2,7 @@ import { Button, Icon, IconButton } from "../../../../components";
 import { CompanyLogoMark } from "../../../../components/company-logo";
 import { NATIVE_CLIP_STYLE } from "../../../../components/ui/clip-style";
 import { useThemeColors } from "../../../../theme/theme-context";
-import { Box, Text, TextAttributes } from "../../../../ui";
+import { Box, Span, Text, TextAttributes } from "../../../../ui";
 import { ASK_CARD_STYLE, ASK_DATA_FACE, ASK_LABEL_STYLE } from "./full-view-layout";
 import type { ASKGSignal, AskTie } from "./signals";
 import type { AskStarter } from "./starters";
@@ -23,7 +23,24 @@ const GRID_STYLE = { display: "grid", gridTemplateColumns: "repeat(2, minmax(0, 
 const CARD_STYLE = { ...ASK_CARD_STYLE, padding: "var(--gloom-space-md)", gap: "var(--gloom-space-xs)", cursor: "pointer", minWidth: 0 } as const;
 const CARD_HOVER = "color-mix(in srgb, var(--gloom-surface-raised) 92%, var(--gloom-text-bright))";
 const NAME_STYLE = { ...NATIVE_CLIP_STYLE, flex: "0 1 auto", fontSize: "var(--gloom-type-body)" } as const;
-const LINE_STYLE = { ...ASK_DATA_FACE, display: "block", lineHeight: 1.55 } as const;
+/**
+ * What was found, in the tab's reading face: two lines at most. The rest of
+ * a longer line is cut with an ellipsis, and the card's hover text says it whole.
+ */
+const LINE_STYLE = {
+  display: "-webkit-box",
+  WebkitBoxOrient: "vertical",
+  WebkitLineClamp: 2,
+  overflow: "hidden",
+  lineHeight: 1.5,
+  minWidth: 0,
+} as const;
+/** The arrow of a finding, in the line it qualifies: which way the finding points, not the price. */
+const ARROW_STYLE = { ...ASK_DATA_FACE, display: "inline", whiteSpace: "pre" } as const;
+/** The price move beside the name: whose it is gives way before the name does when the row is short. */
+const MOVE_STYLE = { gap: "var(--gloom-space-xs)", minWidth: 0, flex: "0 4 auto" } as const;
+const MOVE_WHOSE_STYLE = { ...NATIVE_CLIP_STYLE, flex: "0 1 auto", minWidth: "4ch" } as const;
+const MOVE_FIGURE_STYLE = { ...ASK_DATA_FACE, flexShrink: 0 } as const;
 const STARTER_STYLE = { ...CARD_STYLE, gap: "var(--gloom-space-sm)" } as const;
 const STARTER_WORDS_STYLE = { flex: "1 1 auto", minWidth: 0, gap: "var(--gloom-space-xs)" } as const;
 const STARTER_TITLE_STYLE = { display: "block", fontSize: "var(--gloom-type-body)", lineHeight: 1.45 } as const;
@@ -88,6 +105,7 @@ function SignalCard({ signal, onAsk, onUnlock }: {
 }) {
   const colors = useThemeColors();
   const locked = signal.locked;
+  const move = signal.move;
   return (
     <Box
       flexDirection="column"
@@ -111,13 +129,30 @@ function SignalCard({ signal, onAsk, onUnlock }: {
             <Icon name="lock" size={11} color="var(--gloom-locked)" />
             <Text fg="var(--gloom-locked)" selectable={false} style={ASK_DATA_FACE}>{PLAN_NAMES[locked]}</Text>
           </Box>
-        ) : signal.direction === "flat" ? null : (
-          <Text fg={signal.direction === "up" ? colors.positive : colors.negative} attributes={TextAttributes.BOLD} selectable={false} style={ASK_DATA_FACE}>
-            {signal.direction === "up" ? "↗" : "↘"}
-          </Text>
-        )}
+        ) : move ? (
+          // The stock beside what was found about it: the price over the stretch the finding is set against.
+          <Box flexDirection="row" alignItems="center" data-gloom-role="askg-signal-move" style={MOVE_STYLE}>
+            {move.whose ? <Text fg={colors.textMuted} selectable={false} style={MOVE_WHOSE_STYLE}>{move.whose}</Text> : null}
+            <Text
+              fg={move.direction === "up" ? colors.positive : move.direction === "down" ? colors.negative : colors.textDim}
+              attributes={TextAttributes.BOLD}
+              selectable={false}
+              style={MOVE_FIGURE_STYLE}
+            >
+              {move.text}
+            </Text>
+            <Text fg={colors.textMuted} selectable={false} style={MOVE_FIGURE_STYLE}>{move.over}</Text>
+          </Box>
+        ) : null}
       </Box>
-      <Text fg={colors.textDim} wrapText selectable={false} style={LINE_STYLE}>{signal.line}</Text>
+      <Text fg={colors.text} wrapText selectable={false} style={LINE_STYLE} title={signal.line}>
+        {locked || signal.direction === "flat" ? null : (
+          <Span fg={signal.direction === "up" ? colors.positive : colors.negative} attributes={TextAttributes.BOLD} style={ARROW_STYLE}>
+            {signal.direction === "up" ? "↗ " : "↘ "}
+          </Span>
+        )}
+        {signal.line}
+      </Text>
     </Box>
   );
 }

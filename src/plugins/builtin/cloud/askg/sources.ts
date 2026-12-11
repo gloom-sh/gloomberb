@@ -381,16 +381,18 @@ function withoutCode(answer: string): string {
 
 /** The href a citation link carries; MarkdownText hands it back on a click. */
 export const SOURCE_LINK_SCHEME = "gloom-source:";
+/** The href of a citation whose source opens nothing: drawn as its source's number, never pressed. */
+export const CITED_LINK_SCHEME = "gloom-cited:";
 
 /** A source link in the answer's own text, `[ 9 ](gloom-source:2)`, outside code. */
-const WRITTEN_SOURCE_LINK_RE = /(?<![!\\])\[((?:\\.|[^[\]\\])*)\]\(gloom-source:([^)\s]*)\)/g;
+const WRITTEN_SOURCE_LINK_RE = /(?<![!\\])\[((?:\\.|[^[\]\\])*)\]\(gloom-(?:source|cited):([^)\s]*)\)/g;
 
 /**
  * The answer with each source link it wrote itself turned back into the citation of the source it
  * opens (`[ 9 ](gloom-source:2)` is `[2]`), or into its label when it opens none.
  */
 function withoutWrittenSourceLinks(answer: string): string {
-  if (!answer.includes(SOURCE_LINK_SCHEME)) return answer;
+  if (!answer.includes(SOURCE_LINK_SCHEME) && !answer.includes(CITED_LINK_SCHEME)) return answer;
   let result = "";
   let cursor = 0;
   for (const match of withoutCode(answer).matchAll(WRITTEN_SOURCE_LINK_RE)) {
@@ -454,22 +456,26 @@ function citationNumbers(sources: readonly ASKGAnswerSource[]): (ref: number) =>
 }
 
 /**
- * The answer with each citation that opens a pane written as a link
- * (`[ 3 ](gloom-source:3)`), which the pane draws as the square of the source
- * chip it opens, as wide as the `[3]` it stands for. A citation of a source
- * that opens nothing, or of no source at all, stays text. Either shows the
- * number of its source's chip, once.
+ * The answer with each citation of a source written as a link, which the pane
+ * draws as the square of that source's chip, as wide as the `[3]` it stands
+ * for: `[ 3 ](gloom-source:3)` when the source opens a pane, and
+ * `[ 3 ](gloom-cited:3)`, a square that is not pressed, when it opens
+ * nothing. A citation of no source at all stays text. Each shows the number
+ * of its source's chip, once.
  */
 export function linkCitations(written: string, sources: readonly ASKGAnswerSource[]): string {
   const answer = withoutWrittenSourceLinks(written);
   if (sources.length === 0) return answer;
+  const listed = new Set(sources.flatMap((source) => (source.ref !== null ? [source.ref] : [])));
   const openable = new Set(sources.flatMap((source) => (
     source.ref !== null && source.target.kind === "pane" ? [source.ref] : []
   )));
   return rewriteCitations(answer, citationNumbers(sources), (numbers) => (
-    numbers.some((number) => openable.has(number))
+    numbers.some((number) => listed.has(number))
       ? numbers.map((number) => (
-        openable.has(number) ? `[ ${number} ](${SOURCE_LINK_SCHEME}${number})` : `\\[${number}\\]`
+        listed.has(number)
+          ? `[ ${number} ](${openable.has(number) ? SOURCE_LINK_SCHEME : CITED_LINK_SCHEME}${number})`
+          : `\\[${number}\\]`
       )).join("")
       : `[${numbers.join(", ")}]`
   ));
