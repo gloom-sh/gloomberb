@@ -20,9 +20,9 @@ How to edit this file (update it in the release commit):
 ## 0.20: A faster desktop app, broker CSV imports, and safer workspaces
 
 - **A faster app that keeps your workspace.** Desktop starts about a third faster on Mac and uses less memory; panes opened in two terminal sessions both stay saved. (0.20.0, 0.20.22)
-- **Import positions from your broker's export.** For brokers Gloom does not sync, in the app or the CLI, with US, European and Asian broker files read as exported. (0.20.2, 0.20.26)
+- **Import positions from your broker's export.** For brokers Gloom does not sync, in the app or the CLI, with US, European and Asian broker files read as exported, and the base currency set in the app. (0.20.2, 0.20.26, 0.20.30)
 - **Your tickers at a glance.** A strip shows what moved, alerts that went off and earnings reported since your last visit, watchlists take named groups, and the header follows any market. (0.20.3, 0.20.16, 0.20.27)
-- **Ask Gloom shows its sources, asks before it acts, and gets its own tab.** Every figure links to its data, it asks before it presses a button, and on desktop it can take the whole window, with live panes in its answers. (0.20.2, 0.20.4, 0.20.27)
+- **Ask Gloom shows its sources, asks before it acts, and gets its own tab.** Every figure links to its data, it asks before it presses a button, and on desktop its tab is there by default, with live panes in its answers. (0.20.2, 0.20.4, 0.20.27, 0.20.30)
 - **Asian exchange filings, live.** `DISC` streams disclosures from Hong Kong, Japan, China and more, with English summaries. (0.20.24)
 
 ## 0.19: Option strategy screens, a deeper EQS, and panes that stack as tabs
