@@ -149,8 +149,8 @@ export interface FxArgs {
   request: FxRequest;
   /** The amount of `currency` to convert into `baseCurrency`; absent for a rate alone. */
   amount?: number;
-  /** One currency after an amount names no target, so it converts to USD; the answer says so. */
-  toUsdByDefault?: boolean;
+  /** One currency after an amount names no target; the answer says which target was used. */
+  targetDefaulted?: boolean;
 }
 
 /** Every form `fx` takes, for its usage line. */
@@ -170,8 +170,8 @@ function joinNameWords(args: readonly string[]): readonly string[] {
  * `1.234,5` and `1,234.5` are 1234.5. A lone comma or dot before exactly three
  * digits (`1,234`, `1.234`) is refused naming both readings, as `alerts add`
  * refuses `1,234`.
- * An amount and one currency converts to USD (`toUsdByDefault`). An amount
- * may carry a K, M or B suffix (`959.81M USD/EUR`). The error sentence
+ * An amount and one currency converts to the configured base, or to USD if
+ * the source is the base. An amount may carry a K, M or B suffix (`959.81M USD/EUR`). The error sentence
  * otherwise. Words pasted as one argument (`fx "1234.5 eur/usd "`) are read
  * as typed apart, a slash with spaces around it joining its pair.
  */
@@ -208,9 +208,10 @@ export function parseFxArgs(typedWords: readonly string[], baseCurrency: string)
     const pair = typed.length === 2 && typed.every((arg) => /^[A-Za-z]{3}$/.test(arg)) ? typed.join("/").toUpperCase() : "EUR/USD";
     return { error: `fx takes one currency or pair; got ${typed.join(" ")}. Write a pair as ${pair}, or convert an amount as fx 1234.5 ${pair}.` };
   }
-  const toUsdByDefault = codes.length === 1 && !codes[0]!.includes("/") && !isSpelledFxPair(codes[0]!);
-  const request = parseFxRequest(codes.join("/"), "USD");
+  const targetDefaulted = codes.length === 1 && !codes[0]!.includes("/") && !isSpelledFxPair(codes[0]!);
+  const request = parseFxRequest(codes.join("/"), baseCurrency);
   if ("error" in request) return request;
+  if (targetDefaulted && request.currency === request.baseCurrency) request.baseCurrency = "USD";
   // 1,234 and 1.234 could each be either reading, whatever the currency.
   let amount: number;
   try {
@@ -219,7 +220,7 @@ export function parseFxArgs(typedWords: readonly string[], baseCurrency: string)
     return { error: errorMessage(error) };
   }
   if (scaled) amount = Number((amount * scaled.factor).toPrecision(15));
-  return { request, amount, ...(toUsdByDefault ? { toUsdByDefault } : {}) };
+  return { request, amount, ...(targetDefaulted ? { targetDefaulted } : {}) };
 }
 
 const AMOUNT_SCALES: Record<string, number> = { k: 1e3, m: 1e6, b: 1e9 };
