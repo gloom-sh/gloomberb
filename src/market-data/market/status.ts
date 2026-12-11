@@ -458,7 +458,8 @@ function venueHoldsExtendedSession(quote: Quote): boolean {
 /** Extended-hours (PRE/POST/OVERNIGHT) display measured from the prior regular close, or null if absent or unsupported on the venue. */
 export function getExtendedSessionDisplay(quote: Quote | null | undefined): ExtendedSessionDisplay | null {
   if (!quote || quote.delisting || !venueHoldsExtendedSession(quote)) return null;
-  const overnight = overnightSessionDisplay(quote);
+  const cashVix = quote.symbol.trim().toUpperCase() === "^VIX";
+  const overnight = cashVix ? null : overnightSessionDisplay(quote);
   if (overnight) return overnight;
   const state = quote.marketState;
   if (state === "PRE" || state === "PREPRE") {
@@ -476,6 +477,7 @@ export function getExtendedSessionDisplay(quote: Quote | null | undefined): Exte
     }
     if (state === "PRE") return null;
   }
+  if (cashVix) return null;
   const close = completedRegularClose(quote);
   if (close == null) {
     return state === "POST" && isFiniteNumber(quote.postMarketPrice)

@@ -2,6 +2,7 @@ import type { FuturesCurvePayload } from "../../../../api-client/futures-curve";
 import { getExtendedSessionDisplay, type ExtendedSession } from "../../../../market-data/market/status";
 import { activeUsMarketSession, isAlwaysOpenExchange } from "../../../../market-data/market/freshness";
 import { getPublishedUsEquitySession } from "../../../../market-data/published-us-sessions";
+import { verifiedIndexCloseTime } from "../../../../market-data/quotes/freshness";
 import type { OptionsChain, Quote } from "../../../../types/financials";
 import { expiryIsoDate } from "../../../../utils/option-expiry";
 import { zonedWallClockToUtcMs } from "../../../../utils/zoned-date-time";
@@ -212,6 +213,12 @@ export function optionModelSpot(
   }
   return { ...latestOptionSpot(quote), observedAt: positive(quote.lastUpdated) ? quote.lastUpdated : now,
     valuationTime: optionQuoteValuationTime(chain ?? {}, now), basis: "last" };
+}
+
+export function optionHeaderSpot(quote: Quote, modelSpot: OptionModelSpot | null, now: number): OptionModelSpot | null {
+  const closeAt = quote.stale !== true ? verifiedIndexCloseTime(quote, now) : null;
+  return closeAt == null ? modelSpot
+    : { price: quote.price, observedAt: closeAt, valuationTime: closeAt, basis: "close", session: null };
 }
 
 const WEEKDAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
