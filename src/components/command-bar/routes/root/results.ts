@@ -24,7 +24,7 @@ import { isDefaultSelectable, type ResultItem } from "../../list/model";
 import { commandShortcutQuery, shortcutArgument, type parseRootShortcutIntent } from "./shortcuts";
 import type { CommandBarRoute } from "../../workflow/types";
 import { createRootCommandItemBuilder } from "./command-items";
-import { buildRootShortcutItem } from "./shortcut-items";
+import { buildRootShortcutItem, overviewResult, type OpenDescription } from "./shortcut-items";
 import { buildHelpArgumentItems } from "./help-items";
 import { buildStartHereItems } from "./start-here";
 import { showsCommandBarIntro } from "../../../../app/command-bar-intro";
@@ -96,7 +96,7 @@ export interface RootResultModelOptions {
   /** Rows from providers that answer from memory, built with the keystroke. */
   providerMatchItems?: ResultItem[];
   runDirectCommand: (command: Command, arg: string) => void;
-  runSecurityDescriptionShortcut: (query?: string) => void | Promise<void>;
+  runSecurityDescriptionShortcut: OpenDescription;
   state: AppState;
   tickerActionItems: () => ResultItem[];
 }
@@ -367,6 +367,18 @@ export function buildRootResultModel(options: RootResultModelOptions): RootResul
       }
     }
     shortcutRuns = templateItems.some((item) => !item.disabled);
+    if (rootShortcutIntent.plainLanguage && shortcutRuns && rootShortcutIntent.argText) {
+      const symbol = rootShortcutIntent.argText;
+      const comparison = rootShortcutIntent.prefix === "RV";
+      for (const item of templateItems) {
+        if (item.disabled) continue;
+        const name = rootShortcutIntent.prefix === "GP" ? "Price chart" : item.label;
+        item.label = comparison ? `Compare ${symbol.replace(",", " and ")}` : `${name} for ${symbol}`;
+      }
+      if (!comparison && availableCommands.some((command) => command.id === "security-description")) {
+        templateItems.push(overviewResult(symbol, runSecurityDescriptionShortcut));
+      }
+    }
     const codeAlone = rootQuery.trim().toUpperCase() === rootShortcutIntent.prefix;
     const relatedTemplateItems = codeAlone
       ? paneShortcutItems({
@@ -407,7 +419,7 @@ export function buildRootResultModel(options: RootResultModelOptions): RootResul
         kind: "command",
         action: () => openModeRoute("ticker-search", "", SECURITY_DESCRIPTION_SEARCH),
       });
-    } else if (match.arg) {
+    } else if (match.arg && !shortcutItem) {
       items.push(...localTickerSearchResultItems(match.arg, { limit: 6 }));
     }
   } else if (match && isCollectionCommand(match.command.id)) {
@@ -508,7 +520,7 @@ export function buildRootResultModel(options: RootResultModelOptions): RootResul
   // Text the parser can run is text a key can run, so the offer sits under the
   // match it would replay. Never the default selection: Enter still runs the
   // command itself.
-  if (bindKey && shortcutClaimedQuery && shortcutRuns && rootShortcutIntent.kind !== "ambiguous") {
+  if (bindKey && shortcutClaimedQuery && shortcutRuns && !rootShortcutIntent.plainLanguage && rootShortcutIntent.kind !== "ambiguous") {
     items.push(buildBindKeyItem(rootShortcutIntent, bindKey));
   }
   // A resolved prefix means the user is speaking the command language, so

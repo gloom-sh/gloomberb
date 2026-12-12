@@ -3,6 +3,7 @@ import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "fs/promises";
 import { join } from "path";
 import { tmpdir } from "os";
 import { claimReleaseNotes, exportConfig, importConfig, loadConfig, sanitizeLayout, saveConfig } from "./index";
+import { fitResearchGrid } from "../../../layout/research-workspace";
 import { resolveInitialAppConfig } from "../../../app/app-bootstrap-state";
 import { normalizeLoadedConfig } from "./normalize";
 import {
@@ -1483,6 +1484,13 @@ test("a fresh workspace opens in Research, preserves custom layouts and resumes 
   for (const profile of [fresh, restored]) {
     const ready = open(profile);
     expect(ready.onboardingComplete).toBe(true);
+    const saved = normalizeLoadedConfig(JSON.parse(JSON.stringify(ready)), "test").config.layout;
+    const narrow = fitResearchGrid(saved, 54, "ticker-news:research", null);
+    expect(narrow.dockRoot).toMatchObject({ tabs: { active: "ticker-news:research" } });
+    expect(fitResearchGrid(saved, 160, null, null)).toBe(saved);
+    if (saved.dockRoot?.kind !== "split") throw new Error("Missing research grid");
+    const resized = { ...saved, dockRoot: { ...saved.dockRoot, ratio: 0.41 } };
+    expect(fitResearchGrid(resized, 54, null, null)).toBe(resized);
     expect(ready.layouts.map(({ name }) => name)).toEqual(["Research", "Monitor", "Macro"]);
     expect(ready.layout.instances.find((pane) => pane.instanceId === ready.layouts[0]!.focusedPaneId)?.binding)
       .toEqual({ kind: "fixed", symbol: "NVDA" });

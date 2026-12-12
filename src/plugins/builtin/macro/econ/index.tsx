@@ -397,15 +397,20 @@ function EconCalendarPane({ focused, width, height }: PaneProps) {
       ].filter(Boolean).join(" · ") || undefined
     : undefined;
 
-  // Next upcoming event for countdown
+  const selectedEvent = filtered[selectedIdx];
   const nextEvent = nextUpcomingEventIdx >= 0 ? filtered[nextUpcomingEventIdx] : undefined;
-  // A bank that states no time, or an all-day event, has a day to count to, not an hour.
-  const nextCountdown = !nextEvent ? null
-    : hasNoReleaseTime(nextEvent) ? shortDayLabel(nextEvent.date)
-    : formatCountdown(nextEvent.date.getTime() - now);
-  // The countdown changes every tick, so it is footer status, not query bar
-  // context; the footer ellipsizes a long event name.
-  const nextText = nextEvent && nextCountdown ? `Next ${nextCountdown} · ${econEventName(nextEvent)}` : null;
+  // On a narrow calendar the selected release has no PRIOR column. Keep its
+  // comparison and its own countdown together as the reader moves down the list.
+  const compactEvent = columns.some((column) => column.id === "release") && (focused || selectedEvent === nextEvent)
+    ? selectedEvent : undefined;
+  const countdownEvent = compactEvent ?? nextEvent;
+  const countdown = !countdownEvent || countdownEvent.actual ? null
+    : hasNoReleaseTime(countdownEvent) ? shortDayLabel(countdownEvent.date)
+    : countdownEvent.date.getTime() > now ? formatCountdown(countdownEvent.date.getTime() - now) : null;
+  const prior = compactEvent?.prior ? econFigureCell("prior", compactEvent, now, events).text : null;
+  const nextText = compactEvent
+    ? [prior ? `Prior ${prior}` : null, countdown, !prior && countdown ? econEventName(compactEvent) : null].filter(Boolean).join(" · ")
+    : nextEvent && countdown ? `Next ${countdown} · ${econEventName(nextEvent)}` : null;
   // The cached first paint is being replaced; its age only counts once a load has answered.
   const showStale = stale && shown?.source !== "stale-fallback" && (!loading || calendar.updatedAt !== null);
   // An empty list says it in its empty state instead.
@@ -564,7 +569,6 @@ function EconCalendarPane({ focused, width, height }: PaneProps) {
     }
   }, [countryShown, events, flagged, now, readerZone]);
 
-  const selectedEvent = filtered[selectedIdx];
   const filterControls = (
     <QueryBar
       width={width}

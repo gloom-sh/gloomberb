@@ -22,6 +22,22 @@ import { recordFunctionOpen } from "../../../../telemetry/usage-counts";
 
 type RootShortcutIntent = ReturnType<typeof parseRootShortcutIntent>;
 
+export type OpenDescription = (query?: string, options?: { forceNewPane?: boolean; tabId?: string }) => void | Promise<void>;
+
+/** Asking for an overview explicitly takes the Overview tab. A bare ticker keeps the current tab. */
+export function overviewResult(symbol: string, open: OpenDescription): ResultItem {
+  return {
+    id: `overview:${symbol}`,
+    label: `${symbol} overview`,
+    detail: `Open Overview for ${symbol}`,
+    category: "Panes",
+    kind: "action",
+    right: `DES ${symbol}`,
+    action: () => open(symbol, { tabId: "overview" }),
+    secondaryAction: () => open(symbol, { tabId: "overview", forceNewPane: true }),
+  };
+}
+
 interface PaneTemplateItemOptions {
   category?: string;
   createOptions?: PaneTemplateCreateOptions;
@@ -45,7 +61,7 @@ interface RootShortcutItemOptions {
     rawInput?: string,
   ) => void | Promise<void>;
   rootShortcutIntent: RootShortcutIntent;
-  runSecurityDescriptionShortcut: (query?: string) => void | Promise<void>;
+  runSecurityDescriptionShortcut: OpenDescription;
   state: AppState;
 }
 
@@ -79,6 +95,7 @@ export function buildRootShortcutItem({
 
   const { command } = rootShortcutIntent;
   if (command.id === "security-description") {
+    if (rootShortcutIntent.plainLanguage) return overviewResult(rootShortcutIntent.argText, runSecurityDescriptionShortcut);
     const inferredSymbol = normalizeTickerInput(activeTickerSymbol, undefined);
     if (!rootShortcutIntent.argText && inferredSymbol) {
       return {

@@ -116,6 +116,23 @@ function rootOptions(overrides: Partial<RootResultModelOptions>): RootResultMode
   };
 }
 
+test("a plain request opens Overview deliberately, while a typed code leaves the active tab alone", async () => {
+  const commands: Command[] = [{ id: "security-description", prefix: "DES", label: "Description",
+    description: "Find a listing", category: "Search", hasArg: true, argPlaceholder: "ticker" }];
+  const paneTemplates: PaneTemplateDef[] = [{ id: "gp", paneId: "chart", label: "Price chart", description: "",
+    shortcut: { prefix: "GP", argKind: "ticker" } }];
+  const opened: unknown[] = [];
+  const results = (rootQuery: string) => buildRootResultModel(rootOptions({
+    availableCommands: commands, rootQuery,
+    rootShortcutIntent: parseRootShortcutIntent({ query: rootQuery, commands, paneTemplates, activeTicker: "MSFT" }),
+    runSecurityDescriptionShortcut: (symbol, options) => { opened.push([symbol, options]); },
+  })).items;
+  await results("chart apple")[1]!.action();
+  await results("price of Google")[0]!.secondaryAction!();
+  expect(opened).toEqual([["AAPL", { tabId: "overview" }], ["GOOGL", { tabId: "overview", forceNewPane: true }]]);
+  expect(results("GP AAPL")).toHaveLength(1);
+});
+
 const paneRow: ResultItem = {
   id: "pane-template:margin-monitor",
   label: "Margin Monitor",

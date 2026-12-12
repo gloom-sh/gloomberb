@@ -88,7 +88,7 @@ export function useCommandBarDirectCommandRuntime({
   const getState = useAppGetState();
   const rendererHost = useRendererHost();
   const toast = useToastHost();
-  const runSecurityDescriptionShortcut = useCallback(async (query?: string, options?: { forceNewPane?: boolean }) => {
+  const runSecurityDescriptionShortcut = useCallback(async (query?: string, options?: Pick<PinTickerOptions, "forceNewPane" | "tabId">) => {
     const trimmed = query?.trim() || "";
     if (!trimmed) {
       const inferred = normalizeTickerInput(activeTickerSymbol, query);

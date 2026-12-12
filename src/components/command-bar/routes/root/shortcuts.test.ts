@@ -96,11 +96,24 @@ describe("ticker data root shortcuts", () => {
     ["apple earnings", "ERN", "AAPL"], ["AAPL vs MSFT", "RV", "AAPL,MSFT"],
     ["compare msft and amzn", "RV", "MSFT,AMZN"], ["what moved today?", "MOST", ""],
     ["Toyota financials", "FA", "7203:JPX"], ["BRK.B chart", "GP", "BRK.B"],
+    ["APPLE earnings", "ERN", "AAPL"], ["$APPLE earnings", "ERN", "APPLE"],
+    ["show me a chart of Apple", "GP", "AAPL"], ["Apple vs Google", "RV", "AAPL,GOOGL"],
+    ["news for Tesla", "CN", "TSLA"], ["Nvidia returns", "RETURN", "NVDA"],
+    ["dividend yield for JPM", "DVD", "JPM"], ["OPEN chart", "GP", "OPEN"],
   ])("%s resolves locally through the available shortcut", (query, prefix, argText) => {
     const templates = [...paneTemplates, tickerTemplate("earnings", "ERN"), tickerTemplate("relative", "RV"),
+      tickerTemplate("news", "CN"), tickerTemplate("returns", "RETURN"), tickerTemplate("dividends", "DVD"),
       { ...tickerTemplate("market-movers", "MOST"), shortcut: { prefix: "MOST" } }];
     expect(parseRootShortcutIntent({ query, commands: [], paneTemplates: templates, activeTicker: null }))
       .toMatchObject({ prefix, argText, source: "pane-template" });
+  });
+
+  test("market categories and incomplete queries are not searches for companies", () => {
+    for (const query of ["market news", "show me a chart", "price chart", "latest news", "my returns", "news about"]) {
+      expect(parseRootShortcutIntent({ query, commands: [], paneTemplates: [...paneTemplates,
+        tickerTemplate("news", "CN"), tickerTemplate("returns", "RETURN"), tickerTemplate("price", "DES")],
+        activeTicker: null }).kind).toBe("none");
+    }
   });
 
   test("questions and unavailable shortcuts stay in search", () => {

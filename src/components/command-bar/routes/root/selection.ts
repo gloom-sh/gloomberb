@@ -16,6 +16,7 @@ import {
 import type { ResultItem } from "../../list/model";
 import { getPaneTemplateArgKind } from "../../pane-templates/items";
 import { commandShortcutQuery, isBareCapitalCode, parseRootShortcutIntent, shortcutArgument, type ShortcutIntent } from "./shortcuts";
+import { overviewResult, type OpenDescription } from "./shortcut-items";
 import { buildHelpArgumentItems } from "./help-items";
 import { recordFunctionOpen } from "../../../../telemetry/usage-counts";
 import { isNamedListingRow } from "../ticker-search/results";
@@ -77,7 +78,7 @@ interface RootSelectionCommandOptions {
   openPaneTemplateWorkflow: (template: PaneTemplateDef, options?: { arg?: string }) => void;
   pluginCommandResultItems: (command: CommandDef, shortcutArg: string) => ResultItem[];
   runDirectCommand: (command: Command, arg: string) => void;
-  runSecurityDescriptionShortcut: (query?: string, options?: { forceNewPane?: boolean }) => void | Promise<void>;
+  runSecurityDescriptionShortcut: OpenDescription;
   setRootQuery: (query: string) => void;
   startThemePicker: (arg: string) => void;
 }
@@ -169,6 +170,7 @@ export function buildImmediateRootSelection(options: RootSelectionCommandOptions
   }
 
   if (match.command.id === "security-description") {
+    if (intent.kind !== "none" && intent.plainLanguage) return overviewResult(match.arg, options.runSecurityDescriptionShortcut);
     if (!match.arg) {
       const inferredTicker = normalizeTickerInput(options.activeTickerSymbol, undefined);
       if (inferredTicker) {

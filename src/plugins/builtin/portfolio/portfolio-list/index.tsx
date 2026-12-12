@@ -120,7 +120,12 @@ export const portfolioListModule: PluginModule = {
       description: "Open another watchlist pane",
       keywords: ["new", "watchlist", "pane", "list"],
       canCreate: (context) => context.config.watchlists.length > 0,
-      createInstance: (context) => createCollectionPaneInstance(context, "watchlist"),
+      createInstance: (context, options) => {
+        // A link to a particular list must never fall back to another one with the same name.
+        const collectionId = options?.values?.watchlistId;
+        if (!collectionId) return createCollectionPaneInstance(context, "watchlist");
+        return context.config.watchlists.some((entry) => entry.id === collectionId) ? { params: { collectionId } } : null;
+      },
     },
   ],
 };

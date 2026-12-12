@@ -20,6 +20,7 @@ import { annualRevenueMove, FINANCIALS } from "./model";
 import type { OverviewFunctionLink } from "./types";
 
 const ASK = "askg-pane";
+const WATCHLIST = "new-watchlist-pane";
 
 // Keep personal choices separate from the starter symbols. Never add to a
 // shared watchlist, or remove a symbol from another list or portfolio.
@@ -35,6 +36,11 @@ export function CompanyActions({ ticker, statements, onOpen, width }: {
   const getState = useAppGetState();
   const disabled = useAppSelector((state) => state.config.disabledPlugins);
   const canAsk = registry?.paneTemplates.has(ASK) && !registry.getDisabledPaneTemplateOwner(ASK, disabled);
+  const canOpenList = registry?.paneTemplates.has(WATCHLIST) && !registry.getDisabledPaneTemplateOwner(WATCHLIST, disabled);
+  const openList = useCallback(() => {
+    const saved = getState().config.watchlists.find((entry) => entry.id === FOLLOWING.id);
+    if (saved && watchlistTakesGroups(saved)) createPaneFromTemplate(WATCHLIST, { values: { watchlistId: saved.id } });
+  }, [createPaneFromTemplate, getState]);
   const list = useAppSelector((state) => state.config.watchlists.find((entry) => entry.id === FOLLOWING.id));
   const tickers = useAppSelector((state) => state.tickers);
   const owner = useMemo(() => {
@@ -71,12 +77,16 @@ export function CompanyActions({ ticker, statements, onOpen, width }: {
           await saveConfigImmediately(next);
         }
       }
-      notify({ type: "success", body: `${symbol} ${watching ? "removed from" : "added to"} ${existing?.name ?? FOLLOWING.name}.` });
+      notify({
+        type: "success",
+        body: `${symbol} ${watching ? "removed from" : "added to"} ${existing?.name ?? FOLLOWING.name}.`,
+        ...(!watching && canOpenList ? { action: { label: "View list", onClick: openList } } : {}),
+      });
     } finally {
       busy.current = false;
       setSaving(false);
     }
-  }, [dispatch, getState, owner, registry, symbol, ticker, watching, notify]);
+  }, [canOpenList, dispatch, getState, openList, owner, registry, symbol, ticker, watching, notify]);
   const changeWatch = useCallback(() => {
     toggle().catch((error) => notify({ type: "error", body: errorMessage(error) }));
   }, [notify, toggle]);
@@ -92,9 +102,10 @@ export function CompanyActions({ ticker, statements, onOpen, width }: {
   const askLabel = move ? "Ask what changed" : `Ask about ${symbol}`;
   usePaneMenuItems("overview:company-actions", () => [
     ...(canWatch ? [{ id: "watch-company", label: watchLabel, onSelect: changeWatch }] : []),
+    ...(canOpenList && list && canWatch ? [{ id: "view-following", label: `Open ${list.name} watchlist`, onSelect: openList }] : []),
     ...(move ? [{ id: "view-statements", label: "View annual statements", onSelect: financials }] : []),
     ...(canAsk ? [{ id: "ask-company", label: askLabel, onSelect: ask }] : []),
-  ], [ask, askLabel, canAsk, canWatch, financials, move, changeWatch, watchLabel]);
+  ], [ask, askLabel, canAsk, canOpenList, canWatch, financials, list, move, openList, changeWatch, watchLabel]);
   return (
     <Box flexDirection="column" gap={0}>
       {move && (
