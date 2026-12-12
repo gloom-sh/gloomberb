@@ -3,9 +3,10 @@ import { useEffect, useLayoutEffect, useRef, useState, type PointerEvent as Reac
 import type { BoxRenderable, Surface3DHostProps } from "../../../ui/host";
 import { useLiveStretch } from "../../../ui/live-stretch";
 import {
-  clampSurface3DCamera, DEFAULT_SURFACE3D_CAMERA, FLOOR, FLOOR_PROJECTION_ALPHA, hitTestSurface3D, projectSurface3D, surface3DBox, surface3DLayout, surface3DLighting,
-  surface3DViewport, turbo, SURFACE3D_AMBIENT, SURFACE3D_DIFFUSE, SURFACE3D_SHININESS, SURFACE3D_SPECULAR,
-  type Surface3DCamera, type Surface3DScene, type Surface3DViewport,
+  clampSurface3DCamera, DEFAULT_SURFACE3D_CAMERA, FLOOR, FLOOR_PROJECTION_ALPHA, hitTestSurface3D, placeSurface3DReadout, projectSurface3D, surface3DBox,
+  surface3DLayout, surface3DLighting, surface3DReadoutText, surface3DSelectedNode, surface3DViewport, turbo,
+  SURFACE3D_AMBIENT, SURFACE3D_DIFFUSE, SURFACE3D_SHININESS, SURFACE3D_SPECULAR,
+  type Surface3DRect, type Surface3DCamera, type Surface3DScene, type Surface3DViewport,
 } from "../../../components/chart/surface3d/model";
 import { colorBarLabels, placeSurface3DLabels, surface3DColorBarGeometry } from "../../../components/chart/surface3d/software";
 import { WebBox } from "./box";
@@ -16,6 +17,8 @@ const LABEL_INSET = 4;
 /** The colour bar's width, and the space between it and its labels, in px. */
 const COLOR_BAR_WIDTH = 8;
 const COLOR_BAR_LABEL_GAP = 3;
+/** How far the readout's near corner keeps from the selected point, clear of its ringed marker. */
+const READOUT_GAP = { x: 10, y: 8 };
 
 // GLSL ES 1.00 so the same shaders run on WebGL2 and WebGL1 contexts.
 const PROJECT = `
@@ -304,6 +307,11 @@ export function WebSurface3D(props: Surface3DHostProps) {
   const labelLayerRef = useRef<HTMLDivElement | null>(null);
   const colorBarRef = useRef<HTMLDivElement | null>(null);
   const markerRef = useRef<HTMLDivElement | null>(null);
+  const readoutRef = useRef<HTMLDivElement | null>(null);
+  // Each readout text's drawn size, measured once, so a camera drag places it without measuring again.
+  const readoutSizes = useRef(new Map<string, { width: number; height: number }>());
+  // The node the pointer last rested over: a hover selects only when it moves to another.
+  const hovered = useRef<string | null>(null);
   const resources = useRef<Resources | null>(null);
   const [failed, setFailed] = useState(false);
   const state = useRef({
@@ -449,6 +457,8 @@ export function WebSurface3D(props: Surface3DHostProps) {
 
     // Labels and the selected marker follow the camera by transform only.
     const layer = labelLayerRef.current;
+    // Where the axis labels and the colour bar landed: the readout keeps clear of them.
+    const taken: Surface3DRect[] = [];
     if (layer) {
       const placed = placeSurface3DLabels(p.scene, viewport, 1, p.colors);
       const barLabels = p.reserveRight > 0 ? colorBarLabels(p.scene, viewport.width, viewport.height, p.reserveRight, 1, p.colors) : [];
@@ -494,6 +504,7 @@ export function WebSurface3D(props: Surface3DHostProps) {
         const x = Math.min(Math.max(LABEL_INSET, left), Math.max(LABEL_INSET, viewport.width - size.width - LABEL_INSET));
         const y = Math.min(Math.max(LABEL_INSET, centreY - size.height / 2), Math.max(LABEL_INSET, viewport.height - size.height - LABEL_INSET));
         element.style.transform = `translate(${x}px, ${y}px)`;
+        taken.push({ x, y, width: size.width, height: size.height });
       };
       for (const label of placed) {
         const width = sizes.get(label.key)!.width;
@@ -506,17 +517,42 @@ export function WebSurface3D(props: Surface3DHostProps) {
         const widest = Math.max(...barLabels.map((label) => sizes.get(label.key)!.width));
         const barLeft = Math.min(geometry.x, viewport.width - LABEL_INSET - widest - COLOR_BAR_LABEL_GAP - COLOR_BAR_WIDTH);
         bar.style.left = `${barLeft}px`;
+        taken.push({ x: barLeft, y: geometry.top, width: COLOR_BAR_WIDTH, height: geometry.bottom - geometry.top });
         for (const label of barLabels) place(label.key, barLeft + COLOR_BAR_WIDTH + COLOR_BAR_LABEL_GAP, label.anchorY);
       }
     }
     const marker = markerRef.current;
-    const selected = p.scene.input.selected ? p.scene.nodes.find((point) => point.row === p.scene.input.selected!.row && point.column === p.scene.input.selected!.column) : null;
+    const selected = surface3DSelectedNode(p.scene);
     if (marker) {
       if (selected) {
         const at = projectSurface3D(selected, viewport);
         marker.style.display = "block";
         marker.style.transform = `translate(${at.x}px, ${at.y}px) translate(-50%, -50%)`;
       } else marker.style.display = "none";
+    }
+    const readout = readoutRef.current;
+    if (readout) {
+      // Each text measured once, at its first showing; a layer not laid out yet (a hidden tab) measures at the next draw.
+      const sizes = readoutSizes.current;
+      const texts = selected ? surface3DReadoutText(p.scene) : [];
+      // Live reloads bring new values: forget old texts rather than keep every one ever shown.
+      if (sizes.size > 256) sizes.clear();
+      for (const text of texts) {
+        if (sizes.has(text)) continue;
+        readout.textContent = text;
+        readout.style.display = "block";
+        if (readout.offsetWidth > 0) sizes.set(text, { width: readout.offsetWidth, height: readout.offsetHeight });
+      }
+      const variants = texts.flatMap((text) => sizes.has(text) ? [{ text, width: sizes.get(text)!.width }] : []);
+      const placement = selected && variants.length ? placeSurface3DReadout({
+        anchor: projectSurface3D(selected, viewport), variants, height: sizes.get(variants[0]!.text)!.height,
+        bounds: viewport, inset: LABEL_INSET, gap: READOUT_GAP, obstacles: taken,
+      }) : null;
+      if (placement) {
+        if (readout.textContent !== placement.text) readout.textContent = placement.text;
+        readout.style.display = "block";
+        readout.style.transform = `translate(${placement.x}px, ${placement.y}px)`;
+      } else readout.style.display = "none";
     }
     // What a screenshot waits for and reports: this frame is on the canvas, whole.
     const container = containerRef.current;
@@ -704,7 +740,18 @@ export function WebSurface3D(props: Surface3DHostProps) {
       }}
       onPointerMove={(event: ReactPointerEvent<HTMLDivElement>) => {
         const s = state.current, drag = s.drag;
-        if (!drag || drag.pointerId !== event.pointerId) return;
+        if (!drag) {
+          // Hovering the sheet moves the selection as a click does, once per node passed over.
+          if (event.pointerType === "touch") return;
+          const at = local(event);
+          const cell = hitTestSurface3D(propsRef.current.scene, viewportFor(s.camera), at.x, at.y, 16);
+          const key = cell ? `${cell.row}:${cell.column}` : null;
+          if (!cell || key === hovered.current) return;
+          hovered.current = key;
+          propsRef.current.onSelect(cell);
+          return;
+        }
+        if (drag.pointerId !== event.pointerId) return;
         const at = local(event);
         if (!drag.moved && Math.hypot(at.x - drag.x, at.y - drag.y) < 3) return;
         drag.moved = true;
@@ -734,6 +781,7 @@ export function WebSurface3D(props: Surface3DHostProps) {
         else commit();
       }}
       onPointerCancel={() => { state.current.drag = null; commit(); }}
+      onPointerLeave={() => { hovered.current = null; }}
       onDoubleClick={() => { const s = state.current; s.velocity = { azimuth: 0, elevation: 0 }; s.target = { ...DEFAULT_SURFACE3D_CAMERA }; schedule(); }}
     >
       <canvas ref={canvasRef} style={{ position: "absolute", inset: 0, width: "100%", height: "100%", display: "block" }} />
@@ -742,6 +790,11 @@ export function WebSurface3D(props: Surface3DHostProps) {
       <div ref={labelLayerRef} style={{ position: "absolute", inset: 0, pointerEvents: "none", zIndex: 2 }} />
       <div ref={markerRef} style={{ position: "absolute", left: 0, top: 0, width: 12, height: 12, borderRadius: 12, display: "none",
         border: "2px solid #ffffff", background: "#10121c", boxShadow: "0 0 0 6px rgba(255,255,255,0.14)", pointerEvents: "none", zIndex: 3 }} />
+      {/* The selected point's readout, as a chart's crosshair labels and measure readout are drawn: crosshair text on the chart's background. */}
+      <div ref={readoutRef} data-gloom-role="surface-3d-readout" style={{ position: "absolute", left: 0, top: 0, display: "none", whiteSpace: "pre",
+        pointerEvents: "none", zIndex: 3, color: props.colors.crosshair, fontSize: "var(--gloom-type-ui)", fontWeight: "var(--gloom-weight-regular)",
+        paddingInline: "var(--gloom-space-xs)", borderRadius: "var(--gloom-radius-sm)",
+        backgroundColor: `color-mix(in srgb, ${props.colors.bg} 82%, transparent)` }} />
     </div>
     </WebBox>
   );

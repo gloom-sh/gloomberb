@@ -8,7 +8,7 @@ import {
   buildSurface3DScene, clampSurface3DCamera, hitTestSurface3D, rotateSurface3DCamera, zoomSurface3DCamera,
   type Surface3DCamera, type Surface3DCell, type Surface3DInput,
 } from "./model";
-import { renderSurface3DSoftware, type Surface3DColors } from "./software";
+import { renderSurface3DSoftware, surface3DPointerPixel, type Surface3DColors } from "./software";
 
 export interface Surface3DChartProps {
   input: Surface3DInput;
@@ -30,7 +30,8 @@ export function Surface3DChart(props: Surface3DChartProps) {
   const themeColors = useThemeColors();
   const colors = useMemo<Surface3DColors>(() => {
     const palette = resolveChartPalette(themeColors);
-    return { bg: palette.bgColor, grid: palette.gridColor, axis: palette.axisColor, accent: palette.activeRangeColor, ridge: RIDGE };
+    return { bg: palette.bgColor, grid: palette.gridColor, axis: palette.axisColor, accent: palette.activeRangeColor, ridge: RIDGE,
+      crosshair: palette.crosshairColor };
   }, [themeColors]);
   const scene = useMemo(() => buildSurface3DScene(props.input, 5), [props.input]);
   const reserveRight = props.width >= 60 ? 0.1 : 0;
@@ -49,6 +50,8 @@ function SoftwareSurface3D(props: Surface3DChartProps & { scene: ReturnType<type
   const surfaceRef = useRef<Parameters<typeof getLocalPlotPointer>[1]>(null);
   // The camera moves locally while dragging and is committed on release.
   const drag = useRef<{ x: number; y: number; camera: Surface3DCamera; moved: boolean } | null>(null);
+  // The node the pointer last rested over: a hover selects only when it moves to another.
+  const hovered = useRef<string | null>(null);
   const [liveCamera, setLiveCamera] = useState<Surface3DCamera | null>(null);
   const { cellWidthPx = 8, cellHeightPx = 18 } = host.capabilities ?? {};
   const size = useStaticChartBitmapSize(props.width, props.height);
@@ -58,10 +61,14 @@ function SoftwareSurface3D(props: Surface3DChartProps & { scene: ReturnType<type
   [size, props.scene, props.colors, camera, liveCamera != null, props.reserveRight]);
   if (!size || !render) return <>{props.fallback ?? null}</>;
   const pointer = (event: ChartMouseEvent) => getLocalPlotPointer(event, surfaceRef.current, renderer);
-  const toBitmap = (at: NonNullable<ReturnType<typeof pointer>>) => ({
-    x: at.hasPixelPrecision ? at.cellX / Math.max(1, props.width - 1) * (render.bitmap.width - 1) : at.cellX / Math.max(1, props.width) * render.bitmap.width,
-    y: at.hasPixelPrecision ? at.cellY / Math.max(1, props.height - 1) * (render.bitmap.height - 1) : at.cellY / Math.max(1, props.height) * render.bitmap.height,
-  });
+  const cellAt = (event: ChartMouseEvent) => {
+    const at = pointer(event);
+    if (!at) return null;
+    const point = surface3DPointerPixel(at, props, render.bitmap);
+    // A terminal without pixel reports only knows the cell, so the reach covers one.
+    return hitTestSurface3D(props.scene, render.viewport, point.x, point.y,
+      Math.max(12, render.bitmap.width / Math.max(1, props.width) * 2, at.hasPixelPrecision ? 0 : render.bitmap.height / Math.max(1, props.height)));
+  };
   const finish = (event: ChartMouseEvent) => {
     const started = drag.current;
     drag.current = null;
@@ -71,10 +78,7 @@ function SoftwareSurface3D(props: Surface3DChartProps & { scene: ReturnType<type
       setLiveCamera(null);
       return;
     }
-    const at = pointer(event);
-    if (!at) return;
-    const point = toBitmap(at);
-    const cell = hitTestSurface3D(props.scene, render.viewport, point.x, point.y, Math.max(12, render.bitmap.width / Math.max(1, props.width) * 2));
+    const cell = cellAt(event);
     if (cell) props.onSelect(cell);
   };
   return <ChartSurface ref={surfaceRef} width={props.width} height={props.height} flexDirection="column"
@@ -95,6 +99,16 @@ function SoftwareSurface3D(props: Surface3DChartProps & { scene: ReturnType<type
       setLiveCamera(rotateSurface3DCamera(started.camera, -dx / Math.max(props.width, 1) * 4.2, dy / Math.max(props.height, 1) * 1.8));
     }}
     onMouseUp={finish} onMouseDragEnd={finish}
+    // Hovering the sheet moves the selection as a click does, once per node passed over.
+    onMouseMove={(event: ChartMouseEvent) => {
+      if (drag.current) return;
+      const cell = cellAt(event);
+      const key = cell ? `${cell.row}:${cell.column}` : null;
+      if (!cell || key === hovered.current) return;
+      hovered.current = key;
+      props.onSelect(cell);
+    }}
+    onMouseOut={() => { hovered.current = null; }}
     onMouseScroll={(event: ChartMouseEvent) => {
       if (!event.scroll) return;
       consumeChartMouseEvent(event);

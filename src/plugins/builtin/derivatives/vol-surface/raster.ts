@@ -1,10 +1,15 @@
 import type { Surface3DInput } from "../../../../components/chart/surface3d/model";
+import { formatDay } from "../../../../utils/day-format";
 
 /** Row-major decimal IV. Missing cells remain holes, including across tenors. */
 export interface VolatilitySurfaceGrid {
   tenors: readonly number[];
-  /** Constant-maturity rows carry their tenor name ("1W", "18M") for the axis. */
-  rows?: ReadonlyArray<{ label: string; interpolated: boolean }>;
+  /**
+   * Constant-maturity rows carry their tenor name ("1W", "18M") for the axis; a
+   * listed expiry's row its ISO day. Each cell's strike, when known, is what the
+   * selected point's readout names.
+   */
+  rows?: ReadonlyArray<{ label: string; interpolated: boolean; cells?: ReadonlyArray<{ strike: number | null }> }>;
   /**
    * Column coordinates: forward moneyness K/F (one marks the ATM-forward
    * ridge), or signed spot delta when `axis` is "delta" (negative puts, zero
@@ -35,6 +40,40 @@ function volatilityTicks(low: number, high: number): number[] {
   return ticks;
 }
 const percent = (value: number) => `${Number((value * 100).toFixed(1))}%`;
+
+/** A strike as the readout writes it: grouped, with fewer decimals the higher it is (`5,812`, `452.3`, `18.25`). */
+const readoutStrike = (strike: number) => strike.toLocaleString("en-US", { maximumFractionDigits: strike >= 1000 ? 0 : strike >= 10 ? 1 : 2 });
+
+/**
+ * What the readout beside the selected point says, longest first: its expiry
+ * and days to it, its strike and delta (or forward moneyness), and its IV,
+ * as `18 Dec (34D) · K 452.3 (25P) · IV 21.4%`; then shorter, down to the IV
+ * alone, for a narrow chart.
+ */
+function surfacePointReadout(grid: VolatilitySurfaceGrid, cell: SurfaceCell): string[] {
+  const value = grid.volatilities[cell.tenorIndex]?.[cell.moneynessIndex];
+  if (value == null || !Number.isFinite(value)) return [];
+  const iv = `${(value * 100).toFixed(1)}%`;
+  const years = grid.tenors[cell.tenorIndex];
+  const row = grid.rows?.[cell.tenorIndex];
+  const days = years != null && Number.isFinite(years) && years > 0 ? Math.round(years * 365) : null;
+  // A listed expiry by its day (the year once it is most of a year away), a constant maturity by its tenor.
+  const expiry = row && !row.interpolated && /^\d{4}-\d{2}-\d{2}$/.test(row.label)
+    ? formatDay(row.label, days != null && days < 300 ? "no-year" : "full")
+    : row?.label ?? (days != null ? tenorLabel(years!) : null);
+  const strike = row?.cells?.[cell.moneynessIndex]?.strike;
+  const coordinate = grid.moneyness[cell.moneynessIndex];
+  const where = coordinate == null ? null : grid.axis === "delta" ? deltaLabel(coordinate) : `${Math.round(coordinate * 100)}% fwd`;
+  const strikeText = strike != null && Number.isFinite(strike) && strike > 0 ? `K ${readoutStrike(strike)}` : null;
+  const variants = [
+    [expiry && days != null ? `${expiry} (${days}D)` : expiry, strikeText && where ? `${strikeText} (${where})` : strikeText ?? where, `IV ${iv}`],
+    [expiry, strikeText ?? where, `IV ${iv}`],
+    [strikeText ?? where, `IV ${iv}`],
+    [`IV ${iv}`],
+    [iv],
+  ].map((parts) => parts.filter((part): part is string => !!part).join(" · "));
+  return [...new Set(variants)];
+}
 
 /** A vertical range drawn before; a reloaded sheet that still fits it keeps it. */
 export interface SurfaceZRange { zMin: number; zMax: number }
@@ -109,5 +148,6 @@ export function volatilitySurfaceInput(grid: VolatilitySurfaceGrid, selected: Su
     ridgeLabel: "ATM",
     selected: selected && selected.tenorIndex >= 0 ? { row: selected.tenorIndex, column: selected.moneynessIndex } : null,
     formatValue: (value) => `${(value * 100).toFixed(1)}%`,
+    readout: selected && selected.tenorIndex >= 0 ? surfacePointReadout(grid, selected) : [],
   };
 }
