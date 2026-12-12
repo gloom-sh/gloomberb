@@ -778,6 +778,7 @@ function ResolvedOverviewTab({
               quote={quote}
               assetCategory={moneyOptions.assetCategory}
               width={quoteBookWidth}
+              belowWidth={quoteBookInline ? undefined : contentWidth}
               sharedTime={extendedTime}
               // The terminal's 30% of the width between 24 and 32 cells, in characters.
               desktopWidth={quoteBookInline ? "clamp(24ch, 30%, 32ch)" : "min(100%, 32ch)"}

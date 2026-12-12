@@ -22,6 +22,8 @@ interface ShortcutIntentBase {
   inferredArg?: string;
   /** Typed in Bloomberg's order, the ticker before the code (`MC FP Equity DES`). */
   tickerFirst?: true;
+  /** A plain-language request, distinct from an explicitly typed function code. */
+  plainLanguage?: true;
 }
 
 interface CommandShortcutIntent extends ShortcutIntentBase {
@@ -215,10 +217,13 @@ export function parseRootShortcutIntent({
   };
   let trimmed = typed;
   let match = leading(trimmed);
+  let plainLanguage = false;
   if (!match) {
     // Bloomberg's order, the ticker first: `NFE CDS`, `NFE US Equity CDS`.
-    const reordered = tickerFirstQuery(typed, (code) => candidates.some((candidate) => candidate.prefix === code && candidate.argKind
-      && (candidate.argKind !== "text" || takesIssuer(candidate.template)))) ?? plainPaneQuery(typed);
+    const tickerFirst = tickerFirstQuery(typed, (code) => candidates.some((candidate) => candidate.prefix === code && candidate.argKind
+      && (candidate.argKind !== "text" || takesIssuer(candidate.template))));
+    const reordered = tickerFirst ?? plainPaneQuery(typed);
+    plainLanguage = !tickerFirst;
     match = reordered ? leading(reordered) : undefined;
     if (!reordered || !match) return { kind: "none" };
     trimmed = reordered;
@@ -256,6 +261,7 @@ export function parseRootShortcutIntent({
     completionQuery,
     ...(kind === "inferred-complete" && inferredArg && issuer ? { inferredArg } : {}),
     ...(trimmed !== typed ? { tickerFirst: true as const } : {}),
+    ...(plainLanguage ? { plainLanguage: true as const } : {}),
   };
 
   if (match.source === "command" && match.command) {

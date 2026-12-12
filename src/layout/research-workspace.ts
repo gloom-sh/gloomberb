@@ -28,31 +28,49 @@ function holdsGrid(screen: WorkspaceScreen | undefined): boolean {
   return !screen || holdsPaneGrid(screen);
 }
 
+const RESEARCH_TABS = [
+  STARTER_RESEARCH_PANE_ID,
+  STARTER_RESEARCH_CHART_ID,
+  STARTER_RESEARCH_NEWS_ID,
+  STARTER_WORLD_INDICES_ID,
+  STARTER_SECTORS_ID,
+  STARTER_ECON_CALENDAR_ID,
+];
+
+function researchGrid(): DockLayoutNode {
+  return {
+    kind: "split",
+    axis: "horizontal",
+    ratio: 0.3,
+    first: column(STARTER_WORLD_INDICES_ID, STARTER_SECTORS_ID),
+    second: {
+      kind: "split",
+      axis: "horizontal",
+      ratio: 0.57,
+      first: column(STARTER_RESEARCH_PANE_ID, STARTER_RESEARCH_NEWS_ID),
+      second: column(STARTER_RESEARCH_CHART_ID, STARTER_ECON_CALENDAR_ID),
+    },
+  };
+}
+
+function matchesGrid(node: DockLayoutNode, grid: DockLayoutNode): boolean {
+  if (node.kind === "pane") return grid.kind === "pane" && node.instanceId === grid.instanceId;
+  return grid.kind === "split" && !node.tabs && node.axis === grid.axis && node.ratio === grid.ratio
+    && matchesGrid(node.first, grid.first) && matchesGrid(node.second, grid.second);
+}
+
+/** Draw the original three columns as tabs when each side would have fewer than
+ * 30 cells. A resize never writes to the saved dock or changes a custom split. */
+export function fitResearchGrid(layout: LayoutConfig, width: number, focus: string | null, previous: string | null): LayoutConfig {
+  if (width >= 100 || !layout.dockRoot || !matchesGrid(layout.dockRoot, researchGrid())) return layout;
+  const active = focus && RESEARCH_TABS.includes(focus) ? focus : previous;
+  return { ...layout, dockRoot: buildDockStack(RESEARCH_TABS, active) };
+}
+
 /** The first-visit workspace: six panes, with one company down the middle. */
 function createResearchLayout(symbol: string, screen?: WorkspaceScreen): LayoutConfig {
   const follow = { kind: "follow" as const, sourceInstanceId: STARTER_RESEARCH_PANE_ID };
-  const dockRoot: DockLayoutNode = holdsGrid(screen)
-    ? {
-      kind: "split",
-      axis: "horizontal",
-      ratio: 0.3,
-      first: column(STARTER_WORLD_INDICES_ID, STARTER_SECTORS_ID),
-      second: {
-        kind: "split",
-        axis: "horizontal",
-        ratio: 0.57,
-        first: column(STARTER_RESEARCH_PANE_ID, STARTER_RESEARCH_NEWS_ID),
-        second: column(STARTER_RESEARCH_CHART_ID, STARTER_ECON_CALENDAR_ID),
-      },
-    }
-    : buildDockStack([
-      STARTER_RESEARCH_PANE_ID,
-      STARTER_RESEARCH_CHART_ID,
-      STARTER_RESEARCH_NEWS_ID,
-      STARTER_WORLD_INDICES_ID,
-      STARTER_SECTORS_ID,
-      STARTER_ECON_CALENDAR_ID,
-    ], STARTER_RESEARCH_PANE_ID)!;
+  const dockRoot = holdsGrid(screen) ? researchGrid() : buildDockStack(RESEARCH_TABS, STARTER_RESEARCH_PANE_ID);
   return {
     dockRoot,
     instances: [

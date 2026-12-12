@@ -30,7 +30,8 @@ export function buildRootShortcutFeedback({
   rootShortcutIntent: ShortcutIntent;
   state: AppState;
 }): string | null {
-  if (currentRoute || rootShortcutIntent.kind === "none") return null;
+  // Plain-language rows already show the company, action and matching shortcut.
+  if (currentRoute || rootShortcutIntent.kind === "none" || rootShortcutIntent.plainLanguage) return null;
 
   if (rootShortcutIntent.source === "pane-template") {
     const argKind = getPaneTemplateArgKind(rootShortcutIntent.template);

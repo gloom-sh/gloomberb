@@ -46,6 +46,7 @@ import { magnetDistancesFor } from "./drag/magnets";
 import { desktopDropZoneMetrics, TERMINAL_DROP_ZONE_METRICS } from "./drag/drop-zones";
 import { resolveAppHeaderHeightCells } from "./chrome";
 import { useAppChromeShown } from "../presentation";
+import { fitResearchGrid } from "../../../layout/research-workspace";
 import { useShellWindowMode } from "./window-mode";
 import { ShellNativeSurfaceSync } from "./native/surfaces";
 import { ShellWindowModeOverlays } from "./window-mode/overlays";
@@ -285,7 +286,10 @@ export function Shell({
   // setting changed in place shows (withLivePanes).
   const focusSnapshot = transientFocusActive ? transientFocusLayoutState?.layout ?? null : null;
   const focusLayout = useMemo(() => focusSnapshot ? withLivePanes(focusSnapshot, visibleLayout) : null, [focusSnapshot, visibleLayout]);
-  const activeLayout = focusLayout ?? windowModeLayout;
+  // Project only for display. Reordering, saving and fullscreen use the real layout.
+  const activeLayout = useMemo(() => focusLayout ?? (windowMode ? windowModeLayout
+    : fitResearchGrid(windowModeLayout, width, layoutFocusedPaneId, previousFocusedPaneId)),
+  [focusLayout, layoutFocusedPaneId, previousFocusedPaneId, width, windowMode, windowModeLayout]);
   const transientFocusPaneId = transientFocusActive ? transientFocusLayoutState?.paneId ?? null : null;
   // The one pane on screen, when one has the whole of it: the fullscreen
   // pane, or a full view's, which is in no layout, so every pane of the

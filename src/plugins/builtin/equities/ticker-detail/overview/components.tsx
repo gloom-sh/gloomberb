@@ -223,8 +223,10 @@ function quoteBookTimeLines(parts: readonly string[], shortParts: readonly strin
   return { clockLines, contextLines };
 }
 
-export function QuoteBook({ quote, assetCategory, width, desktopWidth, sharedTime }: {
+export function QuoteBook({ quote, assetCategory, width, belowWidth, desktopWidth, sharedTime }: {
   sharedTime?: string | null;
+  /** When the book is below the quote, both sides can share the full row. */
+  belowWidth?: number;
   quote: Quote;
   assetCategory?: string;
   /** Cells on the terminal. */
@@ -256,10 +258,35 @@ export function QuoteBook({ quote, assetCategory, width, desktopWidth, sharedTim
     width,
   );
   const row = (label: string, value: string, color: string): ColumnGridCell[] => [{ text: label, color: colors.textDim }, { text: value, color }];
-  const bookRows = (label: string, price: string, size: number | undefined): ColumnGridCell[][] => {
-    const room = Math.max(1, width - BOOK_LABEL_WIDTH);
+  const side = (label: string, price: string, size: number | undefined) => {
     const quantity = price !== MISSING_VALUE && size != null && size > 0 ? formatTradeSize(size) : null;
-    const combined = quantity ? `${quantity} x ${price}` : price;
+    return { label, price, size, quantity, combined: quantity ? `${quantity} x ${price}` : price };
+  };
+  const bid = side(t("Bid"), bidPrice, quote.bidSize);
+  const ask = side(t("Ask"), askPrice, quote.askSize);
+  if (belowWidth) {
+    // Fit whole quotes only. Long prices, currencies and sizes keep the stacked layout below.
+    const columns = [bid, ask].flatMap(({ label, combined }, index) => [
+      { width: displayWidth(label), gapBefore: index ? 3 : 0 },
+      { width: displayWidth(combined), gapBefore: 1 },
+    ]);
+    const spread = `${t("Spread")} ${spreadText}`;
+    const context = [...clockLines, ...contextLines].join(" · ");
+    const secondary = [spread, context].filter(Boolean).join("  ·  ");
+    if (columns.reduce((sum, column) => sum + column.width + column.gapBefore, 0) <= belowWidth
+      && displayWidth(spread) <= belowWidth) {
+      const lines = displayWidth(secondary) <= belowWidth ? [secondary] : [spread, ...clockLines, ...contextLines];
+      return (
+        <Box flexDirection="column" flexShrink={0}>
+          <ColumnGrid columns={columns} width={belowWidth} role="quote-book"
+            rows={[[...row(bid.label, bid.combined, colors.textBright), ...row(ask.label, ask.combined, colors.textBright)]]} />
+          {lines.map((line, index) => <Text key={index} fg={colors.textDim}>{line}</Text>)}
+        </Box>
+      );
+    }
+  }
+  const bookRows = ({ label, price, size, quantity, combined }: ReturnType<typeof side>): ColumnGridCell[][] => {
+    const room = Math.max(1, width - BOOK_LABEL_WIDTH);
     if (displayWidth(combined) <= room) return [row(label, combined, colors.textBright)];
     const compact = quantity ? `${formatTradeSize(size, { compact: true })} x ${price}` : null;
     if (compact && displayWidth(compact) <= room) return [row(label, compact, colors.textBright)];
@@ -276,8 +303,8 @@ export function QuoteBook({ quote, assetCategory, width, desktopWidth, sharedTim
         role="quote-book"
         rows={[
           // Neutral: a red ask would read as a loss.
-          ...bookRows(t("Bid"), bidPrice, quote.bidSize),
-          ...bookRows(t("Ask"), askPrice, quote.askSize),
+          ...bookRows(bid),
+          ...bookRows(ask),
           row(t("Spr"), spreadText, colors.textDim),
           ...clockLines.map((line, index) => row(index === 0 ? t("Time") : "", line, colors.textDim)),
         ]}

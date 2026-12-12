@@ -237,6 +237,7 @@ export function useCommandBarRootRuntime({
 
   // `DES VOD LN` searches the listing the code names, as Enter opens it; `DES SAP SE` the company.
   const rootSecurityDescriptionArg = activeMatch?.command.id === "security-description" && activeMatch.arg.length >= 1
+    && !(rootShortcutIntent.kind !== "none" && rootShortcutIntent.plainLanguage)
     ? (endsInLegalForm(activeMatch.arg) ? null : readTerminalListingCode(activeMatch.arg)?.key) ?? readNearMissListing(activeMatch.arg)?.symbol ?? activeMatch.arg
     : null;
   const shortcutTickerQuery = !currentRoute && isBareCapitalCode(rootQuery)

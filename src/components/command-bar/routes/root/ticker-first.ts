@@ -32,16 +32,33 @@ export function tickerFirstQuery(query: string, takesTicker: (code: string) => b
 
 const companySymbols = new Map(COMPANIES.map(([symbol, exchange, name, currency]) =>
   [name.toLowerCase(), currency === "USD" ? symbol : `${symbol}:${exchange}`]));
-const views = new Map([["chart", "GP"], ["price chart", "GP"], ["earnings", "ERN"], ["financials", "FA"],
-  ["price history", "HP"], ["analysts", "ANR"], ["options", "OMON"]]);
+companySymbols.set("google", "GOOGL");
+companySymbols.set("facebook", "META");
+
+// Try longer names first so “price history” and “price chart” never
+// become requests for the price of a ticker named HISTORY or CHART.
+const views = new Map([
+  ["price history", "HP"], ["price chart", "GP"], ["stock price", "DES"], ["dividend yield", "DVD"],
+  ["overview", "DES"], ["price", "DES"], ["profile", "DES"], ["chart", "GP"], ["earnings", "ERN"],
+  ["financials", "FA"], ["analysts", "ANR"], ["options", "OMON"], ["news", "CN"],
+  ["returns", "RETURN"], ["dividends", "DVD"], ["dividend", "DVD"],
+]);
+
+// Short words in a question or category search are not company names.
+// Explicit symbols like LOW and NOW still work.
+const commonWords = new Set((
+  "how why what when who show my today the stock price market which a an are is does can top all date dates week month year " +
+  "live data news and for or vs about rate rates chart view quote open high low now on in of it us china world best latest day " +
+  "local tech trade oil gold fund etf stocks index daily last next yield"
+).split(" "));
 
 function subjectSymbol(input: string): string | null {
   const subject = input.trim();
   const company = companySymbols.get(subject.toLowerCase());
-  if (company && (subject !== subject.toUpperCase() || subject.length > 5)) return company;
-  // Don't convert arbitrary phrases or question words into tickers.
-  if (/^(how|why|what|when|who|show|my|today|the|stock|price|market|which|a|an|are|is|does|can|top|all|date|dates|week|month|year|live|data|news|and|for|or|vs|about|rate|rates)$/i.test(subject)
-    && subject !== subject.toUpperCase()) return null;
+  // An explicit listing, a $-prefixed symbol or an actual command still
+  // takes the literal ticker. Keep ASML on its US line when typed as a code.
+  if (company && subject !== company.split(":")[0]) return company;
+  if (subject !== subject.toUpperCase() && commonWords.has(subject.toLowerCase())) return null;
   if (/^[a-z]{6,}$/i.test(subject)) return null;
   return tickerBeforeCode(subject);
 }
@@ -49,7 +66,8 @@ function subjectSymbol(input: string): string | null {
 /** Translate only complete requests. The ordinary shortcut path still checks
  * plugin availability, resolves listings, and validates every argument. */
 export function plainPaneQuery(query: string): string | null {
-  const text = query.trim().replace(/\s+/g, " ").replace(/\?$/, "");
+  const text = query.trim().replace(/\s+/g, " ").replace(/\?$/, "")
+    .replace(/^(?:show(?: me)?|open) (?:a |the )?(?=.+ .+)/i, "");
   if (/^(?:what moved(?: today)?|(?:today's |market |top )?movers(?: today)?)$/i.test(text)) return "MOST";
   const pair = /^(?:compare )?(.+?) (?:vs\.?|versus) (.+)$/i.exec(text)
     ?? /^compare (.+?) (?:and|with|to) (.+)$/i.exec(text);
@@ -59,9 +77,13 @@ export function plainPaneQuery(query: string): string | null {
     return left && right && left !== right ? `RV ${left},${right}` : null;
   }
   const lower = text.toLowerCase();
+  if (views.has(lower)) return null;
+  // DVD already accepts “dividend <company>” through catalog discovery.
+  // Leave the original case and name intact for its company search.
+  if (/^dividends? (?!yield |for |of |on )/i.test(text)) return null;
   for (const [view, code] of views) {
     const subject = lower.endsWith(` ${view}`) ? text.slice(0, -view.length - 1)
-      : lower.startsWith(`${view} `) ? text.slice(view.length + 1).replace(/^for /i, "") : null;
+      : lower.startsWith(`${view} `) ? text.slice(view.length + 1).replace(/^(?:for|of|on) /i, "") : null;
     const symbol = subject && subjectSymbol(subject);
     if (symbol) return `${code} ${symbol}`;
   }
