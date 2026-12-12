@@ -226,7 +226,7 @@ const LABEL_INSET = 4;
  * The selected point's readout in bitmap text: beside its marker, clear of
  * the axis labels and the colour bar, inside the bitmap.
  */
-export function placeSurface3DSoftwareReadout(scene: Surface3DScene, viewport: Surface3DViewport, fontScale: number,
+function placeSurface3DSoftwareReadout(scene: Surface3DScene, viewport: Surface3DViewport, fontScale: number,
   labels: readonly PlacedSurface3DLabel[], colorBar: Surface3DRect | null): Surface3DReadoutPlacement | null {
   const chosen = surface3DSelectedNode(scene);
   const texts = surface3DReadoutText(scene);

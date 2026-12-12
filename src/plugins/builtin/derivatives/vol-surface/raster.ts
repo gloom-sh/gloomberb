@@ -50,7 +50,7 @@ const readoutStrike = (strike: number) => strike.toLocaleString("en-US", { maxim
  * as `18 Dec (34D) · K 452.3 (25P) · IV 21.4%`; then shorter, down to the IV
  * alone, for a narrow chart.
  */
-export function surfacePointReadout(grid: VolatilitySurfaceGrid, cell: SurfaceCell): string[] {
+function surfacePointReadout(grid: VolatilitySurfaceGrid, cell: SurfaceCell): string[] {
   const value = grid.volatilities[cell.tenorIndex]?.[cell.moneynessIndex];
   if (value == null || !Number.isFinite(value)) return [];
   const iv = `${(value * 100).toFixed(1)}%`;
