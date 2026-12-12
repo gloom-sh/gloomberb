@@ -488,7 +488,7 @@ function PaneTitleTicker({ symbol, color, onPress }: {
 }
 
 export function PaneHeader({
-  title,
+  title: fullTitle,
   titleTicker = null,
   onTitleTickerPress,
   width,
@@ -528,7 +528,9 @@ export function PaneHeader({
   const [hoveredQuickSetting, setHoveredQuickSetting] = useState<string | null>(null);
   const visuallyFocused = focused || windowModeSelected;
   const backgroundColor = floating ? floatingPaneTitleBg(visuallyFocused) : paneTitleBg(visuallyFocused);
-  const actionText = showActions ? PANE_HEADER_ACTION : "     ";
+  const baseTitle = paneTitleWithoutLink(fullTitle);
+  const title = nativePaneChrome || width < 60 ? baseTitle : fullTitle;
+  const actionText = onActionMouseDown ? PANE_HEADER_ACTION : "     ";
   const helpText = onHelpMouseDown ? (showActions ? PANE_HEADER_HELP : "   ") : "";
   const closeText = fullscreen ? PANE_HEADER_RESTORE : floating ? PANE_HEADER_CLOSE : "";
   const onCornerMouseDown = fullscreen ? onRestoreMouseDown : onCloseMouseDown;
@@ -555,7 +557,7 @@ export function PaneHeader({
     }
     onHeaderMouseDown?.(event);
   };
-  const shortStackTabs = nativePaneChrome === true && paneHeaderHoldsOneStrip(stack, width);
+  const shortStackTabs = nativePaneChrome === true;
   const stackTabItems = useMemo(
     () => stack?.tabs.map((tab) => ({ label: shortStackTabs ? paneTitleWithoutLink(tab.title) : tab.title, value: tab.id })) ?? null,
     [shortStackTabs, stack?.tabs],
@@ -663,6 +665,7 @@ export function PaneHeader({
               fg={textColor}
               selectable={false}
               data-gloom-role="pane-title"
+              title={fullTitle}
               style={{
                 // Focus changes the colour, never the weight: a bold title would
                 // change width as the pane takes and loses focus.
@@ -722,7 +725,7 @@ export function PaneHeader({
           </Box>
         )}
         {quickSettings.map((setting) => (
-          <Box key={setting.key} data-gloom-role="pane-quick-setting" data-setting-key={setting.key}>
+          <Box key={setting.key} data-gloom-role="pane-quick-setting" data-setting-key={setting.key} style={showActions || setting.active ? undefined : HIDDEN_HEADER_BUTTON}>
             <IconButton
               icon={setting.icon}
               label={quickSettingTitle(setting)}
@@ -775,7 +778,7 @@ export function PaneHeader({
           </Box>
         ) : (
           <Box data-gloom-role="pane-action">
-            {showActions ? (
+            {onActionMouseDown ? (
               <IconButton
                 icon="more"
                 label="Pane actions"

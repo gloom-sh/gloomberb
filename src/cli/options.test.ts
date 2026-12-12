@@ -6,7 +6,7 @@ import { parseCliGlobalArgs } from "./options";
 import { inferCliErrorOptions } from "./errors";
 import { cliPlainEnabled, plainByDefault, setCliColorEnabledOverride, setCliPlainOverride, setCliWidthOverride } from "../utils/cli-output";
 import { dateOptionError, isoDateOption, readCalendarDate } from "../utils/calendar-date";
-import { COUNTRY_FILTER_HINT, ecoFunctionCommand, parseEcoArgument } from "../plugins/builtin/macro/econ/calendar-model";
+import { econFigureCell, COUNTRY_FILTER_HINT, ecoFunctionCommand, parseEcoArgument } from "../plugins/builtin/macro/econ/calendar-model";
 import { priorWithPeriod, withFedUpperBound } from "../plugins/builtin/macro/econ/figures";
 import { resolveFredMapping } from "../plugins/builtin/macro/econ/fred-series-map";
 import { econCalendarColumns } from "../plugins/builtin/macro/econ/columns";
@@ -229,6 +229,19 @@ describe("economic calendar figures", () => {
     const fed = { country: "US", event: "Fed Interest Rate Decision", actual: null, forecast: "4.25%", prior: "3.75-4.00%" };
     expect(withFedUpperBound([fed])[0]).toMatchObject({ forecast: "4.25%", prior: "4.00%" });
     expect(withFedUpperBound([{ ...fed, country: "GB" }])[0]!.prior).toBe("3.75-4.00%");
+  });
+
+  test("a single calendar figure labels upcoming estimates and gives way to the print", () => {
+    const event: EconEvent = { id: "cpi", date: new Date("2026-12-10T13:30:00Z"), time: "13:30", country: "US",
+      event: "Core Inflation Rate YoY", actual: null, forecast: "2.9%", prior: "2.6%", impact: "high" };
+    const { columns, exportColumns } = econCalendarColumns({ width: 40, events: [event], countryFilter: "ALL",
+      impactFilter: "high", flagged: true, readerZone: null });
+    expect(columns.at(-1)?.id).toBe("release");
+    expect(exportColumns.slice(-3).map(({ id }) => id)).toEqual(["actual", "forecast", "prior"]);
+    const due = event.date.getTime();
+    expect(econFigureCell("release", event, due - 1).text).toBe("Est 2.9%");
+    expect(econFigureCell("release", event, due + 1)).toEqual(econFigureCell("actual", event, due + 1));
+    expect(econFigureCell("release", { ...event, actual: "3.1%" }, due + 1).text).toBe("3.1%");
   });
 
   // The reader's clock column took the room a figure needed at 80 columns; it shows only where every figure stays.

@@ -21,6 +21,7 @@ import {
 } from "./model";
 import {
   createWorldIndexColumns,
+  INDEX_DROP_ORDER,
   renderWorldIndexCell,
   usesSessionText,
   worldIndexExportIdentity,
@@ -129,6 +130,7 @@ function WorldIndicesPane({ focused, width, height }: PaneProps) {
       columns={columns}
       // The session mark and the index name the row, whether or not the mark has a heading at this width.
       columnReorder={WORLD_INDEX_COLUMN_REORDER}
+      columnDropOrder={INDEX_DROP_ORDER}
       items={dataProvider ? flatRows : []}
       sortable
       {...sortProps}

@@ -15,12 +15,7 @@ export interface TableWidthColumn {
 }
 
 const TRAILING_COLUMN_GUTTER_WIDTH = 1;
-const HIDDEN_COLUMNS = Symbol("hidden table columns");
 const UNFITTED_COLUMNS = Symbol("unfitted table columns");
-/** `restorable`: the table's own fit left it out, so its More draws it again; a pane's own choice needs a wider pane. */
-type HiddenColumn = { id: string; label: string; clockLabel?: string; restorable?: boolean };
-type WithHiddenColumns = { [HIDDEN_COLUMNS]?: readonly HiddenColumn[] };
-
 function columnHeaderLabel(column: Pick<TableWidthColumn, "label" | "clockLabel">): string | undefined {
   return column.clockLabel ? `${column.clockLabel} ${readerZoneLabel()}` : column.label;
 }
@@ -36,68 +31,13 @@ export function keepUnfittedTableColumns<C extends TableWidthColumn & { id: stri
   return [Object.assign({ ...shown[0] }, { [UNFITTED_COLUMNS]: eligible }), ...shown.slice(1)];
 }
 
-function hiddenColumnEntries(columns: readonly TableWidthColumn[]): HiddenColumn[] {
-  return [...new Map(columns.flatMap((column: TableWidthColumn & WithHiddenColumns) => column[HIDDEN_COLUMNS] ?? [])
-    .map((column) => [column.id, column])).values()];
-}
-
-export function hiddenTableColumns(columns: readonly TableWidthColumn[]): string[] {
-  return hiddenColumnEntries(columns).map((entry) => columnHeaderLabel(entry) ?? entry.label);
-}
-
-export function hiddenTableColumnRows(columns: readonly TableWidthColumn[], itemCount: number): number {
-  return itemCount > 0 && columns.some((column: TableWidthColumn & WithHiddenColumns) => column[HIDDEN_COLUMNS]?.length) ? 1 : 0;
-}
-
-function hiddenColumnNameList(labels: readonly string[]): string[] {
-  const counts = new Map<string, number>();
-  for (const label of labels) counts.set(label, (counts.get(label) ?? 0) + 1);
-  return [...counts].map(([label, count]) => count > 1 ? `${label} ×${count}` : label);
-}
-
-function hiddenColumnNames(labels: readonly string[]): string {
-  return hiddenColumnNameList(labels).join(", ");
-}
-
-/** Formats `2 hidden · OPEN INT, OI DATE` (or null), fitting whole names within `width` cells with `…` fallback. */
-export function hiddenTableColumnText(columns: readonly TableWidthColumn[], width = Number.POSITIVE_INFINITY): string | null {
-  const hidden = hiddenTableColumns(columns);
-  if (!hidden.length) return null;
-  const count = `${hidden.length} hidden`;
-  const names = hiddenColumnNameList(hidden);
-  const whole = `${count} · ${names.join(", ")}`;
-  if (displayWidth(whole) <= width) return whole;
-  for (let kept = names.length - 1; kept > 0; kept--) {
-    const cut = `${count} · ${names.slice(0, kept).join(", ")}…`;
-    if (displayWidth(cut) <= width) return cut;
-  }
-  return count;
-}
-
-/** Splits hidden-column labels into fit-hidden (`restorable`, revealed by More) and pane-hidden (`pane`, needs wider pane); null if none. */
-export function hiddenTableColumnDisclosure(columns: readonly TableWidthColumn[]): { restorable: string | null; pane: string | null } | null {
-  const entries = hiddenColumnEntries(columns);
-  if (!entries.length) return null;
-  const restorable = entries.filter((entry) => entry.restorable).map((entry) => columnHeaderLabel(entry) ?? entry.label);
-  const pane = entries.filter((entry) => !entry.restorable).map((entry) => columnHeaderLabel(entry) ?? entry.label);
-  const hidden = (labels: readonly string[]) => `${labels.length} hidden · ${hiddenColumnNames(labels)}`;
-  return {
-    restorable: restorable.length ? hidden(restorable) : null,
-    pane: !pane.length ? null : restorable.length ? `${pane.length} need a wider pane · ${hiddenColumnNames(pane)}` : hidden(pane),
-  };
-}
-
-/** Attaches omitted `original` columns onto `shown[0]` metadata (`restorable` marks fit-hidden columns). */
+/** Keep the pane's full set available to Show All Columns, reports and CSV. */
 export function markHiddenTableColumns<C extends TableWidthColumn & { id: string }>(
   original: readonly C[],
   shown: C[],
   { restorable = false }: { restorable?: boolean } = {},
 ): C[] {
-  const hidden = [...hiddenColumnEntries(original), ...original.filter(({ id }) => !shown.some((column) => column.id === id))
-    .map(({ id, label, clockLabel }) => ({ id, label: label?.trim() || id, ...(clockLabel ? { clockLabel } : {}), ...(restorable ? { restorable: true } : {}) }))];
-  if (!shown[0] || !hidden.length) return shown;
-  const marked = [Object.assign({ ...shown[0] }, { [HIDDEN_COLUMNS]: hidden }), ...shown.slice(1)];
-  return restorable ? marked : keepUnfittedTableColumns(marked, unfittedTableColumns(original));
+  return restorable ? shown : keepUnfittedTableColumns(shown, unfittedTableColumns(original));
 }
 const WEB_CELL_UNIT = "var(--cell-w)";
 
@@ -260,7 +200,6 @@ function narrowColumnsToWidth<C extends TableWidthColumn>(columns: readonly C[],
  * 2. Drops whole columns in `dropOrder` (merging overlapping atomic sets), then unlisted columns right-to-left, or
  *    left-to-right with `fromStart` (`asOf` dates last).
  * 3. Never drops `identifier`, `sorted`, or the final non-date figure column; if the required subset still overflows, returns `columns` unchanged for horizontal scrolling.
- * Marks dropped columns as `restorable` (`hiddenTableColumnDisclosure`).
  */
 export function fitColumnsToWidth<C extends TableWidthColumn & { id: string }>(
   columns: readonly C[],
@@ -323,7 +262,7 @@ export function fitColumnsToWidth<C extends TableWidthColumn & { id: string }>(
   }
   // The least worth drawing does not fit: every column, in a table that scrolls sideways.
   if (!fits(shown)) return columns as C[];
-  return markHiddenTableColumns(columns, narrowColumnsToWidth(shown, width, columnGap, horizontalPadding), { restorable: true });
+  return narrowColumnsToWidth(shown, width, columnGap, horizontalPadding);
 }
 
 /** Start offset (in cells) of each already-normalized column including gaps and lead gaps. */

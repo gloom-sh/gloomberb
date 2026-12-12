@@ -1,4 +1,4 @@
-import { Box, useShortcutLabel, useUiCapabilities, TextAttributes, type ScrollBoxRenderable } from "../../../../ui";
+import { Box, useUiCapabilities, TextAttributes, type ScrollBoxRenderable } from "../../../../ui";
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { withCountryFlag } from "../../../../components/ui/country-flag";
 import {
@@ -83,7 +83,7 @@ import {
   type EconCalendarLoadResult,
   type ImpactFilter,
 } from "./calendar-model";
-import { displayWidth, MISSING_VALUE } from "../../../../utils/format";
+import { MISSING_VALUE } from "../../../../utils/format";
 import { usePaneStatusFooter } from "../../../../components/layout/pane/status-footer";
 import { createDataTableCsv } from "../../../../components/data-table/export";
 import { handleRefreshKey } from "../../../../components/data-table/table-pane";
@@ -97,8 +97,6 @@ const IMPACT_LABELS: Record<ImpactFilter, string> = {
 };
 
 const NO_EVENTS: EconEvent[] = [];
-/** Cells the footer's frame and its own hints (`[f] impact [c] region`) take beside its status. */
-const ECO_FOOTER_CHROME_CELLS = 28;
 /** The start (UTC) of a YYYY-MM-DD day, to label it. */
 const dayStart = (day: string) => new Date(`${day}T00:00:00Z`);
 /** A result says whether a forced reload asked for it, so its answer can reset the cursor. */
@@ -407,15 +405,13 @@ function EconCalendarPane({ focused, width, height }: PaneProps) {
     : formatCountdown(nextEvent.date.getTime() - now);
   // The countdown changes every tick, so it is footer status, not query bar
   // context; the footer ellipsizes a long event name.
-  const nextText = nextEvent && nextCountdown ? `next ${econEventName(nextEvent)} ${nextCountdown}` : null;
+  const nextText = nextEvent && nextCountdown ? `Next ${nextCountdown} · ${econEventName(nextEvent)}` : null;
   // The cached first paint is being replaced; its age only counts once a load has answered.
   const showStale = stale && shown?.source !== "stale-fallback" && (!loading || calendar.updatedAt !== null);
   // An empty list says it in its empty state instead.
   const listedAfterStatus = listedAfter && !detailEvent && filtered.length > 0 ? listedAfter : null;
   // What the High filter, where the calendar opens, leaves out, and the key that lists it (Shift+F steps back to All).
   const hiddenCount = useMemo(() => lowerImpactHidden(events, impactFilter, countryFilter), [countryFilter, events, impactFilter]);
-  const hiddenStatus = hiddenCount > 0 && !detailEvent ? `${hiddenCount} lower-impact hidden` : null;
-  const allImpactKey = useShortcutLabel()("Shift+F");
   // The dash under Forecast on the row in hand, while its consensus is not in yet.
   const focusedEvent = detailEvent ?? filtered[selectedIdx];
   const noConsensus = !!focusedEvent && awaitsConsensus(focusedEvent);
@@ -429,18 +425,6 @@ function EconCalendarPane({ focused, width, height }: PaneProps) {
   const pastListingStatus = showsPastListing && releasesThrough && !detailEvent && !listedAfterStatus
     ? `releases listed through ${shortDayLabel(dayStart(releasesThrough))}, then ${pastRows}` : null;
   const calendarStatus = useMemo<PaneFooterSegment[]>(() => [
-    ...(hiddenStatus ? [{
-      id: "hidden-impact",
-      capture: true,
-      title: `${hiddenStatus}: ${allImpactKey} or Impact All lists them`,
-      // First and whole: the countdown and the update time give way before the key does. Only a pane too narrow
-      // for it beside the hints (45 columns) says it shorter, rather than clip it to `445 lower-impact`, which no
-      // longer says they are hidden; shorter forms anywhere else would give way together with the countdown's.
-      parts: [{ text: `${hiddenStatus} (${allImpactKey})`, tone: "muted" as const }],
-      ...(displayWidth(`${hiddenStatus} (${allImpactKey})`) + ECO_FOOTER_CHROME_CELLS > width ? {
-        variants: [[{ text: `${hiddenCount} hidden (${allImpactKey})`, tone: "muted" as const }], [{ text: `${hiddenCount} hidden`, tone: "muted" as const }]],
-      } : {}),
-    }] : []),
     ...(nextText && !detailEvent ? [{ id: "next", parts: [{ text: nextText, tone: "muted" as const }] }] : []),
     ...(listedAfterStatus ? [{ id: "listed-after", parts: [{ text: listedAfterStatus, tone: "warning" as const }] }] : []),
     ...(pastListingStatus ? [{ id: "listed-through", parts: [{ text: pastListingStatus, tone: "muted" as const }],
@@ -459,7 +443,7 @@ function EconCalendarPane({ focused, width, height }: PaneProps) {
       variants: [[{ text: focusedGap === "none" ? "no figure" : "awaiting figure", tone: "warning" as const }]] }] : []),
     ...(noConsensus ? [{ id: "no-consensus", parts: [{ text: NO_CONSENSUS_NOTE, tone: "muted" as const }],
       variants: [[{ text: "no consensus yet", tone: "muted" as const }]] }] : []),
-  ], [allImpactKey, awaitedFigure, detailEvent, unpublished, focusedGap, hiddenCount, hiddenStatus, listedAfterStatus, listedBefore, nextText, noConsensus, noTimeNote, pastListingStatus, releasesThrough, showStale, storedUnread, width]);
+  ], [awaitedFigure, detailEvent, unpublished, focusedGap, listedAfterStatus, listedBefore, nextText, noConsensus, noTimeNote, pastListingStatus, releasesThrough, showStale, storedUnread]);
   // A report of the pane (`gloom fn ECO`) says it too.
   const listedThrough = listedEnd;
   useRemoteUiNode(listedAfter && listedThrough ? {
@@ -572,6 +556,7 @@ function EconCalendarPane({ focused, width, height }: PaneProps) {
         const listed = listedEventName(ev, countryShown);
         return { text: listed, color: colors.text, ...listed === name ? {} : { value: name } };
       }
+      case "release":
       case "actual":
       case "forecast":
       case "prior":
@@ -586,7 +571,7 @@ function EconCalendarPane({ focused, width, height }: PaneProps) {
       search={{ value: search, onChange: setSearch, placeholder: "PMI, Caixin, GDPNow…", focused: focused && !detailEvent, ...searchFocus.searchProps }}
       filters={[
         { id: "impact", label: "Impact", inline: true, value: impactFilter, defaultValue: DEFAULT_IMPACT_FILTER,
-          options: FILTER_CYCLE.map((value) => ({ value, label: IMPACT_LABELS[value] })),
+          options: FILTER_CYCLE.map((value) => ({ value, label: value === "all" && hiddenCount ? `All (+${hiddenCount})` : IMPACT_LABELS[value] })),
           onChange: (value: string) => selectImpactFilter(value as ImpactFilter) },
         { id: "region", label: "Region", inline: true, value: countryFilter, defaultValue: "all",
           // Countries a command named stay a choice beside the regions while they are shown.
@@ -643,6 +628,7 @@ function EconCalendarPane({ focused, width, height }: PaneProps) {
         if (source === "user") leavePresent();
       }}
       columns={columns}
+      columnDropOrder={["readerTime", "prior", "impact", "country", "forecast"]}
       items={rows}
       isNavigable={(row) => row.kind === "event"}
       sortColumnId={null}

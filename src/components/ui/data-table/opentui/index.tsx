@@ -20,7 +20,6 @@ import {
   tableColumnWidth,
   fitTableHeaderText,
   getTableWidth,
-  hiddenTableColumnText,
   hasMeaningfulTableHorizontalOverflow,
   tableColumnLeadGap,
   tableColumnStarts,
@@ -703,9 +702,6 @@ export function OpenTuiDataTable<T, C extends DataTableColumn = DataTableColumn>
     viewportWidth: measuredViewportWidth,
   }) : null;
   const earlierColumnsReserve = earlierColumns?.reserve ?? 0;
-  // Cut at a whole column name to the cells inside the padding; unmeasured (first frame), it is drawn whole.
-  const hiddenColumns = items.length ? hiddenTableColumnText(columns,
-    measuredViewportWidth > 0 ? measuredViewportWidth - horizontalPadding * 2 : undefined) : null;
   // A scroll step that cuts the columns as the last one did keeps the same
   // array, so the memoized rows skip the render.
   const columnClipsRef = useRef<readonly (DataTableColumnClip | null)[] | null>(null);
@@ -1106,12 +1102,6 @@ export function OpenTuiDataTable<T, C extends DataTableColumn = DataTableColumn>
           <Text fg={colors.textDim}>{earlierColumns.text}</Text>
         </Box>
       ) : null}
-      {hiddenColumns ? (
-        <Box height={1} paddingX={horizontalPadding} backgroundColor={colors.panel}>
-          <Text fg={colors.textDim}>{hiddenColumns}</Text>
-        </Box>
-      ) : null}
-
       <ScrollBox
         id={bodyScrollId}
         ref={scrollRef}

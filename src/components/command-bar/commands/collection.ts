@@ -190,8 +190,9 @@ export async function executeCollectionCommandAction(options: {
       }));
     if (targetOptions.length === 0) {
       options.notify(
-        action === "add"
-          ? `No ${kind}s are available for ${resolvedTicker.symbol}.`
+        action === "add" && kind === "watchlist" && resolvedTicker.ticker.metadata.watchlists.length > 0
+          ? `${resolvedTicker.symbol} is already on your watchlist.`
+          : action === "add" ? `No ${kind}s are available for ${resolvedTicker.symbol}.`
           : `${resolvedTicker.symbol} is not in any ${kind}.`,
         { type: "info" },
       );

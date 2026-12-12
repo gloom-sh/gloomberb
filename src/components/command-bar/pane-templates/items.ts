@@ -11,7 +11,7 @@ import { matchesFunctionSearch, paneTemplateSearchFields } from "../../../utils/
 import { discoveryOpening, discoveryOpeningWithArg } from "../../../utils/lookup-token";
 import { summarizeError } from "../helpers";
 import type { ResultItem } from "../list/model";
-import { tickerFirstQuery } from "../routes/root/ticker-first";
+import { plainPaneQuery, tickerFirstQuery } from "../routes/root/ticker-first";
 
 type LogErrorFn = (message: string, details: Record<string, unknown>) => void;
 
@@ -142,7 +142,8 @@ export function getAvailablePaneShortcutTemplatesForQuery(options: {
     return (argKind === "ticker" || argKind === "ticker-list" || (argKind === "text" && template.shortcut?.focusedIssuer === true))
       && paneTemplateShortcutPrefixes(template).some((prefix) => prefix.toUpperCase() === code);
   }));
-  return reordered ? matchingShortcutTemplates(options, enabled, reordered) : [];
+  const resolved = reordered ?? plainPaneQuery(options.query);
+  return resolved ? matchingShortcutTemplates(options, enabled, resolved) : [];
 }
 
 function matchingShortcutTemplates(

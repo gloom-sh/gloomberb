@@ -1,5 +1,5 @@
 import type { CommandDef, PaneTemplateDef } from "../../../../types/plugin";
-import { tickerFirstQuery } from "./ticker-first";
+import { plainPaneQuery, tickerFirstQuery } from "./ticker-first";
 import { kindFromListingSyntax } from "../../../../tickers/instrument-kind";
 import { isRoundTheClockCoin } from "../../../../utils/crypto-pair";
 import { parsePublicTickerKey } from "../../../../utils/exchanges";
@@ -218,7 +218,7 @@ export function parseRootShortcutIntent({
   if (!match) {
     // Bloomberg's order, the ticker first: `NFE CDS`, `NFE US Equity CDS`.
     const reordered = tickerFirstQuery(typed, (code) => candidates.some((candidate) => candidate.prefix === code && candidate.argKind
-      && (candidate.argKind !== "text" || takesIssuer(candidate.template))));
+      && (candidate.argKind !== "text" || takesIssuer(candidate.template)))) ?? plainPaneQuery(typed);
     match = reordered ? leading(reordered) : undefined;
     if (!reordered || !match) return { kind: "none" };
     trimmed = reordered;

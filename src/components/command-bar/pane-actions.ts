@@ -91,12 +91,8 @@ export function useCommandBarPaneActions({
     pluginRegistry.updateLayout(nextLayout);
   }, [pluginRegistry]);
 
-  /**
-   * Pins `target` on the ticker; the focus stays on the pane it was on. `opening`: the command opened the
-   * research pane on the ticker (DES), so a research pane moved to another ticker shows its first tab, or the
-   * tab the command named, as one opened anew does; changing a pane's ticker keeps the tab it is on.
-   */
-  const retargetPane = useCallback(async (target: PaneInstanceConfig, symbol: string, options?: PinTickerOptions, opening = false) => {
+  // Changing companies keeps the research view unless the command names another tab.
+  const retargetPane = useCallback(async (target: PaneInstanceConfig, symbol: string, options?: PinTickerOptions) => {
     const request = Symbol();
     pendingRetargets.current.set(target.instanceId, request);
     const isPending = () => pendingRetargets.current.get(target.instanceId) === request;
@@ -122,10 +118,9 @@ export function useCommandBarPaneActions({
         previous,
         paneDef: pluginRegistry.panes.get(target.paneId),
       }));
-      if (target.paneId === TICKER_RESEARCH_PANE_ID && (options?.tabId || (opening && previous !== resolved.symbol))) {
-        // No tab named: the pane's own first one (Overview), as a research pane opened on the ticker shows.
+      if (target.paneId === TICKER_RESEARCH_PANE_ID && options?.tabId) {
         dispatch({ type: "UPDATE_PANE_STATE", paneId: target.instanceId,
-          patch: options?.tabId ? { ...options.tabState, activeTabId: options.tabId } : { activeTabId: undefined } });
+          patch: { ...options.tabState, activeTabId: options.tabId } });
       }
       if (currentState.focusedPaneId === focusedPaneId) dispatch({ type: "FOCUS_PANE", paneId: focusedPaneId ?? target.instanceId });
     } catch (error) {
@@ -146,7 +141,7 @@ export function useCommandBarPaneActions({
     const target = options?.forceNewPane
       ? null
       : resolveTickerEnterTarget(currentState.config.layout, currentState.focusedPaneId, pluginRegistry.panes, "des");
-    if (target) retargetPane(target, symbol, options, true).catch(logFailure("command-bar", "Retarget ticker pane failed"));
+    if (target) retargetPane(target, symbol, options).catch(logFailure("command-bar", "Retarget ticker pane failed"));
     else openFixedTickerPane(symbol, options);
   }, [openFixedTickerPane, pluginRegistry.panes, retargetPane, stateRef]);
 

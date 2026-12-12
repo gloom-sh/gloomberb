@@ -1,6 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useId, useMemo, useRef, useState } from "react";
 import { usePaneMenuItems } from "../../layout/pane/footer/registration";
-import { fitColumnsToWidth, hiddenTableColumns, type TableColumnDropOrder } from "../table-layout";
+import { fitColumnsToWidth, type TableColumnDropOrder } from "../table-layout";
 import type { DataTableColumn, DataTableColumnFit } from "./types";
 
 /**
@@ -10,6 +10,9 @@ import type { DataTableColumn, DataTableColumnFit } from "./types";
 export const TableColumnFitContext = createContext(true);
 
 interface ColumnFitOptions {
+  all: boolean;
+  setAll: (all: boolean) => void;
+  omitted: readonly DataTableColumn[];
   /** The leading columns that name the row where no column says it does (`DataTableColumn.identifiesRow`): they never leave. */
   anchoredColumns: number;
   /** The column the table is sorted by stays: rows in an order no column shows read as unsorted. */
@@ -59,7 +62,7 @@ export function useDataTableColumnFit<C extends DataTableColumn>(columns: readon
 } {
   const enabled = useContext(TableColumnFitContext);
   const [viewportCells, setViewportCells] = useState<number | null>(null);
-  const [all, setAll] = useState(false);
+  const { all, setAll, omitted } = options;
   const [scrollToColumn, setScrollToColumn] = useState<{ id: string; version: number } | undefined>(undefined);
   // A pane's order written inline is a new array on every render: the fit follows what it says.
   const orderRef = useRef(options.dropOrder);
@@ -78,31 +81,29 @@ export function useDataTableColumnFit<C extends DataTableColumn>(columns: readon
       widths: new Map(drawn.filter((column) => column.width !== set.get(column.id)).map((column) => [column.id, column.width])),
     };
   }, [columns, enabled, options.anchoredColumns, options.asOfColumnIds, options.columnGap, options.fromStart, options.horizontalPadding, options.scrollsSideways, options.sortColumnId, orderKey, viewportCells]);
-  const hidden = fitted ? columns.length - fitted.ids.size : 0;
+  const hidden = omitted.length + (fitted && !all ? columns.length - fitted.ids.size : 0);
+  const isFitted = fitted != null || omitted.length > 0;
   // Wide enough for every column as set again: the next narrow width starts from the fit.
   useEffect(() => {
-    if (all && !fitted) setAll(false);
-  }, [all, fitted]);
+    if (all && !isFitted) setAll(false);
+  }, [all, isFitted, setAll]);
 
-  const latest = useRef({ columns, fitted, fromStart: options.fromStart });
-  latest.current = { columns, fitted, fromStart: options.fromStart };
+  const latest = useRef({ columns, fitted, omitted, fromStart: options.fromStart });
+  latest.current = { columns, fitted, omitted, fromStart: options.fromStart };
   const showAll = useCallback(() => {
-    const { columns: current, fitted: fit, fromStart } = latest.current;
-    if (!fit) return;
+    const { columns: current, fitted: fit, omitted: missing, fromStart } = latest.current;
+    if (!fit && !missing.length) return;
     setAll(true);
     // The column the fit left out beside the ones it drew: past them on the right, or on the left where the first leave first.
-    const left = current.filter((column) => !fit.ids.has(column.id));
+    const left = missing.length ? missing : current.filter((column) => !fit?.ids.has(column.id));
     const next = fromStart ? left.at(-1) : left[0];
     if (next) setScrollToColumn((previous) => ({ id: next.id, version: (previous?.version ?? 0) + 1 }));
-  }, []);
-  const fit = useCallback(() => setAll(false), []);
-  const isFitted = fitted != null;
-  // Columns the pane itself left out for this width are not the table's to draw: the entry then promises more, not all.
-  const paneHidden = hiddenTableColumns(columns).length > 0;
+  }, [setAll]);
+  const fit = useCallback(() => setAll(false), [setAll]);
   usePaneMenuItems(`data-table-fit:${useId()}`, () => !isFitted ? null
     : [all ? { id: "fit-columns", label: "Fit Columns", onSelect: fit }
-      : { id: "show-all-columns", label: hidden === 0 ? "Full Column Widths" : paneHidden ? "Show More Columns" : "Show All Columns", onSelect: showAll }],
-  [all, fit, hidden > 0, isFitted, paneHidden, showAll]);
+      : { id: "show-all-columns", label: hidden ? `Show All Columns (+${hidden})` : "Full Column Widths", onSelect: showAll }],
+  [all, fit, hidden, isFitted, showAll]);
 
   return {
     fitted: all ? null : fitted,

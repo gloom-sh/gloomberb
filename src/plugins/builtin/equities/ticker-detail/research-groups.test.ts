@@ -6,6 +6,13 @@ import { matchOptionChoice } from "../../../../utils/option-choice";
 
 const tab = (id: string, name: string, order: number) => ({ id, name, order });
 
+test("price history and returns share Chart and keep independent destinations", () => {
+  const groups = groupTickerResearchTabs([tab("returns", "Returns", 18), tab("chart", "Chart", 10), tab("historical-prices", "Price history", 17)]);
+  expect(groups.map((group) => group.id)).toEqual(["chart"]);
+  expect(tickerResearchGroupView(groups[0]!, undefined)).toBe("chart");
+  expect(tickerResearchGroupView(groups[0]!, "returns")).toBe("returns");
+});
+
 // A signed-out DES opened Notes on Thesis, a sign-in wall where Enter opens the sign-up form, with the free
 // Notebook one choice away.
 test("a group opens on its remembered view, Chart never on Trade, and Notes on its Notebook without an account", () => {

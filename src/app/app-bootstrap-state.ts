@@ -6,7 +6,9 @@ import {
 } from "../core/state/session-persistence";
 import { materializeDetachedLayouts } from "../core/state/app/layout";
 import type { SessionStore } from "../data/session-store";
-import type { AppConfig } from "../types/config";
+import { DEFAULT_LAYOUT, type AppConfig } from "../types/config";
+import { stableStringify } from "../utils/hash";
+import { withResearchWorkspace, type WorkspaceScreen } from "../layout/research-workspace";
 import type {
   DesktopSharedStateSnapshot,
   DesktopWindowBridge,
@@ -22,6 +24,7 @@ interface ResolveInitialAppConfigOptions {
   initialConfig: AppConfig;
   desktopSnapshot?: DesktopSharedStateSnapshot | null;
   hasDesktopWindowBridge: boolean;
+  screen?: WorkspaceScreen;
 }
 
 interface ResolveCliLaunchConfigOptions<TLaunchState> {
@@ -44,9 +47,17 @@ export function resolveInitialAppConfig({
   initialConfig,
   desktopSnapshot = null,
   hasDesktopWindowBridge,
+  screen,
 }: ResolveInitialAppConfigOptions): AppConfig {
-  const baseConfig = desktopSnapshot?.config ?? initialConfig;
-  return hasDesktopWindowBridge ? baseConfig : materializeDetachedLayouts(baseConfig);
+  const base = desktopSnapshot?.config ?? initialConfig;
+  const config = hasDesktopWindowBridge ? base : materializeDetachedLayouts(base);
+  // A saved setup step (including Run Setup Again) still resumes. A fresh
+  // profile starts directly in Research. Preserve any customized layout.
+  if (desktopSnapshot || config.onboardingComplete || config.onboardingProgress) return config;
+  const ready = { ...config, onboardingComplete: true };
+  return config.activeLayoutIndex === 0 && config.layouts[0]?.name === "Home"
+    && stableStringify(JSON.parse(JSON.stringify(config.layout))) === stableStringify(DEFAULT_LAYOUT)
+    ? withResearchWorkspace(ready, screen) : ready;
 }
 
 export function resolveCliLaunchConfig<TLaunchState = unknown>({

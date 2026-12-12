@@ -681,11 +681,13 @@ export function App({
   const externalPlugins = providedExternalPlugins ?? EMPTY_EXTERNAL_PLUGINS;
   const renderer = useNativeRenderer();
   const rendererHost = useRendererHost();
+  const initialScreen = useRef({ width: renderer.terminalWidth, height: renderer.terminalHeight });
   const effectiveInitialConfig = useMemo(() => {
     return resolveInitialAppConfig({
       initialConfig,
       desktopSnapshot,
       hasDesktopWindowBridge: !!desktopWindowBridge,
+      screen: initialScreen.current,
     });
   }, [desktopSnapshot, desktopWindowBridge, initialConfig]);
   const initialCliLaunch = useMemo(() => {

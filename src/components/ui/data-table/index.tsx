@@ -23,7 +23,7 @@ import { useDataTableColumnOrder } from "./use-column-order";
 import { dataTableDisplayColumns, dataTableReportTextColumns } from "./display-columns";
 import { sameVisibleRange } from "./visible-range";
 import { useDataTableColumnFit } from "./column-fit";
-import { isAsOfColumn, markHiddenTableColumns } from "../table-layout";
+import { isAsOfColumn } from "../table-layout";
 
 export type {
   DataTableCell,
@@ -223,13 +223,21 @@ export function DataTable<T, C extends DataTableColumn = DataTableColumn>(
     const source = ownProps.rowSource;
     return { ...identity, cells: (item: T) => identity.cells(source.read(item)) };
   }, [ownProps.exportIdentity, ownProps.rowSource]);
+  const [all, setAll] = useState(false);
+  const unfittedColumns = ownProps.unfittedColumns ?? order.unfittedColumns;
+  // A pane can fit its own columns before the renderer measures them. Restore those
+  // from the same ordered set that feeds exports, including in the terminal.
+  const omitted = useMemo(() => unfittedColumns.length > order.columns.length && ownProps.showHorizontalScrollbar !== false
+    ? unfittedColumns.filter((column) => !order.columns.some(({ id }) => id === column.id)) : [],
+  [order.columns, unfittedColumns, ownProps.showHorizontalScrollbar]);
+  const expanded = all && omitted.length > 0;
   const props = {
     ...ownProps,
     renderCell,
     exportIdentity,
     // Exports and reports read the columns in the order the reader sees them.
-    columns: order.columns,
-    unfittedColumns: ownProps.unfittedColumns ?? order.unfittedColumns,
+    columns: useMemo(() => expanded ? [...unfittedColumns] : order.columns, [expanded, order.columns, unfittedColumns]),
+    unfittedColumns,
     // A pane's own export gets the same order to put on the columns it writes (`DataTableView` passes its own).
     exportCsv: ownProps.exportCsv && (() => ownProps.exportCsv!(order.order)),
     onColumnMove: ownProps.onColumnMove ?? order.onColumnMove,
@@ -266,6 +274,7 @@ export function DataTable<T, C extends DataTableColumn = DataTableColumn>(
   const shownIds = useMemo(() => new Set(shownColumns.map((column) => column.id)), [shownColumns]);
   // Where the renderer cuts a column at its edge, the columns that fit its width: whole columns leave, least needed first.
   const columnFit = useDataTableColumnFit(headerColumns, {
+    all, setAll, omitted,
     anchoredColumns: props.columns.slice(0, props.anchoredColumns ?? 1).filter((column) => shownIds.has(column.id)).length,
     sortColumnId: props.sortColumnId,
     scrollsSideways: props.showHorizontalScrollbar !== false,
@@ -419,14 +428,12 @@ export function DataTable<T, C extends DataTableColumn = DataTableColumn>(
       return { rows: ownProps.rowSource ? reportedRows(reported.reportProps) : cachedReportedRows(reported.reportProps, reportedRowsRef) };
     },
   });
-  // What the renderer draws: the headers as they read, the fit's columns at the widths it narrowed them to, and the
-  // ones it left out named above the header as their headers would read, for its More to draw again.
+  // The renderer uses the fitted widths. Reports keep the original widths.
   const columns = useMemo(() => {
     const fitted = columnFit.fitted;
     if (!fitted) return headerColumns;
-    const drawn = headerColumns.filter((column) => fitted.ids.has(column.id))
+    return headerColumns.filter((column) => fitted.ids.has(column.id))
       .map((column) => fitted.widths.has(column.id) ? { ...column, width: fitted.widths.get(column.id)! } : column);
-    return markHiddenTableColumns(headerColumns, drawn, { restorable: true });
   }, [columnFit.fitted, headerColumns]);
   // The columns left out as drawn-blank whose cells still carry a report text, at the drawn index each would take.
   const reportTextColumns = useMemo(() => {
@@ -448,7 +455,7 @@ export function DataTable<T, C extends DataTableColumn = DataTableColumn>(
     anchoredColumns: props.anchoredColumns == null ? undefined
       : props.columns.slice(0, props.anchoredColumns).filter((column) => displayIds.has(column.id)).length,
     // A drag lands on a drawn column, which may be a narrowed copy: it is found among the table's own by id.
-    onColumnMove: props.onColumnMove ? (columnId: string, toIndex: number) => {
+    onColumnMove: props.onColumnMove && !expanded ? (columnId: string, toIndex: number) => {
       const target = columns[toIndex];
       const index = target ? props.columns.findIndex((column) => column.id === target.id) : -1;
       if (index >= 0) props.onColumnMove?.(columnId, index);
@@ -456,7 +463,6 @@ export function DataTable<T, C extends DataTableColumn = DataTableColumn>(
     onVisibleRangeChange: props.columns.some((column) => column.omitWhenEmpty === "visible") || needsVisibleClockProbe
       ? onVisibleRangeChange : props.onVisibleRangeChange,
     onViewportWidthChange: columnFit.onViewportWidthChange,
-    onShowAllColumns: columnFit.fit.hidden > 0 ? columnFit.fit.showAll : undefined,
     scrollToColumn: columnFit.scrollToColumn,
     reportTextColumns,
     semanticNodeId,

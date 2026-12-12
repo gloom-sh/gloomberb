@@ -45,6 +45,7 @@ type EconCalendarColumnId =
   | "impact"
   | "country"
   | "event"
+  | "release"
   | "actual"
   | "forecast"
   | "prior";
@@ -503,11 +504,19 @@ export function actualNoteWidth(events: readonly EconEvent[], now: number, calen
 
 /** Formats an ACTUAL, FORECAST, or PRIOR cell with currency suffix and `mayBeBlank` flag. */
 export function econFigureCell(
-  field: "actual" | "forecast" | "prior",
+  field: "release" | "actual" | "forecast" | "prior",
   event: EconEvent,
   now: number,
   calendar: readonly EconEvent[] = [],
 ): DataTableCell {
+  if (field === "release") {
+    // The same screen can straddle a release. Never present an estimate as a print,
+    // or cover the reason a due figure is unavailable.
+    const actual = econFigureCell("actual", event, now, calendar);
+    if (actual.text !== MISSING_VALUE || !event.forecast || event.date.getTime() <= now) return actual;
+    const estimate = econFigureCell("forecast", event, now, calendar);
+    return { ...estimate, text: `Est ${estimate.text}`, color: colors.text };
+  }
   if (field === "actual") {
     // A US CPI y/y with no index a year before it is never published, and says so, as `econ` does; the footer says why.
     if (cpiCalendarYearGapReason(event)) return { text: NOT_PUBLISHED_CELL, color: colors.textMuted, value: null };

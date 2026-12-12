@@ -71,9 +71,9 @@ describe("buildAssistResultItems", () => {
       query: "how did alts perform vs BTC last week", enabled: false, auto: false, state: { status: "idle" },
     });
     expect(rows.map((row) => [row.label, row.badge ?? null, row.defaultSelectable ?? true])).toEqual([
-      ["Ask AI — sign up to enable", null, false], ["how did alts perform vs BTC last week · Ask Gloom", "ASKG", false],
+      ["how did alts perform vs BTC last week · Ask Gloom", "ASKG", true],
     ]);
-    rows[1]!.action();
+    rows[0]!.action();
     expect(asked).toEqual(["how did alts perform vs BTC last week"]);
   });
 

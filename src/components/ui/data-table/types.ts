@@ -157,7 +157,7 @@ export interface DataTableProps<
   columnDropOrder?: readonly (string | readonly string[])[];
   /** Internal: reports measured body width in cells. */
   onViewportWidthChange?: (cells: number) => void;
-  /** Internal: reveals all width-hidden columns. */
+  /** @deprecated Width-hidden columns are revealed by the pane menu. */
   onShowAllColumns?: () => void;
   /** Scrolls a column horizontally into view whenever `version` changes. */
   scrollToColumn?: { id: string; version: number };

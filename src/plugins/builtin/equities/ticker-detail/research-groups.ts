@@ -21,7 +21,7 @@ interface TickerResearchGroupDef {
 /** Ticker Research's top strip, in order. */
 const TICKER_RESEARCH_GROUPS: readonly TickerResearchGroupDef[] = [
   { id: "overview", name: "Overview", views: ["overview"] },
-  { id: "chart", name: "Chart", views: ["chart", "broker-trade"] },
+  { id: "chart", name: "Chart", views: ["chart", "historical-prices", "returns", "broker-trade"] },
   { id: "financials", name: "Financials", views: ["financials", "revenue", "equity-diagnostic", "dividend-yield", ADR_PAIR_TAB_ID] },
   { id: "analysts", name: "Analysts", views: ["analyst-research", "earnings-calls"] },
   { id: "options", name: "Options", views: ["options"] },

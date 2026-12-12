@@ -6,7 +6,7 @@ import { curveStrip, curveSurfaceMinRows } from "../../../../components/chart/cu
 import { savedCopyFooterInfo } from "../../../../components/layout/pane/footer";
 import { footerStamp } from "../../../../components/layout/pane/footer/freshness";
 import { STALE_SEGMENT } from "../../../../components/layout/pane/status-footer";
-import { dropColumnsToFit, hiddenTableColumnRows } from "../../../../components/ui/table-layout";
+import { dropColumnsToFit } from "../../../../components/ui/table-layout";
 import { useTableSort } from "../../../../components/data-table/table-pane";
 import { usePaneResource, useSeededPaneState } from "../../shared/pane-resource";
 import { usePluginPaneState } from "../../../../public/react";
@@ -189,7 +189,7 @@ export function VolatilityPane({ focused, width, height }: PaneProps) {
   const contentHeight = Math.max(5, height - tabRows);
   const boardColumns = useMemo(() => fitBoardColumns(width), [width]);
   // The board needs only its rows; the selected index history takes the rest.
-  const boardHeight = Math.max(5, Math.min(rows.length + 2 + hiddenTableColumnRows(boardColumns, rows.length), Math.floor(contentHeight * 0.62)));
+  const boardHeight = Math.max(5, Math.min(rows.length + 2, Math.floor(contentHeight * 0.62)));
   const curve = data?.curve;
   // The week- and month-back curves come from the histories the board already loaded.
   const lookbacks = useMemo(() => data ? volatilityCurveLookbacks(data) : [], [data]);

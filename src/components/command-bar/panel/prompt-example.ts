@@ -1,9 +1,10 @@
 /** Plain words the empty bar suggests as its placeholder, one per opening. */
 const COMMAND_BAR_EXAMPLES = [
-  "apple",
-  "top news",
+  "apple earnings",
+  "NVDA chart",
   "economic calendar",
-  "nvidia",
+  "AAPL vs MSFT",
+  "what moved today",
   "yield curve",
 ] as const;
 

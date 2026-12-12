@@ -361,6 +361,11 @@ export function buildRootResultModel(options: RootResultModelOptions): RootResul
         shortcutExecution: true,
       }))
       : [shortcutItem];
+    if (rootShortcutIntent.tickerFirst && rootShortcutIntent.argText) {
+      for (const item of templateItems) {
+        if (!item.disabled) item.right = `${rootShortcutIntent.prefix} ${rootShortcutIntent.argText}`;
+      }
+    }
     shortcutRuns = templateItems.some((item) => !item.disabled);
     const codeAlone = rootQuery.trim().toUpperCase() === rootShortcutIntent.prefix;
     const relatedTemplateItems = codeAlone

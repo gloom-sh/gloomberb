@@ -1,3 +1,4 @@
+import { FOLLOWING } from "../../tickers/starter-symbols";
 import { instrumentFromTicker, type InstrumentRef } from "../../market-data/request-types";
 import { readFiredAlerts, type FiredAlert } from "../../plugins/builtin/app/alerts/fired-log";
 import { boardKey, boardRowMatcher } from "../../plugins/builtin/equities/earnings/board-model";
@@ -114,6 +115,7 @@ export function trackedListings(
   const portfolios = new Set(config.portfolios.filter((entry) => !entry.teamId && !entry.importedFrom).map((entry) => entry.id));
   const watchlists = new Set(config.watchlists.filter((entry) => !entry.teamId).map((entry) => entry.id));
   const held: TrackedListing[] = [];
+  const followed: TrackedListing[] = [];
   const watched: TrackedListing[] = [];
   const seen = new Set<string>();
   for (const [symbol, ticker] of tickers) {
@@ -127,9 +129,10 @@ export function trackedListings(
     const key = instrumentIdentityKey(instrument);
     if (seen.has(key)) continue;
     seen.add(key);
-    (inPortfolio ? held : watched).push({ key, symbol, instrument });
+    const explicit = watchlists.has(FOLLOWING.id) && metadata.watchlists.includes(FOLLOWING.id);
+    (inPortfolio ? held : explicit ? followed : watched).push({ key, symbol, instrument });
   }
-  return [...held, ...watched].slice(0, Math.max(0, limit));
+  return [...held, ...followed, ...watched].slice(0, Math.max(0, limit));
 }
 
 /**

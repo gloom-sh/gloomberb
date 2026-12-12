@@ -166,6 +166,14 @@ export function usePaneInView(): boolean {
   return useContext(PaneInViewContext);
 }
 
+/** Other panes actually visible in this window. A tab behind another tab,
+ * a covered pane and a pane behind fullscreen do not count. */
+const VisiblePaneIds = createContext<ReadonlySet<string>>(new Set());
+export const VisiblePaneIdsProvider = VisiblePaneIds.Provider;
+export function useVisiblePaneIds(): ReadonlySet<string> {
+  return useContext(VisiblePaneIds);
+}
+
 /** Whether the pane around the caller is the focused one, as its frame draws it (a pane under the open command bar is not). */
 const PaneFocusedContext = createContext<boolean | null>(null);
 

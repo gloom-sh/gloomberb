@@ -79,7 +79,7 @@ export function econCalendarColumns({ width, events, countryFilter, impactFilter
     const times = withReader ? 2 : 1;
     const timesWidth = withReader ? timeWidth + readerWidth : timeWidth;
     // The names come first, as in every narrow table: where three figure columns leave "GDP Growt…", PRIOR goes, and
-    // in a narrower pane still the forecast; the table says which it left out. The event's detail has all three.
+    // in a narrower pane still the forecast; the single column below labels upcoming estimates. The event's detail has all three.
     const kept = keptFigureColumns(figureColumns, (columns) => underShortHeaders(roomBeside(columns, times, timesWidth)), longestName, minEventWidth,
       note, priorNote);
     // IMPACT and COUNTRY in words while event names keep room to read; the
@@ -126,13 +126,17 @@ export function econCalendarColumns({ width, events, countryFilter, impactFilter
   const figureColumns = figureColumnsFor(actualNote);
   const longestName = longestEventName(events, showCountry);
   const { shown, figures } = arrange(figureColumns, longestName, actualNote);
-  const leading = shown.leading(Math.max(minEventWidth, shown.eventRoom(figures)));
+  const displayFigures: EconCalendarColumn[] = figures.length === 1
+    ? [{ id: "release", label: "ACT/EST", title: "Actual or upcoming estimate (Est)", align: "right",
+        width: Math.max(9, figures[0]!.width, valueColumnWidth(events, "forecast", 0) + 4) }]
+    : figures;
+  const leading = shown.leading(Math.max(minEventWidth, shown.eventRoom(displayFigures)));
   // Export CSV writes the columns it always did, decided at the figures' own widths and the names as the source
   // writes them: a row awaiting its figure, which widens ACT in the table, never takes the reader's clock from the file.
   const filedFigures = figureColumnsFor(0);
   const { shown: filed } = arrange(filedFigures, longestEventName(events), 0);
   return {
-    columns: markHiddenTableColumns([...leading, ...figureColumns], [...leading, ...figures]),
+    columns: markHiddenTableColumns([...leading, ...figureColumns], [...leading, ...displayFigures]),
     exportColumns: [...filed.leading(Math.max(minEventWidth, filed.eventRoom(filed.kept))), ...filedFigures],
     // Where those columns keep every figure, the file follows the order the reader left the table's columns in,
     // as the table's own export does; where they leave one out, it writes the pane's own order.
