@@ -786,7 +786,7 @@ function ResolvedOverviewTab({
           )}
         </Box>
 
-        {showResearch && onOpenFunction && <CompanyActions key={ticker.metadata.ticker} ticker={ticker}
+        {showResearch && onOpenFunction && <CompanyActions key={`actions:${ticker.metadata.ticker}`} ticker={ticker}
           statements={linkedChart ? financials?.annualStatements : undefined} onOpen={onOpenFunction} width={contentWidth} />}
 
         {connectListing && <StockConnectSection {...connectListing} width={contentWidth} />}
@@ -867,7 +867,7 @@ function ResolvedOverviewTab({
         )}
 
         {showResearch && onOpenFunction && (
-          <CompanyQuestions key={ticker.metadata.ticker} onOpen={onOpenFunction}
+          <CompanyQuestions key={`questions:${ticker.metadata.ticker}`} onOpen={onOpenFunction}
             symbol={displayTickerKey(ticker.metadata.ticker)} name={companyName}
             us={mayBeUsEquityOrFundTicker(ticker)} width={contentWidth} stacked={stackedResearch} />
         )}
