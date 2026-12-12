@@ -28,7 +28,7 @@ export function countryColumnShown(countryFilter: CountryFilter): boolean {
  * The calendar's columns at `width` cells for the events listed (`events`): `columns` the table draws,
  * `exportColumns` all of them, as Export CSV writes them, in the reader's column order where `exportInReaderOrder`.
  */
-export function econCalendarColumns({ width, events, countryFilter, impactFilter, flagged, readerZone, actualNote = 0 }: {
+export function econCalendarColumns({ width, events, countryFilter, impactFilter, flagged, readerZone, actualNote = 0, upcoming = false }: {
   width: number;
   events: readonly EconEvent[];
   countryFilter: CountryFilter;
@@ -36,6 +36,7 @@ export function econCalendarColumns({ width, events, countryFilter, impactFilter
   flagged: boolean;
   readerZone: string | null;
   actualNote?: number;
+  upcoming?: boolean;
 }): { columns: EconCalendarColumn[]; exportColumns: EconCalendarColumn[]; exportInReaderOrder: boolean } {
   // Named by its zone, as the reader's column is by its city: "TIME (UTC)" took 13
   // cells over "07:00" while EVENT read "GDP Growth Ra…" (review, 12 Nov 2026).
@@ -135,8 +136,13 @@ export function econCalendarColumns({ width, events, countryFilter, impactFilter
   // writes them: a row awaiting its figure, which widens ACT in the table, never takes the reader's clock from the file.
   const filedFigures = figureColumnsFor(0);
   const { shown: filed } = arrange(filedFigures, longestEventName(events), 0);
+  const listed: EconCalendarColumn[] = upcoming ? [
+    ...leading.map((column) => column.id === "country" ? { ...column, width: 2, label: "", title: "Country" }
+      : column.id === "event" ? { ...column, width: minEventWidth } : column),
+    { id: "forecast", label: "FORECAST", title: "Forecast", width: Math.max(10, forecastWidth), align: "right" },
+  ] : [...leading, ...displayFigures];
   return {
-    columns: markHiddenTableColumns([...leading, ...figureColumns], [...leading, ...displayFigures]),
+    columns: markHiddenTableColumns([...leading, ...figureColumns], listed),
     exportColumns: [...filed.leading(Math.max(minEventWidth, filed.eventRoom(filed.kept))), ...filedFigures],
     // Where those columns keep every figure, the file follows the order the reader left the table's columns in,
     // as the table's own export does; where they leave one out, it writes the pane's own order.

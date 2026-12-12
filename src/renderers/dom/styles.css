@@ -572,6 +572,9 @@ button, [data-gloom-interactive="true"] { cursor: pointer; }
      the same colour on both. */
   background-clip: padding-box;
 }
+[data-gloom-role="tab-list"][data-gloom-variant="header"] > [data-gloom-role="tab-button"][data-dense="true"] {
+  padding-inline: calc(var(--gloom-space-xs) - var(--pane-tab-rule));
+}
 [data-gloom-role="tab-list"][data-gloom-variant="header"] > [data-gloom-role="tab-button"]::after { content: none; }
 [data-gloom-role="tab-list"][data-gloom-variant="header"] > [data-gloom-role="tab-button"][data-active="true"] {
   /* Past the rule into the pane, with the label where it was. */
@@ -1151,7 +1154,9 @@ html[data-gloom-screenshot="true"] [data-gloom-role="chart-watermark"] {
 .gloom-hint[data-disabled="true"] { --gloom-key-hint-key: var(--gloom-text-muted); }
 .gloom-qb-filters { display: flex; align-items: stretch; flex: none; }
 .gloom-qb-filters .gloom-popover-anchor { display: flex; align-items: stretch; }
-.gloom-qb-chip { cursor: pointer; }
+/* The reset's hit area reaches the edge of its own filter at either density. */
+.gloom-qb-filters[data-folded="true"] { --qb-chip-padding: var(--gloom-space-xs); }
+.gloom-qb-chip { cursor: pointer; padding-inline: var(--qb-chip-padding, var(--gloom-space-sm)); }
 .gloom-qb-chip:hover, .gloom-qb-chip[data-open="true"] { background: var(--qb-fill); }
 .gloom-qb-label { color: var(--qb-label); }
 .gloom-qb-chevron { width: 9px; height: 9px; color: var(--gloom-text-muted); }
@@ -1166,7 +1171,7 @@ html[data-gloom-screenshot="true"] [data-gloom-role="chart-watermark"] {
 .gloom-qb-reset {
   width: 20px;
   height: 18px;
-  margin-right: calc(-1 * var(--gloom-space-sm));
+  margin-right: calc(-1 * var(--qb-chip-padding, var(--gloom-space-sm)));
   display: inline-flex;
   align-items: center;
   justify-content: center;

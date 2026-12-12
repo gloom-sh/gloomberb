@@ -1,4 +1,5 @@
-import { CompanyQuestions } from "./overview/company-questions";
+import { CompanyInsight } from "./overview/company-insight";
+import { useFreeQuoteDelay } from "../../../../api-client/plan-access";
 import { stockConnectListing, StockConnectSection } from "./overview/stock-connect";
 import { TrendingSummary } from "../../alt-data/attention/trending";
 import { fundFactOverviewFields } from "../../filings/sec/fund-facts";
@@ -6,10 +7,10 @@ import { fundFactsKey } from "../../filings/sec/fund-abroad";
 import { mayBeUsEquityOrFundTicker } from "../../../../utils/sec";
 import { useFundFacts } from "../../filings/sec/fund-facts-view";
 import { resolveTickerInstrumentKind, instrumentTypeLabel } from "../../../../tickers/instrument-kind";
-import { CompanyActions } from "./overview/company-actions";
+import { WatchCompany } from "./overview/company-actions";
 import { ResearchTradeActions, researchTradeMatches, useResearchTrading } from "../../shared/research-trading";
 import { instrumentFromTicker } from "../../../../market-data/request-types";
-import { useCallback, useMemo, type ReactNode } from "react";
+import { useCallback, useMemo, useState, type ReactNode } from "react";
 import { EmptyState, ExternalLinkText, PaneLinkMenu, PaneStatusBody, SectionHeading, unavailableText, usePaneMenuItems, usePaneNoticeFooter } from "../../../../components";
 import { CompositeChart, createPriceSeriesResolver } from "../../../../components/chart/composite";
 import { CompanyLogo, resolveCompanyLogoSrc } from "../../../../components/company-logo";
@@ -314,8 +315,6 @@ function ResolvedOverviewTab({
     : [];
 
   const contentWidth = Math.max((width || Math.floor(termWidth * 0.5)) - (fractionalViewport ? 2 : 4), 20);
-  // Choose the phone layout by viewport so resizing a desktop pane never adds a stack of buttons.
-  const stackedResearch = !!nativePaneChrome && termWidth < 76;
   const showResearch = onOpenFunction && instrumentKind === "equity" && !quote?.delisting && !perpetuals;
   const chartWidth = contentWidth;
   const yieldIndex = isYieldIndexSymbol(quote?.symbol ?? ticker.metadata.ticker);
@@ -403,7 +402,15 @@ function ResolvedOverviewTab({
   // A listing that no longer trades has no book: its quote is its last session's close.
   const delisted = !!quote?.delisting;
   const hasBidAsk = !delisted && (quote?.bid != null || quote?.ask != null);
-  const quoteBookInline = hasBidAsk && contentWidth >= 68;
+  const [detailed, setDetailed] = useState(false);
+  const toggleQuote = useCallback(() => setDetailed((value) => !value), []);
+  const headlineDelay = useFreeQuoteDelay(quote);
+  const companyHeader = !!showResearch && contentWidth >= 38 && !!quote;
+  const concise = companyHeader && !detailed;
+  usePaneMenuItems("overview:quote-detail", () => companyHeader
+    ? [{ id: "quote-details", label: detailed ? "Compact quote" : "Show quote times and details", onSelect: toggleQuote }] : [],
+    [companyHeader, detailed, toggleQuote]);
+  const quoteBookInline = hasBidAsk && !concise && contentWidth >= 68;
   const quoteBookWidth = quoteBookInline ? Math.min(32, Math.max(24, Math.floor(contentWidth * 0.3))) : Math.min(contentWidth, 32);
   const quoteSummaryWidth = quoteBookInline ? Math.max(20, contentWidth - quoteBookWidth - 2) : contentWidth;
   // Price, change and ranges keep the instrument's decimals on every streamed tick.
@@ -467,7 +474,7 @@ function ResolvedOverviewTab({
   const logoBottomPx = Math.round(((hasIdentityLine ? cellHeightPx : 0) + priceInk.baseline) * pixelRatio) / pixelRatio;
   const logoPx = quote ? logoBottomPx - logoTopPx : cellHeightPx * 2;
   const logoCells = hasLogo ? Math.ceil((logoPx + LOGO_GAP_PX) / cellWidthPx) : 0;
-  const quoteTextWidth = Math.max(1, quoteSummaryWidth - logoCells);
+  const quoteTextWidth = Math.max(1, quoteSummaryWidth - logoCells - (concise ? (contentWidth >= 51 ? 18 : 11) : 0));
   // The exchange settlement, dated by its session: a futures price is its latest trade.
   const settleLabel = t("Settle");
   const settleText = contractTerms ? quoteSettleText(movedQuote, contractTerms) : "";
@@ -521,6 +528,10 @@ function ResolvedOverviewTab({
   const identityVenue = delistedRoom !== null && delistedRoom - displayWidth(venueText) < 8 ? "" : venueText;
   const identityNameWidth = delistedRoom !== null ? delistedRoom - displayWidth(identityVenue) : companyNameWidth;
   const identityName = identityNameWidth >= 4 ? companyName : "";
+  const quoteStamp = [closeDate ? closeDayLabel(closeDate).replace(/^\w{3} /, "") : marketStateText, headlineDelay ? `${headlineDelay}m delay` : ""].filter(Boolean).join(" · ");
+  const shortSession = extendedLabelText === "After-Hours" ? "After hours" : extendedLabelText;
+  const after = extendedQuote ? `${shortSession} ${extendedPriceText} ${extendedMoves.at(-1)}` : "";
+  const quoteWrap = displayWidth(quoteStamp + after) + 2 > contentWidth;
   const hasDayRange = quote?.low != null && quote?.high != null && quote.high > quote.low;
   const yearRange = liveFiftyTwoWeekRange(quote);
   // A listing that no longer trades: its range is its last session's, years ago perhaps, never today's.
@@ -662,7 +673,7 @@ function ResolvedOverviewTab({
         // On the desktop the header keeps half a row clear of the tab bar's edge.
         style={nativePaneChrome ? {
           paddingTop: Math.round(cellHeightPx / 2),
-          ...(showResearch && !stackedResearch ? { gap: "var(--gloom-space-sm)" } : {}),
+          ...(showResearch ? { gap: "var(--gloom-space-sm)", paddingInline: "var(--gloom-inset)" } : {}),
         } : undefined}
       >
         <Box
@@ -691,7 +702,9 @@ function ResolvedOverviewTab({
               style={{ marginTop: logoTopPx, marginRight: LOGO_GAP_PX }}
             />
             <Box flexDirection="column" flexGrow={1} flexShrink={1} minWidth={0}>
-            {hasIdentityLine && (
+            {concise ? (
+              <ClippedText fg={colors.text} text={[companyName, shownVenue].filter(Boolean).join(" · ")} width={quoteTextWidth} />
+            ) : hasIdentityLine && (
               <Box flexDirection="row" alignItems="center" minWidth={0} overflow="hidden">
                 {identityName && (
                   <ClippedText fg={colors.textDim} text={identityName} width={identityNameWidth} />
@@ -722,12 +735,12 @@ function ResolvedOverviewTab({
                     alignItems={changeBasisInline ? "baseline" : undefined}>
                     <FigureText part="sub" change={sessionQuote.change}>{quoteChangeText}</FigureText>
                     {quotePercentText && <FigureText part="sub" change={sessionQuote.change}>{quotePercentText}</FigureText>}
-                    {changeBasisInline ? <Text flexShrink={0} fg={colors.textDim}>{changeBasisText}</Text> : null}
+                    {!concise && changeBasisInline ? <Text flexShrink={0} fg={colors.textDim}>{changeBasisText}</Text> : null}
                   </Box>
                 )}
               </Box>
             )}
-            {sessionQuote && changeBasisText && !changeBasisInline ? (
+            {!concise && sessionQuote && changeBasisText && !changeBasisInline ? (
               <Box minWidth={0} overflow="hidden">
                 <ClippedText fg={colors.textDim} text={changeBasisText} width={quoteTextWidth} />
               </Box>
@@ -737,7 +750,7 @@ function ResolvedOverviewTab({
                 <ClippedText fg={colors.textDim} text={changeBasisNoteText} width={quoteTextWidth} />
               </Box>
             ) : null}
-            {extendedQuote && (
+            {!concise && extendedQuote && (
               <Box flexDirection="row" gap={2} minWidth={0} overflow="hidden">
                 <Text flexShrink={0} fg={colors.textDim}>{extendedLabelText}</Text>
                 <Text flexShrink={0} fg={priceColor(extendedQuote.change ?? 0)}>{extendedPriceText}</Text>
@@ -745,12 +758,12 @@ function ResolvedOverviewTab({
                 {extendedTime && extendedTimeInline ? <Text flexShrink={0} fg={colors.textDim}>{extendedTime}</Text> : null}
               </Box>
             )}
-            {extendedQuote && extendedMoveWrapped && (
+            {!concise && extendedQuote && extendedMoveWrapped && (
               <Box flexDirection="row" minWidth={0} overflow="hidden">
                 <Text flexShrink={0} fg={priceColor(extendedQuote.change ?? 0)}>{extendedMoveText}</Text>
               </Box>
             )}
-            {extendedQuote && extendedTime && !extendedTimeInline ? (
+            {!concise && extendedQuote && extendedTime && !extendedTimeInline ? (
               <Box minWidth={0} overflow="hidden">
                 <ClippedText fg={colors.textDim} text={extendedTime} width={quoteTextWidth} />
               </Box>
@@ -771,23 +784,38 @@ function ResolvedOverviewTab({
               <Text fg={colors.textDim}>{metadataParts.join(" | ")}</Text>
             )}
             </Box>
+            {concise && <WatchCompany key={`watch:${ticker.metadata.ticker}`} ticker={ticker} width={contentWidth} />}
           </Box>
-
+          {concise && (quoteStamp || after) && (
+            <Box flexDirection={quoteWrap ? "column" : "row"} justifyContent="space-between"
+              style={nativePaneChrome ? { marginTop: "var(--gloom-space-xs)" } : undefined}>
+              {quoteStamp && <Text fg={colors.textDim}>{quoteStamp}</Text>}
+              {extendedQuote && <Box flexDirection="row" gap={1}>
+                <Text fg={colors.textDim}>{shortSession}</Text>
+                <Text fg={priceColor(extendedQuote.change ?? 0)}>{extendedPriceText} {extendedMoves.at(-1)}</Text>
+              </Box>}
+            </Box>
+          )}
           {quote && hasBidAsk && (
             <QuoteBook
               quote={quote}
               assetCategory={moneyOptions.assetCategory}
               width={quoteBookWidth}
               belowWidth={quoteBookInline ? undefined : contentWidth}
-              sharedTime={extendedTime}
+              sharedTime={extendedTime} concise={concise}
               // The terminal's 30% of the width between 24 and 32 cells, in characters.
               desktopWidth={quoteBookInline ? "clamp(24ch, 30%, 32ch)" : "min(100%, 32ch)"}
             />
           )}
         </Box>
 
-        {showResearch && onOpenFunction && <CompanyActions key={`actions:${ticker.metadata.ticker}`} ticker={ticker}
-          statements={linkedChart ? financials?.annualStatements : undefined} onOpen={onOpenFunction} width={contentWidth} />}
+        {showResearch && !concise && <Box flexDirection="row">
+          <WatchCompany key={`watch:${ticker.metadata.ticker}`} ticker={ticker} width={contentWidth} />
+        </Box>}
+        {showResearch && onOpenFunction && (
+          <CompanyInsight key={`insight:${ticker.metadata.ticker}`} ticker={ticker} name={companyName}
+            statements={financials?.annualStatements} onOpen={onOpenFunction} width={contentWidth} />
+        )}
 
         {connectListing && <StockConnectSection {...connectListing} width={contentWidth} />}
 
@@ -864,12 +892,6 @@ function ResolvedOverviewTab({
               showLegend={false}
             />
           </Box>
-        )}
-
-        {showResearch && onOpenFunction && (
-          <CompanyQuestions key={`questions:${ticker.metadata.ticker}`} onOpen={onOpenFunction}
-            symbol={displayTickerKey(ticker.metadata.ticker)} name={companyName}
-            us={mayBeUsEquityOrFundTicker(ticker)} width={contentWidth} stacked={stackedResearch} />
         )}
 
         {hasPerformance && (

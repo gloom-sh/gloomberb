@@ -30,6 +30,12 @@ export function tickerFirstQuery(query: string, takesTicker: (code: string) => b
   return ticker ? `${code} ${ticker}` : null;
 }
 
+/** Keep an unknown or differently listed ticker literal. */
+export function companyLabel(key: string): string {
+  return COMPANIES.find(([symbol, exchange, , currency]) =>
+    key === `${symbol}:${exchange}` || (key === symbol && currency === "USD"))?.[2] ?? key;
+}
+
 const companySymbols = new Map(COMPANIES.map(([symbol, exchange, name, currency]) =>
   [name.toLowerCase(), currency === "USD" ? symbol : `${symbol}:${exchange}`]));
 companySymbols.set("google", "GOOGL");

@@ -4,6 +4,8 @@ import type { HeadlessPaneContext } from "../../../../../types/headless";
 import { createTestDataProvider } from "../../../../../test-support/data-provider";
 import type { SecEpsBasis } from "../../../../../utils/sec-eps-basis";
 import { computeTTM, trailingFourQuarters } from "./aggregation";
+import type { RevenueBreakdownPayload } from "../../../../../api-client/revenue-breakdown";
+import { salesGrowth } from "../overview/sales-growth";
 import { annualRevenueMove, buildOverviewStats, buildPositionRows } from "../overview/model";
 import { financialStatementsHeadless, newestFiledQuarter } from "../headless";
 import type { Portfolio, TickerRecord } from "../../../../../types/ticker";
@@ -474,4 +476,32 @@ test("the Overview revenue comparison uses the latest two comparable annual repo
     expect(annualRevenueMove([b, { ...a, ...gap }])).toBeNull();
   }
   expect(annualRevenueMove([b, { ...a, unavailableFields: ["totalRevenue"] }])).toBeNull();
+});
+
+test("sales contributions reconcile two fiscal years including the net change outside a preview", () => {
+  const move = { prior: 400, current: 460, change: 15, from: "2025-12-27", to: "2026-12-26", currency: "USD" };
+  const periods = [2025, 2026].flatMap((fiscalYear) => dates.map((date, i) => ({
+    end: date.replace("2025", String(fiscalYear)), fiscalYear, fiscalQuarter: i + 1,
+  })));
+  const line = (label: string, last: number | null) => ({
+    key: label, label, values: [30, 30, 30, 30, 30, 30, 30, last], ttm: null, yoy: null, share: null,
+  });
+  const series: RevenueBreakdownPayload = {
+    symbol: "TEST", cik: "123", currency: "USD", view: "product", views: ["product"], filed: null,
+    access: "preview", lockedRows: 2, periods, total: [100, 100, 100, 100, 115, 115, 115, 115],
+    rows: [line("Apps", 44), line("Hardware", 73), line("Incomplete", null)],
+  };
+  const growth = salesGrowth(move, series);
+  expect(growth?.parts.map(({ label, percent }) => [label, percent])).toEqual([["Hardware", 72], ["Apps", 23], ["Other", 5]]);
+  expect(growth?.parts[2]).toMatchObject({ prior: 160, current: 163 });
+  for (const gap of [
+    { currency: "EUR" }, { total: [...series.total.slice(0, 7), null] }, { total: [...series.total.slice(0, 7), 100] },
+    { periods: periods.slice(1) }, { periods: [periods[1]!, ...periods.slice(1)] },
+    { rows: [line("Missing", null)] }, { rows: [line("Apps", 51), line("Apps", 50)] },
+    { rows: [line("More than the entire increase", 91)] },
+  ]) expect(salesGrowth(move, { ...series, ...gap })).toBeNull();
+  const decline = salesGrowth({ ...move, current: 380, change: -5 }, {
+    ...series, view: "segment", total: [100, 100, 100, 100, 95, 95, 95, 95], rows: [line("Hardware", 15)],
+  });
+  expect(decline?.parts.map(({ percent }) => percent)).toEqual([75, 25]);
 });

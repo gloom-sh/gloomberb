@@ -1,7 +1,7 @@
 import { memo, useMemo, type RefObject } from "react";
 import { t } from "../../../i18n";
 import { useRemoteUiNode } from "../../../remote/semantic-tree";
-import { commandBarBadgeText, type CommandBarBadgeTone } from "../../../theme/colors";
+import { blendHex, commandBarBadgeText, type CommandBarBadgeTone } from "../../../theme/colors";
 import { useThemeColors } from "../../../theme/theme-context";
 import type { CommandBarResultLineSegment } from "../../../types/plugin";
 import {
@@ -13,7 +13,7 @@ import {
   type ScrollBoxRenderable,
 } from "../../../ui";
 import { displayWidth, truncateTextSegments, truncateToDisplayWidth } from "../../../utils/format";
-import { Spinner } from "../../ui";
+import { Icon, Spinner } from "../../ui";
 import { NATIVE_CLIP_STYLE } from "../../ui/clip-style";
 import { ClippedText } from "../../ui/display";
 import { useCommandBarPalette } from "../panel/palette";
@@ -122,6 +122,8 @@ const CommandBarListItemRow = memo(function CommandBarListItemRow({
   const palette = useCommandBarPalette(nativePaneChrome);
   const presentation = getRowPresentation(item, isSelected, trailingWidth > 0);
   const badge = resolveRowBadge(item);
+  const theme = useThemeColors();
+  const lookupInk = isSelected ? blendHex(theme.positive, palette.selectedText, 0.53) : palette.subtle;
   // The badge column and its gap come out of the label, so the right column
   // stays where it is for rows with and without a badge alike.
   const labelColumnWidth = Math.max(1, labelWidth - BADGE_INDENT);
@@ -202,10 +204,17 @@ const CommandBarListItemRow = memo(function CommandBarListItemRow({
       style={nativePaneChrome ? { borderRadius: "var(--gloom-radius-md)" } : undefined}
     >
       <Box flexDirection="row" height={1}>
-        <Box width={BADGE_INDENT} flexDirection="row">
-          {badge && <CommandBarRowBadge text={badge.text} tone={badge.tone} width={BADGE_COLUMN_WIDTH} nativePaneChrome={nativePaneChrome} />}
+        <Box width={BADGE_INDENT} flexDirection="row" justifyContent={item.lookup ? "center" : undefined} alignItems="center">
+          {item.lookup ? <Icon name={item.lookup === "chart" ? "chart" : "overview"} size={16} color={lookupInk} /> : badge && <CommandBarRowBadge text={badge.text} tone={badge.tone} width={BADGE_COLUMN_WIDTH} nativePaneChrome={nativePaneChrome} />}
         </Box>
-        {nativePaneChrome ? (
+        {item.lookup ? (
+          <Box width={labelColumnWidth + trailingWidth} flexDirection="row" gap={1} alignItems="center">
+            <Text flexShrink={1} fg={isSelected ? palette.selectedText : palette.text} attributes={isSelected ? TextAttributes.BOLD : undefined}>{label}</Text>
+            <Text flexShrink={0} fg={lookupInk}>{item.right}</Text>
+            <Box flexGrow={1} />
+            {isSelected && <Text fg={palette.selectedText}>↵</Text>}
+          </Box>
+        ) : nativePaneChrome ? (
           // One line: the name wraps onto the hidden second line once less than a few characters of it
           // would show beside the label, and gives way to its ellipsis before the label does.
           <Box width={labelColumnWidth} height={1} flexDirection="row" flexWrap="wrap" overflow="hidden" paddingRight={trailingWidth > 0 ? 1 : 0}>
@@ -230,7 +239,7 @@ const CommandBarListItemRow = memo(function CommandBarListItemRow({
             )}
           </Box>
         )}
-        <Box width={trailingWidth}>
+        {!item.lookup && <Box width={trailingWidth}>
           <ClippedText
             fg={isSelected
               ? palette.selectedText
@@ -240,7 +249,7 @@ const CommandBarListItemRow = memo(function CommandBarListItemRow({
             text={trailing}
             width={trailingWidth}
           />
-        </Box>
+        </Box>}
       </Box>
       {lines.map((segments, index) => (
         <Box
@@ -389,7 +398,7 @@ export const CommandBarListBody = memo(function CommandBarListBody({
         if (row.kind === "message") {
           return (
             <Box key={row.id} height={1} paddingLeft={labelEdgePadding} paddingRight={contentPadding} {...(!nativePaneChrome ? { onMouseScroll: onListScroll } : {})}>
-              <ClippedText fg={palette.text} text={t(row.label)} width={labelEdgeWidth} />
+              <ClippedText fg={row.dim ? palette.subtle : palette.text} text={t(row.label)} width={labelEdgeWidth} />
             </Box>
           );
         }

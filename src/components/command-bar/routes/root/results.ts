@@ -21,6 +21,7 @@ const TICKER_SHAPED_CODE = /^[A-Z]{1,5}$/;
 import { recentPaneTemplateArg } from "../../pane-templates/items";
 import { dedupeById, PASTED_LIST_CATEGORY } from "../../view-model";
 import { isDefaultSelectable, type ResultItem } from "../../list/model";
+import { companyLabel } from "./ticker-first";
 import { commandShortcutQuery, shortcutArgument, type parseRootShortcutIntent } from "./shortcuts";
 import type { CommandBarRoute } from "../../workflow/types";
 import { createRootCommandItemBuilder } from "./command-items";
@@ -372,8 +373,10 @@ export function buildRootResultModel(options: RootResultModelOptions): RootResul
       const comparison = rootShortcutIntent.prefix === "RV";
       for (const item of templateItems) {
         if (item.disabled) continue;
-        const name = rootShortcutIntent.prefix === "GP" ? "Price chart" : item.label;
-        item.label = comparison ? `Compare ${symbol.replace(",", " and ")}` : `${name} for ${symbol}`;
+        const chart = rootShortcutIntent.prefix === "GP";
+        item.lookup = chart ? "chart" : "function";
+        item.label = comparison ? `Compare ${symbol.split(",").map(companyLabel).join(" and ")}`
+          : chart ? `Chart ${companyLabel(symbol)}` : `${item.label} for ${companyLabel(symbol)}`;
       }
       if (!comparison && availableCommands.some((command) => command.id === "security-description")) {
         templateItems.push(overviewResult(symbol, runSecurityDescriptionShortcut));

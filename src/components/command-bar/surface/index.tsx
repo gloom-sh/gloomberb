@@ -557,7 +557,7 @@ export function CommandBar({
   // Nothing is highlighted while DES's search is out, and Enter runs the ticker typed.
   const selectedRow = visibleListState?.results[visibleListState.selectedIdx]
     ?? (visibleListState?.kind === "root" ? typedTickerRow : null);
-  const selectionKeyHints = themePickerActive || addingListing || plainTickerSearch
+  const selectionKeyHints = selectedRow?.lookup || selectedRow?.id.startsWith("pane-template:") || themePickerActive || addingListing || plainTickerSearch
     ? null
     : resolveSelectionKeyHints(selectedRow, enterChangesFocusedPane);
 

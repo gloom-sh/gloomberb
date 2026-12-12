@@ -263,6 +263,26 @@ export function listedEventName(event: Pick<EconEvent, "country" | "event" | "ac
   return adjective && COUNTRY_ADJECTIVES[adjective[1]!] === eventCountry(event) ? name.slice(adjective[0].length) : name;
 }
 
+/** Keep the release, period and adjustment on a short calendar line. Details
+ * and exports retain the publisher's name. */
+export function compactReleaseName(name: string): string {
+  return name
+    .replace(/^Tankan Large Manufacturers Index/i, "Tankan large mfrs. index")
+    .replace(/^Core Inflation Rate\b/i, "Core CPI")
+    .replace(/^Inflation Rate\b/i, "Inflation")
+    .replace(/^Industrial Production\b/i, "Industrial output")
+    .replace(/^Foreign Direct Investment\b/i, "FDI")
+    .replace(/^ZEW Economic Sentiment Index\b/i, "ZEW sentiment")
+    .replace(/\(YTD\)/g, "YTD");
+}
+
+export function isUpcomingRelease(event: EconEvent, now: number): boolean {
+  // A date-only event has no instant to count down to. Keep it through its UTC day.
+  return !event.actual && (hasNoReleaseTime(event)
+    ? dateKey(event.date) >= dateKey(new Date(now))
+    : event.date.getTime() > now);
+}
+
 const RANGE_FIGURE = /\d\s*[-\u2013]\s*\d/;
 const FED_FUNDS_UPPER_BOUND = "Federal Funds Rate (upper bound)";
 

@@ -11,6 +11,8 @@ export type IconName =
   | "info"
   | "close"
   | "zap"
+  | "chart"
+  | "overview"
   | "sqrt"
   | "bell"
   | "marker"
@@ -59,6 +61,8 @@ export const ICON_GLYPHS: Record<IconName, string> = {
   close: "x",
   // Live data, and nothing else: the live-streaming quick setting.
   zap: "⚡",
+  chart: "↗",
+  overview: "▤",
   sqrt: "√",
   // A notice the pane sends you (an alert), and a reading marked over the data (the current IV on a volatility history).
   bell: "⍾",

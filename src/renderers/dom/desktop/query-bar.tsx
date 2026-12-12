@@ -552,7 +552,7 @@ export function WebQueryBar({ search, items, view, onClearAll, meta, asOf, leadi
       {leading ? <div className="gloom-qb-leading">{leading}</div> : null}
       {searchNode}
       {items.length > 0 && (
-        <div className="gloom-qb-filters" data-strip={items.some(isStrip) ? "true" : undefined}>
+        <div className="gloom-qb-filters" data-folded={fit.foldInline ? "true" : undefined} data-strip={items.some(isStrip) ? "true" : undefined}>
           {items.map((item) => (
             <FilterChip key={item.id} item={item} open={openId === item.id} onOpenChange={(open) => setOpen(item.id, open)} fit={fit} />
           ))}

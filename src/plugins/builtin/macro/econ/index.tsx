@@ -1,5 +1,6 @@
 import { Box, useUiCapabilities, TextAttributes, type ScrollBoxRenderable } from "../../../../ui";
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { Icon } from "../../../../components/ui";
 import { withCountryFlag } from "../../../../components/ui/country-flag";
 import {
   Button,
@@ -52,6 +53,8 @@ import {
   econEventName,
   econFigureCell,
   listedEventName,
+  compactReleaseName,
+  isUpcomingRelease,
   filteredEmptyTitle,
   getCalendarCache,
   subscribeCalendar,
@@ -177,6 +180,11 @@ function EconCalendarPane({ focused, width, height }: PaneProps) {
   const [openKey, setOpenKey] = usePluginPaneState<string | null>("openKey", null);
   const [search, setSearch] = usePluginPaneState("search", "");
   const searchFocus = useQueryBarSearch();
+  const compact = width < 54;
+  const [allDates, setAllDates] = usePluginPaneState("allDates", false);
+  const upcoming = compact && !allDates && !fromDay;
+  const collapsedSearch = compact && !searchFocus.active && !search;
+  const editingDate = dateField.active || !!dateError;
 
   const scrollRef = useRef<ScrollBoxRenderable>(null);
   const headerScrollRef = useRef<ScrollBoxRenderable>(null);
@@ -195,9 +203,9 @@ function EconCalendarPane({ focused, width, height }: PaneProps) {
   }, [paneVisible]);
 
   const filtered = useMemo(() => events
-    .filter((ev) => matchesImpact(ev, impactFilter) && matchesCountry(ev, countryFilter) && (!search.trim() || matchesEventSearch(ev, search)))
+    .filter((ev) => (!upcoming || isUpcomingRelease(ev, now)) && matchesImpact(ev, impactFilter) && matchesCountry(ev, countryFilter) && (!search.trim() || matchesEventSearch(ev, search)))
     .sort((a, b) => a.date.getTime() - b.date.getTime()),
-  [countryFilter, events, impactFilter, search]);
+  [countryFilter, events, impactFilter, search, upcoming, now]);
   const detailEvent = useMemo(
     () => (openKey ? events.find((ev) => ev.id === openKey) ?? null : null),
     [events, openKey],
@@ -205,7 +213,7 @@ function EconCalendarPane({ focused, width, height }: PaneProps) {
 
   // Day headers and the NOW marker between the past and the upcoming events.
   const today = new Date(now);
-  const rows = calendarDisplayRows(filtered, now);
+  const rows = calendarDisplayRows(filtered, now).filter((row) => !upcoming || row.kind !== "now");
   // Rows group by UTC day, so today starts at UTC midnight.
   const todayStart = Math.floor(now / 86_400_000) * 86_400_000;
   // A calendar that stops short of a week ahead says where it stops.
@@ -259,7 +267,7 @@ function EconCalendarPane({ focused, width, height }: PaneProps) {
   // never above today, so a Saturday opens on NOW and Monday rather than on
   // Friday's last releases. Asked for on open, on a filter change and on a
   // forced reload; it holds until the user scrolls or moves the selection.
-  const presentRowIdx = fromDay ? fromRowIdx : nowRowIdx >= 0 ? Math.max(0, todayRowIdx, nowRowIdx - 3) : -1;
+  const presentRowIdx = upcoming ? 0 : fromDay ? fromRowIdx : nowRowIdx >= 0 ? Math.max(0, todayRowIdx, nowRowIdx - 3) : -1;
   const [presentRequest, setPresentRequest] = useState(1);
   const [presentAnchor, setPresentAnchor] = useState<{ index: number; version: number; align?: "center" } | null>(null);
   const servedPresentRequest = useRef(0);
@@ -313,6 +321,7 @@ function EconCalendarPane({ focused, width, height }: PaneProps) {
       return;
     }
     // What hides the row is let go, and the row is in the list on the next render.
+    if (upcoming && !isUpcomingRelease(release, now)) setAllDates(true);
     if (!matchesImpact(release, impactFilter)) setImpactFilter("all");
     if (!matchesCountry(release, countryFilter)) setCountryFilter("all");
     if (search.trim() && !matchesEventSearch(release, search)) setSearch("");
@@ -323,7 +332,7 @@ function EconCalendarPane({ focused, width, height }: PaneProps) {
     setSelectedKey(release.id);
     releasesShown.current += 1;
     setPresentAnchor({ index, version: -releasesShown.current, align: "center" });
-  }, [countryFilter, events, filtered, impactFilter, requestedRelease, search]);
+  }, [countryFilter, events, filtered, impactFilter, requestedRelease, search, upcoming, now, setAllDates]);
 
   const selectImpactFilter = useCallback((value: ImpactFilter) => {
     setImpactFilter(value);
@@ -336,12 +345,13 @@ function EconCalendarPane({ focused, width, height }: PaneProps) {
     returnToPresent();
   }, [returnToPresent, setCountryFilter, setSelectedKey]);
   const showAllEvents = useCallback(() => {
+    if (compact) setAllDates(true);
     setImpactFilter("all");
     setCountryFilter("all");
     setSearch("");
     setSelectedKey(null);
     returnToPresent();
-  }, [returnToPresent, setCountryFilter, setImpactFilter, setSearch, setSelectedKey]);
+  }, [compact, returnToPresent, setAllDates, setCountryFilter, setImpactFilter, setSearch, setSelectedKey]);
   const cycleImpactFilter = useCallback((step: 1 | -1) => {
     setImpactFilter((prev) => FILTER_CYCLE[(FILTER_CYCLE.indexOf(prev) + step + FILTER_CYCLE.length) % FILTER_CYCLE.length]!);
     setSelectedKey(null);
@@ -366,15 +376,16 @@ function EconCalendarPane({ focused, width, height }: PaneProps) {
   ), [calendar.reload]);
 
   // The desktop and the web lead each country's code with its flag.
-  const flagged = useUiCapabilities().nativePaneChrome === true;
+  const desktop = useUiCapabilities().nativePaneChrome === true;
+  const flagged = desktop && !compact;
   // A reader who set a time zone (`config set timezone`) gets their clock in a column beside UTC.
   // The reader's clock beside UTC: the timezone setting, else the system's, as news and footers read their times.
   const readerZone = readerTimeZone(useReaderClockZone());
   // `awaiting` under Actual on a release past its time: the column keeps the word whole.
   const actualNote = useMemo(() => actualNoteWidth(filtered, now, events), [events, filtered, now]);
   const { columns, exportColumns, exportInReaderOrder } = useMemo(
-    () => econCalendarColumns({ width, events: filtered, countryFilter, impactFilter, flagged, readerZone, actualNote }),
-    [actualNote, countryFilter, filtered, flagged, impactFilter, readerZone, width],
+    () => econCalendarColumns({ width, events: filtered, countryFilter, impactFilter, flagged, readerZone, actualNote, upcoming }),
+    [actualNote, countryFilter, filtered, flagged, impactFilter, readerZone, width, upcoming],
   );
   const countryShown = countryColumnShown(countryFilter);
   const separatorBg = blendHex(colors.bg, colors.border, 0.3);
@@ -401,7 +412,7 @@ function EconCalendarPane({ focused, width, height }: PaneProps) {
   const nextEvent = nextUpcomingEventIdx >= 0 ? filtered[nextUpcomingEventIdx] : undefined;
   // On a narrow calendar the selected release has no PRIOR column. Keep its
   // comparison and its own countdown together as the reader moves down the list.
-  const compactEvent = columns.some((column) => column.id === "release") && (focused || selectedEvent === nextEvent)
+  const compactEvent = upcoming || (columns.some((column) => column.id === "release") && (focused || selectedEvent === nextEvent))
     ? selectedEvent : undefined;
   const countdownEvent = compactEvent ?? nextEvent;
   const countdown = !countdownEvent || countdownEvent.actual ? null
@@ -409,7 +420,7 @@ function EconCalendarPane({ focused, width, height }: PaneProps) {
     : countdownEvent.date.getTime() > now ? formatCountdown(countdownEvent.date.getTime() - now) : null;
   const prior = compactEvent?.prior ? econFigureCell("prior", compactEvent, now, events).text : null;
   const nextText = compactEvent
-    ? [prior ? `Prior ${prior}` : null, countdown, !prior && countdown ? econEventName(compactEvent) : null].filter(Boolean).join(" · ")
+    ? [prior ? `Prior ${prior}` : null, countdown?.replace(/^in /, "In "), !prior && countdown && !upcoming ? econEventName(compactEvent) : null].filter(Boolean).join(" · ")
     : nextEvent && countdown ? `Next ${countdown} · ${econEventName(nextEvent)}` : null;
   // The cached first paint is being replaced; its age only counts once a load has answered.
   const showStale = stale && shown?.source !== "stale-fallback" && (!loading || calendar.updatedAt !== null);
@@ -427,10 +438,13 @@ function EconCalendarPane({ focused, width, height }: PaneProps) {
   const awaitedFigure = focusedEvent && focusedGap ? figureGapText(focusedEvent, focusedGap) : null;
   // The blank time on the row in hand, with why: a bank whose calendar gives the day and not the time.
   const noTimeNote = focusedEvent && hasNoStatedTime(focusedEvent) ? noTimeNoteText(focusedEvent.timeNote!) : null;
-  const pastListingStatus = showsPastListing && releasesThrough && !detailEvent && !listedAfterStatus
+  const pastListingStatus = (!upcoming || (focusedEvent && releasesThrough && dateKey(focusedEvent.date) > releasesThrough)) && showsPastListing && releasesThrough && !detailEvent && !listedAfterStatus
     ? `releases listed through ${shortDayLabel(dayStart(releasesThrough))}, then ${pastRows}` : null;
   const calendarStatus = useMemo<PaneFooterSegment[]>(() => [
     ...(nextText && !detailEvent ? [{ id: "next", parts: [{ text: nextText, tone: "muted" as const }] }] : []),
+    ...(upcoming && selectedEvent && !detailEvent ? [{
+      id: "details", parts: [{ text: "Details ↵" }], label: "Release details", onPress: () => setOpenKey(selectedEvent.id),
+    }] : []),
     ...(listedAfterStatus ? [{ id: "listed-after", parts: [{ text: listedAfterStatus, tone: "warning" as const }] }] : []),
     ...(pastListingStatus ? [{ id: "listed-through", parts: [{ text: pastListingStatus, tone: "muted" as const }],
       variants: [[{ text: `releases through ${shortDayLabel(dayStart(releasesThrough!))}`, tone: "muted" as const }]] }] : []),
@@ -448,7 +462,7 @@ function EconCalendarPane({ focused, width, height }: PaneProps) {
       variants: [[{ text: focusedGap === "none" ? "no figure" : "awaiting figure", tone: "warning" as const }]] }] : []),
     ...(noConsensus ? [{ id: "no-consensus", parts: [{ text: NO_CONSENSUS_NOTE, tone: "muted" as const }],
       variants: [[{ text: "no consensus yet", tone: "muted" as const }]] }] : []),
-  ], [awaitedFigure, detailEvent, unpublished, focusedGap, listedAfterStatus, listedBefore, nextText, noConsensus, noTimeNote, pastListingStatus, releasesThrough, showStale, storedUnread]);
+  ], [awaitedFigure, detailEvent, upcoming, selectedEvent, setOpenKey, unpublished, focusedGap, listedAfterStatus, listedBefore, nextText, noConsensus, noTimeNote, pastListingStatus, releasesThrough, showStale, storedUnread]);
   // A report of the pane (`gloom fn ECO`) says it too.
   const listedThrough = listedEnd;
   useRemoteUiNode(listedAfter && listedThrough ? {
@@ -484,18 +498,24 @@ function EconCalendarPane({ focused, width, height }: PaneProps) {
   // The filter keys step through the choices; Shift steps back. The pane menu
   // also offers each filter as a direct choice.
   const listOpen = !detailEvent;
-  usePaneFooter("econ-calendar:filters", () => listOpen ? {
-    hints: [
+  usePaneFooter("econ-calendar:filters", () => {
+    if (!listOpen) return null;
+    const filters = [
       { id: "impact", key: "f", label: " impact", title: "Next Impact", onPress: () => cycleImpactFilter(1) },
       { id: "region", key: "c", label: " region", title: "Next Region", onPress: () => cycleCountryFilter(1) },
       // The day to list from, as GC and CTM take theirs.
       { id: "date", key: "d", label: "ate", title: "List From a Date", onPress: dateField.focus },
-    ],
-    keys: [
-      { id: "impact-back", key: "Shift+F", label: "", onPress: () => cycleImpactFilter(-1) },
-      { id: "region-back", key: "Shift+C", label: "", onPress: () => cycleCountryFilter(-1) },
-    ],
-  } : null, [cycleCountryFilter, cycleImpactFilter, dateField.focus, listOpen]);
+    ];
+    return {
+      hints: compact ? [] : filters,
+      keys: [
+        ...(compact ? filters : []),
+        ...(collapsedSearch ? [{ id: "search", key: "/", label: "Search", onPress: searchFocus.focus }] : []),
+        { id: "impact-back", key: "Shift+F", label: "", onPress: () => cycleImpactFilter(-1) },
+        { id: "region-back", key: "Shift+C", label: "", onPress: () => cycleCountryFilter(-1) },
+      ],
+    };
+  }, [compact, cycleCountryFilter, cycleImpactFilter, dateField.focus, listOpen, collapsedSearch, searchFocus.focus]);
 
   const openDisplayRow = useCallback((row: DisplayRow) => {
     if (row.kind !== "event") return;
@@ -504,7 +524,7 @@ function EconCalendarPane({ focused, width, height }: PaneProps) {
   const renderSectionHeader = useCallback((row: DisplayRow) => {
     if (row.kind === "separator") {
       return {
-        text: row.label,
+        text: upcoming ? row.label.replace(/^TOMORROW/, "Tomorrow").replace(/^TODAY/, "Today") : row.label,
         backgroundColor: separatorBg,
         color: colors.textBright,
         attributes: TextAttributes.BOLD,
@@ -521,7 +541,7 @@ function EconCalendarPane({ focused, width, height }: PaneProps) {
       };
     }
     return null;
-  }, [separatorBg]);
+  }, [separatorBg, upcoming]);
   const renderCell = useCallback((
     row: DisplayRow,
     column: EconCalendarColumn,
@@ -558,33 +578,59 @@ function EconCalendarPane({ focused, width, height }: PaneProps) {
       case "event": {
         // Beside its country a name leaves out the country's adjective; the export writes it whole.
         const name = econEventName(ev);
-        const listed = listedEventName(ev, countryShown);
+        const full = listedEventName(ev, countryShown);
+        const listed = compact ? compactReleaseName(full) : full;
         return { text: listed, color: colors.text, ...listed === name ? {} : { value: name } };
+      }
+      case "forecast": {
+        const cell = econFigureCell("forecast", ev, now, events);
+        return upcoming && ev.forecast ? { ...cell, color: blendHex(colors.positive, colors.textBright, 0.6) } : cell;
       }
       case "release":
       case "actual":
-      case "forecast":
       case "prior":
         return econFigureCell(column.id, ev, now, events);
     }
-  }, [countryShown, events, flagged, now, readerZone]);
+  }, [compact, countryShown, events, flagged, now, readerZone, upcoming]);
 
+  const dateControl = draftTextFilter(dateField, focused && !detailEvent, "date", "Date", "today", selectDate, fromDay);
+  const dateRange = {
+    id: "dates", label: "Dates", inline: desktop, navigation: false as const, value: fromDay || (upcoming ? "next" : "all"),
+    options: [{ value: "next", label: "Upcoming" }, { value: "all", label: "All dates" },
+      ...(fromDay ? [{ value: fromDay, label: fromDay }] : []),
+      { value: "date", label: "Go to date…" }],
+    onChange: (choice: string) => {
+      if (choice === "date" || choice === fromDay) { dateField.focus(); return; }
+      setDateError(null);
+      setFromDay("");
+      setAllDates(choice === "all");
+      setSelectedKey(null);
+      returnToPresent();
+    },
+  };
+  const fullLabels = desktop && compact && width >= 40 && collapsedSearch;
   const filterControls = (
     <QueryBar
       width={width}
-      search={{ value: search, onChange: setSearch, placeholder: "PMI, Caixin, GDPNow…", focused: focused && !detailEvent, ...searchFocus.searchProps }}
-      filters={[
-        { id: "impact", label: "Impact", inline: true, value: impactFilter, defaultValue: DEFAULT_IMPACT_FILTER,
-          options: FILTER_CYCLE.map((value) => ({ value, label: value === "all" && hiddenCount ? `All (+${hiddenCount})` : IMPACT_LABELS[value] })),
+      leading={desktop && collapsedSearch && !editingDate ? (
+        <Button label="Search releases" title="Search releases (/)" compact flush variant="plain" onPress={searchFocus.focus}>
+          <Icon name="search" color={colors.textDim} />
+        </Button>
+      ) : undefined}
+      search={collapsedSearch ? undefined : { value: search, onChange: setSearch, placeholder: "PMI, Caixin, GDPNow…", focused: focused && !detailEvent, ...searchFocus.searchProps }}
+      filters={compact && editingDate ? [dateControl] : compact && searchFocus.active ? [] : [
+        ...(compact ? [dateRange] : []),
+        { id: "impact", label: "Impact", inline: desktop || !compact, value: impactFilter, defaultValue: DEFAULT_IMPACT_FILTER,
+          options: FILTER_CYCLE.map((value) => ({ value, label: value === "all" && hiddenCount ? `All (+${hiddenCount})` : fullLabels ? `${IMPACT_LABELS[value]} impact` : IMPACT_LABELS[value] })),
           onChange: (value: string) => selectImpactFilter(value as ImpactFilter) },
-        { id: "region", label: "Region", inline: true, value: countryFilter, defaultValue: "all",
+        { id: "region", label: "Region", inline: desktop || !compact, value: countryFilter, defaultValue: "all",
           // Countries a command named stay a choice beside the regions while they are shown.
           options: [...COUNTRY_CYCLE, ...(COUNTRY_CYCLE.includes(countryFilter) ? [] : [countryFilter])]
-            .map((value) => ({ value, label: value === "all" ? "All" : value.split(",").join(", ") })),
+            .map((value) => ({ value, label: value === "all" ? (fullLabels ? "All countries" : "All") : value.split(",").join(", ") })),
           onChange: (value: string) => selectCountryFilter(value as CountryFilter) },
-        draftTextFilter(dateField, focused && !detailEvent, "date", "Date", "today", selectDate, fromDay),
+        ...(compact ? [] : [dateControl]),
       ]}
-      meta={selectedEvent ? dayLabel(selectedEvent.date, today) : undefined}
+      meta={!compact && selectedEvent ? dayLabel(selectedEvent.date, today) : undefined}
     />
   );
   const rootBefore = dateError ? (

@@ -223,7 +223,8 @@ function quoteBookTimeLines(parts: readonly string[], shortParts: readonly strin
   return { clockLines, contextLines };
 }
 
-export function QuoteBook({ quote, assetCategory, width, belowWidth, desktopWidth, sharedTime }: {
+export function QuoteBook({ quote, assetCategory, width, belowWidth, desktopWidth, sharedTime, concise }: {
+  concise?: boolean;
   sharedTime?: string | null;
   /** When the book is below the quote, both sides can share the full row. */
   belowWidth?: number;
@@ -271,6 +272,15 @@ export function QuoteBook({ quote, assetCategory, width, belowWidth, desktopWidt
       { width: displayWidth(combined), gapBefore: 1 },
     ]);
     const spread = `${t("Spread")} ${spreadText}`;
+    if (concise) {
+      const left = [bid, ask].map(({ label, combined }) => `${label} ${combined.replace(" x ", " × ")}`);
+      const compactSpread = spread.split(" (")[0]!;
+      if (displayWidth([...left, compactSpread].join("  ")) <= belowWidth) {
+        return <Box flexDirection="row" justifyContent="space-between" data-gloom-role="quote-book">
+          {[...left, compactSpread].map((text, i) => <Text key={i} fg={colors.textDim}>{text}</Text>)}
+        </Box>;
+      }
+    }
     const context = [...clockLines, ...contextLines].join(" · ");
     const secondary = [spread, context].filter(Boolean).join("  ·  ");
     if (columns.reduce((sum, column) => sum + column.width + column.gapBefore, 0) <= belowWidth

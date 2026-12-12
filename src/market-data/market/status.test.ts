@@ -603,6 +603,8 @@ test("fn WEI dates each index row as the WEI pane's TIME column does", async () 
   }
   // A pane too narrow to spell the session out still names its column.
   expect(csvOf(60, "desc")[0]![0]).toBe("Session");
+  expect(createWorldIndexColumns(40).map(({ id }) => id)).toEqual(["status", "symbol", "name", "price", "changePercent"]);
+  expect(csvOf(40, "desc")[0]).toEqual(expect.arrayContaining(["LAST", "CHG", "CHG%", "TIME UTC"]));
 });
 
 // The Nikkei's feed, flagged stale, still answered Monday's CLOSED an hour into JPX's Tuesday session, and its row

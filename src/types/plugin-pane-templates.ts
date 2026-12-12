@@ -63,6 +63,8 @@ interface PaneTemplateShortcut {
 }
 
 export interface PaneTemplateCreateOptions {
+  /** Open a separate pane even when a matching instance is already visible. */
+  forceNewPane?: boolean;
   arg?: string;
   values?: Record<string, string>;
   symbol?: string | null;
