@@ -1,3 +1,5 @@
+import { AvailabilityStudy } from "./study";
+import { studyAvailability } from "./availability";
 import { useCallback, useMemo } from "react";
 import type { GpuBasis, GpuBoardRow } from "../../../../api-client/gpu";
 import { isAccessDenied } from "../../../../api-client/errors";
@@ -34,15 +36,16 @@ const PERIOD_COLUMNS: DataTableColumn[] = [
 /** The selected series and the medians it is read against; never the whole board. */
 const MAX_PLOTTED = 5;
 
-function HistoryDetail({ row, peers, width, height, refreshVersion }: {
+function HistoryDetail({ row, peers, width, height, refreshVersion, availability }: {
+  availability: boolean;
   row: GpuBoardRow; peers: readonly GpuBoardRow[]; width: number; height: number; refreshVersion: number;
 }) {
   const colors = useThemeColors();
-  const plotted = useMemo(() => [row,
+  const plotted = useMemo(() => availability ? [row] : [row,
     ...peers.filter((peer) => peer.id !== row.id && peer.basis === "list" && gpuHeadline(peer)),
     ...peers.filter((peer) => peer.id !== row.id && peer.basis === "reference"),
     ...peers.filter((peer) => peer.id !== row.id && peer.basis === row.basis && gpuHeadline(peer) && peer.basis !== "list"),
-  ].slice(0, MAX_PLOTTED), [row, peers]);
+  ].slice(0, MAX_PLOTTED), [row, peers, availability]);
   const ids = plotted.map((entry) => entry.id).join("\n");
   const loader = useCallback((force: boolean) => loadGpuHistoryGroup(ids.split("\n"), force || refreshVersion > 0), [ids, refreshVersion]);
   const scope = useCloudDisplayScope();
@@ -54,11 +57,15 @@ function HistoryDetail({ row, peers, width, height, refreshVersion }: {
   const chart = useMemo(() => gpuHistoryChart(plotted, points, { selected: colors.textBright, marker: colors.warning }), [plotted, points, colors]);
   const viewport = useMemo(() => gpuHistoryViewport(chart), [chart]);
   const own = useMemo(() => points.filter((point) => `${point.source}:${point.skuKey}` === row.id).sort((a, b) => a.observedAt.localeCompare(b.observedAt)), [points, row.id]);
+  const study = useMemo(() => studyAvailability(availability ? own : []), [own, availability]);
   const periods = useMemo(() => gpuPricePeriods(own), [own]);
   const refreshErrors = resource.data?.histories.map((history) => history.refreshError) ?? [];
   usePaneStatusFooter({ registrationId: "gpu:history", loading: resource.loading, stale: resource.data?.histories.some((history) => history.stale),
     error: resource.error, info: own.length ? [{ id: "start", parts: [{ text: `history since ${gpuTime(own[0]!.observedAt, false, own[0]!.provenance)}`, tone: "muted" }] }] : [] });
   usePaneNoticeFooter({ registrationId: "gpu:history-notice", focused: true, notices: refreshErrors.filter((value): value is string => !!value) });
+  if (availability) return <PaneStatusBody loading={resource.loading && !resource.data} error={!resource.data ? resource.error : null} subject="GPU availability">
+    <AvailabilityStudy study={study} width={width} height={height} locked={!!resource.data?.histories.some(h => h.payload.access?.locked)} />
+  </PaneStatusBody>;
   const first = own[0], last = own.at(-1);
   const longHistory = first && last && Date.parse(last.observedAt) - Date.parse(first.observedAt) >= 365 * 86_400_000;
   const historyDate = (value: string, provenance?: GpuPricePeriod["provenance"]) => longHistory ? value.slice(0, 10) : gpuTime(value, true, provenance);
@@ -93,24 +100,24 @@ function HistoryDetail({ row, peers, width, height, refreshVersion }: {
   </PaneStatusBody>;
 }
 
-export function GpuHistory({ rows, models: boardModels, model, setModel, selectedId, onSelect, reloadBoard, width, height, focused, pending = false }: {
-  rows: GpuBoardRow[]; models: readonly string[]; model: string; setModel: (value: string) => void; selectedId: string; onSelect: (id: string) => void;
+export function GpuHistory({ availability = false, rows, models: boardModels, model, setModel, selectedId, onSelect, reloadBoard, width, height, focused, pending = false }: {
+  availability?: boolean; rows: GpuBoardRow[]; models: readonly string[]; model: string; setModel: (value: string) => void; selectedId: string; onSelect: (id: string) => void;
   reloadBoard: () => void; width: number; height: number; focused: boolean;
   /** The picked GPU's free preview is still loading. */
   pending?: boolean;
 }) {
   const colors = useThemeColors();
-  const [basis, setBasis] = usePluginPaneState<string>("historyBasis", "all");
+  const [basis, setBasis] = usePluginPaneState<string>(availability ? "availabilityBasis" : "historyBasis", "all");
   const [refreshVersion, setRefreshVersion] = usePluginPaneState<number>("historyRefresh", 0);
   const referenceLoader = useCallback((force: boolean) => loadGpuReferences(force || refreshVersion > 0), [refreshVersion]);
   const scope = useCloudDisplayScope();
-  const references = useAsyncResource(scope ? referenceLoader : null, {
+  const references = useAsyncResource(scope && !availability ? referenceLoader : null, {
     initialData: getCachedGpuReferences, clearOnError: isAccessDenied, keepPreviousData: scope,
   });
   useAutoRefresh(references.updatedAt, references.load);
   usePaneNoticeFooter({ registrationId: "gpu:reference-notice", focused,
     notices: [references.error, references.data?.refreshError].filter((value): value is string => !!value) });
-  const allRows = useMemo(() => [...rows, ...gpuReferenceRows(references.data?.payload.points ?? [])], [rows, references.data]);
+  const allRows = useMemo(() => availability ? rows.filter(r => r.basis === "ask" || /^(un)?available$/.test(r.availability ?? "")) : [...rows, ...gpuReferenceRows(references.data?.payload.points ?? [])], [rows, references.data, availability]);
   // History always reads one model: the one picked on the board, else the selected series\' model.
   const models = useMemo(() => [...new Set([...boardModels, ...allRows.map((row) => row.gpuModel)])].sort(), [boardModels, allRows]);
   const activeModel = model || allRows.find((row) => row.id === selectedId)?.gpuModel || (models.includes("H100") ? "H100" : models[0] ?? GPU_MODELS[0]!);
@@ -128,7 +135,7 @@ export function GpuHistory({ rows, models: boardModels, model, setModel, selecte
     const row = item.item;
     const headline = gpuHeadline(row);
     if (column.id === "price") return { text: gpuPrice(row.pricePerGpuHr), value: row.pricePerGpuHr, color: headline ? colors.textBright : colors.text };
-    const name = gpuShortSource(row);
+    const name = gpuShortSource(row) + (availability ? " " + row.region : "");
     const variant = row.basis === "reference" ? "" : gpuVariant(row).join(" ");
     return { text: `${name} ${variant}`, content: <Box flexDirection="row" height={1} overflow="hidden">
       <Text fg={state.selected ? colors.selectedText : headline ? colors.textBright : colors.text} attributes={headline ? TextAttributes.BOLD : 0}>{name}</Text>
@@ -140,7 +147,7 @@ export function GpuHistory({ rows, models: boardModels, model, setModel, selecte
     filters={[{ id: "gpu", label: "GPU", value: activeModel, options: models.map((value) => ({ value, label: value })), onChange: setModel }]}
     isNavigable={isSectionedItemRow} renderSectionHeader={renderSectionedRowHeader}
     renderCell={renderCell} emptyStateTitle="No series match." status={pending && !listRows.length ? { loading: true, subject: "GPU rental prices" } : undefined}
-    renderDetail={(size) => list.selected ? <HistoryDetail key={list.selected.id} row={list.selected} peers={modelRows} refreshVersion={refreshVersion} {...size} />
+    renderDetail={(size) => list.selected ? <HistoryDetail availability={availability} key={list.selected.id} row={list.selected} peers={modelRows} refreshVersion={refreshVersion} {...size} />
       : <PaneStatusBody empty emptyTitle={`No ${gpuBasisLabel(basis === "all" ? "list" : basis as GpuBasis)} series yet.`} />} />;
 }
 

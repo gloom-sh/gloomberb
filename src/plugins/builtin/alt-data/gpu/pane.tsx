@@ -42,7 +42,7 @@ function GpuView({ width, height, focused, accessReady }: PaneProps & { accessRe
   const unknownModel = !!model && !families.includes(activeModel);
   // The free board is one GPU's three rows; another GPU's free preview stands in for the rows it leaves out.
   const previewKey = useMemo(() => data && !unknownModel ? gpuPreviewModels(data, tab === "equities" ? gpuEquityModels(activeModel || "H100")
-    : tab === "changes" ? [] : tab === "history" ? [activeModel || "H100"] : [activeModel]).join("\n") : "", [data, unknownModel, tab, activeModel]);
+    : tab === "changes" ? [] : tab === "history" || tab === "availability" ? [activeModel || "H100"] : [activeModel]).join("\n") : "", [data, unknownModel, tab, activeModel]);
   const previewLoader = useCallback((force: boolean) => loadGpuModelPreviews(previewKey.split("\n"), force), [previewKey]);
   const preview = useAsyncResource(previewKey ? previewLoader : null, {
     initialData: () => getCachedGpuModelPreviews(previewKey.split("\n")), clearOnError: isAccessDenied,
@@ -80,7 +80,7 @@ function GpuView({ width, height, focused, accessReady }: PaneProps & { accessRe
       empty={notAvailable} emptyTitle={GPU_NOT_AVAILABLE} subject="GPU rental prices">
       {data ? tab === "board" ? <GpuBoard rows={rows} settles={data.settles} models={models} asOf={data.asOf} model={activeModel} setModel={setModel} selectedId={selectedId} emptyTitle={emptyTitle}
         select={(row, open) => { setSelectedId(row.id); if (open) setTab("history"); }} {...body} />
-        : tab === "history" ? <GpuHistory rows={rows} models={models} model={unknownModel ? "" : activeModel} setModel={setModel} selectedId={selectedId} onSelect={setSelectedId} reloadBoard={reloadBoard} {...body} />
+        : tab === "history" || tab === "availability" ? <GpuHistory key={tab} availability={tab === "availability"} rows={rows} models={models} model={unknownModel ? "" : activeModel} setModel={setModel} selectedId={selectedId} onSelect={setSelectedId} reloadBoard={reloadBoard} {...body} />
           : tab === "changes" ? <GpuChanges models={models} model={unknownModel ? "" : activeModel} setModel={setModel} reloadBoard={reloadBoard} {...body} />
             : <GpuEquities board={rows} models={models} locked={locked} model={unknownModel ? "" : activeModel} setModel={setModel} reloadBoard={reloadBoard} {...body} /> : null}
     </PaneStatusBody>

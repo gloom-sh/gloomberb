@@ -1,3 +1,4 @@
+import { studyAvailability } from "./availability";
 import { MISSING_VALUE } from "../../../../utils/format";
 import type { GpuObservation } from "../../../../api-client/gpu";
 import type { HeadlessPaneDefinition, HeadlessPaneRow } from "../../../../types/plugin";
@@ -49,7 +50,7 @@ const settleColumns = [
 export const gpuHeadless: HeadlessPaneDefinition<"bundle"> = {
   // Observed rental prices; the Equities tab's quotes keep their market line.
   shape: "bundle", freshness: { dataset: true }, argument: { kind: "free-text", optional: true, placeholder: "GPU", description: "GPU model, such as H100, h-100 or B200." },
-  options: [enumOption("tab", GPU_TABS, { defaultValue: "board", description: "Board, sourced history, dated changes or related equities." })],
+  options: [enumOption("tab", GPU_TABS, { defaultValue: "board", description: "Board, history, hourly availability study, changes or equities." })],
   discovery: { aliases: ["GPU"], dataRequirements: ["GPU rental price observations"],
     limitations: ["List prices, provider-declared spot and asks are distinct bases.",
       "Hyperscaler and Neocloud rows are list indexes: the median of the providers' list prices linked over time, so a provider joining or leaving causes no jump; sample.rawMedian is the raw median of today's providers and can differ slightly.",
@@ -68,6 +69,31 @@ export const gpuHeadless: HeadlessPaneDefinition<"bundle"> = {
       methodology: "https://gloom.sh/docs/gpu-rental-prices" };
     // Prices observed on providers' pages, not a feed; each board row says whether its source has gone quiet.
     const freshness = { source: "GPU cloud providers", status: "not-a-feed" as const, basis: "observed prices" };
+    if (tab === "availability") {
+      const history = await fetchGpuHistory({ gpuModel: model || "H100", limit: 10_000 }, ctx.apiClient);
+      const groups = new Map<string, GpuObservation[]>();
+      const locked = !!(history.access ?? board.access)?.locked;
+      for (const p of locked ? [] : history.points) {
+        const key = JSON.stringify([p.source, p.skuKey, p.region, p.gpuCount, p.basis]);
+        if (!groups.has(key)) groups.set(key, []);
+        groups.get(key)!.push(p);
+      }
+      const rows = [...groups.values()].flatMap(points => {
+        const p = points[0]!, study = studyAvailability(points);
+        return study.rows.map(row => ({ provider: gpuSource(p), region: p.region, gpu: p.gpuModel, count: p.gpuCount,
+          basis: p.basis, first: study.first, last: study.last, ...row }));
+      });
+      return { sections: [{ title: "Hourly availability and walk-forward scores", columns: [
+        { key: "provider", header: "Provider" }, { key: "region", header: "Region" }, { key: "hour", header: "UTC" },
+        { key: "weekdays", header: "Mon-Fri %" }, { key: "weekends", header: "Sat-Sun %" },
+        { key: "weekdayChecks", header: "Weekday n" }, { key: "weekendChecks", header: "Weekend n" },
+        { key: "trials", header: "Tests" }, { key: "brier", header: "Brier" }, { key: "baseline", header: "Base" },
+      ], rows, empty: locked ? "Full availability history is available with Pro." : "No hourly availability flags." }],
+        complete: !locked && history.points.length < 10_000, freshness: { ...freshness, oldest: null },
+        metadata: { ...metadata, unit: "Availability %, probability squared error", access: history.access ?? board.access,
+          method: "Last observation per UTC hour. Compare the prior same-hour weekday or weekend frequency after three checks with the prior overall frequency. Lower Brier score wins." },
+        errors: board.gaps };
+    }
     if (tab === "history") {
       const history = await fetchGpuHistory({ ...(model ? { gpuModel: model } : {}), limit: 10_000 }, ctx.apiClient);
       return { sections: [{ title: "Dated observations", columns: [...columns.filter((column) => !column.key.startsWith("change")), { key: "provenanceLabel", header: "Record" }], rows: history.points.map(observationRow),

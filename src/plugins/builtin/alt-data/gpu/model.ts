@@ -8,7 +8,7 @@ import type { PricePoint } from "../../../../types/financials";
 import { formatReaderClock, parseInstant, readerDate, readerZoneLabel } from "../../../../utils/utc-time";
 
 export const GPU_TABS = [{ value: "board", label: "Board" }, { value: "history", label: "History" },
-  { value: "changes", label: "Changes" }, { value: "equities", label: "Equities" }] as const;
+  { value: "availability", label: "Availability" }, { value: "changes", label: "Changes" }, { value: "equities", label: "Equities" }] as const;
 export type GpuTab = typeof GPU_TABS[number]["value"];
 export const gpuTab = (value: unknown): GpuTab => GPU_TABS.find((tab) => tab.value === value)?.value ?? "board";
 export const GPU_MODELS = ["H100", "H200", "B200", "B300", "GB200", "GB300", "A100", "MI300X", "MI355X", "L40S", "RTX PRO 6000"];
