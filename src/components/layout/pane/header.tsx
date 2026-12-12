@@ -709,6 +709,7 @@ export function PaneHeader({
           >
             <Tabs
               tabs={tabs.tabs}
+              dense={tabs.dense}
               activeValue={tabs.activeValue}
               onSelect={tabs.onSelect}
               variant="header"

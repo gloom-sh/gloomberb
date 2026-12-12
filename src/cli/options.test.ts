@@ -6,7 +6,7 @@ import { parseCliGlobalArgs } from "./options";
 import { inferCliErrorOptions } from "./errors";
 import { cliPlainEnabled, plainByDefault, setCliColorEnabledOverride, setCliPlainOverride, setCliWidthOverride } from "../utils/cli-output";
 import { dateOptionError, isoDateOption, readCalendarDate } from "../utils/calendar-date";
-import { econFigureCell, COUNTRY_FILTER_HINT, ecoFunctionCommand, parseEcoArgument } from "../plugins/builtin/macro/econ/calendar-model";
+import { compactReleaseName, econFigureCell, isUpcomingRelease, COUNTRY_FILTER_HINT, ecoFunctionCommand, parseEcoArgument } from "../plugins/builtin/macro/econ/calendar-model";
 import { priorWithPeriod, withFedUpperBound } from "../plugins/builtin/macro/econ/figures";
 import { resolveFredMapping } from "../plugins/builtin/macro/econ/fred-series-map";
 import { econCalendarColumns } from "../plugins/builtin/macro/econ/columns";
@@ -239,6 +239,15 @@ describe("economic calendar figures", () => {
     expect(columns.at(-1)?.id).toBe("release");
     expect(exportColumns.slice(-3).map(({ id }) => id)).toEqual(["actual", "forecast", "prior"]);
     const due = event.date.getTime();
+    const next = econCalendarColumns({ width: 40, events: [event], countryFilter: "all", upcoming: true,
+      impactFilter: "high", flagged: false, readerZone: null });
+    expect(next.columns.map((column) => column.label)).toEqual(["UTC", "", "EVENT", "FORECAST"]);
+    expect(next.exportColumns.slice(-3).map(({ id }) => id)).toEqual(["actual", "forecast", "prior"]);
+    expect(isUpcomingRelease(event, due - 1)).toBe(true);
+    expect(isUpcomingRelease({ ...event, actual: "0" }, due - 1)).toBe(false);
+    expect(isUpcomingRelease(event, due)).toBe(false);
+    expect(isUpcomingRelease({ ...event, time: "All Day" }, due + 1)).toBe(true);
+    expect(compactReleaseName(event.event)).toBe("Core CPI YoY");
     expect(econFigureCell("release", event, due - 1).text).toBe("Est 2.9%");
     expect(econFigureCell("release", event, due + 1)).toEqual(econFigureCell("actual", event, due + 1));
     expect(econFigureCell("release", { ...event, actual: "3.1%" }, due + 1).text).toBe("3.1%");

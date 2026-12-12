@@ -17,6 +17,7 @@ import {
   resolvePreferredCollectionTarget,
   resolveSoleCollectionTarget,
 } from "../../workflow/ops";
+import { companyLabel } from "./ticker-first";
 import { shortcutArgument, type parseRootShortcutIntent } from "./shortcuts";
 import { recordFunctionOpen } from "../../../../telemetry/usage-counts";
 
@@ -28,7 +29,8 @@ export type OpenDescription = (query?: string, options?: { forceNewPane?: boolea
 export function overviewResult(symbol: string, open: OpenDescription): ResultItem {
   return {
     id: `overview:${symbol}`,
-    label: `${symbol} overview`,
+    label: `${companyLabel(symbol)} overview`,
+    lookup: "overview",
     detail: `Open Overview for ${symbol}`,
     category: "Panes",
     kind: "action",

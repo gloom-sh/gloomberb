@@ -205,11 +205,12 @@ const ASKG_WALL_EXPORT = "To export, open the pane and pick Export CSV in its ..
  */
 function askgWallHint(found: readonly FunctionForQuestion[], commandBarKey: string, question: string | null): string {
   const withoutAi = found.length > 0
-    ? `Without AI, these functions answer it: ${found.map((entry) => `${entry.input ?? entry.code} ${entry.label}`).join(", ")}.`
+    ? `You can also explore ${found.map((entry) => `${entry.input ?? entry.code} ${entry.label}`).join(", ")}.`
     : `Without AI, type a topic in the command bar${commandBarKey ? ` (${commandBarKey})` : ""} to find its function.`;
   // A question that asks for a file ("export ... to a spreadsheet") is told where every pane writes one.
   const exporting = question && asksForExport(question) ? ` ${ASKG_WALL_EXPORT}` : "";
-  return `${ASKG_WALL_HINT} ${ASKG_WALL_OWN_KEY} ${withoutAi}${exporting}`;
+  const queued = question ? `“${truncateWithEllipsis(question.replace(/\s+/g, " "), 160)}”\n` : "";
+  return `${queued}${ASKG_WALL_HINT} ${ASKG_WALL_OWN_KEY} ${withoutAi}${exporting}`;
 }
 
 /** The functions the catalog finds for a question asked behind the sign-in wall (`functionsForQuestion`); none without one. */

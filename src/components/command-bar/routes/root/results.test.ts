@@ -127,6 +127,12 @@ test("a plain request opens Overview deliberately, while a typed code leaves the
     rootShortcutIntent: parseRootShortcutIntent({ query: rootQuery, commands, paneTemplates, activeTicker: "MSFT" }),
     runSecurityDescriptionShortcut: (symbol, options) => { opened.push([symbol, options]); },
   })).items;
+  for (const query of ["NVDA chart", "chart for nvidia"]) {
+    expect(results(query).map(({ label, right }) => [label, right])).toEqual([
+      ["Chart NVIDIA", "GP NVDA"], ["NVIDIA overview", "DES NVDA"],
+    ]);
+  }
+  expect(results("VOD:LSE chart")[1]!.label).toBe("VOD:LSE overview");
   await results("chart apple")[1]!.action();
   await results("price of Google")[0]!.secondaryAction!();
   expect(opened).toEqual([["AAPL", { tabId: "overview" }], ["GOOGL", { tabId: "overview", forceNewPane: true }]]);

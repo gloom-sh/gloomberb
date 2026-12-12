@@ -314,6 +314,7 @@ function CallsListView({
   // since opening a call without one asks the server to produce it.
   const [quarterSetting] = usePaneSettingValue<string>("quarter", "");
   const [readerSetting] = usePaneSettingValue<string>("reader", "");
+  const [findSetting] = usePaneSettingValue<string>("find", "");
   const openQuarter = openFromSettings ? quarterSetting : "";
   const openReader = openFromSettings ? readerSetting : "";
   const openedQuarter = useRef<string | null>(null);
@@ -575,8 +576,9 @@ function CallsListView({
     openedQuarter.current = quarter;
     setSelectedId(target.id);
     setReaderTab(isReaderTab(openReader) ? openReader : "summary");
+    if (openReader === "transcript" && typeof findSetting === "string") setSearchQuery(findSetting.trim());
     setDetailOpen(true);
-  }, [openQuarter, openReader, listStatus, allCalls]);
+  }, [openQuarter, openReader, findSetting, listStatus, allCalls]);
 
   const selected = useMemo(
     () => allCalls.find((call) => call.id === selectedId) ?? null,
