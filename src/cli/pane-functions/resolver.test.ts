@@ -3,6 +3,7 @@ import { apiClient } from "../../api-client";
 import type { CatalystEvent, CatalystResponse } from "../../api-client/catalysts";
 import type { EarningsHistoryPayload } from "../../api-client/earnings";
 import { ApiRequestError } from "../../api-client/errors";
+import type { FundMembersPayload } from "../../api-client/members";
 import { THEME_PERIODS } from "../../api-client/themes";
 import { getLoadablePlugins } from "../../plugins/catalog";
 import { buildEventRows, nextCatalystOf, nextCatalystQuery } from "../../plugins/builtin/equities/research/event-model";
@@ -22,6 +23,7 @@ import { catalystDateBasis } from "../../plugins/builtin/filings/catalysts/model
 import { centralBankRatesModule } from "../../plugins/builtin/macro/central-bank-rates";
 import { futuresCurveModule } from "../../plugins/builtin/commodities/futures-curve";
 import { fxMatrixHeadless } from "../../plugins/builtin/markets/fx-matrix/headless";
+import { membersHeadless } from "../../plugins/builtin/markets/members/headless";
 import { alertsHeadless } from "../../plugins/builtin/app/alerts/headless";
 import { cryptoBoardModule } from "../../plugins/builtin/crypto/crypto-board";
 import { volatilityModule } from "../../plugins/builtin/macro/volatility";
@@ -62,7 +64,7 @@ import { buildFunctionReport } from "./report";
 import { reportFailure, runPaneFunction } from "./index";
 import { serializeCliResult } from "../result";
 import { renderReportCsv } from "../report-tables";
-import type { CliGlobalOptions } from "../options";
+import { DEFAULT_CLI_OPTIONS, type CliGlobalOptions } from "../options";
 import { setCliColorEnabledOverride, setCliPlainOverride } from "../../utils/cli-output";
 import { buildCreateOptions, parsePaneFunctionArgs } from "./options";
 import { deriveHeadlessFreshness } from "./freshness";
@@ -513,6 +515,55 @@ test("a finished fn report keeps its styles and prints external values as text",
   } finally {
     setCliColorEnabledOverride(null);
     setCliPlainOverride(null);
+  }
+});
+
+test.each(["daily", "nport"] as const)("MEMB exports %s holding weights in percent in both JSON and CSV", async (basis) => {
+  const fund: FundMembersPayload["fund"] = {
+    ticker: basis === "daily" ? "SPY" : "BOTZ", name: "Example ETF", aliases: [], changes: "none", basis,
+  };
+  const weight = 0.09641;
+  const asOf = "2026-06-30";
+  const payload: FundMembersPayload = {
+    fund, basis, asOf, fetchedAt: asOf, excludedDerivatives: 0, stale: false,
+    quotesUnavailable: false, snapshotAsOf: asOf, fundDailyAsOf: asOf, quoteCap: 1,
+    members: [{
+      id: "NVDA", symbol: "NVDA", name: "Nvidia", sector: null, weight, shares: 100, holdingPrice: 100,
+      marketValue: 10_000, price: 100, priceAsOf: asOf, changePercent: 1, dailyAsOf: asOf,
+      return1WPercent: null, return1MPercent: null, returnYtdPercent: null, contribution: 0.09641, stale: false,
+    }],
+    aggregate: {
+      sum: 0.09641, fundReturn: 0.09641, residual: 0, tolerancePp: 0.01, withinTolerance: true,
+      covered: 1, total: 1, coveredWeight: weight, holdingsWeight: weight, fresh1D: 1,
+    },
+  };
+  const funds = spyOn(apiClient, "getMemberFunds").mockResolvedValue({ funds: [{ ...fund, asOf }] });
+  const members = spyOn(apiClient, "getFundMembers").mockResolvedValue(payload);
+  const reverse = spyOn(apiClient, "getStockFunds").mockResolvedValue({
+    symbol: "NVDA", coverage: { daily: 1, nport: 1 },
+    funds: [{ ticker: fund.ticker, name: fund.name, basis, weight, shares: 100, marketValue: 10_000, holdingName: "Nvidia", asOf, filedOn: null }],
+  });
+  try {
+    const catalog: PaneFunctionCatalog = { ...registry, panes: new Map([["members", pane("members")]]),
+      paneTemplates: new Map([["members-pane", template("MEMB", "members", membersHeadless)]]) };
+    const report = async (args: string[]) => buildFunctionReport(
+      await resolvePaneFunction(catalog, context, parsePaneFunctionArgs(["MEMB", ...args]), { strictHeadlessOptions: true }), context, args[0]!);
+    for (const [args, symbol] of [
+      [[fund.ticker], "NVDA"], [[fund.ticker, "--tab", "movers"], "NVDA"], [["NVDA"], fund.ticker],
+    ] as const) {
+      const { data, tables } = await report([...args]);
+      const json = serializeCliResult({ data }, { ...DEFAULT_CLI_OPTIONS, format: "json" });
+      const [header, row] = renderReportCsv(tables).split("\n");
+      const weightIndex = header!.split(",").indexOf("Weight %");
+      expect(row!.split(",")[0]).toBe(symbol);
+      const csvWeight = Number(row!.split(",")[weightIndex]);
+      expect(csvWeight).toBe(9.641);
+      expect(JSON.parse(json).data.rows[0].weight).toBe(csvWeight);
+    }
+  } finally {
+    reverse.mockRestore();
+    members.mockRestore();
+    funds.mockRestore();
   }
 });
 

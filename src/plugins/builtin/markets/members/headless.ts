@@ -9,7 +9,7 @@ const columns: HeadlessPaneColumn[] = [
   // A stock no ticker matched reads as unresolved in the table, not as a dash a missing quote could also be; exports keep it empty.
   { key: "symbol", header: "Ticker", textFormat: (value, row) => value == null || value === "" ? unresolvedHolding(row as { symbol: null; kind?: string | null }) ? "unresolved" : MISSING_VALUE : String(value) },
   { key: "name", header: "Name" },
-  { key: "weight", header: "Weight %", align: "right", format: (value) => value == null ? MISSING_VALUE : decimal(Number(value) * 100) },
+  { key: "weight", header: "Weight %", align: "right", textFormat: (value) => decimal(value as number | null) },
   { key: "shares", header: "Shares", align: "right", format: (value) => decimal(value as number | null, 0) },
   { key: "price", header: "Price $", align: "right", format: (value) => decimal(value as number | null) },
   ...["changePercent", "return1WPercent", "return1MPercent", "returnYtdPercent"].map((key, i) => ({ key, header: ["1D", "1W", "1M", "YTD"][i]!, align: "right" as const, format: (value: unknown) => percent(value as number | null) })),
@@ -96,7 +96,9 @@ export const membersHeadless: HeadlessPaneDefinition<"rows"> = {
     if (!data) return index ? indexNotCovered(index) : stockFunds(input, context.apiClient);
     const movers = args.options.tab === "movers";
     const basis = holdingsBasis(data);
-    const rows = memberRows(data.members, movers ? "movers" : "members", "", DEFAULT_SORT).flatMap((row) => row.kind === "item" ? [{ ...row.item, ...basis.fields }] : []);
+    const rows = memberRows(data.members, movers ? "movers" : "members", "", DEFAULT_SORT).flatMap((row) => row.kind === "item"
+      ? [{ ...row.item, weight: row.item.weight === null ? null : row.item.weight * 100, ...basis.fields }]
+      : []);
     // Member prices are the pane's quotes: real-time for a Pro account, 15 minutes delayed otherwise. As in the
     // pane, the fund's snapshot says whether it is stale; the members' own flags are not what the pane reads.
     const live = data.access === "realtime";
