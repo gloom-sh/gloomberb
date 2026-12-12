@@ -4,6 +4,7 @@ import { resolveCurrencyUnit } from "../../../../utils/currency-units";
 import { MISSING_VALUE, displayWidth, formatCurrency, formatNumber, formatPercent } from "../../../../utils/format";
 import { compareSortValues, type SortDirection } from "../../../../utils/sort-values";
 import { loadingErrorFooterInfo } from "../../../../components/data-table/table-pane";
+import { getTableWidth } from "../../../../components/ui/table-layout";
 import { delayedFooterSegment } from "../../../../components/layout/pane/footer/model";
 import { regularSessionValuationPrice, regularSessionValuationTime } from "../../../../market-data/quotes/regular-session-valuation";
 import { getCompletedRegularSessionDisplay } from "../../../../market-data/market/status";
@@ -308,6 +309,32 @@ const BASE_RATING_COLUMNS: RatingColumn[] = [
 /** The reason coverage gives for an action: last, taking the room the pane has left. */
 const REASON_COLUMN: RatingColumn = { id: "reason", label: "REASON", width: 28, align: "left", flexGrow: 1 };
 
+/**
+ * What leaves a pane too narrow for every column, first to last: the reason, the rating before the action,
+ * the action (the target's own arrow and fill say raised or lowered), then the rating. The price target
+ * stays beside the firm it belongs to.
+ */
+export const RATING_COLUMN_DROP_ORDER: readonly RatingColumnId[] = ["reason", "prior", "action", "current"];
+
+/** The words a text column prints for a row; a missing one prints as a dash. */
+const RATING_TEXT: Partial<Record<RatingColumnId, (row: AnalystRatingRecord) => string | undefined>> = {
+  firm: (row) => row.firm,
+  action: (row) => row.action,
+  current: (row) => row.current,
+  prior: (row) => row.prior,
+};
+
+/**
+ * A text column as wide as the longest value it holds, never past the width it is set to: the cells a short
+ * list of firms or ratings leaves over go to the columns after it instead of standing empty.
+ */
+function fittedTextWidth(column: RatingColumn, rows: readonly AnalystRatingRecord[]): number {
+  const text = RATING_TEXT[column.id];
+  if (!text || rows.length === 0) return column.width;
+  const longest = rows.reduce((width, row) => Math.max(width, displayWidth(text(row)?.trim() || MISSING_VALUE)), 0);
+  return Math.min(column.width, longest);
+}
+
 /** The line coverage of the action quotes, or null when none gives one. */
 export function ratingReason(row: AnalystRatingRecord): AnalystRatingRecord["reason"] | null {
   const reason = row.reason;
@@ -353,16 +380,35 @@ export function buildRatingColumns(
     }),
     { targetPriorWidth: 0, targetCurrentWidth: 0 },
   );
+  // The widest target as it prints, with one cell after it so its fill does not end on the last digit.
   const targetWidth = rows.reduce(
-    (width, row) => Math.max(width, formatRatingTarget(row, currency, targetSizing).length),
-    BASE_RATING_COLUMNS.find((column) => column.id === "target")?.width ?? 13,
-  );
+    (width, row) => Math.max(width, formatRatingTarget(row, currency, targetSizing).length + 1),
+    0,
+  ) || (BASE_RATING_COLUMNS.find((column) => column.id === "target")?.width ?? 13);
 
   const columns = BASE_RATING_COLUMNS.map((column) => {
-    return column.id === "target" ? { ...column, ...targetSizing, width: targetWidth } : column;
+    return column.id === "target"
+      ? { ...column, ...targetSizing, width: targetWidth }
+      : { ...column, width: fittedTextWidth(column, rows) };
   });
   // A history with no reason anywhere keeps the table it always had.
   return rows.some((row) => ratingReason(row)) ? [...columns, REASON_COLUMN] : columns;
+}
+
+/** The fewest cells a firm's name narrows to; in a pane with less room than that the target leaves instead. */
+const NARROW_FIRM_WIDTH = 10;
+
+/**
+ * The columns for a pane `width` cells wide that fits its columns to it (the web and the desktop app): where
+ * the date, the firm and the target are wider than the pane together, the firm's name gives the cells they
+ * are short, so a phone shows a four-figure target beside who set it rather than no target.
+ */
+export function fitRatingColumns(columns: readonly RatingColumn[], width: number): RatingColumn[] {
+  const kept = columns.filter((column) => column.id === "date" || column.id === "firm" || column.id === "target");
+  const firm = kept.find((column) => column.id === "firm");
+  const short = getTableWidth(kept) - width;
+  if (!firm || kept.length < 3 || width <= 0 || short <= 0 || firm.width - short < NARROW_FIRM_WIDTH) return [...columns];
+  return columns.map((column) => column === firm ? { ...column, width: firm.width - short } : column);
 }
 
 function normalizedText(value: string | undefined): string | null {
