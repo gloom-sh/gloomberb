@@ -116,6 +116,8 @@ export function CloudSignInWall({ placement, action, needsVerification = false, 
   const cloudPrompts = useCloudPromptsActive();
   const { openCommandBar } = usePluginAppActions();
   const { nativePaneChrome } = useUiCapabilities();
+  const review = useCloudUpgradeAction(placement);
+  const reviewResearch = placement === "calls-signin" || placement === "calls-transcript-signin" || placement === "flow-signin";
   const offer = useLockWall(cloudPrompts ? lock : undefined, "sign-in", symbol, exchange);
   useWallView(placement, cloudPrompts && !offer.pending && !offer.none);
   if (!cloudPrompts) {
@@ -144,7 +146,15 @@ export function CloudSignInWall({ placement, action, needsVerification = false, 
       <EmptyState
         title={title}
         hint={hint}
-        actions={(
+        actions={reviewResearch && !needsVerification ? (
+          <>
+            <Button label={t("Review Pro")} variant="primary" onPress={() => {
+              recordWallCtaClicked(placement, "signup");
+              return review();
+            }} />
+            <Button label={t("Log in")} variant="secondary" onPress={() => authenticate("login")} />
+          </>
+        ) : (
           <AuthButtons
             showSignup
             needsVerification={needsVerification}

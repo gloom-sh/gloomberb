@@ -1,4 +1,5 @@
 /** The pitch between an upgrade button and Stripe. */
+import { planPitch } from "./upgrade-pitch";
 import { logFailure } from "../utils/log-failure";
 import { useCallback, useEffect, useState } from "react";
 import { apiClient, type CloudAccountPlan, type CloudPricing, type PaidCloudPlan } from "../api-client";
@@ -55,22 +56,15 @@ interface UpgradeDialogCopy {
   showPlan: boolean;
 }
 
-/**
- * What the plan gets them, not its name: the same title while the offer
- * loads, with or without a trial, so only the terms under it change.
- */
-export function planPitch(plan: PaidCloudPlan): string {
-  return plan === "plus" ? t("The price now, not 15 minutes ago") : t("One better trade pays for Pro");
-}
-
 /** The words on the sheet for each state. */
 function upgradeDialogCopy(
   offer: UpgradeOffer | null,
   plan: PaidCloudPlan,
   interval: CloudBillingInterval,
   now: Date,
+  placement?: string,
 ): UpgradeDialogCopy {
-  const title = planPitch(plan);
+  const title = planPitch(plan, placement);
   if (!offer) {
     return { title, subtitle: t("Loading…"), confirmLabel: t("Start free trial"), showPlan: true };
   }
@@ -193,9 +187,11 @@ function UpgradeDialog({
   loadOffer,
   width,
   initialPlan,
+  placement,
 }: PromptContext<UpgradeChoice | null> & {
   initialInterval: CloudBillingInterval;
   initialPlan: PaidCloudPlan;
+  placement?: string;
   loadOffer: () => Promise<UpgradeOffer>;
   width: number;
 }) {
@@ -221,7 +217,7 @@ function UpgradeDialog({
     };
   }, [loadOffer]);
 
-  const copy = upgradeDialogCopy(offer, plan, interval, new Date());
+  const copy = upgradeDialogCopy(offer, plan, interval, new Date(), placement);
   const showPlans = copy.showPlan && bothPlans;
   const confirm = useCallback(() => {
     if (offer) resolve({ plan, interval });
@@ -323,7 +319,7 @@ function UpgradeDialog({
  */
 export async function promptCloudUpgrade(
   dialog: DialogApi,
-  options: { plan?: PaidCloudPlan; interval?: CloudBillingInterval; viewportWidth?: number } = {},
+  options: { placement?: string; plan?: PaidCloudPlan; interval?: CloudBillingInterval; viewportWidth?: number } = {},
 ): Promise<UpgradeChoice | null> {
   const width = Math.max(
     36,
@@ -339,6 +335,7 @@ export async function promptCloudUpgrade(
           {...context}
           initialInterval={options.interval ?? "month"}
           initialPlan={options.plan ?? "pro"}
+          placement={options.placement}
           loadOffer={loadUpgradeOffer}
           width={width}
         />

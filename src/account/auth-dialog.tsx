@@ -1,19 +1,30 @@
 /** Shared email/password auth dialog plus the request bridge that lets commands (which run outside the React tree) open it. */
 import { useEffect, useRef, useState } from "react";
-import { apiClient, type AuthUser } from "../api-client";
+import { apiClient, type AuthUser, type CloudPricing, type PaidCloudPlan } from "../api-client";
 import { createAuthDialogActivity } from "../api-client/research-activity";
 import { DialogFrame } from "../components/ui/frame";
 import { useAppLanguage } from "../i18n/react";
 import { useDialog, type PromptContext } from "../ui/dialog";
 import { clickOutsideWhileClean } from "../ui/dialog-stack";
+import { Button } from "../components/ui/button";
+import { t, tf } from "../i18n";
+import { formatCloudPrice, trialDaysOf, type CloudBillingInterval } from "./billing";
+import { planPitch } from "./upgrade-pitch";
 import { AuthForm, authFormTitle } from "./auth-form";
 import type { AccountMode } from "./auth-model";
 import { CloudVerificationPanel } from "./verification-panel";
 import { markHeardFromDue } from "./heard-from";
 
+interface PlanPreview {
+  plan: PaidCloudPlan;
+  placement?: string;
+  interval?: CloudBillingInterval;
+}
+
 function AuthDialog({
   initialMode,
   reason,
+  offer,
   confirm,
   resolve,
   dismiss,
@@ -26,6 +37,7 @@ function AuthDialog({
 }: PromptContext<AuthUser | undefined> & {
   initialMode: AccountMode;
   reason?: string;
+  offer?: PlanPreview;
   /** Opens on the confirmation step for this signed-in account, with a fresh link on its way. */
   confirm?: AuthUser;
   onCleanChange: (clean: boolean) => void;
@@ -41,18 +53,36 @@ function AuthDialog({
   const [verifyingUser, setVerifyingUser] = useState<AuthUser | null>(confirm ?? null);
   const [typed, setTyped] = useState(false);
   useEffect(onOpen, [onOpen]);
+  const [pricing, setPricing] = useState<CloudPricing | null>(null);
+  useEffect(() => {
+    if (!offer) return;
+    let live = true;
+    apiClient.getCloudPricing().then((prices) => { if (live) setPricing(prices); }, () => {
+      // The same list-price fallback as the signed-in sheet.
+    });
+    return () => { live = false; };
+  }, [offer]);
   // A click outside closes it only while it is clean: never with something typed, nor once the account
   // waits on its emailed code.
   useEffect(() => onCleanChange(!typed && !verifyingUser), [onCleanChange, typed, verifyingUser]);
 
   // The close button always closes it, so a mouse is never trapped in it.
   if (verifyingUser) return <DialogFrame title={`Confirm ${verifyingUser.email}`} onClose={dismiss}>
-    <CloudVerificationPanel onVerified={resolve} onContinueFree={() => resolve(verifyingUser)} sendOnOpen={!!confirm} />
+    <CloudVerificationPanel onVerified={resolve} onContinueFree={() => offer ? dismiss() : resolve(verifyingUser)} sendOnOpen={!!confirm} />
   </DialogFrame>;
 
+  const plan = offer?.plan === "plus" && pricing && !pricing.plus ? "pro" : offer?.plan;
+  const terms = plan ? tf("{plan} · {price} · {days} days free if eligible. Card required for trial.", {
+    plan: plan === "plus" ? "Plus" : "Pro",
+    price: formatCloudPrice(pricing, offer?.interval, plan),
+    days: trialDaysOf(pricing),
+  }) : reason;
   return (
-    <DialogFrame title={authFormTitle(mode)} subtitle={reason} onClose={dismiss}>
+    <DialogFrame title={plan ? planPitch(plan, offer?.placement) : authFormTitle(mode)} subtitle={terms} onClose={dismiss}>
       <AuthForm
+        reviewingPlan={!!plan}
+        footer={plan ? <Button label={plan === "plus" ? t("Keep delayed data") : t("Back to research")}
+          variant="plain" stopPropagation onPress={dismiss} /> : undefined}
         initialMode={initialMode}
         onModeChange={(nextMode) => { setMode(nextMode); onModeChange(nextMode); }}
         onSubmit={onSubmit}
@@ -74,6 +104,7 @@ export interface AuthDialogRequest {
   placement: string;
   /** What asked for it, under the title: the delayed mark says what is delayed and by how much. */
   reason?: string;
+  offer?: PlanPreview;
   onSignedIn?: (user: AuthUser) => void;
   /** The sign-in goes on to a checkout: nothing else is asked before it. */
   checkout?: boolean;
@@ -139,6 +170,7 @@ export function AuthDialogHost() {
               {...(context as PromptContext<AuthUser | undefined>)}
               initialMode={initialMode}
               reason={request.reason}
+              offer={request.offer}
               confirm={request.confirm}
               onCleanChange={setClean}
               onOpen={onOpen}

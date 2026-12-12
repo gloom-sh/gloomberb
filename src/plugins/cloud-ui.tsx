@@ -1,3 +1,5 @@
+import { plusAction } from "../account/upgrade-pitch";
+import { useMinuteClock } from "../react/minute-clock";
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ComponentType, type ReactNode } from "react";
 import type { PaidCloudPlan } from "../api-client";
 import { ApiRequestError } from "../api-client/errors";
@@ -337,6 +339,8 @@ export function useCloudAccessFooter({
   const showTrial = cloudPrompts && access.isTrialActive;
   const showUpgrade = !showTrial && !access.hasLiveAccess && degraded;
   const plusTrial = access.tier === "plus";
+  const now = useMinuteClock(!!shortcutScope && showUpgrade && cloudPrompts);
+  const action = useMemo(() => shortcutScope && showUpgrade && cloudPrompts ? plusAction(placement, now) : "", [cloudPrompts, language, now, placement, shortcutScope, showUpgrade]);
 
   const segment = useMemo<PaneFooterSegment | null>(() => {
     if (showTrial) {
@@ -380,9 +384,9 @@ export function useCloudAccessFooter({
 
   const hint = useMemo<PaneHint | null>(
     () => (cloudPrompts && shortcutScope && showUpgrade
-      ? { id: `${segmentId}-upgrade`, key: CLOUD_PLAN_KEY, label: t("upgrade"), title: t("Upgrade to Plus"), onPress: openUpgrade }
+      ? { id: `${segmentId}-upgrade`, key: CLOUD_PLAN_KEY, label: action, title: tf("{action} with Plus", { action }), onPress: openUpgrade }
       : null),
-    [cloudPrompts, language, openUpgrade, segmentId, shortcutScope, showUpgrade],
+    [action, cloudPrompts, language, openUpgrade, segmentId, shortcutScope, showUpgrade],
   );
 
   return { access, hint, openUpgrade, segment };

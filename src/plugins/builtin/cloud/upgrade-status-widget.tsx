@@ -10,7 +10,6 @@ import { useThemeColors } from "../../../theme/theme-context";
 import { chatController, type ChatController } from "./chat/controller";
 import { useCloudPlanAction, useCloudUpgradeAction } from "../../cloud-ui";
 import { CLOUD_QUOTE_DELAY_MINUTES, resolvePlanAccess } from "../../../api-client/plan-access";
-import { logFailure } from "../../../utils/log-failure";
 import {
   NARROW_STATUS_BAR_COLUMNS,
   STATUS_WIDGET_COLUMNS,
@@ -43,7 +42,7 @@ export function CloudUpgradeStatusWidget({ controller = chatController }: CloudU
   // The bar holds back its usual columns for the widgets' own text, which
   // this one shares with the account chip beside it: half of them are its
   // own. The note says "delayed" where the row has room for what it draws
-  // past that half, and claims it, else it is the mark alone. The desktop
+  // past that half, and claims it, else the button shows the mark alone. The desktop
   // and the web say it on any bar wider than a phone's, the layout tabs
   // giving way; on a phone the word would cut the layout tab in front.
   const room = useStatusWidgetRoom();
@@ -85,24 +84,21 @@ export function CloudUpgradeStatusWidget({ controller = chatController }: CloudU
   const detail = tf("{delay} delayed", { delay: `${CLOUD_QUOTE_DELAY_MINUTES}m` });
   // What is late, and by how much: stock quotes. A crypto exchange's own prices are not held back.
   const reason = tf("Stock quotes are {minutes} min delayed without Plus.", { minutes: CLOUD_QUOTE_DELAY_MINUTES });
-  const upgrade = () => { openUpgrade({ reason }).catch(logFailure("cloud.upgrade-status-widget", "Open upgrade from the delayed mark failed")); };
   return (
     <Box flexDirection="row" alignItems="center" flexShrink={0} paddingRight={1} data-gloom-role="delayed-status">
-      {spelled ? (
-        <Button
-          label={detail}
-          title={`${reason} ${tf("Upgrade to Plus ({key}, then {command})", { key: commandBarKey, command: "UPGRADE" })}`}
-          variant="plain"
-          compact
-          stopPropagation
-          onPress={upgrade}
-        >
-          <Box flexDirection="row" alignItems="center" gap={1}>
-            {mark}
-            <Text fg={colors.textDim} selectable={false}>{word}</Text>
-          </Box>
-        </Button>
-      ) : mark}
+      <Button
+        label={detail}
+        title={`${reason} ${tf("Upgrade to Plus ({key}, then {command})", { key: commandBarKey, command: "UPGRADE" })}`}
+        variant="plain"
+        compact
+        stopPropagation
+        onPress={openUpgrade}
+      >
+        <Box flexDirection="row" alignItems="center" gap={1}>
+          {mark}
+          {spelled ? <Text fg={colors.textDim} selectable={false}>{word}</Text> : null}
+        </Box>
+      </Button>
     </Box>
   );
 }
