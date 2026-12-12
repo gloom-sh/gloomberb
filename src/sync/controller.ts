@@ -44,8 +44,8 @@ interface SyncRuntime {
   workspaceStore?: AccountWorkspaceStore;
   /** Retires pending operations when the Cloud session changes; transports decide availability. */
   getSessionIdentity?: () => object | null;
-  /** Confirmed Cloud account, used to keep persisted merge history scoped across restarts. */
-  getAccountId?: () => string | null;
+  /** Confirmed Cloud account, null when signed out, or undefined while identity is unresolved. */
+  getAccountId?: () => string | null | undefined;
   /** Sources whose quotes and bars never leave this device (`BrokerAdapter.localMarketData`); none when absent. */
   isLocalMarketData?: LocalMarketDataLookup;
 }
@@ -265,12 +265,12 @@ export class CloudSyncController {
       }
       const owner = store.owner();
       const pending = store.pending();
-      const incoming = pending ?? runtime.getAccountId?.();
-      if (!incoming || (!pending && owner === incoming)) return;
+      const incoming = pending ? pending.accountId : runtime.getAccountId?.();
+      if (incoming === undefined || (!pending && (owner === incoming || (owner === undefined && incoming === null)))) return;
       this.historyEpoch += 1;
       const change = (async () => {
         const history = pending ? null : { baseline: this.loadBaseline(runtime) ?? {}, memos: this.loadMemos(runtime) };
-        if (!owner && history) {
+        if (owner === undefined && history) {
           await store.finish(incoming, history);
           this.accountId = incoming;
           this.accountRead = true;
@@ -283,9 +283,14 @@ export class CloudSyncController {
           const state = runtime.getState();
           const tickers = new Map(saved.map((ticker) => [ticker.metadata.ticker, ticker]));
           for (const [symbol, ticker] of state.tickers) tickers.set(symbol, ticker);
-          await store.begin(owner, incoming, { ...history, config: workspaceConfig(state.config), tickers: [...tickers.values()] });
+          await store.begin(incoming, {
+            accountId: owner,
+            workspace: { ...history, config: workspaceConfig(state.config), tickers: [...tickers.values()] },
+          });
+        } else if (!pending) {
+          await store.begin(incoming);
         }
-        const archive = store.archive(incoming);
+        const archive = incoming === null ? null : store.archive(incoming);
         const workspace = await installAccountWorkspace(runtime.getState().config, archive, runtime.tickerRepository);
         clearSyncedProfileAnalytics();
         runtime.dispatch({ type: "REPLACE_ACCOUNT_WORKSPACE", ...workspace });
@@ -727,7 +732,7 @@ export class CloudSyncController {
     if (runtime.workspaceStore) {
       const account = runtime.getAccountId?.();
       try {
-        if (this.workspaceChange || !this.accountRead || (account && account !== this.accountId) || runtime.workspaceStore.pending()) return;
+        if (this.workspaceChange || !this.accountRead || (account !== undefined && account !== this.accountId) || runtime.workspaceStore.pending()) return;
       } catch {
         return;
       }

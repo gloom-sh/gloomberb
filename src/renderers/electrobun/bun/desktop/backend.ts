@@ -12,6 +12,7 @@ import { withoutExcludedAccountPortfolios } from "../../../../brokers/broker-por
 import { assertKeepsAnAccount } from "../../../../brokers/account-choice";
 import { peekPersistedBrokerAccounts } from "../../../../brokers/account-cache";
 import { saveConfig, watchExternalConfigChanges } from "../../../../data/config/store";
+import { isAccountWorkspaceBlocked } from "../../../../sync/account-workspace";
 import { createAccountWorkspaceStore } from "../../../../sync/baseline";
 import { pluginAutoUpdateEnabled } from "../../../../plugins/auto-update";
 import { startNodePluginAutoUpdates } from "../../../../plugins/auto-update-node";
@@ -415,8 +416,7 @@ export class DesktopBackend {
     const wasSwitching = this.workspaceSwitching;
     try {
       const store = createAccountWorkspaceStore(this.requireServices().persistence.pluginState);
-      const owner = store.owner();
-      this.workspaceSwitching = !!store.pending() || (!!owner && !!accountId && owner !== accountId);
+      this.workspaceSwitching = isAccountWorkspaceBlocked(store, accountId);
     } catch {
       this.workspaceSwitching = true;
     }
