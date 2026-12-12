@@ -25,6 +25,11 @@ export interface Surface3DInput {
   ridgeLabel?: string;
   selected?: Surface3DCell | null;
   formatValue?: (value: number) => string;
+  /**
+   * What the label beside the selected node says, longest first: the chart shows the first that fits beside it.
+   * Defaults to the node's formatted value.
+   */
+  readout?: readonly string[];
 }
 
 const X_EXTENT = 1.35;
@@ -392,23 +397,124 @@ export function surface3DLabels(scene: Surface3DScene, viewport: Surface3DViewpo
     const end = scene.ridge.length - 3;
     labels.push({ key: "ridge", text: input.ridgeLabel, world: { x: scene.ridge[end]!, y: scene.ridge[end + 1]!, z: scene.ridge[end + 2]! }, align: "left", dx: 0.9, dy: -1.3, role: "value" });
   }
-  const chosen = input.selected ? scene.nodes.find((point) => point.row === input.selected!.row && point.column === input.selected!.column) : null;
-  if (chosen) labels.push({ key: "selected", text: input.formatValue?.(chosen.value) ?? chosen.value.toFixed(2), world: chosen, align: "left", dx: 1.4, dy: -1.6, role: "value" });
+  // The selected node's own label is the readout (`placeSurface3DReadout`), placed clear of these.
   return labels;
 }
 
-/** Nearest projected grid node; camera depth breaks ties between overlapping nodes. */
+/** The node the input selects, when it has a value to draw. */
+export function surface3DSelectedNode(scene: Surface3DScene): Surface3DScene["nodes"][number] | null {
+  const selected = scene.input.selected;
+  return selected ? scene.nodes.find((point) => point.row === selected.row && point.column === selected.column) ?? null : null;
+}
+
+/** What the selected node's label can say, longest first; empty with nothing selected. */
+export function surface3DReadoutText(scene: Surface3DScene): string[] {
+  const chosen = surface3DSelectedNode(scene);
+  if (!chosen) return [];
+  const given = scene.input.readout?.filter((text) => text.length > 0) ?? [];
+  return given.length ? given : [scene.input.formatValue?.(chosen.value) ?? chosen.value.toFixed(2)];
+}
+
+/**
+ * The grid node under a pointer: the nearest projected node, reaching out
+ * from it at least `radius` pixels and as far as three quarters of the gap to
+ * its farthest neighbour, so any point over the sheet finds the corner it is
+ * nearest while a point well off the sheet finds nothing. Camera depth breaks
+ * ties between overlapping nodes.
+ */
 export function hitTestSurface3D(scene: Surface3DScene, viewport: Surface3DViewport, x: number, y: number, radius = 18): Surface3DCell | null {
-  let best: { row: number; column: number; depth: number } | null = null;
-  let distance = radius;
+  const columns = scene.input.columnPositions.length;
+  const projected = new Map<number, { x: number; y: number }>();
+  let best: { row: number; column: number; depth: number; distance: number } | null = null;
   for (const point of scene.nodes) {
-    const projected = projectSurface3D(point, viewport);
-    const next = Math.hypot(projected.x - x, projected.y - y);
-    if (next > radius) continue;
-    if (next < distance - 0.5 || (Math.abs(next - distance) <= 0.5 && (!best || projected.depth > best.depth))) {
-      best = { row: point.row, column: point.column, depth: projected.depth };
-      distance = next;
+    const at = projectSurface3D(point, viewport);
+    projected.set(point.row * columns + point.column, at);
+    const distance = Math.hypot(at.x - x, at.y - y);
+    if (!best || distance < best.distance - 0.5 || (Math.abs(distance - best.distance) <= 0.5 && at.depth > best.depth)) {
+      best = { row: point.row, column: point.column, depth: at.depth, distance };
     }
   }
-  return best ? { row: best.row, column: best.column } : null;
+  if (!best) return null;
+  const home = projected.get(best.row * columns + best.column)!;
+  let spacing = 0;
+  for (const [row, column] of [[best.row - 1, best.column], [best.row + 1, best.column], [best.row, best.column - 1], [best.row, best.column + 1]] as const) {
+    const neighbour = column >= 0 && column < columns ? projected.get(row * columns + column) : undefined;
+    if (neighbour) spacing = Math.max(spacing, Math.hypot(neighbour.x - home.x, neighbour.y - home.y));
+  }
+  return best.distance <= Math.max(radius, spacing * 0.75) ? { row: best.row, column: best.column } : null;
+}
+
+/** A label's box in chart pixels, its top-left corner and size. */
+export interface Surface3DRect { x: number; y: number; width: number; height: number }
+
+export interface Surface3DReadoutPlacement extends Surface3DRect {
+  text: string;
+  /** Which side of the point the label sits on. */
+  side: "right" | "left";
+  above: boolean;
+}
+
+export interface Surface3DReadoutRequest {
+  /** The selected point, in chart pixels. */
+  anchor: { x: number; y: number };
+  /** The texts it can show, longest first, each with its drawn width. */
+  variants: readonly { text: string; width: number }[];
+  height: number;
+  bounds: { width: number; height: number };
+  /** How far the label keeps from the chart's edges. */
+  inset: number;
+  /** How far the label's near corner keeps from the point, clear of its marker. */
+  gap: { x: number; y: number };
+  /** Axis labels and the colour bar, which the readout never covers when it has a choice. */
+  obstacles: readonly Surface3DRect[];
+}
+
+function overlapArea(a: Surface3DRect, b: Surface3DRect): number {
+  const width = Math.min(a.x + a.width, b.x + b.width) - Math.max(a.x, b.x);
+  const height = Math.min(a.y + a.height, b.y + b.height) - Math.max(a.y, b.y);
+  return width > 0 && height > 0 ? width * height : 0;
+}
+
+/**
+ * Where the selected point's readout goes: up and to the right of the point,
+ * flipped to the left near the right edge and below it near the top, and moved
+ * to another side when an axis label is in the way. The longest text that fits
+ * clear of the edges and the axis labels wins. When none does, the shortest
+ * sits on its least crowded side, pulled inside the chart.
+ */
+export function placeSurface3DReadout(request: Surface3DReadoutRequest): Surface3DReadoutPlacement | null {
+  const { anchor, height, bounds, inset, gap, obstacles } = request;
+  if (!request.variants.length || !Number.isFinite(anchor.x) || !Number.isFinite(anchor.y)) return null;
+  const sides = [
+    { side: "right", above: true }, { side: "left", above: true }, { side: "right", above: false }, { side: "left", above: false },
+  ] as const;
+  const box = (width: number, side: "right" | "left", above: boolean): Surface3DRect => ({
+    x: side === "right" ? anchor.x + gap.x : anchor.x - gap.x - width,
+    y: above ? anchor.y - gap.y - height : anchor.y + gap.y,
+    width, height,
+  });
+  const inside = (candidate: Surface3DRect) => candidate.x >= inset - 1e-6 && candidate.y >= inset - 1e-6
+    && candidate.x + candidate.width <= bounds.width - inset + 1e-6 && candidate.y + candidate.height <= bounds.height - inset + 1e-6;
+  const crowding = (candidate: Surface3DRect) => obstacles.reduce((sum, obstacle) => sum + overlapArea(candidate, obstacle), 0);
+  for (const variant of request.variants) {
+    for (const { side, above } of sides) {
+      const candidate = box(variant.width, side, above);
+      if (inside(candidate) && crowding(candidate) === 0) return { ...candidate, text: variant.text, side, above };
+    }
+  }
+  // Nothing fits clear: the shortest text, kept whole inside the chart where it covers the least.
+  const last = request.variants.at(-1)!;
+  const marker: Surface3DRect = { x: anchor.x - gap.x, y: anchor.y - gap.y, width: gap.x * 2, height: gap.y * 2 };
+  let chosen: Surface3DReadoutPlacement | null = null, least = Infinity;
+  for (const { side, above } of sides) {
+    const raw = box(last.width, side, above);
+    const candidate = {
+      ...raw,
+      x: Math.min(Math.max(inset, raw.x), Math.max(inset, bounds.width - inset - raw.width)),
+      y: Math.min(Math.max(inset, raw.y), Math.max(inset, bounds.height - inset - raw.height)),
+    };
+    const cost = crowding(candidate) + overlapArea(candidate, marker) * 4;
+    if (cost < least) { least = cost; chosen = { ...candidate, text: last.text, side, above }; }
+  }
+  return chosen;
 }

@@ -1,20 +1,25 @@
 import type { NativeChartBitmap } from "../native/chart-rasterizer";
 import { blendPixel, drawCircle, drawLine, fillOpaque, parseHex, type RgbaColor } from "../native/raster/primitives";
+import type { LocalPlotPointer } from "../core/pointer";
 import { blendHex } from "../../../theme/color-utils";
 import {
-  FLOOR, FLOOR_PROJECTION_ALPHA, projectSurface3D, surface3DBox, surface3DLabels, surface3DLayout, surface3DLighting, surface3DViewport, turbo,
+  FLOOR, FLOOR_PROJECTION_ALPHA, placeSurface3DReadout, projectSurface3D, surface3DBox, surface3DLabels, surface3DLayout, surface3DLighting,
+  surface3DReadoutText, surface3DSelectedNode, surface3DViewport, turbo,
   SURFACE3D_AMBIENT, SURFACE3D_DIFFUSE, SURFACE3D_SHININESS, SURFACE3D_SPECULAR,
-  type Surface3DCamera, type Surface3DLabel, type Surface3DScene, type Surface3DViewport,
+  type Surface3DRect, type Surface3DCamera, type Surface3DLabel, type Surface3DReadoutPlacement, type Surface3DScene, type Surface3DViewport,
 } from "./model";
 import { clamp } from "../../../utils/math";
 
-export interface Surface3DColors { bg: string; grid: string; axis: string; accent: string; ridge: string }
+/** `crosshair` colours the selected point's readout, as a chart's crosshair labels are. */
+export interface Surface3DColors { bg: string; grid: string; axis: string; accent: string; ridge: string; crosshair: string }
 /** A label placed at output pixels: top-left box for bitmap text plus its anchor. */
 export interface PlacedSurface3DLabel extends Surface3DLabel { x: number; y: number; anchorX: number; anchorY: number; color: string }
 export interface Surface3DRender {
   bitmap: NativeChartBitmap;
   viewport: Surface3DViewport;
   labels: PlacedSurface3DLabel[];
+  /** The selected point's readout box (its backing included) and text; null with nothing selected. */
+  readout: Surface3DReadoutPlacement | null;
   fontScale: number;
 }
 export interface Surface3DSoftwareOptions {
@@ -47,6 +52,8 @@ const GLYPHS: Record<string, string> = {
   "%": "11001/11001/00010/00100/01000/10011/10011", ".": "00000/00000/00000/00000/00000/00110/00110",
   "/": "00001/00001/00010/00100/01000/10000/10000", "-": "00000/00000/00000/11111/00000/00000/00000",
   "+": "00000/00100/00100/11111/00100/00100/00000", " ": "00000/00000/00000/00000/00000/00000/00000",
+  "(": "00010/00100/01000/01000/01000/00100/00010", ")": "01000/00100/00010/00010/00010/00100/01000",
+  ",": "00000/00000/00000/00000/00110/00100/01000", "·": "00000/00000/00000/00110/00110/00000/00000",
 };
 const GLYPH_ROWS = Object.fromEntries(Object.entries(GLYPHS).map(([key, glyph]) => [key, glyph.split("/")]));
 const surface3DLabelWidth = (text: string, scale: number) => Math.max(0, text.length * 6 - 1) * scale;
@@ -212,6 +219,55 @@ export function placeSurface3DLabels(scene: Surface3DScene, viewport: Surface3DV
   });
 }
 
+/** The edge a label keeps from the chart's sides, as the axis labels do. */
+const LABEL_INSET = 4;
+
+/**
+ * The selected point's readout in bitmap text: beside its marker, clear of
+ * the axis labels and the colour bar, inside the bitmap.
+ */
+export function placeSurface3DSoftwareReadout(scene: Surface3DScene, viewport: Surface3DViewport, fontScale: number,
+  labels: readonly PlacedSurface3DLabel[], colorBar: Surface3DRect | null): Surface3DReadoutPlacement | null {
+  const chosen = surface3DSelectedNode(scene);
+  const texts = surface3DReadoutText(scene);
+  if (!chosen || !texts.length) return null;
+  const pad = 2 * fontScale, glyphHeight = 7 * fontScale;
+  const obstacles: Surface3DRect[] = labels.map((label) => ({
+    x: label.x - fontScale, y: label.y - fontScale, width: surface3DLabelWidth(label.text, fontScale) + 2 * fontScale, height: glyphHeight + 2 * fontScale,
+  }));
+  if (colorBar) obstacles.push(colorBar);
+  return placeSurface3DReadout({
+    anchor: projectSurface3D(chosen, viewport),
+    variants: texts.map((text) => ({ text, width: surface3DLabelWidth(text, fontScale) + 2 * pad })),
+    height: glyphHeight + 2 * pad,
+    bounds: { width: viewport.width, height: viewport.height },
+    inset: LABEL_INSET,
+    gap: { x: 8 * fontScale, y: 6 * fontScale },
+    obstacles,
+  });
+}
+
+/** The readout's backing (the chart's background, mostly opaque) and its text in the crosshair colour. */
+function paintReadout(bitmap: NativeChartBitmap, readout: Surface3DReadoutPlacement, fontScale: number, colors: Surface3DColors) {
+  const backing = parseHex(colors.bg, 0.82);
+  for (let y = Math.round(readout.y); y < Math.round(readout.y + readout.height); y += 1) {
+    for (let x = Math.round(readout.x); x < Math.round(readout.x + readout.width); x += 1) blendPixel(bitmap.pixels, bitmap.width, bitmap.height, x, y, backing);
+  }
+  paintLabel(bitmap, readout.text, readout.x + 2 * fontScale, readout.y + 2 * fontScale, parseHex(colors.crosshair), fontScale);
+}
+
+/**
+ * The bitmap pixel under a pointer: exactly where the terminal reports
+ * pixels, else the middle of the cell the pointer is in.
+ */
+export function surface3DPointerPixel(at: LocalPlotPointer, cells: { width: number; height: number }, bitmap: { width: number; height: number }) {
+  if (at.hasPixelPrecision) {
+    return { x: at.cellX / Math.max(1, cells.width - 1) * (bitmap.width - 1), y: at.cellY / Math.max(1, cells.height - 1) * (bitmap.height - 1) };
+  }
+  const middle = (cell: number) => Number.isInteger(cell) ? cell + 0.5 : cell;
+  return { x: middle(at.cellX) / Math.max(1, cells.width) * bitmap.width, y: middle(at.cellY) / Math.max(1, cells.height) * bitmap.height };
+}
+
 /**
  * Terminal renderer: z-buffered, per-vertex Blinn-Phong over the shared scene,
  * box with gridded far walls, translucent floor projection, wire and ridge.
@@ -232,7 +288,7 @@ export function renderSurface3DSoftware(
   const reserveRight = options.reserveRight ?? (width >= 360 ? 0.1 : 0);
   const viewport = surface3DViewport(width, height, camera, scene.top, reserveRight);
   fillOpaque(bitmap.pixels, background);
-  if (!scene.nodes.length) return { bitmap, viewport, labels: [], fontScale };
+  if (!scene.nodes.length) return { bitmap, viewport, labels: [], readout: null, fontScale };
 
   // Still frames supersample; moving frames render at half size and upscale.
   const factor = (options.quality ?? "high") === "draft" ? 0.5 : width * height <= 2_300_000 ? 2 : 1;
@@ -299,7 +355,7 @@ export function renderSurface3DSoftware(
     depthLine(raster, a, b, { ...ridgeColor, a: 70 }, 5.5 * s * fontScale, bias * 2);
     depthLine(raster, a, b, ridgeColor, 1.6 * s * fontScale, bias * 2);
   }
-  const chosen = scene.input.selected ? scene.nodes.find((point) => point.row === scene.input.selected!.row && point.column === scene.input.selected!.column) : null;
+  const chosen = surface3DSelectedNode(scene);
   if (chosen) {
     const top = project(chosen.x, chosen.y, chosen.z), base = project(chosen.x, chosen.y, FLOOR);
     const dashes = Math.max(1, Math.floor(Math.hypot(base.x - top.x, base.y - top.y) / (6 * s)));
@@ -319,13 +375,17 @@ export function renderSurface3DSoftware(
   if (reserveRight > 0) paintColorBar(bitmap, scene, reserveRight, fontScale, colors);
   const labels = placeSurface3DLabels(scene, viewport, fontScale, colors);
   if (reserveRight > 0) labels.push(...colorBarLabels(scene, width, height, reserveRight, fontScale, colors));
+  const bar = reserveRight > 0 ? surface3DColorBarGeometry(width, height, reserveRight, fontScale) : null;
+  const readout = placeSurface3DSoftwareReadout(scene, viewport, fontScale, labels,
+    bar ? { x: bar.x, y: bar.top, width: bar.width + 3 * fontScale, height: bar.bottom - bar.top } : null);
   if (options.paintText !== false) {
     for (const label of labels) {
       paintLabel(bitmap, label.text, label.x + 1, label.y + 1, { ...background, a: 210 }, fontScale);
       paintLabel(bitmap, label.text, label.x, label.y, parseHex(label.color), fontScale);
     }
+    if (readout) paintReadout(bitmap, readout, fontScale, colors);
   }
-  return { bitmap, viewport, labels, fontScale };
+  return { bitmap, viewport, labels, readout, fontScale };
 }
 
 export function surface3DColorBarGeometry(width: number, height: number, reserveRight: number, fontScale: number) {

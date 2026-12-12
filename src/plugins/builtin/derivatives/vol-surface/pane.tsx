@@ -525,6 +525,8 @@ export function VolSurfacePane({ focused, width, height }: PaneProps) {
       ...(selectedCell?.volatility ? [{ id: "pricer", key: "p", label: "rice", onPress: openPricer }] : []),
       ...(canLoadMore ? [{ id: "more", key: "m", label: "ore expiries", onPress: loadMore }] : []),
       ...(activeTab === "surface" && bitmapAvailable ? [
+        // The readout beside the selected point follows the pointer; the pane menu lists the Shift+arrow steps.
+        { id: "point", key: "Shift+←→", label: " or hover/click: values", title: "Point Values" },
         { id: "axis", key: "d", label: deltaSurface ? "moneyness axis" : "delta axis", title: deltaSurface ? "Moneyness Axis" : "Delta Axis", onPress: () => setSurfaceAxis(deltaSurface ? "moneyness" : "delta") },
         { id: "reset", key: "0", label: "reset view", onPress: () => setCamera(DEFAULT_SURFACE3D_CAMERA) }] : []),
       ...(storedDates.length ? [{ id: "history", key: "t", label: historyDate ? (surfaceClosed ? " last close" : " live") : " stored dates", onPress: toggleHistory }] : []),
