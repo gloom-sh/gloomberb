@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { Button, ActionRow, ColumnGrid, ColumnGridPair, RangeTrack, usePaneLinkMenuEntry, type ColumnGridCell, type ColumnGridColumn } from "../../../../../components";
+import { ActionRow, ColumnGrid, ColumnGridPair, RangeTrack, usePaneLinkMenuEntry, type ColumnGridCell, type ColumnGridColumn } from "../../../../../components";
 import { t, tf } from "../../../../../i18n";
 import { formatMarketPrice, formatMarketPriceRange, formatMarketPriceWithCurrency, liveQuoteFormatOptions, type MarketFormatOptions } from "../../../../../market-data/market/format";
 import { colors, hoverBg, priceColor } from "../../../../../theme/colors";
@@ -375,19 +375,9 @@ function LinkedStatCell({
  * Inside a `PaneLinkMenu` the pane menu lists it once with the section's
  * figures that open the same function.
  */
-export function FunctionLinkRow({ link, onOpen, question, inline }: {
-  link: OverviewFunctionLink;
-  onOpen: (link: OverviewFunctionLink) => void;
-  question?: string;
-  inline?: boolean;
-}) {
-  const { nativePaneChrome } = useUiCapabilities();
-  const label = question ?? tf("Open {label}", { label: t(link.name) });
+export function FunctionLinkRow({ link, onOpen }: { link: OverviewFunctionLink; onOpen: (link: OverviewFunctionLink) => void }) {
+  const label = tf("Open {label}", { label: t(link.name) });
   usePaneLinkMenuEntry(`function:${link.templateId}`, label, () => onOpen(link));
-  if (question) {
-    return <Button label={label} displayLabel={inline ? t(link.name) : label} title={label} variant="secondary"
-      compact={inline} height={nativePaneChrome && !inline ? 2 : 1} stopPropagation onPress={() => onOpen(link)} />;
-  }
   return <ActionRow label={label} onPress={() => onOpen(link)} />;
 }
 

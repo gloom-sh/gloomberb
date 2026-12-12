@@ -1,6 +1,6 @@
 import { matchesNavigationKey, useKeybindings } from "../../app/keybindings";
 import { useEffect, useMemo, useRef, useState, type ComponentType, type ReactNode } from "react";
-import { Box, ScrollBox, Text, TextAttributes, useUiHost, type BoxRenderable, type HostMenuProps, type HostMenuItem, type ScrollBoxRenderable } from "../../ui";
+import { Box, ScrollBox, Text, TextAttributes, useUiHost, type BoxRenderable, type HostMenuProps, type HostPopoverProps, type HostMenuItem, type ScrollBoxRenderable } from "../../ui";
 import { useThemeColors } from "../../theme/theme-context";
 import { useDialogKeyboard } from "../../ui/dialog";
 import { keepEscapeFromClosing } from "../../utils/double-escape-close";
@@ -119,7 +119,8 @@ export interface MenuPopoverProps extends Omit<MenuProps, "onClose"> {
   /** The control the menu opens from. Omit and pass `anchorPoint` for a pointer menu. */
   trigger?: ReactNode;
   anchorPoint?: { x: number; y: number } | null;
-  placement?: "bottom-start" | "bottom-end";
+  placement?: HostPopoverProps["placement"];
+  boundary?: HostPopoverProps["boundary"];
   minWidth?: number | string;
   maxWidth?: number | string;
   /** Close after a choice. Defaults to true except for multi-select. */
@@ -134,6 +135,7 @@ export function MenuPopover({
   onOpenChange,
   trigger,
   anchorPoint,
+  boundary,
   placement,
   minWidth = 170,
   maxWidth,
@@ -148,6 +150,7 @@ export function MenuPopover({
       onOpenChange={onOpenChange}
       trigger={trigger}
       anchorPoint={anchorPoint}
+      boundary={boundary}
       placement={placement}
       minWidth={minWidth}
       maxWidth={maxWidth}

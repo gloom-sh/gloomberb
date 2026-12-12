@@ -286,6 +286,7 @@ export function WebTextField({
   autoComplete,
   variant = "default",
   size = "default",
+  trailing,
   backgroundColor,
   textColor,
   placeholderColor,
@@ -303,7 +304,8 @@ export function WebTextField({
   const { nativeContextMenu } = useUiCapabilities();
   const plain = variant === "plain";
   const well = variant === "well";
-  const comfortable = size === "comfortable";
+  const large = size === "large";
+  const comfortable = large || size === "comfortable";
 
   return (
     <Box flexDirection="column" gap={plain || comfortable ? 0 : 1} style={comfortable ? { gap: 6 } : undefined}>
@@ -337,7 +339,7 @@ export function WebTextField({
         }}
         data-gloom-role="desktop-text-field"
         style={{
-          height: comfortable ? COMFORTABLE_FIELD_HEIGHT : undefined,
+          height: large ? "calc(var(--gloom-type-heading) + 2 * var(--gloom-space-md))" : comfortable ? COMFORTABLE_FIELD_HEIGHT : undefined,
           border: plain || well ? "none" : `1px solid ${controlBorderColor(focused, false, colors)}`,
           borderRadius: plain ? 0 : well ? "var(--gloom-radius-sm)" : CONTROL_RADIUS,
           // A well has no border: focus is the accent along its foot.
@@ -372,7 +374,10 @@ export function WebTextField({
             borderRadius: plain ? 0 : CONTROL_RADIUS,
             // The field is taller than a cell, so the input takes the inner
             // height and centers its text on the box's own line.
-            ...(comfortable ? { height: COMFORTABLE_FIELD_HEIGHT - 2, lineHeight: `${COMFORTABLE_FIELD_HEIGHT - 2}px` } : {}),
+            ...(large ? {
+              fontSize: "var(--gloom-type-body)", height: "100%", flex: "1 1 auto", minWidth: 0,
+              paddingInline: "var(--gloom-space-md)",
+            } : comfortable ? { height: COMFORTABLE_FIELD_HEIGHT - 2, lineHeight: `${COMFORTABLE_FIELD_HEIGHT - 2}px` } : {}),
           }}
           onInput={onChange}
           onKeyDown={onKeyDown}
@@ -384,6 +389,7 @@ export function WebTextField({
             typeof nextValue === "string" ? nextValue : resolvedInputRef.current?.editBuffer.getText() ?? value ?? "",
           )}
         />
+        {trailing && <Box flexShrink={0} style={{ paddingRight: "var(--gloom-space-md)" }}>{trailing}</Box>}
       </Box>
       {hint && (
         <Box height={1}>
@@ -607,6 +613,7 @@ export function WebSegmentedControl({
 
 export function WebDialogFrame({
   title,
+  titleColor,
   subtitle,
   children,
   footer,
@@ -629,7 +636,7 @@ export function WebDialogFrame({
         }}
       >
         <Box flexDirection="column" flexGrow={1} minWidth={0}>
-          <Text fg={colors.text} attributes={TextAttributes.BOLD} wrapText style={{ fontWeight: 700 }}>
+          <Text fg={titleColor ?? colors.text} attributes={TextAttributes.BOLD} wrapText style={{ fontWeight: 700 }}>
             {title}
           </Text>
           {subtitle ? (

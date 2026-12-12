@@ -6,7 +6,10 @@ import { DialogFrame } from "../components/ui/frame";
 import { useAppLanguage } from "../i18n/react";
 import { useDialog, type PromptContext } from "../ui/dialog";
 import { clickOutsideWhileClean } from "../ui/dialog-stack";
-import { Button } from "../components/ui/button";
+import { Box, Span, Text, TextAttributes, useUiCapabilities } from "../ui";
+import { Divider } from "../components/ui/display";
+import { blendHex } from "../theme/color-utils";
+import { useThemeColors } from "../theme/theme-context";
 import { t, tf } from "../i18n";
 import { formatCloudPrice, trialDaysOf, type CloudBillingInterval } from "./billing";
 import { planPitch } from "./upgrade-pitch";
@@ -49,6 +52,8 @@ function AuthDialog({
   onRefused: (mode: AccountMode, error: unknown) => void;
 }) {
   useAppLanguage();
+  const colors = useThemeColors();
+  const { nativePaneChrome } = useUiCapabilities();
   const [mode, setMode] = useState<AccountMode>(initialMode);
   const [verifyingUser, setVerifyingUser] = useState<AuthUser | null>(confirm ?? null);
   const [typed, setTyped] = useState(false);
@@ -72,17 +77,41 @@ function AuthDialog({
   </DialogFrame>;
 
   const plan = offer?.plan === "plus" && pricing && !pricing.plus ? "pro" : offer?.plan;
-  const terms = plan ? tf("{plan} · {price} · {days} days free if eligible. Card required for trial.", {
-    plan: plan === "plus" ? "Plus" : "Pro",
-    price: formatCloudPrice(pricing, offer?.interval, plan),
-    days: trialDaysOf(pricing),
-  }) : reason;
+  const planName = plan === "plus" ? "Plus" : "Pro";
+  const heading = plan ? planPitch(plan, offer?.placement) : "";
+  const full = !!plan && nativePaneChrome;
+  const price = plan ? formatCloudPrice(pricing, offer?.interval, plan, "long") : "";
+  const trial = tf("{days} days free for eligible accounts", { days: trialDaysOf(pricing) });
+  const card = t("Card required for trial.");
+  const reading = { fontFamily: "var(--gloom-font-reading)", fontSize: "var(--gloom-type-body)", lineHeight: 1.5 };
   return (
-    <DialogFrame title={plan ? planPitch(plan, offer?.placement) : authFormTitle(mode)} subtitle={terms} onClose={dismiss}>
+    <DialogFrame
+      title={plan ? `Gloom ${planName}` : authFormTitle(mode)}
+      titleColor={plan ? blendHex(colors.positive, colors.textBright, 0.45) : undefined}
+      subtitle={plan ? (full ? undefined : `${heading}\n${price} · ${trial}\n${card}`) : reason}
+      onClose={dismiss}
+    >
+      {full && (
+        <Box flexDirection="column" data-gloom-role="plan-offer"
+          style={{ gap: "var(--gloom-space-md)", marginBottom: "var(--gloom-space-md)" }}>
+          <Text fg={colors.textBright} attributes={TextAttributes.BOLD} wrapText
+            style={{ fontSize: "var(--gloom-type-title)", letterSpacing: "-0.05em", lineHeight: 1.2 }}>{heading}</Text>
+          <Box flexDirection="column">
+            <Text fg={colors.text} wrapText style={reading}>
+              <Span fg={colors.textBright} attributes={TextAttributes.BOLD}>{price}</Span>{` · ${trial}`}
+            </Text>
+            <Text fg={colors.text} wrapText style={reading}>{card}</Text>
+          </Box>
+          <Divider height={0} />
+          <Text fg={colors.text} wrapText style={reading}>
+            {mode === "signup"
+              ? tf("Confirm your email, then review {plan}.", { plan: planName })
+              : tf("Log in to review {plan}.", { plan: planName })}
+          </Text>
+        </Box>
+      )}
       <AuthForm
-        reviewingPlan={!!plan}
-        footer={plan ? <Button label={plan === "plus" ? t("Keep delayed data") : t("Back to research")}
-          variant="plain" stopPropagation onPress={dismiss} /> : undefined}
+        reviewingPlan={plan}
         initialMode={initialMode}
         onModeChange={(nextMode) => { setMode(nextMode); onModeChange(nextMode); }}
         onSubmit={onSubmit}

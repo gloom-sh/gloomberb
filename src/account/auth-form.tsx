@@ -1,6 +1,6 @@
 /** Email/password auth form body, without any surrounding chrome. */
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
-import { apiClient, type AuthUser } from "../api-client";
+import { apiClient, type AuthUser, type PaidCloudPlan } from "../api-client";
 import { matchesKeyChord, parseKeyChord } from "../app/keybindings";
 import { Button, Spinner, TextField } from "../components";
 import { fitDialogWidth } from "../components/ui/frame";
@@ -40,7 +40,7 @@ export interface AuthFormProps {
   onRefused?: (mode: AccountMode, error: unknown) => void;
   /** Extra actions below the buttons, e.g. the gate's QR alternative. */
   footer?: ReactNode;
-  reviewingPlan?: boolean;
+  reviewingPlan?: PaidCloudPlan;
   /** Whether anything is typed in it, so a dialog holding it closes on a stray click only while nothing would be lost. */
   onTypedChange?: (typed: boolean) => void;
 }
@@ -102,6 +102,7 @@ export function AuthForm({
     cancel();
     setMode(nextMode);
     setPassword("");
+    setShowPassword(false);
     setResetState("idle");
     setActiveField(email.trim() ? "password" : "email");
     onModeChange?.(nextMode);
@@ -168,13 +169,53 @@ export function AuthForm({
   const switchToLogin = submitError?.kind === "switch-to-login";
   const error = validationError ?? submitError?.message ?? null;
 
+  const offer = !!reviewingPlan && nativePaneChrome;
+  const reveal = (
+    <Button
+      stopPropagation
+      label={showPassword ? t("Hide password") : t("Show password")}
+      displayLabel={showPassword ? t("hide") : t("show")}
+      variant="plain"
+      compact
+      height={offer ? 2 : 1}
+      shortcut={offer ? undefined : REVEAL_PASSWORD_KEY}
+      onPress={() => setShowPassword((current) => !current)}
+    />
+  );
+  const switchAction = (
+    <Button stopPropagation
+      label={switchToLogin || mode === "signup" ? t("Log in instead") : t("Sign up instead")}
+      variant={offer ? "plain" : "ghost"}
+      flush={offer}
+      disabled={submitting}
+      shortcut={offer ? undefined : SWITCH_MODE_KEY}
+      onPress={() => switchMode(mode === "login" ? "signup" : "login")}
+    />
+  );
+  const submitAction = (
+    <Button stopPropagation
+      label={mode === "login" ? t("Log In") : reviewingPlan ? t("Create account & continue") : t("Create Account")}
+      variant="primary"
+      height={offer ? "calc(var(--gloom-type-title) + var(--gloom-space-xl))" : 1}
+      disabled={submitting}
+      onPress={submit}
+    />
+  );
+  const stayFree = reviewingPlan && onEscape && (
+    <Button label={reviewingPlan === "plus" ? t("Keep delayed quotes") : t("Back to research")}
+      variant="plain" flush={offer} stopPropagation onPress={onEscape} />
+  );
+
   return (
-    <Box flexDirection="column" gap={1} {...(nativePaneChrome ? { style: { width: fitDialogWidth(AUTH_FIELD_WIDTH) } } : {})}>
+    <Box flexDirection="column" gap={1} style={offer
+      ? { gap: "var(--gloom-space-md)" }
+      : nativePaneChrome ? { width: fitDialogWidth(AUTH_FIELD_WIDTH) } : undefined}>
       <TextField
-        label={t("Email")}
+        label={offer ? undefined : t("Email")}
+        accessibleLabel={t("Email")}
         value={email}
-        placeholder="email@example.com"
-        size={reviewingPlan ? "comfortable" : undefined}
+        placeholder={offer ? t("Email") : "email@example.com"}
+        size={offer ? "large" : undefined}
         inputRef={emailInputRef}
         focused={activeField === "email" && !submitting}
         width={rowWidth}
@@ -189,28 +230,23 @@ export function AuthForm({
         onSubmit={() => submitField(activeField)}
       />
       <Box flexDirection="column">
-        <Box height={1} width={rowWidth} flexDirection="row" justifyContent="space-between">
+        {!offer && <Box height={1} width={rowWidth} flexDirection="row" justifyContent="space-between">
           <Text
             fg={activeField === "password" ? colors.textBright : colors.textDim}
             attributes={activeField === "password" ? TextAttributes.BOLD : 0}
           >
             {t("Password")}
           </Text>
-          <Button
-            stopPropagation
-            label={showPassword ? t("Hide password") : t("Show password")}
-            displayLabel={showPassword ? t("hide") : t("show")}
-            variant="plain"
-            compact
-            shortcut={REVEAL_PASSWORD_KEY}
-            onPress={() => setShowPassword((current) => !current)}
-          />
-        </Box>
+          {reveal}
+        </Box>}
         <TextField
-          size={reviewingPlan ? "comfortable" : undefined}
+          size={offer ? "large" : undefined}
+          accessibleLabel={t("Password")}
+          trailing={offer && (password || showPassword || mode === "login"
+            ? reveal : <Text fg={colors.text}>{t("8+ characters")}</Text>)}
           inputRef={passwordInputRef}
           value={password}
-          placeholder={mode === "signup" ? t("At least 8 characters") : t("Your password")}
+          placeholder={offer ? t("Password") : mode === "signup" ? t("At least 8 characters") : t("Your password")}
           focused={activeField === "password" && !submitting}
           width={rowWidth}
           type={showPassword ? "text" : "password"}
@@ -223,7 +259,7 @@ export function AuthForm({
           onSubmit={() => submitField(activeField)}
         />
       </Box>
-      <Box flexDirection="column" minHeight={2} width={rowWidth}>
+      {(!offer || submitting || resetState !== "idle" || error) && <Box flexDirection="column" minHeight={offer ? 1 : 2} width={rowWidth}>
         {submitting ? (
           <Spinner label={mode === "signup" ? t("Creating your account...") : t("Signing you in...")} />
         ) : resetState === "sending" ? (
@@ -240,31 +276,30 @@ export function AuthForm({
         ) : mode === "signup" ? (
           <Text fg={colors.textMuted} wrapText>{reviewingPlan ? t("Confirm your email, then review the plan.") : t("We'll email you a verification link.")}</Text>
         ) : null}
-      </Box>
-      <Box flexDirection={reviewingPlan && mode === "signup" ? "column-reverse" : "row"} justifyContent="space-between" width={rowWidth}>
-        <Button stopPropagation
-          height={nativePaneChrome && reviewingPlan ? 2 : 1}
-          label={switchToLogin || mode === "signup" ? t("Log in instead") : t("Sign up instead")}
-          variant="ghost"
-          disabled={submitting}
-          shortcut={SWITCH_MODE_KEY}
-          onPress={() => switchMode(mode === "login" ? "signup" : "login")}
-        />
-        <Button stopPropagation
-          label={mode === "login" ? t("Log In") : reviewingPlan ? t("Create account & continue") : t("Create Account")}
-          variant="primary"
-          height={nativePaneChrome && reviewingPlan ? 2 : 1}
-          disabled={submitting}
-          onPress={submit}
-        />
-      </Box>
+      </Box>}
+      {reviewingPlan ? (
+        <>
+          <Box flexDirection="column" style={offer ? { fontSize: "var(--gloom-type-body)" } : undefined}>
+            {submitAction}
+          </Box>
+          <Box flexDirection="row" width={rowWidth} justifyContent="space-between" flexWrap="wrap">
+            {switchAction}
+            {stayFree}
+          </Box>
+        </>
+      ) : (
+        <Box flexDirection="row" justifyContent="space-between" width={rowWidth}>
+          {switchAction}
+          {submitAction}
+        </Box>
+      )}
       {mode === "login" && (
         <Box flexDirection="row" width={rowWidth}>
           <Button stopPropagation
             label={t("Forgot password?")}
             variant="plain"
             disabled={submitting || resetState === "sending"}
-            shortcut={RESET_PASSWORD_KEY}
+            shortcut={offer ? undefined : RESET_PASSWORD_KEY}
             onPress={requestReset}
           />
         </Box>
