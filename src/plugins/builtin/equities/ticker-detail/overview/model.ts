@@ -707,3 +707,19 @@ export function buildPositionRows({
     };
   });
 }
+
+/** A comparison that can be checked in Statements. Do not jump a missing year,
+ * join different reporting currencies or infer a currency from the trading venue. */
+export function annualRevenueMove(statements: TickerFinancials["annualStatements"]) {
+  const [last, before] = [...statements].sort((a, b) => b.date.localeCompare(a.date));
+  if (!last || !before || !last.currency || last.currency !== before.currency || last.statementScope !== before.statementScope
+    || last.unavailableFields?.includes("totalRevenue") || before.unavailableFields?.includes("totalRevenue")) return null;
+  const days = (Date.parse(last.date) - Date.parse(before.date)) / 86_400_000;
+  const current = last.totalRevenue;
+  const prior = before.totalRevenue;
+  if (!(days >= 350 && days <= 380) || current == null || prior == null || !Number.isFinite(current)
+    || !Number.isFinite(prior) || current < 0 || prior <= 0) return null;
+  const change = (current - prior) / prior * 100;
+  if (!Number.isFinite(change) || Math.abs(change) < 0.05) return null;
+  return { current, prior, change, from: before.date, to: last.date, currency: last.currency };
+}

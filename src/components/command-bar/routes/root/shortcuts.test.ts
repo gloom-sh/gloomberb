@@ -92,6 +92,24 @@ function parse(query: string, activeTicker: string | null = null) {
 
 describe("ticker data root shortcuts", () => {
   test.each([
+    ["NVDA chart", "GP", "NVDA"], ["chart for nvidia", "GP", "NVDA"],
+    ["apple earnings", "ERN", "AAPL"], ["AAPL vs MSFT", "RV", "AAPL,MSFT"],
+    ["compare msft and amzn", "RV", "MSFT,AMZN"], ["what moved today?", "MOST", ""],
+    ["Toyota financials", "FA", "7203:JPX"], ["BRK.B chart", "GP", "BRK.B"],
+  ])("%s resolves locally through the available shortcut", (query, prefix, argText) => {
+    const templates = [...paneTemplates, tickerTemplate("earnings", "ERN"), tickerTemplate("relative", "RV"),
+      { ...tickerTemplate("market-movers", "MOST"), shortcut: { prefix: "MOST" } }];
+    expect(parseRootShortcutIntent({ query, commands: [], paneTemplates: templates, activeTicker: null }))
+      .toMatchObject({ prefix, argText, source: "pane-template" });
+  });
+
+  test("questions and unavailable shortcuts stay in search", () => {
+    for (const query of ["apple earnings", "how do I read a chart", "show chart", "chart for", "price history data", "financials date", "why did NVDA beat earnings?"]) {
+      expect(parse(query).kind).toBe("none");
+    }
+  });
+
+  test.each([
     ["FA AAPL", "financial-analysis-pane"],
     ["GP AAPL", "graph-price-pane"],
     ["GIP AAPL", "graph-intraday-price-pane"],

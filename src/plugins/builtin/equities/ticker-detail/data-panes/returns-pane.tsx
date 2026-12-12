@@ -35,7 +35,7 @@ import { cleanFloat32Price, historyPriceDecimals } from "../../../../../cli/hist
 import { isContinuousFuture } from "../../../../../market-data/futures-roll-returns";
 import { formatPriceObservation, quoteFormatOptions } from "../../../../../market-data/market/format";
 import { usePaneTicker } from "../../../../../state/app/context";
-import type { PaneProps } from "../../../../../types/plugin";
+import type { PaneProps, TickerResearchTabProps } from "../../../../../types/plugin";
 import { colors, shownPriceColor } from "../../../../../theme/colors";
 import { MISSING_VALUE, formatPercent } from "../../../../../utils/format";
 import { publicTickerKey } from "../../../../../utils/exchanges";
@@ -174,15 +174,17 @@ function sortValue(row: ReturnRow, id: ReturnColumnId): number | null {
   }
 }
 
-export function ReturnsPane({ focused, width, height }: PaneProps) {
+export function ReturnsPane(props: PaneProps | TickerResearchTabProps) {
+  const { focused, width, height } = props;
+  const scope = "paneId" in props ? "" : "returns:";
   const dataProvider = useAssetData();
   const { symbol, exchange, ticker } = useBoundTicker();
   const continuous = !!symbol && isContinuousFuture(symbol);
-  const [range, setRange] = usePluginPaneState<ReturnRange>("range", "5D");
+  const [range, setRange] = usePluginPaneState<ReturnRange>(scope + "range", "5D");
   // Unchosen, the interval grows with the range (hourly to 1W, daily to 1Y); a choice stays saved.
-  const [chosenResolution, setResolution] = usePluginPaneState<ManualChartResolution | null>("interval", null);
+  const [chosenResolution, setResolution] = usePluginPaneState<ManualChartResolution | null>(scope + "interval", null);
   const resolution = chosenResolution ?? defaultReturnInterval(range, null, continuous);
-  const [view, setView] = usePluginPaneState<ReturnView>("view", "table");
+  const [view, setView] = usePluginPaneState<ReturnView>(scope + "view", "table");
   const chartView = view === "chart";
   const { nativePaneChrome } = useUiCapabilities();
   const [query, setQuery] = useState("");

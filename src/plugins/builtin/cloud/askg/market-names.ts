@@ -1,3 +1,4 @@
+import { COMPANIES } from "../../../../tickers/market-companies";
 import type { TickerRecord } from "../../../../types/ticker";
 
 /**
@@ -19,34 +20,6 @@ const MARKETS: ReadonlyArray<readonly [symbol: string, exchange: string, name: s
   ["NG=F", "NYM", "Natural gas", "FUTURE"],
   ["BTC-USD", "CCC", "Bitcoin", "CRYPTOCURRENCY"],
   ["ETH-USD", "CCC", "Ether", "CRYPTOCURRENCY"],
-];
-
-const COMPANIES: ReadonlyArray<readonly [symbol: string, exchange: string, name: string, currency: string]> = [
-  ["NVDA", "NASDAQ", "NVIDIA", "USD"],
-  ["AAPL", "NASDAQ", "Apple", "USD"],
-  ["MSFT", "NASDAQ", "Microsoft", "USD"],
-  ["GOOGL", "NASDAQ", "Alphabet", "USD"],
-  ["AMZN", "NASDAQ", "Amazon", "USD"],
-  ["META", "NASDAQ", "Meta Platforms", "USD"],
-  ["AVGO", "NASDAQ", "Broadcom", "USD"],
-  ["TSLA", "NASDAQ", "Tesla", "USD"],
-  ["2330", "TWSE", "TSMC", "TWD"],
-  ["LLY", "NYSE", "Eli Lilly", "USD"],
-  ["JPM", "NYSE", "JPMorgan Chase", "USD"],
-  ["0700", "HKEX", "Tencent", "HKD"],
-  ["V", "NYSE", "Visa", "USD"],
-  ["XOM", "NYSE", "Exxon Mobil", "USD"],
-  ["ORCL", "NYSE", "Oracle", "USD"],
-  ["005930", "KRX", "Samsung Electronics", "KRW"],
-  ["NFLX", "NASDAQ", "Netflix", "USD"],
-  ["COST", "NASDAQ", "Costco", "USD"],
-  ["ASML", "AMS", "ASML", "EUR"],
-  ["AMD", "NASDAQ", "AMD", "USD"],
-  ["PLTR", "NASDAQ", "Palantir", "USD"],
-  ["7203", "JPX", "Toyota", "JPY"],
-  ["MC", "EPA", "LVMH", "EUR"],
-  ["NOVO-B", "CPH", "Novo Nordisk", "DKK"],
-  ["9988", "HKEX", "Alibaba", "HKD"],
 ];
 
 function record(symbol: string, exchange: string, name: string, currency: string, assetCategory: string): TickerRecord {

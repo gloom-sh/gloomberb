@@ -296,7 +296,7 @@ export function mergePlainRootTickerResults(
   const commandNamed = wordNamesCommand(query, rootItems);
   rootItems = leadWithNamedCommands(query, rootItems);
   if (instruments.length === 0) {
-    const status = searchStatusRows(providerItems);
+    const status = searchStatusRows(providerItems).filter((row) => row.id !== "no-results" || !rootItems.some((item) => item.id === "assist:ask-gloom"));
     return status.length > 0 ? [...rootItems, ...status] : rootItems;
   }
 

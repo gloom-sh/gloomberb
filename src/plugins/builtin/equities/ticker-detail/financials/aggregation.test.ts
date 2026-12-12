@@ -4,7 +4,7 @@ import type { HeadlessPaneContext } from "../../../../../types/headless";
 import { createTestDataProvider } from "../../../../../test-support/data-provider";
 import type { SecEpsBasis } from "../../../../../utils/sec-eps-basis";
 import { computeTTM, trailingFourQuarters } from "./aggregation";
-import { buildOverviewStats, buildPositionRows } from "../overview/model";
+import { annualRevenueMove, buildOverviewStats, buildPositionRows } from "../overview/model";
 import { financialStatementsHeadless, newestFiledQuarter } from "../headless";
 import type { Portfolio, TickerRecord } from "../../../../../types/ticker";
 import { FINANCIAL_SUB_TABS, buildFinancialRows, buildFinancialTableModel, financialReportFigure, shareFinancialUnit, type FinancialTableRow } from "./model";
@@ -464,4 +464,14 @@ test("fn FA lays its periods out newest first, or oldest first with the newest o
       }
     }
   }
+});
+
+test("the Overview revenue comparison uses the latest two comparable annual reports", () => {
+  const a = { date: "2025-12-27", totalRevenue: 400, currency: "USD" };
+  const b = { date: "2026-12-26", totalRevenue: 300, currency: "USD" };
+  expect(annualRevenueMove([a, b])).toMatchObject({ change: -25, prior: 400, current: 300 });
+  for (const gap of [{ date: "2023-12-27" }, { currency: "EUR" }, { totalRevenue: 0 }, { totalRevenue: NaN }]) {
+    expect(annualRevenueMove([b, { ...a, ...gap }])).toBeNull();
+  }
+  expect(annualRevenueMove([b, { ...a, unavailableFields: ["totalRevenue"] }])).toBeNull();
 });

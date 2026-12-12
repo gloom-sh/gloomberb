@@ -30,7 +30,6 @@ import {
   buildTableGridTemplateColumns,
   getTableWidth,
   hasMeaningfulTableHorizontalOverflow,
-  hiddenTableColumnDisclosure,
   tableFreezesFirstColumn,
 } from "../../../components/ui/table-layout";
 import { WEB_CELL_HEIGHT, WEB_CELL_WIDTH } from "../../../theme/font-scale";
@@ -61,21 +60,16 @@ interface VirtualRow {
 
 /** Width of the fade that marks columns hidden past a horizontal edge. */
 const OVERFLOW_FADE_PX = 28;
-/** One part of the line that names the columns left out: cut with an ellipsis where the line is short of room. */
-const HIDDEN_COLUMNS_TEXT_STYLE: CSSProperties = {
-  minWidth: 0, paddingInline: "var(--gloom-space-sm)", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis",
-};
-
 /**
  * A fade over one horizontal edge of the table, drawn above the scroller rather than as a mask on it
  * so the vertical scrollbar stays crisp.
  */
-function overflowFadeStyle(side: "left" | "right", offsetPx: number, bottomPx: number, topPx: number): CSSProperties {
+function overflowFadeStyle(side: "left" | "right", offsetPx: number, bottomPx: number): CSSProperties {
   const direction = side === "left" ? "to left" : "to right";
   const headerPx = tableHeaderPx();
   return {
     position: "absolute",
-    top: topPx,
+    top: 0,
     bottom: bottomPx,
     [side]: offsetPx,
     width: OVERFLOW_FADE_PX,
@@ -164,7 +158,6 @@ export function WebDataTable<T, C extends DataTableColumn = DataTableColumn>({
   scrollToIndexAlign = "nearest",
   scrollToIndexVersion = 0,
   onViewportWidthChange,
-  onShowAllColumns,
   scrollToColumn,
   openAtEnd = false,
   reportTextColumns,
@@ -464,8 +457,6 @@ export function WebDataTable<T, C extends DataTableColumn = DataTableColumn>({
   measureCutColumnsRef.current = measureCutColumns;
   // Set only on a change: a state update from a layout effect costs the render a second commit.
   useLayoutEffect(() => { measureCutColumns(false); }, [columns, gridTemplateColumns, measureCutColumns, pinned, viewportWidth]);
-  const hiddenColumns = items.length ? hiddenTableColumnDisclosure(columns) : null;
-  const disclosureHeight = hiddenColumns ? headerPx : 0;
   // A frozen first column already covers what scrolls under it, so the left
   // fade starts past it and its gap.
   const [frozenEdgePx, setFrozenEdgePx] = useState(0);
@@ -519,24 +510,6 @@ export function WebDataTable<T, C extends DataTableColumn = DataTableColumn>({
 
   return (
     <div ref={rootElementRef} data-gloom-role="data-table" data-gloom-ui-node={semanticNodeId ?? undefined} style={rootStyle}>
-      {hiddenColumns ? <div data-gloom-role="data-table-hidden-columns" style={{ flex: `0 0 ${disclosureHeight}px`, display: "flex",
-        lineHeight: `${disclosureHeight}px`, color: CSS_TEXT_DIM, backgroundColor: CSS_PANEL }}>
-        {/* What the pane left out for this width comes back with a wider pane only: it is named apart from what More draws. */}
-        {hiddenColumns.pane ? <span data-gloom-role="data-table-hidden-by-pane" style={{ ...HIDDEN_COLUMNS_TEXT_STYLE, flex: "1 1 auto" }}
-          title={hiddenColumns.pane}>{hiddenColumns.pane}</span> : null}
-        {hiddenColumns.restorable ? <span data-gloom-role="data-table-hidden-by-fit"
-          style={{ ...HIDDEN_COLUMNS_TEXT_STYLE, flex: hiddenColumns.pane ? "0 1 auto" : "1 1 0px" }}
-          title={hiddenColumns.restorable}>{hiddenColumns.restorable}</span> : null}
-        {onShowAllColumns && hiddenColumns.restorable ? (
-          // The columns this table left out for width come back at a press: all drawn, scrolling sideways. Beside
-          // columns the pane left out, the press is named by the word the line has for its own ("1 hidden").
-          <button type="button" aria-label={hiddenColumns.pane ? "Show hidden columns" : "Show all columns"} onClick={() => { focusPane(); onShowAllColumns(); }}
-            style={{ flex: "0 0 auto", cursor: "pointer", border: 0, height: disclosureHeight, paddingBlock: 0, paddingInline: "var(--gloom-space-sm)",
-              background: CSS_PANEL, color: CSS_TEXT_DIM, font: "inherit" }}>
-            More
-          </button>
-        ) : null}
-      </div> : null}
       <div
         ref={bodyElementRef}
         data-gloom-role="data-table-body-scroll"
@@ -690,14 +663,14 @@ export function WebDataTable<T, C extends DataTableColumn = DataTableColumn>({
         <div
           data-gloom-role="data-table-overflow-fade"
           data-gloom-edge="left"
-          style={overflowFadeStyle("left", frozenEdgePx, overflowEdges.scrollbarBottom, disclosureHeight)}
+          style={overflowFadeStyle("left", frozenEdgePx, overflowEdges.scrollbarBottom)}
         />
       ) : null}
       {horizontalScrollEnabled && overflowEdges.end ? (
         <div
           data-gloom-role="data-table-overflow-fade"
           data-gloom-edge="right"
-          style={overflowFadeStyle("right", overflowEdges.scrollbarRight, overflowEdges.scrollbarBottom, disclosureHeight)}
+          style={overflowFadeStyle("right", overflowEdges.scrollbarRight, overflowEdges.scrollbarBottom)}
         />
       ) : null}
       {horizontalScrollEnabled && overflowEdges.end && items.length ? (
@@ -710,7 +683,7 @@ export function WebDataTable<T, C extends DataTableColumn = DataTableColumn>({
           const next = [...body.querySelectorAll<HTMLElement>('[data-gloom-role="data-table-header-cell"]')]
             .map((cell) => cell.getBoundingClientRect()).find((cell) => cell.right > visibleRight + 1 && cell.left > bounds.left + frozenEdgePx + 1);
           body.scrollLeft += next ? next.left - bounds.left - frozenEdgePx : body.clientWidth - frozenEdgePx;
-        }} style={{ position: "absolute", insetInlineEnd: overflowEdges.scrollbarRight, top: disclosureHeight, zIndex: 4,
+        }} style={{ position: "absolute", insetInlineEnd: overflowEdges.scrollbarRight, top: 0, zIndex: 4,
           cursor: "pointer", border: 0, height: headerPx, background: CSS_PANEL, color: CSS_TEXT_DIM, font: "inherit" }}>
           More
         </button>

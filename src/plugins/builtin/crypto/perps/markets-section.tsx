@@ -2,7 +2,7 @@ import { useCallback, useMemo, useState } from "react";
 import { isAccessDenied } from "../../../../api-client/errors";
 import { usePlanAccess } from "../../../../api-client/plan-access";
 import { ActionRow, ColumnGrid, SectionHeading, type ColumnGridCell, type ColumnGridColumn } from "../../../../components";
-import { dropColumnsToFit, hiddenTableColumnText } from "../../../../components/ui/table-layout";
+import { dropColumnsToFit } from "../../../../components/ui/table-layout";
 import { t, tf } from "../../../../i18n";
 import { useAsyncResource, useAutoRefresh } from "../../../../public/react";
 import { useAgeClock } from "../../../../react/auto-refresh";
@@ -154,7 +154,6 @@ export function PerpMarketsSection({ symbol, exchange, instrumentType, quote, wi
   return (
     <Box flexDirection="column" data-gloom-role="perp-markets">
       <SectionHeading title={t("Perpetuals")} />
-      {hiddenTableColumnText(columns) && <Text fg={colors.textDim}>{hiddenTableColumnText(columns)}</Text>}
       <ColumnGrid columns={gridColumns} rows={[header, ...body]} width={width} role="perp-markets-grid" header />
       {folded.length > 0 && (
         <ActionRow expanded={expanded} width={width}

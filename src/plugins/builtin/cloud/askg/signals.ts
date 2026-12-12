@@ -3,6 +3,7 @@ import { quoteTradingDay } from "../../../../market-data/quotes/day-range";
 import { hasValidQuoteObservationTime, isQuoteStaleForCurrentSession } from "../../../../market-data/quotes/freshness";
 import { isOptionTicker } from "../../../../portfolio/position-metrics";
 import type { NextEarnings, Quote } from "../../../../types/financials";
+import { FOLLOWING } from "../../../../tickers/starter-symbols";
 import { shortCompanyName } from "../../../../tickers/company-name";
 import type { TickerRecord } from "../../../../types/ticker";
 import { formatCurrency } from "../../../../utils/format";
@@ -403,9 +404,11 @@ export function askgFirstLookNames({ account, asked = [], recent = [], recordOf,
     names.push({ ticker, tie, ...(at !== undefined ? { at } : {}) });
   };
   const held: TickerRecord[] = [];
+  const followed: TickerRecord[] = [];
   const watched: TickerRecord[] = [];
   for (const ticker of account) {
     if (ticker.metadata.positions.some((position) => position.shares !== 0)) held.push(ticker);
+    else if (ticker.metadata.watchlists.includes(FOLLOWING.id)) followed.push(ticker);
     else if (ticker.metadata.watchlists.length > 0) watched.push(ticker);
   }
   for (const ticker of held) add(ticker, "held");
@@ -421,6 +424,7 @@ export function askgFirstLookNames({ account, asked = [], recent = [], recordOf,
     const ticker = named(entry.symbol, entry.exchange);
     if (ticker) add(ticker, "asked", entry.at);
   }
+  for (const ticker of followed) add(ticker, "watched");
   for (const ticker of watched) add(ticker, "watched");
   for (const symbol of recent.slice(0, RECENT_LIMIT)) {
     const ticker = recordOf?.(symbol);

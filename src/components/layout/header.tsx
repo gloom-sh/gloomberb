@@ -71,6 +71,8 @@ function resolveHeaderPromptContent(width: number, shortcutLabel: string): {
 } {
   const textSpace = Math.max(0, width - 2 - "> ".length);
   const full = t("Search or run a command");
+  const universal = `${full} · ${t("Ask Gloom")}`;
+  if (textSpace >= displayWidth(universal) + displayWidth(shortcutLabel) + 2) return { placeholder: universal, shortcut: shortcutLabel };
   const short = t("Search");
   if (textSpace >= full.length + displayWidth(shortcutLabel) + 2) return { placeholder: full, shortcut: shortcutLabel };
   if (textSpace >= full.length) return { placeholder: full, shortcut: "" };
@@ -290,7 +292,7 @@ function HeaderCommandPrompt({
       data-gloom-interactive={open ? undefined : "true"}
       role={open ? undefined : "button"}
       tabIndex={open ? undefined : 0}
-      aria-label={t("Search or run a command")}
+      aria-label={placeholder || t("Search or run a command")}
       aria-keyshortcuts={ariaKeyShortcut(shortcutLabel)}
       onMouseDown={open ? undefined : onOpen}
       onKeyDown={open ? undefined : (event: HeaderActionEvent) => {

@@ -7,11 +7,14 @@ import { useCallback, useMemo } from "react";
 import type { TickerResearchTabProps } from "../../../../../types/plugin";
 import {
   useAppDispatch,
+  useAppSelector,
   useOptionalPaneInstanceId,
   usePaneInstance,
   usePaneSettingValue,
   usePaneTicker,
 } from "../../../../../state/app/context";
+import { useVisiblePaneIds } from "../../../../../state/app/activity";
+import { CHART_COMPOSER_PANE_ID } from "../../../../../types/config";
 import { usePluginAppActions } from "../../../../runtime";
 import { getTickerResearchPaneSettings } from "../settings";
 import { OverviewTab } from "../overview-tab";
@@ -54,6 +57,10 @@ export function OverviewResearchTab({ width, height, focused }: TickerResearchTa
   const dispatch = useAppDispatch();
   const paneId = useOptionalPaneInstanceId();
   const paneInstance = usePaneInstance();
+  const visible = useVisiblePaneIds();
+  const linkedChart = useAppSelector((state) => !!paneId && state.config.layout.instances.some((other) =>
+    other.paneId === CHART_COMPOSER_PANE_ID && other.binding?.kind === "follow"
+    && other.binding.sourceInstanceId === paneId && visible.has(other.instanceId)));
   const openResearchTab = useOpenResearchTab();
   const { createPaneFromTemplate } = usePluginAppActions();
   const openDescription = useOpenDescription();
@@ -91,6 +98,7 @@ export function OverviewResearchTab({ width, height, focused }: TickerResearchTa
       beta={beta}
       coin={coin}
       onOpenChart={paneId && !lockedToOneTab ? openChart : undefined}
+      linkedChart={linkedChart}
       onOpenFunction={openFunction}
       onOpenListing={openDescription}
       dividend={dividend}

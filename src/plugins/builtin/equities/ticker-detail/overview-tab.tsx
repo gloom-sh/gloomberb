@@ -6,6 +6,7 @@ import { fundFactsKey } from "../../filings/sec/fund-abroad";
 import { mayBeUsEquityOrFundTicker } from "../../../../utils/sec";
 import { useFundFacts } from "../../filings/sec/fund-facts-view";
 import { resolveTickerInstrumentKind, instrumentTypeLabel } from "../../../../tickers/instrument-kind";
+import { CompanyActions } from "./overview/company-actions";
 import { ResearchTradeActions, researchTradeMatches, useResearchTrading } from "../../shared/research-trading";
 import { instrumentFromTicker } from "../../../../market-data/request-types";
 import { useCallback, useMemo, type ReactNode } from "react";
@@ -135,6 +136,7 @@ interface OverviewTabProps {
   /** The tab's height; a short one keeps fewer futures contract terms. */
   height?: number;
   focused?: boolean;
+  linkedChart?: boolean;
   ticker: TickerRecord | null;
   financials: TickerFinancials | null;
   beta?: StatField | null;
@@ -192,7 +194,7 @@ export function OverviewTab(props: OverviewTabProps) {
 const FUND_FACTS_LINK: OverviewFunctionLink = { name: "Fund Facts", templateId: "sec-etf-pane" };
 
 function ResolvedOverviewTab({
-  width, height, focused = false, ticker, financials, beta, onOpenChart, onOpenFunction, onOpenListing, perpetuals, perpetualMarkets, news, coin, dividend, ah = null, boardLot = null, otherListings = [], tax = null,
+  width, height, focused = false, linkedChart = false, ticker, financials, beta, onOpenChart, onOpenFunction, onOpenListing, perpetuals, perpetualMarkets, news, coin, dividend, ah = null, boardLot = null, otherListings = [], tax = null,
   chartScale: chartScaleChoice = "auto", onChartScaleChange,
 }: OverviewTabProps & { ticker: TickerRecord }) {
   const trade = useResearchTrading();
@@ -317,7 +319,7 @@ function ResolvedOverviewTab({
   const showResearch = onOpenFunction && instrumentKind === "equity" && !quote?.delisting && !perpetuals;
   const chartWidth = contentWidth;
   const yieldIndex = isYieldIndexSymbol(quote?.symbol ?? ticker.metadata.ticker);
-  const hasHistory = (financials?.priceHistory?.length ?? 0) > 2;
+  const hasHistory = (!linkedChart || !!trade) && (financials?.priceHistory?.length ?? 0) > 2;
   const unknownHistoryBasis = hasUnknownBondHistoryBasis(quote, ticker.metadata.assetCategory, financials?.quoteMetadata?.instrumentType);
   const historyQuote = unknownHistoryBasis ? undefined : quote;
   const chartHistory = appendLiveQuotePoint(financials?.priceHistory ?? [], historyQuote);
@@ -776,11 +778,15 @@ function ResolvedOverviewTab({
               quote={quote}
               assetCategory={moneyOptions.assetCategory}
               width={quoteBookWidth}
+              sharedTime={extendedTime}
               // The terminal's 30% of the width between 24 and 32 cells, in characters.
               desktopWidth={quoteBookInline ? "clamp(24ch, 30%, 32ch)" : "min(100%, 32ch)"}
             />
           )}
         </Box>
+
+        {showResearch && onOpenFunction && <CompanyActions key={ticker.metadata.ticker} ticker={ticker}
+          statements={linkedChart ? financials?.annualStatements : undefined} onOpen={onOpenFunction} width={contentWidth} />}
 
         {connectListing && <StockConnectSection {...connectListing} width={contentWidth} />}
 

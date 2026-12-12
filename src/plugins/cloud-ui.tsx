@@ -322,6 +322,7 @@ export function useCloudPlanAction(): () => void {
 }
 
 export function useCloudAccessFooter({
+  focused,
   delayLabel,
   degraded = true,
   showDelayLabel,
@@ -336,10 +337,10 @@ export function useCloudAccessFooter({
   const openUpgrade = useCloudUpgradeAction(placement, "plus");
   const openPlan = useCloudPlanAction();
 
-  const showTrial = cloudPrompts && access.isTrialActive;
-  const showUpgrade = !showTrial && !access.hasLiveAccess && degraded;
+  const showTrial = focused && cloudPrompts && access.isTrialActive;
+  const showUpgrade = !access.isTrialActive && !access.hasLiveAccess && degraded;
   const plusTrial = access.tier === "plus";
-  const now = useMinuteClock(!!shortcutScope && showUpgrade && cloudPrompts);
+  const now = useMinuteClock(focused && !!shortcutScope && showUpgrade && cloudPrompts);
   const action = useMemo(() => shortcutScope && showUpgrade && cloudPrompts ? plusAction(placement, now) : "", [cloudPrompts, language, now, placement, shortcutScope, showUpgrade]);
 
   const segment = useMemo<PaneFooterSegment | null>(() => {
@@ -360,7 +361,7 @@ export function useCloudAccessFooter({
     if (!showUpgrade) return null;
     return delayedFooterSegment({
       id: segmentId,
-      detail: !cloudPrompts || shortcutScope
+      detail: !focused || !cloudPrompts || shortcutScope
         ? tf("{delay} delayed", { delay: delayLabel })
         : tf("{delay} delayed · try Plus live", { delay: delayLabel }),
       delay: delayLabel,
@@ -371,6 +372,7 @@ export function useCloudAccessFooter({
     access.trialDaysLeft,
     cloudPrompts,
     delayLabel,
+    focused,
     language,
     openPlan,
     openUpgrade,
@@ -383,10 +385,10 @@ export function useCloudAccessFooter({
   ]);
 
   const hint = useMemo<PaneHint | null>(
-    () => (cloudPrompts && shortcutScope && showUpgrade
+    () => (focused && cloudPrompts && shortcutScope && showUpgrade
       ? { id: `${segmentId}-upgrade`, key: CLOUD_PLAN_KEY, label: action, title: tf("{action} with Plus", { action }), onPress: openUpgrade }
       : null),
-    [action, cloudPrompts, language, openUpgrade, segmentId, shortcutScope, showUpgrade],
+    [action, cloudPrompts, focused, language, openUpgrade, segmentId, shortcutScope, showUpgrade],
   );
 
   return { access, hint, openUpgrade, segment };

@@ -11,3 +11,6 @@ export const STARTER_SYMBOLS: ReadonlySet<string> = new Set([
  * trimmed or built by hand: the server, the Monday brief and the company picker take it as the user's own.
  */
 export const SEEDED_LIST_MIN_STARTERS = 7;
+
+/** A separate personal list for the companies someone explicitly follows on Overview. */
+export const FOLLOWING = { id: "following", name: "Following" } as const;

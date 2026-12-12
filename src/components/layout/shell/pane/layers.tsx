@@ -1,4 +1,5 @@
 import { memo, useCallback, useEffect, useMemo, useRef, type ReactNode, type RefObject } from "react";
+import { VisiblePaneIdsProvider } from "../../../../state/app/activity";
 import { Box, type BoxRenderable, type LiveBoxFrame, useActionShortcut } from "../../../../ui";
 import { resolveOccludedPaneIds, visibleFocusTarget, type OcclusionPane } from "../pane-occlusion";
 import {
@@ -838,8 +839,15 @@ export function ShellPaneLayers({
     };
   };
 
+  const visibleIds = useMemo(() => {
+    if (transientFocusActive && transientFocusPaneId) return new Set([transientFocusPaneId]);
+    const shown = [...dockLeafLayouts.map((leaf) => leaf.instanceId),
+      ...floatingLayers.map(({ pane }) => pane.instance.instanceId).filter((id) => !hiddenFloatingTabs.has(id))];
+    return new Set(shown.filter((id) => !coveredPaneIds.has(id) && !occludedPaneIds.has(id)));
+  }, [coveredPaneIds, dockLeafLayouts, floatingLayers, hiddenFloatingTabs, occludedPaneIds, transientFocusActive, transientFocusPaneId]);
+
   return (
-    <>
+    <VisiblePaneIdsProvider value={visibleIds}>
       {dockLeafLayouts.flatMap((leaf) => {
         // Every tab of a stack has a layer of its own, keyed by its pane, so
         // each keeps its own state (a draft, a scroll, a failure) and never
@@ -902,6 +910,6 @@ export function ShellPaneLayers({
           actions={actions}
         />
       ))}
-    </>
+    </VisiblePaneIdsProvider>
   );
 }

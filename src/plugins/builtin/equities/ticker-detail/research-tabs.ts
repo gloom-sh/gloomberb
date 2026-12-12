@@ -1,3 +1,4 @@
+import { lazyBuiltinComponent } from "../../lazy-component";
 import type { TickerResearchTabDef } from "../../../../types/plugin";
 import { FinancialsResearchTab } from "./financials/pane";
 import { OverviewResearchTab } from "./overview/pane";
@@ -16,6 +17,18 @@ export const TICKER_RESEARCH_BUILTIN_TABS: TickerResearchTabDef[] = [
     order: 10,
     component: OverviewResearchTab,
     isVisible: ({ ticker }) => !!ticker,
+  },
+  {
+    id: "historical-prices",
+    name: "Price history",
+    order: 17,
+    ...lazyBuiltinComponent(() => import("./data-panes/historical-prices"), "HistoricalPricesPane"),
+  },
+  {
+    id: "returns",
+    name: "Returns",
+    order: 18,
+    ...lazyBuiltinComponent(() => import("./data-panes/returns-pane"), "ReturnsPane"),
   },
   {
     id: "financials",

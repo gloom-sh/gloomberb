@@ -14,7 +14,7 @@ import {
   type PaneFooterSegment,
 } from "../../../../../components";
 import { TIME_RANGES, type TimeRange } from "../../../../../time-series/range";
-import type { PaneProps } from "../../../../../types/plugin";
+import type { PaneProps, TickerResearchTabProps } from "../../../../../types/plugin";
 import type { PricePoint } from "../../../../../types/financials";
 import { colors, priceColor } from "../../../../../theme/colors";
 import { MISSING_VALUE, displayWidth, formatCompact, formatPercent } from "../../../../../utils/format";
@@ -261,11 +261,13 @@ function nextHistoryRange(current: TimeRange): TimeRange {
 /** The columns each exported bar ends with, as `fn HP --csv` ends a row. */
 const HISTORY_EXPORT_IDENTITY_HEADERS = ["status", "symbol_or_series", "currency_or_unit", "interval", "source", "as_of"] as const;
 
-export function HistoricalPricesPane({ focused, width, height }: PaneProps) {
+export function HistoricalPricesPane(props: PaneProps | TickerResearchTabProps) {
+  const { focused, width, height } = props;
+  const scope = "paneId" in props ? "" : "prices:";
   const dataProvider = useAssetData();
   const { symbol, exchange, ticker } = useBoundTicker();
-  const [range, setRange] = usePluginPaneState<TimeRange>("range", HISTORY_DEFAULT_RANGE);
-  const [selectedIdx, setSelectedIdx] = useDebouncedPluginPaneState<number>("selectedIdx", 0);
+  const [range, setRange] = usePluginPaneState<TimeRange>(scope + "range", HISTORY_DEFAULT_RANGE);
+  const [selectedIdx, setSelectedIdx] = useDebouncedPluginPaneState<number>(scope + "selectedIdx", 0);
   const loader = useCallback((nextSymbol: string, nextExchange: string, forceRefresh: boolean) => {
     if (!dataProvider) throw new Error("Market data unavailable");
     return dataProvider.getPriceHistory(

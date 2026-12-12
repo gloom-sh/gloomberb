@@ -1,4 +1,5 @@
 import type { DataTableCell, DataTableColumn, DataTableProps } from "../../../../components";
+import { dropColumnsToFit } from "../../../../components/ui/table-layout";
 import { colors } from "../../../../theme/colors";
 import type { Quote } from "../../../../types/financials";
 import { TextAttributes } from "../../../../ui";
@@ -19,8 +20,7 @@ import {
 export type WorldIndexColumn = DataTableColumn & { id: WorldIndexColumnId };
 
 const SESSION_TEXT_MIN_WIDTH = 84;
-const CHANGE_MIN_WIDTH = 62;
-const TIME_MIN_WIDTH = 78;
+export const INDEX_DROP_ORDER = ["time", "change", "name", "price"] as const;
 
 /** A colored dot needs a legend; the session word does not, so wide panes spell it out. */
 export function usesSessionText(width: number): boolean {
@@ -29,44 +29,31 @@ export function usesSessionText(width: number): boolean {
 
 export function createWorldIndexColumns(width: number): WorldIndexColumn[] {
   const statusWidth = usesSessionText(width) ? 9 : 1;
-  const symbolWidth = 8;
-  const priceWidth = 15;
+  const symbolWidth = width < 50 ? 7 : 8;
+  const priceWidth = width < 62 ? 11 : 15;
   const changeWidth = 12;
-  const changePercentWidth = 9;
+  const changePercentWidth = width < 62 ? 7 : 9;
   // An 8-char TIME SGT header over a 5-char time (or a 6-char "Sep 18" date): the shared table's floating-pane
   // width accounting runs a few cells long, and the slack keeps the header intact.
   const timeWidth = 11;
-  const showChange = width >= CHANGE_MIN_WIDTH;
-  const showTime = width >= TIME_MIN_WIDTH;
-
   const trailing: WorldIndexColumn[] = [
     { id: "price", label: "LAST", width: priceWidth, align: "right" },
-    ...(showChange
-      ? [{ id: "change" as const, label: "CHG", width: changeWidth, align: "right" as const }]
-      : []),
+    { id: "change", label: "CHG", width: changeWidth, align: "right" },
     { id: "changePercent", label: "CHG%", width: changePercentWidth, align: "right" },
     // Left-aligned on purpose: the shared table trims a few cells off the right
     // edge of a floating pane, and a right-aligned value would lose digits.
-    ...(showTime
-      ? [{ id: "time" as const, label: "TIME UTC", clockLabel: "TIME", width: timeWidth, align: "left" as const }]
-      : []),
+    { id: "time", label: "TIME UTC", clockLabel: "TIME", width: timeWidth, align: "left" },
   ];
 
-  const columnCount = trailing.length + 3;
-  const fixedWidth = statusWidth + symbolWidth
-    + trailing.reduce((total, column) => total + (column.width ?? 0), 0);
-  // Leaves room for the pane border and scrollbar gutter; the name column grows
-  // back into any slack because it is the flexible one.
-  const nameWidth = Math.max(10, width - 6 - columnCount - fixedWidth);
-
-  return [
+  const columns: WorldIndexColumn[] = [
     { id: "status", label: usesSessionText(width) ? "SESSION" : "", title: "Session", width: statusWidth, align: "left" },
     { id: "symbol", label: "INDEX", width: symbolWidth, align: "left" },
     // The leftover width lands here rather than being spread across the number
     // columns, which is what left a dead zone between NAME and LAST.
-    { id: "name", label: "NAME", width: nameWidth, align: "left", flexGrow: 1 },
+    { id: "name", label: "NAME", width: width < 62 ? 8 : 12, align: "left", flexGrow: 1 },
     ...trailing,
   ];
+  return dropColumnsToFit(columns, width - 1, INDEX_DROP_ORDER.slice(0, 3));
 }
 
 const formatIndexPrice = (quote: Quote) => formatNumber(quote.price, 2);

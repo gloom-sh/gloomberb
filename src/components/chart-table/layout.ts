@@ -1,5 +1,5 @@
 import { statGridRows, type StatItem } from "../ui/stat-grid";
-import { getTableWidth, hasMeaningfulTableHorizontalOverflow, hiddenTableColumnRows, markHiddenTableColumns, type TableWidthColumn } from "../ui/table-layout";
+import { getTableWidth, hasMeaningfulTableHorizontalOverflow, markHiddenTableColumns, type TableWidthColumn } from "../ui/table-layout";
 
 /** Drop optional columns in priority order, using the same widths as the table. */
 export function fitChartTableColumns<C extends TableWidthColumn & { id: string }>(
@@ -43,11 +43,10 @@ function tableBodyRows(rows: number, chrome: number): number {
 }
 
 /**
- * The rows a kit table spends outside its body: the header, a hidden-column
- * disclosure, and a horizontal scrollbar when its columns are wider than the pane.
+ * The rows a kit table spends outside its body: the header and a horizontal scrollbar when its columns are wider than the pane.
  */
-export function chartTableChromeRows(columns: readonly TableWidthColumn[], width: number, tableRows = 1): number {
-  return 1 + hiddenTableColumnRows(columns, tableRows) + Number(hasMeaningfulTableHorizontalOverflow(getTableWidth(columns), width - 1));
+export function chartTableChromeRows(columns: readonly TableWidthColumn[], width: number): number {
+  return 1 + Number(hasMeaningfulTableHorizontalOverflow(getTableWidth(columns), width - 1));
 }
 
 /** What the band above the table shows: the full chart, one row with the label, a sparkline and the value, or nothing. */

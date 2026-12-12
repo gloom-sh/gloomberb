@@ -584,6 +584,10 @@ test("keeps device-only accounts, portfolios and attachments out of Ask context 
   expect(askAccountTickers(tickers, config, { workspaceOwner: "owner" })).toEqual([]);
   expect(sent(read(askAccountTickers(tickers, config, { accountId: "other" })))).toEqual(["OTHER"]);
   expect(sent(read(askAccountTickers(tickers, config, { accountId: "owner", workspaceOwner: "other" })))).toEqual(["MINE"]);
+  // A personal pick still on the starter list is read once, ahead of the other starters.
+  expect(read([ticker("MSFT", [], ["watchlist"]), ticker("AAPL", [], ["watchlist", "following"])])
+    .map((item) => item.ticker.metadata.ticker)).toEqual(["AAPL", "MSFT"]);
+
   // On a device whose workspace is this account's, a manual portfolio and a watchlist are the account's too: holdings
   // first, then watched names. A device-only account's holdings, another account's and a manager's filing stay out.
   const mine = askAccountTickers(tickers, config, { accountId: "owner", workspaceOwner: "owner" });

@@ -223,7 +223,8 @@ function quoteBookTimeLines(parts: readonly string[], shortParts: readonly strin
   return { clockLines, contextLines };
 }
 
-export function QuoteBook({ quote, assetCategory, width, desktopWidth }: {
+export function QuoteBook({ quote, assetCategory, width, desktopWidth, sharedTime }: {
+  sharedTime?: string | null;
   quote: Quote;
   assetCategory?: string;
   /** Cells on the terminal. */
@@ -246,8 +247,11 @@ export function QuoteBook({ quote, assetCategory, width, desktopWidth }: {
   }
 
   // The book's own time, or that its source sent none: never the trade's time in the header beside it.
-  const { clockLines, contextLines } = quoteBookTimeLines(
-    quoteBookTimeParts(quote).map(undatedInWords),
+  const parts = quoteBookTimeParts(quote).map(undatedInWords);
+  const { clockLines, contextLines } = sharedTime && parts[0] === sharedTime
+    ? { clockLines: [], contextLines: [parts.slice(1).join(" · ")].filter(Boolean) }
+    : quoteBookTimeLines(
+    parts,
     quoteBookTimeParts(quote, undefined, { weekday: false }).map(undatedInWords),
     width,
   );

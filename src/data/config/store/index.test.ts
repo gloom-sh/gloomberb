@@ -3,9 +3,11 @@ import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "fs/promises";
 import { join } from "path";
 import { tmpdir } from "os";
 import { claimReleaseNotes, exportConfig, importConfig, loadConfig, sanitizeLayout, saveConfig } from "./index";
+import { resolveInitialAppConfig } from "../../../app/app-bootstrap-state";
 import { normalizeLoadedConfig } from "./normalize";
 import {
   CURRENT_CONFIG_VERSION,
+  createDefaultConfig,
   DEFAULT_LAYOUT,
   findPaneInstance,
   type AppConfig,
@@ -1472,4 +1474,21 @@ describe("config backup files", () => {
       process.env.HOME = originalHome;
     }
   });
+});
+
+test("a fresh workspace opens in Research, preserves custom layouts and resumes an interrupted setup", () => {
+  const open = (initialConfig: AppConfig) => resolveInitialAppConfig({ initialConfig, hasDesktopWindowBridge: false, screen: { width: 184, height: 46 } });
+  const fresh = createDefaultConfig("test");
+  const restored = normalizeLoadedConfig(JSON.parse(JSON.stringify(fresh)), "test").config;
+  for (const profile of [fresh, restored]) {
+    const ready = open(profile);
+    expect(ready.onboardingComplete).toBe(true);
+    expect(ready.layouts.map(({ name }) => name)).toEqual(["Research", "Monitor", "Macro"]);
+    expect(ready.layout.instances.find((pane) => pane.instanceId === ready.layouts[0]!.focusedPaneId)?.binding)
+      .toEqual({ kind: "fixed", symbol: "NVDA" });
+    expect(open({ ...profile, onboardingComplete: true }).layout).toEqual(profile.layout);
+    expect(open({ ...profile, onboardingProgress: { version: 1, stage: "portfolio" } }).onboardingComplete).toBeFalsy();
+    const custom = { ...profile.layout, instances: profile.layout.instances.map((pane) => ({ ...pane, title: "My desk" })) };
+    expect(open({ ...profile, layout: custom }).layout).toEqual(custom);
+  }
 });

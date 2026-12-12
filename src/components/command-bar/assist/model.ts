@@ -196,8 +196,7 @@ export function buildAssistResultItems({
   );
 
   if (!enabled) {
-    // An offer, not an answer: it never takes the Enter that belongs to the
-    // local match the user is looking at.
+    // The fallback sign-up offer never takes Enter from a local match.
     const signUp = assistRow({
       id: "assist:sign-up",
       label: t("Ask AI — sign up to enable"),
@@ -208,8 +207,8 @@ export function buildAssistResultItems({
     // A question still opens Ask Gloom, whose wall says what answers it
     // meanwhile: the functions the catalog finds for it, and the AI that runs
     // on the reader's own provider key.
-    const askGloom = askGloomRow(false);
-    return askGloom ? [signUp, askGloom] : [signUp];
+    const askGloom = askGloomRow(true);
+    return askGloom ? [askGloom] : [signUp];
   }
 
   // A response only describes the query it was asked about.
