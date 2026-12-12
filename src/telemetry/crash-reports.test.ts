@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import type { CrashReportsPayload } from "../api-client";
-import { describeBrowserClient } from "./crash-reports-dom";
+import { describeBrowserClient, whenPageInUse } from "./crash-reports-dom";
 import {
   crashReportsEnabled,
   flushCrashReports,
@@ -67,8 +67,61 @@ describe("describeBrowserClient", () => {
       .toEqual({ browser: "Firefox 130", os: "Linux", automation: "webdriver" });
     expect(describeBrowserClient({ userAgent: "Mozilla/5.0 (compatible; Googlebot/2.1)" }))
       .toEqual({ browser: "unknown", os: "unknown", automation: "crawler-ua" });
+    expect(describeBrowserClient({ userAgent: "Mozilla/5.0 AppleWebKit/537.36 (KHTML, like Gecko); compatible; ShapBot/0.1.0" }).automation)
+      .toBe("crawler-ua");
+    expect(describeBrowserClient({ userAgent: "Mozilla/5.0 (compatible; MSIE 10.0; Windows NT 6.1; Trident/6.0)" }).automation)
+      .toBe("not-detected");
     expect(describeBrowserClient({ userAgent: "unrecognized local client" }))
       .toEqual({ browser: "unknown", os: "unknown", automation: "not-detected" });
+  });
+});
+
+describe("whenPageInUse", () => {
+  function fakePage(visibilityState: "visible" | "hidden", hasBeenActive = false) {
+    const document = Object.assign(new EventTarget(), { visibilityState });
+    const page = Object.assign(new EventTarget(), { document, navigator: { userActivation: { hasBeenActive } } });
+    const setVisibility = (state: "visible" | "hidden") => {
+      document.visibilityState = state;
+      document.dispatchEvent(new Event("visibilitychange"));
+    };
+    return { page: page as unknown as Window, setVisibility };
+  }
+  const tick = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
+  test("answers once, at the first input or after the page has stayed in view", async () => {
+    const uses: string[] = [];
+    const typed = fakePage("visible");
+    whenPageInUse((use) => uses.push(use), typed.page, 20);
+    typed.page.dispatchEvent(new Event("keydown"));
+    typed.page.dispatchEvent(new Event("pointerdown"));
+    await tick(40);
+    expect(uses).toEqual(["input"]);
+
+    const read = fakePage("visible");
+    whenPageInUse((use) => uses.push(use), read.page, 20);
+    await tick(40);
+    expect(uses).toEqual(["input", "visible"]);
+
+    whenPageInUse((use) => uses.push(use), fakePage("hidden", true).page, 20);
+    expect(uses).toEqual(["input", "visible", "input"]);
+  });
+
+  test("a page left in the background or closed in time never answers", async () => {
+    const uses: string[] = [];
+    const background = fakePage("hidden");
+    whenPageInUse((use) => uses.push(use), background.page, 20);
+    await tick(40);
+    background.setVisibility("visible");
+    await tick(10);
+    background.setVisibility("hidden");
+    await tick(40);
+
+    const closed = fakePage("visible");
+    const stop = whenPageInUse((use) => uses.push(use), closed.page, 20);
+    stop();
+    closed.page.dispatchEvent(new Event("pointerdown"));
+    await tick(40);
+    expect(uses).toEqual([]);
   });
 });
 

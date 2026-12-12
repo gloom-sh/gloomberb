@@ -25,6 +25,7 @@ Neither crash reports nor usage counts include tickers you research, command arg
 - Uncaught errors, render crashes, and plugin load failures go to `api.gloom.sh`, which forwards them to error tracking.
 - Payload: error type, message, stack trace (home directory masked as `~`), app version, OS, surface (`terminal`, `desktop`, `web`), and failing plugin id if applicable. Tied to your account only when signed in.
 - Bundled web plugin load reports include the browser family and major version, OS family, and any download retry key, not the full user agent. The browser does not report failed downloads from clients that identify themselves as automated; it still retries the download and reports plugin execution errors.
+- A failed plugin download is reported only once someone uses the page (a key, click, touch or scroll) or it has stayed in view for 10 seconds, and the report says which (`use=input` or `use=visible`). A page closed sooner, as crawlers close the pages they render, sends nothing.
 
 ### Failed updates
 - Failed binary or desktop updates send a fixed reason code (such as `offline` or `interrupted`), the failing step, installed and target versions, release channel, platform/arch, and install method (at most once a day per app version).

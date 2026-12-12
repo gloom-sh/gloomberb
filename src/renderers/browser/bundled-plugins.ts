@@ -8,7 +8,7 @@ import { pluginFromModule } from "../../plugins/plugin-export";
 import type { WebBundledPluginDescriptor } from "../../plugins/web-bundled";
 import type { GloomPlugin, PaneDef } from "../../types/plugin";
 import { reportCrash } from "../../telemetry/crash-reports";
-import { describeBrowserClient } from "../../telemetry/crash-reports-dom";
+import { describeBrowserClient, type PageUse, whenPageInUse } from "../../telemetry/crash-reports-dom";
 import { debugLog } from "../../utils/debug-log";
 import { errorMessage } from "../../utils/errors";
 import { restartBrowserForPluginRecovery } from "./deeplink-bridge";
@@ -100,10 +100,12 @@ function failedPlugin(descriptor: WebBundledPluginDescriptor): GloomPlugin {
 
 export async function loadWebBundledPlugins(
   descriptors: readonly WebBundledPluginDescriptor[] = bundledDescriptors(),
-  { load = importModule, retryDelayMs = RETRY_DELAY_MS, reloadHost = browserReload }: {
+  { load = importModule, retryDelayMs = RETRY_DELAY_MS, reloadHost = browserReload, pageInUse = whenPageInUse }: {
     load?: ModuleImporter;
     retryDelayMs?: number;
     reloadHost?: ReloadHost;
+    /** Calls back once someone uses the page; failed downloads are reported only then. */
+    pageInUse?: (onUse: (use: PageUse) => void) => void;
   } = {},
 ): Promise<LoadedExternalPlugin[]> {
   if (descriptors.length === 0) return [];
@@ -122,7 +124,11 @@ export async function loadWebBundledPlugins(
     await new Promise((resolve) => setTimeout(resolve, RELOAD_GRACE_MS));
   }
 
-  return skipDuplicatePluginIds(results.map((result, index) => {
+  // A failed download is reported once someone uses the page. A crawler that
+  // renders a link and closes it seconds later never does, whatever its user
+  // agent says; a person who clicks, types or stays is reported.
+  const heldUntilUse: ((use: PageUse) => void)[] = [];
+  const entries = skipDuplicatePluginIds(results.map((result, index) => {
     const { descriptor, retryKey } = attempts[index]!;
     if (result.status === "fulfilled") {
       log.info(`Loaded bundled plugin: ${result.value.id} v${result.value.version ?? "0.0.0"}`);
@@ -131,15 +137,24 @@ export async function loadWebBundledPlugins(
     const error = errorMessage(result.reason);
     log.error(`Loading ${descriptor.id} failed: ${error}`);
     const { browser, os, automation } = describeBrowserClient();
-    if (automation === "not-detected" || !retryKey || !MODULE_FETCH_FAILURE.test(error)) {
+    const downloadFailed = !!retryKey && MODULE_FETCH_FAILURE.test(error);
+    if (automation === "not-detected" || !downloadFailed) {
       const hash = descriptor.url.match(/-([a-f0-9]{16})\.js(?:\?|$)/)?.[1];
       const detail = [
         ...(hash ? [`bundle ${hash}`] : []),
         ...(retryKey ? [`retry=${retryKey}`] : []),
         `browser=${browser}`, `os=${os}`, `automation=${automation}`,
       ].join("; ");
-      reportCrash(result.reason, { kind: "plugin", plugin: descriptor.id, detail });
+      const context = { kind: "plugin", plugin: descriptor.id } as const;
+      if (downloadFailed) heldUntilUse.push((use) => reportCrash(result.reason, { ...context, detail: `${detail}; use=${use}` }));
+      else reportCrash(result.reason, { ...context, detail });
     }
     return { plugin: failedPlugin(descriptor), path: descriptor.url, error };
   }));
+  if (heldUntilUse.length > 0) {
+    pageInUse((use) => {
+      for (const report of heldUntilUse) report(use);
+    });
+  }
+  return entries;
 }
