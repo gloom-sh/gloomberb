@@ -19,9 +19,9 @@ How to edit this file (update it in the release commit):
 
 ## 0.20: A faster desktop app, broker CSV imports, and safer workspaces
 
-- **A faster app that keeps your workspace.** Desktop starts about a third faster on Mac and uses less memory. Panes opened in two terminal sessions both stay saved. On narrow screens the original Research grid switches to tabs. (0.20.0, 0.20.22, 0.20.34)
+- **A faster app that keeps your workspace.** Desktop starts about a third faster on Mac and uses less memory. Panes opened in two terminal sessions both stay saved. On narrow screens the original Research grid switches to tabs. (0.20.0, 0.20.22, 0.20.35)
 - **Import positions from your broker's export.** For brokers Gloom does not sync, in the app or the CLI, with US, European and Asian broker files read as exported, and the base currency set in the app. (0.20.2, 0.20.26, 0.20.30)
-- **Your tickers at a glance.** Follow a company from Overview and choose `View list` to see it in Following. Organize tickers into named groups, catch up on moves and alerts, or open the latest earnings call. Trials include the full recap. (0.20.3, 0.20.16, 0.20.27, 0.20.31, 0.20.32, 0.20.33, 0.20.34)
+- **Your tickers at a glance.** Follow a company from Overview and choose `View list` to see it in Following. Organize tickers into named groups, catch up on moves and alerts, or open the latest earnings call. Trials include the full recap. (0.20.3, 0.20.16, 0.20.27, 0.20.31, 0.20.32, 0.20.33, 0.20.35)
 - **Ask Gloom shows its sources and asks before it acts.** Ask what drove a revenue change from Overview. On desktop, Ask has its own tab with live panes in its answers. (0.20.2, 0.20.4, 0.20.27, 0.20.30, 0.20.33)
 - **Asian exchange filings, live.** `DISC` streams disclosures from Hong Kong, Japan, China and more, with English summaries. (0.20.24)
 
