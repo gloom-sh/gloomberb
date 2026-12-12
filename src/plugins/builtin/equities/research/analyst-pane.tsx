@@ -39,6 +39,8 @@ import {
   buildAnalystFooterInfo,
   buildMeanTargetHistory,
   buildRatingColumns,
+  fitRatingColumns,
+  RATING_COLUMN_DROP_ORDER,
   firstRatingSortDirection,
   formatRatingTarget,
   ratingReason,
@@ -202,10 +204,12 @@ export function AnalystResearchView({ focused, width, height }: { focused: boole
   const failedEmpty = !!symbol && !data && !loading && !!error && !authWall;
   const rows = useMemo(() => sortRatingRows(data?.ratings ?? [], sortPreference), [data?.ratings, sortPreference]);
   const ratingCurrency = analystTargetCurrency(data);
-  const columns = useMemo(
-    () => buildRatingColumns(data?.ratings ?? [], ratingCurrency),
-    [data?.ratings, ratingCurrency],
-  );
+  // The terminal draws every column and scrolls to the ones past its edge, so it has no fit to make room for.
+  const { nativePaneChrome } = useUiCapabilities();
+  const columns = useMemo(() => {
+    const set = buildRatingColumns(data?.ratings ?? [], ratingCurrency);
+    return nativePaneChrome ? fitRatingColumns(set, width) : set;
+  }, [data?.ratings, nativePaneChrome, ratingCurrency, width]);
   const [selectedIdx, setSelectedIdx] = useState(0);
   useEffect(() => { setSelectedIdx(0); }, [symbol, exchange]);
   useClampSelectedIndex(rows.length, selectedIdx, setSelectedIdx);
@@ -337,6 +341,7 @@ export function AnalystResearchView({ focused, width, height }: { focused: boole
         )}
         onRootKeyDown={handleKeyDown}
         columns={columns}
+        columnDropOrder={RATING_COLUMN_DROP_ORDER}
         items={rows}
         sortColumnId={sortPreference.columnId}
         sortDirection={sortPreference.direction}
