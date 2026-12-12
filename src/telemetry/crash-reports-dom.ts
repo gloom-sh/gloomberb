@@ -88,8 +88,59 @@ export function describeBrowserClient(
   const automation = /\b(?:HeadlessChrome|PhantomJS)\//i.test(agent) ? "headless-ua"
     : nav?.webdriver === true ? "webdriver"
     : /\b(?:Googlebot|bingbot|DuckDuckBot|Baiduspider|Bytespider|GPTBot|ClaudeBot|facebookexternalhit|Meta-ExternalAgent)\b/i.test(agent) ? "crawler-ua"
+    // The `(compatible; NameBot/1.0; +url)` form crawlers sign with.
+    : /\bcompatible;\s*[\w.-]*(?:bot|spider|crawler)\b/i.test(agent) ? "crawler-ua"
     : "not-detected";
   return { browser, os, automation };
+}
+
+/** Input only a person gives a page; listened for on the window, before the app sees it. */
+const PAGE_USE_EVENTS = ["pointerdown", "keydown", "wheel", "touchstart"] as const;
+const PAGE_USE_VISIBLE_MS = 10_000;
+
+export type PageUse = "input" | "visible";
+
+/**
+ * Calls `onUse` once someone is using the page: at the first key, click,
+ * touch or scroll, or after the page has stayed in view for ten seconds in a
+ * row. A page closed sooner, as a crawler closes one it has rendered a few
+ * seconds after loading, never calls it. Returns a function that stops waiting.
+ */
+export function whenPageInUse(
+  onUse: (use: PageUse) => void,
+  target: Window | undefined = globalThis.window,
+  visibleMs = PAGE_USE_VISIBLE_MS,
+): () => void {
+  const doc = target?.document;
+  if (!target || !doc) return () => {};
+  let timer: ReturnType<typeof setTimeout> | null = null;
+  let waiting = true;
+  const stop = () => {
+    waiting = false;
+    if (timer) clearTimeout(timer);
+    timer = null;
+    for (const type of PAGE_USE_EVENTS) target.removeEventListener(type, onInput, true);
+    doc.removeEventListener("visibilitychange", onVisibility);
+  };
+  const finish = (use: PageUse) => {
+    if (!waiting) return;
+    stop();
+    onUse(use);
+  };
+  const onInput = () => finish("input");
+  const onVisibility = () => {
+    if (timer) clearTimeout(timer);
+    timer = doc.visibilityState === "visible" ? setTimeout(() => finish("visible"), visibleMs) : null;
+  };
+  // Input that came before the wait started counts too.
+  if ((target.navigator as (Navigator & { userActivation?: { hasBeenActive?: boolean } }) | undefined)?.userActivation?.hasBeenActive) {
+    onUse("input");
+    return () => {};
+  }
+  for (const type of PAGE_USE_EVENTS) target.addEventListener(type, onInput, { capture: true, passive: true });
+  doc.addEventListener("visibilitychange", onVisibility);
+  onVisibility();
+  return stop;
 }
 
 /** Reports what escapes React: errors thrown outside a render, and promise rejections nobody handled. */

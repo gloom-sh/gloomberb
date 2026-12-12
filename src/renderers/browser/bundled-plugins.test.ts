@@ -146,10 +146,11 @@ test("a plugin evaluation error does not retry or reload the page", async () => 
   expect(entries[0]?.error).toBe("Initialization failed");
 });
 
-test("the crash report carries the request's retry key even if the import error omits the URL", async () => {
+test("a failed download is reported with its retry key once someone uses the page", async () => {
   const reloadHost = navigation();
   const messages: string[] = [];
   const requests: string[] = [];
+  const waiting: ((use: "input" | "visible") => void)[] = [];
   const stop = installCrashReporter({
     surface: "web",
     isEnabled: () => true,
@@ -160,18 +161,25 @@ test("the crash report carries the request's retry key even if the import error 
     await loadWebBundledPlugins([bundle], {
       retryDelayMs: 0,
       reloadHost,
+      pageInUse: (onUse) => { waiting.push(onUse); },
       async load(url) {
         requests.push(url);
+        // Safari's wording, which leaves out the URL.
         throw new TypeError("Importing a module script failed.");
       },
     });
     await flushCrashReports({ timeoutMs: 500 });
+    // A crawler closes the page here.
+    expect(messages).toEqual([]);
 
+    expect(waiting).toHaveLength(1);
+    waiting[0]!("input");
+    await flushCrashReports({ timeoutMs: 500 });
     const retryKey = requests[1]?.split("?")[1];
     expect(retryKey).toMatch(/^retry=r[a-z0-9]+$/);
     expect(messages).toHaveLength(1);
     expect(messages[0]).toContain(`bundle a8be1785ab5f4c20; ${retryKey}; browser=`);
-    expect(messages[0]).toMatch(/; os=[^;]+; automation=not-detected\]$/);
+    expect(messages[0]).toMatch(/; os=[^;]+; automation=not-detected; use=input\]$/);
   } finally {
     stop();
   }
