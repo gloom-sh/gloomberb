@@ -1,5 +1,5 @@
 import { Box, Input, Span, Text, TextAttributes, useUiCapabilities, useUiHost, type InputRenderable } from "../../ui";
-import { useEffect, useLayoutEffect, useRef, useState, type ComponentType, type RefObject } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type ComponentType, type ReactNode, type RefObject } from "react";
 import { placeInputCaret } from "../../ui/host";
 import { useThemeColors } from "../../theme/theme-context";
 import { placeholderText } from "../../theme/colors";
@@ -78,7 +78,9 @@ export interface TextFieldProps {
    * with a tight label gap, for dialogs a user fills in rather than dense pane
    * chrome. Terminal hosts have one cell height and ignore it.
    */
-  size?: "default" | "comfortable";
+  size?: "default" | "comfortable" | "large";
+  /** Desktop and web only. An inline hint or control at the end of the field. */
+  trailing?: ReactNode;
   backgroundColor?: string;
   textColor?: string;
   placeholderColor?: string;
@@ -160,6 +162,7 @@ function TextFieldControl({
   autoComplete,
   variant = "default",
   size = "default",
+  trailing,
   backgroundColor,
   textColor,
   placeholderColor,
@@ -216,6 +219,7 @@ function TextFieldControl({
         autoComplete={autoComplete}
         variant={variant}
         size={size}
+        trailing={trailing}
         backgroundColor={backgroundColor}
         textColor={textColor}
         placeholderColor={placeholderColor}

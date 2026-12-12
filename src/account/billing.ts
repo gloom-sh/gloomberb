@@ -29,8 +29,9 @@ function planPrices(pricing: CloudPricing | null | undefined, plan: PaidCloudPla
 }
 
 /** An amount in cents with its period: "$99/mo", "$899/yr". */
-function formatPeriodPrice(cents: number, interval: CloudBillingInterval): string {
+function formatPeriodPrice(cents: number, interval: CloudBillingInterval, long = false): string {
   const amount = formatUsdCents(cents);
+  if (long) return interval === "year" ? tf("{amount}/year", { amount }) : tf("{amount}/month", { amount });
   return interval === "year" ? tf("{amount}/yr", { amount }) : tf("{amount}/mo", { amount });
 }
 
@@ -42,9 +43,10 @@ export function formatCloudPrice(
   pricing: CloudPricing | null | undefined,
   interval: CloudBillingInterval = "month",
   plan: PaidCloudPlan = "pro",
+  period: "short" | "long" = "short",
 ): string {
   const prices = planPrices(pricing, plan) ?? LIST_PRICES[plan];
-  return formatPeriodPrice((interval === "year" ? prices.yearly : prices.monthly).amount, interval);
+  return formatPeriodPrice((interval === "year" ? prices.yearly : prices.monthly).amount, interval, period === "long");
 }
 
 /**

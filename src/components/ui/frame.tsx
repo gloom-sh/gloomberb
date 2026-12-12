@@ -95,6 +95,7 @@ export function fitDialogWidth(columns: number): string {
 
 export interface DialogFrameProps {
   title: string;
+  titleColor?: string;
   /** Muted line under the title. */
   subtitle?: string;
   children: ReactNode;
@@ -115,14 +116,14 @@ export interface DialogFrameProps {
   shrinkable?: boolean;
 }
 
-export function DialogFrame({ title: rawTitle, subtitle, children, footer: rawFooter, desktopFooter, showTitleDivider = false, onClose, shrinkable }: DialogFrameProps) {
+export function DialogFrame({ title: rawTitle, titleColor, subtitle, children, footer: rawFooter, desktopFooter, showTitleDivider = false, onClose, shrinkable }: DialogFrameProps) {
   const title = t(rawTitle);
   const footer = rawFooter === undefined ? undefined : t(rawFooter);
   const colors = useThemeColors();
   const HostDialogFrame = useUiHost().DialogFrame as ComponentType<DialogFrameProps> | undefined;
   if (HostDialogFrame) {
     return (
-      <HostDialogFrame title={title} subtitle={subtitle} footer={footer} desktopFooter={desktopFooter} showTitleDivider={showTitleDivider} onClose={onClose} shrinkable={shrinkable}>
+      <HostDialogFrame title={title} titleColor={titleColor} subtitle={subtitle} footer={footer} desktopFooter={desktopFooter} showTitleDivider={showTitleDivider} onClose={onClose} shrinkable={shrinkable}>
         {children}
       </HostDialogFrame>
     );
@@ -132,7 +133,7 @@ export function DialogFrame({ title: rawTitle, subtitle, children, footer: rawFo
     <Box flexDirection="column">
       <Box height={1} flexDirection="row">
         <Box flexGrow={1} flexShrink={1} overflow="hidden">
-          <Text fg={colors.text} attributes={TextAttributes.BOLD}>{title}</Text>
+          <Text fg={titleColor ?? colors.text} attributes={TextAttributes.BOLD}>{title}</Text>
         </Box>
         {onClose && <IconButton icon="close" label="Close" onPress={() => onClose()} />}
       </Box>

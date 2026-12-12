@@ -1004,6 +1004,11 @@ button, [data-gloom-interactive="true"] { cursor: pointer; }
   padding: 0;
   box-shadow: var(--gloom-elevation);
 }
+/* Let the plan and the credentials share one column, even on a phone. */
+.gloom-dialog:has([data-gloom-role="plan-offer"]) {
+  width: min(calc(45 * var(--cell-w)), 100vw - 2 * var(--gloom-space-md));
+  max-width: calc(100vw - 2 * var(--gloom-space-md));
+}
 .gloom-popover-anchor {
   display: inline-flex;
   min-width: 0;
