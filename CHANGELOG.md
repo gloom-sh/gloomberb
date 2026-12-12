@@ -21,8 +21,8 @@ How to edit this file (update it in the release commit):
 
 - **A faster app that keeps your workspace.** Desktop starts about a third faster on Mac and uses less memory; panes opened in two terminal sessions both stay saved. (0.20.0, 0.20.22)
 - **Import positions from your broker's export.** For brokers Gloom does not sync, in the app or the CLI, with US, European and Asian broker files read as exported, and the base currency set in the app. (0.20.2, 0.20.26, 0.20.30)
-- **Your tickers at a glance.** Catch up on price moves, alerts and earnings since your last visit. During a trial, open the full list and pick a company. On desktop, open its last earnings call from below the chart. Watchlists take named groups and the header follows any market. (0.20.3, 0.20.16, 0.20.27, 0.20.31, 0.20.32)
-- **Ask Gloom shows its sources, asks before it acts, and gets its own tab.** Every figure links to its data, it asks before it presses a button, and on desktop its tab is there by default, with live panes in its answers. (0.20.2, 0.20.4, 0.20.27, 0.20.30)
+- **Your tickers at a glance.** Follow a company from Overview and catch up on price moves, alerts and earnings since your last visit. Open the full recap during a trial or the last earnings call from Overview. Watchlists take named groups. (0.20.3, 0.20.16, 0.20.27, 0.20.31, 0.20.32, 0.20.33)
+- **Ask Gloom shows its sources and asks before it acts.** Ask what drove a revenue change from Overview. On desktop, Ask has its own tab with live panes in its answers. (0.20.2, 0.20.4, 0.20.27, 0.20.30, 0.20.33)
 - **Asian exchange filings, live.** `DISC` streams disclosures from Hong Kong, Japan, China and more, with English summaries. (0.20.24)
 
 ## 0.19: Option strategy screens, a deeper EQS, and panes that stack as tabs
