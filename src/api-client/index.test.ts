@@ -219,6 +219,8 @@ test("billing requests name the plan, and the cancel flow reads its Plus offer",
   try {
     setLanguage("en");
     await apiClient.createCloudCheckout(undefined, "year", "plus");
+    await apiClient.checkCloudTrial("original");
+    await apiClient.retryCloudTrial("original");
     await apiClient.switchCloudPlan("pro");
     await apiClient.switchCloudPlan("plus", { reason: "too_expensive", comment: "  too much for me  " });
     expect((await apiClient.getCloudRetentionOffer()).plusOffer).toEqual({ amount: 2900, interval: "month" });
@@ -232,6 +234,8 @@ test("billing requests name the plan, and the cancel flow reads its Plus offer",
   }
   expect(sent).toEqual([
     { path: "/stripe/checkout", body: { interval: "year", lang: "en", plan: "plus" } },
+    { path: "/stripe/cloud/trial-check", body: { sessionId: "original" } },
+    { path: "/stripe/cloud/trial-check/retry", body: { sessionId: "original" } },
     { path: "/stripe/subscription/plan", body: { plan: "pro", source: "plans" } },
     { path: "/stripe/subscription/plan", body: { plan: "plus", source: "cancel_flow", reason: "too_expensive", comment: "too much for me" } },
   ]);

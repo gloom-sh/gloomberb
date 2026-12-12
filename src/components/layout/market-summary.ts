@@ -1,4 +1,5 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useMinuteClock } from "../../react/minute-clock";
+import { useEffect, useMemo, useRef } from "react";
 import { priceColor, type ThemeColors } from "../../theme/colors";
 import { useThemeColors } from "../../theme/theme-context";
 import { useAppVisible } from "../../state/app/activity";
@@ -302,24 +303,6 @@ function quoteEntryAnswered(entry: QueryEntry<Quote> | null | undefined): boolea
 function usableEntryQuote(entry: QueryEntry<Quote> | null | undefined): Quote | null {
   const quote = entry ? resolveEntryValue(entry) : null;
   return isUsableHeaderQuote(quote) ? quote : null;
-}
-
-/** The market's local minute, so its countdown and state turn over on the minute. */
-function useMinuteClock(active: boolean): number {
-  const [now, setNow] = useState(Date.now());
-  useEffect(() => {
-    if (!active) return;
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    const tick = () => {
-      const at = Date.now();
-      // Back from hidden, the clock catches up; within the same minute nothing renders.
-      setNow((previous) => Math.floor(previous / MS_PER_MINUTE) === Math.floor(at / MS_PER_MINUTE) ? previous : at);
-      timer = setTimeout(tick, MS_PER_MINUTE - (at % MS_PER_MINUTE) + 50);
-    };
-    tick();
-    return () => { if (timer) clearTimeout(timer); };
-  }, [active]);
-  return now;
 }
 
 export function useMarketSummary(): MarketSummary {

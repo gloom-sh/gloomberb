@@ -28,7 +28,6 @@ interface CloudUpgradeOptions {
   recordIntent?: boolean;
   sheet?: boolean;
   onOpening?: () => void;
-  reason?: string;
 }
 
 function recordUpgradeIntent(placement: string | undefined): void {
@@ -103,20 +102,21 @@ async function openCheckoutWithHandoff(
   rendererHost: Pick<RendererHost, "openExternal">,
   options: CloudUpgradeOptions,
 ): Promise<void> {
-  const target = apiClient.createCloudCheckout(cloudUpgradeReturnTo(), options.interval ?? "month", options.plan ?? "pro")
-    .then((checkout): CheckoutHandoffTarget => {
-      const url = checkoutBrowserUrl(checkout);
-      return {
-        url,
-        link: checkout.link ?? null,
-        opened: rendererHost.openExternal(url).then((result) => result !== false, logFailure("cloud.upgrade", "Open checkout in the browser failed", false)),
-      };
-    });
-  void promptCheckoutHandoff(dialog, target, options.plan ?? "pro");
+  const open = (checkout: Awaited<ReturnType<typeof apiClient.createCloudCheckout>>): CheckoutHandoffTarget => {
+    const url = checkoutBrowserUrl(checkout);
+    return {
+      url,
+      link: checkout.link ?? null,
+      trialSessionId: checkout.trialSessionId,
+      opened: rendererHost.openExternal(url).then((result) => result !== false, logFailure("cloud.upgrade", "Open checkout in the browser failed", false)),
+    };
+  };
+  const target = apiClient.createCloudCheckout(cloudUpgradeReturnTo(), options.interval ?? "month", options.plan ?? "pro").then(open);
+  void promptCheckoutHandoff(dialog, target, options.plan ?? "pro", open);
   await (await target).opened;
 }
 
-const CLOUD_UPGRADE_OPTION_KEYS: ReadonlyArray<keyof CloudUpgradeOptions> = ["plan", "placement", "interval", "recordIntent", "sheet", "onOpening", "reason"];
+const CLOUD_UPGRADE_OPTION_KEYS: ReadonlyArray<keyof CloudUpgradeOptions> = ["plan", "placement", "interval", "recordIntent", "sheet", "onOpening"];
 
 function isCloudUpgradeOptions(value: unknown): value is CloudUpgradeOptions {
   return !!value && typeof value === "object" && CLOUD_UPGRADE_OPTION_KEYS.some((key) => key in value);
@@ -160,7 +160,13 @@ export async function runCloudUpgrade(context: CloudUpgradeActionContext, option
       if (hasUpgradePlan(checkout.plan)) return;
       continueUpgrade({ ...checkout, recordIntent: false });
     };
-    if (requestAuthDialog({ mode: "signup", placement: checkout.placement ? `upgrade-${checkout.placement}` : "upgrade", onSignedIn: continueSignedIn, checkout: true, ...(checkout.reason ? { reason: checkout.reason } : {}) })) {
+    if (requestAuthDialog({
+      mode: "signup",
+      placement: checkout.placement ? `upgrade-${checkout.placement}` : "upgrade",
+      onSignedIn: continueSignedIn,
+      checkout: true,
+      offer: { plan: checkout.plan ?? "pro", placement: checkout.placement, interval: checkout.interval },
+    })) {
       if (checkout.recordIntent !== false) recordUpgradeIntent(checkout.placement);
       return;
     }
@@ -182,6 +188,7 @@ export async function runCloudUpgrade(context: CloudUpgradeActionContext, option
   if (isCloudUpgradeBlocked("checkout")) return;
   const choice = await promptCloudUpgrade(dialog, {
     plan: checkout.plan,
+    placement: checkout.placement,
     interval: checkout.interval,
     viewportWidth: getViewportWidth(),
   });

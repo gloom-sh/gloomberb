@@ -311,6 +311,26 @@ describe("the Since Last Visit strip", () => {
     expect(named("not a log")).toEqual([]);
   });
 
+  test("a long absence reloads only the returning account's saved prices", () => {
+    let now = at("09:00");
+    let last: VisitBaseline | null = null;
+    const tracker = new VisitTracker({ load: () => last, save: (visit) => { last = visit; }, clear: () => {} }, { now: () => now });
+    tracker.begin("local");
+    tracker.setPresent(true);
+    tracker.allowSaving();
+    tracker.observe("aapl", { symbol: "AAPL", price: 200, currency: "USD", basis: "per-unit", venue: "NASDAQ", at: now });
+    tracker.setPresent(false);
+    const hour = 60 * 60_000;
+    now += hour - 1;
+    expect(tracker.resumeAfter("local", hour)).toBe(false);
+    now++;
+    expect(tracker.resumeAfter("other", hour)).toBe(false);
+    expect(tracker.resumeAfter("local", hour)).toBe(true);
+    expect(tracker.begin("local")?.observations.aapl?.price).toBe(200);
+    expect(tracker.resumeAfter("local", hour)).toBe(false);
+    tracker.stop();
+  });
+
   test("a visit with no price saves when it was, and leaves the last visit's prices while one is still to compare with", () => {
     let now = at("14:00");
     const saved: VisitBaseline[] = [];

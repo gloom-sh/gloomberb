@@ -1,3 +1,6 @@
+import { getSharedRegistry } from "../../../registry";
+import { usePlanAccess } from "../../../../api-client/plan-access";
+import { useCloudPromptsActive } from "../../../cloud-prompts";
 import { stockConnectListing, StockConnectSection } from "./overview/stock-connect";
 import { TrendingSummary } from "../../alt-data/attention/trending";
 import { fundFactOverviewFields } from "../../filings/sec/fund-facts";
@@ -190,6 +193,39 @@ export function OverviewTab(props: OverviewTabProps) {
 /** Where a fund's facts open: the ETF function, its facts over its filings. */
 const FUND_FACTS_LINK: OverviewFunctionLink = { name: "Fund Facts", templateId: "sec-etf-pane" };
 
+/** Questions open the existing listing-bound functions. Coverage, previews
+ * and access stay with those panes, including the free routes they offer. */
+function CompanyQuestions({ onOpen, us, width, inline }: {
+  inline: boolean;
+  onOpen: (link: OverviewFunctionLink) => void;
+  us: boolean;
+  width: number;
+}) {
+  const registry = getSharedRegistry();
+  const disabled = useAppSelector((state) => state.config.disabledPlugins);
+  const prompts = useCloudPromptsActive();
+  const { hasProAccess } = usePlanAccess();
+  if (!prompts && !hasProAccess) return null;
+  const compact = width < 46;
+  const questions = [
+    { name: "Call highlights", templateId: "earnings-calls-pane", question: compact ? t("What changed on the call?") : t("What changed on the last earnings call?") },
+    ...(us ? [{ name: "Unusual options", templateId: "scanner-flow-pane", question: compact ? t("Unusual options activity?") : t("Where is options activity unusual?") }] : []),
+    { name: "Suppliers", templateId: "supply-chain-pane", question: compact ? t("Which suppliers rely on it?") : t("Which suppliers depend on this company?") },
+  ].filter(({ templateId }) => !registry || (registry.paneTemplates?.has(templateId) && !registry.getDisabledPaneTemplateOwner?.(templateId, disabled)));
+  if (!questions.length) return null;
+  return (
+    <Box flexDirection={inline ? "row" : "column"} gap={inline ? 1 : 0} alignItems={inline ? "center" : "stretch"}>
+      {inline ? !hasProAccess && <Text fg={colors.textDim}>Pro</Text>
+        : <SectionHeading title={hasProAccess ? t("Company research") : t("Company research · Pro")} />}
+      <PaneLinkMenu>
+        {questions.map(({ question, ...link }) => (
+          <FunctionLinkRow key={link.templateId} link={link} question={question} inline={inline} onOpen={onOpen} />
+        ))}
+      </PaneLinkMenu>
+    </Box>
+  );
+}
+
 function ResolvedOverviewTab({
   width, height, focused = false, ticker, financials, beta, onOpenChart, onOpenFunction, onOpenListing, perpetuals, perpetualMarkets, news, coin, dividend, ah = null, boardLot = null, otherListings = [], tax = null,
   chartScale: chartScaleChoice = "auto", onChartScaleChange,
@@ -311,6 +347,12 @@ function ResolvedOverviewTab({
     : [];
 
   const contentWidth = Math.max((width || Math.floor(termWidth * 0.5)) - (fractionalViewport ? 2 : 4), 20);
+  // A short pane puts one line of actions above the chart. A taller pane
+  // has room for the full questions below it, with larger tap targets.
+  const inlineResearch = contentWidth >= 57 && (height ?? 0) < 34;
+  const research = onOpenFunction && instrumentKind === "equity" && !quote?.delisting && !perpetuals
+    ? <CompanyQuestions onOpen={onOpenFunction} us={mayBeUsEquityOrFundTicker(ticker)} width={contentWidth} inline={inlineResearch} />
+    : null;
   const chartWidth = contentWidth;
   const yieldIndex = isYieldIndexSymbol(quote?.symbol ?? ticker.metadata.ticker);
   const hasHistory = (financials?.priceHistory?.length ?? 0) > 2;
@@ -827,6 +869,7 @@ function ResolvedOverviewTab({
         )}
 
         <ResearchTradeActions focused={focused} />
+        {inlineResearch && research}
         {hasHistory && (
           <Box
             onMouseDown={onOpenChart
@@ -841,7 +884,7 @@ function ResolvedOverviewTab({
           >
             <CompositeChart
               width={chartWidth}
-              height={10}
+              height={inlineResearch && research ? 8 : 10}
               focused={false}
               interactive={false}
               series={[priceSeries]}
@@ -851,6 +894,8 @@ function ResolvedOverviewTab({
             />
           </Box>
         )}
+
+        {!inlineResearch && research}
 
         {hasPerformance && (
           <Box flexDirection="column">

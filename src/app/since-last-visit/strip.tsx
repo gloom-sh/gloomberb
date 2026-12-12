@@ -1,4 +1,8 @@
 import { useEffect, useMemo, useState } from "react";
+import { usePlanAccess } from "../../api-client/plan-access";
+import { choiceDialog } from "../../components/ui/choice-dialog";
+import { useDialog } from "../../ui/dialog";
+import { logFailure } from "../../utils/log-failure";
 import { Box, Text, useActionShortcut, useUiCapabilities } from "../../ui";
 import { Button, terminalButtonColumns } from "../../components/ui/button";
 import { TickerBadge } from "../../components/ticker/badge";
@@ -70,6 +74,8 @@ export function SinceLastVisitStrip({ strip }: { strip: SinceLastVisit }) {
   const colors = useThemeColors();
   const { nativePaneChrome = false } = useUiCapabilities();
   const { width } = useViewport();
+  const dialog = useDialog();
+  const { isTrialActive } = usePlanAccess();
   const dismissKey = useActionShortcut("notification-dismiss");
   // The chip under the pointer says its price, as ticker chips do.
   const [hovered, setHovered] = useState<string | null>(null);
@@ -87,12 +93,36 @@ export function SinceLastVisitStrip({ strip }: { strip: SinceLastVisit }) {
     return percent == null ? [] : [{ kind: "move", key: `move:${item.move.key}`, item, percent, quote }];
   });
   const first = chips[0]?.item ?? null;
+  const when = recap ? formatVisitTime(recap.seenAt, now) : "";
+  const openRecap = () => {
+    // Capture the displayed prices at the press, so the reader can review
+    // and select a row without ticks changing the order under the cursor.
+    choiceDialog(dialog, {
+      title: tf("What changed since {time}?", { time: when }),
+      choices: chips.map((chip) => {
+        if (chip.kind === "named") return {
+          id: chip.key,
+          label: chip.item.kind === "alert" ? chip.item.alert.rule : chip.text,
+          group: chip.item.kind === "alert" ? t("Alerts") : t("Earnings"),
+        };
+        return {
+          id: chip.key, label: chip.item.move.symbol,
+          group: t("Watchlists and holdings"),
+          detail: `${chip.percent > 0 ? "+" : ""}${chip.percent.toFixed(2)}%`,
+          color: chip.percent > 0 ? colors.positive : chip.percent < 0 ? colors.negative : colors.text,
+        };
+      }),
+    }).then((key) => {
+      const match = chips.find((chip) => chip.key === key);
+      if (match) strip.open(match.item);
+    }).catch(logFailure("since-last-visit", "Open recap failed"));
+  };
 
   useEffect(() => {
     if (!first) return;
     strip.noteShown();
-    return bindSinceLastVisitKeys({ open: () => strip.open(first), dismiss: strip.hide });
-  }, [first, strip]);
+    return bindSinceLastVisitKeys({ open: isTrialActive ? openRecap : () => strip.open(first), dismiss: strip.hide });
+  }, [first, isTrialActive, openRecap, strip]);
   // Everything it named is gone (a move stopped comparing, a rule was re-armed): nothing is left to say.
   const exhausted = !!recap && chips.length === 0;
   useEffect(() => {
@@ -101,9 +131,9 @@ export function SinceLastVisitStrip({ strip }: { strip: SinceLastVisit }) {
 
   if (!recap || chips.length === 0) return null;
 
-  const when = formatVisitTime(recap.seenAt, now);
-  const fullLead = tf("Since your last visit, {time}", { time: when });
-  const shortLead = tf("Since {time}", { time: when });
+  const fullLead = isTrialActive ? tf("What changed since your last visit? ({count})", { count: chips.length })
+    : tf("Since your last visit, {time}", { time: when });
+  const shortLead = isTrialActive ? tf("Changes ({count})", { count: chips.length }) : tf("Since {time}", { time: when });
   const hideButton = { label: "Hide", compact: true, shortcut: dismissKey || undefined } as const;
   const bareHideButton = { label: "Hide", compact: true } as const;
   const turnOffButton = { label: "Turn off", compact: true } as const;
@@ -174,7 +204,10 @@ export function SinceLastVisitStrip({ strip }: { strip: SinceLastVisit }) {
       paddingX={nativePaneChrome ? undefined : 1}
     >
       <Box flexShrink={0} paddingRight={nativePaneChrome ? undefined : STRIP_GAP}>
-        <Text fg={colors.textDim}>{fit.lead}</Text>
+        {isTrialActive ? (
+          <Button label={fit.lead} compact variant="secondary" title={tf("Review changes since {time}", { time: when })}
+            stopPropagation onPress={openRecap} />
+        ) : <Text fg={colors.textDim}>{fit.lead}</Text>}
       </Box>
       <Box
         flexDirection="row"

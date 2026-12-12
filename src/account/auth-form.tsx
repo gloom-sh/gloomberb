@@ -40,6 +40,7 @@ export interface AuthFormProps {
   onRefused?: (mode: AccountMode, error: unknown) => void;
   /** Extra actions below the buttons, e.g. the gate's QR alternative. */
   footer?: ReactNode;
+  reviewingPlan?: boolean;
   /** Whether anything is typed in it, so a dialog holding it closes on a stray click only while nothing would be lost. */
   onTypedChange?: (typed: boolean) => void;
 }
@@ -53,6 +54,7 @@ export function AuthForm({
   onSubmit,
   onRefused,
   footer,
+  reviewingPlan,
   onTypedChange,
 }: AuthFormProps) {
   useAppLanguage();
@@ -172,6 +174,7 @@ export function AuthForm({
         label={t("Email")}
         value={email}
         placeholder="email@example.com"
+        size={reviewingPlan ? "comfortable" : undefined}
         inputRef={emailInputRef}
         focused={activeField === "email" && !submitting}
         width={rowWidth}
@@ -204,6 +207,7 @@ export function AuthForm({
           />
         </Box>
         <TextField
+          size={reviewingPlan ? "comfortable" : undefined}
           inputRef={passwordInputRef}
           value={password}
           placeholder={mode === "signup" ? t("At least 8 characters") : t("Your password")}
@@ -234,11 +238,12 @@ export function AuthForm({
             {tf("Reset link sent to {email}. Check your inbox.", { email: email.trim() })}
           </Text>
         ) : mode === "signup" ? (
-          <Text fg={colors.textMuted} wrapText>{t("We'll email you a verification link.")}</Text>
+          <Text fg={colors.textMuted} wrapText>{reviewingPlan ? t("Confirm your email, then review the plan.") : t("We'll email you a verification link.")}</Text>
         ) : null}
       </Box>
-      <Box flexDirection="row" justifyContent="space-between" width={rowWidth}>
+      <Box flexDirection={reviewingPlan && mode === "signup" ? "column-reverse" : "row"} justifyContent="space-between" width={rowWidth}>
         <Button stopPropagation
+          height={nativePaneChrome && reviewingPlan ? 2 : 1}
           label={switchToLogin || mode === "signup" ? t("Log in instead") : t("Sign up instead")}
           variant="ghost"
           disabled={submitting}
@@ -246,8 +251,9 @@ export function AuthForm({
           onPress={() => switchMode(mode === "login" ? "signup" : "login")}
         />
         <Button stopPropagation
-          label={mode === "login" ? t("Log In") : t("Create Account")}
+          label={mode === "login" ? t("Log In") : reviewingPlan ? t("Create account & continue") : t("Create Account")}
           variant="primary"
+          height={nativePaneChrome && reviewingPlan ? 2 : 1}
           disabled={submitting}
           onPress={submit}
         />

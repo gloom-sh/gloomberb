@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { usePlanAccess } from "../../api-client/plan-access";
 import { apiClient } from "../../api-client";
 import type { AppPluginStateStorePort } from "../../core/app-service-ports";
 import { t } from "../../i18n";
@@ -243,6 +244,7 @@ export function useSinceLastVisit({
 }: UseSinceLastVisitOptions): SinceLastVisit {
   const dispatch = useAppDispatch();
   const getState = useAppGetState();
+  const { isTrialActive } = usePlanAccess();
   const enabled = useAppSelector((state) => state.config.sinceLastVisit !== false);
   const initialized = useAppSelector((state) => state.initialized);
   const portfolios = useAppSelector((state) => state.config.portfolios);
@@ -279,9 +281,15 @@ export function useSinceLastVisit({
     if (!enabled) tracker.forget();
   }, [enabled, tracker]);
 
+  const [visitNumber, setVisitNumber] = useState(0);
   useEffect(() => {
+    if (running && present && isTrialActive && tracker.resumeAfter(scope, MIN_AWAY_MS)) {
+      compared.current.delete(scope);
+      setShown(null);
+      setVisitNumber((value) => value + 1);
+    }
     tracker.setPresent(running && present);
-  }, [present, running, tracker]);
+  }, [isTrialActive, present, running, scope, tracker]);
 
   // The return: the last visit read once for this account, compared with the
   // quotes this session loads for it, before this visit may be written over it.
@@ -307,7 +315,11 @@ export function useSinceLastVisit({
       done = true;
       clearTimeout(timer);
       const now = Date.now();
-      const recap = recapSince(baseline, trackedRef.current, currentObservations(trackedRef.current, marketData, now), now);
+      // During a trial the reader can open the full list, even on quiet
+      // days when none of their companies moved a whole percent.
+      const current = currentObservations(trackedRef.current, marketData, now);
+      const recap = recapSince(baseline, trackedRef.current, current, now,
+        isTrialActive ? { minPercent: 0.01, limit: trackedRef.current.length } : undefined);
       const visit: VisitReturn = { scope, seenAt: baseline.seenAt, returnedAt, moves: recap?.moves ?? [] };
       compared.current.set(scope, visit);
       setShown(visit);
@@ -326,7 +338,7 @@ export function useSinceLastVisit({
       done = true;
       clearTimeout(timer);
     };
-  }, [marketData, running, scope, tracker]);
+  }, [isTrialActive, marketData, running, scope, tracker, visitNumber]);
 
   // This visit's prices: whatever quotes the app has for the tracked listings,
   // read when they change while the user is in the app.

@@ -119,6 +119,19 @@ export class VisitTracker {
     return this.previous;
   }
 
+  /** A long absence with the window left open is a new visit too.
+   * Forget the in-memory comparison before any new quotes are observed.
+   * Leaving already flushed this account's baseline to the local store. */
+  resumeAfter(scope: string, awayMs: number): boolean {
+    if (this.scope !== scope || this.present || !this.saving || this.lastPresentAt === null
+      || this.now() - this.lastPresentAt < awayMs) return false;
+    this.saver.cancel();
+    this.scope = null;
+    this.saving = false;
+    this.begin(scope);
+    return true;
+  }
+
   /** Whether the user is in the app; leaving writes the visit. */
   setPresent(present: boolean): void {
     if (present === this.present) return;

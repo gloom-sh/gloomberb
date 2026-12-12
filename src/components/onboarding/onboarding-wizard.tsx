@@ -1,3 +1,4 @@
+import { planPitch } from "../../account/upgrade-pitch";
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { recordResearchActivity, type ResearchActivity } from "../../api-client/research-activity";
 import type { PaidCloudPlan } from "../../api-client";
@@ -21,7 +22,7 @@ import { t, tf } from "../../i18n";
 import { useAppLanguage } from "../../i18n/react";
 import type { PluginRegistry } from "../../plugins/registry";
 import { formatCloudPrice, monthsFreeYearly } from "../../account/billing";
-import { planFeatureRows, planPitch, proStepCopy } from "../../account/upgrade-dialog";
+import { planFeatureRows, proStepCopy } from "../../account/upgrade-dialog";
 import { Button, Prose, SegmentedControl, terminalButtonColumns } from "../ui";
 import { AccountStep, PortfolioStep } from "./onboarding-steps";
 import { tuiPositionsPanelRows } from "./portfolio-step/positions-panel";

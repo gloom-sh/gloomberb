@@ -219,6 +219,12 @@ interface GloomApiClient
     MappedSubApi<CloudApiSocket, typeof SOCKET_METHOD_MAP>,
     MappedSubApi<CloudNotesApi, typeof NOTES_METHOD_MAP> {}
 
+type CloudCheckout = { url: string; link?: string; trialSessionId?: string };
+
+type TrialCheck =
+  | { state: "checking" | "none" | "started" | "trial_unavailable" }
+  | { state: "declined" | "limited"; reason: string };
+
 class GloomApiClient {
   private currentUser: AuthUser | null = null;
   /** Local user/credential binding, masked until verified and never serialized. */
@@ -766,12 +772,21 @@ class GloomApiClient {
     returnTo?: string,
     interval: "month" | "year" = "month",
     plan: PaidCloudPlan = "pro",
-  ): Promise<{ url: string; link?: string }> {
-    return this.request<{ url: string; link?: string }>("/stripe/checkout", {
+  ): Promise<CloudCheckout> {
+    return this.request<CloudCheckout>("/stripe/checkout", {
       method: "POST",
       // Pro is what a server from before Plus sells whatever it is sent, so it is left unsaid.
       body: JSON.stringify({ returnTo, interval, lang: getLanguage(), ...(plan === "plus" ? { plan } : {}) }),
     });
+  }
+
+  async checkCloudTrial(sessionId: string): Promise<TrialCheck> {
+    return this.request("/stripe/cloud/trial-check", { method: "POST", body: JSON.stringify({ sessionId }) });
+  }
+
+  /** The server rechecks ownership, the decline, trial eligibility and the retry cap. */
+  async retryCloudTrial(sessionId: string): Promise<CloudCheckout> {
+    return this.request("/stripe/cloud/trial-check/retry", { method: "POST", body: JSON.stringify({ sessionId }) });
   }
 
   /**

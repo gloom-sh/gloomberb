@@ -2,7 +2,7 @@
  * What follows "Start free trial": checkout opens in the browser, and this dialog says so, keeps the
  * way back to it and waits for the plan to arrive.
  */
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { apiClient, type PaidCloudPlan } from "../api-client";
 import { ApiRequestError } from "../api-client/errors";
 import { cloudTier, usePlanAccess, type PlanAccessUser } from "../api-client/plan-access";
@@ -28,6 +28,7 @@ export interface CheckoutHandoffTarget {
   url: string;
   /** A short link to the same checkout, to read or scan; null when the server sent none. */
   link: string | null;
+  trialSessionId?: string;
   /** Settles false when no browser could be opened from here. */
   opened: Promise<boolean>;
 }
@@ -76,31 +77,45 @@ function handoffStatus(target: { url: string } | null, plan: CheckoutHandoffPlan
   return { text: t("Waiting for checkout..."), color: colors.textDim };
 }
 
+type OpenCheckout = (checkout: Awaited<ReturnType<typeof apiClient.createCloudCheckout>>) => CheckoutHandoffTarget;
+type Refusal = { state: "declined" | "limited" | "trial_unavailable"; reason: string };
+
 function CheckoutHandoffDialog({
   resolve,
   dismiss,
   target: pending,
   bought,
-}: PromptContext<true> & { target: Promise<CheckoutHandoffTarget>; bought: PaidCloudPlan }) {
+  open,
+}: PromptContext<true> & { target: Promise<CheckoutHandoffTarget>; bought: PaidCloudPlan; open?: OpenCheckout }) {
   useAppLanguage();
   const { nativePaneChrome } = useUiCapabilities();
   const { height: termHeight } = useViewport();
   const [target, setTarget] = useState<CheckoutHandoffTarget | null>(null);
+  const [refusal, setRefusal] = useState<Refusal | null>(null);
+  const [retrying, setRetrying] = useState(false);
+  const [retryError, setRetryError] = useState("");
+  const [owner] = useState(() => apiClient.getCurrentUser()?.id);
+  const mounted = useRef(false);
+  const busy = useRef(false);
+  useEffect(() => {
+    mounted.current = true;
+    return () => { mounted.current = false; };
+  }, []);
   // Null while the browser is still opening it; the button, link and QR show already.
   const [opened, setOpened] = useState<boolean | null>(null);
   // Re-renders when the account changes; the plan is read from the account itself.
   usePlanAccess();
-  const plan = checkoutHandoffPlan(apiClient.getCurrentUser());
+  const user = apiClient.getCurrentUser();
+  const plan = checkoutHandoffPlan(user);
+  useEffect(() => {
+    if (owner && owner !== user?.id) dismiss();
+  }, [dismiss, owner, user?.id]);
 
   useEffect(() => {
     let live = true;
     // A checkout that could not be created closes this; the caller opens the Cloud page.
     void pending.then(
-      (value) => {
-        if (!live) return;
-        setTarget(value);
-        void value.opened.then((result) => { if (live) setOpened(result); });
-      },
+      (value) => { if (live) setTarget(value); },
       () => { if (live) dismiss(); },
     );
     return () => {
@@ -109,13 +124,68 @@ function CheckoutHandoffDialog({
   }, [dismiss, pending]);
 
   useEffect(() => {
+    let live = true;
+    if (target) {
+      target.opened.then((result) => { if (live) setOpened(result); }).catch(logFailure("checkout", "Opening browser failed"));
+    }
+    return () => { live = false; };
+  }, [target]);
+
+  // A status response never grants access. Keep polling the profile too:
+  // the user may have recovered in the browser while this refusal is shown.
+  useEffect(() => {
+    const id = target?.trialSessionId;
+    if (!id || !owner || plan !== "waiting" || refusal) return;
+    let live = true;
+    const stopAt = Date.now() + POLL_FOR_MS;
+    const current = () => live && apiClient.getCurrentUser()?.id === owner;
+    const ask = () => { poll().catch(logFailure("checkout", "Checking trial failed")); };
+    const poll = async () => {
+      if (!current() || Date.now() > stopAt) return;
+      try {
+        const check = await apiClient.checkCloudTrial(id);
+        if (!current()) return;
+        if (check.state === "declined" || check.state === "limited") setRefusal(check);
+        if (check.state === "trial_unavailable") {
+          setRefusal({ state: check.state, reason: t("This account has already used its trial.") });
+        }
+        if (check.state !== "checking") return;
+      } catch (error) {
+        if (error instanceof ApiRequestError && error.status != null && error.status < 500) return;
+      }
+      if (current()) timer = setTimeout(ask, 15_000);
+    };
+    let timer = setTimeout(ask, POLL_MS);
+    return () => { live = false; clearTimeout(timer); };
+  }, [owner, plan, refusal, target]);
+
+  const retry = () => {
+    const id = target?.trialSessionId;
+    if (busy.current || !open || !id || !owner || owner !== apiClient.getCurrentUser()?.id || refusal?.state !== "declined" || plan !== "waiting") return;
+    busy.current = true;
+    setRetrying(true);
+    setRetryError("");
+    apiClient.retryCloudTrial(id).then((checkout) => {
+      if (!mounted.current || owner !== apiClient.getCurrentUser()?.id || checkoutHandoffPlan(apiClient.getCurrentUser()) !== "waiting") return;
+      setTarget(open(checkout));
+      setOpened(null);
+      setRefusal(null);
+    }).catch((error: unknown) => {
+      if (mounted.current) setRetryError(error instanceof ApiRequestError ? error.message : t("Could not open checkout. Try again."));
+    }).finally(() => {
+      busy.current = false;
+      if (mounted.current) setRetrying(false);
+    });
+  };
+
+  useEffect(() => {
     if (!target || plan !== "waiting") return;
     let live = true;
     let inFlight = false;
     const stopAt = Date.now() + POLL_FOR_MS;
     const timer = setInterval(() => {
       if (!live || inFlight) return;
-      if (Date.now() > stopAt || !apiClient.isSignedIn()) {
+      if (Date.now() > stopAt || !owner || apiClient.getCurrentUser()?.id !== owner) {
         clearInterval(timer);
         return;
       }
@@ -138,7 +208,7 @@ function CheckoutHandoffDialog({
       live = false;
       clearInterval(timer);
     };
-  }, [plan, target]);
+  }, [owner, plan, target]);
 
   const finish = useCallback(() => resolve(true), [resolve]);
   const arrived = plan === "pro" || plan === "plus";
@@ -152,12 +222,26 @@ function CheckoutHandoffDialog({
     if (event.name === "escape") {
       event.stopPropagation?.();
       dismiss();
-    } else if ((event.name === "enter" || event.name === "return") && arrived) {
+    } else if ((event.name === "enter" || event.name === "return") && (arrived || refusal?.state === "declined")) {
       event.stopPropagation?.();
-      finish();
+      if (arrived) finish();
+      else retry();
     }
   });
 
+  if (refusal && plan === "waiting" && user?.id === owner) {
+    const declined = refusal.state === "declined";
+    return (
+      <DialogFrame title={declined ? t("Your card was declined") : t("Trial could not start")}
+        subtitle={retryError || refusal.reason} onClose={dismiss}>
+        <DialogActions alignEnd wrap>
+          <Button label="Close" variant="secondary" shortcut="Esc" onPress={dismiss} />
+          {declined && open ? <Button label={retrying ? t("Opening checkout...") : t("Try another card")} disabled={retrying}
+            variant="primary" shortcut="Enter" onPress={retry} /> : null}
+        </DialogActions>
+      </DialogFrame>
+    );
+  }
   const title = t("Finish checkout in your browser");
   // Where nothing opened, the terminal host left the link it was given on the clipboard.
   const subtitle = !target || opened !== false
@@ -211,11 +295,12 @@ export async function promptCheckoutHandoff(
   target: Promise<CheckoutHandoffTarget>,
   /** The plan the checkout is for, which the dialog names while it waits. */
   bought: PaidCloudPlan = "pro",
+  open?: OpenCheckout,
 ): Promise<boolean> {
   const result = await dialog
     .prompt<true>({
       size: "full",
-      content: (context) => <CheckoutHandoffDialog {...context} target={target} bought={bought} />,
+      content: (context) => <CheckoutHandoffDialog {...context} target={target} bought={bought} open={open} />,
     })
     .catch(logFailure("account-upgrade", "Checkout hand-off failed", undefined));
   return result === true;
