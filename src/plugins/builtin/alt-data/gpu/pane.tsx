@@ -54,7 +54,7 @@ function GpuView({ width, height, focused, accessReady }: PaneProps & { accessRe
     : preview.error ? `No ${activeModel} rental prices to show.` : `No ${activeModel} rental prices have been observed yet.`;
   useAutoRefresh(resource.updatedAt, resource.load);
   useAutoRefresh(preview.updatedAt, preview.load);
-  usePaneRefreshKey(() => { resource.reload(); preview.reload(); }, { focused: focused && (tab === "board" || !data) });
+  usePaneRefreshKey(() => { resource.reload(); preview.reload(); }, { focused: focused && (tab === "board" || !data || (tab === "availability" && locked)) });
   const signIn = !data && (session.needsVerification || isCloudSessionRequired(resource.error));
   const notAvailable = !data && resource.error === GPU_NOT_AVAILABLE;
   usePaneStatusFooter({ registrationId: "gpu", loading: resource.loading || preview.loading, error: notAvailable || signIn ? null : resource.error ?? preview.error,
@@ -80,6 +80,7 @@ function GpuView({ width, height, focused, accessReady }: PaneProps & { accessRe
       empty={notAvailable} emptyTitle={GPU_NOT_AVAILABLE} subject="GPU rental prices">
       {data ? tab === "board" ? <GpuBoard rows={rows} settles={data.settles} models={models} asOf={data.asOf} model={activeModel} setModel={setModel} selectedId={selectedId} emptyTitle={emptyTitle}
         select={(row, open) => { setSelectedId(row.id); if (open) setTab("history"); }} {...body} />
+        : tab === "availability" && locked ? <PaneStatusBody empty emptyTitle="Hourly availability and forecast scores are available with Pro." />
         : tab === "history" || tab === "availability" ? <GpuHistory key={tab} availability={tab === "availability"} rows={rows} models={models} model={unknownModel ? "" : activeModel} setModel={setModel} selectedId={selectedId} onSelect={setSelectedId} reloadBoard={reloadBoard} {...body} />
           : tab === "changes" ? <GpuChanges models={models} model={unknownModel ? "" : activeModel} setModel={setModel} reloadBoard={reloadBoard} {...body} />
             : <GpuEquities board={rows} models={models} locked={locked} model={unknownModel ? "" : activeModel} setModel={setModel} reloadBoard={reloadBoard} {...body} /> : null}

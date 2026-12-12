@@ -57,7 +57,7 @@ function HistoryDetail({ row, peers, width, height, refreshVersion, availability
   const chart = useMemo(() => gpuHistoryChart(plotted, points, { selected: colors.textBright, marker: colors.warning }), [plotted, points, colors]);
   const viewport = useMemo(() => gpuHistoryViewport(chart), [chart]);
   const own = useMemo(() => points.filter((point) => `${point.source}:${point.skuKey}` === row.id).sort((a, b) => a.observedAt.localeCompare(b.observedAt)), [points, row.id]);
-  const study = useMemo(() => studyAvailability(availability ? own : []), [own, availability]);
+  const study = useMemo(() => studyAvailability(availability ? own.filter(p => p.region === row.region && p.gpuCount === row.gpuCount && p.basis === row.basis) : []), [own, availability, row]);
   const periods = useMemo(() => gpuPricePeriods(own), [own]);
   const refreshErrors = resource.data?.histories.map((history) => history.refreshError) ?? [];
   usePaneStatusFooter({ registrationId: "gpu:history", loading: resource.loading, stale: resource.data?.histories.some((history) => history.stale),
@@ -126,7 +126,7 @@ export function GpuHistory({ availability = false, rows, models: boardModels, mo
   const modelRows = useMemo(() => allRows.filter((row) => row.gpuModel === activeModel), [allRows, activeModel]);
   const refresh = useCallback(() => { reloadBoard(); setRefreshVersion(refreshVersion + 1); }, [reloadBoard, refreshVersion, setRefreshVersion]);
   const list = useSeriesList({ focused, items: ordered, getId: (row) => row.id, matchesQuery: gpuMatches,
-    selectedId, onSelect, reload: refresh, range: { value: basis, options: BASES, onChange: setBasis } });
+    selectedId, onSelect, reload: refresh, range: { value: basis, options: availability ? BASES.filter(b => b.value !== "reference") : BASES, onChange: setBasis } });
   const visibleIds = useMemo(() => new Set(list.visible.map((row) => row.id)), [list.visible]);
   const listRows = useMemo(() => buildSectionedRows(sections.map((section) => ({ label: section.label, items: section.rows.filter((row) => visibleIds.has(row.id)) })),
     (row) => row.id), [sections, visibleIds]);
@@ -148,6 +148,6 @@ export function GpuHistory({ availability = false, rows, models: boardModels, mo
     isNavigable={isSectionedItemRow} renderSectionHeader={renderSectionedRowHeader}
     renderCell={renderCell} emptyStateTitle="No series match." status={pending && !listRows.length ? { loading: true, subject: "GPU rental prices" } : undefined}
     renderDetail={(size) => list.selected ? <HistoryDetail availability={availability} key={list.selected.id} row={list.selected} peers={modelRows} refreshVersion={refreshVersion} {...size} />
-      : <PaneStatusBody empty emptyTitle={`No ${gpuBasisLabel(basis === "all" ? "list" : basis as GpuBasis)} series yet.`} />} />;
+      : <PaneStatusBody empty emptyTitle={availability ? "No hourly availability series for this selection." : `No ${gpuBasisLabel(basis === "all" ? "list" : basis as GpuBasis)} series yet.`} />} />;
 }
 
