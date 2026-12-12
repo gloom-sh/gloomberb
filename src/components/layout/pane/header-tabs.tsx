@@ -17,7 +17,7 @@ const useRegistrationEffect = typeof document === "undefined" ? useEffect : useL
 /** A pane's primary tab strip. */
 export type PaneHeaderTabsRegistration = Pick<
   TabsProps,
-  "tabs" | "activeValue" | "onSelect" | "focused" | "keyboardNavigation" | "paneMenu" | "onAdd" | "addLabel" | "onReorder" | "closeMode"
+  "tabs" | "dense" | "activeValue" | "onSelect" | "focused" | "keyboardNavigation" | "paneMenu" | "onAdd" | "addLabel" | "onReorder" | "closeMode"
 >;
 
 export interface PaneHeaderTabsContextValue {
@@ -89,6 +89,7 @@ function registrationSignature(registration: PaneHeaderTabsRegistration | null):
     registration.tabs.map((tab) => [tab.value, tab.label, tab.disabled === true, !!tab.onClose, tab.fg ?? "", tab.reorderable !== false, leadingSignature(tab.leading)]),
     registration.activeValue,
     registration.focused === true,
+    registration.dense === true,
     registration.keyboardNavigation !== false,
     !!registration.onAdd,
     registration.addLabel ?? "",

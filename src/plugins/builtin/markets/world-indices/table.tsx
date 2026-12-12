@@ -30,7 +30,7 @@ export function usesSessionText(width: number): boolean {
 export function createWorldIndexColumns(width: number): WorldIndexColumn[] {
   const statusWidth = usesSessionText(width) ? 9 : 1;
   const symbolWidth = width < 50 ? 7 : 8;
-  const priceWidth = width < 62 ? 11 : 15;
+  const priceWidth = width < 62 ? 10 : 15;
   const changeWidth = 12;
   const changePercentWidth = width < 62 ? 7 : 9;
   // An 8-char TIME SGT header over a 5-char time (or a 6-char "Sep 18" date): the shared table's floating-pane
@@ -50,7 +50,7 @@ export function createWorldIndexColumns(width: number): WorldIndexColumn[] {
     { id: "symbol", label: "INDEX", width: symbolWidth, align: "left" },
     // The leftover width lands here rather than being spread across the number
     // columns, which is what left a dead zone between NAME and LAST.
-    { id: "name", label: "NAME", width: width < 62 ? 8 : 12, align: "left", flexGrow: 1 },
+    { id: "name", label: "NAME", width: width < 62 ? 6 : 12, align: "left", flexGrow: 1 },
     ...trailing,
   ];
   return dropColumnsToFit(columns, width - 1, INDEX_DROP_ORDER.slice(0, 3));
@@ -120,7 +120,9 @@ export function renderWorldIndexCell(
         ? { text: `${NOT_IN_FEED} · ${entry.name}`, color: colors.textDim }
         // A quote that failed to load says so in a few words; its reason is under the table when selected.
         : failed ? { text: `no quote · ${entry.name}`, color: colors.warning }
-        : { text: entry.name };
+        : column.width < entry.name.length && entry.shortName === "DJIA"
+          ? { text: column.width >= 14 ? "Dow Jones Ind." : "Dow Jones", value: entry.name }
+          : { text: entry.name };
     default:
       if (unavailable) return { text: "" };
       const state = quotes.get(entry.symbol);

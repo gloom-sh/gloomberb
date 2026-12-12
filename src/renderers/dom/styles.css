@@ -572,6 +572,9 @@ button, [data-gloom-interactive="true"] { cursor: pointer; }
      the same colour on both. */
   background-clip: padding-box;
 }
+[data-gloom-role="tab-list"][data-gloom-variant="header"] > [data-gloom-role="tab-button"][data-dense="true"] {
+  padding-inline: calc(var(--gloom-space-xs) - var(--pane-tab-rule));
+}
 [data-gloom-role="tab-list"][data-gloom-variant="header"] > [data-gloom-role="tab-button"]::after { content: none; }
 [data-gloom-role="tab-list"][data-gloom-variant="header"] > [data-gloom-role="tab-button"][data-active="true"] {
   /* Past the rule into the pane, with the label where it was. */
@@ -1152,6 +1155,7 @@ html[data-gloom-screenshot="true"] [data-gloom-role="chart-watermark"] {
 .gloom-qb-filters { display: flex; align-items: stretch; flex: none; }
 .gloom-qb-filters .gloom-popover-anchor { display: flex; align-items: stretch; }
 .gloom-qb-chip { cursor: pointer; }
+.gloom-qb-filters[data-folded="true"] .gloom-qb-chip { padding-inline: var(--gloom-space-xs); }
 .gloom-qb-chip:hover, .gloom-qb-chip[data-open="true"] { background: var(--qb-fill); }
 .gloom-qb-label { color: var(--qb-label); }
 .gloom-qb-chevron { width: 9px; height: 9px; color: var(--gloom-text-muted); }

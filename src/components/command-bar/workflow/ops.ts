@@ -288,7 +288,7 @@ export async function createPaneTemplateOrThrow(
 
   const instances = deps.getState().config.layout.instances;
   spec = withFreeTickerInstanceId(instances, template.paneId, spec);
-  const existing = findReusablePaneInstance(
+  const existing = options?.forceNewPane ? undefined : findReusablePaneInstance(
     instances,
     template,
     deps.pluginRegistry.paneTemplates,

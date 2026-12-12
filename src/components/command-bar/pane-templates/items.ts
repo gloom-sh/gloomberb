@@ -190,7 +190,7 @@ export function buildPaneTemplateItem(options: {
   shortcutExecution?: boolean;
   /** Why `createOptions.arg` opens nothing; the row then says so instead of opening the pane. */
   argError?: ShortcutArgError | null;
-  runPaneTemplateShortcut: (template: PaneTemplateDef, rawArg?: string, preset?: PaneTemplateCreateOptions["preset"]) => void;
+  runPaneTemplateShortcut: (template: PaneTemplateDef, rawArg?: string, preset?: PaneTemplateCreateOptions["preset"], forceNewPane?: boolean) => void;
   shouldOpenTemplateConfig: (template: PaneTemplateDef, arg?: string) => boolean;
   openPaneTemplateWorkflow: (template: PaneTemplateDef, options?: { arg?: string }) => void;
   openPaneTemplateDirect: (
@@ -260,6 +260,9 @@ export function buildPaneTemplateItem(options: {
     shortcutQuery: options.template.shortcut?.prefix,
     searchText,
     action,
+    ...(options.shortcutExecution && arg && getPaneTemplateArgKind(options.template) === "ticker" ? {
+      secondaryAction: () => options.runPaneTemplateShortcut(options.template, arg, options.createOptions?.preset, true),
+    } : {}),
   };
 }
 

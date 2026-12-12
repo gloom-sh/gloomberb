@@ -35,6 +35,8 @@ const ICONS: Record<IconName, ReactNode> = {
   ),
   close: <path d="M3 3L9 9M9 3L3 9" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />,
   zap: <path d="M7.1 1.2 2.7 6.5h3.1l-.7 4.3 4.4-5.5H6.4l.7-4.1Z" fill="currentColor" />,
+  chart: <path d="M.8 9.5 4.5 6l2.4 1.8L11 3M7 3h4v4" stroke="currentColor" strokeWidth="1.1" />,
+  overview: <path d="M1.5 1h9v10h-9zM3.3 4h5.4M3.3 6h5.4M3.3 8h3.4" stroke="currentColor" />,
   sqrt: <path d="M1.5 6.6h1.6l1.8 3.6L7.6 2h3" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" strokeLinejoin="round" />,
   // A bell on its rim, with the clapper under it: the pane notifies you.
   bell: (

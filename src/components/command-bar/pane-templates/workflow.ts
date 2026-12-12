@@ -113,6 +113,7 @@ export function useCommandBarPaneTemplateActions({
     rawArg?: string,
     /** A word's preset options (`PDUFA`'s type), kept on every way the pane opens. */
     presetOptions?: PaneTemplateCreateOptions["preset"],
+    forceNewPane = false,
   ) => {
     const trimmedArg = rawArg?.trim() || "";
     const preset = presetOptions && Object.keys(presetOptions).length > 0 ? { preset: presetOptions } : {};
@@ -123,6 +124,7 @@ export function useCommandBarPaneTemplateActions({
       ? null
       : commandPromptTicker(buildWorkflowDeps().getState())?.symbol ?? null;
     if (argKind === "ticker") {
+      const target = forceNewPane ? { forceNewPane: true } : {};
       if (!trimmedArg && template.shortcut?.argOptional) {
         await openPaneTemplateDirect(template, preset.preset ? preset : undefined);
         return;
@@ -143,11 +145,13 @@ export function useCommandBarPaneTemplateActions({
         openModeRoute("ticker-search", trimmedArg, {
           action: "pane-template",
           templateId: template.id,
+          ...target,
           ...preset,
         });
         return;
       }
       await openPaneTemplateDirect(template, {
+        ...target,
         arg: resolvedTicker.symbol,
         symbol: resolvedTicker.symbol,
         ticker: resolvedTicker.ticker,
@@ -236,6 +240,7 @@ export function useCommandBarPaneTemplateActions({
       return withResolvedTicker((ticker) => openPaneTemplateDirect(template, {
         arg: ticker.metadata.ticker, symbol: ticker.metadata.ticker, ticker,
         instrument: item.instrument, listing: item.listing, ...preset,
+        ...(routePayload?.forceNewPane ? { forceNewPane: true } : {}),
       }, item.nameCollisionHint));
     }
     if (routeAction === "collection-command") {

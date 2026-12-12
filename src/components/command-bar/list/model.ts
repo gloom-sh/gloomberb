@@ -17,6 +17,8 @@ import {
 const MAX_RESULT_ITEM_LINES = 2;
 
 export interface ResultItem {
+  /** A complete plain-language lookup, with its equivalent shortcut. */
+  lookup?: "chart" | "overview" | "function";
   id: string;
   label: string;
   detail: string;
@@ -128,7 +130,8 @@ export function buildListRows(listState: ListScreenState): CommandBarListRow[] {
     if (sectionIndex > 0) {
       rows.push({ kind: "spacer", id: `spacer:${sectionIndex}:${section.category}` });
     }
-    rows.push({
+    const lookup = section.items.every((item) => item.lookup);
+    if (!lookup) rows.push({
       kind: "heading",
       id: `heading:${sectionIndex}:${section.category}`,
       label: section.category,
@@ -137,6 +140,11 @@ export function buildListRows(listState: ListScreenState): CommandBarListRow[] {
     for (const item of section.items) {
       rows.push({ kind: "item", item, globalIdx });
       globalIdx += 1;
+    }
+    if (lookup) {
+      const choose = section.items.length > 1 ? "↑↓ Choose   ·   " : "";
+      const open = section.items.every((item) => item.secondaryAction) ? "⇧↵ New pane" : "↵ Open";
+      rows.push({ kind: "message", id: "lookup-keys", label: choose + open, dim: true });
     }
   });
   return rows;
