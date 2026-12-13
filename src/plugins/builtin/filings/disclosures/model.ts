@@ -2,6 +2,7 @@ import type {
   CloudDisclosureCategory,
   CloudDisclosureCountry,
   CloudDisclosureItem,
+  CloudDisclosuresRequest,
 } from "../../../../api-client/disclosures";
 import type { Portfolio, TickerRecord, Watchlist } from "../../../../types/ticker";
 import { canonicalTickerKey } from "../../../../utils/exchanges";
@@ -15,6 +16,18 @@ import type { StateTone } from "../../shared/research-cells";
 export const ALL_VALUE = "all";
 export const PAN_ASIA_VALUE = "pan-asia";
 export const ALL_WATCHED_SCOPE = "watched:all";
+
+export function disclosureScopeParams(
+  market: string | undefined,
+  symbols?: string[] | null,
+): CloudDisclosuresRequest {
+  const selected = market ?? (symbols?.length ? ALL_VALUE : PAN_ASIA_VALUE);
+  const params: CloudDisclosuresRequest = {};
+  if (symbols?.length) params.symbols = symbols;
+  if (selected === PAN_ASIA_VALUE) params.panAsia = true;
+  else if (selected !== ALL_VALUE) params.countries = [selected];
+  return params;
+}
 
 export const DISCLOSURE_MARKET_OPTIONS: ReadonlyArray<{
   value: string;

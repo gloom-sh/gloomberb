@@ -1,8 +1,10 @@
 import { describe, expect, test } from "bun:test";
-import type { CloudDisclosureItem } from "../../../../api-client/disclosures";
+import type { CloudDisclosureItem, CloudDisclosuresRequest } from "../../../../api-client/disclosures";
+import type { HeadlessPaneContext } from "../../../../types/headless";
 import type { Portfolio, TickerRecord, Watchlist } from "../../../../types/ticker";
 import { markdownLinks } from "../../../../components/markdown-text";
 import { MARKDOWN_HEADING_RE, markdownPlainText, parseInlineMarkdown } from "../../../../utils/markdown";
+import { disclosuresHeadless } from "./headless";
 import {
   ALL_VALUE,
   ALL_WATCHED_SCOPE,
@@ -96,6 +98,37 @@ describe("disclosures pane model", () => {
       customSymbols: "7203:JPX,0700:HKEX",
       market: ALL_VALUE,
     });
+  });
+
+  test("DISC searches all markets for tickers unless a market is specified", async () => {
+    expect(parseDisclosuresArg("PFG", [], [])).toMatchObject({ market: ALL_VALUE, scope: "tickers:PFG" });
+
+    const requests: CloudDisclosuresRequest[] = [];
+    const context = {
+      apiClient: {
+        async getCloudDisclosures(params: CloudDisclosuresRequest) {
+          requests.push(params);
+          return { items: [], markets: [] };
+        },
+      },
+    } as unknown as HeadlessPaneContext;
+    // The CLI applies declared defaults before calling load.
+    expect(disclosuresHeadless.options?.find(({ key }) => key === "market")?.defaultValue).toBeUndefined();
+    async function query(argument: string, options: Record<string, string> = {}) {
+      await disclosuresHeadless.load({
+        rawArgument: argument, argument, symbols: [], options,
+      }, context);
+      const { limit, includeRoutine, ...filters } = requests.pop()!;
+      return filters;
+    }
+
+    expect(await query("PFG")).toEqual({ symbols: ["PFG"] });
+    expect(await query("", { symbols: "PFG, 7203:JPX" })).toEqual({ symbols: ["PFG", "7203:JPX"] });
+    expect(await query("PFG", { market: PAN_ASIA_VALUE })).toEqual({ symbols: ["PFG"], panAsia: true });
+    expect(await query("PFG", { market: "US" })).toEqual({ symbols: ["PFG"], countries: ["US"] });
+    expect(await query("US", { symbols: "PFG" })).toEqual({ symbols: ["PFG"], countries: ["US"] });
+    expect(await query("")).toEqual({ panAsia: true });
+    expect(await query("", { market: ALL_VALUE })).toEqual({});
   });
 
   test("extracts qualified listing keys for watchlists, portfolios, and custom ticker scopes", () => {
