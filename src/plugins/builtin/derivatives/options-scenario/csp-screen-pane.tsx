@@ -1,3 +1,4 @@
+import { useCustomTickerList } from "../../shared/pane-ticker-list";
 import { MISSING_VALUE } from "../../../../utils/format";
 import { scenarioQuoteTimesLabel } from "./freshness";
 import { dayCell } from "../../../../components/ui/day-cell";
@@ -311,7 +312,8 @@ export function CspScreenPane({ width, height, focused }: PaneProps) {
     tradeDropOrder(strategy)), [strategy, tradeColumnWidth, width]);
   const shownRows: Array<ScreenRow | TradeRow> = strategy === "csp" ? putRows : tradeRows;
   const firstSymbol = shownRows[0]?.symbol ?? "";
-  const selectedSymbol = selected ?? firstSymbol;
+  const selectedSymbol = shownRows.find((row) => row.symbol === selected)?.symbol ?? firstSymbol;
+  useCustomTickerList(symbolsActive ? null : { symbols: typed, selected: selectedSymbol, maximum: CSP_SCREEN_LIMIT });
   const selection = { kind: "id" as const, selectedId: selectedSymbol, getId: (row: { symbol: string }) => row.symbol, onChange: (id: string) => setSelected(id) };
   // The selected name's whole reason, under the table: the row has room for its few words only. Its quote
   // times name it too, as each name's chain is read at its own time, never one time for the screen.

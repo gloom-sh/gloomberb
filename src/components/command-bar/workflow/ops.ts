@@ -11,8 +11,7 @@ import { tickerInstrumentLabel } from "../../../tickers/instrument-label";
 import { knownInstrumentOfTicker, uncoveredInstrumentKind, uncoveredInstrumentMessage } from "../../../tickers/instrument-coverage";
 import type { PluginRegistry } from "../../../plugins/registry";
 import { PluginOffError } from "../../../plugins/plugin-off";
-import { formatTickerListInput } from "../../../tickers/list";
-import { PANE_LOCK_SETTING_KEY, setPaneLocked, updatePaneInstance, setPaneSettings } from "../../../pane-settings";
+import { PANE_LOCK_SETTING_KEY, setPaneLocked, updatePaneInstance, updateTickerListPane, setPaneSettings } from "../../../pane-settings";
 import { cleanPortfolioPaneSettings, resolvePortfolioPaneCollectionId } from "../../../plugins/builtin/portfolio/portfolio-list/settings";
 import {
   DEFAULT_RELATIONSHIP_SECOND_SYMBOL,
@@ -65,30 +64,6 @@ interface CreatePaneTemplateDeps extends SharedWorkflowDeps {
 
 interface ApplyPaneSettingDeps extends SharedWorkflowDeps {
   persistLayout: (layout: LayoutConfig, options?: { pushHistory?: boolean }) => void;
-}
-
-function updateTickerListPane(
-  layout: LayoutConfig,
-  targetId: string,
-  options: {
-    title: string;
-    symbols: readonly string[];
-    primarySymbol?: string;
-    settings?: Record<string, unknown>;
-  },
-): LayoutConfig {
-  const symbols = [...options.symbols];
-  return updatePaneInstance(layout, targetId, (instance) => ({
-    ...instance,
-    title: options.title,
-    ...(options.primarySymbol ? { binding: { kind: "fixed", symbol: options.primarySymbol } as PaneBinding } : {}),
-    settings: {
-      ...(instance.settings ?? {}),
-      symbols,
-      symbolsText: formatTickerListInput(symbols),
-      ...(options.settings ?? {}),
-    },
-  }));
 }
 
 async function resolvePaneTemplateOptions(

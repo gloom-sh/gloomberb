@@ -4,7 +4,7 @@ import { PaneStatusBody, usePaneFooter } from "../../../../components";
 import type { PaneProps, PaneSettingsContext, PaneSettingsDef } from "../../../../types/plugin";
 import type { PluginModule } from "../../plugin-module";
 import { usePaneInstance } from "../../../../state/app/context";
-import { formatTickerListInput } from "../../../../tickers/list";
+import { useEarningsTickerList } from "./ticker-list";
 import { usePluginAppActions, usePluginTickerActions } from "../../../runtime";
 import { useUiCapabilities } from "../../../../ui";
 import { attachEarningsCalendarPersistence, resetEarningsCalendarPersistence } from "./data/cache";
@@ -12,7 +12,7 @@ import { attachEarningsCloudCaches, resetEarningsCloudCaches } from "./client";
 import { EarningsBoard } from "./board";
 import { EarningsHistoryView } from "./history";
 import { EARNINGS_CALENDAR, earningsBoardHeadless, earningsCalendarHeadless } from "./headless";
-import { scopedSymbolsFromSettings } from "./model";
+import { earningsTitle, scopedSymbolsFromSettings } from "./model";
 import { COLLECTION_SETTING, ownNamesPersonalData, requestedEarningsScope, withoutCollectionScope } from "./scope";
 import { earningsPluginMeta } from "../../builtin-plugin-meta";
 import { isRecord } from "../../../../utils/guards";
@@ -26,14 +26,14 @@ function TickerEarnings({ symbol, focused, width, height }: { symbol: string; fo
   useCompanyDisclosureLinks(symbol);
   const { createPaneFromTemplate } = usePluginAppActions();
   const open = useCallback((templateId: string) => createPaneFromTemplate(templateId, { symbol }), [createPaneFromTemplate, symbol]);
-  // t, e, c and a are footer hints, which bind their own keys.
+  useEarningsTickerList([symbol], symbol);
   usePaneFooter("earnings-actions", () => ({
     order: 10,
     hints: [
       { id: "ticker", key: "t", label: "icker", onPress: () => navigateTicker(symbol) },
       { id: "estimates", key: "e", label: "stimates", onPress: () => open("earnings-estimates-pane") },
       { id: "calls", key: "c", label: "alls", onPress: () => open("earnings-calls-pane") },
-      { id: "analysts", key: "a", label: "nalysts", onPress: () => open("analyst-research-pane") },
+      { id: "analysts", key: "y", label: " analysts", title: "Analysts", onPress: () => open("analyst-research-pane") },
     ],
   }), [navigateTicker, open, symbol]);
   return <EarningsHistoryView symbol={symbol} width={width} height={height} focused={focused} registrationId="earnings-history" />;
@@ -51,7 +51,7 @@ function EarningsPane({ focused, width, height }: PaneProps) {
   const symbols = scope.symbols ?? [];
   return !board && symbols.length === 1
     ? <TickerEarnings symbol={symbols[0]!} focused={focused} width={width} height={bodyHeight} />
-    : <EarningsBoard scopedSymbols={board ? [] : symbols} highlight={highlight} focused={focused} width={width} height={bodyHeight} />;
+    : <EarningsBoard editable={!board && !pane?.settings?.[COLLECTION_SETTING]} scopedSymbols={board ? [] : symbols} highlight={highlight} focused={focused} width={width} height={bodyHeight} />;
 }
 
 /** The pane's tickers live in its settings, so they are editable there too. */
@@ -140,7 +140,7 @@ export const earningsModule: PluginModule = {
           ? { symbols: options.symbols } : { symbolsText: options?.arg });
         const symbols = scope.symbols;
         return {
-          title: symbols?.length ? `ERN ${formatTickerListInput(symbols)}` : "Earnings Calendar",
+          title: earningsTitle(symbols ?? []),
           placement: "floating",
           settings: scope.error ? { symbolsText: scope.text }
             : symbols?.length ? { symbols, symbolsText: scope.text } : undefined,

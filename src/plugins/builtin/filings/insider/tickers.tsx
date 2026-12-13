@@ -15,7 +15,9 @@ import { usePaneRefreshKey } from "../../../../components/data-table/table-pane"
 import { useAsyncResource, useAutoRefresh } from "../../../../public/react";
 import { useThemeColors } from "../../../../theme/theme-context";
 import { Box, useUiCapabilities, type ScrollBoxRenderable } from "../../../../ui";
-import { useAppSelector } from "../../../../state/app/context";
+import { usePaneTickerList } from "../../shared/pane-ticker-list";
+import { formatTickerListInput } from "../../../../tickers/list";
+import { useAppSelector, useUpdateTickerListPane } from "../../../../state/app/context";
 import { getSharedMarketData } from "../../../registry";
 import { mapWithConcurrency } from "../../../../utils/concurrency";
 import { displayWidth } from "../../../../utils/format";
@@ -85,6 +87,15 @@ interface TickersAnswer {
   notes: string[];
   asOf: string | null;
   stale: boolean;
+}
+
+/** Below two names INS needs a bound company instead of the combined filings table. */
+function useInsiderTickerList(symbols: readonly string[], selected: string | undefined, detailOpen: boolean) {
+  const update = useUpdateTickerListPane();
+  usePaneTickerList(detailOpen ? null : {
+    symbols, selected, minimum: 2,
+    save: (next) => update({ symbols: next, title: `INS ${formatTickerListInput(next)}` }),
+  });
 }
 
 interface TickersViewProps {
@@ -196,6 +207,7 @@ function TickersTradesView({ symbols, width, height, focused, viewBar }: Tickers
   }, [amountCurrency, rows, width]);
   const openRow = openId ? rows.find((row) => row.id === openId) ?? null : null;
 
+  useInsiderTickerList(symbols, (sortedRows.find((row) => row.id === selectedId) ?? sortedRows[0])?.ticker, !!openRow);
   usePaneStatusFooter({
     registrationId: "insider:tickers:trades",
     enabled: !openRow,
@@ -351,6 +363,7 @@ function TickersInsidersView({ symbols, width, height, focused, renderCompany, v
   const lineKey = useCallback((line: TickerLine) => `${line.ticker}:${insiderActivityKey(line)}`, []);
   const [selectedKey, setSelectedKey] = useState<string | null>(null);
 
+  useInsiderTickerList(symbols, (sortedLines.find((line) => lineKey(line) === selectedKey) ?? sortedLines[0])?.ticker, detailOpen);
   usePaneStatusFooter({
     registrationId: "insider:tickers",
     enabled: !detailOpen,

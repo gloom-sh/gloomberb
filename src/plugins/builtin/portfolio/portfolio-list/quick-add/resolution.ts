@@ -12,6 +12,7 @@ import { readExactJapaneseName, readJapaneseName, type JapaneseNameReading } fro
 import type { DataProvider } from "../../../../../types/data-provider";
 import type { Quote } from "../../../../../types/financials";
 import type { TickerRecord } from "../../../../../types/ticker";
+import { listingAbroadVenue } from "../../../../../utils/sec";
 import { canonicalExchange, parsePublicTickerKey, publicTickerKey } from "../../../../../utils/exchanges";
 import { isProviderBusy } from "../../../../../sources/provider-errors";
 import { addSymbolList, readPastedList, type PastedListRead } from "../../../../../components/command-bar/commands/collection-list";
@@ -204,11 +205,9 @@ export async function resolveQuickAddValidation({
   financials,
 }: {
   query: string;
-  collectionId: string;
-  collectionKind: QuickAddCollectionKind;
   tickers: Map<string, TickerRecord>;
   financials: Map<string, { quote?: Quote | null }>;
-}): Promise<QuickAddValidation> {
+} & ({ collectionKind: "pane"; collectionId?: never } | { collectionKind: QuickAddCollectionKind; collectionId: string })): Promise<QuickAddValidation> {
   if (!query) return IDLE_VALIDATION;
   if (!isPlausibleListingQuery(query)) {
     return { status: "missing", query, message: QUICK_ADD_REFUSAL };
@@ -257,9 +256,12 @@ export async function resolveQuickAddValidation({
     const payload = isUsSymbolVenue(venue) ? await changes.settle() : null;
     const name = ticker?.metadata.name || (resolved.kind === "provider" ? resolved.result.name : "");
     return {
-      status: tickerBelongsToCollection(ticker, collectionKind, collectionId) ? "duplicate" : "ready",
+      status: collectionKind !== "pane" && tickerBelongsToCollection(ticker, collectionKind, collectionId) ? "duplicate" : "ready",
       query,
-      symbol: ticker?.metadata.ticker ?? symbol,
+      // A pane has no saved membership to tell two listings of a company apart.
+      symbol: collectionKind === "pane"
+        ? publicTickerKey(symbol, parsePublicTickerKey(query).exchange ?? listingAbroadVenue(symbol, venue) ?? undefined)
+        : ticker?.metadata.ticker ?? symbol,
       resolved,
       ticker,
       quote,
@@ -268,7 +270,7 @@ export async function resolveQuickAddValidation({
     };
   } catch (error) {
     if (error instanceof AmbiguousTickerError && !(error instanceof AmbiguousContractError)) {
-      return QUICK_ADD_SYMBOL_RE.test(query) ? { status: "choose", query } : {
+      return collectionKind !== "pane" && QUICK_ADD_SYMBOL_RE.test(query) ? { status: "choose", query } : {
         status: "choose",
         query,
         listings: error.listings.map((key) => ({ key, name: error.listingNames[key] ?? "" })),

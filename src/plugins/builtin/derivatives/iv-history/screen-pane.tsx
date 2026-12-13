@@ -1,3 +1,5 @@
+import { useCustomTickerList } from "../../shared/pane-ticker-list";
+import { parsePublicTickerKey } from "../../../../utils/exchanges";
 import { MISSING_VALUE } from "../../../../utils/format";
 import { useCallback, useMemo, useState } from "react";
 import { DataTableView, PaneStatusBody, Prose, QueryBar, usePaneFooter, usePaneNoticeFooter, type DataTableColumn, type DataTableKeyEvent } from "../../../../components";
@@ -13,7 +15,7 @@ import { compareSortValues, type SortDirection } from "../../../../utils/sort-va
 import { loadIvScreen, loadScreenVolatilities, type ScreenHv } from "./client";
 import { useTickerColumn } from "../../shared/column-fit";
 import { formatPoints, formatRank, formatSpot, formatVol, readingLabel, readingValue, sharedDates, shortDate, vcaDefinitions, verdictLabel } from "./format";
-import { projectRichCheap, readingSource, type RichCheapDates, type RichCheapRow, richCheapDates, screenPaneNotices, type VcaPreset } from "./model";
+import { VCA_LIMIT, projectRichCheap, readingSource, type RichCheapDates, type RichCheapRow, richCheapDates, screenPaneNotices, type VcaPreset } from "./model";
 import { vcaUniverse } from "./universe";
 import { MovedTickerState } from "../../../../components/layout/pane/ticker-fate-gate";
 import type { MovedTickerChange } from "../../../../tickers/ticker-changes";
@@ -187,6 +189,12 @@ export function IvScreenPane({ paneId, width, height, focused }: PaneProps) {
     }
   };
   const custom = scope === "custom";
+  const selectedSymbol = rows.find((row) => row.symbol === selected)?.symbol ?? rows[0]?.symbol;
+  const named = [...new Set(symbolsText.toUpperCase().split(/[\s,]+/).filter(Boolean))];
+  useCustomTickerList(custom && !symbolsActive ? {
+    symbols: named, maximum: VCA_LIMIT,
+    selected: named.find((entry) => parsePublicTickerKey(entry).symbol === selectedSymbol),
+  } : null);
   // The skew's sign and VIX beside IV30 are units of the figures above them, so they stay under the table.
   const definitionLines = useMemo(() => vcaDefinitions({ skew: hasSkew }), [hasSkew]);
   const definitions = useMemo(() => definitionLines.flatMap((line) => wrapTextLines(line, Math.max(1, width - 2))), [definitionLines, width]);
@@ -204,7 +212,7 @@ export function IvScreenPane({ paneId, width, height, focused }: PaneProps) {
         rootHeight={Math.max(2, height - 1 - definitions.length)}
         getItemKey={(row) => row.symbol} emptyStateTitle="No symbols to screen."
         {...sortProps}
-        selection={{ kind: "id", selectedId: selected ?? rows[0]?.symbol ?? "", getId: (row) => row.symbol, onChange: (id) => setSelected(id) }}
+        selection={{ kind: "id", selectedId: selectedSymbol ?? "", getId: (row) => row.symbol, onChange: (id) => setSelected(id) }}
         onActivate={openHistory} onRootKeyDown={handleKey}
         getExportMetadata={() => [["universe", universe.label], ["as of", fullDatesText || undefined],
           ["IV", "30-day ATM, annualized"], ["IV1Y", "one-year ATM, annualized"], ["rank window", "prior 52 weeks of trade-close readings"], ["HV", `${HV_WINDOW}-session close-to-close`]]}
