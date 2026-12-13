@@ -118,6 +118,8 @@ export async function loadScenarioMarket(
   if (request.signal?.aborted) throw abortError(CANCELLED);
   const now = dependencies.now?.() ?? Date.now();
   const symbol = request.instrument.symbol.trim().toUpperCase();
+  // A typed VIX leg needs its own chain timestamp as well as its own future.
+  if (isVixOptionUnderlying(symbol) && request.rateExpiration != null) request = { ...request, expiration: request.rateExpiration };
   const options = { forceRefresh: request.forceRefresh };
   // A chain past its stale time is read again before it is valued, never stood in while the app reads it in the background.
   const chainOptions = { ...options, current: true };
@@ -321,10 +323,13 @@ export function scenarioSpotBasis(
   position: Pick<ScenarioPosition, "spot" | "legs">,
   market: Pick<ScenarioMarketSnapshot, "spot" | "underlyingQuote" | "modelSpot" | "optionsClosed"> | null | undefined,
 ): string {
-  if (supplied(settings.spot)) return "typed";
+  if (supplied(settings.spot) && !(market?.modelSpot?.basis === "future" && settings.seedLeg)) return "typed";
   const marketSpot = market?.spot;
   if (marketSpot == null) return "input";
-  if (market?.modelSpot?.basis === "future") return `${market.modelSpot.futureSymbol} future`;
+  if (market?.modelSpot?.basis === "future") {
+    return position.legs.every((leg) => expiryIsoDate(leg.expiration) === market.modelSpot?.futureExpiry)
+      ? `${market.modelSpot.futureSymbol} future` : "input";
+  }
   if (market?.modelSpot?.basis === "close") return "regular close";
   if (market?.optionsClosed) return "last price";
   if (position.legs.some((leg) => leg.volatilitySource === "mid") && cents(marketSpot) !== cents(position.spot)) return "implied by option quotes";
@@ -469,16 +474,16 @@ export function scenarioPositionFromSettings(
     // last print can sit away from it when the quotes are older (the close's
     // chain against an after-hours print), so the origin starts there and the
     // print is a what-if from it. A typed spot is a what-if and is kept.
-    if (legs.length && seeded.parity && rate != null && dividendYield != null) {
+    if (!vix && legs.length && seeded.parity && rate != null && dividendYield != null) {
       const implied = seeded.parity.forward * Math.exp(-(rate - dividendYield) * seeded.parity.daysToExpiry / 365);
       shareEntry = implied;
       if (whatIfSpot == null) spot = implied;
     }
   }
   if (!legs.length && stockOnlyExpiry == null) return null;
-  if (vix && legs.some((leg) => expiryIsoDate(leg.expiration) !== expiryIsoDate(legs[0]!.expiration))) {
-    throw new Error("VIX expiries use different VX futures. Value one expiry at a time.");
-  }
+  const needsFuture = vix && (whatIfSpot == null || optionQuotesAt !== undefined);
+  const futureExpiry = needsFuture && market?.modelSpot?.basis === "future" ? market.modelSpot.futureExpiry : undefined;
+  if (needsFuture && !futureExpiry) throw new Error("No matching VX future for this expiry at the option quote time");
   if (spot == null) throw new Error("A current underlying price or explicit --spot is required");
   if (rate == null) throw new Error("Treasury rate unavailable; supply --rate as an annual percentage");
   if (dividendYield == null) throw new Error("Dividend yield unavailable; supply --dividend-yield as an annual percentage");
@@ -490,7 +495,7 @@ export function scenarioPositionFromSettings(
     symbol, exchange: exchange ?? market?.exchange,
     currency,
     spot, rate, dividendYield, asOf: dateSetting(settings, "asOf") ?? market?.asOf ?? Date.now(), legs,
-    optionQuotesAt, unhedgedShares, stockOnlyExpiry,
+    optionQuotesAt, unhedgedShares, stockOnlyExpiry, ...(futureExpiry ? { futureExpiry } : {}),
     ...(heldShares ? { underlying: { quantity: heldShares, price: shareEntry ?? spot } } : {}),
   };
   const error = validatePosition(position);

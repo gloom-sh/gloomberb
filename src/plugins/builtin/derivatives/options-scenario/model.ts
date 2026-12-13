@@ -1,6 +1,7 @@
 import { daysToExpiryFrom, valueOption, type OptionValuation } from "../../shared/volatility";
 import { isFiniteNumber } from "../../../../utils/guards";
-import { isUsListingExchange } from "../../../../utils/exchanges";
+import { expiryIsoDate } from "../../../../utils/option-expiry";
+import { isUsListingExchange, parsePublicTickerKey } from "../../../../utils/exchanges";
 import { formatDay, type DayCellForm } from "../../../../utils/day-format";
 
 /** What the pane says before any leg is added. */
@@ -46,6 +47,8 @@ export interface ScenarioPosition {
   exchange?: string;
   currency: string;
   spot: number;
+  /** Calendar date of the VX price used to seed this position, retained across edits and saves. */
+  futureExpiry?: string;
   rate: number;
   dividendYield: number;
   /** Valuation origin in Unix milliseconds. */
@@ -146,12 +149,20 @@ export function validateScenarioInputs(position: ScenarioPosition): string | nul
     if (!isFiniteNumber(underlying.price) || underlying.price < 0) return "Share entry price must be nonnegative.";
     if (!Number.isFinite(underlying.price * underlying.quantity)) return "Shares exceed model precision.";
   }
+  const vix = parsePublicTickerKey(position.symbol).symbol === "^VIX";
   const ids = new Set<string>();
   for (const [index, leg] of position.legs.entries()) {
     const problem = legProblem(leg);
     if (problem) return `Leg ${index + 1}: ${problem}`;
     if (ids.has(leg.id)) return "Leg ids must be unique.";
     ids.add(leg.id);
+    if (vix) {
+      const expiry = expiryIsoDate(leg.expiration);
+      if (expiry !== expiryIsoDate(position.legs[0]!.expiration)) return "VIX expiries use different VX futures. Value one expiry at a time.";
+      if (position.futureExpiry !== undefined && expiry !== position.futureExpiry) {
+        return `The VX future is for ${position.futureExpiry}. Choose a leg with that expiry.`;
+      }
+    }
     // Current spot cannot stand in for a settlement observed before the origin.
     if (optionExpirationClose(leg.expiration) < position.asOf) {
       return `Leg ${index + 1} has expired; remove it or use an as-of date before its close.`;

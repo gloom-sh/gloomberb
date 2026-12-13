@@ -16,6 +16,7 @@ import { vcaUniverse } from "../iv-history/universe";
 import { screenRiskReversalNote, type RichCheapRow } from "../iv-history/model";
 import { formatPoints } from "../iv-history/format";
 import { loadScenarioMarket, scenarioPositionFromSettings, scenarioSpotBasis, type ScenarioLoaderDependencies } from "./client";
+import { restoreSavedStrategies, scenarioVixExpiration, withScenarioLeg } from "./state";
 import { formatScenarioFieldNumber } from "./editor";
 import { scenarioHedgeBudget } from "./hedge";
 import { CSP_SCREEN_DEFAULTS, cspEarningsCell, cspEarningsText, loadCspScreen, type CspScreenCriteria } from "./csp-screen";
@@ -51,15 +52,44 @@ test("a VX vertical uses its expiry future for both midpoint IV and terminal P&L
   });
   const settings = { symbol: "^VIX", strategy: "vertical", strike: "23" };
   const market = { symbol: "^VIX", spot, asOf, currency: "USD", rate: .043, dividendYield: null, expirationDates: [expiry],
-    modelSpot: { basis: "future" as const, price: spot, observedAt: asOf, valuationTime: asOf, session: null, futureSymbol: "VX/F7" },
+    modelSpot: { basis: "future" as const, price: spot, observedAt: asOf, valuationTime: asOf, session: null, futureSymbol: "VX/F7", futureExpiry: "2027-01-20" },
     chain: { underlyingSymbol: "^VIX", expirationDates: [expiry], calls, puts: [], asOf: new Date(asOf).toISOString() },
     source: null, underlyingQuote: null, rateAsOf: [], warnings: [] };
   const priced = scenarioPositionFromSettings(settings, market)!;
+  expect(priced.futureExpiry).toBe("2027-01-20");
+  const typed = { symbol: "^VIX", legs: "call,23,2027-01-20,1,2.58,92", expiration: "2026-12-16" };
+  expect(scenarioVixExpiration(typed)).toBe(expiry);
+  expect(scenarioVixExpiration({ seedLeg: JSON.stringify(priced.legs[0]) })).toBe(expiry);
+  expect(scenarioPositionFromSettings(typed, market)?.futureExpiry).toBe("2027-01-20");
+  const wrong = { ...market, modelSpot: { ...market.modelSpot, futureExpiry: "2026-12-16" } };
+  expect(() => scenarioPositionFromSettings(typed, wrong)).toThrow("VX future");
+  expect(() => scenarioPositionFromSettings(settings, wrong)).toThrow("VX future");
+  expect(() => scenarioPositionFromSettings(typed, { ...market, modelSpot: null })).toThrow("No matching VX");
   expect(priced.legs[0]!.volatility).toBeCloseTo(.9202, 3);
   expect(priced.legs[1]!.volatility).toBeCloseTo(.9411, 3);
   expect(scenarioValue(priced, spot, asOf).pnl).toBeCloseTo(0, 3);
   expect(scenarioValue(priced, spot, optionExpirationClose(expiry)).pnl).toBeCloseTo(-14);
   expect(() => scenarioPositionFromSettings(settings, { ...market, modelSpot: null })).toThrow("No matching VX");
+});
+
+test("VIX edits, seeded positions and saved strategies must keep a single matching expiry", () => {
+  const jan = leg({ expiration: Date.parse("2027-01-20") / 1000 });
+  const base = position([jan], { symbol: "^VIX", futureExpiry: "2027-01-20" });
+  const controls = { date: AS_OF, volShift: 0, spotRange: .3 };
+  expect(withScenarioLeg(base, { ...jan, price: 4 }).legs[0]!.price).toBe(4);
+  for (const date of ["2027-02-17", "2027-01-13"]) {
+    const other = leg({ id: "other", expiration: Date.parse(date) / 1000 });
+    expect(() => withScenarioLeg(base, other)).toThrow("one expiry");
+    expect(() => withScenarioLeg(base, { ...other, id: jan.id })).toThrow("VX future");
+    for (const invalid of [{ ...base, legs: [jan, other], futureExpiry: undefined }, { ...base, legs: [other] }]) {
+      expect(() => scenarioPositionFromSettings({ symbol: "^VIX", seedPosition: invalid })).toThrow("VX future");
+      expect(() => buildScenario(invalid)).toThrow("VX future");
+      const restored = restoreSavedStrategies([{ id: "one", name: "spread", position: invalid, controls }]);
+      expect(restored.strategies).toHaveLength(0);
+      expect(restored.warnings[0]).toContain("VX future");
+    }
+    expect(validatePosition(position([jan, other]))).toBeNull();
+  }
 });
 
 describe("scenario aggregation", () => {
