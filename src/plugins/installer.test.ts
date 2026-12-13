@@ -606,13 +606,18 @@ test("plugin names and references consume the complete name, including a trailin
   });
 });
 
-test("GitHub origin parsing accepts only github.com remotes", async () => {
+test("GitHub origin parsing accepts only https and ssh github.com remotes", async () => {
   expect(parseGitHubOriginRepo("https://github.com/gloom-sh/gloom-polls.git")).toBe("gloom-sh/gloom-polls");
   expect(parseGitHubOriginRepo("https://github.com/gloom-sh/gloom-polls")).toBe("gloom-sh/gloom-polls");
   expect(parseGitHubOriginRepo("git@github.com:gloom-sh/gloom-polls.git")).toBe("gloom-sh/gloom-polls");
   expect(parseGitHubOriginRepo("ssh://git@github.com/gloom-sh/gloom-polls.git")).toBe("gloom-sh/gloom-polls");
 
   for (const url of [
+    "http://github.com/gloom-sh/gloom-polls.git",
+    "http://github.com/gloom-sh/gloom-polls",
+    "git://github.com/gloom-sh/gloom-polls.git",
+    "git://github.com/gloom-sh/gloom-polls",
+    "github.com:gloom-sh/gloom-polls.git",
     "https://not-github.com/gloom-sh/gloom-polls.git",
     "git@not-github.com:gloom-sh/gloom-polls.git",
     "https://github.com.example.com/gloom-sh/gloom-polls.git",

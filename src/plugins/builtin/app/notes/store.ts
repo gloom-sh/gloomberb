@@ -97,6 +97,16 @@ export interface CloudNotesStoreOptions {
   getAccountId?: () => string | null;
 }
 
+const MAX_INVALIDATION_RETRIES = 4;
+
+/** Thrown when an in-flight Cloud notes read or write is superseded by sign-out or an account change. */
+export class NotesSessionChangedError extends Error {
+  constructor(message = "The Gloom Cloud session changed while accessing notes.") {
+    super(message);
+    this.name = "NotesSessionChangedError";
+  }
+}
+
 /**
  * Cloud notes for one owner with a read-through cache in plugin persistence.
  * Reads go to the server when a session exists and fall back to the cache
@@ -107,6 +117,8 @@ export class CloudNotesStore implements NotesStore {
   private index: Map<string, CloudNoteSummary> | null = null;
   private indexPromise: Promise<Map<string, CloudNoteSummary>> | null = null;
   private indexAccountId: string | null = null;
+  private indexPromiseAccountId: string | null = null;
+  private indexPromiseGeneration = 0;
   private generation = 0;
 
   constructor(
@@ -120,6 +132,11 @@ export class CloudNotesStore implements NotesStore {
     return !this.client.isVerified();
   }
 
+  /** The account id currently bound to this store, or null when signed out/unconfirmed. */
+  activeAccountId(): string | null {
+    return this.currentAccountId();
+  }
+
   private currentAccountId(): string | null {
     if (this.options.getAccountId) return this.options.getAccountId() || null;
     if (this.options.accountId !== undefined) return this.options.accountId || null;
@@ -127,6 +144,12 @@ export class CloudNotesStore implements NotesStore {
       ? this.client.getConfirmedDisplayUser()
       : this.client.getCurrentUser?.() ?? null;
     return user?.id || null;
+  }
+
+  private ensureSameAccount(accountId: string): void {
+    if (this.readOnly || this.currentAccountId() !== accountId) {
+      throw new NotesSessionChangedError();
+    }
   }
 
   private readCache(accountId = this.currentAccountId()): Cache {
@@ -174,72 +197,108 @@ export class CloudNotesStore implements NotesStore {
     this.index = null;
     this.indexPromise = null;
     this.indexAccountId = null;
+    this.indexPromiseAccountId = null;
     if (key) this.writeCache((cache) => { delete cache[key]; });
   }
 
-  private async loadIndex(): Promise<Map<string, CloudNoteSummary>> {
-    const accountId = this.currentAccountId();
-    if (this.indexAccountId !== accountId) {
-      this.index = null;
-      this.indexPromise = null;
-      this.indexAccountId = accountId;
+  private async loadIndexFor(accountId: string): Promise<{ index: Map<string, CloudNoteSummary>; generation: number }> {
+    for (let attempt = 0; attempt <= MAX_INVALIDATION_RETRIES; attempt += 1) {
+      this.ensureSameAccount(accountId);
+      if (this.indexAccountId !== accountId) {
+        this.index = null;
+        this.indexAccountId = null;
+      }
+      if (this.index && this.indexAccountId === accountId) {
+        return { index: this.index, generation: this.generation };
+      }
+
+      let promise: Promise<Map<string, CloudNoteSummary>>;
+      let startedGeneration: number;
+      if (this.indexPromise && this.indexPromiseAccountId === accountId) {
+        promise = this.indexPromise;
+        startedGeneration = this.indexPromiseGeneration;
+      } else {
+        startedGeneration = this.generation;
+        const created = this.client.listCloudNotes(noteOwnerScope(this.owner))
+          .then((items) => {
+            const index = new Map(items.map((item) => [joinNoteKey(item.kind, item.key), item]));
+            if (this.generation === startedGeneration && this.currentAccountId() === accountId && !this.readOnly) {
+              this.index = index;
+              this.indexAccountId = accountId;
+              // Drop cached bodies for notes that no longer exist upstream.
+              this.writeCache((cache) => {
+                for (const key of Object.keys(cache)) {
+                  if (!index.has(key)) delete cache[key];
+                }
+              }, accountId);
+            }
+            return index;
+          })
+          .finally(() => {
+            if (this.indexPromise === created) {
+              this.indexPromise = null;
+              this.indexPromiseAccountId = null;
+            }
+          });
+        this.indexPromise = created;
+        this.indexPromiseAccountId = accountId;
+        this.indexPromiseGeneration = startedGeneration;
+        promise = created;
+      }
+
+      const index = await promise;
+      this.ensureSameAccount(accountId);
+      if (this.generation === startedGeneration) {
+        return { index, generation: startedGeneration };
+      }
+      // Same-account invalidation occurred while the index loaded; retry with a fresh read.
     }
-    if (this.index) return this.index;
-    if (this.indexPromise) return this.indexPromise;
-    const generation = this.generation;
-    const promise = this.client.listCloudNotes(noteOwnerScope(this.owner))
-      .then((items) => {
-        const index = new Map(items.map((item) => [joinNoteKey(item.kind, item.key), item]));
-        if (generation !== this.generation || this.currentAccountId() !== accountId) {
-          return index;
-        }
-        this.index = index;
-        this.indexAccountId = accountId;
-        // Drop cached bodies for notes that no longer exist upstream.
-        this.writeCache((cache) => {
-          for (const key of Object.keys(cache)) {
-            if (!index.has(key)) delete cache[key];
-          }
-        }, accountId);
-        return index;
-      })
-      .finally(() => {
-        if (this.indexPromise === promise) this.indexPromise = null;
-      });
-    this.indexPromise = promise;
-    return promise;
+    throw new Error("Notes changed repeatedly while loading. Try again.");
   }
 
   async load(key: string): Promise<string> {
     const accountId = this.currentAccountId();
-    const generation = this.generation;
-    const cached = this.readCache(accountId)[key] ?? null;
-    if (this.readOnly) return cached?.content ?? "";
-    let index: Map<string, CloudNoteSummary>;
-    try {
-      index = await this.loadIndex();
-    } catch (error) {
-      if (cached && this.currentAccountId() === accountId) return cached.content;
-      throw error;
-    }
-    if (generation !== this.generation || this.currentAccountId() !== accountId) return "";
-    const summary = index.get(key);
-    if (!summary) {
-      if (cached) this.writeCache((cache) => { delete cache[key]; }, accountId);
-      return "";
-    }
-    if (cached && cached.id === summary.id && cached.revision === summary.revision) return cached.content;
-    const note = await this.client.getCloudNote(summary.id);
-    if (!note) return "";
-    if (generation === this.generation && this.currentAccountId() === accountId) {
+    if (this.readOnly) return this.readCache(accountId)[key]?.content ?? "";
+    if (!accountId) throw new NotesSessionChangedError();
+
+    for (let attempt = 0; attempt <= MAX_INVALIDATION_RETRIES; attempt += 1) {
+      this.ensureSameAccount(accountId);
+      const cached = this.readCache(accountId)[key] ?? null;
+      let loaded: { index: Map<string, CloudNoteSummary>; generation: number };
+      try {
+        loaded = await this.loadIndexFor(accountId);
+      } catch (error) {
+        if (error instanceof NotesSessionChangedError) throw error;
+        if (this.currentAccountId() !== accountId) throw new NotesSessionChangedError();
+        const fallback = this.readCache(accountId)[key] ?? cached;
+        if (fallback) return fallback.content;
+        throw error;
+      }
+      const { index, generation } = loaded;
+      const summary = index.get(key);
+      if (!summary) {
+        this.ensureSameAccount(accountId);
+        if (this.generation !== generation) continue;
+        if (cached) this.writeCache((cache) => { delete cache[key]; }, accountId);
+        return "";
+      }
+      if (cached && cached.id === summary.id && cached.revision === summary.revision) {
+        return cached.content;
+      }
+      const note = await this.client.getCloudNote(summary.id);
+      this.ensureSameAccount(accountId);
+      if (this.generation !== generation) continue;
+      if (!note) return "";
       this.remember(key, note, accountId);
+      return note.content;
     }
-    return note.content;
+    throw new Error("Notes changed repeatedly while loading. Try again.");
   }
 
   async save(key: string, text: string, options: { title?: string | null } = {}): Promise<void> {
     if (this.readOnly) throw new Error("Sign in to save notes to Gloom Cloud.");
     const accountId = this.currentAccountId();
+    if (!accountId) throw new NotesSessionChangedError();
     const generation = this.generation;
     const { kind, key: cloudKey } = splitNoteKey(key);
     const cached = this.readCache(accountId)[key] ?? null;
@@ -252,7 +311,8 @@ export class CloudNotesStore implements NotesStore {
       ...(options.title !== undefined ? { title: options.title } : cached ? { title: cached.title } : {}),
       ...(cached ? { expectedRevision: cached.revision } : {}),
     });
-    if (generation === this.generation && this.currentAccountId() === accountId) {
+    this.ensureSameAccount(accountId);
+    if (generation === this.generation) {
       this.remember(key, note, accountId);
     }
   }
@@ -273,13 +333,12 @@ export class CloudNotesStore implements NotesStore {
   async delete(key: string): Promise<void> {
     if (this.readOnly) throw new Error("Sign in to delete notes in Gloom Cloud.");
     const accountId = this.currentAccountId();
-    const generation = this.generation;
-    const index = await this.loadIndex();
-    if (generation !== this.generation || this.currentAccountId() !== accountId) return;
+    if (!accountId) throw new NotesSessionChangedError();
+    const { index, generation } = await this.loadIndexFor(accountId);
     const summary = index.get(key);
     if (summary) await this.client.deleteCloudNote(summary.id);
-    if (generation !== this.generation || this.currentAccountId() !== accountId) return;
-    index.delete(key);
+    this.ensureSameAccount(accountId);
+    if (this.generation === generation) index.delete(key);
     this.writeCache((cache) => { delete cache[key]; }, accountId);
   }
 
@@ -290,12 +349,30 @@ export class CloudNotesStore implements NotesStore {
         .map(([key, entry]) => ({ key, text: entry.content, updatedAt: Date.parse(entry.updatedAt) || 0 }))
         .sort((a, b) => b.updatedAt - a.updatedAt);
     }
-    const index = await this.loadIndex();
-    const entries: NoteFileEntry[] = [];
-    for (const [key, summary] of index) {
-      entries.push({ key, text: await this.load(key), updatedAt: Date.parse(summary.updatedAt) || 0 });
+    if (!accountId) throw new NotesSessionChangedError();
+
+    for (let attempt = 0; attempt <= MAX_INVALIDATION_RETRIES; attempt += 1) {
+      const { index, generation } = await this.loadIndexFor(accountId);
+      const entries: NoteFileEntry[] = [];
+      let invalidated = false;
+      for (const [key, summary] of index) {
+        this.ensureSameAccount(accountId);
+        if (this.generation !== generation) {
+          invalidated = true;
+          break;
+        }
+        const text = await this.load(key);
+        this.ensureSameAccount(accountId);
+        if (this.generation !== generation) {
+          invalidated = true;
+          break;
+        }
+        entries.push({ key, text, updatedAt: Date.parse(summary.updatedAt) || 0 });
+      }
+      if (invalidated) continue;
+      return entries.sort((a, b) => b.updatedAt - a.updatedAt);
     }
-    return entries.sort((a, b) => b.updatedAt - a.updatedAt);
+    throw new Error("Notes changed repeatedly while listing. Try again.");
   }
 
   async loadQuickNotesIndex(): Promise<QuickNoteEntry[]> {
@@ -305,7 +382,10 @@ export class CloudNotesStore implements NotesStore {
         .filter(([key]) => QUICK_KEY.test(key))
         .map(([key, entry]) => ({ id: splitNoteKey(key).key, title: entry.title ?? "Note", updatedAt: Date.parse(entry.updatedAt) || undefined }));
     }
-    const index = await this.loadIndex();
+    if (!accountId) throw new NotesSessionChangedError();
+
+    const { index } = await this.loadIndexFor(accountId);
+    this.ensureSameAccount(accountId);
     return [...index.values()]
       .filter((summary) => summary.kind === "quick")
       .sort((a, b) => a.createdAt.localeCompare(b.createdAt))
@@ -324,15 +404,15 @@ export class CloudNotesStore implements NotesStore {
   async saveQuickNotesIndex(entries: QuickNoteEntry[]): Promise<void> {
     if (this.readOnly) return;
     const accountId = this.currentAccountId();
-    const generation = this.generation;
-    const index = await this.loadIndex();
+    if (!accountId) throw new NotesSessionChangedError();
+    const { index, generation } = await this.loadIndexFor(accountId);
     for (const entry of entries) {
-      if (generation !== this.generation || this.currentAccountId() !== accountId) return;
+      this.ensureSameAccount(accountId);
       const key = joinNoteKey("quick", entry.id);
       const summary = index.get(key);
       if (summary && summary.title === entry.title) continue;
       const content = summary ? await this.load(key) : "";
-      if (generation !== this.generation || this.currentAccountId() !== accountId) return;
+      this.ensureSameAccount(accountId);
       const cached = this.readCache(accountId)[key] ?? null;
       const note = await this.client.putCloudNote({
         scope: noteOwnerScope(this.owner),
@@ -342,7 +422,8 @@ export class CloudNotesStore implements NotesStore {
         content,
         ...(cached ? { expectedRevision: cached.revision } : {}),
       });
-      if (generation === this.generation && this.currentAccountId() === accountId) {
+      this.ensureSameAccount(accountId);
+      if (generation === this.generation) {
         this.remember(key, note, accountId);
       }
     }

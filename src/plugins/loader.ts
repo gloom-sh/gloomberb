@@ -127,12 +127,12 @@ export async function resolvePluginBrowserEntry(pluginDir: string): Promise<stri
 
 const GITHUB_ORIGIN_SEGMENT = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
 
-/** `owner/repo` when `rawUrl` points to a repository on github.com; null for any other host or shape. */
+/** `owner/repo` when `rawUrl` points to a github.com repository over HTTPS or SSH; null for any other host, scheme, or shape. */
 export function parseGitHubOriginRepo(rawUrl: string): string | null {
   const trimmed = rawUrl.trim();
   if (!trimmed) return null;
 
-  const scp = /^(?:[^@/\s]+@)?github\.com:([^/\s]+)\/([^/\s]+?)(?:\.git)?$/i.exec(trimmed);
+  const scp = /^[^@/\s]+@github\.com:([^/\s]+)\/([^/\s]+?)(?:\.git)?$/i.exec(trimmed);
   if (scp) {
     const [, owner, repo] = scp;
     return owner && repo && GITHUB_ORIGIN_SEGMENT.test(owner) && GITHUB_ORIGIN_SEGMENT.test(repo)
@@ -147,7 +147,7 @@ export function parseGitHubOriginRepo(rawUrl: string): string | null {
     return null;
   }
   if (
-    (parsed.protocol !== "https:" && parsed.protocol !== "http:" && parsed.protocol !== "ssh:" && parsed.protocol !== "git:")
+    (parsed.protocol !== "https:" && parsed.protocol !== "ssh:")
     || parsed.hostname.toLowerCase() !== "github.com"
     || parsed.port
     || parsed.search

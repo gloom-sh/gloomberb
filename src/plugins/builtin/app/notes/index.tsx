@@ -30,32 +30,72 @@ export const notesPlugin: GloomPlugin = {
     });
     const NotesTab = createNotesTab(registry);
     const QuickNotesPane = createQuickNotesPane(registry);
-    let migrating = false;
+    let activeMigration: { sessionIdentity: object; accountId: string; generation: number } | null = null;
+    let migrationGeneration = 0;
+
+    const currentVerifiedSession = (): { sessionIdentity: object; accountId: string } | null => {
+      const sessionIdentity = apiClient.getVerifiedSessionIdentity();
+      const accountId = apiClient.getConfirmedDisplayUser()?.id ?? null;
+      return sessionIdentity && accountId ? { sessionIdentity, accountId } : null;
+    };
+
+    const cancelSupersededMigration = (next: { sessionIdentity: object; accountId: string } | null) => {
+      if (!activeMigration) return;
+      if (
+        next
+        && next.sessionIdentity === activeMigration.sessionIdentity
+        && next.accountId === activeMigration.accountId
+      ) {
+        return;
+      }
+      migrationGeneration += 1;
+      activeMigration = null;
+    };
 
     // First signed-in launch: the .md files on disk go up, then stay on disk
     // as the export format. Older cloud copies never overwrite newer files.
     const migrate = async () => {
-      if (ctx.runtime === "command" || migrating || !apiClient.isVerified() || notesMigratedAt(ctx.persistence)) return;
+      if (ctx.runtime === "command" || notesMigratedAt(ctx.persistence)) return;
+      const session = currentVerifiedSession();
+      if (!session) return;
+      if (
+        activeMigration
+        && activeMigration.sessionIdentity === session.sessionIdentity
+        && activeMigration.accountId === session.accountId
+      ) {
+        return;
+      }
       const cloud = registry.cloud({ kind: "user" });
       if (!cloud) return;
-      migrating = true;
+      const run = { ...session, generation: ++migrationGeneration };
+      activeMigration = run;
+      const isCurrent = () => {
+        const current = currentVerifiedSession();
+        return activeMigration === run
+          && current !== null
+          && current.sessionIdentity === run.sessionIdentity
+          && current.accountId === run.accountId;
+      };
       try {
-        const result = await migrateLocalNotes(notesFiles, cloud, ctx.persistence);
-        if (result && result.uploaded > 0) {
+        const result = await migrateLocalNotes(notesFiles, cloud, ctx.persistence, { isCurrent });
+        if (result && result.uploaded > 0 && isCurrent()) {
           ctx.notify({
             body: `${result.uploaded} local ${result.uploaded === 1 ? "note" : "notes"} imported to Gloom Cloud. The files stay on disk.`,
             type: "success",
           });
         }
       } catch (error) {
-        ctx.log.error("Local note import failed", { error: errorMessage(error) });
+        if (isCurrent()) {
+          ctx.log.error("Local note import failed", { error: errorMessage(error) });
+        }
       } finally {
-        migrating = false;
+        if (activeMigration === run) activeMigration = null;
       }
     };
     void migrate();
     const disposers = [
       apiClient.subscribeCurrentUser(() => {
+        cancelSupersededMigration(currentVerifiedSession());
         registry.invalidateAll();
         void migrate();
       }),
@@ -126,6 +166,8 @@ export const notesPlugin: GloomPlugin = {
     });
 
     disposeNotes = () => {
+      migrationGeneration += 1;
+      activeMigration = null;
       for (const dispose of disposers) dispose();
     };
   },
