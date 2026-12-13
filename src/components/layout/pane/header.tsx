@@ -15,6 +15,7 @@ import { t } from "../../../i18n";
 import type { PaneHeaderTabsRegistration } from "./header-tabs";
 import { nativePaneHeaderRows } from "./sizing";
 import { paneTitleWithoutLink } from "./link-note";
+import { findTitleTicker } from "./title";
 
 const PANE_HEADER_HEIGHT = 1;
 const PANE_HEADER_GRIP = ":: ";
@@ -431,21 +432,6 @@ function TerminalPaneButton({
       <Text fg={fg} selectable={false}>{text}</Text>
     </Box>
   );
-}
-
-/**
- * Where `symbol` stands in a pane's title as a word of its own ("OMON SPY", "Chart: NVDA  \u29c9
- * Linked to DES"), so the header can draw it as a control. Null when the title does not name it.
- */
-function findTitleTicker(title: string, symbol: string): { start: number; end: number } | null {
-  if (!symbol) return null;
-  for (let start = title.indexOf(symbol); start >= 0; start = title.indexOf(symbol, start + 1)) {
-    const end = start + symbol.length;
-    if ((start === 0 || /\s/.test(title[start - 1]!)) && (end === title.length || /[\s,]/.test(title[end]!))) {
-      return { start, end };
-    }
-  }
-  return null;
 }
 
 /**

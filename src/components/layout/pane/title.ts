@@ -18,6 +18,28 @@ function titleTickerKey(key: string): string {
 }
 
 /**
+ * Where `symbol` stands in a pane's title as a word of its own ("OMON SPY", "Chart: NVDA  \u29c9
+ * Linked to DES"), so the header can draw it as a control. Null when the title does not name it.
+ */
+export function findTitleTicker(title: string, symbol: string): { start: number; end: number } | null {
+  // The binding keeps the listing key (SPCX:XNAS), while the title shows SPCX:NASDAQ.
+  // Custom titles can still name the stored key verbatim.
+  const label = titleTickerKey(symbol);
+  return findTitleWord(title, label) ?? (label !== symbol ? findTitleWord(title, symbol) : null);
+}
+
+function findTitleWord(title: string, symbol: string): { start: number; end: number } | null {
+  if (!symbol) return null;
+  for (let start = title.indexOf(symbol); start >= 0; start = title.indexOf(symbol, start + 1)) {
+    const end = start + symbol.length;
+    if ((start === 0 || /\s/.test(title[start - 1]!)) && (end === title.length || /[\s,]/.test(title[end]!))) {
+      return { start, end };
+    }
+  }
+  return null;
+}
+
+/**
  * A board's title as the app wrote it, its listing keys joined by " · " and
  * the rest counted ("0700:XHKG · XYZ:XNYS", "AAPL · MSFT +3").
  */
