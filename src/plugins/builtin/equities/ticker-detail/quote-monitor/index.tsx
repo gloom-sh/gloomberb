@@ -11,12 +11,14 @@ import { instrumentFromTicker, quoteSubscriptionTargetFromTicker } from "../../.
 import { getSharedMarketDataCoordinator } from "../../../../../market-data/coordinator";
 import { buildChartKey, buildQuoteKey, resolveEntryData } from "../../../../../market-data/selectors";
 import { DEFAULT_LIVE_CHART_REFRESH_INTERVAL_MS, useChartQueries, useTickerFinancialsMap } from "../../../../../market-data/hooks";
-import { useAppSelector, usePaneInstance, usePaneTicker } from "../../../../../state/app/context";
+import { useAppSelector, usePaneInstance, usePaneTicker, useUpdateTickerListPane } from "../../../../../state/app/context";
 import { useLiveQuoteEntries } from "../../../../../state/hooks/quote-streaming";
 import { usePluginAppActions, usePluginTickerActions } from "../../../../runtime";
 import { colors } from "../../../../../theme/colors";
 import { EmptyState, usePaneFooter } from "../../../../../components";
-import { getQuoteMonitorPaneSettings } from "../settings";
+import { QUOTE_MONITOR_MAX_TICKERS } from "../../../../../tickers/list";
+import { usePaneTickerList } from "../../../shared/pane-ticker-list";
+import { buildQuoteMonitorPaneTitle, getQuoteMonitorPaneSettings } from "../settings";
 import { useShortcut, type KeyEventLike } from "../../../../../react/input";
 import { isPlainKey } from "../../../../../utils/keyboard";
 import { QuoteMonitorCard } from "./card";
@@ -226,6 +228,13 @@ export function QuoteMonitorPane({ paneId, focused, width, height }: PaneProps) 
   // the symbol in Ticker Research the way a double-click does.
   const [cursorSymbol, setCursorSymbol] = useState<string | null>(null);
   const cursorIndex = Math.max(0, cursorSymbol ? symbols.indexOf(cursorSymbol) : 0);
+  const updateList = useUpdateTickerListPane();
+  usePaneTickerList(pane?.binding?.kind === "follow" ? null : {
+    symbols, selected: symbols[cursorIndex], minimum: 1, maximum: QUOTE_MONITOR_MAX_TICKERS,
+    save: (next) => updateList({
+      symbols: next, title: buildQuoteMonitorPaneTitle(next), primarySymbol: next[0], settings: { symbol: next[0] },
+    }),
+  });
   // Keys can arrive faster than renders; each press moves from the last one.
   const cursorIndexRef = useRef(cursorIndex);
   cursorIndexRef.current = cursorIndex;
