@@ -112,12 +112,14 @@ export function OptionsScenarioPane({ width, height, focused }: PaneProps) {
   });
   const rawMarket = frozenMarket ?? resource.data;
   const market = rawMarket?.symbol === underlying ? rawMarket : null;
-  const future = market?.modelSpot?.basis === "future" && market.modelSpot.futureExpiry ? market.modelSpot : null;
+  const future = market?.modelSpot?.basis === "future" && market.modelSpot.futureExpiry
+    && (boundExpiry == null || market.modelSpot.futureExpiry === expiryIsoDate(boundExpiry)) ? market.modelSpot : null;
   const seeded = useMemo(() => {
     try { return { value: scenarioPositionFromSettings({ ...settings, symbol: underlying, exchange }, market ?? undefined), error: null }; }
     catch (error) { return { value: null, error: errorMessage(error) }; }
   }, [settings, underlying, exchange, market]);
-  const storedPosition = currentPosition ?? seeded.value;
+  // Removing the last leg releases its VX price without reapplying the original seed.
+  const storedPosition = currentPosition?.futureExpiry && !currentPosition.legs.length ? null : currentPosition ?? seeded.value;
   // Following the market marks the position to the live spot and each leg's live midpoint on every applied quote batch.
   const liveStreaming = useLiveStreamingSetting();
   const [followState, setFollow] = usePluginPaneState<boolean | null>("followMarket", null);
@@ -267,10 +269,7 @@ export function OptionsScenarioPane({ width, height, focused }: PaneProps) {
     if (!selected || !position) return;
     const yes = await confirmDialog(dialog, { closeOnClickOutside: false, title: "Remove leg?",
       body: `${selected.quantity > 0 ? "Buy" : "Sell"} ${Math.abs(selected.quantity)} ${selected.side} ${selected.strike}`, confirmLabel: "Remove" });
-    if (yes) {
-      const legs = position.legs.filter((leg) => leg.id !== selected.id);
-      setPosition(!legs.length && position.futureExpiry ? null : { ...position, legs });
-    }
+    if (yes) setPosition({ ...position, legs: position.legs.filter((leg) => leg.id !== selected.id) });
   };
   const loadSaved = async () => {
     const choices = saved.filter((entry) => entry.position.symbol === underlying && (!exchange || entry.position.exchange === exchange));
@@ -354,7 +353,6 @@ export function OptionsScenarioPane({ width, height, focused }: PaneProps) {
     : ` · IV from quote mid on ${midLegs} of ${position!.legs.length} legs`) + lastPrint;
   // The spot every figure is valued at, and when: the live print, the spot the quote mids imply, a typed what-if or the last price.
   // An extended-session print carries its own time in the stamp.
-  const future = market?.modelSpot?.basis === "future" ? market.modelSpot : null;
   const spotObservedAt = market?.modelSpot?.basis === "close" ? market.modelSpot.observedAt : (position?.asOf ?? Date.now());
   const spotStamp = position && spotBasis && spotBasis !== "last price" ? scenarioSpotStamp(spotBasis, spotObservedAt) : null;
   const spotText = future && position ? `${future.futureSymbol} ${position.spot.toFixed(4)} pts` : position ? `spot ${money(position.spot)}${spotStamp ? ` ${spotStamp}` : ""}` : "";
