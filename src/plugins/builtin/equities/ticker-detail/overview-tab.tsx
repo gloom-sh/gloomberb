@@ -2,7 +2,7 @@ import { CompanyInsight } from "./overview/company-insight";
 import { useFreeQuoteDelay } from "../../../../api-client/plan-access";
 import { stockConnectListing, StockConnectSection } from "./overview/stock-connect";
 import { TrendingSummary } from "../../alt-data/attention/trending";
-import { fundFactOverviewFields } from "../../filings/sec/fund-facts";
+import { formatFeePercent, fundFactOverviewFields } from "../../filings/sec/fund-facts";
 import { fundFactsKey } from "../../filings/sec/fund-abroad";
 import { mayBeUsEquityOrFundTicker } from "../../../../utils/sec";
 import { useFundFacts } from "../../filings/sec/fund-facts-view";
@@ -293,11 +293,14 @@ function ResolvedOverviewTab({
   // A fund's facts (fee, NAV, premium, net assets) stand where a company's fundamentals would; each opens ETF. They are
   // asked for as ETF asks: a US-listed fund by its ticker, one abroad that Gloom has facts for (3046:HKEX) by its listing.
   const instrumentKind = resolveTickerInstrumentKind(ticker, financials);
-  const fundFactsSymbol = instrumentKind === "fund" ? fundFactsKey(ticker) : null;
+  const namedType = instrumentTypeLabel(instrumentType, quote?.name || ticker.metadata.name);
+  const fundFactsSymbol = instrumentKind === "fund" || namedType === "ETN" ? fundFactsKey(ticker) : null;
   // Bond figures (SEC yield, duration) are a US-listed fund's.
   const usFund = !!fundFactsSymbol && mayBeUsEquityOrFundTicker(ticker);
   const fundFactsResource = useFundFacts(fundFactsSymbol);
   const fundFacts = fundFactsResource.data?.payload;
+  const note = fundFacts?.note;
+  const typeLabel = note ? "ETN" : namedType;
   // With --tax-rate: on the sponsor's SEC yield, else the distribution yield fundamentals states, as `fundamentals` reads it.
   const taxEquivalent = useOverviewTaxEquivalent({
     symbol: ticker.metadata.ticker,
@@ -609,6 +612,7 @@ function ResolvedOverviewTab({
     // Report and ex-dividend dates are the listing's calendar days.
     today: zonedDateKey(Date.now(), chartTimeZone ?? "America/New_York"),
     dividend,
+    isNote: typeLabel === "ETN",
     bond: fundFacts?.bond ?? null,
     runway,
     trailingEpsYear: financials ? trailingEpsFiscalYear(financials) : undefined,
@@ -642,12 +646,17 @@ function ResolvedOverviewTab({
   });
   const profileFields = buildProfileFields({
     // The contract section names an option's type.
-    instrumentType: optionFields.length > 0 ? undefined : instrumentTypeLabel(instrumentType, quote?.name || ticker.metadata.name),
+    instrumentType: optionFields.length > 0 ? undefined : typeLabel,
     sector,
     industry,
     profile,
     isin: ticker.metadata.isin,
   });
+  if (note) {
+    profileFields.push({ label: "Structure", value: "Unsecured note", link: FUND_FACTS_LINK },
+      { label: "Issuer", value: note.issuer, link: FUND_FACTS_LINK });
+    if (note.yearlyFee != null) profileFields.push({ label: "Yearly fee", value: formatFeePercent(note.yearlyFee), link: FUND_FACTS_LINK });
+  }
   const hasPerformance = performanceFields.some((field) => field.value != null);
   const loadPositionFx = useCallback(async () => new Map(await Promise.all([...positionCurrencyGroups].map(async ([into, positions]) =>
     [into, await loadPurchaseDateCostFx([{ ...ticker, metadata: { ...ticker.metadata, positions } }], { into, history: apiClient })] as const,
@@ -957,7 +966,7 @@ function ResolvedOverviewTab({
           <Box flexDirection="column">
             <SectionHeading title={t("Profile")} />
             <PaneLinkMenu>
-              <FundamentalsGrid fields={profileFields} width={contentWidth} columns={textGridColumns(profileFields, contentWidth)} />
+              <FundamentalsGrid fields={profileFields} width={contentWidth} columns={textGridColumns(profileFields, contentWidth)} onOpenLink={onOpenFunction} />
             </PaneLinkMenu>
           </Box>
         )}
