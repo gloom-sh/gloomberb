@@ -41,8 +41,14 @@ export function createBrowserConfigStore(storage: StorageLike, search = "", scre
     },
     async saveConfig(config, options) {
       const next = normalizeConfigForSave(browserReady({ ...config, dataDir: BROWSER_DATA_DIR }));
-      if (options?.replaceWorkspace) data.setStrict(next);
-      else data.set(next);
+      if (options?.replaceWorkspace) {
+        try { storage.removeItem(BROWSER_STORAGE_KEYS.bootFrame); } catch (error) {
+          logFailure("web-config", "Could not remove saved boot frame on workspace replacement")(error);
+        }
+        data.setStrict(next);
+      } else {
+        data.set(next);
+      }
     },
     async initDataDir(dataDir) {
       const config = createBrowserDefaultConfig(dataDir, search, screen?.());

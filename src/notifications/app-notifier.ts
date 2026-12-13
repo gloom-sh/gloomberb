@@ -9,6 +9,27 @@ import { appendNotificationLog, markNotificationLogRead } from "./notification-l
 const DEFAULT_NOTIFICATION_TITLE = "Gloom";
 const notificationLog = debugLog.createLogger("notifications");
 
+const MACOS_SYSTEM_SOUNDS: ReadonlySet<string> = new Set([
+  "Basso",
+  "Blow",
+  "Bottle",
+  "Frog",
+  "Funk",
+  "Glass",
+  "Hero",
+  "Morse",
+  "Ping",
+  "Pop",
+  "Purr",
+  "Sosumi",
+  "Submarine",
+  "Tink",
+]);
+
+function allowedMacOsSound(soundName: string | undefined): string | null {
+  return soundName && MACOS_SYSTEM_SOUNDS.has(soundName) ? soundName : null;
+}
+
 function getRuntimePlatform(): NodeJS.Platform {
   return typeof process !== "undefined" ? process.platform : "linux";
 }
@@ -95,10 +116,11 @@ function buildDesktopNotificationCommand(
   }
 
   if (platform === "darwin") {
+    const sound = allowedMacOsSound(notification.sound);
     const script = [
       `display notification ${escapeAppleScriptString(body)} with title ${escapeAppleScriptString(title)}`,
       subtitle ? `subtitle ${escapeAppleScriptString(subtitle)}` : "",
-      notification.sound ? `sound name ${escapeAppleScriptString(notification.sound)}` : "",
+      sound ? `sound name ${escapeAppleScriptString(sound)}` : "",
     ].filter(Boolean).join(" ");
     return {
       command: "osascript",
@@ -180,9 +202,11 @@ export function buildSoundCommand(
   platform: NodeJS.Platform = getRuntimePlatform(),
 ): DesktopNotificationCommand | null {
   if (platform === "darwin") {
+    const allowed = allowedMacOsSound(soundName);
+    if (!allowed) return null;
     return {
       command: "afplay",
-      args: [`/System/Library/Sounds/${soundName}.aiff`],
+      args: [`/System/Library/Sounds/${allowed}.aiff`],
     };
   }
 

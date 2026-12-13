@@ -34,6 +34,7 @@ export interface RemoteControlAdapter {
 
 interface RemoteControlHostProps {
   adapter?: RemoteControlAdapter;
+  blocked?: boolean;
   children: ReactNode;
   dispatch: Dispatch<AppAction>;
   getState: () => AppState;
@@ -43,6 +44,7 @@ interface RemoteControlHostProps {
 
 export function RemoteControlHost({
   adapter,
+  blocked = false,
   children,
   dispatch,
   getState,
@@ -86,25 +88,25 @@ export function RemoteControlHost({
   const dataDir = getState().config.dataDir;
 
   useEffect(() => {
-    if (!adapter?.startServer) return;
+    if (blocked || !adapter?.startServer) return;
     const cleanup = adapter.startServer({ dataDir, handle: controller.handle });
     if (!cleanup) return;
     return () => {
       void cleanup();
     };
-  }, [adapter, controller, dataDir]);
+  }, [adapter, blocked, controller, dataDir]);
 
   useEffect(() => {
-    if (!adapter?.registerHandler) return;
+    if (blocked || !adapter?.registerHandler) return;
     const cleanup = adapter.registerHandler(controller.handle);
     if (!cleanup) return;
     return () => {
       cleanup();
     };
-  }, [adapter, controller]);
+  }, [adapter, blocked, controller]);
 
   return (
-    <RemoteControlHandlerContext value={controller.handle}>
+    <RemoteControlHandlerContext value={blocked ? null : controller.handle}>
       {children}
     </RemoteControlHandlerContext>
   );

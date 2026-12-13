@@ -51,10 +51,22 @@ export class ChatControllerStorage {
     for (const [channelId, channel] of this.channelStates) {
       this.flushDraftSync(channelId);
       clearComposerState(channel);
+      channel.messages = [];
       channel.pendingMessages = [];
+      channel.lastCursor = null;
+      channel.lastViewedMessageId = null;
+      channel.unreadCount = 0;
+      channel.notificationsEnabled = false;
+      channel.reachedOldestMessage = false;
+      channel.backfilled = false;
+      channel.backfilledAs = null;
+      channel.hydrated = false;
     }
     this.composerAccount = accountId ? { id: accountId } : null;
-    for (const [channelId, channel] of this.channelStates) this.hydrateComposer(channelId, channel);
+    for (const [channelId, channel] of this.channelStates) {
+      this.hydrateChannelState(channelId, channel);
+      this.hydrateComposer(channelId, channel);
+    }
   }
 
   hasPersistence(): boolean {
@@ -91,7 +103,7 @@ export class ChatControllerStorage {
   }
 
   deleteTranscript(channelId: string): void {
-    deleteChatTranscript(this.persistence, channelId);
+    deleteChatTranscript(this.persistence, channelId, this.composerAccount?.id ?? null);
   }
 
   persistChannelState(channelId: string): void {
@@ -140,16 +152,19 @@ export class ChatControllerStorage {
       channel,
       persistence: this.persistence,
       resume: this.resume,
+      accountId: this.composerAccount?.id ?? null,
     });
   }
 
   private hydrateChannelState(channelId: string, channel: ChannelRuntimeState): void {
+    const accountId = this.composerAccount?.id ?? null;
     hydratePersistedChannelState({
       channelId,
       channel,
       persistence: this.persistence,
       resume: this.resume,
-      userId: this.options.getUser()?.id ?? null,
+      userId: accountId ?? this.options.getUser()?.id ?? null,
+      accountId,
     });
   }
 
@@ -166,6 +181,7 @@ export class ChatControllerStorage {
       channel,
       persistence: this.persistence,
       resume: this.resume,
+      accountId: this.composerAccount?.id ?? null,
     });
   }
 }

@@ -6,6 +6,7 @@ import { delimiter, join } from "path";
 import { EXTRACTED_PLUGINS } from "./extracted-plugin-catalog";
 import { createDefaultConfig } from "../types/config";
 
+import { parseGitHubOriginRepo } from "./loader";
 import { describeOlderCommit, hasLocalChanges, installPlugin, linkPlugin, parseGitHubRef, parseRemoteHead, pinMatches, readPluginRemoteAsync, validatePinCommit, validatePinRef, validatePluginDirectoryName } from "./installer";
 
 /**
@@ -603,6 +604,32 @@ test("plugin names and references consume the complete name, including a trailin
   expect(parseGitHubRef("owner/gloom-example.git")).toEqual({
     url: "https://github.com/owner/gloom-example.git", name: "gloom-example", repo: "owner/gloom-example",
   });
+});
+
+test("GitHub origin parsing accepts only github.com remotes", async () => {
+  expect(parseGitHubOriginRepo("https://github.com/gloom-sh/gloom-polls.git")).toBe("gloom-sh/gloom-polls");
+  expect(parseGitHubOriginRepo("https://github.com/gloom-sh/gloom-polls")).toBe("gloom-sh/gloom-polls");
+  expect(parseGitHubOriginRepo("git@github.com:gloom-sh/gloom-polls.git")).toBe("gloom-sh/gloom-polls");
+  expect(parseGitHubOriginRepo("ssh://git@github.com/gloom-sh/gloom-polls.git")).toBe("gloom-sh/gloom-polls");
+
+  for (const url of [
+    "https://not-github.com/gloom-sh/gloom-polls.git",
+    "git@not-github.com:gloom-sh/gloom-polls.git",
+    "https://github.com.example.com/gloom-sh/gloom-polls.git",
+    "https://sub.github.com/gloom-sh/gloom-polls.git",
+    "git@sub.github.com:gloom-sh/gloom-polls.git",
+    "https://example.com/https://github.com/gloom-sh/gloom-polls.git",
+    "https://github.com:8443/gloom-sh/gloom-polls.git",
+    "https://github.com/gloom-sh/gloom-polls/extra.git",
+  ]) {
+    expect([url, parseGitHubOriginRepo(url)]).toEqual([url, null]);
+  }
+
+  const dir = mkdtempSync(join(tmpdir(), "gloom-origin-host-"));
+  scratch.push(dir);
+  git(dir, ["init"]);
+  git(dir, ["remote", "add", "origin", "https://not-github.com/gloom-sh/gloom-polls.git"]);
+  expect(await readPluginRemoteAsync(dir)).toBeNull();
 });
 
 test.skipIf(process.platform === "win32")("git is resolved before entering a plugin checkout, even with a relative PATH entry", async () => {

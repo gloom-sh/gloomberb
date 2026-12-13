@@ -58,7 +58,7 @@ import { MAIN_WINDOW_RPC_KEY, paneIdFromDetachedRpcKey } from "../window/focus";
 import { runContextMenusOffThread } from "../window/context-menu-thread";
 import { measureNativeWindowCalls } from "../window/native-timing";
 import { createAppWindow } from "../window/create";
-import { desktopBootFramePath, desktopBootFramePreload, readDesktopBootFrame } from "../window/boot-frame";
+import { desktopBootFramePath, desktopBootFramePreload, readDesktopBootFrame, removeDesktopBootFrame } from "../window/boot-frame";
 import { MAIN_WINDOW_MIN_SIZE, defaultMainWindowFrame } from "../window/frame";
 import { ElectrobunWindowHost } from "../window/electrobun-window-host";
 import { quitWindowsEventLoopOnItsThread } from "../window/windows-quit";
@@ -405,11 +405,16 @@ export class DesktopBackend {
   }
 
   async replaceAccountWorkspace(config: AppConfig): Promise<void> {
+    removeDesktopBootFrame(desktopBootFramePath());
     const workspace = createDesktopWorkspace(config, null);
     const snapshot = workspace.getSnapshot();
     await saveConfig(snapshot.config, { replaceWorkspace: true });
     this.workspace = workspace;
     await this.commitDesktopSnapshot(snapshot, { persistConfig: false });
+  }
+
+  get isWorkspaceSwitching(): boolean {
+    return this.workspaceSwitching;
   }
 
   private updateWorkspaceSwitching(accountId: string | null): void {

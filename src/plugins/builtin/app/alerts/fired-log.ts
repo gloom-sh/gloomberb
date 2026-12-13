@@ -1,3 +1,4 @@
+import { apiClient } from "../../../../api-client";
 import type { PluginResumeState } from "../../../../types/plugin";
 import type { QuoteDataSource } from "../../../../types/financials";
 import { ALERTS_PLUGIN_ID } from "./constants";
@@ -7,6 +8,28 @@ import { ALERTS_PLUGIN_ID } from "./constants";
  * --tab history` and the History tab read it signed out, and merge Gloom Cloud's deliveries in when signed in.
  */
 export const FIRED_LOG_KEY = "firedLog";
+/** Placeholder key while the session identity is still resolving; nothing is written under it. */
+export const FIRED_LOG_PENDING_KEY = "firedLog:pending";
+
+export function firedLogStateKey(accountId: string | null): string {
+  return accountId ? `${FIRED_LOG_KEY}:account:${encodeURIComponent(accountId)}` : `${FIRED_LOG_KEY}:signed-out`;
+}
+
+export interface FiredLogAuth {
+  getCurrentUser(): { id: string } | null;
+  getConfirmedDisplayUser?: () => { id: string } | null;
+  isChangingSession?: () => boolean;
+  isDisplayScopePending?: () => boolean;
+}
+
+/** Account-scoped resume-state key for the active session, or null while a session transition is in flight. */
+export function currentFiredLogKey(auth: FiredLogAuth = apiClient): string | null {
+  if (auth.isChangingSession?.() || auth.isDisplayScopePending?.()) return null;
+  const confirmed = auth.getConfirmedDisplayUser ? auth.getConfirmedDisplayUser() : auth.getCurrentUser();
+  if (confirmed?.id) return firedLogStateKey(confirmed.id);
+  if (auth.getCurrentUser()?.id) return null;
+  return firedLogStateKey(null);
+}
 /** The newest fired alerts kept; older ones fall off as new ones are added. */
 const MAX_FIRED_ALERTS = 1000;
 /**
@@ -140,13 +163,14 @@ export function recordFiredAlertFor(
   inputs: readonly FiredAlertInput[],
   onError: (error: unknown) => void,
   keepAtMost?: number,
+  key: string | null = currentFiredLogKey(),
 ): void {
-  if (!inputs.length) return;
+  if (!inputs.length || !key) return;
   try {
-    let entries = [...readFiredAlerts(runtime.getResumeState(ALERTS_PLUGIN_ID, FIRED_LOG_KEY)), ...inputs.map((input) => firedAlertEntry(input))];
+    let entries = [...readFiredAlerts(runtime.getResumeState(ALERTS_PLUGIN_ID, key)), ...inputs.map((input) => firedAlertEntry(input))];
     // The source's own oldest entries go first, before the log's cap reaches anyone else's.
     if (keepAtMost != null) entries = capFiredAlertKinds(entries, new Set(inputs.map((input) => input.kind)), keepAtMost);
-    runtime.setResumeState(ALERTS_PLUGIN_ID, FIRED_LOG_KEY, capAlertLog(entries));
+    runtime.setResumeState(ALERTS_PLUGIN_ID, key, capAlertLog(entries));
   } catch (error) {
     onError(error);
   }
@@ -159,18 +183,25 @@ export function recordFiredAlertFor(
 export function appendAlertLog(
   state: { get(key: string): unknown; set(key: string, value: unknown): void },
   inputs: readonly FiredAlertInput[],
+  key: string | null = firedLogStateKey(null),
 ): void {
-  if (!inputs.length) return;
-  let entries = readFiredAlerts(state.get(FIRED_LOG_KEY));
+  if (!inputs.length || !key) return;
+  let entries = readFiredAlerts(state.get(key));
   for (const input of inputs) entries = appendFiredAlert(entries, input);
-  state.set(FIRED_LOG_KEY, entries);
+  state.set(key, entries);
 }
 
 /** Records a fired alert in the device's log. A log that cannot be written never stops the alert itself. */
-export function createFiredAlertRecorder(resume: Pick<PluginResumeState, "getState" | "setState">, onError: (error: unknown) => void) {
+export function createFiredAlertRecorder(
+  resume: Pick<PluginResumeState, "getState" | "setState">,
+  onError: (error: unknown) => void,
+  getKey: () => string | null = () => currentFiredLogKey(),
+) {
   return (input: FiredAlertInput) => {
+    const key = getKey();
+    if (!key) return;
     try {
-      resume.setState(FIRED_LOG_KEY, appendFiredAlert(readFiredAlerts(resume.getState(FIRED_LOG_KEY)), input));
+      resume.setState(key, appendFiredAlert(readFiredAlerts(resume.getState(key)), input));
     } catch (error) {
       onError(error);
     }

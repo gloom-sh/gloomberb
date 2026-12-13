@@ -12,6 +12,7 @@ import {
   channelStateKey,
   composerStateKey,
   hydrateChannelRuntimeState,
+  transcriptEntityKey,
   type ChannelRuntimeState,
   type PersistedChannelState,
   type PersistedComposerState,
@@ -79,12 +80,14 @@ export function hydratePersistedChannelState({
   persistence,
   resume,
   userId,
+  accountId = userId,
 }: {
   channelId: string;
   channel: ChannelRuntimeState;
   persistence: PluginPersistence | null;
   resume: PluginResumeState | null;
   userId: string | null;
+  accountId?: string | null;
 }): void {
   if (channel.hydrated || !persistence) return;
   channel.hydrated = true;
@@ -92,17 +95,22 @@ export function hydratePersistedChannelState({
   const persistedChannel = readDualState<PersistedChannelState>(
     persistence,
     resume,
-    channelStateKey(channelId),
+    channelStateKey(channelId, accountId),
     CHANNEL_SCHEMA_VERSION,
   );
-  const transcript = persistence.getResource<PersistedTranscript>(TRANSCRIPT_KIND, channelId, {
-    sourceKey: TRANSCRIPT_SOURCE,
-    schemaVersion: TRANSCRIPT_SCHEMA_VERSION,
-    allowExpired: true,
-  });
+  const transcript = persistence.getResource<PersistedTranscript>(
+    TRANSCRIPT_KIND,
+    transcriptEntityKey(channelId, accountId),
+    {
+      sourceKey: TRANSCRIPT_SOURCE,
+      schemaVersion: TRANSCRIPT_SCHEMA_VERSION,
+      allowExpired: true,
+    },
+  );
+  const messages = transcript?.value.accountId === accountId ? transcript.value.messages : [];
   hydrateChannelRuntimeState({
     channel,
-    messages: transcript?.value.messages ?? [],
+    messages,
     persistedChannel,
     userId,
   });
@@ -138,16 +146,18 @@ export function writeChatChannelState({
   channel,
   persistence,
   resume,
+  accountId = null,
 }: {
   channelId: string;
   channel: ChannelRuntimeState;
   persistence: PluginPersistence | null;
   resume: PluginResumeState | null;
+  accountId?: string | null;
 }): void {
   writeDualState<PersistedChannelState>(
     persistence,
     resume,
-    channelStateKey(channelId),
+    channelStateKey(channelId, accountId),
     { lastCursor: channel.lastCursor, lastViewedMessageId: channel.lastViewedMessageId },
     CHANNEL_SCHEMA_VERSION,
   );
@@ -178,8 +188,12 @@ export function writeChatComposerState(
   );
 }
 
-export function deleteChatTranscript(persistence: PluginPersistence | null, channelId: string): void {
-  persistence?.deleteResource(TRANSCRIPT_KIND, channelId, { sourceKey: TRANSCRIPT_SOURCE });
+export function deleteChatTranscript(
+  persistence: PluginPersistence | null,
+  channelId: string,
+  accountId: string | null = null,
+): void {
+  persistence?.deleteResource(TRANSCRIPT_KIND, transcriptEntityKey(channelId, accountId), { sourceKey: TRANSCRIPT_SOURCE });
 }
 
 export function persistChatTranscript({
@@ -187,24 +201,27 @@ export function persistChatTranscript({
   channel,
   persistence,
   resume,
+  accountId = null,
 }: {
   channelId: string;
   channel: ChannelRuntimeState;
   persistence: PluginPersistence | null;
   resume: PluginResumeState | null;
+  accountId?: string | null;
 }): void {
   if (channel.messages.length === 0) {
-    deleteChatTranscript(persistence, channelId);
-    writeChatChannelState({ channelId, channel, persistence, resume });
+    deleteChatTranscript(persistence, channelId, accountId);
+    writeChatChannelState({ channelId, channel, persistence, resume, accountId });
     return;
   }
 
-  persistence?.setResource(TRANSCRIPT_KIND, channelId, {
+  persistence?.setResource(TRANSCRIPT_KIND, transcriptEntityKey(channelId, accountId), {
+    accountId,
     messages: channel.messages.slice(-MAX_CACHED_MESSAGES),
   } satisfies PersistedTranscript, {
     sourceKey: TRANSCRIPT_SOURCE,
     schemaVersion: TRANSCRIPT_SCHEMA_VERSION,
     cachePolicy: TRANSCRIPT_CACHE_POLICY,
   });
-  writeChatChannelState({ channelId, channel, persistence, resume });
+  writeChatChannelState({ channelId, channel, persistence, resume, accountId });
 }

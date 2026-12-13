@@ -4,7 +4,7 @@ import type { Quote } from "../../../../types/financials";
 import { evaluateAlert, createAlert, editAlert, rearmAlert, serializeAlerts, deserializeAlerts, readAlertsStoreError, tickTrigger } from "./alert-engine";
 import { useAlertTestClock } from "./test-fixture";
 import { parseAlertCommandValues } from "./command";
-import { alertChangeEntry, appendFiredAlert, readFiredAlerts, type AlertLogAction, type FiredAlert, type FiredAlertInput } from "./fired-log";
+import { alertChangeEntry, appendFiredAlert, createFiredAlertRecorder, currentFiredLogKey, firedLogStateKey, readFiredAlerts, recordFiredAlertFor, type AlertLogAction, type FiredAlert, type FiredAlertInput } from "./fired-log";
 import { firedAlertAction, firedRuleFromLog, openFiredRule } from "./fired-open";
 import { clearAlertFocus, getAlertFocus } from "./focus";
 import { clearCalendarReleaseRequest, getCalendarReleaseRequest } from "../../macro/econ/focus";
@@ -603,5 +603,59 @@ describe("closed-market move guard, regular-only close readings, AH timestamps, 
       condition: "below",
       percent: 2,
     });
+  });
+
+  test("fired alert log keys and recorders stay isolated per signed-in account", () => {
+    const resumeState = new Map<string, unknown>();
+    const resume = {
+      getState: <T,>(key: string) => (resumeState.get(key) as T | undefined) ?? null,
+      setState: (key: string, value: unknown) => { resumeState.set(key, value); },
+    };
+    let currentUser: { id: string } | null = { id: "acct-a" };
+    let changing = false;
+    const auth = {
+      getCurrentUser: () => currentUser,
+      getConfirmedDisplayUser: () => (changing ? null : currentUser),
+      isChangingSession: () => changing,
+    };
+    const record = createFiredAlertRecorder(resume, () => {}, () => currentFiredLogKey(auth));
+    const entry = (symbol: string): FiredAlertInput => ({
+      kind: "price",
+      ruleId: `rule-${symbol}`,
+      rule: `${symbol} above 100`,
+      firedAt: 1_700_000_000_000,
+      value: 101,
+      unit: "USD",
+      quoteAt: null,
+      source: "real-time",
+      symbol,
+    });
+
+    // Account A records an alert.
+    record(entry("NVDA"));
+    expect(readFiredAlerts(resume.getState(firedLogStateKey("acct-a")))).toHaveLength(1);
+
+    // Mid-transition writes nothing and exposes no key.
+    changing = true;
+    expect(currentFiredLogKey(auth)).toBeNull();
+    record(entry("TSLA"));
+    expect(resumeState.size).toBe(1);
+
+    // Account B sees an empty log and writes only to B's bucket.
+    changing = false;
+    currentUser = { id: "acct-b" };
+    expect(readFiredAlerts(resume.getState(firedLogStateKey("acct-b")))).toEqual([]);
+    const runtime = {
+      getResumeState: (_pluginId: string, key: string) => resumeState.get(key) ?? null,
+      setResumeState: (_pluginId: string, key: string, value: unknown) => { resumeState.set(key, value); },
+    };
+    recordFiredAlertFor(runtime, [entry("AAPL")], () => {}, undefined, currentFiredLogKey(auth));
+    expect(readFiredAlerts(resume.getState(firedLogStateKey("acct-b"))).map((item) => item.symbol)).toEqual(["AAPL"]);
+    expect(readFiredAlerts(resume.getState(firedLogStateKey("acct-a"))).map((item) => item.symbol)).toEqual(["NVDA"]);
+
+    // Signed out has its own separate bucket.
+    currentUser = null;
+    expect(currentFiredLogKey(auth)).toBe(firedLogStateKey(null));
+    expect(readFiredAlerts(resume.getState(firedLogStateKey(null)))).toEqual([]);
   });
 });

@@ -16,8 +16,34 @@ interface ThesisStoreSnapshot {
 
 type Notifier = (request: AppNotificationRequest) => AppNotificationDelivery | void;
 
-const CACHE_STATE_KEY = "thesis-cache";
+const THESIS_CACHE_SCHEMA_VERSION = 2;
 const EMPTY: ThesisStoreSnapshot = { theses: [], loaded: false, loading: false, error: null, offline: false };
+
+function thesisCacheKey(accountId: string): string {
+  return `thesis-cache:account:${encodeURIComponent(accountId)}`;
+}
+
+interface StoredThesisCache {
+  accountId: string;
+  theses: CloudThesis[];
+}
+
+function readStoredTheses(persistence: PluginPersistence | null, accountId: string | null): CloudThesis[] {
+  if (!persistence || !accountId) return [];
+  const raw = persistence.getState<unknown>(thesisCacheKey(accountId), { schemaVersion: THESIS_CACHE_SCHEMA_VERSION });
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return [];
+  const record = raw as Partial<StoredThesisCache>;
+  return record.accountId === accountId && Array.isArray(record.theses) ? record.theses : [];
+}
+
+function writeStoredTheses(persistence: PluginPersistence | null, accountId: string | null, theses: CloudThesis[]): void {
+  if (!persistence || !accountId) return;
+  persistence.setState(
+    thesisCacheKey(accountId),
+    { accountId, theses } satisfies StoredThesisCache,
+    { schemaVersion: THESIS_CACHE_SCHEMA_VERSION },
+  );
+}
 
 interface ThesisEventFrame {
   id?: string;
@@ -31,7 +57,7 @@ interface ThesisEventFrame {
   open?: number;
 }
 
-type ThesisStoreClient = Pick<
+export type ThesisStoreClient = Pick<
   typeof apiClient,
   | "isVerified"
   | "getCurrentUser"
@@ -46,10 +72,10 @@ type ThesisStoreClient = Pick<
   | "createThesisSignal"
   | "reviewThesis"
   | "draftThesis"
->;
+> & Partial<Pick<typeof apiClient, "getConfirmedDisplayUser">>;
 
 /** The theses the account can see, kept fresh from realtime frames and readable offline from the last copy. */
-class ThesisStore extends SnapshotStore<ThesisStoreSnapshot> {
+export class ThesisStore extends SnapshotStore<ThesisStoreSnapshot> {
   constructor(private readonly client: ThesisStoreClient = apiClient) {
     super(EMPTY);
   }
@@ -59,11 +85,20 @@ class ThesisStore extends SnapshotStore<ThesisStoreSnapshot> {
   private openThesis: ((thesisId: string) => void) | null = null;
   private disposers: Array<() => void> = [];
   private refreshPromise: Promise<void> | null = null;
-  /** Counts the times the store stopped or lost its account. */
+  /** Counts the times the store stopped or switched account. */
   private generation = 0;
+  private activeAccountId: string | null = null;
   private refreshTimer: ReturnType<typeof setTimeout> | null = null;
   private started = false;
   private readonly signalListeners = new Set<(thesisId: string) => void>();
+
+  private resolveAccountId(): string | null {
+    if (!this.client.isVerified()) return null;
+    const user = this.client.getConfirmedDisplayUser
+      ? this.client.getConfirmedDisplayUser()
+      : this.client.getCurrentUser();
+    return user?.id || null;
+  }
 
   /** Fires when a thesis's signals changed, so an open detail refetches them. */
   onSignals(listener: (thesisId: string) => void): () => void {
@@ -75,8 +110,14 @@ class ThesisStore extends SnapshotStore<ThesisStoreSnapshot> {
 
   attach(persistence: PluginPersistence): void {
     this.persistence = persistence;
-    const cached = persistence.getState<CloudThesis[]>(CACHE_STATE_KEY);
-    if (Array.isArray(cached) && cached.length > 0) {
+    const accountId = this.resolveAccountId();
+    this.activeAccountId = accountId;
+    if (!accountId) {
+      if (this.snapshot.loaded || this.snapshot.theses.length > 0) this.update({ ...EMPTY });
+      return;
+    }
+    const cached = readStoredTheses(persistence, accountId);
+    if (cached.length > 0) {
       this.update({ theses: cached });
     }
   }
@@ -90,15 +131,25 @@ class ThesisStore extends SnapshotStore<ThesisStoreSnapshot> {
     if (this.started) return;
     this.started = true;
     const syncAuth = () => {
-      if (this.client.isVerified()) {
-        this.refresh();
-      } else {
-        // Whatever a refresh in flight is about to say belongs to the account that left.
+      const nextAccountId = this.resolveAccountId();
+      if (nextAccountId !== this.activeAccountId) {
+        // Whatever a refresh in flight is about to say belongs to the previous account.
         this.abandonRefresh();
-        if (this.snapshot.loaded || this.snapshot.theses.length > 0) {
+        this.activeAccountId = nextAccountId;
+        if (!nextAccountId) {
           this.update({ ...EMPTY });
-          this.persistence?.setState(CACHE_STATE_KEY, []);
+          return;
         }
+        const cached = readStoredTheses(this.persistence, nextAccountId);
+        this.update({ ...EMPTY, theses: cached });
+        this.refresh();
+        return;
+      }
+      if (nextAccountId) {
+        if (!this.snapshot.loaded && !this.snapshot.loading) this.refresh();
+      } else if (this.snapshot.loaded || this.snapshot.theses.length > 0 || this.snapshot.loading) {
+        this.abandonRefresh();
+        this.update({ ...EMPTY });
       }
     };
     this.disposers.push(this.client.subscribeCurrentUser(syncAuth));
@@ -110,10 +161,10 @@ class ThesisStore extends SnapshotStore<ThesisStoreSnapshot> {
 
   dispose(): void {
     for (const dispose of this.disposers.splice(0)) dispose();
-    if (this.refreshTimer) clearTimeout(this.refreshTimer);
-    this.refreshTimer = null;
     this.started = false;
     this.abandonRefresh();
+    this.activeAccountId = null;
+    this.update({ ...EMPTY });
   }
 
   get(id: string | null | undefined): CloudThesis | null {
@@ -128,23 +179,30 @@ class ThesisStore extends SnapshotStore<ThesisStoreSnapshot> {
 
   /** The same refresh for a caller that waits on it. */
   refreshAndWait(): Promise<void> {
+    const accountId = this.resolveAccountId();
+    if (!accountId) return Promise.resolve();
+    if (accountId !== this.activeAccountId) {
+      this.abandonRefresh();
+      this.activeAccountId = accountId;
+      this.update({ ...EMPTY, theses: readStoredTheses(this.persistence, accountId) });
+    }
     if (this.refreshPromise) return this.refreshPromise;
     this.update({ loading: true, error: null });
-    const run: Promise<void> = this.load(this.generation).finally(() => {
+    const run: Promise<void> = this.load(this.generation, accountId).finally(() => {
       if (this.refreshPromise === run) this.refreshPromise = null;
     });
     this.refreshPromise = run;
     return run;
   }
 
-  private async load(generation: number): Promise<void> {
+  private async load(generation: number, accountId: string): Promise<void> {
     try {
       const theses = await this.client.listTheses({ scope: "all" });
-      if (generation !== this.generation) return;
+      if (generation !== this.generation || accountId !== this.activeAccountId) return;
       this.update({ theses, loaded: true, loading: false, error: null, offline: false });
-      this.persistence?.setState(CACHE_STATE_KEY, theses);
+      writeStoredTheses(this.persistence, accountId, theses);
     } catch (error) {
-      if (generation !== this.generation) return;
+      if (generation !== this.generation || accountId !== this.activeAccountId) return;
       this.update({
         loading: false,
         loaded: true,
@@ -158,32 +216,50 @@ class ThesisStore extends SnapshotStore<ThesisStoreSnapshot> {
   private abandonRefresh(): void {
     this.generation += 1;
     this.refreshPromise = null;
+    if (this.refreshTimer) clearTimeout(this.refreshTimer);
+    this.refreshTimer = null;
     if (this.snapshot.loading) this.update({ loading: false });
   }
 
   async create(input: Parameters<ThesisStoreClient["createThesis"]>[0]): Promise<CloudThesis> {
+    const accountId = this.activeAccountId;
+    const generation = this.generation;
     const thesis = await this.client.createThesis(input);
-    this.upsert(thesis);
+    if (accountId && accountId === this.activeAccountId && generation === this.generation) {
+      this.upsert(thesis);
+    }
     return thesis;
   }
 
   async save(id: string, patch: ThesisPatch, expectedRevision?: number): Promise<CloudThesis> {
+    const accountId = this.activeAccountId;
+    const generation = this.generation;
     const thesis = await this.client.updateThesis(id, patch, expectedRevision);
-    this.upsert(thesis);
+    if (accountId && accountId === this.activeAccountId && generation === this.generation) {
+      this.upsert(thesis);
+    }
     return thesis;
   }
 
   async remove(id: string): Promise<void> {
+    const accountId = this.activeAccountId;
+    const generation = this.generation;
     await this.client.deleteThesis(id);
-    this.update({ theses: this.snapshot.theses.filter((thesis) => thesis.id !== id) });
-    this.persistence?.setState(CACHE_STATE_KEY, this.snapshot.theses);
+    if (!accountId || accountId !== this.activeAccountId || generation !== this.generation) return;
+    const theses = this.snapshot.theses.filter((thesis) => thesis.id !== id);
+    this.update({ theses });
+    writeStoredTheses(this.persistence, accountId, theses);
   }
 
   async loadDetail(id: string): Promise<{ thesis: CloudThesis; signals: ThesisSignal[] } | null> {
+    const accountId = this.activeAccountId;
+    const generation = this.generation;
     const detail = await this.client.getThesis(id);
     if (!detail) return null;
     const { signals, ...thesis } = detail;
-    this.upsert(thesis);
+    if (accountId && accountId === this.activeAccountId && generation === this.generation) {
+      this.upsert(thesis);
+    }
     return { thesis, signals };
   }
 
@@ -192,8 +268,12 @@ class ThesisStore extends SnapshotStore<ThesisStoreSnapshot> {
     signalId: string,
     input: { status: "accepted" | "dismissed" | "snoozed"; note?: string | null; snoozeDays?: number },
   ): Promise<{ signal: ThesisSignal; thesis: CloudThesis }> {
+    const accountId = this.activeAccountId;
+    const generation = this.generation;
     const result = await this.client.resolveThesisSignal(thesisId, signalId, input);
-    this.upsert(result.thesis);
+    if (accountId && accountId === this.activeAccountId && generation === this.generation) {
+      this.upsert(result.thesis);
+    }
     return result;
   }
 
@@ -201,9 +281,13 @@ class ThesisStore extends SnapshotStore<ThesisStoreSnapshot> {
     thesisId: string,
     input: Parameters<ThesisStoreClient["createThesisSignal"]>[1],
   ): Promise<ThesisSignal> {
+    const accountId = this.activeAccountId;
+    const generation = this.generation;
     const signal = await this.client.createThesisSignal(thesisId, input);
-    const current = this.get(thesisId);
-    if (current && signal.status === "open") this.upsert({ ...current, openSignals: current.openSignals + 1 });
+    if (accountId && accountId === this.activeAccountId && generation === this.generation) {
+      const current = this.get(thesisId);
+      if (current && signal.status === "open") this.upsert({ ...current, openSignals: current.openSignals + 1 });
+    }
     return signal;
   }
 
@@ -217,10 +301,13 @@ class ThesisStore extends SnapshotStore<ThesisStoreSnapshot> {
 
   /** Applies a thesis the server just returned, keeping health consistent. */
   upsert(thesis: CloudThesis): void {
+    const accountId = this.activeAccountId;
+    if (!accountId) return;
     const next = { ...thesis, health: computeHealth(thesis.document) };
     const others = this.snapshot.theses.filter((entry) => entry.id !== thesis.id);
-    this.update({ theses: [...others, next] });
-    this.persistence?.setState(CACHE_STATE_KEY, this.snapshot.theses);
+    const theses = [...others, next];
+    this.update({ theses });
+    writeStoredTheses(this.persistence, accountId, theses);
   }
 
   scopeFor(thesis: CloudThesis): CloudNoteScope {
@@ -228,9 +315,12 @@ class ThesisStore extends SnapshotStore<ThesisStoreSnapshot> {
   }
 
   private receive(kind: "updated" | "deleted" | "signals", data: unknown): void {
+    if (!this.activeAccountId) return;
     const frame = (data ?? {}) as ThesisEventFrame;
     if (kind === "deleted" && typeof frame.id === "string") {
-      this.update({ theses: this.snapshot.theses.filter((thesis) => thesis.id !== frame.id) });
+      const theses = this.snapshot.theses.filter((thesis) => thesis.id !== frame.id);
+      this.update({ theses });
+      writeStoredTheses(this.persistence, this.activeAccountId, theses);
     }
     this.scheduleRefresh();
     if (kind === "signals" && typeof frame.id === "string") {

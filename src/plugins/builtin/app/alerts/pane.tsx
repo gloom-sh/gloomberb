@@ -50,7 +50,7 @@ import {
   triggerLabel,
 } from "./format";
 import { MOVE_ALERTS_KEY, moveBasisText, moveRuleWords } from "./move";
-import { FIRED_LOG_KEY } from "./fired-log";
+import { currentFiredLogKey, FIRED_LOG_PENDING_KEY } from "./fired-log";
 import { withAlertChange } from "./alert-log";
 import type { AlertRule } from "./types";
 import { useQuoteEntries } from "../../../../market-data/hooks";
@@ -217,7 +217,11 @@ function PriceAlertsPane({ focused, width, height }: PaneProps) {
   const [movesJson, setMovesJson] = usePluginConfigState<unknown>(MOVE_ALERTS_KEY, "[]");
   const { openPluginCommandWorkflow, notify } = usePluginAppActions();
   // Deleting or re-arming a rule goes in this device's alert log, beside the alerts that fired.
-  const [, setAlertLog] = usePluginState<unknown>(FIRED_LOG_KEY, []);
+  const logKey = currentFiredLogKey();
+  const [, setScopedAlertLog] = usePluginState<unknown>(logKey ?? FIRED_LOG_PENDING_KEY, []);
+  const setAlertLog = useCallback((update: (saved: unknown) => unknown) => {
+    if (logKey) setScopedAlertLog(update);
+  }, [logKey, setScopedAlertLog]);
   // A move rule's readings, and whether it went off this session, are this device's, beside the synced rules.
   const [savedMoveChecks, setMoveChecks] = usePluginState<unknown>(MOVE_CHECKS_KEY, NO_MOVE_CHECKS);
   const dialog = useDialog();

@@ -30,7 +30,7 @@ import {
   relativeTime,
 } from "./format";
 import { alertPriceText } from "./price-text";
-import { FIRED_LOG_KEY, firedAlertTime, quoteSourceWords, readFiredAlerts } from "./fired-log";
+import { firedLogStateKey, firedAlertTime, quoteSourceWords, readFiredAlerts } from "./fired-log";
 import { alertKindLabel, validateAlertHistory, type AlertHistory, type AlertHistoryItem } from "./history";
 import { ALERT_HISTORY_VIA, mergeAlertHistory, type AlertHistoryRow } from "./history-rows";
 import { IV_LEVEL_CHECKS_KEY, ivLevelCheckText, readIvLevelChecks, type IvLevelCheck } from "./iv-level";
@@ -244,9 +244,24 @@ export function alertHistoryLockNote({ verifyEmail }: PaneLock): string {
   ].join("\n");
 }
 
+function headlessFiredLogKey(ctx: HeadlessPaneContext): string | null {
+  const token = ctx.apiClient.getSessionToken?.() ?? null;
+  if (!token) return firedLogStateKey(null);
+  const current = ctx.apiClient.getCurrentUser?.() ?? null;
+  if (current?.id) return firedLogStateKey(current.id);
+  for (const key of ["resume:session", "session"] as const) {
+    const saved = ctx.readSavedState?.<{ sessionToken?: unknown; user?: { id?: unknown } | null }>("gloomberb-cloud", key, 1)?.value;
+    if (saved && saved.sessionToken === token && typeof saved.user?.id === "string" && saved.user.id) {
+      return firedLogStateKey(saved.user.id);
+    }
+  }
+  return null;
+}
+
 /** The app's own fired alerts, newest first, with Gloom Cloud's deliveries merged in when the session can read them. */
 async function historyResult(ctx: HeadlessPaneContext): Promise<HeadlessRowsResult> {
-  const fired = readFiredAlerts(ctx.readDeviceState?.(ALERTS_PLUGIN_ID, FIRED_LOG_KEY));
+  const logKey = headlessFiredLogKey(ctx);
+  const fired = logKey ? readFiredAlerts(ctx.readDeviceState?.(ALERTS_PLUGIN_ID, logKey)) : [];
   const items: AlertHistoryItem[] = [];
   let first: AlertHistory | null = null;
   let more = false;
@@ -294,7 +309,7 @@ export const alertsHeadless: HeadlessPaneDefinition<"rows"> = {
   description: "Your alerts: price, valuation and daily technical alerts with current price and distance to target, event alerts (earnings, CPI, FOMC and other economic calendar releases, filings, news, IV levels, market moves) or the alerts that went off, from this app and, signed in, Gloom Cloud.",
   freshness: { source: "Your alerts", status: "not-a-feed", basis: "your alert rules" },
   argument: { kind: "none" },
-  shotDeviceState: [FIRED_LOG_KEY, MOVE_CHECKS_KEY, IV_LEVEL_CHECKS_KEY].map((key) => ({ pluginId: ALERTS_PLUGIN_ID, key })),
+  shotDeviceState: [firedLogStateKey(null), MOVE_CHECKS_KEY, IV_LEVEL_CHECKS_KEY].map((key) => ({ pluginId: ALERTS_PLUGIN_ID, key })),
   options: [{
     key: "tab",
     description: "Alerts tab: prices, events or history (alerts that went off; Gloom Cloud's deliveries when signed in).",

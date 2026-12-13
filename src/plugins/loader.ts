@@ -125,14 +125,53 @@ export async function resolvePluginBrowserEntry(pluginDir: string): Promise<stri
     ?? await resolvePluginEntry(pluginDir);
 }
 
+const GITHUB_ORIGIN_SEGMENT = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
+
+/** `owner/repo` when `rawUrl` points to a repository on github.com; null for any other host or shape. */
+export function parseGitHubOriginRepo(rawUrl: string): string | null {
+  const trimmed = rawUrl.trim();
+  if (!trimmed) return null;
+
+  const scp = /^(?:[^@/\s]+@)?github\.com:([^/\s]+)\/([^/\s]+?)(?:\.git)?$/i.exec(trimmed);
+  if (scp) {
+    const [, owner, repo] = scp;
+    return owner && repo && GITHUB_ORIGIN_SEGMENT.test(owner) && GITHUB_ORIGIN_SEGMENT.test(repo)
+      ? `${owner}/${repo}`
+      : null;
+  }
+
+  let parsed: URL;
+  try {
+    parsed = new URL(trimmed);
+  } catch {
+    return null;
+  }
+  if (
+    (parsed.protocol !== "https:" && parsed.protocol !== "http:" && parsed.protocol !== "ssh:" && parsed.protocol !== "git:")
+    || parsed.hostname.toLowerCase() !== "github.com"
+    || parsed.port
+    || parsed.search
+    || parsed.hash
+  ) {
+    return null;
+  }
+  const segments = parsed.pathname.split("/").filter(Boolean);
+  if (segments.length !== 2) return null;
+  const [owner, rawRepo] = segments;
+  const repo = rawRepo?.replace(/\.git$/i, "");
+  if (!owner || !repo || !GITHUB_ORIGIN_SEGMENT.test(owner) || !GITHUB_ORIGIN_SEGMENT.test(repo)) {
+    return null;
+  }
+  return `${owner}/${repo}`;
+}
+
 /** `owner/repo` of a checkout's GitHub origin, read from `.git/config` directly; null for anything else. */
 function readPluginOriginRepo(pluginDir: string): string | null {
   try {
     const config = readFileSync(join(pluginDir, ".git", "config"), "utf-8");
     const origin = /\[remote "origin"\]([^[]*)/.exec(config)?.[1] ?? "";
     const url = /^\s*url\s*=\s*(\S+)/m.exec(origin)?.[1] ?? "";
-    const match = /github\.com[:/]([^/]+)\/([^/]+?)(?:\.git)?$/i.exec(url);
-    return match ? `${match[1]}/${match[2]}` : null;
+    return parseGitHubOriginRepo(url);
   } catch {
     // Intentional ignore: Hand-copied plugins may have no git origin metadata.
     return null;

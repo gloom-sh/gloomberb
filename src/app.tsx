@@ -551,7 +551,8 @@ function AppInner({
         <AppDialogBridge />
         <ContextMenuProvider pluginRegistry={pluginRegistry}>
           <RemoteControlHost
-              adapter={workspaceBlocked ? undefined : remoteControlAdapter}
+            adapter={workspaceBlocked ? undefined : remoteControlAdapter}
+            blocked={workspaceBlocked}
             dispatch={dispatch}
             getState={getRemoteState}
             pluginRegistry={pluginRegistry}
@@ -576,6 +577,7 @@ function AppInner({
     <ContextMenuProvider pluginRegistry={pluginRegistry}>
       <RemoteControlHost
         adapter={workspaceBlocked ? undefined : remoteControlAdapter}
+        blocked={workspaceBlocked}
         dispatch={dispatch}
         getState={getRemoteState}
         pluginRegistry={pluginRegistry}
@@ -618,7 +620,7 @@ function AppInner({
           </TransientLayoutProvider>
           {!onboardingActive ? <CompanyPickerHost pluginRegistry={pluginRegistry} /> : null}
           {initialized && !onboardingActive && !signInGateActive ? <HeardFromQuestionHost /> : null}
-          <TerminalRelayHost device={remoteControlAdapter?.terminalDevice} />
+          <TerminalRelayHost device={workspaceBlocked ? undefined : remoteControlAdapter?.terminalDevice} />
           {signInGateActive ? <SignInGate /> : null}
           {state.commandBarOpen && (
             <CommandBar

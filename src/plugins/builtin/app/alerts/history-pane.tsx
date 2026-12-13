@@ -18,7 +18,7 @@ import { MISSING_VALUE } from "../../../../utils/format";
 import { usePlanAccess } from "../../../../api-client/plan-access";
 import { usePluginState } from "../../../runtime";
 import { useResearchCloudSession } from "../../shared/research-cloud-session";
-import { FIRED_LOG_KEY, readFiredAlerts } from "./fired-log";
+import { currentFiredLogKey, FIRED_LOG_PENDING_KEY, readFiredAlerts } from "./fired-log";
 import { alertKindLabel, fetchAlertHistory, type AlertHistoryItem } from "./history";
 import { mergeAlertHistory, owesAlertFigure, type AlertHistoryRow, type AlertHistoryVia } from "./history-rows";
 import { alertMinute, formatAlertHistoryValue, relativeTime } from "./format";
@@ -119,8 +119,9 @@ function alertHistoryCell(item: HistoryRow, column: Pick<DataTableColumn, "id">,
 export function AlertHistoryPane({ focused, width, height }: PaneProps) {
   const access = usePlanAccess();
   const session = useResearchCloudSession();
-  const [firedLog] = usePluginState<unknown>(FIRED_LOG_KEY, []);
-  const fired = useMemo(() => readFiredAlerts(firedLog), [firedLog]);
+  const logKey = currentFiredLogKey();
+  const [firedLog] = usePluginState<unknown>(logKey ?? FIRED_LOG_PENDING_KEY, []);
+  const fired = useMemo(() => (logKey ? readFiredAlerts(firedLog) : []), [firedLog, logKey]);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   // A new session starts the history over. A failed later page leaves what is
   // loaded, and the next scroll to the end asks again.

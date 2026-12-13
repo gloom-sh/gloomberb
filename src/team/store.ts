@@ -31,9 +31,67 @@ export interface TeamStoreSnapshot {
 type Listener = (snapshot: TeamStoreSnapshot) => void
 type Notifier = (request: AppNotificationRequest) => AppNotificationDelivery | void
 
-const FOCUS_STATE_KEY = "team-focus";
-const NOTIFICATION_STATE_KEY = "team-notifications";
-const COLLAPSED_STATE_KEY = "team-collapsed-channels";
+const FOCUS_STATE_PREFIX = "team-focus:account:";
+const NOTIFICATION_STATE_PREFIX = "team-notifications:account:";
+const COLLAPSED_STATE_PREFIX = "team-collapsed-channels:account:";
+const TEAM_STORE_SCHEMA_VERSION = 2;
+
+function teamFocusKey(accountId: string): string {
+  return `${FOCUS_STATE_PREFIX}${encodeURIComponent(accountId)}`;
+}
+
+function teamNotificationsKey(accountId: string): string {
+  return `${NOTIFICATION_STATE_PREFIX}${encodeURIComponent(accountId)}`;
+}
+
+function teamCollapsedKey(accountId: string): string {
+  return `${COLLAPSED_STATE_PREFIX}${encodeURIComponent(accountId)}`;
+}
+
+interface StoredFocus {
+  accountId: string;
+  focus: TeamStoreSnapshot["focus"];
+}
+
+interface StoredNotifications {
+  accountId: string;
+  notifications: TeamNotification[];
+}
+
+interface StoredCollapsed {
+  accountId: string;
+  collapsed: string[];
+}
+
+function readStoredFocus(persistence: PluginPersistence | null, accountId: string | null): TeamStoreSnapshot["focus"] {
+  if (!persistence || !accountId) return "all";
+  const raw = persistence.getState<unknown>(teamFocusKey(accountId), { schemaVersion: TEAM_STORE_SCHEMA_VERSION });
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return "all";
+  const record = raw as Partial<StoredFocus>;
+  if (record.accountId !== accountId) return "all";
+  const focus = record.focus;
+  if (focus === "all" || focus === "personal") return focus;
+  if (focus && typeof focus === "object" && typeof focus.teamId === "string" && focus.teamId) return focus;
+  return "all";
+}
+
+function readStoredNotifications(persistence: PluginPersistence | null, accountId: string | null): TeamNotification[] {
+  if (!persistence || !accountId) return [];
+  const raw = persistence.getState<unknown>(teamNotificationsKey(accountId), { schemaVersion: TEAM_STORE_SCHEMA_VERSION });
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return [];
+  const record = raw as Partial<StoredNotifications>;
+  return record.accountId === accountId && Array.isArray(record.notifications) ? record.notifications : [];
+}
+
+function readStoredCollapsed(persistence: PluginPersistence | null, accountId: string | null): Set<string> {
+  if (!persistence || !accountId) return new Set();
+  const raw = persistence.getState<unknown>(teamCollapsedKey(accountId), { schemaVersion: TEAM_STORE_SCHEMA_VERSION });
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return new Set();
+  const record = raw as Partial<StoredCollapsed>;
+  return record.accountId === accountId && Array.isArray(record.collapsed)
+    ? new Set(record.collapsed.filter((id): id is string => typeof id === "string"))
+    : new Set();
+}
 
 interface TeamNotificationActions {
   openTeamChannel?: (teamId: string) => void;
@@ -55,7 +113,7 @@ const EMPTY: TeamStoreSnapshot = {
 
 /** One place that knows which teams the account is in. */
 /** The slice of the API client the store uses, so tests can hand in a fake. */
-type TeamStoreClient = Pick<
+export type TeamStoreClient = Pick<
   typeof apiClient,
   | "isVerified"
   | "subscribeCurrentUser"
@@ -65,9 +123,9 @@ type TeamStoreClient = Pick<
   | "listMyTeamInvitations"
   | "getTeamNotifications"
   | "markChatNotificationsDelivered"
->;
+> & Partial<Pick<typeof apiClient, "getCurrentUser" | "getConfirmedDisplayUser">>;
 
-class TeamStore {
+export class TeamStore {
   constructor(private readonly client: TeamStoreClient = apiClient) {}
 
   private snapshot: TeamStoreSnapshot = EMPTY;
@@ -77,7 +135,25 @@ class TeamStore {
   private actions: TeamNotificationActions = {};
   private disposers: Array<() => void> = [];
   private refreshPromise: Promise<void> | null = null;
+  private activeAccountId: string | null = null;
+  private generation = 0;
   private started = false;
+
+  private resolveAccountId(): string | null {
+    if (!this.client.isVerified()) return null;
+    const user = this.client.getConfirmedDisplayUser
+      ? this.client.getConfirmedDisplayUser()
+      : this.client.getCurrentUser?.() ?? null;
+    return user?.id || null;
+  }
+
+  private hydrateForAccount(accountId: string | null): Pick<TeamStoreSnapshot, "focus" | "notifications" | "collapsedTeams"> {
+    return {
+      focus: readStoredFocus(this.persistence, accountId),
+      notifications: readStoredNotifications(this.persistence, accountId),
+      collapsedTeams: readStoredCollapsed(this.persistence, accountId),
+    };
+  }
 
   getSnapshot(): TeamStoreSnapshot {
     return this.snapshot;
@@ -92,14 +168,13 @@ class TeamStore {
 
   attach(persistence: PluginPersistence): void {
     this.persistence = persistence;
-    const focus = persistence.getState<TeamStoreSnapshot["focus"]>(FOCUS_STATE_KEY);
-    const notifications = persistence.getState<TeamNotification[]>(NOTIFICATION_STATE_KEY);
-    const collapsed = persistence.getState<string[]>(COLLAPSED_STATE_KEY);
-    this.update({
-      focus: focus ?? "all",
-      notifications: Array.isArray(notifications) ? notifications : [],
-      collapsedTeams: new Set(Array.isArray(collapsed) ? collapsed : []),
-    });
+    const accountId = this.resolveAccountId();
+    this.activeAccountId = accountId;
+    if (!accountId) {
+      this.update({ ...EMPTY });
+      return;
+    }
+    this.update(this.hydrateForAccount(accountId));
   }
 
   setNotifier(notifier: Notifier | null, actions: TeamNotificationActions = {}): void {
@@ -112,10 +187,31 @@ class TeamStore {
     if (this.started) return;
     this.started = true;
     const syncAuth = () => {
-      if (this.client.isVerified()) {
+      const nextAccountId = this.resolveAccountId();
+      if (nextAccountId !== this.activeAccountId) {
+        this.generation += 1;
+        this.refreshPromise = null;
+        this.activeAccountId = nextAccountId;
+        if (!nextAccountId) {
+          this.update({ ...EMPTY });
+          return;
+        }
+        this.update({ ...EMPTY, ...this.hydrateForAccount(nextAccountId) });
         this.refresh();
-      } else if (this.snapshot.loaded || this.snapshot.teams.length > 0) {
-        this.update({ ...EMPTY, focus: this.snapshot.focus, collapsedTeams: this.snapshot.collapsedTeams });
+        return;
+      }
+      if (nextAccountId) {
+        if (!this.snapshot.loaded && !this.snapshot.loading) this.refresh();
+      } else if (
+        this.snapshot.loaded
+        || this.snapshot.teams.length > 0
+        || this.snapshot.notifications.length > 0
+        || this.snapshot.invitations.length > 0
+        || this.snapshot.loading
+      ) {
+        this.generation += 1;
+        this.refreshPromise = null;
+        this.update({ ...EMPTY });
       }
     };
     this.disposers.push(this.client.subscribeCurrentUser(syncAuth));
@@ -164,17 +260,27 @@ class TeamStore {
   }
 
   toggleTeamCollapsed(teamId: string): void {
+    const accountId = this.activeAccountId ?? this.resolveAccountId();
     const next = new Set(this.snapshot.collapsedTeams);
     if (next.has(teamId)) next.delete(teamId);
     else next.add(teamId);
     this.update({ collapsedTeams: next });
-    this.persistence?.setState(COLLAPSED_STATE_KEY, [...next]);
+    if (this.persistence && accountId) {
+      this.persistence.setState(
+        teamCollapsedKey(accountId),
+        { accountId, collapsed: [...next] } satisfies StoredCollapsed,
+        { schemaVersion: TEAM_STORE_SCHEMA_VERSION },
+      );
+    }
   }
 
   dispose(): void {
     for (const dispose of this.disposers.splice(0)) dispose();
     this.started = false;
+    this.generation += 1;
     this.refreshPromise = null;
+    this.activeAccountId = null;
+    this.update({ ...EMPTY });
   }
 
   getTeam(teamId: string | null | undefined): TeamSummary | null {
@@ -197,9 +303,16 @@ class TeamStore {
   }
 
   setFocus(focus: TeamStoreSnapshot["focus"]): void {
+    const accountId = this.activeAccountId ?? this.resolveAccountId();
     // A new lens resets hand-folded groups so the lens is what you see.
     this.update({ focus, toggledGroups: new Set() });
-    this.persistence?.setState(FOCUS_STATE_KEY, focus);
+    if (this.persistence && accountId) {
+      this.persistence.setState(
+        teamFocusKey(accountId),
+        { accountId, focus } satisfies StoredFocus,
+        { schemaVersion: TEAM_STORE_SCHEMA_VERSION },
+      );
+    }
   }
 
   /** Folds or unfolds one tab group by hand until FOCUS changes. */
@@ -217,15 +330,25 @@ class TeamStore {
 
   /** The same refresh for a caller that waits on it. */
   refreshAndWait(): Promise<void> {
+    const accountId = this.resolveAccountId();
+    if (!accountId) return Promise.resolve();
+    if (accountId !== this.activeAccountId) {
+      this.generation += 1;
+      this.refreshPromise = null;
+      this.activeAccountId = accountId;
+      this.update({ ...EMPTY, ...this.hydrateForAccount(accountId) });
+    }
     if (this.refreshPromise) return this.refreshPromise;
+    const generation = this.generation;
     this.update({ loading: true, error: null });
-    this.refreshPromise = (async () => {
+    const load = async (): Promise<void> => {
       try {
         const [teams, invitations, notifications] = await Promise.all([
           this.client.listTeams(),
           this.client.listMyTeamInvitations().catch(logFailure("team.store", "Loading team invitations failed", [] as TeamReceivedInvitation[])),
           this.client.getTeamNotifications().catch(logFailure("team.store", "Loading team notifications failed", null)),
         ]);
+        if (generation !== this.generation || accountId !== this.activeAccountId) return;
         this.update({
           teams: [...teams].sort((a, b) => a.name.localeCompare(b.name)),
           invitations,
@@ -234,26 +357,30 @@ class TeamStore {
           loading: false,
           error: null,
         });
-        this.persistNotifications();
+        this.persistNotifications(accountId);
       } catch (error) {
+        if (generation !== this.generation || accountId !== this.activeAccountId) return;
         this.update({
           loading: false,
           loaded: true,
           error: error instanceof Error ? error.message : "Could not load teams.",
         });
-      } finally {
-        this.refreshPromise = null;
       }
-    })();
-    return this.refreshPromise;
+    };
+    const run: Promise<void> = load().finally(() => {
+      if (this.refreshPromise === run) this.refreshPromise = null;
+    });
+    this.refreshPromise = run;
+    return run;
   }
 
   /** Marks cards handled and tells the server so they stop coming back. */
   async dismissNotifications(ids: readonly string[]): Promise<void> {
     if (ids.length === 0) return;
+    const accountId = this.activeAccountId;
     const remaining = this.snapshot.notifications.filter((entry) => !ids.includes(entry.id));
     this.update({ notifications: remaining });
-    this.persistNotifications();
+    this.persistNotifications(accountId);
     // A handled card is no longer missed in the Unread list either.
     markNotificationLogReadByRef(ids.map(teamNotificationRefId));
     try {
@@ -271,8 +398,10 @@ class TeamStore {
   }
 
   private receive(notification: TeamNotification): void {
+    const accountId = this.activeAccountId;
+    if (!accountId) return;
     this.update({ notifications: this.mergeNotifications([notification]) });
-    this.persistNotifications();
+    this.persistNotifications(accountId);
     if (notification.type === "team-joined" || notification.type === "team-invite") {
       this.refresh();
     }
@@ -312,8 +441,13 @@ class TeamStore {
     return [...byId.values()].sort((a, b) => a.createdAt.localeCompare(b.createdAt)).slice(-100);
   }
 
-  private persistNotifications(): void {
-    this.persistence?.setState(NOTIFICATION_STATE_KEY, this.snapshot.notifications);
+  private persistNotifications(accountId = this.activeAccountId): void {
+    if (!this.persistence || !accountId) return;
+    this.persistence.setState(
+      teamNotificationsKey(accountId),
+      { accountId, notifications: this.snapshot.notifications } satisfies StoredNotifications,
+      { schemaVersion: TEAM_STORE_SCHEMA_VERSION },
+    );
   }
 
   private update(patch: Partial<TeamStoreSnapshot>): void {

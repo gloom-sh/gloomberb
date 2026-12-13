@@ -19,6 +19,8 @@ export const notesPlugin: GloomPlugin = {
   cliCommands: [notesCliCommand],
 
   setup(ctx) {
+    disposeNotes?.();
+    disposeNotes = null;
     const dataDir = ctx.getConfig().dataDir;
     const notesFiles = new NotesFiles(dataDir);
     const registry = new NotesStoreRegistry({

@@ -34,6 +34,18 @@ export function recordRelayActivity(activity: RelayActivity): void {
   emit();
 }
 
+/** Clears the status chip on sign-out, account change, or relay teardown. */
+export function clearRelayActivity(): void {
+  if (!current) return;
+  current = null;
+  emit();
+}
+
+/** Current relay status chip state, if any. */
+export function getRelayActivity(): Readonly<ActivityState> | null {
+  return current;
+}
+
 function subscribe(listener: () => void): () => void {
   listeners.add(listener);
   return () => {

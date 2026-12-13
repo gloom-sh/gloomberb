@@ -1,6 +1,6 @@
 import { readdir, rm, stat } from "fs/promises";
 import { existsSync } from "fs";
-import { basename, join } from "path";
+import { basename, isAbsolute, join, relative, resolve, sep } from "path";
 
 import type {
   DesktopExternalPluginBundle,
@@ -184,9 +184,38 @@ export function takeExternalPluginBundles(): Promise<DesktopExternalPluginBundle
   return prefetched ?? collectExternalPluginBundles();
 }
 
+/** Resolves a single external plugin folder name strictly inside the plugins directory. */
+export function resolveExternalPluginDirectory(directory: string, pluginsDir = getPluginsDir()): string {
+  if (
+    typeof directory !== "string"
+    || !directory
+    || directory === "."
+    || directory === ".."
+    || /[/\\\0]/.test(directory)
+    || /^[A-Za-z]:/.test(directory)
+  ) {
+    throw new Error(`Invalid plugin directory: ${JSON.stringify(directory)}.`);
+  }
+  const root = resolve(pluginsDir);
+  const target = resolve(root, directory);
+  const rel = relative(root, target);
+  if (
+    !rel
+    || rel !== directory
+    || rel === ".."
+    || rel.startsWith(`..${sep}`)
+    || rel.includes("/")
+    || rel.includes("\\")
+    || isAbsolute(rel)
+  ) {
+    throw new Error(`Plugin directory ${JSON.stringify(directory)} must stay inside the plugins directory.`);
+  }
+  return target;
+}
+
 /** One plugin, compiled fresh, so the view can activate what was just installed or updated. */
 export function bundleExternalPluginDirectory(directory: string): Promise<DesktopExternalPluginBundle | null> {
-  return bundlePluginDirectory(join(getPluginsDir(), directory), { fresh: true });
+  return bundlePluginDirectory(resolveExternalPluginDirectory(directory), { fresh: true });
 }
 
 /**
@@ -212,7 +241,12 @@ export async function activateExternalPlugin(
   registry: PluginRegistry,
   directory: string,
 ): Promise<DesktopPluginActivationResult> {
-  const pluginDir = join(getPluginsDir(), directory);
+  let pluginDir: string;
+  try {
+    pluginDir = resolveExternalPluginDirectory(directory);
+  } catch (error) {
+    return { ok: false, error: errorMessage(error) };
+  }
   const loaded = await loadExternalPlugin(pluginDir, "desktop", { fresh: true });
   if (!loaded) return { ok: false, error: "The plugin has no entry file." };
   if (loaded.error) return { ok: false, error: loaded.error };

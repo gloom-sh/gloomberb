@@ -18,7 +18,7 @@ import { registerMcpConnectSection } from "./mcp-connect/sections";
 import { teamModule } from "./team/module";
 import { TerminalControlSection } from "./terminal-relay/connect-section";
 import { terminalRelayGrants } from "./terminal-relay/grants";
-import { TerminalRelayStatusWidget } from "./terminal-relay/indicator";
+import { clearRelayActivity, TerminalRelayStatusWidget } from "./terminal-relay/indicator";
 import { thesisModule } from "./thesis/module";
 import { askgLockNote } from "./askg/lock-note";
 import { loadCloudSiteMode, registerCloudPrompts } from "../../cloud-prompts";
@@ -160,13 +160,27 @@ const askgModule: PluginModule = {
  * the status chip shows one at work.
  */
 let removeTerminalControlSection: (() => void) | null = null;
+let unsubscribeRelayAccount: (() => void) | null = null;
+
+function verifiedRelayAccountId(): string | null {
+  return apiClient.isVerified() ? apiClient.getConfirmedDisplayUser()?.id ?? null : null;
+}
 
 const terminalRelayModule: PluginModule = {
   slots: {
     "status:widget": () => <TerminalRelayStatusWidget />,
   },
   setup(ctx) {
-    terminalRelayGrants.attach(ctx.persistence);
+    let activeAccountId = verifiedRelayAccountId();
+    terminalRelayGrants.attach(ctx.persistence, activeAccountId);
+    unsubscribeRelayAccount?.();
+    unsubscribeRelayAccount = apiClient.subscribeCurrentUser(() => {
+      const nextAccountId = verifiedRelayAccountId();
+      if (nextAccountId === activeAccountId) return;
+      activeAccountId = nextAccountId;
+      terminalRelayGrants.setAccount(nextAccountId);
+      clearRelayActivity();
+    });
     removeTerminalControlSection?.();
     removeTerminalControlSection = registerMcpConnectSection({
       id: "terminal-control",
@@ -175,8 +189,11 @@ const terminalRelayModule: PluginModule = {
     });
   },
   dispose() {
+    unsubscribeRelayAccount?.();
+    unsubscribeRelayAccount = null;
     removeTerminalControlSection?.();
     removeTerminalControlSection = null;
+    clearRelayActivity();
     terminalRelayGrants.detach();
   },
 };
