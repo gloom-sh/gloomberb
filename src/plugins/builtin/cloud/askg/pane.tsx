@@ -77,6 +77,7 @@ import { getSharedRegistry } from "../../../registry";
 import {
   answerReadNothing,
   answerSourcesByTurn,
+  answerText,
   answerWithSourceLinks,
   createSourceResolver,
   formatSourceCommand,
@@ -90,7 +91,7 @@ import {
 import { AnswerSources, answerSourceLabel } from "./answer-sources";
 import { AnswerArtifacts, PlacedBlock, useBlockColumn } from "./answer-artifacts";
 import { ANSWER_BLOCK_INSET_CELLS, ANSWER_LEAD_STYLE, ANSWER_TABLE_STYLE, answerLead } from "./answer-block";
-import { answerSegments, withoutBlockTags } from "./placed-blocks";
+import { answerSegments } from "./placed-blocks";
 import type { AppConfig } from "../../../../types/config";
 import { AnswerPane } from "./answer-pane";
 import { createAnswerPaneReader, type ASKGAnswerPane } from "./answer-panes";
@@ -1790,15 +1791,20 @@ function ASKGAccountPane({ paneId, focused, width, height, cloudSession }: PaneP
     () => answerSourcesByTurn(state.turns, sourceResolver),
     [sourceResolver, state.turns],
   );
-  // The answer `o` and Copy Answer with Source Links act on, as `g` and `b`
-  // rate: the one the keyboard is on, else the newest, the one being read.
-  // Its sources count once it is finished and shows them.
   const sourcesTurnIndex = selectedTurnIndex >= 0 ? selectedTurnIndex : state.turns.length - 1;
-  const openableSources = useMemo(() => {
-    const turn = state.turns[sourcesTurnIndex];
-    if (!turn || turn.status !== "complete") return [];
-    return (turnSources[sourcesTurnIndex] ?? []).filter((source) => source.target.kind === "pane");
-  }, [sourcesTurnIndex, state.turns, turnSources]);
+  const targetTurn = state.turns[sourcesTurnIndex];
+  const answer = targetTurn?.status === "complete" ? targetTurn.answer : null;
+  const sources = answer !== null ? turnSources[sourcesTurnIndex] ?? NO_SOURCES : NO_SOURCES;
+  const openableSources = useMemo(() => sources.filter((source) => source.target.kind === "pane"), [sources]);
+  const copyAnswer = useCallback(async () => {
+    if (answer === null) return;
+    try {
+      await rendererHost.copyText(answerText(answer, sources));
+      notify({ body: "Answer copied", type: "success" });
+    } catch (error) {
+      notify({ body: errorMessage(error, "Could not copy this answer."), type: "error" });
+    }
+  }, [answer, notify, rendererHost, sources]);
   const chooseAnswerSource = useCallback(async () => {
     if (openableSources.length === 1) {
       openSource(openableSources[0]!);
@@ -1828,9 +1834,7 @@ function ASKGAccountPane({ paneId, focused, width, height, cloudSession }: PaneP
   const copyingAnswerRef = useRef(false);
   const copyAnswerWithSourceLinks = useCallback(async () => {
     if (!cloudSession || cloudSession.signal.aborted) return;
-    const turn = state.turns[sourcesTurnIndex];
-    const sources = turnSources[sourcesTurnIndex] ?? [];
-    if (!turn || openableSources.length === 0 || copyingAnswerRef.current) return;
+    if (answer === null || openableSources.length === 0 || copyingAnswerRef.current) return;
     if (!readyToShare(notify, () => copyAnswerRef.current(), "share an answer's sources")) return;
     copyingAnswerRef.current = true;
     const links = sourceLinksRef.current;
@@ -1877,7 +1881,7 @@ function ASKGAccountPane({ paneId, focused, width, height, cloudSession }: PaneP
       const linkOf = (source: ASKGAnswerSource) => (
         source.target.kind === "pane" ? links.get(formatSourceCommand(source.target.command)) ?? null : null
       );
-      const text = answerWithSourceLinks(withoutBlockTags(turn.answer), sources, (source) => ({
+      const text = answerWithSourceLinks(answer, sources, (source) => ({
         label: answerSourceLabel(source, displayContext),
         url: linkOf(source),
       }));
@@ -1900,7 +1904,7 @@ function ASKGAccountPane({ paneId, focused, width, height, cloudSession }: PaneP
     } finally {
       copyingAnswerRef.current = false;
     }
-  }, [cloudSession, dialog, displayContext, notify, openableSources, registry, rendererHost, sourcesTurnIndex, state.turns, turnSources]);
+  }, [answer, cloudSession, dialog, displayContext, notify, openableSources, registry, rendererHost, sources]);
   copyAnswerRef.current = () => { void copyAnswerWithSourceLinks(); };
 
   // A second thumbs down on the same answer opens or closes its reasons, so
@@ -2190,9 +2194,11 @@ function ASKGAccountPane({ paneId, focused, width, height, cloudSession }: PaneP
     }
     if (state.turns.length > 0 && !confirmation) list.push({ id: "new", key: "n", label: "ew", title: "New Conversation", onPress: newConversation });
     if (listRoom) list.push({ id: "conversations", key: "←", label: " conversations", title: "Conversations", onPress: focusSidebar });
+    if (!inputFocused && answer !== null) list.push({ id: "copy-answer", key: "C", label: "opy answer", title: "Copy Answer", onPress: () => void copyAnswer() });
     return list;
   }, [
     accountReady,
+    answer,
     answerPaneConsent,
     askAndCompose,
     answerTickers.length,
@@ -2202,6 +2208,7 @@ function ASKGAccountPane({ paneId, focused, width, height, cloudSession }: PaneP
     chooseFeedbackReason,
     confirmation,
     controller,
+    copyAnswer,
     deleteSidebarConversation,
     expandTarget,
     expandedToolCallId,
@@ -2269,14 +2276,17 @@ function ASKGAccountPane({ paneId, focused, width, height, cloudSession }: PaneP
           }))
           // The terminal cannot press a citation inside a line: the menu opens each.
           : [
+            ...(answer !== null && (inputFocused || showSidebar)
+              ? [{ id: "copy-answer", label: "Copy Answer", onSelect: () => void copyAnswer() }]
+              : []),
+            ...(openableSources.length > 0
+              ? [{ id: "copy-answer-sources", label: "Copy Answer with Source Links", onSelect: () => copyAnswerRef.current() }]
+              : []),
             ...openableSources.map((source, index): ContextMenuItem => ({
               id: `source-${index}`,
               label: `Open ${answerSourceLabel(source, displayContext)}`,
               onSelect: () => openSource(source),
             })),
-            ...(openableSources.length > 0
-              ? [{ id: "copy-answer-sources", label: "Copy Answer with Source Links", onSelect: () => copyAnswerRef.current() }]
-              : []),
           ]),
         { id: "about-you", label: profile ? "Edit What Gloom Knows About You" : "Tell Gloom About You", onSelect: editProfile },
         // The tab's first look asks Gloom which of the person's tickers have a signal in its data; this is its switch.
@@ -2288,7 +2298,7 @@ function ASKGAccountPane({ paneId, focused, width, height, cloudSession }: PaneP
           }, { id: "data-explained", label: "What Ask Sends…", onSelect: explainData }]
           : []),
       ],
-  }), [accountReady, askAndCompose, confirmation, displayContext, editProfile, examples, explainData, fullView, hints, openSource, openableSources, profile, quota, running, setSignalFeedOn, signalFeedOn, state]);
+  }), [accountReady, answer, askAndCompose, confirmation, copyAnswer, displayContext, editProfile, examples, explainData, fullView, hints, inputFocused, openSource, openableSources, profile, quota, running, setSignalFeedOn, showSidebar, signalFeedOn, state]);
 
   if (!accountReady) {
     return (
