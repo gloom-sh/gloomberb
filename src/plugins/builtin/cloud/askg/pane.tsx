@@ -1811,14 +1811,21 @@ function ASKGAccountPane({ paneId, focused, width, height, cloudSession }: PaneP
   const answer = targetTurn?.status === "complete" ? targetTurn.answer : null;
   const sources = answer !== null ? turnSources[sourcesTurnIndex] ?? NO_SOURCES : NO_SOURCES;
   const openableSources = useMemo(() => sources.filter((source) => source.target.kind === "pane"), [sources]);
-  const copyAnswer = useCallback(() => {
-    if (answer === null) return;
-    rendererHost.copyText(answerText(answer, sources)).then(() => {
-      notify({ body: "Answer copied", type: "success" });
-    }).catch((error: unknown) => {
-      notify({ body: errorMessage(error, "Could not copy this answer."), type: "error" });
-    });
-  }, [answer, notify, rendererHost, sources]);
+  const copyAnswer = useMemo(() => {
+    const index = selectedTurnIndex >= 0
+      ? selectedTurnIndex
+      : state.turns.findLastIndex((turn) => turn.status === "complete");
+    const turn = state.turns[index];
+    if (turn?.status !== "complete") return null;
+    return () => {
+      rendererHost.copyText(answerText(turn.answer, turnSources[index] ?? NO_SOURCES)).then(() => {
+        notify({ body: "Answer copied", type: "success" });
+      }).catch((error: unknown) => {
+        notify({ body: errorMessage(error, "Could not copy this answer."), type: "error" });
+      });
+    };
+  }, [notify, rendererHost, selectedTurnIndex, state.turns, turnSources]);
+  const copyKeyActive = !inputFocused && !showSidebar && !confirmation;
   const chooseAnswerSource = useCallback(async () => {
     if (openableSources.length === 1) {
       openSource(openableSources[0]!);
@@ -2012,12 +2019,14 @@ function ASKGAccountPane({ paneId, focused, width, height, cloudSession }: PaneP
   useShortcut((event) => {
     // Behind the sign-in wall the keys are the wall's (Enter logs in).
     if (!focused || !accountReady) return;
-    const run = (action: () => void) => {
+    const run = (action?: () => void) => {
       event.preventDefault();
       event.stopPropagation();
-      action();
+      action?.();
     };
+    const pageKey = isPlainKey(event, "home", "end", "pageup", "pagedown");
     if (confirmation) {
+      if (pageKey) return run();
       if (isPlainKey(event, "y")) return run(() => controller.resolveConfirmation(confirmation.toolCallId, true));
       if (isPlainKey(event, "n", "escape")) return run(() => controller.resolveConfirmation(confirmation.toolCallId, false));
     }
@@ -2059,9 +2068,9 @@ function ASKGAccountPane({ paneId, focused, width, height, cloudSession }: PaneP
     if (resultActive) {
       if (isPlainKey(event, "escape")) return run(() => setResultFocused(false));
       // The result table walks and opens its own rows.
-      if (isPlainKey(event, "j", "k", "up", "down", "enter", "return", "home", "end", "pageup", "pagedown")) return;
+      if (pageKey || isPlainKey(event, "j", "k", "up", "down", "enter", "return")) return;
     }
-    if (state.turns.length > 0 && isPlainKey(event, "home", "end", "pageup", "pagedown")) {
+    if (state.turns.length > 0 && pageKey) {
       return run(() => scrollTimeline(event.name!));
     }
     if (feedbackFollowUp) {
@@ -2142,7 +2151,7 @@ function ASKGAccountPane({ paneId, focused, width, height, cloudSession }: PaneP
     if (retryableTurn) list.push({ id: "retry", key: "r", label: retryableTurn.status === "cancelled" ? " ask again" : "etry", title: "Ask Again", onPress: () => retryAndCompose(retryableTurn.id) });
     if (needsUpgrade) list.push({ id: "upgrade", key: UPGRADE_KEY, label: "upgrade", title: "Upgrade to Pro", onPress: upgrade });
     if (!inputFocused) {
-      if (!resultActive && state.turns.length > 0) {
+      if (!confirmation && !resultActive && state.turns.length > 0) {
         list.push({ id: "latest", key: "End", label: " latest", title: "Jump to Latest Answer", onPress: () => scrollTimeline("end") });
       }
       if (resultActive) list.push({ id: "result-back", key: "Esc", label: "timeline", title: "Back to Timeline", onPress: () => setResultFocused(false) });
@@ -2214,11 +2223,10 @@ function ASKGAccountPane({ paneId, focused, width, height, cloudSession }: PaneP
     }
     if (state.turns.length > 0 && !confirmation) list.push({ id: "new", key: "n", label: "ew", title: "New Conversation", onPress: newConversation });
     if (listRoom) list.push({ id: "conversations", key: "←", label: " conversations", title: "Conversations", onPress: focusSidebar });
-    if (!inputFocused && answer !== null) list.push({ id: "copy-answer", key: "C", label: "opy answer", title: "Copy Answer", onPress: copyAnswer });
+    if (copyKeyActive && copyAnswer) list.push({ id: "copy-answer", key: "C", label: "opy answer", title: "Copy Answer", onPress: copyAnswer });
     return list;
   }, [
     accountReady,
-    answer,
     answerPaneConsent,
     askAndCompose,
     answerTickers.length,
@@ -2229,6 +2237,7 @@ function ASKGAccountPane({ paneId, focused, width, height, cloudSession }: PaneP
     confirmation,
     controller,
     copyAnswer,
+    copyKeyActive,
     deleteSidebarConversation,
     expandTarget,
     expandedToolCallId,
@@ -2297,7 +2306,7 @@ function ASKGAccountPane({ paneId, focused, width, height, cloudSession }: PaneP
           }))
           // The terminal cannot press a citation inside a line: the menu opens each.
           : [
-            ...(answer !== null && (inputFocused || showSidebar)
+            ...(copyAnswer && !copyKeyActive
               ? [{ id: "copy-answer", label: "Copy Answer", onSelect: copyAnswer }]
               : []),
             ...(openableSources.length > 0
@@ -2319,7 +2328,7 @@ function ASKGAccountPane({ paneId, focused, width, height, cloudSession }: PaneP
           }, { id: "data-explained", label: "What Ask Sends…", onSelect: explainData }]
           : []),
       ],
-  }), [accountReady, answer, askAndCompose, confirmation, copyAnswer, displayContext, editProfile, examples, explainData, fullView, hints, inputFocused, openSource, openableSources, profile, quota, running, setSignalFeedOn, showSidebar, signalFeedOn, state]);
+  }), [accountReady, askAndCompose, confirmation, copyAnswer, copyKeyActive, displayContext, editProfile, examples, explainData, fullView, hints, openSource, openableSources, profile, quota, running, setSignalFeedOn, signalFeedOn, state]);
 
   if (!accountReady) {
     return (
