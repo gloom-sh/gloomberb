@@ -246,7 +246,14 @@ export class CloudNotesStore implements NotesStore {
         promise = created;
       }
 
-      const index = await promise;
+      let index: Map<string, CloudNoteSummary>;
+      try {
+        index = await promise;
+      } catch (error) {
+        this.ensureSameAccount(accountId);
+        if (this.generation !== startedGeneration) continue;
+        throw error;
+      }
       this.ensureSameAccount(accountId);
       if (this.generation === startedGeneration) {
         return { index, generation: startedGeneration };
@@ -263,29 +270,39 @@ export class CloudNotesStore implements NotesStore {
 
     for (let attempt = 0; attempt <= MAX_INVALIDATION_RETRIES; attempt += 1) {
       this.ensureSameAccount(accountId);
-      const cached = this.readCache(accountId)[key] ?? null;
+      const attemptGeneration = this.generation;
       let loaded: { index: Map<string, CloudNoteSummary>; generation: number };
       try {
         loaded = await this.loadIndexFor(accountId);
       } catch (error) {
         if (error instanceof NotesSessionChangedError) throw error;
         if (this.currentAccountId() !== accountId) throw new NotesSessionChangedError();
-        const fallback = this.readCache(accountId)[key] ?? cached;
+        if (!this.readOnly && this.generation !== attemptGeneration) continue;
+        const fallback = this.readCache(accountId)[key] ?? null;
         if (fallback) return fallback.content;
         throw error;
       }
+      this.ensureSameAccount(accountId);
       const { index, generation } = loaded;
+      if (this.generation !== generation) continue;
+
+      const cached = this.readCache(accountId)[key] ?? null;
       const summary = index.get(key);
       if (!summary) {
-        this.ensureSameAccount(accountId);
-        if (this.generation !== generation) continue;
         if (cached) this.writeCache((cache) => { delete cache[key]; }, accountId);
         return "";
       }
       if (cached && cached.id === summary.id && cached.revision === summary.revision) {
         return cached.content;
       }
-      const note = await this.client.getCloudNote(summary.id);
+      let note: CloudNote | null;
+      try {
+        note = await this.client.getCloudNote(summary.id);
+      } catch (error) {
+        if (this.readOnly || this.currentAccountId() !== accountId) throw new NotesSessionChangedError();
+        if (this.generation !== generation) continue;
+        throw error;
+      }
       this.ensureSameAccount(accountId);
       if (this.generation !== generation) continue;
       if (!note) return "";
@@ -334,12 +351,21 @@ export class CloudNotesStore implements NotesStore {
     if (this.readOnly) throw new Error("Sign in to delete notes in Gloom Cloud.");
     const accountId = this.currentAccountId();
     if (!accountId) throw new NotesSessionChangedError();
-    const { index, generation } = await this.loadIndexFor(accountId);
-    const summary = index.get(key);
-    if (summary) await this.client.deleteCloudNote(summary.id);
-    this.ensureSameAccount(accountId);
-    if (this.generation === generation) index.delete(key);
-    this.writeCache((cache) => { delete cache[key]; }, accountId);
+    for (let attempt = 0; attempt <= MAX_INVALIDATION_RETRIES; attempt += 1) {
+      this.ensureSameAccount(accountId);
+      const { index, generation } = await this.loadIndexFor(accountId);
+      this.ensureSameAccount(accountId);
+      if (this.generation !== generation) continue;
+      const summary = index.get(key);
+      if (summary) await this.client.deleteCloudNote(summary.id);
+      this.ensureSameAccount(accountId);
+      if (this.generation === generation) {
+        index.delete(key);
+        this.writeCache((cache) => { delete cache[key]; }, accountId);
+      }
+      return;
+    }
+    throw new Error("Notes changed repeatedly while deleting. Try again.");
   }
 
   async list(): Promise<NoteFileEntry[]> {
@@ -352,7 +378,10 @@ export class CloudNotesStore implements NotesStore {
     if (!accountId) throw new NotesSessionChangedError();
 
     for (let attempt = 0; attempt <= MAX_INVALIDATION_RETRIES; attempt += 1) {
+      this.ensureSameAccount(accountId);
       const { index, generation } = await this.loadIndexFor(accountId);
+      this.ensureSameAccount(accountId);
+      if (this.generation !== generation) continue;
       const entries: NoteFileEntry[] = [];
       let invalidated = false;
       for (const [key, summary] of index) {
@@ -370,6 +399,8 @@ export class CloudNotesStore implements NotesStore {
         entries.push({ key, text, updatedAt: Date.parse(summary.updatedAt) || 0 });
       }
       if (invalidated) continue;
+      this.ensureSameAccount(accountId);
+      if (this.generation !== generation) continue;
       return entries.sort((a, b) => b.updatedAt - a.updatedAt);
     }
     throw new Error("Notes changed repeatedly while listing. Try again.");
@@ -384,17 +415,22 @@ export class CloudNotesStore implements NotesStore {
     }
     if (!accountId) throw new NotesSessionChangedError();
 
-    const { index } = await this.loadIndexFor(accountId);
-    this.ensureSameAccount(accountId);
-    return [...index.values()]
-      .filter((summary) => summary.kind === "quick")
-      .sort((a, b) => a.createdAt.localeCompare(b.createdAt))
-      .map((summary) => ({
-        id: summary.key,
-        title: summary.title ?? "Note",
-        updatedAt: Date.parse(summary.updatedAt) || undefined,
-        ...(summary.createdBy !== undefined ? { createdBy: summary.createdBy } : {}),
-      }));
+    for (let attempt = 0; attempt <= MAX_INVALIDATION_RETRIES; attempt += 1) {
+      this.ensureSameAccount(accountId);
+      const { index, generation } = await this.loadIndexFor(accountId);
+      this.ensureSameAccount(accountId);
+      if (this.generation !== generation) continue;
+      return [...index.values()]
+        .filter((summary) => summary.kind === "quick")
+        .sort((a, b) => a.createdAt.localeCompare(b.createdAt))
+        .map((summary) => ({
+          id: summary.key,
+          title: summary.title ?? "Note",
+          updatedAt: Date.parse(summary.updatedAt) || undefined,
+          ...(summary.createdBy !== undefined ? { createdBy: summary.createdBy } : {}),
+        }));
+    }
+    throw new Error("Notes changed repeatedly while loading quick notes. Try again.");
   }
 
   /**
@@ -405,28 +441,44 @@ export class CloudNotesStore implements NotesStore {
     if (this.readOnly) return;
     const accountId = this.currentAccountId();
     if (!accountId) throw new NotesSessionChangedError();
-    const { index, generation } = await this.loadIndexFor(accountId);
-    for (const entry of entries) {
+    for (let attempt = 0; attempt <= MAX_INVALIDATION_RETRIES; attempt += 1) {
       this.ensureSameAccount(accountId);
-      const key = joinNoteKey("quick", entry.id);
-      const summary = index.get(key);
-      if (summary && summary.title === entry.title) continue;
-      const content = summary ? await this.load(key) : "";
+      const { index, generation } = await this.loadIndexFor(accountId);
       this.ensureSameAccount(accountId);
-      const cached = this.readCache(accountId)[key] ?? null;
-      const note = await this.client.putCloudNote({
-        scope: noteOwnerScope(this.owner),
-        kind: "quick",
-        key: entry.id,
-        title: entry.title,
-        content,
-        ...(cached ? { expectedRevision: cached.revision } : {}),
-      });
-      this.ensureSameAccount(accountId);
-      if (generation === this.generation) {
-        this.remember(key, note, accountId);
+      if (this.generation !== generation) continue;
+      let invalidated = false;
+      for (const entry of entries) {
+        this.ensureSameAccount(accountId);
+        if (this.generation !== generation) {
+          invalidated = true;
+          break;
+        }
+        const key = joinNoteKey("quick", entry.id);
+        const summary = index.get(key);
+        if (summary && summary.title === entry.title) continue;
+        const content = summary ? await this.load(key) : "";
+        this.ensureSameAccount(accountId);
+        if (this.generation !== generation) {
+          invalidated = true;
+          break;
+        }
+        const cached = this.readCache(accountId)[key] ?? null;
+        const note = await this.client.putCloudNote({
+          scope: noteOwnerScope(this.owner),
+          kind: "quick",
+          key: entry.id,
+          title: entry.title,
+          content,
+          ...(cached ? { expectedRevision: cached.revision } : {}),
+        });
+        this.ensureSameAccount(accountId);
+        if (generation === this.generation) {
+          this.remember(key, note, accountId);
+        }
       }
+      if (!invalidated) return;
     }
+    throw new Error("Notes changed repeatedly while saving quick notes. Try again.");
   }
 
   quickNoteKey(id: string): string {

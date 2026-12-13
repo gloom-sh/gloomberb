@@ -6,7 +6,7 @@ import { notesCliCommand } from "./cli";
 import { NOTES_FRESHNESS, notesHeadless } from "./headless";
 import { exportNotesToDirectory, exportNotice, exportSourceLabel } from "./export";
 import { NotesFiles } from "./files";
-import { migrateLocalNotes, notesMigratedAt } from "./migration";
+import { migrateLocalNotes, notesMigratedAt, notesMigrationOwner } from "./migration";
 import { createQuickNotesPane } from "./quick-notes-pane";
 import { NotesStoreRegistry } from "./store";
 import { createNotesTab } from "./ticker-notes-tab";
@@ -58,6 +58,8 @@ export const notesPlugin: GloomPlugin = {
       if (ctx.runtime === "command" || notesMigratedAt(ctx.persistence)) return;
       const session = currentVerifiedSession();
       if (!session) return;
+      const migrationOwner = notesMigrationOwner(ctx.persistence);
+      if (migrationOwner && migrationOwner !== session.accountId) return;
       if (
         activeMigration
         && activeMigration.sessionIdentity === session.sessionIdentity

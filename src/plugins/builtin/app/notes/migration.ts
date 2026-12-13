@@ -6,6 +6,7 @@ import type { NoteFileEntry, NotesFiles } from "./files";
 import { NotesSessionChangedError, splitNoteKey, type CloudNotesStore } from "./store";
 
 const MIGRATED_AT_KEY = "notes:migratedAt";
+const MIGRATION_OWNER_KEY = "notes:migrationOwner";
 const notesLog = debugLog.createLogger("notes");
 
 export interface NotesMigrationResult {
@@ -24,6 +25,12 @@ export function notesMigratedAt(persistence: PluginPersistence | null): string |
   return persistence?.getState<string>(MIGRATED_AT_KEY) ?? null;
 }
 
+/** The account id that started a pending local-notes import, if any. */
+export function notesMigrationOwner(persistence: PluginPersistence | null): string | null {
+  const raw = persistence?.getState<unknown>(MIGRATION_OWNER_KEY);
+  return typeof raw === "string" && raw.length > 0 ? raw : null;
+}
+
 /** First signed-in launch: every `.md` on disk goes up unless the cloud already holds a newer copy. */
 export async function migrateLocalNotes(
   files: NotesFiles,
@@ -32,13 +39,19 @@ export async function migrateLocalNotes(
   options: NotesMigrationOptions = {},
 ): Promise<NotesMigrationResult | null> {
   const initiatingAccountId = cloud.activeAccountId();
-  const isCurrent = () => (
-    (options.isCurrent ? options.isCurrent() : true)
-    && !cloud.readOnly
-    && initiatingAccountId !== null
-    && cloud.activeAccountId() === initiatingAccountId
-  );
+  const isCurrent = () => {
+    if (options.isCurrent && !options.isCurrent()) return false;
+    if (notesMigratedAt(persistence)) return false;
+    if (cloud.readOnly || initiatingAccountId === null || cloud.activeAccountId() !== initiatingAccountId) {
+      return false;
+    }
+    const owner = notesMigrationOwner(persistence);
+    return owner === null || owner === initiatingAccountId;
+  };
   if (notesMigratedAt(persistence) || !isCurrent()) return null;
+  if (!notesMigrationOwner(persistence) && initiatingAccountId) {
+    persistence?.setState(MIGRATION_OWNER_KEY, initiatingAccountId);
+  }
 
   const { entries: local, unreadable } = await files.listForMove();
   if (!isCurrent()) return null;

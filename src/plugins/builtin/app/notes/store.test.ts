@@ -8,7 +8,7 @@ import type { PluginPersistence } from "../../../../types/plugin";
 import { diskNotesFilesIO, isNotesFile, NotesFiles } from "./files";
 import { notesHeadless } from "./headless";
 import { notesPlugin } from "./index";
-import { migrateLocalNotes, notesMigratedAt } from "./migration";
+import { migrateLocalNotes, notesMigratedAt, notesMigrationOwner } from "./migration";
 import {
   CLOUD_NOTES_CACHE_SCHEMA_VERSION,
   CloudNotesStore,
@@ -425,6 +425,99 @@ describe("CloudNotesStore account-scoped cache", () => {
     expect(store.cached("AAPL")).toBeNull();
   });
 
+  test("warm-cache reads recheck account and generation after awaiting the index", async () => {
+    const { persistence } = createMemoryPersistence();
+    let activeUser: { id: string; emailVerified: boolean } | null = { id: "acct-a", emailVerified: true };
+
+    const noteAV1 = makeNote({ id: "note-a-1", key: "AAPL", content: "Account A warm v1", revision: 1 });
+    const noteAV2 = makeNote({ id: "note-a-1", key: "AAPL", content: "Account A fresh v2", revision: 2 });
+    const quickAV1 = makeNote({ id: "quick-a-1", kind: "quick", key: "q1", title: "Warm Tab", content: "q1 v1", revision: 1 });
+    const quickAV2 = makeNote({ id: "quick-a-2", kind: "quick", key: "q2", title: "Fresh Tab", content: "q2 v1", revision: 1 });
+
+    const listQueue: Array<() => Promise<CloudNoteSummary[]>> = [];
+    const getQueue: Array<(id: string) => Promise<CloudNote | null>> = [];
+
+    const client: CloudNotesClient = {
+      isVerified: () => Boolean(activeUser?.emailVerified),
+      getCurrentUser: () => (activeUser ? { ...activeUser, username: activeUser.id, name: activeUser.id, email: "", image: null, createdAt: "", updatedAt: "" } : null),
+      getConfirmedDisplayUser: () => (activeUser ? { ...activeUser, username: activeUser.id, name: activeUser.id, email: "", image: null, createdAt: "", updatedAt: "" } : null),
+      listCloudNotes: async () => {
+        const next = listQueue.shift();
+        if (!next) throw new Error("unexpected listCloudNotes");
+        return await next();
+      },
+      getCloudNote: async (id) => {
+        const next = getQueue.shift();
+        if (!next) throw new Error(`unexpected getCloudNote(${id})`);
+        return await next(id);
+      },
+      putCloudNote: async () => noteAV2,
+      deleteCloudNote: async () => {},
+    };
+
+    const store = new CloudNotesStore({ kind: "user" }, persistence, client);
+
+    const warmAccountA = async () => {
+      activeUser = { id: "acct-a", emailVerified: true };
+      store.invalidate();
+      listQueue.push(async () => [toSummary(noteAV1), toSummary(quickAV1)]);
+      if (!store.cached("AAPL")) getQueue.push(async () => noteAV1);
+      if (!store.cached("__note-q1__")) getQueue.push(async () => quickAV1);
+      expect(await store.load("AAPL")).toBe("Account A warm v1");
+      expect(await store.load("__note-q1__")).toBe("q1 v1");
+      // Index and persisted cache are now both warm for acct-a.
+      expect(listQueue).toHaveLength(0);
+      expect(getQueue).toHaveLength(0);
+    };
+
+    // 1. Account switch + invalidate before the warm loadIndexFor() microtask resumes.
+    await warmAccountA();
+    const switchedLoad = store.load("AAPL").catch((error: unknown) => error);
+    const switchedList = store.list().catch((error: unknown) => error);
+    const switchedQuick = store.loadQuickNotesIndex().catch((error: unknown) => error);
+    activeUser = { id: "acct-b", emailVerified: true };
+    store.invalidate();
+    const [loadErr, listErr, quickErr] = await Promise.all([switchedLoad, switchedList, switchedQuick]);
+    expect(loadErr).toBeInstanceOf(NotesSessionChangedError);
+    expect(listErr).toBeInstanceOf(NotesSessionChangedError);
+    expect(quickErr).toBeInstanceOf(NotesSessionChangedError);
+
+    // 2. Account switch even without invalidate() before the warm loadIndexFor() microtask resumes.
+    await warmAccountA();
+    const switchedNoInvLoad = store.load("AAPL").catch((error: unknown) => error);
+    const switchedNoInvList = store.list().catch((error: unknown) => error);
+    const switchedNoInvQuick = store.loadQuickNotesIndex().catch((error: unknown) => error);
+    activeUser = { id: "acct-b", emailVerified: true };
+    const [noInvLoadErr, noInvListErr, noInvQuickErr] = await Promise.all([
+      switchedNoInvLoad,
+      switchedNoInvList,
+      switchedNoInvQuick,
+    ]);
+    expect(noInvLoadErr).toBeInstanceOf(NotesSessionChangedError);
+    expect(noInvListErr).toBeInstanceOf(NotesSessionChangedError);
+    expect(noInvQuickErr).toBeInstanceOf(NotesSessionChangedError);
+
+    // 3. Sign-out before the warm loadIndexFor() microtask resumes.
+    await warmAccountA();
+    const signedOutLoad = store.load("AAPL").catch((error: unknown) => error);
+    activeUser = null;
+    expect(await signedOutLoad).toBeInstanceOf(NotesSessionChangedError);
+
+    // 4. Same-account invalidation before the warm loadIndexFor() microtask resumes retries and fetches fresh data.
+    await warmAccountA();
+    listQueue.push(async () => [toSummary(noteAV2), toSummary(quickAV2)]);
+    getQueue.push(async () => noteAV2);
+    const retriedLoad = store.load("AAPL");
+    store.invalidate();
+    expect(await retriedLoad).toBe("Account A fresh v2");
+
+    // 5. Same-account invalidation before warm loadQuickNotesIndex() resumes retries and returns the fresh index.
+    listQueue.push(async () => [toSummary(quickAV2)]);
+    const retriedQuick = store.loadQuickNotesIndex();
+    store.invalidate();
+    expect(await retriedQuick).toEqual([expect.objectContaining({ id: "q2", title: "Fresh Tab" })]);
+  });
+
   test("local notes import cancels without further writes or stamping notes:migratedAt when the account switches", async () => {
     const dir = mkdtempSync(join(tmpdir(), "gloom-notes-migration-"));
     tempDirs.push(dir);
@@ -573,6 +666,18 @@ describe("CloudNotesStore account-scoped cache", () => {
       // Neither the second ticker note nor the quick note tab was uploaded under Account B.
       expect(h.savedCalls).toHaveLength(1);
       expect(notesMigratedAt(h.persistence)).toBeNull();
+      expect(notesMigrationOwner(h.persistence)).toBe("acct-a");
+
+      // A direct retry under Account B never imports or stamps while Account A owns the pending import.
+      expect(await migrateLocalNotes(files, h.cloud, h.persistence)).toBeNull();
+      expect(h.savedCalls).toHaveLength(1);
+      expect(notesMigratedAt(h.persistence)).toBeNull();
+
+      // Switching back to Account A lets it resume and complete the import.
+      h.setUser({ id: "acct-a", emailVerified: true });
+      const resumed = await migrateLocalNotes(files, h.cloud, h.persistence);
+      expect(resumed).toEqual({ uploaded: 3, skipped: 0, rejected: [] });
+      expect(notesMigratedAt(h.persistence)).not.toBeNull();
     }
 
     // Case 4: Uninterrupted import completes and stamps notes:migratedAt.
@@ -584,7 +689,7 @@ describe("CloudNotesStore account-scoped cache", () => {
     }
   });
 
-  test("notesPlugin cancels an in-flight local import when the signed-in session leaves or switches", async () => {
+  test("notesPlugin binds a pending local import to the initiating account across a verified switch and lets the original account resume", async () => {
     const dir = mkdtempSync(join(tmpdir(), "gloom-notes-plugin-migrate-"));
     tempDirs.push(dir);
     const files = new NotesFiles(dir);
@@ -603,12 +708,26 @@ describe("CloudNotesStore account-scoped cache", () => {
     const notifications: unknown[] = [];
     const errors: unknown[] = [];
     const savedCalls: Array<{ accountId: string | null; key: string }> = [];
+    const serverNotesByAccount: Record<string, CloudNote[]> = {
+      "acct-a": [],
+      "acct-b": [],
+    };
     const firstSaveStarted = Promise.withResolvers<void>();
     const firstSaveRelease = Promise.withResolvers<void>();
 
     const originalList = apiClient.listCloudNotes.bind(apiClient);
     const originalPut = apiClient.putCloudNote.bind(apiClient);
-    apiClient.listCloudNotes = async () => [];
+    const originalGet = apiClient.getCloudNote.bind(apiClient);
+    apiClient.listCloudNotes = async () => {
+      const accountId = apiClient.getConfirmedDisplayUser()?.id ?? null;
+      const notes = accountId ? serverNotesByAccount[accountId] ?? [] : [];
+      return notes.map(toSummary);
+    };
+    apiClient.getCloudNote = async (id) => {
+      const accountId = apiClient.getConfirmedDisplayUser()?.id ?? null;
+      const notes = accountId ? serverNotesByAccount[accountId] ?? [] : [];
+      return notes.find((note) => note.id === id) ?? null;
+    };
     apiClient.putCloudNote = async (input) => {
       const accountId = apiClient.getConfirmedDisplayUser()?.id ?? null;
       savedCalls.push({ accountId, key: input.key });
@@ -616,8 +735,8 @@ describe("CloudNotesStore account-scoped cache", () => {
         firstSaveStarted.resolve();
         await firstSaveRelease.promise;
       }
-      return makeNote({
-        id: `saved-${input.key}`,
+      const saved = makeNote({
+        id: `saved-${accountId}-${input.key}`,
         kind: input.kind,
         key: input.key,
         title: input.title ?? null,
@@ -625,6 +744,14 @@ describe("CloudNotesStore account-scoped cache", () => {
         revision: 1,
         owner: { kind: "user", id: accountId ?? "unknown" },
       });
+      if (accountId) {
+        const bucket = serverNotesByAccount[accountId] ?? [];
+        const existingIdx = bucket.findIndex((n) => n.kind === saved.kind && n.key === saved.key);
+        if (existingIdx >= 0) bucket[existingIdx] = saved;
+        else bucket.push(saved);
+        serverNotesByAccount[accountId] = bucket;
+      }
+      return saved;
     };
 
     const userA: AuthUser = {
@@ -637,13 +764,13 @@ describe("CloudNotesStore account-scoped cache", () => {
       createdAt: "",
       updatedAt: "",
     };
-    const unverifiedUserB: AuthUser = {
+    const verifiedUserB: AuthUser = {
       ...userA,
       id: "acct-b",
       username: "bob",
       name: "Bob",
       email: "bob@example.invalid",
-      emailVerified: false,
+      emailVerified: true,
     };
 
     const fakeCtx = {
@@ -666,21 +793,46 @@ describe("CloudNotesStore account-scoped cache", () => {
 
       await firstSaveStarted.promise;
       expect(savedCalls).toEqual([{ accountId: "acct-a", key: expect.any(String) }]);
+      expect(notesMigrationOwner(fullPersistence)).toBe("acct-a");
 
-      // Switch session while the first upload is in flight.
+      // Switch to a verified second account mid-import: old import cancels and B never starts importing or stamps.
       apiClient.setSessionToken("tok-b");
-      apiClient.restoreCachedUser(unverifiedUserB);
+      apiClient.restoreCachedUser(verifiedUserB);
       firstSaveRelease.resolve();
-      await new Promise((resolve) => setTimeout(resolve, 15));
+      await new Promise((resolve) => setTimeout(resolve, 25));
 
       expect(savedCalls).toHaveLength(1);
+      expect(savedCalls.filter((call) => call.accountId === "acct-b")).toEqual([]);
+      expect(serverNotesByAccount["acct-b"]).toEqual([]);
       expect(notesMigratedAt(fullPersistence)).toBeNull();
+      expect(notesMigrationOwner(fullPersistence)).toBe("acct-a");
       expect(notifications).toEqual([]);
+      expect(errors).toEqual([]);
+
+      // Even after plugin re-setup while verified Account B is active, B still never imports or stamps.
+      notesPlugin.dispose?.();
+      notesPlugin.setup?.(fakeCtx);
+      await new Promise((resolve) => setTimeout(resolve, 25));
+      expect(savedCalls.filter((call) => call.accountId === "acct-b")).toEqual([]);
+      expect(serverNotesByAccount["acct-b"]).toEqual([]);
+      expect(notesMigratedAt(fullPersistence)).toBeNull();
+
+      // Original Account A signs back in and completes the pending import.
+      apiClient.setSessionToken("tok-a-resumed");
+      apiClient.restoreCachedUser(userA);
+      for (let i = 0; i < 40 && !notesMigratedAt(fullPersistence); i += 1) {
+        await new Promise((resolve) => setTimeout(resolve, 5));
+      }
+      expect(notesMigratedAt(fullPersistence)).not.toBeNull();
+      expect(savedCalls.filter((call) => call.accountId === "acct-b")).toEqual([]);
+      expect(serverNotesByAccount["acct-a"]?.map((note) => note.key).sort()).toEqual(["AAPL", "MSFT"]);
+      expect(notifications).toHaveLength(1);
       expect(errors).toEqual([]);
     } finally {
       notesPlugin.dispose?.();
       apiClient.listCloudNotes = originalList;
       apiClient.putCloudNote = originalPut;
+      apiClient.getCloudNote = originalGet;
     }
   });
 });
