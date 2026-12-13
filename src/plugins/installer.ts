@@ -14,6 +14,7 @@ import {
   getPluginsDir,
   isDirectoryOrLink,
   isPluginDirectory,
+  parseGitHubOriginRepo,
   readPluginCommit,
   resolvePluginEntry,
 } from "./loader";
@@ -625,8 +626,7 @@ export interface PluginUpdateResult extends PluginDirectoryInfo {
 }
 
 function githubRepoFromUrl(url: string): string | null {
-  const match = /github\.com[:/]([^/]+)\/([^/]+?)(?:\.git)?$/i.exec(url.trim());
-  return match ? `${match[1]}/${match[2]}` : null;
+  return parseGitHubOriginRepo(url);
 }
 
 /** `owner/repo` from the checkout's origin remote, or null for anything that is not a GitHub clone. */

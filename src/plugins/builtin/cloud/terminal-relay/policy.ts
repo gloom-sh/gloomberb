@@ -25,12 +25,14 @@ import { keyArgumentLines, shortValue, type CallSummary } from "./summary";
  *   message.
  * - `navigation`: `allow` when the command-bar row opens a ticker or a pane;
  *   `confirm` for rows that run a command.
+ * - `pane-setting`: `allow` for pane-scoped settings; `confirm` for settings
+ *   whose field declares `storage: "plugin"`, which write shared plugin config.
  *
  * Every operation of the local remote API has a row, so the policy can be
  * read in one place. An operation added to the schema without a row is
  * still relayed, under `confirm`, never `allow`.
  */
-export type TerminalRelayPolicy = "allow" | "confirm" | "local-ui" | "navigation";
+export type TerminalRelayPolicy = "allow" | "confirm" | "local-ui" | "navigation" | "pane-setting";
 
 export interface TerminalRelayPolicyEntry {
   policy: TerminalRelayPolicy;
@@ -58,7 +60,10 @@ const TERMINAL_RELAY_OPERATION_POLICY: Readonly<Record<string, TerminalRelayPoli
   "view.create": { policy: "allow", reason: "Creates a custom view pane from data the app already reads." },
   "view.update": { policy: "allow", reason: "Replaces a custom view's spec; layout.undo reverts it." },
   "pane.setState": { policy: "allow", reason: "Patches a pane's runtime state." },
-  "pane.setSetting": { policy: "allow", reason: "Changes one pane setting." },
+  "pane.setSetting": {
+    policy: "pane-setting",
+    reason: "Pane settings stay on the pane; plugin-storage settings write shared plugin configuration and confirm each time.",
+  },
   "pane.link": { policy: "allow", reason: ARRANGE },
   "pane.unlink": { policy: "allow", reason: ARRANGE },
   "ticker.navigate": { policy: "allow", reason: OPEN },
@@ -403,7 +408,88 @@ export async function planUiCall(
   const { policy } = operationPolicy(operation);
   if (policy === "local-ui") return planLocalUiCall(operation, input, context);
   if (policy === "navigation") return planCommandBarCall(input, context);
+  if (policy === "pane-setting") return planPaneSettingCall(input, context);
   return null;
+}
+
+type PaneSettingTarget =
+  | { kind: "plugin"; paneId: string; label: string; masked: boolean }
+  | { kind: "pane" }
+  | { kind: "unknown"; paneId: string };
+
+async function inspectPaneSetting(
+  paneId: string,
+  key: string,
+  read: ReadResource,
+): Promise<PaneSettingTarget> {
+  if (!paneId || !key) return { kind: "unknown", paneId };
+  try {
+    const described = await read(`app://pane-settings/${encodeURIComponent(paneId)}`);
+    if (!isRecord(described)) return { kind: "unknown", paneId };
+    const resolvedPaneId = typeof described.paneId === "string" && described.paneId ? described.paneId : paneId;
+    const fields = Array.isArray(described.fields) ? described.fields : [];
+    const field = fields.find((entry) => isRecord(entry) && entry.key === key) as Record<string, unknown> | undefined;
+    if (field?.storage === "plugin") {
+      const label = typeof field.label === "string" && field.label.trim() ? field.label.trim() : key;
+      return {
+        kind: "plugin",
+        paneId: resolvedPaneId,
+        label,
+        masked: field.masked === true || namesSecret(key, typeof field.label === "string" ? field.label : undefined),
+      };
+    }
+    return { kind: "pane" };
+  } catch (error) {
+    // A pane with no settings definition falls back to pane-only layout storage in controller.ts.
+    if (error instanceof Error && error.message.endsWith("does not expose settings.")) {
+      return { kind: "pane" };
+    }
+    return { kind: "unknown", paneId };
+  }
+}
+
+async function planPaneSettingCall(
+  input: Record<string, unknown>,
+  { read, promptOpen }: UiCallContext,
+): Promise<UiCallPlan> {
+  const paneId = typeof input.paneId === "string" ? input.paneId : "";
+  const key = typeof input.key === "string" ? input.key : "";
+  const target = await inspectPaneSetting(paneId, key, read);
+  if (target.kind === "pane") {
+    return {
+      confirm: null,
+      recheck: async (open) => {
+        if (open) return PROMPT_OPEN;
+        const now = await inspectPaneSetting(paneId, key, read);
+        return now.kind === "pane" ? null : TARGET_CHANGED;
+      },
+    };
+  }
+  if (promptOpen) throw new UiCallRefusal("not_allowed", PROMPT_OPEN);
+  const label = target.kind === "plugin" ? target.label : key || "setting";
+  const masked = target.kind === "plugin" ? target.masked : namesSecret(key);
+  const valueText = input.value === undefined || input.value === null || input.value === ""
+    ? "empty"
+    : masked ? "hidden" : shortValue(input.value);
+  const resolvedPaneId = target.paneId || paneId;
+  return {
+    confirm: {
+      title: `Change plugin setting "${shortValue(label)}"`,
+      lines: [
+        ...(resolvedPaneId ? [{ label: "Pane", value: shortValue(resolvedPaneId) }] : []),
+        { label: "Setting", value: shortValue(key || label) },
+        { label: "Value", value: valueText },
+      ],
+    },
+    recheck: async (open) => {
+      if (open) return PROMPT_OPEN;
+      if (target.kind === "unknown") return null;
+      const now = await inspectPaneSetting(paneId, key, read);
+      return now.kind === "plugin" && now.paneId === target.paneId && now.label === target.label
+        ? null
+        : TARGET_CHANGED;
+    },
+  };
 }
 
 async function planLocalUiCall(
@@ -561,6 +647,8 @@ export function policySentence(policy: TerminalRelayPolicy): string {
       return "Scroll, select, setValue and focus run once the assistant is approved; press, submit, choosing a menu item and other actions are confirmed by the person on each call.";
     case "navigation":
       return "Rows that open a ticker or a pane run once the assistant is approved; rows that run a command are confirmed by the person on each call.";
+    case "pane-setting":
+      return "Pane-scoped settings run once the assistant is approved; plugin-storage settings are confirmed by the person on each call.";
   }
 }
 

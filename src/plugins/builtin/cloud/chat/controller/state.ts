@@ -16,8 +16,8 @@ export const TRANSCRIPT_SOURCE = "server";
 export const MESSAGE_PAGE_SIZE = 50;
 export const MAX_CACHED_MESSAGES = 50;
 export const SESSION_SCHEMA_VERSION = 1;
-export const CHANNEL_SCHEMA_VERSION = 1;
-export const TRANSCRIPT_SCHEMA_VERSION = 2;
+export const CHANNEL_SCHEMA_VERSION = 2;
+export const TRANSCRIPT_SCHEMA_VERSION = 3;
 export const TRANSCRIPT_CACHE_POLICY = {
   staleMs: 30 * 24 * 60 * 60_000,
   expireMs: 90 * 24 * 60 * 60_000,
@@ -55,6 +55,7 @@ export interface PersistedComposerState {
 }
 
 export interface PersistedTranscript {
+  accountId: string | null;
   messages: ChatMessage[];
 }
 
@@ -167,8 +168,14 @@ export interface ChannelRuntimeState {
   lastRefreshedAt: number;
 }
 
-export function channelStateKey(channelId: string): string {
-  return `channel:${channelId}`;
+export function channelStateKey(channelId: string, accountId: string | null = null): string {
+  return accountId
+    ? `channel:${JSON.stringify([accountId, channelId])}`
+    : `channel:signed-out:${channelId}`;
+}
+
+export function transcriptEntityKey(channelId: string, accountId: string | null = null): string {
+  return accountId ? JSON.stringify([accountId, channelId]) : `signed-out:${channelId}`;
 }
 
 export function composerStateKey(accountId: string, channelId: string): string {

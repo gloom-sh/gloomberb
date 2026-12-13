@@ -586,4 +586,61 @@ describe("ASKG delegated tool executor", () => {
       expect(seen.manualContracts).toEqual([]);
     });
   });
+
+  test("pane.setSetting asks confirmation for plugin-storage fields and allows pane-scoped fields", async () => {
+    const paneSetSettingManifest: ClientToolManifest = {
+      name: "pane.set_setting",
+      source: "remote-op",
+      title: "Pane: Set setting",
+      description: "Set a pane setting.",
+      writeTier: "ui-write",
+      inputSchema: { type: "object" },
+      confirm: "never",
+      timeoutMs: 60_000,
+    };
+    const calls: unknown[] = [];
+    const tools = executor({
+      manifests: [paneSetSettingManifest],
+      remoteHandler: async (request) => {
+        const req = request as { type: string; resource?: string; operation?: string };
+        if (req.type === "get" && req.resource === "app://pane-settings/news-1") {
+          return {
+            ok: true,
+            data: {
+              paneId: "news-1",
+              settings: {},
+              fields: [
+                { key: "limit", label: "Row limit", type: "number", storage: "pane" },
+                { key: "apiKey", label: "Provider Key", type: "string", storage: "plugin", masked: true },
+              ],
+            },
+          };
+        }
+        if (req.type === "call") calls.push(request);
+        return { ok: true, data: { changed: true } };
+      },
+    });
+
+    const pluginCall = call(paneSetSettingManifest, {
+      args: { paneId: "news-1", key: "apiKey", value: "sk-live-secret" },
+    });
+    const pluginGate = await tools.gate(pluginCall, { promptOpen: false });
+    expect(pluginGate?.kind).toBe("ask");
+    if (pluginGate?.kind === "ask") {
+      expect(pluginGate.title).toBe('Change plugin setting "Provider Key"');
+      expect(pluginGate.lines).toContain("Value: hidden");
+    }
+    expect(await tools.execute(pluginCall)).toMatchObject({ status: "denied" });
+    expect(calls).toHaveLength(0);
+    expect(await tools.execute(pluginCall, { confirmed: true })).toMatchObject({ status: "ok" });
+    expect(calls).toHaveLength(1);
+
+    const paneCall = call(paneSetSettingManifest, {
+      args: { paneId: "news-1", key: "limit", value: 25 },
+    });
+    const paneGate = await tools.gate(paneCall, { promptOpen: false });
+    expect(paneGate?.kind).toBe("silent");
+    expect(await tools.execute(paneCall)).toMatchObject({ status: "ok" });
+    expect(calls).toHaveLength(2);
+  });
 });

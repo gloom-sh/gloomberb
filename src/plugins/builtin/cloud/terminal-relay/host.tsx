@@ -7,7 +7,7 @@ import { VERSION } from "../../../../version";
 import { TerminalRelayClient, type TerminalRelaySocket } from "./client";
 import { TerminalRelayEngine } from "./engine";
 import { terminalRelayGrants } from "./grants";
-import { recordRelayActivity } from "./indicator";
+import { clearRelayActivity, recordRelayActivity } from "./indicator";
 import { dialogRelayPrompts } from "./prompts";
 
 /** What kind of app this is and what to call it in Cloud settings and tool results. */
@@ -49,19 +49,24 @@ export function TerminalRelayHost({ device }: { device: TerminalRelayDevice | un
       onActivity: recordRelayActivity,
     });
     const client = new TerminalRelayClient(cloudSocket, engine, () => {
-      // Signed out, or not verified yet: nothing to announce.
+      // Signed out, not verified yet, or grants have not switched to this account yet: nothing to announce.
       if (!apiClient.isVerified()) return null;
+      const accountId = apiClient.getConfirmedDisplayUser()?.id ?? null;
+      if (!accountId || terminalRelayGrants.currentAccountId !== accountId) return null;
       const id = terminalRelayGrants.deviceId();
       return id ? { id, kind, name, appVersion: VERSION } : null;
     });
     clientRef.current = client;
     const stop = client.start();
     const unsubscribeUser = apiClient.subscribeCurrentUser(() => client.refresh());
+    const unsubscribeGrants = terminalRelayGrants.subscribe(() => client.refresh());
     return () => {
       clientRef.current = null;
+      unsubscribeGrants();
       unsubscribeUser();
       stop();
       engine.dispose();
+      clearRelayActivity();
     };
   }, [attached, dialog, handle, kind, name]);
 

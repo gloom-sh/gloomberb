@@ -184,7 +184,7 @@ export async function handleDesktopHostRequest(
     case "host.saveBootFrame":
       saveDesktopBootFrame(desktopBootFramePath(), request.payload.frame, {
         mainWindow: backend.rpcs.getRpcWindowKey(rpc) === MAIN_WINDOW_RPC_KEY,
-        session: backend.config !== null,
+        session: backend.config !== null && !backend.isWorkspaceSwitching,
       });
       return null;
     case "host.saveViewIds":

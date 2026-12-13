@@ -242,7 +242,7 @@ function remoteConfirmation(
   if (writeTier === "user-data" || writeTier === "broker" || policy === "confirm") {
     return { confirm: "always", timeoutMs: CONFIRM_TOOL_TIMEOUT_MS };
   }
-  if (policy === "local-ui" || policy === "navigation") return { confirm: "never", timeoutMs: CONFIRM_TOOL_TIMEOUT_MS };
+  if (policy === "local-ui" || policy === "navigation" || policy === "pane-setting") return { confirm: "never", timeoutMs: CONFIRM_TOOL_TIMEOUT_MS };
   return { confirm: "never", timeoutMs: REMOTE_TOOL_TIMEOUT_MS };
 }
 

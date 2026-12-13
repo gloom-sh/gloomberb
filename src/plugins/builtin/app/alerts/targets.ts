@@ -8,7 +8,7 @@ import { useOpenDescription } from "../../shared/open-description";
 import { THIRTEENF_TEMPLATE_ID } from "../../filings/thirteenf/model";
 import { ALERTS_PLUGIN_ID } from "./constants";
 import type { EventAlertRule } from "./events";
-import { FIRED_LOG_KEY } from "./fired-log";
+import { currentFiredLogKey } from "./fired-log";
 import { firedRuleFromLog, openFiredRule } from "./fired-open";
 import type { AlertHistoryItem } from "./history";
 import { isResearchAlertKind, readResearchRule } from "./research-rules";
@@ -121,9 +121,10 @@ export function useOpenFiredAlert(): (ruleId: string) => void {
   const { showPane } = usePluginAppActions();
   const { runtime } = usePluginRenderContext();
   return useCallback((ruleId: string) => {
+    const logKey = currentFiredLogKey();
     openFiredRule(
       { openListing, showPane },
-      firedRuleFromLog(runtime.getResumeState(ALERTS_PLUGIN_ID, FIRED_LOG_KEY), ruleId),
+      firedRuleFromLog(logKey ? runtime.getResumeState(ALERTS_PLUGIN_ID, logKey) : [], ruleId),
     );
   }, [openListing, runtime, showPane]);
 }

@@ -44,7 +44,16 @@ function joinPath(...parts: string[]): string {
 
 /** The only files `NotesFiles` touches; a host serving its IO refuses anything else. */
 export function isNotesFile(file: string): boolean {
-  return file === QUICK_NOTES_INDEX_FILE || file.endsWith(".md");
+  if (!file || file.includes("\0") || file.includes("\\") || file.startsWith("/") || /^[A-Za-z]:/.test(file)) {
+    return false;
+  }
+  const segments = file.split("/");
+  if (segments.some((segment) => !segment || segment === "." || segment === "..")) {
+    return false;
+  }
+  if (file === QUICK_NOTES_INDEX_FILE) return true;
+  const last = segments[segments.length - 1] ?? "";
+  return last.endsWith(".md") && last.length > 3;
 }
 
 async function nodeFs(): Promise<typeof import("fs/promises")> {
@@ -52,36 +61,56 @@ async function nodeFs(): Promise<typeof import("fs/promises")> {
   return await import(fsModulePath) as typeof import("fs/promises");
 }
 
+async function nodePath(): Promise<typeof import("path")> {
+  const pathModulePath = "path";
+  return await import(pathModulePath) as typeof import("path");
+}
+
+async function resolveContainedNotesPath(dataDir: string, file: string): Promise<string> {
+  if (!isNotesFile(file)) {
+    throw new Error(`"${file}" is not a notes file.`);
+  }
+  const { isAbsolute, relative, resolve, sep } = await nodePath();
+  const root = resolve(dataDir);
+  const target = resolve(root, file);
+  const rel = relative(root, target);
+  if (!rel || rel === ".." || rel.startsWith(`..${sep}`) || rel.startsWith("../") || isAbsolute(rel)) {
+    throw new Error(`Notes path "${file}" is outside the data directory.`);
+  }
+  return target;
+}
+
 /** The files on disk: what the terminal reads, and what the desktop's Bun process serves its view. */
 export function diskNotesFilesIO(dataDir: string): NotesFilesIO {
-  const pathOf = (file: string) => joinPath(dataDir, file);
   return {
     async read(file) {
       const { readFile } = await nodeFs();
+      const target = await resolveContainedNotesPath(dataDir, file);
       try {
-        return await readFile(pathOf(file), "utf-8");
+        return await readFile(target, "utf-8");
       } catch (error) {
         if ((error as NodeJS.ErrnoException)?.code === "ENOENT") return null;
         throw error;
       }
     },
     async write(file, text) {
-      const { mkdir, writeFile } = await nodeFs();
-      const path = pathOf(file);
+      const [{ mkdir, writeFile }, { dirname }] = await Promise.all([nodeFs(), nodePath()]);
+      const target = await resolveContainedNotesPath(dataDir, file);
       // The folder the file sits in, which is below dataDir when a symbol has a "/".
-      await mkdir(path.slice(0, path.lastIndexOf("/")) || dataDir, { recursive: true });
-      await writeFile(path, text, "utf-8");
+      await mkdir(dirname(target), { recursive: true });
+      await writeFile(target, text, "utf-8");
     },
     async delete(file) {
       const { unlink } = await nodeFs();
+      const target = await resolveContainedNotesPath(dataDir, file);
       try {
-        await unlink(pathOf(file));
+        await unlink(target);
       } catch (error) {
         if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
       }
     },
     async listKeys(options) {
-      const { readdir, stat } = await nodeFs();
+      const [{ readdir, stat }, { join }] = await Promise.all([nodeFs(), nodePath()]);
       let names: string[];
       try {
         names = await readdir(dataDir);
@@ -96,7 +125,7 @@ export function diskNotesFilesIO(dataDir: string): NotesFilesIO {
       for (const name of names) {
         if (!name.endsWith(".md")) continue;
         try {
-          const info = await stat(pathOf(name));
+          const info = await stat(join(dataDir, name));
           keys.push([name.slice(0, -3), Math.round(info.mtimeMs)]);
         } catch (error) {
           // A note deleted since the folder was listed is simply gone.

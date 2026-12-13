@@ -1,10 +1,12 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { mkdtempSync, rmSync } from "fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "fs";
 import { tmpdir } from "os";
 import { join } from "path";
 import { apiClient, type AuthUser } from "../../../../api-client";
 import { createAppServices, type AppServices } from "../../../../core/app-services";
 import { initDataDir } from "../../../../data/config/store";
+import { BROWSER_STORAGE_KEYS, type StorageLike } from "../../../../data/json-storage";
+import { createBrowserConfigStore } from "../../../browser/config-host";
 import { getDesktopBackendPlugins } from "../../../../plugins/catalog-backend";
 import { chatController } from "../../../../plugins/builtin/cloud/chat/controller";
 import { registerAccountSession } from "../../../../account/session";
@@ -14,8 +16,10 @@ import type {
   DesktopPluginStateMutationResult,
 } from "../../shared/protocol";
 import { RemotePluginStateStore } from "../../view/remote/plugin-state-store";
-import { BROKER_CAPABILITY_ID } from "../../../../capabilities";
+import { BROKER_CAPABILITY_ID, NOTES_FILES_CAPABILITY_ID } from "../../../../capabilities";
 import { registerElectrobunCoreCapabilities } from "../core-capabilities";
+import { activateExternalPlugin, bundleExternalPluginDirectory, resolveExternalPluginDirectory } from "../external-plugins";
+import { readDesktopBootFrame, removeDesktopBootFrame, saveDesktopBootFrame } from "../window/boot-frame";
 import {
   handleDesktopPluginStateRequest,
   loadDesktopPluginState,
@@ -494,5 +498,92 @@ describe("desktop plugin state cloud auth sync", () => {
       sessionToken: "tok-bob",
       user: { id: bob.id },
     });
+  });
+});
+
+describe("desktop capability containment and boot-frame cleanup", () => {
+  test("notes.files capability ignores renderer dataDir and rejects paths escaping backend dataDir", async () => {
+    const { config, services } = await startDesktopServices();
+    const otherDir = mkdtempSync(join(tmpdir(), "gloom-notes-other-"));
+    tempDirs.push(otherDir);
+    writeFileSync(join(otherDir, "OTHER.md"), "outside data dir", "utf-8");
+
+    registerElectrobunCoreCapabilities({
+      getConfig: () => config,
+      getServices: () => services,
+      getCloudSessionVersion: () => 0,
+    });
+    const invoke = (operation: string, payload: Record<string, unknown>) =>
+      services.pluginRegistry.capabilities.invoke(NOTES_FILES_CAPABILITY_ID, operation, payload, { renderer: true });
+
+    // Renderer-supplied dataDir is ignored; writes always land under backend config.dataDir.
+    await invoke("write", { dataDir: otherDir, file: "AAPL.md", text: "inside backend dir" });
+    expect(readFileSync(join(config.dataDir, "AAPL.md"), "utf-8")).toBe("inside backend dir");
+    expect(existsSync(join(otherDir, "AAPL.md"))).toBe(false);
+    expect(await invoke("read", { dataDir: otherDir, file: "OTHER.md" })).toBeNull();
+
+    // Nested symbol paths below dataDir remain supported.
+    await invoke("write", { dataDir: otherDir, file: "BTC/USD.md", text: "crypto pair note" });
+    expect(await invoke("read", { dataDir: otherDir, file: "BTC/USD.md" })).toBe("crypto pair note");
+
+    // Paths attempting traversal or absolute access are rejected.
+    for (const badFile of ["../OTHER.md", "sub/../../OTHER.md", "/tmp/OTHER.md", "sub\\..\\OTHER.md", ".md", "config.json"]) {
+      await expect(invoke("read", { file: badFile })).rejects.toThrow("is not a notes file");
+      await expect(invoke("write", { file: badFile, text: "nope" })).rejects.toThrow("is not a notes file");
+      await expect(invoke("delete", { file: badFile })).rejects.toThrow("is not a notes file");
+    }
+  });
+
+  test("external plugin bundle and activate reject directory names outside the plugins folder", async () => {
+    const pluginsDir = mkdtempSync(join(tmpdir(), "gloom-plugins-root-"));
+    tempDirs.push(pluginsDir);
+    expect(resolveExternalPluginDirectory("gloom-example", pluginsDir)).toBe(join(pluginsDir, "gloom-example"));
+
+    const { services } = await startDesktopServices();
+    for (const badDir of ["", ".", "..", "../outside", "a/b", "a\\b", "/etc", "C:plugin", "foo\0bar"]) {
+      expect(() => resolveExternalPluginDirectory(badDir, pluginsDir)).toThrow();
+      expect(() => bundleExternalPluginDirectory(badDir)).toThrow();
+      const activation = await activateExternalPlugin(services.pluginRegistry, badDir);
+      expect(activation.ok).toBe(false);
+    }
+  });
+
+  test("workspace replacement clears saved browser boot frame and desktop boot frame removal works cleanly", async () => {
+    const backing = new Map<string, string>();
+    const storage: StorageLike = {
+      getItem: (key) => backing.get(key) ?? null,
+      setItem: (key, value) => { backing.set(key, value); },
+      removeItem: (key) => { backing.delete(key); },
+    };
+    const store = createBrowserConfigStore(storage);
+    const config = await store.initDataDir("browser://local");
+    backing.set(BROWSER_STORAGE_KEYS.bootFrame, JSON.stringify({ version: 1 }));
+
+    await store.saveConfig(config);
+    expect(backing.has(BROWSER_STORAGE_KEYS.bootFrame)).toBe(true);
+
+    await store.saveConfig(config, { replaceWorkspace: true });
+    expect(backing.has(BROWSER_STORAGE_KEYS.bootFrame)).toBe(false);
+
+    const frameDir = mkdtempSync(join(tmpdir(), "gloom-boot-frame-"));
+    tempDirs.push(frameDir);
+    mkdirSync(frameDir, { recursive: true });
+    const framePath = join(frameDir, "desktop-boot-frame.json");
+    const validFrame = {
+      build: "test-build",
+      width: 1280,
+      height: 800,
+      rootStyle: "--bg:#000",
+      bodyStyle: "font-size:13px",
+      html: "<div>Account A layout</div>",
+    };
+    // Saves are rejected while no active session is eligible (e.g. during workspace switching).
+    expect(saveDesktopBootFrame(framePath, validFrame, { mainWindow: true, session: false })).toBe(false);
+    expect(readDesktopBootFrame(framePath)).toBeNull();
+    // Saved frames are removed when the workspace is replaced.
+    expect(saveDesktopBootFrame(framePath, validFrame, { mainWindow: true, session: true })).toBe(true);
+    expect(readDesktopBootFrame(framePath)).toEqual(validFrame);
+    removeDesktopBootFrame(framePath);
+    expect(readDesktopBootFrame(framePath)).toBeNull();
   });
 });

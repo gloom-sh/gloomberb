@@ -10,11 +10,13 @@ import { mapWithConcurrency } from "../../../../utils/concurrency";
 import { errorMessage } from "../../../../utils/errors";
 import { formatReaderTime } from "../../../../utils/utc-time";
 import { NotesFiles } from "./files";
-import { CLOUD_NOTES_CACHE_SCHEMA_VERSION, CloudNotesStore, cloudNotesCacheKey, type NotesStore } from "./store";
+import { CLOUD_NOTES_CACHE_SCHEMA_VERSION, CloudNotesStore, cloudNotesCacheKey, isStoredNotesCacheFor, type NotesStore } from "./store";
 
 export const NOTES_FRESHNESS: HeadlessPaneFreshness = { source: "Your notes", status: "not-a-feed", basis: "your notes", local: true };
 
 const NOTES_PLUGIN_ID = "notes";
+const CLOUD_PLUGIN_ID = "gloomberb-cloud";
+const CLOUD_SESSION_KEYS = ["resume:session", "session"] as const;
 /** Note bodies read from Gloom Cloud at once: one request each, for a note this device has no current copy of. */
 const CLOUD_NOTE_READS = 4;
 
@@ -38,19 +40,52 @@ function savedNotesState(context: Pick<HeadlessPaneContext, "readSavedState">): 
   };
 }
 
+interface PersistedCloudSessionRecord {
+  sessionToken?: unknown;
+  user?: { id?: unknown } | null;
+}
+
+/** Account id matching the active token when offline; null if the token does not match any saved session. */
+function offlineSessionAccountId(
+  context: Pick<HeadlessPaneContext, "readSavedState">,
+  token: string | null,
+): string | null {
+  const confirmed = apiClient.getConfirmedDisplayUser() ?? apiClient.getCurrentUser();
+  if (confirmed?.id) return confirmed.id;
+  if (!token) return null;
+  for (const key of CLOUD_SESSION_KEYS) {
+    const saved = context.readSavedState?.<PersistedCloudSessionRecord>(CLOUD_PLUGIN_ID, key, 1)?.value;
+    if (saved && saved.sessionToken === token && typeof saved.user?.id === "string" && saved.user.id) {
+      return saved.user.id;
+    }
+  }
+  return null;
+}
+
 /** The store the pane opens, and what the report says of it. */
 async function personalStore(context: Pick<HeadlessPaneContext, "config" | "readSavedState">): Promise<{ store: NotesStore; offline?: { savedAt: number; reason: string } }> {
-  if (!apiClient.getSessionToken()) return { store: new NotesFiles(context.config.dataDir) };
+  const token = apiClient.getSessionToken();
+  if (!token) return { store: new NotesFiles(context.config.dataDir) };
   const saved = savedNotesState(context);
   let user: Awaited<ReturnType<typeof apiClient.ensureVerifiedSession>>;
   try {
     user = await apiClient.ensureVerifiedSession();
   } catch (error) {
-    const copy = context.readSavedState?.(NOTES_PLUGIN_ID, cloudNotesCacheKey({ kind: "user" }), CLOUD_NOTES_CACHE_SCHEMA_VERSION);
-    if (!copy) throw new Error(`Gloom Cloud could not be reached (${errorMessage(error)}), and this device has no copy of your notes.`);
-    return { store: new CloudNotesStore({ kind: "user" }, saved), offline: { savedAt: copy.savedAt, reason: errorMessage(error) } };
+    const accountId = offlineSessionAccountId(context, token);
+    const copy = accountId
+      ? context.readSavedState?.(NOTES_PLUGIN_ID, cloudNotesCacheKey({ kind: "user" }, accountId), CLOUD_NOTES_CACHE_SCHEMA_VERSION)
+      : null;
+    if (!accountId || !copy || !isStoredNotesCacheFor(copy.value, accountId)) {
+      throw new Error(`Gloom Cloud could not be reached (${errorMessage(error)}), and this device has no copy of your notes.`);
+    }
+    return {
+      store: new CloudNotesStore({ kind: "user" }, saved, apiClient, { accountId }),
+      offline: { savedAt: copy.savedAt, reason: errorMessage(error) },
+    };
   }
-  return user ? { store: new CloudNotesStore({ kind: "user" }, saved) } : { store: new NotesFiles(context.config.dataDir) };
+  return user
+    ? { store: new CloudNotesStore({ kind: "user" }, saved, apiClient, { accountId: user.id }) }
+    : { store: new NotesFiles(context.config.dataDir) };
 }
 
 export const notesHeadless = {

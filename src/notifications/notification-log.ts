@@ -1,3 +1,4 @@
+import { apiClient } from "../api-client";
 import { createListenerSet } from "../utils/listeners";
 import { logFailure } from "../utils/log-failure";
 import type { AppPluginStateStorePort } from "../core/app-service-ports";
@@ -30,8 +31,16 @@ export interface NotificationLogEntry {
 }
 
 interface NotificationLogStore {
-  get(): readonly unknown[];
-  set(entries: readonly NotificationLogEntry[]): void;
+  get(scope: string): readonly unknown[];
+  set(scope: string, entries: readonly NotificationLogEntry[]): void;
+}
+
+export interface NotificationLogAuth {
+  subscribeCurrentUser(listener: () => void): () => void;
+  getCurrentUser(): { id: string } | null;
+  getConfirmedDisplayUser?: () => { id: string } | null;
+  isChangingSession?: () => boolean;
+  isDisplayScopePending?: () => boolean;
 }
 
 /** What a ref points at, and the id inside it; null for anything the log does not keep. */
@@ -45,6 +54,7 @@ export function parseNoticeRef(refId: string | undefined): { kind: MissedNoticeK
 
 let entries: NotificationLogEntry[] = [];
 let store: NotificationLogStore | null = null;
+let activeScope: string | null = null;
 const listeners = createListenerSet();
 
 function normalizeEntry(value: unknown): NotificationLogEntry | null {
@@ -72,46 +82,102 @@ function settle(next: readonly NotificationLogEntry[]): NotificationLogEntry[] {
   return [...byRef.values()].sort((left, right) => left.at - right.at).slice(-NOTIFICATION_LOG_LIMIT);
 }
 
-function commit(next: NotificationLogEntry[]): void {
+function commit(next: NotificationLogEntry[], options: { persist?: boolean } = {}): void {
   entries = next;
-  try {
-    store?.set(entries);
-  } catch (error) {
-    logFailure("notifications.notification-log", "Saving notification history failed")(error);
+  if (options.persist !== false && store && activeScope) {
+    try {
+      store.set(activeScope, entries);
+    } catch (error) {
+      logFailure("notifications.notification-log", "Saving notification history failed")(error);
+    }
   }
   listeners.notify();
 }
 
-/** Loads the log from a device-local store. */
-function configureNotificationLog(nextStore: NotificationLogStore | null): void {
-  store = nextStore;
+function loadScopeEntries(nextStore: NotificationLogStore | null, scope: string | null): NotificationLogEntry[] {
+  if (!nextStore || !scope) return [];
   let saved: readonly unknown[] = [];
   try {
-    saved = nextStore?.get() ?? [];
+    saved = nextStore.get(scope);
   } catch (error) {
     logFailure("notifications.notification-log", "Loading notification history failed")(error);
     saved = [];
   }
-  const loaded = saved.map(normalizeEntry).filter((entry): entry is NotificationLogEntry => !!entry);
-  commit(settle([...loaded, ...entries]));
+  return saved.map(normalizeEntry).filter((entry): entry is NotificationLogEntry => !!entry);
 }
 
 const LOG_STATE_OWNER = "core.notifications";
-const LOG_STATE_KEY = "missed";
+const LOG_STATE_PREFIX = "missed:";
+const NOTIFICATION_LOG_SCHEMA_VERSION = 2;
+
+function notificationLogStateKey(scope: string): string {
+  return scope === "signed-out"
+    ? `${LOG_STATE_PREFIX}signed-out`
+    : `${LOG_STATE_PREFIX}${encodeURIComponent(scope)}`;
+}
+
+interface StoredNotificationLog {
+  scope: string;
+  entries: NotificationLogEntry[];
+}
+
+function resolveNotificationLogScope(auth: Pick<NotificationLogAuth, "getCurrentUser" | "getConfirmedDisplayUser" | "isChangingSession" | "isDisplayScopePending">): string | null {
+  if (auth.isChangingSession?.() || auth.isDisplayScopePending?.()) return null;
+  const confirmed = auth.getConfirmedDisplayUser ? auth.getConfirmedDisplayUser() : auth.getCurrentUser();
+  if (confirmed?.id) return `account:${confirmed.id}`;
+  if (auth.getCurrentUser()?.id) return null;
+  return "signed-out";
+}
+
+/** Switches the active account scope, replacing in-memory notices with that scope's saved notices. */
+function setNotificationLogScope(nextScope: string | null): void {
+  if (nextScope === activeScope) return;
+  activeScope = nextScope;
+  const loaded = loadScopeEntries(store, nextScope);
+  commit(settle(loaded), { persist: false });
+}
 
 /**
  * Keeps the log in the app's local state store (SQLite in the terminal and the desktop app, browser
- * storage on the web), never in config.json or synced settings, so team text in a notice stays on this device.
+ * storage on the web), scoped per account and never in config.json or synced settings.
  */
-export function attachNotificationLog(pluginState: Pick<AppPluginStateStorePort, "get" | "set">): () => void {
-  configureNotificationLog({
-    get: () => {
-      const value = pluginState.get<unknown>(LOG_STATE_OWNER, LOG_STATE_KEY)?.value;
-      return Array.isArray(value) ? value : [];
+export function attachNotificationLog(
+  pluginState: Pick<AppPluginStateStorePort, "get" | "set">,
+  auth: NotificationLogAuth = apiClient,
+): () => void {
+  const nextStore: NotificationLogStore = {
+    get: (scope) => {
+      const value = pluginState.get<unknown>(LOG_STATE_OWNER, notificationLogStateKey(scope), NOTIFICATION_LOG_SCHEMA_VERSION)?.value;
+      if (!value || typeof value !== "object" || Array.isArray(value)) return [];
+      const record = value as Partial<StoredNotificationLog>;
+      return record.scope === scope && Array.isArray(record.entries) ? record.entries : [];
     },
-    set: (next) => pluginState.set(LOG_STATE_OWNER, LOG_STATE_KEY, next),
+    set: (scope, next) => pluginState.set(
+      LOG_STATE_OWNER,
+      notificationLogStateKey(scope),
+      { scope, entries: [...next] } satisfies StoredNotificationLog,
+      NOTIFICATION_LOG_SCHEMA_VERSION,
+    ),
+  };
+  store = nextStore;
+  const initialScope = resolveNotificationLogScope(auth);
+  const preAttachEntries = activeScope === null ? entries : [];
+  activeScope = initialScope;
+  const loaded = loadScopeEntries(nextStore, initialScope);
+  commit(settle(initialScope ? [...loaded, ...preAttachEntries] : []), { persist: Boolean(initialScope && preAttachEntries.length > 0) });
+
+  const unsubscribe = auth.subscribeCurrentUser(() => {
+    setNotificationLogScope(resolveNotificationLogScope(auth));
   });
-  return () => configureNotificationLog(null);
+  return () => {
+    unsubscribe();
+    if (store === nextStore) {
+      store = null;
+      activeScope = null;
+      entries = [];
+      listeners.notify();
+    }
+  };
 }
 
 export const subscribeNotificationLog = listeners.subscribe;

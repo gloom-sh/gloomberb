@@ -3,7 +3,7 @@ import { logFailure } from "../../../../utils/log-failure";
 import { benchmarkKey, namesTwoListings, parseMetricAlert, type MetricAlertInput } from "./metric-command";
 import { firstDailyCheck, metricAvailabilityError, metricReadingFields, metricReadings } from "./metric-data";
 import { ALERT_ADD_FORMS, ALERT_KINDS_TEXT, parseRuleAddArgs, RULE_US_DATA, ruleDelivery, type RuleAddRequest } from "./cli-forms";
-import { alertChangeEntry, appendAlertLog, type AlertLogAction } from "./fired-log";
+import { alertChangeEntry, appendAlertLog, firedLogStateKey, type AlertLogAction } from "./fired-log";
 import { alertLogRule } from "./alert-log";
 import {
   alertBenchmarkListing, alertComparatorReadingText, alertDisplayPrice, alertListing, alertReadingAt, alertReadingCurrency, alertReadingFeed, alertReadingText, isoUtc, listingWithCurrency,
@@ -1340,11 +1340,23 @@ export const alertsCliCommand: CliCommandDef = {
       const record = (action: AlertLogAction, rule: AlertRule | EventAlertRule | Parameters<typeof alertChangeEntry>[1]) => {
         const state = config.persistence?.pluginState;
         if (ctx.cliOptions.dryRun || !state) return;
+        const token = savedSession(config);
+        let logKey: string | null = firedLogStateKey(null);
+        if (token) {
+          logKey = null;
+          for (const key of ["resume:session", "session"] as const) {
+            const saved = state.get<{ sessionToken?: unknown; user?: { id?: unknown } | null }>("gloomberb-cloud", key, 1)?.value;
+            if (saved && saved.sessionToken === token && typeof saved.user?.id === "string" && saved.user.id) {
+              logKey = firedLogStateKey(saved.user.id);
+              break;
+            }
+          }
+        }
         try {
           appendAlertLog({
             get: (key) => state.get(ALERTS_PLUGIN_ID, resumeStateKey(key))?.value,
             set: (key, value) => state.set(ALERTS_PLUGIN_ID, resumeStateKey(key), value),
-          }, [alertChangeEntry(action, "ruleId" in rule ? rule : alertLogRule(rule), Date.now())]);
+          }, [alertChangeEntry(action, "ruleId" in rule ? rule : alertLogRule(rule), Date.now())], logKey);
         } catch (error) {
           logFailure("alerts.cli", "Record alert change failed")(error);
         }

@@ -2,6 +2,12 @@ import { describe, expect, test } from "bun:test";
 import { REMOTE_OPERATIONS } from "../../../../remote/schema";
 import { namesSecret } from "../../../../remote/secrets";
 import { createRemoteUiRegistry } from "../../../../remote/semantic-tree";
+import type { PluginPersistence } from "../../../../types/plugin";
+import { TERMINAL_RELAY_FEATURE } from "../../../../api-client/socket";
+import { TerminalRelayClient, type TerminalDeviceIdentity, type TerminalRelaySocket } from "./client";
+import type { TerminalRelayEngine } from "./engine";
+import { TerminalRelayGrants } from "./grants";
+import { clearRelayActivity, getRelayActivity, recordRelayActivity } from "./indicator";
 import { FieldEdits, operationPolicy, patchPolicy, planUiCall, UiCallRefusal } from "./policy";
 import { APPROVAL_KEYS, CONFIRMATION_KEYS, KEY_GRACE_MS, relayPromptKeyAnswer } from "./prompt-keys";
 import { REDACTED, redactRelayResult } from "./redact";
@@ -145,6 +151,58 @@ describe("the relay's policy table", () => {
     expect(patchPolicy("app://config").policy).toBe("confirm");
     expect(operationPolicy("ui.invoke").policy).toBe("local-ui");
     expect(operationPolicy("commandBar.activateResult").policy).toBe("navigation");
+    expect(operationPolicy("pane.setSetting").policy).toBe("pane-setting");
+  });
+
+  test("pane.setSetting allows pane-scoped fields silently and requires confirmation for plugin-storage fields", async () => {
+    let storageMode: "pane" | "plugin" = "plugin";
+    const read = async (resource: string) => {
+      if (resource === "app://pane-settings/news-1") {
+        return {
+          paneId: "news-1",
+          settings: { refreshSec: 30, apiKey: "" },
+          fields: [
+            { key: "refreshSec", label: "Refresh Interval", type: "number", storage: "pane" },
+            { key: "apiKey", label: "Feed API Key", type: "string", storage: storageMode, masked: true },
+            { key: "endpoint", label: "Feed Endpoint", type: "string", storage: "plugin" },
+          ],
+        };
+      }
+      if (resource === "app://pane-settings/plain-1") {
+        throw new Error('Pane "plain-1" does not expose settings.');
+      }
+      throw new Error("unexpected read failure");
+    };
+
+    const panePlan = await planUiCall("pane.setSetting", { paneId: "news-1", key: "refreshSec", value: 60 }, { read, promptOpen: false });
+    expect(panePlan?.confirm).toBeNull();
+    expect(await panePlan?.recheck(false)).toBeNull();
+
+    // A pane without settings metadata only writes layout settings.
+    const plainPlan = await planUiCall("pane.setSetting", { paneId: "plain-1", key: "compact", value: true }, { read, promptOpen: false });
+    expect(plainPlan?.confirm).toBeNull();
+
+    // Plugin-storage settings confirm each time and mask secret values.
+    const secretPlan = await planUiCall("pane.setSetting", { paneId: "news-1", key: "apiKey", value: "sk-secret-123" }, { read, promptOpen: false });
+    expect(secretPlan?.confirm).toEqual({
+      title: 'Change plugin setting "Feed API Key"',
+      lines: [
+        { label: "Pane", value: "news-1" },
+        { label: "Setting", value: "apiKey" },
+        { label: "Value", value: "hidden" },
+      ],
+    });
+    expect(await secretPlan?.recheck(false)).toBeNull();
+    storageMode = "pane";
+    expect(await secretPlan?.recheck(false)).toContain("changed while the person decided");
+
+    const endpointPlan = await planUiCall("pane.setSetting", { paneId: "news-1", key: "endpoint", value: "https://feed.example.com" }, { read, promptOpen: false });
+    expect(endpointPlan?.confirm?.lines).toContainEqual({ label: "Value", value: "https://feed.example.com" });
+
+    // Unexpected settings read errors fail closed by requiring confirmation.
+    const unknownPlan = await planUiCall("pane.setSetting", { paneId: "broken-1", key: "token", value: "abc" }, { read, promptOpen: false });
+    expect(unknownPlan?.confirm).not.toBeNull();
+    expect(unknownPlan?.confirm?.lines).toContainEqual({ label: "Value", value: "hidden" });
   });
 
   // A tab kept mounted behind the one shown leaves the tree, so a call on its
@@ -238,5 +296,118 @@ describe("relay prompt keys", () => {
       expect(relayPromptKeyAnswer(CONFIRMATION_KEYS, key(name), 0)).toBe("deny");
       expect(relayPromptKeyAnswer(APPROVAL_KEYS, key(name), 0)).toBe("deny");
     }
+  });
+});
+
+function memoryPersistence(): PluginPersistence {
+  const state = new Map<string, { value: unknown; schemaVersion: number }>();
+  return {
+    getState: <T,>(key: string, options?: { schemaVersion?: number }) => {
+      const entry = state.get(key);
+      if (!entry) return null;
+      if (options?.schemaVersion !== undefined && entry.schemaVersion !== options.schemaVersion) return null;
+      return entry.value as T;
+    },
+    setState: (key, value, options) => {
+      state.set(key, { value, schemaVersion: options?.schemaVersion ?? 1 });
+    },
+    deleteState: (key) => {
+      state.delete(key);
+    },
+    getResource: () => null,
+    setResource: (() => null) as unknown as PluginPersistence["setResource"],
+    deleteResource: () => {},
+  };
+}
+
+describe("terminal relay account scoping", () => {
+  test("scopes grants and device ids per account and clears session grants and activity on switch", () => {
+    const persistence = memoryPersistence();
+    const grants = new TerminalRelayGrants();
+    grants.attach(persistence, "acct-a");
+
+    const deviceA = grants.deviceId();
+    expect(deviceA).toMatch(/^[a-f0-9]{32}$/);
+    grants.decide("client-always", "Assistant Always", "always", 100);
+    grants.decide("client-session", "Assistant Session", "session", 200);
+    grants.decide("client-deny", "Assistant Deny", "deny", 300);
+    recordRelayActivity({ type: "acted", caller: { id: "client-always", name: "Assistant Always" }, tool: "snapshot", at: 400 });
+    expect(getRelayActivity()?.clientId).toBe("client-always");
+
+    // Sign out clears active grants, session grants, device id, and activity.
+    grants.setAccount(null);
+    clearRelayActivity();
+    expect(grants.decision("client-always")).toBeNull();
+    expect(grants.decision("client-session")).toBeNull();
+    expect(grants.decision("client-deny")).toBeNull();
+    expect(grants.list()).toEqual([]);
+    expect(grants.deviceId()).toBeNull();
+    expect(getRelayActivity()).toBeNull();
+
+    // Account B sees none of A's grants and gets a separate device id.
+    grants.setAccount("acct-b");
+    expect(grants.decision("client-always")).toBeNull();
+    expect(grants.decision("client-session")).toBeNull();
+    expect(grants.decision("client-deny")).toBeNull();
+    expect(grants.list()).toEqual([]);
+    const deviceB = grants.deviceId();
+    expect(deviceB).toMatch(/^[a-f0-9]{32}$/);
+    expect(deviceB).not.toBe(deviceA);
+
+    // Account A signing back in restores its persisted always/deny grants and device id, not its old session grant.
+    grants.setAccount("acct-a");
+    expect(grants.deviceId()).toBe(deviceA);
+    expect(grants.decision("client-always")).toBe("always");
+    expect(grants.decision("client-deny")).toBe("deny");
+    expect(grants.decision("client-session")).toBeNull();
+
+    // Direct A -> B switch clears A's session grant and switches to B immediately.
+    grants.decide("client-temp", "Temp", "session", 500);
+    expect(grants.decision("client-temp")).toBe("session");
+    grants.setAccount("acct-b");
+    expect(grants.decision("client-temp")).toBeNull();
+    expect(grants.deviceId()).toBe(deviceB);
+    grants.detach();
+  });
+
+  test("relay client sends terminal.bye and re-announces when the device id changes or workspace blocks", () => {
+    const sent: Array<Record<string, unknown>> = [];
+    let disconnected = 0;
+    let connected = 0;
+    const socket: TerminalRelaySocket = {
+      subscribeConnection: () => () => {},
+      subscribeCloudEvent: () => () => {},
+      sendFrame: (frame) => {
+        sent.push(frame);
+        return true;
+      },
+      serverOffers: (feature) => feature === TERMINAL_RELAY_FEATURE,
+    };
+    const engine = {
+      connected: () => { connected += 1; },
+      disconnected: () => { disconnected += 1; },
+      receive: () => {},
+    } as unknown as TerminalRelayEngine;
+
+    let currentDevice: TerminalDeviceIdentity | null = { id: "a".repeat(32), kind: "desktop", name: "Mac", appVersion: "1.0.0" };
+    const client = new TerminalRelayClient(socket, engine, () => currentDevice);
+    const stop = client.start();
+    expect(sent.map((frame) => frame.type)).toEqual(["terminal.hello"]);
+    expect((sent[0]!.device as { id: string }).id).toBe("a".repeat(32));
+
+    // Direct switch from account A's device to account B's device tears down A first, then announces B.
+    currentDevice = { id: "b".repeat(32), kind: "desktop", name: "Mac", appVersion: "1.0.0" };
+    client.refresh();
+    expect(sent.map((frame) => frame.type)).toEqual(["terminal.hello", "terminal.bye", "terminal.hello"]);
+    expect((sent[2]!.device as { id: string }).id).toBe("b".repeat(32));
+    expect(disconnected).toBe(1);
+    expect(connected).toBe(2);
+
+    // Blocking workspace / signing out clears the device and sends terminal.bye.
+    currentDevice = null;
+    client.refresh();
+    expect(sent.map((frame) => frame.type)).toEqual(["terminal.hello", "terminal.bye", "terminal.hello", "terminal.bye"]);
+    expect(disconnected).toBe(2);
+    stop();
   });
 });

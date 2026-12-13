@@ -23,6 +23,7 @@ const RELAY_FRAMES = ["terminal.call", "terminal.cancel", "terminal.revoke"] as 
 /** Announces this app on the Cloud socket after each server hello and hands relayed frames to the engine. */
 export class TerminalRelayClient {
   private announced = false;
+  private announcedDeviceId: string | null = null;
   private lastActivityAt = 0;
 
   constructor(
@@ -51,12 +52,14 @@ export class TerminalRelayClient {
     };
   }
 
-  /** The session changed: announce once signed in, say goodbye once signed out, without waiting for the socket to reconnect. */
+  /** The session changed: announce once signed in, say goodbye once signed out or switched, without waiting for the socket to reconnect. */
   refresh(): void {
-    if (this.announced && !this.device()) {
+    const next = this.device();
+    if (this.announced && (!next || next.id !== this.announcedDeviceId)) {
       this.socket.sendFrame({ type: "terminal.bye" });
       this.lost();
-    } else if (!this.announced) {
+    }
+    if (!this.announced && next) {
       this.announce();
     }
   }
@@ -80,11 +83,13 @@ export class TerminalRelayClient {
         tools: terminalRelayToolDescriptors(),
       },
     });
+    this.announcedDeviceId = this.announced ? device.id : null;
     this.lastActivityAt = this.now();
   }
 
   private lost(): void {
     this.announced = false;
+    this.announcedDeviceId = null;
     this.engine.disconnected();
   }
 }

@@ -8,10 +8,16 @@ function clearDraftAttachments(channel: ChannelRuntimeState): void {
 
 export function clearSignedOutChannelState(channel: ChannelRuntimeState): void {
   clearDraftAttachments(channel);
+  channel.messages = [];
   channel.pendingMessages = [];
+  channel.lastCursor = null;
   channel.lastViewedMessageId = null;
   channel.unreadCount = 0;
   channel.notificationsEnabled = false;
+  channel.reachedOldestMessage = false;
+  channel.backfilled = false;
+  channel.backfilledAs = null;
+  channel.hydrated = false;
 }
 
 export function clearComposerState(channel: ChannelRuntimeState): void {

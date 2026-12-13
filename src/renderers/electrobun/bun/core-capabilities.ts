@@ -221,8 +221,8 @@ function createBrokerCapability(options: CoreCapabilityOptions): PluginCapabilit
  * The desktop view's notes: it runs `NotesFiles` over these operations, so
  * the files and their layout are the ones the terminal reads.
  */
-function createNotesFilesCapability(): PluginCapability {
-  const io = (input: any) => diskNotesFilesIO(requireString(input.dataDir, "Notes dataDir"));
+function createNotesFilesCapability(options: CoreCapabilityOptions): PluginCapability {
+  const io = () => diskNotesFilesIO(options.getConfig().dataDir);
   const file = (input: any) => {
     const name = requireString(input.file, "Notes file");
     if (!isNotesFile(name)) throw new Error(`"${name}" is not a notes file.`);
@@ -233,18 +233,18 @@ function createNotesFilesCapability(): PluginCapability {
     kind: "notes-files",
     name: "Notes Files",
     operations: {
-      read: op((input: any) => io(input).read(file(input))),
+      read: op((input: any) => io().read(file(input))),
       write: op(async (input: any) => {
-        await io(input).write(file(input), optionalString(input.text) ?? "");
+        await io().write(file(input), optionalString(input.text) ?? "");
         return null;
       }, "action"),
       delete: op(async (input: any) => {
-        await io(input).delete(file(input));
+        await io().delete(file(input));
         return null;
       }, "action"),
       listKeys: op(async (input: any) => {
         const skipped: Array<{ key: string; reason: string }> = [];
-        const keys = await io(input).listKeys({
+        const keys = await io().listKeys({
           strict: input.strict === true,
           ...(input.reportSkipped === true ? { skipped: (key: string, error: unknown) => skipped.push({ key, reason: errorMessage(error) }) } : {}),
         });
@@ -288,7 +288,7 @@ function createBrokerSignInCapability(): PluginCapability | null {
 export function registerElectrobunCoreCapabilities(options: CoreCapabilityOptions): void {
   const registry = options.getServices().pluginRegistry.capabilities;
   registry.register(DESKTOP_CORE_PLUGIN_ID, createBrokerCapability(options));
-  registry.register(DESKTOP_CORE_PLUGIN_ID, createNotesFilesCapability());
+  registry.register(DESKTOP_CORE_PLUGIN_ID, createNotesFilesCapability(options));
   const signIn = createBrokerSignInCapability();
   if (signIn) registry.register(DESKTOP_CORE_PLUGIN_ID, signIn);
 }

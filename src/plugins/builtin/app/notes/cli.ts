@@ -82,11 +82,11 @@ export const notesCliCommand: BuiltinCliCommandDef = {
             .catch(leftOut("Skipped Gloom Cloud notes: the saved session could not be checked", "Verify the saved session for the notes export failed"));
           if (!user) return;
           const notesPersistence = createPluginPersistence(services.persistence.pluginState, services.persistence.resources, "plugin:notes", "notes");
-          sources.push({ label: "mine", store: new CloudNotesStore({ kind: "user" }, notesPersistence) });
+          sources.push({ label: "mine", store: new CloudNotesStore({ kind: "user" }, notesPersistence, apiClient, { accountId: user.id }) });
           const teams = await apiClient.listTeams()
             .catch(leftOut("Skipped team notes: the team list could not be read", "List teams for the notes export failed")) ?? [];
           for (const team of teams) {
-            sources.push({ label: team.name, store: new CloudNotesStore({ kind: "team", teamId: team.id }, notesPersistence) });
+            sources.push({ label: team.name, store: new CloudNotesStore({ kind: "team", teamId: team.id }, notesPersistence, apiClient, { accountId: user.id }) });
           }
         };
         // The Cloud stores read and cache through these services, so the
