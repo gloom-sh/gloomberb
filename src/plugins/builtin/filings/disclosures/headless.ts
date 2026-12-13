@@ -5,8 +5,8 @@ import {
   DISCLOSURE_CATEGORY_LABELS,
   DISCLOSURE_CATEGORY_OPTIONS,
   DISCLOSURE_MARKET_OPTIONS,
+  disclosureScopeParams,
   formatDisclosureLocalTime,
-  PAN_ASIA_VALUE,
 } from "./model";
 
 const COLUMNS: HeadlessPaneColumn[] = [
@@ -35,7 +35,7 @@ export const disclosuresHeadless: HeadlessPaneDefinition<"rows"> = {
     enumOption(
       "market",
       DISCLOSURE_MARKET_OPTIONS.map(({ value, label }) => ({ value, label })),
-      { defaultValue: PAN_ASIA_VALUE, description: "Region or country filter." },
+      { description: "Region or country filter. Defaults to all markets for tickers and Pan-Asia otherwise." },
     ),
     enumOption(
       "category",
@@ -55,7 +55,7 @@ export const disclosuresHeadless: HeadlessPaneDefinition<"rows"> = {
   describe: "Live multi-ticker Pan-Asia and US exchange disclosures with English translation and AI summaries",
   async load(args, ctx) {
     const arg = typeof args.argument === "string" ? args.argument.trim() : "";
-    const marketOpt = typeof args.options.market === "string" ? args.options.market : PAN_ASIA_VALUE;
+    const marketOpt = typeof args.options.market === "string" ? args.options.market : undefined;
     const categoryOpt = typeof args.options.category === "string" ? args.options.category : "all";
     const symbolsOpt = typeof args.options.symbols === "string" ? args.options.symbols : "";
     const searchOpt = typeof args.options.search === "string" ? args.options.search : "";
@@ -72,12 +72,7 @@ export const disclosuresHeadless: HeadlessPaneDefinition<"rows"> = {
         : undefined;
 
     const payload = await ctx.apiClient.getCloudDisclosures({
-      ...(effectiveMarket === PAN_ASIA_VALUE
-        ? { panAsia: true }
-        : effectiveMarket !== "all"
-          ? { countries: [effectiveMarket] }
-          : {}),
-      ...(effectiveSymbols?.length ? { symbols: effectiveSymbols } : {}),
+      ...disclosureScopeParams(effectiveMarket, effectiveSymbols),
       ...(categoryOpt !== "all" ? { categories: [categoryOpt as CloudDisclosureCategory] } : {}),
       includeRoutine,
       ...(searchOpt.trim() ? { q: searchOpt.trim() } : {}),

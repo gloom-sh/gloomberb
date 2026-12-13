@@ -47,6 +47,7 @@ import {
   disclosureCategoryTone,
   disclosureDetailBody,
   disclosureHeadline,
+  disclosureScopeParams,
   disclosureSourceLabel,
   formatDisclosureFullLocalTime,
   formatDisclosureLocalTime,
@@ -151,14 +152,7 @@ export function DisclosuresPane({ width, height, focused }: PaneProps) {
 
   const buildRequest = useCallback(
     (afterId?: number) => ({
-      ...(market === PAN_ASIA_VALUE
-        ? { panAsia: true }
-        : market !== ALL_VALUE
-          ? { countries: [market] }
-          : {}),
-      ...(scopedSymbols && scopedSymbols.length > 0
-        ? { symbols: scopedSymbols }
-        : {}),
+      ...disclosureScopeParams(market, scopedSymbols),
       ...(category !== ALL_VALUE
         ? { categories: [category as CloudDisclosureCategory] }
         : {}),
@@ -506,7 +500,7 @@ export function DisclosuresPane({ width, height, focused }: PaneProps) {
         id: "market",
         label: "Market",
         value: market,
-        defaultValue: PAN_ASIA_VALUE,
+        defaultValue: scope.startsWith("tickers:") ? ALL_VALUE : PAN_ASIA_VALUE,
         options: DISCLOSURE_MARKET_OPTIONS,
         onChange: (value: string) => {
           setMarket(value);
