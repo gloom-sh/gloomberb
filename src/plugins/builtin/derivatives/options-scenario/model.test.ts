@@ -39,6 +39,29 @@ const position = (legs: ScenarioLeg[] = [leg()], patch: Partial<ScenarioPosition
   symbol: "TEST", currency: "USD", spot: 100, rate: 0.04, dividendYield: 0.015, asOf: AS_OF, legs, ...patch,
 });
 
+test("a VX vertical uses its expiry future for both midpoint IV and terminal P&L", () => {
+  const expiry = Date.parse("2027-01-20") / 1000;
+  const asOf = Date.parse("2026-12-11T21:14:00Z");
+  const spot = 22.6516;
+  const calls = [23, 23.5].map((strike, index) => {
+    const price = index ? 2.44 : 2.58;
+    return { contractSymbol: `VX${strike}`, strike, bid: price - .01, ask: price + .01, expiration: expiry,
+      currency: "USD", lastPrice: price, change: 0, percentChange: 0, inTheMoney: false, impliedVolatility: .5,
+      volume: 100, openInterest: 100, lastTradeDate: asOf / 1000 };
+  });
+  const settings = { symbol: "^VIX", strategy: "vertical", strike: "23" };
+  const market = { symbol: "^VIX", spot, asOf, currency: "USD", rate: .043, dividendYield: null, expirationDates: [expiry],
+    modelSpot: { basis: "future" as const, price: spot, observedAt: asOf, valuationTime: asOf, session: null, futureSymbol: "VX/F7" },
+    chain: { underlyingSymbol: "^VIX", expirationDates: [expiry], calls, puts: [], asOf: new Date(asOf).toISOString() },
+    source: null, underlyingQuote: null, rateAsOf: [], warnings: [] };
+  const priced = scenarioPositionFromSettings(settings, market)!;
+  expect(priced.legs[0]!.volatility).toBeCloseTo(.9202, 3);
+  expect(priced.legs[1]!.volatility).toBeCloseTo(.9411, 3);
+  expect(scenarioValue(priced, spot, asOf).pnl).toBeCloseTo(0, 3);
+  expect(scenarioValue(priced, spot, optionExpirationClose(expiry)).pnl).toBeCloseTo(-14);
+  expect(() => scenarioPositionFromSettings(settings, { ...market, modelSpot: null })).toThrow("No matching VX");
+});
+
 describe("scenario aggregation", () => {
   const legs = [leg({ quantity: 2 }), leg({ id: "put", side: "put", strike: 95, quantity: -3,
     price: 3.5, multiplier: 10, volatility: 0.31 })];

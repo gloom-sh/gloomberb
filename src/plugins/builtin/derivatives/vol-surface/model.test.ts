@@ -309,9 +309,21 @@ test("the 3D sheet drops interpolation-fallback expiries only when four SVI slic
   const mixed = surfaceSheetSnapshot(snapshot(["svi", "svi", "svi", "svi", "monotone-cubic"]));
   expect(mixed.snapshot.expiries.map((entry) => entry.expiration)).toEqual([1, 2, 3, 4]);
   expect(mixed.omitted.map((entry) => entry.expiration)).toEqual([5]);
+  expect(surfaceSheetSnapshot({ ...snapshot(["svi", "svi", "monotone-cubic", "svi", "svi"]), symbol: "^VIX" })
+    .snapshot.expiries).toHaveLength(5);
   const thin = surfaceSheetSnapshot(snapshot(["svi", "svi", "monotone-cubic"]));
   expect(thin.snapshot.expiries).toHaveLength(3);
   expect(thin.omitted).toEqual([]);
+});
+
+test("VIX smiles use the matched future without deriving a cash dividend", () => {
+  const expiry = buildSurfaceExpiry({ chain: { ...chain(), underlyingSymbol: "^VIX" }, expiration, spot: 100, curve, now, vxPrice: 99 });
+  expect(expiry.forward).toBe(99);
+  expect(expiry.dividendYield).toBeNull();
+  expect(expiry.parity.dividendYield).toBeNull();
+  expect(expiry.fit).not.toBeNull();
+  const snapshot = { symbol: "^VIX", spot: 100, expiries: [expiry] } as SurfaceSnapshot;
+  expect(buildSurfaceGrid(snapshot, { axis: "delta", coordinates: [0] }).rows[0]!.cells[0]!.volatility).toBeGreaterThan(0);
 });
 
 test("the delta axis centres ATM on the delta-neutral straddle strike, between 45P and 45C", () => {

@@ -115,7 +115,7 @@ export function OptionsScenarioPane({ width, height, focused }: PaneProps) {
   // Following the market marks the position to the live spot and each leg's live midpoint on every applied quote batch.
   const liveStreaming = useLiveStreamingSetting();
   const [followState, setFollow] = usePluginPaneState<boolean | null>("followMarket", null);
-  const follow = !frozen && !frozenMarket && (followState ?? !(settings.spot != null && settings.spot !== "" && typeof settings.seedLeg !== "string"));
+  const follow = underlying !== "^VIX" && !frozen && !frozenMarket && (followState ?? !(settings.spot != null && settings.spot !== "" && typeof settings.seedLeg !== "string"));
   const legSymbols = useMemo(() => new Map((storedPosition?.legs ?? []).flatMap((leg) => {
     const symbol = scenarioLegContractSymbol(underlying, leg, market?.chain);
     return symbol ? [[leg.id, symbol] as const] : [];
@@ -228,7 +228,7 @@ export function OptionsScenarioPane({ width, height, focused }: PaneProps) {
     currency: scenarioCurrency(settings.currency, market?.currency || ticker?.metadata.currency, exchange ?? market?.exchange),
     spot: Number.isFinite(explicitSpot) ? explicitSpot : market?.spot ?? NaN,
     rate: settings.rate != null ? Number(settings.rate) / 100 : market?.rate ?? NaN,
-    dividendYield: settings.dividendYield != null ? Number(settings.dividendYield) / 100 : market?.dividendYield ?? NaN,
+    dividendYield: underlying === "^VIX" ? market?.rate ?? NaN : settings.dividendYield != null ? Number(settings.dividendYield) / 100 : market?.dividendYield ?? NaN,
     asOf: settings.asOf ? Date.parse(String(settings.asOf)) : market?.asOf ?? Date.now(), legs: [] };
   // A leg priced off a chain carries the time of its quotes, so the position says which session its entry and IV are from.
   const edit = (leg: ScenarioLeg, quotesAt?: number | null) => {
@@ -338,12 +338,13 @@ export function OptionsScenarioPane({ width, height, focused }: PaneProps) {
     : ` · IV from quote mid on ${midLegs} of ${position!.legs.length} legs`) + lastPrint;
   // The spot every figure is valued at, and when: the live print, the spot the quote mids imply, a typed what-if or the last price.
   // An extended-session print carries its own time in the stamp.
+  const future = market?.modelSpot?.basis === "future" ? market.modelSpot : null;
   const spotObservedAt = market?.modelSpot?.basis === "close" ? market.modelSpot.observedAt : (position?.asOf ?? Date.now());
   const spotStamp = position && spotBasis && spotBasis !== "last price" ? scenarioSpotStamp(spotBasis, spotObservedAt) : null;
-  const spotText = position ? `spot ${money(position.spot)}${spotStamp ? ` ${spotStamp}` : ""}` : "";
+  const spotText = future && position ? `${future.futureSymbol} ${position.spot.toFixed(4)} pts` : position ? `spot ${money(position.spot)}${spotStamp ? ` ${spotStamp}` : ""}` : "";
   const spotTimed = !!spotStamp && spotStamp !== spotBasis;
   // A narrow row keeps the spot and its time before the rest.
-  const shortSpotText = position ? `spot ${money(position.spot)} · ${formatSpotTime(live?.observedAt ?? position.asOf)}` : "";
+  const shortSpotText = future ? spotText : position ? `spot ${money(position.spot)} · ${formatSpotTime(live?.observedAt ?? position.asOf)}` : "";
   const liveObservedStamp = live
     ? (readerDate(live.observedAt) === readerDate(Date.now())
       ? formatReaderClockLabel(live.observedAt, true)
@@ -386,8 +387,8 @@ export function OptionsScenarioPane({ width, height, focused }: PaneProps) {
     { id: "pnl", label: "P&L", value: money(scenario.valuation.pnl), detail: valueUnit,
       tone: cents(scenario.valuation.pnl) >= 0 ? "positive" : "negative" },
     // A spot other than the last price says what it is: the one the quote mids imply, or a typed what-if.
-    { id: "spot", label: "Spot", value: money(scenario.position.spot),
-      detail: spotBasis === "implied by option quotes" ? earlierSession ? "implied · earlier option session" : "per share, implied" : spotBasis === "typed" ? "per share, typed"
+    { id: "spot", label: future ? "Future" : "Spot", value: future ? scenario.position.spot.toFixed(4) : money(scenario.position.spot),
+      detail: future ? `${future.futureSymbol} · pts` : spotBasis === "implied by option quotes" ? earlierSession ? "implied · earlier option session" : "per share, implied" : spotBasis === "typed" ? "per share, typed"
         : spotTimed ? spotStamp : "per share",
       // The band keeps its columns: the stamp's day, its time, then the basis give way first.
       ...(spotTimed ? { detailVariants: [...scenarioSpotStampVariants(spotBasis!, spotObservedAt), spotBasis!] } : {}) },
@@ -406,7 +407,7 @@ export function OptionsScenarioPane({ width, height, focused }: PaneProps) {
   const collarItems = collar ? collarStatItems(collar) : [];
   const quoteItems: StatItem[] = quoteTime === undefined ? [] : [
     { id: "option-quotes", label: "Option quotes", value: scenarioQuoteTime(quoteTime) },
-    { id: "underlying-quote", label: "Underlying quote", value: scenarioQuoteTime(market?.modelSpot?.basis === "close" ? market.modelSpot.observedAt : (live?.observedAt ?? market?.underlyingQuote?.lastUpdated)) },
+    { id: "underlying-quote", label: "Underlying quote", value: scenarioQuoteTime(market?.modelSpot && market.modelSpot.basis !== "last" ? market.modelSpot.observedAt : (live?.observedAt ?? market?.underlyingQuote?.lastUpdated)) },
     ...(impliedEntry != null ? [{ id: "implied-entry", label: "Implied entry spot", value: money(impliedEntry), detail: "earlier option session" }] : []),
     ...(scenario?.position.unhedgedShares ? [{ id: "odd-lot", label: "Unhedged odd lot", value: `${scenario.position.unhedgedShares} shares` }] : []),
   ];
@@ -422,7 +423,7 @@ export function OptionsScenarioPane({ width, height, focused }: PaneProps) {
   const statContent = Object.entries(statSections).map(([id, items]) => items.length ? <StatGrid key={id} items={items} width={width} /> : null);
   const legColumns: DataTableColumn[] = [{ id: "quantity", label: "Contracts", width: 10, align: "right" },
     { id: "side", label: "Option", width: 7, align: "left" }, { id: "strike", label: "Strike", width: 11, align: "right" },
-    { id: "expiration", label: "Expiry", width: 12, align: "left" }, { id: "price", label: "Entry / share", width: 14, align: "right" },
+    { id: "expiration", label: "Expiry", width: 12, align: "left" }, { id: "price", label: future ? "Entry (pts)" : "Entry / share", width: 14, align: "right" },
     { id: "volatility", label: "IV %", width: 9, align: "right" }, { id: "multiplier", label: "Units", width: 7, align: "right" }];
   const activeContent = scenario && tab === "payoff" ? <ScenarioPayoffChart scenario={scenario} width={width} height={bodyHeight} focused={tabsFocused} session={valuedSession} />
     // Valuation dates in time order across the spot rows.
@@ -434,7 +435,7 @@ export function OptionsScenarioPane({ width, height, focused }: PaneProps) {
         setGridSort((current) => nextHeaderSort(current, id));
       }}
       emptyStateTitle="No scenario values." getItemKey={(row) => `${row.landmark ?? "step"}:${row.spot}`}
-      columns={[{ id: "spot", label: `Spot ${position?.currency ?? ""}`, width: 14, align: "right" }, { id: "move", label: "Move %", width: 10, align: "right" },
+      columns={[{ id: "spot", label: future ? "VX (pts)" : `Spot ${position?.currency ?? ""}`, width: 14, align: "right" }, { id: "move", label: "Move %", width: 10, align: "right" },
         { id: "mark", label: "", width: 10, align: "left" },
         ...scenarioDateLabels(scenario.dates).map((label, i) => ({
           id: String(i),

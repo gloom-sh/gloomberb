@@ -624,7 +624,7 @@ export function VolSurfacePane({ focused, width, height }: PaneProps) {
         ]}
         meta={!snapshot ? undefined : snapshot.stored
           ? `Stored close · spot ${formatModelSpotPrice(snapshot.spot)} · captured ${formatCaptureTime(snapshot.stored.capturedAt)} New York`
-          : fitMetaParts([`Spot ${formatModelSpotPrice(snapshot.spot)}${quote?.currency ? ` ${quote.currency}` : ""}`,
+          : fitMetaParts([`Spot ${formatModelSpotPrice(snapshot.spot)}${snapshot.symbol === "^VIX" ? " pts" : quote?.currency ? ` ${quote.currency}` : ""}`,
             // The close a closed session's chain is priced at dates the chain too.
             spotBasis, snapshot.spotBasis?.basis === "close" || !selectedExpiry?.asOf ? null : formatDay(selectedExpiry.asOf)],
           // A narrow terminal row keeps the spot whole and leaves out what follows it; the desktop clips in CSS.

@@ -271,12 +271,16 @@ function prepare(position: ScenarioPosition): PreparedPosition {
 
 function aggregate(prepared: PreparedPosition, spot: number, date: number, volShift: number): ScenarioValuation {
   const { position, closes } = prepared;
+  const vix = position.symbol === "^VIX";
   const result: ScenarioValuation = { price: 0, pnl: 0, delta: 0, gamma: 0, thetaPerDay: 0,
     vegaPerPoint: 0, rhoPerPoint: 0 };
   for (const [index, leg] of position.legs.entries()) {
+    const daysToExpiry = Math.max(0, (closes[index]! - date) / DAY_MS);
     const value = valueOption({ side: leg.side, spot, strike: leg.strike,
-      daysToExpiry: Math.max(0, (closes[index]! - date) / DAY_MS), rate: position.rate,
-      dividendYield: position.dividendYield, volatility: Math.max(0, leg.volatility + volShift) });
+      daysToExpiry, rate: position.rate,
+      dividendYield: vix ? position.rate : position.dividendYield, volatility: Math.max(0, leg.volatility + volShift) });
+    // With a fixed future only the discount factor moves when rates change.
+    if (vix) value.rhoPerPoint = -daysToExpiry / 365 * value.price / 100;
     const units = leg.quantity * leg.multiplier;
     for (const key of ["price", "delta", "gamma", "thetaPerDay", "vegaPerPoint", "rhoPerPoint"] as const) {
       result[key] += value[key] * units;

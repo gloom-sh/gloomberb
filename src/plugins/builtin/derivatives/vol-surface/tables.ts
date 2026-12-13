@@ -215,7 +215,8 @@ export function surfaceSkewRow(expiry: SurfaceExpiry): SurfaceSkewRow {
 export interface SurfaceForwardRow {
   expiration: number;
   forward: number | null;
-  /** Forward minus spot, in price. */
+  vxPrice?: number | null;
+  /** Implied forward minus the matched future for VIX, otherwise minus spot. */
   basis: number | null;
   /** Decimal implied dividend yield; null under 30 days out, which `dividendYieldHidden` marks. */
   dividendYield: number | null;
@@ -226,6 +227,12 @@ export interface SurfaceForwardRow {
 }
 
 export function surfaceForwardRow(expiry: SurfaceExpiry, snapshot: SurfaceSnapshot & { stored?: unknown }): SurfaceForwardRow {
+  if (snapshot.symbol === "^VIX") {
+    const forward = expiry.parity.forward;
+    const vxPrice = expiry.vxPrice ?? null;
+    return { expiration: expiry.expiration, forward, vxPrice, basis: forward == null || vxPrice == null ? null : forward - vxPrice,
+      dividendYield: null, dividendYieldHidden: false, rate: expiry.rate, pairs: snapshot.stored ? null : expiry.parity.pairs.length };
+  }
   const dividendYieldHidden = expiry.dividendYield != null && expiryDays(expiry) < DIVIDEND_YIELD_MIN_DAYS;
   return { expiration: expiry.expiration, forward: expiry.forward, basis: expiry.forward == null ? null : expiry.forward - snapshot.spot,
     dividendYield: dividendYieldHidden ? null : expiry.dividendYield, dividendYieldHidden,
@@ -242,14 +249,15 @@ export interface SurfaceTableCell { text: string; value?: string }
  */
 export function surfaceExpiryTable(snapshot: SurfaceSnapshot & { stored?: unknown }, forwards: boolean) {
   // IVs in percent, IV differences in vol points; a missing 25-delta figure says why.
-  const fields = forwards ? ["Forward", "Basis", "Div %", "Rate %", "Pairs", "As of"] : ["25d put %", "25d call %", "RR pts", "BF pts", "90/110 pts", "Slope pts/yr"];
+  const vix = snapshot.symbol === "^VIX";
+  const fields = forwards ? ["Forward", "Basis", vix ? "VX (pts)" : "Div %", "Rate %", "Pairs", "As of"] : ["25d put %", "25d call %", "RR pts", "BF pts", "90/110 pts", "Slope pts/yr"];
   const integerColumn = forwards ? "4" : null;
   const rowsByExpiry = new Map(snapshot.expiries.map((entry) => [entry.expiration,
     { skew: surfaceSkewRow(entry), forward: surfaceForwardRow(entry, snapshot) }]));
   const value = (entry: SurfaceExpiry, id: string): number | string | null => {
     if (id === "expiry") return entry.expiration;
     const { skew, forward } = rowsByExpiry.get(entry.expiration)!;
-    return (forwards ? [forward.forward, forward.basis, forward.dividendYield == null ? null : forward.dividendYield * 100,
+    return (forwards ? [forward.forward, forward.basis, vix ? forward.vxPrice : forward.dividendYield == null ? null : forward.dividendYield * 100,
       forward.rate == null ? null : forward.rate * 100, forward.pairs, entry.asOf?.slice(0, 10) ?? null]
       : [skew.put25, skew.call25, skew.riskReversal, skew.butterfly, skew.moneynessSkew, skew.termSlope])[Number(id)] ?? null;
   };
@@ -263,6 +271,7 @@ export function surfaceExpiryTable(snapshot: SurfaceSnapshot & { stored?: unknow
     const raw = value(entry, id);
     if (raw == null) return { text: missing(entry, id) };
     if (typeof raw === "string") return { text: formatDay(raw), value: raw };
+    if (forwards && vix && id === "2") return { text: raw.toFixed(4) };
     return { text: id === integerColumn ? String(raw)
       : forwards ? (id === "0" ? formatModelSpotPrice(raw) : id === "1" && raw > 0 ? `+${formatPrice(raw)}` : formatPrice(raw)) : formatVolPoints(raw) };
   };

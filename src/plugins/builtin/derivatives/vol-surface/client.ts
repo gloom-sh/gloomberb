@@ -1,3 +1,4 @@
+import { loadFuturesCurve } from "../../commodities/futures-curve/client";
 import { apiClient } from "../../../../api-client";
 import { createTtlCache } from "../../../../data/ttl-cache";
 import { getSharedMarketDataCoordinator, MarketDataCoordinator, resolveEntryValue, savedCopyEntryAt } from "../../../../market-data/coordinator";
@@ -16,7 +17,7 @@ import { abortable, abortError } from "../../../../utils/async-deadline";
 import { errorMessage } from "../../../../utils/errors";
 import { isOptionsChainEntryStale } from "../../shared/volatility/option-snapshot";
 import { expiredExpiryText, findListedExpiry, isLiveOptionExpiry, liveOptionExpiries, optionExpiryVenue, unlistedExpiryText } from "../../../../utils/option-expiry";
-import { optionModelSpot } from "../options/model-spot";
+import { isVixOptionUnderlying, optionChainValuationTime, optionModelSpot, vixOptionModelSpot } from "../options/model-spot";
 import { logFailure } from "../../../../utils/log-failure";
 import { listedCoinOptions } from "../../../../market-data/options-alternatives";
 
@@ -55,6 +56,7 @@ function selectSurfaceExpiries(catalogue: readonly number[], limit: number, now:
 export interface SurfaceLoaderDependencies {
   /** `current`: a stored copy past its freshness waits for its refresh rather than come back as it is. */
   loadOptions(request: OptionsRequest, options?: { forceRefresh?: boolean; batch?: boolean; current?: boolean }): Promise<QueryEntry<OptionsChain>>;
+  loadVxCurve?: typeof loadFuturesCurve;
   loadYieldCurve(): Promise<YieldPoint[]>;
   /** Whether `loadOptions` reaches a source that batches expiries asked together; absent, four are read at a time. */
   batchesExpiries?(): boolean | Promise<boolean>;
@@ -72,6 +74,7 @@ export function createSurfaceDependencies(
       ? coordinator.loadOptions(request, options)
       : Promise.reject(new Error("Market data coordinator unavailable")),
     batchesExpiries: () => coordinator?.batchesOptions() ?? false,
+    loadVxCurve: loadFuturesCurve,
     loadYieldCurve: () => cloudApi.getCloudYieldCurve(),
   };
 }
@@ -136,6 +139,9 @@ export async function loadVolatilitySurface(
   const symbol = request.instrument.symbol.trim().toUpperCase();
   // A coin's options (Deribit's) are priced at the venue's own rate, 0: the Treasury curve is not read for them,
   // and a chain that does not state the rate is read at 0, so its fit (and an IV alert on it) still reads.
+  const vxRead = isVixOptionUnderlying(symbol)
+    ? dependencies.loadVxCurve?.("VX", request.forceRefresh).catch(logFailure("vol-surface.client", "Read VX curve failed", null)) : null;
+  let vx: Awaited<typeof vxRead>;
   const venueRated = listedCoinOptions(symbol) != null;
   const entries = new Map<number, QueryEntry<OptionsChain>>();
   const errors = new Map<number, string>();
@@ -183,7 +189,9 @@ export async function loadVolatilitySurface(
         exchange: request.instrument.exchange,
         instrumentType: request.quote?.instrumentType,
       });
-      const value = buildSurfaceExpiry({ chain: rated, expiration, spot, curve, settings, now,
+      const future = vx ? vixOptionModelSpot(null, expiration, vx,
+        optionChainValuationTime(chain, now, request.instrument.exchange, { symbol })) : null;
+      const value = buildSurfaceExpiry({ chain: rated, expiration, spot, curve, settings, now, vxPrice: future?.price,
         source: entry.source, stale, error });
       models.set(expiration, { entry, curve, value });
       return value;
@@ -224,8 +232,9 @@ export async function loadVolatilitySurface(
   // Expiries close on the listing's clock: a coin's options (Deribit) settle at 08:00 UTC on any day.
   const expiryVenue = optionExpiryVenue(request.instrument.symbol, request.instrument.exchange);
   try {
-    const initial = await abortable(dependencies.loadOptions({ instrument: request.instrument },
-      { forceRefresh: request.expiries ? false : request.forceRefresh }), request.signal, CANCELLED);
+    const [initial, matched] = await abortable(Promise.all([dependencies.loadOptions({ instrument: request.instrument },
+      { forceRefresh: request.expiries ? false : request.forceRefresh }), vxRead]), request.signal, CANCELLED);
+    vx = matched;
     checkAbort();
     const chain = resolveEntryValue(initial);
     // Every expiry is valued at one spot, read against the catalogue chain's time before any expiry is fitted.

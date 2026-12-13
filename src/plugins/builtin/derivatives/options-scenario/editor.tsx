@@ -145,7 +145,9 @@ export function ScenarioInputsForm({ position, controls, focused, width, onSave,
     spotRange: formatScenarioFieldNumber((controls?.spotRange ?? .3) * 100, 2),
   });
   type Field = keyof typeof fields;
-  const keys: Field[] = ["spot", "rate", "dividendYield", "currency", "asOf", "spotRange"];
+  const vix = position.symbol === "^VIX";
+  const keys: Field[] = vix ? ["spot", "rate", "currency", "asOf", "spotRange"]
+    : ["spot", "rate", "dividendYield", "currency", "asOf", "spotRange"];
   type FocusId = Field | "save" | "cancel";
   const focusIds: readonly FocusId[] = [...keys, "save", "cancel"];
   const [active, setActive] = useState<FocusId>("spot");
@@ -153,7 +155,7 @@ export function ScenarioInputsForm({ position, controls, focused, width, onSave,
   useInputCapture(focused);
   const submit = () => {
     try {
-      const result = parseScenarioInputFields(position, fields, controls);
+      const result = parseScenarioInputFields(position, vix ? { ...fields, dividendYield: fields.rate } : fields, controls);
       onSave(result.position, result.controls);
     } catch (error) { setError(errorMessage(error)); }
   };
@@ -170,7 +172,7 @@ export function ScenarioInputsForm({ position, controls, focused, width, onSave,
       setActive((current) => current === "save" ? "cancel" : "save");
     } else if (event.name === "escape") { event.preventDefault(); event.stopPropagation(); onCancel(); }
   }, { enabled: focused, phase: "before", allowEditable: true, scope: "osa-input-form" });
-  const labels = { spot: "Underlying spot", rate: "Rate %", dividendYield: "Dividend yield %", currency: "Currency",
+  const labels = { spot: vix ? "VX (pts)" : "Underlying spot", rate: "Rate %", dividendYield: "Dividend yield %", currency: "Currency",
     asOf: "Valuation timestamp (UTC)", spotRange: "Spot range %" };
   return <ScrollBox scrollY flexGrow={1} flexBasis={0} minHeight={0}>
     <Box flexDirection="column" paddingX={1} gap={1}>

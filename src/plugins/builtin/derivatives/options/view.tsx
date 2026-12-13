@@ -138,6 +138,8 @@ function spotItem(
   assetCategory: string | undefined,
   valuationSpot: OptionModelSpot | null,
 ): StatItem {
+  if (valuationSpot?.basis === "future") return { id: "spot", label: valuationSpot.futureSymbol ?? "VX",
+    value: `${valuationSpot.price.toFixed(4)} pts`, detail: modelSpotLabel(valuationSpot) };
   const quote = underlying?.quote;
   if (!quote || !Number.isFinite(quote.price)) return { id: "spot", label: "Spot", value: MISSING_VALUE };
   const modelSpot = optionHeaderSpot(quote, valuationSpot, Date.now());
@@ -878,7 +880,7 @@ export function OptionsView({ width, height, focused, nestedInTabs = false, ivRa
     instrument: baseRequest?.instrument ?? null, expiration: selectedExpiration,
     selectedEntry: strikeChain === expirationChain ? expirationChainEntry
       : strikeChain === initialChain ? initialChainEntry : null,
-    catalogue: availableExpirations, spot: greeksSpot, spotAsOf: modelSpot?.observedAt,
+    catalogue: availableExpirations, future: modelSpot?.futureSymbol, spot: greeksSpot, spotAsOf: modelSpot?.observedAt,
     liveChain: liveChain !== strikeChain ? liveChain : null,
   });
   const enrichment = expirationUnavailable ? null : enrichmentState.snapshot;
@@ -1203,7 +1205,7 @@ export function OptionsView({ width, height, focused, nestedInTabs = false, ivRa
   const statWidth = Math.max(1, width - (nativePaneChrome ? 0 : 2));
   const figures = optionsSummaryItems({
     spot: spotItem(underlying, isOpt ? undefined : ticker.metadata.assetCategory, modelSpot),
-    summary, enrichment, currency: underlying?.quote?.currency || ticker.metadata.currency || "",
+    summary, enrichment, currency: isVixOptions ? "pts" : underlying?.quote?.currency || ticker.metadata.currency || "",
     ivRank: showIvRank ? { stats: ivRank } : null,
   });
   // The band keeps the chain's row budget (3, 4 or 6 rows by width). A live

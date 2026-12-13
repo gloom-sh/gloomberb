@@ -158,7 +158,7 @@ export function storedSurfaceSnapshot(payload: StoredSurfacePayload): DatedSurfa
   const surface = payload.surface as unknown as StoredSurface;
   if (!surface || surface.version !== 1 || !Array.isArray(surface.expiries)) throw new Error("Unsupported stored surface format");
   const capturedAt = Date.parse(payload.capturedAt);
-  const expiries = withSurfaceTermSlopes(surface.expiries.map((entry) => storedExpiry(entry, payload.spot, capturedAt, surface.source))
+  const expiries = withSurfaceTermSlopes(surface.expiries.map((entry) => storedExpiry(payload.symbol === "^VIX" ? { ...entry, dividendYield: null } : entry, payload.spot, capturedAt, surface.source))
     .filter((entry) => entry.points.length > 0));
   const rateDates = expiries.flatMap((entry) => entry.rateAsOf).sort();
   return {

@@ -220,7 +220,8 @@ function forwardsSection(snapshot: SurfaceSnapshot): HeadlessBundleSection {
   return { title: "Forwards", columns: [
     { key: "expiry", header: "Expiry", textFormat: expiryText }, { key: "forward", header: "Forward", format: level },
     { key: "basis", header: "Basis", format: (value) => typeof value === "number" ? `${value > 0 ? "+" : ""}${formatPrice(value)}` : MISSING_VALUE },
-    { key: "dividendYield", header: "Div yield", format: (value, row) => typeof value === "number" ? percent(value)
+    snapshot.symbol === "^VIX" ? { key: "vxPrice", header: "VX (pts)", format: (value) => typeof value === "number" ? value.toFixed(4) : MISSING_VALUE }
+      : { key: "dividendYield", header: "Div yield", format: (value, row) => typeof value === "number" ? percent(value)
       : (row as unknown as SurfaceForwardRow).dividendYieldHidden ? HIDDEN_YIELD_TEXT : MISSING_VALUE }, { key: "rate", header: "Rate", format: percent },
     { key: "pairs", header: "Pairs" }, { key: "asOf", header: "As of", format: (value) => typeof value === "string" ? value.slice(0, 10) : MISSING_VALUE, textFormat: (value) => typeof value === "string" ? formatDay(value) : MISSING_VALUE },
   ], rows: snapshot.expiries.map((expiry) => ({ ...surfaceForwardRow(expiry, snapshot), ...expiryFeedFields(expiry), expiry: expiryStamp(expiry.expiration) })) };

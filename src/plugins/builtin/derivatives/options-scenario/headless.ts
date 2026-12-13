@@ -157,7 +157,7 @@ export const optionsScenarioHeadless: HeadlessPaneDefinition<"bundle"> = {
       ? scenarioSpotBasis({}, { spot: market.spot!, legs: [] }, market) : null;
     const earlierSession = spotBasis === "implied by option quotes" && earlierOptionSession(position?.optionQuotesAt, market.underlyingQuote, market.modelSpot);
     const spotObservedAt = market.modelSpot?.basis === "close" ? market.modelSpot.observedAt : (position?.asOf ?? market.asOf);
-    const underlyingQuoteAt = market.modelSpot?.basis === "close" ? market.modelSpot.observedAt : (market.underlyingQuote?.lastUpdated ?? null);
+    const underlyingQuoteAt = market.modelSpot && market.modelSpot.basis !== "last" ? market.modelSpot.observedAt : (market.underlyingQuote?.lastUpdated ?? null);
     const currency = position ? currencyLabel(position.currency) : null;
     const dividendNote = supplied(settings.dividendYield) ? null
       : modelDividendYieldNote({ basis: market.dividendYieldBasis ?? "stated", lastPaid: market.dividendLastPaid, historyEnds: market.dividendHistoryEnds });
@@ -167,21 +167,22 @@ export const optionsScenarioHeadless: HeadlessPaneDefinition<"bundle"> = {
     // What an export names beside each number: the currency (or `currency unknown`) and what it is for.
     const exportCurrency = position ? amountUnit(position.currency) : "";
     const exportPer = `${exportCurrency} ${valueUnit}`;
-    const perShare = `${exportCurrency} ${PRICE_UNIT}`;
+    const future = market.symbol === "^VIX";
+    const perShare = future ? "pts" : `${exportCurrency} ${PRICE_UNIT}`;
     return {
       freshness: scenarioFreshness(market, suppliedInputs),
       sections: scenario ? [
         { title: "Position", columns: [
           { key: "side", header: "Side" }, { key: "strike", header: "Strike" }, { key: "expiry", header: "Expiry" },
-          { key: "quantity", header: "Contracts" }, { key: "price", header: "Entry/share", format: premium },
+          { key: "quantity", header: "Contracts" }, { key: "price", header: future ? "Entry (pts)" : "Entry/share", format: premium },
           { key: "volatility", header: "IV", format: (value) => typeof value === "number" ? `${(value * 100).toFixed(2)}%` : MISSING_VALUE },
           ...(midVolatility ? [{ key: "volatilityFrom", header: "IV from" }] : []),
           { key: "multiplier", header: "Multiplier" },
         ], rows: position!.legs.map((leg) => ({ ...leg, expiry: new Date(leg.expiration * 1000).toISOString().slice(0, 10),
           ...(midVolatility ? { volatilityFrom: leg.volatilitySource === "mid" ? "quote mid" : "provider" } : {}) })) },
         { title: "Inputs", entries: [
-          { key: "spot", label: lastPrint != null ? "Spot implied by option quotes" : "Spot", value: position!.spot, unit: perShare,
-            formatted: `${money(position!.spot)} ${PRICE_UNIT}${earlierSession ? " (earlier option session)"
+          { key: "spot", label: future ? "Future" : lastPrint != null ? "Spot implied by option quotes" : "Spot", value: position!.spot, unit: perShare,
+            formatted: future ? `${position!.spot.toFixed(4)} pts (${spotBasis})` : `${money(position!.spot)} ${PRICE_UNIT}${earlierSession ? " (earlier option session)"
               : lastPrint == null && spotBasis ? ` (${scenarioSpotStamp(spotBasis, spotObservedAt)})` : ""}` },
           ...(lastPrint != null ? [{ key: "last", label: "Last price", value: lastPrint, unit: perShare,
             formatted: `${money(lastPrint)} ${PRICE_UNIT}${lastSession && lastSession !== "last price" ? ` (${scenarioSpotStamp(lastSession, market.underlyingQuote?.lastUpdated ?? market.asOf)})` : ""}` }] : []),
@@ -200,8 +201,8 @@ export const optionsScenarioHeadless: HeadlessPaneDefinition<"bundle"> = {
           ] : [{ key: "asOf", label: "Valued at", value: new Date(position!.asOf).toISOString(), formatted: formatValuedTime(position!.asOf) }]),
           { key: "rate", label: "Rate", value: exportPercent(position!.rate), unit: "%", formatted: percent(position!.rate) },
           // A yield read as 0 because no dividend was paid, or the dividend stopped, says so; a stated or typed one is the figure alone.
-          { key: "dividendYield", label: "Dividend yield", value: exportPercent(position!.dividendYield), unit: "%", formatted: percent(position!.dividendYield)
-            + (dividendNote ? ` (${dividendNote})` : "") },
+          ...(future ? [] : [{ key: "dividendYield", label: "Dividend yield", value: exportPercent(position!.dividendYield), unit: "%", formatted: percent(position!.dividendYield)
+            + (dividendNote ? ` (${dividendNote})` : "") }]),
           { key: "currency", label: "Currency", value: position!.currency, formatted: currency! },
         ] },
         ...(hedge ? [{ title: "Hedge budget", entries: hedgeReportEntries(hedge) }] : []),
@@ -210,17 +211,17 @@ export const optionsScenarioHeadless: HeadlessPaneDefinition<"bundle"> = {
         { title: `Valuation (${per})`, entries: [
           ...(position!.optionQuotesAt === undefined ? [] : [{ key: "netPremiumTotal", label: "Net premium total", value: netPremiumTotal(position!), formatted: money(netPremiumTotal(position!)), unit: exportPer }]),
           ...Object.entries(scenario.valuation).map(([key, value]) => ({ key,
-          label: VALUATION_LABELS[key]?.(currency!) ?? key, value, formatted: money(value),
-          ...(VALUATION_UNITS[key] ? { unit: VALUATION_UNITS[key]!(exportCurrency, exportPer) } : {}) }))] },
+          label: (VALUATION_LABELS[key]?.(currency!) ?? key).replace("shares", future ? `${currency}/pt` : "shares"), value, formatted: money(value),
+          ...(VALUATION_UNITS[key] ? { unit: VALUATION_UNITS[key]!(exportCurrency, exportPer).replace("shares", future ? `${currency}/pt` : "shares") } : {}) }))] },
         { title: `Expiry risk (${per})`, entries: [
-          { key: "breakevens", label: "Breakevens (spot)", value: scenario.expiryRisk.breakevens, unit: perShare,
+          { key: "breakevens", label: future ? "Breakevens (pts)" : "Breakevens (spot)", value: scenario.expiryRisk.breakevens, unit: perShare,
             formatted: scenario.expiryRisk.breakevens.map(money).join(", ") || "none" },
           { key: "maxProfit", label: "Max profit", value: scenario.expiryRisk.maxProfit, unit: exportPer, formatted: scenario.expiryRisk.unlimitedProfit ? "Unlimited" : money(scenario.expiryRisk.maxProfit) },
           { key: "maxLoss", label: "Max loss", value: scenario.expiryRisk.maxLoss, unit: exportPer, formatted: scenario.expiryRisk.unlimitedLoss ? "Unlimited" : money(scenario.expiryRisk.maxLoss) },
           ...(scenario.expiryRisk.reason ? [{ key: "limitation", label: "Limitation", value: scenario.expiryRisk.reason }] : []),
         ] },
         { title: `Scenario grid (P&L, ${per} · UTC dates)`, columns: [
-          { key: "spot", header: "Spot/share", format: money },
+          { key: "spot", header: future ? "VX (pts)" : "Spot/share", format: money },
           { key: "move", header: "Move", format: (value) => typeof value === "number" && Number.isFinite(value) ? `${(value * 100).toFixed(1)}%` : MISSING_VALUE },
           ...scenarioDateLabels(scenario.dates).map((label, index) => ({ key: `date${index}`, header: label, textHeader: scenarioDayText(label), format: money })),
         ], rows: scenario.grid.map((row) => ({ spot: row.spot, move: row.move,
@@ -231,7 +232,7 @@ export const optionsScenarioHeadless: HeadlessPaneDefinition<"bundle"> = {
             value: value == null ? null : value * fx.factor, unit: base, formatted: unlimited ? "Unlimited" : money(value == null ? null : value * fx.factor) })) : []),
         ] }] : []),
         ...(fx ? [{ title: `Scenario grid (P&L, ${base} · UTC dates)`, columns: [
-          { key: "spot", header: `Spot/share (${exportCurrency})`, format: money },
+          { key: "spot", header: future ? "VX (pts)" : `Spot/share (${exportCurrency})`, format: money },
           ...scenarioDateLabels(scenario.dates).map((label, index) => ({ key: `date${index}`, header: label, textHeader: scenarioDayText(label), format: money })),
         ], rows: scenario.grid.map((row) => ({ spot: row.spot,
           ...Object.fromEntries(row.values.map((value, index) => [`date${index}`, value * fx.factor])) })) }] : []),
@@ -243,7 +244,7 @@ export const optionsScenarioHeadless: HeadlessPaneDefinition<"bundle"> = {
         inputSource: suppliedInputs ? "user" : "market",
         unit: position?.currency || "currency unspecified",
         // Leg entry prices and spot are per share; value, P&L, risk, Greeks in currency and the grid are for valueUnit.
-        ...(position ? { units: { currency: position.currency, price: PRICE_UNIT, value: valueUnit } } : {}),
+        ...(position ? { units: { currency: position.currency, price: future ? "pts" : PRICE_UNIT, value: valueUnit } } : {}),
         methodology: "docs/research-data.md#options-scenario-analysis" },
     };
   },
