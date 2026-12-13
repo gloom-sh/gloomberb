@@ -41,3 +41,14 @@ export function parseTickerListInput(raw: string, maxTickers = MAX_TICKER_LIST_S
 export function formatTickerListInput(symbols: string[]): string {
   return symbols.join(", ");
 }
+
+/** One picker result. Keep the existing spelling and order when two keys name the same listing. */
+export function appendPaneTicker(
+  symbols: readonly string[], picked: string, maximum = MAX_TICKER_LIST_SIZE,
+  key: (symbol: string) => string = (symbol) => symbol,
+): string[] | null {
+  const symbol = picked.trim().toUpperCase();
+  if (!symbol || symbols.some((entry) => key(entry) === key(symbol))) return null;
+  if (symbols.length >= maximum) throw new Error(`This pane accepts up to ${maximum} tickers.`);
+  return [...symbols, symbol];
+}

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Box, Text, type InputRenderable } from "../../../../../ui";
+import { Box, Text, useUiCapabilities, type InputRenderable } from "../../../../../ui";
 import { usePaneFooter } from "../../../../../components";
-import { choiceDialog, InlineQuickAddRow } from "../../../../../components/ui";
+import { Button, choiceDialog, DialogFrame, InlineQuickAddRow } from "../../../../../components/ui";
 import { useShortcut } from "../../../../../react/input";
 import { isPlainKey } from "../../../../../utils/keyboard";
 import { useAppDispatch, useAppGetState, useAppSelector } from "../../../../../state/app/context";
@@ -10,7 +10,9 @@ import { t, tf } from "../../../../../i18n";
 import { getSharedRegistry } from "../../../../registry";
 import { usePluginAppActions } from "../../../../runtime";
 import { isDialogOpen } from "../../../../../ui/dialog-stack";
-import { useDialog } from "../../../../../ui/dialog";
+import { fitDialogWidth } from "../../../../../components/ui/frame";
+import { DialogActions } from "../../../../../components/ui/dialog-actions";
+import { useDialog, type DialogApi } from "../../../../../ui/dialog";
 import { colors, priceColor } from "../../../../../theme/colors";
 import { MISSING_VALUE, formatPercentRaw } from "../../../../../utils/format";
 import { formatMarketPrice, quoteFormatOptions } from "../../../../../market-data/market/format";
@@ -53,7 +55,7 @@ function QuickAddPreview({
   cleared,
 }: {
   validation: QuickAddValidation;
-  collectionKind: QuickAddCollectionKind;
+  collectionKind: QuickAddCollectionKind | "pane";
   submitting: boolean;
   /** The field was emptied after the add failed: the line names what was typed. */
   cleared: boolean;
@@ -83,6 +85,7 @@ function QuickAddPreview({
   }
 
   if (validation.status === "list") {
+    if (collectionKind === "pane") return null;
     // What Enter adds, then what it leaves out, in the order they were pasted.
     const { ready, left } = splitListRows(validation.rows);
     return (
@@ -167,15 +170,7 @@ function listLeftOutText(left: readonly SymbolRow[], collectionKind: QuickAddCol
   return parts.filter(([, symbols]) => symbols.length > 0).map(([label, symbols]) => `${label}: ${symbols.join(" ")}`).join(" · ");
 }
 
-export function QuickAddTickerInput({
-  collectionId,
-  collectionKind,
-  collectionName,
-  focused,
-  width,
-  onAdded,
-  onFocusChange,
-}: {
+interface CollectionQuickAddProps {
   collectionId: string;
   collectionKind: QuickAddCollectionKind;
   collectionName: string;
@@ -183,19 +178,48 @@ export function QuickAddTickerInput({
   width: number;
   onAdded: (symbol: string) => void;
   onFocusChange?: (focused: boolean) => void;
-}) {
+}
+
+type Notify = ReturnType<typeof usePluginAppActions>["notify"];
+
+export function QuickAddTickerInput(props: CollectionQuickAddProps) {
+  const { notify } = usePluginAppActions();
+  return <QuickAddField {...props} notify={notify} />;
+}
+
+/** The watchlist picker for one listing, without creating a holding or writing to a collection. */
+export function pickPaneTicker(dialog: DialogApi, notify: Notify) {
+  return dialog.prompt<string>({
+    content: ({ resolve, dismiss }) => (
+      <QuickAddField collectionKind="pane" focused width={52} notify={notify} onAdded={resolve} onCancel={dismiss} />
+    ),
+  });
+}
+
+function QuickAddField(props: (CollectionQuickAddProps | {
+  collectionKind: "pane";
+  collectionId?: never;
+  collectionName?: never;
+  focused: boolean;
+  width: number;
+  onAdded: (symbol: string) => void;
+  onFocusChange?: never;
+  onCancel: () => void;
+}) & { notify: Notify }) {
+  const { collectionId, collectionKind, collectionName, focused, width, onAdded, onFocusChange, notify } = props;
+  const picking = collectionKind === "pane";
+  const { nativePaneChrome } = useUiCapabilities();
   const dispatch = useAppDispatch();
   const getState = useAppGetState();
-  const { notify } = usePluginAppActions();
   const tickers = useAppSelector((state) => state.tickers);
   const financials = useAppSelector((state) => state.financials);
   const inputRef = useRef<InputRenderable | null>(null);
   const validationSeqRef = useRef(0);
-  const [inputFocused, setInputFocused] = useState(false);
+  const [inputFocused, setInputFocused] = useState(picking);
   const [inputValue, setInputValue] = useState("");
   const [validation, setValidation] = useState<QuickAddValidation>(IDLE_VALIDATION);
   const [submitting, setSubmitting] = useState(false);
-  useAppInputCapture(inputFocused && focused);
+  useAppInputCapture(!picking && inputFocused && focused);
 
   const focusInput = useCallback(() => {
     if (!focused) return;
@@ -252,7 +276,7 @@ export function QuickAddTickerInput({
   // `NET:` is the command bar's venue dropdown. Choosing a row adds it here.
   const handOffListingChoice = useCallback((query: string) => {
     validationSeqRef.current += 1;
-    if (!isDialogOpen()) {
+    if (collectionKind !== "pane" && !isDialogOpen()) {
       dispatch({
         type: "SET_COMMAND_BAR",
         open: true,
@@ -282,8 +306,7 @@ export function QuickAddTickerInput({
   const validateQuery = useCallback((query: string): Promise<QuickAddValidation> => {
     return resolveQuickAddValidation({
       query,
-      collectionId,
-      collectionKind,
+      ...(picking ? { collectionKind } : { collectionKind, collectionId }),
       tickers: tickersRef.current,
       financials: financialsRef.current,
     });
@@ -295,7 +318,7 @@ export function QuickAddTickerInput({
     onProgress?: (looked: number, total: number) => void,
   ): Promise<QuickAddValidation> => {
     const query = normalizeQuickAddQuery(value);
-    if (!mayBeQuickAddList(value)) return validateQuery(query);
+    if (collectionKind === "pane" || !mayBeQuickAddList(value)) return validateQuery(query);
     const registry = getSharedRegistry();
     const lookups = listLookups();
     if (!registry || !lookups) return { status: "error", query, message: "Ticker lookup unavailable" };
@@ -328,7 +351,7 @@ export function QuickAddTickerInput({
     }
     keepFailureRef.current = false;
 
-    if (listingChoiceQuery(query)) {
+    if (!picking && listingChoiceQuery(query)) {
       setValidation(IDLE_VALIDATION);
       const timeoutId = setTimeout(() => {
         if (validationSeqRef.current !== seq) return;
@@ -358,7 +381,7 @@ export function QuickAddTickerInput({
     }, QUICK_ADD_DEBOUNCE_MS);
 
     return () => clearTimeout(timeoutId);
-  }, [handOffListingChoice, inputValue, validateInput]);
+  }, [handOffListingChoice, inputValue, picking, validateInput]);
 
   /** Adds one checked symbol; null when the collection already had it. */
   const addReady = useCallback(async (
@@ -366,6 +389,7 @@ export function QuickAddTickerInput({
   ): Promise<{ symbol: string; ticker: TickerRecord; note: string | null } | null> => {
     const registry = getSharedRegistry();
     if (!registry) throw new Error("Ticker lookup unavailable.");
+    if (collectionKind === "pane") return null;
     let ticker: TickerRecord;
     let created = false;
     if (ready.resolved.kind === "local") {
@@ -404,6 +428,7 @@ export function QuickAddTickerInput({
     const registry = getSharedRegistry();
     const lookups = listLookups();
     if (!registry || !lookups) throw new Error("Ticker lookup unavailable.");
+    if (collectionKind === "pane") return;
     const before = new Map(tickersRef.current);
     const { rows } = await addSymbolList({
       list: list.list,
@@ -437,7 +462,7 @@ export function QuickAddTickerInput({
     const value = submittedValue ?? inputValue;
     const query = normalizeQuickAddQuery(value);
     if (!query || submitting) return;
-    if (listingChoiceQuery(query)) {
+    if (!picking && listingChoiceQuery(query)) {
       handOffListingChoice(query);
       return;
     }
@@ -470,6 +495,7 @@ export function QuickAddTickerInput({
       setValidation(currentValidation);
 
       if (currentValidation.status === "duplicate") {
+        if (picking) return;
         notify({
           type: "info",
           body: tf("{symbol} is already in {collection}.", {
@@ -502,6 +528,10 @@ export function QuickAddTickerInput({
       const choice = await refuseTypedChoice(currentValidation.query, { tickerRepository: registry.tickerRepository, dataProvider: registry.marketData },
         (body, options) => notify({ body, ...options }));
       if (choice.refused) return;
+      if (picking) {
+        onAdded(currentValidation.symbol);
+        return;
+      }
       const added = await addReady(currentValidation);
       if (!added) {
         notify({
@@ -572,14 +602,14 @@ export function QuickAddTickerInput({
       event.stopPropagation?.();
       focusInput();
     }
-  }, { phase: "before", allowEditable: true });
+  }, { phase: "before", allowEditable: true, enabled: !picking });
 
   // The row shows only its placeholder, so the footer says which key reaches it.
   usePaneFooter("portfolio-list:quick-add", () => ({
-    hints: inputFocused ? [] : [{ id: "add", key: QUICK_ADD_KEY, label: "dd", onPress: focusInput }],
-  }), [focusInput, inputFocused]);
+    hints: picking || inputFocused ? [] : [{ id: "add", key: QUICK_ADD_KEY, label: "dd", onPress: focusInput }],
+  }), [focusInput, inputFocused, picking]);
 
-  return (
+  const field = (
     <InlineQuickAddRow
       value={inputValue}
       active={inputFocused}
@@ -588,14 +618,14 @@ export function QuickAddTickerInput({
       placeholder={t("ticker")}
       inputRef={inputRef}
       // A pasted column or sheet row is one line of its entries, each line and cell one (Apple Inc, VOD LN).
-      joinPastedLines="list"
+      joinPastedLines={picking ? undefined : "list"}
       onFocusRequest={focusInput}
       // As typed: a list is read in its case (Apple Inc is a name, AAPL MSFT symbols); a query is normalized.
       onChange={setInputValue}
       onSubmit={(value) => { void submitInput(value); }}
       onFocus={() => setInputFocused(true)}
       onBlur={blurInput}
-      onCancel={() => {
+      onCancel={props.collectionKind === "pane" ? props.onCancel : () => {
         inputRef.current?.blur?.();
         resetInput();
         blurInput();
@@ -609,5 +639,18 @@ export function QuickAddTickerInput({
         />
       )}
     />
+  );
+  if (props.collectionKind !== "pane") return field;
+  return (
+    <DialogFrame title="Add ticker" footer="Enter add · Esc cancel" desktopFooter={null}>
+      <Box flexDirection="column" {...(nativePaneChrome ? { style: { width: fitDialogWidth(width) } } : { width })}>
+        {field}
+        <Box height={1} />
+        <DialogActions>
+          <Button label="Add" variant="primary" desktopShortcut="Enter" disabled={!inputValue.trim() || submitting} onPress={() => { void submitInput(); }} />
+          <Button label="Cancel" variant="secondary" desktopShortcut="Esc" onPress={props.onCancel} />
+        </DialogActions>
+      </Box>
+    </DialogFrame>
   );
 }

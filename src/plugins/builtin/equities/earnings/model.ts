@@ -20,3 +20,7 @@ export function scopedSymbolsFromSettings(settings: Record<string, unknown> | un
     return { symbols: null, error: error instanceof Error ? error.message : "Invalid ticker list.", text };
   }
 }
+
+export function earningsTitle(symbols: string[]): string {
+  return symbols.length ? `ERN ${formatTickerListInput(symbols)}` : "Earnings Calendar";
+}

@@ -23,7 +23,7 @@ import {
   type PaneInstanceConfig,
 } from "../../../types/config";
 import type { DesktopSharedStateSnapshot, DesktopThemePreviewState, DesktopWindowBridge } from "../../../types/desktop-window";
-import { setPaneSetting, setPaneSettings, updatePaneInstance } from "../../../pane-settings";
+import { setPaneSetting, setPaneSettings, updatePaneInstance, updateTickerListPane } from "../../../pane-settings";
 import { useTickerFinancials } from "../../../market-data/hooks";
 import { hasAmbiguousTickerContracts, resolveInstrumentForPane, resolveListingForPane, tickerForInstrument } from "../../../core/state/app/instrument";
 import { materializeDetachedLayouts } from "../../../core/state/app/layout";
@@ -382,6 +382,15 @@ export function usePaneSettingValue<T>(
   }, [fallback, key, scopedPaneId, stateRef, updateLayout]);
 
   return [value, setValue];
+}
+
+/** Keep a list edit, its window title and any primary ticker binding in the same layout update. */
+export function useUpdateTickerListPane() {
+  const id = usePaneInstanceId();
+  const updateLayout = useUpdatePaneLayout();
+  return useCallback((options: Parameters<typeof updateTickerListPane>[2]) => {
+    updateLayout((layout) => updateTickerListPane(layout, id, options));
+  }, [id, updateLayout]);
 }
 
 /** Persist related pane settings in one layout update. */

@@ -60,6 +60,12 @@ test.each([
   }
 });
 
+test("a pane picks a listing without relying on watchlist membership or a stored exchange", async () => {
+  const pick = (query: string) => resolveQuickAddValidation({ query, collectionKind: "pane", tickers: new Map(), financials: new Map() });
+  expect(await pick("AAPL")).toMatchObject({ status: "ready", symbol: "AAPL" });
+  expect(await pick("腾讯控股")).toMatchObject({ status: "ready", symbol: "0700:XHKG" });
+});
+
 test("an ambiguous Japanese name offers the matching listings without trying to quote the name", async () => {
   const result = await resolveQuickAddValidation({ ...collection, collectionKind: "watchlist", query: "トヨタ" });
   expect(result).toMatchObject({ status: "choose", listings: expect.arrayContaining([{ key: "7203:JPX", name: "トヨタ自動車" }]) });
