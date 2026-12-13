@@ -82,6 +82,8 @@ export interface SurfaceExpiry {
   rateAsOf: string[];
   forward: number | null;
   dividendYield: number | null;
+  /** Exact VX expiry only. An unmatched weekly can still have an implied forward. */
+  vxPrice?: number;
   parity: ImpliedForward;
   points: SurfacePoint[];
   fit: SmileFit | null;
@@ -284,6 +286,7 @@ export function pendingSurfaceExpiry(expiration: number, now: number): SurfaceEx
 }
 
 export interface BuildSurfaceExpiryInput {
+  vxPrice?: number;
   chain: OptionsChain;
   expiration: number;
   spot: number;
@@ -360,6 +363,9 @@ function noQuotesNearForwardWarning(chain: Pick<OptionsChain, "asOf">, crossed: 
  * at least four SVI slices, the sheet uses those only. Tables keep every expiry.
  */
 export function surfaceSheetSnapshot<T extends SurfaceSnapshot>(snapshot: T): { snapshot: T; omitted: SurfaceExpiry[] } {
+  // Keep observed, interpolated smiles between VIX maturities. The steep
+  // upside wing often defeats SVI across several consecutive expiries.
+  if (snapshot.symbol === "^VIX") return { snapshot, omitted: [] };
   const fitted = snapshot.expiries.filter((entry) => entry.fit?.method === "svi");
   if (fitted.length < 4 || fitted.length === snapshot.expiries.length) return { snapshot, omitted: [] };
   return { snapshot: { ...snapshot, expiries: fitted }, omitted: snapshot.expiries.filter((entry) => entry.fit && entry.fit.method !== "svi") };
@@ -394,13 +400,18 @@ export function buildSurfaceExpiry(input: BuildSurfaceExpiryInput): SurfaceExpir
   result.expectedMove = expectedMove(cleaned.calls, cleaned.puts, spot, result.years, null);
   if (rate.rate === null) return result;
   result.parity = extractImpliedForward(cleaned.calls, cleaned.puts, spot, result.years, rate.rate, chain.underlyingSymbol);
-  result.forward = result.parity.forward;
+  const vix = chain.underlyingSymbol === "^VIX";
+  if (vix) {
+    result.parity.dividendYield = null;
+    if (positive(input.vxPrice)) result.vxPrice = input.vxPrice;
+  }
+  result.forward = result.vxPrice ?? result.parity.forward;
   result.dividendYield = result.parity.dividendYield;
   // Without a pair the parity reason alone hides which cleaning filter emptied the expiry.
   const removed = result.parity.method === "unavailable" ? surfaceFilterSummary(result.filterCounts) : null;
   result.warnings.push(...result.parity.warnings.map((warning) =>
     removed && warning === NO_PARITY_PAIRS ? `No paired two-sided quotes after cleaning: ${removed}` : warning));
-  if (result.forward === null || result.dividendYield === null) return result;
+  if (result.forward === null || (!vix && result.dividendYield === null)) return result;
   const forward = result.forward;
   for (const [side, contracts] of [["put", cleaned.puts], ["call", cleaned.calls]] as const) {
     for (const contract of contracts) {
@@ -605,9 +616,11 @@ export function deltaBasis(rateMethod: SurfaceExpiry["rateMethod"], spot: number
 }
 
 function deltaStrike(expiry: SurfaceExpiry, spot: number, coordinate: number): number | null {
-  if (!expiry.fit || expiry.forward === null || expiry.rate === null || expiry.dividendYield === null) return null;
+  if (!expiry.fit || expiry.forward === null || expiry.rate === null) return null;
   const fit = expiry.fit;
-  const basis = deltaBasis(expiry.rateMethod, spot, expiry.forward, expiry.rate, expiry.dividendYield);
+  const basis = expiry.dividendYield == null
+    ? { spot: expiry.forward, rate: expiry.rate, dividendYield: expiry.rate }
+    : deltaBasis(expiry.rateMethod, spot, expiry.forward, expiry.rate, expiry.dividendYield);
   if (coordinate === 0) return deltaNeutralStrike(expiry.forward, expiry.years, (k) => evaluateSmile(fit, k));
   const side = coordinate < 0 ? "put" : "call";
   const center = Math.log(expiry.forward);
@@ -650,15 +663,17 @@ export function buildSurfaceGrid(snapshot: SurfaceSnapshot, options: SurfaceGrid
     label: new Date(expiry.expiration * 1000).toISOString().slice(0, 10), interpolated: false, extrapolated: false,
     cells: coordinates.map((coordinate) => cellAt(expiry, snapshot.spot, coordinate, axis)) }));
   if (options.tenors === "fixed") {
-    const available = expiries.filter((expiry) => expiry.fit && expiry.forward != null && expiry.rate != null && expiry.dividendYield != null);
+    const vix = snapshot.symbol === "^VIX";
+    const available = expiries.filter((expiry) => expiry.fit && expiry.forward != null && expiry.rate != null && (vix || expiry.dividendYield != null));
     rows = (options.fixedTenors ?? FIXED_VOLATILITY_TENORS).map((tenor) => {
       const rightIndex = available.findIndex((expiry) => expiry.years >= tenor.years);
       const left = rightIndex < 0 ? available.at(-1) : available[Math.max(0, rightIndex - 1)];
       const right = rightIndex < 0 ? left : available[rightIndex];
       const weight = !left || !right || left === right ? 0 : (tenor.years - left.years) / (right.years - left.years);
       const rate = left && right ? left.rate! + weight * (right.rate! - left.rate!) : null;
-      const dividendYield = left && right ? left.dividendYield! + weight * (right.dividendYield! - left.dividendYield!) : null;
-      const targetForward = rate != null && dividendYield != null ? snapshot.spot * Math.exp((rate - dividendYield) * tenor.years) : null;
+      const dividendYield = vix ? rate : left && right ? left.dividendYield! + weight * (right.dividendYield! - left.dividendYield!) : null;
+      const targetForward = vix && left && right ? left.forward! + weight * (right.forward! - left.forward!)
+        : rate != null && dividendYield != null ? snapshot.spot * Math.exp((rate - dividendYield) * tenor.years) : null;
       const at = (k: number) => interpolateTotalVariance(available.flatMap((expiry) => {
         const volatility = evaluateSurfaceSmile(expiry, expiry.forward! * Math.exp(k));
         return volatility == null ? [] : [{ years: expiry.years, volatility }];
@@ -677,7 +692,7 @@ export function buildSurfaceGrid(snapshot: SurfaceSnapshot, options: SurfaceGrid
           let high = Math.max(...available.map((expiry) => logForwardMoneyness(expiry.points.at(-1)!.strike, expiry.forward!)!));
           const delta = (k: number) => {
             const value = at(k);
-            return value == null ? null : optionDelta({ ...deltaBasis(left!.rateMethod, snapshot.spot, targetForward, rate, dividendYield),
+            return value == null ? null : optionDelta({ ...deltaBasis(vix ? "venue" : left!.rateMethod, snapshot.spot, targetForward, rate, dividendYield),
               years: tenor.years, volatility: value.volatility }, targetForward * Math.exp(k), coordinate < 0 ? "put" : "call");
           };
           const a = delta(low), b = delta(high);
@@ -695,7 +710,7 @@ export function buildSurfaceGrid(snapshot: SurfaceSnapshot, options: SurfaceGrid
         extrapolated ||= value?.extrapolated ?? false;
         return { coordinate, strike, volatility: value?.volatility ?? null, point: null, fitResidual: null };
       });
-      return { expiration: null, years: tenor.years, rate, dividendYield, forward: targetForward,
+      return { expiration: null, years: tenor.years, rate, dividendYield: vix ? null : dividendYield, forward: targetForward,
         label: tenor.label, interpolated: true, extrapolated, cells };
     });
   }

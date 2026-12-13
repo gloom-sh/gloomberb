@@ -49,7 +49,7 @@ export const loadFundFacts = (ticker: string, force = false, { client = apiClien
   fundFactsEndpoint.load(ticker, { force, client, signal });
 
 /** A fee as the prospectus states it: two decimals at least, four when it has them (0.0945%). */
-function formatFeePercent(value: number): string {
+export function formatFeePercent(value: number): string {
   return `${value.toFixed(4).replace(/0{1,2}$/, "")}%`;
 }
 

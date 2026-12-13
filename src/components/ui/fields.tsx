@@ -336,19 +336,12 @@ function TextFieldControl({
   );
 }
 
-export function sanitizeNumberInput(value: string, allowDecimal: boolean, allowNegative: boolean): string {
-  const allowed = allowDecimal ? /[0-9.-]/g : /[0-9-]/g;
-  let next = (value.match(allowed) ?? []).join("");
-
+export function sanitizeNumberInput(value: string, _allowDecimal: boolean, allowNegative: boolean): string {
+  // Integer fields must reject fractions at validation. Dropping either
+  // separator while editing would turn 1.5 or 1,5 into 15.
+  let next = (value.match(/[0-9.,-]/g) ?? []).join("");
   if (!allowNegative) next = next.replace(/-/g, "");
   if (allowNegative) next = next.replace(/(?!^)-/g, "");
-
-  if (allowDecimal) {
-    const [whole, ...rest] = next.split(".");
-    next = rest.length === 0 ? next : `${whole}.${rest.join("")}`;
-  } else {
-    next = next.replace(/\./g, "");
-  }
 
   return next;
 }

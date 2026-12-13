@@ -1,7 +1,34 @@
 import { scenarioControlsFromSettings } from "./client";
-import { buildScenario, optionExpirationClose, parseScenarioNumber, validateScenarioInputs,
-  type ScenarioControls, type ScenarioPosition } from "./model";
+import { expiryIsoDate, readOptionExpiration } from "../../../../utils/option-expiry";
+import { buildScenario, optionExpirationClose, parseLegs, parseScenarioNumber, validatePosition, validateScenarioInputs,
+  type ScenarioLeg, type ScenarioControls, type ScenarioPosition } from "./model";
 import { errorMessage } from "../../../../utils/errors";
+
+/** A VIX position names its own expiry, even when the picker still holds a previous selection. */
+export function scenarioVixExpiration(settings: Record<string, unknown>, position?: ScenarioPosition | null): number | null {
+  if (position) return position.legs[0]?.expiration ?? null;
+  try {
+    if (typeof settings.seedLeg === "string") return readOptionExpiration(JSON.parse(settings.seedLeg)?.expiration);
+    if (settings.seedPosition) return readOptionExpiration((settings.seedPosition as ScenarioPosition).legs?.[0]?.expiration);
+    if (typeof settings.legs === "string" && settings.legs.trim()) return parseLegs(settings.legs)[0]!.expiration;
+  } catch {
+    // The seed reader reports malformed settings. Do not throw during render.
+  }
+  return null;
+}
+
+/** Validate the complete edit before committing it to pane state. */
+export function withScenarioLeg(current: ScenarioPosition, leg: ScenarioLeg): ScenarioPosition {
+  const legs = current.legs.some((entry) => entry.id === leg.id)
+    ? current.legs.map((entry) => entry.id === leg.id ? leg : entry) : [...current.legs, leg];
+  // Older saved positions predate futureExpiry. Never roll their saved price to another month.
+  const futureExpiry = current.symbol === "^VIX" && current.legs.length
+    ? current.futureExpiry ?? expiryIsoDate(current.legs[0]!.expiration) : current.futureExpiry;
+  const next = { ...current, legs, ...(futureExpiry ? { futureExpiry } : {}) };
+  const problem = validatePosition(next);
+  if (problem) throw new Error(problem);
+  return next;
+}
 
 export interface ScenarioInputFields {
   spot: string;

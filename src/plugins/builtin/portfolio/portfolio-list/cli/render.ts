@@ -122,6 +122,7 @@ function priceFormatOptions(quote: Parameters<typeof quoteFormatOptions>[0] & { 
 /** A Last as `quote` prints it: money in the quote's currency, and an index level in points, padded to two decimals. */
 function formatListPrice(value: number, quote: Parameters<typeof quoteFormatOptions>[0] & { currency: string }, assetCategory?: string): string {
   const options = priceFormatOptions(quote, assetCategory);
+  if (options.priceBasis === "points") return `${formatMarketPrice(value, options)} pts`;
   return options.assetCategory?.trim().toUpperCase() === "INDEX"
     ? formatMarketPrice(value, { ...options, minimumFractionDigits: 2 })
     : formatMarketPriceWithCurrency(value, quote.currency, options);
@@ -1481,11 +1482,14 @@ async function showCollectionWithMarketData(
         : metrics.isOption && optionMultiplier && optionMultiplier > 1
           ? futuresQuantityText(formatMarketQuantity(units, quantityOptions), { size: optionContractSizeLabel(optionMultiplier) })
           : formatMarketQuantity(units, quantityOptions);
+      const costBasis = quote?.priceBasis === "points" ? "points" : metrics.priceBasis;
+      const avgCost = formatMarketCostWithCurrency(position.avgCost, positionCurrency,
+        { assetCategory: ticker.metadata.assetCategory, multiplier: position.multiplier, priceBasis: costBasis });
       const lotRow = [
         listingLabel(ticker),
         ...quoteCells,
         quantity(metrics.totalShares),
-        formatMarketCostWithCurrency(position.avgCost, positionCurrency, { assetCategory: ticker.metadata.assetCategory, multiplier: position.multiplier, priceBasis: metrics.priceBasis }),
+        costBasis === "points" && position.avgCost != null ? `${avgCost} pts` : avgCost,
         unpriced ? NOT_AVAILABLE : wholeMoney(marketValue),
         ...allocationCells(figures, { unpriced, units: symbolUnits, assetCategory: ticker.metadata.assetCategory }),
         ...incomeCells(exported.annualIncome, exported.incomeYield),

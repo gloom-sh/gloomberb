@@ -239,6 +239,16 @@ describe("the position form's Purchase Date and Cost FX, as position set --date 
     expect(resolvePortfolioPositionPnl(metrics, 0.725).value).toBeCloseTo(25, 9);
   });
 
+  test("number fields preserve locale separators through position validation", async () => {
+    const draft = (text: string) => [...text].reduce((raw, key) => sanitizeNumberInput(raw + key, true, true), "");
+    for (const shares of ["1.234,5", "1,234.5", "-1.234,5"]) {
+      expect(await save(aapl(), { ...buy, shares: draft(shares), avgCost: draft("21,80") }))
+        .toMatchObject({ shares: shares.startsWith("-") ? -1234.5 : 1234.5, avgCost: 21.8 });
+    }
+    await expect(save(aapl(), { ...buy, shares: draft("1,234") })).rejects.toThrow();
+    expect(sanitizeNumberInput("21,80", false, false)).toBe("21,80");
+  });
+
   test("negative number sanitization and position forms accept shorts and OCC option contracts", async () => {
     expect(sanitizeNumberInput("-10.5", true, false)).toBe("10.5");
     expect(sanitizeNumberInput("-", true, false)).toBe("");
@@ -246,7 +256,7 @@ describe("the position form's Purchase Date and Cost FX, as position set --date 
     expect(sanitizeNumberInput("-10.5", true, true)).toBe("-10.5");
     expect(sanitizeNumberInput("--10-5", true, true)).toBe("-105");
     expect(sanitizeNumberInput("10-", true, true)).toBe("10");
-    expect(sanitizeNumberInput("-10.5", false, true)).toBe("-105");
+    expect(sanitizeNumberInput("-10.5", false, true)).toBe("-10.5");
 
     const config = createDefaultConfig(":memory:");
     const stock = createTestTicker("TSLA", "Tesla, Inc.", { exchange: "NASDAQ" });

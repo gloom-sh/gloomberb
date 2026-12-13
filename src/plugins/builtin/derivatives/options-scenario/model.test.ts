@@ -16,7 +16,9 @@ import { vcaUniverse } from "../iv-history/universe";
 import { screenRiskReversalNote, type RichCheapRow } from "../iv-history/model";
 import { formatPoints } from "../iv-history/format";
 import { loadScenarioMarket, scenarioPositionFromSettings, scenarioSpotBasis, type ScenarioLoaderDependencies } from "./client";
-import { formatScenarioFieldNumber } from "./editor";
+import { restoreSavedStrategies, scenarioVixExpiration, withScenarioLeg } from "./state";
+import { formatScenarioFieldNumber, saveScenarioLeg } from "./editor";
+import { sanitizeNumberInput } from "../../../../components/ui/fields";
 import { scenarioHedgeBudget } from "./hedge";
 import { CSP_SCREEN_DEFAULTS, cspEarningsCell, cspEarningsText, loadCspScreen, type CspScreenCriteria } from "./csp-screen";
 import { scenarioFreshness, scenarioQuoteTimes, scenarioQuoteTimesLabel } from "./freshness";
@@ -37,6 +39,76 @@ const leg = (patch: Partial<ScenarioLeg> = {}): ScenarioLeg => ({ id: "call", si
   strike: 100, expiration: EXPIRATION, price: 5, volatility: 0.25, multiplier: 100, ...patch });
 const position = (legs: ScenarioLeg[] = [leg()], patch: Partial<ScenarioPosition> = {}): ScenarioPosition => ({
   symbol: "TEST", currency: "USD", spot: 100, rate: 0.04, dividendYield: 0.015, asOf: AS_OF, legs, ...patch,
+});
+
+test("a VX vertical uses its expiry future for both midpoint IV and terminal P&L", () => {
+  const expiry = Date.parse("2027-01-20") / 1000;
+  const asOf = Date.parse("2026-12-11T21:14:00Z");
+  const spot = 22.6516;
+  const calls = [23, 23.5].map((strike, index) => {
+    const price = index ? 2.44 : 2.58;
+    return { contractSymbol: `VX${strike}`, strike, bid: price - .01, ask: price + .01, expiration: expiry,
+      currency: "USD", lastPrice: price, change: 0, percentChange: 0, inTheMoney: false, impliedVolatility: .5,
+      volume: 100, openInterest: 100, lastTradeDate: asOf / 1000 };
+  });
+  const settings = { symbol: "^VIX", strategy: "vertical", strike: "23" };
+  const market = { symbol: "^VIX", spot, asOf, currency: "USD", rate: .043, dividendYield: null, expirationDates: [expiry],
+    modelSpot: { basis: "future" as const, price: spot, observedAt: asOf, valuationTime: asOf, session: null, futureSymbol: "VX/F7", futureExpiry: "2027-01-20" },
+    chain: { underlyingSymbol: "^VIX", expirationDates: [expiry], calls, puts: [], asOf: new Date(asOf).toISOString() },
+    source: null, underlyingQuote: null, rateAsOf: [], warnings: [] };
+  const priced = scenarioPositionFromSettings(settings, market)!;
+  expect(priced.futureExpiry).toBe("2027-01-20");
+  const typed = { symbol: "^VIX", legs: "call,23,2027-01-20,1,2.58,92", expiration: "2026-12-16" };
+  expect(scenarioVixExpiration(typed)).toBe(expiry);
+  expect(scenarioVixExpiration({ seedLeg: JSON.stringify(priced.legs[0]) })).toBe(expiry);
+  expect(scenarioPositionFromSettings(typed, market)?.futureExpiry).toBe("2027-01-20");
+  const wrong = { ...market, modelSpot: { ...market.modelSpot, futureExpiry: "2026-12-16" } };
+  expect(() => scenarioPositionFromSettings(typed, wrong)).toThrow("VX future");
+  expect(() => scenarioPositionFromSettings(settings, wrong)).toThrow("VX future");
+  expect(() => scenarioPositionFromSettings(typed, { ...market, modelSpot: null })).toThrow("No matching VX");
+  expect(priced.legs[0]!.volatility).toBeCloseTo(.9202, 3);
+  expect(priced.legs[1]!.volatility).toBeCloseTo(.9411, 3);
+  expect(scenarioValue(priced, spot, asOf).pnl).toBeCloseTo(0, 3);
+  expect(scenarioValue(priced, spot, optionExpirationClose(expiry)).pnl).toBeCloseTo(-14);
+  expect(() => scenarioPositionFromSettings(settings, { ...market, modelSpot: null })).toThrow("No matching VX");
+});
+
+test("VIX edits, seeded positions and saved strategies must keep a single matching expiry", () => {
+  const jan = leg({ expiration: Date.parse("2027-01-20") / 1000 });
+  const base = position([jan], { symbol: "^VIX", futureExpiry: "2027-01-20" });
+  const controls = { date: AS_OF, volShift: 0, spotRange: .3 };
+  expect(withScenarioLeg(base, { ...jan, price: 4 }).legs[0]!.price).toBe(4);
+  for (const date of ["2027-02-17", "2027-01-13"]) {
+    const other = leg({ id: "other", expiration: Date.parse(date) / 1000 });
+    expect(() => withScenarioLeg(base, other)).toThrow("one expiry");
+    expect(() => withScenarioLeg(base, { ...other, id: jan.id })).toThrow("VX future");
+    for (const invalid of [{ ...base, legs: [jan, other], futureExpiry: undefined }, { ...base, legs: [other] }]) {
+      expect(() => scenarioPositionFromSettings({ symbol: "^VIX", seedPosition: invalid })).toThrow("VX future");
+      expect(() => buildScenario(invalid)).toThrow("VX future");
+      const restored = restoreSavedStrategies([{ id: "one", name: "spread", position: invalid, controls }]);
+      expect(restored.strategies).toHaveLength(0);
+      expect(restored.warnings[0]).toContain("VX future");
+    }
+    expect(validatePosition(position([jan, other]))).toBeNull();
+  }
+});
+
+test("the leg editor saves locale numbers as separate fields and never commits a fractional contract count", () => {
+  const draft = (text: string, decimal = true) => [...text].reduce((raw, key) => sanitizeNumberInput(raw + key, decimal, false), "");
+  const fields = { strike: draft("1.234,5"), expiration: "2027-01-20", price: draft("21,80"),
+    volatility: draft("92,02"), multiplier: draft("100", false), quantity: draft("2", false) };
+  const saved: ScenarioLeg[] = [];
+  const save = (changes: Partial<typeof fields>) => saveScenarioLeg("edited", "call", "sell", { ...fields, ...changes },
+    (leg) => { saved.push(leg); });
+  save({});
+  expect(saved[0]).toMatchObject({ id: "edited", quantity: -2, strike: 1234.5, price: 21.8, multiplier: 100 });
+  expect(saved[0]!.volatility).toBeCloseTo(.9202);
+  save({ price: draft("1,234.5") });
+  expect(saved[1]!.price).toBe(1234.5);
+  for (const fraction of ["1.5", "1,5"]) expect(() => save({ quantity: draft(fraction, false) })).toThrow("whole number");
+  expect(() => save({ price: draft("1,234") })).toThrow("could be");
+  expect(() => save({ multiplier: draft("10.5", false) })).toThrow("whole number");
+  expect(saved).toHaveLength(2);
 });
 
 describe("scenario aggregation", () => {

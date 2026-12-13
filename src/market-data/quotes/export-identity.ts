@@ -24,9 +24,10 @@ export const QUOTE_EXPORT_IDENTITY_HEADERS = [
  * The unit a quote's price is in, as `quote --csv` names it: index points for an index level, pct for
  * a Cboe yield index, a pair's quote currency per base (JPY per USD), else its currency.
  */
-export function quoteExportUnit(symbol: string, quote: Pick<Quote, "currency" | "instrumentType"> | null | undefined): string | null {
+export function quoteExportUnit(symbol: string, quote: Pick<Quote, "currency" | "instrumentType" | "priceBasis"> | null | undefined): string | null {
   const bare = parsePublicTickerKey(symbol).symbol;
   if (isYieldIndexSymbol(bare)) return YIELD_INDEX_EXPORT_UNIT;
+  if (quote?.priceBasis === "points") return "pts";
   if (isIndexLevel(quote?.instrumentType)) return INDEX_POINTS_EXPORT_UNIT;
   const currency = quote?.currency?.trim() || null;
   const pair = currencyPairCode(bare.toUpperCase());

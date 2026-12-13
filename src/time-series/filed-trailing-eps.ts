@@ -1,4 +1,5 @@
 import type { Fundamentals, FinancialStatement, TickerFinancials } from "../types/financials";
+import { parsePublicTickerKey, usShareClassSpellings } from "../utils/exchanges";
 import { resolveCurrencyUnit } from "../utils/currency-units";
 import { dateScopedEarnings, listingOwnsSeries, priceScopedEarnings } from "../utils/statement-scope";
 import { withStatementRevenue } from "../utils/statement-revenue";
@@ -166,6 +167,14 @@ function filedTrailingEps(financials: TrailingEpsInputs, now = Date.now()): File
   // Statements moved across the split (statement-split-basis) are on its basis already.
   const split = financials.fundamentals?.splitShareBasis?.exDate;
   if (split && split > step.filed && !statementsMovedAcross([...financials.quarterlyStatements, ...financials.annualStatements], split)) return null;
+  // A class headline can be missing on a partial refresh. The issuer's
+  // statements can still be in another class's units, even in the same currency.
+  const { symbol, exchange } = parsePublicTickerKey(financials.quote.symbol);
+  if (usShareClassSpellings(symbol, exchange || financials.quote.listingExchangeName)) {
+    const { netIncome, sharesOutstanding } = financials.fundamentals ?? {};
+    if (!finite(netIncome) || !positive(sharesOutstanding) || netIncome === 0
+      || !withinServedRatio(step.eps, netIncome / sharesOutstanding, 10)) return null;
+  }
   const served = financials.fundamentals?.eps;
   if (typeof served === "number" && Number.isFinite(served)) {
     const headlineEnd = financials.fundamentals?.trailingPeriodEnd?.slice(0, 10);

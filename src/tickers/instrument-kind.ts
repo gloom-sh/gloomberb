@@ -186,7 +186,7 @@ export function instrumentTypeLabel(
   }
   if (classifyInstrumentType(type) === "perpetual") return "Perpetual futures";
   // A note or fund a source types as a plain share is what its own name says (STPP, "iPath US Treasury Steepener ETN").
-  const named = PLAIN_SHARE_TYPES.has(normalizeInstrumentType(type)) ? EXCHANGE_TRADED_NAMES.find(([pattern]) => pattern.test(name ?? ""))?.[1] : undefined;
+  const named = PLAIN_SHARE_TYPES.has(normalizeInstrumentType(type)) || normalizeInstrumentType(type) === "ETF" ? EXCHANGE_TRADED_NAMES.find(([pattern]) => pattern.test(name ?? ""))?.[1] : undefined;
   if (named) return named;
   const written = type?.trim();
   // Only a code: a type written in words ("Equity Fund") stays as written.

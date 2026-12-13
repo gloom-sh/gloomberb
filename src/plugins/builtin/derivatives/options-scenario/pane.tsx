@@ -40,10 +40,10 @@ import { extendedSession, formatSpotTime, latestOptionSpot } from "../options/mo
 import { useRemoteUiNode } from "../../../../remote/semantic-tree";
 import { buildScenario, currencyLabel, EMPTY_POSITION_TITLE, scenarioCurrency, scenarioDateLabels, scenarioDayText, scenarioValueUnit, UNKNOWN_CURRENCY, type ScenarioLeg, type ScenarioPosition,
   type ScenarioControls, validatePosition } from "./model";
-import { EMPTY_SAVED_STRATEGIES, restoreSavedStrategies, type SavedScenarioStrategy } from "./state";
+import { EMPTY_SAVED_STRATEGIES, restoreSavedStrategies, scenarioVixExpiration, withScenarioLeg, type SavedScenarioStrategy } from "./state";
 import { useScenarioEvidence } from "./evidence";
 import { hedgeStatItems, scenarioHedgeBudget, seededLegQuotes, type HedgeQuote } from "./hedge";
-import { isLiveOptionExpiry, readOptionExpiration } from "../../../../utils/option-expiry";
+import { expiryIsoDate, isLiveOptionExpiry, readOptionExpiration } from "../../../../utils/option-expiry";
 import { parsePublicTickerKey } from "../../../../utils/exchanges";
 import { logFailure } from "../../../../utils/log-failure";
 import { errorMessage } from "../../../../utils/errors";
@@ -75,8 +75,12 @@ export function OptionsScenarioPane({ width, height, focused }: PaneProps) {
   const exchange = listed.exchange || target?.effectiveExchange || undefined;
   // A strategy seeded for an expiry (`OSA SPY --strategy put --expiration 2027-01-15`) opens that expiry's chain.
   const [pickedExpiration, setExpiration] = usePluginPaneState<number | null>("chainExpiration", readOptionExpiration(settings.expiration));
-  // A picked expiry that has since lapsed gives way to the nearest live one, as OMON's does.
-  const expiration = pickedExpiration != null && isLiveOptionExpiry(pickedExpiration, Date.now(), exchange) ? pickedExpiration : null;
+  const [stored, setPosition] = usePluginPaneState<ScenarioPosition | null>("position", null);
+  const currentPosition = stored?.symbol === underlying && (!exchange || stored.exchange === exchange) ? stored : null;
+  const boundExpiry = useMemo(() => underlying === "^VIX" ? scenarioVixExpiration(settings, currentPosition) : null,
+    [underlying, settings, currentPosition]);
+  // Only an unbound picker can roll to the next live expiry.
+  const expiration = boundExpiry ?? (pickedExpiration != null && isLiveOptionExpiry(pickedExpiration, Date.now(), exchange) ? pickedExpiration : null);
   const [tab, setTab] = usePluginPaneState("activeTabId", "payoff");
   const [detail, setDetail] = useState<"chain" | "leg" | "save" | "inputs" | null>(null);
   const [editingLeg, setEditingLeg] = useState<ScenarioLeg | null>(null);
@@ -91,7 +95,9 @@ export function OptionsScenarioPane({ width, height, focused }: PaneProps) {
   const [localError, setLocalError] = useState<string | null>(null);
   const brokerInstrument = target?.instrument ?? null;
   const coverageNote = !brokerInstrument ? optionsListingCoverageTitle(underlying, exchange) : null;
-  const explicitSpot = Number(settings.spot);
+  // An option-chain handoff carries the underlying print. VIX needs the leg's VX price instead.
+  const vixHandoff = underlying === "^VIX" && typeof settings.seedLeg === "string";
+  const explicitSpot = vixHandoff || settings.spot == null || settings.spot === "" ? NaN : Number(settings.spot);
   const loadMarket = useCallback(async (force: boolean, signal: AbortSignal) => (
     // The chain OMON reads for this ticker, from its broker when it is linked to one: one chain, one source, one cache entry.
     loadScenarioMarket({ instrument: { symbol: underlying, exchange, brokerId: brokerInstrument?.brokerId,
@@ -99,23 +105,25 @@ export function OptionsScenarioPane({ width, height, focused }: PaneProps) {
     expiration: expiration ?? undefined, forceRefresh: force, signal })
   ), [underlying, exchange, expiration, brokerInstrument]);
   // Fully specified calculations and screenshot snapshots never need a quote refresh.
-  const needsMarket = !frozen && (!["spot", "rate", "dividendYield"].every((key) => settings[key] != null && settings[key] !== "") || detail === "chain");
+  const needsMarket = !frozen && (vixHandoff || !["spot", "rate", "dividendYield"].every((key) => settings[key] != null && settings[key] !== "") || detail === "chain");
   const resource = useAsyncResource(underlying && needsMarket && displayScope !== null ? loadMarket : null, {
     savedCopy: displayScope === null || brokerInstrument ? null : { key: ["scenario-market", displayScope, underlying, exchange, expiration] },
     shouldSave: (market) => market.spot !== null || market.chain !== null,
   });
   const rawMarket = frozenMarket ?? resource.data;
   const market = rawMarket?.symbol === underlying ? rawMarket : null;
+  const future = market?.modelSpot?.basis === "future" && market.modelSpot.futureExpiry
+    && (boundExpiry == null || market.modelSpot.futureExpiry === expiryIsoDate(boundExpiry)) ? market.modelSpot : null;
   const seeded = useMemo(() => {
     try { return { value: scenarioPositionFromSettings({ ...settings, symbol: underlying, exchange }, market ?? undefined), error: null }; }
     catch (error) { return { value: null, error: errorMessage(error) }; }
   }, [settings, underlying, exchange, market]);
-  const [stored, setPosition] = usePluginPaneState<ScenarioPosition | null>("position", seeded.value);
-  const storedPosition = stored?.symbol === underlying && (!exchange || stored.exchange === exchange) ? stored : seeded.value;
+  // Removing the last leg releases its VX price without reapplying the original seed.
+  const storedPosition = currentPosition?.futureExpiry && !currentPosition.legs.length ? null : currentPosition ?? seeded.value;
   // Following the market marks the position to the live spot and each leg's live midpoint on every applied quote batch.
   const liveStreaming = useLiveStreamingSetting();
   const [followState, setFollow] = usePluginPaneState<boolean | null>("followMarket", null);
-  const follow = !frozen && !frozenMarket && (followState ?? !(settings.spot != null && settings.spot !== "" && typeof settings.seedLeg !== "string"));
+  const follow = underlying !== "^VIX" && !frozen && !frozenMarket && (followState ?? !(settings.spot != null && settings.spot !== "" && typeof settings.seedLeg !== "string"));
   const legSymbols = useMemo(() => new Map((storedPosition?.legs ?? []).flatMap((leg) => {
     const symbol = scenarioLegContractSymbol(underlying, leg, market?.chain);
     return symbol ? [[leg.id, symbol] as const] : [];
@@ -226,17 +234,24 @@ export function OptionsScenarioPane({ width, height, focused }: PaneProps) {
   }, [settings, scenario, market, live]);
   const baseline = (): ScenarioPosition => position ?? { symbol: underlying, exchange,
     currency: scenarioCurrency(settings.currency, market?.currency || ticker?.metadata.currency, exchange ?? market?.exchange),
-    spot: Number.isFinite(explicitSpot) ? explicitSpot : market?.spot ?? NaN,
+    spot: Number.isFinite(explicitSpot) ? explicitSpot : (underlying === "^VIX" ? future?.price : market?.spot) ?? NaN,
+    ...(!Number.isFinite(explicitSpot) && future ? { futureExpiry: future.futureExpiry } : {}),
     rate: settings.rate != null ? Number(settings.rate) / 100 : market?.rate ?? NaN,
-    dividendYield: settings.dividendYield != null ? Number(settings.dividendYield) / 100 : market?.dividendYield ?? NaN,
+    dividendYield: underlying === "^VIX" ? market?.rate ?? NaN : settings.dividendYield != null ? Number(settings.dividendYield) / 100 : market?.dividendYield ?? NaN,
     asOf: settings.asOf ? Date.parse(String(settings.asOf)) : market?.asOf ?? Date.now(), legs: [] };
   // A leg priced off a chain carries the time of its quotes, so the position says which session its entry and IV are from.
   const edit = (leg: ScenarioLeg, quotesAt?: number | null) => {
-    setEditingLeg(leg); setEditingQuotesAt(quotesAt); setDetail(validatePosition({ ...baseline(), legs: [leg] }) ? "inputs" : "leg"); setLocalError(null);
+    const base = baseline();
+    if (underlying === "^VIX" && (base.futureExpiry || quotesAt !== undefined || vixHandoff)
+      && (base.futureExpiry ?? future?.futureExpiry) !== expiryIsoDate(leg.expiration)) {
+      setLocalError("No matching VX future for this expiry at the option quote time");
+      return;
+    }
+    setEditingLeg(leg); setEditingQuotesAt(quotesAt); setDetail(validatePosition({ ...base, legs: [leg] }) ? "inputs" : "leg"); setLocalError(null);
   };
   const addTyped = () => {
     const base = baseline();
-    const expiration = base.legs[0]?.expiration ?? Math.floor(Date.parse(dateLabel((Number.isFinite(base.asOf) ? base.asOf : Date.now()) + 30 * 86_400_000)) / 1000);
+    const expiration = base.legs[0]?.expiration ?? readOptionExpiration(base.futureExpiry) ?? Math.floor(Date.parse(dateLabel((Number.isFinite(base.asOf) ? base.asOf : Date.now()) + 30 * 86_400_000)) / 1000);
     edit({ id: crypto.randomUUID(), side: "call", quantity: 1, strike: base.spot, expiration, price: 0, volatility: .25, multiplier: 100 });
   };
   useEffect(() => {
@@ -340,10 +355,10 @@ export function OptionsScenarioPane({ width, height, focused }: PaneProps) {
   // An extended-session print carries its own time in the stamp.
   const spotObservedAt = market?.modelSpot?.basis === "close" ? market.modelSpot.observedAt : (position?.asOf ?? Date.now());
   const spotStamp = position && spotBasis && spotBasis !== "last price" ? scenarioSpotStamp(spotBasis, spotObservedAt) : null;
-  const spotText = position ? `spot ${money(position.spot)}${spotStamp ? ` ${spotStamp}` : ""}` : "";
+  const spotText = future && position ? `${future.futureSymbol} ${position.spot.toFixed(4)} pts` : position ? `spot ${money(position.spot)}${spotStamp ? ` ${spotStamp}` : ""}` : "";
   const spotTimed = !!spotStamp && spotStamp !== spotBasis;
   // A narrow row keeps the spot and its time before the rest.
-  const shortSpotText = position ? `spot ${money(position.spot)} · ${formatSpotTime(live?.observedAt ?? position.asOf)}` : "";
+  const shortSpotText = future ? spotText : position ? `spot ${money(position.spot)} · ${formatSpotTime(live?.observedAt ?? position.asOf)}` : "";
   const liveObservedStamp = live
     ? (readerDate(live.observedAt) === readerDate(Date.now())
       ? formatReaderClockLabel(live.observedAt, true)
@@ -386,8 +401,8 @@ export function OptionsScenarioPane({ width, height, focused }: PaneProps) {
     { id: "pnl", label: "P&L", value: money(scenario.valuation.pnl), detail: valueUnit,
       tone: cents(scenario.valuation.pnl) >= 0 ? "positive" : "negative" },
     // A spot other than the last price says what it is: the one the quote mids imply, or a typed what-if.
-    { id: "spot", label: "Spot", value: money(scenario.position.spot),
-      detail: spotBasis === "implied by option quotes" ? earlierSession ? "implied · earlier option session" : "per share, implied" : spotBasis === "typed" ? "per share, typed"
+    { id: "spot", label: future ? "Future" : "Spot", value: future ? scenario.position.spot.toFixed(4) : money(scenario.position.spot),
+      detail: future ? `${future.futureSymbol} · pts` : spotBasis === "implied by option quotes" ? earlierSession ? "implied · earlier option session" : "per share, implied" : spotBasis === "typed" ? "per share, typed"
         : spotTimed ? spotStamp : "per share",
       // The band keeps its columns: the stamp's day, its time, then the basis give way first.
       ...(spotTimed ? { detailVariants: [...scenarioSpotStampVariants(spotBasis!, spotObservedAt), spotBasis!] } : {}) },
@@ -406,7 +421,7 @@ export function OptionsScenarioPane({ width, height, focused }: PaneProps) {
   const collarItems = collar ? collarStatItems(collar) : [];
   const quoteItems: StatItem[] = quoteTime === undefined ? [] : [
     { id: "option-quotes", label: "Option quotes", value: scenarioQuoteTime(quoteTime) },
-    { id: "underlying-quote", label: "Underlying quote", value: scenarioQuoteTime(market?.modelSpot?.basis === "close" ? market.modelSpot.observedAt : (live?.observedAt ?? market?.underlyingQuote?.lastUpdated)) },
+    { id: "underlying-quote", label: "Underlying quote", value: scenarioQuoteTime(market?.modelSpot && market.modelSpot.basis !== "last" ? market.modelSpot.observedAt : (live?.observedAt ?? market?.underlyingQuote?.lastUpdated)) },
     ...(impliedEntry != null ? [{ id: "implied-entry", label: "Implied entry spot", value: money(impliedEntry), detail: "earlier option session" }] : []),
     ...(scenario?.position.unhedgedShares ? [{ id: "odd-lot", label: "Unhedged odd lot", value: `${scenario.position.unhedgedShares} shares` }] : []),
   ];
@@ -422,7 +437,7 @@ export function OptionsScenarioPane({ width, height, focused }: PaneProps) {
   const statContent = Object.entries(statSections).map(([id, items]) => items.length ? <StatGrid key={id} items={items} width={width} /> : null);
   const legColumns: DataTableColumn[] = [{ id: "quantity", label: "Contracts", width: 10, align: "right" },
     { id: "side", label: "Option", width: 7, align: "left" }, { id: "strike", label: "Strike", width: 11, align: "right" },
-    { id: "expiration", label: "Expiry", width: 12, align: "left" }, { id: "price", label: "Entry / share", width: 14, align: "right" },
+    { id: "expiration", label: "Expiry", width: 12, align: "left" }, { id: "price", label: future ? "Entry (pts)" : "Entry / share", width: 14, align: "right" },
     { id: "volatility", label: "IV %", width: 9, align: "right" }, { id: "multiplier", label: "Units", width: 7, align: "right" }];
   const activeContent = scenario && tab === "payoff" ? <ScenarioPayoffChart scenario={scenario} width={width} height={bodyHeight} focused={tabsFocused} session={valuedSession} />
     // Valuation dates in time order across the spot rows.
@@ -434,7 +449,7 @@ export function OptionsScenarioPane({ width, height, focused }: PaneProps) {
         setGridSort((current) => nextHeaderSort(current, id));
       }}
       emptyStateTitle="No scenario values." getItemKey={(row) => `${row.landmark ?? "step"}:${row.spot}`}
-      columns={[{ id: "spot", label: `Spot ${position?.currency ?? ""}`, width: 14, align: "right" }, { id: "move", label: "Move %", width: 10, align: "right" },
+      columns={[{ id: "spot", label: future ? "VX (pts)" : `Spot ${position?.currency ?? ""}`, width: 14, align: "right" }, { id: "move", label: "Move %", width: 10, align: "right" },
         { id: "mark", label: "", width: 10, align: "left" },
         ...scenarioDateLabels(scenario.dates).map((label, i) => ({
           id: String(i),
@@ -495,7 +510,7 @@ export function OptionsScenarioPane({ width, height, focused }: PaneProps) {
   const chainDetail = <>
     <QueryBar width={width} filters={[{ id: "expiry", label: "Expiry", controlRef: chainExpiryControl,
       value: String(expiration ?? market?.chain?.calls[0]?.expiration ?? market?.chain?.puts[0]?.expiration ?? ""),
-      options: (market?.expirationDates ?? []).map((date) => ({ value: String(date), label: dateLabel(date * 1000) })),
+      options: (market?.expirationDates ?? []).filter((date) => boundExpiry == null || expiryIsoDate(date) === expiryIsoDate(boundExpiry)).map((date) => ({ value: String(date), label: dateLabel(date * 1000) })),
       onChange: (value: string) => setExpiration(Number(value)) }]} />
     <PaneStatusBody loading={!!resource.loading && !chainRows.length} error={!chainRows.length ? resource.error : null}
       empty={!resource.loading && !chainRows.length} emptyTitle={coverageNote ?? undefined} subject="option chain">
@@ -520,13 +535,12 @@ export function OptionsScenarioPane({ width, height, focused }: PaneProps) {
       detailTitle={detail === "chain" ? "Choose contract" : detail === "leg" ? "Position leg" : detail === "save" ? "Save strategy" : "Scenario inputs"}
       detailContent={detail === "chain" ? chainDetail : detail === "leg" && editingLeg ? <ScenarioLegEditor key={editingLeg.id}
         leg={editingLeg} focused={focused} width={width} onCancel={() => { setDetail(null); setEditingLeg(null); }} onSave={(leg) => {
+          const current = withScenarioLeg(baseline(), leg);
           // A typed volatility is an assumption: the scenario stops following the market.
           if (live && Math.abs(leg.volatility - editingLeg.volatility) > 1e-12) setFollow(false);
-          const current = baseline();
-          const legs = current.legs.some((entry) => entry.id === leg.id) ? current.legs.map((entry) => entry.id === leg.id ? leg : entry) : [...current.legs, leg];
           // The position values at its own spot and time; the chain's quote time shows beside the underlying's, so a roll from an earlier session is said.
           const quotesAt = current.optionQuotesAt === undefined && editingQuotesAt !== undefined ? { optionQuotesAt: editingQuotesAt } : {};
-          setPosition({ ...current, ...quotesAt, legs }); setSelectedId(leg.id); setDetail(null); setEditingLeg(null); setLocalError(null);
+          setPosition({ ...current, ...quotesAt }); setSelectedId(leg.id); setDetail(null); setEditingLeg(null); setLocalError(null);
         }} /> : detail === "save" ? <ScenarioSaveForm focused={focused} onSave={save} onCancel={() => { setDetail(null); setEditingLeg(null); }} />
         : detail === "inputs" ? <ScenarioInputsForm position={baseline()} controls={controls} focused={focused} width={width}
           onCancel={() => { setDetail(null); setEditingLeg(null); }} onSave={(position, controls) => {

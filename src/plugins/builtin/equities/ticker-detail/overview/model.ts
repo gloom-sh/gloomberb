@@ -242,6 +242,7 @@ export function buildOverviewStats({
   boardLot = null,
   today,
   dividend,
+  isNote = false,
   bond = null,
   runway = null,
   trailingEpsYear,
@@ -277,6 +278,7 @@ export function buildOverviewStats({
   today?: string;
   /** The history the dividend yield reads (useOverviewDividend): a trailing one is measured from its cash, a forward one stops with it; without it the yield stands. */
   dividend?: OverviewDividendState;
+  isNote?: boolean;
   /**
    * A bond fund's SEC yield, yield to worst and duration: its yield is then a
    * distribution yield, not its SEC yield, which follows it with its date.
@@ -434,9 +436,9 @@ export function buildOverviewStats({
     });
   }
   // A trailing yield as DVD measures it from the cash history, once that is read.
-  const dividendYield = listingDividendYield(quote, fundamentals, dividend?.actions);
+  const dividendYield = isNote ? null : listingDividendYield(quote, fundamentals, dividend?.actions);
   // A dividend that stopped has no forward yield, and its last ex-date is when it was last paid.
-  const lapse = dividend?.lapse ?? null;
+  const lapse = isNote ? null : dividend?.lapse ?? null;
   // A bond fund pays distributions, and its yield on them is not the SEC yield after it.
   const kind = bond ? "Dist" : "Div";
   const notSec = bond ? { detail: ["not SEC yield", "not SEC"] } : {};

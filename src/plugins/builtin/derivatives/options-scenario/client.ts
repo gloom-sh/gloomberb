@@ -1,3 +1,4 @@
+import { loadFuturesCurve } from "../../commodities/futures-curve/client";
 import { apiClient } from "../../../../api-client";
 import { entryFailedTransiently, getSharedMarketDataCoordinator, MarketDataCoordinator, resolveEntryValue } from "../../../../market-data/coordinator";
 import type { InstrumentRef, OptionsRequest } from "../../../../market-data/request-types";
@@ -17,7 +18,7 @@ import { optionExpirationClose, parseLegs, scenarioCurrency, validatePosition, t
 import { loadModelDividendYield, type ModelDividendYield } from "../../../../market-data/model-dividend-yield";
 import { atRegularSessionPrice } from "../../../../market-data/quotes/regular-session-valuation";
 import { abortable, abortError } from "../../../../utils/async-deadline";
-import { extendedSession, latestOptionSpot, modelSpotStamp, modelSpotStampVariants, optionModelSpot, type OptionModelSpot } from "../options/model-spot";
+import { extendedSession, latestOptionSpot, modelSpotStamp, modelSpotStampVariants, isVixOptionUnderlying, optionChainValuationTime, optionModelSpot, vixOptionModelSpot, type OptionModelSpot } from "../options/model-spot";
 import { isOptionsChainEntryStale } from "../../shared/volatility/option-snapshot";
 import { isUsOptionsClosed } from "../../shared/volatility/live-session";
 import { errorMessage } from "../../../../utils/errors";
@@ -73,6 +74,7 @@ export interface ScenarioLoaderDependencies {
    * answers, joining a refresh already running (`MarketDataCoordinator.loadOptions`).
    */
   loadOptions(request: OptionsRequest, options?: { forceRefresh?: boolean; current?: boolean }): Promise<QueryEntry<OptionsChain>>;
+  loadVxCurve?: typeof loadFuturesCurve;
   loadYieldCurve(): Promise<YieldPoint[]>;
   /** The distribution history, read when the fundamentals state no dividend yield or a forward one that may have stopped. */
   loadCorporateActions?(instrument: InstrumentRef): Promise<CorporateActionsData | null>;
@@ -89,6 +91,7 @@ export function createScenarioDependencies(
     loadQuote: (instrument, options) => coordinator?.loadQuote(instrument, options) ?? unavailable(),
     loadSnapshot: (instrument, options) => coordinator?.loadSnapshot(instrument, options) ?? unavailable(),
     loadOptions: (request, options) => coordinator?.loadOptions(request, options) ?? unavailable(),
+    loadVxCurve: loadFuturesCurve,
     loadYieldCurve: () => cloudApi.getCloudYieldCurve(),
     loadCorporateActions: (instrument) => coordinator?.loadCorporateActions(instrument) ?? unavailable(),
   };
@@ -115,6 +118,8 @@ export async function loadScenarioMarket(
   if (request.signal?.aborted) throw abortError(CANCELLED);
   const now = dependencies.now?.() ?? Date.now();
   const symbol = request.instrument.symbol.trim().toUpperCase();
+  // A typed VIX leg needs its own chain timestamp as well as its own future.
+  if (isVixOptionUnderlying(symbol) && request.rateExpiration != null) request = { ...request, expiration: request.rateExpiration };
   const options = { forceRefresh: request.forceRefresh };
   // A chain past its stale time is read again before it is valued, never stood in while the app reads it in the background.
   const chainOptions = { ...options, current: true };
@@ -123,14 +128,16 @@ export async function loadScenarioMarket(
   const coverageTitle = !request.instrument.instrument ? optionsListingCoverageTitle(symbol, exchange) : null;
   // An expiry whose last session has closed has no chain: the default one lists the live expiries to name instead.
   const expired = request.expiration != null && !isLiveOptionExpiry(request.expiration, now, exchange);
+  const vix = isVixOptionUnderlying(symbol);
   const settled = await abortable(Promise.allSettled([
     dependencies.loadQuote(request.instrument, options),
-    dependencies.loadSnapshot(request.instrument, options),
+    vix ? null : dependencies.loadSnapshot(request.instrument, options),
     coverageTitle ? null : dependencies.loadOptions({ instrument: request.instrument, expirationDate: expired ? undefined : request.expiration }, chainOptions),
     dependencies.loadYieldCurve(),
+    vix ? dependencies.loadVxCurve?.("VX", request.forceRefresh) : null,
   ]), request.signal, CANCELLED);
   if (request.signal?.aborted) throw abortError(CANCELLED);
-  const [quoteResult, financialsResult, chainResult, curveResult] = settled;
+  const [quoteResult, financialsResult, chainResult, curveResult, vxResult] = settled;
   const entry = <T>(result: PromiseSettledResult<QueryEntry<T> | null>, label: string): QueryEntry<T> | null => {
     if (result.status === "rejected") { warnings.push(`${label}: ${errorMessage(result.reason)}`); return null; }
     if (result.value?.error) warnings.push(`${label}: ${result.value.error.message}`);
@@ -153,14 +160,14 @@ export async function loadScenarioMarket(
   const stated = rawStated
     ? atRegularSessionPrice({ quote: (quoteCurrent ? quote : financials?.quote) ?? undefined, fundamentals: rawStated }).fundamentals
     : null;
-  const dividend = await loadModelDividendYield(stated, symbol,
+  const dividend = vix ? null : await loadModelDividendYield(stated, symbol,
     dependencies.loadCorporateActions ? () => dependencies.loadCorporateActions!(request.instrument) : null,
     { now, signal: request.signal }).catch((error: unknown) => {
     if (request.signal?.aborted) throw abortError(CANCELLED);
     throw error;
   });
   if (request.signal?.aborted) throw abortError(CANCELLED);
-  if (!dividend) warnings.push("Dividend yield unavailable; supply an explicit assumption");
+  if (!vix && !dividend) warnings.push("Dividend yield unavailable; supply an explicit assumption");
   let chainRejection: unknown = chainResult.status === "rejected" ? chainResult.reason ?? new Error("Options chain read failed") : undefined;
   let chainEntry = entry(chainResult, "Options chain");
   let chain = chainEntry ? resolveEntryValue(chainEntry) : null;
@@ -219,18 +226,24 @@ export async function loadScenarioMarket(
   else if (isOptionsChainEntryStale(chainEntry, chain, now, request.instrument.exchange, sessionInstrument)) warnings.push("Options chain is stale");
   const optionsClosed = isUsOptionsClosed(now, request.instrument.exchange, chain?.venue, sessionInstrument);
   let modelSpot = quoteCurrent ? optionModelSpot(quote, chain, now, request.instrument.exchange, sessionInstrument) : null;
-  let spot: number | null = modelSpot ? modelSpot.price : (quoteCurrent ? latestOptionSpot(quote!).price : null);
+  if (vix) {
+    const expiry = request.rateExpiration ?? listedExpiration ?? chain?.calls[0]?.expiration ?? chain?.puts[0]?.expiration;
+    modelSpot = vixOptionModelSpot(null, expiry ?? null, vxResult.status === "fulfilled" ? vxResult.value : null,
+      optionChainValuationTime(chain, now, exchange, sessionInstrument));
+    if (!modelSpot) warnings.push("No VX future matched to this expiry at the option quote time");
+  }
+  let spot: number | null = vix ? modelSpot?.price ?? null : modelSpot ? modelSpot.price : (quoteCurrent ? latestOptionSpot(quote!).price : null);
   // Outside the regular US options session, never silently substitute an extended-hours underlying print.
-  if (optionsClosed && modelSpot?.basis !== "close" && (modelSpot?.session != null || (quoteCurrent && extendedSession(quote!) != null))) {
+  if (!vix && optionsClosed && modelSpot?.basis !== "close" && (modelSpot?.session != null || (quoteCurrent && extendedSession(quote!) != null))) {
     modelSpot = null;
     spot = null;
     warnings.push("US options are closed and no regular-session close is available; extended-hours print not substituted");
   }
   const closedBasis = optionsClosed && modelSpot?.basis === "close";
-  const asOf = closedBasis ? modelSpot!.valuationTime
+  const asOf = closedBasis || modelSpot?.basis === "future" ? modelSpot!.valuationTime
     : optionsClosed ? (alignedOptionQuoteTime(chain, modelSpot) ?? (quoteCurrent && positive(quote!.lastUpdated) ? quote!.lastUpdated : now))
     : (quoteCurrent && positive(quote!.lastUpdated) ? quote!.lastUpdated : now);
-  const rateExpiration = request.rateExpiration ?? (expired ? undefined : request.expiration) ?? expirationDates[0];
+  const rateExpiration = request.rateExpiration ?? listedExpiration ?? chain?.calls[0]?.expiration ?? chain?.puts[0]?.expiration ?? expirationDates[0];
   const curve = curveResult.status === "fulfilled" ? curveResult.value : [];
   if (curveResult.status === "rejected") warnings.push(`Treasury: ${errorMessage(curveResult.reason)}`);
   const rate = surfaceTreasuryRate(curve, rateExpiration == null ? NaN : daysToExpiryFrom(rateExpiration, asOf) / 365);
@@ -310,9 +323,13 @@ export function scenarioSpotBasis(
   position: Pick<ScenarioPosition, "spot" | "legs">,
   market: Pick<ScenarioMarketSnapshot, "spot" | "underlyingQuote" | "modelSpot" | "optionsClosed"> | null | undefined,
 ): string {
-  if (supplied(settings.spot)) return "typed";
+  if (supplied(settings.spot) && !(market?.modelSpot?.basis === "future" && settings.seedLeg)) return "typed";
   const marketSpot = market?.spot;
   if (marketSpot == null) return "input";
+  if (market?.modelSpot?.basis === "future") {
+    return position.legs.every((leg) => expiryIsoDate(leg.expiration) === market.modelSpot?.futureExpiry)
+      ? `${market.modelSpot.futureSymbol} future` : "input";
+  }
   if (market?.modelSpot?.basis === "close") return "regular close";
   if (market?.optionsClosed) return "last price";
   if (position.legs.some((leg) => leg.volatilitySource === "mid") && cents(marketSpot) !== cents(position.spot)) return "implied by option quotes";
@@ -397,7 +414,9 @@ export function scenarioPositionFromSettings(
   const rateValue = numericSetting(settings, "rate");
   const dividendValue = numericSetting(settings, "dividendYield");
   const rate = rateValue == null ? market?.rate : rateValue / 100;
-  const dividendYield = dividendValue == null ? market?.dividendYield : dividendValue / 100;
+  // Black-76 in the shared spot pricer. Carry must follow even a typed rate override.
+  const vix = isVixOptionUnderlying(symbol);
+  const dividendYield = vix ? rate : dividendValue == null ? market?.dividendYield : dividendValue / 100;
   const legText = typeof settings.legs === "string" ? settings.legs : "";
   let legs = legText.trim() ? parseLegs(legText) : [];
   const strike = numericSetting(settings, "strike");
@@ -427,6 +446,7 @@ export function scenarioPositionFromSettings(
   if (!legs.length && supplied(settings.strategy)) {
     if (!isScenarioStrategy(settings.strategy)) throw new Error("strategy must be vertical, straddle, put, csp or collar");
     if (!market?.chain || market.warnings.includes("Options chain is stale")) throw seedChainError(market);
+    if (vix && market.modelSpot?.basis !== "future") throw new Error("No matching VX future for this expiry at the option quote time");
     if (spot == null) throw new Error("A current underlying price or explicit --spot is required");
     // Leg IVs are solved at the market's own spot and time, never at a what-if override.
     const pricing = market.spot != null && rate != null
@@ -454,13 +474,16 @@ export function scenarioPositionFromSettings(
     // last print can sit away from it when the quotes are older (the close's
     // chain against an after-hours print), so the origin starts there and the
     // print is a what-if from it. A typed spot is a what-if and is kept.
-    if (legs.length && seeded.parity && rate != null && dividendYield != null) {
+    if (!vix && legs.length && seeded.parity && rate != null && dividendYield != null) {
       const implied = seeded.parity.forward * Math.exp(-(rate - dividendYield) * seeded.parity.daysToExpiry / 365);
       shareEntry = implied;
       if (whatIfSpot == null) spot = implied;
     }
   }
   if (!legs.length && stockOnlyExpiry == null) return null;
+  const needsFuture = vix && (whatIfSpot == null || optionQuotesAt !== undefined);
+  const futureExpiry = needsFuture && market?.modelSpot?.basis === "future" ? market.modelSpot.futureExpiry : undefined;
+  if (needsFuture && !futureExpiry) throw new Error("No matching VX future for this expiry at the option quote time");
   if (spot == null) throw new Error("A current underlying price or explicit --spot is required");
   if (rate == null) throw new Error("Treasury rate unavailable; supply --rate as an annual percentage");
   if (dividendYield == null) throw new Error("Dividend yield unavailable; supply --dividend-yield as an annual percentage");
@@ -472,7 +495,7 @@ export function scenarioPositionFromSettings(
     symbol, exchange: exchange ?? market?.exchange,
     currency,
     spot, rate, dividendYield, asOf: dateSetting(settings, "asOf") ?? market?.asOf ?? Date.now(), legs,
-    optionQuotesAt, unhedgedShares, stockOnlyExpiry,
+    optionQuotesAt, unhedgedShares, stockOnlyExpiry, ...(futureExpiry ? { futureExpiry } : {}),
     ...(heldShares ? { underlying: { quantity: heldShares, price: shareEntry ?? spot } } : {}),
   };
   const error = validatePosition(position);
@@ -501,7 +524,7 @@ export function alignedOptionQuoteTime(
 function isClosedOptionsSnapshot(
   market: Pick<ScenarioMarketSnapshot, "optionsClosed" | "modelSpot"> | null | undefined,
 ): boolean {
-  return market?.optionsClosed === true || market?.modelSpot?.basis === "close";
+  return market?.modelSpot?.basis === "future" || market?.optionsClosed === true || market?.modelSpot?.basis === "close";
 }
 
 function seedCurrency(chain: OptionsChain, legs: ScenarioLeg[], quoteCurrency: string, exchange?: string, requested?: unknown): string {
@@ -755,9 +778,10 @@ export function seedScreenPosition(
   const chain = merged ?? market.chain;
   if (market.spot == null) throw new Error("A current underlying price is required");
   if (market.rate == null) throw new Error("Choosing legs by delta needs the Treasury rate");
-  if (market.dividendYield == null) throw new Error("Dividend yield unavailable");
+  const carry = market.modelSpot?.basis === "future" ? market.rate : market.dividendYield;
+  if (carry == null) throw new Error("Dividend yield unavailable");
   const pricing = {
-    spot: market.spot, asOf: market.asOf, rate: market.rate, dividendYield: market.dividendYield,
+    spot: market.spot, asOf: market.asOf, rate: market.rate, dividendYield: carry,
     closedBasis: isClosedOptionsSnapshot(market),
   };
   const quoted = quoteStrategyChain(chain, market.spot, pricing);

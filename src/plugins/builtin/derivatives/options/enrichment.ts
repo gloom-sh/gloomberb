@@ -47,6 +47,7 @@ export function useOptionsEnrichment(input: {
   expiration: number | undefined;
   selectedEntry: QueryEntry<OptionsChain> | null;
   catalogue: readonly number[];
+  future?: string;
   spot: number | undefined;
   spotAsOf?: string | number | null;
   /** The selected chain with streamed quotes applied, when any streamed. */
@@ -61,7 +62,9 @@ export function useOptionsEnrichment(input: {
   // Track the accepted response and health, never that object's identity.
   const entry = input.selectedEntry;
   // Starting a refresh is not a new observation; wait for response or health to change.
-  const entryKey = JSON.stringify([entry?.responseSequence, entry?.fetchedAt,
+  // A matching future can arrive after the chain. Refit the straddle when
+  // the reference changes, without refetching on every cash spot tick.
+  const entryKey = JSON.stringify([input.future, input.future ? input.spot : null, entry?.responseSequence, entry?.fetchedAt,
     entry?.staleAt, entry?.error, entry?.data?.asOf, entry?.lastGoodData?.asOf,
     entry?.data != null, entry?.lastGoodData != null,
     entry?.staleAt != null && entry.staleAt <= Date.now()]);

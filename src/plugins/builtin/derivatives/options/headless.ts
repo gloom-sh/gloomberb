@@ -170,6 +170,8 @@ function spotSummaryEntry(
   instrumentType: string | undefined,
   modelSpot: OptionModelSpot | null,
 ): HeadlessPaneEntry {
+  if (modelSpot?.basis === "future") return { key: "spot", label: modelSpot.futureSymbol ?? "VX",
+    value: modelSpot.price, unit: "pts", formatted: `${modelSpot.price.toFixed(4)} pts` };
   if (!quote || !Number.isFinite(quote.price)) {
     return { key: "spot", label: "Spot", value: null, formatted: MISSING_VALUE };
   }
@@ -712,7 +714,7 @@ export const optionsHeadless: HeadlessPaneDefinition<"bundle"> = {
     const sections: HeadlessBundleSection[] = [
       {
         title: "Summary",
-        entries: summaryEntries({ quote, instrumentType, modelSpot, summary, enrichment, currency, ivRank }),
+        entries: summaryEntries({ quote, instrumentType, modelSpot, summary, enrichment, currency: isVixOptions ? "pts" : currency, ivRank }),
       },
       {
         title: "Chain",

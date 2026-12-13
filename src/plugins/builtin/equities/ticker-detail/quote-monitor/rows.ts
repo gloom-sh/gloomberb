@@ -27,7 +27,8 @@ function quoteAmount(value: unknown, row: Record<string, unknown>, signed = fals
   if (typeof value !== "number" || !Number.isFinite(value)) return MISSING_VALUE;
   const currency = typeof row.currency === "string" && row.currency.trim() ? row.currency : undefined;
   const base: MarketFormatOptions = { assetCategory: typeof row.instrumentType === "string" ? row.instrumentType : undefined,
-    priceBasis: row.priceBasis === "per-unit" || row.priceBasis === "percent-of-par" ? row.priceBasis : undefined };
+    priceBasis: row.priceBasis === "per-unit" || row.priceBasis === "percent-of-par" || row.priceBasis === "points"
+      || row.priceBasis === "thirty-seconds" ? row.priceBasis : undefined };
   // Par quotes keep two decimals; money pads to its currency's minor unit (none for JPY).
   const options = base.priceBasis === "percent-of-par" ? { ...base, minimumFractionDigits: 2 } : withCurrencyMinorDigits(base, currency);
   // A currency pair's move is written at the pair's precision, as its price is (-$0.00108 on EUR/USD 1.16023).
@@ -37,7 +38,7 @@ function quoteAmount(value: unknown, row: Record<string, unknown>, signed = fals
   const amount = currency
     ? formatMarketPriceWithCurrency(value, currency, options)
     : formatMarketPrice(value, options);
-  return amount === MISSING_VALUE ? amount : `${signed && value >= 0 ? "+" : ""}${amount}`;
+  return amount === MISSING_VALUE ? amount : `${signed && value >= 0 ? "+" : ""}${amount}${base.priceBasis === "points" ? " pts" : ""}`;
 }
 
 function percentCell(value: unknown): string {

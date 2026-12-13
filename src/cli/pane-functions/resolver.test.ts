@@ -1088,12 +1088,12 @@ test("FA quarterly CSV drops heading-only section rows while text keeps them, an
   expect(exportedLines).toContain("Gross Margin (%)");
   expect(exportedLines).toContain("Avg Diluted Shares (mn)");
 
-  // Index Buzz empty state displays plain ^GDAXI and states not covered by CN.
+  // Index Buzz empty state displays the public symbol and uses the same language as equities.
   const daxCopy = tickerNewsEmptyCopy(
     { metadata: { ticker: "^GDAXI:XETRA", exchange: "XETRA", assetCategory: "INDEX" } as never },
     "", 0, 0,
   );
-  expect(daxCopy).toEqual({ title: "No news for ^GDAXI", hint: "^GDAXI is not covered by CN." });
+  expect(daxCopy).toEqual({ title: "No news for ^GDAXI", hint: "Stories appear as sources publish them." });
   const stockCopy = tickerNewsEmptyCopy(
     { metadata: { ticker: "VOW3:XETRA", exchange: "XETRA", assetCategory: "EQUITY" } as never },
     "", 0, 0,

@@ -262,14 +262,18 @@ function chartBarsNotice(
     const startDate = new Date(start);
     const rawVenue = bars.timeBasis?.exchange;
     const venue = rawVenue && usIndexPublisherMarket(rawVenue) ? "NYSE" : rawVenue;
+    // A generic can be stamped with the last settlement in the period.
+    // The period label and completion check both need its first day.
+    if (size === "1wk") startDate.setUTCDate(startDate.getUTCDate() - (startDate.getUTCDay() + 6) % 7);
+    else startDate.setUTCDate(1);
     const startDay = startDate.toISOString().slice(0, 10);
     const forming = venue
       ? barPeriodToDate(startDay, period, venue, now) != null
       : size === "1wk"
-        ? now < start + 5 * 86_400_000
+        ? now < startDate.getTime() + 5 * 86_400_000
         : startDate.getUTCFullYear() === new Date(now).getUTCFullYear() && startDate.getUTCMonth() === new Date(now).getUTCMonth();
     const volume = forming && newest.volume != null && newest.volume > 0;
-    return `${range} of ${name} bars; the newest is the ${period} of ${day(start)}${forming ? ", to date" : ""}${volume ? `, its volume that ${period}'s so far` : ""}.`;
+    return `${range} of ${name} bars; the newest is the ${period} of ${day(startDate.getTime())}${forming ? ", to date" : ""}${volume ? `, its volume that ${period}'s so far` : ""}.`;
   }
   if (size === "1d") return `${range} of daily bars; the newest is ${day(start)}.`;
   return `${range} of ${name} bars; the newest starts ${formatReaderMoment(start, 0)}.`;

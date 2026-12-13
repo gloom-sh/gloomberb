@@ -1,6 +1,7 @@
 import { daysToExpiryFrom, valueOption, type OptionValuation } from "../../shared/volatility";
 import { isFiniteNumber } from "../../../../utils/guards";
-import { isUsListingExchange } from "../../../../utils/exchanges";
+import { expiryIsoDate } from "../../../../utils/option-expiry";
+import { isUsListingExchange, parsePublicTickerKey } from "../../../../utils/exchanges";
 import { formatDay, type DayCellForm } from "../../../../utils/day-format";
 
 /** What the pane says before any leg is added. */
@@ -46,6 +47,8 @@ export interface ScenarioPosition {
   exchange?: string;
   currency: string;
   spot: number;
+  /** Calendar date of the VX price used to seed this position, retained across edits and saves. */
+  futureExpiry?: string;
   rate: number;
   dividendYield: number;
   /** Valuation origin in Unix milliseconds. */
@@ -146,12 +149,20 @@ export function validateScenarioInputs(position: ScenarioPosition): string | nul
     if (!isFiniteNumber(underlying.price) || underlying.price < 0) return "Share entry price must be nonnegative.";
     if (!Number.isFinite(underlying.price * underlying.quantity)) return "Shares exceed model precision.";
   }
+  const vix = parsePublicTickerKey(position.symbol).symbol === "^VIX";
   const ids = new Set<string>();
   for (const [index, leg] of position.legs.entries()) {
     const problem = legProblem(leg);
     if (problem) return `Leg ${index + 1}: ${problem}`;
     if (ids.has(leg.id)) return "Leg ids must be unique.";
     ids.add(leg.id);
+    if (vix) {
+      const expiry = expiryIsoDate(leg.expiration);
+      if (expiry !== expiryIsoDate(position.legs[0]!.expiration)) return "VIX expiries use different VX futures. Value one expiry at a time.";
+      if (position.futureExpiry !== undefined && expiry !== position.futureExpiry) {
+        return `The VX future is for ${position.futureExpiry}. Choose a leg with that expiry.`;
+      }
+    }
     // Current spot cannot stand in for a settlement observed before the origin.
     if (optionExpirationClose(leg.expiration) < position.asOf) {
       return `Leg ${index + 1} has expired; remove it or use an as-of date before its close.`;
@@ -239,25 +250,27 @@ export function parseLegs(text: string): ScenarioLeg[] {
   if (typeof text !== "string" || !text.trim()) throw new Error("Add at least one option leg.");
   const entries = text.split(";");
   if (entries.length > MAX_SCENARIO_LEGS) throw new Error(`A position supports up to ${MAX_SCENARIO_LEGS} legs.`);
-  return entries.map((entry, index) => {
-    const fields = entry.split(",").map((field) => field.trim());
-    if (fields.length < 6 || fields.length > 7) throw new Error(`Leg ${index + 1} needs side,strike,date,quantity,price,iv[,multiplier].`);
-    const [side, strike, date, quantity, price, volatility, multiplier] = fields;
-    if (side !== "call" && side !== "put") throw new Error(`Leg ${index + 1}: Side must be call or put.`);
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(date!)) throw new Error(`Leg ${index + 1}: Use an expiration date in YYYY-MM-DD form.`);
-    const expirationMs = Date.parse(`${date}T00:00:00.000Z`);
-    if (!validDate(expirationMs) || new Date(expirationMs).toISOString().slice(0, 10) !== date) {
-      throw new Error(`Leg ${index + 1}: Expiration date is invalid.`);
-    }
-    if (!/^[+-]?\d+$/.test(quantity!)) throw new Error(`Leg ${index + 1}: Quantity must be a nonzero integer.`);
-    const leg: ScenarioLeg = { id: `leg-${index + 1}`, side, strike: parseScenarioNumber(strike, "Strike"),
-      expiration: expirationMs / 1000, quantity: Number(quantity), price: parseScenarioNumber(price, "Entry price"),
-      volatility: parseScenarioNumber(volatility, "Volatility") / 100,
-      multiplier: multiplier === undefined ? 100 : parseScenarioNumber(multiplier, "Multiplier") };
-    const problem = legProblem(leg);
-    if (problem) throw new Error(`Leg ${index + 1}: ${problem}`);
-    return leg;
-  });
+  return entries.map((entry, index) => parseScenarioLegFields(entry.split(",").map((field) => field.trim()), index));
+}
+
+/** The editor passes separate fields so a locale decimal can never change the leg layout. */
+export function parseScenarioLegFields(fields: string[], index = 0): ScenarioLeg {
+  if (fields.length < 6 || fields.length > 7) throw new Error(`Leg ${index + 1} needs side,strike,date,quantity,price,iv[,multiplier].`);
+  const [side, strike, date, quantity, price, volatility, multiplier] = fields;
+  if (side !== "call" && side !== "put") throw new Error(`Leg ${index + 1}: Side must be call or put.`);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date!)) throw new Error(`Leg ${index + 1}: Use an expiration date in YYYY-MM-DD form.`);
+  const expirationMs = Date.parse(`${date}T00:00:00.000Z`);
+  if (!validDate(expirationMs) || new Date(expirationMs).toISOString().slice(0, 10) !== date) {
+    throw new Error(`Leg ${index + 1}: Expiration date is invalid.`);
+  }
+  if (!/^[+-]?\d+$/.test(quantity!)) throw new Error(`Leg ${index + 1}: Quantity must be a nonzero integer.`);
+  const leg: ScenarioLeg = { id: `leg-${index + 1}`, side, strike: parseScenarioNumber(strike, "Strike"),
+    expiration: expirationMs / 1000, quantity: Number(quantity), price: parseScenarioNumber(price, "Entry price"),
+    volatility: parseScenarioNumber(volatility, "Volatility") / 100,
+    multiplier: multiplier === undefined ? 100 : parseScenarioNumber(multiplier, "Multiplier") };
+  const problem = legProblem(leg);
+  if (problem) throw new Error(`Leg ${index + 1}: ${problem}`);
+  return leg;
 }
 
 interface PreparedPosition { position: ScenarioPosition; closes: number[]; expiryDate: number }
@@ -271,12 +284,16 @@ function prepare(position: ScenarioPosition): PreparedPosition {
 
 function aggregate(prepared: PreparedPosition, spot: number, date: number, volShift: number): ScenarioValuation {
   const { position, closes } = prepared;
+  const vix = position.symbol === "^VIX";
   const result: ScenarioValuation = { price: 0, pnl: 0, delta: 0, gamma: 0, thetaPerDay: 0,
     vegaPerPoint: 0, rhoPerPoint: 0 };
   for (const [index, leg] of position.legs.entries()) {
+    const daysToExpiry = Math.max(0, (closes[index]! - date) / DAY_MS);
     const value = valueOption({ side: leg.side, spot, strike: leg.strike,
-      daysToExpiry: Math.max(0, (closes[index]! - date) / DAY_MS), rate: position.rate,
-      dividendYield: position.dividendYield, volatility: Math.max(0, leg.volatility + volShift) });
+      daysToExpiry, rate: position.rate,
+      dividendYield: vix ? position.rate : position.dividendYield, volatility: Math.max(0, leg.volatility + volShift) });
+    // With a fixed future only the discount factor moves when rates change.
+    if (vix) value.rhoPerPoint = -daysToExpiry / 365 * value.price / 100;
     const units = leg.quantity * leg.multiplier;
     for (const key of ["price", "delta", "gamma", "thetaPerDay", "vegaPerPoint", "rhoPerPoint"] as const) {
       result[key] += value[key] * units;
