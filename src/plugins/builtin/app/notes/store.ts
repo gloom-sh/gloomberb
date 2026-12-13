@@ -137,13 +137,41 @@ export class CloudNotesStore implements NotesStore {
     return this.currentAccountId();
   }
 
-  private currentAccountId(): string | null {
-    if (this.options.getAccountId) return this.options.getAccountId() || null;
-    if (this.options.accountId !== undefined) return this.options.accountId || null;
+  private hasLiveAccountSource(): boolean {
+    return typeof this.client.getConfirmedDisplayUser === "function"
+      || typeof this.client.getCurrentUser === "function";
+  }
+
+  private liveVerifiedAccountId(): string | null {
     const user = this.client.getConfirmedDisplayUser
       ? this.client.getConfirmedDisplayUser()
       : this.client.getCurrentUser?.() ?? null;
     return user?.id || null;
+  }
+
+  private liveOfflineAccountId(): string | null {
+    const user = this.client.getConfirmedDisplayUser?.() ?? this.client.getCurrentUser?.() ?? null;
+    return user?.id || null;
+  }
+
+  private resolveBoundAccountId(bound: string | null): string | null {
+    if (!bound) return null;
+    if (!this.hasLiveAccountSource()) return bound;
+    if (!this.readOnly) {
+      return this.liveVerifiedAccountId() === bound ? bound : null;
+    }
+    const live = this.liveOfflineAccountId();
+    return live && live !== bound ? null : bound;
+  }
+
+  private currentAccountId(): string | null {
+    if (this.options.getAccountId) {
+      return this.resolveBoundAccountId(this.options.getAccountId() || null);
+    }
+    if (this.options.accountId !== undefined) {
+      return this.resolveBoundAccountId(this.options.accountId || null);
+    }
+    return this.liveVerifiedAccountId();
   }
 
   private ensureSameAccount(accountId: string): void {

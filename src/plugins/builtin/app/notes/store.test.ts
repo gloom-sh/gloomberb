@@ -516,6 +516,78 @@ describe("CloudNotesStore account-scoped cache", () => {
     const retriedQuick = store.loadQuickNotesIndex();
     store.invalidate();
     expect(await retriedQuick).toEqual([expect.objectContaining({ id: "q2", title: "Fresh Tab" })]);
+
+    // 6. Explicitly bound store ({ accountId }) checks the live verified identity before using warm index/cache,
+    // while keeping offline fallback working when there is no live verified user.
+    const { persistence: boundPersistence } = createMemoryPersistence();
+    let boundConfirmed = true;
+    const boundClient: CloudNotesClient = {
+      ...client,
+      getConfirmedDisplayUser: () => (
+        boundConfirmed && activeUser
+          ? { ...activeUser, username: activeUser.id, name: activeUser.id, email: "", image: null, createdAt: "", updatedAt: "" }
+          : null
+      ),
+    };
+    const boundStore = new CloudNotesStore({ kind: "user" }, boundPersistence, boundClient, { accountId: "acct-a" });
+    const warmBoundAccountA = async () => {
+      activeUser = { id: "acct-a", emailVerified: true };
+      boundConfirmed = true;
+      boundStore.invalidate();
+      listQueue.push(async () => [toSummary(noteAV1), toSummary(quickAV1)]);
+      if (!boundStore.cached("AAPL")) getQueue.push(async () => noteAV1);
+      if (!boundStore.cached("__note-q1__")) getQueue.push(async () => quickAV1);
+      expect(await boundStore.load("AAPL")).toBe("Account A warm v1");
+      expect(await boundStore.load("__note-q1__")).toBe("q1 v1");
+      expect(listQueue).toHaveLength(0);
+      expect(getQueue).toHaveLength(0);
+    };
+
+    // 6a. Verified switch A -> B before the warm loadIndexFor() microtask resumes cancels without returning A's cache.
+    await warmBoundAccountA();
+    const boundSwitchLoad = boundStore.load("AAPL").catch((error: unknown) => error);
+    const boundSwitchList = boundStore.list().catch((error: unknown) => error);
+    const boundSwitchQuick = boundStore.loadQuickNotesIndex().catch((error: unknown) => error);
+    activeUser = { id: "acct-b", emailVerified: true };
+    const [boundLoadErr, boundListErr, boundQuickErr] = await Promise.all([
+      boundSwitchLoad,
+      boundSwitchList,
+      boundSwitchQuick,
+    ]);
+    expect(boundLoadErr).toBeInstanceOf(NotesSessionChangedError);
+    expect(boundListErr).toBeInstanceOf(NotesSessionChangedError);
+    expect(boundQuickErr).toBeInstanceOf(NotesSessionChangedError);
+    // Subsequent calls under verified Account B also cancel and never expose A's cached copy.
+    await expect(boundStore.load("AAPL")).rejects.toBeInstanceOf(NotesSessionChangedError);
+    expect(boundStore.cached("AAPL")).toBeNull();
+
+    // 6b. Unconfirmed replacement session (isVerified still true, getConfirmedDisplayUser null) also cancels warm reads.
+    await warmBoundAccountA();
+    const unconfirmedLoad = boundStore.load("AAPL").catch((error: unknown) => error);
+    boundConfirmed = false;
+    expect(await unconfirmedLoad).toBeInstanceOf(NotesSessionChangedError);
+
+    // 6c. Sign-out before warm loadIndexFor() resumes cancels the online read.
+    await warmBoundAccountA();
+    const boundSignOutLoad = boundStore.load("AAPL").catch((error: unknown) => error);
+    activeUser = null;
+    expect(await boundSignOutLoad).toBeInstanceOf(NotesSessionChangedError);
+
+    // 6d. Offline fallback with no live verified user keeps reading the bound account's saved copy.
+    activeUser = null;
+    boundConfirmed = false;
+    expect(await boundStore.load("AAPL")).toBe("Account A warm v1");
+    expect(await boundStore.loadQuickNotesIndex()).toEqual([
+      expect.objectContaining({ id: "q1", title: "Warm Tab" }),
+    ]);
+    expect((await boundStore.list()).map((entry) => entry.key).sort()).toEqual(["AAPL", "__note-q1__"]);
+
+    // 6e. Offline read when a different live user is present on the client never returns the bound account's cache.
+    activeUser = { id: "acct-b", emailVerified: false };
+    expect(await boundStore.load("AAPL")).toBe("");
+    expect(await boundStore.loadQuickNotesIndex()).toEqual([]);
+    expect(await boundStore.list()).toEqual([]);
+    expect(boundStore.cached("AAPL")).toBeNull();
   });
 
   test("local notes import cancels without further writes or stamping notes:migratedAt when the account switches", async () => {
