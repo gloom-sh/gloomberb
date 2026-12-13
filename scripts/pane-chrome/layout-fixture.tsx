@@ -96,7 +96,7 @@ const RELEASES = Array.from({ length: 6 }, (_, index) => ({
 export function installLayoutFetches(params?: URLSearchParams): void {
   if (params?.get("pane") === "calls") installCallFetches(params);
   // Ask is also a full view over any of these layouts (`fullView`).
-  if (params?.get("pane") === "askg" || params?.has("fullView")) installAskgFetches(params.has("fullView"));
+  if (params?.get("pane") === "askg" || params?.has("fullView")) installAskgFetches(params.has("fullView"), params.get("layoutReturn") === "1");
   if (params?.get("pane") === "risk") installRiskFetches();
   if (params?.get("pane") === "ek") installFilingEventFetches();
   if (params?.get("pane") === "jobs") installJobsFetches();
@@ -464,9 +464,9 @@ function askgSourceRegistry(): PluginRegistry {
  * the pane reopens as the one it last showed, its answer citing two reads.
  * `earlier` lists more of them from the days before, as a full view's rail shows them.
  */
-function installAskgFetches(earlier = false): void {
+function installAskgFetches(earlier = false, followUp = false): void {
   const at = earlier ? new Date(Date.now() - 3_600_000).toISOString() : FIXTURE_AT;
-  const summary = { id: "conv-fixture", title: "Lumen margins", messageCount: 2, lastMessageAt: at, createdAt: at, updatedAt: at };
+  const summary = { id: "conv-fixture", title: "Lumen margins", messageCount: followUp ? 4 : 2, lastMessageAt: at, createdAt: at, updatedAt: at };
   const before = (hours: number, title: string) => {
     const then = new Date(Date.now() - hours * 3_600_000).toISOString();
     return { id: `conv-${hours}`, title, messageCount: 2, lastMessageAt: then, createdAt: then, updatedAt: then };
@@ -496,6 +496,10 @@ function installAskgFetches(earlier = false): void {
               { toolCallId: "call-script", name: "run_script", origin: "server", status: "ok", rowCount: 2, blocks: ASKG_DRAWN_BLOCKS },
             ],
           },
+          ...(followUp ? [
+            { seq: 3, role: "user", text: "Which quarter was strongest?", tools: [], turnId: "follow-up", createdAt: FIXTURE_AT },
+            { seq: 4, role: "assistant", text: "Q2 2026.", tools: [], turnId: "follow-up", createdAt: FIXTURE_AT },
+          ] : []),
         ],
       });
     }

@@ -4,6 +4,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import { useShortcut, useViewport } from "../../../react/input";
 import { useDialogState } from "../../../ui/dialog";
 import { scheduleConfigSave } from "../../../state/config-save-scheduler";
+import { holdInactivePaneSessions } from "../../../state/pane-session";
 import type { DesktopDockPreviewState, DesktopWindowBridge } from "../../../types/desktop-window";
 import {
   getDockDividerLayouts,
@@ -121,6 +122,7 @@ export function Shell({
   const colors = useThemeColors();
   const dispatch = useAppDispatch();
   const config = useAppSelector((state) => state.config);
+  useLayoutEffect(() => holdInactivePaneSessions(config.layouts, config.activeLayoutIndex), [config.layouts, config.activeLayoutIndex]);
   const paneState = useAppSelector((state) => state.paneState);
   // A full view (Ask) has the window in place of the layout, which is kept
   // as it is but not drawn: none of its panes is on screen, so none has the

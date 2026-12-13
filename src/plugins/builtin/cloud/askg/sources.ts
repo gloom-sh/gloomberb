@@ -12,6 +12,7 @@ import {
 import type { PaneDef, PaneTemplateDef } from "../../../../types/plugin";
 import { stableStringify } from "../../../../utils/hash";
 import { isSourceRef, type ASKGToolRow, type ASKGTurn } from "./model";
+import { withoutBlockTags } from "./placed-blocks";
 import type { JsonValue } from "./protocol";
 import { resolveRemoteToolBinding } from "./manifest";
 
@@ -593,14 +594,18 @@ export function answerWithSourceLinks(
   sources: readonly ASKGAnswerSource[],
   line: (source: ASKGAnswerSource) => { label: string; url: string | null },
 ): string {
-  const text = rewriteCitations(
-    withoutWrittenSourceLinks(answer),
-    citationNumbers(sources),
-    (numbers) => `[${numbers.join(", ")}]`,
-  ).trim();
+  const text = answerText(answer, sources);
   const lines = sources.map((source) => {
     const { label, url } = line(source);
     return url ? `${label} ${url}` : label;
   });
   return lines.length > 0 ? `${text}\n\n${lines.join("\n")}` : text;
+}
+
+export function answerText(answer: string, sources: readonly ASKGAnswerSource[]): string {
+  return rewriteCitations(
+    withoutWrittenSourceLinks(withoutBlockTags(answer)),
+    citationNumbers(sources),
+    (numbers) => `[${numbers.join(", ")}]`,
+  ).trim();
 }

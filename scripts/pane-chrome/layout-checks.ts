@@ -1,4 +1,4 @@
-import { click, evaluate, frames, sleep, waitFor, type Cdp } from "./browser";
+import { click, evaluate, frames, pressKey, sleep, waitFor, type Cdp } from "./browser";
 import { LAYOUT_MEASURE, layoutFailures, type LayoutMeasure } from "./layout-measure";
 import { REACH_MEASURE, describeReach, type ReachMeasure } from "./reach-measure";
 import { key } from "./web-app";
@@ -219,6 +219,49 @@ const READING_SIZES = [
   { name: "wide", width: 1440, height: 900 },
   { name: "narrow", width: 400, height: 900 },
 ] as const;
+
+layoutSteps.push({
+  name: "Ask Gloom: page through answers, return from another layout and copy the selected or latest answer",
+  scenario: "layout&pane=askg&layoutReturn=1",
+  async run(cdp) {
+    const body = `document.querySelector('[data-gloom-ui=reader-measure]')?.closest('[data-gloom-scrollbar-y]')`;
+    const top = () => evaluate<number>(cdp, `${body}?.scrollTop`);
+    const press = async (name: string, code: number) => {
+      await key(cdp, name, name, code);
+      await frames(cdp, 3);
+    };
+    if (!await waitFor(cdp, `${body}?.innerText.includes("Q2 2026.") && document.activeElement?.tagName === "TEXTAREA"`)) {
+      fail("the conversation did not open with the composer focused");
+    }
+    await evaluate(cdp, `window.copies = []; navigator.clipboard.writeText = async text => { window.copies.push(text); }`);
+    await pressKey(cdp, "c", ["shift"]);
+    if (await evaluate(cdp, "window.copies.length")) fail("typing copied an answer");
+    await press("Escape", 27);
+    await press("Home", 36);
+    if (await top() !== 0) fail("Home did not reach the first question");
+    await press("PageDown", 34);
+    const reading = await top();
+    if (!(reading > 0)) fail("PageDown did not move the conversation");
+    for (const index of [1, 0]) {
+      const tab = await evaluate(cdp, `document.querySelector('[data-gloom-role=status-bar] [data-tab-value="${index}"]').getBoundingClientRect().toJSON()`);
+      await click(cdp, { x: tab.x + tab.width / 2, y: tab.y + tab.height / 2 });
+      await frames(cdp, 4);
+      if (index === 1 && await top() != null) fail("the second layout did not open");
+    }
+    if (await top() !== reading) fail("returning to the layout lost the reading position");
+    await press("Escape", 27);
+    await pressKey(cdp, "c", ["shift"]);
+    await press("PageUp", 33);
+    if (await top() !== 0) fail("PageUp did not return to the first question");
+    await press("End", 35);
+    if (!await evaluate(cdp, `${body}.scrollTop + ${body}.clientHeight >= ${body}.scrollHeight - 1`)) fail("End did not reach the latest message");
+    await pressKey(cdp, "c", ["shift"]);
+    const [first, last] = await evaluate<string[]>(cdp, "window.copies");
+    if (!first?.includes("Gross margin rose") || first.includes("[[chart:") || first.includes("https:") || last !== "Q2 2026.") {
+      fail("copy did not follow the selected answer and then the newest answer", { first, last });
+    }
+  },
+});
 
 layoutSteps.push({
   name: "layout: a call's transcript and summary, an Ask Gloom answer and RISK read in the reading column, centred wide and the pane's width narrow",

@@ -48,6 +48,8 @@ import {
   usePaneAppConfig,
 } from "../../../../state/app/context";
 import { usePaneSession, usePaneSessionState } from "../../../../state/pane-session";
+import { scrollBoxByPageKey } from "../../../../state/pane-scroll-registry";
+import { usePaneScrollPosition } from "../../../../components/use-scrollbox-layout";
 import { usePaneUnsentWork } from "../../../../state/pane-unsent-work";
 import { useInlineTickers } from "../../../../state/hooks/inline-tickers";
 import { useRemoteControlHandler } from "../../../../remote/app-host";
@@ -77,6 +79,7 @@ import { getSharedRegistry } from "../../../registry";
 import {
   answerReadNothing,
   answerSourcesByTurn,
+  answerText,
   answerWithSourceLinks,
   createSourceResolver,
   formatSourceCommand,
@@ -90,7 +93,7 @@ import {
 import { AnswerSources, answerSourceLabel } from "./answer-sources";
 import { AnswerArtifacts, PlacedBlock, useBlockColumn } from "./answer-artifacts";
 import { ANSWER_BLOCK_INSET_CELLS, ANSWER_LEAD_STYLE, ANSWER_TABLE_STYLE, answerLead } from "./answer-block";
-import { answerSegments, withoutBlockTags } from "./placed-blocks";
+import { answerSegments } from "./placed-blocks";
 import type { AppConfig } from "../../../../types/config";
 import { AnswerPane } from "./answer-pane";
 import { createAnswerPaneReader, type ASKGAnswerPane } from "./answer-panes";
@@ -921,6 +924,7 @@ function ASKGAccountPane({ paneId, focused, width, height, cloudSession }: PaneP
   const [exampleIndex, setExampleIndex] = useState<number | null>(null);
   const inputRef = useRef<TextareaRenderable | null>(null);
   const scrollRef = useRef<ScrollBoxRenderable | null>(null);
+  usePaneScrollPosition(scrollRef, "askg:scroll", state.turns[0]?.id, "end");
   const takesRequests = fullView || !askFullViewOffered(config);
   const questionRequest = useSyncExternalStore(askgQuestionHandoff.subscribe, askgQuestionHandoff.getSnapshot);
   const attachmentRequest = useSyncExternalStore(askgAttachmentHandoff.subscribe, askgAttachmentHandoff.getSnapshot);
@@ -1459,15 +1463,14 @@ function ASKGAccountPane({ paneId, focused, width, height, cloudSession }: PaneP
   useEffect(() => {
     const previous = scrolledTurnsRef.current;
     scrolledTurnsRef.current = state.turns;
+    if (previous === state.turns) return;
     if (onlyFeedbackChanged(previous, state.turns)) {
       // What is kept of the conversation was read before the rating.
       const rated = controller.getState().conversationId;
       if (rated) askgConversationListStore.forgetTranscript(rated);
       return;
     }
-    const scroll = scrollRef.current;
-    if (!scroll?.viewport) return;
-    scroll.scrollTo({ x: 0, y: Math.max(0, scroll.scrollHeight - scroll.viewport.height) });
+    if (scrollRef.current) scrollBoxByPageKey(scrollRef.current, "end");
   }, [state.turns]);
 
   // A conversation the platform just opened belongs in the sidebar straight
@@ -1585,10 +1588,23 @@ function ASKGAccountPane({ paneId, focused, width, height, cloudSession }: PaneP
   const selectedRowRef = useCallback((node: BoxRenderable | null) => {
     selectedRowNodeRef.current = node;
   }, []);
+  const skipReveal = useRef(true);
   useEffect(() => {
-    if (!selectedId) return;
+    const skip = skipReveal.current;
+    skipReveal.current = false;
+    if (skip || !selectedId) return;
     return afterLayout(() => revealInScrollBox(scrollRef.current, selectedRowNodeRef.current));
   }, [expandedToolCallId, feedbackFollowUpTurnId, openGroups, selectedId]);
+  const scrollTimeline = useCallback((key: string) => {
+    if (key === "end" || key === "home") {
+      const next = key === "end" ? null : timelineIds[0] ?? null;
+      if (next !== selectedId) {
+        skipReveal.current = true;
+        setSelectedId(next);
+      }
+    }
+    if (scrollRef.current) scrollBoxByPageKey(scrollRef.current, key);
+  }, [selectedId, setSelectedId, timelineIds]);
 
   // Each read as the function, ticker and options that show its data.
   const registry = getSharedRegistry() ?? null;
@@ -1790,15 +1806,26 @@ function ASKGAccountPane({ paneId, focused, width, height, cloudSession }: PaneP
     () => answerSourcesByTurn(state.turns, sourceResolver),
     [sourceResolver, state.turns],
   );
-  // The answer `o` and Copy Answer with Source Links act on, as `g` and `b`
-  // rate: the one the keyboard is on, else the newest, the one being read.
-  // Its sources count once it is finished and shows them.
   const sourcesTurnIndex = selectedTurnIndex >= 0 ? selectedTurnIndex : state.turns.length - 1;
-  const openableSources = useMemo(() => {
-    const turn = state.turns[sourcesTurnIndex];
-    if (!turn || turn.status !== "complete") return [];
-    return (turnSources[sourcesTurnIndex] ?? []).filter((source) => source.target.kind === "pane");
-  }, [sourcesTurnIndex, state.turns, turnSources]);
+  const targetTurn = state.turns[sourcesTurnIndex];
+  const answer = targetTurn?.status === "complete" ? targetTurn.answer : null;
+  const sources = answer !== null ? turnSources[sourcesTurnIndex] ?? NO_SOURCES : NO_SOURCES;
+  const openableSources = useMemo(() => sources.filter((source) => source.target.kind === "pane"), [sources]);
+  const copyAnswer = useMemo(() => {
+    const index = selectedTurnIndex >= 0
+      ? selectedTurnIndex
+      : state.turns.findLastIndex((turn) => turn.status === "complete");
+    const turn = state.turns[index];
+    if (turn?.status !== "complete") return null;
+    return () => {
+      rendererHost.copyText(answerText(turn.answer, turnSources[index] ?? NO_SOURCES)).then(() => {
+        notify({ body: "Answer copied", type: "success" });
+      }).catch((error: unknown) => {
+        notify({ body: errorMessage(error, "Could not copy this answer."), type: "error" });
+      });
+    };
+  }, [notify, rendererHost, selectedTurnIndex, state.turns, turnSources]);
+  const copyKeyActive = !inputFocused && !showSidebar && !confirmation;
   const chooseAnswerSource = useCallback(async () => {
     if (openableSources.length === 1) {
       openSource(openableSources[0]!);
@@ -1823,15 +1850,13 @@ function ASKGAccountPane({ paneId, focused, width, height, cloudSession }: PaneP
   // link (`createShare`), so it opens for whoever reads it. Made once per
   // source in this pane, by the words it opens, so copying again makes none anew.
   const sourceLinksRef = useRef(new Map<string, string>());
-  const copyAnswerRef = useRef<() => void>(() => {});
+  const copyWithLinksRef = useRef<() => void>(() => {});
   // One copy at a time: a second press while links are being made would make them twice.
   const copyingAnswerRef = useRef(false);
   const copyAnswerWithSourceLinks = useCallback(async () => {
     if (!cloudSession || cloudSession.signal.aborted) return;
-    const turn = state.turns[sourcesTurnIndex];
-    const sources = turnSources[sourcesTurnIndex] ?? [];
-    if (!turn || openableSources.length === 0 || copyingAnswerRef.current) return;
-    if (!readyToShare(notify, () => copyAnswerRef.current(), "share an answer's sources")) return;
+    if (answer === null || openableSources.length === 0 || copyingAnswerRef.current) return;
+    if (!readyToShare(notify, () => copyWithLinksRef.current(), "share an answer's sources")) return;
     copyingAnswerRef.current = true;
     const links = sourceLinksRef.current;
     try {
@@ -1877,7 +1902,7 @@ function ASKGAccountPane({ paneId, focused, width, height, cloudSession }: PaneP
       const linkOf = (source: ASKGAnswerSource) => (
         source.target.kind === "pane" ? links.get(formatSourceCommand(source.target.command)) ?? null : null
       );
-      const text = answerWithSourceLinks(withoutBlockTags(turn.answer), sources, (source) => ({
+      const text = answerWithSourceLinks(answer, sources, (source) => ({
         label: answerSourceLabel(source, displayContext),
         url: linkOf(source),
       }));
@@ -1900,8 +1925,8 @@ function ASKGAccountPane({ paneId, focused, width, height, cloudSession }: PaneP
     } finally {
       copyingAnswerRef.current = false;
     }
-  }, [cloudSession, dialog, displayContext, notify, openableSources, registry, rendererHost, sourcesTurnIndex, state.turns, turnSources]);
-  copyAnswerRef.current = () => { void copyAnswerWithSourceLinks(); };
+  }, [answer, cloudSession, dialog, displayContext, notify, openableSources, registry, rendererHost, sources]);
+  copyWithLinksRef.current = () => { void copyAnswerWithSourceLinks(); };
 
   // A second thumbs down on the same answer opens or closes its reasons, so
   // they are always one press away and never in the way. A thumbs down hands
@@ -1994,12 +2019,14 @@ function ASKGAccountPane({ paneId, focused, width, height, cloudSession }: PaneP
   useShortcut((event) => {
     // Behind the sign-in wall the keys are the wall's (Enter logs in).
     if (!focused || !accountReady) return;
-    const run = (action: () => void) => {
+    const run = (action?: () => void) => {
       event.preventDefault();
       event.stopPropagation();
-      action();
+      action?.();
     };
+    const pageKey = isPlainKey(event, "home", "end", "pageup", "pagedown");
     if (confirmation) {
+      if (pageKey) return run();
       if (isPlainKey(event, "y")) return run(() => controller.resolveConfirmation(confirmation.toolCallId, true));
       if (isPlainKey(event, "n", "escape")) return run(() => controller.resolveConfirmation(confirmation.toolCallId, false));
     }
@@ -2041,7 +2068,10 @@ function ASKGAccountPane({ paneId, focused, width, height, cloudSession }: PaneP
     if (resultActive) {
       if (isPlainKey(event, "escape")) return run(() => setResultFocused(false));
       // The result table walks and opens its own rows.
-      if (isPlainKey(event, "j", "k", "up", "down", "enter", "return", "home", "end", "pageup", "pagedown")) return;
+      if (pageKey || isPlainKey(event, "j", "k", "up", "down", "enter", "return")) return;
+    }
+    if (state.turns.length > 0 && pageKey) {
+      return run(() => scrollTimeline(event.name!));
     }
     if (feedbackFollowUp) {
       if (isPlainKey(event, "escape")) return run(() => setFeedbackFollowUpTurnId(null));
@@ -2121,6 +2151,9 @@ function ASKGAccountPane({ paneId, focused, width, height, cloudSession }: PaneP
     if (retryableTurn) list.push({ id: "retry", key: "r", label: retryableTurn.status === "cancelled" ? " ask again" : "etry", title: "Ask Again", onPress: () => retryAndCompose(retryableTurn.id) });
     if (needsUpgrade) list.push({ id: "upgrade", key: UPGRADE_KEY, label: "upgrade", title: "Upgrade to Pro", onPress: upgrade });
     if (!inputFocused) {
+      if (!confirmation && !resultActive && state.turns.length > 0) {
+        list.push({ id: "latest", key: "End", label: " latest", title: "Jump to Latest Answer", onPress: () => scrollTimeline("end") });
+      }
       if (resultActive) list.push({ id: "result-back", key: "Esc", label: "timeline", title: "Back to Timeline", onPress: () => setResultFocused(false) });
       if (selectedGroupTurn && !resultActive) {
         const open = openGroups.has(toolGroupId(selectedGroupTurn.id));
@@ -2190,6 +2223,7 @@ function ASKGAccountPane({ paneId, focused, width, height, cloudSession }: PaneP
     }
     if (state.turns.length > 0 && !confirmation) list.push({ id: "new", key: "n", label: "ew", title: "New Conversation", onPress: newConversation });
     if (listRoom) list.push({ id: "conversations", key: "←", label: " conversations", title: "Conversations", onPress: focusSidebar });
+    if (copyKeyActive && copyAnswer) list.push({ id: "copy-answer", key: "C", label: "opy answer", title: "Copy Answer", onPress: copyAnswer });
     return list;
   }, [
     accountReady,
@@ -2202,6 +2236,8 @@ function ASKGAccountPane({ paneId, focused, width, height, cloudSession }: PaneP
     chooseFeedbackReason,
     confirmation,
     controller,
+    copyAnswer,
+    copyKeyActive,
     deleteSidebarConversation,
     expandTarget,
     expandedToolCallId,
@@ -2224,6 +2260,7 @@ function ASKGAccountPane({ paneId, focused, width, height, cloudSession }: PaneP
     retryAndCompose,
     retryableTurn,
     running,
+    scrollTimeline,
     selectedGroupTurn,
     selectedRow,
     shareAnswer,
@@ -2269,14 +2306,17 @@ function ASKGAccountPane({ paneId, focused, width, height, cloudSession }: PaneP
           }))
           // The terminal cannot press a citation inside a line: the menu opens each.
           : [
+            ...(copyAnswer && !copyKeyActive
+              ? [{ id: "copy-answer", label: "Copy Answer", onSelect: copyAnswer }]
+              : []),
+            ...(openableSources.length > 0
+              ? [{ id: "copy-answer-sources", label: "Copy Answer with Source Links", onSelect: () => copyWithLinksRef.current() }]
+              : []),
             ...openableSources.map((source, index): ContextMenuItem => ({
               id: `source-${index}`,
               label: `Open ${answerSourceLabel(source, displayContext)}`,
               onSelect: () => openSource(source),
             })),
-            ...(openableSources.length > 0
-              ? [{ id: "copy-answer-sources", label: "Copy Answer with Source Links", onSelect: () => copyAnswerRef.current() }]
-              : []),
           ]),
         { id: "about-you", label: profile ? "Edit What Gloom Knows About You" : "Tell Gloom About You", onSelect: editProfile },
         // The tab's first look asks Gloom which of the person's tickers have a signal in its data; this is its switch.
@@ -2288,7 +2328,7 @@ function ASKGAccountPane({ paneId, focused, width, height, cloudSession }: PaneP
           }, { id: "data-explained", label: "What Ask Sends…", onSelect: explainData }]
           : []),
       ],
-  }), [accountReady, askAndCompose, confirmation, displayContext, editProfile, examples, explainData, fullView, hints, openSource, openableSources, profile, quota, running, setSignalFeedOn, signalFeedOn, state]);
+  }), [accountReady, askAndCompose, confirmation, copyAnswer, copyKeyActive, displayContext, editProfile, examples, explainData, fullView, hints, openSource, openableSources, profile, quota, running, setSignalFeedOn, signalFeedOn, state]);
 
   if (!accountReady) {
     return (
@@ -2524,7 +2564,7 @@ function ASKGAccountPane({ paneId, focused, width, height, cloudSession }: PaneP
           </>
         )}
         conversation={(
-          <ScrollBox ref={scrollRef} flexGrow={1} minHeight={0} scrollY focusable={false} paddingX={2}>
+          <ScrollBox ref={scrollRef} flexGrow={1} minHeight={0} scrollY stickyScroll stickyStart="bottom" focusable={false} paddingX={2}>
             <Box flexDirection="column" style={ASK_CONVERSATION_COLUMN_STYLE}>
               {openStateBody ?? turns}
             </Box>
@@ -2584,7 +2624,7 @@ function ASKGAccountPane({ paneId, focused, width, height, cloudSession }: PaneP
         overflow="hidden"
         onMouseDown={() => setSidebarFocused(false)}
       >
-      <ScrollBox ref={scrollRef} flexGrow={1} minHeight={0} scrollY focusable={false} paddingX={1}>
+      <ScrollBox ref={scrollRef} flexGrow={1} minHeight={0} scrollY stickyScroll={state.turns.length > 0} stickyStart="bottom" focusable={false} paddingX={1}>
         {openStateBody ?? (state.turns.length === 0 ? (
           <ASKGWelcome
             examples={examples}

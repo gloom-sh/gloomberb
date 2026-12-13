@@ -1530,7 +1530,7 @@ function config() {
     : scenario === "layout" ? layoutLayout(params)
     : chromeLayout();
   if (scenario === "theme-detached") layout.detached.push({ instanceId: "chart:theme", x: 0, y: 0, width: 80, height: 24 });
-  const layouts = scenario === "chat" ? chatLatencyLayouts(layout) : [{ name: "Fixture", layout: cloneLayout(layout) }];
+  const layouts = scenario === "chat" || params.get("layoutReturn") === "1" ? chatLatencyLayouts(layout) : [{ name: "Fixture", layout: cloneLayout(layout) }];
   if (scenario === "theme") layouts.push({ name: "Alternate", layout: cloneLayout(layout) });
   const fontSize = Number(params.get("font")) || base.fontSize;
   // The header follows a named benchmark rather than the zone of the machine the page runs on.

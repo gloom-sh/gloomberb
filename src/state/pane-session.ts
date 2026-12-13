@@ -6,6 +6,7 @@ import {
   type SetStateAction,
 } from "react";
 import { useOptionalPaneInstanceId } from "./app/context";
+import type { SavedLayout } from "../types/config";
 
 /** Memory a pane keeps for as long as the pane exists, rather than for as long as it is mounted. */
 
@@ -19,6 +20,7 @@ const PANE_SESSION_GRACE_MS = 2_000;
 
 interface SessionEntry {
   id: string;
+  paneId: string;
   value: unknown;
   dispose: ((value: never) => void) | undefined;
   holders: number;
@@ -52,7 +54,7 @@ function acquire<T>(paneId: string, key: string, create: () => T, dispose: ((val
   const id = `${paneId}\u0000${key}`;
   const existing = sessions.get(id);
   if (existing) return existing;
-  const entry: SessionEntry = { id, value: create(), dispose: dispose as SessionEntry["dispose"], holders: 0, timer: null };
+  const entry: SessionEntry = { id, paneId, value: create(), dispose: dispose as SessionEntry["dispose"], holders: 0, timer: null };
   sessions.set(id, entry);
   scheduleRelease(entry);
   return entry;
@@ -71,6 +73,21 @@ function hold(entry: SessionEntry): () => void {
     held = false;
     entry.holders -= 1;
     if (entry.holders <= 0) scheduleRelease(entry);
+  };
+}
+
+export function holdInactivePaneSessions(layouts: readonly SavedLayout[], activeIndex: number): () => void {
+  const releases: Array<() => void> = [];
+  if (sessions.size > 0) {
+    const inactive = new Set(layouts.flatMap((saved, index) => (
+      index === activeIndex ? [] : saved.layout.instances.map((pane) => pane.instanceId)
+    )));
+    for (const entry of sessions.values()) {
+      if (inactive.has(entry.paneId)) releases.push(hold(entry));
+    }
+  }
+  return () => {
+    for (const release of releases) release();
   };
 }
 

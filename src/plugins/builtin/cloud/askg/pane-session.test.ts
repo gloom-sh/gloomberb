@@ -13,7 +13,9 @@ import type { PluginRegistry } from "../../../registry";
 import { createAppRemoteController } from "../../../../remote/controller";
 import { MAIN_WINDOW_ID } from "../../../../renderers/desktop/screen-setup";
 import { createDesktopWorkspace, type DesktopWorkspace } from "../../../../renderers/electrobun/bun/desktop/workspace";
-import { holdPaneSession } from "../../../../state/pane-session";
+import { holdInactivePaneSessions, holdPaneSession } from "../../../../state/pane-session";
+import { holdPaneScroll, scrollBoxByPageKey } from "../../../../state/pane-scroll-registry";
+import type { ScrollBoxRenderable } from "../../../../ui";
 import {
   cloneLayout,
   createBlankLayout,
@@ -170,7 +172,12 @@ function createApp(window: AppWindow = {}, config: AppConfig = createConfig()) {
   let sessionsMade = 0;
   let turnCount = 0;
   let activeTurnId = "turn-1";
+  let releaseInactive: (() => void) | undefined;
   const draw = () => {
+    if (!window.closes) {
+      releaseInactive?.();
+      releaseInactive = holdInactivePaneSessions(state.config.layouts, state.config.activeLayoutIndex);
+    }
     const mounted = window.fullView || draws(state);
     if (!mounted && view) {
       view.release();
@@ -343,6 +350,7 @@ function createApp(window: AppWindow = {}, config: AppConfig = createConfig()) {
     },
     /** The window goes away with the test. */
     unmount() {
+      releaseInactive?.();
       view?.release();
       view = null;
     },
@@ -1146,7 +1154,7 @@ describe("an Ask Gloom answer and the layout on screen", () => {
     });
   }
 
-  test("closing Ask Gloom stops its answer and releases it; an idle window stays in its layout", async () => {
+  test("closing Ask Gloom stops its answer and releases it", async () => {
     const app = createApp();
     await app.ask("Make a clean macro tracking screen");
     const session = app.session!;
@@ -1160,13 +1168,77 @@ describe("an Ask Gloom answer and the layout on screen", () => {
     expect(app.state.busyPaneIds).toBeUndefined();
     expect(layoutsHolding(app, ASKG)).toEqual([]);
     expect(released()).toBe(true);
+  });
 
-    // An Ask Gloom with nothing coming in stays in its layout, and is released off screen.
-    const idle = createApp();
-    idle.dispatch({ type: "SWITCH_LAYOUT", index: 1 });
-    await idle.wait();
-    expect(layoutsHolding(idle, ASKG)).toEqual(["Main"]);
+  test("an idle conversation, selection and reading position survive a layout switch until deletion", async () => {
+    const app = createApp();
+    await app.ask("Review the latest results");
+    await app.finish();
+    const session = app.session;
+    const selection = holdPaneSession(ASKG, "askg:selected", () => "answer:turn-1");
+    const box: ScrollBoxRenderable = {
+      scrollTop: 0, scrollHeight: 100, viewport: { height: 12, width: 80 },
+      scrollTo(target) { if (typeof target === "number") this.scrollTop = target; },
+    };
+    const scroll = holdPaneScroll(ASKG, "askg:scroll", "turn-1", box, "end");
+    scroll.restore();
+    expect(box.scrollTop).toBe(88);
+    scrollBoxByPageKey(box, "home");
+    expect(box.scrollTop).toBe(0);
+    scrollBoxByPageKey(box, "pagedown");
+    expect(box.scrollTop).toBe(11);
+    app.dispatch({ type: "SWITCH_LAYOUT", index: 1 });
+    scroll.release();
+    selection.release();
+    await app.wait();
+    expect(app.session).toBeNull();
+    expect(layoutsHolding(app, ASKG)).toEqual(["Main"]);
+    app.dispatch({ type: "SWITCH_LAYOUT", index: 0 });
+    expect(app.session).toBe(session);
+    const restored = holdPaneSession<string | null>(ASKG, "askg:selected", () => null);
+    expect(restored.value).toBe("answer:turn-1");
+    restored.release();
+    box.scrollTop = 0;
+    box.scrollHeight = 0;
+    const remount = holdPaneScroll(ASKG, "askg:scroll", "turn-1", box, "end");
+    remount.restore();
+    box.scrollHeight = 100;
+    remount.restore();
+    expect(box.scrollTop).toBe(11);
+    scrollBoxByPageKey(box, "end");
+    expect(box.scrollTop).toBe(88);
+    scrollBoxByPageKey(box, "pageup");
+    expect(box.scrollTop).toBe(77);
+    remount.restore();
+    expect(box.scrollTop).toBe(77);
+    remount.release();
+    app.dispatch({ type: "SWITCH_LAYOUT", index: 1 });
+    app.dispatch({ type: "DELETE_LAYOUT", index: 0 });
+    await app.wait();
     expect(released()).toBe(true);
+  });
+
+  test("a desktop conversation remembers exact pixels but not across conversations", () => {
+    const box: ScrollBoxRenderable = {
+      scrollTop: 0, scrollHeight: 60, viewport: { height: 10, width: 80 },
+      scrollTopPx: 0, scrollHeightPx: 1205, viewportPx: { height: 200, width: 800 },
+      scrollTo() {},
+      scrollToPixels(target) { if (typeof target === "number") this.scrollTopPx = target; },
+    };
+    const first = holdPaneScroll(ASKG, "askg:scroll", "first", box, "end");
+    first.restore();
+    expect(box.scrollTopPx).toBe(1005);
+    box.scrollTopPx = 123.5;
+    first.release();
+    box.scrollTopPx = 0;
+    const same = holdPaneScroll(ASKG, "askg:scroll", "first", box, "end");
+    same.restore();
+    expect(box.scrollTopPx).toBe(123.5);
+    same.release();
+    const other = holdPaneScroll(ASKG, "askg:scroll", "other", box, "end");
+    other.restore();
+    expect(box.scrollTopPx).toBe(1005);
+    other.release();
   });
 });
 

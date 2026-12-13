@@ -3,6 +3,7 @@ import type { ASKGToolRow, ASKGTurn } from "./model";
 import type { JsonValue } from "./protocol";
 import {
   answerSourcesByTurn,
+  answerText,
   answerWithSourceLinks,
   formatSourceCommand,
   linkCitations,
@@ -55,11 +56,17 @@ function chips(sources: readonly ASKGAnswerSource[]): string[] {
   });
 }
 
-function shared(answer: string, sources: readonly ASKGAnswerSource[]): string {
-  return answerWithSourceLinks(answer, sources, (source) => ({ label: `[${source.ref}]`, url: null })).split("\n\n")[0]!;
-}
-
 describe("answer sources, one per pane they open", () => {
+  test("plain copy keeps every paragraph and the displayed citations without the source list", () => {
+    const answer = "  Guidance [9](gloom-source:3)[4].\n[[chart:trend]]\n\nMore [[pane:GP HSBC]] detail.  ";
+    const [sources] = answerSourcesByTurn([turn(answer, [section(3, "summary"), section(4, "qa")])], resolver);
+    const plain = "Guidance [1].\n\nMore detail.";
+    expect(answerText(answer, sources!)).toBe(plain);
+    expect(answerWithSourceLinks(answer, sources!, () => ({ label: "[1] Calls", url: "https://example.com" })))
+      .toBe(`${plain}\n\n[1] Calls https://example.com`);
+    expect(answerText("One.\n\nTwo.", [])).toBe("One.\n\nTwo.");
+  });
+
   test("reads that open one pane are one chip, cited by its number once", () => {
     const answer = "Revenue fell [1]. Guidance held [3][4]. Risks [5, 6], and capital [6].";
     const [sources] = answerSourcesByTurn([turn(answer, [
@@ -72,7 +79,7 @@ describe("answer sources, one per pane they open", () => {
       "Revenue fell [ 1 ](gloom-source:1). Guidance held [ 2 ](gloom-source:2). "
       + "Risks [ 2 ](gloom-source:2), and capital [ 2 ](gloom-source:2).",
     );
-    expect(shared(answer, sources!)).toBe("Revenue fell [1]. Guidance held [2]. Risks [2], and capital [2].");
+    expect(answerText(answer, sources!)).toBe("Revenue fell [1]. Guidance held [2]. Risks [2], and capital [2].");
   });
 
   test("a group keeps the numbers no citation beside it shows, in any form", () => {
@@ -82,7 +89,7 @@ describe("answer sources, one per pane they open", () => {
       read(7, "news.stories", { query: "HSBC" }), read(8, "news.stories", { query: "HSBC buyback" }),
     ])], resolver);
     expect(chips(sources!)).toEqual(["1 [3,5,4]: CALLS HSBC --quarter 2026Q3", "2 [7]: news.stories", "3 [8]: news.stories"]);
-    expect(shared(answer, sources!)).toBe("Margins [1, 2]; buybacks [1] and [1] [2]; dividend [3][1].");
+    expect(answerText(answer, sources!)).toBe("Margins [1, 2]; buybacks [1] and [1] [2]; dividend [3][1].");
     // A source that opens nothing is a square too, under a link that is not pressed.
     expect(linkCitations(answer, sources!)).toBe(
       "Margins [ 1 ](gloom-source:1)[ 2 ](gloom-cited:2); buybacks [ 1 ](gloom-source:1) and [ 1 ](gloom-source:1) [ 2 ](gloom-cited:2); "
@@ -102,7 +109,7 @@ describe("answer sources, one per pane they open", () => {
     const [one, two] = answerSourcesByTurn([first, second], resolver);
     expect(chips(one!)).toEqual(["1 [2]: CALLS HSBC --quarter 2026Q3", "2 [1]: CALLS HSBC"]);
     expect(chips(two!)).toEqual(["1 [3,2]: CALLS HSBC --quarter 2026Q3", "3 [4]: CALLS BARC", "2 [1]: CALLS HSBC"]);
-    expect(shared(second.answer, two!)).toBe("The call [1] said more [3], as before [2].");
+    expect(answerText(second.answer, two!)).toBe("The call [1] said more [3], as before [2].");
   });
 
   test("a number no read carries, or reads no pane shows, merge only when they are the same read", () => {
@@ -118,6 +125,6 @@ describe("answer sources, one per pane they open", () => {
       "3 [5]: social.ticker_posts", "4 [6]: social.ticker_posts",
       "5 [10,11]: news.stories",
     ]);
-    expect(shared(answer, sources!)).toBe("Flows [1][2], posts [3][4], and stories [5].");
+    expect(answerText(answer, sources!)).toBe("Flows [1][2], posts [3][4], and stories [5].");
   });
 });
