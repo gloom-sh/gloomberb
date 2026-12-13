@@ -1,0 +1,150 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  "name": "io.github.gloom-sh/gloom",
+  "title": "Gloom",
+  "description": "Financial data MCP server for live stock quotes, SEC filings, earnings transcripts and options flow",
+  "version": "1.2.1",
+  "websiteUrl": "https://gloom.sh/docs/mcp",
+  "icons": [
+    {
+      "src": "https://raw.githubusercontent.com/gloom-sh/gloomberb/main/assets/brand/gloom-logo-1024.png",
+      "mimeType": "image/png",
+      "sizes": ["1024x1024"]
+    },
+    {
+      "src": "https://raw.githubusercontent.com/gloom-sh/gloomberb/main/assets/brand/gloom-logo.svg",
+      "mimeType": "image/svg+xml",
+      "sizes": ["any"]
+    }
+  ],
+  "remotes": [
+    {
+      "type": "streamable-http",
+      "url": "https://api.gloom.sh/mcp"
+    }
+  ],
+  "_meta": {
+    "io.modelcontextprotocol.registry/publisher-provided": {
+      "sh.gloom": {
+        "summary": "Gloom offers 66 financial research tools, workflow prompts, live resources and interactive widgets over Streamable HTTP. Supports ?groups=, ?mode=compact and ?naming=underscore.",
+        "access": {
+          "free": "A free Gloom account connects, searches tickers (market.search), reads the daily GPU settle (gpu.prices view settles), reads connected brokerage accounts (portfolio.accounts, portfolio.positions, portfolio.performance) and previews portfolio.exposure.",
+          "plus": "Gloom Plus ($29/mo) includes bearer keys and 500 calls a day for real-time stock quotes, price history, option chains, news, social posts, macro data, financials, SEC filings, ownership and account tools. 7-day free trial.",
+          "pro": "Gloom Pro ($99/mo) includes every tool and 5,000 calls a day. It adds earnings transcripts, KPIs and guidance, hiring, supply chains, credit, alternative data, options flow and the REST API. 7-day free trial."
+        },
+        "toolGroups": [
+          {
+            "group": "Market data",
+            "covers": "Quotes, price history, movers and fundamental screener, options chains and flow, short interest, ETF holdings, attention",
+            "tools": [
+              "market.search",
+              "market.quotes",
+              "market.history",
+              "market.screener",
+              "market.options_chain",
+              "market.options_flow",
+              "market.short_interest",
+              "market.stock_funds",
+              "market.attention"
+            ]
+          },
+          {
+            "group": "Companies",
+            "covers": "Profiles, financial statements, analyst estimates, holders, dividends, splits, KPIs and guidance, hiring, app rankings",
+            "tools": [
+              "company.profile",
+              "company.statements",
+              "company.financials",
+              "company.holders",
+              "company.analyst_research",
+              "company.corporate_actions",
+              "equity.diagnostic",
+              "company.kpis_guidance",
+              "company.hiring",
+              "apps.attention"
+            ]
+          },
+          {
+            "group": "Filings, transcripts and ownership",
+            "covers": "Full-text search of SEC filings and earnings call transcripts, global exchange disclosures and English summaries, Form 4, 13F, congressional trades, segment revenue, risks, executive pay, M&A, IPOs, ADRs, HK CCASS",
+            "tools": [
+              "sec.filings",
+              "sec.filing_content",
+              "sec.insider_transactions",
+              "sec.thirteenf",
+              "congress.trades",
+              "company.transcripts",
+              "research.search",
+              "company.filings_intel",
+              "market.disclosures",
+              "company.disclosures",
+              "company.disclosure_read"
+            ]
+          },
+          {
+            "group": "Alternative data",
+            "covers": "Company and brand lookup, historical data, store openings and closures, e-commerce trends, capacity utilization, Asian filings, consumer reviews, share buybacks and signal screening",
+            "tools": [
+              "altdata.catalog",
+              "altdata.resolve_entity",
+              "altdata.query_series",
+              "altdata.store_footprints",
+              "altdata.ecommerce_velocity",
+              "altdata.utilization_pulse",
+              "altdata.asia_filings_search",
+              "altdata.consumer_reviews",
+              "altdata.buyback_champions",
+              "altdata.signal_radar"
+            ]
+          },
+          {
+            "group": "Macro and news",
+            "covers": "Economic calendar, macro series, Treasury yield curve, central bank rates, rate path, CPI, energy inventories, news and social posts",
+            "tools": [
+              "macro.calendar",
+              "macro.series",
+              "macro.yield_curve",
+              "macro.rates",
+              "news.stories",
+              "social.posts"
+            ]
+          },
+          {
+            "group": "Credit, catalysts, derivatives and compute",
+            "covers": "Catalysts and litigation, credit covenants, TRACE bonds, CDS, debt maturities, government awards, futures and COT, perps, GPU prices, supply chain, power queues",
+            "tools": [
+              "market.catalysts",
+              "credit.query",
+              "company.awards",
+              "derivatives.futures",
+              "perps.query",
+              "gpu.prices",
+              "company.supply_chain",
+              "power.query"
+            ]
+          },
+          {
+            "group": "Your Gloom workspace",
+            "covers": "Notes, teams, watchlists and portfolios, read and write; connected brokerage accounts and portfolio scenario exposure",
+            "tools": [
+              "teams.list",
+              "notes.list",
+              "notes.get",
+              "notes.save",
+              "collections.list",
+              "collections.get",
+              "collections.add_symbol",
+              "collections.remove_symbol",
+              "portfolio.accounts",
+              "portfolio.positions",
+              "portfolio.performance",
+              "portfolio.exposure"
+            ]
+          }
+        ],
+        "serverCard": "https://api.gloom.sh/.well-known/mcp/server-card.json",
+        "documentation": "https://gloom.sh/docs/mcp"
+      }
+    }
+  }
+}
