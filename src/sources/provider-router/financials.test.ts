@@ -546,6 +546,20 @@ test("a class counted apart on the balance sheet never withholds EPS, whether or
   }
 });
 
+test("partial class financials never fill missing listing EPS from a different share basis", () => {
+  for (const symbol of ["BRK.B", "BRK-B"]) {
+    const book = createTestFinancials({
+      quote: createTestQuote({ symbol, listingExchangeName: "NYSE", price: 560.72, currency: "USD" }),
+      financialCurrency: "USD", fundamentals: { netIncome: 77e9, sharesOutstanding: 2.18e9, pegRatio: 1.34 },
+      quarterlyStatements: ["2025-12-31", "2026-03-31", "2026-06-30", "2026-09-30"].map((date) =>
+        ({ date, currency: "USD", eps: 54327 / 4, availableAt: "2026-11-09" })),
+    });
+    const now = Date.parse("2026-12-11");
+    expect(withFiledTrailingEps({ ...book, fundamentals: {} }, now).fundamentals?.eps).toBe(54327);
+    expect(withShareMultiples(withFiledTrailingEps(book, now)).fundamentals).toEqual(book.fundamentals);
+  }
+});
+
 test("withShareMultiples withdraws bad EPS alongside trailingPE when EPS is >10x off net income per share", () => {
   const brkbBadEps = createTestFinancials({
     quote: createTestQuote({ symbol: "BRK.B", price: 581.95, currency: "USD" }),

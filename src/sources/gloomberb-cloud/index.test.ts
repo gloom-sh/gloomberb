@@ -499,6 +499,23 @@ describe("GloomberbCloudProvider", () => {
     expect(calls).toEqual(["quote", "financials", "history", "history", "history"].map((kind) => [kind, "VOD", "LSE"]));
   });
 
+  test("share-class financials use one listing across spellings without collapsing classes or foreign listings", async () => {
+    const data = (symbol: string) => ({ quote: { symbol, price: 560.72, currency: "USD", change: 0, changePercent: 0, lastUpdated: 1 },
+      fundamentals: { eps: symbol === "BRK-B" ? 35.29 : 54327 }, annualStatements: [], quarterlyStatements: [], priceHistory: [] });
+    apiClient.getCloudFinancials = async (symbol) => ({ status: "success", data: data(symbol) });
+    apiClient.getCloudFinancialsBatch = async (requests) => ({ status: "success", data: { items:
+      requests.map(({ symbol, exchange }) => ({ symbol, exchange, status: "success" as const, data: data(symbol) })) } });
+    const provider = new GloomberbCloudProvider();
+    const targets = ["BRK.B", "BRK-B", "BRK.A"].map((symbol) => ({ symbol, exchange: "NYSE" }));
+    const batch = await provider.getTickerFinancialsBatch(targets);
+    for (const target of targets) {
+      const expected = { quote: { symbol: target.symbol }, fundamentals: { eps: target.symbol === "BRK.A" ? 54327 : 35.29 } };
+      expect(await provider.getTickerFinancials(target.symbol, target.exchange)).toMatchObject(expected);
+      expect(batch.find((item) => item.target === target)?.financials).toMatchObject(expected);
+    }
+    expect((await provider.getTickerFinancials("RCI.B", "TSX")).quote?.symbol).toBe("RCI.B");
+  });
+
   test("keeps US and UK saved listings distinct through reordered cloud batches and quote streams", async () => {
     const targets = [{ symbol: "VOD", exchange: "NASDAQ" }, { symbol: "VOD:XLON", exchange: "LSE" }];
     const quote = { symbol: "VOD", price: 118, currency: "GBp", change: 1, changePercent: 0.85, lastUpdated: 1 };

@@ -52,7 +52,7 @@ import type { NewsArticle, NewsQuery } from "../../types/news-source";
 import { normalizeNewsFeed } from "../../news/news-model";
 import { resolveCurrencyUnit } from "../../utils/currency-units";
 import { exchangeLineCoinListing, isRoundTheClockCoin, withExchangeLinesAsCoinListings } from "../../utils/crypto-pair";
-import { canonicalExchange, canonicalTickerKey, parsePublicTickerKey } from "../../utils/exchanges";
+import { canonicalExchange, canonicalTickerKey, parsePublicTickerKey, usShareClassSpellings } from "../../utils/exchanges";
 import { normalizePriceHistory, priceHistoryIntervalMs, reachesLatestSettledSession } from "../../utils/price-history";
 import { createProviderMiss, isRateLimited, ProviderBusyError, providerMissReason, StaleHistoryError } from "../provider-errors";
 import { parseListingDelisting } from "../../market-data/quotes/delisting";
@@ -395,6 +395,13 @@ function cloudHistoryResolution(interval: string): ManualChartResolution | null 
     .find((resolution) => canonicalHistoryInterval(resolution) === canonical) ?? null;
 }
 
+// Class financials must use one listing key regardless of punctuation. A
+// suffix that identifies a foreign venue has already been resolved here.
+function classFinancialsTarget(target: ReturnType<typeof cloudInstrumentTarget>) {
+  const symbol = usShareClassSpellings(target.symbol, target.exchange)?.[1];
+  return symbol ? { ...target, symbol } : target;
+}
+
 function quoteTargetKey(symbol: string, exchange?: string): string {
   const target = cloudInstrumentTarget(symbol, exchange);
   const base = target.exchange && tickerHasListingSuffix(target.symbol) ? target.symbol.slice(0, target.symbol.indexOf(".")) : target.symbol;
@@ -472,16 +479,18 @@ function cloudBatchTargets<T extends { symbol: string; exchange?: string }>(targ
   return { valid, invalid };
 }
 
-function matchCloudBatchItems<T extends { symbol: string; exchange?: string }, I extends { symbol: string; exchange?: string }>(targets: T[], items: I[]) {
+function matchCloudBatchItems<T extends { symbol: string; exchange?: string }, I extends { symbol: string; exchange?: string }>(
+  targets: T[], items: I[], keyFor = quoteTargetKey,
+) {
   const pending = new Map<string, T[]>();
   for (const target of targets) {
-    const key = quoteTargetKey(target.symbol, target.exchange);
+    const key = keyFor(target.symbol, target.exchange);
     pending.set(key, [...(pending.get(key) ?? []), target]);
   }
   const matched: Array<{ target: T; item: I }> = [];
   const requested = new Set(pending.keys());
   const responses = items.flatMap((item) => {
-    try { return [{ item, key: quoteTargetKey(item.symbol, item.exchange) }]; }
+    try { return [{ item, key: keyFor(item.symbol, item.exchange) }]; }
     catch (error) {
       logFailure("sources.gloomberb-cloud.index", "Matching a cloud batch response failed")(error);
       return [];
@@ -505,6 +514,9 @@ function retainRequestedQuoteSymbol(quote: Quote, ticker: string): Quote {
 }
 
 function retainRequestedFinancialsSymbol(financials: TickerFinancials, ticker: string): TickerFinancials {
+  if (financials.quote && usShareClassSpellings(ticker, financials.quote.listingExchangeName)?.includes(financials.quote.symbol)) {
+    return { ...financials, quote: { ...financials.quote, symbol: ticker } };
+  }
   return financials.quote
     ? { ...financials, quote: retainRequestedQuoteSymbol(financials.quote, ticker) }
     : financials;
@@ -580,7 +592,7 @@ export class GloomberbCloudProvider implements AssetDataProvider {
   async getTickerFinancials(ticker: string, exchange = "", context?: MarketDataRequestContext): Promise<TickerFinancials> {
     const perpetual = perpetualTarget(ticker, exchange);
     if (perpetual) return perpetualFinancials(await getPerpetualQuote(perpetual));
-    const target = cloudInstrumentTarget(ticker, exchange);
+    const target = classFinancialsTarget(cloudInstrumentTarget(ticker, exchange));
     return withCloudFallback(async () => {
       const response = await apiClient.getCloudFinancials(target.symbol, target.exchange, context?.statementHistory);
       if (isStaleCloudResponse(response)) {
@@ -620,14 +632,17 @@ export class GloomberbCloudProvider implements AssetDataProvider {
     const submitted = valid.map((entry) => entry.target);
     return withCloudFallback(async () => {
       const response = await apiClient.getCloudFinancialsBatch(
-        valid.map((entry) => entry.request),
+        valid.map((entry) => classFinancialsTarget(entry.request)),
         options.forceRefresh ? "refresh" : "cache-first",
       );
       if (isStaleCloudResponse(response)) {
         throw createProviderMiss("Cloud financials are stale");
       }
       const payload = unwrapRequiredCloudResponse(response, "Cloud financials are unavailable");
-      const { matched, missing } = matchCloudBatchItems(submitted, payload.items);
+      const { matched, missing } = matchCloudBatchItems(submitted, payload.items, (symbol, exchange) => {
+        const target = classFinancialsTarget(cloudInstrumentTarget(symbol, exchange));
+        return quoteTargetKey(target.symbol, target.exchange);
+      });
       return [...rejected, ...matched.map(({ target, item }) => {
         if ((item.status === "success" || item.status === "partial") && item.data) {
           return {
