@@ -555,7 +555,11 @@ test("partial class financials never fill missing listing EPS from a different s
         ({ date, currency: "USD", eps: 54327 / 4, availableAt: "2026-11-09" })),
     });
     const now = Date.parse("2026-12-11");
-    expect(withFiledTrailingEps({ ...book, fundamentals: {} }, now).fundamentals?.eps).toBe(54327);
+    for (const fundamentals of [{}, { netIncome: 77e9 }, { sharesOutstanding: 2.18e9 }]) {
+      const partial = withShareMultiples(withFiledTrailingEps({ ...book, fundamentals }, now)).fundamentals;
+      expect(partial?.eps).toBeUndefined();
+      expect(partial?.trailingPE).toBeUndefined();
+    }
     expect(withShareMultiples(withFiledTrailingEps(book, now)).fundamentals).toEqual(book.fundamentals);
   }
 });

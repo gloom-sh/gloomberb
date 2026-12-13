@@ -172,8 +172,8 @@ function filedTrailingEps(financials: TrailingEpsInputs, now = Date.now()): File
   const { symbol, exchange } = parsePublicTickerKey(financials.quote.symbol);
   if (usShareClassSpellings(symbol, exchange || financials.quote.listingExchangeName)) {
     const { netIncome, sharesOutstanding } = financials.fundamentals ?? {};
-    if (finite(netIncome) && positive(sharesOutstanding) && netIncome !== 0
-      && !withinServedRatio(step.eps, netIncome / sharesOutstanding, 10)) return null;
+    if (!finite(netIncome) || !positive(sharesOutstanding) || netIncome === 0
+      || !withinServedRatio(step.eps, netIncome / sharesOutstanding, 10)) return null;
   }
   const served = financials.fundamentals?.eps;
   if (typeof served === "number" && Number.isFinite(served)) {
