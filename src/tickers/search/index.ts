@@ -1225,18 +1225,18 @@ function resolveLocalSearchName(ticker: TickerRecord, hint?: InstrumentSearchRes
 /** Whether a ticker search query explicitly asks for option contracts ("AAPL OPT" or an OCC symbol). */
 export function queryRequestsOptionContracts(query: string): boolean {
   const trimmed = query.trim();
-  return parseAssetClassQuery(trimmed)?.code === "OPT" || parseOptionTicker(trimmed.toUpperCase()) != null;
+  return parseAssetClassQuery(trimmed)?.code === "OPT" || parseOptionTicker(parsePublicTickerKey(trimmed).symbol) != null;
 }
 
 function isOptionTickerRecord(ticker: TickerRecord): boolean {
   return isOptionType(ticker.metadata.assetCategory)
-    || parseOptionTicker(ticker.metadata.ticker) != null
+    || parseOptionTicker(parsePublicTickerKey(ticker.metadata.ticker).symbol) != null
     || (ticker.metadata.broker_contracts ?? []).some(isOptionBrokerContract);
 }
 
 function isOptionSearchResult(result: InstrumentSearchResult): boolean {
   return isOptionType(result.type)
-    || parseOptionTicker(result.symbol) != null
+    || parseOptionTicker(parsePublicTickerKey(result.symbol).symbol) != null
     || isOptionBrokerContract(result.brokerContract);
 }
 

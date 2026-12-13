@@ -2134,16 +2134,32 @@ describe("ticker-search utilities", () => {
 
   test("explicit OCC option contract queries bypass includeOptionContracts: false while stock queries still filter them out", async () => {
     const occRow = makeSearchResult("AAPL261218C00300000", "AAPL Dec 2026 300.000 call", { exchange: "OPR", type: "OPTION" });
+    const uncategorizedProviderOcc = makeSearchResult("AAPL261218C00310000:OPTIONS", "AAPL Dec 2026 310.000 call", { exchange: "OPTIONS", type: "" });
     const stockRow = makeSearchResult("AAPL", "Apple Inc.", { exchange: "NASDAQ", type: "EQUITY" });
-    const dataProvider = makeDataProvider([stockRow, occRow]);
+    const dataProvider = makeDataProvider([stockRow, occRow, uncategorizedProviderOcc]);
+    const savedUncategorizedOcc = createTestTicker("AAPL261218C00300000:OPTIONS", "AAPL 18 Dec '26 $300 Call", {
+      exchange: "OPTIONS",
+      assetCategory: undefined,
+    });
+    const savedTickers = new Map([[savedUncategorizedOcc.metadata.ticker, savedUncategorizedOcc]]);
 
     const stockResults = await searchTickerCandidates({
       query: "AAPL",
-      tickers: new Map(),
+      tickers: savedTickers,
       dataProvider,
       includeOptionContracts: false,
     });
     expect(stockResults.map((item) => item.symbol)).toEqual(["AAPL"]);
+
+    for (const query of ["AAPL261218C00300000", "aapl261218c00300000", "AAPL261218C00300000:OPTIONS"]) {
+      const optionResults = await searchTickerCandidates({
+        query,
+        tickers: savedTickers,
+        dataProvider: makeDataProvider([stockRow]),
+        includeOptionContracts: false,
+      });
+      expect(optionResults.map((item) => item.symbol), query).toEqual(["AAPL261218C00300000:OPTIONS"]);
+    }
 
     for (const query of ["AAPL261218C00300000", "aapl261218c00300000"]) {
       const optionResults = await searchTickerCandidates({
@@ -2152,7 +2168,7 @@ describe("ticker-search utilities", () => {
         dataProvider,
         includeOptionContracts: false,
       });
-      expect(optionResults.map((item) => item.symbol)).toEqual(["AAPL261218C00300000"]);
+      expect(optionResults.map((item) => item.symbol), query).toEqual(["AAPL261218C00300000"]);
     }
   });
 });
