@@ -17,6 +17,13 @@ How to edit this file (update it in the release commit):
   a new minor version reads fine before its section is written.
 -->
 
+## 0.21: Company research, Ask Gloom, and interactive volatility charts
+
+- **Ask what drove sales.** The research updates from 0.20.33 through 0.20.36 put the sales breakdown, annual report and a question for Ask Gloom together in `Overview`. (0.21.0)
+  ![Apple Overview showing sales growth by product](https://raw.githubusercontent.com/gloom-sh/gloomberb/489d52d7d74c6af163730c089eb050162c9b5cea/overview.png)
+- **Read volatility at the pointer.** Hover over the 3D surface in `OVDV` to see the selected expiry, strike and implied volatility. (0.21.0)
+- **Find filings across markets.** Ticker searches such as `gloom fn DISC PFG` now include all markets unless you choose one. (0.21.0)
+
 ## 0.20: A faster desktop app, broker CSV imports, and safer workspaces
 
 - **A faster app that keeps your workspace.** Desktop starts about a third faster on Mac and uses less memory. Panes opened in two terminal sessions both stay saved. On narrow screens the original Research grid switches to tabs. (0.20.0, 0.20.22, 0.20.35)
